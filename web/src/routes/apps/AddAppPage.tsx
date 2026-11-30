@@ -317,6 +317,22 @@ function fitText(s: ServerFit & { fits: boolean }, need: number, name: string) {
 	)
 }
 
+/**
+ * The server an app starts on: the preferred one if it fits, else the first
+ * that fits. An app built from Git skips servers with builds off while any
+ * other server fits (#1032).
+ */
+export function pickFirstFit<T extends { id: string; fits: boolean; buildsOff?: boolean }>(
+	fits: T[],
+	builds: boolean,
+	prefer?: string,
+): T | undefined {
+	const ok = (s: T) => s.fits && !(builds && s.buildsOff)
+	return (
+		fits.find((s) => ok(s) && (prefer ? s.id === prefer : true)) ?? fits.find(ok) ?? fits.find((s) => s.fits)
+	)
+}
+
 function Choose({
 	proposal,
 	servers,
@@ -341,7 +357,9 @@ function Choose({
 	const [showAll, setShowAll] = useState(false)
 	const need = needMb(parts)
 	const fits = servers.map((s) => ({ ...s, fits: need <= s.freeMb }))
-	const firstFit = fits.find((s) => s.fits && (prefer ? s.id === prefer : true)) ?? fits.find((s) => s.fits)
+	// An app built from Git needs a server that builds (#1014), so it comes first (#1032).
+	const builds = parts.some((p) => p.kind === 'build')
+	const firstFit = pickFirstFit(fits, builds, prefer)
 	const [server, setServer] = useState(firstFit?.id ?? '')
 	useEffect(() => {
 		if (!fits.find((s) => s.id === server)?.fits) setServer(firstFit?.id ?? '')

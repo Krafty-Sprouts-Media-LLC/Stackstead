@@ -6,15 +6,21 @@
 import type { Alert } from '@/api/alerts'
 import type { Project, WorkspaceDeployment } from '@/api/apps'
 
-/** A part in trouble: how bad, and why in a few words. */
-export type Trouble = { tone: 'err' | 'warn'; why: string }
+/**
+ * A part in trouble: how bad, and why in a few words. deployFailed is set only
+ * when the part's latest deploy failed, so an app that never ran can tell a
+ * failed first deploy from a part that merely has an open alert (#1032).
+ */
+export type Trouble = { tone: 'err' | 'warn'; why: string; deployFailed?: boolean }
 
 /** Trouble per part id. `deps` are newest first, as the API returns them. */
 export function partTrouble(alerts: Alert[], deps: WorkspaceDeployment[]): Map<string, Trouble> {
 	const out = new Map<string, Trouble>()
 	const put = (id: string, t: Trouble) => {
 		const had = out.get(id)
-		if (!had || (had.tone === 'warn' && t.tone === 'err')) out.set(id, t)
+		if (!had || (had.tone === 'warn' && t.tone === 'err'))
+			out.set(id, { ...t, deployFailed: t.deployFailed || had?.deployFailed })
+		else if (t.deployFailed) out.set(id, { ...had, deployFailed: true })
 	}
 	for (const a of alerts) {
 		if (a.state !== 'open' || !a.serviceId) continue
@@ -25,7 +31,7 @@ export function partTrouble(alerts: Alert[], deps: WorkspaceDeployment[]): Map<s
 		for (const id of d.serviceIds) {
 			if (seen.has(id)) continue
 			seen.add(id)
-			if (d.status === 'failed') put(id, { tone: 'err', why: 'Its last deploy failed' })
+			if (d.status === 'failed') put(id, { tone: 'err', why: 'Its last deploy failed', deployFailed: true })
 		}
 	}
 	return out

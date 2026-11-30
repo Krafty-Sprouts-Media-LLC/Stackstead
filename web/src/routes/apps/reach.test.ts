@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Alert } from '@/api/alerts'
 import { appState } from '@/routes/apps/AppsPage'
-import { type Trouble, unreachableServers } from '@/routes/apps/trouble'
+import { partTrouble, type Trouble, unreachableServers } from '@/routes/apps/trouble'
 
 const alert = (over: Partial<Alert>): Alert => ({
 	id: 'a1',
@@ -49,8 +49,24 @@ describe('an app on a server visitors cannot reach', () => {
 			{ id: 'app', status: 'new' },
 			{ id: 'nginx', status: 'new' },
 		]
-		const trouble = new Map<string, Trouble>([['app', { tone: 'warn', why: 'x' }]])
+		const trouble = new Map<string, Trouble>([['app', { tone: 'err', why: 'x', deployFailed: true }]])
 		expect(appState(parts, trouble, true)).toEqual({ tone: 'err', word: 'First deploy failed' })
+	})
+
+	it('does not call an advisory alert a failed first deploy (#1032)', () => {
+		const parts = [{ id: 'app', status: 'new' }]
+		const trouble = new Map<string, Trouble>([['app', { tone: 'warn', why: 'x' }]])
+		expect(appState(parts, trouble)).toEqual({ tone: 'off', word: 'Not deployed yet' })
+	})
+
+	it('keeps the failed deploy mark when an alert on the part came first (#1032)', () => {
+		const dep = (status: string) =>
+			({ status, serviceIds: ['app'] }) as unknown as Parameters<typeof partTrouble>[1][number]
+		const got = partTrouble([alert({ kind: 'disk', serviceId: 'app', severity: 'outage' })], [dep('failed')])
+		expect(got.get('app')?.deployFailed).toBe(true)
+		expect(
+			partTrouble([alert({ serviceId: 'app', severity: 'advisory' })], []).get('app')?.deployFailed,
+		).toBeFalsy()
 	})
 
 	it('says Running, but visitors cannot reach it', () => {

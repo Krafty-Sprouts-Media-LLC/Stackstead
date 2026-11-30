@@ -1,9 +1,7 @@
-// Deploy behaviour and the danger zone of a service (demo v4 service-settings
-// DeployGroup and DangerZone). The release step and registry watching belong
-// to the deploy group: the services in it always deploy together. Rename
-// and delete are for owners and admins.
+// Deploy behaviour of a service (demo v4 service-settings DeployGroup). The
+// release step and registry watching belong to the deploy group: the services
+// in it always deploy together.
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { projectsQuery, type Service } from '@/api/apps'
@@ -15,9 +13,9 @@ import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
-import { Field, Labelled, Rows } from '@/routes/apps/part/settings/words'
+import { Labelled } from '@/routes/apps/part/settings/words'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
-import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { useCurrentWorkspace } from '@/workspace'
 
 /** Splits a command line into words, keeping quoted parts together. */
 export function splitCommand(line: string): string[] {
@@ -425,76 +423,5 @@ export function DeployBehaviour({ s }: { s: Service }) {
 				onConfirm={leave}
 			/>
 		</div>
-	)
-}
-
-/** Rename and delete, for owners and admins. */
-export function DangerZone({ s }: { s: Service }) {
-	const w = useCurrentWorkspace()
-	const navigate = useNavigate()
-	const refresh = useRefreshService()
-	const admin = atLeast(w.role, 'admin')
-	const [name, setName] = useState(s.name)
-	const [deleting, setDeleting] = useState(false)
-	const rename = useCall()
-	return (
-		<Section id="set-danger" title="Danger zone" className="ring-destructive/30">
-			{admin ? (
-				<Rows>
-					<Field
-						label="Name"
-						htmlFor="set-name"
-						help="Other services reach it by this name on the environment's private network, after its next deploy."
-					>
-						<div className="flex flex-wrap gap-2">
-							<Input
-								id="set-name"
-								className="h-8 w-60 font-mono text-note"
-								value={name}
-								onChange={(e) => setName(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
-							/>
-							<Button
-								size="sm"
-								variant="outline"
-								disabled={rename.busy || !name.trim() || name === s.name}
-								onClick={() =>
-									rename.run(async () => {
-										await api(`${wsPath(w.id)}/services/${s.id}`, {
-											method: 'PATCH',
-											body: { name: name.trim() },
-										})
-										await refresh(w.id, s.id, s.environmentId)
-									}, `Renamed ${s.name} to ${name.trim()}.`)
-								}
-							>
-								Rename
-							</Button>
-						</div>
-						<FormError>{rename.error}</FormError>
-					</Field>
-					<Field label={`Delete ${s.name}`} help="Its copies stop on the server. Its volumes are kept.">
-						<Button size="sm" variant="destructive" onClick={() => setDeleting(true)}>
-							Delete service
-						</Button>
-					</Field>
-				</Rows>
-			) : (
-				<p className="text-ui text-ink-3">Only owners and admins rename or delete services.</p>
-			)}
-			<Confirm
-				open={deleting}
-				onOpenChange={setDeleting}
-				title={`Delete ${s.name}?`}
-				desc="Its copies stop on the server and its addresses stop answering. Its volumes are kept, and Activity keeps the record of what happened."
-				typed={s.name}
-				action={`Delete ${s.name}`}
-				onConfirm={async () => {
-					await api(`${wsPath(w.id)}/services/${s.id}`, { method: 'DELETE' })
-					toast.success(`Deleted ${s.name}. Its volumes are kept.`)
-					await refresh(w.id)
-					navigate({ to: '/$ws/apps/$id', params: { ws: w.id, id: s.projectId } })
-				}}
-			/>
-		</Section>
 	)
 }

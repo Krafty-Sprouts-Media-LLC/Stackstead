@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
-import { EVERY_PART, PartPick, type PickPart } from '@/components/part-pick'
+import { EVERY_PART, orderParts, PartPick, type PickPart } from '@/components/part-pick'
 
 const parts = (n: number): PickPart[] =>
 	Array.from({ length: n }, (_, i) => ({
@@ -102,5 +102,17 @@ describe('PartPick with its own first choice (Settings: The app)', () => {
 		expect(
 			within(screen.getByRole('combobox', { name: 'Part' })).getByRole('option', { name: 'The app' }),
 		).toBeTruthy()
+	})
+})
+
+describe('orderParts', () => {
+	it('lists the parts that run code first, then the ones that keep data, each by name (#1032)', () => {
+		const list: PickPart[] = [
+			{ id: 'a1', name: 'redis', runsCode: false },
+			{ id: 'b2', name: 'worker', runsCode: true },
+			{ id: 'c3', name: 'postgres', runsCode: false },
+			{ id: 'd4', name: 'web', runsCode: true },
+		]
+		expect(orderParts(list).map((p) => p.name)).toEqual(['web', 'worker', 'postgres', 'redis'])
 	})
 })
