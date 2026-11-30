@@ -147,6 +147,27 @@ func planAAD(id uuid.UUID) string { return "deleted-app:" + id.String() }
 // app without a restore point keeps nothing.
 func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p projects.Project, deleteNow bool) (projects.PartsGone, error) {
 	now := d.now()
+	// Counted first: an app without restore points keeps nothing, and its
+	// delete reads nothing more than before (#1031 review).
+	var points int
+	if err := tx.QueryRow(ctx, `select count(*) from backup_runs r join services s on s.id = r.service_id
+		join environments e on e.id = s.environment_id
+		where r.workspace_id = $1 and s.workspace_id = $1 and e.workspace_id = $1 and e.project_id = $2
+		and r.status = 'succeeded' and r.snapshot_id <> ''`, c.WorkspaceID, p.ID).Scan(&points); err != nil {
+		return projects.PartsGone{}, err
+	}
+	if deleteNow {
+		// Its databases' changes go too, once their last ones are sent,
+		// whether or not it has nightly restore points.
+		if _, err := tx.Exec(ctx, `update pitr_generations set drop_now = true where workspace_id = $1 and service_id in (
+			select s.id from services s join environments e on e.id = s.environment_id where s.workspace_id = $1 and e.project_id = $2)`,
+			c.WorkspaceID, p.ID); err != nil {
+			return projects.PartsGone{}, err
+		}
+	}
+	if points == 0 {
+		return projects.PartsGone{}, nil // nothing to keep
+	}
 	rows, err := tx.Query(ctx, `select e.id, e.name, e.server_id, e.git_branch from environments e
 		where e.workspace_id = $1 and e.project_id = $2 order by e.created_at, e.id`, c.WorkspaceID, p.ID)
 	if err != nil {
@@ -171,7 +192,8 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 			e.Groups = append(e.Groups, planGroup{ID: g.ID, Name: g.Name, ImageRepo: g.ImageRepo, ReleaseCommand: g.ReleaseCommand})
 		}
 		rows, err := tx.Query(ctx, `select s.id, s.name, s.kind, s.image, s.tag, s.group_id, s.settings, s.source,
-				coalesce((select array_agg(l.database_id order by l.created_at) from database_links l where l.service_id = s.id), '{}')
+				coalesce((select array_agg(l.database_id order by l.created_at) from database_links l join services ld on ld.id = l.database_id
+					where l.service_id = s.id and ld.workspace_id = $1), '{}')
 			from services s where s.workspace_id = $1 and s.environment_id = $2 and s.restore_of is null order by lower(s.name), s.id`,
 			c.WorkspaceID, e.ID)
 		if err != nil {
@@ -210,14 +232,6 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 			parts = append(parts, dp)
 		}
 	}
-	var points int
-	if err := tx.QueryRow(ctx, `select count(*) from backup_runs where workspace_id = $1 and service_id = any($2)
-		and status = 'succeeded' and snapshot_id <> ''`, c.WorkspaceID, ids).Scan(&points); err != nil {
-		return projects.PartsGone{}, err
-	}
-	if points == 0 {
-		return projects.PartsGone{}, nil // nothing to keep
-	}
 	for i := range parts {
 		rows, err := tx.Query(ctx, `select distinct part from backup_runs where workspace_id = $1 and service_id = $2
 			and status = 'succeeded' and snapshot_id <> ''`, c.WorkspaceID, parts[i].ID)
@@ -253,8 +267,9 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 		id, c.WorkspaceID, p.ID, p.Name, p.Description, now, c.Actor.Label, keepUntil, state, deleteNow, partsJSON, sealed); err != nil {
 		return projects.PartsGone{}, err
 	}
-	if _, err := tx.Exec(ctx, `insert into deleted_app_points (id, deleted_app_id, workspace_id, service_id, storage_id, part, snapshot_id, bytes, volumes, finished_at)
-		select r.id, $1, r.workspace_id, r.service_id, r.storage_id, r.part, r.snapshot_id, r.bytes, r.volumes, coalesce(r.finished_at, r.queued_at)
+	if _, err := tx.Exec(ctx, `insert into deleted_app_points (id, deleted_app_id, workspace_id, service_id, storage_id, part, snapshot_id, bytes, volumes, finished_at, pinned, undo)
+		select r.id, $1, r.workspace_id, r.service_id, r.storage_id, r.part, r.snapshot_id, r.bytes, r.volumes, coalesce(r.finished_at, r.queued_at),
+			r.kept or r.trigger = 'undo', r.trigger = 'undo'
 		from backup_runs r where r.workspace_id = $2 and r.service_id = any($3) and r.status = 'succeeded' and r.snapshot_id <> ''`,
 		id, c.WorkspaceID, ids); err != nil {
 		return projects.PartsGone{}, err
@@ -264,13 +279,8 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 		noun = "restore point"
 	}
 	if deleteNow {
-		// Its databases' changes go too, once their last ones are sent.
-		if _, err := tx.Exec(ctx, `update pitr_generations set drop_now = true where workspace_id = $1 and service_id = any($2)`,
-			c.WorkspaceID, ids); err != nil {
-			return projects.PartsGone{}, err
-		}
 		return projects.PartsGone{
-			Words:       fmt.Sprintf(" As asked, its backups (%d %s) are deleted too; they cannot be restored.", points, noun),
+			Words:       fmt.Sprintf(" As asked, its backups (%d %s) are being deleted too; Activity says when they are gone.", points, noun),
 			Output:      map[string]any{"backupsDeleted": points},
 			AfterCommit: d.kickScheduler,
 		}, nil
@@ -383,7 +393,7 @@ func DeletedApps(ctx context.Context, q db.Querier, ws uuid.UUID, a actions.Acto
 	for i := range list {
 		var x DeletedRestore
 		err := q.QueryRow(ctx, `select r.id, r.state, r.project_id, coalesce(p.name, ''), r.words, r.error, r.created_at
-			from deleted_app_restores r left join projects p on p.id = r.project_id
+			from deleted_app_restores r left join projects p on p.id = r.project_id and p.workspace_id = r.workspace_id
 			where r.workspace_id = $1 and r.deleted_app_id = $2 order by r.created_at desc, r.id desc limit 1`, ws, list[i].ID).
 			Scan(&x.ID, &x.State, &x.ProjectID, &x.Project, &x.Detail, &x.Error, &x.CreatedAt)
 		if err == nil {
@@ -620,7 +630,7 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 		}
 		ids[p.ID] = m.New
 		rows, err := tx.Query(ctx, `select distinct on (part) part, snapshot_id, storage_id, volumes from deleted_app_points
-			where workspace_id = $1 and deleted_app_id = $2 and service_id = $3 order by part, finished_at desc, id desc`, c.WorkspaceID, deleted, p.ID)
+			where workspace_id = $1 and deleted_app_id = $2 and service_id = $3 and not undo order by part, finished_at desc, id desc`, c.WorkspaceID, deleted, p.ID)
 		if err != nil {
 			return reviveEnv{}, err
 		}
@@ -666,7 +676,7 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 		}
 		if v.Secret {
 			for old, to := range ids {
-				if !isDB[old] && (v.Part == nil || *v.Part == old) {
+				if !isDB[old] && (v.Part == nil || *v.Part == old) && (len(v.LimitedTo) == 0 || slices.Contains(v.LimitedTo, old)) {
 					needs[to] = append(needs[to], v.Name)
 				}
 			}
@@ -851,12 +861,18 @@ func (d *Deps) reviveData(ctx context.Context, ws uuid.UUID, e reviveEnv) ([]str
 }
 
 // removeDeleted removes deleted apps' backups from their storages: those
-// whose 30 days ended, and those the person chose to delete now. Only the
-// restore points recorded for the app are forgotten, by name. Without a
+// whose 30 days ended, and those the person chose to delete now. Without a
 // server online that holds the key, it waits for the next tick.
+//
+// Retention never clears the records of the restore points it forgets, so
+// most recorded points of a long-lived app no longer exist and forgetting
+// them by name would fail (#1031 review). So, per storage, the app's parts'
+// restore points go by their service:<part id> tags, as retention with
+// nothing to keep (only what is tagged keep or undo stays), and then those
+// kept for good and the undo points go by name. A part's tag names only its
+// own restore points, never another app's or the platform's.
 func (s *Scheduler) removeDeleted(ctx context.Context, now time.Time) error {
-	if _, err := s.d.Pool.Exec(ctx, `update deleted_apps a set state = 'removing' where state = 'kept' and keep_until <= $1
-		and not exists (select 1 from deleted_app_restores r where r.deleted_app_id = a.id and r.state = 'preparing')`, now); err != nil {
+	if err := s.d.dueDeleted(ctx, now); err != nil {
 		return err
 	}
 	rows, err := s.d.Pool.Query(ctx, `select id, workspace_id, name, delete_now, parts from deleted_apps where state = 'removing' order by keep_until, id limit 20`)
@@ -877,19 +893,21 @@ func (s *Scheduler) removeDeleted(ctx context.Context, now time.Time) error {
 		return err
 	}
 	for _, a := range list {
-		rows, err := s.d.Pool.Query(ctx, `select storage_id, array_agg(snapshot_id order by snapshot_id), array_agg(id)
-			from deleted_app_points where deleted_app_id = $1 group by storage_id order by storage_id`, a.id)
+		rows, err := s.d.Pool.Query(ctx, `select storage_id, array_agg(distinct service_id), array_agg(id),
+				coalesce(array_agg(snapshot_id order by snapshot_id) filter (where pinned), '{}')
+			from deleted_app_points where workspace_id = $1 and deleted_app_id = $2 group by storage_id order by storage_id`, a.ws, a.id)
 		if err != nil {
 			return err
 		}
 		type batch struct {
-			storage uuid.UUID
-			snaps   []string
-			points  []uuid.UUID
+			storage  uuid.UUID
+			services []uuid.UUID
+			points   []uuid.UUID
+			pinned   []string
 		}
 		batches, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (batch, error) {
 			var b batch
-			return b, r.Scan(&b.storage, &b.snaps, &b.points)
+			return b, r.Scan(&b.storage, &b.services, &b.points, &b.pinned)
 		})
 		if err != nil {
 			return err
@@ -897,29 +915,17 @@ func (s *Scheduler) removeDeleted(ctx context.Context, now time.Time) error {
 		left := len(batches)
 		var removed int
 		for _, b := range batches {
-			// Names go to restic as arguments: only what restic itself names.
-			snaps := slices.DeleteFunc(slices.Clone(b.snaps), func(x string) bool { return !snapshotName.MatchString(x) })
-			if len(snaps) > 0 {
-				j, server, err := s.storageJob(ctx, a.ws, b.storage, &proto.BackupJob{ForgetIDs: snaps})
-				if err != nil {
-					continue // no server online with the key: next time
-				}
-				res, err := s.d.Jobs.RunJob(ctx, server, j, nil)
-				if err != nil || !res.OK {
-					msg := "unreachable"
-					if err == nil {
-						msg = res.Message
-					}
-					s.d.logf("backups: removing the backups of the deleted app %s did not finish: %s", a.name, msg)
-					continue
-				}
+			if err := s.forgetParts(ctx, a.ws, b.storage, b.services, b.pinned); err != nil {
+				s.d.logf("backups: removing the backups of the deleted app %s did not finish: %v", a.name, err)
+				continue
 			}
-			if _, err := s.d.Pool.Exec(ctx, `delete from deleted_app_points where deleted_app_id = $1 and id = any($2)`, a.id, b.points); err != nil {
+			if _, err := s.d.Pool.Exec(ctx, `delete from deleted_app_points where workspace_id = $1 and deleted_app_id = $2 and id = any($3)`,
+				a.ws, a.id, b.points); err != nil {
 				return err
 			}
 			if a.deleteNow {
 				// Their space comes back now, not at the weekly clean-up.
-				if _, err := s.d.Pool.Exec(ctx, `update backup_storages set pruned_at = null where id = $1`, b.storage); err != nil {
+				if _, err := s.d.Pool.Exec(ctx, `update backup_storages set pruned_at = null where workspace_id = $1 and id = $2`, a.ws, b.storage); err != nil {
 					return err
 				}
 			}
@@ -934,6 +940,77 @@ func (s *Scheduler) removeDeleted(ctx context.Context, now time.Time) error {
 		}
 	}
 	return nil
+}
+
+// errNoHolderNow: no server online holds the key; the removal waits.
+var errNoHolderNow = errors.New("no server that holds the backup key is online")
+
+// forgetParts forgets every restore point of the parts in a storage: by
+// their tags, then the pinned ones (kept for good, undo) by name.
+func (s *Scheduler) forgetParts(ctx context.Context, ws, storage uuid.UUID, parts []uuid.UUID, pinned []string) error {
+	tags := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p == uuid.Nil {
+			continue
+		}
+		tags = append(tags, "service:"+p.String())
+	}
+	// Never a forget without a part's tag: with nothing to keep it would
+	// remove every app's restore points in the storage.
+	if len(tags) == 0 {
+		return errors.New("no part to remove restore points of")
+	}
+	run := func(b *proto.BackupJob) error {
+		j, server, err := s.storageJob(ctx, ws, storage, b)
+		if err != nil {
+			return errNoHolderNow
+		}
+		res, err := s.d.Jobs.RunJob(ctx, server, j, nil)
+		if err != nil {
+			return err
+		}
+		if !res.OK {
+			return errors.New(res.Message)
+		}
+		return nil
+	}
+	if err := run(&proto.BackupJob{Tags: tags, Keep: &proto.Retention{}}); err != nil {
+		return err
+	}
+	// Names go to restic as arguments: only what restic itself names.
+	names := slices.DeleteFunc(slices.Clone(pinned), func(x string) bool { return !snapshotName.MatchString(x) })
+	if len(names) == 0 {
+		return nil
+	}
+	return run(&proto.BackupJob{ForgetIDs: names})
+}
+
+// dueDeleted moves the deleted apps whose 30 days ended to removing, except
+// one being restored into a new app now. The rows are locked first, so a
+// restore started at the same moment (which locks the row too) is seen by
+// the check that follows, in a statement of its own.
+func (d *Deps) dueDeleted(ctx context.Context, now time.Time) error {
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	rows, err := tx.Query(ctx, `select id from deleted_apps where state = 'kept' and keep_until <= $1 order by id for update`, now)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `update deleted_apps a set state = 'removing' where id = any($1) and state = 'kept'
+		and not exists (select 1 from deleted_app_restores r where r.deleted_app_id = a.id and r.workspace_id = a.workspace_id and r.state = 'preparing')`, ids); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // finishRemoved marks a deleted app's backups gone, takes it out of the

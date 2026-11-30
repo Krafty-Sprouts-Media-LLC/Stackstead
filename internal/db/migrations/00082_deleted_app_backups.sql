@@ -42,7 +42,9 @@ create table deleted_app_points (
     snapshot_id    text not null,
     bytes          bigint not null default 0,
     volumes        text[] not null default '{}',
-    finished_at    timestamptz not null
+    finished_at    timestamptz not null,
+    pinned         boolean not null default false, -- kept for good or an undo point: retention never forgot it
+    undo           boolean not null default false  -- an undo point: never what a restore brings back
 );
 create index deleted_app_points_app on deleted_app_points (deleted_app_id, storage_id);
 create index deleted_app_points_service on deleted_app_points (service_id);

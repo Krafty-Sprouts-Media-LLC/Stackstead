@@ -33,6 +33,7 @@ type deletedWorld struct {
 	blogEnv  uuid.UUID
 	points   map[string]string // "<part name>/<part>" -> snapshot, Shop's newest
 	all      []string          // every snapshot of Shop's
+	tags     []string          // the service tags of Shop's parts
 	dmu      sync.Mutex
 	deployed [][]uuid.UUID
 }
@@ -89,6 +90,16 @@ func newDeletedWorld(t *testing.T) *deletedWorld {
 		x.all = append(x.all, snap)
 	}
 	rows.Close()
+	trows, err := r.pool.Query(ctx, `select 'service:' || s.id from services s join environments e on e.id = s.environment_id where e.project_id = $1`, x.project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for trows.Next() {
+		var tag string
+		_ = trows.Scan(&tag)
+		x.tags = append(x.tags, tag)
+	}
+	trows.Close()
 	for _, want := range []string{"notes/volumes", "notes-db/database"} {
 		if x.points[want] == "" {
 			t.Fatalf("Shop has no %s point: %v", want, x.points)
@@ -129,18 +140,28 @@ func (x *deletedWorld) deleted(t *testing.T) *backups.DeletedApp {
 	return nil
 }
 
-// forgotten are the snapshots every forget job named, in order.
-func (x *deletedWorld) forgotten() []string {
+// forgotten are what every removal forget named: the part tags of a forget
+// with nothing to keep, then snapshots by name.
+func (x *deletedWorld) forgotten() (tags, names []string) {
 	x.f.mu.Lock()
 	defer x.f.mu.Unlock()
-	var out []string
 	for _, j := range x.f.sent {
-		if j.Kind == proto.JobBackupForget && j.Backup != nil {
-			out = append(out, j.Backup.ForgetIDs...)
+		if j.Kind != proto.JobBackupForget || j.Backup == nil {
+			continue
+		}
+		names = append(names, j.Backup.ForgetIDs...)
+		if k := j.Backup.Keep; k != nil && *k == (proto.Retention{}) {
+			if len(j.Backup.Tags) == 0 {
+				panic("a forget with nothing to keep and no tag removes everything")
+			}
+			tags = append(tags, j.Backup.Tags...)
 		}
 	}
-	return out
+	return tags, names
 }
+
+// shopTags are the service tags of Shop's parts.
+func (x *deletedWorld) shopTags(*testing.T) []string { return x.tags }
 
 func (x *deletedWorld) activity(t *testing.T, action string) []activity.Row {
 	t.Helper()
@@ -187,8 +208,8 @@ func TestDeleteKeepsBackupsFor30Days(t *testing.T) {
 	}
 	// Nothing goes before its 30 days.
 	x.tick(t, want.Add(-time.Minute))
-	if f := x.forgotten(); len(f) != 0 {
-		t.Fatalf("forgotten before 30 days: %v", f)
+	if tags, names := x.forgotten(); len(tags)+len(names) != 0 {
+		t.Fatalf("forgotten before 30 days: %v %v", tags, names)
 	}
 	if d := x.deleted(t); d == nil || d.State != "kept" {
 		t.Fatalf("deleted app after 29 days = %+v", d)
@@ -198,6 +219,12 @@ func TestDeleteKeepsBackupsFor30Days(t *testing.T) {
 func TestRestoreDeletedAppIntoNewApp(t *testing.T) {
 	x := newDeletedWorld(t)
 	ctx := context.Background()
+	// A newer undo point (the data before a restore was applied) is never
+	// what comes back.
+	if _, err := x.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, part, status, snapshot_id, trigger, queued_at, finished_at)
+		values ($1, $2, $3, $4, 'database', 'succeeded', 'abcabcabcabc', 'undo', $5, $5)`, uuid.New(), x.ws, x.db, x.st, x.now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
 	x.deleteShop(t, false)
 	d := x.deleted(t)
 	x.setNow(x.now.Add(10 * 24 * time.Hour))
@@ -316,11 +343,22 @@ func TestRestoreDeletedAppNeverTakesAUsedName(t *testing.T) {
 
 func TestDeletedAppBackupsGoAfter30DaysAndOnlyThem(t *testing.T) {
 	x := newDeletedWorld(t)
+	// One of Shop's points is kept for good: retention never forgets it,
+	// so it goes by name.
+	var keptSnap string
+	if err := x.pool.QueryRow(context.Background(), `update backup_runs set kept = true where id = (
+		select id from backup_runs where service_id = $1 and status = 'succeeded' order by finished_at limit 1) returning snapshot_id`, x.notes).Scan(&keptSnap); err != nil {
+		t.Fatal(err)
+	}
 	x.deleteShop(t, false)
 	blogBefore := x.runs(t, x.blog)
 	x.tick(t, x.now.Add(30*24*time.Hour+time.Minute))
-	if f := x.forgotten(); !sameSet(f, x.all) {
-		t.Fatalf("forgotten = %v, want exactly Shop's %v", f, x.all)
+	tags, names := x.forgotten()
+	if !sameSet(tags, x.shopTags(t)) || slices.Contains(tags, "service:"+x.blog.String()) {
+		t.Fatalf("forgot the parts %v, want exactly Shop's %v", tags, x.shopTags(t))
+	}
+	if !slices.Equal(names, []string{keptSnap}) {
+		t.Fatalf("forgot by name %v, want only the point kept for good %s", names, keptSnap)
 	}
 	if d := x.deleted(t); d != nil {
 		t.Fatalf("still listed after its backups went: %+v", d)
@@ -337,9 +375,9 @@ func TestDeletedAppBackupsGoAfter30DaysAndOnlyThem(t *testing.T) {
 		t.Fatalf("activity = %+v", a)
 	}
 	// Removed once: a later tick sends nothing more.
-	n := len(x.forgotten())
+	n, m := x.forgotten()
 	x.tick(t, x.now.Add(time.Hour))
-	if len(x.forgotten()) != n {
+	if n2, m2 := x.forgotten(); len(n2) != len(n) || len(m2) != len(m) {
 		t.Fatal("the removal ran twice")
 	}
 	_, err := x.exec(t, admin, "backup.deleted.restore", map[string]any{"id": x.project, "name": "Shop"})
@@ -354,12 +392,12 @@ func TestDeleteBackupsNowRemovesThemAtOnce(t *testing.T) {
 	if out["backupsKeptUntil"] != nil {
 		t.Fatalf("output = %v", out)
 	}
-	if a := x.activity(t, "project.delete"); len(a) != 1 || !strings.Contains(a[0].Summary, "its backups") {
+	if a := x.activity(t, "project.delete"); len(a) != 1 || !strings.Contains(a[0].Summary, "are being deleted") {
 		t.Fatalf("activity = %+v", a)
 	}
 	x.tick(t, x.now.Add(time.Minute))
-	if f := x.forgotten(); !sameSet(f, x.all) {
-		t.Fatalf("forgotten = %v, want %v", f, x.all)
+	if tags, _ := x.forgotten(); !sameSet(tags, x.shopTags(t)) {
+		t.Fatalf("forgot the parts %v, want %v", tags, x.shopTags(t))
 	}
 	if d := x.deleted(t); d != nil {
 		t.Fatalf("still listed: %+v", d)
