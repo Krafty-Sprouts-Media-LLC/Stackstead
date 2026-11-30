@@ -31,7 +31,9 @@ const RenewBefore = 30 * 24 * time.Hour
 // Issuer obtains a certificate for hosts, proving them through Cloudflare
 // DNS with token.
 type Issuer interface {
-	Obtain(ctx context.Context, token string, hosts []string) (certPEM, keyPEM []byte, notAfter time.Time, err error)
+	// Obtain gets a certificate for hosts, for workspace ws: what one workspace
+	// obtained is never handed to another (#106).
+	Obtain(ctx context.Context, ws uuid.UUID, token string, hosts []string) (certPEM, keyPEM []byte, notAfter time.Time, err error)
 }
 
 // Certs keeps DNS-01 certificates.
@@ -62,7 +64,7 @@ func (c *Certs) Obtain(ctx context.Context, wsID uuid.UUID, hosts []string) erro
 	if err != nil {
 		return err
 	}
-	certPEM, keyPEM, notAfter, err := c.Issuer.Obtain(ctx, cf.Token, hosts)
+	certPEM, keyPEM, notAfter, err := c.Issuer.Obtain(ctx, wsID, cf.Token, hosts)
 	if err == nil && time.Until(notAfter) < RenewBefore {
 		// The issuer handed back a certificate that is still near expiry: it
 		// was not renewed. Say so rather than keep it as if it were (#556).
@@ -272,8 +274,11 @@ type ACME struct {
 }
 
 // Obtain implements Issuer.
-func (a ACME) Obtain(ctx context.Context, token string, hosts []string) ([]byte, []byte, time.Time, error) {
-	storage := &certmagic.FileStorage{Path: a.DataDir + "/dns01"}
+func (a ACME) Obtain(ctx context.Context, ws uuid.UUID, token string, hosts []string) ([]byte, []byte, time.Time, error) {
+	// Each workspace keeps its own certificates and keys: in one shared
+	// folder, keyed by name only, a certificate and private key one
+	// workspace obtained could be handed to another (#106).
+	storage := &certmagic.FileStorage{Path: a.DataDir + "/dns01/" + ws.String()}
 	cfg := certmagic.NewDefault()
 	cfg.Storage = storage
 	ca := certmagic.LetsEncryptProductionCA

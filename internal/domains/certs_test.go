@@ -38,7 +38,7 @@ type fakeIssuer struct {
 	lasts time.Duration
 }
 
-func (f *fakeIssuer) Obtain(_ context.Context, token string, hosts []string) ([]byte, []byte, time.Time, error) {
+func (f *fakeIssuer) Obtain(_ context.Context, _ uuid.UUID, token string, hosts []string) ([]byte, []byte, time.Time, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked = append(f.asked, hosts)
