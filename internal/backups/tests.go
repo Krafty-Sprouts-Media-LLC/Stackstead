@@ -352,7 +352,9 @@ func redisCompare(found proto.BackupSaved, want, live int64) (proto.BackupSaved,
 	switch {
 	case want > 0:
 		return found, fmt.Sprintf("restored, but 0 keys; its backup had %d", want), false, nil
-	case live > 0:
+	case want < 0 && live > 0:
+		// Only when the backup has no count of its own: a known 0 is a
+		// cache that was really empty then, whatever it held before (#1143).
 		return found, fmt.Sprintf("restored, but 0 keys; the database had %d around the time of its backup", live), false, nil
 	}
 	return found, "", false, nil
