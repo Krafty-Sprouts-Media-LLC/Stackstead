@@ -46,7 +46,7 @@ func TestClearBuildCache_AdminOnlyScopedAndConnected(t *testing.T) {
 		t.Fatalf("another workspace's owner: %v, want not found", err)
 	}
 	_, err := f.exec(t, "server.clear_build_cache", tenancy.RoleAdmin, f.wsA, map[string]any{"serverId": id})
-	if msg, ok := servers.IsInvalid(err); !ok || msg != "edge-01 is not connected, so its build cache cannot be cleared now. Try again once its helper is back." {
+	if msg, ok := invalidMessage(err); !ok || msg != "edge-01 is not connected, so its build cache cannot be cleared now. Try again once its helper is back." {
 		t.Fatalf("a server whose helper is away: %v", err)
 	}
 }

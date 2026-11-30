@@ -144,7 +144,7 @@ func TestSetBuildLimits_AdminOnlyAndBounds(t *testing.T) {
 	for _, c := range refused {
 		c.in["serverId"] = id
 		_, err := f.exec(t, "server.set_build_limits", tenancy.RoleAdmin, f.wsA, c.in)
-		msg, ok := servers.IsInvalid(err)
+		msg, ok := invalidMessage(err)
 		if !ok || !strings.Contains(msg, c.say) {
 			t.Fatalf("%s: err = %v, want a message with %q", c.name, err, c.say)
 		}
@@ -200,7 +200,7 @@ func TestSetBuildLimits_ServerSizeNotKnownYet(t *testing.T) {
 	f := newFixture(t)
 	id := f.addServer(t, f.wsA, "new-01")
 	_, err := f.exec(t, "server.set_build_limits", tenancy.RoleAdmin, f.wsA, map[string]any{"serverId": id, "slots": 2})
-	if msg, ok := servers.IsInvalid(err); !ok || !strings.Contains(msg, "new-01 has not connected yet") {
+	if msg, ok := invalidMessage(err); !ok || !strings.Contains(msg, "new-01 has not connected yet") {
 		t.Fatalf("err = %v, want a message saying the server has not connected yet", err)
 	}
 }

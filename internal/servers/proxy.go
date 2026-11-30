@@ -37,7 +37,7 @@ func registerRestartProxy(reg *actions.Registry, d ActionDeps) {
 				return actions.Result{}, err
 			}
 			if d.RestartProxy == nil || d.Connected == nil || !d.Connected(s.ID) {
-				return actions.Result{}, &ErrInvalid{s.Name + " is not connected, so its web proxy cannot be restarted now. Try again once its helper is back."}
+				return actions.Result{}, actions.Invalid(s.Name + " is not connected, so its web proxy cannot be restarted now. Try again once its helper is back.")
 			}
 			return actions.Result{
 				Output: map[string]any{"restarting": true},
