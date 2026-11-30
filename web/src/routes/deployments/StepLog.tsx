@@ -3,7 +3,7 @@
 // deployment log); a find box with how many lines match; failed lines marked;
 // followed while the step runs; Copy and Download underneath. Secret values
 // are already masked by the server.
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { CopyIcon, DownloadIcon, PauseIcon, PlayIcon, SearchIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -58,6 +58,8 @@ export function StepLog({
 		queryFn: () => stepLog(ws, d.id, row?.key ?? ''),
 		enabled: !whole && Boolean(row && !row.synthetic && row.state !== 'idle'),
 		refetchInterval: going ? 2000 : false,
+		// The last log stays shown while the next step's loads (#1084); a row with no log of its own shows none.
+		placeholderData: row && !row.synthetic ? keepPreviousData : undefined,
 	})
 	const box = useRef<HTMLDivElement>(null)
 	const text = whole ? d.log : (log.data ?? '')
