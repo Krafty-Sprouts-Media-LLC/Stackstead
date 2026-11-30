@@ -129,7 +129,7 @@ func TestTunnel_ClosesWhenAccessEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.do(owner, "PUT", "/api/v1/workspaces/"+ws+"/databases/"+db+"/tunnel-access", map[string]any{"allow": false})
-	if why := waitClosed(t, c2, 3*time.Second); !strings.Contains(why, "no longer") {
+	if why := waitClosed(t, c2, 3*time.Second); !strings.Contains(why, "access to this database's tunnel") {
 		t.Fatalf("closed with %q, want it to say access ended", why)
 	}
 }
