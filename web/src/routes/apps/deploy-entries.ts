@@ -84,12 +84,18 @@ export type RegistryWatch = {
 export const appDeploysQuery = (ws: string, envId: string, state: string, part: string) =>
 	queryOptions({
 		queryKey: ['app-deploys', ws, envId, state, part],
-		queryFn: () => {
+		queryFn: async () => {
 			const q = new URLSearchParams()
 			if (state !== 'all') q.set('state', state)
 			if (part !== 'all') q.set('part', part)
 			const qs = q.toString()
-			return api<Entry[]>(`${wsPath(ws)}/environments/${envId}/deploys${qs ? `?${qs}` : ''}`)
+			// The server answers { deploys, live, liveDeployId, next } (#963); read
+			// as a plain list it crashed the page ("E.find is not a function",
+			// owner's Telema test, 2026-11-30). A plain list is still taken.
+			const r = await api<{ deploys: Entry[] | null } | Entry[]>(
+				`${wsPath(ws)}/environments/${envId}/deploys${qs ? `?${qs}` : ''}`,
+			)
+			return Array.isArray(r) ? r : (r?.deploys ?? [])
 		},
 		// A running deploy is watched closely; a quiet list is read every half minute.
 		refetchInterval: (query) => (query.state.data?.some(isGoing) ? 5_000 : 30_000),
