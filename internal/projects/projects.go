@@ -58,7 +58,10 @@ func Visible(ctx context.Context, q db.Querier, a actions.Actor, wsID uuid.UUID)
 	var limited bool
 	err = q.QueryRow(ctx, `select projects_limited from memberships where workspace_id = $1 and user_id = $2`, wsID, a.UserID).Scan(&limited)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, []uuid.UUID{}, nil // not a member: nothing
+		// No membership row: membership is not decided here (every request
+		// checks it before an action runs). As before #87, nothing limits
+		// this person.
+		return true, nil, nil
 	}
 	if err != nil {
 		return false, nil, err
