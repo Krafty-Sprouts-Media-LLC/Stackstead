@@ -220,3 +220,32 @@ func TestIsMemberEmail(t *testing.T) {
 		t.Fatal("reported member of b")
 	}
 }
+
+// A new password link from an instance admin cancels the person's other open
+// links, so only the newest one works (issue 46).
+func TestCreatePasswordLink_CancelsOtherOpenLinks(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	s := tenancy.NewStore(pool)
+	u, _ := s.CreateUser(ctx, pool, "k@example.com", "h", false)
+	self, _, _, err := s.NewSelfLink(ctx, pool, "k@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _, err := s.CreatePasswordLink(ctx, pool, u.ID, uuid.Nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _, err := s.CreatePasswordLink(ctx, pool, u.ID, uuid.Nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tok := range map[string]string{"self": self, "first": first} {
+		if _, err := s.UsePasswordLink(ctx, pool, tok, "h2"); !errors.Is(err, tenancy.ErrResetLinkInvalid) {
+			t.Errorf("%s link still works after a newer admin link: %v", name, err)
+		}
+	}
+	if _, err := s.UsePasswordLink(ctx, pool, second, "h2"); err != nil {
+		t.Fatalf("newest link: %v", err)
+	}
+}
