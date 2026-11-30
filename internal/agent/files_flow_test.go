@@ -173,3 +173,29 @@ func TestDownloadWithoutAWindowSendsAsBefore(t *testing.T) {
 		t.Errorf("%d downloads left registered", left)
 	}
 }
+
+// #1139: a Files job ends at its own time limit (plus filesGrace), even when
+// the control server's word to stop never arrives.
+func TestDownloadEndsAtItsTimeLimit(t *testing.T) {
+	old := filesGrace
+	filesGrace = 0
+	defer func() { filesGrace = old }()
+	dir := t.TempDir()
+	bigFile(t, dir, 10*frameSize)
+	g := newFlowRig(t, dir)
+	const id = proto.FilesStreamBase + 25
+	j := fileJob(id, proto.FilesGet, "big.bin")
+	j.Kind, j.Timeout = proto.JobFiles, 300*time.Millisecond
+	j.Files.Window = frameSize
+	g.r.FilesFlow.Expect(id, j.Files.Window)
+	done := make(chan proto.JobResult, 1)
+	go func() { done <- g.r.RunJob(context.Background(), j) }() // no credit, no stop
+	select {
+	case res := <-done:
+		if res.OK {
+			t.Error("a download cut off by its time limit reported success")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a download with no credit waited past its time limit")
+	}
+}
