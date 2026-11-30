@@ -5,10 +5,12 @@ package variables
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
@@ -266,6 +268,28 @@ func ValueOf(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 	}
 	v, err := box.Open(sealed, aad(id))
 	return string(v), err
+}
+
+// NextValueOf returns the value the next deploy would use for one of a
+// service's own variables, secret or not, and whether it is set. It is for
+// comparing against a value that came in (an import again), never for showing:
+// the caller must not return or log it (#128).
+func NextValueOf(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceID uuid.UUID, name string) (string, bool, error) {
+	var id uuid.UUID
+	var next []byte
+	err := q.QueryRow(ctx, `select id, next_value_sealed from variables where workspace_id = $1 and service_id = $2 and name = $3 and next is not null`,
+		wsID, serviceID, name).Scan(&id, &next)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	v, err := box.Open(next, aad(id))
+	if err != nil {
+		return "", false, err
+	}
+	return string(v), true, nil
 }
 
 // ReplaceNext stages a new value for a service's own variable, keeping how

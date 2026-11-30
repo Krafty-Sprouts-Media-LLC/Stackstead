@@ -248,6 +248,24 @@ func TestComposeAPI_PlanThenImport(t *testing.T) {
 	}
 }
 
+// #109: the plan runs the Compose loader on what the caller sends, so it needs
+// a developer, like the import. A viewer is refused; a developer is not.
+func TestComposeAPI_PlanNeedsDeveloper(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	_, env, _, _ := e.project(t, owner, ws)
+	path := "/api/v1/workspaces/" + ws + "/environments/" + env + "/compose/plan"
+	file := map[string]any{"file": "services:\n  web:\n    image: nginx:1.29\n"}
+	viewer, _ := e.join(owner, ws, "viewer@example.com", "viewer")
+	if code, _ := e.do(viewer, "POST", path, file); code != 403 {
+		t.Fatalf("viewer planning an import = %d, want 403", code)
+	}
+	dev, _ := e.join(owner, ws, "dev@example.com", "developer")
+	if code, out := e.do(dev, "POST", path, file); code != 200 {
+		t.Fatalf("developer planning an import = %d %v", code, out)
+	}
+}
+
 func TestLogsStream_ViewerForbidden(t *testing.T) {
 	e := newServerEnv(t)
 	owner, ws := e.admin()

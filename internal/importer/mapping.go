@@ -141,6 +141,7 @@ func Map(p dokploy.Project, d Details) (Report, error) {
 	var r Report
 	mounted := map[string]bool{}
 	appNames := map[string]bool{}
+	dbHosts := databaseHosts(p, d)
 	for _, env := range p.Environments {
 		branch := majorityBranch(env, d.Apps)
 		r.Environments = append(r.Environments, EnvPlan{DokployEnvID: env.EnvironmentID, Name: env.Name, Branch: branch})
@@ -150,7 +151,13 @@ func Map(p dokploy.Project, d Details) (Report, error) {
 				continue
 			}
 			appNames[a.AppName] = true
-			r.Items = append(r.Items, mapApp(p, env, a, branch)...)
+			items := mapApp(p, env, a, branch)
+			var texts []string
+			for _, v := range items[0].Becomes.Vars {
+				texts = append(texts, v.Value)
+			}
+			noteOtherEnvDatabases(&items[0], dbHosts, env.EnvironmentID, texts)
+			r.Items = append(r.Items, items...)
 			for _, m := range a.Mounts {
 				mounted[m.VolumeName] = true
 			}
@@ -162,7 +169,9 @@ func Map(p dokploy.Project, d Details) (Report, error) {
 				continue
 			}
 			appNames[c.AppName] = true
-			r.Items = append(r.Items, mapCompose(p, env, c, d.ComposeFiles[c.ComposeID]))
+			ci := mapCompose(p, env, c, d.ComposeFiles[c.ComposeID])
+			noteOtherEnvDatabases(&ci, dbHosts, env.EnvironmentID, []string{c.Env, d.ComposeFiles[c.ComposeID]})
+			r.Items = append(r.Items, ci)
 			for _, m := range c.Mounts {
 				mounted[m.VolumeName] = true
 			}
@@ -195,6 +204,69 @@ func Map(p dokploy.Project, d Details) (Report, error) {
 			Note: "Dokploy's own backup schedules are not copied. Choose the Stackstead backup policy each service should follow."})
 	}
 	return r, nil
+}
+
+// dbHost is a Dokploy database seen from other environments.
+type dbHost struct{ envID, name string }
+
+// databaseHosts lists every database of the project by the name its
+// neighbours reach it by on Dokploy (its appName).
+func databaseHosts(p dokploy.Project, d Details) map[string]dbHost {
+	out := map[string]dbHost{}
+	for _, env := range p.Environments {
+		for _, refs := range [][]dokploy.ServiceRef{env.Postgres, env.Redis, env.Mysql, env.Mariadb, env.Mongo, env.Libsql} {
+			for _, ref := range refs {
+				if db, ok := d.DBs[ref.ID]; ok && db.AppName != "" {
+					out[db.AppName] = dbHost{envID: env.EnvironmentID, name: db.Name}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// noteOtherEnvDatabases grades an item "With a note" when its variables (or
+// file) reach a database of another environment by name. On Dokploy every
+// service shares one network, so that works there; here each environment has
+// its own network and the name stops answering (#330). Only the database's
+// and the variables' names are said, never a value.
+func noteOtherEnvDatabases(it *Item, hosts map[string]dbHost, envID string, texts []string) {
+	var found []string
+	for host, db := range hosts {
+		if db.envID == envID || !slices.ContainsFunc(texts, func(t string) bool { return mentionsHost(t, host) }) {
+			continue
+		}
+		found = append(found, db.name)
+	}
+	if len(found) == 0 {
+		return
+	}
+	slices.Sort(found)
+	note := "It uses the database " + strings.Join(found, ", ") + ", which is in another Dokploy environment. Dokploy puts every service on one network, but Stackstead gives each environment its own, so after the move it cannot reach that database by name. Move the database into this environment, or point the app at it by address."
+	if it.Grade == Comes {
+		it.Grade = Note
+	}
+	it.Note = strings.TrimSpace(it.Note + " " + note)
+}
+
+// mentionsHost reports whether text names host as a whole name, not as part
+// of a longer one.
+func mentionsHost(text, host string) bool {
+	for i := 0; ; {
+		j := strings.Index(text[i:], host)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(host)
+		if (start == 0 || !nameChar(text[start-1])) && (end == len(text) || !nameChar(text[end])) {
+			return true
+		}
+		i = end
+	}
+}
+
+func nameChar(c byte) bool {
+	return c == '-' || c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 // majorityBranch is the branch most of an environment's GitHub apps build

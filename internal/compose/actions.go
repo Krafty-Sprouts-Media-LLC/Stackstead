@@ -49,15 +49,20 @@ func CreateApp(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID, envID uui
 	if err != nil {
 		return uuid.Nil, err
 	}
+	// The same checks service.create makes: the plan only warned (#108).
+	image, settings, err := checkPlanned(ps)
+	if err != nil {
+		return uuid.Nil, err
+	}
 	// Its name and extra names (an imported service keeps its old one) must
 	// not be another service's in the environment (#374).
 	if err := services.NamesFree(ctx, tx, envID, uuid.Nil, append([]string{name}, ps.Settings.Aliases...)); err != nil {
 		return uuid.Nil, err
 	}
 	id := uuid.Must(uuid.NewV7())
-	b, _ := json.Marshal(ps.Settings)
+	b, _ := json.Marshal(settings)
 	if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'app', $4, $5, $6, $7)`,
-		id, wsID, envID, name, ps.Image, ps.Tag, b); err != nil {
+		id, wsID, envID, name, image, ps.Tag, b); err != nil {
 		if strings.Contains(err.Error(), "services_name") {
 			return uuid.Nil, actions.Invalid("This environment already has a service called " + name + ". Import into an empty environment, or use Import again.")
 		}
@@ -251,11 +256,17 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 					}
 					changed++
 				}
-				nb, _ := json.Marshal(ps.Settings)
-				ob, _ := json.Marshal(s.Settings)
-				if s.Image != ps.Image || s.Tag != ps.Tag || string(nb) != string(ob) {
+				// Only what the file says changes; a port or health check set
+				// in Stackstead stays (#127). The result is checked like a
+				// new app's (#108).
+				image, merged, err := checkPlanned(PlannedService{Name: ps.Name, Image: ps.Image, Settings: mergeSettings(s.Settings, ps.Settings)})
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if s.Image != image || s.Tag != ps.Tag || !sameSettings(s.Settings, merged) {
+					nb, _ := json.Marshal(merged)
 					if _, err := tx.Exec(ctx, `update services set image = $3, tag = $4, settings = $5 where workspace_id = $1 and id = $2`,
-						c.WorkspaceID, s.ID, ps.Image, ps.Tag, nb); err != nil {
+						c.WorkspaceID, s.ID, image, ps.Tag, nb); err != nil {
 						return actions.Result{}, err
 					}
 					changed++
@@ -272,7 +283,17 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 						}
 						continue
 					}
-					if have[i].Secret || have[i].Value != v.Value {
+					// A secret's value is not in have: compare the sealed value
+					// itself, so an unchanged one says nothing (#128).
+					same := have[i].Value == v.Value
+					if have[i].Secret {
+						cur, ok, err := variables.NextValueOf(ctx, tx, box, c.WorkspaceID, s.ID, v.Name)
+						if err != nil {
+							return actions.Result{}, err
+						}
+						same = ok && cur == v.Value
+					}
+					if !same {
 						notes = append(notes, s.Name+": "+v.Name+" differs in the file; change it in Variables if the file is right.")
 					}
 				}

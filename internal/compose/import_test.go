@@ -152,3 +152,53 @@ func TestImport_MakesDeployGroupsFromTheBlock(t *testing.T) {
 		t.Fatalf("reimport made %d groups, want 1", groups)
 	}
 }
+
+// #128: an import again with an unchanged file says nothing about a secret; a
+// secret that really changed in the file is still named (never its value).
+func TestReimport_UnchangedSecretSaysNothing(t *testing.T) {
+	f := setupDB(t)
+	file := "services:\n  db:\n    image: mariadb:11\n    environment:\n      MARIADB_ROOT_PASSWORD: s3cret-one\n"
+	f.must(t, dev, "compose.import", map[string]any{"environmentId": f.env, "file": file})
+	out := f.must(t, dev, "compose.reimport", map[string]any{"environmentId": f.env, "file": file})
+	if notes, _ := out["notes"].([]string); len(notes) != 0 {
+		t.Fatalf("unchanged file, notes = %v", notes)
+	}
+	changed := strings.Replace(file, "s3cret-one", "s3cret-two", 1)
+	out = f.must(t, dev, "compose.reimport", map[string]any{"environmentId": f.env, "file": changed})
+	notes, _ := out["notes"].([]string)
+	if len(notes) != 1 || !strings.Contains(notes[0], "MARIADB_ROOT_PASSWORD differs") || strings.Contains(notes[0], "s3cret") {
+		t.Fatalf("changed secret, notes = %v", notes)
+	}
+}
+
+// #127: an import again changes only what the file says: a port and a health
+// check set in Stackstead stay when the file has none.
+func TestReimport_KeepsSettingsTheFileDoesNotMention(t *testing.T) {
+	f := setupDB(t)
+	ctx := context.Background()
+	file := "services:\n  wordpress:\n    image: wordpress:6.8\n"
+	f.must(t, dev, "compose.import", map[string]any{"environmentId": f.env, "file": file})
+	svcs, _ := services.InEnvironment(ctx, f.pool, f.ws, f.env)
+	f.must(t, dev, "service.update_settings", map[string]any{"serviceId": svcs[0].ID,
+		"settings": map[string]any{"port": 80, "health": map[string]any{"kind": "tcp", "port": 80}}})
+	f.must(t, dev, "compose.reimport", map[string]any{"environmentId": f.env, "file": file})
+	svcs, _ = services.InEnvironment(ctx, f.pool, f.ws, f.env)
+	if s := svcs[0].Settings; s.Port != 80 || s.Health.Kind != "tcp" {
+		t.Fatalf("settings after import again = port %d, health %s; want 80 and tcp", s.Port, s.Health.Kind)
+	}
+}
+
+// #108: an import stores an app only if service.create would: settings the
+// plan only warned about are refused, naming the service.
+func TestImport_RefusesSettingsServiceCreateRefuses(t *testing.T) {
+	f := setupDB(t)
+	file := "services:\n  web:\n    image: nginx:1.29\n    deploy:\n      resources:\n        limits:\n          cpus: \"300\"\n"
+	raw, _ := json.Marshal(map[string]any{"environmentId": f.env, "file": file})
+	_, err := f.reg.Execute(context.Background(), "compose.import", actions.Call{Actor: dev, WorkspaceID: f.ws, Input: raw})
+	if err == nil || !strings.Contains(err.Error(), "web: ") || !strings.Contains(err.Error(), "CPU limit") {
+		t.Fatalf("import = %v, want a refusal naming web and the CPU limit", err)
+	}
+	if svcs, _ := services.InEnvironment(context.Background(), f.pool, f.ws, f.env); len(svcs) != 0 {
+		t.Fatalf("%d services were stored", len(svcs))
+	}
+}
