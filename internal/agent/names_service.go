@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -123,10 +124,29 @@ func writeWhole(path string, b []byte, mode os.FileMode) error {
 		err = os.Chmod(name, mode)
 	}
 	if err == nil {
-		err = os.Rename(name, path)
+		err = renameRetrying(os.Rename, name, path, runtime.GOOS == "windows")
 	}
 	if err != nil {
 		_ = os.Remove(name)
+	}
+	return err
+}
+
+// renameRetrying renames from to to. On Windows a reader that has the old file
+// open (the answerer polls it) makes the rename fail with "Access is denied"
+// for a moment, so it tries a few times, a little longer apart each time
+// (#324). Elsewhere a rename over an open file just works, and one try is made.
+func renameRetrying(rename func(from, to string) error, from, to string, retry bool) error {
+	tries := 1
+	if retry {
+		tries = 6
+	}
+	var err error
+	for i := range tries {
+		if err = rename(from, to); err == nil {
+			return nil
+		}
+		time.Sleep(time.Duration(i+1) * 10 * time.Millisecond)
 	}
 	return err
 }

@@ -147,7 +147,11 @@ func (s *LogStore) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage,
 	if timeout <= 0 {
 		timeout = DefaultSearchTimeout
 	}
-	deadline := time.Now().Add(timeout)
+	now := time.Now
+	if s.clock != nil {
+		now = s.clock
+	}
+	deadline := now().Add(timeout)
 	text := strings.ToLower(q.Text)
 	from, to := q.From.UTC(), q.To.UTC()
 	below, hasCursor := parseCursor(q.Cursor)
@@ -174,7 +178,7 @@ func (s *LogStore) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage,
 		var ring []proto.LogLine // the newest `need` matches of this day, oldest first
 		matches, late := 0, false
 		err := s.readDay(q.ServiceID, day, func(n int, l storedLine) bool {
-			if time.Now().After(deadline) || ctx.Err() != nil {
+			if now().After(deadline) || ctx.Err() != nil {
 				late = true
 				return false
 			}

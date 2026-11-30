@@ -6,6 +6,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -70,6 +71,31 @@ func TestNamesFile_WritesTheTable(t *testing.T) {
 // The answerer's side: it answers from the file as soon as it starts, picks
 // up changes, and keeps its last good table when the file is missing or
 // broken.
+// A rename that Windows refuses for a moment (a reader has the file open) is
+// tried again; elsewhere it is tried once (#324).
+func TestRenameRetrying(t *testing.T) {
+	denied := errors.New("Access is denied")
+	calls := 0
+	flaky := func(_, _ string) error {
+		calls++
+		if calls < 3 {
+			return denied
+		}
+		return nil
+	}
+	if err := renameRetrying(flaky, "a", "b", true); err != nil || calls != 3 {
+		t.Fatalf("with retry: err = %v after %d calls, want success on the 3rd", err, calls)
+	}
+	calls = 0
+	if err := renameRetrying(flaky, "a", "b", false); !errors.Is(err, denied) || calls != 1 {
+		t.Fatalf("without retry: err = %v after %d calls, want the error after 1", err, calls)
+	}
+	always := func(_, _ string) error { return denied }
+	if err := renameRetrying(always, "a", "b", true); !errors.Is(err, denied) {
+		t.Fatalf("a rename that never works: err = %v, want the last error", err)
+	}
+}
+
 func TestNames_ServesTheTableFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "table.json")
 	f := &NamesFile{Path: path}

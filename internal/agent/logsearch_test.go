@@ -144,12 +144,16 @@ func TestSearchStopsAfter10Seconds(t *testing.T) {
 		_ = s.Write("svc", line(searchDay.AddDate(0, 0, -d), fmt.Sprintf("day %d", d)))
 	}
 	_ = s.Flush()
-	s.SearchTimeout = 50 * time.Millisecond
+	// A clock the test moves itself, so the budget is spent exactly when the
+	// second day starts being read, however slow or busy the machine is (#324).
+	s.SearchTimeout = time.Second
+	fake := time.Now()
+	s.clock = func() time.Time { return fake }
 	read := 0
 	s.onLine = func() {
 		read++
 		if read > 1 {
-			time.Sleep(100 * time.Millisecond) // the second day reads slowly
+			fake = fake.Add(time.Minute) // the second day reads slowly
 		}
 	}
 	q := query("day")

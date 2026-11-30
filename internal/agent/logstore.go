@@ -49,7 +49,8 @@ type LogStore struct {
 	// SearchTimeout bounds one search (DefaultSearchTimeout when zero).
 	SearchTimeout time.Duration
 
-	onLine func() // tests: called for each line a search reads
+	onLine func()           // tests: called for each line a search reads
+	clock  func() time.Time // tests: the search's clock, so its budget does not depend on how fast the machine is
 
 	mu     sync.Mutex
 	days   map[string]*logDay               // service -> the day being written
