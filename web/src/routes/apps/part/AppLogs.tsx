@@ -156,7 +156,8 @@ export function AppLogs({
 	const [level, setLevel] = useState<Level>('all')
 	const [limit, setLimit] = useState(500)
 	const [newest, setNewest] = useState(false)
-	const [wrap, setWrap] = useState(false)
+	// Long lines wrap by default, so an error's end is readable without a sideways scroll; Wrap: off keeps one line each.
+	const [wrap, setWrap] = useState(true)
 	const [times, setTimes] = useState(true)
 	// Pause and Around belong to the view they were made in: a change of part, time, search or level drops them.
 	const viewKey = [every ? 'all' : (chosen?.id ?? ''), time, range?.from, range?.to, query, level].join('|')
@@ -587,7 +588,7 @@ export function AppLogs({
 								<div
 									className={cn(
 										'group flex flex-wrap gap-x-2.5 px-3 py-0.75',
-										wrap ? 'whitespace-pre-wrap' : 'whitespace-pre-wrap md:whitespace-pre',
+										wrap ? 'whitespace-pre-wrap' : 'whitespace-pre',
 										isHit && 'bg-term-ink/15',
 										r.copy && 'border-l-2 border-err/55',
 										r.level === 'error' && 'border-l-2 border-err',
