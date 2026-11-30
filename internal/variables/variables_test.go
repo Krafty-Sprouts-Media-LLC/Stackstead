@@ -441,3 +441,19 @@ func TestDatabaseVariablesAreGuarded(t *testing.T) {
 		t.Fatalf("an app part's own POSTGRES_USER = %v", err)
 	}
 }
+
+// #98: a shared variable never reaches a database Stackstead runs, so it
+// cannot be used to change the database past its admin-only settings.
+func TestSharedVariablesSkipDatabases(t *testing.T) {
+	f := setup(t)
+	if _, err := f.pool.Exec(context.Background(), `update services set kind = 'database' where id = $1`, f.worker); err != nil {
+		t.Fatal(err)
+	}
+	f.set(t, map[string]any{"environmentId": f.env, "name": "LD_PRELOAD", "value": "/tmp/x.so"})
+	if r := f.resolve(t, f.worker, variables.Next, nil); r.Env["LD_PRELOAD"] != "" {
+		t.Fatal("a shared variable reached a database")
+	}
+	if r := f.resolve(t, f.web, variables.Next, nil); r.Env["LD_PRELOAD"] != "/tmp/x.so" {
+		t.Fatal("an app part lost a shared variable")
+	}
+}
