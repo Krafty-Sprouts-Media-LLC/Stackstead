@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
@@ -256,5 +258,42 @@ func TestMainAddress_OtherWorkspaceNotFound(t *testing.T) {
 	}
 	if f.roleOf(t, "a.example.com") != "main" {
 		t.Fatal("another workspace changed the role")
+	}
+}
+
+// A main address that is not a plain host name (a wildcard, or a host that
+// came in unchecked) never becomes a redirect target, and cannot be made
+// main: one bad target would stop the proxy for the whole server.
+func TestMainAddress_BadHostIsNeverATarget(t *testing.T) {
+	f := setup(t)
+	_, err := f.pool.Exec(context.Background(), `insert into domains (id, workspace_id, service_id, host, role) values ($1, $2, $3, '*.example.com', 'serves')`,
+		uuid.Must(uuid.NewV7()), f.ws, f.web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id uuid.UUID
+	_ = f.pool.QueryRow(context.Background(), `select id from domains where host = '*.example.com'`).Scan(&id)
+	if _, err := f.exec(admin, "domain.set_role", map[string]any{"id": id, "role": "main"}); err == nil {
+		t.Fatal("a wildcard was made main")
+	}
+	_, _ = f.pool.Exec(context.Background(), `update domains set role = 'main' where id = $1`, id)
+	f.certified(t, "*.example.com")
+	if r := f.routes(t); r[tempHost].RedirectTo != "" {
+		t.Fatalf("Stackstead address redirects to a wildcard: %+v", r[tempHost])
+	}
+}
+
+// The www twin is skipped when another app has that name as its own domain.
+func TestMainAddress_WWWTwinOfAnotherApp(t *testing.T) {
+	f := setup(t)
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "example.com"})
+	var env uuid.UUID
+	_ = f.pool.QueryRow(context.Background(), `select environment_id from services where id = $1`, f.web).Scan(&env)
+	api := f.must(t, admin, "service.create", map[string]any{"environmentId": env, "name": "api", "image": "nginx", "tag": "1.27", "settings": map[string]any{"port": 80}})["id"].(uuid.UUID)
+	_, _ = f.pool.Exec(context.Background(), `update services set live_settings = settings, live_image = image, live_tag = tag where id = $1`, api)
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": api, "host": "www.example.com", "wwwRedirect": true})
+	r := f.routes(t) // fails on two routes for one host
+	if r["example.com"].ServiceID != f.web.String() || r["example.com"].RedirectTo != "" {
+		t.Fatalf("example.com = %+v, want web's own route", r["example.com"])
 	}
 }

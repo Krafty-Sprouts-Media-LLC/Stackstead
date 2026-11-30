@@ -439,6 +439,12 @@ func moved(host string) obj {
 	return obj{"handler": "static_response", "status_code": 301, "headers": obj{"Location": []string{"https://" + host + "{http.request.uri}"}}}
 }
 
+// onlyPaths limits a redirecting route to origin-form request targets
+// (/...). {http.request.uri} is the target as sent, so an opaque one such as
+// "http:@evil.com" would otherwise end up after the host in the Location and
+// change where it points (security review of #1164).
+var onlyPaths = []string{"/*"}
+
 // redirectHostRE is a plain DNS name: letters, digits, hyphens and dots.
 var redirectHostRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
@@ -517,6 +523,8 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 		if r.PathPrefix != "" {
 			p := "/" + strings.Trim(r.PathPrefix, "/")
 			match["path"] = []string{p, p + "/*"}
+		} else if r.RedirectTo != "" {
+			match["path"] = onlyPaths
 		}
 		var handle []any
 		switch {
@@ -547,12 +555,12 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 					continue
 				}
 				wwwHosts = append(wwwHosts, "www."+h)
-				wwwRoutes = append(wwwRoutes, obj{"match": []any{obj{"host": []string{"www." + h}}}, "handle": []any{moved(h)}, "terminal": true})
+				wwwRoutes = append(wwwRoutes, obj{"match": []any{obj{"host": []string{"www." + h}, "path": onlyPaths}}, "handle": []any{moved(h)}, "terminal": true})
 			}
 		}
 		httpsRoutes = append(append(httpsRoutes, wwwRoutes...), app)
 		if r.ForceHTTPS {
-			httpRoutes = append(httpRoutes, obj{"match": []any{obj{"host": append(slices.Clone(r.Hosts), wwwHosts...)}}, "handle": []any{redirect("https://{http.request.host}{http.request.uri}")}, "terminal": true})
+			httpRoutes = append(httpRoutes, obj{"match": []any{obj{"host": append(slices.Clone(r.Hosts), wwwHosts...), "path": onlyPaths}}, "handle": []any{redirect("https://{http.request.host}{http.request.uri}")}, "terminal": true})
 		} else {
 			httpRoutes = append(append(httpRoutes, wwwRoutes...), app)
 		}
@@ -566,7 +574,7 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 	if c.DashboardUpstream != "" && len(c.DashboardHosts) > 0 {
 		dash := obj{"match": []any{obj{"host": c.DashboardHosts}}, "handle": []any{obj{"handler": "reverse_proxy", "upstreams": []any{obj{"dial": c.DashboardUpstream}}}}, "terminal": true}
 		httpsRoutes = append([]any{dash}, httpsRoutes...)
-		httpRoutes = append([]any{obj{"match": []any{obj{"host": c.DashboardHosts}}, "handle": []any{redirect("https://{http.request.host}{http.request.uri}")}, "terminal": true}}, httpRoutes...)
+		httpRoutes = append([]any{obj{"match": []any{obj{"host": c.DashboardHosts, "path": onlyPaths}}, "handle": []any{redirect("https://{http.request.host}{http.request.uri}")}, "terminal": true}}, httpRoutes...)
 	}
 	slices.Sort(skip)
 	skip = slices.Compact(skip)

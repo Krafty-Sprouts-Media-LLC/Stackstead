@@ -321,6 +321,10 @@ func mainsReady(ctx context.Context, q db.Querier, serverID uuid.UUID) map[uuid.
 
 var hostRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
 
+// ValidHost reports whether host is a single domain name an app can be
+// known by: no wildcard, no scheme, path or port.
+func ValidHost(host string) bool { return hostRE.MatchString(host) }
+
 func normalize(in string) string {
 	h := strings.ToLower(strings.TrimSpace(in))
 	if i := strings.Index(h, "://"); i >= 0 {

@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
 	"reflect"
 	"runtime"
@@ -188,6 +190,25 @@ func TestProxyConfig_RedirectRoute(t *testing.T) {
 	}
 }
 
+// Every route that answers a redirect matches only origin-form paths
+// (/...), so an opaque request target (GET http:@evil.com) cannot put
+// another host into the Location (found in the security review of #1164).
+func TestProxyConfig_RedirectsMatchOnlyPaths(t *testing.T) {
+	got := caddyJSON(t, proto.ProxyConfig{Routes: []proto.Route{
+		{Hosts: []string{"old.example.com"}, Upstreams: []string{"10.0.0.5:80"}, RedirectTo: "example.com"},
+		{Hosts: []string{"example.com"}, Upstreams: []string{"10.0.0.5:80"}, ForceHTTPS: true, WWWRedirect: true},
+	}, DashboardUpstream: "127.0.0.1:8080", DashboardHosts: []string{"dash.example.com"}})
+	for _, server := range []string{"https", "http"} {
+		routes, _ := dig(got, "apps", "http", "servers", server, "routes").([]any)
+		for _, r := range routes {
+			b, _ := json.Marshal(r)
+			if strings.Contains(string(b), `"Location"`) && !strings.Contains(string(b), `"path":["/*"]`) {
+				t.Errorf("%s redirect route matches any request target: %s", server, b)
+			}
+		}
+	}
+}
+
 // A redirect's target is a bare host name: anything that could carry a
 // scheme, a path, a port or a user into the Location is refused.
 func TestProxyConfig_RedirectTargetMustBeAHost(t *testing.T) {
@@ -277,6 +298,15 @@ func TestProxy_LoadsIntoRealCaddy(t *testing.T) {
 		r, err := noFollow.Do(rreq)
 		if err != nil || r.StatusCode != http.StatusMovedPermanently || r.Header.Get("Location") != "https://whoami.localhost/a/b?x=1&y=2" {
 			t.Errorf("redirect = %v %v", r, err)
+		}
+		// An opaque request target cannot change the Location's host.
+		if conn, err := net.Dial("tcp", "127.0.0.1:18080"); err == nil {
+			_, _ = conn.Write([]byte("GET http:@evil.com HTTP/1.1\r\nHost: old.localhost\r\nConnection: close\r\n\r\n"))
+			b, _ := io.ReadAll(conn)
+			_ = conn.Close()
+			if strings.Contains(strings.ToLower(string(b)), "evil.com") {
+				t.Errorf("opaque target answered %q", b)
+			}
 		}
 		// Basic auth: refused without the password, let through with it.
 		sreq, _ := http.NewRequest(http.MethodGet, "http://127.0.0.1:18080/", nil)

@@ -65,14 +65,20 @@ func TemporaryRole(ctx context.Context, q db.Querier, service uuid.UUID) string 
 // Target is where an app's other addresses send visitors: its main address
 // when it works over HTTPS (the Stackstead address always does), else "",
 // and they serve the app instead, so nobody is sent to a broken address.
+// A target that is not a plain host name (a wildcard, a host that came in
+// unchecked) is never used: the helper would refuse the whole configuration.
 func Target(temporary string, own []Domain) string {
+	t := temporary
 	if m := mainOf(own); m != nil {
+		t = ""
 		if certReady(m.Cert) {
-			return m.Host
+			t = m.Host
 		}
+	}
+	if !hostRE.MatchString(t) {
 		return ""
 	}
-	return temporary
+	return t
 }
 
 // appRoutes are one app's routes: its Stackstead address, each own domain,
@@ -118,8 +124,9 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 		out = append(out, r)
 		// The www switch: the domain's other www name sends visitors on, to
 		// this domain, or straight to the main address when this one
-		// redirects too. A name that is an address of its own is left to it.
-		if w := twin(d.Host); d.WWWRedirect && w != "" && !taken[w] {
+		// redirects too. A name that is an address of its own, of this app
+		// or another, is left to it.
+		if w := twin(d.Host); d.WWWRedirect && w != "" && !taken[w] && !domainExists(ctx, q, w) {
 			taken[w] = true
 			to := d.Host
 			if r.RedirectTo != "" {
@@ -129,6 +136,13 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 		}
 	}
 	return out
+}
+
+// domainExists reports whether host is any app's own domain.
+func domainExists(ctx context.Context, q db.Querier, host string) bool {
+	var ok bool
+	_ = q.QueryRow(ctx, `select exists (select 1 from domains where lower(host) = lower($1))`, host).Scan(&ok)
+	return ok
 }
 
 // errTwoMains is said when the database refused a second main address,
@@ -228,6 +242,9 @@ func registerMainAddress(reg *actions.Registry, push func(context.Context, uuid.
 				case in.Role == RoleMain:
 					if prefix != "" {
 						return actions.Result{}, actions.Invalid(host + prefix + " is only part of a site, so it cannot be the main address. Add " + host + " without a path for that.")
+					}
+					if !hostRE.MatchString(host) {
+						return actions.Result{}, actions.Invalid(host + " is not a single domain name, so visitors cannot be sent to it. Make a domain like shop.example.com main.")
 					}
 					old, err := stepDown(ctx, tx, s.ID)
 					if err != nil {
