@@ -85,17 +85,25 @@ func TestExport_KeepsToTheReceiversCredit(t *testing.T) {
 		t.Fatal("the export finished without credit")
 	default:
 	}
-	for range 40 {
-		g.r.FilesFlow.Acked(out, window)
-		time.Sleep(10 * time.Millisecond)
-	}
-	select {
-	case res := <-done:
-		if !res.OK {
-			t.Fatalf("export failed: %s", res.Message)
+	// Acknowledge what has arrived, as a receiver does, until the export ends.
+	acked := 0
+	for end := time.Now().Add(20 * time.Second); ; {
+		select {
+		case res := <-done:
+			if !res.OK {
+				t.Fatalf("export failed: %s", res.Message)
+			}
+		case <-time.After(10 * time.Millisecond):
+			if time.Now().After(end) {
+				t.Fatal("the export did not finish with credit")
+			}
+			if n, _ := g.bytes(); n > acked {
+				g.r.FilesFlow.Acked(out, n-acked)
+				acked = n
+			}
+			continue
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the export did not finish with credit")
+		break
 	}
 	if n, end := g.bytes(); n < 1<<20 || !end {
 		t.Errorf("sent %d bytes, ended %v; want the whole image and its end", n, end)
