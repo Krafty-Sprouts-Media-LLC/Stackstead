@@ -210,6 +210,11 @@ func (c Cloudflare) RemoveOwn(ctx context.Context, z Zone, host, ip string) (boo
 // other family (IPv4 to IPv6), the A record is replaced by an AAAA record,
 // keeping its proxy setting, rather than forgotten. It says what it did:
 // updated, unchanged, or none when there is no such record.
+//
+// It returns without error only once no record of Stackstead's is left at
+// from (a failed delete is an error, so the caller keeps tracking from and
+// the next run tries again): a record left on an old address, untracked, is
+// a takeover (#1155 review).
 func (c Cloudflare) MoveOwn(ctx context.Context, z Zone, host, from, to string) (string, error) {
 	typ := "A"
 	if parsed := net.ParseIP(to); parsed != nil && parsed.To4() == nil {
@@ -219,7 +224,9 @@ func (c Cloudflare) MoveOwn(ctx context.Context, z Zone, host, from, to string) 
 	if err := c.do(ctx, http.MethodGet, "/zones/"+z.ID+"/dns_records?name="+url.QueryEscape(host), nil, &recs); err != nil {
 		return "", err
 	}
-	var ours *Record
+	var target *Record // the record of the new family that ends at to
+	var old []Record   // Stackstead's records still at from
+	proxied, found := false, false
 	for i, r := range recs {
 		if r.Type != "A" && r.Type != "AAAA" && r.Type != "CNAME" {
 			continue
@@ -227,30 +234,47 @@ func (c Cloudflare) MoveOwn(ctx context.Context, z Zone, host, from, to string) 
 		if r.Comment != ManagedComment || (r.Content != from && r.Content != to) {
 			return "", ErrNotOurs
 		}
-		if ours == nil || r.Type == typ {
-			ours = &recs[i]
+		found = true
+		proxied = proxied || r.Proxied
+		switch {
+		case r.Type == typ && r.Content == to:
+			target = &recs[i]
+		case r.Content == from:
+			old = append(old, r)
 		}
 	}
-	switch {
-	case ours == nil:
+	if !found {
 		return "none", nil
-	case ours.Type == typ && ours.Content == to:
-		return "unchanged", nil
-	case ours.Type == typ || ours.Type == "CNAME":
-		if err := c.do(ctx, http.MethodPatch, "/zones/"+z.ID+"/dns_records/"+ours.ID, map[string]any{"content": to}, nil); err != nil {
-			return "", err
+	}
+	what := "unchanged"
+	if target == nil {
+		// One of its own records of the new family at from is moved;
+		// otherwise a new one is made first, so the name is never left
+		// without one.
+		for i, r := range old {
+			if r.Type == typ {
+				if err := c.do(ctx, http.MethodPatch, "/zones/"+z.ID+"/dns_records/"+r.ID, map[string]any{"content": to}, nil); err != nil {
+					return "", err
+				}
+				old = append(old[:i], old[i+1:]...)
+				target = &r
+				break
+			}
 		}
-		return "updated", nil
+		if target == nil {
+			if err := c.do(ctx, http.MethodPost, "/zones/"+z.ID+"/dns_records", Record{Type: typ, Name: host, Content: to, TTL: 1, Proxied: proxied, Comment: ManagedComment}, nil); err != nil {
+				return "", err
+			}
+		}
+		what = "updated"
 	}
-	// The other family: the new record first, then the old one goes, so the
-	// name is never left without one.
-	if err := c.do(ctx, http.MethodPost, "/zones/"+z.ID+"/dns_records", Record{Type: typ, Name: host, Content: to, TTL: 1, Proxied: ours.Proxied, Comment: ManagedComment}, nil); err != nil {
-		return "", err
+	for _, r := range old {
+		if err := c.do(ctx, http.MethodDelete, "/zones/"+z.ID+"/dns_records/"+r.ID, nil, nil); err != nil {
+			return "", fmt.Errorf("its old record at %s could not be removed yet: %w", from, err)
+		}
+		what = "updated"
 	}
-	if err := c.do(ctx, http.MethodDelete, "/zones/"+z.ID+"/dns_records/"+ours.ID, nil, nil); err != nil {
-		return "updated", err
-	}
-	return "updated", nil
+	return what, nil
 }
 
 // UpdateOwn moves a record Stackstead made to ip, and never makes one: "none"
