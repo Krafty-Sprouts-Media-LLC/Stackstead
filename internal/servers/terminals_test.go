@@ -97,7 +97,7 @@ func TestTerminalsSet_OtherWorkspaceAndMissingAnswer(t *testing.T) {
 		t.Fatalf("other workspace: err = %v", err)
 	}
 	_, err := f.exec(t, "server.terminals.set", tenancy.RoleOwner, f.wsA, map[string]any{"serverId": id})
-	var inv *servers.ErrInvalid
+	var inv *actions.InvalidError
 	if !errors.As(err, &inv) || !strings.Contains(inv.Message, "on or off") {
 		t.Fatalf("no answer: err = %v", err)
 	}

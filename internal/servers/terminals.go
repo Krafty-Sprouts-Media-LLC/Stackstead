@@ -28,7 +28,7 @@ func registerTerminals(reg *actions.Registry, d ActionDeps) {
 				return actions.Result{}, err
 			}
 			if in.On == nil {
-				return actions.Result{}, &ErrInvalid{"Say whether terminals are on or off."}
+				return actions.Result{}, actions.Invalid("Say whether terminals are on or off.")
 			}
 			s, err := lockIn(ctx, tx, c.WorkspaceID, in.ServerID)
 			if err != nil {

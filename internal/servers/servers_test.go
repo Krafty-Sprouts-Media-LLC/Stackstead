@@ -208,6 +208,54 @@ func TestServerRemove_OwnerOnlyAndDisconnectsAfterCommit(t *testing.T) {
 	}
 }
 
+// A server that environments still live on is not removed; the refusal names
+// them, changes nothing, and works again once they are gone (#194).
+func TestServerRemove_RefusedWhileEnvironmentsRunOnIt(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	id := f.addServer(t, f.wsA, "edge-01")
+	other := f.addServer(t, f.wsA, "edge-02")
+	proj, env := uuid.New(), uuid.New()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into projects (id, workspace_id, name) values ($1, $2, 'shop')`, []any{proj, f.wsA}},
+		{`insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'production', $4)`, []any{env, f.wsA, proj, id}},
+		{`insert into services (id, workspace_id, environment_id, kind, name, image) values ($1, $2, $3, 'app', 'web', 'nginx')`, []any{uuid.New(), f.wsA, env}},
+	} {
+		if _, err := f.pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_, err := f.exec(t, "server.remove", tenancy.RoleOwner, f.wsA, map[string]any{"serverId": id})
+	msg, ok := invalidMessage(err)
+	if !ok || !strings.Contains(msg, "shop, production (1 service)") || !strings.Contains(msg, "Nothing was changed") {
+		t.Fatalf("err = %v, want a refusal that names shop, production", err)
+	}
+	if strings.Contains(msg, "—") {
+		t.Fatalf("message has an em dash: %s", msg)
+	}
+	if len(f.removed) != 0 {
+		t.Fatal("helper disconnected although removal was refused")
+	}
+	if list, _ := f.store.List(ctx, f.wsA); len(list) != 2 {
+		t.Fatalf("%d servers listed after a refused removal, want 2", len(list))
+	}
+	// A server with nothing on it still goes.
+	if _, err := f.exec(t, "server.remove", tenancy.RoleOwner, f.wsA, map[string]any{"serverId": other}); err != nil {
+		t.Fatal(err)
+	}
+	// Once the environment is gone, so does the first.
+	if _, err := f.pool.Exec(ctx, `delete from environments where id = $1`, env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(t, "server.remove", tenancy.RoleOwner, f.wsA, map[string]any{"serverId": id}); err != nil {
+		t.Fatalf("remove after the environment is gone: %v", err)
+	}
+}
+
 func TestNormalizeCode(t *testing.T) {
 	for in, want := range map[string]string{"abcd-efgh": "ABCDEFGH", " AB CD-EF GH ": "ABCDEFGH", "ABCDEFGH": "ABCDEFGH"} {
 		if got := servers.NormalizeCode(in); got != want {

@@ -24,7 +24,7 @@ func TestRestartProxy_DeveloperScopedAndConnected(t *testing.T) {
 		t.Fatalf("another workspace's owner: %v, want not found", err)
 	}
 	_, err := f.exec(t, "server.proxy.restart", tenancy.RoleDeveloper, f.wsA, map[string]any{"serverId": id})
-	if msg, ok := servers.IsInvalid(err); !ok || msg != "ss1 is not connected, so its web proxy cannot be restarted now. Try again once its helper is back." {
+	if msg, ok := invalidMessage(err); !ok || msg != "ss1 is not connected, so its web proxy cannot be restarted now. Try again once its helper is back." {
 		t.Fatalf("a server whose helper is away: %v", err)
 	}
 }

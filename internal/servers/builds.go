@@ -154,14 +154,14 @@ func registerBuildActions(reg *actions.Registry, d ActionDeps) {
 				return actions.Result{}, err
 			}
 			if in.CPU == nil && in.MemoryBytes == nil && in.Slots == nil && in.CacheBytes == nil && in.Off == nil {
-				return actions.Result{}, &ErrInvalid{"Say which build limit to change: builds on or off, CPUs, memory, build slots or build cache."}
+				return actions.Result{}, actions.Invalid("Say which build limit to change: builds on or off, CPUs, memory, build slots or build cache.")
 			}
 			onlyOff := in.Off != nil && in.CPU == nil && in.MemoryBytes == nil && in.Slots == nil && in.CacheBytes == nil
 			if !onlyOff && (s.CPUCount <= 0 || s.MemTotalBytes <= 0 || s.DiskTotalBytes <= 0) {
-				return actions.Result{}, &ErrInvalid{s.Name + " has not connected yet, so its size is not known. Set its build limits after its helper connects."}
+				return actions.Result{}, actions.Invalid(s.Name + " has not connected yet, so its size is not known. Set its build limits after its helper connects.")
 			}
 			if msg := checkBuildLimits(s, in.CPU, in.MemoryBytes, in.Slots, in.CacheBytes); msg != "" {
-				return actions.Result{}, &ErrInvalid{msg}
+				return actions.Result{}, actions.Invalid(msg)
 			}
 
 			before := EffectiveBuildLimits(s)
@@ -263,7 +263,7 @@ func registerClearCache(reg *actions.Registry, d ActionDeps) {
 				return actions.Result{}, err
 			}
 			if d.ClearBuildCache == nil || d.Connected == nil || !d.Connected(s.ID) {
-				return actions.Result{}, &ErrInvalid{s.Name + " is not connected, so its build cache cannot be cleared now. Try again once its helper is back."}
+				return actions.Result{}, actions.Invalid(s.Name + " is not connected, so its build cache cannot be cleared now. Try again once its helper is back.")
 			}
 			return actions.Result{
 				Output: map[string]any{"clearing": true},

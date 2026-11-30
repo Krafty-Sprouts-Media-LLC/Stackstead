@@ -4,12 +4,13 @@ package servers
 import (
 	"context"
 	"crypto/rand"
-	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 
@@ -22,11 +23,6 @@ const JoinCodeTTL = time.Hour
 
 // codeAlphabet leaves out look-alike characters (0/O, 1/I).
 const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-
-// ErrInvalid carries a plain-words validation message for the API.
-type ErrInvalid struct{ Message string }
-
-func (e *ErrInvalid) Error() string { return e.Message }
 
 // ActionDeps are what server actions need.
 type ActionDeps struct {
@@ -91,7 +87,7 @@ func RegisterActions(reg *actions.Registry, d ActionDeps) {
 			}
 			name := strings.TrimSpace(in.Name)
 			if name == "" {
-				return actions.Result{}, &ErrInvalid{"Give the server a name, for example main-01 or edge-london."}
+				return actions.Result{}, actions.Invalid("Give the server a name, for example main-01 or edge-london.")
 			}
 			code := NewCode()
 			expires := time.Now().Add(JoinCodeTTL)
@@ -133,7 +129,7 @@ func RegisterActions(reg *actions.Registry, d ActionDeps) {
 			}
 			name := strings.TrimSpace(in.Name)
 			if name == "" {
-				return actions.Result{}, &ErrInvalid{"Give the server a name."}
+				return actions.Result{}, actions.Invalid("Give the server a name.")
 			}
 			s, err := getIn(ctx, tx, c.WorkspaceID, in.ServerID)
 			if err != nil {
@@ -165,6 +161,11 @@ func RegisterActions(reg *actions.Registry, d ActionDeps) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			if msg, err := stillRunning(ctx, tx, c.WorkspaceID, s); err != nil {
+				return actions.Result{}, err
+			} else if msg != "" {
+				return actions.Result{}, actions.Invalid(msg)
+			}
 			if _, err := tx.Exec(ctx, `update servers set removed_at = now() where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID); err != nil {
 				return actions.Result{}, err
 			}
@@ -182,11 +183,51 @@ func RegisterActions(reg *actions.Registry, d ActionDeps) {
 	})
 }
 
-// IsInvalid reports whether err is a validation message for people.
-func IsInvalid(err error) (string, bool) {
-	var e *ErrInvalid
-	if errors.As(err, &e) {
-		return e.Message, true
+// maxNamed is how many environments the refusal names before saying "and N more".
+const maxNamed = 5
+
+// stillRunning returns the sentence that refuses removing a server that
+// environments still live on, naming them (#194), or "" when none do. Removing
+// it would leave their next deploy with nowhere to run, and nobody would have
+// been told.
+func stillRunning(ctx context.Context, q db.Querier, wsID uuid.UUID, s Server) (string, error) {
+	rows, err := q.Query(ctx, `select p.name, e.name, count(sv.id)
+		from environments e
+		join projects p on p.id = e.project_id and p.workspace_id = e.workspace_id
+		left join services sv on sv.environment_id = e.id
+		where e.workspace_id = $1 and e.server_id = $2
+		group by p.name, e.name
+		order by lower(p.name), lower(e.name)`, wsID, s.ID)
+	if err != nil {
+		return "", err
 	}
-	return "", false
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var project, env string
+		var n int
+		if err := rows.Scan(&project, &env, &n); err != nil {
+			return "", err
+		}
+		names = append(names, fmt.Sprintf("%s, %s (%s)", project, env, plural(n, "service")))
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	if len(names) == 0 {
+		return "", nil
+	}
+	list := strings.Join(names, "; ")
+	if len(names) > maxNamed {
+		list = strings.Join(names[:maxNamed], "; ") + fmt.Sprintf("; and %d more", len(names)-maxNamed)
+	}
+	return s.Name + " still runs " + plural(len(names), "environment") + ": " + list + ". Removing it would leave them with nowhere to deploy. Nothing was changed. Move them to another server or delete them first, then remove " + s.Name + ".", nil
+}
+
+// plural is "1 service" or "3 services".
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return fmt.Sprintf("%d %ss", n, word)
 }
