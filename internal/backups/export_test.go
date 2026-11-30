@@ -17,3 +17,11 @@ func SetMomentPoll(d time.Duration) { momentPoll = d }
 func (s *Scheduler) CheckNonePassed(ctx context.Context, now time.Time) error {
 	return s.checkNonePassed(ctx, now)
 }
+
+// WorkspaceReadme and WALReadme are the bucket map's README texts (#1142).
+func WorkspaceReadme(parts []MapPart) string {
+	return workspaceReadme("W", parts[0].ServiceID, Storage{Name: "S", Bucket: "b", AccessKeyID: "AK"}, "s3:repo", parts, time.Unix(0, 0))
+}
+func WALReadme(p MapPart) string {
+	return walDatabaseReadme("W", p.ServiceID, Storage{Name: "S", Bucket: "b", Endpoint: "e", AccessKeyID: "AK"}, p)
+}

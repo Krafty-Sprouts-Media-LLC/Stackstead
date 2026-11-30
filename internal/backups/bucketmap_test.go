@@ -122,3 +122,111 @@ func TestPlatformMap(t *testing.T) {
 		t.Fatalf("platform README = %q", p)
 	}
 }
+
+// #1142: the Redis steps match how Stackstead runs Redis (appendonly yes,
+// which ignores a lone dump.rdb), as its own restore does.
+func TestBucketReadmeRedisStepsLoadWithAppendOnly(t *testing.T) {
+	r := backups.WorkspaceReadme([]backups.MapPart{{ServiceID: uuid.New(), App: "Shop", Environment: "production",
+		Name: "redis", Kind: "database", Engine: "redis", Parts: []string{backups.PartDatabase}}})
+	for _, want := range []string{"appendonlydir", "appendonly.aof.1.base.rdb", "appendonly.aof.manifest", "type b", "type i"} {
+		if !strings.Contains(r, want) {
+			t.Errorf("Redis steps lack %q:\n%s", want, r)
+		}
+	}
+}
+
+// #1142: going back to a second picks the base backup taken before it; the
+// newest base works only for the newest second.
+func TestBucketReadmeWALPicksTheBaseBeforeTheMoment(t *testing.T) {
+	r := backups.WALReadme(backups.MapPart{ServiceID: uuid.New(), App: "Shop", Name: "postgres", Kind: "database",
+		WAL: []backups.MapGen{{ID: uuid.New(), Prefix: "stackstead/wal/a/b", Timeline: "1"}}})
+	if !strings.Contains(r, "taken before") || !strings.Contains(r, `backup-fetch "$PGDATA" <`) {
+		t.Fatalf("WAL README does not say to pick the base before the moment:\n%s", r)
+	}
+}
+
+// #1142: an app deleted by mistake is when a hand restore matters most: its
+// parts stay named in the map while their restore points are kept.
+func TestBucketMapKeepsRemovedAppsNamed(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	x.tick(t, at(2, 0))
+	sts, err := backups.Storages(ctx, x.pool, x.ws)
+	if err != nil || len(sts) == 0 {
+		t.Fatalf("storages %v %v", sts, err)
+	}
+	var st backups.Storage
+	for _, s := range sts {
+		if s.ID == x.st {
+			st = s
+		}
+	}
+	if _, err := backups.MapFiles(ctx, x.pool, x.ws, st, at(2, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(ctx, `delete from services where id = $1`, x.app); err != nil {
+		t.Fatal(err)
+	}
+	files, err := backups.MapFiles(ctx, x.pool, x.ws, st, at(3, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	readme := mapOf(files)["stackstead/"+x.ws.String()+"/README.txt"]
+	if !strings.Contains(readme, "shop-web") || !strings.Contains(readme, "removed") || !strings.Contains(readme, "--host "+x.app.String()) {
+		t.Fatalf("a removed app is not named in the map:\n%s", readme)
+	}
+}
+
+// #1150 review: PostgreSQL 18 images keep their data in a versioned folder;
+// a README pointing at /var/lib/postgresql/data would start an empty database
+// that looks restored. Every command uses $PGDATA, set for the version.
+func TestBucketReadmeWALUsesTheVersionsDataFolder(t *testing.T) {
+	for v, dir := range map[string]string{"18": "/var/lib/postgresql/18/docker", "17": "/var/lib/postgresql/data"} {
+		r := backups.WALReadme(backups.MapPart{ServiceID: uuid.New(), App: "Shop", Name: "postgres", Kind: "database", Version: v,
+			WAL: []backups.MapGen{{ID: uuid.New(), Prefix: "stackstead/wal/a/b", Timeline: "1"}}})
+		if !strings.Contains(r, "PGDATA="+dir) || !strings.Contains(r, `backup-fetch "$PGDATA"`) || !strings.Contains(r, `"$PGDATA/recovery.signal"`) {
+			t.Errorf("PostgreSQL %s: the data folder is not %s throughout:\n%s", v, dir, r)
+		}
+	}
+}
+
+// #1150 review: a removed database's change history ends when it goes and is
+// deleted a week later, so the map takes it from what still exists, never
+// from what it saved while the database lived.
+func TestBucketMapRemovedDatabaseKeepsOnlyLivingHistory(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	gen := uuid.Must(uuid.NewV7())
+	if _, err := x.pool.Exec(ctx, `insert into pitr_generations (id, workspace_id, service_id, storage_id, timeline, prefix, start_reason, started_at)
+		values ($1, $2, $3, $4, 't1', $5, 'on', $6)`, gen, x.ws, x.app, x.st, proto.WALPrefix(x.app.String(), gen.String()), at(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, at(2, 0))
+	sts, _ := backups.Storages(ctx, x.pool, x.ws)
+	var st backups.Storage
+	for _, s := range sts {
+		if s.ID == x.st {
+			st = s
+		}
+	}
+	if _, err := backups.MapFiles(ctx, x.pool, x.ws, st, at(2, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(ctx, `delete from services where id = $1`, x.app); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(ctx, `update pitr_generations set removed_at = $2 where id = $1`, gen, at(3, 0)); err != nil {
+		t.Fatal(err)
+	}
+	files, err := backups.MapFiles(ctx, x.pool, x.ws, st, at(3, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := mapOf(files)
+	if _, ok := m["stackstead/wal/"+x.app.String()+"/README.txt"]; ok {
+		t.Fatal("a WAL README was written for history that is gone")
+	}
+	if strings.Contains(m["stackstead/"+x.ws.String()+"/README.txt"], "Every change since") {
+		t.Fatalf("the workspace README still points at deleted history:\n%s", m["stackstead/"+x.ws.String()+"/README.txt"])
+	}
+}
