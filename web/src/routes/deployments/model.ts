@@ -72,7 +72,13 @@ export function logFocus(steps: Step[]): Step | undefined {
 		const at = (s: Step) => (s.runAt ? Date.parse(s.runAt) : Number.POSITIVE_INFINITY)
 		return pool.reduce((a, b) => (at(b) < at(a) ? b : a))
 	}
-	return steps.filter((s) => s.state === 'waiting').at(-1) ?? steps.at(-1)
+	const waiting = steps.filter((s) => s.state === 'waiting')
+	if (waiting.length) {
+		// Never a step that has not started while one has (#1087): it has no log yet.
+		const done = steps.filter((s) => s.state === 'succeeded')
+		return done.filter((s) => s.key.includes(':')).at(-1) ?? done.at(-1) ?? waiting.at(-1)
+	}
+	return steps.at(-1)
 }
 
 /** A step's log as text. */
@@ -229,10 +235,30 @@ export function rows(d: Pipeline, steps: Step[]): Row[] {
 	return out
 }
 
-/** The row a person sees first: the failed one, else the one running, else the last. */
+/**
+ * The row a person sees first: the failed one; else the one running (a part's
+ * own row before its stage's, the one that started first, so it stays put
+ * while parts run side by side); else, when something has started, the last
+ * step that did (#1087: never one that has not started, which has no log);
+ * a waiting step only when nothing has started; else the last.
+ */
 export function chosen(list: Row[]): Row | undefined {
 	const pick = (s: Row['state']) => list.filter((r) => r.state === s)
-	return pick('failed').at(-1) ?? pick('running').at(-1) ?? pick('waiting').at(-1) ?? list.at(-1)
+	const failed = pick('failed').at(-1)
+	if (failed) return failed
+	const running = pick('running')
+	const own = running.filter((r) => !r.synthetic)
+	const pool = own.length ? own : running
+	if (pool.length) {
+		const at = (r: Row) => (r.runAt ? Date.parse(r.runAt) : Number.POSITIVE_INFINITY)
+		return pool.reduce((a, b) => (at(b) < at(a) ? b : a))
+	}
+	const waiting = pick('waiting')
+	if (waiting.length) {
+		const started = list.filter((r) => !r.synthetic && (r.state === 'succeeded' || r.state === 'cancelled'))
+		return started.at(-1) ?? waiting.at(-1)
+	}
+	return list.at(-1)
 }
 
 /** Seconds as "1 m 37 s". */
