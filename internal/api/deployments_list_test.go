@@ -65,3 +65,32 @@ func TestDeploymentsAPI_WorkspaceListIsScoped(t *testing.T) {
 		t.Fatalf("unknown status = %d, want 422", code)
 	}
 }
+
+// A database's deploy names its engine, so the list can say "PostgreSQL 18",
+// not an engine version beside the app's name (#1042 item 7).
+func TestDeploymentsAPI_ListNamesTheEngineOfADatabase(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	_, env, web, _ := e.project(t, owner, ws)
+	base := "/api/v1/workspaces/" + ws
+	_, d := e.do(owner, "POST", base+"/environments/"+env+"/databases", map[string]any{"name": "db", "engine": "postgres", "version": "18"})
+	db := d["id"].(string)
+	for _, id := range []string{web, db} {
+		if code, out := e.do(owner, "POST", base+"/services/"+id+"/deploy", map[string]any{}); code != 200 {
+			t.Fatalf("deploy %s = %d %v", id, code, out)
+		}
+	}
+	_, list := e.do(owner, "GET", base+"/deployments", nil)
+	engines := map[string]string{}
+	for _, it := range list["deployments"].([]any) {
+		m := it.(map[string]any)
+		ids, _ := m["serviceIds"].([]any)
+		es, _ := m["serviceEngines"].([]any)
+		if len(ids) == 1 && len(es) == 1 {
+			engines[ids[0].(string)] = es[0].(string)
+		}
+	}
+	if engines[db] != "PostgreSQL" || engines[web] != "" {
+		t.Fatalf("engines = %v (database %s, app %s)", engines, db, web)
+	}
+}

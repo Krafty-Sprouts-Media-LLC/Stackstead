@@ -6,7 +6,7 @@ import { useEffect, useMemo } from 'react'
 import { Go } from '@/components/link'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { pipelineQuery, type Row, rows, secs, stepsQuery } from '@/routes/deployments/model'
+import { pipelineQuery, type Row, rows, secs, stepLog, stepsQuery } from '@/routes/deployments/model'
 import { StepIcon } from '@/routes/deployments/StepIcon'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -44,7 +44,19 @@ export function Deploying({
 	onAnother: () => void
 }) {
 	const { w, d, steps, done, failed } = progress
-	const lines = useMemo(() => (d?.log ?? '').trimEnd().split('\n').slice(-8), [d?.log])
+	// The log is the running step's own (as Deployments shows it), not only the deploy's own
+	// lines, which stay at "Its progress is in the Build step" while the build runs (#1042 item 6).
+	const last = (st: string) => steps?.filter((x) => x.state === st).at(-1)
+	const focus = last('failed') ?? last('running') ?? last('waiting') ?? steps?.at(-1)
+	const running = !done && !failed
+	const stepText = useQuery({
+		queryKey: ['pipeline', w.id, id, 'log', focus?.key ?? ''],
+		queryFn: () => stepLog(w.id, id, focus?.key ?? ''),
+		enabled: !!focus,
+		refetchInterval: running ? 2000 : false,
+	})
+	const text = stepText.data?.trim() ? stepText.data : (d?.log ?? '')
+	const lines = useMemo(() => text.trimEnd().split('\n').slice(-8), [text])
 	const list: Row[] = useMemo(() => (d?.services && steps ? rows(d, steps) : []), [d, steps])
 	// The deploy replaces the form, which was scrolled to its end: bring its
 	// progress into view.

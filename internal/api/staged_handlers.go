@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -129,12 +130,21 @@ func (s *server) workspaceDeployments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	names := map[uuid.UUID]string{}
-	if rows, err := s.Pool.Query(ctx, `select id, name from services where workspace_id = $1`, ws); err == nil {
+	// engines names a database part's engine for people ("PostgreSQL"); an app part has none.
+	engines := map[uuid.UUID]string{}
+	if rows, err := s.Pool.Query(ctx, `select id, name, kind, coalesce(settings -> 'database' ->> 'engine', '') from services where workspace_id = $1`, ws); err == nil {
 		for rows.Next() {
 			var id uuid.UUID
-			var n string
-			if rows.Scan(&id, &n) == nil {
+			var n, kind, engine string
+			if rows.Scan(&id, &n, &kind, &engine) == nil {
 				names[id] = n
+				switch {
+				case kind != "database":
+				case engine == databases.Redis:
+					engines[id] = "Redis"
+				default:
+					engines[id] = "PostgreSQL"
+				}
 			}
 		}
 		rows.Close()
@@ -143,10 +153,12 @@ func (s *server) workspaceDeployments(w http.ResponseWriter, r *http.Request) {
 	for _, d := range deps {
 		at := where[d.EnvironmentID]
 		svcNames := make([]string, 0, len(d.ServiceIDs))
+		svcEngines := make([]string, 0, len(d.ServiceIDs))
 		for _, id := range d.ServiceIDs {
 			svcNames = append(svcNames, names[id])
+			svcEngines = append(svcEngines, engines[id])
 		}
-		items = append(items, map[string]any{"id": d.ID, "serviceIds": d.ServiceIDs, "serviceNames": svcNames,
+		items = append(items, map[string]any{"id": d.ID, "serviceIds": d.ServiceIDs, "serviceNames": svcNames, "serviceEngines": svcEngines,
 			"projectId": at.projectID, "projectName": at.project, "environmentId": d.EnvironmentID, "environmentName": at.envNm,
 			"trigger": d.Trigger, "tag": d.Tag, "status": d.Status, "failedStep": d.FailedStep, "reason": d.Reason,
 			"startedBy": d.StartedBy, "createdAt": d.CreatedAt, "startedAt": d.StartedAt, "finishedAt": d.FinishedAt,

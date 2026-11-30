@@ -97,6 +97,31 @@ describe('Deployments', () => {
 		expect(within(all).queryByText(new RegExp(digest))).not.toBeInTheDocument()
 	})
 
+	it('names a database deploy by its part, not as an engine version beside the app', async () => {
+		api({
+			[`GET ${W}/deployments?limit=50`]: {
+				body: {
+					deployments: [
+						{
+							...row('d5', 'succeeded', '', at(2)),
+							projectName: 'Telema',
+							serviceNames: ['postgres'],
+							serviceEngines: ['PostgreSQL'],
+							source: 'registry',
+							commit: '',
+							commitMessage: '',
+							tag: '18',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/deployments')
+		const all = await screen.findByRole('list', { name: 'Deployments' })
+		const line = await within(all).findByRole('button', { name: /PostgreSQL 18/ })
+		expect(line).toHaveTextContent('Telema · PostgreSQL 18')
+	})
+
 	it('lists every deployment in one list with its app, message and state', async () => {
 		api()
 		renderAt('/w1/deployments')

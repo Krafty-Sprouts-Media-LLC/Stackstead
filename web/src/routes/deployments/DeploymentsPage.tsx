@@ -213,7 +213,11 @@ function Line({
 	})
 	const key = replaced ? 'replaced' : d.status
 	const st = STATE[key]
-	const title = d.commitMessage || d.label || deployVersion(d)
+	// A database's deploy names the part: "PostgreSQL 18 · 64c8b0d", not a bare engine version
+	// beside the app's name, which reads like a release of the app (#1042 item 7).
+	const engine = d.serviceEngines?.[0]
+	const version = deployVersion(d)
+	const title = d.commitMessage || d.label || (engine ? `${engine} ${version}` : version)
 	const app = d.environmentName === 'production' ? d.projectName : `${d.projectName} · ${d.environmentName}`
 	const run = isRunning(d)
 	return (
@@ -222,7 +226,9 @@ function Line({
 				<Icon status={key} />
 				<button type="button" onClick={onToggle} aria-expanded={open} className="min-w-0 flex-1 text-left">
 					<span className="block font-semibold">
-						<span className="font-medium text-ink-3">{app}</span> {title}
+						<span className="font-medium text-ink-3">{app}</span>
+						{engine && !d.commitMessage && !d.label ? ' · ' : ' '}
+						{title}
 					</span>
 					<span className="mt-px flex flex-wrap gap-x-2.5 gap-y-0.5 text-more text-ink-3">
 						<span className={cn('font-medium', st.text)}>

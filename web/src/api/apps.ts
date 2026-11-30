@@ -164,6 +164,8 @@ export interface WorkspaceDeployment {
 	id: string
 	serviceIds: string[]
 	serviceNames: string[]
+	/** A database part's engine for people ("PostgreSQL"); an app part has "". */
+	serviceEngines?: string[]
 	projectId: string
 	projectName: string
 	environmentId: string

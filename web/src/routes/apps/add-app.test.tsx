@@ -355,6 +355,60 @@ describe('Add an app', () => {
 		expect(calls.some((c) => c.path.endsWith('/services/v2/deploy'))).toBe(true)
 	})
 
+	it("shows the running step's own log on the first deploy, not only the deploy's lines (#1042 item 6)", async () => {
+		api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					environmentId: 'e1',
+					groupId: 'g1',
+					serviceIds: ['v1', 'v2'],
+					databaseIds: ['v2'],
+					services: { app: 'v1', db: 'v2' },
+				},
+			},
+			'POST /api/v1/workspaces/w1/services/v2/deploy': { body: { deploymentId: 'd0' } },
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+			'GET /api/v1/workspaces/w1/deployments/d1': {
+				body: {
+					id: 'd1',
+					status: 'running',
+					log: 'Building app from bd2b4b5 ... Its progress is in the Build step',
+					services: [{ id: 'v1', name: 'app' }],
+					images: {},
+				},
+			},
+			'GET /api/v1/workspaces/w1/deployments/d1/steps': {
+				body: {
+					steps: [
+						{
+							key: 'clone',
+							state: 'succeeded',
+							startedAt: '2026-11-30T08:00:00Z',
+							runAt: null,
+							finishedAt: null,
+						},
+						{
+							key: 'build:v1',
+							state: 'running',
+							startedAt: '2026-11-30T08:00:05Z',
+							runAt: null,
+							finishedAt: null,
+						},
+					],
+				},
+			},
+			'GET /api/v1/workspaces/w1/deployments/d1/steps/build:v1/log': {
+				text: 'exporting layers done\nsending tarball done\n',
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await userEvent.type(await screen.findByLabelText(/FAL_KEY/), 'k')
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		expect(await screen.findByText(/sending tarball done/)).toBeInTheDocument()
+	})
+
 	it('says what a left-out proxy did, and the To do it leaves (the app standard)', async () => {
 		api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
