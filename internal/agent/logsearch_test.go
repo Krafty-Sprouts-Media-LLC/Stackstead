@@ -297,3 +297,31 @@ func TestSearchPageFitsTheReadLimit(t *testing.T) {
 		t.Fatalf("paged through %d of 600 lines", len(seen))
 	}
 }
+
+// #1153 review: "lines around" a line near the end of its day still holds
+// that line when long lines must be dropped to fit.
+func TestAroundKeepsTheLineAskedFor(t *testing.T) {
+	var lines []string
+	for i := range 80 {
+		lines = append(lines, fmt.Sprintf("%04d %s", i, strings.Repeat("\x01", proto.LogLineMax-8)))
+	}
+	s := filled(t, lines...)
+	p, err := s.Search(context.Background(), query(""))
+	if err != nil || len(p.Lines) == 0 {
+		t.Fatal(err)
+	}
+	newest := p.Lines[0] // "0079"
+	a, err := s.Around(context.Background(), "svc", newest.Cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, l := range a.Lines {
+		if l.Cursor == newest.Cursor {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the line asked for (%s) was dropped from %d lines around it", newest.Text[:4], len(a.Lines))
+	}
+}
