@@ -3027,4 +3027,4 @@ The owner asked what the tab is for. It shows how an app fits what Stackstead ex
 - The card that was already on Overview gains one line, "Next: <the first To do>". With nothing left to do, it shows the first exception instead. A hint says what the card is for.
 - The card opens the page. The page has a link back to Overview and one line on what it is for. The content is the first version's.
 
-**Drawn:** `v6/views/way2.js`, at `#/app/<app>/overview-3` and `#/app/<app>/way-2`. Verdict: waiting.
+**Drawn:** `v6/views/way2.js`, at `#/app/<app>/overview-3` and `#/app/<app>/way-2`. Shots: `shots/v6-way2-overview.png`, `shots/v6-way2-page.png`. **Verdict: approved** (owner, 2026-11-30: "approved").
