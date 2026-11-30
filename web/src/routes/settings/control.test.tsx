@@ -102,6 +102,36 @@ describe('control server', () => {
 		expect(screen.getByText(/Apps keep running while it updates/)).toBeInTheDocument()
 	})
 
+	it('What changes? shows the release notes in place, not through the assistant (#819)', async () => {
+		api(SSLIP, {
+			'GET /api/v1/admin/updates': {
+				body: {
+					running: 'v1.3.1',
+					channel: 'final',
+					sourceSet: true,
+					days: [],
+					progress: { step: '' },
+					offer: {
+						version: 'v1.3.2',
+						channel: 'final',
+						date: '2026-11-29',
+						changelog:
+							'## What changed\n\n- Deploys keep their logs.\n\n## Before you update\n\nNothing to do.',
+					},
+				},
+			},
+			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: null } },
+		})
+		renderAt('/w1/control')
+		await userEvent.click(await screen.findByRole('button', { name: 'What changes?' }))
+		expect(await screen.findByText('Deploys keep their logs.')).toBeInTheDocument()
+		expect(screen.getByText('Before you update')).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'The full changelog' })).toHaveAttribute(
+			'href',
+			expect.stringContaining('CHANGELOG.md'),
+		)
+	})
+
 	it('is for instance admins only', async () => {
 		mockApi({
 			'GET /api/v1/setup/status': { body: { needed: false } },

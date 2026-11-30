@@ -6,13 +6,14 @@
 // backup, everyone on the installation and every workspace. Instance admins.
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRightIcon, CircleCheckIcon, RefreshCwIcon, ServerIcon, SparklesIcon } from 'lucide-react'
+import { useState } from 'react'
 import type { ServiceCoverage } from '@/api/backups'
 import { api } from '@/api/client'
 import { updatesQuery } from '@/api/updates'
 import { AskButton } from '@/assistant/Dock'
-import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { Empty } from '@/components/empty'
 import { Go } from '@/components/link'
+import { Markdown } from '@/components/markdown'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
 import { Tabs } from '@/components/tabs'
@@ -87,9 +88,12 @@ export function ControlPage({ tab, sec }: { tab: ControlTab; sec?: ControlSectio
 	)
 }
 
+/** The full changelog, which every release's notes are cut from. */
+const CHANGELOG_URL = 'https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/blob/main/CHANGELOG.md'
+
 function Overview() {
 	const w = useCurrentWorkspace()
-	const assistant = useOptionalAssistant()
+	const [notes, setNotes] = useState(false)
 	const updates = useQuery(updatesQuery)
 	const control = useQuery(controlQuery)
 	const backup = useQuery({
@@ -133,34 +137,49 @@ function Overview() {
 							</Go>
 						</div>
 					) : offer ? (
-						<div className="flex flex-wrap items-center gap-3 rounded-2xl bg-sunken px-5 py-4">
-							<RefreshCwIcon className="size-4.5 text-brand" aria-hidden="true" />
-							<p className="min-w-60 flex-1">
-								<b className="font-semibold">{version(offer.version)} is ready</b>
-								<span className="block text-ink-2">
-									You run {version(u.running)}. Apps keep running while it updates.
-								</span>
-							</p>
-							{assistant && (
+						<>
+							<div className="flex flex-wrap items-center gap-3 rounded-2xl bg-sunken px-5 py-4">
+								<RefreshCwIcon className="size-4.5 text-brand" aria-hidden="true" />
+								<p className="min-w-60 flex-1">
+									<b className="font-semibold">{version(offer.version)} is ready</b>
+									<span className="block text-ink-2">
+										You run {version(u.running)}. Apps keep running while it updates.
+									</span>
+								</p>
 								<Button
 									size="sm"
 									variant="ghost"
 									className="text-brand"
-									onClick={() =>
-										assistant.shortcut(
-											{ label: 'The control server', context: { kind: 'explain' } },
-											`What changes in ${version(offer.version)}?`,
-										)
-									}
+									aria-expanded={notes}
+									onClick={() => setNotes((n) => !n)}
 								>
 									<SparklesIcon data-icon="inline-start" />
 									What changes?
 								</Button>
+								<Go href={settings('updates')} className={buttonVariants({ size: 'sm' })}>
+									Update now
+								</Go>
+							</div>
+							{notes && (
+								<div className="mt-3 grid gap-2">
+									{offer.changelog.trim() ? (
+										<div className="max-h-72 overflow-auto rounded-xl p-3 ring-1 ring-line">
+											<Markdown text={offer.changelog} />
+										</div>
+									) : (
+										<p className="text-ink-2">No notes came with {version(offer.version)}.</p>
+									)}
+									<a
+										href={CHANGELOG_URL}
+										target="_blank"
+										rel="noreferrer noopener"
+										className="text-note text-brand hover:underline"
+									>
+										The full changelog
+									</a>
+								</div>
 							)}
-							<Go href={settings('updates')} className={buttonVariants({ size: 'sm' })}>
-								Update now
-							</Go>
-						</div>
+						</>
 					) : (
 						<p className="inline-flex items-center gap-2">
 							<CircleCheckIcon className="size-4.5 text-ok" aria-hidden="true" />
