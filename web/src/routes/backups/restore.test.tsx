@@ -84,6 +84,8 @@ const RESTORE = {
 	updatedAt: '2026-11-17T09:01:00Z',
 	members: ['shop-web'],
 	alsoAffected: ['worker'],
+	environmentId: 'e1',
+	deploys: ['a1'],
 }
 const PROJECTS = {
 	body: {
@@ -227,6 +229,46 @@ describe('Backups on a service', () => {
 		await userEvent.click(await screen.findByRole('button', { name: 'Apply' }))
 		const confirm = await screen.findByRole('alertdialog')
 		expect(within(confirm).getByText(/worker/)).toBeInTheDocument()
+	})
+})
+
+describe('Apply with changes waiting (#1099)', () => {
+	const PORT = {
+		id: 'settings:a1:port',
+		kind: 'settings',
+		serviceId: 'a1',
+		serviceName: 'shop-web',
+		target: 'port',
+		change: 'changed',
+		before: '3000',
+		after: '4000',
+	}
+	const ELSEWHERE = { ...PORT, id: 'settings:b9:port', serviceId: 'b9', serviceName: 'other' }
+
+	it('lists the waiting changes on the parts it deploys, with Review and Discard, and waits for them', async () => {
+		let staged: unknown[] = [PORT, ELSEWHERE]
+		const discarded: unknown[] = []
+		api('admin', {
+			[`GET ${W}/environments/e1/staged`]: () => ({ body: { changes: staged } }),
+			[`POST ${W}/environments/e1/staged/discard`]: (b) => {
+				discarded.push(b)
+				staged = [ELSEWHERE]
+				return { body: { ok: true } }
+			},
+		})
+		renderAt('/w1/backups/restores/r1')
+		await userEvent.click(await screen.findByRole('button', { name: 'Apply' }))
+		const confirm = await screen.findByRole('alertdialog')
+		expect(await within(confirm).findByText(/shop-web has 1 change waiting to deploy/)).toBeInTheDocument()
+		const list = within(confirm).getByRole('list', { name: 'Changes waiting' })
+		expect(within(list).getByText(/3000/)).toBeInTheDocument()
+		expect(within(list).queryByText(/other/)).not.toBeInTheDocument()
+		expect(within(confirm).getByRole('link', { name: /Review/ })).toHaveAttribute('href', '/w1/apps/p1')
+		expect(within(confirm).getByRole('button', { name: 'Apply' })).toBeDisabled()
+		await userEvent.click(within(list).getByRole('button', { name: /Discard/ }))
+		await waitFor(() => expect(discarded).toEqual([{ ids: ['settings:a1:port'] }]))
+		await waitFor(() => expect(within(confirm).getByRole('button', { name: 'Apply' })).toBeEnabled())
+		expect(within(confirm).queryByRole('list', { name: 'Changes waiting' })).not.toBeInTheDocument()
 	})
 })
 
