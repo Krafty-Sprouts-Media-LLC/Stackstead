@@ -45,7 +45,7 @@ var releaseNames = []string{
 // for both architectures, and the command-line tool, into dir.
 func releaseBuild(dir string) []step {
 	ldflags := "-s -w -X main.Version=" + envOr("STACKSTEAD_VERSION", "dev")
-	steps := []step{cmd("npm", "--prefix", "web", "ci"), cmd("npm", "--prefix", "web", "run", "build")}
+	steps := buildDashboard()
 	for _, arch := range []string{"amd64", "arm64"} {
 		for _, bin := range []string{"brain", "agent"} {
 			steps = append(steps, step{
@@ -81,7 +81,7 @@ func buildRelease(dir string) error {
 		return err
 	}
 	for _, s := range releaseBuild(dir) {
-		if err := command(s).Run(); err != nil {
+		if err := runStep(s); err != nil {
 			return err
 		}
 	}
