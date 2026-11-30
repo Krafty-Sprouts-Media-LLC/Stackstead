@@ -248,3 +248,24 @@ func TestServe_ProxyModeTrustsLocalProxyOnly(t *testing.T) {
 		t.Fatalf("last hop = %s", got)
 	}
 }
+
+// Behind someone's own HTTPS proxy, TLS is off here but people use an
+// https:// address: the session cookie must still be Secure (issue 24).
+func TestSecureCookiesFor(t *testing.T) {
+	for _, c := range []struct {
+		mode Mode
+		url  string
+		want bool
+	}{
+		{Off, "http://localhost:8080", false},
+		{Off, "https://panel.example.com", true},
+		{Off, "HTTPS://panel.example.com", true},
+		{Auto, "https://panel.example.com", true},
+		{Internal, "http://203.0.113.7", true},
+		{Proxy, "https://panel.example.com", true},
+	} {
+		if got := c.mode.SecureCookiesFor(c.url); got != c.want {
+			t.Errorf("%s with %s = %v, want %v", c.mode, c.url, got, c.want)
+		}
+	}
+}

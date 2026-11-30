@@ -150,8 +150,13 @@ type Deps struct {
 	TLSMode string
 	// Secure marks session cookies Secure (true whenever the dashboard is served over HTTPS).
 	Secure bool
-	Now    func() time.Time
-	Logf   func(string, ...any)
+	// SecureFunc, if set, decides Secure per request and wins over Secure.
+	// The brain passes one that also follows the live dashboard address, so a
+	// control server behind someone's HTTPS proxy (TLS off, https:// address)
+	// still sets Secure cookies after the address changes (issue 24).
+	SecureFunc func() bool
+	Now        func() time.Time
+	Logf       func(string, ...any)
 }
 
 // LogJobs sends a job to a server's helper and waits for its result.
@@ -432,14 +437,22 @@ func decode(r *http.Request, v any) error {
 	return nil
 }
 
+// secure reports whether session cookies are marked Secure right now.
+func (s *server) secure() bool {
+	if s.SecureFunc != nil {
+		return s.SecureFunc()
+	}
+	return s.Secure
+}
+
 func (s *server) setCookie(w http.ResponseWriter, token string) {
 	http.SetCookie(w, &http.Cookie{
-		Name: auth.CookieName, Value: token, Path: "/", HttpOnly: true, Secure: s.Secure,
+		Name: auth.CookieName, Value: token, Path: "/", HttpOnly: true, Secure: s.secure(),
 		SameSite: http.SameSiteLaxMode, Expires: s.Now().Add(auth.SessionTTL),
 	})
 }
 
 func (s *server) clearCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{Name: auth.CookieName, Value: "", Path: "/", HttpOnly: true, Secure: s.Secure,
+	http.SetCookie(w, &http.Cookie{Name: auth.CookieName, Value: "", Path: "/", HttpOnly: true, Secure: s.secure(),
 		SameSite: http.SameSiteLaxMode, MaxAge: -1})
 }
