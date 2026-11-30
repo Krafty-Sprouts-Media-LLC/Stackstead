@@ -40,6 +40,37 @@ Stackstead sets these at each deploy. A variable you set yourself with the same 
 
 Read the database from `DATABASE_URL`, not from separate host, user and password settings. For mail, read the names your framework already uses: Laravel's `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_FROM_ADDRESS`; elsewhere `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`. An app that sends through a provider's API key (for example `ZEPTOMAIL_TOKEN`) keeps its own key; mail settings change nothing for it.
 
+## Declare its variables
+
+[Add an app](/add-an-app/) reads the repository to learn which variables the app needs. Write them where it looks, so nobody has to guess.
+
+1. **List every variable in `.env.example`** (or `.env.sample` or `.env.template`) at the repository's root, one `NAME=value` per line.
+   - **A working default is kept**, for example `LOG_LEVEL=info`.
+   - **Leave a value empty when only a person has it**, for example `STRIPE_SECRET_KEY=`. It is shown as **Needs you**.
+   - **Never write a real secret, a `localhost` address or a placeholder** (`changeme`, `your-key`, `<token>`). An example value is never kept for a name with `SECRET`, `PASSWORD`, `PASS`, `TOKEN`, `KEY` or `PRIVATE` in it. A `localhost` address or a placeholder is shown as **Needs you**.
+   - **Leave empty what Stackstead fills:**
+     - `PORT`, `DATABASE_URL` and `REDIS_URL`.
+     - The app's own address: `BETTER_AUTH_URL`, `NEXTAUTH_URL`, `APP_URL`, `PUBLIC_URL`, `SITE_URL`, `BASE_URL`, `NEXT_PUBLIC_APP_URL` or `NEXT_PUBLIC_SITE_URL`.
+     - The secrets it makes: `BETTER_AUTH_SECRET`, `NEXTAUTH_SECRET`, `AUTH_SECRET`, `SESSION_SECRET`, `JWT_SECRET`, `APP_KEY`, `SECRET_KEY_BASE` and `SECRET_KEY`.
+   - **Give optional groups one prefix.** When one `SMTP_` variable has a value, its empty siblings are left empty instead of asked for.
+2. **Mark what the app can't start without as required, in its Compose file.** Only a required variable holds the deploy until it has a value. The rest of `.env.example` is asked for, but does not hold it.
+   - `${NAME}`, or `${NAME:?why it is needed}`: required. The message after `:?` is shown beside the field.
+   - A name under `environment:` with no value: required.
+   - `${NAME:-default}`: optional; the default is used when it is empty.
+
+   An app with no Compose file has no required variables: everything in `.env.example` is asked for, and the deploy waits for none of it.
+
+```yaml
+services:
+  web:
+    build: .
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Sign-in with Google needs it}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?Sign-in with Google needs it}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+```
+
 ## How it is built
 
 Either:
@@ -77,7 +108,7 @@ These are set by a person (developers and up), in [Add an app](/add-an-app/) or 
 
 ## What you should see
 
-After the first deploy, the app's part shows **Running**, its health check passes, its log shows on **Logs** with levels, and the **Stackstead way** tab lists nothing left to do. Anything Stackstead noticed but the app still does itself is listed there as a to-do, or as an exception you chose to keep.
+After the first deploy, the app's part shows **Running**, its health check passes, its log shows on **Logs** with levels, and the **Stackstead way** card on its Overview has nothing left to do. Anything Stackstead noticed but the app still does itself is listed there as a to-do, or as an exception you chose to keep.
 
 ## If it doesn't work
 

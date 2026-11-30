@@ -41,7 +41,7 @@ Both passwords are stored sealed and never shown again.
 
 If a part, or its environment, sets **any** of those names itself, Stackstead fills **none** of them, not even the password beside your own server. The switch says "Telema sets its own mail settings; the workspace's are not used."
 
-The app's **Stackstead way** tab offers the workspace's mail to a part that has its own mail server. **Use the workspace's mail** removes only those variables at its next deploy and turns the switch on. **Keep** records it as an exception and the offer goes away. A part that sends through a provider's API key (such as `ZEPTOMAIL_TOKEN`) is not offered it.
+The app's **Stackstead way** page (the card on its Overview) offers the workspace's mail to a part that has its own mail server. **Use the workspace's mail** removes only those variables at its next deploy and turns the switch on. **Keep** records it as an exception and the offer goes away. A part that sends through a provider's API key (such as `ZEPTOMAIL_TOKEN`) is not offered it.
 
 ### The domain's records
 

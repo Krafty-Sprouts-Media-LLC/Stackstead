@@ -45,7 +45,7 @@ Who fills each variable:
 
 | Shown as | Meaning |
 |---|---|
-| **Needs you** | A value only you have. Deploy waits until it is filled. |
+| **Needs you** | A value only you have. When the app's Compose file marks it required (`${NAME}` or `${NAME:?why}`), Deploy waits until it is filled; the others can stay empty. See [Declare its variables](/make-your-app-ready/#declare-its-variables). |
 | **Set by Stackstead** | `DATABASE_URL` and `REDIS_URL` from the databases above, `PORT` from the Dockerfile, a secret it makes (48 random characters, sealed), the app's own address (`BETTER_AUTH_URL` and the like). |
 | **Keeps its default** | The value `.env.example` gives, when it is not a secret. |
 | **Left empty** | Part of a group the app runs without, such as mail settings left blank beside a filled port. |
