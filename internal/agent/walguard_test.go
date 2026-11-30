@@ -496,3 +496,30 @@ func TestGuardRecordForgetsGoneTimelines(t *testing.T) {
 		t.Fatalf("the listed timeline was forgotten: %s", b)
 	}
 }
+
+// #1024 review: before the first desired state after a start, every spool
+// looks missing; an old timeline still holding changes, gone from the
+// spools that long ago by its record, keeps its place.
+func TestGuardRecordKeepsATimelineBeforeTheFirstDesiredState(t *testing.T) {
+	r, _, _, state, _, _, _ := guardWorld(t)
+	old := filepath.Join(r.WALSpoolRoot, "db1", "0a0")
+	if err := os.MkdirAll(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	finished(t, old, "000000010000000000000009", guardNow.Add(-time.Hour))
+	long := guardNow.Add(-8 * 24 * time.Hour)
+	writeGuard(t, state, map[string]map[string]any{
+		"db1/0a0": {"place": "stackstead/wal/db1/0a0", "unlistedAt": long, "goneAt": long},
+	})
+	w2 := &startWatch{fakeDocker: newFakeDocker(), found: map[string]bool{}, dir: func(id string) string { return filepath.Join(r.WALSpoolRoot, id, "0a1") }}
+	r2, _ := newArchiver(t, w2, state, r.WALSpoolRoot)
+	r2.Now = func() time.Time { return guardNow }
+	_ = r2.WALStates() // as Actual does before the first Apply
+	b, err := os.ReadFile(filepath.Join(state, "walguard.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "stackstead/wal/db1/0a0") {
+		t.Fatalf("an old timeline still holding changes lost its place before the first desired state: %s", b)
+	}
+}

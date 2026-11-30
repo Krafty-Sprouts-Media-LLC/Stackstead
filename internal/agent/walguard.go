@@ -224,6 +224,18 @@ func (r *Reconciler) WALStates() []proto.WALState {
 		}
 		// No folder, no recent drop, no listing for a week: forgotten, so
 		// the record does not grow with every timeline ever listed (#1024).
+		// Only once a desired state set the spools since this start (before
+		// that every key looks missing), and never while its folder is on
+		// disk: an old timeline still holding changes keeps its place.
+		if !r.spoolsSet {
+			continue
+		}
+		if r.spoolFolderExists(k) {
+			if !w.GoneAt.IsZero() {
+				w.GoneAt, changed = time.Time{}, true
+			}
+			continue
+		}
 		if w.GoneAt.IsZero() {
 			w.GoneAt, changed = now, true
 		} else if now.Sub(w.GoneAt) >= guardKeepFor && (w.DroppedAt.IsZero() || now.Sub(w.DroppedAt) >= guardKeepFor) &&
@@ -248,6 +260,12 @@ func (r *Reconciler) WALStates() []proto.WALState {
 	}
 	r.spoolMu.Unlock()
 	return out
+}
+
+// spoolFolderExists reports whether spool key k's folder is on disk.
+func (r *Reconciler) spoolFolderExists(k string) bool {
+	_, err := os.Stat(filepath.Join(r.spoolRoot(), k))
+	return err == nil
 }
 
 // guardKeepFor is how long a gone timeline's drop is said, and how long the
@@ -438,7 +456,7 @@ func (r *Reconciler) notePlace(key, prefix string) {
 	if w.Place == prefix && w.UnlistedAt.IsZero() {
 		return
 	}
-	w.Place, w.UnlistedAt = prefix, time.Time{}
+	w.Place, w.UnlistedAt, w.GoneAt = prefix, time.Time{}, time.Time{}
 	r.saveGuardLocked()
 }
 
@@ -464,6 +482,6 @@ func (r *Reconciler) listedAgain(key string) {
 	if w.UnlistedAt.IsZero() {
 		return
 	}
-	w.UnlistedAt = time.Time{}
+	w.UnlistedAt, w.GoneAt = time.Time{}, time.Time{}
 	r.saveGuardLocked()
 }

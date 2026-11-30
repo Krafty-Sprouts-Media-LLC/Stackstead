@@ -304,11 +304,18 @@ func (d *Deps) dropped(ctx context.Context, server, ws, svc uuid.UUID, name stri
 	g, err := scanGen(tx.QueryRow(ctx, `select `+genCols+` from pitr_generations
 		where workspace_id = $1 and service_id = $2 and dropped_at is null
 			and (prefix = $3 or ($3 = '-' and (case when $5 = '' then ended_at is null else timeline = $5 end)))
-			and not exists (select 1 from pitr_generations o where o.service_id = $2 and o.dropped_at = $4)
+			and ($3 <> '-' or not exists (select 1 from pitr_generations o where o.service_id = $2 and o.dropped_at = $4
+				and ($5 = '' or o.timeline = $5)))
 		order by ended_at is null desc, started_at desc limit 1 for update`, ws, svc, st.DroppedPrefix, st.DroppedAt, st.Timeline))
+	// A drop by place is acted on once because its generation then has a
+	// dropped_at. A "-" drop is matched by its timeline, so a repeat would
+	// land on the generation started after it: it is known by its time on
+	// that timeline. Two drops at one instant (the guard drops every spool
+	// in one pass) are both acted on (#1024 review).
 	if errors.Is(err, pgx.ErrNoRows) {
 		var done bool
-		_ = tx.QueryRow(ctx, `select exists (select 1 from pitr_generations where service_id = $1 and dropped_at = $2)`, svc, st.DroppedAt).Scan(&done)
+		_ = tx.QueryRow(ctx, `select exists (select 1 from pitr_generations where service_id = $1 and dropped_at = $2
+			and (prefix = $3 or $4 = '' or timeline = $4))`, svc, st.DroppedAt, st.DroppedPrefix, st.Timeline).Scan(&done)
 		if _, seen := d.unmatched.LoadOrStore(svc.String()+st.DroppedAt.String(), true); !done && !seen {
 			d.logf("backups: the disk guard dropped changes of %s for %s at %s, but no generation of it has that place", name, st.DroppedPrefix, st.DroppedAt)
 		}

@@ -469,3 +469,36 @@ func TestStalePlaceDropEndsTheOpenGenerationOfItsTimeline(t *testing.T) {
 		t.Fatal("the named place's generation does not show the drop")
 	}
 }
+
+// #1024 review: the guard drops every spool in one pass, at one instant. An
+// old timeline's drop said first must not hide the current timeline's: both
+// gaps are recorded, and the open generation ends.
+func TestTwoDropsAtOneInstantAreBothActedOn(t *testing.T) {
+	x := newSched(t)
+	x.answerPITR()
+	db, g := x.sendingDatabase(t)
+	x.base(t, g.ID, db, at(14, 1))
+	tl := x.newTimeline(t, db)
+	x.settle(t, at(14, 5))
+	next := x.gens(t, db)[0]
+	if next.Timeline != tl || next.EndedAt != nil {
+		t.Fatalf("generations = %+v", x.gens(t, db))
+	}
+	x.setNow(at(14, 31))
+	x.d.WALReport(context.Background(), x.server, proto.Actual{WAL: []proto.WALState{
+		{ServiceID: db.String(), Timeline: "0a1", Prefix: g.Prefix, DroppedAt: at(14, 30), Dropped: 2, DroppedPrefix: g.Prefix},
+		{ServiceID: db.String(), Timeline: tl, Prefix: next.Prefix, DroppedAt: at(14, 30), Dropped: 7, DroppedPrefix: next.Prefix},
+	}})
+	if !same(x.droppedAt(t, g.ID), at(14, 30)) {
+		t.Fatal("the old timeline's gap was not recorded")
+	}
+	gens := x.gens(t, db)
+	if len(gens) != 3 || gens[1].ID != next.ID || gens[1].EndReason != backups.GenEndDisk || gens[0].StartReason != backups.GenStartDisk {
+		t.Fatalf("the current timeline's drop, at the same instant, was not acted on: %+v", gens)
+	}
+	// A "-" drop at the same instant on the old timeline, said again: acted on once.
+	x.report(t, at(14, 32), proto.WALState{ServiceID: db.String(), Timeline: tl, Prefix: "-", DroppedAt: at(14, 30), Dropped: 7, DroppedPrefix: "-"})
+	if n := len(x.gens(t, db)); n != 3 {
+		t.Fatalf("a repeated drop ended another generation: %d generations", n)
+	}
+}
