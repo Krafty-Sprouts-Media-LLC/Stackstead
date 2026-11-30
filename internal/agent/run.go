@@ -213,7 +213,7 @@ func Run(ctx context.Context, o RunOptions) error {
 		return err
 	}
 	hello.Firewall = o.Firewall
-	hello.Caps = &proto.HelperCaps{Terminals: true}
+	hello.Caps = &proto.HelperCaps{Terminals: true, InWindow: true}
 	// Helpers that joined before backups existed make their key pair here.
 	if bk, err := LoadOrCreateBackupKey(o.StateDir); err == nil {
 		hello.BackupKey = bk.PublicKey().Bytes()
@@ -374,6 +374,10 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		return &dialError{err}
 	}
 	defer func() { _ = ws.CloseNow() }()
+	// Uploads and image copies arrive in 64 KiB frames, and a job can carry
+	// a 1 MiB text file: the library's 32 KiB default would end the
+	// connection on the first of them.
+	ws.SetReadLimit(proto.HelperReadLimit)
 	sctx, scancel := context.WithCancel(ctx)
 	defer scancel()
 
@@ -450,6 +454,8 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 	var tunnels *Tunnels
 	if rec != nil {
 		rec.Streams = NewStreams()
+		rec.Streams.Ack = func(a proto.TunnelAck) error { return send(proto.TypeTunnelAck, a) }
+		rec.Streams.Gone = func(c proto.TunnelClose) error { return send(proto.TypeTunnelClose, c) }
 		rec.FilesFlow = NewFilesFlow(func(a proto.TunnelAck) error { return send(proto.TypeTunnelAck, a) })
 		rec.SendFrame = func(id uint32, p []byte) error {
 			wctx, c := context.WithTimeout(sctx, 30*time.Second)
@@ -575,9 +581,13 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				var c proto.TunnelClose
 				switch {
 				case json.Unmarshal(env.Body, &c) != nil:
-				case c.StreamID >= proto.FilesStreamBase:
+				case c.StreamID >= proto.CopyStreamBase:
 					if rec != nil {
-						rec.FilesFlow.Stop(c.StreamID) // a download nobody reads (#1078)
+						// A download nobody reads (#1078), an image copy whose
+						// receiver left, or a stream sent here that ended on the
+						// way (#1110).
+						rec.FilesFlow.Stop(c.StreamID)
+						rec.Streams.Fail(c.StreamID, c.Reason)
 					}
 				case tunnels != nil:
 					tunnels.Close(c.StreamID)
@@ -586,7 +596,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				var a proto.TunnelAck
 				switch {
 				case json.Unmarshal(env.Body, &a) != nil:
-				case a.StreamID >= proto.FilesStreamBase:
+				case a.StreamID >= proto.CopyStreamBase:
 					if rec != nil {
 						rec.FilesFlow.Acked(a.StreamID, a.Bytes)
 					}
@@ -648,9 +658,17 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				if json.Unmarshal(env.Body, &j) != nil {
 					continue
 				}
-				if rec != nil && (j.Kind == proto.JobImageImport || j.Kind == proto.JobFiles && j.Files != nil && j.Files.Op == proto.FilesPut) {
+				if rec != nil {
 					// Opened before the next frame is read: the bytes may follow at once.
-					rec.Streams.Prepare(j.Stream)
+					switch {
+					case j.Kind == proto.JobImageImport && j.Copy != nil:
+						rec.Streams.Prepare(j.Stream, j.Copy.Window)
+					case j.Kind == proto.JobFiles && j.Files != nil && j.Files.Op == proto.FilesPut:
+						rec.Streams.Prepare(j.Stream, j.Files.Window)
+					case j.Kind == proto.JobImageExport && j.Copy != nil:
+						// The receiver's credit may follow at once (#1110).
+						rec.FilesFlow.Expect(j.Stream, j.Copy.Window)
+					}
 				}
 				if rec != nil && j.Kind == proto.JobFiles && j.Files != nil && (j.Files.Op == proto.FilesGet || j.Files.Op == proto.FilesTar) {
 					// Registered before the next message is read: credit may follow at once.

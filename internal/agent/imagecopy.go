@@ -388,52 +388,93 @@ func (c *countWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// Streams carries image copies arriving as binary frames on the helper's
-// connection, one pipe per stream id. An empty frame ends a stream.
+// Streams carries the bytes the control server sends this helper on a
+// stream: an upload's, or an image copy's. Frame runs on the connection's
+// read loop, so with a window (#1110) it never waits: frames are queued,
+// the reader acknowledges them as it takes them, and a reader that falls
+// behind holds up only its own stream's sender. Without a window (an older
+// control server) Frame waits for the reader, as every stream did before.
 type Streams struct {
+	// Ack gives a stream's sender credit back; Gone tells it to stop, when
+	// a stream's reader left before its end or its sender broke the window.
+	// Both send to the control server, so they run off the read loop.
+	Ack  func(a proto.TunnelAck) error
+	Gone func(c proto.TunnelClose) error
+
 	mu   sync.Mutex
 	open map[uint32]*stream
 }
 
 type stream struct {
+	// Without a window: a pipe that waits for its reader.
 	r *io.PipeReader
 	w *io.PipeWriter
+
+	// With one: frames queued for the reader.
+	q     *proto.Queue
+	every int           // acknowledge after this many bytes taken
+	ended chan struct{} // closed by the end frame or a failure
+	once  sync.Once
+	err   error // what the reader sees once the queue is empty
+	clean bool  // the sender ended it
+
+	// The reader's own: one reader at a time.
+	left []byte
+	took int
 }
 
 // NewStreams returns no open streams.
 func NewStreams() *Streams { return &Streams{open: map[uint32]*stream{}} }
 
-// Prepare opens a stream before its first frame can arrive.
-func (s *Streams) Prepare(id uint32) {
-	r, w := io.Pipe()
+// Prepare opens a stream before its first frame can arrive. A window above
+// zero queues its frames and acknowledges them (HelperCaps.InWindow).
+func (s *Streams) Prepare(id uint32, window int) {
+	st := &stream{}
+	if window > 0 && s.Ack != nil {
+		window = min(window, proto.InWindowMax)
+		st.q = proto.NewQueue(proto.InQueueMax(window))
+		st.every = proto.InAckEvery(window)
+		st.ended = make(chan struct{})
+	} else {
+		st.r, st.w = io.Pipe()
+	}
 	s.mu.Lock()
-	s.open[id] = &stream{r: r, w: w}
+	s.open[id] = st
 	s.mu.Unlock()
 }
 
-// Take hands a prepared stream to its reader, or nil.
+// Take hands a prepared stream to its reader, or nil. The reader must
+// Close it.
 func (s *Streams) Take(id uint32) io.ReadCloser {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if st := s.open[id]; st != nil {
+	st := s.open[id]
+	switch {
+	case st == nil:
+		return nil
+	case st.q == nil:
 		return st.r
 	}
-	return nil
+	return &inReader{s: s, id: id, st: st}
 }
 
-// Frame delivers bytes from the control server; it waits while the
+// Frame delivers bytes from the control server. An empty frame ends a
+// stream. With a window it never waits; without one it waits while the
 // reader catches up.
 func (s *Streams) Frame(id uint32, p []byte) {
 	s.mu.Lock()
 	st := s.open[id]
-	if st != nil && len(p) == 0 {
+	if st != nil && st.q == nil && len(p) == 0 {
 		delete(s.open, id)
 	}
 	s.mu.Unlock()
-	if st == nil {
+	switch {
+	case st == nil:
 		return
-	}
-	if len(p) == 0 {
+	case st.q != nil:
+		s.queue(id, st, p)
+		return
+	case len(p) == 0:
 		_ = st.w.Close()
 		return
 	}
@@ -444,15 +485,106 @@ func (s *Streams) Frame(id uint32, p []byte) {
 	}
 }
 
-// Close ends a stream early, for example when its job failed.
+// queue adds a frame to a windowed stream, never waiting.
+func (s *Streams) queue(id uint32, st *stream, p []byte) {
+	select {
+	case <-st.ended:
+		return // ended: what still comes is dropped
+	default:
+	}
+	if len(p) == 0 {
+		st.end(io.EOF, true)
+		return
+	}
+	if !st.q.Put(p) {
+		// The window was not kept: this stream ends, not the connection.
+		if st.end(copyError("The bytes arrived faster than this server could take them, so the transfer was stopped. Nothing was changed. Try again."), false) {
+			go s.gone(id, "the stream was sent past its window")
+		}
+	}
+}
+
+// Fail ends a stream the control server closed: its reader sees why once
+// the bytes already queued are read. A stream without a window is closed.
+func (s *Streams) Fail(id uint32, why string) {
+	s.mu.Lock()
+	st := s.open[id]
+	s.mu.Unlock()
+	switch {
+	case st == nil:
+	case st.q != nil:
+		st.end(copyError("The transfer was stopped on the way: "+why+"."), false)
+	default:
+		_ = st.w.CloseWithError(copyError("The transfer was stopped on the way: " + why + "."))
+	}
+}
+
+// Close ends a stream early, for example when its job failed. A windowed
+// stream whose sender had not ended it is told to stop sending.
 func (s *Streams) Close(id uint32) {
 	s.mu.Lock()
 	st := s.open[id]
 	delete(s.open, id)
 	s.mu.Unlock()
-	if st != nil {
+	switch {
+	case st == nil:
+	case st.q != nil:
+		if st.end(errStreamClosed, false) || !st.clean {
+			s.gone(id, "the stream's reader stopped")
+		}
+	default:
 		_ = st.r.Close()
 	}
+}
+
+var errStreamClosed = errors.New("the stream was closed")
+
+func (s *Streams) gone(id uint32, why string) {
+	if s.Gone != nil {
+		_ = s.Gone(proto.TunnelClose{StreamID: id, Reason: why})
+	}
+}
+
+// end ends a windowed stream once; it reports whether this call ended it.
+func (st *stream) end(err error, clean bool) bool {
+	ended := false
+	st.once.Do(func() {
+		st.err, st.clean = err, clean
+		close(st.ended)
+		ended = true
+	})
+	return ended
+}
+
+// inReader is a windowed stream's bytes, acknowledged as they are taken.
+type inReader struct {
+	s  *Streams
+	id uint32
+	st *stream
+}
+
+func (r *inReader) Read(p []byte) (int, error) {
+	st := r.st
+	if len(st.left) == 0 {
+		f, err := st.q.Get(context.Background(), st.ended)
+		if err != nil {
+			return 0, st.err
+		}
+		st.left = f
+		if st.took += proto.FrameCost(len(f)); st.took >= st.every {
+			n := st.took
+			st.took = 0
+			_ = r.s.Ack(proto.TunnelAck{StreamID: r.id, Bytes: n})
+		}
+	}
+	n := copy(p, st.left)
+	st.left = st.left[n:]
+	return n, nil
+}
+
+func (r *inReader) Close() error {
+	r.s.Close(r.id)
+	return nil
 }
 
 // frameWriter sends what is written as binary frames on one stream, in
@@ -485,7 +617,25 @@ func (r *Reconciler) exportImage(ctx context.Context, j proto.Job) proto.JobResu
 	if r.Builder == nil || r.SendFrame == nil || j.Copy == nil {
 		return proto.JobResult{ID: j.ID, Step: string(j.Kind), Message: "This server is not set up for builds, so it holds no images to copy."}
 	}
-	w := &frameWriter{id: j.Stream, send: r.SendFrame}
+	// With a window (#1110) the copy keeps to the receiving helper's
+	// credit, which the control server passes on; its TunnelClose (the
+	// receiver stopped) ends the export.
+	defer r.FilesFlow.forget(j.Stream)
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	send := r.SendFrame
+	if win := r.FilesFlow.take(j.Stream, stop); win != nil {
+		send = func(id uint32, p []byte) error {
+			if len(p) > 0 {
+				if err := win.win.Wait(ctx, nil); err != nil {
+					return err
+				}
+				win.win.Add(proto.FrameCost(len(p)))
+			}
+			return r.SendFrame(id, p)
+		}
+	}
+	w := &frameWriter{id: j.Stream, send: send}
 	n, err := ExportImage(ctx, r.Builder.Driver, j.Copy.Digest, j.Copy.Have, r.Builder.WorkDir, w)
 	_ = w.Close()
 	if err != nil {

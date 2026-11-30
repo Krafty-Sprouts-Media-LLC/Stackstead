@@ -224,7 +224,7 @@ func TestPutWritesTheStreamedBytes(t *testing.T) {
 	_ = os.Mkdir(filepath.Join(dir, "uploads"), 0o755)
 	// The helper prepares the stream when the job arrives (run.go); the test
 	// does the same, then sends the bytes as the control server would.
-	g.r.Streams.Prepare(id)
+	g.r.Streams.Prepare(id, j.Files.Window)
 	done := make(chan proto.JobResult, 1)
 	go func() { done <- g.r.files(context.Background(), j) }()
 	for i := 0; i < 3; i++ {

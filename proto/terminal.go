@@ -139,7 +139,18 @@ type TermAnswer struct {
 // helpers send none.
 type HelperCaps struct {
 	Terminals bool `json:"terminals,omitempty"`
+	// InWindow: bytes the control server sends this helper on a stream (an
+	// upload, an image copy) are queued without holding up the connection
+	// and acknowledged as they are used, when the job asks for a window
+	// (#1110). An image copy's sender keeps to one too.
+	InWindow bool `json:"inWindow,omitempty"`
 }
+
+// TakesWindowedStreams reports whether the helper queues and acknowledges
+// the streams sent to it (HelperCaps.InWindow). For an older helper the
+// control server sends as before, and that helper's connection waits while
+// the stream's reader catches up.
+func (h Hello) TakesWindowedStreams() bool { return h.Caps != nil && h.Caps.InWindow }
 
 // SupportsTerminals reports whether the helper can run terminals. A helper
 // older than Phase 9 sends no caps, and the control server says "Update this

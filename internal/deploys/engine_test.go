@@ -50,16 +50,17 @@ type fakeHelper struct {
 	servers []uuid.UUID
 	lacking map[uuid.UUID]bool
 	relays  [][2]uuid.UUID
+	window  int // the window Relay gives an image copy (#1110)
 	// dbBytes is how big databases say they are when a snapshot is asked for.
 	dbBytes int64
 }
 
 // Relay records an image copy relayed between two servers.
-func (h *fakeHelper) Relay(from uuid.UUID, _ uint32, to uuid.UUID, _ uint32) func() {
+func (h *fakeHelper) Relay(from uuid.UUID, _ uint32, to uuid.UUID, _ uint32) (int, func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.relays = append(h.relays, [2]uuid.UUID{from, to})
-	return func() {}
+	return h.window, func() {}
 }
 
 // jobsTo lists the jobs of a kind sent to a server.

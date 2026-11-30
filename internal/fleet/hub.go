@@ -71,13 +71,31 @@ type Hub struct {
 	d      Deps
 	mu     sync.Mutex
 	conns  map[uuid.UUID]*conn
-	relays map[relayEnd]relayEnd // a helper's stream to the stream it is relayed to
+	relays map[relayEnd]*relay // by the sending helper's stream
+	back   map[relayEnd]*relay // by the receiving helper's stream
 }
 
 // relayEnd is one helper's stream.
 type relayEnd struct {
 	server uuid.UUID
 	stream uint32
+}
+
+// relay is an image copy passing through: one helper's stream to another's.
+type relay struct {
+	from, to relayEnd
+	// q holds frames on their way when both helpers keep to a window
+	// (#1110); nil means none, and frames are written as they arrive.
+	q    *proto.Queue
+	done chan struct{}
+	once sync.Once
+}
+
+// end stops the relay once; it reports whether this call stopped it.
+func (r *relay) end() bool {
+	ended := false
+	r.once.Do(func() { close(r.done); ended = true })
+	return ended
 }
 
 // NewHub returns a Hub.
@@ -97,7 +115,7 @@ func NewHub(d Deps) *Hub {
 	if d.PingTimeout == 0 {
 		d.PingTimeout = 20 * time.Second
 	}
-	return &Hub{d: d, conns: map[uuid.UUID]*conn{}, relays: map[relayEnd]relayEnd{}}
+	return &Hub{d: d, conns: map[uuid.UUID]*conn{}, relays: map[relayEnd]*relay{}, back: map[relayEnd]*relay{}}
 }
 
 // ErrNotConnected means the server's helper is not connected right now.
@@ -132,18 +150,113 @@ func (h *Hub) SendFrame(ctx context.Context, id uuid.UUID, streamID uint32, p []
 // Relay sends the binary frames helper from sends on fromStream to helper
 // to, on toStream, until stop is called: an image copied between servers
 // goes helper to control server to helper, on connections already open.
-// A frame waits while the receiving helper's connection is busy, which
-// slows the sender down to the receiver's pace.
-func (h *Hub) Relay(from uuid.UUID, fromStream uint32, to uuid.UUID, toStream uint32) (stop func()) {
-	k := relayEnd{from, fromStream}
+//
+// When both helpers take windowed streams (#1110) it returns the window
+// both jobs must name: the sender keeps to the receiver's credit, which
+// this relay passes back, and frames wait here in a bounded queue, never
+// on the sending helper's read loop. Otherwise window is 0 and a frame
+// waits while the receiving helper's connection is busy, as before.
+func (h *Hub) Relay(from uuid.UUID, fromStream uint32, to uuid.UUID, toStream uint32) (window int, stop func()) {
+	r := &relay{from: relayEnd{from, fromStream}, to: relayEnd{to, toStream}, done: make(chan struct{})}
 	h.mu.Lock()
-	h.relays[k] = relayEnd{to, toStream}
-	h.mu.Unlock()
-	return func() {
-		h.mu.Lock()
-		delete(h.relays, k)
-		h.mu.Unlock()
+	if a, b := h.conns[from], h.conns[to]; a != nil && b != nil && a.hello.TakesWindowedStreams() && b.hello.TakesWindowedStreams() {
+		window = proto.InWindow
+		r.q = proto.NewQueue(proto.InQueueMax(window))
 	}
+	h.relays[r.from] = r
+	h.back[r.to] = r
+	h.mu.Unlock()
+	if r.q != nil {
+		go h.forward(r)
+	}
+	return window, func() {
+		h.mu.Lock()
+		if h.relays[r.from] == r {
+			delete(h.relays, r.from)
+		}
+		if h.back[r.to] == r {
+			delete(h.back, r.to)
+		}
+		h.mu.Unlock()
+		r.end()
+	}
+}
+
+// forward writes a windowed relay's frames to the receiving helper, away
+// from the sending helper's read loop.
+func (h *Hub) forward(r *relay) {
+	for {
+		p, err := r.q.Get(context.Background(), r.done)
+		if err != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		err = h.SendFrame(ctx, r.to.server, r.to.stream, p)
+		cancel()
+		if err != nil {
+			h.d.Logf("relaying a copy from %s to %s: %v; the copy was stopped", r.from.server, r.to.server, err)
+			h.breakRelay(r, "the server receiving the copy could not be reached")
+			return
+		}
+		if len(p) == 0 {
+			return // the copy's end went through
+		}
+	}
+}
+
+// breakRelay ends a relay that cannot go on and tells both helpers, so
+// neither waits for bytes or credit that will not come.
+func (h *Hub) breakRelay(r *relay, why string) {
+	if !r.end() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = h.Send(ctx, r.from.server, proto.TypeTunnelClose, proto.TunnelClose{StreamID: r.from.stream, Reason: why})
+	_ = h.Send(ctx, r.to.server, proto.TypeTunnelClose, proto.TunnelClose{StreamID: r.to.stream, Reason: why})
+}
+
+// relayBack passes a receiving helper's acknowledgement or close on a
+// relayed stream to the helper sending it, and reports whether env was one.
+func (h *Hub) relayBack(id uuid.UUID, env proto.Envelope) bool {
+	if env.Type != proto.TypeTunnelAck && env.Type != proto.TypeTunnelClose {
+		return false
+	}
+	var m struct {
+		StreamID uint32 `json:"streamId"`
+	}
+	if json.Unmarshal(env.Body, &m) != nil {
+		return false
+	}
+	h.mu.Lock()
+	r := h.back[relayEnd{id, m.StreamID}]
+	h.mu.Unlock()
+	if r == nil {
+		return false
+	}
+	if env.Type == proto.TypeTunnelClose {
+		var c proto.TunnelClose
+		_ = json.Unmarshal(env.Body, &c)
+		if r.end() {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				_ = h.Send(ctx, r.from.server, proto.TypeTunnelClose, proto.TunnelClose{StreamID: r.from.stream, Reason: c.Reason})
+			}()
+		}
+		return true
+	}
+	var a proto.TunnelAck
+	if json.Unmarshal(env.Body, &a) != nil || a.Bytes <= 0 {
+		return true
+	}
+	// Off the read loop: credit may wait behind a long write to the sender.
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = h.Send(ctx, r.from.server, proto.TypeTunnelAck, proto.TunnelAck{StreamID: r.from.stream, Bytes: a.Bytes})
+	}()
+	return true
 }
 
 // Helpers lists the connected helpers, for the update rollout.
@@ -279,7 +392,7 @@ func (h *Hub) ConnectHandler() http.Handler {
 		if err != nil {
 			return
 		}
-		ws.SetReadLimit(1 << 20)
+		ws.SetReadLimit(proto.HubReadLimit)
 		// The address the helper connects from is the server's public address
 		// (its apps' temporary addresses are built from it).
 		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
@@ -416,12 +529,21 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 				continue
 			}
 			h.mu.Lock()
-			dst, relayed := h.relays[relayEnd{id, sid}]
+			r := h.relays[relayEnd{id, sid}]
 			h.mu.Unlock()
 			switch {
-			case relayed:
-				if err := h.SendFrame(ctx, dst.server, dst.stream, p); err != nil {
-					h.d.Logf("relaying a copy from %s to %s: %v", id, dst.server, err)
+			case r != nil && r.q != nil:
+				select {
+				case <-r.done: // stopped: what still comes is dropped
+				default:
+					if !r.q.Put(p) {
+						h.d.Logf("helper %s sent an image copy past its window; the copy was stopped", id)
+						go h.breakRelay(r, "the copy was sent faster than it was taken")
+					}
+				}
+			case r != nil:
+				if err := h.SendFrame(ctx, r.to.server, r.to.stream, p); err != nil {
+					h.d.Logf("relaying a copy from %s to %s: %v", id, r.to.server, err)
 				}
 			case h.d.OnFrame != nil:
 				h.d.OnFrame(id, sid, p)
@@ -469,6 +591,9 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 			_ = metrics.InsertLogCounts(ctx, h.d.Pool, m.LogCounts)
 			_ = metrics.InsertDatabases(ctx, h.d.Pool, id, m.At, m.Databases)
 		default:
+			if h.relayBack(id, env) {
+				continue
+			}
 			if h.d.OnMessage != nil {
 				h.d.OnMessage(ctx, id, env)
 			}

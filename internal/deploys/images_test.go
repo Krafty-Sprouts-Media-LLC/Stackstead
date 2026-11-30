@@ -225,6 +225,7 @@ func TestPromote_OtherServerCopiesExactDigest(t *testing.T) {
 	stagingWeb := g.service(t, staging, "web")
 	g.h.mu.Lock()
 	g.h.lacking[edge] = true
+	g.h.window = proto.InWindow // both helpers keep to one (#1110)
 	g.h.mu.Unlock()
 	builds := g.h.count(proto.JobBuild)
 
@@ -239,6 +240,9 @@ func TestPromote_OtherServerCopiesExactDigest(t *testing.T) {
 	}
 	if len(imports) != 1 || imports[0].Copy.Digest != b.Digest || imports[0].Copy.Tag != b.Image || imports[0].Stream < proto.CopyStreamBase {
 		t.Fatalf("imports to edge-02: %+v", imports)
+	}
+	if exports[0].Copy.Window != proto.InWindow || imports[0].Copy.Window != proto.InWindow {
+		t.Fatalf("copy windows: export %d, import %d; want the relay's %d on both", exports[0].Copy.Window, imports[0].Copy.Window, proto.InWindow)
 	}
 	if len(g.h.relays) != 1 || g.h.relays[0] != [2]uuid.UUID{main, edge} {
 		t.Fatalf("relays %v", g.h.relays)
