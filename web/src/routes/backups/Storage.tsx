@@ -2,7 +2,7 @@
 // is used only after a test passes on a server. Its secret key is never shown
 // again after saving. Removing a storage never deletes what is in the bucket.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { type Storage as Bucket, backupsPath, fullness, post, storagesQuery, usedOf } from '@/api/backups'
 import { FormError } from '@/auth/layout'
@@ -11,7 +11,6 @@ import { Field } from '@/components/form'
 import { Problem } from '@/components/problem'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
-import { type Col, Table } from '@/components/table'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -220,6 +219,70 @@ function StorageDialog({
 	)
 }
 
+/**
+ * The storages as rows, not a table: they live in a side sheet, where a wide
+ * table scrolled sideways and cut its first column off (#1036). Each row is
+ * the name and state, the address under it (it may wrap), then the size (never
+ * split from its unit), when it was last checked, and the buttons.
+ */
+export function StorageRows({
+	rows,
+	admin,
+	testing,
+	state,
+	onTest,
+	onEdit,
+	onRemove,
+}: {
+	rows: Bucket[]
+	admin: boolean
+	testing: boolean
+	state: (s: Bucket) => ReactNode
+	onTest: (s: Bucket) => void
+	onEdit: (s: Bucket) => void
+	onRemove: (s: Bucket) => void
+}) {
+	if (rows.length === 0)
+		return (
+			<p className="py-9 text-center text-ink-3">
+				No storage yet. Add an S3 bucket, and every service starts backing up daily.
+			</p>
+		)
+	return (
+		<ul aria-label="Storages" className="m-0 list-none divide-y divide-line border-y border-line p-0">
+			{rows.map((s) => (
+				<li key={s.id} className="grid gap-1.5 py-3">
+					<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+						<span className="min-w-0 break-words font-medium">{s.name}</span>
+						{state(s)}
+					</div>
+					<div className="break-all text-note text-ink-3">
+						{s.endpoint} / {s.bucket}
+					</div>
+					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ui">
+						<span className="whitespace-nowrap">{usedOf(s)}</span>
+						<Fullness s={s} />
+						<span className="whitespace-nowrap text-note text-ink-3">Checked {ago(s.checkedAt)}</span>
+					</div>
+					{admin && (
+						<div className="flex flex-wrap gap-1.5 pt-1">
+							<Button size="sm" variant="outline" disabled={testing} onClick={() => onTest(s)}>
+								Test
+							</Button>
+							<Button size="sm" variant="ghost" onClick={() => onEdit(s)}>
+								Edit
+							</Button>
+							<Button size="sm" variant="ghost" onClick={() => onRemove(s)}>
+								Remove
+							</Button>
+						</div>
+					)}
+				</li>
+			))}
+		</ul>
+	)
+}
+
 export function Storage() {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
@@ -240,68 +303,21 @@ export function Storage() {
 		onError: (e) => toast.error(e.message),
 	})
 	const list = storages.data ?? []
-	const cols: Col<Bucket>[] = [
-		{
-			id: 'name',
-			h: 'Storage',
-			cell: (s) => (
-				<div className="min-w-0">
-					<div className="font-medium">{s.name}</div>
-					<div className="max-w-80 truncate text-note text-ink-3" title={`${s.endpoint}/${s.bucket}`}>
-						{s.endpoint} / {s.bucket}
-					</div>
-				</div>
-			),
-		},
-		{
-			id: 'used',
-			h: 'Holds',
-			cell: (s) => (
-				<div className="flex flex-wrap items-center gap-2">
-					<span>{usedOf(s)}</span>
-					<Fullness s={s} />
-				</div>
-			),
-		},
-		{
-			id: 'state',
-			h: 'State',
-			cell: (s) =>
-				s.ready && s.damage ? (
-					<StateWord tone="err">Data damaged</StateWord>
-				) : s.ready && s.expiryState === 'rules' ? (
-					<StateWord tone="warn">A rule may delete backups</StateWord>
-				) : s.ready && s.cleanupError ? (
-					<StateWord tone="warn">Old points not removed</StateWord>
-				) : s.ready ? (
-					<StateWord tone="ok">Working</StateWord>
-				) : s.checkError ? (
-					<StateWord tone="err">Did not pass</StateWord>
-				) : (
-					<StateWord tone="off">Not tested</StateWord>
-				),
-		},
-		{ id: 'checked', h: 'Last checked', cell: (s) => ago(s.checkedAt) },
-	]
-	if (admin)
-		cols.push({
-			id: 'act',
-			h: <span className="sr-only">Change</span>,
-			className: 'text-right',
-			cell: (s) => (
-				<div className="flex justify-end gap-1.5">
-					<Button size="sm" variant="outline" disabled={test.isPending} onClick={() => test.mutate(s)}>
-						Test
-					</Button>
-					<Button size="sm" variant="ghost" onClick={() => setDialog({ editing: s })}>
-						Edit
-					</Button>
-					<Button size="sm" variant="ghost" onClick={() => setRemoving(s)}>
-						Remove
-					</Button>
-				</div>
-			),
-		})
+	/** What a storage's state word says. */
+	const state = (s: Bucket) =>
+		s.ready && s.damage ? (
+			<StateWord tone="err">Data damaged</StateWord>
+		) : s.ready && s.expiryState === 'rules' ? (
+			<StateWord tone="warn">A rule may delete backups</StateWord>
+		) : s.ready && s.cleanupError ? (
+			<StateWord tone="warn">Old points not removed</StateWord>
+		) : s.ready ? (
+			<StateWord tone="ok">Working</StateWord>
+		) : s.checkError ? (
+			<StateWord tone="err">Did not pass</StateWord>
+		) : (
+			<StateWord tone="off">Not tested</StateWord>
+		)
 
 	return (
 		<>
@@ -322,12 +338,14 @@ export function Storage() {
 				) : !storages.data ? (
 					<p className="text-ink-2">Looking at the storages…</p>
 				) : (
-					<Table
-						label="Storages"
+					<StorageRows
 						rows={list}
-						rowKey={(s) => s.id}
-						empty="No storage yet. Add an S3 bucket, and every service starts backing up daily."
-						cols={cols}
+						admin={admin}
+						testing={test.isPending}
+						state={state}
+						onTest={(s) => test.mutate(s)}
+						onEdit={(s) => setDialog({ editing: s })}
+						onRemove={setRemoving}
 					/>
 				)}
 				{list.some((s) => s.checkError || s.damage || s.cleanupError || s.expiryNote) && (

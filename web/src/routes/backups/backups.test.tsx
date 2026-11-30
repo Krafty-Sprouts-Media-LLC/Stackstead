@@ -326,6 +326,19 @@ describe('Backups', () => {
 		expect(within(dialog).getByText('Nearly full')).toBeInTheDocument()
 	})
 
+	it('storages in the side sheet are rows, never a table that scrolls sideways (#1036)', async () => {
+		api('owner')
+		const dialog = await panel('bk-store')
+		const list = await within(dialog).findByRole('list', { name: 'Storages' })
+		expect(within(dialog).queryByRole('table')).not.toBeInTheDocument()
+		const row = within(list).getAllByRole('listitem')[0]
+		expect(within(row).getByText('B2 main')).toBeInTheDocument()
+		expect(within(row).getByText(/s3\.example\.com \/ shop/)).toBeInTheDocument()
+		// The size keeps its unit on one line, and nothing is clipped or scrolled.
+		expect(within(row).getByText(/85\.0 of 100\.0 GB/)).toHaveClass('whitespace-nowrap')
+		expect(row.innerHTML).not.toMatch(/truncate|overflow-x-auto/)
+	})
+
 	it('a storage whose old points could not be removed says so (#600)', async () => {
 		const failing = 'Removing old restore points did not finish: the bucket refused the delete.'
 		api('owner', {

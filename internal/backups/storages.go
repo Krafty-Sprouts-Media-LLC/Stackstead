@@ -321,7 +321,11 @@ func ExpiryNote(e *proto.ExpiryCheck) (state, note string) {
 		if e.Reason != "" {
 			why = " (" + e.Reason + ")"
 		}
-		return e.State, "Could not check expiry rules: check by hand that nothing deletes " + prefix + why + "."
+		hint := ""
+		if e.Hint != "" {
+			hint = " " + e.Hint
+		}
+		return e.State, "Could not check expiry rules: check by hand that nothing deletes " + prefix + why + "." + hint
 	}
 	return proto.ExpiryNone, ""
 }
@@ -354,6 +358,10 @@ func (d *Deps) check(ctx context.Context, q db.Querier, ws uuid.UUID, s Storage)
 	}
 	if res.Backup != nil {
 		used, expiry = res.Backup.RepoBytes, res.Backup.Expiry
+		if expiry != nil && expiry.State == proto.ExpiryUnchecked {
+			// So the owner can see what the provider really answered (#1036).
+			d.logf("storage %s (%s): expiry rules not read: %s; provider said: %s", s.Name, s.Endpoint, expiry.Reason, expiry.Detail)
+		}
 	}
 	return used, expiry, ""
 }
