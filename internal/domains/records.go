@@ -118,3 +118,38 @@ func (c *Certs) sweepDomainRecords(ctx context.Context) {
 	}
 	c.sweepRecords(ctx, recordDomain, wanted)
 }
+
+// sweepCertificates deletes the certificates nothing uses any more (#105): a
+// custom domain's once the domain is removed (its service deleted, too), an
+// app domain's wildcard once the workspace uses another app domain or none.
+// A deleted one is no longer renewed, and the workspace's servers get the
+// smaller set. A domain or app domain is saved before its certificate is
+// asked for, so one being added is never swept.
+func (c *Certs) sweepCertificates(ctx context.Context) {
+	rows, err := c.Pool.Query(ctx, `delete from certificates c
+		where not exists (select 1 from domains d where d.workspace_id = c.workspace_id and c.hosts = array[d.host])
+		  and not exists (select 1 from workspaces w where w.id = c.workspace_id and w.app_domain is not null
+		                  and c.hosts = array['*.' || w.app_domain])
+		returning workspace_id, hosts`)
+	if err != nil {
+		if c.Logf != nil {
+			c.Logf("removing unused certificates: %v", err)
+		}
+		return
+	}
+	touched := map[uuid.UUID]bool{}
+	for rows.Next() {
+		var ws uuid.UUID
+		var hosts []string
+		if rows.Scan(&ws, &hosts) == nil {
+			touched[ws] = true
+			if c.Logf != nil {
+				c.Logf("removed the certificate for %v: nothing uses it now", hosts)
+			}
+		}
+	}
+	rows.Close()
+	for ws := range touched {
+		c.pushWorkspace(ctx, ws)
+	}
+}
