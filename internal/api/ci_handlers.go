@@ -29,7 +29,7 @@ const CIWait = 30 * time.Minute
 func (s *server) mountCI(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/deploy", func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		s.ciDeploy(w, r, strings.TrimSpace(raw), uuid.Nil)
+		s.ciDeploy(w, r, strings.TrimSpace(raw), uuid.Nil, false)
 	})
 	h("GET /api/v1/deploy/{id}", s.ciDeployment) // #735: a deploy token reads its own deploys
 	h("POST /hooks/deploy/{target}", func(w http.ResponseWriter, r *http.Request) {
@@ -38,11 +38,15 @@ func (s *server) mountCI(h func(string, http.HandlerFunc)) {
 			WriteError(w, errNotFound, s.Logf)
 			return
 		}
-		s.ciDeploy(w, r, r.URL.Query().Get("t"), target)
+		s.ciDeploy(w, r, r.URL.Query().Get("t"), target, true)
 	})
 }
 
-func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pathTarget uuid.UUID) {
+// ciDeploy deploys for a token. inAddress is true for the webhook form, where
+// the token travels in the address and so can end up in proxy and access logs:
+// only a deploy token, which can redeploy its own target and nothing else, may
+// be sent that way (#111). A personal token must use the header.
+func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pathTarget uuid.UUID, inAddress bool) {
 	ctx := r.Context()
 	if raw == "" {
 		WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "Send a deploy token: Authorization: Bearer ss_d_... (create one in Settings, API tokens)."}, s.Logf)
@@ -51,6 +55,10 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 	t, err := tokens.Lookup(ctx, s.Pool, raw)
 	if err != nil {
 		WriteError(w, errBadToken, s.Logf)
+		return
+	}
+	if inAddress && t.Scope != tokens.ScopeDeploy {
+		WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "Only a deploy token can go in the webhook address, because addresses end up in logs. Send this token in the Authorization header instead, or make a deploy token for the target in Settings, API tokens."}, s.Logf)
 		return
 	}
 	var body struct {

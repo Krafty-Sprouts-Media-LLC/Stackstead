@@ -6,10 +6,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -235,5 +238,65 @@ func TestRegistryPush_TargetFromTheLoginSetToTakeBuilds(t *testing.T) {
 	list, _ := integrations.List(ctx, f.pool, f.ws)
 	if b, _ := json.Marshal(list); len(list) != 1 || list[0].Meta["pushBuilds"] != "true" || bytes.Contains(b, []byte("ghp_")) {
 		t.Fatalf("list = %s", b)
+	}
+}
+
+// A registry that accepts the connection and never answers delays only its own
+// group: its check fails at the deadline with a message that says so, and
+// another group's check still runs on time (#94).
+func TestWatch_SlowRegistryDoesNotHoldUpOtherGroups(t *testing.T) {
+	f := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	env := uuid.Nil
+	if err := f.pool.QueryRow(ctx, `select environment_id from deploy_groups where id = $1`, f.group).Scan(&env); err != nil {
+		t.Fatal(err)
+	}
+	// The hanging registry: never writes a byte until the test ends.
+	done := make(chan struct{})
+	hang := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) { <-done }))
+	defer hang.Close()
+	defer close(done)
+	slowHost := strings.TrimPrefix(hang.URL, "http://")
+
+	// Created first, so it is the first the loop meets.
+	slow := f.must(t, admin, "group.create", map[string]any{"environmentId": env, "name": "slow", "imageRepo": slowHost + "/org/app"})["id"].(uuid.UUID)
+	f.must(t, admin, "group.set_watch", map[string]any{"groupId": slow, "pattern": "latest"})
+	push(t, f.host+"/org/app:latest", "linux/amd64")
+	f.must(t, admin, "group.set_watch", map[string]any{"groupId": f.group, "pattern": "latest"})
+	if _, err := f.pool.Exec(ctx, `update deploy_groups set created_at = now() - interval '1 hour' where id = $1`, slow); err != nil {
+		t.Fatal(err)
+	}
+
+	w := f.watcher()
+	w.CheckTimeout = 4 * time.Second
+	go w.Run(ctx)
+
+	// The good group is checked well before the slow registry's deadline.
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		list, _ := deploys.Triggers(ctx, f.pool, f.ws, &f.group, nil, 1)
+		if len(list) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the other group was not checked while a registry hung")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	// And the slow group's check ends with its own plain message.
+	deadline = time.Now().Add(8 * time.Second)
+	for {
+		list, _ := deploys.Triggers(ctx, f.pool, f.ws, &slow, nil, 1)
+		if len(list) > 0 {
+			if e := list[0]; e.Outcome != deploys.OutcomeFailed || !strings.Contains(e.Reason, "did not answer within 4 seconds") {
+				t.Fatalf("slow group trigger = %+v", e)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the slow registry's check never ended")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }

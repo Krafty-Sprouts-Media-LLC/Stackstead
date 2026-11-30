@@ -114,7 +114,7 @@ For tools that cannot set headers, the token can go in the address:
 POST https://panel.example.com/hooks/deploy/<target>?t=ss_d_...
 ```
 
-`<target>` is the id of the token's service or deploy group (a service's id is the last part of its page address in the dashboard). Send the same JSON body, `{"tag": "v2.3.1"}`, with `Content-Type: application/json`. A token in an address can end up in logs along the way, so prefer the header form when you can.
+`<target>` is the id of the token's service or deploy group (a service's id is the last part of its page address in the dashboard). Send the same JSON body, `{"tag": "v2.3.1"}`, with `Content-Type: application/json`. Only a deploy token works in the address, because it can redeploy its own target and nothing else; a personal token is refused there and must go in the `Authorization` header. A token in an address can end up in logs along the way, so prefer the header form when you can, and rotate the token if it may have leaked.
 
 ## Watch the registry instead
 

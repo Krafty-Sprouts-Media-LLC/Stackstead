@@ -134,6 +134,23 @@ func TestWebhook_RotatedTokenStopsWorking(t *testing.T) {
 	}
 }
 
+// A token in the webhook address can leak through logs, so only a deploy token
+// (one target, deploys only) is accepted there; a personal token is not (#111).
+func TestWebhook_PersonalTokenRefusedInTheAddress(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	_, made := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/tokens", map[string]any{"name": "laptop", "scope": "personal"})
+	tok := made["token"].(string)
+	code, out := e.ci(t, "", "/hooks/deploy/"+svc+"?t="+tok, `{"tag":"v5"}`)
+	if code != 401 || !strings.Contains(out["error"].(map[string]any)["message"].(string), "Authorization header") {
+		t.Fatalf("personal token in the address = %d %v, want 401 pointing at the header", code, out)
+	}
+	if code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":"v5","target":"`+svc+`"}`); code != 200 {
+		t.Fatalf("the same token in the header = %d %v, want 200", code, out)
+	}
+}
+
 // A deploy token acts with its creator's current access: once they leave
 // the workspace or become a viewer, it stops working (issue #95).
 func TestDeployToken_FollowsItsCreatorsAccess(t *testing.T) {
