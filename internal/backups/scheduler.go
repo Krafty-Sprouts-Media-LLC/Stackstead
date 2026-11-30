@@ -445,6 +445,13 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 	b := &proto.BackupJob{Repo: RepoFor(st, r.WorkspaceID, secret), Wrapped: wrapped, Parts: []string{r.Part},
 		Tags: []string{"service:" + r.ServiceID.String(), "run:" + r.ID.String()},
 		Keep: &proto.Retention{Hourly: a.policy.KeepHourly, Daily: a.policy.KeepDaily, Weekly: a.policy.KeepWeekly, Monthly: a.policy.KeepMonthly}}
+	// The bucket's map, written beside the backup so a person can find it
+	// by hand (#1097). Without it the backup still runs.
+	if files, err := MapFiles(ctx, s.d.Pool, r.WorkspaceID, st, s.d.now()); err != nil {
+		s.d.logf("backups: the bucket map for run %s: %v", r.ID, err)
+	} else {
+		b.Map = files
+	}
 	switch r.Part {
 	case PartVolumes:
 		var vols []struct {
@@ -507,6 +514,9 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 	if err := FinishRunAt(ctx, s.d.Pool, r.ID, RunSucceeded, "", snap, res.Backup.Bytes, s.d.now()); err != nil {
 		s.d.logf("backups: could not record run %s: %v", r.ID, err)
 		return
+	}
+	if res.Backup.MapError != "" {
+		s.d.logf("backups: run %s: the bucket map was not written: %s", r.ID, res.Backup.MapError)
 	}
 	if res.Backup.SQLite || res.Backup.LiveDB != "" {
 		engine := res.Backup.LiveDB

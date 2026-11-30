@@ -159,7 +159,11 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 		say("Opening the storage…")
 		return r.storageCheck(ctx, res, b.Repo, pw)
 	case proto.JobBackup:
-		return r.backupParts(ctx, res, b, pw, say)
+		res = r.backupParts(ctx, res, b, pw, say)
+		if res.OK && res.Backup != nil && len(b.Map) > 0 {
+			res.Backup.MapError = r.writeMap(ctx, b.Repo, b.Map)
+		}
+		return res
 	case proto.JobBackupForget:
 		if b.Verify != "" && !verifyShare.MatchString(b.Verify) {
 			return fail("%q is not a share of the data to check.", b.Verify)
@@ -314,6 +318,22 @@ func (r *Reconciler) storageCheck(ctx context.Context, res proto.JobResult, repo
 	defer cancel()
 	res.Backup.Expiry = bucketrules.Check(xctx, repo)
 	return res
+}
+
+// writeMap writes the bucket's map beside the backups (#1097). It never
+// fails the backup: the map only helps a person find it by hand. The
+// answer is why it was not written, or "".
+func (r *Reconciler) writeMap(ctx context.Context, repo proto.Repo, files []proto.BucketFile) string {
+	put := r.PutMap
+	if put == nil {
+		put = bucketrules.PutFiles
+	}
+	mctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := put(mctx, repo, files); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 // hostOf is the restic host a job's snapshots carry: the service's ID, so

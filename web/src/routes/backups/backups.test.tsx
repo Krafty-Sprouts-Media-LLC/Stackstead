@@ -34,6 +34,16 @@ const COVERAGE = {
 			parts: [{ part: 'volumes', lastAt: '2026-11-17T03:04:00Z', held: 1, wanted: 2 }],
 			lastOk: '2026-11-17T03:04:00Z',
 			sqliteHint: false,
+			places: [
+				{ storageId: 's1', storage: 'B2 main', folder: 'shop-backups/stackstead/w1/', host: 'a1' },
+				{
+					storageId: 's2',
+					storage: 'R2 copy',
+					folder: 'r2-backups/stackstead/w1/',
+					host: 'a1',
+					wal: 'r2-backups/stackstead/wal/a1/',
+				},
+			],
 		},
 		{
 			serviceId: 'd1',
@@ -125,6 +135,15 @@ describe('Backups', () => {
 		await userEvent.click(screen.getByRole('radio', { name: 'shop-db' }))
 		expect(await screen.findByText('What a backup of shop-db holds')).toBeInTheDocument()
 		expect(await screen.findByText(/Nothing has been backed up recently/)).toBeInTheDocument()
+	})
+
+	it('a part says where in the bucket its backups are (#1097)', async () => {
+		api('viewer', { [`GET ${W}/backups/runs?service=a1&limit=50`]: { body: { runs: [] } } })
+		renderAt('/w1/backups?app=p1')
+		expect(await screen.findByText('Where in the bucket')).toBeInTheDocument()
+		expect(screen.getByText('shop-backups/stackstead/w1/')).toBeInTheDocument()
+		expect(screen.getByText('r2-backups/stackstead/wal/a1/')).toBeInTheDocument()
+		expect(screen.getByText(/has a README.txt/)).toBeInTheDocument()
 	})
 
 	it('a database part opens with its snapshots from before deploys; only admins restore them', async () => {

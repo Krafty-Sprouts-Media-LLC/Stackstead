@@ -102,6 +102,9 @@ type Reconciler struct {
 	// WALGRun runs one other WAL-G command on the server (listing and
 	// removing base backups); nil uses WALG.Run. Tests replace it.
 	WALGRun func(ctx context.Context, env []string, args ...string) ([]byte, error)
+	// PutMap writes the bucket's map after a backup (#1097); nil uses
+	// bucketrules.PutFiles. Tests replace it.
+	PutMap func(ctx context.Context, repo proto.Repo, files []proto.BucketFile) error
 
 	// WALDiskUsed is how full the disk the spool and the databases' data
 	// are on is, 0 to 1; nil measures where the spool is. PGArchive is what
