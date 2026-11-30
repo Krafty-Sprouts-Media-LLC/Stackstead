@@ -62,6 +62,89 @@ type ServiceCoverage struct {
 	LiveDB string `json:"liveDbHint"`
 	// Places is where in each storage's bucket its backups are (#1097).
 	Places []Place `json:"places"`
+	// Now is a backup running now, or one started by hand that ended in
+	// the last 15 minutes (#1095); nil otherwise.
+	Now *BackupNow `json:"now"`
+}
+
+// BackupNow is what Back up now shows (#1095): running since when, or how
+// the last one started by hand ended.
+type BackupNow struct {
+	// State is running (a part is queued or being copied), done or failed.
+	State string `json:"state"`
+	// Since is when the running backup's first part was queued.
+	Since *time.Time `json:"since,omitempty"`
+	// At is when the one started by hand ended; Bytes what it added; Reason
+	// why a part failed.
+	At     *time.Time `json:"at,omitempty"`
+	Bytes  int64      `json:"bytes"`
+	Reason string     `json:"reason,omitempty"`
+}
+
+// nowShownFor is how long the end of a backup started by hand is shown.
+const nowShownFor = 15 * time.Minute
+
+// backupsNow is BackupNow for each service of ws that has one.
+func backupsNow(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.UUID, now time.Time) (map[uuid.UUID]*BackupNow, error) {
+	out := map[uuid.UUID]*BackupNow{}
+	// Running: any part queued or being copied, whatever started it.
+	rows, err := q.Query(ctx, `select service_id, min(queued_at) from backup_runs
+		where workspace_id = $1 and service_id is not null and status in ('queued', 'running') and trigger <> 'undo'
+		and ($2::uuid is null or service_id = $2) group by service_id`, ws, service)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id uuid.UUID
+		var since time.Time
+		if err := rows.Scan(&id, &since); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		s := since.UTC()
+		out[id] = &BackupNow{State: "running", Since: &s}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Ended: the newest Back up now (its parts are queued within seconds of
+	// each other), once every part of it finished.
+	rows, err = q.Query(ctx, `with last as (
+			select distinct on (service_id) service_id, queued_at from backup_runs
+			where workspace_id = $1 and trigger = 'manual' and ($2::uuid is null or service_id = $2)
+			order by service_id, queued_at desc)
+		select r.service_id, bool_and(r.finished_at is not null), max(r.finished_at), coalesce(sum(r.bytes), 0),
+			coalesce(string_agg(nullif(r.reason, ''), ' ' order by r.part) filter (where r.status <> 'succeeded'), ''),
+			bool_or(r.status <> 'succeeded')
+		from backup_runs r join last l on l.service_id = r.service_id
+		where r.workspace_id = $1 and r.trigger = 'manual' and r.queued_at >= l.queued_at - interval '1 minute'
+		group by r.service_id`, ws, service)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		var ended bool
+		var at *time.Time
+		var bytes int64
+		var reason string
+		var failed bool
+		if err := rows.Scan(&id, &ended, &at, &bytes, &reason, &failed); err != nil {
+			return nil, err
+		}
+		if out[id] != nil || !ended || at == nil || now.Sub(*at) > nowShownFor {
+			continue
+		}
+		t := at.UTC()
+		n := &BackupNow{State: "done", At: &t, Bytes: bytes}
+		if failed {
+			n.State, n.Reason = "failed", reason
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
 }
 
 // Coverage is the backup state of every service the actor may see.
@@ -273,6 +356,10 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 		}
 		out = append(out, c)
 	}
+	nows, err := backupsNow(ctx, q, ws, service, now)
+	if err != nil {
+		return nil, err
+	}
 	storages := map[uuid.UUID][]uuid.UUID{}
 	for _, x := range list {
 		if x.c.PolicyID != nil && len(x.storages) > 0 {
@@ -284,6 +371,7 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 		return nil, err
 	}
 	for i := range out {
+		out[i].Now = nows[out[i].ServiceID]
 		out[i].Places = places[out[i].ServiceID]
 		if out[i].Places == nil {
 			out[i].Places = []Place{}

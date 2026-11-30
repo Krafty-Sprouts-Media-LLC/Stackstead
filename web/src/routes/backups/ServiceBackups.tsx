@@ -39,6 +39,7 @@ import { ago, when } from '@/lib/format'
 import { databaseOf } from '@/routes/apps/part/database/Connect'
 import { SnapshotsSection } from '@/routes/apps/part/database/Snapshots'
 import { ToneWord } from '@/routes/apps/part/tone'
+import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { RunsTable } from '@/routes/backups/Runs'
 import { STATE_DOT as STATE_TONE } from '@/routes/backups/shared'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -310,17 +311,6 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 	const admin = atLeast(w.role, 'admin')
 	const c = coverage.data?.find((x) => x.serviceId === id)
 	const [restoring, setRestoring] = useState<BackupRun | null>(null)
-	const now = useMutation({
-		mutationFn: () =>
-			post<{ alreadyQueued?: boolean }>(`/api/v1/workspaces/${w.id}/services/${id}/backup/run`),
-		onSuccess: (r) => {
-			toast.success(
-				r.alreadyQueued ? 'A backup is already on its way.' : 'Backing up: it starts within a minute.',
-			)
-			qc.invalidateQueries({ queryKey: ['backups', w.id] })
-		},
-		onError: (e) => toast.error(e.message),
-	})
 	const attach = useMutation({
 		mutationFn: (policyId: string) =>
 			post(
@@ -342,9 +332,19 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 				note={c ? <ToneWord tone={STATE_TONE[c.state]}>{c.reason || c.state}</ToneWord> : undefined}
 				action={
 					dev && c?.policyId ? (
-						<Button size="sm" variant="outline" disabled={now.isPending} onClick={() => now.mutate()}>
-							Back up now
-						</Button>
+						<span className="flex flex-wrap items-center justify-end gap-2">
+							<BackUpNow
+								ws={w.id}
+								parts={[c]}
+								name={name}
+								seeHref={`/${w.id}/backups?app=${c.projectId}`}
+								button={(b) => (
+									<Button size="sm" variant="outline" disabled={b.disabled} onClick={b.onClick}>
+										{b.label}
+									</Button>
+								)}
+							/>
+						</span>
 					) : undefined
 				}
 			>
