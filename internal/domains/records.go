@@ -99,6 +99,70 @@ func (c *Certs) sweepRecords(ctx context.Context, kind string, wanted map[string
 	}
 }
 
+// moveDomainRecords points the custom-domain records Stackstead made at
+// their server's current address (#1082): a server whose public address
+// changed, or a domain whose record was moved elsewhere (the importer's
+// switch), no longer leaves its record pointing at an address that may be
+// someone else's now. Only a record that is Stackstead's is moved (its
+// proxy setting stays); none is ever made here. dns_records keeps the new
+// address, so the record can still be removed later. A Cloudflare error is
+// tried again on the next run.
+func (c *Certs) moveDomainRecords(ctx context.Context) {
+	rows, err := c.Pool.Query(ctx, `select r.host, r.workspace_id, sv.public_ip from dns_records r
+		join domains d on d.host = r.host and d.workspace_id = r.workspace_id
+		join services s on s.id = d.service_id join environments e on e.id = s.environment_id
+		join servers sv on sv.id = e.server_id
+		where r.kind = $1 and r.state = 'ours' and sv.removed_at is null
+		  and sv.public_ip is not null and r.ip is distinct from sv.public_ip`, recordDomain)
+	if err != nil {
+		if c.Logf != nil {
+			c.Logf("moving domain DNS records: %v", err)
+		}
+		return
+	}
+	type rec struct {
+		host, ip string
+		ws       uuid.UUID
+	}
+	var list []rec
+	for rows.Next() {
+		var r rec
+		if rows.Scan(&r.host, &r.ws, &r.ip) == nil {
+			list = append(list, r)
+		}
+	}
+	rows.Close()
+	for _, r := range list {
+		cf, zone, ok, err := integrations.CloudflareFor(ctx, c.Pool, c.Box, r.ws, r.host, c.CloudflareURL)
+		if err != nil || !ok {
+			continue
+		}
+		what, err := cf.UpdateOwn(ctx, zone, r.host, r.ip)
+		switch {
+		case errors.Is(err, integrations.ErrNotOurs):
+			noteRecord(ctx, c.Pool, r.ws, recordDomain, r.host, r.ip, err)
+		case err != nil:
+			if c.Logf != nil {
+				c.Logf("moving the DNS record for %s: %v", r.host, err)
+			}
+		case what == "none":
+			// The record is gone from Cloudflare: nothing of Stackstead's to
+			// move, or to remove later.
+			_, _ = c.Pool.Exec(ctx, `delete from dns_records where host = $1 and kind = $2`, r.host, recordDomain)
+		default:
+			noteRecord(ctx, c.Pool, r.ws, recordDomain, r.host, r.ip, nil)
+			if c.Logf != nil && what != "unchanged" {
+				c.Logf("pointed the DNS record for %s at %s, its server's address now", r.host, r.ip)
+			}
+		}
+	}
+}
+
+// SyncRecords brings every DNS record Stackstead made up to date now: app
+// addresses and custom domains follow their servers' addresses. The hub runs
+// it when a server's address changes; the loop runs it every few minutes.
+func (c *Certs) SyncRecords(ctx context.Context) { c.syncAppRecords(ctx) }
+
 // sweepDomainRecords removes records of domains no longer on any service,
 // or on a service whose server was removed (#105).
 func (c *Certs) sweepDomainRecords(ctx context.Context) {

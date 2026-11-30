@@ -108,7 +108,14 @@ It prints `Deploying v2.3.1...`, then `Deployed v2.3.1.` and the link, and exits
 
 ### The webhook form
 
-For tools that cannot set headers, the token can go in the address:
+The webhook takes the token in the `Authorization` header, the same way as the call above, and any token that may deploy the target works there:
+
+```text
+POST https://panel.example.com/hooks/deploy/<target>
+Authorization: Bearer ss_d_...
+```
+
+Only for tools that cannot set headers, the token can go in the address instead, as a fallback:
 
 ```text
 POST https://panel.example.com/hooks/deploy/<target>?t=ss_d_...

@@ -59,10 +59,22 @@ func (s *Sessions) Lookup(ctx context.Context, token string) (Session, error) {
 	return x, err
 }
 
-// MarkMFA records that the second sign-in step passed.
-func (s *Sessions) MarkMFA(ctx context.Context, token string) error {
-	_, err := s.pool.Exec(ctx, `update sessions set mfa_passed = true where token_hash = $1`, tenancy.HashToken(token))
-	return err
+// PassMFA records that the second sign-in step passed and returns the
+// session's new token: the token seen before the code (in the browser, on a
+// shared machine) stops working, and the session's lifetime starts again
+// (issue 46). ErrNoSession if the session ended meanwhile.
+func (s *Sessions) PassMFA(ctx context.Context, token string) (string, error) {
+	tok := tenancy.NewToken()
+	tag, err := s.pool.Exec(ctx,
+		`update sessions set token_hash = $2, mfa_passed = true, expires_at = $3 where token_hash = $1 and expires_at > now()`,
+		tenancy.HashToken(token), tenancy.HashToken(tok), time.Now().Add(SessionTTL))
+	if err != nil {
+		return "", err
+	}
+	if tag.RowsAffected() == 0 {
+		return "", ErrNoSession
+	}
+	return tok, nil
 }
 
 // Delete signs one session out.
@@ -106,4 +118,44 @@ func EndAccessForUserIn(ctx context.Context, q db.Querier, userID uuid.UUID) (in
 		return 0, err
 	}
 	return tag.RowsAffected(), nil
+}
+
+// SweepExpired deletes what can no longer be used: expired sessions, invites
+// never accepted that have expired, and password links past their expiry
+// (used or not). Accepted invites stay, since they say who joined. It returns
+// how many rows went (issue 46).
+func SweepExpired(ctx context.Context, q db.Querier) (int64, error) {
+	var n int64
+	for _, stmt := range []string{
+		`delete from sessions where expires_at <= now()`,
+		`delete from invites where accepted_at is null and expires_at <= now()`,
+		`delete from password_resets where expires_at <= now()`,
+	} {
+		tag, err := q.Exec(ctx, stmt)
+		if err != nil {
+			return n, err
+		}
+		n += tag.RowsAffected()
+	}
+	return n, nil
+}
+
+// SweepEvery is how often RunSweeper clears expired sign-in records.
+const SweepEvery = time.Hour
+
+// RunSweeper calls SweepExpired at start and then every SweepEvery until ctx
+// ends. A failure is logged and tried again next time.
+func RunSweeper(ctx context.Context, q db.Querier, logf func(string, ...any)) {
+	t := time.NewTicker(SweepEvery)
+	defer t.Stop()
+	for {
+		if _, err := SweepExpired(ctx, q); err != nil && ctx.Err() == nil {
+			logf("could not clear expired sessions, invites and password links: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }

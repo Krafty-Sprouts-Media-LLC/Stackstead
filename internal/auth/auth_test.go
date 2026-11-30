@@ -64,12 +64,20 @@ func TestSessions_CreateLookupDelete(t *testing.T) {
 	if err != nil || s.UserID != u.ID || s.MFAPassed || time.Until(s.ExpiresAt) < 13*24*time.Hour {
 		t.Fatalf("lookup = %+v, %v", s, err)
 	}
-	if err := ss.MarkMFA(ctx, tok); err != nil {
+	passed, err := ss.PassMFA(ctx, tok)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if s, _ := ss.Lookup(ctx, tok); !s.MFAPassed {
-		t.Fatal("MarkMFA did not stick")
+	if _, err := ss.Lookup(ctx, tok); !errors.Is(err, auth.ErrNoSession) {
+		t.Fatalf("the token from before two-step sign-in still works: %v", err)
 	}
+	if s, _ := ss.Lookup(ctx, passed); !s.MFAPassed {
+		t.Fatal("PassMFA did not stick")
+	}
+	if _, err := ss.PassMFA(ctx, tok); !errors.Is(err, auth.ErrNoSession) {
+		t.Fatalf("PassMFA on an ended session = %v", err)
+	}
+	tok = passed
 	_ = ss.Delete(ctx, tok)
 	if _, err := ss.Lookup(ctx, tok); !errors.Is(err, auth.ErrNoSession) {
 		t.Fatalf("after delete err = %v", err)

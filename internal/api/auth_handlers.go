@@ -169,10 +169,18 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, errBadLogin, s.Logf)
 		return
 	}
-	s.Limiter.Reset(key)
-	// The account counter is not reset: it reflects guesses from everywhere, and a
-	// success from a known address must not hand those guessers a fresh allowance.
-	s.KnownAddresses.Remember(email, ip)
+	// With two-step sign-in on, the password alone proves nothing yet: the
+	// count is reset and the address remembered when the code passes
+	// (verify2FA), so knowing the password does not buy fresh tries or skip
+	// the account-wide cap (issue 46).
+	if !u.TOTPEnabled {
+		s.signedInFrom(email, ip)
+	}
+	// Whatever session this browser had ends here: sign-in starts a new one,
+	// so a token planted or seen before sign-in is never upgraded (issue 46).
+	if c, err := r.Cookie(auth.CookieName); err == nil && c.Value != "" {
+		_ = s.Sessions.Delete(r.Context(), c.Value)
+	}
 	tok, err := s.Sessions.Create(r.Context(), u.ID, !u.TOTPEnabled)
 	if err != nil {
 		WriteError(w, err, s.Logf)
@@ -183,6 +191,15 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setCookie(w, tok)
 	writeJSON(w, 200, map[string]any{"mfaRequired": u.TOTPEnabled})
+}
+
+// signedInFrom resets the per-address count and remembers the address once
+// sign-in is complete. The account counter is not reset: it reflects guesses
+// from everywhere, and a success from a known address must not hand those
+// guessers a fresh allowance.
+func (s *server) signedInFrom(email, ip string) {
+	s.Limiter.Reset(email + "|" + ip)
+	s.KnownAddresses.Remember(email, ip)
 }
 
 // dummyHash is a valid argon2id hash of a random value, used to equalise timing.
@@ -210,11 +227,16 @@ func (s *server) verify2FA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Limiter.Reset(key)
-	if err := s.Sessions.MarkMFA(r.Context(), tokenFrom(r)); err != nil {
+	// A new token once the code passes: the one from the password step stops
+	// working (issue 46).
+	tok, err := s.Sessions.PassMFA(r.Context(), tokenFrom(r))
+	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	s.touchLogin(r, userFrom(r).ID)
+	s.signedInFrom(strings.ToLower(strings.TrimSpace(u.Email)), clientIP(r))
+	s.touchLogin(r, u.ID)
+	s.setCookie(w, tok)
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -250,6 +272,10 @@ func (s *server) begin2FA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	url, err := s.TOTP.Begin(r.Context(), u.ID, u.Email)
+	if errors.Is(err, auth.ErrTOTPOn) {
+		WriteError(w, invalid(auth.ErrTOTPOn.Error()), s.Logf)
+		return
+	}
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return

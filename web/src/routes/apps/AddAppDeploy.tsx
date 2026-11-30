@@ -1,12 +1,20 @@
 // Add an app, the first deploy (redesign/v6/views/add-app.js, "deploying, on
 // the same page"): the page's own heading says Deploying or is live, each step
 // of the deploy with its time, the last lines of the log, and then Open it.
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 import { Go } from '@/components/link'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { pipelineQuery, type Row, rows, secs, stepLog, stepsQuery } from '@/routes/deployments/model'
+import {
+	logFocus,
+	pipelineQuery,
+	type Row,
+	rows,
+	secs,
+	stepLog,
+	stepsQuery,
+} from '@/routes/deployments/model'
 import { StepIcon } from '@/routes/deployments/StepIcon'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -46,14 +54,16 @@ export function Deploying({
 	const { w, d, steps, done, failed } = progress
 	// The log is the running step's own (as Deployments shows it), not only the deploy's own
 	// lines, which stay at "Its progress is in the Build step" while the build runs (#1042 item 6).
-	const last = (st: string) => steps?.filter((x) => x.state === st).at(-1)
-	const focus = last('failed') ?? last('running') ?? last('waiting') ?? steps?.at(-1)
+	// One part's log while parts start side by side, not the newest, so it does not flicker.
+	const focus = logFocus(steps ?? [])
 	const running = !done && !failed
 	const stepText = useQuery({
 		queryKey: ['pipeline', w.id, id, 'log', focus?.key ?? ''],
 		queryFn: () => stepLog(w.id, id, focus?.key ?? ''),
 		enabled: !!focus,
 		refetchInterval: running ? 2000 : false,
+		// The last log stays shown while the next step's loads.
+		placeholderData: keepPreviousData,
 	})
 	const text = stepText.data?.trim() ? stepText.data : (d?.log ?? '')
 	const lines = useMemo(() => text.trimEnd().split('\n').slice(-8), [text])

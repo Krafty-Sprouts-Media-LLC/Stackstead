@@ -300,15 +300,32 @@ func (r *Reconciler) proveUser(ctx context.Context, j proto.Job, res proto.JobRe
 		Env:   map[string]string{"PGPASSFILE": "/tmp/stackstead.pgpass", "PGCONNECT_TIMEOUT": "10"},
 		Files: []proto.File{{Path: "/tmp/stackstead.pgpass", Content: []byte(pgpass), Mode: 0o600}}}
 	out, code, err := r.Driver.Exec(ctx, dbs.Image, probe,
-		[]string{"psql", "-X", "-w", "-tA", "-h", u.Host, "-p", "5432", "-U", u.User, "-d", db, "-c", "/* stackstead */ select current_user"}, ProofTimeout)
+		[]string{"psql", "-X", "-w", "-tA", "-F", " ", "-h", u.Host, "-p", "5432", "-U", u.User, "-d", db, "-c", proofSQL}, ProofTimeout)
 	out = strings.TrimSpace(strings.ReplaceAll(out, u.Password, "…"))
 	switch {
 	case err != nil:
 		return fail("Could not try signing in: " + strings.ReplaceAll(err.Error(), u.Password, "…"))
 	case code != 0:
 		return fail(signInWords(lastLines(out, 2)))
-	case !strings.HasSuffix(out, u.Database.PGUser()) && !strings.HasSuffix(out, u.User):
+	case !proofAnswerOK(out, u.User, u.Database.PGUser()):
 		return fail("It signed in, but as " + out + ".")
 	}
 	return res
+}
+
+// proofSQL is what the sign-in proof asks the database: who signed in and who
+// the session acts as, one answer separated by a space (psql -F " ").
+const proofSQL = "/* stackstead */ select session_user, current_user"
+
+// proofAnswerOK reads the proof's answer "session_user current_user". The
+// sign-in must be the app's own user (session_user), and it must act as
+// itself, the owner or the data role: since #740 every session of an app's
+// user runs "set role" to the data role, so current_user alone is never the
+// user and the proof used to fail for every app (#1093).
+func proofAnswerOK(out, user, owner string) bool {
+	f := strings.Fields(out)
+	if len(f) != 2 || f[0] != user {
+		return false
+	}
+	return f[1] == user || f[1] == owner || f[1] == DataRole(owner)
 }

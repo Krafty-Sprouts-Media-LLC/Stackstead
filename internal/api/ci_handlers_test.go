@@ -328,3 +328,23 @@ func TestDeployToken_ReadsItsOwnDeployment(t *testing.T) {
 		t.Fatalf("no token = %d, want 401", code)
 	}
 }
+
+// The webhook takes its token in the Authorization header first, so it stays
+// out of logs; the address form is the fallback for tools without headers. A
+// header that is present is not overridden by the address (#111).
+func TestWebhook_HeaderFirst(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	_, tok := e.deployToken(t, owner, ws, svc)
+	if code, out := e.ci(t, tok, "/hooks/deploy/"+svc, `{"tag":"v7"}`); code != 200 {
+		t.Fatalf("webhook with the header = %d %v, want 200", code, out)
+	}
+	_, made := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/tokens", map[string]any{"name": "laptop", "scope": "personal"})
+	if code, out := e.ci(t, made["token"].(string), "/hooks/deploy/"+svc, `{"tag":"v8"}`); code != 200 {
+		t.Fatalf("personal token in the header of the webhook = %d %v, want 200", code, out)
+	}
+	if code, _ := e.ci(t, "ss_d_wrong", "/hooks/deploy/"+svc+"?t="+tok, `{"tag":"v9"}`); code != 401 {
+		t.Fatalf("a bad header with a good address token = %d, want 401", code)
+	}
+}
