@@ -7,6 +7,27 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.5.5] - 2026-11-30
+
+Fixes from the first app deployed in the real test (Telema: a web part and a worker built from one repository, with PostgreSQL and Redis). Update with the **Update** button; helpers update themselves. Nothing to do by hand.
+
+### Fixed
+- **A part that shares another's build starts from the image that build made** ([#1046](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1046)). A web part and a worker built from the same Dockerfile and commit are built once. The second was started under an image name of its own that was never built, so it failed with "pull access denied for stackstead/...".
+- **Add an app's first deploy is no longer refused as overlapping its own database** ([#1045](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1045)). The app's deploy starts its new linked databases itself. Add an app started them a second time, and the app's deploy was refused with "A deploy of postgres is already running".
+- **A Compose file's own database address gives way to the database Stackstead runs** ([#1047](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1047)). A development `DATABASE_URL` such as `postgresql://app:app@postgres/app` won over the link's address, and the app signed in as a user the database doesn't have. `REDIS_URL` and their aliases are covered too.
+- **An app's Deployments tab no longer crashes** with "E.find is not a function" once the app has deploys ([#1048](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1048)).
+
+### Docs
+- **Make your app ready** says how an app declares its variables (`.env.example`, and `${NAME:?why}` in Compose for the ones it can't start without). It also says how to write database changes that never break the version still serving: add first and remove later, and don't lock a big table.
+
+### If you added an app on 1.5.4
+- If its Compose file set `DATABASE_URL` or `REDIS_URL`, open the app's **Variables** and remove them from its parts (they are marked as replacing Stackstead's), then deploy again. New apps don't get them.
+
+### Known issues
+- On a new app, Overview shows too many alerts: a restore-test alert on parts made minutes ago and on parts that keep no data, and "Keeps stopping" on databases that are running ([#1042](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1042)).
+- On Add an app, the changes bar of another app offers its own Deploy ([#1042](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1042)).
+- Deleting a whole app still removes its backups from Stackstead ([#1031](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1031)).
+
 ## [1.5.4] - 2026-11-30
 
 Settings with a place for everything, and safer deletes. Update with the **Update** button; helpers update themselves. Nothing to do by hand.
