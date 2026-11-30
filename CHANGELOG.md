@@ -7,6 +7,46 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.5.8] - 2026-11-30
+
+Fixes from Telema's live test (deploy, backup, restore) and the reviews that followed: what goes live is what you saw waiting, restores and backups you can trust by hand, server connections that stay up, and more security fixes. Update with the **Update** button; helpers update themselves. Read **Before you update** first.
+
+### Before you update
+- **A container registry on a private network is now refused** ([#1115](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1115)), even with a saved login, so a check can't be used to reach the control server's own network. If you pull images from a registry inside your own network, set `STACKSTEAD_REGISTRY_ALLOW_PRIVATE=1` on the control server.
+- **The sign-in API answers `mfaRequired`, not `mfa_required`** ([#1132](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1132)). The dashboard and the `stackstead` command are updated; only your own scripts that sign in with two-step codes need the new name.
+
+### Fixed: what goes live
+- **A database's version is never unpinned by a change nobody made** ([#1108](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1108)). A dashboard deploy left a database's tag as `8` while it ran `8@sha256:…`, so a change from the exact image to a moving tag appeared waiting by itself and blocked restores. Changes already left that way stop showing as waiting.
+- **A waiting change shows at once** ([#1109](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1109)): the bar no longer says your last changes are live while a new one waits, and Deploy shows the count.
+- **A restore waits for every change it would carry live** ([#1119](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1119), [#1149](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1149)): Apply lists the changes waiting on the parts it restores and on shared variables, with Review and Discard, and looks again just before it changes anything.
+- **A variable that refers to itself gets its default** ([#1103](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1103)), as Docker Compose does: `${BETTER_AUTH_URL:-http://localhost:3000}` no longer reaches the app as that text.
+- **Variables**: values wrap beside notes, a new variable can be removed, Undo works on a part never deployed ([#1131](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1131)).
+
+### Fixed: backups and restores
+- **The bucket says which folder is which app** ([#1114](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1114), [#1150](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1150)): a README and contents.json beside your backups name every app and part and give the commands to restore each by hand, without Stackstead. Redis steps match how Stackstead runs it, PostgreSQL steps use the right data folder for its version, going back to a second picks the right base backup, and a deleted app stays named while its restore points are kept.
+- **Back up now shows it is running and when it is done**, and cannot start twice ([#1125](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1125)).
+- **Redis restore tests count keys in every database** ([#1129](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1129)), and a cache that was really empty when it was backed up passes ([#1151](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1151)).
+
+### Fixed: servers stay connected
+- **A busy server is no longer taken for a dead one** ([#1133](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1133), [#1147](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1147)). Dead connections (a network gone quiet) are noticed and dropped; one that is only busy (an image copy, a slow database) stays.
+- **The helper no longer crashes on a log line of a particular length** ([#1146](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1146)).
+- **A slow or cancelled Files download never holds up its server** ([#1111](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1111), [#1148](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1148)); a cancelled one stops on the server too.
+- **Huge output lines, big build logs and log searches of long lines no longer drop a server's connection** ([#1123](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1123), [#1152](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1152), [#1153](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1153)).
+- **The database sign-in check works again**, so the false "Cannot sign in to its database" alerts stop ([#1104](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1104)).
+
+### Security
+- **Sign-in and sessions**: the client address is taken from X-Forwarded-For only from proxies you name in `STACKSTEAD_TRUSTED_PROXIES` (with TLS off for now; behind Cloudflare's proxy is next, [#44](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/44)) ([#1113](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1113)); cookies stay Secure behind an HTTPS proxy ([#1121](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1121)); hardening from the sign-in review ([#1128](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1128)); sign-ins on setup and invitations are recorded ([#1132](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1132)).
+- **A line cut at its length limit no longer shows the start of a secret** ([#1154](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1154)).
+- **DNS records follow what really happened** ([#1117](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1117), [#1155](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1155)): a failed domain add leaves Cloudflare as it was; a server's new address (IPv4 or IPv6) moves only the records Stackstead set, never one you changed, and never leaves one on the old address.
+- **The deploy webhook takes its token in the Authorization header first** ([#1116](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1116)); the `?t=` address form stays for tools that can't send headers.
+- **A person's four database tunnels can't be exceeded by opening several at once** ([#1134](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1134)).
+
+### Also fixed
+- **Add an app reads a production Compose file** (`docker-compose.prod.yml`) and says which file it used ([#1105](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1105)).
+- **Deploy logs**: no flicker while parts start side by side, never open on a step that has not started, and show your own time ([#1106](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1106), [#1118](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1118)).
+- **Start and check** no longer suggests a port from an app that keeps crashing, and shows its last output first ([#1120](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1120)).
+- **Settings**: the section list never scrolls sideways ([#1107](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1107)).
+
 ## [1.5.7] - 2026-11-30
 
 Security fixes, and the bug fixes from the 2026-11-30 issue triage. Update with the **Update** button; helpers update themselves. Read **Before you update** first: two changes may need a minute of your time.
