@@ -88,7 +88,7 @@ func Pending(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uu
 			out = append(out, StagedChange{ID: "service:" + id.String(), Kind: KindService, ServiceID: &id, ServiceName: s.Name, Target: s.Name, Change: "added", After: s.Image + ":" + s.Tag, Tried: tried[id]})
 			continue
 		}
-		if s.LiveTag != "" && (s.Tag != s.LiveTag || s.Image != s.LiveImage) {
+		if s.LiveTag != "" && (nextTag(s.Kind, s.Image, s.Tag, s.LiveImage, s.LiveTag) != s.LiveTag || s.Image != s.LiveImage) {
 			c := StagedChange{ID: "image:" + id.String(), Kind: KindImage, ServiceID: &id, ServiceName: s.Name, Target: "tag", Change: "changed", Before: s.LiveTag, After: s.Tag}
 			if s.Image != s.LiveImage {
 				c.Target, c.Before, c.After = "image", s.LiveImage+":"+s.LiveTag, s.Image+":"+s.Tag
@@ -209,13 +209,30 @@ type ServiceSnapshot struct {
 	Deleted   []uuid.UUID       `json:"deletedVariables,omitempty"`
 }
 
+// nextTag is the tag a service's next deploy runs. A database runs its
+// moving tag pinned to one image ("8@sha256:…", #734); a next tag that is
+// only the moving part of the pinned live one ("8") is the same version,
+// not a change, so it keeps the pin. Older versions left databases in that
+// state after every dashboard deploy, and the next deploy then followed
+// the moving tag to whatever image it points at now (#1102). Only an update
+// or an upgrade moves a database to another image.
+func nextTag(kind, image, tag, liveImage, liveTag string) string {
+	moving, _, pinned := strings.Cut(liveTag, "@")
+	if kind == services.KindDatabase && pinned && image == liveImage && tag == moving {
+		return liveTag
+	}
+	return tag
+}
+
 // Snapshot captures a service's next image, settings and variable versions.
 func Snapshot(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID) (ServiceSnapshot, error) {
-	var image, tag string
+	var kind, image, tag, liveImage, liveTag string
 	var raw []byte
-	if err := q.QueryRow(ctx, `select image, tag, settings from services where workspace_id = $1 and id = $2`, wsID, serviceID).Scan(&image, &tag, &raw); err != nil {
+	if err := q.QueryRow(ctx, `select kind, image, tag, settings, coalesce(live_image, ''), coalesce(live_tag, '') from services where workspace_id = $1 and id = $2`,
+		wsID, serviceID).Scan(&kind, &image, &tag, &raw, &liveImage, &liveTag); err != nil {
 		return ServiceSnapshot{}, err
 	}
+	tag = nextTag(kind, image, tag, liveImage, liveTag)
 	snap := ServiceSnapshot{Image: image, Tag: tag, Settings: services.Defaults()}
 	if err := json.Unmarshal(raw, &snap.Settings); err != nil {
 		return ServiceSnapshot{}, err
@@ -230,14 +247,17 @@ func Snapshot(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID) (Ser
 
 // ApplyStaged makes what was deployed live: each service's snapshot settings,
 // image and tag, and exactly the variable versions it used. Anything staged
-// while the deploy ran stays staged.
+// while the deploy ran stays staged. A database's next tag takes the pin the
+// deploy gave its moving tag ("8" becomes "8@sha256:…"), so no change is
+// left waiting that nobody made (#1102).
 func ApplyStaged(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, snaps map[uuid.UUID]ServiceSnapshot) error {
 	for id, snap := range snaps {
 		b, err := json.Marshal(snap.Settings)
 		if err != nil {
 			return err
 		}
-		if _, err := q.Exec(ctx, `update services set live_settings = $4, live_image = $5, live_tag = $6
+		if _, err := q.Exec(ctx, `update services set live_settings = $4, live_image = $5, live_tag = $6,
+			tag = case when kind = 'database' and image = $5 and tag = split_part($6, '@', 1) then $6 else tag end
 			where workspace_id = $1 and environment_id = $2 and id = $3`, wsID, envID, id, b, snap.Image, snap.Tag); err != nil {
 			return err
 		}
