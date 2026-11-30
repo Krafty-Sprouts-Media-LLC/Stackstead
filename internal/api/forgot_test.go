@@ -143,7 +143,7 @@ func TestForgotPassword(t *testing.T) {
 	first := tokenOf(m.m.Link)
 
 	// An admin's 1-hour link, then a second request: the first self link is
-	// cancelled, the admin's is not.
+	// cancelled, the admin's is not. Using the admin's then ends the second.
 	_, out := e.do(admin, "POST", "/api/v1/admin/users/"+adaID+"/password-link", nil)
 	adminToken := tokenOf(out["link"].(string))
 	e.forgot("ada@example.com")
@@ -151,14 +151,15 @@ func TestForgotPassword(t *testing.T) {
 	if c, _ := e.do(e.client(), "POST", "/api/v1/auth/reset", map[string]any{"token": first, "password": "first link password"}); c != 422 {
 		t.Fatalf("the cancelled link = %d, want 422", c)
 	}
-	if c, out := e.do(e.client(), "POST", "/api/v1/auth/reset", map[string]any{"token": second, "password": "second link password"}); c != 200 {
-		t.Fatalf("the new link = %d %v", c, out)
-	}
-	if c, _ := e.do(e.client(), "POST", "/api/v1/auth/reset", map[string]any{"token": second, "password": "used link again"}); c != 422 {
-		t.Fatalf("a used link = %d, want 422", c)
-	}
 	if c, out := e.do(e.client(), "POST", "/api/v1/auth/reset", map[string]any{"token": adminToken, "password": "admin link password"}); c != 200 {
 		t.Fatalf("the admin's link after a self request = %d %v", c, out)
+	}
+	if c, _ := e.do(e.client(), "POST", "/api/v1/auth/reset", map[string]any{"token": adminToken, "password": "used link again"}); c != 422 {
+		t.Fatalf("a used link = %d, want 422", c)
+	}
+	// The reset ended the other unused link too (#89).
+	if c, _ := e.do(e.client(), "POST", "/api/v1/auth/reset", map[string]any{"token": second, "password": "second link password"}); c != 422 {
+		t.Fatalf("a self link after a reset = %d, want 422", c)
 	}
 
 	// An expired self link does nothing.
