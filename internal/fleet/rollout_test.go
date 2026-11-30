@@ -4,6 +4,7 @@ package fleet_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -234,5 +235,40 @@ func TestRollout_ReasonIsCleaned(t *testing.T) {
 	reason := r.Status().Reason
 	if strings.ContainsAny(reason, "\x1b\n") || len(reason) > 300 {
 		t.Fatalf("reason not cleaned (%d bytes): %q", len(reason), reason)
+	}
+}
+
+// #1080 review: a server that does not come back in time is one failure, not
+// a stop: one helper cannot stop updates for everyone by staying silent, or
+// by going away for good.
+func TestRollout_SilentOrGoneServerIsOneFailure(t *testing.T) {
+	for _, gone := range []bool{false, true} {
+		w := newWorld(5)
+		r := w.rollout()
+		now := time.Now()
+		r.Now = func() time.Time { return now }
+		r.Step()
+		trial := w.sent[0]
+		if gone {
+			delete(w.helpers, trial) // disconnected, never seen again
+		}
+		now = now.Add(fleet.UpdateWait + time.Second)
+		w.sent = nil
+		r.Step()
+		s := r.Status()
+		if s.Stopped || len(w.sent) != 1 || w.sent[0] == trial || s.Failed != 1 || !strings.Contains(s.LastFailure, "within 5 minutes") {
+			t.Fatalf("gone=%v: sent %v, status %+v", gone, w.sent, s)
+		}
+	}
+}
+
+// #1080 review: a single failure shows in the status.
+func TestRollout_StatusShowsFailures(t *testing.T) {
+	w := newWorld(3)
+	r := w.rollout()
+	r.Step()
+	r.Result(w.sent[0], proto.UpdateResult{Version: "v0.2.0", OK: false, Message: "disk full"})
+	if s := r.Status(); s.Failed != 1 || s.LastFailure != "disk full" || s.Stopped {
+		t.Fatalf("status = %+v", s)
 	}
 }

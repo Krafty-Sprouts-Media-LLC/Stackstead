@@ -95,6 +95,17 @@ describe('helper updates', () => {
 		expect(within(card).getByRole('button', { name: 'Resume' })).toBeInTheDocument()
 	})
 
+	it('says a server that could not update was skipped', async () => {
+		api(true, () => ({ body: { ...STATUS, failed: 1, lastFailure: 'disk full' } }))
+		renderAt('/w1/servers')
+		const card = await screen.findByRole('region', { name: 'Helper updates' })
+		expect(
+			await within(card).findByText(
+				'1 server could not update and was skipped: disk full. Resume tries again.',
+			),
+		).toBeInTheDocument()
+	})
+
 	it('is not shown to people who are not instance admins', async () => {
 		const calls = api(false, () => ({ body: STATUS }))
 		renderAt('/w1/servers')

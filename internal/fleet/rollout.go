@@ -43,6 +43,10 @@ type RolloutStatus struct {
 	Stopped bool   `json:"stopped"`
 	Paused  bool   `json:"paused"`
 	Reason  string `json:"reason,omitempty"`
+	// Failed is how many servers could not update (skipped until a resume);
+	// LastFailure says why the last one could not.
+	Failed      int    `json:"failed,omitempty"`
+	LastFailure string `json:"lastFailure,omitempty"`
 }
 
 // Rollout decides which helpers get the new version, and when.
@@ -60,12 +64,13 @@ type Rollout struct {
 	// an alert about the server can say it began after the update.
 	Record func(id uuid.UUID, version string)
 
-	mu      sync.Mutex
-	pending map[uuid.UUID]time.Time // sent, not back yet
-	proven  bool                    // the first one came back with the new version
-	failed  map[uuid.UUID]string    // could not update, skipped until a resume
-	stopped string
-	paused  bool
+	mu          sync.Mutex
+	pending     map[uuid.UUID]time.Time // sent, not back yet
+	proven      bool                    // the first one came back with the new version
+	failed      map[uuid.UUID]string    // could not update, skipped until a resume
+	lastFailure string
+	stopped     string
+	paused      bool
 }
 
 // UpdateWait is how long a helper has to come back with the new version.
@@ -98,23 +103,32 @@ func (r *Rollout) Step() {
 		return
 	}
 	helpers := r.Helpers()
+	for _, h := range helpers {
+		if _, ok := r.pending[h.ID]; ok && h.Version == version {
+			r.proven = true // back with the new version: the only proof (#110)
+			delete(r.pending, h.ID)
+		}
+	}
+	// A server not back in time is one failure, connected or not: one that
+	// stays silent or goes away for good cannot hold every update (#1080).
+	for id, sent := range r.pending {
+		if r.now().Sub(sent) > UpdateWait {
+			delete(r.pending, id)
+			r.fail(id, "did not come back with "+version+" within 5 minutes")
+		}
+	}
+	if r.stopped != "" {
+		return
+	}
 	var behind []HelperInfo
 	for _, h := range helpers {
 		if h.Version == version {
-			if _, ok := r.pending[h.ID]; ok {
-				r.proven = true // back with the new version: the only proof (#110)
-				delete(r.pending, h.ID)
-			}
 			continue
 		}
 		if _, ok := r.failed[h.ID]; ok {
 			continue
 		}
-		if sent, ok := r.pending[h.ID]; ok {
-			if r.now().Sub(sent) > UpdateWait {
-				r.stopped = "a server did not come back with " + version + " within 5 minutes"
-				return
-			}
+		if _, ok := r.pending[h.ID]; ok {
 			continue
 		}
 		if h.Level >= proto.ProtocolLevel && sums[h.Arch] != "" {
@@ -156,13 +170,19 @@ func (r *Rollout) Result(id uuid.UUID, res proto.UpdateResult) {
 		return
 	}
 	delete(r.pending, id)
+	r.fail(id, cleanReason(res.Message))
+}
+
+// fail skips a server that could not update, and stops the rollout at
+// StopAfterFailures. Called with r.mu held.
+func (r *Rollout) fail(id uuid.UUID, why string) {
 	if r.failed == nil {
 		r.failed = map[uuid.UUID]string{}
 	}
-	msg := cleanReason(res.Message)
-	r.failed[id] = msg
+	r.failed[id] = why
+	r.lastFailure = why
 	if len(r.failed) >= StopAfterFailures {
-		r.stopped = fmt.Sprintf("%d servers could not update; the last said: %s", len(r.failed), msg)
+		r.stopped = fmt.Sprintf("%d servers could not update; the last: %s", len(r.failed), why)
 	}
 }
 
@@ -195,7 +215,7 @@ func (r *Rollout) Resume() {
 	defer r.mu.Unlock()
 	r.paused, r.stopped = false, ""
 	r.pending = map[uuid.UUID]time.Time{}
-	r.failed = nil
+	r.failed, r.lastFailure = nil, ""
 }
 
 // Status says how the rollout is going.
@@ -203,7 +223,8 @@ func (r *Rollout) Status() RolloutStatus {
 	version, _ := r.Target()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s := RolloutStatus{Target: version, Stopped: r.stopped != "", Paused: r.paused, Reason: r.stopped, Waiting: len(r.pending)}
+	s := RolloutStatus{Target: version, Stopped: r.stopped != "", Paused: r.paused, Reason: r.stopped, Waiting: len(r.pending),
+		Failed: len(r.failed), LastFailure: r.lastFailure}
 	for _, h := range r.Helpers() {
 		s.Total++
 		if h.Version == version {
