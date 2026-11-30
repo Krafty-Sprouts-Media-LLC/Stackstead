@@ -44,10 +44,36 @@ func TestJobs_WrongPortMessageNamesListeningPort(t *testing.T) {
 	s := svc("aaaaaaaa-0000", "booking-api:v2", 1)
 	s.Name = "booking-api"
 	s.Health = proto.HealthCheck{Kind: "http", Port: 3000, Path: "/", Timeout: 5 * time.Minute}
+	// Up for minutes without a restart: its port can be trusted.
+	f.containers[proto.ContainerName(s, 1)] = &proto.ContainerState{Name: proto.ContainerName(s, 1), ServiceID: s.ID, State: "running", StartedAt: time.Now().Add(-5 * time.Minute)}
 	res := r.RunJob(context.Background(), job(proto.JobHealth, s, proto.ContainerName(s, 1)))
 	want := "booking-api did not answer on port 3000 within 5 min. It listens on 8080: set the port to 8080."
 	if res.OK || res.Message != want {
 		t.Fatalf("health = %+v\nwant message %q", res, want)
+	}
+}
+
+// A part that crashes while starting, restarting again and again, may open a
+// short-lived port (a migration tool's). That port is not suggested, and the
+// app's own last line comes first (#1058).
+func TestJobs_CrashingCopyGetsNoPortSuggestionAndItsErrorFirst(t *testing.T) {
+	f := newFakeDocker()
+	f.healthErr = errors.New("did not answer on port 3000 at / within 5m0s")
+	f.listening = []int{43755}
+	r := newReconciler(t, f, t.TempDir())
+	s := svc("aaaaaaaa-0000", "telema:v2", 1)
+	s.Name = "web"
+	s.Health = proto.HealthCheck{Kind: "http", Port: 3000, Path: "/", Timeout: 5 * time.Minute}
+	name := proto.ContainerName(s, 1)
+	f.containers[name] = &proto.ContainerState{Name: name, ServiceID: s.ID, State: "running", StartedAt: time.Now().Add(-5 * time.Minute), Restarts: 7}
+	f.said = map[string][]string{name: {"Prisma schema loaded", "Error: P1000: Authentication failed against database server", ""}}
+	res := r.RunJob(context.Background(), job(proto.JobHealth, s, name))
+	want := "web stopped while starting: Error: P1000: Authentication failed against database server"
+	if res.OK || res.Message != want {
+		t.Fatalf("health = %+v\nwant message %q", res, want)
+	}
+	if strings.Contains(res.Message, "43755") || !strings.Contains(res.Output, "Prisma schema loaded") {
+		t.Fatalf("message %q output %q", res.Message, res.Output)
 	}
 }
 
