@@ -267,6 +267,18 @@ func RegisterActions(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			// A part that keeps data goes only with its app: deleting its row
+			// alone also deletes its backup plan and runs, so its backups could
+			// no longer be listed or restored (#1028 review).
+			// Restore points of its data count too, even after its volumes were
+			// removed from its settings.
+			var points bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from backup_runs where service_id = $1 and status = 'succeeded' and part <> 'settings')`, s.ID).Scan(&points); err != nil {
+				return actions.Result{}, err
+			}
+			if s.Kind == KindDatabase || points || len(s.Settings.Volumes) > 0 || (s.LiveSettings != nil && len(s.LiveSettings.Volumes) > 0) {
+				return actions.Result{}, actions.Invalid(s.Name + " keeps data, so it is deleted only with its app. Deleting it alone would remove its backups from Stackstead.")
+			}
 			if _, err := tx.Exec(ctx, `delete from services where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID); err != nil {
 				return actions.Result{}, err
 			}

@@ -42,6 +42,7 @@ import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import {
 	type Environment,
+	type GitSource,
 	type HealthKind,
 	type Project,
 	type Service,
@@ -155,6 +156,42 @@ export function partKindOf(s: Service): PartKind {
 export function buildPartOf(all: Service[]): Service | undefined {
 	const code = all.filter((x) => partKindOf(x) === 'code')
 	return code.find(fromGit) ?? mainPart(code)
+}
+
+/**
+ * Whether part s has a build of its own, apart from the app's: built from Git
+ * with any build setting other than the build part's (repository, Dockerfile,
+ * stage, folder, builder, watched paths, build arguments), or in another
+ * deploy group. Its Code & build and Deploy behaviour are then on its own
+ * settings, never hidden behind the app's. The app's Code & build saves to the
+ * build part, so a part that then differs shows its own (#1028 review).
+ */
+export function ownBuild(s: Service, build: Service | undefined): boolean {
+	if (!build || s.id === build.id || partKindOf(s) !== 'code' || s.source?.active !== 'git') return false
+	if (build.source?.active !== 'git' || s.groupId !== build.groupId) return true
+	return sameGit(s.source.git) !== sameGit(build.source.git)
+}
+
+/** A Git source's build settings in one comparable string; empty and missing are the same. */
+function sameGit(g: GitSource): string {
+	// The name and the GitHub installation follow the repository (a rename or a
+	// reinstall updates only the part saved), and waiting for checks is the
+	// default unless it is off: none of them makes another build.
+	const skip = new Set<keyof GitSource>(['fullName', 'installationId'])
+	const keys = (Object.keys(g) as (keyof GitSource)[]).filter((k) => !skip.has(k)).sort()
+	return JSON.stringify(
+		keys.flatMap((k): [string, unknown][] => {
+			const v = g[k]
+			if (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0)) return []
+			if (k === 'waitForChecks' && v === true) return []
+			if (Array.isArray(v)) return [[k, [...v].sort()]]
+			if (typeof v === 'object') {
+				const e = Object.entries(v).sort(([x], [y]) => x.localeCompare(y))
+				return e.length ? [[k, e]] : []
+			}
+			return [[k, v]]
+		}),
+	)
 }
 
 /** The settings lines of one app part that runs code, by group. */
@@ -789,7 +826,9 @@ export function AppSettingsPane({
 
 	// --- The app's groups ---------------------------------------------------
 	const codeOf = new Map(
-		all.filter((s) => partKindOf(s) === 'code').map((s) => [s.id, partLines(ctx, s, s.id === build?.id)]),
+		all
+			.filter((s) => partKindOf(s) === 'code')
+			.map((s) => [s.id, partLines(ctx, s, s.id === build?.id || ownBuild(s, build))]),
 	)
 	const buildLines = build ? codeOf.get(build.id) : undefined
 	const kept = backups.mine.filter((c) => c.policyId && c.kind !== 'platform')
@@ -893,8 +932,30 @@ export function AppSettingsPane({
 		tip: 'Only this part goes: its copies stop on the server and its addresses stop answering. Its volumes are kept. The rest of the app keeps running.',
 	})
 	const partSections = (s: Service): SettingsSection[] => {
-		const danger = group('danger', 'Danger zone', TriangleAlertIcon, [deletePartLine(s)], { danger: true })
 		const kind = partKindOf(s)
+		// A part that keeps data is deleted only with its app: deleting it alone
+		// would also delete its backup records and plan, so its backups could no
+		// longer be listed or restored (#1028 review).
+		const keepsData: Line = {
+			k: 'deletePart',
+			label: `Delete ${s.name}`,
+			type: 'info',
+			text: 'Only with the app',
+			tip: 'A part that keeps data goes only with its app: deleting it alone would remove its backups from Stackstead.',
+		}
+		const danger = group(
+			'danger',
+			'Danger zone',
+			TriangleAlertIcon,
+			[
+				kind === 'code' && !s.settings.volumes?.length && !s.liveSettings?.volumes?.length
+					? deletePartLine(s)
+					: keepsData,
+			],
+			{
+				danger: true,
+			},
+		)
 		const plan = planWords(
 			backups.mine.find((c) => c.serviceId === s.id),
 			backups.policies,
@@ -920,6 +981,12 @@ export function AppSettingsPane({
 			const l = codeOf.get(s.id)
 			if (!l) return danger
 			return [
+				...(ownBuild(s, build)
+					? [
+							...group('code', 'Code & build', GitBranchIcon, l.code),
+							...group('deploys', 'Deploy behaviour', RocketIcon, l.deploys),
+						]
+					: []),
 				...group('run', 'How it runs', PlayIcon, l.run),
 				...group('health', 'Health & restarts', ActivityIcon, l.health),
 				...group('size', 'Memory, CPU & copies', CpuIcon, l.size),
@@ -983,9 +1050,14 @@ export function AppSettingsPane({
 	// A part by its name or id; an old address that names a part's code (a link
 	// from an alert) opens the app's Code & build, where the build now is.
 	const chosen = part ? all.find((x) => x.name === part || x.id === part) : undefined
-	const sel = chosen && !(sec === 'code' && partKindOf(chosen) === 'code') ? chosen : undefined
+	const sel =
+		chosen && !(sec === 'code' && partKindOf(chosen) === 'code' && !ownBuild(chosen, build))
+			? chosen
+			: undefined
 	const shown = sel ? partSections(sel) : appSections
-	const wanted = (sel ? LEGACY.part : LEGACY.app)[sec ?? ''] ?? sec
+	// A part with its own build keeps its own Code & build and Deploy behaviour.
+	const ownGroups = sel && ownBuild(sel, build) && (sec === 'code' || sec === 'deploys')
+	const wanted = ownGroups ? sec : ((sel ? LEGACY.part : LEGACY.app)[sec ?? ''] ?? sec)
 	const current = shown.some((x) => x.id === wanted) ? (wanted as string) : (shown[0]?.id ?? 'general')
 
 	// Search and Only what I changed look at the app and every part, each hit named for whose it is.

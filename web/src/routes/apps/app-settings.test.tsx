@@ -268,9 +268,92 @@ describe("an app's Settings with the part picker", () => {
 		expect(within(danger).getAllByRole('button', { name: 'Delete' })).toHaveLength(1)
 		expect(danger.textContent).toContain('Delete Telema')
 		cleanup()
+		renderAt('/w1/apps/telema/settings?part=Web&sec=danger')
+		const own = await screen.findByRole('region', { name: 'Danger zone' })
+		expect(own.textContent).toContain('Delete Web')
+		expect(within(own).getAllByRole('button', { name: 'Delete' })).toHaveLength(1)
+		expect(own.textContent).not.toContain('Delete Telema')
+	})
+
+	// #1028 review: deleting a database alone would delete its backup records and
+	// plan too, so its backups could no longer be listed or restored.
+	it('a database is deleted only with its app: its Danger zone has no Delete', async () => {
+		api([web, db])
 		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=danger')
 		const own = await screen.findByRole('region', { name: 'Danger zone' })
-		expect(own.textContent).toContain('Delete PostgreSQL')
-		expect(own.textContent).not.toContain('Delete Telema')
+		expect(own.textContent).toContain('Only with the app')
+		expect(within(own).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+	})
+
+	it('a part with a volume is deleted only with its app too', async () => {
+		const files = { ...web, id: 'v4', name: 'Files' }
+		const vol = { ...SETTINGS, volumes: [{ name: 'data', path: '/data' }] }
+		api([web, files, db], { [`GET ${W}/services/v4`]: { body: full(files, vol) } })
+		renderAt('/w1/apps/telema/settings?part=Files&sec=danger')
+		const own = await screen.findByRole('region', { name: 'Danger zone' })
+		expect(own.textContent).toContain('Only with the app')
+		expect(within(own).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+	})
+
+	// #1028 review: a part built from another repository keeps its own Code &
+	// build, and an old address for its code opens it, never the app's build.
+	const worker = { ...web, id: 'v3', name: 'Worker' }
+	const own = {
+		[`GET ${W}/services/v3`]: {
+			body: { ...full(worker), source: { active: 'git', git: { fullName: 'acme/jobs', repoId: 2 } } },
+		},
+	}
+	it('a part built from another repository has its own Code & build', async () => {
+		api([web, worker, db], own)
+		renderAt('/w1/apps/telema/settings?part=Worker')
+		const nav = await screen.findByRole('navigation', { name: 'Sections' })
+		expect(
+			within(nav)
+				.getAllByRole('link')
+				.map((a) => a.textContent),
+		).toContain('Code & build')
+		await userEvent.click(within(nav).getByRole('link', { name: 'Code & build' }))
+		const code = await screen.findByRole('region', { name: 'Code & build' })
+		expect(within(code).getByText('acme/jobs')).toBeInTheDocument()
+		expect(within(code).queryByText('acme/telema')).not.toBeInTheDocument()
+	})
+
+	it('a part from the same repository with other build arguments shows its own Code & build', async () => {
+		api([web, worker, db], {
+			[`GET ${W}/services/v3`]: {
+				body: {
+					...full(worker),
+					source: { active: 'git', git: { fullName: 'acme/telema', buildArgs: { MODE: 'jobs' } } },
+				},
+			},
+		})
+		renderAt('/w1/apps/telema/settings?part=Worker&sec=code')
+		const code = await screen.findByRole('region', { name: 'Code & build' })
+		expect(within(code).getByText('acme/telema')).toBeInTheDocument()
+		cleanup()
+		// The same build (waiting for checks, the default, and another GitHub installation change nothing): the app's Code & build is its only home.
+		api([web, worker, db], {
+			[`GET ${W}/services/v3`]: {
+				body: {
+					...full(worker),
+					source: { active: 'git', git: { fullName: 'acme/telema', waitForChecks: true, installationId: 9 } },
+				},
+			},
+		})
+		renderAt('/w1/apps/telema/settings?part=Worker')
+		const nav = await screen.findByRole('navigation', { name: 'Sections' })
+		expect(
+			within(nav)
+				.getAllByRole('link')
+				.map((a) => a.textContent),
+		).not.toContain('Code & build')
+	})
+
+	it('an old address for such a part’s code opens that part, not the app’s build', async () => {
+		api([web, worker, db], own)
+		renderAt('/w1/apps/telema/settings?part=Worker&sec=code')
+		const code = await screen.findByRole('region', { name: 'Code & build' })
+		expect(within(code).getByText('acme/jobs')).toBeInTheDocument()
+		expect(within(code).queryByText('acme/telema')).not.toBeInTheDocument()
 	})
 })
