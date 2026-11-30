@@ -67,10 +67,19 @@ type Stream struct {
 // ErrClosed means the tunnel has ended.
 var ErrClosed = errors.New("the tunnel is closed")
 
+// ErrTooManyTunnels means the person already has TunnelsPerPerson open.
+var ErrTooManyTunnels = errors.New("too many tunnels open")
+
 // Open asks the server's helper to connect a new stream to a database copy's
-// port. owner names the person, for the per-person limit.
+// port. owner names the person, for the per-person limit: a person with
+// TunnelsPerPerson open gets ErrTooManyTunnels. The limit is checked and the
+// place taken under one lock, so opens at once cannot all pass (#102).
 func (t *Tunnels) Open(ctx context.Context, server uuid.UUID, serviceID string, port int, owner string) (*Stream, error) {
 	t.mu.Lock()
+	if t.countLocked(owner) >= TunnelsPerPerson {
+		t.mu.Unlock()
+		return nil, ErrTooManyTunnels
+	}
 	t.next++
 	id := t.next
 	s := &Stream{t: t, id: id, server: server, owner: owner, in: proto.NewQueue(proto.TunnelQueueMax), send: proto.NewWindow(proto.TunnelWindow), done: make(chan struct{}), used: make(chan struct{}, 1)}
@@ -88,6 +97,11 @@ func (t *Tunnels) Open(ctx context.Context, server uuid.UUID, serviceID string, 
 func (t *Tunnels) Count(owner string) int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.countLocked(owner)
+}
+
+// countLocked is Count with t.mu held.
+func (t *Tunnels) countLocked(owner string) int {
 	n := 0
 	for _, s := range t.streams {
 		if s.owner == owner {
