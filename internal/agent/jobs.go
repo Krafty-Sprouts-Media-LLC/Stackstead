@@ -205,7 +205,7 @@ func (r *Reconciler) startCopies(ctx context.Context, s proto.DesiredService) ([
 		case s.OneCopyAtATime:
 			// Never two copies: the old one stops first (the UI warned of the short downtime).
 			if c.State == "running" {
-				_ = r.Driver.Stop(ctx, c.Name, s.StopGrace)
+				_ = r.stopOnPurpose(ctx, c.Name, s.StopGrace)
 			}
 			_ = r.Driver.Remove(ctx, c.Name)
 		}
@@ -241,7 +241,7 @@ func (r *Reconciler) stopCopies(ctx context.Context, s proto.DesiredService, old
 		}
 	}
 	for _, name := range targets {
-		_ = r.Driver.Stop(ctx, name, s.StopGrace)
+		_ = r.stopOnPurpose(ctx, name, s.StopGrace)
 		_ = r.Driver.Remove(ctx, name)
 	}
 	if cleanup {

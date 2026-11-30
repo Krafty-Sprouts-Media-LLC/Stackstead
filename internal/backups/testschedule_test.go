@@ -266,3 +266,44 @@ func TestSlowRestoreTestDoesNotHoldUpTheTick(t *testing.T) {
 	close(gate)
 	x.s.Wait()
 }
+
+// The 35-day "no restore test passed" alert waits for a part to be 35 days
+// old, and never applies to a part that keeps no data (#1052).
+func TestNoPassAlertWaitsAndSkipsPartsWithoutData(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	now := time.Now()
+	young := x.database(t, "young-db")
+	attachDB(t, x.world, young)
+	insertOKRun(t, x.world, young, x.st, backups.PartDatabase, 100, now.Add(-time.Minute))
+	old := x.database(t, "old-db")
+	attachDB(t, x.world, old)
+	insertOKRun(t, x.world, old, x.st, backups.PartDatabase, 100, now.AddDate(0, 0, -40))
+	web, err := x.exec(t, owner, "service.create", map[string]any{
+		"environmentId": x.env, "kind": "app", "name": "plain-web", "image": "ghcr.io/org/web", "tag": "v1",
+		"settings": map[string]any{"port": 3000},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uuid.UUID{young, old, web["id"].(uuid.UUID)} {
+		if _, err := x.pool.Exec(ctx, `update services set created_at = $2 where id = $1`, id, now.AddDate(0, 0, -40)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := x.pool.Exec(ctx, `update services set created_at = $2 where id = $1`, young, now.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.s.CheckNonePassed(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	if x.ev.last("test-none young-db") != "" {
+		t.Fatal("alerted for a part made minutes ago")
+	}
+	if x.ev.last("test-none plain-web") != "" {
+		t.Fatal("alerted for a part that keeps no data")
+	}
+	if x.ev.last("test-none old-db") == "" {
+		t.Fatal("no alert for a database with no passed test in 40 days")
+	}
+}

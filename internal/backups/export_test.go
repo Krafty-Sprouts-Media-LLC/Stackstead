@@ -12,3 +12,8 @@ func (s *Scheduler) SetRunTest(f func(context.Context, PartRef) (TestResult, err
 
 // SetMomentPoll sets how often naming a moment looks for its send.
 func SetMomentPoll(d time.Duration) { momentPoll = d }
+
+// CheckNonePassed runs the 35-day restore-test look at the given time.
+func (s *Scheduler) CheckNonePassed(ctx context.Context, now time.Time) error {
+	return s.checkNonePassed(ctx, now)
+}

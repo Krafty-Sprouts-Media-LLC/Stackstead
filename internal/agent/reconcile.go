@@ -139,6 +139,7 @@ type Reconciler struct {
 	stopped   []proto.StoppedCopy                // last lines of copies that stopped, not yet reported (#960)
 	restarts  map[string]int                     // running copies: Docker's restart count at the last look
 	exits     map[string]exitInfo                // copies: how each last ended, from Docker's events
+	ownStops  map[string]bool                    // copies Stackstead stopped on purpose, not yet removed (#1052)
 	io        map[string]ioMark                  // running copies: byte totals at the last sample
 	dbRead    time.Time                          // when databases' own numbers were last read
 	dbMarks   map[string]dbMark                  // database service id -> its counters at the last read
@@ -406,10 +407,14 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 				current = append(current, c)
 				used[n] = true
 			case ok && h == hash:
-				// A current copy that stopped: replace it.
-				r.died(c, r.Now(), true)
+				// A current copy that stopped: replace it. One Stackstead stopped
+				// itself (a deploy's clean-up, a restore) is no crash (#1052).
+				ours := r.takeOwnStop(c.Name)
+				if !ours {
+					r.died(c, r.Now(), true)
+				}
 				r.keepLastOutput(ctx, c)
-				r.noteStopped(ctx, c, false)
+				r.noteStopped(ctx, c, ours)
 				if err := r.Driver.Remove(ctx, c.Name); err != nil {
 					errs = append(errs, err)
 				}
@@ -468,6 +473,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 func isProxy(serviceID string) bool { return strings.HasPrefix(serviceID, ProxyServiceID) }
 
 func (r *Reconciler) start(ctx context.Context, s proto.DesiredService, name string) error {
+	r.takeOwnStop(name) // a copy started again is judged afresh
 	run := Prepare(s)
 	if _, err := r.Driver.Start(ctx, run, name); err == nil {
 		return nil
@@ -482,7 +488,7 @@ func (r *Reconciler) start(ctx context.Context, s proto.DesiredService, name str
 
 func (r *Reconciler) retire(ctx context.Context, s proto.DesiredService, c proto.ContainerState) error {
 	if c.State == "running" || c.State == "restarting" {
-		if err := r.Driver.Stop(ctx, c.Name, s.StopGrace); err != nil {
+		if err := r.stopOnPurpose(ctx, c.Name, s.StopGrace); err != nil {
 			return err
 		}
 	}

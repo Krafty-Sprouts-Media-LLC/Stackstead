@@ -20,7 +20,7 @@ import {
 	SparklesIcon,
 	SunIcon,
 } from 'lucide-react'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { alertCountQuery } from '@/api/alerts'
 import { projectsQuery, type WorkspaceDeployment, workspaceDeploymentsQuery } from '@/api/apps'
 import { controlInfoQuery, updatesQuery } from '@/api/updates'
@@ -245,19 +245,30 @@ function ControlLine({ ws, folded }: { ws: string; folded: boolean }) {
  */
 function Crumbs({ ws, path }: { ws?: MyWorkspace; path: string }) {
 	const apps = useQuery({ ...projectsQuery(ws?.id ?? ''), enabled: !!ws })
+	const [, , area, id] = path.split('/')
+	const appName = apps.data?.find((p) => (p.slug ?? p.id) === id)?.name
+	// An app made a moment ago is not in the list read before it: look again once, and say
+	// "Not found" only when the fresh list still lacks it (#1052).
+	const lookedAgain = useRef<string | null>(null)
+	const { data: appList, isFetching, refetch } = apps
+	useEffect(() => {
+		if (area !== 'apps' || !id || id === 'new' || !appList || appName || isFetching) return
+		if (lookedAgain.current === id) return
+		lookedAgain.current = id
+		void refetch()
+	}, [area, id, appList, appName, isFetching, refetch])
 	if (!ws)
 		return (
 			<b className="truncate font-medium">
 				{path === '/' ? 'Home' : path === '/github' ? 'Back from GitHub' : 'Page not found'}
 			</b>
 		)
-	const [, , area, id] = path.split('/')
 	const base = `/${ws.id}`
 	const trail: { label: string; href?: string }[] =
 		area === 'apps' && id && id !== 'new'
 			? [
 					{ label: 'Apps', href: `${base}/apps` },
-					{ label: apps.data ? (apps.data.find((p) => (p.slug ?? p.id) === id)?.name ?? 'Not found') : '' },
+					{ label: appName ?? (apps.data && lookedAgain.current === id && !isFetching ? 'Not found' : '') },
 				]
 			: area === 'servers' && id
 				? [{ label: 'Servers', href: `${base}/servers` }, { label: id }]

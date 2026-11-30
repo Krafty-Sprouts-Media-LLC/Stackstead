@@ -337,7 +337,7 @@ func (r *Reconciler) snapshotJob(ctx context.Context, j proto.Job) proto.JobResu
 			cs, _ := r.Driver.List(ctx, app.ID)
 			for _, c := range cs {
 				if c.State == "running" {
-					_ = r.Driver.Stop(ctx, c.Name, app.StopGrace)
+					_ = r.stopOnPurpose(ctx, c.Name, app.StopGrace)
 				}
 			}
 		}

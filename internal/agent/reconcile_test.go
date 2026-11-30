@@ -29,6 +29,7 @@ type fakeDocker struct {
 	execOut    string
 	execCode   int
 	healthErr  error // returned by every Health call
+	removeErr  error // returned by every Remove call, when set
 	listening  []int
 	stats      map[string]agent.ContainerStats // by name; Stats returns these
 	said       map[string][]string             // by name; what Logs returns instead of one hello line
@@ -105,6 +106,9 @@ func (f *fakeDocker) Remove(_ context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.note("remove " + id)
+	if f.removeErr != nil {
+		return f.removeErr
+	}
 	delete(f.containers, id)
 	return nil
 }

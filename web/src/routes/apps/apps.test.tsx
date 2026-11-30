@@ -744,6 +744,14 @@ describe('one app', () => {
 		expect(screen.getByRole('link', { name: 'All apps' })).toHaveAttribute('href', '/w1/apps')
 	})
 
+	it('the Overview has no Visitors block that says Coming soon (#1052)', async () => {
+		api('owner', [booking])
+		renderAt('/w1/apps/p1')
+		await screen.findByText('Its parts')
+		expect(screen.queryByText('Coming soon')).not.toBeInTheDocument()
+		expect(screen.queryByRole('heading', { name: 'Visitors' })).not.toBeInTheDocument()
+	})
+
 	it('an app with no environment yet says how to start', async () => {
 		api('owner', [website], {
 			[`GET ${W}/projects/p2/map`]: { body: { environment: null, environments: [], parts: [] } },
