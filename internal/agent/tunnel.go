@@ -8,6 +8,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -29,12 +30,17 @@ type Tunnels struct {
 
 // tunnel is one open stream.
 type tunnel struct {
-	conn net.Conn
+	conn net.Conn      // nil while the database is being reached; under Tunnels.mu
 	win  *proto.Window // database -> control server credit
 	in   *proto.Queue  // control server -> database, written by its own goroutine
 	flow bool          // the control server asked for flow control
 	done chan struct{}
 }
+
+// oldServerQueue bounds the queue for a control server that sends without a
+// window (an older version, while helpers update): generous, since it cannot
+// be asked to slow down.
+const oldServerQueue = 64 << 20
 
 // NewTunnels returns tunnels that dial databases with dial, and send bytes
 // and ends back with frame and close.
@@ -43,37 +49,67 @@ func NewTunnels(dial func(ctx context.Context, serviceID string, port int) (net.
 	return &Tunnels{dial: dial, frame: frame, close: close, conns: map[uint32]*tunnel{}}
 }
 
-// Open connects a new stream to its database and starts copying both ways.
+// Expect registers a stream before its database is reached, so bytes the
+// computer sends meanwhile (a Postgres startup message) are queued, not
+// dropped. Called on the read loop; Open follows in its own goroutine.
+func (t *Tunnels) Expect(o proto.TunnelOpen) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.conns[o.StreamID] == nil {
+		t.conns[o.StreamID] = t.newTunnel(o)
+	}
+}
+
+func (t *Tunnels) newTunnel(o proto.TunnelOpen) *tunnel {
+	limit := proto.TunnelQueueMax
+	if o.Window == 0 {
+		limit = oldServerQueue
+	}
+	return &tunnel{win: proto.NewWindow(o.Window), in: proto.NewQueue(limit),
+		flow: o.Window > 0 && t.Ack != nil, done: make(chan struct{})}
+}
+
+// Open connects a stream to its database and starts copying both ways.
 func (t *Tunnels) Open(ctx context.Context, o proto.TunnelOpen) {
+	t.Expect(o)
+	tn := t.get(o.StreamID)
+	if tn == nil {
+		return // ended already
+	}
 	conn, err := t.dial(ctx, o.ServiceID, o.Port)
 	if err != nil {
-		_ = t.close(proto.TunnelClose{StreamID: o.StreamID, Reason: "could not reach the database on the server: " + err.Error()})
+		if t.end(o.StreamID, tn) {
+			_ = t.close(proto.TunnelClose{StreamID: o.StreamID, Reason: "could not reach the database on the server: " + err.Error()})
+		}
 		return
 	}
-	tn := &tunnel{conn: conn, win: proto.NewWindow(o.Window), in: proto.NewQueue(proto.TunnelQueueMax),
-		flow: o.Window > 0 && t.Ack != nil, done: make(chan struct{})}
 	t.mu.Lock()
-	t.conns[o.StreamID] = tn
+	if t.conns[o.StreamID] != tn {
+		t.mu.Unlock()
+		_ = conn.Close() // ended while dialing
+		return
+	}
+	tn.conn = conn
 	t.mu.Unlock()
 	if tn.flow {
 		// Say this helper keeps to the window, so the control server keeps
 		// to its own for the bytes it sends here.
 		_ = t.Ack(proto.TunnelAck{StreamID: o.StreamID})
 	}
-	go t.toDatabase(o.StreamID, tn)
-	go t.fromDatabase(ctx, o.StreamID, tn)
+	go t.toDatabase(o.StreamID, tn, conn)
+	go t.fromDatabase(ctx, o.StreamID, tn, conn)
 }
 
 // fromDatabase copies the database's answers back, keeping to the window.
-func (t *Tunnels) fromDatabase(ctx context.Context, id uint32, tn *tunnel) {
+func (t *Tunnels) fromDatabase(ctx context.Context, id uint32, tn *tunnel, conn net.Conn) {
 	buf := make([]byte, 32<<10)
 	for {
 		if tn.win.Wait(ctx, tn.done) != nil {
 			break
 		}
-		n, err := tn.conn.Read(buf)
+		n, err := conn.Read(buf)
 		if n > 0 {
-			tn.win.Add(n)
+			tn.win.Add(proto.FrameCost(n))
 			if ferr := t.frame(id, append([]byte(nil), buf[:n]...)); ferr != nil {
 				break
 			}
@@ -88,22 +124,24 @@ func (t *Tunnels) fromDatabase(ctx context.Context, id uint32, tn *tunnel) {
 }
 
 // toDatabase writes the control server's bytes to the database, and
-// acknowledges them as the database takes them.
-func (t *Tunnels) toDatabase(id uint32, tn *tunnel) {
+// acknowledges them as the database takes them. After an end from the
+// control server it still writes what was queued, then closes.
+func (t *Tunnels) toDatabase(id uint32, tn *tunnel, conn net.Conn) {
+	defer func() { _ = conn.Close() }()
 	took := 0
 	for {
 		p, err := tn.in.Get(context.Background(), tn.done)
 		if err != nil {
 			return
 		}
-		if _, err := tn.conn.Write(p); err != nil {
+		if _, err := conn.Write(p); err != nil {
 			if t.end(id, tn) {
 				_ = t.close(proto.TunnelClose{StreamID: id, Reason: "the database connection broke"})
 			}
 			return
 		}
 		if tn.flow {
-			if took += len(p); took >= proto.TunnelAckEvery {
+			if took += proto.FrameCost(len(p)); took >= proto.TunnelAckEvery {
 				_ = t.Ack(proto.TunnelAck{StreamID: id, Bytes: took})
 				took = 0
 			}
@@ -130,22 +168,48 @@ func (t *Tunnels) Acked(id uint32, n int) {
 	}
 }
 
-// Close ends a stream the control server closed.
+// Close ends a stream the control server closed. Bytes already queued for
+// the database are still written (within drainFor), then it is closed.
 func (t *Tunnels) Close(id uint32) {
-	if tn := t.get(id); tn != nil {
-		t.end(id, tn)
+	t.mu.Lock()
+	tn := t.conns[id]
+	if tn == nil {
+		t.mu.Unlock()
+		return
+	}
+	delete(t.conns, id)
+	conn := tn.conn
+	t.mu.Unlock()
+	close(tn.done)
+	if conn != nil {
+		// The writer drains the queue and closes; a database that takes
+		// nothing gets drainFor, then the write fails and it closes.
+		_ = conn.SetWriteDeadline(time.Now().Add(drainFor))
+		_ = conn.SetReadDeadline(time.Now().Add(drainFor))
 	}
 }
+
+// drainFor is how long queued bytes get to reach the database after the
+// control server ends a stream.
+const drainFor = 5 * time.Second
 
 // CloseAll ends every stream (the connection to the control server dropped).
 func (t *Tunnels) CloseAll() {
 	t.mu.Lock()
-	conns := t.conns
+	all := t.conns
 	t.conns = map[uint32]*tunnel{}
+	conns := make([]net.Conn, 0, len(all))
+	for _, tn := range all {
+		if tn.conn != nil {
+			conns = append(conns, tn.conn)
+		}
+	}
 	t.mu.Unlock()
-	for _, tn := range conns {
+	for _, tn := range all {
 		close(tn.done)
-		_ = tn.conn.Close()
+	}
+	for _, c := range conns {
+		_ = c.Close()
 	}
 }
 
@@ -155,8 +219,8 @@ func (t *Tunnels) get(id uint32) *tunnel {
 	return t.conns[id]
 }
 
-// end drops a stream and closes its connection, reporting whether it was
-// still open (so only one side reports the end).
+// end drops a stream and closes its connection at once, reporting whether it
+// was still open (so only one side reports the end).
 func (t *Tunnels) end(id uint32, tn *tunnel) bool {
 	t.mu.Lock()
 	if t.conns[id] != tn {
@@ -164,9 +228,12 @@ func (t *Tunnels) end(id uint32, tn *tunnel) bool {
 		return false
 	}
 	delete(t.conns, id)
+	conn := tn.conn
 	t.mu.Unlock()
 	close(tn.done)
-	_ = tn.conn.Close()
+	if conn != nil {
+		_ = conn.Close()
+	}
 	return true
 }
 

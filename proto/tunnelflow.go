@@ -19,8 +19,9 @@ const (
 	// TunnelAckEvery is how many consumed bytes a receiver gathers before
 	// it acknowledges them.
 	TunnelAckEvery = TunnelWindow / 4
-	// TunnelQueueMax bounds a receiver's queue. A sender that keeps to the
-	// window never comes near it; one that does not is ended.
+	// TunnelQueueMax bounds a receiver's queue. Windows and queues count a
+	// frame by FrameCost, so a sender that keeps to the window never comes
+	// near it, whatever its frame sizes; one that does not is ended.
 	TunnelQueueMax = 4 * TunnelWindow
 	// MinFrameCost is what the smallest frame counts for in a queue, so a
 	// flood of tiny frames is bounded too.
@@ -97,7 +98,11 @@ type Queue struct {
 // NewQueue returns an empty queue of at most max bytes.
 func NewQueue(max int) *Queue { return &Queue{max: max, ready: make(chan struct{}, 1)} }
 
-func frameCost(p []byte) int { return max(len(p), MinFrameCost) }
+// FrameCost is what a frame of n bytes counts for in windows, queues and
+// acknowledgements: at least MinFrameCost.
+func FrameCost(n int) int { return max(n, MinFrameCost) }
+
+func frameCost(p []byte) int { return FrameCost(len(p)) }
 
 // Put adds a frame, or reports false (and keeps nothing) when it would take
 // the queue over its limit.

@@ -465,6 +465,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 					_ = send(proto.TypeTunnelClose, proto.TunnelClose{StreamID: o.StreamID, Reason: "this server cannot run apps (Docker is not available)"})
 					continue
 				}
+				tunnels.Expect(o) // bytes that follow at once are kept
 				go tunnels.Open(sctx, o)
 			case proto.TypeTunnelClose:
 				var c proto.TunnelClose

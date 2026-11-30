@@ -203,7 +203,7 @@ func (s *Stream) Send(ctx context.Context, p []byte) error {
 	}
 	// Counted from the start, so credit is right once the helper says it
 	// keeps to the window.
-	s.send.Add(len(p))
+	s.send.Add(proto.FrameCost(len(p)))
 	return s.t.hub.SendFrame(ctx, s.server, s.id, p)
 }
 
@@ -218,7 +218,7 @@ func (s *Stream) Recv(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.read += len(p)
+	s.read += proto.FrameCost(len(p))
 	if s.read >= proto.TunnelAckEvery && s.flow.Load() {
 		n := s.read
 		s.read = 0

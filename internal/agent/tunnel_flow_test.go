@@ -4,6 +4,7 @@ package agent_test
 
 import (
 	"context"
+	"io"
 	"net"
 	"strings"
 	"sync"
@@ -157,5 +158,61 @@ func TestTunnel_OlderControlServerGetsNoAcknowledgements(t *testing.T) {
 	defer out.ackMu.Unlock()
 	if len(out.acks) != 0 {
 		t.Fatalf("acks sent to a control server that asked for none: %+v", out.acks)
+	}
+}
+
+// #1079 review: when the control server ends a tunnel, the bytes already
+// queued for the database (psql's goodbye) are still written.
+func TestTunnel_HelperWritesQueuedBytesBeforeClosing(t *testing.T) {
+	got := make(chan int, 1)
+	addr := database(t, func(c net.Conn) {
+		time.Sleep(200 * time.Millisecond) // busy: the bytes queue up
+		b, _ := io.ReadAll(c)
+		got <- len(b)
+	})
+	out := &flowSink{sink: sink{frames: map[uint32][]byte{}}}
+	tun := newFlowTunnels(addr, out)
+	tun.Open(context.Background(), proto.TunnelOpen{StreamID: 8, Window: proto.TunnelWindow})
+	for i := 0; i < 64; i++ {
+		tun.Frame(8, make([]byte, 16<<10))
+	}
+	tun.Close(8)
+	select {
+	case n := <-got:
+		if n != 64*16<<10 {
+			t.Fatalf("the database got %d bytes, want %d", n, 64*16<<10)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the database connection was not closed after the queued bytes")
+	}
+}
+
+// #1079 review: bytes the computer sends while the helper is still reaching
+// the database (a Postgres startup message) are kept, not dropped.
+func TestTunnel_HelperKeepsBytesSentWhileDialing(t *testing.T) {
+	got := make(chan string, 1)
+	addr := database(t, func(c net.Conn) {
+		buf := make([]byte, 64)
+		n, _ := c.Read(buf)
+		got <- string(buf[:n])
+	})
+	out := &flowSink{sink: sink{frames: map[uint32][]byte{}}}
+	tun := agent.NewTunnels(func(context.Context, string, int) (net.Conn, error) {
+		time.Sleep(100 * time.Millisecond)
+		return net.Dial("tcp", addr)
+	}, out.frame, out.close)
+	tun.Ack = out.ack
+	defer tun.CloseAll()
+	o := proto.TunnelOpen{StreamID: 9, Window: proto.TunnelWindow}
+	tun.Expect(o) // on the read loop, before the dial starts
+	go tun.Open(context.Background(), o)
+	tun.Frame(9, []byte("STARTUP"))
+	select {
+	case s := <-got:
+		if s != "STARTUP" {
+			t.Fatalf("the database got %q", s)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("bytes sent while dialing were dropped")
 	}
 }

@@ -131,3 +131,32 @@ func TestTunnel_AcknowledgesWhatTheComputerRead(t *testing.T) {
 		t.Fatalf("acks = %+v", h.acks)
 	}
 }
+
+// #1079 review: each frame counts at least proto.MinFrameCost against the
+// window, so tiny writes keep to it as well as large ones and the helper's
+// queue (bounded by that cost) never overflows from a sender that keeps to it.
+func TestTunnel_TinyFramesCountAgainstTheWindow(t *testing.T) {
+	h := &quietHelper{}
+	tun := fleet.NewTunnels(h)
+	server := uuid.New()
+	s, _ := tun.Open(context.Background(), server, "db1", 5432, "dev@example.com")
+	defer s.Close("done")
+	tun.Handle(context.Background(), server, ack(t, 1, 0))
+	sent := make(chan int, 1)
+	go func() {
+		n := 0
+		for s.Send(context.Background(), []byte{1}) == nil {
+			n++
+			select {
+			case sent <- n:
+			default:
+				<-sent
+				sent <- n
+			}
+		}
+	}()
+	time.Sleep(200 * time.Millisecond)
+	if n := <-sent; n > proto.TunnelWindow/proto.MinFrameCost+1 {
+		t.Fatalf("%d one-byte frames went with a window of %d", n, proto.TunnelWindow)
+	}
+}
