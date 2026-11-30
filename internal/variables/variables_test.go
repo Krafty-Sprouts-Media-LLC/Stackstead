@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,6 +23,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 type fixture struct {
@@ -466,5 +468,62 @@ func TestSharedVariablesSkipDatabases(t *testing.T) {
 	}
 	if r := f.resolve(t, f.web, variables.Next, nil); r.Env["LD_PRELOAD"] != "/tmp/x.so" {
 		t.Fatal("an app part lost a shared variable")
+	}
+}
+
+// #1126: a line cut inside a secret keeps its start; a secret with spaces
+// (a passphrase) keeps its first words even though the cut drops the word it
+// falls in. A cut line's end that starts a secret is hidden too; a line that
+// was not cut is left alone.
+func TestMask_HidesTheStartOfASecretACutLineEndsWith(t *testing.T) {
+	secret := "correct horse battery staple"
+	cut := "connecting with correct horse" + proto.LineCutMark
+	if got := variables.MaskValues([]string{secret}, cut); strings.Contains(got, "correct horse") || !strings.HasSuffix(got, variables.MaskWith+proto.LineCutMark) {
+		t.Fatalf("cut line = %q", got)
+	}
+	whole := "I like a correct horse"
+	if got := variables.MaskValues([]string{secret}, whole); got != whole {
+		t.Fatalf("a line that was not cut changed: %q", got)
+	}
+	two := "first " + secret + "\nsecond correct hor" + proto.LineCutMark
+	if got := variables.MaskValues([]string{secret}, two); strings.Contains(got, "correct") {
+		t.Fatalf("lines = %q", got)
+	}
+}
+
+// #1154 review: a short first word, and a shorter secret inside a longer one,
+// still hide the start of the longer secret at a cut; a huge secret (a file)
+// does not make masking slow.
+func TestMask_CutLineEdgeCases(t *testing.T) {
+	pass := "my horse battery staple"
+	if got := variables.MaskValues([]string{pass}, "login my"+proto.LineCutMark); strings.Contains(got, " my") {
+		t.Fatalf("a short first word stayed: %q", got)
+	}
+	long, short := "correct horse battery staple", "horse"
+	if got := variables.MaskValues([]string{long, short}, "with correct horse"+proto.LineCutMark); strings.Contains(got, "correct") {
+		t.Fatalf("the longer secret's start stayed: %q", got)
+	}
+	if got := variables.MaskValues([]string{pass}, "army"+proto.LineCutMark); got != "army"+proto.LineCutMark {
+		t.Fatalf("a word that only ends like the secret's start was hidden: %q", got)
+	}
+	huge := strings.Repeat("a", 200<<10)
+	var text strings.Builder
+	for range 200 {
+		text.WriteString(strings.Repeat("a", 16<<10) + proto.LineCutMark + "\n")
+	}
+	start := time.Now()
+	_ = variables.MaskValues([]string{huge}, text.String())
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("masking 200 cut lines with a 200 KB secret took %v", d)
+	}
+}
+
+// #1154 security review: hiding a cut line's end must never cut into a whole
+// copy of the secret earlier in the line and leave part of it showing.
+func TestMask_CutStartNeverBreaksAWholeSecret(t *testing.T) {
+	s := "aaaa1aaaa"
+	got := variables.MaskValues([]string{s}, "z"+s+proto.LineCutMark)
+	if strings.Contains(got, "1") || strings.Contains(got, "aaaa") {
+		t.Fatalf("part of the secret shows: %q", got)
 	}
 }

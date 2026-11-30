@@ -58,3 +58,13 @@ func TestCutStoppedLinesPutsLinesInTheOrderTheyWereWritten(t *testing.T) {
 		t.Fatalf("kept %+v, want starting, listening, boom", out)
 	}
 }
+
+// #1126: a cut stopped line is marked like a live one, so the control server
+// can tell where it was cut (and hide a secret the cut fell in).
+func TestCutStoppedLinesMarksTheCut(t *testing.T) {
+	long := strings.Repeat("word ", proto.StoppedCopyMaxLine)
+	out := proto.CutStoppedLines([]proto.LogLine{{Text: long}})
+	if len(out) != 1 || !strings.HasSuffix(out[0].Text, proto.LineCutMark) || len(out[0].Text) > proto.StoppedCopyMaxLine {
+		t.Fatalf("cut line ends %q, %d bytes; want the cut mark within %d", out[0].Text[max(0, len(out[0].Text)-20):], len(out[0].Text), proto.StoppedCopyMaxLine)
+	}
+}
