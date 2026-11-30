@@ -36,6 +36,7 @@ const (
 	TypeLogLines        = "logLines"        // helper -> brain: new output lines
 	TypeTunnelOpen      = "tunnelOpen"      // brain -> helper: connect a tunnel stream to a database
 	TypeTunnelClose     = "tunnelClose"     // either side: the stream ended
+	TypeTunnelAck       = "tunnelAck"       // either side: bytes of a stream were consumed (flow control, #100)
 	TypeUpdate          = "update"          // brain -> helper: install this helper version
 	TypeUpdateResult    = "updateResult"    // helper -> brain: how the update went
 )
@@ -486,6 +487,18 @@ type TunnelOpen struct {
 	StreamID  uint32 `json:"streamId"`
 	ServiceID string `json:"serviceId"`
 	Port      int    `json:"port"`
+	// Window turns on flow control (#100): the helper sends at most this many
+	// unacknowledged bytes and acknowledges what it writes to the database.
+	// Zero (an older control server) means none.
+	Window int `json:"window,omitempty"`
+}
+
+// TunnelAck says Bytes of a stream were consumed, giving the sender that
+// much credit back. A helper sends one with no bytes right after it reaches
+// the database, to say it keeps to the window. Either side.
+type TunnelAck struct {
+	StreamID uint32 `json:"streamId"`
+	Bytes    int    `json:"bytes,omitempty"`
 }
 
 // TunnelClose ends a stream. Either side.

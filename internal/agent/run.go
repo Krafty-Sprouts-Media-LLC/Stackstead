@@ -382,6 +382,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				return ws.Write(wctx, websocket.MessageBinary, proto.EncodeFrame(id, p))
 			},
 			func(c proto.TunnelClose) error { return send(proto.TypeTunnelClose, c) })
+		tunnels.Ack = func(a proto.TunnelAck) error { return send(proto.TypeTunnelAck, a) }
 		defer tunnels.CloseAll()
 	}
 
@@ -469,6 +470,11 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				var c proto.TunnelClose
 				if json.Unmarshal(env.Body, &c) == nil && tunnels != nil {
 					tunnels.Close(c.StreamID)
+				}
+			case proto.TypeTunnelAck:
+				var a proto.TunnelAck
+				if json.Unmarshal(env.Body, &a) == nil && tunnels != nil {
+					tunnels.Acked(a.StreamID, a.Bytes)
 				}
 			case proto.TypeTermOpen:
 				var o proto.TermOpen
