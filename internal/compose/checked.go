@@ -18,9 +18,13 @@ import (
 // which service and what to change (#108). It returns the image and the
 // settings with their defaults filled in.
 func checkPlanned(ps PlannedService) (string, services.Settings, error) {
-	image, err := services.CheckImage(ps.Image)
-	if err != nil {
-		return "", ps.Settings, actions.Invalid(ps.Name + ": " + err.Error())
+	// An app built from its repository has no image until its first build.
+	image := ps.Image
+	if image != "" {
+		var err error
+		if image, err = services.CheckImage(image); err != nil {
+			return "", ps.Settings, actions.Invalid(ps.Name + ": " + err.Error())
+		}
 	}
 	st := ps.Settings
 	if err := st.Check(); err != nil {

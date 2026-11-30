@@ -38,6 +38,10 @@ func TestCheckPlanned_RefusesWhatServiceCreateRefuses(t *testing.T) {
 	if _, _, err := checkPlanned(bad); err == nil || !strings.Contains(err.Error(), "web: ") {
 		t.Fatalf("bad image: %v", err)
 	}
+	// An app built from its repository has no image yet.
+	if _, _, err := checkPlanned(PlannedService{Name: "web", Settings: services.Defaults()}); err != nil {
+		t.Fatalf("no image yet: %v", err)
+	}
 	good := PlannedService{Name: "web", Image: " nginx ", Settings: services.Defaults()}
 	img, _, err := checkPlanned(good)
 	if err != nil || img != "nginx" {
