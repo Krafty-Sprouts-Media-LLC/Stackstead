@@ -3,10 +3,11 @@
 // reads each environment's staged changes through the same endpoint the app
 // pages use, so the bar, its Review and the tab dots agree. Only the person's
 // changes count; an app never deployed shows its own line on its own pages,
-// not everywhere.
+// not everywhere. A deploy the bar follows keeps it shown until it has said
+// how that deploy ended.
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { projectsQuery, stagedQuery } from '@/api/apps'
-import { mine, neverDeployed } from '@/routes/apps/changes'
+import { mine, neverDeployed, useFollowing } from '@/routes/apps/changes'
 import { StagedBar } from '@/routes/apps/part/StagedBar'
 import { atLeast, useWorkspace } from '@/workspace'
 
@@ -19,12 +20,15 @@ export function ChangesBar({ ws, path }: { ws: string; path: string }) {
 	const staged = useQueries({
 		queries: envs.map(({ env }) => ({ ...stagedQuery(ws, env.id), enabled: can })),
 	})
+	const following = useFollowing()
 	if (!can) return null
 	// The app open now wins; otherwise the first app with changes waiting.
 	const open = path.split('/')[3]
 	const isOpen = (project: { slug?: string; id: string }) => (project.slug ?? project.id) === open
 	const waiting = envs.filter(({ env, project }, i) => {
 		const rows = staged[i]?.data ?? []
+		// A deploy the bar started stays shown to its end, changes or none (#1092).
+		if (following(env.id)) return true
 		// A never-deployed app's staged rows are Add an app's own set-up, not the
 		// person's changes: it shows only on its own pages (#1018).
 		if (neverDeployed(rows, env)) return isOpen(project)

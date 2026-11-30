@@ -34,6 +34,22 @@ export const MAP_MIN_WIDTH = 620
 /** More parts than this are a list first (the drawing's M2_MAX_MAP). */
 export const MAP_MAX_PARTS = 10
 
+/**
+ * What a failing part is doing, said by its own status: only a crashed part
+ * "keeps stopping" (#1093: a part with 0 restarts that failed its check or
+ * its start was called that too, which sent people looking in the wrong place).
+ */
+export function failNote(status: string): string {
+	switch (status) {
+		case 'crashed':
+			return 'Keeps stopping'
+		case 'unhealthy':
+			return 'Fails its health check'
+		default:
+			return 'Its last start failed'
+	}
+}
+
 /** A part's state in a word, and its tone. */
 export function partState(p: MapPart): { word: string; tone: DotTone } {
 	switch (p.status) {
@@ -132,7 +148,7 @@ function layout(parts: MapPart[]) {
 					from: p.id,
 					to: t,
 					bad: partState(p).tone === 'err',
-					label: `${p.name} reaches ${name(t)}${partState(p).tone === 'err' ? ', but keeps stopping' : ''}`,
+					label: `${p.name} reaches ${name(t)}${partState(p).tone === 'err' ? ', but ' + failNote(p.status).toLowerCase() : ''}`,
 				})
 	const lanes: { key: string; title: string; parts: MapPart[] }[] = [
 		...(pub ? [{ key: 'visitors', title: 'Internet', parts: [] as MapPart[] }] : []),
@@ -306,7 +322,9 @@ export function PartsMap({
 					)}
 				</span>
 				{p.exception == null && st.tone === 'err' && (
-					<span className="mt-0.5 block truncate text-tag font-medium text-err-ink">Keeps stopping</span>
+					<span className="mt-0.5 block truncate text-tag font-medium text-err-ink">
+						{failNote(p.status)}
+					</span>
 				)}
 			</button>
 		)
@@ -496,7 +514,9 @@ function ListView({
 													<span className="text-note text-ink-3">{partUse(p)}</span>
 													<span className="block text-note text-ink-3">{reachLine(p, parts)}</span>
 													{p.exception == null && st.tone === 'err' && (
-														<span className="block text-note font-medium text-err-ink">Keeps stopping</span>
+														<span className="block text-note font-medium text-err-ink">
+															{failNote(p.status)}
+														</span>
 													)}
 												</span>
 												<span

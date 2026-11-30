@@ -31,6 +31,24 @@ const (
 // of stream.
 const FilesStreamBase uint32 = 3 << 30
 
+// Flow control for downloads (#1078), as for tunnels (#100): the control
+// server asks for a window in FilesJob.Window; the helper says it keeps to it
+// with an empty TunnelAck on the job's stream, then sends at most a window of
+// bytes the control server has not acknowledged. Acknowledgements are
+// TunnelAck messages on the stream's id, and a TunnelClose on it stops the
+// download on the helper (the person stopped reading).
+const (
+	// FilesWindow is how many unacknowledged download bytes a helper may
+	// have in flight: about 80 MB/s at 50 ms between the servers.
+	FilesWindow = 4 << 20
+	// FilesAckEvery is how many read bytes the control server gathers
+	// before it acknowledges them.
+	FilesAckEvery = FilesWindow / 4
+	// FilesQueueMax bounds a download's queue on the control server: the
+	// window plus a frame, with room to spare.
+	FilesQueueMax = 2 * FilesWindow
+)
+
 // FilesMaxText is the most a read or write carries (1 MiB), and the most a
 // listing returns in one job before it says Truncated.
 const (
@@ -53,6 +71,9 @@ type FilesJob struct {
 	// Size is the exact number of bytes an upload (put) must bring. A stream
 	// that ends sooner (the person's connection dropped) replaces nothing.
 	Size int64 `json:"size,omitempty"`
+	// Window turns on flow control for a download (get, tar; #1078). Zero
+	// (an older control server) means none.
+	Window int `json:"window,omitempty"`
 }
 
 // FileEntry is one name in a folder.

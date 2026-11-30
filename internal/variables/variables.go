@@ -196,7 +196,7 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		if !v.meta.Expand {
 			continue
 		}
-		value, refs := expandRefs(v.value, base)
+		value, refs := expandRefs(v.value, base, n)
 		if len(value) > MaxValue {
 			return Resolved{}, actions.Invalid(n + " is longer than 64 KB once its references are filled in. Shorten it or the variables it refers to.")
 		}
@@ -365,11 +365,28 @@ func References(value string) (required, optional []string) {
 	return required, optional
 }
 
+// SelfDefault reads a value that refers only to its own variable, such as
+// `BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}`, the way Compose
+// does with nothing set outside: the default. ok is false when the value has
+// no default-form references, or refers to any other variable or asks for a value (#1086).
+func SelfDefault(name, value string) (plain string, ok bool) {
+	required, optional := References(value)
+	// A self reference with no default (${X}, ${X:?msg}) is still a variable to
+	// ask for, so only the default forms qualify.
+	if len(required) > 0 || len(optional) == 0 || slices.ContainsFunc(optional, func(r string) bool { return r != name }) {
+		return "", false
+	}
+	plain, _ = expandRefs(value, nil, name)
+	return plain, true
+}
+
 // expandRefs replaces each reference with the value of NAME (empty when
 // unset, as Compose does), or its default: ":-" when NAME is unset or empty,
 // "-" when it is unset. It says which names it used. $${NAME} stays as the
-// text ${NAME}.
-func expandRefs(value string, vars map[string]string) (string, []string) {
+// text ${NAME}. A reference to self, the variable the value belongs to, counts
+// as unset: Compose reads `X: ${X:-default}` as "X from outside, else the
+// default", and outside is not this very value (#1086).
+func expandRefs(value string, vars map[string]string, self string) (string, []string) {
 	var used []string
 	parts := strings.Split(value, "$${")
 	for i, part := range parts {
@@ -377,6 +394,9 @@ func expandRefs(value string, vars map[string]string) (string, []string) {
 			m := refPattern.FindStringSubmatch(s)
 			name, op, def := m[1], m[2], m[3]
 			v, set := vars[name]
+			if name == self {
+				v, set = "", false
+			}
 			switch {
 			case op == ":-" && v == "", op == "-" && !set:
 				return def
@@ -436,7 +456,8 @@ func secretValues(ctx context.Context, q db.Querier, box *secrets.Box, wsID, ser
 	// skipped; they cannot be deployed, and their secret parts are masked above.
 	for _, w := range []Which{Next, Live} {
 		view := map[string]string{}
-		var secretRefs []string
+		type secretRef struct{ name, value string }
+		var secretRefs []secretRef
 		for _, own := range []bool{false, true} {
 			for _, x := range rows {
 				if (x.ServiceID != nil) != own || own && *x.ServiceID != serviceID {
@@ -455,12 +476,12 @@ func secretValues(ctx context.Context, q db.Querier, box *secrets.Box, wsID, ser
 				}
 				view[x.Name] = string(v)
 				if m.Expand && m.Secret {
-					secretRefs = append(secretRefs, string(v))
+					secretRefs = append(secretRefs, secretRef{x.Name, string(v)})
 				}
 			}
 		}
 		for _, r := range secretRefs {
-			if expanded, _ := expandRefs(r, view); len(expanded) <= MaxValue {
+			if expanded, _ := expandRefs(r.value, view, r.name); len(expanded) <= MaxValue {
 				values = append(values, expanded)
 			}
 		}

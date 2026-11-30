@@ -9,6 +9,7 @@
 // all of them (#866 asks for unticking one here).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+	AlertTriangleIcon,
 	CheckIcon,
 	CircleCheckIcon,
 	CircleXIcon,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { projectsQuery, type StagedChange, stagedQuery } from '@/api/apps'
 import { backupsPath, post, type Restore, restorePasswords, restoreQuery, storagesQuery } from '@/api/backups'
 import { AskButton } from '@/assistant/Dock'
 import { FormError } from '@/auth/layout'
@@ -34,7 +36,10 @@ import { StateWord } from '@/components/state'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { when } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { andList, changeName, changesWord, mine } from '@/routes/apps/changes'
 import { usePartHref } from '@/routes/apps/PartChoice'
+import { describeChange } from '@/routes/apps/part/StagedBar'
+import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const STATE: Record<Restore['state'], [DotTone, string, string]> = {
@@ -110,6 +115,109 @@ function H2({ children, hint }: { children: React.ReactNode; hint?: string }) {
 	)
 }
 
+/** The person's changes waiting on the services a restore's Apply deploys: they would go live with it, so Apply waits (#1099). */
+function useApplyWaiting(ws: string, x: Restore | undefined, enabled: boolean): StagedChange[] {
+	const env = x?.environmentId ?? ''
+	const staged = useQuery({ ...stagedQuery(ws, env), enabled: enabled && !!env })
+	const ids = new Set(x?.deploys ?? [])
+	return mine(staged.data ?? []).filter((r) => r.serviceId && ids.has(r.serviceId))
+}
+
+/** The waiting changes in the Apply dialog, each with Discard, and Review on the app's page (#1099). */
+function ApplyWaiting({ x, rows }: { x: Restore; rows: StagedChange[] }) {
+	const w = useCurrentWorkspace()
+	const refresh = useRefreshService()
+	const projects = useQuery(projectsQuery(w.id))
+	const [busy, setBusy] = useState('')
+	const [error, setError] = useState('')
+	if (rows.length === 0) return null
+	const env = x.environmentId ?? ''
+	const project = projects.data?.find((p) => p.environments.some((e) => e.id === env))
+	const envName = project?.environments.find((e) => e.id === env)?.name
+	const q = project && project.environments.length > 1 && envName ? `?env=${encodeURIComponent(envName)}` : ''
+	const names = [...new Set(rows.map((r) => r.serviceName ?? 'A part'))]
+	const discard = async (ids: string[]) => {
+		setBusy(ids.join())
+		setError('')
+		try {
+			await post(`${wsPath(w.id)}/environments/${env}/staged/discard`, { ids })
+			toast(
+				ids.length === 1
+					? `${changeName(rows.find((r) => r.id === ids[0]) ?? rows[0])} is as it was.`
+					: 'Discarded.',
+			)
+			await refresh(w.id, undefined, env)
+		} catch (e) {
+			setError(e instanceof Error ? e.message : 'Nothing was discarded. Try again.')
+		} finally {
+			setBusy('')
+		}
+	}
+	return (
+		<div className="mt-4 rounded-xl border border-warn/40 bg-warn-soft p-3.5 text-ui">
+			<p className="flex items-start gap-2 text-warn-ink">
+				<AlertTriangleIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+				<span>
+					<b className="font-semibold">
+						{andList(names)} {names.length === 1 ? 'has' : 'have'} {changesWord(rows.length)} waiting to
+						deploy.
+					</b>{' '}
+					They would go live with the restore, so Apply waits until they are deployed or discarded. Nothing is
+					lost by waiting.
+				</span>
+			</p>
+			<ul aria-label="Changes waiting" className="mt-2.5 grid gap-1.5">
+				{rows.map((r) => {
+					const d = describeChange(r)
+					return (
+						<li key={r.id} className="flex min-w-0 items-center gap-2 rounded-lg bg-bg px-2.5 py-1.5">
+							<span className="min-w-0 flex-1 break-words">
+								<span className="font-medium">{changeName(r)}</span>
+								<span className="text-ink-3">
+									{' '}
+									{d.before} → {d.after}
+								</span>
+							</span>
+							{r.kind !== 'service' && (
+								<Button
+									size="sm"
+									variant="ghost"
+									disabled={!!busy}
+									aria-label={`Discard ${changeName(r)}`}
+									onClick={() => discard([r.id])}
+								>
+									Discard
+								</Button>
+							)}
+						</li>
+					)
+				})}
+			</ul>
+			<FormError>{error}</FormError>
+			<div className="mt-2.5 flex flex-wrap items-center gap-2">
+				{project && (
+					<Go
+						href={`/${w.id}/apps/${project.slug ?? project.id}${q}`}
+						className={buttonVariants({ size: 'sm', variant: 'outline' })}
+					>
+						Review in {project.name}
+					</Go>
+				)}
+				{rows.length > 1 && (
+					<Button
+						size="sm"
+						variant="ghost"
+						disabled={!!busy}
+						onClick={() => discard(rows.filter((r) => r.kind !== 'service').map((r) => r.id))}
+					>
+						Discard all {rows.length}
+					</Button>
+				)}
+			</div>
+		</div>
+	)
+}
+
 export function RestorePage({ id }: { id: string }) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
@@ -120,6 +228,7 @@ export function RestorePage({ id }: { id: string }) {
 	const admin = atLeast(w.role, 'admin')
 	const [password] = useState(() => restorePasswords.get(id))
 	const [confirm, setConfirm] = useState<'apply' | 'undo' | 'discard' | null>(null)
+	const waiting = useApplyWaiting(w.id, r.data, admin && r.data?.state === 'ready')
 	// Shown once: leaving the page forgets it.
 	useEffect(() => () => void restorePasswords.delete(id), [id])
 	const act = (what: string) => post(`${backupsPath(w.id)}/restores/${id}/${what}`)
@@ -438,6 +547,8 @@ export function RestorePage({ id }: { id: string }) {
 						)}
 					</span>
 				}
+				body={<ApplyWaiting x={x} rows={waiting} />}
+				blocked={waiting.length > 0}
 				action="Apply"
 				onConfirm={async () => {
 					await act('apply')

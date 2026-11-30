@@ -12,13 +12,84 @@ It is a product for anyone, not built around one person's sites.
 **It is not** a GitHub Actions clone, a Kubernetes platform, a mail host, or a simplified toy. "Easy to understand" means **full depth, explained**, never hidden features.
 
 ## Architecture in one minute
+Three commands, one shared protocol, one write path, and one package per responsibility under `internal/`.
+
 - `cmd/brain`: the **control server**. Dashboard, JSON API, helper port and scheduler, in one Go binary.
 - `cmd/agent`: the **helper** on each server. It joins with a single-use code, then keeps an outbound, mutually authenticated connection.
+- `cmd/stackstead`: the command-line tool. For example, `stackstead db connect` opens a local port to a managed database through the control server.
 - `proto/`: messages between brain and helper.
 - `internal/actions`: the **only write path**. Every change a person, the assistant or MCP can make is an action with a minimum role, a risk tier and an Activity record.
-- `internal/*`: one package per responsibility (tenancy, auth, pki, fleet, servers, metrics, api, agent, install).
 - `web/`: the React dashboard, embedded into the brain binary.
 - `docs/decisions/`: decision records. Add one whenever you deviate from the design.
+
+Every package under `internal/`, grouped by what it is for. `tools/task/agents_test.go` fails when a package is missing from this list.
+
+**People and access**
+- `internal/tenancy`: people, workspaces, memberships, invites and instance admins.
+- `internal/auth`: sign-in: passwords, sessions, two-step codes, the login limiter and first-time setup.
+- `internal/tokens`: API tokens, shown once; revoke and rotate.
+- `internal/activity`: the audit log: every change, who or what made it, and when.
+- `internal/api`: the control server's JSON HTTP API, used by the dashboard.
+- `internal/assistant`: the dashboard's AI assistant and its settings (on or off, provider, model, monthly cap).
+- `internal/investigate`: the read-only tools AI clients use to answer "why is it doing this?"
+- `internal/mcp`: the MCP server for investigating: AI clients sign in with an MCP key and run read-only queries.
+- `internal/keywrap`: wraps the workspace's backup key to a helper's or a browser's public key.
+- `internal/pki`: the control server's private certificate authority: client and server certificates for helpers.
+- `internal/tlsx`: serves the dashboard over HTTPS (Let's Encrypt, or the internal certificate until then).
+- `internal/control`: the dashboard's own address and the switch to its own domain.
+
+**Projects, services and variables**
+- `internal/projects`: projects, environments, and who may see them.
+- `internal/services`: apps and databases, deploy groups, and required variables.
+- `internal/variables`: environment variables and secrets in three layers, sealed at rest and masked in any text.
+- `internal/databases`: managed PostgreSQL and Redis, and the owner's timed change windows.
+- `internal/dbupdates`: once a day, looks for a newer minor version of each database.
+- `internal/compose`: imports a Compose file once, as ordinary services.
+- `internal/importer`: moves a Dokploy project into Stackstead.
+- `internal/files`: the rules for the Files tab: which paths are allowed, which names look secret, who may do what.
+- `internal/filesvc`: the control server's side of the Files tab.
+- `internal/terminals`: terminal sessions on the control server, holding dangerous commands until the person answers.
+- `internal/danger`: the list of commands nothing undoes, shared by the control server and the helper.
+- `internal/links`: turns dashboard links written with ids into links with names.
+
+**Deploys, domains and registries**
+- `internal/deploys`: staged changes, deployments, their logs, and the deploy engine.
+- `internal/devseed`: fills a development installation with sample history.
+- `internal/domains`: web addresses for services, and certificates through DNS (DNS-01).
+- `internal/integrations`: the Cloudflare connector: DNS records for its own domains only.
+- `internal/registry`: reads image registries (exists, platform, tags, digests); never pulls.
+- `internal/reach`: checks that visitors can reach each server on ports 80 and 443.
+- `internal/uptime`: checks every public app address once a minute, and takes check-ins from jobs.
+- `internal/bucketrules`: flags a backup bucket's lifecycle rules that would delete backups.
+
+**Helpers and servers**
+- `internal/servers`: machines in each workspace, join codes, rename and remove.
+- `internal/fleet`: the control server's side of the helper connection: one live WebSocket per server.
+- `internal/agent`: the helper's code: joining, running jobs, and sending metrics.
+- `internal/install`: serves the install script, the internal CA certificate and the helper binaries.
+- `internal/backups`: backups of services: where they go, when they run, what they keep; the helpers run restic.
+- `internal/logs`: searches a service's kept output on its helper, with every line cleaned first.
+- `internal/loglevel`: works out how serious a line of app output is.
+- `internal/metrics`: stores the samples helpers send and answers range queries for the charts.
+- `internal/alerts`: one row per problem, said through the notification outbox.
+- `internal/notify`: email and Telegram messages in the four-field style.
+
+**GitHub and builds**
+- `internal/github`: GitHub App access for the rest of Stackstead, without holding the app's key.
+- `internal/apps`: adds an app from its repository in one go; nothing from the repository runs while it is read.
+
+**Plumbing**
+- `internal/config`: the control server's settings, read from environment variables.
+- `internal/db`: the PostgreSQL pool and the embedded SQL migrations.
+- `internal/secrets`: seals small secrets with the master key (AES-256-GCM).
+- `internal/update`: the control server's self-update: versions, signed manifests and the root one-shot that applies them.
+
+### How a deploy travels
+1. An action (through `actions.Registry.Execute`) records a queued deployment in `internal/deploys`.
+2. The deploy engine (`internal/deploys/engine.go`) runs its steps in a fixed order: pre-deploy checks, pull, release step, start, health checks, switch, stop the old copies. One deploy per service at a time.
+3. The engine sends each step to the helper through `internal/fleet`; the helper runs it (`internal/agent/jobs.go`) and reports back.
+4. A failure at any step leaves the current version running and says which step failed and why.
+
 
 ## Glossary (binding for UI copy and API names)
 | Word | Meaning |
