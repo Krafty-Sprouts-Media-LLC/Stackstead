@@ -377,11 +377,27 @@ func partService(x Part, p Proposal) compose.PlannedService {
 		ps = *x.Planned
 		ps.Name = x.Name
 	}
+	// Engines Stackstead runs here: the link fills their addresses.
+	runs := map[string]bool{}
+	for _, y := range p.Parts {
+		if y.Kind == KindDatabase {
+			runs[y.Engine] = true
+		}
+	}
 	var keep []compose.PlannedVar
 	for _, v := range ps.Vars {
-		if v.Value != "${"+v.Name+"}" && v.Value != "$"+v.Name {
-			keep = append(keep, v)
+		if v.Value == "${"+v.Name+"}" || v.Value == "$"+v.Name {
+			continue
 		}
+		// A Compose file's own address of a database Stackstead runs (a
+		// developer's postgresql://telema:telema@postgres/telema) would win
+		// over the link's, with a user the database never has: "password
+		// authentication failed for user telema" (owner's Telema test,
+		// 2026-11-30). The link's address is what it reads.
+		if runs["postgres"] && isDatabaseURL(v.Name, "postgres") || runs["redis"] && isDatabaseURL(v.Name, "redis") {
+			continue
+		}
+		keep = append(keep, v)
 	}
 	ps.Vars = keep
 	state := map[string]string{}
