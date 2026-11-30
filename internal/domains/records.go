@@ -108,7 +108,7 @@ func (c *Certs) sweepRecords(ctx context.Context, kind string, wanted map[string
 // address, so the record can still be removed later. A Cloudflare error is
 // tried again on the next run.
 func (c *Certs) moveDomainRecords(ctx context.Context) {
-	rows, err := c.Pool.Query(ctx, `select r.host, r.workspace_id, sv.public_ip from dns_records r
+	rows, err := c.Pool.Query(ctx, `select r.host, r.workspace_id, r.ip, sv.public_ip from dns_records r
 		join domains d on d.host = r.host and d.workspace_id = r.workspace_id
 		join services s on s.id = d.service_id join environments e on e.id = s.environment_id
 		join servers sv on sv.id = e.server_id
@@ -121,13 +121,13 @@ func (c *Certs) moveDomainRecords(ctx context.Context) {
 		return
 	}
 	type rec struct {
-		host, ip string
-		ws       uuid.UUID
+		host, from, ip string
+		ws             uuid.UUID
 	}
 	var list []rec
 	for rows.Next() {
 		var r rec
-		if rows.Scan(&r.host, &r.ws, &r.ip) == nil {
+		if rows.Scan(&r.host, &r.ws, &r.from, &r.ip) == nil {
 			list = append(list, r)
 		}
 	}
@@ -137,7 +137,8 @@ func (c *Certs) moveDomainRecords(ctx context.Context) {
 		if err != nil || !ok {
 			continue
 		}
-		what, err := cf.UpdateOwn(ctx, zone, r.host, r.ip)
+		// Only a record still at the address Stackstead set moves (#1140).
+		what, err := cf.MoveOwn(ctx, zone, r.host, r.from, r.ip)
 		switch {
 		case errors.Is(err, integrations.ErrNotOurs):
 			noteRecord(ctx, c.Pool, r.ws, recordDomain, r.host, r.ip, err)
@@ -219,4 +220,14 @@ func (c *Certs) sweepCertificates(ctx context.Context) {
 	for ws := range touched {
 		c.pushWorkspace(ctx, ws)
 	}
+}
+
+// sweepAfterRemove is sweepDomainRecords for a domain just removed, taking
+// the record sync's lock: a move running at that moment could otherwise
+// point the record at a new address the sweep no longer recognises, leaving
+// it untracked (#1140).
+func (c *Certs) sweepAfterRemove(ctx context.Context) {
+	c.syncMu.Lock()
+	defer c.syncMu.Unlock()
+	c.sweepDomainRecords(ctx)
 }

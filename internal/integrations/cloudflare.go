@@ -203,6 +203,56 @@ func (c Cloudflare) RemoveOwn(ctx context.Context, z Zone, host, ip string) (boo
 	return removed, nil
 }
 
+// MoveOwn moves host's record from the address Stackstead set (from) to its
+// server's new one (to), and never makes one (#1140): only a record of
+// Stackstead's that still points at from (or already at to) moves; one the
+// owner pointed elsewhere is theirs (ErrNotOurs, #559). When to is of the
+// other family (IPv4 to IPv6), the A record is replaced by an AAAA record,
+// keeping its proxy setting, rather than forgotten. It says what it did:
+// updated, unchanged, or none when there is no such record.
+func (c Cloudflare) MoveOwn(ctx context.Context, z Zone, host, from, to string) (string, error) {
+	typ := "A"
+	if parsed := net.ParseIP(to); parsed != nil && parsed.To4() == nil {
+		typ = "AAAA"
+	}
+	var recs []Record
+	if err := c.do(ctx, http.MethodGet, "/zones/"+z.ID+"/dns_records?name="+url.QueryEscape(host), nil, &recs); err != nil {
+		return "", err
+	}
+	var ours *Record
+	for i, r := range recs {
+		if r.Type != "A" && r.Type != "AAAA" && r.Type != "CNAME" {
+			continue
+		}
+		if r.Comment != ManagedComment || (r.Content != from && r.Content != to) {
+			return "", ErrNotOurs
+		}
+		if ours == nil || r.Type == typ {
+			ours = &recs[i]
+		}
+	}
+	switch {
+	case ours == nil:
+		return "none", nil
+	case ours.Type == typ && ours.Content == to:
+		return "unchanged", nil
+	case ours.Type == typ || ours.Type == "CNAME":
+		if err := c.do(ctx, http.MethodPatch, "/zones/"+z.ID+"/dns_records/"+ours.ID, map[string]any{"content": to}, nil); err != nil {
+			return "", err
+		}
+		return "updated", nil
+	}
+	// The other family: the new record first, then the old one goes, so the
+	// name is never left without one.
+	if err := c.do(ctx, http.MethodPost, "/zones/"+z.ID+"/dns_records", Record{Type: typ, Name: host, Content: to, TTL: 1, Proxied: ours.Proxied, Comment: ManagedComment}, nil); err != nil {
+		return "", err
+	}
+	if err := c.do(ctx, http.MethodDelete, "/zones/"+z.ID+"/dns_records/"+ours.ID, nil, nil); err != nil {
+		return "updated", err
+	}
+	return "updated", nil
+}
+
 // UpdateOwn moves a record Stackstead made to ip, and never makes one: "none"
 // when there is no record of Stackstead's at host (the importer's watcher,
 // #577).
