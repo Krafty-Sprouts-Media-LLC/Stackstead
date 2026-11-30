@@ -255,7 +255,7 @@ func (h *Hub) ConnectHandler() http.Handler {
 		// The address the helper connects from is the server's public address
 		// (its apps' temporary addresses are built from it).
 		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-			_, _ = h.d.Pool.Exec(r.Context(), `update servers set public_ip = $2 where id = $1 and public_ip is distinct from $2`, id, host)
+			h.saveAddress(r.Context(), id, host)
 		}
 		// Connected with the current certificate: the one a renewal replaced
 		// is no longer needed, and stops being accepted.
@@ -264,6 +264,20 @@ func (h *Hub) ConnectHandler() http.Handler {
 		}
 		h.serve(r.Context(), id, ws, r.TLS.ServerName, leaf)
 	})
+}
+
+// saveAddress keeps the address a helper connects from as its server's
+// public address. When it changed from an earlier one, the DNS records
+// Stackstead made for the server are moved to it (#1082): the old address
+// may belong to someone else now.
+func (h *Hub) saveAddress(ctx context.Context, id uuid.UUID, ip string) {
+	var old *string
+	err := h.d.Pool.QueryRow(ctx, `update servers sv set public_ip = $2 from servers prev
+		where sv.id = $1 and prev.id = sv.id and sv.public_ip is distinct from $2
+		returning prev.public_ip`, id, ip).Scan(&old)
+	if err == nil && old != nil && h.d.OnAddress != nil {
+		h.d.OnAddress(id)
+	}
 }
 
 func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, host string, leaf *x509.Certificate) {

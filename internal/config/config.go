@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -48,6 +49,11 @@ type Config struct {
 	// LocalServerID is the server (in Servers) on the control server's own
 	// machine, set when apps run beside it (STACKSTEAD_LOCAL_SERVER_ID).
 	LocalServerID uuid.UUID
+	// TrustedProxies are the reverse proxies in front of the dashboard when
+	// TLS is off (STACKSTEAD_TRUSTED_PROXIES: addresses or ranges, separated
+	// by commas). Only their X-Forwarded-For is believed, so the sign-in
+	// limits count visitors rather than the proxy (issue 44).
+	TrustedProxies []netip.Prefix
 	// DevSignIn offers "Sign in as <the first instance admin>" without a
 	// password (STACKSTEAD_DEV_SIGNIN=1). Local development only: Load refuses
 	// it unless the dashboard is plain HTTP on localhost and listens on the
@@ -103,6 +109,10 @@ func Load() (Config, error) {
 	}
 	c.HTTPAddr = envOr("STACKSTEAD_HTTP_ADDR", defaultHTTP)
 
+	if c.TrustedProxies, err = trustedProxies(os.Getenv("STACKSTEAD_TRUSTED_PROXIES"), mode); err != nil {
+		return Config{}, err
+	}
+
 	if s := os.Getenv("STACKSTEAD_PUBLIC_IP"); s != "" {
 		if c.PublicIP = net.ParseIP(s); c.PublicIP == nil {
 			return Config{}, fmt.Errorf("STACKSTEAD_PUBLIC_IP %q is not an IP address", s)
@@ -136,6 +146,36 @@ func devSignInAllowed(c Config, u *url.URL) error {
 		return fmt.Errorf("STACKSTEAD_DEV_SIGNIN is for local development only: it needs STACKSTEAD_PUBLIC_URL on http://localhost, STACKSTEAD_TLS off and STACKSTEAD_HTTP_ADDR on 127.0.0.1")
 	}
 	return nil
+}
+
+// trustedProxies reads STACKSTEAD_TRUSTED_PROXIES. It only means something
+// with TLS off: in the HTTPS modes visitors connect here directly, and in
+// proxy mode Stackstead's own proxy on this machine is already trusted.
+func trustedProxies(s string, mode tlsx.Mode) ([]netip.Prefix, error) {
+	if strings.TrimSpace(s) == "" {
+		return nil, nil
+	}
+	if mode != tlsx.Off {
+		return nil, fmt.Errorf("STACKSTEAD_TRUSTED_PROXIES only applies with STACKSTEAD_TLS=off, behind your own proxy: remove it, or set STACKSTEAD_TLS=off")
+	}
+	var out []netip.Prefix
+	for _, part := range strings.Split(s, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if p, err := netip.ParsePrefix(part); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(part)
+		if err != nil {
+			return nil, fmt.Errorf("STACKSTEAD_TRUSTED_PROXIES: %q is not an IP address or range such as 10.0.0.0/8", part)
+		}
+		a = a.Unmap()
+		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return out, nil
 }
 
 // portOf returns the port part of a listen address such as ":7443", defaulting to 7443.

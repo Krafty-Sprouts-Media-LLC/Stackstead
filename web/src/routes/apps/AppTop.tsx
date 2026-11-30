@@ -29,7 +29,7 @@ import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { appState } from '@/routes/apps/AppsPage'
 import { AppHeader, AppTabs } from '@/routes/apps/app-header'
 import { ComposeImportDialog } from '@/routes/apps/ComposeImport'
-import { neverDeployed, tabMarks, useChanges } from '@/routes/apps/changes'
+import { changesWord, neverDeployed, tabMarks, useChanges } from '@/routes/apps/changes'
 import { EnvSwitch, isProduction } from '@/routes/apps/env-switch'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { DeployDialog } from '@/routes/apps/part/DeployDialog'
@@ -70,6 +70,8 @@ export function AppTop({
 	const alerts = useQuery(alertsQuery(w.id))
 	const { rows: waiting, everything } = useChanges(w.id, current?.id ?? '', !!current)
 	const never = neverDeployed(everything ?? [], current)
+	// The person's changes no deploy took yet; an app never deployed says so in its own words instead.
+	const pending = never ? 0 : (waiting?.length ?? 0)
 	const [ownDeploy, setOwnDeploy] = useState(false)
 	const deploying = deployOpen ?? ownDeploy
 	const setDeploying = onDeployOpen ?? setOwnDeploy
@@ -197,6 +199,18 @@ export function AppTop({
 							<Button variant="outline" disabled={running} onClick={() => setDeploying(true)}>
 								<RocketIcon data-icon="inline-start" />
 								{running ? 'Deploying' : 'Deploy'}
+								{/* The changes waiting for it, so a saved change is never silent (#1092). */}
+								{pending > 0 && (
+									<>
+										<span
+											aria-hidden="true"
+											className="rounded-full bg-warn-soft px-1.5 text-tag font-semibold text-warn-ink tabular-nums"
+										>
+											{pending}
+										</span>
+										<span className="sr-only">, {changesWord(pending)} waiting</span>
+									</>
+								)}
 							</Button>
 						)}
 						<DropdownMenu>

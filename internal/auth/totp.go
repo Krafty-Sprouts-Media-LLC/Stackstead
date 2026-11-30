@@ -22,6 +22,11 @@ const Issuer = "Stackstead"
 // ErrBadCode means the 6-digit code did not match.
 var ErrBadCode = errors.New("That code didn't match. Check the time on your phone and try the newest code.") //nolint:staticcheck // user-facing sentence
 
+// ErrTOTPOn means two-step sign-in is already on, so a new enrolment would
+// replace a working authenticator. Turning it off goes through an instance
+// admin reset.
+var ErrTOTPOn = errors.New("Two-step sign-in is already on.") //nolint:staticcheck // user-facing sentence
+
 // TOTP enrols and checks authenticator-app codes.
 type TOTP struct {
 	box  *secrets.Box
@@ -34,7 +39,9 @@ func NewTOTP(box *secrets.Box, pool *pgxpool.Pool) *TOTP { return &TOTP{box: box
 func aad(userID uuid.UUID) string { return "totp:" + userID.String() }
 
 // Begin creates a new secret for the person (not active until Confirm) and
-// returns the otpauth:// URL for the QR code.
+// returns the otpauth:// URL for the QR code. It refuses with ErrTOTPOn while
+// two-step sign-in is on, checked in the same statement that stores the
+// secret, so no caller can switch a working authenticator off (issue 46).
 func (t *TOTP) Begin(ctx context.Context, userID uuid.UUID, email string) (string, error) {
 	key, err := totp.Generate(totp.GenerateOpts{Issuer: Issuer, AccountName: email})
 	if err != nil {
@@ -44,9 +51,13 @@ func (t *TOTP) Begin(ctx context.Context, userID uuid.UUID, email string) (strin
 	if err != nil {
 		return "", err
 	}
-	if _, err := t.pool.Exec(ctx,
-		`update users set totp_secret_sealed = $2, totp_enabled = false, totp_last_step = null where id = $1`, userID, sealed); err != nil {
+	tag, err := t.pool.Exec(ctx,
+		`update users set totp_secret_sealed = $2, totp_enabled = false, totp_last_step = null where id = $1 and not totp_enabled`, userID, sealed)
+	if err != nil {
 		return "", err
+	}
+	if tag.RowsAffected() == 0 {
+		return "", ErrTOTPOn
 	}
 	return key.URL(), nil
 }

@@ -6,7 +6,6 @@ package docker
 
 import (
 	"archive/tar"
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -864,21 +863,14 @@ func (d *Driver) logs(ctx context.Context, id string, since time.Time, follow bo
 	var wg sync.WaitGroup
 	scan := func(stream string, src io.Reader) {
 		defer wg.Done()
-		sc := bufio.NewScanner(src)
-		sc.Buffer(make([]byte, 64<<10), 1<<20)
-		for sc.Scan() {
-			line := proto.LogLine{Stream: stream, Container: name, Text: sc.Text()}
-			if ts, rest, ok := strings.Cut(line.Text, " "); ok {
-				if at, err := time.Parse(time.RFC3339Nano, ts); err == nil {
-					line.At, line.Text = at, rest
-				}
-			}
+		readLines(src, stream, name, func(line proto.LogLine) bool {
 			select {
 			case out <- line:
+				return true
 			case <-ctx.Done():
-				return
+				return false
 			}
-		}
+		})
 	}
 	wg.Add(2)
 	go scan("stdout", outR)

@@ -138,6 +138,17 @@ func TestResolve_ExpandsReferences(t *testing.T) {
 	}
 }
 
+// #1086: a value that refers to its own variable gets the default, not its own
+// text back (Telema's BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}).
+func TestResolve_SelfReferenceUsesDefault(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "BETTER_AUTH_URL", "value": "${BETTER_AUTH_URL:-http://localhost:3000}", "expand": true, "serviceId": f.web})
+	r := f.resolve(t, f.web, variables.Next, nil)
+	if got := r.Env["BETTER_AUTH_URL"]; got != "http://localhost:3000" {
+		t.Fatalf("BETTER_AUTH_URL = %q, want the default", got)
+	}
+}
+
 // References cannot make a value bigger than any value may be.
 func TestResolve_ExpandedValueIsCapped(t *testing.T) {
 	f := setup(t)

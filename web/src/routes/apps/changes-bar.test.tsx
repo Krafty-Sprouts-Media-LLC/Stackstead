@@ -95,6 +95,13 @@ describe('the changes bar', () => {
 		expect(within(nav).getByRole('link', { name: /Metrics/ })).not.toHaveTextContent('has changes waiting')
 	})
 
+	it("the header's Deploy shows how many changes wait (#1092)", async () => {
+		api('developer')
+		renderAt('/w1/apps/p1')
+		await bar()
+		expect(screen.getByRole('button', { name: /^Deploy\s*, 2 changes waiting$/ })).toBeInTheDocument()
+	})
+
 	it('does not count values that only changed since a deploy', async () => {
 		api('developer', {
 			[`GET ${W}/environments/e1/staged`]: {
@@ -341,6 +348,52 @@ describe('Deploy', () => {
 		staged = []
 		expect(await screen.findByText('Your 2 changes are live', {}, { timeout: 5000 })).toBeInTheDocument()
 		expect(screen.queryByText(/changes waiting/)).not.toBeInTheDocument()
+	})
+
+	// #1092: "live" was kept by every re-render of the bar, and a change made
+	// after the deploy did not replace it.
+	const liveSetup = () => {
+		const state = { staged: [MEMORY, BUCKET] as unknown[], entries: [] as unknown[] }
+		const done = {
+			id: 'b1',
+			deploymentIds: ['d1'],
+			state: 'succeeded',
+			startedAt: '2026-11-29T10:00:00Z',
+			finishedAt: '2026-11-29T10:00:48Z',
+			parts: [{ serviceId: 's1', name: 'web', kind: 'app', deploymentId: 'd1', state: 'live' }],
+		}
+		api('developer', {
+			[`GET ${W}/environments/e1/staged`]: () => ({ body: { changes: state.staged } }),
+			[`GET ${W}/environments/e1/deploys`]: () => ({ body: state.entries }),
+			[`POST ${W}/environments/e1/deploy`]: () => {
+				state.entries = [done]
+				state.staged = []
+				return { body: { deployId: 'b1', deploymentIds: ['d1'] } }
+			},
+		})
+		return state
+	}
+
+	it('"live" goes after a moment, whatever re-renders the bar meanwhile', async () => {
+		liveSetup()
+		renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Deploy' }))
+		expect(await screen.findByText('Your 2 changes are live', {}, { timeout: 5000 })).toBeInTheDocument()
+		await waitFor(() => expect(screen.queryByText('Your 2 changes are live')).not.toBeInTheDocument(), {
+			timeout: 9000,
+		})
+	}, 15000)
+
+	it('a change made after the deploy replaces "live" at once', async () => {
+		const state = liveSetup()
+		const router = renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Deploy' }))
+		expect(await screen.findByText('Your 2 changes are live', {}, { timeout: 5000 })).toBeInTheDocument()
+		// web's Memory is changed again in Settings: its save refreshes the staged list.
+		state.staged = [{ ...MEMORY, id: 'settings:s1:memoryBytes', after: '1 GB' }]
+		await router.options.context.queryClient.invalidateQueries({ queryKey: ['staged', 'w1', 'e1'] })
+		expect(await screen.findByText('1 change waiting', {}, { timeout: 1500 })).toBeInTheDocument()
+		expect(screen.queryByText('Your 2 changes are live')).not.toBeInTheDocument()
 	})
 
 	it('a deploy that fails says so, links to it, and the changes are not lost', async () => {

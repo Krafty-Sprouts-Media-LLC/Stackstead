@@ -3,6 +3,8 @@ package config
 
 import (
 	"net"
+	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,7 +13,7 @@ import (
 
 func setEnv(t *testing.T, kv map[string]string) {
 	t.Helper()
-	for _, k := range []string{"STACKSTEAD_DATABASE_URL", "STACKSTEAD_DATA_DIR", "STACKSTEAD_HTTP_ADDR", "STACKSTEAD_HELPER_ADDR", "STACKSTEAD_PUBLIC_URL", "STACKSTEAD_HELPER_PUBLIC_URL", "STACKSTEAD_HTTPS_ADDR", "STACKSTEAD_TLS", "STACKSTEAD_ACME_EMAIL", "STACKSTEAD_ACME_STAGING", "STACKSTEAD_PUBLIC_IP", "STACKSTEAD_LOCAL_SERVER_ID", "STACKSTEAD_DEV_SIGNIN"} {
+	for _, k := range []string{"STACKSTEAD_DATABASE_URL", "STACKSTEAD_DATA_DIR", "STACKSTEAD_HTTP_ADDR", "STACKSTEAD_HELPER_ADDR", "STACKSTEAD_PUBLIC_URL", "STACKSTEAD_HELPER_PUBLIC_URL", "STACKSTEAD_HTTPS_ADDR", "STACKSTEAD_TLS", "STACKSTEAD_ACME_EMAIL", "STACKSTEAD_ACME_STAGING", "STACKSTEAD_PUBLIC_IP", "STACKSTEAD_LOCAL_SERVER_ID", "STACKSTEAD_DEV_SIGNIN", "STACKSTEAD_TRUSTED_PROXIES"} {
 		t.Setenv(k, "")
 	}
 	for k, v := range kv {
@@ -170,5 +172,39 @@ func TestLoad_DevSeedNeedsTheDevSignIn(t *testing.T) {
 	setEnv(t, local)
 	if c, err := Load(); err != nil || !c.DevSeed {
 		t.Fatalf("seed on local plain HTTP: DevSeed = %v, err = %v", c.DevSeed, err)
+	}
+}
+
+// STACKSTEAD_TRUSTED_PROXIES names the proxies whose X-Forwarded-For is
+// believed, as addresses or ranges (issue 44).
+func TestLoad_TrustedProxies(t *testing.T) {
+	setEnv(t, map[string]string{"STACKSTEAD_DATABASE_URL": "postgres://x", "STACKSTEAD_PUBLIC_URL": "https://control.example.com", "STACKSTEAD_TLS": "off",
+		"STACKSTEAD_TRUSTED_PROXIES": " 10.0.0.0/8, 192.0.2.1 ,2001:db8::/32"})
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.1/32"), netip.MustParsePrefix("2001:db8::/32")}
+	if !slices.Equal(c.TrustedProxies, want) {
+		t.Fatalf("TrustedProxies = %v, want %v", c.TrustedProxies, want)
+	}
+
+	setEnv(t, map[string]string{"STACKSTEAD_DATABASE_URL": "postgres://x", "STACKSTEAD_PUBLIC_URL": "https://control.example.com", "STACKSTEAD_TLS": "off"})
+	if c, err := Load(); err != nil || len(c.TrustedProxies) != 0 {
+		t.Fatalf("unset = %v, %v", c.TrustedProxies, err)
+	}
+}
+
+func TestLoad_TrustedProxiesRefused(t *testing.T) {
+	for _, c := range []struct{ tls, proxies, want string }{
+		{"off", "10.0.0.0/8, proxy.example.com", "proxy.example.com"},
+		// With HTTPS on, visitors connect straight here; no header is believed.
+		{"auto", "10.0.0.0/8", "STACKSTEAD_TLS=off"},
+		{"proxy", "10.0.0.0/8", "STACKSTEAD_TLS=off"},
+	} {
+		setEnv(t, map[string]string{"STACKSTEAD_DATABASE_URL": "postgres://x", "STACKSTEAD_PUBLIC_URL": "https://control.example.com", "STACKSTEAD_TLS": c.tls, "STACKSTEAD_TRUSTED_PROXIES": c.proxies})
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s / %q: err = %v, want mention of %q", c.tls, c.proxies, err, c.want)
+		}
 	}
 }

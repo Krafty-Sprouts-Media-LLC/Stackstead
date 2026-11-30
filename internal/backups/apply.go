@@ -188,7 +188,8 @@ func alsoAffected(ctx context.Context, q db.Querier, x Restore) ([]string, error
 }
 
 // waiting refuses an apply while a service it deploys has other changes
-// waiting to deploy: they would go live with the restore.
+// waiting to deploy: they would go live with the restore. The restore page
+// lists them before Apply (Restore.Deploys); the refusal names them too.
 func (d *Deps) waiting(ctx context.Context, q db.Querier, x Restore, ps []planned) error {
 	if len(ps) == 0 {
 		return nil
@@ -198,10 +199,17 @@ func (d *Deps) waiting(ctx context.Context, q db.Querier, x Restore, ps []planne
 		return err
 	}
 	for _, p := range ps {
+		var names []string
 		for _, c := range pending {
 			if c.ServiceID != nil && *c.ServiceID == p.id {
-				return actions.Invalid(p.name + " has changes waiting to deploy. Deploy or discard them first, so they do not go live with the restore.")
+				names = append(names, c.Target)
 			}
+		}
+		if len(names) > 0 {
+			// Named, so the refusal says what to look at (#1099).
+			n := fmt.Sprintf("%d change%s", len(names), map[bool]string{true: "", false: "s"}[len(names) == 1])
+			return actions.Invalid(p.name + " has " + n + " waiting to deploy (" + strings.Join(names, ", ") +
+				"). Deploy or discard them first, so they do not go live with the restore.")
 		}
 	}
 	return nil

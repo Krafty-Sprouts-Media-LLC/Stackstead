@@ -195,12 +195,17 @@ func (s *Store) ResetTOTP(ctx context.Context, q db.Querier, userID uuid.UUID) (
 }
 
 // CreatePasswordLink stores a single-use password token for a person and
-// returns the token (kept only as a hash) and the person's email.
+// returns the token (kept only as a hash) and the person's email. The
+// person's other open links, from an admin or from "Forgot your password?",
+// are cancelled, so only the newest one handed out works (issue 46).
 func (s *Store) CreatePasswordLink(ctx context.Context, q db.Querier, userID, by uuid.UUID) (token, email string, err error) {
 	if err := s.q(q).QueryRow(ctx, `select email from users where id = $1`, userID).Scan(&email); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", "", ErrNotFound
 		}
+		return "", "", err
+	}
+	if _, err := s.q(q).Exec(ctx, `delete from password_resets where user_id = $1 and used_at is null`, userID); err != nil {
 		return "", "", err
 	}
 	token = NewToken()

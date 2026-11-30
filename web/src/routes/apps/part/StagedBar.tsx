@@ -134,18 +134,30 @@ export function StagedBar({ envId, elsewhere = false }: { envId: string; elsewhe
 	// The deploy the bar followed ended: live shows for a moment and goes; a
 	// failure stays until dismissed, with the changes back in the list.
 	const ending = useRef('')
+	const state = entry?.state
 	useEffect(() => {
-		if (!follow || !entry) return
-		const done = ['succeeded', 'partial', 'failed', 'cancelled'].includes(entry.state)
+		if (!follow || !state) return
+		const done = ['succeeded', 'partial', 'failed', 'cancelled'].includes(state)
 		if (!done || ending.current === follow.deployId) return
 		ending.current = follow.deployId
+		// Marked first, so the list read next counts what was changed since.
+		startFollow(envId, state === 'succeeded' ? { ...follow, liveAt: Date.now() } : { ...follow, ended: true })
 		void refresh(w.id, undefined, envId)
-		if (entry.state === 'succeeded') {
-			const t = setTimeout(() => endFollow(envId), LIVE_FOR)
-			return () => clearTimeout(t)
-		}
-		startFollow(envId, { ...follow, ended: true })
-	}, [follow, entry, envId, refresh, w.id])
+	}, [follow, state, envId, refresh, w.id])
+	// "Live" goes after a moment. Its timer hangs only on which deploy went
+	// live: before, any re-render cleared it and "live" stayed (#1092).
+	const liveId = follow && state === 'succeeded' ? follow.deployId : ''
+	useEffect(() => {
+		if (!liveId) return
+		const t = setTimeout(() => endFollow(envId, liveId), LIVE_FOR)
+		return () => clearTimeout(t)
+	}, [liveId, envId])
+	// A change made after the deploy went live replaces "live" at once: the
+	// bar says it waits, with Review and Deploy (#1092).
+	const newer = !!liveId && (rows?.length ?? 0) > 0
+	useEffect(() => {
+		if (newer) endFollow(envId)
+	}, [newer, envId])
 
 	if (!can || !everything || !project || !env) return null
 	const app = project.name
@@ -155,7 +167,7 @@ export function StagedBar({ envId, elsewhere = false }: { envId: string; elsewhe
 	const first = !follow && rows !== undefined && env.services.length > 0 && isFirst(everything, env.services)
 
 	// --- following a deploy the bar started --------------------------------
-	if (follow) {
+	if (follow && !newer) {
 		const n = follow.first ? '' : changesWord(follow.n)
 		const watch = `${appHref}/deployments${q}`
 		// "See the deploy" opens the deploy itself (its failed part first), not

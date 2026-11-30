@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -32,6 +33,11 @@ type Setup struct {
 	logf      func(string, ...any)
 	// live, if set, gives the current dashboard address (it can change at run time).
 	live func() string
+
+	mu sync.Mutex
+	// logged is the token whose link this process has written to the log, so
+	// the setup page asking for status on every load does not repeat it.
+	logged string
 }
 
 // UseAddress makes setup links follow the live dashboard address.
@@ -93,7 +99,12 @@ func (s *Setup) EnsureToken(ctx context.Context) (token string, needed bool, err
 			return "", false, err
 		}
 	}
-	s.logf("First-time setup: open %s", s.Link(token))
+	s.mu.Lock()
+	if s.logged != token {
+		s.logged = token
+		s.logf("First-time setup: open %s", s.Link(token))
+	}
+	s.mu.Unlock()
 	return token, true, nil
 }
 
@@ -128,6 +139,15 @@ func (s *Setup) Complete(ctx context.Context, token, email, password, workspaceN
 		return tenancy.User{}, tenancy.Workspace{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// Claim setup first: of two requests racing past the check above, the
+	// second waits on this row and then finds it taken (issue 46).
+	tag, err := tx.Exec(ctx, `update instance set setup_completed_at = now() where id = 1 and setup_completed_at is null`)
+	if err != nil {
+		return tenancy.User{}, tenancy.Workspace{}, err
+	}
+	if tag.RowsAffected() != 1 {
+		return tenancy.User{}, tenancy.Workspace{}, ErrSetupDone
+	}
 	u, err := s.store.CreateUser(ctx, tx, email, hash, true)
 	if err != nil {
 		return tenancy.User{}, tenancy.Workspace{}, err
@@ -137,9 +157,6 @@ func (s *Setup) Complete(ctx context.Context, token, email, password, workspaceN
 		return tenancy.User{}, tenancy.Workspace{}, err
 	}
 	if err := s.store.AddMember(ctx, tx, w.ID, u.ID, tenancy.RoleOwner); err != nil {
-		return tenancy.User{}, tenancy.Workspace{}, err
-	}
-	if _, err := tx.Exec(ctx, `update instance set setup_completed_at = now() where id = 1`); err != nil {
 		return tenancy.User{}, tenancy.Workspace{}, err
 	}
 	if err := activity.Insert(ctx, tx, activity.Entry{

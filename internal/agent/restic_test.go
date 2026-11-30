@@ -907,3 +907,36 @@ func TestRestoreIntoCopyCanBeCancelled(t *testing.T) {
 		t.Fatal("the restore went on after it was cancelled")
 	}
 }
+
+// #1097: after a backup succeeds the helper writes the bucket's map it was
+// given; a map that cannot be written never fails the backup, and a failed
+// backup writes none.
+func TestBackupWritesTheBucketMap(t *testing.T) {
+	h := newHelperWorld(t)
+	var wrote []proto.BucketFile
+	h.r.PutMap = func(_ context.Context, _ proto.Repo, files []proto.BucketFile) error {
+		wrote = append(wrote, files...)
+		return nil
+	}
+	m := []proto.BucketFile{{Key: "stackstead/README.txt", Body: []byte("hello")}}
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"settings"}, Settings: []byte(`{}`), Tags: []string{"service:svc1"}, Map: m})
+	if !res.OK || len(wrote) != 1 || wrote[0].Key != "stackstead/README.txt" || res.Backup.MapError != "" {
+		t.Fatalf("ok %v, wrote %v, map error %q", res.OK, wrote, res.Backup.MapError)
+	}
+
+	h.r.PutMap = func(context.Context, proto.Repo, []proto.BucketFile) error { return errors.New("AccessDenied") }
+	res = h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"settings"}, Settings: []byte(`{}`), Tags: []string{"service:svc1"}, Map: m})
+	if !res.OK || res.Backup.MapError != "AccessDenied" {
+		t.Fatalf("a map that could not be written: ok %v, map error %q", res.OK, res.Backup.MapError)
+	}
+
+	wrote = nil
+	h.r.PutMap = func(_ context.Context, _ proto.Repo, files []proto.BucketFile) error {
+		wrote = append(wrote, files...)
+		return nil
+	}
+	res = h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"nonsense"}, Tags: []string{"service:svc1"}, Map: m})
+	if res.OK || len(wrote) != 0 {
+		t.Fatalf("a failed backup wrote the map: ok %v, wrote %v", res.OK, wrote)
+	}
+}

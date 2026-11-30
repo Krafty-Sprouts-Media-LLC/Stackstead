@@ -58,7 +58,7 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 			if err := r.Driver.Health(ctx, name, s.Health, s.Health.Timeout); err != nil {
 				// What the copy itself said is the reason; "exit code 1" alone is not (#896).
 				res.Output = r.copyTail(ctx, name, healthTailLines)
-				return fail("%s", r.healthMessage(ctx, s, name, err))
+				return fail("%s", r.healthMessage(ctx, s, name, err, res.Output))
 			}
 		}
 	case proto.JobSwitch:
@@ -282,13 +282,42 @@ func (r *Reconciler) copyTail(ctx context.Context, name string, n int) string {
 	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
 }
 
-// healthMessage says plainly why a copy is not healthy, naming the port the
-// app really listens on when it is not the one set.
-func (r *Reconciler) healthMessage(ctx context.Context, s proto.DesiredService, name string, err error) string {
+// steadyFor is how long a copy must have been running, without a restart,
+// before a port it listens on is trusted as the app's own. A crashing app
+// can open a short-lived port (a migration tool's) between restarts, and
+// suggesting that one would hide the real error (#1058).
+const steadyFor = 30 * time.Second
+
+// stable reports whether the copy name is running now, has not restarted
+// since it was made, and has been up for steadyFor.
+func (r *Reconciler) stable(ctx context.Context, s proto.DesiredService, name string) bool {
+	list, err := r.Driver.List(ctx, s.ID)
+	if err != nil {
+		return false
+	}
+	for _, c := range list {
+		if c.Name == name {
+			return c.State == "running" && c.Restarts == 0 && !c.StartedAt.IsZero() && r.Now().Sub(c.StartedAt) >= steadyFor
+		}
+	}
+	return false
+}
+
+// healthMessage says plainly why a copy is not healthy. A copy that crashed
+// is told with what the app itself last said (tail); only a copy that has
+// stayed up gets a port suggestion, naming the port it really listens on when
+// that is not the one set.
+func (r *Reconciler) healthMessage(ctx context.Context, s proto.DesiredService, name string, err error, tail string) string {
 	hc := s.Health
 	timeout := hc.Timeout
 	if timeout <= 0 {
 		timeout = 5 * time.Minute
+	}
+	if !r.stable(ctx, s, name) {
+		if last := lastOutputLine(tail); last != "" {
+			return fmt.Sprintf("%s stopped while starting: %s", s.Name, last)
+		}
+		return s.Name + " " + strings.TrimPrefix(err.Error(), "the copy ") + "."
 	}
 	if hc.Kind == "http" || hc.Kind == "tcp" {
 		ports, _ := r.Driver.Listening(ctx, name)
@@ -302,6 +331,17 @@ func (r *Reconciler) healthMessage(ctx context.Context, s proto.DesiredService, 
 		}
 	}
 	return s.Name + " " + strings.TrimPrefix(err.Error(), "the copy ") + "."
+}
+
+// lastOutputLine is the last non-empty line of text.
+func lastOutputLine(text string) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if l := strings.TrimSpace(lines[i]); l != "" {
+			return l
+		}
+	}
+	return ""
 }
 
 // pretty writes 5m0s as "5 min" and 30s as "30 s".
@@ -371,7 +411,7 @@ func (r *Reconciler) restartCopies(ctx context.Context, id string) string {
 			return fmt.Sprintf("%s could not be restarted: %v.%s", copyOf, err, rest)
 		}
 		if err := r.Driver.Health(ctx, name, s.Health, s.Health.Timeout); err != nil {
-			return fmt.Sprintf("%s restarted but is not healthy: %s%s", copyOf, r.healthMessage(ctx, s, name, err), rest)
+			return fmt.Sprintf("%s restarted but is not healthy: %s%s", copyOf, r.healthMessage(ctx, s, name, err, r.copyTail(ctx, name, healthTailLines)), rest)
 		}
 	}
 	return ""

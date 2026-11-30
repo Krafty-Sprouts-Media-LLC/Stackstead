@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -288,5 +289,59 @@ func TestInstallScripts_AllowOvercommitForRedis(t *testing.T) {
 	}
 	if !strings.Contains(helper, "add_swap\nallow_overcommit\nupdate_system") {
 		t.Error("install.sh does not set vm.overcommit_memory during setup")
+	}
+}
+
+// update_system runs for real here, in bash, against a fake apt-get and a
+// temporary configuration folder: running the setup twice changes nothing the
+// second time and never fails, a server that turned automatic updates off
+// keeps them off, and --no-auto-updates writes nothing (issue #418).
+func TestInstallScripts_UpdateSystemIsSafeToRerun(t *testing.T) {
+	h := install.Handler("https://control.example.com", t.TempDir(), fakeCA("pem"))
+	_, helper, _ := get(t, h, "/install.sh")
+	i := strings.Index(helper, "update_system() {")
+	j := strings.Index(helper[i:], "\n}\n")
+	if i < 0 || j < 0 {
+		t.Fatal("update_system not found in install.sh")
+	}
+	fn := helper[i : i+j+3]
+	run := func(t *testing.T, conf, extra string) (string, error) {
+		t.Helper()
+		bin := t.TempDir()
+		stub := "#!/bin/sh\necho \"$0 $*\" >> " + filepath.Join(bin, "calls") + "\n"
+		for _, c := range []string{"apt-get", "docker"} {
+			if err := os.WriteFile(filepath.Join(bin, c), []byte(stub), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		script := "set -e\nNO_AUTO_UPDATES=" + extra + "\n" +
+			strings.ReplaceAll(fn, "/etc/apt/apt.conf.d", conf) + "\nupdate_system\nupdate_system\n"
+		cmd := exec.Command("bash", "-c", script)
+		cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	conf := t.TempDir()
+	if out, err := run(t, conf, ""); err != nil {
+		t.Fatalf("two runs: %v\n%s", err, out)
+	}
+	want := "APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n"
+	if b, _ := os.ReadFile(filepath.Join(conf, "52stackstead-auto-upgrades")); string(b) != want {
+		t.Fatalf("auto-upgrades file = %q", b)
+	}
+	off := t.TempDir()
+	_ = os.WriteFile(filepath.Join(off, "20auto-upgrades"), []byte("APT::Periodic::Unattended-Upgrade \"0\";\n"), 0o644)
+	if out, err := run(t, off, ""); err != nil || !strings.Contains(out, "stay that way") {
+		t.Fatalf("turned off: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(off, "52stackstead-auto-upgrades")); err == nil {
+		t.Fatal("Stackstead turned automatic updates back on")
+	}
+	skip := t.TempDir()
+	if out, err := run(t, skip, "1"); err != nil {
+		t.Fatalf("--no-auto-updates: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(skip, "52stackstead-auto-upgrades")); err == nil {
+		t.Fatal("--no-auto-updates still wrote the file")
 	}
 }
