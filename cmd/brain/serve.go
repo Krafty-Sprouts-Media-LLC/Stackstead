@@ -186,6 +186,13 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			reacher.Kick(id)
 		}
 	}
+	// A server that connects from a new address takes its DNS records along (#1082).
+	var dnsRecords *domains.Certs
+	fd.OnAddress = func(uuid.UUID) {
+		if dnsRecords != nil {
+			go dnsRecords.SyncRecords(runCtx)
+		}
+	}
 	hub := fleet.NewHub(fd)
 	tunnels = fleet.NewTunnels(hub)
 	terms = terminals.New(pool, hub)
@@ -332,6 +339,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			logf("could not update server %s: %v", id, err)
 		}
 	}
+	dnsRecords = certs
 	go certs.Loop(runCtx)
 	watcher := &registry.Watcher{Pool: pool, Box: box, Deploy: engine.Deploy, Logf: logf}
 	go watcher.Run(runCtx)
