@@ -70,7 +70,7 @@ func TestKeepAlive_NoticesAControlServerThatStopsAnswering(t *testing.T) {
 	}
 	defer func() { _ = ws.CloseNow() }()
 	go func() { _, _, _ = ws.Read(ctx) }() // the helper's read loop
-	dead := keepAlive(ctx, ws, 50*time.Millisecond, 100*time.Millisecond)
+	dead := keepAlive(ctx, ws, 50*time.Millisecond, 100*time.Millisecond, proto.NewLiveness())
 	select {
 	case err := <-dead:
 		if err == nil {
@@ -99,10 +99,77 @@ func TestKeepAlive_QuietWhileTheControlServerAnswers(t *testing.T) {
 	}
 	defer func() { _ = ws.CloseNow() }()
 	go func() { _, _, _ = ws.Read(ctx) }()
-	dead := keepAlive(ctx, ws, 50*time.Millisecond, 500*time.Millisecond)
+	dead := keepAlive(ctx, ws, 50*time.Millisecond, 500*time.Millisecond, proto.NewLiveness())
 	select {
 	case err := <-dead:
 		t.Fatalf("a control server that answers was reported dead: %v", err)
 	case <-time.After(600 * time.Millisecond):
+	}
+}
+
+// #1136: a control server that is busy (its read loop does not read, so no
+// ping is answered) but still sends is not dropped; neither is a helper whose
+// own read loop is busy.
+func TestKeepAlive_BusyButAliveIsKept(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.CloseNow() }()
+		for { // never reads, but says it is alive, as the control server's keep-alive does
+			if c.Write(r.Context(), websocket.MessageText, []byte(`{"type":"alive"}`)) != nil {
+				return
+			}
+			time.Sleep(40 * time.Millisecond)
+		}
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ws.CloseNow() }()
+	live := proto.NewLiveness()
+	go func() {
+		for {
+			live.Waiting()
+			if _, _, err := ws.Read(ctx); err != nil {
+				return
+			}
+			live.Got()
+		}
+	}()
+	dead := keepAlive(ctx, ws, 50*time.Millisecond, 100*time.Millisecond, live)
+	select {
+	case err := <-dead:
+		t.Fatalf("a busy control server that still sends was dropped: %v", err)
+	case <-time.After(700 * time.Millisecond):
+	}
+
+	// The helper's own read loop is busy (handling a frame): never the other side's fault.
+	busy := proto.NewLiveness()
+	busy.Got()
+	silent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.CloseNow() }()
+		<-r.Context().Done()
+	}))
+	defer silent.Close()
+	ws2, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(silent.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ws2.CloseNow() }()
+	dead2 := keepAlive(ctx, ws2, 50*time.Millisecond, 100*time.Millisecond, busy)
+	select {
+	case err := <-dead2:
+		t.Fatalf("dropped while its own read loop was busy: %v", err)
+	case <-time.After(500 * time.Millisecond):
 	}
 }
