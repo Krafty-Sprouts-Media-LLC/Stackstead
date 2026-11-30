@@ -309,3 +309,38 @@ func TestProjectDelete_WithPartsInOneStep(t *testing.T) {
 		t.Fatalf("after delete: %d parts and %d app left; the other app has %d parts (want 0, 0, 2)", left, projectsLeft, others)
 	}
 }
+
+// #87: a member limited to some projects sees none, never all, once those
+// projects are deleted; clearing the limit still means every project.
+func TestProjects_LimitedMemberWhoseProjectsAreGoneSeesNone(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	store := tenancy.NewStore(f.pool)
+	u, err := store.CreateUser(ctx, f.pool, "dev@example.com", "x", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddMember(ctx, f.pool, f.ws, u.ID, tenancy.RoleDeveloper); err != nil {
+		t.Fatal(err)
+	}
+	a, b := f.project(t, "A"), f.project(t, "B")
+	dev := person(tenancy.RoleDeveloper, u.ID)
+	if _, err := f.exec(t, owner, "member.set_projects", map[string]any{"userId": u.ID, "projectIds": []uuid.UUID{a}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(t, owner, "project.delete", map[string]any{"projectId": a}); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := projects.List(ctx, f.pool, dev, f.ws); len(list) != 0 {
+		t.Fatalf("a member limited to a deleted project sees %d projects, want none", len(list))
+	}
+	if err := projects.Can(ctx, f.pool, dev, f.ws, b); !errors.Is(err, projects.ErrNotFound) {
+		t.Fatalf("a member limited to a deleted project reaches B: %v", err)
+	}
+	if _, err := f.exec(t, owner, "member.set_projects", map[string]any{"userId": u.ID, "projectIds": []uuid.UUID{}}); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := projects.List(ctx, f.pool, dev, f.ws); len(list) != 1 {
+		t.Fatalf("after clearing the limit, the member sees %d projects, want 1", len(list))
+	}
+}
