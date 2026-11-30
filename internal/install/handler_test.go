@@ -45,10 +45,49 @@ func TestInstallScript_RefusesUnsupportedOSMessage(t *testing.T) {
 			t.Errorf("script is missing %q", want)
 		}
 	}
-	for _, bad := range []string{"--no-verify", "curl -k", "--insecure", "{{"} {
+	for _, bad := range []string{"--no-verify", "curl -k", "{{"} {
 		if strings.Contains(body, bad) {
 			t.Errorf("script contains %q", bad)
 		}
+	}
+}
+
+// A control server on its private certificate fails the normal check, so the
+// helper installer fetches ca.pem first, trusts it only when its fingerprint
+// matches the join command, and downloads everything else against it (#48).
+// The one download made without the check is that file, and nothing else.
+func TestInstallScript_FetchesTheCertificateFirstAndPinsIt(t *testing.T) {
+	h := install.Handler("https://control.example.com", t.TempDir(), fakeCA("pem"))
+	_, body, _ := get(t, h, "/install.sh")
+	if n := strings.Count(body, "--insecure"); n != 1 {
+		t.Fatalf("script has %d uses of --insecure, want exactly 1 (the certificate itself)", n)
+	}
+	if !strings.Contains(body, `curl -fsSL --insecure "$STACKSTEAD_URL/ca.pem"`) {
+		t.Error("the one unchecked download is not ca.pem")
+	}
+	order := []string{
+		`"$STACKSTEAD_URL/ca.pem"`,
+		"if ca_matches; then",
+		`curl -fsSL --cacert "$CA_FILE"`,
+		`fetch "$STACKSTEAD_URL/downloads/agent/linux/$ARCH"`,
+		`"$BIN" join`,
+	}
+	last := -1
+	for _, want := range order {
+		i := strings.Index(body, want)
+		if i < 0 {
+			t.Fatalf("script is missing %q", want)
+		}
+		if i < last {
+			t.Errorf("%q comes before the step it depends on", want)
+		}
+		last = i
+	}
+	if strings.Contains(body, `curl -fsSL "$STACKSTEAD_URL/downloads/agent/linux/$ARCH"`) {
+		t.Error("the helper is still downloaded with a plain curl")
+	}
+	if !strings.Contains(body, "sha256sum") || !strings.Contains(body, "--ca-sha256") {
+		t.Error("the certificate is not checked against --ca-sha256 in the script")
 	}
 }
 

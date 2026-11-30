@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -266,5 +268,64 @@ func TestControlScript_RestoreFromKit(t *testing.T) {
 	}
 	if strings.Contains(s, "--secret") || strings.Contains(s, `restore-platform --kit "$RESTORE_FROM" --`) {
 		t.Fatal("the storage's secret is passed on a command line")
+	}
+}
+
+// run runs the control installer script with args and returns its output and
+// whether it failed. Bad options stop it before it touches the machine.
+func runControlScript(t *testing.T, args ...string) (string, bool) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "install-control.sh")
+	if err := os.WriteFile(path, []byte(install.ControlScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("sh", append([]string{path}, args...)...).CombinedOutput()
+	return string(out), err != nil
+}
+
+// --domain and --email are checked before anything is installed: a value with
+// a space or a quote would break the settings file (#49).
+func TestControlScript_RefusesBadDomainAndEmail(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		say  string
+	}{
+		{[]string{"--domain", "my panel.example.com"}, "--domain"},
+		{[]string{"--domain", "a'b.example.com"}, "--domain"},
+		{[]string{"--domain", "-x.example.com"}, "--domain"},
+		{[]string{"--email", "you example.com"}, "--email"},
+		{[]string{"--email", "you@@example.com"}, "--email"},
+		{[]string{"--email", "you@example.com\nSTACKSTEAD_TLS=off"}, "--email"},
+		{[]string{"--email", "noatsign"}, "--email"},
+	} {
+		out, failed := runControlScript(t, c.args...)
+		if !failed || !strings.Contains(out, c.say) || !strings.Contains(out, "is not") {
+			t.Errorf("%q: failed=%v output=%q, want a refusal naming %s", c.args, failed, out, c.say)
+		}
+	}
+	// Good values get past the check (and stop later, on this machine, at the
+	// root or OS check: anything but the refusal above).
+	for _, args := range [][]string{{"--domain", "panel.example.com", "--email", "you+ops@example.com"}} {
+		if out, _ := runControlScript(t, args...); strings.Contains(out, "is not a domain") || strings.Contains(out, "is not an email") {
+			t.Errorf("%q refused: %s", args, out)
+		}
+	}
+}
+
+// A re-run after a part-done install makes the role and database only if they
+// are missing, and does not stop at "create role" (#49).
+func TestControlScript_DatabaseSetupCanRunAgain(t *testing.T) {
+	s := install.ControlScript
+	for _, want := range []string{
+		"where not exists (select from pg_roles where rolname = 'stackstead')",
+		"alter role stackstead login password",
+		"where not exists (select from pg_database where datname = 'stackstead')",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("install-control.sh is missing %q", want)
+		}
+	}
+	if strings.Contains(s, "create role stackstead login password") {
+		t.Error("the role is still created without a check that it exists")
 	}
 }
