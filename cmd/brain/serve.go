@@ -125,6 +125,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	web443, err := tlsx.New(tlsx.Options{
 		Mode: cfg.TLS, HTTPAddr: cfg.HTTPAddr, HTTPSAddr: cfg.HTTPSAddr, DataDir: cfg.DataDir,
 		Email: cfg.ACMEEmail, Staging: cfg.ACMEStaging, CA: ca, Hosts: address.Hosts, Logf: logf, BaseContext: runCtx,
+		TrustedProxies: cfg.TrustedProxies,
 		Ready: func(httpAddr, httpsAddr string) {
 			if httpsAddr != "" {
 				httpAddr = httpsAddr
