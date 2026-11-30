@@ -55,18 +55,16 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			before, err := Pending(ctx, tx, box, c.WorkspaceID, env.ID)
+			// Counted as dropped, not as the list's difference: a new
+			// part's variable is not in the list, yet Undo removes it (#1060).
+			n, err := Discard(ctx, tx, c.WorkspaceID, env.ID, in.IDs)
 			if err != nil {
-				return actions.Result{}, err
-			}
-			if err := Discard(ctx, tx, c.WorkspaceID, env.ID, in.IDs); err != nil {
 				return actions.Result{}, err
 			}
 			after, err := Pending(ctx, tx, box, c.WorkspaceID, env.ID)
 			if err != nil {
 				return actions.Result{}, err
 			}
-			n := len(before) - len(after)
 			return actions.Result{
 				Output:   map[string]any{"discarded": n, "pending": len(after)},
 				Activity: activity.Entry{Summary: fmt.Sprintf("Discarded %d staged change(s) in %s", n, env.Name), TargetKind: "environment", TargetID: env.ID.String()},

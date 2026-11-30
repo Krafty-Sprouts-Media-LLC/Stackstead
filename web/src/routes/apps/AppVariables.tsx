@@ -173,16 +173,20 @@ function Line({
 	acts?: ReactNode
 	below?: ReactNode
 }) {
+	// The note goes under the row, never beside it: inside the one-line row it
+	// took the width and left the value one letter wide (#1060).
 	return (
 		<li
-			className={`relative flex flex-wrap items-center gap-x-4 gap-y-1 py-3 md:flex-nowrap ${staged ? 'before:absolute before:inset-y-2.5 before:-left-3 before:w-0.75 before:rounded-sm before:bg-warn' : ''} ${gone ? 'text-ink-3 line-through' : ''}`}
+			className={`relative py-3 ${staged ? 'before:absolute before:inset-y-2.5 before:-left-3 before:w-0.75 before:rounded-sm before:bg-warn' : ''} ${gone ? 'text-ink-3 line-through' : ''}`}
 		>
-			<div className="order-1 min-w-0 flex-1 basis-0 md:w-57.5 md:flex-none">{name}</div>
-			<div className="order-3 w-full min-w-0 font-mono text-ui break-all md:order-2 md:w-auto md:flex-1">
-				{value}
+			<div data-row className="flex flex-wrap items-center gap-x-4 gap-y-1 md:flex-nowrap">
+				<div className="order-1 min-w-0 flex-1 basis-0 md:w-57.5 md:flex-none">{name}</div>
+				<div className="order-3 w-full min-w-0 font-mono text-ui break-all md:order-2 md:w-auto md:min-w-40 md:flex-1">
+					{value}
+				</div>
+				<div className="order-2 flex shrink-0 items-center justify-end gap-1 md:order-3">{acts}</div>
 			</div>
-			<div className="order-2 flex shrink-0 items-center justify-end gap-1 md:order-3">{acts}</div>
-			{below && <div className="order-4 w-full">{below}</div>}
+			{below && <div className="mt-1.5">{below}</div>}
 		</li>
 	)
 }
@@ -383,15 +387,20 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 		}
 	}
 
-	/** Drops this one staged change on the server; nothing else staged is touched. */
+	/**
+	 * Drops this one staged change on the server; nothing else staged is
+	 * touched. A variable never live goes altogether, so its button says
+	 * Remove. The words follow what the server did (#1060).
+	 */
 	const undo = async (v: VarEntry) => {
 		try {
-			await api(`${wsPath(w.id)}/environments/${envId}/staged/discard`, {
+			const r = await api<{ discarded?: number }>(`${wsPath(w.id)}/environments/${envId}/staged/discard`, {
 				method: 'POST',
 				body: { ids: [v.id] },
 			})
 			await refresh()
-			toast(`${v.name} is as it was.`)
+			if (r?.discarded === 0) toast(`${v.name} was not changed: it has nothing waiting to undo.`)
+			else toast(v.pending === 'added' ? `${v.name} is removed.` : `${v.name} is as it was.`)
 		} catch (e) {
 			toast(e instanceof Error ? e.message : 'Nothing was undone. Try again.')
 		}
@@ -618,7 +627,12 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 								</Button>
 							)}
 							{canChange &&
-								(v.pending ? (
+								(v.pending === 'added' ? (
+									// Never live: nothing to go back to, so it is removed (#1060).
+									<Button variant="ghost" size="sm" aria-label={`Remove ${v.name}`} onClick={() => undo(v)}>
+										Remove
+									</Button>
+								) : v.pending ? (
 									<Button variant="ghost" size="sm" aria-label={`Undo ${v.name}`} onClick={() => undo(v)}>
 										Undo
 									</Button>

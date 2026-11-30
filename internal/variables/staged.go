@@ -119,29 +119,34 @@ func ApplyNext(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, service
 }
 
 // Discard drops staged changes (only ids, or all when ids is nil): a changed
-// variable goes back to its live value, a new one is removed. Variables of
-// the services in keep are never touched: they belong to a service that has
-// not been deployed yet, and go with it.
-func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []uuid.UUID, keep map[uuid.UUID]bool) error {
+// variable goes back to its live value, a new one is removed. It says how
+// many it dropped. When all are dropped, variables of the services in keep
+// are not touched: they belong to a service that has not been deployed yet,
+// and go with it. One named by id is dropped even there (#1060).
+func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []uuid.UUID, keep map[uuid.UUID]bool) (int, error) {
 	rows, err := load(ctx, q, wsID, envID)
 	if err != nil {
-		return err
+		return 0, err
 	}
+	n := 0
 	for _, x := range rows {
-		if change(x) == "" || ids != nil && !slices.Contains(ids, x.ID) || x.ServiceID != nil && keep[*x.ServiceID] {
+		// keep spares a never-deployed part's variables from "discard all";
+		// one named by id goes, as the person asked (#1060).
+		if change(x) == "" || ids != nil && !slices.Contains(ids, x.ID) || ids == nil && x.ServiceID != nil && keep[*x.ServiceID] {
 			continue
 		}
+		n++
 		if x.Live == nil {
 			if _, err := q.Exec(ctx, `delete from variables where workspace_id = $1 and id = $2`, wsID, x.ID); err != nil {
-				return err
+				return n, err
 			}
 			continue
 		}
 		if _, err := q.Exec(ctx, `update variables set next = live, next_value_sealed = live_value_sealed where workspace_id = $1 and id = $2`, wsID, x.ID); err != nil {
-			return err
+			return n, err
 		}
 	}
-	return nil
+	return n, nil
 }
 
 // Ref names one variable version a deploy used. It never holds the value.

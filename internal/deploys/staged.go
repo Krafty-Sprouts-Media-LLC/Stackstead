@@ -136,14 +136,16 @@ func Pending(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uu
 	return out, nil
 }
 
-// Discard drops staged changes (ids from Pending; nil drops all). Settings
-// and images go back to what runs now. A new service cannot be discarded
-// this way: delete it instead.
-func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []string) error {
+// Discard drops staged changes (ids from Pending, or a variable's id; nil
+// drops all) and says how many. Settings and images go back to what runs
+// now. A new service cannot be discarded this way: delete it instead. A
+// variable of a new service can, by its id (#1060).
+func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []string) (int, error) {
 	svcs, err := services.InEnvironment(ctx, q, wsID, envID)
 	if err != nil {
-		return err
+		return 0, err
 	}
+	n := 0
 	want := func(id string) bool { return ids == nil || slices.Contains(ids, id) }
 	fresh := map[uuid.UUID]bool{}
 	for _, s := range svcs {
@@ -151,10 +153,11 @@ func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []str
 			fresh[s.ID] = true
 			continue
 		}
-		if s.LiveTag != "" && want("image:"+s.ID.String()) {
+		if s.LiveTag != "" && want("image:"+s.ID.String()) && (s.Tag != s.LiveTag || s.Image != s.LiveImage) {
 			if _, err := q.Exec(ctx, `update services set image = live_image, tag = live_tag where workspace_id = $1 and id = $2`, wsID, s.ID); err != nil {
-				return err
+				return n, err
 			}
+			n++
 		}
 		next, live := fields(s.Settings), fields(*s.LiveSettings)
 		changed := false
@@ -168,11 +171,12 @@ func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []str
 				delete(next, k)
 			}
 			changed = true
+			n++
 		}
 		if changed {
 			b, _ := json.Marshal(next)
 			if _, err := q.Exec(ctx, `update services set settings = $3 where workspace_id = $1 and id = $2`, wsID, s.ID, b); err != nil {
-				return err
+				return n, err
 			}
 		}
 	}
@@ -185,7 +189,8 @@ func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []str
 			}
 		}
 	}
-	return variables.Discard(ctx, q, wsID, envID, varIDs, fresh)
+	v, err := variables.Discard(ctx, q, wsID, envID, varIDs, fresh)
+	return n + v, err
 }
 
 func mergeKeys(a, b map[string]json.RawMessage) map[string]bool {
