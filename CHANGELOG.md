@@ -7,6 +7,38 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.5.7] - 2026-11-30
+
+Security fixes, and the bug fixes from the 2026-11-30 issue triage. Update with the **Update** button; helpers update themselves. Read **Before you update** first: two changes may need a minute of your time.
+
+### Before you update
+- **Webhook addresses take only deploy tokens** ([#1066](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1066)). A deploy webhook with `?t=` in its address now works only with a deploy token. If one of yours uses a personal token there, it gets "401": make a deploy token for that app (Settings, API tokens) and put it in the address, or send the personal token in the `Authorization` header instead.
+- **Check members limited to some projects** ([#1071](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1071)). Before this release, a member limited to some projects saw every project once all of theirs were deleted. From now on they see none. If you deleted such a member's projects earlier, open **People** and check which projects they're given.
+
+### Security
+- **Helpers renew their own certificates** ([#1067](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1067)). A helper's certificate lasts 90 days. Each helper now asks for a new one 30 days before it ends, over its connection; before, a helper went offline when it expired. Nothing to do.
+- **A limited member never sees every project** ([#1071](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1071)), see above.
+- **Resetting a password or two-step sign-in ends the person's tokens** ([#1072](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1072)). Their personal and AI-client tokens end, and so do other password links not yet used. Deploy tokens keep working; Activity says to revoke them too if they may be known.
+- **Sign-in is limited per address** ([#1073](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1073)). At most 60 sign-ins or password requests per 15 minutes from one address (IPv6: one /64 network), whatever the email, and at most 4 passwords checked at once. Too many at once answers "busy, try again".
+- **A database's own password can't be changed through its variables** ([#1074](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1074)). The variables Stackstead makes for a database are read-only for everyone, and the rest of a database's variables need an admin. Shared variables no longer reach databases.
+- **Database tunnels close when access ends** ([#1075](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1075)). An open `stackstead db connect` closes within a minute once its token or session ends, the person leaves the workspace, loses the project, or loses tunnel access.
+- **Each workspace keeps its own DNS-01 certificates and keys** ([#1076](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1076)). Two workspaces asking for the same name could get the same certificate and key. Each workspace gets a fresh certificate at its next renewal.
+- **A slow tunnel never holds up its server** ([#1079](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1079)). A computer that stopped reading a database tunnel froze everything else from that server (deploys, logs, terminals). Each tunnel now slows down on its own. While helpers are still updating, a very large download through a tunnel may stop with "the computer is not reading fast enough"; open it again once the helper is on 1.5.7.
+- **Only a server sent an update can report on it** ([#1080](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1080)). Any helper could stop helper updates for the whole installation. Now a server that can't update is skipped and shown on **Servers**, **Helper updates**; a second one stops the rollout until you resume it.
+- **Removed servers lose their DNS records, and unused certificates are deleted** ([#1081](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1081)). A record left pointing at an address someone else reuses could let them serve your name. A removed domain's certificate, or an old app domain's, is no longer renewed or sent to your servers.
+- **The helper install script checks the control server's certificate first** ([#1068](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1068)), against the fingerprint in the install command, before it downloads anything. Running it again is safe.
+- **The AI-client (MCP) error text no longer repeats what the client sent** ([#1069](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1069)).
+
+### Fixed
+- **The first deploy shows the running step's log**, and database deploys name their part, such as "PostgreSQL 18" ([#1056](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1056)).
+- **Long log lines wrap** by default; **Wrap: off** keeps one line per entry ([#1057](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1057)).
+- **A new app's Overview has no false alerts** ([#1059](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1059)): "No restore test passed" waits 35 days from the first backup, parts that keep no data don't get it, and copies Stackstead stops itself no longer count as "keeps stopping".
+- **A server that apps still run on can't be removed** ([#1063](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1063)); the message names them and says what to do.
+- **Moving in from Compose or Dokploy** ([#1064](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1064)): parts are checked before they're made; importing again keeps what you set in Stackstead; an unchanged secret is not reported as changed; a database from another environment gets a note.
+- **Dashboard fixes** ([#1065](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1065)): the updates source uses Cloudflare's own names; adding a GitHub account opens in a new tab; **What changes?** shows the release notes in place; the deploy panel's loading and running states.
+- **A slow container registry delays only its own apps' update checks** ([#1066](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1066)).
+- **The assistant counts what it spends correctly** ([#1069](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1069)): retries and stopped answers are counted, failed calls are not, a stopped answer stays in the conversation, and the monthly cap alert ends when the month does.
+
 ## [1.5.6] - 2026-11-30
 
 One fix, from Telema's real test. Update with the **Update** button; helpers update themselves. Nothing to do by hand.
