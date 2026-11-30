@@ -24,7 +24,6 @@ import {
 	SideBlock,
 	SizesLink,
 	VariablesBlock,
-	VisitorsBlock,
 	WayBlock,
 } from '@/routes/apps/overview-blocks'
 import { PartPanel } from '@/routes/apps/part-panel'
@@ -192,7 +191,6 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 								/>
 							)}
 						</Section>
-						<VisitorsBlock />
 						<DeploysBlock ws={w.id} app={p.slug ?? p.id} projectId={p.id} envId={shown?.id} />
 					</div>
 					<aside className="divide-y divide-line lg:w-75 lg:shrink-0">

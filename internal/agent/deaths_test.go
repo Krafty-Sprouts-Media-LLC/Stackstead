@@ -207,3 +207,31 @@ func TestReplacedCopyCountedOnceWithEvent(t *testing.T) {
 		t.Fatalf("deaths = %+v, want one with 137 and the flag", d)
 	}
 }
+
+// A copy Stackstead stopped itself (a failed deploy's clean-up) that is found
+// stopped before it could be removed is no crash: it must not count towards
+// "Keeps stopping" (#1052).
+func TestStoppedOnPurposeIsNoDeath(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	ctx := context.Background()
+	v1 := svc("aaaaaaaa-0000", "db:v1", 1)
+	if err := r.Apply(ctx, desired(1, v1)); err != nil {
+		t.Fatal(err)
+	}
+	v2 := svc("aaaaaaaa-0000", "db:v2", 1)
+	started := r.RunJob(ctx, job(proto.JobStart, v2)).Containers
+	f.mu.Lock()
+	f.removeErr = context.DeadlineExceeded // the stop works, the removal does not
+	f.mu.Unlock()
+	r.RunJob(ctx, job(proto.JobStop, v2, started...))
+	f.mu.Lock()
+	f.removeErr = nil
+	f.mu.Unlock()
+	if err := r.Apply(ctx, desired(2, v2)); err != nil {
+		t.Fatal(err)
+	}
+	if d := r.TakeDeaths(); len(d) != 0 {
+		t.Fatalf("deaths = %+v, want none: Stackstead stopped the copy itself", d)
+	}
+}

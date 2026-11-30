@@ -241,7 +241,8 @@ function ControlLine({ ws, folded }: { ws: string; folded: boolean }) {
 
 /**
  * Where you are (v6 app.js crumbs()): "Apps › Telema", "Servers › control-01", "Control server",
- * else the page's own name. The app's name comes from the workspace's apps list.
+ * else the page's own name. The app's name comes from the workspace's apps list; the address may
+ * carry its id or its slug (#1052).
  */
 function Crumbs({ ws, path }: { ws?: MyWorkspace; path: string }) {
 	const apps = useQuery({ ...projectsQuery(ws?.id ?? ''), enabled: !!ws })
@@ -257,7 +258,11 @@ function Crumbs({ ws, path }: { ws?: MyWorkspace; path: string }) {
 		area === 'apps' && id && id !== 'new'
 			? [
 					{ label: 'Apps', href: `${base}/apps` },
-					{ label: apps.data ? (apps.data.find((p) => (p.slug ?? p.id) === id)?.name ?? 'Not found') : '' },
+					{
+						label: apps.data
+							? (apps.data.find((p) => p.slug === id || p.id === id)?.name ?? 'Not found')
+							: '',
+					},
 				]
 			: area === 'servers' && id
 				? [{ label: 'Servers', href: `${base}/servers` }, { label: id }]

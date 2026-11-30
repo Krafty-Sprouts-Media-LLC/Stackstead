@@ -54,6 +54,29 @@ func (r *Reconciler) died(c proto.ContainerState, at time.Time, stopped bool) {
 	}
 }
 
+// stopOnPurpose stops a copy Stackstead itself means to stop (a deploy's
+// clean-up or switch, a restore). The copy is marked first, so that if it is
+// found stopped before it is removed, it is not counted as a crash (#1052).
+func (r *Reconciler) stopOnPurpose(ctx context.Context, name string, grace time.Duration) error {
+	r.mu.Lock()
+	if r.ownStops == nil {
+		r.ownStops = map[string]bool{}
+	}
+	r.ownStops[name] = true
+	r.mu.Unlock()
+	return r.Driver.Stop(ctx, name, grace)
+}
+
+// takeOwnStop says whether Stackstead stopped the copy on purpose, and
+// forgets the mark.
+func (r *Reconciler) takeOwnStop(name string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ok := r.ownStops[name]
+	delete(r.ownStops, name)
+	return ok
+}
+
 // noteRestarts records a death for each restart Docker made since the last
 // look at a running copy. The first look only sets the baseline.
 func (r *Reconciler) noteRestarts(cs []proto.ContainerState, at time.Time) {

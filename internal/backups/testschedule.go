@@ -468,14 +468,21 @@ func (s *Scheduler) notifyTest(ctx context.Context, ws, svc uuid.UUID, name stri
 	}
 }
 
-// checkNonePassed raises restore-test-none for each backed-up part with no
-// passed test in 35 days, while its workspace's tests are on; clears otherwise.
+// checkNonePassed raises restore-test-none for each part whose data is backed
+// up and has had no passed test for 35 days, while its workspace's tests are
+// on; clears otherwise. A part that keeps no data (an app with no volumes)
+// has nothing to test, and a part younger than the period has nothing
+// overdue: the 35 days count from its first backup, or from when it was made
+// while it has none (#1052).
 func (s *Scheduler) checkNonePassed(ctx context.Context, now time.Time) error {
 	if s.d.Notify == nil {
 		return nil
 	}
 	rows, err := s.d.Pool.Query(ctx, `
-		select s.id, s.workspace_id, s.name, w.restore_tests,
+		select s.id, s.workspace_id, s.name, s.kind, coalesce(jsonb_array_length(s.settings->'volumes'), 0), b.parts,
+			s.created_at,
+			(select min(coalesce(r.finished_at, r.queued_at)) from backup_runs r
+				where r.service_id = s.id and r.status = 'succeeded') as first_backup,
 			(select max(t.ended_at) from restore_tests t
 				where t.service_id = s.id and t.state = 'passed') as last_pass
 		from service_backup b
@@ -486,21 +493,48 @@ func (s *Scheduler) checkNonePassed(ctx context.Context, now time.Time) error {
 		return err
 	}
 	defer rows.Close()
-	cutoff := now.AddDate(0, 0, -nonePassDays)
 	for rows.Next() {
 		var svc, ws uuid.UUID
-		var name, setting string
-		var lastPass *time.Time
-		if err := rows.Scan(&svc, &ws, &name, &setting, &lastPass); err != nil {
+		var name, kind string
+		var volumes int
+		var parts []string
+		var made time.Time
+		var firstBackup, lastPass *time.Time
+		if err := rows.Scan(&svc, &ws, &name, &kind, &volumes, &parts, &made, &firstBackup, &lastPass); err != nil {
 			return err
 		}
-		if lastPass == nil || lastPass.Before(cutoff) {
+		a := attached{service: svc, name: name, kind: kind, volumes: volumes, parts: parts}
+		if noneOverdue(now, a, made, firstBackup, lastPass) {
 			s.d.Notify.TestNone(ctx, ws, svc, name)
 		} else {
 			s.d.Notify.TestNoneClear(ctx, ws, svc)
 		}
 	}
 	return rows.Err()
+}
+
+// noneOverdue says whether a part has gone nonePassDays without a passed
+// restore test. Only a part with data backed up can be tested, and the days
+// count from its first backup, or from when it was made while it has none.
+func noneOverdue(now time.Time, a attached, made time.Time, firstBackup, lastPass *time.Time) bool {
+	testable := false
+	for _, p := range a.wanted() {
+		if p == PartDatabase || p == PartVolumes {
+			testable = true
+		}
+	}
+	if !testable {
+		return false
+	}
+	cutoff := now.AddDate(0, 0, -nonePassDays)
+	since := made
+	if firstBackup != nil {
+		since = *firstBackup
+	}
+	if since.After(cutoff) {
+		return false
+	}
+	return lastPass == nil || lastPass.Before(cutoff)
 }
 
 // registerTestActions adds backups.tests.set.

@@ -335,3 +335,17 @@ describe('an app in the sidebar', () => {
 		expect(within(tabs).queryByRole('link', { name: 'Backups' })).not.toBeInTheDocument()
 	})
 })
+
+describe('the crumbs of an app opened by its id (#1052)', () => {
+	it('name the app, not "Not found", when the address carries the id and the app has a slug', async () => {
+		api('owner', {
+			[`GET ${W}/projects`]: {
+				body: { projects: projects().map((p) => ({ ...p, slug: 'customer-portal' })) },
+			},
+		})
+		renderAt('/w1/apps/p1')
+		const crumbs = await screen.findByRole('navigation', { name: 'You are here' })
+		expect(await within(crumbs).findByText('Customer Portal')).toBeInTheDocument()
+		expect(within(crumbs).queryByText('Not found')).not.toBeInTheDocument()
+	})
+})

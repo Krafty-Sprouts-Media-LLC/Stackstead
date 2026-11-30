@@ -2,7 +2,7 @@
 // tabOverview, app.css .side-col .blk): the side column's Address, Code,
 // Server, Backups, Variables and Stackstead way, one under the other with a
 // line between; the quiet "Sizes and copies" link; Deploys in the main
-// column; and Visitors, which says the server keeps no counts yet.
+// column. Visitors is left out until the server keeps counts (no Coming soon, #1052).
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ArrowRightIcon, GitBranchIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -326,19 +326,6 @@ export function DeploysBlock({
 					))}
 				</ul>
 			)}
-		</Section>
-	)
-}
-
-/** Visitors: the server does not keep visitor counts yet, so the section says so. */
-export function VisitorsBlock() {
-	return (
-		<Section
-			title="Visitors"
-			className="mt-11"
-			badge={<span className="text-tag text-ink-3">Coming soon</span>}
-		>
-			<p className="text-ink-3">Visitor counts and their chart need data the server does not keep yet.</p>
 		</Section>
 	)
 }
