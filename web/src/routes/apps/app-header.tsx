@@ -11,7 +11,18 @@ import { cn } from '@/lib/utils'
 import { atLeast } from '@/workspace'
 
 /** The app's tile: its initials on its hue. */
-export function AppTile({ name, large, small }: { name: string; large?: boolean; small?: boolean }) {
+export function AppTile({
+	name,
+	large,
+	small,
+	tiny,
+}: {
+	name: string
+	large?: boolean
+	small?: boolean
+	/** The sidebar's size (V7 side7.js): 20px. */
+	tiny?: boolean
+}) {
 	// Two words give their first letters (Biri Bo: BB); one word its first two (Teme: Te), as v6's tiles.
 	const words = name.split(/[\s_-]+/).filter(Boolean)
 	const initials =
@@ -29,9 +40,11 @@ export function AppTile({ name, large, small }: { name: string; large?: boolean;
 				'hue-tile grid shrink-0 place-items-center font-semibold tracking-tight',
 				large
 					? 'size-11.5 rounded-xl text-head'
-					: small
-						? 'size-6.5 rounded-lg text-xs'
-						: 'size-8.5 rounded-lg text-more',
+					: tiny
+						? 'size-5 rounded-md text-tag'
+						: small
+							? 'size-6.5 rounded-lg text-xs'
+							: 'size-8.5 rounded-lg text-more',
 			)}
 			style={hueStyle(appHue(name))}
 			aria-hidden="true"
@@ -41,7 +54,12 @@ export function AppTile({ name, large, small }: { name: string; large?: boolean;
 	)
 }
 
-/** The app's tabs (redesign/v6 apps.js APP_TABS), each at the app's own address. */
+/**
+ * The app's tabs, each at the app's own address. V7 (redesign/v7, approved 2026-11-30): no
+ * Environments tab (the copy menu beside the app's name holds the copies) and no Stackstead
+ * way tab (Overview's last fact opens it); their pages keep their addresses. Domains is
+ * named Addresses, at its old address.
+ */
 export function AppTabs({
 	ws,
 	app,
@@ -68,12 +86,11 @@ export function AppTabs({
 	const all: [id: string, name: string, may: boolean][] = [
 		['overview', 'Overview', true],
 		['deployments', 'Deployments', true],
-		['environments', 'Environments', true],
 		['metrics', 'Metrics', true],
 		['logs', 'Logs', dev],
 		['terminal', 'Terminal', dev],
 		['variables', 'Variables', dev],
-		['domains', 'Domains', dev],
+		['domains', 'Addresses', dev],
 		['settings', 'Settings', dev],
 	]
 	const tabs = all.filter(([, , may]) => may)

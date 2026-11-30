@@ -1,0 +1,75 @@
+// V7's lined-up table (redesign/v7 app.css .tb7): a quiet header row on the
+// sidebar's colour, then rows split by a hairline, every row laid out on the
+// same column template as the header, so the columns line up however long a
+// cell is. One rounded outline around it all; a row lights on hover. Each
+// column says its width in the template (`w`, for example "minmax(0, 2fr)").
+import type { ReactNode } from 'react'
+import { cn } from '@/lib/utils'
+
+/** One column: its header, its width in the grid, and its cell. */
+export interface LinedCol<T> {
+	id: string
+	h: ReactNode
+	/** A grid track: "minmax(0, 2fr)", "120px", "auto". */
+	w: string
+	cell: (row: T) => ReactNode
+	className?: string
+}
+
+/** The table. An empty one says what is missing instead. */
+export function LinedTable<T>({
+	label,
+	cols,
+	rows,
+	rowKey,
+	empty,
+	className,
+}: {
+	label: string
+	cols: LinedCol<T>[]
+	rows: T[]
+	rowKey: (row: T) => string
+	empty: ReactNode
+	className?: string
+}) {
+	if (rows.length === 0) return <p className="py-9 text-center text-ink-3">{empty}</p>
+	const gridTemplateColumns = cols.map((c) => c.w).join(' ')
+	const line = 'grid items-center gap-4 px-4.5'
+	return (
+		// A real table laid out as a grid: every row uses the header's column template.
+		<div className={cn('overflow-x-auto rounded-2xl ring-1 ring-line ring-inset', className)}>
+			<table aria-label={label} className="block w-full">
+				<thead className="block">
+					<tr
+						style={{ gridTemplateColumns }}
+						className={cn(line, 'h-9.5 border-b border-line bg-side text-xs font-medium text-ink-3')}
+					>
+						{cols.map((c) => (
+							<th key={c.id} scope="col" className={cn('min-w-0 text-left font-medium', c.className)}>
+								{c.h}
+							</th>
+						))}
+					</tr>
+				</thead>
+				<tbody className="block">
+					{rows.map((r) => (
+						<tr
+							key={rowKey(r)}
+							style={{ gridTemplateColumns }}
+							className={cn(
+								line,
+								'min-h-13.5 border-t border-line py-2.25 text-more text-ink-2 transition-colors first:border-t-0 hover:bg-side',
+							)}
+						>
+							{cols.map((c) => (
+								<td key={c.id} className={cn('min-w-0', c.className)}>
+									{c.cell(r)}
+								</td>
+							))}
+						</tr>
+					))}
+				</tbody>
+			</table>
+		</div>
+	)
+}

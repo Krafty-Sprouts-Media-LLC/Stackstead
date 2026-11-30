@@ -174,10 +174,11 @@ function AppSectionView({
 	const here = current && p.environments.length > 1 ? `${base}?env=${encodeURIComponent(current.name)}` : base
 
 	return (
-		<div className="mx-auto max-w-270 py-3">
+		// The app's header spans V7's page width; a tab keeps v6's width until its V7 page is built.
+		<div className="py-3">
 			<AppTop p={p} env={env} tab={section} deployOpen={deployingApp} onDeployOpen={setDeployingApp} />
 
-			<div className="mt-7">
+			<div className="mt-7 max-w-270">
 				{section === 'deployments' && (
 					<div className="grid grid-cols-1 gap-10">
 						<AppDeployments
