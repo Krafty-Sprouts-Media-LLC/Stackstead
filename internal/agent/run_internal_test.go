@@ -72,7 +72,10 @@ func TestKeepAlive_NoticesAControlServerThatStopsAnswering(t *testing.T) {
 	go func() { _, _, _ = ws.Read(ctx) }() // the helper's read loop
 	dead := keepAlive(ctx, ws, 50*time.Millisecond, 100*time.Millisecond)
 	select {
-	case <-dead:
+	case err := <-dead:
+		if err == nil {
+			t.Fatal("reported without a reason")
+		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("a control server that answers no ping was not noticed")
 	}

@@ -14,7 +14,7 @@ func closed(c net.Conn) bool {
 	_ = c.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
 	_, err := c.Read(make([]byte, 1))
 	ne, timeout := err.(net.Error)
-	return err != nil && !(timeout && ne.Timeout())
+	return err != nil && (!timeout || !ne.Timeout())
 }
 
 func TestLimitListener_CapsConnectionsPerAddressAndInAll(t *testing.T) {
