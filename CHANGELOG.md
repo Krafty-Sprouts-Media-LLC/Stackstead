@@ -7,6 +7,37 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.5.4] - 2026-11-30
+
+Settings with a place for everything, and safer deletes. Update with the **Update** button; helpers update themselves. Nothing to do by hand.
+
+### Changed
+- **An app's Settings has the part picker** ([#1025](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1025)), the same as Variables, Deployments and Logs. **The app** holds what the whole app shares (General, Code & build, Deploy behaviour, Backups, Notifications, Its parts and one Delete). Each part holds only its own settings. Search and "Only what I changed" look at every part at once, and a part's change says its part's name. Nothing is "Coming soon" any more.
+- **The Stackstead way is a card on Overview, not a tab** ([#1033](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1033)). The card shows what is next, and its old address still opens the page.
+- **Where backups are kept** lists each storage as a row that fits the side panel ([#1036](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1036)).
+
+### Fixed
+- **A part that keeps data is deleted only with its app** ([#1030](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1030)). This covers a database, a part with volumes, and a part whose data has backups, from the dashboard and the API. Deleting one on its own would also remove its backups from Stackstead.
+- **A part built from other code keeps its own Code & build** ([#1030](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1030)), and an alert's link to it opens that part.
+- **An app whose first deploy failed says "First deploy failed"** in red, not "Not deployed yet" ([#1026](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1026), [#1032](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1032)).
+- **One Delete in an app's Danger zone**, whatever its parts are called ([#1018](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1018)).
+- **Add an app** ([#1014](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1014)):
+  - A data store behind nginx stays private.
+  - The address goes to the part that gets visitors.
+  - It prefers a server that can build.
+- **Builds off** ([#1014](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1014)): an unreadable setting counts as off, so nothing is built on a server meant not to build.
+- **Versions show short everywhere**, and an image deploy is named by its tag ([#1014](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1014)).
+- **A database's unsent changes are tracked more safely** ([#1002](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1002), [#1024](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1024)):
+  - A gap is always recorded on the right history, even when two happen at the same moment or the helper restarts.
+  - An old timeline gets its full grace again after being listed again.
+  - The helper's record no longer grows forever.
+- **Storage:** a bucket rule check that cannot read the rules says why. For Cloudflare R2 it says where to look, and an empty region now signs as `auto` ([#1036](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1036)).
+- **Stopped copies:** one crashing part can no longer hide the others' last lines, and a copy dropped for unreadable secrets is logged ([#1026](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1026), [#1032](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1032)).
+
+### Known issues
+- **Deleting a whole app still removes its backups from Stackstead.** The files stay in your bucket. Keeping them restorable for 30 days, with the choice in the delete dialog, is [#1031](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1031).
+- A database's Memory & CPU, Stop and Protect are not in its settings yet ([#1034](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1034)).
+
 ## [1.5.3] - 2026-11-29
 
 Your data first: backups that restore, changes that are never lost, and a control server you can rebuild. Update with the **Update** button; helpers update themselves. Nothing to do by hand.
