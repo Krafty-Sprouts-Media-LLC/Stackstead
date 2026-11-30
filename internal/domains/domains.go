@@ -369,6 +369,19 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			if p := strings.Trim(in.PathPrefix, "/"); p != "" {
 				prefix = "/" + p
 			}
+			// The domain is saved first: a host another service already has is
+			// refused before Cloudflare is touched, so a failed add never moves
+			// a live record (#1082). Its insert also waits for a concurrent add
+			// of the same host, so only one of them reaches Cloudflare.
+			id := uuid.Must(uuid.NewV7())
+			_, err = tx.Exec(ctx, `insert into domains (id, workspace_id, service_id, host, force_https, www_redirect, basic_auth_user, basic_auth_hash, path_prefix)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, id, c.WorkspaceID, s.ID, host, force, in.WWWRedirect, user, hash, prefix)
+			if err != nil {
+				if strings.Contains(err.Error(), "domains_host") {
+					return actions.Result{}, actions.Invalid(host + " is already in use. A domain can belong to one service.")
+				}
+				return actions.Result{}, err
+			}
 			// With a connected Cloudflare zone, the record is made or fixed now,
 			// so a problem is said at once, and the certificate comes through DNS.
 			note := " Its HTTPS certificate is requested when it points to the server."
@@ -394,15 +407,6 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 						note = " Its DNS record was " + what + " in Cloudflare, and its certificate comes through DNS."
 					}
 				}
-			}
-			id := uuid.Must(uuid.NewV7())
-			_, err = tx.Exec(ctx, `insert into domains (id, workspace_id, service_id, host, force_https, www_redirect, basic_auth_user, basic_auth_hash, path_prefix)
-				values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, id, c.WorkspaceID, s.ID, host, force, in.WWWRedirect, user, hash, prefix)
-			if err != nil {
-				if strings.Contains(err.Error(), "domains_host") {
-					return actions.Result{}, actions.Invalid(host + " is already in use. A domain can belong to one service.")
-				}
-				return actions.Result{}, err
 			}
 			_, _, server := where(ctx, tx, s)
 			return actions.Result{
