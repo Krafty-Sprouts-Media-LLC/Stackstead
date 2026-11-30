@@ -248,10 +248,12 @@ func (w *Watcher) CheckGroup(ctx context.Context, groupID uuid.UUID) {
 			log(deploys.OutcomeFailed, "registry asked us to slow down; next check at "+at.Format("15:04"), nil)
 			return
 		}
-		msg := err.Error()
 		var p *Problem
+		msg := "Stackstead could not read " + ServerOf(g.ImageRepo) + ". The control server's log has the detail."
 		if errors.As(err, &p) {
 			msg = p.Message
+		} else if w.Logf != nil {
+			w.Logf("registry watch: %s: %v", g.ImageRepo, err)
 		}
 		log(deploys.OutcomeFailed, "registry check failed: "+msg, nil)
 	}

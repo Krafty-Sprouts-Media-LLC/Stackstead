@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -298,5 +300,76 @@ func TestWatch_SlowRegistryDoesNotHoldUpOtherGroups(t *testing.T) {
 			t.Fatal("the slow registry's check never ended")
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// Watching a group whose repository is a private address logs the plain
+// refusal, nothing connects to the port, and a login does not change that
+// (issue 93).
+func TestWatch_PrivateRepositoryRefusedInTheTriggerLog(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	hit := make(chan struct{}, 1)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			hit <- struct{}{}
+			_ = c.Close()
+		}
+	}()
+	env := uuid.Nil
+	if err := f.pool.QueryRow(ctx, `select environment_id from deploy_groups where id = $1`, f.group).Scan(&env); err != nil {
+		t.Fatal(err)
+	}
+	g := f.must(t, admin, "group.create", map[string]any{"environmentId": env, "name": "local", "imageRepo": ln.Addr().String() + "/x"})["id"].(uuid.UUID)
+	f.must(t, admin, "group.set_watch", map[string]any{"groupId": g, "pattern": "latest"})
+	w := f.watcher()
+	w.Client = registry.Client{Insecure: true} // production setting: private refused
+	w.CheckGroup(ctx, g)
+	list, _ := deploys.Triggers(ctx, f.pool, f.ws, &g, nil, 1)
+	if len(list) == 0 || list[0].Outcome != deploys.OutcomeFailed ||
+		list[0].Reason != "registry check failed: Stackstead does not read registries on private network addresses." {
+		t.Fatalf("trigger = %+v", list)
+	}
+	select {
+	case <-hit:
+		t.Fatal("a connection reached the private address")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// An error nobody classified goes to the server log in full and to the
+// trigger log as one plain sentence, so a registry's raw answer (or an
+// internal address) is not shown to tenants (issue 93).
+func TestWatch_UnclassifiedErrorIsGenericInTheTriggerLog(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	odd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "internal detail 10.1.2.3 secret-ish", http.StatusInternalServerError)
+	}))
+	defer odd.Close()
+	env := uuid.Nil
+	_ = f.pool.QueryRow(ctx, `select environment_id from deploy_groups where id = $1`, f.group).Scan(&env)
+	host := strings.TrimPrefix(odd.URL, "http://")
+	g := f.must(t, admin, "group.create", map[string]any{"environmentId": env, "name": "odd", "imageRepo": host + "/x"})["id"].(uuid.UUID)
+	f.must(t, admin, "group.set_watch", map[string]any{"groupId": g, "pattern": "latest"})
+	var logged string
+	w := f.watcher()
+	w.Logf = func(format string, a ...any) { logged += fmt.Sprintf(format, a...) }
+	w.CheckGroup(ctx, g)
+	list, _ := deploys.Triggers(ctx, f.pool, f.ws, &g, nil, 1)
+	if len(list) == 0 || strings.Contains(list[0].Reason, "internal detail") || !strings.Contains(list[0].Reason, "could not read") {
+		t.Fatalf("trigger = %+v", list)
+	}
+	if !strings.Contains(logged, "internal detail") {
+		t.Fatalf("server log = %q, want the detail", logged)
 	}
 }
