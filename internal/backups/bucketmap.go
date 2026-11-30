@@ -39,6 +39,7 @@ type MapPart struct {
 	Name        string    `json:"name"`
 	Kind        string    `json:"kind"`
 	Engine      string    `json:"engine,omitempty"`
+	Version     string    `json:"version,omitempty"`
 	Parts       []string  `json:"parts"`
 	// ResticHost is the host every restore point of the service carries in
 	// restic (its id); each also has the tag part:<part>.
@@ -90,6 +91,27 @@ func keepRemoved(ctx context.Context, q db.Querier, ws, storage uuid.UUID, parts
 		if json.Unmarshal(g.entry, &p) != nil {
 			continue
 		}
+		// Its change history ends when it goes and is deleted a week later:
+		// name only what is still there, never what it saved while it lived.
+		p.WAL = nil
+		gr, err := q.Query(ctx, `select id, prefix, timeline, started_at, ended_at from pitr_generations
+			where service_id = $1 and storage_id = $2 and removed_at is null order by started_at, id`, g.id, storage)
+		if err != nil {
+			return nil, err
+		}
+		for gr.Next() {
+			var m MapGen
+			if err := gr.Scan(&m.ID, &m.Prefix, &m.Timeline, &m.StartedAt, &m.EndedAt); err != nil {
+				gr.Close()
+				return nil, err
+			}
+			m.StartedAt = m.StartedAt.UTC()
+			p.WAL = append(p.WAL, m)
+		}
+		gr.Close()
+		if err := gr.Err(); err != nil {
+			return nil, err
+		}
 		at := now.UTC()
 		if g.removed != nil {
 			at = g.removed.UTC()
@@ -128,7 +150,7 @@ type mapContents struct {
 // whose policy writes there, and those with restore points there from
 // before. A database's WAL generations there come with it.
 func mapParts(ctx context.Context, q db.Querier, ws, storage uuid.UUID) ([]MapPart, error) {
-	rows, err := q.Query(ctx, `select s.id, p.name, e.name, s.name, s.kind, coalesce(s.settings->'database'->>'engine', ''),
+	rows, err := q.Query(ctx, `select s.id, p.name, e.name, s.name, s.kind, coalesce(s.settings->'database'->>'engine', ''), coalesce(s.settings->'database'->>'version', ''),
 			coalesce((select array_agg(distinct r.part order by r.part) from backup_runs r
 				where r.service_id = s.id and r.storage_id = $2 and r.status = 'succeeded' and r.snapshot_id <> ''), '{}'),
 			coalesce(b.parts, '{}'),
@@ -149,7 +171,7 @@ func mapParts(ctx context.Context, q db.Querier, ws, storage uuid.UUID) ([]MapPa
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
 		var x row
-		err := r.Scan(&x.m.ServiceID, &x.m.App, &x.m.Environment, &x.m.Name, &x.m.Kind, &x.m.Engine, &x.stored, &x.attached, &x.writes)
+		err := r.Scan(&x.m.ServiceID, &x.m.App, &x.m.Environment, &x.m.Name, &x.m.Kind, &x.m.Engine, &x.m.Version, &x.stored, &x.attached, &x.writes)
 		return x, err
 	})
 	if err != nil {
@@ -359,11 +381,11 @@ func workspaceReadme(wsName string, ws uuid.UUID, st Storage, repo string, parts
 			switch part {
 			case PartDatabase:
 				if p.Engine == "redis" {
-					// Stackstead runs Redis with appendonly yes, which ignores a
+					// A Redis set to keep every write (aof, appendonly yes) ignores a
 					// lone dump.rdb: the data goes in as the base of its
 					// append-only file, as Stackstead's own restore does (#1142).
 					fmt.Fprintf(&b, "  restic dump %s database.rdb > dump.rdb\n", sel)
-					b.WriteString("  # Stackstead runs Redis with appendonly yes, which ignores dump.rdb alone:\n")
+					b.WriteString("  # Put both in: a Redis set to keep every write (aof) ignores dump.rdb alone:\n")
 					b.WriteString("  mkdir -p appendonlydir && cp dump.rdb appendonlydir/appendonly.aof.1.base.rdb\n")
 					b.WriteString("  : > appendonlydir/appendonly.aof.1.incr.aof\n")
 					b.WriteString("  printf 'file appendonly.aof.1.base.rdb seq 1 type b\\nfile appendonly.aof.1.incr.aof seq 1 type i\\n' > appendonlydir/appendonly.aof.manifest\n")
@@ -408,6 +430,10 @@ func walDatabaseReadme(wsName string, ws uuid.UUID, st Storage, p MapPart) strin
 	}
 	b.WriteString("\nTo restore by hand, install WAL-G for PostgreSQL (https://github.com/wal-g/wal-g)\n")
 	b.WriteString("and the same PostgreSQL major version, stop PostgreSQL, empty its data folder, then:\n\n")
+	// The official images keep data in a versioned folder from PostgreSQL 18
+	// on; a restore into the wrong one starts an empty database that looks
+	// restored (#1150). Stackstead's own restore uses $PGDATA too.
+	fmt.Fprintf(&b, "  PGDATA=%s   # PostgreSQL's data folder (its PGDATA)\n", pgDataFor(p.Version))
 	b.WriteString("  KEY='the backup key from the recovery kit'\n")
 	fmt.Fprintf(&b, "  export WALG_S3_PREFIX=s3://%s\n", path.Join(st.Bucket, strings.Trim(st.Prefix, "/"), last.Prefix))
 	fmt.Fprintf(&b, "  export AWS_ENDPOINT=%s AWS_REGION=%s AWS_S3_FORCE_PATH_STYLE=true\n", endpointOf(st), region)
@@ -419,14 +445,22 @@ func walDatabaseReadme(wsName string, ws uuid.UUID, st Storage, p MapPart) strin
 	b.WriteString("  # Pick the newest base backup taken before the second you go back to\n")
 	b.WriteString("  # (LATEST only for the newest second): an earlier second cannot be reached\n")
 	b.WriteString("  # from a later base.\n")
-	b.WriteString("  wal-g backup-fetch /var/lib/postgresql/data <its name from backup-list>\n")
-	b.WriteString("  echo \"restore_command = 'wal-g wal-fetch %f %p'\" >> /var/lib/postgresql/data/postgresql.auto.conf\n")
-	b.WriteString("  echo \"recovery_target_time = '2026-01-31 14:05:00+00'\" >> /var/lib/postgresql/data/postgresql.auto.conf   # leave out for the newest second\n")
-	b.WriteString("  echo \"recovery_target_action = 'promote'\" >> /var/lib/postgresql/data/postgresql.auto.conf\n")
-	b.WriteString("  touch /var/lib/postgresql/data/recovery.signal\n")
+	b.WriteString("  wal-g backup-fetch \"$PGDATA\" <its name from backup-list>\n")
+	b.WriteString("  echo \"restore_command = 'wal-g wal-fetch %f %p'\" >> \"$PGDATA/postgresql.auto.conf\"\n")
+	b.WriteString("  echo \"recovery_target_time = '2026-01-31 14:05:00+00'\" >> \"$PGDATA/postgresql.auto.conf\"   # leave out for the newest second\n")
+	b.WriteString("  echo \"recovery_target_action = 'promote'\" >> \"$PGDATA/postgresql.auto.conf\"\n")
+	b.WriteString("  touch \"$PGDATA/recovery.signal\"\n")
 	b.WriteString("  # then start PostgreSQL: it replays the changes up to that second and opens.\n\n")
 	b.WriteString("For an older generation, put its folder in WALG_S3_PREFIX instead.\n")
 	return b.String()
+}
+
+// pgDataFor is the data folder of the official PostgreSQL image of version v.
+func pgDataFor(v string) string {
+	if v >= "18" {
+		return "/var/lib/postgresql/" + v + "/docker"
+	}
+	return "/var/lib/postgresql/data"
 }
 
 // engineWord is how the map names an engine.
