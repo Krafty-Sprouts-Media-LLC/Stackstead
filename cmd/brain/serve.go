@@ -547,8 +547,15 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	if err != nil {
 		return fmt.Errorf("could not listen on %s for helpers: %w", cfg.HelperAddr, err)
 	}
+	// Limits on the helper port (#47): connections in all and per address,
+	// and how long a request may take to arrive or a kept-alive connection
+	// may sit idle. A helper's WebSocket is not affected once open (the
+	// server clears its deadlines when it takes the connection over), and
+	// downloads have no write limit, as a slow server must still update.
+	helperLn = fleet.LimitListener(helperLn, fleet.HelperConnsTotal, fleet.HelperConnsPerAddr)
 	helper := &http.Server{
 		Handler: helperMux, TLSConfig: helperTLS, ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute,
 		BaseContext: func(net.Listener) context.Context { return runCtx },
 	}
 

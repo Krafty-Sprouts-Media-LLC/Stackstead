@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -176,5 +177,35 @@ func TestJoin_UsesTheCurrentHelperAddress(t *testing.T) {
 	status, jr, msg := e.join(t, e.code(t, "edge-02"))
 	if status != 200 || jr.ConnectURL != "wss://panel.example.com:7443/connect" {
 		t.Fatalf("join = %d %s %+v", status, msg, jr)
+	}
+}
+
+// #47: join codes cannot be guessed at speed. After JoinAttempts failed
+// joins from one address, that address waits, even with a good code.
+func TestJoin_FailedAttemptsPerAddressAreLimited(t *testing.T) {
+	e := newJoinEnv(t)
+	for i := range fleet.JoinAttempts {
+		if status, _, _ := e.join(t, "WRONG-CODE-"+strconv.Itoa(i)); status != 422 {
+			t.Fatalf("attempt %d = %d, want 422", i+1, status)
+		}
+	}
+	code := e.code(t, "edge-01")
+	status, _, msg := e.join(t, code)
+	if status != http.StatusTooManyRequests || !strings.Contains(msg, "Wait") {
+		t.Fatalf("join after %d failures = %d %q, want 429", fleet.JoinAttempts, status, msg)
+	}
+}
+
+// A successful join clears the address's failures: adding many servers
+// from one network, with a typo now and then, keeps working.
+func TestJoin_SuccessClearsFailures(t *testing.T) {
+	e := newJoinEnv(t)
+	for round := range 3 {
+		for i := range fleet.JoinAttempts - 1 {
+			_, _, _ = e.join(t, "WRONG-"+strconv.Itoa(round)+"-"+strconv.Itoa(i))
+		}
+		if status, _, msg := e.join(t, e.code(t, "edge-"+strconv.Itoa(round))); status != 200 {
+			t.Fatalf("round %d: good join = %d %s", round, status, msg)
+		}
 	}
 }
