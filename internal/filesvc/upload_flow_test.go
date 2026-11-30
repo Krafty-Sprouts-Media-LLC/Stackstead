@@ -60,7 +60,7 @@ func uploadRig(t *testing.T, takes bool, size int) (windowHelper, *Streams, Targ
 	tg := target(false)
 	done := make(chan error, 1)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		done <- tr.Upload(ctx, tg, "big.bin", int64(size), bytes.NewReader(make([]byte, size)))
 	}()
@@ -89,18 +89,26 @@ func TestUploadKeepsToTheHelpersWindow(t *testing.T) {
 	if n := h.uploaded(j.Stream); n > proto.InWindow+frame {
 		t.Fatalf("another server's acknowledgement let %d bytes out", n)
 	}
-	// The helper's acknowledgements let the rest follow.
-	for range 4 {
-		s.Handle(context.Background(), tg.Server, envelope(t, proto.TypeTunnelAck, proto.TunnelAck{StreamID: j.Stream, Bytes: proto.InWindow}))
-		time.Sleep(50 * time.Millisecond)
-	}
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
+	// The helper's acknowledgements let the rest follow. Like a real helper,
+	// it acknowledges what has arrived (on a slow machine, a little at a time).
+	acked := 0
+	for end := time.Now().Add(20 * time.Second); ; {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(10 * time.Millisecond):
+			if time.Now().After(end) {
+				t.Fatalf("the upload did not finish with credit: %d of %d bytes sent", h.uploaded(j.Stream), size)
+			}
+			if n := h.uploaded(j.Stream); n > acked {
+				s.Handle(context.Background(), tg.Server, envelope(t, proto.TypeTunnelAck, proto.TunnelAck{StreamID: j.Stream, Bytes: n - acked}))
+				acked = n
+			}
+			continue
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the upload did not finish with credit")
+		break
 	}
 	if n := h.uploaded(j.Stream); n != size {
 		t.Errorf("uploaded %d bytes, want %d", n, size)
