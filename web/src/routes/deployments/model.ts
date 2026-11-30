@@ -56,6 +56,25 @@ export const stepsQuery = (ws: string, id: string, running: boolean) =>
 		refetchInterval: running ? 2000 : false,
 	})
 
+/**
+ * The step whose log a deploy shows: the last that failed; else, while steps
+ * run, a part's own step (its stage's has no log) and of those the one that
+ * started first, so the log stays put while parts run side by side instead of
+ * jumping to the newest; else the last waiting one; else the last.
+ */
+export function logFocus(steps: Step[]): Step | undefined {
+	const failed = steps.filter((s) => s.state === 'failed').at(-1)
+	if (failed) return failed
+	const running = steps.filter((s) => s.state === 'running')
+	const parts = running.filter((s) => s.key.includes(':'))
+	const pool = parts.length ? parts : running
+	if (pool.length) {
+		const at = (s: Step) => (s.runAt ? Date.parse(s.runAt) : Number.POSITIVE_INFINITY)
+		return pool.reduce((a, b) => (at(b) < at(a) ? b : a))
+	}
+	return steps.filter((s) => s.state === 'waiting').at(-1) ?? steps.at(-1)
+}
+
 /** A step's log as text. */
 export async function stepLog(ws: string, id: string, key: string): Promise<string> {
 	const res = await fetch(`${base(ws)}/${id}/steps/${encodeURI(key)}/log`, {
