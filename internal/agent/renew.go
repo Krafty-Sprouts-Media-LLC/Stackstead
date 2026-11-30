@@ -104,5 +104,17 @@ func saveRenewal(dir string, key *ecdsa.PrivateKey, certPEM string, now time.Tim
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return writeSynced(filepath.Join(dir, pairFile), b.Bytes(), 0o600)
+	if err := writeSynced(filepath.Join(dir, pairFile), b.Bytes(), 0o600); err != nil {
+		return err
+	}
+	// The joined pair is replaced too, key first: once the helper connects
+	// with the new certificate the old one is refused for good, so a helper
+	// that falls back to these files (agent.pem damaged, an older helper
+	// version brought back, an older backup of the folder) must find the new
+	// pair there, not one the control server no longer accepts (#1067 review).
+	// agent.pem, already whole, is what loads in between.
+	if err := writeSynced(filepath.Join(dir, keyFile), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
+		return err
+	}
+	return writeSynced(filepath.Join(dir, certFile), pem.EncodeToMemory(block), 0o644)
 }

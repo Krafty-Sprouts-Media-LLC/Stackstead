@@ -100,8 +100,14 @@ func TestRenewalSavedAndPreferred(t *testing.T) {
 	if l := leafOf(t, pair); !l.NotAfter.Equal(until.Truncate(time.Second)) && l.NotAfter.Sub(until).Abs() > time.Second {
 		t.Fatalf("the helper uses a certificate ending %s, want the renewed one (%s)", l.NotAfter, until)
 	}
-	if _, err := tls.LoadX509KeyPair(filepath.Join(dir, certFile), filepath.Join(dir, keyFile)); err != nil {
+	// The joined pair is the renewed one too (#1067 review): a helper that
+	// falls back to it is never refused.
+	joined, err := tls.LoadX509KeyPair(filepath.Join(dir, certFile), filepath.Join(dir, keyFile))
+	if err != nil {
 		t.Fatalf("the joined pair was damaged: %v", err)
+	}
+	if !leafOf(t, joined).Equal(leafOf(t, pair)) {
+		t.Fatal("the joined pair still holds the old certificate, which the control server refuses once the new one is used")
 	}
 	if _, err := clientTLS(dir, "control.example"); err != nil {
 		t.Fatalf("the helper can no longer connect: %v", err)

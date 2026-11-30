@@ -719,3 +719,31 @@ func TestRenew_RemovedServerGetsNone(t *testing.T) {
 		t.Fatalf("a removed server was given a certificate: %+v", rn)
 	}
 }
+
+// #1067 review: a certificate far from its end is not renewed, so a stolen
+// key cannot mint itself a fresh 90 days.
+func TestRenew_NotDueIsRefused(t *testing.T) {
+	e := newHubEnv(t)
+	id := uuid.Must(uuid.NewV7())
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, _ := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, key)
+	certPEM, serial, err := e.ca.SignHelperCSR(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}), id, fleet.HelperCertTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(context.Background(), `insert into servers (id, workspace_id, name, cert_serial) values ($1, $2, 'edge-01', $3)`, id, e.ws, serial); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := pem.Decode(certPEM)
+	c := e.dial(t, tls.Certificate{Certificate: [][]byte{b.Bytes}, PrivateKey: key})
+	send(t, c, proto.TypeHello, proto.Hello{Hostname: "edge-01"})
+	_ = recv(t, c)
+	if rn, cert := renewOver(t, c); rn.Error == "" || len(cert.Certificate) != 0 {
+		t.Fatalf("a certificate 90 days from its end was renewed: %+v", rn)
+	}
+	var now string
+	_ = e.pool.QueryRow(context.Background(), `select cert_serial from servers where id = $1`, id).Scan(&now)
+	if now != serial {
+		t.Fatal("a refused renewal changed the server's certificate")
+	}
+}

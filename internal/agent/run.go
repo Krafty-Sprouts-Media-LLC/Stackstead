@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -372,6 +373,11 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 	var renewMu sync.Mutex
 	var renewKey *ecdsa.PrivateKey
 	if len(tlsCfg.Certificates) > 0 && dueForRenewal(tlsCfg.Certificates[0], time.Now()) {
+		// Said on each try, so a control server too old to renew leaves a trace
+		// in the helper's log long before the certificate ends.
+		if l, err := x509.ParseCertificate(tlsCfg.Certificates[0].Certificate[0]); err == nil {
+			logf("This helper's certificate ends %s; asking the control server for a new one.", l.NotAfter.Format("2006-01-02"))
+		}
 		key, rq, err := newRenewal()
 		if err == nil {
 			err = send(proto.TypeRenew, rq)

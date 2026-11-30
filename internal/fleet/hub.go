@@ -438,6 +438,12 @@ func (h *Hub) renew(ctx context.Context, id uuid.UUID, leaf *x509.Certificate, r
 	if leaf == nil || h.d.CA == nil {
 		return proto.Renewed{Error: "this connection cannot renew its certificate"}
 	}
+	// Only a certificate close to its end is renewed, as the helper asks: a
+	// stolen key cannot mint itself a fresh 90 days the day it is taken
+	// (#1067 review). A day's slack covers a helper clock a little ahead.
+	if left := leaf.NotAfter.Sub(h.d.Now()); left > proto.RenewBefore+24*time.Hour {
+		return proto.Renewed{Error: "this certificate is not due for renewal yet"}
+	}
 	certPEM, serial, err := h.d.CA.SignHelperCSR([]byte(rq.CSRPEM), id, HelperCertTTL)
 	if err != nil {
 		return proto.Renewed{Error: "the certificate request is not valid"}
