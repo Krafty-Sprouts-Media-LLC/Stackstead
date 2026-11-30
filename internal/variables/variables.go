@@ -247,7 +247,29 @@ func MaskValues(values []string, text string) string {
 			text = strings.ReplaceAll(text, v, MaskWith)
 		}
 	}
-	return text
+	if !strings.Contains(text, proto.LineCutMark) {
+		return text
+	}
+	// A line cut short can end inside a secret, keeping its start (the first
+	// words of a passphrase survive the cut): the end of a cut line that
+	// starts a secret is hidden too (#1126). A line not cut is left alone.
+	lines := strings.Split(text, "\n")
+	for i, ln := range lines {
+		body, ok := strings.CutSuffix(ln, proto.LineCutMark)
+		if !ok {
+			continue
+		}
+		for _, v := range vs {
+			for k := min(len(v)-1, len(body)); k >= 4; k-- {
+				if strings.HasSuffix(body, v[:k]) {
+					body = body[:len(body)-k] + MaskWith
+					break
+				}
+			}
+		}
+		lines[i] = body + proto.LineCutMark
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Scope says which parts of an environment a variable reaches. A variable

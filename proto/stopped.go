@@ -30,7 +30,9 @@ func CutStoppedLines(lines []LogLine) []LogLine {
 	for i := len(lines) - 1; i >= 0 && len(out) < StoppedCopyMaxLines; i-- {
 		l := lines[i]
 		if len(l.Text) > StoppedCopyMaxLine {
-			l.Text = cutUTF8(l.Text, StoppedCopyMaxLine)
+			// Marked like a live line, the word it falls in dropped, so the
+			// control server can tell where it was cut (#1126).
+			l.Text = MarkCut(l.Text[:StoppedCopyMaxLine-len(LineCutMark)+1])
 		}
 		if total+len(l.Text) > StoppedCopyMaxBytes {
 			break
