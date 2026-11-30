@@ -254,12 +254,7 @@ func MaskValues(values []string, text string) string {
 			if !ok {
 				continue
 			}
-			for _, v := range vs {
-				if len(v) >= 4 {
-					body = maskCutStart(body, v)
-				}
-			}
-			lines[i] = body + proto.LineCutMark
+			lines[i] = maskCutLine(body, vs) + proto.LineCutMark
 		}
 		text = strings.Join(lines, "\n")
 	}
@@ -271,20 +266,61 @@ func MaskValues(values []string, text string) string {
 	return text
 }
 
-// maskCutStart hides the end of body when it is the start of secret v: the
-// longest such end, of 4 bytes or more, or a shorter one that begins a word
-// (a passphrase's short first word). Positions are tried from the longest
-// end down, each only where body has v's first byte.
-func maskCutStart(body, v string) string {
+// maskCutLine hides, on a cut line's text, every whole secret and the end
+// that starts one, found on the original text and hidden in one pass, so
+// neither can cut into the other and leave part of a secret showing (#1154).
+func maskCutLine(body string, vs []string) string {
+	type span struct{ a, b int }
+	var spans []span
+	for _, v := range vs {
+		if len(v) < 4 {
+			continue
+		}
+		for off := 0; off < len(body); {
+			j := strings.Index(body[off:], v)
+			if j < 0 {
+				break
+			}
+			spans = append(spans, span{off + j, off + j + len(v)})
+			off += j + 1
+		}
+		if i := cutStart(body, v); i >= 0 {
+			spans = append(spans, span{i, len(body)})
+		}
+	}
+	if len(spans) == 0 {
+		return body
+	}
+	slices.SortFunc(spans, func(x, y span) int { return cmp.Compare(x.a, y.a) })
+	var b strings.Builder
+	at := 0
+	for i := 0; i < len(spans); {
+		a, end := spans[i].a, spans[i].b
+		for i++; i < len(spans) && spans[i].a <= end; i++ {
+			end = max(end, spans[i].b)
+		}
+		b.WriteString(body[at:a])
+		b.WriteString(MaskWith)
+		at = end
+	}
+	b.WriteString(body[at:])
+	return b.String()
+}
+
+// cutStart is where the end of body that is the start of secret v begins:
+// the longest such end, of 4 bytes or more, or a shorter one that begins a
+// word (a passphrase's short first word); -1 when none. Positions are tried
+// from the longest end down, each only where body has v's first byte.
+func cutStart(body, v string) int {
 	for i := max(0, len(body)-(len(v)-1)); i < len(body); i++ {
 		if body[i] != v[0] || !strings.HasPrefix(v, body[i:]) {
 			continue
 		}
 		if len(body)-i >= 4 || i == 0 || !isWordByte(body[i-1]) {
-			return body[:i] + MaskWith
+			return i
 		}
 	}
-	return body
+	return -1
 }
 
 func isWordByte(b byte) bool {

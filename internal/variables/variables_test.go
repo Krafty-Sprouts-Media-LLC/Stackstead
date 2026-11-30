@@ -517,3 +517,13 @@ func TestMask_CutLineEdgeCases(t *testing.T) {
 		t.Fatalf("masking 200 cut lines with a 200 KB secret took %v", d)
 	}
 }
+
+// #1154 security review: hiding a cut line's end must never cut into a whole
+// copy of the secret earlier in the line and leave part of it showing.
+func TestMask_CutStartNeverBreaksAWholeSecret(t *testing.T) {
+	s := "aaaa1aaaa"
+	got := variables.MaskValues([]string{s}, "z"+s+proto.LineCutMark)
+	if strings.Contains(got, "1") || strings.Contains(got, "aaaa") {
+		t.Fatalf("part of the secret shows: %q", got)
+	}
+}
