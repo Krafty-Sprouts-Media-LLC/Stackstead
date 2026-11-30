@@ -52,6 +52,20 @@ func (c *conn) send(ctx context.Context, typ string, body any) error {
 	return c.ws.Write(wctx, websocket.MessageText, b)
 }
 
+// sayAlive sends "alive" unless something else is being written: then the
+// helper is hearing from this side anyway, and waiting behind a long write
+// would start this one with no time left (#1136).
+func (c *conn) sayAlive(ctx context.Context) {
+	b, err := proto.Encode(proto.TypeAlive, struct{}{})
+	if err != nil || !c.mu.TryLock() {
+		return
+	}
+	defer c.mu.Unlock()
+	wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_ = c.ws.Write(wctx, websocket.MessageText, b)
+}
+
 // Hub tracks connected helpers.
 type Hub struct {
 	d      Deps
@@ -478,9 +492,7 @@ func (h *Hub) keepAlive(ctx context.Context, c *conn) {
 		}
 		// Said from here, not the read loop, so a helper hears from this
 		// side while its read loop is busy (#1136). Older helpers ignore it.
-		actx, acancel := context.WithTimeout(ctx, h.d.PingTimeout)
-		_ = c.send(actx, proto.TypeAlive, struct{}{})
-		acancel()
+		c.sayAlive(ctx)
 		pctx, cancel := context.WithTimeout(ctx, h.d.PingTimeout)
 		err := c.ws.Ping(pctx)
 		cancel()
