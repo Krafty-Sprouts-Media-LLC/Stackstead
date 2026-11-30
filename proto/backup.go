@@ -43,6 +43,10 @@ type BackupJob struct {
 	TagRemove []string `json:"tagRemove,omitempty"`
 	// PITR is a base backup or a generation's removal (proto/walg.go).
 	PITR *PITRJob `json:"pitr,omitempty"`
+	// Map is written beside the backups after a backup succeeds, so the
+	// bucket says by itself what each folder holds (#1097, bucketmap.go).
+	// An older helper ignores it.
+	Map []BucketFile `json:"map,omitempty"`
 }
 
 // Repo is a restic repository in an S3-compatible bucket. The secret key is
@@ -120,6 +124,9 @@ type BackupResult struct {
 	// Expiry is what a storage test found when it read the bucket's
 	// lifecycle rules (#777). Nil from an older helper.
 	Expiry *ExpiryCheck `json:"expiry,omitempty"`
+	// MapError is why the bucket's map could not be written, or "". The
+	// backup itself is safe either way.
+	MapError string `json:"mapError,omitempty"`
 }
 
 // What a storage test found about the bucket's expiry rules.

@@ -1,7 +1,8 @@
 // Deploying from CI: one call with a deploy token (or a personal one) and an
 // image tag. It waits for the result (up to 30 minutes), so a deploy that
-// fails also fails the CI run. The webhook form carries the token in the
-// address, for tools that cannot set headers.
+// fails also fails the CI run. The webhook form takes the token in the
+// Authorization header like the call above, or, for tools that cannot set
+// headers, in the address (deploy tokens only).
 package api
 
 import (
@@ -36,6 +37,14 @@ func (s *server) mountCI(h func(string, http.HandlerFunc)) {
 		target, err := uuid.Parse(r.PathValue("target"))
 		if err != nil {
 			WriteError(w, errNotFound, s.Logf)
+			return
+		}
+		// The header is the main way (#111): it stays out of proxy and access
+		// logs, and any token may use it. An address token is the fallback for
+		// tools that cannot set headers, and only a deploy token may use it.
+		// A header that is present is never second-guessed by the address.
+		if raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && strings.TrimSpace(raw) != "" {
+			s.ciDeploy(w, r, strings.TrimSpace(raw), target, false)
 			return
 		}
 		s.ciDeploy(w, r, r.URL.Query().Get("t"), target, true)

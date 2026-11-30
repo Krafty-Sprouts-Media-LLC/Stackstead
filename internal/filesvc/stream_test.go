@@ -22,14 +22,37 @@ type fakeHelper struct {
 	frames map[uint32][]byte
 	ended  map[uint32]bool
 	endCh  map[uint32]chan struct{}
+	// server is the server the last job went to; sent holds the messages
+	// the control server sent (acknowledgements, ends).
+	server uuid.UUID
+	sent   []proto.Envelope
 	// serve runs when a job arrives, on the job's stream.
 	serve func(h *fakeHelper, j proto.Job) proto.JobResult
 }
 
 // RunJob answers a job as a download helper does: the job's own frames are
 // consumed first, then the result is given.
-func (h *fakeHelper) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
+func (h *fakeHelper) RunJob(_ context.Context, server uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
+	h.mu.Lock()
+	h.server = server
+	h.mu.Unlock()
 	return h.serve(h, j), nil
+}
+
+// Send records a message the control server sent to the helper.
+func (h *fakeHelper) Send(_ context.Context, _ uuid.UUID, typ string, body any) error {
+	b, err := proto.Encode(typ, body)
+	if err != nil {
+		return err
+	}
+	env, err := proto.Decode(b)
+	if err != nil {
+		return err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.sent = append(h.sent, env)
+	return nil
 }
 
 // StartJob answers an upload as the real helper does: a refusal at once,
@@ -83,11 +106,12 @@ func newFake(serve func(h *fakeHelper, j proto.Job) proto.JobResult) *fakeHelper
 func TestStreamsFramesEndAndFail(t *testing.T) {
 	s := NewStreams()
 	id := s.NextID()
-	rd := s.Open(id)
+	srv := uuid.New()
+	rd := s.Open(id, srv, nil)
 	go func() {
-		s.Frame(id, []byte("ab"))
-		s.Frame(id, []byte("cd"))
-		s.Frame(id, nil)
+		s.Frame(srv, id, []byte("ab"))
+		s.Frame(srv, id, []byte("cd"))
+		s.Frame(srv, id, nil)
 	}()
 	got, err := io.ReadAll(rd)
 	if err != nil || string(got) != "abcd" {
@@ -95,7 +119,7 @@ func TestStreamsFramesEndAndFail(t *testing.T) {
 	}
 
 	id2 := s.NextID()
-	rd2 := s.Open(id2)
+	rd2 := s.Open(id2, srv, nil)
 	boom := errors.New("the job failed")
 	s.Fail(id2, boom)
 	if _, err := io.ReadAll(rd2); !errors.Is(err, boom) {
@@ -110,9 +134,9 @@ func TestDownloadStreamsBytesFromTheHelper(t *testing.T) {
 	s := NewStreams()
 	h := newFake(func(h *fakeHelper, j proto.Job) proto.JobResult {
 		// The frames are consumed (by the download's reader) before the answer.
-		s.Frame(j.Stream, []byte("hello "))
-		s.Frame(j.Stream, []byte("world"))
-		s.Frame(j.Stream, nil)
+		s.Frame(h.server, j.Stream, []byte("hello "))
+		s.Frame(h.server, j.Stream, []byte("world"))
+		s.Frame(h.server, j.Stream, nil)
 		return proto.JobResult{ID: j.ID, OK: true}
 	})
 	tr := &Transport{Jobs: h, Starter: h, Hub: h, Streams: s}

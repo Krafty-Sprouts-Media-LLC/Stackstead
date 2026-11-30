@@ -67,6 +67,9 @@ type Platform struct {
 	// Expiry reads the bucket's lifecycle rules (bucketrules.Check); nil
 	// leaves them unread, as in tests that have no bucket (#777).
 	Expiry func(ctx context.Context, repo proto.Repo) *proto.ExpiryCheck
+	// PutMap writes the bucket's map beside the backup (#1097,
+	// bucketrules.PutFiles); nil writes none.
+	PutMap func(ctx context.Context, repo proto.Repo, files []proto.BucketFile) error
 }
 
 func (p *Platform) now() time.Time {
@@ -226,10 +229,45 @@ func (p *Platform) BackUp(ctx context.Context, trigger string) error {
 	} else {
 		_ = SetCleanupError(ctx, p.Pool, st.ID, "")
 	}
+	if p.PutMap != nil {
+		// Only a help to find the backup by hand: the backup is safe without it.
+		mctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		if err := p.PutMap(mctx, repo, PlatformMap(st, repo.URL)); err != nil {
+			p.logf("platform backup: the bucket map was not written: %v", err)
+		}
+		cancel()
+	}
 	if p.Notify != nil {
 		p.Notify.PlatformRecovered(ctx)
 	}
 	return nil
+}
+
+// PlatformMap is the bucket's map beside Stackstead's own backup (#1097):
+// the storage's README and the platform folder's.
+func PlatformMap(st Storage, repo string) []proto.BucketFile {
+	var b strings.Builder
+	b.WriteString("Stackstead's own backup: the control server\n\n")
+	fmt.Fprintf(&b, "This folder: %s\n\n", placeOf(st, "stackstead/platform"))
+	b.WriteString("A restic repository (https://restic.net) with, every hour, the control server's\n")
+	b.WriteString("database (tag part:database, the file stackstead.dump) and its data folder with\n")
+	b.WriteString("the sealed secrets (tag part:files). Its password is the platform backup key, in\n")
+	b.WriteString("the platform recovery kit with the master key that opens the restored secrets.\n\n")
+	b.WriteString("To restore by hand, install restic, then on Linux or macOS:\n\n")
+	if st.Region != "" {
+		fmt.Fprintf(&b, "  export AWS_DEFAULT_REGION=%s\n", st.Region)
+	}
+	fmt.Fprintf(&b, "  export AWS_ACCESS_KEY_ID=%s\n", st.AccessKeyID)
+	b.WriteString("  export AWS_SECRET_ACCESS_KEY='the storage's secret key'\n")
+	b.WriteString("  export RESTIC_PASSWORD='the platform backup key from the recovery kit'\n")
+	fmt.Fprintf(&b, "  restic -r %s snapshots --tag platform\n", repo)
+	fmt.Fprintf(&b, "  restic -r %s dump latest --tag part:database stackstead.dump > stackstead.dump   # then pg_restore it into a new database\n", repo)
+	fmt.Fprintf(&b, "  restic -r %s restore latest --tag part:files --target /   # the data folder, with the sealed secrets\n", repo)
+	b.WriteString("\nThen install Stackstead with the same data folder and database, and save the\nmaster key from the recovery kit as master.key in the data folder.\n")
+	return []proto.BucketFile{
+		{Key: "stackstead/README.txt", Body: []byte(topReadme)},
+		{Key: "stackstead/platform/README.txt", Body: []byte(b.String())},
+	}
 }
 
 // Configured reports whether a storage is set for Stackstead's own backup.

@@ -22,7 +22,7 @@ func TestExpandRefs_ComposeForms(t *testing.T) {
 		"${MISSING:-x}/${SET}": "x/s",
 	}
 	for in, want := range cases {
-		if got, _ := expandRefs(in, vars); got != want {
+		if got, _ := expandRefs(in, vars, ""); got != want {
 			t.Errorf("expandRefs(%q) = %q, want %q", in, got, want)
 		}
 	}
@@ -32,5 +32,18 @@ func TestReferences(t *testing.T) {
 	req, opt := References("${A} ${B:-x} ${C-y} ${D:?say} ${E?say} $${F}")
 	if !slices.Equal(req, []string{"A", "D", "E"}) || !slices.Equal(opt, []string{"B", "C"}) {
 		t.Fatalf("References = %v, %v", req, opt)
+	}
+}
+
+// A value that refers to its own variable counts that variable as unset, so
+// the default applies instead of the text coming back unchanged (#1086).
+func TestExpandRefs_SelfReference(t *testing.T) {
+	vars := map[string]string{"URL": "${URL:-http://localhost:3000}", "OTHER": "o"}
+	got, used := expandRefs(vars["URL"], vars, "URL")
+	if got != "http://localhost:3000" || len(used) != 0 {
+		t.Fatalf("self reference = %q, %v", got, used)
+	}
+	if got, _ := expandRefs("${URL}/${OTHER}", vars, "URL"); got != "/o" {
+		t.Fatalf("bare self reference = %q", got)
 	}
 }

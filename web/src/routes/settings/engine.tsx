@@ -393,7 +393,7 @@ export function SettingsPane({
 				<nav
 					aria-label="Sections"
 					className={cn(
-						'flex shrink-0 gap-0.5 overflow-x-auto max-lg:border-b max-lg:border-line max-lg:pb-2 lg:sticky lg:top-3 lg:grid lg:w-50 lg:content-start lg:self-start',
+						'flex shrink-0 gap-0.5 overflow-x-auto max-lg:border-b max-lg:border-line max-lg:pb-2 lg:sticky lg:top-3 lg:grid lg:w-50 lg:grid-cols-1 lg:content-start lg:self-start',
 						wide && 'opacity-45',
 					)}
 				>
@@ -420,12 +420,12 @@ export function SettingsPane({
 										s.danger && 'text-err group-current:text-err',
 									)}
 								/>
-								<span>{s.name}</span>
+								<span className="min-w-0 truncate">{s.name}</span>
 								{n > 0 && (
 									<span
 										role="img"
 										aria-label={`${n} changed`}
-										className="ml-auto size-1.5 rounded-full bg-brand"
+										className="ml-auto size-1.5 shrink-0 rounded-full bg-brand"
 									/>
 								)}
 							</Go>

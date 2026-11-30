@@ -314,3 +314,34 @@ func TestComposeRefusedWarnsWithEveryLineAndTheServices(t *testing.T) {
 		t.Fatalf("warning = %q, want the whole reason and the services left out", w)
 	}
 }
+
+// #1094: a repository that keeps its production shape in
+// docker-compose.prod.yml is read from that file, not from the development
+// stack beside it, and the page is told which file was used.
+func TestReadPrefersProductionCompose(t *testing.T) {
+	p := read(t, "bingegy")
+	if p.ComposeFile != "docker-compose.prod.yml" {
+		t.Fatalf("read %q, want docker-compose.prod.yml", p.ComposeFile)
+	}
+	if len(p.ComposeFiles) != 2 || p.ComposeFiles[1] != "docker-compose.yml" {
+		t.Fatalf("files = %v", p.ComposeFiles)
+	}
+	for _, name := range []string{"web", "worker", "postgres", "redis"} {
+		part(t, p, name)
+	}
+	if got := found(p); !strings.Contains(got, "Read `docker-compose.prod.yml`, which describes production; `docker-compose.yml` looks like local development.") {
+		t.Fatalf("found = %s", got)
+	}
+}
+
+// Choosing the development file reads it instead.
+func TestReadHonoursChosenComposeFile(t *testing.T) {
+	p, err := Read(context.Background(), dirReader{root: filepath.Join("testdata", "bingegy")},
+		Repo{InstallationID: 1, ID: 2, FullName: "iamkingsleyf/bingegy", DefaultBranch: "main", ComposeFile: "docker-compose.yml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ComposeFile != "docker-compose.yml" || p.ComposeFiles[0] != "docker-compose.yml" {
+		t.Fatalf("read %q of %v", p.ComposeFile, p.ComposeFiles)
+	}
+}

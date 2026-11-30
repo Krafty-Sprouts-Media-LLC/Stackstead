@@ -57,6 +57,10 @@ type Deps struct {
 	// OnGone is told each time a helper's connection ends (dropped, or
 	// replaced by a newer one): the helper ended its terminals with it.
 	OnGone func(serverID uuid.UUID)
+	// OnAddress is told when a server connects from a new public address
+	// (not its first), so the DNS records made for it can follow (#1082).
+	// It must not block.
+	OnAddress func(serverID uuid.UUID)
 }
 
 var errCodeInvalid = errors.New("This join code was already used or has expired. Create a new one in Servers, Add server.") //nolint:staticcheck // user-facing sentence

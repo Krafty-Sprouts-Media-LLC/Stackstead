@@ -196,6 +196,15 @@ func TestApplyRefusedWithChangesWaiting(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "waiting to deploy") {
 		t.Fatalf("apply = %v", err)
 	}
+	// #1099: the refusal names the changes, and the restore says which
+	// parts Apply deploys, so its dialog can list them with Review and Discard.
+	if !strings.Contains(err.Error(), "notes has 1 change waiting to deploy (port)") {
+		t.Fatalf("the refusal does not name the change: %v", err)
+	}
+	x := a.restore(t, id)
+	if x.EnvironmentID != a.env || !slices.Contains(x.Deploys, a.notes) {
+		t.Fatalf("restore environment %s deploys %v, want %s with %s", x.EnvironmentID, x.Deploys, a.env, a.notes)
+	}
 }
 
 func TestApplyNeedsAdmin(t *testing.T) {

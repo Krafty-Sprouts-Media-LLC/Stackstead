@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/caddyserver/certmagic"
@@ -44,6 +45,8 @@ type Certs struct {
 	CloudflareURL string
 	Push          func(ctx context.Context, serverID uuid.UUID)
 	Logf          func(string, ...any)
+
+	syncMu sync.Mutex // one DNS record sync at a time
 }
 
 func certAAD(id uuid.UUID, part string) string { return "certificates:" + id.String() + ":" + part }
@@ -200,6 +203,9 @@ func (c *Certs) Loop(ctx context.Context) {
 // syncAppRecords points each app's address under its workspace's app domain
 // at its server (a wildcard record cannot, with servers in several places).
 func (c *Certs) syncAppRecords(ctx context.Context) {
+	// One run at a time: the loop and an address change may both ask.
+	c.syncMu.Lock()
+	defer c.syncMu.Unlock()
 	rows, err := c.Pool.Query(ctx, `select w.id, w.app_domain, s.id, s.name, e.project_id, s.created_at, e.name, sv.public_ip from workspaces w
 		join environments e on e.workspace_id = w.id join servers sv on sv.id = e.server_id
 		join services s on s.environment_id = e.id
@@ -249,6 +255,7 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 	if complete {
 		c.sweepRecords(ctx, recordApp, wanted)
 	}
+	c.moveDomainRecords(ctx)
 	c.sweepDomainRecords(ctx)
 }
 

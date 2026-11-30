@@ -3,11 +3,12 @@
 // deployment log); a find box with how many lines match; failed lines marked;
 // followed while the step runs; Copy and Download underneath. Secret values
 // are already masked by the server.
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { CopyIcon, DownloadIcon, PauseIcon, PlayIcon, SearchIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { buttonVariants } from '@/components/ui/button'
+import { localLogLine, zoneOffset } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { logDownload, type Pipeline, type Row, stepLog } from '@/routes/deployments/model'
 
@@ -58,6 +59,8 @@ export function StepLog({
 		queryFn: () => stepLog(ws, d.id, row?.key ?? ''),
 		enabled: !whole && Boolean(row && !row.synthetic && row.state !== 'idle'),
 		refetchInterval: going ? 2000 : false,
+		// The last log stays shown while the next step's loads (#1084); a row with no log of its own shows none.
+		placeholderData: row && !row.synthetic ? keepPreviousData : undefined,
 	})
 	const box = useRef<HTMLDivElement>(null)
 	const text = whole ? d.log : (log.data ?? '')
@@ -66,7 +69,12 @@ export function StepLog({
 		if (going && follow && box.current && text) box.current.scrollTop = box.current.scrollHeight
 	}, [going, follow, text])
 
-	const lines = text.split('\n').filter((l, i, all) => l !== '' || i < all.length - 1)
+	// The log's clock is UTC; the shown time is the viewer's (the stored text is not changed).
+	const offset = zoneOffset(d.createdAt)
+	const lines = text
+		.split('\n')
+		.filter((l, i, all) => l !== '' || i < all.length - 1)
+		.map((l) => localLogLine(l, offset))
 	const q = search.trim().toLowerCase()
 	const shown = q ? lines.filter((l) => l.toLowerCase().includes(q)) : lines
 	// The step's error, unless its log already ends with it.
@@ -126,8 +134,6 @@ export function StepLog({
 					{q && <span className="text-note whitespace-nowrap text-ink-3">{shown.length} found</span>}
 				</label>
 			</div>
-			{/* The helper writes each line's time in UTC, not in the page's time zone. */}
-			<p className="mb-2 text-note text-ink-3">Log times are UTC.</p>
 			<div
 				ref={box}
 				className="h-115 overflow-auto rounded-xl bg-term px-4 py-3 font-mono text-note leading-relaxed text-term-ink max-lg:h-95"

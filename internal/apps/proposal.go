@@ -52,6 +52,9 @@ type Repo struct {
 	ID             int64  `json:"repoId"`
 	FullName       string `json:"fullName"`
 	DefaultBranch  string `json:"defaultBranch"`
+	// ComposeFile is the Compose file a person chose to read instead of the
+	// one picked for them; empty leaves the choice to Stackstead (#1094).
+	ComposeFile string `json:"composeFile,omitempty"`
 }
 
 // Part is one thing the app is made of.
@@ -102,6 +105,10 @@ type Proposal struct {
 	Parts []Part               `json:"parts"`
 	Vars  []Var                `json:"variables"`
 	Notes []compose.ReportLine `json:"notes"`
+	// ComposeFile is the Compose file that was read ("" when none could be);
+	// ComposeFiles lists every one found, so another can be chosen (#1094).
+	ComposeFile  string   `json:"composeFile"`
+	ComposeFiles []string `json:"composeFiles"`
 	// Warnings are things that went wrong while reading, shown amber with
 	// their whole text, one entry per problem (#894).
 	Warnings []string `json:"warnings"`

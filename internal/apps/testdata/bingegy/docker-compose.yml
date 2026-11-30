@@ -1,0 +1,7 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_PASSWORD: dev
+  redis:
+    image: redis:8
