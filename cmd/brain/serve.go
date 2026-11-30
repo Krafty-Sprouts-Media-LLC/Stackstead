@@ -402,6 +402,21 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	alertEngine := &alerts.Engine{Pool: pool, Notify: notifyDeps, Now: time.Now, Logf: logf}
 	// A channel that cannot deliver opens its own alert (notify never imports alerts).
 	notifyDeps.Trouble, notifyDeps.Fine = alertEngine.ChannelTrouble, alertEngine.ChannelFine
+	// "Assistant paused" ends when the month turns, asked or not.
+	go func() {
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			if err := assistant.RecheckCaps(runCtx, pool, time.Now(), &alerts.Assistant{E: alertEngine}); err != nil && runCtx.Err() == nil {
+				logf("assistant: rechecking the spending caps: %v", err)
+			}
+			select {
+			case <-runCtx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
 	go notifyDeps.Run(runCtx)
 	gate := &alerts.Gate{Pool: pool, E: alertEngine}
 	rules := &alerts.Rules{E: alertEngine, Actual: engine.Actual, Gate: gate, Started: time.Now()}

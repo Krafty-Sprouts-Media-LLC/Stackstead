@@ -371,3 +371,13 @@ func TestWakeRemindsAfterAnHour(t *testing.T) {
 		t.Fatalf("snoozed: %d reminders, want none", got)
 	}
 }
+
+// The cap alert's recovery says what ended it, not the generic "its charts
+// and logs show what happened".
+func TestAssistantCapRecoveryText(t *testing.T) {
+	title, what, matters, todo := alerts.Recovery(alerts.KindAssistantCap, "the assistant", 3*time.Hour)
+	all := title + what + matters + todo
+	if strings.Contains(all, "charts and logs") || !strings.Contains(all, "assistant") {
+		t.Fatalf("recovery = %q %q %q %q", title, what, matters, todo)
+	}
+}

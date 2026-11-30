@@ -93,7 +93,7 @@ var (
 	ErrBadKey      error = sentence("The AI provider refused the key. An admin can paste a new one in Settings, AI assistant.")
 	ErrRateLimited error = sentence("The AI provider is busy or the key has reached its rate limit. Try again in a moment.")
 	ErrRefused     error = sentence("The model declined to answer this.")
-	ErrUnreachable error = sentence("Could not reach the AI provider. Nothing was charged for this question. Try again in a moment.")
+	ErrUnreachable error = sentence("Could not reach the AI provider. Try again in a moment.")
 )
 
 // providerError maps an HTTP status from a provider to a plain error.

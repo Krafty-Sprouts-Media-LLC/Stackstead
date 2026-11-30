@@ -7,6 +7,7 @@ package assistant
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -68,4 +69,34 @@ func CheckCap(ctx context.Context, q db.Querier, ws uuid.UUID, now time.Time, n 
 		n.CapCleared(ctx, ws)
 	}
 	return nil
+}
+
+// RecheckCaps runs CheckCap for every workspace with the assistant on, so a
+// cap alert ends when the month turns even if nobody asks a question. Run
+// hourly; one workspace failing does not stop the others.
+func RecheckCaps(ctx context.Context, q db.Querier, now time.Time, n CapNotifier) error {
+	rows, err := q.Query(ctx, `select id from workspaces where assistant_on`)
+	if err != nil {
+		return err
+	}
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	var first error
+	for _, id := range ids {
+		if err := CheckCap(ctx, q, id, now, n); err != nil && !errors.Is(err, ErrCapReached) && first == nil {
+			first = err
+		}
+	}
+	return first
 }

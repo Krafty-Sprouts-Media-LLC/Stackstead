@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/assistant"
 )
@@ -124,6 +125,47 @@ func TestAnthropicCostFromPriceTable(t *testing.T) {
 	}
 }
 
+// fallbackStream is a call that Anthropic's fallback answered: the model is
+// claude-opus-5 (not in the price table), and usage.iterations lists the
+// declined attempt (billed) and the one that answered.
+func fallbackStream(model string) string {
+	s := strings.ReplaceAll(anthropicStream, "claude-opus-5-5", model)
+	return strings.Replace(s, `"usage":{"output_tokens":50}}`, `"usage":{"output_tokens":50,"iterations":[`+
+		`{"type":"message","model":"claude-opus-5-5","input_tokens":100,"output_tokens":10},`+
+		`{"type":"fallback_message","model":"`+model+`","input_tokens":100,"output_tokens":50}]}}`, 1)
+}
+
+func TestAnthropicFallbackCountsEveryAttempt(t *testing.T) {
+	url := fakeServer(t, 200, fallbackStream("claude-opus-5"), nil)
+	_, u, _, err := turn(assistant.NewAnthropic("test-key", url), "claude-opus-5-5", "low")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both attempts at the requested model's price: (100+100)*4 + (10+50)*20.
+	if !u.CostKnown || u.CostMicros != 200*4+60*20 || u.InputTokens != 200 || u.OutputTokens != 60 || u.Model != "claude-opus-5" {
+		t.Fatalf("usage = %+v", u)
+	}
+}
+
+func TestAnthropicDatedModelIdPriced(t *testing.T) {
+	url := fakeServer(t, 200, strings.ReplaceAll(anthropicStream, "claude-opus-5-5", "claude-opus-5-5-20261101"), nil)
+	_, u, _, err := turn(assistant.NewAnthropic("test-key", url), "claude-opus-5-5", "low")
+	if err != nil || !u.CostKnown || u.CostMicros != 100*4+50*20 {
+		t.Fatalf("usage = %+v (%v)", u, err)
+	}
+}
+
+func TestAnthropicHaikuAsksNoFallback(t *testing.T) {
+	seen := map[string]any{}
+	url := fakeServer(t, 200, strings.ReplaceAll(anthropicStream, "claude-opus-5-5", "claude-haiku-5-5"), &seen)
+	if _, _, _, err := turn(assistant.NewAnthropic("test-key", url), "claude-haiku-5-5", "low"); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := seen["fallbacks"]; has || strings.Contains(seen["_beta"].(string), "server-side-fallback") {
+		t.Fatalf("haiku has no fallback: %v", seen)
+	}
+}
+
 const openRouterStream = `data: {"id":"g1","object":"chat.completion.chunk","created":1,"model":"anthropic/claude-opus-5.5","choices":[{"index":0,"delta":{"role":"assistant","content":"Looking."}}]}
 
 data: {"id":"g1","object":"chat.completion.chunk","created":1,"model":"anthropic/claude-opus-5.5","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"service_status","arguments":""}}]}}]}
@@ -157,6 +199,50 @@ func TestOpenRouterStreamsTextAndToolCall(t *testing.T) {
 	}
 	if usage, _ := seen["usage"].(map[string]any); usage["include"] != true {
 		t.Fatalf("OpenRouter was not asked for the cost: %v", seen)
+	}
+}
+
+func TestUnreachableDoesNotPromiseNoCharge(t *testing.T) {
+	if strings.Contains(assistant.ErrUnreachable.Error(), "charged") {
+		t.Fatalf("an earlier call of the question may have been billed: %q", assistant.ErrUnreachable)
+	}
+}
+
+// A stream cut after text came is billed by OpenRouter; its cost is fetched
+// by generation id because the final usage chunk never arrived.
+func TestOpenRouterStoppedStreamFetchesCostByGeneration(t *testing.T) {
+	defer assistant.SetGenerationRetryDelay(time.Millisecond)()
+	tries := 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, `data: {"id":"gen-77","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"Looking."}}]}
+
+`)
+		w.(http.Flusher).Flush()
+		// The connection drops here, before the usage chunk.
+		if hj, ok := w.(http.Hijacker); ok {
+			c, _, _ := hj.Hijack()
+			_ = c.Close()
+		}
+	})
+	mux.HandleFunc("/generation", func(w http.ResponseWriter, r *http.Request) {
+		tries++
+		if r.URL.Query().Get("id") != "gen-77" || r.Header.Get("Authorization") != "Bearer test-key" {
+			http.Error(w, "bad", 400)
+			return
+		}
+		if tries < 2 { // the cost is not there at once
+			http.Error(w, "not yet", 404)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":{"total_cost":0.0025,"tokens_prompt":90,"tokens_completion":7}}`)
+	})
+	s := httptest.NewServer(mux)
+	defer s.Close()
+	_, u, _, _ := turn(assistant.NewOpenRouter("test-key", s.URL), "m", "low")
+	if !u.CostKnown || u.CostMicros != 2500 || u.InputTokens != 90 || u.OutputTokens != 7 {
+		t.Fatalf("usage of a stopped call = %+v", u)
 	}
 }
 

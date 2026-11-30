@@ -78,3 +78,23 @@ func TestCapClearedNextMonthOrWhenRaised(t *testing.T) {
 		t.Fatalf("raised cap = %v, cleared %d", err, calls.cleared)
 	}
 }
+
+// The hourly recheck ends "Assistant paused" when the month turns although
+// nobody asked a question, and only looks at workspaces with the assistant on.
+func TestRecheckCapsClearsWhenMonthTurns(t *testing.T) {
+	w := newSetWorld(t)
+	nov := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	_ = w.set(adminActor, map[string]any{"on": true, "provider": "anthropic", "model": "claude-sonnet-5-5", "key": "k-123456", "capCents": 100})
+	w.spend(t, 1_500_000, true, nov)
+	calls := &capCalls{}
+	if err := assistant.RecheckCaps(context.Background(), w.pool, nov, calls); err != nil || calls.reached != 1 || calls.cleared != 0 {
+		t.Fatalf("in November = %v, %+v", err, calls)
+	}
+	if err := assistant.RecheckCaps(context.Background(), w.pool, time.Date(2026, 12, 1, 0, 5, 0, 0, time.UTC), calls); err != nil || calls.cleared != 1 {
+		t.Fatalf("in December = %v, %+v", err, calls)
+	}
+	_ = w.set(adminActor, map[string]any{"on": false, "provider": "anthropic", "model": "claude-sonnet-5-5", "capCents": 100})
+	if err := assistant.RecheckCaps(context.Background(), w.pool, nov, calls); err != nil || calls.reached != 1 {
+		t.Fatalf("assistant off = %v, %+v", err, calls)
+	}
+}

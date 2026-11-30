@@ -524,6 +524,20 @@ func TestProviderErrorSaysSoAndCountsUsage(t *testing.T) {
 	}
 }
 
+// A refused key or an unreachable provider spent nothing: no row, so the
+// month is not marked "at least".
+func TestFailedCallWithNoSpendRecordsNothing(t *testing.T) {
+	w := newRunWorld(t, func(int, assistant.TurnRequest) (assistant.Message, assistant.Usage, error) {
+		return assistant.Message{}, assistant.Usage{Model: "claude-sonnet-5-5"}, assistant.ErrBadKey
+	})
+	if _, _, err := w.ask(context.Background(), nil, "Why?", assistant.PageContext{}); !errors.Is(err, assistant.ErrBadKey) {
+		t.Fatal(err)
+	}
+	if n := w.count(t, `select count(*) from assistant_usage where workspace_id = $1`, w.ws); n != 0 {
+		t.Fatalf("%d usage rows for a call that spent nothing", n)
+	}
+}
+
 func TestPruneAfter90Days(t *testing.T) {
 	w := newRunWorld(t, func(int, assistant.TurnRequest) (assistant.Message, assistant.Usage, error) {
 		return textTurn("ok"), spent(), nil

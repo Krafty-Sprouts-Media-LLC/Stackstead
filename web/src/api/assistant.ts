@@ -11,7 +11,7 @@ export type Receipt = { tool: string; targetKind?: string; target?: string; resu
 
 /** Part of an answer as it streams. */
 export type StreamEvent = {
-	type: 'text' | 'receipt.start' | 'receipt.end' | 'done' | 'stopped' | 'error'
+	type: 'started' | 'text' | 'receipt.start' | 'receipt.end' | 'done' | 'stopped' | 'error'
 	text?: string
 	receipt?: Receipt
 	error?: string

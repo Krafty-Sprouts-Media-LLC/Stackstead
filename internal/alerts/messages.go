@@ -70,6 +70,11 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			name + " signs in to its database again, back after " + after + ".",
 			"It can read and write its data.",
 			"Nothing to do."
+	case KindAssistantCap:
+		return "Assistant working again",
+			"The assistant can answer questions again, back after " + after + ".",
+			"The cap was raised, or a new month began, so there is room to spend again.",
+			"Nothing to do."
 	case KindCertExpiring:
 		return "Certificate renewed: " + name,
 			"The certificate of " + name + " was renewed, back after " + after + ".",

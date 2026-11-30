@@ -112,10 +112,15 @@ func refusedWhy(err error) (string, string) {
 		return Refused, "Not found among what this key may see."
 	case errors.Is(err, actions.ErrForbidden):
 		return Refused, err.Error()
+	case errors.Is(err, actions.ErrUnknownAction):
+		return Refused, "There is no tool by that name."
+	case errors.Is(err, actions.ErrInvalidInput):
+		// Decoding errors quote the client's input; say nothing of it.
+		return Refused, "The tool's input was not valid. Check the names, and give times as RFC 3339."
 	case errors.As(err, &inv):
 		return Refused, inv.Message
 	}
-	return Failed, "The tool could not answer: " + err.Error()
+	return Failed, "The tool could not answer this time."
 }
 
 // tool runs one query for a call.
