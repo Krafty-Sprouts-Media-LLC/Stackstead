@@ -216,3 +216,51 @@ func TestDownloadAsksForTheWindow(t *testing.T) {
 		t.Errorf("job window = %d, want %d", seen.Window, proto.FilesWindow)
 	}
 }
+
+// cancelJobs runs a download job the way the hub does: one frame, then it
+// waits until the request's context ends and returns that.
+type cancelJobs struct {
+	*fakeHelper
+	s *Streams
+}
+
+func (c cancelJobs) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
+	c.s.Frame(server, j.Stream, []byte("part"))
+	<-ctx.Done()
+	return proto.JobResult{}, ctx.Err()
+}
+
+// #1139: when the person's browser drops the download, the request's
+// context ends and the job wait fails before the reader is closed. The
+// helper must still be told to stop, or its Files container waits forever.
+func TestACancelledDownloadStopsItOnTheHelper(t *testing.T) {
+	s := NewStreams()
+	h := newFake(nil)
+	tr := &Transport{Jobs: cancelJobs{h, s}, Starter: h, Hub: h, Streams: s}
+	ctx, cancel := context.WithCancel(context.Background())
+	tg := target(false)
+	h.mu.Lock()
+	h.server = tg.Server
+	h.mu.Unlock()
+	rd, err := tr.Download(ctx, tg, proto.FilesJob{Op: proto.FilesGet, Path: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 4)
+	if _, err := io.ReadFull(rd, buf); err != nil {
+		t.Fatal(err)
+	}
+	cancel() // the browser went away
+	// The job wait fails first (as it usually does): the reader sees why.
+	if _, err := io.ReadAll(rd); err == nil {
+		t.Fatal("a cancelled download read to a clean end")
+	}
+	_ = rd.Close()
+	eventually := time.Now().Add(2 * time.Second)
+	for len(sentOf(h, proto.TypeTunnelClose)) == 0 {
+		if time.Now().After(eventually) {
+			t.Fatal("the helper was never told to stop a cancelled download")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

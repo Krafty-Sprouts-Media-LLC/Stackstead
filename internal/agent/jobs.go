@@ -21,6 +21,10 @@ import (
 // stops mid-deploy, the hold ends and the unfinished copies are removed.
 const DeployHold = 30 * time.Minute
 
+// filesGrace is how long a Files job may run past its own time limit, so the
+// control server's own limit ends it first.
+var filesGrace = time.Minute
+
 // RunJob carries out one deploy step and reports how it went.
 func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 	res := proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true}
@@ -97,7 +101,11 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 	case proto.JobDBUser:
 		return r.dbUser(ctx, j)
 	case proto.JobFiles:
-		return r.files(ctx, j)
+		// A Files job ends at its own time limit, even if the control
+		// server's word to stop never arrives (#1139).
+		fctx, cancel := context.WithTimeout(ctx, timeout+filesGrace)
+		defer cancel()
+		return r.files(fctx, j)
 	case proto.JobRedisPersist:
 		return r.redisPersist(ctx, j)
 	case proto.JobDBMove:

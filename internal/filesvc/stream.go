@@ -51,6 +51,7 @@ type sink struct {
 	flow   atomic.Bool   // the helper keeps to the window
 	taken  chan struct{} // a frame was read (an older helper waits on it)
 	done   chan struct{} // closed when the stream ends, for whatever reason
+	clean  atomic.Bool   // the helper ended it: its empty end frame, or the job finished (#1139)
 	once   sync.Once
 	err    error // what the reader sees once the queue is empty: io.EOF or why it failed
 
@@ -107,6 +108,7 @@ func (s *Streams) Frame(server uuid.UUID, id uint32, p []byte) {
 	default:
 	}
 	if len(p) == 0 {
+		k.clean.Store(true)
 		k.end(io.EOF)
 		return
 	}
@@ -143,7 +145,15 @@ func (s *Streams) Handle(_ context.Context, server uuid.UUID, env proto.Envelope
 
 // Finish ends a stream cleanly: its reader sees io.EOF after the bytes
 // already queued.
-func (s *Streams) Finish(id uint32) { s.endWith(id, io.EOF) }
+func (s *Streams) Finish(id uint32) {
+	s.mu.Lock()
+	k := s.open[id]
+	s.mu.Unlock()
+	if k != nil {
+		k.clean.Store(true)
+		k.end(io.EOF)
+	}
+}
 
 // Fail ends a stream with err: its reader sees err after the bytes already
 // queued.
@@ -158,14 +168,19 @@ func (s *Streams) endWith(id uint32, err error) {
 	}
 }
 
-// Close forgets a stream. A download its reader left before the end is
-// stopped on the helper too, so nothing keeps waiting for credit there.
+// Close forgets a stream. A download that did not end on the helper's
+// side (its reader left early, or it failed here first: a cancelled request,
+// the stream's time limit, a lost connection) is stopped on the helper too,
+// so nothing keeps waiting for credit there (#1139).
 func (s *Streams) Close(id uint32) {
 	s.mu.Lock()
 	k := s.open[id]
 	delete(s.open, id)
 	s.mu.Unlock()
-	if k != nil && k.end(errReaderGone) {
+	if k == nil {
+		return
+	}
+	if k.end(errReaderGone) || !k.clean.Load() {
 		k.stop()
 	}
 }
