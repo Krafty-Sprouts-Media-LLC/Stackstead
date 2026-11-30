@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MapPart } from '@/api/app-map'
-import { PartsMap } from '@/routes/apps/parts-map'
+import { failNote, PartsMap } from '@/routes/apps/parts-map'
 
 const part = (over: Partial<MapPart>): MapPart => ({
 	id: 'p',
@@ -179,6 +179,8 @@ describe('PartsMap lines and list (#974)', () => {
 		expect(screen.getByText('Reached from the internet · Reaches PostgreSQL, Valkey')).toBeTruthy()
 		expect(screen.getAllByText('Used by web')).toHaveLength(2)
 		expect(screen.getByText('Keeps stopping')).toBeTruthy()
+		expect(failNote('unhealthy')).toBe('Fails its health check')
+		expect(failNote('failed')).toBe('Its last start failed')
 		localStorage.clear()
 	})
 })
