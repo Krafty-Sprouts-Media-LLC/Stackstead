@@ -69,6 +69,18 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
+# A domain or an email with a space or a quote would break the settings file
+# written later, so both are checked now, before anything is installed (#49).
+case "$DOMAIN" in
+*[!A-Za-z0-9.-]* | .* | -*) fail "--domain \"$DOMAIN\" is not a domain name. Use letters, numbers, dots and dashes only, for example panel.example.com." ;;
+esac
+case "$EMAIL" in
+'') ;;
+*[!A-Za-z0-9._%+@-]* | *@*@* | @* | *@) fail "--email \"$EMAIL\" is not an email address. Use one like you@example.com, or leave --email out." ;;
+*@*) ;;
+*) fail "--email \"$EMAIL\" is not an email address. Use one like you@example.com, or leave --email out." ;;
+esac
+
 # A rebuild from Stackstead's own backup (#782): checked before anything is
 # installed, so a wrong kit or missing keys change nothing on this server.
 if [ -n "$RESTORE_FROM" ]; then
@@ -476,10 +488,20 @@ apt-get update -qq
 apt-get install -y -qq postgresql-18 >/dev/null
 
 DB_PASS=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)
+# Safe to run again after a part-done install: the role and database are made
+# only if missing, and the password is set to the new one, because
+# brain.env, which would hold the old one, is not written yet (#49).
 runuser -u postgres -- psql -v ON_ERROR_STOP=1 -q <<SQL
-create role stackstead login password '$DB_PASS';
-create database stackstead owner stackstead;
+select 'create role stackstead login' where not exists (select from pg_roles where rolname = 'stackstead') \\gexec
+alter role stackstead login password '$DB_PASS';
+select 'create database stackstead owner stackstead' where not exists (select from pg_database where datname = 'stackstead') \\gexec
 SQL
+# A database that already has tables belongs to an earlier install; reusing it
+# would quietly bring its data back.
+TABLES=$(runuser -u postgres -- psql -tA -d stackstead -c "select count(*) from pg_tables where schemaname = 'public'" 2>/dev/null || echo 0)
+if [ "${TABLES:-0}" != 0 ]; then
+	fail "A stackstead database with data in it is already on this server, left by an earlier install. To start over, remove it: sudo -u postgres dropdb stackstead; sudo -u postgres dropuser stackstead. Then run the installer again."
+fi
 
 echo "Installing the control server..."
 id stackstead >/dev/null 2>&1 || useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin stackstead

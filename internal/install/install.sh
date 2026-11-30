@@ -180,19 +180,57 @@ fi
 mkdir -p "$STATE_DIR"
 chmod 0700 "$STATE_DIR"
 
+# The control server's certificate comes first, and is checked against the
+# fingerprint in the join command before anything else is trusted. A control
+# server that uses its private certificate (TLS mode internal, or while the free
+# one cannot be issued) fails the normal check, so the file is then fetched
+# without the check, and is used only if its fingerprint matches: that
+# fingerprint, not the connection, is what vouches for it (#48).
+CA_SHA256=
+prev=
+for a in "$@"; do
+	case "$prev" in --ca-sha256) CA_SHA256=$a ;; esac
+	case "$a" in --ca-sha256=*) CA_SHA256=${a#--ca-sha256=} ;; esac
+	prev=$a
+done
+[ -n "$CA_SHA256" ] || fail "The join command has no --ca-sha256. Copy the whole command again from Servers, Add server."
+
+CA_FILE="$STATE_DIR/ca.crt"
+ca_matches() {
+	command -v openssl >/dev/null 2>&1 || apt-get install -y -qq openssl >/dev/null 2>&1 || return 1
+	GOT=$(openssl x509 -in "$CA_FILE" -outform DER 2>/dev/null | sha256sum | awk '{print $1}')
+	[ -n "$GOT" ] && [ "$GOT" = "$(printf '%s' "$CA_SHA256" | tr 'A-F' 'a-f')" ]
+}
+CA_PINNED=
+if curl -fsSL "$STACKSTEAD_URL/ca.pem" -o "$CA_FILE" 2>/dev/null; then
+	: # the address has a certificate this server already trusts
+elif ! curl -fsSL --insecure "$STACKSTEAD_URL/ca.pem" -o "$CA_FILE"; then
+	fail "Could not download the control server certificate from $STACKSTEAD_URL/ca.pem. Check that this server can reach the control server, then run the command again."
+fi
+if ca_matches; then
+	CA_PINNED=1
+else
+	rm -f "$CA_FILE"
+	fail "The control server's certificate does not match the join command, so nothing else was downloaded. Copy the command again from Servers, Add server."
+fi
+
+# fetch downloads one file from the control server: against its own
+# certificate (checked above) first, then against the certificates this
+# server already trusts.
+fetch() {
+	if [ -n "$CA_PINNED" ] && curl -fsSL --cacert "$CA_FILE" "$1" -o "$2" 2>/dev/null; then
+		return 0
+	fi
+	curl -fsSL "$1" -o "$2"
+}
+
 echo "Downloading the Stackstead helper for $ARCH..."
 TMP=$(mktemp)
 trap 'rm -f "$TMP"' EXIT
-if ! curl -fsSL "$STACKSTEAD_URL/downloads/agent/linux/$ARCH" -o "$TMP"; then
+if ! fetch "$STACKSTEAD_URL/downloads/agent/linux/$ARCH" "$TMP"; then
 	fail "Could not download the helper from $STACKSTEAD_URL. Check that this server can reach the control server, then run the command again."
 fi
 install -m 0755 "$TMP" "$BIN"
-
-# The join command checks this certificate against the fingerprint it was given
-# before it sends the join code, so a wrong download stops here.
-if ! curl -fsSL "$STACKSTEAD_URL/ca.pem" -o "$STATE_DIR/ca.crt"; then
-	fail "Could not download the control server certificate from $STACKSTEAD_URL/ca.pem. Check that this server can reach the control server, then run the command again."
-fi
 
 echo "Joining the control server..."
 "$BIN" join --ca-file "$STATE_DIR/ca.crt" --state "$STATE_DIR" "$@"
