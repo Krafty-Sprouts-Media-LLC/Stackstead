@@ -18,7 +18,7 @@ Work in the app's repository, not in Stackstead's. Change only the app: its code
 5. **Read every setting from variables.** Nothing that differs between servers or environments is baked into the image; no `.env` file in the image or the repository.
 6. **Keep no state in its container**, except in volumes it declares. Uploads and files that must survive a deploy go in a volume or in outside storage. Parts of one environment that name the same volume share it, on the same server: a worker that makes files and the web part that serves them both mount it. Copies of a part all mount it too, so write each file under a name of its own.
 7. **One process per part.** A queue worker is its own part, from the same image with its own start command; no pm2 cluster or supervisord in one container.
-8. **Run database changes as a release command** (for example `php artisan migrate --force` or `npx prisma migrate deploy`), safe to run twice, never at every copy's start.
+8. **Run database changes as a release command** (for example `php artisan migrate --force` or `npx prisma migrate deploy`), safe to run twice, never at every copy's start. **Add first, remove later:** the release step runs while the version before is still serving, so a change must not break that version. To rename or drop a column or table, add the new one in one deploy, move the code to it, and drop the old one in a later deploy.
 9. **Set its own cache headers** for what it serves. The proxy passes them on.
 
 A scheduled job is either its own part with a schedule (it starts, runs its command, and stops), or a job inside the app that calls its **check-in** URL when it runs, so a missed run raises an alert.
