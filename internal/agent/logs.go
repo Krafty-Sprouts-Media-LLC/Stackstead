@@ -1,6 +1,8 @@
 // The helper's side of live service output: while the control server asks,
 // it follows every running copy of a service (picking up new copies every
-// 10 s) and sends their lines in small batches.
+// 10 s) and sends their lines in small batches. Each line is cut to
+// proto.LogLineMax and a batch stays under proto.LogBatchMaxBytes encoded,
+// so huge lines cannot build a message the control server refuses (#113).
 package agent
 
 import (
@@ -56,12 +58,29 @@ func (r *Reconciler) FollowLogs(ctx context.Context, serviceID string, send func
 		defer tick.Stop()
 		defer flush.Stop()
 		var batch []proto.LogLine
+		size := 0
+		// Room for the batch's own fields around its lines.
+		budget := proto.LogBatchMaxBytes - 1024 - len(serviceID)
+		flushNow := func() bool {
+			if len(batch) == 0 {
+				return true
+			}
+			err := send(proto.LogLines{ServiceID: serviceID, Lines: batch})
+			batch, size = nil, 0
+			return err == nil
+		}
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case l := <-lines:
+				l = proto.CutLogLine(l)
+				n := proto.LogLineSize(l) + 1 // and its comma
+				if size+n > budget && !flushNow() {
+					return
+				}
 				batch = append(batch, l)
+				size += n
 				if len(batch) < 100 {
 					continue
 				}
@@ -70,11 +89,8 @@ func (r *Reconciler) FollowLogs(ctx context.Context, serviceID string, send func
 				scan()
 				continue
 			}
-			if len(batch) > 0 {
-				if send(proto.LogLines{ServiceID: serviceID, Lines: batch}) != nil {
-					return
-				}
-				batch = nil
+			if !flushNow() {
+				return
 			}
 		}
 	}()

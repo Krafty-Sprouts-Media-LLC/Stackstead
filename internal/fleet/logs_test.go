@@ -104,3 +104,68 @@ func TestLogsStream_FillsInEachLinesLevel(t *testing.T) {
 		}
 	}
 }
+
+func bigLines(server uuid.UUID, svc string, n, size int) proto.Envelope {
+	texts := make([]string, n)
+	for i := range texts {
+		texts[i] = strings.Repeat("x", size)
+	}
+	return lines(server, svc, texts...)
+}
+
+// drain reads what a viewer has queued and returns the bytes of text.
+func drain(v *fleet.Viewer) (n, bytes int) {
+	for {
+		select {
+		case l := <-v.Lines:
+			n++
+			bytes += len(l.Text)
+		case <-time.After(200 * time.Millisecond):
+			return n, bytes
+		}
+	}
+}
+
+// A helper that predates the cut (or misbehaves) cannot make the control
+// server hold megabyte lines (#113).
+func TestLogsStream_CutsALongLine(t *testing.T) {
+	logs := fleet.NewLogs(&logHelper{})
+	server := uuid.New()
+	v := logs.Watch(context.Background(), server, "svc1", func(s string) string { return s })
+	defer v.Stop()
+	logs.Handle(context.Background(), server, bigLines(server, "svc1", 1, 900<<10))
+	l := <-v.Lines
+	if len(l.Text) > proto.LogLineMax+len(proto.LineCutMark) || !strings.HasSuffix(l.Text, proto.LineCutMark) {
+		t.Fatalf("line arrived as %d bytes", len(l.Text))
+	}
+}
+
+func TestLogsStream_RecentLinesAreLimitedByBytes(t *testing.T) {
+	logs := fleet.NewLogs(&logHelper{})
+	server := uuid.New()
+	first := logs.Watch(context.Background(), server, "svc1", func(s string) string { return s })
+	defer first.Stop()
+	for range 10 {
+		logs.Handle(context.Background(), server, bigLines(server, "svc1", 50, proto.LogLineMax))
+	}
+	late := logs.Watch(context.Background(), server, "svc1", func(s string) string { return s })
+	defer late.Stop()
+	n, b := drain(late)
+	if n == 0 || b > fleet.RecentBytes {
+		t.Fatalf("a new viewer was replayed %d lines, %d bytes; limit %d bytes", n, b, fleet.RecentBytes)
+	}
+}
+
+func TestLogsStream_ASlowViewersQueueIsLimitedByBytes(t *testing.T) {
+	logs := fleet.NewLogs(&logHelper{})
+	server := uuid.New()
+	v := logs.Watch(context.Background(), server, "svc1", func(s string) string { return s })
+	defer v.Stop()
+	for range 20 {
+		logs.Handle(context.Background(), server, bigLines(server, "svc1", 50, proto.LogLineMax))
+	}
+	n, b := drain(v)
+	if n == 0 || b > fleet.ViewerMaxBytes+proto.LogLineMax {
+		t.Fatalf("a viewer that did not read had %d lines, %d bytes queued; limit %d", n, b, fleet.ViewerMaxBytes)
+	}
+}
