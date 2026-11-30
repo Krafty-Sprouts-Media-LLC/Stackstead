@@ -3,7 +3,7 @@
 // manifest), and the accounts and organisations each workspace adds, whose
 // repositories its services can build from. Owners and admins add them.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
@@ -73,15 +73,33 @@ export function GitHubSettings() {
 		},
 		onSuccess: (r) => postManifest(r.url, r.manifest),
 	})
+	// GitHub opens in its own tab, so the dashboard stays here; the list
+	// refreshes by itself when this tab is back in front (#420). The tab is
+	// opened on the click, before the address is known, so popup blockers allow it.
+	const github = useRef<Window | null>(null)
 	const install = useMutation({
 		mutationFn: () =>
 			api<{ url: string }>(`/api/v1/workspaces/${w.id}/github/install`, { method: 'POST', body: {} }),
-		onSuccess: (r) => window.location.assign(r.url),
+		onSuccess: (r) => {
+			const tab = github.current
+			github.current = null
+			if (tab && !tab.closed) {
+				tab.opener = null
+				tab.location.href = r.url
+			} else window.open(r.url, '_blank', 'noopener')
+		},
+		onError: () => {
+			github.current?.close()
+			github.current = null
+		},
 	})
 
 	if (status.isPending) return <Skeleton className="h-32 w-full" />
 	const s = status.data
 	if (!s) return <FormError>{status.error?.message}</FormError>
+	// When the app's own account is already added, GitHub has nothing new to pick.
+	const owner =
+		s.app && s.installations.find((i) => i.accountLogin.toLowerCase() === s.app?.owner.toLowerCase())
 
 	return (
 		<div className="grid gap-10">
@@ -126,12 +144,25 @@ export function GitHubSettings() {
 					hint={`Repositories of these can be built by services in ${w.name}.`}
 					action={
 						manage && (
-							<Button size="sm" disabled={install.isPending} onClick={() => install.mutate()}>
+							<Button
+								size="sm"
+								disabled={install.isPending}
+								onClick={() => {
+									github.current = window.open('', '_blank')
+									install.mutate()
+								}}
+							>
 								Add an account or organisation
 							</Button>
 						)
 					}
 				>
+					{owner && (
+						<p className="mb-3 text-ui">
+							{owner.accountLogin} is added. To change which repositories it shares, open it on GitHub. The
+							button opens GitHub in a new tab; this page stays here and refreshes when you come back.
+						</p>
+					)}
 					<p className="mb-3 text-note text-ink-3">
 						An organisation missing from GitHub’s list? A private app can be added only to the account that
 						owns it. On GitHub, open the app’s settings, then Advanced: transfer it to the organisation, or

@@ -289,4 +289,57 @@ describe('Deployments', () => {
 		expect(within(open).getByText('Build · booking-api')).toBeInTheDocument()
 		expect(within(open).getByText('Start and check · booking-api')).toBeInTheDocument()
 	})
+
+	it('the open panel says it is looking, and says when the steps cannot be read (#448)', async () => {
+		api({
+			[`GET ${W}/deployments/d8/steps`]: {
+				status: 500,
+				body: { error: { code: 'x', message: 'The database is busy.' } },
+			},
+		})
+		renderAt('/w1/deployments')
+		const all = await screen.findByRole('list', { name: 'Deployments' })
+		await userEvent.click(await within(all).findByRole('button', { name: /Newest finished/ }))
+		const open = await screen.findByRole('region', { name: 'Newest finished' })
+		expect(await within(open).findByText(/The steps could not be read/)).toBeInTheDocument()
+	})
+
+	it('a deployment waiting for a choice keeps asking for its steps (#448)', async () => {
+		const calls = api({
+			[`GET ${W}/deployments?limit=50`]: {
+				body: { deployments: [row('d7', 'waiting', 'Needs a choice', at(5))] },
+			},
+			[`GET ${W}/deployments/d7/steps`]: {
+				body: {
+					steps: [{ key: 'release', state: 'waiting', startedAt: at(1), runAt: null, finishedAt: null }],
+				},
+			},
+		})
+		renderAt('/w1/deployments')
+		const all = await screen.findByRole('list', { name: 'Deployments' })
+		await userEvent.click(await within(all).findByRole('button', { name: /Needs a choice/ }))
+		const steps = () => calls.filter((c) => c.path.endsWith('/deployments/d7/steps')).length
+		await waitFor(() => expect(steps()).toBeGreaterThan(1), { timeout: 4500 })
+	}, 8000)
+
+	it('a running step shows how long it has run (#448)', async () => {
+		api({
+			[`GET ${W}/deployments/d9/steps`]: {
+				body: {
+					steps: [
+						{
+							key: 'build:s1',
+							state: 'running',
+							startedAt: new Date(Date.now() - 65_000).toISOString(),
+							runAt: new Date(Date.now() - 65_000).toISOString(),
+							finishedAt: null,
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/deployments')
+		const open = await screen.findByRole('region', { name: 'Building now' })
+		expect(await within(open).findByText(/^1 min 0\d s$/)).toBeInTheDocument()
+	})
 })

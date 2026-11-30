@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
@@ -28,6 +30,13 @@ import (
 )
 
 func deps(t *testing.T, pool *pgxpool.Pool) devseed.Deps {
+	t.Helper()
+	d, _ := depsWithBox(t, pool)
+	return d
+}
+
+// depsWithBox is deps with the master-key box the seed sealed its secrets with.
+func depsWithBox(t *testing.T, pool *pgxpool.Pool) (devseed.Deps, *secrets.Box) {
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -57,7 +66,7 @@ func deps(t *testing.T, pool *pgxpool.Pool) devseed.Deps {
 		Setup:  auth.NewSetup(pool, store, dir, "http://localhost:8080", logf),
 		Alerts: &alerts.Engine{Pool: pool, Notify: nd, Now: time.Now, Logf: logf},
 		Now:    time.Now, Logf: logf,
-	}
+	}, box
 }
 
 func count(t *testing.T, pool *pgxpool.Pool, q string) int {
@@ -123,6 +132,47 @@ func TestRunFillsAnEmptyInstallation(t *testing.T) {
 	}
 	if n := count(t, pool, `select count(*) from activity where action = 'server.join_code.create'`); n != 3 {
 		t.Errorf("%d join codes, want 3", n)
+	}
+}
+
+// A seeded link is a real one: the part gets its database's automatic address,
+// which is what the dashboard reads to fill Linked parts (#482).
+func TestSeededLinksGiveTheirAutomaticVariables(t *testing.T) {
+	pool := dbtest.New(t)
+	d, box := depsWithBox(t, pool)
+	ctx := context.Background()
+	if err := devseed.Run(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, pool, `select count(*) from database_links`); n == 0 {
+		t.Fatal("the seed made no links")
+	}
+	r, err := pool.Query(ctx, `select distinct service_id from database_links`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := pgx.CollectRows(r, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		var ws uuid.UUID
+		if err := pool.QueryRow(ctx, `select workspace_id from services where id = $1`, id).Scan(&ws); err != nil {
+			t.Fatal(err)
+		}
+		svc, err := services.Get(ctx, pool, actions.Actor{Kind: actions.ActorSystem}, ws, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		auto, err := databases.Automatic(box)(ctx, pool, svc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, db := auto["DATABASE_URL"]
+		_, redis := auto["REDIS_URL"]
+		if !db && !redis {
+			t.Errorf("%s is linked but gets no DATABASE_URL or REDIS_URL: %v", svc.Name, auto)
+		}
 	}
 }
 

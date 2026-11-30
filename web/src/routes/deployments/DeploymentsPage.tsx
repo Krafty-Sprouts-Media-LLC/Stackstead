@@ -33,7 +33,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
-import { STEP_LABEL, stepLog, stepsQuery } from '@/routes/deployments/model'
+import { isLive, STEP_LABEL, stepLog, stepsQuery } from '@/routes/deployments/model'
 import { RollbackTag } from '@/routes/services/rollback'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -114,15 +114,18 @@ function zone() {
 }
 
 /** A deployment opened in place: its steps and the end of the log that matters. */
-function Opened({ ws, d, title }: { ws: string; d: WorkspaceDeployment; title: string }) {
-	const live = isRunning(d)
-	const steps = useQuery(stepsQuery(ws, d.id, live)).data ?? []
+function Opened({ ws, d, title, now }: { ws: string; d: WorkspaceDeployment; title: string; now: number }) {
+	// Waiting for a choice is still going: it polls like a running one (#448).
+	const live = isLive(d.status)
+	const stepsQ = useQuery(stepsQuery(ws, d.id, live))
+	const steps = stepsQ.data ?? []
 	// The step whose log matters: the last one that failed (a part's own step, after its
 	// stage's), else the last running or waiting one, else the last; as the deployment page picks.
 	const last = (st: string) => steps.filter((s) => s.state === st).at(-1)
 	const focus = last('failed') ?? last('running') ?? last('waiting') ?? steps.at(-1)
 	const log = useQuery({
-		queryKey: ['deployments', ws, d.id, 'log', focus?.key ?? ''],
+		// The deployment page's cache, so a log read there is not read again here.
+		queryKey: ['pipeline', ws, d.id, 'log', focus?.key],
 		queryFn: () => stepLog(ws, d.id, focus?.key ?? ''),
 		enabled: !!focus,
 		refetchInterval: live ? 3000 : false,
@@ -131,6 +134,14 @@ function Opened({ ws, d, title }: { ws: string; d: WorkspaceDeployment; title: s
 	const tag = focus ? stepName(focus.key, d).split(' ')[0].toLowerCase() : ''
 	return (
 		<section aria-label={title} className="mt-3 ml-7.5">
+			{stepsQ.isPending && (
+				<p role="status" className="text-note text-ink-3">
+					Looking at the steps…
+				</p>
+			)}
+			{stepsQ.isError && (
+				<p className="text-note text-err-ink">The steps could not be read. {stepsQ.error.message}</p>
+			)}
 			<ol className="grid gap-0.5">
 				{steps.map((s) => (
 					<li
@@ -151,10 +162,23 @@ function Opened({ ws, d, title }: { ws: string; d: WorkspaceDeployment; title: s
 							{stepName(s.key, d)}
 							{s.message && <span className="block text-note font-normal text-ink-3">{s.message}</span>}
 						</span>
-						<time className="font-mono text-xs text-ink-3">{took(s.runAt ?? s.startedAt, s.finishedAt)}</time>
+						<time className="font-mono text-xs text-ink-3">
+							{took(
+								s.runAt ?? s.startedAt,
+								s.finishedAt ?? (s.state === 'running' ? new Date(now).toISOString() : null),
+							)}
+						</time>
 					</li>
 				))}
 			</ol>
+			{focus && log.isPending && (
+				<p role="status" className="mt-2.5 text-note text-ink-3">
+					Looking at the log…
+				</p>
+			)}
+			{focus && log.isError && (
+				<p className="mt-2.5 text-note text-err-ink">The log could not be read. {log.error.message}</p>
+			)}
 			{focus && lines.join('').trim() && (
 				// The helper writes each line's time in UTC, not in the page's time zone.
 				<div className="mt-2.5">
@@ -279,7 +303,7 @@ function Line({
 					</Go>
 				</span>
 			</div>
-			{open && <Opened ws={ws} d={d} title={title} />}
+			{open && <Opened ws={ws} d={d} title={title} now={now} />}
 		</li>
 	)
 }

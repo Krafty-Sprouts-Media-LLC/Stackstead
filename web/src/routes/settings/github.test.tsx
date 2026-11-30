@@ -19,6 +19,9 @@ function api(instanceAdmin: boolean, connected: boolean) {
 	return mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
 		'GET /api/v1/me': { body: { ...ME, user: { ...ME.user, instanceAdmin } } },
+		[`POST ${W}/github/install`]: {
+			body: { url: 'https://github.com/apps/stackstead-harbourpine/installations/new' },
+		},
 		[`GET ${W}/github`]: {
 			body: connected
 				? {
@@ -80,6 +83,22 @@ describe('github settings', () => {
 		expect(screen.getByText('3 repositories')).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Add an account or organisation' })).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Replace' })).not.toBeInTheDocument()
+	})
+
+	it('Add an account or organisation opens GitHub in a new tab and keeps the dashboard here (#420)', async () => {
+		api(false, true)
+		const tab = { closed: false, opener: {}, location: { href: '' }, close: vi.fn() }
+		const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+		await openPanel()
+		// The app's own account is added already: say so rather than imply something new happens.
+		expect(
+			await screen.findByText(/harbourpine is added\. To change which repositories it shares/),
+		).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Add an account or organisation' }))
+		await waitFor(() => expect(tab.location.href).toContain('/installations/new'))
+		expect(open).toHaveBeenCalledWith('', '_blank')
+		expect(tab.opener).toBeNull()
+		open.mockRestore()
 	})
 
 	it('replace removes the app, then connects a new one through GitHub', async () => {
