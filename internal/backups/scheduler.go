@@ -127,6 +127,9 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	if err := s.d.cleanLeftoverTests(ctx); err != nil {
 		return err
 	}
+	if err := s.d.recoverRevives(ctx); err != nil {
+		return err
+	}
 	_, err := s.d.Pool.Exec(ctx, `update restores set state = 'failed', updated_at = $1,
 		error = 'The control server restarted while this restore was ' || state || ', so it stopped there. Discard it, or use Undo if it had started switching.'
 		where state in ('preparing', 'checking', 'applying') and not test`, s.d.now())
@@ -155,6 +158,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		{"checking that changes are sent", s.checkSending},
 		{"removing moments no longer listed", s.dropOldMoments},
 		{"removing old undo points", s.forgetUndo},
+		{"removing deleted apps' backups", s.removeDeleted},
 		{"pruning storages", s.prune},
 		{"looking for late backups", s.late},
 		{"handing off restore tests", s.startRestoreTests},

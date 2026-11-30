@@ -228,7 +228,7 @@ describe('one server', () => {
 	it('a server on the address it was told shows no such row', async () => {
 		api(server({}))
 		renderAt('/w1/servers/s1')
-		await screen.findByText('main-01')
+		await within(await screen.findByRole('main')).findByText('main-01')
 		expect(
 			screen.queryByText(/could not reach the control server at its new address/),
 		).not.toBeInTheDocument()

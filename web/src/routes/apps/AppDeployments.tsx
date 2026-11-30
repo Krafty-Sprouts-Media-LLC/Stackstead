@@ -180,6 +180,14 @@ function Row({
 	const t = took(e.startedAt, e.finishedAt)
 	const meta = [e.startedBy || FROM[e.trigger] || HOW[e.trigger] || e.trigger, when(e.createdAt)]
 	const builtHere = e.source === 'git'
+	// One line, one separator between pieces (#1160).
+	const detail = [
+		{ text: word.text, className: cn('font-medium', WORD_TONE[word.tone]) },
+		{ text: String(meta[0]) },
+		{ text: String(meta[1]) },
+		...(builtHere ? [{ text: 'built here from Git' }] : []),
+		...(t ? [{ text: `took ${t}` }] : []),
+	] as { text: string; className?: string }[]
 	return (
 		<li className="flex flex-wrap items-start gap-x-3 gap-y-1 border-line py-3.5 not-first:border-t">
 			<span className="pt-0.5">
@@ -203,13 +211,13 @@ function Row({
 						entryTitle(e, appName)
 					)}
 				</p>
-				<p className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-note text-ink-3">
-					<span className={cn('font-medium', WORD_TONE[word.tone])}>{word.text}</span>
-					<span>
-						{meta[0]}, {meta[1]}
-						{builtHere && <span>built here from Git</span>}
-					</span>
-					{t && <span>took {t}</span>}
+				<p data-testid="deploy-details" className="mt-0.5 text-note text-ink-3">
+					{detail.map((d, i) => (
+						<span key={d.text}>
+							{i > 0 && ' · '}
+							<span className={d.className}>{d.text}</span>
+						</span>
+					))}
 				</p>
 				<div className="mt-2 flex flex-wrap gap-1.5">
 					{e.parts.map((p, i) => (

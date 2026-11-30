@@ -186,6 +186,17 @@ Stackstead checks that your backups can be restored, by itself. Each week (or mo
 - **When:** two hours after the latest daily policy's time, in the workspace's time zone, or 04:00 when only hourly policies exist. Parts over 20 GB are tested monthly even when the choice is weekly.
 - **What you see:** **Backups** shows the last result, how many parts passed, and when the next run is. A failed test is data at risk and wakes you, with the reason. **Skipped** is not a failure: the server did not have room, or you were restoring that part yourself. It says why, and the test runs again next time. If nothing has passed for 35 days, you are told.
 
+## When you delete an app
+
+Deleting an app (its **Settings, Danger zone, Delete**) asks what happens to its backups. Nothing else in Stackstead brings back a deleted app, so the default keeps them.
+
+- **Keep its backups for 30 days** (the default). The dialog says until when. **Backups** lists the deleted app under **Deleted apps** until then, with **Restore into a new app**. After 30 days its restore points are deleted from the storage, and Activity says so.
+- **Delete its backups now.** A second step names every restore point that goes (how many, how big, of which parts, in which storage) before anything is deleted. They are removed from the storage within a minute, and the storage frees their space at once. They cannot be restored afterwards.
+
+**Restore into a new app** (owners and admins) makes a new app as the deleted one was: its environments, parts, settings and variables. It never reuses the deleted app, and asks for another name when an app already has its name. Its databases are new, with new passwords, and its data goes back in from its newest backups: files into its volumes, Redis data in place, then PostgreSQL's data once the database has started. Secrets come back by name only, as variables to set: an app that needs one starts once you set it and deploy. Its own domains are not moved; add them to the new app.
+
+While they are kept, the bucket's README names the deleted app's parts and says until when, so you can also restore them by hand.
+
 ## Keep a restore point for good
 
 On **Runs**, or a service's **Backups**, an admin chooses **Keep for good** on a backup. Retention never removes it.

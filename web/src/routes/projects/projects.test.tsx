@@ -294,7 +294,73 @@ describe('project sections (backups, shared variables, settings)', () => {
 			.map((c) => c.path.split('/').slice(-2).join('/'))
 		// One request: the server deletes the app and its parts together, or nothing.
 		expect(deleted).toEqual(['projects/p1'])
-		expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({ withParts: true })
+		expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({ withParts: true, deleteBackups: false })
+	})
+
+	const ON_DELETE = {
+		points: 9,
+		bytes: 3 * 1024 ** 3,
+		keepUntil: '2026-12-30T10:00:00Z',
+		storages: ['B2'],
+		parts: [
+			{ id: 'v1', name: 'web', kind: 'app', environment: 'production', parts: ['volumes', 'settings'] },
+			{
+				id: 'v2',
+				name: 'db',
+				kind: 'database',
+				environment: 'production',
+				engine: 'postgres',
+				parts: ['database'],
+			},
+		],
+	}
+
+	/** Opens the delete dialog of Booking, which has backups, and types its name. */
+	async function openDelete() {
+		await screen.findByRole('region', { name: 'Danger zone' })
+		const line = document.getElementById('set-deleteApp') as HTMLElement
+		await userEvent.click(within(line).getByRole('button', { name: 'Delete' }))
+		const dialog = await screen.findByRole('alertdialog')
+		await userEvent.type(within(dialog).getByLabelText(/Type/), 'Booking')
+		return dialog
+	}
+
+	it('deleting an app keeps its backups for 30 days by default, and says until when (#1031)', async () => {
+		const calls = api('owner', [booking], {
+			'GET /api/v1/workspaces/w1/projects/p1/backups-on-delete': { body: ON_DELETE },
+			'DELETE /api/v1/workspaces/w1/projects/p1': {
+				body: { ok: true, backupsKeptUntil: '2026-12-30T10:00:00Z' },
+			},
+		})
+		renderAt('/w1/apps/p1/settings?sec=danger')
+		const dialog = await openDelete()
+		const keep = await within(dialog).findByRole('radio', {
+			name: /Keep its backups for 30 days, until .*2026/,
+		})
+		expect(keep).toBeChecked()
+		expect(within(dialog).getByText(/9 restore points, 3 GB/)).toBeInTheDocument()
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Delete Booking' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true))
+		expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({ withParts: true, deleteBackups: false })
+	})
+
+	it('"Delete its backups now" asks a second time, naming what goes, before it deletes them (#1031)', async () => {
+		const calls = api('owner', [booking], {
+			'GET /api/v1/workspaces/w1/projects/p1/backups-on-delete': { body: ON_DELETE },
+			'DELETE /api/v1/workspaces/w1/projects/p1': { body: { ok: true, backupsDeleted: 9 } },
+		})
+		renderAt('/w1/apps/p1/settings?sec=danger')
+		const dialog = await openDelete()
+		await userEvent.click(await within(dialog).findByRole('radio', { name: 'Delete its backups now' }))
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Next' }))
+		const second = await screen.findByRole('alertdialog', { name: 'Also delete the backups of Booking?' })
+		expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+		expect(
+			within(second).getByText(/9 restore points, 3 GB in B2: web \(files, settings\); db \(data\)/),
+		).toBeInTheDocument()
+		await userEvent.click(within(second).getByRole('button', { name: 'Delete Booking and its backups' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true))
+		expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({ withParts: true, deleteBackups: true })
 	})
 
 	it('environments are their own tab, each with its server', async () => {

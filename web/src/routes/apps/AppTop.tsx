@@ -30,7 +30,7 @@ import { appState } from '@/routes/apps/AppsPage'
 import { AppHeader, AppTabs } from '@/routes/apps/app-header'
 import { ComposeImportDialog } from '@/routes/apps/ComposeImport'
 import { changesWord, neverDeployed, tabMarks, useChanges } from '@/routes/apps/changes'
-import { EnvSwitch, isProduction } from '@/routes/apps/env-switch'
+import { EnvSwitch, isProduction, liveCommits } from '@/routes/apps/env-switch'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { DeployDialog } from '@/routes/apps/part/DeployDialog'
 import { partTrouble, unreachableServers } from '@/routes/apps/trouble'
@@ -114,6 +114,7 @@ export function AppTop({
 	)
 	const base = `/${w.id}/apps/${p.slug ?? p.id}`
 	const production = envs.find(isProduction)
+	const live = liveCommits(deps.data ?? [], p.id)
 	const q = current && envs.length > 1 ? `?env=${encodeURIComponent(current.name)}` : ''
 
 	// One deploy of every app part of the environment shown; parts in a deploy group go as their group.
@@ -135,7 +136,8 @@ export function AppTop({
 									href: `${tab === 'overview' ? base : `${base}/${tab}`}?env=${encodeURIComponent(e.name)}`,
 								})
 							}
-							onAll={() => navigate({ href: `${base}/environments${q}` })}
+							live={live}
+							onAdd={admin ? () => setAddingEnv(true) : undefined}
 						/>
 					)
 				}
@@ -227,7 +229,9 @@ export function AppTop({
 									</DropdownMenuItem>
 								)}
 								{admin && (
-									<DropdownMenuItem onClick={() => setAddingEnv(true)}>Add an environment</DropdownMenuItem>
+									<DropdownMenuItem onClick={() => setAddingEnv(true)}>
+										{envs.length > 1 ? 'Add a copy' : 'Add a copy, like staging'}
+									</DropdownMenuItem>
 								)}
 								{dev && (
 									<DropdownMenuItem

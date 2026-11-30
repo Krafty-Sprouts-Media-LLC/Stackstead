@@ -124,7 +124,8 @@ func TestDomainAdd_RouteInDesired(t *testing.T) {
 		}
 	}
 	slices.Sort(hosts)
-	if !slices.Equal(hosts, []string{"shop.example.com", "web.203-0-113-7.sslip.io"}) {
+	// The www switch is its own route now, sending www. to the domain (#1161).
+	if !slices.Equal(hosts, []string{"shop.example.com", "web.203-0-113-7.sslip.io", "www.shop.example.com"}) {
 		t.Fatalf("hosts = %v", hosts)
 	}
 	auto, _ := domains.Automatic(context.Background(), f.pool, mustService(t, f))

@@ -20,6 +20,10 @@ func (s *server) mountDomains(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/services/{id}/domains", act("domain.add", 201, map[string]string{"id": "serviceId"}))
 	h("DELETE /api/v1/workspaces/{ws}/domains/{id}", act("domain.remove", 200, map[string]string{"id": "id"}))
 	h("PUT /api/v1/workspaces/{ws}/domains/{id}/upload-limit", act("domain.upload_limit", 200, map[string]string{"id": "id"})) // #726
+	// The main address (#1089, #1161): an own domain's role, or the
+	// Stackstead address's, which has no id and is never removed.
+	h("PUT /api/v1/workspaces/{ws}/domains/{id}/role", act("domain.set_role", 200, map[string]string{"id": "id"}))
+	h("PUT /api/v1/workspaces/{ws}/services/{id}/stackstead-address/role", act("domain.set_role", 200, map[string]string{"id": "serviceId"}))
 }
 
 func (s *server) serviceAddresses(w http.ResponseWriter, r *http.Request) {
@@ -35,24 +39,58 @@ func (s *server) serviceAddresses(w http.ResponseWriter, r *http.Request) {
 		ours = []net.IP{net.ParseIP(*ip)}
 	}
 	items := []map[string]any{}
-	if t, problem := domains.TemporaryWithNote(ctx, s.Pool, x); t != "" {
-		note := "for testing"
-		if problem != "" {
-			note = problem // the app-domain record is not Stackstead's (#562)
-		}
-		items = append(items, map[string]any{"host": t, "kind": "temporary", "note": note})
-	}
 	own, err := domains.OfService(ctx, s.Pool, x.ID)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
+	t, problem := domains.TemporaryWithNote(ctx, s.Pool, x)
+	// Where the other addresses send visitors now: the main address once it
+	// works over HTTPS; until then they serve the app.
+	target := domains.Target(t, own)
+	main := ""
+	for _, d := range own {
+		if d.Role == domains.RoleMain {
+			main = d.Host
+		}
+	}
+	if t != "" {
+		note := "for testing"
+		if problem != "" {
+			note = problem // the app-domain record is not Stackstead's (#562)
+		}
+		role := domains.RoleMain
+		if main != "" {
+			role = domains.TemporaryRole(ctx, s.Pool, x.ID)
+		}
+		item := map[string]any{"host": t, "kind": "temporary", "note": note, "role": role, "removable": false}
+		if role == domains.RoleRedirect {
+			addRedirect(item, target, main)
+		}
+		items = append(items, item)
+	}
 	for _, d := range own {
 		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		dns := domains.Check(cctx, net.DefaultResolver, d.Host, ours)
 		cancel()
-		items = append(items, map[string]any{"id": d.ID, "host": d.Host, "kind": "own", "forceHttps": d.ForceHTTPS, "wwwRedirect": d.WWWRedirect,
-			"basicAuthUser": d.BasicAuth, "pathPrefix": d.PathPrefix, "maxBodyBytes": d.MaxBodyBytes, "dns": dns, "cert": d.Cert})
+		item := map[string]any{"id": d.ID, "host": d.Host, "kind": "own", "forceHttps": d.ForceHTTPS, "wwwRedirect": d.WWWRedirect,
+			"basicAuthUser": d.BasicAuth, "pathPrefix": d.PathPrefix, "maxBodyBytes": d.MaxBodyBytes, "dns": dns, "cert": d.Cert,
+			"role": d.Role, "removable": true}
+		if d.Role == domains.RoleRedirect && d.Host != target {
+			addRedirect(item, target, main)
+		}
+		items = append(items, item)
 	}
 	writeJSON(w, 200, map[string]any{"addresses": items})
+}
+
+// addRedirect says where an address with the redirect role sends visitors:
+// redirectsTo when it does now, or waitingFor the main address while that
+// does not work over HTTPS yet, when it serves the app instead.
+func addRedirect(item map[string]any, target, main string) {
+	if target != "" {
+		item["redirectsTo"] = target
+		return
+	}
+	item["waitingFor"] = main
 }

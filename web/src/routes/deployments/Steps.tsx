@@ -81,14 +81,18 @@ export function Steps({
 										)}
 									>
 										<StepIcon state={r.state} />
-										<span className="min-w-0 flex-1 truncate">{r.label}</span>
+										<span className="min-w-0 flex-1 truncate" title={r.label}>
+											{r.label}
+										</span>
 										<time className={TIME}>{took != null ? secs(took) : ''}</time>
 									</button>
 								</div>
 							) : (
 								<div className="flex min-h-10 items-center gap-2.5 py-1.5 text-ui text-ink-3">
 									<StepIcon state={r.state} />
-									<span className="min-w-0 flex-1 truncate">{r.label}</span>
+									<span className="min-w-0 flex-1 truncate" title={r.label}>
+										{r.label}
+									</span>
 								</div>
 							)}
 							{reached && (parts.length > 0 || r.sub) && (
@@ -108,6 +112,7 @@ export function Steps({
 												>
 													<span className="flex items-center gap-2.5">
 														<span
+															title={p.sub ? `${p.label} ${p.sub}` : p.label}
 															className={cn(
 																'min-w-0 flex-1 truncate text-ui text-ink-2',
 																selected === p.key && parts.length > 1 && 'font-medium text-ink',

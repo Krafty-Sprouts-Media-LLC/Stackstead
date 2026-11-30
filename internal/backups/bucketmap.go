@@ -15,6 +15,7 @@ package backups
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"strings"
@@ -48,6 +49,9 @@ type MapPart struct {
 	// RemovedAt is when the service was removed: its restore points stay in
 	// the storage until they are deleted, and the map keeps naming them (#1142).
 	RemovedAt *time.Time `json:"removedAt,omitempty"`
+	// KeptUntil is when Stackstead deletes the restore points of a deleted
+	// app's part (#1031); until then it can restore them into a new app.
+	KeptUntil *time.Time `json:"keptUntil,omitempty"`
 }
 
 // keepRemoved remembers each part the map lists in storage, and adds back
@@ -120,6 +124,16 @@ func keepRemoved(ctx context.Context, q db.Querier, ws, storage uuid.UUID, parts
 			return nil, err
 		}
 		p.RemovedAt = &at
+		p.KeptUntil = nil
+		var until time.Time
+		switch err := q.QueryRow(ctx, `select a.keep_until from deleted_app_points pt join deleted_apps a on a.id = pt.deleted_app_id
+			where a.workspace_id = $1 and pt.service_id = $2 and a.state = 'kept' order by a.keep_until desc limit 1`, ws, g.id).Scan(&until); {
+		case err == nil:
+			until = until.UTC()
+			p.KeptUntil = &until
+		case !errors.Is(err, pgx.ErrNoRows):
+			return nil, err
+		}
 		parts = append(parts, p)
 	}
 	return parts, nil
@@ -369,7 +383,12 @@ func workspaceReadme(wsName string, ws uuid.UUID, st Storage, repo string, parts
 			what = engineWord(p.Engine) + " database"
 		}
 		fmt.Fprintf(&b, "\n%s (%s, environment %s)\n  id %s\n", p.Name, what, p.Environment, p.ServiceID)
-		if p.RemovedAt != nil {
+		switch {
+		case p.RemovedAt != nil && p.KeptUntil != nil:
+			fmt.Fprintf(&b, "  deleted with its app on %s; its restore points are kept until %s, then Stackstead deletes them\n",
+				p.RemovedAt.Format("2006-01-02"), p.KeptUntil.Format("2006-01-02"))
+			b.WriteString("  (until then, Backups in Stackstead can restore the app into a new app)\n")
+		case p.RemovedAt != nil:
 			fmt.Fprintf(&b, "  removed from Stackstead on %s; its restore points stay here until they are deleted\n",
 				p.RemovedAt.Format("2006-01-02"))
 		}

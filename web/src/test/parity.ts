@@ -28,6 +28,8 @@ export const PARITY: Screen[] = [
 		name: 'One app',
 		files: [
 			'routes/apps/AppPage.tsx',
+			'routes/apps/overview-how.tsx',
+			'routes/apps/overview-blocks.tsx',
 			'routes/apps/AppTop.tsx',
 			'routes/apps/parts-map.tsx',
 			'routes/apps/part-panel.tsx',

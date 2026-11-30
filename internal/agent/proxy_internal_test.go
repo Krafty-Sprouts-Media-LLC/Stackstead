@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
 	"reflect"
 	"runtime"
@@ -131,7 +133,7 @@ func TestProxyConfig_WWWRedirectAndForceHTTPS(t *testing.T) {
 		t.Fatalf("https routes = %d, want the www redirect and the app", len(https))
 	}
 	www, _ := json.Marshal(https[0])
-	if !strings.Contains(string(www), `"host":["www.example.com"]`) || !strings.Contains(string(www), `https://example.com{http.request.uri}`) || !strings.Contains(string(www), `"status_code":308`) {
+	if !strings.Contains(string(www), `"host":["www.example.com"]`) || !strings.Contains(string(www), `https://example.com{http.request.uri}`) || !strings.Contains(string(www), `"status_code":301`) {
 		t.Fatalf("www route = %s", www)
 	}
 	app, _ := json.Marshal(https[1])
@@ -141,6 +143,82 @@ func TestProxyConfig_WWWRedirectAndForceHTTPS(t *testing.T) {
 	httpRoutes, _ := json.Marshal(dig(got, "apps", "http", "servers", "http", "routes"))
 	if !strings.Contains(string(httpRoutes), `https://{http.request.host}{http.request.uri}`) || strings.Contains(string(httpRoutes), "reverse_proxy") {
 		t.Fatalf("plain HTTP must only redirect to HTTPS: %s", httpRoutes)
+	}
+}
+
+// #1089, #1161: an address that is not the app's main one answers a
+// permanent redirect to the main one, keeping the path and query, and never
+// reaches the app. Plain HTTP still goes to HTTPS on the same name first.
+func TestProxyConfig_RedirectRoute(t *testing.T) {
+	got := caddyJSON(t, proto.ProxyConfig{Routes: []proto.Route{
+		{Hosts: []string{"web.203-0-113-7.sslip.io"}, Upstreams: []string{"10.0.0.5:80"}, ForceHTTPS: true, RedirectTo: "shop.example.com",
+			BasicAuth: &proto.BasicAuth{Username: "team", PasswordHash: "$2a$14$hash"}},
+		{Hosts: []string{"shop.example.com"}, Upstreams: []string{"10.0.0.5:80"}, ForceHTTPS: true},
+	}})
+	https, _ := dig(got, "apps", "http", "servers", "https", "routes").([]any)
+	if len(https) != 2 {
+		t.Fatalf("https routes = %d, want 2", len(https))
+	}
+	var redirect, main string
+	for _, r := range https {
+		b, _ := json.Marshal(r)
+		if strings.Contains(string(b), "sslip.io") {
+			redirect = string(b)
+		} else {
+			main = string(b)
+		}
+	}
+	want := `"handle":[{"handler":"static_response","headers":{"Location":["https://shop.example.com{http.request.uri}"]},"status_code":301}]`
+	if !strings.Contains(redirect, want) {
+		t.Fatalf("redirect route = %s, want only %s", redirect, want)
+	}
+	if !strings.Contains(main, "reverse_proxy") {
+		t.Fatalf("main route = %s, want the app", main)
+	}
+	httpRoutes, _ := json.Marshal(dig(got, "apps", "http", "servers", "http", "routes"))
+	if !strings.Contains(string(httpRoutes), `https://{http.request.host}{http.request.uri}`) || strings.Contains(string(httpRoutes), "shop.example.com{") {
+		t.Fatalf("plain HTTP must go to HTTPS on the same name first: %s", httpRoutes)
+	}
+
+	// Without forced HTTPS, plain HTTP goes straight to the main address.
+	got = caddyJSON(t, proto.ProxyConfig{Routes: []proto.Route{
+		{Hosts: []string{"example.com"}, Upstreams: []string{"10.0.0.5:80"}, RedirectTo: "www.example.com"},
+	}})
+	httpRoutes, _ = json.Marshal(dig(got, "apps", "http", "servers", "http", "routes"))
+	if !strings.Contains(string(httpRoutes), `https://www.example.com{http.request.uri}`) || strings.Contains(string(httpRoutes), "reverse_proxy") {
+		t.Fatalf("plain HTTP redirect = %s", httpRoutes)
+	}
+}
+
+// Every route that answers a redirect matches only origin-form paths
+// (/...), so an opaque request target (GET http:@evil.com) cannot put
+// another host into the Location (found in the security review of #1164).
+func TestProxyConfig_RedirectsMatchOnlyPaths(t *testing.T) {
+	got := caddyJSON(t, proto.ProxyConfig{Routes: []proto.Route{
+		{Hosts: []string{"old.example.com"}, Upstreams: []string{"10.0.0.5:80"}, RedirectTo: "example.com"},
+		{Hosts: []string{"example.com"}, Upstreams: []string{"10.0.0.5:80"}, ForceHTTPS: true, WWWRedirect: true},
+	}, DashboardUpstream: "127.0.0.1:8080", DashboardHosts: []string{"dash.example.com"}})
+	for _, server := range []string{"https", "http"} {
+		routes, _ := dig(got, "apps", "http", "servers", server, "routes").([]any)
+		for _, r := range routes {
+			b, _ := json.Marshal(r)
+			if strings.Contains(string(b), `"Location"`) && !strings.Contains(string(b), `"path":["/*"]`) {
+				t.Errorf("%s redirect route matches any request target: %s", server, b)
+			}
+		}
+	}
+}
+
+// A redirect's target is a bare host name: anything that could carry a
+// scheme, a path, a port or a user into the Location is refused.
+func TestProxyConfig_RedirectTargetMustBeAHost(t *testing.T) {
+	for _, bad := range []string{"evil.com/x", "a@evil.com", "evil.com:8443", "https://evil.com", "{http.request.host}", "evil com", "evil.com?x", "evil.com#x", "\\evil.com"} {
+		_, err := buildCaddyConfig(proto.ProxyConfig{Routes: []proto.Route{
+			{Hosts: []string{"example.com"}, Upstreams: []string{"10.0.0.5:80"}, RedirectTo: bad},
+		}}, DefaultPorts)
+		if err == nil {
+			t.Errorf("redirect to %q accepted", bad)
+		}
 	}
 }
 
@@ -206,11 +284,30 @@ func TestProxy_LoadsIntoRealCaddy(t *testing.T) {
 		{Hosts: []string{"whoami.localhost"}, Upstreams: []string{proto.UpstreamAlias(app) + ":80"}},
 		{Hosts: []string{"secret.localhost"}, Upstreams: []string{proto.UpstreamAlias(app) + ":80"},
 			BasicAuth: &proto.BasicAuth{Username: "team", PasswordHash: string(hash)}},
+		{Hosts: []string{"old.localhost"}, Upstreams: []string{proto.UpstreamAlias(app) + ":80"}, RedirectTo: "whoami.localhost"},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
+		// #1089: an address that is not main answers 301 to the main one,
+		// with the path and query; the Host a visitor sends changes nothing.
+		noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		rreq, _ := http.NewRequest(http.MethodGet, "http://127.0.0.1:18080/a/b?x=1&y=2", nil)
+		rreq.Host = "old.localhost"
+		r, err := noFollow.Do(rreq)
+		if err != nil || r.StatusCode != http.StatusMovedPermanently || r.Header.Get("Location") != "https://whoami.localhost/a/b?x=1&y=2" {
+			t.Errorf("redirect = %v %v", r, err)
+		}
+		// An opaque request target cannot change the Location's host.
+		if conn, err := net.Dial("tcp", "127.0.0.1:18080"); err == nil {
+			_, _ = conn.Write([]byte("GET http:@evil.com HTTP/1.1\r\nHost: old.localhost\r\nConnection: close\r\n\r\n"))
+			b, _ := io.ReadAll(conn)
+			_ = conn.Close()
+			if strings.Contains(strings.ToLower(string(b)), "evil.com") {
+				t.Errorf("opaque target answered %q", b)
+			}
+		}
 		// Basic auth: refused without the password, let through with it.
 		sreq, _ := http.NewRequest(http.MethodGet, "http://127.0.0.1:18080/", nil)
 		sreq.Host = "secret.localhost"

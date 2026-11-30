@@ -8,6 +8,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -297,15 +298,16 @@ func (r *Reconciler) copyTail(ctx context.Context, name string, n int) string {
 const steadyFor = 30 * time.Second
 
 // stable reports whether the copy name is running now, has not restarted
-// since it was made, and has been up for steadyFor.
-func (r *Reconciler) stable(ctx context.Context, s proto.DesiredService, name string) bool {
+// since it was made, and has been up for steadyFor, or for the whole health
+// wait when that was shorter (#1145).
+func (r *Reconciler) stable(ctx context.Context, s proto.DesiredService, name string, waited time.Duration) bool {
 	list, err := r.Driver.List(ctx, s.ID)
 	if err != nil {
 		return false
 	}
 	for _, c := range list {
 		if c.Name == name {
-			return c.State == "running" && c.Restarts == 0 && !c.StartedAt.IsZero() && r.Now().Sub(c.StartedAt) >= steadyFor
+			return c.State == "running" && c.Restarts == 0 && !c.StartedAt.IsZero() && r.Now().Sub(c.StartedAt) >= min(steadyFor, waited)
 		}
 	}
 	return false
@@ -321,7 +323,7 @@ func (r *Reconciler) healthMessage(ctx context.Context, s proto.DesiredService, 
 	if timeout <= 0 {
 		timeout = 5 * time.Minute
 	}
-	if !r.stable(ctx, s, name) {
+	if !r.stable(ctx, s, name, timeout) {
 		if last := lastOutputLine(tail); last != "" {
 			return fmt.Sprintf("%s stopped while starting: %s", s.Name, last)
 		}
@@ -338,7 +340,35 @@ func (r *Reconciler) healthMessage(ctx context.Context, s proto.DesiredService, 
 				s.Name, hc.Port, pretty(timeout), strings.Join(list, ", "), ports[0])
 		}
 	}
-	return s.Name + " " + strings.TrimPrefix(err.Error(), "the copy ") + "."
+	return r.neverAnswered(s, err, timeout, tail)
+}
+
+// withinRe finds the wait the driver put at the end of a health failure.
+var withinRe = regexp.MustCompile(` within \S+$`)
+
+// migrationRe finds the lines of a migration tool running at start.
+var migrationRe = regexp.MustCompile(`(?i)migrat|alembic|flyway|liquibase|db:schema|schema (push|sync)`)
+
+// neverAnswered is the reason for a copy that stayed up but never passed its
+// check in the time given: Stackstead stopped it, and says so with the
+// numbers and what the copy last printed (#1159). Output that looks like a
+// migration running at start gets the Release command as the way out.
+func (r *Reconciler) neverAnswered(s proto.DesiredService, err error, timeout time.Duration, tail string) string {
+	what := strings.TrimPrefix(err.Error(), "the copy ")
+	if !withinRe.MatchString(what) {
+		return s.Name + " " + what + "."
+	}
+	what = withinRe.ReplaceAllString(what, " within "+pretty(timeout))
+	msg := fmt.Sprintf("%s %s, so Stackstead stopped it while it was still running.", s.Name, what)
+	last := lastOutputLine(tail)
+	if last == "" {
+		return msg
+	}
+	msg += fmt.Sprintf(" Its last line was %q.", last)
+	if migrationRe.MatchString(tail) {
+		msg += " That looks like a migration running at start. Move it to the Release command (Settings, Deploy behaviour): it runs once before the new copies start and the health check does not time it."
+	}
+	return msg
 }
 
 // lastOutputLine is the last non-empty line of text.

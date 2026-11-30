@@ -247,7 +247,7 @@ func TestPorts_SavedLoginDoesNotAllowPrivate(t *testing.T) {
 		t.Fatalf("login on a private address: %v, want ErrPrivate", err)
 	}
 	var p *registry.Problem
-	if !errors.As(err, &p) || p.Message != "Stackstead does not read registries on private network addresses." {
+	if !errors.As(err, &p) || p.Message != privateText {
 		t.Fatalf("message = %q, want the plain refusal", err)
 	}
 	got, err := registry.Client{Insecure: true, AllowPrivate: true}.Ports(context.Background(), host+"/lib/app:1", auth, "linux/amd64")
@@ -293,3 +293,7 @@ func TestRefusePrivateAddr(t *testing.T) {
 		}
 	}
 }
+
+// privateText is what a person sees when a registry on a private network is
+// refused: it says what to set (#1157).
+const privateText = "Stackstead does not read registries on private network addresses. If your registry is on your own network, whoever runs the control server can allow it by setting STACKSTEAD_REGISTRY_ALLOW_PRIVATE=1 and restarting it (Install the control server, A registry on a private network)."
