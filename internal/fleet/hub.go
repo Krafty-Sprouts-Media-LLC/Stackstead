@@ -24,6 +24,13 @@ import (
 
 const helloTimeout = 10 * time.Second
 
+// sampleBehind and sampleAhead bound a sample's time from the helper's
+// clock: one outside [now-2h, now+1m] is stored as received (#47).
+const (
+	sampleBehind = 2 * time.Hour
+	sampleAhead  = time.Minute
+)
+
 type conn struct {
 	ws     *websocket.Conn
 	cancel context.CancelFunc
@@ -68,6 +75,12 @@ func NewHub(d Deps) *Hub {
 	}
 	if d.Logf == nil {
 		d.Logf = func(string, ...any) {}
+	}
+	if d.PingInterval == 0 {
+		d.PingInterval = 30 * time.Second
+	}
+	if d.PingTimeout == 0 {
+		d.PingTimeout = 20 * time.Second
 	}
 	return &Hub{d: d, conns: map[uuid.UUID]*conn{}, relays: map[relayEnd]relayEnd{}}
 }
@@ -281,7 +294,18 @@ func (h *Hub) saveAddress(ctx context.Context, id uuid.UUID, ip string) {
 }
 
 func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, host string, leaf *x509.Certificate) {
-	ctx, cancel := context.WithCancel(context.Background())
+	// The request's context ends with the control server's run context, so
+	// a shutdown ends every helper connection too (#47).
+	ctx, cancel := context.WithCancel(parent)
+	go func() {
+		// A read whose context ends waits for a close handshake the helper
+		// may never answer; on shutdown the socket is closed at once.
+		select {
+		case <-parent.Done():
+			_ = ws.CloseNow()
+		case <-ctx.Done():
+		}
+	}()
 	defer cancel()
 	c := &conn{ws: ws, cancel: cancel, host: host}
 	defer func() { _ = ws.CloseNow() }()
@@ -363,6 +387,7 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 		return
 	}
 
+	go h.keepAlive(ctx, c)
 	for {
 		typ, b, err := ws.Read(ctx)
 		if err != nil {
@@ -416,8 +441,8 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 			if json.Unmarshal(env.Body, &m) != nil {
 				continue
 			}
-			if m.At.IsZero() {
-				m.At = h.d.Now()
+			if now := h.d.Now(); m.At.Before(now.Add(-sampleBehind)) || m.At.After(now.Add(sampleAhead)) {
+				m.At = now // no time, or a skewed clock's
 			}
 			_ = metrics.Insert(ctx, h.d.Pool, id, m)
 			_ = metrics.InsertContainers(ctx, h.d.Pool, id, m.At, m.Containers)
@@ -430,6 +455,34 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 			if h.d.OnMessage != nil {
 				h.d.OnMessage(ctx, id, env)
 			}
+		}
+	}
+}
+
+// keepAlive pings the helper every PingInterval and drops the connection
+// when an answer does not come within PingTimeout: on a half-open
+// connection reads never fail, and the helper would count as connected
+// while everything sent to it is lost (#47). Every helper answers: the
+// WebSocket library replies to pings while it reads.
+func (h *Hub) keepAlive(ctx context.Context, c *conn) {
+	t := time.NewTicker(h.d.PingInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		pctx, cancel := context.WithTimeout(ctx, h.d.PingTimeout)
+		err := c.ws.Ping(pctx)
+		cancel()
+		if err != nil {
+			if ctx.Err() == nil {
+				h.d.Logf("helper connection %s did not answer a ping in %s; dropping it so the helper reconnects", c.host, h.d.PingTimeout)
+			}
+			c.cancel()
+			_ = c.ws.CloseNow()
+			return
 		}
 	}
 }

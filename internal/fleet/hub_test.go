@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -38,6 +39,9 @@ type hubEnv struct {
 	srv   *httptest.Server
 	store *servers.Store
 	ws    uuid.UUID
+	// stop ends the server's base context, as the control server's run
+	// context ends on shutdown.
+	stop context.CancelFunc
 }
 
 func newHubEnv(t *testing.T) *hubEnv {
@@ -66,10 +70,13 @@ func newHubEnvWith(t *testing.T, change func(*fleet.Deps)) *hubEnv {
 	mux := http.NewServeMux()
 	mux.Handle("GET /connect", hub.ConnectHandler())
 	srv := httptest.NewUnstartedServer(mux)
+	base, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	srv.Config.BaseContext = func(net.Listener) context.Context { return base }
 	srv.TLS = cfg
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	return &hubEnv{pool: pool, ca: ca, hub: hub, srv: srv, store: store, ws: ws.ID}
+	return &hubEnv{pool: pool, ca: ca, hub: hub, srv: srv, store: store, ws: ws.ID, stop: stop}
 }
 
 // newServer creates a server row and a client certificate for it.
@@ -772,5 +779,88 @@ func TestRenew_NotDueIsRefused(t *testing.T) {
 	_ = e.pool.QueryRow(context.Background(), `select cert_serial from servers where id = $1`, id).Scan(&now)
 	if now != serial {
 		t.Fatal("a refused renewal changed the server's certificate")
+	}
+}
+
+// #47: a helper's connection ends when the control server shuts down; it
+// used to run on a context of its own and outlive the shutdown.
+func TestConnect_EndsWhenTheControlServerStops(t *testing.T) {
+	gone := make(chan uuid.UUID, 1)
+	e := newHubEnvWith(t, func(d *fleet.Deps) { d.OnGone = func(id uuid.UUID) { gone <- id } })
+	id, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{})
+	recv(t, c)
+	eventually(t, "the helper to be connected", func() bool { return e.hub.Connected(id) })
+	e.stop()
+	select {
+	case <-gone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the helper's connection outlived the control server's shutdown")
+	}
+}
+
+// #47: a helper that stops answering (a half-open connection) is noticed
+// by pings and dropped, rather than counted as connected for many minutes.
+func TestConnect_DropsAHelperThatStopsAnsweringPings(t *testing.T) {
+	gone := make(chan uuid.UUID, 1)
+	e := newHubEnvWith(t, func(d *fleet.Deps) {
+		d.OnGone = func(id uuid.UUID) { gone <- id }
+		d.PingInterval = 100 * time.Millisecond
+		d.PingTimeout = 200 * time.Millisecond
+	})
+	id, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{})
+	recv(t, c)
+	eventually(t, "the helper to be connected", func() bool { return e.hub.Connected(id) })
+	// The helper no longer reads, so it answers no ping.
+	select {
+	case <-gone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("a helper that answers no ping was kept")
+	}
+}
+
+// A helper that reads answers the pings and stays.
+func TestConnect_KeepsAHelperThatAnswersPings(t *testing.T) {
+	e := newHubEnvWith(t, func(d *fleet.Deps) {
+		d.PingInterval = 50 * time.Millisecond
+		d.PingTimeout = 200 * time.Millisecond
+	})
+	id, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{})
+	recv(t, c)
+	// Reading answers pings; a Read whose context ends closes the
+	// connection, so it reads in the background until the test ends.
+	go func() { _, _, _ = c.Read(context.Background()) }()
+	time.Sleep(700 * time.Millisecond)
+	if !e.hub.Connected(id) {
+		t.Fatal("a helper that answered every ping was dropped")
+	}
+}
+
+// #47: a sample's time comes from the helper's clock; one far off is
+// stored at the time it arrived, so a skewed clock cannot plant rows in
+// the future or rewrite the past.
+func TestConnect_SkewedSampleTimesAreStoredAsReceived(t *testing.T) {
+	e := newHubEnv(t)
+	id, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{})
+	recv(t, c)
+	before := time.Now()
+	send(t, c, proto.TypeMetrics, proto.Metrics{At: before.Add(48 * time.Hour), CPUPct: 1})
+	send(t, c, proto.TypeMetrics, proto.Metrics{At: before.Add(-30 * 24 * time.Hour), CPUPct: 2})
+	eventually(t, "two metric rows", func() bool {
+		var n int
+		_ = e.pool.QueryRow(context.Background(), `select count(*) from server_metrics where server_id = $1`, id).Scan(&n)
+		return n == 2
+	})
+	var lo, hi time.Time
+	_ = e.pool.QueryRow(context.Background(), `select min(at), max(at) from server_metrics where server_id = $1`, id).Scan(&lo, &hi)
+	if hi.After(time.Now().Add(time.Minute)) || lo.Before(before.Add(-2*time.Hour)) {
+		t.Fatalf("samples stored from %s to %s; sent around %s", lo, hi, before)
 	}
 }

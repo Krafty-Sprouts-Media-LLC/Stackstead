@@ -7,11 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
@@ -21,6 +24,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// JoinAttempts failed joins are allowed from one address per JoinWindow
+// (#47); a successful join clears the address's count.
+const (
+	JoinAttempts = 10
+	JoinWindow   = 10 * time.Minute
 )
 
 // HelperCertTTL is how long a helper's certificate is valid.
@@ -61,6 +71,11 @@ type Deps struct {
 	// (not its first), so the DNS records made for it can follow (#1082).
 	// It must not block.
 	OnAddress func(serverID uuid.UUID)
+	// PingInterval and PingTimeout: the hub pings each helper this often
+	// and drops one that does not answer in time (#47). Defaults 30 s and
+	// 20 s.
+	PingInterval time.Duration
+	PingTimeout  time.Duration
 }
 
 var errCodeInvalid = errors.New("This join code was already used or has expired. Create a new one in Servers, Add server.") //nolint:staticcheck // user-facing sentence
@@ -93,8 +108,25 @@ func connectURL(helperPublicURL string) string {
 // JoinHandler serves POST /join on the helper port. With a valid, unused join
 // code it creates the server, signs the helper's certificate request and
 // records Activity, all in one transaction; a failed join leaves the code usable.
+// Failed joins are limited per address (JoinAttempts per JoinWindow), so
+// codes cannot be guessed at speed.
 func JoinHandler(d Deps) http.Handler {
+	now := d.Now
+	if now == nil {
+		now = time.Now
+	}
+	tries := auth.NewLimiter(JoinAttempts, JoinWindow, now)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		addr := r.RemoteAddr
+		if host, _, err := net.SplitHostPort(addr); err == nil {
+			addr = host
+		}
+		if !tries.Attempt(addr) {
+			w.Header().Set("Retry-After", strconv.Itoa(int(JoinWindow.Seconds())))
+			writeErr(w, http.StatusTooManyRequests, "rate_limited",
+				"Too many joins failed from this address. Nothing was changed, and your join codes still work. Wait 10 minutes, then run the join command again.")
+			return
+		}
 		var req proto.JoinRequest
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
 			writeErr(w, 400, "invalid", "The helper sent a request the control server could not read.")
@@ -112,6 +144,7 @@ func JoinHandler(d Deps) http.Handler {
 			}
 			writeErr(w, 500, "internal", "Something went wrong on the control server. It has been logged.")
 		default:
+			tries.Reset(addr)
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(res)
 		}

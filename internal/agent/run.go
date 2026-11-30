@@ -17,6 +17,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -59,6 +60,13 @@ var RetryNewAddressEvery = 5 * time.Minute
 // helper tries the current address first again.
 var errRetryNew = errors.New("trying the current control address again")
 
+// PingEvery and PingTimeout: the helper pings the control server this often
+// and reconnects when an answer does not come in time (#47).
+const (
+	PingEvery   = 30 * time.Second
+	PingTimeout = 20 * time.Second
+)
+
 // ActualEvery is how often the helper reports what runs.
 const ActualEvery = 30 * time.Second
 
@@ -78,36 +86,78 @@ func DefaultBackoff(attempt int) time.Duration {
 	return time.Duration(float64(d) * jitter)
 }
 
-// ring keeps the newest BufferSize samples.
+// ring keeps the newest BufferSize samples. Each has a number, so the one
+// sent is taken out by its number: a full ring may drop the oldest sample
+// while it is being sent, and the next, unsent one must stay (#47).
 type ring struct {
-	mu  sync.Mutex
-	buf []proto.Metrics
+	mu   sync.Mutex
+	buf  []ringEntry
+	next uint64
+}
+
+type ringEntry struct {
+	id uint64
+	m  proto.Metrics
 }
 
 func (r *ring) push(m proto.Metrics) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.buf = append(r.buf, m)
+	r.next++
+	r.buf = append(r.buf, ringEntry{r.next, m})
 	if len(r.buf) > BufferSize {
-		r.buf = r.buf[len(r.buf)-BufferSize:]
+		r.buf = slices.Clone(r.buf[len(r.buf)-BufferSize:])
 	}
 }
 
-func (r *ring) peek() (proto.Metrics, bool) {
+// peek returns the oldest sample and its number.
+func (r *ring) peek() (proto.Metrics, uint64, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.buf) == 0 {
-		return proto.Metrics{}, false
+		return proto.Metrics{}, 0, false
 	}
-	return r.buf[0], true
+	return r.buf[0].m, r.buf[0].id, true
 }
 
-func (r *ring) pop() {
+// pop takes out sample id once it was sent; it does nothing when the ring
+// already dropped it.
+func (r *ring) pop(id uint64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.buf) > 0 {
+	if len(r.buf) > 0 && r.buf[0].id == id {
 		r.buf = r.buf[1:]
 	}
+}
+
+// keepAlive pings the control server every `every` and reports on the
+// returned channel when an answer does not come within timeout: on a
+// half-open connection writes still succeed, and samples would be sent
+// into the void for many minutes (#47). The connection's read loop must be
+// running, as it receives the answers.
+func keepAlive(ctx context.Context, ws *websocket.Conn, every, timeout time.Duration) <-chan error {
+	dead := make(chan error, 1)
+	go func() {
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			pctx, cancel := context.WithTimeout(ctx, timeout)
+			err := ws.Ping(pctx)
+			cancel()
+			if err != nil {
+				if ctx.Err() == nil {
+					dead <- fmt.Errorf("the control server did not answer a ping within %s: %w", timeout, err)
+				}
+				return
+			}
+		}
+	}()
+	return dead
 }
 
 // keepFlushing writes kept output to disk every second and deletes days past
@@ -672,14 +722,14 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 
 	flush := func() error {
 		for {
-			m, ok := buf.peek()
+			m, id, ok := buf.peek()
 			if !ok {
 				return nil
 			}
 			if err := send(proto.TypeMetrics, m); err != nil {
 				return err
 			}
-			buf.pop()
+			buf.pop(id)
 		}
 	}
 	if err := flush(); err != nil {
@@ -687,6 +737,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 	}
 	ping := time.NewTicker(30 * time.Second)
 	defer ping.Stop()
+	dead := keepAlive(sctx, ws, PingEvery, PingTimeout)
 	var retryNew <-chan time.Time
 	if hello.Link != nil {
 		t := time.NewTicker(RetryNewAddressEvery)
@@ -701,6 +752,9 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		case <-retryNew:
 			return errRetryNew
 		case err := <-readErr:
+			return err
+		case err := <-dead:
+			logf("%v; reconnecting.", err)
 			return err
 		case <-fresh:
 			if err := flush(); err != nil {
