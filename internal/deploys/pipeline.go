@@ -446,6 +446,39 @@ func (r *deployRun) buildKey(p Plan) string {
 	return strings.Join(append([]string{b.Repo, b.Commit, g.Builder, g.Dockerfile, g.Target, g.Context}, names...), "\x00")
 }
 
+// useBuiltImages points each built part's plan, and the deployment's
+// snapshot, at the image its build ended with. The plans are made before the
+// builds; a part that shares another's build (#729) gets the other's image
+// only then, and started under its own planned name it asked the registry
+// for an image that was never made (owner's Telema test, 2026-11-30).
+func (r *deployRun) useBuiltImages(ctx context.Context, plans []Plan, snaps map[uuid.UUID]ServiceSnapshot) error {
+	changed := false
+	for i := range plans {
+		if !plans[i].Built {
+			continue
+		}
+		b, ok := r.image(plans[i].Service.ID)
+		if !ok || b.Image == "" || b.Image == plans[i].Desired.Image {
+			continue
+		}
+		plans[i].Desired.Image = b.Image
+		snap := plans[i].Snapshot
+		snap.Image, snap.Tag, _ = strings.Cut(b.Image, ":")
+		plans[i].Snapshot = snap
+		snaps[plans[i].Service.ID] = snap
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	raw, err := json.Marshal(snaps)
+	if err != nil {
+		return err
+	}
+	_, err = r.e.d.Pool.Exec(ctx, `update deployments set snapshot = $2 where id = $1`, r.d.ID, raw)
+	return err
+}
+
 // shareBuild gives the parts that build the same image as lead its image,
 // once lead's build has ended, each with a step that says so.
 func (r *deployRun) shareBuild(bg context.Context, lead Plan, others []Plan, leadErr error) {
