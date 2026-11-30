@@ -30,14 +30,20 @@ export function useLast<T>(value: T | null): T | null {
 	return last.current
 }
 
-/** Asks before an action. typed, when set, must be typed exactly to enable it. */
+/**
+ * Asks before an action. typed, when set, must be typed exactly to enable it;
+ * body goes under the words (lists, buttons); blocked keeps the action off
+ * while something must be done first.
+ */
 export function Confirm({
 	open,
 	onOpenChange,
 	title,
 	desc,
+	body,
 	action,
 	typed,
+	blocked = false,
 	destructive = true,
 	onConfirm,
 }: {
@@ -45,8 +51,10 @@ export function Confirm({
 	onOpenChange: (o: boolean) => void
 	title: ReactNode
 	desc: ReactNode
+	body?: ReactNode
 	action: string
 	typed?: string
+	blocked?: boolean
 	destructive?: boolean
 	/** Runs the action; a rejected promise keeps the dialog open with its message. */
 	onConfirm: () => Promise<unknown>
@@ -69,6 +77,7 @@ export function Confirm({
 					<AlertDialogTitle className="text-head font-semibold tracking-tight">{title}</AlertDialogTitle>
 					<AlertDialogDescription className="text-ui text-ink-2">{desc}</AlertDialogDescription>
 				</AlertDialogHeader>
+				{body}
 				{typed && (
 					<div className="mt-4 grid gap-1.5">
 						<label htmlFor="confirm-typed" className="text-ui">
@@ -88,7 +97,7 @@ export function Confirm({
 					<AlertDialogCancel variant="ghost">Cancel</AlertDialogCancel>
 					<Button
 						variant={destructive ? 'destructive' : 'default'}
-						disabled={!ok || busy}
+						disabled={!ok || busy || blocked}
 						onClick={async () => {
 							setBusy(true)
 							setError('')

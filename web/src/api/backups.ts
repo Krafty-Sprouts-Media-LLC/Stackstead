@@ -115,6 +115,10 @@ export interface Restore {
 	updatedAt: string
 	members: string[]
 	alsoAffected: string[]
+	/** The environment of the restored service (#1099). */
+	environmentId?: string
+	/** The services Apply deploys: a change waiting on one blocks it (#1099). */
+	deploys?: string[]
 }
 
 const base = (ws: string) => `/api/v1/workspaces/${ws}/backups`
