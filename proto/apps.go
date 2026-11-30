@@ -496,7 +496,8 @@ type TunnelOpen struct {
 // TunnelAck says Bytes of a stream were consumed (each frame counted by
 // FrameCost), giving the sender that
 // much credit back. A helper sends one with no bytes right after it reaches
-// the database, to say it keeps to the window. Either side.
+// the database, to say it keeps to the window. Either side. Files downloads
+// use it too, on their stream ids (#1078, FilesWindow).
 type TunnelAck struct {
 	StreamID uint32 `json:"streamId"`
 	Bytes    int    `json:"bytes,omitempty"`

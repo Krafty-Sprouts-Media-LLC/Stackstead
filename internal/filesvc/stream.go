@@ -7,6 +7,8 @@ package filesvc
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"sync"
 	"sync/atomic"
@@ -22,18 +24,39 @@ import (
 // a stuck one from holding a request forever.
 const StreamTimeout = time.Hour
 
-// Streams carries the frames of Files transfers, one pipe per stream id. The
-// helper's answer ends a stream: Finish when it ended cleanly, Fail when the
-// job failed.
+// Messenger sends messages to helpers (the Hub): a download's
+// acknowledgements, and its end when the person stops reading.
+type Messenger interface {
+	Send(ctx context.Context, server uuid.UUID, typ string, body any) error
+}
+
+// Streams carries the frames of Files downloads, one queue per stream id.
+// Frame runs on the hub's read loop for the helper's server, so it never
+// waits on a person's browser (#1078): the helper keeps to a window of
+// unacknowledged bytes, and the download acknowledges them as they are read.
+// The helper's answer ends a stream: Finish when it ended cleanly, Fail when
+// the job failed.
 type Streams struct {
 	mu   sync.Mutex
 	open map[uint32]*sink
 	next atomic.Uint32
 }
 
+// sink is one download: frames queued for its reader.
 type sink struct {
-	r *io.PipeReader
-	w *io.PipeWriter
+	id     uint32
+	server uuid.UUID
+	hub    Messenger
+	q      *proto.Queue
+	flow   atomic.Bool   // the helper keeps to the window
+	taken  chan struct{} // a frame was read (an older helper waits on it)
+	done   chan struct{} // closed when the stream ends, for whatever reason
+	once   sync.Once
+	err    error // what the reader sees once the queue is empty: io.EOF or why it failed
+
+	// The reader's own state: one reader at a time.
+	left []byte
+	read int // bytes read since the last acknowledgement, counted by FrameCost
 }
 
 // NewStreams returns no open streams.
@@ -44,61 +67,170 @@ func (s *Streams) NextID() uint32 {
 	return proto.FilesStreamBase + s.next.Add(1)%(1<<30)
 }
 
-// Open readies a stream before its job is sent, so its first frame has a
-// reader. The caller must Close it when done with it.
-func (s *Streams) Open(id uint32) io.ReadCloser {
-	r, w := io.Pipe()
+// Open readies a download from server's helper before its job is sent, so
+// its first frame has somewhere to go. hub carries its acknowledgements. The
+// caller must Close the reader when done with it.
+func (s *Streams) Open(id uint32, server uuid.UUID, hub Messenger) io.ReadCloser {
+	k := &sink{id: id, server: server, hub: hub, q: proto.NewQueue(proto.FilesQueueMax),
+		taken: make(chan struct{}, 1), done: make(chan struct{})}
 	s.mu.Lock()
-	s.open[id] = &sink{r: r, w: w}
+	s.open[id] = k
 	s.mu.Unlock()
-	return r
+	return &reader{s: s, k: k}
 }
 
-// Frame takes bytes a helper sent for a stream (from the Hub's OnFrame). An
-// empty frame ends the stream cleanly. It waits while the reader catches up.
-func (s *Streams) Frame(id uint32, p []byte) {
+// get returns server's open stream id, or nil: a helper never reaches
+// another server's download.
+func (s *Streams) get(server uuid.UUID, id uint32) *sink {
 	s.mu.Lock()
-	k := s.open[id]
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	if k := s.open[id]; k != nil && k.server == server {
+		return k
+	}
+	return nil
+}
+
+// Frame takes bytes server's helper sent for a stream (from the Hub's
+// OnFrame). An empty frame ends the stream cleanly. A helper that keeps to
+// the window is never waited for; one that sends past it ends its download.
+// An older helper (no window, while helpers update) cannot be asked to slow
+// down, so once the queue is full Frame waits for the reader, as every
+// download did before #1078, rather than cut its download short.
+func (s *Streams) Frame(server uuid.UUID, id uint32, p []byte) {
+	k := s.get(server, id)
 	if k == nil {
-		return // a stream nobody reads any more
+		return // a stream nobody reads any more, or not this server's
+	}
+	select {
+	case <-k.done:
+		return // ended: what still comes is dropped
+	default:
 	}
 	if len(p) == 0 {
-		s.Finish(id)
+		k.end(io.EOF)
 		return
 	}
-	_, _ = k.w.Write(p) // a closed reader makes this fail; the transfer is over
+	for !k.q.Put(p) {
+		if k.flow.Load() || proto.FrameCost(len(p)) > proto.FilesQueueMax {
+			// The window was ignored: end the download, not the connection.
+			if k.end(actions.Invalid("The server sent the download faster than it was read, so it was stopped. Nothing on the server changed. Download it again.")) {
+				go k.stop() // a send: not on the read loop
+			}
+			return
+		}
+		select {
+		case <-k.taken:
+		case <-k.done:
+			return
+		}
+	}
 }
 
-// Finish ends a stream cleanly: its reader sees io.EOF.
-func (s *Streams) Finish(id uint32) {
+// Handle takes Files messages from helpers: a helper's empty acknowledgement
+// says it keeps to the download's window.
+func (s *Streams) Handle(_ context.Context, server uuid.UUID, env proto.Envelope) {
+	if env.Type != proto.TypeTunnelAck {
+		return
+	}
+	var a proto.TunnelAck
+	if json.Unmarshal(env.Body, &a) != nil || a.StreamID < proto.FilesStreamBase {
+		return
+	}
+	if k := s.get(server, a.StreamID); k != nil {
+		k.flow.Store(true)
+	}
+}
+
+// Finish ends a stream cleanly: its reader sees io.EOF after the bytes
+// already queued.
+func (s *Streams) Finish(id uint32) { s.endWith(id, io.EOF) }
+
+// Fail ends a stream with err: its reader sees err after the bytes already
+// queued.
+func (s *Streams) Fail(id uint32, err error) { s.endWith(id, err) }
+
+func (s *Streams) endWith(id uint32, err error) {
 	s.mu.Lock()
 	k := s.open[id]
 	s.mu.Unlock()
 	if k != nil {
-		_ = k.w.Close()
+		k.end(err)
 	}
 }
 
-// Fail ends a stream with err: its reader sees err.
-func (s *Streams) Fail(id uint32, err error) {
-	s.mu.Lock()
-	k := s.open[id]
-	s.mu.Unlock()
-	if k != nil {
-		_ = k.w.CloseWithError(err)
-	}
-}
-
-// Close forgets a stream and releases its reader.
+// Close forgets a stream. A download its reader left before the end is
+// stopped on the helper too, so nothing keeps waiting for credit there.
 func (s *Streams) Close(id uint32) {
 	s.mu.Lock()
 	k := s.open[id]
 	delete(s.open, id)
 	s.mu.Unlock()
-	if k != nil {
-		_ = k.r.Close()
+	if k != nil && k.end(errReaderGone) {
+		k.stop()
 	}
+}
+
+var errReaderGone = errors.New("the download was closed")
+
+// end ends the stream with err, once; it reports whether this call ended it.
+func (k *sink) end(err error) bool {
+	ended := false
+	k.once.Do(func() {
+		k.err = err
+		close(k.done)
+		ended = true
+	})
+	return ended
+}
+
+// stop tells the helper to stop sending: the download ended on this side.
+func (k *sink) stop() {
+	if k.hub == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = k.hub.Send(ctx, k.server, proto.TypeTunnelClose, proto.TunnelClose{StreamID: k.id, Reason: "the download was stopped"})
+}
+
+// reader is a download's bytes as they arrive, acknowledged as they are read.
+type reader struct {
+	s *Streams
+	k *sink
+}
+
+func (r *reader) Read(p []byte) (int, error) {
+	k := r.k
+	if len(k.left) == 0 {
+		f, err := k.q.Get(context.Background(), k.done)
+		if err != nil {
+			if k.err == nil {
+				return 0, io.EOF
+			}
+			return 0, k.err
+		}
+		select {
+		case k.taken <- struct{}{}:
+		default:
+		}
+		k.left = f
+		k.read += proto.FrameCost(len(f))
+		if k.read >= proto.FilesAckEvery && k.flow.Load() && k.hub != nil {
+			n := k.read
+			k.read = 0
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			_ = k.hub.Send(ctx, k.server, proto.TypeTunnelAck, proto.TunnelAck{StreamID: k.id, Bytes: n})
+			cancel()
+		}
+	}
+	n := copy(p, k.left)
+	k.left = k.left[n:]
+	return n, nil
+}
+
+func (r *reader) Close() error {
+	r.s.Close(r.k.id)
+	return nil
 }
 
 // Transport is what a transfer needs: jobs on helpers, frames to them, and
@@ -115,8 +247,9 @@ type Starter interface {
 	StartJob(ctx context.Context, server uuid.UUID, j proto.Job) (wait func() (proto.JobResult, error), err error)
 }
 
-// FrameSender sends binary frames to a helper.
+// FrameSender sends binary frames and messages to a helper (the Hub).
 type FrameSender interface {
+	Messenger
 	SendFrame(ctx context.Context, server uuid.UUID, streamID uint32, p []byte) error
 }
 
@@ -126,8 +259,9 @@ type FrameSender interface {
 // Read's error before any byte, so the caller can still answer with it.
 func (tr *Transport) Download(ctx context.Context, t Target, job proto.FilesJob) (io.ReadCloser, error) {
 	id := tr.Streams.NextID()
-	rd := tr.Streams.Open(id)
+	rd := tr.Streams.Open(id, t.Server, tr.Hub)
 	job.Volume, job.User, job.ReadOnly = t.Volume, t.User, t.ReadOnly
+	job.Window = proto.FilesWindow
 	go func() {
 		jctx, cancel := context.WithTimeout(ctx, StreamTimeout)
 		defer cancel()

@@ -52,6 +52,11 @@ func TestAppUsers(t *testing.T) {
 	if out, err := signIn("telema_web", pw, "select current_user"); err != nil || out != "shop_data" {
 		t.Fatalf("sign in = %q %v", out, err)
 	}
+	// #1093: the proof's own question, as the helper asks it, must be
+	// accepted for a user made by userSQL (current_user is the data role).
+	if out, err := signIn("telema_web", pw, proofSQL); err != nil || !proofAnswerOK(strings.ReplaceAll(out, "|", " "), "telema_web", "shop") {
+		t.Fatalf("the sign-in proof does not accept a made user: %q %v", out, err)
+	}
 	// #740: the app's sessions are never a superuser.
 	if out, _ := signIn("telema_web", pw, "select current_setting('is_superuser')"); out != "off" {
 		t.Fatalf("the app's session is a superuser: is_superuser = %q", out)

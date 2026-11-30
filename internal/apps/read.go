@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -21,9 +22,12 @@ const readFor = 10 * time.Second
 
 var (
 	composeNames = []string{"compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"}
-	envNames     = []string{".env.example", ".env.sample", ".env.template"}
-	nameClean    = regexp.MustCompile(`[^a-z0-9-]+`)
-	limitName    = regexp.MustCompile(`_(CPU|CPUS|MEM|MEMORY)_LIMIT$`)
+	// prodCompose matches the Compose files that describe production, which a
+	// repository keeps beside a development one (#1094).
+	prodCompose = regexp.MustCompile(`^(docker-)?compose\.(prod|production)\.ya?ml$`)
+	envNames    = []string{".env.example", ".env.sample", ".env.template"}
+	nameClean   = regexp.MustCompile(`[^a-z0-9-]+`)
+	limitName   = regexp.MustCompile(`_(CPU|CPUS|MEM|MEMORY)_LIMIT$`)
 )
 
 // madeSecrets are variables Stackstead fills with a random secret when the
@@ -56,7 +60,9 @@ func displayName(repo string) string {
 
 // files is what was found in the repository's tree.
 type files struct {
-	compose     string
+	compose     []string // top-level Compose files named for development or nothing in particular
+	prod        []string // top-level Compose files named for production (#1094)
+	composeUsed string
 	dockerfiles []string
 	env         string
 	all         map[string]bool
@@ -69,8 +75,10 @@ func scan(paths []string) files {
 		depth := strings.Count(p, "/")
 		base := path.Base(p)
 		switch {
-		case depth == 0 && f.compose == "" && contains(composeNames, base):
-			f.compose = p
+		case depth == 0 && contains(composeNames, base):
+			f.compose = append(f.compose, p)
+		case depth == 0 && prodCompose.MatchString(base):
+			f.prod = append(f.prod, p)
 		case depth == 0 && f.env == "" && contains(envNames, base):
 			f.env = p
 		case depth < maxDepth && (base == "Dockerfile" || strings.HasPrefix(base, "Dockerfile.") || strings.HasSuffix(base, ".Dockerfile")):
@@ -121,6 +129,9 @@ func Read(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	if p.Vars == nil {
 		p.Vars = []Var{}
 	}
+	if p.ComposeFiles == nil {
+		p.ComposeFiles = []string{}
+	}
 	if p.Notes == nil {
 		p.Notes = []compose.ReportLine{}
 	}
@@ -166,11 +177,32 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		return b
 	}
 	env := parseEnvExample(readFile(f.env))
-	composeFile := readFile(f.compose)
 	if readErr != nil {
 		return p, readErr
 	}
-	if f.compose != "" && fromCompose(ctx, &p, f, composeFile, readFile) {
+	// A production file describes what runs, so it is read before a
+	// development one; the first that can be used is the one (#1094).
+	candidates := append(slices.Clone(f.prod), f.compose...)
+	if i := slices.Index(candidates, repo.ComposeFile); i > 0 {
+		candidates = append([]string{repo.ComposeFile}, slices.Delete(candidates, i, i+1)...)
+	}
+	var composeFile []byte
+	usedCompose := false
+	for _, c := range candidates {
+		composeFile = readFile(c)
+		if readErr != nil {
+			return p, readErr
+		}
+		if fromCompose(ctx, &p, f, composeFile, readFile) {
+			usedCompose = true
+			f.composeUsed = c
+			break
+		}
+	}
+	p.ComposeFile = f.composeUsed
+	p.ComposeFiles = candidates
+	if usedCompose {
+		sayComposeChoice(&p, candidates, f.composeUsed)
 		// A Compose file with no part built here (databases for local
 		// work, say) still has the app itself in the repository.
 		if !hasBuild(p.Parts) {
@@ -189,6 +221,25 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	}
 	foundEnv(&p, f, env)
 	return p, readErr
+}
+
+// sayComposeChoice says which Compose file was read when the repository has
+// more than one, and why the other was not (#1094).
+func sayComposeChoice(p *Proposal, candidates []string, used string) {
+	if len(candidates) < 2 {
+		return
+	}
+	var others []string
+	for _, c := range candidates {
+		if c != used {
+			others = append(others, "`"+c+"`")
+		}
+	}
+	msg := "Read `" + used + "`; also found " + strings.Join(others, ", ") + "."
+	if prodCompose.MatchString(path.Base(used)) {
+		msg = "Read `" + used + "`, which describes production; " + strings.Join(others, ", ") + " looks like local development."
+	}
+	p.Found = append(p.Found, msg)
 }
 
 func hasBuild(parts []Part) bool {

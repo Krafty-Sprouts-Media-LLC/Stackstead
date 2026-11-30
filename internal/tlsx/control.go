@@ -6,7 +6,9 @@
 //     works from the first minute and switches over on its own once port 80 is
 //     reachable. No restart or retry command is needed.
 //   - internal: a certificate from the control server's own CA (browsers warn).
-//   - off: plain HTTP, for development or behind another proxy.
+//   - off: plain HTTP, for development or behind another proxy. Behind a
+//     proxy, Options.TrustedProxies names it so the visitor's address comes
+//     from its X-Forwarded-For (issue 44).
 //   - proxy: plain HTTP on this machine only, behind Stackstead's own web
 //     proxy (Caddy) when apps run on the control server's machine. Caddy
 //     holds the certificates; other addresses still redirect to the primary,
@@ -23,6 +25,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -98,6 +101,12 @@ type Options struct {
 	Ready func(httpAddr, httpsAddr string)
 	// BaseContext is the context of every request (defaults to Serve's ctx).
 	BaseContext context.Context
+	// TrustedProxies are the proxies in front of the dashboard in off mode
+	// (STACKSTEAD_TRUSTED_PROXIES). A request from one of them is counted as
+	// coming from the visitor its X-Forwarded-For names, so the sign-in
+	// limits apply per visitor rather than to the proxy (issue 44). Empty
+	// means the header is never believed.
+	TrustedProxies []netip.Prefix
 }
 
 // Server serves the dashboard.
@@ -248,6 +257,8 @@ func (s *Server) Serve(ctx context.Context, h http.Handler) error {
 	if s.o.Mode == Off || s.o.Mode == Proxy {
 		if s.o.Mode == Proxy {
 			h = fromProxy(s.toPrimary(h))
+		} else if len(s.o.TrustedProxies) > 0 {
+			h = fromTrusted(h, s.o.TrustedProxies)
 		}
 		srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, BaseContext: baseCtx}
 		servers = append(servers, srv)
@@ -335,4 +346,50 @@ func proxiedAddr(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return net.JoinHostPort(last, "0")
+}
+
+// fromTrusted takes the visitor's address from X-Forwarded-For when the
+// request came through one of the configured proxies (off mode).
+func fromTrusted(next http.Handler, nets []netip.Prefix) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.RemoteAddr = trustedAddr(r, nets)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// trustedAddr is the visitor's address behind the configured proxies. It
+// walks X-Forwarded-For from the right, the end the nearest proxy appended,
+// and stops at the first address that is not one of the proxies: everything
+// to the left of that came from the visitor and may be forged. A connection
+// that is not from a proxy keeps its own address, whatever the header says.
+func trustedAddr(r *http.Request, nets []netip.Prefix) string {
+	trusted := func(a netip.Addr) bool {
+		a = a.Unmap()
+		for _, n := range nets {
+			if n.Contains(a) {
+				return true
+			}
+		}
+		return false
+	}
+	ap, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil || !trusted(ap.Addr()) {
+		return r.RemoteAddr
+	}
+	var hops []string
+	for _, v := range r.Header.Values("X-Forwarded-For") {
+		hops = append(hops, strings.Split(v, ",")...)
+	}
+	got := r.RemoteAddr
+	for i := len(hops) - 1; i >= 0; i-- {
+		a, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+		if err != nil {
+			break
+		}
+		got = net.JoinHostPort(a.Unmap().String(), "0")
+		if !trusted(a) {
+			break
+		}
+	}
+	return got
 }

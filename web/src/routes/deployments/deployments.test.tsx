@@ -177,13 +177,14 @@ describe('Deployments', () => {
 		expect(within(line).getByText('Rollback to 4f2a9c8')).toBeInTheDocument()
 	})
 
-	it('says the deploy log’s times are UTC, as the log writes them', async () => {
+	it('shows the deploy log’s times in the viewer’s zone, not a UTC note', async () => {
 		api()
 		renderAt('/w1/deployments')
 		const all = await screen.findByRole('list', { name: 'Deployments' })
 		await userEvent.click(await within(all).findByRole('button', { name: /Newest finished/ }))
 		const open = await screen.findByRole('region', { name: 'Newest finished' })
-		expect(await within(open).findByText('Log times are UTC.')).toBeInTheDocument()
+		await within(open).findByRole('list')
+		expect(within(open).queryByText('Log times are UTC.')).not.toBeInTheDocument()
 	})
 
 	it('opens a running deployment by itself and says Replaced on an old live one', async () => {

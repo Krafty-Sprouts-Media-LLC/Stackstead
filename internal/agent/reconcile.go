@@ -81,6 +81,8 @@ type Reconciler struct {
 	// the ones it sends: images copied between servers ride on them.
 	SendFrame func(id uint32, p []byte) error
 	Streams   *Streams
+	// FilesFlow keeps Files downloads to the control server's window (#1078).
+	FilesFlow *FilesFlow
 	// SnapshotRoot is where database snapshots are kept (SnapshotRoot when empty).
 	SnapshotRoot string
 	// LogRoot is where services' output is kept (LogRoot when empty).
@@ -100,6 +102,9 @@ type Reconciler struct {
 	// WALGRun runs one other WAL-G command on the server (listing and
 	// removing base backups); nil uses WALG.Run. Tests replace it.
 	WALGRun func(ctx context.Context, env []string, args ...string) ([]byte, error)
+	// PutMap writes the bucket's map after a backup (#1097); nil uses
+	// bucketrules.PutFiles. Tests replace it.
+	PutMap func(ctx context.Context, repo proto.Repo, files []proto.BucketFile) error
 
 	// WALDiskUsed is how full the disk the spool and the databases' data
 	// are on is, 0 to 1; nil measures where the spool is. PGArchive is what

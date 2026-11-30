@@ -125,6 +125,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	web443, err := tlsx.New(tlsx.Options{
 		Mode: cfg.TLS, HTTPAddr: cfg.HTTPAddr, HTTPSAddr: cfg.HTTPSAddr, DataDir: cfg.DataDir,
 		Email: cfg.ACMEEmail, Staging: cfg.ACMEStaging, CA: ca, Hosts: address.Hosts, Logf: logf, BaseContext: runCtx,
+		TrustedProxies: cfg.TrustedProxies,
 		Ready: func(httpAddr, httpsAddr string) {
 			if httpsAddr != "" {
 				httpAddr = httpsAddr
@@ -164,7 +165,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	fd.OnFrame = func(id uuid.UUID, stream uint32, p []byte) {
 		switch {
 		case stream >= proto.FilesStreamBase:
-			filesStreams.Frame(stream, p)
+			filesStreams.Frame(id, stream, p)
 		case stream >= proto.TermStreamBase && stream < proto.CopyStreamBase:
 			if terms != nil {
 				terms.Frame(id, stream, p)
@@ -184,6 +185,13 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	fd.OnHello = func(id uuid.UUID) {
 		if reacher != nil {
 			reacher.Kick(id)
+		}
+	}
+	// A server that connects from a new address takes its DNS records along (#1082).
+	var dnsRecords *domains.Certs
+	fd.OnAddress = func(uuid.UUID) {
+		if dnsRecords != nil {
+			go dnsRecords.SyncRecords(runCtx)
 		}
 	}
 	hub := fleet.NewHub(fd)
@@ -301,6 +309,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		},
 		OnMessage: func(ctx context.Context, id uuid.UUID, env proto.Envelope) {
 			tunnels.Handle(ctx, id, env)
+			filesStreams.Handle(ctx, id, env)
 			terms.Handle(ctx, id, env)
 			logs.Handle(ctx, id, env)
 			if env.Type == proto.TypeUpdateResult {
@@ -332,6 +341,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			logf("could not update server %s: %v", id, err)
 		}
 	}
+	dnsRecords = certs
 	go certs.Loop(runCtx)
 	watcher := &registry.Watcher{Pool: pool, Box: box, Deploy: engine.Deploy, Logf: logf}
 	go watcher.Run(runCtx)
@@ -455,7 +465,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// The control server's own hourly backup, with restic run on this machine.
 	platform := &backups.Platform{Pool: pool, Box: box, DataDir: cfg.DataDir, MasterKeyPath: filepath.Join(cfg.DataDir, "master.key"),
 		Restic: (&backups.LocalRestic{Dir: filepath.Join(cfg.DataDir, "tools")}).Run, Dump: backups.PgDump(cfg.DatabaseURL),
-		Now: time.Now, Logf: logf, Notify: &alerts.Backups{E: alertEngine}, Expiry: bucketrules.Check}
+		Now: time.Now, Logf: logf, Notify: &alerts.Backups{E: alertEngine}, Expiry: bucketrules.Check,
+		PutMap: bucketrules.PutFiles}
 	go platform.Run(runCtx)
 	// Changes to a database that ran out (15 minutes, or the page closed) end.
 	go databases.EndRunOut(runCtx, pool, reg, databases.StopChangesWith(engine), logf)

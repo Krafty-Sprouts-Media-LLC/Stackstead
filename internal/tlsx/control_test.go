@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -267,5 +268,71 @@ func TestSecureCookiesFor(t *testing.T) {
 		if got := c.mode.SecureCookiesFor(c.url); got != c.want {
 			t.Errorf("%s with %s = %v, want %v", c.mode, c.url, got, c.want)
 		}
+	}
+}
+
+// Behind someone's own proxy (TLS off), the visitor's address comes from
+// X-Forwarded-For only when the connection is from a configured proxy, so the
+// sign-in limits count visitors, not the proxy (issue 44).
+func TestServe_OffTrustsConfiguredProxiesOnly(t *testing.T) {
+	var seen atomic.Value
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen.Store(r.RemoteAddr)
+		_, _ = io.WriteString(w, "dashboard")
+	})
+	get := func(a addrs) string {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, "http://"+a.http+"/x", nil)
+		req.Header.Set("X-Forwarded-For", "203.0.113.7")
+		res, err := client(a.http, nil).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return seen.Load().(string)
+	}
+	hosts := func() []string { return []string{"control.example.com"} }
+	trusted := startWith(t, Options{Mode: Off, Hosts: hosts, TrustedProxies: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}, h)
+	if got := get(trusted); !strings.HasPrefix(got, "203.0.113.7:") {
+		t.Fatalf("from a trusted proxy, client = %s", got)
+	}
+	plain := startWith(t, Options{Mode: Off, Hosts: hosts}, h)
+	if got := get(plain); !strings.HasPrefix(got, "127.0.0.1:") {
+		t.Fatalf("with no trusted proxies the header was believed: %s", got)
+	}
+}
+
+func TestTrustedAddr(t *testing.T) {
+	nets := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.1/32")}
+	for _, c := range []struct{ remote, xff, want string }{
+		// Not from a proxy: the header is anyone's to forge.
+		{"198.51.100.9:5555", "203.0.113.7", "198.51.100.9:5555"},
+		// One proxy.
+		{"10.1.2.3:5555", "203.0.113.7", "203.0.113.7:0"},
+		// A forged entry to the left of the real visitor is ignored.
+		{"10.1.2.3:5555", "1.1.1.1, 203.0.113.7", "203.0.113.7:0"},
+		// Two proxies in a row: walk past both.
+		{"192.0.2.1:5555", "1.1.1.1, 203.0.113.7, 10.9.9.9", "203.0.113.7:0"},
+		// No header: the proxy itself.
+		{"10.1.2.3:5555", "", "10.1.2.3:5555"},
+		// Garbage stops the walk at the last address a proxy vouched for.
+		{"10.1.2.3:5555", "203.0.113.7, nonsense", "10.1.2.3:5555"},
+		// Every hop is a proxy: the leftmost one.
+		{"10.1.2.3:5555", "10.0.0.5, 10.0.0.6", "10.0.0.5:0"},
+		// IPv4 in IPv6 form still matches.
+		{"[::ffff:10.1.2.3]:5555", "203.0.113.7", "203.0.113.7:0"},
+	} {
+		r := &http.Request{RemoteAddr: c.remote, Header: http.Header{}}
+		if c.xff != "" {
+			r.Header.Set("X-Forwarded-For", c.xff)
+		}
+		if got := trustedAddr(r, nets); got != c.want {
+			t.Errorf("%s with %q = %s, want %s", c.remote, c.xff, got, c.want)
+		}
+	}
+	// Several headers count as one list, in order.
+	r := &http.Request{RemoteAddr: "10.1.2.3:5555", Header: http.Header{"X-Forwarded-For": {"1.1.1.1", "203.0.113.7"}}}
+	if got := trustedAddr(r, nets); got != "203.0.113.7:0" {
+		t.Errorf("two headers = %s", got)
 	}
 }

@@ -22,6 +22,26 @@ function pane(lines: Line[], more: SettingsSection[] = []) {
 }
 
 describe('the settings engine', () => {
+	it('the section list stays in its column when a changed dot shows (no sideways scrollbar)', () => {
+		// jsdom has no layout, so this pins the classes that stop the list from widening:
+		// one track as wide as the column, and a label that gives way instead of pushing the dot out.
+		pane([
+			{
+				k: 'mem',
+				label: 'Memory',
+				type: 'number',
+				value: 256,
+				def: 512,
+				save: async () => {},
+			},
+		])
+		const nav = screen.getByRole('navigation', { name: 'Sections' })
+		expect(nav.className).toContain('lg:grid-cols-1')
+		const link = within(nav).getByRole('link', { name: /One/ })
+		expect(within(link).getByText('One').className).toContain('truncate')
+		expect(within(link).getByRole('img', { name: '1 changed' })).toBeInTheDocument()
+	})
+
 	it('finds a setting across every section, and says so when nothing matches', async () => {
 		pane(
 			[{ k: 'a', label: 'Workspace name', type: 'info', text: 'Acme' }],
