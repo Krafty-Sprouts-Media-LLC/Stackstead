@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V7 overview, version 1</title>
+<style>
+  body { margin:0; background:#f4f4f6; font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; color:#111; }
+  main { padding:24px 28px 60px; }
+  h2 { margin:0 0 4px; font-size:22px; }
+  .subtitle { color:#555; margin:0 0 20px; max-width:900px; }
+  .options { display:grid; gap:22px; }
+  .option { display:flex; gap:12px; align-items:flex-start; }
+  .letter { flex:none; width:30px; height:30px; border-radius:8px; background:#111; color:#fff; display:grid; place-items:center; font-weight:600; }
+  .content { flex:1; min-width:0; }
+  .content > h3 { margin:2px 0 8px; font-size:16px; }
+  .label { font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:#666; }
+</style></head><body><main>
+
+<h2>V7: Telema's overview on a wide screen (1920px)</h2>
+<p class="subtitle">You said: an app opens on its overview, and you check both "is it OK now?" and "how is it doing over time?". Three ways to lay that out. Click the one closest to what you want, then tell me what to change.</p>
+
+<div class="options">
+
+<div class="option" data-choice="today">
+  <div class="letter">0</div>
+  <div class="content">
+    <h3>Today, v6 (for comparison)</h3>
+    <div class="lay">
+      <div class="bar"><span class="dot amber"></span><b>Telema</b><span class="pill">Running, 1 part needs you</span><span class="btn">Deploy</span></div>
+      <div class="body">
+        <div class="old">
+          <div style="display:grid;gap:8px">
+            <div class="box warn">Cannot sign in to its database: web</div>
+            <div class="box warn">Cannot sign in to its database: worker</div>
+            <div class="box"><h4>Its parts</h4><div class="map"><span>web</span><span>worker</span><span>postgres</span><span>redis</span></div></div>
+            <div class="box"><h4>web</h4>CPU · Memory · Reached from the internet</div>
+          </div>
+          <div style="display:grid;gap:6px;font-size:11px;color:#666">
+            <div class="box">Address</div><div class="box">Code</div><div class="box">Server</div><div class="box">Backups · Back up now</div><div class="box">Variables</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="note">A 740px column in the middle of a 1920px screen; alerts stack above the page; five facts squeezed into a thin side column. No charts on the overview.</p>
+  </div>
+</div>
+
+<div class="option" data-choice="a">
+  <div class="letter">A</div>
+  <div class="content">
+    <h3>Answers, then charts beside the parts</h3>
+    <div class="lay">
+      <div class="bar"><span class="dot amber"></span><b>Telema</b><span class="pill">1 needs you</span><span>telematest.kraftysprouts.com ↗</span><span class="btn2" style="margin-left:auto">Back up now</span><span class="btn" style="margin-left:0">Deploy</span></div>
+      <div class="body">
+        <div class="tiles">
+          <div class="tile">Is it up?<b>4 of 4 parts running</b></div>
+          <div class="tile">Last deploy<b>bd2b4b5 · 16 min ago</b></div>
+          <div class="tile">Backups<b>Last good 12:30 PM</b></div>
+          <div class="tile">Needs you<b>1: worker memory</b></div>
+          <div class="tile">Requests, 24 h<b>12.4k · 0.2% errors</b></div>
+        </div>
+        <div class="g2">
+          <div style="display:grid;gap:10px">
+            <div class="box"><h4>How it is doing · 24 h ▾</h4><div class="g2e"><div class="chart"></div><div class="chart"></div><div class="chart"></div><div class="chart"></div></div></div>
+            <div class="box"><h4>Its parts</h4><div class="map"><span>Visitors</span><span>web</span><span>worker</span><span>postgres</span><span>redis</span></div></div>
+          </div>
+          <div style="display:grid;gap:10px;align-content:start">
+            <div class="box warn"><h4>Needs you (1)</h4>worker ran out of memory twice · Raise to 768 MB</div>
+            <div class="box"><h4>Recent deploys</h4>bd2b4b5 live · 18 · 64c8b0d</div>
+            <div class="box"><h4>About it</h4>Code · Server · Variables · Domains</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="note">The full width is used. One row of answers (each problem counted once), then charts and the parts map in the wide column, and what needs you plus recent deploys beside them. Alerts never stack above the page: they live in "Needs you".</p>
+  </div>
+</div>
+
+<div class="option" data-choice="b">
+  <div class="letter">B</div>
+  <div class="content">
+    <h3>Two halves: right now | over time</h3>
+    <div class="lay">
+      <div class="bar"><span class="dot amber"></span><b>Telema</b><span class="pill">1 needs you</span><span>telematest.kraftysprouts.com ↗</span><span class="btn">Deploy</span></div>
+      <div class="body">
+        <div class="g2e">
+          <div style="display:grid;gap:10px;align-content:start">
+            <div class="label">Right now</div>
+            <div class="box warn">worker ran out of memory twice · Raise to 768 MB</div>
+            <div class="box"><h4>Its parts</h4><div class="map"><span>web</span><span>worker</span><span>postgres</span><span>redis</span></div></div>
+            <div class="box"><h4>Last deploy · Backups</h4>bd2b4b5 16 min ago · Last good 12:30 PM · Back up now</div>
+          </div>
+          <div style="display:grid;gap:10px;align-content:start">
+            <div class="label">Over time · 24 h ▾</div>
+            <div class="box"><h4>Requests and errors</h4><div class="chart"></div></div>
+            <div class="box"><h4>Response time</h4><div class="chart"></div></div>
+            <div class="box"><h4>CPU · Memory per part</h4><div class="chart"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="note">The page split in two, matching your two questions. Simple to scan; on a laptop the halves stack (right now first).</p>
+  </div>
+</div>
+
+<div class="option" data-choice="c">
+  <div class="letter">C</div>
+  <div class="content">
+    <h3>Charts across the top, then cards that fill the width</h3>
+    <div class="lay">
+      <div class="bar"><span class="dot amber"></span><b>Telema</b><span class="pill">1 needs you</span><span>telematest.kraftysprouts.com ↗</span><span class="btn">Deploy</span></div>
+      <div class="body">
+        <div class="g4"><div class="box"><h4>Requests</h4><div class="chart"></div></div><div class="box"><h4>Response time</h4><div class="chart"></div></div><div class="box"><h4>CPU</h4><div class="chart"></div></div><div class="box"><h4>Memory</h4><div class="chart"></div></div></div>
+        <div class="tiles">
+          <div class="box warn"><h4>Needs you</h4>worker memory · Raise to 768 MB</div>
+          <div class="box"><h4>Its parts</h4>4 running</div>
+          <div class="box"><h4>Last deploy</h4>bd2b4b5 · 16 min ago</div>
+          <div class="box"><h4>Backups</h4>12:30 PM · Back up now</div>
+          <div class="box"><h4>Address</h4>telematest… · HTTPS</div>
+          <div class="box"><h4>Code</h4>main · every push</div>
+        </div>
+      </div>
+    </div>
+    <p class="note">Monitoring-style: trends first, everything else as equal cards that gain columns as the screen widens. Most "dashboard"-like; the problem is not the first thing you see.</p>
+  </div>
+</div>
+
+</div>
+<style>
+  .lay { border:1px solid #d6d6dc; border-radius:12px; background:#fff; overflow:hidden; margin:0 0 6px; }
+  .bar { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid #ececf0; font-size:13px; }
+  .bar b { font-size:16px; }
+  .dot { width:8px; height:8px; border-radius:50%; background:#16a34a; display:inline-block; }
+  .amber { background:#d97706; }
+  .pill { font-size:11px; padding:2px 8px; border-radius:999px; background:#f1f1f4; color:#555; }
+  .btn { margin-left:auto; font-size:12px; padding:5px 10px; border-radius:7px; background:#111; color:#fff; }
+  .btn2 { font-size:12px; padding:5px 10px; border-radius:7px; border:1px solid #d6d6dc; }
+  .body { padding:12px 14px; display:grid; gap:10px; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
+  .tile { border:1px solid #ececf0; border-radius:9px; padding:8px 10px; font-size:11px; color:#666; }
+  .tile b { display:block; font-size:15px; color:#111; margin-top:2px; }
+  .box { border:1px solid #ececf0; border-radius:9px; padding:8px 10px; font-size:11px; color:#666; min-height:40px; }
+  .box h4 { margin:0 0 6px; font-size:12px; color:#111; }
+  .chart { height:46px; border-radius:6px; background:repeating-linear-gradient(90deg,#eef2ff 0 6px,#e0e7ff 6px 12px); }
+  .map { height:120px; border-radius:6px; background:#f7f7fa; display:flex; align-items:center; justify-content:space-around; font-size:11px; }
+  .map span { border:1px solid #d6d6dc; background:#fff; border-radius:6px; padding:5px 8px; }
+  .warn { background:#fffbeb; border-color:#fde68a; color:#92400e; }
+  .g2 { display:grid; grid-template-columns:2fr 1fr; gap:10px; }
+  .g4 { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+  .g2e { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .narrow { max-width:520px; margin:0 auto; display:grid; gap:8px; }
+  .old { display:grid; grid-template-columns:1fr 200px; gap:10px; max-width:740px; margin:0 auto; }
+  .note { font-size:12px; color:#555; margin:4px 2px 18px; }
+</style>
+</main></body></html>
