@@ -157,6 +157,26 @@ export function buildPartOf(all: Service[]): Service | undefined {
 	return code.find(fromGit) ?? mainPart(code)
 }
 
+/**
+ * Whether part s has a build of its own, apart from the app's: built from Git
+ * with another repository, Dockerfile, stage, folder or builder than the build
+ * part, or in another deploy group. Its Code & build and Deploy behaviour are
+ * then on its own settings, never hidden behind the app's (#1028 review).
+ */
+export function ownBuild(s: Service, build: Service | undefined): boolean {
+	if (!build || s.id === build.id || partKindOf(s) !== 'code' || s.source?.active !== 'git') return false
+	if (build.source?.active !== 'git' || s.groupId !== build.groupId) return true
+	const a = s.source.git
+	const b = build.source.git
+	return (
+		a.repoId !== b.repoId ||
+		(a.dockerfile ?? '') !== (b.dockerfile ?? '') ||
+		(a.target ?? '') !== (b.target ?? '') ||
+		(a.context ?? '') !== (b.context ?? '') ||
+		(a.builder ?? '') !== (b.builder ?? '')
+	)
+}
+
 /** The settings lines of one app part that runs code, by group. */
 export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 	const { w, base, navigate, refresh } = c
@@ -789,7 +809,9 @@ export function AppSettingsPane({
 
 	// --- The app's groups ---------------------------------------------------
 	const codeOf = new Map(
-		all.filter((s) => partKindOf(s) === 'code').map((s) => [s.id, partLines(ctx, s, s.id === build?.id)]),
+		all
+			.filter((s) => partKindOf(s) === 'code')
+			.map((s) => [s.id, partLines(ctx, s, s.id === build?.id || ownBuild(s, build))]),
 	)
 	const buildLines = build ? codeOf.get(build.id) : undefined
 	const kept = backups.mine.filter((c) => c.policyId && c.kind !== 'platform')
@@ -893,8 +915,26 @@ export function AppSettingsPane({
 		tip: 'Only this part goes: its copies stop on the server and its addresses stop answering. Its volumes are kept. The rest of the app keeps running.',
 	})
 	const partSections = (s: Service): SettingsSection[] => {
-		const danger = group('danger', 'Danger zone', TriangleAlertIcon, [deletePartLine(s)], { danger: true })
 		const kind = partKindOf(s)
+		// A part that keeps data is deleted only with its app: deleting it alone
+		// would also delete its backup records and plan, so its backups could no
+		// longer be listed or restored (#1028 review).
+		const keepsData: Line = {
+			k: 'deletePart',
+			label: `Delete ${s.name}`,
+			type: 'info',
+			text: 'Only with the app',
+			tip: 'A part that keeps data goes only when its app is deleted, so its backups stay listed and can be restored.',
+		}
+		const danger = group(
+			'danger',
+			'Danger zone',
+			TriangleAlertIcon,
+			[kind === 'code' ? deletePartLine(s) : keepsData],
+			{
+				danger: true,
+			},
+		)
 		const plan = planWords(
 			backups.mine.find((c) => c.serviceId === s.id),
 			backups.policies,
@@ -920,6 +960,12 @@ export function AppSettingsPane({
 			const l = codeOf.get(s.id)
 			if (!l) return danger
 			return [
+				...(ownBuild(s, build)
+					? [
+							...group('code', 'Code & build', GitBranchIcon, l.code),
+							...group('deploys', 'Deploy behaviour', RocketIcon, l.deploys),
+						]
+					: []),
 				...group('run', 'How it runs', PlayIcon, l.run),
 				...group('health', 'Health & restarts', ActivityIcon, l.health),
 				...group('size', 'Memory, CPU & copies', CpuIcon, l.size),
@@ -983,9 +1029,14 @@ export function AppSettingsPane({
 	// A part by its name or id; an old address that names a part's code (a link
 	// from an alert) opens the app's Code & build, where the build now is.
 	const chosen = part ? all.find((x) => x.name === part || x.id === part) : undefined
-	const sel = chosen && !(sec === 'code' && partKindOf(chosen) === 'code') ? chosen : undefined
+	const sel =
+		chosen && !(sec === 'code' && partKindOf(chosen) === 'code' && !ownBuild(chosen, build))
+			? chosen
+			: undefined
 	const shown = sel ? partSections(sel) : appSections
-	const wanted = (sel ? LEGACY.part : LEGACY.app)[sec ?? ''] ?? sec
+	// A part with its own build keeps its own Code & build and Deploy behaviour.
+	const ownGroups = sel && ownBuild(sel, build) && (sec === 'code' || sec === 'deploys')
+	const wanted = ownGroups ? sec : ((sel ? LEGACY.part : LEGACY.app)[sec ?? ''] ?? sec)
 	const current = shown.some((x) => x.id === wanted) ? (wanted as string) : (shown[0]?.id ?? 'general')
 
 	// Search and Only what I changed look at the app and every part, each hit named for whose it is.
