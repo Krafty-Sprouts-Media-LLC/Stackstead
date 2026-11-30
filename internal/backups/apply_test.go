@@ -555,3 +555,30 @@ func TestApplyRefusedWithASharedVariableWaiting(t *testing.T) {
 		t.Fatalf("apply with a shared variable waiting = %v", err)
 	}
 }
+
+// #1149 review: a change made while Apply makes its undo points (minutes,
+// sometimes) would go live with the restore: Apply looks again before it
+// stops anything, and goes back to ready with nothing live changed.
+func TestApplyLooksAgainBeforeItChangesAnything(t *testing.T) {
+	a := newApplyWorld(t)
+	variables.RegisterActions(a.reg, a.d.Box)
+	id := a.ready(t, []string{"volumes"})
+	answer := a.f.answer
+	staged := false
+	a.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup && !staged { // the undo point: a teammate edits meanwhile
+			staged = true
+			if _, err := a.exec(t, admin, "variable.set", map[string]any{"environmentId": a.env, "name": "API_KEY", "value": "new"}); err != nil {
+				t.Error(err)
+			}
+		}
+		return answer(s, j)
+	}
+	x := a.apply(t, id)
+	if len(a.deployed) != 0 {
+		t.Fatalf("the restore deployed with a change made during Apply: %v", a.deployed)
+	}
+	if x.State != backups.RestoreReady || !strings.Contains(x.Error, "API_KEY") {
+		t.Fatalf("restore %s %q, want ready, naming the change", x.State, x.Error)
+	}
+}

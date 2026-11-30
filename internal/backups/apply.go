@@ -215,7 +215,9 @@ func (d *Deps) waiting(ctx context.Context, q db.Querier, x Restore, ps []planne
 		}
 	}
 	// A shared variable's change goes live with any deploy in its
-	// environment (variables.ApplyNext), the restore's included (#1141).
+	// environment (ApplyStaged with variables.Refs), the restore's included
+	// (#1141). One limited to other parts would not, but is listed too, to
+	// keep the rule simple: nothing waiting goes along unseen.
 	var shared []string
 	for _, c := range pending {
 		if c.ServiceID == nil && c.Kind == deploys.KindVariable {
@@ -367,6 +369,13 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 	ps, err := plan(ctx, d.Pool, x)
 	if err != nil {
 		back(sentence(err))
+		return
+	}
+	// Changes made since Apply was pressed (the undo points can take
+	// minutes) would go live with the restore: look again while nothing
+	// live has changed (#1149).
+	if err := d.waiting(ctx, d.Pool, x, ps); err != nil {
+		back(sentence(err) + " Nothing live changed; apply again when ready.")
 		return
 	}
 	// 3. The copies stop first.
