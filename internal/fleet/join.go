@@ -29,8 +29,9 @@ import (
 // JoinAttempts failed joins are allowed from one address per JoinWindow
 // (#47); a successful join clears the address's count. Only failures count
 // (#1138): adding many servers from one network at once is not a failure.
-// JoinsAtOnce bounds the joins running at once from one address, so the
-// failure limit cannot be outrun by guesses sent together.
+// JoinsAtOnce bounds the joins running at once from one address: guesses
+// sent together can pass the failure limit by at most that many, still a
+// handful against a code's 40 bits.
 const (
 	JoinAttempts = 10
 	JoinWindow   = 10 * time.Minute

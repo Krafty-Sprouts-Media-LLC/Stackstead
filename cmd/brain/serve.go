@@ -644,6 +644,9 @@ func helperLink(hub *fleet.Hub) func(uuid.UUID) *proto.LinkNote {
 // connection from a server's address, for its page (#1138).
 func helperRefused(pool *pgxpool.Pool, r *fleet.Refusals) func(context.Context, uuid.UUID) *fleet.Refusal {
 	return func(ctx context.Context, id uuid.UUID) *fleet.Refusal {
+		if !r.Any() {
+			return nil // nothing turned away lately: no lookup
+		}
 		var ip *string
 		if err := pool.QueryRow(ctx, `select public_ip from servers where id = $1`, id).Scan(&ip); err != nil || ip == nil {
 			return nil

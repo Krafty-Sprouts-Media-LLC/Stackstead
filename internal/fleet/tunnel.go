@@ -118,8 +118,10 @@ func (t *Tunnels) ServerGone(server uuid.UUID) {
 		}
 	}
 	t.mu.Unlock()
+	// When the helper is back, it is told too: a stream that reached its
+	// newer connection in the moment of the reconnect is closed there.
 	for _, s := range gone {
-		s.end("the server's connection to the control server ended", false)
+		s.end("the server's connection to the control server ended", !since.IsZero())
 	}
 }
 

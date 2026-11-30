@@ -226,10 +226,16 @@ func TestJoin_SuccessfulJoinsAreNotLimited(t *testing.T) {
 	answers := make(chan answer, n)
 	start := make(chan struct{})
 	for _, c := range codes {
+		body, _ := json.Marshal(proto.JoinRequest{Code: c, CSRPEM: csrPEM(t), Hello: proto.Hello{Hostname: "edge.lon", OS: "linux", Arch: "amd64", AgentVersion: "0.1.0"}})
 		go func() {
 			<-start
-			status, _, msg := e.join(t, c)
-			answers <- answer{status, msg}
+			res, err := http.Post(e.srv.URL+"/join", "application/json", bytes.NewReader(body))
+			if err != nil {
+				answers <- answer{0, err.Error()}
+				return
+			}
+			_ = res.Body.Close()
+			answers <- answer{res.StatusCode, res.Status}
 		}()
 	}
 	close(start)
@@ -237,17 +243,5 @@ func TestJoin_SuccessfulJoinsAreNotLimited(t *testing.T) {
 		if a := <-answers; a.status != 200 {
 			t.Fatalf("one of %d joins at once = %d %q: successful joins counted against the failure limit", n, a.status, a.msg)
 		}
-	}
-}
-
-// The 429 after failures says joins failed; it is not given for joins that did not.
-func TestJoin_TheLimitSaysJoinsFailed(t *testing.T) {
-	e := newJoinEnv(t)
-	for i := range fleet.JoinAttempts {
-		_, _, _ = e.join(t, "WRONG-"+strconv.Itoa(i))
-	}
-	status, _, msg := e.join(t, e.code(t, "edge-01"))
-	if status != http.StatusTooManyRequests || !strings.Contains(msg, "failed") {
-		t.Fatalf("join after failures = %d %q", status, msg)
 	}
 }

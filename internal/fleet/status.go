@@ -50,14 +50,18 @@ func StatusSentence(s servers.Server, now time.Time) string {
 
 // StatusSentenceWith is StatusSentence for a server whose helper's last
 // connection was turned away by the helper port (#1138): while it is not
-// reporting, the sentence says when and why. ref nil is StatusSentence.
+// reporting, the sentence says when, why, and what to do, in place of the
+// usual advice to check the server. ref nil is StatusSentence.
 func StatusSentenceWith(s servers.Server, now time.Time, ref *Refusal) string {
-	out := StatusSentence(s, now)
 	if ref == nil || StatusOf(s, now) == StatusOnline {
-		return out
+		return StatusSentence(s, now)
 	}
-	return out + fmt.Sprintf(" The control server turned its helper's connection away at %s: %s. Nothing on the server is affected; the helper keeps trying and gets in once a connection from that address closes.",
-		ref.At.Format("15:04"), ref.Why)
+	first := "Waiting for this server to call in."
+	if s.LastSeenAt != nil {
+		first = fmt.Sprintf("Not reporting since %s (%s).", s.LastSeenAt.Format("15:04"), ago(now.Sub(*s.LastSeenAt)))
+	}
+	return fmt.Sprintf("%s The control server turned its helper's connection away at %s: %s. Apps on it may still be running. %s",
+		first, ref.At.Format("15:04"), ref.Why, ref.Do)
 }
 
 // ago says a time since in words: never "0 min" (#26).
