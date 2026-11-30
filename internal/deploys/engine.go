@@ -1184,6 +1184,11 @@ func (r *deployRun) steps(ctx context.Context) error {
 	if err := r.buildImages(ctx, plans, server); err != nil {
 		return err
 	}
+	// A part that shares another's build was planned with an image name of
+	// its own, before the build; it runs the image the build made (#729).
+	if err := r.useBuiltImages(bg, plans, snaps); err != nil {
+		return err
+	}
 	if err := r.waitChecks(ctx, plans); err != nil {
 		return err
 	}

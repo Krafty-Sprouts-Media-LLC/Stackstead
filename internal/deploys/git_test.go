@@ -493,6 +493,20 @@ func TestPush_OneDeploymentPerEnvironmentAndGroupTogether(t *testing.T) {
 	if prod.Images[g.web].Image != prod.Images[api].Image || prod.Images[worker].Image == prod.Images[g.web].Image {
 		t.Fatalf("images: web %s, api %s, worker %s", prod.Images[g.web].Image, prod.Images[api].Image, prod.Images[worker].Image)
 	}
+	// And api is started from that image, not from a name of its own that was
+	// never built (owner's Telema test, 2026-11-30: "could not download
+	// stackstead/...: pull access denied").
+	started := map[string]string{}
+	g.h.mu.Lock()
+	for _, j := range g.h.jobs {
+		if j.Kind == proto.JobStart {
+			started[j.Service.ID] = j.Service.Image
+		}
+	}
+	g.h.mu.Unlock()
+	if started[api.String()] != prod.Images[g.web].Image || started[g.web.String()] != prod.Images[g.web].Image {
+		t.Fatalf("started: web %s, api %s; want both %s", started[g.web.String()], started[api.String()], prod.Images[g.web].Image)
+	}
 	// The registry settings stay as they were; only what runs changed.
 	s := g.svc(t)
 	if s.Image != "ghcr.io/org/web" || s.Tag != "v1" || !strings.HasPrefix(s.LiveImage, "stackstead/") || s.Status != "running" {
