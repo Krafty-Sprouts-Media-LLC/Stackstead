@@ -146,7 +146,16 @@ The helpers on your servers move with it. The helper address is the same domain 
 
 If you set `STACKSTEAD_HELPER_PUBLIC_URL` yourself, that address is kept as you set it and does not move with the dashboard.
 
-## If it doesn't work
+## Behind your own proxy
+
+If you put Stackstead behind a reverse proxy of your own that handles HTTPS (nginx, a load balancer, Cloudflare Tunnel), set these in `/etc/stackstead/brain.env` and restart the control server:
+
+- `STACKSTEAD_TLS=off`, so the control server serves plain HTTP to the proxy.
+- `STACKSTEAD_PUBLIC_URL=https://panel.example.com`, the address people open.
+- `STACKSTEAD_TRUSTED_PROXIES`, the proxy's address or range, for example `10.0.0.5` or `10.0.0.0/8,192.0.2.1`.
+
+Without `STACKSTEAD_TRUSTED_PROXIES`, every visitor seems to come from the proxy's address, so the sign-in limits count everyone together: a few wrong passwords from anyone slow down sign-in for that account for everybody. With it, the control server reads the visitor's address from the `X-Forwarded-For` header, but only on requests that come from those addresses. Name only your proxies: a request from anywhere else can put anything in that header.
+
 
 | What you see | Does it matter | What to do |
 |---|---|---|
