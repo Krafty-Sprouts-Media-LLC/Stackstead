@@ -208,7 +208,7 @@ func TestReset2FA_DeletesSessionsAndClearsSecret(t *testing.T) {
 		t.Fatalf("old session after reset = %d, want 401", c)
 	}
 	fresh := e.client()
-	if c, out := e.do(fresh, "POST", "/api/v1/auth/login", map[string]any{"email": "ada@example.com", "password": "ada@example.com long password"}); c != 200 || out["mfa_required"] != false {
+	if c, out := e.do(fresh, "POST", "/api/v1/auth/login", map[string]any{"email": "ada@example.com", "password": "ada@example.com long password"}); c != 200 || out["mfaRequired"] != false {
 		t.Fatalf("login after reset = %d %v", c, out)
 	}
 }

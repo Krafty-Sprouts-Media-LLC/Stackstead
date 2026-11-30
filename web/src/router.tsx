@@ -60,7 +60,7 @@ import {
 } from '@/routes/settings/ws/WorkspaceSettings'
 import type { Me, MetricsRange } from './api/types'
 import { AuthLayout, FormError } from './auth/layout'
-import { isSignedOut, meQuery, safeRedirect, setupStatusQuery } from './auth/session'
+import { isSignedOut, meQuery, owesCode, safeRedirect, setupStatusQuery } from './auth/session'
 import { Button } from './components/ui/button'
 import { Shell } from './shell/shell'
 import { type SectionKind, THINGS, visibleSections } from './shell/things'
@@ -70,10 +70,13 @@ import { defaultWorkspace, rememberWorkspace } from './workspace'
 export type RouterContext = { queryClient: QueryClient }
 
 /** The signed-in person, or null when nobody is. Other failures throw. */
-async function currentUser(qc: QueryClient): Promise<Me | null> {
+async function currentUser(qc: QueryClient, codeReturn?: string): Promise<Me | null> {
 	try {
 		return await qc.ensureQueryData(meQuery)
 	} catch (err) {
+		// Password passed, code still owed (a reload mid sign-in): back to the code.
+		if (codeReturn !== undefined && owesCode(err))
+			throw redirect({ to: '/signin/code', search: { redirect: codeReturn } })
 		if (isSignedOut(err)) return null
 		throw err
 	}
@@ -208,7 +211,7 @@ const shellRoute = createRoute({
 	id: 'shell',
 	beforeLoad: async ({ context, location }) => {
 		if ((await context.queryClient.ensureQueryData(setupStatusQuery)).needed) throw redirect({ to: '/setup' })
-		const me = await currentUser(context.queryClient)
+		const me = await currentUser(context.queryClient, location.href)
 		if (!me) throw redirect({ to: '/signin', search: { redirect: location.href } })
 		return { me }
 	},

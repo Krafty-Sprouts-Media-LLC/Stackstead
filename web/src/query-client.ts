@@ -4,12 +4,16 @@
 // in instead of leaving them on a page where everything says "Please sign in".
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
 import { ApiError } from './api/client'
-import { isSignedOut } from './auth/session'
+import { isSignedOut, owesCode } from './auth/session'
 
-/** Builds the cache. onSignedOut runs whenever the API answers "not signed in". */
-export function makeQueryClient(onSignedOut: () => void, opts: { retry?: boolean } = {}) {
+/**
+ * Builds the cache. onSignedOut runs whenever the API answers "not signed in";
+ * codeOwed is true when the password step passed and only the two-step code
+ * is missing, so the person goes to the code step rather than the password (#33).
+ */
+export function makeQueryClient(onSignedOut: (codeOwed: boolean) => void, opts: { retry?: boolean } = {}) {
 	const handle = (err: unknown) => {
-		if (isSignedOut(err)) onSignedOut()
+		if (isSignedOut(err)) onSignedOut(owesCode(err))
 	}
 	return new QueryClient({
 		queryCache: new QueryCache({ onError: handle }),
