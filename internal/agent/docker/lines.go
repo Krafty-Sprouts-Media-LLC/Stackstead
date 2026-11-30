@@ -48,9 +48,13 @@ func readLines(src io.Reader, stream, container string, fn func(proto.LogLine) b
 				line.At, line.Text = at, rest
 			}
 		}
-		line = proto.CutLogLine(line)
-		if cut && !strings.HasSuffix(line.Text, proto.LineCutMark) {
-			line.Text += proto.LineCutMark
+		switch {
+		case len(line.Text) > proto.LogLineMax:
+			line = proto.CutLogLine(line)
+		case cut:
+			// Not reached with Docker's times, which are shorter than
+			// timeRoom; kept so a cut line is always marked whole-word.
+			line.Text = proto.MarkCut(line.Text + "x")
 		}
 		if !fn(line) || err != nil {
 			return

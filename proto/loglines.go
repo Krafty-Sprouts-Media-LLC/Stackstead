@@ -5,7 +5,10 @@
 // server's helper connection or fill the control server's memory.
 package proto
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 const (
 	// LogLineMax is how many bytes of one output line are kept.
@@ -17,13 +20,34 @@ const (
 	LineCutMark = " … (line cut)"
 )
 
-// CutLogLine cuts l's text to LogLineMax bytes, without splitting a
-// character, and marks it when it was cut.
+// CutLogLine cuts l's text to at most LogLineMax bytes and marks it when it
+// was cut. The cut drops the word it falls in: secrets are hidden by the
+// control server only when whole, so half of one must never be shown.
 func CutLogLine(l LogLine) LogLine {
 	if len(l.Text) > LogLineMax {
-		l.Text = cutUTF8(l.Text, LogLineMax) + LineCutMark
+		l.Text = MarkCut(l.Text[:LogLineMax+1])
 	}
 	return l
+}
+
+// MarkCut ends text that was cut short: the last byte of text is the first
+// one not kept. The word the cut falls in is dropped (all of it when text
+// has no space), and LineCutMark is added.
+func MarkCut(text string) string {
+	if text == "" {
+		return strings.TrimSpace(LineCutMark)
+	}
+	next := text[len(text)-1]
+	kept := cutUTF8(text, len(text)-1)
+	if next != ' ' && next != '\t' {
+		i := strings.LastIndexAny(kept, " \t")
+		kept = kept[:max(i, 0)]
+	}
+	kept = strings.TrimRight(kept, " \t")
+	if kept == "" {
+		return strings.TrimSpace(LineCutMark)
+	}
+	return kept + LineCutMark
 }
 
 // LogLineSize is how many bytes l takes in a message. Text can grow up to

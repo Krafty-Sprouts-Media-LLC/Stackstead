@@ -135,7 +135,7 @@ func TestLogsStream_CutsALongLine(t *testing.T) {
 	defer v.Stop()
 	logs.Handle(context.Background(), server, bigLines(server, "svc1", 1, 900<<10))
 	l := <-v.Lines
-	if len(l.Text) > proto.LogLineMax+len(proto.LineCutMark) || !strings.HasSuffix(l.Text, proto.LineCutMark) {
+	if len(l.Text) > proto.LogLineMax+len(proto.LineCutMark) || !strings.HasSuffix(l.Text, strings.TrimSpace(proto.LineCutMark)) {
 		t.Fatalf("line arrived as %d bytes", len(l.Text))
 	}
 }

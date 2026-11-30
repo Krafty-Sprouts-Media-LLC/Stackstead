@@ -27,7 +27,7 @@ func TestReadLines_CutsAHugeLineAndCarriesOn(t *testing.T) {
 		t.Fatal("the time was not read")
 	}
 	long := got[1].Text
-	if len(long) > proto.LogLineMax+len(proto.LineCutMark) || !strings.HasSuffix(long, proto.LineCutMark) {
+	if len(long) > proto.LogLineMax+len(proto.LineCutMark) || !strings.HasSuffix(long, strings.TrimSpace(proto.LineCutMark)) {
 		t.Fatalf("the long line arrived as %d bytes", len(long))
 	}
 }
@@ -40,7 +40,7 @@ func TestReadLines_MarksALineCutJustOverTheLimit(t *testing.T) {
 		got = append(got, l)
 		return true
 	})
-	if len(got) != 1 || !strings.HasSuffix(got[0].Text, proto.LineCutMark) {
+	if len(got) != 1 || !strings.HasSuffix(got[0].Text, strings.TrimSpace(proto.LineCutMark)) {
 		t.Fatalf("got %d lines", len(got))
 	}
 }

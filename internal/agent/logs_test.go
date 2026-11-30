@@ -73,7 +73,7 @@ func TestFollowLogs_CutsLongLinesAndKeepsBatchesSmall(t *testing.T) {
 		t.Fatalf("a batch encoded to %d bytes, limit %d", biggest, proto.LogBatchMaxBytes)
 	}
 	for _, l := range got[:60] {
-		if len(l.Text) > proto.LogLineMax+len(proto.LineCutMark) || !strings.HasSuffix(l.Text, proto.LineCutMark) {
+		if len(l.Text) > proto.LogLineMax+len(proto.LineCutMark) || !strings.HasSuffix(l.Text, strings.TrimSpace(proto.LineCutMark)) {
 			t.Fatalf("a long line arrived as %d bytes without the cut mark", len(l.Text))
 		}
 	}
