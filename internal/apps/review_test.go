@@ -265,3 +265,37 @@ func TestUnlinkedDatabaseStartedAlone(t *testing.T) {
 		t.Fatalf("want only the database web does not reach (cache) started alone: %s", raw)
 	}
 }
+
+// A Compose file's own address of a database Stackstead runs is not kept:
+// it would win over the link's, with a user the database never has
+// (owner's Telema test, 2026-11-30: "password authentication failed for
+// user telema").
+func TestComposeDatabaseAddressGivesWayToTheLink(t *testing.T) {
+	r := repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    depends_on: [db, cache]\n    environment:\n      DATABASE_URL: postgresql://telema:telema@db:5432/telema\n      REDIS_URL: redis://cache:6379\n      LOG_LEVEL: info\n  db:\n    image: postgres:18\n  cache:\n    image: redis:8\n",
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+	})
+	w := newCWorld(t, r)
+	out, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(out)
+	var o struct {
+		Services map[string]string `json:"services"`
+	}
+	_ = json.Unmarshal(raw, &o)
+	ctx := context.Background()
+	for _, name := range []string{"DATABASE_URL", "REDIS_URL"} {
+		var n int
+		_ = w.pool.QueryRow(ctx, `select count(*) from variables where name = $1 and service_id = $2`, name, o.Services["web"]).Scan(&n)
+		if n != 0 {
+			t.Fatalf("web keeps the Compose file's own %s, which wins over the link's", name)
+		}
+	}
+	var n int
+	_ = w.pool.QueryRow(ctx, `select count(*) from variables where name = 'LOG_LEVEL' and service_id = $1`, o.Services["web"]).Scan(&n)
+	if n != 1 {
+		t.Fatal("a plain Compose value was dropped too")
+	}
+}
