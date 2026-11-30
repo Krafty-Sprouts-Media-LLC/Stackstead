@@ -57,7 +57,7 @@ import { Confirm } from '@/components/confirm'
 import { copy } from '@/components/copy'
 import { Empty } from '@/components/empty'
 import { Go } from '@/components/link'
-import { EVERY_PART, PartPick, type PickPart } from '@/components/part-pick'
+import { EVERY_PART, orderParts, PartPick, type PickPart } from '@/components/part-pick'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
@@ -1079,11 +1079,9 @@ export function AppSettingsPane({
 			secs.reduce((n, x) => n + (x.lines ?? []).filter(changed).length, 0),
 		]),
 	)
-	const pickParts: PickPart[] = env.services.map((x) => ({
-		id: x.id,
-		name: x.name,
-		runsCode: x.kind !== 'database',
-	}))
+	const pickParts: PickPart[] = orderParts(
+		env.services.map((x) => ({ id: x.id, name: x.name, runsCode: x.kind !== 'database' })),
+	)
 	const picker = (
 		<PartPick
 			label="Part"

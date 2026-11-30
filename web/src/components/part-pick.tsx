@@ -16,6 +16,15 @@ export const PART_ROW_MAX = 5
  * or job) rather than keeping data (a database, Redis, files). */
 export type PickPart = { id: string; name: string; runsCode: boolean }
 
+/**
+ * The drawing's order: the parts that run code first, then the ones that keep
+ * data, each by name (#1032). The server lists parts by id, which reads as noise.
+ */
+export function orderParts(parts: PickPart[]): PickPart[] {
+	const byName = (a: PickPart, b: PickPart) => a.name.localeCompare(b.name)
+	return [...parts.filter((p) => p.runsCode).sort(byName), ...parts.filter((p) => !p.runsCode).sort(byName)]
+}
+
 /** The picker: the value is EVERY_PART or a part's id. */
 export function PartPick({
 	label = 'Part',

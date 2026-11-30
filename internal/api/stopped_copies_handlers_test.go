@@ -183,3 +183,33 @@ func TestStoppedCopiesHaveACapPerPart(t *testing.T) {
 		t.Fatalf("truncated = %v, want false", out["truncated"])
 	}
 }
+
+// One part's older copies give way once its own bytes pass the per-part cap,
+// so a part with big output cannot fill the answer (#1032). Without the cap
+// all five 100 KB copies would be shown; with it only the newest two fit in 256 KB.
+func TestStoppedCopiesHaveAByteCapPerPart(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	proj, envID, svc, _ := e.project(t, c, ws)
+	base := "/api/v1/workspaces/" + ws
+	ctx := context.Background()
+	var server uuid.UUID
+	if err := e.deps.Pool.QueryRow(ctx, `select server_id from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	big := strings.Repeat("x", 100<<10)
+	for i := range 5 {
+		at := now.Add(-time.Duration(i) * time.Minute)
+		if _, err := e.deps.Pool.Exec(ctx, `insert into stopped_copies (service_id, container, stopped_at, server_id, lines, bytes)
+			values ($1, $2, $3, $4, $5::jsonb, $6)`, svc, "ss-1-aaaaaaaa-"+strconv.Itoa(i+1), at, server,
+			`[{"at":"`+at.Format(time.RFC3339)+`","text":"`+big+`"}]`, len(big)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, out := e.do(c, "GET", base+"/projects/"+proj+"/logs/stopped?env=production", nil)
+	copies, _ := out["copies"].([]any)
+	if code != 200 || len(copies) != 2 {
+		t.Fatalf("code %d: %d copies, want the newest 2 under the 256 KB part cap", code, len(copies))
+	}
+}

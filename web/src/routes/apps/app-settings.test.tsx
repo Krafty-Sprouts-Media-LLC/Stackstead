@@ -155,6 +155,19 @@ describe("an app's Settings with the part picker", () => {
 		expect(document.body.textContent).not.toContain('Coming soon')
 	})
 
+	it('lists the parts that run code first, then the ones that keep data, each by name (#1032)', async () => {
+		const worker = { ...web, id: 'v3', name: 'Worker' }
+		const redis = { ...db, id: 'v4', name: 'Redis' }
+		api([redis, worker, db, web])
+		renderAt('/w1/apps/telema/settings')
+		const picker = await screen.findByRole('radiogroup', { name: 'Part' })
+		expect(
+			within(picker)
+				.getAllByRole('radio')
+				.map((r) => r.textContent),
+		).toEqual(['The app', 'Web', 'Worker', 'PostgreSQL', 'Redis'])
+	})
+
 	it('Code & build is one build for every part; the branch is a link to Environments', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?sec=code')

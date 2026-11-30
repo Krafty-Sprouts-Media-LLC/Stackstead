@@ -533,6 +533,24 @@ describe('Add an app', () => {
 		expect(calls.some((c) => c.path.endsWith('/deploy'))).toBe(false)
 	})
 
+	it('starts a Git-built app on a server that builds, not one with builds off (#1032)', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: happy,
+					servers: [
+						{ ...test01, id: 'sv-off', name: 'off-01', buildsOff: true },
+						{ ...test01, id: 'sv-on', name: 'on-02' },
+					],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await screen.findByRole('button', { name: 'Deploy Happy' })
+		expect(screen.queryByText(/does not build images/)).not.toBeInTheDocument()
+	})
+
 	it('warns before Deploy that the chosen server does not build (#1014)', async () => {
 		api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {

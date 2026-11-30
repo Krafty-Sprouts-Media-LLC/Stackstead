@@ -66,8 +66,9 @@ export function appState(
 	if (parts.length === 0) return { tone: 'off', word: 'Nothing in it yet' }
 	// Nothing has ever run, so nothing can be "Running" with parts that need you.
 	// A first deploy that went wrong is trouble, not "not yet": its parts stay new until one succeeds.
+	// Only a failed deploy says so: an open alert alone (an advisory, say) does not (#1032).
 	if (parts.every((s) => s.status === 'new')) {
-		return parts.some((s) => trouble.has(s.id))
+		return parts.some((s) => trouble.get(s.id)?.deployFailed)
 			? { tone: 'err', word: 'First deploy failed' }
 			: { tone: 'off', word: 'Not deployed yet' }
 	}
