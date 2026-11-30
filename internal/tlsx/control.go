@@ -61,6 +61,14 @@ func ParseMode(s string) (Mode, error) {
 // SecureCookies reports whether session cookies must be marked Secure.
 func (m Mode) SecureCookies() bool { return m != Off }
 
+// SecureCookiesFor is SecureCookies, and also true when people open the
+// dashboard on an https:// address: with TLS off behind someone's own HTTPS
+// proxy, the browser still speaks HTTPS, so the cookie must not be sent over
+// plain HTTP (issue 24).
+func (m Mode) SecureCookiesFor(publicURL string) bool {
+	return m.SecureCookies() || strings.HasPrefix(strings.ToLower(strings.TrimSpace(publicURL)), "https://")
+}
+
 // DefaultPublicURL is the address a fresh install uses before it has a domain:
 // sslip.io resolves 49-12-188-31.sslip.io to 49.12.188.31, so a public
 // certificate can be issued for a bare IP. IPv6 uses dashes, "--" for "::".
