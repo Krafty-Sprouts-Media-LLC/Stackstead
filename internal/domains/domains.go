@@ -458,7 +458,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 					push(context.Background(), server)
 					// Its DNS record goes too, while it is still Stackstead's (#559).
 					if d.Certs != nil {
-						go d.Certs.sweepDomainRecords(context.Background())
+						go d.Certs.sweepAfterRemove(context.Background())
 					}
 				},
 			}, nil

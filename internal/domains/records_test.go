@@ -28,6 +28,8 @@ type zoneCF struct {
 	mu      sync.Mutex
 	records []map[string]any
 	n       int
+	// failDeletes makes that many deletes fail with a server error.
+	failDeletes int
 }
 
 func (z *zoneCF) find(name string) []map[string]any {
@@ -73,6 +75,11 @@ func (z *zoneCF) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if r.Method == http.MethodDelete {
+				if z.failDeletes > 0 {
+					z.failDeletes--
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
 				z.records = append(z.records[:i], z.records[i+1:]...)
 			} else {
 				var patch map[string]any
@@ -163,5 +170,76 @@ func TestRemovedDomainLosesOnlyItsOwnRecord(t *testing.T) {
 	}
 	if recs := z.find("blog.example.com"); len(recs) != 1 {
 		t.Fatalf("a record the owner changed was removed: %v", recs)
+	}
+}
+
+// #1140: a server whose address changes from IPv4 to IPv6 keeps its domains'
+// records: Stackstead's A record becomes an AAAA record at the new address,
+// never forgotten (a forgotten record left on an old address is a takeover).
+func TestDomainRecordMovesAcrossAddressFamilies(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	if recs := z.find("shop.example.com"); len(recs) != 1 || recs[0]["type"] != "A" {
+		t.Fatalf("records = %v", recs)
+	}
+	if _, err := f.pool.Exec(ctx, `update servers set public_ip = '2001:db8::7' where id = $1`, f.srv); err != nil {
+		t.Fatal(err)
+	}
+	certs.SyncAppRecords(ctx)
+	recs := z.find("shop.example.com")
+	if len(recs) != 1 || recs[0]["type"] != "AAAA" || recs[0]["content"] != "2001:db8::7" {
+		t.Fatalf("after the move to IPv6: %v", recs)
+	}
+	var ip string
+	if err := f.pool.QueryRow(ctx, `select ip from dns_records where host = 'shop.example.com'`).Scan(&ip); err != nil || ip != "2001:db8::7" {
+		t.Fatalf("Stackstead no longer tracks the record (ip %q, %v)", ip, err)
+	}
+}
+
+// #1140: a record the owner pointed elsewhere by hand is theirs (#559): an
+// address change does not move it back.
+func TestDomainRecordTheOwnerRepointedIsNotMoved(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	z.mu.Lock()
+	for _, r := range z.records {
+		if r["name"] == "shop.example.com" {
+			r["content"] = "198.51.100.77"
+		}
+	}
+	z.mu.Unlock()
+	if _, err := f.pool.Exec(ctx, `update servers set public_ip = '203.0.113.8' where id = $1`, f.srv); err != nil {
+		t.Fatal(err)
+	}
+	certs.SyncAppRecords(ctx)
+	if recs := z.find("shop.example.com"); len(recs) != 1 || recs[0]["content"] != "198.51.100.77" {
+		t.Fatalf("the owner's record was moved: %v", recs)
+	}
+}
+
+// #1155 review: when the old record's delete fails during a move to the other
+// family, nothing forgets it: the next sync deletes it, and only then does
+// Stackstead track the new address.
+func TestDomainRecordMoveRetriesAFailedDelete(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	if _, err := f.pool.Exec(ctx, `update servers set public_ip = '2001:db8::7' where id = $1`, f.srv); err != nil {
+		t.Fatal(err)
+	}
+	z.mu.Lock()
+	z.failDeletes = 1
+	z.mu.Unlock()
+	certs.SyncAppRecords(ctx) // the AAAA is made, the A's delete fails
+	certs.SyncAppRecords(ctx) // tried again
+	recs := z.find("shop.example.com")
+	if len(recs) != 1 || recs[0]["type"] != "AAAA" {
+		t.Fatalf("a record was left on the old address: %v", recs)
+	}
+	var ip string
+	if err := f.pool.QueryRow(ctx, `select ip from dns_records where host = 'shop.example.com'`).Scan(&ip); err != nil || ip != "2001:db8::7" {
+		t.Fatalf("tracking ip %q (%v)", ip, err)
 	}
 }

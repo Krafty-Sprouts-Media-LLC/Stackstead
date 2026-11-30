@@ -203,6 +203,80 @@ func (c Cloudflare) RemoveOwn(ctx context.Context, z Zone, host, ip string) (boo
 	return removed, nil
 }
 
+// MoveOwn moves host's record from the address Stackstead set (from) to its
+// server's new one (to), and never makes one (#1140): only a record of
+// Stackstead's that still points at from (or already at to) moves; one the
+// owner pointed elsewhere is theirs (ErrNotOurs, #559). When to is of the
+// other family (IPv4 to IPv6), the A record is replaced by an AAAA record,
+// keeping its proxy setting, rather than forgotten. It says what it did:
+// updated, unchanged, or none when there is no such record.
+//
+// It returns without error only once no record of Stackstead's is left at
+// from (a failed delete is an error, so the caller keeps tracking from and
+// the next run tries again): a record left on an old address, untracked, is
+// a takeover (#1155 review).
+func (c Cloudflare) MoveOwn(ctx context.Context, z Zone, host, from, to string) (string, error) {
+	typ := "A"
+	if parsed := net.ParseIP(to); parsed != nil && parsed.To4() == nil {
+		typ = "AAAA"
+	}
+	var recs []Record
+	if err := c.do(ctx, http.MethodGet, "/zones/"+z.ID+"/dns_records?name="+url.QueryEscape(host), nil, &recs); err != nil {
+		return "", err
+	}
+	var target *Record // the record of the new family that ends at to
+	var old []Record   // Stackstead's records still at from
+	proxied, found := false, false
+	for i, r := range recs {
+		if r.Type != "A" && r.Type != "AAAA" && r.Type != "CNAME" {
+			continue
+		}
+		if r.Comment != ManagedComment || (r.Content != from && r.Content != to) {
+			return "", ErrNotOurs
+		}
+		found = true
+		proxied = proxied || r.Proxied
+		switch {
+		case r.Type == typ && r.Content == to:
+			target = &recs[i]
+		case r.Content == from:
+			old = append(old, r)
+		}
+	}
+	if !found {
+		return "none", nil
+	}
+	what := "unchanged"
+	if target == nil {
+		// One of its own records of the new family at from is moved;
+		// otherwise a new one is made first, so the name is never left
+		// without one.
+		for i, r := range old {
+			if r.Type == typ {
+				if err := c.do(ctx, http.MethodPatch, "/zones/"+z.ID+"/dns_records/"+r.ID, map[string]any{"content": to}, nil); err != nil {
+					return "", err
+				}
+				old = append(old[:i], old[i+1:]...)
+				target = &r
+				break
+			}
+		}
+		if target == nil {
+			if err := c.do(ctx, http.MethodPost, "/zones/"+z.ID+"/dns_records", Record{Type: typ, Name: host, Content: to, TTL: 1, Proxied: proxied, Comment: ManagedComment}, nil); err != nil {
+				return "", err
+			}
+		}
+		what = "updated"
+	}
+	for _, r := range old {
+		if err := c.do(ctx, http.MethodDelete, "/zones/"+z.ID+"/dns_records/"+r.ID, nil, nil); err != nil {
+			return "", fmt.Errorf("its old record at %s could not be removed yet: %w", from, err)
+		}
+		what = "updated"
+	}
+	return what, nil
+}
+
 // UpdateOwn moves a record Stackstead made to ip, and never makes one: "none"
 // when there is no record of Stackstead's at host (the importer's watcher,
 // #577).
