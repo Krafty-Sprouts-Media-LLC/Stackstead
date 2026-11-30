@@ -386,3 +386,23 @@ func TestResets_EndPersonalTokens(t *testing.T) {
 		t.Fatalf("a personal token after a password reset = %d, want 401", c)
 	}
 }
+
+// #1072 review: a reset also ends the person's other unused password links,
+// so one made before it cannot set a password after it.
+func TestReset_EndsOtherPasswordLinks(t *testing.T) {
+	e := newEnv(t)
+	admin, ws := e.admin()
+	_, adaID := e.join(admin, ws, "ada@example.com", "developer")
+	link := func() string {
+		_, out := e.do(admin, "POST", "/api/v1/admin/users/"+adaID+"/password-link", nil)
+		l := out["link"].(string)
+		return l[strings.LastIndex(l, "/")+1:]
+	}
+	first, second := link(), link()
+	if c, out := e.do(e.client(), "POST", "/api/v1/auth/reset", map[string]any{"token": second, "password": "a brand new password"}); c != 200 {
+		t.Fatalf("reset = %d %v", c, out)
+	}
+	if c, _ := e.do(e.client(), "POST", "/api/v1/auth/reset", map[string]any{"token": first, "password": "an older link's password"}); c != 422 {
+		t.Fatalf("an older, unused link after the reset = %d, want 422", c)
+	}
+}

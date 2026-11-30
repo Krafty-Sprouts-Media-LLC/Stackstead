@@ -95,6 +95,11 @@ func EndAccessForUserIn(ctx context.Context, q db.Querier, userID uuid.UUID) (in
 	if err := DeleteAllForUserIn(ctx, q, userID); err != nil {
 		return 0, err
 	}
+	// Other password links not yet used go too: one made before the reset
+	// must not set a password after it (#1072 review).
+	if _, err := q.Exec(ctx, `delete from password_resets where user_id = $1 and used_at is null`, userID); err != nil {
+		return 0, err
+	}
 	tag, err := q.Exec(ctx, `update api_tokens set revoked_at = now()
 		where user_id = $1 and revoked_at is null and scope in ('personal', 'mcp')`, userID)
 	if err != nil {
