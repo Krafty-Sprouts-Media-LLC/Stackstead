@@ -142,7 +142,7 @@ func serversWith(ctx context.Context, q db.Querier, wsID, except uuid.UUID, dige
 // Relayer forwards the frames of an image copy from one helper to another
 // (fleet.Hub).
 type Relayer interface {
-	Relay(from uuid.UUID, fromStream uint32, to uuid.UUID, toStream uint32) (stop func())
+	Relay(from uuid.UUID, fromStream uint32, to uuid.UUID, toStream uint32) (window int, stop func())
 }
 
 // copyTimeout is how long one image may take to copy between servers.
@@ -176,33 +176,71 @@ func (e *Engine) CopyImage(ctx context.Context, digest, tag string, from, to uui
 
 func (e *Engine) copyOnce(ctx context.Context, relay Relayer, digest, tag string, from, to uuid.UUID, have []string) error {
 	out, in := e.nextStream(), e.nextStream()
-	stop := relay.Relay(from, out, to, in)
+	// With a window both helpers keep to it (#1110), so a slow receiver
+	// slows only this copy, never either helper's connection.
+	window, stop := relay.Relay(from, out, to, in)
 	defer stop()
 	cctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// The receiver hears of the copy first, so it is ready for its first bytes.
-	wait, err := e.startJob(cctx, to, proto.Job{ID: uuid.NewString(), Kind: proto.JobImageImport, Copy: &proto.ImageCopy{Digest: digest, Tag: tag}, Stream: in, Timeout: copyTimeout})
+	wait, err := e.startJob(cctx, to, proto.Job{ID: uuid.NewString(), Kind: proto.JobImageImport, Copy: &proto.ImageCopy{Digest: digest, Tag: tag, Window: window}, Stream: in, Timeout: copyTimeout})
 	if err != nil {
 		return errors.New("the server to copy to is not connected")
 	}
-	exp, err := e.job(cctx, from, proto.Job{ID: uuid.NewString(), Kind: proto.JobImageExport, Copy: &proto.ImageCopy{Digest: digest, Have: have}, Stream: out, Timeout: copyTimeout})
-	switch {
-	case err != nil:
-		cancel()
-		_, _ = wait()
-		return errors.New("the server that has the image is not connected")
-	case !exp.OK:
-		cancel()
-		_, _ = wait()
-		return errors.New(exp.Message)
+	type answer struct {
+		res proto.JobResult
+		err error
 	}
-	imp, err := wait()
+	expc, impc := make(chan answer, 1), make(chan answer, 1)
+	go func() {
+		res, err := e.job(cctx, from, proto.Job{ID: uuid.NewString(), Kind: proto.JobImageExport, Copy: &proto.ImageCopy{Digest: digest, Have: have, Window: window}, Stream: out, Timeout: copyTimeout})
+		expc <- answer{res, err}
+	}()
+	go func() {
+		res, err := wait()
+		impc <- answer{res, err}
+	}()
+	// The receiver's answer says best what went wrong: when it fails first
+	// (its disk, its Docker), the sender is stopped and that is the reason;
+	// when the sender fails first, the receiver is given a moment to say
+	// whether it failed too (#1110).
+	var exp, imp answer
+	select {
+	case imp = <-impc:
+		switch {
+		case imp.err != nil:
+			return errors.New("the server to copy to is not connected")
+		case !imp.res.OK:
+			return errors.New(imp.res.Message)
+		}
+		exp = <-expc
+	case exp = <-expc:
+		if exp.err != nil || !exp.res.OK {
+			select {
+			case imp = <-impc:
+				if imp.err == nil && !imp.res.OK {
+					return errors.New(imp.res.Message)
+				}
+			case <-time.After(30 * time.Second):
+			}
+			cancel()
+			if exp.err != nil {
+				return errors.New("the server that has the image is not connected")
+			}
+			return errors.New(exp.res.Message)
+		}
+		imp = <-impc
+	}
 	switch {
-	case err != nil:
+	case exp.err != nil:
+		return errors.New("the server that has the image is not connected")
+	case !exp.res.OK:
+		return errors.New(exp.res.Message)
+	case imp.err != nil:
 		return errors.New("the server to copy to is not connected")
-	case !imp.OK:
-		return errors.New(imp.Message)
-	case imp.Digest != digest:
+	case !imp.res.OK:
+		return errors.New(imp.res.Message)
+	case imp.res.Digest != digest:
 		return copyMismatch(digest)
 	}
 	return nil

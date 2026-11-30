@@ -1,6 +1,6 @@
 // Tests for the time words lists of events use.
-import { describe, expect, it } from 'vitest'
-import { localLogLine, whenDay } from './format'
+import { afterEach, describe, expect, it } from 'vitest'
+import { LOCAL_TIMES_NOTE, localLogLine, localLogLines, whenDay } from './format'
 
 describe('whenDay', () => {
 	const now = new Date(2026, 10, 24, 12, 0)
@@ -26,5 +26,29 @@ describe('localLogLine', () => {
 		expect(localLogLine('2026-11-30 16:49:07 app started', 60)).toBe('2026-11-30 16:49:07 app started')
 		expect(localLogLine('12:00:00 app output with one space', 60)).toBe('12:00:00 app output with one space')
 		expect(localLogLine('', 60)).toBe('')
+	})
+})
+
+describe('localLogLines', () => {
+	const was = process.env.TZ
+	afterEach(() => {
+		if (was === undefined) delete process.env.TZ
+		else process.env.TZ = was
+	})
+	// Clocks in London went forward at 01:00 UTC on 29 March 2026: a log that crosses it
+	// must not use the offset of its first line for the lines after (#1118).
+	it('takes each line’s own offset across a daylight-saving change', () => {
+		process.env.TZ = 'Europe/London'
+		const out = localLogLines(['00:50:00  before', '01:10:00  after', 'app output'], '2026-03-29T00:30:00Z')
+		expect(out).toEqual(['00:50:00  before', '02:10:00  after', 'app output'])
+	})
+	it('moves to the next day when the clock wraps', () => {
+		process.env.TZ = 'Europe/London'
+		// 23:50 on 28 March is still winter time; 00:10 the next day is the same offset, then 01:10 is summer.
+		const out = localLogLines(['23:50:00  a', '00:10:00  b', '01:10:00  c'], '2026-03-28T23:40:00Z')
+		expect(out).toEqual(['23:50:00  a', '00:10:00  b', '02:10:00  c'])
+	})
+	it('labels the clock of a log taken out of the page', () => {
+		expect(LOCAL_TIMES_NOTE()).toMatch(/^# Times are in your local time \(UTC/)
 	})
 })

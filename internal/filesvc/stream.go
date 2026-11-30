@@ -39,8 +39,20 @@ type Messenger interface {
 type Streams struct {
 	mu   sync.Mutex
 	open map[uint32]*sink
+	ups  map[uint32]*upload
 	next atomic.Uint32
 }
+
+// upload is an upload's window: the bytes the helper has not yet
+// acknowledged (#1110), and its word to stop.
+type upload struct {
+	server uuid.UUID
+	win    *proto.Window
+	gone   chan struct{}
+	once   sync.Once
+}
+
+func (u *upload) stop() { u.once.Do(func() { close(u.gone) }) }
 
 // sink is one download: frames queued for its reader.
 type sink struct {
@@ -61,7 +73,9 @@ type sink struct {
 }
 
 // NewStreams returns no open streams.
-func NewStreams() *Streams { return &Streams{open: map[uint32]*sink{}} }
+func NewStreams() *Streams {
+	return &Streams{open: map[uint32]*sink{}, ups: map[uint32]*upload{}}
+}
 
 // NextID is a stream id no other transfer uses (proto.FilesStreamBase up).
 func (s *Streams) NextID() uint32 {
@@ -130,17 +144,56 @@ func (s *Streams) Frame(server uuid.UUID, id uint32, p []byte) {
 
 // Handle takes Files messages from helpers: a helper's empty acknowledgement
 // says it keeps to the download's window.
+// An upload's acknowledgements give it credit back, and a helper's
+// TunnelClose on an upload stops it.
 func (s *Streams) Handle(_ context.Context, server uuid.UUID, env proto.Envelope) {
-	if env.Type != proto.TypeTunnelAck {
-		return
+	switch env.Type {
+	case proto.TypeTunnelAck:
+		var a proto.TunnelAck
+		if json.Unmarshal(env.Body, &a) != nil || a.StreamID < proto.FilesStreamBase {
+			return
+		}
+		if u := s.upload(server, a.StreamID); u != nil {
+			u.win.Give(a.Bytes)
+			return
+		}
+		if k := s.get(server, a.StreamID); k != nil {
+			k.flow.Store(true)
+		}
+	case proto.TypeTunnelClose:
+		var c proto.TunnelClose
+		if json.Unmarshal(env.Body, &c) != nil || c.StreamID < proto.FilesStreamBase {
+			return
+		}
+		if u := s.upload(server, c.StreamID); u != nil {
+			u.stop()
+		}
 	}
-	var a proto.TunnelAck
-	if json.Unmarshal(env.Body, &a) != nil || a.StreamID < proto.FilesStreamBase {
-		return
+}
+
+// upload returns server's upload on stream id, or nil.
+func (s *Streams) upload(server uuid.UUID, id uint32) *upload {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u := s.ups[id]; u != nil && u.server == server {
+		return u
 	}
-	if k := s.get(server, a.StreamID); k != nil {
-		k.flow.Store(true)
-	}
+	return nil
+}
+
+// sending registers an upload that keeps to window bytes.
+func (s *Streams) sending(id uint32, server uuid.UUID, window int) *upload {
+	u := &upload{server: server, win: proto.NewWindow(window), gone: make(chan struct{})}
+	s.mu.Lock()
+	s.ups[id] = u
+	s.mu.Unlock()
+	return u
+}
+
+func (s *Streams) sent(id uint32) {
+	s.mu.Lock()
+	delete(s.ups, id)
+	s.mu.Unlock()
 }
 
 // Finish ends a stream cleanly: its reader sees io.EOF after the bytes
@@ -262,6 +315,12 @@ type Starter interface {
 	StartJob(ctx context.Context, server uuid.UUID, j proto.Job) (wait func() (proto.JobResult, error), err error)
 }
 
+// Helloer tells what a connected helper said about itself (the Hub), so an
+// upload knows whether the helper takes windowed streams.
+type Helloer interface {
+	Hello(server uuid.UUID) (proto.Hello, bool)
+}
+
 // FrameSender sends binary frames and messages to a helper (the Hub).
 type FrameSender interface {
 	Messenger
@@ -300,9 +359,22 @@ func (tr *Transport) Download(ctx context.Context, t Target, job proto.FilesJob)
 // Upload sends body to the helper as the file job's Path, exactly size bytes.
 // The helper replaces the file only when all of them arrived; a body that
 // stops early leaves the file as it was and the answer says so.
+//
+// A helper that takes windowed streams (#1110) gets at most a window of
+// bytes it has not acknowledged, so a slow disk on the server slows this
+// upload alone, never the helper's connection. An older helper gets the
+// bytes as before, and its connection waits while its disk catches up.
 func (tr *Transport) Upload(ctx context.Context, t Target, path string, size int64, body io.Reader) error {
 	id := tr.Streams.NextID()
 	job := proto.FilesJob{Volume: t.Volume, User: t.User, ReadOnly: t.ReadOnly, Op: proto.FilesPut, Path: path, Size: size}
+	var up *upload
+	if h, ok := tr.Hub.(Helloer); ok {
+		if hello, ok := h.Hello(t.Server); ok && hello.TakesWindowedStreams() {
+			job.Window = proto.InWindow
+			up = tr.Streams.sending(id, t.Server, job.Window)
+			defer tr.Streams.sent(id)
+		}
+	}
 	wait, err := tr.Starter.StartJob(ctx, t.Server, proto.Job{ID: uuid.NewString(), Kind: proto.JobFiles, Timeout: StreamTimeout, Stream: id, Files: &job})
 	if err != nil {
 		return ErrOffline
@@ -314,6 +386,17 @@ func (tr *Transport) Upload(ctx context.Context, t Target, path string, size int
 		res, werr = wait()
 		close(done)
 	}()
+	// Waiting for credit ends when the helper answers or tells it to stop.
+	halt := make(chan struct{})
+	if up != nil {
+		go func() {
+			select {
+			case <-done:
+			case <-up.gone:
+			}
+			close(halt)
+		}()
+	}
 	buf := make([]byte, 64<<10)
 	for {
 		select {
@@ -324,6 +407,12 @@ func (tr *Transport) Upload(ctx context.Context, t Target, path string, size int
 		}
 		n, rerr := body.Read(buf)
 		if n > 0 {
+			if up != nil {
+				if err := up.win.Wait(ctx, halt); err != nil {
+					break
+				}
+				up.win.Add(proto.FrameCost(n))
+			}
 			if err := tr.Hub.SendFrame(ctx, t.Server, id, append([]byte(nil), buf[:n]...)); err != nil {
 				break
 			}

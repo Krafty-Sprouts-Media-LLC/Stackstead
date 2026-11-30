@@ -1,8 +1,11 @@
-// The app's frame, v6 (redesign/v6, app.js chrome() and app.css .side, .nav,
-// .top): a sidebar with the workspace, "Find anything", "New", the platform
-// menu in groups, and at its foot the control server, Settings and you; a top
-// bar with where you are, what is deploying, the bell, light or dark, and the
-// assistant. Every page lists its own sections, so there is no second menu.
+// The app's frame. The sidebar is V7's (redesign/v7 views/side7.js, approved
+// 2026-11-30): the workspace; Find and New in one row; Home, Deployments and
+// Alerts; your apps and your servers listed (side-lists.tsx), the control server
+// first; the workspace's Backups, Addresses and Activity; you and a Settings
+// gear at its foot. The top bar is v6's (redesign/v6 app.js chrome()): where you
+// are, what is deploying, the bell, light or dark, and the assistant, which has
+// no sidebar row (the top bar and Ctrl J keep it). Every page lists its own
+// sections, so there is no second menu. The page is V7's width (up to 1720px).
 // Below 1024 px the sidebar slides in over a veil.
 // Only built areas show. Tokens only: src/test/drift.test.ts holds this file to it.
 import { useQuery } from '@tanstack/react-query'
@@ -23,8 +26,7 @@ import {
 import { type ReactNode, useEffect, useState } from 'react'
 import { alertCountQuery } from '@/api/alerts'
 import { projectsQuery, type WorkspaceDeployment, workspaceDeploymentsQuery } from '@/api/apps'
-import { controlInfoQuery, updatesQuery } from '@/api/updates'
-import { Dock, waitingCount } from '@/assistant/Dock'
+import { Dock } from '@/assistant/Dock'
 import { AssistantProvider, useOptionalAssistant } from '@/assistant/useAssistant'
 import { useMe } from '@/auth/session'
 import { PRODUCT_NAME } from '@/brand'
@@ -41,13 +43,13 @@ import {
 import { Icon } from '@/lib/icons'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
-import { serversQuery } from '@/routes/servers/queries'
 import { defaultWorkspace, type MyWorkspace, useWorkspace } from '@/workspace'
 import { AccountMenu } from './account-menu'
 import { ChangesBar } from './ChangesBar'
-import { AREAS, type Area, pageLabel } from './nav'
+import { type Area, pageLabel, TOP_AREAS, WORKSPACE_AREAS } from './nav'
 import { NewMenu } from './new-menu'
 import { SearchDialog, shortcutLabel } from './search/SearchDialog'
+import { AppList, ServerList } from './side-lists'
 import { HrefLink } from './thing-nav'
 
 const initials = (name: string) =>
@@ -138,14 +140,14 @@ function WorkspaceSwitcher({ current, folded }: { current?: MyWorkspace; folded:
 }
 
 const NAV =
-	'group relative flex h-8.5 w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-medium text-ink-2 transition-colors hover:bg-fill-2 hover:text-ink current:bg-bg current:text-ink current:shadow-xs current:ring-1 current:ring-line'
+	'group relative flex h-8 w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-medium text-ink-2 transition-colors hover:bg-fill-2 hover:text-ink current:bg-bg current:text-ink current:shadow-xs current:ring-1 current:ring-line'
 const NAV_ICON =
 	'size-4.5 shrink-0 text-ink-3 transition-colors group-hover:text-ink group-current:text-brand'
-const GROUP = 'px-2.5 pt-3 pb-1 text-tag font-medium text-ink-3'
+const GROUP = 'px-2.5 pt-2.5 pb-0.75 text-tag font-medium text-ink-3'
 const KBD = 'rounded-md bg-sunken px-1.25 py-0.75 font-mono text-tag text-ink-3'
 
 /** A count beside a menu entry: plain, or a pill for something live (brand) or wrong (err). */
-function Count({ n, tone, folded }: { n?: number; tone?: 'brand' | 'err'; folded: boolean }) {
+function Count({ n, tone }: { n?: number; tone?: 'brand' | 'err' }) {
 	if (n == null || n <= 0) return null
 	return (
 		<span
@@ -154,7 +156,6 @@ function Count({ n, tone, folded }: { n?: number; tone?: 'brand' | 'err'; folded
 				tone && 'grid h-4.5 min-w-4.5 place-items-center rounded-full px-1.25 text-tag font-semibold',
 				tone === 'brand' && 'bg-brand text-brand-ink',
 				tone === 'err' && 'bg-err text-brand-ink',
-				folded && 'absolute top-0.5 right-0.5',
 			)}
 		>
 			{n}
@@ -167,13 +168,11 @@ function AreaLink({
 	ws,
 	count,
 	tone,
-	folded,
 }: {
 	area: Area
 	ws: string
 	count?: number
 	tone?: 'brand' | 'err'
-	folded: boolean
 }) {
 	const matchRoute = useMatchRoute()
 	const path = useRouterState({ select: (s) => s.location.pathname })
@@ -191,51 +190,11 @@ function AreaLink({
 			activeOptions={{ exact: area.to === '/$ws' }}
 			className={NAV}
 			aria-current={here ? 'page' : undefined}
-			title={folded ? area.label : undefined}
 		>
 			<Icon name={area.icon} className={NAV_ICON} />
-			<span className={cn('flex-1', folded && 'sr-only')}>{area.label}</span>
-			<Count n={count} tone={tone} folded={folded} />
+			<span className="flex-1">{area.label}</span>
+			<Count n={count} tone={tone} />
 		</Link>
-	)
-}
-
-/**
- * The control server at the foot of the sidebar, for everyone (ruling 2026-11-26): its name and
- * running version, and an Update tag when a newer version is ready. Instance admins also see it
- * update, through the updates state they can read.
- */
-function ControlLine({ ws, folded }: { ws: string; folded: boolean }) {
-	const admin = !!useMe().data?.user.instanceAdmin
-	const info = useQuery(controlInfoQuery)
-	const updates = useQuery({ ...updatesQuery, enabled: admin })
-	if (!info.data) return null
-	const updating =
-		admin && !!updates.data?.progress && updates.data.progress.step !== '' && !updates.data.progress.error
-	const offer = !updating && info.data.newerReady
-	return (
-		<HrefLink
-			href={`/${ws}/control`}
-			className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.75 hover:bg-fill-2"
-			title={folded ? info.data.name : undefined}
-		>
-			<Dot tone={updating || offer ? 'run' : 'ok'} className="mx-1.25" />
-			{!folded && (
-				<>
-					<span className="grid min-w-0 flex-1 leading-tight">
-						<b className="truncate text-ui font-medium">{info.data.name}</b>
-						<span className="text-xs text-ink-3">
-							{updating
-								? `Updating, ${updates.data?.progress?.step || 'starting'}`
-								: `Healthy, ${info.data.running}`}
-						</span>
-					</span>
-					{offer && (
-						<span className="rounded-md bg-brand-soft px-1.5 text-tag font-medium text-brand">Update</span>
-					)}
-				</>
-			)}
-		</HrefLink>
 	)
 }
 
@@ -319,97 +278,67 @@ function BellLink({ ws }: { ws: string }) {
 	)
 }
 
-/** The platform menu: full in a list or Home, an icon strip inside a thing. */
-function PlatformNav({ folded, running, onFind }: { folded: boolean; running: number; onFind: () => void }) {
+/** The sidebar's contents, V7 (redesign/v7 views/side7.js). */
+function PlatformNav({ running, onFind }: { running: number; onFind: () => void }) {
 	const current = useShellWorkspace()
 	const ws = current?.id ?? ''
-	const apps = useQuery({ ...projectsQuery(ws), enabled: !!current })
-	const servers = useQuery({ ...serversQuery(ws), enabled: !!current })
 	const alerts = useQuery({ ...alertCountQuery(ws), enabled: !!current })
-	const assistant = useOptionalAssistant()
+	const path = useRouterState({ select: (s) => s.location.pathname })
 	const counts: Record<string, { n?: number; tone?: 'brand' | 'err' }> = {
-		projects: { n: apps.data?.length },
 		deployments: { n: running, tone: 'brand' },
-		servers: { n: servers.data?.length },
 		alerts: { n: alerts.data?.open, tone: 'err' },
 	}
 	return (
 		<nav
 			aria-label="Stackstead"
-			className={cn(
-				'flex h-full flex-col overflow-hidden bg-side pt-3 pb-2.5 whitespace-nowrap',
-				folded ? 'w-14 px-2' : 'w-62 px-2.5',
-			)}
+			className="flex h-full w-62 flex-col overflow-hidden bg-side px-2.5 pt-3 pb-2.5 whitespace-nowrap"
 		>
-			<WorkspaceSwitcher current={current} folded={folded} />
+			<WorkspaceSwitcher current={current} folded={false} />
 			{current && (
 				<>
-					<button
-						type="button"
-						className="flex h-8.5 w-full items-center gap-2 rounded-lg bg-bg px-2.5 text-left text-ink-3 ring-1 ring-line transition-colors ring-inset hover:text-ink hover:ring-line-strong"
-						title={folded ? 'Find anything' : undefined}
-						onClick={onFind}
-					>
-						<SearchIcon className="size-4 shrink-0" />
-						<span className={cn('flex-1 text-ui', folded && 'sr-only')}>Find anything</span>
-						{!folded && <kbd className={KBD}>{shortcutLabel()}</kbd>}
-					</button>
-					<NewMenu folded={folded} />
-					<div className="mt-1.5 flex min-h-0 flex-1 flex-col gap-px overflow-y-auto">
-						{AREAS.map((g) => (
-							<div key={g.group ?? 'top'} className="flex flex-col gap-px">
-								{g.group && !folded && <div className={GROUP}>{g.group}</div>}
-								{g.group && folded && <div className="mx-2 my-2 border-t" />}
-								{g.items.map((a) => (
-									<AreaLink
-										key={a.id}
-										area={a}
-										ws={current.id}
-										folded={folded}
-										count={counts[a.id]?.n}
-										tone={counts[a.id]?.tone}
-									/>
-								))}
-							</div>
-						))}
-						{assistant && (
-							<div className="flex flex-col gap-px">
-								{!folded && <div className={GROUP}>Help</div>}
-								{folded && <div className="mx-2 my-2 border-t" />}
-								<button
-									type="button"
-									onClick={assistant.toggle}
-									aria-pressed={assistant.open}
-									className={NAV}
-									title={folded ? 'Assistant' : undefined}
-								>
-									<SparklesIcon className={NAV_ICON} />
-									<span className={cn('flex-1', folded && 'sr-only')}>Assistant</span>
-									{!folded && waitingCount() === 0 && (
-										<span
-											className="ml-auto rounded-full px-1.5 text-tag text-ink-3"
-											title="Waiting for your OK: coming soon"
-										>
-											0
-										</span>
-									)}
-									{!folded && <kbd className={cn(KBD, 'ml-auto')}>{shortcutLabel().slice(0, -1)}J</kbd>}
-								</button>
-							</div>
-						)}
+					<div className="flex gap-1.5">
+						<button
+							type="button"
+							className="flex h-8.5 min-w-0 flex-1 items-center gap-2 rounded-lg bg-bg px-2.5 text-left text-ink-3 ring-1 ring-line transition-colors ring-inset hover:text-ink hover:ring-line-strong"
+							onClick={onFind}
+						>
+							<SearchIcon className="size-4 shrink-0" />
+							<span className="flex-1 truncate text-ui">Find anything</span>
+							<kbd className={KBD}>{shortcutLabel()}</kbd>
+						</button>
+						<NewMenu />
 					</div>
-					<div className="mt-2 flex flex-col gap-0.5 border-t pt-2">
-						<ControlLine ws={current.id} folded={folded} />
+					<div className="mt-3 flex min-h-0 flex-1 flex-col gap-px overflow-y-auto scroll-thin">
+						{TOP_AREAS.map((a) => (
+							<AreaLink
+								key={a.id}
+								area={a}
+								ws={current.id}
+								count={counts[a.id]?.n}
+								tone={counts[a.id]?.tone}
+							/>
+						))}
+						<AppList ws={current.id} />
+						<ServerList ws={current.id} />
+						<div className={GROUP}>Workspace</div>
+						{WORKSPACE_AREAS.map((a) => (
+							<AreaLink key={a.id} area={a} ws={current.id} />
+						))}
+					</div>
+					<div className="mt-2 flex items-center gap-1 border-t pt-2">
+						<div className="min-w-0 flex-1">
+							<AccountMenu role={ROLE_LABEL[current.role]} />
+						</div>
 						<Link
 							to="/$ws/settings"
 							params={{ ws: current.id }}
-							className={NAV}
-							title={folded ? 'Settings' : undefined}
+							aria-label="Settings"
+							title="Settings"
+							aria-current={path.startsWith(`/${current.id}/settings`) ? 'page' : undefined}
+							className="grid size-8 shrink-0 place-items-center rounded-lg text-ink-3 hover:bg-fill-2 hover:text-ink current:bg-bg current:text-brand current:ring-1 current:ring-line"
 						>
-							<Icon name="settings" className={NAV_ICON} />
-							<span className={cn(folded && 'sr-only')}>Settings</span>
+							<Icon name="settings" className="size-4" />
 						</Link>
-						<AccountMenu folded={folded} role={ROLE_LABEL[current.role]} />
 					</div>
 				</>
 			)}
@@ -581,14 +510,14 @@ function Frame({ children }: { children: ReactNode }) {
 				data-open={open}
 				className="fixed inset-y-0 left-0 z-50 flex h-svh shrink-0 -translate-x-full border-r bg-side shadow-pop transition-all duration-200 data-open:translate-x-0 max-lg:invisible max-lg:data-open:visible lg:sticky lg:top-0 lg:translate-x-0 lg:shadow-none"
 			>
-				<PlatformNav folded={false} running={running.data?.length ?? 0} onFind={() => setFinding(true)} />
+				<PlatformNav running={running.data?.length ?? 0} onFind={() => setFinding(true)} />
 			</aside>
 			<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
 				<TopBar onMenu={() => setOpen((o) => !o)} running={running.data} inThing={false} menuOpen={open} />
 				<div className="flex min-h-0 min-w-0 flex-1">
 					{/* The page area scrolls, not the window: the scroll bar sits beside the dock (v6 app.css .scroll). */}
 					<main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-						<div className="mx-auto w-full max-w-270 px-4 pt-2.5 pb-30 md:px-10 md:pt-6">{children}</div>
+						<div className="mx-auto w-full max-w-page px-page pt-2.5 pb-30 md:pt-6">{children}</div>
 					</main>
 				</div>
 				{ws && <SearchDialog open={finding} onOpenChange={setFinding} />}

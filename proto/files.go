@@ -71,8 +71,11 @@ type FilesJob struct {
 	// Size is the exact number of bytes an upload (put) must bring. A stream
 	// that ends sooner (the person's connection dropped) replaces nothing.
 	Size int64 `json:"size,omitempty"`
-	// Window turns on flow control for a download (get, tar; #1078). Zero
-	// (an older control server) means none.
+	// Window turns on flow control (#1078, #1110). For a download (get,
+	// tar) the helper sends at most this many unacknowledged bytes; for an
+	// upload (put) the control server does, and the helper queues what
+	// arrives and acknowledges it as the container reads. Zero (an older
+	// control server, or an older helper for an upload) means none.
 	Window int `json:"window,omitempty"`
 }
 

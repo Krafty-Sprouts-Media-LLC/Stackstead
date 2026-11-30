@@ -79,31 +79,223 @@ function api(role: Role, extra: Record<string, Reply> = {}, name = 'booking-api'
 	})
 }
 
-describe('the platform menu', () => {
-	it("lists v6's areas, in v6's order and words", async () => {
+/** Seven apps, the fourth with an open alert on its part, for the sidebar's list. */
+const seven = () =>
+	['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf'].map((name, i) => ({
+		id: `p${i + 1}`,
+		name,
+		createdAt: '2026-11-01T10:00:00Z',
+		environments: [
+			{
+				id: `e${i + 1}`,
+				name: 'production',
+				serverId: 'sv1',
+				serverName: 'edge-01',
+				services: [
+					{
+						id: `s${i + 1}`,
+						name: 'web',
+						kind: 'app',
+						status: 'running',
+						image: 'x',
+						tag: '1',
+						groupId: null,
+					},
+				],
+			},
+		],
+	}))
+
+describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
+	it('has Find and New in one row, then Home, Deployments and Alerts, the apps, the servers and the workspace', async () => {
 		api('owner')
 		renderAt('/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
-		const names = within(nav)
+		const find = screen.getByRole('button', { name: /Find anything/ })
+		const add = screen.getByRole('button', { name: /^New/ })
+		expect(find.parentElement).toBe(add.parentElement)
+		expect(await within(nav).findByRole('link', { name: /Customer Portal/ })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1',
+		)
+		await within(nav).findByRole('link', { name: /control-01/ })
+		const hrefs = within(nav)
 			.getAllByRole('link')
-			.map((a) => a.textContent?.replace(/\d+$/, '').trim())
-		const order = ['Home', 'Apps', 'Deployments', 'Servers', 'Backups', 'Alerts', 'Addresses', 'Activity']
-		expect(names.filter((n) => order.includes(n ?? ''))).toEqual(order)
-		for (const group of ['Infrastructure', 'Watching', 'Help'])
-			expect(within(nav).getByText(group)).toBeInTheDocument()
-		expect(within(nav).getByRole('button', { name: /^Assistant/ })).toBeInTheDocument()
-		for (const label of ['Projects', 'Databases', 'Templates']) {
-			expect(within(nav).queryByRole('link', { name: new RegExp(`^${label}`) })).not.toBeInTheDocument()
-		}
-		expect(screen.getByRole('button', { name: /Find anything/ })).toBeInTheDocument()
-		expect(screen.getByRole('button', { name: /^New/ })).toBeInTheDocument()
+			.map((a) => a.getAttribute('href'))
+		const order = [
+			'/w1',
+			'/w1/deployments',
+			'/w1/alerts',
+			'/w1/apps',
+			'/w1/apps/p1',
+			'/w1/servers',
+			'/w1/control',
+			'/w1/backups',
+			'/w1/addresses',
+			'/w1/activity',
+			'/w1/settings',
+		]
+		expect(hrefs).toEqual(order)
+		for (const gone of ['Infrastructure', 'Watching', 'Help'])
+			expect(within(nav).queryByText(gone)).not.toBeInTheDocument()
+		expect(within(nav).getByText('Workspace')).toBeInTheDocument()
+		// The assistant keeps its top-bar button and Ctrl J; it has no row of its own.
+		expect(within(nav).queryByRole('button', { name: /^Assistant/ })).not.toBeInTheDocument()
+		expect(screen.getByTitle('Ask the assistant (Ctrl J)')).toBeInTheDocument()
 	})
 
 	it('Apps is the word, projects the address', async () => {
 		api('owner')
 		renderAt('/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
-		expect(within(nav).getByRole('link', { name: /^Apps/ })).toHaveAttribute('href', '/w1/apps')
+		expect(await within(nav).findByRole('link', { name: /^Apps\s*1$/ })).toHaveAttribute('href', '/w1/apps')
+	})
+
+	it('lists the apps that need you first, five of them, then All N apps', async () => {
+		api('owner', {
+			[`GET ${W}/projects`]: { body: { projects: seven() } },
+			[`GET ${W}/alerts?state=open`]: {
+				body: {
+					alerts: [
+						{
+							id: 'a1',
+							kind: 'down',
+							subjectKind: 'service',
+							subjectId: 's4',
+							serviceId: 's4',
+							name: 'web',
+							severity: 'outage',
+							state: 'open',
+							openedAt: '2026-11-30T10:00:00Z',
+							resolvedAt: null,
+							snoozedUntil: null,
+							snoozedTillResolved: false,
+							title: 'Delta is down',
+							what: 'web stopped answering.',
+							matters: 'Visitors see an error.',
+							todo: 'Look at its logs.',
+							detail: '',
+							link: '/w1/apps/p4',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		const first = await within(nav).findByRole('link', { name: /^Delta/ })
+		expect(first).toHaveTextContent('1')
+		const apps = () =>
+			within(nav)
+				.getAllByRole('link')
+				.filter((a) => a.getAttribute('href')?.match(/^\/w1\/apps\/p\d$/))
+				.map((a) => a.textContent?.match(/Alpha|Bravo|Charlie|Delta|Echo|Foxtrot|Golf/)?.[0])
+		expect(apps()).toEqual(['Delta', 'Alpha', 'Bravo', 'Charlie', 'Echo'])
+		await userEvent.click(within(nav).getByRole('button', { name: 'All 7 apps' }))
+		expect(apps()).toHaveLength(7)
+		expect(within(nav).getByRole('button', { name: 'Fewer' })).toBeInTheDocument()
+	})
+
+	it('spins beside an app while it deploys', async () => {
+		api('owner', {
+			[`GET ${W}/deployments?status=running`]: {
+				body: {
+					deployments: [
+						{
+							id: 'd9',
+							serviceNames: ['booking-api'],
+							status: 'running',
+							projectId: 'p1',
+							projectName: 'Customer Portal',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		const app = await within(nav).findByRole('link', { name: /Customer Portal/ })
+		expect(await within(app).findByLabelText('Deploying')).toBeInTheDocument()
+	})
+
+	it('lists the control server first among the servers, with the servers after it', async () => {
+		api('owner', {
+			[`GET ${W}/servers`]: {
+				body: {
+					servers: [
+						{
+							id: 'sv1',
+							name: 'edge-01',
+							status: 'online',
+							memTotalBytes: 100,
+							latest: { memUsedBytes: 90 },
+						},
+						{ id: 'sv2', name: 'edge-02', status: 'offline', memTotalBytes: 100, latest: null },
+					],
+				},
+			},
+		})
+		renderAt('/w1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		await within(nav).findByRole('link', { name: /edge-01/ })
+		const servers = within(nav)
+			.getAllByRole('link')
+			.filter((a) => /\/(control|servers\/.+)$/.test(a.getAttribute('href') ?? ''))
+		expect(servers.map((a) => a.getAttribute('href'))).toEqual([
+			'/w1/control',
+			'/w1/servers/edge-01',
+			'/w1/servers/edge-02',
+		])
+		// Memory nearly full shows its share; a server that is gone shows a red dot and says so.
+		expect(servers[1]).toHaveTextContent('90%')
+		expect(servers[2]).toHaveAccessibleName(/edge-02.*Offline/)
+	})
+
+	it('shows Update on the control server when one is ready', async () => {
+		api('owner', {
+			'GET /api/v1/admin/updates': { body: { running: '0.8.0', channel: 'rc', offer: null } },
+			'GET /api/v1/control': { body: { name: 'control-01', running: '0.8.0', newerReady: true } },
+		})
+		renderAt('/w1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		const row = await within(nav).findByRole('link', { name: /control-01/ })
+		expect(await within(row).findByText('Update')).toBeInTheDocument()
+	})
+
+	it('shows how far an update has gone, live', async () => {
+		api('owner', {
+			'GET /api/v1/admin/updates': {
+				body: {
+					running: '0.8.0',
+					channel: 'rc',
+					offer: null,
+					progress: { version: '0.8.1', step: 'backing up', error: '' },
+				},
+			},
+			'GET /api/v1/control': { body: { name: 'control-01', running: '0.8.0', newerReady: true } },
+		})
+		renderAt('/w1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		const row = await within(nav).findByRole('link', { name: /control-01/ })
+		expect(await within(row).findByText('50%')).toBeInTheDocument()
+		expect(within(row).queryByText('Update')).not.toBeInTheDocument()
+	})
+
+	it('everyone sees the control server by its name', async () => {
+		api('developer')
+		renderAt('/w1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		expect(await within(nav).findByRole('link', { name: /control-01/ })).toHaveAttribute(
+			'href',
+			'/w1/control',
+		)
+	})
+
+	it('has you and a Settings gear at its foot', async () => {
+		api('owner')
+		renderAt('/w1')
+		const side = await screen.findByRole('complementary', { name: 'Sidebar' })
+		expect(within(side).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/w1/settings')
 	})
 
 	it('the menu button opens the sidebar on a narrow screen, and the veil closes it', async () => {
@@ -116,36 +308,6 @@ describe('the platform menu', () => {
 		expect(side).toHaveAttribute('data-open', 'true')
 		await userEvent.click(screen.getByRole('button', { name: 'Close the menu' }))
 		expect(side).toHaveAttribute('data-open', 'false')
-	})
-
-	it('owners see the control server, healthy or with an update ready', async () => {
-		const state = (offer: unknown) => ({ body: { running: '0.8.0', offer, channel: 'rc' } })
-		api('owner', { 'GET /api/v1/admin/updates': state(null) })
-		renderAt('/w1')
-		expect(await screen.findByText('Healthy, 0.8.0')).toBeInTheDocument()
-	})
-
-	it('says when an update is ready', async () => {
-		api('owner', {
-			'GET /api/v1/admin/updates': {
-				body: {
-					running: '0.8.0',
-					channel: 'rc',
-					offer: { version: '0.8.1', channel: 'rc', date: '', changelog: '' },
-				},
-			},
-			'GET /api/v1/control': { body: { name: 'control-01', running: '0.8.0', newerReady: true } },
-		})
-		renderAt('/w1')
-		expect(await screen.findByText('Healthy, 0.8.0')).toBeInTheDocument()
-		expect(await screen.findByText('Update')).toBeInTheDocument()
-	})
-
-	it('everyone sees the control server by its name and version', async () => {
-		api('developer')
-		renderAt('/w1')
-		expect(await screen.findByRole('link', { name: /control-01.*Healthy, 0.8.0/ })).toBeInTheDocument()
-		expect(screen.getByText('Healthy, 0.8.0')).toBeInTheDocument()
 	})
 
 	it('the changes bar names the app its changes are waiting in, on any page', async () => {
@@ -214,9 +376,9 @@ describe('the platform menu', () => {
 
 	it('no page opens a second menu: the platform menu stays whole, and the page has its own tabs', async () => {
 		api('owner')
-		renderAt('/w1/apps/p1/environments')
+		renderAt('/w1/apps/p1/metrics')
 		const tabs = await screen.findByRole('navigation', { name: 'App sections' })
-		expect(within(tabs).getByRole('link', { name: 'Environments' })).toHaveAttribute('aria-current', 'page')
+		expect(within(tabs).getByRole('link', { name: 'Metrics' })).toHaveAttribute('aria-current', 'page')
 		const nav = screen.getByRole('navigation', { name: 'Stackstead' })
 		expect(within(nav).getByText('Home')).not.toHaveClass('sr-only')
 		expect(screen.queryByRole('navigation', { name: 'Customer Portal' })).not.toBeInTheDocument()
@@ -260,18 +422,25 @@ describe("a thing's sections", () => {
 		api('owner')
 		renderAt('/w1/apps/p1')
 		const tabs = await screen.findByRole('navigation', { name: 'App sections' })
-		for (const label of [
+		const names = within(tabs)
+			.getAllByRole('link')
+			.map((a) => a.textContent)
+		expect(names).toEqual([
 			'Overview',
 			'Deployments',
-			'Environments',
 			'Metrics',
 			'Logs',
 			'Terminal',
 			'Variables',
-			'Domains',
+			'Addresses',
 			'Settings',
 		])
-			expect(within(tabs).getByRole('link', { name: label })).toBeInTheDocument()
+		// Environments and the Stackstead way left the row (V7); their pages stay at their addresses.
+		expect(within(tabs).queryByRole('link', { name: 'Environments' })).not.toBeInTheDocument()
+		expect(within(tabs).getByRole('link', { name: 'Addresses' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/domains',
+		)
 		expect(within(tabs).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
 		expect(within(tabs).getByRole('link', { name: 'Settings' })).toHaveAttribute(
 			'href',
@@ -298,12 +467,12 @@ describe("a thing's sections", () => {
 		expect(within(tabs).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
 	})
 
-	it('a viewer sees no Logs, Terminal, Variables, Domains or Settings', async () => {
+	it('a viewer sees no Logs, Terminal, Variables, Addresses or Settings', async () => {
 		api('viewer')
 		renderAt('/w1/apps/p1')
 		const nav = await screen.findByRole('navigation', { name: 'App sections' })
 		expect(within(nav).getByRole('link', { name: 'Overview' })).toBeInTheDocument()
-		for (const label of ['Logs', 'Terminal', 'Variables', 'Domains', 'Settings'])
+		for (const label of ['Logs', 'Terminal', 'Variables', 'Addresses', 'Settings'])
 			expect(within(nav).queryByRole('link', { name: label })).not.toBeInTheDocument()
 	})
 
@@ -330,6 +499,8 @@ describe('an app in the sidebar', () => {
 	it("an app's tabs offer no Services section: the parts are on its Overview", async () => {
 		api('owner')
 		renderAt('/w1/apps/p1/environments')
+		// The Environments page stays reachable at its address, though it has no tab.
+		expect(await screen.findByRole('heading', { level: 1, name: /Customer Portal/ })).toBeInTheDocument()
 		const tabs = await screen.findByRole('navigation', { name: 'App sections' })
 		expect(within(tabs).queryByRole('link', { name: 'Services' })).not.toBeInTheDocument()
 		expect(within(tabs).queryByRole('link', { name: 'Backups' })).not.toBeInTheDocument()

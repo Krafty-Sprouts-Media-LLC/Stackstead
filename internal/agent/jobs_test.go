@@ -212,3 +212,63 @@ func TestJobs_UnrelatedPushKeepsTheDeploysCopies(t *testing.T) {
 		t.Fatalf("after the switch, copies = %v", got)
 	}
 }
+
+// A copy that stays up and never answers is stopped; the failure says so with
+// the wait and the copy's last line, and a migration at start points to the
+// Release command (#1159).
+func TestJobs_NeverAnsweringCopySaysWhyItWasStopped(t *testing.T) {
+	f := newFakeDocker()
+	f.healthErr = errors.New("did not answer on port 3000 at / within 5m0s")
+	r := newReconciler(t, f, t.TempDir())
+	s := svc("aaaaaaaa-0000", "telema:v2", 1)
+	s.Name = "web"
+	s.Health = proto.HealthCheck{Kind: "http", Port: 3000, Path: "/", Timeout: 5 * time.Minute}
+	name := proto.ContainerName(s, 1)
+	f.containers[name] = &proto.ContainerState{Name: name, ServiceID: s.ID, State: "running", StartedAt: time.Now().Add(-5 * time.Minute)}
+	f.said = map[string][]string{name: {"[telema] entrypoint: web path", "[telema] Running prisma migrate deploy"}}
+	res := r.RunJob(context.Background(), job(proto.JobHealth, s, name))
+	for _, want := range []string{
+		"web did not answer on port 3000 at / within 5 min",
+		"Stackstead stopped it while it was still running",
+		`Its last line was "[telema] Running prisma migrate deploy"`,
+		"Release command (Settings, Deploy behaviour)",
+	} {
+		if res.OK || !strings.Contains(res.Message, want) {
+			t.Fatalf("message %q lacks %q", res.Message, want)
+		}
+	}
+}
+
+func TestJobs_NeverAnsweringCopyWithoutMigrationGetsNoReleaseHint(t *testing.T) {
+	f := newFakeDocker()
+	f.healthErr = errors.New("did not answer on port 3000 at / within 5m0s")
+	r := newReconciler(t, f, t.TempDir())
+	s := svc("aaaaaaaa-0000", "api:v2", 1)
+	s.Name = "api"
+	s.Health = proto.HealthCheck{Kind: "http", Port: 3000, Path: "/", Timeout: 5 * time.Minute}
+	name := proto.ContainerName(s, 1)
+	f.containers[name] = &proto.ContainerState{Name: name, ServiceID: s.ID, State: "running", StartedAt: time.Now().Add(-5 * time.Minute)}
+	f.said = map[string][]string{name: {"warming caches"}}
+	res := r.RunJob(context.Background(), job(proto.JobHealth, s, name))
+	if res.OK || !strings.Contains(res.Message, `Its last line was "warming caches"`) || strings.Contains(res.Message, "Release command") {
+		t.Fatalf("message %q", res.Message)
+	}
+}
+
+// With a health wait under 30 s, a wrong-port app that stayed up the whole wait
+// still gets the port hint (#1145).
+func TestJobs_ShortHealthWaitStillTrustsAStayingCopy(t *testing.T) {
+	f := newFakeDocker()
+	f.healthErr = errors.New("did not answer on port 3000 at / within 10s")
+	f.listening = []int{8080}
+	r := newReconciler(t, f, t.TempDir())
+	s := svc("aaaaaaaa-0000", "booking-api:v2", 1)
+	s.Name = "booking-api"
+	s.Health = proto.HealthCheck{Kind: "http", Port: 3000, Path: "/", Timeout: 10 * time.Second}
+	name := proto.ContainerName(s, 1)
+	f.containers[name] = &proto.ContainerState{Name: name, ServiceID: s.ID, State: "running", StartedAt: time.Now().Add(-11 * time.Second)}
+	res := r.RunJob(context.Background(), job(proto.JobHealth, s, name))
+	if res.OK || !strings.Contains(res.Message, "set the port to 8080") {
+		t.Fatalf("message %q", res.Message)
+	}
+}

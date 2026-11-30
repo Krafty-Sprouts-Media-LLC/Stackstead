@@ -79,7 +79,7 @@ func ClientFromEnv() Client {
 }
 
 // privateMessage is what people are told when a registry address is refused.
-const privateMessage = "Stackstead does not read registries on private network addresses."
+const privateMessage = "Stackstead does not read registries on private network addresses. If your registry is on your own network, whoever runs the control server can allow it by setting " + AllowPrivateEnv + "=1 and restarting it (Install the control server, A registry on a private network)."
 
 func (c Client) opts() []name.Option {
 	if c.Insecure {

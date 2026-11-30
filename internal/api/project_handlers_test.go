@@ -232,6 +232,69 @@ func TestAddressesAPI_TemporaryAndOwn(t *testing.T) {
 	}
 }
 
+// #1089, #1161: every address says its role; the role is changed through
+// the API for an own domain and for the Stackstead address, which has no id
+// and cannot be removed; a viewer cannot change it.
+func TestAddressesAPI_MainAddress(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	srv := e.addServer(t, ws, "main-01", nil)
+	_, _ = e.deps.Pool.Exec(context.Background(), `update servers set public_ip = '203.0.113.7' where id = $1`, srv)
+	base := "/api/v1/workspaces/" + ws
+	_, p := e.do(owner, "POST", base+"/projects", map[string]any{"name": "Shop"})
+	_, env := e.do(owner, "POST", base+"/projects/"+p["id"].(string)+"/environments", map[string]any{"name": "production", "serverId": srv})
+	_, svc := e.do(owner, "POST", base+"/environments/"+env["id"].(string)+"/services", map[string]any{"name": "web", "image": "nginx", "settings": map[string]any{"port": 80}})
+	sid := svc["id"].(string)
+	_, a := e.do(owner, "POST", base+"/services/"+sid+"/domains", map[string]any{"host": "shop.invalid"})
+	_, b := e.do(owner, "POST", base+"/services/"+sid+"/domains", map[string]any{"host": "www.shop.invalid"})
+
+	type address struct {
+		Host, Kind, Role, RedirectsTo, WaitingFor string
+		Removable                                 bool
+	}
+	list := func() map[string]address {
+		var out struct{ Addresses []address }
+		if err := json.Unmarshal([]byte(e.raw(owner, base+"/services/"+sid+"/addresses")), &out); err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]address{}
+		for _, x := range out.Addresses {
+			m[x.Host] = x
+		}
+		return m
+	}
+	got := list()
+	temp := got["web.203-0-113-7.sslip.io"]
+	if temp.Role != "redirect" || temp.Removable || temp.WaitingFor != "shop.invalid" || temp.RedirectsTo != "" {
+		t.Fatalf("Stackstead address = %+v, want redirect, waiting for shop.invalid's certificate", temp)
+	}
+	if got["shop.invalid"].Role != "main" || !got["shop.invalid"].Removable || got["www.shop.invalid"].Role != "redirect" {
+		t.Fatalf("addresses = %+v", got)
+	}
+
+	viewer, _ := e.join(owner, ws, "viewer@example.com", "viewer")
+	if code, _ := e.do(viewer, "PUT", base+"/domains/"+b["id"].(string)+"/role", map[string]any{"role": "main"}); code != 403 {
+		t.Fatalf("viewer changing the main address = %d, want 403", code)
+	}
+	if code, out := e.do(owner, "PUT", base+"/domains/"+b["id"].(string)+"/role", map[string]any{"role": "main"}); code != 200 {
+		t.Fatalf("make www main = %d %v", code, out)
+	}
+	if got = list(); got["www.shop.invalid"].Role != "main" || got["shop.invalid"].Role != "redirect" {
+		t.Fatalf("after the switch = %+v", got)
+	}
+	if code, out := e.do(owner, "PUT", base+"/services/"+sid+"/stackstead-address/role", map[string]any{"role": "main"}); code != 200 {
+		t.Fatalf("make the Stackstead address main = %d %v", code, out)
+	}
+	got = list()
+	if got["web.203-0-113-7.sslip.io"].Role != "main" || got["shop.invalid"].RedirectsTo != "web.203-0-113-7.sslip.io" || got["www.shop.invalid"].Role != "redirect" {
+		t.Fatalf("with the Stackstead address main = %+v", got)
+	}
+	if code, _ := e.do(owner, "PUT", base+"/services/"+sid+"/stackstead-address/role", map[string]any{"role": "redirect"}); code != 422 {
+		t.Fatalf("the main Stackstead address set to redirect = %d, want 422", code)
+	}
+	_ = a
+}
+
 func TestComposeAPI_PlanThenImport(t *testing.T) {
 	e := newServerEnv(t)
 	owner, ws := e.admin()

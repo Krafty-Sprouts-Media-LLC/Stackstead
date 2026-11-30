@@ -104,3 +104,25 @@ export function localLogLine(line: string, offsetMinutes: number): string {
 export function zoneOffset(iso: string): number {
 	return -new Date(iso).getTimezoneOffset()
 }
+
+/**
+ * localLogLine for a whole log: each line's offset is taken at that line's own moment, so lines
+ * after a daylight-saving change are not an hour off (#1118). A line carries only a clock time,
+ * so its day is the deploy's, and a time earlier than the line before it means midnight passed.
+ */
+export function localLogLines(lines: string[], createdAt: string): string[] {
+	const start = new Date(createdAt)
+	let day = Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate())
+	let prev = -1
+	return lines.map((line) => {
+		const m = /^(\d{2}):(\d{2}):(\d{2}) {2}/.exec(line)
+		if (!m) return line
+		const secs = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3])
+		if (secs < prev) day += 86_400_000
+		prev = secs
+		return localLogLine(line, zoneOffset(new Date(day + secs * 1000).toISOString()))
+	})
+}
+
+/** The first line of a log taken out of the page: it says whose clock the times are on. */
+export const LOCAL_TIMES_NOTE = () => `# Times are in your local time (${zoneName()}).`

@@ -152,3 +152,34 @@ func (q *Queue) Get(ctx context.Context, done <-chan struct{}) ([]byte, error) {
 		}
 	}
 }
+
+// Streams sent to a helper (#1110): an upload's bytes, or an image copy's.
+const (
+	// InWindow is how many unacknowledged bytes may be on their way to a
+	// helper on one such stream: about 80 MB/s at 50 ms between servers.
+	InWindow = 4 << 20
+	// InWindowMax bounds the window a helper accepts, whatever it is asked.
+	InWindowMax = 64 << 20
+)
+
+// InQueueMax is how many bytes a receiver of a stream with window bytes
+// queues before it ends the stream: the window plus a frame, with room to
+// spare. A sender that keeps to the window never reaches it.
+func InQueueMax(window int) int { return 2*window + 1<<20 }
+
+// InAckEvery is how many consumed bytes a receiver of a stream with window
+// bytes gathers before it acknowledges them.
+func InAckEvery(window int) int { return max(window/4, 1) }
+
+// Message size limits on the helper connection. A frame or message over
+// the reader's limit ends the whole connection, so each side reads at
+// least what the other may send: frames of 64 KiB, a 1 MiB text file as
+// base64 in a job or its answer, a server's whole desired state.
+const (
+	// HelperReadLimit is the largest message a helper reads from the
+	// control server (the WebSocket library's own default is 32 KiB).
+	HelperReadLimit = 32 << 20
+	// HubReadLimit is the largest message the control server reads from a
+	// helper.
+	HubReadLimit = 4 << 20
+)

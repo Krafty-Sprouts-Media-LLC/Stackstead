@@ -51,6 +51,8 @@ type brain struct {
 	extra   []string         // names the helper port's certificate also covers, once it moved
 	msgs    []proto.Envelope // messages the hub passed to OnMessage
 	live    []net.Conn       // helper connections taken over by websockets
+	// also takes the hub's messages too, when a test needs them handled.
+	also func(context.Context, uuid.UUID, proto.Envelope)
 }
 
 func newBrain(t *testing.T, hosts ...string) *brain {
@@ -72,10 +74,14 @@ func newBrain(t *testing.T, hosts ...string) *brain {
 	b.addr = ln.Addr().String()
 	b.control = "https://" + b.addr
 	b.hub = fleet.NewHub(fleet.Deps{Pool: pool, Servers: store, CA: ca, HelperPublicURL: b.control, HelperURL: b.helperURL, Now: time.Now, MetricsInterval: 100 * time.Millisecond,
-		OnMessage: func(_ context.Context, _ uuid.UUID, env proto.Envelope) {
+		OnMessage: func(ctx context.Context, id uuid.UUID, env proto.Envelope) {
 			b.mu.Lock()
 			b.msgs = append(b.msgs, env)
+			also := b.also
 			b.mu.Unlock()
+			if also != nil {
+				also(ctx, id, env)
+			}
 		}})
 	servers.RegisterActions(b.reg, servers.ActionDeps{Store: store, CA: ca, PublicURL: "https://c.example", HelperPublicURL: b.control, OnRemove: b.hub.Disconnect})
 	b.caFile = filepath.Join(t.TempDir(), "ca.pem")

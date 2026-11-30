@@ -14,6 +14,11 @@ afterEach(() => localStorage.clear())
 
 const W = '/api/v1/workspaces/w1'
 
+/** The page itself, not the sidebar (which lists apps and servers too). */
+const page = () => within(screen.getByRole('main'))
+/** The page, once it is on screen. */
+const main = async () => within(await screen.findByRole('main'))
+
 const booking: Project = {
 	id: 'p1',
 	name: 'Booking',
@@ -172,27 +177,29 @@ describe('Apps', () => {
 		renderAt('/w1/apps')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Apps' })).toBeInTheDocument()
 		expect(await screen.findByText(/2 apps, 3 parts\./)).toBeInTheDocument()
-		const line = screen.getByRole('link', { name: /^Booking/ })
+		const line = page().getByRole('link', { name: /^Booking/ })
 		expect(line).toHaveAttribute('href', '/w1/apps/p1')
 		expect(within(line).getByText('web')).toBeInTheDocument()
 		expect(within(line).getByText('main-01')).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: /^Company website/ })).toHaveTextContent('Nothing in it yet')
+		expect(page().getByRole('link', { name: /^Company website/ })).toHaveTextContent('Nothing in it yet')
 	})
 
 	it('Needs you shows only apps with a part in trouble', async () => {
 		api('owner', [booking, broken])
 		renderAt('/w1/apps')
-		await screen.findByRole('link', { name: /^Booking/ })
+		await (await main()).findByRole('link', { name: /^Booking/ })
 		await userEvent.click(screen.getByRole('radio', { name: /Needs you/ }))
-		expect(screen.queryByRole('link', { name: /^Booking/ })).not.toBeInTheDocument()
-		expect(screen.getByRole('link', { name: /^Shop/ })).toBeInTheDocument()
+		expect(page().queryByRole('link', { name: /^Booking/ })).not.toBeInTheDocument()
+		expect(page().getByRole('link', { name: /^Shop/ })).toBeInTheDocument()
 	})
 
 	it('lists the apps that need you first', async () => {
 		api('owner', [booking, broken])
 		renderAt('/w1/apps')
-		await screen.findByRole('link', { name: /^Booking/ })
-		const names = screen.getAllByRole('link', { name: /^(Booking|Shop)/ }).map((l) => l.textContent)
+		await (await main()).findByRole('link', { name: /^Booking/ })
+		const names = page()
+			.getAllByRole('link', { name: /^(Booking|Shop)/ })
+			.map((l) => l.textContent)
 		expect(names[0]).toContain('Shop')
 	})
 
@@ -204,11 +211,11 @@ describe('Apps', () => {
 			[`GET ${W}/projects/p2/notes`]: { body: { notes: [] } },
 		})
 		renderAt('/w1/apps')
-		const line = await screen.findByRole('link', { name: /^Booking/ })
+		const line = await (await main()).findByRole('link', { name: /^Booking/ })
 		expect(await within(line).findByText('Exception')).toBeInTheDocument()
 		await userEvent.click(screen.getByRole('radio', { name: /Exceptions 1/ }))
-		expect(screen.queryByRole('link', { name: /^Company website/ })).not.toBeInTheDocument()
-		expect(screen.getByRole('link', { name: /^Booking/ })).toBeInTheDocument()
+		expect(page().queryByRole('link', { name: /^Company website/ })).not.toBeInTheDocument()
+		expect(page().getByRole('link', { name: /^Booking/ })).toBeInTheDocument()
 	})
 
 	it('shows what an app uses now, summed over its parts', async () => {
@@ -253,7 +260,7 @@ describe('Apps', () => {
 			},
 		})
 		renderAt('/w1/apps')
-		const line = await screen.findByRole('link', { name: /^Booking/ })
+		const line = await (await main()).findByRole('link', { name: /^Booking/ })
 		expect(await within(line).findByText('500 MB')).toBeInTheDocument()
 		expect(line).toHaveTextContent('of 1 GB')
 	})
@@ -262,11 +269,11 @@ describe('Apps', () => {
 		api('owner', [booking, website])
 		renderAt('/w1/apps')
 		await userEvent.type(await screen.findByRole('searchbox', { name: 'Find an app or a part' }), 'web')
-		expect(screen.getByRole('link', { name: /^Booking/ })).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: /^Company website/ })).toBeInTheDocument()
+		expect(page().getByRole('link', { name: /^Booking/ })).toBeInTheDocument()
+		expect(page().getByRole('link', { name: /^Company website/ })).toBeInTheDocument()
 		await userEvent.clear(screen.getByRole('searchbox', { name: 'Find an app or a part' }))
 		await userEvent.type(screen.getByRole('searchbox', { name: 'Find an app or a part' }), 'db')
-		expect(screen.queryByRole('link', { name: /^Company website/ })).not.toBeInTheDocument()
+		expect(page().queryByRole('link', { name: /^Company website/ })).not.toBeInTheDocument()
 	})
 
 	it('an empty workspace offers Add an app', async () => {
@@ -279,7 +286,7 @@ describe('Apps', () => {
 	it('a viewer is not offered Add an app', async () => {
 		api('viewer', [booking])
 		renderAt('/w1/apps')
-		await screen.findByRole('link', { name: /^Booking/ })
+		await (await main()).findByRole('link', { name: /^Booking/ })
 		expect(screen.queryByRole('link', { name: 'Add an app' })).not.toBeInTheDocument()
 	})
 })
@@ -319,12 +326,53 @@ describe('one app', () => {
 		api('viewer', [booking])
 		const router = renderAt('/w1/apps/p1')
 		// The switch sits in the title beside the app's name.
-		const sw = await screen.findByRole('button', { name: 'Which environment: production' })
+		const sw = await screen.findByRole('button', { name: 'Which copy: production' })
 		expect(sw.closest('header')).toContainElement(screen.getByRole('heading', { level: 1, name: /^Booking/ }))
 		await userEvent.click(sw)
 		await userEvent.click(await screen.findByRole('menuitem', { name: /^staging/ }))
 		await waitFor(() => expect(router.state.location.search).toEqual({ env: 'staging' }))
 		expect((await screen.findAllByText('Not deployed yet')).length).toBeGreaterThan(0)
+	})
+
+	it('holds the copies in the menu beside the name: which differ from production, Promote, Add a copy', async () => {
+		const dep = (id: string, env: string, commit: string) => ({
+			id,
+			serviceIds: [env === 'e1' ? 'v1' : 'v3'],
+			serviceNames: ['web'],
+			projectId: 'p1',
+			projectName: 'Booking',
+			environmentId: env,
+			environmentName: env === 'e1' ? 'production' : 'staging',
+			trigger: 'dashboard',
+			tag: '1',
+			status: 'succeeded',
+			startedBy: 'Ada',
+			createdAt: '2026-11-30T10:00:00Z',
+			source: 'git',
+			commit,
+			commitMessage: 'A change',
+			label: '',
+		})
+		api('admin', [booking], {
+			[`GET ${W}/deployments?limit=50`]: {
+				body: { deployments: [dep('d2', 'e2', 'bbbbbbb2222'), dep('d1', 'e1', 'aaaaaaa1111')] },
+			},
+		})
+		renderAt('/w1/apps/p1')
+		await userEvent.click(await screen.findByRole('button', { name: 'Which copy: production' }))
+		const menu = await screen.findByRole('menu')
+		expect(within(menu).getByText('Copies')).toBeInTheDocument()
+		expect(within(menu).getByRole('menuitem', { name: /^production/ })).toHaveTextContent('aaaaaaa')
+		expect(within(menu).getByRole('menuitem', { name: /^staging/ })).toHaveTextContent('bbbbbbb')
+		// A copy that runs another version than production says so, with Promote (not built yet).
+		expect(within(menu).getByText('Differs from production')).toBeInTheDocument()
+		expect(within(menu).getByRole('menuitem', { name: /Promote staging/ })).toHaveAttribute(
+			'aria-disabled',
+			'true',
+		)
+		expect(within(menu).queryByRole('menuitem', { name: /All copies/ })).toBeNull()
+		await userEvent.click(within(menu).getByRole('menuitem', { name: 'Add a copy' }))
+		expect(await screen.findByRole('dialog', { name: 'Add environment' })).toBeInTheDocument()
 	})
 
 	it('says which copy it shows when it is not production, with a way back', async () => {
@@ -831,8 +879,8 @@ describe('review fixes', () => {
 		api('owner', [booking, website], { [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert('v1')] } } })
 		renderAt('/w1/apps')
 		await userEvent.click(await screen.findByRole('radio', { name: /Needs you 1/ }))
-		expect(screen.getByRole('link', { name: /^Booking/ })).toHaveTextContent('Running, 1 part needs you')
-		expect(screen.queryByRole('link', { name: /^Company website/ })).not.toBeInTheDocument()
+		expect(page().getByRole('link', { name: /^Booking/ })).toHaveTextContent('Running, 1 part needs you')
+		expect(page().queryByRole('link', { name: /^Company website/ })).not.toBeInTheDocument()
 	})
 
 	it("a part whose latest deploy failed is in trouble on the app's page and its map", async () => {
@@ -878,7 +926,7 @@ describe('review fixes', () => {
 		}
 		api('owner', [devFirst])
 		renderAt('/w1/apps')
-		const line = await screen.findByRole('link', { name: /^Booking/ })
+		const line = await (await main()).findByRole('link', { name: /^Booking/ })
 		expect(within(line).getByText('web')).toBeInTheDocument()
 		expect(within(line).queryByText('api')).not.toBeInTheDocument()
 	})

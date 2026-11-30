@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -77,6 +78,53 @@ func nameTaken(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, name string, exce
 	return taken, err
 }
 
+// PartsGone is what a PartsGoing hook did with a deleted app's backups:
+// words added to the delete's Activity line, fields added to its output, and
+// work to start once the delete is saved.
+type PartsGone struct {
+	Words       string
+	Output      map[string]any
+	AfterCommit func()
+}
+
+// PartsGoing runs in project.delete's transaction, just before an app's
+// parts are deleted with it (#1031): internal/backups keeps their restore
+// points for 30 days, or removes them now when deleteBackups is set. It
+// lives here as a hook because backups imports this package.
+type PartsGoing func(ctx context.Context, tx pgx.Tx, c actions.Call, p Project, deleteBackups bool) (PartsGone, error)
+
+// going holds each registry's PartsGoing hook. It is per registry, so a
+// registry without backups (most tests) deletes as before.
+var going sync.Map // *actions.Registry -> PartsGoing
+
+// OnPartsGoing sets reg's project.delete to run fn before an app's parts go.
+func OnPartsGoing(reg *actions.Registry, fn PartsGoing) { going.Store(reg, fn) }
+
+// Create adds a project named name (checked and free) and returns its id
+// and name as stored.
+func Create(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, name string) (uuid.UUID, string, error) {
+	name, err := projectName(name)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	if taken, err := nameTaken(ctx, tx, wsID, name, uuid.Nil); err != nil || taken {
+		if err == nil {
+			err = actions.Invalid("This workspace already has a project called " + name + ". Choose another name.")
+		}
+		return uuid.Nil, "", err
+	}
+	id := uuid.Must(uuid.NewV7())
+	if _, err := tx.Exec(ctx, `insert into projects (id, workspace_id, name) values ($1, $2, $3)`, id, wsID, name); err != nil {
+		return uuid.Nil, "", err
+	}
+	return id, name, nil
+}
+
+// NameTaken says whether ws already has a project called name (any case).
+func NameTaken(ctx context.Context, tx pgx.Tx, wsID uuid.UUID, name string) (bool, error) {
+	return nameTaken(ctx, tx, wsID, strings.TrimSpace(name), uuid.Nil)
+}
+
 // RegisterActions adds the project actions to reg.
 func RegisterActions(reg *actions.Registry) {
 	reg.Register(actions.Definition{
@@ -86,18 +134,8 @@ func RegisterActions(reg *actions.Registry) {
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
 			}
-			name, err := projectName(in.Name)
+			id, name, err := Create(ctx, tx, c.WorkspaceID, in.Name)
 			if err != nil {
-				return actions.Result{}, err
-			}
-			if taken, err := nameTaken(ctx, tx, c.WorkspaceID, name, uuid.Nil); err != nil || taken {
-				if err == nil {
-					err = actions.Invalid("This workspace already has a project called " + name + ". Choose another name.")
-				}
-				return actions.Result{}, err
-			}
-			id := uuid.Must(uuid.NewV7())
-			if _, err := tx.Exec(ctx, `insert into projects (id, workspace_id, name) values ($1, $2, $3)`, id, c.WorkspaceID, name); err != nil {
 				return actions.Result{}, err
 			}
 			return actions.Result{
@@ -183,6 +221,9 @@ func RegisterActions(reg *actions.Registry) {
 				// WithParts deletes the app's parts in the same transaction, so a
 				// failure part way leaves everything as it was (#1007 review).
 				WithParts bool
+				// DeleteBackups deletes the parts' backups now instead of
+				// keeping them restorable for 30 days (#1031).
+				DeleteBackups bool
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -192,6 +233,12 @@ func RegisterActions(reg *actions.Registry) {
 				return actions.Result{}, err
 			}
 			parts := 0
+			var gone PartsGone
+			if fn, ok := going.Load(reg); ok && in.WithParts {
+				if gone, err = fn.(PartsGoing)(ctx, tx, c, p, in.DeleteBackups); err != nil {
+					return actions.Result{}, err
+				}
+			}
 			if in.WithParts {
 				tag, err := tx.Exec(ctx, `delete from services where workspace_id = $1 and environment_id in (
 					select id from environments where workspace_id = $1 and project_id = $2)`, c.WorkspaceID, p.ID)
@@ -215,9 +262,14 @@ func RegisterActions(reg *actions.Registry) {
 			if _, err := tx.Exec(ctx, `delete from projects where workspace_id = $1 and id = $2`, c.WorkspaceID, p.ID); err != nil {
 				return actions.Result{}, err
 			}
+			out := map[string]any{"ok": true}
+			for k, v := range gone.Output {
+				out[k] = v
+			}
 			return actions.Result{
-				Output:   map[string]any{"ok": true},
-				Activity: activity.Entry{Summary: deletedWords(p.Name, parts), TargetKind: "project", TargetID: p.ID.String()},
+				Output:      out,
+				Activity:    activity.Entry{Summary: deletedWords(p.Name, parts) + gone.Words, TargetKind: "project", TargetID: p.ID.String()},
+				AfterCommit: gone.AfterCommit,
 			}, nil
 		},
 	})

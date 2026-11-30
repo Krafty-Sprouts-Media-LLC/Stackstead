@@ -305,7 +305,13 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			return certs.Bundles(ctx, q, id)
 		},
 		OnActual: func(ctx context.Context, id uuid.UUID, a proto.Actual) {
-			domains.SaveCerts(ctx, pool, id, a.Certs)
+			// A main address that started or stopped working over HTTPS
+			// changes where the app's other addresses send visitors (#1089).
+			if domains.SaveCerts(ctx, pool, id, a.Certs) {
+				if err := engine.PushDesired(ctx, id, nil); err != nil {
+					logf("routes after a certificate change on %s: %v", id, err)
+				}
+			}
 			if a.CaddyVersion != "" {
 				_, _ = pool.Exec(ctx, `update servers set caddy_version = $2 where id = $1 and caddy_version is distinct from $2`, id, a.CaddyVersion)
 			}

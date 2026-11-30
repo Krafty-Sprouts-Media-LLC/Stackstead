@@ -314,4 +314,21 @@ describe('Deployments tab: how new versions arrive (#890)', () => {
 			await screen.findByText(/Stackstead checks ghcr\.io\/a\/web every minute for a new image/),
 		).toBeTruthy()
 	})
+
+	// The time and "built here from Git" ran together (#1160).
+	it('separates the pieces of a deploy line with one dot each', async () => {
+		const failedGit = entry('d5', 'failed', [part('web1', 'Web', 'failed', 'dep-web-5')], {
+			label: 'Git one',
+			source: 'git',
+			trigger: 'git',
+			startedBy: 'hello@kraftysprouts.com',
+			startedAt: '2026-11-20T10:00:00Z',
+			finishedAt: '2026-11-20T10:00:50Z',
+		})
+		api('developer', [failedGit], {}, 'git')
+		renderAt('/w1/apps/telema/deployments')
+		await screen.findByText('Git one')
+		const line = screen.getByTestId('deploy-details').textContent ?? ''
+		expect(line).toMatch(/^Failed · hello@kraftysprouts\.com · .+ · built here from Git · took 50 s$/)
+	})
 })

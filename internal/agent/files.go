@@ -60,6 +60,9 @@ func (r *Reconciler) files(ctx context.Context, j proto.Job) proto.JobResult {
 	}
 	if j.Stream != 0 {
 		defer r.FilesFlow.forget(j.Stream) // registered when the job arrived, even if refused here
+		if j.Files != nil && j.Files.Op == proto.FilesPut && r.Streams != nil {
+			defer r.Streams.Close(j.Stream) // prepared when the job arrived, even if refused here
+		}
 	}
 	f := j.Files
 	if f == nil || f.Volume == "" || !filesOps[f.Op] {
@@ -204,8 +207,9 @@ func (r *Reconciler) filesStreamed(ctx context.Context, j proto.Job, f *proto.Fi
 	return res
 }
 
-// FilesFlow keeps the windows of the downloads in progress (#1078): what the
-// control server has acknowledged, and how to stop a download it closed.
+// FilesFlow keeps the windows of the downloads in progress (#1078) and of
+// the image copies sent from here (#1110): what the control server has
+// acknowledged, and how to stop one it closed.
 // Expect is called on the connection's read loop when the job arrives, so an
 // acknowledgement or a close that follows at once is not lost.
 type FilesFlow struct {

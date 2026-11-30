@@ -3,7 +3,8 @@
 // 14 nights, the restore test, and What is backed up: one line per app with
 // Back up now and Restore, each opening its parts' backups in place (?app=).
 // The schedule, the storages, the other policies and the recovery key are in
-// Settings, Backups (the owner's ruling, 2026-11-23).
+// Settings, Backups (the owner's ruling, 2026-11-23). Below, Deleted apps:
+// their backups are kept 30 days, with Restore into a new app (#1031).
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { ArrowRightIcon, DownloadIcon } from 'lucide-react'
@@ -31,6 +32,7 @@ import { partLabel } from '@/routes/apps/AppsPage'
 import { AppTile } from '@/routes/apps/app-header'
 import { useAppKey } from '@/routes/apps/PartChoice'
 import { BackUpNow } from '@/routes/backups/BackUpNow'
+import { DeletedApps } from '@/routes/backups/DeletedApps'
 import { RestoreTestBox, RestoreTestPending } from '@/routes/backups/RestoreTestBox'
 import { ServiceBackups } from '@/routes/backups/ServiceBackups'
 import { keepWords, STATE_DOT } from '@/routes/backups/shared'
@@ -361,6 +363,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 					)}
 				</Section>
 			</div>
+			<DeletedApps ws={w.id} admin={atLeast(w.role, 'admin')} />
 		</div>
 	)
 }

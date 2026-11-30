@@ -62,6 +62,7 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import { versionLabel } from '@/lib/version'
+import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
 import { databaseOf } from '@/routes/apps/part/database/Connect'
 import { NewDatabaseDialog } from '@/routes/apps/part/database/NewDatabaseDialog'
 import { type DatabaseLines, databaseLines } from '@/routes/apps/part/database/Settings'
@@ -755,27 +756,32 @@ export function AppSettingsPane({
 		danger: true,
 		readonly: owner ? undefined : 'Only an owner deletes an app.',
 		run: owner ? () => setDeletingApp(true) : undefined,
-		tip: 'One Delete for the app and all its parts, in one step. Asks you to type its name first. Volumes are kept. Activity keeps the record. To remove one part, pick it above.',
+		tip: 'One Delete for the app and all its parts, in one step. Asks you to type its name first, and whether to keep its backups for 30 days (the default) or delete them now. Volumes are kept. Activity keeps the record. To remove one part, pick it above.',
 	}
 	const where0 = env.name && p.environments.length > 1 ? `env=${encodeURIComponent(env.name)}&` : ''
 	const deleteConfirm = (
-		<Confirm
+		<DeleteAppDialog
+			ws={w.id}
+			p={p}
 			open={deletingApp}
 			onOpenChange={setDeletingApp}
-			title={`Delete ${p.name}?`}
 			desc={deleteWords(p, everyPart)}
-			action={`Delete ${p.name}`}
-			typed={p.name}
-			onConfirm={async () => {
+			onDelete={async (deleteBackups) => {
 				// The app and all its parts go in one step on the server: a failure
 				// part way leaves everything as it was, never half an app (#1007 review).
-				await api(`/api/v1/workspaces/${w.id}/projects/${p.id}`, {
+				// Its backups are kept for 30 days unless deleteBackups (#1031).
+				const out = await api<{ backupsKeptUntil?: string }>(`/api/v1/workspaces/${w.id}/projects/${p.id}`, {
 					method: 'DELETE',
-					body: { withParts: true },
+					body: { withParts: true, deleteBackups },
 				})
 				await navigate({ to: '/$ws/apps', params: { ws: w.id } })
 				await qc.invalidateQueries({ queryKey: ['projects', w.id] })
-				toast.success(`Deleted ${p.name}.`)
+				await qc.invalidateQueries({ queryKey: ['backups', w.id] })
+				toast.success(
+					out?.backupsKeptUntil
+						? `Deleted ${p.name}. Its backups are kept until ${untilDay(out.backupsKeptUntil)}, in Backups.`
+						: `Deleted ${p.name}.`,
+				)
 			}}
 		/>
 	)

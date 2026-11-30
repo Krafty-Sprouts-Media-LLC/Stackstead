@@ -83,6 +83,8 @@ const VARS = [
 	v('v-public', 'PUBLIC_URL', { value: 'https://other.example.com', pending: 'added' }),
 	v('v-old', 'OLD_FLAG', { value: '1', pending: 'deleted' }),
 	v('v-ex', 'S3_REGION', { value: 'auto', fromExample: true }),
+	v('v-weak', 'DB_NAME', { secret: true, value: undefined, weak: 'name' }),
+	v('v-short', 'ADMIN_PIN', { secret: true, value: undefined, weak: 'short' }),
 ]
 const AUTO = [
 	{ name: 'DATABASE_URL', source: 'automatic', secret: true },
@@ -173,6 +175,15 @@ describe('what the list says', () => {
 		expect(row('PUBLIC_URL')).toHaveTextContent('New, not live yet')
 		expect(row('OLD_FLAG')).toHaveTextContent('Removed, not live yet')
 		expect(screen.getByText('Deploy waits until these have a value.')).toBeInTheDocument()
+	})
+
+	// A secret that is the app's own name is not hidden in logs (#1158): say so where it is set.
+	it('flags a weak secret where it is set', async () => {
+		api('developer')
+		await open()
+		expect(row('DB_NAME')).toHaveTextContent('is the app’s own name, so it is not hidden in the logs')
+		expect(row('ADMIN_PIN')).toHaveTextContent('is a short secret')
+		expect(row('BETTER_AUTH_SECRET')).not.toHaveTextContent('short secret')
 	})
 
 	it('warns about localhost, and when yours replaces one Stackstead sets', async () => {
