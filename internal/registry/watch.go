@@ -95,10 +95,36 @@ type Watcher struct {
 	Deploy func(ctx context.Context, req deploys.Request) (uuid.UUID, error)
 	Now    func() time.Time
 	Logf   func(string, ...any)
+	// CheckTimeout is how long one registry may take to answer a check before
+	// the group's check fails (default 30 seconds), and Parallel is how many
+	// groups are checked at once (default 4): one registry that accepts
+	// connections and never answers then delays only its own group (#94).
+	CheckTimeout time.Duration
+	Parallel     int
 
 	mu   sync.Mutex
 	next map[uuid.UUID]time.Time // when each group is due
 	wait map[uuid.UUID]time.Duration
+}
+
+// DefaultCheckTimeout and DefaultParallel are the Watcher's defaults.
+const (
+	DefaultCheckTimeout = 30 * time.Second
+	DefaultParallel     = 4
+)
+
+func (w *Watcher) checkTimeout() time.Duration {
+	if w.CheckTimeout > 0 {
+		return w.CheckTimeout
+	}
+	return DefaultCheckTimeout
+}
+
+func (w *Watcher) parallel() int {
+	if w.Parallel > 0 {
+		return w.Parallel
+	}
+	return DefaultParallel
 }
 
 func (w *Watcher) now() time.Time {
@@ -127,6 +153,10 @@ func (w *Watcher) Run(ctx context.Context) {
 				}
 			}
 			rows.Close()
+			// Due groups are checked a few at a time; this pass ends when
+			// the last one does, each within its own deadline.
+			var wg sync.WaitGroup
+			sem := make(chan struct{}, w.parallel())
 			for _, d := range list {
 				w.mu.Lock()
 				if w.next == nil {
@@ -137,10 +167,17 @@ func (w *Watcher) Run(ctx context.Context) {
 					w.next[d.id] = w.now().Add(max(d.every, time.Minute))
 				}
 				w.mu.Unlock()
-				if ready {
-					w.CheckGroup(ctx, d.id)
+				if !ready {
+					continue
 				}
+				sem <- struct{}{}
+				wg.Add(1)
+				go func() {
+					defer func() { <-sem; wg.Done() }()
+					w.CheckGroup(ctx, d.id)
+				}()
 			}
+			wg.Wait()
 		}
 		select {
 		case <-ctx.Done():
@@ -192,12 +229,20 @@ func (w *Watcher) CheckGroup(ctx context.Context, groupID uuid.UUID) {
 		log(deploys.OutcomeIgnored, "ignored: "+git[0]+" builds from Git, so it deploys on push and new images are not deployed", nil)
 		return
 	}
-	auth, err := AuthFor(ctx, w.Pool, w.Box, g.WorkspaceID, g.ImageRepo)
+	// Everything that waits on the registry runs under its own deadline; the
+	// trigger log and the deploy keep the caller's context.
+	rctx, cancel := context.WithTimeout(ctx, w.checkTimeout())
+	defer cancel()
+	auth, err := AuthFor(rctx, w.Pool, w.Box, g.WorkspaceID, g.ImageRepo)
 	if err != nil {
 		log(deploys.OutcomeFailed, "registry check failed: could not read the registry login", nil)
 		return
 	}
 	fail := func(err error) {
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			log(deploys.OutcomeFailed, fmt.Sprintf("registry check failed: %s did not answer within %d seconds", ServerOf(g.ImageRepo), int(w.checkTimeout().Seconds())), nil)
+			return
+		}
 		if errors.Is(err, ErrRateLimited) {
 			at := w.slowDown(g.ID, g.WatchEvery)
 			log(deploys.OutcomeFailed, "registry asked us to slow down; next check at "+at.Format("15:04"), nil)
@@ -220,7 +265,7 @@ func (w *Watcher) CheckGroup(ctx context.Context, groupID uuid.UUID) {
 	}
 	if !strings.ContainsAny(g.WatchPattern, "*?[") {
 		// A fixed tag: deploy when it points at a new image.
-		digest, err := w.Client.Digest(ctx, g.ImageRepo+":"+g.WatchPattern, auth)
+		digest, err := w.Client.Digest(rctx, g.ImageRepo+":"+g.WatchPattern, auth)
 		if err != nil {
 			fail(err)
 			return
@@ -243,7 +288,7 @@ func (w *Watcher) CheckGroup(ctx context.Context, groupID uuid.UUID) {
 		log(deploys.OutcomeDeployed, fmt.Sprintf("deploying %s, which now points at a new image (%s)", g.WatchPattern, short(digest)), dep)
 		return
 	}
-	tags, err := w.Client.Tags(ctx, g.ImageRepo, auth)
+	tags, err := w.Client.Tags(rctx, g.ImageRepo, auth)
 	if err != nil {
 		fail(err)
 		return

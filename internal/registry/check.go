@@ -101,6 +101,9 @@ func (c Client) transport(allowPrivate bool) http.RoundTripper {
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.DialContext = d.DialContext
+	// A registry that accepts the connection and never answers must not hold
+	// a check (or a deploy's image check) forever (#94).
+	tr.ResponseHeaderTimeout = 30 * time.Second
 	return tr
 }
 
