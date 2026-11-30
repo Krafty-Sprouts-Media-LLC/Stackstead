@@ -395,6 +395,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 	var tunnels *Tunnels
 	if rec != nil {
 		rec.Streams = NewStreams()
+		rec.FilesFlow = NewFilesFlow(func(a proto.TunnelAck) error { return send(proto.TypeTunnelAck, a) })
 		rec.SendFrame = func(id uint32, p []byte) error {
 			wctx, c := context.WithTimeout(sctx, 30*time.Second)
 			defer c()
@@ -514,12 +515,24 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				go tunnels.Open(sctx, o)
 			case proto.TypeTunnelClose:
 				var c proto.TunnelClose
-				if json.Unmarshal(env.Body, &c) == nil && tunnels != nil {
+				switch {
+				case json.Unmarshal(env.Body, &c) != nil:
+				case c.StreamID >= proto.FilesStreamBase:
+					if rec != nil {
+						rec.FilesFlow.Stop(c.StreamID) // a download nobody reads (#1078)
+					}
+				case tunnels != nil:
 					tunnels.Close(c.StreamID)
 				}
 			case proto.TypeTunnelAck:
 				var a proto.TunnelAck
-				if json.Unmarshal(env.Body, &a) == nil && tunnels != nil {
+				switch {
+				case json.Unmarshal(env.Body, &a) != nil:
+				case a.StreamID >= proto.FilesStreamBase:
+					if rec != nil {
+						rec.FilesFlow.Acked(a.StreamID, a.Bytes)
+					}
+				case tunnels != nil:
 					tunnels.Acked(a.StreamID, a.Bytes)
 				}
 			case proto.TypeTermOpen:
@@ -580,6 +593,10 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				if rec != nil && (j.Kind == proto.JobImageImport || j.Kind == proto.JobFiles && j.Files != nil && j.Files.Op == proto.FilesPut) {
 					// Opened before the next frame is read: the bytes may follow at once.
 					rec.Streams.Prepare(j.Stream)
+				}
+				if rec != nil && j.Kind == proto.JobFiles && j.Files != nil && (j.Files.Op == proto.FilesGet || j.Files.Op == proto.FilesTar) {
+					// Registered before the next message is read: credit may follow at once.
+					rec.FilesFlow.Expect(j.Stream, j.Files.Window)
 				}
 				go func() {
 					res := proto.JobResult{ID: j.ID, Step: string(j.Kind), Message: "This server cannot run apps: Docker is not available on it. Install Docker, then restart the helper."}
