@@ -344,3 +344,45 @@ func TestSetRole_SimultaneousStepDownKeepsAnOwner(t *testing.T) {
 		}
 	}
 }
+
+// #89: resetting a person's password or two-step sign-in ends their personal
+// tokens too: a reset usually means the account may be known to someone else.
+func TestResets_EndPersonalTokens(t *testing.T) {
+	e := newEnv(t)
+	admin, ws := e.admin()
+	ada, adaID := e.join(admin, ws, "ada@example.com", "developer")
+	token := func() string {
+		_, out := e.do(ada, "POST", "/api/v1/workspaces/"+ws+"/tokens", map[string]any{"name": "cli", "scope": "personal"})
+		tok, _ := out["token"].(string)
+		if tok == "" {
+			t.Fatalf("no token: %v", out)
+		}
+		return tok
+	}
+	path := "/api/v1/workspaces/" + ws + "/projects"
+
+	first := token()
+	if c := e.bearer(first, "GET", path, ""); c != 200 {
+		t.Fatalf("token before the reset = %d, want 200", c)
+	}
+	if c, out := e.do(admin, "POST", "/api/v1/admin/users/"+adaID+"/reset-2fa", nil); c != 200 {
+		t.Fatalf("reset 2fa = %d %v", c, out)
+	}
+	if c := e.bearer(first, "GET", path, ""); c != 401 {
+		t.Fatalf("a personal token after a two-step reset = %d, want 401", c)
+	}
+
+	ada = e.client()
+	if c, out := e.do(ada, "POST", "/api/v1/auth/login", map[string]any{"email": "ada@example.com", "password": "ada@example.com long password"}); c != 200 {
+		t.Fatalf("login = %d %v", c, out)
+	}
+	second := token()
+	_, out := e.do(admin, "POST", "/api/v1/admin/users/"+adaID+"/password-link", nil)
+	link := out["link"].(string)
+	if c, out := e.do(e.client(), "POST", "/api/v1/auth/reset", map[string]any{"token": link[strings.LastIndex(link, "/")+1:], "password": "a brand new password"}); c != 200 {
+		t.Fatalf("password reset = %d %v", c, out)
+	}
+	if c := e.bearer(second, "GET", path, ""); c != 401 {
+		t.Fatalf("a personal token after a password reset = %d, want 401", c)
+	}
+}
