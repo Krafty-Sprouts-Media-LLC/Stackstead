@@ -284,7 +284,10 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 	return res
 }
 
-// redisKeys counts a Redis copy's keys.
+// redisKeys counts a Redis database's keys in every numbered database
+// (db0, db1…), from INFO keyspace. DBSIZE counted db0 alone, so an app that
+// keeps its keys in another database looked empty before and after a
+// restore, and a restore that lost them passed its test (#1100).
 func (r *Reconciler) redisKeys(ctx context.Context, serviceID string) (int64, error) {
 	ex, ok := r.Driver.(ContainerExec)
 	if !ok {
@@ -295,8 +298,39 @@ func (r *Reconciler) redisKeys(ctx context.Context, serviceID string) (int64, er
 		return 0, err
 	}
 	var out bytes.Buffer
-	if _, err := ex.ExecIn(ctx, name, []string{"sh", "-c", redisAuth + "redis-cli dbsize"}, nil, &out); err != nil {
+	if _, err := ex.ExecIn(ctx, name, []string{"sh", "-c", redisAuth + "redis-cli INFO keyspace"}, nil, &out); err != nil {
 		return 0, err
 	}
-	return strconv.ParseInt(strings.TrimSpace(out.String()), 10, 64)
+	return keyspaceKeys(out.String())
+}
+
+// keyspaceKeys adds up the keys of INFO keyspace's lines
+// ("db0:keys=12,expires=0,avg_ttl=0"). An empty Redis lists no database.
+func keyspaceKeys(info string) (int64, error) {
+	var n int64
+	seen := false
+	for line := range strings.Lines(info) {
+		line = strings.TrimSpace(line)
+		if line == "# Keyspace" {
+			seen = true
+			continue
+		}
+		k, v, ok := strings.Cut(line, ":")
+		if !ok || !strings.HasPrefix(k, "db") {
+			continue
+		}
+		for _, f := range strings.Split(v, ",") {
+			if x, ok := strings.CutPrefix(f, "keys="); ok {
+				c, err := strconv.ParseInt(x, 10, 64)
+				if err != nil {
+					return 0, fmt.Errorf("Redis said %q", line)
+				}
+				n += c
+			}
+		}
+	}
+	if !seen {
+		return 0, fmt.Errorf("Redis did not list its keys: %q", strings.TrimSpace(info))
+	}
+	return n, nil
 }

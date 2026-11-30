@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -197,7 +198,11 @@ func (d *Deps) runTestCopy(ctx context.Context, part PartRef, run Run, server uu
 	x := Restore{ID: restoreID, WorkspaceID: part.WorkspaceID, ServiceID: part.ServiceID, StorageID: run.StorageID,
 		PointAt: now, Parts: []string{part.Part}, detail: restoreDetail{Suffix: suffix, Server: server, Members: []member{m}}}
 
-	found, reason, skip, err := d.checkTestCopy(ctx, x, m, part.Part, expected)
+	backupAt := run.QueuedAt
+	if run.FinishedAt != nil {
+		backupAt = *run.FinishedAt
+	}
+	found, reason, skip, err := d.checkTestCopy(ctx, x, m, part.Part, expected, backupAt)
 	out.Found = found
 	if err != nil {
 		out.State, out.Reason = TestFailed, sentence(err)
@@ -218,7 +223,7 @@ func (d *Deps) runTestCopy(ctx context.Context, part PartRef, run Run, server uu
 
 // checkTestCopy restores into the copy and compares counts. skip is true when
 // there was not enough disk.
-func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part string, expected *proto.BackupSaved) (found proto.BackupSaved, reason string, skip bool, err error) {
+func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part string, expected *proto.BackupSaved, backupAt time.Time) (found proto.BackupSaved, reason string, skip bool, err error) {
 	switch part {
 	case PartVolumes:
 		if snap := m.Points[PartVolumes]; snap != "" && len(m.Volumes) > 0 {
@@ -293,7 +298,7 @@ func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part stri
 					found.Keys = res.Backup.Tables[0].N
 				}
 			}
-			return compareSaved(found, expected, "keys", found.Keys, expectedKeys(expected))
+			return redisCompare(found, expectedKeys(expected), d.liveKeysAt(ctx, m.Live, backupAt))
 		default:
 			return found, "", false, fmt.Errorf("testing %s databases is not supported yet", m.Engine)
 		}
@@ -333,6 +338,35 @@ func compareSaved(found proto.BackupSaved, expected *proto.BackupSaved, kind str
 		return found, fmt.Sprintf("restored, but %d %s; its backup had %d", got, kind, want), false, nil
 	}
 	return found, "", false, nil
+}
+
+// redisCompare judges a restored Redis copy (#1100). Keys come and go by
+// themselves (those with a time to live expire, and a backup counted by an
+// older helper saw db0 only), so a different count is not a failure; a copy
+// with no keys is, when its backup had some (want), or when the database had
+// some around then by its own count (live; -1 when unknown).
+func redisCompare(found proto.BackupSaved, want, live int64) (proto.BackupSaved, string, bool, error) {
+	if found.Keys > 0 {
+		return found, "", false, nil
+	}
+	switch {
+	case want > 0:
+		return found, fmt.Sprintf("restored, but 0 keys; its backup had %d", want), false, nil
+	case live > 0:
+		return found, fmt.Sprintf("restored, but 0 keys; the database had %d around the time of its backup", live), false, nil
+	}
+	return found, "", false, nil
+}
+
+// liveKeysAt is how many keys a Redis database said it held (Phase 9's
+// engine numbers) in the hour up to at, or -1 when nothing was read.
+func (d *Deps) liveKeysAt(ctx context.Context, service uuid.UUID, at time.Time) int64 {
+	var v float64
+	if err := d.Pool.QueryRow(ctx, `select value from database_samples where service_id = $1 and name = 'keys'
+		and at <= $2 and at > $2 - interval '1 hour' order by at desc limit 1`, service, at).Scan(&v); err != nil {
+		return -1
+	}
+	return int64(v)
 }
 
 func isNoRoom(msg string) bool {

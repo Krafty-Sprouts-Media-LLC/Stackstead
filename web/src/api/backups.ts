@@ -154,6 +154,8 @@ export const runsQuery = (ws: string, filter: { service?: string; status?: strin
 /** One restore-test result as the Backups page shows it. */
 export interface RestoreTestLast {
 	part: string
+	/** A database part's engine (postgres, redis). Absent from older servers. */
+	engine?: string
 	app: string
 	label: string
 	state: 'passed' | 'failed' | 'skipped'
