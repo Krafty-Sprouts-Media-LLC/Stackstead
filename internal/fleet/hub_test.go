@@ -832,9 +832,16 @@ func TestConnect_KeepsAHelperThatAnswersPings(t *testing.T) {
 	c := e.dial(t, cert)
 	send(t, c, proto.TypeHello, proto.Hello{})
 	recv(t, c)
-	// Reading answers pings; a Read whose context ends closes the
-	// connection, so it reads in the background until the test ends.
-	go func() { _, _, _ = c.Read(context.Background()) }()
+	// Reading answers pings, as a helper reads all the time (it also gets
+	// the control server's "alive" messages, #1136); a Read whose context
+	// ends closes the connection, so it reads in the background.
+	go func() {
+		for {
+			if _, _, err := c.Read(context.Background()); err != nil {
+				return
+			}
+		}
+	}()
 	time.Sleep(700 * time.Millisecond)
 	if !e.hub.Connected(id) {
 		t.Fatal("a helper that answered every ping was dropped")
@@ -862,5 +869,72 @@ func TestConnect_SkewedSampleTimesAreStoredAsReceived(t *testing.T) {
 	_ = e.pool.QueryRow(context.Background(), `select min(at), max(at) from server_metrics where server_id = $1`, id).Scan(&lo, &hi)
 	if hi.After(time.Now().Add(time.Minute)) || lo.Before(before.Add(-2*time.Hour)) {
 		t.Fatalf("samples stored from %s to %s; sent around %s", lo, hi, before)
+	}
+}
+
+// #1136: a helper that answers no ping (its read loop is busy) but still
+// sends is kept.
+func TestConnect_KeepsABusyHelperThatStillSends(t *testing.T) {
+	e := newHubEnvWith(t, func(d *fleet.Deps) {
+		d.PingInterval = 50 * time.Millisecond
+		d.PingTimeout = 100 * time.Millisecond
+	})
+	id, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{})
+	recv(t, c)
+	stop := time.After(700 * time.Millisecond)
+	for done := false; !done; {
+		select {
+		case <-stop:
+			done = true
+		case <-time.After(40 * time.Millisecond):
+			send(t, c, proto.TypePing, struct{}{}) // never reads: no ping is answered
+		}
+	}
+	if !e.hub.Connected(id) {
+		t.Fatal("a helper that kept sending was dropped")
+	}
+}
+
+// #1136: while the control server's own read loop is busy (a slow handler,
+// a database stall), the helper is not dropped, and it keeps hearing that the
+// control server is alive.
+func TestConnect_BusyReadLoopKeepsTheHelperAndSaysAlive(t *testing.T) {
+	release := make(chan struct{})
+	e := newHubEnvWith(t, func(d *fleet.Deps) {
+		d.PingInterval = 50 * time.Millisecond
+		d.PingTimeout = 100 * time.Millisecond
+		d.OnMessage = func(context.Context, uuid.UUID, proto.Envelope) { <-release }
+	})
+	defer close(release)
+	id, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{})
+	recv(t, c)
+	alive := make(chan struct{}, 1)
+	go func() {
+		for {
+			_, b, err := c.Read(context.Background())
+			if err != nil {
+				return
+			}
+			if env, err := proto.Decode(b); err == nil && env.Type == proto.TypeAlive {
+				select {
+				case alive <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}()
+	send(t, c, "jobResult", struct{}{}) // the hub's read loop now waits in OnMessage
+	time.Sleep(700 * time.Millisecond)
+	if !e.hub.Connected(id) {
+		t.Fatal("the helper was dropped while the control server itself was busy")
+	}
+	select {
+	case <-alive:
+	case <-time.After(time.Second):
+		t.Fatal("the helper heard nothing while the control server was busy")
 	}
 }

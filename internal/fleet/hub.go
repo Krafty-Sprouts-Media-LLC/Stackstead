@@ -36,7 +36,8 @@ type conn struct {
 	cancel context.CancelFunc
 	mu     sync.Mutex // serialises writes
 	hello  proto.Hello
-	host   string // the name the helper connected to (TLS server name)
+	host   string          // the name the helper connected to (TLS server name)
+	live   *proto.Liveness // tells a busy connection from a dead one (#1136)
 }
 
 func (c *conn) send(ctx context.Context, typ string, body any) error {
@@ -307,7 +308,7 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 		}
 	}()
 	defer cancel()
-	c := &conn{ws: ws, cancel: cancel, host: host}
+	c := &conn{ws: ws, cancel: cancel, host: host, live: proto.NewLiveness()}
 	defer func() { _ = ws.CloseNow() }()
 
 	hctx, hcancel := context.WithTimeout(ctx, helloTimeout)
@@ -389,10 +390,12 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 
 	go h.keepAlive(ctx, c)
 	for {
+		c.live.Waiting()
 		typ, b, err := ws.Read(ctx)
 		if err != nil {
 			return
 		}
+		c.live.Got()
 		if typ == websocket.MessageBinary {
 			sid, p, err := proto.DecodeFrame(b)
 			if err != nil {
@@ -473,10 +476,20 @@ func (h *Hub) keepAlive(ctx context.Context, c *conn) {
 			return
 		case <-t.C:
 		}
+		// Said from here, not the read loop, so a helper hears from this
+		// side while its read loop is busy (#1136). Older helpers ignore it.
+		actx, acancel := context.WithTimeout(ctx, h.d.PingTimeout)
+		_ = c.send(actx, proto.TypeAlive, struct{}{})
+		acancel()
 		pctx, cancel := context.WithTimeout(ctx, h.d.PingTimeout)
 		err := c.ws.Ping(pctx)
 		cancel()
 		if err != nil {
+			// Busy, or still sending: not dead. A half-open connection is
+			// quiet while this side waits to read.
+			if !c.live.Dead(h.d.PingInterval + h.d.PingTimeout) {
+				continue
+			}
 			if ctx.Err() == nil {
 				h.d.Logf("helper connection %s did not answer a ping in %s; dropping it so the helper reconnects", c.host, h.d.PingTimeout)
 			}

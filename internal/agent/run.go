@@ -135,7 +135,7 @@ func (r *ring) pop(id uint64) {
 // half-open connection writes still succeed, and samples would be sent
 // into the void for many minutes (#47). The connection's read loop must be
 // running, as it receives the answers.
-func keepAlive(ctx context.Context, ws *websocket.Conn, every, timeout time.Duration) <-chan error {
+func keepAlive(ctx context.Context, ws *websocket.Conn, every, timeout time.Duration, live *proto.Liveness) <-chan error {
 	dead := make(chan error, 1)
 	go func() {
 		t := time.NewTicker(every)
@@ -150,6 +150,11 @@ func keepAlive(ctx context.Context, ws *websocket.Conn, every, timeout time.Dura
 			err := ws.Ping(pctx)
 			cancel()
 			if err != nil {
+				// Busy, or still sending: not dead (#1136). A half-open
+				// connection is quiet while this side waits to read.
+				if !live.Dead(every + timeout) {
+					continue
+				}
 				if ctx.Err() == nil {
 					dead <- fmt.Errorf("the control server did not answer a ping within %s: %w", timeout, err)
 				}
@@ -492,14 +497,17 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 	// Desired state is applied off the read loop (starting containers takes
 	// time), one at a time, newest wins.
 	desired := make(chan proto.Desired, 1)
+	live := proto.NewLiveness()
 	readErr := make(chan error, 1)
 	go func() {
 		for {
+			live.Waiting()
 			typ, b, err := ws.Read(sctx)
 			if err != nil {
 				readErr <- err
 				return
 			}
+			live.Got()
 			if typ == websocket.MessageBinary {
 				id, p, err := proto.DecodeFrame(b)
 				switch {
@@ -737,7 +745,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 	}
 	ping := time.NewTicker(30 * time.Second)
 	defer ping.Stop()
-	dead := keepAlive(sctx, ws, PingEvery, PingTimeout)
+	dead := keepAlive(sctx, ws, PingEvery, PingTimeout, live)
 	var retryNew <-chan time.Time
 	if hello.Link != nil {
 		t := time.NewTicker(RetryNewAddressEvery)
