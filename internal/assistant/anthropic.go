@@ -90,12 +90,16 @@ func (p *anthropicProvider) Turn(ctx context.Context, req TurnRequest, emit func
 			BlockBinding: anthropic.BetaThinkingBlockBindingParam{PrefixMismatchBehavior: anthropic.BetaThinkingPrefixMismatchBehaviorDropBlock},
 		}},
 		OutputConfig: anthropic.BetaOutputConfigParam{Effort: effort},
-		Fallbacks:    anthropic.BetaFallbacksParamOfDefault(),
-		Betas: []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01,
-			anthropic.AnthropicBetaThinkingBindingControls2026_08_01},
+		Betas:        []anthropic.AnthropicBeta{anthropic.AnthropicBetaThinkingBindingControls2026_08_01},
+	}
+	// Haiku 5.5 has no fallback, so none is asked for.
+	if !strings.HasPrefix(req.Model, "claude-haiku") {
+		params.Fallbacks = anthropic.BetaFallbacksParamOfDefault()
+		params.Betas = append(params.Betas, anthropic.AnthropicBetaServerSideFallback2026_07_01)
 	}
 	stream := p.client.Beta.Messages.NewStreaming(ctx, params)
 	var acc anthropic.BetaMessage
+	var streamed int // characters of text streamed so far
 	for stream.Next() {
 		ev := stream.Current()
 		if err := acc.Accumulate(ev); err != nil {
@@ -103,6 +107,7 @@ func (p *anthropicProvider) Turn(ctx context.Context, req TurnRequest, emit func
 		}
 		if d, ok := ev.AsAny().(anthropic.BetaRawContentBlockDeltaEvent); ok {
 			if t, ok := d.Delta.AsAny().(anthropic.BetaTextDelta); ok && t.Text != "" {
+				streamed += len(t.Text)
 				emit(Event{Text: t.Text})
 			}
 		}
@@ -111,8 +116,13 @@ func (p *anthropicProvider) Turn(ctx context.Context, req TurnRequest, emit func
 	if model == "" {
 		model = req.Model
 	}
-	u := Usage{Model: model, InputTokens: int(acc.Usage.InputTokens), OutputTokens: int(acc.Usage.OutputTokens)}
-	u.CostMicros, u.CostKnown = anthropicCost(model, u.InputTokens, u.OutputTokens)
+	u := anthropicUsage(&acc, model, req.Model)
+	if streamed/4 > u.OutputTokens && stream.Err() != nil {
+		// A stopped answer keeps the output count of message_start; the
+		// text that came is a floor on what was generated.
+		u.OutputTokens = streamed / 4
+		u.CostMicros, u.CostKnown = anthropicCost(model, req.Model, u.InputTokens, u.OutputTokens)
+	}
 	if err := stream.Err(); err != nil {
 		var apierr *anthropic.Error
 		if errors.As(err, &apierr) {
@@ -147,4 +157,36 @@ func (p *anthropicProvider) Turn(ctx context.Context, req TurnRequest, emit func
 	}
 	out.Raw = raw
 	return out, u, nil
+}
+
+// anthropicUsage adds up every attempt of a call. With a fallback, the
+// response's model is the one that answered and its top-level usage covers
+// only that attempt; usage.iterations lists all of them, and a declined
+// attempt is billed too.
+func anthropicUsage(acc *anthropic.BetaMessage, model, requested string) Usage {
+	u := Usage{Model: model}
+	u.CostKnown = true
+	add := func(m string, in, out int64) {
+		if m == "" {
+			m = model
+		}
+		u.InputTokens += int(in)
+		u.OutputTokens += int(out)
+		c, ok := anthropicCost(m, requested, int(in), int(out))
+		u.CostMicros += c
+		u.CostKnown = u.CostKnown && ok
+	}
+	counted := false
+	for _, it := range acc.Usage.Iterations {
+		switch it.Type {
+		case "message", "fallback_message":
+			add(string(it.Model), it.InputTokens, it.OutputTokens)
+			counted = true
+		}
+	}
+	if !counted {
+		u.CostKnown = true
+		add(model, acc.Usage.InputTokens, acc.Usage.OutputTokens)
+	}
+	return u
 }

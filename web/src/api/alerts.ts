@@ -132,6 +132,8 @@ export const RULES: Record<string, string> = {
 	'run-missed': 'Scheduled run missed. A scheduled run has not happened 10 minutes after it was due.',
 	'checkin-missed':
 		'Check-in missed or failed. A job did not check in within its rhythm and grace, or reported a failure.',
+	'assistant-cap':
+		'Assistant paused. This month’s AI spending reaches the monthly cap. It ends when the cap is raised or the month turns, checked when someone asks, when the cap is saved and every hour.',
 	'cert-expiring': 'Certificate ending. An address’s certificate ends in under 14 days.',
 	'backup-failing': 'Backup failing. A backup of an app fails. It ends when one succeeds.',
 	'backup-late': 'Backups late. Nothing was backed up in time. It ends when a backup succeeds.',

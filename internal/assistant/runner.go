@@ -176,6 +176,9 @@ func (r *Runner) Ask(ctx context.Context, actor actions.Actor, ws uuid.UUID, con
 	if err := saveMessage(ctx, r.Pool, conv, q, r.now()); err != nil {
 		return uuid.Nil, err
 	}
+	// The dock learns the conversation's id now, not at the end: a question
+	// stopped or cut off still belongs to this conversation.
+	emit(StreamEvent{Type: "started", ConversationID: conv.String()})
 	t := &turnState{r: r, ctx: ctx, actor: actor, ws: ws, conv: conv, emit: emit, prov: r.Providers(s, key),
 		req: TurnRequest{System: systemPrompt, Model: model, Effort: pc.effort(),
 			Tools: ToolsFor(r.Registry, actor), Messages: TrimHistory(append(history, q), HistoryLimit)}}
@@ -239,7 +242,9 @@ func (t *turnState) run() error {
 			text.WriteString(e.Text)
 			t.emit(StreamEvent{Type: "text", Text: e.Text})
 		})
-		if u.Model != "" || u.InputTokens+u.OutputTokens > 0 || u.CostMicros > 0 {
+		// Only a call that spent something: a refused key or an unreachable
+		// provider records nothing, so it does not mark the month "at least".
+		if u.InputTokens+u.OutputTokens > 0 || u.CostMicros > 0 {
 			user := t.actor.UserID
 			if rerr := RecordUsage(context.WithoutCancel(t.ctx), t.r.Pool, t.ws, &user, u, t.r.now()); rerr != nil {
 				t.r.logf("assistant: could not record usage: %v", rerr)

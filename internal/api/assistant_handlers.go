@@ -6,10 +6,12 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,6 +27,11 @@ func (s *server) mountAssistant(h func(string, http.HandlerFunc)) {
 	h("GET "+base+"/settings", ws(s.assistantSettings))
 	h("PUT "+base+"/settings", ws(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "workspace.set_assistant", 200, nil)
+		// A raised cap ends "Assistant paused" now, not at the next question.
+		// (A refused save wrote nothing, and checking again is harmless.)
+		if s.Assistant != nil {
+			_ = assistant.CheckCap(context.WithoutCancel(r.Context()), s.Pool, workspaceFrom(r), s.Now(), s.Assistant.Notifier)
+		}
 	}))
 	h("PUT /api/v1/platform/assistant", s.requireSession(false, s.requireInstanceAdmin(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "platform.set_assistant", 200, nil)
@@ -75,6 +82,9 @@ func assistantError(err error) error {
 	return err
 }
 
+// assistantPing is how often an answer stream that is quiet gets a comment.
+var assistantPing = 15 * time.Second
+
 func (s *server) assistantAsk(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ConversationID *uuid.UUID      `json:"conversationId"`
@@ -95,8 +105,13 @@ func (s *server) assistantAsk(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, errInternal, s.Logf)
 		return
 	}
+	// The runner emits from this request's goroutine, the keep-alive from
+	// another, so writes take turns.
+	var mu sync.Mutex
 	started := false
 	emit := func(ev assistant.StreamEvent) {
+		mu.Lock()
+		defer mu.Unlock()
 		if !started {
 			started = true
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -108,8 +123,34 @@ func (s *server) assistantAsk(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
 		fl.Flush()
 	}
+	// A long thinking turn writes nothing for a while, and a proxy's idle
+	// timeout (Cloudflare's is 100 s) would cut it: a comment every 15 s.
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		t := time.NewTicker(assistantPing)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-r.Context().Done():
+				return
+			case <-t.C:
+				mu.Lock()
+				if started {
+					_, _ = fmt.Fprint(w, ": ping\n\n")
+					fl.Flush()
+				}
+				mu.Unlock()
+			}
+		}
+	}()
 	_, err = s.Assistant.Ask(r.Context(), actorFrom(r), workspaceFrom(r), in.ConversationID, in.Question, pc, emit)
-	if err != nil && !started {
+	mu.Lock()
+	wrote := started
+	mu.Unlock()
+	if err != nil && !wrote {
 		WriteError(w, assistantError(err), s.Logf)
 	}
 }

@@ -104,6 +104,6 @@ Setting the cap below this month's spending pauses the assistant at once.
 | The assistant is not set up in this workspace. | Ask an owner or admin to set it up under **Settings, AI assistant**. |
 | Paused. This month's $20.00 is used. | Wait for the next month, or ask an owner or admin to raise the cap. |
 | The AI provider refused the key. | An owner or admin pastes a new key under **Settings, AI assistant**. |
-| Could not reach the AI provider. | Nothing was charged for that question. Try again in a moment. |
+| Could not reach the AI provider. | The connection failed. A call that was already answered earlier in the question may still have been billed; the month's spend in Settings shows it. Try again in a moment. |
 | The AI provider is busy or the key has reached its rate limit. | Try again in a moment. |
 | A question of yours is still running. | Wait for it, or choose **Stop**, before asking another. |

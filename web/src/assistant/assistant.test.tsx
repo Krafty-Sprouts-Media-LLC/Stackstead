@@ -2,9 +2,11 @@
 // ends it and keeps what came, a shortcut opens the dock about its subject
 // and asks with IDs only, the states say what to do (not set up, paused),
 // recent conversations reopen, and one question runs at a time.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '@/api/assistant'
+import { AssistantProvider, useAssistant } from '@/assistant/useAssistant'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -239,5 +241,86 @@ describe('The assistant dock', () => {
 		expect(await within(dock).findByText(/A question of yours is still running/)).toBeInTheDocument()
 		expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1)
 		a.end()
+	})
+
+	it('stop on a first question keeps the conversation for the next one', async () => {
+		const first = answer()
+		const second = answer()
+		let n = 0
+		const calls = api({ [`POST ${W}/assistant/ask`]: () => (n++ === 0 ? first.reply : second.reply) })
+		renderAt('/w1/alerts')
+		const dock = await openDock()
+		await ask(dock, 'Why?')
+		first.send({ type: 'started', conversationId: 'c1' })
+		first.send({ type: 'text', text: 'Looking.' })
+		expect(await within(dock).findByText('Looking.')).toBeInTheDocument()
+		fireEvent.click(within(dock).getByRole('button', { name: 'Stop' }))
+		await within(dock).findByText('You stopped this answer. What came before is kept.')
+		await ask(dock, 'And now?')
+		await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(2))
+		const posts = calls.filter((c) => c.method === 'POST')
+		expect(posts[1].body).toMatchObject({ question: 'And now?', conversationId: 'c1' })
+		second.end()
+	})
+
+	it('a dropped connection mid-answer keeps what came', async () => {
+		api({})
+		const real = globalThis.fetch
+		const enc = new TextEncoder()
+		vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+			if (init?.method !== 'POST') return real(input, init)
+			const body = new ReadableStream<Uint8Array>({
+				start(c) {
+					c.enqueue(enc.encode(`data: ${JSON.stringify({ type: 'started', conversationId: 'c1' })}\n\n`))
+					c.enqueue(enc.encode(`data: ${JSON.stringify({ type: 'text', text: 'Half an answer.' })}\n\n`))
+					// An error drops what is still queued, so it comes once the dock has read it.
+					setTimeout(() => c.error(new TypeError('network error')), 50)
+				},
+			})
+			return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }))
+		})
+		renderAt('/w1/alerts')
+		const dock = await openDock()
+		await ask(dock, 'Why?')
+		expect(await within(dock).findByText(/The connection to the control server was lost/)).toBeInTheDocument()
+		expect(within(dock).getByText('Half an answer.')).toBeInTheDocument()
+		expect(within(dock).getByText('Why?')).toBeInTheDocument()
+	})
+})
+
+function Probe() {
+	const a = useAssistant()
+	return (
+		<div>
+			<button type="button" onClick={() => void a.ask('Why?')}>
+				go
+			</button>
+			<output aria-label="state">{`${a.items.length}|${a.conversationId ?? ''}`}</output>
+		</div>
+	)
+}
+
+describe('The assistant across workspaces', () => {
+	const wrap = (ws: string) => (
+		<QueryClientProvider client={new QueryClient()}>
+			<AssistantProvider ws={ws}>
+				<Probe />
+			</AssistantProvider>
+		</QueryClientProvider>
+	)
+
+	it('a switch of workspace starts a new conversation', async () => {
+		const a = answer()
+		const calls = mockApi({ [`POST ${W}/assistant/ask`]: a.reply, '/x': {} })
+		const { rerender } = render(wrap('w1'))
+		fireEvent.click(screen.getByRole('button', { name: 'go' }))
+		a.send({ type: 'started', conversationId: 'c1' })
+		a.send({ type: 'text', text: 'Hello.' })
+		a.send({ type: 'done', conversationId: 'c1' })
+		a.end()
+		await waitFor(() => expect(screen.getByLabelText('state')).toHaveTextContent('2|c1'))
+		rerender(wrap('w2'))
+		await waitFor(() => expect(screen.getByLabelText('state')).toHaveTextContent('0|'))
+		expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1)
 	})
 })

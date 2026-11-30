@@ -4,7 +4,16 @@
 // Debug with AI) share it. One question runs at a time; Stop aborts the
 // request, which stops the run on the control server (design 12.2).
 import { useQueryClient } from '@tanstack/react-query'
-import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react'
+import {
+	createContext,
+	type ReactNode,
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react'
 import { askStream, getConversation, type PageContext, type Receipt, type StreamEvent } from '@/api/assistant'
 import { ApiError } from '@/api/client'
 
@@ -124,6 +133,18 @@ export function AssistantProvider({ ws, children }: { ws: string; children: Reac
 	const conv = useRef<string | undefined>(undefined)
 	const qc = useQueryClient()
 
+	// Another workspace is another set of conversations: its id would be
+	// refused (404) and the thread on screen is not this workspace's. The
+	// provider stays mounted across a switch, so it starts over here.
+	const lastWs = useRef(ws)
+	useEffect(() => {
+		if (lastWs.current === ws) return
+		lastWs.current = ws
+		abort.current?.abort()
+		conv.current = undefined
+		setState((s) => ({ ...s, items: [], conversationId: undefined, refusal: undefined, subject: null }))
+	}, [ws])
+
 	const ask = useCallback(
 		async (question: string, about?: Subject | null) => {
 			const q = question.trim()
@@ -149,11 +170,13 @@ export function AssistantProvider({ ws, children }: { ws: string; children: Reac
 				items: [...s.items, { kind: 'me', text: q }],
 			}))
 			const context: PageContext = about?.context ?? { kind: 'dock' }
+			let heard = false // an event came: the question started
 			try {
 				await askStream(
 					ws,
 					{ question: q, conversationId: conv.current, context },
 					(e) => {
+						heard = true
 						if (e.conversationId) conv.current = e.conversationId
 						setState((s) => ({ ...s, conversationId: conv.current, items: applyEvent(s.items, e) }))
 					},
@@ -161,15 +184,22 @@ export function AssistantProvider({ ws, children }: { ws: string; children: Reac
 				)
 				if (ctrl.signal.aborted) setState((s) => ({ ...s, items: markEnd(s.items, { stopped: true }) }))
 			} catch (e) {
-				const refusal =
-					e instanceof ApiError
-						? { code: e.code, message: e.message }
-						: {
-								code: 'network',
-								message: 'Could not reach the control server. Check your connection, then try again.',
-							}
-				// The question never started: take it back off the screen.
-				setState((s) => ({ ...s, refusal, items: s.items.slice(0, -1) }))
+				if (heard) {
+					// The question started, so what came is kept (design
+					// 12.2): the answer ends here, with the reason.
+					const message = 'The connection to the control server was lost. What came before is kept.'
+					setState((s) => ({ ...s, items: markEnd(s.items, { error: message }) }))
+				} else {
+					const refusal =
+						e instanceof ApiError
+							? { code: e.code, message: e.message }
+							: {
+									code: 'network',
+									message: 'Could not reach the control server. Check your connection, then try again.',
+								}
+					// The question never started: take it back off the screen.
+					setState((s) => ({ ...s, refusal, items: s.items.slice(0, -1) }))
+				}
 			} finally {
 				running.current = false
 				abort.current = null

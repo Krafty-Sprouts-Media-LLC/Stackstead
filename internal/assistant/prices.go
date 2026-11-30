@@ -1,6 +1,9 @@
 package assistant
 
-import "math"
+import (
+	"math"
+	"regexp"
+)
 
 // Anthropic prices, in US dollars per million tokens (input, output), for
 // counting spend against the monthly cap. Updated with releases; a model not
@@ -13,11 +16,29 @@ var anthropicPrices = map[string][2]float64{
 	"claude-opus-5-5":   {4, 20},
 }
 
+// datedModel matches the trailing date of a pinned model id.
+var datedModel = regexp.MustCompile(`-\d{8}$`)
+
+// anthropicPrice finds a model's price: the id as given, then without a
+// trailing -YYYYMMDD date.
+func anthropicPrice(model string) ([2]float64, bool) {
+	if p, ok := anthropicPrices[model]; ok {
+		return p, true
+	}
+	p, ok := anthropicPrices[datedModel.ReplaceAllString(model, "")]
+	return p, ok
+}
+
 // anthropicCost is a call's cost in millionths of a dollar, and whether the
 // model's price is known. Dollars per million tokens is millionths of a
-// dollar per token.
-func anthropicCost(model string, in, out int) (int64, bool) {
-	p, ok := anthropicPrices[model]
+// dollar per token. A model with no listed price (Anthropic's fallback
+// models are not listed) is priced as the model that was asked for, so a
+// call never counts as nothing; only when neither is listed is it unknown.
+func anthropicCost(model, requested string, in, out int) (int64, bool) {
+	p, ok := anthropicPrice(model)
+	if !ok {
+		p, ok = anthropicPrice(requested)
+	}
 	if !ok {
 		return 0, false
 	}

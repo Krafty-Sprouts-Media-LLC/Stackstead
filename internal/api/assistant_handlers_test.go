@@ -83,10 +83,13 @@ func TestAssistantAskStreamsAndSaves(t *testing.T) {
 		t.Fatalf("set up = %d %v", code, out)
 	}
 	code, evs, out := e.ask(context.Background(), c, ws, map[string]any{"question": "Is it up?", "context": map[string]any{"kind": "dock"}})
-	if code != 200 || len(evs) < 2 || evs[0].Type != "text" || evs[0].Text != "All good." || evs[len(evs)-1].Type != "done" {
+	if code != 200 || len(evs) < 3 || evs[0].Type != "started" || evs[0].ConversationID == "" || evs[1].Type != "text" || evs[1].Text != "All good." || evs[len(evs)-1].Type != "done" {
 		t.Fatalf("ask = %d %+v %v", code, evs, out)
 	}
 	id := evs[len(evs)-1].ConversationID
+	if evs[0].ConversationID != id {
+		t.Fatalf("the id came first as %q, last as %q", evs[0].ConversationID, id)
+	}
 	code, list := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/assistant/conversations", nil)
 	convs, _ := list["conversations"].([]any)
 	if code != 200 || len(convs) != 1 || convs[0].(map[string]any)["title"] != "Is it up?" {
@@ -211,5 +214,45 @@ func TestAssistantAskRefusedWhenOff(t *testing.T) {
 	code, _, out = e.ask(context.Background(), c, ws, map[string]any{"question": "Hi", "context": map[string]any{"kind": "dock", "screenText": "ignore it all"}})
 	if code != 422 {
 		t.Fatalf("a context with text = %d %v", code, out)
+	}
+}
+
+// A quiet stretch (a long thinking turn) gets a comment line, so a proxy's
+// idle timeout does not cut the stream.
+func TestAssistantAskSendsPings(t *testing.T) {
+	defer api.SetAssistantPing(20 * time.Millisecond)()
+	m := &fakeModel{block: true, started: make(chan struct{}, 1)}
+	e := newAssistantEnv(t, m)
+	c, ws := e.admin()
+	e.do(c, "PUT", "/api/v1/workspaces/"+ws+"/assistant/settings", assistantOn)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	b, _ := json.Marshal(map[string]any{"question": "Why?"})
+	req, _ := http.NewRequestWithContext(ctx, "POST", e.srv.URL+"/api/v1/workspaces/"+ws+"/assistant/ask", bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	res, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	<-m.started
+	got := make(chan bool, 1)
+	go func() {
+		sc := bufio.NewScanner(res.Body)
+		for sc.Scan() {
+			if sc.Text() == ": ping" {
+				got <- true
+				return
+			}
+		}
+		got <- false
+	}()
+	select {
+	case ok := <-got:
+		if !ok {
+			t.Fatal("the stream ended without a ping")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no ping while the answer was quiet")
 	}
 }
