@@ -86,6 +86,8 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	)
 	const todoLeft = (notes.data ?? []).filter((n) => n.kind === 'todo' && !n.doneAt).length
 	const exceptions = (notes.data ?? []).filter((n) => n.kind === 'exception').length
+	const nextTodo = (notes.data ?? []).find((n) => n.kind === 'todo' && !n.doneAt)?.text
+	const firstException = (notes.data ?? []).find((n) => n.kind === 'exception')?.text
 	const freshData = parts.some((x) => x.kind === 'database' && x.status === 'new')
 
 	return (
@@ -224,10 +226,13 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 						<VariablesBlock ws={w.id} app={p.slug ?? p.id} mainId={main?.id} />
 						<WayBlock
 							href={`/${w.id}/apps/${p.slug ?? p.id}/way${q}`}
+							appName={p.name}
 							done={(notes.data ?? []).filter((n) => n.kind === 'todo' && n.doneAt).length}
 							of={(notes.data ?? []).filter((n) => n.kind === 'todo').length}
 							left={todoLeft}
 							exceptions={exceptions}
+							next={nextTodo}
+							keep={firstException}
 						/>
 					</aside>
 				</div>

@@ -5,7 +5,7 @@
 // itself. Stackstead never changes the app's code. Adding a To do by hand is
 // shown greyed as Coming soon: there is no action for it yet.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FlagIcon, SparklesIcon } from 'lucide-react'
+import { ArrowLeftIcon, FlagIcon, SparklesIcon } from 'lucide-react'
 import { projectNotesQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
@@ -41,7 +41,7 @@ function Ring({ done, of }: { done: number; of: number }) {
 	)
 }
 
-/** The tab. */
+/** The page the Overview card opens: what the Stackstead way is for, with a way back to Overview. */
 export function ProjectStandard({
 	ws,
 	projectId,
@@ -49,6 +49,7 @@ export function ProjectStandard({
 	canTick,
 	hasDatabase = false,
 	variablesHref,
+	overviewHref,
 	hasCache = false,
 }: {
 	ws: string
@@ -59,6 +60,8 @@ export function ProjectStandard({
 	hasDatabase?: boolean
 	/** The app's Variables tab, for All its variables. */
 	variablesHref?: string
+	/** The app's Overview, the way back from this page. */
+	overviewHref?: string
 	/** Whether a part of the app is Redis (or Valkey), so it gets REDIS_URL. */
 	hasCache?: boolean
 }) {
@@ -99,144 +102,162 @@ export function ProjectStandard({
 		void assistant.ask(q)
 	}
 	return (
-		<div className="grid gap-10 xl:flex xl:gap-14">
-			<div className="grid min-w-0 content-start gap-11 xl:flex-1">
-				<div className="-mb-5.5 flex items-center gap-4">
-					<Ring done={done} of={todo.length} />
-					<div>
-						<p className="text-base font-semibold tracking-h2">
-							{todo.length === 0 ? 'Nothing to do' : `${done} of ${todo.length} done`}
-						</p>
-						<p className="max-w-130 text-ink-3">
-							What only {appName} can change to run the Stackstead way. Tick each as you reshape it.
-						</p>
-					</div>
-				</div>
-				<Section title="To do">
-					{todo.length === 0 ? (
-						<p className="text-ink-3">Nothing left. {appName} already follows the Stackstead way.</p>
-					) : (
-						<ul className="mt-1 divide-y divide-line" aria-label="To do">
-							{todo.map((n) => (
-								<li key={n.id} className="flex items-start gap-3 py-3">
-									<Checkbox
-										id={`note-${n.id}`}
-										checked={!!n.doneAt}
-										disabled={!canTick || tick.isPending}
-										onCheckedChange={(on) => tick.mutate({ id: n.id, done: !!on })}
-										className="mt-px size-5 rounded-md border-line-strong data-checked:border-ok data-checked:bg-ok data-checked:text-knob dark:data-checked:bg-ok"
-									/>
-									<label
-										htmlFor={`note-${n.id}`}
-										className={cn(
-											'min-w-0 flex-1',
-											n.doneAt && 'text-ink-3 line-through decoration-line-strong',
-										)}
-									>
-										{n.text}
-									</label>
-									{!n.doneAt && assistant && (
-										<Button
-											size="xs"
-											variant="ghost"
-											className="text-brand"
-											onClick={() => ask(`How do I finish ${appName}'s To do: ${n.text}?`)}
-										>
-											<SparklesIcon data-icon="inline-start" />
-											How
-										</Button>
-									)}
-								</li>
-							))}
-						</ul>
-					)}
-					<div className="mt-2.5 flex items-center gap-2">
-						<Input disabled aria-label="Add a To do" placeholder="Add a To do" className="h-9 flex-1" />
-						<Button variant="outline" disabled>
-							Add
-						</Button>
-						<span className="rounded-md bg-sunken px-1.5 text-tag font-medium whitespace-nowrap text-ink-3">
-							Coming soon
-						</span>
-					</div>
-				</Section>
-				<MailOffers ws={ws} projectId={projectId} canChange={canTick} />
-				<Section
-					title="Exceptions"
-					count={exceptions.length}
-					hint="Something non-standard kept on purpose. It is marked here and counted on Home, so it is never the quiet default."
-				>
-					{exceptions.length === 0 ? (
-						<p className="mt-2 text-ink-3">None. {appName} does nothing Stackstead already does.</p>
-					) : (
-						<ul className="divide-y divide-line">
-							{exceptions.map((n) => (
-								<li key={n.id} className="flex items-start gap-3 py-3">
-									<FlagIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warn" />
-									<span className="min-w-0 flex-1 font-medium">{n.text}</span>
-									<span className="flex shrink-0 items-center gap-2">
-										<Button variant="outline" size="sm" disabled>
-											Move to the Stackstead way
-										</Button>
-										<span className="rounded-md bg-sunken px-1.5 text-tag font-medium whitespace-nowrap text-ink-3">
-											Coming soon
-										</span>
-									</span>
-								</li>
-							))}
-						</ul>
-					)}
-				</Section>
-				<Section title={`What Stackstead does for ${appName}`}>
-					<dl className="mt-2 grid grid-cols-5 text-ui">
-						{jobs.map(([job, how], i) => (
-							<div key={job} className="contents">
-								<dt className={cn('col-span-3 py-2', i > 0 && 'border-t border-line')}>{job}</dt>
-								<dd className={cn('col-span-2 py-2 pl-4 text-ink-3', i > 0 && 'border-t border-line')}>
-									{how}
-								</dd>
-							</div>
-						))}
-					</dl>
-				</Section>
-			</div>
-			<aside className="grid content-start divide-y divide-line xl:w-75 xl:shrink-0">
-				<div className="pb-3.5">
-					<p className="mb-0.75 text-note text-ink-3">What {appName} gets</p>
-					<div className="mt-1 flex flex-wrap gap-1.5">
-						{gets.map((v) => (
-							<code key={v} className="rounded-md bg-fill px-1.25 py-px font-mono text-note">
-								{v}
-							</code>
-						))}
-					</div>
-					{variablesHref && (
-						<Go
-							href={variablesHref}
-							className="mt-2 inline-block text-note font-medium text-brand hover:underline"
-						>
-							All its variables
-						</Go>
-					)}
-				</div>
-				<div className="py-3.5">
-					<p className="mb-0.75 text-note text-ink-3">What every app does itself</p>
-					<p className="text-note leading-relaxed text-ink-2">{BY_ITSELF}</p>
-				</div>
-				{assistant && (
-					<div className="pt-3.5">
-						<Button
-							size="sm"
-							variant="ghost"
-							className="w-fit text-brand"
-							onClick={() => ask('What is the Stackstead way?')}
-						>
-							<SparklesIcon data-icon="inline-start" />
-							Ask about the standard
-						</Button>
-					</div>
+		<div className="grid gap-10">
+			<header className="grid gap-2">
+				{overviewHref && (
+					<Go
+						href={overviewHref}
+						className="inline-flex w-fit items-center gap-1.5 text-note font-medium text-brand hover:underline hover:underline-offset-3"
+					>
+						<ArrowLeftIcon className="size-3.5" aria-hidden="true" />
+						Overview
+					</Go>
 				)}
-			</aside>
+				<h2 className="text-title-s font-semibold tracking-tight">The Stackstead way</h2>
+				<p className="max-w-160 text-ink-3">
+					How {appName} fits what Stackstead expects of an app. Each To do done is one less thing that can
+					break on a deploy.
+				</p>
+			</header>
+			<div className="grid gap-10 xl:flex xl:gap-14">
+				<div className="grid min-w-0 content-start gap-11 xl:flex-1">
+					<div className="-mb-5.5 flex items-center gap-4">
+						<Ring done={done} of={todo.length} />
+						<div>
+							<p className="text-base font-semibold tracking-h2">
+								{todo.length === 0 ? 'Nothing to do' : `${done} of ${todo.length} done`}
+							</p>
+							<p className="max-w-130 text-ink-3">
+								What only {appName} can change to run the Stackstead way. Tick each as you reshape it.
+							</p>
+						</div>
+					</div>
+					<Section title="To do">
+						{todo.length === 0 ? (
+							<p className="text-ink-3">Nothing left. {appName} already follows the Stackstead way.</p>
+						) : (
+							<ul className="mt-1 divide-y divide-line" aria-label="To do">
+								{todo.map((n) => (
+									<li key={n.id} className="flex items-start gap-3 py-3">
+										<Checkbox
+											id={`note-${n.id}`}
+											checked={!!n.doneAt}
+											disabled={!canTick || tick.isPending}
+											onCheckedChange={(on) => tick.mutate({ id: n.id, done: !!on })}
+											className="mt-px size-5 rounded-md border-line-strong data-checked:border-ok data-checked:bg-ok data-checked:text-knob dark:data-checked:bg-ok"
+										/>
+										<label
+											htmlFor={`note-${n.id}`}
+											className={cn(
+												'min-w-0 flex-1',
+												n.doneAt && 'text-ink-3 line-through decoration-line-strong',
+											)}
+										>
+											{n.text}
+										</label>
+										{!n.doneAt && assistant && (
+											<Button
+												size="xs"
+												variant="ghost"
+												className="text-brand"
+												onClick={() => ask(`How do I finish ${appName}'s To do: ${n.text}?`)}
+											>
+												<SparklesIcon data-icon="inline-start" />
+												How
+											</Button>
+										)}
+									</li>
+								))}
+							</ul>
+						)}
+						<div className="mt-2.5 flex items-center gap-2">
+							<Input disabled aria-label="Add a To do" placeholder="Add a To do" className="h-9 flex-1" />
+							<Button variant="outline" disabled>
+								Add
+							</Button>
+							<span className="rounded-md bg-sunken px-1.5 text-tag font-medium whitespace-nowrap text-ink-3">
+								Coming soon
+							</span>
+						</div>
+					</Section>
+					<MailOffers ws={ws} projectId={projectId} canChange={canTick} />
+					<Section
+						title="Exceptions"
+						count={exceptions.length}
+						hint="Something non-standard kept on purpose. It is marked here and counted on Home, so it is never the quiet default."
+					>
+						{exceptions.length === 0 ? (
+							<p className="mt-2 text-ink-3">None. {appName} does nothing Stackstead already does.</p>
+						) : (
+							<ul className="divide-y divide-line">
+								{exceptions.map((n) => (
+									<li key={n.id} className="flex items-start gap-3 py-3">
+										<FlagIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warn" />
+										<span className="min-w-0 flex-1 font-medium">{n.text}</span>
+										<span className="flex shrink-0 items-center gap-2">
+											<Button variant="outline" size="sm" disabled>
+												Move to the Stackstead way
+											</Button>
+											<span className="rounded-md bg-sunken px-1.5 text-tag font-medium whitespace-nowrap text-ink-3">
+												Coming soon
+											</span>
+										</span>
+									</li>
+								))}
+							</ul>
+						)}
+					</Section>
+					<Section title={`What Stackstead does for ${appName}`}>
+						<dl className="mt-2 grid grid-cols-5 text-ui">
+							{jobs.map(([job, how], i) => (
+								<div key={job} className="contents">
+									<dt className={cn('col-span-3 py-2', i > 0 && 'border-t border-line')}>{job}</dt>
+									<dd className={cn('col-span-2 py-2 pl-4 text-ink-3', i > 0 && 'border-t border-line')}>
+										{how}
+									</dd>
+								</div>
+							))}
+						</dl>
+					</Section>
+				</div>
+				<aside className="grid content-start divide-y divide-line xl:w-75 xl:shrink-0">
+					<div className="pb-3.5">
+						<p className="mb-0.75 text-note text-ink-3">What {appName} gets</p>
+						<div className="mt-1 flex flex-wrap gap-1.5">
+							{gets.map((v) => (
+								<code key={v} className="rounded-md bg-fill px-1.25 py-px font-mono text-note">
+									{v}
+								</code>
+							))}
+						</div>
+						{variablesHref && (
+							<Go
+								href={variablesHref}
+								className="mt-2 inline-block text-note font-medium text-brand hover:underline"
+							>
+								All its variables
+							</Go>
+						)}
+					</div>
+					<div className="py-3.5">
+						<p className="mb-0.75 text-note text-ink-3">What every app does itself</p>
+						<p className="text-note leading-relaxed text-ink-2">{BY_ITSELF}</p>
+					</div>
+					{assistant && (
+						<div className="pt-3.5">
+							<Button
+								size="sm"
+								variant="ghost"
+								className="w-fit text-brand"
+								onClick={() => ask('What is the Stackstead way?')}
+							>
+								<SparklesIcon data-icon="inline-start" />
+								Ask about the standard
+							</Button>
+						</div>
+					)}
+				</aside>
+			</div>
 		</div>
 	)
 }

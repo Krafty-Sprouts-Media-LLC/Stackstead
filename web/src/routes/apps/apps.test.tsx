@@ -342,7 +342,24 @@ describe('one app', () => {
 		)
 	})
 
-	it('counts what is left to do on the Stackstead way tab', async () => {
+	it('puts the next To do on the Stackstead way card on Overview, not on a tab', async () => {
+		api('developer', [booking], {
+			[`GET ${W}/projects/p1/notes`]: {
+				body: {
+					notes: [
+						{ id: 'n1', kind: 'todo', text: 'One', doneAt: null },
+						{ id: 'n2', kind: 'todo', text: 'Two', doneAt: '2026-11-02T10:00:00Z' },
+					],
+				},
+			},
+		})
+		renderAt('/w1/apps/p1')
+		expect(await screen.findByText('Next: One')).toBeInTheDocument()
+		const tabs = screen.getByRole('navigation', { name: 'App sections' })
+		expect(within(tabs).queryByRole('link', { name: /Stackstead way/ })).toBeNull()
+	})
+
+	it('the Stackstead way page counts what is done and links back to Overview', async () => {
 		api('developer', [booking], {
 			[`GET ${W}/projects/p1/notes`]: {
 				body: {
@@ -355,8 +372,9 @@ describe('one app', () => {
 		})
 		renderAt('/w1/apps/p1/way')
 		expect(await screen.findByText('1 of 2 done')).toBeInTheDocument()
-		const tabs = screen.getByRole('navigation', { name: 'App sections' })
-		expect(await within(tabs).findByRole('link', { name: /Stackstead way\s*1/ })).toBeInTheDocument()
+		expect(screen.getAllByRole('link', { name: 'Overview' }).map((a) => a.getAttribute('href'))).toContain(
+			'/w1/apps/p1?env=production',
+		)
 	})
 
 	it('says so when the Stackstead way has nothing in it', async () => {

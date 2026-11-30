@@ -9,7 +9,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { alertsQuery } from '@/api/alerts'
 import { appMapQuery, DATA_ROLES } from '@/api/app-map'
-import { type Project, projectNotesQuery, workspaceDeploymentsQuery } from '@/api/apps'
+import { type Project, workspaceDeploymentsQuery } from '@/api/apps'
 import { restartEnvironment } from '@/api/restart'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { Dot, type DotTone } from '@/components/dot'
@@ -70,7 +70,6 @@ export function AppTop({
 	const alerts = useQuery(alertsQuery(w.id))
 	const { rows: waiting, everything } = useChanges(w.id, current?.id ?? '', !!current)
 	const never = neverDeployed(everything ?? [], current)
-	const notes = useQuery(projectNotesQuery(w.id, p.id))
 	const [ownDeploy, setOwnDeploy] = useState(false)
 	const deploying = deployOpen ?? ownDeploy
 	const setDeploying = onDeployOpen ?? setOwnDeploy
@@ -262,8 +261,6 @@ export function AppTop({
 				current={tab}
 				memberRole={w.role}
 				query={q}
-				todo={(notes.data ?? []).filter((n) => n.kind === 'todo' && !n.doneAt).length}
-				exceptions={(notes.data ?? []).filter((n) => n.kind === 'exception').length}
 				deploying={running}
 				marks={never ? undefined : tabMarks(waiting ?? [])}
 			/>

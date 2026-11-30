@@ -9,6 +9,7 @@ import type { ReactNode } from 'react'
 import { toast } from 'sonner'
 import { serviceQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { coverageQuery, post } from '@/api/backups'
+import { InfoHint } from '@/components/hint'
 import { Go } from '@/components/link'
 import { MORE, Section } from '@/components/section'
 import { when } from '@/lib/format'
@@ -28,7 +29,7 @@ const size = (b: number) =>
 const LINK = 'mt-0.5 inline-block text-note font-medium text-brand hover:underline hover:underline-offset-3'
 
 /** One block of the side column (v6 .blk): its label, its value and note, and a link. */
-export function SideBlock({ label, children }: { label: string; children: ReactNode }) {
+export function SideBlock({ label, children }: { label: ReactNode; children: ReactNode }) {
 	return (
 		<div className="py-3.5 first:pt-0 last:pb-0">
 			<p className="mb-0.75 text-note text-ink-3">{label}</p>
@@ -171,24 +172,46 @@ export function VariablesBlock({ ws, app, mainId }: { ws: string; app: string; m
 	)
 }
 
-/** The Stackstead way: To do left and exceptions, with a ring of what is done. */
+/**
+ * The Stackstead way card on Overview (redesign/v6 way2.js): To do left and
+ * exceptions, a ring of what is done, the next To do (or the first exception
+ * kept on purpose when nothing is left), and what the card is for. Open goes
+ * to the page.
+ */
 export function WayBlock({
 	href,
+	appName,
 	done,
 	of,
 	left,
 	exceptions,
+	next,
+	keep,
 }: {
 	href: string
+	appName: string
 	done: number
 	of: number
 	left: number
 	exceptions: number
+	/** The first To do not done yet, shown as "Next". */
+	next?: string
+	/** The first exception, shown as "Kept on purpose" when nothing is left to do. */
+	keep?: string
 }) {
 	const r = 15
 	const c = 2 * Math.PI * r
 	return (
-		<SideBlock label="The Stackstead way">
+		<SideBlock
+			label={
+				<span className="inline-flex items-center gap-1.5">
+					The Stackstead way
+					<InfoHint
+						text={`How ${appName} fits what Stackstead expects of an app, and what Stackstead does for it. Something to finish once, not to watch.`}
+					/>
+				</span>
+			}
+		>
 			<div className="flex items-center gap-2.5">
 				<svg viewBox="0 0 36 36" className="size-8.5 shrink-0 -rotate-90" aria-hidden="true">
 					<circle cx="18" cy="18" r={r} fill="none" strokeWidth="4" className="stroke-line" />
@@ -208,6 +231,7 @@ export function WayBlock({
 					{exceptions > 0 && `, ${exceptions} ${exceptions === 1 ? 'exception' : 'exceptions'}`}
 				</Val>
 			</div>
+			{left > 0 && next ? <Note>Next: {next}</Note> : keep ? <Note>Kept on purpose: {keep}</Note> : null}
 			<Go href={href} className={LINK}>
 				Open
 			</Go>
