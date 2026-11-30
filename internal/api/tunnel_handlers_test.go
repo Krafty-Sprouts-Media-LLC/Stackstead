@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
 )
 
 func (e *env) dialTunnel(token, ws, db string) (*websocket.Conn, *http.Response, error) {
@@ -78,5 +80,56 @@ func TestTunnel_BytesAndActivity(t *testing.T) {
 			t.Fatalf("activity = %s", raw)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// waitClosed reads c until the tunnel closes, and returns why.
+func waitClosed(t *testing.T, c *websocket.Conn, within time.Duration) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), within)
+	defer cancel()
+	for {
+		if _, _, err := c.Read(ctx); err != nil {
+			if ctx.Err() != nil {
+				t.Fatal("the tunnel stayed open after its access ended")
+			}
+			return err.Error()
+		}
+	}
+}
+
+// #101: an open tunnel closes when the token it was opened with is revoked,
+// and when developers' access to the database is turned off.
+func TestTunnel_ClosesWhenAccessEnds(t *testing.T) {
+	old := api.TunnelRecheckEvery
+	api.TunnelRecheckEvery = 100 * time.Millisecond
+	defer func() { api.TunnelRecheckEvery = old }()
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, env, _, _ := e.project(t, owner, ws)
+	_, d := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/environments/"+env+"/databases", map[string]any{"name": "orders-db", "engine": "postgres", "version": "18"})
+	db := d["id"].(string)
+
+	tok := e.personalToken(t, owner, ws)
+	c, _, err := e.dialTunnel(tok, ws, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.deps.Pool.Exec(context.Background(), `update api_tokens set revoked_at = now()`); err != nil {
+		t.Fatal(err)
+	}
+	if why := waitClosed(t, c, 3*time.Second); !strings.Contains(why, "token") {
+		t.Fatalf("closed with %q, want it to name the revoked token", why)
+	}
+
+	dev, _ := e.join(owner, ws, "dev@example.com", "developer")
+	e.do(owner, "PUT", "/api/v1/workspaces/"+ws+"/databases/"+db+"/tunnel-access", map[string]any{"allow": true})
+	c2, _, err := e.dialTunnel(e.personalToken(t, dev, ws), ws, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.do(owner, "PUT", "/api/v1/workspaces/"+ws+"/databases/"+db+"/tunnel-access", map[string]any{"allow": false})
+	if why := waitClosed(t, c2, 3*time.Second); !strings.Contains(why, "no longer") {
+		t.Fatalf("closed with %q, want it to say access ended", why)
 	}
 }
