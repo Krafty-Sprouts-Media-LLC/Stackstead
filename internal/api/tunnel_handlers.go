@@ -10,14 +10,21 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
 )
 
 func (s *server) mountTunnels(h func(string, http.HandlerFunc)) {
@@ -61,6 +68,25 @@ func (s *server) openTunnel(w http.ResponseWriter, r *http.Request) {
 	}
 	c.SetReadLimit(1 << 20)
 	opened := time.Now()
+
+	// Access is checked again while the tunnel is open: a revoked token, a
+	// signed-out session, a person removed or lowered in role, a project no
+	// longer theirs, or developers' access turned off closes it (#101).
+	go func() {
+		tick := time.NewTicker(TunnelRecheckEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stream.Done():
+				return
+			case <-tick.C:
+				if why := s.tunnelAccessEnded(ctx, r, ws, actor.UserID, id); why != "" {
+					stream.Close(why)
+					return
+				}
+			}
+		}
+	}()
 
 	// Database -> computer.
 	go func() {
@@ -108,4 +134,50 @@ func plural(n int, word string) string {
 		return "1 " + word
 	}
 	return strconv.Itoa(n) + " " + word + "s"
+}
+
+// TunnelRecheckEvery is how often an open tunnel checks that the person may
+// still have it (#101).
+var TunnelRecheckEvery = time.Minute
+
+// tunnelAccessEnded says why the person who opened a tunnel to database id may
+// no longer have it, or "" while they may. A check that cannot be made right
+// now (the database restarting) is not a reason: the next one decides.
+func (s *server) tunnelAccessEnded(ctx context.Context, r *http.Request, ws, user, id uuid.UUID) string {
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, viaToken := r.Context().Value(keyAPIToken).(tokens.Token); viaToken {
+		raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if _, err := tokens.Lookup(cctx, s.Pool, strings.TrimSpace(raw)); err != nil {
+			if errors.Is(err, tokens.ErrInvalid) {
+				return "the API token it was opened with was revoked or expired"
+			}
+			return ""
+		}
+	} else if _, err := s.Sessions.Lookup(cctx, tokenFrom(r)); errors.Is(err, auth.ErrNoSession) {
+		return "you were signed out"
+	}
+	m, err := s.Store.Membership(cctx, ws, user)
+	if errors.Is(err, tenancy.ErrNotMember) || errors.Is(err, tenancy.ErrNotFound) {
+		return "you are no longer a member of this workspace"
+	}
+	if err != nil {
+		return ""
+	}
+	a := actions.Actor{Kind: actions.ActorPerson, UserID: user, Role: m.Role}
+	svc, err := services.Get(cctx, s.Pool, a, ws, id)
+	if errors.Is(err, projects.ErrNotFound) {
+		return "you no longer have access to this database"
+	}
+	if err != nil {
+		return ""
+	}
+	d, err := databases.Of(svc)
+	if err != nil {
+		return "this is no longer a database"
+	}
+	if !databases.CanLookInside(m.Role, d) {
+		return "you no longer have access to this database's tunnel"
+	}
+	return ""
 }
