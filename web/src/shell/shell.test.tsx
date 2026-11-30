@@ -270,7 +270,6 @@ describe("a thing's sections", () => {
 			'Variables',
 			'Domains',
 			'Settings',
-			'Stackstead way',
 		])
 			expect(within(tabs).getByRole('link', { name: label })).toBeInTheDocument()
 		expect(within(tabs).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')

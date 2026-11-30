@@ -255,6 +255,11 @@ function AppSectionView({
 						canTick={atLeast(w.role, 'developer')}
 						hasDatabase={!!current?.services.some((x) => x.kind === 'database')}
 						variablesHref={`${base0}/variables`}
+						overviewHref={
+							current && p.environments.length > 1
+								? `${base0}?env=${encodeURIComponent(current.name)}`
+								: base0
+						}
 						hasCache={!!current?.services.some((x) => x.kind === 'database' && /redis|valkey/i.test(x.image))}
 					/>
 				)}

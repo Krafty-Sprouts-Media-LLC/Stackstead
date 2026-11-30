@@ -2,7 +2,6 @@
 // address, server and last deploy, and its tabs, every one at the app's own
 // address. Every page of an app draws them through apps/AppTop.
 
-import { FlagIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Role } from '@/api/types'
 import { Dot } from '@/components/dot'
@@ -49,8 +48,6 @@ export function AppTabs({
 	current,
 	memberRole,
 	query = '',
-	todo = 0,
-	exceptions = 0,
 	deploying = false,
 	marks,
 }: {
@@ -61,10 +58,6 @@ export function AppTabs({
 	memberRole: Role
 	/** The environment shown, as "?env=staging", so every tab keeps it (empty for production). */
 	query?: string
-	/** What is left to do on the Stackstead way, counted on its tab. */
-	todo?: number
-	/** How many exceptions the app keeps; a flag on the Stackstead way tab. */
-	exceptions?: number
 	/** A deploy of the app is running; a dot on the Deployments tab. */
 	deploying?: boolean
 	/** The tabs with changes waiting for a deploy get a dot (#951). */
@@ -82,7 +75,6 @@ export function AppTabs({
 		['variables', 'Variables', dev],
 		['domains', 'Domains', dev],
 		['settings', 'Settings', dev],
-		['way', 'Stackstead way', true],
 	]
 	const tabs = all.filter(([, , may]) => may)
 	return (
@@ -104,10 +96,6 @@ export function AppTabs({
 							<Dot tone="warn" className="size-1.5" />
 							<span className="sr-only">has changes waiting for a deploy</span>
 						</>
-					)}
-					{id === 'way' && todo > 0 && <span className="text-tag text-ink-3 tabular-nums">{todo}</span>}
-					{id === 'way' && exceptions > 0 && (
-						<FlagIcon className="inline size-3.5 text-warn" aria-label="Keeps an exception" />
 					)}
 				</Go>
 			))}
