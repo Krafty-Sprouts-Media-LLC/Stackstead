@@ -432,3 +432,22 @@ func TestServerAPI_BuildsOff(t *testing.T) {
 		t.Fatalf("developer = %d, want 403", code)
 	}
 }
+
+// A server not reporting because the helper port turned its helper away
+// says when and why on its page (#1138).
+func TestServerAPI_SaysTheHelperWasTurnedAway(t *testing.T) {
+	var refused *fleet.Refusal
+	e := newServerEnvChange(t, nil, func(d *api.Deps) {
+		d.HelperRefused = func(context.Context, uuid.UUID) *fleet.Refusal { return refused }
+	})
+	c, ws := e.admin()
+	id := e.addServer(t, ws, "main-01", nil)
+	url := "/api/v1/workspaces/" + ws + "/servers/" + id.String()
+	if raw := e.raw(c, url); strings.Contains(raw, "turned") {
+		t.Fatalf("a server with no refusal says it was turned away: %s", raw)
+	}
+	refused = &fleet.Refusal{At: time.Now(), Why: "64 connections were already open from 203.0.113.5, the most one address may have"}
+	if raw := e.raw(c, url); !strings.Contains(raw, "turned its helper") || !strings.Contains(raw, "203.0.113.5") {
+		t.Fatalf("server = %s, want the refusal in its status sentence", raw)
+	}
+}

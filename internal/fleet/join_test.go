@@ -209,3 +209,45 @@ func TestJoin_SuccessClearsFailures(t *testing.T) {
 		}
 	}
 }
+
+// #1138: only failed joins count. Adding more servers than the limit from
+// one network at once (a script, or a fleet behind one NAT) all succeed.
+func TestJoin_SuccessfulJoinsAreNotLimited(t *testing.T) {
+	e := newJoinEnv(t)
+	n := fleet.JoinAttempts + 5
+	codes := make([]string, n)
+	for i := range codes {
+		codes[i] = e.code(t, "edge-"+strconv.Itoa(i))
+	}
+	type answer struct {
+		status int
+		msg    string
+	}
+	answers := make(chan answer, n)
+	start := make(chan struct{})
+	for _, c := range codes {
+		go func() {
+			<-start
+			status, _, msg := e.join(t, c)
+			answers <- answer{status, msg}
+		}()
+	}
+	close(start)
+	for range n {
+		if a := <-answers; a.status != 200 {
+			t.Fatalf("one of %d joins at once = %d %q: successful joins counted against the failure limit", n, a.status, a.msg)
+		}
+	}
+}
+
+// The 429 after failures says joins failed; it is not given for joins that did not.
+func TestJoin_TheLimitSaysJoinsFailed(t *testing.T) {
+	e := newJoinEnv(t)
+	for i := range fleet.JoinAttempts {
+		_, _, _ = e.join(t, "WRONG-"+strconv.Itoa(i))
+	}
+	status, _, msg := e.join(t, e.code(t, "edge-01"))
+	if status != http.StatusTooManyRequests || !strings.Contains(msg, "failed") {
+		t.Fatalf("join after failures = %d %q", status, msg)
+	}
+}

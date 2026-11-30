@@ -62,6 +62,7 @@ type Stream struct {
 	mu     sync.Mutex
 	reason string
 	used   chan struct{}
+	opened time.Time // when it was asked for, to tell which connection carried it
 }
 
 // ErrClosed means the tunnel has ended.
@@ -82,7 +83,7 @@ func (t *Tunnels) Open(ctx context.Context, server uuid.UUID, serviceID string, 
 	}
 	t.next++
 	id := t.next
-	s := &Stream{t: t, id: id, server: server, owner: owner, in: proto.NewQueue(proto.TunnelQueueMax), send: proto.NewWindow(proto.TunnelWindow), done: make(chan struct{}), used: make(chan struct{}, 1)}
+	s := &Stream{t: t, id: id, server: server, owner: owner, in: proto.NewQueue(proto.TunnelQueueMax), send: proto.NewWindow(proto.TunnelWindow), done: make(chan struct{}), used: make(chan struct{}, 1), opened: time.Now()}
 	t.streams[id] = s
 	t.mu.Unlock()
 	if err := t.hub.Send(ctx, server, proto.TypeTunnelOpen, proto.TunnelOpen{StreamID: id, ServiceID: serviceID, Port: port, Window: proto.TunnelWindow}); err != nil {
@@ -91,6 +92,35 @@ func (t *Tunnels) Open(ctx context.Context, server uuid.UUID, serviceID string, 
 	}
 	go s.watch()
 	return s, nil
+}
+
+// connectedSince tells when a server's current helper connection started
+// (the Hub).
+type connectedSince interface {
+	ConnectedSince(server uuid.UUID) (time.Time, bool)
+}
+
+// ServerGone ends the tunnels a helper connection carried, once that
+// connection ended (the Hub's OnGone): the helper closed its side with it,
+// so their places are freed now rather than after the idle timer (#1138).
+// When the helper is already back on a newer connection, tunnels opened
+// over the newer one stay open.
+func (t *Tunnels) ServerGone(server uuid.UUID) {
+	var since time.Time
+	if c, ok := t.hub.(connectedSince); ok {
+		since, _ = c.ConnectedSince(server)
+	}
+	t.mu.Lock()
+	var gone []*Stream
+	for _, s := range t.streams {
+		if s.server == server && (since.IsZero() || s.opened.Before(since)) {
+			gone = append(gone, s)
+		}
+	}
+	t.mu.Unlock()
+	for _, s := range gone {
+		s.end("the server's connection to the control server ended", false)
+	}
 }
 
 // Count is how many tunnels a person has open.

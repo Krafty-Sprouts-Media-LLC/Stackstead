@@ -146,6 +146,9 @@ type Deps struct {
 	// HelperLink says whether a connected server's helper reaches the control
 	// server through an older address (nil when it does not, or in tests).
 	HelperLink func(uuid.UUID) *proto.LinkNote
+	// HelperRefused gives the last time the helper port turned away a
+	// connection from a server's address (#1138); nil in tests.
+	HelperRefused func(context.Context, uuid.UUID) *fleet.Refusal
 	// TLSMode is how the dashboard is served (auto, internal or off), shown to admins.
 	TLSMode string
 	// Secure marks session cookies Secure (true whenever the dashboard is served over HTTPS).

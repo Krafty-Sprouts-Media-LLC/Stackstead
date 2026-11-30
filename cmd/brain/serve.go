@@ -174,12 +174,19 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			tunnels.Frame(id, stream, p)
 		}
 	}
-	// A helper whose connection ended took its terminals with it.
+	// A helper whose connection ended took its terminals and tunnels with
+	// it (#1138: tunnel places are freed now, not after the idle timer).
 	fd.OnGone = func(id uuid.UUID) {
 		if terms != nil {
 			terms.ServerGone(id)
 		}
+		if tunnels != nil {
+			tunnels.ServerGone(id)
+		}
 	}
+	// Helper connections the port turns away are said in the log and on
+	// their server's page (#1138).
+	helperRefusals := fleet.NewRefusals(logf, time.Now)
 	// Visitors' reach is checked right after a helper connects (issue 455).
 	var reacher *reach.Checker
 	fd.OnHello = func(id uuid.UUID) {
@@ -502,7 +509,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Imports: moves,
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
-		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, HelperLink: helperLink(hub), TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
+		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, HelperLink: helperLink(hub), HelperRefused: helperRefused(pool, helperRefusals), TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
 		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, HelperUpdates: rollout,
 		Updates: updates, Updater: updater, UpdateBackupSet: platform.Configured,
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
@@ -552,7 +559,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// may sit idle. A helper's WebSocket is not affected once open (the
 	// server clears its deadlines when it takes the connection over), and
 	// downloads have no write limit, as a slow server must still update.
-	helperLn = fleet.LimitListener(helperLn, fleet.HelperConnsTotal, fleet.HelperConnsPerAddr)
+	helperLn = fleet.LimitListener(helperLn, fleet.HelperConnsTotal, fleet.HelperConnsPerAddr, helperRefusals.Note)
 	helper := &http.Server{
 		Handler: helperMux, TLSConfig: helperTLS, ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute,
@@ -628,6 +635,21 @@ func helperLink(hub *fleet.Hub) func(uuid.UUID) *proto.LinkNote {
 	return func(id uuid.UUID) *proto.LinkNote {
 		if h, ok := hub.Hello(id); ok {
 			return h.Link
+		}
+		return nil
+	}
+}
+
+// helperRefused finds the last time the helper port turned away a
+// connection from a server's address, for its page (#1138).
+func helperRefused(pool *pgxpool.Pool, r *fleet.Refusals) func(context.Context, uuid.UUID) *fleet.Refusal {
+	return func(ctx context.Context, id uuid.UUID) *fleet.Refusal {
+		var ip *string
+		if err := pool.QueryRow(ctx, `select public_ip from servers where id = $1`, id).Scan(&ip); err != nil || ip == nil {
+			return nil
+		}
+		if x, ok := r.Recent(*ip); ok {
+			return &x
 		}
 		return nil
 	}

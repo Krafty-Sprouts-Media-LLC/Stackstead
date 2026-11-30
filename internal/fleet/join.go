@@ -11,10 +11,10 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
@@ -27,11 +27,75 @@ import (
 )
 
 // JoinAttempts failed joins are allowed from one address per JoinWindow
-// (#47); a successful join clears the address's count.
+// (#47); a successful join clears the address's count. Only failures count
+// (#1138): adding many servers from one network at once is not a failure.
+// JoinsAtOnce bounds the joins running at once from one address, so the
+// failure limit cannot be outrun by guesses sent together.
 const (
 	JoinAttempts = 10
 	JoinWindow   = 10 * time.Minute
+	JoinsAtOnce  = 32
 )
+
+// joinGate keeps the join limits per address: failures within JoinWindow
+// and joins running now. Both are checked and a place taken under one lock.
+type joinGate struct {
+	now     func() time.Time
+	mu      sync.Mutex
+	failed  map[string][]time.Time
+	running map[string]int
+}
+
+func newJoinGate(now func() time.Time) *joinGate {
+	return &joinGate{now: now, failed: map[string][]time.Time{}, running: map[string]int{}}
+}
+
+// Refusals for the join limits, in the message style.
+const (
+	joinsFailedMsg = "Too many joins failed from this address. Nothing was changed, and your join codes still work. Wait 10 minutes, then run the join command again."
+	joinsBusyMsg   = "Too many servers are joining from this address at the same moment. Nothing was changed, and your join codes still work. Wait a few seconds, then run the join command again."
+)
+
+// begin takes a place for a join from addr, or returns why it is refused.
+func (g *joinGate) begin(addr string) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	cut := g.now().Add(-JoinWindow)
+	kept := g.failed[addr][:0]
+	for _, t := range g.failed[addr] {
+		if t.After(cut) {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) == 0 {
+		delete(g.failed, addr)
+	} else {
+		g.failed[addr] = kept
+	}
+	switch {
+	case len(kept) >= JoinAttempts:
+		return joinsFailedMsg
+	case g.running[addr] >= JoinsAtOnce:
+		return joinsBusyMsg
+	}
+	g.running[addr]++
+	return ""
+}
+
+// end gives the place back. A failure counts against addr; a success
+// clears its failures.
+func (g *joinGate) end(addr string, failed bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.running[addr]--; g.running[addr] <= 0 {
+		delete(g.running, addr)
+	}
+	if failed {
+		g.failed[addr] = append(g.failed[addr], g.now())
+	} else {
+		delete(g.failed, addr)
+	}
+}
 
 // HelperCertTTL is how long a helper's certificate is valid.
 const HelperCertTTL = 90 * 24 * time.Hour
@@ -115,18 +179,23 @@ func JoinHandler(d Deps) http.Handler {
 	if now == nil {
 		now = time.Now
 	}
-	tries := auth.NewLimiter(JoinAttempts, JoinWindow, now)
+	gate := newJoinGate(now)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		addr := r.RemoteAddr
 		if host, _, err := net.SplitHostPort(addr); err == nil {
 			addr = host
 		}
-		if !tries.Attempt(addr) {
-			w.Header().Set("Retry-After", strconv.Itoa(int(JoinWindow.Seconds())))
-			writeErr(w, http.StatusTooManyRequests, "rate_limited",
-				"Too many joins failed from this address. Nothing was changed, and your join codes still work. Wait 10 minutes, then run the join command again.")
+		if why := gate.begin(addr); why != "" {
+			wait := int(JoinWindow.Seconds())
+			if why == joinsBusyMsg {
+				wait = 5
+			}
+			w.Header().Set("Retry-After", strconv.Itoa(wait))
+			writeErr(w, http.StatusTooManyRequests, "rate_limited", why)
 			return
 		}
+		failed := true // a request the helper got wrong counts; a fault here does not
+		defer func() { gate.end(addr, failed) }()
 		var req proto.JoinRequest
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
 			writeErr(w, 400, "invalid", "The helper sent a request the control server could not read.")
@@ -139,12 +208,13 @@ func JoinHandler(d Deps) http.Handler {
 		case errors.Is(err, errBadCSR):
 			writeErr(w, 422, "invalid", "The helper sent an invalid certificate request. Run the join command again.")
 		case err != nil:
+			failed = false
 			if d.Logf != nil {
 				d.Logf("helper join failed: %v", err)
 			}
 			writeErr(w, 500, "internal", "Something went wrong on the control server. It has been logged.")
 		default:
-			tries.Reset(addr)
+			failed = false
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(res)
 		}
