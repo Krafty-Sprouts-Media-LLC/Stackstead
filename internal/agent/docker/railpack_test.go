@@ -17,6 +17,17 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
+// toolsDir is where the test keeps Railpack. STACKSTEAD_TEST_TOOLS_DIR points
+// it at a folder that lasts between runs (a Docker volume, a CI cache), so the
+// test does not wait on GitHub every time; the helper checks the archive's
+// checksum either way. Otherwise it is a fresh folder.
+func toolsDir(t *testing.T) string {
+	if d := os.Getenv("STACKSTEAD_TEST_TOOLS_DIR"); d != "" {
+		return d
+	}
+	return t.TempDir()
+}
+
 func TestRailpack_NodeAppBuildsWithinLimits(t *testing.T) {
 	d, _, run := setup(t)
 	ctx := context.Background()
@@ -36,7 +47,7 @@ func TestRailpack_NodeAppBuildsWithinLimits(t *testing.T) {
 	const mib = int64(1) << 20
 	// Railpack in a folder of the test's own: the helper's /var/lib/stackstead
 	// is root's, and CI does not run as root.
-	b := &agent.Builder{Driver: d, Name: name, Volume: vol, Logf: t.Logf, WorkDir: t.TempDir(), Railpack: &agent.Railpack{Dir: t.TempDir()}}
+	b := &agent.Builder{Driver: d, Name: name, Volume: vol, Logf: t.Logf, WorkDir: t.TempDir(), Railpack: &agent.Railpack{Dir: toolsDir(t)}}
 	b.Set(&proto.BuildLimits{CPU: 1, MemoryBytes: 1536 * mib, CacheBytes: 2048 * mib, Slots: 1}, "test-01")
 	sctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()

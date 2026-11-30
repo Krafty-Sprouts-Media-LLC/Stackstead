@@ -17,6 +17,48 @@ import (
 type step struct {
 	env  []string
 	args []string
+	// fn, when set, runs instead of a command (for work that must behave the
+	// same on every platform, like clearing a folder).
+	fn func() error
+}
+
+// runStep runs one step: its function, or its command.
+func runStep(s step) error {
+	if s.fn != nil {
+		return s.fn()
+	}
+	return command(s).Run()
+}
+
+// cleanDashboard empties web/dist/assets and removes web/dist/index.html
+// before a dashboard build. Vite does not empty web/dist itself (it must keep
+// web/dist/.keep for the Go embed), so every build would otherwise add new
+// hashed files beside the old ones and the control server would embed them
+// all (#54).
+func cleanDashboard() error {
+	return cleanDist(filepath.Join("web", "dist"))
+}
+
+// cleanDist removes the built files of the dashboard from dist and keeps
+// everything else, .keep included.
+func cleanDist(dist string) error {
+	if err := os.RemoveAll(filepath.Join(dist, "assets")); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(dist, "index.html")); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// buildDashboard is the dashboard build: a clean web/dist, then npm ci and
+// the Vite build.
+func buildDashboard() []step {
+	return []step{
+		{fn: cleanDashboard},
+		cmd("npm", "--prefix", "web", "ci"),
+		cmd("npm", "--prefix", "web", "run", "build"),
+	}
 }
 
 func cmd(args ...string) step { return step{args: args} }
@@ -27,11 +69,7 @@ var targets = map[string]func() []step{
 	"lint": func() []step { return []step{cmd("golangci-lint", "run", "./...")} },
 	// build compiles the dashboard first: the brain binary embeds web/dist.
 	"build": func() []step {
-		return []step{
-			cmd("npm", "--prefix", "web", "ci"),
-			cmd("npm", "--prefix", "web", "run", "build"),
-			cmd("go", "build", "-o", "bin/", "./cmd/brain", "./cmd/agent"),
-		}
+		return append(buildDashboard(), cmd("go", "build", "-o", "bin/", "./cmd/brain", "./cmd/agent"))
 	},
 	"web-check": func() []step {
 		return []step{
@@ -52,13 +90,17 @@ var targets = map[string]func() []step{
 // testDocker runs the helper's Docker integration tests inside a Linux
 // container on the host network, so they can reach containers at their
 // addresses even on Docker Desktop. PKGS picks the packages (default: the
-// helper's). The Go module and build caches are kept in Docker volumes.
+// helper's). The Go module and build caches and the fetched Railpack are kept in Docker volumes.
 func testDocker() []step {
 	wd, _ := os.Getwd()
 	return []step{cmd("docker", "run", "--rm", "--network", "host",
 		"--pid", "host", "-v", "/var/run/docker.sock:/var/run/docker.sock",
 		"-v", wd+":/src", "-w", "/src",
 		"-v", "stackstead-gomod:/go/pkg/mod", "-v", "stackstead-gocache:/root/.cache/go-build",
+		// The Railpack archive is fetched from GitHub; keeping it here means a
+		// slow GitHub does not fail the test (#187). The product still checks
+		// its checksum every time.
+		"-v", "stackstead-tools:/tools", "-e", "STACKSTEAD_TEST_TOOLS_DIR=/tools",
 		"golang:1.27", "go", "test", "-p", "1", "-count=1", envOr("PKGS", "./internal/agent/..."))}
 }
 
@@ -219,7 +261,7 @@ func main() {
 		return
 	}
 	for _, s := range targets[os.Args[1]]() {
-		if err := command(s).Run(); err != nil {
+		if err := runStep(s); err != nil {
 			_, _ = fmt.Fprintf(os.Stderr, "task %s: %v\n", os.Args[1], err)
 			os.Exit(1)
 		}

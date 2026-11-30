@@ -17,8 +17,8 @@
 # Build output
 /bin/
 /dist/
-web/node_modules
-docs/site/node_modules
+# Every npm install folder, wherever it is (web, docs/site, docs/prototype/*).
+node_modules/
 docs/site/dist/
 docs/site/.astro/
 web/dist/*

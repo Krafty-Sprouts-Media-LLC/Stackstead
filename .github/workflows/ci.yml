@@ -140,15 +140,22 @@ jobs:
           - name: helper
             pkgs: ./internal/agent/...
             p: 1
+            # The helper job once hung for 49 minutes with no log (#972). It
+            # normally takes about 6, so a hang fails at 15 with a goroutine
+            # dump that names the stuck test.
+            timeout: 15m
           - name: api
             pkgs: ./internal/api/...
             p: 1
+            timeout: 30m
           - name: backups-deploys
             pkgs: ./internal/backups/... ./internal/deploys/...
             p: 2
+            timeout: 30m
           - name: rest
             pkgs: rest
             p: 4
+            timeout: 30m
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -169,13 +176,27 @@ jobs:
           restore-keys: |
             go-test-${{ matrix.shard.name }}-${{ hashFiles('go.sum') }}-
             go-test-${{ matrix.shard.name }}-
+      # The Railpack archive the helper's Docker test fetches from GitHub, kept
+      # between runs so a slow GitHub cannot fail the test (#187). The helper
+      # still checks its checksum.
+      - name: Railpack cache folder
+        if: matrix.shard.name == 'helper'
+        run: |
+          mkdir -p -m 755 "$RUNNER_TEMP/stackstead-tools"
+          echo "STACKSTEAD_TEST_TOOLS_DIR=$RUNNER_TEMP/stackstead-tools" >> "$GITHUB_ENV"
+      - uses: actions/cache@v6
+        if: matrix.shard.name == 'helper'
+        with:
+          path: ${{ runner.temp }}/stackstead-tools
+          key: railpack-tools-${{ hashFiles('internal/agent/railpack.go') }}
+          restore-keys: railpack-tools-
       - name: go test
         run: |
           pkgs="${{ matrix.shard.pkgs }}"
           if [ "$pkgs" = rest ]; then
             pkgs=$(go list ./... | grep -v -E '/internal/(agent|api|backups|deploys)(/|$)')
           fi
-          go test -race -p ${{ matrix.shard.p }} -timeout 30m $pkgs
+          go test -race -p ${{ matrix.shard.p }} -timeout ${{ matrix.shard.timeout }} $pkgs
   install-script:
     needs: changes
     if: needs.changes.outputs.install == 'true'
