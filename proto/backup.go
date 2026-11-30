@@ -136,6 +136,8 @@ type ExpiryCheck struct {
 	Rules  []string `json:"rules,omitempty"`  // names of the rules that would, for ExpiryRules
 	Prefix string   `json:"prefix,omitempty"` // the folder Stackstead writes to, such as stackstead/
 	Reason string   `json:"reason,omitempty"` // why the provider could not say, for ExpiryUnchecked
+	Hint   string   `json:"hint,omitempty"`   // where to look by hand, when the provider is known
+	Detail string   `json:"detail,omitempty"` // the provider's own error code and message, for the control server's log
 }
 
 // BackupSaved is how many PostgreSQL tables, Redis keys or volume files a

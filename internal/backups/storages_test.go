@@ -337,6 +337,11 @@ func TestExpiryNote(t *testing.T) {
 	if state != proto.ExpiryUnchecked || note != "Could not check expiry rules: check by hand that nothing deletes stackstead/." {
 		t.Fatalf("unchecked: %q %q", state, note)
 	}
+	// R2 says where to look in Cloudflare (#1036).
+	_, note = backups.ExpiryNote(&proto.ExpiryCheck{State: proto.ExpiryUnchecked, Reason: "why", Hint: "Check in Cloudflare: R2."})
+	if !strings.HasSuffix(note, "(why). Check in Cloudflare: R2.") {
+		t.Fatalf("hint: %q", note)
+	}
 	if state, note = backups.ExpiryNote(&proto.ExpiryCheck{State: proto.ExpiryNone}); state != proto.ExpiryNone || note != "" {
 		t.Fatalf("none: %q %q", state, note)
 	}

@@ -119,3 +119,34 @@ func TestCheck_AnAddressThatCannotBeRead(t *testing.T) {
 		t.Fatalf("Check = %+v", got)
 	}
 }
+
+// Providers answer in their own way (#1036): whatever the code, a question
+// that was not answered stays "unchecked" and says what the provider said.
+func TestCheck_UnknownAnswersStayUnchecked(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		say    string
+	}{
+		{"an unknown code", 400, errorXML("InvalidRequest"), "InvalidRequest"},
+		{"a token that is not accepted", 401, errorXML("Unauthorized"), "Unauthorized"},
+		{"R2 refusing a key that may only read and write objects", 403, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>`, "not allowed to read"},
+		{"a server error with no body", 500, "", "HTTP 500"},
+		{"an answer that is not XML", 200, "<html>hello</html>", "answered"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := bucketrules.Check(context.Background(), fakeS3(t, c.status, c.body))
+			if got.State != proto.ExpiryUnchecked {
+				t.Fatalf("Check = %+v, want unchecked", got)
+			}
+			if !strings.Contains(got.Reason, c.say) {
+				t.Fatalf("reason %q does not say %q", got.Reason, c.say)
+			}
+			if got.Detail == "" {
+				t.Fatal("the provider's own answer was dropped; the control server has nothing to log")
+			}
+		})
+	}
+}

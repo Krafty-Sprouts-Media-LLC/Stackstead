@@ -31,10 +31,7 @@ func Check(ctx context.Context, repo proto.Repo) *proto.ExpiryCheck {
 	if !ok {
 		return unchecked("the storage address could not be read")
 	}
-	region := repo.Region
-	if region == "" {
-		region = "us-east-1"
-	}
+	region := regionFor(host, repo.Region)
 	c, err := minio.New(host, &minio.Options{
 		Creds: credentials.NewStaticV4(repo.AccessKeyID, repo.SecretKey, ""), Secure: secure, Region: region,
 	})
@@ -49,12 +46,14 @@ func Check(ctx context.Context, repo proto.Repo) *proto.ExpiryCheck {
 			case "NoSuchLifecycleConfiguration":
 				return &proto.ExpiryCheck{State: proto.ExpiryNone}
 			case "NotImplemented", "MethodNotAllowed", "XNotImplemented", "UnsupportedOperation":
-				return unchecked("this storage does not offer a way to read its expiry rules")
+				return uncheckedWith(host, "this storage does not offer a way to read its expiry rules", detailOf(err))
 			case "AccessDenied":
-				return unchecked("the key is not allowed to read the bucket's expiry rules")
+				return uncheckedWith(host, "the key is not allowed to read the bucket's expiry rules", detailOf(err))
 			}
 		}
-		return unchecked("the storage did not answer the question about expiry rules")
+		// Any other answer stays "unchecked", never "fine": providers differ in
+		// the code they return, so the code and message are kept for the log.
+		return uncheckedWith(host, "the storage answered the question about expiry rules with an error: "+detailOf(err), detailOf(err))
 	}
 	res := Judge(cfg, prefixes...)
 	// Said as the folder Stackstead keeps everything in, not one workspace's.
@@ -62,6 +61,58 @@ func Check(ctx context.Context, repo proto.Repo) *proto.ExpiryCheck {
 		res.Prefix = path.Dir(strings.TrimSuffix(res.Prefix, "/")) + "/"
 	}
 	return res
+}
+
+// r2Hint tells where to look when the check cannot read a Cloudflare R2
+// bucket's rules: R2 has no other way to see them than its own dashboard.
+const r2Hint = "Check in Cloudflare: R2, the bucket, Settings, Object lifecycle rules. Nothing there may delete or move objects under stackstead/. The default rule that aborts unfinished uploads is fine."
+
+// isR2 reports a Cloudflare R2 endpoint.
+func isR2(host string) bool {
+	return strings.HasSuffix(strings.ToLower(strings.TrimSuffix(host, ".")), ".r2.cloudflarestorage.com") ||
+		strings.Contains(strings.ToLower(host), ".r2.cloudflarestorage.com:")
+}
+
+// regionFor is the region to sign with: the one set on the storage, else
+// "auto" for R2 (which has no regions) and us-east-1 for the rest.
+func regionFor(host, region string) string {
+	switch {
+	case region != "":
+		return region
+	case isR2(host):
+		return "auto"
+	}
+	return "us-east-1"
+}
+
+// detailOf is the provider's own error code and message, for people to read
+// and for the control server's log. Cut short so a page of HTML stays small.
+func detailOf(err error) string {
+	var er minio.ErrorResponse
+	d := err.Error()
+	if errors.As(err, &er) {
+		d = er.Code
+		if er.Message != "" {
+			d += ": " + er.Message
+		}
+		if er.StatusCode != 0 {
+			d += " (HTTP " + strconv.Itoa(er.StatusCode) + ")"
+		}
+	}
+	if r := []rune(d); len(r) > 200 {
+		d = string(r[:200]) + "…"
+	}
+	return d
+}
+
+// uncheckedWith is unchecked plus, for R2, where to look in Cloudflare.
+func uncheckedWith(host, why, detail string) *proto.ExpiryCheck {
+	e := unchecked(why)
+	e.Detail = detail
+	if isR2(host) {
+		e.Hint = r2Hint
+	}
+	return e
 }
 
 func unchecked(why string) *proto.ExpiryCheck {
