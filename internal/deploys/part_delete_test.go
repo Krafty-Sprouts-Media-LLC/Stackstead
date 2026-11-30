@@ -46,3 +46,25 @@ func TestPartThatKeepsDataIsNotDeletedAlone(t *testing.T) {
 
 	f.must(t, admin, "service.delete", map[string]any{"serviceId": f.web})
 }
+
+// #1030 review: a part whose volumes were removed but whose data has restore
+// points still goes only with its app.
+func TestPartWithRestorePointsIsNotDeletedAlone(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	admin := dev
+	admin.Role = tenancy.RoleAdmin
+	var storage uuid.UUID
+	if err := f.pool.QueryRow(ctx, `insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed)
+		values ($1, $2, 'r2', 'r2.example.com', 'b', 'k', '\x00') returning id`, uuid.New(), f.ws).Scan(&storage); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, part, status, queued_at)
+		values ($1, $2, $3, $4, 'volumes', 'succeeded', now())`, uuid.New(), f.ws, f.web, storage); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.call(admin, "service.delete", map[string]any{"serviceId": f.web})
+	if err == nil || !strings.Contains(err.Error(), "with its app") {
+		t.Fatalf("deleting a part with restore points alone = %v, want it refused", err)
+	}
+}

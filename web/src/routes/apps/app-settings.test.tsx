@@ -331,8 +331,15 @@ describe("an app's Settings with the part picker", () => {
 		const code = await screen.findByRole('region', { name: 'Code & build' })
 		expect(within(code).getByText('acme/telema')).toBeInTheDocument()
 		cleanup()
-		// The same build: the app's Code & build is its only home.
-		api([web, worker, db], { [`GET ${W}/services/v3`]: { body: full(worker) } })
+		// The same build (waiting for checks, the default, and another GitHub installation change nothing): the app's Code & build is its only home.
+		api([web, worker, db], {
+			[`GET ${W}/services/v3`]: {
+				body: {
+					...full(worker),
+					source: { active: 'git', git: { fullName: 'acme/telema', waitForChecks: true, installationId: 9 } },
+				},
+			},
+		})
 		renderAt('/w1/apps/telema/settings?part=Worker')
 		const nav = await screen.findByRole('navigation', { name: 'Sections' })
 		expect(

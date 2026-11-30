@@ -174,12 +174,18 @@ export function ownBuild(s: Service, build: Service | undefined): boolean {
 
 /** A Git source's build settings in one comparable string; empty and missing are the same. */
 function sameGit(g: GitSource): string {
-	const keys = Object.keys(g).sort() as (keyof GitSource)[]
+	// The name and the GitHub installation follow the repository (a rename or a
+	// reinstall updates only the part saved), and waiting for checks is the
+	// default unless it is off: none of them makes another build.
+	const skip = new Set<keyof GitSource>(['fullName', 'installationId'])
+	const keys = (Object.keys(g) as (keyof GitSource)[]).filter((k) => !skip.has(k)).sort()
 	return JSON.stringify(
 		keys.flatMap((k): [string, unknown][] => {
 			const v = g[k]
 			if (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0)) return []
-			if (typeof v === 'object' && !Array.isArray(v)) {
+			if (k === 'waitForChecks' && v === true) return []
+			if (Array.isArray(v)) return [[k, [...v].sort()]]
+			if (typeof v === 'object') {
 				const e = Object.entries(v).sort(([x], [y]) => x.localeCompare(y))
 				return e.length ? [[k, e]] : []
 			}
@@ -935,7 +941,7 @@ export function AppSettingsPane({
 			label: `Delete ${s.name}`,
 			type: 'info',
 			text: 'Only with the app',
-			tip: 'A part that keeps data goes only when its app is deleted, so its backups stay listed and can be restored.',
+			tip: 'A part that keeps data goes only with its app: deleting it alone would remove its backups from Stackstead.',
 		}
 		const danger = group(
 			'danger',
