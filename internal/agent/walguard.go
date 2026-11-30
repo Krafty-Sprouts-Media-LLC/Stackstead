@@ -66,6 +66,9 @@ type walSend struct {
 	// when it was unlisted (#1002).
 	Place      string    `json:"place,omitempty"`
 	UnlistedAt time.Time `json:"unlistedAt,omitzero"`
+	// GoneAt is when its spool folder was first found missing: a key with no
+	// folder, no drop and no listing for a week is forgotten (#1024).
+	GoneAt time.Time `json:"goneAt,omitzero"`
 
 	pg   PGArchive
 	pgAt time.Time
@@ -208,23 +211,48 @@ func (r *Reconciler) WALStates() []proto.WALState {
 		r.sends = r.loadGuard()
 	}
 	var gone []string
+	changed := false
 	for k, w := range r.sends {
-		if _, ok := spools[k]; !ok && !w.DroppedAt.IsZero() && w.DroppedPrefix != "-" && now.Sub(w.DroppedAt) < 7*24*time.Hour {
+		if _, ok := spools[k]; ok {
+			if !w.GoneAt.IsZero() {
+				w.GoneAt, changed = time.Time{}, true
+			}
+			continue
+		}
+		if !w.DroppedAt.IsZero() && now.Sub(w.DroppedAt) < guardKeepFor {
 			gone = append(gone, k)
 		}
+		// No folder, no recent drop, no listing for a week: forgotten, so
+		// the record does not grow with every timeline ever listed (#1024).
+		if w.GoneAt.IsZero() {
+			w.GoneAt, changed = now, true
+		} else if now.Sub(w.GoneAt) >= guardKeepFor && (w.DroppedAt.IsZero() || now.Sub(w.DroppedAt) >= guardKeepFor) &&
+			(w.UnlistedAt.IsZero() || now.Sub(w.UnlistedAt) >= guardKeepFor) {
+			delete(r.sends, k)
+			changed = true
+		}
+	}
+	if changed {
+		r.saveGuardLocked()
 	}
 	slices.Sort(gone)
 	for _, k := range gone {
 		w := r.sends[k]
 		id, tl, _ := strings.Cut(k, string(filepath.Separator))
-		// Said under its own place (never none: that would land on the open
-		// generation); an unknown place matches no generation, so nothing ends.
+		// Said under its own place, never none (that would land on the open
+		// generation). A drop made with no place is said as "-" with its
+		// timeline: the control server puts it on that timeline's generation
+		// and keeps no counts from it (#1024).
 		out = append(out, proto.WALState{ServiceID: id, Timeline: tl, Prefix: w.DroppedPrefix,
 			DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix})
 	}
 	r.spoolMu.Unlock()
 	return out
 }
+
+// guardKeepFor is how long a gone timeline's drop is said, and how long the
+// guard's record keeps a timeline with no folder.
+const guardKeepFor = 7 * 24 * time.Hour
 
 // GuardSpools keeps each database up when its changes cannot be sent: past
 // the limits, its spooled files are removed unsent.
@@ -377,7 +405,7 @@ func (r *Reconciler) loadGuard() map[string]*walSend {
 	if json.Unmarshal(b, &kept) == nil {
 		for k, w := range kept {
 			if w != nil && (!w.DroppedAt.IsZero() || w.Place != "" || !w.UnlistedAt.IsZero()) {
-				out[k] = &walSend{DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix, Place: w.Place, UnlistedAt: w.UnlistedAt}
+				out[k] = &walSend{DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix, Place: w.Place, UnlistedAt: w.UnlistedAt, GoneAt: w.GoneAt}
 			}
 		}
 	}
@@ -392,7 +420,7 @@ func (r *Reconciler) saveGuardLocked() {
 	kept := map[string]*walSend{}
 	for k, w := range r.sends {
 		if !w.DroppedAt.IsZero() || w.Place != "" || !w.UnlistedAt.IsZero() {
-			kept[k] = &walSend{DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix, Place: w.Place, UnlistedAt: w.UnlistedAt}
+			kept[k] = &walSend{DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix, Place: w.Place, UnlistedAt: w.UnlistedAt, GoneAt: w.GoneAt}
 		}
 	}
 	b, _ := json.Marshal(kept)

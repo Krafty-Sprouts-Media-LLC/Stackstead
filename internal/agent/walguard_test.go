@@ -9,6 +9,7 @@ package agent_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -407,5 +408,91 @@ func TestOldTimelineRelistedGetsItsGraceAgain(t *testing.T) {
 	}
 	if _, err := os.Stat(f); err != nil {
 		t.Fatal("a relisted timeline's changes were dropped at once when unlisted again, with no grace")
+	}
+}
+
+// writeGuard puts a disk guard record in the state folder, as an earlier
+// helper left it: spool key (database/timeline) to what was kept.
+func writeGuard(t *testing.T, state string, kept map[string]map[string]any) {
+	t.Helper()
+	out := map[string]map[string]any{}
+	for k, v := range kept {
+		id, tl, _ := strings.Cut(k, "/")
+		out[filepath.Join(id, tl)] = v
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state, "walguard.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// restarted is a new helper on the same state and spool folders.
+func restarted(t *testing.T, r *agent.Reconciler, state string, desired proto.Desired, now time.Time) *agent.Reconciler {
+	t.Helper()
+	w2 := &startWatch{fakeDocker: newFakeDocker(), found: map[string]bool{}, dir: func(id string) string { return filepath.Join(r.WALSpoolRoot, id, "0a1") }}
+	r2, _ := newArchiver(t, w2, state, r.WALSpoolRoot)
+	r2.Now = func() time.Time { return now }
+	r2.WALDiskUsed = func() (float64, error) { return 0.1, nil }
+	desired.Revision++
+	if err := r2.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	return r2
+}
+
+// #1024: a drop made with no place ("-") whose timeline is no longer spooled
+// is still said for a week, with its timeline, so the control server can put
+// it on that timeline's generation. Its place stays "-", so the control
+// server keeps no counts from it.
+func TestGoneDashDropSaidWithItsTimeline(t *testing.T) {
+	r, _, _, state, desired, _, _ := guardWorld(t)
+	writeGuard(t, state, map[string]map[string]any{
+		"db1/0a0": {"droppedAt": guardNow.Add(-time.Hour), "dropped": 3, "droppedPrefix": "-"},
+	})
+	r2 := restarted(t, r, state, desired, guardNow)
+	for _, st := range r2.WALStates() {
+		if st.Timeline == "0a0" {
+			if st.DroppedPrefix != "-" || st.Prefix != "-" || st.Dropped != 3 || !st.DroppedAt.Equal(guardNow.Add(-time.Hour)) {
+				t.Fatalf("the gone timeline's drop is said as %+v", st)
+			}
+			return
+		}
+	}
+	t.Fatalf("a drop with no place, of a timeline no longer spooled, was not said: %+v", r2.WALStates())
+}
+
+// #1024: the guard's record forgets a timeline with no folder, no drop and
+// no listing for a week; one with a recent drop is kept.
+func TestGuardRecordForgetsGoneTimelines(t *testing.T) {
+	r, _, _, state, desired, _, _ := guardWorld(t)
+	week := 7 * 24 * time.Hour
+	writeGuard(t, state, map[string]map[string]any{
+		"db1/0z9": {"place": "stackstead/wal/db1/0z9", "unlistedAt": guardNow.Add(-10 * 24 * time.Hour)},
+		"db1/0z8": {"place": "stackstead/wal/db1/0z8", "unlistedAt": guardNow.Add(-10 * 24 * time.Hour),
+			"droppedAt": guardNow.Add(week - time.Hour), "dropped": 2, "droppedPrefix": "stackstead/wal/db1/0z8"},
+	})
+	r2 := restarted(t, r, state, desired, guardNow)
+	_ = r2.WALStates()
+	r2.Now = func() time.Time { return guardNow.Add(week + time.Hour) }
+	_ = r2.WALStates()
+	b, err := os.ReadFile(filepath.Join(state, "walguard.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept map[string]json.RawMessage
+	if err := json.Unmarshal(b, &kept); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := kept[filepath.Join("db1", "0z9")]; ok {
+		t.Fatalf("a timeline gone for a week is still kept: %s", b)
+	}
+	if _, ok := kept[filepath.Join("db1", "0z8")]; !ok {
+		t.Fatalf("a timeline with a drop from an hour ago was forgotten: %s", b)
+	}
+	if _, ok := kept[filepath.Join("db1", "0a1")]; !ok {
+		t.Fatalf("the listed timeline was forgotten: %s", b)
 	}
 }

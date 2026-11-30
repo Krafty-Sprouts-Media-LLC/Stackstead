@@ -296,13 +296,16 @@ func (d *Deps) dropped(ctx context.Context, server, ws, svc uuid.UUID, name stri
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	// The generation they were missing from: by its place alone (the
-	// helper's clock is never compared with ours), else, when the helper
-	// had no place yet ("-"), the open one.
+	// helper's clock is never compared with ours). When the helper had no
+	// place yet ("-"): the newest of the timeline it was on, the open one
+	// first; a helper that says no timeline gets the open one, as before.
+	// So a drop on a timeline that has since ended never ends the new
+	// timeline's generation (#1024).
 	g, err := scanGen(tx.QueryRow(ctx, `select `+genCols+` from pitr_generations
 		where workspace_id = $1 and service_id = $2 and dropped_at is null
-			and (prefix = $3 or ($3 = '-' and ended_at is null))
+			and (prefix = $3 or ($3 = '-' and (case when $5 = '' then ended_at is null else timeline = $5 end)))
 			and not exists (select 1 from pitr_generations o where o.service_id = $2 and o.dropped_at = $4)
-		order by started_at desc limit 1 for update`, ws, svc, st.DroppedPrefix, st.DroppedAt))
+		order by ended_at is null desc, started_at desc limit 1 for update`, ws, svc, st.DroppedPrefix, st.DroppedAt, st.Timeline))
 	if errors.Is(err, pgx.ErrNoRows) {
 		var done bool
 		_ = tx.QueryRow(ctx, `select exists (select 1 from pitr_generations where service_id = $1 and dropped_at = $2)`, svc, st.DroppedAt).Scan(&done)
@@ -320,12 +323,34 @@ func (d *Deps) dropped(ctx context.Context, server, ws, svc uuid.UUID, name stri
 	var to *time.Time
 	_ = tx.QueryRow(ctx, `select last_sent_at from pitr_generations where id = $1`, g.ID).Scan(&to)
 	words := GuardWords(name, st.DroppedAt, to)
-	if g.EndedAt == nil {
-		if _, err := tx.Exec(ctx, `update pitr_generations set ended_at = $2, end_reason = 'disk' where id = $1`, g.ID, st.DroppedAt); err != nil {
+	open := &g
+	if g.EndedAt != nil {
+		open = nil
+		// The place named was already ended, not by a drop (a storage change,
+		// say), while another generation of the same timeline is open: a
+		// helper back from a restart named the place it last knew, and the
+		// changes it dropped were missing from the open one too (#1024).
+		if g.EndReason != GenEndDisk && st.DroppedPrefix != "-" && st.Timeline != "" && st.Timeline == g.Timeline {
+			o, err := scanGen(tx.QueryRow(ctx, `select `+genCols+` from pitr_generations
+				where workspace_id = $1 and service_id = $2 and timeline = $3 and ended_at is null and dropped_at is null
+				order by started_at desc limit 1 for update`, ws, svc, g.Timeline))
+			switch {
+			case err == nil:
+				if _, err := tx.Exec(ctx, `update pitr_generations set dropped_at = $2 where id = $1`, o.ID, st.DroppedAt); err != nil {
+					return err
+				}
+				open = &o
+			case !errors.Is(err, pgx.ErrNoRows):
+				return err
+			}
+		}
+	}
+	if open != nil {
+		if _, err := tx.Exec(ctx, `update pitr_generations set ended_at = $2, end_reason = 'disk' where id = $1`, open.ID, st.DroppedAt); err != nil {
 			return err
 		}
 		p := pitrDatabase{s: services.Service{ID: svc, WorkspaceID: ws, Name: name}, server: &server}
-		if _, err := startGeneration(ctx, tx, p, g.StorageID, g.Timeline, GenStartDisk, d.now()); err != nil {
+		if _, err := startGeneration(ctx, tx, p, open.StorageID, open.Timeline, GenStartDisk, d.now()); err != nil {
 			return err
 		}
 	}
