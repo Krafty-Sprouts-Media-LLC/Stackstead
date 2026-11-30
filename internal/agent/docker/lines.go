@@ -36,7 +36,8 @@ func readLines(src io.Reader, stream, container string, fn func(proto.LogLine) b
 		if err != nil && total == 0 {
 			return
 		}
-		if total > 0 && part[len(part)-1] == '\n' {
+		// part can be empty after a full buffer (#1135).
+		if len(part) > 0 && part[len(part)-1] == '\n' {
 			total--
 		}
 		cut := total > keep

@@ -44,3 +44,19 @@ func TestReadLines_MarksALineCutJustOverTheLimit(t *testing.T) {
 		t.Fatalf("got %d lines", len(got))
 	}
 }
+
+// #1135: output that ends with a line of exactly the reader's size and no
+// newline used to index an empty part and panic the whole helper.
+func TestReadLines_LastLineFillsTheBufferExactly(t *testing.T) {
+	for _, n := range []int{64 << 10, 128 << 10} {
+		var got []proto.LogLine
+		in := strings.Repeat("word ", n/5) + strings.Repeat("x", n%5)
+		readLines(strings.NewReader(in), "stdout", "c1", func(l proto.LogLine) bool {
+			got = append(got, l)
+			return true
+		})
+		if len(got) != 1 || !strings.HasPrefix(got[0].Text, "word word") {
+			t.Fatalf("%d bytes: lines = %d", n, len(got))
+		}
+	}
+}
