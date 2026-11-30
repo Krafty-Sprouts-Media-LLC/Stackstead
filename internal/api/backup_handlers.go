@@ -57,7 +57,7 @@ func (s *server) backupsOnDelete(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, errNotFound, s.Logf)
 		return
 	}
-	out, err := backups.BackupsOnDelete(r.Context(), s.Pool, workspaceFrom(r), actorFrom(r), id, s.Now())
+	out, err := backups.KeptOnDelete(r.Context(), s.Pool, workspaceFrom(r), actorFrom(r), id, s.Now())
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return

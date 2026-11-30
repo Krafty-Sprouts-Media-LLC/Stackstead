@@ -309,8 +309,8 @@ type OnDelete struct {
 	Storages  []string      `json:"storages"`
 }
 
-// BackupsOnDelete says what deleting the app project would keep, at now.
-func BackupsOnDelete(ctx context.Context, q db.Querier, ws uuid.UUID, a actions.Actor, project uuid.UUID, now time.Time) (OnDelete, error) {
+// KeptOnDelete says what deleting the app project would keep, at now.
+func KeptOnDelete(ctx context.Context, q db.Querier, ws uuid.UUID, a actions.Actor, project uuid.UUID, now time.Time) (OnDelete, error) {
 	p, err := projects.Get(ctx, q, a, ws, project)
 	if err != nil {
 		return OnDelete{}, err
