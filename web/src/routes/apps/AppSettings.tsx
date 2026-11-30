@@ -42,6 +42,7 @@ import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import {
 	type Environment,
+	type GitSource,
 	type HealthKind,
 	type Project,
 	type Service,
@@ -159,21 +160,31 @@ export function buildPartOf(all: Service[]): Service | undefined {
 
 /**
  * Whether part s has a build of its own, apart from the app's: built from Git
- * with another repository, Dockerfile, stage, folder or builder than the build
- * part, or in another deploy group. Its Code & build and Deploy behaviour are
- * then on its own settings, never hidden behind the app's (#1028 review).
+ * with any build setting other than the build part's (repository, Dockerfile,
+ * stage, folder, builder, watched paths, build arguments), or in another
+ * deploy group. Its Code & build and Deploy behaviour are then on its own
+ * settings, never hidden behind the app's. The app's Code & build saves to the
+ * build part, so a part that then differs shows its own (#1028 review).
  */
 export function ownBuild(s: Service, build: Service | undefined): boolean {
 	if (!build || s.id === build.id || partKindOf(s) !== 'code' || s.source?.active !== 'git') return false
 	if (build.source?.active !== 'git' || s.groupId !== build.groupId) return true
-	const a = s.source.git
-	const b = build.source.git
-	return (
-		a.repoId !== b.repoId ||
-		(a.dockerfile ?? '') !== (b.dockerfile ?? '') ||
-		(a.target ?? '') !== (b.target ?? '') ||
-		(a.context ?? '') !== (b.context ?? '') ||
-		(a.builder ?? '') !== (b.builder ?? '')
+	return sameGit(s.source.git) !== sameGit(build.source.git)
+}
+
+/** A Git source's build settings in one comparable string; empty and missing are the same. */
+function sameGit(g: GitSource): string {
+	const keys = Object.keys(g).sort() as (keyof GitSource)[]
+	return JSON.stringify(
+		keys.flatMap((k): [string, unknown][] => {
+			const v = g[k]
+			if (v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0)) return []
+			if (typeof v === 'object' && !Array.isArray(v)) {
+				const e = Object.entries(v).sort(([x], [y]) => x.localeCompare(y))
+				return e.length ? [[k, e]] : []
+			}
+			return [[k, v]]
+		}),
 	)
 }
 
@@ -930,7 +941,11 @@ export function AppSettingsPane({
 			'danger',
 			'Danger zone',
 			TriangleAlertIcon,
-			[kind === 'code' ? deletePartLine(s) : keepsData],
+			[
+				kind === 'code' && !s.settings.volumes?.length && !s.liveSettings?.volumes?.length
+					? deletePartLine(s)
+					: keepsData,
+			],
 			{
 				danger: true,
 			},
