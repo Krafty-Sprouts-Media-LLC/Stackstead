@@ -187,8 +187,11 @@ func TestCreateReviewFixes(t *testing.T) {
 		Services    map[string]string `json:"services"`
 	}
 	_ = json.Unmarshal(raw, &o)
-	if len(o.DatabaseIDs) != 1 || o.Services["web"] == "" {
-		t.Fatalf("output %s", raw)
+	// The database web reaches is started by the app's first deploy, which
+	// takes it along; started alone as well, the app's deploy was refused as
+	// overlapping (owner's test of Telema, 2026-11-30).
+	if len(o.DatabaseIDs) != 0 || o.Services["web"] == "" || o.Services["db"] == "" {
+		t.Fatalf("a linked database is still started on its own: output %s", raw)
 	}
 	var expand bool
 	_ = w.pool.QueryRow(ctx, `select coalesce(next ->> 'expand', 'false') = 'true' from variables where name = 'POSTGRES_URL'`).Scan(&expand)
@@ -237,5 +240,28 @@ func TestRequiredVariablesAreMarked(t *testing.T) {
 	}
 	if v["NICE"].Required {
 		t.Errorf("NICE has a default and must not be required")
+	}
+}
+
+// A database no part reaches is not taken along by the app's deploy, so it
+// is still started on its own (owner's test of Telema, 2026-11-30).
+func TestUnlinkedDatabaseStartedAlone(t *testing.T) {
+	r := repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    depends_on: [db]\n  db:\n    image: postgres:18\n  cache:\n    image: redis:8\n",
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+	})
+	w := newCWorld(t, r)
+	out, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(out)
+	var o struct {
+		DatabaseIDs []string          `json:"databaseIds"`
+		Services    map[string]string `json:"services"`
+	}
+	_ = json.Unmarshal(raw, &o)
+	if len(o.DatabaseIDs) != 1 || o.DatabaseIDs[0] != o.Services["cache"] {
+		t.Fatalf("want only the database web does not reach (cache) started alone: %s", raw)
 	}
 }

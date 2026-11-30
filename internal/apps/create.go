@@ -310,6 +310,7 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	}
 	// Apps reach the databases Stackstead runs through links, which fill in
 	// DATABASE_URL and REDIS_URL.
+	linked := map[uuid.UUID]bool{}
 	for _, x := range p.Parts {
 		if x.Kind != KindBuild && x.Kind != KindImage {
 			continue
@@ -322,9 +323,15 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2) on conflict do nothing`, ids[y.Name], ids[x.Name]); err != nil {
 					return actions.Result{}, err
 				}
+				linked[ids[y.Name]] = true
 			}
 		}
 	}
+	// A linked database is started by the app's first deploy, which takes a
+	// new linked database along (#977). Started on its own as well, the two
+	// deploys overlapped and the app's was refused ("A deploy of postgres is
+	// already running"). Only a database no part reaches is started alone.
+	dbIDs = slices.DeleteFunc(dbIDs, func(id uuid.UUID) bool { return linked[id] })
 	if err := setVars(ctx, tx, box, c.WorkspaceID, envID, p, in.Values, ids); err != nil {
 		return actions.Result{}, err
 	}
