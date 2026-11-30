@@ -23,6 +23,7 @@ type echoHelper struct {
 	t      *fleet.Tunnels
 	opened []proto.TunnelOpen
 	closed []proto.TunnelClose
+	acks   []proto.TunnelAck
 }
 
 func (h *echoHelper) Send(_ context.Context, _ uuid.UUID, typ string, body any) error {
@@ -33,6 +34,8 @@ func (h *echoHelper) Send(_ context.Context, _ uuid.UUID, typ string, body any) 
 		h.opened = append(h.opened, body.(proto.TunnelOpen))
 	case proto.TypeTunnelClose:
 		h.closed = append(h.closed, body.(proto.TunnelClose))
+	case proto.TypeTunnelAck:
+		h.acks = append(h.acks, body.(proto.TunnelAck))
 	}
 	return nil
 }

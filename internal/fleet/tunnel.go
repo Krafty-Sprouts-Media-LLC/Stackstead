@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -51,7 +52,11 @@ type Stream struct {
 	id     uint32
 	server uuid.UUID
 	owner  string
-	in     chan []byte
+	in     *proto.Queue  // bytes from the database, never waited on by the hub (#100)
+	send   *proto.Window // computer -> database credit, kept once the helper acknowledges (#100)
+	flow   atomic.Bool   // the helper keeps to the window
+	full   atomic.Bool   // the queue overflowed; the stream is ending
+	read   int           // bytes the computer took since the last acknowledgement
 	done   chan struct{}
 	once   sync.Once
 	mu     sync.Mutex
@@ -68,10 +73,10 @@ func (t *Tunnels) Open(ctx context.Context, server uuid.UUID, serviceID string, 
 	t.mu.Lock()
 	t.next++
 	id := t.next
-	s := &Stream{t: t, id: id, server: server, owner: owner, in: make(chan []byte, 64), done: make(chan struct{}), used: make(chan struct{}, 1)}
+	s := &Stream{t: t, id: id, server: server, owner: owner, in: proto.NewQueue(proto.TunnelQueueMax), send: proto.NewWindow(proto.TunnelWindow), done: make(chan struct{}), used: make(chan struct{}, 1)}
 	t.streams[id] = s
 	t.mu.Unlock()
-	if err := t.hub.Send(ctx, server, proto.TypeTunnelOpen, proto.TunnelOpen{StreamID: id, ServiceID: serviceID, Port: port}); err != nil {
+	if err := t.hub.Send(ctx, server, proto.TypeTunnelOpen, proto.TunnelOpen{StreamID: id, ServiceID: serviceID, Port: port, Window: proto.TunnelWindow}); err != nil {
 		s.end("the server is not connected", false)
 		return nil, err
 	}
@@ -92,7 +97,9 @@ func (t *Tunnels) Count(owner string) int {
 	return n
 }
 
-// Frame takes bytes a helper sent for a stream (from the Hub's OnFrame).
+// Frame takes bytes a helper sent for a stream (from the Hub's OnFrame). It
+// runs on the hub's read loop for that server, so it never waits (#100): a
+// helper keeps to the window, and one that does not ends its stream.
 func (t *Tunnels) Frame(server uuid.UUID, id uint32, p []byte) {
 	t.mu.Lock()
 	s := t.streams[id]
@@ -101,14 +108,25 @@ func (t *Tunnels) Frame(server uuid.UUID, id uint32, p []byte) {
 		return // not a stream of this server
 	}
 	s.touch()
-	select {
-	case s.in <- p:
-	case <-s.done:
+	if !s.in.Put(p) && s.full.CompareAndSwap(false, true) {
+		// end tells the helper, which is a send: not on the read loop.
+		go s.end("the computer is not reading fast enough", true)
 	}
 }
 
 // Handle takes tunnel messages from helpers (a stream they ended).
 func (t *Tunnels) Handle(_ context.Context, server uuid.UUID, env proto.Envelope) {
+	if env.Type == proto.TypeTunnelAck {
+		var a proto.TunnelAck
+		if json.Unmarshal(env.Body, &a) != nil {
+			return
+		}
+		if s := t.stream(server, a.StreamID); s != nil {
+			s.flow.Store(true)
+			s.send.Give(a.Bytes)
+		}
+		return
+	}
 	if env.Type != proto.TypeTunnelClose {
 		return
 	}
@@ -175,19 +193,38 @@ func (s *Stream) Send(ctx context.Context, p []byte) error {
 	default:
 	}
 	s.touch()
+	if s.flow.Load() {
+		if err := s.send.Wait(ctx, s.done); err != nil {
+			if errors.Is(err, proto.ErrStreamDone) {
+				return ErrClosed
+			}
+			return err
+		}
+	}
+	// Counted from the start, so credit is right once the helper says it
+	// keeps to the window.
+	s.send.Add(proto.FrameCost(len(p)))
 	return s.t.hub.SendFrame(ctx, s.server, s.id, p)
 }
 
-// Recv waits for bytes from the database.
+// Recv waits for bytes from the database, and gives the helper credit back
+// as the computer takes them. Bytes that arrived before the tunnel ended are
+// still handed out. One reader at a time.
 func (s *Stream) Recv(ctx context.Context) ([]byte, error) {
-	select {
-	case p := <-s.in:
-		return p, nil
-	case <-s.done:
+	p, err := s.in.Get(ctx, s.done)
+	if errors.Is(err, proto.ErrStreamDone) {
 		return nil, ErrClosed
-	case <-ctx.Done():
-		return nil, ctx.Err()
 	}
+	if err != nil {
+		return nil, err
+	}
+	s.read += proto.FrameCost(len(p))
+	if s.read >= proto.TunnelAckEvery && s.flow.Load() {
+		n := s.read
+		s.read = 0
+		_ = s.t.hub.Send(ctx, s.server, proto.TypeTunnelAck, proto.TunnelAck{StreamID: s.id, Bytes: n})
+	}
+	return p, nil
 }
 
 // Done is closed when the tunnel ends.
@@ -217,4 +254,14 @@ func (s *Stream) end(reason string, tell bool) {
 		}
 		close(s.done)
 	})
+}
+
+// stream returns an open stream of server, or nil.
+func (t *Tunnels) stream(server uuid.UUID, id uint32) *Stream {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if s := t.streams[id]; s != nil && s.server == server {
+		return s
+	}
+	return nil
 }
