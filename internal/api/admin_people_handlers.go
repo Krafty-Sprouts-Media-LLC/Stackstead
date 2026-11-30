@@ -7,6 +7,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -85,14 +86,16 @@ func registerPeopleActions(reg *actions.Registry, store *tenancy.Store, publicUR
 			if err != nil {
 				return actions.Result{}, err
 			}
-			// Signed-in sessions passed the old second step; end them all.
-			if err := auth.DeleteAllForUserIn(ctx, tx, id); err != nil {
+			// Signed-in sessions passed the old second step; end them all, and
+			// the tokens that act as the person (#89).
+			ended, err := auth.EndAccessForUserIn(ctx, tx, id)
+			if err != nil {
 				return actions.Result{}, err
 			}
 			return actions.Result{
-				Output: map[string]any{"ok": true},
+				Output: map[string]any{"ok": true, "tokensEnded": ended},
 				Activity: activity.Entry{
-					Summary:    "Reset two-step sign-in for " + email + ". They were signed out everywhere and can turn it on again after signing in.",
+					Summary:    "Reset two-step sign-in for " + email + ". They were signed out everywhere" + tokensEndedWords(ended) + ", and can turn it on again after signing in.",
 					TargetKind: "user", TargetID: email,
 				},
 			}, nil
@@ -178,15 +181,17 @@ func (s *server) resetPassword(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	// Whoever was signed in with the old password is signed out.
-	if err := auth.DeleteAllForUserIn(r.Context(), tx, u.ID); err != nil {
+	// Whoever was signed in with the old password is signed out, and the
+	// tokens that act as the person end (#89).
+	ended, err := auth.EndAccessForUserIn(r.Context(), tx, u.ID)
+	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
 	if err := activity.Insert(r.Context(), tx, activity.Entry{
 		ActorKind: string(actions.ActorPerson), ActorID: &u.ID, ActorLabel: u.Email, Action: "auth.password_reset",
 		TargetKind: "user", TargetID: u.Email,
-		Summary: "Set a new password with a password link. Every earlier session was signed out.",
+		Summary: "Set a new password with a password link. Every earlier session was signed out" + tokensEndedWords(ended) + ".",
 	}); err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -196,4 +201,16 @@ func (s *server) resetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// tokensEndedWords says how many personal and AI-client tokens a reset ended,
+// and that deploy tokens keep working (#89).
+func tokensEndedWords(n int64) string {
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return "; their 1 personal or AI-client token was ended (deploy tokens keep working; revoke them in Settings, API tokens if they may be known)"
+	}
+	return fmt.Sprintf("; their %d personal and AI-client tokens were ended (deploy tokens keep working; revoke them in Settings, API tokens if they may be known)", n)
 }

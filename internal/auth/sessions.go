@@ -83,3 +83,27 @@ func DeleteAllForUserIn(ctx context.Context, q db.Querier, userID uuid.UUID) err
 	_, err := q.Exec(ctx, `delete from sessions where user_id = $1`, userID)
 	return err
 }
+
+// EndAccessForUserIn is what a password or two-step reset ends, inside its
+// transaction: every session, and every token that acts as the person with
+// their full reach (personal and AI-client keys), because a reset usually
+// means the account may be known to someone else (#89). Deploy tokens stay:
+// each can only start deploys of one app, and ending them on a forgotten
+// password would stop every app's deploys from CI. It returns how many
+// tokens it ended.
+func EndAccessForUserIn(ctx context.Context, q db.Querier, userID uuid.UUID) (int64, error) {
+	if err := DeleteAllForUserIn(ctx, q, userID); err != nil {
+		return 0, err
+	}
+	// Other password links not yet used go too: one made before the reset
+	// must not set a password after it (#1072 review).
+	if _, err := q.Exec(ctx, `delete from password_resets where user_id = $1 and used_at is null`, userID); err != nil {
+		return 0, err
+	}
+	tag, err := q.Exec(ctx, `update api_tokens set revoked_at = now()
+		where user_id = $1 and revoked_at is null and scope in ('personal', 'mcp')`, userID)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
