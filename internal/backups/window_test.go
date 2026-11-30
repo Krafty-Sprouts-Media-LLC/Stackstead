@@ -386,3 +386,119 @@ func TestDroppedGenerationCountsNoLaterSend(t *testing.T) {
 		t.Fatalf("the window claims a second after a gap: %v", w.To)
 	}
 }
+
+// droppedAt is when the disk guard's drop was put on generation g, if it was.
+func (x *sched) droppedAt(t *testing.T, g uuid.UUID) *time.Time {
+	t.Helper()
+	var at *time.Time
+	if err := x.pool.QueryRow(context.Background(), `select dropped_at from pitr_generations where id = $1`, g).Scan(&at); err != nil {
+		t.Fatal(err)
+	}
+	return at
+}
+
+// #1024: a drop made while the helper had no place ("-") belongs to the
+// timeline it was on. When that timeline has since ended, the drop is put
+// on its own generation and never ends the new timeline's.
+func TestDashDropOfAnOldTimelineLeavesTheNewOne(t *testing.T) {
+	x := newSched(t)
+	x.answerPITR()
+	db, g := x.sendingDatabase(t)
+	x.base(t, g.ID, db, at(14, 1))
+	tl := x.newTimeline(t, db)
+	x.settle(t, at(14, 5))
+	gens := x.gens(t, db)
+	if len(gens) != 2 || gens[0].Timeline != tl || gens[0].EndedAt != nil || gens[1].ID != g.ID || gens[1].EndedAt == nil {
+		t.Fatalf("generations before the drop = %+v", gens)
+	}
+	next := gens[0]
+	x.report(t, at(14, 21), proto.WALState{ServiceID: db.String(), Timeline: "0a1", Prefix: "-",
+		DroppedAt: at(14, 20), Dropped: 4, DroppedPrefix: "-"})
+	gens = x.gens(t, db)
+	if len(gens) != 2 || gens[0].ID != next.ID || gens[0].EndedAt != nil || x.droppedAt(t, next.ID) != nil {
+		t.Fatalf("the old timeline's drop ended the new one: %+v", gens)
+	}
+	if !same(x.droppedAt(t, g.ID), at(14, 20)) {
+		t.Fatal("the old timeline's drop was not put on its own generation")
+	}
+	// Said again every 30 seconds: acted on once.
+	x.report(t, at(14, 22), proto.WALState{ServiceID: db.String(), Timeline: "0a1", Prefix: "-",
+		DroppedAt: at(14, 20), Dropped: 4, DroppedPrefix: "-"})
+	if gens := x.gens(t, db); len(gens) != 2 || gens[0].EndedAt != nil {
+		t.Fatalf("generations after the repeat = %+v", gens)
+	}
+}
+
+// #1024: a helper back from a restart names the place it last knew. If the
+// control server ended that generation meanwhile (here a storage change) and
+// opened another on the same timeline, the changes were missing from the open
+// one too: it ends at the drop and the next starts with a base backup.
+func TestStalePlaceDropEndsTheOpenGenerationOfItsTimeline(t *testing.T) {
+	x := newSched(t)
+	x.answerPITR()
+	ctx := context.Background()
+	db, a := x.sendingDatabase(t)
+	x.base(t, a.ID, db, at(14, 1))
+	second := x.readyStorage(t, x.f)
+	def, _ := backups.DefaultPolicy(ctx, x.pool, x.ws)
+	if _, err := x.pool.Exec(ctx, `delete from backup_policy_storages where policy_id = $1 and storage_id <> $2`, def.ID, second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(ctx, `insert into backup_policy_storages (policy_id, storage_id) values ($1, $2) on conflict do nothing`, def.ID, second); err != nil {
+		t.Fatal(err)
+	}
+	x.settle(t, at(14, 5))
+	gens := x.gens(t, db)
+	if len(gens) != 2 || gens[0].EndedAt != nil || gens[0].Timeline != "0a1" || gens[1].ID != a.ID {
+		t.Fatalf("generations before the drop = %+v", gens)
+	}
+	b := gens[0]
+	x.report(t, at(14, 31), proto.WALState{ServiceID: db.String(), Timeline: "0a1",
+		DroppedAt: at(14, 30), Dropped: 9, DroppedPrefix: a.Prefix})
+	gens = x.gens(t, db)
+	if len(gens) != 3 {
+		t.Fatalf("generations = %+v", gens)
+	}
+	if gens[1].ID != b.ID || gens[1].EndReason != backups.GenEndDisk || gens[1].EndedAt == nil || !gens[1].EndedAt.Equal(at(14, 30)) {
+		t.Fatalf("the open generation the changes were missing from = %+v", gens[1])
+	}
+	if gens[0].StartReason != backups.GenStartDisk || gens[0].EndedAt != nil || gens[0].Timeline != "0a1" {
+		t.Fatalf("the next generation = %+v", gens[0])
+	}
+	if !same(x.droppedAt(t, a.ID), at(14, 30)) {
+		t.Fatal("the named place's generation does not show the drop")
+	}
+}
+
+// #1024 review: the guard drops every spool in one pass, at one instant. An
+// old timeline's drop said first must not hide the current timeline's: both
+// gaps are recorded, and the open generation ends.
+func TestTwoDropsAtOneInstantAreBothActedOn(t *testing.T) {
+	x := newSched(t)
+	x.answerPITR()
+	db, g := x.sendingDatabase(t)
+	x.base(t, g.ID, db, at(14, 1))
+	tl := x.newTimeline(t, db)
+	x.settle(t, at(14, 5))
+	next := x.gens(t, db)[0]
+	if next.Timeline != tl || next.EndedAt != nil {
+		t.Fatalf("generations = %+v", x.gens(t, db))
+	}
+	x.setNow(at(14, 31))
+	x.d.WALReport(context.Background(), x.server, proto.Actual{WAL: []proto.WALState{
+		{ServiceID: db.String(), Timeline: "0a1", Prefix: g.Prefix, DroppedAt: at(14, 30), Dropped: 2, DroppedPrefix: g.Prefix},
+		{ServiceID: db.String(), Timeline: tl, Prefix: next.Prefix, DroppedAt: at(14, 30), Dropped: 7, DroppedPrefix: next.Prefix},
+	}})
+	if !same(x.droppedAt(t, g.ID), at(14, 30)) {
+		t.Fatal("the old timeline's gap was not recorded")
+	}
+	gens := x.gens(t, db)
+	if len(gens) != 3 || gens[1].ID != next.ID || gens[1].EndReason != backups.GenEndDisk || gens[0].StartReason != backups.GenStartDisk {
+		t.Fatalf("the current timeline's drop, at the same instant, was not acted on: %+v", gens)
+	}
+	// A "-" drop at the same instant on the old timeline, said again: acted on once.
+	x.report(t, at(14, 32), proto.WALState{ServiceID: db.String(), Timeline: tl, Prefix: "-", DroppedAt: at(14, 30), Dropped: 7, DroppedPrefix: "-"})
+	if n := len(x.gens(t, db)); n != 3 {
+		t.Fatalf("a repeated drop ended another generation: %d generations", n)
+	}
+}

@@ -111,6 +111,9 @@ type Reconciler struct {
 	spoolMu sync.Mutex
 	spools  map[string]*spool
 	sends   map[string]*walSend // by spool key, kept across desired states
+	// spoolsSet: the spools were set by a desired state since this helper
+	// started; until then a missing spool says nothing (#1024 review).
+	spoolsSet bool
 	// DiskFree is the free space where Docker keeps volumes; nil measures
 	// the system disk.
 	DiskFree func() (int64, error)

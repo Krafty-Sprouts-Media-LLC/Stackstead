@@ -141,17 +141,15 @@ type spool struct {
 }
 
 // dropPrefix is the place a drop from s is said to be missing from: its
-// place; else where it last was; else "-" (the open generation) for the
-// timeline the database writes to now, and a place no generation has for an
-// old timeline, so its gap never ends the current history.
+// place; else where it last was; else "-": no place known, which the
+// control server puts on the newest generation of the timeline the drop was
+// on, so an old timeline's gap never ends the current history (#1024).
 func (s *spool) dropPrefix(key string) string {
 	switch {
 	case s.archive != nil:
 		return s.archive.Prefix
 	case s.was != "":
 		return s.was
-	case s.oldTL:
-		return "unknown-old-timeline/" + key
 	}
 	return "-"
 }
@@ -365,9 +363,9 @@ func (r *Reconciler) dropOldTimeline(key, dir, prefix string, now time.Time) {
 		prefix = w.Prefix
 	}
 	if prefix == "" {
-		// Never told where it went: a place no generation has, so the
-		// control server notes it and ends nothing.
-		prefix = "unknown-old-timeline/" + key
+		// Never told where it went: "-", which the control server puts on
+		// this timeline's newest generation, never the current one (#1024).
+		prefix = "-"
 	}
 	w.DroppedAt, w.Dropped, w.DroppedPrefix = now, dropped, prefix
 	r.saveGuardLocked()
@@ -414,6 +412,7 @@ func (r *Reconciler) archiveKey(a proto.Archive) ([]byte, error) {
 func (r *Reconciler) setSpools(s map[string]*spool) {
 	r.spoolMu.Lock()
 	r.spools = s
+	r.spoolsSet = true
 	r.spoolMu.Unlock()
 }
 
