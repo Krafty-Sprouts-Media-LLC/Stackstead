@@ -7,6 +7,16 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.5.6] - 2026-11-30
+
+One fix, from Telema's real test. Update with the **Update** button; helpers update themselves. Nothing to do by hand.
+
+### Fixed
+- **The Deploy button works for apps built from Git** ([#1053](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1053)). The check before a deploy looked up a part built from Git as if it were a downloaded image with an empty name, and blocked the deploy with **":" is not an image name**. Add an app's first deploy skipped that check, so it showed only on the next deploy.
+
+### Docs
+- **Make your app ready** says how to name an app's parts: by their role, without the app's name, with databases named by their engine, and with addresses taken from variables.
+
 ## [1.5.5] - 2026-11-30
 
 Fixes from the first app deployed in the real test (Telema: a web part and a worker built from one repository, with PostgreSQL and Redis). Update with the **Update** button; helpers update themselves. Nothing to do by hand.
