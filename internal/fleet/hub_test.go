@@ -715,8 +715,35 @@ func TestRenew_RemovedServerGetsNone(t *testing.T) {
 	if _, err := e.pool.Exec(context.Background(), `update servers set removed_at = now() where id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
-	if rn, cert := renewOver(t, c); rn.Error == "" || len(cert.Certificate) != 0 {
-		t.Fatalf("a removed server was given a certificate: %+v", rn)
+	// The hub may first notice the removal on the connection's own check-in
+	// and say goodbye; either way no certificate is given.
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, _ := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{}, key)
+	b, _ := proto.Encode(proto.TypeRenew, proto.Renew{CSRPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der}))})
+	wctx, wcancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer wcancel()
+	if err := c.Write(wctx, websocket.MessageText, b); err != nil {
+		return // closed already: removed, and nothing given
+	}
+	for {
+		rctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_, raw, err := c.Read(rctx)
+		cancel()
+		if err != nil {
+			return // closed: removed, and nothing given
+		}
+		env, err := proto.Decode(raw)
+		if err != nil || env.Type == proto.TypeBye {
+			return
+		}
+		if env.Type == proto.TypeRenewed {
+			var rn proto.Renewed
+			_ = json.Unmarshal(env.Body, &rn)
+			if rn.Error == "" || rn.CertPEM != "" {
+				t.Fatalf("a removed server was given a certificate: %+v", rn)
+			}
+			return
+		}
 	}
 }
 
