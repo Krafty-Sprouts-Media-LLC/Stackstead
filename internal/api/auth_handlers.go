@@ -2,6 +2,7 @@
 package api
 
 import (
+	"errors"
 	"net"
 	"net/http"
 	"net/url"
@@ -139,7 +140,9 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	// addresses (guesses spread over many machines). The account cap is skipped
 	// on addresses this account signed in from before, so filling it from
 	// elsewhere cannot lock the owner out of their own network.
-	if !s.Limiter.Attempt(key) || (!s.KnownAddresses.Known(email, ip) && !s.AccountLimiter.Attempt(acct)) {
+	// Per address whatever the email, too: a new made-up email each time got a
+	// fresh allowance and a 64 MiB hash (#45).
+	if !s.AddressLimiter.Attempt("ip|"+ip) || !s.Limiter.Attempt(key) || (!s.KnownAddresses.Known(email, ip) && !s.AccountLimiter.Attempt(acct)) {
 		WriteError(w, errRateLimited, s.Logf)
 		return
 	}
@@ -147,11 +150,18 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// Spend the same time as a real check so response timing does not reveal
 		// whether the email has an account.
-		_, _ = auth.VerifyPassword(dummyHash, in.Password)
+		if _, berr := auth.VerifyPassword(dummyHash, in.Password); errors.Is(berr, auth.ErrBusy) {
+			WriteError(w, berr, s.Logf)
+			return
+		}
 		WriteError(w, errBadLogin, s.Logf)
 		return
 	}
 	if ok, err := auth.VerifyPassword(hash, in.Password); err != nil || !ok {
+		if errors.Is(err, auth.ErrBusy) {
+			WriteError(w, err, s.Logf) // busy is not a wrong password
+			return
+		}
 		WriteError(w, errBadLogin, s.Logf)
 		return
 	}
