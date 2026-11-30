@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
@@ -697,5 +698,30 @@ func TestPush_UnreadableBuildSettingRefusesTheBuild(t *testing.T) {
 	}
 	if n := g.h.count(proto.JobBuild); n != 0 {
 		t.Fatalf("%d builds reached the helper on a guess", n)
+	}
+}
+
+// The deploy dialog's check knows a part that builds from Git has no
+// registry image: it checked the empty name ":" and blocked the deploy of
+// every Git-built app ("\":\" is not an image name", owner's Telema test,
+// 2026-11-30).
+func TestCheck_GitPartIsNotCheckedInARegistry(t *testing.T) {
+	var saw []bool
+	g := setupGit(t, func(d *deploys.EngineDeps) {
+		d.Checks = []deploys.Check{func(_ context.Context, _ db.Querier, p deploys.Plan) []deploys.Problem {
+			saw = append(saw, p.Built)
+			if !p.Built {
+				return []deploys.Problem{{What: "\"" + p.Snapshot.Image + ":" + p.Snapshot.Tag + "\" is not an image name."}}
+			}
+			return nil
+		}}
+	})
+	g.fromGit(t, g.web, nil)
+	probs, err := g.e.Check(context.Background(), deploys.Request{WorkspaceID: g.ws, Actor: dev, ServiceID: &g.web, IncludeStaged: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(probs) != 0 || len(saw) != 1 || !saw[0] {
+		t.Fatalf("problems %+v, built seen %v: a part built from Git was checked as a registry image", probs, saw)
 	}
 }
