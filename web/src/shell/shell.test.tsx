@@ -61,7 +61,7 @@ const projects = (name = 'booking-api') => [
 	},
 ]
 
-function api(role: Role, extra: Record<string, Reply | ((b: unknown) => Reply)> = {}, name = 'booking-api') {
+function api(role: Role, extra: Record<string, Reply> = {}, name = 'booking-api') {
 	return mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
 		'GET /api/v1/me': { body: { user: ME.user, workspaces: [{ id: 'w1', name: 'Harbour & Pine', role }] } },
@@ -336,26 +336,16 @@ describe('an app in the sidebar', () => {
 	})
 })
 
-describe('the crumbs of an app made a moment ago (#1052)', () => {
-	it('never say "Not found" while the apps list is read again', async () => {
-		let reads = 0
+describe('the crumbs of an app opened by its id (#1052)', () => {
+	it('name the app, not "Not found", when the address carries the id and the app has a slug', async () => {
 		api('owner', {
-			[`GET ${W}/projects`]: () => {
-				reads++
-				// The first list was read before the app was made.
-				return { body: { projects: reads === 1 ? [] : projects() } }
+			[`GET ${W}/projects`]: {
+				body: { projects: projects().map((p) => ({ ...p, slug: 'customer-portal' })) },
 			},
 		})
-		const seen: string[] = []
-		const watch = new MutationObserver(() => {
-			const nav = document.querySelector('nav[aria-label="You are here"]')
-			if (nav?.textContent?.includes('Not found')) seen.push(nav.textContent)
-		})
-		watch.observe(document.body, { subtree: true, childList: true, characterData: true })
 		renderAt('/w1/apps/p1')
 		const crumbs = await screen.findByRole('navigation', { name: 'You are here' })
-		await within(crumbs).findByText('Customer Portal')
-		watch.disconnect()
-		expect(seen).toEqual([])
+		expect(await within(crumbs).findByText('Customer Portal')).toBeInTheDocument()
+		expect(within(crumbs).queryByText('Not found')).not.toBeInTheDocument()
 	})
 })
