@@ -36,7 +36,10 @@ var (
 	errForbidden = &Error{Status: 403, Code: "forbidden",
 		Message: "Your role doesn't allow this. Ask a workspace owner or admin."}
 	errUnauthenticated = &Error{Status: 401, Code: "unauthenticated", Message: "Please sign in."}
-	errMFAPending      = &Error{Status: 401, Code: "unauthenticated",
+	// errMFAPending has its own code so the dashboard can send someone who
+	// reloads between the password and the code back to the code step, not
+	// the password (issue 33). It stays a 401: nothing is signed in yet.
+	errMFAPending = &Error{Status: 401, Code: "mfa_pending",
 		Message: "Enter the 6-digit code from your authenticator app to finish signing in."}
 	errBadLogin = &Error{Status: 401, Code: "unauthenticated",
 		Message: "That email and password don't match. Check for typos, or ask your workspace owner to reset access."}

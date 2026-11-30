@@ -18,6 +18,23 @@ describe('route guard', () => {
 		expect(router.state.location.search).toEqual({ redirect: '/' })
 	})
 
+	// #33: a reload between the password and the code goes back to the code
+	// step, not the password.
+	it('sends a session that still owes its code to the code step', async () => {
+		mockApi({
+			...SETUP_DONE,
+			'GET /api/v1/me': apiError(
+				401,
+				'mfa_pending',
+				'Enter the 6-digit code from your authenticator app to finish signing in.',
+			),
+		})
+		const router = renderAt('/w1/apps')
+		expect(await screen.findByRole('heading', { name: 'Two-step sign-in' })).toBeInTheDocument()
+		expect(router.state.location.pathname).toBe('/signin/code')
+		expect(router.state.location.search).toEqual({ redirect: '/w1/apps' })
+	})
+
 	it('sends everyone to setup while first-time setup is needed', async () => {
 		mockApi({ 'GET /api/v1/setup/status': { body: { needed: true } }, ...SIGNED_OUT })
 		renderAt('/')
@@ -74,8 +91,8 @@ describe('sign in', () => {
 		expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true')
 	})
 
-	it('login with mfa_required navigates to 2FA', async () => {
-		mockApi({ ...SETUP_DONE, ...SIGNED_OUT, 'POST /api/v1/auth/login': { body: { mfa_required: true } } })
+	it('login with mfaRequired navigates to 2FA', async () => {
+		mockApi({ ...SETUP_DONE, ...SIGNED_OUT, 'POST /api/v1/auth/login': { body: { mfaRequired: true } } })
 		const router = renderAt('/signin?redirect=%2F')
 		await userEvent.type(await screen.findByLabelText('Email'), 'ada@example.com')
 		await userEvent.type(screen.getByLabelText('Password'), 'a long enough password')

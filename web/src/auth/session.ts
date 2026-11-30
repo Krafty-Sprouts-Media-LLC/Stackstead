@@ -34,6 +34,14 @@ export function isSignedOut(err: unknown): boolean {
 }
 
 /**
+ * True when the password step passed but the two-step code is still owed
+ * (`mfa_pending`), so the person goes back to the code, not the password (#33).
+ */
+export function owesCode(err: unknown): boolean {
+	return err instanceof ApiError && err.status === 401 && err.code === 'mfa_pending'
+}
+
+/**
  * A path to return to after signing in, or "/". Only same-site paths are
  * accepted, so a crafted link cannot send someone to another site.
  */

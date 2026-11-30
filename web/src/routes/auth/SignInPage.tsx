@@ -22,7 +22,7 @@ export function SignInPage({ redirect, email: initialEmail = '' }: { redirect: s
 		mutationFn: (body: { email: string; password: string }) =>
 			api<LoginResult>('/api/v1/auth/login', { method: 'POST', body }),
 		onSuccess: async (res) => {
-			if (res.mfa_required) {
+			if (res.mfaRequired) {
 				navigate({ to: '/signin/code', search: { redirect } })
 				return
 			}

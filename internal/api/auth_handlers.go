@@ -123,6 +123,7 @@ func (s *server) setupComplete(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
+	s.recordSignIn(r, u.ID, u.Email)
 	s.setCookie(w, tok)
 	writeJSON(w, 201, map[string]any{"user": map[string]any{"id": u.ID, "email": u.Email}, "workspace": map[string]any{"id": ws.ID, "name": ws.Name}})
 }
@@ -189,7 +190,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		s.touchLogin(r, u.ID)
 	}
 	s.setCookie(w, tok)
-	writeJSON(w, 200, map[string]any{"mfa_required": u.TOTPEnabled})
+	writeJSON(w, 200, map[string]any{"mfaRequired": u.TOTPEnabled})
 }
 
 // signedInFrom resets the per-address count and remembers the address once
@@ -293,6 +294,15 @@ func (s *server) confirm2FA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// recordSignIn is what every session that starts fully signed in without
+// the sign-in form (setup, accepting an invite for a new account) records:
+// the sign-in time, for Members and People, and the address as known, so the
+// account-wide sign-in limit does not count it against them (issue 39).
+func (s *server) recordSignIn(r *http.Request, id uuid.UUID, email string) {
+	s.touchLogin(r, id)
+	s.KnownAddresses.Remember(strings.ToLower(strings.TrimSpace(email)), clientIP(r))
 }
 
 // touchLogin records a completed sign-in; a failure is logged, not shown.

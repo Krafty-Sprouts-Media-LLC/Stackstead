@@ -257,6 +257,7 @@ func (s *server) acceptInvite(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, err, s.Logf)
 			return
 		}
+		s.recordSignIn(r, u.ID, u.Email)
 		s.setCookie(w, tok)
 		signedIn = true
 	}

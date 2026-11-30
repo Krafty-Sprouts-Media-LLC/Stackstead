@@ -86,11 +86,11 @@ export function mockApi(routes: Record<string, Reply | ((body: unknown) => Reply
 /** Renders the app's router at path; returns the router to inspect where it went. */
 export function renderAt(path: string) {
 	const queryClient = makeQueryClient(
-		() => {
+		(codeOwed) => {
 			const loc = router.state.location
 			if (onSignedOutPage(loc.pathname)) return
 			queryClient.clear()
-			router.navigate({ to: '/signin', search: { redirect: loc.href } })
+			router.navigate({ to: codeOwed ? '/signin/code' : '/signin', search: { redirect: loc.href } })
 		},
 		{ retry: false },
 	)

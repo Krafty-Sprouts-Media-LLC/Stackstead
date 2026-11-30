@@ -168,7 +168,7 @@ func TestLogin_WrongPasswordGeneric401(t *testing.T) {
 	if code1 != 401 || code2 != 401 || errMessage(out1) != want || errMessage(out2) != want {
 		t.Fatalf("wrong password = %d %v; unknown email = %d %v", code1, out1, code2, out2)
 	}
-	if code, out := e.do(c, "POST", "/api/v1/auth/login", map[string]any{"email": "K@EXAMPLE.com", "password": "a long password"}); code != 200 || out["mfa_required"] != false {
+	if code, out := e.do(c, "POST", "/api/v1/auth/login", map[string]any{"email": "K@EXAMPLE.com", "password": "a long password"}); code != 200 || out["mfaRequired"] != false {
 		t.Fatalf("right password = %d %v", code, out)
 	}
 	if code, _ := e.do(c, "GET", "/api/v1/me", nil); code != 200 {
@@ -264,7 +264,7 @@ func TestLogin_With2FARequiresCode(t *testing.T) {
 	}
 
 	c2 := e.client()
-	if code, out := e.do(c2, "POST", "/api/v1/auth/login", map[string]any{"email": "k@example.com", "password": "a long password"}); code != 200 || out["mfa_required"] != true {
+	if code, out := e.do(c2, "POST", "/api/v1/auth/login", map[string]any{"email": "k@example.com", "password": "a long password"}); code != 200 || out["mfaRequired"] != true {
 		t.Fatalf("login = %d %v", code, out)
 	}
 	if code, _ := e.do(c2, "GET", "/api/v1/me", nil); code != 401 {

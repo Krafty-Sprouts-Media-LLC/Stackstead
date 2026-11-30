@@ -19,11 +19,11 @@ applyTheme(savedTheme())
 
 // A session that ends while the dashboard is open (expired, signed out
 // elsewhere, password changed) goes to sign in and comes back here after.
-const queryClient = makeQueryClient(() => {
+const queryClient = makeQueryClient((codeOwed) => {
 	const loc = router.state.location
 	if (onSignedOutPage(loc.pathname)) return
 	queryClient.clear()
-	router.navigate({ to: '/signin', search: { redirect: loc.href } })
+	router.navigate({ to: codeOwed ? '/signin/code' : '/signin', search: { redirect: loc.href } })
 })
 
 const router = makeRouter(queryClient)

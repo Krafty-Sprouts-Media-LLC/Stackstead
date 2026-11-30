@@ -205,7 +205,7 @@ func TestForgotPasswordKeepsTwoStep(t *testing.T) {
 	if st, _ := e.do(c, "GET", "/api/v1/me", nil); st != 401 {
 		t.Fatalf("old session = %d, want 401", st)
 	}
-	if st, out := e.do(e.client(), "POST", "/api/v1/auth/login", map[string]any{"email": "k@example.com", "password": "a fresh new password"}); st != 200 || out["mfa_required"] != true {
+	if st, out := e.do(e.client(), "POST", "/api/v1/auth/login", map[string]any{"email": "k@example.com", "password": "a fresh new password"}); st != 200 || out["mfaRequired"] != true {
 		t.Fatalf("sign in after the reset = %d %v, want two-step asked", st, out)
 	}
 }

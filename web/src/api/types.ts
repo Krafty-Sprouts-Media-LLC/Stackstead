@@ -13,7 +13,7 @@ export type Role = 'viewer' | 'developer' | 'admin' | 'owner'
 export type SetupStatus = { needed: boolean; devSignIn?: string; forgot?: boolean }
 
 /** POST /api/v1/auth/login. The snake_case name is tracked in issue #20. */
-export type LoginResult = { mfa_required: boolean }
+export type LoginResult = { mfaRequired: boolean }
 
 /** GET /api/v1/me */
 export type Me = {
