@@ -3,8 +3,10 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
@@ -54,6 +56,15 @@ func (s *server) serverJSON(x servers.Server, latest *proto.Metrics) map[string]
 		"agentVersion": x.AgentVersion, "dockerVersion": x.DockerVersion, "caddyVersion": x.CaddyVersion, "cpuCount": x.CPUCount, "memTotalBytes": x.MemTotalBytes, "diskTotalBytes": x.DiskTotalBytes,
 		"lastSeenAt": x.LastSeenAt, "createdAt": x.CreatedAt,
 		"status": fleet.StatusOf(x, now), "statusSentence": fleet.StatusSentence(x, now), "latest": nil,
+	}
+	// A server not reporting because the helper port turned its helper
+	// away says so (#1138).
+	if s.HelperRefused != nil && fleet.StatusOf(x, now) != fleet.StatusOnline {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if ref := s.HelperRefused(ctx, x.ID); ref != nil {
+			out["statusSentence"] = fleet.StatusSentenceWith(x, now, ref)
+		}
+		cancel()
 	}
 	if latest != nil {
 		out["latest"] = latestJSON(*latest)

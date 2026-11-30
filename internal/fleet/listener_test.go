@@ -22,7 +22,7 @@ func TestLimitListener_CapsConnectionsPerAddressAndInAll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ln := fleet.LimitListener(raw, 5, 3)
+	ln := fleet.LimitListener(raw, 5, 3, nil)
 	defer func() { _ = ln.Close() }()
 	held := make(chan net.Conn, 16)
 	go func() {

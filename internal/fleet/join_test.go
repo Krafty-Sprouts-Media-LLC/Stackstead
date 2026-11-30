@@ -209,3 +209,39 @@ func TestJoin_SuccessClearsFailures(t *testing.T) {
 		}
 	}
 }
+
+// #1138: only failed joins count. Adding more servers than the limit from
+// one network at once (a script, or a fleet behind one NAT) all succeed.
+func TestJoin_SuccessfulJoinsAreNotLimited(t *testing.T) {
+	e := newJoinEnv(t)
+	n := fleet.JoinAttempts + 5
+	codes := make([]string, n)
+	for i := range codes {
+		codes[i] = e.code(t, "edge-"+strconv.Itoa(i))
+	}
+	type answer struct {
+		status int
+		msg    string
+	}
+	answers := make(chan answer, n)
+	start := make(chan struct{})
+	for _, c := range codes {
+		body, _ := json.Marshal(proto.JoinRequest{Code: c, CSRPEM: csrPEM(t), Hello: proto.Hello{Hostname: "edge.lon", OS: "linux", Arch: "amd64", AgentVersion: "0.1.0"}})
+		go func() {
+			<-start
+			res, err := http.Post(e.srv.URL+"/join", "application/json", bytes.NewReader(body))
+			if err != nil {
+				answers <- answer{0, err.Error()}
+				return
+			}
+			_ = res.Body.Close()
+			answers <- answer{res.StatusCode, res.Status}
+		}()
+	}
+	close(start)
+	for range n {
+		if a := <-answers; a.status != 200 {
+			t.Fatalf("one of %d joins at once = %d %q: successful joins counted against the failure limit", n, a.status, a.msg)
+		}
+	}
+}

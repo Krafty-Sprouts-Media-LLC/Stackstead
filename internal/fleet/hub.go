@@ -38,6 +38,7 @@ type conn struct {
 	hello  proto.Hello
 	host   string          // the name the helper connected to (TLS server name)
 	live   *proto.Liveness // tells a busy connection from a dead one (#1136)
+	since  time.Time       // when it became the server's connection
 }
 
 func (c *conn) send(ctx context.Context, typ string, body any) error {
@@ -295,6 +296,18 @@ func (h *Hub) Hello(id uuid.UUID) (proto.Hello, bool) {
 	return c.hello, true
 }
 
+// ConnectedSince tells when the server's current helper connection
+// started, and whether there is one.
+func (h *Hub) ConnectedSince(id uuid.UUID) (time.Time, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	c := h.conns[id]
+	if c == nil {
+		return time.Time{}, false
+	}
+	return c.since, true
+}
+
 // Connected reports whether the server's helper is connected right now.
 func (h *Hub) Connected(id uuid.UUID) bool {
 	h.mu.Lock()
@@ -493,6 +506,7 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 	// closing waits for the other side and must not stall the hub.
 	h.mu.Lock()
 	old := h.conns[id]
+	c.since = time.Now()
 	h.conns[id] = c
 	h.mu.Unlock()
 	if old != nil {
