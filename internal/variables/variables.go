@@ -134,7 +134,8 @@ func (x row) pick(w Which) (*Meta, []byte) {
 // service's own, each overriding the one before by name.
 func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceID uuid.UUID, automatic map[string]Automatic, which Which) (Resolved, error) {
 	var envID uuid.UUID
-	err := q.QueryRow(ctx, `select environment_id from services where workspace_id = $1 and id = $2`, wsID, serviceID).Scan(&envID)
+	var kind string
+	err := q.QueryRow(ctx, `select environment_id, kind from services where workspace_id = $1 and id = $2`, wsID, serviceID).Scan(&envID, &kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Resolved{}, projects.ErrNotFound
 	}
@@ -154,7 +155,14 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 	for n, a := range automatic {
 		final[n] = val{a.Value, Meta{Secret: a.Secret}, FromAutomatic}
 	}
-	for _, layer := range []Source{FromEnvironment, FromService} {
+	// A database Stackstead runs gets only its own variables: a shared one
+	// (LD_PRELOAD, a file over its password file) would reach into it past
+	// the admin-only database settings (#98).
+	layers := []Source{FromEnvironment, FromService}
+	if kind == "database" {
+		layers = []Source{FromService}
+	}
+	for _, layer := range layers {
 		for _, x := range rows {
 			if (layer == FromEnvironment) != (x.ServiceID == nil) {
 				continue

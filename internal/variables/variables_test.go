@@ -392,3 +392,68 @@ func TestList_LimitedOnlyToRemovedPartsReachesNone(t *testing.T) {
 		t.Fatalf("BOTH limitedTo %v; want only the part still here", l)
 	}
 }
+
+// #98: a database's variables are its own. A developer may not change them;
+// the ones Stackstead makes (its password, user, database name and Redis
+// settings) change only through the database's own actions, even for an
+// admin. An app part may still use the same names for itself.
+func TestDatabaseVariablesAreGuarded(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `update services set kind = 'database' where id = $1`, f.worker); err != nil {
+		t.Fatal(err)
+	}
+	db := f.worker
+	set := func(role tenancy.Role, svc uuid.UUID, name string) error {
+		_, err := f.exec(as(role), "variable.set", map[string]any{"environmentId": f.env, "serviceId": svc, "name": name, "value": "x"})
+		return err
+	}
+	if err := set(tenancy.RoleDeveloper, db, "REDIS_CONFIG"); !errors.Is(err, actions.ErrForbidden) {
+		t.Fatalf("a developer setting REDIS_CONFIG on a database = %v, want forbidden", err)
+	}
+	if err := set(tenancy.RoleDeveloper, db, "TZ"); !errors.Is(err, actions.ErrForbidden) {
+		t.Fatalf("a developer setting a variable on a database = %v, want forbidden", err)
+	}
+	for _, n := range []string{"POSTGRES_PASSWORD", "POSTGRES_PASSWORD_FILE", "POSTGRES_USER", "POSTGRES_DB", "REDIS_CONFIG", "postgres_password"} {
+		var ie *actions.InvalidError
+		if err := set(tenancy.RoleAdmin, db, n); !errors.As(err, &ie) {
+			t.Fatalf("an admin setting %s on a database = %v, want a plain refusal", n, err)
+		}
+	}
+	if err := set(tenancy.RoleAdmin, db, "TZ"); err != nil {
+		t.Fatalf("an admin setting another variable on a database = %v", err)
+	}
+	// The database's own password row, made by Stackstead, cannot be removed
+	// by a developer either.
+	var pw uuid.UUID
+	if err := f.pool.QueryRow(ctx, `insert into variables (id, workspace_id, environment_id, service_id, name, next)
+		values ($1, $2, $3, $4, 'POSTGRES_PASSWORD', '{"value":"x"}') returning id`, uuid.New(), f.ws, f.env, db).Scan(&pw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(as(tenancy.RoleDeveloper), "variable.delete", map[string]any{"id": pw}); !errors.Is(err, actions.ErrForbidden) {
+		t.Fatalf("a developer removing a database's password = %v, want forbidden", err)
+	}
+	if _, err := f.exec(as(tenancy.RoleOwner), "variable.delete", map[string]any{"id": pw}); err == nil {
+		t.Fatal("an owner removed a database's generated password with variable.delete")
+	}
+	// App parts keep their own use of these names.
+	if err := set(tenancy.RoleDeveloper, f.web, "POSTGRES_USER"); err != nil {
+		t.Fatalf("an app part's own POSTGRES_USER = %v", err)
+	}
+}
+
+// #98: a shared variable never reaches a database Stackstead runs, so it
+// cannot be used to change the database past its admin-only settings.
+func TestSharedVariablesSkipDatabases(t *testing.T) {
+	f := setup(t)
+	if _, err := f.pool.Exec(context.Background(), `update services set kind = 'database' where id = $1`, f.worker); err != nil {
+		t.Fatal(err)
+	}
+	f.set(t, map[string]any{"environmentId": f.env, "name": "LD_PRELOAD", "value": "/tmp/x.so"})
+	if r := f.resolve(t, f.worker, variables.Next, nil); r.Env["LD_PRELOAD"] != "" {
+		t.Fatal("a shared variable reached a database")
+	}
+	if r := f.resolve(t, f.web, variables.Next, nil); r.Env["LD_PRELOAD"] != "/tmp/x.so" {
+		t.Fatal("an app part lost a shared variable")
+	}
+}

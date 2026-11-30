@@ -116,6 +116,9 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				if err := inEnv(*in.ServiceID); err != nil {
 					return actions.Result{}, err
 				}
+				if err := guardDatabase(ctx, tx, c, in.ServiceID, name); err != nil {
+					return actions.Result{}, err
+				}
 			}
 			for _, id := range in.LimitedTo {
 				if err := inEnv(id); err != nil {
@@ -183,6 +186,9 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			if err := guardDatabase(ctx, tx, c, x.ServiceID, x.Name); err != nil {
+				return actions.Result{}, err
+			}
 			if x.Live == nil {
 				_, err = tx.Exec(ctx, `delete from variables where workspace_id = $1 and id = $2`, c.WorkspaceID, x.ID)
 			} else {
@@ -229,4 +235,38 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			}, nil
 		},
 	})
+}
+
+// databaseOwned are the variables Stackstead makes for a database it runs:
+// its password (and the file it is read from), user, database name and Redis
+// settings. They change only through the database's own actions, which
+// change the database and its linked apps together (#98).
+var databaseOwned = map[string]bool{
+	"POSTGRES_PASSWORD": true, "POSTGRES_PASSWORD_FILE": true, "POSTGRES_USER": true, "POSTGRES_DB": true, "REDIS_CONFIG": true,
+}
+
+// guardDatabase refuses a variable change on a database part: the names
+// Stackstead makes for it are refused for everyone, and any other variable
+// needs an owner or admin, as the database's own settings do (#98). Shared
+// variables and app parts are not affected; an app may use these names for
+// itself.
+func guardDatabase(ctx context.Context, tx pgx.Tx, c actions.Call, serviceID *uuid.UUID, name string) error {
+	if serviceID == nil {
+		return nil
+	}
+	var kind string
+	err := tx.QueryRow(ctx, `select kind from services where workspace_id = $1 and id = $2`, c.WorkspaceID, *serviceID).Scan(&kind)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && kind != "database") {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !c.Actor.Role.AtLeast(tenancy.RoleAdmin) && c.Actor.Kind != actions.ActorSystem {
+		return actions.ErrForbidden
+	}
+	if databaseOwned[strings.ToUpper(strings.TrimSpace(name))] {
+		return actions.Invalid(name + " is the database's own, set by Stackstead. Change its password or settings on the database's page, so the database and the apps that use it change together.")
+	}
+	return nil
 }
