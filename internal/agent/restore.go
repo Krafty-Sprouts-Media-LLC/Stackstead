@@ -323,14 +323,14 @@ func keyspaceKeys(info string) (int64, error) {
 			if x, ok := strings.CutPrefix(f, "keys="); ok {
 				c, err := strconv.ParseInt(x, 10, 64)
 				if err != nil {
-					return 0, fmt.Errorf("Redis said %q", line)
+					return 0, fmt.Errorf("redis said %q", line)
 				}
 				n += c
 			}
 		}
 	}
 	if !seen {
-		return 0, fmt.Errorf("Redis did not list its keys: %q", strings.TrimSpace(info))
+		return 0, fmt.Errorf("redis did not list its keys: %q", strings.TrimSpace(info))
 	}
 	return n, nil
 }
