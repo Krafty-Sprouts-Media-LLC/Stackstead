@@ -204,8 +204,8 @@ func (d *dbDocker) ExecIn(_ context.Context, name string, cmd []string, stdin io
 		_, _ = io.WriteString(stdout, "0\n")
 		return "", nil
 	}
-	if len(cmd) >= 3 && cmd[0] == "sh" && strings.Contains(cmd[2], "dbsize") {
-		_, _ = io.WriteString(stdout, "0\n")
+	if len(cmd) >= 3 && cmd[0] == "sh" && strings.Contains(cmd[2], "INFO keyspace") {
+		_, _ = io.WriteString(stdout, "# Keyspace\r\n")
 		return "", nil
 	}
 	if d.dumpErr != nil {
@@ -846,8 +846,9 @@ func TestRedisBackupCountsKeys(t *testing.T) {
 	h := newHelperWorld(t)
 	h.d.execOut = func(cmd []string) (string, bool) {
 		joined := strings.Join(cmd, " ")
-		if strings.Contains(joined, "dbsize") {
-			return "7\n", true
+		if strings.Contains(joined, "INFO keyspace") {
+			// Keys in db0 and db3 both count (#1100).
+			return "# Keyspace\r\ndb0:keys=4,expires=0,avg_ttl=0\r\ndb3:keys=3,expires=1,avg_ttl=900\r\n", true
 		}
 		return "", false
 	}

@@ -158,7 +158,9 @@ func lastScheduledStart(ctx context.Context, q db.Querier, ws uuid.UUID) (time.T
 
 // LastTest is the newest ended restore test, for the Backups page.
 type LastTest struct {
-	Part     string             `json:"part"`
+	Part string `json:"part"`
+	// Engine is a database part's engine (postgres, redis), or "".
+	Engine   string             `json:"engine,omitempty"`
 	App      string             `json:"app"`
 	Label    string             `json:"label"`
 	State    string             `json:"state"`
@@ -217,7 +219,7 @@ func lastEndedTest(ctx context.Context, q db.Querier, ws uuid.UUID) (*LastTest, 
 	if err != nil {
 		return nil, err
 	}
-	last := &LastTest{Part: part, App: app, Label: testLabel(part, name, engine), State: state, Reason: reason, EndedAt: ended.UTC()}
+	last := &LastTest{Part: part, Engine: engine, App: app, Label: testLabel(part, name, engine), State: state, Reason: reason, EndedAt: ended.UTC()}
 	if len(foundRaw) > 0 && string(foundRaw) != "null" {
 		_ = json.Unmarshal(foundRaw, &last.Found)
 	}
@@ -604,10 +606,14 @@ func (l LastTest) Sentence(next *time.Time, now time.Time) (title, body string) 
 func counted(l LastTest) string {
 	switch l.Part {
 	case PartDatabase:
-		n := l.Found.Tables
-		if n == 0 && l.Found.Keys > 0 {
+		// Redis has keys, not tables (#1100).
+		if l.Engine == "redis" || (l.Engine == "" && l.Found.Keys > 0) {
+			if l.Found.Keys == 1 {
+				return "its 1 key counted"
+			}
 			return fmt.Sprintf("its %d keys counted", l.Found.Keys)
 		}
+		n := l.Found.Tables
 		if n == 1 {
 			return "its 1 table counted"
 		}

@@ -31,8 +31,12 @@ function startOfDay(ms: number) {
 
 function counted(last: RestoreTestLast) {
 	if (last.part === 'database') {
-		if (last.found.keys && !last.found.tables) {
-			const n = last.found.keys
+		// Redis has keys, not tables (#1100); an older server says only "Redis".
+		const redis = last.engine
+			? last.engine === 'redis'
+			: last.label === 'Redis' || (!!last.found.keys && !last.found.tables)
+		if (redis) {
+			const n = last.found.keys ?? 0
 			return n === 1 ? 'its 1 key counted' : `its ${n} keys counted`
 		}
 		const n = last.found.tables ?? 0
