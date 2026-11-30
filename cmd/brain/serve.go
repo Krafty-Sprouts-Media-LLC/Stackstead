@@ -291,7 +291,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			_, err := bd.NameMoment(ctx, bd.Pool, actions.Actor{Kind: actions.ActorSystem, Label: "Stackstead"}, ws, db.ID, name, true)
 			return err
 		},
-		Checks:    []deploys.Check{registry.ImageCheck(registry.Client{}, box), domains.DNSWarnings(net.DefaultResolver)},
+		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box), domains.DNSWarnings(net.DefaultResolver)},
 		Automatic: automatic,
 		Routes:    domains.Routes,
 		Certs: func(ctx context.Context, q db.Querier, id uuid.UUID) ([]proto.CertBundle, error) {
@@ -324,7 +324,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			if err != nil {
 				return "", err
 			}
-			return registry.Client{}.Digest(ctx, image, auth)
+			return registry.ClientFromEnv().Digest(ctx, image, auth)
 		},
 	})
 	if err != nil {
@@ -346,7 +346,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	watcher := &registry.Watcher{Pool: pool, Box: box, Deploy: engine.Deploy, Logf: logf}
 	go watcher.Run(runCtx)
 	// Newer database versions within their major, once a day (#710).
-	go (&dbupdates.Checker{Pool: pool, Box: box, Registry: registry.Client{}, Logf: logf}).Loop(runCtx)
+	go (&dbupdates.Checker{Pool: pool, Box: box, Registry: registry.ClientFromEnv(), Logf: logf}).Loop(runCtx)
 	obtain := web443.Obtain
 	if behind.on() {
 		obtain = func(ctx context.Context, host string) error { return behind.obtain(ctx, engine, host) }
@@ -514,7 +514,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			if err != nil {
 				return nil, err
 			}
-			return registry.Client{}.Ports(ctx, image, auth, "linux/amd64")
+			return registry.ClientFromEnv().Ports(ctx, image, auth, "linux/amd64")
 		},
 	})
 	// Expired sessions, invites and password links are cleared hourly (issue 46).

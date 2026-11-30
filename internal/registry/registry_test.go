@@ -235,16 +235,36 @@ func portOf(t *testing.T, hostport string) string {
 	return port
 }
 
-// A registry the workspace saved a login for may be private: AuthFor returns
-// credentials, and the dialer lets that host through (issue 501).
-func TestPorts_SavedPrivateRegistryAllowed(t *testing.T) {
+// A saved login does not make a private address reachable: only the
+// operator's opt-in does (issue 93). Otherwise any admin could point a login
+// at the metadata address and have the control server call it.
+func TestPorts_SavedLoginDoesNotAllowPrivate(t *testing.T) {
 	host := testRegistry(t)
-	c := registry.Client{Insecure: true}
 	pushPorts(t, host+"/lib/app:1", "8080/tcp")
 	auth := &proto.RegistryAuth{Server: host, Username: "u", Password: "p"}
-	got, err := c.Ports(context.Background(), host+"/lib/app:1", auth, "linux/amd64")
+	_, err := registry.Client{Insecure: true}.Ports(context.Background(), host+"/lib/app:1", auth, "linux/amd64")
+	if !errors.Is(err, registry.ErrPrivate) {
+		t.Fatalf("login on a private address: %v, want ErrPrivate", err)
+	}
+	var p *registry.Problem
+	if !errors.As(err, &p) || p.Message != "Stackstead does not read registries on private network addresses." {
+		t.Fatalf("message = %q, want the plain refusal", err)
+	}
+	got, err := registry.Client{Insecure: true, AllowPrivate: true}.Ports(context.Background(), host+"/lib/app:1", auth, "linux/amd64")
 	if err != nil || !slices.Equal(got, []int{8080}) {
-		t.Fatalf("saved private registry: %v %v", got, err)
+		t.Fatalf("opted-in private registry: %v %v", got, err)
+	}
+}
+
+// The operator's opt-in is an environment variable of the control server.
+func TestClientFromEnv(t *testing.T) {
+	t.Setenv("STACKSTEAD_REGISTRY_ALLOW_PRIVATE", "")
+	if registry.ClientFromEnv().AllowPrivate {
+		t.Fatal("private addresses must be off by default")
+	}
+	t.Setenv("STACKSTEAD_REGISTRY_ALLOW_PRIVATE", "1")
+	if !registry.ClientFromEnv().AllowPrivate {
+		t.Fatal("STACKSTEAD_REGISTRY_ALLOW_PRIVATE=1 must allow private registries")
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -38,7 +39,7 @@ var (
 	// ErrPrivate is a registry host that resolved to a private, loopback,
 	// link-local or unspecified address. The dialer refuses those so a typed
 	// image name cannot probe the control server's network (issue 501),
-	// unless the workspace saved a login for that registry.
+	// unless the operator opted in (AllowPrivateEnv).
 	ErrPrivate = errors.New("registry address is private")
 )
 
@@ -59,13 +60,26 @@ func problem(kind error, format string, args ...any) error {
 }
 
 // Client talks to registries. Insecure allows plain HTTP (tests only).
-// AllowPrivate lets the dialer reach private and local addresses (tests);
-// production calls also allow them when auth is set, which means the
-// workspace saved a login for that registry (or an admin is testing one).
+// AllowPrivate lets the dialer reach private and local addresses: tests, and
+// a control server whose operator opted in (ClientFromEnv) because their
+// registry lives on a private network. A saved login never allows it (#93).
 type Client struct {
 	Insecure     bool
 	AllowPrivate bool
 }
+
+// AllowPrivateEnv is the control server setting that lets registry checks
+// reach private network addresses. Only the operator can set it.
+const AllowPrivateEnv = "STACKSTEAD_REGISTRY_ALLOW_PRIVATE"
+
+// ClientFromEnv is the Client the control server uses: public registries
+// only, unless the operator set AllowPrivateEnv to 1.
+func ClientFromEnv() Client {
+	return Client{AllowPrivate: os.Getenv(AllowPrivateEnv) == "1"}
+}
+
+// privateMessage is what people are told when a registry address is refused.
+const privateMessage = "Stackstead does not read registries on private network addresses."
 
 func (c Client) opts() []name.Option {
 	if c.Insecure {
@@ -88,10 +102,6 @@ func RefusePrivateAddr(address string) error {
 	return nil
 }
 
-func (c Client) allowPrivate(auth *proto.RegistryAuth) bool {
-	return c.AllowPrivate || auth != nil
-}
-
 func (c Client) transport(allowPrivate bool) http.RoundTripper {
 	d := &net.Dialer{Timeout: 30 * time.Second}
 	if !allowPrivate {
@@ -110,7 +120,7 @@ func (c Client) transport(allowPrivate bool) http.RoundTripper {
 func (c Client) remoteOpts(ctx context.Context, auth *proto.RegistryAuth) []remote.Option {
 	o := []remote.Option{
 		remote.WithContext(ctx),
-		remote.WithTransport(c.transport(c.allowPrivate(auth))),
+		remote.WithTransport(c.transport(c.AllowPrivate)),
 	}
 	if auth != nil {
 		o = append(o, remote.WithAuth(authn.FromConfig(authn.AuthConfig{Username: auth.Username, Password: auth.Password})))
@@ -133,6 +143,9 @@ func ServerOf(image string) string {
 
 // classify turns a registry error into one of ours, with a plain message.
 func classify(ref string, err error) error {
+	if errors.Is(err, ErrPrivate) {
+		return problem(ErrPrivate, "%s", privateMessage)
+	}
 	var te *transport.Error
 	if errors.As(err, &te) {
 		switch te.StatusCode {
@@ -353,7 +366,7 @@ func (k staticKeychain) Resolve(authn.Resource) (authn.Authenticator, error) { r
 
 // httpTransport is the dialer-checked transport, ended with ctx.
 func (c Client) httpTransport(ctx context.Context, auth *proto.RegistryAuth) http.RoundTripper {
-	return ctxTransport{ctx: ctx, rt: c.transport(c.allowPrivate(auth))}
+	return ctxTransport{ctx: ctx, rt: c.transport(c.AllowPrivate)}
 }
 
 type ctxTransport struct {

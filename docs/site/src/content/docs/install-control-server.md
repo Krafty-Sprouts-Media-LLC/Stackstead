@@ -146,6 +146,10 @@ The helpers on your servers move with it. The helper address is the same domain 
 
 If you set `STACKSTEAD_HELPER_PUBLIC_URL` yourself, that address is kept as you set it and does not move with the dashboard.
 
+## A registry on a private network
+
+The control server reads image registries to check images and watch tags. It refuses registries on private, loopback, link-local or cloud metadata addresses, even when a login is saved, so a typed image name cannot make it call into your network. If your own registry lives on a private network, set `STACKSTEAD_REGISTRY_ALLOW_PRIVATE=1` in the control server's environment and restart it. Only whoever runs the control server can set this; it is off by default.
+
 ## Behind your own proxy
 
 If you put Stackstead behind a reverse proxy of your own that handles HTTPS (nginx, a load balancer, Cloudflare Tunnel), set these in `/etc/stackstead/brain.env` and restart the control server:
@@ -156,6 +160,7 @@ If you put Stackstead behind a reverse proxy of your own that handles HTTPS (ngi
 
 Without `STACKSTEAD_TRUSTED_PROXIES`, every visitor seems to come from the proxy's address, so the sign-in limits count everyone together: a few wrong passwords from anyone slow down sign-in for that account for everybody. With it, the control server reads the visitor's address from the `X-Forwarded-For` header, but only on requests that come from those addresses. Name only your proxies: a request from anywhere else can put anything in that header.
 
+## If it doesn't work
 
 | What you see | Does it matter | What to do |
 |---|---|---|
