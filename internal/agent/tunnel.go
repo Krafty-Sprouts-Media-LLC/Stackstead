@@ -103,10 +103,7 @@ func (t *Tunnels) Open(ctx context.Context, o proto.TunnelOpen) {
 // fromDatabase copies the database's answers back, keeping to the window.
 func (t *Tunnels) fromDatabase(ctx context.Context, id uint32, tn *tunnel, conn net.Conn) {
 	buf := make([]byte, 32<<10)
-	for {
-		if tn.win.Wait(ctx, tn.done) != nil {
-			break
-		}
+	for tn.win.Wait(ctx, tn.done) == nil {
 		n, err := conn.Read(buf)
 		if n > 0 {
 			tn.win.Add(proto.FrameCost(n))
