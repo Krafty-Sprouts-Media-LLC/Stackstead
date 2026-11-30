@@ -992,7 +992,19 @@ func (e *Engine) Check(ctx context.Context, req Request) ([]Problem, error) {
 		}
 		svcs = append(more, svcs...)
 	}
-	plans, err := e.plan(ctx, e.d.Pool, req, svcs, req.Tag, nil)
+	// A part that builds from Git is built by the deploy, as create marks it:
+	// it has no registry image to check. Planned without this, its empty
+	// registry name (":") was checked and blocked the deploy of every
+	// Git-built app (owner's Telema test, 2026-11-30).
+	built := map[uuid.UUID]BuiltImage{}
+	if req.rollback == nil {
+		for _, s := range svcs {
+			if s.Source.Active == services.SourceGit {
+				built[s.ID] = BuiltImage{Image: imageName(s.ID, s.EnvironmentID, "check", uuid.Nil)}
+			}
+		}
+	}
+	plans, err := e.plan(ctx, e.d.Pool, req, svcs, req.Tag, built)
 	if err != nil {
 		return nil, err
 	}
