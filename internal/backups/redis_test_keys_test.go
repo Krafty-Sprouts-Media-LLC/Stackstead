@@ -90,3 +90,21 @@ func TestRedisTestSentenceSaysKeys(t *testing.T) {
 		t.Fatalf("body = %q", body)
 	}
 }
+
+// #1143: a cache that really was empty at backup time (its backup counted 0)
+// passes, even when it held keys with a time to live an hour before.
+func TestRedisTestPassesAnEmptyCacheBackedUpEmpty(t *testing.T) {
+	tw := redisTestWorld(t, n64(0), 0)
+	ctx := context.Background()
+	var finished time.Time
+	if err := tw.pool.QueryRow(ctx, `select finished_at from backup_runs where id = $1`, tw.runID).Scan(&finished); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.pool.Exec(ctx, `insert into database_samples (service_id, server_id, at, name, value) values ($1, $2, $3, 'keys', 37)`,
+		tw.db, tw.server, finished.Add(-2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if res := tw.runDB(t); res.State != backups.TestPassed {
+		t.Fatalf("an empty cache backed up empty failed its test: %+v", res)
+	}
+}
