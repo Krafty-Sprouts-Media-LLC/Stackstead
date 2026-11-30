@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -426,8 +427,46 @@ func covered(host string, certHosts []string) bool {
 
 type obj = map[string]any
 
+// redirect answers 308 (the method and body are kept), for plain HTTP to HTTPS
+// on the same name.
 func redirect(location string) obj {
 	return obj{"handler": "static_response", "status_code": 308, "headers": obj{"Location": []string{location}}}
+}
+
+// moved answers 301 to the same path and query on host: an address that is
+// not the app's main one (#1089, #1161). host is checked by redirectHost.
+func moved(host string) obj {
+	return obj{"handler": "static_response", "status_code": 301, "headers": obj{"Location": []string{"https://" + host + "{http.request.uri}"}}}
+}
+
+// onlyPaths limits a redirecting route to origin-form request targets
+// (/...). {http.request.uri} is the target as sent, so an opaque one such as
+// "http:@evil.com" would otherwise end up after the host in the Location and
+// change where it points (security review of #1164).
+var onlyPaths = []string{"/*"}
+
+// redirectHostRE is a plain DNS name: letters, digits, hyphens and dots.
+var redirectHostRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// redirectHost refuses a redirect target that is anything but a host name,
+// so nothing (a path, a port, a user, a placeholder) can change where the
+// Location sends a visitor.
+func redirectHost(h string) error {
+	if len(h) > 253 || !redirectHostRE.MatchString(h) {
+		return fmt.Errorf("a route redirects to %q, which is not a host name", h)
+	}
+	return nil
+}
+
+// basicAuth asks for the route's password first, when it has one.
+func basicAuth(r proto.Route) []any {
+	if r.BasicAuth == nil {
+		return nil
+	}
+	return []any{obj{"handler": "authentication", "providers": obj{"http_basic": obj{
+		"accounts": []any{obj{"username": r.BasicAuth.Username, "password": r.BasicAuth.PasswordHash}},
+		"hash":     obj{"algorithm": "bcrypt"},
+	}}}}
 }
 
 // DefaultMaxBody is the upload limit of a route that sets none.
@@ -484,17 +523,23 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 		if r.PathPrefix != "" {
 			p := "/" + strings.Trim(r.PathPrefix, "/")
 			match["path"] = []string{p, p + "/*"}
+		} else if r.RedirectTo != "" {
+			match["path"] = onlyPaths
 		}
 		var handle []any
-		if r.BasicAuth != nil {
-			handle = append(handle, obj{"handler": "authentication", "providers": obj{"http_basic": obj{
-				"accounts": []any{obj{"username": r.BasicAuth.Username, "password": r.BasicAuth.PasswordHash}},
-				"hash":     obj{"algorithm": "bcrypt"},
-			}}})
-		}
-		if len(r.Upstreams) == 0 {
+		switch {
+		case r.RedirectTo != "":
+			// Not the main address: only the redirect, never the app, so a
+			// password or an upload limit has nothing to guard here.
+			if err := redirectHost(r.RedirectTo); err != nil {
+				return nil, err
+			}
+			handle = append(handle, moved(r.RedirectTo))
+		case len(r.Upstreams) == 0:
+			handle = append(handle, basicAuth(r)...)
 			handle = append(handle, obj{"handler": "static_response", "status_code": 503, "body": "This app has no running copies right now."})
-		} else {
+		default:
+			handle = append(handle, basicAuth(r)...)
 			handle = append(handle, standard(r)...)
 			handle = append(handle,
 				obj{"handler": "encode", "encodings": obj{"zstd": obj{}, "gzip": obj{}}, "prefer": []string{"zstd", "gzip"}},
@@ -510,12 +555,12 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 					continue
 				}
 				wwwHosts = append(wwwHosts, "www."+h)
-				wwwRoutes = append(wwwRoutes, obj{"match": []any{obj{"host": []string{"www." + h}}}, "handle": []any{redirect("https://" + h + "{http.request.uri}")}, "terminal": true})
+				wwwRoutes = append(wwwRoutes, obj{"match": []any{obj{"host": []string{"www." + h}, "path": onlyPaths}}, "handle": []any{moved(h)}, "terminal": true})
 			}
 		}
 		httpsRoutes = append(append(httpsRoutes, wwwRoutes...), app)
 		if r.ForceHTTPS {
-			httpRoutes = append(httpRoutes, obj{"match": []any{obj{"host": append(slices.Clone(r.Hosts), wwwHosts...)}}, "handle": []any{redirect("https://{http.request.host}{http.request.uri}")}, "terminal": true})
+			httpRoutes = append(httpRoutes, obj{"match": []any{obj{"host": append(slices.Clone(r.Hosts), wwwHosts...), "path": onlyPaths}}, "handle": []any{redirect("https://{http.request.host}{http.request.uri}")}, "terminal": true})
 		} else {
 			httpRoutes = append(append(httpRoutes, wwwRoutes...), app)
 		}
@@ -529,7 +574,7 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 	if c.DashboardUpstream != "" && len(c.DashboardHosts) > 0 {
 		dash := obj{"match": []any{obj{"host": c.DashboardHosts}}, "handle": []any{obj{"handler": "reverse_proxy", "upstreams": []any{obj{"dial": c.DashboardUpstream}}}}, "terminal": true}
 		httpsRoutes = append([]any{dash}, httpsRoutes...)
-		httpRoutes = append([]any{obj{"match": []any{obj{"host": c.DashboardHosts}}, "handle": []any{redirect("https://{http.request.host}{http.request.uri}")}, "terminal": true}}, httpRoutes...)
+		httpRoutes = append([]any{obj{"match": []any{obj{"host": c.DashboardHosts, "path": onlyPaths}}, "handle": []any{redirect("https://{http.request.host}{http.request.uri}")}, "terminal": true}}, httpRoutes...)
 	}
 	slices.Sort(skip)
 	skip = slices.Compact(skip)

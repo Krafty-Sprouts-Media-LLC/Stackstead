@@ -20,11 +20,23 @@ Every app with a port gets a temporary address from its server's IP, through ssl
 
 1. Open the app, then **Settings, Domains**.
 2. Enter the domain, for example `shop.example.com`.
-3. Tick **Also answer on www and redirect it** if `www.shop.example.com` should redirect to it.
+3. Tick **Also answer on www and redirect it** if `www.shop.example.com` should redirect to it. It works the other way too: on `www.shop.example.com`, it sends `shop.example.com` to the www name.
 4. Choose **Add domain**.
 5. At your DNS provider, add an **A record** for `shop.example.com` pointing to the server's IP, for example `203.0.113.7`. With Cloudflare connected, Stackstead does this for you.
 
 Domain changes apply at once; they are not staged and need no deploy.
+
+## The main address
+
+Each app has one **main address**, the one it is known by. Every other address it answers on either sends visitors there or serves the app too:
+
+- **Main**: the app's own address. When an app has its own domain, its first one is main; until then its temporary address is.
+- **Redirect**: sends visitors to the main address with a permanent redirect (301), keeping the page and query they asked for, so `https://web.203-0-113-7.sslip.io/cart?id=7` becomes `https://shop.example.com/cart?id=7`. Plain HTTP goes to HTTPS on the same name first. A domain you add after the first one redirects.
+- **Serves**: serves the app too, as its own address.
+
+The temporary address redirects once your domain is main, so links, cookies and sign-in callbacks all use one name. It is never removed: while the main domain has no working HTTPS certificate (DNS not pointed yet, or broken later), the other addresses serve the app instead of sending visitors to a broken address, and they redirect again as soon as it works.
+
+Any address can be made main, the temporary address too; the one that was main then redirects to it. A domain with **Only this path** set is part of a site, so it cannot be main. A change applies at once; the app's `PUBLIC_URL` follows with its next deploy.
 
 ## What every address gets
 
@@ -58,7 +70,7 @@ Stackstead's proxy answers every address with HTTPS, compresses what it sends (z
 - **Not issued**: getting it failed. The reason is shown under the address, after `HTTPS:`.
 - **Expired**.
 
-The app's `PUBLIC_URL` variable becomes `https://shop.example.com` (its first own domain) with its next deploy.
+The app's `PUBLIC_URL` variable becomes `https://shop.example.com` (its main address) with its next deploy.
 
 ## How certificates are made
 
