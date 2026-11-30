@@ -60,6 +60,8 @@ type ServiceCoverage struct {
 	SQLite    bool           `json:"sqliteHint"`
 	// LiveDB names the engine whose files a volume holds (#599), or "".
 	LiveDB string `json:"liveDbHint"`
+	// Places is where in each storage's bucket its backups are (#1097).
+	Places []Place `json:"places"`
 	// Now is a backup running now, or one started by hand that ended in
 	// the last 15 minutes (#1095); nil otherwise.
 	Now *BackupNow `json:"now"`
@@ -358,8 +360,22 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 	if err != nil {
 		return nil, err
 	}
+	storages := map[uuid.UUID][]uuid.UUID{}
+	for _, x := range list {
+		if x.c.PolicyID != nil && len(x.storages) > 0 {
+			storages[x.c.ServiceID] = x.storages
+		}
+	}
+	places, err := placesOf(ctx, q, ws, storages)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
 		out[i].Now = nows[out[i].ServiceID]
+		out[i].Places = places[out[i].ServiceID]
+		if out[i].Places == nil {
+			out[i].Places = []Place{}
+		}
 	}
 	return out, nil
 }

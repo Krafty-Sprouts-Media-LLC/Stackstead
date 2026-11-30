@@ -84,3 +84,23 @@ export function zoneName() {
 export function clock(iso: string): string {
 	return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 }
+
+/**
+ * A deploy log line as the helper wrote it: the server's clock in UTC, then two spaces, then the
+ * message ("16:49:07  Pulling the image"). The stored line never changes; this only moves the shown
+ * clock by the viewer's offset from UTC, in minutes (zoneOffset). Lines without that exact
+ * two-space form (an app's own output) are shown as they are, because their times are not ours.
+ */
+export function localLogLine(line: string, offsetMinutes: number): string {
+	const m = /^(\d{2}):(\d{2}):(\d{2}) {2}/.exec(line)
+	if (!m) return line
+	const minutes = (((Number(m[1]) * 60 + Number(m[2]) + offsetMinutes) % 1440) + 1440) % 1440
+	const hh = String(Math.trunc(minutes / 60)).padStart(2, '0')
+	const mm = String(minutes % 60).padStart(2, '0')
+	return `${hh}:${mm}:${m[3]}${line.slice(8)}`
+}
+
+/** The viewer's offset from UTC in minutes at the moment iso (summer time included). */
+export function zoneOffset(iso: string): number {
+	return -new Date(iso).getTimezoneOffset()
+}

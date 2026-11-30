@@ -34,6 +34,8 @@ export interface ServiceCoverage {
 	liveDbHint?: string
 	/** A backup running now, or one started by hand that ended lately (#1095). Absent from older servers. */
 	now?: BackupNow | null
+	/** Where in each storage's bucket its backups are (#1097). Absent from older servers. */
+	places?: BucketPlace[] | null
 }
 
 /** What Back up now shows for one part (#1095). */
@@ -45,6 +47,18 @@ export interface BackupNow {
 	at?: string
 	bytes?: number
 	reason?: string
+}
+
+/** Where one storage keeps a service's backups (#1097). */
+export interface BucketPlace {
+	storageId: string
+	storage: string
+	/** bucket/prefix/stackstead/<workspace>/: the restic repository. */
+	folder: string
+	/** The restic host its restore points carry: the service's id. */
+	host: string
+	/** bucket/prefix/stackstead/wal/<database>/ when it keeps every change. */
+	wal?: string
 }
 
 export interface Storage {
@@ -128,6 +142,10 @@ export interface Restore {
 	updatedAt: string
 	members: string[]
 	alsoAffected: string[]
+	/** The environment of the restored service (#1099). */
+	environmentId?: string
+	/** The services Apply deploys: a change waiting on one blocks it (#1099). */
+	deploys?: string[]
 }
 
 const base = (ws: string) => `/api/v1/workspaces/${ws}/backups`

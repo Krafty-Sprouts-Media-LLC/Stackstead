@@ -8,6 +8,7 @@
 // right. Only the apps the person is in (the API filters).
 import {
 	infiniteQueryOptions,
+	keepPreviousData,
 	useInfiniteQuery,
 	useMutation,
 	useQuery,
@@ -30,10 +31,10 @@ import { AskButton } from '@/assistant/Dock'
 import { Confirm } from '@/components/confirm'
 import { Go } from '@/components/link'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { when } from '@/lib/format'
+import { localLogLine, when, zoneOffset } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
-import { isLive, STEP_LABEL, stepLog, stepsQuery } from '@/routes/deployments/model'
+import { isLive, logFocus, STEP_LABEL, stepLog, stepsQuery } from '@/routes/deployments/model'
 import { RollbackTag } from '@/routes/services/rollback'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -119,18 +120,24 @@ function Opened({ ws, d, title, now }: { ws: string; d: WorkspaceDeployment; tit
 	const live = isLive(d.status)
 	const stepsQ = useQuery(stepsQuery(ws, d.id, live))
 	const steps = stepsQ.data ?? []
-	// The step whose log matters: the last one that failed (a part's own step, after its
-	// stage's), else the last running or waiting one, else the last; as the deployment page picks.
-	const last = (st: string) => steps.filter((s) => s.state === st).at(-1)
-	const focus = last('failed') ?? last('running') ?? last('waiting') ?? steps.at(-1)
+	// The step whose log matters (logFocus): it stays on one part while parts run side by side.
+	const focus = logFocus(steps)
 	const log = useQuery({
 		// The deployment page's cache, so a log read there is not read again here.
 		queryKey: ['pipeline', ws, d.id, 'log', focus?.key],
 		queryFn: () => stepLog(ws, d.id, focus?.key ?? ''),
 		enabled: !!focus,
 		refetchInterval: live ? 3000 : false,
+		// The last log stays shown while the next step's loads.
+		placeholderData: keepPreviousData,
 	})
-	const lines = (log.data ?? '').trimEnd().split('\n').slice(-10)
+	// The log's clock is UTC; the shown time is the viewer's (the stored text is not changed).
+	const offset = zoneOffset(d.createdAt)
+	const lines = (log.data ?? '')
+		.trimEnd()
+		.split('\n')
+		.slice(-10)
+		.map((l) => localLogLine(l, offset))
 	const tag = focus ? stepName(focus.key, d).split(' ')[0].toLowerCase() : ''
 	return (
 		<section aria-label={title} className="mt-3 ml-7.5">
@@ -180,9 +187,7 @@ function Opened({ ws, d, title, now }: { ws: string; d: WorkspaceDeployment; tit
 				<p className="mt-2.5 text-note text-err-ink">The log could not be read. {log.error.message}</p>
 			)}
 			{focus && lines.join('').trim() && (
-				// The helper writes each line's time in UTC, not in the page's time zone.
 				<div className="mt-2.5">
-					<p className="mb-1.5 text-note text-ink-3">Log times are UTC.</p>
 					<div className="max-h-48 overflow-auto rounded-xl bg-term px-4 py-3 font-mono text-note leading-relaxed text-term-ink">
 						{lines.map((l, i) => (
 							// biome-ignore lint/suspicious/noArrayIndexKey: a log line has no id; the tail only moves

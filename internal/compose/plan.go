@@ -406,6 +406,16 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 		}
 		// ${NAME:-default} is optional, ${NAME} and ${NAME:?message} are
 		// required (#745): the same reading a deploy uses.
+		// A value that refers only to itself (X: ${X:-default}) has nothing
+		// to fill in: it becomes the default, a plain value to see and change
+		// (#1086).
+		if plain, ok := variables.SelfDefault(k, *v); ok {
+			ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: plain, Secret: variables.LooksSecret(k)})
+			if strings.Contains(plain, "localhost") || strings.Contains(plain, "127.0.0.1") {
+				p.note(Warn, "%s: %s defaults to an address on the same machine; set it to the app's public address.", n, k)
+			}
+			continue
+		}
 		required, optional := variables.References(*v)
 		for _, r := range refRE.FindAllStringSubmatch(*v, -1) {
 			required = append(required, r[1])

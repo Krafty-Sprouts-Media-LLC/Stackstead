@@ -52,7 +52,7 @@ func (f *fakeFiles) record(j proto.Job) {
 }
 
 // RunJob serves downloads (a file, or a folder as a tar).
-func (f *fakeFiles) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
+func (f *fakeFiles) RunJob(_ context.Context, server uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
 	f.record(j)
 	fj := j.Files
 	if fj == nil || (fj.Op != proto.FilesGet && fj.Op != proto.FilesTar) {
@@ -65,9 +65,9 @@ func (f *fakeFiles) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(p
 		return refusal(j, fj.Path+" was not found"), nil
 	}
 	if len(body) > 0 {
-		f.streams.Frame(j.Stream, body)
+		f.streams.Frame(server, j.Stream, body)
 	}
-	f.streams.Frame(j.Stream, nil)
+	f.streams.Frame(server, j.Stream, nil)
 	return proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true}, nil
 }
 
@@ -91,6 +91,9 @@ func (f *fakeFiles) StartJob(_ context.Context, _ uuid.UUID, j proto.Job) (func(
 		return proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true}, nil
 	}, nil
 }
+
+// Send takes messages to the helper (a download's acknowledgements); none matter here.
+func (f *fakeFiles) Send(context.Context, uuid.UUID, string, any) error { return nil }
 
 // SendFrame takes the upload's bytes from the control server; an empty frame ends them.
 func (f *fakeFiles) SendFrame(_ context.Context, _ uuid.UUID, id uint32, p []byte) error {

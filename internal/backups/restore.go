@@ -119,6 +119,11 @@ type Restore struct {
 	UpdatedAt    time.Time         `json:"updatedAt"`
 	Members      []string          `json:"members"`      // the services copied, by name
 	AlsoAffected []string          `json:"alsoAffected"` // other services an apply changes (shared volumes)
+	// EnvironmentID and Deploys: the environment and the services an apply
+	// deploys. A change waiting on one of them blocks Apply, so the dialog
+	// lists them with Review and Discard (#1099).
+	EnvironmentID uuid.UUID   `json:"environmentId"`
+	Deploys       []uuid.UUID `json:"deploys"`
 	// Point is backup, second or moment; Moment is the named moment's name.
 	Point  string `json:"point"`
 	Moment string `json:"moment,omitempty"`
@@ -145,6 +150,7 @@ func scanRestore(r pgx.Row) (Restore, error) {
 		x.Members = append(x.Members, m.Name)
 	}
 	x.AlsoAffected = []string{}
+	x.Deploys = []uuid.UUID{}
 	x.Point, x.Moment = x.detail.Point, x.detail.Moment
 	if x.Point == "" {
 		x.Point = PointBackup
@@ -161,7 +167,16 @@ func GetRestore(ctx context.Context, q db.Querier, ws, id uuid.UUID) (Restore, e
 	if err != nil {
 		return x, err
 	}
-	x.AlsoAffected, err = alsoAffected(ctx, q, x)
+	if x.AlsoAffected, err = alsoAffected(ctx, q, x); err != nil {
+		return x, err
+	}
+	if err := q.QueryRow(ctx, `select environment_id from services where workspace_id = $1 and id = $2`, ws, x.ServiceID).Scan(&x.EnvironmentID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return x, err
+	}
+	ps, err := plan(ctx, q, x)
+	for _, p := range ps {
+		x.Deploys = append(x.Deploys, p.id)
+	}
 	return x, err
 }
 

@@ -123,6 +123,12 @@ export type Follow = {
 	app?: string
 	/** Set once the deploy ended without going live: the changes show again. */
 	ended?: boolean
+	/**
+	 * When the deploy went live (ms). The server's list read after it holds
+	 * only changes made since, the same setting changed again included: they
+	 * count, and replace "live" (#1092).
+	 */
+	liveAt?: number
 }
 
 // One follow per environment, in memory: it lives across pages (the bar is the
@@ -142,21 +148,34 @@ export function startFollow(envId: string, f: Follow) {
 	emit()
 }
 
-/** The bar stops following (the result was shown, or dismissed). */
-export function endFollow(envId: string) {
+/** The bar stops following (the result was shown, or dismissed); with deployId, only if it still follows that deploy. */
+export function endFollow(envId: string, deployId?: string) {
+	if (deployId && follows.get(envId)?.deployId !== deployId) return
 	if (follows.delete(envId)) emit()
+}
+
+const subscribe = (l: () => void) => {
+	listeners.add(l)
+	return () => {
+		listeners.delete(l)
+	}
 }
 
 /** The deploy the bar follows for an environment, if any. */
 export function useFollow(envId: string): Follow | undefined {
-	useSyncExternalStore(
-		(l) => {
-			listeners.add(l)
-			return () => listeners.delete(l)
-		},
-		() => version,
-	)
+	useSyncExternalStore(subscribe, () => version)
 	return follows.get(envId)
+}
+
+/**
+ * Whether the bar follows a deploy in an environment. The shell keeps the bar
+ * there while it does, even once the server lists no changes: otherwise the
+ * bar went before it said "live", and the follow outlived it, so the next
+ * change brought back an old "Your 4 changes are live" (#1092).
+ */
+export function useFollowing(): (envId: string) => boolean {
+	useSyncExternalStore(subscribe, () => version)
+	return (envId) => follows.has(envId)
 }
 
 /**
@@ -168,11 +187,13 @@ export function useChanges(ws: string, envId: string, enabled = true) {
 	const staged = useQuery({ ...stagedQuery(ws, envId), enabled: enabled && !!envId })
 	const follow = useFollow(envId)
 	const all = staged.data
+	const readAt = staged.dataUpdatedAt
 	const rows = useMemo(() => {
 		if (!all) return undefined
-		const taken = follow && !follow.ended ? new Set(follow.ids) : undefined
+		const after = !!follow?.liveAt && readAt > follow.liveAt
+		const taken = follow && !follow.ended && !after ? new Set(follow.ids) : undefined
 		return mine(all).filter((r) => !taken?.has(r.id))
-	}, [all, follow])
+	}, [all, follow, readAt])
 	// Every change of the person's, whatever a followed deploy took: an app never deployed is told by it.
 	const everything = useMemo(() => (all ? mine(all) : undefined), [all])
 	return { rows, everything, isPending: staged.isPending }
