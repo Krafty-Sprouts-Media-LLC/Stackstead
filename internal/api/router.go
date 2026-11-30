@@ -59,6 +59,10 @@ type Deps struct {
 	// AccountLimiter caps sign-in attempts per account across all addresses;
 	// nil means AccountLoginLimit per 15 minutes.
 	AccountLimiter *auth.Limiter
+	// AddressLimiter caps password checks and resets per IP before anyone is
+	// signed in, whatever email they use; nil means AddressLimit per 15
+	// minutes (#45).
+	AddressLimiter *auth.Limiter
 	// KnownAddresses are where each account signed in before; the account cap
 	// does not apply there. nil means 30 days, up to 20 addresses per account.
 	KnownAddresses *auth.KnownAddresses
@@ -166,6 +170,11 @@ const AccountLoginLimit = 30
 // is sent.
 const ForgotLimit = 5
 
+// AddressLimit is how many sign-ins and password resets one IP may try per 15
+// minutes, whatever email they use (#45): far above an office of people
+// signing in, far below a flood of made-up emails.
+const AddressLimit = 60
+
 type server struct {
 	Deps
 	githubFailures *failures // why a GitHub setup failed, for its person, briefly
@@ -182,6 +191,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	if d.AccountLimiter == nil {
 		d.AccountLimiter = auth.NewLimiter(AccountLoginLimit, 15*time.Minute, d.Now)
+	}
+	if d.AddressLimiter == nil {
+		d.AddressLimiter = auth.NewLimiter(AddressLimit, 15*time.Minute, d.Now)
 	}
 	if d.ForgotLimiter == nil {
 		d.ForgotLimiter = auth.NewLimiter(ForgotLimit, time.Hour, d.Now)

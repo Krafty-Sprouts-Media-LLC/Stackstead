@@ -2,6 +2,7 @@
 package api
 
 import (
+	"errors"
 	"net"
 	"net/http"
 	"net/url"
@@ -139,7 +140,12 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	// addresses (guesses spread over many machines). The account cap is skipped
 	// on addresses this account signed in from before, so filling it from
 	// elsewhere cannot lock the owner out of their own network.
-	if !s.Limiter.Attempt(key) || (!s.KnownAddresses.Known(email, ip) && !s.AccountLimiter.Attempt(acct)) {
+	// Per address whatever the email, too: a new made-up email each time got a
+	// fresh allowance and a 64 MiB hash (#45).
+	known := s.KnownAddresses.Known(email, ip)
+	// A known address (this account signed in from it before) skips the
+	// per-address cap, so a flood from its network cannot lock its owner out.
+	if (!known && !s.AddressLimiter.Attempt("ip|"+addressKey(ip))) || !s.Limiter.Attempt(key) || (!known && !s.AccountLimiter.Attempt(acct)) {
 		WriteError(w, errRateLimited, s.Logf)
 		return
 	}
@@ -147,11 +153,18 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// Spend the same time as a real check so response timing does not reveal
 		// whether the email has an account.
-		_, _ = auth.VerifyPassword(dummyHash, in.Password)
+		if _, berr := auth.VerifyPassword(dummyHash, in.Password); errors.Is(berr, auth.ErrBusy) {
+			WriteError(w, berr, s.Logf)
+			return
+		}
 		WriteError(w, errBadLogin, s.Logf)
 		return
 	}
-	if ok, err := auth.VerifyPassword(hash, in.Password); err != nil || !ok {
+	if ok, err := auth.VerifyPasswordFrom(hash, in.Password, known); err != nil || !ok {
+		if errors.Is(err, auth.ErrBusy) {
+			WriteError(w, err, s.Logf) // busy is not a wrong password
+			return
+		}
 		WriteError(w, errBadLogin, s.Logf)
 		return
 	}
@@ -261,4 +274,16 @@ func (s *server) touchLogin(r *http.Request, id uuid.UUID) {
 	if err := s.Store.TouchLogin(r.Context(), id); err != nil {
 		s.Logf("could not record sign-in time: %v", err)
 	}
+}
+
+// addressKey is the address a per-address limit counts: an IPv4 address as
+// it is, an IPv6 one by its /64, since one machine or network holds a whole
+// /64 and could otherwise take a fresh allowance for each address in it
+// (#1073 review).
+func addressKey(ip string) string {
+	a := net.ParseIP(ip)
+	if a == nil || a.To4() != nil {
+		return ip
+	}
+	return a.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }

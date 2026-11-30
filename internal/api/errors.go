@@ -58,6 +58,9 @@ func toAPIError(err error) *Error {
 		errors.As(err, &me)
 		return &Error{Status: http.StatusConflict, Code: "image_missing", Message: me.Error(),
 			Fields: map[string]any{"choices": me.Choices, "copyFrom": me.CopyFrom}}
+	case errors.Is(err, auth.ErrBusy):
+		// Every password-hashing slot is taken (#45): a retry soon works.
+		return &Error{Status: http.StatusServiceUnavailable, Code: "busy", Message: err.Error()}
 	case errors.As(err, new(*actions.InvalidError)):
 		var ie *actions.InvalidError
 		errors.As(err, &ie)

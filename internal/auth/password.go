@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
@@ -34,8 +35,53 @@ func ValidatePassword(pw string) error {
 	return nil
 }
 
+// ErrBusy is returned when every password-hashing slot stayed taken for
+// hashWait: the request is answered "busy, try again" instead of starting one
+// more 64 MiB hash (#45).
+var ErrBusy = errors.New("Signing in is busy right now. Try again in a few seconds.") //nolint:staticcheck // user-facing sentence
+
+// hashSlots bounds the password hashes run at once: each takes 64 MiB, so a
+// flood of sign-ins, resets or made-up emails before anyone is signed in
+// could otherwise exhaust the control server's memory (#45). Four is 256 MiB
+// at most, and still several sign-ins a second.
+var hashSlots = make(chan struct{}, 4)
+
+// hashWait is how long a hash waits for a slot before ErrBusy.
+var hashWait = 10 * time.Second
+
+// knownSlot is one more slot, only for a sign-in from an address its account
+// signed in from before: a flood of strangers filling hashSlots cannot keep
+// the owner out of their own dashboard (#1073 review).
+var knownSlot = make(chan struct{}, 1)
+
+// takeHashSlot waits up to hashWait for a slot, and returns its release.
+func takeHashSlot() (func(), error) { return takeSlot(false) }
+
+// takeSlot is takeHashSlot; known may also take knownSlot.
+func takeSlot(known bool) (func(), error) {
+	t := time.NewTimer(hashWait)
+	defer t.Stop()
+	var reserved chan struct{}
+	if known {
+		reserved = knownSlot
+	}
+	select {
+	case hashSlots <- struct{}{}:
+		return func() { <-hashSlots }, nil
+	case reserved <- struct{}{}: // a nil channel is never ready
+		return func() { <-reserved }, nil
+	case <-t.C:
+		return nil, ErrBusy
+	}
+}
+
 // HashPassword returns an argon2id hash like $argon2id$v=19$m=65536,t=3,p=2$salt$key.
 func HashPassword(pw string) (string, error) {
+	release, err := takeHashSlot()
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	salt := make([]byte, saltLen)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
@@ -47,7 +93,12 @@ func HashPassword(pw string) (string, error) {
 }
 
 // VerifyPassword reports whether pw matches hash, comparing in constant time.
-func VerifyPassword(hash, pw string) (bool, error) {
+func VerifyPassword(hash, pw string) (bool, error) { return VerifyPasswordFrom(hash, pw, false) }
+
+// VerifyPasswordFrom is VerifyPassword for a sign-in; known says the
+// address is one the account signed in from before, which may use the
+// reserved slot when every other is taken (#1073 review).
+func VerifyPasswordFrom(hash, pw string, known bool) (bool, error) {
 	parts := strings.Split(hash, "$")
 	if len(parts) != 6 || parts[1] != "argon2id" {
 		return false, errors.New("password hash is not argon2id")
@@ -71,6 +122,11 @@ func VerifyPassword(hash, pw string) (bool, error) {
 	if err != nil {
 		return false, errors.New("password hash key is damaged")
 	}
+	release, err := takeSlot(known)
+	if err != nil {
+		return false, err
+	}
+	defer release()
 	got := argon2.IDKey([]byte(pw), salt, t, m, p, uint32(len(want)))
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }
