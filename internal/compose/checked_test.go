@@ -1,0 +1,68 @@
+// Tests for the checks an imported app goes through and for how an import
+// again merges settings (#108, #127).
+package compose
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+)
+
+// #108: Compose holds a CPU limit as a 32-bit number of cores, which must come
+// out as the number in the file, not 0.10000000149.
+func TestPlan_CPULimitIsCores(t *testing.T) {
+	file := "services:\n  web:\n    image: nginx:1.29\n    deploy:\n      resources:\n        limits:\n          cpus: \"0.1\"\n          memory: 256M\n"
+	p, err := Plan(t.Context(), []byte(file), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Services[0].Settings.CPU; got != 0.1 {
+		t.Fatalf("cpu = %v, want 0.1", got)
+	}
+	if got := cores(2); got != 2 {
+		t.Fatalf("cores(2) = %v", got)
+	}
+}
+
+// #108: an app whose settings or image the plan only warned about is refused,
+// saying which service and what to change.
+func TestCheckPlanned_RefusesWhatServiceCreateRefuses(t *testing.T) {
+	bad := PlannedService{Name: "web", Image: "nginx", Settings: services.Defaults()}
+	bad.Settings.Health = services.Health{Kind: "http", Port: 80, Path: "health"}
+	_, _, err := checkPlanned(bad)
+	if err == nil || !strings.Contains(err.Error(), "web: ") || !strings.Contains(err.Error(), "must start with /") {
+		t.Fatalf("bad health path: %v", err)
+	}
+	bad = PlannedService{Name: "web", Image: "ng inx", Settings: services.Defaults()}
+	if _, _, err := checkPlanned(bad); err == nil || !strings.Contains(err.Error(), "web: ") {
+		t.Fatalf("bad image: %v", err)
+	}
+	good := PlannedService{Name: "web", Image: " nginx ", Settings: services.Defaults()}
+	img, _, err := checkPlanned(good)
+	if err != nil || img != "nginx" {
+		t.Fatalf("good = %q, %v", img, err)
+	}
+}
+
+// #127: what the file does not mention keeps its value; what it says wins.
+func TestMergeSettings_KeepsWhatTheFileDoesNotSay(t *testing.T) {
+	have := services.Defaults()
+	have.Port = 80
+	have.Health = services.Health{Kind: "tcp", Port: 80}
+	have.Replicas = 3
+	have.Aliases = []string{"wp-x1"}
+	file := services.Defaults() // the file has no ports and no healthcheck
+	file.MemoryBytes = 256 << 20
+	got := mergeSettings(have, file)
+	if got.Port != 80 || got.Health.Kind != "tcp" || got.Replicas != 3 || len(got.Aliases) != 1 {
+		t.Fatalf("settings made here were reset: %+v", got)
+	}
+	if got.MemoryBytes != 256<<20 {
+		t.Fatalf("memory from the file = %d", got.MemoryBytes)
+	}
+	file.Port = 8080
+	if got := mergeSettings(have, file); got.Port != 8080 {
+		t.Fatalf("a port the file says = %d, want 8080", got.Port)
+	}
+}

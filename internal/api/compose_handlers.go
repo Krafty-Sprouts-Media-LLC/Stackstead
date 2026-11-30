@@ -9,6 +9,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
 func (s *server) mountCompose(h func(string, http.HandlerFunc)) {
@@ -22,7 +23,13 @@ func (s *server) mountCompose(h func(string, http.HandlerFunc)) {
 }
 
 // composePlan shows what an import would make. Values never appear in it.
+// It needs a developer, like the import: it runs the Compose loader on what
+// the caller sends, so a viewer has no business doing that (#109).
 func (s *server) composePlan(w http.ResponseWriter, r *http.Request) {
+	if err := requireRole(r, tenancy.RoleDeveloper); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		WriteError(w, errNotFound, s.Logf)

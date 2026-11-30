@@ -519,7 +519,7 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 			st.Replicas = *d.Replicas
 		}
 		if lim := d.Resources.Limits; lim != nil {
-			st.CPU = float64(lim.NanoCPUs)
+			st.CPU = cores(float32(lim.NanoCPUs))
 			st.MemoryBytes = int64(lim.MemoryBytes)
 		}
 	}

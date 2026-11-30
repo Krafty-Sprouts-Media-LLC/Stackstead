@@ -271,3 +271,45 @@ func TestMapDatabaseAsAppKeepsItsDataVolume(t *testing.T) {
 		t.Fatalf("volumes = %+v", vols)
 	}
 }
+
+// #330: on Dokploy every service shares one network, so an app can reach a
+// database of another environment by name. Here each environment has its own
+// network, so the report says so (With a note) and what to do.
+func TestMapAppUsingDatabaseOfAnotherEnvironmentGetsANote(t *testing.T) {
+	pg := db("postgres", "pg1", "shop-db", "postgres:16") // appName shop-db-z9
+	web := app("a1", "web", func(a *dokploy.Application) {
+		a.Env = "DATABASE_URL=postgres://shop:pw@shop-db-z9:5432/shop\nLONGER=shop-db-z9-replica"
+	})
+	other := app("a2", "api", func(a *dokploy.Application) {
+		a.EnvironmentID = "e2"
+		a.Env = "SOMETHING=shop-db-z99"
+	})
+	d := Details{Apps: map[string]dokploy.Application{"a1": web, "a2": other}, DBs: map[string]DB{"pg1": pg}}
+	p := dokploy.Project{ProjectID: "p1", Name: "Shop", Environments: []dokploy.Environment{
+		{EnvironmentID: "e1", Name: "production", Postgres: []dokploy.ServiceRef{ref("pg1", "shop-db", "shop-db-z9")}},
+		{EnvironmentID: "e2", Name: "staging", Applications: []dokploy.ServiceRef{ref("a1", "web", web.AppName)}},
+		{EnvironmentID: "e3", Name: "tools", Applications: []dokploy.ServiceRef{ref("a2", "api", other.AppName)}},
+	}}
+	r, err := Map(p, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	it := item(t, r, "application:a1")
+	if it.Grade != Note || !strings.Contains(it.Note, "shop-db") || !strings.Contains(it.Note, "another Dokploy environment") || !strings.Contains(it.Note, "Move the database") {
+		t.Fatalf("web = %+v", it)
+	}
+	if strings.Contains(it.Note, "pw") {
+		t.Fatalf("the note shows a value: %s", it.Note)
+	}
+	// A name that only starts like the database's does not count.
+	if it := item(t, r, "application:a2"); it.Grade != Comes || strings.Contains(it.Note, "another Dokploy environment") {
+		t.Fatalf("api = %+v", it)
+	}
+	// In the database's own environment there is nothing to say.
+	p.Environments[0].Applications = []dokploy.ServiceRef{ref("a1", "web", web.AppName)}
+	p.Environments[1].Applications = nil
+	r, _ = Map(p, d)
+	if it := item(t, r, "application:a1"); it.Grade != Comes {
+		t.Fatalf("same environment = %+v", it)
+	}
+}

@@ -42,6 +42,10 @@ func CheckName(s string) (string, error) {
 	return name, nil
 }
 
+// CheckImage trims an image name and refuses one that cannot be pulled, with
+// the same message service.create gives. Imports use it too (#108).
+func CheckImage(s string) (string, error) { return checkImage(s) }
+
 func checkImage(s string) (string, error) {
 	img := strings.TrimSpace(s)
 	if img == "" || strings.ContainsAny(img, " \t\n") || strings.Contains(img, "@") && !strings.Contains(img, "@sha256:") {
