@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -487,5 +488,32 @@ func TestMask_HidesTheStartOfASecretACutLineEndsWith(t *testing.T) {
 	two := "first " + secret + "\nsecond correct hor" + proto.LineCutMark
 	if got := variables.MaskValues([]string{secret}, two); strings.Contains(got, "correct") {
 		t.Fatalf("lines = %q", got)
+	}
+}
+
+// #1154 review: a short first word, and a shorter secret inside a longer one,
+// still hide the start of the longer secret at a cut; a huge secret (a file)
+// does not make masking slow.
+func TestMask_CutLineEdgeCases(t *testing.T) {
+	pass := "my horse battery staple"
+	if got := variables.MaskValues([]string{pass}, "login my"+proto.LineCutMark); strings.Contains(got, " my") {
+		t.Fatalf("a short first word stayed: %q", got)
+	}
+	long, short := "correct horse battery staple", "horse"
+	if got := variables.MaskValues([]string{long, short}, "with correct horse"+proto.LineCutMark); strings.Contains(got, "correct") {
+		t.Fatalf("the longer secret's start stayed: %q", got)
+	}
+	if got := variables.MaskValues([]string{pass}, "army"+proto.LineCutMark); got != "army"+proto.LineCutMark {
+		t.Fatalf("a word that only ends like the secret's start was hidden: %q", got)
+	}
+	huge := strings.Repeat("a", 200<<10)
+	var text strings.Builder
+	for range 200 {
+		text.WriteString(strings.Repeat("a", 16<<10) + proto.LineCutMark + "\n")
+	}
+	start := time.Now()
+	_ = variables.MaskValues([]string{huge}, text.String())
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("masking 200 cut lines with a 200 KB secret took %v", d)
 	}
 }

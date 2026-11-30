@@ -242,34 +242,53 @@ func Mask(r Resolved, text string) string { return MaskValues(r.secrets, text) }
 func MaskValues(values []string, text string) string {
 	vs := slices.Clone(values)
 	slices.SortFunc(vs, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	// A line cut short can end inside a secret, keeping its start (the first
+	// words of a passphrase survive the cut): the end of a cut line that
+	// starts a secret is hidden too (#1126). Done before whole values are
+	// replaced, so a shorter secret inside a longer one cannot break the
+	// match. A line not cut is left alone.
+	if strings.Contains(text, proto.LineCutMark) {
+		lines := strings.Split(text, "\n")
+		for i, ln := range lines {
+			body, ok := strings.CutSuffix(ln, proto.LineCutMark)
+			if !ok {
+				continue
+			}
+			for _, v := range vs {
+				if len(v) >= 4 {
+					body = maskCutStart(body, v)
+				}
+			}
+			lines[i] = body + proto.LineCutMark
+		}
+		text = strings.Join(lines, "\n")
+	}
 	for _, v := range vs {
 		if len(v) >= 4 {
 			text = strings.ReplaceAll(text, v, MaskWith)
 		}
 	}
-	if !strings.Contains(text, proto.LineCutMark) {
-		return text
-	}
-	// A line cut short can end inside a secret, keeping its start (the first
-	// words of a passphrase survive the cut): the end of a cut line that
-	// starts a secret is hidden too (#1126). A line not cut is left alone.
-	lines := strings.Split(text, "\n")
-	for i, ln := range lines {
-		body, ok := strings.CutSuffix(ln, proto.LineCutMark)
-		if !ok {
+	return text
+}
+
+// maskCutStart hides the end of body when it is the start of secret v: the
+// longest such end, of 4 bytes or more, or a shorter one that begins a word
+// (a passphrase's short first word). Positions are tried from the longest
+// end down, each only where body has v's first byte.
+func maskCutStart(body, v string) string {
+	for i := max(0, len(body)-(len(v)-1)); i < len(body); i++ {
+		if body[i] != v[0] || !strings.HasPrefix(v, body[i:]) {
 			continue
 		}
-		for _, v := range vs {
-			for k := min(len(v)-1, len(body)); k >= 4; k-- {
-				if strings.HasSuffix(body, v[:k]) {
-					body = body[:len(body)-k] + MaskWith
-					break
-				}
-			}
+		if len(body)-i >= 4 || i == 0 || !isWordByte(body[i-1]) {
+			return body[:i] + MaskWith
 		}
-		lines[i] = body + proto.LineCutMark
 	}
-	return strings.Join(lines, "\n")
+	return body
+}
+
+func isWordByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b >= 0x80
 }
 
 // Scope says which parts of an environment a variable reaches. A variable
