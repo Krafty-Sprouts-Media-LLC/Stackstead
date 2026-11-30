@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/files"
@@ -56,6 +57,9 @@ func (r *Reconciler) files(ctx context.Context, j proto.Job) proto.JobResult {
 	fail := func(msg string) proto.JobResult {
 		res.OK, res.Message = false, msg
 		return res
+	}
+	if j.Stream != 0 {
+		defer r.FilesFlow.forget(j.Stream) // registered when the job arrived, even if refused here
 	}
 	f := j.Files
 	if f == nil || f.Volume == "" || !filesOps[f.Op] {
@@ -170,14 +174,131 @@ func (r *Reconciler) filesStreamed(ctx context.Context, j proto.Job, f *proto.Fi
 	if r.SendFrame == nil {
 		return fail("This server cannot send files, so Files is not available here.")
 	}
-	w := &frameWriter{id: j.Stream, send: r.SendFrame}
-	_, err = run.RunOnce(ctx, o, nil, w)
+	// With a window (#1078) the bytes keep to the control server's credit,
+	// and its TunnelClose stops the container, so a person who stops reading
+	// holds nothing here.
+	dctx, stop := context.WithCancel(ctx)
+	defer stop()
+	send := r.SendFrame
+	if dl := r.FilesFlow.take(j.Stream, stop); dl != nil {
+		if err := r.FilesFlow.Ack(proto.TunnelAck{StreamID: j.Stream}); err != nil {
+			return fail("This server could not start the download. Nothing was changed.")
+		}
+		send = func(id uint32, p []byte) error {
+			if len(p) > 0 {
+				if err := dl.win.Wait(dctx, nil); err != nil {
+					return err
+				}
+				dl.win.Add(proto.FrameCost(len(p)))
+			}
+			return r.SendFrame(id, p)
+		}
+	}
+	w := &frameWriter{id: j.Stream, send: send}
+	_, err = run.RunOnce(dctx, o, nil, w)
 	// The empty frame ends the download even when it failed; the answer says why.
 	_ = w.Close()
 	if err != nil {
 		return fail(fmt.Sprintf("The download did not finish: %v", err))
 	}
 	return res
+}
+
+// FilesFlow keeps the windows of the downloads in progress (#1078): what the
+// control server has acknowledged, and how to stop a download it closed.
+// Expect is called on the connection's read loop when the job arrives, so an
+// acknowledgement or a close that follows at once is not lost.
+type FilesFlow struct {
+	// Ack tells the control server this helper keeps to a download's window.
+	Ack func(a proto.TunnelAck) error
+
+	mu  sync.Mutex
+	dls map[uint32]*download
+}
+
+// download is one download's window and its stop.
+type download struct {
+	win     *proto.Window
+	stop    func() // cancels the container; nil until the job starts
+	stopped bool   // closed before the job started
+}
+
+// NewFilesFlow returns no downloads; ack sends acknowledgements.
+func NewFilesFlow(ack func(a proto.TunnelAck) error) *FilesFlow {
+	return &FilesFlow{Ack: ack, dls: map[uint32]*download{}}
+}
+
+// Expect registers a download the control server asked to keep to window
+// bytes. A zero window (an older control server) registers nothing.
+func (f *FilesFlow) Expect(id uint32, window int) {
+	if f == nil || window <= 0 || f.Ack == nil {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.dls[id] == nil {
+		f.dls[id] = &download{win: proto.NewWindow(window)}
+	}
+}
+
+// take hands the job its download, with stop to cancel it, or nil when it
+// has no window. A download closed before its job started is stopped at once.
+func (f *FilesFlow) take(id uint32, stop func()) *download {
+	if f == nil {
+		return nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	dl := f.dls[id]
+	if dl == nil {
+		return nil
+	}
+	dl.stop = stop
+	if dl.stopped {
+		stop()
+	}
+	return dl
+}
+
+// forget drops a download once its job is over, however it ended.
+func (f *FilesFlow) forget(id uint32) {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	delete(f.dls, id)
+	f.mu.Unlock()
+}
+
+// Acked gives a download credit back: the control server passed on n bytes.
+func (f *FilesFlow) Acked(id uint32, n int) {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	dl := f.dls[id]
+	f.mu.Unlock()
+	if dl != nil {
+		dl.win.Give(n)
+	}
+}
+
+// Stop ends a download the control server closed: nobody reads it any more.
+func (f *FilesFlow) Stop(id uint32) {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	dl := f.dls[id]
+	var stop func()
+	if dl != nil {
+		dl.stopped = true
+		stop = dl.stop
+	}
+	f.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
 }
 
 // filesProgramPath is the helper's own executable, resolved, for the Files container.

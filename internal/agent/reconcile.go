@@ -81,6 +81,8 @@ type Reconciler struct {
 	// the ones it sends: images copied between servers ride on them.
 	SendFrame func(id uint32, p []byte) error
 	Streams   *Streams
+	// FilesFlow keeps Files downloads to the control server's window (#1078).
+	FilesFlow *FilesFlow
 	// SnapshotRoot is where database snapshots are kept (SnapshotRoot when empty).
 	SnapshotRoot string
 	// LogRoot is where services' output is kept (LogRoot when empty).

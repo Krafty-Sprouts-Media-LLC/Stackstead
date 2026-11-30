@@ -164,7 +164,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	fd.OnFrame = func(id uuid.UUID, stream uint32, p []byte) {
 		switch {
 		case stream >= proto.FilesStreamBase:
-			filesStreams.Frame(stream, p)
+			filesStreams.Frame(id, stream, p)
 		case stream >= proto.TermStreamBase && stream < proto.CopyStreamBase:
 			if terms != nil {
 				terms.Frame(id, stream, p)
@@ -301,6 +301,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		},
 		OnMessage: func(ctx context.Context, id uuid.UUID, env proto.Envelope) {
 			tunnels.Handle(ctx, id, env)
+			filesStreams.Handle(ctx, id, env)
 			terms.Handle(ctx, id, env)
 			logs.Handle(ctx, id, env)
 			if env.Type == proto.TypeUpdateResult {
