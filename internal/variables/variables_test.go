@@ -527,3 +527,46 @@ func TestMask_CutStartNeverBreaksAWholeSecret(t *testing.T) {
 		t.Fatalf("part of the secret shows: %q", got)
 	}
 }
+
+// A secret that is the app's own name must not blank that word in every log
+// line; a real secret is still hidden, even cut across lines (#1158).
+func TestMask_OwnNameSecretStaysReadable(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "DB_NAME", "value": "booking", "secret": true})
+	f.set(t, map[string]any{"name": "PROCESS", "value": "web", "secret": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "API_KEY", "value": "key-123456789", "secret": true})
+	mask, err := variables.MaskerFor(context.Background(), f.pool, f.box, f.ws, f.web, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mask("[Booking] entrypoint: web path, key-123456789"); got != "[Booking] entrypoint: web path, "+variables.MaskWith {
+		t.Fatalf("masked = %q", got)
+	}
+	res := f.resolve(t, f.web, variables.Next, nil)
+	if got := variables.Mask(res, "[booking] up key-123456789"); got != "[booking] up "+variables.MaskWith {
+		t.Fatalf("resolved mask = %q", got)
+	}
+	cut := "key-1234" + proto.LineCutMark
+	if got := mask(cut); strings.Contains(got, "key-1234") {
+		t.Fatalf("a long secret cut across lines is not hidden: %q", got)
+	}
+}
+
+func TestList_FlagsWeakSecrets(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "DB_NAME", "value": "Booking", "secret": true})
+	f.set(t, map[string]any{"name": "PIN", "value": "1234", "secret": true})
+	f.set(t, map[string]any{"name": "API_KEY", "value": "key-123456789", "secret": true})
+	f.set(t, map[string]any{"name": "PLAIN", "value": "booking"})
+	list, err := variables.List(context.Background(), f.pool, f.box, as(tenancy.RoleOwner), f.ws, f.env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, e := range list {
+		got[e.Name] = e.Weak
+	}
+	if got["DB_NAME"] != "name" || got["PIN"] != "short" || got["API_KEY"] != "" || got["PLAIN"] != "" {
+		t.Fatalf("weak = %v", got)
+	}
+}

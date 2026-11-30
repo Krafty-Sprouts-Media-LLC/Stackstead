@@ -104,6 +104,42 @@ describe('the pipeline screen', () => {
 		).toBeInTheDocument()
 	})
 
+	// With the previous log kept while the next loaded, a click showed the old step's lines
+	// under the new step's title, and "Reading the log..." never showed (#1145).
+	it('a clicked step never shows the previous step’s lines while its own load', async () => {
+		api(
+			'developer',
+			() => deployment(),
+			() => FAILED_STEPS,
+			{
+				[`GET ${W}/deployments/d1/steps/checks/log`]: {
+					stream: new ReadableStream<Uint8Array>({ start() {} }),
+				},
+			},
+		)
+		renderAt('/w1/deployments/d1')
+		const log = await screen.findByRole('region', { name: 'Step log' })
+		await within(log).findByText(/column "reminder_sent_at" already exists/)
+		await userEvent.click(screen.getByRole('button', { name: /^GitHub checks/ }))
+		expect(await within(log).findByText('Reading the log…')).toBeInTheDocument()
+		expect(within(log).queryByText(/reminder_sent_at/)).not.toBeInTheDocument()
+	})
+
+	// A cut-off step name can be read by hovering it (#1107).
+	it('a step name that may be cut short has its full name as a title', async () => {
+		api(
+			'developer',
+			() => deployment(),
+			() => FAILED_STEPS,
+		)
+		renderAt('/w1/deployments/d1')
+		await screen.findByRole('region', { name: 'Step log' })
+		for (const b of screen.getAllByRole('button', { name: /^(GitHub checks|Release step)/ })) {
+			const label = b.querySelector('span.truncate') as HTMLElement
+			expect(label.getAttribute('title')).toBe(label.textContent)
+		}
+	})
+
 	it('what a part waited for is said in words, apart from how long it ran (#811)', async () => {
 		api(
 			'developer',

@@ -209,6 +209,10 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		v.value = value
 		final[n] = v
 	}
+	own, err := ownNames(ctx, q, wsID, envID)
+	if err != nil {
+		return Resolved{}, err
+	}
 	r := Resolved{Env: map[string]string{}, Sources: map[string]Source{}, Secret: map[string]bool{}}
 	names := make([]string, 0, len(final))
 	for n := range final {
@@ -220,7 +224,9 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		r.Sources[n] = v.source
 		if v.meta.Secret {
 			r.Secret[n] = true
-			r.secrets = append(r.secrets, v.value)
+			if !own[strings.ToLower(strings.TrimSpace(v.value))] {
+				r.secrets = append(r.secrets, v.value)
+			}
 		}
 		if v.meta.AsFile != "" {
 			r.Files = append(r.Files, proto.File{Path: v.meta.AsFile, Content: []byte(v.value), Mode: 0o444})
@@ -229,6 +235,53 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		r.Env[n] = v.value
 	}
 	return r, nil
+}
+
+// ownNames are the words that are the environment's own: its project, its
+// parts (by name and id) and their images' names, in lower case. A secret
+// that is one of these is an ordinary word in the app's own log lines
+// ("[telema] entrypoint"), so masking it blanks the very lines that explain a
+// failure and tells readers what the secret is (#1158).
+func ownNames(ctx context.Context, q db.Querier, wsID, envID uuid.UUID) (map[string]bool, error) {
+	own := map[string]bool{}
+	add := func(v string) {
+		if v = strings.ToLower(strings.TrimSpace(v)); v != "" {
+			own[v] = true
+		}
+	}
+	var project string
+	err := q.QueryRow(ctx, `select p.name from environments e join projects p on p.id = e.project_id where e.workspace_id = $1 and e.id = $2`, wsID, envID).Scan(&project)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	add(project)
+	rows, err := q.Query(ctx, `select id::text, name, image from services where workspace_id = $1 and environment_id = $2`, wsID, envID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, name, image string
+		if err := rows.Scan(&id, &name, &image); err != nil {
+			return nil, err
+		}
+		add(id)
+		add(name)
+		// "ghcr.io/acme/telema" is called telema.
+		add(image[strings.LastIndex(image, "/")+1:])
+	}
+	return own, rows.Err()
+}
+
+// weakWhy says why a secret value is a poor one, or "".
+func weakWhy(v string, own map[string]bool) string {
+	switch {
+	case own[strings.ToLower(strings.TrimSpace(v))]:
+		return "name"
+	case len(v) < WeakUnder:
+		return "short"
+	}
+	return ""
 }
 
 // MaskWith is what replaces a secret value.
@@ -369,7 +422,14 @@ type Entry struct {
 	FromExample bool        `json:"fromExample,omitempty"`
 	Version     int         `json:"version"`
 	Pending     Change      `json:"pending,omitempty"` // what the next deploy changes
+	// Weak says why a secret is a poor one: "name" when it is one of the
+	// environment's own names (it is not hidden in logs, so ordinary words
+	// stay readable, #1158), "short" when under WeakUnder characters.
+	Weak string `json:"weak,omitempty"`
 }
+
+// WeakUnder is the length under which a secret is flagged as short.
+const WeakUnder = 8
 
 // List returns an environment's variables, shared and per service, as the
 // next deploy will use them (deletions still pending are shown as such).
@@ -389,6 +449,10 @@ func List(ctx context.Context, q db.Querier, box *secrets.Box, a actions.Actor, 
 		return nil, err
 	}
 	here, err := pgx.CollectRows(idRows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, err
+	}
+	own, err := ownNames(ctx, q, wsID, envID)
 	if err != nil {
 		return nil, err
 	}
@@ -416,6 +480,8 @@ func List(ctx context.Context, q db.Querier, box *secrets.Box, a actions.Actor, 
 			}
 			s := string(v)
 			e.Value = &s
+		} else if v, err := box.Open(sealed, aad(x.ID)); err == nil && !m.Expand {
+			e.Weak = weakWhy(string(v), own)
 		}
 		out = append(out, e)
 	}
@@ -563,7 +629,11 @@ func secretValues(ctx context.Context, q db.Querier, box *secrets.Box, wsID, ser
 			}
 		}
 	}
-	return values, nil
+	own, err := ownNames(ctx, q, wsID, envID)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(values, func(v string) bool { return own[strings.ToLower(strings.TrimSpace(v))] }), nil
 }
 
 // secretName matches variable names that usually hold secrets.
