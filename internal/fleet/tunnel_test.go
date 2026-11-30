@@ -5,6 +5,7 @@ package fleet_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -116,4 +117,47 @@ func TestTunnel_HelperCloses(t *testing.T) {
 	if s.Reason() != "the database refused the connection" {
 		t.Fatalf("reason = %q", s.Reason())
 	}
+}
+
+// #102: the per-person limit is checked and the place reserved in one step,
+// so many opens at once cannot all pass a separate count.
+func TestTunnel_OpensAtOnceKeepThePerPersonLimit(t *testing.T) {
+	h := &echoHelper{}
+	tun := fleet.NewTunnels(h)
+	h.t = tun
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	opened, refused := 0, 0
+	start := make(chan struct{})
+	for range 10 {
+		wg.Go(func() {
+			<-start
+			s, err := tun.Open(context.Background(), uuid.New(), "db1", 5432, "dev@example.com")
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				opened++
+				t.Cleanup(func() { s.Close("done") })
+			case errors.Is(err, fleet.ErrTooManyTunnels):
+				refused++
+			default:
+				t.Errorf("open: %v", err)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	if opened != fleet.TunnelsPerPerson || refused != 10-fleet.TunnelsPerPerson {
+		t.Fatalf("%d opened, %d refused; want %d and %d", opened, refused, fleet.TunnelsPerPerson, 10-fleet.TunnelsPerPerson)
+	}
+	if n := tun.Count("dev@example.com"); n != fleet.TunnelsPerPerson {
+		t.Fatalf("count = %d", n)
+	}
+	// Another person is not affected.
+	s, err := tun.Open(context.Background(), uuid.New(), "db1", 5432, "ops@example.com")
+	if err != nil {
+		t.Fatalf("another person's open: %v", err)
+	}
+	s.Close("done")
 }

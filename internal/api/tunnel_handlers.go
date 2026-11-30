@@ -27,6 +27,9 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
 )
 
+// errTooManyTunnels refuses a fifth tunnel for one person.
+var errTooManyTunnels = &Error{Status: 409, Code: "too_many_tunnels", Message: "You already have 4 database tunnels open. Close one first."}
+
 func (s *server) mountTunnels(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/databases/{id}/tunnel", s.requireAuth(s.requireWorkspace(s.openTunnel)))
 }
@@ -39,8 +42,10 @@ func (s *server) openTunnel(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, ws := actorFrom(r), workspaceFrom(r)
 	owner := actor.UserID.String()
+	// Checked here so a refused tunnel records no Activity; Open checks
+	// again while taking the place, which is what holds the limit (#102).
 	if s.Tunnels.Count(owner) >= fleet.TunnelsPerPerson {
-		WriteError(w, &Error{Status: 409, Code: "too_many_tunnels", Message: "You already have 4 database tunnels open. Close one first."}, s.Logf)
+		WriteError(w, errTooManyTunnels, s.Logf)
 		return
 	}
 	out, err := s.Actions.Execute(r.Context(), "tunnel.open", callFor(r, mustJSON(map[string]any{"databaseId": id, "from": clientIP(r)})))
@@ -57,6 +62,10 @@ func (s *server) openTunnel(w http.ResponseWriter, r *http.Request) {
 
 	ctx := context.WithoutCancel(r.Context())
 	stream, err := s.Tunnels.Open(ctx, server, svc.String(), port, owner)
+	if errors.Is(err, fleet.ErrTooManyTunnels) {
+		WriteError(w, errTooManyTunnels, s.Logf)
+		return
+	}
 	if err != nil {
 		WriteError(w, &Error{Status: 503, Code: "server_offline", Message: "The server running " + name + " is not connected. Check it in Servers, then try again."}, s.Logf)
 		return
