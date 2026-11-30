@@ -198,6 +198,9 @@ func (d *Deps) waiting(ctx context.Context, q db.Querier, x Restore, ps []planne
 	if err != nil {
 		return err
 	}
+	count := func(n int) string {
+		return fmt.Sprintf("%d change%s", n, map[bool]string{true: "", false: "s"}[n == 1])
+	}
 	for _, p := range ps {
 		var names []string
 		for _, c := range pending {
@@ -207,10 +210,23 @@ func (d *Deps) waiting(ctx context.Context, q db.Querier, x Restore, ps []planne
 		}
 		if len(names) > 0 {
 			// Named, so the refusal says what to look at (#1099).
-			n := fmt.Sprintf("%d change%s", len(names), map[bool]string{true: "", false: "s"}[len(names) == 1])
-			return actions.Invalid(p.name + " has " + n + " waiting to deploy (" + strings.Join(names, ", ") +
+			return actions.Invalid(p.name + " has " + count(len(names)) + " waiting to deploy (" + strings.Join(names, ", ") +
 				"). Deploy or discard them first, so they do not go live with the restore.")
 		}
+	}
+	// A shared variable's change goes live with any deploy in its
+	// environment (ApplyStaged with variables.Refs), the restore's included
+	// (#1141). One limited to other parts would not, but is listed too, to
+	// keep the rule simple: nothing waiting goes along unseen.
+	var shared []string
+	for _, c := range pending {
+		if c.ServiceID == nil && c.Kind == deploys.KindVariable {
+			shared = append(shared, c.Target)
+		}
+	}
+	if len(shared) > 0 {
+		return actions.Invalid("The shared variables have " + count(len(shared)) + " waiting to deploy (" + strings.Join(shared, ", ") +
+			"). Deploy or discard them first, so they do not go live with the restore.")
 	}
 	return nil
 }
@@ -353,6 +369,13 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 	ps, err := plan(ctx, d.Pool, x)
 	if err != nil {
 		back(sentence(err))
+		return
+	}
+	// Changes made since Apply was pressed (the undo points can take
+	// minutes) would go live with the restore: look again while nothing
+	// live has changed (#1149).
+	if err := d.waiting(ctx, d.Pool, x, ps); err != nil {
+		back(sentence(err) + " Nothing live changed; apply again when ready.")
 		return
 	}
 	// 3. The copies stop first.

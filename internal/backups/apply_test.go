@@ -20,6 +20,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -536,5 +537,48 @@ func TestApplyRefusesSplittingASharedVolume(t *testing.T) {
 	}
 	if a.settings(t, a.db) != before || len(a.deployed) != 0 {
 		t.Fatal("something changed though the apply was refused")
+	}
+}
+
+// #1141: a waiting change to a shared variable goes live with any deploy in
+// its environment, a restore's included, so Apply waits for it too, and says
+// which.
+func TestApplyRefusedWithASharedVariableWaiting(t *testing.T) {
+	a := newApplyWorld(t)
+	variables.RegisterActions(a.reg, a.d.Box)
+	id := a.ready(t, []string{"volumes"})
+	if _, err := a.exec(t, admin, "variable.set", map[string]any{"environmentId": a.env, "name": "API_KEY", "value": "new-key"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := a.exec(t, admin, "backup.restore.apply", map[string]any{"id": id})
+	if err == nil || !strings.Contains(err.Error(), "shared variable") || !strings.Contains(err.Error(), "API_KEY") {
+		t.Fatalf("apply with a shared variable waiting = %v", err)
+	}
+}
+
+// #1149 review: a change made while Apply makes its undo points (minutes,
+// sometimes) would go live with the restore: Apply looks again before it
+// stops anything, and goes back to ready with nothing live changed.
+func TestApplyLooksAgainBeforeItChangesAnything(t *testing.T) {
+	a := newApplyWorld(t)
+	variables.RegisterActions(a.reg, a.d.Box)
+	id := a.ready(t, []string{"volumes"})
+	answer := a.f.answer
+	staged := false
+	a.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup && !staged { // the undo point: a teammate edits meanwhile
+			staged = true
+			if _, err := a.exec(t, admin, "variable.set", map[string]any{"environmentId": a.env, "name": "API_KEY", "value": "new"}); err != nil {
+				t.Error(err)
+			}
+		}
+		return answer(s, j)
+	}
+	x := a.apply(t, id)
+	if len(a.deployed) != 0 {
+		t.Fatalf("the restore deployed with a change made during Apply: %v", a.deployed)
+	}
+	if x.State != backups.RestoreReady || !strings.Contains(x.Error, "API_KEY") {
+		t.Fatalf("restore %s %q, want ready, naming the change", x.State, x.Error)
 	}
 }

@@ -270,6 +270,28 @@ describe('Apply with changes waiting (#1099)', () => {
 		await waitFor(() => expect(within(confirm).getByRole('button', { name: 'Apply' })).toBeEnabled())
 		expect(within(confirm).queryByRole('list', { name: 'Changes waiting' })).not.toBeInTheDocument()
 	})
+
+	it('lists a waiting shared variable too: it would go live with the restore (#1141)', async () => {
+		const SHARED = {
+			id: 'v-shared',
+			kind: 'variable',
+			serviceId: null,
+			target: 'API_KEY',
+			change: 'changed',
+			before: 'old',
+			after: 'new',
+		}
+		api('admin', { [`GET ${W}/environments/e1/staged`]: () => ({ body: { changes: [SHARED] } }) })
+		renderAt('/w1/backups/restores/r1')
+		await userEvent.click(await screen.findByRole('button', { name: 'Apply' }))
+		const confirm = await screen.findByRole('alertdialog')
+		expect(
+			await within(confirm).findByText(/Shared variables have 1 change waiting to deploy/),
+		).toBeInTheDocument()
+		const list = within(confirm).getByRole('list', { name: 'Changes waiting' })
+		expect(within(list).getByText(/API_KEY/)).toBeInTheDocument()
+		expect(within(confirm).getByRole('button', { name: 'Apply' })).toBeDisabled()
+	})
 })
 
 describe('Home', () => {
