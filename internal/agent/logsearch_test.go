@@ -264,3 +264,64 @@ func TestLogSearchJob(t *testing.T) {
 		t.Fatal("a helper keeping no output answered a search")
 	}
 }
+
+// #1124: a page of long lines must fit the control server's 1 MiB read limit
+// (JSON grows control characters sixfold); the next page carries on where it
+// stopped, so no line is skipped.
+func TestSearchPageFitsTheReadLimit(t *testing.T) {
+	var lines []string
+	for i := range 600 {
+		lines = append(lines, fmt.Sprintf("%04d %s", i, strings.Repeat("\x01", proto.LogLineMax-8)))
+	}
+	s := filled(t, lines...)
+	q := query("")
+	seen := map[string]bool{}
+	for pages := 0; ; pages++ {
+		p, err := s.Search(context.Background(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := proto.Encode(proto.TypeJobResult, proto.JobResult{Logs: &p})
+		if len(b) >= 1<<20 {
+			t.Fatalf("a page of %d lines is %d bytes, over the 1 MiB read limit", len(p.Lines), len(b))
+		}
+		for _, l := range p.Lines {
+			seen[l.Text[:4]] = true
+		}
+		if p.Next == "" || pages > 200 {
+			break
+		}
+		q.Cursor = p.Next
+	}
+	if len(seen) != 600 {
+		t.Fatalf("paged through %d of 600 lines", len(seen))
+	}
+}
+
+// #1153 review: "lines around" a line near the end of its day still holds
+// that line when long lines must be dropped to fit.
+func TestAroundKeepsTheLineAskedFor(t *testing.T) {
+	var lines []string
+	for i := range 80 {
+		lines = append(lines, fmt.Sprintf("%04d %s", i, strings.Repeat("\x01", proto.LogLineMax-8)))
+	}
+	s := filled(t, lines...)
+	p, err := s.Search(context.Background(), query(""))
+	if err != nil || len(p.Lines) == 0 {
+		t.Fatal(err)
+	}
+	newest := p.Lines[0] // "0079"
+	a, err := s.Around(context.Background(), "svc", newest.Cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, l := range a.Lines {
+		if l.Cursor == newest.Cursor {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the line asked for (%s) was dropped from %d lines around it", newest.Text[:4], len(a.Lines))
+	}
+}

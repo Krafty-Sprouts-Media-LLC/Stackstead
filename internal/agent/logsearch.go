@@ -133,6 +133,14 @@ func bucketIndex(from, to time.Time, n int, t time.Time) int {
 // q.Buckets > 0 it fills Buckets and Counts; when q.CountParts it fills
 // Counts (and NewestAt) without buckets (Phase 8 rest).
 func (s *LogStore) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage, error) {
+	p, err := s.search(ctx, q)
+	if err == nil {
+		fitPage(&p, true, "")
+	}
+	return p, err
+}
+
+func (s *LogStore) search(ctx context.Context, q proto.LogQuery) (proto.LogPage, error) {
 	if q.ServiceID == "" || strings.ContainsAny(q.ServiceID, `/\.`) {
 		return proto.LogPage{}, errors.New("not a service id")
 	}
@@ -262,6 +270,18 @@ func (s *LogStore) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage,
 // Around returns the lines kept just before and after the line at at (a
 // cursor), AroundLines each side, oldest first, from that line's day.
 func (s *LogStore) Around(ctx context.Context, service, at string) (proto.LogPage, error) {
+	p, err := s.around(ctx, service, at)
+	if err == nil {
+		keep := at
+		if c, ok := parseCursor(at); ok {
+			keep = c.String()
+		}
+		fitPage(&p, false, keep)
+	}
+	return p, err
+}
+
+func (s *LogStore) around(ctx context.Context, service, at string) (proto.LogPage, error) {
 	if service == "" || strings.ContainsAny(service, `/\.`) {
 		return proto.LogPage{}, errors.New("not a service id")
 	}
@@ -280,4 +300,48 @@ func (s *LogStore) Around(ctx context.Context, service, at string) (proto.LogPag
 		return true
 	})
 	return page, err
+}
+
+// pageBytes bounds a page's lines once encoded, well under the control
+// server's 1 MiB read limit on the helper connection (#1124): a page of long
+// lines (up to proto.LogLineMax each, growing sixfold in JSON) could pass it
+// and drop the whole connection.
+const pageBytes = 512 << 10
+
+// fitPage drops lines until the page fits pageBytes, keeping at least one.
+// A search page (newest first) drops its oldest and continues below the last
+// it kept, so the next page picks up the rest; lines around one line drop
+// from the end farther from it, never the line itself (keep: its cursor).
+func fitPage(p *proto.LogPage, search bool, keep string) {
+	size, sizes := 0, make([]int, len(p.Lines))
+	for i, l := range p.Lines {
+		b, _ := json.Marshal(l)
+		sizes[i] = len(b) + 1
+		size += sizes[i]
+	}
+	if size <= pageBytes {
+		return
+	}
+	lo, hi := 0, len(p.Lines)
+	// The line asked for (lines around one line): never dropped.
+	center := len(p.Lines) / 2
+	for i, l := range p.Lines {
+		if keep != "" && l.Cursor == keep {
+			center = i
+		}
+	}
+	for size > pageBytes && hi-lo > 1 {
+		dropEnd := search || lo == center || (hi-1 != center && hi-1-center >= center-lo)
+		if dropEnd {
+			hi--
+			size -= sizes[hi]
+		} else {
+			size -= sizes[lo]
+			lo++
+		}
+	}
+	p.Lines = p.Lines[lo:hi]
+	if search && len(p.Lines) > 0 {
+		p.Next = p.Lines[len(p.Lines)-1].Cursor
+	}
 }
