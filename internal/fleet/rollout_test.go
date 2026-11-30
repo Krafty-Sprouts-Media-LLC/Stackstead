@@ -2,6 +2,7 @@
 package fleet_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -84,12 +85,20 @@ func TestRollout_StopsOnFailure(t *testing.T) {
 	w := newWorld(5)
 	r := w.rollout()
 	r.Step()
-	failed := w.sent[0]
-	r.Result(failed, proto.UpdateResult{Version: "v0.2.0", OK: false, Message: "checksum mismatch"})
+	first := w.sent[0]
+	r.Result(first, proto.UpdateResult{Version: "v0.2.0", OK: false, Message: "checksum mismatch"})
+	// One failure stays with that server (#110): it is skipped, and the
+	// next server is tried, so one helper cannot stop every update.
 	w.sent = nil
 	r.Step()
-	if len(w.sent) != 0 || !r.Status().Stopped || r.Status().Reason == "" {
-		t.Fatalf("after a failure: sent %d, status %+v", len(w.sent), r.Status())
+	if len(w.sent) != 1 || w.sent[0] == first || r.Status().Stopped {
+		t.Fatalf("after one failure: sent %v, status %+v", w.sent, r.Status())
+	}
+	r.Result(w.sent[0], proto.UpdateResult{Version: "v0.2.0", OK: false, Message: "no space left"})
+	w.sent = nil
+	r.Step()
+	if len(w.sent) != 0 || !r.Status().Stopped || !strings.Contains(r.Status().Reason, "2 servers could not update") {
+		t.Fatalf("after a second failure: sent %d, status %+v", len(w.sent), r.Status())
 	}
 	r.Resume()
 	r.Step()
@@ -164,5 +173,66 @@ func TestRollout_UpdateUsesTheAddressTheHelperConnectedOn(t *testing.T) {
 	}
 	if got := sentTo(""); got != "https://panel.example.com:7443/downloads/agent/linux/amd64" {
 		t.Fatalf("a helper connected by IP was sent %q", got)
+	}
+}
+
+// #110: only a helper that was sent an update can report on it.
+func TestRollout_IgnoresReportsFromHelpersNotUpdating(t *testing.T) {
+	w := newWorld(9)
+	r := w.rollout()
+	stranger := uuid.New()
+	for i := 0; i < 3; i++ {
+		r.Result(stranger, proto.UpdateResult{Version: "v0.2.0", OK: false, Message: "fake"})
+	}
+	r.Result(stranger, proto.UpdateResult{Version: "v0.2.0", OK: true})
+	r.Step()
+	if s := r.Status(); s.Stopped || len(w.sent) != 1 {
+		t.Fatalf("a stranger's reports changed the rollout: sent %d, %+v", len(w.sent), s)
+	}
+	// A server not waiting for an update cannot report either.
+	var idle uuid.UUID
+	for id := range w.helpers {
+		if id != w.sent[0] {
+			idle = id
+			break
+		}
+	}
+	r.Result(idle, proto.UpdateResult{Version: "v0.2.0", OK: false, Message: "fake"})
+	r.Result(idle, proto.UpdateResult{Version: "v0.2.0", OK: false, Message: "fake"})
+	if r.Status().Stopped {
+		t.Fatal("a server that was sent nothing stopped the rollout")
+	}
+}
+
+// #110: the first stage counts as done only when its server is back with the
+// new version, not when a helper says so.
+func TestRollout_FirstStageProvenByTheServerComingBack(t *testing.T) {
+	w := newWorld(9)
+	r := w.rollout()
+	r.Step()
+	trial := w.sent[0]
+	w.sent = nil
+	r.Step()
+	if len(w.sent) != 0 {
+		t.Fatalf("moved on before the first server came back: %d", len(w.sent))
+	}
+	w.helpers[trial].Version = "v0.2.0" // back, with no report at all
+	r.Step()
+	if len(w.sent) != 3 {
+		t.Fatalf("second stage sent %d, want 3", len(w.sent))
+	}
+}
+
+func TestRollout_ReasonIsCleaned(t *testing.T) {
+	w := newWorld(3)
+	r := w.rollout()
+	for i := 0; i < 2; i++ {
+		w.sent = nil
+		r.Step()
+		r.Result(w.sent[0], proto.UpdateResult{Version: "v0.2.0", OK: false, Message: "bad\x1b[31m\nline " + strings.Repeat("x", 500)})
+	}
+	reason := r.Status().Reason
+	if strings.ContainsAny(reason, "\x1b\n") || len(reason) > 300 {
+		t.Fatalf("reason not cleaned (%d bytes): %q", len(reason), reason)
 	}
 }
