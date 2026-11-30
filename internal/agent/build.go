@@ -9,6 +9,7 @@ package agent
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -43,6 +44,9 @@ const (
 	logFlush = 500 * time.Millisecond
 	// logBatch sends lines at once when this many are waiting.
 	logBatch = 1000
+	// logBatchBytes sends lines at once before their encoded size passes
+	// this: well under the control server's 1 MiB read limit (#1137).
+	logBatchBytes = 512 << 10
 	// maxLineBytes cuts one very long line (a minified file printed whole).
 	maxLineBytes = 8 << 10
 	// buildTimeout is a build's time limit when the job gives none.
@@ -350,6 +354,7 @@ type jobOutput struct {
 	hide     []string // secrets, longest first
 	mu       sync.Mutex
 	lines    []string
+	size     int // the waiting lines' encoded size
 	stop     chan struct{}
 	stopped  chan struct{}
 	stopOnce sync.Once
@@ -394,9 +399,17 @@ func (o *jobOutput) line(s string) {
 		}
 		s = s[:cut] + " … (line cut)"
 	}
+	// Its size once encoded: control characters grow sixfold in JSON.
+	enc, _ := json.Marshal(s)
 	o.mu.Lock()
+	if len(o.lines) > 0 && o.size+len(enc) > logBatchBytes {
+		o.mu.Unlock()
+		o.flush()
+		o.mu.Lock()
+	}
 	o.lines = append(o.lines, s)
-	full := len(o.lines) >= logBatch
+	o.size += len(enc)
+	full := len(o.lines) >= logBatch || o.size >= logBatchBytes
 	o.mu.Unlock()
 	if full {
 		o.flush()
@@ -406,7 +419,7 @@ func (o *jobOutput) line(s string) {
 func (o *jobOutput) flush() {
 	o.mu.Lock()
 	lines := o.lines
-	o.lines = nil
+	o.lines, o.size = nil, 0
 	o.mu.Unlock()
 	if len(lines) > 0 {
 		o.emit(proto.JobLog{Lines: lines})
