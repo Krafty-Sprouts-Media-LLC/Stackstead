@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"regexp"
 	"strconv"
@@ -42,20 +43,37 @@ type Domain struct {
 	// MaxBodyBytes is its upload limit; 0 is the proxy's standard 100 MB (#726).
 	MaxBodyBytes int64            `json:"maxBodyBytes,omitempty"`
 	Cert         *proto.CertState `json:"cert,omitempty"`
-	authHash     string
+	// Role is main, redirect or serves (#1089, #1161).
+	Role     string `json:"role"`
+	authHash string
+}
+
+// An address's role: the app's main address, one that sends visitors to the
+// main address (301, path and query kept), or one that serves the app too.
+// At most one own domain of an app is main (the database index
+// domains_one_main); with none, the Stackstead address is main.
+const (
+	RoleMain     = "main"
+	RoleRedirect = "redirect"
+	RoleServes   = "serves"
+)
+
+// validRole reports whether role is one of the three.
+func validRole(role string) bool {
+	return role == RoleMain || role == RoleRedirect || role == RoleServes
 }
 
 // OfService lists a service's own domains, oldest first.
 func OfService(ctx context.Context, q db.Querier, serviceID uuid.UUID) ([]Domain, error) {
 	rows, err := q.Query(ctx, `select id, service_id, host, force_https, www_redirect, coalesce(basic_auth_user, ''), coalesce(basic_auth_hash, ''),
-		coalesce(path_prefix, ''), max_body_bytes, cert from domains where service_id = $1 order by created_at`, serviceID)
+		coalesce(path_prefix, ''), max_body_bytes, cert, role from domains where service_id = $1 order by created_at, id`, serviceID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Domain, error) {
 		var d Domain
 		var cert []byte
-		err := r.Scan(&d.ID, &d.ServiceID, &d.Host, &d.ForceHTTPS, &d.WWWRedirect, &d.BasicAuth, &d.authHash, &d.PathPrefix, &d.MaxBodyBytes, &cert)
+		err := r.Scan(&d.ID, &d.ServiceID, &d.Host, &d.ForceHTTPS, &d.WWWRedirect, &d.BasicAuth, &d.authHash, &d.PathPrefix, &d.MaxBodyBytes, &cert, &d.Role)
 		if err == nil && cert != nil {
 			var c proto.CertState
 			if json.Unmarshal(cert, &c) == nil {
@@ -165,45 +183,20 @@ func Routes(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.
 		if err != nil {
 			return nil, err
 		}
-		if t := Temporary(ctx, q, s); t != "" {
-			// A password on any of the service's domains protects its
-			// temporary address too, or the site would be open there (#103).
-			temp := proto.Route{ServiceID: s.ID.String(), Hosts: []string{t}, Upstreams: up, ForceHTTPS: true}
-			// A restore's test copy is behind the password the restore showed once.
-			var user, hash string
-			if q.QueryRow(ctx, `select r.username, r.password_hash from restores r join services c on c.id = $1
-				where c.restore_of is not null and r.copies ->> c.restore_of::text = c.id::text and r.password_hash <> ''`, s.ID).Scan(&user, &hash) == nil {
-				temp.BasicAuth = &proto.BasicAuth{Username: user, PasswordHash: hash}
-			}
-			for _, d := range own {
-				if d.BasicAuth != "" {
-					temp.BasicAuth = &proto.BasicAuth{Username: d.BasicAuth, PasswordHash: d.authHash}
-					break
-				}
-			}
-			out = append(out, temp)
-		}
-		for _, d := range own {
-			r := proto.Route{ServiceID: s.ID.String(), Hosts: []string{d.Host}, Upstreams: up, ForceHTTPS: d.ForceHTTPS, WWWRedirect: d.WWWRedirect, PathPrefix: d.PathPrefix,
-				MaxBodyBytes: d.MaxBodyBytes}
-			if d.BasicAuth != "" {
-				r.BasicAuth = &proto.BasicAuth{Username: d.BasicAuth, PasswordHash: d.authHash}
-			}
-			out = append(out, r)
-		}
+		out = append(out, appRoutes(ctx, q, s, up, own)...)
 	}
 	return out, nil
 }
 
-// address is a part's public address: its first own domain, else its
-// temporary address, else "".
+// address is a part's public address: its main address (its main own
+// domain, else its temporary address), else "".
 func address(ctx context.Context, q db.Querier, s services.Service) (string, error) {
 	own, err := OfService(ctx, q, s.ID)
 	if err != nil {
 		return "", err
 	}
-	if len(own) > 0 {
-		return own[0].Host, nil
+	if m := mainOf(own); m != nil {
+		return m.Host, nil
 	}
 	return Temporary(ctx, q, s), nil
 }
@@ -284,13 +277,46 @@ func DNSWarnings(r Resolver) deploys.Check {
 	}
 }
 
-// SaveCerts stores the certificate state a server's proxy reported.
-func SaveCerts(ctx context.Context, q db.Querier, serverID uuid.UUID, certs []proto.CertState) {
+// SaveCerts stores the certificate state a server's proxy reported. It
+// reports whether a main address there started or stopped working over
+// HTTPS, which changes where the other addresses send visitors, so the
+// server's routes are due again.
+func SaveCerts(ctx context.Context, q db.Querier, serverID uuid.UUID, certs []proto.CertState) bool {
+	before := mainsReady(ctx, q, serverID)
 	for _, c := range certs {
 		b, _ := json.Marshal(c)
 		_, _ = q.Exec(ctx, `update domains d set cert = $3 from services s join environments e on e.id = s.environment_id
 			where d.service_id = s.id and e.server_id = $1 and lower(d.host) = lower($2)`, serverID, c.Host, b)
 	}
+	return !maps.Equal(before, mainsReady(ctx, q, serverID))
+}
+
+// mainsReady tells, for each main own domain on a server, whether it works
+// over HTTPS.
+func mainsReady(ctx context.Context, q db.Querier, serverID uuid.UUID) map[uuid.UUID]bool {
+	out := map[uuid.UUID]bool{}
+	rows, err := q.Query(ctx, `select d.id, d.cert from domains d join services s on s.id = d.service_id join environments e on e.id = s.environment_id
+		where e.server_id = $1 and d.role = 'main'`, serverID)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		var raw []byte
+		if rows.Scan(&id, &raw) != nil {
+			continue
+		}
+		var c *proto.CertState
+		if raw != nil {
+			c = &proto.CertState{}
+			if json.Unmarshal(raw, c) != nil {
+				c = nil
+			}
+		}
+		out[id] = certReady(c)
+	}
+	return out
 }
 
 var hostRE = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
@@ -317,7 +343,8 @@ type Deps struct {
 	CloudflareURL string
 }
 
-// RegisterActions adds domain.add, domain.remove and workspace.set_app_domain.
+// RegisterActions adds domain.add, domain.remove, domain.set_role,
+// domain.upload_limit and workspace.set_app_domain.
 func RegisterActions(reg *actions.Registry, d *Deps) {
 	push := func(ctx context.Context, id uuid.UUID) {
 		if d.Push != nil {
@@ -335,6 +362,10 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 				BasicAuth   *struct{ Username, Password string }
 				PathPrefix  string
 				Proxied     bool // the Cloudflare proxy, when Stackstead makes the record
+				// Role is main, redirect or serves. Left out: the app's first
+				// own domain is main, a later one redirects, one with a path
+				// serves (#1089).
+				Role string
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -369,13 +400,50 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			if p := strings.Trim(in.PathPrefix, "/"); p != "" {
 				prefix = "/" + p
 			}
+			if in.Role != "" && !validRole(in.Role) {
+				return actions.Result{}, actions.Invalid("An address is main, redirect or serves.")
+			}
+			if in.Role == RoleMain && prefix != nil {
+				return actions.Result{}, actions.Invalid(host + prefix.(string) + " is only part of a site, so it cannot be the main address. Add " + host + " without a path for that.")
+			}
+			// One change of an app's addresses at a time.
+			if _, err := tx.Exec(ctx, `select 1 from services where id = $1 for update`, s.ID); err != nil {
+				return actions.Result{}, err
+			}
+			role := in.Role
+			if role == "" {
+				var whole bool // the app has an own domain without a path
+				if err := tx.QueryRow(ctx, `select exists (select 1 from domains where service_id = $1 and coalesce(path_prefix, '') = '')`, s.ID).Scan(&whole); err != nil {
+					return actions.Result{}, err
+				}
+				switch {
+				case prefix != nil:
+					role = RoleServes
+				case !whole:
+					role = RoleMain
+				default:
+					role = RoleRedirect
+				}
+			}
+			stepped := ""
+			if role == RoleMain {
+				if stepped, err = stepDown(ctx, tx, s.ID); err != nil {
+					return actions.Result{}, err
+				}
+				if stepped == "" {
+					stepped = "the Stackstead address"
+				}
+			}
 			// The domain is saved first: a host another service already has is
 			// refused before Cloudflare is touched, so a failed add never moves
 			// a live record (#1082). Its insert also waits for a concurrent add
 			// of the same host, so only one of them reaches Cloudflare.
 			id := uuid.Must(uuid.NewV7())
-			_, err = tx.Exec(ctx, `insert into domains (id, workspace_id, service_id, host, force_https, www_redirect, basic_auth_user, basic_auth_hash, path_prefix)
-				values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, id, c.WorkspaceID, s.ID, host, force, in.WWWRedirect, user, hash, prefix)
+			_, err = tx.Exec(ctx, `insert into domains (id, workspace_id, service_id, host, force_https, www_redirect, basic_auth_user, basic_auth_hash, path_prefix, role)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, id, c.WorkspaceID, s.ID, host, force, in.WWWRedirect, user, hash, prefix, role)
+			if isTwoMains(err) {
+				return actions.Result{}, errTwoMains
+			}
 			if err != nil {
 				if strings.Contains(err.Error(), "domains_host") {
 					return actions.Result{}, actions.Invalid(host + " is already in use. A domain can belong to one service.")
@@ -411,7 +479,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			_, _, server := where(ctx, tx, s)
 			return actions.Result{
 				Output:   map[string]any{"id": id, "host": host},
-				Activity: activity.Entry{Summary: "Added " + host + " to " + s.Name + "." + note, TargetKind: "domain", TargetID: id.String()},
+				Activity: activity.Entry{Summary: "Added " + host + " to " + s.Name + "." + addedRole(role, stepped) + note, TargetKind: "domain", TargetID: id.String()},
 				AfterCommit: func() {
 					push(context.Background(), server)
 					if viaDNS {
@@ -435,8 +503,8 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 				return actions.Result{}, err
 			}
 			var svc uuid.UUID
-			var host string
-			err := tx.QueryRow(ctx, `select service_id, host from domains where workspace_id = $1 and id = $2`, c.WorkspaceID, in.ID).Scan(&svc, &host)
+			var host, role string
+			err := tx.QueryRow(ctx, `select service_id, host, role from domains where workspace_id = $1 and id = $2`, c.WorkspaceID, in.ID).Scan(&svc, &host, &role)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return actions.Result{}, projects.ErrNotFound
 			}
@@ -447,13 +515,29 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			if _, err := tx.Exec(ctx, `select 1 from services where id = $1 for update`, s.ID); err != nil {
+				return actions.Result{}, err
+			}
 			if _, err := tx.Exec(ctx, `delete from domains where id = $1`, in.ID); err != nil {
 				return actions.Result{}, err
+			}
+			summary := "Removed " + host + " from " + s.Name
+			if role == RoleMain {
+				// The main address went: the next own domain is main, or the
+				// Stackstead address, which is never removed.
+				next, err := promoteNext(ctx, tx, s.ID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if next == "" {
+					next = "the Stackstead address"
+				}
+				summary += "; " + next + " is its main address now"
 			}
 			_, _, server := where(ctx, tx, s)
 			return actions.Result{
 				Output:   map[string]any{"ok": true},
-				Activity: activity.Entry{Summary: "Removed " + host + " from " + s.Name, TargetKind: "domain", TargetID: in.ID.String()},
+				Activity: activity.Entry{Summary: summary, TargetKind: "domain", TargetID: in.ID.String()},
 				AfterCommit: func() {
 					push(context.Background(), server)
 					// Its DNS record goes too, while it is still Stackstead's (#559).
@@ -464,6 +548,8 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			}, nil
 		},
 	})
+
+	registerMainAddress(reg, push)
 
 	// An address's upload limit (#726): how big a request's body may be.
 	// It applies at once, like any domain change; it is not staged.
@@ -553,6 +639,17 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			}, nil
 		},
 	})
+}
+
+// addedRole says what a new domain does, for Activity.
+func addedRole(role, stepped string) string {
+	switch role {
+	case RoleMain:
+		return " It is the main address; " + stepped + " sends visitors to it once it works over HTTPS."
+	case RoleRedirect:
+		return " It sends visitors to the main address."
+	}
+	return " It serves the app too."
 }
 
 // MaxUploadBytes is the largest upload limit an address may have (#726).

@@ -364,8 +364,11 @@ func (h runnerHere) Start(ctx context.Context, wsID uuid.UUID, serviceIDs []uuid
 			return err
 		}
 		for _, host := range domains[id] {
-			if _, err := h.r.Pool.Exec(ctx, `insert into domains (id, workspace_id, service_id, host) values ($1, $2, $3, lower($4))
-				on conflict do nothing`, uuid.Must(uuid.NewV7()), wsID, id, host); err != nil {
+			// The first moved domain is the app's main address and the others
+			// keep serving, as they did before the move (#1089).
+			if _, err := h.r.Pool.Exec(ctx, `insert into domains (id, workspace_id, service_id, host, role) values ($1, $2, $3, lower($4),
+				case when exists (select 1 from domains where service_id = $3 and role = 'main') then 'serves' else 'main' end)
+				on conflict (lower(host)) do nothing`, uuid.Must(uuid.NewV7()), wsID, id, host); err != nil {
 				return err
 			}
 		}

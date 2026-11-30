@@ -55,7 +55,9 @@ func Sync(ctx context.Context, q db.Querier) error {
 		}
 		var addrs []string
 		for _, d := range own {
-			if !strings.HasPrefix(d.Host, "*.") {
+			// An address that sends visitors to the main one is not the
+			// site; the main one is checked (#1089).
+			if !strings.HasPrefix(d.Host, "*.") && d.Role != domains.RoleRedirect {
 				addrs = append(addrs, strings.ToLower(d.Host))
 			}
 		}

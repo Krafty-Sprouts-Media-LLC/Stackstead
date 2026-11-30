@@ -202,6 +202,13 @@ type Route struct {
 	// MaxBodyBytes limits a request's body (uploads); 0 is the standard
 	// 100 MB. An older brain sends none.
 	MaxBodyBytes int64 `json:"maxBodyBytes,omitempty"`
+	// RedirectTo, when set, is the app's main address (a host name, nothing
+	// else): the route answers every request with a permanent redirect to
+	// https://RedirectTo plus the path and query asked for, instead of the
+	// app (#1089, #1161). The control server takes it only from the app's own
+	// addresses. Upstreams are still sent, so an older helper, which does not
+	// know this field, serves the app there instead.
+	RedirectTo string `json:"redirectTo,omitempty"`
 }
 
 // BasicAuth asks for a username and password before the route.
