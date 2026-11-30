@@ -515,3 +515,26 @@ func TestLogin_AddressCapAcrossEmails(t *testing.T) {
 		t.Fatalf("attempt %d from one address with a new email = %d, want 429", api.AddressLimit+1, code)
 	}
 }
+
+// #1073 review: an IPv6 network's /64 shares one allowance.
+func TestLogin_AddressCapCoversAnIPv6Network(t *testing.T) {
+	e := newEnv(t)
+	e.admin()
+	login := func(ip, email string) int {
+		b, _ := json.Marshal(map[string]any{"email": email, "password": "wrong password"})
+		req := httptest.NewRequest("POST", "/api/v1/auth/login", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "[" + ip + "]:40000"
+		rec := httptest.NewRecorder()
+		e.srv.Config.Handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for i := 0; i < api.AddressLimit; i++ {
+		if code := login(fmt.Sprintf("2001:db8:1:2::%x", i+1), fmt.Sprintf("made-up-%d@example.com", i)); code != 401 {
+			t.Fatalf("attempt %d = %d, want 401", i+1, code)
+		}
+	}
+	if code := login("2001:db8:1:2::ffff", "one-more@example.com"); code != 429 {
+		t.Fatalf("a new address in the same /64 = %d, want 429", code)
+	}
+}

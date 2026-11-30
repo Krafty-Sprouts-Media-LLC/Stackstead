@@ -158,7 +158,7 @@ func (s *server) resetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Each try hashes the new password, before anyone is signed in (#45).
-	if !s.AddressLimiter.Attempt("reset-ip|" + clientIP(r)) {
+	if !s.AddressLimiter.Attempt("reset-ip|" + addressKey(clientIP(r))) {
 		WriteError(w, errRateLimited, s.Logf)
 		return
 	}

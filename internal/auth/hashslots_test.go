@@ -68,3 +68,31 @@ func mustHash(t *testing.T) string {
 	}
 	return preHashed
 }
+
+// #1073 review: with every ordinary slot taken by strangers, a sign-in from
+// an address its account used before still gets the reserved slot.
+func TestKnownAddressGetsTheReservedSlot(t *testing.T) {
+	old := hashWait
+	hashWait = 50 * time.Millisecond
+	defer func() { hashWait = old }()
+	stored := mustHash(t)
+	var held []func()
+	for range cap(hashSlots) {
+		r, err := takeHashSlot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, r)
+	}
+	defer func() {
+		for _, r := range held {
+			r()
+		}
+	}()
+	if _, err := VerifyPasswordFrom(stored, "a long enough password", false); !errors.Is(err, ErrBusy) {
+		t.Fatalf("a stranger with every slot taken = %v, want ErrBusy", err)
+	}
+	if ok, err := VerifyPasswordFrom(stored, "a long enough password", true); err != nil || !ok {
+		t.Fatalf("a known address with every ordinary slot taken = %v %v, want a check", ok, err)
+	}
+}
