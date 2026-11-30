@@ -296,6 +296,12 @@ func RegisterActions(reg *actions.Registry) {
 			if _, err := tx.Exec(ctx, `delete from member_projects where workspace_id = $1 and user_id = $2`, c.WorkspaceID, in.UserID); err != nil {
 				return actions.Result{}, err
 			}
+			// The limit is its own flag, so deleting the chosen projects never
+			// lifts it (#87). An empty list clears it.
+			if _, err := tx.Exec(ctx, `update memberships set projects_limited = $3 where workspace_id = $1 and user_id = $2`,
+				c.WorkspaceID, in.UserID, len(in.ProjectIDs) > 0); err != nil {
+				return actions.Result{}, err
+			}
 			for _, id := range in.ProjectIDs {
 				if _, err := tx.Exec(ctx, `insert into member_projects (workspace_id, user_id, project_id) values ($1, $2, $3) on conflict do nothing`,
 					c.WorkspaceID, in.UserID, id); err != nil {

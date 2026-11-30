@@ -49,9 +49,21 @@ type Environment struct {
 
 // Visible returns the projects a person may see: all of them (all is true),
 // or only ids. Owners, admins and system actors always see all; so does a
-// member with no assigned projects.
+// member who is not limited to some projects. A limited member sees only
+// those, and none once they are all deleted (#87).
 func Visible(ctx context.Context, q db.Querier, a actions.Actor, wsID uuid.UUID) (all bool, ids []uuid.UUID, err error) {
 	if a.Role.AtLeast(tenancy.RoleAdmin) || a.Kind == actions.ActorSystem || a.UserID == uuid.Nil {
+		return true, nil, nil
+	}
+	var limited bool
+	err = q.QueryRow(ctx, `select projects_limited from memberships where workspace_id = $1 and user_id = $2`, wsID, a.UserID).Scan(&limited)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, []uuid.UUID{}, nil // not a member: nothing
+	}
+	if err != nil {
+		return false, nil, err
+	}
+	if !limited {
 		return true, nil, nil
 	}
 	rows, err := q.Query(ctx, `select project_id from member_projects where workspace_id = $1 and user_id = $2`, wsID, a.UserID)
@@ -62,7 +74,10 @@ func Visible(ctx context.Context, q db.Querier, a actions.Actor, wsID uuid.UUID)
 	if err != nil {
 		return false, nil, err
 	}
-	return len(ids) == 0, ids, nil
+	if ids == nil {
+		ids = []uuid.UUID{}
+	}
+	return false, ids, nil
 }
 
 // VisibleTo is Visible for a call made with a key: the projects both the
