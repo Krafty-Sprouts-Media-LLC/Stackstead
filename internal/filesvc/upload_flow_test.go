@@ -74,8 +74,12 @@ func TestUploadKeepsToTheHelpersWindow(t *testing.T) {
 	if j.Files.Window != proto.InWindow {
 		t.Fatalf("job window = %d, want %d", j.Files.Window, proto.InWindow)
 	}
+	// A whole window goes out (on a slow machine it takes a while), then no
+	// more: at most a window plus one frame unacknowledged.
+	for end := time.Now().Add(5 * time.Second); h.uploaded(j.Stream) < proto.InWindow-frame && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
 	time.Sleep(200 * time.Millisecond)
-	// At most a window plus one frame goes out unacknowledged.
 	if n := h.uploaded(j.Stream); n < proto.InWindow-frame || n > proto.InWindow+frame {
 		t.Fatalf("sent %d bytes with nothing acknowledged, want about the window's %d", n, proto.InWindow)
 	}

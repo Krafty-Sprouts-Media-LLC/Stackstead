@@ -69,8 +69,15 @@ func TestExport_KeepsToTheReceiversCredit(t *testing.T) {
 	done := make(chan proto.JobResult, 1)
 	go func() { done <- g.r.RunJob(context.Background(), j) }()
 
-	time.Sleep(300 * time.Millisecond)
-	if n, _ := g.bytes(); n == 0 || n > window+64<<10 {
+	// The window goes out (on a slow machine it takes a while), then no more.
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
+		if n, _ := g.bytes(); n >= window {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if n, _ := g.bytes(); n < window || n > window+64<<10 {
 		t.Fatalf("sent %d bytes with nothing acknowledged, want at most the window %d and a frame", n, window)
 	}
 	select {
