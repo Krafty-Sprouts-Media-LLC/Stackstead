@@ -221,16 +221,18 @@ type addressed struct {
 }
 
 // appAddress is the app's address among its parts with one: the only one;
-// else the only one with a domain of its own (the address people use); else
-// the part named web. With none of these, "": an address is never guessed.
-func appAddress(parts []addressed) string {
+// else the part named web; else, when own is true, the only one with a
+// domain of its own (the address people use). With none of these, "": an
+// address is never guessed.
+func appAddress(parts []addressed, own bool) string {
 	if len(parts) == 1 {
 		return parts[0].host
 	}
-	for _, pick := range []func(addressed) bool{
-		func(a addressed) bool { return a.own },
-		func(a addressed) bool { return a.name == "web" },
-	} {
+	picks := []func(addressed) bool{func(a addressed) bool { return a.name == "web" }}
+	if own {
+		picks = append(picks, func(a addressed) bool { return a.own })
+	}
+	for _, pick := range picks {
 		var found []string
 		for _, a := range parts {
 			if pick(a) {
@@ -305,11 +307,13 @@ func Automatic(ctx context.Context, q db.Querier, s services.Service) (map[strin
 	// follows a domain change (#1196). The app's parts are those in its deploy
 	// group (Add an app puts an app's parts in one), else the environment's.
 	if host == "" && s.Kind == services.KindApp {
-		app := inGroup
-		if len(app) == 0 {
-			app = alone
+		// Outside its group, a domain of its own may be another app's (a
+		// marketing site beside it), so only web, or the only one, counts.
+		h := appAddress(inGroup, true)
+		if len(inGroup) == 0 {
+			h = appAddress(alone, false)
 		}
-		if h := appAddress(app); h != "" {
+		if h != "" {
 			out["PUBLIC_URL"] = variables.Automatic{Value: "https://" + h}
 		}
 	}

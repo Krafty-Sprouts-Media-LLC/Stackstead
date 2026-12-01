@@ -1096,7 +1096,7 @@ func requiredVars(p Plan) []Problem {
 				out = append(out, Problem{
 					What:    p.Service.Name + " would get no address in " + strings.Join(x.names, ", "),
 					Matters: "Each refers to a part's address (PUBLIC_URL or STACKSTEAD_URL_<PART>) that is empty for " + p.Service.Name + ".",
-					ToDo:    "Set them to the address in " + p.Service.Name + "'s variables, or give the part they name a port or a domain, then deploy again.",
+					ToDo:    "Set them to the address in " + p.Service.Name + "'s variables, or put " + p.Service.Name + " in the deploy group of its app's web part, then deploy again.",
 					Warning: x.warn,
 				})
 			}

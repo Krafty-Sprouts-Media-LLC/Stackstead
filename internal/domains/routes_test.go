@@ -276,19 +276,19 @@ func TestAutomatic_PartWithoutAddressGetsTheAppsAddress(t *testing.T) {
 		}
 	}
 
-	// A second part with an address (Stackstead's): the one with a domain
-	// of its own is the app's.
+	// A second part with an address beside it: the part named web is the
+	// app's.
 	api := f.must(t, admin, "service.create", map[string]any{"environmentId": env, "name": "api", "image": "nginx", "tag": "1.27", "settings": map[string]any{"port": 8080}})["id"].(uuid.UUID)
 	if got := auto(worker); got != "https://shop.example.com" {
-		t.Fatalf("beside api, worker PUBLIC_URL = %q, want web's own domain", got)
+		t.Fatalf("beside api, worker PUBLIC_URL = %q, want web's", got)
 	}
 	if got := auto(api); got != "https://api.203-0-113-7.sslip.io" {
 		t.Fatalf("api keeps its own address, got %q", got)
 	}
-	// With a domain each, the part named web.
+	// web named first, even when another part has a domain of its own.
 	f.must(t, admin, "domain.add", map[string]any{"serviceId": api, "host": "api.example.com"})
 	if got := auto(worker); got != "https://shop.example.com" {
-		t.Fatalf("both with domains, worker PUBLIC_URL = %q, want web's", got)
+		t.Fatalf("api with a domain, worker PUBLIC_URL = %q, want web's", got)
 	}
 	// The worker's deploy group says which parts are its app's; a group with
 	// no other part with an address falls back to the environment.
@@ -302,6 +302,7 @@ func TestAutomatic_PartWithoutAddressGetsTheAppsAddress(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	a0 := f.must(t, admin, "service.create", map[string]any{"environmentId": env, "name": "admin0", "image": "nginx", "tag": "1.27", "settings": map[string]any{"port": 8080}})["id"].(uuid.UUID)
 	group("api", api, worker)
 	if got := auto(worker); got != "https://api.example.com" {
 		t.Fatalf("grouped with api, worker PUBLIC_URL = %q, want api's", got)
@@ -309,6 +310,11 @@ func TestAutomatic_PartWithoutAddressGetsTheAppsAddress(t *testing.T) {
 	group("alone", worker)
 	if got := auto(worker); got != "https://shop.example.com" {
 		t.Fatalf("in a group of its own, worker PUBLIC_URL = %q, want the environment's app", got)
+	}
+	// In its group, with no web, the one with a domain of its own.
+	group("api-admin", api, a0, worker)
+	if got := auto(worker); got != "https://api.example.com" {
+		t.Fatalf("grouped with api and admin, worker PUBLIC_URL = %q, want api's domain", got)
 	}
 	// Nothing to tell two parts apart: none is guessed.
 	a1 := f.must(t, admin, "service.create", map[string]any{"environmentId": env, "name": "admin", "image": "nginx", "tag": "1.27", "settings": map[string]any{"port": 8080}})["id"].(uuid.UUID)
