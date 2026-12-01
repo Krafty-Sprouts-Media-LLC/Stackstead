@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
@@ -90,6 +91,9 @@ type relay struct {
 	q    *proto.Queue
 	done chan struct{}
 	once sync.Once
+	// whole is set when the copy's end is on its way to the receiver: the
+	// sender sent everything, so it is never told the copy was stopped.
+	whole atomic.Bool
 }
 
 // end stops the relay once; it reports whether this call stopped it.
@@ -181,8 +185,8 @@ func (h *Hub) Relay(from uuid.UUID, fromStream uint32, to uuid.UUID, toStream ui
 		h.mu.Unlock()
 		// Stopped early (the receiver answered first): the sender may be
 		// waiting for credit, so it is told to stop. After a whole copy
-		// the word arrives for a stream already over, and changes nothing.
-		if r.end() && r.q != nil {
+		// nothing is said: it was not stopped (#1173).
+		if r.end() && r.q != nil && !r.whole.Load() {
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
@@ -204,6 +208,9 @@ func (h *Hub) forward(r *relay) {
 		case <-r.done:
 			return // stopped or broken: the receiver no longer takes it
 		default:
+		}
+		if len(p) == 0 {
+			r.whole.Store(true)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		err = h.SendFrame(ctx, r.to.server, r.to.stream, p)

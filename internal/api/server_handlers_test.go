@@ -4,10 +4,12 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -449,5 +451,35 @@ func TestServerAPI_SaysTheHelperWasTurnedAway(t *testing.T) {
 	refused = &fleet.Refusal{At: time.Now(), Why: "64 connections were already open from 203.0.113.5, the most one address may have"}
 	if raw := e.raw(c, url); !strings.Contains(raw, "turned its helper") || !strings.Contains(raw, "203.0.113.5") {
 		t.Fatalf("server = %s, want the refusal in its status sentence", raw)
+	}
+}
+
+// #1173: the refusal lookup runs on the request's context (it ends when
+// the request does), not on a background one.
+func TestServerAPI_RefusalLookupUsesTheRequest(t *testing.T) {
+	var mu sync.Mutex
+	fromRequest, asked := true, 0
+	e := newServerEnvChange(t, nil, func(d *api.Deps) {
+		d.HelperRefused = func(ctx context.Context, _ uuid.UUID) *fleet.Refusal {
+			mu.Lock()
+			defer mu.Unlock()
+			asked++
+			if ctx.Value(http.ServerContextKey) == nil {
+				fromRequest = false
+			}
+			return nil
+		}
+	})
+	c, ws := e.admin()
+	id := e.addServer(t, ws, "main-01", nil)
+	e.raw(c, "/api/v1/workspaces/"+ws+"/servers/"+id.String())
+	e.raw(c, "/api/v1/workspaces/"+ws+"/servers")
+	mu.Lock()
+	defer mu.Unlock()
+	if asked == 0 {
+		t.Fatal("the refusal was never looked up")
+	}
+	if !fromRequest {
+		t.Fatal("the refusal lookup did not run on the request's context")
 	}
 }

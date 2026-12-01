@@ -199,3 +199,20 @@ func TestDownloadEndsAtItsTimeLimit(t *testing.T) {
 		t.Fatal("a download with no credit waited past its time limit")
 	}
 }
+
+// #1173: a copy job sent to a helper that cannot build leaves no window
+// behind in FilesFlow; each such job used to leave one entry for good.
+func TestExport_NoBuilderForgetsItsWindow(t *testing.T) {
+	r := &Reconciler{FilesFlow: NewFilesFlow(func(proto.TunnelAck) error { return nil })}
+	const id = proto.CopyStreamBase + 77
+	r.FilesFlow.Expect(id, 64<<10)
+	res := r.exportImage(context.Background(), proto.Job{ID: "export", Kind: proto.JobImageExport, Stream: id, Copy: &proto.ImageCopy{Window: 64 << 10}})
+	if res.OK {
+		t.Fatalf("export without a builder = %+v", res)
+	}
+	r.FilesFlow.mu.Lock()
+	defer r.FilesFlow.mu.Unlock()
+	if _, left := r.FilesFlow.dls[id]; left {
+		t.Fatal("the export's window was left in FilesFlow")
+	}
+}

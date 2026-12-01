@@ -273,11 +273,18 @@ func ownNames(ctx context.Context, q db.Querier, wsID, envID uuid.UUID) (map[str
 	return own, rows.Err()
 }
 
+// MaskFrom is the length from which a secret value is hidden in any text.
+// A shorter one would blank out ordinary words, so it is never hidden.
+const MaskFrom = 4
+
 // weakWhy says why a secret value is a poor one, or "".
 func weakWhy(v string, own map[string]bool) string {
 	switch {
 	case own[strings.ToLower(strings.TrimSpace(v))]:
 		return "name"
+	case len(v) < MaskFrom:
+		// Never hidden in logs at all, not only easy to guess (#1173).
+		return "unmasked"
 	case len(v) < WeakUnder:
 		return "short"
 	}
@@ -312,7 +319,7 @@ func MaskValues(values []string, text string) string {
 		text = strings.Join(lines, "\n")
 	}
 	for _, v := range vs {
-		if len(v) >= 4 {
+		if len(v) >= MaskFrom {
 			text = strings.ReplaceAll(text, v, MaskWith)
 		}
 	}
@@ -326,7 +333,7 @@ func maskCutLine(body string, vs []string) string {
 	type span struct{ a, b int }
 	var spans []span
 	for _, v := range vs {
-		if len(v) < 4 {
+		if len(v) < MaskFrom {
 			continue
 		}
 		for off := 0; off < len(body); {
@@ -424,7 +431,8 @@ type Entry struct {
 	Pending     Change      `json:"pending,omitempty"` // what the next deploy changes
 	// Weak says why a secret is a poor one: "name" when it is one of the
 	// environment's own names (it is not hidden in logs, so ordinary words
-	// stay readable, #1158), "short" when under WeakUnder characters.
+	// stay readable, #1158), "unmasked" when under MaskFrom characters (it
+	// is never hidden in logs, #1173), "short" when under WeakUnder.
 	Weak string `json:"weak,omitempty"`
 }
 
