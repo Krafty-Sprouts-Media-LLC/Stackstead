@@ -178,12 +178,26 @@ async function compare(pg, state, width, draw, live) {
 	for (const el of state.elements) {
 		// `data` (with its reason): the box holds the dev seed's own data, not the drawing's sample,
 		// so its words, icons and height follow that data; everything else is still compared.
-		const props = PROPS.filter((p) => !(el.skip ?? []).includes(p) && !(el.data && p === 'height'))
+		const props = [...PROPS, ...(el.props ?? [])].filter(
+			(p) => !(el.skip ?? []).includes(p) && !(el.data && p === 'height'),
+		)
 		const extra = [...(el.place ? ['@top', '@left'] : []), ...(el.data ? [] : ['@text', '@icons'])]
 		const d0 = await stylesOf(draw, el.draw, props)
 		const l0 = await stylesOf(live, el.live ?? `[data-v7="${el.name}"]`, props)
-		const d = d0 && normal(d0)
-		const l = l0 && normal(l0)
+		// `numbers` (with its reason): the box shows numbers from data; its digits are left out of
+		// its words, which are compared with everything else (icons, height, styles).
+		// Its drawn lines are data too, so each svg is compared by its shapes (their tags), and a
+		// line's colours by its own element with `props` (fill, stroke).
+		const mask = (x) =>
+			x && el.numbers
+				? {
+						...x,
+						'@text': x['@text'].replace(/\d[\d.,:]*/g, '#'),
+						'@icons': x['@icons'].replace(/var\([^)]*\)/g, 'v').replace(/\([^)]*\)/g, ''),
+					}
+				: x
+		const d = d0 && mask(normal(d0))
+		const l = l0 && mask(normal(l0))
 		if (!d && !l) {
 			if (el.optional) console.log(`· ${tag} ${el.name}: in neither (${el.optional})`)
 			else {

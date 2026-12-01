@@ -127,6 +127,10 @@ type BackupResult struct {
 	// MapError is why the bucket's map could not be written, or "". The
 	// backup itself is safe either way.
 	MapError string `json:"mapError,omitempty"`
+	// Forgotten are the restore points (full names) the retention forget
+	// after a backup removed, so the control server stops offering them for
+	// restore (#1169). Nil from an older helper.
+	Forgotten []string `json:"forgotten,omitempty"`
 }
 
 // What a storage test found about the bucket's expiry rules.
