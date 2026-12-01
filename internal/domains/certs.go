@@ -16,6 +16,7 @@ import (
 
 	"github.com/caddyserver/certmagic"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/libdns/cloudflare"
 
@@ -247,9 +248,18 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 		}
 		// A record Stackstead tracks moves only from the address it set
 		// (#1140): one the owner pointed elsewhere by hand stays theirs.
-		var from string
-		_ = c.Pool.QueryRow(ctx, `select coalesce(ip, '') from dns_records where host = $1 and kind = $2`, host, recordApp).Scan(&from)
-		_, err = cf.EnsureFrom(ctx, zone, host, from, r.ip)
+		var from, moving string
+		switch qerr := c.Pool.QueryRow(ctx, `select ip, moving_ip from dns_records where host = $1 and kind = $2 and workspace_id = $3`,
+			host, recordApp, r.svc.WorkspaceID).Scan(&from, &moving); {
+		case errors.Is(qerr, pgx.ErrNoRows) || qerr == nil && from == "" && moving == "":
+			// Nothing tracked: a record of Stackstead's is made or fixed.
+			_, err = cf.Ensure(ctx, zone, host, r.ip, false)
+		case qerr != nil:
+			continue // without what it tracks, nothing is moved; tried again next run
+		default:
+			markMoving(ctx, c.Pool, recordApp, host, r.ip)
+			_, err = cf.EnsureFrom(ctx, zone, host, olds(r.ip, from, moving), r.ip)
+		}
 		if err != nil && c.Logf != nil {
 			c.Logf("DNS record for %s: %v", host, err)
 		}

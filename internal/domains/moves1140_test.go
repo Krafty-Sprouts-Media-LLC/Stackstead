@@ -173,3 +173,114 @@ func TestMoveRecordMovesOnlyTrackedRecords(t *testing.T) {
 		t.Fatalf("the owner's record was moved: %v", recs)
 	}
 }
+
+// A move cut short (the new record made, the old one's delete refused), then
+// the domain removed before the next try: both records go, since Stackstead
+// tracked the address it was moving to as well as the one it left.
+func TestHalfFinishedMoveThenRemovalLeavesNoRecord(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	made := f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	if _, err := f.pool.Exec(ctx, `update servers set public_ip = '2001:db8::7' where id = $1`, f.srv); err != nil {
+		t.Fatal(err)
+	}
+	z.mu.Lock()
+	z.failDeletes = 1
+	z.mu.Unlock()
+	certs.SyncAppRecords(ctx) // the AAAA is made, the A's delete is refused
+	if recs := z.find("shop.example.com"); len(recs) != 2 {
+		t.Fatalf("setup: records = %v", recs)
+	}
+	f.must(t, admin, "domain.remove", map[string]any{"id": made["id"]})
+	certs.SweepAfterRemove(ctx)
+	if recs := z.find("shop.example.com"); len(recs) != 0 {
+		t.Fatalf("a record of the removed domain was left: %v", recs)
+	}
+}
+
+// A second address change before a cut-short move is tried again: the record
+// at the first new address is still Stackstead's, so it moves too, rather
+// than the name being given up as the owner's.
+func TestHalfFinishedMoveThenAnotherAddressChange(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	if _, err := f.pool.Exec(ctx, `update servers set public_ip = '2001:db8::7' where id = $1`, f.srv); err != nil {
+		t.Fatal(err)
+	}
+	z.mu.Lock()
+	z.failDeletes = 1
+	z.mu.Unlock()
+	certs.SyncAppRecords(ctx)
+	if _, err := f.pool.Exec(ctx, `update servers set public_ip = '2001:db8::8' where id = $1`, f.srv); err != nil {
+		t.Fatal(err)
+	}
+	certs.SyncAppRecords(ctx)
+	recs := z.find("shop.example.com")
+	if len(recs) != 1 || recs[0]["content"] != "2001:db8::8" {
+		t.Fatalf("after the second change: %v", recs)
+	}
+	var ip, state string
+	_ = f.pool.QueryRow(ctx, `select ip, state from dns_records where host = 'shop.example.com'`).Scan(&ip, &state)
+	if ip != "2001:db8::8" || state != "ours" {
+		t.Fatalf("tracking %q %q", ip, state)
+	}
+}
+
+// A sweep that read a leftover row before the same host was added again
+// (the add rewrites the row in its transaction) does not delete the new row:
+// the delete is for the address the sweep acted on only, in one statement.
+func TestSweepDoesNotForgetARowRewrittenMeanwhile(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	// A leftover row: its domain is gone, its record still at the old address.
+	if _, err := f.pool.Exec(ctx, `insert into dns_records (host, workspace_id, kind, ip, state) values ('shop.example.com', $1, 'domain', '203.0.113.7', 'ours')`, f.ws); err != nil {
+		t.Fatal(err)
+	}
+	z.mu.Lock()
+	z.records = append(z.records, map[string]any{"id": "new", "type": "A", "name": "shop.example.com", "content": "198.51.100.9", "comment": "managed by Stackstead"})
+	z.mu.Unlock()
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As domain.add does: the record now at the new address, the row with it.
+	if _, err := tx.Exec(ctx, `update dns_records set ip = '198.51.100.9' where host = 'shop.example.com'`); err != nil {
+		t.Fatal(err)
+	}
+	swept := make(chan struct{})
+	go func() { certs.SweepDomainRecords(ctx); close(swept) }()
+	time.Sleep(500 * time.Millisecond) // the sweep reaches its delete, which waits for the row
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	<-swept
+	var ip string
+	if err := f.pool.QueryRow(ctx, `select ip from dns_records where host = 'shop.example.com'`).Scan(&ip); err != nil || ip != "198.51.100.9" {
+		t.Fatalf("the rewritten row was forgotten: ip %q, %v", ip, err)
+	}
+	if recs := z.find("shop.example.com"); len(recs) != 1 {
+		t.Fatalf("records = %v", recs)
+	}
+}
+
+// The importer is told when the owner changed a record by hand, not that
+// there is none.
+func TestMoveRecordSaysWhenTheOwnerChangedIt(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "blog.example.com"})
+	z.mu.Lock()
+	for _, r := range z.records {
+		if r["name"] == "blog.example.com" {
+			r["comment"] = "" // taken over
+		}
+	}
+	z.mu.Unlock()
+	if _, err := certs.MoveRecord(ctx, f.ws, "blog.example.com", "203.0.113.50"); !errors.Is(err, integrations.ErrNotOurs) {
+		t.Fatalf("first: %v", err)
+	}
+	if _, err := certs.MoveRecord(ctx, f.ws, "blog.example.com", "203.0.113.50"); !errors.Is(err, integrations.ErrNotOurs) {
+		t.Fatalf("once marked not-ours: %v", err)
+	}
+}
