@@ -29,3 +29,6 @@ func WALReadme(p MapPart) string {
 // SetAfterRecorded runs f once a succeeded run is recorded and found still
 // there, before its details are added (#1179).
 func (s *Scheduler) SetAfterRecorded(f func(Run)) { s.afterRecorded = f }
+
+// Gone is gone, for the test that pins restic's words (#1217).
+func Gone(err error) bool { return gone(err) }

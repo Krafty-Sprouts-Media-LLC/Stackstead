@@ -45,7 +45,7 @@ var tagName = regexp.MustCompile(`^[a-z][a-z0-9:-]{0,62}$`)
 func isBackupKind(k proto.JobKind) bool {
 	switch k {
 	case proto.JobKeyMake, proto.JobKeyWrap, proto.JobStorageCheck, proto.JobBackup,
-		proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove, proto.JobBackupTag,
+		proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove, proto.JobBackupTag, proto.JobBackupList,
 		proto.JobPITRBase, proto.JobPITRDrop, proto.JobPITRRestore:
 		return true
 	}
@@ -182,6 +182,14 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 				res.Backup = &proto.BackupResult{Damage: damage}
 			}
 		}
+		return res
+	case proto.JobBackupList:
+		say("Listing the restore points…")
+		names, err := r.listAll(ctx, b.Repo, pw)
+		if err != nil {
+			return fail("%s", err.Error())
+		}
+		res.Backup = &proto.BackupResult{Listed: true, Snapshots: names}
 		return res
 	case proto.JobBackupTag:
 		// A point is found by its run tag: restic's tag command rewrites a
@@ -712,6 +720,35 @@ func (r *Reconciler) forgetAll(ctx context.Context, b *proto.BackupJob, pw []byt
 	}
 	if _, err := r.Restic.Run(ctx, b.Repo, pw, append(args, names...), nil, nil, io.Discard); err != nil {
 		return nil, err
+	}
+	return names, nil
+}
+
+// listAll is the full name of every restore point in the repository, for
+// the control server's reconcile (#1217). It is all or nothing: anything
+// restic says on stderr (a snapshot it could not load, a cache warning) or
+// a listing that does not read fails it, so a partial listing never makes
+// a point that exists look gone.
+func (r *Reconciler) listAll(ctx context.Context, repo proto.Repo, pw []byte) ([]string, error) {
+	var out bytes.Buffer
+	stderr, err := r.Restic.Run(ctx, repo, pw, []string{"snapshots", "--json"}, nil, nil, &out)
+	if err != nil {
+		return nil, errors.New(resticMessage(err))
+	}
+	if s := strings.TrimSpace(stderr); s != "" {
+		return nil, fmt.Errorf("restic warned while listing the restore points, so the list may be incomplete: %s", lastLine(s))
+	}
+	var snaps []struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &snaps); err != nil {
+		return nil, fmt.Errorf("restic's list of restore points could not be read: %w", err)
+	}
+	names := []string{}
+	for _, s := range snaps {
+		if snapshotName.MatchString(s.ID) {
+			names = append(names, s.ID)
+		}
 	}
 	return names, nil
 }
