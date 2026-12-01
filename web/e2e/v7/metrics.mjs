@@ -11,6 +11,9 @@ const NUMBERS = 'the drawing draws random numbers each time it opens; the live p
 /** A steady series of n points around base. */
 const wave = (n, base, spread) => Array.from({ length: n }, (_, i) => base + spread * Math.sin(i / 3))
 
+/** True in the state where no request failed (the drawing with Worker's memory fixed). */
+let healthy = false
+
 function metrics(name, range) {
 	const n = 60
 	const step = range === '7d' ? 6300 : range === '24h' ? 900 : 60
@@ -38,7 +41,7 @@ function metrics(name, range) {
 		if (range !== '1h') req[Math.floor(n * 0.6)] = 6.1 * step * 2.4
 		Object.assign(out, {
 			requests: { sum: req, before: wave(n, 5.8 * step, 5.8 * step * 0.15) },
-			r5xx: { sum: req.map((r) => r * 0.012) },
+			r5xx: { sum: req.map((r) => (healthy ? 0 : r * 0.012)) },
 			r4xx: { sum: req.map(() => 0) },
 			p50Ms: { avg: wave(n, 64, 7) },
 			p95Ms: { avg: wave(n, 255, 30), peak: wave(n, 300, 30) },
@@ -49,6 +52,7 @@ function metrics(name, range) {
 
 /** Serves steady numbers under the seed's own part ids, with the drawing's part names. */
 async function routes(p) {
+	healthy = false
 	const ids = {}
 	const rename = (body) => {
 		const walk = (o, telema) => {
@@ -237,6 +241,7 @@ export const metrics7 = {
 		'm7-note @text':
 			'how long points are kept is said as the server keeps them (7 days a minute, 30 days an hour)',
 		'axis @text': LIVE_AXIS,
+		'failed @text': LIVE_AXIS,
 		'm7-plot-bad @text': LIVE_AXIS,
 		'm7 @text': `${LIVE_AXIS}; ${TECH}; ${NOTE}; the note says how long the server keeps points`,
 		'm7-sec @text': `${LIVE_AXIS}; ${NOTE}`,
@@ -260,6 +265,56 @@ export const metrics7 = {
 		{ name: 'm7-note', draw: '.m7-sec:last-child > .small' },
 	],
 	states: [
+		{
+			// No failed request: the Failed card is well, its line the lighter grey on the fill colour.
+			name: 'healthy',
+			prepareDraw: (p) =>
+				p.evaluate(() => {
+					S.fixed['p-oom'] = true
+					render()
+				}),
+			prepareLive: async (p) => {
+				healthy = true
+				await p.reload()
+				await p.waitForSelector('[data-v7="m7-cards"] > :nth-child(2) [data-v7="chart"] svg path')
+			},
+			elements: [
+				{
+					name: 'failed',
+					draw: '.m7-cards > .m7-card:nth-child(2)',
+					live: '[data-v7="m7-cards"] > :nth-child(2)',
+					numbers: NUMBERS,
+				},
+				{
+					name: 'failed-k',
+					draw: '.m7-cards > .m7-card:nth-child(2) .k',
+					live: '[data-v7="m7-cards"] > :nth-child(2) [data-v7="m7-k"]',
+				},
+				{
+					name: 'failed-v',
+					draw: '.m7-cards > .m7-card:nth-child(2) .v',
+					live: '[data-v7="m7-cards"] > :nth-child(2) [data-v7="m7-v"]',
+					numbers: NUMBERS,
+				},
+				{
+					name: 'failed-n',
+					draw: '.m7-cards > .m7-card:nth-child(2) .n',
+					live: '[data-v7="m7-cards"] > :nth-child(2) [data-v7="m7-n"]',
+				},
+				{
+					name: 'failed-line',
+					draw: '.m7-cards > .m7-card:nth-child(2) .chart svg path:last-of-type',
+					live: '[data-v7="m7-cards"] > :nth-child(2) [data-v7="chart"] svg path:last-of-type',
+					props: LINE,
+				},
+				{
+					name: 'failed-area',
+					draw: '.m7-cards > .m7-card:nth-child(2) .chart svg path:first-of-type',
+					live: '[data-v7="m7-cards"] > :nth-child(2) [data-v7="chart"] svg path:first-of-type',
+					props: LINE,
+				},
+			],
+		},
 		{
 			name: '24h',
 			...range('24 hours'),

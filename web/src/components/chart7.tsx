@@ -72,10 +72,12 @@ export function Chart7({
 				className="block w-full overflow-visible"
 				style={{ height: h }}
 			>
-				<path
-					d={`${line} L100,${h} L0,${h} Z`}
-					className={tone === 'brand' ? 'fill-brand-soft' : tone === 'bad' ? 'fill-err-soft' : 'fill-fill'}
-				/>
+				{!empty && (
+					<path
+						d={`${line} L100,${h} L0,${h} Z`}
+						className={tone === 'brand' ? 'fill-brand-soft' : tone === 'bad' ? 'fill-err-soft' : 'fill-fill'}
+					/>
+				)}
 				{limit != null && (
 					<line
 						x1="0"
@@ -89,14 +91,24 @@ export function Chart7({
 						opacity={0.7}
 					/>
 				)}
-				<path
-					d={line}
-					fill="none"
-					className={tone === 'brand' ? 'stroke-brand' : tone === 'bad' ? 'stroke-err' : 'stroke-ink-2'}
-					strokeWidth={1.6}
-					vectorEffect="non-scaling-stroke"
-					strokeLinejoin="round"
-				/>
+				{!empty && (
+					<path
+						d={line}
+						fill="none"
+						className={
+							tone === 'brand'
+								? 'stroke-brand'
+								: tone === 'bad'
+									? 'stroke-err'
+									: tone === 'faint'
+										? 'stroke-ink-3'
+										: 'stroke-ink-2'
+						}
+						strokeWidth={1.6}
+						vectorEffect="non-scaling-stroke"
+						strokeLinejoin="round"
+					/>
+				)}
 			</svg>
 			{hover != null && v != null && !empty && (
 				<>
