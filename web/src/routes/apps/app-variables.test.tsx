@@ -10,7 +10,7 @@ import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
-import { keptAsText } from './AppVariables'
+import { keptAsText, namesFirst } from './AppVariables'
 
 const W = '/api/v1/workspaces/w1'
 
@@ -460,6 +460,16 @@ describe('References', () => {
 		expect(keptAsText('X', 'a ${FOO', { expand: false })).toBe('')
 		expect(keptAsText('X', '$${FOO}', { expand: false })).toBe('')
 		expect(keptAsText('X', '${FOO:-a}', { expand: true })).toBe('')
+	})
+
+	it('a pasted line that refers to a name set further down is saved after it', () => {
+		const lines = [
+			{ name: 'DATABASE_URL', value: 'postgres://app:${DB_PASSWORD}@db/app' },
+			{ name: 'LOG', value: 'info' },
+			{ name: 'SELF', value: '${SELF}' },
+			{ name: 'DB_PASSWORD', value: 'x' },
+		]
+		expect(namesFirst(lines).map((l) => l.name)).toEqual(['LOG', 'SELF', 'DB_PASSWORD', 'DATABASE_URL'])
 	})
 
 	it('a changed value says it too', async () => {

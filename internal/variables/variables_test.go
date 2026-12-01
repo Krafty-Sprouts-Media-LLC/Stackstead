@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -647,6 +648,10 @@ func TestList_FlagsWeakSecrets(t *testing.T) {
 func TestSet_WorksOutReferencesTheDashboardTypes(t *testing.T) {
 	f := setup(t)
 	f.set(t, map[string]any{"name": "DB_HOST", "value": "db"})
+	// web has a port, so it has an address; the worker has none.
+	if _, err := f.pool.Exec(context.Background(), `update services set settings = settings || '{"port": 3000}' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
 	f.set(t, map[string]any{"name": "APP_URL", "value": "${STACKSTEAD_URL_WEB}", "serviceId": f.worker})
 	f.set(t, map[string]any{"name": "CALLBACK", "value": "${PUBLIC_URL}/auth", "serviceId": f.web})
 	f.set(t, map[string]any{"name": "DSN", "value": "pg://${DB_HOST}/app", "serviceId": f.web})
@@ -668,13 +673,12 @@ func TestSet_WorksOutReferencesTheDashboardTypes(t *testing.T) {
 
 	// A value saved to be filled in (by Add an app, say) stays filled in when
 	// edited without "expand", even a secret.
-	if err := variables.Insert(context.Background(), f.pool, f.box, f.ws, f.env, &f.web, "REDIS", "${REDIS_URL}", variables.Meta{Version: 1, Expand: true, Secret: true}); err != nil {
+	if err := variables.Insert(context.Background(), f.pool, f.box, f.ws, f.env, &f.web, "DB_URL", "pg://${DB_HOST}", variables.Meta{Version: 1, Expand: true, Secret: true}); err != nil {
 		t.Fatal(err)
 	}
-	f.set(t, map[string]any{"name": "REDIS", "value": "${REDIS_URL}/1", "secret": true, "serviceId": f.web})
-	auto["REDIS_URL"] = variables.Automatic{Value: "redis://cache:6379", Secret: true}
-	if got := f.resolve(t, f.web, variables.Next, auto).Env["REDIS"]; got != "redis://cache:6379/1" {
-		t.Errorf("edited REDIS = %q, want it still filled in", got)
+	f.set(t, map[string]any{"name": "DB_URL", "value": "pg://${DB_HOST}/1", "secret": true, "serviceId": f.web})
+	if got := f.resolve(t, f.web, variables.Next, auto).Env["DB_URL"]; got != "pg://db/1" {
+		t.Errorf("edited DB_URL = %q, want it still filled in", got)
 	}
 
 	// Review of #1214: an edit to a value that no longer refers only to known
@@ -691,8 +695,22 @@ func TestSet_WorksOutReferencesTheDashboardTypes(t *testing.T) {
 	f.set(t, map[string]any{"name": "ONLY_W", "value": "w", "serviceId": f.worker})
 	f.set(t, map[string]any{"name": "FROMW", "value": "a${ONLY_W}b", "serviceId": f.web})
 	f.set(t, map[string]any{"name": "TYPO", "value": "${STACKSTEAD_URL_WBE}/x", "serviceId": f.web})
+	// For a part, a Stackstead name it does not get (no database linked, no
+	// port) and its own name (which reads the layer below) are not known: a
+	// part's own value that came out empty would hold its deploy.
+	f.set(t, map[string]any{"name": "DB", "value": "${DATABASE_URL}", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "SELF", "value": "${SELF}", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "RELEASE", "value": "${STACKSTEAD_VERSION}", "serviceId": f.web})
+	auto["STACKSTEAD_VERSION"] = variables.Automatic{Value: "abc123"}
 	r = f.resolve(t, f.web, variables.Next, auto)
-	for name, want := range map[string]string{"PG_PASSWORD": "Xy${q}9$${z", "PASS": "ab$${cd", "FROMW": "a${ONLY_W}b", "TYPO": "${STACKSTEAD_URL_WBE}/x"} {
+	if got := r.Env["RELEASE"]; got != "abc123" {
+		t.Errorf("RELEASE = %q, want the version", got)
+	}
+	if strings.Contains(strings.Join(r.Unfilled, ","), "DB") || slices.Contains(r.Unfilled, "SELF") {
+		t.Errorf("Unfilled = %v, want no hold for values kept as typed", r.Unfilled)
+	}
+	for name, want := range map[string]string{"PG_PASSWORD": "Xy${q}9$${z", "PASS": "ab$${cd", "FROMW": "a${ONLY_W}b", "TYPO": "${STACKSTEAD_URL_WBE}/x",
+		"DB": "${DATABASE_URL}", "SELF": "${SELF}"} {
 		if r.Env[name] != want {
 			t.Errorf("%s = %q, want it kept as typed, %q", name, r.Env[name], want)
 		}
@@ -707,13 +725,13 @@ func TestStacksteadSetsEveryMailName(t *testing.T) {
 			t.Errorf("%s is filled by a mail service but not known as a name Stackstead sets", n)
 		}
 	}
-	parts := []string{"web", "analytics-db"}
-	for _, n := range []string{"PUBLIC_URL", "STACKSTEAD_URL_WEB", "STACKSTEAD_PART", "DATABASE_URL", "DATABASE_URL_ANALYTICS_DB", "REDIS_URL"} {
+	parts := []variables.Part{{Name: "web", Port: 3000}, {Name: "worker"}, {Name: "analytics-db", Database: true, Engine: "postgres"}}
+	for _, n := range []string{"PUBLIC_URL", "STACKSTEAD_URL_WEB", "STACKSTEAD_PART", "STACKSTEAD_VERSION", "DATABASE_URL", "DATABASE_URL_ANALYTICS_DB", "REDIS_URL"} {
 		if !variables.StacksteadSets(n, parts) {
 			t.Errorf("%s not known", n)
 		}
 	}
-	for _, n := range []string{"HOME", "STACKSTEAD_URL_WBE", "STACKSTEAD_TOKEN", "REDIS_URL_CACHE"} {
+	for _, n := range []string{"HOME", "STACKSTEAD_URL_WBE", "STACKSTEAD_URL_WORKER", "STACKSTEAD_URL_ANALYTICS_DB", "STACKSTEAD_TOKEN", "REDIS_URL_ANALYTICS_DB", "DATABASE_URL_WEB"} {
 		if variables.StacksteadSets(n, parts) {
 			t.Errorf("%s is not set by Stackstead here", n)
 		}

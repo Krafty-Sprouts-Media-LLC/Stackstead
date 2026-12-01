@@ -207,11 +207,25 @@ function Warn({ children }: { children: ReactNode }) {
  * nothing here sets. '' when it is filled in, or has no reference.
  */
 export function keptAsText(name: string, value: string, r?: { expand?: boolean }, secret?: boolean): string {
-	if (r?.expand !== false || !/\$\{[A-Za-z_][A-Za-z0-9_]*(?:[:?-][^}]*)?\}/.test(value.replaceAll('$${', '')))
+	if (r?.expand !== false || !/\$\{[A-Za-z_][A-Za-z0-9_]*(?::?[-?][^}]*)?\}/.test(value.replaceAll('$${', '')))
 		return ''
 	return secret
 		? `${name} is a secret, so it is kept as typed, not filled in.`
 		: `${name} is kept as typed, not filled in: it refers to a name nothing here sets.`
+}
+
+/**
+ * Lines in the order to save them: one that refers to a name another line
+ * sets goes after it, so the server knows that name when it works out the
+ * reference (#1197). Otherwise the order is kept.
+ */
+export function namesFirst<T extends { name: string; value: string }>(lines: T[]): T[] {
+	const names = new Set(lines.map((l) => l.name))
+	const refers = (l: T) =>
+		[...l.value.replaceAll('$${', '').matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)/g)].some(
+			(m) => m[1] !== l.name && names.has(m[1]),
+		)
+	return [...lines.filter((l) => !refers(l)), ...lines.filter(refers)]
 }
 
 /** The name of a row, with its notes under it. */
@@ -450,7 +464,7 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 		const typed: string[] = []
 		const skipped: string[] = []
 		const failed: string[] = []
-		for (const l of lines) {
+		for (const l of namesFirst(lines)) {
 			// A name already here with the same reach is a change, not an addition: a
 			// pasted file leaves it alone, one typed name changes its value.
 			if (pasted && all.some((v) => v.name === l.name && here(v))) {
@@ -520,7 +534,7 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 		const failed: string[] = []
 		const typed: string[] = []
 		let n = 0
-		for (const l of changes) {
+		for (const l of namesFirst(changes)) {
 			const had = mine.find((v) => v.name === l.name)
 			// In one part's view, a changed shared value is saved as that part's own; the
 			// shared one, which other parts read, stays.

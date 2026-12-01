@@ -140,7 +140,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			switch {
 			case errors.Is(err, pgx.ErrNoRows):
 				if in.Expand == nil {
-					if meta.Expand, err = worksOut(ctx, tx, c.WorkspaceID, env.ID, in.ServiceID, meta.LimitedTo, in.Value, in.Secret, false); err != nil {
+					if meta.Expand, err = worksOut(ctx, tx, c.WorkspaceID, env.ID, in.ServiceID, meta.LimitedTo, name, in.Value, in.Secret, false); err != nil {
 						return actions.Result{}, err
 					}
 				}
@@ -177,7 +177,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				// references are still known; any other value is worked out
 				// as a new one (#1197).
 				if in.Expand == nil {
-					if meta.Expand, err = worksOut(ctx, tx, c.WorkspaceID, env.ID, in.ServiceID, meta.LimitedTo, in.Value, in.Secret, was); err != nil {
+					if meta.Expand, err = worksOut(ctx, tx, c.WorkspaceID, env.ID, in.ServiceID, meta.LimitedTo, name, in.Value, in.Secret, was); err != nil {
 						return actions.Result{}, err
 					}
 				}
@@ -305,30 +305,119 @@ func guardDatabase(ctx context.Context, tx pgx.Tx, c actions.Call, serviceID *uu
 // Stackstead sets there. A secret is filled in only when it was filled in
 // before (an import's DATABASE_URL), and only while its references are
 // still all known; otherwise it is kept as typed.
-func worksOut(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, serviceID *uuid.UUID, limitedTo []uuid.UUID, value string, secret, was bool) (bool, error) {
+func worksOut(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, serviceID *uuid.UUID, limitedTo []uuid.UUID, name, value string, secret, was bool) (bool, error) {
 	if !strings.Contains(value, "${") || (secret && !was) {
 		return false, nil
 	}
-	have, err := readable(ctx, tx, wsID, envID, serviceID, limitedTo)
+	have, err := readable(ctx, tx, wsID, envID, serviceID, limitedTo, name)
 	if err != nil {
 		return false, err
 	}
-	rows, err := tx.Query(ctx, `select name from services where workspace_id = $1 and environment_id = $2`, wsID, envID)
+	rows, err := tx.Query(ctx, `select id, name, kind, coalesce(settings->'database'->>'engine', ''), coalesce((settings->>'port')::int, 0)
+		from services where workspace_id = $1 and environment_id = $2 order by name`, wsID, envID)
 	if err != nil {
 		return false, err
 	}
-	parts, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
+	var parts []Part
+	at := -1
+	for rows.Next() {
+		var id uuid.UUID
+		var x Part
+		var kind string
+		if err := rows.Scan(&id, &x.Name, &kind, &x.Engine, &x.Port); err != nil {
+			rows.Close()
+			return false, err
+		}
+		x.Database = kind == "database"
+		parts = append(parts, x)
+		if serviceID != nil && id == *serviceID {
+			at = len(parts) - 1
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
 		return false, err
 	}
-	return Fills(value, secret, func(n string) bool { return have[n] || StacksteadSets(n, parts) }), nil
+	var self *Part
+	if at >= 0 {
+		self = &parts[at]
+	}
+	// A part's own value is held at deploy when it comes out empty, so for a
+	// part the names are exactly those it gets: its port, its own STACKSTEAD_
+	// names and the addresses of the databases linked to it.
+	var linked map[string]bool
+	if self != nil {
+		if self.Database {
+			return false, nil
+		}
+		if linked, err = linkedNames(ctx, tx, *serviceID); err != nil {
+			return false, err
+		}
+	}
+	return Fills(value, secret, func(n string) bool {
+		switch {
+		case have[n]:
+			return true
+		case self == nil:
+			return StacksteadSets(n, parts)
+		case n == "PORT":
+			return self.Port > 0
+		case isLinkName(n):
+			return linked[n]
+		}
+		return StacksteadSets(n, parts)
+	}), nil
+}
+
+// linkedNames is the address names the databases linked to a part give it,
+// as databases.Automatic names them: the first of each engine DATABASE_URL
+// or REDIS_URL, the others with the database's name after.
+func linkedNames(ctx context.Context, tx pgx.Tx, serviceID uuid.UUID) (map[string]bool, error) {
+	rows, err := tx.Query(ctx, `select d.name, coalesce(d.settings->'database'->>'engine', '') from database_links l join services d on d.id = l.database_id
+		where l.service_id = $1 order by l.created_at, d.name`, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var name, engine string
+		if err := rows.Scan(&name, &engine); err != nil {
+			return nil, err
+		}
+		base := linkBase(engine)
+		if base == "" {
+			continue
+		}
+		if out[base] {
+			out[base+"_"+strings.ToUpper(strings.ReplaceAll(name, "-", "_"))] = true
+		} else {
+			out[base] = true
+		}
+	}
+	return out, rows.Err()
+}
+
+// linkBase is the address name a database engine fills in.
+func linkBase(engine string) string {
+	switch engine {
+	case "postgres":
+		return "DATABASE_URL"
+	case "redis":
+		return "REDIS_URL"
+	}
+	return ""
+}
+
+func isLinkName(n string) bool {
+	return n == "DATABASE_URL" || n == "REDIS_URL" || strings.HasPrefix(n, "DATABASE_URL_") || strings.HasPrefix(n, "REDIS_URL_")
 }
 
 // readable is the names of the variables a value set at serviceID (nil for
 // a shared one, limited to limitedTo) reads at deploy: for a part, its own
 // and the shared ones that reach it; for a shared value, the shared ones that
 // reach every part it reaches. A variable staged for removal is not read.
-func readable(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, serviceID *uuid.UUID, limitedTo []uuid.UUID) (map[string]bool, error) {
+func readable(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, serviceID *uuid.UUID, limitedTo []uuid.UUID, self string) (map[string]bool, error) {
 	rows, err := tx.Query(ctx, `select name, service_id, next from variables where workspace_id = $1 and environment_id = $2 and next is not null and (service_id is null or service_id is not distinct from $3)`,
 		wsID, envID, serviceID)
 	if err != nil {
@@ -342,6 +431,10 @@ func readable(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, serviceID *
 		var raw []byte
 		if err := rows.Scan(&name, &owner, &raw); err != nil {
 			return nil, err
+		}
+		// The value being set is not under itself: ${SELF} reads the layer below.
+		if name == self && (owner == nil) == (serviceID == nil) {
+			continue
 		}
 		var m Meta
 		_ = json.Unmarshal(raw, &m)
@@ -381,24 +474,35 @@ func Fills(value string, secret bool, known func(string) bool) bool {
 // its port, a linked database's address, and a mail service's settings.
 var stacksteadNames = map[string]bool{
 	"PUBLIC_URL": true, "PORT": true, "DATABASE_URL": true, "REDIS_URL": true,
-	"STACKSTEAD_APP": true, "STACKSTEAD_PART": true, "STACKSTEAD_ENVIRONMENT": true,
+	"STACKSTEAD_APP": true, "STACKSTEAD_PART": true, "STACKSTEAD_ENVIRONMENT": true, "STACKSTEAD_VERSION": true,
 	"MAIL_MAILER": true, "MAIL_HOST": true, "MAIL_PORT": true, "MAIL_USERNAME": true, "MAIL_PASSWORD": true,
 	"MAIL_ENCRYPTION": true, "MAIL_SCHEME": true, "MAIL_FROM_ADDRESS": true, "MAIL_FROM_NAME": true,
 	"SMTP_HOST": true, "SMTP_PORT": true, "SMTP_USER": true, "SMTP_PASS": true, "SMTP_FROM": true,
 }
 
+// Part is what StacksteadSets needs to know of a part of the environment.
+type Part struct {
+	Name     string
+	Database bool
+	Engine   string // a database's: postgres or redis
+	Port     int
+}
+
 // StacksteadSets reports whether Stackstead fills in a name for a part of an
-// environment whose parts are named parts: the names above, its own
-// STACKSTEAD_APP, STACKSTEAD_PART and STACKSTEAD_ENVIRONMENT, and a part's
-// STACKSTEAD_URL_<PART>, DATABASE_URL_<NAME> or REDIS_URL_<NAME>. A name for
-// a part that is not there (a typo) is not one.
-func StacksteadSets(name string, parts []string) bool {
+// environment whose parts are parts: the names above, an app part's own
+// STACKSTEAD_ names, the address of a part with a port (STACKSTEAD_URL_<PART>),
+// and DATABASE_URL_<NAME> or REDIS_URL_<NAME> of a database of that engine.
+// A name for a part that is not there (a typo) is not one.
+func StacksteadSets(name string, parts []Part) bool {
 	if stacksteadNames[name] {
 		return true
 	}
-	for _, prefix := range []string{"STACKSTEAD_URL_", "DATABASE_URL_", "REDIS_URL_"} {
-		if rest, ok := strings.CutPrefix(name, prefix); ok {
-			return slices.ContainsFunc(parts, func(p string) bool { return partSuffix(p) == rest })
+	if rest, ok := strings.CutPrefix(name, "STACKSTEAD_URL_"); ok {
+		return slices.ContainsFunc(parts, func(p Part) bool { return !p.Database && p.Port > 0 && partSuffix(p.Name) == rest })
+	}
+	for _, engine := range []string{"postgres", "redis"} {
+		if rest, ok := strings.CutPrefix(name, linkBase(engine)+"_"); ok {
+			return slices.ContainsFunc(parts, func(p Part) bool { return p.Database && p.Engine == engine && partSuffix(p.Name) == rest })
 		}
 	}
 	return false
