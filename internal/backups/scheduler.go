@@ -666,8 +666,9 @@ const forgottenReason = "Removed by its backup policy, which keeps newer restore
 // forgotten marks the restore points retention removed from a storage as
 // gone (#1169): their runs lose their name and say why, so no list offers
 // them for restore, and a deleted app's points by those names are dropped.
-// names are restic's full names; a run recorded with a short name matches
-// the full name it starts. Only names restic itself gives are used.
+// names are restic's full names; a run recorded with a short name (shorter
+// than restic's 64) matches the full name it starts, a full one only itself.
+// Only names restic itself gives are used.
 func (d *Deps) forgotten(ctx context.Context, ws, storage uuid.UUID, names []string) error {
 	names = slices.DeleteFunc(slices.Clone(names), func(x string) bool { return !snapshotName.MatchString(x) })
 	if len(names) == 0 {
@@ -675,11 +676,11 @@ func (d *Deps) forgotten(ctx context.Context, ws, storage uuid.UUID, names []str
 	}
 	if _, err := d.Pool.Exec(ctx, `update backup_runs set snapshot_id = '', reason = $4
 		where workspace_id = $1 and storage_id = $2 and snapshot_id <> ''
-		and exists (select 1 from unnest($3::text[]) f where starts_with(f, snapshot_id))`, ws, storage, names, forgottenReason); err != nil {
+		and exists (select 1 from unnest($3::text[]) f where f = snapshot_id or (length(snapshot_id) < 64 and starts_with(f, snapshot_id)))`, ws, storage, names, forgottenReason); err != nil {
 		return err
 	}
 	_, err := d.Pool.Exec(ctx, `delete from deleted_app_points where workspace_id = $1 and storage_id = $2
-		and exists (select 1 from unnest($3::text[]) f where starts_with(f, snapshot_id))`, ws, storage, names)
+		and exists (select 1 from unnest($3::text[]) f where f = snapshot_id or (length(snapshot_id) < 64 and starts_with(f, snapshot_id)))`, ws, storage, names)
 	return err
 }
 

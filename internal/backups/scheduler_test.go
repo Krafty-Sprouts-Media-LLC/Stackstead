@@ -757,6 +757,21 @@ func TestRetentionForgottenPointsAreNotRestorable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The same name in another storage, and a full name that only starts
+	// like the short one, are other restore points: they stay.
+	other := x.addStorage(t)
+	sameName, lookAlike := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	for _, r := range []struct {
+		id      uuid.UUID
+		storage uuid.UUID
+		snap    string
+	}{{sameName, other, old}, {lookAlike, x.st, short + strings.Repeat("1", 56)}} {
+		if _, err := x.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status,
+			snapshot_id, trigger, queued_at, started_at, finished_at) values ($1, $2, $3, $4, $5, 'volumes', 'succeeded', $6, 'schedule', $7, $7, $7)`,
+			r.id, x.ws, x.app, r.storage, x.server, r.snap, at(0, 30).Add(-5*24*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
 		if j.Kind == proto.JobBackup {
 			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{
@@ -770,6 +785,12 @@ func TestRetentionForgottenPointsAreNotRestorable(t *testing.T) {
 	got := map[string]backups.Run{}
 	restorable := 0
 	for _, r := range x.runs(t, x.app) {
+		if r.ID == sameName || r.ID == lookAlike {
+			if r.SnapshotID == "" {
+				t.Fatalf("another restore point was marked gone: %+v", r)
+			}
+			continue
+		}
 		if r.Status == backups.RunSucceeded && r.SnapshotID != "" {
 			restorable++
 		}

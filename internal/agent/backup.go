@@ -169,12 +169,8 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 			return fail("%q is not a share of the data to check.", b.Verify)
 		}
 		say("Removing restore points past their keep date…")
-		forgotten, err := r.forget(ctx, b, pw)
-		if err != nil {
+		if _, err := r.forget(ctx, b, pw); err != nil {
 			return fail("%s", resticMessage(err))
-		}
-		if len(forgotten) > 0 {
-			res.Backup = &proto.BackupResult{Forgotten: forgotten}
 		}
 		if b.Verify != "" {
 			say("Reading back part of the stored data…")
@@ -285,6 +281,14 @@ func resticMessage(err error) string {
 	if errors.As(err, &ee) {
 		lines := strings.Split(strings.TrimSpace(ee.Stderr), "\n")
 		if last := strings.TrimSpace(lines[len(lines)-1]); last != "" {
+			// With --json, restic says a fatal error as a JSON line.
+			var m struct {
+				Type    string `json:"message_type"`
+				Message string `json:"message"`
+			}
+			if json.Unmarshal([]byte(last), &m) == nil && m.Type == "exit_error" && strings.TrimSpace(m.Message) != "" {
+				last = strings.TrimSpace(m.Message)
+			}
 			return strings.TrimPrefix(last, "Fatal: ")
 		}
 		return fmt.Sprintf("restic ended with exit code %d.", ee.Code)
