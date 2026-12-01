@@ -109,6 +109,18 @@ export function reachNames(v: VarEntry, runs: PartRef[]): string[] {
 	}
 }
 
+/**
+ * PUBLIC_URL on a part with no address of its own is the app's address as it
+ * was at that part's last deploy: it takes a changed one only when deployed
+ * again (#1216). '' when no such part has it.
+ */
+export function addressAtNextDeploy(name: string, on: string[], parts: PartRef[]): string {
+	if (name !== 'PUBLIC_URL') return ''
+	const borrowed = on.filter((n) => parts.some((p) => p.name === n && p.public === false))
+	if (borrowed.length === 0) return ''
+	return `${borrowed.join(', ')} ${borrowed.length === 1 ? 'takes' : 'take'} a changed address at ${borrowed.length === 1 ? 'its' : 'their'} next deploy`
+}
+
 /** Names and, for a database or cache, which part they come from. `follows` finishes "stops following …". */
 export type Source = { text: string; partId?: string; partName?: string; follows: string }
 
@@ -201,20 +213,38 @@ function Warn({ children }: { children: ReactNode }) {
 	)
 }
 
+/** What the server says of a saved value's references (#1197, #1216). */
+type Saved = { expand?: boolean; kept?: 'secret' | 'file' | 'before' | 'unknown' | 'asked' | '' }
+
+/** The ${NAME} references in a value, as the server reads them; $${ is text. */
+const refNames = (value: string) => [
+	...new Set(
+		[...value.replaceAll('$${', '').matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?[-?][^}]*)?\}/g)].map(
+			(m) => m[1],
+		),
+	),
+]
+
 /**
- * The words for a value saved with a ${NAME} in it that the server keeps as
- * typed (#1197): a secret is never altered, any other value refers to a name
- * nothing here sets. '' when it is filled in, or has no reference.
+ * The words for a value saved with a ${NAME} in it: filled in at deploy, and
+ * from what, or kept as typed and why. '' when it has no reference.
  */
-export function keptAsText(name: string, value: string, r?: { expand?: boolean }, secret?: boolean): string {
-	if (
-		r?.expand !== false ||
-		!/\$\{[A-Za-z_][A-Za-z0-9_]*(?::?[-?][^}]*)?\}/.test(value.replaceAll('$${', ''))
-	)
-		return ''
-	return secret
-		? `${name} is a secret, so it is kept as typed, not filled in.`
-		: `${name} is kept as typed, not filled in: it refers to a name nothing here sets.`
+export function keptAsText(name: string, value: string, r?: Saved, secret?: boolean): string {
+	const refs = refNames(value)
+	if (refs.length === 0 || !r) return ''
+	if (r.expand) return `${name} is filled in at deploy from ${refs.join(', ')}.`
+	switch (r.kept ?? (secret ? 'secret' : 'unknown')) {
+		case 'secret':
+			return `${name} is a secret, so it is kept as typed, not filled in.`
+		case 'file':
+			return `${name} is a file, so it is kept as typed, not filled in.`
+		case 'before':
+			return `${name} was kept as typed before, so it still is.`
+		case 'asked':
+			return ''
+		default:
+			return `${name} is kept as typed, not filled in: it refers to a name nothing here sets.`
+	}
 }
 
 /**
@@ -412,7 +442,7 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 
 	/** Saves one variable. The server says whether its ${NAME} references are filled in at deploy (#1197). */
 	const setOne = (body: Record<string, unknown>) =>
-		api<{ expand?: boolean } | undefined>(`${wsPath(w.id)}/environments/${envId}/variables`, {
+		api<Saved | undefined>(`${wsPath(w.id)}/environments/${envId}/variables`, {
 			method: 'POST',
 			body,
 		})
@@ -866,6 +896,7 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 															) : (
 																src.text
 															)),
+														addressAtNextDeploy(n, on, parts),
 													]}
 												/>
 											}

@@ -718,3 +718,19 @@ func TestChecks_EmptyAddressHoldsTheDeploy(t *testing.T) {
 		t.Fatalf("a deploy that failed its checks reached the server: %v", h.kinds())
 	}
 }
+
+// #1216: a shared ${PUBLIC_URL} that is empty for a part (no address of its
+// own, no app in its deploy group to take one from) holds the deploy and
+// names PUBLIC_URL, so links are never sent nowhere.
+func TestChecks_NoAppAddressHoldsTheDeploy(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "BETTER_AUTH_URL", "value": "${PUBLIC_URL}/auth", "expand": true})
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed || d.FailedStep != "checks" || !strings.Contains(d.Reason, "no app address (PUBLIC_URL) for BETTER_AUTH_URL") {
+		t.Fatalf("deployment = %s at %s: %q", d.Status, d.FailedStep, d.Reason)
+	}
+	if len(h.kinds()) != 0 {
+		t.Fatalf("a deploy that failed its checks reached the server: %v", h.kinds())
+	}
+}

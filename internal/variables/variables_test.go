@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
@@ -771,5 +772,74 @@ func TestStacksteadSetsEveryMailName(t *testing.T) {
 		if variables.StacksteadSets(n, parts) {
 			t.Errorf("%s is not set by Stackstead here", n)
 		}
+	}
+}
+
+// #1216: an edit with no word on filling in keeps the value's meaning. One
+// saved with a ${ and kept as typed stays as typed, even when its names are
+// now known; a file variable is never filled in unless asked; only a value
+// that had no ${ is worked out anew.
+func TestSet_EditKeepsTheValuesMeaning(t *testing.T) {
+	f := setup(t)
+	set := func(in map[string]any) any {
+		t.Helper()
+		in["environmentId"] = f.env
+		return f.must(t, as(tenancy.RoleDeveloper), "variable.set", in)["expand"]
+	}
+	set(map[string]any{"name": "DB_HOST", "value": "db"})
+	// Kept as typed on purpose (sent so), then edited from the dashboard.
+	set(map[string]any{"name": "TEMPLATE", "value": "host=${DB_HOST}", "expand": false, "serviceId": f.web})
+	if got := set(map[string]any{"name": "TEMPLATE", "value": "host=${DB_HOST} port=5432", "serviceId": f.web}); got != false {
+		t.Errorf("edited TEMPLATE answers expand %v, want it still kept as typed", got)
+	}
+	// A file variable: never filled in unless asked, new or edited.
+	if got := set(map[string]any{"name": "CONF", "value": "url=${DB_HOST}", "asFile": "/etc/app.conf", "serviceId": f.web}); got != false {
+		t.Errorf("new file CONF answers expand %v, want kept as typed", got)
+	}
+	if got := set(map[string]any{"name": "CONF", "value": "url=${DB_HOST}/x", "asFile": "/etc/app.conf", "serviceId": f.web}); got != false {
+		t.Errorf("edited file CONF answers expand %v, want kept as typed", got)
+	}
+	// $${ kept as typed stays so.
+	set(map[string]any{"name": "ESC", "value": "a$${B}", "expand": false, "serviceId": f.web})
+	if got := set(map[string]any{"name": "ESC", "value": "a$${B}c", "serviceId": f.web}); got != false {
+		t.Errorf("edited ESC answers expand %v, want kept as typed", got)
+	}
+	// Its references changed (a typo fixed): worked out anew, not kept as
+	// it was (#1216 review).
+	set(map[string]any{"name": "TYPO", "value": "${DB_HOTS}", "serviceId": f.web})
+	if got := set(map[string]any{"name": "TYPO", "value": "${DB_HOST}", "serviceId": f.web}); got != true {
+		t.Errorf("TYPO fixed answers expand %v, want it filled in", got)
+	}
+	// A value with no ${ before, edited into a reference, is worked out anew.
+	set(map[string]any{"name": "DSN", "value": "pg://localhost", "serviceId": f.web})
+	if got := set(map[string]any{"name": "DSN", "value": "pg://${DB_HOST}", "serviceId": f.web}); got != true {
+		t.Errorf("DSN made a reference answers expand %v, want it filled in", got)
+	}
+	r := f.resolve(t, f.web, variables.Next, nil)
+	for name, want := range map[string]string{"TEMPLATE": "host=${DB_HOST} port=5432", "ESC": "a$${B}c", "DSN": "pg://db", "TYPO": "db"} {
+		if r.Env[name] != want {
+			t.Errorf("%s = %q, want %q", name, r.Env[name], want)
+		}
+	}
+}
+
+// #1216 review: with the deploy's own Automatic, a part's own value is filled
+// in for the names the deploy gives it, but never for a mail name: that stops
+// being set once the part has a mail variable of its own.
+func TestSet_AutomaticNamesButNotMail(t *testing.T) {
+	f := setup(t)
+	f.reg = actions.NewRegistry(f.pool)
+	variables.RegisterActions(f.reg, f.box, variables.Options{Automatic: func(context.Context, pgx.Tx, uuid.UUID, uuid.UUID) (map[string]variables.Automatic, error) {
+		return map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://shop.example"}, "MAIL_HOST": {Value: "smtp.example"}}, nil
+	}})
+	expand := func(name, value string) any {
+		t.Helper()
+		return f.must(t, as(tenancy.RoleDeveloper), "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.worker, "name": name, "value": value})["expand"]
+	}
+	if got := expand("LINKS", "${PUBLIC_URL}/l"); got != true {
+		t.Errorf("LINKS answers expand %v, want filled in", got)
+	}
+	if got := expand("MAIL_FROM_ADDRESS", "noreply@${MAIL_HOST}"); got != false {
+		t.Errorf("MAIL_FROM_ADDRESS answers expand %v, want kept as typed", got)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
@@ -217,9 +218,10 @@ func TestDomainUploadLimit(t *testing.T) {
 // #1196: a part with no address of its own (a worker) gets its app's public
 // address as PUBLIC_URL, so Add an app's BETTER_AUTH_URL=${PUBLIC_URL} is the
 // web part's address on web and the worker, and it follows a domain change.
-// The app's parts are the worker's deploy group, else the environment; among
-// several, the one with a domain of its own, else the one named web; with no
-// way to tell, none is guessed.
+// The app's parts are the worker's deploy group: among several, the one named
+// web, else the one with a domain of its own; with no way to tell, none. A
+// part in no group, or alone in one, takes no other part's address, which
+// may be another app's (#1216).
 func TestAutomatic_PartWithoutAddressGetsTheAppsAddress(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
@@ -240,8 +242,23 @@ func TestAutomatic_PartWithoutAddressGetsTheAppsAddress(t *testing.T) {
 		}
 		return a["PUBLIC_URL"].Value
 	}
+	group := func(name string, ids ...uuid.UUID) {
+		t.Helper()
+		g := uuid.Must(uuid.NewV7())
+		if _, err := f.pool.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name) values ($1, $2, $3, $4)`, g, f.ws, env, name); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.pool.Exec(ctx, `update services set group_id = $1 where id = any($2)`, g, ids); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// In no group, web may be another app's: nothing is taken.
+	if got := auto(worker); got != "" {
+		t.Fatalf("in no group, worker PUBLIC_URL = %q, want none", got)
+	}
+	group("shop", f.web, worker)
 	if got := auto(worker); got != "https://web.203-0-113-7.sslip.io" {
-		t.Fatalf("worker PUBLIC_URL = %q, want web's address", got)
+		t.Fatalf("grouped with web, worker PUBLIC_URL = %q, want web's address", got)
 	}
 	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
 	if got := auto(worker); got != "https://shop.example.com" {
@@ -254,7 +271,7 @@ func TestAutomatic_PartWithoutAddressGetsTheAppsAddress(t *testing.T) {
 	if err := variables.Insert(ctx, f.pool, box, f.ws, env, nil, "BETTER_AUTH_URL", "${PUBLIC_URL}", variables.Meta{Version: 1, Expand: true}); err != nil {
 		t.Fatal(err)
 	}
-	authURL := func(id uuid.UUID) string {
+	resolve := func(id uuid.UUID) variables.Resolved {
 		t.Helper()
 		s, err := services.Get(ctx, f.pool, admin, f.ws, id)
 		if err != nil {
@@ -268,50 +285,58 @@ func TestAutomatic_PartWithoutAddressGetsTheAppsAddress(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return r.Env["BETTER_AUTH_URL"]
+		return r
 	}
 	for _, id := range []uuid.UUID{f.web, worker} {
-		if got := authURL(id); got != "https://shop.example.com" {
+		if got := resolve(id).Env["BETTER_AUTH_URL"]; got != "https://shop.example.com" {
 			t.Fatalf("BETTER_AUTH_URL = %q, want web's address on web and worker", got)
 		}
 	}
 
-	// A second part with an address beside it: the part named web is the
-	// app's.
+	// #1216: the same typed on the worker itself, as the dashboard sends it
+	// (no "expand"), is filled in: variable.set works it out with the same
+	// rule as the deploy.
+	variables.RegisterActions(f.reg, box, variables.Options{Automatic: func(ctx context.Context, tx pgx.Tx, ws, id uuid.UUID) (map[string]variables.Automatic, error) {
+		s, err := services.Get(ctx, tx, admin, ws, id)
+		if err != nil {
+			return nil, err
+		}
+		return domains.Automatic(ctx, tx, s)
+	}})
+	out := f.must(t, admin, "variable.set", map[string]any{"environmentId": env, "serviceId": worker, "name": "LINKS", "value": "${PUBLIC_URL}/l"})
+	if out["expand"] != true {
+		t.Fatalf("a worker's own ${PUBLIC_URL} answers expand %v, want it filled in", out["expand"])
+	}
+	if got := resolve(worker).Env["LINKS"]; got != "https://shop.example.com/l" {
+		t.Fatalf("worker LINKS = %q, want web's address", got)
+	}
+
+	// Another app's web part in the same environment: a worker of no group
+	// is never given its address, and its deploy would be held (#1216).
+	other := f.must(t, admin, "service.create", map[string]any{"environmentId": env, "name": "blog", "image": "nginx", "tag": "1.27", "settings": map[string]any{"port": 8080}})["id"].(uuid.UUID)
+	group("blog", other)
+	loose := f.must(t, admin, "service.create", map[string]any{"environmentId": env, "name": "mailer", "image": "nginx", "tag": "1.27"})["id"].(uuid.UUID)
+	if r := resolve(loose); r.Env["BETTER_AUTH_URL"] != "" || len(r.NoAppAddress) != 1 || r.NoAppAddress[0] != "BETTER_AUTH_URL" {
+		t.Fatalf("a worker in no group: BETTER_AUTH_URL = %q, NoAppAddress = %v; want none, named", r.Env["BETTER_AUTH_URL"], r.NoAppAddress)
+	}
+	group("alone", loose)
+	if got := auto(loose); got != "" {
+		t.Fatalf("alone in a group, PUBLIC_URL = %q, want none", got)
+	}
+
+	// Several parts with an address in its group: the part named web, even
+	// when another has a domain of its own.
 	api := f.must(t, admin, "service.create", map[string]any{"environmentId": env, "name": "api", "image": "nginx", "tag": "1.27", "settings": map[string]any{"port": 8080}})["id"].(uuid.UUID)
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": api, "host": "api.example.com"})
+	group("shop2", f.web, api, worker)
 	if got := auto(worker); got != "https://shop.example.com" {
 		t.Fatalf("beside api, worker PUBLIC_URL = %q, want web's", got)
 	}
-	if got := auto(api); got != "https://api.203-0-113-7.sslip.io" {
+	if got := auto(api); got != "https://api.example.com" {
 		t.Fatalf("api keeps its own address, got %q", got)
 	}
-	// web named first, even when another part has a domain of its own.
-	f.must(t, admin, "domain.add", map[string]any{"serviceId": api, "host": "api.example.com"})
-	if got := auto(worker); got != "https://shop.example.com" {
-		t.Fatalf("api with a domain, worker PUBLIC_URL = %q, want web's", got)
-	}
-	// The worker's deploy group says which parts are its app's; a group with
-	// no other part with an address falls back to the environment.
-	group := func(name string, ids ...uuid.UUID) {
-		t.Helper()
-		g := uuid.Must(uuid.NewV7())
-		if _, err := f.pool.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name) values ($1, $2, $3, $4)`, g, f.ws, env, name); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := f.pool.Exec(ctx, `update services set group_id = $1 where id = any($2)`, g, ids); err != nil {
-			t.Fatal(err)
-		}
-	}
+	// With no web, the one with a domain of its own.
 	a0 := f.must(t, admin, "service.create", map[string]any{"environmentId": env, "name": "admin0", "image": "nginx", "tag": "1.27", "settings": map[string]any{"port": 8080}})["id"].(uuid.UUID)
-	group("api", api, worker)
-	if got := auto(worker); got != "https://api.example.com" {
-		t.Fatalf("grouped with api, worker PUBLIC_URL = %q, want api's", got)
-	}
-	group("alone", worker)
-	if got := auto(worker); got != "https://shop.example.com" {
-		t.Fatalf("in a group of its own, worker PUBLIC_URL = %q, want the environment's app", got)
-	}
-	// In its group, with no web, the one with a domain of its own.
 	group("api-admin", api, a0, worker)
 	if got := auto(worker); got != "https://api.example.com" {
 		t.Fatalf("grouped with api and admin, worker PUBLIC_URL = %q, want api's domain", got)

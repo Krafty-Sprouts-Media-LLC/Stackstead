@@ -62,8 +62,25 @@ func getRow(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (row, 
 	return row{}, "", projects.ErrNotFound
 }
 
+// Options are what the variable actions need from outside this package.
+type Options struct {
+	// Automatic gives the values Stackstead fills in for a part (its
+	// address, port, linked databases, mail), the same as a deploy, so a
+	// reference a person types on a part is worked out against what that
+	// part really gets (#1216). Nil works it out from the part's settings
+	// and links alone (tests).
+	Automatic AutomaticFunc
+}
+
+// AutomaticFunc gives a part's automatic values, read in tx.
+type AutomaticFunc func(ctx context.Context, tx pgx.Tx, wsID, serviceID uuid.UUID) (map[string]Automatic, error)
+
 // RegisterActions adds the variable actions to reg.
-func RegisterActions(reg *actions.Registry, box *secrets.Box) {
+func RegisterActions(reg *actions.Registry, box *secrets.Box, opts ...Options) {
+	var o Options
+	if len(opts) > 0 {
+		o = opts[0]
+	}
 	reg.Register(actions.Definition{
 		Name: "variable.set", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -134,13 +151,34 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			}
 
 			var id uuid.UUID
-			var nextRaw, liveRaw []byte
-			err = tx.QueryRow(ctx, `select id, next, live from variables where workspace_id = $1 and environment_id = $2 and service_id is not distinct from $3 and name = $4`,
-				c.WorkspaceID, env.ID, in.ServiceID, name).Scan(&id, &nextRaw, &liveRaw)
+			var nextRaw, liveRaw, nextSealed, liveSealed []byte
+			err = tx.QueryRow(ctx, `select id, next, live, next_value_sealed, live_value_sealed from variables where workspace_id = $1 and environment_id = $2 and service_id is not distinct from $3 and name = $4`,
+				c.WorkspaceID, env.ID, in.ServiceID, name).Scan(&id, &nextRaw, &liveRaw, &nextSealed, &liveSealed)
+			// kept says why a value with a reference is kept as typed, for
+			// the screen: a secret, a file, as it was before, or a name
+			// nothing here sets (#1216).
+			kept := ""
+			work := func(was bool) (bool, error) {
+				switch {
+				// A file (a config or a template) is never filled in unless
+				// asked, or it was before (#1216).
+				case in.AsFile != "" && !was:
+					kept = "file"
+					return false, nil
+				case in.Secret && !was:
+					kept = "secret"
+					return false, nil
+				}
+				ok, err := worksOut(ctx, tx, o.Automatic, c.WorkspaceID, env.ID, in.ServiceID, meta.LimitedTo, name, in.Value, in.Secret, was)
+				if !ok {
+					kept = "unknown"
+				}
+				return ok, err
+			}
 			switch {
 			case errors.Is(err, pgx.ErrNoRows):
 				if in.Expand == nil {
-					if meta.Expand, err = worksOut(ctx, tx, c.WorkspaceID, env.ID, in.ServiceID, meta.LimitedTo, name, in.Value, in.Secret, false); err != nil {
+					if meta.Expand, err = work(false); err != nil {
 						return actions.Result{}, err
 					}
 				}
@@ -158,8 +196,8 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				return actions.Result{}, err
 			default:
 				// What is staged wins over what is live: a change already
-				// waiting says whether the value is filled in.
-				was := false
+				// waiting says whether the value is filled in, and what it was.
+				was, before := false, []byte(nil)
 				for i, raw := range [][]byte{nextRaw, liveRaw} {
 					var m Meta
 					if raw == nil || json.Unmarshal(raw, &m) != nil {
@@ -170,15 +208,30 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 					}
 					if i == 0 || nextRaw == nil {
 						was = was || m.Expand
+						before = [][]byte{nextSealed, liveSealed}[i]
 					}
 				}
-				// An edit that says nothing about filling in keeps a value
-				// Add an app or an import saved as a reference one while its
-				// references are still known; any other value is worked out
-				// as a new one (#1197).
+				// An edit that says nothing about filling in keeps the value's
+				// meaning (#1216): one saved with a ${ in it stays as it was,
+				// filled in while its references are still known (#1197), or
+				// kept as typed. Only a value that had no ${ before is worked
+				// out as a new one, and the screen says which.
 				if in.Expand == nil {
-					if meta.Expand, err = worksOut(ctx, tx, c.WorkspaceID, env.ID, in.ServiceID, meta.LimitedTo, name, in.Value, in.Secret, was); err != nil {
-						return actions.Result{}, err
+					// Kept as it was only while it refers to the same names: a
+					// reference changed (a typo fixed) is worked out anew.
+					had := false
+					if before != nil {
+						if v, err := box.Open(before, aad(id)); err == nil {
+							had = strings.Contains(string(v), "${") && sameReferences(string(v), in.Value)
+						}
+					}
+					switch {
+					case had && !was:
+						meta.Expand, kept = false, "before"
+					default:
+						if meta.Expand, err = work(was); err != nil {
+							return actions.Result{}, err
+						}
 					}
 				}
 				sealed, err := box.Seal([]byte(in.Value), aad(id))
@@ -196,7 +249,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				kind = "secret"
 			}
 			return actions.Result{
-				Output: map[string]any{"id": id, "version": meta.Version, "expand": meta.Expand},
+				Output: map[string]any{"id": id, "version": meta.Version, "expand": meta.Expand, "kept": keptWhy(kept, meta.Expand, in.Value)},
 				Activity: activity.Entry{Summary: "Set " + kind + " " + name + " for " + where(ctx, tx, c.WorkspaceID, in.ServiceID, env.Name) + ". It takes effect with the next deploy.",
 					TargetKind: "variable", TargetID: id.String()},
 			}, nil
@@ -299,13 +352,48 @@ func guardDatabase(ctx context.Context, tx pgx.Tx, c actions.Call, serviceID *uu
 	return nil
 }
 
+// sameReferences says whether two values refer to the same names.
+func sameReferences(a, b string) bool {
+	names := func(v string) map[string]bool {
+		out := map[string]bool{}
+		required, optional := References(v)
+		for _, n := range append(required, optional...) {
+			out[n] = true
+		}
+		return out
+	}
+	x, y := names(a), names(b)
+	if len(x) != len(y) {
+		return false
+	}
+	for n := range x {
+		if !y[n] {
+			return false
+		}
+	}
+	return true
+}
+
+// keptWhy is why a value with a reference is kept as typed, or "" when it
+// is filled in or has none.
+func keptWhy(why string, expand bool, value string) string {
+	required, optional := References(value)
+	if expand || len(required)+len(optional) == 0 {
+		return ""
+	}
+	if why == "" {
+		return "asked"
+	}
+	return why
+}
+
 // worksOut says whether a value typed with no word on filling in (as the
 // dashboard sends it) is filled in at deploy (#1197): see Fills. The names
 // known are the ones the value can read where it is set, and the ones
 // Stackstead sets there. A secret is filled in only when it was filled in
 // before (an import's DATABASE_URL), and only while its references are
 // still all known; otherwise it is kept as typed.
-func worksOut(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, serviceID *uuid.UUID, limitedTo []uuid.UUID, name, value string, secret, was bool) (bool, error) {
+func worksOut(ctx context.Context, tx pgx.Tx, automatic AutomaticFunc, wsID, envID uuid.UUID, serviceID *uuid.UUID, limitedTo []uuid.UUID, name, value string, secret, was bool) (bool, error) {
 	if !strings.Contains(value, "${") || (secret && !was) {
 		return false, nil
 	}
@@ -349,6 +437,20 @@ func worksOut(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, serviceID *
 	if self != nil {
 		if self.Database {
 			return false, nil
+		}
+		// The values a deploy fills in for this part, exactly: a worker's
+		// PUBLIC_URL is its app's (#1216), a mail name only with the switch on.
+		if automatic != nil {
+			auto, err := automatic(ctx, tx, wsID, *serviceID)
+			if err != nil {
+				return false, err
+			}
+			return Fills(value, secret, func(n string) bool {
+				_, ok := auto[n]
+				// A mail name is never counted for a part's own value: it
+				// stops being set once the part has a mail variable of its own.
+				return have[n] || (ok && !mailNames[n]) || n == "STACKSTEAD_VERSION"
+			}), nil
 		}
 		if linked, err = linkedNames(ctx, tx, *serviceID); err != nil {
 			return false, err
