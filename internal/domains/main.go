@@ -91,14 +91,6 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 	for _, d := range own {
 		taken[d.Host] = true
 	}
-	// The main address's password: a domain set to redirect, without one of
-	// its own, carries it, since it still serves the app wherever it does
-	// not redirect (an older helper, or the main address without a working
-	// certificate). A helper that redirects skips it (#1174 review).
-	var mainAuth *proto.BasicAuth
-	if m := mainOf(own); m != nil && m.BasicAuth != "" {
-		mainAuth = &proto.BasicAuth{Username: m.BasicAuth, PasswordHash: m.authHash}
-	}
 	if t != "" {
 		// A password on any of the service's domains protects its
 		// temporary address too, or the site would be open there (#103).
@@ -109,11 +101,8 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 			where c.restore_of is not null and r.copies ->> c.restore_of::text = c.id::text and r.password_hash <> ''`, s.ID).Scan(&user, &hash) == nil {
 			temp.BasicAuth = &proto.BasicAuth{Username: user, PasswordHash: hash}
 		}
-		for _, d := range own {
-			if d.BasicAuth != "" {
-				temp.BasicAuth = &proto.BasicAuth{Username: d.BasicAuth, PasswordHash: d.authHash}
-				break
-			}
+		if app := appPassword(own); app != nil {
+			temp.BasicAuth = app
 		}
 		// A redirect keeps the password while it still carries the
 		// upstreams: a helper that knows RedirectTo skips it, and one that
@@ -122,19 +111,15 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 		if mainOf(own) != nil && target != "" && TemporaryRole(ctx, q, s.ID) == RoleRedirect {
 			temp.RedirectTo = target
 		}
-		if mainOf(own) == nil {
-			mainAuth = temp.BasicAuth // the Stackstead address is main
-		}
 		out = append(out, temp)
 	}
 	for _, d := range own {
 		r := proto.Route{ServiceID: s.ID.String(), Hosts: []string{d.Host}, Upstreams: up, ForceHTTPS: d.ForceHTTPS, PathPrefix: d.PathPrefix,
 			MaxBodyBytes: d.MaxBodyBytes}
-		if d.BasicAuth != "" {
-			r.BasicAuth = &proto.BasicAuth{Username: d.BasicAuth, PasswordHash: d.authHash}
-		} else if d.Role == RoleRedirect {
-			r.BasicAuth = mainAuth
-		}
+		// Its own password, or the app's: an app's password covers every
+		// address that shows it, unless this one was made public on purpose
+		// (#1181). One that redirects keeps it for older helpers (#1174).
+		r.BasicAuth, _ = passwordFor(own, d)
 		if d.Role == RoleRedirect && target != "" && target != d.Host {
 			// The password stays, as on the Stackstead address (#1174).
 			r.RedirectTo = target

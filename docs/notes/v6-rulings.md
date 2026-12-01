@@ -26,6 +26,7 @@ and `redesign/README.md`.
 - 2026-11-24: A database is a part of its app (redesign/v6): no Databases list or pages; its own settings, tunnel, upgrade and snapshots live in the app's tabs for that part.
 - 2026-11-24: A server's Overview chart switch is CPU, Memory, Disk (with its 90% alert line) and Network; Disk history stays. The range buttons stay; Rename lives in a server's Danger zone; a server's head row shows only what its helper reports.
 - 2026-11-24: An app's Settings, Notifications shows only the alert-routing spec's lines (where its outages go, Matters less, people to tell, Production is, each copy quiet or loud). The drawing's per-kind alert switches are dropped, not shown as Coming soon (PR 494).
+- 2026-12-01: An app's password covers every address that shows it (#1181). An address without a password of its own asks for the app's, unless "No password on this address" (off by default, admins, in Activity) makes it public on purpose; the switch shows on the Addresses tab only when the app has a password. Redirecting addresses keep the password for older helpers (#1174).
 
 ## Page order for matching the drawing
 

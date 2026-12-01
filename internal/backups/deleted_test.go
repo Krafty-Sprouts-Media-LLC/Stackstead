@@ -640,3 +640,64 @@ func (x *deletedWorld) tick2(t *testing.T, at time.Time) {
 		t.Fatal(err)
 	}
 }
+
+// #1181 review: a late restore point of an app that kept nothing is
+// forgotten by name; when that fails (no server could do it then), it is
+// tried again with the storage's next prune, so no orphan stays.
+func TestLateBackupOfAnAppThatKeptNothingIsForgottenLater(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	var project uuid.UUID
+	if err := x.pool.QueryRow(ctx, `select project_id from environments where id = $1`, x.env).Scan(&project); err != nil {
+		t.Fatal(err)
+	}
+	x.f.gate = make(chan struct{})
+	if _, err := x.exec(t, owner, "backup.run", map[string]any{"serviceId": x.app}); err != nil {
+		t.Fatal(err)
+	}
+	x.setNow(at(2, 0))
+	if err := x.s.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); x.f.backups.Load() == 0 && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := x.exec(t, owner, "project.delete", map[string]any{"projectId": project, "withParts": true}); err != nil {
+		t.Fatal(err)
+	}
+	// The forget of the late point fails once.
+	failed := 0
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupForget && len(j.Backup.ForgetIDs) > 0 && failed == 0 {
+			failed++
+			return proto.JobResult{ID: j.ID, Message: "the bucket could not be reached"}, true
+		}
+		return proto.JobResult{}, false
+	}
+	close(x.f.gate)
+	x.s.Wait()
+	x.f.gate = nil
+	var snap string
+	x.f.mu.Lock()
+	for _, j := range x.f.sent {
+		if j.Kind == proto.JobBackup {
+			snap = strings.ReplaceAll(j.ID, "-", "")
+		}
+	}
+	x.f.mu.Unlock()
+	if failed != 1 {
+		t.Fatalf("the late point's forget was tried %d times, want 1 failure first", failed)
+	}
+	x.tick(t, at(2, 5))
+	x.f.mu.Lock()
+	tries := 0
+	for _, j := range x.f.sent {
+		if j.Kind == proto.JobBackupForget && j.Backup != nil && slices.Contains(j.Backup.ForgetIDs, snap) {
+			tries++
+		}
+	}
+	x.f.mu.Unlock()
+	if tries < 2 {
+		t.Fatalf("the late point %s was forgotten %d times, want it tried again after the failure", snap, tries)
+	}
+}
