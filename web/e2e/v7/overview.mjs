@@ -10,12 +10,38 @@ export const overview = {
 	prepareLive: (p) => p.waitForSelector('[data-v7="v7c-alert"]', { timeout: 30000 }).catch(() => {}),
 	elements: [
 		{ name: 'v7c', data: SEED, draw: '.v7c', place: true },
-		{ name: 'v7c-alert', optional: 'shows only while the dev seed has a problem; its first checks may not have raised one yet', data: SEED, draw: '.v7c-alert' },
+		{
+			name: 'v7c-alert',
+			optional: 'shows only while the dev seed has a problem; its first checks may not have raised one yet',
+			data: SEED,
+			draw: '.v7c-alert',
+		},
 		// Its columns follow how wide the fix's buttons are (the seed's fix is not the drawing's).
-		{ name: 'prob', optional: 'shows only while the dev seed has a problem; its first checks may not have raised one yet', data: SEED, draw: '.v7c-alert .prob', skip: ['grid-template-columns'] },
-		{ name: 'prob-t', optional: 'shows only while the dev seed has a problem; its first checks may not have raised one yet', data: SEED, draw: '.v7c-alert .prob .t' },
-		{ name: 'prob-c', optional: 'shows only while the dev seed has a problem; its first checks may not have raised one yet', data: SEED, draw: '.v7c-alert .prob .c' },
-		{ name: 'prob-acts', optional: 'shows only while the dev seed has a problem; its first checks may not have raised one yet', data: SEED, draw: '.v7c-alert .prob .acts' },
+		{
+			name: 'prob',
+			optional: 'shows only while the dev seed has a problem; its first checks may not have raised one yet',
+			data: SEED,
+			draw: '.v7c-alert .prob',
+			skip: ['grid-template-columns'],
+		},
+		{
+			name: 'prob-t',
+			optional: 'shows only while the dev seed has a problem; its first checks may not have raised one yet',
+			data: SEED,
+			draw: '.v7c-alert .prob .t',
+		},
+		{
+			name: 'prob-c',
+			optional: 'shows only while the dev seed has a problem; its first checks may not have raised one yet',
+			data: SEED,
+			draw: '.v7c-alert .prob .c',
+		},
+		{
+			name: 'prob-acts',
+			optional: 'shows only while the dev seed has a problem; its first checks may not have raised one yet',
+			data: SEED,
+			draw: '.v7c-alert .prob .acts',
+		},
 		{ name: 'v7c-how', data: SEED, draw: '.v7c-how' },
 		{ name: 'sec-h', draw: '.v7c-how .sec-h' },
 		{ name: 'h2', draw: '.v7c-how .h2' },
