@@ -5,7 +5,7 @@ import { filtered, NAMES, NOW, TRIGGERS } from './deploys-data.mjs'
 
 /** Serves the drawing's deploys to the live page, under the seed's own part ids, with the drawing's part names. */
 async function routes(page) {
-	const me = await page.evaluate(() => fetch('/api/v1/me').then((r) => r.json()))
+	const me = await (await page.request.get(`${process.env.LIVE ?? 'http://localhost:5173'}/api/v1/me`)).json()
 	const myId = me.user?.id ?? me.id
 	const ids = {}
 	const rename = (body) => {
