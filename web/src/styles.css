@@ -670,3 +670,42 @@
 @utility align-start {
 	align-items: start;
 }
+
+/* ---------------------------------------------------------------- V7 metrics (redesign/v7 .m7-*) */
+@theme {
+	/* The chart cards go two across from 640px of the page's own width, three from 1000px. */
+	--container-m7-2: 640px;
+	--container-m7-3: 1000px;
+	/* The parts' table folds at 760px of the page's own width or less. */
+	--container-m7-fold: 761px;
+	/* Small words: a legend, a table's heads, a part's state (12px). */
+	--text-fine: 12px;
+	/* A row's figure (redesign/v7 .m7-m b): 16px. */
+	--text-h3: 16px;
+}
+/* A part's row: its name, CPU, memory, restarts. */
+@utility grid-cols-m7 {
+	grid-template-columns: minmax(180px, 230px) minmax(0, 1fr) minmax(0, 1fr) 110px;
+}
+/* A deploy across a chart (redesign/v7 .m7-marks i): a dashed line with a dot on top. */
+@utility mark-deploy {
+	border-left: 1.5px dashed color-mix(in srgb, var(--brand) 55%, transparent);
+	cursor: default;
+	&::before {
+		content: "";
+		position: absolute;
+		top: -4px;
+		left: -5px;
+		width: 8px;
+		height: 8px;
+		border-radius: 50%;
+		background: var(--brand);
+		box-shadow: 0 0 0 2px var(--bg);
+	}
+}
+@utility mark-deploy-bad {
+	border-left-color: color-mix(in srgb, var(--err) 55%, transparent);
+	&::before {
+		background: var(--err);
+	}
+}

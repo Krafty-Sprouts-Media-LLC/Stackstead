@@ -30,6 +30,8 @@ export const cn = createCn({
 						'smaller',
 						'chip',
 						'avatar',
+						'fine',
+						'h3',
 					],
 				},
 			],
