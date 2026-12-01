@@ -633,6 +633,9 @@ func (r *Reconciler) forget(ctx context.Context, b *proto.BackupJob, pw []byte) 
 		_, err := r.Restic.Run(ctx, b.Repo, pw, args, nil, nil, io.Discard)
 		return nil, err
 	}
+	if b.All {
+		return r.forgetAll(ctx, b, pw)
+	}
 	if b.Keep == nil {
 		if !b.Prune {
 			// Without rules, forget would keep only points kept for good.
@@ -666,6 +669,51 @@ func (r *Reconciler) forget(ctx context.Context, b *proto.BackupJob, pw []byte) 
 		return nil, err
 	}
 	return removedOf(out.Bytes()), nil
+}
+
+// forgetAll forgets every restore point carrying one of the job's
+// service: tags, kept for good and undo points included (#1170). The names
+// come from restic's listing now, so a name the control server recorded
+// and restic has since changed cannot leave a point behind. Without a
+// service: tag it refuses: it would remove every point in the storage.
+func (r *Reconciler) forgetAll(ctx context.Context, b *proto.BackupJob, pw []byte) ([]string, error) {
+	var filter []string
+	for _, t := range b.Tags {
+		if strings.HasPrefix(t, "service:") && tagName.MatchString(t) {
+			filter = append(filter, "--tag", t)
+		}
+	}
+	if len(filter) == 0 {
+		return nil, errors.New("the job named no part to remove restore points of")
+	}
+	var out bytes.Buffer
+	if _, err := r.Restic.Run(ctx, b.Repo, pw, append([]string{"snapshots", "--json"}, filter...), nil, nil, &out); err != nil {
+		return nil, err
+	}
+	var snaps []struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &snaps); err != nil {
+		return nil, fmt.Errorf("restic's list of restore points could not be read: %w", err)
+	}
+	args := []string{"forget"}
+	if b.Prune {
+		args = append(args, "--prune")
+	}
+	args = append(args, "--")
+	var names []string
+	for _, s := range snaps {
+		if snapshotName.MatchString(s.ID) {
+			names = append(names, s.ID)
+		}
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	if _, err := r.Restic.Run(ctx, b.Repo, pw, append(args, names...), nil, nil, io.Discard); err != nil {
+		return nil, err
+	}
+	return names, nil
 }
 
 // removedOf reads the full names of the restore points restic's

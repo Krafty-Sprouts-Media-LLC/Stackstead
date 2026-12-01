@@ -77,7 +77,8 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
 	const parts = (m?.parts ?? []).map((x) => {
 		const t = trouble.get(x.id)
-		return t ? { ...x, status: t.tone === 'err' ? 'failed' : 'warning' } : x
+		// The card says why: an alert's title, or how its deploy failed (#1199).
+		return t ? { ...x, status: t.tone === 'err' ? 'failed' : 'warning', why: t.why } : x
 	})
 	const main =
 		parts.find((x) => x.public && x.kind !== 'database') ?? parts.find((x) => x.kind !== 'database')

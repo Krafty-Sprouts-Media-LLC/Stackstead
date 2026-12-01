@@ -94,3 +94,64 @@ func TestDeploymentsAPI_ListNamesTheEngineOfADatabase(t *testing.T) {
 		t.Fatalf("engines = %v (database %s, app %s)", engines, db, web)
 	}
 }
+
+// #1199: a failed deployment says how each of its parts did, so a part that
+// started, or kept its version, is never called failed. failed: its own
+// start failed; notStarted: nothing runs for it and it never ran; a part that
+// runs an earlier version is not listed.
+func TestDeploymentsAPI_FailedDeploySaysWhichPartFailed(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	_, env, web, _ := e.project(t, owner, ws)
+	base := "/api/v1/workspaces/" + ws
+	_, d := e.do(owner, "POST", base+"/environments/"+env+"/databases", map[string]any{"name": "db", "engine": "postgres", "version": "18"})
+	db := d["id"].(string)
+	ids := map[string]string{}
+	for _, id := range []string{web, db} {
+		code, out := e.do(owner, "POST", base+"/services/"+id+"/deploy", map[string]any{})
+		if code != 200 {
+			t.Fatalf("deploy %s = %d %v", id, code, out)
+		}
+		ids[id] = out["deploymentId"].(string)
+	}
+	states := func() map[string]any {
+		t.Helper()
+		out := map[string]any{}
+		for range 100 {
+			_, list := e.do(owner, "GET", base+"/deployments?status=failed", nil)
+			items, _ := list["deployments"].([]any)
+			if len(items) == 2 {
+				for _, it := range items {
+					m := it.(map[string]any)
+					ps, _ := m["partStates"].(map[string]any)
+					for k, v := range ps {
+						out[k] = v
+					}
+				}
+				return out
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatal("the deploys did not fail")
+		return nil
+	}
+	ctx := t.Context()
+	// No helper: both fail before any part starts, and neither ever ran.
+	if got := states(); got[web] != "notStarted" || got[db] != "notStarted" {
+		t.Fatalf("part states = %v, want both notStarted", got)
+	}
+	// web's own start failed; the database ran before, so it kept its version.
+	if _, err := e.deps.Pool.Exec(ctx, `insert into deployment_steps (deployment_id, key, state, message) values ($1, 'start:'||$2, 'failed', 'exited 1')`, ids[web], web); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.deps.Pool.Exec(ctx, `update services set live_image = 'postgres', live_tag = '18' where id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
+	got := states()
+	if got[web] != "failed" {
+		t.Fatalf("web = %v, want failed", got[web])
+	}
+	if _, listed := got[db]; listed {
+		t.Fatalf("db = %v, want not listed: it runs its earlier version", got[db])
+	}
+}

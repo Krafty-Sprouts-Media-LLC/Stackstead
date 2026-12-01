@@ -72,6 +72,9 @@ type Scheduler struct {
 	testing atomic.Bool
 	// runTest restores and checks one part; Deps.RunTest unless a test swaps it.
 	runTest func(context.Context, PartRef) (TestResult, error)
+	// afterRecorded, when a test sets it, runs once a succeeded run is
+	// recorded and found still there, before its details are added.
+	afterRecorded func(Run)
 }
 
 // NewScheduler makes the scheduler; "Back up now" kicks it.
@@ -284,6 +287,10 @@ func (s *Scheduler) queueDue(ctx context.Context, now time.Time) error {
 	return nil
 }
 
+// skipStale skips runs queued for over 2 hours, saying why.
+//
+// The runs are locked in id order first, as an app's delete locks its open
+// runs (keepDeleted), so the two can never deadlock (#1179).
 func (s *Scheduler) skipStale(ctx context.Context, now time.Time) error {
 	const busy = "Skipped: the server was busy or offline for over 2 hours, so this backup did not start."
 	const noKey = "Skipped: this server has not been given the backup key yet. Waiting for another server to share the backup key: a server that holds it must be online."
@@ -291,6 +298,7 @@ func (s *Scheduler) skipStale(ctx context.Context, now time.Time) error {
 			reason = case when exists (select 1 from backup_key_wraps w where w.workspace_id = r.workspace_id and w.server_id = r.server_id)
 				then $2 else $4 end
 		from services s where s.id = r.service_id and r.status = 'queued' and r.queued_at < $3
+			and r.id in (select id from backup_runs where status = 'queued' and queued_at < $3 order by id for update)
 		returning r.workspace_id, r.service_id, s.name, r.reason`, now, busy, now.Add(-staleAfter), noKey)
 	if err != nil {
 		return err
@@ -325,6 +333,7 @@ const droppedAfter = 10 * time.Minute
 
 // freeDropped gives up runs whose server went offline mid-run, so the
 // server's slot is free when it comes back; their late results are ignored.
+// Like skipStale, it locks the runs in id order first (#1179).
 func (s *Scheduler) freeDropped(ctx context.Context, now time.Time) error {
 	rows, err := s.d.Pool.Query(ctx, `select distinct server_id from backup_runs where status = 'running' and server_id is not null
 		and started_at < $1`, now.Add(-droppedAfter))
@@ -342,6 +351,7 @@ func (s *Scheduler) freeDropped(ctx context.Context, now time.Time) error {
 		}
 		rows, err := s.d.Pool.Query(ctx, `update backup_runs r set status = 'failed', reason = $3, finished_at = $2
 			from services s where s.id = r.service_id and r.status = 'running' and r.server_id = $1 and r.started_at < $4
+				and r.id in (select id from backup_runs where status = 'running' and server_id = $1 and started_at < $4 order by id for update)
 			returning r.workspace_id, r.service_id, s.name`, server, now, why, now.Add(-droppedAfter))
 		if err != nil {
 			return err
@@ -516,7 +526,11 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 		fail("The server did not say which restore point it made.")
 		return
 	}
-	if err := FinishRunAt(ctx, s.d.Pool, r.ID, RunSucceeded, "", snap, res.Backup.Bytes, s.d.now()); err != nil {
+	var vols []string
+	if r.Part == PartVolumes && j.Backup != nil {
+		vols = j.Backup.Volumes
+	}
+	if err := FinishBackupAt(ctx, s.d.Pool, r.ID, snap, res.Backup.Bytes, vols, s.d.now()); err != nil {
 		s.d.logf("backups: could not record run %s: %v", r.ID, err)
 		return
 	}
@@ -529,12 +543,11 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 	// with it: the restore point goes with the deleted app's (#1174).
 	var recorded bool
 	if err := s.d.Pool.QueryRow(ctx, `select exists (select 1 from backup_runs where id = $1)`, r.ID).Scan(&recorded); err == nil && !recorded {
-		var vols []string
-		if r.Part == PartVolumes && j.Backup != nil {
-			vols = j.Backup.Volumes
-		}
 		s.lateOfDeleted(ctx, r, snap, res.Backup.Bytes, vols)
 		return
+	}
+	if s.afterRecorded != nil {
+		s.afterRecorded(r)
 	}
 	if res.Backup.MapError != "" {
 		s.d.logf("backups: run %s: the bucket map was not written: %s", r.ID, res.Backup.MapError)
@@ -545,9 +558,6 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 			engine = "SQLite" // an older helper only says sqlite
 		}
 		_, _ = s.d.Pool.Exec(ctx, `update backup_runs set sqlite = true, live_db = $2 where id = $1`, r.ID, engine)
-	}
-	if r.Part == PartVolumes && j.Backup != nil {
-		_, _ = s.d.Pool.Exec(ctx, `update backup_runs set volumes = $2 where id = $1`, r.ID, j.Backup.Volumes)
 	}
 	if res.Backup.Saved != nil {
 		which, n := savedField(r.Part, j.Backup, *res.Backup.Saved)
@@ -769,11 +779,6 @@ func (s *Scheduler) prune(ctx context.Context, now time.Time) error {
 		if err != nil {
 			continue
 		}
-		// Late restore points whose forget failed go first, so this prune
-		// frees their space too (#1181 review).
-		if err := s.forgetLate(ctx, d.ws, d.storage); err != nil {
-			s.d.logf("backups: late restore points in storage %s are not removed yet: %v", d.storage, err)
-		}
 		// Marked first, so the next tick does not start it again.
 		if _, err := s.d.Pool.Exec(ctx, `update backup_storages set pruned_at = $2 where id = $1`, d.storage, now); err != nil {
 			return err
@@ -781,6 +786,19 @@ func (s *Scheduler) prune(ctx context.Context, now time.Time) error {
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
+			// Late restore points whose forget failed go first, so this
+			// prune frees their space too (#1181 review). Here, not in the
+			// tick: a slow helper holds only this storage's prune (#1184).
+			// They follow the scheduler's context, so a shutdown does not
+			// wait for them: what is left waits for the next prune, which
+			// is made due again.
+			if err := s.forgetLate(ctx, d.ws, d.storage); err != nil {
+				s.d.logf("backups: late restore points in storage %s are not removed yet: %v", d.storage, err)
+			}
+			if ctx.Err() != nil {
+				_, _ = s.d.Pool.Exec(context.WithoutCancel(ctx), `update backup_storages set pruned_at = null where id = $1`, d.storage)
+				return
+			}
 			res, err := s.d.Jobs.RunJob(context.WithoutCancel(ctx), server, j, nil)
 			if err != nil || !res.OK {
 				msg := "unreachable"

@@ -136,9 +136,10 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 				to = r.RedirectTo
 			}
 			// It carries the upstreams for an older helper, so it carries the
-			// domain's password too (#1174).
+			// domain's password too (#1174), and its path prefix, so such a
+			// helper serves the app there only where the domain does (#1179).
 			out = append(out, proto.Route{ServiceID: s.ID.String(), Hosts: []string{w}, Upstreams: up, ForceHTTPS: r.ForceHTTPS, RedirectTo: to,
-				BasicAuth: r.BasicAuth})
+				BasicAuth: r.BasicAuth, PathPrefix: d.PathPrefix})
 		}
 	}
 	return out, nil

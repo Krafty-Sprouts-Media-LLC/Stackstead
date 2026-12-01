@@ -1,7 +1,8 @@
 // Which parts are in trouble, from real data: a part's status in the database
 // only ever says "new" or "running", so trouble comes from what Stackstead
 // watches. An open alert on the part (an outage or one that needs action is
-// an error, an advisory a warning), or a latest deploy of the part that failed.
+// an error, an advisory a warning), or a latest deploy of the part that failed
+// at that part's own start, or left it running nothing (#1199).
 
 import type { Alert } from '@/api/alerts'
 import type { Project, WorkspaceDeployment } from '@/api/apps'
@@ -31,7 +32,14 @@ export function partTrouble(alerts: Alert[], deps: WorkspaceDeployment[]): Map<s
 		for (const id of d.serviceIds) {
 			if (seen.has(id)) continue
 			seen.add(id)
-			if (d.status === 'failed') put(id, { tone: 'err', why: 'Its last deploy failed', deployFailed: true })
+			if (d.status !== 'failed') continue
+			// Only a part whose own start failed, or that runs nothing because
+			// of this deploy, is in trouble: one that started, or kept its
+			// version, is not (#1199). A list without part states marks them all.
+			const how = d.partStates ? d.partStates[id] : 'notStarted'
+			if (how === 'failed') put(id, { tone: 'err', why: 'Its last start failed', deployFailed: true })
+			else if (how === 'notStarted')
+				put(id, { tone: 'err', why: 'Its last deploy failed', deployFailed: true })
 		}
 	}
 	return out

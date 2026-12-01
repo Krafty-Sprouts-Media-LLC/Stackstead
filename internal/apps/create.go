@@ -458,6 +458,18 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 			port = x.Port
 		}
 	}
+	var parts []variables.Part
+	for _, x := range p.Parts {
+		if ids[x.Name] != uuid.Nil {
+			parts = append(parts, variables.Part{Name: x.Name, Database: x.Kind == KindDatabase, Engine: x.Engine, Port: x.Port})
+		}
+	}
+	names := map[string]bool{}
+	for _, v := range p.Vars {
+		if v.State != VarEmpty && v.State != VarOut {
+			names[v.Name] = true
+		}
+	}
 	for _, v := range p.Vars {
 		var value string
 		meta := variables.Meta{Version: 1, Secret: secretName(v.Name)}
@@ -468,7 +480,10 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 		switch {
 		case v.State == VarNeed:
 			// What a person pastes is sealed: an address may carry a password.
+			// A pasted reference to a name the app has or Stackstead sets
+			// (${STACKSTEAD_URL_WEB}) is filled in at deploy (#1197).
 			value, meta.Secret = strings.TrimSpace(values[v.Name]), true
+			meta.Expand = variables.Fills(value, true, func(n string) bool { return (names[n] && n != v.Name) || variables.StacksteadSets(n, parts) })
 		case v.State == VarSet && v.Name == "PUBLIC_URL":
 			continue // Stackstead fills it from the app's address
 		case v.State == VarSet && isAlias && alias != v.Name:

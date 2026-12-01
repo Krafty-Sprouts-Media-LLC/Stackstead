@@ -38,6 +38,12 @@ type BackupJob struct {
 	// ForgetIDs are snapshots a forget removes by name (undo points past
 	// their 7 days); with them, Keep and Tags are not used.
 	ForgetIDs []string `json:"forgetIds,omitempty"`
+	// All, with Tags and Keep, forgets every restore point carrying one of
+	// the service: tags, kept for good and undo points included, by the
+	// names restic lists now (a deleted app's removal, #1170). An older
+	// helper ignores it and keeps those, which the control server then
+	// forgets by name.
+	All bool `json:"all,omitempty"`
 	// TagAdd and TagRemove change SnapshotID's tags (JobBackupTag).
 	TagAdd    []string `json:"tagAdd,omitempty"`
 	TagRemove []string `json:"tagRemove,omitempty"`
