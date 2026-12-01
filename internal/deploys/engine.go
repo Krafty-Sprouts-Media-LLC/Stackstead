@@ -846,12 +846,14 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 		if w == nil {
 			return
 		}
-		for _, sid := range d.ServiceIDs {
-			if failed {
-				w.DeployFailed(bg, d.WorkspaceID, sid, id, step, reason)
-			} else {
+		if !failed {
+			for _, sid := range d.ServiceIDs {
 				w.DeploySucceeded(bg, d.WorkspaceID, sid)
 			}
+			return
+		}
+		for _, sid := range failedParts(bg, e.d.Pool, d) {
+			w.DeployFailed(bg, d.WorkspaceID, sid, id, step, reason)
 		}
 	}
 	switch {
@@ -882,6 +884,49 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 		e.d.Logf("deployment %s: %v", id, err)
 		tell(true, "deploy", "Something went wrong on the control server. It has been logged.")
 	}
+}
+
+// failedParts are the parts a failed deployment's alert is about (#1199):
+// one whose own start failed, or one that runs nothing because of it (it
+// never ran). A part that started, or kept the version it had, is not, so
+// its card does not turn red over another part's failure. When no part is
+// either (the deploy failed before any start, or after every start, at the
+// switch), it is about every part it took: nothing else would say it failed.
+func failedParts(ctx context.Context, q db.Querier, d Deployment) []uuid.UUID {
+	steps, err := StepsOf(ctx, q, d.ID)
+	if err != nil {
+		return d.ServiceIDs
+	}
+	own := map[uuid.UUID]bool{}
+	for _, st := range steps {
+		if sid, ok := strings.CutPrefix(st.Key, "start:"); ok && st.State == StepFailed {
+			if id, err := uuid.Parse(sid); err == nil {
+				own[id] = true
+			}
+		}
+	}
+	ran := map[uuid.UUID]bool{}
+	rows, err := q.Query(ctx, `select id from services where workspace_id = $1 and id = any($2) and coalesce(live_image, '') <> ''`, d.WorkspaceID, d.ServiceIDs)
+	if err != nil {
+		return d.ServiceIDs
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return d.ServiceIDs
+	}
+	for _, id := range ids {
+		ran[id] = true
+	}
+	var out []uuid.UUID
+	for _, sid := range d.ServiceIDs {
+		if own[sid] || !ran[sid] {
+			out = append(out, sid)
+		}
+	}
+	if len(out) == 0 {
+		return d.ServiceIDs
+	}
+	return out
 }
 
 // plan works out what each service runs after the deploy. built names the
@@ -1042,22 +1087,67 @@ func (e *Engine) problems(ctx context.Context, plans []Plan) []Problem {
 	return out
 }
 
-// requiredVars: variables the service needs that are not set.
+// requiredVars: variables the service needs that are not set, and variables
+// whose required reference came out empty (${NAME:?why} with nothing to fill
+// it in), which Compose would refuse to start (#1188).
 func requiredVars(p Plan) []Problem {
+	var out []Problem
 	var missing []string
 	for _, n := range p.Service.Settings.RequiredVars {
 		if _, ok := p.Resolved.Sources[n]; !ok {
 			missing = append(missing, n)
 		}
 	}
-	if len(missing) == 0 {
-		return nil
+	if len(missing) > 0 {
+		out = append(out, Problem{
+			What:    p.Service.Name + " is missing " + strings.Join(missing, ", "),
+			Matters: "The app reads these when it starts; without them it usually fails to start or misbehaves.",
+			ToDo:    "Set them in " + p.Service.Name + "'s variables, or as shared variables of the environment, then deploy again.",
+		})
 	}
-	return []Problem{{
-		What:    p.Service.Name + " is missing " + strings.Join(missing, ", "),
-		Matters: "The app reads these when it starts; without them it usually fails to start or misbehaves.",
-		ToDo:    "Set them in " + p.Service.Name + "'s variables, or as shared variables of the environment, then deploy again.",
-	}}
+	var empty []string
+	for _, n := range p.Resolved.Unfilled {
+		if !slices.Contains(missing, n) {
+			empty = append(empty, n)
+		}
+	}
+	if len(empty) > 0 {
+		out = append(out, Problem{
+			What:    p.Service.Name + " would get no value for " + strings.Join(empty, ", "),
+			Matters: "Each takes its value from another variable that has none, and the app says it cannot start without it.",
+			ToDo:    "Give the variables they refer to a value in " + p.Service.Name + "'s variables, or as shared variables of the environment, then deploy again.",
+		})
+	}
+	// An app part whose variable refers to an address that is empty here
+	// (BETTER_AUTH_URL=${PUBLIC_URL} on a worker whose app's address cannot be
+	// told) is held when the variable is the part's own; a shared one, which
+	// the part may not read, is a warning (#1196, as #1188).
+	if p.Service.Kind == services.KindApp {
+		var own, shared []string
+		for _, n := range p.Resolved.NoAddress {
+			switch {
+			case slices.Contains(missing, n), slices.Contains(empty, n):
+			case p.Resolved.Sources[n] == variables.FromService:
+				own = append(own, n)
+			default:
+				shared = append(shared, n)
+			}
+		}
+		for _, x := range []struct {
+			names []string
+			warn  bool
+		}{{own, false}, {shared, true}} {
+			if len(x.names) > 0 {
+				out = append(out, Problem{
+					What:    p.Service.Name + " would get no address in " + strings.Join(x.names, ", "),
+					Matters: "Each refers to a part's address (PUBLIC_URL or STACKSTEAD_URL_<PART>) that is empty for " + p.Service.Name + ".",
+					ToDo:    "Set them to the address in " + p.Service.Name + "'s variables, or put " + p.Service.Name + " in the deploy group of its app's web part, then deploy again.",
+					Warning: x.warn,
+				})
+			}
+		}
+	}
+	return out
 }
 
 func (r *deployRun) steps(ctx context.Context) error {

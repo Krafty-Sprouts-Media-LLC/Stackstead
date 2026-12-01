@@ -941,3 +941,106 @@ func TestBackupWritesTheBucketMap(t *testing.T) {
 		t.Fatalf("a failed backup wrote the map: ok %v, wrote %v", res.OK, wrote)
 	}
 }
+
+// #1169: the retention forget after a backup says which restore points it
+// removed, read from restic's --json answer, so the control server stops
+// offering them for restore.
+func TestBackupRetentionReportsWhatItRemoved(t *testing.T) {
+	h := newHelperWorld(t)
+	gone1, gone2 := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		switch args[0] {
+		case "backup":
+			return `{"message_type":"summary","snapshot_id":"` + strings.Repeat("c", 64) + `","data_added":1}` + "\n", nil
+		case "forget":
+			return `[{"host":"svc1","keep":[{"id":"` + strings.Repeat("c", 64) + `","short_id":"cccccccc"}],` +
+				`"remove":[{"id":"` + gone1 + `","short_id":"aaaaaaaa"}]},` +
+				`{"host":"svc1","keep":[],"remove":[{"id":"` + gone2 + `","short_id":"bbbbbbbb"},{"id":"not-a-name"}]}]` + "\n", nil
+		}
+		return "", nil
+	}
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"settings"}, Settings: []byte("{}"), Tags: []string{"service:svc1"},
+		Keep: &proto.Retention{Daily: 7}})
+	if !res.OK {
+		t.Fatalf("backup failed: %s", res.Message)
+	}
+	if got := strings.Join(res.Backup.Forgotten, ","); got != gone1+","+gone2 {
+		t.Fatalf("forgotten = %q, want the two removed names", got)
+	}
+	if args := strings.Join(h.f.find("forget")[0].o.Cmd, " "); !strings.Contains(args, "--json") {
+		t.Fatalf("forget args %q lack --json", args)
+	}
+}
+
+// #1169: a retention forget that removed nothing reports nothing, and one
+// whose answer is not JSON still keeps the backup.
+func TestBackupRetentionWithoutRemovalsReportsNone(t *testing.T) {
+	h := newHelperWorld(t)
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"settings"}, Settings: []byte("{}"), Tags: []string{"service:svc1"},
+		Keep: &proto.Retention{Daily: 7}})
+	if !res.OK || len(res.Backup.Forgotten) != 0 {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+// With --json, restic says a fatal error as a JSON line: the person reads
+// its message, not the JSON (#1206 review).
+func TestRetentionFailureSaysResticsMessage(t *testing.T) {
+	h := newHelperWorld(t)
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		switch args[0] {
+		case "backup":
+			return `{"message_type":"summary","snapshot_id":"` + strings.Repeat("c", 64) + `","data_added":1}` + "\n", nil
+		case "forget":
+			return "", &docker.ExitError{Code: 1, Stderr: `{"message_type":"exit_error","code":1,"message":"Fatal: unable to create lock in backend: repository is already locked"}`}
+		}
+		return "", nil
+	}
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"settings"}, Settings: []byte("{}"), Tags: []string{"service:svc1"},
+		Keep: &proto.Retention{Daily: 7}})
+	if !res.OK || res.Detail != "Retention did not run: unable to create lock in backend: repository is already locked" {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+// #1170: a forget of everything with a part's tags (a deleted app's
+// removal) takes the points kept for good and the undo points too, by the
+// names restic gives now, so an out-of-date name recorded by the control
+// server cannot leave one behind.
+func TestForgetAllTakesPinnedPointsByTheirCurrentNames(t *testing.T) {
+	h := newHelperWorld(t)
+	kept, undo := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		if args[0] == "snapshots" {
+			return `[{"id":"` + kept + `","tags":["service:svc1","keep"]},{"id":"` + undo + `","tags":["service:svc2","undo"]},{"id":"--bad"}]`, nil
+		}
+		return "", nil
+	}
+	res := h.job(proto.JobBackupForget, proto.BackupJob{Tags: []string{"service:svc1", "service:svc2"}, Keep: &proto.Retention{}, All: true})
+	if !res.OK {
+		t.Fatalf("forget failed: %s", res.Message)
+	}
+	list := strings.Join(h.f.find("snapshots")[0].o.Cmd, " ")
+	if !strings.Contains(list, "--tag service:svc1") || !strings.Contains(list, "--tag service:svc2") {
+		t.Fatalf("snapshots args = %q", list)
+	}
+	f := h.f.find("forget")
+	if len(f) != 1 {
+		t.Fatalf("forget calls = %d", len(f))
+	}
+	if got := strings.Join(f[0].o.Cmd, " "); !strings.HasSuffix(got, "-- "+kept+" "+undo) {
+		t.Fatalf("forget args = %q, want the two listed names", got)
+	}
+}
+
+// #1170: a forget of everything never runs without a part's tag: with no
+// tag it would remove every restore point in the storage.
+func TestForgetAllRefusesWithoutAPartTag(t *testing.T) {
+	h := newHelperWorld(t)
+	for _, tags := range [][]string{nil, {"platform"}, {"run:r1"}} {
+		res := h.job(proto.JobBackupForget, proto.BackupJob{Tags: tags, Keep: &proto.Retention{}, All: true})
+		if res.OK || len(h.f.find("snapshots"))+len(h.f.find("forget")) != 0 {
+			t.Fatalf("tags %v: a forget of everything ran: %+v", tags, res)
+		}
+	}
+}

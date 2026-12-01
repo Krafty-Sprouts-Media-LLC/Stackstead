@@ -1046,7 +1046,9 @@ func (s *Scheduler) forgetParts(ctx context.Context, ws, storage uuid.UUID, part
 		}
 		return nil
 	}
-	if err := run(&proto.BackupJob{Tags: tags, Keep: &proto.Retention{}}); err != nil {
+	// All: a helper that knows it takes the pinned points too, by the names
+	// restic lists now (#1170); an older one keeps them, for the step below.
+	if err := run(&proto.BackupJob{Tags: tags, Keep: &proto.Retention{}, All: true}); err != nil {
 		return err
 	}
 	// Names go to restic as arguments: only what restic itself names.
@@ -1054,7 +1056,19 @@ func (s *Scheduler) forgetParts(ctx context.Context, ws, storage uuid.UUID, part
 	if len(names) == 0 {
 		return nil
 	}
-	return run(&proto.BackupJob{ForgetIDs: names})
+	// A name restic no longer knows is gone already (taken above, or out of
+	// date): it never holds the removal up, and goes with the records.
+	if err := run(&proto.BackupJob{ForgetIDs: names}); err != nil && !gone(err) {
+		return err
+	}
+	return nil
+}
+
+// gone reports whether restic's error says the restore point named no
+// longer exists. Only that wording: a failure to read the bucket keeps the
+// removal waiting, so no point is left behind unrecorded.
+func gone(err error) bool {
+	return strings.Contains(strings.ToLower(err.Error()), "no matching id")
 }
 
 // dueDeleted moves the deleted apps whose 30 days ended to removing, except

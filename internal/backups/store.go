@@ -320,6 +320,16 @@ func FinishRun(ctx context.Context, q db.Querier, id uuid.UUID, status, reason, 
 	return FinishRunAt(ctx, q, id, status, reason, snapshot, bytes, time.Now())
 }
 
+// FinishBackupAt records a run that succeeded, at a given time, with the
+// volumes a volumes backup copied (nil keeps what is recorded), in one
+// statement: an app deleted right after it keeps them too (#1179).
+func FinishBackupAt(ctx context.Context, q db.Querier, id uuid.UUID, snapshot string, bytes int64, volumes []string, at time.Time) error {
+	_, err := q.Exec(ctx, `update backup_runs set status = 'succeeded', reason = '', snapshot_id = $2, bytes = $3,
+		volumes = coalesce($4, volumes), finished_at = $5, started_at = coalesce(started_at, $5)
+		where id = $1 and status in ('queued', 'running')`, id, snapshot, bytes, volumes, at)
+	return err
+}
+
 // FinishRunAt records how a run ended, at a given time.
 func FinishRunAt(ctx context.Context, q db.Querier, id uuid.UUID, status, reason, snapshot string, bytes int64, at time.Time) error {
 	// A run given up (its server dropped) keeps what was recorded.

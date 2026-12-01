@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -148,6 +150,65 @@ func TestResolve_SelfReferenceUsesDefault(t *testing.T) {
 	r := f.resolve(t, f.web, variables.Next, nil)
 	if got := r.Env["BETTER_AUTH_URL"]; got != "http://localhost:3000" {
 		t.Fatalf("BETTER_AUTH_URL = %q, want the default", got)
+	}
+}
+
+// #1188: a part's variable that refers to its own name, as a Compose file's
+// NAME: ${NAME:?why} imports, takes the value from the layer below (the
+// environment, then what Stackstead sets) instead of resolving to empty.
+func TestResolve_SelfReferenceReadsTheLayerBelow(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "BETTER_AUTH_SECRET", "value": "made-secret-value", "secret": true})
+	f.set(t, map[string]any{"name": "BETTER_AUTH_SECRET", "value": "${BETTER_AUTH_SECRET:?needed to sign sessions}", "expand": true, "serviceId": f.web})
+	// Add an app saves the app's own address once for the environment as a
+	// reference to PUBLIC_URL; the part's self reference reads that, filled in.
+	f.set(t, map[string]any{"name": "BETTER_AUTH_URL", "value": "${PUBLIC_URL}", "expand": true})
+	f.set(t, map[string]any{"name": "BETTER_AUTH_URL", "value": "${BETTER_AUTH_URL:?the app's address}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "S3_BUCKET", "value": "telema-files"})
+	f.set(t, map[string]any{"name": "S3_BUCKET", "value": "${S3_BUCKET}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "REGION", "value": "eu"})
+	f.set(t, map[string]any{"name": "REGION", "value": "${REGION:-auto}", "expand": true, "serviceId": f.web})
+	// The guide's own example, read the same way.
+	f.set(t, map[string]any{"name": "GOOGLE_CLIENT_ID", "value": "client-123"})
+	f.set(t, map[string]any{"name": "GOOGLE_CLIENT_ID", "value": "${GOOGLE_CLIENT_ID:?Create OAuth credentials in Google Cloud}", "expand": true, "serviceId": f.web})
+	auto := map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://web.example"}}
+	r := f.resolve(t, f.web, variables.Next, auto)
+	for name, want := range map[string]string{"BETTER_AUTH_SECRET": "made-secret-value", "BETTER_AUTH_URL": "https://web.example",
+		"S3_BUCKET": "telema-files", "REGION": "eu", "GOOGLE_CLIENT_ID": "client-123"} {
+		if r.Env[name] != want {
+			t.Errorf("%s = %q, want %q", name, r.Env[name], want)
+		}
+	}
+	if !r.Secret["BETTER_AUTH_SECRET"] {
+		t.Errorf("a value filled in from a secret is not secret: %v", r.Secret)
+	}
+	if len(r.Unfilled) != 0 {
+		t.Errorf("Unfilled = %v, want none", r.Unfilled)
+	}
+}
+
+// #1188: a reference the value cannot do without (${NAME:?why}, or a value
+// that is only references and comes out empty) is reported, so the deploy is
+// held naming it; a reference with a default, or a bare one inside a longer
+// value, is filled in as Compose does.
+func TestResolve_UnfilledRequiredReferences(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "S3_ENDPOINT", "value": "${S3_ENDPOINT:?S3_ENDPOINT is required}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "S3_BUCKET", "value": "${S3_BUCKET}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "APP_URL", "value": "${PUBLIC_URL}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "EMPTY_OK", "value": "${NOT_SET:-}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "DSN", "value": "x://${NOT_SET}@db", "expand": true, "serviceId": f.web})
+	// A shared value that comes out empty on one part is not held: the part
+	// may not read it (Add an app's BETTER_AUTH_URL on a worker with no
+	// address of its own, review of #1203). ${NAME:?why} still is.
+	f.set(t, map[string]any{"name": "BETTER_AUTH_URL", "value": "${PUBLIC_URL}", "expand": true})
+	f.set(t, map[string]any{"name": "MAIL_FROM", "value": "${MAIL_SENDER:?say who sends mail}", "expand": true})
+	r := f.resolve(t, f.web, variables.Next, nil)
+	if got := strings.Join(r.Unfilled, ","); got != "APP_URL,MAIL_FROM,S3_BUCKET,S3_ENDPOINT" {
+		t.Fatalf("Unfilled = %q, want APP_URL,MAIL_FROM,S3_BUCKET,S3_ENDPOINT", got)
+	}
+	if got := strings.Join(f.resolve(t, f.worker, variables.Next, nil).Unfilled, ","); got != "MAIL_FROM" {
+		t.Fatalf("worker Unfilled = %q, want only MAIL_FROM", got)
 	}
 }
 
@@ -577,5 +638,138 @@ func TestList_FlagsWeakSecrets(t *testing.T) {
 	}
 	if variables.MaskValues([]string{"abc"}, "key abc") != "key abc" {
 		t.Fatal("a secret under 4 characters is masked; the warning would be wrong")
+	}
+}
+
+// #1196: Add an app's BETTER_AUTH_URL=${PUBLIC_URL} is the web part's address
+// on the web part and on the worker, which gets its app's address as
+// PUBLIC_URL. Where the address is empty, the variable is named so an app
+// part's deploy is held.
+func TestResolve_WorkerGetsTheWebAddress(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "BETTER_AUTH_URL", "value": "${PUBLIC_URL}", "expand": true})
+	f.set(t, map[string]any{"name": "LINK", "value": "${STACKSTEAD_URL_WEB:-}/x", "expand": true})
+	web := map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://shop.example"}, "STACKSTEAD_URL_WEB": {Value: "https://shop.example"}}
+	for _, part := range []uuid.UUID{f.web, f.worker} {
+		r := f.resolve(t, part, variables.Next, web)
+		if got := r.Env["BETTER_AUTH_URL"]; got != "https://shop.example" {
+			t.Fatalf("BETTER_AUTH_URL = %q, want the web address", got)
+		}
+		if len(r.NoAddress) != 0 {
+			t.Fatalf("NoAddress = %v, want none", r.NoAddress)
+		}
+	}
+	r := f.resolve(t, f.worker, variables.Next, nil)
+	if got := strings.Join(r.NoAddress, ","); got != "BETTER_AUTH_URL" {
+		t.Fatalf("with no address, NoAddress = %q, want BETTER_AUTH_URL (LINK has a default)", got)
+	}
+}
+
+// #1197: a reference typed or edited in the dashboard, which sends no
+// "expand", is filled in at deploy when every name it refers to is one the
+// environment has or Stackstead sets. Anything else, and every secret, is
+// kept as typed. Editing never drops the filling in.
+func TestSet_WorksOutReferencesTheDashboardTypes(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "DB_HOST", "value": "db"})
+	// web has a port, so it has an address; the worker has none.
+	if _, err := f.pool.Exec(context.Background(), `update services set settings = settings || '{"port": 3000}' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	f.set(t, map[string]any{"name": "APP_URL", "value": "${STACKSTEAD_URL_WEB}", "serviceId": f.worker})
+	f.set(t, map[string]any{"name": "CALLBACK", "value": "${PUBLIC_URL}/auth", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "DSN", "value": "pg://${DB_HOST}/app", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "SCRIPT", "value": "echo ${HOME}", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "MIXED", "value": "${PUBLIC_URL} ${HOME}", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "ESCAPED", "value": "$${PUBLIC_URL}", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "TOKEN", "value": "ab${DB_HOST}cd", "secret": true, "serviceId": f.web})
+	auto := map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://web.example"}, "STACKSTEAD_URL_WEB": {Value: "https://web.example"}}
+	r := f.resolve(t, f.web, variables.Next, auto)
+	for name, want := range map[string]string{"CALLBACK": "https://web.example/auth", "DSN": "pg://db/app", "SCRIPT": "echo ${HOME}",
+		"MIXED": "${PUBLIC_URL} ${HOME}", "ESCAPED": "${PUBLIC_URL}", "TOKEN": "ab${DB_HOST}cd"} {
+		if r.Env[name] != want {
+			t.Errorf("%s = %q, want %q", name, r.Env[name], want)
+		}
+	}
+	if got := f.resolve(t, f.worker, variables.Next, auto).Env["APP_URL"]; got != "https://web.example" {
+		t.Errorf("worker APP_URL = %q, want the web part's address", got)
+	}
+
+	// A value saved to be filled in (by Add an app, say) stays filled in when
+	// edited without "expand", even a secret.
+	if err := variables.Insert(context.Background(), f.pool, f.box, f.ws, f.env, &f.web, "DB_URL", "pg://${DB_HOST}", variables.Meta{Version: 1, Expand: true, Secret: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.set(t, map[string]any{"name": "DB_URL", "value": "pg://${DB_HOST}/1", "secret": true, "serviceId": f.web})
+	if got := f.resolve(t, f.web, variables.Next, auto).Env["DB_URL"]; got != "pg://db/1" {
+		t.Errorf("edited DB_URL = %q, want it still filled in", got)
+	}
+
+	// Review of #1214: an edit to a value that no longer refers only to known
+	// names drops the filling in, so a secret password is never altered.
+	if err := variables.Insert(context.Background(), f.pool, f.box, f.ws, f.env, &f.web, "PG_PASSWORD", "${DB_HOST}", variables.Meta{Version: 1, Expand: true, Secret: true}); err != nil {
+		t.Fatal(err)
+	}
+	if out := f.must(t, as(tenancy.RoleDeveloper), "variable.set", map[string]any{"environmentId": f.env, "name": "PG_PASSWORD", "value": "Xy${q}9$${z", "secret": true, "serviceId": f.web}); out["expand"] != false {
+		t.Errorf("edited PG_PASSWORD answers expand %v, want false", out["expand"])
+	}
+	f.set(t, map[string]any{"name": "PASS", "value": "ab$${cd", "secret": true, "serviceId": f.web})
+	// A part's own variable is not read by another part, and a name for a part
+	// that is not there (a typo) is not one Stackstead sets.
+	f.set(t, map[string]any{"name": "ONLY_W", "value": "w", "serviceId": f.worker})
+	f.set(t, map[string]any{"name": "FROMW", "value": "a${ONLY_W}b", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "TYPO", "value": "${STACKSTEAD_URL_WBE}/x", "serviceId": f.web})
+	// For a part, a Stackstead name it does not get (no database linked, no
+	// port) and its own name (which reads the layer below) are not known: a
+	// part's own value that came out empty would hold its deploy.
+	f.set(t, map[string]any{"name": "DB", "value": "${DATABASE_URL}", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "SELF", "value": "${SELF}", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "W_URL", "value": "${PUBLIC_URL}", "serviceId": f.worker})
+	f.set(t, map[string]any{"name": "W_MAIL", "value": "${MAIL_HOST}", "serviceId": f.worker})
+	f.set(t, map[string]any{"name": "RELEASE", "value": "${STACKSTEAD_VERSION}", "serviceId": f.web})
+	auto["STACKSTEAD_VERSION"] = variables.Automatic{Value: "abc123"}
+	r = f.resolve(t, f.web, variables.Next, auto)
+	if got := r.Env["RELEASE"]; got != "abc123" {
+		t.Errorf("RELEASE = %q, want the version", got)
+	}
+	if strings.Contains(strings.Join(r.Unfilled, ","), "DB") || slices.Contains(r.Unfilled, "SELF") {
+		t.Errorf("Unfilled = %v, want no hold for values kept as typed", r.Unfilled)
+	}
+	for name, want := range map[string]string{"PG_PASSWORD": "Xy${q}9$${z", "PASS": "ab$${cd", "FROMW": "a${ONLY_W}b", "TYPO": "${STACKSTEAD_URL_WBE}/x",
+		"DB": "${DATABASE_URL}", "SELF": "${SELF}"} {
+		if r.Env[name] != want {
+			t.Errorf("%s = %q, want it kept as typed, %q", name, r.Env[name], want)
+		}
+	}
+	// The worker has no port, so no address, and no mail service sends for it.
+	w := f.resolve(t, f.worker, variables.Next, auto)
+	if len(w.Unfilled) != 0 {
+		t.Errorf("worker Unfilled = %v, want none", w.Unfilled)
+	}
+	for name, want := range map[string]string{"W_URL": "${PUBLIC_URL}", "W_MAIL": "${MAIL_HOST}"} {
+		if w.Env[name] != want {
+			t.Errorf("%s = %q, want it kept as typed, %q", name, w.Env[name], want)
+		}
+	}
+}
+
+// The names a typed reference may point at include every mail name a mail
+// service fills, so the two lists never drift apart (#1197).
+func TestStacksteadSetsEveryMailName(t *testing.T) {
+	for _, n := range notify.AllMailNames() {
+		if !variables.StacksteadSets(n, nil) {
+			t.Errorf("%s is filled by a mail service but not known as a name Stackstead sets", n)
+		}
+	}
+	parts := []variables.Part{{Name: "web", Port: 3000}, {Name: "worker"}, {Name: "analytics-db", Database: true, Engine: "postgres"}}
+	for _, n := range []string{"PUBLIC_URL", "STACKSTEAD_URL_WEB", "STACKSTEAD_PART", "STACKSTEAD_VERSION", "DATABASE_URL", "DATABASE_URL_ANALYTICS_DB", "REDIS_URL"} {
+		if !variables.StacksteadSets(n, parts) {
+			t.Errorf("%s not known", n)
+		}
+	}
+	for _, n := range []string{"HOME", "STACKSTEAD_URL_WBE", "STACKSTEAD_URL_WORKER", "STACKSTEAD_URL_ANALYTICS_DB", "STACKSTEAD_TOKEN", "REDIS_URL_ANALYTICS_DB", "DATABASE_URL_WEB"} {
+		if variables.StacksteadSets(n, parts) {
+			t.Errorf("%s is not set by Stackstead here", n)
+		}
 	}
 }
