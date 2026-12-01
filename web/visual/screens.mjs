@@ -683,14 +683,7 @@ SCREENS.deployments7 = {
 	],
 	// Kept on purpose: the sample workspaces differ (how many deploys, which is running, an app's name),
 	// so the table's height, the running count's colour and the first row's colours and width follow the data.
-	allow: [
-		'table.height',
-		'number.color',
-		'mark.color',
-		'mark.width',
-		'mark.height',
-		'app name.width',
-			],
+	allow: ['table.height', 'number.color', 'mark.color', 'mark.width', 'mark.height', 'app name.width'],
 }
 SCREENS.activity7 = {
 	live: '/w1/activity',
@@ -756,7 +749,7 @@ SCREENS.backups7 = {
 		['table row', 'main section[aria-label="What is backed up"] tbody tr', 'section .tb7-r'],
 	],
 	// Kept on purpose (each needs the owner's OK):
-		//  - the table's height follows how many apps the sample keeps data for;
+	//  - the table's height follows how many apps the sample keeps data for;
 	//  - the restore test's words differ, so they wrap to a different height.
 	allow: ['table.height', 'restore test.height'],
 }
