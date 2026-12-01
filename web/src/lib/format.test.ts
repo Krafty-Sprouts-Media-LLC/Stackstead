@@ -1,6 +1,6 @@
 // Tests for the time words lists of events use.
 import { afterEach, describe, expect, it } from 'vitest'
-import { LOCAL_TIMES_NOTE, localLogLine, localLogLines, whenDay } from './format'
+import { LOCAL_TIMES_NOTE, localLogLine, localLogLines, mem, whenDay } from './format'
 
 describe('whenDay', () => {
 	const now = new Date(2026, 10, 24, 12, 0)
@@ -50,5 +50,15 @@ describe('localLogLines', () => {
 	})
 	it('labels the clock of a log taken out of the page', () => {
 		expect(LOCAL_TIMES_NOTE()).toMatch(/^# Times are in your local time \(UTC/)
+	})
+})
+
+describe('mem', () => {
+	it('says memory as the V7 drawing does', () => {
+		const MB = 1024 ** 2
+		expect(mem(512 * MB)).toBe('512 MB')
+		expect(mem(2048 * MB)).toBe('2 GB')
+		expect(mem(1536 * MB)).toBe('1.5 GB')
+		expect(mem(0)).toBe('0 MB')
 	})
 })

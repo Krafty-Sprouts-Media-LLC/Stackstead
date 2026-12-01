@@ -25,6 +25,8 @@ export interface Overview {
 	/** The same traffic a day (a week on the 7 day range) earlier, point for point; only with `compare`. */
 	before?: { requests: Values; r5xx: Values; p50Ms: Values }
 	lastMinute: { requests: number; failedPct: number; p50Ms: number | null }
+	/** Each app's requests in the newest complete minute, by project id; an app with none reported is left out. */
+	appRequests?: Record<string, number>
 	servers: { id: string; apps: { projectId: string; name: string; parts: OverviewPart[] }[] }[]
 }
 

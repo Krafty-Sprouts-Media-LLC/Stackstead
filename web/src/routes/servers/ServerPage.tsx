@@ -287,7 +287,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 												href={`/${w.id}/apps/${appKey(a.projectId)}`}
 												className="group flex min-w-0 items-center gap-2.5 text-ink"
 											>
-												<AppTile name={a.name} tiny />
+												<AppTile name={a.name} row />
 												<b className="font-semibold group-hover:text-brand">{a.name}</b>
 											</Go>
 										),

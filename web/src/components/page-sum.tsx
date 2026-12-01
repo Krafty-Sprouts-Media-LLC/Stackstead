@@ -24,7 +24,7 @@ export function PageSum({
 			{items.map((it) => (
 				<div key={it.label} className="border-l border-line px-6 first:border-l-0 first:pl-0">
 					<dt className="text-note text-ink-3">{it.label}</dt>
-					<dd className="m-0 mt-0.5 text-lg font-semibold tracking-tight tabular-nums">{it.value}</dd>
+					<dd className="m-0 mt-0.5 text-lg font-semibold tracking-h2 tabular-nums">{it.value}</dd>
 				</div>
 			))}
 		</dl>

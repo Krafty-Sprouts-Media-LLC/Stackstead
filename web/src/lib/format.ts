@@ -9,6 +9,12 @@ export function gb(bytes: number): string {
 	return `${v < 10 ? v.toFixed(1) : Math.round(v)} GB`
 }
 
+/** Memory as V7's lists say it (redesign/v7 fmtMb): "512 MB" below a gigabyte, else gigabytes to one decimal, a whole one without it: "2 GB", "1.5 GB". */
+export function mem(bytes: number): string {
+	const mb = bytes / 1024 ** 2
+	return mb >= 1000 ? `${+(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`
+}
+
 /** Bytes for people, at most three figures: "412 KB", "61 MB", "2.4 GB". */
 export function size(bytes: number): string {
 	const units = ['bytes', 'KB', 'MB', 'GB', 'TB']

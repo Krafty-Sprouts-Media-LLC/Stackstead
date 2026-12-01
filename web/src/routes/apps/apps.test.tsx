@@ -16,6 +16,9 @@ const W = '/api/v1/workspaces/w1'
 
 /** The page itself, not the sidebar (which lists apps and servers too). */
 const page = () => within(screen.getByRole('main'))
+/** An app's row of the Apps table (the sidebar lists the apps too). */
+const rowOf = (m: ReturnType<typeof within>, name: RegExp) =>
+	m.getByRole('link', { name }).closest('tr') as HTMLElement
 /** The page, once it is on screen. */
 const main = async () => within(await screen.findByRole('main'))
 
@@ -172,16 +175,35 @@ function api(role: Role, projects: Project[], extra: Record<string, Reply | ((b:
 }
 
 describe('Apps', () => {
-	it('says how many apps and parts, with a line per app', async () => {
+	it('opens with a number line, then one row per app (V7)', async () => {
 		api('owner', [booking, website])
 		renderAt('/w1/apps')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Apps' })).toBeInTheDocument()
-		expect(await screen.findByText(/2 apps, 3 parts\./)).toBeInTheDocument()
+		expect(
+			await screen.findByText('Each app is everything it needs to run: its code, its databases, its files.'),
+		).toBeInTheDocument()
+		const sum = await screen.findByLabelText('The apps in numbers')
+		await waitFor(() =>
+			expect(Array.from(sum.querySelectorAll('div')).map((d) => d.textContent)).toEqual([
+				'Apps2',
+				'Parts3',
+				'Requests a minute—',
+				'Needs you0',
+			]),
+		)
+		const table = await page().findByRole('table', { name: 'Apps' })
+		expect(
+			within(table)
+				.getAllByRole('columnheader')
+				.map((h) => h.textContent),
+		).toEqual(['App', 'State', 'Server', 'Requests', 'Memory', 'Deployed', 'Open'])
 		const line = page().getByRole('link', { name: /^Booking/ })
 		expect(line).toHaveAttribute('href', '/w1/apps/p1')
-		expect(within(line).getByText('web')).toBeInTheDocument()
-		expect(within(line).getByText('main-01')).toBeInTheDocument()
-		expect(page().getByRole('link', { name: /^Company website/ })).toHaveTextContent('Nothing in it yet')
+		const row = rowOf(page(), /^Booking/)
+		expect(within(row).getByText('web')).toBeInTheDocument()
+		expect(within(row).getByText('main-01')).toBeInTheDocument()
+		expect(within(row).getByText('Never')).toBeInTheDocument()
+		expect(rowOf(page(), /^Company website/)).toHaveTextContent('Nothing in it yet')
 	})
 
 	it('Needs you shows only apps with a part in trouble', async () => {
@@ -211,8 +233,8 @@ describe('Apps', () => {
 			[`GET ${W}/projects/p2/notes`]: { body: { notes: [] } },
 		})
 		renderAt('/w1/apps')
-		const line = await (await main()).findByRole('link', { name: /^Booking/ })
-		expect(await within(line).findByText('Exception')).toBeInTheDocument()
+		await (await main()).findByRole('link', { name: /^Booking/ })
+		expect(await within(rowOf(page(), /^Booking/)).findByLabelText('Exception')).toBeInTheDocument()
 		await userEvent.click(screen.getByRole('radio', { name: /Exceptions 1/ }))
 		expect(page().queryByRole('link', { name: /^Company website/ })).not.toBeInTheDocument()
 		expect(page().getByRole('link', { name: /^Booking/ })).toBeInTheDocument()
@@ -260,9 +282,34 @@ describe('Apps', () => {
 			},
 		})
 		renderAt('/w1/apps')
-		const line = await (await main()).findByRole('link', { name: /^Booking/ })
-		expect(await within(line).findByText('500 MB')).toBeInTheDocument()
-		expect(line).toHaveTextContent('of 1 GB')
+		await (await main()).findByRole('link', { name: /^Booking/ })
+		const row = rowOf(page(), /^Booking/)
+		expect(await within(row).findByText(/^500 MB/)).toBeInTheDocument()
+		expect(row).toHaveTextContent('of 1 GB')
+		expect(within(row).getByRole('meter', { name: "Booking's memory" })).toHaveAttribute(
+			'aria-valuenow',
+			'49',
+		)
+	})
+
+	it('says each app’s requests in the last minute, and the workspace’s on the number line', async () => {
+		api('owner', [booking], {
+			[`GET ${W}/overview?range=1h`]: {
+				body: {
+					range: '1h',
+					stepSeconds: 60,
+					times: [],
+					traffic: { requests: [], r5xx: [], p50Ms: [] },
+					lastMinute: { requests: 42, failedPct: 0, p50Ms: null },
+					appRequests: { p1: 42 },
+					servers: [],
+				},
+			},
+		})
+		renderAt('/w1/apps')
+		await (await main()).findByRole('link', { name: /^Booking/ })
+		await waitFor(() => expect(rowOf(page(), /^Booking/)).toHaveTextContent('42 a min'))
+		expect(screen.getByLabelText('The apps in numbers')).toHaveTextContent('Requests a minute42')
 	})
 
 	it('finds an app by its name or a part', async () => {
@@ -879,7 +926,7 @@ describe('review fixes', () => {
 		api('owner', [booking, website], { [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert('v1')] } } })
 		renderAt('/w1/apps')
 		await userEvent.click(await screen.findByRole('radio', { name: /Needs you 1/ }))
-		expect(page().getByRole('link', { name: /^Booking/ })).toHaveTextContent('Running, 1 part needs you')
+		expect(rowOf(page(), /^Booking/)).toHaveTextContent('Running, 1 part needs you')
 		expect(page().queryByRole('link', { name: /^Company website/ })).not.toBeInTheDocument()
 	})
 
@@ -926,9 +973,10 @@ describe('review fixes', () => {
 		}
 		api('owner', [devFirst])
 		renderAt('/w1/apps')
-		const line = await (await main()).findByRole('link', { name: /^Booking/ })
-		expect(within(line).getByText('web')).toBeInTheDocument()
-		expect(within(line).queryByText('api')).not.toBeInTheDocument()
+		await (await main()).findByRole('link', { name: /^Booking/ })
+		const row = rowOf(page(), /^Booking/)
+		expect(within(row).getByText('web')).toBeInTheDocument()
+		expect(within(row).queryByText('api')).not.toBeInTheDocument()
 	})
 
 	it('a viewer’s part panel offers only the pages a viewer may open', async () => {

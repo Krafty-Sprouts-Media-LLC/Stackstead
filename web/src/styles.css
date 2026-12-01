@@ -236,6 +236,8 @@
 	--text-ui: 13.5px;
 	--text-note: 12.5px;
 	--text-tag: 11.5px;
+	/* V7's initials in a table row's tile (redesign/v7 .tb7-n .mono-tile.xs). */
+	--text-chip: 10px;
 	/* v6 .h2 (section headings) and .more-link (quiet "All →" links). */
 	--text-h2: 14.5px;
 	--text-h2--line-height: 1.5;
@@ -243,6 +245,8 @@
 	--text-more: 13px;
 	--text-head: 17px;
 	/* V7's big number on a chart card (redesign/v7 .v7c-card .v). */
+	/* A smaller unit beside a figure (the browser's `small`: redesign/v7 .d7-sum dd small). */
+	--text-smaller: smaller;
 	--text-figure: 30px;
 	--text-figure--line-height: 1.1;
 	/* V7's Home sentence (redesign/v7 .h7-say) and its tracking. */
@@ -262,6 +266,8 @@
 	--radius-note: 12px;
 	/* V7's large tile (redesign/v7 .mono-tile.lg): 13px corners. */
 	--radius-tile: 13px;
+	/* V7's small tile in a table row (redesign/v7 .tb7-n .mono-tile.xs, the logo beside the control server): 6px corners. */
+	--radius-chip: 6px;
 	/* V7's server name over its line (redesign/v7 .host-name b): 1.2. */
 	--leading-name: 1.2;
 	/* V7's page width (redesign/v7 .page): wide screens use their width, up to 1720px. */
