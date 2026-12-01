@@ -162,7 +162,7 @@ func (s *server) workspaceDeployments(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	firstLive, err := firstLiveAt(ctx, s.Pool, ws, deps)
+	live, err := liveBefore(ctx, s.Pool, ws, deps)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -181,7 +181,7 @@ func (s *server) workspaceDeployments(w http.ResponseWriter, r *http.Request) {
 			"trigger": d.Trigger, "tag": d.Tag, "status": d.Status, "failedStep": d.FailedStep, "reason": d.Reason,
 			"startedBy": d.StartedBy, "createdAt": d.CreatedAt, "startedAt": d.StartedAt, "finishedAt": d.FinishedAt,
 			"source": d.Source, "commit": d.CommitSHA, "commitMessage": d.CommitMessage, "label": d.Label,
-			"partStates": failedPartStates(d, ownFail[d.ID], ranAt(d, ran, firstLive))})
+			"partStates": failedPartStates(d, ownFail[d.ID], ranAt(d, ran, live))})
 	}
 	writeJSON(w, 200, map[string]any{"deployments": items})
 }
@@ -259,45 +259,56 @@ func failedStarts(ctx context.Context, q db.Querier, deps []deploys.Deployment) 
 	return out, rows.Err()
 }
 
-// firstLiveAt reads, for the parts of the failed deployments listed, when
-// their first deploy that went live was made (#1218).
-func firstLiveAt(ctx context.Context, q db.Querier, ws uuid.UUID, deps []deploys.Deployment) (map[uuid.UUID]time.Time, error) {
-	var ids []uuid.UUID
+// liveBefore reads, for each part of the failed deployments listed, whether
+// a deployment that went live with it came before (before), and whether any
+// did at all (ever), in the same environment, as the Deployments tab reads
+// what a part ran (#1218).
+type liveRecord struct{ before, ever bool }
+
+func liveBefore(ctx context.Context, q db.Querier, ws uuid.UUID, deps []deploys.Deployment) (map[[2]uuid.UUID]liveRecord, error) {
+	var pairDep, pairSvc []uuid.UUID
 	for _, d := range deps {
 		if d.Status == deploys.StatusFailed {
-			ids = append(ids, d.ServiceIDs...)
+			for _, id := range d.ServiceIDs {
+				pairDep, pairSvc = append(pairDep, d.ID), append(pairSvc, id)
+			}
 		}
 	}
-	out := map[uuid.UUID]time.Time{}
-	if len(ids) == 0 {
+	out := map[[2]uuid.UUID]liveRecord{}
+	if len(pairDep) == 0 {
 		return out, nil
 	}
-	rows, err := q.Query(ctx, `select part, min(d.created_at) from deployments d, unnest(d.service_ids) part
-		where d.workspace_id = $1 and d.status = 'succeeded' and d.service_ids && $2 and part = any($2) group by part`, ws, ids)
+	rows, err := q.Query(ctx, `select x.dep, x.sid,
+			exists (select 1 from deployments b where b.workspace_id = $1 and b.environment_id = d.environment_id
+				and b.status = 'succeeded' and x.sid = any(b.service_ids) and b.created_at < d.created_at),
+			exists (select 1 from deployments b where b.workspace_id = $1 and b.environment_id = d.environment_id
+				and b.status = 'succeeded' and x.sid = any(b.service_ids))
+		from unnest($2::uuid[], $3::uuid[]) as x(dep, sid)
+		join deployments d on d.id = x.dep`, ws, pairDep, pairSvc)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id uuid.UUID
-		var at time.Time
-		if err := rows.Scan(&id, &at); err != nil {
+		var dep, sid uuid.UUID
+		var r liveRecord
+		if err := rows.Scan(&dep, &sid, &r.before, &r.ever); err != nil {
 			return nil, err
 		}
-		out[id] = at
+		out[[2]uuid.UUID{dep, sid}] = r
 	}
 	return out, rows.Err()
 }
 
-// ranAt says which parts ran a version when d was made: those that run one
-// now, less those whose first deploy that went live came after d. A part
-// that runs one with no such deploy known (its history pruned, or made live
-// another way) counts as having run (#1218).
-func ranAt(d deploys.Deployment, ran map[uuid.UUID]bool, firstLive map[uuid.UUID]time.Time) map[uuid.UUID]bool {
+// ranAt says which parts ran a version when d was made: those a deployment
+// before it took live. A part that runs one now with no such deployment on
+// record (its history pruned, or made live another way) counts as having
+// run (#1218).
+func ranAt(d deploys.Deployment, ran map[uuid.UUID]bool, live map[[2]uuid.UUID]liveRecord) map[uuid.UUID]bool {
 	out := map[uuid.UUID]bool{}
 	for _, id := range d.ServiceIDs {
-		at, known := firstLive[id]
-		out[id] = ran[id] && (!known || at.Before(d.CreatedAt))
+		r := live[[2]uuid.UUID{d.ID, id}]
+		out[id] = r.before || (ran[id] && !r.ever)
 	}
 	return out
 }

@@ -33,10 +33,9 @@ export function ChangesBar({ ws, path }: { ws: string; path: string }) {
 	const deployment = useQuery({ ...pipelineQuery(ws, deploymentId), enabled: can && !!deploymentId })
 	const projects = useQuery({ ...projectsQuery(ws), enabled: can })
 	const deployedIn = deploymentId ? deployment.data?.environmentId : undefined
-	// Add an app (/apps/new) is no app's page, whatever an app is called (#1218).
 	const open = (projects.data ?? []).find((p) =>
 		area === 'apps'
-			? id !== 'new' && (p.slug ?? p.id) === id
+			? (p.slug ?? p.id) === id
 			: !!deployedIn && p.environments.some((e) => e.id === deployedIn),
 	)
 	const envs = (open?.environments ?? []).map((env) => ({ env, project: open }))
