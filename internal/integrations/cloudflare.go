@@ -311,7 +311,9 @@ func (c Cloudflare) ensure(ctx context.Context, z Zone, host string, from []stri
 		if r.Comment != ManagedComment || (from != nil && r.Content != ip && !slices.Contains(from, r.Content)) {
 			return "", ErrNotOurs
 		}
-		if r.Type == typ || r.Type == "CNAME" {
+		// One record of its own is kept; any other of its own (another
+		// type, or a second of the same type left by a move cut short) goes.
+		if ours == nil && (r.Type == typ || r.Type == "CNAME") {
 			ours = &recs[i]
 		} else {
 			stale = append(stale, r)

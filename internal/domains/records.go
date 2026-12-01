@@ -9,6 +9,7 @@ package domains
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -41,7 +42,7 @@ func noteRecord(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host, ip 
 	_, _ = q.Exec(ctx, `insert into dns_records (host, workspace_id, kind, ip, state, detail) values ($1, $2, $3, $4, $5, $6)
 		on conflict (host) do update set workspace_id = $2, kind = $3,
 			ip = case when $5 = 'ours' then $4 else dns_records.ip end,
-			moving_ip = case when $5 = 'ours' then '' else dns_records.moving_ip end,
+			moving_ips = case when $5 = 'ours' then '{}' else dns_records.moving_ips end,
 			state = $5, detail = $6, updated_at = now()`,
 		host, ws, kind, ip, state, detail)
 }
@@ -56,15 +57,17 @@ func recordProblem(ctx context.Context, q db.Querier, host string) string {
 	return detail
 }
 
-// markMoving keeps the address host's record is about to be moved to, before
+// markMoving adds the address host's record is about to be moved to, before
 // Cloudflare is asked, so a move cut short leaves no record of Stackstead's
-// that nothing tracks (#1140 review). The caller holds syncMu.
+// that nothing tracks (#1140 review). Earlier unfinished moves stay listed.
+// The caller holds syncMu.
 func markMoving(ctx context.Context, q db.Querier, kind, host, to string) {
-	_, _ = q.Exec(ctx, `update dns_records set moving_ip = $3 where host = $1 and kind = $2 and ip <> $3`, host, kind, to)
+	_, _ = q.Exec(ctx, `update dns_records set moving_ips = array_append(moving_ips, $3)
+		where host = $1 and kind = $2 and ip <> $3 and not $3 = any(moving_ips)`, host, kind, to)
 }
 
 // olds are the addresses a record of Stackstead's may still be at: the one
-// it set and one a move cut short was going to, never to itself.
+// it set and those moves cut short were going to, never to itself.
 func olds(to string, addrs ...string) []string {
 	var out []string
 	for _, a := range addrs {
@@ -80,28 +83,46 @@ func olds(to string, addrs ...string) []string {
 // its record. A record is removed only while it is Stackstead's and points
 // at the IP Stackstead set; a host whose zone is no longer connected is
 // forgotten.
-func (c *Certs) sweepRecords(ctx context.Context, kind string, wanted map[string]bool) {
-	rows, err := c.Pool.Query(ctx, `select host, workspace_id, ip, moving_ip from dns_records where kind = $1`, kind)
+func (c *Certs) sweepRecords(ctx context.Context, kind string, wanted func(context.Context) (map[string]bool, bool)) {
+	// The rows first, then what is wanted: a row and its domain commit
+	// together, so any row read here has its domain in the list read after
+	// it (#1140 review: a domain just added lost its record otherwise).
+	rows, err := c.Pool.Query(ctx, `select host, workspace_id, ip, moving_ips, updated_at from dns_records where kind = $1`, kind)
 	if err != nil {
 		return
 	}
 	type rec struct {
-		host, ip, moving string
-		ws               uuid.UUID
+		host, ip string
+		moving   []string
+		at       time.Time
+		ws       uuid.UUID
 	}
-	var gone []rec
+	var all []rec
 	for rows.Next() {
 		var r rec
-		if rows.Scan(&r.host, &r.ws, &r.ip, &r.moving) == nil && !wanted[r.host] {
-			gone = append(gone, r)
+		if rows.Scan(&r.host, &r.ws, &r.ip, &r.moving, &r.at) == nil {
+			if r.moving == nil {
+				r.moving = []string{} // compared below: never NULL
+			}
+			all = append(all, r)
 		}
 	}
 	rows.Close()
 	if rows.Err() != nil {
 		return
 	}
+	keep, ok := wanted(ctx)
+	if !ok {
+		return
+	}
+	var gone []rec
+	for _, r := range all {
+		if !keep[r.host] {
+			gone = append(gone, r)
+		}
+	}
 	for _, r := range gone {
-		addrs := olds("", r.ip, r.moving)
+		addrs := olds("", append([]string{r.ip}, r.moving...)...)
 		if len(addrs) > 0 {
 			cf, zone, ok, err := integrations.CloudflareFor(ctx, c.Pool, c.Box, r.ws, r.host, c.CloudflareURL)
 			if err != nil {
@@ -127,7 +148,8 @@ func (c *Certs) sweepRecords(ctx context.Context, kind string, wanted map[string
 		}
 		// One statement, for the row as this sweep read it: a row rewritten
 		// meanwhile (the host added again, its record moved) is kept.
-		_, _ = c.Pool.Exec(ctx, `delete from dns_records where host = $1 and kind = $2 and ip = $3 and moving_ip = $4`, r.host, kind, r.ip, r.moving)
+		_, _ = c.Pool.Exec(ctx, `delete from dns_records where host = $1 and kind = $2 and updated_at = $3 and ip = $4 and moving_ips = $5`,
+			r.host, kind, r.at, r.ip, r.moving)
 	}
 }
 
@@ -140,7 +162,7 @@ func (c *Certs) sweepRecords(ctx context.Context, kind string, wanted map[string
 // address, so the record can still be removed later. A Cloudflare error is
 // tried again on the next run.
 func (c *Certs) moveDomainRecords(ctx context.Context) {
-	rows, err := c.Pool.Query(ctx, `select r.host, r.workspace_id, r.ip, r.moving_ip, sv.public_ip from dns_records r
+	rows, err := c.Pool.Query(ctx, `select r.host, r.workspace_id, r.ip, r.moving_ips, sv.public_ip from dns_records r
 		join domains d on d.host = r.host and d.workspace_id = r.workspace_id
 		join services s on s.id = d.service_id join environments e on e.id = s.environment_id
 		join servers sv on sv.id = e.server_id
@@ -153,8 +175,9 @@ func (c *Certs) moveDomainRecords(ctx context.Context) {
 		return
 	}
 	type rec struct {
-		host, from, moving, ip string
-		ws                     uuid.UUID
+		host, from, ip string
+		moving         []string
+		ws             uuid.UUID
 	}
 	var list []rec
 	for rows.Next() {
@@ -172,12 +195,12 @@ func (c *Certs) moveDomainRecords(ctx context.Context) {
 }
 
 // moveRecord moves one tracked record of kind from the address Stackstead
-// set (from, or moving, where a move cut short was going) to ip, and keeps dns_records in line with what happened: moved
+// set (from, or moving, where moves cut short were going) to ip, and keeps dns_records in line with what happened: moved
 // (tracked at ip), not Stackstead's any more (not-ours, never moved), or
 // gone from Cloudflare (forgotten). A Cloudflare error changes nothing here,
 // so the next run tries again. The caller holds syncMu. A zone no longer
 // connected says "none" and keeps the row.
-func (c *Certs) moveRecord(ctx context.Context, ws uuid.UUID, kind, host, from, moving, ip string) (string, error) {
+func (c *Certs) moveRecord(ctx context.Context, ws uuid.UUID, kind, host, from string, moving []string, ip string) (string, error) {
 	cf, zone, ok, err := integrations.CloudflareFor(ctx, c.Pool, c.Box, ws, host, c.CloudflareURL)
 	if err != nil {
 		return "", err
@@ -187,7 +210,7 @@ func (c *Certs) moveRecord(ctx context.Context, ws uuid.UUID, kind, host, from, 
 	}
 	// Only a record still at an address Stackstead set moves (#1140).
 	markMoving(ctx, c.Pool, kind, host, ip)
-	what, err := cf.MoveOwn(ctx, zone, host, olds(ip, from, moving), ip)
+	what, err := cf.MoveOwn(ctx, zone, host, olds(ip, append([]string{from}, moving...)...), ip)
 	switch {
 	case errors.Is(err, integrations.ErrNotOurs):
 		noteRecord(ctx, c.Pool, ws, kind, host, ip, err)
@@ -217,8 +240,9 @@ func (c *Certs) moveRecord(ctx context.Context, ws uuid.UUID, kind, host, from, 
 func (c *Certs) MoveRecord(ctx context.Context, ws uuid.UUID, host, ip string) (string, error) {
 	c.syncMu.Lock()
 	defer c.syncMu.Unlock()
-	var kind, from, moving, state string
-	err := c.Pool.QueryRow(ctx, `select kind, ip, moving_ip, state from dns_records where host = $1 and workspace_id = $2`,
+	var kind, from, state string
+	var moving []string
+	err := c.Pool.QueryRow(ctx, `select kind, ip, moving_ips, state from dns_records where host = $1 and workspace_id = $2`,
 		host, ws).Scan(&kind, &from, &moving, &state)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -241,24 +265,23 @@ func (c *Certs) SyncRecords(ctx context.Context) { c.syncAppRecords(ctx) }
 // sweepDomainRecords removes records of domains no longer on any service,
 // or on a service whose server was removed (#105).
 func (c *Certs) sweepDomainRecords(ctx context.Context) {
-	rows, err := c.Pool.Query(ctx, `select d.host from domains d join services s on s.id = d.service_id
-		join environments e on e.id = s.environment_id join servers sv on sv.id = e.server_id
-		where sv.removed_at is null`)
-	if err != nil {
-		return
-	}
-	wanted := map[string]bool{}
-	for rows.Next() {
-		var h string
-		if rows.Scan(&h) == nil {
-			wanted[h] = true
+	c.sweepRecords(ctx, recordDomain, func(ctx context.Context) (map[string]bool, bool) {
+		rows, err := c.Pool.Query(ctx, `select d.host from domains d join services s on s.id = d.service_id
+			join environments e on e.id = s.environment_id join servers sv on sv.id = e.server_id
+			where sv.removed_at is null`)
+		if err != nil {
+			return nil, false
 		}
-	}
-	rows.Close()
-	if rows.Err() != nil {
-		return
-	}
-	c.sweepRecords(ctx, recordDomain, wanted)
+		wanted := map[string]bool{}
+		for rows.Next() {
+			var h string
+			if rows.Scan(&h) == nil {
+				wanted[h] = true
+			}
+		}
+		rows.Close()
+		return wanted, rows.Err() == nil
+	})
 }
 
 // sweepCertificates deletes the certificates nothing uses any more (#105): a

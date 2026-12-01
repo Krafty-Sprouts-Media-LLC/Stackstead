@@ -28,8 +28,9 @@ type zoneCF struct {
 	mu      sync.Mutex
 	records []map[string]any
 	n       int
-	// failDeletes makes that many deletes fail with a server error.
-	failDeletes int
+	// failDeletes and failPatches make that many deletes or changes fail
+	// with a server error.
+	failDeletes, failPatches int
 	// patched, when set, is told of the next change of a record's address,
 	// and the answer waits for release: a move held after Cloudflare took it.
 	patched, release chan struct{}
@@ -100,6 +101,11 @@ func (z *zoneCF) serve(w http.ResponseWriter, r *http.Request) {
 				}
 				z.records = append(z.records[:i], z.records[i+1:]...)
 			} else {
+				if z.failPatches > 0 {
+					z.failPatches--
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
 				var patch map[string]any
 				_ = json.NewDecoder(r.Body).Decode(&patch)
 				for k, v := range patch {

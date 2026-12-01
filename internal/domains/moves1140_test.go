@@ -151,6 +151,7 @@ func TestMoveRecordMovesOnlyTrackedRecords(t *testing.T) {
 	if _, err := f.pool.Exec(ctx, `update servers set public_ip = '198.51.100.9' where id = $1`, f.srv); err != nil {
 		t.Fatal(err)
 	}
+	f.deps.Certs = nil // the removal's sweep is run below, not in the background
 	f.must(t, admin, "domain.remove", map[string]any{"id": made["id"]})
 	certs.SweepAfterRemove(ctx)
 	if recs := z.find("shop.example.com"); len(recs) != 0 {
@@ -282,5 +283,64 @@ func TestMoveRecordSaysWhenTheOwnerChangedIt(t *testing.T) {
 	}
 	if _, err := certs.MoveRecord(ctx, f.ws, "blog.example.com", "203.0.113.50"); !errors.Is(err, integrations.ErrNotOurs) {
 		t.Fatalf("once marked not-ours: %v", err)
+	}
+}
+
+// Two moves cut short in a row (the first's old delete refused, the second's
+// change refused): every address either was going to stays tracked, so
+// removing the domain removes every record of Stackstead's.
+func TestTwoMovesCutShortThenRemovalLeavesNoRecord(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	made := f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	if _, err := f.pool.Exec(ctx, `update servers set public_ip = '2001:db8::7' where id = $1`, f.srv); err != nil {
+		t.Fatal(err)
+	}
+	z.mu.Lock()
+	z.failDeletes = 1
+	z.mu.Unlock()
+	certs.SyncAppRecords(ctx) // A and AAAA ::7 both there now
+	if _, err := f.pool.Exec(ctx, `update servers set public_ip = '2001:db8::8' where id = $1`, f.srv); err != nil {
+		t.Fatal(err)
+	}
+	z.mu.Lock()
+	z.failPatches = 1
+	z.mu.Unlock()
+	certs.SyncAppRecords(ctx) // moving ::7 to ::8 refused
+	f.deps.Certs = nil
+	f.must(t, admin, "domain.remove", map[string]any{"id": made["id"]})
+	certs.SweepAfterRemove(ctx)
+	if recs := z.find("shop.example.com"); len(recs) != 0 {
+		t.Fatalf("a record of the removed domain was left: %v", recs)
+	}
+}
+
+// A row rewritten meanwhile at the same address (the host added again on the
+// same server) is not deleted by a sweep that read it before.
+func TestSweepDoesNotForgetARowRewrittenAtTheSameAddress(t *testing.T) {
+	f, certs, _ := setupZone(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `insert into dns_records (host, workspace_id, kind, ip, state, updated_at) values ('shop.example.com', $1, 'domain', '203.0.113.7', 'ours', now() - interval '1 hour')`, f.ws); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As domain.add's noteRecord does when the record is made again.
+	if _, err := tx.Exec(ctx, `update dns_records set state = 'ours', updated_at = now() where host = 'shop.example.com'`); err != nil {
+		t.Fatal(err)
+	}
+	swept := make(chan struct{})
+	go func() { certs.SweepDomainRecords(ctx); close(swept) }()
+	time.Sleep(500 * time.Millisecond)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	<-swept
+	var n int
+	_ = f.pool.QueryRow(ctx, `select count(*) from dns_records where host = 'shop.example.com'`).Scan(&n)
+	if n != 1 {
+		t.Fatal("the rewritten row was forgotten")
 	}
 }
