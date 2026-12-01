@@ -189,8 +189,10 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			}
 			changed := s.Endpoint != in.Endpoint || s.Bucket != in.Bucket || s.Prefix != in.Prefix || s.AccessKeyID != in.AccessKeyID || in.SecretKey != ""
 			// Its restore points so far stay where they were: the reconcile
-			// never judges them by a listing of the new place (#1217).
-			moved := in.ID != nil && (s.Endpoint != in.Endpoint || s.Bucket != in.Bucket || s.Prefix != in.Prefix)
+			// never judges them by a listing of the new place (#1217). New
+			// keys count too: a bucket of the same name may be another
+			// account's.
+			moved := in.ID != nil && changed
 			s.Name, s.Endpoint, s.Bucket, s.Region, s.Prefix, s.AccessKeyID = in.Name, in.Endpoint, in.Bucket, in.Region, in.Prefix, in.AccessKeyID
 			if in.SecretKey != "" {
 				sealed, err := d.Box.Seal([]byte(in.SecretKey), storageAAD(s.ID))

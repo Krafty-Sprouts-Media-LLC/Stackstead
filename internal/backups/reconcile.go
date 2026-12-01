@@ -120,9 +120,11 @@ func (s *Scheduler) reconcileStorage(ctx context.Context, ws, storage uuid.UUID,
 	if res.Backup == nil || !res.Backup.Listed {
 		return nil // an older helper: nothing to judge by
 	}
-	if after, err := s.locatedAt(ctx, storage); err != nil || !after.Equal(located) {
-		// Moved while being listed: the listing may be of the new place.
+	if after, err := s.locatedAt(ctx, storage); err != nil {
 		return err
+	} else if !after.Equal(located) {
+		// Moved while being listed: the listing may be of the new place.
+		return errString("the storage moved while it was being listed")
 	}
 	listed := make(map[string]bool, len(res.Backup.Snapshots))
 	for _, n := range res.Backup.Snapshots {

@@ -174,6 +174,21 @@ func TestReconcileLeavesPointsFromBeforeALocationChange(t *testing.T) {
 	}
 }
 
+// A new access key on the same bucket may be another account's bucket of
+// that name: it counts as a move too.
+func TestANewAccessKeyCountsAsAMove(t *testing.T) {
+	x := newSched(t)
+	in := storageInput()
+	in["id"], in["accessKeyId"] = x.st, "0031b"
+	if _, err := x.exec(t, admin, "backup.storage.save", in); err != nil {
+		t.Fatal(err)
+	}
+	var moved bool
+	if err := x.pool.QueryRow(context.Background(), `select located_at is not null from backup_storages where id = $1`, x.st).Scan(&moved); err != nil || !moved {
+		t.Fatalf("a new access key did not count as a move (%v)", err)
+	}
+}
+
 // Keeping a point for good renames it; when the keep's answer was lost the
 // run still has the old name, but the point carries the run's tag, so it is
 // found by its run and the run takes its new name.
