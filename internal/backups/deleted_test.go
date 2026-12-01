@@ -811,3 +811,31 @@ func TestDeleteNowWithAStalePinnedNameFinishes(t *testing.T) {
 		t.Fatalf("the stale pinned name is still recorded")
 	}
 }
+
+// #1213 review: any other failure of the forget by name (the bucket could
+// not be read) keeps the deleted app being removed, with its records, so
+// the next tick tries again and no point is left behind unrecorded.
+func TestDeleteNowKeepsRemovingAfterAnotherFailure(t *testing.T) {
+	x := newDeletedWorld(t)
+	ctx := context.Background()
+	pinned := x.points["notes/volumes"]
+	if _, err := x.pool.Exec(ctx, `update backup_runs set kept = true where snapshot_id = $1`, pinned); err != nil {
+		t.Fatal(err)
+	}
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupForget && slices.Contains(j.Backup.ForgetIDs, pinned) {
+			return proto.JobResult{ID: j.ID, Message: "Fatal: failed to load snapshot " + pinned[:8] + ": connection reset by peer"}, true
+		}
+		return proto.JobResult{}, false
+	}
+	x.deleteShop(t, true)
+	x.tick(t, x.now.Add(time.Minute))
+	if d := x.deleted(t); d == nil || d.State != "removing" {
+		t.Fatalf("deleted app = %+v, want it still being removed", d)
+	}
+	var left int
+	_ = x.pool.QueryRow(ctx, `select count(*) from deleted_app_points where snapshot_id = $1`, pinned).Scan(&left)
+	if left != 1 {
+		t.Fatalf("the pinned point's record was dropped after a failed forget")
+	}
+}

@@ -1065,10 +1065,10 @@ func (s *Scheduler) forgetParts(ctx context.Context, ws, storage uuid.UUID, part
 }
 
 // gone reports whether restic's error says the restore point named no
-// longer exists.
+// longer exists. Only that wording: a failure to read the bucket keeps the
+// removal waiting, so no point is left behind unrecorded.
 func gone(err error) bool {
-	m := strings.ToLower(err.Error())
-	return strings.Contains(m, "no matching id") || strings.Contains(m, "failed to load snapshot")
+	return strings.Contains(strings.ToLower(err.Error()), "no matching id")
 }
 
 // dueDeleted moves the deleted apps whose 30 days ended to removing, except
