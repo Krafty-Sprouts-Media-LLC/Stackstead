@@ -190,6 +190,57 @@ func TestProxyConfig_RedirectRoute(t *testing.T) {
 	}
 }
 
+// #1174: the control server keeps the password on a redirecting route that
+// still carries upstreams. A helper that knows RedirectTo answers the
+// redirect without asking for it; one that does not (1.5.8, during a
+// rollout) asks for the password before it serves the app there.
+func TestProxyConfig_RedirectWithPasswordOldAndNewHelper(t *testing.T) {
+	routes := []proto.Route{
+		{Hosts: []string{"web.203-0-113-7.sslip.io"}, Upstreams: []string{"10.0.0.5:80"}, ForceHTTPS: true, RedirectTo: "shop.example.com",
+			BasicAuth: &proto.BasicAuth{Username: "team", PasswordHash: "$2a$14$hash"}},
+		{Hosts: []string{"www.shop.example.com"}, Upstreams: []string{"10.0.0.5:80"}, ForceHTTPS: true, RedirectTo: "shop.example.com",
+			BasicAuth: &proto.BasicAuth{Username: "team", PasswordHash: "$2a$14$hash"}},
+	}
+	// This helper: only the 301, no password asked.
+	got := caddyJSON(t, proto.ProxyConfig{Routes: routes})
+	https, _ := dig(got, "apps", "http", "servers", "https", "routes").([]any)
+	if len(https) != 2 {
+		t.Fatalf("https routes = %d, want 2", len(https))
+	}
+	for _, r := range https {
+		b, _ := json.Marshal(r)
+		if !strings.Contains(string(b), `"status_code":301`) || strings.Contains(string(b), "authentication") || strings.Contains(string(b), "reverse_proxy") {
+			t.Fatalf("redirect route = %s, want only the 301", b)
+		}
+	}
+	// An older helper decodes the same JSON without RedirectTo.
+	type oldRoute struct {
+		Hosts      []string         `json:"hosts"`
+		Upstreams  []string         `json:"upstreams"`
+		ForceHTTPS bool             `json:"forceHttps,omitempty"`
+		BasicAuth  *proto.BasicAuth `json:"basicAuth,omitempty"`
+	}
+	raw, _ := json.Marshal(routes)
+	var old []oldRoute
+	if err := json.Unmarshal(raw, &old); err != nil {
+		t.Fatal(err)
+	}
+	var asOld []proto.Route
+	for _, o := range old {
+		asOld = append(asOld, proto.Route{Hosts: o.Hosts, Upstreams: o.Upstreams, ForceHTTPS: o.ForceHTTPS, BasicAuth: o.BasicAuth})
+	}
+	got = caddyJSON(t, proto.ProxyConfig{Routes: asOld})
+	https, _ = dig(got, "apps", "http", "servers", "https", "routes").([]any)
+	for _, r := range https {
+		b, _ := json.Marshal(r)
+		s := string(b)
+		auth, proxy := strings.Index(s, `"handler":"authentication"`), strings.Index(s, "reverse_proxy")
+		if auth < 0 || proxy < 0 || auth > proxy {
+			t.Fatalf("an older helper serves the app without the password: %s", s)
+		}
+	}
+}
+
 // Every route that answers a redirect matches only origin-form paths
 // (/...), so an opaque request target (GET http:@evil.com) cannot put
 // another host into the Location (found in the security review of #1164).

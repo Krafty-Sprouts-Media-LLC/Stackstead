@@ -519,10 +519,18 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			// The app's row first, then the domain's: the same order as
+			// domain.set_role, so the two never deadlock (#1174). Its role
+			// is read again as it is deleted, since it may have changed
+			// while this waited.
 			if _, err := tx.Exec(ctx, `select 1 from services where id = $1 for update`, s.ID); err != nil {
 				return actions.Result{}, err
 			}
-			if _, err := tx.Exec(ctx, `delete from domains where id = $1`, in.ID); err != nil {
+			err = tx.QueryRow(ctx, `delete from domains where id = $1 returning role`, in.ID).Scan(&role)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return actions.Result{}, projects.ErrNotFound
+			}
+			if err != nil {
 				return actions.Result{}, err
 			}
 			summary := "Removed " + host + " from " + s.Name

@@ -7,6 +7,7 @@ package backups_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -500,5 +501,142 @@ func TestDeveloperCannotRestoreDeletedApp(t *testing.T) {
 	}
 	if _, err := x.exec(t, developer, "backup.deleted.restore", map[string]any{"id": list[0].ID, "name": "Shop"}); err == nil {
 		t.Fatal("a developer restored a deleted app")
+	}
+}
+
+// #1174: a restore copy's runs are not kept with a deleted app, so the
+// number of restore points the delete reports leaves them out too.
+func TestDeletedAppCountLeavesOutRestoreCopies(t *testing.T) {
+	x := newDeletedWorld(t)
+	ctx := context.Background()
+	cp := uuid.Must(uuid.NewV7())
+	if _, err := x.pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings, restore_of)
+		values ($1, $2, $3, 'app', 'notes-copy', 'ghcr.io/org/notes', 'v1', '{"port":3000}', $4)`, cp, x.ws, x.env, x.notes); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, part, status, snapshot_id, bytes, finished_at)
+		values ($1, $2, $3, $4, 'volumes', 'succeeded', 'abcdef0123456789', 10, now())`, uuid.Must(uuid.NewV7()), x.ws, cp, x.st); err != nil {
+		t.Fatal(err)
+	}
+	on, err := backups.KeptOnDelete(ctx, x.pool, x.ws, owner, x.project, x.getNow())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := x.deleteShop(t, false)
+	d := x.deleted(t)
+	if d == nil {
+		t.Fatal("Shop is not listed")
+	}
+	if fmt.Sprint(out["backupsKept"]) != fmt.Sprint(d.Points) || on.Points != d.Points {
+		t.Fatalf("delete said %v restore points (dialog %d), but %d are kept", out["backupsKept"], on.Points, d.Points)
+	}
+	a := x.activity(t, "project.delete")
+	if len(a) != 1 || !strings.Contains(a[0].Summary, fmt.Sprintf("(%d restore points)", d.Points)) {
+		t.Fatalf("activity = %+v, want %d restore points", a, d.Points)
+	}
+}
+
+// lateBackup starts a backup of notes and holds it at the helper until the
+// returned func is called, which lets it finish and waits for its result.
+func (x *deletedWorld) lateBackup(t *testing.T) (finish func()) {
+	t.Helper()
+	ctx := context.Background()
+	x.f.gate = make(chan struct{})
+	before := x.f.backups.Load()
+	if _, err := x.exec(t, owner, "backup.run", map[string]any{"serviceId": x.notes}); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.s.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for x.f.backups.Load() == before && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if x.f.backups.Load() == before {
+		t.Fatal("the backup did not start")
+	}
+	return func() {
+		close(x.f.gate)
+		x.s.Wait()
+		x.f.gate = nil
+	}
+}
+
+// lastBackupSnapshot is the restore point the last backup job made.
+func (x *deletedWorld) lastBackupSnapshot(t *testing.T) (snap string, at int) {
+	t.Helper()
+	x.f.mu.Lock()
+	defer x.f.mu.Unlock()
+	for i, j := range x.f.sent {
+		if j.Kind == proto.JobBackup {
+			snap, at = strings.ReplaceAll(j.ID, "-", ""), i
+		}
+	}
+	if snap == "" {
+		t.Fatal("no backup job")
+	}
+	return snap, at
+}
+
+// #1174 (#1170 item 2): with "Delete its backups now", a backup of one of the
+// app's parts that was running during the delete finishes after the removal
+// forgot the parts' points. That late restore point is removed too.
+func TestDeleteNowRemovesALateBackup(t *testing.T) {
+	x := newDeletedWorld(t)
+	finish := x.lateBackup(t)
+	x.deleteShop(t, true)
+	x.tick2(t, x.now.Add(time.Minute)) // the removal, while the backup still runs
+	finish()
+	snap, at := x.lastBackupSnapshot(t)
+	x.tick(t, x.now.Add(2*time.Minute))
+	notes := "service:" + x.notes.String()
+	x.f.mu.Lock()
+	gone := false
+	for _, j := range x.f.sent[at+1:] {
+		if j.Kind != proto.JobBackupForget || j.Backup == nil {
+			continue
+		}
+		if slices.Contains(j.Backup.ForgetIDs, snap) ||
+			(j.Backup.Keep != nil && *j.Backup.Keep == (proto.Retention{}) && slices.Contains(j.Backup.Tags, notes)) {
+			gone = true
+		}
+	}
+	x.f.mu.Unlock()
+	if !gone {
+		t.Fatalf("the late restore point %s of notes was never removed", snap)
+	}
+	if d := x.deleted(t); d != nil {
+		t.Fatalf("still listed: %+v", d)
+	}
+}
+
+// #1174: a backup running while the app is deleted with its backups kept
+// is kept with them, restorable and removed with the rest.
+func TestDeleteKeepsALateBackup(t *testing.T) {
+	x := newDeletedWorld(t)
+	before := len(x.all)
+	finish := x.lateBackup(t)
+	x.deleteShop(t, false)
+	finish()
+	snap, _ := x.lastBackupSnapshot(t)
+	var n int
+	if err := x.pool.QueryRow(context.Background(), `select count(*) from deleted_app_points where snapshot_id = $1 and service_id = $2`, snap, x.notes).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("the late restore point %s is not kept with the deleted app", snap)
+	}
+	if d := x.deleted(t); d == nil || d.Points != before+1 {
+		t.Fatalf("deleted app = %+v, want %d points", d, before+1)
+	}
+}
+
+// tick2 runs one scheduler tick without waiting for runs still going.
+func (x *deletedWorld) tick2(t *testing.T, at time.Time) {
+	t.Helper()
+	x.setNow(at)
+	if err := x.s.Tick(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }

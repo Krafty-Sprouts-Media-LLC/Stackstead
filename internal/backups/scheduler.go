@@ -519,6 +519,17 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 		s.d.logf("backups: could not record run %s: %v", r.ID, err)
 		return
 	}
+	// Its part was deleted with its app while it ran, and the run's record
+	// with it: the restore point goes with the deleted app's (#1174).
+	var recorded bool
+	if err := s.d.Pool.QueryRow(ctx, `select exists (select 1 from backup_runs where id = $1)`, r.ID).Scan(&recorded); err == nil && !recorded {
+		var vols []string
+		if r.Part == PartVolumes && j.Backup != nil {
+			vols = j.Backup.Volumes
+		}
+		s.lateOfDeleted(ctx, r, snap, res.Backup.Bytes, vols)
+		return
+	}
 	if res.Backup.MapError != "" {
 		s.d.logf("backups: run %s: the bucket map was not written: %s", r.ID, res.Backup.MapError)
 	}
