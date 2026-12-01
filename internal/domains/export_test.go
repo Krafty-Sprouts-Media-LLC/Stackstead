@@ -6,3 +6,6 @@ import "context"
 func (c *Certs) SyncAppRecords(ctx context.Context)     { c.syncAppRecords(ctx) }
 func (c *Certs) SweepDomainRecords(ctx context.Context) { c.sweepDomainRecords(ctx) }
 func (c *Certs) SweepCertificates(ctx context.Context)  { c.sweepCertificates(ctx) }
+
+// SweepAfterRemove runs the sweep domain.remove starts after its commit (tests).
+func (c *Certs) SweepAfterRemove(ctx context.Context) { c.sweepAfterRemove(ctx) }

@@ -58,15 +58,15 @@ func TestNewServerAddressMovesItsDomainRecords(t *testing.T) {
 	}
 }
 
-// The importer's switch moves Stackstead's records to the new server in
-// Cloudflare without touching dns_records; the next sync catches up, so the
-// record can still be removed with its domain.
+// A record of Stackstead's already at its server's new address when the sync
+// runs (moved in Cloudflare outside the sync) is tracked at that address, so
+// it can still be removed with its domain.
 func TestRecordMovedByTheImporterIsKeptInLine(t *testing.T) {
 	f, certs, z := setupZone(t)
 	ctx := context.Background()
 	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
 	z.mu.Lock()
-	z.records[0]["content"] = "198.51.100.9" // UpdateOwn, as importer.EnsureRecords does
+	z.records[0]["content"] = "198.51.100.9" // moved in Cloudflare (by the importer's switch, or by hand to the new address)
 	z.mu.Unlock()
 	if _, err := f.pool.Exec(ctx, `update servers set public_ip = '198.51.100.9' where id = $1`, f.srv); err != nil {
 		t.Fatal(err)

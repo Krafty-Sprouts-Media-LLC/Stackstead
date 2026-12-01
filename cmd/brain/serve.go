@@ -368,7 +368,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// Moves from Dokploy: the target server's helper copies, one move at a
 	// time per workspace.
 	moves := &importer.Runner{Pool: pool, Jobs: engine, Engine: engine, Box: box, Logf: logf,
-		Push: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) }}
+		Push:       func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) },
+		MoveRecord: certs.MoveRecord}
 	moves.Recover(ctx) // moves a restart interrupted
 	go moves.WatchDNS(runCtx, net.DefaultResolver)
 	// The MCP call log keeps 90 days, and so do the assistant's

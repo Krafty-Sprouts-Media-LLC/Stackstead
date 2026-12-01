@@ -30,6 +30,9 @@ type zoneCF struct {
 	n       int
 	// failDeletes makes that many deletes fail with a server error.
 	failDeletes int
+	// patched, when set, is told of the next change of a record's address,
+	// and the answer waits for release: a move held after Cloudflare took it.
+	patched, release chan struct{}
 }
 
 func (z *zoneCF) find(name string) []map[string]any {
@@ -45,6 +48,21 @@ func (z *zoneCF) find(name string) []map[string]any {
 }
 
 func (z *zoneCF) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	z.serve(w, r)
+	if r.Method != http.MethodPatch {
+		return
+	}
+	z.mu.Lock()
+	patched, release := z.patched, z.release
+	z.patched = nil
+	z.mu.Unlock()
+	if patched != nil {
+		close(patched)
+		<-release // the answer is held until the test lets it go
+	}
+}
+
+func (z *zoneCF) serve(w http.ResponseWriter, r *http.Request) {
 	z.mu.Lock()
 	defer z.mu.Unlock()
 	ok := func(v any) { _ = json.NewEncoder(w).Encode(map[string]any{"success": true, "result": v}) }

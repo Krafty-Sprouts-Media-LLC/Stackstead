@@ -11,6 +11,7 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
@@ -133,30 +134,67 @@ func (c *Certs) moveDomainRecords(ctx context.Context) {
 	}
 	rows.Close()
 	for _, r := range list {
-		cf, zone, ok, err := integrations.CloudflareFor(ctx, c.Pool, c.Box, r.ws, r.host, c.CloudflareURL)
-		if err != nil || !ok {
-			continue
-		}
-		// Only a record still at the address Stackstead set moves (#1140).
-		what, err := cf.MoveOwn(ctx, zone, r.host, r.from, r.ip)
-		switch {
-		case errors.Is(err, integrations.ErrNotOurs):
-			noteRecord(ctx, c.Pool, r.ws, recordDomain, r.host, r.ip, err)
-		case err != nil:
-			if c.Logf != nil {
-				c.Logf("moving the DNS record for %s: %v", r.host, err)
-			}
-		case what == "none":
-			// The record is gone from Cloudflare: nothing of Stackstead's to
-			// move, or to remove later.
-			_, _ = c.Pool.Exec(ctx, `delete from dns_records where host = $1 and kind = $2`, r.host, recordDomain)
-		default:
-			noteRecord(ctx, c.Pool, r.ws, recordDomain, r.host, r.ip, nil)
-			if c.Logf != nil && what != "unchanged" {
-				c.Logf("pointed the DNS record for %s at %s, its server's address now", r.host, r.ip)
-			}
+		if _, err := c.moveRecord(ctx, r.ws, recordDomain, r.host, r.from, r.ip); err != nil && !errors.Is(err, integrations.ErrNotOurs) && c.Logf != nil {
+			c.Logf("moving the DNS record for %s: %v", r.host, err)
 		}
 	}
+}
+
+// moveRecord moves one tracked record of kind from the address Stackstead
+// set (from) to ip, and keeps dns_records in line with what happened: moved
+// (tracked at ip), not Stackstead's any more (not-ours, never moved), or
+// gone from Cloudflare (forgotten). A Cloudflare error changes nothing here,
+// so the next run tries again. The caller holds syncMu. A zone no longer
+// connected says "none" and keeps the row.
+func (c *Certs) moveRecord(ctx context.Context, ws uuid.UUID, kind, host, from, ip string) (string, error) {
+	cf, zone, ok, err := integrations.CloudflareFor(ctx, c.Pool, c.Box, ws, host, c.CloudflareURL)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "none", nil
+	}
+	// Only a record still at the address Stackstead set moves (#1140).
+	what, err := cf.MoveOwn(ctx, zone, host, from, ip)
+	switch {
+	case errors.Is(err, integrations.ErrNotOurs):
+		noteRecord(ctx, c.Pool, ws, kind, host, ip, err)
+		return "", err
+	case err != nil:
+		return "", err
+	case what == "none":
+		// The record is gone from Cloudflare: nothing of Stackstead's to
+		// move, or to remove later.
+		_, _ = c.Pool.Exec(ctx, `delete from dns_records where host = $1 and kind = $2`, host, kind)
+	default:
+		noteRecord(ctx, c.Pool, ws, kind, host, ip, nil)
+		if c.Logf != nil && what != "unchanged" {
+			c.Logf("pointed the DNS record for %s at %s, its server's address now", host, ip)
+		}
+	}
+	return what, nil
+}
+
+// MoveRecord points host's record at ip for the importer's switch (#577),
+// under the same lock as every other DNS record change, so a removal and a
+// move never both act on it (#1140). Only a record Stackstead made and still
+// tracks as its own moves, and only from the address Stackstead set: "none"
+// when it tracks no such record (the owner points the name themself), and
+// integrations.ErrNotOurs when the owner pointed it elsewhere by hand. The
+// moved record stays tracked, so removing its domain later removes it.
+func (c *Certs) MoveRecord(ctx context.Context, ws uuid.UUID, host, ip string) (string, error) {
+	c.syncMu.Lock()
+	defer c.syncMu.Unlock()
+	var kind, from string
+	err := c.Pool.QueryRow(ctx, `select kind, coalesce(ip, '') from dns_records where host = $1 and workspace_id = $2 and state = 'ours'`,
+		host, ws).Scan(&kind, &from)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && from == "" {
+		return "none", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return c.moveRecord(ctx, ws, kind, host, from, ip)
 }
 
 // SyncRecords brings every DNS record Stackstead made up to date now: app

@@ -179,7 +179,16 @@ func ZoneFor(zones []Zone, host string) (Zone, bool) {
 // from before an IPv6 move) is removed. It says what it did: created,
 // updated or unchanged.
 func (c Cloudflare) Ensure(ctx context.Context, z Zone, host, ip string, proxied bool) (string, error) {
-	return c.ensure(ctx, z, host, ip, proxied, true)
+	return c.ensure(ctx, z, host, "", ip, proxied)
+}
+
+// EnsureFrom is Ensure for a record Stackstead already keeps track of at
+// from, the address it set (#1140): one of its own records moves only while
+// it still points at from, or already at ip. One the owner pointed elsewhere
+// by hand is theirs now (ErrNotOurs, #559), and is never moved back. With no
+// record at all, one is made, as Ensure does.
+func (c Cloudflare) EnsureFrom(ctx context.Context, z Zone, host, from, ip string) (string, error) {
+	return c.ensure(ctx, z, host, from, ip, false)
 }
 
 // RemoveOwn deletes host's A or AAAA record if Stackstead made it and it
@@ -277,14 +286,9 @@ func (c Cloudflare) MoveOwn(ctx context.Context, z Zone, host, from, to string) 
 	return what, nil
 }
 
-// UpdateOwn moves a record Stackstead made to ip, and never makes one: "none"
-// when there is no record of Stackstead's at host (the importer's watcher,
-// #577).
-func (c Cloudflare) UpdateOwn(ctx context.Context, z Zone, host, ip string) (string, error) {
-	return c.ensure(ctx, z, host, ip, false, false)
-}
-
-func (c Cloudflare) ensure(ctx context.Context, z Zone, host, ip string, proxied, create bool) (string, error) {
+// ensure is Ensure and EnsureFrom: from "" trusts any record of
+// Stackstead's, from set trusts only one still at from or already at ip.
+func (c Cloudflare) ensure(ctx context.Context, z Zone, host, from, ip string, proxied bool) (string, error) {
 	typ := "A"
 	if parsed := net.ParseIP(ip); parsed != nil && parsed.To4() == nil {
 		typ = "AAAA"
@@ -299,7 +303,7 @@ func (c Cloudflare) ensure(ctx context.Context, z Zone, host, ip string, proxied
 		if r.Type != "A" && r.Type != "AAAA" && r.Type != "CNAME" {
 			continue
 		}
-		if r.Comment != ManagedComment {
+		if r.Comment != ManagedComment || (from != "" && r.Content != from && r.Content != ip) {
 			return "", ErrNotOurs
 		}
 		if r.Type == typ || r.Type == "CNAME" {
@@ -310,8 +314,6 @@ func (c Cloudflare) ensure(ctx context.Context, z Zone, host, ip string, proxied
 	}
 	what := "unchanged"
 	switch {
-	case ours == nil && !create:
-		return "none", nil
 	case ours == nil:
 		if err := c.do(ctx, http.MethodPost, "/zones/"+z.ID+"/dns_records", Record{Type: typ, Name: host, Content: ip, TTL: 1, Proxied: proxied, Comment: ManagedComment}, nil); err != nil {
 			return "", err

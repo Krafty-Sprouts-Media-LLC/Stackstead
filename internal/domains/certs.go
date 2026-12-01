@@ -245,7 +245,11 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 		if err != nil || !ok {
 			continue
 		}
-		_, err = cf.Ensure(ctx, zone, host, r.ip, false)
+		// A record Stackstead tracks moves only from the address it set
+		// (#1140): one the owner pointed elsewhere by hand stays theirs.
+		var from string
+		_ = c.Pool.QueryRow(ctx, `select coalesce(ip, '') from dns_records where host = $1 and kind = $2`, host, recordApp).Scan(&from)
+		_, err = cf.EnsureFrom(ctx, zone, host, from, r.ip)
 		if err != nil && c.Logf != nil {
 			c.Logf("DNS record for %s: %v", host, err)
 		}
