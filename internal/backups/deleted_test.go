@@ -770,3 +770,44 @@ func TestRetentionForgottenPointLeavesTheDeletedApp(t *testing.T) {
 		t.Fatalf("after retention removed %s: %d rows left, app = %+v (was %d points)", gone, left, after, before.Points)
 	}
 }
+
+// #1170: a point kept for good whose recorded name is out of date (restic
+// renamed it and the name was never read back) is still removed with the
+// app: the removal forgets everything with the parts' tags, and a name
+// restic no longer knows counts as gone, so the app does not stay
+// "removing".
+func TestDeleteNowWithAStalePinnedNameFinishes(t *testing.T) {
+	x := newDeletedWorld(t)
+	ctx := context.Background()
+	stale := x.points["notes/volumes"]
+	if _, err := x.pool.Exec(ctx, `update backup_runs set kept = true where snapshot_id = $1`, stale); err != nil {
+		t.Fatal(err)
+	}
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupForget && slices.Contains(j.Backup.ForgetIDs, stale) {
+			return proto.JobResult{ID: j.ID, Message: `Fatal: no matching ID found for prefix "` + stale + `"`}, true
+		}
+		return proto.JobResult{}, false
+	}
+	x.deleteShop(t, true)
+	x.tick(t, x.now.Add(time.Minute))
+	all := false
+	x.f.mu.Lock()
+	for _, j := range x.f.sent {
+		if j.Kind == proto.JobBackupForget && j.Backup != nil && j.Backup.All && sameSet(j.Backup.Tags, x.shopTags(t)) {
+			all = true
+		}
+	}
+	x.f.mu.Unlock()
+	if !all {
+		t.Fatal("the removal did not forget everything with Shop's part tags")
+	}
+	if d := x.deleted(t); d != nil {
+		t.Fatalf("still listed after a stale name: %+v", d)
+	}
+	var left int
+	_ = x.pool.QueryRow(ctx, `select count(*) from deleted_app_points where snapshot_id = $1`, stale).Scan(&left)
+	if left != 0 {
+		t.Fatalf("the stale pinned name is still recorded")
+	}
+}
