@@ -56,7 +56,13 @@ jobs:
               - *ci
               - "web/**"
               - "redesign/v7/**"
-            # The V7 match check (web/e2e/v7-match.mjs): the drawing (redesign/v7,
+            docs:
+              - *ci
+              - "docs/site/**"
+            install:
+              - *ci
+              - "internal/install/**"
+  # The V7 match check (web/e2e/v7-match.mjs): the drawing (redesign/v7,
   # served as files) beside the live dashboard on the dev seed, at 1536 and
   # 1920 wide, compared style by style. Its screenshots are kept with the run.
   v7-match:
@@ -101,12 +107,6 @@ jobs:
           path: web/e2e/out/
       - if: failure()
         run: tail -50 /tmp/dev.log
-  docs:
-              - *ci
-              - "docs/site/**"
-            install:
-              - *ci
-              - "internal/install/**"
   web-check:
     needs: changes
     if: needs.changes.outputs.web == 'true'
