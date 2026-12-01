@@ -976,7 +976,13 @@ func (s *Scheduler) lateOfDeleted(ctx context.Context, r Run, snap string, bytes
 			}
 		}
 		if err != nil {
-			s.d.logf("backups: the restore point %s made after its part %s was deleted was not removed: %v", snap, r.ServiceID, err)
+			// Tried again with the storage's next prune, made due now.
+			s.d.logf("backups: the restore point %s made after its part %s was deleted was not removed yet: %v", snap, r.ServiceID, err)
+			if _, err := s.d.Pool.Exec(ctx, `insert into late_forgets (storage_id, workspace_id, snapshot_id) values ($1, $2, $3)
+				on conflict do nothing`, r.StorageID, r.WorkspaceID, snap); err != nil {
+				s.d.logf("backups: could not remember the restore point %s to remove: %v", snap, err)
+			}
+			_, _ = s.d.Pool.Exec(ctx, `update backup_storages set pruned_at = null where workspace_id = $1 and id = $2`, r.WorkspaceID, r.StorageID)
 		}
 		return
 	}

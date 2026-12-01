@@ -295,6 +295,55 @@ func TestAddressesAPI_MainAddress(t *testing.T) {
 	_ = a
 }
 
+// #1181: an address says which password it asks for, the app says whether
+// it has one, and admins turn "No password on this address" on and off.
+func TestAddressesAPI_NoPasswordSwitch(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	srv := e.addServer(t, ws, "main-01", nil)
+	base := "/api/v1/workspaces/" + ws
+	_, p := e.do(owner, "POST", base+"/projects", map[string]any{"name": "Shop"})
+	_, env := e.do(owner, "POST", base+"/projects/"+p["id"].(string)+"/environments", map[string]any{"name": "production", "serverId": srv})
+	_, svc := e.do(owner, "POST", base+"/environments/"+env["id"].(string)+"/services", map[string]any{"name": "web", "image": "nginx", "settings": map[string]any{"port": 80}})
+	sid := svc["id"].(string)
+	e.do(owner, "POST", base+"/services/"+sid+"/domains", map[string]any{"host": "shop.invalid",
+		"basicAuth": map[string]any{"username": "team", "password": "a long password!"}})
+	_, open := e.do(owner, "POST", base+"/services/"+sid+"/domains", map[string]any{"host": "open.invalid", "role": "serves"})
+	type address struct {
+		Host, Password string
+		NoPassword     bool
+	}
+	list := func() (map[string]address, bool) {
+		var out struct {
+			Addresses      []address
+			AppHasPassword bool
+		}
+		if err := json.Unmarshal([]byte(e.raw(owner, base+"/services/"+sid+"/addresses")), &out); err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]address{}
+		for _, x := range out.Addresses {
+			m[x.Host] = x
+		}
+		return m, out.AppHasPassword
+	}
+	got, has := list()
+	if !has || got["shop.invalid"].Password != "own" || got["open.invalid"].Password != "app" || got["open.invalid"].NoPassword {
+		t.Fatalf("addresses = %+v, app has a password = %v", got, has)
+	}
+	url := base + "/domains/" + open["id"].(string) + "/no-password"
+	dev, _ := e.join(owner, ws, "dev@example.com", "developer")
+	if code, _ := e.do(dev, "PUT", url, map[string]any{"on": true}); code != 403 {
+		t.Fatalf("developer = %d, want 403", code)
+	}
+	if code, out := e.do(owner, "PUT", url, map[string]any{"on": true}); code != 200 {
+		t.Fatalf("switch on = %d %v", code, out)
+	}
+	if got, _ = list(); got["open.invalid"].Password != "none" || !got["open.invalid"].NoPassword {
+		t.Fatalf("after the switch = %+v", got["open.invalid"])
+	}
+}
+
 func TestComposeAPI_PlanThenImport(t *testing.T) {
 	e := newServerEnv(t)
 	owner, ws := e.admin()

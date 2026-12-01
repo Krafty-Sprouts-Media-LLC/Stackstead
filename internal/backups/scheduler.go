@@ -676,6 +676,43 @@ func (s *Scheduler) storageJob(ctx context.Context, ws, storage uuid.UUID, b *pr
 	return proto.Job{ID: uuid.NewString(), Kind: proto.JobBackupForget, Timeout: backupTimeout, Backup: b}, server, nil
 }
 
+// forgetLate forgets, one by one, the late restore points of a storage
+// whose first forget failed (lateOfDeleted), and drops each it forgot. One
+// restic no longer has (its first forget went through but its answer was
+// lost) counts as gone, so it never holds up the others.
+func (s *Scheduler) forgetLate(ctx context.Context, ws, storage uuid.UUID) error {
+	rows, err := s.d.Pool.Query(ctx, `select snapshot_id from late_forgets where workspace_id = $1 and storage_id = $2 order by snapshot_id`, ws, storage)
+	if err != nil {
+		return err
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, name := range names {
+		// Names go to restic as arguments: only what restic itself names.
+		if snapshotName.MatchString(name) {
+			j, server, err := s.storageJob(ctx, ws, storage, &proto.BackupJob{ForgetIDs: []string{name}})
+			if err != nil {
+				return err // no server can do it now: all wait
+			}
+			res, err := s.d.Jobs.RunJob(ctx, server, j, nil)
+			if err == nil && !res.OK && !strings.Contains(strings.ToLower(res.Message), "no matching id") {
+				err = errors.New(res.Message)
+			}
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", name, err))
+				continue
+			}
+		}
+		if _, err := s.d.Pool.Exec(ctx, `delete from late_forgets where workspace_id = $1 and storage_id = $2 and snapshot_id = $3`, ws, storage, name); err != nil {
+			return err
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // prune frees the space of forgotten points, once a week per storage.
 func (s *Scheduler) prune(ctx context.Context, now time.Time) error {
 	rows, err := s.d.Pool.Query(ctx, `select workspace_id, id from backup_storages where workspace_id is not null
@@ -700,6 +737,11 @@ func (s *Scheduler) prune(ctx context.Context, now time.Time) error {
 		j, server, err := s.storageJob(ctx, d.ws, d.storage, &proto.BackupJob{Prune: true, Verify: fmt.Sprintf("%d/52", (week-1)%52+1)})
 		if err != nil {
 			continue
+		}
+		// Late restore points whose forget failed go first, so this prune
+		// frees their space too (#1181 review).
+		if err := s.forgetLate(ctx, d.ws, d.storage); err != nil {
+			s.d.logf("backups: late restore points in storage %s are not removed yet: %v", d.storage, err)
 		}
 		// Marked first, so the next tick does not start it again.
 		if _, err := s.d.Pool.Exec(ctx, `update backup_storages set pruned_at = $2 where id = $1`, d.storage, now); err != nil {

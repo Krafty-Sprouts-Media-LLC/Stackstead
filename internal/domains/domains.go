@@ -44,8 +44,11 @@ type Domain struct {
 	MaxBodyBytes int64            `json:"maxBodyBytes,omitempty"`
 	Cert         *proto.CertState `json:"cert,omitempty"`
 	// Role is main, redirect or serves (#1089, #1161).
-	Role     string `json:"role"`
-	authHash string
+	Role string `json:"role"`
+	// NoPassword is the switch "No password on this address" (#1181): this
+	// address shows the app without the app's password, on purpose.
+	NoPassword bool `json:"noPassword"`
+	authHash   string
 }
 
 // An address's role: the app's main address, one that sends visitors to the
@@ -66,14 +69,14 @@ func validRole(role string) bool {
 // OfService lists a service's own domains, oldest first.
 func OfService(ctx context.Context, q db.Querier, serviceID uuid.UUID) ([]Domain, error) {
 	rows, err := q.Query(ctx, `select id, service_id, host, force_https, www_redirect, coalesce(basic_auth_user, ''), coalesce(basic_auth_hash, ''),
-		coalesce(path_prefix, ''), max_body_bytes, cert, role from domains where service_id = $1 order by created_at, id`, serviceID)
+		coalesce(path_prefix, ''), max_body_bytes, cert, role, no_password from domains where service_id = $1 order by created_at, id`, serviceID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Domain, error) {
 		var d Domain
 		var cert []byte
-		err := r.Scan(&d.ID, &d.ServiceID, &d.Host, &d.ForceHTTPS, &d.WWWRedirect, &d.BasicAuth, &d.authHash, &d.PathPrefix, &d.MaxBodyBytes, &cert, &d.Role)
+		err := r.Scan(&d.ID, &d.ServiceID, &d.Host, &d.ForceHTTPS, &d.WWWRedirect, &d.BasicAuth, &d.authHash, &d.PathPrefix, &d.MaxBodyBytes, &cert, &d.Role, &d.NoPassword)
 		if err == nil && cert != nil {
 			var c proto.CertState
 			if json.Unmarshal(cert, &c) == nil {
@@ -562,6 +565,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 	})
 
 	registerMainAddress(reg, push)
+	registerNoPassword(reg, push)
 
 	// An address's upload limit (#726): how big a request's body may be.
 	// It applies at once, like any domain change; it is not staged.
