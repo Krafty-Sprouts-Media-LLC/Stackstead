@@ -1002,3 +1002,45 @@ func TestRetentionFailureSaysResticsMessage(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 }
+
+// #1170: a forget of everything with a part's tags (a deleted app's
+// removal) takes the points kept for good and the undo points too, by the
+// names restic gives now, so an out-of-date name recorded by the control
+// server cannot leave one behind.
+func TestForgetAllTakesPinnedPointsByTheirCurrentNames(t *testing.T) {
+	h := newHelperWorld(t)
+	kept, undo := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		if args[0] == "snapshots" {
+			return `[{"id":"` + kept + `","tags":["service:svc1","keep"]},{"id":"` + undo + `","tags":["service:svc2","undo"]},{"id":"--bad"}]`, nil
+		}
+		return "", nil
+	}
+	res := h.job(proto.JobBackupForget, proto.BackupJob{Tags: []string{"service:svc1", "service:svc2"}, Keep: &proto.Retention{}, All: true})
+	if !res.OK {
+		t.Fatalf("forget failed: %s", res.Message)
+	}
+	list := strings.Join(h.f.find("snapshots")[0].o.Cmd, " ")
+	if !strings.Contains(list, "--tag service:svc1") || !strings.Contains(list, "--tag service:svc2") {
+		t.Fatalf("snapshots args = %q", list)
+	}
+	f := h.f.find("forget")
+	if len(f) != 1 {
+		t.Fatalf("forget calls = %d", len(f))
+	}
+	if got := strings.Join(f[0].o.Cmd, " "); !strings.HasSuffix(got, "-- "+kept+" "+undo) {
+		t.Fatalf("forget args = %q, want the two listed names", got)
+	}
+}
+
+// #1170: a forget of everything never runs without a part's tag: with no
+// tag it would remove every restore point in the storage.
+func TestForgetAllRefusesWithoutAPartTag(t *testing.T) {
+	h := newHelperWorld(t)
+	for _, tags := range [][]string{nil, {"platform"}, {"run:r1"}} {
+		res := h.job(proto.JobBackupForget, proto.BackupJob{Tags: tags, Keep: &proto.Retention{}, All: true})
+		if res.OK || len(h.f.find("snapshots"))+len(h.f.find("forget")) != 0 {
+			t.Fatalf("tags %v: a forget of everything ran: %+v", tags, res)
+		}
+	}
+}
