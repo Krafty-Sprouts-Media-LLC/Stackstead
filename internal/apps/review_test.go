@@ -366,3 +366,32 @@ func TestSelfReferencesKeepTheirValues(t *testing.T) {
 		t.Errorf("Unfilled = %v", r.Unfilled)
 	}
 }
+
+// #1197: a value pasted in Add an app that refers to a name Stackstead sets
+// is filled in at deploy, not sent to the app as text; one that refers to a
+// name nothing sets is kept as pasted.
+func TestPastedReferenceIsFilledIn(t *testing.T) {
+	w := newCWorld(t, repoOf(t, map[string]string{
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+		".env.example": "CALLBACK_URL=\nSIGNING_KEY=\n",
+	}))
+	ctx := context.Background()
+	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server,
+		Values: map[string]string{"CALLBACK_URL": "${PUBLIC_URL}/auth", "SIGNING_KEY": "k${NOT_A_NAME}k"}}); err != nil {
+		t.Fatal(err)
+	}
+	var part uuid.UUID
+	if err := w.pool.QueryRow(ctx, `select id from services limit 1`).Scan(&part); err != nil {
+		t.Fatal(err)
+	}
+	r, err := variables.Resolve(ctx, w.pool, w.box, w.ws, part, map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://shop.example"}}, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Env["CALLBACK_URL"]; got != "https://shop.example/auth" {
+		t.Errorf("CALLBACK_URL = %q, want it filled in", got)
+	}
+	if got := r.Env["SIGNING_KEY"]; got != "k${NOT_A_NAME}k" {
+		t.Errorf("SIGNING_KEY = %q, want it as pasted", got)
+	}
+}

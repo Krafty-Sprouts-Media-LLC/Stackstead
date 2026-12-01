@@ -75,7 +75,9 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				Secret        bool
 				AsFile        string
 				LimitedTo     []uuid.UUID
-				Expand        bool
+				// Expand, when sent, says whether references are filled in.
+				// The dashboard sends none: it is worked out (#1197).
+				Expand *bool
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -126,7 +128,10 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				}
 			}
 			slices.SortFunc(in.LimitedTo, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
-			meta := Meta{Secret: in.Secret, AsFile: in.AsFile, LimitedTo: slices.Compact(in.LimitedTo), Version: 1, Expand: in.Expand}
+			meta := Meta{Secret: in.Secret, AsFile: in.AsFile, LimitedTo: slices.Compact(in.LimitedTo), Version: 1}
+			if in.Expand != nil {
+				meta.Expand = *in.Expand
+			}
 
 			var id uuid.UUID
 			var nextRaw, liveRaw []byte
@@ -134,6 +139,11 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				c.WorkspaceID, env.ID, in.ServiceID, name).Scan(&id, &nextRaw, &liveRaw)
 			switch {
 			case errors.Is(err, pgx.ErrNoRows):
+				if in.Expand == nil {
+					if meta.Expand, err = worksOut(ctx, tx, c.WorkspaceID, env.ID, in.Value, in.Secret); err != nil {
+						return actions.Result{}, err
+					}
+				}
 				id = uuid.Must(uuid.NewV7())
 				sealed, err := box.Seal([]byte(in.Value), aad(id))
 				if err != nil {
@@ -147,10 +157,24 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			case err != nil:
 				return actions.Result{}, err
 			default:
+				kept := false
 				for _, raw := range [][]byte{nextRaw, liveRaw} {
 					var m Meta
 					if raw != nil && json.Unmarshal(raw, &m) == nil && m.Version >= meta.Version {
 						meta.Version = m.Version + 1
+					}
+					// An edit that says nothing about filling in keeps it: a
+					// value Add an app or an import saved as a reference stays
+					// one (#1197).
+					if raw != nil && json.Unmarshal(raw, &m) == nil && m.Expand {
+						kept = true
+					}
+				}
+				if in.Expand == nil {
+					if meta.Expand = kept; !kept {
+						if meta.Expand, err = worksOut(ctx, tx, c.WorkspaceID, env.ID, in.Value, in.Secret); err != nil {
+							return actions.Result{}, err
+						}
 					}
 				}
 				sealed, err := box.Seal([]byte(in.Value), aad(id))
@@ -168,7 +192,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				kind = "secret"
 			}
 			return actions.Result{
-				Output: map[string]any{"id": id, "version": meta.Version},
+				Output: map[string]any{"id": id, "version": meta.Version, "expand": meta.Expand},
 				Activity: activity.Entry{Summary: "Set " + kind + " " + name + " for " + where(ctx, tx, c.WorkspaceID, in.ServiceID, env.Name) + ". It takes effect with the next deploy.",
 					TargetKind: "variable", TargetID: id.String()},
 			}, nil
@@ -269,4 +293,59 @@ func guardDatabase(ctx context.Context, tx pgx.Tx, c actions.Call, serviceID *uu
 		return actions.Invalid(name + " is the database's own, set by Stackstead. Change its password or settings on the database's page, so the database and the apps that use it change together.")
 	}
 	return nil
+}
+
+// worksOut says whether a value typed with no word on filling in (as the
+// dashboard sends it) is filled in at deploy (#1197): see Fills. The names
+// known are the environment's variables and the ones Stackstead sets. A
+// secret is never altered.
+func worksOut(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, value string, secret bool) (bool, error) {
+	if secret || !strings.Contains(value, "${") {
+		return false, nil
+	}
+	rows, err := tx.Query(ctx, `select distinct name from variables where workspace_id = $1 and environment_id = $2`, wsID, envID)
+	if err != nil {
+		return false, err
+	}
+	have, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return false, err
+	}
+	return Fills(value, func(n string) bool { return slices.Contains(have, n) || StacksteadSets(n) }), nil
+}
+
+// Fills says whether a value a person typed is a reference to fill in at
+// deploy: it refers to names, and known says each of them is set (so a
+// typed ${STACKSTEAD_URL_WEB} reaches the app as the address). A script's
+// ${HOME}, or any name nothing sets, keeps the value as typed. A value whose
+// only ${ is $${ is filled in too, so $${NAME} reaches the app as ${NAME}.
+func Fills(value string, known func(string) bool) bool {
+	required, optional := References(value)
+	names := append(required, optional...)
+	if len(names) == 0 {
+		return strings.Contains(value, "$${")
+	}
+	for _, n := range names {
+		if !known(n) {
+			return false
+		}
+	}
+	return true
+}
+
+// stacksteadNames are the names Stackstead fills in for a part: its address,
+// its port, a linked database's address, and a mail service's settings.
+var stacksteadNames = map[string]bool{
+	"PUBLIC_URL": true, "PORT": true, "DATABASE_URL": true, "REDIS_URL": true,
+	"MAIL_MAILER": true, "MAIL_HOST": true, "MAIL_PORT": true, "MAIL_USERNAME": true, "MAIL_PASSWORD": true,
+	"MAIL_ENCRYPTION": true, "MAIL_SCHEME": true, "MAIL_FROM_ADDRESS": true, "MAIL_FROM_NAME": true,
+	"SMTP_HOST": true, "SMTP_PORT": true, "SMTP_USER": true, "SMTP_PASS": true, "SMTP_FROM": true,
+}
+
+// StacksteadSets reports whether Stackstead may fill in a name for a part:
+// the names above, a second linked database's DATABASE_URL_<NAME> or
+// REDIS_URL_<NAME>, and its own STACKSTEAD_ names.
+func StacksteadSets(name string) bool {
+	return stacksteadNames[name] || strings.HasPrefix(name, "STACKSTEAD_") ||
+		strings.HasPrefix(name, "DATABASE_URL_") || strings.HasPrefix(name, "REDIS_URL_")
 }

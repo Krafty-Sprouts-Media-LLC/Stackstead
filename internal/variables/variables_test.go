@@ -18,6 +18,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -636,5 +637,61 @@ func TestList_FlagsWeakSecrets(t *testing.T) {
 	}
 	if variables.MaskValues([]string{"abc"}, "key abc") != "key abc" {
 		t.Fatal("a secret under 4 characters is masked; the warning would be wrong")
+	}
+}
+
+// #1197: a reference typed or edited in the dashboard, which sends no
+// "expand", is filled in at deploy when every name it refers to is one the
+// environment has or Stackstead sets. Anything else, and every secret, is
+// kept as typed. Editing never drops the filling in.
+func TestSet_WorksOutReferencesTheDashboardTypes(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "DB_HOST", "value": "db"})
+	f.set(t, map[string]any{"name": "APP_URL", "value": "${STACKSTEAD_URL_WEB}", "serviceId": f.worker})
+	f.set(t, map[string]any{"name": "CALLBACK", "value": "${PUBLIC_URL}/auth", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "DSN", "value": "pg://${DB_HOST}/app", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "SCRIPT", "value": "echo ${HOME}", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "MIXED", "value": "${PUBLIC_URL} ${HOME}", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "ESCAPED", "value": "$${PUBLIC_URL}", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "TOKEN", "value": "ab${DB_HOST}cd", "secret": true, "serviceId": f.web})
+	auto := map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://web.example"}, "STACKSTEAD_URL_WEB": {Value: "https://web.example"}}
+	r := f.resolve(t, f.web, variables.Next, auto)
+	for name, want := range map[string]string{"CALLBACK": "https://web.example/auth", "DSN": "pg://db/app", "SCRIPT": "echo ${HOME}",
+		"MIXED": "${PUBLIC_URL} ${HOME}", "ESCAPED": "${PUBLIC_URL}", "TOKEN": "ab${DB_HOST}cd"} {
+		if r.Env[name] != want {
+			t.Errorf("%s = %q, want %q", name, r.Env[name], want)
+		}
+	}
+	if got := f.resolve(t, f.worker, variables.Next, auto).Env["APP_URL"]; got != "https://web.example" {
+		t.Errorf("worker APP_URL = %q, want the web part's address", got)
+	}
+
+	// A value saved to be filled in (by Add an app, say) stays filled in when
+	// edited without "expand", even a secret.
+	if err := variables.Insert(context.Background(), f.pool, f.box, f.ws, f.env, &f.web, "REDIS", "${REDIS_URL}", variables.Meta{Version: 1, Expand: true, Secret: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.set(t, map[string]any{"name": "REDIS", "value": "${REDIS_URL}/1", "secret": true, "serviceId": f.web})
+	auto["REDIS_URL"] = variables.Automatic{Value: "redis://cache:6379", Secret: true}
+	if got := f.resolve(t, f.web, variables.Next, auto).Env["REDIS"]; got != "redis://cache:6379/1" {
+		t.Errorf("edited REDIS = %q, want it still filled in", got)
+	}
+}
+
+// The names a typed reference may point at include every mail name a mail
+// service fills, so the two lists never drift apart (#1197).
+func TestStacksteadSetsEveryMailName(t *testing.T) {
+	for _, n := range notify.AllMailNames() {
+		if !variables.StacksteadSets(n) {
+			t.Errorf("%s is filled by a mail service but not known as a name Stackstead sets", n)
+		}
+	}
+	for _, n := range []string{"PUBLIC_URL", "STACKSTEAD_URL_WEB", "DATABASE_URL", "DATABASE_URL_ANALYTICS", "REDIS_URL"} {
+		if !variables.StacksteadSets(n) {
+			t.Errorf("%s not known", n)
+		}
+	}
+	if variables.StacksteadSets("HOME") {
+		t.Error("HOME is not set by Stackstead")
 	}
 }

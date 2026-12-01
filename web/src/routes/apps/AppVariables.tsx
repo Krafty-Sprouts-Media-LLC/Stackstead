@@ -201,6 +201,16 @@ function Warn({ children }: { children: ReactNode }) {
 	)
 }
 
+/**
+ * The words for a value saved with a ${NAME} in it that the server keeps as
+ * typed, because it refers to a name nothing here sets (#1197); '' when it is
+ * filled in, or has no reference.
+ */
+export function keptAsText(name: string, value: string, r?: { expand?: boolean }): string {
+	if (r?.expand !== false || !/\$\{[A-Za-z_]/.test(value.replaceAll('$${', ''))) return ''
+	return `${name} is kept as typed, not filled in: it refers to a name nothing here sets.`
+}
+
 /** The name of a row, with its notes under it. */
 function Name({ name, notes }: { name: string; notes: ReactNode[] }) {
 	return (
@@ -365,13 +375,17 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 		}
 	}
 
+	/** Saves one variable. The server says whether its ${NAME} references are filled in at deploy (#1197). */
 	const setOne = (body: Record<string, unknown>) =>
-		api(`${wsPath(w.id)}/environments/${envId}/variables`, { method: 'POST', body })
+		api<{ expand?: boolean } | undefined>(`${wsPath(w.id)}/environments/${envId}/variables`, {
+			method: 'POST',
+			body,
+		})
 
 	/** Saves a new value for a variable already in the list: same name, same reach. */
 	const saveEdit = async (v: VarEntry, val: string) => {
 		try {
-			await setOne({
+			const r = await setOne({
 				name: v.name,
 				value: val,
 				secret: v.secret,
@@ -381,7 +395,8 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 			})
 			setEditing(null)
 			await refresh()
-			toast('Saved. It takes effect with the next deploy.')
+			const text = keptAsText(v.name, val, r)
+			toast(`Saved. It takes effect with the next deploy.${text ? ` ${text}` : ''}`)
 		} catch (e) {
 			toast(e instanceof Error ? e.message : 'The variable was not saved. Try again.')
 		}
@@ -429,6 +444,7 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 		const here = (v: VarEntry) =>
 			applyTo === EVERY_PART ? scopeOf(v) === 'all' : v.serviceId === applyTo && scopeOf(v) === 'part'
 		const added: string[] = []
+		const typed: string[] = []
 		const skipped: string[] = []
 		const failed: string[] = []
 		for (const l of lines) {
@@ -439,13 +455,15 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 				continue
 			}
 			try {
-				await setOne({
+				const r = await setOne({
 					name: l.name,
 					value: l.value,
 					secret: looksSecret(l.name, l.value),
 					...(applyTo !== EVERY_PART ? { serviceId: applyTo } : {}),
 				})
 				added.push(l.name)
+				const text = keptAsText(l.name, l.value, r)
+				if (text) typed.push(text)
 			} catch (err) {
 				failed.push(`${l.name}: ${err instanceof Error ? err.message : 'not saved'}`)
 			}
@@ -461,6 +479,7 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 			)
 		}
 		const left = [
+			...typed,
 			...(skipped.length ? [`Already there, left as they are: ${skipped.join(', ')}.`] : []),
 			...(read.bad.length ? [`Not a variable name, skipped: ${read.bad.join(', ')}.`] : []),
 		]
@@ -495,6 +514,7 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 		setBusy(true)
 		setError('')
 		const failed: string[] = []
+		const typed: string[] = []
 		let n = 0
 		for (const l of changes) {
 			const had = mine.find((v) => v.name === l.name)
@@ -502,7 +522,7 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 			// shared one, which other parts read, stays.
 			const own = view !== EVERY_PART && (!had || scopeOf(had) !== 'part')
 			try {
-				await setOne({
+				const r = await setOne({
 					name: l.name,
 					value: l.value,
 					secret: had ? had.secret : looksSecret(l.name, l.value),
@@ -511,6 +531,8 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 					...(!own && had && scopeOf(had) === 'parts' ? { limitedTo: had.limitedTo ?? [] } : {}),
 				})
 				n++
+				const text = keptAsText(l.name, l.value, r)
+				if (text) typed.push(text)
 			} catch (err) {
 				failed.push(`${l.name}: ${err instanceof Error ? err.message : 'not saved'}`)
 			}
@@ -518,6 +540,7 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 		await refresh()
 		setBusy(false)
 		const extra = [
+			...typed,
 			...(left.length
 				? [`${left.join(', ')} ${left.length === 1 ? 'is a secret' : 'are secrets'}: change in the list.`]
 				: []),

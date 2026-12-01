@@ -422,3 +422,48 @@ describe('Edit as .env', () => {
 		})
 	})
 })
+
+// #1197: a reference is filled in at deploy when the server says so; one that
+// refers to a name nothing here sets is kept as typed, and the screen says it.
+describe('References', () => {
+	it('says plainly when a value with ${NAME} is kept as typed', async () => {
+		api('developer', {
+			[`POST ${W}/environments/e1/variables`]: { body: { id: 'v9', version: 1, expand: false } },
+		})
+		await open()
+		await userEvent.type(screen.getByRole('textbox', { name: 'Value' }), '${{NOPE}/x')
+		await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'CALLBACK{Enter}')
+		expect(
+			await screen.findByText(
+				'CALLBACK is kept as typed, not filled in: it refers to a name nothing here sets.',
+			),
+		).toBeInTheDocument()
+	})
+
+	it('says nothing more when the server fills it in', async () => {
+		api('developer', {
+			[`POST ${W}/environments/e1/variables`]: { body: { id: 'v9', version: 1, expand: true } },
+		})
+		await open()
+		await userEvent.type(screen.getByRole('textbox', { name: 'Value' }), '${{PUBLIC_URL}/x')
+		await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'CALLBACK{Enter}')
+		await waitFor(() => expect(toast).toHaveBeenCalledWith('CALLBACK added. It waits for the next deploy.'))
+		expect(screen.queryByText(/kept as typed/)).not.toBeInTheDocument()
+	})
+
+	it('a changed value says it too', async () => {
+		api('developer', {
+			[`POST ${W}/environments/e1/variables`]: { body: { id: 'v1', version: 2, expand: false } },
+		})
+		await open()
+		await userEvent.click(screen.getAllByRole('button', { name: 'Change LOG_LEVEL' })[0])
+		const field = screen.getByRole('textbox', { name: 'New value for LOG_LEVEL' })
+		await userEvent.clear(field)
+		await userEvent.type(field, '${{LEVEL}{Enter}')
+		await waitFor(() =>
+			expect(toast).toHaveBeenCalledWith(
+				'Saved. It takes effect with the next deploy. LOG_LEVEL is kept as typed, not filled in: it refers to a name nothing here sets.',
+			),
+		)
+	})
+})
