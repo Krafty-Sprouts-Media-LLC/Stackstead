@@ -133,4 +133,3 @@ func TestNoPasswordSwitchClearedWhenThePasswordGoes(t *testing.T) {
 		t.Fatalf("open.example.com lost its switch while the app still has a password: %+v", r)
 	}
 }
-
