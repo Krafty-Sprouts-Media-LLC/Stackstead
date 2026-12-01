@@ -530,7 +530,7 @@ export function HomePage() {
 									key={`empty-${s.id}`}
 									className="flex flex-wrap items-center gap-2.5 rounded-note bg-side px-3.5 py-2.5 text-ui"
 								>
-									<ServerIcon className="size-4 flex-none text-ink-3" aria-hidden="true" />
+									<ServerIcon className="size-3.75 flex-none text-ink-3" aria-hidden="true" />
 									<p className="min-w-0 flex-1 basis-90">
 										<b className="font-semibold">
 											{s.name} joined {ago(s.createdAt)} and has nothing on it

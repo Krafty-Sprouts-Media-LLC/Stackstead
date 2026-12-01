@@ -185,7 +185,7 @@ describe('control server', () => {
 			'Helper',
 			'Answers in',
 			'Apps',
-			'Open',
+			'',
 		])
 		expect(await within(talks).findByText('42 ms')).toBeInTheDocument()
 		expect(screen.queryByRole('link', { name: 'Terminal' })).not.toBeInTheDocument()

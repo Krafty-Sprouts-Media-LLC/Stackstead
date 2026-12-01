@@ -20,12 +20,18 @@ import { atLeast, useCurrentWorkspace } from '@/workspace'
 /** A server's tabs. */
 export type ServerTab = 'overview' | 'terminal' | 'settings'
 
-/** The word beside a server's name: Healthy, Running with a full disk, or its connection state. */
-export function serverState(s: Server): { tone: DotTone; word: string } {
+/**
+ * The word beside a server's name: Healthy, a full disk, or its connection state. In its own header
+ * the drawing says "Running, disk 81% full" and "Running, but visitors cannot reach it"; in a row of
+ * a list it says "Disk 81% full" and "Visitors cannot reach it".
+ */
+export function serverState(s: Server, where: 'head' | 'row' = 'row'): { tone: DotTone; word: string } {
+	const head = where === 'head'
 	if (s.status === 'online' && unreachable(s as Server & Software))
-		return { tone: 'warn', word: 'Running, but visitors cannot reach it' }
+		return { tone: 'warn', word: head ? 'Running, but visitors cannot reach it' : 'Visitors cannot reach it' }
 	const u = usage(s)
-	if (u && u.disk >= 80) return { tone: 'warn', word: `Disk ${u.disk}% full` }
+	if (u && u.disk >= 80)
+		return { tone: 'warn', word: head ? `Running, disk ${u.disk}% full` : `Disk ${u.disk}% full` }
 	const [tone, word] = CONN[s.status]
 	return s.status === 'online' ? { tone, word: 'Healthy' } : { tone, word }
 }
@@ -34,7 +40,7 @@ export function serverState(s: Server): { tone: DotTone; word: string } {
 export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; onInstall: () => void }) {
 	const w = useCurrentWorkspace()
 	const assistant = useOptionalAssistant()
-	const st = serverState(s)
+	const st = serverState(s, 'head')
 	const ov = useQuery(overviewQuery(w.id, '1h'))
 	const apps = ov.data?.servers.find((x) => x.id === s.id)?.apps.length
 	const sw = s as Server & Software
@@ -80,8 +86,8 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 					</span>
 					<div className="min-w-0">
 						<h1 className="flex min-w-0 flex-wrap items-center gap-3 text-title font-semibold tracking-tight break-all max-md:text-title-s">
-							{s.name}
-							<StateWord tone={st.tone} className="text-more tracking-normal">
+							{s.name}{' '}
+							<StateWord tone={st.tone} className="text-more">
 								{st.word}
 							</StateWord>
 						</h1>

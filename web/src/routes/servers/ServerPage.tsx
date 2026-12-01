@@ -269,7 +269,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 						action={
 							atLeast(w.role, 'admin') && (
 								<Go href={`/${w.id}/new/app`} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-									<PlusIcon className="size-3.5" aria-hidden="true" />
+									<PlusIcon aria-hidden="true" />
 									Add an app here
 								</Go>
 							)

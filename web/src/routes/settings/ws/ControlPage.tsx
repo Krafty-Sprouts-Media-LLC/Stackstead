@@ -98,8 +98,8 @@ export function ControlPage({ tab, sec }: { tab: ControlTab; sec?: ControlSectio
 					<StacksteadTile className="size-11.5 rounded-tile" iconClassName="size-4.5" />
 					<div className="min-w-0">
 						<h1 className="flex min-w-0 flex-wrap items-center gap-3 text-title font-semibold tracking-tight max-md:text-title-s">
-							{info.data?.name ?? 'The control server'}
-							<StateWord tone={updating ? 'run' : 'ok'} className="text-more tracking-normal">
+							{info.data?.name ?? 'The control server'}{' '}
+							<StateWord tone={updating ? 'run' : 'ok'} className="text-more">
 								{updating ? 'Updating' : 'Healthy'}
 							</StateWord>
 						</h1>

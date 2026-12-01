@@ -126,6 +126,9 @@ jobs:
       - name: The control server
         run: node visual/compare.mjs control7 --v7 --strict
         working-directory: web
+      - name: The control server, updating
+        run: node visual/compare.mjs control7updating --v7 --strict
+        working-directory: web
       - name: Servers
         run: node visual/compare.mjs servers7 --v7 --strict
         working-directory: web
