@@ -7,6 +7,7 @@
 // deployed shows its own line. A deploy the bar follows keeps it shown, on
 // that app's pages, until it has said how that deploy ended.
 import { useQueries, useQuery } from '@tanstack/react-query'
+import { useRouterState } from '@tanstack/react-router'
 import { projectsQuery, stagedQuery } from '@/api/apps'
 import { mine, neverDeployed, useFollowing } from '@/routes/apps/changes'
 import { StagedBar } from '@/routes/apps/part/StagedBar'
@@ -18,6 +19,8 @@ export function ChangesBar({ ws, path }: { ws: string; path: string }) {
 	const w = useWorkspace()
 	const can = !!w && atLeast(w.role, 'developer')
 	const [, , area, id] = path.split('/')
+	// The environment the page shows (?env=), so Deploy never takes another copy's changes.
+	const envName = useRouterState({ select: (s) => new URLSearchParams(s.location.searchStr).get('env') })
 	// A deployment's own page belongs to the app whose parts it deployed.
 	const deploymentId = area === 'deployments' && id ? id : ''
 	// The same read the deployment's page makes, so it costs nothing more.
@@ -44,5 +47,13 @@ export function ChangesBar({ ws, path }: { ws: string; path: string }) {
 		return mine(rows).length > 0
 	})
 	if (waiting.length === 0) return null
+	// The copy the page shows wins: a deployment's own, or ?env=, else the first with changes.
+	const shownId =
+		deployedIn ??
+		open.environments.find((e) => !!envName && e.name.toLowerCase() === envName.toLowerCase())?.id
+	if (shownId && open.environments.length > 1) {
+		const shown = waiting.find(({ env }) => env.id === shownId)
+		return shown ? <StagedBar envId={shown.env.id} /> : null
+	}
 	return <StagedBar envId={waiting[0].env.id} />
 }

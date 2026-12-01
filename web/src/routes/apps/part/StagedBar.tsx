@@ -158,14 +158,19 @@ export function StagedBar({ envId }: { envId: string }) {
 	useEffect(() => {
 		if (newer) endFollow(envId)
 	}, [newer, envId])
-	// A failure the bar kept goes once a later deploy of the same app goes
-	// live: it no longer says how the app is (#1190).
-	const followed = entry?.createdAt ?? ''
+	// A failure the bar kept goes once a later deploy of the same app, taking
+	// the parts that failed, goes live: it no longer says how the app is (#1190).
+	const followed = entry ? Date.parse(entry.createdAt) : Number.NaN
+	const failedIds = (entry?.parts ?? []).filter((p) => p.state === 'failed').map((p) => p.serviceId)
 	const later =
 		!!follow?.ended &&
-		!!followed &&
+		!Number.isNaN(followed) &&
 		(entries.data ?? []).some(
-			(e) => e.state === 'succeeded' && e.id !== follow.deployId && e.createdAt > followed,
+			(e) =>
+				e.state === 'succeeded' &&
+				e.id !== follow.deployId &&
+				Date.parse(e.createdAt) > followed &&
+				failedIds.every((id) => e.parts.some((p) => p.serviceId === id)),
 		)
 	useEffect(() => {
 		if (later && follow) endFollow(envId, follow.deployId)

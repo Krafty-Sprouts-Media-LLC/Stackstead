@@ -272,6 +272,25 @@ describe('only on its own app', () => {
 		await none('/w1/settings')
 	})
 
+	it("on a copy the page shows, only that copy's changes, so Deploy never takes another", async () => {
+		const two = projectsWith()
+		two[0].environments.push({
+			id: 'e3',
+			name: 'staging',
+			serverId: 'sv1',
+			serverName: 'edge-01',
+			services: [part('s3', 'web')],
+		})
+		api('developer', {
+			[`GET ${W}/projects`]: { body: { projects: two } },
+			[`GET ${W}/environments/e3/staged`]: { body: { changes: [] } },
+		})
+		await none('/w1/apps/p1?env=staging')
+		cleanup()
+		renderAt('/w1/apps/p1?env=production')
+		expect(within(await bar()).getByText('2 changes waiting')).toBeInTheDocument()
+	})
+
 	it("on the app's own pages and its own deployment", async () => {
 		setup()
 		renderAt('/w1/apps/p1')
