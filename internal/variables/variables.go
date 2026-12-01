@@ -90,7 +90,11 @@ type Resolved struct {
 	// app has no one address. An app part's deploy is held on them rather
 	// than start with an empty address (#1196).
 	NoAddress []string
-	secrets   []string // secret values, for Mask
+	// NoAppAddress are those of NoAddress that refer to PUBLIC_URL: a part
+	// with no address of its own and no app to take one from. A deploy is
+	// held on them, shared or not, so a link is never sent nowhere (#1216).
+	NoAppAddress []string
+	secrets      []string // secret values, for Mask
 }
 
 // IsAddress says whether name is an address Stackstead sets for a part:
@@ -246,7 +250,7 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		}
 		return value, secret, unfilled, bare
 	}
-	var unfilled, noAddress []string
+	var unfilled, noAddress, noAppAddress []string
 	for n, v := range final {
 		if !v.meta.Expand {
 			continue
@@ -254,6 +258,9 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		required, _ := References(v.value)
 		if slices.ContainsFunc(required, func(r string) bool { return r != n && IsAddress(r) && base[r] == "" }) {
 			noAddress = append(noAddress, n)
+			if n != "PUBLIC_URL" && slices.Contains(required, "PUBLIC_URL") && base["PUBLIC_URL"] == "" {
+				noAppAddress = append(noAppAddress, n)
+			}
 		}
 		value, secret, hard, bare := fill(n, v, below[n])
 		if len(value) > MaxValue {
@@ -267,11 +274,12 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 	}
 	slices.Sort(unfilled)
 	slices.Sort(noAddress)
+	slices.Sort(noAppAddress)
 	own, err := ownNames(ctx, q, wsID, envID)
 	if err != nil {
 		return Resolved{}, err
 	}
-	r := Resolved{Env: map[string]string{}, Sources: map[string]Source{}, Secret: map[string]bool{}, Unfilled: unfilled, NoAddress: noAddress}
+	r := Resolved{Env: map[string]string{}, Sources: map[string]Source{}, Secret: map[string]bool{}, Unfilled: unfilled, NoAddress: noAddress, NoAppAddress: noAppAddress}
 	names := make([]string, 0, len(final))
 	for n := range final {
 		names = append(names, n)

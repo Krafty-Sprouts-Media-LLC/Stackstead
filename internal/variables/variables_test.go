@@ -773,3 +773,45 @@ func TestStacksteadSetsEveryMailName(t *testing.T) {
 		}
 	}
 }
+
+// #1216: an edit with no word on filling in keeps the value's meaning. One
+// saved with a ${ and kept as typed stays as typed, even when its names are
+// now known; a file variable is never filled in unless asked; only a value
+// that had no ${ is worked out anew.
+func TestSet_EditKeepsTheValuesMeaning(t *testing.T) {
+	f := setup(t)
+	set := func(in map[string]any) any {
+		t.Helper()
+		in["environmentId"] = f.env
+		return f.must(t, as(tenancy.RoleDeveloper), "variable.set", in)["expand"]
+	}
+	set(map[string]any{"name": "DB_HOST", "value": "db"})
+	// Kept as typed on purpose (sent so), then edited from the dashboard.
+	set(map[string]any{"name": "TEMPLATE", "value": "host=${DB_HOST}", "expand": false, "serviceId": f.web})
+	if got := set(map[string]any{"name": "TEMPLATE", "value": "host=${DB_HOST} port=5432", "serviceId": f.web}); got != false {
+		t.Errorf("edited TEMPLATE answers expand %v, want it still kept as typed", got)
+	}
+	// A file variable: never filled in unless asked, new or edited.
+	if got := set(map[string]any{"name": "CONF", "value": "url=${DB_HOST}", "asFile": "/etc/app.conf", "serviceId": f.web}); got != false {
+		t.Errorf("new file CONF answers expand %v, want kept as typed", got)
+	}
+	if got := set(map[string]any{"name": "CONF", "value": "url=${DB_HOST}/x", "asFile": "/etc/app.conf", "serviceId": f.web}); got != false {
+		t.Errorf("edited file CONF answers expand %v, want kept as typed", got)
+	}
+	// $${ kept as typed stays so.
+	set(map[string]any{"name": "ESC", "value": "a$${B}", "expand": false, "serviceId": f.web})
+	if got := set(map[string]any{"name": "ESC", "value": "a$${B}c", "serviceId": f.web}); got != false {
+		t.Errorf("edited ESC answers expand %v, want kept as typed", got)
+	}
+	// A value with no ${ before, edited into a reference, is worked out anew.
+	set(map[string]any{"name": "DSN", "value": "pg://localhost", "serviceId": f.web})
+	if got := set(map[string]any{"name": "DSN", "value": "pg://${DB_HOST}", "serviceId": f.web}); got != true {
+		t.Errorf("DSN made a reference answers expand %v, want it filled in", got)
+	}
+	r := f.resolve(t, f.web, variables.Next, nil)
+	for name, want := range map[string]string{"TEMPLATE": "host=${DB_HOST} port=5432", "ESC": "a$${B}c", "DSN": "pg://db"} {
+		if r.Env[name] != want {
+			t.Errorf("%s = %q, want %q", name, r.Env[name], want)
+		}
+	}
+}
