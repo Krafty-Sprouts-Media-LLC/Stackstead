@@ -115,6 +115,15 @@ describe('one server', () => {
 		expect(within(figs).getByText('In and out')).toBeInTheDocument()
 	})
 
+	it('shows its address with a Copy, and Firewall on only when its helper found one', async () => {
+		api({ ...server(), ip: '203.0.113.7', firewall: { kind: 'ufw', closed: false } } as ReturnType<
+			typeof server
+		>)
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByRole('button', { name: 'Copy the address 203.0.113.7' })).toBeInTheDocument()
+		expect(await screen.findByText('Firewall on')).toBeInTheDocument()
+	})
+
 	it('leaves out what is not built: the disk breakdown and its Coming soon', async () => {
 		api(server())
 		renderAt('/w1/servers/s1')

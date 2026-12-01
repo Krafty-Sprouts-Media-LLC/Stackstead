@@ -107,16 +107,21 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 			note: `${gb(s.diskTotalBytes)} disk${s.arch ? `, ${s.arch}` : ''}`,
 		},
 		...(s.os ? [{ id: 'system', label: 'System', value: `${s.os} ${s.osVersion}, ${s.arch}` }] : []),
-		{
-			id: 'security',
-			label: 'Security',
-			value: 'Firewall and SSH sign-in',
-			note: (
-				<Go href={`/${w.id}/servers/${s.name}/settings?sec=security`} className="text-brand">
-					Change
-				</Go>
-			),
-		},
+		// Only what its helper found: SSH sign-in is not reported, so only the firewall is said.
+		...(s.firewall?.kind
+			? [
+					{
+						id: 'security',
+						label: 'Security',
+						value: s.firewall.closed ? `Firewall on, ${s.firewall.kind}, 80 and 443 closed` : 'Firewall on',
+						note: (
+							<Go href={`/${w.id}/servers/${s.name}/settings?sec=security`} className="text-brand">
+								Change
+							</Go>
+						),
+					},
+				]
+			: []),
 		...(s.builds
 			? [
 					{

@@ -1,10 +1,10 @@
 // The control server's page (redesign/v6 views/servers.js, ctlOverview; the
 // owner's ruling, 2026-11-23): the server Stackstead itself runs on, with the
-// tabs Overview, Terminal and Settings, like any server. Overview: Stackstead
+// tabs Overview and Settings (no Terminal until one exists), like any server. Overview: Stackstead
 // (its version, an update on offer, its address, its own backup) and the
 // servers it talks to. Settings: its updates, address, what it keeps, its own
 // backup, everyone on the installation and every workspace. Instance admins.
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
 	CheckIcon,
 	ChevronRightIcon,
@@ -20,37 +20,77 @@ import { api } from '@/api/client'
 import { overviewQuery } from '@/api/overview'
 import { controlInfoQuery, updatesQuery } from '@/api/updates'
 import { AskButton } from '@/assistant/Dock'
-import { Dot } from '@/components/dot'
-import { Empty } from '@/components/empty'
+import { useOptionalAssistant } from '@/assistant/useAssistant'
+import { Confirm } from '@/components/confirm'
+import { Dot, type DotTone } from '@/components/dot'
 import { type Fact, FactsStrip } from '@/components/facts-strip'
 import { LinedTable } from '@/components/lined-table'
 import { Go } from '@/components/link'
 import { StacksteadTile } from '@/components/mark'
-import { Markdown } from '@/components/markdown'
 import { ProblemStrip } from '@/components/problem-strip'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
 import { Tabs } from '@/components/tabs'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { ago } from '@/lib/format'
+import { ago, whenDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { CONN, version } from '@/routes/servers/parts'
+import { serverState } from '@/routes/servers/head'
+import { version } from '@/routes/servers/parts'
 import { serversQuery } from '@/routes/servers/queries'
 import { controlQuery } from '@/routes/settings/ControlSettings'
 import { type ControlSection, ControlSettingsPane } from '@/routes/settings/ws/ControlServerSettings'
 import { useCurrentWorkspace } from '@/workspace'
 
-/** The control server's tabs. */
-export type ControlTab = 'overview' | 'terminal' | 'settings'
+/** The control server's tabs: it has no Terminal until one exists. */
+export type ControlTab = 'overview' | 'settings'
+
+/** Update now: starts the update the page offers, asking first when there is no backup to go back to. */
+function useUpdateNow(offered: string | undefined, backupSet: boolean | undefined) {
+	const qc = useQueryClient()
+	const [asking, setAsking] = useState(false)
+	const apply = useMutation({
+		mutationFn: (confirmNoBackup: boolean) =>
+			api('/api/v1/admin/updates/apply', { method: 'POST', body: { version: offered, confirmNoBackup } }),
+		onSuccess: () => qc.invalidateQueries({ queryKey: updatesQuery.queryKey }),
+	})
+	return {
+		applying: apply.isPending,
+		error: apply.error?.message,
+		start: () => (backupSet ? apply.mutate(false) : setAsking(true)),
+		confirm: (
+			<Confirm
+				open={asking}
+				onOpenChange={setAsking}
+				title="Update without a backup?"
+				desc="There is no backup of Stackstead to go back to. Set it up under This installation first, or update without one. The old version still comes back by itself if the new one does not start."
+				action="Update anyway"
+				onConfirm={() => apply.mutateAsync(true)}
+			/>
+		),
+	}
+}
 
 /** The control server's page, at one tab; sec is the Settings section open. */
 export function ControlPage({ tab, sec }: { tab: ControlTab; sec?: ControlSection }) {
 	const w = useCurrentWorkspace()
-	const updates = useQuery(updatesQuery)
-	const control = useQuery(controlQuery)
+	const updates = useQuery({
+		...updatesQuery,
+		// While it updates the steps tick live; the page asks every two seconds until it ends.
+		refetchInterval: (q) => (q.state.data?.progress?.step ? 2000 : false),
+	})
 	const info = useQuery(controlInfoQuery)
+	const u = updates.data
+	const updating = !!u?.progress?.step && !u.progress.error
+	const update = useUpdateNow(u?.offer?.version, u?.backupSet)
 	const base = `/${w.id}/control`
-	const running = updates.data?.running
+	// What it reports about itself: the helper's version, and how updates went; a line it has not reported is left out.
+	const checks: [string, DotTone, string][] = []
+	if (u) {
+		checks.push(['Helper', 'ok', `Stackstead ${version(u.running)}`])
+		if (u.checkError) checks.push(['Updates', 'warn', u.checkError])
+		else if (u.last?.outcome === 'updated') checks.push(['Updates', 'ok', `Installed ${whenDay(u.last.at)}`])
+		else if (u.checkedAt) checks.push(['Updates', 'ok', `Checked ${ago(u.checkedAt)}`])
+	}
 	return (
 		<div>
 			<header className="flex flex-wrap items-start justify-between gap-4.5">
@@ -59,46 +99,57 @@ export function ControlPage({ tab, sec }: { tab: ControlTab; sec?: ControlSectio
 					<div className="min-w-0">
 						<h1 className="flex min-w-0 flex-wrap items-center gap-3 text-title font-semibold tracking-tight max-md:text-title-s">
 							{info.data?.name ?? 'The control server'}
-							<StateWord tone="ok" className="text-more tracking-normal">
-								Healthy
+							<StateWord tone={updating ? 'run' : 'ok'} className="text-more tracking-normal">
+								{updating ? 'Updating' : 'Healthy'}
 							</StateWord>
 						</h1>
 						<p className="mt-1.25 flex flex-wrap gap-x-4 gap-y-1 text-ui text-ink-3">
-							<span>Control server, runs Stackstead{running ? ` ${version(running)}` : ''}</span>
-							{control.data?.publicUrl && <span className="font-mono">{control.data.publicUrl}</span>}
+							<span>Control server, runs Stackstead{u ? ` ${version(u.running)}` : ''}</span>
 						</p>
+						{checks.length > 0 && (
+							<p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-note">
+								{checks.map(([n, tone, v]) => (
+									<span key={n} className="inline-flex items-center gap-1.5">
+										<Dot tone={tone} />
+										<b className="font-medium">{n}</b>
+										<span className="text-ink-3">{v}</span>
+									</span>
+								))}
+							</p>
+						)}
 					</div>
 				</div>
-				<AskButton
-					label="Ask"
-					question="Is the control server healthy?"
-					subject={{ label: 'The control server', context: { kind: 'explain' } }}
-				/>
+				<div className="flex flex-wrap gap-2">
+					<AskButton
+						label="Ask"
+						question="Is the control server healthy?"
+						subject={{ label: 'The control server', context: { kind: 'explain' } }}
+					/>
+					{u?.offer && !updating && (
+						<Button onClick={update.start} disabled={update.applying}>
+							<RefreshCwIcon data-icon="inline-start" />
+							Update to {version(u.offer.version)}
+						</Button>
+					)}
+				</div>
 			</header>
 			<Tabs
 				label="Control server sections"
 				tabs={[
 					['Overview', base, tab === 'overview'],
-					['Terminal', `${base}/terminal`, tab === 'terminal'],
 					['Settings', `${base}/settings`, tab === 'settings'],
 				]}
 			/>
 			<div className="mt-7">
-				{tab === 'overview' && <Overview />}
-				{tab === 'terminal' && (
-					<Empty
-						title="A terminal on the control server: coming soon"
-						text="A shell from the browser, as the stackstead user, with everything typed written to Activity."
-					/>
+				{tab === 'overview' && (
+					<Overview onUpdate={update.start} applying={update.applying} error={update.error} />
 				)}
 				{tab === 'settings' && <ControlSettingsPane section={sec ?? 'updates'} />}
 			</div>
+			{update.confirm}
 		</div>
 	)
 }
-
-/** The full changelog, which every release's notes are cut from. */
-const CHANGELOG_URL = 'https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/blob/main/CHANGELOG.md'
 
 /** The update's four steps, in order, and which of the helper's own words puts it at each. */
 const STEPS: [label: (v: string) => string, at: string][] = [
@@ -114,9 +165,17 @@ export function updateSteps(step: string, finished = false): ('ok' | 'run' | 'wa
 	return STEPS.map((_, i) => (finished || (at >= 0 && i < at) ? 'ok' : i === at ? 'run' : 'wait'))
 }
 
-function Overview() {
+function Overview({
+	onUpdate,
+	applying,
+	error,
+}: {
+	onUpdate: () => void
+	applying: boolean
+	error?: string
+}) {
 	const w = useCurrentWorkspace()
-	const [notes, setNotes] = useState(false)
+	const assistant = useOptionalAssistant()
 	const updates = useQuery({
 		...updatesQuery,
 		// While it updates the steps tick live; the page asks every two seconds until it ends.
@@ -125,7 +184,8 @@ function Overview() {
 	const control = useQuery(controlQuery)
 	const backup = useQuery({
 		queryKey: ['platform-backup'],
-		queryFn: () => api<{ coverage: ServiceCoverage; storage: unknown }>('/api/v1/instance/backup'),
+		queryFn: () =>
+			api<{ coverage: ServiceCoverage; storage: { name: string } | null }>('/api/v1/instance/backup'),
 	})
 	const servers = useQuery(serversQuery(w.id))
 	const ov = useQuery(overviewQuery(w.id, '1h'))
@@ -136,6 +196,8 @@ function Overview() {
 	const settings = (sec: string) => `/${w.id}/control/settings?sec=${sec}`
 	const last = backup.data?.coverage.lastOk
 	const states = updateSteps(progress?.step ?? '')
+	const tls = control.data?.tls
+	// What it reports: the version, the address and how HTTPS goes, the last copy of itself and where it went.
 	const facts: Fact[] = [
 		{
 			id: 'stackstead',
@@ -147,16 +209,30 @@ function Overview() {
 			id: 'address',
 			label: 'Address',
 			value: <span className="font-mono">{control.data?.publicUrl ?? '—'}</span>,
-			note: 'HTTPS, renewed by itself',
+			note:
+				tls === 'auto'
+					? 'HTTPS, renewed by itself'
+					: tls === 'internal'
+						? 'HTTPS, its own certificate'
+						: tls === 'off'
+							? 'Not HTTPS'
+							: undefined,
 		},
 		{
 			id: 'backup',
 			label: 'Its own backup',
-			value: last ? `Last good copy ${ago(last)}` : backup.data ? 'Not backed up yet' : '—',
+			value: last
+				? whenDay(last).replace(/^./, (c) => c.toUpperCase())
+				: backup.data
+					? 'Not backed up yet'
+					: '—',
 			note: (
-				<Go href={settings('backup')} className="text-brand">
-					Change
-				</Go>
+				<>
+					{backup.data?.storage ? `To ${backup.data.storage.name} · ` : ''}
+					<Go href={`/${w.id}/backups`} className="text-brand">
+						Backups
+					</Go>
+				</>
 			),
 		},
 		{
@@ -244,35 +320,21 @@ function Overview() {
 							size="sm"
 							variant="ghost"
 							className="text-brand"
-							aria-expanded={notes}
-							onClick={() => setNotes((n) => !n)}
+							onClick={() =>
+								assistant?.shortcut(
+									{ label: 'Stackstead update', context: { kind: 'explain' } },
+									'Should I update Stackstead now?',
+								)
+							}
 						>
 							<SparklesIcon data-icon="inline-start" />
 							What changes?
 						</Button>
-						<Go href={settings('updates')} className={buttonVariants({ size: 'sm' })}>
+						<Button size="sm" onClick={onUpdate} disabled={applying}>
 							Update now
-						</Go>
+						</Button>
 					</div>
-					{notes && (
-						<div className="mt-3 grid gap-2">
-							{offer.changelog.trim() ? (
-								<div className="max-h-72 overflow-auto rounded-xl bg-bg p-3">
-									<Markdown text={offer.changelog} />
-								</div>
-							) : (
-								<p className="text-ink-2">No notes came with {version(offer.version)}.</p>
-							)}
-							<a
-								href={CHANGELOG_URL}
-								target="_blank"
-								rel="noreferrer noopener"
-								className="text-note text-brand hover:underline"
-							>
-								The full changelog
-							</a>
-						</div>
-					)}
+					{error && <p className="mt-2 text-note text-err-ink">{error}</p>}
 				</section>
 			) : (
 				<p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-base">
@@ -325,8 +387,8 @@ function Overview() {
 								h: 'State',
 								w: 'minmax(150px, 1fr)',
 								cell: (s) => {
-									const [tone, word] = CONN[s.status]
-									return <StateWord tone={tone}>{word}</StateWord>
+									const st = serverState(s)
+									return <StateWord tone={st.tone}>{st.word}</StateWord>
 								},
 							},
 							{
@@ -334,6 +396,14 @@ function Overview() {
 								h: 'Helper',
 								w: '130px',
 								cell: (s) => (s.agentVersion ? version(s.agentVersion) : 'No helper yet'),
+							},
+							{
+								id: 'answers',
+								h: 'Answers in',
+								w: '110px',
+								cell: (s) => (
+									<span className="tabular-nums">{s.answersInMs != null ? `${s.answersInMs} ms` : '—'}</span>
+								),
 							},
 							{
 								id: 'apps',
