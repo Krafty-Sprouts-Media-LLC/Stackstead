@@ -40,6 +40,7 @@ type conn struct {
 	host   string          // the name the helper connected to (TLS server name)
 	live   *proto.Liveness // tells a busy connection from a dead one (#1136)
 	since  time.Time       // when it became the server's connection
+	rtt    atomic.Int64    // nanoseconds the last answered ping took; 0 until one has been
 }
 
 func (c *conn) send(ctx context.Context, typ string, body any) error {
@@ -301,6 +302,19 @@ func (h *Hub) Hello(id uuid.UUID) (proto.Hello, bool) {
 		return proto.Hello{}, false
 	}
 	return c.hello, true
+}
+
+// AnswersIn is how long the server's helper took to answer the last ping, and
+// whether there is a connection that has answered one.
+func (h *Hub) AnswersIn(id uuid.UUID) (time.Duration, bool) {
+	h.mu.Lock()
+	c := h.conns[id]
+	h.mu.Unlock()
+	if c == nil {
+		return 0, false
+	}
+	n := c.rtt.Load()
+	return time.Duration(n), n > 0
 }
 
 // ConnectedSince tells when the server's current helper connection
@@ -665,8 +679,12 @@ func (h *Hub) keepAlive(ctx context.Context, c *conn) {
 		// side while its read loop is busy (#1136). Older helpers ignore it.
 		c.sayAlive(ctx)
 		pctx, cancel := context.WithTimeout(ctx, h.d.PingTimeout)
+		began := time.Now()
 		err := c.ws.Ping(pctx)
 		cancel()
+		if err == nil {
+			c.rtt.Store(max(1, int64(time.Since(began))))
+		}
 		if err != nil {
 			// Busy, or still sending: not dead. A half-open connection is
 			// quiet while this side waits to read.

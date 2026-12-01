@@ -146,6 +146,9 @@ type Deps struct {
 	// HelperLink says whether a connected server's helper reaches the control
 	// server through an older address (nil when it does not, or in tests).
 	HelperLink func(uuid.UUID) *proto.LinkNote
+	// HelperAnswersIn is how long a connected server's helper took to answer
+	// the last ping (nil in tests).
+	HelperAnswersIn func(uuid.UUID) (time.Duration, bool)
 	// HelperRefused gives the last time the helper port turned away a
 	// connection from a server's address (#1138); nil in tests.
 	HelperRefused func(context.Context, uuid.UUID) *fleet.Refusal
