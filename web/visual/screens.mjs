@@ -700,13 +700,14 @@ SCREENS.activity7 = {
 		],
 		['table', 'main div.overflow-x-auto', '.tb7'],
 		['table row', 'main tbody tr', '.tb7-r'],
-		['who', 'main tbody tr:first-child td:first-child > span', '.tb7-r:first-child > span:first-child > *'],
+		// The drawing logs new lines at its top as it runs, so its first row varies: the Stackstead mark is compared instead.
+		['who', 'main tbody tr:nth-child(2) td:first-child > span > *', '.tb7-r .logo'],
 		['what', 'main tbody tr:first-child td:nth-child(2) > span', '.tb7-r:first-child .ac7'],
 		['when', 'main tbody tr:first-child td:last-child', '.tb7-r:first-child > span:last-child'],
 	],
 	// Kept on purpose: the sample workspaces differ (how many lines, who did the newest),
 	// so the table's height and the first row's mark follow the data.
-	allow: ['table.height', 'who.color', 'who.backgroundColor', 'who.borderRadius'],
+	allow: ['table.height'],
 }
 SCREENS.alerts7 = {
 	live: '/w1/alerts',

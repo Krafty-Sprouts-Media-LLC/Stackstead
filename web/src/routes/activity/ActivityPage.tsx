@@ -36,7 +36,7 @@ const ICON: Partial<Record<ActorKind, ReactNode>> = {
 	assistant: <SparklesIcon className="size-4 text-brand" aria-hidden="true" />,
 	mcp: <PlugZapIcon className="size-4 text-ink-3" aria-hidden="true" />,
 	github: <GitBranchIcon className="size-4 text-ink-3" aria-hidden="true" />,
-	system: <StacksteadTile className="size-5.5 rounded-md" />,
+	system: <StacksteadTile className="size-5.5 rounded-chip" />,
 }
 
 /** Who did it: a person's initials, or the mark of the assistant, a client, GitHub or Stackstead. */
