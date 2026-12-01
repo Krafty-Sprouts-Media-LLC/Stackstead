@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -636,5 +638,114 @@ func TestList_FlagsWeakSecrets(t *testing.T) {
 	}
 	if variables.MaskValues([]string{"abc"}, "key abc") != "key abc" {
 		t.Fatal("a secret under 4 characters is masked; the warning would be wrong")
+	}
+}
+
+// #1197: a reference typed or edited in the dashboard, which sends no
+// "expand", is filled in at deploy when every name it refers to is one the
+// environment has or Stackstead sets. Anything else, and every secret, is
+// kept as typed. Editing never drops the filling in.
+func TestSet_WorksOutReferencesTheDashboardTypes(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "DB_HOST", "value": "db"})
+	// web has a port, so it has an address; the worker has none.
+	if _, err := f.pool.Exec(context.Background(), `update services set settings = settings || '{"port": 3000}' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	f.set(t, map[string]any{"name": "APP_URL", "value": "${STACKSTEAD_URL_WEB}", "serviceId": f.worker})
+	f.set(t, map[string]any{"name": "CALLBACK", "value": "${PUBLIC_URL}/auth", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "DSN", "value": "pg://${DB_HOST}/app", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "SCRIPT", "value": "echo ${HOME}", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "MIXED", "value": "${PUBLIC_URL} ${HOME}", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "ESCAPED", "value": "$${PUBLIC_URL}", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "TOKEN", "value": "ab${DB_HOST}cd", "secret": true, "serviceId": f.web})
+	auto := map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://web.example"}, "STACKSTEAD_URL_WEB": {Value: "https://web.example"}}
+	r := f.resolve(t, f.web, variables.Next, auto)
+	for name, want := range map[string]string{"CALLBACK": "https://web.example/auth", "DSN": "pg://db/app", "SCRIPT": "echo ${HOME}",
+		"MIXED": "${PUBLIC_URL} ${HOME}", "ESCAPED": "${PUBLIC_URL}", "TOKEN": "ab${DB_HOST}cd"} {
+		if r.Env[name] != want {
+			t.Errorf("%s = %q, want %q", name, r.Env[name], want)
+		}
+	}
+	if got := f.resolve(t, f.worker, variables.Next, auto).Env["APP_URL"]; got != "https://web.example" {
+		t.Errorf("worker APP_URL = %q, want the web part's address", got)
+	}
+
+	// A value saved to be filled in (by Add an app, say) stays filled in when
+	// edited without "expand", even a secret.
+	if err := variables.Insert(context.Background(), f.pool, f.box, f.ws, f.env, &f.web, "DB_URL", "pg://${DB_HOST}", variables.Meta{Version: 1, Expand: true, Secret: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.set(t, map[string]any{"name": "DB_URL", "value": "pg://${DB_HOST}/1", "secret": true, "serviceId": f.web})
+	if got := f.resolve(t, f.web, variables.Next, auto).Env["DB_URL"]; got != "pg://db/1" {
+		t.Errorf("edited DB_URL = %q, want it still filled in", got)
+	}
+
+	// Review of #1214: an edit to a value that no longer refers only to known
+	// names drops the filling in, so a secret password is never altered.
+	if err := variables.Insert(context.Background(), f.pool, f.box, f.ws, f.env, &f.web, "PG_PASSWORD", "${DB_HOST}", variables.Meta{Version: 1, Expand: true, Secret: true}); err != nil {
+		t.Fatal(err)
+	}
+	if out := f.must(t, as(tenancy.RoleDeveloper), "variable.set", map[string]any{"environmentId": f.env, "name": "PG_PASSWORD", "value": "Xy${q}9$${z", "secret": true, "serviceId": f.web}); out["expand"] != false {
+		t.Errorf("edited PG_PASSWORD answers expand %v, want false", out["expand"])
+	}
+	f.set(t, map[string]any{"name": "PASS", "value": "ab$${cd", "secret": true, "serviceId": f.web})
+	// A part's own variable is not read by another part, and a name for a part
+	// that is not there (a typo) is not one Stackstead sets.
+	f.set(t, map[string]any{"name": "ONLY_W", "value": "w", "serviceId": f.worker})
+	f.set(t, map[string]any{"name": "FROMW", "value": "a${ONLY_W}b", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "TYPO", "value": "${STACKSTEAD_URL_WBE}/x", "serviceId": f.web})
+	// For a part, a Stackstead name it does not get (no database linked, no
+	// port) and its own name (which reads the layer below) are not known: a
+	// part's own value that came out empty would hold its deploy.
+	f.set(t, map[string]any{"name": "DB", "value": "${DATABASE_URL}", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "SELF", "value": "${SELF}", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "W_URL", "value": "${PUBLIC_URL}", "serviceId": f.worker})
+	f.set(t, map[string]any{"name": "W_MAIL", "value": "${MAIL_HOST}", "serviceId": f.worker})
+	f.set(t, map[string]any{"name": "RELEASE", "value": "${STACKSTEAD_VERSION}", "serviceId": f.web})
+	auto["STACKSTEAD_VERSION"] = variables.Automatic{Value: "abc123"}
+	r = f.resolve(t, f.web, variables.Next, auto)
+	if got := r.Env["RELEASE"]; got != "abc123" {
+		t.Errorf("RELEASE = %q, want the version", got)
+	}
+	if strings.Contains(strings.Join(r.Unfilled, ","), "DB") || slices.Contains(r.Unfilled, "SELF") {
+		t.Errorf("Unfilled = %v, want no hold for values kept as typed", r.Unfilled)
+	}
+	for name, want := range map[string]string{"PG_PASSWORD": "Xy${q}9$${z", "PASS": "ab$${cd", "FROMW": "a${ONLY_W}b", "TYPO": "${STACKSTEAD_URL_WBE}/x",
+		"DB": "${DATABASE_URL}", "SELF": "${SELF}"} {
+		if r.Env[name] != want {
+			t.Errorf("%s = %q, want it kept as typed, %q", name, r.Env[name], want)
+		}
+	}
+	// The worker has no port, so no address, and no mail service sends for it.
+	w := f.resolve(t, f.worker, variables.Next, auto)
+	if len(w.Unfilled) != 0 {
+		t.Errorf("worker Unfilled = %v, want none", w.Unfilled)
+	}
+	for name, want := range map[string]string{"W_URL": "${PUBLIC_URL}", "W_MAIL": "${MAIL_HOST}"} {
+		if w.Env[name] != want {
+			t.Errorf("%s = %q, want it kept as typed, %q", name, w.Env[name], want)
+		}
+	}
+}
+
+// The names a typed reference may point at include every mail name a mail
+// service fills, so the two lists never drift apart (#1197).
+func TestStacksteadSetsEveryMailName(t *testing.T) {
+	for _, n := range notify.AllMailNames() {
+		if !variables.StacksteadSets(n, nil) {
+			t.Errorf("%s is filled by a mail service but not known as a name Stackstead sets", n)
+		}
+	}
+	parts := []variables.Part{{Name: "web", Port: 3000}, {Name: "worker"}, {Name: "analytics-db", Database: true, Engine: "postgres"}}
+	for _, n := range []string{"PUBLIC_URL", "STACKSTEAD_URL_WEB", "STACKSTEAD_PART", "STACKSTEAD_VERSION", "DATABASE_URL", "DATABASE_URL_ANALYTICS_DB", "REDIS_URL"} {
+		if !variables.StacksteadSets(n, parts) {
+			t.Errorf("%s not known", n)
+		}
+	}
+	for _, n := range []string{"HOME", "STACKSTEAD_URL_WBE", "STACKSTEAD_URL_WORKER", "STACKSTEAD_URL_ANALYTICS_DB", "STACKSTEAD_TOKEN", "REDIS_URL_ANALYTICS_DB", "DATABASE_URL_WEB"} {
+		if variables.StacksteadSets(n, parts) {
+			t.Errorf("%s is not set by Stackstead here", n)
+		}
 	}
 }

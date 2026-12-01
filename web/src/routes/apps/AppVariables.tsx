@@ -201,6 +201,51 @@ function Warn({ children }: { children: ReactNode }) {
 	)
 }
 
+/**
+ * The words for a value saved with a ${NAME} in it that the server keeps as
+ * typed (#1197): a secret is never altered, any other value refers to a name
+ * nothing here sets. '' when it is filled in, or has no reference.
+ */
+export function keptAsText(name: string, value: string, r?: { expand?: boolean }, secret?: boolean): string {
+	if (
+		r?.expand !== false ||
+		!/\$\{[A-Za-z_][A-Za-z0-9_]*(?::?[-?][^}]*)?\}/.test(value.replaceAll('$${', ''))
+	)
+		return ''
+	return secret
+		? `${name} is a secret, so it is kept as typed, not filled in.`
+		: `${name} is kept as typed, not filled in: it refers to a name nothing here sets.`
+}
+
+/**
+ * Lines in the order to save them: one that refers to a name another line
+ * sets goes after it, so the server knows that name when it works out the
+ * reference (#1197). Otherwise the order is kept.
+ */
+export function namesFirst<T extends { name: string; value: string }>(lines: T[]): T[] {
+	const byName = new Map(lines.map((l) => [l.name, l]))
+	const refs = (l: T) =>
+		[...l.value.replaceAll('$${', '').matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)/g)]
+			.map((m) => m[1])
+			.filter((n) => n !== l.name && byName.has(n))
+	const out: T[] = []
+	const seen = new Set<T>()
+	// Each line after the lines it refers to, however deep; a loop keeps its order.
+	const visit = (l: T, path: Set<T>) => {
+		if (seen.has(l) || path.has(l)) return
+		path.add(l)
+		for (const n of refs(l)) {
+			const d = byName.get(n)
+			if (d) visit(d, path)
+		}
+		path.delete(l)
+		seen.add(l)
+		out.push(l)
+	}
+	for (const l of lines) visit(l, new Set())
+	return out
+}
+
 /** The name of a row, with its notes under it. */
 function Name({ name, notes }: { name: string; notes: ReactNode[] }) {
 	return (
@@ -365,13 +410,17 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 		}
 	}
 
+	/** Saves one variable. The server says whether its ${NAME} references are filled in at deploy (#1197). */
 	const setOne = (body: Record<string, unknown>) =>
-		api(`${wsPath(w.id)}/environments/${envId}/variables`, { method: 'POST', body })
+		api<{ expand?: boolean } | undefined>(`${wsPath(w.id)}/environments/${envId}/variables`, {
+			method: 'POST',
+			body,
+		})
 
 	/** Saves a new value for a variable already in the list: same name, same reach. */
 	const saveEdit = async (v: VarEntry, val: string) => {
 		try {
-			await setOne({
+			const r = await setOne({
 				name: v.name,
 				value: val,
 				secret: v.secret,
@@ -381,7 +430,8 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 			})
 			setEditing(null)
 			await refresh()
-			toast('Saved. It takes effect with the next deploy.')
+			const text = keptAsText(v.name, val, r, v.secret)
+			toast(`Saved. It takes effect with the next deploy.${text ? ` ${text}` : ''}`)
 		} catch (e) {
 			toast(e instanceof Error ? e.message : 'The variable was not saved. Try again.')
 		}
@@ -429,9 +479,10 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 		const here = (v: VarEntry) =>
 			applyTo === EVERY_PART ? scopeOf(v) === 'all' : v.serviceId === applyTo && scopeOf(v) === 'part'
 		const added: string[] = []
+		const typed: string[] = []
 		const skipped: string[] = []
 		const failed: string[] = []
-		for (const l of lines) {
+		for (const l of namesFirst(lines)) {
 			// A name already here with the same reach is a change, not an addition: a
 			// pasted file leaves it alone, one typed name changes its value.
 			if (pasted && all.some((v) => v.name === l.name && here(v))) {
@@ -439,13 +490,16 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 				continue
 			}
 			try {
-				await setOne({
+				const secret = looksSecret(l.name, l.value)
+				const r = await setOne({
 					name: l.name,
 					value: l.value,
-					secret: looksSecret(l.name, l.value),
+					secret,
 					...(applyTo !== EVERY_PART ? { serviceId: applyTo } : {}),
 				})
 				added.push(l.name)
+				const text = keptAsText(l.name, l.value, r, secret)
+				if (text) typed.push(text)
 			} catch (err) {
 				failed.push(`${l.name}: ${err instanceof Error ? err.message : 'not saved'}`)
 			}
@@ -461,6 +515,7 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 			)
 		}
 		const left = [
+			...typed,
 			...(skipped.length ? [`Already there, left as they are: ${skipped.join(', ')}.`] : []),
 			...(read.bad.length ? [`Not a variable name, skipped: ${read.bad.join(', ')}.`] : []),
 		]
@@ -495,22 +550,26 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 		setBusy(true)
 		setError('')
 		const failed: string[] = []
+		const typed: string[] = []
 		let n = 0
-		for (const l of changes) {
+		for (const l of namesFirst(changes)) {
 			const had = mine.find((v) => v.name === l.name)
 			// In one part's view, a changed shared value is saved as that part's own; the
 			// shared one, which other parts read, stays.
 			const own = view !== EVERY_PART && (!had || scopeOf(had) !== 'part')
 			try {
-				await setOne({
+				const secret = had ? had.secret : looksSecret(l.name, l.value)
+				const r = await setOne({
 					name: l.name,
 					value: l.value,
-					secret: had ? had.secret : looksSecret(l.name, l.value),
+					secret,
 					...(own ? { serviceId: view } : {}),
 					...(!own && had && scopeOf(had) === 'part' && had.serviceId ? { serviceId: had.serviceId } : {}),
 					...(!own && had && scopeOf(had) === 'parts' ? { limitedTo: had.limitedTo ?? [] } : {}),
 				})
 				n++
+				const text = keptAsText(l.name, l.value, r, secret)
+				if (text) typed.push(text)
 			} catch (err) {
 				failed.push(`${l.name}: ${err instanceof Error ? err.message : 'not saved'}`)
 			}
@@ -518,13 +577,15 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 		await refresh()
 		setBusy(false)
 		const extra = [
+			...typed,
 			...(left.length
 				? [`${left.join(', ')} ${left.length === 1 ? 'is a secret' : 'are secrets'}: change in the list.`]
 				: []),
 			...(read.bad.length ? [`Not a variable name, skipped: ${read.bad.join(', ')}.`] : []),
 		]
 		if (failed.length) {
-			setError(failed.join(' '))
+			// The lines that did save still say what was kept as typed.
+			setError([...failed, ...typed].join(' '))
 			return
 		}
 		toast(
