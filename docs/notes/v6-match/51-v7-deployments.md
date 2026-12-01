@@ -11,13 +11,34 @@ Drawing: `redesign/v7/views/deploys7.js` at `#/app/telema/deployments` (styles `
 - **#1173**: "Domains" is "Addresses" in Find and in Settings; a deploy line's pieces have stable keys.
 - New tokens, each named once in `styles.css`: radii 5–16px and a pill, `text-lead`, `text-mono`, `text-mini`, `text-tile-xs`, `text-tile-lg`, `tracking-lead`, `tracking-tile`, `tracking-figure`, `font-row`, `font-tile`, `leading-term`, `leading-ws`, `leading-side`, shadows (`lift`, `edge`, `focus`, `seg`, `on`, `line`, `ring`, `kbd`, `bad-edge`), the container widths and two breakpoints. The drift guard is unchanged except that a size the theme names (`--text-*`) counts as a size, not a colour.
 
+## Second pass, after the review of 2026-12-01
+
+- Steps in the drawing's words: Built from Git or Pulled the image, Backed up the databases, Release step, Started <part>, Visitors moved. The engine's own steps fold into these (checks, clone, build and pull into the first; snapshot; before and release; start and health per part; switch, stop and after into Visitors moved); Visitors moved is skipped (minus mark) when every part failed.
+- Row icons as drawn: okc green for live, okc grey for replaced, alert in the warn colour for partly failed, badc for failed, a spinner while running. All icons are now the drawing's own shapes (`components/glyph.tsx`, generated from `redesign/v7/icons.js`), in the frame too.
+- "The last lines" for every deploy with lines ("Its last lines" when it failed); no "It wrote nothing" line.
+- The detail title is the commit message for a built deploy, else the tag · short digest; Live now shows the tag · short digest (the commit for a built one). A rollback's line says "to <short version>"; its steps say "back to 3a9d0b1" or "already on it".
+- Deploy is always "Deploy", off while one runs, with the drawn tooltip; no extra sentences. Cancel cancels, with no extra panel.
+- The roll-back confirm groups the parts: the app parts on one line, the databases on another, then Variables.
+- "You" for the person looking, in the line and in the detail; times in the drawing's form (9:15 PM; "40 s ago" and "Started 40 s ago" while running). The failed part's sentence is the drawing's ("Worker kept the 9:07 PM version.", "Nothing was live for Web before, so it is not running.", "Built here from Git.").
+- Part dots, counts and marks in the sidebar use the page's one tooltip (`components/tip.tsx`, the drawing's `#tip`), not the browser's title.
+- The registry line is the drawing's sentence ("New versions come from <image>, tag <tag>, checked every minute."), names in mono, when the app only watches a registry; with Git or CI the earlier sentence (#890) stays. The trigger log's last column is the server's sentence alone.
+- Usually takes is the middle of the deploys that ran to their end (a partly failed one too).
+- Shadows are single box-shadows as drawn (no empty Tailwind layers): the shadow tokens became plain utilities. Transitions list each property's duration as drawn. Icons in small buttons are 16px, as drawn.
+- The sidebar's Update tag shows to owners and admins only (owner's decision).
+
 ## How it was checked
 
-- `web/e2e/v7-match.mjs` (CI job `v7-match`): the drawing and the dev seed at 1536 and 1920, every listed element compared on 45 computed properties (and where the page starts). Every element matches; the differences kept on purpose are listed in `web/e2e/v7/*.mjs` with their reasons.
-- `tsc -b`, `biome check src`, `vitest run` (all), `npm run build`.
+- `web/e2e/v7-match.mjs` (CI job `v7-match`, now its own job): the drawing and the live page at 1536 and 1920 (and 1280 for the layout under a row). For Deployments the live page is given the drawing's own deploys (`web/e2e/v7/deploys-data.mjs`), so every element is compared on 45 computed properties, its words, its icons and the order of the elements, in each drawn state: running (the default), failed, partly failed, rolled back, built from Git, the detail under its row, the roll-back confirm and the empty list. Only left/start and Geist/Geist Variable are evened out. In the frame and Overview, the boxes that hold the dev seed's own data (apps, counts, the problem, the numbers) are marked as such, with the reason; their words, icons and height follow that data, every other property is compared. Every element matches.
+- `tsc -b`, `biome check src`, `vitest run` (all 918), `npm run build`.
 
 ## Kept different, for the owner's OK
 
 1. An app's tile hue comes from its name; the drawing's sample apps carry their own.
 2. A person's email in the By column ends in … (the drawing's names are short).
-3. The line under Live now says how new versions really arrive (from each part's source, #890) rather than the drawing's sample sentence.
+3. With Git or CI, the line under Live now still says how new versions arrive (#890); the drawing only shows the registry case.
+4. The Files tab arrives with its own pull request (Terminal and Files).
+5. A viewer gets no Deploy button and the sentence from #989, a state the drawing does not show.
+
+## Questions for the owner
+
+1. The drawing's commit message in a line picks up the chat bubble's `.msg` rule (padding 9px 12px, 13px corners, 92% widest). It is built that way, exactly as drawn; say if the bubble's rule should not apply there.
