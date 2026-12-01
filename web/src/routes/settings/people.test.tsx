@@ -197,29 +197,48 @@ describe('Settings in the redesign', () => {
 		expect(within(sections).getByRole('link', { name: 'Workspaces' })).toBeInTheDocument()
 	})
 
-	it("the workspace's Settings are the drawing's eight sections, the shown one current", async () => {
+	it("the workspace's Settings are the drawing's groups, the shown one current", async () => {
 		api('owner', team)
 		renderAt('/w1/settings/account')
-		const nav = await screen.findByRole('navigation', { name: 'Sections' })
-		expect(within(nav).getByRole('link', { name: 'Your account' })).toHaveAttribute('aria-current', 'page')
-		for (const name of [
-			'General',
-			'People',
-			'GitHub',
-			'Where alerts go',
-			'Assistant',
-			'Backups',
-			'The Stackstead way',
-		])
-			expect(within(nav).getByRole('link', { name })).toBeInTheDocument()
+		const nav = await screen.findByRole('navigation', { name: 'Groups' })
+		expect(within(nav).getByRole('button', { name: /^Your account/ })).toHaveAttribute('aria-current', 'true')
+		for (const name of ['General', 'People', 'GitHub', 'Where alerts go', 'Mail'])
+			expect(within(nav).getByRole('button', { name: new RegExp(`^${name}`) })).toBeInTheDocument()
 		expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
 	})
 
 	it('a non-admin is not offered the control server page', async () => {
 		api('owner', team)
 		renderAt('/w1/settings/people')
-		const nav = await screen.findByRole('navigation', { name: 'Sections' })
-		expect(within(nav).getByRole('link', { name: 'People' })).toHaveAttribute('href', '/w1/settings/people')
+		const nav = await screen.findByRole('navigation', { name: 'Groups' })
+		expect(within(nav).getByRole('button', { name: /^People/ })).toBeInTheDocument()
 		expect(within(nav).queryByText(/control server/i)).not.toBeInTheDocument()
+	})
+
+	it('every group is on one page, with no line that says Coming soon', async () => {
+		api('owner', team)
+		renderAt('/w1/settings')
+		const general = await screen.findByRole('region', { name: 'General' })
+		expect(general).toBeInTheDocument()
+		for (const name of ['People', 'GitHub', 'Your account'])
+			expect(screen.getByRole('region', { name })).toBeInTheDocument()
+		expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument()
+	})
+
+	it('Find a setting narrows the groups to what matches', async () => {
+		api('owner', team)
+		renderAt('/w1/settings')
+		await screen.findByRole('region', { name: 'General' })
+		await userEvent.type(screen.getByRole('searchbox', { name: 'Find a setting' }), 'zzzz-nothing')
+		expect(await screen.findByText('No setting called that.')).toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'General' })).not.toBeInTheDocument()
+	})
+
+	it('Only what I changed says when everything is on its default', async () => {
+		api('owner', team)
+		renderAt('/w1/settings')
+		await screen.findByRole('region', { name: 'General' })
+		await userEvent.click(screen.getByRole('switch', { name: 'Only what I changed' }))
+		expect(await screen.findByText('Everything here is still on its default.')).toBeInTheDocument()
 	})
 })

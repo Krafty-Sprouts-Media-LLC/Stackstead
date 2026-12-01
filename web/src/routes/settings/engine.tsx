@@ -70,6 +70,8 @@ export interface SettingsSection {
 	name: string
 	icon: ComponentType<{ className?: string }>
 	lines?: Line[]
+	/** The one line under its heading (V7's Settings). */
+	tip?: string
 	/** A section that is not lines (People): shown when it is the section open, never in a search. */
 	custom?: ReactNode
 	/** A custom section that draws its own heading. */

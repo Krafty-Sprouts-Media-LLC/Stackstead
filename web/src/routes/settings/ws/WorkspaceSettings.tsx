@@ -13,7 +13,9 @@ import {
 	UserIcon,
 	UsersIcon,
 } from 'lucide-react'
-import { type Line, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
+import { ListHead } from '@/components/list-head'
+import type { Line, SettingsSection } from '@/routes/settings/engine'
+import { SettingsPane7 } from '@/routes/settings/settings-pane7'
 import { useAccount } from '@/routes/settings/ws/Account'
 import { useAlertsGo } from '@/routes/settings/ws/AlertsGo'
 import { useAssistantLines } from '@/routes/settings/ws/Assistant'
@@ -22,7 +24,6 @@ import { useGeneral } from '@/routes/settings/ws/General'
 import { useGitHubLines } from '@/routes/settings/ws/GitHubLines'
 import { useMailLines } from '@/routes/settings/ws/MailLines'
 import { People } from '@/routes/settings/ws/People'
-import { useCurrentWorkspace } from '@/workspace'
 
 /** The sections, as their addresses name them. */
 export const WORKSPACE_SECTIONS = [
@@ -67,7 +68,6 @@ const WAY: Line[] = [
 
 /** The workspace's Settings at one section. */
 export function WorkspaceSettings({ section }: { section: WorkspaceSection }) {
-	const w = useCurrentWorkspace()
 	const general = useGeneral()
 	const alerts = useAlertsGo()
 	const mail = useMailLines()
@@ -75,29 +75,79 @@ export function WorkspaceSettings({ section }: { section: WorkspaceSection }) {
 	const backups = useBackupLines()
 	const github = useGitHubLines()
 	const account = useAccount()
+	// What each group says under its name (redesign/v7 views/wsettings7.js WS7_SAYS).
 	const sections: SettingsSection[] = [
-		{ id: 'general', name: 'General', icon: SettingsIcon, lines: general.lines },
-		{ id: 'people', name: 'People', icon: UsersIcon, custom: <People /> },
-		{ id: 'github', name: 'GitHub', icon: GitBranchIcon, lines: github.lines },
-		{ id: 'alerts', name: 'Where alerts go', icon: BellIcon, lines: alerts.lines },
-		{ id: 'mail', name: 'Mail', icon: MailIcon, lines: mail.lines },
-		{ id: 'assistant', name: 'Assistant', icon: SparklesIcon, lines: assistant.lines },
-		{ id: 'backups', name: 'Backups', icon: ShieldCheckIcon, lines: backups.lines },
-		{ id: 'way', name: 'The Stackstead way', icon: CompassIcon, lines: WAY },
-		{ id: 'account', name: 'Your account', icon: UserIcon, lines: account.lines },
+		{
+			id: 'general',
+			name: 'General',
+			icon: SettingsIcon,
+			lines: general.lines,
+			tip: 'Its name, the address new apps get, and how times are shown.',
+		},
+		{
+			id: 'people',
+			name: 'People',
+			icon: UsersIcon,
+			custom: <People />,
+			tip: 'Who can open this workspace, and what each may do.',
+		},
+		{
+			id: 'github',
+			name: 'GitHub',
+			icon: GitBranchIcon,
+			lines: github.lines,
+			tip: 'The repositories Stackstead can build from.',
+		},
+		{
+			id: 'alerts',
+			name: 'Where alerts go',
+			icon: BellIcon,
+			lines: alerts.lines,
+			tip: 'Where alerts go, and when they may wake someone.',
+		},
+		{
+			id: 'mail',
+			name: 'Mail',
+			icon: MailIcon,
+			lines: mail.lines,
+			tip: 'The mail service alerts and invitations go through.',
+		},
+		{
+			id: 'assistant',
+			name: 'Assistant',
+			icon: SparklesIcon,
+			lines: assistant.lines,
+			tip: 'Which model answers, and what it may do by itself.',
+		},
+		{
+			id: 'backups',
+			name: 'Backups',
+			icon: ShieldCheckIcon,
+			lines: backups.lines,
+			tip: 'Where every app’s backups are kept, when, and for how long.',
+		},
+		{
+			id: 'way',
+			name: 'The Stackstead way',
+			icon: CompassIcon,
+			lines: WAY,
+			tip: 'What Stackstead expects of an app, and how exceptions show.',
+		},
+		{
+			id: 'account',
+			name: 'Your account',
+			icon: UserIcon,
+			lines: account.lines,
+			tip: 'Yours only: colours, your email, signing in.',
+		},
 	]
 	return (
-		<div className="mx-auto max-w-270 py-3">
-			<header>
-				<h1 className="text-title font-semibold tracking-tight">Settings</h1>
-				<p className="mt-1.5 text-ink-2">
-					The workspace, its people, and where alerts go. Each app, server and the control server has its own
-					Settings tab.
-				</p>
-			</header>
-			<div className="mt-6">
-				<SettingsPane sections={sections} current={section} hrefFor={(id) => `/${w.id}/settings/${id}`} />
-			</div>
+		<div>
+			<ListHead
+				title="Settings"
+				lead="The workspace, its people, and where alerts go. Each app, server and the control server has its own Settings."
+			/>
+			<SettingsPane7 sections={sections} current={section} />
 			{general.dialogs}
 			{alerts.dialogs}
 			{mail.dialogs}

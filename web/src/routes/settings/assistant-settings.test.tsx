@@ -59,7 +59,8 @@ const section = () => renderAt('/w1/settings/assistant')
 /** The provider form, opened from its line. */
 async function providerForm(word: 'Choose' | 'Change') {
 	section()
-	await userEvent.click(await screen.findByRole('button', { name: `${word}: Provider` }))
+	const group = await screen.findByRole('region', { name: 'Assistant' })
+	await userEvent.click(await within(group).findByRole('button', { name: `${word}: Provider` }))
 	return screen.findByRole('form', { name: 'Provider and key' })
 }
 

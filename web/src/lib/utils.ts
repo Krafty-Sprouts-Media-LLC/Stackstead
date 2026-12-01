@@ -14,6 +14,7 @@ export const cn = createCn({
 						'say',
 						'head',
 						'h2',
+						'sec',
 						'ui',
 						'note',
 						'more',

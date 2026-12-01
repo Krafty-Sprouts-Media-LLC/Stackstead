@@ -754,3 +754,26 @@ SCREENS.backups7 = {
 	//  - the restore test's words differ, so they wrap to a different height.
 	allow: ['table.height', 'restore test.height'],
 }
+
+// ---- V7 workspace Settings (redesign/v7 views/wsettings7.js, settings7.js): the Settings V7 shape.
+SCREENS.settings7 = {
+	live: '/w1/settings',
+	v6: '#/settings',
+	liveReady: 'section[data-sec]',
+	pairs: [
+		['title', 'main h1', '.page h1', { text: true }],
+		['lead', 'main h1 + p', '.page .lead', { text: true }],
+		['rail', 'aside[aria-label="Settings"]', '.s7-rail'],
+		['only what I changed', 'aside[aria-label="Settings"] > div:has(> label)', '.s7-only'],
+		['group', 'nav[aria-label="Groups"] button', '.s7-g'],
+		['group name', 'nav[aria-label="Groups"] button span', '.s7-g span'],
+		['section', 'section[data-sec="general"]', '#s7-general'],
+		['section name', 'section[data-sec="general"] h2', '#s7-general .h2', { text: true }],
+		['section words', 'section[data-sec="general"] h2 + p', '#s7-general .s7-head p'],
+		['card', 'section[data-sec="general"] > div:last-child', '#s7-general .s7-card'],
+	],
+	// Kept on purpose (each needs the owner's OK): the rail is one group taller (Mail, which the drawing
+	// has no group for); the General group and its card hold the lines the dashboard really has, so their
+	// heights follow them.
+	allow: ['rail.height', 'section.height', 'card.height'],
+}

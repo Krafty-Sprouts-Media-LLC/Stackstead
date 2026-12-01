@@ -3,7 +3,6 @@
 // invites waiting, and Invite. Owners and admins change roles, remove people
 // and revoke invites; admins are not offered the owner role.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { UserPlusIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
@@ -39,6 +38,7 @@ export function People() {
 	const [inviting, setInviting] = useState(false)
 	// The inline field's address, handed to the invite dialog when Invite is pressed.
 	const [draft, setDraft] = useState('')
+	const [inviteRole, setInviteRole] = useState<Role>('developer')
 	const [removing, setRemoving] = useState<Member | null>(null)
 	const [revoking, setRevoking] = useState<PendingInvite | null>(null)
 	const lastRemoving = useLast(removing)
@@ -67,33 +67,66 @@ export function People() {
 			</p>
 		)
 
+	const ROW =
+		'grid min-h-13.5 grid-cols-people items-center gap-3 border-b border-line max-md:grid-cols-people-narrow'
 	return (
 		<div>
-			<ul aria-label="People" className="divide-y divide-line">
+			{admin && (
+				<form
+					className="flex flex-wrap gap-2 border-b border-line py-3.5"
+					onSubmit={(e) => {
+						e.preventDefault()
+						setInviting(true)
+					}}
+				>
+					<Input
+						type="email"
+						aria-label="Email to invite"
+						placeholder="Invite: name@example.com"
+						value={draft}
+						onChange={(e) => setDraft(e.target.value)}
+						autoComplete="off"
+						className="h-8.5 flex-field"
+					/>
+					<Pick
+						label="Role"
+						value={inviteRole}
+						onChange={(r) => setInviteRole(r as Role)}
+						options={roleOptions}
+						className="h-8.5 w-auto"
+					/>
+					<Button type="submit" size="sm">
+						Invite
+					</Button>
+				</form>
+			)}
+			<ul aria-label="People" className="m-0 list-none p-0">
 				{members.data.map((m) => {
 					const fixed = !admin || (m.role === 'owner' && !isOwner)
 					return (
-						<li key={m.userId} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
+						<li key={m.userId} className={ROW}>
 							<span
 								aria-hidden="true"
-								className="grid size-8 shrink-0 place-items-center rounded-full bg-fill-2 text-tag font-semibold text-ink-2"
+								className="grid size-7 shrink-0 place-items-center rounded-full bg-fill-2 text-note font-semibold text-ink"
 							>
 								{initials(m.email)}
 							</span>
-							<span className="min-w-0 flex-1">
-								<span className="flex flex-wrap items-center gap-2">
-									<b className="font-medium break-all">{m.email}</b>
-									{m.userId === myId && <Tag>You</Tag>}
-								</span>
-								<span className="text-note text-ink-3">
+							<span className="min-w-0">
+								<b className="block truncate font-medium">
+									{m.email}
+									{m.userId === myId && ' (you)'}
+								</b>
+								<span className="block truncate text-note text-ink-3">
 									Last signed in {m.lastLoginAt ? ago(m.lastLoginAt) : 'never'}
 								</span>
 							</span>
-							<Tag className={m.totpEnabled ? 'bg-ok-soft text-ok-ink' : 'bg-warn-soft text-warn-ink'}>
-								{m.totpEnabled ? 'Two-step on' : 'Two-step off'}
-							</Tag>
+							<span>
+								<Tag className={m.totpEnabled ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn'}>
+									{m.totpEnabled ? 'Two-step on' : 'Two-step off'}
+								</Tag>
+							</span>
 							{fixed ? (
-								<span className="w-30 text-right text-ui">{ROLE_TEXT[m.role][0]}</span>
+								<span className="text-right text-more text-ink-2">{ROLE_TEXT[m.role][0]}</span>
 							) : (
 								<Pick
 									label={`Role for ${m.email}`}
@@ -115,60 +148,41 @@ export function People() {
 									Remove
 								</Button>
 							) : (
-								<span className="w-16" />
+								<span />
 							)}
 						</li>
 					)
 				})}
 				{(invites.data ?? []).map((i) => (
-					<li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
+					<li key={i.id} className={ROW}>
 						<span
 							aria-hidden="true"
-							className="grid size-8 shrink-0 place-items-center rounded-full border border-dashed border-line-strong text-tag text-ink-3"
+							className="grid size-7 shrink-0 place-items-center rounded-full border border-dashed border-line-strong text-note text-ink-3"
 						>
 							{initials(i.email)}
 						</span>
-						<span className="min-w-0 flex-1">
-							<b className="font-medium break-all">{i.email}</b>
-							<span className="block text-note text-ink-3">
+						<span className="min-w-0">
+							<b className="block truncate font-medium">{i.email}</b>
+							<span className="block truncate text-note text-ink-3">
 								Invited as {ROLE_TEXT[i.role][0]} {ago(i.createdAt)}; the link works until{' '}
 								{new Date(i.expiresAt).toLocaleDateString()}
 							</span>
 						</span>
-						<Tag>Waiting</Tag>
+						<span>
+							<Tag>Waiting</Tag>
+						</span>
+						<span />
 						<Button size="sm" variant="ghost" onClick={() => setRevoking(i)}>
 							Revoke
 						</Button>
 					</li>
 				))}
 			</ul>
-			{admin && (
-				<form
-					className="mt-3 flex flex-wrap items-center gap-2"
-					onSubmit={(e) => {
-						e.preventDefault()
-						setInviting(true)
-					}}
-				>
-					<Input
-						type="email"
-						aria-label="Email to invite"
-						placeholder="name@example.com"
-						value={draft}
-						onChange={(e) => setDraft(e.target.value)}
-						className="w-72 max-w-full"
-					/>
-					<Button type="submit" size="sm">
-						<UserPlusIcon data-icon="inline-start" />
-						Invite
-					</Button>
-					<p className="w-full text-note text-ink-3">
-						Invite links are stored scrambled, so they cannot be shown again. If someone lost theirs, revoke
-						it and invite them again.
-					</p>
-				</form>
-			)}
-			<div className="mt-8">
+			<p className="py-2.5 pb-3.5 text-more text-ink-3">
+				Owners can do everything. Admins everything but delete the workspace. Developers deploy and read logs.
+				Viewers only look.
+			</p>
+			<div className="pb-3.5">
 				<LeavePanel w={w} />
 			</div>
 			<InviteDialog
@@ -179,6 +193,7 @@ export function People() {
 					if (!o) setDraft('')
 				}}
 				initial={draft}
+				initialRole={inviteRole}
 			/>
 			<Confirm
 				open={removing != null}
