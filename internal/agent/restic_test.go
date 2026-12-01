@@ -1050,24 +1050,99 @@ func TestForgetAllRefusesWithoutAPartTag(t *testing.T) {
 // server's reconcile. Only a complete listing is reported: anything restic
 // says on stderr (a snapshot it could not load) fails the job, so a partial
 // listing never marks a restore point gone.
-func TestListReportsEveryRestorePoint(t *testing.T) {
+func TestListAnswersOnlyForThePointsAsked(t *testing.T) {
 	h := newHelperWorld(t)
-	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	a, b, n := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
 	h.f.answer = func(args []string, _ []byte) (string, error) {
 		if args[0] == "snapshots" {
-			return `[{"id":"` + a + `","short_id":"aaaaaaaa","tags":["service:x","run:r1","keep"]},{"id":"` + b + `"},{"id":"--bad","tags":["run:r2"]}]` + "\n", nil
+			return `[{"id":"` + a + `","short_id":"aaaaaaaa","tags":["service:x","run:r1"]},{"id":"` + n + `","tags":["run:r3","keep"]},{"id":"--bad","tags":["run:r2"]}]` + "\n", nil
 		}
 		return "", nil
 	}
-	res := h.job(proto.JobBackupList, proto.BackupJob{})
-	if !res.OK || res.Backup == nil || !res.Backup.Listed || strings.Join(res.Backup.Snapshots, ",") != a+","+b {
+	res := h.job(proto.JobBackupList, proto.BackupJob{Check: []proto.PointCheck{
+		{Name: a, Run: "r1"}, {Name: b, Run: "r2"}, {Name: strings.Repeat("d", 64), Run: "r3"}, {Name: "cccccccc", Run: "r4"},
+	}})
+	if !res.OK || res.Backup == nil || !res.Backup.Listed {
 		t.Fatalf("result = %+v", res)
 	}
-	if len(res.Backup.RunOf) != 1 || res.Backup.RunOf[a] != "r1" {
-		t.Fatalf("runs = %v, want %s from run r1 only", res.Backup.RunOf, a)
+	if res.Backup.Total != 2 {
+		t.Fatalf("total = %d, want the 2 points listed", res.Backup.Total)
+	}
+	if got := strings.Join(res.Backup.Missing, ","); got != b {
+		t.Fatalf("missing = %q, want only %s (--bad is not a name)", got, b)
+	}
+	if len(res.Backup.Renamed) != 1 || res.Backup.Renamed[strings.Repeat("d", 64)] != n {
+		t.Fatalf("renamed = %v, want the r3 point found by its run", res.Backup.Renamed)
 	}
 	if got := strings.Join(h.f.find("snapshots")[0].o.Cmd, " "); !strings.Contains(got, "--json") || strings.Contains(got, "--tag") || strings.Contains(got, "--host") {
 		t.Fatalf("snapshots args = %q, want every point, unfiltered", got)
+	}
+}
+
+// #1223: a repository with more points than one message to the control
+// server can hold is still listed; the answer names only what was asked
+// about, so it stays far under the control server's read limit, which would
+// otherwise end the helper's whole connection.
+func TestListOfAHugeRepositoryFitsOneMessage(t *testing.T) {
+	h := newHelperWorld(t)
+	const points = 40000
+	var listing strings.Builder
+	listing.WriteString("[")
+	check := make([]proto.PointCheck, 0, 10000)
+	for i := range points {
+		name := fmt.Sprintf("%064x", i+1)
+		if i > 0 {
+			listing.WriteString(",")
+		}
+		fmt.Fprintf(&listing, `{"id":%q,"tags":["service:01a232ef-c8fc-732c-9d7a-99dba139600b","run:01a232ef-c913-7e22-a7c0-%012x"]}`, name, i)
+		if len(check) < cap(check) {
+			check = append(check, proto.PointCheck{Name: fmt.Sprintf("%064x", points+i+1), Run: fmt.Sprintf("x-%d", i)}) // all missing
+		}
+	}
+	listing.WriteString("]")
+	if listing.Len() <= proto.HubReadLimit {
+		t.Fatalf("the listing is %d bytes, want over the %d limit", listing.Len(), proto.HubReadLimit)
+	}
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		if args[0] == "snapshots" {
+			return listing.String(), nil
+		}
+		return "", nil
+	}
+	res := h.job(proto.JobBackupList, proto.BackupJob{Check: check})
+	if !res.OK || res.Backup == nil || len(res.Backup.Missing) != len(check) {
+		t.Fatalf("result: ok %v, %d missing", res.OK, len(res.Backup.Missing))
+	}
+	raw, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) > proto.HubReadLimit/2 {
+		t.Fatalf("the answer is %d bytes for %d points asked, over half the %d limit", len(raw), len(check), proto.HubReadLimit)
+	}
+}
+
+// #1223: restic 0.19.1 with --json says nothing while it waits for a lock
+// (checked against a real prune holding an exclusive lock: the listing
+// waited, then exited 0 with an empty stderr). Should a version print its
+// waiting line, the listing is still good; any other word still fails it.
+func TestListWaitingForALockIsNoWarning(t *testing.T) {
+	h := newHelperWorld(t)
+	a := strings.Repeat("a", 64)
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		if args[0] == "snapshots" {
+			return `[{"id":"` + a + `"}]`, nil
+		}
+		return "", nil
+	}
+	h.f.stderr = "repo already locked, waiting up to 30m0s for the lock\n"
+	res := h.job(proto.JobBackupList, proto.BackupJob{Check: []proto.PointCheck{{Name: a}}})
+	if !res.OK || res.Backup == nil || !res.Backup.Listed || len(res.Backup.Missing) != 0 {
+		t.Fatalf("a listing that waited for a lock = %+v", res)
+	}
+	h.f.stderr = "repo already locked, waiting up to 30m0s for the lock\nLoad(<snapshot/bbbbbbbbbb>, 0, 0) failed: connection reset by peer\n"
+	if res := h.job(proto.JobBackupList, proto.BackupJob{Check: []proto.PointCheck{{Name: a}}}); res.OK {
+		t.Fatalf("a warning after the wait was ignored: %+v", res)
 	}
 }
 
