@@ -100,13 +100,9 @@ async function signIn(page) {
 		await page.getByRole('button', { name: /^Sign in as/ }).click()
 		await page.waitForURL((u) => !u.pathname.startsWith('/signin'))
 	}
-	// Waits for the redirect into the workspace: a slow first load can still be on / or a page in between.
-	await page.waitForURL((u) => {
-		const first = u.pathname.split('/')[1]
-		return first !== '' && first !== 'signin'
-	})
-	await page.waitForTimeout(800)
-	return new URL(page.url()).pathname.split('/')[1]
+	// The workspace comes from the API: a slow first load may not have left / yet.
+	const me = await (await page.request.get(`${LIVE}/api/v1/me`)).json()
+	return me.workspaces[0].id
 }
 
 /** Lets a page's scrolling boxes grow to their content, for a whole-page picture. */
