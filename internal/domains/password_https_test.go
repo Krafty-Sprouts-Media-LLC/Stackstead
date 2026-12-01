@@ -18,8 +18,11 @@ import (
 // whether the app has a password at all.
 func (f *fixture) passwordOf(t *testing.T, host string) (string, bool) {
 	t.Helper()
-	kinds, app := domains.Passwords(context.Background(), f.pool, f.web, f.domains(t))
-	return kinds[host], app
+	kinds, app, err := domains.Passwords(context.Background(), f.pool, f.web, f.domains(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return kinds[f.idOf(t, host)], app
 }
 
 // An address that asks for a password always sends plain HTTP to HTTPS
@@ -130,3 +133,4 @@ func TestNoPasswordSwitchClearedWhenThePasswordGoes(t *testing.T) {
 		t.Fatalf("open.example.com lost its switch while the app still has a password: %+v", r)
 	}
 }
+

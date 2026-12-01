@@ -73,19 +73,23 @@ func (s *server) serviceAddresses(w http.ResponseWriter, r *http.Request) {
 	}
 	// Which password each address asks for, from the same source as its
 	// route, a restore copy's included (#1185).
-	kinds, appHas := domains.Passwords(ctx, s.Pool, x.ID, own)
+	kinds, appHas, err := domains.Passwords(ctx, s.Pool, x.ID, own)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
 	for _, d := range own {
 		cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		dns := domains.Check(cctx, net.DefaultResolver, d.Host, ours)
 		cancel()
-		item := map[string]any{"id": d.ID, "host": d.Host, "kind": "own", "forceHttps": d.ForceHTTPS || kinds[d.Host] != domains.PasswordNone, "wwwRedirect": d.WWWRedirect,
+		item := map[string]any{"id": d.ID, "host": d.Host, "kind": "own", "forceHttps": d.ForceHTTPS || kinds[d.ID] != domains.PasswordNone, "wwwRedirect": d.WWWRedirect,
 			"basicAuthUser": d.BasicAuth, "pathPrefix": d.PathPrefix, "maxBodyBytes": d.MaxBodyBytes, "dns": dns, "cert": d.Cert,
 			"role": d.Role, "removable": true,
 			// Which password it asks for (own, app or none) and the switch
 			// that makes it public on purpose (#1181).
 			// An address that asks for a password is always HTTPS (#1185),
 			// so forceHttps above says what it does, not only what was chosen.
-			"password": kinds[d.Host], "noPassword": d.NoPassword}
+			"password": kinds[d.ID], "noPassword": d.NoPassword}
 		if d.Role == domains.RoleRedirect && d.Host != target {
 			addRedirect(item, target, main)
 		}

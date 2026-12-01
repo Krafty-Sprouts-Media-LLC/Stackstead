@@ -186,7 +186,11 @@ func Routes(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, appRoutes(ctx, q, s, up, own)...)
+		routes, err := appRoutes(ctx, q, s, up, own)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, routes...)
 	}
 	return out, nil
 }
@@ -425,10 +429,14 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 				if err != nil {
 					return actions.Result{}, err
 				}
+				app, err := appPasswordOf(ctx, tx, s.ID, own)
+				if err != nil {
+					return actions.Result{}, err
+				}
 				switch {
 				case user != nil:
 					return actions.Result{}, actions.Invalid(host + " asks for a password, so it is reached only over HTTPS and the password never crosses the network unencrypted. Leave Force HTTPS on, or add it without a password.")
-				case appPasswordOf(ctx, tx, s.ID, own) != nil:
+				case app != nil:
 					return actions.Result{}, actions.Invalid(host + " would ask for " + s.Name + "'s password, so it is reached only over HTTPS and the password never crosses the network unencrypted. Leave Force HTTPS on.")
 				}
 			}
@@ -565,7 +573,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 				summary += "; " + next + " is its main address now"
 			}
 			// Its last password may have gone with it (#1185).
-			cleared, err := clearNoPassword(ctx, tx, s.ID)
+			cleared, err := clearNoPassword(ctx, tx, c.WorkspaceID, s.ID)
 			if err != nil {
 				return actions.Result{}, err
 			}

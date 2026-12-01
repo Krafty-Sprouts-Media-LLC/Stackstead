@@ -362,6 +362,22 @@ var migrationRe = regexp.MustCompile(`(?i)\b(running|applying|run|apply)\b.*\b(m
 // lines also say that, it is not still running, so no hint (#1173).
 var migrationDoneRe = regexp.MustCompile(`(?i)\b(applied|complete|completed|done|finished)\b`)
 
+// migrationRunning reports whether lines end like a migration still
+// running: one says so, and no later line says it finished (#1173). A step
+// that ended before another began ("0041 done", then "Applying 0042") is
+// still running.
+func migrationRunning(lines []string) bool {
+	for i := len(lines) - 1; i >= 0; i-- {
+		if migrationRe.MatchString(lines[i]) && !migrationDoneRe.MatchString(lines[i]) {
+			return true
+		}
+		if migrationDoneRe.MatchString(lines[i]) {
+			return false
+		}
+	}
+	return false
+}
+
 // migrationLines is how many of the last lines are read for a migration
 // running at start: what the copy was doing when it was stopped.
 const migrationLines = 3
@@ -393,7 +409,7 @@ func (r *Reconciler) neverAnswered(s proto.DesiredService, err error, timeout ti
 		return msg
 	}
 	msg += fmt.Sprintf(" Its last line was \"%s\".", last)
-	if window := strings.Join(tailLines(tail, migrationLines), "\n"); migrationRe.MatchString(window) && !migrationDoneRe.MatchString(window) {
+	if migrationRunning(tailLines(tail, migrationLines)) {
 		msg += " That looks like a migration running at start. Move it to the Release command (Settings, Deploy behaviour): it runs once before the new copies start and the health check does not time it."
 	}
 	return msg
@@ -406,10 +422,10 @@ var escapeRe = regexp.MustCompile(`\x1b(\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x0
 // screen after carriage returns (progress written over itself shows only its
 // last state), with escape codes and other control characters taken out.
 func plainLine(l string) string {
+	l = escapeRe.ReplaceAllString(l, "")
 	if i := strings.LastIndexByte(strings.TrimRight(l, "\r"), '\r'); i >= 0 {
 		l = l[i+1:]
 	}
-	l = escapeRe.ReplaceAllString(l, "")
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		if r == '\t' {
 			return ' '

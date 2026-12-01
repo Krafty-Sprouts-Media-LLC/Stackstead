@@ -303,7 +303,7 @@ func TestJobs_FinishedMigrationGetsNoReleaseHint(t *testing.T) {
 		}
 	}
 	// Still running at the end: the hint stays.
-	for _, last := range []string{"Applying migration 0042_orders", "Migrating: 2026_11_06_add_email", "INFO  [alembic.runtime.migration] Running upgrade abc -> def"} {
+	for _, last := range []string{"Applying migration 0041_users ... done\nApplying migration 0042_orders", "Applying migration 0042_orders", "Migrating: 2026_11_06_add_email", "INFO  [alembic.runtime.migration] Running upgrade abc -> def"} {
 		f := newFakeDocker()
 		f.healthErr = errors.New("did not answer on port 3000 at / within 5m0s")
 		r := newReconciler(t, f, t.TempDir())
@@ -312,7 +312,7 @@ func TestJobs_FinishedMigrationGetsNoReleaseHint(t *testing.T) {
 		s.Health = proto.HealthCheck{Kind: "http", Port: 3000, Path: "/", Timeout: 5 * time.Minute}
 		name := proto.ContainerName(s, 1)
 		f.containers[name] = &proto.ContainerState{Name: name, ServiceID: s.ID, State: "running", StartedAt: time.Now().Add(-5 * time.Minute)}
-		f.said = map[string][]string{name: {"booting", last}}
+		f.said = map[string][]string{name: append([]string{"booting"}, strings.Split(last, "\n")...)}
 		res := r.RunJob(context.Background(), job(proto.JobHealth, s, name))
 		if res.OK || !strings.Contains(res.Message, "Release command") {
 			t.Fatalf("last line %q: message %q, want the Release command hint", last, res.Message)

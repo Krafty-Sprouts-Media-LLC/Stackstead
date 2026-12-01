@@ -83,7 +83,7 @@ func Target(temporary string, own []Domain) string {
 
 // appRoutes are one app's routes: its Stackstead address, each own domain,
 // and the www twin of each domain with the www switch on.
-func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []string, own []Domain) []proto.Route {
+func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []string, own []Domain) ([]proto.Route, error) {
 	var out []proto.Route
 	t := Temporary(ctx, q, s)
 	target := Target(t, own)
@@ -94,7 +94,10 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 	// The app's password covers every address that shows it (#1181): its
 	// own domains' (#103), or for a restore's test copy the password the
 	// restore showed once.
-	app := appPasswordOf(ctx, q, s.ID, own)
+	app, err := appPasswordOf(ctx, q, s.ID, own)
+	if err != nil {
+		return nil, err
+	}
 	if t != "" {
 		temp := proto.Route{ServiceID: s.ID.String(), Hosts: []string{t}, Upstreams: up, ForceHTTPS: true, BasicAuth: app}
 		// A redirect keeps the password while it still carries the
@@ -138,7 +141,7 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 				BasicAuth: r.BasicAuth})
 		}
 	}
-	return out
+	return out, nil
 }
 
 // domainExists reports whether host is any app's own domain.
