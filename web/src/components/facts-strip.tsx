@@ -18,7 +18,7 @@ export function FactCell({ label, value, note }: Omit<Fact, 'id'>) {
 	return (
 		<div className="min-w-0 bg-bg px-4.5 pt-3.75 pb-4">
 			<dt className="text-note font-medium text-ink-3">{label}</dt>
-			<dd className="m-0 mt-0.75 min-w-0 font-medium wrap-anywhere">{value}</dd>
+			<dd className="m-0 mt-0.75 flex min-w-0 items-center gap-1.5 font-medium wrap-anywhere">{value}</dd>
 			{note && <dd className="m-0 mt-0.5 text-note text-ink-3">{note}</dd>}
 		</div>
 	)
@@ -40,7 +40,7 @@ export function FactsStrip({
 		<dl
 			aria-label={label}
 			className={cn(
-				'm-0 grid grid-cols-facts gap-px overflow-hidden rounded-2xl bg-line ring-1 ring-line',
+				'm-0 grid grid-cols-facts gap-px overflow-hidden rounded-card bg-line ring-1 ring-line',
 				className,
 			)}
 		>

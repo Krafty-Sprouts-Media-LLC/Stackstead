@@ -105,7 +105,7 @@ export function ChartCard({
 			aria-label={label}
 			data-bad={bad ? 'true' : undefined}
 			className={cn(
-				'm-0 flex min-w-0 flex-col rounded-2xl bg-bg px-4.5 pt-4 pb-3.5 ring-1 ring-line transition-shadow ring-inset hover:ring-line-strong',
+				'm-0 flex min-w-0 flex-col rounded-card bg-bg px-4.5 pt-4 pb-3.5 ring-1 ring-line transition-shadow ring-inset hover:ring-line-strong',
 				bad && 'ring-err/40',
 				className,
 			)}
@@ -137,5 +137,17 @@ export function ChartCard({
 				{chart || <p className="pt-5 text-center text-note text-ink-3">No numbers yet</p>}
 			</div>
 		</figure>
+	)
+}
+
+/**
+ * The row the cards sit in (redesign/v7 .v7c-charts): four across, two when its own
+ * width is under 881px, one under 561px. It measures the row's own container, not the screen.
+ */
+export function ChartRow({ children }: { children: ReactNode }) {
+	return (
+		<div className="@container">
+			<div className="grid grid-cols-1 gap-3.5 @cards-2:grid-cols-2 @cards-4:grid-cols-4">{children}</div>
+		</div>
 	)
 }

@@ -5,14 +5,7 @@
 // Stackstead way, backups and Stackstead itself. No number is made up: no data
 // says so. A workspace with no app yet gets the first-run guide.
 import { useQueries, useQuery } from '@tanstack/react-query'
-import {
-	ArrowRightIcon,
-	CircleCheckIcon,
-	FlagIcon,
-	PlusIcon,
-	SparklesIcon,
-	TriangleAlertIcon,
-} from 'lucide-react'
+import { ArrowRightIcon, CheckIcon, PlusIcon, ServerIcon, SparklesIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { alertCountQuery, alertsQuery } from '@/api/alerts'
 import {
@@ -30,18 +23,20 @@ import { controlInfoQuery, updatesQuery } from '@/api/updates'
 import { uptimeQuery } from '@/api/uptime'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { useMe } from '@/auth/session'
+import { CHART_RANGES, ChartCard, ChartRow, compareWithBefore, meanOf } from '@/components/chart-card'
 import { Dot } from '@/components/dot'
-import { Figures } from '@/components/figures'
+import { FactCell, FactsStrip } from '@/components/facts-strip'
 import { appHue, Lane, type LaneApp } from '@/components/lane'
 import { LineChart } from '@/components/line-chart'
 import { Go } from '@/components/link'
 import { StacksteadTile } from '@/components/mark'
 import { Meter } from '@/components/meter'
-import { Problem } from '@/components/problem'
+import { ProblemStrip } from '@/components/problem-strip'
 import { MORE, Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { Tag } from '@/components/tag'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { clock } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
 import { useAppKey } from '@/routes/apps/PartChoice'
@@ -53,20 +48,8 @@ import { notifyQuery } from '@/routes/settings/notify'
 import { useCurrentWorkspace } from '@/workspace'
 
 type Range = Overview['range']
-const RANGES: [Range, string][] = [
-	['1h', 'Live'],
-	['24h', '24 hours'],
-	['7d', '7 days'],
-]
-const AXIS: Record<Range, [string, string, string]> = {
-	'1h': ['1 h ago', '30 min', 'now'],
-	'24h': ['24 h ago', '12 h', 'now'],
-	'7d': ['7 days ago', '3 days', 'now'],
-}
 const GB = 1024 ** 3
 const fmtBytes = (b: number) => (b >= GB ? `${+(b / GB).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`)
-const clock = (iso: string) =>
-	new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 const ASK = cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-brand')
 /** "38 min ago", "3 h ago", "2 days ago". */
 function ago(iso: string) {
@@ -78,11 +61,12 @@ function ago(iso: string) {
 const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong')
 
 /** The headline: the state in a few words; never an all-clear before everything was read. */
-export function headline(needs: number, unread: boolean, looking = false) {
+export function headline(needs: number, unread: boolean, looking = false, apps = 0) {
 	if (needs === 0 && looking) return 'Looking at everything…'
 	if (needs === 0 && unread) return 'Running. Some of it could not be read.'
-	if (needs === 0) return 'Everything is running.'
-	return `Running. ${needs === 1 ? 'One thing needs' : `${needs} things need`} you.`
+	if (needs === 0) return 'Everything is running. Nothing needs you.'
+	const running = apps > 0 ? `${apps} ${apps === 1 ? 'app is' : 'apps are'} running.` : 'Running.'
+	return `${running} ${needs === 1 ? 'One thing needs' : `${needs} things need`} you.`
 }
 
 /** The activity of the workspace, newest first. */
@@ -106,7 +90,7 @@ function Running({ ws, d }: { ws: string; d: WorkspaceDeployment }) {
 	}, [])
 	const secs = Math.max(0, Math.round((now - since) / 1000))
 	return (
-		<div className="border-line border-b pb-3.5">
+		<div className="mb-1 border-line border-b pt-3 pb-3.5">
 			<Go
 				href={`/${ws}/deployments/${d.id}`}
 				className="flex items-baseline justify-between gap-3 hover:text-brand"
@@ -189,9 +173,9 @@ function Host({
 				className="flex min-w-0 items-center gap-2.5 md:w-42.5 md:shrink-0"
 			>
 				<Dot tone={online ? 'ok' : 'err'} />
-				<span className="min-w-0">
-					<b className="block truncate leading-tight font-semibold">{s.name}</b>
-					<span className="block text-xs text-ink-3">
+				<span className="min-w-0 text-xs">
+					<b className="block truncate leading-name font-semibold">{s.name}</b>
+					<span className="block leading-normal text-ink-3">
 						{s.cpuCount} vCPU, {fmtBytes(s.memTotalBytes)}
 					</span>
 				</span>
@@ -253,9 +237,9 @@ function ControlHost({ ws }: { ws: string }) {
 		<div className="grid gap-x-5.5 gap-y-2 py-4 md:flex md:items-start">
 			<Go href={`/${ws}/control`} className="flex min-w-0 items-center gap-2.5 md:w-42.5 md:shrink-0">
 				<StacksteadTile />
-				<span className="min-w-0">
-					<b className="block truncate leading-tight font-semibold">{info.data.name}</b>
-					<span className="block text-xs text-ink-3">Runs Stackstead</span>
+				<span className="min-w-0 text-xs">
+					<b className="block truncate leading-name font-semibold">{info.data.name}</b>
+					<span className="block leading-normal text-ink-3">Runs Stackstead</span>
 				</span>
 			</Go>
 			<div className="min-w-0 flex-1">
@@ -271,27 +255,6 @@ function ControlHost({ ws }: { ws: string }) {
 	)
 }
 
-/** A ring for "n of m". */
-function Ring({ n, of }: { n: number; of: number }) {
-	const r = 22
-	const c = 2 * Math.PI * r
-	return (
-		<svg viewBox="0 0 54 54" className="size-13.5 shrink-0 -rotate-90" aria-hidden="true">
-			<circle cx="27" cy="27" r={r} className="fill-none stroke-fill-2" strokeWidth={6} />
-			<circle
-				cx="27"
-				cy="27"
-				r={r}
-				className="fill-none stroke-ok transition-all duration-500"
-				strokeWidth={6}
-				strokeLinecap="round"
-				strokeDasharray={c}
-				strokeDashoffset={c * (1 - n / Math.max(1, of))}
-			/>
-		</svg>
-	)
-}
-
 /** The workspace's Home. */
 export function HomePage() {
 	const w = useCurrentWorkspace()
@@ -304,7 +267,7 @@ export function HomePage() {
 	const coverage = useQuery(coverageQuery(w.id))
 	const open = useQuery(alertsQuery(w.id))
 	const count = useQuery(alertCountQuery(w.id))
-	const overview = useQuery(overviewQuery(w.id, range))
+	const overview = useQuery(overviewQuery(w.id, range, range === '7d' ? 'week' : 'day'))
 	const activity = useQuery(recentActivity(w.id))
 	const uptime = useQuery(uptimeQuery(w.id))
 	const runs = useQuery(runsQuery(w.id, { limit: 300 }))
@@ -399,116 +362,148 @@ export function HomePage() {
 		(p, i) => open_[i]?.filter((n) => n.kind === 'exception').map((n) => ({ p, n })) ?? [],
 	)
 
-	// Backups: the last 14 nights, each all finished, something failed, or none.
-	const nights = Array.from({ length: 14 }, (_, i) => {
-		const d = new Date()
-		d.setDate(d.getDate() - (13 - i))
-		const day = d.toDateString()
-		const those = (runs.data ?? []).filter((r) => new Date(r.queuedAt).toDateString() === day)
-		const tone =
-			those.length === 0
-				? 'none'
-				: those.some((r) => r.status === 'failed')
-					? 'bad'
-					: those.some((r) => r.status === 'running' || r.status === 'queued')
-						? 'run'
-						: 'ok'
-		return { day, tone }
-	})
+	// Backups: what the last 24 hours did.
 	// "Last night" is the last 24 hours, whatever time it is now and wherever the viewer is.
 	const lastDay = (runs.data ?? []).filter((r) => Date.now() - Date.parse(r.queuedAt) < 86_400_000)
 	const backedUp = (coverage.data ?? []).filter((c) => c.kind !== 'platform')
 
-	return (
-		<div className="mx-auto max-w-270 py-3">
-			<header className="flex flex-wrap items-end justify-between gap-4">
-				<div>
-					<h1 className="flex items-center gap-3 text-title-s font-semibold md:text-title tracking-tight">
-						{looking && !items.length ? null : items.length || unread.length ? (
-							<TriangleAlertIcon className="size-6 text-warn" aria-hidden="true" />
-						) : (
-							<CircleCheckIcon className="size-6 text-ok" aria-hidden="true" />
-						)}
-						{headline(items.length, unread.length > 0, looking)}
-					</h1>
-					<p className="mt-1.5 text-ink-2">
-						{list.length} {list.length === 1 ? 'app' : 'apps'} with {parts} {parts === 1 ? 'part' : 'parts'}{' '}
-						on {servers.data?.length ?? 0} {servers.data?.length === 1 ? 'server' : 'servers'}
-						{hasTraffic && lm ? (
+	// The charts: the period's requests a minute, the share that failed and the median answer
+	// time, each against the same hours a day (a week on the 7 day range) earlier.
+	const perMinute = ov ? ov.stepSeconds / 60 : 1
+	const per = (v: (number | null)[] | undefined) => v?.map((x) => (x == null ? null : x / perMinute))
+	const req = per(ov?.traffic.requests)
+	const reqBefore = per(ov?.before?.requests)
+	const share = (f: (number | null)[] | undefined, all: (number | null)[] | undefined) => {
+		const n = (all ?? []).reduce<number>((t, v) => t + (v ?? 0), 0)
+		return n > 0 ? ((f ?? []).reduce<number>((t, v) => t + (v ?? 0), 0) / n) * 100 : undefined
+	}
+	const failedNow = share(ov?.traffic.r5xx, ov?.traffic.requests)
+	const failedBefore = share(ov?.before?.r5xx, ov?.before?.requests)
+	const failing = failedNow != null && failedNow >= 1
+	const failedLine = (ov?.traffic.requests ?? []).map((n, i) => {
+		const f = ov?.traffic.r5xx[i]
+		return n == null || f == null || n === 0 ? null : (f / n) * 100
+	})
+	const when = range === '7d' ? 'last week' : 'yesterday'
+	const none = hasTraffic ? undefined : { text: noTraffic }
+	const upDays = new Map<string, number[]>()
+	for (const c of uptime.data ?? [])
+		for (const d of c.days.slice(-30))
+			if (d.upShare != null) upDays.set(d.day, [...(upDays.get(d.day) ?? []), d.upShare * 100])
+	const upLine = [...upDays.entries()]
+		.sort(([a], [b]) => a.localeCompare(b))
+		.map(([, v]) => v.reduce((t, x) => t + x, 0) / v.length)
+
+	const lastBackup = (runs.data ?? [])
+		.filter((r) => r.status === 'succeeded' && r.finishedAt)
+		.map((r) => r.finishedAt as string)
+		.sort()
+		.at(-1)
+	const backupFact =
+		runs.isError || coverage.isError
+			? {
+					value: 'Could not be read',
+					note: (
+						<Go href={`/${w.id}/backups`} className="text-brand">
+							Backups
+						</Go>
+					),
+				}
+			: coverage.isSuccess && backedUp.length === 0
+				? {
+						value: 'Not set up yet',
+						note: (
 							<>
-								{' '}
-								answered <b className="tabular-nums">{lm.requests.toLocaleString('en-US')}</b> requests in the
-								last minute.
+								No backups are set up yet ·{' '}
+								<Go href={`/${w.id}/backups`} className="text-brand">
+									Backups
+								</Go>
 							</>
-						) : (
-							'.'
-						)}
-					</p>
-				</div>
-				<Seg label="Time range" value={range} options={RANGES} onChange={setRange} />
+						),
+					}
+				: lastDay.some((r) => r.status === 'failed')
+					? {
+							value: 'Something failed',
+							note: (
+								<>
+									In the last 24 hours ·{' '}
+									<Go href={`/${w.id}/backups`} className="text-brand">
+										Backups
+									</Go>
+								</>
+							),
+						}
+					: lastDay.some((r) => r.status === 'succeeded')
+						? {
+								value: 'Every night finished',
+								note: (
+									<>
+										Last {lastBackup ? clock(lastBackup) : ''} ·{' '}
+										<Go href={`/${w.id}/backups`} className="text-brand">
+											Backups
+										</Go>
+									</>
+								),
+							}
+						: lastDay.length
+							? {
+									value: 'Backing up now',
+									note: (
+										<Go href={`/${w.id}/backups`} className="text-brand">
+											Backups
+										</Go>
+									),
+								}
+							: {
+									value: 'Nothing backed up in the last 24 hours',
+									note: (
+										<Go href={`/${w.id}/backups`} className="text-brand">
+											Backups
+										</Go>
+									),
+								}
+
+	const servers_ = servers.data ?? []
+	const sentence = headline(items.length, unread.length > 0, looking && !items.length, list.length)
+	const [first, ...restOf] = sentence.split('. ')
+	const say = restOf.length ? [`${first}.`, restOf.join('. ')] : [sentence, '']
+
+	return (
+		<div className="@container mt-1.5 grid gap-8.5">
+			<header className="grid gap-1">
+				<h1 className="text-say font-semibold tracking-say">
+					{say[0]} {say[1] && <span className="font-medium text-ink-2">{say[1]}</span>}
+				</h1>
+				<p className="mt-1.5 text-ink-2">
+					Their {parts} {parts === 1 ? 'part' : 'parts'} on {servers_.length}{' '}
+					{servers_.length === 1 ? 'server' : 'servers'}
+					{hasTraffic && lm ? (
+						<>
+							{' '}
+							answered <b className="font-semibold tabular-nums">{lm.requests.toLocaleString('en-US')}</b>{' '}
+							requests in the last minute.
+						</>
+					) : (
+						'.'
+					)}
+				</p>
 			</header>
 
-			<section aria-label="Figures" className="mt-7">
-				<Figures
-					items={[
-						{
-							label: 'Requests, last minute',
-							live: hasTraffic,
-							value: hasTraffic && lm ? lm.requests.toLocaleString('en-US') : '—',
-							note: hasTraffic ? 'Across every app' : noTraffic,
-						},
-						{
-							label: 'Failed',
-							hint: 'Answers of 500 and above, across every app.',
-							value: hasTraffic && lm ? String(lm.failedPct) : '—',
-							unit: hasTraffic ? '%' : undefined,
-							note: hasTraffic ? 'Of the last minute’s requests' : noTraffic,
-						},
-						{
-							label: 'Half answer within',
-							hint: 'The median time to answer, across every app.',
-							value: lm?.p50Ms != null ? String(lm.p50Ms) : '—',
-							unit: lm?.p50Ms != null ? 'ms' : undefined,
-							note: hasTraffic ? 'Across every app' : noTraffic,
-						},
-						{
-							label: 'Up, last 30 days',
-							value: up == null ? '—' : up >= 99.995 ? '100' : up.toFixed(2),
-							unit: up == null ? undefined : '%',
-							note:
-								up == null
-									? 'No address is checked yet'
-									: worst
-										? `${worst.c.address}, ${new Date(worst.d.day).toLocaleDateString([], { day: 'numeric', month: 'short' })}`
-										: 'Not once down',
-						},
-					]}
-				/>
-				{hasTraffic && ov && (
-					<LineChart
-						className="mt-4.5"
-						name={`Requests a minute, ${RANGES.find((r) => r[0] === range)?.[1]}`}
-						values={ov.traffic.requests.map((v) => (v == null ? null : v / (ov.stepSeconds / 60)))}
-						axis={AXIS[range]}
-					/>
-				)}
-			</section>
-
-			<div className="mt-11 grid gap-12 lg:flex">
-				<Section title="For you" count={items.length} className="lg:flex-1">
+			{(items.length > 0 ||
+				unread.length > 0 ||
+				(ov &&
+					servers_.some(
+						(s) => s.status === 'online' && !(ov.servers.find((x) => x.id === s.id)?.apps.length ?? 0),
+					))) && (
+				<div className="grid gap-2.5">
 					{unread.length > 0 && (
-						<p className="mb-2 text-ui text-warn-ink">
+						<p className="text-ui text-warn-ink">
 							What needs you could not all be read: {unread.join(', ')} did not answer, so something may be
 							missing.
 						</p>
 					)}
-					{items.length === 0 && unread.length === 0 && !looking && (
-						<p className="text-ink-2">
-							Nothing needs you. Servers report, the latest deploys went live, and nothing waits to deploy.
-						</p>
-					)}
 					{items.slice(0, 6).map((i) => (
-						<Problem key={i.key} tone={i.tone === 'err' ? 'err' : 'warn'} title={i.title} cause={i.body}>
+						<ProblemStrip key={i.key} tone={i.tone === 'err' ? 'err' : 'warn'} title={i.title} cause={i.body}>
 							<Go href={`/${w.id}${i.href}`} className={OUTLINE}>
 								{i.action}
 							</Go>
@@ -532,181 +527,260 @@ export function HomePage() {
 									Ask why
 								</button>
 							)}
-						</Problem>
+						</ProblemStrip>
 					))}
 					{ov &&
-						(servers.data ?? [])
+						servers_
 							.filter(
 								(s) => s.status === 'online' && !(ov.servers.find((x) => x.id === s.id)?.apps.length ?? 0),
 							)
 							.map((s) => (
-								<Problem
+								<div
 									key={`empty-${s.id}`}
-									tone="idea"
-									title={`${s.name} joined ${ago(s.createdAt)} and has nothing on it`}
-									cause={`${s.cpuCount} vCPU and ${fmtBytes(s.memTotalBytes)}: room for a small app.`}
+									className="flex flex-wrap items-center gap-2.5 rounded-note bg-side px-3.5 py-2.5 text-ui"
 								>
+									<ServerIcon className="size-4 flex-none text-ink-3" aria-hidden="true" />
+									<p className="min-w-0 flex-1 basis-90">
+										<b className="font-semibold">
+											{s.name} joined {ago(s.createdAt)} and has nothing on it
+										</b>
+										<span className="text-ink-3">
+											{' '}
+											· {s.cpuCount} vCPU and {fmtBytes(s.memTotalBytes)}: room for a small app.
+										</span>
+									</p>
 									<Go href={`/${w.id}/new/app`} className={OUTLINE}>
 										<PlusIcon className="size-3.5" aria-hidden="true" />
 										Add its first app
 									</Go>
-								</Problem>
+								</div>
 							))}
-				</Section>
-				<Section title="Now" className="lg:w-75 lg:shrink-0">
-					<div className="grid gap-3">
-						{running.map((d) => (
-							<Running key={d.id} ws={w.id} d={d} />
-						))}
-					</div>
-					<div className="mt-1">
-						{(activity.data ?? []).map((e) => (
-							<div key={e.id} className="flex gap-2.5 border-line py-2.25 text-ui not-first:border-t">
-								<time className="w-11.5 shrink-0 pt-px font-mono text-note text-ink-3">{clock(e.at)}</time>
-								<span className="min-w-0">
-									<span className="text-ink-3">{e.actorLabel}</span> {e.summary}
-								</span>
-							</div>
-						))}
-						{activity.data?.length === 0 && running.length === 0 && (
-							<p className="text-ink-2">Nothing has happened yet.</p>
-						)}
-						<Go href={`/${w.id}/activity`} className={cn(MORE, 'mt-1.5')}>
-							All activity
-							<ArrowRightIcon className="size-3.5" aria-hidden="true" />
-						</Go>
-					</div>
-				</Section>
-			</div>
+				</div>
+			)}
 
-			<Section
-				className="mt-11"
-				title="Where everything runs"
-				hint="Each server, with one block per app sized by the memory set aside for its parts (or what they use, when no limit is set). The stripes inside a block are its parts; databases are darker. Click a block to open the app."
-				action={
-					w.role === 'owner' || w.role === 'admin' ? (
-						<Go href={`/${w.id}/new/server`} className={OUTLINE}>
-							<PlusIcon className="size-3.5" aria-hidden="true" />
-							Server
-						</Go>
-					) : undefined
-				}
-			>
-				{servers.isError && (
-					<p className="text-ink-2">The servers could not be read. {servers.error.message}</p>
-				)}
-				<ControlHost ws={w.id} />
-				{(servers.data ?? []).map((s) => (
-					<Host
-						key={s.id}
-						ws={w.id}
-						s={s}
-						apps={ov?.servers.find((x) => x.id === s.id)?.apps ?? []}
-						deploying={deploying}
-						unread={overview.isError ? 'What runs here could not be read.' : !ov ? 'Looking…' : undefined}
+			<section aria-label="How everything is doing" className="min-w-0">
+				<div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
+					<h2 className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">
+						How everything is doing
+					</h2>
+					<Seg
+						label="Time range"
+						value={range}
+						options={CHART_RANGES}
+						onChange={(r) => (r === '1h' || r === '24h' || r === '7d') && setRange(r)}
+						small
 					/>
-				))}
-			</Section>
+				</div>
+				<ChartRow>
+					<ChartCard
+						label="Requests a minute, every app"
+						value={hasTraffic && lm ? lm.requests.toLocaleString('en-US') : '—'}
+						compare={
+							none ?? compareWithBefore({ now: meanOf(req), before: meanOf(reqBefore), kind: 'count', when })
+						}
+						chart={
+							hasTraffic &&
+							req && (
+								<LineChart
+									name={`Requests a minute, ${CHART_RANGES.find((r) => r[0] === range)?.[1]}`}
+									values={req}
+									height={64}
+								/>
+							)
+						}
+					/>
+					<ChartCard
+						label="Failed"
+						value={hasTraffic && lm ? String(lm.failedPct) : '—'}
+						unit={hasTraffic ? '%' : undefined}
+						bad={failing}
+						compare={none ?? compareWithBefore({ now: failedNow, before: failedBefore, kind: 'pct', when })}
+						chart={
+							hasTraffic && (
+								<LineChart
+									name="Share of answers that failed"
+									values={failedLine}
+									height={64}
+									tone={failing ? 'bad' : 'quiet'}
+								/>
+							)
+						}
+					/>
+					<ChartCard
+						label="Half answer within"
+						value={lm?.p50Ms != null ? String(lm.p50Ms) : '—'}
+						unit={lm?.p50Ms != null ? 'ms' : undefined}
+						compare={
+							none ??
+							compareWithBefore({
+								now: meanOf(ov?.traffic.p50Ms),
+								before: meanOf(ov?.before?.p50Ms),
+								kind: 'ms',
+								when,
+							})
+						}
+						chart={
+							hasTraffic &&
+							ov && (
+								<LineChart
+									name="Half of the answers within, in ms"
+									values={ov.traffic.p50Ms}
+									height={64}
+									tone="quiet"
+								/>
+							)
+						}
+					/>
+					<ChartCard
+						label="Up, last 30 days"
+						value={up == null ? '—' : up >= 99.995 ? '100' : up.toFixed(2)}
+						unit={up == null ? undefined : '%'}
+						compare={{
+							text:
+								up == null
+									? 'No address is checked yet'
+									: worst
+										? `${worst.c.address}, ${new Date(worst.d.day).toLocaleDateString([], { day: 'numeric', month: 'short' })}`
+										: 'Not once down',
+						}}
+						chart={
+							upLine.length > 1 && (
+								<LineChart
+									name="Share of time up, per day"
+									values={upLine}
+									height={64}
+									tone="quiet"
+									max={100.4}
+								/>
+							)
+						}
+					/>
+				</ChartRow>
+			</section>
 
-			<div className="mt-11 grid gap-9 md:grid-cols-3">
+			<div className="grid grid-cols-1 gap-x-12 gap-y-9 @split:grid-cols-map">
 				<Section
-					title="The Stackstead way"
-					hint="Stackstead does the platform’s jobs once for every app (HTTPS, compression, headers, health, backups, logs). Each app does its own part; what is left is its To do. Keeping something non-standard makes it an exception."
-				>
-					{notesUnread && <p className="text-note text-ink-3">The apps’ notes could not be read.</p>}
-					{notesRead && (
-						<div className="flex items-center gap-4">
-							<Ring n={following} of={list.length} />
-							<div>
-								<p>
-									<b className="tabular-nums">
-										{following} of {list.length}
-									</b>{' '}
-									apps follow it fully
-								</p>
-								<p className="text-note text-ink-3">{todoLeft} To do left across apps</p>
-							</div>
-						</div>
-					)}
-					<div className="mt-2.5">
-						{exceptions.map(({ p, n }) => (
+					title="Where everything runs"
+					count={`${servers_.length + 1} servers`}
+					hint="Each server, with one block per app sized by the memory set aside for its parts (or what they use, when no limit is set). The stripes inside a block are its parts; databases are darker. Click a block to open the app."
+					action={
+						w.role === 'owner' || w.role === 'admin' ? (
 							<Go
-								key={`${p.id}${n.text}`}
-								href={`/${w.id}/apps/${p.slug ?? p.id}/way`}
-								className="flex items-center gap-2 py-1 text-note"
+								href={`/${w.id}/new/server`}
+								className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}
 							>
-								<FlagIcon className="size-3.5 shrink-0 text-warn" aria-hidden="true" />
-								<span>
-									<b className="font-medium">{p.name}</b>{' '}
-									<span className="text-ink-3">{n.text.toLowerCase()}</span>
-								</span>
+								<PlusIcon className="size-3.5" aria-hidden="true" />
+								Add a server
 							</Go>
-						))}
-					</div>
+						) : undefined
+					}
+				>
+					{servers.isError && (
+						<p className="text-ink-2">The servers could not be read. {servers.error.message}</p>
+					)}
+					<ControlHost ws={w.id} />
+					{servers_.map((s) => (
+						<Host
+							key={s.id}
+							ws={w.id}
+							s={s}
+							apps={ov?.servers.find((x) => x.id === s.id)?.apps ?? []}
+							deploying={deploying}
+							unread={overview.isError ? 'What runs here could not be read.' : !ov ? 'Looking…' : undefined}
+						/>
+					))}
 				</Section>
 				<Section
-					title="Backups"
+					title="Now"
 					action={
-						<Go href={`/${w.id}/backups`} className={MORE}>
-							All
+						<Go href={`/${w.id}/activity`} className={MORE}>
+							All activity
 							<ArrowRightIcon className="size-3.5" aria-hidden="true" />
 						</Go>
 					}
 				>
-					<div className="flex gap-0.75" role="img" aria-label="The last 14 nights of backups">
-						{nights.map((n) => (
-							<i
-								key={n.day}
-								title={`${n.day}: ${n.tone === 'ok' ? 'all finished' : n.tone === 'bad' ? 'something failed' : n.tone === 'run' ? 'running' : 'nothing ran'}`}
-								className={cn(
-									'h-5.5 w-3 rounded',
-									n.tone === 'ok'
-										? 'bg-ok'
-										: n.tone === 'bad'
-											? 'bg-err'
-											: n.tone === 'run'
-												? 'pulse-dot bg-brand'
-												: 'bg-fill-2',
-								)}
-							/>
-						))}
-					</div>
-					<p className="mt-2 text-note text-ink-3">
-						{runs.isError || coverage.isError
-							? 'The backups could not be read.'
-							: coverage.isSuccess && backedUp.length === 0
-								? 'No backups are set up yet. Backups sets them up for every database.'
-								: lastDay.some((r) => r.status === 'failed')
-									? 'Something failed in the last 24 hours. Open Backups for what.'
-									: lastDay.some((r) => r.status === 'succeeded')
-										? 'In the last 24 hours every backup finished.'
-										: lastDay.length
-											? 'Backing up now.'
-											: 'Nothing was backed up in the last 24 hours.'}
-					</p>
-				</Section>
-				{admin && updates.data && (
-					<Section title="Stackstead">
-						{updates.data.offer ? (
-							<>
-								<p>
-									<b>{updates.data.offer.version}</b>{' '}
-									<span className="text-ink-3">is ready; you run {updates.data.running}</span>
-								</p>
-								<Go href={`/${w.id}/control/settings?sec=updates`} className={cn(OUTLINE, 'mt-2')}>
-									See the update
+					{running.map((d) => (
+						<Running key={d.id} ws={w.id} d={d} />
+					))}
+					<ol className="relative m-0 mt-1.5 list-none p-0 before:absolute before:top-3 before:bottom-3 before:left-2.25 before:w-px before:bg-line">
+						{(activity.data ?? []).slice(0, 7).map((e) => (
+							<li key={e.id} className="relative grid grid-cols-moment items-start gap-3 py-2.25">
+								<span className="relative grid size-5 place-items-center rounded-full bg-bg">
+									<CheckIcon className="size-3.5 text-ink-3" aria-hidden="true" />
+								</span>
+								<Go href={`/${w.id}/activity`} className="group grid min-w-0">
+									<b className="truncate font-medium group-hover:underline group-hover:underline-offset-3">
+										{e.summary}
+									</b>
+									<span className="text-note text-ink-3">{e.actorLabel}</span>
 								</Go>
-							</>
-						) : (
-							<p>
-								<b>{updates.data.running}</b> <span className="text-ink-3">is the newest</span>
-							</p>
-						)}
-					</Section>
-				)}
+								<time dateTime={e.at} className="pt-px text-note whitespace-nowrap text-ink-3">
+									{clock(e.at)}
+								</time>
+							</li>
+						))}
+					</ol>
+					{activity.data?.length === 0 && running.length === 0 && (
+						<p className="text-ink-2">Nothing has happened yet.</p>
+					)}
+				</Section>
 			</div>
 
-			<p className="mt-14 text-tag text-ink-3">
+			<section>
+				<h2 className="mb-3 flex items-center gap-1.75 text-h2 font-semibold tracking-h2">And the rest</h2>
+				<FactsStrip label="And the rest">
+					<FactCell label="Backups" value={backupFact.value} note={backupFact.note} />
+					<FactCell
+						label="The Stackstead way"
+						value={
+							notesUnread
+								? 'Could not be read'
+								: notesRead
+									? `${following} of ${list.length} apps follow it`
+									: 'Looking…'
+						}
+						note={
+							notesRead
+								? `${todoLeft} To do left${exceptions.length ? `, ${exceptions.length} ${exceptions.length === 1 ? 'exception' : 'exceptions'}` : ''}`
+								: notesUnread
+									? 'The apps’ notes could not be read.'
+									: undefined
+						}
+					/>
+					{admin && updates.data && (
+						<FactCell
+							label="Stackstead"
+							value={updates.data.running}
+							note={
+								updates.data.offer ? (
+									<>
+										{updates.data.offer.version} is ready ·{' '}
+										<Go href={`/${w.id}/control/settings?sec=updates`} className="text-brand">
+											Update now
+										</Go>
+									</>
+								) : (
+									'Up to date'
+								)
+							}
+						/>
+					)}
+					<FactCell
+						label="Apps and parts"
+						value={`${list.length} ${list.length === 1 ? 'app' : 'apps'}, ${parts} ${parts === 1 ? 'part' : 'parts'}`}
+						note={
+							<>
+								On {servers_.length} {servers_.length === 1 ? 'server' : 'servers'} ·{' '}
+								<Go href={`/${w.id}/apps`} className="text-brand">
+									Apps
+								</Go>
+							</>
+						}
+					/>
+				</FactsStrip>
+			</section>
+
+			<p className="text-tag text-ink-3">
 				Times are in your time zone, {Intl.DateTimeFormat().resolvedOptions().timeZone}.
 			</p>
 		</div>

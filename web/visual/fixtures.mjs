@@ -182,6 +182,22 @@ const SERVERS = [
 		latest: { cpuPct: 23, memUsedBytes: 6.6 * GB, diskUsedBytes: 129 * GB },
 		statusSentence: 'Online',
 	},
+	// Joined two hours ago, nothing on it (Home's "has nothing on it" note, #1039).
+	{
+		id: 'srv-test-01',
+		name: 'test-01',
+		hostname: 'test-01',
+		status: 'online',
+		publicIp: '203.0.113.31',
+		memTotalBytes: 1 * GB,
+		diskTotalBytes: 25 * GB,
+		cpuCount: 1,
+		lastSeenAt: ago(0),
+		createdAt: ago(120),
+		agentVersion: '1.3.3',
+		latest: { cpuPct: 2, memUsedBytes: 0.2 * GB, diskUsedBytes: 3 * GB },
+		statusSentence: 'Online',
+	},
 ]
 const DEPLOYS = [
 	{
@@ -438,6 +454,12 @@ function overview() {
 			p50Ms: times.map((_, i) => wave(86, 6, i)),
 		},
 		lastMinute: { requests: 1935, failedPct: 0.21, p50Ms: 86 },
+		// The same hours yesterday (the dashboard asks with compare=day).
+		before: {
+			requests: times.map((_, i) => wave(1820, 60, i + 3)),
+			r5xx: times.map((_, i) => (i % 9 === 0 ? 4 : 2)),
+			p50Ms: times.map((_, i) => wave(90, 6, i + 2)),
+		},
 		servers: [
 			{
 				id: 'srv-apps-01',
