@@ -178,7 +178,9 @@ async function compare(pg, state, width, draw, live) {
 	for (const el of state.elements) {
 		// `data` (with its reason): the box holds the dev seed's own data, not the drawing's sample,
 		// so its words, icons and height follow that data; everything else is still compared.
-		const props = [...PROPS, ...(el.props ?? [])].filter((p) => !(el.skip ?? []).includes(p) && !(el.data && p === 'height'))
+		const props = [...PROPS, ...(el.props ?? [])].filter(
+			(p) => !(el.skip ?? []).includes(p) && !(el.data && p === 'height'),
+		)
 		const extra = [...(el.place ? ['@top', '@left'] : []), ...(el.data ? [] : ['@text', '@icons'])]
 		const d0 = await stylesOf(draw, el.draw, props)
 		const l0 = await stylesOf(live, el.live ?? `[data-v7="${el.name}"]`, props)
