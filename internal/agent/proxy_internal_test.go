@@ -5,6 +5,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"io"
 	"net"
@@ -359,15 +360,36 @@ func TestProxy_LoadsIntoRealCaddy(t *testing.T) {
 				t.Errorf("opaque target answered %q", b)
 			}
 		}
-		// Basic auth: refused without the password, let through with it.
-		sreq, _ := http.NewRequest(http.MethodGet, "http://127.0.0.1:18080/", nil)
+		// #1185: a password is never asked over plain HTTP: port 80 only
+		// sends visitors to HTTPS, without the app or the prompt.
+		sreq, _ := http.NewRequest(http.MethodGet, "http://127.0.0.1:18080/a?b=1", nil)
 		sreq.Host = "secret.localhost"
-		if r, err := http.DefaultClient.Do(sreq); err != nil || r.StatusCode != http.StatusUnauthorized {
-			t.Errorf("without a password = %v %v, want 401", r, err)
-		}
 		sreq.SetBasicAuth("team", "open sesame")
-		if r, err := http.DefaultClient.Do(sreq); err != nil || r.StatusCode != http.StatusOK {
-			t.Errorf("with the password = %v %v, want 200", r, err)
+		if r, err := noFollow.Do(sreq); err != nil || r.StatusCode != http.StatusPermanentRedirect || r.Header.Get("Location") != "https://secret.localhost/a?b=1" {
+			t.Errorf("plain HTTP with a password = %v %v, want 308 to HTTPS", r, err)
+		}
+		// Over HTTPS (Caddy's own local certificate, so the test does not
+		// check it): refused without the password, let through with it.
+		tlsClient := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{ServerName: "secret.localhost", InsecureSkipVerify: true}, //nolint:gosec // a test against Caddy's local CA
+		}}
+		var hr *http.Response
+		for range 50 {
+			hreq, _ := http.NewRequest(http.MethodGet, "https://127.0.0.1:18443/", nil)
+			hreq.Host = "secret.localhost"
+			if hr, err = tlsClient.Do(hreq); err == nil {
+				break
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		if err != nil || hr.StatusCode != http.StatusUnauthorized {
+			t.Errorf("HTTPS without a password = %v %v, want 401", hr, err)
+		}
+		hreq, _ := http.NewRequest(http.MethodGet, "https://127.0.0.1:18443/", nil)
+		hreq.Host = "secret.localhost"
+		hreq.SetBasicAuth("team", "open sesame")
+		if r, err := tlsClient.Do(hreq); err != nil || r.StatusCode != http.StatusOK {
+			t.Errorf("HTTPS with the password = %v %v, want 200", r, err)
 		}
 	}()
 	req, _ := http.NewRequest(http.MethodGet, "http://127.0.0.1:18080/", nil)
@@ -531,5 +553,43 @@ func TestProxy_NeededForDashboardAlone(t *testing.T) {
 	}
 	if !needsProxy(proto.ProxyConfig{Routes: []proto.Route{{Hosts: []string{"a.example.com"}}}}) {
 		t.Fatal("a server with an app route gets no proxy")
+	}
+}
+
+// #1185: a route that asks for a password is never served over plain HTTP,
+// whatever its Force HTTPS: port 80 only sends visitors to HTTPS, so the
+// password never crosses the network in the clear. A route without one
+// keeps its choice.
+func TestProxyConfig_PasswordIsAskedOnlyOverHTTPS(t *testing.T) {
+	got := caddyJSON(t, proto.ProxyConfig{Routes: []proto.Route{
+		{Hosts: []string{"team.example.com"}, Upstreams: []string{"10.0.0.5:80"}, WWWRedirect: true,
+			BasicAuth: &proto.BasicAuth{Username: "team", PasswordHash: "$2a$14$hash"}},
+		{Hosts: []string{"old.example.com"}, Upstreams: []string{"10.0.0.5:80"}, RedirectTo: "team.example.com",
+			BasicAuth: &proto.BasicAuth{Username: "team", PasswordHash: "$2a$14$hash"}},
+		{Hosts: []string{"open.example.com"}, Upstreams: []string{"10.0.0.6:80"}},
+	}})
+	routes, _ := dig(got, "apps", "http", "servers", "http", "routes").([]any)
+	var open bool
+	for _, r := range routes {
+		b, _ := json.Marshal(r)
+		s := string(b)
+		switch {
+		case strings.Contains(s, "open.example.com"):
+			open = strings.Contains(s, "reverse_proxy")
+			if strings.Contains(s, "team.example.com") || strings.Contains(s, "old.example.com") {
+				t.Fatalf("an open address shares a plain HTTP route with protected ones: %s", s)
+			}
+		case strings.Contains(s, "authentication") || strings.Contains(s, "reverse_proxy") || !strings.Contains(s, `"Location":["https://`):
+			t.Fatalf("a protected address on plain HTTP must only send visitors to HTTPS: %s", s)
+		}
+	}
+	if !open {
+		t.Fatalf("open.example.com without Force HTTPS is still served over HTTP: %v", routes)
+	}
+	for _, h := range []string{"team.example.com", "www.team.example.com", "old.example.com"} {
+		b, _ := json.Marshal(routes)
+		if !strings.Contains(string(b), `"`+h+`"`) {
+			t.Fatalf("%s has no plain HTTP route sending it to HTTPS: %s", h, b)
+		}
 	}
 }

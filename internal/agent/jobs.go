@@ -358,6 +358,26 @@ var withinRe = regexp.MustCompile(` within \S+$`)
 // applied", "migrations complete") (#1173).
 var migrationRe = regexp.MustCompile(`(?i)\b(running|applying|run|apply)\b.*\b(migrat\w*|upgrade)|\bmigrating\b|\bmigrate (deploy|up|dev)\b|\balembic upgrade\b|\bdb:(migrate|schema)|\bschema (push|sync)\b|\b(flyway|liquibase)\b.*\b(migrate|update)\b`)
 
+// migrationDoneRe finds wording of a migration that finished. When the last
+// lines also say that, it is not still running, so no hint (#1173).
+var migrationDoneRe = regexp.MustCompile(`(?i)\b(applied|complete|completed|done|finished)\b`)
+
+// migrationRunning reports whether lines end like a migration still
+// running: one says so, and no later line says it finished (#1173). A step
+// that ended before another began ("0041 done", then "Applying 0042") is
+// still running.
+func migrationRunning(lines []string) bool {
+	for i := len(lines) - 1; i >= 0; i-- {
+		if migrationRe.MatchString(lines[i]) && !migrationDoneRe.MatchString(lines[i]) {
+			return true
+		}
+		if migrationDoneRe.MatchString(lines[i]) {
+			return false
+		}
+	}
+	return false
+}
+
 // migrationLines is how many of the last lines are read for a migration
 // running at start: what the copy was doing when it was stopped.
 const migrationLines = 3
@@ -389,7 +409,7 @@ func (r *Reconciler) neverAnswered(s proto.DesiredService, err error, timeout ti
 		return msg
 	}
 	msg += fmt.Sprintf(" Its last line was \"%s\".", last)
-	if migrationRe.MatchString(strings.Join(tailLines(tail, migrationLines), "\n")) {
+	if migrationRunning(tailLines(tail, migrationLines)) {
 		msg += " That looks like a migration running at start. Move it to the Release command (Settings, Deploy behaviour): it runs once before the new copies start and the health check does not time it."
 	}
 	return msg
@@ -398,10 +418,14 @@ func (r *Reconciler) neverAnswered(s proto.DesiredService, err error, timeout ti
 // escapeRe finds terminal escape codes (colours, cursor moves) in output.
 var escapeRe = regexp.MustCompile(`\x1b(\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)?|[@-Z\\-_])`)
 
-// plainLine is a line of output as a person reads it: escape codes and
-// other control characters taken out.
+// plainLine is a line of output as a person reads it: what is left on the
+// screen after carriage returns (progress written over itself shows only its
+// last state), with escape codes and other control characters taken out.
 func plainLine(l string) string {
 	l = escapeRe.ReplaceAllString(l, "")
+	if i := strings.LastIndexByte(strings.TrimRight(l, "\r"), '\r'); i >= 0 {
+		l = l[i+1:]
+	}
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		if r == '\t' {
 			return ' '

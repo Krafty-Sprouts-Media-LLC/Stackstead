@@ -134,7 +134,7 @@ func TestServingAddressTakesTheAppPassword(t *testing.T) {
 	r := f.routes(t)
 	protected(t, "open.example.com", r["open.example.com"])
 	protected(t, "www.open.example.com", r["www.open.example.com"])
-	if got := domains.PasswordOf(f.domains(t), "open.example.com"); got != domains.PasswordApp {
+	if got, _ := f.passwordOf(t, "open.example.com"); got != domains.PasswordApp {
 		t.Fatalf("password of open.example.com = %q, want %q", got, domains.PasswordApp)
 	}
 
@@ -186,7 +186,7 @@ func TestNoPasswordSwitchOpensOneAddress(t *testing.T) {
 		t.Fatalf("open.example.com with the switch on = %+v, want no password", r["open.example.com"])
 	}
 	protected(t, "shop.example.com", r["shop.example.com"])
-	if got := domains.PasswordOf(f.domains(t), "open.example.com"); got != domains.PasswordNone {
+	if got, _ := f.passwordOf(t, "open.example.com"); got != domains.PasswordNone {
 		t.Fatalf("password of open.example.com = %q, want %q", got, domains.PasswordNone)
 	}
 	var n int

@@ -14,6 +14,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -55,21 +56,59 @@ func passwordFor(app *proto.BasicAuth, d Domain) (*proto.BasicAuth, string) {
 	return app, PasswordApp
 }
 
-// PasswordOf says which password the own domain host of an app asks for:
-// PasswordOwn, PasswordApp or PasswordNone ("" when host is not one of own).
-func PasswordOf(own []Domain, host string) string {
-	for _, d := range own {
-		if d.Host == host {
-			_, kind := passwordFor(appPassword(own), d)
-			return kind
-		}
+// appPasswordOf is the app's password wherever it is read (#1185): its own
+// domains' (appPassword), or for a restore's test copy the password the
+// restore showed once. nil when it has none; an error when the restore could
+// not be read, so a copy is never served open because of a failed query.
+func appPasswordOf(ctx context.Context, q db.Querier, service uuid.UUID, own []Domain) (*proto.BasicAuth, error) {
+	if p := appPassword(own); p != nil {
+		return p, nil
 	}
-	return ""
+	var user, hash string
+	err := q.QueryRow(ctx, `select r.username, r.password_hash from restores r join services c on c.id = $1 and c.workspace_id = r.workspace_id
+		where c.restore_of is not null and r.copies ->> c.restore_of::text = c.id::text and r.password_hash <> ''
+		order by r.created_at desc limit 1`, service).Scan(&user, &hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &proto.BasicAuth{Username: user, PasswordHash: hash}, nil
 }
 
-// AppHasPassword reports whether any of an app's own domains has a
-// password, so the switch means something for it.
-func AppHasPassword(own []Domain) bool { return appPassword(own) != nil }
+// Passwords says which password each own domain of the app service asks
+// for, by the domain's id:
+// PasswordOwn, PasswordApp or PasswordNone. It also says whether the app has
+// a password at all, so the switch means something for it. It reads the
+// same password the routes use, a restore copy's included.
+func Passwords(ctx context.Context, q db.Querier, service uuid.UUID, own []Domain) (map[uuid.UUID]string, bool, error) {
+	app, err := appPasswordOf(ctx, q, service, own)
+	if err != nil {
+		return nil, false, err
+	}
+	kinds := make(map[uuid.UUID]string, len(own))
+	for _, d := range own {
+		_, kinds[d.ID] = passwordFor(app, d)
+	}
+	return kinds, app != nil, nil
+}
+
+// clearNoPassword turns the switch off on every address of service once the
+// app has no password left (#1185), so a password added later covers every
+// address again, as on an app that never had one. It reports whether any
+// address had it on.
+func clearNoPassword(ctx context.Context, tx pgx.Tx, ws, service uuid.UUID) (bool, error) {
+	own, err := OfService(ctx, tx, service)
+	if err != nil {
+		return false, err
+	}
+	if app, err := appPasswordOf(ctx, tx, service, own); err != nil || app != nil {
+		return false, err
+	}
+	tag, err := tx.Exec(ctx, `update domains set no_password = false where workspace_id = $1 and service_id = $2 and no_password`, ws, service)
+	return tag.RowsAffected() > 0, err
+}
 
 // registerNoPassword adds domain.no_password: the switch "No password on
 // this address". It applies at once, like any domain change, and Activity
@@ -115,8 +154,12 @@ func registerNoPassword(reg *actions.Registry, push func(context.Context, uuid.U
 				if err != nil {
 					return actions.Result{}, err
 				}
+				app, err := appPasswordOf(ctx, tx, s.ID, own)
+				if err != nil {
+					return actions.Result{}, err
+				}
 				switch {
-				case !AppHasPassword(own):
+				case app == nil:
 					return actions.Result{}, actions.Invalid(s.Name + " has no password, so " + host + " is already open to anyone. Nothing was changed.")
 				case user != "":
 					return actions.Result{}, actions.Invalid(host + " has a password of its own, so it stays protected. Nothing was changed.")

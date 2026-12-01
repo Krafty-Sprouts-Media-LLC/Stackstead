@@ -344,6 +344,52 @@ func TestAddressesAPI_NoPasswordSwitch(t *testing.T) {
 	}
 }
 
+// #1185: an address that asks for a password says it is HTTPS only, and
+// adding one with Force HTTPS off is refused with the reason.
+func TestAddressesAPI_PasswordMeansHTTPS(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	srv := e.addServer(t, ws, "main-01", nil)
+	base := "/api/v1/workspaces/" + ws
+	_, p := e.do(owner, "POST", base+"/projects", map[string]any{"name": "Shop"})
+	_, env := e.do(owner, "POST", base+"/projects/"+p["id"].(string)+"/environments", map[string]any{"name": "production", "serverId": srv})
+	_, svc := e.do(owner, "POST", base+"/environments/"+env["id"].(string)+"/services", map[string]any{"name": "web", "image": "nginx", "settings": map[string]any{"port": 80}})
+	sid := svc["id"].(string)
+	if code, out := e.do(owner, "POST", base+"/services/"+sid+"/domains", map[string]any{"host": "plain.invalid", "forceHttps": false}); code != 201 {
+		t.Fatalf("add without a password = %d %v", code, out)
+	}
+	https := func(host string) bool {
+		var out struct {
+			Addresses []struct {
+				Host       string
+				ForceHTTPS bool `json:"forceHttps"`
+			}
+		}
+		if err := json.Unmarshal([]byte(e.raw(owner, base+"/services/"+sid+"/addresses")), &out); err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range out.Addresses {
+			if x.Host == host {
+				return x.ForceHTTPS
+			}
+		}
+		t.Fatalf("%s not listed", host)
+		return false
+	}
+	if https("plain.invalid") {
+		t.Fatal("plain.invalid without a password says HTTPS only")
+	}
+	e.do(owner, "POST", base+"/services/"+sid+"/domains", map[string]any{"host": "team.invalid", "role": "serves",
+		"basicAuth": map[string]any{"username": "team", "password": "a long password!"}})
+	if !https("plain.invalid") {
+		t.Fatal("plain.invalid asks for the app's password but does not say HTTPS only")
+	}
+	code, out := e.do(owner, "POST", base+"/services/"+sid+"/domains", map[string]any{"host": "side.invalid", "role": "serves", "forceHttps": false})
+	if raw, _ := json.Marshal(out); code != 422 || !strings.Contains(string(raw), "only over HTTPS") {
+		t.Fatalf("Force HTTPS off with the app's password = %d %s, want 422 with the reason", code, raw)
+	}
+}
+
 func TestComposeAPI_PlanThenImport(t *testing.T) {
 	e := newServerEnv(t)
 	owner, ws := e.admin()

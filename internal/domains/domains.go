@@ -186,7 +186,11 @@ func Routes(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, appRoutes(ctx, q, s, up, own)...)
+		routes, err := appRoutes(ctx, q, s, up, own)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, routes...)
 	}
 	return out, nil
 }
@@ -417,6 +421,25 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			if _, err := tx.Exec(ctx, `select 1 from services where id = $1 for update`, s.ID); err != nil {
 				return actions.Result{}, err
 			}
+			// An address that asks for a password is reached only over HTTPS
+			// (#1185): Force HTTPS cannot be off for one, whether the
+			// password is its own or the app's.
+			if !force {
+				own, err := OfService(ctx, tx, s.ID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				app, err := appPasswordOf(ctx, tx, s.ID, own)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				switch {
+				case user != nil:
+					return actions.Result{}, actions.Invalid(host + " asks for a password, so it is reached only over HTTPS and the password never crosses the network unencrypted. Leave Force HTTPS on, or add it without a password.")
+				case app != nil:
+					return actions.Result{}, actions.Invalid(host + " would ask for " + s.Name + "'s password, so it is reached only over HTTPS and the password never crosses the network unencrypted. Leave Force HTTPS on.")
+				}
+			}
 			role := in.Role
 			if role == "" {
 				var whole bool // the app has an own domain without a path
@@ -548,6 +571,14 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 					next = "the Stackstead address"
 				}
 				summary += "; " + next + " is its main address now"
+			}
+			// Its last password may have gone with it (#1185).
+			cleared, err := clearNoPassword(ctx, tx, c.WorkspaceID, s.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if cleared {
+				summary += "; " + s.Name + " has no password now, so \"No password on this address\" was turned off: a password added later covers every address"
 			}
 			_, _, server := where(ctx, tx, s)
 			return actions.Result{
