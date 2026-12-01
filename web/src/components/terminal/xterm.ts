@@ -25,6 +25,8 @@ export type Screen = {
 	paste: (text: string) => void
 	/** Finds text in what is on screen and above it; false when not found. */
 	find: (text: string, back?: boolean) => boolean
+	/** Clears what is on screen and above it. */
+	clear: () => void
 	dispose: () => void
 }
 
@@ -69,6 +71,7 @@ export function makeScreen(el: HTMLElement): Screen {
 		selectAll: () => term.selectAll(),
 		paste: (t) => term.paste(t),
 		find: (t, back) => (back ? search.findPrevious(t) : search.findNext(t)),
+		clear: () => term.clear(),
 		dispose: () => term.dispose(),
 	}
 }

@@ -754,3 +754,36 @@ SCREENS.backups7 = {
 	//  - the restore test's words differ, so they wrap to a different height.
 	allow: ['table.height', 'restore test.height'],
 }
+
+// ---- V7 a server's Terminal (redesign/v7 views/servers7.js srv7Terminal): the rail and the panel.
+SCREENS.terminal7 = {
+	live: '/w1/servers/apps-01/terminal',
+	v6: '#/server/apps-01/terminal',
+	liveReady: 'section[aria-label="Terminal on apps-01"] [role="application"]',
+	// The shell answers as it would: opened, nothing more.
+	liveSetup: async (page) => {
+		await page.routeWebSocket(/\/terminals\?/, (ws) => {
+			ws.send(JSON.stringify({ type: 'opened', as: 'stackstead', closesAfter: 900 }))
+		})
+	},
+	pairs: [
+		['rail', 'main aside', '.l7-rail'],
+		['warning', 'main aside [role="note"]', '.sv7-warn'],
+		['warning words', 'main aside [role="note"] p', '.sv7-warn p', { text: true }],
+		['try heading', 'main aside p.text-tag', '.l7-cap', { text: true }],
+		['try', 'main aside button', '.t7-try'],
+		['try command', 'main aside button code', '.t7-try code', { text: true }],
+		['try words', 'main aside button span', '.t7-try span', { text: true }],
+		['note', 'main aside > p', '.l7-note', { text: true }],
+		['panel', 'section[aria-label="Terminal on apps-01"]', '.t7-panel'],
+		['bar', 'section[aria-label="Terminal on apps-01"] > div:first-child', '.t7-top'],
+		['name', 'section[aria-label="Terminal on apps-01"] b', '.t7-who b', { text: true }],
+		[
+			'buttons',
+			'section[aria-label="Terminal on apps-01"] > div:first-child button',
+			'.t7-b',
+			{ text: true },
+		],
+	],
+	allow: [],
+}

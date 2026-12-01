@@ -8,7 +8,7 @@
 // right-click menu with Copy, Paste and Select all; bracketed paste; a
 // question before pasting more than 5 lines or a line on the danger list;
 // clickable links; find with Ctrl+Shift+F; the terminal fits its box.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { Opened } from './useTerminal'
@@ -44,12 +44,18 @@ export function TerminalBox({
 	query,
 	intro,
 	label,
+	who,
+	typeRef,
 }: {
 	ws: string
 	query: string
 	intro: (o: Opened) => string
 	/** Names the terminal for screen readers: "Terminal in web". */
 	label: string
+	/** What the bar names at its left (redesign/v7 .t7-who): the server or part the shell is in. */
+	who?: ReactNode
+	/** Gets a function that types a command at the prompt without running it. */
+	typeRef?: RefObject<((text: string) => void) | null>
 }) {
 	const host = useRef<HTMLDivElement>(null)
 	const screen = useRef<Screen | null>(null)
@@ -78,6 +84,7 @@ export function TerminalBox({
 		if (q) setAsk({ text, words: q })
 		else screen.current?.paste(text)
 	}, [])
+	if (typeRef) typeRef.current = (text) => screen.current?.paste(text)
 	const copy = useCallback(() => {
 		const sel = screen.current?.getSelection()
 		if (sel) void navigator.clipboard?.writeText(sel)
@@ -171,11 +178,22 @@ export function TerminalBox({
 	}
 
 	const minutes = Math.round((opened?.closesAfter ?? 900) / 60)
+	const reopen = t.state.phase === 'closed' && REOPEN.has(t.state.reason)
+	const bar = 'h-6.5 rounded-md px-2.5 text-note text-term-btn hover:bg-term-hover disabled:opacity-50'
 	return (
-		<section aria-label={label} className="relative overflow-hidden rounded-xl bg-term text-term-ink">
-			<div className="flex items-center justify-between gap-3 border-b border-term-ink/10 px-4 py-2 text-note opacity-90">
+		<section
+			aria-label={label}
+			className="relative flex h-term min-h-term min-w-0 flex-col overflow-hidden rounded-panel bg-term shadow-term"
+		>
+			<div className="flex flex-wrap items-center gap-3 border-b border-term-line px-3.5 py-2.25 text-note leading-bar text-term-bar">
+				{who}
 				{t.state.phase === 'closed' ? (
-					<span role="status">{t.state.words}</span>
+					<span role="status">
+						<span className="text-term-off" aria-hidden="true">
+							○
+						</span>{' '}
+						{t.state.words}
+					</span>
 				) : open ? (
 					<span>
 						<span className="text-term-ok" aria-hidden="true">
@@ -186,23 +204,18 @@ export function TerminalBox({
 				) : (
 					<span role="status">Connecting…</span>
 				)}
+				<span className="flex-1" />
+				<button type="button" className={bar} onClick={() => screen.current?.clear()}>
+					Clear
+				</button>
 				{t.state.phase === 'closed' ? (
-					REOPEN.has(t.state.reason) && (
-						<button
-							type="button"
-							className="h-6 rounded-md px-2 font-semibold hover:bg-term-ink/10"
-							onClick={t.reopen}
-						>
+					reopen && (
+						<button type="button" className={bar} onClick={t.reopen}>
 							Open a new one
 						</button>
 					)
 				) : (
-					<button
-						type="button"
-						className="h-6 rounded-md px-2 font-semibold hover:bg-term-ink/10 disabled:opacity-50"
-						onClick={t.end}
-						disabled={!open}
-					>
+					<button type="button" className={bar} onClick={t.end} disabled={!open}>
 						End
 					</button>
 				)}
@@ -254,7 +267,10 @@ export function TerminalBox({
 				ref={host}
 				role="application"
 				aria-label="Terminal"
-				className={cn('h-96 px-3 py-2', t.state.phase === 'closed' && 'opacity-60')}
+				className={cn(
+					'min-h-0 flex-1 px-4.5 py-3.5 text-term-ink',
+					t.state.phase === 'closed' && 'opacity-60',
+				)}
 				onContextMenu={(e) => {
 					e.preventDefault()
 					const r = e.currentTarget.getBoundingClientRect()

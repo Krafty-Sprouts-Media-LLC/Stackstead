@@ -4,9 +4,12 @@
 // settings engine (ServerSettings.tsx).
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { ServerIcon } from 'lucide-react'
+import { useRef } from 'react'
 import { ApiError } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Empty } from '@/components/empty'
+import { TerminalLayout } from '@/components/terminal/layout'
 import { TerminalBox } from '@/components/terminal/Terminal'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -64,13 +67,13 @@ export function ServerPage({ id, tab, sec }: { id: string; tab: ServerTab; sec?:
 
 	const s = server.data
 	return (
-		<div className="mx-auto max-w-270 py-3">
+		<div>
 			<ServerHead
 				s={s}
 				tab={tab}
 				onInstall={() => navigate({ href: `/${w.id}/new/server?name=${encodeURIComponent(s.name)}` })}
 			/>
-			<div className="mt-7">
+			<div>
 				{tab === 'terminal' ? (
 					<ServerTerminal ws={w.id} id={s.id} name={s.name} />
 				) : (
@@ -81,9 +84,17 @@ export function ServerPage({ id, tab, sec }: { id: string; tab: ServerTab; sec?:
 	)
 }
 
+const TRIES = [
+	{ command: 'docker ps', what: 'What runs here' },
+	{ command: 'df -h', what: 'Disk' },
+	{ command: 'free -m', what: 'Memory' },
+	{ command: 'uptime', what: 'Load and uptime' },
+]
+
 /** The server's own terminal, owners only, under one plain warning. */
 function ServerTerminal({ ws, id, name }: { ws: string; id: string; name: string }) {
 	const w = useCurrentWorkspace()
+	const type = useRef<((text: string) => void) | null>(null)
 	if (!atLeast(w.role, 'owner'))
 		return (
 			<Empty
@@ -92,24 +103,25 @@ function ServerTerminal({ ws, id, name }: { ws: string; id: string; name: string
 			/>
 		)
 	return (
-		<div className="grid grid-cols-1 gap-3">
-			<p
-				className="flex items-start gap-2.5 rounded-xl bg-warn-soft px-3 py-2.5 text-ui text-ink"
-				role="note"
-			>
-				<span aria-hidden="true">⚠</span>
-				<span>
-					This is the server itself, under every app on it. What you do here goes around Stackstead, and
-					nothing undoes it. Owners only.
-				</span>
-			</p>
+		<TerminalLayout
+			warning="This is the server itself, under every app on it. What you do here goes around Stackstead, and nothing undoes it. Owners only."
+			tries={TRIES}
+			onTry={(c) => type.current?.(c)}
+			note="Everything typed here is written to Activity. Terminals can be switched off in this server’s Settings, Security."
+		>
 			<TerminalBox
 				ws={ws}
 				query={new URLSearchParams({ server: id }).toString()}
 				intro={(o) => `A shell on ${name} as the ${o.as ?? 'stackstead-term'} user.`}
 				label={`Terminal on ${name}`}
+				typeRef={type}
+				who={
+					<span className="inline-flex items-center gap-2 text-term-who">
+						<ServerIcon aria-hidden="true" className="size-3.75" />
+						<b className="font-semibold">{name}</b>
+					</span>
+				}
 			/>
-			<p className="text-note text-ink-3">Everything typed here is written to Activity.</p>
-		</div>
+		</TerminalLayout>
 	)
 }

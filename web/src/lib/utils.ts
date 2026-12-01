@@ -24,10 +24,10 @@ export const cn = createCn({
 					],
 				},
 			],
-			tracking: [{ tracking: ['h2', 'say', 'tile'] }],
+			tracking: [{ tracking: ['h2', 'say', 'tile', 'cap'] }],
 			'font-weight': [{ font: ['tile'] }],
-			leading: [{ leading: ['name'] }],
-			rounded: [{ rounded: ['chip', 'night'] }],
+			leading: [{ leading: ['name', 'bar'] }],
+			rounded: [{ rounded: ['chip', 'night', 'panel', 'warn', 'try'] }],
 		},
 	},
 })
