@@ -188,7 +188,8 @@ export function AppsPage() {
 					},
 					{
 						label: 'Needs you',
-						value: <span className={needs.length > 0 ? 'text-err-ink' : undefined}>{needs.length}</span>,
+						value: needs.length,
+						tone: needs.length > 0 ? 'text-err-ink' : undefined,
 					},
 				]}
 			/>
@@ -203,13 +204,15 @@ export function AppsPage() {
 							[
 								'needs',
 								<>
-									Needs you <Tag className="h-4.25 bg-err-soft text-err tabular-nums">{needs.length}</Tag>
+									Needs you{' '}
+									<Tag className="ml-0.5 h-4.25 bg-err-soft text-err tabular-nums">{needs.length}</Tag>
 								</>,
 							],
 							[
 								'exc',
 								<>
-									Exceptions <Tag className="h-4.25 bg-warn-soft text-warn tabular-nums">{exc.length}</Tag>
+									Exceptions{' '}
+									<Tag className="ml-0.5 h-4.25 bg-warn-soft text-warn tabular-nums">{exc.length}</Tag>
 								</>,
 							],
 						]}
@@ -233,6 +236,7 @@ export function AppsPage() {
 			)}
 			{list.length > 0 && (
 				<LinedTable
+					linkRows
 					label="Apps"
 					className="mt-3.5"
 					rows={shown}
@@ -260,7 +264,7 @@ export function AppsPage() {
 									<AppTile name={p.name} row />
 									<span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
 										<b className="font-semibold group-hover:text-brand">{p.name}</b>
-										<small className="block w-full text-xs text-ink-3">
+										<small className="block w-full text-xs leading-normal text-ink-3">
 											{(mainEnv(p)?.services ?? []).map((s, i) => (
 												<Fragment key={s.id}>
 													{i > 0 && ' · '}
@@ -340,7 +344,8 @@ export function AppsPage() {
 						},
 						{
 							id: 'open',
-							h: <span className="sr-only">Open</span>,
+							h: '',
+							hLabel: 'Open',
 							w: '30px',
 							cell: (p) => <RowArrow href={hrefOf(p)} label={`Open ${p.name}`} />,
 						},

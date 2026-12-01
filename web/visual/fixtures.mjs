@@ -182,6 +182,20 @@ const SERVERS = [
 		latest: { cpuPct: 23, memUsedBytes: 6.6 * GB, diskUsedBytes: 129 * GB },
 		statusSentence: 'Online',
 	},
+	{
+		id: 'srv-apps-02',
+		name: 'apps-02',
+		hostname: 'apps-02',
+		status: 'online',
+		publicIp: '203.0.113.57',
+		memTotalBytes: 8 * GB,
+		diskTotalBytes: 160 * GB,
+		cpuCount: 4,
+		lastSeenAt: ago(0),
+		agentVersion: '1.3.3',
+		latest: { cpuPct: 31, memUsedBytes: 3.1 * GB, diskUsedBytes: 71 * GB },
+		statusSentence: 'Online',
+	},
 	// Joined two hours ago, nothing on it (Home's "has nothing on it" note, #1039).
 	{
 		id: 'srv-test-01',

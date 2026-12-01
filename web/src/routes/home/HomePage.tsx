@@ -550,7 +550,7 @@ export function HomePage() {
 										</span>
 									</p>
 									<Go href={`/${w.id}/new/app`} className={OUTLINE}>
-										<PlusIcon className="size-3.5" aria-hidden="true" />
+										<PlusIcon aria-hidden="true" />
 										Add its first app
 									</Go>
 								</div>

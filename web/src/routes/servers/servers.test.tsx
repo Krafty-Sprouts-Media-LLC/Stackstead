@@ -143,7 +143,7 @@ describe('Servers', () => {
 			within(table)
 				.getAllByRole('columnheader')
 				.map((h) => h.textContent),
-		).toEqual(['Server', 'State', 'Apps', 'CPU', 'Memory set aside', 'Disk', 'Open'])
+		).toEqual(['Server', 'State', 'Apps', 'CPU', 'Memory set aside', 'Disk', ''])
 		const rows = within(table).getAllByRole('row').slice(1)
 		expect(rows.map((r) => within(r).getAllByRole('link')[0].textContent)).toEqual([
 			'control-01Control, Stackstead v0.3.0',

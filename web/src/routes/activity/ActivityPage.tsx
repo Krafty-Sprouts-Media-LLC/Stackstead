@@ -93,7 +93,7 @@ export function ActivityPage() {
 					/>
 				</div>
 			)}
-			<div className="mt-3.5">
+			<div>
 				{q.isPending ? (
 					<p role="status" className="text-ink-2">
 						Looking at what happened…
@@ -110,6 +110,7 @@ export function ActivityPage() {
 				) : (
 					<LinedTable
 						label="Activity"
+						className="mt-3.5"
 						hideHead
 						rows={shown}
 						rowKey={(a) => String(a.id)}

@@ -10,6 +10,8 @@ import { cn } from '@/lib/utils'
 export interface LinedCol<T> {
 	id: string
 	h: ReactNode
+	/** The header's name for screen readers when the drawing's header cell is empty (an arrow, a mark). */
+	hLabel?: string
 	/** A grid track: "minmax(0, 2fr)", "120px", "auto". */
 	w: string
 	cell: (row: T) => ReactNode
@@ -25,6 +27,7 @@ export function LinedTable<T>({
 	empty,
 	className,
 	hideHead,
+	linkRows,
 }: {
 	label: string
 	cols: LinedCol<T>[]
@@ -34,6 +37,8 @@ export function LinedTable<T>({
 	className?: string
 	/** The drawing's table without a header row (Activity): the columns keep their names for screen readers. */
 	hideHead?: boolean
+	/** The drawing's rows that are links (a.tb7-r): their text is ink, not the quieter ink-2. */
+	linkRows?: boolean
 }) {
 	if (rows.length === 0) return <p className="py-9 text-center text-ink-3">{empty}</p>
 	const gridTemplateColumns = cols.map((c) => c.w).join(' ')
@@ -51,7 +56,12 @@ export function LinedTable<T>({
 						)}
 					>
 						{cols.map((c) => (
-							<th key={c.id} scope="col" className={cn('min-w-0 text-left font-medium', c.className)}>
+							<th
+								key={c.id}
+								scope="col"
+								aria-label={c.hLabel}
+								className={cn('min-w-0 text-left font-medium', c.className)}
+							>
 								{c.h}
 							</th>
 						))}
@@ -64,7 +74,8 @@ export function LinedTable<T>({
 							style={{ gridTemplateColumns }}
 							className={cn(
 								line,
-								'min-h-13.5 border-t border-line py-2.25 text-more text-ink-2 transition-colors hover:bg-side',
+								'min-h-13.5 border-t border-line py-2.25 text-more transition-colors hover:bg-side',
+								linkRows ? 'text-ink' : 'text-ink-2',
 								!hideHead && 'first:border-t-0',
 							)}
 						>

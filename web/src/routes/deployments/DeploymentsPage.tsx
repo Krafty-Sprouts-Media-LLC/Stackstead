@@ -117,16 +117,14 @@ export function DeploymentsPage() {
 				items={[
 					{
 						label: 'Deploying now',
-						value: <span className={running > 0 ? 'text-brand' : undefined}>{running}</span>,
+						value: running,
+						tone: running > 0 ? 'text-brand' : undefined,
 					},
 					{ label: 'Today', value: today },
-					{
-						label: 'Failed',
-						value: <span className={failed > 0 ? 'text-err-ink' : undefined}>{failed}</span>,
-					},
+					{ label: 'Failed', value: failed, tone: failed > 0 ? 'text-err-ink' : undefined },
 				]}
 			/>
-			<div className="mt-5.5">
+			<div>
 				{q.isPending && (
 					<p role="status" className="text-ink-2">
 						Looking at the deployments…
@@ -142,6 +140,8 @@ export function DeploymentsPage() {
 				)}
 				{q.isSuccess && (
 					<LinedTable
+						linkRows
+						className="mt-5.5"
 						label="Deployments"
 						rows={deps}
 						rowKey={(d) => d.id}
@@ -149,7 +149,8 @@ export function DeploymentsPage() {
 						cols={[
 							{
 								id: 'mark',
-								h: <span className="sr-only">State</span>,
+								h: '',
+								hLabel: 'State',
 								w: '22px',
 								cell: (d) => <Mark status={replaced.has(d.id) ? 'replaced' : d.status} />,
 							},

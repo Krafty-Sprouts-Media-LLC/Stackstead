@@ -90,7 +90,7 @@ describe('Deployments', () => {
 			within(table)
 				.getAllByRole('columnheader')
 				.map((h) => h.textContent),
-		).toEqual(['State', 'App', 'Version', 'State', 'By', 'When'])
+		).toEqual(['', 'App', 'Version', 'State', 'By', 'When'])
 	})
 
 	it('lists every deployment with its app, message, state and who started it', async () => {

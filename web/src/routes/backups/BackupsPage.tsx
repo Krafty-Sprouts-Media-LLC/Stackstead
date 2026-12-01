@@ -1,13 +1,14 @@
-// Backups, v6 (redesign/v6 views/more.js VIEWS.backups): one page. A
-// sentence (when, where, kept how long, when last night's finished), the last
-// 14 nights, the restore test, and What is backed up: one line per app with
-// Back up now and Restore, each opening its parts' backups in place (?app=).
+// Backups, V7 (redesign/v7 views/lists7.js VIEWS.backups): a sentence (when, where,
+// kept how long), a number line, the last 14 nights beside the restore test, and
+// What is backed up: one table row per app with Back up now and Restore, Restore
+// opening the app's parts' backups under the table (?app=). The download of a dump
+// is not built, so it is not drawn.
 // The schedule, the storages, the other policies and the recovery key are in
 // Settings, Backups (the owner's ruling, 2026-11-23). Below, Deleted apps:
 // their backups are kept 30 days, with Restore into a new app (#1031).
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { ArrowRightIcon, DownloadIcon } from 'lucide-react'
+import { CheckIcon, SettingsIcon } from 'lucide-react'
 import { useState } from 'react'
 import { projectsQuery } from '@/api/apps'
 import {
@@ -22,11 +23,14 @@ import {
 import { pitrQuery, windowLine } from '@/api/pitr'
 import { FormError } from '@/auth/layout'
 import { Dot } from '@/components/dot'
+import { LinedTable } from '@/components/lined-table'
 import { Go } from '@/components/link'
-import { MORE, Section } from '@/components/section'
+import { ListHead } from '@/components/list-head'
+import { PageSum } from '@/components/page-sum'
+import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { StateWord } from '@/components/state'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { partLabel } from '@/routes/apps/AppsPage'
 import { AppTile } from '@/routes/apps/app-header'
@@ -39,7 +43,8 @@ import { keepWords, STATE_DOT } from '@/routes/backups/shared'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const DAY = 86_400_000
-const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const clock = (iso: string) =>
+	new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 const size = (b: number) =>
 	b >= 1024 ** 3 ? `${+(b / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1024 ** 2))} MB`
 
@@ -48,7 +53,7 @@ function localTime(utc: string) {
 	const [h, m] = utc.split(':').map(Number)
 	const d = new Date()
 	d.setUTCHours(h, m || 0, 0, 0)
-	return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+	return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
 /** How far a PostgreSQL part can go back, under its app's line (design 4). */
@@ -138,7 +143,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 
 	if (coverage.isError)
 		return (
-			<div className="mx-auto max-w-270 py-3">
+			<div>
 				<h1 className="text-title font-semibold tracking-tight">Backups</h1>
 				<FormError>{coverage.error.message}</FormError>
 			</div>
@@ -200,58 +205,74 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 		}
 	}
 
+	const lastOkOf = (a: AppLine) =>
+		a.parts.reduce<string | null>((m, p) => (p.lastOk && (!m || p.lastOk > m) ? p.lastOk : m), null)
+	const failedLast = lastNight.filter((r) => r.status === 'failed').length
+	const where = ready.length === 1 ? `In ${ready[0].name}` : 'In storage'
+	const openApp = withData.find((a) => !!app && (app === a.id || app === appKey(a.id)))
 	return (
-		<div className="mx-auto max-w-270 py-3">
-			<header>
-				<h1 className="text-title font-semibold tracking-tight">Backups</h1>
-				<p className="mt-1.5 text-ink-2">{sentence}</p>
-			</header>
+		<div>
+			<ListHead
+				title="Backups"
+				lead={sentence}
+				action={
+					<Go href={`/${w.id}/settings/backups`} className={buttonVariants({ variant: 'outline' })}>
+						<SettingsIcon aria-hidden="true" />
+						Schedule and storage
+					</Go>
+				}
+			/>
+			<PageSum
+				label="The backups in numbers"
+				className="mt-5.5"
+				items={[
+					{
+						label: 'Last night',
+						value: lastNight.length === 0 ? '—' : failedLast > 0 ? `${failedLast} failed` : 'All finished',
+						tone: lastNight.length === 0 ? undefined : failedLast > 0 ? 'text-err-ink' : 'text-ok-ink',
+					},
+					{ label: 'Apps backed up', value: withData.length },
+					{ label: 'Their data', value: kept ? size(kept) : '—' },
+					{ label: where, value: ready.length > 0 ? size(used) : '—' },
+				]}
+			/>
 
-			<div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
-				<ol aria-label="The last 14 nights" className="flex gap-1">
-					{ns.map((n) => (
-						<li
-							key={n.label}
-							title={n.say}
-							aria-label={n.say}
-							className={cn(
-								'h-7.5 w-4 rounded-sm',
-								n.tone === 'ok' && 'bg-ok',
-								n.tone === 'err' && 'bg-err',
-								n.tone === 'off' && 'bg-fill-2',
-							)}
-						/>
-					))}
-				</ol>
-				<span className="text-note text-ink-3">
-					14 nights
-					{missed ? `, ${missed} with a failure` : ns.some((n) => n.tone === 'ok') ? ', none missed' : ''}.
-					{ready.length > 0 && ` ${size(used)} in ${ready.map((s) => s.name).join(' and ')}.`}
-				</span>
+			<div className="mt-5.5 grid grid-cols-1 gap-3.5 bk:grid-cols-2">
+				<div className="grid content-start gap-2.5 rounded-card px-5 py-4 ring-1 ring-line ring-inset">
+					<p className="text-note text-ink-3">The last 14 nights</p>
+					<ol aria-label="The last 14 nights" className="flex gap-1">
+						{ns.map((n) => (
+							<li
+								key={n.label}
+								title={n.say}
+								aria-label={n.say}
+								className={cn(
+									'block h-7.5 w-4 rounded-night',
+									n.tone === 'ok' && 'bg-ok opacity-85',
+									n.tone === 'err' && 'bg-err',
+									n.tone === 'off' && 'bg-fill-2',
+								)}
+							/>
+						))}
+					</ol>
+					<p className="text-note text-ink-3">
+						{missed
+							? `${missed} with a failure.`
+							: ns.some((n) => n.tone === 'ok')
+								? 'None missed.'
+								: 'Nothing has run yet.'}
+						{finished && ` Last night every one finished by ${clock(finished)}.`}
+					</p>
+				</div>
+				{tests.data?.last ? (
+					<RestoreTestBox last={tests.data.last} next={tests.data.next} />
+				) : tests.data ? (
+					<RestoreTestPending setting={tests.data.setting} />
+				) : null}
 			</div>
 
-			{tests.data?.last ? (
-				<RestoreTestBox last={tests.data.last} next={tests.data.next} />
-			) : tests.data ? (
-				<RestoreTestPending setting={tests.data.setting} />
-			) : null}
-
-			<div className="mt-9">
-				<Section
-					title="What is backed up"
-					badge={
-						<span className="text-ui font-normal text-ink-3 tabular-nums">
-							{withData.length} app{withData.length === 1 ? '' : 's'}
-							{kept ? `, ${size(kept)}` : ''}
-						</span>
-					}
-					action={
-						<Go href={`/${w.id}/settings/backups`} className={MORE}>
-							Schedule and storage
-							<ArrowRightIcon className="size-3.5" aria-hidden="true" />
-						</Go>
-					}
-				>
+			<div className="mt-7">
+				<Section title="What is backed up" count={withData.length}>
 					{coverage.isPending ? (
 						<p role="status" className="text-ink-2">
 							Looking at what is backed up…
@@ -259,105 +280,123 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 					) : withData.length === 0 ? (
 						<p className="text-ink-2">No app keeps data on a server yet, so there is nothing to back up.</p>
 					) : (
-						<ul className="divide-y divide-line">
-							{withData.map((a) => {
-								const open = !!app && (app === a.id || app === appKey(a.id))
-								const ids = a.parts.map((p) => p.serviceId)
-								const bad = a.parts.find((p) => p.state !== 'covered')
-								const last = a.parts.reduce<string | null>(
-									(m, p) => (p.lastOk && (!m || p.lastOk > m) ? p.lastOk : m),
-									null,
-								)
-								const bytes = (runs.data ?? [])
-									.filter(
-										(r) =>
-											ids.includes(r.serviceId) &&
-											r.status === 'succeeded' &&
-											last &&
-											r.finishedAt &&
-											r.finishedAt <= last &&
-											new Date(last).getTime() - new Date(r.finishedAt).getTime() < DAY,
-									)
-									.reduce((n, r) => n + r.bytes, 0)
-								return (
-									<li key={a.id} className="py-3">
-										<div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
-											<AppTile name={a.name} />
-											<div className="min-w-50 flex-1">
-												<Go href={`/${w.id}/apps/${appKey(a.id)}`} className="font-semibold hover:underline">
-													{a.name}
-												</Go>
-												<p className="text-note text-ink-3">
-													{a.parts
-														.map((p) => {
-															const b = lastSize.get(p.serviceId)
-															const s = summary.get(p.serviceId)
-															const n = s ? partLabel(s) : p.name
-															return b ? `${n} ${size(b)}` : n
-														})
-														.join(', ')}
-												</p>
-												{a.parts
-													.filter((p) => p.kind === 'database' && p.engine === 'postgres')
-													.map((p) => (
-														<PITRLine key={p.serviceId} ws={w.id} id={p.serviceId} />
-													))}
-											</div>
-											{bad && (
+						<LinedTable
+							label="What is backed up"
+							rows={withData}
+							rowKey={(a) => a.id}
+							empty=""
+							cols={[
+								{
+									id: 'app',
+									h: 'App',
+									w: 'minmax(200px, 1.3fr)',
+									cell: (a) => (
+										<Go
+											href={`/${w.id}/apps/${appKey(a.id)}`}
+											className="group flex min-w-0 items-center gap-2.5 text-ink"
+										>
+											<AppTile name={a.name} row />
+											<b className="font-semibold group-hover:text-brand">{a.name}</b>
+										</Go>
+									),
+								},
+								{
+									id: 'what',
+									h: 'What',
+									w: 'minmax(200px, 1.6fr)',
+									cell: (a) => (
+										<span className="block">
+											{a.parts
+												.map((p) => {
+													const s = summary.get(p.serviceId)
+													return s ? partLabel(s) : p.name
+												})
+												.join(', ')}
+											{a.parts
+												.filter((p) => p.kind === 'database' && p.engine === 'postgres')
+												.map((p) => (
+													<PITRLine key={p.serviceId} ws={w.id} id={p.serviceId} />
+												))}
+										</span>
+									),
+								},
+								{
+									id: 'last',
+									h: 'Last night',
+									w: '110px',
+									cell: (a) => {
+										const bad = a.parts.find((p) => p.state !== 'covered')
+										const last = lastOkOf(a)
+										if (bad)
+											return (
 												<StateWord tone={STATE_DOT[bad.state]} className="text-note">
 													{bad.reason || 'Needs you'}
 												</StateWord>
+											)
+										return last ? (
+											<span className="inline-flex items-center gap-1.5">
+												<CheckIcon className="size-3.75 text-ok" aria-hidden="true" />
+												{clock(last)}
+											</span>
+										) : (
+											<span className="text-ink-3">Not yet</span>
+										)
+									},
+								},
+								{
+									id: 'size',
+									h: 'Size',
+									w: '90px',
+									cell: (a) => {
+										const b = a.parts.reduce((n, p) => n + (lastSize.get(p.serviceId) ?? 0), 0)
+										return <span className="tabular-nums">{b ? size(b) : '—'}</span>
+									},
+								},
+								{
+									id: 'actions',
+									h: '',
+									hLabel: 'Back up now and Restore',
+									w: '250px',
+									className: 'flex items-center justify-end gap-0.5',
+									cell: (a) => (
+										<>
+											{dev && (
+												<BackUpNow
+													ws={w.id}
+													parts={a.parts}
+													name={a.name}
+													seeHref={`/${w.id}/backups?app=${a.id}`}
+													button={(b) => (
+														<Button size="sm" variant="ghost" disabled={b.disabled} onClick={b.onClick}>
+															{b.label}
+														</Button>
+													)}
+												/>
 											)}
-											<span className="text-note text-ink-3 tabular-nums max-sm:hidden">
-												{last ? `${clock(last)}${bytes ? `, ${size(bytes)}` : ''}` : 'Not yet'}
-											</span>
-											<span className="flex gap-1">
-												{dev && (
-													<BackUpNow
-														ws={w.id}
-														parts={a.parts}
-														name={a.name}
-														seeHref={`/${w.id}/backups?app=${a.id}`}
-														button={(b) => (
-															<Button size="sm" variant="ghost" disabled={b.disabled} onClick={b.onClick}>
-																{b.label}
-															</Button>
-														)}
-													/>
-												)}
-												<Button
-													size="sm"
-													variant="ghost"
-													aria-expanded={open}
-													onClick={() =>
-														navigate({
-															href: open ? `/${w.id}/backups` : `/${w.id}/backups?app=${appKey(a.id)}`,
-														})
-													}
-												>
-													{open ? 'Close' : 'Restore'}
-												</Button>
-												{a.parts.some((p) => p.kind === 'database') && (
-													<Button
-														size="icon-sm"
-														variant="ghost"
-														disabled
-														aria-label={`Download a dump of ${a.name}, coming soon`}
-														title="Coming soon: last night's backup as a plain pg_dump file."
-													>
-														<DownloadIcon />
-													</Button>
-												)}
-											</span>
-										</div>
-										{open && <AppBackups parts={a.parts} part={part} />}
-									</li>
-								)
-							})}
-						</ul>
+											<Button
+												size="sm"
+												variant="ghost"
+												aria-expanded={openApp?.id === a.id}
+												onClick={() =>
+													navigate({
+														href:
+															openApp?.id === a.id
+																? `/${w.id}/backups`
+																: `/${w.id}/backups?app=${appKey(a.id)}`,
+													})
+												}
+											>
+												{openApp?.id === a.id ? 'Close' : 'Restore'}
+											</Button>
+										</>
+									),
+								},
+							]}
+						/>
 					)}
+					{openApp && <AppBackups parts={openApp.parts} part={part} />}
 					{without.length > 0 && (
-						<p className="mt-3 text-note text-ink-3">
+						<p className="mt-2.5 text-note text-ink-3">
 							Nothing to back up for {without.map((a) => a.name).join(', ')}: they keep no data on the server.
 						</p>
 					)}

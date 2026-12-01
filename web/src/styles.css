@@ -270,6 +270,13 @@
 	--radius-tile: 13px;
 	/* V7's small tile in a table row (redesign/v7 .tb7-n .mono-tile.xs, the logo beside the control server): 6px corners. */
 	--radius-chip: 6px;
+	/* V7's night on the backups page (redesign/v7 .nights i): 4px corners. */
+	--radius-night: 4px;
+	/* The backups page's top cards go side by side from 1100px of the screen (redesign/v7 .bk7-top). */
+	--breakpoint-bk: 1100px;
+	/* V7's app tile lettering (redesign/v7 .mono-tile): weight 650, tracking -.03em. */
+	--font-weight-tile: 650;
+	--tracking-tile: -0.03em;
 	/* V7's server name over its line (redesign/v7 .host-name b): 1.2. */
 	--leading-name: 1.2;
 	/* V7's page width (redesign/v7 .page): wide screens use their width, up to 1720px. */

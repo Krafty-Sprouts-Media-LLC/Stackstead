@@ -327,7 +327,8 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 									},
 									{
 										id: 'logs',
-										h: <span className="sr-only">Logs</span>,
+										h: '',
+										hLabel: 'Logs',
 										w: '84px',
 										className: 'flex justify-end',
 										cell: ({ a }) => (

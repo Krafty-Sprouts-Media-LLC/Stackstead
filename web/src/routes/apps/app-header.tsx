@@ -40,7 +40,7 @@ export function AppTile({
 	return (
 		<span
 			className={cn(
-				'hue-tile grid shrink-0 place-items-center font-semibold tracking-tight',
+				'hue-tile grid shrink-0 place-items-center font-tile tracking-tile',
 				large
 					? 'size-11.5 rounded-xl text-head'
 					: row

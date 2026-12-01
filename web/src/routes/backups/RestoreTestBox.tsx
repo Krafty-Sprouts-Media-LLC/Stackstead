@@ -90,11 +90,11 @@ export function RestoreTestBox({
 	const { title, body } = restoreTestCopy(last, next, now)
 	const Icon = tone.Icon
 	return (
-		<div className={cn('mt-5 flex items-center gap-3.5 rounded-xl px-4 py-3.5', tone.box)}>
+		<div className={cn('flex items-start gap-3 rounded-card px-5 py-4', tone.box)}>
 			<Icon className={cn('size-4.5 shrink-0', tone.ink)} aria-hidden="true" />
 			<div className="min-w-0 flex-1">
 				<p className="font-semibold text-ink">{title}</p>
-				<p className="mt-0.5 text-ui text-ink-2">{body}</p>
+				<p className="mt-0.5 text-more text-ink-2">{body}</p>
 			</div>
 		</div>
 	)
@@ -104,7 +104,7 @@ export function RestoreTestBox({
 export function RestoreTestPending({ setting }: { setting: string }) {
 	if (setting === 'never') {
 		return (
-			<div className="mt-5 flex flex-wrap items-center gap-3 rounded-2xl bg-sunken px-5 py-4">
+			<div className="flex flex-wrap items-center gap-3 rounded-card bg-sunken px-5 py-4">
 				<p className="min-w-60 flex-1 text-ink-2">
 					<b className="font-medium text-ink">Restore tests</b> Off. Turn them on in Settings, Backups, so a
 					backup is checked before you need it.
@@ -114,7 +114,7 @@ export function RestoreTestPending({ setting }: { setting: string }) {
 	}
 	const when = setting === 'month' ? 'Every month' : 'Every week'
 	return (
-		<div className="mt-5 flex flex-wrap items-center gap-3 rounded-2xl bg-sunken px-5 py-4">
+		<div className="flex flex-wrap items-center gap-3 rounded-card bg-sunken px-5 py-4">
 			<p className="min-w-60 flex-1 text-ink-2">
 				<b className="font-medium text-ink">Restore tests</b> {when}, a backup restored into a throwaway copy,
 				opened and counted, so you know it works before you need it. None has run yet.

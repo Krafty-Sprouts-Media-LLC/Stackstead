@@ -12,11 +12,11 @@ export function Meter({ pct, label, className }: { pct: number; label: string; c
 			aria-valuenow={Math.round(p)}
 			aria-valuemin={0}
 			aria-valuemax={100}
-			className={cn('h-1.5 overflow-hidden rounded-full bg-fill-2', className)}
+			className={cn('h-1.5 overflow-hidden rounded-lg bg-fill-2', className)}
 		>
 			<span
 				className={cn(
-					'block h-full rounded-full transition-all duration-500',
+					'block h-full rounded-lg transition-all duration-500',
 					p >= 90 ? 'bg-err' : p >= 80 ? 'bg-warn' : 'bg-ink-2',
 				)}
 				style={{ width: `${Math.max(2, p)}%` }}

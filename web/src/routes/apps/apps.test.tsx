@@ -196,7 +196,7 @@ describe('Apps', () => {
 			within(table)
 				.getAllByRole('columnheader')
 				.map((h) => h.textContent),
-		).toEqual(['App', 'State', 'Server', 'Requests', 'Memory', 'Deployed', 'Open'])
+		).toEqual(['App', 'State', 'Server', 'Requests', 'Memory', 'Deployed', ''])
 		const line = page().getByRole('link', { name: /^Booking/ })
 		expect(line).toHaveAttribute('href', '/w1/apps/p1')
 		const row = rowOf(page(), /^Booking/)

@@ -90,12 +90,12 @@ export function AlertsPage() {
 				label="The alerts in numbers"
 				className="mt-5.5"
 				items={[
-					{ label: 'Open', value: <span className={n > 0 ? 'text-err-ink' : undefined}>{n}</span> },
+					{ label: 'Open', value: n, tone: n > 0 ? 'text-err-ink' : undefined },
 					{ label: 'Wake me', value: wake },
 					{ label: 'Ended, 7 days', value: ended.data ? week.length : '—' },
 				]}
 			/>
-			<div className="mt-6 grid gap-6">
+			<div className="@container mt-6 grid gap-6">
 				{open.data && n === 0 ? (
 					<p className="flex flex-wrap items-baseline gap-x-2.5 text-head">
 						<CircleCheckIcon className="size-4.5 self-center text-ok" aria-hidden="true" />
@@ -131,7 +131,7 @@ export function AlertsPage() {
 												<CircleCheckIcon className="size-4.5 shrink-0 text-ink-3" aria-hidden="true" />
 												<span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
 													<b className="font-semibold text-ink">{a.title}</b>
-													<small className="block w-full text-xs text-ink-3">
+													<small className="block w-full text-xs leading-normal text-ink-3">
 														{a.what} Lasted {lasted(a.openedAt, a.resolvedAt)}.
 													</small>
 												</span>

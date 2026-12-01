@@ -96,7 +96,8 @@ export function ServersPage() {
 					},
 					{
 						label: 'Needs you',
-						value: <span className={needYou > 0 ? 'text-warn-ink' : undefined}>{needYou}</span>,
+						value: needYou,
+						tone: needYou > 0 ? 'text-warn-ink' : undefined,
 					},
 				]}
 			/>
@@ -151,7 +152,7 @@ export function ServersPage() {
 								)}
 								<span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
 									<b className="font-semibold group-hover:text-brand">{c ? c.name : s?.name}</b>
-									<small className="block w-full text-xs text-ink-3">
+									<small className="block w-full text-xs leading-normal text-ink-3">
 										{c ? `Control, Stackstead${c.running ? ` ${c.running}` : ''}` : s && sizeWords(s)}
 										{s && (s as Server & Software).dockerBehind && (
 											<>
@@ -219,7 +220,8 @@ export function ServersPage() {
 					})),
 					{
 						id: 'open',
-						h: <span className="sr-only">Open</span>,
+						h: '',
+						hLabel: 'Open',
 						w: '40px',
 						cell: ({ s, control: c }) => (
 							<RowArrow
