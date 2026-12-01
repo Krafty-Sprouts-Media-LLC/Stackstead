@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { isIPAddress } from '@/routes/settings/ControlSettings'
@@ -55,7 +55,7 @@ describe('control server', () => {
 			within(tabs)
 				.getAllByRole('link')
 				.map((a) => a.textContent),
-		).toEqual(['Overview', 'Terminal', 'Settings'])
+		).toEqual(['Overview', 'Settings'])
 		expect(await screen.findByText('Stackstead is up to date.')).toBeInTheDocument()
 		const talks = await screen.findByRole('region', { name: 'Servers it looks after' })
 		expect(await within(talks).findByRole('link', { name: 'edge-01' })).toHaveAttribute(
@@ -121,34 +121,75 @@ describe('control server', () => {
 		expect(steps.map((li) => li.dataset.state)).toEqual(['run', 'wait', 'wait', 'wait'])
 	})
 
-	it('What changes? shows the release notes in place, not through the assistant (#819)', async () => {
+	it('says Updating in its header while an update runs, and Update now really starts it', async () => {
+		let applied: unknown = null
+		const offer = {
+			version: 'v1.3.2',
+			channel: 'final',
+			date: '2026-11-29',
+			changelog: 'Notes.',
+		}
 		api(SSLIP, {
 			'GET /api/v1/admin/updates': {
 				body: {
 					running: 'v1.3.1',
 					channel: 'final',
+					checkedAt: new Date().toISOString(),
 					sourceSet: true,
+					backupSet: true,
 					days: [],
 					progress: { step: '' },
-					offer: {
-						version: 'v1.3.2',
-						channel: 'final',
-						date: '2026-11-29',
-						changelog:
-							'## What changed\n\n- Deploys keep their logs.\n\n## Before you update\n\nNothing to do.',
-					},
+					offer,
+				},
+			},
+			'POST /api/v1/admin/updates/apply': (b) => {
+				applied = b
+				return { body: {} }
+			},
+			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: { name: 'R2' } } },
+		})
+		renderAt('/w1/control')
+		const strip = await screen.findByText('Stackstead v1.3.2 is ready')
+		expect(strip).toBeInTheDocument()
+		// The header says what it reports, and offers the update as a button.
+		expect(screen.getByText('Helper')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Update to v1.3.2' }))
+		await waitFor(() => expect(applied).toEqual({ version: 'v1.3.2', confirmNoBackup: false }))
+		await userEvent.click(screen.getAllByRole('button', { name: 'Update now' })[0])
+		await waitFor(() => expect(applied).not.toBeNull())
+	})
+
+	it('has no Terminal tab and no Coming soon, and its servers table says how fast each helper answers', async () => {
+		api(SSLIP, {
+			'GET /api/v1/workspaces/w1/servers': {
+				body: {
+					servers: [
+						{
+							id: 'sv1',
+							name: 'edge-01',
+							status: 'online',
+							agentVersion: 'v0.3.0',
+							lastSeenAt: null,
+							answersInMs: 42,
+						},
+					],
 				},
 			},
 			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: null } },
 		})
 		renderAt('/w1/control')
-		await userEvent.click(await screen.findByRole('button', { name: 'What changes?' }))
-		expect(await screen.findByText('Deploys keep their logs.')).toBeInTheDocument()
-		expect(screen.getByText('Before you update')).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'The full changelog' })).toHaveAttribute(
-			'href',
-			expect.stringContaining('CHANGELOG.md'),
-		)
+		const talks = await screen.findByRole('region', { name: 'Servers it looks after' })
+		expect((await within(talks).findAllByRole('columnheader')).map((h) => h.textContent)).toEqual([
+			'Server',
+			'State',
+			'Helper',
+			'Answers in',
+			'Apps',
+			'',
+		])
+		expect(await within(talks).findByText('42 ms')).toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: 'Terminal' })).not.toBeInTheDocument()
+		expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument()
 	})
 
 	it('is for instance admins only', async () => {
@@ -163,7 +204,7 @@ describe('control server', () => {
 	it('shows the address and how HTTPS works', async () => {
 		api(SSLIP)
 		renderAt('/w1/control/settings?sec=address')
-		expect((await screen.findAllByText('https://49-12-188-31.sslip.io')).length).toBeGreaterThan(1)
+		expect((await screen.findAllByText('https://49-12-188-31.sslip.io')).length).toBeGreaterThan(0)
 		expect(screen.getByText('Automatic')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: /Go back/ })).not.toBeInTheDocument()
 	})

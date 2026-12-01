@@ -21,8 +21,6 @@ export interface AttentionItem {
 	body: string
 	href: string
 	action: string
-	/** The fix the page would make in place, greyed as Coming soon until the server can do it. */
-	soon?: string
 	/** What "Ask why" gives the assistant: ids only, never screen text. */
 	about?: PageContext
 }
@@ -132,7 +130,6 @@ export function attention(
 				body: 'A full disk stops deploys and can stop databases. Clearing the build cache and unused images is safe.',
 				href: `/servers/${s.name}`,
 				action: 'See the disk',
-				soon: 'Clear the build cache and unused images',
 				about: { kind: 'explain', serverId: s.id, metric: 'disk' },
 			})
 	}
