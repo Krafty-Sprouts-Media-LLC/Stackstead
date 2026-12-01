@@ -27,6 +27,7 @@ export const cn = createCn({
 						'tile-lg',
 						'smaller',
 						'chip',
+						'fine',
 						'avatar',
 					],
 				},
