@@ -5,7 +5,7 @@
 // missed ones shown as missed.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Checkin, UptimeCheck } from '@/api/uptime'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
@@ -109,8 +109,9 @@ describe('Addresses', () => {
 		api()
 		renderAt('/w1/addresses')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Addresses' })).toBeInTheDocument()
-		const shop = await screen.findByRole('region', { name: 'Shop' })
-		const row = within(shop).getByRole('button', { name: /shop\.example\.com/ })
+		const table = await screen.findByRole('table', { name: 'The addresses' })
+		expect(within(table).getByRole('link', { name: 'Shop' })).toBeInTheDocument()
+		const row = within(table).getByRole('row', { name: /shop\.example\.com/ })
 		expect(
 			within(row)
 				.getByRole('img', { name: /^90 days,/ })
@@ -118,8 +119,10 @@ describe('Addresses', () => {
 		).toHaveLength(90)
 		expect(within(row).getByText('Answering')).toBeInTheDocument()
 		expect(within(row).getByText('Your domain')).toBeInTheDocument()
-		expect(within(shop).getByRole('button', { name: /api\.example\.com/ })).toHaveTextContent('Not answering')
-		expect(screen.getByText('2 addresses, 1 answering.')).toBeInTheDocument()
+		expect(within(table).getByRole('row', { name: /api\.example\.com/ })).toHaveTextContent('Not answering')
+		const sum = screen.getByLabelText('The addresses in numbers')
+		expect(sum).toHaveTextContent('Addresses2')
+		expect(sum).toHaveTextContent('Answering1')
 	})
 
 	it('Needs you shows only what needs you', async () => {
@@ -153,6 +156,41 @@ describe('Addresses', () => {
 		expect(within(opened).getByText(/Renewal is failing/)).toBeInTheDocument()
 		expect(within(opened).queryByRole('button', { name: /proxy answer it/ })).not.toBeInTheDocument()
 		expect(within(opened).queryByText(/coming soon/i)).not.toBeInTheDocument()
+	})
+
+	it('an address off its DNS gets a strip with the record to copy; Needs you counts 0 too', async () => {
+		const copied = vi.fn()
+		Object.defineProperty(navigator, 'clipboard', {
+			value: { writeText: copied.mockResolvedValue(undefined) },
+			configurable: true,
+		})
+		api('owner', {
+			[`GET ${W}/uptime`]: {
+				body: { checks: [check({ state: 'failing', lastError: 'its name does not resolve' })] },
+			},
+			[`GET ${W}/services/s1/addresses`]: {
+				body: {
+					addresses: [
+						{
+							kind: 'own',
+							id: 'd1',
+							host: 'shop.example.com',
+							forceHttps: true,
+							wwwRedirect: false,
+							dns: {
+								state: 'missing',
+								records: [],
+								fix: 'Add a CNAME record for shop.example.com pointing to control.example.com.',
+							},
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/addresses')
+		const strip = await screen.findByRole('article', { name: 'shop.example.com does not point here yet' })
+		await userEvent.click(within(strip).getByRole('button', { name: 'Copy the record' }))
+		expect(copied).toHaveBeenCalledWith('shop.example.com CNAME control.example.com')
 	})
 
 	it('an admin changes what a check asks for, in place', async () => {

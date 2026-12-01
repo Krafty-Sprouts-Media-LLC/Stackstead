@@ -15,6 +15,8 @@ export const cn = createCn({
 						'say',
 						'head',
 						'h2',
+						'fine',
+						'mono',
 						'ui',
 						'note',
 						'more',
@@ -34,7 +36,7 @@ export const cn = createCn({
 			tracking: [{ tracking: ['h2', 'say', 'lead', 'tile', 'figure'] }],
 			'font-weight': [{ font: ['row', 'tile'] }],
 			leading: [{ leading: ['term', 'ws', 'side', 'name'] }],
-			rounded: [{ rounded: ['chip', 'night'] }],
+			rounded: [{ rounded: ['chip', 'night', 'tick'] }],
 		},
 	},
 })
