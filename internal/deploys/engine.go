@@ -1042,11 +1042,18 @@ func (e *Engine) problems(ctx context.Context, plans []Plan) []Problem {
 	return out
 }
 
-// requiredVars: variables the service needs that are not set.
+// requiredVars: variables the service needs that are not set, and variables
+// whose required reference came out empty (${NAME:?why} with nothing to fill
+// it in), which Compose would refuse to start (#1188).
 func requiredVars(p Plan) []Problem {
 	var missing []string
 	for _, n := range p.Service.Settings.RequiredVars {
 		if _, ok := p.Resolved.Sources[n]; !ok {
+			missing = append(missing, n)
+		}
+	}
+	for _, n := range p.Resolved.Unfilled {
+		if !slices.Contains(missing, n) {
 			missing = append(missing, n)
 		}
 	}

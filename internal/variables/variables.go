@@ -76,8 +76,13 @@ type Resolved struct {
 	Sources map[string]Source
 	// Secret marks each secret variable by name, including a value filled in
 	// from a secret through a reference. Secret values are never shown.
-	Secret  map[string]bool
-	secrets []string // secret values, for Mask
+	Secret map[string]bool
+	// Unfilled names each variable a required reference left empty: one
+	// with ${NAME:?why} (or ${NAME?why}) whose NAME is empty (or unset), or
+	// one made only of references that came out empty. A deploy is held on
+	// them, naming them, as Compose refuses to start (#1188).
+	Unfilled []string
+	secrets  []string // secret values, for Mask
 }
 
 // SecretValues returns the secret values (for masking elsewhere).
@@ -152,6 +157,10 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		source Source
 	}
 	final := map[string]val{}
+	// below keeps, for each name, the values the layers under the winning
+	// one gave it, lowest first: a value that refers to its own name reads
+	// the one under it (#1188).
+	below := map[string][]val{}
 	for n, a := range automatic {
 		final[n] = val{a.Value, Meta{Secret: a.Secret}, FromAutomatic}
 	}
@@ -184,6 +193,9 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 			if cur, ok := final[x.Name]; ok && m.FromExample && cur.source == FromAutomatic {
 				continue // what Stackstead sets wins over a copied example value (#899)
 			}
+			if cur, ok := final[x.Name]; ok {
+				below[x.Name] = append(below[x.Name], cur)
+			}
 			final[x.Name] = val{string(v), *m, layer}
 		}
 	}
@@ -192,28 +204,55 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 	for n, v := range final {
 		base[n] = v.value
 	}
+	// fill fills in a value's references. A reference to its own name reads
+	// the layer under it, itself filled in: an imported part's
+	// BETTER_AUTH_URL: ${BETTER_AUTH_URL:?why} gets the environment's
+	// ${PUBLIC_URL} as an address, not "" (#1188). Compose reads a self
+	// reference as "from outside"; here outside is the layer below.
+	var fill func(n string, v val, under []val) (string, bool, bool)
+	fill = func(n string, v val, under []val) (value string, secret, unfilled bool) {
+		if !v.meta.Expand {
+			return v.value, v.meta.Secret, false
+		}
+		self := func() (string, bool) {
+			if len(under) == 0 {
+				return "", false
+			}
+			sv, ss, _ := fill(n, under[len(under)-1], under[:len(under)-1])
+			secret = secret || ss
+			return sv, true
+		}
+		value, refs, unfilled := expandRefs(v.value, base, n, self)
+		secret = secret || v.meta.Secret
+		// A value made from a secret is a secret itself.
+		for _, ref := range refs {
+			if ref != n && final[ref].meta.Secret {
+				secret = true
+			}
+		}
+		return value, secret, unfilled
+	}
+	var unfilled []string
 	for n, v := range final {
 		if !v.meta.Expand {
 			continue
 		}
-		value, refs := expandRefs(v.value, base, n)
+		value, secret, empty := fill(n, v, below[n])
 		if len(value) > MaxValue {
 			return Resolved{}, actions.Invalid(n + " is longer than 64 KB once its references are filled in. Shorten it or the variables it refers to.")
 		}
-		// A value made from a secret is a secret itself.
-		for _, ref := range refs {
-			if final[ref].meta.Secret {
-				v.meta.Secret = true
-			}
+		if empty {
+			unfilled = append(unfilled, n)
 		}
-		v.value = value
+		v.value, v.meta.Secret = value, secret
 		final[n] = v
 	}
+	slices.Sort(unfilled)
 	own, err := ownNames(ctx, q, wsID, envID)
 	if err != nil {
 		return Resolved{}, err
 	}
-	r := Resolved{Env: map[string]string{}, Sources: map[string]Source{}, Secret: map[string]bool{}}
+	r := Resolved{Env: map[string]string{}, Sources: map[string]Source{}, Secret: map[string]bool{}, Unfilled: unfilled}
 	names := make([]string, 0, len(final))
 	for n := range final {
 		names = append(names, n)
@@ -527,18 +566,23 @@ func SelfDefault(name, value string) (plain string, ok bool) {
 	if len(required) > 0 || len(optional) == 0 || slices.ContainsFunc(optional, func(r string) bool { return r != name }) {
 		return "", false
 	}
-	plain, _ = expandRefs(value, nil, name)
+	plain, _, _ = expandRefs(value, nil, name, nil)
 	return plain, true
 }
 
 // expandRefs replaces each reference with the value of NAME (empty when
 // unset, as Compose does), or its default: ":-" when NAME is unset or empty,
 // "-" when it is unset. It says which names it used. $${NAME} stays as the
-// text ${NAME}. A reference to self, the variable the value belongs to, counts
-// as unset: Compose reads `X: ${X:-default}` as "X from outside, else the
-// default", and outside is not this very value (#1086).
-func expandRefs(value string, vars map[string]string, self string) (string, []string) {
-	var used []string
+// text ${NAME}. A reference to self, the variable the value belongs to, reads
+// selfValue: the layer under this value, since Compose reads `X: ${X:?why}`
+// as "X from outside", and outside is not this very value (#1086, #1188). With
+// no selfValue, or nothing under it, self is unset.
+//
+// unfilled reports a reference the value cannot do without: ${NAME:?why}
+// with NAME empty, ${NAME?why} with NAME unset, or a value that has a
+// reference with no default and comes out empty as a whole (#1188).
+func expandRefs(value string, vars map[string]string, self string, selfValue func() (string, bool)) (out string, used []string, unfilled bool) {
+	required := false
 	parts := strings.Split(value, "$${")
 	for i, part := range parts {
 		parts[i] = refPattern.ReplaceAllStringFunc(part, func(s string) string {
@@ -547,16 +591,25 @@ func expandRefs(value string, vars map[string]string, self string) (string, []st
 			v, set := vars[name]
 			if name == self {
 				v, set = "", false
+				if selfValue != nil {
+					v, set = selfValue()
+				}
 			}
 			switch {
 			case op == ":-" && v == "", op == "-" && !set:
 				return def
+			case op == ":?" && v == "", op == "?" && !set:
+				unfilled = true
+			}
+			if op == "" || op == ":?" || op == "?" {
+				required = true
 			}
 			used = append(used, name)
 			return v
 		})
 	}
-	return strings.Join(parts, "${"), used
+	out = strings.Join(parts, "${")
+	return out, used, unfilled || (required && out == "")
 }
 
 // MaskerFor returns a function that hides the secret values a service's
@@ -632,7 +685,7 @@ func secretValues(ctx context.Context, q db.Querier, box *secrets.Box, wsID, ser
 			}
 		}
 		for _, r := range secretRefs {
-			if expanded, _ := expandRefs(r.value, view, r.name); len(expanded) <= MaxValue {
+			if expanded, _, _ := expandRefs(r.value, view, r.name, nil); len(expanded) <= MaxValue {
 				values = append(values, expanded)
 			}
 		}
