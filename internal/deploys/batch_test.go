@@ -6,6 +6,7 @@ package deploys_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -247,6 +248,31 @@ func TestDeployApp_FailedBeforeAnyStartIsToldForEveryPart(t *testing.T) {
 	f.setTag(t, f.web, "v2")
 	h.fail[proto.JobPull] = "the registry said no"
 	f.deploy(t, e, deploys.Request{ServiceIDs: []uuid.UUID{db, f.web}, Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.failedFor) != 2 {
+		t.Fatalf("failure told about %v, want both parts", w.failedFor)
+	}
+}
+
+// A deploy that fails after every part started (its switch, say) is still
+// told: no part's own start failed and every part ran, so without the
+// fallback nothing would say it failed (review of #1212).
+func TestDeployApp_FailedAfterEveryStartIsStillTold(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	db := f.addLinkedDB(t, "web-db")
+	f.deployApp(t, e, "deploy.start_app", map[string]any{"environmentId": f.env})
+	w := &watcher{}
+	e.Watch(w)
+	f.setTag(t, f.web, "v2")
+	h.mu.Lock()
+	h.desiredErr = errors.New("the server is not connected")
+	h.mu.Unlock()
+	d := f.deploy(t, e, deploys.Request{ServiceIDs: []uuid.UUID{db, f.web}, Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed {
+		t.Fatalf("deploy = %s, want failed", d.Status)
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if len(w.failedFor) != 2 {

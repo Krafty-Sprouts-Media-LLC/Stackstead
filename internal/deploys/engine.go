@@ -889,34 +889,42 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 // failedParts are the parts a failed deployment's alert is about (#1199):
 // one whose own start failed, or one that runs nothing because of it (it
 // never ran). A part that started, or kept the version it had, is not, so
-// its card does not turn red over another part's failure. A deploy that
-// failed before any part started is about every part it took: nothing else
-// would say it failed.
+// its card does not turn red over another part's failure. When no part is
+// either (the deploy failed before any start, or after every start, at the
+// switch), it is about every part it took: nothing else would say it failed.
 func failedParts(ctx context.Context, q db.Querier, d Deployment) []uuid.UUID {
 	steps, err := StepsOf(ctx, q, d.ID)
 	if err != nil {
 		return d.ServiceIDs
 	}
-	started := false
-	own := map[string]bool{}
+	own := map[uuid.UUID]bool{}
 	for _, st := range steps {
-		if sid, ok := strings.CutPrefix(st.Key, "start:"); ok {
-			started = true
-			own[sid] = st.State == StepFailed
+		if sid, ok := strings.CutPrefix(st.Key, "start:"); ok && st.State == StepFailed {
+			if id, err := uuid.Parse(sid); err == nil {
+				own[id] = true
+			}
 		}
 	}
-	if !started {
+	ran := map[uuid.UUID]bool{}
+	rows, err := q.Query(ctx, `select id from services where workspace_id = $1 and id = any($2) and coalesce(live_image, '') <> ''`, d.WorkspaceID, d.ServiceIDs)
+	if err != nil {
 		return d.ServiceIDs
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return d.ServiceIDs
+	}
+	for _, id := range ids {
+		ran[id] = true
 	}
 	var out []uuid.UUID
 	for _, sid := range d.ServiceIDs {
-		var ran bool
-		if err := q.QueryRow(ctx, `select coalesce(live_image, '') <> '' from services where workspace_id = $1 and id = $2`, d.WorkspaceID, sid).Scan(&ran); err != nil {
-			ran = false
-		}
-		if own[sid.String()] || !ran {
+		if own[sid] || !ran[sid] {
 			out = append(out, sid)
 		}
+	}
+	if len(out) == 0 {
+		return d.ServiceIDs
 	}
 	return out
 }
