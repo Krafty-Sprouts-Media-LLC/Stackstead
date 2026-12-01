@@ -30,7 +30,9 @@ import { PageSum } from '@/components/page-sum'
 import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { StateWord } from '@/components/state'
+import { BarCell } from '@/components/table-bits'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { partLabel } from '@/routes/apps/AppsPage'
 import { AppTile } from '@/routes/apps/app-header'
@@ -201,10 +203,16 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 				? `${def.keepDaily} ${def.keepDaily === 1 ? 'night' : 'nights'}`
 				: keepWords(def)
 			sentence = `${when}, to ${where}, kept ${kept || 'as the policy says'}.`
-			if (finished) sentence += ` Last night every one finished by ${clock(finished)}.`
 		}
 	}
 
+	// A backup under way: how many of the app's parts have finished their copy, as a share (#1095's `now`).
+	const progressOf = (a: AppLine) => {
+		const going = a.parts.filter((p) => p.now?.state === 'running').length
+		if (going === 0) return null
+		const done = a.parts.filter((p) => p.now?.state === 'done').length
+		return Math.round((done / (done + going)) * 100)
+	}
 	const lastOkOf = (a: AppLine) =>
 		a.parts.reduce<string | null>((m, p) => (p.lastOk && (!m || p.lastOk > m) ? p.lastOk : m), null)
 	const failedLast = lastNight.filter((r) => r.status === 'failed').length
@@ -242,17 +250,22 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 					<p className="text-note text-ink-3">The last 14 nights</p>
 					<ol aria-label="The last 14 nights" className="flex gap-1">
 						{ns.map((n) => (
-							<li
-								key={n.label}
-								title={n.say}
-								aria-label={n.say}
-								className={cn(
-									'block h-7.5 w-4 rounded-night',
-									n.tone === 'ok' && 'bg-ok opacity-85',
-									n.tone === 'err' && 'bg-err',
-									n.tone === 'off' && 'bg-fill-2',
-								)}
-							/>
+							<Tooltip key={n.label}>
+								<TooltipTrigger
+									render={
+										<li
+											aria-label={n.say}
+											className={cn(
+												'block h-7.5 w-4 rounded-night',
+												n.tone === 'ok' && 'bg-ok opacity-85',
+												n.tone === 'err' && 'bg-err',
+												n.tone === 'off' && 'bg-fill-2',
+											)}
+										/>
+									}
+								/>
+								<TooltipContent>{n.say}</TooltipContent>
+							</Tooltip>
 						))}
 					</ol>
 					<p className="text-note text-ink-3">
@@ -325,6 +338,13 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 									h: 'Last night',
 									w: '110px',
 									cell: (a) => {
+										const going = progressOf(a)
+										if (going != null)
+											return (
+												<BarCell pct={going} tone="brand" label={`${a.name} backup`}>
+													{going}%
+												</BarCell>
+											)
 										const bad = a.parts.find((p) => p.state !== 'covered')
 										const last = lastOkOf(a)
 										if (bad)

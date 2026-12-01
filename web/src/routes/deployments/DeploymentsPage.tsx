@@ -196,7 +196,7 @@ export function DeploymentsPage() {
 								cell: (d) => {
 									const st = STATE[replaced.has(d.id) ? 'replaced' : d.status]
 									return (
-										<span className={st.text}>
+										<span className={cn('block leading-normal', st.text)}>
 											{st.word}
 											{d.status === 'running' && (
 												<> {took(d.startedAt ?? d.createdAt, new Date(now).toISOString())}</>

@@ -677,7 +677,8 @@ SCREENS.deployments7 = {
 		['mark', 'main tbody tr:first-child td:first-child', '.tb7-r:nth-child(2) > span:first-child'],
 		['app name', 'main tbody tr:first-child td:nth-child(2) b', '.tb7-r:nth-child(2) .tb7-n b'],
 		['version', 'main tbody tr:first-child td:nth-child(3)', '.tb7-r:nth-child(2) > span:nth-child(3)'],
-		['state word', 'main tbody tr:first-child td:nth-child(4)', '.tb7-r:nth-child(2) > span:nth-child(4)'],
+		// The sample has one deploy, a live one: compared with the drawing's first live row (its green word).
+		['state word', 'main tbody tr:first-child td:nth-child(4) > span', '.tb7-r > span.ok-t'],
 		['when', 'main tbody tr:first-child td:last-child', '.tb7-r:nth-child(2) > span:last-child'],
 	],
 	// Kept on purpose: the sample workspaces differ (how many deploys, which is running, an app's name),
@@ -689,8 +690,7 @@ SCREENS.deployments7 = {
 		'mark.width',
 		'mark.height',
 		'app name.width',
-		'state word.color',
-	],
+			],
 }
 SCREENS.activity7 = {
 	live: '/w1/activity',
@@ -756,8 +756,7 @@ SCREENS.backups7 = {
 		['table row', 'main section[aria-label="What is backed up"] tbody tr', 'section .tb7-r'],
 	],
 	// Kept on purpose (each needs the owner's OK):
-	//  - the sentence under the title is the workspace's real schedule and storage, so its width differs;
-	//  - the table's height follows how many apps the sample keeps data for;
+		//  - the table's height follows how many apps the sample keeps data for;
 	//  - the restore test's words differ, so they wrap to a different height.
-	allow: ['title.width', 'lead.width', 'table.height', 'restore test.height'],
+	allow: ['table.height', 'restore test.height'],
 }
