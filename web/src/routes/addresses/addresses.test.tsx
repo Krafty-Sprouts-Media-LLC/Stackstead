@@ -144,7 +144,7 @@ describe('Addresses', () => {
 		expect(within(opened).getByText('Asks for')).toBeInTheDocument()
 	})
 
-	it('a certificate that should have renewed says so, and its fix is coming soon', async () => {
+	it('a certificate that should have renewed says so, with no button for what is not built', async () => {
 		api('admin', {
 			[`GET ${W}/uptime`]: {
 				body: { checks: [check({ certExpiresAt: new Date(Date.now() + 10 * 86_400_000).toISOString() })] },
@@ -154,9 +154,8 @@ describe('Addresses', () => {
 		const opened = await screen.findByRole('region', { name: 'shop.example.com' })
 		expect(within(opened).getByText(/Its certificate ends in \d+ days/)).toBeInTheDocument()
 		expect(within(opened).getByText(/Renewal is failing/)).toBeInTheDocument()
-		expect(
-			within(opened).getByRole('button', { name: /Let Stackstead's proxy answer it, and renew/ }),
-		).toBeDisabled()
+		expect(within(opened).queryByRole('button', { name: /proxy answer it/ })).not.toBeInTheDocument()
+		expect(within(opened).queryByText(/coming soon/i)).not.toBeInTheDocument()
 	})
 
 	it('an address off its DNS gets a strip with the record to copy; Needs you counts 0 too', async () => {

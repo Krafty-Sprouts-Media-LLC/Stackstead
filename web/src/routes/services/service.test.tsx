@@ -359,7 +359,7 @@ describe('service page', () => {
 		const row = (await screen.findByText('v3.0.0 does not match the pattern v2.*')).closest(
 			'tr',
 		) as HTMLElement
-		expect(within(row).getByText('Ignored')).toBeInTheDocument()
+		// The server's own sentence says why, as the drawing writes the log.
 		expect(within(row).getByText('Registry')).toBeInTheDocument()
 	})
 	it('deploy behaviour starts from the group saved values', async () => {

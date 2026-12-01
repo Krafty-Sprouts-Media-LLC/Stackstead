@@ -2,10 +2,17 @@
 // roll back and cancel gates by role, Cancel asking first, Explain on the part
 // that failed, and the top line from each part's real source.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
-afterEach(() => localStorage.clear())
+// The page lays itself out by its width; nothing lays out in tests, so a test sets the width it needs.
+const room = vi.hoisted(() => ({ width: 0 }))
+vi.mock('@/hooks/use-width', () => ({ useWidth: () => room.width }))
+
+afterEach(() => {
+	localStorage.clear()
+	room.width = 0
+})
 
 const W = '/api/v1/workspaces/w1'
 
@@ -161,9 +168,10 @@ describe('Deployments tab', () => {
 		renderAt('/w1/apps/telema/deployments')
 		await screen.findByText('Older one')
 		fireEvent.change(screen.getByLabelText('State'), { target: { value: 'failed' } })
-		await waitFor(() => expect(screen.getAllByText('Live one')).toHaveLength(1))
-		await screen.findByText('Older one')
-		expect(screen.getAllByText('Live one')).toHaveLength(1)
+		const rows = () => within(screen.getByRole('list', { name: 'Deploys' }))
+		await waitFor(() => expect(rows().getAllByText('Live one')).toHaveLength(1))
+		await screen.findAllByText('Older one')
+		expect(rows().getAllByText('Live one')).toHaveLength(1)
 	})
 
 	// The server's own shape (#963): read as a plain list it crashed the page,
@@ -176,66 +184,127 @@ describe('Deployments tab', () => {
 		})
 		renderAt('/w1/apps/telema/deployments')
 		await screen.findByText('Older one')
-		expect(screen.getAllByText(/^(Partly|Live|Older) one$/).map((x) => x.textContent)).toEqual([
-			'Live one',
+		const rows = within(screen.getByRole('list', { name: 'Deploys' }))
+		expect(rows.getAllByText(/^(Partly|Live|Older) one$/).map((x) => x.textContent)).toEqual([
 			'Partly one',
+			'Live one',
 			'Older one',
 		])
 	})
 
-	it('lists newest first with the live deploy pinned under its own heading', async () => {
+	// V7 (redesign/v7/views/deploys7.js): what is live now leads, then one line per deploy, newest first.
+	it("puts what is live now first with today's numbers, then one line per deploy, newest first", async () => {
 		api('developer', [partly, live, older])
 		renderAt('/w1/apps/telema/deployments')
 		await screen.findByText('Older one')
-		const titles = screen.getAllByText(/^(Partly|Live|Older) one$/).map((x) => x.textContent)
-		expect(titles).toEqual(['Live one', 'Partly one', 'Older one'])
-		expect(screen.getByText('Live now', { selector: 'p' })).toBeTruthy()
+		const now = screen.getByRole('region', { name: 'Live now' })
+		expect(within(now).getByText('Live one')).toBeTruthy()
+		const sum = within(now).getByLabelText('These deploys')
+		expect(within(sum).getByText('Today')).toBeTruthy()
+		expect(within(sum).getByText('Failed')).toBeTruthy()
+		expect(within(sum).getByText('Usually takes')).toBeTruthy()
+		const list = screen.getByRole('list', { name: 'Deploys' })
+		const rows = within(list).getAllByRole('button', { pressed: undefined, name: /one/ })
+		expect(rows.map((r) => r.textContent?.match(/(Partly|Live|Older) one/)?.[0])).toEqual([
+			'Partly one',
+			'Live one',
+			'Older one',
+		])
+	})
+
+	it('marks each part of a deploy with a dot and its name', async () => {
+		api('developer', [partly])
+		renderAt('/w1/apps/telema/deployments')
+		const row = (await screen.findByText('Partly one')).closest('button') as HTMLElement
+		// The dashboard's own tooltip (data-tip), not the browser's title.
+		expect(row.querySelector('[data-tip="Worker: failed its health check"]')).toBeTruthy()
+		expect(row.querySelector('[data-tip="Web: live"]')).toBeTruthy()
+		expect(row.querySelector('[title]')).toBeNull()
+	})
+
+	it('opens the chosen deploy beside the list on a wide page, with its heading', async () => {
+		room.width = 1400
+		api('developer', [partly, live, older])
+		renderAt('/w1/apps/telema/deployments')
+		const side = await screen.findByRole('complementary', { name: 'The chosen deploy' })
+		expect(within(side).getByText('Partly one')).toBeTruthy()
+		expect(within(side).getByRole('link', { name: /Every step and log/ })).toBeTruthy()
+	})
+
+	it('opens the chosen deploy, the newest first, and another when its line is pressed', async () => {
+		api('developer', [partly, live, older])
+		renderAt('/w1/apps/telema/deployments')
+		const first = (await screen.findByText('Partly one')).closest('button') as HTMLElement
+		expect(first.getAttribute('aria-pressed')).toBe('true')
+		expect(screen.getAllByRole('link', { name: /Every step and log/ })).toHaveLength(1)
+		const other = screen.getByText('Older one').closest('button') as HTMLElement
+		fireEvent.click(other)
+		expect(other.getAttribute('aria-pressed')).toBe('true')
+		expect(first.getAttribute('aria-pressed')).toBe('false')
 	})
 
 	it('offers Roll back and Cancel to a developer', async () => {
 		api('developer', [going, live, older])
 		renderAt('/w1/apps/telema/deployments')
+		expect(await screen.findByRole('button', { name: 'Cancel' })).toBeTruthy()
+		fireEvent.click(screen.getByText('Older one').closest('button') as HTMLElement)
 		expect(await screen.findByRole('button', { name: 'Roll back to this' })).toBeTruthy()
-		expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy()
 	})
 
 	it('offers neither Roll back, Cancel nor Deploy to a viewer', async () => {
 		api('viewer', [going, live, older])
 		renderAt('/w1/apps/telema/deployments')
 		await screen.findByText('Older one')
+		fireEvent.click(screen.getByText('Older one').closest('button') as HTMLElement)
 		expect(screen.queryByRole('button', { name: 'Roll back to this' })).toBeNull()
 		expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
-		expect(screen.queryByRole('button', { name: /Deploy/ })).toBeNull()
+		expect(screen.queryByRole('button', { name: /^Deploy/ })).toBeNull()
 	})
 
-	it('asks before it cancels a running deploy, and posts the cancel', async () => {
+	it('cancels a running deploy with its Cancel button, as drawn', async () => {
 		const calls = api('developer', [going, live])
 		renderAt('/w1/apps/telema/deployments')
 		fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
-		expect(await screen.findByText(/Cancel this deploy of Telema\?/)).toBeTruthy()
-		expect(calls.some((c) => c.path.endsWith('/cancel'))).toBe(false)
-		fireEvent.click(screen.getByRole('button', { name: 'Keep deploying' }))
-		expect(screen.queryByText(/Cancel this deploy of Telema\?/)).toBeNull()
-		fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-		fireEvent.click(await screen.findByRole('button', { name: 'Cancel the deploy' }))
 		await waitFor(() =>
 			expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/deploys/d4/cancel`)).toBe(true),
 		)
 	})
 
-	it('says in text why Deploy is off while a deploy runs', async () => {
+	it('keeps the Deploy button as Deploy, off with the drawn tooltip while a deploy runs', async () => {
 		api('developer', [going, live])
 		renderAt('/w1/apps/telema/deployments')
-		expect(await screen.findByText('A deploy is running. Another waits until it ends.')).toBeTruthy()
-		expect(screen.getByRole('button', { name: 'Deploying' })).toBeDisabled()
+		await screen.findAllByText('Going one')
+		const now = screen.getByRole('region', { name: 'Live now' })
+		const b = within(now).getByRole('button', { name: 'Deploy' })
+		await waitFor(() => expect(b).toBeDisabled())
+		expect(b.getAttribute('data-tip')).toBe('A deploy is running; another waits until it ends')
+		expect(screen.queryByText(/Another waits until it ends\./)).toBeNull()
 	})
 
-	it('shows each step done with a tick, the one running in bold', async () => {
+	it('names the steps as drawn, folded from the engine: done ticked, running in bold', async () => {
 		api('developer', [going, live])
 		renderAt('/w1/apps/telema/deployments')
-		const trail = (await screen.findByText('Pull')).closest('p') as HTMLElement
-		expect(within(trail).getByLabelText('done')).toBeTruthy()
-		expect(within(trail).getByText('Start').className).toContain('font-semibold')
+		const steps = (await screen.findByText('Pulled the image')).closest('ol') as HTMLElement
+		const names = within(steps)
+			.getAllByRole('listitem')
+			.map((li) => [li.textContent?.replace(/^(done|failed|running|waiting|skipped)/, ''), li.dataset.state])
+		expect(names).toEqual([
+			['Pulled the image', 'ok'],
+			['Backed up the databases', 'ok'],
+			['Release step', 'ok'],
+			['Started Web', 'run'],
+			['Started Worker', 'wait'],
+			['Visitors moved', 'wait'],
+		])
+		expect(within(steps).getByText('Started Web').closest('li')?.className).toContain('font-semibold')
+	})
+
+	it('marks Visitors moved skipped when every part failed', async () => {
+		const bad = entry('d5', 'failed', [part('web1', 'Web', 'failed', 'dep-web-5')], { label: 'Bad one' })
+		api('developer', [bad])
+		renderAt('/w1/apps/telema/deployments')
+		const li = (await screen.findByText('Visitors moved')).closest('li') as HTMLElement
+		expect(li.dataset.state).toBe('skip')
 	})
 
 	it('explains the part that failed, not the one that worked', async () => {
@@ -251,28 +320,48 @@ describe('Deployments tab', () => {
 		expect(JSON.stringify(ask?.body)).not.toContain('dep-web-3')
 	})
 
-	it('a part that failed with no lines says so, not an empty box', async () => {
+	it('shows no last-lines block and no extra line when a failed part wrote nothing', async () => {
 		const quiet = entry('d5', 'failed', [part('web1', 'Web', 'failed', 'dep-web-5')], { label: 'Quiet one' })
 		api('developer', [quiet])
 		renderAt('/w1/apps/telema/deployments')
-		expect(await screen.findByText('It wrote nothing before it stopped.')).toBeTruthy()
+		await screen.findAllByText('Quiet one')
+		expect(screen.queryByText('Its last lines')).toBeNull()
+		expect(screen.queryByText(/It wrote nothing/)).toBeNull()
+	})
+
+	it('shows The last lines for a deploy that worked and wrote some', async () => {
+		const ok = entry(
+			'd6',
+			'succeeded',
+			[part('web1', 'Web', 'live', 'dep-web-6', { lastLines: ['ready'] })],
+			{
+				live: true,
+				label: 'Fine one',
+			},
+		)
+		api('developer', [ok])
+		renderAt('/w1/apps/telema/deployments')
+		expect(await screen.findByText('The last lines')).toBeTruthy()
+		expect(screen.getByText('ready')).toBeTruthy()
 	})
 
 	it('hides an empty Scheduled runs and the registry line when nothing is watched', async () => {
 		api('developer', [live])
 		renderAt('/w1/apps/telema/deployments')
-		await screen.findByText('Live one')
+		await screen.findAllByText('Live one')
 		expect(screen.queryByRole('heading', { name: 'Scheduled runs' })).toBeNull()
 		expect(screen.queryByText(/Registry: last checked/)).toBeNull()
 	})
 })
 
 describe('Deployments tab: how new versions arrive (#890)', () => {
-	it('says pushes deploy when a part builds from Git, and labels the button with the branch', async () => {
+	it('says pushes deploy when a part builds from Git, and keeps the button Deploy', async () => {
 		api('developer', [live], {}, 'git')
 		renderAt('/w1/apps/telema/deployments')
 		expect(await screen.findByText(/Every push to main deploys Web by itself/)).toBeTruthy()
-		expect(screen.getByRole('button', { name: 'Deploy main' })).toBeTruthy()
+		expect(
+			within(screen.getByRole('region', { name: 'Live now' })).getByRole('button', { name: 'Deploy' }),
+		).toBeTruthy()
 	})
 
 	it('does not say pushes deploy when the part builds from a registry, even if past deploys came from Git', async () => {
@@ -284,7 +373,7 @@ describe('Deployments tab: how new versions arrive (#890)', () => {
 		})
 		api('developer', [fromGit])
 		renderAt('/w1/apps/telema/deployments')
-		await screen.findByText('Old git deploy')
+		await screen.findAllByText('Old git deploy')
 		expect(screen.queryByText(/Every push to/)).toBeNull()
 		expect(screen.getByText(/You can always press Deploy\./)).toBeTruthy()
 		expect(screen.getAllByRole('button', { name: 'Deploy' }).length).toBeGreaterThan(0)
@@ -310,9 +399,13 @@ describe('Deployments tab: how new versions arrive (#890)', () => {
 			},
 		})
 		renderAt('/w1/apps/telema/deployments')
-		expect(
-			await screen.findByText(/Stackstead checks ghcr\.io\/a\/web every minute for a new image/),
-		).toBeTruthy()
+		await waitFor(() =>
+			expect(document.querySelector('[data-v7="d7-src"]')?.textContent).toMatch(
+				/^New versions come from ghcr\.io\/a\/web, tag .*, checked every minute\.$/,
+			),
+		)
+		// The image and its tag are set in mono, as drawn.
+		expect(document.querySelector('[data-v7="d7-src"] .font-mono')?.textContent).toBe('ghcr.io/a/web')
 	})
 
 	// The time and "built here from Git" ran together (#1160).
@@ -325,10 +418,11 @@ describe('Deployments tab: how new versions arrive (#890)', () => {
 			startedAt: '2026-11-20T10:00:00Z',
 			finishedAt: '2026-11-20T10:00:50Z',
 		})
+		room.width = 1400
 		api('developer', [failedGit], {}, 'git')
 		renderAt('/w1/apps/telema/deployments')
-		await screen.findByText('Git one')
+		await screen.findAllByText('Git one')
 		const line = screen.getByTestId('deploy-details').textContent ?? ''
-		expect(line).toMatch(/^Failed · hello@kraftysprouts\.com · .+ · built here from Git · took 50 s$/)
+		expect(line).toMatch(/^Failed · hello@kraftysprouts\.com, built here from Git · .+ · took 50 s$/)
 	})
 })

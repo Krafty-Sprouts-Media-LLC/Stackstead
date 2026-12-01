@@ -39,14 +39,15 @@ export function AppTile({
 				: '') || '?'
 	return (
 		<span
+			data-v7={large ? 'tile-lg' : tiny ? 'tile-xs' : undefined}
 			className={cn(
 				'hue-tile grid shrink-0 place-items-center font-tile tracking-tile',
 				large
-					? 'size-11.5 rounded-xl text-head'
+					? 'size-11.5 rounded-13 text-tile-lg font-tile tracking-tile'
 					: row
 						? 'size-5.5 rounded-chip text-chip'
 						: tiny
-							? 'size-5 rounded-md text-tag'
+							? 'size-4.5 rounded-5 text-tile-xs font-tile tracking-tile'
 							: small
 								? 'size-6.5 rounded-lg text-xs'
 								: 'size-8.5 rounded-lg text-more',
@@ -102,14 +103,16 @@ export function AppTabs({
 	return (
 		<nav
 			aria-label="App sections"
-			className="mt-6.5 flex gap-0.5 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]"
+			data-v7="tabs"
+			className="mt-6.5 flex gap-0.5 overflow-x-auto border-b border-line [scrollbar-width:none]"
 		>
 			{tabs.map(([id, name]) => (
 				<Go
 					key={id}
 					href={`${id === 'overview' ? project : `${project}/${id}`}${query}`}
 					aria-current={id === current ? 'page' : undefined}
-					className="relative inline-flex h-10 shrink-0 items-center gap-1.75 px-2.75 font-medium whitespace-nowrap text-ink-3 transition-colors after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full hover:text-ink current:text-ink current:after:bg-ink"
+					data-v7={id === current ? 'tab-on' : 'tab'}
+					className="relative inline-flex h-10 items-center gap-1.75 px-2.75 font-medium whitespace-nowrap text-ink-3 transition-ink after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full hover:text-ink current:text-ink current:after:bg-ink"
 				>
 					{name}
 					{id === 'deployments' && deploying && <Dot tone="run" />}
@@ -144,17 +147,20 @@ export function AppHeader({
 	actions?: ReactNode
 }) {
 	return (
-		<header className="flex flex-wrap items-start justify-between gap-4.5">
-			<div className="flex min-w-0 items-center gap-3.5">
+		<header data-v7="app-head" className="flex flex-wrap items-start justify-between gap-4.5">
+			<div data-v7="app-id" className="flex min-w-0 items-center gap-3.5">
 				<AppTile name={name} large />
 				<div className="min-w-0">
-					<h1 className="flex min-w-0 flex-wrap items-center gap-3 text-title font-semibold tracking-tight break-words max-md:text-title-s">
+					<h1
+						data-v7="h1"
+						className="flex min-w-0 flex-wrap items-center gap-3 text-title font-semibold tracking-tight break-words max-md:text-title-s"
+					>
 						{name}
 						{switcher}
 						{state}
 					</h1>
 					{/* v6 .app-meta: the address, what it is, its server and what runs, on one line. */}
-					<div className="mt-1.25 flex flex-wrap items-center gap-x-4 gap-y-1 text-ui text-ink-3">
+					<div data-v7="app-meta" className="mt-1.25 flex flex-wrap gap-x-4 gap-y-1 text-ui text-ink-3">
 						{meta}
 						{description && <span>{description}</span>}
 					</div>

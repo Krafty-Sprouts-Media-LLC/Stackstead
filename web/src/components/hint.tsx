@@ -1,6 +1,6 @@
 // v6's ⓘ hint (redesign/v6 .hint): a small info mark beside a label that shows
 // one or two plain sentences on hover or focus.
-import { InfoIcon } from 'lucide-react'
+import { Glyph } from '@/components/glyph'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 /** An info mark with its sentence as a tooltip (a new line starts a second part); the sentence is also its accessible name. */
@@ -18,7 +18,7 @@ export function InfoHint({ text }: { text: string }) {
 					/>
 				}
 			>
-				<InfoIcon className="size-3.75" aria-hidden="true" />
+				<Glyph name="info" className="size-3.75" />
 			</TooltipTrigger>
 			<TooltipContent className="max-w-72 whitespace-pre-line">{text}</TooltipContent>
 		</Tooltip>
