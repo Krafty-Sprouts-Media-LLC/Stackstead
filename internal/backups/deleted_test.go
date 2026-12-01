@@ -775,3 +775,35 @@ func TestDeleteRightAfterAVolumesBackupKeepsItsVolumes(t *testing.T) {
 		t.Fatal("the restore point kept with the deleted app has no volume names")
 	}
 }
+
+// #1169: a restore point that retention removed is no longer counted or
+// offered with the deleted app it belonged to.
+func TestRetentionForgottenPointLeavesTheDeletedApp(t *testing.T) {
+	x := newDeletedWorld(t)
+	x.deleteShop(t, false)
+	before := x.deleted(t)
+	if before == nil {
+		t.Fatal("Shop is not listed")
+	}
+	gone := x.points["notes/volumes"]
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup {
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{
+				SnapshotIDs: map[string]string{j.Backup.Parts[0]: strings.ReplaceAll(j.ID, "-", "")},
+				Forgotten:   []string{gone},
+			}}, true
+		}
+		return proto.JobResult{}, false
+	}
+	if _, err := x.exec(t, owner, "backup.run", map[string]any{"serviceId": x.blog}); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, x.now.Add(time.Minute))
+	var left int
+	if err := x.pool.QueryRow(context.Background(), `select count(*) from deleted_app_points where snapshot_id = $1`, gone).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if after := x.deleted(t); left != 0 || after == nil || after.Points != before.Points-1 {
+		t.Fatalf("after retention removed %s: %d rows left, app = %+v (was %d points)", gone, left, after, before.Points)
+	}
+}

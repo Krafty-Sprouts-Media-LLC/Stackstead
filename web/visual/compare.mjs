@@ -164,6 +164,8 @@ for (const width of WIDTHS) {
 			body: a.text ?? JSON.stringify(a.body),
 		})
 	})
+	// A screen may set up the page first (a WebSocket the dashboard opens on load, say).
+	if (screen.liveSetup) await screen.liveSetup(live)
 	await live.goto(LIVE + screen.live, { waitUntil: 'networkidle' })
 	if (screen.liveReady) await live.waitForSelector(screen.liveReady, { timeout: 10000 }).catch(() => {})
 	if (screen.liveSteps) await screen.liveSteps(live)

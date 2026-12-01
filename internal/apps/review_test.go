@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
 // repoOf writes files into a folder and serves it as a repository.
@@ -297,5 +299,43 @@ func TestComposeDatabaseAddressGivesWayToTheLink(t *testing.T) {
 	_ = w.pool.QueryRow(ctx, `select count(*) from variables where name = 'LOG_LEVEL' and service_id = $1`, o.Services["web"]).Scan(&n)
 	if n != 1 {
 		t.Fatal("a plain Compose value was dropped too")
+	}
+}
+
+// #1188: a Compose file that writes NAME: ${NAME:?why}, as the guide
+// recommends, keeps the value Stackstead or the person gives NAME: the made
+// secret, the app's own address and a pasted value all reach the part.
+func TestSelfReferencesKeepTheirValues(t *testing.T) {
+	w := newCWorld(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    environment:\n" +
+			"      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?needed to sign sessions}\n" +
+			"      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?the app's address}\n" +
+			"      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Create OAuth credentials in Google Cloud}\n",
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+		".env.example": "BETTER_AUTH_SECRET=\nBETTER_AUTH_URL=http://localhost:3000\nGOOGLE_CLIENT_ID=\n",
+	}))
+	ctx := context.Background()
+	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server, Values: map[string]string{"GOOGLE_CLIENT_ID": "client-123"}}); err != nil {
+		t.Fatal(err)
+	}
+	var web uuid.UUID
+	if err := w.pool.QueryRow(ctx, `select id from services where name = 'web'`).Scan(&web); err != nil {
+		t.Fatal(err)
+	}
+	r, err := variables.Resolve(ctx, w.pool, w.box, w.ws, web, map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://shop.example"}}, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Env["BETTER_AUTH_SECRET"]; len(got) < 32 || !r.Secret["BETTER_AUTH_SECRET"] {
+		t.Errorf("BETTER_AUTH_SECRET = %d characters, secret %v; want the made secret", len(got), r.Secret["BETTER_AUTH_SECRET"])
+	}
+	if got := r.Env["BETTER_AUTH_URL"]; got != "https://shop.example" {
+		t.Errorf("BETTER_AUTH_URL = %q, want the app's address", got)
+	}
+	if got := r.Env["GOOGLE_CLIENT_ID"]; got != "client-123" {
+		t.Errorf("GOOGLE_CLIENT_ID = %q, want the pasted value", got)
+	}
+	if len(r.Unfilled) != 0 {
+		t.Errorf("Unfilled = %v", r.Unfilled)
 	}
 }

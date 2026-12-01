@@ -59,6 +59,13 @@
 	--term-err: #ff8a8a;
 	--term-err-soft: rgb(255 138 138 / 0.12);
 	--term-ok: #7fd4a0;
+	/* The terminal's bar (redesign/v7 .t7-top): its words, its name, its buttons, its rule. */
+	--term-bar: #9aa3b8;
+	--term-who: #e6e9f0;
+	--term-btn: #d6dbe4;
+	--term-line: rgb(255 255 255 / 0.08);
+	--term-off: #7d8597;
+	--term-hover: rgb(255 255 255 / 0.1);
 	--knob: #ffffff;
 	--term-mute: #69728a;
 	--term-part: #9db4ff;
@@ -137,6 +144,13 @@
 	--term-err: #ff8a8a;
 	--term-err-soft: rgb(255 138 138 / 0.12);
 	--term-ok: #7fd4a0;
+	/* The terminal's bar (redesign/v7 .t7-top): its words, its name, its buttons, its rule. */
+	--term-bar: #9aa3b8;
+	--term-who: #e6e9f0;
+	--term-btn: #d6dbe4;
+	--term-line: rgb(255 255 255 / 0.08);
+	--term-off: #7d8597;
+	--term-hover: rgb(255 255 255 / 0.1);
 	--knob: #ffffff;
 	--term-mute: #69728a;
 	--term-part: #9db4ff;
@@ -197,6 +211,12 @@
 	--color-term-err: var(--term-err);
 	--color-term-err-soft: var(--term-err-soft);
 	--color-term-ok: var(--term-ok);
+	--color-term-bar: var(--term-bar);
+	--color-term-who: var(--term-who);
+	--color-term-btn: var(--term-btn);
+	--color-term-line: var(--term-line);
+	--color-term-off: var(--term-off);
+	--color-term-hover: var(--term-hover);
 	--color-knob: var(--knob);
 	--color-term-mute: var(--term-mute);
 	--color-term-part: var(--term-part);
@@ -237,8 +257,9 @@
 	--text-ui: 13.5px;
 	--text-note: 12.5px;
 	--text-tag: 11.5px;
-	/* V7's rail notes and a row's second line (redesign/v7 .l7-note, .tb7-n small). */
+	/* V7's rail notes (redesign/v7 .l7-note, .t7-try span). */
 	--text-fine: 12px;
+	--tracking-cap: 0.02em;
 	/* V7's initials in a table row's tile (redesign/v7 .tb7-n .mono-tile.xs). */
 	--text-chip: 10px;
 	/* V7's initials in a person's avatar (redesign/v7 .avatar at 22px). */
@@ -273,6 +294,12 @@
 	--radius-tile: 13px;
 	/* V7's small tile in a table row (redesign/v7 .tb7-n .mono-tile.xs, the logo beside the control server): 6px corners. */
 	--radius-chip: 6px;
+	/* V7's terminal panel (redesign/v7 .t7-panel). */
+	--radius-panel: 16px;
+	--radius-warn: 10px;
+	--radius-try: 8px;
+	--shadow-term: 0 1px 2px rgb(18 21 28 / 0.08);
+	--leading-bar: 1.4;
 	/* V7's day bars (redesign/v7 .ad7-bars i). */
 	--radius-tick: 1px;
 	/* V7's night on the backups page (redesign/v7 .nights i): 4px corners. */
@@ -582,6 +609,17 @@
 			line-height: var(--text-title-s--line-height);
 		}
 	}
+}
+
+/* V7's terminal panel fills the height under the page's head (redesign/v7 .t7-panel). */
+@utility h-term {
+	height: calc(100vh - 300px);
+}
+@utility min-h-term {
+	min-height: 520px;
+}
+@utility grid-cols-term {
+	grid-template-columns: 236px minmax(0, 1fr);
 }
 
 /* The drawing's .mono: the monospace face a little under its neighbours' size. */

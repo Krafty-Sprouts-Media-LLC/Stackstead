@@ -812,3 +812,73 @@ func TestStaleAndDroppedRunsLockInIDOrder(t *testing.T) {
 		})
 	}
 }
+
+// #1169: the retention forget after a backup removes older restore points
+// from the storage. The helper says which; their runs stop looking
+// restorable (no name, a reason), and only those: the kept ones, and runs of
+// another storage with the same name, stay as they were.
+func TestRetentionForgottenPointsAreNotRestorable(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	old := strings.Repeat("0a", 32)
+	kept := strings.Repeat("0b", 32)
+	short := "0c0c0c0c" // recorded short by an older helper
+	for i, snap := range []string{old, kept, short} {
+		if _, err := x.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status,
+			snapshot_id, trigger, queued_at, started_at, finished_at) values ($1, $2, $3, $4, $5, 'settings', 'succeeded', $6, 'schedule', $7, $7, $7)`,
+			uuid.Must(uuid.NewV7()), x.ws, x.app, x.st, x.server, snap, at(1, 0).Add(-time.Duration(3-i)*24*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The same name in another storage, and a full name that only starts
+	// like the short one, are other restore points: they stay.
+	other := x.addStorage(t)
+	sameName, lookAlike := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	for _, r := range []struct {
+		id      uuid.UUID
+		storage uuid.UUID
+		snap    string
+	}{{sameName, other, old}, {lookAlike, x.st, short + strings.Repeat("1", 56)}} {
+		if _, err := x.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status,
+			snapshot_id, trigger, queued_at, started_at, finished_at) values ($1, $2, $3, $4, $5, 'volumes', 'succeeded', $6, 'schedule', $7, $7, $7)`,
+			r.id, x.ws, x.app, r.storage, x.server, r.snap, at(0, 30).Add(-5*24*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup {
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{
+				SnapshotIDs: map[string]string{"settings": strings.Repeat("0d", 32)},
+				Forgotten:   []string{old, short + strings.Repeat("0", 56), "--not-a-name"},
+			}}, true
+		}
+		return proto.JobResult{}, false
+	}
+	x.tick(t, at(2, 0))
+	got := map[string]backups.Run{}
+	restorable := 0
+	for _, r := range x.runs(t, x.app) {
+		if r.ID == sameName || r.ID == lookAlike {
+			if r.SnapshotID == "" {
+				t.Fatalf("another restore point was marked gone: %+v", r)
+			}
+			continue
+		}
+		if r.Status == backups.RunSucceeded && r.SnapshotID != "" {
+			restorable++
+		}
+		got[r.QueuedAt.Format("02")] = r
+	}
+	if restorable != 2 {
+		t.Fatalf("%d restorable runs, want 2 (the new one and the kept one): %+v", restorable, got)
+	}
+	for _, h := range []string{"14", "16"} { // old (3 days before) and short (the day before)
+		r := got[h]
+		if r.SnapshotID != "" || !strings.Contains(r.Reason, "policy") {
+			t.Fatalf("forgotten run at %s = %+v", h, r)
+		}
+	}
+	if r := got["15"]; r.SnapshotID != kept {
+		t.Fatalf("kept run = %+v", r)
+	}
+}
