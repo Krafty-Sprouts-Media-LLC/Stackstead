@@ -21,6 +21,7 @@ import { copy } from '@/components/copy'
 import { Dot, type DotTone } from '@/components/dot'
 import { Choice, Field } from '@/components/form'
 import { Section } from '@/components/section'
+import { Tag } from '@/components/tag'
 import { buttonVariants } from '@/components/ui/button'
 import {
 	Dialog,
@@ -40,7 +41,7 @@ const STATE: Record<CheckinState, { tone: DotTone; label: string; text: string }
 	failed: { tone: 'err', label: 'Failed', text: 'text-err-ink' },
 	waiting: { tone: 'off', label: 'Waiting for its first call', text: 'text-ink-3' },
 }
-const OUTLINE = cn(buttonVariants({ size: 'sm', variant: 'outline' }), 'border-line-strong')
+const OUTLINE = cn(buttonVariants({ size: 'sm', variant: 'outline' }), 'gap-1.75 border-line-strong')
 const GHOST = buttonVariants({ size: 'sm', variant: 'ghost' })
 
 /** The URL a job calls, with a copy button and how to call it. */
@@ -213,14 +214,16 @@ export function Checkins() {
 	const [renewing, setRenewing] = useState<Checkin | null>(null)
 	const refresh = () => qc.invalidateQueries({ queryKey: ['checkins', w.id] })
 	const list = q.data ?? []
+	const late = list.filter((c) => c.state !== 'ok' && c.state !== 'waiting').length
 	return (
 		<Section
 			title="Jobs that check in"
 			hint="For jobs inside an app: Stackstead runs scheduled services itself and knows when they run."
+			badge={late > 0 && <Tag className="bg-err-soft text-err-ink tabular-nums">{late}</Tag>}
 			action={
 				admin && (
 					<button type="button" className={OUTLINE} onClick={() => setAdding(true)}>
-						<PlusIcon className="size-3.5" aria-hidden="true" />
+						<PlusIcon className="size-4" aria-hidden="true" />
 						Add a check-in
 					</button>
 				)
@@ -241,7 +244,7 @@ export function Checkins() {
 					// v6: a clock tile; the name with its state; how often, its grace and the last call;
 					// what is wrong in its tone; Its URL and the bin at the right.
 					return (
-						<li key={c.id} className="flex items-start gap-3.5 py-3.5">
+						<li key={c.id} className="flex items-start gap-3.5 py-3">
 							<span
 								className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand"
 								aria-hidden="true"

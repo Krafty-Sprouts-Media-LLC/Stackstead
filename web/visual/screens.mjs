@@ -868,3 +868,115 @@ SCREENS.terminal7 = {
 	],
 	allow: [],
 }
+
+// ---- V7 Addresses (redesign/v7 views/addr7.js): the numbers, the All / Needs you switch, the grouped table.
+/** The addresses of V7's Addresses: the drawing's sample has one with a certificate ending and one off its DNS. */
+const ADDR7_CHECKS = [
+	{
+		id: 'u1',
+		address: 'shop.temecms.com',
+		path: '/',
+		word: '',
+		serviceId: 's-web',
+		serviceName: 'web',
+		certExpiresAt: new Date(Date.now() + 9 * 86400000).toISOString(),
+		state: 'up',
+		lastAt: new Date().toISOString(),
+		lastStatus: 200,
+		lastMs: 120,
+		lastError: null,
+		days: Array.from({ length: 30 }, (_, i) => ({
+			day: new Date(Date.now() - (30 - i) * 86400000).toISOString().slice(0, 10),
+			upShare: 1,
+			slowestMs: 300,
+		})),
+	},
+	{
+		id: 'u2',
+		address: 'app.temecms.com',
+		path: '/',
+		word: '',
+		serviceId: 's-web',
+		serviceName: 'web',
+		certExpiresAt: null,
+		state: 'failing',
+		lastAt: new Date().toISOString(),
+		lastStatus: null,
+		lastMs: null,
+		lastError: 'its name does not resolve',
+		days: [],
+	},
+]
+SCREENS.addresses7 = {
+	live: '/w1/addresses',
+	answer: (method, path) => {
+		if (method !== 'GET') return undefined
+		if (path === '/api/v1/workspaces/w1/uptime') return { body: { checks: ADDR7_CHECKS } }
+		if (path === '/api/v1/workspaces/w1/services/s-web/addresses')
+			return {
+				body: {
+					addresses: [
+						{
+							kind: 'own',
+							id: 'dm2',
+							host: 'app.temecms.com',
+							forceHttps: true,
+							wwwRedirect: false,
+							dns: {
+								state: 'missing',
+								records: ['76.76.21.21'],
+								fix: 'Add a CNAME record for app.temecms.com pointing to control.temecms.com.',
+							},
+						},
+					],
+				},
+			}
+		return undefined
+	},
+	v6: '#/addresses',
+	liveReady: 'tbody tr',
+	pairs: [
+		['title', 'main h1', '.page h1', { text: true }],
+		['lead', 'main h1 + p', '.page .lead'],
+		['number line', 'dl[aria-label="The addresses in numbers"]', '.d7-sum'],
+		['number name', 'dl[aria-label="The addresses in numbers"] dt', '.d7-sum dt', { text: true }],
+		['number', 'dl[aria-label="The addresses in numbers"] dd', '.d7-sum dd'],
+		['switch', 'main [role="radiogroup"]', '.v7-bar .seg'],
+		['switch note', 'main [role="radiogroup"] ~ span:last-child', '.v7-bar .small', { text: true }],
+		['table', 'main div.overflow-x-auto', '.tb7'],
+		['table header', 'main thead tr', '.tb7-h', { text: true }],
+		['app line', 'main tbody tr:first-child', '.ad7-g'],
+		['app name', 'main tbody tr:first-child a', '.ad7-g b'],
+		['row', 'main tbody tr:nth-child(2)', '.ad7-g + .tb7-r'],
+		['address', 'main tbody tr:nth-child(2) b', '.ad7-g + .tb7-r .tb7-n b'],
+		['address kind', 'main tbody tr:nth-child(2) small', '.ad7-g + .tb7-r .tb7-n small'],
+		['bars', 'main tbody tr:nth-child(2) [role="img"]', '.ad7-g + .tb7-r .ad7-bars'],
+		['arrow', 'main tbody tr:nth-child(2) td:last-child svg', '.ad7-g + .tb7-r .tb7-a svg'],
+		[
+			'check-ins heading',
+			'section[aria-label="Jobs that check in"] h2',
+			'section.sec:last-child .h2',
+			{ text: true },
+		],
+		[
+			'add check-in',
+			'section[aria-label="Jobs that check in"] button',
+			'section.sec:last-child .sec-h .btn',
+			{ text: true },
+		],
+		['check-in row', 'section[aria-label="Jobs that check in"] li', 'section.sec:last-child .line.envl'],
+	],
+	// The drawing's sample data differs from the fixtures' one address: its widths (the names, the
+	// "Needs you" mark with its number, the table's height) follow what is shown. Nothing else is allowed.
+	allow: [
+		'switch.width',
+		'switch note.width',
+		'table.height',
+		'app name.width',
+		'address.width',
+		'address kind.width',
+		// The mark with the late count sits beside the heading, not inside it.
+		'check-ins heading.width',
+		'check-ins heading.text',
+	],
+}
