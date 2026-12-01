@@ -1118,6 +1118,35 @@ func requiredVars(p Plan) []Problem {
 			ToDo:    "Give the variables they refer to a value in " + p.Service.Name + "'s variables, or as shared variables of the environment, then deploy again.",
 		})
 	}
+	// An app part whose variable refers to an address that is empty here
+	// (BETTER_AUTH_URL=${PUBLIC_URL} on a worker whose app's address cannot be
+	// told) is held when the variable is the part's own; a shared one, which
+	// the part may not read, is a warning (#1196, as #1188).
+	if p.Service.Kind == services.KindApp {
+		var own, shared []string
+		for _, n := range p.Resolved.NoAddress {
+			switch {
+			case slices.Contains(missing, n), slices.Contains(empty, n):
+			case p.Resolved.Sources[n] == variables.FromService:
+				own = append(own, n)
+			default:
+				shared = append(shared, n)
+			}
+		}
+		for _, x := range []struct {
+			names []string
+			warn  bool
+		}{{own, false}, {shared, true}} {
+			if len(x.names) > 0 {
+				out = append(out, Problem{
+					What:    p.Service.Name + " would get no address in " + strings.Join(x.names, ", "),
+					Matters: "Each refers to a part's address (PUBLIC_URL or STACKSTEAD_URL_<PART>) that is empty for " + p.Service.Name + ".",
+					ToDo:    "Set them to the address in " + p.Service.Name + "'s variables, or put " + p.Service.Name + " in the deploy group of its app's web part, then deploy again.",
+					Warning: x.warn,
+				})
+			}
+		}
+	}
 	return out
 }
 
