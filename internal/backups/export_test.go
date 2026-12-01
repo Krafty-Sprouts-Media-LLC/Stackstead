@@ -25,3 +25,7 @@ func WorkspaceReadme(parts []MapPart) string {
 func WALReadme(p MapPart) string {
 	return walDatabaseReadme("W", p.ServiceID, Storage{Name: "S", Bucket: "b", Endpoint: "e", AccessKeyID: "AK"}, p)
 }
+
+// SetAfterRecorded runs f once a succeeded run is recorded and found still
+// there, before its details are added (#1179).
+func (s *Scheduler) SetAfterRecorded(f func(Run)) { s.afterRecorded = f }

@@ -486,6 +486,22 @@ func TestChecks_MissingRequiredVariable(t *testing.T) {
 	}
 }
 
+// #1188: a variable whose required reference resolves to empty holds the
+// deploy before anything starts, naming it; Telema's first deploy went ahead
+// and failed at start instead.
+func TestChecks_UnfilledReferenceHoldsTheDeploy(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.web, "name": "S3_ENDPOINT", "value": "${S3_ENDPOINT:?S3_ENDPOINT is required}", "expand": true})
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed || d.FailedStep != "checks" || !strings.Contains(d.Reason, "S3_ENDPOINT") {
+		t.Fatalf("deployment = %s at %s: %q", d.Status, d.FailedStep, d.Reason)
+	}
+	if len(h.kinds()) != 0 {
+		t.Fatalf("a deploy that failed its checks reached the server: %v", h.kinds())
+	}
+}
+
 func TestDeploy_ServerNotConnected(t *testing.T) {
 	f := setup(t)
 	h := newHelper()
@@ -644,14 +660,16 @@ func (f *fixture) serverID(t *testing.T) uuid.UUID {
 // watcher records how deploys end, as the alert rules hear it.
 type watcher struct {
 	mu        sync.Mutex
-	failed    []string // step: reason
+	failed    []string    // step: reason
+	failedFor []uuid.UUID // the part each failure was told about
 	succeeded int
 }
 
-func (w *watcher) DeployFailed(_ context.Context, _, _, _ uuid.UUID, step, reason string) {
+func (w *watcher) DeployFailed(_ context.Context, _, svc, _ uuid.UUID, step, reason string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.failed = append(w.failed, step+": "+reason)
+	w.failedFor = append(w.failedFor, svc)
 }
 
 func (w *watcher) DeploySucceeded(context.Context, uuid.UUID, uuid.UUID) {

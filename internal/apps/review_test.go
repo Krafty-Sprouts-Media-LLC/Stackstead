@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
 // repoOf writes files into a folder and serves it as a repository.
@@ -133,7 +135,9 @@ func TestComposeVariablesAreAskedFor(t *testing.T) {
 }
 
 // Findings 8 and 9: a part keeps its own literal values; only copies that
-// point at their own name are dropped, and names left empty are not required.
+// point at their own name are dropped. A name the Compose file requires stays
+// required even when its prefix group has a value (#1189 replaced "names left
+// empty are not required").
 func TestPartVariablesKept(t *testing.T) {
 	p := readRepo(t, repoOf(t, map[string]string{
 		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    environment:\n      NODE_ENV: production\n      DATABASE_URL: ${DATABASE_URL}\n      MAIL_HOST: ${MAIL_HOST}\n  db:\n    image: postgres:18\n",
@@ -151,10 +155,15 @@ func TestPartVariablesKept(t *testing.T) {
 	if _, ok := got["DATABASE_URL"]; ok {
 		t.Fatalf("self-reference kept: %+v", ps.Vars)
 	}
+	mail := false
 	for _, n := range ps.Settings.RequiredVars {
-		if n == "MAIL_HOST" || n == "DATABASE_URL" {
+		if n == "DATABASE_URL" {
 			t.Fatalf("required %v", ps.Settings.RequiredVars)
 		}
+		mail = mail || n == "MAIL_HOST"
+	}
+	if !mail {
+		t.Fatalf("MAIL_HOST not required: %v", ps.Settings.RequiredVars)
 	}
 }
 
@@ -243,6 +252,26 @@ func TestRequiredVariablesAreMarked(t *testing.T) {
 	}
 }
 
+// #1189: a name the Compose file calls required is always needed, whatever
+// its prefix group holds. Telema's .env.example had S3_REGION=auto beside
+// four empty S3_ names its Compose file marks :?, and Add an app called them
+// optional.
+func TestRequiredIsNeededWhateverItsPrefixHolds(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    environment:\n      S3_BUCKET: ${S3_BUCKET:?S3_BUCKET is required}\n      S3_REGION: ${S3_REGION:-auto}\n      SMTP_PASS: ${SMTP_PASS:-}\n",
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+		".env.example": "S3_REGION=auto\nS3_BUCKET=\nSMTP_HOST=smtp.example.com\nSMTP_PASS=\n",
+	}))
+	v := vars(p)
+	if got := v["S3_BUCKET"]; got.State != VarNeed || !got.Required || got.Reason != "S3_BUCKET is required" {
+		t.Errorf("S3_BUCKET = %+v, want needed and required with the file's message", got)
+	}
+	// A name the file does not call required still follows its group.
+	if got := v["SMTP_PASS"]; got.State != VarEmpty || got.Required {
+		t.Errorf("SMTP_PASS = %+v, want left empty like its group", got)
+	}
+}
+
 // A database no part reaches is not taken along by the app's deploy, so it
 // is still started on its own (owner's test of Telema, 2026-11-30).
 func TestUnlinkedDatabaseStartedAlone(t *testing.T) {
@@ -297,5 +326,43 @@ func TestComposeDatabaseAddressGivesWayToTheLink(t *testing.T) {
 	_ = w.pool.QueryRow(ctx, `select count(*) from variables where name = 'LOG_LEVEL' and service_id = $1`, o.Services["web"]).Scan(&n)
 	if n != 1 {
 		t.Fatal("a plain Compose value was dropped too")
+	}
+}
+
+// #1188: a Compose file that writes NAME: ${NAME:?why}, as the guide
+// recommends, keeps the value Stackstead or the person gives NAME: the made
+// secret, the app's own address and a pasted value all reach the part.
+func TestSelfReferencesKeepTheirValues(t *testing.T) {
+	w := newCWorld(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    environment:\n" +
+			"      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?needed to sign sessions}\n" +
+			"      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?the app's address}\n" +
+			"      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Create OAuth credentials in Google Cloud}\n",
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+		".env.example": "BETTER_AUTH_SECRET=\nBETTER_AUTH_URL=http://localhost:3000\nGOOGLE_CLIENT_ID=\n",
+	}))
+	ctx := context.Background()
+	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server, Values: map[string]string{"GOOGLE_CLIENT_ID": "client-123"}}); err != nil {
+		t.Fatal(err)
+	}
+	var web uuid.UUID
+	if err := w.pool.QueryRow(ctx, `select id from services where name = 'web'`).Scan(&web); err != nil {
+		t.Fatal(err)
+	}
+	r, err := variables.Resolve(ctx, w.pool, w.box, w.ws, web, map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://shop.example"}}, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Env["BETTER_AUTH_SECRET"]; len(got) < 32 || !r.Secret["BETTER_AUTH_SECRET"] {
+		t.Errorf("BETTER_AUTH_SECRET = %d characters, secret %v; want the made secret", len(got), r.Secret["BETTER_AUTH_SECRET"])
+	}
+	if got := r.Env["BETTER_AUTH_URL"]; got != "https://shop.example" {
+		t.Errorf("BETTER_AUTH_URL = %q, want the app's address", got)
+	}
+	if got := r.Env["GOOGLE_CLIENT_ID"]; got != "client-123" {
+		t.Errorf("GOOGLE_CLIENT_ID = %q, want the pasted value", got)
+	}
+	if len(r.Unfilled) != 0 {
+		t.Errorf("Unfilled = %v", r.Unfilled)
 	}
 }

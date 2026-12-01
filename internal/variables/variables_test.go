@@ -151,6 +151,65 @@ func TestResolve_SelfReferenceUsesDefault(t *testing.T) {
 	}
 }
 
+// #1188: a part's variable that refers to its own name, as a Compose file's
+// NAME: ${NAME:?why} imports, takes the value from the layer below (the
+// environment, then what Stackstead sets) instead of resolving to empty.
+func TestResolve_SelfReferenceReadsTheLayerBelow(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "BETTER_AUTH_SECRET", "value": "made-secret-value", "secret": true})
+	f.set(t, map[string]any{"name": "BETTER_AUTH_SECRET", "value": "${BETTER_AUTH_SECRET:?needed to sign sessions}", "expand": true, "serviceId": f.web})
+	// Add an app saves the app's own address once for the environment as a
+	// reference to PUBLIC_URL; the part's self reference reads that, filled in.
+	f.set(t, map[string]any{"name": "BETTER_AUTH_URL", "value": "${PUBLIC_URL}", "expand": true})
+	f.set(t, map[string]any{"name": "BETTER_AUTH_URL", "value": "${BETTER_AUTH_URL:?the app's address}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "S3_BUCKET", "value": "telema-files"})
+	f.set(t, map[string]any{"name": "S3_BUCKET", "value": "${S3_BUCKET}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "REGION", "value": "eu"})
+	f.set(t, map[string]any{"name": "REGION", "value": "${REGION:-auto}", "expand": true, "serviceId": f.web})
+	// The guide's own example, read the same way.
+	f.set(t, map[string]any{"name": "GOOGLE_CLIENT_ID", "value": "client-123"})
+	f.set(t, map[string]any{"name": "GOOGLE_CLIENT_ID", "value": "${GOOGLE_CLIENT_ID:?Create OAuth credentials in Google Cloud}", "expand": true, "serviceId": f.web})
+	auto := map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://web.example"}}
+	r := f.resolve(t, f.web, variables.Next, auto)
+	for name, want := range map[string]string{"BETTER_AUTH_SECRET": "made-secret-value", "BETTER_AUTH_URL": "https://web.example",
+		"S3_BUCKET": "telema-files", "REGION": "eu", "GOOGLE_CLIENT_ID": "client-123"} {
+		if r.Env[name] != want {
+			t.Errorf("%s = %q, want %q", name, r.Env[name], want)
+		}
+	}
+	if !r.Secret["BETTER_AUTH_SECRET"] {
+		t.Errorf("a value filled in from a secret is not secret: %v", r.Secret)
+	}
+	if len(r.Unfilled) != 0 {
+		t.Errorf("Unfilled = %v, want none", r.Unfilled)
+	}
+}
+
+// #1188: a reference the value cannot do without (${NAME:?why}, or a value
+// that is only references and comes out empty) is reported, so the deploy is
+// held naming it; a reference with a default, or a bare one inside a longer
+// value, is filled in as Compose does.
+func TestResolve_UnfilledRequiredReferences(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "S3_ENDPOINT", "value": "${S3_ENDPOINT:?S3_ENDPOINT is required}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "S3_BUCKET", "value": "${S3_BUCKET}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "APP_URL", "value": "${PUBLIC_URL}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "EMPTY_OK", "value": "${NOT_SET:-}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "DSN", "value": "x://${NOT_SET}@db", "expand": true, "serviceId": f.web})
+	// A shared value that comes out empty on one part is not held: the part
+	// may not read it (Add an app's BETTER_AUTH_URL on a worker with no
+	// address of its own, review of #1203). ${NAME:?why} still is.
+	f.set(t, map[string]any{"name": "BETTER_AUTH_URL", "value": "${PUBLIC_URL}", "expand": true})
+	f.set(t, map[string]any{"name": "MAIL_FROM", "value": "${MAIL_SENDER:?say who sends mail}", "expand": true})
+	r := f.resolve(t, f.web, variables.Next, nil)
+	if got := strings.Join(r.Unfilled, ","); got != "APP_URL,MAIL_FROM,S3_BUCKET,S3_ENDPOINT" {
+		t.Fatalf("Unfilled = %q, want APP_URL,MAIL_FROM,S3_BUCKET,S3_ENDPOINT", got)
+	}
+	if got := strings.Join(f.resolve(t, f.worker, variables.Next, nil).Unfilled, ","); got != "MAIL_FROM" {
+		t.Fatalf("worker Unfilled = %q, want only MAIL_FROM", got)
+	}
+}
+
 // References cannot make a value bigger than any value may be.
 func TestResolve_ExpandedValueIsCapped(t *testing.T) {
 	f := setup(t)

@@ -831,6 +831,43 @@ func TestShutdownDoesNotWaitForLateForgets(t *testing.T) {
 	}
 }
 
+// #1179: an app deleted right after a volumes backup is recorded keeps that
+// restore point's volume names: they are written with the run's end, in
+// one statement, so no moment exists where the run is done without them.
+func TestDeleteRightAfterAVolumesBackupKeepsItsVolumes(t *testing.T) {
+	x := newDeletedWorld(t)
+	var once sync.Once
+	var run uuid.UUID
+	var delErr error
+	x.s.SetAfterRecorded(func(r backups.Run) {
+		if r.ServiceID != x.notes || r.Part != backups.PartVolumes {
+			return
+		}
+		once.Do(func() {
+			run = r.ID
+			// Not deleteShop: t.Fatal may not run off the test's goroutine.
+			_, delErr = x.exec(t, owner, "project.delete", map[string]any{"projectId": x.project, "withParts": true, "deleteBackups": false})
+		})
+	})
+	if _, err := x.exec(t, owner, "backup.run", map[string]any{"serviceId": x.notes}); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, x.now.Add(time.Minute))
+	if run == uuid.Nil {
+		t.Fatal("no volumes backup of notes was recorded")
+	}
+	if delErr != nil {
+		t.Fatalf("deleting Shop: %v", delErr)
+	}
+	var vols []string
+	if err := x.pool.QueryRow(context.Background(), `select volumes from deleted_app_points where id = $1`, run).Scan(&vols); err != nil {
+		t.Fatal(err)
+	}
+	if len(vols) == 0 {
+		t.Fatal("the restore point kept with the deleted app has no volume names")
+	}
+}
+
 // #1169: a restore point that retention removed is no longer counted or
 // offered with the deleted app it belonged to.
 func TestRetentionForgottenPointLeavesTheDeletedApp(t *testing.T) {
@@ -860,5 +897,74 @@ func TestRetentionForgottenPointLeavesTheDeletedApp(t *testing.T) {
 	}
 	if after := x.deleted(t); left != 0 || after == nil || after.Points != before.Points-1 {
 		t.Fatalf("after retention removed %s: %d rows left, app = %+v (was %d points)", gone, left, after, before.Points)
+	}
+}
+
+// #1170: a point kept for good whose recorded name is out of date (restic
+// renamed it and the name was never read back) is still removed with the
+// app: the removal forgets everything with the parts' tags, and a name
+// restic no longer knows counts as gone, so the app does not stay
+// "removing".
+func TestDeleteNowWithAStalePinnedNameFinishes(t *testing.T) {
+	x := newDeletedWorld(t)
+	ctx := context.Background()
+	stale := x.points["notes/volumes"]
+	if _, err := x.pool.Exec(ctx, `update backup_runs set kept = true where snapshot_id = $1`, stale); err != nil {
+		t.Fatal(err)
+	}
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupForget && slices.Contains(j.Backup.ForgetIDs, stale) {
+			return proto.JobResult{ID: j.ID, Message: `Fatal: no matching ID found for prefix "` + stale + `"`}, true
+		}
+		return proto.JobResult{}, false
+	}
+	x.deleteShop(t, true)
+	x.tick(t, x.now.Add(time.Minute))
+	all := false
+	x.f.mu.Lock()
+	for _, j := range x.f.sent {
+		if j.Kind == proto.JobBackupForget && j.Backup != nil && j.Backup.All && sameSet(j.Backup.Tags, x.shopTags(t)) {
+			all = true
+		}
+	}
+	x.f.mu.Unlock()
+	if !all {
+		t.Fatal("the removal did not forget everything with Shop's part tags")
+	}
+	if d := x.deleted(t); d != nil {
+		t.Fatalf("still listed after a stale name: %+v", d)
+	}
+	var left int
+	_ = x.pool.QueryRow(ctx, `select count(*) from deleted_app_points where snapshot_id = $1`, stale).Scan(&left)
+	if left != 0 {
+		t.Fatalf("the stale pinned name is still recorded")
+	}
+}
+
+// #1213 review: any other failure of the forget by name (the bucket could
+// not be read) keeps the deleted app being removed, with its records, so
+// the next tick tries again and no point is left behind unrecorded.
+func TestDeleteNowKeepsRemovingAfterAnotherFailure(t *testing.T) {
+	x := newDeletedWorld(t)
+	ctx := context.Background()
+	pinned := x.points["notes/volumes"]
+	if _, err := x.pool.Exec(ctx, `update backup_runs set kept = true where snapshot_id = $1`, pinned); err != nil {
+		t.Fatal(err)
+	}
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupForget && slices.Contains(j.Backup.ForgetIDs, pinned) {
+			return proto.JobResult{ID: j.ID, Message: "Fatal: failed to load snapshot " + pinned[:8] + ": connection reset by peer"}, true
+		}
+		return proto.JobResult{}, false
+	}
+	x.deleteShop(t, true)
+	x.tick(t, x.now.Add(time.Minute))
+	if d := x.deleted(t); d == nil || d.State != "removing" {
+		t.Fatalf("deleted app = %+v, want it still being removed", d)
+	}
+	var left int
+	_ = x.pool.QueryRow(ctx, `select count(*) from deleted_app_points where snapshot_id = $1`, pinned).Scan(&left)
+	if left != 1 {
+		t.Fatalf("the pinned point's record was dropped after a failed forget")
 	}
 }
