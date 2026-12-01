@@ -719,18 +719,34 @@ func TestChecks_EmptyAddressHoldsTheDeploy(t *testing.T) {
 	}
 }
 
-// #1216: a shared ${PUBLIC_URL} that is empty for a part (no address of its
-// own, no app in its deploy group to take one from) holds the deploy and
-// names PUBLIC_URL, so links are never sent nowhere.
-func TestChecks_NoAppAddressHoldsTheDeploy(t *testing.T) {
+// #1216, review of #1221: a shared ${PUBLIC_URL} that is empty for a part
+// (no address of its own, no app in its deploy group to take one from) only
+// warns, naming PUBLIC_URL: the part may not read it. A part's own value
+// that needs it holds, naming PUBLIC_URL, and so does its own
+// ${NAME:?} that reads such a shared value.
+func TestChecks_NoAppAddress(t *testing.T) {
 	f := setup(t)
 	e, h := newEngine(t, f)
 	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "BETTER_AUTH_URL", "value": "${PUBLIC_URL}/auth", "expand": true})
-	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
-	if d.Status != deploys.StatusFailed || d.FailedStep != "checks" || !strings.Contains(d.Reason, "no app address (PUBLIC_URL) for BETTER_AUTH_URL") {
+	req := deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true}
+	ps, err := e.Check(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ps) != 1 || !ps[0].Warning || !strings.Contains(ps[0].What, "no app address (PUBLIC_URL) for BETTER_AUTH_URL") {
+		t.Fatalf("checks = %+v, want one warning naming PUBLIC_URL", ps)
+	}
+	if d := f.deploy(t, e, req); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("a shared value needing the app's address held the deploy: %s at %s: %q", d.Status, d.FailedStep, d.Reason)
+	}
+	before := len(h.kinds())
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.web, "name": "LINKS", "value": "${PUBLIC_URL}/l", "expand": true})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.web, "name": "BETTER_AUTH_URL", "value": "${BETTER_AUTH_URL:?needs the address}", "expand": true})
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed || d.FailedStep != "checks" || !strings.Contains(d.Reason, "no app address (PUBLIC_URL) for BETTER_AUTH_URL, LINKS") {
 		t.Fatalf("deployment = %s at %s: %q", d.Status, d.FailedStep, d.Reason)
 	}
-	if len(h.kinds()) != 0 {
+	if len(h.kinds()) != before {
 		t.Fatalf("a deploy that failed its checks reached the server: %v", h.kinds())
 	}
 }

@@ -1105,9 +1105,15 @@ func requiredVars(p Plan) []Problem {
 			ToDo:    "Set them in " + p.Service.Name + "'s variables, or as shared variables of the environment, then deploy again.",
 		})
 	}
-	var empty []string
+	app := p.Service.Kind == services.KindApp
+	var empty, appHold []string
 	for _, n := range p.Resolved.Unfilled {
-		if !slices.Contains(missing, n) {
+		switch {
+		case slices.Contains(missing, n):
+		case app && slices.Contains(p.Resolved.NoAppAddress, n):
+			// Empty because the app's address is: say so (review of #1221).
+			appHold = append(appHold, n)
+		default:
 			empty = append(empty, n)
 		}
 	}
@@ -1120,28 +1126,38 @@ func requiredVars(p Plan) []Problem {
 	}
 	// An app part whose variable refers to an address that is empty here is
 	// held when the variable is the part's own. A shared one, which the part
-	// may not read, only warns (#1196, as #1188), unless it is PUBLIC_URL:
-	// a part with no address and no app to take one from would send its
-	// links nowhere, so that holds too (#1216).
-	if p.Service.Kind == services.KindApp {
-		var own, app, shared []string
+	// may not read, only warns (#1196, as #1188). For PUBLIC_URL the words
+	// name it: the part has no address and no app to take one from (#1216,
+	// review of #1221).
+	if app {
+		var own, shared, appWarn []string
 		for _, n := range p.Resolved.NoAddress {
+			isOwn := p.Resolved.Sources[n] == variables.FromService
 			switch {
-			case slices.Contains(missing, n), slices.Contains(empty, n):
+			case slices.Contains(missing, n), slices.Contains(empty, n), slices.Contains(appHold, n):
+			case slices.Contains(p.Resolved.NoAppAddress, n) && isOwn:
+				appHold = append(appHold, n)
 			case slices.Contains(p.Resolved.NoAppAddress, n):
-				app = append(app, n)
-			case p.Resolved.Sources[n] == variables.FromService:
+				appWarn = append(appWarn, n)
+			case isOwn:
 				own = append(own, n)
 			default:
 				shared = append(shared, n)
 			}
 		}
-		if len(app) > 0 {
-			out = append(out, Problem{
-				What:    p.Service.Name + " has no app address (PUBLIC_URL) for " + strings.Join(app, ", "),
-				Matters: "They refer to PUBLIC_URL, which is empty for " + p.Service.Name + ": it has no address of its own, and no part of its deploy group has one to give it.",
-				ToDo:    "Put " + p.Service.Name + " in the deploy group of its app's web part, or set these variables in " + p.Service.Name + "'s variables, then deploy again.",
-			})
+		slices.Sort(appHold)
+		for _, x := range []struct {
+			names []string
+			warn  bool
+		}{{appHold, false}, {appWarn, true}} {
+			if len(x.names) > 0 {
+				out = append(out, Problem{
+					What:    p.Service.Name + " has no app address (PUBLIC_URL) for " + strings.Join(x.names, ", "),
+					Matters: "They refer to PUBLIC_URL, which is empty for " + p.Service.Name + ": it has no address of its own, and no part of its deploy group has one to give it.",
+					ToDo:    "Put " + p.Service.Name + " in the deploy group of its app's web part, or set these variables in " + p.Service.Name + "'s variables, then deploy again.",
+					Warning: x.warn,
+				})
+			}
 		}
 		for _, x := range []struct {
 			names []string

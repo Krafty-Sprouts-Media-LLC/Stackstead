@@ -69,3 +69,4 @@ Before the first page, a dev seed (through the action registry, so the one
 write path holds) loads data shaped like `redesign/v6/data.js`, so the live
 dashboard has apps, servers and alerts to compare.
 - 2026-12-01: An app's Metrics follows V7: range and comparison, three visitor cards with deploy marks, a table of what each part uses. (docs/notes/v6-match/53-v7-metrics.md)
+- 2026-12-01: A shared value that needs the app's address (PUBLIC_URL) only warns on a part that has none; a part's own value that needs it holds the deploy and names PUBLIC_URL. Add an app limits the values it saves to the parts it made, and apps it made before get the same limit by migration. (#1216 question 1, review of #1221)

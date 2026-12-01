@@ -450,7 +450,7 @@ func useGit(ctx context.Context, tx pgx.Tx, id uuid.UUID, repo Repo, x Part) err
 }
 
 // setVars sets the variables the proposal says Stackstead or the person
-// fills, on every app part that reads them.
+// fills, for the app parts it made.
 func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID, p Proposal, values map[string]string, ids map[string]uuid.UUID) error {
 	port := 0
 	for _, x := range p.Parts {
@@ -458,9 +458,17 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 			port = x.Port
 		}
 	}
+	// The values are the app's own parts': a part added beside them later
+	// (New service) does not read them (review of #1221).
+	var own []uuid.UUID
+	for _, x := range p.Parts {
+		if (x.Kind == KindBuild || x.Kind == KindImage) && ids[x.Name] != uuid.Nil {
+			own = append(own, ids[x.Name])
+		}
+	}
 	for _, v := range p.Vars {
 		var value string
-		meta := variables.Meta{Version: 1, Secret: secretName(v.Name)}
+		meta := variables.Meta{Version: 1, Secret: secretName(v.Name), LimitedTo: own}
 		alias, isAlias := dbAlias(v.Name, "postgres")
 		if !isAlias {
 			alias, isAlias = dbAlias(v.Name, "redis")
@@ -487,7 +495,7 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 		default:
 			continue // database addresses come from the links; empty and left out stay unset
 		}
-		// One value for the environment, which every part reads.
+		// One value for the environment, which the app's own parts read.
 		if err := variables.Insert(ctx, tx, box, ws, env, nil, v.Name, value, meta); err != nil {
 			return err
 		}

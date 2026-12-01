@@ -393,3 +393,42 @@ func TestPastedSecretIsKeptAsPasted(t *testing.T) {
 		}
 	}
 }
+
+// #1221 review: what Add an app saves for the whole environment is read only
+// by the parts it made. A cron added beside them later (New service) does
+// not read BETTER_AUTH_URL, so it is never held for an address it does not use.
+func TestAddAnAppValuesAreForItsOwnParts(t *testing.T) {
+	w := newCWorld(t, repoOf(t, map[string]string{
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+		".env.example": "BETTER_AUTH_URL=\n",
+	}))
+	ctx := context.Background()
+	out, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := out["environmentId"].(uuid.UUID)
+	var part uuid.UUID
+	if err := w.pool.QueryRow(ctx, `select id from services where environment_id = $1 and kind = 'app'`, env).Scan(&part); err != nil {
+		t.Fatal(err)
+	}
+	cron := uuid.Must(uuid.NewV7())
+	if _, err := w.pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'app', 'cron', 'busybox', '1', '{}')`,
+		cron, w.ws, env); err != nil {
+		t.Fatal(err)
+	}
+	r, err := variables.Resolve(ctx, w.pool, w.box, w.ws, part, map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://shop.example"}}, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Env["BETTER_AUTH_URL"]; got != "https://shop.example" {
+		t.Errorf("the app's BETTER_AUTH_URL = %q, want its address", got)
+	}
+	c, err := variables.Resolve(ctx, w.pool, w.box, w.ws, cron, nil, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.Env["BETTER_AUTH_URL"]; ok || len(c.NoAddress) > 0 {
+		t.Errorf("the cron reads BETTER_AUTH_URL (%q, no address for %v), want it left to the app's parts", c.Env["BETTER_AUTH_URL"], c.NoAddress)
+	}
+}
