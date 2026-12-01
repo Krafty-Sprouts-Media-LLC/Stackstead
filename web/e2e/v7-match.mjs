@@ -100,12 +100,7 @@ async function signIn(page) {
 		await page.getByRole('button', { name: /^Sign in as/ }).click()
 		await page.waitForURL((u) => !u.pathname.startsWith('/signin'))
 	}
-	// Waits for the redirect into the workspace; a slow first load is given more tries.
-	const inside = (u) => !['', 'signin'].includes(u.pathname.split('/')[1])
-	for (let i = 0; i < 3 && !inside(new URL(page.url())); i++) {
-		await page.waitForURL(inside, { timeout: 20000 }).catch(() => page.goto(`${LIVE}/`))
-	}
-	await page.waitForURL(inside)
+	await page.waitForURL((u) => !['', 'signin'].includes(u.pathname.split('/')[1]))
 	await page.waitForTimeout(800)
 	return new URL(page.url()).pathname.split('/')[1]
 }
@@ -171,6 +166,11 @@ const theme = process.env.THEME ?? 'light'
 const only = process.argv.slice(2)
 let failures = 0
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {})
+// Signs in once and shares the session: the dev sign-in refuses many quick sign-ins in a row.
+const first = await browser.newContext()
+const ws = await signIn(await first.newPage())
+const session = await first.storageState()
+await first.close()
 /** Compares one state of a page: every element, its words, icons and order. */
 async function compare(pg, state, width, draw, live) {
 	const tag = `${pg.name}${state.name ? ` [${state.name}]` : ''} @${width}`
@@ -226,6 +226,7 @@ for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))
 	for (const state of states.filter((x) => pick === undefined || x.name === pick)) {
 		for (const width of state.widths ?? WIDTHS) {
 			const ctx = await browser.newContext({
+				storageState: session,
 				viewport: { width, height: 1000 },
 				colorScheme: theme,
 				locale: 'en-US',
@@ -233,7 +234,6 @@ for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))
 			})
 			const live = await ctx.newPage()
 			if (pg.now) await live.clock.setFixedTime(pg.now())
-			const ws = await signIn(live)
 			if (pg.routes) await pg.routes(live)
 			await live.goto(`${LIVE}/${ws}${pg.live}`)
 			await live.waitForTimeout(3000)
