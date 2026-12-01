@@ -18,6 +18,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -46,6 +47,18 @@ func (s *server) signedWebhook(w http.ResponseWriter, r *http.Request, target uu
 		WriteError(w, errHookRefused, s.Logf)
 		return
 	}
+	// GitLab's token is checked before the body is read, so an unknown
+	// sender cannot make the server read 5 MB; GitHub signs the body, so it
+	// has to be read first.
+	github := r.Header.Get("X-Hub-Signature-256") != "" || r.Header.Get("X-GitHub-Event") != ""
+	var t tokens.Token
+	var err error
+	if !github {
+		if t, err = tokens.ByWebhookSecret(ctx, s.Pool, s.Box, target, tokens.GitLab, r.Header.Get("X-Gitlab-Token"), nil); err != nil {
+			s.hookRefused(w, err)
+			return
+		}
+	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxHookBody+1))
 	if err != nil {
 		WriteError(w, errHookRefused, s.Logf)
@@ -55,15 +68,11 @@ func (s *server) signedWebhook(w http.ResponseWriter, r *http.Request, target uu
 		WriteError(w, &Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", Message: "This webhook delivery is larger than 5 MB, so it was not read. Send only tag, release or package events."}, s.Logf)
 		return
 	}
-	var t tokens.Token
-	if sig := r.Header.Get("X-Hub-Signature-256"); sig != "" || r.Header.Get("X-GitHub-Event") != "" {
-		t, err = tokens.ByWebhookSecret(ctx, s.Pool, s.Box, target, tokens.GitHub, sig, body)
-	} else {
-		t, err = tokens.ByWebhookSecret(ctx, s.Pool, s.Box, target, tokens.GitLab, r.Header.Get("X-Gitlab-Token"), nil)
-	}
-	if err != nil {
-		WriteError(w, errHookRefused, s.Logf)
-		return
+	if github {
+		if t, err = tokens.ByWebhookSecret(ctx, s.Pool, s.Box, target, tokens.GitHub, r.Header.Get("X-Hub-Signature-256"), body); err != nil {
+			s.hookRefused(w, err)
+			return
+		}
 	}
 	tag, ping, why := hookTag(r.Header, body)
 	switch {
@@ -74,6 +83,15 @@ func (s *server) signedWebhook(w http.ResponseWriter, r *http.Request, target uu
 	default:
 		s.deployFor(w, r, t, target, nil, tag, false)
 	}
+}
+
+// hookRefused answers a delivery that did not prove itself. A database
+// error is logged (an outage is not a wrong secret) but answered the same.
+func (s *server) hookRefused(w http.ResponseWriter, err error) {
+	if !errors.Is(err, tokens.ErrInvalid) && s.Logf != nil {
+		s.Logf("deploy webhook: checking the secret: %v", err)
+	}
+	WriteError(w, errHookRefused, s.Logf)
 }
 
 // hookTag reads the tag to deploy from a provider's event: a published
@@ -104,7 +122,8 @@ func hookTag(h http.Header, body []byte) (tag string, ping bool, why string) {
 			Ref     string `json:"ref"`
 			Deleted bool   `json:"deleted"`
 			Release struct {
-				TagName string `json:"tag_name"`
+				TagName    string `json:"tag_name"`
+				Prerelease bool   `json:"prerelease"`
 			} `json:"release"`
 			RegistryPackage *pkg `json:"registry_package"`
 			Package         *pkg `json:"package"`
@@ -121,6 +140,11 @@ func hookTag(h http.Header, body []byte) (tag string, ping bool, why string) {
 			}
 			return "", false, "Nothing to deploy: a push deploys only when it pushes a tag."
 		case "release":
+			// GitHub says published for a pre-release too; like registry
+			// watching, a pre-release is not deployed.
+			if ev.Action == "published" && ev.Release.Prerelease {
+				return "", false, "Nothing to deploy: " + ev.Release.TagName + " is a pre-release."
+			}
 			if ev.Action == "published" && ev.Release.TagName != "" {
 				return ev.Release.TagName, false, ""
 			}

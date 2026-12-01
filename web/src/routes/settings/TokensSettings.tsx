@@ -422,12 +422,12 @@ function WebhookSteps({
 						with nothing after it.
 					</li>
 					<li>
-						GitHub: put the secret in the webhook's <b>Secret</b> box, and choose releases, pushes or
-						packages. GitLab: put it in <b>Secret token</b>, and choose tag push or release events.
+						Make the webhook on the app’s own repository, not on its organisation or group. GitHub: put the
+						secret in its <b>Secret</b> box. GitLab: put it in <b>Secret token</b>.
 					</li>
 					<li>
-						A published release, a pushed tag or a published image deploys its tag. Send a test delivery to
-						check.
+						Choose one kind of event, so a tag deploys once: releases (a pre-release deploys nothing), tag
+						pushes, or published images. Send a test delivery to check.
 					</li>
 					{last?.token.addressUsedAt && (
 						<li>

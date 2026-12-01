@@ -47,16 +47,24 @@ func (s *server) mountCI(h, hook func(string, http.HandlerFunc)) {
 			s.ciDeploy(w, r, strings.TrimSpace(raw), target, false)
 			return
 		}
+		// The old form, a deploy token in the address, keeps working until
+		// its owner switches (never break a deploy that runs today); the
+		// token is marked, so the dashboard says which still use it. It
+		// comes before the signed forms: a GitLab
+		// webhook made with ?t= may also send a secret token of its own, and
+		// a deploy that runs today must keep running (#111 review).
+		if r.URL.Query().Get("t") != "" {
+			s.ciDeploy(w, r, r.URL.Query().Get("t"), target, true)
+			return
+		}
 		// A provider's signed delivery: GitHub or GitLab, with a deploy
 		// token's webhook secret.
 		if r.Header.Get("X-Hub-Signature-256") != "" || r.Header.Get("X-Gitlab-Token") != "" || r.Header.Get("X-GitHub-Event") != "" {
 			s.signedWebhook(w, r, target)
 			return
 		}
-		// The old form, a deploy token in the address, keeps working until
-		// its owner switches (never break a deploy that runs today); the
-		// token is marked, so the dashboard says which still use it.
-		s.ciDeploy(w, r, r.URL.Query().Get("t"), target, true)
+		// Nothing to go on: refused as before.
+		s.ciDeploy(w, r, "", target, true)
 	})
 }
 

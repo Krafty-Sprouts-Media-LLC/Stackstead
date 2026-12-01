@@ -7,6 +7,7 @@
 package api_test
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -280,5 +281,50 @@ func TestWebhookAddress_StillWorksAndIsMarked(t *testing.T) {
 	e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/tokens/"+id+"/rotate", nil)
 	if row := e.tokenRow(t, owner, ws, id); row["addressUsedAt"] != nil {
 		t.Fatalf("rotating did not clear the mark: %v", row)
+	}
+}
+
+// #111 review: an old GitLab webhook made with ?t= keeps deploying even when
+// GitLab also sends a secret token of its own.
+func TestWebhookAddress_GitLabWithItsOwnSecretTokenStillWorks(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	_, tok := e.deployToken(t, owner, ws, svc)
+	body := `{"object_kind":"release","action":"create","tag":"v8.0.0"}`
+	h := map[string]string{"X-Gitlab-Event": "Release Hook", "X-Gitlab-Token": "something-of-theirs"}
+	if code, out := e.hook(t, "/hooks/deploy/"+svc+"?t="+tok, body, h); code != 200 {
+		t.Fatalf("old GitLab address = %d %v", code, out)
+	}
+}
+
+// #111 review: a pre-release deploys nothing; an expired token's secret and
+// one whose maker can no longer deploy are refused.
+func TestSignedWebhook_PrereleaseExpiryAndCreatorAccess(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	id, _ := e.deployToken(t, owner, ws, svc)
+	secret := e.webhookSecret(t, owner, ws, id)
+	pre := `{"action":"published","release":{"tag_name":"v9.0.0-rc.1","prerelease":true}}`
+	if code, out := e.hook(t, "/hooks/deploy/"+svc, pre, signGitHub(secret, "release", pre)); code != 202 || out["status"] != "ignored" {
+		t.Fatalf("pre-release = %d %v", code, out)
+	}
+	body := `{"action":"published","release":{"tag_name":"v9.0.0"}}`
+	ctx := context.Background()
+	if _, err := e.deps.Pool.Exec(ctx, `update memberships set role = 'viewer' where user_id = (select user_id from api_tokens where id = $1)`, id); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := e.hook(t, "/hooks/deploy/"+svc, body, signGitHub(secret, "release", body)); code != 401 || out["deploymentId"] != nil {
+		t.Fatalf("maker is a viewer now = %d %v", code, out)
+	}
+	if _, err := e.deps.Pool.Exec(ctx, `update memberships set role = 'owner' where user_id = (select user_id from api_tokens where id = $1)`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.deps.Pool.Exec(ctx, `update api_tokens set expires_at = now() - interval '1 minute' where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := e.hook(t, "/hooks/deploy/"+svc, body, signGitHub(secret, "release", body)); code != 401 {
+		t.Fatalf("expired token's secret = %d, want 401", code)
 	}
 }

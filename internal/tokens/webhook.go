@@ -77,6 +77,9 @@ func ByWebhookSecret(ctx context.Context, q db.Querier, box *secrets.Box, target
 		d := sha256.Sum256([]byte(proof))
 		want = d[:]
 	}
+	// No workspace filter: the delivery is signed out and names only its
+	// target, whose id is unique across workspaces; everything after this
+	// is scoped to the token's own workspace.
 	rows, err := q.Query(ctx, `select `+cols+`, webhook_secret_sealed from api_tokens
 		where target_id = $1 and scope = $2 and webhook_secret_sealed is not null
 		  and revoked_at is null and (expires_at is null or expires_at > now())`, target, ScopeDeploy)
