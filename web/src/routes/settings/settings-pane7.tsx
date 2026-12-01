@@ -108,7 +108,7 @@ export function SettingsPane7({
 										}
 										className={cn(
 											'flex h-7.25 items-center rounded-md px-2.5 text-left text-more text-ink-3 transition-colors hover:bg-fill hover:text-ink aria-current:bg-fill aria-current:font-medium aria-current:text-ink',
-											sec.id === 'danger' && 'text-err',
+											sec.id === 'danger' && 'text-err-ink',
 										)}
 									>
 										<Icon className="size-3.75" />
@@ -117,7 +117,7 @@ export function SettingsPane7({
 											<span
 												role="img"
 												aria-label={`${n} changed`}
-												className="ml-auto size-1.5 rounded-full bg-brand"
+												className="ml-auto size-1.5 rounded-dot bg-brand"
 											/>
 										)}
 									</button>
@@ -138,7 +138,7 @@ export function SettingsPane7({
 								{' '}
 								<button
 									type="button"
-									className="text-brand hover:underline"
+									className="font-medium text-brand hover:underline"
 									onClick={() =>
 										assistant.shortcut(
 											{ label: 'Settings', context: { kind: 'dock' } },
@@ -164,7 +164,7 @@ export function SettingsPane7({
 								<h2
 									className={cn(
 										'flex items-center gap-1.75 text-sec font-semibold tracking-h2',
-										sec.id === 'danger' && 'text-err',
+										sec.id === 'danger' && 'text-err-ink',
 									)}
 								>
 									{sec.name}
@@ -173,8 +173,8 @@ export function SettingsPane7({
 							</div>
 							<div
 								className={cn(
-									'min-w-0 rounded-card bg-bg px-5.5 py-0.5 ring-1 ring-line ring-inset',
-									sec.id === 'danger' && 'ring-err/30',
+									'min-w-0 rounded-card bg-bg px-5.5 py-0.5',
+									sec.id === 'danger' ? 'shadow-danger' : 'ring-1 ring-line ring-inset',
 								)}
 							>
 								{lines === null ? (

@@ -16,7 +16,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { ago } from '@/lib/format'
 import { ROLE_TEXT, ROLES } from '@/roles'
 import { InviteDialog, invitesQuery, LeavePanel, membersQuery } from '@/routes/settings/MembersSettings'
-import { workspaceSettingsQuery } from '@/routes/settings/ws/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const initials = (email: string) => {
@@ -36,11 +35,8 @@ export function People() {
 	const isOwner = w.role === 'owner'
 	const myId = me.data?.user.id
 	const members = useQuery(membersQuery(w.id))
-	// The workspace's own domain, for the invite field: where its apps live, less the app's own name.
-	const appDomain = useQuery(workspaceSettingsQuery(w.id)).data?.appDomain ?? ''
-	const labels = appDomain.split('.').filter(Boolean)
-	const domain =
-		(labels.length > 2 ? labels.slice(1) : labels).join('.') || (me.data?.user.email.split('@')[1] ?? '')
+	// The invite field's example address: the viewer's own domain.
+	const domain = me.data?.user.email.split('@')[1] ?? ''
 	const invites = useQuery({ ...invitesQuery(w.id), enabled: admin })
 	const [inviting, setInviting] = useState(false)
 	// The inline field's address, handed to the invite dialog when Invite is pressed.

@@ -275,6 +275,7 @@ function Control({ l }: { l: Line }) {
 				<Button
 					size="sm"
 					variant={l.danger ? 'destructive' : 'outline'}
+					className={l.danger ? 'bg-bg' : undefined}
 					disabled={!!l.readonly || !l.run}
 					onClick={l.run}
 				>
@@ -286,6 +287,40 @@ function Control({ l }: { l: Line }) {
 		case 'custom':
 			return <>{l.render?.()}</>
 	}
+}
+
+/** A row in a line's shape that is not a setting (V7 .sline): a name and ⓘ with an optional second line on the left, what the row holds on the right. */
+export function LineRow({
+	label,
+	tip,
+	sub,
+	children,
+	className,
+}: {
+	label: ReactNode
+	tip?: string
+	sub?: ReactNode
+	children?: ReactNode
+	className?: string
+}) {
+	return (
+		<div
+			data-line=""
+			className={cn(
+				'flex min-h-13 flex-wrap items-center justify-between gap-4.5 border-line py-2 not-first:border-t',
+				className,
+			)}
+		>
+			<span className="min-w-0 flex-1">
+				<span className="inline-flex items-center gap-1.5">
+					<span className="min-w-0 break-words">{label}</span>
+					{tip && <InfoHint text={tip} />}
+				</span>
+				{sub && <span className="block text-note text-ink-3">{sub}</span>}
+			</span>
+			{children && <span className="flex min-w-0 max-w-full items-center justify-end gap-3">{children}</span>}
+		</div>
+	)
 }
 
 /** One line of a section. */
@@ -309,7 +344,7 @@ export function SettingLine({ l }: { l: Line }) {
 							role="img"
 							aria-label="Changed from the default"
 							title="Changed from the default"
-							className="size-1.5 shrink-0 rounded-full bg-brand"
+							className="size-1.5 shrink-0 rounded-dot bg-brand"
 						/>
 					)}
 				</span>
@@ -318,7 +353,7 @@ export function SettingLine({ l }: { l: Line }) {
 				{dirty && l.save && !l.readonly && l.def !== undefined && (
 					<button
 						type="button"
-						className="text-note text-ink-3 underline-offset-2 hover:underline"
+						className="text-note text-ink-2 underline-offset-2 hover:underline"
 						onClick={() => void put(l, l.def as Value)}
 					>
 						Reset

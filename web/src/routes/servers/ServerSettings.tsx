@@ -174,7 +174,7 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 	// The switch is there even while the server's size is unknown: the action allows it (#1014).
 	const buildsSwitch: Line | null = {
 		k: 'bon',
-		label: 'Build images on this server',
+		label: 'Builds run here',
 		type: 'switch',
 		value: !b?.off,
 		readonly: notAdmin,
@@ -317,7 +317,7 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 		{ k: 'reboot', label: 'Restart the server', type: 'action', cta: 'Restart', soon: SOON },
 		{
 			k: 'remove',
-			label: `Remove ${s.name} from Stackstead`,
+			label: 'Remove it from Stackstead',
 			type: 'action',
 			cta: 'Remove',
 			danger: true,

@@ -168,8 +168,8 @@ describe('people (instance admins)', () => {
 			true,
 		)
 		renderAt('/w1/control/settings?sec=people')
-		const row = (await screen.findByText('zed@example.com')).closest('tr') as HTMLElement
-		expect(within(row).getByText('0')).toBeInTheDocument()
+		const row = (await screen.findByText('zed@example.com')).closest('li') as HTMLElement
+		expect(within(row).getByText(/^0 workspaces/)).toBeInTheDocument()
 		await userEvent.click(within(row).getByRole('button', { name: 'Actions for zed@example.com' }))
 		await userEvent.click(await screen.findByRole('menuitem', { name: 'Password link' }))
 		expect(await screen.findByText('https://ctl.example/reset/abc')).toBeInTheDocument()

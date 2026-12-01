@@ -184,6 +184,26 @@ for (const width of WIDTHS) {
 	for (const [label, liveSel, v6Sel, opts] of screen.pairs ?? []) {
 		const allowed = (p) =>
 			screen.allow?.includes(`${label}.${p}`) || screen.allow?.includes(`${width}:${label}.${p}`)
+		// Words only: every element the selector finds, in order (`each`), or one attribute of the first (`attr`),
+		// such as the placeholder or the words of a hint.
+		if (opts?.each || opts?.attr) {
+			const read = (page, sel) =>
+				page.evaluate(
+					([s, each, attr]) => {
+						const els = [...document.querySelectorAll(s)]
+						if (!els.length) return null
+						const one = (e) =>
+							(attr ? (e.getAttribute(attr) ?? '') : e.textContent || '').trim().replace(/\s+/g, ' ')
+						return (each ? els : els.slice(0, 1)).map(one).join(' | ')
+					},
+					[sel, !!opts.each, opts.attr ?? ''],
+				)
+			const x = (await read(live, liveSel)) ?? '(missing)'
+			const y = (await read(v6, v6Sel)) ?? '(missing)'
+			if (x !== y && !allowed('text'))
+				rows.push({ width, element: label, property: 'text', live: x, drawing: y })
+			continue
+		}
 		const a = await measure(live, liveSel)
 		const b = await measure(v6, v6Sel)
 		// The words are compared only where the pair says so: the drawing's sample data differs.

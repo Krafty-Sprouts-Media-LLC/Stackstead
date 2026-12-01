@@ -1113,6 +1113,70 @@ const ROUTES = [
 		}),
 	],
 	['GET', '/api/v1/instance/backup', () => ({ body: { coverage: { lastOk: ago(60 * 10) }, storage: null } })],
+	// The control server's Settings (its address, people, workspaces, AI clients and channels).
+	[
+		'GET',
+		'/api/v1/admin/control',
+		() => ({
+			body: {
+				primary: 'control.example.com',
+				hosts: ['control.example.com'],
+				publicUrl: 'https://control.example.com',
+				tls: 'auto',
+				helperUrl: 'wss://control.example.com:8443',
+			},
+		}),
+	],
+	[
+		'GET',
+		'/api/v1/admin/users',
+		() => ({
+			body: {
+				users: [
+					{
+						id: 'u1',
+						email: 'kingsley@example.com',
+						totpEnabled: true,
+						instanceAdmin: true,
+						workspaces: 1,
+						lastLoginAt: ago(60),
+						createdAt: '',
+					},
+					{
+						id: 'u2',
+						email: 'ada@temecms.com',
+						totpEnabled: false,
+						instanceAdmin: false,
+						workspaces: 1,
+						lastLoginAt: null,
+						createdAt: '',
+					},
+				],
+			},
+		}),
+	],
+	[
+		'GET',
+		'/api/v1/admin/workspaces',
+		() => ({
+			body: {
+				workspaces: [{ id: 'w1', name: 'Harbour & Pine', owners: ['kingsley@example.com'], servers: 2 }],
+			},
+		}),
+	],
+	['GET', '/api/v1/instance/notifications/channels', () => ({ body: { channels: [] } })],
+	[
+		'GET',
+		`/api/v1/workspaces/${WS}/mcp`,
+		() => ({
+			body: {
+				installationEnabled: true,
+				enabled: false,
+				address: 'https://control.example.com/mcp',
+				keys: [],
+			},
+		}),
+	],
 ]
 
 // The app's deploys with a result per part, as the second Deployments page reads them (#901).

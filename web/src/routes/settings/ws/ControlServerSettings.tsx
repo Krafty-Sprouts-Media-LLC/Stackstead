@@ -83,11 +83,9 @@ const SIGN_IN: Line[] = [
 function SignIn() {
 	return (
 		<>
-			<div className="lines">
-				{SIGN_IN.map((l) => (
-					<SettingLine key={l.k} l={l} />
-				))}
-			</div>
+			{SIGN_IN.filter((l) => !l.soon).map((l) => (
+				<SettingLine key={l.k} l={l} />
+			))}
 			<ControlSettings />
 		</>
 	)
@@ -119,11 +117,9 @@ const OWN_BACKUP: Line[] = [
 function OwnBackup() {
 	return (
 		<>
-			<div className="lines">
-				{OWN_BACKUP.map((l) => (
-					<SettingLine key={l.k} l={l} />
-				))}
-			</div>
+			{OWN_BACKUP.filter((l) => !l.soon).map((l) => (
+				<SettingLine key={l.k} l={l} />
+			))}
 			<PlatformBackup />
 		</>
 	)
@@ -139,6 +135,7 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 			icon: KeyRoundIcon,
 			custom: <SignIn />,
 			bare: true,
+			alias: ['Dashboard address and HTTPS'],
 		},
 		{ id: 'kept', name: 'What is kept', icon: BoxIcon, lines: KEPT },
 		{
@@ -154,6 +151,7 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 			name: 'People on this installation',
 			icon: UsersIcon,
 			custom: <PeopleSettings />,
+			tip: 'Every account on this installation. You see how many workspaces each person is in, never which ones.',
 			bare: true,
 		},
 		{
@@ -161,6 +159,7 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 			name: 'Workspaces',
 			icon: LayoutGridIcon,
 			custom: <WorkspacesSettings />,
+			tip: 'Each has its own servers, apps, members and settings.',
 			bare: true,
 		},
 		{
@@ -168,10 +167,10 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 			name: 'AI for the installation',
 			icon: PlugZapIcon,
 			custom: (
-				<div className="grid gap-10">
+				<>
 					<PlatformMcp />
 					<PlatformAssistant />
-				</div>
+				</>
 			),
 			bare: true,
 		},

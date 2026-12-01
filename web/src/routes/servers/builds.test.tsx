@@ -94,7 +94,7 @@ describe("a server's Settings", () => {
 		const panel = await screen.findByRole('region', { name: 'Builds' })
 		const line = panel.querySelector('#set-bon') as HTMLElement
 		expect(within(line).getByRole('note', { name: /under 2 GB of memory/ })).toBeInTheDocument()
-		await userEvent.click(within(line).getByRole('switch', { name: 'Build images on this server' }))
+		await userEvent.click(within(line).getByRole('switch', { name: 'Builds run here' }))
 		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ off: true })
 	})
 
@@ -113,7 +113,7 @@ describe("a server's Settings", () => {
 		api('admin', unknown)
 		renderAt('/w1/servers/sv1/settings?sec=builds')
 		const panel = await screen.findByRole('region', { name: 'Builds' })
-		expect(within(panel).getByRole('switch', { name: 'Build images on this server' })).toBeChecked()
+		expect(within(panel).getByRole('switch', { name: 'Builds run here' })).toBeChecked()
 	})
 
 	it('a server that does not build says so and hides the limits that no longer apply', async () => {
@@ -121,7 +121,7 @@ describe("a server's Settings", () => {
 		renderAt('/w1/servers/sv1/settings?sec=builds')
 		const panel = await screen.findByRole('region', { name: 'Builds' })
 		expect(within(panel).getByText('This server does not build')).toBeInTheDocument()
-		expect(within(panel).getByRole('switch', { name: 'Build images on this server' })).not.toBeChecked()
+		expect(within(panel).getByRole('switch', { name: 'Builds run here' })).not.toBeChecked()
 		expect(panel.querySelector('#set-bcpu')).toBeNull()
 	})
 

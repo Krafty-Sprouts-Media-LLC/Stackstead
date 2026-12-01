@@ -150,9 +150,7 @@ describe('AI assistant settings', () => {
 			'PUT /api/v1/platform/assistant': { body: { enabled: false } },
 		})
 		renderAt('/w1/control/settings?sec=ai')
-		const panel = (await screen.findByText('The AI assistant on this installation')).closest(
-			'section',
-		) as HTMLElement
+		const panel = await screen.findByRole('region', { name: 'AI for the installation' })
 		await userEvent.click(within(panel).getByRole('switch', { name: 'The assistant on this installation' }))
 		await waitFor(() =>
 			expect(calls.find((c) => c.method === 'PUT' && c.path === '/api/v1/platform/assistant')?.body).toEqual({

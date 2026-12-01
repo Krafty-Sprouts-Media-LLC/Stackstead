@@ -40,7 +40,7 @@ export const cn = createCn({
 			tracking: [{ tracking: ['h2', 'say', 'lead', 'tile', 'cap', 'figure'] }],
 			'font-weight': [{ font: ['row', 'tile'] }],
 			leading: [{ leading: ['term', 'ws', 'side', 'name', 'bar'] }],
-			rounded: [{ rounded: ['chip', 'night', 'avatar', 'panel', 'warn', 'try', 'tick'] }],
+			rounded: [{ rounded: ['chip', 'night', 'avatar', 'panel', 'warn', 'try', 'tick', 'dot'] }],
 		},
 	},
 })
