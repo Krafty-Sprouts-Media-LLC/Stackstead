@@ -67,7 +67,9 @@ export function TerminalBox({
 	// The first line says where the shell runs, before anything it writes.
 	const introRef = useRef(intro)
 	introRef.current = intro
-	const t = useTerminal(ws, query, write, (o) => write(`\x1b[2m${introRef.current(o)}\x1b[0m\r\n`))
+	const t = useTerminal(ws, query, write, (o) =>
+		write(`\x1b[38;2;139;147;161m${introRef.current(o)}\x1b[0m\r\n`),
+	)
 	const [ask, setAsk] = useState<{ text: string; words: string } | null>(null)
 	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
 	const [finding, setFinding] = useState(false)
@@ -188,11 +190,11 @@ export function TerminalBox({
 			<div className="flex flex-wrap items-center gap-3 border-b border-term-line px-3.5 py-2.25 text-note leading-bar text-term-bar">
 				{who}
 				{t.state.phase === 'closed' ? (
-					<span role="status">
+					<span>
 						<span className="text-term-off" aria-hidden="true">
 							○
 						</span>{' '}
-						{t.state.words}
+						Session ended
 					</span>
 				) : open ? (
 					<span>
@@ -220,6 +222,11 @@ export function TerminalBox({
 					</button>
 				)}
 			</div>
+			{t.state.phase === 'closed' && (
+				<p role="status" className="border-b border-term-line px-3.5 py-1.5 text-note text-term-bar">
+					{t.state.words}
+				</p>
+			)}
 			{finding && (
 				<form
 					className="flex items-center gap-2 border-b border-term-ink/10 px-4 py-1.5 text-note"

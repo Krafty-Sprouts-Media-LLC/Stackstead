@@ -75,6 +75,19 @@ describe("a server's Terminal tab", () => {
 		expect(screenLog.cleared).toBe(1)
 	})
 
+	it('an ended session says Session ended, with End gone and the reason under the bar', async () => {
+		api('owner')
+		renderAt('/w1/servers/apps-01/terminal')
+		await screen.findByText(/^Everything typed here/)
+		const sock = FakeSocket.last()
+		sock.emit({ type: 'opened', as: 'stackstead', closesAfter: 900 })
+		await screen.findByText(/Connected · closes after/)
+		sock.emit({ type: 'closed', reason: 'idle', words: 'The session closed after 15 minutes without input.' })
+		expect(await screen.findByText(/Session ended/)).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'End' })).not.toBeInTheDocument()
+		expect(screen.getByRole('status')).toHaveTextContent('The session closed after 15 minutes without input.')
+	})
+
 	it('is not offered to an admin', async () => {
 		api('admin')
 		renderAt('/w1/servers/apps-01/settings')

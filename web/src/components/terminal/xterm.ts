@@ -41,6 +41,8 @@ export function makeScreen(el: HTMLElement): Screen {
 		cursorBlink: true,
 		fontFamily: '"Geist Mono Variable", ui-monospace, monospace',
 		fontSize: 13,
+		// The drawing's 1.7 (redesign/v7 .t7-box).
+		lineHeight: 1.7,
 		scrollback: 5000,
 		theme: { background: css.backgroundColor, foreground: css.color },
 	})

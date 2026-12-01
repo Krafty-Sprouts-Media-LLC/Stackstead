@@ -112,7 +112,7 @@ function ServerTerminal({ ws, id, name }: { ws: string; id: string; name: string
 			<TerminalBox
 				ws={ws}
 				query={new URLSearchParams({ server: id }).toString()}
-				intro={(o) => `A shell on ${name} as the ${o.as ?? 'stackstead-term'} user.`}
+				intro={(o) => `A shell on ${name} as the ${o.as ?? 'stackstead-term'} user. Type help.`}
 				label={`Terminal on ${name}`}
 				typeRef={type}
 				who={
