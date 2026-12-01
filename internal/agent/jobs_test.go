@@ -55,7 +55,7 @@ func TestJobs_WrongPortMessageNamesListeningPort(t *testing.T) {
 
 // A part that crashes while starting, restarting again and again, may open a
 // short-lived port (a migration tool's). That port is not suggested, and the
-// app's own last line comes first (#1058).
+// app's own last line is quoted (#1058).
 func TestJobs_CrashingCopyGetsNoPortSuggestionAndItsErrorFirst(t *testing.T) {
 	f := newFakeDocker()
 	f.healthErr = errors.New("did not answer on port 3000 at / within 5m0s")
@@ -68,7 +68,8 @@ func TestJobs_CrashingCopyGetsNoPortSuggestionAndItsErrorFirst(t *testing.T) {
 	f.containers[name] = &proto.ContainerState{Name: name, ServiceID: s.ID, State: "running", StartedAt: time.Now().Add(-5 * time.Minute), Restarts: 7}
 	f.said = map[string][]string{name: {"Prisma schema loaded", "Error: P1000: Authentication failed against database server", ""}}
 	res := r.RunJob(context.Background(), job(proto.JobHealth, s, name))
-	want := "web stopped while starting: Error: P1000: Authentication failed against database server"
+	// It ran out the wait, restarting: the wait and the numbers stay (#1173).
+	want := `web did not answer on port 3000 at / within 5 min, so Stackstead stopped it. It restarted 7 times while it waited. Its last line was "Error: P1000: Authentication failed against database server".`
 	if res.OK || res.Message != want {
 		t.Fatalf("health = %+v\nwant message %q", res, want)
 	}
@@ -270,5 +271,104 @@ func TestJobs_ShortHealthWaitStillTrustsAStayingCopy(t *testing.T) {
 	res := r.RunJob(context.Background(), job(proto.JobHealth, s, name))
 	if res.OK || !strings.Contains(res.Message, "set the port to 8080") {
 		t.Fatalf("message %q", res.Message)
+	}
+}
+
+// #1173: the migration hint reads only the last few lines, and only wording
+// of a migration still running. An app that logged "migrations complete"
+// long before and then never answered gets no Release command hint.
+func TestJobs_FinishedMigrationGetsNoReleaseHint(t *testing.T) {
+	for _, said := range [][]string{
+		{"Running migrations", "Migrations applied", "migrated 4 tables", "listening on 127.0.0.1:3000"},
+		{"booting", "migrations complete", "server ready"},
+		{"Running prisma migrate deploy", "All migrations have been successfully applied.", "a", "b", "c", "listening on 127.0.0.1:3000"},
+	} {
+		f := newFakeDocker()
+		f.healthErr = errors.New("did not answer on port 3000 at / within 5m0s")
+		r := newReconciler(t, f, t.TempDir())
+		s := svc("aaaaaaaa-0000", "api:v2", 1)
+		s.Name = "api"
+		s.Health = proto.HealthCheck{Kind: "http", Port: 3000, Path: "/", Timeout: 5 * time.Minute}
+		name := proto.ContainerName(s, 1)
+		f.containers[name] = &proto.ContainerState{Name: name, ServiceID: s.ID, State: "running", StartedAt: time.Now().Add(-5 * time.Minute)}
+		f.said = map[string][]string{name: said}
+		res := r.RunJob(context.Background(), job(proto.JobHealth, s, name))
+		if res.OK || strings.Contains(res.Message, "Release command") {
+			t.Fatalf("output %q: message %q, want no Release command hint", said, res.Message)
+		}
+	}
+	// Still running at the end: the hint stays.
+	for _, last := range []string{"Applying migration 0042_orders", "Migrating: 2026_11_06_add_email", "INFO  [alembic.runtime.migration] Running upgrade abc -> def"} {
+		f := newFakeDocker()
+		f.healthErr = errors.New("did not answer on port 3000 at / within 5m0s")
+		r := newReconciler(t, f, t.TempDir())
+		s := svc("aaaaaaaa-0000", "api:v2", 1)
+		s.Name = "api"
+		s.Health = proto.HealthCheck{Kind: "http", Port: 3000, Path: "/", Timeout: 5 * time.Minute}
+		name := proto.ContainerName(s, 1)
+		f.containers[name] = &proto.ContainerState{Name: name, ServiceID: s.ID, State: "running", StartedAt: time.Now().Add(-5 * time.Minute)}
+		f.said = map[string][]string{name: {"booting", last}}
+		res := r.RunJob(context.Background(), job(proto.JobHealth, s, name))
+		if res.OK || !strings.Contains(res.Message, "Release command") {
+			t.Fatalf("last line %q: message %q, want the Release command hint", last, res.Message)
+		}
+	}
+}
+
+// #1173: the last line is quoted without escape codes, and other letters
+// show as themselves, not as \x1b[…] or \u….
+func TestJobs_LastLineQuotedPlainly(t *testing.T) {
+	f := newFakeDocker()
+	f.healthErr = errors.New("did not answer on port 3000 at / within 5m0s")
+	r := newReconciler(t, f, t.TempDir())
+	s := svc("aaaaaaaa-0000", "api:v2", 1)
+	s.Name = "api"
+	s.Health = proto.HealthCheck{Kind: "http", Port: 3000, Path: "/", Timeout: 5 * time.Minute}
+	name := proto.ContainerName(s, 1)
+	f.containers[name] = &proto.ContainerState{Name: name, ServiceID: s.ID, State: "running", StartedAt: time.Now().Add(-5 * time.Minute)}
+	f.said = map[string][]string{name: {"\x1b[32mServeur prêt\x1b[0m ✓"}}
+	res := r.RunJob(context.Background(), job(proto.JobHealth, s, name))
+	if want := `Its last line was "Serveur prêt ✓".`; !strings.Contains(res.Message, want) {
+		t.Fatalf("message %q, want %q", res.Message, want)
+	}
+}
+
+// #1173: a copy that timed out but restarted meanwhile is not told it
+// "stopped while starting": it keeps the wait and the numbers.
+func TestJobs_TimedOutRestartingCopyKeepsTheWait(t *testing.T) {
+	f := newFakeDocker()
+	f.healthErr = errors.New("did not answer on port 3000 at / within 5m0s")
+	r := newReconciler(t, f, t.TempDir())
+	s := svc("aaaaaaaa-0000", "api:v2", 1)
+	s.Name = "api"
+	s.Health = proto.HealthCheck{Kind: "http", Port: 3000, Path: "/", Timeout: 5 * time.Minute}
+	name := proto.ContainerName(s, 1)
+	f.containers[name] = &proto.ContainerState{Name: name, ServiceID: s.ID, State: "running", StartedAt: time.Now().Add(-time.Minute), Restarts: 3}
+	f.said = map[string][]string{name: {"out of memory, restarting"}}
+	res := r.RunJob(context.Background(), job(proto.JobHealth, s, name))
+	for _, want := range []string{"api did not answer on port 3000 at / within 5 min", "restarted 3 times", `"out of memory, restarting"`} {
+		if res.OK || !strings.Contains(res.Message, want) {
+			t.Fatalf("message %q lacks %q", res.Message, want)
+		}
+	}
+	if strings.Contains(res.Message, "stopped while starting") || strings.Contains(res.Message, "while it was still running") {
+		t.Fatalf("message %q", res.Message)
+	}
+}
+
+// A copy that crashed (it exited before it was ready) is told it stopped
+// while starting, with what the app last said, made plain.
+func TestJobs_CrashedCopyStoppedWhileStarting(t *testing.T) {
+	f := newFakeDocker()
+	f.healthErr = errors.New("the copy stopped (exit code 1) before it was ready")
+	r := newReconciler(t, f, t.TempDir())
+	s := svc("aaaaaaaa-0000", "telema:v2", 1)
+	s.Name = "web"
+	s.Health = proto.HealthCheck{Kind: "http", Port: 3000, Path: "/", Timeout: time.Minute}
+	name := proto.ContainerName(s, 1)
+	f.said = map[string][]string{name: {"\x1b[31mError: P1000: Authentication failed\x1b[0m"}}
+	res := r.RunJob(context.Background(), job(proto.JobHealth, s, name))
+	if want := "web stopped while starting: Error: P1000: Authentication failed"; res.OK || res.Message != want {
+		t.Fatalf("message %q, want %q", res.Message, want)
 	}
 }
