@@ -1146,18 +1146,21 @@ func requiredVars(p Plan) []Problem {
 			}
 		}
 		slices.Sort(appHold)
-		for _, x := range []struct {
-			names []string
-			warn  bool
-		}{{appHold, false}, {appWarn, true}} {
-			if len(x.names) > 0 {
-				out = append(out, Problem{
-					What:    p.Service.Name + " has no app address (PUBLIC_URL) for " + strings.Join(x.names, ", "),
-					Matters: "They refer to PUBLIC_URL, which is empty for " + p.Service.Name + ": it has no address of its own, and no part of its deploy group has one to give it.",
-					ToDo:    "Put " + p.Service.Name + " in the deploy group of its app's web part, or set these variables in " + p.Service.Name + "'s variables, then deploy again.",
-					Warning: x.warn,
-				})
-			}
+		empty := "PUBLIC_URL is empty for " + p.Service.Name + ": it has no address of its own, and no part of its deploy group has one to give it."
+		if len(appHold) > 0 {
+			out = append(out, Problem{
+				What:    p.Service.Name + " has no app address (PUBLIC_URL) for " + strings.Join(appHold, ", "),
+				Matters: "They refer to PUBLIC_URL. " + empty,
+				ToDo:    "Put " + p.Service.Name + " in the deploy group of its app's web part, or set these variables in " + p.Service.Name + "'s variables, then deploy again.",
+			})
+		}
+		if len(appWarn) > 0 {
+			out = append(out, Problem{
+				What:    p.Service.Name + " has no app address (PUBLIC_URL) for " + strings.Join(appWarn, ", "),
+				Matters: "These shared variables refer to PUBLIC_URL. " + empty + " If " + p.Service.Name + " reads them, it gets no address.",
+				ToDo:    "If " + p.Service.Name + " reads them, put it in the deploy group of its app's web part; if not, limit them to the parts that do.",
+				Warning: true,
+			})
 		}
 		for _, x := range []struct {
 			names []string

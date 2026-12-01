@@ -739,6 +739,13 @@ func TestChecks_NoAppAddress(t *testing.T) {
 	if d := f.deploy(t, e, req); d.Status != deploys.StatusSucceeded {
 		t.Fatalf("a shared value needing the app's address held the deploy: %s at %s: %q", d.Status, d.FailedStep, d.Reason)
 	}
+	// A part the value is not limited to (a cron made with New service
+	// beside an app made by Add an app) does not read it: no word at all.
+	cron := f.must(t, dev, "service.create", map[string]any{"environmentId": f.env, "name": "cron", "image": "busybox", "tag": "1"})["id"].(uuid.UUID)
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "SITE_URL", "value": "${PUBLIC_URL}", "expand": true, "limitedTo": []uuid.UUID{f.web}})
+	if ps, err := e.Check(context.Background(), deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &cron, Tag: "1", Trigger: deploys.TriggerDashboard, IncludeStaged: true}); err != nil || slices.ContainsFunc(ps, func(p deploys.Problem) bool { return strings.Contains(p.What, "SITE_URL") }) {
+		t.Fatalf("cron checks = %+v, %v; want nothing about SITE_URL", ps, err)
+	}
 	before := len(h.kinds())
 	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.web, "name": "LINKS", "value": "${PUBLIC_URL}/l", "expand": true})
 	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.web, "name": "BETTER_AUTH_URL", "value": "${BETTER_AUTH_URL:?needs the address}", "expand": true})

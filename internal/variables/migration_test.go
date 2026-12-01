@@ -56,7 +56,12 @@ func TestMigration_AddAnAppValuesAreForItsParts(t *testing.T) {
 	exec(`insert into projects (id, workspace_id, name, created_at) values ($1, $2, 'Shop', $3), ($4, $2, 'Hand', $3)`, app, ws.ID, made, hand)
 	exec(`insert into environments (id, workspace_id, project_id, name, server_id, created_at) values ($1, $2, $3, 'production', $4, $5), ($6, $2, $7, 'production', $4, $5)`,
 		appEnv, ws.ID, app, server, made, handEnv, hand)
-	exec(`insert into activity (workspace_id, actor_kind, actor_label, action, target_kind, target_id, summary) values ($1, 'person', 'K', 'app.create', 'project', $2, 'Added the app Shop')`, ws.ID, app.String())
+	exec(`insert into activity (workspace_id, actor_kind, actor_label, action, target_kind, target_id, summary) values ($1, 'person', 'K', 'app.create', 'project', $2, 'Added the app Shop from me/shop on main-01: web, worker, postgres')`, ws.ID, app.String())
+	// gone: made by Add an app, but its web was deleted and made again by hand.
+	gone, goneEnv := id(), id()
+	exec(`insert into projects (id, workspace_id, name, created_at) values ($1, $2, 'Gone', $3)`, gone, ws.ID, made)
+	exec(`insert into environments (id, workspace_id, project_id, name, server_id, created_at) values ($1, $2, $3, 'production', $4, $5)`, goneEnv, ws.ID, gone, server, made)
+	exec(`insert into activity (workspace_id, actor_kind, actor_label, action, target_kind, target_id, summary) values ($1, 'person', 'K', 'app.create', 'project', $2, 'Added the app Gone from me/gone on main-01: web, worker')`, ws.ID, gone.String())
 	web, worker, db1, cron, handWeb := id(), id(), id(), id(), id()
 	part := func(svc, env uuid.UUID, kind, name string, at time.Time) {
 		exec(`insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings, created_at) values ($1, $2, $3, $4, $5, 'x', '1', '{}', $6)`, svc, ws.ID, env, kind, name, at)
@@ -66,6 +71,10 @@ func TestMigration_AddAnAppValuesAreForItsParts(t *testing.T) {
 	part(db1, appEnv, "database", "postgres", made)
 	part(cron, appEnv, "app", "cron", made.Add(time.Hour)) // New service, later
 	part(handWeb, handEnv, "app", "web", made)
+	part(id(), goneEnv, "app", "worker", made)
+	part(id(), goneEnv, "app", "web", made.Add(time.Hour)) // made again by hand
+	// The app's first deploy, 30 s after Add an app: a value after it is the person's.
+	exec(`insert into deployments (id, workspace_id, environment_id, trigger, status, created_at) values ($1, $2, $3, 'dashboard', 'succeeded', $4)`, id(), ws.ID, appEnv, made.Add(30*time.Second))
 	meta := `{"version":1,"expand":true}`
 	variable := func(vid, env uuid.UUID, svc *uuid.UUID, name, next string, live *string) {
 		exec(`insert into variables (id, workspace_id, environment_id, service_id, name, next, live) values ($1, $2, $3, $4, $5, $6, $7)`, vid, ws.ID, env, svc, name, next, live)
@@ -78,6 +87,9 @@ func TestMigration_AddAnAppValuesAreForItsParts(t *testing.T) {
 	variable(handAuth, handEnv, nil, "BETTER_AUTH_URL", meta, nil)                                    // a project made by hand
 	variable(limited, appEnv, nil, "SITE_URL", `{"version":1,"limitedTo":["`+web.String()+`"]}`, nil) // limited already
 	exec(`insert into variables (id, workspace_id, environment_id, name, next, live) values ($1, $2, $3, 'GONE', null, $4)`, deleted, ws.ID, appEnv, meta)
+	soon, goneAuth := v7At(made.Add(time.Minute)), v7At(made.Add(time.Second))
+	variable(soon, appEnv, nil, "MAIL_FROM", meta, nil)            // the person's, after the first deploy
+	variable(goneAuth, goneEnv, nil, "BETTER_AUTH_URL", meta, nil) // an app with a part made again
 
 	if err := db.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
@@ -107,7 +119,7 @@ func TestMigration_AddAnAppValuesAreForItsParts(t *testing.T) {
 			t.Errorf("BETTER_AUTH_URL %s limitedTo = %v, want the app's parts %v", col, got, want)
 		}
 	}
-	for name, vid := range map[string]uuid.UUID{"LOG_LEVEL": later, "PORT": own, "hand BETTER_AUTH_URL": handAuth} {
+	for name, vid := range map[string]uuid.UUID{"LOG_LEVEL": later, "PORT": own, "hand BETTER_AUTH_URL": handAuth, "MAIL_FROM": soon, "gone BETTER_AUTH_URL": goneAuth} {
 		if got := limitOf(vid, "next"); got != nil {
 			t.Errorf("%s limitedTo = %v, want it left as it was", name, got)
 		}
