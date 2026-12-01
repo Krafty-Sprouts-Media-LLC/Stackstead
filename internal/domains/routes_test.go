@@ -212,3 +212,57 @@ func TestDomainUploadLimit(t *testing.T) {
 	f.must(t, admin, "domain.upload_limit", map[string]any{"id": added["id"], "bytes": 0})
 	waitFor(t, func() bool { return limitOf() == 0 })
 }
+
+// #1196: a part with no address of its own (a worker) gets its app's public
+// address as PUBLIC_URL, so Add an app's BETTER_AUTH_URL=${PUBLIC_URL} is the
+// web part's address on every part, and it follows a domain change. With two
+// addressed parts, the one in the worker's deploy group is the app's; with no
+// way to tell, none is guessed.
+func TestAutomatic_PartWithoutAddressGetsTheAppsAddress(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	var env uuid.UUID
+	if err := f.pool.QueryRow(ctx, `select environment_id from services where id = $1`, f.web).Scan(&env); err != nil {
+		t.Fatal(err)
+	}
+	worker := f.must(t, admin, "service.create", map[string]any{"environmentId": env, "name": "worker", "image": "nginx", "tag": "1.27"})["id"].(uuid.UUID)
+	auto := func(id uuid.UUID) string {
+		t.Helper()
+		s, err := services.Get(ctx, f.pool, admin, f.ws, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := domains.Automatic(ctx, f.pool, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a["PUBLIC_URL"].Value
+	}
+	if got := auto(worker); got != "https://web.203-0-113-7.sslip.io" {
+		t.Fatalf("worker PUBLIC_URL = %q, want web's address", got)
+	}
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	if got := auto(worker); got != "https://shop.example.com" {
+		t.Fatalf("after a domain, worker PUBLIC_URL = %q, want it to follow", got)
+	}
+
+	// A second app with an address in the same environment: no guess...
+	api := f.must(t, admin, "service.create", map[string]any{"environmentId": env, "name": "api", "image": "nginx", "tag": "1.27", "settings": map[string]any{"port": 8080}})["id"].(uuid.UUID)
+	if got := auto(worker); got != "" {
+		t.Fatalf("with two addressed parts and no group, worker PUBLIC_URL = %q, want none", got)
+	}
+	// ...until the worker's deploy group says which app it belongs to.
+	group := uuid.Must(uuid.NewV7())
+	if _, err := f.pool.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name) values ($1, $2, $3, 'shop')`, group, f.ws, env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `update services set group_id = $1 where id = any($2)`, group, []uuid.UUID{f.web, worker}); err != nil {
+		t.Fatal(err)
+	}
+	if got := auto(worker); got != "https://shop.example.com" {
+		t.Fatalf("grouped with web, worker PUBLIC_URL = %q, want web's address", got)
+	}
+	if got := auto(api); got != "https://api.203-0-113-7.sslip.io" {
+		t.Fatalf("api keeps its own address, got %q", got)
+	}
+}

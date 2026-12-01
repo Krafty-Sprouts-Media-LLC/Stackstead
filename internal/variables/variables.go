@@ -84,7 +84,19 @@ type Resolved struct {
 	// naming them, as Compose refuses to start (#1188). A shared value that
 	// comes out empty on one part is not held: that part may not read it.
 	Unfilled []string
-	secrets  []string // secret values, for Mask
+	// NoAddress names each variable that refers to an address Stackstead
+	// sets (PUBLIC_URL, STACKSTEAD_URL_<PART>) with no default, where that
+	// address is empty here: BETTER_AUTH_URL=${PUBLIC_URL} on a worker whose
+	// app has no one address. An app part's deploy is held on them rather
+	// than start with an empty address (#1196).
+	NoAddress []string
+	secrets   []string // secret values, for Mask
+}
+
+// IsAddress says whether name is an address Stackstead sets for a part:
+// PUBLIC_URL or STACKSTEAD_URL_<PART>.
+func IsAddress(name string) bool {
+	return name == "PUBLIC_URL" || strings.HasPrefix(name, "STACKSTEAD_URL_")
 }
 
 // SecretValues returns the secret values (for masking elsewhere).
@@ -234,10 +246,14 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		}
 		return value, secret, unfilled, bare
 	}
-	var unfilled []string
+	var unfilled, noAddress []string
 	for n, v := range final {
 		if !v.meta.Expand {
 			continue
+		}
+		required, _ := References(v.value)
+		if slices.ContainsFunc(required, func(r string) bool { return r != n && IsAddress(r) && base[r] == "" }) {
+			noAddress = append(noAddress, n)
 		}
 		value, secret, hard, bare := fill(n, v, below[n])
 		if len(value) > MaxValue {
@@ -250,11 +266,12 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		final[n] = v
 	}
 	slices.Sort(unfilled)
+	slices.Sort(noAddress)
 	own, err := ownNames(ctx, q, wsID, envID)
 	if err != nil {
 		return Resolved{}, err
 	}
-	r := Resolved{Env: map[string]string{}, Sources: map[string]Source{}, Secret: map[string]bool{}, Unfilled: unfilled}
+	r := Resolved{Env: map[string]string{}, Sources: map[string]Source{}, Secret: map[string]bool{}, Unfilled: unfilled, NoAddress: noAddress}
 	names := make([]string, 0, len(final))
 	for n := range final {
 		names = append(names, n)

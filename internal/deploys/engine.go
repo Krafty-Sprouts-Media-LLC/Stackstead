@@ -1073,6 +1073,24 @@ func requiredVars(p Plan) []Problem {
 			ToDo:    "Give the variables they refer to a value in " + p.Service.Name + "'s variables, or as shared variables of the environment, then deploy again.",
 		})
 	}
+	// An app part whose variable refers to an address that is empty here
+	// (BETTER_AUTH_URL=${PUBLIC_URL} on a worker beside two parts with an
+	// address) is held rather than started with no address (#1196).
+	if p.Service.Kind == services.KindApp {
+		var none []string
+		for _, n := range p.Resolved.NoAddress {
+			if !slices.Contains(missing, n) && !slices.Contains(empty, n) {
+				none = append(none, n)
+			}
+		}
+		if len(none) > 0 {
+			out = append(out, Problem{
+				What:    p.Service.Name + " would get no address in " + strings.Join(none, ", "),
+				Matters: "Each refers to a part's address that is empty here, so the app would start without it. A part with no address of its own gets its app's, unless more than one part of the environment has one and none is in its deploy group.",
+				ToDo:    "Put " + p.Service.Name + " in the same deploy group as its app's web part, or check the address names these variables refer to, then deploy again.",
+			})
+		}
+	}
 	return out
 }
 

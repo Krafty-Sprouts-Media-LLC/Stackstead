@@ -224,9 +224,10 @@ func URLName(part string) string {
 	return b.String()
 }
 
-// Automatic gives PUBLIC_URL, the part's own address, and STACKSTEAD_URL_<PART>
-// for every part of its environment with an address, itself included, so a
-// worker can build links to the web part (#717). A part points its own
+// Automatic gives PUBLIC_URL, the part's own address (or, for a part with
+// none, its app's), and STACKSTEAD_URL_<PART> for every part of its
+// environment with an address, itself included, so a worker can build links
+// to the web part (#717). A part points its own
 // variable at one with a reference: APP_URL=${STACKSTEAD_URL_WEB}.
 func Automatic(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
 	out := map[string]variables.Automatic{}
@@ -241,6 +242,9 @@ func Automatic(ctx context.Context, q db.Querier, s services.Service) (map[strin
 	if err != nil {
 		return nil, err
 	}
+	// inGroup and alone are the other parts with an address: those in this
+	// part's deploy group, and all of them in the environment.
+	var inGroup, alone []string
 	for _, p := range parts {
 		h := host
 		if p.ID != s.ID {
@@ -250,6 +254,28 @@ func Automatic(ctx context.Context, q db.Querier, s services.Service) (map[strin
 		}
 		if h != "" {
 			out[URLName(p.Name)] = variables.Automatic{Value: "https://" + h}
+			if p.ID != s.ID && p.Kind == services.KindApp {
+				alone = append(alone, h)
+				if s.GroupID != nil && p.GroupID != nil && *p.GroupID == *s.GroupID {
+					inGroup = append(inGroup, h)
+				}
+			}
+		}
+	}
+	// A part with no address of its own (a worker) gets its app's address as
+	// PUBLIC_URL, so a value Add an app saved once for the environment
+	// (BETTER_AUTH_URL=${PUBLIC_URL}) is the web part's address on it too, and
+	// follows a domain change (#1196). The app's address is the one part with
+	// an address in its deploy group (Add an app puts an app's parts in one),
+	// or, for a part in no group, the one in the environment; with more than
+	// one, none is guessed.
+	if host == "" && s.Kind == services.KindApp {
+		app := alone
+		if s.GroupID != nil {
+			app = inGroup
+		}
+		if len(app) == 1 {
+			out["PUBLIC_URL"] = variables.Automatic{Value: "https://" + app[0]}
 		}
 	}
 	if len(out) == 0 {

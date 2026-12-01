@@ -694,3 +694,18 @@ func TestDeploy_WatcherHearsHowItEnded(t *testing.T) {
 		t.Fatalf("succeeded %d, failed %v", w.succeeded, w.failed)
 	}
 }
+
+// #1196: an app part whose variable refers to an address that is empty here
+// is held at checks, naming it, not started with no address.
+func TestChecks_EmptyAddressHoldsTheDeploy(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.web, "name": "API_URL", "value": "${STACKSTEAD_URL_NOT_A_PART}/v1", "expand": true})
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed || d.FailedStep != "checks" || !strings.Contains(d.Reason, "no address in API_URL") {
+		t.Fatalf("deployment = %s at %s: %q", d.Status, d.FailedStep, d.Reason)
+	}
+	if len(h.kinds()) != 0 {
+		t.Fatalf("a deploy that failed its checks reached the server: %v", h.kinds())
+	}
+}

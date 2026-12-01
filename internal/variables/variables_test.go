@@ -638,3 +638,27 @@ func TestList_FlagsWeakSecrets(t *testing.T) {
 		t.Fatal("a secret under 4 characters is masked; the warning would be wrong")
 	}
 }
+
+// #1196: Add an app's BETTER_AUTH_URL=${PUBLIC_URL} is the web part's address
+// on the web part and on the worker, which gets its app's address as
+// PUBLIC_URL. Where the address is empty, the variable is named so an app
+// part's deploy is held.
+func TestResolve_WorkerGetsTheWebAddress(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "BETTER_AUTH_URL", "value": "${PUBLIC_URL}", "expand": true})
+	f.set(t, map[string]any{"name": "LINK", "value": "${STACKSTEAD_URL_WEB:-}/x", "expand": true})
+	web := map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://shop.example"}, "STACKSTEAD_URL_WEB": {Value: "https://shop.example"}}
+	for _, part := range []uuid.UUID{f.web, f.worker} {
+		r := f.resolve(t, part, variables.Next, web)
+		if got := r.Env["BETTER_AUTH_URL"]; got != "https://shop.example" {
+			t.Fatalf("BETTER_AUTH_URL = %q, want the web address", got)
+		}
+		if len(r.NoAddress) != 0 {
+			t.Fatalf("NoAddress = %v, want none", r.NoAddress)
+		}
+	}
+	r := f.resolve(t, f.worker, variables.Next, nil)
+	if got := strings.Join(r.NoAddress, ","); got != "BETTER_AUTH_URL" {
+		t.Fatalf("with no address, NoAddress = %q, want BETTER_AUTH_URL (LINK has a default)", got)
+	}
+}
