@@ -305,14 +305,6 @@ function Opened({ c, kind, close }: { c: UptimeCheck; kind: string; close: () =>
 			save: (v) => save.mutateAsync({ path: c.path, word: String(v) }),
 		},
 		{
-			k: 'slow',
-			label: 'Slow after',
-			type: 'pick',
-			value: 1000,
-			opts: [[1000, '1 s']],
-			soon: 'answers are not called slow yet.',
-		},
-		{
 			k: 'down',
 			label: 'Called down after',
 			type: 'info',
