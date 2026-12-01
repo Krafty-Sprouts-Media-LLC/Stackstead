@@ -169,3 +169,43 @@ func TestConnect_ALargeAnswerKeepsTheConnection(t *testing.T) {
 		t.Fatal("the helper was dropped")
 	}
 }
+
+// #1173: after a whole copy went through, stopping the relay does not tell
+// the sender "the copy was stopped": it was not.
+func TestRelay_AWholeCopyIsNotCalledStopped(t *testing.T) {
+	g := newRelayRig(t, windowed, windowed)
+	_, stop := g.e.hub.Relay(g.fromID, out, g.toID, in)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := g.from.Write(ctx, websocket.MessageBinary, proto.EncodeFrame(out, []byte("layer"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.from.Write(ctx, websocket.MessageBinary, proto.EncodeFrame(out, nil)); err != nil { // the copy's end
+		t.Fatal(err)
+	}
+	for ended := false; !ended; {
+		mt, b, err := g.to.Read(ctx)
+		if err != nil {
+			t.Fatalf("the copy did not reach the receiver: %v", err)
+		}
+		if mt == websocket.MessageBinary {
+			_, p, _ := proto.DecodeFrame(b)
+			ended = len(p) == 0
+		}
+	}
+	stop() // the copy job ended
+	rctx, rcancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer rcancel()
+	for {
+		mt, b, err := g.from.Read(rctx)
+		if err != nil {
+			return // nothing more arrived: right
+		}
+		if mt != websocket.MessageText {
+			continue
+		}
+		if env, err := proto.Decode(b); err == nil && env.Type == proto.TypeTunnelClose {
+			t.Fatalf("the sender was told %s after a whole copy", env.Body)
+		}
+	}
+}

@@ -141,6 +141,58 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm test
+  web-v7:
+    # V7 pages against the drawing, property by property (web/visual/compare.mjs --v7 --strict).
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npx playwright-core install --with-deps chromium
+        working-directory: web
+      - name: Serve the dashboard and the drawing
+        run: |
+          (cd web && npx vite --port 5173 > /tmp/vite.log 2>&1 &)
+          (cd redesign && python3 -m http.server 5320 > /tmp/static.log 2>&1 &)
+          npx --yes wait-on http://localhost:5173 http://localhost:5320/v7/index.html
+        working-directory: .
+      - name: Home
+        run: node visual/compare.mjs home7 --v7 --strict
+        working-directory: web
+      - name: A server
+        run: node visual/compare.mjs server7 --v7 --strict
+        working-directory: web
+      - name: The control server
+        run: node visual/compare.mjs control7 --v7 --strict
+        working-directory: web
+      - name: The control server, updating
+        run: node visual/compare.mjs control7updating --v7 --strict
+        working-directory: web
+      - name: Servers
+        run: node visual/compare.mjs servers7 --v7 --strict
+        working-directory: web
+      - name: Apps
+        run: node visual/compare.mjs apps7 --v7 --strict
+        working-directory: web
+      - name: Deployments
+        run: node visual/compare.mjs deployments7 --v7 --strict
+        working-directory: web
+      - name: Activity
+        run: node visual/compare.mjs activity7 --v7 --strict
+        working-directory: web
+      - name: Alerts
+        run: node visual/compare.mjs alerts7 --v7 --strict
+        working-directory: web
+      - name: Backups
+        run: node visual/compare.mjs backups7 --v7 --strict
+        working-directory: web
   docs:
     needs: changes
     if: needs.changes.outputs.docs == 'true'

@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 // 26 px high with 13.5, 13 and 12.5 px text and 9, 8 and 7 px corners; the
 // background, outline and colour move in .14s, a press shrinks it to .97, and
 // an unavailable one fades to .45.
-const buttonVariants = cva(
+const variants = cva(
   "group/button inline-flex items-center justify-center font-medium whitespace-nowrap transition-btn outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand active:scale-97 disabled:pointer-events-none disabled:opacity-45 aria-invalid:shadow-focus [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
@@ -37,12 +37,15 @@ const buttonVariants = cva(
   }
 )
 
+/** A button's classes with the ones that clash resolved (a size's corner over the base corner), as a link needs them. */
+const buttonVariants = (props?: Parameters<typeof variants>[0]) => cn(variants(props))
+
 function Button({
   className,
   variant = "default",
   size = "default",
   ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+}: ButtonPrimitive.Props & VariantProps<typeof variants>) {
   return (
     <ButtonPrimitive
       data-slot="button"

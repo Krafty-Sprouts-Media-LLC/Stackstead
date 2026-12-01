@@ -160,7 +160,7 @@ describe('shell', () => {
 	it("an instance admin reaches the control server's page; it is not one of the workspace's sections", async () => {
 		api('owner', [], {}, true)
 		renderAt('/w1/control/settings?sec=updates')
-		expect(await screen.findByRole('heading', { level: 1, name: 'The control server' })).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { level: 1, name: /^The control server/ })).toBeInTheDocument()
 	})
 
 	it("someone who is not an instance admin does not reach the control server's page", async () => {

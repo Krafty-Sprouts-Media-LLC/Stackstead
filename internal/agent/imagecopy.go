@@ -632,13 +632,15 @@ func (f *frameWriter) Close() error { return f.send(f.id, nil) }
 // copyImages answers the image copy jobs.
 func (r *Reconciler) exportImage(ctx context.Context, j proto.Job) proto.JobResult {
 	res := proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true}
+	// The window the read loop registered goes when the job ends, however
+	// it ends, the refusal below included (#1173).
+	defer r.FilesFlow.forget(j.Stream)
 	if r.Builder == nil || r.SendFrame == nil || j.Copy == nil {
 		return proto.JobResult{ID: j.ID, Step: string(j.Kind), Message: "This server is not set up for builds, so it holds no images to copy."}
 	}
 	// With a window (#1110) the copy keeps to the receiving helper's
 	// credit, which the control server passes on; its TunnelClose (the
 	// receiver stopped) ends the export.
-	defer r.FilesFlow.forget(j.Stream)
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	send := r.SendFrame

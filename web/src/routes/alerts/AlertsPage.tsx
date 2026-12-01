@@ -1,9 +1,10 @@
-// Alerts, v6 (redesign/v6 views/more.js VIEWS.alerts): one page. Open: each
-// problem with its cause and its fix as buttons, the same row as Home's; then
-// Waiting for your OK (the assistant's proposed changes, not built yet), Ended
-// (one line each, how long it lasted), and What raises an alert, with a link
-// to where alerts go. Quieting a problem and turning its rule off are buttons
-// on the problem itself (the owner's default, 2026-11-23).
+// Alerts, V7 (redesign/v7 views/lists7.js VIEWS.alerts): a number line, then each
+// open problem as a flat strip with its cause and its fix as buttons (the same
+// strip as Home's), or "All clear."; then what ended in the last 7 days as a
+// lined-up table beside What raises an alert, with a link to where alerts go.
+// Quieting a problem and turning its rule off are buttons on the problem itself
+// (the owner's default, 2026-11-23). The assistant's proposed fixes (Waiting for
+// your OK) are not built, so they are not drawn.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
 import { ArrowRightIcon, CircleCheckIcon, EllipsisIcon } from 'lucide-react'
@@ -21,8 +22,11 @@ import {
 } from '@/api/alerts'
 import { AskButton } from '@/assistant/Dock'
 import { Confirm } from '@/components/confirm'
+import { LinedTable } from '@/components/lined-table'
 import { Go } from '@/components/link'
-import { Problem } from '@/components/problem'
+import { ListHead } from '@/components/list-head'
+import { PageSum } from '@/components/page-sum'
+import { ProblemStrip } from '@/components/problem-strip'
 import { MORE, Section } from '@/components/section'
 import { Tag } from '@/components/tag'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -67,6 +71,10 @@ export function AlertsPage() {
 	const ended = useQuery(alertsQuery(w.id, 'resolved'))
 	const list = [...(open.data ?? [])].sort((a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity))
 	const n = list.length
+	// What ended in the last 7 days, newest first (the drawing's "Ended, 7 days").
+	const week = (ended.data ?? []).filter(
+		(a) => Date.now() - Date.parse(a.resolvedAt ?? a.openedAt) < 7 * 86_400_000,
+	)
 	const lead = open.isError
 		? 'Alerts could not be read.'
 		: !open.data
@@ -74,60 +82,87 @@ export function AlertsPage() {
 			: n
 				? `${n} thing${n === 1 ? '' : 's'} need${n === 1 ? 's' : ''} you, each with its cause and its fix.`
 				: 'Nothing needs you.'
+	const wake = list.filter((a) => a.severity === 'outage').length
 	return (
-		<div className="mx-auto max-w-270 py-3">
-			<header>
-				<h1 className="text-title font-semibold tracking-tight">Alerts</h1>
-				<p className="mt-1.5 text-ink-2">{lead}</p>
-			</header>
-			<div className="mt-7 grid grid-cols-1 gap-10">
-				<Section title="Open" count={open.data ? n : undefined}>
-					{open.data && n === 0 ? (
-						<p className="text-ink-2">
-							All clear. Stackstead checks your sites every minute, and your apps, servers, scheduled jobs and
-							backups as they report.
-						</p>
-					) : (
-						<div>
-							{list.map((a) => (
-								<OpenProblem
-									key={a.id}
-									a={a}
-									explainedBy={list.find((x) => x.id === a.cause?.causedBy)?.name}
-								/>
-							))}
-						</div>
-					)}
-				</Section>
-
-				<Section
-					title="Waiting for your OK"
-					hint="Changes the assistant would make. Nothing happens until you press Approve; what you approve is in Activity."
-				>
-					<p className="flex flex-wrap items-center gap-2 text-ink-3 opacity-70">
-						The assistant’s proposed fixes, each with Approve and Not now. <Tag>Coming soon</Tag>
+		<div>
+			<ListHead title="Alerts" lead={lead} />
+			<PageSum
+				label="The alerts in numbers"
+				className="mt-5.5"
+				items={[
+					{ label: 'Open', value: n, tone: n > 0 ? 'text-err-ink' : undefined },
+					{ label: 'Wake me', value: wake },
+					{ label: 'Ended, 7 days', value: ended.data ? week.length : '—' },
+				]}
+			/>
+			<div className="@container mt-6 grid gap-6">
+				{open.data && n === 0 ? (
+					<p className="flex flex-wrap items-baseline gap-x-2.5 text-head">
+						<CircleCheckIcon className="size-4.5 self-center text-ok" aria-hidden="true" />
+						<b className="font-semibold">All clear.</b>
+						<span className="text-ink-2">Stackstead is watching every app and server.</span>
 					</p>
-				</Section>
-
-				<EndedList list={ended.data} />
-
-				<Section
-					title="What raises an alert"
-					action={
-						<Go href={`/${w.id}/settings/alerts`} className={MORE}>
-							Where they go
-							<ArrowRightIcon className="size-3.5" aria-hidden="true" />
-						</Go>
-					}
-				>
-					<RuleList />
-				</Section>
+				) : (
+					<div className="grid gap-2.5">
+						{list.map((a) => (
+							<OpenProblem
+								key={a.id}
+								a={a}
+								explainedBy={list.find((x) => x.id === a.cause?.causedBy)?.name}
+							/>
+						))}
+					</div>
+				)}
+				<div className="grid grid-cols-1 gap-x-12 gap-y-9 @split:grid-cols-map">
+					<Section title="Ended" count={ended.data ? week.length : undefined} className="min-w-0">
+						{ended.data && (
+							<LinedTable
+								label="Ended"
+								rows={week}
+								rowKey={(a) => a.id}
+								empty="Nothing ended in the last 7 days."
+								cols={[
+									{
+										id: 'what',
+										h: 'What',
+										w: 'minmax(0, 1fr)',
+										cell: (a) => (
+											<span className="flex min-w-0 items-center gap-2.5">
+												<CircleCheckIcon className="size-4.5 shrink-0 text-ink-3" aria-hidden="true" />
+												<span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+													<b className="font-semibold text-ink">{a.title}</b>
+													<small className="block w-full text-xs leading-normal text-ink-3">
+														{a.what} Lasted {lasted(a.openedAt, a.resolvedAt)}.
+													</small>
+												</span>
+											</span>
+										),
+									},
+									{ id: 'loud', h: 'How loud', w: '130px', cell: (a) => <LevelTag severity={a.severity} /> },
+									{ id: 'when', h: 'When', w: '120px', cell: (a) => when(a.resolvedAt ?? a.openedAt) },
+								]}
+							/>
+						)}
+					</Section>
+					<Section
+						title="What raises an alert"
+						className="min-w-0"
+						action={
+							<Go href={`/${w.id}/settings/alerts`} className={MORE}>
+								Where they go
+								<ArrowRightIcon className="size-3.5" aria-hidden="true" />
+							</Go>
+						}
+					>
+						<RuleList />
+					</Section>
+				</div>
 			</div>
 		</div>
 	)
 }
 
-/** The rules that raise an alert: the most met (as v6 and the Phase 8 drawing list them), then every one. */
+/** The rules that raise an alert: the most met (as v6 and the Phase 8 drawing list them). */
 const FIRST = [
 	'site-down',
 	'deploy-failed',
@@ -139,25 +174,20 @@ const FIRST = [
 	'backup-failing',
 ]
 function RuleList() {
-	const [all, setAll] = useState(false)
-	const kinds = all ? Object.keys(RULES) : FIRST
 	return (
 		<>
-			<dl className="divide-y divide-line">
-				{kinds.map((k) => {
+			<ul className="m-0 grid list-none p-0">
+				{FIRST.map((k) => {
 					const [name, ...rest] = RULES[k].split('. ')
 					return (
-						<div key={k} className="flex flex-wrap justify-between gap-x-6 gap-y-0.5 py-2.5">
-							<dt>{name}</dt>
-							<dd className="text-ink-3 sm:max-w-120 sm:text-right">{rest.join('. ')}</dd>
-						</div>
+						<li key={k} className="grid gap-0.5 border-t border-line py-2.5 text-more first:border-t-0">
+							<b className="font-medium">{name}</b>
+							<span className="text-note text-ink-3">{rest.join('. ')}</span>
+						</li>
 					)
 				})}
-			</dl>
-			<p className="mt-2 text-ui text-ink-3">{USUAL_NOTE}</p>
-			<Button size="sm" variant="ghost" className="mt-2 -ml-2" onClick={() => setAll(!all)}>
-				{all ? 'Show the most met' : `Show every rule (${Object.keys(RULES).length})`}
-			</Button>
+			</ul>
+			<p className="mt-2.5 text-ink-3">{USUAL_NOTE}</p>
 		</>
 	)
 }
@@ -209,7 +239,7 @@ function OpenProblem({ a, explainedBy }: { a: Alert; explainedBy?: string }) {
 				asked === a.id && '-mx-3 rounded-xl px-3 ring-2 ring-brand/30',
 			)}
 		>
-			<Problem
+			<ProblemStrip
 				tone={a.severity === 'outage' ? 'err' : 'warn'}
 				title={
 					a.link ? (
@@ -271,7 +301,7 @@ function OpenProblem({ a, explainedBy }: { a: Alert; explainedBy?: string }) {
 						</DropdownMenuContent>
 					</DropdownMenu>
 				)}
-			</Problem>
+			</ProblemStrip>
 			<Confirm
 				open={muting}
 				onOpenChange={setMuting}
@@ -281,45 +311,6 @@ function OpenProblem({ a, explainedBy }: { a: Alert; explainedBy?: string }) {
 				onConfirm={() => mute.mutateAsync()}
 			/>
 		</div>
-	)
-}
-
-/** What ended, newest first: five, then all of the last 90 days. */
-function EndedList({ list }: { list: Alert[] | undefined }) {
-	const [all, setAll] = useState(false)
-	if (!list) return null
-	const shown = all ? list : list.slice(0, 5)
-	return (
-		<Section title="Ended" hint="The last 90 days, newest first.">
-			{list.length === 0 ? (
-				<p className="text-ink-2">Nothing ended in the last 90 days.</p>
-			) : (
-				<>
-					<ul className="divide-y divide-line">
-						{shown.map((a) => (
-							<li key={a.id} className="flex gap-3 py-3">
-								<CircleCheckIcon className="mt-0.5 size-4.5 shrink-0 text-ink-3" aria-hidden="true" />
-								<div className="min-w-0 flex-1">
-									<b className="font-medium">{a.title}</b>
-									<span className="ml-1.5">
-										<LevelTag severity={a.severity} />
-									</span>
-									<p className="text-note text-ink-3">
-										{a.what} Lasted {lasted(a.openedAt, a.resolvedAt)}.
-									</p>
-								</div>
-								<span className="text-note whitespace-nowrap text-ink-3">{when(a.openedAt)}</span>
-							</li>
-						))}
-					</ul>
-					{list.length > 5 && (
-						<Button size="sm" variant="ghost" className="mt-2 -ml-2" onClick={() => setAll(!all)}>
-							{all ? 'Show the newest five' : `Show all ${list.length}`}
-						</Button>
-					)}
-				</>
-			)}
-		</Section>
 	)
 }
 
@@ -333,16 +324,7 @@ export function LevelTag({ severity }: { severity: Alert['severity'] }) {
 		severity === 'outage'
 			? ['Wake me', 'bg-err-soft text-err']
 			: severity === 'action'
-				? ['Tell me today', 'bg-warn-soft text-warn-ink']
-				: ['Just keep it', 'bg-fill text-ink-2']
-	return (
-		<span
-			className={cn(
-				'ml-1.5 inline-flex h-5 items-center rounded-md px-1.75 align-middle text-tag font-medium',
-				cls,
-			)}
-		>
-			{word}
-		</span>
-	)
+				? ['Tell me today', 'bg-warn-soft text-warn']
+				: ['Just keep it', '']
+	return <Tag className={cls}>{word}</Tag>
 }

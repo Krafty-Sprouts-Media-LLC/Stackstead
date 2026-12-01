@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -295,5 +297,81 @@ func TestMainAddress_WWWTwinOfAnotherApp(t *testing.T) {
 	r := f.routes(t) // fails on two routes for one host
 	if r["example.com"].ServiceID != f.web.String() || r["example.com"].RedirectTo != "" {
 		t.Fatalf("example.com = %+v, want web's own route", r["example.com"])
+	}
+}
+
+// #1174: removing the main domain promotes only a host that the migration
+// would have made main: a plain host name, never a wildcard or a host that
+// came in unchecked (an import). Those are skipped for the next good one.
+func TestMainAddress_RemovingMainSkipsBadHosts(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	a := f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "a.example.com"})
+	for i, h := range []string{"*.example.com", "bad_host.example.com"} {
+		if _, err := f.pool.Exec(ctx, `insert into domains (id, workspace_id, service_id, host, role, created_at)
+			values ($1, $2, $3, $4, 'serves', now() + make_interval(secs => $5))`, uuid.Must(uuid.NewV7()), f.ws, f.web, h, i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "c.example.com"})
+	_, _ = f.pool.Exec(ctx, `update domains set created_at = now() + interval '1 minute' where host = 'c.example.com'`)
+	f.must(t, admin, "domain.remove", map[string]any{"id": a["id"]})
+	for _, h := range []string{"*.example.com", "bad_host.example.com"} {
+		if f.roleOf(t, h) == "main" {
+			t.Fatalf("%s became main", h)
+		}
+	}
+	if f.roleOf(t, "c.example.com") != "main" {
+		t.Fatalf("c.example.com = %s, want main", f.roleOf(t, "c.example.com"))
+	}
+
+	// With only bad hosts left, the Stackstead address is main.
+	var c uuid.UUID
+	_ = f.pool.QueryRow(ctx, `select id from domains where host = 'c.example.com'`).Scan(&c)
+	f.must(t, admin, "domain.remove", map[string]any{"id": c})
+	var mains int
+	_ = f.pool.QueryRow(ctx, `select count(*) from domains where service_id = $1 and role = 'main'`, f.web).Scan(&mains)
+	if mains != 0 {
+		t.Fatalf("%d own domains are main, want the Stackstead address", mains)
+	}
+}
+
+// #1174: domain.set_role and domain.remove on the same app take their row
+// locks in one order, so running them at once never deadlocks (Postgres
+// would abort one with a raw error). Each either succeeds or says plainly
+// why not.
+func TestMainAddress_SetRoleAndRemoveTogether(t *testing.T) {
+	f := setup(t)
+	for round := 0; round < 20; round++ {
+		f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": fmt.Sprintf("a%d.example.com", round)})
+		b := f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": fmt.Sprintf("b%d.example.com", round)})
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		start := make(chan struct{})
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, errs[0] = f.exec(admin, "domain.set_role", map[string]any{"id": b["id"], "role": "main"})
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			_, errs[1] = f.exec(admin, "domain.remove", map[string]any{"id": b["id"]})
+		}()
+		close(start)
+		wg.Wait()
+		for _, err := range errs {
+			if err == nil || errors.Is(err, projects.ErrNotFound) {
+				continue
+			}
+			var inv *actions.InvalidError
+			if errors.As(err, &inv) {
+				continue
+			}
+			t.Fatalf("round %d: %v", round, err)
+		}
+		// Clean up for the next round.
+		_, _ = f.pool.Exec(context.Background(), `delete from domains where service_id = $1`, f.web)
 	}
 }

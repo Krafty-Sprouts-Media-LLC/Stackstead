@@ -147,13 +147,23 @@ func planAAD(id uuid.UUID) string { return "deleted-app:" + id.String() }
 // app without a restore point keeps nothing.
 func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p projects.Project, deleteNow bool) (projects.PartsGone, error) {
 	now := d.now()
+	// Its backups still running are held until the delete ends, so each
+	// one either finishes first (and its restore point is kept below) or
+	// finds its run gone and is handled as late (lateOfDeleted, #1174).
+	if _, err := tx.Exec(ctx, `select 1 from backup_runs r join services s on s.id = r.service_id
+		join environments e on e.id = s.environment_id
+		where r.workspace_id = $1 and s.workspace_id = $1 and e.workspace_id = $1 and e.project_id = $2
+		and r.status in ('queued', 'running') order by r.id for update of r`, c.WorkspaceID, p.ID); err != nil {
+		return projects.PartsGone{}, err
+	}
 	// Counted first: an app without restore points keeps nothing, and its
-	// delete reads nothing more than before (#1031 review).
+	// delete reads nothing more than before (#1031 review). A restore
+	// copy's points are not kept, so they are not counted (#1174).
 	var points int
 	if err := tx.QueryRow(ctx, `select count(*) from backup_runs r join services s on s.id = r.service_id
 		join environments e on e.id = s.environment_id
 		where r.workspace_id = $1 and s.workspace_id = $1 and e.workspace_id = $1 and e.project_id = $2
-		and r.status = 'succeeded' and r.snapshot_id <> ''`, c.WorkspaceID, p.ID).Scan(&points); err != nil {
+		and s.restore_of is null and r.status = 'succeeded' and r.snapshot_id <> ''`, c.WorkspaceID, p.ID).Scan(&points); err != nil {
 		return projects.PartsGone{}, err
 	}
 	if deleteNow {
@@ -342,7 +352,7 @@ func KeptOnDelete(ctx context.Context, q db.Querier, ws uuid.UUID, a actions.Act
 	}
 	rows, err = q.Query(ctx, `select distinct st.name from backup_runs r join services s on s.id = r.service_id
 		join environments e on e.id = s.environment_id join backup_storages st on st.id = r.storage_id
-		where r.workspace_id = $1 and e.project_id = $2 and r.status = 'succeeded' and r.snapshot_id <> '' order by st.name`, ws, p.ID)
+		where r.workspace_id = $1 and e.project_id = $2 and s.restore_of is null and r.status = 'succeeded' and r.snapshot_id <> '' order by st.name`, ws, p.ID)
 	if err != nil {
 		return OnDelete{}, err
 	}
@@ -942,6 +952,68 @@ func (s *Scheduler) removeDeleted(ctx context.Context, now time.Time) error {
 	return nil
 }
 
+// lateOfDeleted takes a restore point made by run r after its part was
+// deleted with its app: the backup was already running at the helper when
+// the delete took the run's record with the part (#1174, #1170). Kept with
+// the deleted app while its backups are kept; when they are being removed,
+// or were already, it is added to them and the removal runs (again), so the
+// storage keeps no restore point Stackstead does not know. A part whose app
+// kept nothing (a restore copy, or an app without restore points) has its
+// point forgotten by name.
+func (s *Scheduler) lateOfDeleted(ctx context.Context, r Run, snap string, bytes int64, volumes []string) {
+	var app uuid.UUID
+	var state string
+	err := s.d.Pool.QueryRow(ctx, `select id, state from deleted_apps where workspace_id = $1
+		and parts @> jsonb_build_array(jsonb_build_object('id', $2::text)) order by deleted_at desc, id desc limit 1`,
+		r.WorkspaceID, r.ServiceID.String()).Scan(&app, &state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		j, server, err := s.storageJob(ctx, r.WorkspaceID, r.StorageID, &proto.BackupJob{ForgetIDs: []string{snap}})
+		if err == nil {
+			var res proto.JobResult
+			res, err = s.d.Jobs.RunJob(ctx, server, j, nil)
+			if err == nil && !res.OK {
+				err = errors.New(res.Message)
+			}
+		}
+		if err != nil {
+			// Tried again with the storage's next prune, made due now.
+			s.d.logf("backups: the restore point %s made after its part %s was deleted was not removed yet: %v", snap, r.ServiceID, err)
+			if _, err := s.d.Pool.Exec(ctx, `insert into late_forgets (storage_id, workspace_id, snapshot_id) values ($1, $2, $3)
+				on conflict do nothing`, r.StorageID, r.WorkspaceID, snap); err != nil {
+				s.d.logf("backups: could not remember the restore point %s to remove: %v", snap, err)
+			}
+			_, _ = s.d.Pool.Exec(ctx, `update backup_storages set pruned_at = null where workspace_id = $1 and id = $2`, r.WorkspaceID, r.StorageID)
+		}
+		return
+	}
+	if err != nil {
+		s.d.logf("backups: run %s ended after its part was deleted: %v", r.ID, err)
+		return
+	}
+	if volumes == nil {
+		volumes = []string{}
+	}
+	if _, err := s.d.Pool.Exec(ctx, `insert into deleted_app_points (id, deleted_app_id, workspace_id, service_id, storage_id, part, snapshot_id, bytes, volumes, finished_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		on conflict (id) do update set volumes = excluded.volumes where deleted_app_points.volumes = '{}'`,
+		r.ID, app, r.WorkspaceID, r.ServiceID, r.StorageID, r.Part, snap, bytes, volumes, s.d.now()); err != nil {
+		s.d.logf("backups: run %s ended after its part was deleted: %v", r.ID, err)
+		return
+	}
+	// Removed already (even if it was still kept when read above, and its
+	// 30 days ended meanwhile): the removal runs again and takes this point
+	// too. One being removed now waits for it: finishRemoved waits until no
+	// point is left.
+	tag, err := s.d.Pool.Exec(ctx, `update deleted_apps set state = 'removing', removed_at = null where id = $1 and state = 'removed'`, app)
+	if err != nil {
+		s.d.logf("backups: run %s ended after its part was deleted: %v", r.ID, err)
+		return
+	}
+	if tag.RowsAffected() > 0 || state != DeletedKept {
+		s.d.kickScheduler()
+	}
+}
+
 // errNoHolderNow: no server online holds the key; the removal waits.
 var errNoHolderNow = errors.New("no server that holds the backup key is online")
 
@@ -1027,7 +1099,10 @@ func (d *Deps) finishRemoved(ctx context.Context, id, ws uuid.UUID, name string,
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	tag, err := tx.Exec(ctx, `update deleted_apps set state = 'removed', removed_at = $2 where id = $1 and state = 'removing'`, id, now)
+	// Not while a point is still listed: one that arrived late (a backup
+	// that ended after the delete) waits for the next removal (#1174).
+	tag, err := tx.Exec(ctx, `update deleted_apps set state = 'removed', removed_at = $2 where id = $1 and state = 'removing'
+		and not exists (select 1 from deleted_app_points p where p.deleted_app_id = $1)`, id, now)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}

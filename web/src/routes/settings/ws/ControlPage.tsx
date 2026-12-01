@@ -1,256 +1,441 @@
 // The control server's page (redesign/v6 views/servers.js, ctlOverview; the
 // owner's ruling, 2026-11-23): the server Stackstead itself runs on, with the
-// tabs Overview, Terminal and Settings, like any server. Overview: Stackstead
+// tabs Overview and Settings (no Terminal until one exists), like any server. Overview: Stackstead
 // (its version, an update on offer, its address, its own backup) and the
 // servers it talks to. Settings: its updates, address, what it keeps, its own
 // backup, everyone on the installation and every workspace. Instance admins.
-import { useQuery } from '@tanstack/react-query'
-import { ArrowRightIcon, CircleCheckIcon, RefreshCwIcon, ServerIcon, SparklesIcon } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+	CheckIcon,
+	ChevronRightIcon,
+	ClockIcon,
+	PlusIcon,
+	RefreshCwIcon,
+	ServerIcon,
+	SparklesIcon,
+} from 'lucide-react'
 import { useState } from 'react'
 import type { ServiceCoverage } from '@/api/backups'
 import { api } from '@/api/client'
-import { updatesQuery } from '@/api/updates'
+import { overviewQuery } from '@/api/overview'
+import { controlInfoQuery, updatesQuery } from '@/api/updates'
 import { AskButton } from '@/assistant/Dock'
-import { Empty } from '@/components/empty'
+import { useOptionalAssistant } from '@/assistant/useAssistant'
+import { Confirm } from '@/components/confirm'
+import { Dot, type DotTone } from '@/components/dot'
+import { type Fact, FactsStrip } from '@/components/facts-strip'
+import { LinedTable } from '@/components/lined-table'
 import { Go } from '@/components/link'
-import { Markdown } from '@/components/markdown'
+import { StacksteadTile } from '@/components/mark'
+import { ProblemStrip } from '@/components/problem-strip'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
 import { Tabs } from '@/components/tabs'
-import { Tag } from '@/components/tag'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { ago } from '@/lib/format'
-import { CONN, version } from '@/routes/servers/parts'
+import { ago, whenDay } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { serverState } from '@/routes/servers/head'
+import { version } from '@/routes/servers/parts'
 import { serversQuery } from '@/routes/servers/queries'
 import { controlQuery } from '@/routes/settings/ControlSettings'
 import { type ControlSection, ControlSettingsPane } from '@/routes/settings/ws/ControlServerSettings'
 import { useCurrentWorkspace } from '@/workspace'
 
-/** The control server's tabs. */
-export type ControlTab = 'overview' | 'terminal' | 'settings'
+/** The control server's tabs: it has no Terminal until one exists. */
+export type ControlTab = 'overview' | 'settings'
+
+/** Update now: starts the update the page offers, asking first when there is no backup to go back to. */
+function useUpdateNow(offered: string | undefined, backupSet: boolean | undefined) {
+	const qc = useQueryClient()
+	const [asking, setAsking] = useState(false)
+	const apply = useMutation({
+		mutationFn: (confirmNoBackup: boolean) =>
+			api('/api/v1/admin/updates/apply', { method: 'POST', body: { version: offered, confirmNoBackup } }),
+		onSuccess: () => qc.invalidateQueries({ queryKey: updatesQuery.queryKey }),
+	})
+	return {
+		applying: apply.isPending,
+		error: apply.error?.message,
+		start: () => (backupSet ? apply.mutate(false) : setAsking(true)),
+		confirm: (
+			<Confirm
+				open={asking}
+				onOpenChange={setAsking}
+				title="Update without a backup?"
+				desc="There is no backup of Stackstead to go back to. Set it up under This installation first, or update without one. The old version still comes back by itself if the new one does not start."
+				action="Update anyway"
+				onConfirm={() => apply.mutateAsync(true)}
+			/>
+		),
+	}
+}
 
 /** The control server's page, at one tab; sec is the Settings section open. */
 export function ControlPage({ tab, sec }: { tab: ControlTab; sec?: ControlSection }) {
 	const w = useCurrentWorkspace()
-	const updates = useQuery(updatesQuery)
-	const control = useQuery(controlQuery)
+	const updates = useQuery({
+		...updatesQuery,
+		// While it updates the steps tick live; the page asks every two seconds until it ends.
+		refetchInterval: (q) => (q.state.data?.progress?.step ? 2000 : false),
+	})
+	const info = useQuery(controlInfoQuery)
+	const u = updates.data
+	const updating = !!u?.progress?.step && !u.progress.error
+	const update = useUpdateNow(u?.offer?.version, u?.backupSet)
 	const base = `/${w.id}/control`
-	const running = updates.data?.running
+	// What it reports about itself: the helper's version, and how updates went; a line it has not reported is left out.
+	const checks: [string, DotTone, string][] = []
+	if (u) {
+		checks.push(['Helper', 'ok', `Stackstead ${version(u.running)}`])
+		if (u.checkError) checks.push(['Updates', 'warn', u.checkError])
+		else if (u.last?.outcome === 'updated') checks.push(['Updates', 'ok', `Installed ${whenDay(u.last.at)}`])
+		else if (u.checkedAt) checks.push(['Updates', 'ok', `Checked ${ago(u.checkedAt)}`])
+	}
 	return (
-		<div className="mx-auto max-w-270 py-3">
-			<header className="flex flex-wrap items-start justify-between gap-4">
-				<div className="flex min-w-0 items-start gap-3.5">
-					<span
-						className="grid size-11.5 shrink-0 place-items-center rounded-xl bg-ink text-bg"
-						aria-hidden="true"
-					>
-						<ServerIcon className="size-5" />
-					</span>
+		<div>
+			<header className="flex flex-wrap items-start justify-between gap-4.5">
+				<div className="flex min-w-0 items-center gap-3.5">
+					<StacksteadTile className="size-11.5 rounded-tile" iconClassName="size-4.5" />
 					<div className="min-w-0">
-						<div className="flex flex-wrap items-center gap-2.5">
-							<h1 className="text-title font-semibold tracking-tight">The control server</h1>
-							<StateWord tone="ok" className="text-ui">
-								Healthy
+						<h1 className="flex min-w-0 flex-wrap items-center gap-3 text-title font-semibold tracking-tight max-md:text-title-s">
+							{info.data?.name ?? 'The control server'}{' '}
+							<StateWord tone={updating ? 'run' : 'ok'} className="text-more">
+								{updating ? 'Updating' : 'Healthy'}
 							</StateWord>
-						</div>
-						<p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-note text-ink-3">
-							<span>Control server</span>
-							<span>Runs Stackstead{running ? ` ${version(running)}` : ''}</span>
-							{control.data?.publicUrl && <span className="font-mono">{control.data.publicUrl}</span>}
+						</h1>
+						<p className="mt-1.25 flex flex-wrap gap-x-4 gap-y-1 text-ui text-ink-3">
+							<span>Control server, runs Stackstead{u ? ` ${version(u.running)}` : ''}</span>
 						</p>
+						{checks.length > 0 && (
+							<p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-note">
+								{checks.map(([n, tone, v]) => (
+									<span key={n} className="inline-flex items-center gap-1.5">
+										<Dot tone={tone} />
+										<b className="font-medium">{n}</b>
+										<span className="text-ink-3">{v}</span>
+									</span>
+								))}
+							</p>
+						)}
 					</div>
 				</div>
-				<AskButton
-					label="Ask"
-					question="Is the control server healthy?"
-					subject={{ label: 'The control server', context: { kind: 'explain' } }}
-				/>
+				<div className="flex flex-wrap gap-2">
+					<AskButton
+						label="Ask"
+						question="Is the control server healthy?"
+						subject={{ label: 'The control server', context: { kind: 'explain' } }}
+					/>
+					{u?.offer && !updating && (
+						<Button onClick={update.start} disabled={update.applying}>
+							<RefreshCwIcon data-icon="inline-start" />
+							Update to {version(u.offer.version)}
+						</Button>
+					)}
+				</div>
 			</header>
 			<Tabs
 				label="Control server sections"
 				tabs={[
 					['Overview', base, tab === 'overview'],
-					['Terminal', `${base}/terminal`, tab === 'terminal'],
 					['Settings', `${base}/settings`, tab === 'settings'],
 				]}
 			/>
 			<div className="mt-7">
-				{tab === 'overview' && <Overview />}
-				{tab === 'terminal' && (
-					<Empty
-						title="A terminal on the control server: coming soon"
-						text="A shell from the browser, as the stackstead user, with everything typed written to Activity."
-					/>
+				{tab === 'overview' && (
+					<Overview onUpdate={update.start} applying={update.applying} error={update.error} />
 				)}
 				{tab === 'settings' && <ControlSettingsPane section={sec ?? 'updates'} />}
 			</div>
+			{update.confirm}
 		</div>
 	)
 }
 
-/** The full changelog, which every release's notes are cut from. */
-const CHANGELOG_URL = 'https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/blob/main/CHANGELOG.md'
+/** The update's four steps, in order, and which of the helper's own words puts it at each. */
+const STEPS: [label: (v: string) => string, at: string][] = [
+	[(v) => `Download ${v}`, 'downloading'],
+	[() => 'Back up its own database', 'backing up'],
+	[() => 'Restart the control server', 'updating'],
+	[() => 'Check every server’s helper', ''],
+]
 
-function Overview() {
+/** Each step as done, running or waiting, from the update's own step (the real status). */
+export function updateSteps(step: string, finished = false): ('ok' | 'run' | 'wait')[] {
+	const at = STEPS.findIndex(([, s]) => s !== '' && s === step)
+	return STEPS.map((_, i) => (finished || (at >= 0 && i < at) ? 'ok' : i === at ? 'run' : 'wait'))
+}
+
+function Overview({
+	onUpdate,
+	applying,
+	error,
+}: {
+	onUpdate: () => void
+	applying: boolean
+	error?: string
+}) {
 	const w = useCurrentWorkspace()
-	const [notes, setNotes] = useState(false)
-	const updates = useQuery(updatesQuery)
+	const assistant = useOptionalAssistant()
+	const updates = useQuery({
+		...updatesQuery,
+		// While it updates the steps tick live; the page asks every two seconds until it ends.
+		refetchInterval: (q) => (q.state.data?.progress?.step ? 2000 : false),
+	})
 	const control = useQuery(controlQuery)
 	const backup = useQuery({
 		queryKey: ['platform-backup'],
-		queryFn: () => api<{ coverage: ServiceCoverage; storage: unknown }>('/api/v1/instance/backup'),
+		queryFn: () =>
+			api<{ coverage: ServiceCoverage; storage: { name: string } | null }>('/api/v1/instance/backup'),
 	})
 	const servers = useQuery(serversQuery(w.id))
+	const ov = useQuery(overviewQuery(w.id, '1h'))
 	const u = updates.data
 	const offer = u?.offer
 	const progress = u?.progress
 	const running = !!progress?.step && !progress.error
 	const settings = (sec: string) => `/${w.id}/control/settings?sec=${sec}`
 	const last = backup.data?.coverage.lastOk
+	const states = updateSteps(progress?.step ?? '')
+	const tls = control.data?.tls
+	// What it reports: the version, the address and how HTTPS goes, the last copy of itself and where it went.
+	const facts: Fact[] = [
+		{
+			id: 'stackstead',
+			label: 'Stackstead',
+			value: u ? version(u.running) : '—',
+			note: offer ? `${version(offer.version)} is ready` : u ? 'Up to date' : undefined,
+		},
+		{
+			id: 'address',
+			label: 'Address',
+			value: <span className="font-mono">{control.data?.publicUrl ?? '—'}</span>,
+			note:
+				tls === 'auto'
+					? 'HTTPS, renewed by itself'
+					: tls === 'internal'
+						? 'HTTPS, its own certificate'
+						: tls === 'off'
+							? 'Not HTTPS'
+							: undefined,
+		},
+		{
+			id: 'backup',
+			label: 'Its own backup',
+			value: last
+				? whenDay(last).replace(/^./, (c) => c.toUpperCase())
+				: backup.data
+					? 'Not backed up yet'
+					: '—',
+			note: (
+				<>
+					{backup.data?.storage ? `To ${backup.data.storage.name} · ` : ''}
+					<Go href={`/${w.id}/backups`} className="text-brand">
+						Backups
+					</Go>
+				</>
+			),
+		},
+		{
+			id: 'only',
+			label: 'Runs only Stackstead',
+			value: 'No apps',
+			note: 'A busy app can never slow the dashboard',
+		},
+	]
 	return (
-		<div className="grid grid-cols-1 gap-x-12 gap-y-10 lg:grid-cols-3">
-			<div className="grid min-w-0 content-start gap-10 lg:col-span-2">
-				<Section title="Stackstead">
-					{!u ? (
-						<p className="text-ink-2">{updates.isError ? 'Its version could not be read.' : 'Looking…'}</p>
-					) : running ? (
-						<div className="flex flex-wrap items-center gap-3 rounded-2xl bg-sunken px-5 py-4">
-							<RefreshCwIcon className="size-4.5 animate-spin text-brand" aria-hidden="true" />
-							<p className="min-w-60 flex-1">
-								<b className="font-semibold">Updating to {version(progress?.version ?? '')}</b>
-								<span className="block text-ink-2 first-letter:uppercase">
-									{progress?.step}. Apps keep running while it updates. About a minute.
+		<div className="@container grid gap-8.5">
+			{!u ? (
+				<p className="text-ink-2">{updates.isError ? 'Its version could not be read.' : 'Looking…'}</p>
+			) : running ? (
+				<section className="rounded-card bg-brand-soft px-5 py-4">
+					<div className="flex flex-wrap items-center gap-x-3.5 gap-y-3">
+						<RefreshCwIcon className="size-4.5 shrink-0 text-brand" aria-hidden="true" />
+						<div className="min-w-0 flex-1 basis-95">
+							<p className="font-semibold">
+								Updating Stackstead to {version(progress?.version ?? '')}{' '}
+								<span className="ml-1.5 text-brand tabular-nums">
+									{Math.round((states.filter((x) => x === 'ok').length / STEPS.length) * 100)}%
 								</span>
 							</p>
-							<Go href={settings('updates')} className={buttonVariants({ size: 'sm', variant: 'outline' })}>
-								Watch it
-							</Go>
-						</div>
-					) : progress?.error ? (
-						<div className="flex flex-wrap items-center gap-3 rounded-2xl bg-sunken px-5 py-4">
-							<p className="min-w-60 flex-1">
-								<b className="font-semibold">The update to {version(progress.version)} did not finish</b>
-								<span className="block text-ink-2">{progress.error}</span>
+							<p className="mt-0.5 max-w-190 text-more text-ink-2">
+								About a minute. Your apps keep running; this page reconnects by itself.
 							</p>
-							<Go href={settings('updates')} className={buttonVariants({ size: 'sm' })}>
-								See why
-							</Go>
 						</div>
-					) : offer ? (
-						<>
-							<div className="flex flex-wrap items-center gap-3 rounded-2xl bg-sunken px-5 py-4">
-								<RefreshCwIcon className="size-4.5 text-brand" aria-hidden="true" />
-								<p className="min-w-60 flex-1">
-									<b className="font-semibold">{version(offer.version)} is ready</b>
-									<span className="block text-ink-2">
-										You run {version(u.running)}. Apps keep running while it updates.
-									</span>
-								</p>
-								<Button
-									size="sm"
-									variant="ghost"
-									className="text-brand"
-									aria-expanded={notes}
-									onClick={() => setNotes((n) => !n)}
-								>
-									<SparklesIcon data-icon="inline-start" />
-									What changes?
-								</Button>
-								<Go href={settings('updates')} className={buttonVariants({ size: 'sm' })}>
-									Update now
-								</Go>
-							</div>
-							{notes && (
-								<div className="mt-3 grid gap-2">
-									{offer.changelog.trim() ? (
-										<div className="max-h-72 overflow-auto rounded-xl p-3 ring-1 ring-line">
-											<Markdown text={offer.changelog} />
-										</div>
-									) : (
-										<p className="text-ink-2">No notes came with {version(offer.version)}.</p>
+					</div>
+					<ol
+						aria-label="The update's steps"
+						className="relative m-0 mt-3 ml-8.5 list-none p-0 before:absolute before:top-3.5 before:bottom-3.5 before:left-2.5 before:w-px before:bg-line"
+					>
+						{STEPS.map(([label], i) => (
+							<li
+								key={label(progress?.version ?? '')}
+								data-state={states[i]}
+								className={cn(
+									'relative flex h-8 items-center gap-3 text-ui',
+									states[i] === 'run' && 'font-semibold',
+									states[i] === 'wait' && 'text-ink-3',
+								)}
+							>
+								<span
+									className={cn(
+										'relative grid size-5.25 place-items-center rounded-full bg-bg ring-1 ring-line ring-inset',
+										states[i] === 'ok' && 'bg-ok-soft ring-0',
+										states[i] === 'run' && 'bg-brand-soft ring-0',
 									)}
-									<a
-										href={CHANGELOG_URL}
-										target="_blank"
-										rel="noreferrer noopener"
-										className="text-note text-brand hover:underline"
-									>
-										The full changelog
-									</a>
-								</div>
-							)}
-						</>
-					) : (
-						<p className="inline-flex items-center gap-2">
-							<CircleCheckIcon className="size-4.5 text-ok" aria-hidden="true" />
-							Up to date, {version(u.running)}
-						</p>
-					)}
-					<dl className="mt-4 divide-y divide-line">
-						<div className="flex flex-wrap justify-between gap-x-6 gap-y-0.5 py-2.5">
-							<dt>Address</dt>
-							<dd className="font-mono text-ink-2">{control.data?.publicUrl ?? '—'}</dd>
+								>
+									{states[i] === 'ok' ? (
+										<CheckIcon className="size-3 text-ok" aria-hidden="true" />
+									) : states[i] === 'run' ? (
+										<RefreshCwIcon className="size-3 animate-spin text-brand" aria-hidden="true" />
+									) : (
+										<ClockIcon className="size-3 text-ink-3" aria-hidden="true" />
+									)}
+								</span>
+								{label(version(progress?.version ?? ''))}
+							</li>
+						))}
+					</ol>
+				</section>
+			) : progress?.error ? (
+				<ProblemStrip
+					tone="err"
+					title={`The update to ${version(progress.version)} did not finish`}
+					cause={progress.error}
+				>
+					<Go href={settings('updates')} className={buttonVariants({ size: 'sm' })}>
+						See why
+					</Go>
+				</ProblemStrip>
+			) : offer ? (
+				<section className="rounded-card bg-brand-soft px-5 py-4">
+					<div className="flex flex-wrap items-center gap-x-3.5 gap-y-3">
+						<RefreshCwIcon className="size-4.5 shrink-0 text-brand" aria-hidden="true" />
+						<div className="min-w-0 flex-1 basis-95">
+							<p className="font-semibold">Stackstead {version(offer.version)} is ready</p>
+							<p className="mt-0.5 max-w-190 text-more text-ink-2">
+								You run {version(u.running)}. About a minute; your apps keep running.
+							</p>
 						</div>
-						<div className="flex flex-wrap justify-between gap-x-6 gap-y-0.5 py-2.5">
-							<dt>Its own backup</dt>
-							<dd className="text-ink-2">
-								{last ? `Last good copy ${ago(last)}` : backup.data ? 'Not backed up yet' : '—'}{' '}
-								<Go href={settings('backup')} className="text-brand hover:underline">
-									Change
-								</Go>
-							</dd>
-						</div>
-						<div className="flex flex-wrap justify-between gap-x-6 gap-y-0.5 py-2.5 text-ink-3 opacity-70">
-							<dt>Its database</dt>
-							<dd>
-								Its size <Tag>Coming soon</Tag>
-							</dd>
-						</div>
-					</dl>
-				</Section>
-
-				<Section title="Servers it talks to" count={servers.data?.length}>
-					{servers.data?.length === 0 ? (
-						<p className="text-ink-2">No server has joined this workspace yet.</p>
-					) : (
-						<ul className="divide-y divide-line">
-							{(servers.data ?? []).map((s) => {
-								const [tone, word] = CONN[s.status]
-								return (
-									<li key={s.id}>
-										<Go
-											href={`/${w.id}/servers/${s.name}`}
-											className="flex items-center gap-3 py-3 hover:bg-sunken"
-										>
-											<b className="min-w-0 flex-1 font-medium">{s.name}</b>
-											<StateWord tone={tone} className="text-note">
-												{word}
-											</StateWord>
-											<span className="text-note text-ink-3 max-sm:hidden">
-												{s.agentVersion ? `Helper ${version(s.agentVersion)}` : 'No helper yet'}
-												{s.lastSeenAt ? `, ${ago(s.lastSeenAt)}` : ''}
-											</span>
-											<ArrowRightIcon className="size-4 text-ink-3" aria-hidden="true" />
-										</Go>
-									</li>
+						<Button
+							size="sm"
+							variant="ghost"
+							className="text-brand"
+							onClick={() =>
+								assistant?.shortcut(
+									{ label: 'Stackstead update', context: { kind: 'explain' } },
+									'Should I update Stackstead now?',
 								)
-							})}
-						</ul>
-					)}
-				</Section>
-			</div>
-			<aside className="grid content-start gap-5 text-ui">
-				<div>
-					<p className="text-note text-ink-3">Runs only Stackstead</p>
-					<p className="mt-1 text-ink-2">No apps run here, so a busy app can never slow the dashboard.</p>
-				</div>
-				<div className="text-ink-3 opacity-70">
-					<p className="text-note">This machine</p>
-					<p className="mt-1">
-						Its CPU, memory, disk and network, and its provider. <Tag>Coming soon</Tag>
-					</p>
-				</div>
-			</aside>
+							}
+						>
+							<SparklesIcon data-icon="inline-start" />
+							What changes?
+						</Button>
+						<Button size="sm" onClick={onUpdate} disabled={applying}>
+							Update now
+						</Button>
+					</div>
+					{error && <p className="mt-2 text-note text-err-ink">{error}</p>}
+				</section>
+			) : (
+				<p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-base">
+					<Dot tone="ok" className="self-center" />
+					<b className="font-semibold">Stackstead is up to date.</b>
+					<span className="text-ink-2">
+						{version(u.running)}
+						{u.checkedAt ? `, checked ${ago(u.checkedAt)}. ` : '. '}
+						<Go href={settings('updates')} className="text-brand">
+							How updates arrive
+						</Go>
+					</span>
+				</p>
+			)}
+
+			<Section
+				title="Servers it looks after"
+				count={servers.data?.length}
+				action={
+					<Go href={`/${w.id}/new/server`} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+						<PlusIcon className="size-3.5" aria-hidden="true" />
+						Add a server
+					</Go>
+				}
+			>
+				{servers.isError && <p className="text-ink-2">The servers could not be read.</p>}
+				{servers.data && (
+					<LinedTable
+						label="Servers it looks after"
+						rows={servers.data}
+						rowKey={(s) => s.id}
+						empty="No server has joined this workspace yet."
+						cols={[
+							{
+								id: 'server',
+								h: 'Server',
+								w: 'minmax(160px, 1.2fr)',
+								cell: (s) => (
+									<Go
+										href={`/${w.id}/servers/${s.name}`}
+										className="group flex min-w-0 items-center gap-2.5 text-ink"
+									>
+										<ServerIcon className="size-4 text-ink-3" aria-hidden="true" />
+										<b className="font-semibold group-hover:text-brand">{s.name}</b>
+									</Go>
+								),
+							},
+							{
+								id: 'state',
+								h: 'State',
+								w: 'minmax(150px, 1fr)',
+								cell: (s) => {
+									const st = serverState(s)
+									return <StateWord tone={st.tone}>{st.word}</StateWord>
+								},
+							},
+							{
+								id: 'helper',
+								h: 'Helper',
+								w: '130px',
+								cell: (s) => (s.agentVersion ? version(s.agentVersion) : 'No helper yet'),
+							},
+							{
+								id: 'answers',
+								h: 'Answers in',
+								w: '110px',
+								cell: (s) => (
+									<span className="tabular-nums">{s.answersInMs != null ? `${s.answersInMs} ms` : '—'}</span>
+								),
+							},
+							{
+								id: 'apps',
+								h: 'Apps',
+								w: '90px',
+								cell: (s) => (
+									<span className="tabular-nums">
+										{ov.data?.servers.find((x) => x.id === s.id)?.apps.length ?? '—'}
+									</span>
+								),
+							},
+							{
+								id: 'open',
+								h: '',
+								hLabel: 'Open',
+								w: '40px',
+								className: 'flex justify-end',
+								cell: (s) => (
+									<Go href={`/${w.id}/servers/${s.name}`} aria-label={`Open ${s.name}`}>
+										<ChevronRightIcon className="size-4 text-ink-3" aria-hidden="true" />
+									</Go>
+								),
+							},
+						]}
+					/>
+				)}
+			</Section>
+
+			<section>
+				<h2 className="mb-3 flex items-center gap-1.75 text-h2 font-semibold tracking-h2">What it is</h2>
+				<FactsStrip label="What the control server is" items={facts} />
+			</section>
 		</div>
 	)
 }

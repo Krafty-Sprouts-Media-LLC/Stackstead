@@ -1,121 +1,39 @@
-// Servers, v6 (redesign/v6/views/servers.js VIEWS.servers): the drawing's one
-// sentence, the helper rollout when one runs, the control server's line, and a
-// line per server with its state, its apps and size, and its CPU, memory and
-// disk now. A server not reporting shows no numbers. Owners and admins add a
-// server from here (the Add a server page).
+// Servers, V7 (redesign/v7 views/servers7.js VIEWS.servers): the drawing's one
+// sentence, a number line (servers, apps, memory set aside, who needs you), the
+// helper rollout when one runs, then one lined-up table: the control server first,
+// then a row per server with its state, its apps and its CPU, memory and disk now.
+// A server not reporting shows no numbers. Owners and admins add a server from here.
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRightIcon, PlusIcon, ServerIcon } from 'lucide-react'
+import { PlusIcon, ServerIcon } from 'lucide-react'
 import { overviewQuery } from '@/api/overview'
 import type { Server } from '@/api/types'
 import { controlInfoQuery, updatesQuery } from '@/api/updates'
-import { Dot, type DotTone } from '@/components/dot'
+import { LinedTable } from '@/components/lined-table'
 import { Go } from '@/components/link'
+import { ListHead } from '@/components/list-head'
 import { StacksteadTile } from '@/components/mark'
-import { Meter } from '@/components/meter'
+import { PageSum } from '@/components/page-sum'
+import { StateWord } from '@/components/state'
+import { BarCell, IconSlot, RowArrow } from '@/components/table-bits'
+import { Tag } from '@/components/tag'
 import { buttonVariants } from '@/components/ui/button'
-import { gb } from '@/lib/format'
-import { cn } from '@/lib/utils'
+import { mem } from '@/lib/format'
 import { HelperUpdates } from '@/routes/servers/HelperUpdates'
 import { serverState } from '@/routes/servers/head'
 import { type Software, usage } from '@/routes/servers/parts'
 import { serversQuery } from '@/routes/servers/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
-const STATE_TEXT: Record<DotTone, string> = {
-	ok: 'text-ok-ink',
-	warn: 'text-warn-ink',
-	err: 'text-err-ink',
-	run: 'text-brand',
-	off: 'text-ink-3',
+/** One row: a server, or the control server (`control`, with what runs it). */
+type Row = {
+	id: string
+	s?: Server
+	control?: { name: string; running?: string; update: boolean; updating: boolean }
 }
 
-/** A line of the list, as v6's a.line: a rounded hover that reaches past the text. */
-const LINE = '-mx-3 flex min-h-13 items-center gap-3.5 rounded-xl px-3 py-2.5 transition-colors hover:bg-fill'
-
-function Line({ ws, s, apps }: { ws: string; s: Server; apps?: number }) {
-	const { tone: t, word } = serverState(s)
-	const u = usage(s)
-	// v6 servers.js: CPU as a figure, memory and disk as labelled bars; the exact
-	// figure of a bar is its name to a screen reader and its tooltip.
-	const bar = (label: string, v: number | undefined) => (
-		<span
-			className="hidden w-37.5 text-note text-ink-3 md:block"
-			title={v != null ? `${label} ${v}%` : undefined}
-		>
-			{label}
-			{v != null ? (
-				<Meter pct={v} label={`${s.name} ${label.toLowerCase()}`} className="mt-1" />
-			) : (
-				<span className="block">No live data</span>
-			)}
-		</span>
-	)
-	return (
-		<Go href={`/${ws}/servers/${s.name}`} className={LINE}>
-			<span
-				className="grid size-8.5 shrink-0 place-items-center rounded-lg bg-brand-soft text-ink-2"
-				aria-hidden="true"
-			>
-				<ServerIcon className="size-4" />
-			</span>
-			<span className="min-w-0 flex-1">
-				<span className="flex flex-wrap items-center gap-2.5">
-					<b className="font-semibold">{s.name}</b>
-					<span className={cn('inline-flex items-center gap-1.5 text-ui font-medium', STATE_TEXT[t])}>
-						<Dot tone={t} />
-						{word}
-					</span>
-				</span>
-				<span className="mt-0.5 block text-note text-ink-3">
-					{[
-						apps != null ? `${apps} ${apps === 1 ? 'app' : 'apps'}` : null,
-						s.cpuCount ? `${s.cpuCount} vCPU, ${gb(s.memTotalBytes)}` : 'Size not known yet',
-					]
-						.filter(Boolean)
-						.join(', ')}
-					{(s as Server & Software).dockerBehind && (
-						<>
-							. <span className="text-warn-ink">Docker Engine is behind</span>
-						</>
-					)}
-					{s.status !== 'online' && `. ${s.statusSentence}`}
-				</span>
-			</span>
-			<span className="hidden w-30 text-note text-ink-3 md:block">
-				CPU{' '}
-				{u?.cpu != null ? (
-					<b className="font-semibold text-ink tabular-nums">{u.cpu}%</b>
-				) : (
-					<span className="block">No live data</span>
-				)}
-			</span>
-			{bar('Memory', u?.mem)}
-			{bar('Disk', u?.disk)}
-			<ChevronRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
-		</Go>
-	)
-}
-
-/** The control server's line, as v6 draws it: its name, Stackstead's mark, and what runs it. */
-function ControlLine({ ws, name, running }: { ws: string; name?: string; running?: string }) {
-	return (
-		<Go href={`/${ws}/control`} className={LINE}>
-			<StacksteadTile className="size-8.5" />
-			<span className="min-w-0 flex-1">
-				<span className="flex flex-wrap items-center gap-2.5">
-					<b className="font-semibold">{name ?? 'The control server'}</b>
-					<span className={cn('inline-flex items-center gap-1.5 text-ui font-medium', STATE_TEXT.ok)}>
-						<Dot tone="ok" />
-						Healthy
-					</span>
-				</span>
-				<span className="mt-0.5 block text-note text-ink-3">
-					Control server, Stackstead{running ? ` ${running}` : ''}
-				</span>
-			</span>
-			<ChevronRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
-		</Go>
-	)
+/** The size a row says under the name. */
+function sizeWords(s: Server) {
+	return s.cpuCount ? `${s.cpuCount} vCPU, ${mem(s.memTotalBytes)}` : 'Size not known yet'
 }
 
 /** The servers page. */
@@ -127,23 +45,62 @@ export function ServersPage() {
 	const ov = useQuery(overviewQuery(w.id, '1h'))
 	const updates = useQuery(updatesQuery)
 	const control = useQuery(controlInfoQuery)
+	const appsOn = (id: string) => ov.data?.servers.find((x) => x.id === id)?.apps
 	const add = canAdd && (
 		<Go href={`/${w.id}/new/server`} className={buttonVariants()}>
 			<PlusIcon aria-hidden="true" />
 			Add a server
 		</Go>
 	)
+	// What the servers set aside for parts that name a limit, of all the memory they have.
+	const setAside = list.reduce(
+		(n, s) => n + (appsOn(s.id) ?? []).reduce((m, a) => m + a.parts.reduce((k, p) => k + p.limitBytes, 0), 0),
+		0,
+	)
+	const memory = list.reduce((n, s) => n + s.memTotalBytes, 0)
+	const needYou = list.filter((s) => serverState(s).tone !== 'ok').length
+	const apps = ov.data ? ov.data.servers.reduce((n, x) => n + x.apps.length, 0) : undefined
+	const rows: Row[] = [
+		{
+			id: 'control',
+			control: {
+				name: control.data?.name ?? 'The control server',
+				running: updates.data?.running,
+				update: !!control.data?.newerReady,
+				updating: !!updates.data?.progress?.step,
+			},
+		},
+		...list.map((s) => ({ id: s.id, s })),
+	]
 	return (
-		<div className="mx-auto max-w-270 py-3">
-			<header className="flex flex-wrap items-end justify-between gap-4">
-				<div>
-					<h1 className="text-title font-semibold tracking-tight">Servers</h1>
-					<p className="mt-1.5 max-w-180 text-ink-2">
-						The control server runs Stackstead; your apps run on the others.
-					</p>
-				</div>
-				{list.length > 0 && add}
-			</header>
+		<div>
+			<ListHead
+				title="Servers"
+				lead="The control server runs Stackstead; your apps run on the others."
+				action={list.length > 0 && add}
+			/>
+			<PageSum
+				label="The servers in numbers"
+				className="mt-5.5"
+				items={[
+					{ label: 'Servers', value: list.length + 1 },
+					{ label: 'Apps', value: apps ?? '—' },
+					{
+						label: 'Memory set aside',
+						value: (
+							<>
+								{mem(setAside)}{' '}
+								<small className="text-smaller font-semibold text-ink-3">of {mem(memory)}</small>
+							</>
+						),
+					},
+					{
+						label: 'Needs you',
+						value: needYou,
+						tone: needYou > 0 ? 'text-warn-ink' : undefined,
+					},
+				]}
+			/>
 			<div className="mt-5">
 				<HelperUpdates />
 			</div>
@@ -170,12 +127,111 @@ export function ServersPage() {
 					{add && <div className="mt-4">{add}</div>}
 				</div>
 			)}
-			<div className="mt-3 divide-y divide-line">
-				<ControlLine ws={w.id} name={control.data?.name} running={updates.data?.running} />
-				{list.map((s) => (
-					<Line key={s.id} ws={w.id} s={s} apps={ov.data?.servers.find((x) => x.id === s.id)?.apps.length} />
-				))}
-			</div>
+			<LinedTable
+				label="Servers"
+				className="mt-5.5"
+				rows={rows}
+				rowKey={(r) => r.id}
+				empty=""
+				cols={[
+					{
+						id: 'server',
+						h: 'Server',
+						w: 'minmax(200px, 1.4fr)',
+						cell: ({ s, control: c }) => (
+							<Go
+								href={c ? `/${w.id}/control` : `/${w.id}/servers/${s?.name}`}
+								className="group flex min-w-0 items-center gap-2.5 text-ink"
+							>
+								{c ? (
+									<StacksteadTile className="size-5.5 rounded-chip" iconClassName="size-4.5" />
+								) : (
+									<IconSlot>
+										<ServerIcon />
+									</IconSlot>
+								)}
+								<span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+									<b className="font-semibold group-hover:text-brand">{c ? c.name : s?.name}</b>
+									<small className="block w-full text-xs leading-normal text-ink-3">
+										{c ? `Control, Stackstead${c.running ? ` ${c.running}` : ''}` : s && sizeWords(s)}
+										{s && (s as Server & Software).dockerBehind && (
+											<>
+												. <span className="text-warn-ink">Docker Engine is behind</span>
+											</>
+										)}
+										{s && s.status !== 'online' && `. ${s.statusSentence}`}
+									</small>
+								</span>
+							</Go>
+						),
+					},
+					{
+						id: 'state',
+						h: 'State',
+						w: 'minmax(170px, 1.2fr)',
+						cell: ({ s, control: c }) => {
+							if (c)
+								return (
+									<span>
+										<StateWord tone={c.updating ? 'run' : 'ok'}>
+											{c.updating ? 'Updating' : 'Healthy'}
+										</StateWord>
+										{c.update && !c.updating && (
+											<>
+												{' '}
+												<Tag className="bg-brand-soft text-brand">Update</Tag>
+											</>
+										)}
+									</span>
+								)
+							const st = serverState(s as Server)
+							return <StateWord tone={st.tone}>{st.word}</StateWord>
+						},
+					},
+					{
+						id: 'apps',
+						h: 'Apps',
+						w: '70px',
+						cell: ({ s, control: c }) =>
+							c ? (
+								<span className="text-ink-3">None</span>
+							) : (
+								<span className="tabular-nums">{s && appsOn(s.id) ? appsOn(s.id)?.length : '—'}</span>
+							),
+					},
+					...(['cpu', 'mem', 'disk'] as const).map((k) => ({
+						id: k,
+						h: k === 'cpu' ? 'CPU' : k === 'mem' ? 'Memory set aside' : 'Disk',
+						w: 'minmax(110px, 1fr)',
+						cell: ({ s }: Row) => {
+							const u = s ? usage(s) : null
+							if (!s || !u) return <span className="text-ink-3">No live data</span>
+							const label = k === 'cpu' ? 'cpu' : k === 'mem' ? 'memory' : 'disk'
+							return (
+								<BarCell
+									pct={u[k]}
+									label={`${s.name} ${label}`}
+									className={k === 'disk' && u.disk >= 80 ? 'text-warn-ink' : undefined}
+								>
+									{u[k]}%
+								</BarCell>
+							)
+						},
+					})),
+					{
+						id: 'open',
+						h: '',
+						hLabel: 'Open',
+						w: '40px',
+						cell: ({ s, control: c }) => (
+							<RowArrow
+								href={c ? `/${w.id}/control` : `/${w.id}/servers/${s?.name}`}
+								label={`Open ${c ? c.name : s?.name}`}
+							/>
+						),
+					},
+				]}
+			/>
 		</div>
 	)
 }

@@ -1,37 +1,38 @@
-// One server, v6 (redesign/v6/views/servers.js VIEWS.server, srvOverview): its
-// figures now (CPU, memory, disk, network), one chart you switch between CPU,
-// Memory, Disk (with its 90% alert line) and Network over a range, and what
-// runs here (the apps by the memory their parts use). Its head and tabs (head.tsx) are shared with Settings
+// One server, V7
+// (redesign/v7 views/servers7.js, #1039): problems as flat strips; four chart cards
+// (CPU, memory, disk with its 90% line, network) over a range; what runs here as a
+// lined-up table; what it is as one strip of facts. What fills the disk, the
+// Move to menu and the Terminal of the control server are left out, not built. Its head and tabs (head.tsx) are shared with Settings
 // (ServerSection.tsx). The range is in the address (?range=).
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { ChevronRightIcon } from 'lucide-react'
-import { useState } from 'react'
+import { PlusIcon, ScrollTextIcon } from 'lucide-react'
+import { alertsQuery } from '@/api/alerts'
+import { workspaceDeploymentsQuery } from '@/api/apps'
 import { ApiError } from '@/api/client'
 import { overviewQuery } from '@/api/overview'
 import type { MetricsRange, Server } from '@/api/types'
-import { AskButton } from '@/assistant/Dock'
-import type { Subject } from '@/assistant/useAssistant'
-import { Figures } from '@/components/figures'
+import { CHART_RANGES, ChartCard, ChartRow } from '@/components/chart-card'
+import { type Fact, FactsStrip } from '@/components/facts-strip'
+import { LineChart } from '@/components/line-chart'
+import { LinedTable } from '@/components/lined-table'
 import { Go } from '@/components/link'
 import { Meter } from '@/components/meter'
-import { MetricChart } from '@/components/metric-chart'
-import { RANGES } from '@/components/ranges'
 import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
-import { Tag } from '@/components/tag'
 import { buttonVariants } from '@/components/ui/button'
-import { ago, chartTime, gb, pct, rate } from '@/lib/format'
+import { ago, gb } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
 import { useAppKey } from '@/routes/apps/PartChoice'
+import { partTrouble } from '@/routes/apps/trouble'
 import { ServerHead } from '@/routes/servers/head'
 import { HelperLinkProblem } from '@/routes/servers/helperlink'
 import { type Software, usage } from '@/routes/servers/parts'
 import { metricsQuery, serverQuery } from '@/routes/servers/queries'
 import { ReachProblem } from '@/routes/servers/reach'
 import type { ServerBuilds } from '@/routes/servers/ServerSettings'
-import { useCurrentWorkspace } from '@/workspace'
+import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong')
 
@@ -44,7 +45,8 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const s = server.data as (Server & Software & { builds?: ServerBuilds }) | undefined
 	const m = useQuery({ ...metricsQuery(w.id, id, range), enabled: !!s && s.status !== 'waiting' })
 	const ov = useQuery(overviewQuery(w.id, '1h'))
-	const [metric, setMetric] = useState<'cpu' | 'memory' | 'disk' | 'network'>('cpu')
+	const alerts = useQuery(alertsQuery(w.id))
+	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
 
 	if (server.isPending) return <p className="py-6 text-ink-2">Looking at the server…</p>
 	if (server.isError || !s) {
@@ -70,224 +72,208 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const appsBytes = apps.reduce((t, a) => t + a.parts.reduce((v, p) => v + p.memBytes, 0), 0)
 	const used = s.latest?.memUsedBytes ?? 0
 	const d = m.data
-	const labels = d ? d.times.map((t) => chartTime(t, range === '7d' || range === '30d')) : []
-	const asPct = (vals: (number | null)[] | undefined, total: number) =>
-		(vals ?? []).map((v) => (v == null ? null : pct(v, total)))
-	const toMbps = (vals: (number | null)[] | undefined) =>
-		(vals ?? []).map((v) => (v == null ? null : +((v * 8) / 1e6).toFixed(2)))
-	// Ask the assistant about a chart: the server, the metric and the time shown.
-	const explain = (metric: string): Subject | undefined =>
-		d?.times.length
-			? {
-					label: s.name,
-					context: {
-						kind: 'explain',
-						serverId: s.id,
-						metric,
-						from: d.times[0],
-						to: d.times[d.times.length - 1],
-					},
-				}
-			: undefined
-	// The chart's Explain, at the left of its switches (v6 has no title over the chart).
-	const chartHead = (title: string, metric?: string) => {
-		const subject = metric ? explain(metric) : undefined
-		return subject ? (
-			<AskButton
-				label="Explain"
-				question={`Explain the ${title.toLowerCase()} chart: what happened in this time, and why?`}
-				subject={subject}
-			/>
-		) : (
-			<span />
-		)
-	}
 	const online = s.status === 'online'
-	const free = Math.max(0, s.memTotalBytes - used)
+	// Memory still free to set aside: what is left once every part's limit (its use when it has
+	// none) and the system's share are taken, as the drawing's paragraph under the table says.
+	const setAside = apps.reduce((t, a) => t + a.parts.reduce((v, p) => v + (p.limitBytes || p.memBytes), 0), 0)
+	const system = Math.max(0, used - appsBytes)
+	const free = Math.max(0, s.memTotalBytes - setAside - system)
+	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
 	const last = (vals: (number | null)[] | undefined) => [...(vals ?? [])].reverse().find((x) => x != null)
 	const mbps = (rx: (number | null)[] | undefined, tx: (number | null)[] | undefined) => {
 		const a = last(rx)
 		const b = last(tx)
-		return a == null && b == null ? '—' : ((((a ?? 0) + (b ?? 0)) * 8) / 1e6).toFixed(1)
+		return a == null && b == null ? '—' : (((a ?? 0) + (b ?? 0)) / 1e6).toFixed(1)
 	}
-	const lastNet = (vals: (number | null)[] | undefined) => {
-		const v = [...(vals ?? [])].reverse().find((x) => x != null)
-		return v == null ? '—' : rate(v)
-	}
+	const diskBad = !!u && u.disk >= 80
+	const series = (v: (number | null)[] | undefined) => (v ?? []).map((x) => x)
+	const netLine = (d?.netRxBps ?? []).map((x, i) => {
+		const t = d?.netTxBps?.[i]
+		return x == null && t == null ? null : ((x ?? 0) + (t ?? 0)) / 1e6
+	})
+	const needs = (a: (typeof apps)[number]) => a.parts.filter((p) => trouble.has(p.serviceId)).length
+	const listed = [...apps]
+		.map((a) => ({
+			a,
+			bytes: a.parts.reduce((t, p) => t + p.memBytes, 0),
+			limit: a.parts.reduce((t, p) => t + p.limitBytes, 0),
+		}))
+		.sort((x, y) => y.bytes - x.bytes)
+	const facts: Fact[] = [
+		{
+			id: 'machine',
+			label: 'Machine',
+			value: `${s.cpuCount} vCPU, ${gb(s.memTotalBytes)}`,
+			note: `${gb(s.diskTotalBytes)} disk${s.arch ? `, ${s.arch}` : ''}`,
+		},
+		...(s.os ? [{ id: 'system', label: 'System', value: `${s.os} ${s.osVersion}, ${s.arch}` }] : []),
+		// Only what its helper found: SSH sign-in is not reported, so only the firewall is said.
+		...(s.firewall?.kind
+			? [
+					{
+						id: 'security',
+						label: 'Security',
+						value: s.firewall.closed ? `Firewall on, ${s.firewall.kind}, 80 and 443 closed` : 'Firewall on',
+						note: (
+							<Go href={`/${w.id}/servers/${s.name}/settings?sec=security`} className="text-brand">
+								Change
+							</Go>
+						),
+					},
+				]
+			: []),
+		...(s.builds
+			? [
+					{
+						id: 'builds',
+						label: 'Builds',
+						value: `Run here, ${gb(s.builds.limits.memoryBytes)} each`,
+						note: (
+							<>
+								At most {s.builds.limits.slots} at a time ·{' '}
+								<Go href={`/${w.id}/servers/${s.name}/settings?sec=builds`} className="text-brand">
+									Change
+								</Go>
+							</>
+						),
+					},
+				]
+			: []),
+		{
+			id: 'backups',
+			label: 'Backups',
+			value: 'The server itself needs none',
+			note: 'Its apps’ databases and folders are backed up with their apps',
+		},
+	]
 
 	return (
-		<div className="mx-auto max-w-270 py-3">
+		<div>
 			<ServerHead
 				s={s}
 				tab="overview"
 				onInstall={() => navigate({ href: `/${w.id}/new/server?name=${encodeURIComponent(s.name)}` })}
 			/>
-			<HelperLinkProblem s={s} />
-			<ReachProblem s={s} />
+			<div className="@container mt-8.5 grid gap-8.5">
+				<HelperLinkProblem s={s} />
+				<ReachProblem s={s} />
 
-			<div className="flex flex-col gap-x-14 xl:flex-row">
-				<div className="min-w-0 xl:flex-1">
-					<section aria-label="Figures" className="mt-7">
-						<Figures
-							items={[
-								{
-									label: `CPU, of ${s.cpuCount || '?'} cores`,
-									value: u ? String(u.cpu) : '—',
-									unit: u ? '%' : undefined,
-									note: u ? `${((u.cpu * s.cpuCount) / 100).toFixed(1)} cores busy` : none,
-									hint: 'How busy the processors are, averaged across all cores. Short spikes are normal; it matters when it stays above 80% for an hour.',
-									live: !!u,
-								},
-								{
-									label: 'Memory in use',
-									hint: 'What runs here uses right now, the system included. Cache the system can free is not counted.',
-									value: u ? String(u.mem) : '—',
-									unit: u ? '%' : undefined,
-									note: u ? `${gb(used)} of ${gb(s.memTotalBytes)}, ${gb(free)} free` : none,
-								},
-								{
-									label: 'Disk',
-									hint: 'Volumes and databases, images, build cache and logs. When it will be full is at its pace over the last 7 days. You get an alert when that is within 14 days, and at once within 3 days or past 95%. A full disk stops deploys and can crash databases; old images and build cache are the usual cause.',
-									value: u ? String(u.disk) : '—',
-									unit: u ? '%' : undefined,
-									note: u
-										? `${gb(s.latest?.diskUsedBytes ?? 0)} of ${gb(s.diskTotalBytes)}${fullIn(d?.fullInDays)}`
+				{s.status !== 'waiting' && (
+					<section aria-label="How it is doing" className="min-w-0">
+						<div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
+							<h2 className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">
+								How it is doing
+							</h2>
+							<Seg
+								label="Range"
+								small
+								value={range}
+								options={CHART_RANGES}
+								onChange={(r) =>
+									navigate({
+										to: '/$ws/servers/$id',
+										params: { ws: w.id, id: s.name },
+										search: { range: r === '24h' ? undefined : r },
+									})
+								}
+							/>
+						</div>
+						{s.status === 'offline' && (
+							<p className="mb-3 text-note text-ink-3">
+								The lines stop when the helper last reported ({ago(s.lastSeenAt)}). Nothing is drawn while it
+								is offline.
+							</p>
+						)}
+						{m.isError && <p className="text-ink-2">The charts could not be read. {m.error.message}</p>}
+						<ChartRow>
+							<ChartCard
+								label="CPU"
+								value={u ? `${u.cpu}%` : '—'}
+								unit={u ? `of ${s.cpuCount} ${s.cpuCount === 1 ? 'CPU' : 'CPUs'}` : undefined}
+								compare={{ text: u ? steady(d?.cpuPct) : none }}
+								chart={
+									d && (
+										<LineChart
+											name={d.peak?.cpuPct ? `${s.name} CPU: average and peak` : `${s.name} CPU`}
+											values={series(d.cpuPct)}
+											peak={d.peak?.cpuPct}
+											height={64}
+											tone="quiet"
+											max={100}
+										/>
+									)
+								}
+							/>
+							<ChartCard
+								label="Memory in use"
+								value={u ? gb(used) : '—'}
+								unit={u ? `of ${gb(s.memTotalBytes)}` : undefined}
+								compare={{ text: u ? `${gb(free)} free to set aside` : none }}
+								chart={
+									d && (
+										<LineChart
+											name={d.peak?.memUsedBytes ? `${s.name} memory: average and peak` : `${s.name} memory`}
+											values={series(d.memUsedBytes)}
+											peak={d.peak?.memUsedBytes}
+											height={64}
+											tone="quiet"
+											max={s.memTotalBytes * 1.05}
+											limit={s.memTotalBytes}
+										/>
+									)
+								}
+							/>
+							<ChartCard
+								label="Disk"
+								value={u ? String(u.disk) : '—'}
+								unit={u ? `% of ${gb(s.diskTotalBytes)}` : undefined}
+								bad={diskBad}
+								compare={{
+									text: u
+										? fullIn(d?.fullInDays)
+												.replace(/^, /, '')
+												.replace(/^./, (c) => c.toUpperCase()) || `${gb(s.latest?.diskUsedBytes ?? 0)} used`
 										: none,
-								},
-								{
-									label: 'Network',
-									hint: 'What the server sends and receives, in megabits per second, as of the last sample.',
-									value: u ? mbps(d?.netRxBps, d?.netTxBps) : '—',
-									unit: u ? 'Mb/s' : undefined,
-									note: u ? `In ${lastNet(d?.netRxBps)}, out ${lastNet(d?.netTxBps)}` : none,
-								},
-							]}
-						/>
+								}}
+								chart={
+									d && (
+										<LineChart
+											name={`${s.name} disk`}
+											values={series(d.diskUsedBytes)}
+											height={64}
+											tone={diskBad ? 'bad' : 'quiet'}
+											max={s.diskTotalBytes}
+											limit={s.diskTotalBytes * 0.9}
+										/>
+									)
+								}
+							/>
+							<ChartCard
+								label="Network"
+								value={u ? mbps(d?.netRxBps, d?.netTxBps) : '—'}
+								unit={u ? 'MB/s' : undefined}
+								compare={{ text: u ? 'In and out' : none }}
+								chart={
+									d && <LineChart name={`${s.name} network`} values={netLine} height={64} tone="quiet" />
+								}
+							/>
+						</ChartRow>
 					</section>
+				)}
 
-					{/* v6 srvOverview: the chart sits under the figures with no heading; its switch at the right. */}
-					{s.status !== 'waiting' && (
-						<section aria-label="Over time" className="mt-6">
-							<div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-								{chartHead(
-									{ cpu: 'CPU', memory: 'Memory', disk: 'Disk', network: 'Network' }[metric],
-									metric,
-								)}
-								<span className="ml-auto flex flex-wrap gap-2">
-									<Seg
-										label="Range"
-										small
-										value={range}
-										options={RANGES}
-										onChange={(r) =>
-											navigate({
-												to: '/$ws/servers/$id',
-												params: { ws: w.id, id: s.name },
-												search: { range: r === '24h' ? undefined : r },
-											})
-										}
-									/>
-									<Seg
-										label="Chart"
-										small
-										value={metric}
-										options={[
-											['cpu', 'CPU'],
-											['memory', 'Memory'],
-											['disk', 'Disk'],
-											['network', 'Network'],
-										]}
-										onChange={setMetric}
-									/>
-								</span>
-							</div>
-							{s.status === 'offline' && (
-								<p className="mb-3 text-note text-ink-3">
-									The lines stop when the helper last reported ({ago(s.lastSeenAt)}). Nothing is drawn while
-									it is offline.
-								</p>
-							)}
-							{m.isError && <p className="text-ink-2">The charts could not be read. {m.error.message}</p>}
-							{d && (
-								<div>
-									{metric === 'cpu' && (
-										<MetricChart
-											labels={labels}
-											height={110}
-											bare
-											unit="%"
-											max={100}
-											label={d.peak?.cpuPct ? `${s.name} CPU: average and peak` : `${s.name} CPU`}
-											area={!d.peak?.cpuPct}
-											series={[
-												{ key: 'cpu', name: 'Average', values: d.cpuPct },
-												...(d.peak?.cpuPct
-													? [{ key: 'cpuPeak', name: 'Peak', values: d.peak.cpuPct, color: 'var(--chart-3)' }]
-													: []),
-											]}
-										/>
-									)}
-									{metric === 'memory' && (
-										<MetricChart
-											labels={labels}
-											height={110}
-											bare
-											unit="%"
-											max={100}
-											label={d.peak?.memUsedBytes ? `${s.name} memory: average and peak` : `${s.name} memory`}
-											area={!d.peak?.memUsedBytes}
-											series={[
-												{ key: 'mem', name: 'Used', values: asPct(d.memUsedBytes, s.memTotalBytes) },
-												...(d.peak?.memUsedBytes
-													? [
-															{
-																key: 'memPeak',
-																name: 'Peak',
-																values: asPct(d.peak.memUsedBytes, s.memTotalBytes),
-																color: 'var(--chart-3)',
-															},
-														]
-													: []),
-											]}
-										/>
-									)}
-									{metric === 'disk' && (
-										<MetricChart
-											labels={labels}
-											height={110}
-											bare
-											unit="%"
-											max={100}
-											label={`${s.name} disk`}
-											threshold={{ value: 90, label: 'Alert at 90%' }}
-											series={[
-												{ key: 'disk', name: 'Used', values: asPct(d.diskUsedBytes, s.diskTotalBytes) },
-											]}
-										/>
-									)}
-									{metric === 'network' && (
-										<MetricChart
-											labels={labels}
-											height={110}
-											bare
-											unit=" Mb/s"
-											label={`${s.name} network`}
-											series={[
-												{ key: 'in', name: 'In', values: toMbps(d.netRxBps) },
-												{ key: 'out', name: 'Out', values: toMbps(d.netTxBps) },
-											]}
-										/>
-									)}
-								</div>
-							)}
-						</section>
-					)}
-
+				<div className="grid grid-cols-1 gap-x-12 gap-y-9">
 					<Section
 						title="What runs here"
 						count={ov.isSuccess ? apps.length : undefined}
 						hint="Each app you may see, with the memory its parts use now; the bar sizes a part by its memory limit when it has one. Stackstead keeps its helper and web proxy up to date; Docker Engine updates with the server's packages."
-						className="mt-10"
+						action={
+							atLeast(w.role, 'admin') && (
+								<Go href={`/${w.id}/new/app`} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+									<PlusIcon aria-hidden="true" />
+									Add an app here
+								</Go>
+							)
+						}
 					>
 						{ov.isPending && <p className="text-ink-2">Looking at what runs here…</p>}
 						{ov.isError && (
@@ -295,51 +281,89 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 								The apps on {s.name} could not be read. {ov.error.message}
 							</p>
 						)}
-						{/* v6 srvOverview: a line per app, biggest first, with what it uses of what it may use and its share of the server. */}
-						<ul className="divide-y divide-line">
-							{[...apps]
-								.map((a) => ({
-									a,
-									bytes: a.parts.reduce((t, p) => t + p.memBytes, 0),
-									limit: a.parts.reduce((t, p) => t + p.limitBytes, 0),
-								}))
-								.sort((x, y) => y.bytes - x.bytes)
-								.map(({ a, bytes, limit }) => {
-									const share = s.memTotalBytes > 0 ? Math.round((bytes / s.memTotalBytes) * 100) : 0
-									return (
-										<li key={a.projectId}>
+						{ov.isSuccess && (
+							<LinedTable
+								label={`What runs on ${s.name}`}
+								rows={listed}
+								rowKey={(r) => r.a.projectId}
+								empty="Nothing runs here yet."
+								cols={[
+									{
+										id: 'app',
+										h: 'App',
+										w: 'minmax(160px, 1.3fr)',
+										cell: ({ a }) => (
 											<Go
 												href={`/${w.id}/apps/${appKey(a.projectId)}`}
-												className="-mx-3 flex min-h-13 items-center gap-3.5 rounded-xl px-3 py-2.5 transition-colors hover:bg-fill"
+												className="group flex min-w-0 items-center gap-2.5 text-ink"
 											>
-												<AppTile name={a.name} small />
-												<span className="min-w-0 flex-1">
-													<b className="font-semibold">{a.name}</b>{' '}
-													<span className="text-note text-ink-3">
-														{a.parts.length} {a.parts.length === 1 ? 'part' : 'parts'}
+												<AppTile name={a.name} row />
+												<b className="font-semibold group-hover:text-brand">{a.name}</b>
+												{needs(a) > 0 && (
+													<span
+														className="ml-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-err px-1.25 text-tag font-semibold text-brand-ink tabular-nums"
+														title={`${needs(a)} needs you`}
+													>
+														{needs(a)}
 													</span>
-												</span>
-												<span className="hidden text-note text-ink-3 tabular-nums sm:inline">
+												)}
+											</Go>
+										),
+									},
+									{
+										id: 'parts',
+										h: 'Parts',
+										w: '90px',
+										cell: ({ a }) => `${a.parts.length} ${a.parts.length === 1 ? 'part' : 'parts'}`,
+									},
+									{
+										id: 'memory',
+										h: 'Memory, used of set aside',
+										w: 'minmax(160px, 1.4fr)',
+										cell: ({ a, bytes, limit }) => (
+											<span className="grid min-w-0 gap-1">
+												<span className="tabular-nums">
 													{bytes ? gb(bytes) : '—'}
 													{limit > 0 && ` of ${gb(limit)}`}
 												</span>
 												<Meter
-													pct={share}
-													label={`${a.name}'s share of ${s.name}'s memory`}
-													className="hidden w-30 sm:block"
+													pct={limit > 0 ? Math.round((bytes / limit) * 100) : 0}
+													label={`${a.name}'s memory against what is set aside`}
 												/>
-												<span className="w-9 text-right text-note tabular-nums">{share}%</span>
-												<ChevronRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
+											</span>
+										),
+									},
+									{
+										id: 'share',
+										h: 'Share',
+										w: '70px',
+										cell: ({ bytes }) => (
+											<span className="tabular-nums">
+												{s.memTotalBytes > 0 ? Math.round((bytes / s.memTotalBytes) * 100) : 0}%
+											</span>
+										),
+									},
+									{
+										id: 'logs',
+										h: '',
+										hLabel: 'Logs',
+										w: '84px',
+										className: 'flex justify-end',
+										cell: ({ a }) => (
+											<Go
+												href={`/${w.id}/apps/${appKey(a.projectId)}/logs`}
+												aria-label={`${a.name}'s logs`}
+												className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+											>
+												<ScrollTextIcon className="size-4" aria-hidden="true" />
 											</Go>
-										</li>
-									)
-								})}
-							{ov.isSuccess && apps.length === 0 && (
-								<li className="py-2.5 text-ink-2">No app runs here yet.</li>
-							)}
-						</ul>
+										),
+									},
+								]}
+							/>
+						)}
 						{online && apps.length > 0 && s.memTotalBytes > 0 && (
-							<p className="mt-3 text-note text-ink-3">
+							<p className="mt-2.5 text-note text-ink-3">
 								{gb(
 									apps.reduce((t, a) => t + a.parts.reduce((v, p) => v + (p.limitBytes || p.memBytes), 0), 0),
 								)}{' '}
@@ -349,7 +373,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 						)}
 
 						{s.dockerBehind && (
-							<div className="mt-3 rounded-xl bg-warn-soft px-4 py-3 text-ui">
+							<div className="mt-3 rounded-note bg-warn-soft px-4 py-3 text-ui">
 								<p className="font-medium text-warn-ink">
 									Docker Engine is behind: {s.dockerCurrent} is current
 								</p>
@@ -363,48 +387,12 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 							</div>
 						)}
 					</Section>
-
-					<Section title="What fills the disk" className="mt-10">
-						<p className="flex flex-wrap items-center gap-2 text-ink-3 opacity-70">
-							Apps’ data, images kept for rolling back, logs, old images nothing uses and the system, each
-							with its size, and a Clean up that never touches data. <Tag>Coming soon</Tag>
-						</p>
-					</Section>
 				</div>
-				<aside className="mt-10 space-y-5 xl:mt-7 xl:w-75 xl:shrink-0" aria-label="About this server">
-					{[
-						s.os && ['System', `${s.os} ${s.osVersion}, ${s.arch}`, undefined, undefined],
-						['Security', 'Firewall and SSH sign-in', undefined, 'security'],
-						s.builds && [
-							'Builds',
-							`Run here, ${gb(s.builds.limits.memoryBytes)} each`,
-							`At most ${s.builds.limits.slots} at a time`,
-							'builds',
-						],
-						[
-							'Backups',
-							'The server itself needs none',
-							"Its apps' databases and folders are backed up with their apps",
-							undefined,
-						],
-					]
-						.filter((x): x is string[] => !!x)
-						.map(([label, val, note, sec]) => (
-							<div key={label} className="border-line border-b pb-4 last:border-b-0">
-								<p className="text-note text-ink-3">{label}</p>
-								<p className="mt-0.5 font-medium">{val}</p>
-								{note && <p className="mt-0.5 text-note text-ink-3">{note}</p>}
-								{sec && (
-									<Go
-										href={`/${w.id}/servers/${s.name}/settings?sec=${sec}`}
-										className="mt-1 inline-block text-note text-brand"
-									>
-										Change
-									</Go>
-								)}
-							</div>
-						))}
-				</aside>
+
+				<section>
+					<h2 className="mb-3 flex items-center gap-1.75 text-h2 font-semibold tracking-h2">What it is</h2>
+					<FactsStrip label={`What ${s.name} is`} items={facts} />
+				</section>
 			</div>
 		</div>
 	)
@@ -417,4 +405,14 @@ function fullIn(days: number | null | undefined): string {
 	if (days < 1) return ', full in less than a day'
 	const n = Math.round(days)
 	return `, full in about ${n} ${n === 1 ? 'day' : 'days'}`
+}
+
+/** The CPU line's word: Steady, Rising or Falling, from the last quarter of the period against the rest. */
+function steady(vals: (number | null)[] | undefined): string {
+	const known = (vals ?? []).filter((v): v is number => v != null)
+	if (known.length < 8) return 'Steady'
+	const cut = Math.floor(known.length * 0.75)
+	const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
+	const d = mean(known.slice(cut)) - mean(known.slice(0, cut))
+	return d > 10 ? 'Rising' : d < -10 ? 'Falling' : 'Steady'
 }

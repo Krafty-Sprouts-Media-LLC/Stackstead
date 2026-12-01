@@ -144,3 +144,15 @@ export function ChartCard({
 		</figure>
 	)
 }
+
+/**
+ * The row the cards sit in (redesign/v7 .v7c-charts): four across, two when its own
+ * width is under 881px, one under 561px. It measures the row's own container, not the screen.
+ */
+export function ChartRow({ children }: { children: ReactNode }) {
+	return (
+		<div className="@container">
+			<div className="grid grid-cols-1 gap-3.5 @cards-2:grid-cols-2 @cards-4:grid-cols-4">{children}</div>
+		</div>
+	)
+}

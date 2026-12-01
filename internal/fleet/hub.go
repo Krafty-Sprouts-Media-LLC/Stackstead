@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
@@ -39,6 +40,7 @@ type conn struct {
 	host   string          // the name the helper connected to (TLS server name)
 	live   *proto.Liveness // tells a busy connection from a dead one (#1136)
 	since  time.Time       // when it became the server's connection
+	rtt    atomic.Int64    // nanoseconds the last answered ping took; 0 until one has been
 }
 
 func (c *conn) send(ctx context.Context, typ string, body any) error {
@@ -90,6 +92,9 @@ type relay struct {
 	q    *proto.Queue
 	done chan struct{}
 	once sync.Once
+	// whole is set when the copy's end is on its way to the receiver: the
+	// sender sent everything, so it is never told the copy was stopped.
+	whole atomic.Bool
 }
 
 // end stops the relay once; it reports whether this call stopped it.
@@ -181,8 +186,8 @@ func (h *Hub) Relay(from uuid.UUID, fromStream uint32, to uuid.UUID, toStream ui
 		h.mu.Unlock()
 		// Stopped early (the receiver answered first): the sender may be
 		// waiting for credit, so it is told to stop. After a whole copy
-		// the word arrives for a stream already over, and changes nothing.
-		if r.end() && r.q != nil {
+		// nothing is said: it was not stopped (#1173).
+		if r.end() && r.q != nil && !r.whole.Load() {
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
@@ -204,6 +209,9 @@ func (h *Hub) forward(r *relay) {
 		case <-r.done:
 			return // stopped or broken: the receiver no longer takes it
 		default:
+		}
+		if len(p) == 0 {
+			r.whole.Store(true)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		err = h.SendFrame(ctx, r.to.server, r.to.stream, p)
@@ -294,6 +302,19 @@ func (h *Hub) Hello(id uuid.UUID) (proto.Hello, bool) {
 		return proto.Hello{}, false
 	}
 	return c.hello, true
+}
+
+// AnswersIn is how long the server's helper took to answer the last ping, and
+// whether there is a connection that has answered one.
+func (h *Hub) AnswersIn(id uuid.UUID) (time.Duration, bool) {
+	h.mu.Lock()
+	c := h.conns[id]
+	h.mu.Unlock()
+	if c == nil {
+		return 0, false
+	}
+	n := c.rtt.Load()
+	return time.Duration(n), n > 0
 }
 
 // ConnectedSince tells when the server's current helper connection
@@ -658,8 +679,12 @@ func (h *Hub) keepAlive(ctx context.Context, c *conn) {
 		// side while its read loop is busy (#1136). Older helpers ignore it.
 		c.sayAlive(ctx)
 		pctx, cancel := context.WithTimeout(ctx, h.d.PingTimeout)
+		began := time.Now()
 		err := c.ws.Ping(pctx)
 		cancel()
+		if err == nil {
+			c.rtt.Store(max(1, int64(time.Since(began))))
+		}
 		if err != nil {
 			// Busy, or still sending: not dead. A half-open connection is
 			// quiet while this side waits to read.

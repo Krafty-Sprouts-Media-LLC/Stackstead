@@ -30,7 +30,12 @@ if (!screen) {
 	process.exit(2)
 }
 const LIVE = flag('live', 'http://localhost:5173')
-const V6 = flag('v6', 'http://localhost:5320/v6/index.html')
+const V6 = flag('v6', `http://localhost:5320/${args.includes('--v7') ? 'v7' : 'v6'}/index.html`)
+// V7 (#1039): the drawing is redesign/v7, at the widths the owner reviews at, and
+// --strict fails on any measured difference not listed in the screen's `allow`.
+const V7 = args.includes('--v7')
+const STRICT = args.includes('--strict')
+const WIDTHS = (flag('widths', V7 ? '1536,1920' : '1440,390') ?? '').split(',').map(Number)
 const OUT = resolve(import.meta.dirname, '../../redesign/shots/compare')
 mkdirSync(OUT, { recursive: true })
 
@@ -73,6 +78,20 @@ const PROPS = [
 	'borderRadius',
 	'width',
 	'height',
+	// What V7 is held to as well: every side, the type, the edges and the layout.
+	'paddingRight',
+	'paddingBottom',
+	'marginTop',
+	'marginBottom',
+	'fontFamily',
+	'borderTopWidth',
+	'borderTopColor',
+	'boxShadow',
+	'display',
+	'rowGap',
+	'columnGap',
+	'gridTemplateColumns',
+	'opacity',
 ]
 
 async function measure(page, sel) {
@@ -85,7 +104,28 @@ async function measure(page, sel) {
 			const out = {}
 			for (const p of props)
 				out[p] =
-					p === 'width' ? `${Math.round(r.width)}px` : p === 'height' ? `${Math.round(r.height)}px` : cs[p]
+					p === 'boxShadow'
+						? // Tailwind writes its empty layers too; only the drawn ones count.
+							cs[p]
+								.split(/,(?![^(]*\))/)
+								.map((x) => x.trim())
+								.filter((x) => !/^rgba\(0, 0, 0, 0\)/.test(x))
+								.join(', ') || 'none'
+						: p === 'fontFamily'
+							? // Geist is Geist: the package names its variable file "Geist Variable".
+								cs[p]
+									.split(',')[0]
+									.replace(/ Variable|"/g, '')
+									.trim()
+							: p === 'borderTopColor'
+								? cs.borderTopWidth === '0px'
+									? '-'
+									: cs[p]
+								: p === 'width'
+									? `${Math.round(r.width)}px`
+									: p === 'height'
+										? `${Math.round(r.height)}px`
+										: cs[p]
 			out.text = (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40)
 			return out
 		},
@@ -96,7 +136,7 @@ async function measure(page, sel) {
 const browser = await chromium.launch({ executablePath: chrome() })
 const unknown = new Set()
 const rows = []
-for (const width of [1440, 390]) {
+for (const width of WIDTHS) {
 	const height = width > 500 ? 1000 : 844
 	// The live dashboard, its API answered by the fixtures.
 	const live = await browser.newPage({ viewport: { width, height }, colorScheme: 'light' })
@@ -139,13 +179,16 @@ for (const width of [1440, 390]) {
 	await unfold(v6)
 	await v6.screenshot({ path: join(OUT, `${name}-v6-${width}.png`), fullPage: true })
 
-	for (const [label, liveSel, v6Sel] of screen.pairs ?? []) {
+	for (const [label, liveSel, v6Sel, opts] of screen.pairs ?? []) {
+		const allowed = (p) =>
+			screen.allow?.includes(`${label}.${p}`) || screen.allow?.includes(`${width}:${label}.${p}`)
 		const a = await measure(live, liveSel)
 		const b = await measure(v6, v6Sel)
-		for (const p of [...PROPS, 'text']) {
+		// The words are compared only where the pair says so: the drawing's sample data differs.
+		for (const p of opts?.text ? [...PROPS, 'text'] : PROPS) {
 			const x = a?.[p] ?? '(missing)'
 			const y = b?.[p] ?? '(missing)'
-			if (x !== y) rows.push({ width, element: label, property: p, live: x, drawing: y })
+			if (x !== y && !allowed(p)) rows.push({ width, element: label, property: p, live: x, drawing: y })
 		}
 	}
 	await live.close()
@@ -153,13 +196,14 @@ for (const width of [1440, 390]) {
 }
 await browser.close()
 
-console.log(`Pictures: ${OUT}\\${name}-{live,v6}-{1440,390}.png`)
+console.log(`Pictures: ${OUT}/${name}-{live,v6}-{${WIDTHS.join(',')}}.png`)
 if (unknown.size) console.log(`\nNot in the fixtures (answered 404):\n  ${[...unknown].sort().join('\n  ')}`)
 if (rows.length) {
 	console.log(`\nDifferences (${rows.length}):`)
 	for (const r of rows)
 		console.log(`  ${r.width}px  ${r.element}  ${r.property}: live ${r.live}  |  drawing ${r.drawing}`)
 } else if (screen.pairs?.length) console.log('\nNo measured differences.')
+if (STRICT && rows.length) process.exit(1)
 
 /** Lets a page that scrolls inside a box (both dashboards do) grow to its full height, for a full-page picture. */
 async function unfold(page) {

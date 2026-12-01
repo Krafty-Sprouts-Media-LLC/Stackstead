@@ -7,6 +7,8 @@ import { cn } from '@/lib/utils'
 export interface SumItem {
 	label: string
 	value: ReactNode
+	/** The figure's colour (redesign/v7 .bad-t, .warn-t, .ok-t, .brand-t), as a class such as `text-err-ink`. */
+	tone?: string
 }
 
 /** The line; `label` names it for screen readers. */
@@ -35,7 +37,10 @@ export function PageSum({
 					</dt>
 					<dd
 						data-v7={v7 && `${v7}-dd`}
-						className="m-0 mt-0.5 text-lg leading-normal font-semibold tracking-h2 tabular-nums"
+						className={cn(
+							'm-0 mt-0.5 text-lg leading-normal font-semibold tracking-h2 tabular-nums',
+							it.tone,
+						)}
 					>
 						{it.value}
 					</dd>

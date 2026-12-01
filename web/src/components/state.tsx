@@ -13,6 +13,15 @@ export const STATE_INK: Record<DotTone, string> = {
 	off: 'text-ink-3',
 }
 
+/** The state word's own colours (redesign/v7 .state): the state's colour itself, not its text ink. */
+const STATE_COLOUR: Record<DotTone, string> = {
+	ok: 'text-ok',
+	warn: 'text-warn',
+	err: 'text-err',
+	run: 'text-brand',
+	off: 'text-ink-3',
+}
+
 /** A dot and a word. */
 export function StateWord({
 	tone,
@@ -26,8 +35,8 @@ export function StateWord({
 	return (
 		<span
 			className={cn(
-				'inline-flex items-center gap-1.5 font-medium whitespace-nowrap',
-				STATE_INK[tone],
+				'inline-flex items-center gap-1.5 text-more font-medium whitespace-nowrap',
+				STATE_COLOUR[tone],
 				className,
 			)}
 		>

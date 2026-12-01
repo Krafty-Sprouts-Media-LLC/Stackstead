@@ -147,7 +147,7 @@ function stripCommentsForColours(src: string): string {
 /** Utilities that share a colour's prefix but are not colours: sizes, widths, styles, places. */
 const NOT_COLOUR: Record<string, RegExp> = {
 	bg: /^(clip-|origin-|blend-|repeat|no-repeat|fixed|local|scroll|cover|contain|center|top|bottom|left|right|linear|radial|conic|gradient|none$)/,
-	text: /^(title|title-s|head|h2|ui|note|more|tag|figure|xs|sm|base|lg|xl|\d*xl|left|right|center|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip)$/,
+	text: /^(title|title-s|say|head|h2|ui|note|more|tag|figure|smaller|chip|avatar|xs|sm|base|lg|xl|\d*xl|left|right|center|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip)$/,
 	border: /^(x|y|t|b|l|r|s|e|\d|solid|dashed|dotted|double|hidden|none|collapse|separate|spacing)/,
 	ring: /^(\d|inset|offset)/,
 	stroke: /^\d/,

@@ -44,8 +44,11 @@ type Domain struct {
 	MaxBodyBytes int64            `json:"maxBodyBytes,omitempty"`
 	Cert         *proto.CertState `json:"cert,omitempty"`
 	// Role is main, redirect or serves (#1089, #1161).
-	Role     string `json:"role"`
-	authHash string
+	Role string `json:"role"`
+	// NoPassword is the switch "No password on this address" (#1181): this
+	// address shows the app without the app's password, on purpose.
+	NoPassword bool `json:"noPassword"`
+	authHash   string
 }
 
 // An address's role: the app's main address, one that sends visitors to the
@@ -66,14 +69,14 @@ func validRole(role string) bool {
 // OfService lists a service's own domains, oldest first.
 func OfService(ctx context.Context, q db.Querier, serviceID uuid.UUID) ([]Domain, error) {
 	rows, err := q.Query(ctx, `select id, service_id, host, force_https, www_redirect, coalesce(basic_auth_user, ''), coalesce(basic_auth_hash, ''),
-		coalesce(path_prefix, ''), max_body_bytes, cert, role from domains where service_id = $1 order by created_at, id`, serviceID)
+		coalesce(path_prefix, ''), max_body_bytes, cert, role, no_password from domains where service_id = $1 order by created_at, id`, serviceID)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Domain, error) {
 		var d Domain
 		var cert []byte
-		err := r.Scan(&d.ID, &d.ServiceID, &d.Host, &d.ForceHTTPS, &d.WWWRedirect, &d.BasicAuth, &d.authHash, &d.PathPrefix, &d.MaxBodyBytes, &cert, &d.Role)
+		err := r.Scan(&d.ID, &d.ServiceID, &d.Host, &d.ForceHTTPS, &d.WWWRedirect, &d.BasicAuth, &d.authHash, &d.PathPrefix, &d.MaxBodyBytes, &cert, &d.Role, &d.NoPassword)
 		if err == nil && cert != nil {
 			var c proto.CertState
 			if json.Unmarshal(cert, &c) == nil {
@@ -183,7 +186,11 @@ func Routes(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, appRoutes(ctx, q, s, up, own)...)
+		routes, err := appRoutes(ctx, q, s, up, own)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, routes...)
 	}
 	return out, nil
 }
@@ -414,6 +421,25 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			if _, err := tx.Exec(ctx, `select 1 from services where id = $1 for update`, s.ID); err != nil {
 				return actions.Result{}, err
 			}
+			// An address that asks for a password is reached only over HTTPS
+			// (#1185): Force HTTPS cannot be off for one, whether the
+			// password is its own or the app's.
+			if !force {
+				own, err := OfService(ctx, tx, s.ID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				app, err := appPasswordOf(ctx, tx, s.ID, own)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				switch {
+				case user != nil:
+					return actions.Result{}, actions.Invalid(host + " asks for a password, so it is reached only over HTTPS and the password never crosses the network unencrypted. Leave Force HTTPS on, or add it without a password.")
+				case app != nil:
+					return actions.Result{}, actions.Invalid(host + " would ask for " + s.Name + "'s password, so it is reached only over HTTPS and the password never crosses the network unencrypted. Leave Force HTTPS on.")
+				}
+			}
 			role := in.Role
 			if role == "" {
 				var whole bool // the app has an own domain without a path
@@ -519,10 +545,18 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			// The app's row first, then the domain's: the same order as
+			// domain.set_role, so the two never deadlock (#1174). Its role
+			// is read again as it is deleted, since it may have changed
+			// while this waited.
 			if _, err := tx.Exec(ctx, `select 1 from services where id = $1 for update`, s.ID); err != nil {
 				return actions.Result{}, err
 			}
-			if _, err := tx.Exec(ctx, `delete from domains where id = $1`, in.ID); err != nil {
+			err = tx.QueryRow(ctx, `delete from domains where id = $1 returning role`, in.ID).Scan(&role)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return actions.Result{}, projects.ErrNotFound
+			}
+			if err != nil {
 				return actions.Result{}, err
 			}
 			summary := "Removed " + host + " from " + s.Name
@@ -537,6 +571,14 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 					next = "the Stackstead address"
 				}
 				summary += "; " + next + " is its main address now"
+			}
+			// Its last password may have gone with it (#1185).
+			cleared, err := clearNoPassword(ctx, tx, c.WorkspaceID, s.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if cleared {
+				summary += "; " + s.Name + " has no password now, so \"No password on this address\" was turned off: a password added later covers every address"
 			}
 			_, _, server := where(ctx, tx, s)
 			return actions.Result{
@@ -554,6 +596,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 	})
 
 	registerMainAddress(reg, push)
+	registerNoPassword(reg, push)
 
 	// An address's upload limit (#726): how big a request's body may be.
 	// It applies at once, like any domain change; it is not staged.

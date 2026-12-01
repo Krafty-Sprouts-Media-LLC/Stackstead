@@ -24,7 +24,11 @@ const ICON: Record<StripTone, ReactNode> = {
 	done: <Glyph name="okc" className="block size-4.5 shrink-0 text-ok" aria-hidden="true" />,
 }
 
-/** One problem as a flat strip; children are its fix (buttons and links). */
+/**
+ * One problem as a flat strip (redesign/v7 .v7c-alert > .prob). Narrow, the fix sits under the
+ * words, in the column of the words; from 1100px of the page's own width it sits at the right,
+ * the strip's one row centred. The page that holds it is the container (an `@container`).
+ */
 export function ProblemStrip({
 	tone,
 	title,

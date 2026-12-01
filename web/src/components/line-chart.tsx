@@ -14,6 +14,7 @@ export function LineChart({
 	tone = 'brand',
 	max: top,
 	limit,
+	peak,
 	className,
 }: {
 	name: string
@@ -21,22 +22,27 @@ export function LineChart({
 	/** Three labels under the chart; none for a small chart in a row. */
 	axis?: [string, string, string]
 	height?: number
-	/** brand: the blue line; quiet: v6's grey line on the fill colour; bad: red. */
-	tone?: 'brand' | 'quiet' | 'bad'
+	/** brand: the blue line; quiet: v6's grey line on the fill colour; bad: red; ok: green (uptime). */
+	tone?: 'brand' | 'quiet' | 'bad' | 'ok'
 	/** The top of the chart, when it must not follow the values (a memory limit). */
 	max?: number
 	/** A dashed line at this value. */
 	limit?: number
+	/** The highest reading of each point, drawn as a thin line above the average. */
+	peak?: (number | null)[]
 	className?: string
 }) {
-	const known = values.filter((v): v is number => v != null)
-	if (known.length === 0) return null
+	const known = [...values, ...(peak ?? [])].filter((v): v is number => v != null)
+	if (values.every((v) => v == null)) return null
 	const max = top ?? Math.max(...known, 1) * 1.18
 	const n = values.length
 	const x = (i: number) => (n > 1 ? (i / (n - 1)) * 100 : 0)
 	const y = (v: number) => height - (Math.min(v, max) / max) * (height - 4) - 1
 	const pts = values.map((v, i) => `${x(i).toFixed(2)},${y(v ?? 0).toFixed(2)}`)
 	const line = `M${pts.join(' L')}`
+	const peakLine = peak
+		? `M${peak.map((v, i) => `${x(i).toFixed(2)},${y(v ?? 0).toFixed(2)}`).join(' L')}`
+		: undefined
 	return (
 		<div className={className}>
 			<svg
@@ -49,7 +55,15 @@ export function LineChart({
 			>
 				<path
 					d={`${line} L100,${height} L0,${height} Z`}
-					className={tone === 'brand' ? 'fill-brand-soft' : tone === 'bad' ? 'fill-err-soft' : 'fill-fill'}
+					className={
+						tone === 'brand'
+							? 'fill-brand-soft'
+							: tone === 'bad'
+								? 'fill-err-soft'
+								: tone === 'ok'
+									? 'fill-ok-soft'
+									: 'fill-fill'
+					}
 				/>
 				{limit != null && (
 					<path
@@ -60,11 +74,26 @@ export function LineChart({
 						vectorEffect="non-scaling-stroke"
 					/>
 				)}
+				{peakLine && (
+					<path
+						d={peakLine}
+						className="fill-none stroke-ink-3"
+						strokeWidth={1}
+						vectorEffect="non-scaling-stroke"
+						strokeLinejoin="round"
+					/>
+				)}
 				<path
 					d={line}
 					className={cn(
 						'fill-none',
-						tone === 'brand' ? 'stroke-brand' : tone === 'bad' ? 'stroke-err' : 'stroke-ink-2',
+						tone === 'brand'
+							? 'stroke-brand'
+							: tone === 'bad'
+								? 'stroke-err'
+								: tone === 'ok'
+									? 'stroke-ok'
+									: 'stroke-ink-2',
 					)}
 					strokeWidth={1.6}
 					vectorEffect="non-scaling-stroke"

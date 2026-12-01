@@ -76,7 +76,7 @@ describe('names in addresses', () => {
 	it('a server is reached by its name', async () => {
 		api({ [`GET ${W}/servers/sv1/settings`]: { body: {} } })
 		renderAt('/harbour-pine/servers/edge-01/settings')
-		expect(await screen.findByRole('heading', { level: 1, name: 'edge-01' })).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { level: 1, name: /^edge-01/ })).toBeInTheDocument()
 	})
 
 	it('an app is reached by its short name, and its tabs carry it', async () => {

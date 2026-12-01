@@ -1,13 +1,17 @@
 // Tests for the time words lists of events use.
 import { afterEach, describe, expect, it } from 'vitest'
-import { LOCAL_TIMES_NOTE, localLogLine, localLogLines, whenDay } from './format'
+import { agoShort, LOCAL_TIMES_NOTE, localLogLine, localLogLines, mem, whenDay } from './format'
 
 describe('whenDay', () => {
 	const now = new Date(2026, 10, 24, 12, 0)
 	it('says today, yesterday, then the date', () => {
 		expect(whenDay(new Date(2026, 10, 24, 11, 37).toISOString(), now)).toBe('today 11:37')
 		expect(whenDay(new Date(2026, 10, 23, 6, 50).toISOString(), now)).toBe('yesterday 06:50')
-		expect(whenDay(new Date(2026, 10, 20, 9, 5).toISOString(), now)).toMatch(/20.*09:05|09:05/)
+		// Within the week, the weekday (redesign/v7 when()); older, the date.
+		expect(whenDay(new Date(2026, 10, 20, 9, 5).toISOString(), now)).toBe(
+			`${new Date(2026, 10, 20).toLocaleDateString([], { weekday: 'short' })} 09:05`,
+		)
+		expect(whenDay(new Date(2026, 10, 10, 9, 5).toISOString(), now)).toMatch(/10.*09:05/)
 	})
 })
 
@@ -50,5 +54,26 @@ describe('localLogLines', () => {
 	})
 	it('labels the clock of a log taken out of the page', () => {
 		expect(LOCAL_TIMES_NOTE()).toMatch(/^# Times are in your local time \(UTC/)
+	})
+})
+
+describe('mem', () => {
+	it('says memory as the V7 drawing does', () => {
+		const MB = 1024 ** 2
+		expect(mem(512 * MB)).toBe('512 MB')
+		expect(mem(2048 * MB)).toBe('2 GB')
+		expect(mem(1536 * MB)).toBe('1.5 GB')
+		expect(mem(0)).toBe('0 MB')
+	})
+})
+
+describe('agoShort', () => {
+	it('says how long ago as the V7 lists do', () => {
+		const now = Date.parse('2026-11-30T12:00:00Z')
+		const at = (s: number) => new Date(now - s * 1000).toISOString()
+		expect(agoShort(at(20), now)).toBe('just now')
+		expect(agoShort(at(300), now)).toBe('5 min ago')
+		expect(agoShort(at(3 * 3600), now)).toBe('3 h ago')
+		expect(agoShort(at(2 * 86400), now)).toBe('2 d ago')
 	})
 })

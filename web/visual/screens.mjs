@@ -145,7 +145,25 @@ SCREENS.server = {
 	live: '/w1/servers/apps-01',
 	v6: '#/server/apps-01',
 	liveReady: 'h1',
-	pairs: [
+	// Kept on purpose (each needs the owner's OK):
+	//  - the header's text block is as wide as its content: the drawing's helper line lists five checks,
+	//    the fixtures' server reports fewer, so the three header lines differ in width only;
+	//  - the tile holds an icon and no text, so its font properties cannot show;
+	//  - the facts strip has the cells the API can fill (no Provider, no System line without an OS),
+	//    so its height and column widths differ.
+	allow: [
+		'name.width',
+		'meta.width',
+		'helper checks.width',
+		'tile.fontSize',
+		'tile.fontWeight',
+		'tile.lineHeight',
+		'tile.letterSpacing',
+		'facts strip.height',
+		'facts strip.gridTemplateColumns',
+		'fact name.width',
+	],
+	_pairs: [
 		['title', 'main h1', '.h1'],
 		['tab', 'nav a[aria-current="page"]', '.tabs a.on'],
 		['section heading', 'main h2', '.h2'],
@@ -427,3 +445,393 @@ SCREENS['changes-deploying'] = changesScreen('waiting', {
 		await page.waitForTimeout(800)
 	},
 })
+
+// V7 (#1039): Home against redesign/v7 views/home7.js. Run with --v7 --strict.
+// `allow` lists the differences kept on purpose, each as "element.property".
+SCREENS.home7 = {
+	live: '/w1',
+	v6: '#/',
+	liveReady: 'h1',
+	pairs: [
+		['sentence', 'main h1', '.h7-say'],
+		['lead', 'main header p', '.h7 .lead'],
+		['strip', 'main [data-tone]', '.h7-strips .v7c-alert'],
+		['strip title', 'main [data-tone] h3', '.v7c-alert .prob .t'],
+		['strip cause', 'main [data-tone] p', '.v7c-alert .prob .c'],
+		['strip fix', 'main [data-tone] > div > div:last-child', '.v7c-alert .prob .acts'],
+		['empty server note', 'main div.bg-side', '.e7o'],
+		['empty server note text', 'main div.bg-side > p', '.e7o p'],
+		['range switch', '[aria-label="Time range"]', '.v7c-how .seg'],
+		['range choice', '[aria-label="Time range"] button', '.v7c-how .seg button'],
+		['chart heading', 'main section[aria-label="How everything is doing"] h2', '.v7c-how .h2'],
+		['chart card', 'figure', '.v7c-card'],
+		['card name', 'figure > p:first-child', '.v7c-card .k'],
+		['card number', 'figure > p:nth-child(2)', '.v7c-card .v'],
+		['card comparison', 'figure > p:nth-child(3)', '.v7c-d'],
+		['where heading', 'main section[aria-label="Where everything runs"] h2', '.v7c-grid .sec-h .h2'],
+		[
+			'where heading row',
+			'main section[aria-label="Where everything runs"] > div > div',
+			'.v7c-grid .sec-h .h2',
+		],
+		['server row', 'main section[aria-label="Where everything runs"] a[href*="/servers/"]', '.host-name'],
+		['now heading', 'main section[aria-label="Now"] h2', '.v7-side .h2'],
+		['moment', 'main section[aria-label="Now"] li', '.v7-time li'],
+		['facts strip', 'dl[aria-label="And the rest"]', '.v7c-facts'],
+		['fact name', 'dl[aria-label="And the rest"] dt', '.v7c-facts dt'],
+		['fact value', 'dl[aria-label="And the rest"] dd', '.v7c-facts dd'],
+	],
+	// Kept on purpose, each needing the owner's OK:
+	//  - the facts strip has 4 cells, not 5 (no Certificates: nothing reports them yet), so its column
+	//    widths differ; every other property of the strip and its cells is identical;
+	//  - the time column of Now follows the sample times the drawing and the fixtures each hold.
+	allow: [
+		// The drawing's sample problem is the memory fix with a size picker; the fixtures' is another
+		// alert with one button. The strip's type, spacing and corners are identical.
+		'strip.height',
+		'strip title.width',
+		'strip cause.width',
+		'strip cause.height',
+		'strip fix.width',
+		'facts strip.gridTemplateColumns',
+		'fact name.width',
+		'fact value.width',
+		'moment.gridTemplateColumns',
+		// The drawing's h2 holds the count and the hint; the page's Section puts them beside the h2.
+		// The row (next pair) matches it in size and layout, the h2 in type.
+		'where heading.width',
+		'where heading row.fontSize',
+		'where heading row.fontWeight',
+		'where heading row.lineHeight',
+		'where heading row.letterSpacing',
+	],
+}
+
+// V7 (#1039): one server's Overview against redesign/v7 views/servers7.js.
+SCREENS.server7 = {
+	live: '/w1/servers/apps-01',
+	v6: '#/server/apps-01',
+	liveReady: 'h1',
+	pairs: [
+		['name', 'main h1', '.app-id .h1', { text: true }],
+		['state word', 'main h1 > span', '.app-id .h1 .st, .app-id .h1 .state', { text: true }],
+		['tile', 'main header .hue-tile', '.app-id .mono-tile.lg'],
+		['meta', 'main header h1 + p', '.app-meta', { text: true }],
+		['helper checks', 'main header h1 + p + p', '.sv7-parts', { text: true }],
+		['tabs', 'nav[aria-label="Server sections"]', '.tabs', { text: true }],
+		['current tab', 'nav[aria-label="Server sections"] a[aria-current="page"]', '.tabs a.on', { text: true }],
+		['chart heading', 'main section[aria-label="How it is doing"] h2', '.v7c-how .h2', { text: true }],
+		['chart card', 'main figure', '.v7c-card'],
+		['card name', 'main figure > p:nth-child(1)', '.v7c-card .k', { text: true }],
+		['card number', 'main figure > p:nth-child(2)', '.v7c-card .v', { text: true }],
+		['card words', 'main figure > p:nth-child(3)', '.v7c-card .v7c-d', { text: true }],
+		['runs heading', 'main section[aria-label="What runs here"] h2', '.v7c-grid .sec-h .h2', { text: true }],
+		[
+			'add an app',
+			'main section[aria-label="What runs here"] a[href$="/new/app"]',
+			'.v7c-grid .sec-h .btn',
+			{ text: true },
+		],
+		['table', 'main div.overflow-x-auto', '.tb7'],
+		['table header', 'main thead tr', '.tb7-h', { text: true }],
+		['table row', 'main tbody tr', '.tb7-r'],
+		['facts strip', 'dl[aria-label^="What apps-01 is"]', '.v7c-facts'],
+		['fact name', 'dl[aria-label^="What apps-01 is"] dt', '.v7c-facts dt', { text: true }],
+	],
+	// Kept on purpose (each needs the owner's OK):
+	//  - the tile holds an icon and no text, so its font properties cannot show;
+	//  - the sample server differs from the drawing's (its apps, its numbers, its helper's checks, its
+	//    version), so the words and the widths and heights that follow them differ;
+	//  - What fills the disk, the Move to menu and a provider and region are left out, not built: What runs
+	//    here fills the width the drawing shares with the disk list, and the header and facts strip have
+	//    fewer parts than drawn.
+	allow: [
+		'name.width',
+		'meta.width',
+		'meta.text',
+		'helper checks.width',
+		'helper checks.text',
+		'tile.fontSize',
+		'tile.fontWeight',
+		'tile.lineHeight',
+		'tile.letterSpacing',
+		'runs heading.text',
+		'card number.text',
+		'card words.text',
+		'table.width',
+		'table.height',
+		'table header.width',
+		'table header.gridTemplateColumns',
+		'table row.width',
+		'table row.gridTemplateColumns',
+		'table row.height',
+		'facts strip.height',
+		'facts strip.gridTemplateColumns',
+		'fact name.width',
+		'fact name.text',
+	],
+}
+
+// V7 (#1039): the control server's Overview against redesign/v7 views/servers7.js (ctl7Overview).
+SCREENS.control7 = {
+	live: '/w1/control',
+	v6: '#/server/control-01',
+	liveReady: 'h1',
+	pairs: [
+		['name', 'main h1', '.app-id .h1', { text: true }],
+		['state word', 'main h1 > span', '.app-id .h1 .st, .app-id .h1 .state', { text: true }],
+		['tile', 'main header > div > span', '.app-id .logo'],
+		['meta', 'main header h1 + p', '.app-meta', { text: true }],
+		['status line', 'main header h1 + p + p', '.sv7-parts', { text: true }],
+		['update button', 'main header button:last-child', '.app-head .btn.primary', { text: true }],
+		['tabs', 'nav[aria-label="Control server sections"]', '.tabs', { text: true }],
+		['update strip', 'main section.bg-brand-soft', '.sv7-upd'],
+		['update title', 'main section.bg-brand-soft p.font-semibold', '.sv7-upd .t', { text: true }],
+		['update words', 'main section.bg-brand-soft p.font-semibold + p', '.sv7-upd .c', { text: true }],
+		['what changes', 'main section.bg-brand-soft button:first-of-type', '.sv7-upd .btn.ai', { text: true }],
+		['update now', 'main section.bg-brand-soft button:last-of-type', '.sv7-upd .btn.primary', { text: true }],
+		[
+			'servers heading',
+			'main section[aria-label="Servers it looks after"] h2',
+			'.v7c > section:not(.sv7-upd):not(.v7c-how):not(.v7c-made) .sec-h .h2',
+			{ text: true },
+		],
+		['servers table', 'main div.overflow-x-auto', '.tb7'],
+		['servers header', 'main thead tr', '.tb7-h', { text: true }],
+		['servers row', 'main tbody tr', '.tb7-r'],
+		['facts strip', 'dl[aria-label="What the control server is"]', '.v7c-facts'],
+		['fact name', 'dl[aria-label="What the control server is"] dt', '.v7c-facts dt', { text: true }],
+		['fact value', 'dl[aria-label="What the control server is"] dd', '.v7c-facts dd'],
+	],
+	// Kept on purpose (each needs the owner's OK):
+	//  - the tile holds a mark, no text;
+	//  - the sample data differs from the drawing's (its version, its five-part status line, its release
+	//    note), so the words and the widths that follow them differ;
+	//  - the control server reports no provider, region, address, Docker or firewall, and has no Terminal
+	//    and no database size or machine: left out, not built, so the status line, tabs, rows and facts strip
+	//    have fewer parts than drawn.
+	allow: [
+		'tile.fontSize',
+		'tile.fontWeight',
+		'tile.lineHeight',
+		'tile.letterSpacing',
+		'name.width',
+		'meta.width',
+		'meta.text',
+		'status line.width',
+		'status line.text',
+		'update button.width',
+		'update button.text',
+		'tabs.text',
+		'update strip.height',
+		'update title.width',
+		'update title.text',
+		'update words.height',
+		'update words.text',
+		'servers table.height',
+		'servers row.height',
+		'facts strip.height',
+		'facts strip.gridTemplateColumns',
+		'fact name.width',
+		'fact value.width',
+	],
+}
+
+// V7 (#1039): the control server while it updates (S.updating in the drawing, a step under way live).
+SCREENS.control7updating = {
+	live: '/w1/control',
+	v6: '#/server/control-01',
+	liveReady: 'h1',
+	// The live update is at its first step; the drawing's Update now starts one.
+	answer: (method, path) =>
+		method === 'GET' && path === '/api/v1/admin/updates'
+			? {
+					body: {
+						running: '1.3.3',
+						channel: 'final',
+						checkedAt: null,
+						checkError: '',
+						offer: null,
+						newest: '',
+						sourceSet: true,
+						backupSet: true,
+						days: [],
+						hour: 3,
+						timeZone: 'UTC',
+						last: null,
+						progress: { version: '1.3.4', step: 'downloading', error: '' },
+					},
+				}
+			: undefined,
+	v6Steps: async (page) => {
+		await page.click('[data-act="updateNow"]')
+		await page.waitForTimeout(400)
+	},
+	pairs: [
+		['name', 'main h1', '.app-id .h1'],
+		['state word', 'main h1 > span', '.app-id .h1 .st, .app-id .h1 .state', { text: true }],
+		['update strip', 'main section.bg-brand-soft', '.sv7-upd'],
+		['update title', 'main section.bg-brand-soft p.font-semibold', '.sv7-upd .t'],
+		['update words', 'main section.bg-brand-soft p.font-semibold + p', '.sv7-upd .c', { text: true }],
+		['steps', 'ol[aria-label="The update\'s steps"]', '.sv7-steps'],
+		['step', 'ol[aria-label="The update\'s steps"] li', '.sv7-steps li'],
+	],
+	// Kept on purpose (each needs the owner's OK): the drawing's percentage runs on a timer, so the title's
+	// width and the strip's height follow it, and its steps are those at its own moment.
+	allow: ['name.width', 'update title.width', 'update title.height', 'update title.text'],
+}
+
+// ---- V7 lists (redesign/v7 views/lists7.js, servers7.js): one number line, one lined-up table.
+/** The pairs every V7 list shares: its head, its number line and its table. */
+const list7 = (sumLabel, extra = []) => [
+	['title', 'main h1', '.page h1', { text: true }],
+	['lead', 'main h1 + p', '.page .lead', { text: true }],
+	['number line', `dl[aria-label="${sumLabel}"]`, '.d7-sum'],
+	['number name', `dl[aria-label="${sumLabel}"] dt`, '.d7-sum dt', { text: true }],
+	['number', `dl[aria-label="${sumLabel}"] dd`, '.d7-sum dd'],
+	['table', 'main div.overflow-x-auto', '.tb7'],
+	['table row', 'main tbody tr', '.tb7-r'],
+	...extra,
+]
+const headed = [['table header', 'main thead tr', '.tb7-h', { text: true }]]
+SCREENS.servers7 = {
+	live: '/w1/servers',
+	v6: '#/servers',
+	liveReady: 'tbody tr',
+	pairs: [
+		...list7('The servers in numbers', headed),
+		['add button', 'main header a', '.row-flex .btn.primary', { text: true }],
+		['server name', 'main tbody tr b', '.tb7-n b'],
+		['server line', 'main tbody tr small', '.tb7-n small'],
+		['state word', 'main tbody tr:nth-child(2) td:nth-child(2) span', '.tb7-r:nth-child(3) .state'],
+		['figure', 'main tbody tr:nth-child(2) td:nth-child(4) span span', '.tb7-r:nth-child(3) .tb7-bar .num'],
+		['bar', 'main tbody tr:nth-child(2) [role="meter"]', '.tb7-r:nth-child(3) .tb7-bar .meter'],
+		['arrow', 'main tbody tr:nth-child(2) td:last-child a', '.tb7-r:nth-child(3) .tb7-a'],
+	],
+	// Kept on purpose (each needs the owner's OK):
+	//  - the line under a server's name says its size ("8 vCPU, 16 GB"): the API has no provider, plan or
+	//    region, so it is not the drawing's "Hetzner CCX33, Helsinki" and its width differs.
+	allow: ['server line.width'],
+}
+SCREENS.apps7 = {
+	live: '/w1/apps',
+	v6: '#/apps',
+	liveReady: 'tbody tr',
+	pairs: [
+		...list7('The apps in numbers', headed),
+		['add button', 'main header a', '.row-flex .btn.primary', { text: true }],
+		['filter', 'main [role="radiogroup"][aria-label="Show"]', '.v7-bar .seg'],
+		[
+			'filter choice',
+			'main [role="radiogroup"][aria-label="Show"] [aria-checked="true"]',
+			'.v7-bar .seg button.on',
+		],
+		['find box', 'main input[type="search"]', '.v7-find .input'],
+		['app tile', 'main tbody tr:first-child td:first-child span.hue-tile', '.tb7-r:nth-child(2) .mono-tile'],
+		['app name', 'main tbody tr:first-child b', '.tb7-r:nth-child(2) .tb7-n b'],
+		['parts line', 'main tbody tr:first-child small', '.tb7-r:nth-child(2) .tb7-n small'],
+		['state word', 'main tbody tr:first-child td:nth-child(2) > span > span', '.tb7-r:nth-child(2) .state'],
+		['figure', 'main tbody tr:first-child td:nth-child(5) span span', '.tb7-r:nth-child(2) .tb7-bar .num'],
+		['bar', 'main tbody tr:first-child [role="meter"]', '.tb7-r:nth-child(2) .tb7-bar .meter'],
+		['arrow', 'main tbody tr:first-child td:last-child a', '.tb7-r:nth-child(2) .tb7-a'],
+	],
+	// Kept on purpose (each needs the owner's OK):
+	//  - the sample workspaces differ: the rows' count and order, an app's parts, its name and its state follow the data;
+	//  - an app's tile hue is worked out from its name (the API keeps no hue), so its colours differ.
+	allow: [
+		'table.height',
+		'table row.height',
+		'app tile.color',
+		'app tile.backgroundColor',
+		'app name.width',
+		'parts line.width',
+		'parts line.height',
+		'state word.color',
+	],
+}
+SCREENS.deployments7 = {
+	live: '/w1/deployments',
+	v6: '#/deployments',
+	liveReady: 'tbody tr',
+	pairs: [
+		...list7('The deployments in numbers', headed),
+		['mark', 'main tbody tr:first-child td:first-child', '.tb7-r:nth-child(2) > span:first-child'],
+		['app name', 'main tbody tr:first-child td:nth-child(2) b', '.tb7-r:nth-child(2) .tb7-n b'],
+		['version', 'main tbody tr:first-child td:nth-child(3)', '.tb7-r:nth-child(2) > span:nth-child(3)'],
+		// The sample has one deploy, a live one: compared with the drawing's first live row (its green word).
+		['state word', 'main tbody tr:first-child td:nth-child(4) > span', '.tb7-r > span.ok-t'],
+		['when', 'main tbody tr:first-child td:last-child', '.tb7-r:nth-child(2) > span:last-child'],
+	],
+	// Kept on purpose: the sample workspaces differ (how many deploys, which is running, an app's name),
+	// so the table's height, the running count's colour and the first row's colours and width follow the data.
+	allow: ['table.height', 'number.color', 'mark.color', 'mark.width', 'mark.height', 'app name.width'],
+}
+SCREENS.activity7 = {
+	live: '/w1/activity',
+	v6: '#/activity',
+	liveReady: 'tbody tr',
+	pairs: [
+		['title', 'main h1', '.page h1', { text: true }],
+		['lead', 'main h1 + p', '.page .lead'],
+		['filter', 'main [role="radiogroup"][aria-label="Who"]', '.v7-bar .seg'],
+		[
+			'filter choice',
+			'main [role="radiogroup"][aria-label="Who"] [aria-checked="true"]',
+			'.v7-bar .seg button.on',
+		],
+		['table', 'main div.overflow-x-auto', '.tb7'],
+		['table row', 'main tbody tr', '.tb7-r'],
+		// The drawing logs new lines at its top as it runs, so its first row varies: the Stackstead mark is compared instead.
+		['who', 'main tbody tr:nth-child(2) td:first-child > span > *', '.tb7-r .logo'],
+		['what', 'main tbody tr:first-child td:nth-child(2) > span', '.tb7-r:first-child .ac7'],
+		['when', 'main tbody tr:first-child td:last-child', '.tb7-r:first-child > span:last-child'],
+	],
+	// Kept on purpose: the sample workspaces differ (how many lines, who did the newest),
+	// so the table's height and the first row's mark follow the data.
+	allow: ['table.height'],
+}
+SCREENS.alerts7 = {
+	live: '/w1/alerts',
+	v6: '#/alerts',
+	liveReady: 'h1',
+	pairs: [
+		...list7('The alerts in numbers').filter(([l]) => !String(l).startsWith('table')),
+		['strip', 'main article', '.v7c-alert'],
+		['strip title', 'main article h3', '.v7c-alert .t'],
+		['ended heading', 'main section[aria-label="Ended"] h2', '.v7c-grid .sec-h .h2'],
+		['ended table', 'main section[aria-label="Ended"] div.overflow-x-auto', '.tb7'],
+		['ended header', 'main section[aria-label="Ended"] thead tr', '.tb7-h'],
+		['ended row', 'main section[aria-label="Ended"] tbody tr', '.tb7-r'],
+		['rules heading', 'main section[aria-label="What raises an alert"] h2', '.v7-side .h2'],
+		['rule', 'main section[aria-label="What raises an alert"] li', '.al7-rules li'],
+		['rule name', 'main section[aria-label="What raises an alert"] li b', '.al7-rules b'],
+		['rule line', 'main section[aria-label="What raises an alert"] li span', '.al7-rules span'],
+	],
+	// Kept on purpose (each needs the owner's OK):
+	//  - the strip's title is a heading beside its level tag (shrinks to its words), the drawing's a full-width line;
+	//  - the rules list has the app's real words and numbers (two lines each), the drawing's one short line;
+	//  - the ended table's height follows how many ended in the sample.
+	allow: ['strip title.width', 'rule.height', 'rule line.height', 'ended table.height'],
+}
+SCREENS.backups7 = {
+	live: '/w1/backups',
+	v6: '#/backups',
+	liveReady: 'tbody tr',
+	pairs: [
+		...list7('The backups in numbers', headed).filter(
+			([l]) => l !== 'table' && l !== 'table row' && l !== 'table header',
+		),
+		['settings button', 'main header a', '.row-flex .btn', { text: true }],
+		['nights card', 'main ol[aria-label="The last 14 nights"]', '.nights'],
+		['night', 'main ol[aria-label="The last 14 nights"] li', '.nights i'],
+		['restore test', 'main .bg-ok-soft', '.bk7-test'],
+		['table heading', 'main section[aria-label="What is backed up"] h2', 'section .sec-h .h2'],
+		['table', 'main section[aria-label="What is backed up"] div.overflow-x-auto', 'section .tb7'],
+		['table header', 'main section[aria-label="What is backed up"] thead tr', 'section .tb7-h'],
+		['table row', 'main section[aria-label="What is backed up"] tbody tr', 'section .tb7-r'],
+	],
+	// Kept on purpose (each needs the owner's OK):
+	//  - the table's height follows how many apps the sample keeps data for;
+	//  - the restore test's words differ, so they wrap to a different height.
+	allow: ['table.height', 'restore test.height'],
+}

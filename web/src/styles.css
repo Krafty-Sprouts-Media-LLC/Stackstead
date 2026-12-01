@@ -226,6 +226,8 @@
 	--color-idle: var(--idle);
 	--color-idle-ink: var(--idle-ink);
 	--color-idle-soft: var(--idle-soft);
+	/* The segmented switch's corners (redesign/v6 and v7 .seg). */
+	--radius-seg: 10px;
 	/* v6's type sizes (redesign/v6/app.css): page titles, the UI's small text, notes, tags. */
 	--text-title: 27px;
 	--text-title--line-height: 1.15;
@@ -235,6 +237,10 @@
 	--text-ui: 13.5px;
 	--text-note: 12.5px;
 	--text-tag: 11.5px;
+	/* V7's initials in a table row's tile (redesign/v7 .tb7-n .mono-tile.xs). */
+	--text-chip: 10px;
+	/* V7's initials in a person's avatar (redesign/v7 .avatar at 22px). */
+	--text-avatar: 9.5px;
 	/* v6 .h2 (section headings) and .more-link (quiet "All →" links). */
 	--text-h2: 14.5px;
 	--text-h2--line-height: 1.5;
@@ -242,8 +248,38 @@
 	--text-more: 13px;
 	--text-head: 17px;
 	/* V7's big number on a chart card (redesign/v7 .v7c-card .v). */
+	/* A smaller unit beside a figure (the browser's `small`: redesign/v7 .d7-sum dd small). */
+	--text-smaller: smaller;
 	--text-figure: 30px;
 	--text-figure--line-height: 1.1;
+	/* V7's Home sentence (redesign/v7 .h7-say) and its tracking. */
+	--text-say: 26px;
+	--text-say--line-height: 1.2;
+	--tracking-say: -0.02em;
+	/* V7's cards, strips and facts (redesign/v7 .v7c-card, .v7c-alert, .v7c-facts): 14px corners. */
+	--radius-card: 14px;
+	/* V7's chart row (redesign/v7 .v7c-charts): 4 across above 880px of its own width, 2 above 560px. */
+	--container-cards-4: 881px;
+	--container-cards-2: 561px;
+	/* V7's map and side column (redesign/v7 .v7-grid): side by side from 1060px of the page's own width. */
+	--container-split: 1060px;
+	/* V7's strip: the fix moves to the right from 1100px of the page's own width (redesign/v7 .v7c-alert). */
+	--container-strip: 1100px;
+	/* V7's one-line notice (redesign/v7 .e7o): 12px corners. */
+	--radius-note: 12px;
+	/* V7's large tile (redesign/v7 .mono-tile.lg): 13px corners. */
+	--radius-tile: 13px;
+	/* V7's small tile in a table row (redesign/v7 .tb7-n .mono-tile.xs, the logo beside the control server): 6px corners. */
+	--radius-chip: 6px;
+	/* V7's night on the backups page (redesign/v7 .nights i): 4px corners. */
+	--radius-night: 4px;
+	/* The backups page's top cards go side by side from 1100px of the screen (redesign/v7 .bk7-top). */
+	--breakpoint-bk: 1100px;
+	/* V7's app tile lettering (redesign/v7 .mono-tile): weight 650, tracking -.03em. */
+	--font-weight-tile: 650;
+	--tracking-tile: -0.03em;
+	/* V7's server name over its line (redesign/v7 .host-name b): 1.2. */
+	--leading-name: 1.2;
 	/* V7's page width (redesign/v7 .page): wide screens use their width, up to 1720px. */
 	--container-page: 1720px;
 	/* V7's frame (redesign/v7 app.css @media 1000px, 760px): the sidebar stays from 1001px; the page's wide padding from 761px. */
@@ -412,6 +448,14 @@
 /* V7's page gutter (redesign/v7 .page): 20px on a phone, growing with the screen to 48px. */
 @utility px-page {
 	padding-inline: clamp(20px, 3vw, 48px);
+}
+
+/* V7's problem strip (redesign/v7 .prob): the icon's column, the words, and (wide) the fix. */
+@utility grid-cols-prob {
+	grid-template-columns: 22px minmax(0, 1fr);
+}
+@utility grid-cols-prob-wide {
+	grid-template-columns: 22px minmax(0, 1fr) auto;
 }
 
 /* V7's facts strip (redesign/v7 .v7c-facts): cells side by side, wrapping below 200px each. */

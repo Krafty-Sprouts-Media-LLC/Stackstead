@@ -68,6 +68,10 @@ export type Server = {
 	/** A plain sentence saying what the status means, ready to show. */
 	statusSentence: string
 	latest: LatestSample | null
+	/** The address its helper connects from, the server's public one. Absent until a helper has. */
+	ip?: string
+	/** How long its helper took to answer the control server's last ping, in milliseconds; absent when none has been answered. */
+	answersInMs?: number
 	/** Whether terminals open on the server and its apps (owners switch it). */
 	terminalsOn?: boolean
 	/** Who last switched terminals, and when. */

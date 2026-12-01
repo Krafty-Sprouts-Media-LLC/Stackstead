@@ -123,6 +123,56 @@ describe('Backups', () => {
 		expect(within(list).getByText(/not in every storage/)).toBeInTheDocument()
 	})
 
+	it('V7: a number line, the 14 nights beside the restore test, one table, nothing Coming soon', async () => {
+		api('owner')
+		renderAt('/w1/backups')
+		const sum = await screen.findByLabelText('The backups in numbers')
+		expect(sum).toHaveTextContent('Apps backed up')
+		expect(sum).toHaveTextContent('Their data')
+		expect(screen.getByRole('list', { name: 'The last 14 nights' }).children).toHaveLength(14)
+		const table = await screen.findByRole('table', { name: 'What is backed up' })
+		expect(
+			within(table)
+				.getAllByRole('columnheader')
+				.map((h) => h.textContent),
+		).toEqual(['App', 'What', 'Last night', 'Size', ''])
+		expect(screen.getByRole('link', { name: /Schedule and storage/ })).toHaveAttribute(
+			'href',
+			'/w1/settings/backups',
+		)
+		expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument()
+		expect(screen.queryByLabelText(/Download a dump/)).not.toBeInTheDocument()
+	})
+
+	it('the lead is the schedule alone; the nights carry the last-night line and a dashboard tooltip', async () => {
+		api('owner')
+		renderAt('/w1/backups')
+		await screen.findByLabelText('The backups in numbers')
+		expect(screen.getByRole('heading', { level: 1, name: 'Backups' }).parentElement).not.toHaveTextContent(
+			/Last night every one finished/,
+		)
+		for (const li of screen.getByRole('list', { name: 'The last 14 nights' }).children)
+			expect(li).not.toHaveAttribute('title')
+	})
+
+	it('while a backup runs, its Last night cell shows the share done and a meter', async () => {
+		const since = new Date(Date.now() - 4000).toISOString()
+		api('owner', {
+			[`GET ${W}/backups/coverage`]: {
+				body: {
+					services: COVERAGE.services.map((c) => ({
+						...c,
+						now: { state: c.serviceId === 'a1' ? 'done' : 'running', since, bytes: 0 },
+					})),
+				},
+			},
+		})
+		renderAt('/w1/backups')
+		const table = await screen.findByRole('table', { name: 'What is backed up' })
+		expect(await within(table).findByText('50%')).toBeInTheDocument()
+		expect(within(table).getByRole('meter', { name: 'Shop backup' })).toHaveAttribute('aria-valuenow', '50')
+	})
+
 	it("an app's line opens its parts' backups in place, one part at a time", async () => {
 		api('owner', {
 			[`GET ${W}/backups/runs?service=a1&limit=50`]: { body: { runs: [] } },

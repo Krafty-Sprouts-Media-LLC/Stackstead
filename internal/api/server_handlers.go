@@ -49,7 +49,9 @@ func latestJSON(m proto.Metrics) map[string]any {
 	return map[string]any{"at": m.At, "cpuPct": m.CPUPct, "memUsedBytes": m.MemUsedBytes, "diskUsedBytes": m.DiskUsedBytes, "load1": m.Load1}
 }
 
-func (s *server) serverJSON(x servers.Server, latest *proto.Metrics) map[string]any {
+// serverJSON is a server as the API shows it; ctx is the request's, so a
+// lookup ends when the request does (#1173).
+func (s *server) serverJSON(ctx context.Context, x servers.Server, latest *proto.Metrics) map[string]any {
 	now := s.Now()
 	out := map[string]any{
 		"id": x.ID, "name": x.Name, "hostname": x.Hostname, "os": x.OS, "osVersion": x.OSVersion, "arch": x.Arch,
@@ -60,7 +62,7 @@ func (s *server) serverJSON(x servers.Server, latest *proto.Metrics) map[string]
 	// A server not reporting because the helper port turned its helper
 	// away says so (#1138).
 	if s.HelperRefused != nil && fleet.StatusOf(x, now) != fleet.StatusOnline {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		if ref := s.HelperRefused(ctx, x.ID); ref != nil {
 			out["statusSentence"] = fleet.StatusSentenceWith(x, now, ref)
 		}
@@ -78,6 +80,16 @@ func (s *server) serverJSON(x servers.Server, latest *proto.Metrics) map[string]
 	if s.HelperLink != nil {
 		if l := s.HelperLink(x.ID); l != nil {
 			out["helperLink"] = l
+		}
+	}
+	// The address its helper connects from, which is the server's public one.
+	var ip *string
+	if err := s.Pool.QueryRow(ctx, `select public_ip from servers where id = $1`, x.ID).Scan(&ip); err == nil && ip != nil {
+		out["ip"] = *ip
+	}
+	if s.HelperAnswersIn != nil {
+		if d, ok := s.HelperAnswersIn(x.ID); ok {
+			out["answersInMs"] = d.Milliseconds()
 		}
 	}
 	out["terminalsOn"] = x.TerminalsOn
@@ -114,7 +126,7 @@ func (s *server) listServers(w http.ResponseWriter, r *http.Request) {
 		if m, ok := latest[x.ID]; ok {
 			l = &m
 		}
-		items = append(items, s.serverJSON(x, l))
+		items = append(items, s.serverJSON(r.Context(), x, l))
 	}
 	writeJSON(w, 200, map[string]any{"servers": items})
 }
@@ -148,7 +160,7 @@ func (s *server) getServer(w http.ResponseWriter, r *http.Request) {
 	if m, ok := latest[x.ID]; ok {
 		l = &m
 	}
-	out := s.serverJSON(x, l)
+	out := s.serverJSON(r.Context(), x, l)
 	out["builds"] = buildsJSON(x)
 	writeJSON(w, 200, out)
 }

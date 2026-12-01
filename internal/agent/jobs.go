@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -299,18 +300,18 @@ const steadyFor = 30 * time.Second
 
 // stable reports whether the copy name is running now, has not restarted
 // since it was made, and has been up for steadyFor, or for the whole health
-// wait when that was shorter (#1145).
-func (r *Reconciler) stable(ctx context.Context, s proto.DesiredService, name string, waited time.Duration) bool {
+// wait when that was shorter (#1145). restarts is how often it restarted.
+func (r *Reconciler) stable(ctx context.Context, s proto.DesiredService, name string, waited time.Duration) (ok bool, restarts int) {
 	list, err := r.Driver.List(ctx, s.ID)
 	if err != nil {
-		return false
+		return false, 0
 	}
 	for _, c := range list {
 		if c.Name == name {
-			return c.State == "running" && c.Restarts == 0 && !c.StartedAt.IsZero() && r.Now().Sub(c.StartedAt) >= min(steadyFor, waited)
+			return c.State == "running" && c.Restarts == 0 && !c.StartedAt.IsZero() && r.Now().Sub(c.StartedAt) >= min(steadyFor, waited), c.Restarts
 		}
 	}
-	return false
+	return false, 0
 }
 
 // healthMessage says plainly why a copy is not healthy. A copy that crashed
@@ -323,7 +324,13 @@ func (r *Reconciler) healthMessage(ctx context.Context, s proto.DesiredService, 
 	if timeout <= 0 {
 		timeout = 5 * time.Minute
 	}
-	if !r.stable(ctx, s, name, timeout) {
+	steady, restarts := r.stable(ctx, s, name, timeout)
+	if !steady {
+		// A copy that ran out the wait keeps the wait and the numbers;
+		// "stopped while starting" is only for one that crashed (#1173).
+		if withinRe.MatchString(err.Error()) {
+			return r.neverAnswered(s, err, timeout, tail, restarts, false)
+		}
 		if last := lastOutputLine(tail); last != "" {
 			return fmt.Sprintf("%s stopped while starting: %s", s.Name, last)
 		}
@@ -340,44 +347,112 @@ func (r *Reconciler) healthMessage(ctx context.Context, s proto.DesiredService, 
 				s.Name, hc.Port, pretty(timeout), strings.Join(list, ", "), ports[0])
 		}
 	}
-	return r.neverAnswered(s, err, timeout, tail)
+	return r.neverAnswered(s, err, timeout, tail, 0, true)
 }
 
 // withinRe finds the wait the driver put at the end of a health failure.
 var withinRe = regexp.MustCompile(` within \S+$`)
 
-// migrationRe finds the lines of a migration tool running at start.
-var migrationRe = regexp.MustCompile(`(?i)migrat|alembic|flyway|liquibase|db:schema|schema (push|sync)`)
+// migrationRe finds a migration still running: a tool at work, or wording
+// of running or applying, never of one that ended ("migrated", "Migrations
+// applied", "migrations complete") (#1173).
+var migrationRe = regexp.MustCompile(`(?i)\b(running|applying|run|apply)\b.*\b(migrat\w*|upgrade)|\bmigrating\b|\bmigrate (deploy|up|dev)\b|\balembic upgrade\b|\bdb:(migrate|schema)|\bschema (push|sync)\b|\b(flyway|liquibase)\b.*\b(migrate|update)\b`)
 
-// neverAnswered is the reason for a copy that stayed up but never passed its
-// check in the time given: Stackstead stopped it, and says so with the
-// numbers and what the copy last printed (#1159). Output that looks like a
-// migration running at start gets the Release command as the way out.
-func (r *Reconciler) neverAnswered(s proto.DesiredService, err error, timeout time.Duration, tail string) string {
+// migrationDoneRe finds wording of a migration that finished. When the last
+// lines also say that, it is not still running, so no hint (#1173).
+var migrationDoneRe = regexp.MustCompile(`(?i)\b(applied|complete|completed|done|finished)\b`)
+
+// migrationRunning reports whether lines end like a migration still
+// running: one says so, and no later line says it finished (#1173). A step
+// that ended before another began ("0041 done", then "Applying 0042") is
+// still running.
+func migrationRunning(lines []string) bool {
+	for i := len(lines) - 1; i >= 0; i-- {
+		if migrationRe.MatchString(lines[i]) && !migrationDoneRe.MatchString(lines[i]) {
+			return true
+		}
+		if migrationDoneRe.MatchString(lines[i]) {
+			return false
+		}
+	}
+	return false
+}
+
+// migrationLines is how many of the last lines are read for a migration
+// running at start: what the copy was doing when it was stopped.
+const migrationLines = 3
+
+// neverAnswered is the reason for a copy that never passed its check in the
+// time given: Stackstead stopped it, and says so with the numbers and what
+// the copy last printed (#1159). A copy that stayed up (steady) was stopped
+// while still running; one that restarted says how often. Output that ends
+// like a migration running at start gets the Release command as the way out.
+func (r *Reconciler) neverAnswered(s proto.DesiredService, err error, timeout time.Duration, tail string, restarts int, steady bool) string {
 	what := strings.TrimPrefix(err.Error(), "the copy ")
 	if !withinRe.MatchString(what) {
 		return s.Name + " " + what + "."
 	}
 	what = withinRe.ReplaceAllString(what, " within "+pretty(timeout))
-	msg := fmt.Sprintf("%s %s, so Stackstead stopped it while it was still running.", s.Name, what)
+	var msg string
+	switch {
+	case steady:
+		msg = fmt.Sprintf("%s %s, so Stackstead stopped it while it was still running.", s.Name, what)
+	case restarts == 1:
+		msg = fmt.Sprintf("%s %s, so Stackstead stopped it. It restarted once while it waited.", s.Name, what)
+	case restarts > 1:
+		msg = fmt.Sprintf("%s %s, so Stackstead stopped it. It restarted %d times while it waited.", s.Name, what, restarts)
+	default:
+		msg = fmt.Sprintf("%s %s, so Stackstead stopped it.", s.Name, what)
+	}
 	last := lastOutputLine(tail)
 	if last == "" {
 		return msg
 	}
-	msg += fmt.Sprintf(" Its last line was %q.", last)
-	if migrationRe.MatchString(tail) {
+	msg += fmt.Sprintf(" Its last line was \"%s\".", last)
+	if migrationRunning(tailLines(tail, migrationLines)) {
 		msg += " That looks like a migration running at start. Move it to the Release command (Settings, Deploy behaviour): it runs once before the new copies start and the health check does not time it."
 	}
 	return msg
 }
 
-// lastOutputLine is the last non-empty line of text.
-func lastOutputLine(text string) string {
-	lines := strings.Split(strings.TrimSpace(text), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if l := strings.TrimSpace(lines[i]); l != "" {
-			return l
+// escapeRe finds terminal escape codes (colours, cursor moves) in output.
+var escapeRe = regexp.MustCompile(`\x1b(\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)?|[@-Z\\-_])`)
+
+// plainLine is a line of output as a person reads it: what is left on the
+// screen after carriage returns (progress written over itself shows only its
+// last state), with escape codes and other control characters taken out.
+func plainLine(l string) string {
+	l = escapeRe.ReplaceAllString(l, "")
+	if i := strings.LastIndexByte(strings.TrimRight(l, "\r"), '\r'); i >= 0 {
+		l = l[i+1:]
+	}
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r == '\t' {
+			return ' '
 		}
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, l))
+}
+
+// tailLines are the last n non-empty lines of text, made plain.
+func tailLines(text string, n int) []string {
+	var out []string
+	lines := strings.Split(text, "\n")
+	for i := len(lines) - 1; i >= 0 && len(out) < n; i-- {
+		if l := plainLine(lines[i]); l != "" {
+			out = append([]string{l}, out...)
+		}
+	}
+	return out
+}
+
+// lastOutputLine is the last non-empty line of text, made plain.
+func lastOutputLine(text string) string {
+	if l := tailLines(text, 1); len(l) == 1 {
+		return l[0]
 	}
 	return ""
 }

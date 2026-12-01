@@ -207,7 +207,9 @@ type Route struct {
 	// https://RedirectTo plus the path and query asked for, instead of the
 	// app (#1089, #1161). The control server takes it only from the app's own
 	// addresses. Upstreams are still sent, so an older helper, which does not
-	// know this field, serves the app there instead.
+	// know this field, serves the app there instead; BasicAuth is sent with
+	// them, so that helper asks for the app's password first (#1174). A
+	// helper that knows this field answers the redirect without it.
 	RedirectTo string `json:"redirectTo,omitempty"`
 }
 

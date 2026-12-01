@@ -558,6 +558,7 @@ func TestList_FlagsWeakSecrets(t *testing.T) {
 	f.set(t, map[string]any{"name": "PIN", "value": "1234", "secret": true})
 	f.set(t, map[string]any{"name": "API_KEY", "value": "key-123456789", "secret": true})
 	f.set(t, map[string]any{"name": "PLAIN", "value": "booking"})
+	f.set(t, map[string]any{"name": "TINY", "value": "abc", "secret": true})
 	list, err := variables.List(context.Background(), f.pool, f.box, as(tenancy.RoleOwner), f.ws, f.env)
 	if err != nil {
 		t.Fatal(err)
@@ -568,5 +569,13 @@ func TestList_FlagsWeakSecrets(t *testing.T) {
 	}
 	if got["DB_NAME"] != "name" || got["PIN"] != "short" || got["API_KEY"] != "" || got["PLAIN"] != "" {
 		t.Fatalf("weak = %v", got)
+	}
+	// #1173: under 4 characters a secret is never hidden in logs at all,
+	// which the warning must say: it is "unmasked", not only "short".
+	if got["TINY"] != "unmasked" {
+		t.Fatalf("weak TINY = %q, want unmasked", got["TINY"])
+	}
+	if variables.MaskValues([]string{"abc"}, "key abc") != "key abc" {
+		t.Fatal("a secret under 4 characters is masked; the warning would be wrong")
 	}
 }

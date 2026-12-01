@@ -4,10 +4,12 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -284,6 +286,31 @@ func TestServerAPI_ShowsAHelperOnTheOldAddress(t *testing.T) {
 	}
 }
 
+// A connected server says how fast its helper answers, and the address it
+// connects from; one not connected says neither (V7, servers).
+func TestServerAPI_ShowsHowFastTheHelperAnswersAndItsAddress(t *testing.T) {
+	var connected bool
+	e := newServerEnvChange(t, nil, func(d *api.Deps) {
+		d.HelperAnswersIn = func(uuid.UUID) (time.Duration, bool) { return 42*time.Millisecond + 300*time.Microsecond, connected }
+	})
+	owner, ws := e.admin()
+	id := e.addServer(t, ws, "main-01", nil)
+	_, _ = e.deps.Pool.Exec(context.Background(), `update servers set public_ip = '203.0.113.7' where id = $1`, id)
+	url := "/api/v1/workspaces/" + ws + "/servers/" + id.String()
+	_, out := e.do(owner, "GET", url, nil)
+	if _, ok := out["answersInMs"]; ok {
+		t.Fatalf("an unconnected server shows a time: %v", out)
+	}
+	if out["ip"] != "203.0.113.7" {
+		t.Fatalf("ip = %v, want 203.0.113.7", out["ip"])
+	}
+	connected = true
+	_, out = e.do(owner, "GET", url, nil)
+	if out["answersInMs"] != float64(42) {
+		t.Fatalf("answersInMs = %v, want 42", out["answersInMs"])
+	}
+}
+
 // A server whose Docker Engine is behind the current release says so (#92).
 func TestServerAPI_DockerBehind(t *testing.T) {
 	e := newServerEnv(t)
@@ -449,5 +476,35 @@ func TestServerAPI_SaysTheHelperWasTurnedAway(t *testing.T) {
 	refused = &fleet.Refusal{At: time.Now(), Why: "64 connections were already open from 203.0.113.5, the most one address may have"}
 	if raw := e.raw(c, url); !strings.Contains(raw, "turned its helper") || !strings.Contains(raw, "203.0.113.5") {
 		t.Fatalf("server = %s, want the refusal in its status sentence", raw)
+	}
+}
+
+// #1173: the refusal lookup runs on the request's context (it ends when
+// the request does), not on a background one.
+func TestServerAPI_RefusalLookupUsesTheRequest(t *testing.T) {
+	var mu sync.Mutex
+	fromRequest, asked := true, 0
+	e := newServerEnvChange(t, nil, func(d *api.Deps) {
+		d.HelperRefused = func(ctx context.Context, _ uuid.UUID) *fleet.Refusal {
+			mu.Lock()
+			defer mu.Unlock()
+			asked++
+			if ctx.Value(http.ServerContextKey) == nil {
+				fromRequest = false
+			}
+			return nil
+		}
+	})
+	c, ws := e.admin()
+	id := e.addServer(t, ws, "main-01", nil)
+	e.raw(c, "/api/v1/workspaces/"+ws+"/servers/"+id.String())
+	e.raw(c, "/api/v1/workspaces/"+ws+"/servers")
+	mu.Lock()
+	defer mu.Unlock()
+	if asked == 0 {
+		t.Fatal("the refusal was never looked up")
+	}
+	if !fromRequest {
+		t.Fatal("the refusal lookup did not run on the request's context")
 	}
 }
