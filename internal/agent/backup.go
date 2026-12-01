@@ -169,8 +169,12 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 			return fail("%q is not a share of the data to check.", b.Verify)
 		}
 		say("Removing restore points past their keep date…")
-		if err := r.forget(ctx, b, pw); err != nil {
+		forgotten, err := r.forget(ctx, b, pw)
+		if err != nil {
 			return fail("%s", resticMessage(err))
+		}
+		if len(forgotten) > 0 {
+			res.Backup = &proto.BackupResult{Forgotten: forgotten}
 		}
 		if b.Verify != "" {
 			say("Reading back part of the stored data…")
@@ -435,10 +439,12 @@ func (r *Reconciler) backupParts(ctx context.Context, res proto.JobResult, b *pr
 	}
 	if b.Keep != nil {
 		say("Removing restore points past their keep date…")
-		if err := r.forget(ctx, b, pw); err != nil {
+		forgotten, err := r.forget(ctx, b, pw)
+		if err != nil {
 			// The backup itself is safe; retention runs again next time.
 			res.Detail = "Retention did not run: " + resticMessage(err)
 		}
+		res.Backup.Forgotten = forgotten
 	}
 	return res
 }
@@ -604,8 +610,10 @@ func (r *Reconciler) liveDatabase(ctx context.Context, repo proto.Repo, pw []byt
 }
 
 // forget applies retention to the job's service (or the platform), keeping
-// points kept for good and undo points; prune frees space when asked.
-func (r *Reconciler) forget(ctx context.Context, b *proto.BackupJob, pw []byte) error {
+// points kept for good and undo points; prune frees space when asked. A
+// retention forget runs with --json and returns the full names of the
+// restore points it removed (#1169); a forget by name returns none.
+func (r *Reconciler) forget(ctx context.Context, b *proto.BackupJob, pw []byte) ([]string, error) {
 	if len(b.ForgetIDs) > 0 {
 		args := []string{"forget"}
 		if b.Prune {
@@ -614,22 +622,22 @@ func (r *Reconciler) forget(ctx context.Context, b *proto.BackupJob, pw []byte) 
 		args = append(args, "--")
 		for _, id := range b.ForgetIDs {
 			if !snapshotName.MatchString(id) {
-				return fmt.Errorf("%q is not a restore point's name", id)
+				return nil, fmt.Errorf("%q is not a restore point's name", id)
 			}
 			args = append(args, id)
 		}
 		_, err := r.Restic.Run(ctx, b.Repo, pw, args, nil, nil, io.Discard)
-		return err
+		return nil, err
 	}
 	if b.Keep == nil {
 		if !b.Prune {
 			// Without rules, forget would keep only points kept for good.
-			return errors.New("the job gave no rule for which restore points to keep")
+			return nil, errors.New("the job gave no rule for which restore points to keep")
 		}
 		_, err := r.Restic.Run(ctx, b.Repo, pw, []string{"prune"}, nil, nil, io.Discard)
-		return err
+		return nil, err
 	}
-	args := []string{"forget"}
+	args := []string{"forget", "--json"}
 	for _, t := range b.Tags {
 		if strings.HasPrefix(t, "service:") || t == "platform" {
 			args = append(args, "--tag", t)
@@ -649,6 +657,41 @@ func (r *Reconciler) forget(ctx context.Context, b *proto.BackupJob, pw []byte) 
 	if b.Prune {
 		args = append(args, "--prune")
 	}
-	_, err := r.Restic.Run(ctx, b.Repo, pw, args, nil, nil, io.Discard)
-	return err
+	var out bytes.Buffer
+	if _, err := r.Restic.Run(ctx, b.Repo, pw, args, nil, nil, &out); err != nil {
+		return nil, err
+	}
+	return removedOf(out.Bytes()), nil
+}
+
+// removedOf reads the full names of the restore points restic's
+// forget --json answer removed: one JSON array of groups, each with what
+// it kept and what it removed. Other lines (prune's words) are skipped, and
+// only what reads as a restore point's name is returned.
+func removedOf(out []byte) []string {
+	var names []string
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	sc.Buffer(make([]byte, 64<<10), 64<<20)
+	for sc.Scan() {
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 || line[0] != '[' {
+			continue
+		}
+		var groups []struct {
+			Remove []struct {
+				ID string `json:"id"`
+			} `json:"remove"`
+		}
+		if json.Unmarshal(line, &groups) != nil {
+			continue
+		}
+		for _, g := range groups {
+			for _, s := range g.Remove {
+				if snapshotName.MatchString(s.ID) {
+					names = append(names, s.ID)
+				}
+			}
+		}
+	}
+	return names
 }

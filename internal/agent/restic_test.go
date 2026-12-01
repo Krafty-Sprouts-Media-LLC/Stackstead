@@ -941,3 +941,44 @@ func TestBackupWritesTheBucketMap(t *testing.T) {
 		t.Fatalf("a failed backup wrote the map: ok %v, wrote %v", res.OK, wrote)
 	}
 }
+
+// #1169: the retention forget after a backup says which restore points it
+// removed, read from restic's --json answer, so the control server stops
+// offering them for restore.
+func TestBackupRetentionReportsWhatItRemoved(t *testing.T) {
+	h := newHelperWorld(t)
+	gone1, gone2 := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		switch args[0] {
+		case "backup":
+			return `{"message_type":"summary","snapshot_id":"` + strings.Repeat("c", 64) + `","data_added":1}` + "\n", nil
+		case "forget":
+			return `[{"host":"svc1","keep":[{"id":"` + strings.Repeat("c", 64) + `","short_id":"cccccccc"}],` +
+				`"remove":[{"id":"` + gone1 + `","short_id":"aaaaaaaa"}]},` +
+				`{"host":"svc1","keep":[],"remove":[{"id":"` + gone2 + `","short_id":"bbbbbbbb"},{"id":"not-a-name"}]}]` + "\n", nil
+		}
+		return "", nil
+	}
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"settings"}, Settings: []byte("{}"), Tags: []string{"service:svc1"},
+		Keep: &proto.Retention{Daily: 7}})
+	if !res.OK {
+		t.Fatalf("backup failed: %s", res.Message)
+	}
+	if got := strings.Join(res.Backup.Forgotten, ","); got != gone1+","+gone2 {
+		t.Fatalf("forgotten = %q, want the two removed names", got)
+	}
+	if args := strings.Join(h.f.find("forget")[0].o.Cmd, " "); !strings.Contains(args, "--json") {
+		t.Fatalf("forget args %q lack --json", args)
+	}
+}
+
+// #1169: a retention forget that removed nothing reports nothing, and one
+// whose answer is not JSON still keeps the backup.
+func TestBackupRetentionWithoutRemovalsReportsNone(t *testing.T) {
+	h := newHelperWorld(t)
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"settings"}, Settings: []byte("{}"), Tags: []string{"service:svc1"},
+		Keep: &proto.Retention{Daily: 7}})
+	if !res.OK || len(res.Backup.Forgotten) != 0 {
+		t.Fatalf("result = %+v", res)
+	}
+}
