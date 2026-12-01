@@ -219,7 +219,7 @@ func (s *server) serviceRuns(w http.ResponseWriter, r *http.Request) {
 }
 
 // failedStarts reads, for the failed deployments listed, the parts whose own
-// start (or its health check) failed.
+// start failed (its start step, which its health check finishes).
 func failedStarts(ctx context.Context, q db.Querier, deps []deploys.Deployment) (map[uuid.UUID]map[uuid.UUID]bool, error) {
 	var failed []uuid.UUID
 	for _, d := range deps {
@@ -232,7 +232,7 @@ func failedStarts(ctx context.Context, q db.Querier, deps []deploys.Deployment) 
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `select deployment_id, split_part(key, ':', 2) from deployment_steps
-		where deployment_id = any($1) and state = 'failed' and (key like 'start:%' or key like 'health:%')`, failed)
+		where deployment_id = any($1) and state = 'failed' and key like 'start:%'`, failed)
 	if err != nil {
 		return nil, err
 	}
@@ -253,9 +253,9 @@ func failedStarts(ctx context.Context, q db.Querier, deps []deploys.Deployment) 
 	return out, rows.Err()
 }
 
-// failedPartStates says how each part of a failed deployment did, as the
-// app's deploys list does: "failed" when its own start failed, "notStarted"
-// when it failed elsewhere and nothing runs for the part. A part that runs a
+// failedPartStates says which parts of a failed deployment are in trouble
+// because of it: "failed" when its own start failed, "notStarted" when it
+// failed elsewhere and nothing runs for the part now. A part that runs a
 // version (it kept its earlier one) is left out, so the dashboard never calls
 // a part that started, or was never reached, failed (#1199). Other
 // deployments have none.

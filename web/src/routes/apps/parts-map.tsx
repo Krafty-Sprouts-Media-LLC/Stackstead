@@ -34,6 +34,9 @@ export const MAP_MIN_WIDTH = 620
 /** More parts than this are a list first (the drawing's M2_MAX_MAP). */
 export const MAP_MAX_PARTS = 10
 
+/** The words with their first letter small, to follow "but": an alert's own names keep their case. */
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
+
 /**
  * A part as the map shows it: why is the reason it is in trouble, worked out
  * by the page from its open alerts and deploys (an alert's title, or "Its last
@@ -157,7 +160,7 @@ function layout(parts: ShownPart[]) {
 					from: p.id,
 					to: t,
 					bad: partState(p).tone === 'err',
-					label: `${p.name} reaches ${name(t)}${partState(p).tone === 'err' ? ', but ' + failNote(p.status, p.why).toLowerCase() : ''}`,
+					label: `${p.name} reaches ${name(t)}${partState(p).tone === 'err' ? `, but ${lowerFirst(failNote(p.status, p.why))}` : ''}`,
 				})
 	const lanes: { key: string; title: string; parts: ShownPart[] }[] = [
 		...(pub ? [{ key: 'visitors', title: 'Internet', parts: [] as ShownPart[] }] : []),
