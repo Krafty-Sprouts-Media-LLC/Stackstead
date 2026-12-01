@@ -94,14 +94,7 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 	// The app's password covers every address that shows it (#1181): its
 	// own domains' (#103), or for a restore's test copy the password the
 	// restore showed once.
-	app := appPassword(own)
-	if app == nil {
-		var user, hash string
-		if q.QueryRow(ctx, `select r.username, r.password_hash from restores r join services c on c.id = $1
-			where c.restore_of is not null and r.copies ->> c.restore_of::text = c.id::text and r.password_hash <> ''`, s.ID).Scan(&user, &hash) == nil {
-			app = &proto.BasicAuth{Username: user, PasswordHash: hash}
-		}
-	}
+	app := appPasswordOf(ctx, q, s.ID, own)
 	if t != "" {
 		temp := proto.Route{ServiceID: s.ID.String(), Hosts: []string{t}, Upstreams: up, ForceHTTPS: true, BasicAuth: app}
 		// A redirect keeps the password while it still carries the
@@ -120,6 +113,10 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 		// address that shows it, unless this one was made public on purpose
 		// (#1181). One that redirects keeps it for older helpers (#1174).
 		r.BasicAuth, _ = passwordFor(app, d)
+		// An address that asks for a password is reached only over HTTPS,
+		// whatever its Force HTTPS, so the password never crosses the
+		// network unencrypted (#1185).
+		r.ForceHTTPS = d.ForceHTTPS || r.BasicAuth != nil
 		if d.Role == RoleRedirect && target != "" && target != d.Host {
 			// The password stays, as on the Stackstead address (#1174).
 			r.RedirectTo = target
@@ -137,7 +134,7 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 			}
 			// It carries the upstreams for an older helper, so it carries the
 			// domain's password too (#1174).
-			out = append(out, proto.Route{ServiceID: s.ID.String(), Hosts: []string{w}, Upstreams: up, ForceHTTPS: d.ForceHTTPS, RedirectTo: to,
+			out = append(out, proto.Route{ServiceID: s.ID.String(), Hosts: []string{w}, Upstreams: up, ForceHTTPS: r.ForceHTTPS, RedirectTo: to,
 				BasicAuth: r.BasicAuth})
 		}
 	}

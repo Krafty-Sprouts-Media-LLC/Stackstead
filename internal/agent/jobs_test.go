@@ -282,6 +282,11 @@ func TestJobs_FinishedMigrationGetsNoReleaseHint(t *testing.T) {
 		{"Running migrations", "Migrations applied", "migrated 4 tables", "listening on 127.0.0.1:3000"},
 		{"booting", "migrations complete", "server ready"},
 		{"Running prisma migrate deploy", "All migrations have been successfully applied.", "a", "b", "c", "listening on 127.0.0.1:3000"},
+		// #1173 review: the last lines say it started and also that it
+		// finished, so it is not still running.
+		{"booting", "Running migrations", "Migrations applied"},
+		{"Applying migration 0042_orders", "done"},
+		{"Running migrate up", "migrations complete"},
 	} {
 		f := newFakeDocker()
 		f.healthErr = errors.New("did not answer on port 3000 at / within 5m0s")

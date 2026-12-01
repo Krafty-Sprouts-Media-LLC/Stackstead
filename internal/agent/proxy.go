@@ -503,7 +503,7 @@ func standard(r proto.Route) []any {
 // buildCaddyConfig turns proxy routes (with upstreams already resolved to
 // addresses) into Caddy's JSON configuration: an HTTPS server with every
 // route, and an HTTP server that redirects to HTTPS or serves the same
-// routes when HTTPS is not forced.
+// routes when HTTPS is not forced and no password is asked.
 func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 	routes := slices.Clone(c.Routes)
 	// Longer path prefixes first, so /api wins over / on the same host.
@@ -559,7 +559,10 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 			}
 		}
 		httpsRoutes = append(append(httpsRoutes, wwwRoutes...), app)
-		if r.ForceHTTPS {
+		// A route that asks for a password is never served over plain
+		// HTTP, whatever the control server said: the password would cross
+		// the network unencrypted (#1185).
+		if r.ForceHTTPS || r.BasicAuth != nil {
 			httpRoutes = append(httpRoutes, obj{"match": []any{obj{"host": append(slices.Clone(r.Hosts), wwwHosts...), "path": onlyPaths}}, "handle": []any{redirect("https://{http.request.host}{http.request.uri}")}, "terminal": true})
 		} else {
 			httpRoutes = append(append(httpRoutes, wwwRoutes...), app)
