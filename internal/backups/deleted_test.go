@@ -739,6 +739,43 @@ func TestLateForgetsGoOneByOne(t *testing.T) {
 	}
 }
 
+// #1179: an app deleted right after a volumes backup is recorded keeps that
+// restore point's volume names: they are written with the run's end, in
+// one statement, so no moment exists where the run is done without them.
+func TestDeleteRightAfterAVolumesBackupKeepsItsVolumes(t *testing.T) {
+	x := newDeletedWorld(t)
+	var once sync.Once
+	var run uuid.UUID
+	var delErr error
+	x.s.SetAfterRecorded(func(r backups.Run) {
+		if r.ServiceID != x.notes || r.Part != backups.PartVolumes {
+			return
+		}
+		once.Do(func() {
+			run = r.ID
+			// Not deleteShop: t.Fatal may not run off the test's goroutine.
+			_, delErr = x.exec(t, owner, "project.delete", map[string]any{"projectId": x.project, "withParts": true, "deleteBackups": false})
+		})
+	})
+	if _, err := x.exec(t, owner, "backup.run", map[string]any{"serviceId": x.notes}); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, x.now.Add(time.Minute))
+	if run == uuid.Nil {
+		t.Fatal("no volumes backup of notes was recorded")
+	}
+	if delErr != nil {
+		t.Fatalf("deleting Shop: %v", delErr)
+	}
+	var vols []string
+	if err := x.pool.QueryRow(context.Background(), `select volumes from deleted_app_points where id = $1`, run).Scan(&vols); err != nil {
+		t.Fatal(err)
+	}
+	if len(vols) == 0 {
+		t.Fatal("the restore point kept with the deleted app has no volume names")
+	}
+}
+
 // #1169: a restore point that retention removed is no longer counted or
 // offered with the deleted app it belonged to.
 func TestRetentionForgottenPointLeavesTheDeletedApp(t *testing.T) {
