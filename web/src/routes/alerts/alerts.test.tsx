@@ -149,8 +149,8 @@ describe('Alerts', () => {
 					alerts: [
 						alert({
 							state: 'resolved',
-							openedAt: '2026-11-18T10:00:00Z',
-							resolvedAt: '2026-11-18T10:12:00Z',
+							openedAt: new Date(Date.now() - 86_400_000).toISOString(),
+							resolvedAt: new Date(Date.now() - 86_400_000 + 12 * 60_000).toISOString(),
 						}),
 					],
 				},
@@ -160,6 +160,16 @@ describe('Alerts', () => {
 		const ended = await screen.findByRole('region', { name: 'Ended' })
 		expect(await within(ended).findByText('Stopped: shop-web')).toBeInTheDocument()
 		expect(within(ended).getByText(/Lasted 12 minutes\./)).toBeInTheDocument()
+		expect(within(ended).getByRole('table', { name: 'Ended' })).toBeInTheDocument()
+		expect(screen.getByLabelText('The alerts in numbers')).toHaveTextContent('Ended, 7 days1')
+	})
+
+	it('draws nothing it has not built: no Waiting for your OK, no Coming soon', async () => {
+		api()
+		renderAt('/w1/alerts')
+		await problem('Stopped: shop-web')
+		expect(screen.queryByText('Coming soon')).not.toBeInTheDocument()
+		expect(screen.queryByText('Waiting for your OK')).not.toBeInTheDocument()
 	})
 
 	it('the old history address is not a page', async () => {
