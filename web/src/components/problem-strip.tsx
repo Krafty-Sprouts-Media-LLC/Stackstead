@@ -17,13 +17,17 @@ const SURFACE: Record<StripTone, string> = {
 }
 
 const ICON: Record<StripTone, ReactNode> = {
-	err: <CircleAlertIcon className="mt-0.5 size-4.5 shrink-0 text-err" aria-hidden="true" />,
-	warn: <TriangleAlertIcon className="mt-0.5 size-4.5 shrink-0 text-warn" aria-hidden="true" />,
-	idea: <LightbulbIcon className="mt-0.5 size-4.5 shrink-0 text-brand" aria-hidden="true" />,
-	done: <CircleCheckIcon className="mt-0.5 size-4.5 shrink-0 text-ok" aria-hidden="true" />,
+	err: <CircleAlertIcon className="size-4.5 shrink-0 text-err" aria-hidden="true" />,
+	warn: <TriangleAlertIcon className="size-4.5 shrink-0 text-warn" aria-hidden="true" />,
+	idea: <LightbulbIcon className="size-4.5 shrink-0 text-brand" aria-hidden="true" />,
+	done: <CircleCheckIcon className="size-4.5 shrink-0 text-ok" aria-hidden="true" />,
 }
 
-/** One problem as a flat strip; children are its fix (buttons and links). */
+/**
+ * One problem as a flat strip (redesign/v7 .v7c-alert > .prob). Narrow, the fix sits under the
+ * words, in the column of the words; from 1100px of the page's own width it sits at the right,
+ * the strip's one row centred. The page that holds it is the container (an `@container`).
+ */
 export function ProblemStrip({
 	tone,
 	title,
@@ -45,23 +49,21 @@ export function ProblemStrip({
 		<article
 			aria-labelledby={id}
 			data-tone={tone}
-			className={cn('@container rounded-2xl px-5 py-4', SURFACE[tone], className)}
+			className={cn('rounded-card px-5', SURFACE[tone], className)}
 		>
-			<div className="flex flex-wrap gap-x-3.5 gap-y-2.5 @3xl:flex-nowrap @3xl:items-center">
-				<div className="flex min-w-0 flex-1 basis-full gap-3.5 @3xl:basis-auto">
-					{ICON[tone]}
-					<div className="min-w-0">
-						<div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-							<h3 id={id} className="font-semibold tracking-tight">
-								{title}
-							</h3>
-							{tag}
-						</div>
-						<p className="mt-0.75 max-w-180 text-ink-2">{cause}</p>
+			<div className="grid grid-cols-prob gap-x-3.5 gap-y-1 py-4 @strip:grid-cols-prob-wide @strip:items-center">
+				<span className="mt-0.5 @strip:self-start">{ICON[tone]}</span>
+				<div className="min-w-0">
+					<div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+						<h3 id={id} className="font-semibold tracking-h2">
+							{title}
+						</h3>
+						{tag}
 					</div>
+					<p className="mt-0.75 max-w-180 text-ink-2">{cause}</p>
 				</div>
 				{children && (
-					<div className="ml-8 flex flex-wrap items-center gap-2 @3xl:ml-0 @3xl:shrink-0 @3xl:flex-nowrap">
+					<div className="col-start-2 mt-2.5 flex flex-wrap items-center gap-2 @strip:col-start-3 @strip:row-start-1 @strip:mt-0 @strip:flex-nowrap">
 						{children}
 					</div>
 				)}

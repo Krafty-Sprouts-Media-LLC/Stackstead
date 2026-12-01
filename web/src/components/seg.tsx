@@ -45,7 +45,7 @@ export function Seg<T extends string>({
 		<div
 			role="radiogroup"
 			aria-label={label}
-			className="inline-flex flex-wrap gap-0.5 rounded-lg bg-sunken p-0.75"
+			className="inline-flex flex-wrap gap-0.5 rounded-seg bg-sunken p-0.75"
 		>
 			{options.map(([v, name], i) => (
 				// biome-ignore lint/a11y/useSemanticElements: a segmented switch is a row of buttons that act as one radio group.
@@ -59,7 +59,7 @@ export function Seg<T extends string>({
 					onClick={() => !off(v) && onChange(v)}
 					onKeyDown={(e) => move(e, i)}
 					className={cn(
-						'inline-flex items-center gap-1.5 rounded-md font-medium whitespace-nowrap text-ink-2 transition-colors hover:text-ink aria-disabled:cursor-not-allowed aria-disabled:text-ink-3 aria-disabled:opacity-70 aria-disabled:hover:text-ink-3 aria-checked:bg-bg aria-checked:text-ink aria-checked:shadow-xs aria-checked:ring-1 aria-checked:ring-line',
+						'inline-flex items-center gap-1.5 rounded-md font-medium whitespace-nowrap text-ink-2 transition-colors hover:text-ink aria-disabled:cursor-not-allowed aria-disabled:text-ink-3 aria-disabled:opacity-70 aria-disabled:hover:text-ink-3 aria-checked:bg-bg aria-checked:text-ink aria-checked:shadow-seg',
 						small ? 'h-6 px-2.25 text-note' : 'h-7 px-2.75 text-ui',
 					)}
 				>

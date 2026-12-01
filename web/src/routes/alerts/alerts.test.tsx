@@ -207,7 +207,6 @@ describe('Home', () => {
 			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
 		})
 		renderAt('/w1')
-		await screen.findByRole('heading', { name: /^For you/ })
 		const items = await screen.findAllByRole('article')
 		expect(items[0]).toHaveTextContent('Stopped: shop-web')
 	})

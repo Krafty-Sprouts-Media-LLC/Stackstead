@@ -427,3 +427,64 @@ SCREENS['changes-deploying'] = changesScreen('waiting', {
 		await page.waitForTimeout(800)
 	},
 })
+
+// V7 (#1039): Home against redesign/v7 views/home7.js. Run with --v7 --strict.
+// `allow` lists the differences kept on purpose, each as "element.property".
+SCREENS.home7 = {
+	live: '/w1',
+	v6: '#/',
+	liveReady: 'h1',
+	pairs: [
+		['sentence', 'main h1', '.h7-say'],
+		['lead', 'main header p', '.h7 .lead'],
+		['strip', 'main [data-tone]', '.h7-strips .v7c-alert'],
+		['strip title', 'main [data-tone] h3', '.v7c-alert .prob .t'],
+		['strip cause', 'main [data-tone] p', '.v7c-alert .prob .c'],
+		['strip fix', 'main [data-tone] > div > div:last-child', '.v7c-alert .prob .acts'],
+		['empty server note', 'main div.bg-side', '.e7o'],
+		['empty server note text', 'main div.bg-side > p', '.e7o p'],
+		['range switch', '[aria-label="Time range"]', '.v7c-how .seg'],
+		['range choice', '[aria-label="Time range"] button', '.v7c-how .seg button'],
+		['chart heading', 'main section[aria-label="How everything is doing"] h2', '.v7c-how .h2'],
+		['chart card', 'figure', '.v7c-card'],
+		['card name', 'figure > p:first-child', '.v7c-card .k'],
+		['card number', 'figure > p:nth-child(2)', '.v7c-card .v'],
+		['card comparison', 'figure > p:nth-child(3)', '.v7c-d'],
+		['where heading', 'main section[aria-label="Where everything runs"] h2', '.v7c-grid .sec-h .h2'],
+		[
+			'where heading row',
+			'main section[aria-label="Where everything runs"] > div > div',
+			'.v7c-grid .sec-h .h2',
+		],
+		['server row', 'main section[aria-label="Where everything runs"] a[href*="/servers/"]', '.host-name'],
+		['now heading', 'main section[aria-label="Now"] h2', '.v7-side .h2'],
+		['moment', 'main section[aria-label="Now"] li', '.v7-time li'],
+		['facts strip', 'dl[aria-label="And the rest"]', '.v7c-facts'],
+		['fact name', 'dl[aria-label="And the rest"] dt', '.v7c-facts dt'],
+		['fact value', 'dl[aria-label="And the rest"] dd', '.v7c-facts dd'],
+	],
+	// Kept on purpose, each needing the owner's OK:
+	//  - the facts strip has 4 cells, not 5 (no Certificates: nothing reports them yet), so its column
+	//    widths differ; every other property of the strip and its cells is identical;
+	//  - the time column of Now follows the sample times the drawing and the fixtures each hold.
+	allow: [
+		// The drawing's sample problem is the memory fix with a size picker; the fixtures' is another
+		// alert with one button. The strip's type, spacing and corners are identical.
+		'strip.height',
+		'strip title.width',
+		'strip cause.width',
+		'strip cause.height',
+		'strip fix.width',
+		'facts strip.gridTemplateColumns',
+		'fact name.width',
+		'fact value.width',
+		'moment.gridTemplateColumns',
+		// The drawing's h2 holds the count and the hint; the page's Section puts them beside the h2.
+		// The row (next pair) matches it in size and layout, the h2 in type.
+		'where heading.width',
+		'where heading row.fontSize',
+		'where heading row.fontWeight',
+		'where heading row.lineHeight',
+		'where heading row.letterSpacing',
+	],
+}

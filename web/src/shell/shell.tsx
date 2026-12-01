@@ -291,7 +291,7 @@ function PlatformNav({ running, onFind }: { running: number; onFind: () => void 
 	return (
 		<nav
 			aria-label="Stackstead"
-			className="flex h-full w-62 flex-col overflow-hidden bg-side px-2.5 pt-3 pb-2.5 whitespace-nowrap"
+			className="flex h-full w-full flex-col overflow-hidden bg-side px-2.5 pt-3 pb-2.5 whitespace-nowrap"
 		>
 			<WorkspaceSwitcher current={current} folded={false} />
 			{current && (
@@ -508,7 +508,7 @@ function Frame({ children }: { children: ReactNode }) {
 				id="sidebar"
 				aria-label="Sidebar"
 				data-open={open}
-				className="fixed inset-y-0 left-0 z-50 flex h-svh shrink-0 -translate-x-full border-r bg-side shadow-pop transition-all duration-200 data-open:translate-x-0 max-lg:invisible max-lg:data-open:visible lg:sticky lg:top-0 lg:translate-x-0 lg:shadow-none"
+				className="fixed inset-y-0 left-0 z-50 flex h-svh w-62 shrink-0 -translate-x-full border-r bg-side shadow-pop transition-all duration-200 data-open:translate-x-0 max-lg:invisible max-lg:data-open:visible lg:sticky lg:top-0 lg:translate-x-0 lg:shadow-none"
 			>
 				<PlatformNav running={running.data?.length ?? 0} onFind={() => setFinding(true)} />
 			</aside>

@@ -173,3 +173,36 @@ func TestOverviewMedianIgnoresSitesWithoutTimes(t *testing.T) {
 		t.Fatalf("a site with no times must not pull the median down: %v", out["traffic"])
 	}
 }
+
+// With compare=day the overview also carries the same traffic a day earlier,
+// on the same points, for Home's "against yesterday" lines.
+func TestOverviewCompareDay(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	base, svc, server := overviewSetup(t, e, c, ws)
+	ctx := context.Background()
+	_, _ = e.deps.Pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{port}', '80') where id = $1`, svc)
+	then := time.Now().UTC().Add(-24 * time.Hour)
+	_, _ = e.deps.Pool.Exec(ctx, `insert into site_samples (host, service_id, server_id, at, requests, r5xx, p50_ms) values ('a.example', $1, $2, $3, 10, 1, 70)`, svc, server, then)
+	_, out := e.do(c, "GET", base+"/overview?range=24h&compare=day", nil)
+	before, _ := out["before"].(map[string]any)
+	if before == nil {
+		t.Fatalf("no before in %v", out)
+	}
+	sum := 0.0
+	for _, v := range before["requests"].([]any) {
+		if f, ok := v.(float64); ok {
+			sum += f
+		}
+	}
+	if sum != 10 {
+		t.Fatalf("before requests sum = %v", sum)
+	}
+	_, plain := e.do(c, "GET", base+"/overview?range=24h", nil)
+	if _, has := plain["before"]; has {
+		t.Fatalf("before without compare: %v", plain["before"])
+	}
+	if code, _ := e.do(c, "GET", base+"/overview?range=24h&compare=year", nil); code != 422 {
+		t.Fatalf("bad compare = %d", code)
+	}
+}

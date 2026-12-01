@@ -74,6 +74,11 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, invalid("Choose a time range: 1h, 24h or 7d."), s.Logf)
 		return
 	}
+	shift, ok := compareShift(r.URL.Query().Get("compare"))
+	if !ok {
+		WriteError(w, invalid("Compare with day or week, or leave it out."), s.Logf)
+		return
+	}
 	rng, _ := metrics.ParseRange(name)
 	minute, _ := metrics.ParseRange("1h")
 	ctx, now := r.Context(), s.Now()
@@ -106,10 +111,20 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 		}
 		lm.P50Ms = mt.P50Ms[n-2]
 	}
-	writeJSON(w, 200, map[string]any{
+	out := map[string]any{
 		"range": rng.Name, "stepSeconds": int(rng.Step.Seconds()), "times": times,
 		"traffic": traffic, "lastMinute": lm, "servers": groupByServer(svcs),
-	})
+	}
+	if shift > 0 {
+		// The same hours a day (or on a week chart, a week) earlier, point for point.
+		before, _, err := s.sumTraffic(ctx, svcs, rng, now.Add(-shift))
+		if err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		out["before"] = before
+	}
+	writeJSON(w, 200, out)
 }
 
 // overviewServices reads the visible services with their server, project and

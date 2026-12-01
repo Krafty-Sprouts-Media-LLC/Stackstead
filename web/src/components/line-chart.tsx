@@ -21,8 +21,8 @@ export function LineChart({
 	/** Three labels under the chart; none for a small chart in a row. */
 	axis?: [string, string, string]
 	height?: number
-	/** brand: the blue line; quiet: v6's grey line on the fill colour; bad: red. */
-	tone?: 'brand' | 'quiet' | 'bad'
+	/** brand: the blue line; quiet: v6's grey line on the fill colour; bad: red; ok: green (uptime). */
+	tone?: 'brand' | 'quiet' | 'bad' | 'ok'
 	/** The top of the chart, when it must not follow the values (a memory limit). */
 	max?: number
 	/** A dashed line at this value. */
@@ -49,7 +49,15 @@ export function LineChart({
 			>
 				<path
 					d={`${line} L100,${height} L0,${height} Z`}
-					className={tone === 'brand' ? 'fill-brand-soft' : tone === 'bad' ? 'fill-err-soft' : 'fill-fill'}
+					className={
+						tone === 'brand'
+							? 'fill-brand-soft'
+							: tone === 'bad'
+								? 'fill-err-soft'
+								: tone === 'ok'
+									? 'fill-ok-soft'
+									: 'fill-fill'
+					}
 				/>
 				{limit != null && (
 					<path
@@ -64,7 +72,13 @@ export function LineChart({
 					d={line}
 					className={cn(
 						'fill-none',
-						tone === 'brand' ? 'stroke-brand' : tone === 'bad' ? 'stroke-err' : 'stroke-ink-2',
+						tone === 'brand'
+							? 'stroke-brand'
+							: tone === 'bad'
+								? 'stroke-err'
+								: tone === 'ok'
+									? 'stroke-ok'
+									: 'stroke-ink-2',
 					)}
 					strokeWidth={1.6}
 					vectorEffect="non-scaling-stroke"

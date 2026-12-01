@@ -22,15 +22,20 @@ export interface Overview {
 	stepSeconds: number
 	times: string[]
 	traffic: { requests: Values; r5xx: Values; p50Ms: Values }
+	/** The same traffic a day (a week on the 7 day range) earlier, point for point; only with `compare`. */
+	before?: { requests: Values; r5xx: Values; p50Ms: Values }
 	lastMinute: { requests: number; failedPct: number; p50Ms: number | null }
 	servers: { id: string; apps: { projectId: string; name: string; parts: OverviewPart[] }[] }[]
 }
 
-/** The overview over a range; asked again every 30 seconds. */
-export const overviewQuery = (ws: string, range: Overview['range']) =>
+/** The overview over a range; asked again every 30 seconds. With `compare`, it also carries the same hours a day (or a week) earlier. */
+export const overviewQuery = (ws: string, range: Overview['range'], compare?: 'day' | 'week') =>
 	queryOptions({
-		queryKey: ['overview', ws, range],
-		queryFn: () => api<Overview>(`/api/v1/workspaces/${ws}/overview?range=${range}`),
+		queryKey: ['overview', ws, range, compare ?? null],
+		queryFn: () =>
+			api<Overview>(
+				`/api/v1/workspaces/${ws}/overview?range=${range}${compare ? `&compare=${compare}` : ''}`,
+			),
 		refetchInterval: 30_000,
 		// Switching range keeps the last answer on screen until the new one comes.
 		placeholderData: keepPreviousData,

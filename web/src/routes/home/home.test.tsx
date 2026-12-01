@@ -174,7 +174,7 @@ function api(extra: Record<string, Reply> = {}) {
 		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
 		[`GET ${W}/deployments?limit=50`]: { body: { deployments: [dep({})] } },
 		[`GET ${W}/environments/e1/staged`]: { body: { changes: [] } },
-		[`GET ${W}/overview?range=1h`]: { body: overview() },
+		[`GET ${W}/overview?range=1h&compare=day`]: { body: overview() },
 		[`GET ${W}/alerts?state=open`]: { body: { alerts: [] } },
 		[`GET ${W}/alerts/count`]: { body: { open: 0, outage: 0 } },
 		[`GET ${W}/activity?limit=6`]: { body: { items: [] } },
@@ -213,7 +213,7 @@ describe('Home', () => {
 		api({ [`GET ${W}/deployments?limit=50`]: { body: { deployments: [dep({ status: 'failed' })] } } })
 		renderAt('/w1')
 		expect(
-			await screen.findByRole('heading', { level: 1, name: 'Running. One thing needs you.' }),
+			await screen.findByRole('heading', { level: 1, name: '1 app is running. One thing needs you.' }),
 		).toBeInTheDocument()
 	})
 
@@ -221,14 +221,14 @@ describe('Home', () => {
 		api()
 		renderAt('/w1')
 		expect(
-			await screen.findByRole('heading', { level: 1, name: 'Everything is running.' }),
+			await screen.findByRole('heading', { level: 1, name: 'Everything is running. Nothing needs you.' }),
 		).toBeInTheDocument()
 	})
 
 	it('the figures come from the overview', async () => {
 		const requests = Array(60).fill(10)
 		api({
-			[`GET ${W}/overview?range=1h`]: {
+			[`GET ${W}/overview?range=1h&compare=day`]: {
 				body: overview({
 					traffic: { requests, r5xx: Array(60).fill(0), p50Ms: Array(60).fill(84) },
 					lastMinute: { requests: 120, failedPct: 0.5, p50Ms: 84 },
@@ -236,7 +236,7 @@ describe('Home', () => {
 			},
 		})
 		renderAt('/w1')
-		const figs = await screen.findByRole('region', { name: 'Figures' })
+		const figs = await screen.findByRole('region', { name: 'How everything is doing' })
 		expect(await within(figs).findByText('120')).toBeInTheDocument()
 		expect(within(figs).getByText('0.5')).toBeInTheDocument()
 		expect(within(figs).getByText('84')).toBeInTheDocument()
@@ -246,14 +246,14 @@ describe('Home', () => {
 	it('no traffic says so, and draws no chart', async () => {
 		api()
 		renderAt('/w1')
-		const figs = await screen.findByRole('region', { name: 'Figures' })
+		const figs = await screen.findByRole('region', { name: 'How everything is doing' })
 		expect((await within(figs).findAllByText('No traffic yet')).length).toBeGreaterThan(0)
 		expect(screen.queryByRole('img', { name: /Requests a minute/ })).not.toBeInTheDocument()
 	})
 
 	it('a server shows its apps as blocks', async () => {
 		api({
-			[`GET ${W}/overview?range=1h`]: {
+			[`GET ${W}/overview?range=1h&compare=day`]: {
 				body: overview({
 					servers: [
 						{
@@ -295,8 +295,9 @@ describe('Home', () => {
 			},
 		})
 		renderAt('/w1')
-		expect(await screen.findByText('0 of 1')).toBeInTheDocument()
-		expect(screen.getByText(/1 To do left across apps/)).toBeInTheDocument()
+		const rest = await screen.findByLabelText('And the rest')
+		expect(await within(rest).findByText('0 of 1 apps follow it')).toBeInTheDocument()
+		expect(within(rest).getByText(/1 To do left/)).toBeInTheDocument()
 	})
 
 	it('a new workspace gets the guide, and no figures', async () => {
@@ -307,7 +308,7 @@ describe('Home', () => {
 		})
 		renderAt('/w1')
 		expect(await screen.findByText('Join your first server')).toBeInTheDocument()
-		expect(screen.queryByRole('region', { name: 'Figures' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'How everything is doing' })).not.toBeInTheDocument()
 	})
 
 	it('the guide stays after the server joins, until there is an app (#414)', async () => {
@@ -330,9 +331,9 @@ describe('Home', () => {
 		renderAt('/w1')
 		expect(await screen.findByText(/the servers did not answer/)).toBeInTheDocument()
 		expect(
-			screen.queryByRole('heading', { level: 1, name: 'Everything is running.' }),
+			screen.queryByRole('heading', { level: 1, name: 'Everything is running. Nothing needs you.' }),
 		).not.toBeInTheDocument()
-		expect(await screen.findByRole('region', { name: 'Figures' })).toBeInTheDocument()
+		expect(await screen.findByRole('region', { name: 'How everything is doing' })).toBeInTheDocument()
 	})
 
 	it('never says nothing needs you when the deployments could not be read', async () => {
@@ -365,21 +366,60 @@ describe('Home', () => {
 	})
 })
 
+describe('Home, V7', () => {
+	it('what needs you comes first as flat strips, with the fix beside', async () => {
+		api({ [`GET ${W}/deployments?limit=50`]: { body: { deployments: [dep({ status: 'failed' })] } } })
+		renderAt('/w1')
+		const strip = (await screen.findAllByRole('article')).find((a) => a.dataset.tone === 'err')
+		expect(strip).toBeDefined()
+		const where = screen.getByRole('region', { name: 'How everything is doing' })
+		expect(strip?.compareDocumentPosition(where) ?? 0).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+	})
+
+	it('says in words how the last hour compares with the same hour yesterday', async () => {
+		const mine = Array(60).fill(20)
+		const was = Array(60).fill(10)
+		api({
+			[`GET ${W}/overview?range=1h&compare=day`]: {
+				body: overview({
+					traffic: { requests: mine, r5xx: Array(60).fill(0), p50Ms: Array(60).fill(84) },
+					before: { requests: was, r5xx: Array(60).fill(0), p50Ms: Array(60).fill(84) },
+					lastMinute: { requests: 20, failedPct: 0, p50Ms: 84 },
+				}),
+			},
+		})
+		renderAt('/w1')
+		const figs = await screen.findByRole('region', { name: 'How everything is doing' })
+		expect(await within(figs).findByText('Up 100% on yesterday')).toBeInTheDocument()
+	})
+
+	it('Where everything runs and Now sit side by side, and the rest is one strip of facts', async () => {
+		api()
+		renderAt('/w1')
+		const rest = await screen.findByLabelText('And the rest')
+		expect(within(rest).getByText('Backups', { selector: 'dt' })).toBeInTheDocument()
+		expect(within(rest).getByText('The Stackstead way')).toBeInTheDocument()
+		expect(await within(rest).findByText(/^1 app, \d+ parts?$/)).toBeInTheDocument()
+		expect(screen.getByRole('region', { name: 'Now' })).toBeInTheDocument()
+	})
+})
+
 describe('Home, review fixes', () => {
 	it('says nothing is all clear while it is still looking', () => {
 		expect(headline(0, false, true)).toBe('Looking at everything…')
-		expect(headline(0, false, false)).toBe('Everything is running.')
+		expect(headline(0, false, false)).toBe('Everything is running. Nothing needs you.')
+		expect(headline(2, false, false, 5)).toBe('5 apps are running. 2 things need you.')
 	})
 
 	it('a failed overview says so, not no traffic and empty servers', async () => {
 		api({
-			[`GET ${W}/overview?range=1h`]: {
+			[`GET ${W}/overview?range=1h&compare=day`]: {
 				status: 500,
 				body: { error: { code: 'internal', message: 'Something went wrong.' } },
 			},
 		})
 		renderAt('/w1')
-		const figs = await screen.findByRole('region', { name: 'Figures' })
+		const figs = await screen.findByRole('region', { name: 'How everything is doing' })
 		expect((await within(figs).findAllByText('Could not be read')).length).toBeGreaterThan(0)
 		expect(within(figs).queryByText('No traffic yet')).not.toBeInTheDocument()
 		const where = screen.getByRole('region', { name: 'Where everything runs' })
@@ -396,16 +436,16 @@ describe('Home, review fixes', () => {
 			},
 		})
 		renderAt('/w1')
-		const way = await screen.findByRole('region', { name: 'The Stackstead way' })
-		expect(await within(way).findByText(/could not be read/)).toBeInTheDocument()
-		expect(within(way).queryByText('1 of 1')).not.toBeInTheDocument()
+		const rest = await screen.findByLabelText('And the rest')
+		expect(await within(rest).findByText(/could not be read/)).toBeInTheDocument()
+		expect(within(rest).queryByText(/1 of 1 apps follow it/)).not.toBeInTheDocument()
 	})
 
 	it('with no backups set up, says so instead of a missed night', async () => {
 		api()
 		renderAt('/w1')
-		const backups = await screen.findByRole('region', { name: 'Backups' })
-		expect(await within(backups).findByText(/No backups are set up yet/)).toBeInTheDocument()
+		const rest = await screen.findByLabelText('And the rest')
+		expect(await within(rest).findByText(/No backups are set up yet/)).toBeInTheDocument()
 	})
 
 	it('"last night" is the last 24 hours, not the calendar date', async () => {
@@ -419,7 +459,7 @@ describe('Home, review fixes', () => {
 			},
 		})
 		renderAt('/w1')
-		const backups = await screen.findByRole('region', { name: 'Backups' })
-		expect(await within(backups).findByText(/In the last 24 hours every backup finished/)).toBeInTheDocument()
+		const rest = await screen.findByLabelText('And the rest')
+		expect(await within(rest).findByText('Every night finished')).toBeInTheDocument()
 	})
 })
