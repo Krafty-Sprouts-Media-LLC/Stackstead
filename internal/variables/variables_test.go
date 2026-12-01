@@ -196,9 +196,17 @@ func TestResolve_UnfilledRequiredReferences(t *testing.T) {
 	f.set(t, map[string]any{"name": "APP_URL", "value": "${PUBLIC_URL}", "expand": true, "serviceId": f.web})
 	f.set(t, map[string]any{"name": "EMPTY_OK", "value": "${NOT_SET:-}", "expand": true, "serviceId": f.web})
 	f.set(t, map[string]any{"name": "DSN", "value": "x://${NOT_SET}@db", "expand": true, "serviceId": f.web})
+	// A shared value that comes out empty on one part is not held: the part
+	// may not read it (Add an app's BETTER_AUTH_URL on a worker with no
+	// address of its own, review of #1203). ${NAME:?why} still is.
+	f.set(t, map[string]any{"name": "BETTER_AUTH_URL", "value": "${PUBLIC_URL}", "expand": true})
+	f.set(t, map[string]any{"name": "MAIL_FROM", "value": "${MAIL_SENDER:?say who sends mail}", "expand": true})
 	r := f.resolve(t, f.web, variables.Next, nil)
-	if got := strings.Join(r.Unfilled, ","); got != "APP_URL,S3_BUCKET,S3_ENDPOINT" {
-		t.Fatalf("Unfilled = %q, want APP_URL,S3_BUCKET,S3_ENDPOINT", got)
+	if got := strings.Join(r.Unfilled, ","); got != "APP_URL,MAIL_FROM,S3_BUCKET,S3_ENDPOINT" {
+		t.Fatalf("Unfilled = %q, want APP_URL,MAIL_FROM,S3_BUCKET,S3_ENDPOINT", got)
+	}
+	if got := strings.Join(f.resolve(t, f.worker, variables.Next, nil).Unfilled, ","); got != "MAIL_FROM" {
+		t.Fatalf("worker Unfilled = %q, want only MAIL_FROM", got)
 	}
 }
 

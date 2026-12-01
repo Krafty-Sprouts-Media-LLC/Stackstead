@@ -1046,25 +1046,34 @@ func (e *Engine) problems(ctx context.Context, plans []Plan) []Problem {
 // whose required reference came out empty (${NAME:?why} with nothing to fill
 // it in), which Compose would refuse to start (#1188).
 func requiredVars(p Plan) []Problem {
+	var out []Problem
 	var missing []string
 	for _, n := range p.Service.Settings.RequiredVars {
 		if _, ok := p.Resolved.Sources[n]; !ok {
 			missing = append(missing, n)
 		}
 	}
+	if len(missing) > 0 {
+		out = append(out, Problem{
+			What:    p.Service.Name + " is missing " + strings.Join(missing, ", "),
+			Matters: "The app reads these when it starts; without them it usually fails to start or misbehaves.",
+			ToDo:    "Set them in " + p.Service.Name + "'s variables, or as shared variables of the environment, then deploy again.",
+		})
+	}
+	var empty []string
 	for _, n := range p.Resolved.Unfilled {
 		if !slices.Contains(missing, n) {
-			missing = append(missing, n)
+			empty = append(empty, n)
 		}
 	}
-	if len(missing) == 0 {
-		return nil
+	if len(empty) > 0 {
+		out = append(out, Problem{
+			What:    p.Service.Name + " would get no value for " + strings.Join(empty, ", "),
+			Matters: "Each takes its value from another variable that has none, and the app says it cannot start without it.",
+			ToDo:    "Give the variables they refer to a value in " + p.Service.Name + "'s variables, or as shared variables of the environment, then deploy again.",
+		})
 	}
-	return []Problem{{
-		What:    p.Service.Name + " is missing " + strings.Join(missing, ", "),
-		Matters: "The app reads these when it starts; without them it usually fails to start or misbehaves.",
-		ToDo:    "Set them in " + p.Service.Name + "'s variables, or as shared variables of the environment, then deploy again.",
-	}}
+	return out
 }
 
 func (r *deployRun) steps(ctx context.Context) error {
