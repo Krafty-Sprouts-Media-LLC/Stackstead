@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -458,6 +459,7 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 			port = x.Port
 		}
 	}
+	parts := slices.Collect(maps.Keys(ids))
 	names := map[string]bool{}
 	for _, v := range p.Vars {
 		if v.State != VarEmpty && v.State != VarOut {
@@ -477,7 +479,7 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 			// A pasted reference to a name the app has or Stackstead sets
 			// (${STACKSTEAD_URL_WEB}) is filled in at deploy (#1197).
 			value, meta.Secret = strings.TrimSpace(values[v.Name]), true
-			meta.Expand = variables.Fills(value, func(n string) bool { return names[n] || variables.StacksteadSets(n) })
+			meta.Expand = variables.Fills(value, true, func(n string) bool { return names[n] || variables.StacksteadSets(n, parts) })
 		case v.State == VarSet && v.Name == "PUBLIC_URL":
 			continue // Stackstead fills it from the app's address
 		case v.State == VarSet && isAlias && alias != v.Name:

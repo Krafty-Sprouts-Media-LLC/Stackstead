@@ -676,22 +676,46 @@ func TestSet_WorksOutReferencesTheDashboardTypes(t *testing.T) {
 	if got := f.resolve(t, f.web, variables.Next, auto).Env["REDIS"]; got != "redis://cache:6379/1" {
 		t.Errorf("edited REDIS = %q, want it still filled in", got)
 	}
+
+	// Review of #1214: an edit to a value that no longer refers only to known
+	// names drops the filling in, so a secret password is never altered.
+	if err := variables.Insert(context.Background(), f.pool, f.box, f.ws, f.env, &f.web, "PG_PASSWORD", "${DB_HOST}", variables.Meta{Version: 1, Expand: true, Secret: true}); err != nil {
+		t.Fatal(err)
+	}
+	if out := f.must(t, as(tenancy.RoleDeveloper), "variable.set", map[string]any{"environmentId": f.env, "name": "PG_PASSWORD", "value": "Xy${q}9$${z", "secret": true, "serviceId": f.web}); out["expand"] != false {
+		t.Errorf("edited PG_PASSWORD answers expand %v, want false", out["expand"])
+	}
+	f.set(t, map[string]any{"name": "PASS", "value": "ab$${cd", "secret": true, "serviceId": f.web})
+	// A part's own variable is not read by another part, and a name for a part
+	// that is not there (a typo) is not one Stackstead sets.
+	f.set(t, map[string]any{"name": "ONLY_W", "value": "w", "serviceId": f.worker})
+	f.set(t, map[string]any{"name": "FROMW", "value": "a${ONLY_W}b", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "TYPO", "value": "${STACKSTEAD_URL_WBE}/x", "serviceId": f.web})
+	r = f.resolve(t, f.web, variables.Next, auto)
+	for name, want := range map[string]string{"PG_PASSWORD": "Xy${q}9$${z", "PASS": "ab$${cd", "FROMW": "a${ONLY_W}b", "TYPO": "${STACKSTEAD_URL_WBE}/x"} {
+		if r.Env[name] != want {
+			t.Errorf("%s = %q, want it kept as typed, %q", name, r.Env[name], want)
+		}
+	}
 }
 
 // The names a typed reference may point at include every mail name a mail
 // service fills, so the two lists never drift apart (#1197).
 func TestStacksteadSetsEveryMailName(t *testing.T) {
 	for _, n := range notify.AllMailNames() {
-		if !variables.StacksteadSets(n) {
+		if !variables.StacksteadSets(n, nil) {
 			t.Errorf("%s is filled by a mail service but not known as a name Stackstead sets", n)
 		}
 	}
-	for _, n := range []string{"PUBLIC_URL", "STACKSTEAD_URL_WEB", "DATABASE_URL", "DATABASE_URL_ANALYTICS", "REDIS_URL"} {
-		if !variables.StacksteadSets(n) {
+	parts := []string{"web", "analytics-db"}
+	for _, n := range []string{"PUBLIC_URL", "STACKSTEAD_URL_WEB", "STACKSTEAD_PART", "DATABASE_URL", "DATABASE_URL_ANALYTICS_DB", "REDIS_URL"} {
+		if !variables.StacksteadSets(n, parts) {
 			t.Errorf("%s not known", n)
 		}
 	}
-	if variables.StacksteadSets("HOME") {
-		t.Error("HOME is not set by Stackstead")
+	for _, n := range []string{"HOME", "STACKSTEAD_URL_WBE", "STACKSTEAD_TOKEN", "REDIS_URL_CACHE"} {
+		if variables.StacksteadSets(n, parts) {
+			t.Errorf("%s is not set by Stackstead here", n)
+		}
 	}
 }

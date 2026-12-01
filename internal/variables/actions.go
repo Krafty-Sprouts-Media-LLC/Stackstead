@@ -140,7 +140,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			switch {
 			case errors.Is(err, pgx.ErrNoRows):
 				if in.Expand == nil {
-					if meta.Expand, err = worksOut(ctx, tx, c.WorkspaceID, env.ID, in.Value, in.Secret); err != nil {
+					if meta.Expand, err = worksOut(ctx, tx, c.WorkspaceID, env.ID, in.ServiceID, meta.LimitedTo, in.Value, in.Secret, false); err != nil {
 						return actions.Result{}, err
 					}
 				}
@@ -157,24 +157,28 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			case err != nil:
 				return actions.Result{}, err
 			default:
-				kept := false
-				for _, raw := range [][]byte{nextRaw, liveRaw} {
+				// What is staged wins over what is live: a change already
+				// waiting says whether the value is filled in.
+				was := false
+				for i, raw := range [][]byte{nextRaw, liveRaw} {
 					var m Meta
-					if raw != nil && json.Unmarshal(raw, &m) == nil && m.Version >= meta.Version {
+					if raw == nil || json.Unmarshal(raw, &m) != nil {
+						continue
+					}
+					if m.Version >= meta.Version {
 						meta.Version = m.Version + 1
 					}
-					// An edit that says nothing about filling in keeps it: a
-					// value Add an app or an import saved as a reference stays
-					// one (#1197).
-					if raw != nil && json.Unmarshal(raw, &m) == nil && m.Expand {
-						kept = true
+					if i == 0 || nextRaw == nil {
+						was = was || m.Expand
 					}
 				}
+				// An edit that says nothing about filling in keeps a value
+				// Add an app or an import saved as a reference one while its
+				// references are still known; any other value is worked out
+				// as a new one (#1197).
 				if in.Expand == nil {
-					if meta.Expand = kept; !kept {
-						if meta.Expand, err = worksOut(ctx, tx, c.WorkspaceID, env.ID, in.Value, in.Secret); err != nil {
-							return actions.Result{}, err
-						}
+					if meta.Expand, err = worksOut(ctx, tx, c.WorkspaceID, env.ID, in.ServiceID, meta.LimitedTo, in.Value, in.Secret, was); err != nil {
+						return actions.Result{}, err
 					}
 				}
 				sealed, err := box.Seal([]byte(in.Value), aad(id))
@@ -297,33 +301,73 @@ func guardDatabase(ctx context.Context, tx pgx.Tx, c actions.Call, serviceID *uu
 
 // worksOut says whether a value typed with no word on filling in (as the
 // dashboard sends it) is filled in at deploy (#1197): see Fills. The names
-// known are the environment's variables and the ones Stackstead sets. A
-// secret is never altered.
-func worksOut(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, value string, secret bool) (bool, error) {
-	if secret || !strings.Contains(value, "${") {
+// known are the ones the value can read where it is set, and the ones
+// Stackstead sets there. A secret is filled in only when it was filled in
+// before (an import's DATABASE_URL), and only while its references are
+// still all known; otherwise it is kept as typed.
+func worksOut(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, serviceID *uuid.UUID, limitedTo []uuid.UUID, value string, secret, was bool) (bool, error) {
+	if !strings.Contains(value, "${") || (secret && !was) {
 		return false, nil
 	}
-	rows, err := tx.Query(ctx, `select distinct name from variables where workspace_id = $1 and environment_id = $2`, wsID, envID)
+	have, err := readable(ctx, tx, wsID, envID, serviceID, limitedTo)
 	if err != nil {
 		return false, err
 	}
-	have, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	rows, err := tx.Query(ctx, `select name from services where workspace_id = $1 and environment_id = $2`, wsID, envID)
 	if err != nil {
 		return false, err
 	}
-	return Fills(value, func(n string) bool { return slices.Contains(have, n) || StacksteadSets(n) }), nil
+	parts, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return false, err
+	}
+	return Fills(value, secret, func(n string) bool { return have[n] || StacksteadSets(n, parts) }), nil
+}
+
+// readable is the names of the variables a value set at serviceID (nil for
+// a shared one, limited to limitedTo) reads at deploy: for a part, its own
+// and the shared ones that reach it; for a shared value, the shared ones that
+// reach every part it reaches. A variable staged for removal is not read.
+func readable(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, serviceID *uuid.UUID, limitedTo []uuid.UUID) (map[string]bool, error) {
+	rows, err := tx.Query(ctx, `select name, service_id, next from variables where workspace_id = $1 and environment_id = $2 and next is not null and (service_id is null or service_id is not distinct from $3)`,
+		wsID, envID, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var name string
+		var owner *uuid.UUID
+		var raw []byte
+		if err := rows.Scan(&name, &owner, &raw); err != nil {
+			return nil, err
+		}
+		var m Meta
+		_ = json.Unmarshal(raw, &m)
+		switch {
+		case owner != nil, len(m.LimitedTo) == 0:
+			out[name] = true
+		case serviceID != nil:
+			out[name] = out[name] || slices.Contains(m.LimitedTo, *serviceID)
+		case len(limitedTo) > 0:
+			out[name] = out[name] || !slices.ContainsFunc(limitedTo, func(id uuid.UUID) bool { return !slices.Contains(m.LimitedTo, id) })
+		}
+	}
+	return out, rows.Err()
 }
 
 // Fills says whether a value a person typed is a reference to fill in at
 // deploy: it refers to names, and known says each of them is set (so a
 // typed ${STACKSTEAD_URL_WEB} reaches the app as the address). A script's
 // ${HOME}, or any name nothing sets, keeps the value as typed. A value whose
-// only ${ is $${ is filled in too, so $${NAME} reaches the app as ${NAME}.
-func Fills(value string, known func(string) bool) bool {
+// only ${ is $${ is filled in too, so $${NAME} reaches the app as ${NAME},
+// unless it is a secret: a password with $${ in it is never altered.
+func Fills(value string, secret bool, known func(string) bool) bool {
 	required, optional := References(value)
 	names := append(required, optional...)
 	if len(names) == 0 {
-		return strings.Contains(value, "$${")
+		return !secret && strings.Contains(value, "$${")
 	}
 	for _, n := range names {
 		if !known(n) {
@@ -337,15 +381,39 @@ func Fills(value string, known func(string) bool) bool {
 // its port, a linked database's address, and a mail service's settings.
 var stacksteadNames = map[string]bool{
 	"PUBLIC_URL": true, "PORT": true, "DATABASE_URL": true, "REDIS_URL": true,
+	"STACKSTEAD_APP": true, "STACKSTEAD_PART": true, "STACKSTEAD_ENVIRONMENT": true,
 	"MAIL_MAILER": true, "MAIL_HOST": true, "MAIL_PORT": true, "MAIL_USERNAME": true, "MAIL_PASSWORD": true,
 	"MAIL_ENCRYPTION": true, "MAIL_SCHEME": true, "MAIL_FROM_ADDRESS": true, "MAIL_FROM_NAME": true,
 	"SMTP_HOST": true, "SMTP_PORT": true, "SMTP_USER": true, "SMTP_PASS": true, "SMTP_FROM": true,
 }
 
-// StacksteadSets reports whether Stackstead may fill in a name for a part:
-// the names above, a second linked database's DATABASE_URL_<NAME> or
-// REDIS_URL_<NAME>, and its own STACKSTEAD_ names.
-func StacksteadSets(name string) bool {
-	return stacksteadNames[name] || strings.HasPrefix(name, "STACKSTEAD_") ||
-		strings.HasPrefix(name, "DATABASE_URL_") || strings.HasPrefix(name, "REDIS_URL_")
+// StacksteadSets reports whether Stackstead fills in a name for a part of an
+// environment whose parts are named parts: the names above, its own
+// STACKSTEAD_APP, STACKSTEAD_PART and STACKSTEAD_ENVIRONMENT, and a part's
+// STACKSTEAD_URL_<PART>, DATABASE_URL_<NAME> or REDIS_URL_<NAME>. A name for
+// a part that is not there (a typo) is not one.
+func StacksteadSets(name string, parts []string) bool {
+	if stacksteadNames[name] {
+		return true
+	}
+	for _, prefix := range []string{"STACKSTEAD_URL_", "DATABASE_URL_", "REDIS_URL_"} {
+		if rest, ok := strings.CutPrefix(name, prefix); ok {
+			return slices.ContainsFunc(parts, func(p string) bool { return partSuffix(p) == rest })
+		}
+	}
+	return false
+}
+
+// partSuffix is a part's name as the names Stackstead sets for it end:
+// upper case, anything not a letter or digit an underscore.
+func partSuffix(part string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(part) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
 }

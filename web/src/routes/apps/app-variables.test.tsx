@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: the strings are ${NAME} references a person types, not templates
 // The Variables tab, rendered (#975, #970, #969): the groups and what each row
 // says (where it comes from, its own over a shared one, what it was), the
 // warnings, Change as a real form, Undo, Remove, Reveal, the role gate, Add
@@ -9,6 +10,7 @@ import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+import { keptAsText } from './AppVariables'
 
 const W = '/api/v1/workspaces/w1'
 
@@ -449,6 +451,15 @@ describe('References', () => {
 		await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'CALLBACK{Enter}')
 		await waitFor(() => expect(toast).toHaveBeenCalledWith('CALLBACK added. It waits for the next deploy.'))
 		expect(screen.queryByText(/kept as typed/)).not.toBeInTheDocument()
+	})
+
+	it('a secret kept as typed says why, and only a whole reference counts', () => {
+		expect(keptAsText('MAIL_PASSWORD', '${SMTP_PASS}', { expand: false }, true)).toBe(
+			'MAIL_PASSWORD is a secret, so it is kept as typed, not filled in.',
+		)
+		expect(keptAsText('X', 'a ${FOO', { expand: false })).toBe('')
+		expect(keptAsText('X', '$${FOO}', { expand: false })).toBe('')
+		expect(keptAsText('X', '${FOO:-a}', { expand: true })).toBe('')
 	})
 
 	it('a changed value says it too', async () => {
