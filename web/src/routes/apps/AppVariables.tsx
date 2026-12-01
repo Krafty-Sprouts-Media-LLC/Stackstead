@@ -207,7 +207,10 @@ function Warn({ children }: { children: ReactNode }) {
  * nothing here sets. '' when it is filled in, or has no reference.
  */
 export function keptAsText(name: string, value: string, r?: { expand?: boolean }, secret?: boolean): string {
-	if (r?.expand !== false || !/\$\{[A-Za-z_][A-Za-z0-9_]*(?::?[-?][^}]*)?\}/.test(value.replaceAll('$${', '')))
+	if (
+		r?.expand !== false ||
+		!/\$\{[A-Za-z_][A-Za-z0-9_]*(?::?[-?][^}]*)?\}/.test(value.replaceAll('$${', ''))
+	)
 		return ''
 	return secret
 		? `${name} is a secret, so it is kept as typed, not filled in.`
