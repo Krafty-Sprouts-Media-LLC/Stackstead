@@ -4,7 +4,6 @@
 // component for every tab, so an app looks the same wherever you land on it.
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { EllipsisIcon, ExternalLinkIcon, RocketIcon, ServerIcon, SparklesIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { alertsQuery } from '@/api/alerts'
@@ -13,6 +12,7 @@ import { type Project, workspaceDeploymentsQuery } from '@/api/apps'
 import { restartEnvironment } from '@/api/restart'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { Dot, type DotTone } from '@/components/dot'
+import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { Problem } from '@/components/problem'
 import { Button } from '@/components/ui/button'
@@ -163,7 +163,7 @@ export function AppTop({
 								className="inline-flex items-center gap-1 text-brand hover:underline"
 							>
 								{address}
-								<ExternalLinkIcon className="size-3.5" aria-hidden="true" />
+								<Glyph name="external" className="size-3.5" aria-hidden="true" />
 							</a>
 						)}
 						{p.description && <span>{p.description}</span>}
@@ -172,7 +172,7 @@ export function AppTop({
 								href={`/${w.id}/servers/${current.serverName}`}
 								className="inline-flex items-center gap-1.5 hover:text-ink"
 							>
-								<ServerIcon className="size-3.5 text-ink-3" aria-hidden="true" />
+								<Glyph name="server" className="size-3.5 text-ink-3" aria-hidden="true" />
 								{current.serverName}
 							</Go>
 						)}
@@ -194,13 +194,13 @@ export function AppTop({
 								onClick={() => assistant.setOpen(true)}
 								aria-label={`Ask the assistant about ${p.name}`}
 							>
-								<SparklesIcon data-icon="inline-start" />
+								<Glyph name="sparkle" data-icon="inline-start" />
 								<span className="max-md:hidden">Ask</span>
 							</Button>
 						)}
 						{dev && units.length > 0 && (
 							<Button variant="outline" data-v7="btn" disabled={running} onClick={() => setDeploying(true)}>
-								<RocketIcon data-icon="inline-start" />
+								<Glyph name="rocket" data-icon="inline-start" />
 								{running ? 'Deploying' : 'Deploy'}
 								{/* The changes waiting for it, so a saved change is never silent (#1092). */}
 								{pending > 0 && (
@@ -221,7 +221,7 @@ export function AppTop({
 								<DropdownMenuTrigger
 									render={<Button size="icon" variant="outline" aria-label="More" data-v7="btn-icon" />}
 								>
-									<EllipsisIcon />
+									<Glyph name="more" />
 								</DropdownMenuTrigger>
 								<DropdownMenuContent align="end" className="w-60">
 									{dev && current && (

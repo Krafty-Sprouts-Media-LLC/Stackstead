@@ -2,8 +2,9 @@
 // one flat surface in the state's soft colour, with what is wrong, its cause and
 // the fix inside it. No box in a box: nothing inside draws a card of its own. A
 // fixed problem stays a moment, green. On a wide strip the fix sits at the right.
-import { CircleAlertIcon, CircleCheckIcon, LightbulbIcon, TriangleAlertIcon } from 'lucide-react'
+import { LightbulbIcon } from 'lucide-react'
 import { type ReactNode, useId } from 'react'
+import { Glyph } from '@/components/glyph'
 import { cn } from '@/lib/utils'
 
 /** What a strip says: an error, a warning, a suggestion, or a problem just fixed. */
@@ -17,10 +18,10 @@ const SURFACE: Record<StripTone, string> = {
 }
 
 const ICON: Record<StripTone, ReactNode> = {
-	err: <CircleAlertIcon className="block size-4.5 shrink-0 text-err" aria-hidden="true" />,
-	warn: <TriangleAlertIcon className="block size-4.5 shrink-0 text-warn" aria-hidden="true" />,
+	err: <Glyph name="alert" className="block size-4.5 shrink-0 text-err" aria-hidden="true" />,
+	warn: <Glyph name="warn" className="block size-4.5 shrink-0 text-warn" aria-hidden="true" />,
 	idea: <LightbulbIcon className="block size-4.5 shrink-0 text-brand" aria-hidden="true" />,
-	done: <CircleCheckIcon className="block size-4.5 shrink-0 text-ok" aria-hidden="true" />,
+	done: <Glyph name="okc" className="block size-4.5 shrink-0 text-ok" aria-hidden="true" />,
 }
 
 /** One problem as a flat strip; children are its fix (buttons and links). */
@@ -55,7 +56,7 @@ export function ProblemStrip({
 				<span className="mt-0.5 @alert:self-start">{ICON[tone]}</span>
 				<div className="min-w-0">
 					<div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-						<h3 id={id} data-v7="prob-t" className="font-semibold tracking-h2">
+						<h3 id={id} data-v7="prob-t" className="min-h-0 font-semibold tracking-h2">
 							{title}
 						</h3>
 						{tag}

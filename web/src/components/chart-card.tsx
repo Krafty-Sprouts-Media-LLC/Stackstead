@@ -3,9 +3,9 @@
 // the same hours yesterday (in words: a percentage of a noisy line says little),
 // and a real chart of the period under it. The range (Live, 24 hours, 7 days)
 // sits once above a row of cards: CHART_RANGES.
-import { TrendingDownIcon, TrendingUpIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { MetricsRange } from '@/api/types'
+import { Glyph } from '@/components/glyph'
 import { cn } from '@/lib/utils'
 
 /** V7's three ranges; Live is the last hour. */
@@ -99,7 +99,7 @@ export function ChartCard({
 	chart?: ReactNode
 	className?: string
 }) {
-	const Trend = compare?.dir === 'up' ? TrendingUpIcon : compare?.dir === 'down' ? TrendingDownIcon : null
+	const trend = compare?.dir === 'up' ? 'trendUp' : compare?.dir === 'down' ? 'trendDown' : null
 	return (
 		<figure
 			aria-label={label}
@@ -132,7 +132,7 @@ export function ChartCard({
 						compare.bad ? 'text-err-ink' : 'text-ink-3',
 					)}
 				>
-					{Trend && <Trend className="size-3.5" aria-hidden="true" />}
+					{trend && <Glyph name={trend} className="size-3.5" aria-hidden="true" />}
 					{compare.text}
 				</p>
 			)}

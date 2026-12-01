@@ -6,12 +6,12 @@
 // it runs, against what they are set to use. An app with no web part shows memory
 // alone. The range (Live, 24 hours, 7 days) sits once above the cards.
 import { useQueries } from '@tanstack/react-query'
-import { ArrowRightIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { MapPart } from '@/api/app-map'
 import { type MetricsCompare, type ServiceMetrics, serviceMetricsQuery } from '@/api/observe'
 import type { MetricsRange } from '@/api/types'
 import { CHART_RANGES, ChartCard, compareWithBefore, meanOf } from '@/components/chart-card'
+import { Glyph } from '@/components/glyph'
 import { LineChart } from '@/components/line-chart'
 import { Go } from '@/components/link'
 import { MORE } from '@/components/section'
@@ -92,7 +92,7 @@ export function HowItIsDoing({ ws, app, parts }: { ws: string; app: string; part
 					<Seg label="Range" value={range} onChange={setRange} options={CHART_RANGES} small />
 					<Go href={`/${ws}/apps/${app}/metrics`} className={MORE}>
 						Every chart
-						<ArrowRightIcon className="size-3.5" aria-hidden="true" />
+						<Glyph name="arrow" className="size-3.5" aria-hidden="true" />
 					</Go>
 				</div>
 			</div>

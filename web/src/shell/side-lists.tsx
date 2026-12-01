@@ -147,18 +147,16 @@ export function AppList({ ws }: { ws: string }) {
 							<span
 								data-v7="count-row"
 								className="ml-auto grid h-4.5 min-w-4.5 place-items-center rounded-pill bg-err px-1.25 text-mini font-medium text-brand-ink tabular-nums"
-								title={`${a.need} ${a.need === 1 ? 'thing needs' : 'things need'} you`}
+								role="img"
+								aria-label={`${a.need} ${a.need === 1 ? 'thing needs' : 'things need'} you`}
+								data-tip={`${a.need} ${a.need === 1 ? 'thing needs' : 'things need'} you`}
 							>
 								{a.need}
 							</span>
 						) : null}
-						{!a.deploying && a.need > 0 && (
-							<span className="sr-only"> {a.need === 1 ? 'thing needs' : 'things need'} you</span>
-						)}
 						{a.deploying || a.need > 0 ? null : (
-							<span data-v7="s7m" className={MARK} title={a.word}>
+							<span data-v7="s7m" className={MARK} role="img" aria-label={a.word} data-tip={a.word}>
 								<Dot tone={a.tone} className="mx-1" />
-								<span className="sr-only">{a.word}</span>
 							</span>
 						)}
 					</HrefLink>
@@ -188,7 +186,11 @@ const STATUS_TONE: Record<Server['status'], DotTone> = { online: 'ok', offline: 
 /** Your servers, under the heading Servers: the control server first. */
 export function ServerList({ ws }: { ws: string }) {
 	const path = useRouterState({ select: (s) => s.location.pathname })
-	const admin = !!useMe().data?.user.instanceAdmin
+	const me = useMe().data
+	const admin = !!me?.user.instanceAdmin
+	// The Update tag is for owners and admins only (owner's decision).
+	const role = me?.workspaces.find((x) => x.id === ws || x.uuid === ws || x.slug === ws)?.role
+	const runsUpdates = role === 'owner' || role === 'admin'
 	const info = useQuery(controlInfoQuery)
 	const updates = useQuery({
 		...updatesQuery,
@@ -212,17 +214,16 @@ export function ServerList({ ws }: { ws: string }) {
 						<small className="ml-1.5 text-tag text-ink-3">Control</small>
 					</span>
 					{share != null ? (
-						<span className={cn(MARK, 'text-brand')} title="Updating">
-							{share}%<span className="sr-only">, updating</span>
+						<span className={cn(MARK, 'text-brand')} data-tip="Updating">
+							{share}%
 						</span>
-					) : info.data.newerReady ? (
+					) : info.data.newerReady && runsUpdates ? (
 						<span className="ml-auto inline-flex h-4.5 shrink-0 items-center rounded-md bg-brand-soft px-1.5 text-tag font-medium text-brand">
 							Update
 						</span>
 					) : (
-						<span className={MARK}>
+						<span className={MARK} role="img" aria-label={`Healthy, ${info.data.running}`}>
 							<Dot tone="ok" className="mx-1" />
-							<span className="sr-only">Healthy, {info.data.running}</span>
 						</span>
 					)}
 				</HrefLink>
@@ -239,13 +240,17 @@ export function ServerList({ ws }: { ws: string }) {
 						<ServerIcon className="size-3.75 shrink-0 text-ink-3" aria-hidden="true" />
 						<span className="min-w-0 flex-1 truncate">{s.name}</span>
 						{s.status === 'online' && mem != null && mem >= 85 ? (
-							<span className={cn(MARK, 'text-warn-ink')} title="Memory in use">
-								{mem}%<span className="sr-only"> of its memory in use</span>
+							<span className={cn(MARK, 'text-warn-ink')} data-tip="Memory in use">
+								{mem}%
 							</span>
 						) : (
-							<span className={MARK} title={STATUS_WORD[s.status]}>
+							<span
+								className={MARK}
+								role="img"
+								aria-label={STATUS_WORD[s.status]}
+								data-tip={STATUS_WORD[s.status]}
+							>
 								<Dot tone={STATUS_TONE[s.status] ?? 'off'} className="mx-1" />
-								<span className="sr-only">{STATUS_WORD[s.status]}</span>
 							</span>
 						)}
 					</HrefLink>

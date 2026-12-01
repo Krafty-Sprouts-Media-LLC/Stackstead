@@ -10,18 +10,6 @@
 // Only built areas show. Tokens only: src/test/drift.test.ts holds this file to it.
 import { useQuery } from '@tanstack/react-query'
 import { Link, useMatchRoute, useNavigate, useRouterState } from '@tanstack/react-router'
-import {
-	BellIcon,
-	CheckIcon,
-	ChevronRightIcon,
-	LayersIcon,
-	MoonIcon,
-	PanelLeftIcon,
-	PlusIcon,
-	SearchIcon,
-	SparklesIcon,
-	SunIcon,
-} from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { alertCountQuery } from '@/api/alerts'
 import { projectsQuery, type WorkspaceDeployment, workspaceDeploymentsQuery } from '@/api/apps'
@@ -30,6 +18,7 @@ import { AssistantProvider, useOptionalAssistant } from '@/assistant/useAssistan
 import { useMe } from '@/auth/session'
 import { PRODUCT_NAME } from '@/brand'
 import { Dot } from '@/components/dot'
+import { Glyph } from '@/components/glyph'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -39,7 +28,6 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Icon } from '@/lib/icons'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { defaultWorkspace, type MyWorkspace, useWorkspace } from '@/workspace'
@@ -99,7 +87,7 @@ function WorkspaceSwitcher({ current, folded }: { current?: MyWorkspace; folded:
 		return (
 			<Link to="/" className="flex h-11 items-center gap-2.5 px-1">
 				<span className={TILE}>
-					<LayersIcon className="size-4" />
+					<Glyph name="layers" className="size-4" />
 				</span>
 				{!folded && <b className="truncate text-ui font-semibold">{PRODUCT_NAME}</b>}
 			</Link>
@@ -146,7 +134,7 @@ function WorkspaceSwitcher({ current, folded }: { current?: MyWorkspace; folded:
 								{initials(w.name)}
 							</span>
 							<span className="flex-1 truncate">{w.name}</span>
-							{w.id === current.id && <CheckIcon />}
+							{w.id === current.id && <Glyph name="check" />}
 						</DropdownMenuItem>
 					))}
 				</DropdownMenuGroup>
@@ -156,7 +144,7 @@ function WorkspaceSwitcher({ current, folded }: { current?: MyWorkspace; folded:
 						<DropdownMenuItem
 							onClick={() => navigate({ href: `/${current.id}/control/settings?sec=workspaces` })}
 						>
-							<PlusIcon />
+							<Glyph name="plus" />
 							New workspace
 							<span className="ml-auto rounded-md bg-sunken px-1.5 text-tag text-ink-2">Instance</span>
 						</DropdownMenuItem>
@@ -224,7 +212,7 @@ function AreaLink({
 			data-v7={here ? 'nav-on' : 'nav-a'}
 			aria-current={here ? 'page' : undefined}
 		>
-			<Icon name={area.icon} className={NAV_ICON} />
+			<Glyph name={area.icon} className={NAV_ICON} />
 			<span>{area.label}</span>
 			<Count n={count} tone={tone} />
 		</Link>
@@ -269,7 +257,7 @@ function Crumbs({ ws, path }: { ws?: MyWorkspace; path: string }) {
 		<>
 			{trail.map((c, i) => (
 				<span key={c.href ?? c.label} className="flex min-w-0 items-center gap-1.5">
-					{i > 0 && <ChevronRightIcon className="size-3.25 shrink-0 text-ink-3" aria-hidden />}
+					{i > 0 && <Glyph name="right" className="size-3.25 shrink-0 text-ink-3" aria-hidden />}
 					{c.href ? (
 						<HrefLink href={c.href} className="whitespace-nowrap text-ink-3 hover:text-ink">
 							{c.label}
@@ -292,10 +280,10 @@ function BellLink({ ws }: { ws: string }) {
 		<HrefLink
 			href={`/${ws}/alerts`}
 			title="Alerts"
+			aria-label={n === 0 ? 'Alerts' : `Alerts, ${n} open`}
 			className="relative grid size-8 place-items-center rounded-lg text-ink-2 hover:bg-sunken"
 		>
-			<BellIcon className="size-4" />
-			<span className="sr-only">{n === 0 ? 'Alerts' : `Alerts, ${n} open`}</span>
+			<Glyph name="bell" className="size-4" />
 			{n > 0 && (
 				<span
 					aria-hidden
@@ -338,7 +326,7 @@ function PlatformNav({ running, onFind }: { running: number; onFind: () => void 
 							className="flex h-8.5 w-full min-w-0 flex-1 items-center gap-2 rounded-lg bg-bg px-2.5 text-ink-3 shadow-line transition-find hover:text-ink hover:shadow-edge"
 							onClick={onFind}
 						>
-							<SearchIcon className="size-3.75 shrink-0" strokeWidth={1.75} />
+							<Glyph name="search" className="size-3.75 shrink-0" strokeWidth={1.75} />
 							<span className="flex-1 text-left text-ui">Find</span>
 							<kbd data-v7="kbd" className={KBD}>
 								{shortcutLabel()}
@@ -378,7 +366,7 @@ function PlatformNav({ running, onFind }: { running: number; onFind: () => void 
 							aria-current={path.startsWith(`/${current.id}/settings`) ? 'page' : undefined}
 							className="grid size-8 shrink-0 place-items-center rounded-lg text-ink-3 hover:bg-fill-2 hover:text-ink current:bg-bg current:text-brand current:ring-1 current:ring-line"
 						>
-							<Icon name="settings" className="size-4" />
+							<Glyph name="gear" className="size-4" />
 						</Link>
 					</div>
 				</>
@@ -418,7 +406,7 @@ function TopBar({
 					!inThing && 'side:hidden',
 				)}
 			>
-				<PanelLeftIcon className="size-4" />
+				<Glyph name="menu" className="size-4" />
 			</button>
 			<nav aria-label="You are here" data-v7="crumbs" className="flex min-w-0 items-center gap-1.5 text-ui">
 				<Crumbs ws={current} path={path} />
@@ -446,7 +434,7 @@ function TopBar({
 				title={dark ? 'Light colours' : 'Dark colours'}
 				className="grid size-8 place-items-center rounded-lg text-ink-2 hover:bg-sunken hover:text-ink"
 			>
-				{dark ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />}
+				{dark ? <Glyph name="sun" className="size-4" /> : <Glyph name="moon" className="size-4" />}
 			</button>
 			{current && <AssistantButton />}
 			{running && running.length > 0 && (
@@ -466,9 +454,9 @@ function AssistantButton() {
 			onClick={a.toggle}
 			aria-pressed={a.open}
 			title={`Ask the assistant (${shortcutLabel().slice(0, -1)}J)`}
-			className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-ui font-medium text-brand ring-1 ring-line ring-inset hover:bg-brand-soft aria-pressed:bg-brand-soft"
+			className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-ui font-medium text-brand shadow-line hover:bg-brand-soft aria-pressed:bg-brand-soft"
 		>
-			<SparklesIcon className="size-4" />
+			<Glyph name="sparkle" className="size-4" />
 			<span className="hidden sm:inline">Assistant</span>
 		</button>
 	)

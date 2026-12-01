@@ -4,8 +4,9 @@
 // branch it follows and the version it runs; a copy that runs another version
 // than production says so, with Promote; and it ends with Add a copy. Drawn only
 // when the app has more than one copy: with one, the app's ⋯ menu offers the copy.
-import { CheckIcon, ChevronDownIcon, CopyIcon, GitBranchIcon, GlobeIcon } from 'lucide-react'
+
 import type { Environment } from '@/api/apps'
+import { Glyph } from '@/components/glyph'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -20,8 +21,7 @@ import {
 export const isProduction = (e: { name: string }) => e.name.toLowerCase() === 'production'
 
 function EnvIcon({ e, className }: { e: Environment; className?: string }) {
-	const Icon = isProduction(e) ? GlobeIcon : GitBranchIcon
-	return <Icon className={className ?? 'size-3.5'} aria-hidden="true" />
+	return <Glyph name={isProduction(e) ? 'globe' : 'branch'} size="sm" className={className} />
 }
 
 /** Each copy's live commit, by environment id: its newest deploy that went live with one. */
@@ -80,7 +80,7 @@ export function EnvSwitch({
 			>
 				<EnvIcon e={current} />
 				{current.name}
-				<ChevronDownIcon className="size-3.5" aria-hidden="true" />
+				<Glyph name="down" className="size-3.5" aria-hidden="true" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="start" className="w-80">
 				<DropdownMenuGroup>
@@ -101,7 +101,7 @@ export function EnvSwitch({
 										</span>
 									</span>
 									{e.id === current.id && (
-										<CheckIcon className="mt-0.5 size-4 text-brand" aria-hidden="true" />
+										<Glyph name="check" className="mt-0.5 size-4 text-brand" aria-hidden="true" />
 									)}
 								</DropdownMenuItem>
 								{differs && (
@@ -126,7 +126,7 @@ export function EnvSwitch({
 					<>
 						<DropdownMenuSeparator />
 						<DropdownMenuItem onClick={onAdd}>
-							<CopyIcon aria-hidden="true" />
+							<Glyph name="copy" aria-hidden="true" />
 							Add a copy
 						</DropdownMenuItem>
 					</>

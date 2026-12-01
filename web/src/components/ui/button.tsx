@@ -22,7 +22,7 @@ const buttonVariants = cva(
       size: {
         default: "h-8.5 gap-1.75 rounded-lg px-3.25 text-ui",
         xs: "h-6.5 gap-1.25 rounded-7 px-2 text-note [&_svg:not([class*='size-'])]:size-3.5",
-        sm: "h-7.5 gap-1.75 rounded-8 px-2.5 text-more [&_svg:not([class*='size-'])]:size-3.75",
+        sm: "h-7.5 gap-1.75 rounded-8 px-2.5 text-more [&_svg:not([class*='size-'])]:size-4",
         lg: "h-9 gap-1.75 rounded-lg px-3.5 text-ui",
         icon: "size-8.5 gap-1.75 rounded-lg text-ui",
         "icon-xs": "size-6.5 gap-1.25 rounded-7 text-note [&_svg:not([class*='size-'])]:size-3.5",

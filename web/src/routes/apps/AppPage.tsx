@@ -7,13 +7,13 @@
 // one line of time. What is it made of? One strip of facts, the Stackstead way
 // its last cell. The copy shown is in the address (?env=<name>), production first.
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRightIcon } from 'lucide-react'
 import { useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
 import { appMapQuery } from '@/api/app-map'
 import { projectNotesQuery, projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { Dot } from '@/components/dot'
 import { FactCell, FactsStrip } from '@/components/facts-strip'
+import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { ProblemStrip } from '@/components/problem-strip'
 import { MORE } from '@/components/section'
@@ -207,7 +207,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 										</h2>
 										<Go href={`${base}/settings`} className={MORE}>
 											Sizes and copies
-											<ArrowRightIcon className="size-3.5" aria-hidden="true" />
+											<Glyph name="arrow" className="size-3.5" aria-hidden="true" />
 										</Go>
 									</div>
 									{parts.length === 0 ? (

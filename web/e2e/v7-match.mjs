@@ -68,35 +68,26 @@ export const PROPS = [
 ]
 
 /**
- * Values that are the same thing written two ways. The font: the drawing names
- * Geist (from Google Fonts), the dashboard bundles the same face as "Geist
- * Variable", so only the first family is compared, without " Variable". A
- * border's colour counts only where the border is drawn. Tailwind writes a
- * shadow with empty layers around the real one; the empty ones are dropped.
+ * Values that are the same thing written two ways, and only those. The font:
+ * the drawing names Geist (from Google Fonts), the dashboard bundles the same
+ * face as "Geist Variable". In a left-to-right page, left is start. A border's
+ * colour is not compared where the border is not drawn, and `top` only where
+ * the box is placed (it does nothing otherwise). Nothing else is evened out:
+ * an empty shadow layer, a minimum height of auto against 0px, or a duration
+ * written twice is a difference.
  */
 function normal(styles) {
 	const out = { ...styles }
 	if ('font-family' in out)
-		out['font-family'] = out['font-family'].split(',')[0].replaceAll('"', '').replace(/ Variable$/, '').trim()
-	// In a left-to-right page, start is left.
+		out['font-family'] = out['font-family']
+			.split(',')[0]
+			.replaceAll('"', '')
+			.replace(/ Variable$/, '')
+			.trim()
 	if (out['text-align'] === 'left') out['text-align'] = 'start'
-	// An item's automatic least height is nothing unless it is a flex or grid item with content
-	// wider than it; the drawing's blocks report 0px where the dashboard's flex items report auto.
-	if (out['min-height'] === 'auto') out['min-height'] = '0px'
-	// One duration given for every property is the same as that duration once.
-	if ('transition-duration' in out) out['transition-duration'] = [...new Set(out['transition-duration'].split(', '))].join(', ')
-	// In a grid, flex-start is start (Chrome writes it "flow-start").
-	for (const k of ['align-items', 'justify-content'])
-		if (out[k] === 'flex-start' || out[k] === 'flow-start') out[k] = 'start'
-	// Where a box sits only matters when it is placed (sticky or absolute).
 	if (!['sticky', 'absolute', 'fixed'].includes(out.position)) delete out.top
 	for (const side of ['top', 'bottom'])
 		if (out[`border-${side}-width`] === '0px') delete out[`border-${side}-color`]
-	if ('box-shadow' in out) {
-		const layers = out['box-shadow'].split(/,(?![^(]*\))/).map((l) => l.trim())
-		const real = layers.filter((l) => !/^rgba\(0, 0, 0, 0\) 0px 0px 0px 0px$/.test(l))
-		out['box-shadow'] = real.length ? real.join(', ') : 'none'
-	}
 	return out
 }
 
@@ -128,7 +119,11 @@ async function unroll(page, selectors) {
 	}, selectors)
 }
 
-/** The computed styles of the first element a selector finds, or null. */
+/**
+ * The first drawn element a selector finds: its computed styles, its words
+ * (white space run together), its icons (each svg's shapes, tag and
+ * attributes, in order) and where it falls in the page's order.
+ */
 async function stylesOf(page, selector, props) {
 	return page.evaluate(
 		([sel, ps]) => {
@@ -137,11 +132,29 @@ async function stylesOf(page, selector, props) {
 			if (!el) return null
 			const cs = getComputedStyle(el)
 			const r = el.getBoundingClientRect()
+			const icons = [...el.querySelectorAll('svg')]
+				.filter((g) => g.getClientRects().length > 0)
+				.map((g) =>
+					[...g.children]
+						.map(
+							(c) =>
+								`${c.tagName}(${[...c.attributes]
+									.filter((a) => a.name !== 'class')
+									.map((a) => `${a.name}=${a.value}`)
+									.sort()
+									.join(' ')})`,
+						)
+						.join(''),
+				)
 			return {
 				...Object.fromEntries(ps.map((p) => [p, cs.getPropertyValue(p)])),
+				'@text': (el.innerText ?? '').replace(/\s+/g, ' ').trim(),
+				'@icons': icons.join(' | ') || 'none',
 				// Where it sits on the screen, for the elements that place a page (place: true).
 				'@top': `${Math.round(r.top)}px`,
 				'@left': `${Math.round(r.left)}px`,
+				// Its place in the page, to check the elements come in the drawn order.
+				'@order': [...document.querySelectorAll('*')].indexOf(el),
 			}
 		},
 		[selector, props],
@@ -150,51 +163,92 @@ async function stylesOf(page, selector, props) {
 
 const theme = process.env.THEME ?? 'light'
 const only = process.argv.slice(2)
-const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {})
 let failures = 0
-for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))) {
-	for (const width of WIDTHS) {
-		const ctx = await browser.newContext({ viewport: { width, height: 1000 }, colorScheme: theme })
-		const live = await ctx.newPage()
-		const ws = await signIn(live)
-		await live.goto(`${LIVE}/${ws}${pg.live}`)
-		await live.waitForTimeout(3000)
-		if (pg.prepareLive) await pg.prepareLive(live)
-		const draw = await ctx.newPage()
-		await draw.goto(`${DRAW}/v7/index.html${pg.draw}`)
-		await draw.waitForTimeout(1500)
-		if (pg.prepareDraw) await pg.prepareDraw(draw)
-		for (const el of pg.elements) {
-			const props = PROPS.filter((p) => !(el.skip ?? []).includes(p))
-			const placed = el.place ? ['@top', '@left'] : []
-			const d0 = await stylesOf(draw, el.draw, props)
-			const l0 = await stylesOf(live, el.live ?? `[data-v7="${el.name}"]`, props)
-			const d = d0 && normal(d0)
-			const l = l0 && normal(l0)
-			if (!d && !l) continue
-			if (!l && el.optional) {
-				console.log(`· ${pg.name} @${width} ${el.name}: not compared (${el.optional})`)
-				continue
-			}
-			if (!d || !l) {
+const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {})
+/** Compares one state of a page: every element, its words, icons and order. */
+async function compare(pg, state, width, draw, live) {
+	const tag = `${pg.name}${state.name ? ` [${state.name}]` : ''} @${width}`
+	const seen = []
+	for (const el of state.elements) {
+		// `data` (with its reason): the box holds the dev seed's own data, not the drawing's sample,
+		// so its words, icons and height follow that data; everything else is still compared.
+		const props = PROPS.filter((p) => !(el.skip ?? []).includes(p) && !(el.data && p === 'height'))
+		const extra = [...(el.place ? ['@top', '@left'] : []), ...(el.data ? [] : ['@text', '@icons'])]
+		const d0 = await stylesOf(draw, el.draw, props)
+		const l0 = await stylesOf(live, el.live ?? `[data-v7="${el.name}"]`, props)
+		const d = d0 && normal(d0)
+		const l = l0 && normal(l0)
+		if (!d && !l) {
+			if (el.optional) console.log(`· ${tag} ${el.name}: in neither (${el.optional})`)
+			else {
 				failures++
-				console.log(`✗ ${pg.name} @${width} ${el.name}: ${!d ? 'not in the drawing' : 'not on the live page'}`)
-				continue
+				console.log(`✗ ${tag} ${el.name}: in neither page; the check names something that is not there`)
 			}
-			for (const p of [...props, ...placed]) {
-				if (d[p] === l[p] || !(p in d)) continue
-				const why = pg.deliberate?.[`${el.name} ${p}`]
-				if (why) continue
-				failures++
-				console.log(`✗ ${pg.name} @${width} ${el.name} ${p}: drawing ${d[p]} | live ${l[p]}`)
-			}
+			continue
 		}
-		// Whole-page pictures: both pages scroll inside the frame, so the frame is let grow first.
-		await unroll(draw, ['body', '.frame', '.main', '.scroll'])
-		await unroll(live, ['body', '#root', '#root > div', 'main', 'main > div'])
-		await draw.screenshot({ path: `${OUT}${pg.name}-${width}-drawing.png`, fullPage: true })
-		await live.screenshot({ path: `${OUT}${pg.name}-${width}-live.png`, fullPage: true })
-		await ctx.close()
+		if (!l && el.optional) {
+			console.log(`· ${tag} ${el.name}: not compared (${el.optional})`)
+			continue
+		}
+		if (!d || !l) {
+			failures++
+			console.log(`✗ ${tag} ${el.name}: ${!d ? 'not in the drawing' : 'not on the live page'}`)
+			continue
+		}
+		if (!el.noOrder) seen.push({ name: el.name, d: d['@order'], l: l['@order'] })
+		for (const p of [...props, ...extra]) {
+			if (d[p] === l[p] || !(p in d)) continue
+			const why = pg.deliberate?.[`${el.name} ${p}`]
+			if (why) continue
+			failures++
+			console.log(`✗ ${tag} ${el.name} ${p}: drawing ${JSON.stringify(d[p])} | live ${JSON.stringify(l[p])}`)
+		}
+	}
+	// The order: the elements found in both come in the same order in each.
+	const byDraw = [...seen].sort((a, b) => a.d - b.d).map((x) => x.name)
+	const byLive = [...seen].sort((a, b) => a.l - b.l).map((x) => x.name)
+	if (byDraw.join() !== byLive.join()) {
+		failures++
+		console.log(`✗ ${tag} order: drawing ${byDraw.join(', ')}\n                live    ${byLive.join(', ')}`)
+	}
+}
+
+for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))) {
+	const states = [{ name: '', elements: pg.elements, widths: WIDTHS }, ...(pg.states ?? [])]
+	// STATE=name compares only that state (while working on it); CI compares every one.
+	const pick = process.env.STATE
+	for (const state of states.filter((x) => pick === undefined || x.name === pick)) {
+		for (const width of state.widths ?? WIDTHS) {
+			const ctx = await browser.newContext({
+				viewport: { width, height: 1000 },
+				colorScheme: theme,
+				locale: 'en-US',
+				timezoneId: pg.timezone ?? 'America/New_York',
+			})
+			const live = await ctx.newPage()
+			if (pg.now) await live.clock.setFixedTime(pg.now())
+			const ws = await signIn(live)
+			if (pg.routes) await pg.routes(live)
+			await live.goto(`${LIVE}/${ws}${pg.live}`)
+			await live.waitForTimeout(3000)
+			if (pg.prepareLive) await pg.prepareLive(live)
+			if (state.prepareLive) await state.prepareLive(live)
+			const draw = await ctx.newPage()
+			await draw.goto(`${DRAW}/v7/index.html${pg.draw}`)
+			await draw.waitForTimeout(1500)
+			if (pg.prepareDraw) await pg.prepareDraw(draw)
+			if (state.prepareDraw) await state.prepareDraw(draw)
+			await live.waitForTimeout(400)
+			await draw.waitForTimeout(400)
+			await compare(pg, state, width, draw, live)
+			// Whole-page pictures: both pages scroll inside the frame, so the frame is let grow first.
+			const shot = `${pg.name}${state.name ? `-${state.name}` : ''}-${width}`
+			await unroll(draw, ['body', '.frame', '.main', '.scroll'])
+			await unroll(live, ['body', '#root', '#root > div', 'main', 'main > div'])
+			await draw.screenshot({ path: `${OUT}${shot}-drawing.png`, fullPage: true })
+			await live.screenshot({ path: `${OUT}${shot}-live.png`, fullPage: true })
+			await ctx.close()
+		}
 	}
 }
 await browser.close()

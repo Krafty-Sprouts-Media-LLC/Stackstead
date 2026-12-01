@@ -7,21 +7,7 @@
 // back with what changes, Every step and log), or under its row when the page
 // is narrower than the split.
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-	ArrowRightIcon,
-	CheckIcon,
-	CircleCheckIcon,
-	CircleDashedIcon,
-	CircleXIcon,
-	ClockIcon,
-	LoaderCircleIcon,
-	RocketIcon,
-	SparklesIcon,
-	TriangleAlertIcon,
-	Undo2Icon,
-	XIcon,
-} from 'lucide-react'
-import { type ReactNode, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Environment, Project } from '@/api/apps'
 import { serviceQuery } from '@/api/apps'
@@ -29,13 +15,13 @@ import { api } from '@/api/client'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { FormError } from '@/auth/layout'
 import { useMe } from '@/auth/session'
+import { Glyph, type GlyphName } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { PageSum } from '@/components/page-sum'
 import { EVERY_PART, PartPick, type PickPart } from '@/components/part-pick'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { Spinner } from '@/components/ui/spinner'
 import { useWidth } from '@/hooks/use-width'
-import { when, zoneName } from '@/lib/format'
+import { zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { versionLabel } from '@/lib/version'
 import {
@@ -57,22 +43,6 @@ import { useCurrentWorkspace } from '@/workspace'
 
 /** From this width (styles.css --container-split) the chosen deploy opens beside the list. */
 const SPLIT = 1240
-
-/** A deploy step's name on the page, in the drawing's words. */
-const STEP_NAME: Record<string, string> = {
-	checks: 'Checks',
-	clone: 'Get the code',
-	build: 'Build',
-	snapshot: 'Snapshot',
-	pull: 'Pull',
-	before: 'Before',
-	release: 'Release step',
-	start: 'Start',
-	health: 'Start',
-	switch: 'Go live',
-	stop: 'Stop old',
-	after: 'After',
-}
 
 const WORD_TONE: Record<string, string> = {
 	ok: 'text-ok-ink',
@@ -101,17 +71,6 @@ const OUTCOME: Record<string, string> = {
 	queued: 'Queued',
 }
 
-const HOW: Record<string, string> = {
-	git: 'a push',
-	dashboard: 'the dashboard',
-	ci: 'CI',
-	registry: 'a new image',
-	watch: 'a new image',
-	rollback: 'a rollback',
-	promote: 'a promotion',
-	refresh: 'a new database password',
-}
-
 /** Seconds between two times, in words: "38 s" or "6 min 30 s". */
 function took(a: string | null, b: string | null): string {
 	if (!a || !b) return ''
@@ -119,62 +78,115 @@ function took(a: string | null, b: string | null): string {
 	return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`
 }
 
-/** How a part did, as a step's state: done, bad, running or waiting. */
-const CHIP_STEP: Record<string, StepState> = { ok: 'done', bad: 'bad', run: 'run', wait: 'wait' }
+type StepState = 'ok' | 'bad' | 'run' | 'wait' | 'skip'
 
-type StepState = 'done' | 'bad' | 'run' | 'wait'
-
-const STEP_MARK: Record<StepState, { icon: ReactNode; ring: string }> = {
-	done: { icon: <CheckIcon className="size-3 text-ok-ink" aria-label="done" />, ring: 'bg-ok-soft' },
-	bad: { icon: <XIcon className="size-3 text-err-ink" aria-label="failed" />, ring: 'bg-err-soft' },
-	run: {
-		icon: <LoaderCircleIcon className="size-3 animate-spin text-brand" aria-label="running" />,
-		ring: 'bg-brand-soft',
-	},
-	wait: {
-		icon: <ClockIcon className="size-3 text-ink-3" aria-label="waiting" />,
-		ring: 'bg-bg ring-1 ring-line',
-	},
+/** A step's mark (drawing D7_MARK): its icon, colour and ring. */
+const STEP_MARK: Record<StepState, { icon: GlyphName; tone: string; ring: string; label: string }> = {
+	ok: { icon: 'check', tone: 'text-ok-ink', ring: 'bg-ok-soft', label: 'done' },
+	bad: { icon: 'x', tone: 'text-err-ink', ring: 'bg-err-soft', label: 'failed' },
+	run: { icon: 'spin', tone: 'animate-spin text-brand', ring: 'bg-brand-soft', label: 'running' },
+	wait: { icon: 'clock', tone: 'text-ink-3', ring: 'bg-bg shadow-line', label: 'waiting' },
+	skip: { icon: 'minus', tone: 'text-ink-3', ring: 'bg-bg shadow-line', label: 'skipped' },
 }
 
 const DOT_TONE: Record<string, string> = {
 	ok: 'bg-ok',
 	bad: 'bg-err',
 	run: 'bg-brand pulse-dot',
-	wait: 'bg-transparent ring-1 ring-ink-3 ring-inset',
+	wait: 'bg-transparent shadow-dot-wait',
 }
 
-/** A deploy's state as its icon. */
+/** A deploy's state as its icon (drawing d7Icon). */
 function StateIcon({ e }: { e: Entry }) {
-	if (e.state === 'failed' || e.state === 'partial')
-		return <CircleXIcon className="size-4.5 text-err" aria-hidden="true" />
-	if (isGoing(e)) return <LoaderCircleIcon className="size-4.5 animate-spin text-brand" aria-hidden="true" />
-	if (e.live) return <CircleCheckIcon className="size-4.5 text-ok" aria-hidden="true" />
-	return <CircleDashedIcon className="size-4.5 text-ink-3" aria-hidden="true" />
+	if (isGoing(e))
+		return (
+			<span className="inline-flex animate-spin text-brand">
+				<Glyph name="spin" />
+			</span>
+		)
+	if (e.state === 'failed') return <Glyph name="badc" className="text-err-ink" />
+	if (e.state === 'partial') return <Glyph name="alert" className="text-warn-ink" />
+	return <Glyph name="okc" className={e.live ? 'text-ok-ink' : 'text-ink-3'} />
 }
 
-/** The steps a deploy went through: the engine's own while it runs, else how each part did. */
-function stepsOf(
+/** What a rollback did to a part (drawing: "back to 3a9d0b1", "already on it"). */
+export function rollbackWord(p: PartResult): string {
+	if (p.state !== 'live') return partChip(p, '').word
+	const v = shortVersion(p.version)
+	return p.before && shortVersion(p.before.version) === v ? 'already on it' : `back to ${v}`
+}
+
+/** An engine step's place among the drawn steps. */
+function stepGroup(key: string): string {
+	const k = key.split(':')[0]
+	if (k === 'checks' || k === 'clone' || k === 'build' || k === 'pull') return 'get'
+	if (k === 'snapshot') return 'backup'
+	if (k === 'before' || k === 'release') return 'release'
+	if (k === 'start' || k === 'health') return 'start'
+	return 'move'
+}
+
+const ENGINE_STATE = (s: string): StepState =>
+	s === 'succeeded'
+		? 'ok'
+		: s === 'skipped'
+			? 'skip'
+			: s === 'running'
+				? 'run'
+				: s === 'failed'
+					? 'bad'
+					: 'wait'
+
+/** The worst of several states: failed, then running, waiting, done; skipped only when all were. */
+function worst(list: StepState[]): StepState {
+	for (const t of ['bad', 'run', 'wait', 'ok'] as const) if (list.includes(t)) return t
+	return 'skip'
+}
+
+/**
+ * The steps a deploy went through, in the drawing's words (d7Steps): how it got
+ * the version, the backup, the release step, each part started, visitors moved.
+ * The engine's own steps are folded into these when it kept them; otherwise
+ * they follow from how each part did.
+ */
+export function drawnSteps(
 	e: Entry,
 	names: (p: PartResult) => string,
 ): { id: string; text: string; state: StepState }[] {
-	if (e.steps && e.steps.length > 0)
-		return e.steps.map((s) => ({
-			id: `${s.deploymentId}-${s.key}`,
-			text: STEP_NAME[s.key.split(':')[0]] ?? s.key,
-			state:
-				s.state === 'succeeded' || s.state === 'skipped'
-					? 'done'
-					: s.state === 'running'
-						? 'run'
-						: s.state === 'failed'
-							? 'bad'
-							: 'wait',
-		}))
-	return e.parts.map((p, i) => {
-		const c = partChip(p, i > 0 ? names(e.parts[i - 1]) : '')
-		return { id: p.serviceId, text: `${names(p)} ${c.word}`, state: CHIP_STEP[c.tone] }
-	})
+	const tone = (p: PartResult): StepState => {
+		const t = partChip(p, '').tone
+		return t === 'ok' ? 'ok' : t
+	}
+	if (e.rollbackOf) {
+		const going = isGoing(e)
+		return [
+			...e.parts.map((p) => ({ id: p.serviceId, text: `${names(p)} ${rollbackWord(p)}`, state: tone(p) })),
+			{ id: 'move', text: 'Visitors moved', state: going ? 'wait' : 'ok' },
+		]
+	}
+	const built = e.source === 'git'
+	const steps = e.steps ?? []
+	const of = (g: string, svc?: string) =>
+		steps
+			.filter((s) => stepGroup(s.key) === g && (!svc || (s.serviceId ?? s.key.split(':')[1]) === svc))
+			.map((s) => ENGINE_STATE(s.state))
+	const fromEngine = (g: string, fallback: StepState, svc?: string): StepState => {
+		const l = of(g, svc)
+		return l.length > 0 ? worst(l) : fallback
+	}
+	const allBad = e.parts.length > 0 && e.parts.every((p) => p.state === 'failed')
+	const moved: StepState = isGoing(e) ? 'wait' : allBad ? 'skip' : 'ok'
+	return [
+		{ id: 'get', text: built ? 'Built from Git' : 'Pulled the image', state: fromEngine('get', 'ok') },
+		{ id: 'backup', text: 'Backed up the databases', state: fromEngine('backup', 'ok') },
+		{ id: 'release', text: 'Release step', state: fromEngine('release', 'ok') },
+		...e.parts.map((p) => ({
+			id: `start-${p.serviceId}`,
+			text: `Started ${names(p)}`,
+			state: fromEngine('start', tone(p), p.serviceId),
+		})),
+		{ id: 'move', text: 'Visitors moved', state: steps.length > 0 ? fromEngine('move', moved) : moved },
+	]
 }
 
 /** A deploy's version as the drawing writes it: a commit in mono and its message, or the tag · short digest in mono. */
@@ -183,7 +195,7 @@ function Version({ e }: { e: Entry }) {
 		return (
 			<>
 				<span className="font-mono text-mono">{e.commit.slice(0, 7)}</span>{' '}
-				<span data-v7="d7-msg" className="ml-1 font-normal text-ink-2">
+				<span data-v7="d7-msg" className="ml-1 ver-msg font-normal text-ink-2">
 					{e.commitMessage}
 				</span>
 			</>
@@ -206,12 +218,51 @@ function shortWhen(iso: string): string {
 		: d.toLocaleDateString([], { month: 'short', day: 'numeric' })
 }
 
+/** How long ago a running deploy started, as the drawing says it: "40 s ago", "3 min ago". */
+function ago(iso: string): string {
+	const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000))
+	return s < 60 ? `${s} s ago` : `${Math.floor(s / 60)} min ago`
+}
+
+/** When a deploy happened: how long ago while it runs, else its clock time. */
+function whenOf(e: Entry, started = false): string {
+	if (isGoing(e)) return `${started ? 'Started ' : ''}${ago(e.startedAt ?? e.createdAt)}`
+	return shortWhen(e.createdAt)
+}
+
+/** A sentence with its names (an image, a tag) in mono, as the drawing sets them. */
+function Mono({ text, words }: { text: string; words: string[] }) {
+	const found = words.filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+	if (found.length === 0) return <>{text}</>
+	const parts = text.split(new RegExp(`(${found.join('|')})`))
+	return (
+		<>
+			{parts.map((x, i) =>
+				i % 2 === 1 ? (
+					// biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one sentence never move.
+					<span key={i} className="font-mono text-mono">
+						{x}
+					</span>
+				) : (
+					x
+				),
+			)}
+		</>
+	)
+}
+
 /** The state column's colour, as the drawing gives it (deploys2.js D2_STATE): a running deploy stays in ink. */
 const LINE_TONE: Record<string, string> = {
 	succeeded: 'text-ok-ink',
 	partial: 'text-warn-ink',
 	failed: 'text-err-ink',
 	cancelled: 'text-ink-3',
+}
+
+/** Who started a deploy: "You" for the person looking, else their name or where it came from. */
+function byWho(e: Entry, me: string | undefined): string {
+	if (e.startedByUserId && e.startedByUserId === me) return 'You'
+	return e.startedBy || FROM[e.trigger] || e.trigger
 }
 
 /** One deploy as a line: its version, state, a dot per part, who, when and how long. */
@@ -248,14 +299,16 @@ function Line({
 			)}
 		>
 			{on && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-0.75 bg-brand" />}
-			<span className="inline-flex">
+			<span data-v7="d7-ic" className="inline-flex">
 				<StateIcon e={e} />
 			</span>
 			<span data-v7="d7-ver" className="min-w-0 truncate font-medium">
 				{e.rollbackOf ? (
 					<>
 						<b className="font-semibold">Rolled back</b>{' '}
-						<span className="font-mono text-mono">to {shortWhen(e.rollbackOf.at)}</span>
+						<span className="font-mono text-mono">
+							to {shortVersion(e.parts.find((x) => x.version)?.version ?? null, versionLabel(e.tag))}
+						</span>
 					</>
 				) : (
 					<Version e={e} />
@@ -283,7 +336,7 @@ function Line({
 						<span
 							key={p.serviceId}
 							data-v7="d7-p"
-							title={`${names(p)}: ${c.word}`}
+							data-tip={`${names(p)}: ${e.rollbackOf ? rollbackWord(p) : c.word}`}
 							className={cn(
 								'inline-flex items-center gap-1.5 text-note whitespace-nowrap text-ink-2',
 								c.tone === 'bad' && 'text-err-ink',
@@ -296,18 +349,14 @@ function Line({
 					)
 				})}
 			</span>
-			<span
-				data-v7="d7-by"
-				title={e.startedBy || undefined}
-				className="truncate text-more text-ink-2 @max-fold:hidden"
-			>
-				{e.startedByUserId && e.startedByUserId === me ? 'You' : e.startedBy || FROM[e.trigger] || e.trigger}
+			<span data-v7="d7-by" className="truncate text-more text-ink-2 @max-fold:hidden">
+				{byWho(e, me)}
 			</span>
 			<span
 				data-v7="d7-at"
 				className="text-more whitespace-nowrap text-ink-2 tabular-nums @max-fold:col-start-3 @max-fold:row-start-1"
 			>
-				{shortWhen(e.createdAt)}
+				{whenOf(e)}
 			</span>
 			<span
 				data-v7="d7-took"
@@ -319,54 +368,71 @@ function Line({
 	)
 }
 
-/** The chosen deploy: its steps, a failed part's last lines, and what can be done. */
+/** The live version as the drawing writes it in Live now: the tag · short digest, or the commit for a built one. */
+function LiveVersion({ e }: { e: Entry }) {
+	const v = e.parts.find((x) => x.version)?.version ?? null
+	if (e.label && !e.commit) return <>{e.label}</>
+	return (
+		<span className="font-mono text-mono">
+			{e.commit ? e.commit.slice(0, 7) : `${versionLabel(e.tag)}${v ? ` · ${shortVersion(v)}` : ''}`}
+		</span>
+	)
+}
+
+/** The chosen deploy's title: the commit's message, the tag · short digest, or what a rollback restored. */
+function DetailTitle({ e }: { e: Entry }) {
+	const rb = rollbackLine(e, shortWhen)
+	if (rb) return <>{rb}</>
+	if (e.commit) return <>{e.commitMessage}</>
+	if (e.label) return <>{e.label}</>
+	return <LiveVersion e={e} />
+}
+
+/** The chosen deploy: its steps, its last lines, and what can be done. */
 function Detail({
 	e,
 	beside,
 	appName,
 	names,
+	dbNames,
+	me,
 	live,
 	busy,
 	canAct,
 	confirming,
-	stopping,
 	onRollback,
 	onConfirm,
 	onCancelConfirm,
 	onStop,
-	onStopConfirm,
-	onStopKeep,
 }: {
 	e: Entry
 	/** Shown beside the list (with its own heading), not under its row. */
 	beside: boolean
 	appName: string
 	names: (p: PartResult) => string
+	/** The app's databases, named in the roll-back confirm. */
+	dbNames: string[]
+	me: string | undefined
 	live: Entry | undefined
 	busy: boolean
 	/** The person may roll back and cancel (a developer or more). */
 	canAct: boolean
 	confirming: boolean
-	stopping: boolean
 	onRollback: () => void
 	onConfirm: () => void
 	onCancelConfirm: () => void
 	onStop: () => void
-	onStopConfirm: () => void
-	onStopKeep: () => void
 }) {
 	const w = useCurrentWorkspace()
 	const assistant = useOptionalAssistant()
 	const word = entryWord(e)
 	const failed = e.parts.filter((p) => p.state === 'failed')
-	const rb = rollbackLine(e, when)
 	const t = took(e.startedAt, e.finishedAt)
 	// One line, one separator between pieces (#1160).
 	const detail = [
 		{ id: 'word', text: word.text, className: cn('font-medium', WORD_TONE[word.tone]) },
-		{ id: 'who', text: String(e.startedBy || FROM[e.trigger] || HOW[e.trigger] || e.trigger) },
-		{ id: 'when', text: when(e.createdAt) },
-		...(e.source === 'git' ? [{ id: 'git', text: 'built here from Git' }] : []),
+		{ id: 'who', text: `${byWho(e, me)}${e.source === 'git' ? ', built here from Git' : ''}` },
+		{ id: 'when', text: whenOf(e, true) },
 		...(t ? [{ id: 'took', text: `took ${t}` }] : []),
 	] as { id: string; text: string; className?: string }[]
 	const meta = (
@@ -379,24 +445,27 @@ function Detail({
 			))}
 		</p>
 	)
-	const steps = stepsOf(e, names)
-	const lines = failed.flatMap((p) => (p.lastLines?.length ? p.lastLines : p.reason ? [p.reason] : []))
+	const steps = drawnSteps(e, names)
+	const lines = (failed.length > 0 ? failed : e.parts).flatMap((p) => p.lastLines ?? [])
+	const apps = e.parts.filter((p) => p.kind === 'app')
+	const liveVer = live?.parts.find((x) => x.version)?.version ?? null
+	const thisVer = e.parts.find((x) => x.version)?.version ?? null
 	return (
 		<div
 			data-v7="d7-detail"
 			className={cn(
 				'bg-bg',
-				beside ? 'rounded-16 px-5.5 pt-5.5 pb-5 ring-1 ring-line ring-inset' : 'rounded-12 p-4.5 shadow-lift',
+				beside ? 'rounded-16 px-5.5 pt-5.5 pb-5 shadow-line' : 'rounded-12 p-4.5 shadow-lift',
 			)}
 		>
 			{beside ? (
 				<div data-v7="d7-dh" className="grid grid-cols-detail-head gap-3 border-b border-line pb-4">
-					<span className="inline-flex">
+					<span data-v7="d7-ic" className="inline-flex">
 						<StateIcon e={e} />
 					</span>
 					<div className="min-w-0">
 						<p data-v7="d7-dt" className="text-base leading-normal font-semibold tracking-h2 wrap-anywhere">
-							{rb ?? <Version e={e} />}
+							<DetailTitle e={e} />
 						</p>
 						{meta}
 					</div>
@@ -408,15 +477,13 @@ function Detail({
 					data-v7="d7-why"
 					className="mt-4 flex items-start gap-2.25 rounded-10 bg-err-soft px-3.25 py-2.75 text-ui"
 				>
-					<TriangleAlertIcon
-						className="mt-0.5 size-3.75 flex-none text-err-ink"
-						strokeWidth={1.75}
-						aria-hidden="true"
-					/>
+					<Glyph name="alert" size="sm" className="mt-0.5 text-err-ink" />
 					<span>
-						{p.before
-							? `${names(p)} failed its health check and kept the ${when(p.before.at)} version.`
-							: `${names(p)} failed its health check. Nothing was live for it before, so it is not running.`}
+						{e.source === 'git'
+							? 'Built here from Git.'
+							: p.before
+								? `${names(p)} kept the ${shortWhen(p.before.at)} version.`
+								: `Nothing was live for ${names(p)} before, so it is not running.`}
 					</span>
 				</p>
 			))}
@@ -430,7 +497,7 @@ function Detail({
 							'relative flex h-8 items-center gap-3 text-ui',
 							s.state === 'bad' && 'font-medium text-err-ink',
 							s.state === 'run' && 'font-semibold',
-							s.state === 'wait' && 'text-ink-3',
+							(s.state === 'wait' || s.state === 'skip') && 'text-ink-3',
 						)}
 					>
 						<span
@@ -440,36 +507,39 @@ function Detail({
 								STEP_MARK[s.state].ring,
 							)}
 						>
-							{STEP_MARK[s.state].icon}
+							<Glyph
+								name={STEP_MARK[s.state].icon}
+								size="sm"
+								label={STEP_MARK[s.state].label}
+								className={cn('size-3', STEP_MARK[s.state].tone)}
+							/>
 						</span>
 						{s.text}
 					</li>
 				))}
 			</ol>
-			{failed.length > 0 &&
-				(lines.length > 0 ? (
-					<div data-v7="d7-tail" className="mt-4">
-						<p className="mb-1.5">Its last lines</p>
-						<pre
-							data-v7="d7-term"
-							className="m-0 overflow-auto rounded-13 bg-term px-4 py-3 font-mono text-xs leading-term wrap-anywhere whitespace-pre-wrap text-term-ink"
-						>
-							{lines.join('\n')}
-						</pre>
-					</div>
-				) : (
-					<p className="mt-4 text-note text-ink-3">It wrote nothing before it stopped.</p>
-				))}
+			{lines.length > 0 && (
+				<div data-v7="d7-tail" className="mt-4">
+					<p className="mb-1.5">{failed.length > 0 ? 'Its last lines' : 'The last lines'}</p>
+					<pre
+						data-v7="d7-term"
+						className="m-0 overflow-auto rounded-13 bg-term px-4 py-3 font-mono text-xs leading-term wrap-anywhere whitespace-pre-wrap text-term-ink"
+					>
+						{lines.join('\n')}
+					</pre>
+				</div>
+			)}
 			<div data-v7="d7-acts" className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
-				{isGoing(e) && canAct && !stopping && (
-					<Button size="sm" variant="outline" disabled={busy} onClick={onStop}>
-						<XIcon data-icon="inline-start" />
+				{isGoing(e) && canAct && (
+					<Button size="sm" variant="outline" disabled={busy} onClick={onStop} data-v7="btn-cancel">
+						<Glyph name="x" size="sm" />
 						Cancel
 					</Button>
 				)}
 				{failed.length > 0 && assistant && (
 					<button
 						type="button"
+						data-v7="btn-explain"
 						className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-brand')}
 						onClick={() =>
 							assistant.shortcut(
@@ -478,79 +548,74 @@ function Detail({
 							)
 						}
 					>
-						<SparklesIcon className="size-3.75" aria-hidden="true" />
+						<Glyph name="sparkle" size="sm" />
 						Explain
 					</button>
 				)}
-				{canAct && canRollBack(e) && !confirming && (
-					<Button size="sm" variant="outline" disabled={busy} onClick={onRollback}>
-						<Undo2Icon data-icon="inline-start" />
+				{canAct && canRollBack(e) ? (
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={busy || confirming}
+						onClick={onRollback}
+						data-v7="btn-roll"
+					>
+						<Glyph name="undo" size="sm" />
 						Roll back to this
 					</Button>
-				)}
-				{e.live || e.versionLive ? <span className="text-note text-ink-3">This version is live</span> : null}
+				) : !e.live && e.versionLive ? (
+					<span className="text-note text-ink-3">This version is live</span>
+				) : null}
 				<Go
 					href={`/${w.id}/deployments/${e.deploymentIds[0]}`}
 					data-v7="btn-ghost-sm"
 					className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'ml-auto')}
 				>
 					Every step and log
-					<ArrowRightIcon data-icon="inline-end" />
+					<Glyph name="arrow" size="sm" />
 				</Go>
 			</div>
-			{stopping && (
-				<div data-v7="d7-confirm" className="mt-3.5 rounded-12 bg-fill px-4 py-3.5 text-ui">
-					<p className="font-semibold">Cancel this deploy of {appName}?</p>
-					<p className="mt-1 text-ink-2">
-						A part that already switched to its new version stays on it. The parts after it do not start.
-						Nothing is rolled back.
-					</p>
-					<div className="mt-3 flex gap-2">
-						<Button size="sm" variant="destructive" disabled={busy} onClick={onStopConfirm}>
-							{busy ? <Spinner data-icon="inline-start" /> : null}
-							Cancel the deploy
-						</Button>
-						<Button size="sm" variant="ghost" onClick={onStopKeep}>
-							Keep deploying
-						</Button>
-					</div>
-				</div>
-			)}
 			{confirming && (
 				<div data-v7="d7-confirm" className="mt-3.5 rounded-12 bg-fill px-4 py-3.5 text-ui">
-					<p>
+					<p data-v7="d7-confirm-q">
 						<b className="font-semibold">
-							Roll {appName} back to the {when(e.createdAt)} deploy?
+							Roll {appName} back to the {shortWhen(e.createdAt)} deploy?
 						</b>
 					</p>
-					<dl className="mt-2 grid gap-1.5">
-						{e.parts.map((p) => {
-							const cur = live?.parts.find((x) => x.serviceId === p.serviceId)?.version ?? null
-							return (
-								<div key={p.serviceId} className="flex justify-between gap-3">
-									<dt className="text-ink-2">{names(p)}</dt>
-									<dd className="m-0 text-right">
-										<span className="font-mono text-mono">{shortVersion(cur)}</span> →{' '}
-										<span className="font-mono text-mono">{shortVersion(p.version)}</span>
-									</dd>
-								</div>
-							)
-						})}
-						<div className="flex justify-between gap-3">
-							<dt className="text-ink-2">Databases</dt>
-							<dd className="m-0 text-right text-ink-3">Not touched: data is never rolled back</dd>
+					<dl data-v7="d7-confirm-dl" className="mt-2 grid gap-1.5">
+						<div data-v7="d7-confirm-row" className="flex justify-between gap-3">
+							<dt data-v7="d7-confirm-dt" className="text-ink-2">
+								{apps.map(names).join(', ')}
+							</dt>
+							<dd data-v7="d7-confirm-dd" className="m-0 text-right">
+								<span className="font-mono text-mono">{shortVersion(liveVer)}</span> →{' '}
+								<span className="font-mono text-mono">{shortVersion(thisVer)}</span>
+							</dd>
 						</div>
-						<div className="flex justify-between gap-3">
-							<dt className="text-ink-2">Variables</dt>
-							<dd className="m-0 text-right text-ink-3">Keep their current values</dd>
+						{dbNames.length > 0 && (
+							<div data-v7="d7-confirm-row" className="flex justify-between gap-3">
+								<dt data-v7="d7-confirm-dt" className="text-ink-2">
+									{dbNames.join(', ')}
+								</dt>
+								<dd data-v7="d7-confirm-dd" className="m-0 text-right text-ink-3">
+									Not touched: data is never rolled back
+								</dd>
+							</div>
+						)}
+						<div data-v7="d7-confirm-row" className="flex justify-between gap-3">
+							<dt data-v7="d7-confirm-dt" className="text-ink-2">
+								Variables
+							</dt>
+							<dd data-v7="d7-confirm-dd" className="m-0 text-right text-ink-3">
+								Keep their current values
+							</dd>
 						</div>
 					</dl>
 					<div className="mt-3 flex gap-2">
-						<Button size="sm" disabled={busy} onClick={onConfirm}>
-							{busy ? <Spinner data-icon="inline-start" /> : null}
+						<Button size="sm" disabled={busy} onClick={onConfirm} data-v7="d7-confirm-go">
 							Roll back
 						</Button>
-						<Button size="sm" variant="ghost" onClick={onCancelConfirm}>
+						<Button size="sm" variant="ghost" onClick={onCancelConfirm} data-v7="d7-confirm-no">
 							Cancel
 						</Button>
 					</div>
@@ -563,7 +628,8 @@ function Detail({
 /** The middle of a list of durations, in words; empty when nothing finished. */
 function usualTook(list: Entry[]): string {
 	const s = list
-		.filter((e) => e.state === 'succeeded' && e.startedAt && e.finishedAt)
+		// Every deploy that ran to its end, a partly failed one too.
+		.filter((e) => (e.state === 'succeeded' || e.state === 'partial') && e.startedAt && e.finishedAt)
 		.map((e) => Math.max(0, (Date.parse(e.finishedAt ?? '') - Date.parse(e.startedAt ?? '')) / 1000))
 		.sort((a, b) => a - b)
 	if (s.length === 0) return ''
@@ -593,7 +659,6 @@ export function AppDeployments({
 	const [part, setPart] = useState(EVERY_PART)
 	const [state, setState] = useState('all')
 	const [confirmId, setConfirmId] = useState<string | null>(null)
-	const [stopId, setStopId] = useState<string | null>(null)
 	const [pick, setPick] = useState<string | null>(null)
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
@@ -606,11 +671,11 @@ export function AppDeployments({
 	const live = everything.find((e) => e.live)
 	const going = everything.some(isGoing)
 	const names = new Map((env?.services ?? []).map((s) => [s.id, s.name]))
-	const partsList: PickPart[] = (env?.services ?? []).map((s) => ({
-		id: s.id,
-		name: s.name,
-		runsCode: s.kind === 'app',
-	}))
+	const dbNames = (env?.services ?? []).filter((s) => s.kind !== 'app').map((s) => s.name)
+	// The parts that run code first, then the databases, as the drawing lists them.
+	const partsList: PickPart[] = [...(env?.services ?? [])]
+		.sort((a, b) => Number(b.kind === 'app') - Number(a.kind === 'app'))
+		.map((s) => ({ id: s.id, name: s.name, runsCode: s.kind === 'app' }))
 	const branch = env?.gitBranch
 	// Each app part's real source (not what past deploys came by).
 	const sources = useQueries({
@@ -626,12 +691,15 @@ export function AppDeployments({
 				waitsForChecks: fromGit.every((x) => x.source?.git.waitForChecks !== false),
 			},
 			lost: fromGit.filter((x) => x.sourceAccessLost).map((x) => x.name),
-			registry: (trig.data?.registry ?? []).map((r) => ({ image: r.image, everySeconds: r.everySeconds })),
+			registry: (trig.data?.registry ?? []).map((r) => ({
+				image: r.image,
+				tag: r.pattern,
+				everySeconds: r.everySeconds,
+			})),
 			ci: everything.some((e) => e.trigger === 'ci'),
 		},
 		branch,
 	)
-	const gitDeploy = fromGit.some((x) => !x.sourceAccessLost) && !!branch
 	const appName = p.name
 	const nameOf = (x: PartResult) => names.get(x.serviceId) ?? x.name
 	const chosen = list.find((e) => e.id === pick) ?? list[0]
@@ -667,7 +735,6 @@ export function AppDeployments({
 		try {
 			await api(`${wsPath(w.id)}/deploys/${e.id}/cancel`, { method: 'POST', body: {} })
 			toast('Cancelling. What is live now keeps running.')
-			setStopId(null)
 			await Promise.all([
 				qc.invalidateQueries({ queryKey: ['app-deploys'] }),
 				qc.invalidateQueries({ queryKey: ['app-triggers'] }),
@@ -689,14 +756,13 @@ export function AppDeployments({
 			live={live}
 			busy={busy}
 			canAct={canDeploy}
+			dbNames={dbNames}
+			me={me.data?.user.id}
 			confirming={confirmId === e.id}
-			stopping={stopId === e.id}
 			onRollback={() => setConfirmId(e.id)}
 			onConfirm={() => roll(e)}
 			onCancelConfirm={() => setConfirmId(null)}
-			onStop={() => setStopId(e.id)}
-			onStopConfirm={() => stop(e)}
-			onStopKeep={() => setStopId(null)}
+			onStop={() => stop(e)}
 		/>
 	)
 
@@ -717,7 +783,7 @@ export function AppDeployments({
 					>
 						{live ? (
 							<>
-								<Version e={live} />
+								<LiveVersion e={live} />
 								<span
 									data-v7="d7-since"
 									className="text-sm leading-normal font-medium tracking-normal text-ink-2"
@@ -731,7 +797,11 @@ export function AppDeployments({
 						)}
 					</p>
 					<p data-v7="d7-src" className="mt-1.5 text-more text-ink-3">
-						{arrival}
+						{arrival.startsWith('New versions come from') ? (
+							<Mono text={arrival} words={watches.flatMap((r) => [r.image, r.pattern])} />
+						) : (
+							arrival
+						)}
 					</p>
 				</div>
 				<PageSum
@@ -747,17 +817,15 @@ export function AppDeployments({
 					]}
 				/>
 				{canDeploy ? (
-					<div className="grid justify-items-end gap-1">
-						<Button disabled={going} onClick={onDeploy} data-v7="btn-primary">
-							<RocketIcon data-icon="inline-start" />
-							{going ? 'Deploying' : gitDeploy && branch ? `Deploy ${branch}` : 'Deploy'}
-						</Button>
-						{going && (
-							<p className="max-w-60 text-right text-note text-ink-3">
-								A deploy is running. Another waits until it ends.
-							</p>
-						)}
-					</div>
+					<Button
+						disabled={going}
+						onClick={onDeploy}
+						data-v7="btn-primary"
+						data-tip={going ? 'A deploy is running; another waits until it ends' : undefined}
+					>
+						<Glyph name="rocket" />
+						Deploy
+					</Button>
 				) : (
 					<p className="max-w-60 text-right text-note text-ink-3">
 						Deploying and rolling back are for developers and above. Ask an admin if you need to.
@@ -770,7 +838,7 @@ export function AppDeployments({
 
 			<div
 				data-v7="d7-grid"
-				className={cn('grid items-start gap-x-10 gap-y-8', beside ? 'grid-cols-split' : 'grid-cols-1')}
+				className={cn('grid align-start gap-x-10 gap-y-8', beside ? 'grid-cols-split' : 'grid-cols-1')}
 			>
 				<section aria-label="Deploys">
 					<div data-v7="d7-bar" className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
@@ -787,7 +855,7 @@ export function AppDeployments({
 							<option value="done">Replaced</option>
 						</select>
 					</div>
-					<div data-v7="d7-table" className="overflow-hidden rounded-14 ring-1 ring-line ring-inset">
+					<div data-v7="d7-table" className="overflow-hidden rounded-14 shadow-line">
 						<div
 							aria-hidden="true"
 							data-v7="d7-head"
@@ -801,31 +869,35 @@ export function AppDeployments({
 							<span>At</span>
 							<span>Took</span>
 						</div>
-						<ul aria-label="Deploys">
-							{q.isSuccess && list.length === 0 && (
-								<li className="py-9 text-center text-ink-3">No deploys of this part yet.</li>
-							)}
-							{list.map((e, i) => (
-								<li key={e.id}>
-									<Line
-										e={e}
-										me={me.data?.user.id}
-										first={i === 0}
-										names={nameOf}
-										on={e === chosen}
-										onPick={() => setPick(e.id)}
-									/>
-									{e === chosen && !beside && (
-										<div
-											data-v7="d7-inline"
-											className="bg-brand-soft px-4.5 pt-1 pb-4.5 pl-13.5 @max-fold:pl-4"
-										>
-											{detailOf(e)}
-										</div>
-									)}
-								</li>
-							))}
-						</ul>
+						{q.isSuccess && list.length === 0 && (
+							<p data-v7="d7-empty" className="py-9 text-center text-ink-3">
+								No deploys of this part yet.
+							</p>
+						)}
+						{list.length > 0 && (
+							<ul aria-label="Deploys">
+								{list.map((e, i) => (
+									<li key={e.id}>
+										<Line
+											e={e}
+											me={me.data?.user.id}
+											first={i === 0}
+											names={nameOf}
+											on={e === chosen}
+											onPick={() => setPick(e.id)}
+										/>
+										{e === chosen && !beside && (
+											<div
+												data-v7="d7-inline"
+												className="bg-brand-soft px-4.5 pt-1 pb-4.5 pl-13.5 @max-fold:pl-4"
+											>
+												{detailOf(e)}
+											</div>
+										)}
+									</li>
+								))}
+							</ul>
+						)}
 					</div>
 					<p className="mt-2.5 text-note text-ink-3">Times in your time zone ({zoneName()}).</p>
 				</section>
@@ -874,12 +946,7 @@ export function AppDeployments({
 									{t.startedBy || FROM[t.source] || t.source}
 								</td>
 								<td className="border-b border-line py-2 pr-2.5 align-top">
-									<span>{OUTCOME[t.outcome] ?? t.outcome}</span>
-									{t.reason && (
-										<>
-											: <span>{t.reason}</span>
-										</>
-									)}
+									{t.reason || OUTCOME[t.outcome] || t.outcome}
 								</td>
 							</tr>
 						))}
