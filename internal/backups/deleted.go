@@ -994,16 +994,18 @@ func (s *Scheduler) lateOfDeleted(ctx context.Context, r Run, snap string, bytes
 		s.d.logf("backups: run %s ended after its part was deleted: %v", r.ID, err)
 		return
 	}
-	if state == DeletedKept {
-		return
-	}
-	// Removing now, or removed already: the removal runs (again) and takes
-	// this point too; finishRemoved waits until no point is left.
-	if _, err := s.d.Pool.Exec(ctx, `update deleted_apps set state = 'removing', removed_at = null where id = $1 and state <> 'kept'`, app); err != nil {
+	// Removed already (even if it was still kept when read above, and its
+	// 30 days ended meanwhile): the removal runs again and takes this point
+	// too. One being removed now waits for it: finishRemoved waits until no
+	// point is left.
+	tag, err := s.d.Pool.Exec(ctx, `update deleted_apps set state = 'removing', removed_at = null where id = $1 and state = 'removed'`, app)
+	if err != nil {
 		s.d.logf("backups: run %s ended after its part was deleted: %v", r.ID, err)
 		return
 	}
-	s.d.kickScheduler()
+	if tag.RowsAffected() > 0 || state != DeletedKept {
+		s.d.kickScheduler()
+	}
 }
 
 // errNoHolderNow: no server online holds the key; the removal waits.
