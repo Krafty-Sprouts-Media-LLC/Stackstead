@@ -109,7 +109,7 @@ A service's **Environment variables** section lists every variable the app gets,
 
 | Source | What it is |
 |---|---|
-| **Automatic** | Made by Stackstead: `PUBLIC_URL` (the app's first own domain, or its temporary address), and the address of each linked database (`DATABASE_URL`, `REDIS_URL`). |
+| **Automatic** | Made by Stackstead: `PUBLIC_URL` (the part's main address: its own domain, or its temporary address; a part with none, such as a worker, gets its app's), and the address of each linked database (`DATABASE_URL`, `REDIS_URL`). |
 | **Environment, shared** | Shared by every service of the environment. |
 | **Service** | The service's own. |
 

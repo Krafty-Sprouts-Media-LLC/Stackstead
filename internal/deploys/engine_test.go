@@ -695,17 +695,24 @@ func TestDeploy_WatcherHearsHowItEnded(t *testing.T) {
 	}
 }
 
-// #1196: an app part whose variable refers to an address that is empty here
-// is held at checks, naming it, not started with no address.
+// #1196: an app part whose own variable refers to an address that is empty
+// here is held at checks, naming it, not started with no address. A shared
+// one, which the part may not read, only warns (as #1188).
 func TestChecks_EmptyAddressHoldsTheDeploy(t *testing.T) {
 	f := setup(t)
 	e, h := newEngine(t, f)
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "AUTH_URL", "value": "${STACKSTEAD_URL_NOT_A_PART}", "expand": true})
+	if d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true}); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("a shared empty address held the deploy: %s at %s: %q", d.Status, d.FailedStep, d.Reason)
+	}
+	before := len(h.kinds())
 	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.web, "name": "API_URL", "value": "${STACKSTEAD_URL_NOT_A_PART}/v1", "expand": true})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.web, "name": "OPTIONAL_URL", "value": "${PUBLIC_URL:-}", "expand": true})
 	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
-	if d.Status != deploys.StatusFailed || d.FailedStep != "checks" || !strings.Contains(d.Reason, "no address in API_URL") {
+	if d.Status != deploys.StatusFailed || d.FailedStep != "checks" || !strings.Contains(d.Reason, "no address in API_URL") || strings.Contains(d.Reason, "OPTIONAL_URL") {
 		t.Fatalf("deployment = %s at %s: %q", d.Status, d.FailedStep, d.Reason)
 	}
-	if len(h.kinds()) != 0 {
+	if len(h.kinds()) != before {
 		t.Fatalf("a deploy that failed its checks reached the server: %v", h.kinds())
 	}
 }

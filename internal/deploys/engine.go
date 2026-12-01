@@ -1074,21 +1074,32 @@ func requiredVars(p Plan) []Problem {
 		})
 	}
 	// An app part whose variable refers to an address that is empty here
-	// (BETTER_AUTH_URL=${PUBLIC_URL} on a worker beside two parts with an
-	// address) is held rather than started with no address (#1196).
+	// (BETTER_AUTH_URL=${PUBLIC_URL} on a worker whose app's address cannot be
+	// told) is held when the variable is the part's own; a shared one, which
+	// the part may not read, is a warning (#1196, as #1188).
 	if p.Service.Kind == services.KindApp {
-		var none []string
+		var own, shared []string
 		for _, n := range p.Resolved.NoAddress {
-			if !slices.Contains(missing, n) && !slices.Contains(empty, n) {
-				none = append(none, n)
+			switch {
+			case slices.Contains(missing, n), slices.Contains(empty, n):
+			case p.Resolved.Sources[n] == variables.FromService:
+				own = append(own, n)
+			default:
+				shared = append(shared, n)
 			}
 		}
-		if len(none) > 0 {
-			out = append(out, Problem{
-				What:    p.Service.Name + " would get no address in " + strings.Join(none, ", "),
-				Matters: "Each refers to a part's address that is empty here, so the app would start without it. A part with no address of its own gets its app's, unless more than one part of the environment has one and none is in its deploy group.",
-				ToDo:    "Put " + p.Service.Name + " in the same deploy group as its app's web part, or check the address names these variables refer to, then deploy again.",
-			})
+		for _, x := range []struct {
+			names []string
+			warn  bool
+		}{{own, false}, {shared, true}} {
+			if len(x.names) > 0 {
+				out = append(out, Problem{
+					What:    p.Service.Name + " would get no address in " + strings.Join(x.names, ", "),
+					Matters: "Each refers to a part's address (PUBLIC_URL or STACKSTEAD_URL_<PART>) that is empty for " + p.Service.Name + ".",
+					ToDo:    "Set them to the address in " + p.Service.Name + "'s variables, or give the part they name a port or a domain, then deploy again.",
+					Warning: x.warn,
+				})
+			}
 		}
 	}
 	return out

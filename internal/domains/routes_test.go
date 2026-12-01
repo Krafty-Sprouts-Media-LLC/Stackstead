@@ -24,6 +24,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -215,8 +216,9 @@ func TestDomainUploadLimit(t *testing.T) {
 
 // #1196: a part with no address of its own (a worker) gets its app's public
 // address as PUBLIC_URL, so Add an app's BETTER_AUTH_URL=${PUBLIC_URL} is the
-// web part's address on every part, and it follows a domain change. With two
-// addressed parts, the one in the worker's deploy group is the app's; with no
+// web part's address on web and the worker, and it follows a domain change.
+// The app's parts are the worker's deploy group, else the environment; among
+// several, the one with a domain of its own, else the one named web; with no
 // way to tell, none is guessed.
 func TestAutomatic_PartWithoutAddressGetsTheAppsAddress(t *testing.T) {
 	f := setup(t)
@@ -246,23 +248,73 @@ func TestAutomatic_PartWithoutAddressGetsTheAppsAddress(t *testing.T) {
 		t.Fatalf("after a domain, worker PUBLIC_URL = %q, want it to follow", got)
 	}
 
-	// A second app with an address in the same environment: no guess...
+	// Add an app's shared BETTER_AUTH_URL=${PUBLIC_URL} is web's address on
+	// web and on the worker.
+	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k1196"))
+	if err := variables.Insert(ctx, f.pool, box, f.ws, env, nil, "BETTER_AUTH_URL", "${PUBLIC_URL}", variables.Meta{Version: 1, Expand: true}); err != nil {
+		t.Fatal(err)
+	}
+	authURL := func(id uuid.UUID) string {
+		t.Helper()
+		s, err := services.Get(ctx, f.pool, admin, f.ws, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := domains.Automatic(ctx, f.pool, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := variables.Resolve(ctx, f.pool, box, f.ws, id, a, variables.Next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Env["BETTER_AUTH_URL"]
+	}
+	for _, id := range []uuid.UUID{f.web, worker} {
+		if got := authURL(id); got != "https://shop.example.com" {
+			t.Fatalf("BETTER_AUTH_URL = %q, want web's address on web and worker", got)
+		}
+	}
+
+	// A second part with an address (Stackstead's): the one with a domain
+	// of its own is the app's.
 	api := f.must(t, admin, "service.create", map[string]any{"environmentId": env, "name": "api", "image": "nginx", "tag": "1.27", "settings": map[string]any{"port": 8080}})["id"].(uuid.UUID)
-	if got := auto(worker); got != "" {
-		t.Fatalf("with two addressed parts and no group, worker PUBLIC_URL = %q, want none", got)
-	}
-	// ...until the worker's deploy group says which app it belongs to.
-	group := uuid.Must(uuid.NewV7())
-	if _, err := f.pool.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name) values ($1, $2, $3, 'shop')`, group, f.ws, env); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.pool.Exec(ctx, `update services set group_id = $1 where id = any($2)`, group, []uuid.UUID{f.web, worker}); err != nil {
-		t.Fatal(err)
-	}
 	if got := auto(worker); got != "https://shop.example.com" {
-		t.Fatalf("grouped with web, worker PUBLIC_URL = %q, want web's address", got)
+		t.Fatalf("beside api, worker PUBLIC_URL = %q, want web's own domain", got)
 	}
 	if got := auto(api); got != "https://api.203-0-113-7.sslip.io" {
 		t.Fatalf("api keeps its own address, got %q", got)
+	}
+	// With a domain each, the part named web.
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": api, "host": "api.example.com"})
+	if got := auto(worker); got != "https://shop.example.com" {
+		t.Fatalf("both with domains, worker PUBLIC_URL = %q, want web's", got)
+	}
+	// The worker's deploy group says which parts are its app's; a group with
+	// no other part with an address falls back to the environment.
+	group := func(name string, ids ...uuid.UUID) {
+		t.Helper()
+		g := uuid.Must(uuid.NewV7())
+		if _, err := f.pool.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name) values ($1, $2, $3, $4)`, g, f.ws, env, name); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.pool.Exec(ctx, `update services set group_id = $1 where id = any($2)`, g, ids); err != nil {
+			t.Fatal(err)
+		}
+	}
+	group("api", api, worker)
+	if got := auto(worker); got != "https://api.example.com" {
+		t.Fatalf("grouped with api, worker PUBLIC_URL = %q, want api's", got)
+	}
+	group("alone", worker)
+	if got := auto(worker); got != "https://shop.example.com" {
+		t.Fatalf("in a group of its own, worker PUBLIC_URL = %q, want the environment's app", got)
+	}
+	// Nothing to tell two parts apart: none is guessed.
+	a1 := f.must(t, admin, "service.create", map[string]any{"environmentId": env, "name": "admin", "image": "nginx", "tag": "1.27", "settings": map[string]any{"port": 8080}})["id"].(uuid.UUID)
+	a2 := f.must(t, admin, "service.create", map[string]any{"environmentId": env, "name": "admin2", "image": "nginx", "tag": "1.27", "settings": map[string]any{"port": 8080}})["id"].(uuid.UUID)
+	group("admins", a1, a2, worker)
+	if got := auto(worker); got != "" {
+		t.Fatalf("with two parts and no way to tell, worker PUBLIC_URL = %q, want none", got)
 	}
 }

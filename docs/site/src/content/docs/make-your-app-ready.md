@@ -33,7 +33,7 @@ Stackstead sets these at each deploy. A variable you set yourself with the same 
 | Variable | What it is |
 |---|---|
 | `PORT` | The port to listen on |
-| `PUBLIC_URL` | The app's own address, with `https://` |
+| `PUBLIC_URL` | The app's own address, with `https://`. A part with no address of its own, such as a worker, gets its app's: the part with an address in its deploy group (Add an app puts an app's parts in one); among several, the one with its own domain, else the one named `web` |
 | `DATABASE_URL` | Its linked PostgreSQL database (also read as `POSTGRES_URL`, `POSTGRESQL_URL`, `PG_URL`) |
 | `REDIS_URL` | Its linked Redis |
 | `STACKSTEAD_URL_<PART>` | The address of each part of the environment that has one, for example `STACKSTEAD_URL_WEB`, so a worker can build links to the web part |
