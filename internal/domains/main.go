@@ -91,6 +91,14 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 	for _, d := range own {
 		taken[d.Host] = true
 	}
+	// The main address's password: a domain set to redirect, without one of
+	// its own, carries it, since it still serves the app wherever it does
+	// not redirect (an older helper, or the main address without a working
+	// certificate). A helper that redirects skips it (#1174 review).
+	var mainAuth *proto.BasicAuth
+	if m := mainOf(own); m != nil && m.BasicAuth != "" {
+		mainAuth = &proto.BasicAuth{Username: m.BasicAuth, PasswordHash: m.authHash}
+	}
 	if t != "" {
 		// A password on any of the service's domains protects its
 		// temporary address too, or the site would be open there (#103).
@@ -107,8 +115,15 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 				break
 			}
 		}
+		// A redirect keeps the password while it still carries the
+		// upstreams: a helper that knows RedirectTo skips it, and one that
+		// does not (an older helper during a rollout) asks for it before
+		// serving the app here, instead of serving it open (#1174).
 		if mainOf(own) != nil && target != "" && TemporaryRole(ctx, q, s.ID) == RoleRedirect {
-			temp.RedirectTo, temp.BasicAuth = target, nil
+			temp.RedirectTo = target
+		}
+		if mainOf(own) == nil {
+			mainAuth = temp.BasicAuth // the Stackstead address is main
 		}
 		out = append(out, temp)
 	}
@@ -117,9 +132,12 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 			MaxBodyBytes: d.MaxBodyBytes}
 		if d.BasicAuth != "" {
 			r.BasicAuth = &proto.BasicAuth{Username: d.BasicAuth, PasswordHash: d.authHash}
+		} else if d.Role == RoleRedirect {
+			r.BasicAuth = mainAuth
 		}
 		if d.Role == RoleRedirect && target != "" && target != d.Host {
-			r.RedirectTo, r.BasicAuth = target, nil
+			// The password stays, as on the Stackstead address (#1174).
+			r.RedirectTo = target
 		}
 		out = append(out, r)
 		// The www switch: the domain's other www name sends visitors on, to
@@ -132,7 +150,10 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 			if r.RedirectTo != "" {
 				to = r.RedirectTo
 			}
-			out = append(out, proto.Route{ServiceID: s.ID.String(), Hosts: []string{w}, Upstreams: up, ForceHTTPS: d.ForceHTTPS, RedirectTo: to})
+			// It carries the upstreams for an older helper, so it carries the
+			// domain's password too (#1174).
+			out = append(out, proto.Route{ServiceID: s.ID.String(), Hosts: []string{w}, Upstreams: up, ForceHTTPS: d.ForceHTTPS, RedirectTo: to,
+				BasicAuth: r.BasicAuth})
 		}
 	}
 	return out
@@ -189,8 +210,10 @@ func registerMainAddress(reg *actions.Registry, push func(context.Context, uuid.
 			var host, role, prefix string
 			svc := in.ServiceID
 			if in.ID != uuid.Nil {
-				err := tx.QueryRow(ctx, `select service_id, host, role, coalesce(path_prefix, '') from domains where workspace_id = $1 and id = $2 for update`,
-					c.WorkspaceID, in.ID).Scan(&svc, &host, &role, &prefix)
+				// Which app it is, without a lock yet: the app's row is
+				// locked first, then the domain's, the same order as
+				// domain.remove, so the two never deadlock (#1174).
+				err := tx.QueryRow(ctx, `select service_id from domains where workspace_id = $1 and id = $2`, c.WorkspaceID, in.ID).Scan(&svc)
 				if errors.Is(err, pgx.ErrNoRows) {
 					return actions.Result{}, projects.ErrNotFound
 				}
@@ -205,6 +228,17 @@ func registerMainAddress(reg *actions.Registry, push func(context.Context, uuid.
 			// One change of an app's addresses at a time.
 			if _, err := tx.Exec(ctx, `select 1 from services where id = $1 for update`, s.ID); err != nil {
 				return actions.Result{}, err
+			}
+			if in.ID != uuid.Nil {
+				// Read again under the lock: it may have gone meanwhile.
+				err := tx.QueryRow(ctx, `select host, role, coalesce(path_prefix, '') from domains where workspace_id = $1 and id = $2 and service_id = $3 for update`,
+					c.WorkspaceID, in.ID, s.ID).Scan(&host, &role, &prefix)
+				if errors.Is(err, pgx.ErrNoRows) {
+					return actions.Result{}, projects.ErrNotFound
+				}
+				if err != nil {
+					return actions.Result{}, err
+				}
 			}
 			var hasMain bool
 			if err := tx.QueryRow(ctx, `select exists (select 1 from domains where service_id = $1 and role = 'main')`, s.ID).Scan(&hasMain); err != nil {
@@ -296,12 +330,39 @@ func roleSummary(what, role string) string {
 
 // promoteNext makes the oldest own domain without a path main, after the main
 // one went, and returns its host ("" when the Stackstead address is main now).
+// Like migration 00082 it takes only a plain host name: never a wildcard or a
+// host that came in unchecked (an import), which the helper could not send
+// visitors to (#1174).
 func promoteNext(ctx context.Context, tx pgx.Tx, service uuid.UUID) (string, error) {
+	rows, err := tx.Query(ctx, `select id, host from domains where service_id = $1 and coalesce(path_prefix, '') = ''
+		and host not like '*.%' order by created_at, id`, service)
+	if err != nil {
+		return "", err
+	}
+	var next uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		var host string
+		if err := rows.Scan(&id, &host); err != nil {
+			rows.Close()
+			return "", err
+		}
+		if hostRE.MatchString(host) {
+			next = id
+			break
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	if next == uuid.Nil {
+		return "", nil
+	}
 	var host string
-	err := tx.QueryRow(ctx, `update domains set role = 'main' where id = (
-		select id from domains where service_id = $1 and coalesce(path_prefix, '') = '' order by created_at, id limit 1)
+	err = tx.QueryRow(ctx, `update domains set role = 'main' where id = $2
 		and not exists (select 1 from domains where service_id = $1 and role = 'main')
-		returning host`, service).Scan(&host)
+		returning host`, service, next).Scan(&host)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
