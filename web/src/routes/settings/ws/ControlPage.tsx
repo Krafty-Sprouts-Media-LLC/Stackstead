@@ -347,7 +347,8 @@ function Overview() {
 							},
 							{
 								id: 'open',
-								h: <span className="sr-only">Open</span>,
+								h: '',
+								hLabel: 'Open',
 								w: '40px',
 								className: 'flex justify-end',
 								cell: (s) => (

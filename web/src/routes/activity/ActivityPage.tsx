@@ -1,14 +1,18 @@
-// Activity, v6 (redesign/v6 views/more.js VIEWS.activity): who did what, as
-// plain lines, newest first. People, the assistant, MCP clients, GitHub and
+// Activity, V7 (redesign/v7 views/lists7.js VIEWS.activity): who did what, as
+// lined-up rows, newest first, with a switch by person. People, the assistant, MCP clients, GitHub and
 // Stackstead itself are listed the same way, so nothing happens behind anyone's
-// back. No filter (the owner's default, 2026-11-23); Show older pages back.
+// back. V7 adds a switch by person; Show older pages back.
 import { infiniteQueryOptions, useInfiniteQuery } from '@tanstack/react-query'
 import { GitBranchIcon, PlugZapIcon, SparklesIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { api } from '@/api/client'
 import type { ActivityItem, ActorKind } from '@/api/types'
 import { FormError } from '@/auth/layout'
+import { useMe } from '@/auth/session'
+import { LinedTable } from '@/components/lined-table'
+import { ListHead } from '@/components/list-head'
 import { StacksteadTile } from '@/components/mark'
+import { Seg } from '@/components/seg'
 import { Button } from '@/components/ui/button'
 import { whenDay, zoneName } from '@/lib/format'
 import { useCurrentWorkspace } from '@/workspace'
@@ -32,7 +36,7 @@ const ICON: Partial<Record<ActorKind, ReactNode>> = {
 	assistant: <SparklesIcon className="size-4 text-brand" aria-hidden="true" />,
 	mcp: <PlugZapIcon className="size-4 text-ink-3" aria-hidden="true" />,
 	github: <GitBranchIcon className="size-4 text-ink-3" aria-hidden="true" />,
-	system: <StacksteadTile className="size-5.5 rounded-md" />,
+	system: <StacksteadTile className="size-5.5 rounded-chip" />,
 }
 
 /** Who did it: a person's initials, or the mark of the assistant, a client, GitHub or Stackstead. */
@@ -48,7 +52,7 @@ function Who({ a }: { a: ActivityItem }) {
 			.join('') || '?'
 	return (
 		<span
-			className="grid size-5.5 shrink-0 place-items-center rounded-full bg-fill-2 text-tag font-semibold text-ink-2"
+			className="grid size-5.5 shrink-0 place-items-center rounded-full bg-fill-2 text-avatar font-semibold text-ink"
 			aria-hidden="true"
 		>
 			{initials}
@@ -62,17 +66,34 @@ const lower = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.sli
 /** The Activity page. */
 export function ActivityPage() {
 	const w = useCurrentWorkspace()
+	const me = useMe()
 	const q = useInfiniteQuery(activityQuery(w.id))
+	const [who, setWho] = useState('all')
 	const rows = q.data?.pages.flat() ?? []
+	const mine = me.data?.user.email
+	const nameOf = (a: ActivityItem) =>
+		a.actorKind === 'person' && a.actorLabel === mine ? 'You' : a.actorLabel
+	// The people (and others) who did something on the pages read so far, at most five, as the drawing's Seg.
+	const people = [...new Set(rows.map((a) => a.actorLabel))].slice(0, 5)
+	const shown = who === 'all' ? rows : rows.filter((a) => a.actorLabel === who)
 	return (
-		<div className="mx-auto max-w-270 py-3">
-			<header>
-				<h1 className="text-title font-semibold tracking-tight">Activity</h1>
-				<p className="mt-1.5 text-ink-2">
-					Who did what, newest first. Times in your time zone ({zoneName()}).
-				</p>
-			</header>
-			<div className="mt-6">
+		<div>
+			<ListHead title="Activity" lead={`Who did what. Times in your time zone (${zoneName()}).`} />
+			{rows.length > 0 && (
+				<div className="mt-5.5 flex flex-wrap items-center gap-2.5">
+					<Seg
+						small
+						label="Who"
+						value={who}
+						onChange={setWho}
+						options={[
+							['all', 'Everyone'],
+							...people.map((p): [string, string] => [p, p === mine ? 'You' : p]),
+						]}
+					/>
+				</div>
+			)}
+			<div>
 				{q.isPending ? (
 					<p role="status" className="text-ink-2">
 						Looking at what happened…
@@ -87,20 +108,37 @@ export function ActivityPage() {
 				) : rows.length === 0 ? (
 					<p className="text-ink-2">Nothing has happened in this workspace yet.</p>
 				) : (
-					<ul aria-label="Activity" className="divide-y divide-line">
-						{rows.map((a) => (
-							<li key={a.id} className="flex items-start gap-3 py-3">
-								<Who a={a} />
-								<div className="min-w-0 flex-1">
-									<p>
-										<b className="font-medium">{a.actorLabel}</b> {lower(a.summary)}
-									</p>
-									{a.tag && <p className="text-note text-ink-3">{a.tag}</p>}
-								</div>
-								<span className="text-note whitespace-nowrap text-ink-3">{whenDay(a.at)}</span>
-							</li>
-						))}
-					</ul>
+					<LinedTable
+						label="Activity"
+						className="mt-3.5"
+						hideHead
+						rows={shown}
+						rowKey={(a) => String(a.id)}
+						empty="Nothing here from them yet."
+						cols={[
+							{ id: 'who', h: 'Who', w: '34px', cell: (a) => <Who a={a} /> },
+							{
+								id: 'what',
+								h: 'What',
+								w: 'minmax(0, 1fr)',
+								cell: (a) => (
+									<span className="grid min-w-0 gap-0.5 text-ink-2">
+										<span>
+											<b className="font-medium text-ink">{nameOf(a)}</b> {lower(a.summary)}
+										</span>
+										{a.tag && <small className="text-note text-ink-3">{a.tag}</small>}
+									</span>
+								),
+							},
+							{
+								id: 'when',
+								h: 'When',
+								w: '150px',
+								className: 'text-right tabular-nums',
+								cell: (a) => whenDay(a.at),
+							},
+						]}
+					/>
 				)}
 				{q.hasNextPage && (
 					<Button

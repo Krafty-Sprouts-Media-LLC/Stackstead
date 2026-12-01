@@ -126,6 +126,24 @@ jobs:
       - name: The control server
         run: node visual/compare.mjs control7 --v7 --strict
         working-directory: web
+      - name: Servers
+        run: node visual/compare.mjs servers7 --v7 --strict
+        working-directory: web
+      - name: Apps
+        run: node visual/compare.mjs apps7 --v7 --strict
+        working-directory: web
+      - name: Deployments
+        run: node visual/compare.mjs deployments7 --v7 --strict
+        working-directory: web
+      - name: Activity
+        run: node visual/compare.mjs activity7 --v7 --strict
+        working-directory: web
+      - name: Alerts
+        run: node visual/compare.mjs alerts7 --v7 --strict
+        working-directory: web
+      - name: Backups
+        run: node visual/compare.mjs backups7 --v7 --strict
+        working-directory: web
   docs:
     needs: changes
     if: needs.changes.outputs.docs == 'true'

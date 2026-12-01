@@ -111,9 +111,14 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 		}
 		lm.P50Ms = mt.P50Ms[n-2]
 	}
+	appReq, err := s.appRequests(ctx, svcs, minute, now)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
 	out := map[string]any{
 		"range": rng.Name, "stepSeconds": int(rng.Step.Seconds()), "times": times,
-		"traffic": traffic, "lastMinute": lm, "servers": groupByServer(svcs),
+		"traffic": traffic, "lastMinute": lm, "appRequests": appReq, "servers": groupByServer(svcs),
 	}
 	if shift > 0 {
 		// The same hours a day (or on a week chart, a week) earlier, point for point.
@@ -212,6 +217,28 @@ func (s *server) sumTraffic(ctx context.Context, svcs []overviewService, rng met
 		}
 	}
 	return t, times, nil
+}
+
+// appRequests is each app's requests in the newest complete minute, by project
+// id: what the Apps list says in its Requests column. An app with no site, or
+// no report in that minute, is left out.
+func (s *server) appRequests(ctx context.Context, svcs []overviewService, rng metrics.Range, now time.Time) (map[string]float64, error) {
+	by := map[uuid.UUID][]overviewService{}
+	for _, x := range svcs {
+		by[x.project] = append(by[x.project], x)
+	}
+	out := map[string]float64{}
+	for p, list := range by {
+		t, _, err := s.sumTraffic(ctx, list, rng, now)
+		if err != nil {
+			return nil, err
+		}
+		// The newest bucket is the minute still running; the one before is complete.
+		if n := len(t.Requests); n >= 2 && t.Requests[n-2] != nil {
+			out[p.String()] = *t.Requests[n-2]
+		}
+	}
+	return out, nil
 }
 
 // groupByServer turns the services, sorted by server and project, into

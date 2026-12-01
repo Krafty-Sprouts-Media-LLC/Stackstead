@@ -599,3 +599,158 @@ SCREENS.control7 = {
 		'fact value.width',
 	],
 }
+
+// ---- V7 lists (redesign/v7 views/lists7.js, servers7.js): one number line, one lined-up table.
+/** The pairs every V7 list shares: its head, its number line and its table. */
+const list7 = (sumLabel, extra = []) => [
+	['title', 'main h1', '.page h1', { text: true }],
+	['lead', 'main h1 + p', '.page .lead', { text: true }],
+	['number line', `dl[aria-label="${sumLabel}"]`, '.d7-sum'],
+	['number name', `dl[aria-label="${sumLabel}"] dt`, '.d7-sum dt', { text: true }],
+	['number', `dl[aria-label="${sumLabel}"] dd`, '.d7-sum dd'],
+	['table', 'main div.overflow-x-auto', '.tb7'],
+	['table row', 'main tbody tr', '.tb7-r'],
+	...extra,
+]
+const headed = [['table header', 'main thead tr', '.tb7-h', { text: true }]]
+SCREENS.servers7 = {
+	live: '/w1/servers',
+	v6: '#/servers',
+	liveReady: 'tbody tr',
+	pairs: [
+		...list7('The servers in numbers', headed),
+		['add button', 'main header a', '.row-flex .btn.primary', { text: true }],
+		['server name', 'main tbody tr b', '.tb7-n b'],
+		['server line', 'main tbody tr small', '.tb7-n small'],
+		['state word', 'main tbody tr:nth-child(2) td:nth-child(2) span', '.tb7-r:nth-child(3) .state'],
+		['figure', 'main tbody tr:nth-child(2) td:nth-child(4) span span', '.tb7-r:nth-child(3) .tb7-bar .num'],
+		['bar', 'main tbody tr:nth-child(2) [role="meter"]', '.tb7-r:nth-child(3) .tb7-bar .meter'],
+		['arrow', 'main tbody tr:nth-child(2) td:last-child a', '.tb7-r:nth-child(3) .tb7-a'],
+	],
+	// Kept on purpose (each needs the owner's OK):
+	//  - the line under a server's name says its size ("8 vCPU, 16 GB"): the API has no provider, plan or
+	//    region, so it is not the drawing's "Hetzner CCX33, Helsinki" and its width differs.
+	allow: ['server line.width'],
+}
+SCREENS.apps7 = {
+	live: '/w1/apps',
+	v6: '#/apps',
+	liveReady: 'tbody tr',
+	pairs: [
+		...list7('The apps in numbers', headed),
+		['add button', 'main header a', '.row-flex .btn.primary', { text: true }],
+		['filter', 'main [role="radiogroup"][aria-label="Show"]', '.v7-bar .seg'],
+		[
+			'filter choice',
+			'main [role="radiogroup"][aria-label="Show"] [aria-checked="true"]',
+			'.v7-bar .seg button.on',
+		],
+		['find box', 'main input[type="search"]', '.v7-find .input'],
+		['app tile', 'main tbody tr:first-child td:first-child span.hue-tile', '.tb7-r:nth-child(2) .mono-tile'],
+		['app name', 'main tbody tr:first-child b', '.tb7-r:nth-child(2) .tb7-n b'],
+		['parts line', 'main tbody tr:first-child small', '.tb7-r:nth-child(2) .tb7-n small'],
+		['state word', 'main tbody tr:first-child td:nth-child(2) > span > span', '.tb7-r:nth-child(2) .state'],
+		['figure', 'main tbody tr:first-child td:nth-child(5) span span', '.tb7-r:nth-child(2) .tb7-bar .num'],
+		['bar', 'main tbody tr:first-child [role="meter"]', '.tb7-r:nth-child(2) .tb7-bar .meter'],
+		['arrow', 'main tbody tr:first-child td:last-child a', '.tb7-r:nth-child(2) .tb7-a'],
+	],
+	// Kept on purpose (each needs the owner's OK):
+	//  - the sample workspaces differ: the rows' count and order, an app's parts, its name and its state follow the data;
+	//  - an app's tile hue is worked out from its name (the API keeps no hue), so its colours differ.
+	allow: [
+		'table.height',
+		'table row.height',
+		'app tile.color',
+		'app tile.backgroundColor',
+		'app name.width',
+		'parts line.width',
+		'parts line.height',
+		'state word.color',
+	],
+}
+SCREENS.deployments7 = {
+	live: '/w1/deployments',
+	v6: '#/deployments',
+	liveReady: 'tbody tr',
+	pairs: [
+		...list7('The deployments in numbers', headed),
+		['mark', 'main tbody tr:first-child td:first-child', '.tb7-r:nth-child(2) > span:first-child'],
+		['app name', 'main tbody tr:first-child td:nth-child(2) b', '.tb7-r:nth-child(2) .tb7-n b'],
+		['version', 'main tbody tr:first-child td:nth-child(3)', '.tb7-r:nth-child(2) > span:nth-child(3)'],
+		// The sample has one deploy, a live one: compared with the drawing's first live row (its green word).
+		['state word', 'main tbody tr:first-child td:nth-child(4) > span', '.tb7-r > span.ok-t'],
+		['when', 'main tbody tr:first-child td:last-child', '.tb7-r:nth-child(2) > span:last-child'],
+	],
+	// Kept on purpose: the sample workspaces differ (how many deploys, which is running, an app's name),
+	// so the table's height, the running count's colour and the first row's colours and width follow the data.
+	allow: ['table.height', 'number.color', 'mark.color', 'mark.width', 'mark.height', 'app name.width'],
+}
+SCREENS.activity7 = {
+	live: '/w1/activity',
+	v6: '#/activity',
+	liveReady: 'tbody tr',
+	pairs: [
+		['title', 'main h1', '.page h1', { text: true }],
+		['lead', 'main h1 + p', '.page .lead'],
+		['filter', 'main [role="radiogroup"][aria-label="Who"]', '.v7-bar .seg'],
+		[
+			'filter choice',
+			'main [role="radiogroup"][aria-label="Who"] [aria-checked="true"]',
+			'.v7-bar .seg button.on',
+		],
+		['table', 'main div.overflow-x-auto', '.tb7'],
+		['table row', 'main tbody tr', '.tb7-r'],
+		// The drawing logs new lines at its top as it runs, so its first row varies: the Stackstead mark is compared instead.
+		['who', 'main tbody tr:nth-child(2) td:first-child > span > *', '.tb7-r .logo'],
+		['what', 'main tbody tr:first-child td:nth-child(2) > span', '.tb7-r:first-child .ac7'],
+		['when', 'main tbody tr:first-child td:last-child', '.tb7-r:first-child > span:last-child'],
+	],
+	// Kept on purpose: the sample workspaces differ (how many lines, who did the newest),
+	// so the table's height and the first row's mark follow the data.
+	allow: ['table.height'],
+}
+SCREENS.alerts7 = {
+	live: '/w1/alerts',
+	v6: '#/alerts',
+	liveReady: 'h1',
+	pairs: [
+		...list7('The alerts in numbers').filter(([l]) => !String(l).startsWith('table')),
+		['strip', 'main article', '.v7c-alert'],
+		['strip title', 'main article h3', '.v7c-alert .t'],
+		['ended heading', 'main section[aria-label="Ended"] h2', '.v7c-grid .sec-h .h2'],
+		['ended table', 'main section[aria-label="Ended"] div.overflow-x-auto', '.tb7'],
+		['ended header', 'main section[aria-label="Ended"] thead tr', '.tb7-h'],
+		['ended row', 'main section[aria-label="Ended"] tbody tr', '.tb7-r'],
+		['rules heading', 'main section[aria-label="What raises an alert"] h2', '.v7-side .h2'],
+		['rule', 'main section[aria-label="What raises an alert"] li', '.al7-rules li'],
+		['rule name', 'main section[aria-label="What raises an alert"] li b', '.al7-rules b'],
+		['rule line', 'main section[aria-label="What raises an alert"] li span', '.al7-rules span'],
+	],
+	// Kept on purpose (each needs the owner's OK):
+	//  - the strip's title is a heading beside its level tag (shrinks to its words), the drawing's a full-width line;
+	//  - the rules list has the app's real words and numbers (two lines each), the drawing's one short line;
+	//  - the ended table's height follows how many ended in the sample.
+	allow: ['strip title.width', 'rule.height', 'rule line.height', 'ended table.height'],
+}
+SCREENS.backups7 = {
+	live: '/w1/backups',
+	v6: '#/backups',
+	liveReady: 'tbody tr',
+	pairs: [
+		...list7('The backups in numbers', headed).filter(
+			([l]) => l !== 'table' && l !== 'table row' && l !== 'table header',
+		),
+		['settings button', 'main header a', '.row-flex .btn', { text: true }],
+		['nights card', 'main ol[aria-label="The last 14 nights"]', '.nights'],
+		['night', 'main ol[aria-label="The last 14 nights"] li', '.nights i'],
+		['restore test', 'main .bg-ok-soft', '.bk7-test'],
+		['table heading', 'main section[aria-label="What is backed up"] h2', 'section .sec-h .h2'],
+		['table', 'main section[aria-label="What is backed up"] div.overflow-x-auto', 'section .tb7'],
+		['table header', 'main section[aria-label="What is backed up"] thead tr', 'section .tb7-h'],
+		['table row', 'main section[aria-label="What is backed up"] tbody tr', 'section .tb7-r'],
+	],
+	// Kept on purpose (each needs the owner's OK):
+	//  - the table's height follows how many apps the sample keeps data for;
+	//  - the restore test's words differ, so they wrap to a different height.
+	allow: ['table.height', 'restore test.height'],
+}

@@ -9,6 +9,12 @@ export function gb(bytes: number): string {
 	return `${v < 10 ? v.toFixed(1) : Math.round(v)} GB`
 }
 
+/** Memory as V7's lists say it (redesign/v7 fmtMb): "512 MB" below a gigabyte, else gigabytes to one decimal, a whole one without it: "2 GB", "1.5 GB". */
+export function mem(bytes: number): string {
+	const mb = bytes / 1024 ** 2
+	return mb >= 1000 ? `${+(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`
+}
+
 /** Bytes for people, at most three figures: "412 KB", "61 MB", "2.4 GB". */
 export function size(bytes: number): string {
 	const units = ['bytes', 'KB', 'MB', 'GB', 'TB']
@@ -32,6 +38,15 @@ export function rate(bytesPerSec: number): string {
 	const bits = bytesPerSec * 8
 	if (bits >= 1e6) return `${(bits / 1e6).toFixed(bits >= 1e7 ? 0 : 1)} Mb/s`
 	return `${Math.round(bits / 1e3)} kb/s`
+}
+
+/** How long ago, as V7's lists say it (redesign/v7 agoText): "just now", "5 min ago", "3 h ago", "2 d ago". */
+export function agoShort(iso: string, now = Date.now()): string {
+	const s = Math.max(0, (now - Date.parse(iso)) / 1000)
+	if (s < 45) return 'just now'
+	if (s < 3600) return `${Math.round(s / 60)} min ago`
+	if (s < 86400) return `${Math.round(s / 3600)} h ago`
+	return `${Math.round(s / 86400)} d ago`
 }
 
 /** "just now", "5 min ago", "3 h ago", "2 days ago". */
@@ -68,6 +83,7 @@ export function whenDay(iso: string, now = new Date()): string {
 	)
 	if (days === 0) return `today ${t}`
 	if (days === 1) return `yesterday ${t}`
+	if (days < 7) return `${d.toLocaleDateString([], { weekday: 'short' })} ${t}`
 	return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${t}`
 }
 

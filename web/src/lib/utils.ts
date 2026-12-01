@@ -7,10 +7,27 @@ export const cn = createCn({
 	extend: {
 		classGroups: {
 			'font-size': [
-				{ text: ['title', 'title-s', 'say', 'head', 'h2', 'ui', 'note', 'more', 'tag', 'figure'] },
+				{
+					text: [
+						'title',
+						'title-s',
+						'say',
+						'head',
+						'h2',
+						'ui',
+						'note',
+						'more',
+						'tag',
+						'figure',
+						'smaller',
+						'chip',
+					],
+				},
 			],
-			tracking: [{ tracking: ['h2', 'say'] }],
+			tracking: [{ tracking: ['h2', 'say', 'tile'] }],
+			'font-weight': [{ font: ['tile'] }],
 			leading: [{ leading: ['name'] }],
+			rounded: [{ rounded: ['chip', 'night'] }],
 		},
 	},
 })

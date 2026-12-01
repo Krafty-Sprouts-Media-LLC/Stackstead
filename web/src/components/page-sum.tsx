@@ -7,6 +7,8 @@ import { cn } from '@/lib/utils'
 export interface SumItem {
 	label: string
 	value: ReactNode
+	/** The figure's colour (redesign/v7 .bad-t, .warn-t, .ok-t, .brand-t), as a class such as `text-err-ink`. */
+	tone?: string
 }
 
 /** The line; `label` names it for screen readers. */
@@ -20,11 +22,18 @@ export function PageSum({
 	className?: string
 }) {
 	return (
-		<dl aria-label={label} className={cn('m-0 flex flex-wrap gap-y-3', className)}>
+		<dl aria-label={label} className={cn('m-0 flex flex-wrap gap-0', className)}>
 			{items.map((it) => (
 				<div key={it.label} className="border-l border-line px-6 first:border-l-0 first:pl-0">
 					<dt className="text-note text-ink-3">{it.label}</dt>
-					<dd className="m-0 mt-0.5 text-lg font-semibold tracking-tight tabular-nums">{it.value}</dd>
+					<dd
+						className={cn(
+							'm-0 mt-0.5 text-lg leading-normal font-semibold tracking-h2 tabular-nums',
+							it.tone,
+						)}
+					>
+						{it.value}
+					</dd>
 				</div>
 			))}
 		</dl>

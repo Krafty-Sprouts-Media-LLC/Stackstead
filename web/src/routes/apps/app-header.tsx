@@ -16,12 +16,15 @@ export function AppTile({
 	large,
 	small,
 	tiny,
+	row,
 }: {
 	name: string
 	large?: boolean
 	small?: boolean
 	/** The sidebar's size (V7 side7.js): 20px. */
 	tiny?: boolean
+	/** A table row's size (V7 .tb7-n .mono-tile.xs): 22px. */
+	row?: boolean
 }) {
 	// Two words give their first letters (Biri Bo: BB); one word its first two (Teme: Te), as v6's tiles.
 	const words = name.split(/[\s_-]+/).filter(Boolean)
@@ -37,14 +40,16 @@ export function AppTile({
 	return (
 		<span
 			className={cn(
-				'hue-tile grid shrink-0 place-items-center font-semibold tracking-tight',
+				'hue-tile grid shrink-0 place-items-center font-tile tracking-tile',
 				large
 					? 'size-11.5 rounded-xl text-head'
-					: tiny
-						? 'size-5 rounded-md text-tag'
-						: small
-							? 'size-6.5 rounded-lg text-xs'
-							: 'size-8.5 rounded-lg text-more',
+					: row
+						? 'size-5.5 rounded-chip text-chip'
+						: tiny
+							? 'size-5 rounded-md text-tag'
+							: small
+								? 'size-6.5 rounded-lg text-xs'
+								: 'size-8.5 rounded-lg text-more',
 			)}
 			style={hueStyle(appHue(name))}
 			aria-hidden="true"

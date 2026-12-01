@@ -1,7 +1,7 @@
 // Tests for Servers, v6 (redesign/v6/views/servers.js VIEWS.servers): the
 // sentence on the fleet, a line per server with its size and its CPU, memory
 // and disk now, its helper and when it last reported.
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Server } from '@/api/types'
 import { ME, mockApi, renderAt } from '@/test/app'
@@ -41,12 +41,46 @@ function api(servers: Server[]) {
 		'GET /api/v1/me': { body: ME },
 		[`GET ${W}/servers`]: { body: { servers } },
 		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
+		'GET /api/v1/control': { body: { name: 'control-01', running: 'v0.3.0', newerReady: true } },
+		'GET /api/v1/admin/updates': {
+			body: { running: 'v0.3.0', sourceSet: false, days: [], progress: { step: '' } },
+		},
+		[`GET ${W}/overview?range=1h`]: {
+			body: {
+				range: '1h',
+				stepSeconds: 60,
+				times: [],
+				traffic: { requests: [], r5xx: [], p50Ms: [] },
+				lastMinute: { requests: 0, failedPct: 0, p50Ms: null },
+				servers: [
+					{
+						id: 's1',
+						apps: [
+							{
+								projectId: 'p1',
+								name: 'Teme',
+								parts: [
+									{
+										serviceId: 'a',
+										name: 'web',
+										kind: 'app',
+										status: 'running',
+										memBytes: GB,
+										limitBytes: 2 * GB,
+									},
+								],
+							},
+						],
+					},
+				],
+			},
+		},
 		'GET /api/v1/admin/helper-updates': { body: { target: '0.8.0', paused: false, servers: [] } },
 	})
 }
 
 describe('Servers', () => {
-	it('gives a line per server with its numbers now', async () => {
+	it('gives a row per server with its numbers now', async () => {
 		api([
 			server(),
 			server({
@@ -62,20 +96,62 @@ describe('Servers', () => {
 		expect(
 			await screen.findByText('The control server runs Stackstead; your apps run on the others.'),
 		).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: /^The control server/ })).toHaveAttribute('href', '/w1/control')
-		const line = screen.getAllByRole('link', { name: /^main-01/ }).at(-1) as HTMLElement
-		expect(line).toHaveAttribute('href', '/w1/servers/main-01')
-		expect(within(line).getByText(/^4 vCPU, /)).toBeInTheDocument()
-		expect(within(line).getByRole('meter', { name: 'main-01 disk' })).toHaveAttribute('aria-valuenow', '85')
-		// v6 lists size only; the helper's version is on the server's own page.
-		expect(within(line).queryByText('v0.8.0')).not.toBeInTheDocument()
+		expect(
+			await within(await screen.findByRole('main')).findByRole('link', { name: /^control-01/ }),
+		).toHaveAttribute('href', '/w1/control')
+		const row = (
+			await within(await screen.findByRole('main')).findByRole('link', { name: /^main-01/ })
+		).closest('tr') as HTMLElement
+		expect(within(row).getByRole('link', { name: /^main-01/ })).toHaveAttribute('href', '/w1/servers/main-01')
+		expect(within(row).getByText(/^4 vCPU, /)).toBeInTheDocument()
+		expect(within(row).getByRole('meter', { name: 'main-01 disk' })).toHaveAttribute('aria-valuenow', '85')
+		expect(within(row).getByRole('meter', { name: 'main-01 cpu' })).toHaveAttribute('aria-valuenow', '12')
+		// The helper's version is on the server's own page, not in the list.
+		expect(within(row).queryByText('v0.8.0')).not.toBeInTheDocument()
 	})
 
 	it('a server not reporting shows no numbers', async () => {
 		api([server({ status: 'offline', latest: null })])
 		renderAt('/w1/servers')
-		const line = (await screen.findAllByRole('link', { name: /^main-01/ })).at(-1) as HTMLElement
-		expect(within(line).queryByRole('meter')).not.toBeInTheDocument()
-		expect(within(line).getByText('Offline')).toBeInTheDocument()
+		const row = (
+			await within(await screen.findByRole('main')).findByRole('link', { name: /^main-01/ })
+		).closest('tr') as HTMLElement
+		expect(within(row).queryByRole('meter')).not.toBeInTheDocument()
+		expect(within(row).getByText('Offline')).toBeInTheDocument()
+		expect(within(row).getAllByText('No live data').length).toBe(3)
+	})
+
+	// V7 (redesign/v7 views/servers7.js VIEWS.servers): a number line, then one lined-up table.
+	it('opens with a number line, then one table with the control server first', async () => {
+		api([
+			server(),
+			server({
+				id: 's2',
+				name: 'edge-02',
+				status: 'offline',
+				latest: null,
+				statusSentence: 'Not reporting.',
+			}),
+		])
+		renderAt('/w1/servers')
+		const table = await screen.findByRole('table', { name: 'Servers' })
+		const line = await screen.findByLabelText('The servers in numbers')
+		await waitFor(() => expect(line.textContent).toContain('2 GB of 16 GB'))
+		const cells = Array.from(line.querySelectorAll('div')).map((d) => d.textContent)
+		expect(cells).toEqual(['Servers3', 'Apps1', 'Memory set aside2 GB of 16 GB', 'Needs you2'])
+		expect(
+			within(table)
+				.getAllByRole('columnheader')
+				.map((h) => h.textContent),
+		).toEqual(['Server', 'State', 'Apps', 'CPU', 'Memory set aside', 'Disk', ''])
+		const rows = within(table).getAllByRole('row').slice(1)
+		expect(rows.map((r) => within(r).getAllByRole('link')[0].textContent)).toEqual([
+			'control-01Control, Stackstead v0.3.0',
+			'main-014 vCPU, 8 GB',
+			'edge-024 vCPU, 8 GB. Not reporting.',
+		])
+		// The control server is told it has an update; the disk of a full one warns.
+		expect(within(rows[0]).getByText('Update')).toBeInTheDocument()
+		expect(within(rows[1]).getByText('Disk 85% full')).toBeInTheDocument()
 	})
 })

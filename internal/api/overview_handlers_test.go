@@ -94,6 +94,24 @@ func part(t *testing.T, out map[string]any) map[string]any {
 	return nil
 }
 
+// Each app's requests in the newest complete minute come by project id, for the Apps list.
+func TestOverviewAppRequests(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	base, svc, server := overviewSetup(t, e, c, ws)
+	ctx := context.Background()
+	var project string
+	_ = e.deps.Pool.QueryRow(ctx, `select e.project_id::text from services s join environments e on e.id = s.environment_id where s.id = $1`, svc).Scan(&project)
+	_, _ = e.deps.Pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{port}', '80') where id = $1`, svc)
+	prev := time.Now().UTC().Truncate(time.Minute).Add(-30 * time.Second)
+	_, _ = e.deps.Pool.Exec(ctx, `insert into site_samples (host, service_id, server_id, at, requests, r5xx, p50_ms) values ('a.example', $1, $2, $3, 50, 3, 40)`, svc, server, prev)
+	_, out := e.do(c, "GET", base+"/overview?range=1h", nil)
+	got, _ := out["appRequests"].(map[string]any)
+	if got[project] != 50.0 {
+		t.Fatalf("appRequests = %v, want %s: 50", out["appRequests"], project)
+	}
+}
+
 func TestOverviewGroupsPartsByServer(t *testing.T) {
 	e := newServerEnv(t)
 	c, ws := e.admin()

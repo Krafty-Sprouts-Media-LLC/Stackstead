@@ -60,7 +60,7 @@ export function Seg<T extends string>({
 					onKeyDown={(e) => move(e, i)}
 					className={cn(
 						'inline-flex items-center gap-1.5 rounded-md font-medium whitespace-nowrap text-ink-2 transition-colors hover:text-ink aria-disabled:cursor-not-allowed aria-disabled:text-ink-3 aria-disabled:opacity-70 aria-disabled:hover:text-ink-3 aria-checked:bg-bg aria-checked:text-ink aria-checked:shadow-seg',
-						small ? 'h-6 px-2.25 text-note' : 'h-7 px-2.75 text-ui',
+						small ? 'h-6 px-2.25 text-note' : 'h-7 px-2.75 text-more',
 					)}
 				>
 					{name}
