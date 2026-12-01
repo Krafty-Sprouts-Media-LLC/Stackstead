@@ -188,6 +188,9 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 				}
 			}
 			changed := s.Endpoint != in.Endpoint || s.Bucket != in.Bucket || s.Prefix != in.Prefix || s.AccessKeyID != in.AccessKeyID || in.SecretKey != ""
+			// Its restore points so far stay where they were: the reconcile
+			// never judges them by a listing of the new place (#1217).
+			moved := in.ID != nil && (s.Endpoint != in.Endpoint || s.Bucket != in.Bucket || s.Prefix != in.Prefix)
 			s.Name, s.Endpoint, s.Bucket, s.Region, s.Prefix, s.AccessKeyID = in.Name, in.Endpoint, in.Bucket, in.Region, in.Prefix, in.AccessKeyID
 			if in.SecretKey != "" {
 				sealed, err := d.Box.Seal([]byte(in.SecretKey), storageAAD(s.ID))
@@ -208,6 +211,11 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			}
 			if err := SaveStorage(ctx, tx, &s); err != nil {
 				return actions.Result{}, err
+			}
+			if moved {
+				if _, err := tx.Exec(ctx, `update backup_storages set located_at = $2 where id = $1`, s.ID, d.now()); err != nil {
+					return actions.Result{}, err
+				}
 			}
 			return actions.Result{Output: map[string]any{"id": s.ID},
 				Activity: activity.Entry{Summary: "Saved the backup storage " + s.Name, TargetKind: "backup-storage", TargetID: s.ID.String()}}, nil

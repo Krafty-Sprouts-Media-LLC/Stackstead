@@ -1055,13 +1055,16 @@ func TestListReportsEveryRestorePoint(t *testing.T) {
 	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	h.f.answer = func(args []string, _ []byte) (string, error) {
 		if args[0] == "snapshots" {
-			return `[{"id":"` + a + `","short_id":"aaaaaaaa"},{"id":"` + b + `"},{"id":"--bad"}]` + "\n", nil
+			return `[{"id":"` + a + `","short_id":"aaaaaaaa","tags":["service:x","run:r1","keep"]},{"id":"` + b + `"},{"id":"--bad","tags":["run:r2"]}]` + "\n", nil
 		}
 		return "", nil
 	}
 	res := h.job(proto.JobBackupList, proto.BackupJob{})
 	if !res.OK || res.Backup == nil || !res.Backup.Listed || strings.Join(res.Backup.Snapshots, ",") != a+","+b {
 		t.Fatalf("result = %+v", res)
+	}
+	if len(res.Backup.RunOf) != 1 || res.Backup.RunOf[a] != "r1" {
+		t.Fatalf("runs = %v, want %s from run r1 only", res.Backup.RunOf, a)
 	}
 	if got := strings.Join(h.f.find("snapshots")[0].o.Cmd, " "); !strings.Contains(got, "--json") || strings.Contains(got, "--tag") || strings.Contains(got, "--host") {
 		t.Fatalf("snapshots args = %q, want every point, unfiltered", got)

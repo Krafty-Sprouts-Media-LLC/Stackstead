@@ -8,7 +8,9 @@ package backups
 // listed and every run whose point is no longer there is marked gone, with
 // a reason. It only ever marks a record: it never removes a point. A
 // listing that failed, that restic warned about, that is empty, or that
-// holds none of the recorded points (another repository) changes nothing.
+// holds none of the recorded points (another repository) changes nothing,
+// and points made before the storage last moved, or in the last hour, are
+// never judged.
 
 import (
 	"context"
@@ -21,15 +23,19 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-// Reconcile timing: daily, and an hour after a listing that failed.
+// Reconcile timing: daily, and an hour after a listing that failed. Only
+// points that ended over an hour before the listing are judged, as some
+// buckets list a new object late.
 const (
-	reconcileEvery = 24 * time.Hour
-	reconcileRetry = time.Hour
+	reconcileEvery  = 24 * time.Hour
+	reconcileRetry  = time.Hour
+	reconcileSettle = time.Hour
 )
 
 // goneReason is what a run whose restore point the storage no longer holds
 // says.
-const goneReason = "This restore point is no longer in the storage, so it can't be restored. It was removed by its keep rules or outside Stackstead. The other restore points are not affected."
+const goneReason = "This restore point is no longer in the storage, so it can't be restored. It was removed by its keep rules or outside Stackstead, " +
+	"or the storage was pointed elsewhere before Stackstead noted where. The other restore points are not affected."
 
 // recorded is a restore point the control server recorded: a run's, or a
 // deleted app's.
@@ -81,12 +87,18 @@ func (s *Scheduler) reconcile(ctx context.Context, now time.Time) error {
 
 // reconcileStorage lists the storage's restore points and marks the
 // recorded ones it no longer holds. The records are read before the
-// listing starts, and each is marked only while it still has the name read
-// (a point kept for good gets a new name), so a point made or renamed
-// during the listing is never judged by it.
+// listing starts, and each is changed only while it still has the name
+// read, so a point made or renamed during the listing is never judged by
+// it. A point is found by its name, or by its run's tag under a new name
+// (a keep whose answer was lost); a run marked gone keeps the name and
+// takes it back when a later listing shows the point again.
 func (s *Scheduler) reconcileStorage(ctx context.Context, ws, storage uuid.UUID, now time.Time) error {
-	points, err := s.recordedPoints(ctx, ws, storage, now)
-	if err != nil || len(points) == 0 {
+	points, err := s.recordedPoints(ctx, ws, storage, now.Add(-reconcileSettle))
+	if err != nil {
+		return err
+	}
+	marked, err := s.markedPoints(ctx, ws, storage)
+	if err != nil || len(points)+len(marked) == 0 {
 		return err
 	}
 	j, server, err := s.storageJob(ctx, ws, storage, &proto.BackupJob{})
@@ -110,6 +122,12 @@ func (s *Scheduler) reconcileStorage(ctx context.Context, ws, storage uuid.UUID,
 			listed[n] = true
 		}
 	}
+	byRun := map[string][]string{}
+	for n, run := range res.Backup.RunOf {
+		if listed[n] {
+			byRun[run] = append(byRun[run], n)
+		}
+	}
 	has := func(name string) bool {
 		if listed[name] {
 			return true
@@ -123,21 +141,53 @@ func (s *Scheduler) reconcileStorage(ctx context.Context, ws, storage uuid.UUID,
 		}
 		return false
 	}
+	table := func(p recorded) string {
+		if p.deleted {
+			return "deleted_app_points"
+		}
+		return "backup_runs"
+	}
+
+	// Points listed again under the name they had: offered again.
+	for _, p := range marked {
+		if !listed[p.name] {
+			continue
+		}
+		if _, err := s.d.Pool.Exec(ctx, `update backup_runs set snapshot_id = gone_snapshot_id, gone_snapshot_id = '', reason = ''
+			where workspace_id = $1 and storage_id = $2 and id = $3 and snapshot_id = '' and gone_snapshot_id = $4 and reason = $5`,
+			ws, storage, p.id, p.name, goneReason); err != nil {
+			return err
+		}
+		s.d.logf("backups: restore point %s of storage %s is there again and is offered again", p.name, storage)
+	}
+
 	var missing []recorded
 	present := 0
 	for _, p := range points {
 		if has(p.name) {
 			present++
-		} else {
-			missing = append(missing, p)
+			continue
 		}
+		if names := byRun[p.id.String()]; len(names) > 0 {
+			present++
+			if len(names) == 1 {
+				// Renamed by a tag change whose answer was lost: the run
+				// takes the point's new name, so it can be restored.
+				if _, err := s.d.Pool.Exec(ctx, `update `+table(p)+` set snapshot_id = $5
+					where workspace_id = $1 and storage_id = $2 and id = $3 and snapshot_id = $4`, ws, storage, p.id, p.name, names[0]); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		missing = append(missing, p)
 	}
 	if len(missing) == 0 {
 		return nil
 	}
 	if present == 0 {
 		// Not one recorded point is there: more likely another repository
-		// (a changed bucket or prefix) than all of them gone. Nothing changes.
+		// than all of them gone. Nothing changes.
 		s.d.logf("backups: storage %s lists none of its %d recorded restore points; nothing was marked", storage, len(points))
 		return nil
 	}
@@ -146,7 +196,7 @@ func (s *Scheduler) reconcileStorage(ctx context.Context, ws, storage uuid.UUID,
 			_, err = s.d.Pool.Exec(ctx, `delete from deleted_app_points where workspace_id = $1 and storage_id = $2 and id = $3 and snapshot_id = $4`,
 				ws, storage, p.id, p.name)
 		} else {
-			_, err = s.d.Pool.Exec(ctx, `update backup_runs set snapshot_id = '', reason = $5
+			_, err = s.d.Pool.Exec(ctx, `update backup_runs set gone_snapshot_id = snapshot_id, snapshot_id = '', reason = $5
 				where workspace_id = $1 and storage_id = $2 and id = $3 and snapshot_id = $4`, ws, storage, p.id, p.name, goneReason)
 		}
 		if err != nil {
@@ -158,19 +208,39 @@ func (s *Scheduler) reconcileStorage(ctx context.Context, ws, storage uuid.UUID,
 }
 
 // recordedPoints are the workspace's restore points recorded for a storage
-// that ended before now: its runs' and its deleted apps'.
-func (s *Scheduler) recordedPoints(ctx context.Context, ws, storage uuid.UUID, now time.Time) ([]recorded, error) {
-	rows, err := s.d.Pool.Query(ctx, `select id, snapshot_id, false from backup_runs
-			where workspace_id = $1 and storage_id = $2 and service_id is not null and status = 'succeeded' and snapshot_id <> '' and finished_at < $3
+// that ended before cutoff and were made where the storage points now: its
+// runs' and its deleted apps'. A run queued before the storage last moved
+// (or within a minute of it) may be in the old place and is left out.
+func (s *Scheduler) recordedPoints(ctx context.Context, ws, storage uuid.UUID, cutoff time.Time) ([]recorded, error) {
+	rows, err := s.d.Pool.Query(ctx, `with st as (select located_at from backup_storages where id = $2)
+		select r.id, r.snapshot_id, false from backup_runs r, st
+			where r.workspace_id = $1 and r.storage_id = $2 and r.service_id is not null and r.status = 'succeeded' and r.snapshot_id <> ''
+			and r.finished_at < $3 and (st.located_at is null or r.queued_at > st.located_at + interval '1 minute')
 		union all
-		select id, snapshot_id, true from deleted_app_points
-			where workspace_id = $1 and storage_id = $2 and snapshot_id <> '' and finished_at < $3`, ws, storage, now)
+		select p.id, p.snapshot_id, true from deleted_app_points p, st
+			where p.workspace_id = $1 and p.storage_id = $2 and p.snapshot_id <> '' and p.finished_at < $3
+			and (st.located_at is null or exists (select 1 from backup_runs r where r.id = p.id and r.queued_at > st.located_at + interval '1 minute'))`,
+		ws, storage, cutoff)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (recorded, error) {
 		var p recorded
 		return p, r.Scan(&p.id, &p.name, &p.deleted)
+	})
+}
+
+// markedPoints are the storage's runs the reconcile marked gone, by the
+// name they had.
+func (s *Scheduler) markedPoints(ctx context.Context, ws, storage uuid.UUID) ([]recorded, error) {
+	rows, err := s.d.Pool.Query(ctx, `select id, gone_snapshot_id from backup_runs
+		where workspace_id = $1 and storage_id = $2 and snapshot_id = '' and gone_snapshot_id <> '' and reason = $3`, ws, storage, goneReason)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (recorded, error) {
+		var p recorded
+		return p, r.Scan(&p.id, &p.name)
 	})
 }
 

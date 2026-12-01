@@ -32,3 +32,6 @@ func (s *Scheduler) SetAfterRecorded(f func(Run)) { s.afterRecorded = f }
 
 // Gone is gone, for the test that pins restic's words (#1217).
 func Gone(err error) bool { return gone(err) }
+
+// GoneReason is what a run whose point the storage no longer holds says.
+const GoneReason = goneReason

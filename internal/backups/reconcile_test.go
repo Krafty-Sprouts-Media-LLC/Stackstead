@@ -43,8 +43,13 @@ func runByID(t *testing.T, x *sched, id uuid.UUID) backups.Run {
 
 // listing makes every list job answer with names, or with answer when set.
 func listing(x *sched, names []string, answer *proto.JobResult) *int {
+	return listingRuns(x.f, names, nil, answer)
+}
+
+// listingRuns is listing with each listed point's run, by full name.
+func listingRuns(f *fleet, names []string, runs map[string]string, answer *proto.JobResult) *int {
 	n := new(int)
-	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+	f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
 		if j.Kind != proto.JobBackupList {
 			return proto.JobResult{}, false
 		}
@@ -54,7 +59,7 @@ func listing(x *sched, names []string, answer *proto.JobResult) *int {
 			a.ID = j.ID
 			return a, true
 		}
-		return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Listed: true, Snapshots: names}}, true
+		return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Listed: true, Snapshots: names, RunOf: runs}}, true
 	}
 	return n
 }
@@ -69,12 +74,14 @@ func TestReconcileMarksOnlyPointsTheStorageNoLongerHas(t *testing.T) {
 	byShort := reconcileRun(t, x, "database", short, old.Add(2*time.Hour))
 	// Finished after the listing started: never judged by it.
 	late := reconcileRun(t, x, "settings", strings.Repeat("4d", 32), at(2, 0).Add(time.Minute))
+	// Finished minutes ago: a bucket's listing may not show it yet.
+	recent := reconcileRun(t, x, "settings", strings.Repeat("5e", 32), at(2, 0).Add(-30*time.Minute))
 	listing(x, []string{here, short + strings.Repeat("0", 56)}, nil)
 	x.tick(t, at(2, 0))
 	if r := runByID(t, x, lost); r.SnapshotID != "" || !strings.Contains(r.Reason, "no longer in the storage") {
 		t.Fatalf("a run whose point is gone = %+v", r)
 	}
-	for _, id := range []uuid.UUID{kept, byShort, late} {
+	for _, id := range []uuid.UUID{kept, byShort, late, recent} {
 		if r := runByID(t, x, id); r.SnapshotID == "" {
 			t.Fatalf("a run whose point is there was marked gone: %+v", r)
 		}
@@ -134,6 +141,122 @@ func TestReconcileRunsOnceAfterStartThenDaily(t *testing.T) {
 	s2.Wait()
 	if *n != 3 {
 		t.Fatalf("%d listings after a restart, want 3", *n)
+	}
+}
+
+// A point made before the storage's location changed is in the old bucket
+// or prefix, not the one listed now: it is never judged by that listing.
+func TestReconcileLeavesPointsFromBeforeALocationChange(t *testing.T) {
+	x := newSched(t)
+	old, made := strings.Repeat("1a", 32), strings.Repeat("2b", 32)
+	before := reconcileRun(t, x, "settings", old, at(2, 0).Add(-72*time.Hour))
+	x.setNow(at(2, 0).Add(-48 * time.Hour))
+	in := storageInput()
+	in["id"], in["bucket"] = x.st, "shop-backups-2"
+	if _, err := x.exec(t, admin, "backup.storage.save", in); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := x.exec(t, admin, "backup.storage.test", map[string]any{"id": x.st}); err != nil || out["ok"] != true {
+		t.Fatalf("test = %v %v", out, err)
+	}
+	after := reconcileRun(t, x, "settings", made, at(2, 0).Add(-24*time.Hour))
+	gone := reconcileRun(t, x, "volumes", strings.Repeat("3c", 32), at(2, 0).Add(-23*time.Hour))
+	listing(x, []string{made}, nil)
+	x.tick(t, at(2, 0))
+	if r := runByID(t, x, before); r.SnapshotID != old || r.Reason != "" {
+		t.Fatalf("a point from the old location was judged by the new one: %+v", r)
+	}
+	if r := runByID(t, x, after); r.SnapshotID != made {
+		t.Fatalf("a listed point was marked: %+v", r)
+	}
+	if r := runByID(t, x, gone); r.SnapshotID != "" {
+		t.Fatalf("a point made at the new location and gone from it was not marked: %+v", r)
+	}
+}
+
+// Keeping a point for good renames it; when the keep's answer was lost the
+// run still has the old name, but the point carries the run's tag, so it is
+// found by its run and the run takes its new name.
+func TestReconcileFindsARenamedPointByItsRun(t *testing.T) {
+	x := newSched(t)
+	here, was, now := strings.Repeat("1a", 32), strings.Repeat("2b", 32), strings.Repeat("6f", 32)
+	old := at(2, 0).Add(-48 * time.Hour)
+	reconcileRun(t, x, "settings", here, old)
+	renamed := reconcileRun(t, x, "volumes", was, old)
+	listingRuns(x.f, []string{here, now}, map[string]string{now: renamed.String()}, nil)
+	x.tick(t, at(2, 0))
+	if r := runByID(t, x, renamed); r.SnapshotID != now || r.Reason != "" {
+		t.Fatalf("a renamed point = %+v, want it found by its run under %s", r, now)
+	}
+}
+
+// A run marked gone keeps the point's name, and takes it back when a later
+// listing shows the point again (a storage set back to where it was).
+func TestReconcileGivesBackAPointThatReturns(t *testing.T) {
+	x := newSched(t)
+	here, back := strings.Repeat("1a", 32), strings.Repeat("2b", 32)
+	old := at(2, 0).Add(-48 * time.Hour)
+	reconcileRun(t, x, "settings", here, old)
+	id := reconcileRun(t, x, "volumes", back, old)
+	listing(x, []string{here}, nil)
+	x.tick(t, at(2, 0))
+	if r := runByID(t, x, id); r.SnapshotID != "" {
+		t.Fatalf("not marked: %+v", r)
+	}
+	listing(x, []string{here, back}, nil)
+	x.tick(t, at(2, 0).Add(25*time.Hour))
+	if r := runByID(t, x, id); r.SnapshotID != back || r.Reason != "" {
+		t.Fatalf("a point listed again = %+v, want %s offered again", r, back)
+	}
+}
+
+// A point raced by the reconcile and then kept for good says nothing about
+// being gone.
+func TestKeepClearsTheGoneReason(t *testing.T) {
+	x := newSched(t)
+	id := reconcileRun(t, x, "settings", strings.Repeat("1a", 32), at(2, 0).Add(-48*time.Hour))
+	if _, err := x.pool.Exec(context.Background(), `update backup_runs set reason = $2 where id = $1`, id, backups.GoneReason); err != nil {
+		t.Fatal(err)
+	}
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupTag {
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{SnapshotIDs: map[string]string{"tagged": strings.Repeat("6f", 32)}}}, true
+		}
+		return proto.JobResult{}, false
+	}
+	if _, err := x.exec(t, admin, "backup.keep", map[string]any{"runId": id, "keep": true}); err != nil {
+		t.Fatal(err)
+	}
+	if r := runByID(t, x, id); r.Reason != "" || !r.Kept {
+		t.Fatalf("kept run = %+v", r)
+	}
+}
+
+// A deleted app's point the storage no longer holds is no longer counted
+// or offered with the app; its other points are.
+func TestReconcileDropsADeletedAppsGonePoint(t *testing.T) {
+	x := newDeletedWorld(t)
+	x.deleteShop(t, false)
+	before := x.deleted(t)
+	if before == nil {
+		t.Fatal("Shop is not listed")
+	}
+	gone := x.points["notes/volumes"]
+	var rest []string
+	for _, p := range x.all {
+		if p != gone {
+			rest = append(rest, p)
+		}
+	}
+	listingRuns(x.f, rest, nil, nil)
+	x.tick(t, x.now.Add(25*time.Hour))
+	var left, others int
+	if err := x.pool.QueryRow(context.Background(), `select count(*) filter (where snapshot_id = $1), count(*) filter (where snapshot_id <> $1)
+		from deleted_app_points`, gone).Scan(&left, &others); err != nil {
+		t.Fatal(err)
+	}
+	if after := x.deleted(t); left != 0 || others == 0 || after == nil || after.Points != before.Points-1 {
+		t.Fatalf("after the listing: %d gone rows left, %d others, app = %+v (was %d points)", left, others, after, before.Points)
 	}
 }
 

@@ -143,6 +143,9 @@ type BackupResult struct {
 	// anything about on stderr is never reported (#1217).
 	Listed    bool     `json:"listed,omitempty"`
 	Snapshots []string `json:"snapshots,omitempty"`
+	// RunOf is each listed point's run id, from its run: tag, by full name,
+	// so a point that a tag change renamed is still found by its run.
+	RunOf map[string]string `json:"runOf,omitempty"`
 }
 
 // What a storage test found about the bucket's expiry rules.
