@@ -379,9 +379,9 @@ func DeletedApps(ctx context.Context, q db.Querier, ws uuid.UUID, a actions.Acto
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `select a.id, a.project_id, a.name, a.description, a.deleted_at, a.deleted_by, a.keep_until, a.state, a.delete_now, a.parts,
-			(select count(*) from deleted_app_points p where p.deleted_app_id = a.id),
-			(select coalesce(sum(p.bytes), 0)::bigint from deleted_app_points p where p.deleted_app_id = a.id),
-			(select max(p.finished_at) from deleted_app_points p where p.deleted_app_id = a.id)
+			(select count(*) from deleted_app_points p where p.deleted_app_id = a.id and p.snapshot_id <> ''),
+			(select coalesce(sum(p.bytes), 0)::bigint from deleted_app_points p where p.deleted_app_id = a.id and p.snapshot_id <> ''),
+			(select max(p.finished_at) from deleted_app_points p where p.deleted_app_id = a.id and p.snapshot_id <> '')
 		from deleted_apps a where a.workspace_id = $1 and a.state <> 'removed' order by a.deleted_at desc, a.id`, ws)
 	if err != nil {
 		return nil, err
@@ -640,7 +640,7 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 		}
 		ids[p.ID] = m.New
 		rows, err := tx.Query(ctx, `select distinct on (part) part, snapshot_id, storage_id, volumes from deleted_app_points
-			where workspace_id = $1 and deleted_app_id = $2 and service_id = $3 and not undo order by part, finished_at desc, id desc`, c.WorkspaceID, deleted, p.ID)
+			where workspace_id = $1 and deleted_app_id = $2 and service_id = $3 and not undo and snapshot_id <> '' order by part, finished_at desc, id desc`, c.WorkspaceID, deleted, p.ID)
 		if err != nil {
 			return reviveEnv{}, err
 		}
@@ -904,7 +904,7 @@ func (s *Scheduler) removeDeleted(ctx context.Context, now time.Time) error {
 	}
 	for _, a := range list {
 		rows, err := s.d.Pool.Query(ctx, `select storage_id, array_agg(distinct service_id), array_agg(id),
-				coalesce(array_agg(snapshot_id order by snapshot_id) filter (where pinned), '{}')
+				coalesce(array_agg(snapshot_id order by snapshot_id) filter (where pinned and snapshot_id <> ''), '{}')
 			from deleted_app_points where workspace_id = $1 and deleted_app_id = $2 group by storage_id order by storage_id`, a.ws, a.id)
 		if err != nil {
 			return err
