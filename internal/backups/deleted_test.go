@@ -738,3 +738,59 @@ func TestLateForgetsGoOneByOne(t *testing.T) {
 		t.Fatalf("%s was forgotten %d times, want once", kept, asked)
 	}
 }
+
+// heldForgets holds every forget by name until release is closed.
+type heldForgets struct {
+	*fleet
+	held    chan struct{} // one value per forget that reached it
+	release chan struct{}
+}
+
+func (h *heldForgets) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, log func(proto.JobLog)) (proto.JobResult, error) {
+	if j.Kind == proto.JobBackupForget && j.Backup != nil && len(j.Backup.ForgetIDs) > 0 {
+		h.held <- struct{}{}
+		select {
+		case <-h.release:
+		case <-ctx.Done():
+			return proto.JobResult{}, ctx.Err()
+		}
+	}
+	return h.fleet.RunJob(ctx, server, j, log)
+}
+
+// #1184: late restore points are forgotten with their storage's prune, off
+// the tick, so a slow helper holds that prune but never the tick.
+func TestHeldLateForgetDoesNotHoldTheTick(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	snap := strings.Repeat("ab", 16)
+	if _, err := x.pool.Exec(ctx, `insert into late_forgets (storage_id, workspace_id, snapshot_id) values ($1, $2, $3)`, x.st, x.ws, snap); err != nil {
+		t.Fatal(err)
+	}
+	h := &heldForgets{fleet: x.f, held: make(chan struct{}, 4), release: make(chan struct{})}
+	x.d.Jobs = h
+	x.setNow(at(2, 0))
+	done := make(chan error, 1)
+	go func() { done <- x.s.Tick(ctx) }()
+	select {
+	case <-h.held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the late restore point was never forgotten")
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		close(h.release)
+		t.Fatal("the tick waited for a held forget")
+	}
+	close(h.release)
+	x.s.Wait()
+	var left int
+	_ = x.pool.QueryRow(ctx, `select count(*) from late_forgets`).Scan(&left)
+	if left != 0 {
+		t.Fatalf("%d late restore points left after the held forget ended", left)
+	}
+}
