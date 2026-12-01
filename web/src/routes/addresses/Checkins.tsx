@@ -41,7 +41,7 @@ const STATE: Record<CheckinState, { tone: DotTone; label: string; text: string }
 	failed: { tone: 'err', label: 'Failed', text: 'text-err-ink' },
 	waiting: { tone: 'off', label: 'Waiting for its first call', text: 'text-ink-3' },
 }
-const OUTLINE = cn(buttonVariants({ size: 'sm', variant: 'outline' }), 'border-line-strong')
+const OUTLINE = cn(buttonVariants({ size: 'sm', variant: 'outline' }), 'gap-1.75 border-line-strong')
 const GHOST = buttonVariants({ size: 'sm', variant: 'ghost' })
 
 /** The URL a job calls, with a copy button and how to call it. */
