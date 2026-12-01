@@ -21,7 +21,10 @@ import { FormError } from '@/auth/layout'
 import type { DotTone } from '@/components/dot'
 import { InfoHint } from '@/components/hint'
 import { LineChart } from '@/components/line-chart'
+import { LinedTable } from '@/components/lined-table'
 import { Go } from '@/components/link'
+import { ListHead } from '@/components/list-head'
+import { PageSum } from '@/components/page-sum'
 import { Seg } from '@/components/seg'
 import { StateWord } from '@/components/state'
 import { Tag } from '@/components/tag'
@@ -70,13 +73,20 @@ export function Bars({ days }: { days: UptimeDay[] }) {
 			aria-label={
 				days.some((d) => d.upShare != null) ? `90 days, ${upShare(days)} up` : '90 days, not checked yet'
 			}
-			className="flex h-5.5 items-stretch gap-px"
+			className="flex h-5.5 min-w-0 items-stretch gap-px"
 		>
 			{cells.map((c) => {
 				const pct = c.upShare == null ? null : Math.round(c.upShare * 1000) / 10
-				const tone = pct == null ? 'bg-fill-2' : pct >= 99.9 ? 'bg-ok' : pct >= 99 ? 'bg-warn' : 'bg-err'
+				const tone =
+					c.upShare == null
+						? 'bg-fill-2'
+						: c.upShare * 100 >= 99.95
+							? 'bg-ok opacity-75'
+							: c.upShare * 100 >= 99
+								? 'bg-warn'
+								: 'bg-err'
 				const text = pct == null ? `${c.day}: not checked` : `${c.day}: up ${pct}%`
-				return <span key={c.day} title={text} className={cn('min-w-0.5 flex-1 rounded-xs', tone)} />
+				return <span key={c.day} title={text} className={cn('min-w-px flex-1 rounded-tick', tone)} />
 			})}
 		</div>
 	)
@@ -113,9 +123,7 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 	const settings = useQuery(workspaceSettingsQuery(w.id))
 	const all = q.data ?? []
 	const bad = all.filter(needsYou)
-	const list = needs ? bad : all
 	const answering = all.filter((c) => c.state === 'up').length
-	const certs = all.filter(certWarn).length
 	const go = (o: { open?: string; needs?: boolean }) => {
 		const p = new URLSearchParams()
 		if (o.needs) p.set('needs', '1')
@@ -124,47 +132,55 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 		navigate({ href: `/${w.id}/addresses${s ? `?${s}` : ''}` })
 	}
 
-	// Group by app: a check is for a part, and the part is in an app.
+	// Group by app: a check is for a part, and the part is in an app. Rows of one app run together.
 	const appOf = new Map<string, { id: string; name: string; slug?: string }>()
 	for (const p of projects.data ?? [])
 		for (const e of p.environments)
 			for (const s of e.services) appOf.set(s.id, { id: p.id, name: p.name, slug: p.slug })
-	const groups = new Map<string, { id: string; name: string; slug?: string; checks: UptimeCheck[] }>()
-	for (const c of list) {
-		const a = appOf.get(c.serviceId) ?? { id: '', name: c.serviceName }
-		const g = groups.get(a.id || a.name) ?? { ...a, checks: [] }
-		g.checks.push(c)
-		groups.set(a.id || a.name, g)
+	type Row = { c: UptimeCheck; app: { id: string; name: string; slug?: string } }
+	const byApp = new Map<string, Row[]>()
+	for (const c of needs ? bad : all) {
+		const app = appOf.get(c.serviceId) ?? { id: '', name: c.serviceName }
+		byApp.set(app.id || app.name, [...(byApp.get(app.id || app.name) ?? []), { c, app }])
 	}
+	const rows = [...byApp.values()].flat()
 
 	let lead = q.isError ? 'The addresses could not be read.' : 'Looking at the addresses…'
-	if (q.data) {
-		lead =
-			all.length === 0
-				? 'No app has a public address yet, so there is nothing to check.'
-				: `${all.length} address${all.length === 1 ? '' : 'es'}, ${answering} answering.`
-		if (certs) lead += ` ${certs === 1 ? 'One certificate needs' : `${certs} certificates need`} you.`
-	}
+	if (q.data) lead = 'Every address your apps answer on, checked every minute from the control server.'
 	const kind = (host: string) =>
 		settings.data?.appDomain && host.endsWith(settings.data.appDomain)
 			? 'Its Stackstead address'
 			: 'Your domain'
+	const known = all.flatMap((c) => c.days)
 
 	return (
-		<div className="mx-auto max-w-270 py-3">
-			<header>
-				<h1 className="text-title font-semibold tracking-tight">Addresses</h1>
-				<p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-ink-2">
-					{lead}
-					<InfoHint text="Checked every minute from the control server. An address is down only after two failed checks, 30 seconds apart. Grey days were not checked and count neither way. Nothing outside your servers checks them yet, so if the control server itself stops, nothing here can tell you." />
-				</p>
-			</header>
+		<div>
+			<ListHead
+				title="Addresses"
+				lead={
+					<>
+						{lead}{' '}
+						<InfoHint text="An address is down only after two failed checks, 30 seconds apart. Grey days were not checked and count neither way. Nothing outside your servers checks them yet, so if the control server itself stops, nothing here can tell you." />
+					</>
+				}
+			/>
+			{q.data && (
+				<PageSum
+					label="The addresses in numbers"
+					className="mt-5.5"
+					items={[
+						{ label: 'Addresses', value: all.length },
+						{ label: 'Answering', value: answering, tone: 'text-ok-ink' },
+						{ label: 'Needs you', value: bad.length, tone: bad.length > 0 ? 'text-warn-ink' : undefined },
+						{ label: 'Up, 90 days', value: upShare(known) },
+					]}
+				/>
+			)}
 
 			{all.length > 0 && (
-				<div className="mt-6 flex flex-wrap items-center gap-3">
+				<div className="mt-5.5 flex flex-wrap items-center gap-2.5">
 					<Seg
 						label="Show"
-						small
 						value={needs ? 'needs' : 'all'}
 						options={[
 							['all', 'All'],
@@ -173,7 +189,7 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 								<>
 									Needs you
 									{bad.length > 0 && (
-										<span className="inline-flex h-4.5 items-center rounded-md bg-warn-soft px-1.5 text-tag font-medium text-warn-ink tabular-nums">
+										<span className="ml-1 inline-flex h-4.25 items-center rounded-md bg-warn-soft px-1.5 text-tag font-medium text-warn-ink tabular-nums">
 											{bad.length}
 										</span>
 									)}
@@ -182,79 +198,114 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 						]}
 						onChange={(v) => go({ needs: v === 'needs', open })}
 					/>
-					<span className="ml-auto text-note text-ink-3 max-sm:hidden">
+					<span className="flex-1" />
+					<span className="text-note text-ink-3 max-sm:hidden">
 						90 days, newest on the right. Times in {zoneName()}.
 					</span>
 				</div>
 			)}
 
-			{q.data && list.length === 0 && all.length > 0 && (
-				<p className="mt-6 text-ink-2">Every address is answering, with its certificate in order.</p>
-			)}
-
-			{[...groups.values()].map((g) => (
-				<section key={g.id || g.name} aria-label={g.name} className="mt-6">
-					<p className="mb-1 flex items-center gap-2 text-note">
-						<AppTile name={g.name} />
-						{g.id ? (
-							<Go
-								href={`/${w.id}/apps/${g.slug ?? g.id}/domains`}
-								className="font-semibold text-ink underline decoration-line-strong underline-offset-3 hover:decoration-current"
-							>
-								{g.name}
-							</Go>
-						) : (
-							<b className="font-semibold">{g.name}</b>
-						)}
-					</p>
-					<ul className="divide-y divide-line">
-						{g.checks.map((c) => {
-							const on = open === c.id
-							const st = STATE[c.state]
-							const days = certDays(c)
-							return (
-								<li key={c.id}>
-									<button
-										type="button"
-										aria-expanded={on}
-										onClick={() => go({ needs, open: on ? undefined : c.id })}
-										className="flex w-full items-center gap-4 py-3 text-left hover:bg-sunken"
+			{all.length > 0 && (
+				<LinedTable<Row>
+					label="The addresses"
+					className="mt-3.5"
+					rows={rows}
+					rowKey={(r) => r.c.id}
+					empty="Every address is answering, with its certificate in order."
+					group={{
+						of: (r) => r.app.id || r.app.name,
+						head: (r) => (
+							<span className="inline-flex items-center gap-2 text-ink">
+								<AppTile name={r.app.name} row />
+								{r.app.id ? (
+									<Go
+										href={`/${w.id}/apps/${r.app.slug ?? r.app.id}/domains`}
+										className="text-ui font-semibold hover:text-brand"
 									>
-										<span className="min-w-0 flex-1">
-											<b className="block truncate font-mono text-ui font-medium">{c.address}</b>
-											<span className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-note text-ink-3">
-												<StateWord tone={st.tone}>{st.word}</StateWord>
-												<span>{kind(c.address)}</span>
-												{certWarn(c) && (
-													<span className="inline-flex items-center gap-1 text-warn-ink">
-														<LockIcon className="size-3" aria-hidden="true" />
-														Certificate ends in {days} days
-													</span>
-												)}
-											</span>
+										{r.app.name}
+									</Go>
+								) : (
+									<b className="text-ui font-semibold">{r.app.name}</b>
+								)}
+							</span>
+						),
+					}}
+					rowClass={(r) => (open === r.c.id ? 'bg-brand-soft' : undefined)}
+					detail={(r) =>
+						open === r.c.id ? <Opened c={r.c} kind={kind(r.c.address)} close={() => go({ needs })} /> : null
+					}
+					cols={[
+						{
+							id: 'address',
+							h: 'Address',
+							w: 'minmax(220px, 1.4fr)',
+							cell: ({ c }) => (
+								<button
+									type="button"
+									aria-expanded={open === c.id}
+									aria-label={c.address}
+									onClick={() => go({ needs, open: open === c.id ? undefined : c.id })}
+									className="flex w-full min-w-0 text-left text-ink after:absolute after:inset-0 after:content-['']"
+								>
+									<span className="block min-w-0">
+										<b className="block truncate font-mono text-mono font-semibold">{c.address}</b>
+										<small className="block text-fine text-ink-3">{kind(c.address)}</small>
+									</span>
+								</button>
+							),
+						},
+						{
+							id: 'state',
+							h: 'State',
+							w: 'minmax(150px, 1fr)',
+							cell: ({ c }) => (
+								<span>
+									<StateWord tone={STATE[c.state].tone}>{STATE[c.state].word}</StateWord>
+									{certWarn(c) && (
+										<span className="ml-1 inline-flex items-center gap-1 text-note text-warn-ink">
+											<LockIcon className="size-3" aria-hidden="true" />
+											{certDays(c)} d
 										</span>
-										<span className="w-60 shrink-0 max-md:hidden">
-											<Bars days={c.days} />
-										</span>
-										<span className="w-18 shrink-0 text-right text-ui tabular-nums max-sm:hidden">
-											{upShare(c.days)}
-										</span>
-										<span className="w-16 shrink-0 text-right text-note text-ink-3 tabular-nums max-sm:hidden">
-											{c.lastMs != null ? `${c.lastMs} ms` : '—'}
-										</span>
-										{on ? (
-											<ChevronDownIcon className="size-4 text-ink-3" aria-hidden="true" />
-										) : (
-											<ChevronRightIcon className="size-4 text-ink-3" aria-hidden="true" />
-										)}
-									</button>
-									{on && <Opened c={c} kind={kind(c.address)} close={() => go({ needs })} />}
-								</li>
-							)
-						})}
-					</ul>
-				</section>
-			))}
+									)}
+								</span>
+							),
+						},
+						{ id: 'days', h: '90 days', w: 'minmax(180px, 1.3fr)', cell: ({ c }) => <Bars days={c.days} /> },
+						{
+							id: 'up',
+							h: 'Up',
+							w: '76px',
+							cell: ({ c }) => <span className="tabular-nums">{upShare(c.days)}</span>,
+						},
+						{
+							id: 'ms',
+							h: 'Answers',
+							w: '80px',
+							cell: ({ c }) =>
+								c.lastMs != null ? (
+									<span className="tabular-nums">{c.lastMs} ms</span>
+								) : (
+									<span className="text-ink-3">—</span>
+								),
+						},
+						{
+							id: 'open',
+							h: '',
+							hLabel: 'Open',
+							w: '24px',
+							cell: ({ c }) =>
+								open === c.id ? (
+									<ChevronDownIcon className="size-3.75 text-ink-3" aria-hidden="true" />
+								) : (
+									<ChevronRightIcon className="size-3.75 text-ink-3" aria-hidden="true" />
+								),
+						},
+					]}
+				/>
+			)}
+			{q.data && all.length === 0 && (
+				<p className="mt-6 text-ink-2">No app has a public address yet, so there is nothing to check.</p>
+			)}
 
 			<div className="mt-10">
 				<Checkins />

@@ -129,6 +129,9 @@ jobs:
       - name: Servers
         run: node visual/compare.mjs servers7 --v7 --strict
         working-directory: web
+      - name: Addresses
+        run: node visual/compare.mjs addresses7 --v7 --strict
+        working-directory: web
       - name: Apps
         run: node visual/compare.mjs apps7 --v7 --strict
         working-directory: web

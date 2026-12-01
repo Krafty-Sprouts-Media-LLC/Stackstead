@@ -109,8 +109,9 @@ describe('Addresses', () => {
 		api()
 		renderAt('/w1/addresses')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Addresses' })).toBeInTheDocument()
-		const shop = await screen.findByRole('region', { name: 'Shop' })
-		const row = within(shop).getByRole('button', { name: /shop\.example\.com/ })
+		const table = await screen.findByRole('table', { name: 'The addresses' })
+		expect(within(table).getByRole('link', { name: 'Shop' })).toBeInTheDocument()
+		const row = within(table).getByRole('row', { name: /shop\.example\.com/ })
 		expect(
 			within(row)
 				.getByRole('img', { name: /^90 days,/ })
@@ -118,8 +119,10 @@ describe('Addresses', () => {
 		).toHaveLength(90)
 		expect(within(row).getByText('Answering')).toBeInTheDocument()
 		expect(within(row).getByText('Your domain')).toBeInTheDocument()
-		expect(within(shop).getByRole('button', { name: /api\.example\.com/ })).toHaveTextContent('Not answering')
-		expect(screen.getByText('2 addresses, 1 answering.')).toBeInTheDocument()
+		expect(within(table).getByRole('row', { name: /api\.example\.com/ })).toHaveTextContent('Not answering')
+		const sum = screen.getByLabelText('The addresses in numbers')
+		expect(sum).toHaveTextContent('Addresses2')
+		expect(sum).toHaveTextContent('Answering1')
 	})
 
 	it('Needs you shows only what needs you', async () => {

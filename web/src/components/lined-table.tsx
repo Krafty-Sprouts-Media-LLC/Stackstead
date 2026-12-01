@@ -3,7 +3,7 @@
 // same column template as the header, so the columns line up however long a
 // cell is. One rounded outline around it all; a row lights on hover. Each
 // column says its width in the template (`w`, for example "minmax(0, 2fr)").
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 /** One column: its header, its width in the grid, and its cell. */
@@ -28,6 +28,9 @@ export function LinedTable<T>({
 	className,
 	hideHead,
 	linkRows,
+	group,
+	detail,
+	rowClass,
 }: {
 	label: string
 	cols: LinedCol<T>[]
@@ -39,6 +42,12 @@ export function LinedTable<T>({
 	hideHead?: boolean
 	/** The drawing's rows that are links (a.tb7-r): their text is ink, not the quieter ink-2. */
 	linkRows?: boolean
+	/** Rows in runs under a heading line (redesign/v7 .ad7-g, Addresses): the heading of a run, drawn above its first row. */
+	group?: { of: (row: T) => string; head: (row: T) => ReactNode }
+	/** What opens under a row (redesign/v7 .ad7-open), or null. */
+	detail?: (row: T) => ReactNode
+	/** Extra classes for a row (a lit one, say). */
+	rowClass?: (row: T) => string | undefined
 }) {
 	if (rows.length === 0) return <p className="py-9 text-center text-ink-3">{empty}</p>
 	const gridTemplateColumns = cols.map((c) => c.w).join(' ')
@@ -68,24 +77,42 @@ export function LinedTable<T>({
 					</tr>
 				</thead>
 				<tbody className="block">
-					{rows.map((r) => (
-						<tr
-							key={rowKey(r)}
-							style={{ gridTemplateColumns }}
-							className={cn(
-								line,
-								'min-h-13.5 border-t border-line py-2.25 text-more transition-colors hover:bg-side',
-								linkRows ? 'text-ink' : 'text-ink-2',
-								!hideHead && 'first:border-t-0',
-							)}
-						>
-							{cols.map((c) => (
-								<td key={c.id} className={cn('min-w-0', c.className)}>
-									{c.cell(r)}
-								</td>
-							))}
-						</tr>
-					))}
+					{rows.map((r, i) => {
+						const first = group ? i === 0 || group.of(rows[i - 1]) !== group.of(r) : i === 0
+						const open = detail?.(r)
+						return (
+							<Fragment key={rowKey(r)}>
+								{group && first && (
+									<tr className={cn('flex px-4.5 pt-3.5 pb-1.5', i > 0 && 'border-t border-line')}>
+										<td className="flex min-w-0">{group.head(r)}</td>
+									</tr>
+								)}
+								<tr
+									style={{ gridTemplateColumns }}
+									className={cn(
+										line,
+										'relative min-h-13.5 border-t border-line py-2.25 transition-colors hover:bg-side',
+										!group && 'text-more',
+										linkRows ? 'text-ink' : 'text-ink-2',
+										!hideHead && !group && 'first:border-t-0',
+										group && first && 'border-t-0',
+										rowClass?.(r),
+									)}
+								>
+									{cols.map((c) => (
+										<td key={c.id} className={cn('min-w-0', c.className)}>
+											{c.cell(r)}
+										</td>
+									))}
+								</tr>
+								{open && (
+									<tr className="block border-t border-line bg-side">
+										<td className="block px-5.5 pt-1 pb-4.5">{open}</td>
+									</tr>
+								)}
+							</Fragment>
+						)
+					})}
 				</tbody>
 			</table>
 		</div>

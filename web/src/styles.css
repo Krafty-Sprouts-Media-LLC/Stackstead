@@ -236,6 +236,8 @@
 	--text-ui: 13.5px;
 	--text-note: 12.5px;
 	--text-tag: 11.5px;
+	/* V7's rail notes and a row's second line (redesign/v7 .l7-note, .tb7-n small). */
+	--text-fine: 12px;
 	/* V7's initials in a table row's tile (redesign/v7 .tb7-n .mono-tile.xs). */
 	--text-chip: 10px;
 	/* V7's initials in a person's avatar (redesign/v7 .avatar at 22px). */
@@ -270,6 +272,8 @@
 	--radius-tile: 13px;
 	/* V7's small tile in a table row (redesign/v7 .tb7-n .mono-tile.xs, the logo beside the control server): 6px corners. */
 	--radius-chip: 6px;
+	/* V7's day bars (redesign/v7 .ad7-bars i). */
+	--radius-tick: 1px;
 	/* V7's night on the backups page (redesign/v7 .nights i): 4px corners. */
 	--radius-night: 4px;
 	/* The backups page's top cards go side by side from 1100px of the screen (redesign/v7 .bk7-top). */
@@ -430,4 +434,9 @@
 			line-height: var(--text-title-s--line-height);
 		}
 	}
+}
+
+/* The drawing's .mono: the monospace face a little under its neighbours' size. */
+@utility text-mono {
+	font-size: 0.92em;
 }
