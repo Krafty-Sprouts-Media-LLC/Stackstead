@@ -100,8 +100,27 @@ describe('one server', () => {
 		expect(await screen.findByRole('heading', { level: 1, name: /^main-01/ })).toBeInTheDocument()
 		expect(screen.getByText('Disk 85% full')).toBeInTheDocument()
 		const figs = screen.getByRole('region', { name: 'How it is doing' })
-		expect(within(figs).getByText('12')).toBeInTheDocument()
+		expect(within(figs).getByText('12%')).toBeInTheDocument()
 		expect(within(figs).getByText('85')).toBeInTheDocument()
+	})
+
+	it('words each card as drawn: CPUs, steady, free to set aside, MB/s in and out', async () => {
+		api(server())
+		renderAt('/w1/servers/s1')
+		const figs = await screen.findByRole('region', { name: 'How it is doing' })
+		expect(within(figs).getByLabelText('CPU')).toHaveTextContent(/of \d+ CPUs?/)
+		expect(within(figs).getByText('Steady')).toBeInTheDocument()
+		expect(within(figs).getByText(/free to set aside$/)).toBeInTheDocument()
+		expect(within(figs).getByText('MB/s')).toBeInTheDocument()
+		expect(within(figs).getByText('In and out')).toBeInTheDocument()
+	})
+
+	it('leaves out what is not built: the disk breakdown and its Coming soon', async () => {
+		api(server())
+		renderAt('/w1/servers/s1')
+		await screen.findByRole('heading', { level: 1, name: /^main-01/ })
+		expect(screen.queryByText('What fills the disk')).not.toBeInTheDocument()
+		expect(screen.queryByText(/Coming soon/)).not.toBeInTheDocument()
 	})
 
 	it('the disk figure says when the disk will be full at its pace, or that it is not filling', async () => {

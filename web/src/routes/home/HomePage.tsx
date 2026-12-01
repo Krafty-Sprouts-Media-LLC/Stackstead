@@ -34,8 +34,7 @@ import { Meter } from '@/components/meter'
 import { ProblemStrip } from '@/components/problem-strip'
 import { MORE, Section } from '@/components/section'
 import { Seg } from '@/components/seg'
-import { Tag } from '@/components/tag'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import { clock } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
@@ -507,14 +506,6 @@ export function HomePage() {
 							<Go href={`/${w.id}${i.href}`} className={OUTLINE}>
 								{i.action}
 							</Go>
-							{i.soon && (
-								<span className="inline-flex items-center gap-2">
-									<Button variant="outline" size="sm" disabled>
-										{i.soon}
-									</Button>
-									<Tag>Coming soon</Tag>
-								</span>
-							)}
 							{i.about && assistant && (
 								<button
 									type="button"
