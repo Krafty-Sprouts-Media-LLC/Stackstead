@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
@@ -803,15 +804,42 @@ func TestSet_EditKeepsTheValuesMeaning(t *testing.T) {
 	if got := set(map[string]any{"name": "ESC", "value": "a$${B}c", "serviceId": f.web}); got != false {
 		t.Errorf("edited ESC answers expand %v, want kept as typed", got)
 	}
+	// Its references changed (a typo fixed): worked out anew, not kept as
+	// it was (#1216 review).
+	set(map[string]any{"name": "TYPO", "value": "${DB_HOTS}", "serviceId": f.web})
+	if got := set(map[string]any{"name": "TYPO", "value": "${DB_HOST}", "serviceId": f.web}); got != true {
+		t.Errorf("TYPO fixed answers expand %v, want it filled in", got)
+	}
 	// A value with no ${ before, edited into a reference, is worked out anew.
 	set(map[string]any{"name": "DSN", "value": "pg://localhost", "serviceId": f.web})
 	if got := set(map[string]any{"name": "DSN", "value": "pg://${DB_HOST}", "serviceId": f.web}); got != true {
 		t.Errorf("DSN made a reference answers expand %v, want it filled in", got)
 	}
 	r := f.resolve(t, f.web, variables.Next, nil)
-	for name, want := range map[string]string{"TEMPLATE": "host=${DB_HOST} port=5432", "ESC": "a$${B}c", "DSN": "pg://db"} {
+	for name, want := range map[string]string{"TEMPLATE": "host=${DB_HOST} port=5432", "ESC": "a$${B}c", "DSN": "pg://db", "TYPO": "db"} {
 		if r.Env[name] != want {
 			t.Errorf("%s = %q, want %q", name, r.Env[name], want)
 		}
+	}
+}
+
+// #1216 review: with the deploy's own Automatic, a part's own value is filled
+// in for the names the deploy gives it, but never for a mail name: that stops
+// being set once the part has a mail variable of its own.
+func TestSet_AutomaticNamesButNotMail(t *testing.T) {
+	f := setup(t)
+	f.reg = actions.NewRegistry(f.pool)
+	variables.RegisterActions(f.reg, f.box, variables.Options{Automatic: func(context.Context, pgx.Tx, uuid.UUID, uuid.UUID) (map[string]variables.Automatic, error) {
+		return map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://shop.example"}, "MAIL_HOST": {Value: "smtp.example"}}, nil
+	}})
+	expand := func(name, value string) any {
+		t.Helper()
+		return f.must(t, as(tenancy.RoleDeveloper), "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.worker, "name": name, "value": value})["expand"]
+	}
+	if got := expand("LINKS", "${PUBLIC_URL}/l"); got != true {
+		t.Errorf("LINKS answers expand %v, want filled in", got)
+	}
+	if got := expand("MAIL_FROM_ADDRESS", "noreply@${MAIL_HOST}"); got != false {
+		t.Errorf("MAIL_FROM_ADDRESS answers expand %v, want kept as typed", got)
 	}
 }

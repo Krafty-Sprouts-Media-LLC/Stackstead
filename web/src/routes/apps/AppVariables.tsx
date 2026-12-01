@@ -116,7 +116,7 @@ export function reachNames(v: VarEntry, runs: PartRef[]): string[] {
  */
 export function addressAtNextDeploy(name: string, on: string[], parts: PartRef[]): string {
 	if (name !== 'PUBLIC_URL') return ''
-	const borrowed = on.filter((n) => parts.some((p) => p.name === n && !p.public))
+	const borrowed = on.filter((n) => parts.some((p) => p.name === n && p.public === false))
 	if (borrowed.length === 0) return ''
 	return `${borrowed.join(', ')} ${borrowed.length === 1 ? 'takes' : 'take'} a changed address at ${borrowed.length === 1 ? 'its' : 'their'} next deploy`
 }

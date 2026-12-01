@@ -519,5 +519,9 @@ describe('a part with no address of its own (#1216)', () => {
 		)
 		expect(addressAtNextDeploy('PUBLIC_URL', ['web'], parts)).toBe('')
 		expect(addressAtNextDeploy('PORT', ['web', 'worker'], parts)).toBe('')
+		// A part whose address is not known is not called one without.
+		expect(
+			addressAtNextDeploy('PUBLIC_URL', ['api'], [{ id: 'p3', name: 'api', role: 'web', kind: 'app' }]),
+		).toBe('')
 	})
 })

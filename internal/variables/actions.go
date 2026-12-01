@@ -217,10 +217,12 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, opts ...Options) {
 				// kept as typed. Only a value that had no ${ before is worked
 				// out as a new one, and the screen says which.
 				if in.Expand == nil {
+					// Kept as it was only while it refers to the same names: a
+					// reference changed (a typo fixed) is worked out anew.
 					had := false
 					if before != nil {
 						if v, err := box.Open(before, aad(id)); err == nil {
-							had = strings.Contains(string(v), "${")
+							had = strings.Contains(string(v), "${") && sameReferences(string(v), in.Value)
 						}
 					}
 					switch {
@@ -350,6 +352,28 @@ func guardDatabase(ctx context.Context, tx pgx.Tx, c actions.Call, serviceID *uu
 	return nil
 }
 
+// sameReferences says whether two values refer to the same names.
+func sameReferences(a, b string) bool {
+	names := func(v string) map[string]bool {
+		out := map[string]bool{}
+		required, optional := References(v)
+		for _, n := range append(required, optional...) {
+			out[n] = true
+		}
+		return out
+	}
+	x, y := names(a), names(b)
+	if len(x) != len(y) {
+		return false
+	}
+	for n := range x {
+		if !y[n] {
+			return false
+		}
+	}
+	return true
+}
+
 // keptWhy is why a value with a reference is kept as typed, or "" when it
 // is filled in or has none.
 func keptWhy(why string, expand bool, value string) string {
@@ -423,7 +447,9 @@ func worksOut(ctx context.Context, tx pgx.Tx, automatic AutomaticFunc, wsID, env
 			}
 			return Fills(value, secret, func(n string) bool {
 				_, ok := auto[n]
-				return have[n] || ok || n == "STACKSTEAD_VERSION"
+				// A mail name is never counted for a part's own value: it
+				// stops being set once the part has a mail variable of its own.
+				return have[n] || (ok && !mailNames[n]) || n == "STACKSTEAD_VERSION"
 			}), nil
 		}
 		if linked, err = linkedNames(ctx, tx, *serviceID); err != nil {
