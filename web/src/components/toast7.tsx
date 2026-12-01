@@ -1,0 +1,51 @@
+// V7's toast (redesign/v7 app.js toast(), .toast in app.css): an icon by its
+// tone, a bold line and a smaller one under it, in a lifted card at the
+// screen's lower right. Shown through sonner, which places and times it.
+import { toast } from 'sonner'
+import { Glyph, type GlyphName } from '@/components/glyph'
+
+/** What a toast says about: done (ok), a warning, a step to take (brand), or a failure (bad). */
+export type ToastTone = 'ok' | 'warn' | 'brand' | 'bad'
+
+const ICON: Record<ToastTone, [GlyphName, string]> = {
+	ok: ['okc', 'text-ok-ink'],
+	warn: ['warn', 'text-warn-ink'],
+	brand: ['sparkle', 'text-brand'],
+	bad: ['alert', 'text-err-ink'],
+}
+
+/** The card itself. */
+export function Toast7({ text, sub, tone = 'ok' }: { text: string; sub?: string; tone?: ToastTone }) {
+	const [icon, colour] = ICON[tone]
+	return (
+		<div
+			data-v7="toast"
+			role={tone === 'bad' ? 'alert' : 'status'}
+			className="flex min-h-auto w-82.5 items-start gap-2.5 rounded-12 bg-bg px-3.5 py-3 font-sans text-ink shadow-float"
+		>
+			<Glyph name={icon} className={colour} />
+			<div className="min-w-0">
+				<b data-v7="toast-b" className="block leading-toast font-semibold">
+					{text}
+				</b>
+				{sub && (
+					<span data-v7="toast-s" className="mt-px block text-more leading-bar text-ink-3">
+						{sub}
+					</span>
+				)}
+			</div>
+		</div>
+	)
+}
+
+/**
+ * Shows a toast; the same id replaces one still showing (an upload's
+ * progress), and `keep` holds it until it is replaced.
+ */
+export function say(text: string, sub?: string, tone: ToastTone = 'ok', id?: string, keep = false) {
+	return toast.custom(() => <Toast7 text={text} sub={sub} tone={tone} />, {
+		id,
+		duration: keep ? Number.POSITIVE_INFINITY : tone === 'bad' ? 8000 : 4200,
+		unstyled: true,
+	})
+}

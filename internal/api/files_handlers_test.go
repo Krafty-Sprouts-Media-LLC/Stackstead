@@ -313,3 +313,36 @@ func TestFilesUploadRefusedOnReadOnlyVolume(t *testing.T) {
 		t.Errorf("a read-only volume took an upload")
 	}
 }
+
+// A path that leaves the volume is refused before the helper is asked, for
+// every way the Files tab names one (#815; the V7 Files tab, 2026-12-01).
+func TestFilesPathOutsideTheVolumeIsRefused(t *testing.T) {
+	e, f, owner, ws, svc := newFilesEnv(t)
+	out := url.QueryEscape("../../etc/passwd")
+	for _, c := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", filesPath(ws, svc, "?volume=data&path="+out), nil},
+		{"GET", filesPath(ws, svc, "/download?volume=data&path="+out), nil},
+		{"GET", filesPath(ws, svc, "/archive?volume=data&path="+out), nil},
+		{"GET", filesPath(ws, svc, "/content?volume=data&path="+out), nil},
+		{"PUT", filesPath(ws, svc, "/content?volume=data"), map[string]any{"path": "../x.txt", "content": "x"}},
+		{"POST", filesPath(ws, svc, "/folders?volume=data&path="+out), nil},
+		{"POST", filesPath(ws, svc, "/rename?volume=data"), map[string]any{"path": "a.txt", "to": "../a.txt"}},
+		{"POST", filesPath(ws, svc, "/rename?volume=data"), map[string]any{"path": "../a.txt", "to": "b.txt"}},
+		{"DELETE", filesPath(ws, svc, "?volume=data&path="+out), nil},
+	} {
+		code, body := e.do(owner, c.method, c.path, c.body)
+		if code < 400 || code >= 500 {
+			t.Errorf("%s %s = %d %v, want it refused", c.method, c.path, code, body)
+		}
+	}
+	code, _, _ := rawDo(t, e, owner, "PUT", filesPath(ws, svc, "/upload?volume=data&path="+out), strings.NewReader("x"), false)
+	if code < 400 || code >= 500 {
+		t.Errorf("upload outside the volume = %d, want it refused", code)
+	}
+	if op := f.lastOp(); op != "" {
+		t.Errorf("a path outside the volume reached the helper (%q)", op)
+	}
+}

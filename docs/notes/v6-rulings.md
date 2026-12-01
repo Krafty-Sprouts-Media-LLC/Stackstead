@@ -69,3 +69,4 @@ Before the first page, a dev seed (through the action registry, so the one
 write path holds) loads data shaped like `redesign/v6/data.js`, so the live
 dashboard has apps, servers and alerts to compare.
 - 2026-12-01: An app's Metrics follows V7: range and comparison, three visitor cards with deploy marks, a table of what each part uses. (docs/notes/v6-match/53-v7-metrics.md)
+- 2026-12-01: An app's Files follows V7 on the Files API: its folders on the server and storage off it in the rail, one folder with find, New folder and Upload, a text file open beside the list; deleting and replacing ask first; no SFTP card (not in the backend). (docs/notes/v6-match/55-v7-files.md)

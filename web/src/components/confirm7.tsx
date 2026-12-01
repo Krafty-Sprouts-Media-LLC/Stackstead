@@ -1,0 +1,74 @@
+// V7's question before an action (redesign/v7 app.js confirmBox, .dlg and
+// .veil in app.css): a title, the words, Cancel and the action at the right,
+// in a 440px box over a dimmed page. Like Confirm, it waits for the action:
+// a spinner while it runs, and the server's words if it fails, instead of
+// closing as if it had worked.
+import { AlertDialog } from '@base-ui/react/alert-dialog'
+import { type ReactNode, useState } from 'react'
+import { FormError } from '@/auth/layout'
+import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
+
+export function Confirm7({
+	open,
+	onOpenChange,
+	title,
+	desc,
+	action,
+	onConfirm,
+}: {
+	open: boolean
+	onOpenChange: (o: boolean) => void
+	title: string
+	desc: ReactNode
+	action: string
+	/** Runs the action; a rejected promise keeps the box open with its message. */
+	onConfirm: () => Promise<unknown>
+}) {
+	const [busy, setBusy] = useState(false)
+	const [error, setError] = useState('')
+	const close = (o: boolean) => {
+		if (!o) setError('')
+		onOpenChange(o)
+	}
+	return (
+		<AlertDialog.Root open={open} onOpenChange={close}>
+			<AlertDialog.Portal>
+				<AlertDialog.Backdrop className="fixed inset-0 z-70 bg-veil" />
+				<AlertDialog.Popup
+					data-v7="dlg"
+					className="fixed top-1/2 left-1/2 z-71 w-dlg -translate-x-1/2 -translate-y-1/2 rounded-14 bg-bg p-5.5 text-ink shadow-float outline-none"
+				>
+					<AlertDialog.Title data-v7="dlg-h" className="text-head font-semibold tracking-lead">
+						{title}
+					</AlertDialog.Title>
+					<AlertDialog.Description data-v7="dlg-p" className="mt-2 text-ink-2">
+						{desc}
+					</AlertDialog.Description>
+					<FormError>{error}</FormError>
+					<div data-v7="dlg-acts" className="mt-5 flex justify-end gap-2">
+						<AlertDialog.Close render={<Button variant="ghost" />}>Cancel</AlertDialog.Close>
+						<Button
+							disabled={busy}
+							onClick={async () => {
+								setBusy(true)
+								setError('')
+								try {
+									await onConfirm()
+									close(false)
+								} catch (err) {
+									setError(err instanceof Error ? err.message : 'Something went wrong. Try again.')
+								} finally {
+									setBusy(false)
+								}
+							}}
+						>
+							{busy && <Spinner data-icon="inline-start" />}
+							{action}
+						</Button>
+					</div>
+				</AlertDialog.Popup>
+			</AlertDialog.Portal>
+		</AlertDialog.Root>
+	)
+}
