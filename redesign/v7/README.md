@@ -79,7 +79,7 @@ Added after the owner asked (2026-11-30, "no AI in metrics?"): an **Ask about th
 | Version | Address | What it tries | Verdict |
 |---|---|---|---|
 | 1 | `/v7/index.html#/app/telema/domains-1` | A list under a sentence, upload limit per address, Add at the bottom | v6 |
-| 7 | `/v7/index.html#/app/telema/domains` | The main address first and large (where visitors land, HTTPS, DNS, largest upload); every address in a table saying what it does (serves the app, or sends visitors to the main one); your own domain is the main one by default and the Stackstead address sends visitors to it (owner, 2026-11-29); Make main swaps; adding is the table's first row, with the DNS record and the check shown in place until it is live | Waiting |
+| 7 | `/v7/index.html#/app/telema/domains` | The main address first and large (where visitors land, HTTPS, DNS, largest upload); every address in a table saying what it does (serves the app, or sends visitors to the main one); your own domain is the main one by default and the Stackstead address sends visitors to it (owner, 2026-11-29); Make main swaps; adding is the table's first row, with the DNS record and the check shown in place until it is live | Moved to `domains-7a`; replaced by 7b |
 
 Code: `views/domains7.js` (`tabDomains7`), styles `.dm7-*` in `app.css`.
 
@@ -141,18 +141,18 @@ Each first version stays reachable by a word in the address: `?srv=6` (a server,
 
 | Page | Address | What V7 does | Verdict |
 |---|---|---|---|
-| The control server | `/v7/index.html#/server/control-01` | The update as a flat strip with What changes? and Update now; while updating, its four steps tick off live (Download, Back up its own database, Restart, Check every helper), and the sidebar shows the same %; four charts with the range; the servers it looks after as a table; what it is as one strip (no "Coming soon") | Waiting |
-| A server | `/v7/index.html#/server/apps-01` | Problems as strips; four charts (CPU, memory, disk with when it fills, network); what runs here as a table (memory used of set aside, share, logs, move) beside what fills the disk; what it is as one strip | Waiting |
-| A server's Terminal and Settings | `.../server/apps-01/terminal`, `/settings` | The Terminal V7 shape with the warning in the rail; Settings in the Settings V7 shape (shared `settingsPane7`) | Waiting |
-| Servers | `/v7/index.html#/servers` | A line of numbers, one table: state, apps, CPU, memory set aside, disk | Waiting |
-| Home | `/v7/index.html#/` | One sentence; what needs you as strips first; four charts; where everything runs beside Now; the rest as one strip | Waiting |
-| Workspace Settings | `/v7/index.html#/settings` | The Settings V7 shape, a line under each group; People as a table with inviting first | Waiting |
-| Apps | `/v7/index.html#/apps` | Numbers, filter and find, one table (state, server, requests, memory, deployed) | Waiting |
-| Alerts | `/v7/index.html#/alerts` | Numbers; open ones as strips; waiting for your OK; ended as a table beside what raises an alert | Waiting |
-| Backups | `/v7/index.html#/backups` | Numbers; the 14 nights beside the restore test; what is backed up as a table with Back up now, Restore, Download | Waiting |
-| Activity | `/v7/index.html#/activity` | Filter by who; one table | Waiting |
-| Deployments (every app) | `/v7/index.html#/deployments` | Numbers; one table across apps | Waiting |
-| Addresses (every app) | `/v7/index.html#/addresses` | Numbers; what needs you as strips; one table grouped by app with the 90-day bars (they did not show in v6's copy here), up and answer time; an address opens under its row | Waiting |
+| The control server | `/v7/index.html#/server/control-01` | The update as a flat strip with What changes? and Update now; while updating, its four steps tick off live (Download, Back up its own database, Restart, Check every helper), and the sidebar shows the same %; four charts with the range; the servers it looks after as a table; what it is as one strip (no "Coming soon") | **Approved** (2026-12-01, "All approved") |
+| A server | `/v7/index.html#/server/apps-01` | Problems as strips; four charts (CPU, memory, disk with when it fills, network); what runs here as a table (memory used of set aside, share, logs, move) beside what fills the disk; what it is as one strip | **Approved** (2026-12-01, "All approved") |
+| A server's Terminal and Settings | `.../server/apps-01/terminal`, `/settings` | The Terminal V7 shape with the warning in the rail; Settings in the Settings V7 shape (shared `settingsPane7`) | **Approved** (2026-12-01, "All approved") |
+| Servers | `/v7/index.html#/servers` | A line of numbers, one table: state, apps, CPU, memory set aside, disk | **Approved** (2026-12-01, "All approved") |
+| Home | `/v7/index.html#/` | One sentence; what needs you as strips first; four charts; where everything runs beside Now; the rest as one strip | **Approved** (2026-12-01, "All approved") |
+| Workspace Settings | `/v7/index.html#/settings` | The Settings V7 shape, a line under each group; People as a table with inviting first | **Approved** (2026-12-01, "All approved") |
+| Apps | `/v7/index.html#/apps` | Numbers, filter and find, one table (state, server, requests, memory, deployed) | **Approved** (2026-12-01, "All approved") |
+| Alerts | `/v7/index.html#/alerts` | Numbers; open ones as strips; waiting for your OK; ended as a table beside what raises an alert | **Approved** (2026-12-01, "All approved") |
+| Backups | `/v7/index.html#/backups` | Numbers; the 14 nights beside the restore test; what is backed up as a table with Back up now, Restore, Download | **Approved** (2026-12-01, "All approved") |
+| Activity | `/v7/index.html#/activity` | Filter by who; one table | **Approved** (2026-12-01, "All approved") |
+| Deployments (every app) | `/v7/index.html#/deployments` | Numbers; one table across apps | **Approved** (2026-12-01, "All approved") |
+| Addresses (every app) | `/v7/index.html#/addresses` | Numbers; what needs you as strips; one table grouped by app with the 90-day bars (they did not show in v6's copy here), up and answer time; an address opens under its row | **Approved** (2026-12-01, "All approved") |
 | One deploy, the Stackstead way page, adding an app | `#/deploy/…`, `#/app/telema/way-2`, `#/new/app` | Looked at and left as they are: the deploy page already has the V7 shape (strip, steps beside a full-height log), the way page reads cleanly, and adding an app is a form, which V7 keeps narrow | — |
 
 Code: `views/servers7.js`, `home7.js`, `wsettings7.js`, `lists7.js`, `addr7.js`; a shared table `.tb7` in `app.css`.
