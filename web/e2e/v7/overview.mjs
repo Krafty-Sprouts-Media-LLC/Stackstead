@@ -6,6 +6,8 @@ export const overview = {
 	name: 'overview',
 	draw: '#/app/telema',
 	live: '/apps/telema',
+	// The seed's problem comes from its first checks: wait for it rather than race it.
+	prepareLive: (p) => p.waitForSelector('[data-v7="v7c-alert"]', { timeout: 60000 }),
 	elements: [
 		{ name: 'v7c', data: SEED, draw: '.v7c', place: true },
 		{ name: 'v7c-alert', data: SEED, draw: '.v7c-alert' },
