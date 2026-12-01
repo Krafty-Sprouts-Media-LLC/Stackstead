@@ -1,6 +1,6 @@
 // Activity, v6: plain lines (who, what they did, when), no filter, and Show
 // older when there is a next page.
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { ActivityItem } from '@/api/types'
@@ -39,12 +39,14 @@ describe('Activity', () => {
 		api({ [`GET ${W}/activity?limit=50`]: { body: { items: [item(2, { tag: 'by hand' }), item(1)] } } })
 		renderAt('/w1/activity')
 		expect(await screen.findByText(/deployed shop-web \(2\)/)).toBeInTheDocument()
-		expect(screen.getAllByText('kingsley@example.com')).toHaveLength(2)
+		expect(
+			within(screen.getByRole('table', { name: 'Activity' })).getAllByText('kingsley@example.com'),
+		).toHaveLength(2)
 		expect(screen.getByText('by hand')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Show older' })).not.toBeInTheDocument()
 	})
 
-	it('has no filter: every change is listed the same way', async () => {
+	it('switches by person, Everyone first, and You for the signed-in one (V7)', async () => {
 		api({
 			[`GET ${W}/activity?limit=50`]: {
 				body: { items: [item(1, { actorKind: 'assistant', actorLabel: 'Assistant' })] },
@@ -52,7 +54,13 @@ describe('Activity', () => {
 		})
 		renderAt('/w1/activity')
 		expect(await screen.findByText(/deployed shop-web \(1\)/)).toBeInTheDocument()
-		expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
+		const who = screen.getByRole('radiogroup', { name: 'Who' })
+		expect(
+			within(who)
+				.getAllByRole('radio')
+				.map((r) => r.textContent),
+		).toEqual(['Everyone', 'Assistant'])
+		expect(screen.getByRole('table', { name: 'Activity' })).toBeInTheDocument()
 	})
 
 	it('a full page offers Show older', async () => {

@@ -22,20 +22,11 @@ import { StateWord } from '@/components/state'
 import { BarCell, RowArrow } from '@/components/table-bits'
 import { Tag } from '@/components/tag'
 import { buttonVariants } from '@/components/ui/button'
-import { mem } from '@/lib/format'
+import { agoShort, mem } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
 import { mainEnv, partTrouble, type Trouble, unreachableServers } from '@/routes/apps/trouble'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
-
-const ago = (iso: string) => {
-	const s = (Date.now() - Date.parse(iso)) / 1000
-	return s < 3600
-		? `${Math.max(1, Math.round(s / 60))} min ago`
-		: s < 86400
-			? `${Math.round(s / 3600)} h ago`
-			: `${Math.round(s / 86400)} d ago`
-}
 
 /** A part's dot from its status. */
 export function statusTone(status: string): DotTone {
@@ -344,7 +335,7 @@ export function AppsPage() {
 							w: '100px',
 							cell: (p) => {
 								const d = lastDeploy(p.id)
-								return d ? ago(d.createdAt) : <span className="text-ink-3">Never</span>
+								return d ? agoShort(d.createdAt) : <span className="text-ink-3">Never</span>
 							},
 						},
 						{

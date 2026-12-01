@@ -40,6 +40,15 @@ export function rate(bytesPerSec: number): string {
 	return `${Math.round(bits / 1e3)} kb/s`
 }
 
+/** How long ago, as V7's lists say it (redesign/v7 agoText): "just now", "5 min ago", "3 h ago", "2 d ago". */
+export function agoShort(iso: string, now = Date.now()): string {
+	const s = Math.max(0, (now - Date.parse(iso)) / 1000)
+	if (s < 45) return 'just now'
+	if (s < 3600) return `${Math.round(s / 60)} min ago`
+	if (s < 86400) return `${Math.round(s / 3600)} h ago`
+	return `${Math.round(s / 86400)} d ago`
+}
+
 /** "just now", "5 min ago", "3 h ago", "2 days ago". */
 export function ago(iso: string | null | undefined, now = Date.now()): string {
 	if (!iso) return 'never'
@@ -74,6 +83,7 @@ export function whenDay(iso: string, now = new Date()): string {
 	)
 	if (days === 0) return `today ${t}`
 	if (days === 1) return `yesterday ${t}`
+	if (days < 7) return `${d.toLocaleDateString([], { weekday: 'short' })} ${t}`
 	return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${t}`
 }
 

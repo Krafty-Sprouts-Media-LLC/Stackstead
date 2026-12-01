@@ -238,6 +238,8 @@
 	--text-tag: 11.5px;
 	/* V7's initials in a table row's tile (redesign/v7 .tb7-n .mono-tile.xs). */
 	--text-chip: 10px;
+	/* V7's initials in a person's avatar (redesign/v7 .avatar at 22px). */
+	--text-avatar: 9.5px;
 	/* v6 .h2 (section headings) and .more-link (quiet "All →" links). */
 	--text-h2: 14.5px;
 	--text-h2--line-height: 1.5;

@@ -24,6 +24,7 @@ export function LinedTable<T>({
 	rowKey,
 	empty,
 	className,
+	hideHead,
 }: {
 	label: string
 	cols: LinedCol<T>[]
@@ -31,6 +32,8 @@ export function LinedTable<T>({
 	rowKey: (row: T) => string
 	empty: ReactNode
 	className?: string
+	/** The drawing's table without a header row (Activity): the columns keep their names for screen readers. */
+	hideHead?: boolean
 }) {
 	if (rows.length === 0) return <p className="py-9 text-center text-ink-3">{empty}</p>
 	const gridTemplateColumns = cols.map((c) => c.w).join(' ')
@@ -39,7 +42,7 @@ export function LinedTable<T>({
 		// A real table laid out as a grid: every row uses the header's column template.
 		<div className={cn('overflow-x-auto rounded-card ring-1 ring-line ring-inset', className)}>
 			<table aria-label={label} className="block w-full">
-				<thead className="block">
+				<thead className={hideHead ? 'sr-only' : 'block'}>
 					<tr
 						style={{ gridTemplateColumns }}
 						className={cn(
@@ -61,7 +64,8 @@ export function LinedTable<T>({
 							style={{ gridTemplateColumns }}
 							className={cn(
 								line,
-								'min-h-13.5 border-t border-line py-2.25 text-more text-ink-2 transition-colors first:border-t-0 hover:bg-side',
+								'min-h-13.5 border-t border-line py-2.25 text-more text-ink-2 transition-colors hover:bg-side',
+								!hideHead && 'first:border-t-0',
 							)}
 						>
 							{cols.map((c) => (
