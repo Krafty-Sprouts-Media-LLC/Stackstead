@@ -988,7 +988,8 @@ func (s *Scheduler) lateOfDeleted(ctx context.Context, r Run, snap string, bytes
 		volumes = []string{}
 	}
 	if _, err := s.d.Pool.Exec(ctx, `insert into deleted_app_points (id, deleted_app_id, workspace_id, service_id, storage_id, part, snapshot_id, bytes, volumes, finished_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict (id) do nothing`,
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		on conflict (id) do update set volumes = excluded.volumes where deleted_app_points.volumes = '{}'`,
 		r.ID, app, r.WorkspaceID, r.ServiceID, r.StorageID, r.Part, snap, bytes, volumes, s.d.now()); err != nil {
 		s.d.logf("backups: run %s ended after its part was deleted: %v", r.ID, err)
 		return
@@ -996,7 +997,9 @@ func (s *Scheduler) lateOfDeleted(ctx context.Context, r Run, snap string, bytes
 	if state == DeletedKept {
 		return
 	}
-	if _, err := s.d.Pool.Exec(ctx, `update deleted_apps set state = 'removing', removed_at = null where id = $1 and state = 'removed'`, app); err != nil {
+	// Removing now, or removed already: the removal runs (again) and takes
+	// this point too; finishRemoved waits until no point is left.
+	if _, err := s.d.Pool.Exec(ctx, `update deleted_apps set state = 'removing', removed_at = null where id = $1 and state <> 'kept'`, app); err != nil {
 		s.d.logf("backups: run %s ended after its part was deleted: %v", r.ID, err)
 		return
 	}
@@ -1088,7 +1091,10 @@ func (d *Deps) finishRemoved(ctx context.Context, id, ws uuid.UUID, name string,
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	tag, err := tx.Exec(ctx, `update deleted_apps set state = 'removed', removed_at = $2 where id = $1 and state = 'removing'`, id, now)
+	// Not while a point is still listed: one that arrived late (a backup
+	// that ended after the delete) waits for the next removal (#1174).
+	tag, err := tx.Exec(ctx, `update deleted_apps set state = 'removed', removed_at = $2 where id = $1 and state = 'removing'
+		and not exists (select 1 from deleted_app_points p where p.deleted_app_id = $1)`, id, now)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
