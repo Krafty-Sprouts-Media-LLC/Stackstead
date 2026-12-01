@@ -701,3 +701,40 @@ func TestLateBackupOfAnAppThatKeptNothingIsForgottenLater(t *testing.T) {
 		t.Fatalf("the late point %s was forgotten %d times, want it tried again after the failure", snap, tries)
 	}
 }
+
+// Security review of #1183: late restore points are forgotten one by one,
+// and one restic no longer has (its first forget went through, its answer
+// was lost) counts as gone, so it never holds up the others.
+func TestLateForgetsGoOneByOne(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	gone, kept := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	for _, n := range []string{gone, kept} {
+		if _, err := x.pool.Exec(ctx, `insert into late_forgets (storage_id, workspace_id, snapshot_id) values ($1, $2, $3)`, x.st, x.ws, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupForget && slices.Contains(j.Backup.ForgetIDs, gone) {
+			return proto.JobResult{ID: j.ID, Message: "Fatal: no matching ID found for prefix \"" + gone + "\""}, true
+		}
+		return proto.JobResult{}, false
+	}
+	x.tick(t, at(2, 0))
+	var left int
+	_ = x.pool.QueryRow(ctx, `select count(*) from late_forgets`).Scan(&left)
+	if left != 0 {
+		t.Fatalf("%d late restore points still listed, want none", left)
+	}
+	x.f.mu.Lock()
+	defer x.f.mu.Unlock()
+	asked := 0
+	for _, j := range x.f.sent {
+		if j.Kind == proto.JobBackupForget && j.Backup != nil && slices.Contains(j.Backup.ForgetIDs, kept) {
+			asked++
+		}
+	}
+	if asked != 1 {
+		t.Fatalf("%s was forgotten %d times, want once", kept, asked)
+	}
+}

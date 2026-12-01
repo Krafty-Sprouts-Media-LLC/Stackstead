@@ -91,19 +91,19 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 	for _, d := range own {
 		taken[d.Host] = true
 	}
-	if t != "" {
-		// A password on any of the service's domains protects its
-		// temporary address too, or the site would be open there (#103).
-		temp := proto.Route{ServiceID: s.ID.String(), Hosts: []string{t}, Upstreams: up, ForceHTTPS: true}
-		// A restore's test copy is behind the password the restore showed once.
+	// The app's password covers every address that shows it (#1181): its
+	// own domains' (#103), or for a restore's test copy the password the
+	// restore showed once.
+	app := appPassword(own)
+	if app == nil {
 		var user, hash string
 		if q.QueryRow(ctx, `select r.username, r.password_hash from restores r join services c on c.id = $1
 			where c.restore_of is not null and r.copies ->> c.restore_of::text = c.id::text and r.password_hash <> ''`, s.ID).Scan(&user, &hash) == nil {
-			temp.BasicAuth = &proto.BasicAuth{Username: user, PasswordHash: hash}
+			app = &proto.BasicAuth{Username: user, PasswordHash: hash}
 		}
-		if app := appPassword(own); app != nil {
-			temp.BasicAuth = app
-		}
+	}
+	if t != "" {
+		temp := proto.Route{ServiceID: s.ID.String(), Hosts: []string{t}, Upstreams: up, ForceHTTPS: true, BasicAuth: app}
 		// A redirect keeps the password while it still carries the
 		// upstreams: a helper that knows RedirectTo skips it, and one that
 		// does not (an older helper during a rollout) asks for it before
@@ -119,7 +119,7 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 		// Its own password, or the app's: an app's password covers every
 		// address that shows it, unless this one was made public on purpose
 		// (#1181). One that redirects keeps it for older helpers (#1174).
-		r.BasicAuth, _ = passwordFor(own, d)
+		r.BasicAuth, _ = passwordFor(app, d)
 		if d.Role == RoleRedirect && target != "" && target != d.Host {
 			// The password stays, as on the Stackstead address (#1174).
 			r.RedirectTo = target
@@ -164,7 +164,7 @@ func isTwoMains(err error) bool {
 // host, or "" when the Stackstead address was main.
 func stepDown(ctx context.Context, tx pgx.Tx, service uuid.UUID) (string, error) {
 	var host string
-	err := tx.QueryRow(ctx, `update domains set role = 'redirect' where service_id = $1 and role = 'main' returning host`, service).Scan(&host)
+	err := tx.QueryRow(ctx, `update domains set role = 'redirect', no_password = false where service_id = $1 and role = 'main' returning host`, service).Scan(&host)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The Stackstead address was main; it now sends visitors on.
 		_, err = tx.Exec(ctx, `update services set temporary_role = 'redirect' where id = $1`, service)
@@ -282,7 +282,10 @@ func registerMainAddress(reg *actions.Registry, push func(context.Context, uuid.
 				case role == RoleMain:
 					return actions.Result{}, actions.Invalid(host + " is the main address of " + s.Name + ". Make another address main first; this one then sends visitors there.")
 				default:
-					if _, err := tx.Exec(ctx, `update domains set role = $2 where id = $1`, in.ID, in.Role); err != nil {
+					// A redirect never keeps the switch "No password on this
+					// address": made to serve again, it asks for the app's
+					// password until someone chooses otherwise (#1181).
+					if _, err := tx.Exec(ctx, `update domains set role = $2, no_password = no_password and $2 <> 'redirect' where id = $1`, in.ID, in.Role); err != nil {
 						return actions.Result{}, err
 					}
 					summary = roleSummary(host, in.Role)

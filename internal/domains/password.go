@@ -41,12 +41,12 @@ func appPassword(own []Domain) *proto.BasicAuth {
 	return nil
 }
 
-// passwordFor is the password d's route asks for, and which kind it is.
-func passwordFor(own []Domain, d Domain) (*proto.BasicAuth, string) {
+// passwordFor is the password d's route asks for, and which kind it is,
+// given the app's password app (nil when it has none).
+func passwordFor(app *proto.BasicAuth, d Domain) (*proto.BasicAuth, string) {
 	if d.BasicAuth != "" {
 		return &proto.BasicAuth{Username: d.BasicAuth, PasswordHash: d.authHash}, PasswordOwn
 	}
-	app := appPassword(own)
 	// The switch opens only an address that shows the app; one that
 	// redirects keeps the password for an older helper (#1174).
 	if app == nil || (d.NoPassword && d.Role != RoleRedirect) {
@@ -60,7 +60,7 @@ func passwordFor(own []Domain, d Domain) (*proto.BasicAuth, string) {
 func PasswordOf(own []Domain, host string) string {
 	for _, d := range own {
 		if d.Host == host {
-			_, kind := passwordFor(own, d)
+			_, kind := passwordFor(appPassword(own), d)
 			return kind
 		}
 	}
@@ -111,7 +111,13 @@ func registerNoPassword(reg *actions.Registry, push func(context.Context, uuid.U
 				return actions.Result{}, err
 			}
 			if in.On {
+				own, err := OfService(ctx, tx, s.ID)
+				if err != nil {
+					return actions.Result{}, err
+				}
 				switch {
+				case !AppHasPassword(own):
+					return actions.Result{}, actions.Invalid(s.Name + " has no password, so " + host + " is already open to anyone. Nothing was changed.")
 				case user != "":
 					return actions.Result{}, actions.Invalid(host + " has a password of its own, so it stays protected. Nothing was changed.")
 				case role == RoleRedirect:

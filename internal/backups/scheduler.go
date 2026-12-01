@@ -16,7 +16,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -677,8 +676,10 @@ func (s *Scheduler) storageJob(ctx context.Context, ws, storage uuid.UUID, b *pr
 	return proto.Job{ID: uuid.NewString(), Kind: proto.JobBackupForget, Timeout: backupTimeout, Backup: b}, server, nil
 }
 
-// forgetLate forgets, by name, the late restore points of a storage whose
-// first forget failed (lateOfDeleted), and drops those it forgot.
+// forgetLate forgets, one by one, the late restore points of a storage
+// whose first forget failed (lateOfDeleted), and drops each it forgot. One
+// restic no longer has (its first forget went through but its answer was
+// lost) counts as gone, so it never holds up the others.
 func (s *Scheduler) forgetLate(ctx context.Context, ws, storage uuid.UUID) error {
 	rows, err := s.d.Pool.Query(ctx, `select snapshot_id from late_forgets where workspace_id = $1 and storage_id = $2 order by snapshot_id`, ws, storage)
 	if err != nil {
@@ -688,25 +689,28 @@ func (s *Scheduler) forgetLate(ctx context.Context, ws, storage uuid.UUID) error
 	if err != nil {
 		return err
 	}
-	// Names go to restic as arguments: only what restic itself names.
-	names = slices.DeleteFunc(names, func(x string) bool { return !snapshotName.MatchString(x) })
-	if len(names) == 0 {
-		_, err := s.d.Pool.Exec(ctx, `delete from late_forgets where workspace_id = $1 and storage_id = $2`, ws, storage)
-		return err
+	var errs []error
+	for _, name := range names {
+		// Names go to restic as arguments: only what restic itself names.
+		if snapshotName.MatchString(name) {
+			j, server, err := s.storageJob(ctx, ws, storage, &proto.BackupJob{ForgetIDs: []string{name}})
+			if err != nil {
+				return err // no server can do it now: all wait
+			}
+			res, err := s.d.Jobs.RunJob(ctx, server, j, nil)
+			if err == nil && !res.OK && !strings.Contains(strings.ToLower(res.Message), "no matching id") {
+				err = errors.New(res.Message)
+			}
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", name, err))
+				continue
+			}
+		}
+		if _, err := s.d.Pool.Exec(ctx, `delete from late_forgets where workspace_id = $1 and storage_id = $2 and snapshot_id = $3`, ws, storage, name); err != nil {
+			return err
+		}
 	}
-	j, server, err := s.storageJob(ctx, ws, storage, &proto.BackupJob{ForgetIDs: names})
-	if err != nil {
-		return err
-	}
-	res, err := s.d.Jobs.RunJob(ctx, server, j, nil)
-	if err == nil && !res.OK {
-		err = errors.New(res.Message)
-	}
-	if err != nil {
-		return err
-	}
-	_, err = s.d.Pool.Exec(ctx, `delete from late_forgets where workspace_id = $1 and storage_id = $2 and snapshot_id = any($3)`, ws, storage, names)
-	return err
+	return errors.Join(errs...)
 }
 
 // prune frees the space of forgotten points, once a week per storage.

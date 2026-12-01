@@ -210,3 +210,66 @@ func TestNoPasswordSwitchOpensOneAddress(t *testing.T) {
 		t.Fatal("a developer turned the password off")
 	}
 }
+
+// Security review of #1183: a restore's test copy is behind the password
+// the restore showed once, and that password covers every address of the
+// copy too, a redirecting one included.
+func TestRestoreCopyPasswordCoversItsAddresses(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	var env uuid.UUID
+	_ = f.pool.QueryRow(ctx, `select environment_id from services where id = $1`, f.web).Scan(&env)
+	orig := f.must(t, admin, "service.create", map[string]any{"environmentId": env, "name": "orig", "image": "nginx", "tag": "1.27", "settings": map[string]any{"port": 80}})["id"].(uuid.UUID)
+	st := uuid.Must(uuid.NewV7())
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := f.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	exec(`insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed) values ($1, $2, 's', 'https://s3.example.com', 'b', 'k', '\x00')`, st, f.ws)
+	exec(`update services set restore_of = $2 where id = $1`, f.web, orig)
+	exec(`insert into restores (id, workspace_id, service_id, storage_id, point_at, parts, state, copies, username, password_hash)
+		values ($1, $2, $3, $4, now(), '{volumes}', 'ready', jsonb_build_object($5::text, $6::text), 'restore', '$2a$10$hash')`,
+		uuid.Must(uuid.NewV7()), f.ws, orig, st, orig.String(), f.web.String())
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "copy.example.com", "role": "serves"})
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "old.example.com", "role": "redirect"})
+	// The copy's routes as the server's desired state builds them.
+	list, err := domains.Routes(ctx, f.pool, f.srv, []proto.DesiredService{{ID: f.web.String(), Name: "web"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := map[string]proto.Route{}
+	for _, rt := range list {
+		for _, h := range rt.Hosts {
+			r[h] = rt
+		}
+	}
+	if len(r) < 3 {
+		t.Fatalf("routes = %+v, want the copy's Stackstead address and its two domains", r)
+	}
+	for h, rt := range r {
+		if rt.BasicAuth == nil || rt.BasicAuth.Username != "restore" {
+			t.Fatalf("%s on a restore copy = %+v, want the restore's password", h, rt)
+		}
+	}
+}
+
+// Security review of #1183: the switch is refused on an app without a
+// password (it would leave the address public once one is added), and an
+// address that becomes a redirect loses it, so it is never public again
+// without someone choosing that.
+func TestNoPasswordSwitchOnlyWhenItMeansSomething(t *testing.T) {
+	f := setup(t)
+	open := f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "open.example.com"})
+	if _, err := f.exec(admin, "domain.no_password", map[string]any{"id": open["id"], "on": true}); err == nil {
+		t.Fatal("the switch was turned on for an app without a password")
+	}
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "team.example.com", "role": "serves",
+		"basicAuth": map[string]any{"username": "team", "password": "a long password!"}})
+	side := f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "side.example.com", "role": "serves"})
+	f.must(t, admin, "domain.no_password", map[string]any{"id": side["id"], "on": true})
+	f.must(t, admin, "domain.set_role", map[string]any{"id": side["id"], "role": "redirect"})
+	f.must(t, admin, "domain.set_role", map[string]any{"id": side["id"], "role": "serves"})
+	protected(t, "side.example.com", f.routes(t)["side.example.com"])
+}

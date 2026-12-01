@@ -982,7 +982,7 @@ func (s *Scheduler) lateOfDeleted(ctx context.Context, r Run, snap string, bytes
 				on conflict do nothing`, r.StorageID, r.WorkspaceID, snap); err != nil {
 				s.d.logf("backups: could not remember the restore point %s to remove: %v", snap, err)
 			}
-			_, _ = s.d.Pool.Exec(ctx, `update backup_storages set pruned_at = null where id = $1`, r.StorageID)
+			_, _ = s.d.Pool.Exec(ctx, `update backup_storages set pruned_at = null where workspace_id = $1 and id = $2`, r.WorkspaceID, r.StorageID)
 		}
 		return
 	}
