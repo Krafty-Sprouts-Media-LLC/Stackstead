@@ -6,6 +6,7 @@ package deploys_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -212,6 +213,70 @@ func TestDeployApp_KeptWhenTheDeployFailedElsewhere(t *testing.T) {
 	}
 	if en.State != "failed" {
 		t.Fatalf("state %s", en.State)
+	}
+}
+
+// #1199: a failed deploy raises its alert on the part whose own start
+// failed, not on a part that started and kept what it ran: that alert turned
+// every part of Telema's app red after the deploy that fixed it.
+func TestDeployApp_FailedAlertOnlyOnThePartThatFailed(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	db := f.addLinkedDB(t, "web-db")
+	f.deployApp(t, e, "deploy.start_app", map[string]any{"environmentId": f.env})
+	w := &watcher{}
+	e.Watch(w)
+	f.setTag(t, f.web, "v2")
+	h.failFor["web/health"] = "web stopped before it was ready"
+	f.deploy(t, e, deploys.Request{ServiceIDs: []uuid.UUID{db, f.web}, Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.failedFor) != 1 || w.failedFor[0] != f.web {
+		t.Fatalf("failure told about %v, want only web %s (database %s)", w.failedFor, f.web, db)
+	}
+}
+
+// A deploy that fails before any part starts is still told, about every part
+// it took: nothing else would say it failed.
+func TestDeployApp_FailedBeforeAnyStartIsToldForEveryPart(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	db := f.addLinkedDB(t, "web-db")
+	f.deployApp(t, e, "deploy.start_app", map[string]any{"environmentId": f.env})
+	w := &watcher{}
+	e.Watch(w)
+	f.setTag(t, f.web, "v2")
+	h.fail[proto.JobPull] = "the registry said no"
+	f.deploy(t, e, deploys.Request{ServiceIDs: []uuid.UUID{db, f.web}, Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.failedFor) != 2 {
+		t.Fatalf("failure told about %v, want both parts", w.failedFor)
+	}
+}
+
+// A deploy that fails after every part started (its switch, say) is still
+// told: no part's own start failed and every part ran, so without the
+// fallback nothing would say it failed (review of #1212).
+func TestDeployApp_FailedAfterEveryStartIsStillTold(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	db := f.addLinkedDB(t, "web-db")
+	f.deployApp(t, e, "deploy.start_app", map[string]any{"environmentId": f.env})
+	w := &watcher{}
+	e.Watch(w)
+	f.setTag(t, f.web, "v2")
+	h.mu.Lock()
+	h.desiredErr = errors.New("the server is not connected")
+	h.mu.Unlock()
+	d := f.deploy(t, e, deploys.Request{ServiceIDs: []uuid.UUID{db, f.web}, Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed {
+		t.Fatalf("deploy = %s, want failed", d.Status)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.failedFor) != 2 {
+		t.Fatalf("failure told about %v, want both parts", w.failedFor)
 	}
 }
 

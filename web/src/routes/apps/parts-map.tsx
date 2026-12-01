@@ -34,12 +34,24 @@ export const MAP_MIN_WIDTH = 620
 /** More parts than this are a list first (the drawing's M2_MAX_MAP). */
 export const MAP_MAX_PARTS = 10
 
+/** The words with their first letter small, to follow "but": an alert's own names keep their case. */
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
+
 /**
- * What a failing part is doing, said by its own status: only a crashed part
- * "keeps stopping" (#1093: a part with 0 restarts that failed its check or
- * its start was called that too, which sent people looking in the wrong place).
+ * A part as the map shows it: why is the reason it is in trouble, worked out
+ * by the page from its open alerts and deploys (an alert's title, or "Its last
+ * start failed"), so the card says the real reason (#1199).
  */
-export function failNote(status: string): string {
+export type ShownPart = MapPart & { why?: string }
+
+/**
+ * What a failing part is doing: the reason the page found, else said by its
+ * own status. Only a crashed part "keeps stopping" (#1093: a part with 0
+ * restarts that failed its check or its start was called that too, which sent
+ * people looking in the wrong place).
+ */
+export function failNote(status: string, why?: string): string {
+	if (why) return why
 	switch (status) {
 		case 'crashed':
 			return 'Keeps stopping'
@@ -111,7 +123,7 @@ type Wire = { id: string; from: string; to: string; bad: boolean; label: string 
 type Line = { id: string; d: string; bad: boolean; label: string }
 
 /** The parts a map shows in each lane, and the wires between them. */
-function layout(parts: MapPart[]) {
+function layout(parts: ShownPart[]) {
 	const proxies = parts.filter((p) => p.role === 'proxy')
 	const code = parts.filter((p) => !DATA_ROLES.includes(p.role) && p.role !== 'proxy')
 	const data = parts.filter((p) => DATA_ROLES.includes(p.role))
@@ -148,10 +160,10 @@ function layout(parts: MapPart[]) {
 					from: p.id,
 					to: t,
 					bad: partState(p).tone === 'err',
-					label: `${p.name} reaches ${name(t)}${partState(p).tone === 'err' ? ', but ' + failNote(p.status).toLowerCase() : ''}`,
+					label: `${p.name} reaches ${name(t)}${partState(p).tone === 'err' ? `, but ${lowerFirst(failNote(p.status, p.why))}` : ''}`,
 				})
-	const lanes: { key: string; title: string; parts: MapPart[] }[] = [
-		...(pub ? [{ key: 'visitors', title: 'Internet', parts: [] as MapPart[] }] : []),
+	const lanes: { key: string; title: string; parts: ShownPart[] }[] = [
+		...(pub ? [{ key: 'visitors', title: 'Internet', parts: [] as ShownPart[] }] : []),
 		...(proxies.length ? [{ key: 'proxy', title: 'In front of the app', parts: proxies }] : []),
 		...(code.length ? [{ key: 'code', title: 'Runs its code', parts: code }] : []),
 		...(data.length ? [{ key: 'data', title: 'Keeps its data', parts: data }] : []),
@@ -184,7 +196,7 @@ export function PartsMap({
 	appName,
 	appId,
 }: {
-	parts: MapPart[]
+	parts: ShownPart[]
 	selected: string | null
 	onSelect: (id: string) => void
 	/** The app's name, for its tinted tiles in the list. */
@@ -265,7 +277,7 @@ export function PartsMap({
 	}
 	const dim = (id: string) => !!selected && !near.has(id)
 
-	const node = (p: MapPart) => {
+	const node = (p: ShownPart) => {
 		const st = partState(p)
 		return (
 			<button
@@ -323,7 +335,7 @@ export function PartsMap({
 				</span>
 				{p.exception == null && st.tone === 'err' && (
 					<span className="mt-0.5 block truncate text-tag font-medium text-err-ink">
-						{failNote(p.status)}
+						{failNote(p.status, p.why)}
 					</span>
 				)}
 			</button>
@@ -464,7 +476,7 @@ function ListView({
 	appName,
 	narrow,
 }: {
-	parts: MapPart[]
+	parts: ShownPart[]
 	selected: string | null
 	onSelect: (id: string) => void
 	appName?: string
@@ -515,7 +527,7 @@ function ListView({
 													<span className="block text-note text-ink-3">{reachLine(p, parts)}</span>
 													{p.exception == null && st.tone === 'err' && (
 														<span className="block text-note font-medium text-err-ink">
-															{failNote(p.status)}
+															{failNote(p.status, p.why)}
 														</span>
 													)}
 												</span>

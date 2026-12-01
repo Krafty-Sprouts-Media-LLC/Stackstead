@@ -660,14 +660,16 @@ func (f *fixture) serverID(t *testing.T) uuid.UUID {
 // watcher records how deploys end, as the alert rules hear it.
 type watcher struct {
 	mu        sync.Mutex
-	failed    []string // step: reason
+	failed    []string    // step: reason
+	failedFor []uuid.UUID // the part each failure was told about
 	succeeded int
 }
 
-func (w *watcher) DeployFailed(_ context.Context, _, _, _ uuid.UUID, step, reason string) {
+func (w *watcher) DeployFailed(_ context.Context, _, svc, _ uuid.UUID, step, reason string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.failed = append(w.failed, step+": "+reason)
+	w.failedFor = append(w.failedFor, svc)
 }
 
 func (w *watcher) DeploySucceeded(context.Context, uuid.UUID, uuid.UUID) {
