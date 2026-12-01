@@ -108,8 +108,8 @@ function Words({ bold, rest }: { bold: string; rest?: string }) {
 	)
 }
 
-/** Changes waiting for a deploy, in the environment `envId`, with Review and Deploy. On a page that is not the app's, the bar names the app (elsewhere). */
-export function StagedBar({ envId, elsewhere = false }: { envId: string; elsewhere?: boolean }) {
+/** Changes waiting for a deploy, in the environment `envId`, with Review and Deploy. Shown only on that app's pages (#1190). */
+export function StagedBar({ envId }: { envId: string }) {
 	const w = useCurrentWorkspace()
 	const can = atLeast(w.role, 'developer')
 	const qc = useQueryClient()
@@ -158,6 +158,18 @@ export function StagedBar({ envId, elsewhere = false }: { envId: string; elsewhe
 	useEffect(() => {
 		if (newer) endFollow(envId)
 	}, [newer, envId])
+	// A failure the bar kept goes once a later deploy of the same app goes
+	// live: it no longer says how the app is (#1190).
+	const followed = entry?.createdAt ?? ''
+	const later =
+		!!follow?.ended &&
+		!!followed &&
+		(entries.data ?? []).some(
+			(e) => e.state === 'succeeded' && e.id !== follow.deployId && e.createdAt > followed,
+		)
+	useEffect(() => {
+		if (later && follow) endFollow(envId, follow.deployId)
+	}, [later, follow, envId])
 
 	if (!can || !everything || !project || !env) return null
 	const app = project.name
@@ -206,7 +218,7 @@ export function StagedBar({ envId, elsewhere = false }: { envId: string; elsewhe
 						bold={
 							follow.first
 								? `${follow.app ?? app} is live`
-								: `Your ${n} ${follow.n === 1 ? 'is' : 'are'} live`
+								: `Your ${n} in ${app} ${follow.n === 1 ? 'is' : 'are'} live`
 						}
 						rest={took > 0 ? `deployed in ${Math.max(1, Math.round(took / 1000))} s` : undefined}
 					/>
@@ -225,8 +237,8 @@ export function StagedBar({ envId, elsewhere = false }: { envId: string; elsewhe
 						follow.first
 							? `${follow.app ?? app} did not go live`
 							: entry.state === 'partial'
-								? `Part of your ${n} did not go live`
-								: `Your ${n} did not go live`
+								? `Part of your ${n} in ${app} did not go live`
+								: `Your ${n} in ${app} did not go live`
 					}
 					rest={`${failed.length ? `${andList(failed)} failed. ` : ''}Nothing is lost: the changes are in that deploy.`}
 				/>
@@ -336,7 +348,7 @@ export function StagedBar({ envId, elsewhere = false }: { envId: string; elsewhe
 		? `${app} has not been deployed yet`
 		: running
 			? 'A deploy is running'
-			: `${changesWord(n)} waiting${elsewhere ? ` in ${app}, ${env.name}` : ''}`
+			: `${changesWord(n)} waiting`
 	const rest = first
 		? `${env.services.length} part${env.services.length === 1 ? '' : 's'}, set up by Add an app`
 		: running

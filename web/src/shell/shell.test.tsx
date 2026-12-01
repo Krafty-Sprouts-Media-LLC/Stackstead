@@ -331,7 +331,9 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		expect(side).toHaveAttribute('data-open', 'false')
 	})
 
-	it('the changes bar names the app its changes are waiting in, on any page', async () => {
+	// #1190 replaced #951's "on any page": another app's changes, and their
+	// Deploy, never float over a page that is not about that app.
+	it('the changes bar stays off pages that are not its app', async () => {
 		api('owner', {
 			[`GET ${W}/environments/e1/staged`]: {
 				body: {
@@ -351,7 +353,9 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 			},
 		})
 		renderAt('/w1/alerts')
-		expect(await screen.findByText(/in Customer Portal, production/)).toBeInTheDocument()
+		await screen.findByRole('navigation', { name: 'Stackstead' })
+		await new Promise((r) => setTimeout(r, 50))
+		expect(screen.queryByText(/change waiting/)).not.toBeInTheDocument()
 	})
 
 	it('the top bar says where you are, and the bell is a link to Alerts', async () => {
