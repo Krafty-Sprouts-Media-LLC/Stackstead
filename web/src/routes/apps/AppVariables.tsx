@@ -223,12 +223,27 @@ export function keptAsText(name: string, value: string, r?: { expand?: boolean }
  * reference (#1197). Otherwise the order is kept.
  */
 export function namesFirst<T extends { name: string; value: string }>(lines: T[]): T[] {
-	const names = new Set(lines.map((l) => l.name))
-	const refers = (l: T) =>
-		[...l.value.replaceAll('$${', '').matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)/g)].some(
-			(m) => m[1] !== l.name && names.has(m[1]),
-		)
-	return [...lines.filter((l) => !refers(l)), ...lines.filter(refers)]
+	const byName = new Map(lines.map((l) => [l.name, l]))
+	const refs = (l: T) =>
+		[...l.value.replaceAll('$${', '').matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)/g)]
+			.map((m) => m[1])
+			.filter((n) => n !== l.name && byName.has(n))
+	const out: T[] = []
+	const seen = new Set<T>()
+	// Each line after the lines it refers to, however deep; a loop keeps its order.
+	const visit = (l: T, path: Set<T>) => {
+		if (seen.has(l) || path.has(l)) return
+		path.add(l)
+		for (const n of refs(l)) {
+			const d = byName.get(n)
+			if (d) visit(d, path)
+		}
+		path.delete(l)
+		seen.add(l)
+		out.push(l)
+	}
+	for (const l of lines) visit(l, new Set())
+	return out
 }
 
 /** The name of a row, with its notes under it. */

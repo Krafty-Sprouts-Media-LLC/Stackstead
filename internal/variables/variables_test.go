@@ -700,6 +700,8 @@ func TestSet_WorksOutReferencesTheDashboardTypes(t *testing.T) {
 	// part's own value that came out empty would hold its deploy.
 	f.set(t, map[string]any{"name": "DB", "value": "${DATABASE_URL}", "serviceId": f.web})
 	f.set(t, map[string]any{"name": "SELF", "value": "${SELF}", "serviceId": f.web})
+	f.set(t, map[string]any{"name": "W_URL", "value": "${PUBLIC_URL}", "serviceId": f.worker})
+	f.set(t, map[string]any{"name": "W_MAIL", "value": "${MAIL_HOST}", "serviceId": f.worker})
 	f.set(t, map[string]any{"name": "RELEASE", "value": "${STACKSTEAD_VERSION}", "serviceId": f.web})
 	auto["STACKSTEAD_VERSION"] = variables.Automatic{Value: "abc123"}
 	r = f.resolve(t, f.web, variables.Next, auto)
@@ -713,6 +715,16 @@ func TestSet_WorksOutReferencesTheDashboardTypes(t *testing.T) {
 		"DB": "${DATABASE_URL}", "SELF": "${SELF}"} {
 		if r.Env[name] != want {
 			t.Errorf("%s = %q, want it kept as typed, %q", name, r.Env[name], want)
+		}
+	}
+	// The worker has no port, so no address, and no mail service sends for it.
+	w := f.resolve(t, f.worker, variables.Next, auto)
+	if len(w.Unfilled) != 0 {
+		t.Errorf("worker Unfilled = %v, want none", w.Unfilled)
+	}
+	for name, want := range map[string]string{"W_URL": "${PUBLIC_URL}", "W_MAIL": "${MAIL_HOST}"} {
+		if w.Env[name] != want {
+			t.Errorf("%s = %q, want it kept as typed, %q", name, w.Env[name], want)
 		}
 	}
 }

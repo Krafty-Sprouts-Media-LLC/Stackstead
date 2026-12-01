@@ -313,8 +313,8 @@ func worksOut(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, serviceID *
 	if err != nil {
 		return false, err
 	}
-	rows, err := tx.Query(ctx, `select id, name, kind, coalesce(settings->'database'->>'engine', ''), coalesce((settings->>'port')::int, 0)
-		from services where workspace_id = $1 and environment_id = $2 order by name`, wsID, envID)
+	rows, err := tx.Query(ctx, `select id, name, kind, coalesce(settings->'database'->>'engine', ''), coalesce((settings->>'port')::int, 0), coalesce(settings->>'schedule', '') <> ''
+		from services where workspace_id = $1 and environment_id = $2 and restore_of is null order by name`, wsID, envID)
 	if err != nil {
 		return false, err
 	}
@@ -324,7 +324,7 @@ func worksOut(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, serviceID *
 		var id uuid.UUID
 		var x Part
 		var kind string
-		if err := rows.Scan(&id, &x.Name, &kind, &x.Engine, &x.Port); err != nil {
+		if err := rows.Scan(&id, &x.Name, &kind, &x.Engine, &x.Port, &x.Scheduled); err != nil {
 			rows.Close()
 			return false, err
 		}
@@ -362,8 +362,14 @@ func worksOut(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, serviceID *
 			return StacksteadSets(n, parts)
 		case n == "PORT":
 			return self.Port > 0
+		case n == "PUBLIC_URL":
+			return self.Addressed()
 		case isLinkName(n):
 			return linked[n]
+		case mailNames[n]:
+			// Set only when the part sends with the workspace's mail, and
+			// then only its framework's names: never counted for its own value.
+			return false
 		}
 		return StacksteadSets(n, parts)
 	}), nil
@@ -475,6 +481,11 @@ func Fills(value string, secret bool, known func(string) bool) bool {
 var stacksteadNames = map[string]bool{
 	"PUBLIC_URL": true, "PORT": true, "DATABASE_URL": true, "REDIS_URL": true,
 	"STACKSTEAD_APP": true, "STACKSTEAD_PART": true, "STACKSTEAD_ENVIRONMENT": true, "STACKSTEAD_VERSION": true,
+}
+
+// mailNames are the names a mail service fills in for a part that sends
+// with the workspace's mail.
+var mailNames = map[string]bool{
 	"MAIL_MAILER": true, "MAIL_HOST": true, "MAIL_PORT": true, "MAIL_USERNAME": true, "MAIL_PASSWORD": true,
 	"MAIL_ENCRYPTION": true, "MAIL_SCHEME": true, "MAIL_FROM_ADDRESS": true, "MAIL_FROM_NAME": true,
 	"SMTP_HOST": true, "SMTP_PORT": true, "SMTP_USER": true, "SMTP_PASS": true, "SMTP_FROM": true,
@@ -482,11 +493,16 @@ var stacksteadNames = map[string]bool{
 
 // Part is what StacksteadSets needs to know of a part of the environment.
 type Part struct {
-	Name     string
-	Database bool
-	Engine   string // a database's: postgres or redis
-	Port     int
+	Name      string
+	Database  bool
+	Engine    string // a database's: postgres or redis
+	Port      int
+	Scheduled bool // a part that runs on a schedule has no address
 }
+
+// Addressed says whether the part has an address of its own, as
+// domains.Automatic gives one: an app part with a port that is not scheduled.
+func (p Part) Addressed() bool { return !p.Database && p.Port > 0 && !p.Scheduled }
 
 // StacksteadSets reports whether Stackstead fills in a name for a part of an
 // environment whose parts are parts: the names above, an app part's own
@@ -494,11 +510,11 @@ type Part struct {
 // and DATABASE_URL_<NAME> or REDIS_URL_<NAME> of a database of that engine.
 // A name for a part that is not there (a typo) is not one.
 func StacksteadSets(name string, parts []Part) bool {
-	if stacksteadNames[name] {
+	if stacksteadNames[name] || mailNames[name] {
 		return true
 	}
 	if rest, ok := strings.CutPrefix(name, "STACKSTEAD_URL_"); ok {
-		return slices.ContainsFunc(parts, func(p Part) bool { return !p.Database && p.Port > 0 && partSuffix(p.Name) == rest })
+		return slices.ContainsFunc(parts, func(p Part) bool { return p.Addressed() && partSuffix(p.Name) == rest })
 	}
 	for _, engine := range []string{"postgres", "redis"} {
 		if rest, ok := strings.CutPrefix(name, linkBase(engine)+"_"); ok {

@@ -469,7 +469,13 @@ describe('References', () => {
 			{ name: 'SELF', value: '${SELF}' },
 			{ name: 'DB_PASSWORD', value: 'x' },
 		]
-		expect(namesFirst(lines).map((l) => l.name)).toEqual(['LOG', 'SELF', 'DB_PASSWORD', 'DATABASE_URL'])
+		expect(namesFirst(lines).map((l) => l.name)).toEqual(['DB_PASSWORD', 'DATABASE_URL', 'LOG', 'SELF'])
+		const chain = [
+			{ name: 'A', value: '${B}' },
+			{ name: 'B', value: '${C}' },
+			{ name: 'C', value: 'x' },
+		]
+		expect(namesFirst(chain).map((l) => l.name)).toEqual(['C', 'B', 'A'])
 	})
 
 	it('a changed value says it too', async () => {
