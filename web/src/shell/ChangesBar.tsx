@@ -18,13 +18,13 @@ import { atLeast, useWorkspace } from '@/workspace'
 export function ChangesBar({ ws, path }: { ws: string; path: string }) {
 	const w = useWorkspace()
 	const can = !!w && atLeast(w.role, 'developer')
-	const [, , area, id, section] = path.split('/')
-	// The environment the page shows (?env=), so Deploy never takes another copy's changes.
-	// Read as the pages read it: the router's parsed search, as text.
+	const [, , area, id] = path.split('/')
+	// The environment the page shows (?env=), so Deploy never takes another
+	// copy's changes. Read as the pages read it: the router's checked search.
 	const envName = useRouterState({
 		select: (s) => {
 			const v = (s.location.search as Record<string, unknown>).env
-			return v == null ? undefined : String(v)
+			return typeof v === 'string' ? v : undefined
 		},
 	})
 	// A deployment's own page belongs to the app whose parts it deployed.
@@ -53,13 +53,13 @@ export function ChangesBar({ ws, path }: { ws: string; path: string }) {
 		return mine(rows).length > 0
 	})
 	if (waiting.length === 0) return null
-	// The copy the page shows wins: a deployment's own, or the app tab's,
-	// found as the tabs find it (?env=, else the first copy). The overview
-	// with no ?env= shows every copy, so there the first with changes shows.
-	const onTab = area === 'apps' && (!!envName || !!section)
+	// The copy the page shows wins: a deployment's own, or the app page's,
+	// found as its header finds it (?env=, else the first copy).
 	const shownId =
 		deployedIn ??
-		(onTab ? (open.environments.find((e) => e.name === envName) ?? open.environments[0])?.id : undefined)
+		(area === 'apps'
+			? (open.environments.find((e) => e.name === envName) ?? open.environments[0])?.id
+			: undefined)
 	if (shownId && open.environments.length > 1) {
 		const shown = waiting.find(({ env }) => env.id === shownId)
 		return shown ? <StagedBar envId={shown.env.id} /> : null

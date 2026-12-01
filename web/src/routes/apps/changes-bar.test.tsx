@@ -304,8 +304,11 @@ describe('only on its own app', () => {
 			[`GET ${W}/projects`]: { body: { projects: two } },
 			[`GET ${W}/environments/e3/staged`]: { body: { changes: [] } },
 		})
-		// The tab shows staging (first), so production's changes are not offered.
+		// The tab shows staging (first), so production's changes are not offered,
+		// on the overview either: its header shows staging too.
 		await none('/w1/apps/p1/variables')
+		cleanup()
+		await none('/w1/apps/p1')
 		cleanup()
 		// An exact name, as the tabs match it.
 		await none('/w1/apps/p1/variables?env=Production')
