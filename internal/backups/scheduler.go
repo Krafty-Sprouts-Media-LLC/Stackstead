@@ -779,11 +779,6 @@ func (s *Scheduler) prune(ctx context.Context, now time.Time) error {
 		if err != nil {
 			continue
 		}
-		// Late restore points whose forget failed go first, so this prune
-		// frees their space too (#1181 review).
-		if err := s.forgetLate(ctx, d.ws, d.storage); err != nil {
-			s.d.logf("backups: late restore points in storage %s are not removed yet: %v", d.storage, err)
-		}
 		// Marked first, so the next tick does not start it again.
 		if _, err := s.d.Pool.Exec(ctx, `update backup_storages set pruned_at = $2 where id = $1`, d.storage, now); err != nil {
 			return err
@@ -791,6 +786,19 @@ func (s *Scheduler) prune(ctx context.Context, now time.Time) error {
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
+			// Late restore points whose forget failed go first, so this
+			// prune frees their space too (#1181 review). Here, not in the
+			// tick: a slow helper holds only this storage's prune (#1184).
+			// They follow the scheduler's context, so a shutdown does not
+			// wait for them: what is left waits for the next prune, which
+			// is made due again.
+			if err := s.forgetLate(ctx, d.ws, d.storage); err != nil {
+				s.d.logf("backups: late restore points in storage %s are not removed yet: %v", d.storage, err)
+			}
+			if ctx.Err() != nil {
+				_, _ = s.d.Pool.Exec(context.WithoutCancel(ctx), `update backup_storages set pruned_at = null where id = $1`, d.storage)
+				return
+			}
 			res, err := s.d.Jobs.RunJob(context.WithoutCancel(ctx), server, j, nil)
 			if err != nil || !res.OK {
 				msg := "unreachable"
