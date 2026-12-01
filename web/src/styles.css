@@ -286,7 +286,7 @@
 	--breakpoint-side: 1001px;
 	--breakpoint-page: 761px;
 	/* V7's split pages (redesign/v7 .d7 @container 1240px): the chosen item opens beside its list from here. */
-	--container-split: 1240px;
+	--container-beside: 1240px;
 	/* V7's sidebar and app header (redesign/v7 app.css .s7*, .ws, .kbd, .count, .mono-tile, .avatar). */
 	--radius-5: 5px;
 	--radius-pill: 99px;

@@ -41,7 +41,7 @@ import {
 import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
 
-/** From this width (styles.css --container-split) the chosen deploy opens beside the list. */
+/** From this width (styles.css --container-beside) the chosen deploy opens beside the list. */
 const SPLIT = 1240
 
 const WORD_TONE: Record<string, string> = {
