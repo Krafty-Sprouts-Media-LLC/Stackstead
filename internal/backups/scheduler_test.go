@@ -739,3 +739,76 @@ func TestKeepRecordsTheNewSnapshotName(t *testing.T) {
 		t.Fatalf("run after keep = %+v", got)
 	}
 }
+
+// lockOrderRuns inserts two runs of the app in the given state, the one
+// with the larger id stored first, so a scan meets them out of id order.
+func lockOrderRuns(t *testing.T, x *sched, status string, when time.Time) (small, big uuid.UUID) {
+	t.Helper()
+	a, b := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	small, big = a, b
+	if a.String() > b.String() {
+		small, big = b, a
+	}
+	for i, id := range []uuid.UUID{big, small} {
+		if _, err := x.pool.Exec(context.Background(), `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status,
+			trigger, queued_at, started_at) values ($1, $2, $3, $4, $5, $9, $6, 'schedule', $7, $8)`,
+			id, x.ws, x.app, x.st, x.server, status, when, map[bool]any{true: when, false: nil}[status == "running"], []string{"settings", "volumes"}[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return small, big
+}
+
+// #1179: the scheduler's updates of stale and dropped runs lock them in id
+// order, as an app's delete does (keepDeleted), so the two never deadlock.
+// The delete is played by a transaction that holds the smaller run and then
+// takes the larger while the tick waits.
+func TestStaleAndDroppedRunsLockInIDOrder(t *testing.T) {
+	for _, c := range []struct {
+		name, status string
+		when         time.Duration
+	}{{"stale", "queued", -3 * time.Hour}, {"dropped", "running", -20 * time.Minute}} {
+		t.Run(c.name, func(t *testing.T) {
+			x := newSched(t)
+			ctx := context.Background()
+			x.f.mu.Lock()
+			x.f.online[x.server] = false
+			x.f.mu.Unlock()
+			now := at(2, 0)
+			small, big := lockOrderRuns(t, x, c.status, now.Add(c.when))
+			tx, err := x.pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := tx.Exec(ctx, `select 1 from backup_runs where id = $1 for update`, small); err != nil {
+				t.Fatal(err)
+			}
+			x.setNow(now)
+			done := make(chan error, 1)
+			go func() { done <- x.s.Tick(ctx) }()
+			// Wait until the tick waits for the held run.
+			for end := time.Now().Add(10 * time.Second); ; {
+				var waiting bool
+				_ = x.pool.QueryRow(ctx, `select exists (select 1 from pg_stat_activity where wait_event_type = 'Lock' and query like '%backup_runs%')`).Scan(&waiting)
+				if waiting {
+					break
+				}
+				if time.Now().After(end) {
+					t.Fatal("the tick never waited for the held run")
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			if _, err := tx.Exec(ctx, `select 1 from backup_runs where id = $1 for update`, big); err != nil {
+				t.Fatalf("the delete's second lock: %v", err)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatalf("tick: %v", err)
+			}
+			x.s.Wait()
+		})
+	}
+}

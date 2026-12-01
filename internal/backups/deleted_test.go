@@ -738,3 +738,35 @@ func TestLateForgetsGoOneByOne(t *testing.T) {
 		t.Fatalf("%s was forgotten %d times, want once", kept, asked)
 	}
 }
+
+// #1179: an app deleted right after a volumes backup is recorded keeps that
+// restore point's volume names: they are written with the run's end, in
+// one statement, so no moment exists where the run is done without them.
+func TestDeleteRightAfterAVolumesBackupKeepsItsVolumes(t *testing.T) {
+	x := newDeletedWorld(t)
+	var once sync.Once
+	var run uuid.UUID
+	x.s.SetAfterRecorded(func(r backups.Run) {
+		if r.ServiceID != x.notes || r.Part != backups.PartVolumes {
+			return
+		}
+		once.Do(func() {
+			run = r.ID
+			x.deleteShop(t, false)
+		})
+	})
+	if _, err := x.exec(t, owner, "backup.run", map[string]any{"serviceId": x.notes}); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, x.now.Add(time.Minute))
+	if run == uuid.Nil {
+		t.Fatal("no volumes backup of notes was recorded")
+	}
+	var vols []string
+	if err := x.pool.QueryRow(context.Background(), `select volumes from deleted_app_points where id = $1`, run).Scan(&vols); err != nil {
+		t.Fatal(err)
+	}
+	if len(vols) == 0 {
+		t.Fatal("the restore point kept with the deleted app has no volume names")
+	}
+}
