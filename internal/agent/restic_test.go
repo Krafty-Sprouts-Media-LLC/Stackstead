@@ -40,6 +40,7 @@ type fakeRestic struct {
 	answer  func(args []string, stdin []byte) (string, error)
 	started chan string // each command's first word, as it starts
 	gate    chan struct{}
+	stderr  string // what each command says on stderr
 }
 
 func (f *fakeRestic) RunOnce(ctx context.Context, o docker.OneShot, stdin io.Reader, stdout io.Writer) (string, error) {
@@ -75,7 +76,7 @@ func (f *fakeRestic) RunOnce(ctx context.Context, o docker.OneShot, stdin io.Rea
 		out, err = f.answer(o.Cmd, in)
 	}
 	_, _ = io.WriteString(stdout, out)
-	return "", err
+	return f.stderr, err
 }
 
 func (f *fakeRestic) HasImage(context.Context, string) bool { return f.have }
@@ -1042,5 +1043,62 @@ func TestForgetAllRefusesWithoutAPartTag(t *testing.T) {
 		if res.OK || len(h.f.find("snapshots"))+len(h.f.find("forget")) != 0 {
 			t.Fatalf("tags %v: a forget of everything ran: %+v", tags, res)
 		}
+	}
+}
+
+// #1217: a listing of every restore point in the storage, for the control
+// server's reconcile. Only a complete listing is reported: anything restic
+// says on stderr (a snapshot it could not load) fails the job, so a partial
+// listing never marks a restore point gone.
+func TestListReportsEveryRestorePoint(t *testing.T) {
+	h := newHelperWorld(t)
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		if args[0] == "snapshots" {
+			return `[{"id":"` + a + `","short_id":"aaaaaaaa","tags":["service:x","run:r1","keep"]},{"id":"` + b + `"},{"id":"--bad","tags":["run:r2"]}]` + "\n", nil
+		}
+		return "", nil
+	}
+	res := h.job(proto.JobBackupList, proto.BackupJob{})
+	if !res.OK || res.Backup == nil || !res.Backup.Listed || strings.Join(res.Backup.Snapshots, ",") != a+","+b {
+		t.Fatalf("result = %+v", res)
+	}
+	if len(res.Backup.RunOf) != 1 || res.Backup.RunOf[a] != "r1" {
+		t.Fatalf("runs = %v, want %s from run r1 only", res.Backup.RunOf, a)
+	}
+	if got := strings.Join(h.f.find("snapshots")[0].o.Cmd, " "); !strings.Contains(got, "--json") || strings.Contains(got, "--tag") || strings.Contains(got, "--host") {
+		t.Fatalf("snapshots args = %q, want every point, unfiltered", got)
+	}
+}
+
+func TestListFailsOnAnyWarning(t *testing.T) {
+	h := newHelperWorld(t)
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		if args[0] == "snapshots" {
+			return `[{"id":"` + strings.Repeat("a", 64) + `"}]`, nil
+		}
+		return "", nil
+	}
+	h.f.stderr = "Load(<snapshot/bbbbbbbbbb>, 0, 0) failed: connection reset by peer"
+	res := h.job(proto.JobBackupList, proto.BackupJob{})
+	if res.OK || (res.Backup != nil && res.Backup.Listed) {
+		t.Fatalf("a listing with a warning was reported: %+v", res)
+	}
+	h.f.stderr = ""
+	h.f.answer = func(args []string, _ []byte) (string, error) { return "not json", nil }
+	if res := h.job(proto.JobBackupList, proto.BackupJob{}); res.OK {
+		t.Fatalf("an unreadable listing was reported: %+v", res)
+	}
+}
+
+// #1217: restic's real words, from restic 0.19.1, for names it no longer
+// has. A forget by such a name exits 0 and says it on stderr; the helper
+// treats it as done.
+func TestForgetOfAMissingNameIsDone(t *testing.T) {
+	h := newHelperWorld(t)
+	h.f.stderr = `Ignoring "deadbeef": no matching ID found for prefix "deadbeef"`
+	res := h.job(proto.JobBackupForget, proto.BackupJob{ForgetIDs: []string{"deadbeef"}})
+	if !res.OK {
+		t.Fatalf("forget of a missing name = %+v", res)
 	}
 }

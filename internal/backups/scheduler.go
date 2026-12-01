@@ -75,11 +75,16 @@ type Scheduler struct {
 	// afterRecorded, when a test sets it, runs once a succeeded run is
 	// recorded and found still there, before its details are added.
 	afterRecorded func(Run)
+	// recNext is when each storage's restore points are next checked
+	// against it (reconcile.go); empty after a start, so each is checked
+	// once after the control server starts.
+	recMu   sync.Mutex
+	recNext map[uuid.UUID]time.Time
 }
 
 // NewScheduler makes the scheduler; "Back up now" kicks it.
 func NewScheduler(d *Deps) *Scheduler {
-	s := &Scheduler{d: d, kick: make(chan struct{}, 1), runTest: d.RunTest}
+	s := &Scheduler{d: d, kick: make(chan struct{}, 1), runTest: d.RunTest, recNext: map[uuid.UUID]time.Time{}}
 	d.kick = s.Kick
 	return s
 }
@@ -164,6 +169,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		{"removing old undo points", s.forgetUndo},
 		{"removing deleted apps' backups", s.removeDeleted},
 		{"pruning storages", s.prune},
+		{"checking restore points against their storages", s.reconcile},
 		{"looking for late backups", s.late},
 		{"handing off restore tests", s.startRestoreTests},
 		{"removing old test copies", s.d.cleanCopies},
@@ -739,7 +745,7 @@ func (s *Scheduler) forgetLate(ctx context.Context, ws, storage uuid.UUID) error
 				return err // no server can do it now: all wait
 			}
 			res, err := s.d.Jobs.RunJob(ctx, server, j, nil)
-			if err == nil && !res.OK && !strings.Contains(strings.ToLower(res.Message), "no matching id") {
+			if err == nil && !res.OK && !gone(errString(res.Message)) {
 				err = errors.New(res.Message)
 			}
 			if err != nil {

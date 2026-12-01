@@ -13,6 +13,7 @@ const (
 	JobBackupRestore JobKind = "backupRestore" // restore a snapshot into new volumes or a database copy
 	JobVolumeRemove  JobKind = "volumeRemove"  // remove volumes no container uses
 	JobBackupTag     JobKind = "backupTag"     // add or remove tags (keep) on a snapshot
+	JobBackupList    JobKind = "backupList"    // list every snapshot in the repository (the reconcile, #1217)
 )
 
 // BackupJob is what a backup job needs. Fields a kind does not use are empty.
@@ -137,6 +138,14 @@ type BackupResult struct {
 	// after a backup removed, so the control server stops offering them for
 	// restore (#1169). Nil from an older helper.
 	Forgotten []string `json:"forgotten,omitempty"`
+	// Listed says a JobBackupList read the whole repository: Snapshots is
+	// then every restore point's full name in it. A listing restic said
+	// anything about on stderr is never reported (#1217).
+	Listed    bool     `json:"listed,omitempty"`
+	Snapshots []string `json:"snapshots,omitempty"`
+	// RunOf is each listed point's run id, from its run: tag, by full name,
+	// so a point that a tag change renamed is still found by its run.
+	RunOf map[string]string `json:"runOf,omitempty"`
 }
 
 // What a storage test found about the bucket's expiry rules.
