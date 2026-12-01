@@ -68,3 +68,4 @@ happened, where and how without reading every diff:
 Before the first page, a dev seed (through the action registry, so the one
 write path holds) loads data shaped like `redesign/v6/data.js`, so the live
 dashboard has apps, servers and alerts to compare.
+- 2026-12-01: An app's Logs follows V7 (logs7.js): one rail of filters with counts beside a panel of lines that fills the screen; long lines still wrap by default (#1050). (docs/notes/v6-match/52-v7-logs.md)

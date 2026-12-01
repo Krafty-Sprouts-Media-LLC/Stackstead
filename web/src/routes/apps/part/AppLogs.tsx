@@ -1,10 +1,9 @@
-// An app's Logs, second version (redesign/v6/views/logs2.js; #904). One layout for
-// every view: the part is a filter (Every part, or one part, databases too), never
-// a different page. Time: Live (refreshes every few seconds), the last hour, the
-// last 24 hours, the last 7 days, or a range picked from the chart. One stream
-// with Time, Part, Level and Message; Around shows the lines before and after a
-// line of the same part; Link copies the address of one line. Copy and download
-// (.log, .csv) take the lines shown. Output is masked on the control server.
+// An app's Logs, V7 (redesign/v7/views/logs7.js, .l7-* in redesign/v7/app.css; #1039).
+// The content is logs-2's (#904): one stream, the part a filter, lines of a gone
+// copy kept and marked, lines around one, copy, download, ask. V7's layout: one
+// rail of filters with counts (when, parts, level) beside a panel of lines that
+// fills the screen's height and scrolls inside itself; error and warning are a
+// mark on the line. Output is masked on the control server.
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { type FormEvent, Fragment, useCallback, useMemo, useState } from 'react'
@@ -20,13 +19,13 @@ import {
 	searchProjectLogs,
 	stoppedCopiesQuery,
 } from '@/api/observe'
+import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { copy } from '@/components/copy'
-import { EVERY_PART, PartPick, type PickPart } from '@/components/part-pick'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Glyph } from '@/components/glyph'
+import { EVERY_PART } from '@/components/part-pick'
+import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { FailedDeployOutput } from '@/routes/apps/part/Logs'
-import { MatchesChart } from '@/routes/apps/part/Search'
 import { bannerText, withStopped } from '@/routes/apps/part/stopped'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -36,7 +35,7 @@ const TIMES: [value: Time, label: string][] = [
 	['1h', 'The last hour'],
 	['24h', 'The last 24 hours'],
 	['7d', 'The last 7 days'],
-	['range', 'A picked range'],
+	['range', 'Pick a range…'],
 ]
 type Time = 'live' | '1h' | '24h' | '7d' | 'range'
 
@@ -58,26 +57,32 @@ type Row = KeptLine & { part: string; partId: string; copy?: StoppedCopy }
 /** The address of one line: the app's Logs tab opens at that moment (Link). */
 const AT_PARAM = 'at'
 
-const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour12: false })
-/** The day of a line, in words: "Nov 29". Shown once, where the day changes. */
+const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour12: false })
+const hhmm = (iso: string) =>
+	new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+/** The day of a line, in words: "Nov 29". Said only when the lines span more than one day. */
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 
-/** The dot colours of the parts, in the order the parts are listed. */
-const DOTS = ['bg-brand', 'bg-ok', 'bg-warn', 'bg-err', 'bg-ink-3', 'bg-ink-2']
+/** The screen's time zone, as the drawing says it: "UTC−5", "UTC+5.5". */
+export function tzOffset(d = new Date()) {
+	const m = -d.getTimezoneOffset()
+	const h = m / 60
+	return `UTC${m >= 0 ? '+' : '−'}${Number.isInteger(h) ? Math.abs(h) : Math.abs(h).toFixed(1)}`
+}
+
+/** Each part's colour (redesign/v7 L2_HUE): apps in their order, databases by engine. */
+const APP_HUES = ['bg-hue-app-1', 'bg-hue-app-2', 'bg-hue-app-3', 'bg-hue-app-4']
+export function hueOf(s: ServiceSummary, apps: ServiceSummary[]) {
+	if (s.kind !== 'database') return APP_HUES[Math.max(0, apps.indexOf(s)) % APP_HUES.length]
+	const img = (s.image ?? '').toLowerCase()
+	if (img.includes('redis') || img.includes('valkey')) return 'bg-hue-redis'
+	if (img.includes('meili') || img.includes('search') || img.includes('typesense')) return 'bg-hue-search'
+	if (img.includes('minio') || img.includes('garage')) return 'bg-hue-files'
+	return 'bg-hue-postgres'
+}
 
 /** A file name's date: 2026-11-29. */
 const today = () => new Date().toISOString().slice(0, 10)
-
-/** The error and warning totals of the lines shown, for the level chips. */
-function levelCounts(rows: Row[]) {
-	let error = 0
-	let warn = 0
-	for (const r of rows) {
-		if (r.level === 'error') error++
-		else if (r.level === 'warn') warn++
-	}
-	return { error, warn }
-}
 
 /** Sorts the lines oldest first; the stream reads top to bottom. */
 function byTime(a: KeptLine, b: KeptLine) {
@@ -105,6 +110,49 @@ function download(name: string, text: string, type: string) {
 	URL.revokeObjectURL(url)
 }
 
+/** One filter on the rail (redesign/v7 .l7-f): a dot, a name, its errors, its count. */
+function Facet({
+	on,
+	label,
+	n,
+	err,
+	dot,
+	onClick,
+	v7,
+}: {
+	on: boolean
+	label: string
+	n: number
+	err?: number
+	dot?: string
+	onClick: () => void
+	v7: string
+}) {
+	return (
+		<button
+			type="button"
+			aria-pressed={on}
+			aria-label={`${label}, ${n} ${n === 1 ? 'line' : 'lines'}${err ? `, ${err} ${err === 1 ? 'error' : 'errors'}` : ''}`}
+			onClick={onClick}
+			data-v7={on ? `${v7}-on` : v7}
+			className={cn(
+				'flex h-8 items-center gap-2.25 rounded-8 px-2.5 text-left text-ui text-ink-2 transition-tg hover:bg-fill hover:text-ink',
+				'max-logs:h-7.5 max-logs:border max-logs:border-line',
+				on && 'bg-fill font-semibold text-ink',
+			)}
+		>
+			{dot && <i className={cn('size-2 flex-none rounded-half', dot)} aria-hidden="true" />}
+			<span className="min-w-0 flex-1 truncate">{label}</span>
+			{!!err && (
+				<span className="rounded-6 bg-err-soft px-1.5 text-tag leading-4.5 font-semibold text-err-ink">
+					{err}
+				</span>
+			)}
+			<span className="min-w-5.5 text-right text-note font-medium text-ink-3 tabular-nums">{n}</span>
+		</button>
+	)
+}
+
 /** The app's Logs tab. part is the address's part ('all' or a part's name). */
 export function AppLogs({
 	project,
@@ -120,6 +168,7 @@ export function AppLogs({
 }) {
 	const w = useCurrentWorkspace()
 	const navigate = useNavigate()
+	const assistant = useOptionalAssistant()
 	const addr = useRouterState({
 		select: (r) => {
 			const s = r.location.search as Record<string, unknown>
@@ -129,8 +178,12 @@ export function AppLogs({
 		},
 	})
 
-	const services: ServiceSummary[] = useMemo(() => env?.services ?? [], [env?.services])
-	const pick: PickPart[] = services.map((s) => ({ id: s.id, name: s.name, runsCode: s.kind !== 'database' }))
+	// Apps first, then databases, as the drawing lists the parts.
+	const services: ServiceSummary[] = useMemo(() => {
+		const all = env?.services ?? []
+		return [...all.filter((s) => s.kind !== 'database'), ...all.filter((s) => s.kind === 'database')]
+	}, [env?.services])
+	const apps = services.filter((s) => s.kind !== 'database')
 	const byName = useCallback((id: string) => services.find((s) => s.id === id)?.name ?? id, [services])
 	const named =
 		part && part !== EVERY_PART ? services.find((s) => s.name === part || s.id === part) : undefined
@@ -156,7 +209,7 @@ export function AppLogs({
 	const [level, setLevel] = useState<Level>('all')
 	const [limit, setLimit] = useState(500)
 	const [newest, setNewest] = useState(false)
-	// Long lines wrap by default, so an error's end is readable without a sideways scroll; Wrap: off keeps one line each.
+	// Long lines wrap by default (#1050, the owner); the drawing's choice turns it off.
 	const [wrap, setWrap] = useState(true)
 	const [times, setTimes] = useState(true)
 	// Pause and Around belong to the view they were made in: a change of part, time, search or level drops them.
@@ -212,7 +265,7 @@ export function AppLogs({
 		},
 	})
 
-	// The errors of every part stay on screen when one part is picked (the drawing keeps the row).
+	// Every part's counts stay on the rail when one part is picked.
 	const countsQ = useQuery({
 		queryKey: ['app-logs-counts', w.id, project.id, env?.name, time, range?.from, range?.to, query],
 		enabled: !!env && !every,
@@ -231,20 +284,29 @@ export function AppLogs({
 		...stoppedCopiesQuery(w.id, project.id, env?.name ?? 'production'),
 		enabled: !!env,
 	})
-	const all: Row[] = useMemo(() => {
-		const found = page.data?.lines ?? []
-		const kept = page.data
-			? withStopped(
-					found,
-					stoppedQ.data ?? [],
-					{ from: page.data.from, to: page.data.to, text: query, serviceId: every ? undefined : chosen?.id },
-					(l, c) => ({ ...l, part: byName(c.serviceId), partId: c.serviceId }),
-				)
-			: []
-		return kept.sort(byTime)
-	}, [page.data, stoppedQ.data, query, every, chosen?.id, byName])
+	const from0 = page.data?.from
+	const to0 = page.data?.to
+	const kept = useCallback(
+		(found: Row[], serviceId?: string) =>
+			from0 && to0
+				? withStopped(
+						found,
+						stoppedQ.data ?? [],
+						{ from: from0, to: to0, text: query, serviceId },
+						(l, c) => ({
+							...l,
+							part: byName(c.serviceId),
+							partId: c.serviceId,
+						}),
+					)
+				: [],
+		[from0, to0, stoppedQ.data, query, byName],
+	)
+	const all: Row[] = useMemo(
+		() => kept(page.data?.lines ?? [], every ? undefined : chosen?.id).sort(byTime),
+		[page.data, kept, every, chosen?.id],
+	)
 	const source = frozen ?? all
-	const counts = levelCounts(source)
 	const shown = useMemo(() => {
 		const f = source.filter((r) => level === 'all' || r.level === level)
 		const last = f.slice(-limit)
@@ -254,6 +316,30 @@ export function AppLogs({
 	const buckets: LogBucket[] = page.data?.buckets ?? []
 	const counted: LogCountByPart[] = every ? (page.data?.counts ?? []) : (countsQ.data?.counts ?? [])
 	const missing: MissingServer[] = page.data?.missing ?? []
+	// Lines only the control server kept (a stopped copy's) count on the rail too.
+	const keptOnly = useMemo(() => {
+		const found = new Set((page.data?.lines ?? []).map((l) => `${l.at}|${l.text}`))
+		return kept([], undefined).filter((r) => !found.has(`${r.at}|${r.text}`))
+	}, [kept, page.data?.lines])
+	const partCount = (id: string) => {
+		const c = counted.find((x) => x.serviceId === id)
+		const extra = keptOnly.filter((r) => r.partId === id)
+		return {
+			n: (c?.matches ?? 0) + extra.length,
+			err: (c?.errors ?? 0) + extra.filter((r) => r.level === 'error').length,
+		}
+	}
+	const totals = services.reduce(
+		(t, s) => {
+			const c = partCount(s.id)
+			return { n: t.n + c.n, err: t.err + c.err }
+		},
+		{ n: 0, err: 0 },
+	)
+	const levels = {
+		error: source.filter((r) => r.level === 'error').length,
+		warn: source.filter((r) => r.level === 'warn').length,
+	}
 
 	const choose = (v: string) => {
 		const u = new URL(href, 'http://x')
@@ -266,10 +352,6 @@ export function AppLogs({
 		setQuery(text.trim())
 	}
 
-	const errorCounts = Object.fromEntries(
-		counted.filter((c) => c.errors > 0).map((c) => [c.serviceId, c.errors]),
-	)
-	const errorsOf = (id: string) => counted.find((c) => c.serviceId === id)?.errors ?? 0
 	const linkTo = (r: Row) => {
 		const u = new URL(window.location.href)
 		u.searchParams.set(AT_PARAM, r.at)
@@ -283,9 +365,6 @@ export function AppLogs({
 			: around
 				? []
 				: shown
-	const many = counted.length > 5
-	const withErrors = counted.filter((c) => c.errors > 0)
-	const quiet = counted.length - withErrors.length
 
 	// A line's key: its moment, part and cursor or text; identical lines without a cursor get a count.
 	const keys = (() => {
@@ -297,28 +376,48 @@ export function AppLogs({
 			return n ? `${k}#${n}` : k
 		})
 	})()
+	const manyDays = rows.length > 1 && dayOf(rows[0].at) !== dayOf(rows[rows.length - 1].at)
 
 	const partName = (r: Row) => (every ? r.part : (chosen?.name ?? ''))
 	const exportRows = () => (around ? rows : shown)
+	const asText = () =>
+		exportRows()
+			.map((r) => `${r.at} ${partName(r)} ${r.level ?? ''} ${r.text}`)
+			.join('\n')
+	const fresh = frozen ? Math.max(0, all.length - frozen.length) : 0
+	const hueFor = (id: string) => {
+		const s = services.find((x) => x.id === id)
+		return s ? hueOf(s, apps) : 'bg-ink-3'
+	}
+	const firstWithErrors = services.find((s) => partCount(s.id).err > 0)
+
+	const top = Math.max(1, ...buckets.map((b) => b.matches))
+	const chartFrom = buckets[0]?.at ?? page.data?.from
+	// The chart's last bar ends one step after it starts.
+	const step = buckets.length > 1 ? Date.parse(buckets[1].at) - Date.parse(buckets[0].at) : 0
+	const chartTo = buckets.length
+		? new Date(Date.parse(buckets[buckets.length - 1].at) + step).toISOString()
+		: page.data?.to
 
 	return (
-		<div>
-			<div className="mb-3 flex flex-wrap items-center gap-2">
-				<PartPick
-					label="Part"
-					parts={pick}
-					value={every ? EVERY_PART : (chosen?.id ?? '')}
-					onChange={(v) => choose(v)}
-					counts={errorCounts}
-				/>
+		<div
+			data-v7="l7"
+			className="mt-5.5 grid min-h-0 grid-cols-logs align-start gap-x-8 gap-y-0 max-logs:grid-cols-1 max-logs:gap-3.5"
+		>
+			<aside
+				aria-label="Filters"
+				data-v7="l7-rail"
+				className="sticky top-4 grid gap-4.5 max-logs:static max-logs:grid-cols-logs-rail max-logs:align-start max-logs-s:grid-cols-1"
+			>
 				<select
 					aria-label="When"
+					data-v7="l7-when"
 					value={time}
 					onChange={(e) => {
 						setTime(e.target.value as Time)
 						setRange(null)
 					}}
-					className="h-8 rounded-lg border border-line bg-surface px-2 text-ui"
+					className="h-8.5 w-full rounded-9 bg-bg px-2.75 text-ink shadow-edge transition-input outline-none focus:shadow-focus"
 				>
 					{TIMES.map(([v, l]) => (
 						<option key={v} value={v}>
@@ -326,333 +425,435 @@ export function AppLogs({
 						</option>
 					))}
 				</select>
-				<form onSubmit={submit} className="min-w-0 flex-1">
-					<Input
-						value={text}
-						onChange={(e) => setText(e.target.value)}
-						placeholder="Find text, as it is written, then Enter"
-						aria-label="Find text"
-						className="h-8 w-full min-w-44 text-ui"
+				<div data-v7="l7-fs" className="grid gap-px max-logs:flex max-logs:flex-wrap max-logs:gap-1">
+					<p
+						data-v7="l7-cap"
+						className="mx-2.5 mb-1.5 text-tag font-medium tracking-log-cap text-ink-3 max-logs:hidden"
+					>
+						Parts
+					</p>
+					<Facet
+						v7="l7-f"
+						on={every}
+						label="Every part"
+						n={totals.n}
+						err={totals.err}
+						onClick={() => choose(EVERY_PART)}
 					/>
-				</form>
-			</div>
-
-			{unknown && (
-				<p className="mb-2 text-ui text-warn-ink" role="status">
-					This app has no part called {part}, so every part is shown.
-				</p>
-			)}
-
-			<fieldset className="m-0 mb-3 flex flex-wrap gap-1.5 border-0 p-0">
-				<legend className="sr-only">Level</legend>
-				{(
-					[
-						['all', 'All', source.length],
-						['error', 'Errors', counts.error],
-						['warn', 'Warnings', counts.warn],
-					] as [Level, string, number][]
-				).map(([v, label, n]) => (
-					<button
-						key={v}
-						type="button"
-						aria-pressed={level === v}
-						onClick={() => setLevel(v)}
-						className={cn(
-							'inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-note',
-							level === v ? 'bg-ink text-bg' : 'bg-sunken text-ink-2 hover:text-ink',
-						)}
-					>
-						{label} <b className="font-semibold">{n}</b>
-					</button>
-				))}
-			</fieldset>
-
-			{!live && buckets.length > 0 && (
-				<MatchesChart
-					buckets={buckets}
-					rangeTo={range?.to ?? new Date().toISOString()}
-					label="Lines over the chosen time, red where most are errors. Click a bar to see only its minutes."
-					onPick={(from, to) => {
-						setTime('range')
-						setRange({ from, to })
-					}}
-				/>
-			)}
-
-			{counted.length > 0 && (
-				<div className="mb-3 flex flex-wrap gap-x-4 gap-y-1.5 text-note">
-					{services
-						.map((s) => ({ ...s, n: errorsOf(s.id) }))
-						.filter((s) => !many || s.n > 0)
-						.map((s) => {
-							const n = s.n
-							return (
-								<button
-									key={s.id}
-									type="button"
-									onClick={() => choose(s.id)}
-									className="text-ink-2 hover:text-ink"
-								>
-									<span
-										className={cn(
-											'mr-1.5 inline-block size-1.75 rounded-full',
-											s.kind === 'database' ? 'bg-ink-3' : 'bg-brand',
-										)}
-									/>
-									{s.name}:{' '}
-									{n ? (
-										<b className="font-semibold text-err-ink">
-											{n} error{n === 1 ? '' : 's'}
-										</b>
-									) : (
-										'no errors'
-									)}
-								</button>
-							)
-						})}
-					{many && (
-						<span className="text-ink-3">
-							{withErrors.length ? `The other ${quiet}: no errors` : `All ${quiet} parts: no errors`}
-						</span>
-					)}
+					{services.map((s) => {
+						const c = partCount(s.id)
+						return (
+							<Facet
+								key={s.id}
+								v7="l7-f"
+								on={chosen?.id === s.id}
+								label={s.name}
+								n={c.n}
+								err={c.err}
+								dot={hueOf(s, apps)}
+								onClick={() => choose(s.id)}
+							/>
+						)
+					})}
 				</div>
-			)}
-
-			{missing.map((m) => (
-				<p key={m.serverId} className="mb-2 text-ui text-warn-ink" role="status">
-					{m.name || 'A server'} is not connected; its lines are not here
-				</p>
-			))}
-
-			<div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-				<div className="flex flex-wrap items-center gap-2">
-					<select
-						aria-label="How many lines"
-						value={limit}
-						onChange={(e) => setLimit(Number(e.target.value))}
-						className="h-7.5 rounded-lg border border-line bg-surface px-2 text-note"
-					>
-						{LINE_CHOICES.map((n) => (
-							<option key={n} value={n}>
-								{n.toLocaleString()} lines
-							</option>
-						))}
-					</select>
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						aria-pressed={newest}
-						onClick={() => setNewest((v) => !v)}
-					>
-						{newest ? 'Newest first' : 'Oldest first'}
-					</Button>
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						aria-pressed={wrap}
-						onClick={() => setWrap((v) => !v)}
-					>
-						{wrap ? 'Wrap: on' : 'Wrap: off'}
-					</Button>
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						aria-pressed={times}
-						onClick={() => setTimes((v) => !v)}
-					>
-						{times ? 'Times: on' : 'Times: off'}
-					</Button>
+				<div
+					data-v7="l7-fs2"
+					className="grid gap-px max-logs:col-start-2 max-logs:flex max-logs:flex-wrap max-logs:gap-1 max-logs-s:col-auto"
+				>
+					<p className="mx-2.5 mb-1.5 text-tag font-medium tracking-log-cap text-ink-3 max-logs:hidden">
+						Level
+					</p>
+					<Facet
+						v7="l7-level"
+						on={level === 'all'}
+						label="Every line"
+						n={source.length}
+						onClick={() => setLevel('all')}
+					/>
+					<Facet
+						v7="l7-level"
+						on={level === 'error'}
+						label="Errors"
+						n={levels.error}
+						dot="bg-err"
+						onClick={() => setLevel('error')}
+					/>
+					<Facet
+						v7="l7-level"
+						on={level === 'warn'}
+						label="Warnings"
+						n={levels.warn}
+						dot="bg-warn"
+						onClick={() => setLevel('warn')}
+					/>
 				</div>
-				<div className="flex flex-wrap items-center gap-2">
-					{live && (
-						<Button
-							type="button"
-							variant="ghost"
+				<p data-v7="l7-note" className="mx-2.5 text-log-note leading-log-note text-ink-3 max-logs:hidden">
+					Times in your time zone ({tzOffset()}). Secrets are replaced with •••• before lines leave the
+					server. Lines of a copy that stopped stay 7 days.
+				</p>
+			</aside>
+
+			<section
+				aria-label="Lines"
+				data-v7="l7-panel"
+				className="flex h-logs min-h-130 min-w-0 flex-col overflow-hidden rounded-16 shadow-line"
+			>
+				<div
+					data-v7="l7-top"
+					className="flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-2.5"
+				>
+					<form onSubmit={submit} data-v7="l7-q" className="relative min-w-0 flex-1 basis-65">
+						<Glyph
+							name="search"
 							size="sm"
+							className="pointer-events-none absolute top-1/2 left-2.75 -translate-y-1/2 text-ink-3"
+						/>
+						<input
+							value={text}
+							onChange={(e) => setText(e.target.value)}
+							placeholder="Find text, as it is written, then Enter"
+							aria-label="Find text"
+							data-v7="l7-q-input"
+							className="h-8.5 w-full rounded-9 bg-fill pr-2.75 pl-8.5 text-ink shadow-edge transition-input outline-none placeholder:text-ink-3 focus:shadow-focus"
+						/>
+					</form>
+					{live && (
+						<button
+							type="button"
+							data-v7="btn-pause"
+							className={buttonVariants({ variant: 'ghost', size: 'sm' })}
 							onClick={() => setFrozen(frozen ? null : { key: viewKey, rows: all })}
 						>
-							{frozen
-								? `Follow${all.length > frozen.length ? ` · ${all.length - frozen.length} new` : ''}`
-								: 'Pause'}
-						</Button>
+							<Glyph name={frozen ? 'play' : 'pause'} size="sm" />
+							{frozen ? 'Follow' : 'Pause'}
+							{frozen && fresh > 0 && (
+								<span className="inline-flex h-5 items-center rounded-6 bg-brand-soft px-1.75 text-tag font-medium text-brand">
+									{fresh} new
+								</span>
+							)}
+						</button>
 					)}
-					<Button
+					{assistant && (
+						<button
+							type="button"
+							data-v7="btn-ask"
+							className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-brand')}
+							onClick={() =>
+								assistant.shortcut(
+									{
+										label: `${chosen?.name ?? project.name} logs`,
+										context: {
+											kind: 'explain',
+											serviceId: (chosen ?? firstWithErrors)?.id,
+											from: page.data?.from,
+											to: page.data?.to,
+										},
+									},
+									'What do these lines say is wrong?',
+								)
+							}
+						>
+							<Glyph name="sparkle" size="sm" />
+							Ask about these
+						</button>
+					)}
+					<span data-v7="l7-div" className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
+					<button
 						type="button"
-						variant="ghost"
-						size="sm"
+						data-v7="btn-copy"
+						data-tip="Copy the lines shown"
+						aria-label="Copy"
+						className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+						onClick={() => copy(asText())}
+					>
+						<Glyph name="copy" size="sm" />
+					</button>
+					<button
+						type="button"
+						data-v7="btn-log"
+						className={buttonVariants({ variant: 'ghost', size: 'sm' })}
 						onClick={() =>
-							copy(
-								exportRows()
-									.map((r) => `${r.at} ${partName(r)} ${r.level ?? ''} ${r.text}`)
-									.join('\n'),
-							)
+							download(`${project.slug ?? project.id}-logs-${today()}.log`, asText(), 'text/plain')
 						}
 					>
-						Copy
-					</Button>
-					<Button
+						<Glyph name="download" size="sm" />
+						.log
+					</button>
+					<button
 						type="button"
-						variant="ghost"
-						size="sm"
+						data-v7="btn-csv"
+						className={buttonVariants({ variant: 'ghost', size: 'sm' })}
 						onClick={() =>
 							download(
-								`${project.slug}-logs-${today()}.log`,
-								exportRows()
-									.map((r) => `${r.at} ${partName(r)} ${r.level ?? ''} ${r.text}`)
-									.join('\n'),
-								'text/plain',
-							)
-						}
-					>
-						Download .log
-					</Button>
-					<Button
-						type="button"
-						variant="ghost"
-						size="sm"
-						onClick={() =>
-							download(
-								`${project.slug}-logs-${today()}.csv`,
+								`${project.slug ?? project.id}-logs-${today()}.csv`,
 								toCsv(exportRows().map((r) => ({ ...r, part: partName(r) }))),
 								'text/csv',
 							)
 						}
 					>
-						Download .csv
-					</Button>
+						<Glyph name="download" size="sm" />
+						.csv
+					</button>
 				</div>
-			</div>
 
-			{!every && chosen && <FailedDeployOutput s={chosen} />}
-
-			<div className={'overflow-hidden rounded-xl bg-term text-term-ink'}>
-				{around && (
-					<div className="flex items-center justify-between gap-3 bg-term-ink/10 px-3 py-2 font-sans text-note">
-						<span>
-							Lines around {clock(around.at)} in {around.part}
-						</span>
-						<button type="button" className="text-term-part hover:underline" onClick={() => setAround(null)}>
-							Back to all lines
-						</button>
-					</div>
+				{!live && buckets.length > 0 && (
+					<>
+						<div data-v7="l7-chart" className="flex h-11 items-end gap-0.75 px-3.5 pt-3">
+							{buckets.map((b, i) => {
+								const end = i + 1 < buckets.length ? buckets[i + 1].at : (chartTo ?? b.at)
+								return (
+									<button
+										key={b.at}
+										type="button"
+										data-v7="l7-bar"
+										data-tip={`${b.matches} lines${b.errors ? `, ${b.errors} errors` : ''}`}
+										aria-label={`${b.matches} lines`}
+										className="relative h-bar flex-1 overflow-hidden rounded-t-3 rounded-b-1 bg-fill-2 transition-bg hover:bg-line-strong"
+										style={
+											{
+												'--h': `${Math.round((b.matches / top) * 100)}%`,
+												'--e': `${b.matches ? Math.round((b.errors / b.matches) * 100) : 0}%`,
+											} as React.CSSProperties
+										}
+										onClick={() => {
+											setTime('range')
+											setRange({ from: b.at, to: end })
+										}}
+									>
+										<span className="absolute inset-x-0 bottom-0 h-bar-err bg-err opacity-80" />
+									</button>
+								)
+							})}
+						</div>
+						<div
+							data-v7="l7-axis"
+							className="flex justify-between border-b border-line px-3.5 pt-1 pb-2.5 text-mini text-ink-3"
+						>
+							{chartFrom && chartTo && (
+								<>
+									<span>{hhmm(chartFrom)}</span>
+									<span>
+										{hhmm(new Date((Date.parse(chartFrom) + Date.parse(chartTo)) / 2).toISOString())}
+									</span>
+									<span>{hhmm(chartTo)}</span>
+								</>
+							)}
+						</div>
+					</>
 				)}
+
 				<div
-					className="scroll-thin h-130 overflow-y-auto py-2 font-mono text-note leading-5"
 					role="log"
 					aria-label="Lines"
+					data-v7="l7-box"
+					className="scroll-thin min-h-0 flex-1 overflow-auto bg-term py-1.5 font-mono text-log text-term-ink"
 				>
-					{page.isError && (
-						<p className="px-3 py-6 font-sans text-ui">The lines could not be read. Try again in a moment.</p>
+					{unknown && (
+						<p className="px-4 py-2 font-sans text-note text-log-sep-ink" role="status">
+							This app has no part called {part}, so every part is shown.
+						</p>
+					)}
+					{missing.map((m) => (
+						<p key={m.serverId} className="px-4 py-2 font-sans text-note text-log-warn-tag-ink" role="status">
+							{m.name || 'A server'} is not connected; its lines are not here
+						</p>
+					))}
+					{!every && chosen && <FailedDeployOutput s={chosen} />}
+					{around && (
+						<div
+							data-v7="l7-ctx"
+							className="sticky -top-1.5 z-1 flex justify-between gap-2.5 bg-log-ctx px-4 py-2 font-sans text-note leading-log-ctx"
+						>
+							<span>
+								Lines around {clock(around.at)} in {around.part}
+							</span>
+							<button type="button" className="text-log-link hover:underline" onClick={() => setAround(null)}>
+								Back to all lines
+							</button>
+						</div>
+					)}
+					{page.isError && !neverRan && (
+						<p className="p-4 font-sans text-log-none">The lines could not be read. Try again in a moment.</p>
 					)}
 					{around && aroundQ.isError && (
-						<p className="px-3 py-6 font-sans text-ui">The lines around it could not be read. Try again.</p>
+						<p className="p-4 font-sans text-log-none">The lines around it could not be read. Try again.</p>
 					)}
 					{around && aroundQ.isPending && (
-						<p className="px-3 py-6 font-sans text-ui opacity-60">Reading the lines around it…</p>
+						<p className="p-4 font-sans text-log-none">Reading the lines around it…</p>
 					)}
-					{rows.length === 0 && !(around && (aroundQ.isError || aroundQ.isPending)) && (
-						<p className="py-10 text-center font-sans text-ui opacity-60">
-							{neverRan
-								? `${chosen?.name ?? 'This part'} has not been deployed yet, so it has written nothing.`
-								: page.isError
-									? 'The lines could not be read. Try again in a moment.'
+					{rows.length === 0 &&
+						(!page.isError || neverRan) &&
+						!(around && (aroundQ.isError || aroundQ.isPending)) && (
+							<p data-v7="l7-none" className="p-4 font-sans text-log-none">
+								{neverRan
+									? `${chosen?.name ?? 'This part'} has not been deployed yet, so it has written nothing.`
 									: page.isPending
 										? 'Reading the lines…'
 										: live
 											? 'No output yet. New lines appear here as they are written.'
 											: 'No lines match.'}
-						</p>
-					)}
+							</p>
+						)}
 					{rows.map((r, i) => {
 						const isHit = around?.cursor !== undefined && r.cursor === around.cursor
-						// The day is said once, above the first line of each day.
-						const newDay = times && (i === 0 || dayOf(rows[i - 1].at) !== dayOf(r.at))
-						const dot =
-							DOTS[
-								Math.max(
-									0,
-									services.findIndex((x) => x.id === r.partId),
-								) % DOTS.length
-							]
+						const newDay = manyDays && times && (i === 0 || dayOf(rows[i - 1].at) !== dayOf(r.at))
 						return (
 							<Fragment key={keys[i]}>
-								{newDay && <div className="px-3 py-0.75 font-sans text-tag opacity-55">{dayOf(r.at)}</div>}
+								{newDay && (
+									<div className="px-4 pt-2 pb-0.5 font-sans text-tag text-log-time">{dayOf(r.at)}</div>
+								)}
 								{r.copy && rows[i - 1]?.copy !== r.copy && (
-									<div className="my-1 border-y border-term-ink/10 bg-term-err-soft px-3 py-1.5 font-sans text-note text-term-err">
+									<div
+										data-v7="l7-sep"
+										className="mt-2 mb-1 flex items-center gap-2 bg-log-sep px-4 py-1.5 font-sans text-log-note leading-log-ctx font-medium text-log-sep-ink"
+									>
+										<Glyph name="clock" className="size-3.25" />
 										{bannerText(r.copy, r.part || r.copy.part)}
 									</div>
 								)}
 								<div
+									data-v7={r.copy ? 'l7-line-old' : r.level === 'error' ? 'l7-line-err' : 'l7-line'}
 									className={cn(
-										'group flex flex-wrap gap-x-2.5 px-3 py-0.75',
-										wrap ? 'whitespace-pre-wrap' : 'whitespace-pre',
-										isHit && 'bg-term-ink/15',
-										r.copy && 'border-l-2 border-err/55',
-										r.level === 'error' && 'border-l-2 border-err',
-										r.level === 'warn' && 'border-l-2 border-warn',
+										'group grid items-baseline gap-3 px-4 py-0.5 hover:bg-log-hover',
+										times ? 'grid-cols-log-line' : 'grid-cols-log-line-bare',
+										r.level === 'error' && 'bg-log-err',
+										r.copy && 'shadow-log-old',
+										isHit && 'bg-log-hit',
 									)}
 								>
-									{times && <span className="shrink-0 opacity-55">{clock(r.at)}</span>}
-									{every && (
-										<span className="inline-flex w-24 shrink-0 items-center gap-1.5 truncate text-term-part md:w-28">
-											<span className={cn('size-1.75 shrink-0 rounded-full', dot)} aria-hidden="true" />
-											<span className="truncate">{r.part}</span>
-										</span>
-									)}
-									{r.level && (
-										<span
-											className={cn(
-												'hidden shrink-0 text-tag md:inline',
-												r.level === 'error' ? 'text-err' : 'text-warn',
-											)}
-										>
-											{r.level}
+									{times && (
+										<span data-v7="l7-t" className="text-log-time tabular-nums">
+											{clock(r.at)}
 										</span>
 									)}
 									<span
+										data-v7="l7-p"
+										className="flex min-w-0 items-center gap-1.75 truncate font-sans text-log-part"
+									>
+										<i
+											className={cn('size-1.75 flex-none rounded-half', hueFor(r.partId))}
+											aria-hidden="true"
+										/>
+										{partName(r)}
+									</span>
+									<span
+										data-v7="l7-m"
 										className={cn(
-											'order-2 min-w-0 basis-full break-words md:order-none md:flex-1 md:basis-auto',
-											r.stream === 'stderr' && 'text-warn',
+											'min-w-0 max-logs-s:col-span-full',
+											wrap
+												? 'wrap-anywhere whitespace-pre-wrap'
+												: 'truncate whitespace-pre max-logs-s:wrap-anywhere max-logs-s:whitespace-pre-wrap',
+											r.level === 'error' && 'text-log-err-text',
 										)}
 									>
+										{r.level && (
+											<b
+												data-v7="l7-lv"
+												className={cn(
+													'mr-2 inline-block rounded-night px-1.25 align-log-tag font-sans text-log-tag font-semibold tracking-log-tag uppercase',
+													r.level === 'error'
+														? 'bg-log-err-tag text-log-err-tag-ink'
+														: 'bg-log-warn-tag text-log-warn-tag-ink',
+												)}
+											>
+												{r.level === 'error' ? 'Error' : 'Warn'}
+											</b>
+										)}
 										{r.text}
 									</span>
-									{r.cursor && (
-										<span className="flex shrink-0 gap-2 order-1 ml-auto font-sans text-tag group-focus-within:opacity-100 group-hover:opacity-100 md:order-none md:ml-0 md:opacity-0">
-											<button
-												type="button"
-												onClick={() =>
-													setAround({
-														key: viewKey,
-														cursor: r.cursor ?? '',
-														part: r.part,
-														partId: r.partId,
-														at: r.at,
-													})
-												}
-												className="hover:underline"
-											>
-												Around
-											</button>
-											<button type="button" onClick={() => linkTo(r)} className="hover:underline">
-												Link
-											</button>
-										</span>
-									)}
+									<span
+										data-v7="l7-a"
+										className="flex gap-1 opacity-0 transition-acts group-focus-within:opacity-100 group-hover:opacity-100 max-logs-s:col-start-3 max-logs-s:row-start-1 max-logs-s:opacity-100"
+									>
+										{r.cursor && (
+											<>
+												<button
+													type="button"
+													data-tip="The lines just before and after, from the same part"
+													className="rounded-6 bg-log-act px-2 py-1 font-sans text-mini leading-none font-medium text-log-act-ink hover:bg-log-act-hover"
+													onClick={() =>
+														setAround({
+															key: viewKey,
+															cursor: r.cursor ?? '',
+															part: r.part,
+															partId: r.partId,
+															at: r.at,
+														})
+													}
+												>
+													Around
+												</button>
+												<button
+													type="button"
+													data-tip="Copy a link to this line"
+													className="rounded-6 bg-log-act px-2 py-1 font-sans text-mini leading-none font-medium text-log-act-ink hover:bg-log-act-hover"
+													onClick={() => linkTo(r)}
+												>
+													Link
+												</button>
+											</>
+										)}
+									</span>
 								</div>
 							</Fragment>
 						)
 					})}
 				</div>
-			</div>
-			<p className="mt-2 text-note text-ink-3">
-				Times are in your time zone. Secret values are replaced with •••• before they leave the control
-				server. Output is kept 14 days. The last lines of a copy that stopped or was replaced are kept 7 days
-				by the control server, under a red edge.
-			</p>
+
+				<div
+					data-v7="l7-foot"
+					className="flex flex-wrap items-center gap-2.5 border-t border-line px-3 py-2 text-note text-ink-3"
+				>
+					<span className="tabular-nums">
+						{rows.length} {rows.length === 1 ? 'line' : 'lines'}
+					</span>
+					<select
+						aria-label="How many lines"
+						value={limit}
+						onChange={(e) => setLimit(Number(e.target.value))}
+						className="h-7 w-auto rounded-9 bg-bg px-2.75 text-note text-ink shadow-edge outline-none focus:shadow-focus"
+					>
+						{LINE_CHOICES.map((n) => (
+							<option key={n} value={n}>
+								At most {n}
+							</option>
+						))}
+					</select>
+					<span className="flex-1" />
+					<button
+						type="button"
+						data-v7="l7-tg"
+						className="h-7 rounded-7 px-2.5 text-note text-ink-2 hover:bg-fill hover:text-ink"
+						onClick={() => setNewest((v) => !v)}
+					>
+						{newest ? 'Newest first' : 'Oldest first'}
+					</button>
+					<button
+						type="button"
+						aria-pressed={wrap}
+						data-v7={wrap ? 'l7-tg-on' : 'l7-tg'}
+						className={cn(
+							'h-7 rounded-7 px-2.5 text-note text-ink-2 hover:bg-fill hover:text-ink',
+							wrap && 'bg-fill font-medium text-ink',
+						)}
+						onClick={() => setWrap((v) => !v)}
+					>
+						Wrap long lines
+					</button>
+					<button
+						type="button"
+						aria-pressed={times}
+						data-v7={times ? 'l7-tg-on' : 'l7-tg'}
+						className={cn(
+							'h-7 rounded-7 px-2.5 text-note text-ink-2 hover:bg-fill hover:text-ink',
+							times && 'bg-fill font-medium text-ink',
+						)}
+						onClick={() => setTimes((v) => !v)}
+					>
+						Times
+					</button>
+				</div>
+			</section>
 		</div>
 	)
 }
