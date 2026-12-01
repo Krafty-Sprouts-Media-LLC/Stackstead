@@ -794,3 +794,39 @@ func TestHeldLateForgetDoesNotHoldTheTick(t *testing.T) {
 		t.Fatalf("%d late restore points left after the held forget ended", left)
 	}
 }
+
+// #1208 review: a shutdown does not wait for held late forgets; the prune
+// they come before is made due again for the next start.
+func TestShutdownDoesNotWaitForLateForgets(t *testing.T) {
+	x := newSched(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, err := x.pool.Exec(ctx, `insert into late_forgets (storage_id, workspace_id, snapshot_id) values ($1, $2, $3)`, x.st, x.ws, strings.Repeat("cd", 16)); err != nil {
+		t.Fatal(err)
+	}
+	h := &heldForgets{fleet: x.f, held: make(chan struct{}, 4), release: make(chan struct{})}
+	defer close(h.release)
+	x.d.Jobs = h
+	x.setNow(at(2, 0))
+	if err := x.s.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-h.held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the late restore point was never forgotten")
+	}
+	cancel()
+	waited := make(chan struct{})
+	go func() { x.s.Wait(); close(waited) }()
+	select {
+	case <-waited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the shutdown waited for a held late forget")
+	}
+	var pruned *time.Time
+	_ = x.pool.QueryRow(context.Background(), `select pruned_at from backup_storages where id = $1`, x.st).Scan(&pruned)
+	if pruned != nil {
+		t.Fatalf("pruned at %v, want the prune due again", pruned)
+	}
+}
