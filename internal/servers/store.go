@@ -59,6 +59,8 @@ type Server struct {
 	TerminalsOn        bool
 	TerminalsChangedBy string
 	TerminalsChangedAt *time.Time
+	// PublicIP is the server's public address, or nil when it has none yet.
+	PublicIP *string
 }
 
 // Store reads and writes servers.
@@ -72,14 +74,14 @@ func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 const cols = `id, workspace_id, name, coalesce(hostname, ''), coalesce(os, ''), coalesce(os_version, ''), coalesce(arch, ''),
 	coalesce(agent_version, ''), coalesce(cpu_count, 0), coalesce(mem_total_bytes, 0), coalesce(disk_total_bytes, 0),
 	last_seen_at, created_at, removed_at, coalesce(cert_serial, ''), coalesce(docker_version, ''), coalesce(caddy_version, ''), build_limits, build_cache_bytes, firewall, reach,
-	terminals_on, coalesce((select u.email from users u where u.id = servers.terminals_changed_by), ''), terminals_changed_at`
+	terminals_on, coalesce((select u.email from users u where u.id = servers.terminals_changed_by), ''), terminals_changed_at, public_ip::text`
 
 func scan(r pgx.Row) (Server, error) {
 	var s Server
 	var limits, firewall, reach []byte
 	err := r.Scan(&s.ID, &s.WorkspaceID, &s.Name, &s.Hostname, &s.OS, &s.OSVersion, &s.Arch, &s.AgentVersion,
 		&s.CPUCount, &s.MemTotalBytes, &s.DiskTotalBytes, &s.LastSeenAt, &s.CreatedAt, &s.RemovedAt, &s.CertSerial, &s.DockerVersion, &s.CaddyVersion, &limits, &s.BuildCacheBytes, &firewall, &reach,
-		&s.TerminalsOn, &s.TerminalsChangedBy, &s.TerminalsChangedAt)
+		&s.TerminalsOn, &s.TerminalsChangedBy, &s.TerminalsChangedAt, &s.PublicIP)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Server{}, ErrNotFound
 	}

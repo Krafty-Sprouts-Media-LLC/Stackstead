@@ -235,7 +235,7 @@ function chipsFor(subject: Subject | null): string[] {
 	return ['What needs me today?', 'Which server should my next app go on?', 'What is the Stackstead way?']
 }
 
-/** The approve-or-decline list. Its buttons wait for the feature that answers them, so they show greyed. */
+/** What is waiting for an OK. Approve and Decline are not built, so they are not drawn. */
 function WaitingList({ items }: { items: Suggestion[] }) {
 	return (
 		<div className="grid gap-3">
@@ -245,30 +245,12 @@ function WaitingList({ items }: { items: Suggestion[] }) {
 			{items.length === 0 ? (
 				<Card>
 					<p className="text-ink-3">Nothing is waiting for you.</p>
-					<div className="flex items-center gap-2">
-						<Button size="sm" disabled title="Coming soon">
-							Approve
-						</Button>
-						<Button size="sm" variant="ghost" disabled title="Coming soon">
-							Decline
-						</Button>
-						<span className="ml-auto text-tag text-ink-3">Coming soon</span>
-					</div>
 				</Card>
 			) : (
 				items.map((s) => (
 					<Card key={s.id}>
 						<b className="font-semibold">{s.title}</b>
 						<p className="text-ink-2">{s.why}</p>
-						<div className="flex items-center gap-2">
-							<Button size="sm" disabled title="Coming soon">
-								Approve
-							</Button>
-							<Button size="sm" variant="ghost" disabled title="Coming soon">
-								Decline
-							</Button>
-							<span className="ml-auto text-tag text-ink-3">Coming soon</span>
-						</div>
 					</Card>
 				))
 			)}
