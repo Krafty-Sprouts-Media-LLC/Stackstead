@@ -746,13 +746,15 @@ func TestDeleteRightAfterAVolumesBackupKeepsItsVolumes(t *testing.T) {
 	x := newDeletedWorld(t)
 	var once sync.Once
 	var run uuid.UUID
+	var delErr error
 	x.s.SetAfterRecorded(func(r backups.Run) {
 		if r.ServiceID != x.notes || r.Part != backups.PartVolumes {
 			return
 		}
 		once.Do(func() {
 			run = r.ID
-			x.deleteShop(t, false)
+			// Not deleteShop: t.Fatal may not run off the test's goroutine.
+			_, delErr = x.exec(t, owner, "project.delete", map[string]any{"projectId": x.project, "withParts": true, "deleteBackups": false})
 		})
 	})
 	if _, err := x.exec(t, owner, "backup.run", map[string]any{"serviceId": x.notes}); err != nil {
@@ -761,6 +763,9 @@ func TestDeleteRightAfterAVolumesBackupKeepsItsVolumes(t *testing.T) {
 	x.tick(t, x.now.Add(time.Minute))
 	if run == uuid.Nil {
 		t.Fatal("no volumes backup of notes was recorded")
+	}
+	if delErr != nil {
+		t.Fatalf("deleting Shop: %v", delErr)
 	}
 	var vols []string
 	if err := x.pool.QueryRow(context.Background(), `select volumes from deleted_app_points where id = $1`, run).Scan(&vols); err != nil {

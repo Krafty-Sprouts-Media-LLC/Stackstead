@@ -790,7 +790,7 @@ func TestStaleAndDroppedRunsLockInIDOrder(t *testing.T) {
 			// Wait until the tick waits for the held run.
 			for end := time.Now().Add(10 * time.Second); ; {
 				var waiting bool
-				_ = x.pool.QueryRow(ctx, `select exists (select 1 from pg_stat_activity where wait_event_type = 'Lock' and query like '%backup_runs%')`).Scan(&waiting)
+				_ = x.pool.QueryRow(ctx, `select exists (select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query like '%backup_runs%')`).Scan(&waiting)
 				if waiting {
 					break
 				}
