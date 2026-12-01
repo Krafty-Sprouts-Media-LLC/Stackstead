@@ -14,12 +14,12 @@ import {
 import { PlatformAssistant } from '@/routes/settings/AssistantSettings'
 import { ControlSettings } from '@/routes/settings/ControlSettings'
 import { ControlUpdates } from '@/routes/settings/ControlUpdates'
-import { type Line, SettingLine, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
+import { type Line, SettingLine, type SettingsSection } from '@/routes/settings/engine'
 import { PeopleSettings } from '@/routes/settings/PeopleSettings'
 import { PlatformBackup } from '@/routes/settings/PlatformBackup'
 import { PlatformMcp } from '@/routes/settings/PlatformMcp'
+import { SettingsPane7 } from '@/routes/settings/settings-pane7'
 import { WorkspacesSettings } from '@/routes/settings/WorkspacesSettings'
-import { useCurrentWorkspace } from '@/workspace'
 
 /** The control server's sections, as their addresses name them. */
 export const CONTROL_SECTIONS = [
@@ -131,7 +131,6 @@ function OwnBackup() {
 
 /** The control server's Settings tab, at one section. */
 export function ControlSettingsPane({ section }: { section: ControlSection }) {
-	const w = useCurrentWorkspace()
 	const sections: SettingsSection[] = [
 		{ id: 'updates', name: 'Updates', icon: RefreshCwIcon, custom: <ControlUpdates />, bare: true },
 		{
@@ -142,7 +141,14 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 			bare: true,
 		},
 		{ id: 'kept', name: 'What is kept', icon: BoxIcon, lines: KEPT },
-		{ id: 'backup', name: 'Its own backup', icon: ShieldCheckIcon, custom: <OwnBackup />, bare: true },
+		{
+			id: 'backup',
+			name: 'Its own backup',
+			icon: ShieldCheckIcon,
+			custom: <OwnBackup />,
+			bare: true,
+			alias: ["Stackstead's own backup"],
+		},
 		{
 			id: 'people',
 			name: 'People on this installation',
@@ -170,11 +176,5 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 			bare: true,
 		},
 	]
-	return (
-		<SettingsPane
-			sections={sections}
-			current={section}
-			hrefFor={(id) => `/${w.id}/control/settings?sec=${id}`}
-		/>
-	)
+	return <SettingsPane7 sections={sections} current={section} thing="the control server" />
 }

@@ -189,12 +189,12 @@ describe('Settings in the redesign', () => {
 		renderAt('/w1/control/settings?sec=people')
 		expect(await screen.findByRole('heading', { level: 1, name: /^The control server/ })).toBeInTheDocument()
 		expect(await screen.findByRole('heading', { name: /People on this installation/ })).toBeInTheDocument()
-		const sections = screen.getByRole('navigation', { name: 'Sections' })
-		expect(within(sections).getByRole('link', { name: 'People on this installation' })).toHaveAttribute(
+		const sections = screen.getByRole('navigation', { name: 'Groups' })
+		expect(within(sections).getByRole('button', { name: 'People on this installation' })).toHaveAttribute(
 			'aria-current',
-			'page',
+			'true',
 		)
-		expect(within(sections).getByRole('link', { name: 'Workspaces' })).toBeInTheDocument()
+		expect(within(sections).getByRole('button', { name: 'Workspaces' })).toBeInTheDocument()
 	})
 
 	it("the workspace's Settings are the drawing's groups, the shown one current", async () => {
@@ -239,6 +239,8 @@ describe('Settings in the redesign', () => {
 		renderAt('/w1/settings')
 		await screen.findByRole('region', { name: 'General' })
 		await userEvent.click(screen.getByRole('switch', { name: 'Only what I changed' }))
-		expect(await screen.findByText('Everything here is still on its default.')).toBeInTheDocument()
+		expect(
+			await screen.findByText('Everything in Harbour & Pine is still on its default.'),
+		).toBeInTheDocument()
 	})
 })

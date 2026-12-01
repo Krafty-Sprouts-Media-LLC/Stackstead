@@ -203,7 +203,9 @@ describe('control server', () => {
 		renderAt('/w1/control/settings?sec=address')
 		await userEvent.type(await screen.findByLabelText('Your own domain'), 'https://Panel.Example.com/')
 		await userEvent.click(screen.getByRole('button', { name: 'Check DNS and switch' }))
-		const alert = await screen.findByRole('alert')
+		const alert = within(await screen.findByRole('region', { name: 'Address & signing in' })).getByRole(
+			'alert',
+		)
 		expect(within(alert).getByText(msg)).toBeInTheDocument()
 		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ host: 'panel.example.com' })
 		await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }))

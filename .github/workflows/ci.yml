@@ -129,6 +129,12 @@ jobs:
       - name: Settings
         run: node visual/compare.mjs settings7 --v7 --strict
         working-directory: web
+      - name: Settings, finding a setting
+        run: node visual/compare.mjs settings7find --v7 --strict
+        working-directory: web
+      - name: Settings, only what I changed
+        run: node visual/compare.mjs settings7only --v7 --strict
+        working-directory: web
       - name: Servers
         run: node visual/compare.mjs servers7 --v7 --strict
         working-directory: web

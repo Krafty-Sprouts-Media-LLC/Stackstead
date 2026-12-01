@@ -12,9 +12,11 @@ import { Confirm, Pick, useLast } from '@/components/confirm'
 import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ago } from '@/lib/format'
 import { ROLE_TEXT, ROLES } from '@/roles'
 import { InviteDialog, invitesQuery, LeavePanel, membersQuery } from '@/routes/settings/MembersSettings'
+import { workspaceSettingsQuery } from '@/routes/settings/ws/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const initials = (email: string) => {
@@ -34,6 +36,11 @@ export function People() {
 	const isOwner = w.role === 'owner'
 	const myId = me.data?.user.id
 	const members = useQuery(membersQuery(w.id))
+	// The workspace's own domain, for the invite field: where its apps live, less the app's own name.
+	const appDomain = useQuery(workspaceSettingsQuery(w.id)).data?.appDomain ?? ''
+	const labels = appDomain.split('.').filter(Boolean)
+	const domain =
+		(labels.length > 2 ? labels.slice(1) : labels).join('.') || (me.data?.user.email.split('@')[1] ?? '')
 	const invites = useQuery({ ...invitesQuery(w.id), enabled: admin })
 	const [inviting, setInviting] = useState(false)
 	// The inline field's address, handed to the invite dialog when Invite is pressed.
@@ -82,32 +89,32 @@ export function People() {
 					<Input
 						type="email"
 						aria-label="Email to invite"
-						placeholder="Invite: name@example.com"
+						placeholder={`Invite: name@${domain}`}
 						value={draft}
 						onChange={(e) => setDraft(e.target.value)}
 						autoComplete="off"
-						className="h-8.5 flex-field"
+						className="h-8.5 flex-field rounded-lg border-0 bg-bg px-2.75 py-0 leading-normal ring-1 ring-line-strong ring-inset"
 					/>
 					<Pick
 						label="Role"
 						value={inviteRole}
 						onChange={(r) => setInviteRole(r as Role)}
 						options={roleOptions}
-						className="h-8.5 w-auto"
+						className="w-auto gap-0 border-0 bg-bg px-2.75 py-0 text-sm ring-1 ring-line-strong ring-inset data-[size=sm]:h-8.5 data-[size=sm]:rounded-lg"
 					/>
-					<Button type="submit" size="sm">
+					<Button type="submit" size="sm" className="gap-1.75">
 						Invite
 					</Button>
 				</form>
 			)}
 			<ul aria-label="People" className="m-0 list-none p-0">
 				{members.data.map((m) => {
-					const fixed = !admin || (m.role === 'owner' && !isOwner)
+					const fixed = !admin || (m.role === 'owner' && !isOwner) || m.userId === myId
 					return (
 						<li key={m.userId} className={ROW}>
 							<span
 								aria-hidden="true"
-								className="grid size-7 shrink-0 place-items-center rounded-full bg-fill-2 text-note font-semibold text-ink"
+								className="grid size-7 shrink-0 place-items-center rounded-avatar bg-fill-2 text-tag font-semibold text-ink"
 							>
 								{initials(m.email)}
 							</span>
@@ -121,9 +128,16 @@ export function People() {
 								</span>
 							</span>
 							<span>
-								<Tag className={m.totpEnabled ? 'bg-ok-soft text-ok' : 'bg-warn-soft text-warn'}>
-									{m.totpEnabled ? 'Two-step on' : 'Two-step off'}
-								</Tag>
+								{m.totpEnabled ? (
+									<Tag className="bg-ok-soft text-ok">Two-step on</Tag>
+								) : (
+									<Tooltip>
+										<TooltipTrigger render={<span />}>
+											<Tag className="bg-warn-soft text-warn">Two-step off</Tag>
+										</TooltipTrigger>
+										<TooltipContent>Developers can still deploy; owners must use it</TooltipContent>
+									</Tooltip>
+								)}
 							</span>
 							{fixed ? (
 								<span className="text-right text-more text-ink-2">{ROLE_TEXT[m.role][0]}</span>
@@ -178,7 +192,7 @@ export function People() {
 					</li>
 				))}
 			</ul>
-			<p className="py-2.5 pb-3.5 text-more text-ink-3">
+			<p className="py-2.5 pb-3.5 text-note text-ink-3">
 				Owners can do everything. Admins everything but delete the workspace. Developers deploy and read logs.
 				Viewers only look.
 			</p>

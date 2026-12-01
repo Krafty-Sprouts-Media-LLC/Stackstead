@@ -24,6 +24,7 @@ import { useGeneral } from '@/routes/settings/ws/General'
 import { useGitHubLines } from '@/routes/settings/ws/GitHubLines'
 import { useMailLines } from '@/routes/settings/ws/MailLines'
 import { People } from '@/routes/settings/ws/People'
+import { useCurrentWorkspace } from '@/workspace'
 
 /** The sections, as their addresses name them. */
 export const WORKSPACE_SECTIONS = [
@@ -68,6 +69,7 @@ const WAY: Line[] = [
 
 /** The workspace's Settings at one section. */
 export function WorkspaceSettings({ section }: { section: WorkspaceSection }) {
+	const w = useCurrentWorkspace()
 	const general = useGeneral()
 	const alerts = useAlertsGo()
 	const mail = useMailLines()
@@ -147,7 +149,7 @@ export function WorkspaceSettings({ section }: { section: WorkspaceSection }) {
 				title="Settings"
 				lead="The workspace, its people, and where alerts go. Each app, server and the control server has its own Settings."
 			/>
-			<SettingsPane7 sections={sections} current={section} />
+			<SettingsPane7 sections={sections} current={section} thing={w.name} />
 			{general.dialogs}
 			{alerts.dialogs}
 			{mail.dialogs}

@@ -76,6 +76,8 @@ export interface SettingsSection {
 	custom?: ReactNode
 	/** A custom section that draws its own heading. */
 	bare?: boolean
+	/** Other headings a custom section's own parts carry; the group's heading already says them. */
+	alias?: string[]
 	danger?: boolean
 }
 

@@ -4,7 +4,9 @@
 // what was changed, and follows the scroll. A line the server cannot do yet is not
 // drawn (no "Coming soon"). Built on the same lines as the settings engine.
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { FindBox } from '@/components/find-box'
+import { GroupNames } from '@/components/section'
 import { Tag } from '@/components/tag'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
@@ -18,16 +20,20 @@ export function SettingsPane7({
 	sections,
 	current,
 	intro,
+	thing,
 }: {
 	sections: SettingsSection[]
 	current?: string
 	/** A line over the groups (the page's own heading block). */
 	intro?: ReactNode
+	/** What the settings belong to, named when nothing is changed: "Everything in Harbour is still on its default." */
+	thing?: string
 }) {
 	const [q, setQ] = useState('')
 	const [only, setOnly] = useState(false)
 	const [on, setOn] = useState<string | undefined>(current ?? sections[0]?.id)
 	const onlyId = useId()
+	const assistant = useOptionalAssistant()
 	const find = q.trim().toLowerCase()
 	const wide = !!find || only
 	const total = sections.reduce((n, s) => n + built(s).filter(changed).length, 0)
@@ -123,8 +129,27 @@ export function SettingsPane7({
 			<div className="@container min-w-0 pb-tail">
 				{intro}
 				{groups.length === 0 ? (
-					<p className="py-9 text-ink-3">
-						{only && !find ? 'Everything here is still on its default.' : 'No setting called that.'}
+					<p className="py-9 text-center text-ink-3">
+						{only && !find
+							? `Everything ${thing ? `in ${thing}` : 'here'} is still on its default.`
+							: 'No setting called that.'}
+						{find && assistant && (
+							<>
+								{' '}
+								<button
+									type="button"
+									className="text-brand hover:underline"
+									onClick={() =>
+										assistant.shortcut(
+											{ label: 'Settings', context: { kind: 'dock' } },
+											`Is there a setting for "${q.trim()}"?`,
+										)
+									}
+								>
+									Ask the assistant
+								</button>
+							</>
+						)}
 					</p>
 				) : (
 					groups.map(({ sec, lines }) => (
@@ -152,7 +177,13 @@ export function SettingsPane7({
 									sec.id === 'danger' && 'ring-err/30',
 								)}
 							>
-								{lines === null ? sec.custom : lines.map((l) => <SettingLine key={l.k} l={l} />)}
+								{lines === null ? (
+									<GroupNames.Provider value={[sec.name, ...(sec.alias ?? [])]}>
+										{sec.custom}
+									</GroupNames.Provider>
+								) : (
+									lines.map((l) => <SettingLine key={l.k} l={l} />)
+								)}
 							</div>
 						</section>
 					))

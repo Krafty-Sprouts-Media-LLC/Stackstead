@@ -13,7 +13,8 @@ import { api } from '@/api/client'
 import type { Server } from '@/api/types'
 import { Confirm } from '@/components/confirm'
 import { gb } from '@/lib/format'
-import { type Line, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
+import type { Line, SettingsSection } from '@/routes/settings/engine'
+import { SettingsPane7 } from '@/routes/settings/settings-pane7'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** One server's build limits (internal/servers BuildLimits). */
@@ -336,11 +337,7 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 
 	return (
 		<>
-			<SettingsPane
-				sections={sections}
-				current={sec ?? 'disk'}
-				hrefFor={(id) => `/${w.id}/servers/${s.name}/settings?sec=${id}`}
-			/>
+			<SettingsPane7 sections={sections} current={sec} thing={s.name} />
 			<Confirm
 				open={clearing}
 				onOpenChange={setClearing}

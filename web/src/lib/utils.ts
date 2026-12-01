@@ -28,7 +28,7 @@ export const cn = createCn({
 			tracking: [{ tracking: ['h2', 'say', 'tile'] }],
 			'font-weight': [{ font: ['tile'] }],
 			leading: [{ leading: ['name'] }],
-			rounded: [{ rounded: ['chip', 'night'] }],
+			rounded: [{ rounded: ['chip', 'night', 'avatar'] }],
 		},
 	},
 })

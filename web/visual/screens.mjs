@@ -756,8 +756,27 @@ SCREENS.backups7 = {
 }
 
 // ---- V7 workspace Settings (redesign/v7 views/wsettings7.js, settings7.js): the Settings V7 shape.
+/** People for the workspace Settings' check: two with two-step on, one without. */
+const MEMBERS7 = [
+	['kingsley@example.com', 'owner', true],
+	['ada@temecms.com', 'admin', true],
+	['tobi@temecms.com', 'developer', false],
+].map(([email, role, totpEnabled], i) => ({
+	userId: `u${i + 1}`,
+	email,
+	role,
+	totpEnabled,
+	lastLoginAt: new Date().toISOString(),
+	joinedAt: new Date().toISOString(),
+}))
 SCREENS.settings7 = {
 	live: '/w1/settings',
+	answer: (method, path) => {
+		if (method !== 'GET') return undefined
+		if (path === '/api/v1/workspaces/w1/members') return { body: { members: MEMBERS7 } }
+		if (path === '/api/v1/workspaces/w1/invites') return { body: { invites: [] } }
+		return undefined
+	},
 	v6: '#/settings',
 	liveReady: 'section[data-sec]',
 	pairs: [
@@ -771,9 +790,109 @@ SCREENS.settings7 = {
 		['section name', 'section[data-sec="general"] h2', '#s7-general .h2', { text: true }],
 		['section words', 'section[data-sec="general"] h2 + p', '#s7-general .s7-head p'],
 		['card', 'section[data-sec="general"] > div:last-child', '#s7-general .s7-card'],
+		['people name', 'section[data-sec="people"] h2', '#s7-people .h2', { text: true }],
+		['people words', 'section[data-sec="people"] h2 + p', '#s7-people .s7-head p', { text: true }],
+		['invite row', 'section[data-sec="people"] form', '.ws7-invite'],
+		['invite field', 'section[data-sec="people"] form input', '.ws7-invite .input:first-child'],
+		['invite role', 'section[data-sec="people"] form button[role="combobox"]', '.ws7-invite select'],
+		[
+			'invite button',
+			'section[data-sec="people"] form button[type="submit"]',
+			'.ws7-invite .btn',
+			{ text: true },
+		],
+		['person', 'ul[aria-label="People"] li:first-child', '.ws7-p'],
+		['person avatar', 'ul[aria-label="People"] li:first-child > span:first-child', '.ws7-p .avatar'],
+		['person name', 'ul[aria-label="People"] li:first-child b', '.ws7-pn b'],
+		['person line', 'ul[aria-label="People"] li:first-child .min-w-0 > span', '.ws7-pn span'],
+		['person role', 'ul[aria-label="People"] li:first-child > span:nth-child(4)', '.ws7-role'],
+		['two-step tag', 'ul[aria-label="People"] li:first-child .bg-ok-soft', '.ws7-p .tag.ok', { text: true }],
+		['roles sentence', 'section[data-sec="people"] ul + p', '#s7-people .s7-card > p.small', { text: true }],
 	],
 	// Kept on purpose (each needs the owner's OK): the rail is one group taller (Mail, which the drawing
 	// has no group for); the General group and its card hold the lines the dashboard really has, so their
 	// heights follow them.
-	allow: ['rail.height', 'section.height', 'card.height'],
+	allow: [
+		'rail.height',
+		'section.height',
+		'card.height',
+		// The role field is the dashboard's own select, not a native one: its text line, gap, display and
+		// width are the component's, and the invite field takes the room it leaves.
+		'invite role.lineHeight',
+		'invite role.gap',
+		'invite role.width',
+		'invite role.display',
+		'invite role.rowGap',
+		'invite role.columnGap',
+		'invite field.width',
+		// A person's row has a fifth column for Remove (the drawing has none), so its name is as wide as is left.
+		'person.gridTemplateColumns',
+		'person name.width',
+		'person line.width',
+	],
 }
+
+// The same page after typing in Find a setting, and after Only what I changed: the drawing's empty words.
+const settings7State = (live, drawing) => ({
+	...SCREENS.settings7,
+	liveSteps: live,
+	v6Steps: drawing,
+	liveReady: 'aside[aria-label="Settings"]',
+	pairs: [
+		['rail', 'aside[aria-label="Settings"]', '.s7-rail'],
+		['only what I changed', 'aside[aria-label="Settings"] > div:has(> label)', '.s7-only'],
+		['empty words', 'main p.py-9', '.s7-main p.empty'],
+	],
+	allow: [
+		'rail.height',
+		'empty words.paddingTop',
+		'empty words.paddingBottom',
+		'empty words.height',
+		'empty words.width',
+		'empty words.display',
+	],
+})
+SCREENS.settings7find = settings7State(
+	async (p) => {
+		await p.fill('input[aria-label="Find a setting"]', 'zzzz nothing')
+		await p.waitForTimeout(300)
+	},
+	async (p) => {
+		await p.fill('.s7-rail input', 'zzzz nothing')
+		await p.waitForTimeout(300)
+	},
+)
+SCREENS.settings7only = settings7State(
+	async (p) => {
+		await p.click('aside[aria-label="Settings"] [role="switch"]')
+		await p.waitForTimeout(300)
+	},
+	async (p) => {
+		await p.click('.s7-only')
+		await p.waitForTimeout(300)
+	},
+)
+// What is on a default differs between the fixtures and the drawing's sample, so only the rail is compared.
+SCREENS.settings7only.pairs = SCREENS.settings7only.pairs.filter(([l]) => l !== 'empty words')
+
+// ---- V7 server and control server Settings (redesign/v7 views/servers7.js settingsPane7): the same shape.
+const settingsTab7 = (live, drawing, group) => ({
+	live,
+	v6: drawing,
+	liveReady: 'section[data-sec]',
+	pairs: [
+		['rail', 'aside[aria-label="Settings"]', '.s7-rail'],
+		['only what I changed', 'aside[aria-label="Settings"] > div:has(> label)', '.s7-only'],
+		['group', 'nav[aria-label="Groups"] button', '.s7-g'],
+		['section', `section[data-sec="${group}"]`, `#s7-${group}`],
+		['section name', `section[data-sec="${group}"] h2`, `#s7-${group} .h2`, { text: true }],
+		['card', `section[data-sec="${group}"] > div:last-child`, `#s7-${group} .s7-card`],
+		['line', `section[data-sec="${group}"] [id^="set-"]`, `#s7-${group} .sline`],
+		['line name', `section[data-sec="${group}"] [id^="set-"] > span:first-child`, `#s7-${group} .sline .sl`, { text: true }],
+	],
+	// Kept on purpose: the groups hold the lines the dashboard really has (the drawing's sample has others),
+	// so the rail, group and card heights follow them; the line's right side is the dashboard's own control.
+	allow: ['rail.height', 'section.height', 'card.height', 'line.height', 'line name.width', 'line.display'],
+})
+SCREENS.server7settings = settingsTab7('/w1/servers/apps-01/settings', '#/server/apps-01/settings', 'proxy')
+SCREENS.control7settings = settingsTab7('/w1/control/settings', '#/server/control-01/settings', 'kept')

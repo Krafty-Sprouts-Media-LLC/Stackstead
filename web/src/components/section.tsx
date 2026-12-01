@@ -1,8 +1,11 @@
 // v6's section (redesign/v6 .sec, .sec-h, .h2): a heading with an optional
 // count and ⓘ hint, an action at its right, and its body.
-import type { ReactNode } from 'react'
+import { createContext, type ReactNode, useContext } from 'react'
 import { InfoHint } from '@/components/hint'
 import { cn } from '@/lib/utils'
+
+/** The names a Settings group already shows as its own heading: a Section with one of these draws no heading again. */
+export const GroupNames = createContext<string[]>([])
 
 /** A titled block of a page. */
 export function Section({
@@ -30,6 +33,15 @@ export function Section({
 	id?: string
 	children: ReactNode
 }) {
+	const named = useContext(GroupNames).includes(title)
+	if (named)
+		return (
+			<div id={id} className={cn('min-w-0', className)}>
+				{action && <div className="mb-2.5 flex justify-end gap-3">{action}</div>}
+				{note && <p className="mb-3 max-w-170 text-note text-ink-3">{note}</p>}
+				<div>{children}</div>
+			</div>
+		)
 	return (
 		<section id={id} aria-label={title} className={cn('min-w-0 scroll-mt-28', className)}>
 			<div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
