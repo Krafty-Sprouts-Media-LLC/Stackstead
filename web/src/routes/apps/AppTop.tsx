@@ -189,6 +189,7 @@ export function AppTop({
 							<Button
 								size="default"
 								variant="ghost"
+								data-v7="btn-ai"
 								className="text-brand"
 								onClick={() => assistant.setOpen(true)}
 								aria-label={`Ask the assistant about ${p.name}`}
@@ -198,7 +199,7 @@ export function AppTop({
 							</Button>
 						)}
 						{dev && units.length > 0 && (
-							<Button variant="outline" disabled={running} onClick={() => setDeploying(true)}>
+							<Button variant="outline" data-v7="btn" disabled={running} onClick={() => setDeploying(true)}>
 								<RocketIcon data-icon="inline-start" />
 								{running ? 'Deploying' : 'Deploy'}
 								{/* The changes waiting for it, so a saved change is never silent (#1092). */}
@@ -215,61 +216,65 @@ export function AppTop({
 								)}
 							</Button>
 						)}
-						<DropdownMenu>
-							<DropdownMenuTrigger render={<Button size="icon" variant="outline" aria-label="More" />}>
-								<EllipsisIcon />
-							</DropdownMenuTrigger>
-							<DropdownMenuContent align="end" className="w-60">
-								{dev && current && (
-									<DropdownMenuItem onClick={() => setAdding(true)}>Add a part</DropdownMenuItem>
-								)}
-								{dev && current && (
-									<DropdownMenuItem onClick={() => setImporting(true)}>
-										{parts.length ? 'Import a Compose file again' : 'Import a Compose file'}
-									</DropdownMenuItem>
-								)}
-								{admin && (
-									<DropdownMenuItem onClick={() => setAddingEnv(true)}>
-										{envs.length > 1 ? 'Add a copy' : 'Add a copy, like staging'}
-									</DropdownMenuItem>
-								)}
-								{dev && (
-									<DropdownMenuItem
-										disabled={!current || restartAll.isPending}
-										onClick={() => restartAll.mutate()}
-									>
-										Restart every part
-									</DropdownMenuItem>
-								)}
-								{dev && (
-									<DropdownMenuItem onClick={() => navigate({ href: `${base}/terminal${q}` })}>
-										Open a terminal
-									</DropdownMenuItem>
-								)}
-								{dev && (
-									<DropdownMenuItem disabled title="Coming soon">
-										Move to another server
-										<span className="ml-auto text-tag text-ink-3">Coming soon</span>
-									</DropdownMenuItem>
-								)}
-								{dev && (
-									<DropdownMenuItem onClick={() => navigate({ href: `${base}/logs${q}` })}>
-										Logs
-									</DropdownMenuItem>
-								)}
-								{dev && (
-									<>
-										<DropdownMenuSeparator />
-										<DropdownMenuItem
-											className="text-err-ink"
-											onClick={() => navigate({ href: `${base}/settings?sec=danger` })}
-										>
-											Stop or delete
+						<div className="relative">
+							<DropdownMenu>
+								<DropdownMenuTrigger
+									render={<Button size="icon" variant="outline" aria-label="More" data-v7="btn-icon" />}
+								>
+									<EllipsisIcon />
+								</DropdownMenuTrigger>
+								<DropdownMenuContent align="end" className="w-60">
+									{dev && current && (
+										<DropdownMenuItem onClick={() => setAdding(true)}>Add a part</DropdownMenuItem>
+									)}
+									{dev && current && (
+										<DropdownMenuItem onClick={() => setImporting(true)}>
+											{parts.length ? 'Import a Compose file again' : 'Import a Compose file'}
 										</DropdownMenuItem>
-									</>
-								)}
-							</DropdownMenuContent>
-						</DropdownMenu>
+									)}
+									{admin && (
+										<DropdownMenuItem onClick={() => setAddingEnv(true)}>
+											{envs.length > 1 ? 'Add a copy' : 'Add a copy, like staging'}
+										</DropdownMenuItem>
+									)}
+									{dev && (
+										<DropdownMenuItem
+											disabled={!current || restartAll.isPending}
+											onClick={() => restartAll.mutate()}
+										>
+											Restart every part
+										</DropdownMenuItem>
+									)}
+									{dev && (
+										<DropdownMenuItem onClick={() => navigate({ href: `${base}/terminal${q}` })}>
+											Open a terminal
+										</DropdownMenuItem>
+									)}
+									{dev && (
+										<DropdownMenuItem disabled title="Coming soon">
+											Move to another server
+											<span className="ml-auto text-tag text-ink-3">Coming soon</span>
+										</DropdownMenuItem>
+									)}
+									{dev && (
+										<DropdownMenuItem onClick={() => navigate({ href: `${base}/logs${q}` })}>
+											Logs
+										</DropdownMenuItem>
+									)}
+									{dev && (
+										<>
+											<DropdownMenuSeparator />
+											<DropdownMenuItem
+												className="text-err-ink"
+												onClick={() => navigate({ href: `${base}/settings?sec=danger` })}
+											>
+												Stop or delete
+											</DropdownMenuItem>
+										</>
+									)}
+								</DropdownMenuContent>
+							</DropdownMenu>
+						</div>
 					</>
 				}
 			/>

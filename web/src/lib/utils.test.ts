@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest'
 import { cn } from './utils'
 
 const theme = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8')
-const named = (kind: string) => [...theme.matchAll(new RegExp(`--${kind}-([a-z0-9-]+):`, 'g'))].map((m) => m[1])
+const named = (kind: string) =>
+	[...theme.matchAll(new RegExp(`--${kind}-([a-z0-9-]+):`, 'g'))].map((m) => m[1])
 
 describe('cn', () => {
 	it("keeps v6's font sizes beside a text colour", () => {

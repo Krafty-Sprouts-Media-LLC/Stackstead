@@ -5,5 +5,6 @@
 // and `deliberate` names a difference kept on purpose, with its reason.
 import { deployments } from './deployments.mjs'
 import { frame } from './frame.mjs'
+import { overview } from './overview.mjs'
 
-export const PAGES = [frame, deployments]
+export const PAGES = [frame, overview, deployments]

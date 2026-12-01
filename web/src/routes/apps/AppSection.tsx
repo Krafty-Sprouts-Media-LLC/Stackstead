@@ -179,7 +179,7 @@ function AppSectionView({
 
 	return (
 		// The app's header spans V7's page width; a tab keeps v6's width until its V7 page is built.
-		<div className="py-3">
+		<div className="pb-3">
 			<AppTop p={p} env={env} tab={section} deployOpen={deployingApp} onDeployOpen={setDeployingApp} />
 
 			<div className={cn('mt-7', !V7_TABS.has(section) && 'max-w-270')}>

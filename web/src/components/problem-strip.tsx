@@ -17,10 +17,10 @@ const SURFACE: Record<StripTone, string> = {
 }
 
 const ICON: Record<StripTone, ReactNode> = {
-	err: <CircleAlertIcon className="mt-0.5 size-4.5 shrink-0 text-err" aria-hidden="true" />,
-	warn: <TriangleAlertIcon className="mt-0.5 size-4.5 shrink-0 text-warn" aria-hidden="true" />,
-	idea: <LightbulbIcon className="mt-0.5 size-4.5 shrink-0 text-brand" aria-hidden="true" />,
-	done: <CircleCheckIcon className="mt-0.5 size-4.5 shrink-0 text-ok" aria-hidden="true" />,
+	err: <CircleAlertIcon className="block size-4.5 shrink-0 text-err" aria-hidden="true" />,
+	warn: <TriangleAlertIcon className="block size-4.5 shrink-0 text-warn" aria-hidden="true" />,
+	idea: <LightbulbIcon className="block size-4.5 shrink-0 text-brand" aria-hidden="true" />,
+	done: <CircleCheckIcon className="block size-4.5 shrink-0 text-ok" aria-hidden="true" />,
 }
 
 /** One problem as a flat strip; children are its fix (buttons and links). */
@@ -45,23 +45,30 @@ export function ProblemStrip({
 		<article
 			aria-labelledby={id}
 			data-tone={tone}
-			className={cn('@container rounded-2xl px-5 py-4', SURFACE[tone], className)}
+			data-v7="v7c-alert"
+			className={cn('@container rounded-14 px-5', SURFACE[tone], className)}
 		>
-			<div className="flex flex-wrap gap-x-3.5 gap-y-2.5 @3xl:flex-nowrap @3xl:items-center">
-				<div className="flex min-w-0 flex-1 basis-full gap-3.5 @3xl:basis-auto">
-					{ICON[tone]}
-					<div className="min-w-0">
-						<div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-							<h3 id={id} className="font-semibold tracking-tight">
-								{title}
-							</h3>
-							{tag}
-						</div>
-						<p className="mt-0.75 max-w-180 text-ink-2">{cause}</p>
+			<div
+				data-v7="prob"
+				className="grid grid-cols-prob gap-x-3.5 gap-y-1 py-4 @alert:grid-cols-prob-wide @alert:items-center"
+			>
+				<span className="mt-0.5 @alert:self-start">{ICON[tone]}</span>
+				<div className="min-w-0">
+					<div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+						<h3 id={id} data-v7="prob-t" className="font-semibold tracking-h2">
+							{title}
+						</h3>
+						{tag}
 					</div>
+					<p data-v7="prob-c" className="mt-0.75 max-w-180 text-ink-2">
+						{cause}
+					</p>
 				</div>
 				{children && (
-					<div className="ml-8 flex flex-wrap items-center gap-2 @3xl:ml-0 @3xl:shrink-0 @3xl:flex-nowrap">
+					<div
+						data-v7="prob-acts"
+						className="col-start-2 mt-2.5 flex flex-wrap items-center gap-2 @alert:col-start-3 @alert:row-start-1 @alert:m-0 @alert:flex-nowrap"
+					>
 						{children}
 					</div>
 				)}

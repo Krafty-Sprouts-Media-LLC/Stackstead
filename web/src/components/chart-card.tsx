@@ -104,16 +104,20 @@ export function ChartCard({
 		<figure
 			aria-label={label}
 			data-bad={bad ? 'true' : undefined}
+			data-v7="v7c-card"
 			className={cn(
-				'm-0 flex min-w-0 flex-col rounded-2xl bg-bg px-4.5 pt-4 pb-3.5 ring-1 ring-line transition-shadow ring-inset hover:ring-line-strong',
-				bad && 'ring-err/40',
+				'm-0 flex min-w-0 flex-col rounded-14 bg-bg px-4.5 pt-4 pb-3.5 shadow-line transition-card hover:shadow-edge',
+				bad && 'shadow-bad-edge hover:shadow-bad-edge',
 				className,
 			)}
 		>
-			<p className="text-note font-medium text-ink-3">{label}</p>
+			<p data-v7="v7c-k" className="text-note font-medium text-ink-3">
+				{label}
+			</p>
 			<p
+				data-v7="v7c-v"
 				className={cn(
-					'mt-1 text-figure font-semibold tracking-tight tabular-nums',
+					'mt-1 text-figure font-semibold tracking-figure tabular-nums',
 					bad ? 'text-err-ink' : 'text-ink',
 				)}
 			>
@@ -122,6 +126,7 @@ export function ChartCard({
 			</p>
 			{compare && (
 				<p
+					data-v7="v7c-d"
 					className={cn(
 						'mt-1 mb-3.5 inline-flex items-center gap-1 text-note',
 						compare.bad ? 'text-err-ink' : 'text-ink-3',

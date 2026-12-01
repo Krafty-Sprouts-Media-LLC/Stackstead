@@ -146,7 +146,10 @@ export function AppHeader({
 			<div data-v7="app-id" className="flex min-w-0 items-center gap-3.5">
 				<AppTile name={name} large />
 				<div className="min-w-0">
-					<h1 data-v7="h1" className="flex min-w-0 flex-wrap items-center gap-3 text-title font-semibold tracking-tight break-words max-md:text-title-s">
+					<h1
+						data-v7="h1"
+						className="flex min-w-0 flex-wrap items-center gap-3 text-title font-semibold tracking-tight break-words max-md:text-title-s"
+					>
 						{name}
 						{switcher}
 						{state}

@@ -542,8 +542,8 @@ describe('one app', () => {
 		})
 		renderAt('/w1/apps/p1/deployments')
 		expect((await screen.findAllByText('Live now')).length).toBeGreaterThan(0)
-		expect(await screen.findByText(/a41c9e2 Newer/)).toBeInTheDocument()
-		expect(screen.getByText(/a41c9e2 Older/)).toBeInTheDocument()
+		const rows = await screen.findByRole('list', { name: 'Deploys' })
+		await waitFor(() => expect(rows.textContent).toMatch(/a41c9e2 Newer.*a41c9e2 Older/))
 		expect(screen.getAllByText('Replaced').length).toBeGreaterThan(0)
 	})
 

@@ -280,7 +280,12 @@
 	/* V7's current sidebar row (redesign/v7 .nav a.on) and the box outlines (.find, .kbd). */
 	--shadow-on: 0 0 0 1px var(--line), 0 1px 2px rgb(18 21 28 / 0.05);
 	--shadow-line: inset 0 0 0 1px var(--line);
+	--shadow-ring: 0 0 0 1px var(--line);
 	--shadow-kbd: inset 0 -1px 0 var(--line-strong);
+	/* V7's chart card when its number is bad (redesign/v7 .v7c-card.is-bad). */
+	--shadow-bad-edge: inset 0 0 0 1px color-mix(in srgb, var(--err) 30%, var(--line));
+	/* V7's chart card number (redesign/v7 .v7c-card .v). */
+	--tracking-figure: -0.025em;
 	/* V7's chosen choice in a segmented switch (redesign/v7 .seg button.on). */
 	--shadow-seg: 0 0 0 1px var(--line), 0 1px 2px rgb(18 21 28 / 0.06);
 	/* A circle at any size (redesign/v7 .d7-steps .m: border-radius 50%). */
@@ -294,6 +299,12 @@
 	--leading-term: 1.7;
 	/* V7's lined-up rows fold to two lines below this width (redesign/v7 .d7 @container 820px). */
 	--container-fold: 820px;
+	/* V7's problem strip puts its fix at the right from this width (redesign/v7 .v7c @container 1100px). */
+	--container-alert: 1100px;
+	/* V7's Overview (redesign/v7 .v7c-charts, .v7-grid): four charts from 881px, two from 561px; the map beside What happened from 1060px. */
+	--container-charts-4: 881px;
+	--container-charts-2: 561px;
+	--container-map: 1060px;
 	/* The room the assistant panel has beside the page: the screen below the 54px top bar. */
 	--spacing-dock: calc(100svh - 54px);
 }
@@ -438,6 +449,21 @@
 	transition-duration: 0.14s;
 }
 
+/* V7's buttons (redesign/v7 .btn): background and outline .14s, the press .12s on V7's ease, colour .14s. */
+@utility transition-btn {
+	transition:
+		background 0.14s,
+		box-shadow 0.14s,
+		transform 0.12s cubic-bezier(0.23, 1, 0.32, 1),
+		color 0.14s;
+}
+
+/* V7's chart card (redesign/v7 .v7c-card): its outline moves in .16s. */
+@utility transition-card {
+	transition-property: box-shadow;
+	transition-duration: 0.16s;
+}
+
 /* V7's sidebar rows (redesign/v7 .nav a, .s7ws): background and colour move in .14s. */
 @utility transition-nav {
 	transition-property: background, color;
@@ -466,6 +492,14 @@
 @utility transition-edge {
 	transition-property: box-shadow;
 	transition-duration: 0.14s;
+}
+
+/* V7's problem (redesign/v7 .prob): its icon, then what is wrong; on a wide strip the fix at the right. */
+@utility grid-cols-prob {
+	grid-template-columns: 22px minmax(0, 1fr);
+}
+@utility grid-cols-prob-wide {
+	grid-template-columns: 22px minmax(0, 1fr) auto;
 }
 
 /* V7's detail heading (redesign/v7 .d7-dh): the state icon, then the words. */

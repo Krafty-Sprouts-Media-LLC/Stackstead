@@ -363,16 +363,16 @@ function Detail({
 	const t = took(e.startedAt, e.finishedAt)
 	// One line, one separator between pieces (#1160).
 	const detail = [
-		{ text: word.text, className: cn('font-medium', WORD_TONE[word.tone]) },
-		{ text: String(e.startedBy || FROM[e.trigger] || HOW[e.trigger] || e.trigger) },
-		{ text: when(e.createdAt) },
-		...(e.source === 'git' ? [{ text: 'built here from Git' }] : []),
-		...(t ? [{ text: `took ${t}` }] : []),
-	] as { text: string; className?: string }[]
+		{ id: 'word', text: word.text, className: cn('font-medium', WORD_TONE[word.tone]) },
+		{ id: 'who', text: String(e.startedBy || FROM[e.trigger] || HOW[e.trigger] || e.trigger) },
+		{ id: 'when', text: when(e.createdAt) },
+		...(e.source === 'git' ? [{ id: 'git', text: 'built here from Git' }] : []),
+		...(t ? [{ id: 'took', text: `took ${t}` }] : []),
+	] as { id: string; text: string; className?: string }[]
 	const meta = (
 		<p data-testid="deploy-details" data-v7="d7-dm" className="mt-0.75 text-more text-ink-3">
 			{detail.map((d, i) => (
-				<span key={d.text}>
+				<span key={d.id}>
 					{i > 0 && ' · '}
 					<span className={d.className}>{d.text}</span>
 				</span>
@@ -491,6 +491,7 @@ function Detail({
 				{e.live || e.versionLive ? <span className="text-note text-ink-3">This version is live</span> : null}
 				<Go
 					href={`/${w.id}/deployments/${e.deploymentIds[0]}`}
+					data-v7="btn-ghost-sm"
 					className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'ml-auto')}
 				>
 					Every step and log
@@ -747,7 +748,7 @@ export function AppDeployments({
 				/>
 				{canDeploy ? (
 					<div className="grid justify-items-end gap-1">
-						<Button disabled={going} onClick={onDeploy}>
+						<Button disabled={going} onClick={onDeploy} data-v7="btn-primary">
 							<RocketIcon data-icon="inline-start" />
 							{going ? 'Deploying' : gitDeploy && branch ? `Deploy ${branch}` : 'Deploy'}
 						</Button>
@@ -806,7 +807,14 @@ export function AppDeployments({
 							)}
 							{list.map((e, i) => (
 								<li key={e.id}>
-									<Line e={e} me={me.data?.user.id} first={i === 0} names={nameOf} on={e === chosen} onPick={() => setPick(e.id)} />
+									<Line
+										e={e}
+										me={me.data?.user.id}
+										first={i === 0}
+										names={nameOf}
+										on={e === chosen}
+										onPick={() => setPick(e.id)}
+									/>
 									{e === chosen && !beside && (
 										<div
 											data-v7="d7-inline"
@@ -866,8 +874,12 @@ export function AppDeployments({
 									{t.startedBy || FROM[t.source] || t.source}
 								</td>
 								<td className="border-b border-line py-2 pr-2.5 align-top">
-									{OUTCOME[t.outcome] ?? t.outcome}
-									{t.reason ? `: ${t.reason}` : ''}
+									<span>{OUTCOME[t.outcome] ?? t.outcome}</span>
+									{t.reason && (
+										<>
+											: <span>{t.reason}</span>
+										</>
+									)}
 								</td>
 							</tr>
 						))}

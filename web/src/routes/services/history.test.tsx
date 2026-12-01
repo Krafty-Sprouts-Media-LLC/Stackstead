@@ -94,8 +94,8 @@ describe('deploy history', () => {
 			[`GET ${W}/environments/e1/triggers`]: { body: { triggers: [], registry: [] } },
 		})
 		renderAt('/w1/apps/p1/deployments')
-		expect(await screen.findByText('built here from Git')).toBeInTheDocument()
-		expect(screen.getByText('4f1c2a9')).toBeInTheDocument()
+		// "built here from Git" is on the deploy's detail line beside the list (app-deployments.test.tsx, #1160).
+		expect((await screen.findAllByText('4f1c2a9')).length).toBeGreaterThan(0)
 	})
 })
 
@@ -179,7 +179,7 @@ describe('a service without tabs', () => {
 			[`GET ${W}/environments/e1/triggers`]: { body: { triggers: [], registry: [] } },
 		})
 		renderAt('/w1/apps/p1/deployments')
-		expect(await screen.findByText(/Add SMS booking reminders/)).toBeInTheDocument()
+		expect((await screen.findAllByText(/Add SMS booking reminders/)).length).toBeGreaterThan(0)
 	})
 
 	it('runs show in Deployments, only for a scheduled part', async () => {

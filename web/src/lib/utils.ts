@@ -27,7 +27,7 @@ export const cn = createCn({
 					],
 				},
 			],
-			tracking: [{ tracking: ['h2', 'lead', 'tile'] }],
+			tracking: [{ tracking: ['h2', 'lead', 'tile', 'figure'] }],
 			'font-weight': [{ font: ['row', 'tile'] }],
 			leading: [{ leading: ['term', 'ws', 'side'] }],
 		},

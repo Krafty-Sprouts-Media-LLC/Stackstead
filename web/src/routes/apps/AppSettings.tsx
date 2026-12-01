@@ -11,7 +11,7 @@
 //   restarts, Memory/CPU/copies, Visitors, Danger zone. A database: Engine &
 //   version, Who reaches it, Backups (a link), Danger zone. Plain data: Image,
 //   Backups, Danger zone.
-// - One home per setting: addresses on Domains, branch on Environments, backups
+// - One home per setting: addresses on Addresses, branch on Environments, backups
 //   on Backups, the registry login in the workspace; here a line links there.
 // - A line the server cannot do yet is not drawn (no "Coming soon").
 // - Find a setting and Only what I changed look at the app and every part at
@@ -555,7 +555,7 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 		}),
 	]
 
-	// Only the part that listens has visitors; addresses are added and checked on Domains.
+	// Only the part that listens has visitors; addresses are added and checked on Addresses.
 	const visitors: Line[] =
 		(v.port ?? 0) > 0
 			? [
@@ -563,9 +563,9 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 						k: 'domains',
 						label: 'Its addresses',
 						type: 'action',
-						cta: 'Open Domains',
+						cta: 'Open Addresses',
 						run: () => navigate({ href: `${base}/domains?part=${encodeURIComponent(s.name)}` }),
-						tip: 'Add, remove and check addresses on the Domains tab.',
+						tip: 'Add, remove and check addresses on the Addresses tab.',
 					},
 					{
 						k: 'ports',

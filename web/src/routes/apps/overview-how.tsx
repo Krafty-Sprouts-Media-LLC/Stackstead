@@ -83,9 +83,11 @@ export function HowItIsDoing({ ws, app, parts }: { ws: string; app: string; part
 	const nearLimit = memLimit > 0 && memUsed >= memLimit * 0.9
 
 	return (
-		<section aria-label="How it is doing" className="min-w-0">
-			<div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-				<h2 className="text-h2 font-semibold tracking-h2">How it is doing</h2>
+		<section aria-label="How it is doing" data-v7="v7c-how" className="min-w-0">
+			<div data-v7="sec-h" className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
+				<h2 data-v7="h2" className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">
+					How it is doing
+				</h2>
 				<div className="flex items-center gap-3.5">
 					<Seg label="Range" value={range} onChange={setRange} options={CHART_RANGES} small />
 					<Go href={`/${ws}/apps/${app}/metrics`} className={MORE}>
@@ -94,7 +96,10 @@ export function HowItIsDoing({ ws, app, parts }: { ws: string; app: string; part
 					</Go>
 				</div>
 			</div>
-			<div className="grid grid-cols-1 gap-3.5 @lg:grid-cols-2 @4xl:grid-cols-4">
+			<div
+				data-v7="v7c-charts"
+				className="grid grid-cols-1 gap-3.5 @charts-2:grid-cols-2 @charts-4:grid-cols-4"
+			>
 				{web && (
 					<>
 						<ChartCard

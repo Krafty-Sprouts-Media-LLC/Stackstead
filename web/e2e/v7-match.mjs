@@ -113,6 +113,21 @@ async function signIn(page) {
 	return new URL(page.url()).pathname.split('/')[1]
 }
 
+/** Lets a page's scrolling boxes grow to their content, for a whole-page picture. */
+async function unroll(page, selectors) {
+	await page.evaluate((sels) => {
+		for (const sel of sels)
+			for (const el of document.querySelectorAll(sel)) {
+				el.style.height = 'auto'
+				el.style.overflow = 'visible'
+			}
+		for (const el of document.querySelectorAll('.h-svh, .h-full')) {
+			el.style.height = 'auto'
+			el.style.overflow = 'visible'
+		}
+	}, selectors)
+}
+
 /** The computed styles of the first element a selector finds, or null. */
 async function stylesOf(page, selector, props) {
 	return page.evaluate(
@@ -121,7 +136,13 @@ async function stylesOf(page, selector, props) {
 			const el = [...document.querySelectorAll(sel)].find((x) => x.getClientRects().length > 0)
 			if (!el) return null
 			const cs = getComputedStyle(el)
-			return Object.fromEntries(ps.map((p) => [p, cs.getPropertyValue(p)]))
+			const r = el.getBoundingClientRect()
+			return {
+				...Object.fromEntries(ps.map((p) => [p, cs.getPropertyValue(p)])),
+				// Where it sits on the screen, for the elements that place a page (place: true).
+				'@top': `${Math.round(r.top)}px`,
+				'@left': `${Math.round(r.left)}px`,
+			}
 		},
 		[selector, props],
 	)
@@ -143,10 +164,9 @@ for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))
 		await draw.goto(`${DRAW}/v7/index.html${pg.draw}`)
 		await draw.waitForTimeout(1500)
 		if (pg.prepareDraw) await pg.prepareDraw(draw)
-		await draw.screenshot({ path: `${OUT}${pg.name}-${width}-drawing.png`, fullPage: true })
-		await live.screenshot({ path: `${OUT}${pg.name}-${width}-live.png`, fullPage: true })
 		for (const el of pg.elements) {
 			const props = PROPS.filter((p) => !(el.skip ?? []).includes(p))
+			const placed = el.place ? ['@top', '@left'] : []
 			const d0 = await stylesOf(draw, el.draw, props)
 			const l0 = await stylesOf(live, el.live ?? `[data-v7="${el.name}"]`, props)
 			const d = d0 && normal(d0)
@@ -161,7 +181,7 @@ for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))
 				console.log(`✗ ${pg.name} @${width} ${el.name}: ${!d ? 'not in the drawing' : 'not on the live page'}`)
 				continue
 			}
-			for (const p of props) {
+			for (const p of [...props, ...placed]) {
 				if (d[p] === l[p] || !(p in d)) continue
 				const why = pg.deliberate?.[`${el.name} ${p}`]
 				if (why) continue
@@ -169,6 +189,11 @@ for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))
 				console.log(`✗ ${pg.name} @${width} ${el.name} ${p}: drawing ${d[p]} | live ${l[p]}`)
 			}
 		}
+		// Whole-page pictures: both pages scroll inside the frame, so the frame is let grow first.
+		await unroll(draw, ['body', '.frame', '.main', '.scroll'])
+		await unroll(live, ['body', '#root', '#root > div', 'main', 'main > div'])
+		await draw.screenshot({ path: `${OUT}${pg.name}-${width}-drawing.png`, fullPage: true })
+		await live.screenshot({ path: `${OUT}${pg.name}-${width}-live.png`, fullPage: true })
 		await ctx.close()
 	}
 }

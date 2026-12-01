@@ -116,20 +116,25 @@ function WorkspaceSwitcher({ current, folded }: { current?: MyWorkspace; folded:
 					/>
 				}
 			>
-				<span data-v7="logo" className="block size-7.5 shrink-0 items-center rounded-lg bg-ink text-xs leading-side text-ink-3">
+				<span
+					data-v7="logo"
+					className="block size-7.5 shrink-0 items-center rounded-lg bg-ink text-xs leading-side text-ink-3"
+				>
 					<BrandMark />
 				</span>
 				{!folded && (
-					<>
-						<span className="block min-w-0 flex-1 text-left text-xs leading-side text-ink-3">
-							<b data-v7="ws-name" className="block text-ui leading-ws font-semibold tracking-h2" title={current.name}>
-								{current.name}
-							</b>
-							<span data-v7="ws-sub" className="block text-xs leading-side text-ink-3">
-								{PRODUCT_NAME}, self-hosted
-							</span>
+					<span className="block min-w-0 flex-1 text-left text-xs leading-side text-ink-3">
+						<b
+							data-v7="ws-name"
+							className="block text-ui leading-ws font-semibold tracking-h2"
+							title={current.name}
+						>
+							{current.name}
+						</b>
+						<span data-v7="ws-sub" className="block text-xs leading-side text-ink-3">
+							{PRODUCT_NAME}, self-hosted
 						</span>
-					</>
+					</span>
 				)}
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="start" className="min-w-60">
@@ -169,7 +174,8 @@ const NAV_ICON =
 	'size-4.5 shrink-0 text-ink-3 transition-colors group-hover:text-ink group-current:text-brand'
 const GROUP = 'px-2.5 pt-2.5 pb-0.75 text-tag font-medium text-ink-3'
 // V7 .kbd: 500 11px/1 mono, 3px 5px, 5px corners, a line under it.
-const KBD = 'rounded-5 bg-fill px-1.25 py-0.75 font-mono text-mini leading-none font-medium whitespace-nowrap text-ink-3 shadow-kbd'
+const KBD =
+	'rounded-5 bg-fill px-1.25 py-0.75 font-mono text-mini leading-none font-medium whitespace-nowrap text-ink-3 shadow-kbd'
 
 /** A count beside a menu entry: plain, or a pill for something live (brand) or wrong (err). */
 function Count({ n, tone }: { n?: number; tone?: 'brand' | 'err' }) {
@@ -328,12 +334,15 @@ function PlatformNav({ running, onFind }: { running: number; onFind: () => void 
 						<button
 							type="button"
 							data-v7="find"
+							aria-label="Find anything"
 							className="flex h-8.5 w-full min-w-0 flex-1 items-center gap-2 rounded-lg bg-bg px-2.5 text-ink-3 shadow-line transition-find hover:text-ink hover:shadow-edge"
 							onClick={onFind}
 						>
 							<SearchIcon className="size-3.75 shrink-0" strokeWidth={1.75} />
 							<span className="flex-1 text-left text-ui">Find</span>
-							<kbd data-v7="kbd" className={KBD}>{shortcutLabel()}</kbd>
+							<kbd data-v7="kbd" className={KBD}>
+								{shortcutLabel()}
+							</kbd>
 						</button>
 						<NewMenu />
 					</div>
@@ -354,7 +363,10 @@ function PlatformNav({ running, onFind }: { running: number; onFind: () => void 
 							<AreaLink key={a.id} area={a} ws={current.id} />
 						))}
 					</div>
-					<div data-v7="s7foot" className="mt-2 flex items-center gap-2.5 border-t border-line pt-2.5 pr-1.5 pb-0.5 pl-2.5">
+					<div
+						data-v7="s7foot"
+						className="mt-2 flex items-center gap-2.5 border-t border-line pt-2.5 pr-1.5 pb-0.5 pl-2.5"
+					>
 						<div className="min-w-0 flex-1">
 							<AccountMenu role={ROLE_LABEL[current.role]} />
 						</div>
@@ -391,7 +403,10 @@ function TopBar({
 	const { resolvedTheme, setTheme } = useTheme()
 	const dark = resolvedTheme === 'dark'
 	return (
-		<header data-v7="top" className="relative flex h-13.5 shrink-0 items-center gap-2.5 border-b border-line px-6">
+		<header
+			data-v7="top"
+			className="relative flex h-13.5 shrink-0 items-center gap-2.5 border-b border-line px-6"
+		>
 			<button
 				type="button"
 				onClick={onMenu}
@@ -547,7 +562,12 @@ function Frame({ children }: { children: ReactNode }) {
 				<div className="flex min-h-0 min-w-0 flex-1">
 					{/* The page area scrolls, not the window: the scroll bar sits beside the dock (v6 app.css .scroll). */}
 					<main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-						<div data-v7="page" className="mx-auto w-full max-w-page px-4 pt-5.5 pb-30 page:px-page page:pt-8">{children}</div>
+						<div
+							data-v7="page"
+							className="mx-auto w-full max-w-page px-4 pt-5.5 pb-30 page:px-page page:pt-8"
+						>
+							{children}
+						</div>
 					</main>
 				</div>
 				{ws && <SearchDialog open={finding} onOpenChange={setFinding} />}

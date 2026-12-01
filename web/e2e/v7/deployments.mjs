@@ -7,7 +7,7 @@ export const deployments = {
 	draw: '#/app/telema/deployments',
 	live: '/apps/telema/deployments',
 	elements: [
-		{ name: 'd7', draw: '.d7', skip: FLOW },
+		{ name: 'd7', draw: '.d7', skip: FLOW, place: true },
 		{ name: 'd7-top', draw: '.d7-top', skip: FLOW },
 		{ name: 'd7-now', draw: '.d7-now', skip: FLOW },
 		{ name: 'd7-now-k', draw: '.d7-now .k' },
@@ -40,6 +40,10 @@ export const deployments = {
 		{ name: 'd7-step-done', draw: '.d7-steps li.is-ok' },
 		{ name: 'd7-step-m-done', draw: '.d7-steps li.is-ok .m' },
 		{ name: 'd7-acts', draw: '.d7-acts', skip: FLOW },
+		// The drawing's Deploy is off while its sample deploy runs; the seed has none running.
+		{ name: 'btn-primary', draw: '.d7-top .btn.primary', skip: ['opacity'] },
+		// Pushed to the right by margin auto: the room left follows the buttons before it.
+		{ name: 'btn-ghost-sm', draw: '.d7-acts a.btn.ghost.sm', skip: ['margin-left'] },
 		{ name: 'd7-side', draw: '.d7-side', skip: FLOW },
 		{ name: 'd7-trig', draw: '.d7-trig', skip: FLOW },
 		{ name: 'd7-trig-h', draw: '.d7-trig .h2' },

@@ -190,7 +190,7 @@ function Box({ close }: { close: () => void }) {
 				['metrics', 'Metrics', true],
 				['logs', 'Logs', dev],
 				['variables', 'Variables', dev],
-				['domains', 'Domains', dev],
+				['domains', 'Addresses', dev],
 				['backups', 'Backups', true],
 				['settings', 'Settings', dev],
 			]
