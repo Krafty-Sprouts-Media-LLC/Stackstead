@@ -20,6 +20,10 @@ export type ApiToken = {
 	expiresAt: string | null
 	lastUsedAt: string | null
 	createdAt: string
+	/** A deploy token has a webhook secret: GitHub and GitLab webhooks sign with it (#111). */
+	hasWebhookSecret?: boolean
+	/** The last time it came in a webhook address (?t=), the old form; rotating clears it. */
+	addressUsedAt?: string | null
 }
 
 /** POST /tokens and POST /tokens/{id}/rotate: the only time the value is sent. */

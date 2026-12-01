@@ -136,6 +136,37 @@ describe('API tokens', () => {
 		expect(calls.some((c) => c.method === 'DELETE' && c.path === `${W}/tokens/t2`)).toBe(true)
 	})
 
+	it('a deploy token in a webhook address says so, and its webhook secret is shown once with the steps (#111)', async () => {
+		const CI = {
+			...MINE,
+			id: 't4',
+			name: 'gh-webhook',
+			scope: 'deploy',
+			targetId: 'a1',
+			addressUsedAt: new Date().toISOString(),
+		}
+		let list: object[] = [CI]
+		const calls = api('developer', () => list, {
+			[`POST ${W}/tokens/t4/webhook-secret`]: () => {
+				list = [{ ...CI, hasWebhookSecret: true }]
+				return { body: { id: 't4', secret: 'whsec_onceonly' } }
+			},
+		})
+		await openPanel()
+		const row = (await screen.findByText('gh-webhook')).closest('tr') as HTMLElement
+		expect(within(row).getByText('In a webhook address')).toBeInTheDocument()
+		expect(within(row).getByText(/Make a webhook secret and switch the webhook to it/)).toBeInTheDocument()
+		await userEvent.click(within(row).getByRole('button', { name: 'Webhook secret for gh-webhook' }))
+		const confirm = await screen.findByRole('alertdialog')
+		await userEvent.click(within(confirm).getByRole('button', { name: 'Make the secret' }))
+		expect(await screen.findByText('whsec_onceonly')).toBeInTheDocument()
+		expect(screen.getByText(/\/hooks\/deploy\/a1$/)).toBeInTheDocument()
+		expect(screen.getByText(/Then rotate this token/)).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/tokens/t4/webhook-secret`)).toBe(true)
+		await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+		await waitFor(() => expect(screen.queryByText('whsec_onceonly')).not.toBeInTheDocument())
+	})
+
 	it('rotating shows the new token once', async () => {
 		api('developer', () => [MINE], {
 			[`POST ${W}/tokens/t1/rotate`]: { body: { id: 't1', token: 'ss_p_rotatedvalue' } },
