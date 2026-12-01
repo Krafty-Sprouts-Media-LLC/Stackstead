@@ -296,21 +296,23 @@ export function SettingLine({ l }: { l: Line }) {
 		<div
 			id={`set-${l.k}`}
 			className={cn(
-				'flex min-h-13 flex-wrap items-center justify-between gap-x-4.5 gap-y-2 border-line py-2 not-first:border-t',
+				'flex min-h-13 flex-wrap items-center justify-between gap-4.5 border-line py-2 not-first:border-t',
 				l.soon && 'opacity-60',
 			)}
 		>
-			<span className="flex min-w-0 items-center gap-1.5">
-				<span className="min-w-0">{l.label}</span>
-				{tip && <InfoHint text={tip} />}
-				{dirty && (
-					<span
-						role="img"
-						aria-label="Changed from the default"
-						title="Changed from the default"
-						className="size-1.5 shrink-0 rounded-full bg-brand"
-					/>
-				)}
+			<span className="min-w-0 flex-1">
+				<span className="inline-flex items-center gap-1.5">
+					<span className="min-w-0">{l.label}</span>
+					{tip && <InfoHint text={tip} />}
+					{dirty && (
+						<span
+							role="img"
+							aria-label="Changed from the default"
+							title="Changed from the default"
+							className="size-1.5 shrink-0 rounded-full bg-brand"
+						/>
+					)}
+				</span>
 			</span>
 			<span className="flex min-w-0 max-w-full items-center justify-end gap-3">
 				{dirty && l.save && !l.readonly && l.def !== undefined && (

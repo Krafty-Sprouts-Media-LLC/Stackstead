@@ -48,6 +48,7 @@ export function Section({
 				<div className="flex items-center gap-1.75">
 					<h2 className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">
 						{title}
+						{count != null && ' '}
 						{count != null && <span className="font-medium text-ink-3 tabular-nums">{count}</span>}
 					</h2>
 					{hint && <InfoHint text={hint} />}

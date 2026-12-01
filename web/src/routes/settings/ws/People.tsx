@@ -100,7 +100,7 @@ export function People() {
 						value={inviteRole}
 						onChange={(r) => setInviteRole(r as Role)}
 						options={roleOptions}
-						className="w-auto gap-0 border-0 bg-bg px-2.75 py-0 text-sm ring-1 ring-line-strong ring-inset data-[size=sm]:h-8.5 data-[size=sm]:rounded-lg"
+						className="w-auto gap-0 border-0 bg-bg px-2.75 py-0 text-sm ring-1 ring-line-strong ring-inset h-8.5! rounded-lg!"
 					/>
 					<Button type="submit" size="sm" className="gap-1.75">
 						Invite

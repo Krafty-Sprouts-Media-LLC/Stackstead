@@ -47,6 +47,7 @@ export class FakeSocket {
 export const screenLog = {
 	written: '' as string,
 	pasted: [] as string[],
+	cleared: 0,
 	onData: null as null | ((d: string) => void),
 }
 
@@ -69,6 +70,9 @@ export function fakeScreen(): Screen {
 			screenLog.pasted.push(t)
 		},
 		find: () => true,
+		clear: () => {
+			screenLog.cleared += 1
+		},
 		dispose: () => {},
 	}
 }
@@ -78,6 +82,7 @@ export function useFakeTerminal() {
 	FakeSocket.all = []
 	screenLog.written = ''
 	screenLog.pasted = []
+	screenLog.cleared = 0
 	screenLog.onData = null
 	sessionStorage.clear()
 	vi.stubGlobal('WebSocket', FakeSocket)

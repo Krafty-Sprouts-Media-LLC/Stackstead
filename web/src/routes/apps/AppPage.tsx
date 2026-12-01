@@ -7,13 +7,13 @@
 // one line of time. What is it made of? One strip of facts, the Stackstead way
 // its last cell. The copy shown is in the address (?env=<name>), production first.
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRightIcon } from 'lucide-react'
 import { useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
 import { appMapQuery } from '@/api/app-map'
 import { projectNotesQuery, projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { Dot } from '@/components/dot'
 import { FactCell, FactsStrip } from '@/components/facts-strip'
+import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { ProblemStrip } from '@/components/problem-strip'
 import { MORE } from '@/components/section'
@@ -107,188 +107,198 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const own = parts.filter((x) => x.kind !== 'outside').length
 
 	return (
-		<div className="py-3">
+		<div className="pb-3">
 			<AppTop p={p} env={env} tab="overview" />
 
-			<div className="@container mt-6 grid gap-8.5">
-				{mine.length > 0 && (
-					<div className="grid gap-2">
-						{mine.map((a) => (
-							<ProblemStrip
-								key={a.id}
-								tone={a.severity === 'advisory' ? 'warn' : 'err'}
-								title={a.title}
-								cause={a.what}
-							>
-								{dev && (
-									<WrongPortFix
-										ws={w.id}
-										alert={a}
-										onDone={() => {
-											void alerts.refetch()
-											void deps.refetch()
-										}}
-									/>
-								)}
-								<Go href={a.link} className={OUTLINE}>
-									Open it
-								</Go>
-							</ProblemStrip>
-						))}
-					</div>
-				)}
-
-				{owner && freshData && (
-					<ProblemStrip
-						tone="idea"
-						title="Its data can still come from Dokploy"
-						cause="Its databases have not started yet, so they can take Dokploy's data before anything runs."
-					>
-						<Go href={`/${w.id}/imports?into=${p.id}`} className={OUTLINE}>
-							Bring its data from Dokploy
-						</Go>
-					</ProblemStrip>
-				)}
-
-				{mine.length === 0 && st.tone === 'ok' && (
-					<p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-base">
-						<Dot tone="ok" className="self-center" />
-						<b className="font-semibold">{p.name} is healthy.</b>
-						<span className="text-ink-2">
-							Every part answers its health check
-							{live && (
-								<>
-									, live on <span className="font-mono">{deployVersion(live)}</span> since{' '}
-									{ago(live.createdAt)}
-								</>
-							)}
-							.
-						</span>
-					</p>
-				)}
-
-				<CopiesLines envs={envs} live={liveCommits(deps.data ?? [], p.id)} base={base} />
-
-				{map.isError && <p className="text-ink-2">The app's parts could not be read. {map.error.message}</p>}
-
-				{m && !m.environment && (
-					<div className="py-9 text-center text-ink-3">
-						<p className="font-semibold">{p.name} has no environment yet</p>
-						<p className="mx-auto mt-1 max-w-110 text-ink-2">
-							An environment is one copy of the app on one server, for example production. Its parts live in
-							it.
-						</p>
-						{atLeast(w.role, 'admin') && (
-							<Go href={`${base}/settings`} className={cn(OUTLINE, 'mt-4')}>
-								Add an environment
-							</Go>
-						)}
-					</div>
-				)}
-
-				{m?.environment && shown && (
-					<>
-						{parts.length > 0 && <HowItIsDoing ws={w.id} app={p.slug ?? p.id} parts={parts} />}
-
-						<div className="grid grid-cols-1 gap-x-12 gap-y-9 @5xl:grid-cols-map">
-							<section aria-label="Its parts" className="min-w-0">
-								<div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
-									<h2 className="text-h2 font-semibold tracking-h2">
-										Its parts{' '}
-										{own > 0 && (
-											<span className="ml-1 font-medium text-ink-3 tabular-nums">
-												{up} of {own} running
-											</span>
-										)}
-									</h2>
-									<Go href={`${base}/settings`} className={MORE}>
-										Sizes and copies
-										<ArrowRightIcon className="size-3.5" aria-hidden="true" />
+			{/* redesign/v7 .tab-body (28px over the page), then .v7c (6px more). */}
+			<div data-v7="tab-body" className="pt-7">
+				<div data-v7="v7c" className="@container mt-1.5 grid gap-8.5">
+					{mine.length > 0 && (
+						<div className="grid gap-2">
+							{mine.map((a) => (
+								<ProblemStrip
+									key={a.id}
+									tone={a.severity === 'advisory' ? 'warn' : 'err'}
+									title={a.title}
+									cause={a.what}
+								>
+									{dev && (
+										<WrongPortFix
+											ws={w.id}
+											alert={a}
+											onDone={() => {
+												void alerts.refetch()
+												void deps.refetch()
+											}}
+										/>
+									)}
+									<Go href={a.link} className={OUTLINE}>
+										Open it
 									</Go>
-								</div>
-								{parts.length === 0 ? (
-									<p className="text-ink-2">
-										Nothing in {m.environment.name} yet.{' '}
-										{dev
-											? 'Add a part from an image, import a Compose file, or add a database.'
-											: 'A developer, admin or owner can add parts.'}
-									</p>
-								) : (
-									<PartsMap
-										parts={parts}
-										selected={selected}
-										onSelect={(x) => setSelected((s) => (s === x ? null : x))}
-										appName={p.name}
-										appId={p.id}
-									/>
-								)}
-								{selPart && (
-									<PartPanel
-										ws={w.id}
-										app={p.slug ?? p.id}
-										part={selPart}
-										onClose={() => setSelected(null)}
-										developer={dev}
-										admin={atLeast(w.role, 'admin')}
-										owner={atLeast(w.role, 'owner')}
-										appName={p.name}
-										env={q ? shown?.name : undefined}
-									/>
-								)}
-							</section>
-							<WhatHappened
-								ws={w.id}
-								app={p.slug ?? p.id}
-								projectId={p.id}
-								env={shown}
-								deploys={deps.data ?? []}
-								alerts={mine}
-							/>
+								</ProblemStrip>
+							))}
 						</div>
+					)}
 
-						<section aria-label="What it is made of" className="min-w-0">
-							<h2 className="mb-3 text-h2 font-semibold tracking-h2">What it is made of</h2>
-							<FactsStrip label={`What ${p.name} is made of`}>
-								<FactCell
-									label="Address"
-									value={address ?? 'None, kept private'}
-									note={
-										main &&
-										dev && (
-											<>
-												{address ? 'HTTPS, renewed by itself · ' : ''}
-												<Go
-													href={`${base}/domains?part=${encodeURIComponent(main.name)}`}
-													className="font-medium text-brand hover:underline hover:underline-offset-3"
-												>
-													{address ? 'Add a domain' : 'Add an address'}
-												</Go>
-											</>
-										)
-									}
-								/>
-								<CodeFact ws={w.id} mainId={main?.id} branch={shown.gitBranch} />
-								<ServerFact
+					{owner && freshData && (
+						<ProblemStrip
+							tone="idea"
+							title="Its data can still come from Dokploy"
+							cause="Its databases have not started yet, so they can take Dokploy's data before anything runs."
+						>
+							<Go href={`/${w.id}/imports?into=${p.id}`} className={OUTLINE}>
+								Bring its data from Dokploy
+							</Go>
+						</ProblemStrip>
+					)}
+
+					{mine.length === 0 && st.tone === 'ok' && (
+						<p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-base">
+							<Dot tone="ok" className="self-center" />
+							<b className="font-semibold">{p.name} is healthy.</b>
+							<span className="text-ink-2">
+								Every part answers its health check
+								{live && (
+									<>
+										, live on <span className="font-mono">{deployVersion(live)}</span> since{' '}
+										{ago(live.createdAt)}
+									</>
+								)}
+								.
+							</span>
+						</p>
+					)}
+
+					<CopiesLines envs={envs} live={liveCommits(deps.data ?? [], p.id)} base={base} />
+
+					{map.isError && (
+						<p className="text-ink-2">The app's parts could not be read. {map.error.message}</p>
+					)}
+
+					{m && !m.environment && (
+						<div className="py-9 text-center text-ink-3">
+							<p className="font-semibold">{p.name} has no environment yet</p>
+							<p className="mx-auto mt-1 max-w-110 text-ink-2">
+								An environment is one copy of the app on one server, for example production. Its parts live in
+								it.
+							</p>
+							{atLeast(w.role, 'admin') && (
+								<Go href={`${base}/settings`} className={cn(OUTLINE, 'mt-4')}>
+									Add an environment
+								</Go>
+							)}
+						</div>
+					)}
+
+					{m?.environment && shown && (
+						<>
+							{parts.length > 0 && <HowItIsDoing ws={w.id} app={p.slug ?? p.id} parts={parts} />}
+
+							<div data-v7="v7c-grid" className="grid grid-cols-1 gap-x-12 gap-y-9 @map:grid-cols-map">
+								<section aria-label="Its parts" className="min-w-0">
+									<div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
+										<h2 className="text-h2 font-semibold tracking-h2">
+											Its parts{' '}
+											{own > 0 && (
+												<span className="ml-1 font-medium text-ink-3 tabular-nums">
+													{up} of {own} running
+												</span>
+											)}
+										</h2>
+										<Go href={`${base}/settings`} className={MORE}>
+											Sizes and copies
+											<Glyph name="arrow" className="size-3.5" aria-hidden="true" />
+										</Go>
+									</div>
+									{parts.length === 0 ? (
+										<p className="text-ink-2">
+											Nothing in {m.environment.name} yet.{' '}
+											{dev
+												? 'Add a part from an image, import a Compose file, or add a database.'
+												: 'A developer, admin or owner can add parts.'}
+										</p>
+									) : (
+										<PartsMap
+											parts={parts}
+											selected={selected}
+											onSelect={(x) => setSelected((s) => (s === x ? null : x))}
+											appName={p.name}
+											appId={p.id}
+										/>
+									)}
+									{selPart && (
+										<PartPanel
+											ws={w.id}
+											app={p.slug ?? p.id}
+											part={selPart}
+											onClose={() => setSelected(null)}
+											developer={dev}
+											admin={atLeast(w.role, 'admin')}
+											owner={atLeast(w.role, 'owner')}
+											appName={p.name}
+											env={q ? shown?.name : undefined}
+										/>
+									)}
+								</section>
+								<WhatHappened
 									ws={w.id}
-									server={m.environment.serverName}
-									serverId={m.environment.serverId}
-									held={set}
+									app={p.slug ?? p.id}
+									projectId={p.id}
+									env={shown}
+									deploys={deps.data ?? []}
+									alerts={mine}
 								/>
-								<BackupsFact ws={w.id} projectId={p.id} env={shown.name} appName={p.name} />
-								<VariablesFact ws={w.id} app={p.slug ?? p.id} mainId={main?.id} />
-								<WayFact
-									href={`${base}/way${q}`}
-									appName={p.name}
-									of={todos.length}
-									left={todoLeft}
-									exceptions={exceptions.length}
-									next={todos.find((n) => !n.doneAt)?.text}
-									keep={exceptions[0]?.text}
-								/>
-							</FactsStrip>
-						</section>
-					</>
-				)}
+							</div>
+
+							<section aria-label="What it is made of" className="min-w-0">
+								<h2
+									data-v7="v7c-made-h"
+									className="mb-3 flex items-center gap-1.75 text-h2 font-semibold tracking-h2"
+								>
+									What it is made of
+								</h2>
+								<FactsStrip label={`What ${p.name} is made of`}>
+									<FactCell
+										label="Address"
+										value={address ?? 'None, kept private'}
+										note={
+											main &&
+											dev && (
+												<>
+													{address ? 'HTTPS, renewed by itself · ' : ''}
+													<Go
+														href={`${base}/domains?part=${encodeURIComponent(main.name)}`}
+														className="font-medium text-brand hover:underline hover:underline-offset-3"
+													>
+														{address ? 'Add a domain' : 'Add an address'}
+													</Go>
+												</>
+											)
+										}
+									/>
+									<CodeFact ws={w.id} mainId={main?.id} branch={shown.gitBranch} />
+									<ServerFact
+										ws={w.id}
+										server={m.environment.serverName}
+										serverId={m.environment.serverId}
+										held={set}
+									/>
+									<BackupsFact ws={w.id} projectId={p.id} env={shown.name} appName={p.name} />
+									<VariablesFact ws={w.id} app={p.slug ?? p.id} mainId={main?.id} />
+									<WayFact
+										href={`${base}/way${q}`}
+										appName={p.name}
+										of={todos.length}
+										left={todoLeft}
+										exceptions={exceptions.length}
+										next={todos.find((n) => !n.doneAt)?.text}
+										keep={exceptions[0]?.text}
+									/>
+								</FactsStrip>
+							</section>
+						</>
+					)}
+				</div>
 			</div>
 
 			{dev && shown && <NewServiceDialog envId={shown.id} open={adding} onOpenChange={setAdding} />}

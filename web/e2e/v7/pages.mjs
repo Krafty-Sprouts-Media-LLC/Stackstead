@@ -1,0 +1,11 @@
+// The pages the V7 match check compares (e2e/v7-match.mjs): where each opens in
+// the drawing and on the dev seed, and its key elements, each a drawing
+// selector and the name its live twin carries in `data-v7`. `skip` leaves out
+// properties that follow the content (the seed's data is not the drawing's),
+// and `deliberate` names a difference kept on purpose, with its reason.
+import { deployments } from './deployments.mjs'
+import { frame } from './frame.mjs'
+import { metrics7 } from './metrics.mjs'
+import { overview } from './overview.mjs'
+
+export const PAGES = [frame, overview, deployments, metrics7]

@@ -26,6 +26,9 @@ and `redesign/README.md`.
 - 2026-11-24: A database is a part of its app (redesign/v6): no Databases list or pages; its own settings, tunnel, upgrade and snapshots live in the app's tabs for that part.
 - 2026-11-24: A server's Overview chart switch is CPU, Memory, Disk (with its 90% alert line) and Network; Disk history stays. The range buttons stay; Rename lives in a server's Danger zone; a server's head row shows only what its helper reports.
 - 2026-11-24: An app's Settings, Notifications shows only the alert-routing spec's lines (where its outages go, Matters less, people to tell, Production is, each copy quiet or loud). The drawing's per-kind alert switches are dropped, not shown as Coming soon (PR 494).
+- 2026-12-01: V7 pull requests do not merge on green CI and the session's own review: the main session reviews each against `redesign/v7`, and it merges only on the owner's "merge #N". A PR is green only when every job its changes call for has run.
+- 2026-12-01: The sidebar's Update tag on the control server shows to owners and admins only.
+- 2026-12-01: Deployments follows `deploys7.js` word for word: the drawn step names, the drawn row icons, The last lines for any deploy that has them, the Deploy button always "Deploy" (off with the drawn tooltip while one runs), part dots with the dashboard's tooltip, not the browser's title.
 - 2026-12-01: An app's password covers every address that shows it (#1181). An address without a password of its own asks for the app's, unless "No password on this address" (off by default, admins, in Activity) makes it public on purpose; the switch shows on the Addresses tab only when the app has a password. Redirecting addresses keep the password for older helpers (#1174).
 - 2026-12-01: An address that asks for a password (its own or the app's) always sends HTTP to HTTPS first, whatever its Force HTTPS; Force HTTPS cannot be turned off for it, and the API refuses with the reason (#1185). The addresses list's `forceHttps` says what the address does. When an app's last password goes, "No password on this address" is turned off on its addresses.
 
@@ -65,3 +68,4 @@ happened, where and how without reading every diff:
 Before the first page, a dev seed (through the action registry, so the one
 write path holds) loads data shaped like `redesign/v6/data.js`, so the live
 dashboard has apps, servers and alerts to compare.
+- 2026-12-01: An app's Metrics follows V7: range and comparison, three visitor cards with deploy marks, a table of what each part uses. (docs/notes/v6-match/53-v7-metrics.md)

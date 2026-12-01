@@ -3,28 +3,35 @@
 // Docker, Proxy, Firewall), Show install command while it waits for its helper, and the
 // tabs Overview, Terminal and Settings (redesign/v6 views/servers.js).
 import { useQuery } from '@tanstack/react-query'
-import { ServerIcon, SparklesIcon, TerminalSquareIcon } from 'lucide-react'
+import { CopyIcon, ServerIcon, SparklesIcon, TerminalSquareIcon } from 'lucide-react'
 import { overviewQuery } from '@/api/overview'
 import type { Server } from '@/api/types'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
+import { copy } from '@/components/copy'
 import { Dot, type DotTone } from '@/components/dot'
 import { hueStyle } from '@/components/lane'
 import { StateWord } from '@/components/state'
 import { Tabs } from '@/components/tabs'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ago } from '@/lib/format'
-import { CONN, closedPorts, type Software, size, unreachable, usage, version } from '@/routes/servers/parts'
+import { CONN, closedPorts, type Software, unreachable, usage, version } from '@/routes/servers/parts'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** A server's tabs. */
 export type ServerTab = 'overview' | 'terminal' | 'settings'
 
-/** The word beside a server's name: Healthy, Running with a full disk, or its connection state. */
-export function serverState(s: Server): { tone: DotTone; word: string } {
+/**
+ * The word beside a server's name: Healthy, a full disk, or its connection state. In its own header
+ * the drawing says "Running, disk 81% full" and "Running, but visitors cannot reach it"; in a row of
+ * a list it says "Disk 81% full" and "Visitors cannot reach it".
+ */
+export function serverState(s: Server, where: 'head' | 'row' = 'row'): { tone: DotTone; word: string } {
+	const head = where === 'head'
 	if (s.status === 'online' && unreachable(s as Server & Software))
-		return { tone: 'warn', word: 'Running, but visitors cannot reach it' }
+		return { tone: 'warn', word: head ? 'Running, but visitors cannot reach it' : 'Visitors cannot reach it' }
 	const u = usage(s)
-	if (u && u.disk >= 80) return { tone: 'warn', word: `Disk ${u.disk}% full` }
+	if (u && u.disk >= 80)
+		return { tone: 'warn', word: head ? `Running, disk ${u.disk}% full` : `Disk ${u.disk}% full` }
 	const [tone, word] = CONN[s.status]
 	return s.status === 'online' ? { tone, word: 'Healthy' } : { tone, word }
 }
@@ -33,7 +40,7 @@ export function serverState(s: Server): { tone: DotTone; word: string } {
 export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; onInstall: () => void }) {
 	const w = useCurrentWorkspace()
 	const assistant = useOptionalAssistant()
-	const st = serverState(s)
+	const st = serverState(s, 'head')
 	const ov = useQuery(overviewQuery(w.id, '1h'))
 	const apps = ov.data?.servers.find((x) => x.id === s.id)?.apps.length
 	const sw = s as Server & Software
@@ -79,8 +86,8 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 					</span>
 					<div className="min-w-0">
 						<h1 className="flex min-w-0 flex-wrap items-center gap-3 text-title font-semibold tracking-tight break-all max-md:text-title-s">
-							{s.name}
-							<StateWord tone={st.tone} className="text-more tracking-normal">
+							{s.name}{' '}
+							<StateWord tone={st.tone} className="text-more">
 								{st.word}
 							</StateWord>
 						</h1>
@@ -90,8 +97,17 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 									{apps} {apps === 1 ? 'app' : 'apps'}
 								</span>
 							)}
-							{size(s) && <span>{`${size(s)}${s.arch ? `, ${s.arch}` : ''}`}</span>}
-							{s.hostname && <span className="font-mono break-all">{s.hostname}</span>}
+							{s.ip && (
+								<button
+									type="button"
+									className="inline-flex items-center gap-1.5 font-mono hover:text-ink"
+									aria-label={`Copy the address ${s.ip}`}
+									onClick={() => copy(s.ip ?? '')}
+								>
+									{s.ip}
+									<CopyIcon className="size-3.75" aria-hidden="true" />
+								</button>
+							)}
 						</p>
 						{s.status !== 'online' && <p className="mt-1 text-ink-2">{s.statusSentence}</p>}
 						<p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-note">

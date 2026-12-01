@@ -851,6 +851,33 @@ func TestConnect_KeepsAHelperThatAnswersPings(t *testing.T) {
 	}
 }
 
+// The time a ping takes to come back is what the helper "answers in" (V7,
+// servers): unknown until the first ping has been answered, then a real figure.
+func TestConnect_RemembersHowFastAHelperAnswers(t *testing.T) {
+	e := newHubEnvWith(t, func(d *fleet.Deps) {
+		d.PingInterval = 50 * time.Millisecond
+		d.PingTimeout = 200 * time.Millisecond
+	})
+	id, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{})
+	recv(t, c)
+	if _, ok := e.hub.AnswersIn(id); ok {
+		t.Fatal("a time was reported before any ping was answered")
+	}
+	go func() {
+		for {
+			if _, _, err := c.Read(context.Background()); err != nil {
+				return
+			}
+		}
+	}()
+	eventually(t, "a ping to be answered", func() bool {
+		d, ok := e.hub.AnswersIn(id)
+		return ok && d > 0 && d < time.Second
+	})
+}
+
 // #47: a sample's time comes from the helper's clock; one far off is
 // stored at the time it arrived, so a skewed clock cannot plant rows in
 // the future or rewrite the past.

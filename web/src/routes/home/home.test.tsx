@@ -92,7 +92,7 @@ describe('attention', () => {
 		expect(items[0].href).toBe('/deployments/d2')
 	})
 
-	it('a nearly full disk offers its clearing as coming soon, not as a working button', () => {
+	it('a nearly full disk points to the server, with no clearing button', () => {
 		const items = attention(
 			[
 				server({
@@ -104,7 +104,7 @@ describe('attention', () => {
 			[],
 		)
 		const disk = items.find((i) => i.key.startsWith('disk-'))
-		expect(disk?.soon).toBe('Clear the build cache and unused images')
+		expect(disk).not.toHaveProperty('soon')
 		expect(disk?.href).toBe('/servers/edge-01')
 	})
 

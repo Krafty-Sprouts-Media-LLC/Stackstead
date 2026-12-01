@@ -86,6 +86,8 @@ describe('the dashboard', () => {
 	it('every colour a class names is one the theme has', () => {
 		const theme = read('styles.css')
 		const known = new Set([...theme.matchAll(/--color-([a-z0-9-]+):/g)].map((m) => m[1]))
+		// A size the theme names (--text-lead) is a size, not a colour.
+		const sizes = new Set([...theme.matchAll(/--text-([a-z0-9-]+):/g)].map((m) => m[1]))
 		const keyword = new Set(['transparent', 'current', 'inherit', 'none', 'white', 'black'])
 		// Components only: the stylesheet's own CSS properties (text-shadow, stroke-dashoffset) are not classes.
 		const hits = [...TOKEN_FILES]
@@ -97,7 +99,13 @@ describe('the dashboard', () => {
 					),
 				]
 					.map((m) => [m[1], m[2]] as const)
-					.filter(([kind, name]) => looksLikeColour(kind, name) && !known.has(name) && !keyword.has(name))
+					.filter(
+						([kind, name]) =>
+							looksLikeColour(kind, name) &&
+							!known.has(name) &&
+							!keyword.has(name) &&
+							!(kind === 'text' && sizes.has(name)),
+					)
 					.map(([kind, name]) => `${f}: ${kind}-${name}`),
 			)
 		expect([...new Set(hits)]).toEqual([])
@@ -139,7 +147,7 @@ function stripCommentsForColours(src: string): string {
 /** Utilities that share a colour's prefix but are not colours: sizes, widths, styles, places. */
 const NOT_COLOUR: Record<string, RegExp> = {
 	bg: /^(clip-|origin-|blend-|repeat|no-repeat|fixed|local|scroll|cover|contain|center|top|bottom|left|right|linear|radial|conic|gradient|none$)/,
-	text: /^(title|title-s|say|head|h2|sec|ui|note|more|tag|figure|smaller|chip|avatar|xs|sm|base|lg|xl|\d*xl|left|right|center|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip)$/,
+	text: /^(title|title-s|say|head|h2|sec|fine|mono|ui|note|more|tag|figure|smaller|chip|avatar|xs|sm|base|lg|xl|\d*xl|left|right|center|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip)$/,
 	border: /^(x|y|t|b|l|r|s|e|\d|solid|dashed|dotted|double|hidden|none|collapse|separate|spacing)/,
 	ring: /^(\d|inset|offset)/,
 	stroke: /^\d/,

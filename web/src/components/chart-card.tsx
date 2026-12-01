@@ -3,9 +3,9 @@
 // the same hours yesterday (in words: a percentage of a noisy line says little),
 // and a real chart of the period under it. The range (Live, 24 hours, 7 days)
 // sits once above a row of cards: CHART_RANGES.
-import { TrendingDownIcon, TrendingUpIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { MetricsRange } from '@/api/types'
+import { Glyph } from '@/components/glyph'
 import { cn } from '@/lib/utils'
 
 /** V7's three ranges; Live is the last hour. */
@@ -99,21 +99,25 @@ export function ChartCard({
 	chart?: ReactNode
 	className?: string
 }) {
-	const Trend = compare?.dir === 'up' ? TrendingUpIcon : compare?.dir === 'down' ? TrendingDownIcon : null
+	const trend = compare?.dir === 'up' ? 'trendUp' : compare?.dir === 'down' ? 'trendDown' : null
 	return (
 		<figure
 			aria-label={label}
 			data-bad={bad ? 'true' : undefined}
+			data-v7="v7c-card"
 			className={cn(
-				'm-0 flex min-w-0 flex-col rounded-card bg-bg px-4.5 pt-4 pb-3.5 ring-1 ring-line transition-shadow ring-inset hover:ring-line-strong',
-				bad && 'ring-err/40',
+				'm-0 flex min-w-0 flex-col rounded-14 bg-bg px-4.5 pt-4 pb-3.5 shadow-line transition-card hover:shadow-edge',
+				bad && 'shadow-bad-edge hover:shadow-bad-edge',
 				className,
 			)}
 		>
-			<p className="text-note font-medium text-ink-3">{label}</p>
+			<p data-v7="v7c-k" className="text-note font-medium text-ink-3">
+				{label}
+			</p>
 			<p
+				data-v7="v7c-v"
 				className={cn(
-					'mt-1 text-figure font-semibold tracking-tight tabular-nums',
+					'mt-1 text-figure font-semibold tracking-figure tabular-nums',
 					bad ? 'text-err-ink' : 'text-ink',
 				)}
 			>
@@ -122,12 +126,13 @@ export function ChartCard({
 			</p>
 			{compare && (
 				<p
+					data-v7="v7c-d"
 					className={cn(
 						'mt-1 mb-3.5 inline-flex items-center gap-1 text-note',
 						compare.bad ? 'text-err-ink' : 'text-ink-3',
 					)}
 				>
-					{Trend && <Trend className="size-3.5" aria-hidden="true" />}
+					{trend && <Glyph name={trend} className="size-3.5" aria-hidden="true" />}
 					{compare.text}
 				</p>
 			)}

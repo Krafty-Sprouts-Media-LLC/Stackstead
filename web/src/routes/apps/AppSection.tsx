@@ -13,6 +13,7 @@ import { FormError } from '@/auth/layout'
 import { Empty } from '@/components/empty'
 import { Section } from '@/components/section'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { AddEnvironmentPanel } from '@/routes/apps/AddEnvironment'
 import { AppDeployments } from '@/routes/apps/AppDeployments'
 import { AppDomains } from '@/routes/apps/AppDomains'
@@ -47,6 +48,9 @@ export type ProjectSection = (typeof APP_SECTIONS)[number] | 'services'
 type Tab = Exclude<ProjectSection, 'services'>
 
 /** One app at one of its sections; env is the environment name from the address. */
+/** The tabs rebuilt to V7, which use the page's full width (the rest keep v6's until theirs). */
+const V7_TABS = new Set<string>(['deployments', 'metrics'])
+
 export function ProjectPage({
 	id,
 	env,
@@ -175,10 +179,10 @@ function AppSectionView({
 
 	return (
 		// The app's header spans V7's page width; a tab keeps v6's width until its V7 page is built.
-		<div className="py-3">
+		<div className="pb-3">
 			<AppTop p={p} env={env} tab={section} deployOpen={deployingApp} onDeployOpen={setDeployingApp} />
 
-			<div className="mt-7 max-w-270">
+			<div className={cn('mt-7', !V7_TABS.has(section) && 'max-w-270')}>
 				{section === 'deployments' && (
 					<div className="grid grid-cols-1 gap-10">
 						<AppDeployments
@@ -209,7 +213,14 @@ function AppSectionView({
 				)}
 				{section === 'metrics' && (
 					<div className="grid grid-cols-1 gap-10">
-						<AppMetrics app={p.name} parts={partsOf.data?.parts ?? []} detail={part} href={here} />
+						<AppMetrics
+							app={p.name}
+							project={p}
+							env={current}
+							parts={partsOf.data?.parts ?? []}
+							detail={part}
+							href={here}
+						/>
 						{/* A part's own charts open when its row is clicked (v6 keeps the tab to the rows). */}
 						{part && (
 							<Section
