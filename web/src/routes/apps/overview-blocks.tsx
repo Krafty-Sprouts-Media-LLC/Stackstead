@@ -4,18 +4,13 @@
 // one line of time; and the cells of What it is made of (code, server, backups,
 // variables and, last, the Stackstead way). Each cell reads its own data.
 import { useQuery } from '@tanstack/react-query'
-import {
-	ArrowRightIcon,
-	CircleAlertIcon,
-	CircleCheckIcon,
-	GitBranchIcon,
-	TriangleAlertIcon,
-} from 'lucide-react'
+import { GitBranchIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Alert } from '@/api/alerts'
 import { type Environment, serviceQuery, type WorkspaceDeployment } from '@/api/apps'
 import { coverageQuery } from '@/api/backups'
 import { FactCell } from '@/components/facts-strip'
+import { Glyph } from '@/components/glyph'
 import { InfoHint } from '@/components/hint'
 import { Go } from '@/components/link'
 import { MORE } from '@/components/section'
@@ -172,9 +167,9 @@ export function WhatHappened({
 			at: a.openedAt,
 			icon:
 				a.severity === 'advisory' ? (
-					<TriangleAlertIcon className="size-4 text-warn" aria-hidden="true" />
+					<Glyph name="warn" className="size-4 text-warn" aria-hidden="true" />
 				) : (
-					<CircleAlertIcon className="size-4 text-err" aria-hidden="true" />
+					<Glyph name="alert" className="size-4 text-err" aria-hidden="true" />
 				),
 			title: a.title,
 			meta: 'Still open',
@@ -185,7 +180,7 @@ export function WhatHappened({
 					{
 						key: 'backup',
 						at: lastBackup,
-						icon: <CircleCheckIcon className="size-4 text-ok" aria-hidden="true" />,
+						icon: <Glyph name="okc" className="size-4 text-ok" aria-hidden="true" />,
 						title: 'Backed up',
 						meta: kept.map((c) => c.name).join(', '),
 						href: `/${ws}/backups?app=${projectId}`,
@@ -201,7 +196,7 @@ export function WhatHappened({
 				<h2 className="text-h2 font-semibold tracking-h2">What happened</h2>
 				<Go href={`/${ws}/apps/${app}/deployments`} className={MORE}>
 					Every deploy
-					<ArrowRightIcon className="size-3.5" aria-hidden="true" />
+					<Glyph name="arrow" className="size-3.5" aria-hidden="true" />
 				</Go>
 			</div>
 			{moments.length === 0 ? (

@@ -262,6 +262,27 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		expect(await within(row).findByText('Update')).toBeInTheDocument()
 	})
 
+	// Owner's decision: the Update tag is for owners and admins only.
+	it.each(['developer', 'viewer'] as Role[])('shows no Update tag to a %s', async (role) => {
+		api(role, {
+			'GET /api/v1/control': { body: { name: 'control-01', running: '0.8.0', newerReady: true } },
+		})
+		renderAt('/w1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		const row = await within(nav).findByRole('link', { name: /control-01/ })
+		expect(within(row).queryByText('Update')).toBeNull()
+	})
+
+	it('shows the Update tag to an admin', async () => {
+		api('admin', {
+			'GET /api/v1/control': { body: { name: 'control-01', running: '0.8.0', newerReady: true } },
+		})
+		renderAt('/w1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		const row = await within(nav).findByRole('link', { name: /control-01/ })
+		expect(await within(row).findByText('Update')).toBeInTheDocument()
+	})
+
 	it('shows how far an update has gone, live', async () => {
 		api('owner', {
 			'GET /api/v1/admin/updates': {
@@ -367,7 +388,7 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		const side = screen.getByRole('complementary', { name: 'Sidebar' })
 		const button = screen.getByRole('button', { name: 'Open the menu' })
 		expect(button).toHaveAttribute('aria-expanded', 'false')
-		expect(side).toHaveClass('max-lg:invisible')
+		expect(side).toHaveClass('max-side:invisible')
 		await userEvent.click(button)
 		expect(button).toHaveAttribute('aria-expanded', 'true')
 		await userEvent.keyboard('{Escape}')

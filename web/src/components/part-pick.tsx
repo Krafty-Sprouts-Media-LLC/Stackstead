@@ -57,7 +57,7 @@ export function PartPick({
 				),
 			]),
 		]
-		return <Seg label={label} value={value} options={options} onChange={onChange} small />
+		return <Seg label={label} value={value} options={options} onChange={onChange} />
 	}
 
 	const code = parts.filter((p) => p.runsCode)

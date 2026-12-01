@@ -34,8 +34,7 @@ import { Meter } from '@/components/meter'
 import { ProblemStrip } from '@/components/problem-strip'
 import { MORE, Section } from '@/components/section'
 import { Seg } from '@/components/seg'
-import { Tag } from '@/components/tag'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import { clock } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
@@ -507,14 +506,6 @@ export function HomePage() {
 							<Go href={`/${w.id}${i.href}`} className={OUTLINE}>
 								{i.action}
 							</Go>
-							{i.soon && (
-								<span className="inline-flex items-center gap-2">
-									<Button variant="outline" size="sm" disabled>
-										{i.soon}
-									</Button>
-									<Tag>Coming soon</Tag>
-								</span>
-							)}
 							{i.about && assistant && (
 								<button
 									type="button"
@@ -539,7 +530,7 @@ export function HomePage() {
 									key={`empty-${s.id}`}
 									className="flex flex-wrap items-center gap-2.5 rounded-note bg-side px-3.5 py-2.5 text-ui"
 								>
-									<ServerIcon className="size-4 flex-none text-ink-3" aria-hidden="true" />
+									<ServerIcon className="size-3.75 flex-none text-ink-3" aria-hidden="true" />
 									<p className="min-w-0 flex-1 basis-90">
 										<b className="font-semibold">
 											{s.name} joined {ago(s.createdAt)} and has nothing on it

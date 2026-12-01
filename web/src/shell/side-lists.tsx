@@ -75,16 +75,17 @@ export function memShare(s: Server): number | undefined {
 	return Math.round((s.latest.memUsedBytes / s.memTotalBytes) * 100)
 }
 
+// V7 .nav a.s7i (redesign/v7 app.css): 30px high, 9px gap, weight 450, the current one lifted.
 const ROW =
-	'group flex h-7.5 w-full shrink-0 items-center gap-2.25 rounded-lg px-2.5 text-left text-ui text-ink-2 transition-colors hover:bg-fill-2 hover:text-ink current:bg-bg current:text-ink current:shadow-xs current:ring-1 current:ring-line'
+	'group flex h-7.5 w-full items-center gap-2.25 rounded-lg px-2.5 font-row text-ink-2 transition-nav hover:bg-fill-2 hover:text-ink current:bg-bg current:text-ink current:shadow-on'
 /** The mark at a row's right. */
-const MARK = 'ml-auto inline-flex shrink-0 items-center text-tag text-ink-3 tabular-nums'
+const MARK = 'ml-auto inline-flex items-center text-tag text-ink-3 tabular-nums'
 
 /** A group's heading: its name, as a link to the full list, and how many. */
 function Head({ href, here, children }: { href?: string; here?: boolean; children: ReactNode }) {
 	const cls = 'inline-flex items-center gap-1.5 text-tag font-medium text-ink-3'
 	return (
-		<div className="flex items-center px-2.5 pt-2.5 pb-0.75">
+		<div data-v7="s7h" className="flex items-center px-2.5 pt-2.5 pb-0.75">
 			{href ? (
 				<HrefLink href={href} current={here} className={cn(cls, 'hover:text-ink current:text-ink')}>
 					{children}
@@ -129,6 +130,7 @@ export function AppList({ ws }: { ws: string }) {
 						key={a.p.id}
 						href={`/${ws}/apps/${slug}`}
 						current={area === 'apps' && (id === slug || id === a.p.id)}
+						data-v7={area === 'apps' && (id === slug || id === a.p.id) ? 's7i-on' : 's7i'}
 						className={ROW}
 					>
 						<AppTile name={a.p.name} tiny />
@@ -143,16 +145,18 @@ export function AppList({ ws }: { ws: string }) {
 							</span>
 						) : a.need > 0 ? (
 							<span
-								className="ml-auto grid h-4.5 min-w-4.5 shrink-0 place-items-center rounded-full bg-err px-1.25 text-tag font-semibold text-brand-ink tabular-nums"
-								title={`${a.need} ${a.need === 1 ? 'thing needs' : 'things need'} you`}
+								data-v7="count-row"
+								className="ml-auto grid h-4.5 min-w-4.5 place-items-center rounded-pill bg-err px-1.25 text-mini font-medium text-brand-ink tabular-nums"
+								role="img"
+								aria-label={`${a.need} ${a.need === 1 ? 'thing needs' : 'things need'} you`}
+								data-tip={`${a.need} ${a.need === 1 ? 'thing needs' : 'things need'} you`}
 							>
 								{a.need}
-								<span className="sr-only"> {a.need === 1 ? 'thing needs' : 'things need'} you</span>
 							</span>
-						) : (
-							<span className={MARK} title={a.word}>
+						) : null}
+						{a.deploying || a.need > 0 ? null : (
+							<span data-v7="s7m" className={MARK} role="img" aria-label={a.word} data-tip={a.word}>
 								<Dot tone={a.tone} className="mx-1" />
-								<span className="sr-only">{a.word}</span>
 							</span>
 						)}
 					</HrefLink>
@@ -162,7 +166,8 @@ export function AppList({ ws }: { ws: string }) {
 				<button
 					type="button"
 					onClick={() => setAll((x) => !x)}
-					className="flex h-6.5 shrink-0 items-center rounded-lg pl-9.5 text-left text-note text-ink-3 hover:bg-fill-2 hover:text-ink"
+					data-v7="s7more"
+					className="flex h-6.5 w-full items-center gap-2.5 rounded-lg pr-2.5 pl-9.25 text-note font-normal text-ink-3 transition-nav hover:bg-fill-2"
 				>
 					{all ? 'Fewer' : `All ${list.length} apps`}
 				</button>
@@ -181,7 +186,11 @@ const STATUS_TONE: Record<Server['status'], DotTone> = { online: 'ok', offline: 
 /** Your servers, under the heading Servers: the control server first. */
 export function ServerList({ ws }: { ws: string }) {
 	const path = useRouterState({ select: (s) => s.location.pathname })
-	const admin = !!useMe().data?.user.instanceAdmin
+	const me = useMe().data
+	const admin = !!me?.user.instanceAdmin
+	// The Update tag is for owners and admins only (owner's decision).
+	const role = me?.workspaces.find((x) => x.id === ws || x.uuid === ws || x.slug === ws)?.role
+	const runsUpdates = role === 'owner' || role === 'admin'
 	const info = useQuery(controlInfoQuery)
 	const updates = useQuery({
 		...updatesQuery,
@@ -205,17 +214,16 @@ export function ServerList({ ws }: { ws: string }) {
 						<small className="ml-1.5 text-tag text-ink-3">Control</small>
 					</span>
 					{share != null ? (
-						<span className={cn(MARK, 'text-brand')} title="Updating">
-							{share}%<span className="sr-only">, updating</span>
+						<span className={cn(MARK, 'text-brand')} data-tip="Updating">
+							{share}%
 						</span>
-					) : info.data.newerReady ? (
+					) : info.data.newerReady && runsUpdates ? (
 						<span className="ml-auto inline-flex h-4.5 shrink-0 items-center rounded-md bg-brand-soft px-1.5 text-tag font-medium text-brand">
 							Update
 						</span>
 					) : (
-						<span className={MARK}>
+						<span className={MARK} role="img" aria-label={`Healthy, ${info.data.running}`}>
 							<Dot tone="ok" className="mx-1" />
-							<span className="sr-only">Healthy, {info.data.running}</span>
 						</span>
 					)}
 				</HrefLink>
@@ -232,13 +240,17 @@ export function ServerList({ ws }: { ws: string }) {
 						<ServerIcon className="size-3.75 shrink-0 text-ink-3" aria-hidden="true" />
 						<span className="min-w-0 flex-1 truncate">{s.name}</span>
 						{s.status === 'online' && mem != null && mem >= 85 ? (
-							<span className={cn(MARK, 'text-warn-ink')} title="Memory in use">
-								{mem}%<span className="sr-only"> of its memory in use</span>
+							<span className={cn(MARK, 'text-warn-ink')} data-tip="Memory in use">
+								{mem}%
 							</span>
 						) : (
-							<span className={MARK} title={STATUS_WORD[s.status]}>
+							<span
+								className={MARK}
+								role="img"
+								aria-label={STATUS_WORD[s.status]}
+								data-tip={STATUS_WORD[s.status]}
+							>
 								<Dot tone={STATUS_TONE[s.status] ?? 'off'} className="mx-1" />
-								<span className="sr-only">{STATUS_WORD[s.status]}</span>
 							</span>
 						)}
 					</HrefLink>

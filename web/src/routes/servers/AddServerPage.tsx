@@ -1,8 +1,7 @@
 // Add a server, a page (redesign/v6 views/servers.js VIEWS.joinServer): name
 // it; the command to run on it as root shows at once (single use, for an hour;
 // a new one when the name changes); the page waits
-// for it to call in, then opens the way on: what was decided for it and what
-// fits on it (coming soon), Add its first app, and Open it. ?name= pre-fills
+// for it to call in, then opens the way on: Add its first app, and Open it. ?name= pre-fills
 // the name, for a new command for a server that never called in.
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { CheckCircle2Icon, CopyIcon, InfoIcon, LoaderCircleIcon } from 'lucide-react'
@@ -13,8 +12,6 @@ import { FormError } from '@/auth/layout'
 import { copy } from '@/components/copy'
 import { Go } from '@/components/link'
 import { Section } from '@/components/section'
-import { Seg } from '@/components/seg'
-import { Tag } from '@/components/tag'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
@@ -92,20 +89,6 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 							className="h-9 w-50 font-mono"
 							autoComplete="off"
 						/>
-						<span className="pointer-events-none flex items-center gap-2 opacity-70" aria-disabled="true">
-							<Seg
-								small
-								label="What it will do"
-								value="apps"
-								options={[
-									['apps', 'Run apps and build them'],
-									['run', 'Run apps only'],
-									['build', 'Builds only'],
-								]}
-								onChange={() => {}}
-							/>
-							<Tag>Coming soon</Tag>
-						</span>
 					</div>
 					<p className={cn('mt-2 text-note', name && !valid ? 'text-err-ink' : 'text-ink-3')}>
 						{name && !valid
@@ -159,16 +142,7 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 
 				{joined && (
 					<>
-						<Section title="Decided for it">
-							<p className="flex flex-wrap items-center gap-2 text-ink-3 opacity-70">
-								Builds here, security updates by themselves, the firewall on: each chosen from its size, and
-								changed later in its Settings. <Tag>Coming soon</Tag>
-							</p>
-						</Section>
 						<Section title="What fits on it">
-							<p className="flex flex-wrap items-center gap-2 text-ink-3 opacity-70">
-								Which of your apps would fit, with room to spare. <Tag>Coming soon</Tag>
-							</p>
 							<div className="mt-4 flex flex-wrap gap-2">
 								<Go href={`/${w.id}/new/app`} className={buttonVariants()}>
 									Add its first app

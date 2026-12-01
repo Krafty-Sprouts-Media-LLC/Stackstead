@@ -286,6 +286,31 @@ func TestServerAPI_ShowsAHelperOnTheOldAddress(t *testing.T) {
 	}
 }
 
+// A connected server says how fast its helper answers, and the address it
+// connects from; one not connected says neither (V7, servers).
+func TestServerAPI_ShowsHowFastTheHelperAnswersAndItsAddress(t *testing.T) {
+	var connected bool
+	e := newServerEnvChange(t, nil, func(d *api.Deps) {
+		d.HelperAnswersIn = func(uuid.UUID) (time.Duration, bool) { return 42*time.Millisecond + 300*time.Microsecond, connected }
+	})
+	owner, ws := e.admin()
+	id := e.addServer(t, ws, "main-01", nil)
+	_, _ = e.deps.Pool.Exec(context.Background(), `update servers set public_ip = '203.0.113.7' where id = $1`, id)
+	url := "/api/v1/workspaces/" + ws + "/servers/" + id.String()
+	_, out := e.do(owner, "GET", url, nil)
+	if _, ok := out["answersInMs"]; ok {
+		t.Fatalf("an unconnected server shows a time: %v", out)
+	}
+	if out["ip"] != "203.0.113.7" {
+		t.Fatalf("ip = %v, want 203.0.113.7", out["ip"])
+	}
+	connected = true
+	_, out = e.do(owner, "GET", url, nil)
+	if out["answersInMs"] != float64(42) {
+		t.Fatalf("answersInMs = %v, want 42", out["answersInMs"])
+	}
+}
+
 // A server whose Docker Engine is behind the current release says so (#92).
 func TestServerAPI_DockerBehind(t *testing.T) {
 	e := newServerEnv(t)

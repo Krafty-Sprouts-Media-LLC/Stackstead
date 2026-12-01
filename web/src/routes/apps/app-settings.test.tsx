@@ -215,7 +215,7 @@ describe("an app's Settings with the part picker", () => {
 		expect(within(run).getByText('Listens on')).toBeInTheDocument()
 		// It listens, so it has visitors, and its addresses are on Domains.
 		await userEvent.click(within(nav).getByRole('link', { name: 'Visitors' }))
-		expect(await screen.findByRole('button', { name: 'Open Domains' })).toBeInTheDocument()
+		expect(await screen.findByRole('button', { name: 'Open Addresses' })).toBeInTheDocument()
 	})
 
 	it('a database has Engine & version, Who reaches it, Backups and Danger zone, and no Memory it cannot keep', async () => {

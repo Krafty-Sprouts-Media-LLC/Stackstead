@@ -24,7 +24,6 @@ import { LineChart } from '@/components/line-chart'
 import { Go } from '@/components/link'
 import { Seg } from '@/components/seg'
 import { StateWord } from '@/components/state'
-import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import { zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -306,14 +305,6 @@ function Opened({ c, kind, close }: { c: UptimeCheck; kind: string; close: () =>
 			save: (v) => save.mutateAsync({ path: c.path, word: String(v) }),
 		},
 		{
-			k: 'slow',
-			label: 'Slow after',
-			type: 'pick',
-			value: 1000,
-			opts: [[1000, '1 s']],
-			soon: 'answers are not called slow yet.',
-		},
-		{
 			k: 'down',
 			label: 'Called down after',
 			type: 'info',
@@ -330,9 +321,6 @@ function Opened({ c, kind, close }: { c: UptimeCheck; kind: string; close: () =>
 					{c.serviceName}, {kind}
 				</span>
 				<span className="ml-auto flex items-center gap-1">
-					<Button size="sm" variant="ghost" disabled title="Coming soon: asks it once now, alerting nobody.">
-						Check now <Tag>Coming soon</Tag>
-					</Button>
 					<Button
 						size="sm"
 						variant="ghost"
@@ -383,9 +371,6 @@ function Opened({ c, kind, close }: { c: UptimeCheck; kind: string; close: () =>
 							Stackstead renews it by itself at 30 days, so it should have renewed by now. Renewal is failing.
 						</p>
 					</div>
-					<Button size="sm" disabled title="Coming soon: asks the proxy to answer the address and renew now.">
-						Let Stackstead's proxy answer it, and renew <Tag>Coming soon</Tag>
-					</Button>
 				</div>
 			)}
 

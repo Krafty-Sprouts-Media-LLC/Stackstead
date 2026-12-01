@@ -1,6 +1,7 @@
 // Class names joined and merged (clsx + tailwind-merge, by the cn package),
 // told about v6's own font sizes (styles.css @theme: text-title, text-ui,
-// text-note, text-tag, and text-title-s, text-say, text-head, text-h2, text-more, text-figure) so they are not mistaken for colours and dropped.
+// text-note, text-tag, and text-title-s, text-say, text-head, text-h2, text-more, and V7's text-figure, text-lead,
+// text-mono, text-mini, text-tile-xs, text-tile-lg, text-smaller, text-chip) so they are not mistaken for colours and dropped.
 import { createCn } from 'cn/config'
 
 export const cn = createCn({
@@ -19,14 +20,20 @@ export const cn = createCn({
 						'more',
 						'tag',
 						'figure',
+						'lead',
+						'mono',
+						'mini',
+						'tile-xs',
+						'tile-lg',
 						'smaller',
 						'chip',
+						'avatar',
 					],
 				},
 			],
-			tracking: [{ tracking: ['h2', 'say', 'tile', 'cap'] }],
-			'font-weight': [{ font: ['tile'] }],
-			leading: [{ leading: ['name', 'bar'] }],
+			tracking: [{ tracking: ['h2', 'say', 'lead', 'tile', 'cap', 'figure'] }],
+			'font-weight': [{ font: ['row', 'tile'] }],
+			leading: [{ leading: ['term', 'ws', 'side', 'name', 'bar'] }],
 			rounded: [{ rounded: ['chip', 'night', 'panel', 'warn', 'try'] }],
 		},
 	},
