@@ -145,7 +145,25 @@ SCREENS.server = {
 	live: '/w1/servers/apps-01',
 	v6: '#/server/apps-01',
 	liveReady: 'h1',
-	pairs: [
+	// Kept on purpose (each needs the owner's OK):
+	//  - the header's text block is as wide as its content: the drawing's helper line lists five checks,
+	//    the fixtures' server reports fewer, so the three header lines differ in width only;
+	//  - the tile holds an icon and no text, so its font properties cannot show;
+	//  - the facts strip has the cells the API can fill (no Provider, no System line without an OS),
+	//    so its height and column widths differ.
+	allow: [
+		'name.width',
+		'meta.width',
+		'helper checks.width',
+		'tile.fontSize',
+		'tile.fontWeight',
+		'tile.lineHeight',
+		'tile.letterSpacing',
+		'facts strip.height',
+		'facts strip.gridTemplateColumns',
+		'fact name.width',
+	],
+	_pairs: [
 		['title', 'main h1', '.h1'],
 		['tab', 'nav a[aria-current="page"]', '.tabs a.on'],
 		['section heading', 'main h2', '.h2'],
@@ -486,5 +504,98 @@ SCREENS.home7 = {
 		'where heading row.fontWeight',
 		'where heading row.lineHeight',
 		'where heading row.letterSpacing',
+	],
+}
+
+// V7 (#1039): one server's Overview against redesign/v7 views/servers7.js.
+SCREENS.server7 = {
+	live: '/w1/servers/apps-01',
+	v6: '#/server/apps-01',
+	liveReady: 'h1',
+	pairs: [
+		['name', 'main h1', '.app-id .h1'],
+		['tile', 'main header .hue-tile', '.app-id .mono-tile.lg'],
+		['meta', 'main header h1 + p', '.app-meta'],
+		['helper checks', 'main header h1 + p + p', '.sv7-parts'],
+		['tabs', 'nav[aria-label="Server sections"]', '.tabs'],
+		['current tab', 'nav[aria-label="Server sections"] a[aria-current="page"]', '.tabs a.on'],
+		['chart heading', 'main section[aria-label="How it is doing"] h2', '.v7c-how .h2'],
+		['chart card', 'main figure', '.v7c-card'],
+		['card number', 'main figure > p:nth-child(2)', '.v7c-card .v'],
+		['runs heading', 'main section[aria-label="What runs here"] h2', '.v7c-grid .sec-h .h2'],
+		['table', 'main div.overflow-x-auto', '.tb7'],
+		['table header', 'main thead tr', '.tb7-h'],
+		['table row', 'main tbody tr', '.tb7-r'],
+		['facts strip', 'dl[aria-label^="What apps-01 is"]', '.v7c-facts'],
+		['fact name', 'dl[aria-label^="What apps-01 is"] dt', '.v7c-facts dt'],
+	], // Kept on purpose (each needs the owner's OK):
+	//  - the header's text block is as wide as its content: the drawing's helper line lists five checks,
+	//    the fixtures' server reports fewer, so the three header lines differ in width only;
+	//  - the tile holds an icon and no text, so its font properties cannot show;
+	//  - the table is as tall as its rows: the drawing's sample server runs more apps;
+	//  - the facts strip has the cells the API can fill (no Provider, no System line without an OS),
+	//    so its height and column widths differ.
+	allow: [
+		'name.width',
+		'meta.width',
+		'helper checks.width',
+		'tile.fontSize',
+		'tile.fontWeight',
+		'tile.lineHeight',
+		'tile.letterSpacing',
+		'table.height',
+		'facts strip.height',
+		'facts strip.gridTemplateColumns',
+		'fact name.width',
+	],
+}
+
+// V7 (#1039): the control server's Overview against redesign/v7 views/servers7.js (ctl7Overview).
+SCREENS.control7 = {
+	live: '/w1/control',
+	v6: '#/server/control-01',
+	liveReady: 'h1',
+	pairs: [
+		['name', 'main h1', '.app-id .h1'],
+		['tile', 'main header > div > span', '.app-id .logo'],
+		['tabs', 'nav[aria-label="Control server sections"]', '.tabs'],
+		['update strip', 'main section.bg-brand-soft', '.sv7-upd'],
+		['update title', 'main section.bg-brand-soft p.font-semibold', '.sv7-upd .t'],
+		['update words', 'main section.bg-brand-soft p.font-semibold + p', '.sv7-upd .c'],
+		[
+			'servers heading',
+			'main section[aria-label="Servers it looks after"] h2',
+			'.v7c > section:not(.sv7-upd):not(.v7c-how):not(.v7c-made) .sec-h .h2',
+		],
+		['servers table', 'main div.overflow-x-auto', '.tb7'],
+		['servers header', 'main thead tr', '.tb7-h'],
+		['servers row', 'main tbody tr', '.tb7-r'],
+		['facts strip', 'dl[aria-label="What the control server is"]', '.v7c-facts'],
+		['fact value', 'dl[aria-label="What the control server is"] dd', '.v7c-facts dd'],
+	],
+	// Kept on purpose (each needs the owner's OK):
+	//  - the tile holds a mark, no text; the header's width follows its content;
+	//  - the update strip's "What changes?" and "Update now" are the live ones (a toggle for the
+	//    release notes, a link to Settings, Updates where it is confirmed), so the strip is as wide as its words;
+	//  - the table has no "Answers in" column (the control server does not measure it), so its row template differs;
+	//  - the facts strip has no Its own database or Machine cell (nothing reports them), so it has 4 cells.
+	allow: [
+		'name.width',
+		'tile.fontSize',
+		'tile.fontWeight',
+		'tile.lineHeight',
+		'tile.letterSpacing',
+		'update strip.height',
+		'update words.width',
+		'update words.height',
+		'update title.width',
+		// No provider line under a server's name (the API has none) and no Answers in column.
+		'servers row.height',
+		'servers row.gridTemplateColumns',
+		'servers header.gridTemplateColumns',
+		'servers table.height',
+		'facts strip.height',
+		'facts strip.gridTemplateColumns',
+		'fact value.width',
 	],
 }

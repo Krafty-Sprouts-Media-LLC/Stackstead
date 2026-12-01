@@ -260,6 +260,8 @@
 	--container-strip: 1100px;
 	/* V7's one-line notice (redesign/v7 .e7o): 12px corners. */
 	--radius-note: 12px;
+	/* V7's large tile (redesign/v7 .mono-tile.lg): 13px corners. */
+	--radius-tile: 13px;
 	/* V7's server name over its line (redesign/v7 .host-name b): 1.2. */
 	--leading-name: 1.2;
 	/* V7's page width (redesign/v7 .page): wide screens use their width, up to 1720px. */

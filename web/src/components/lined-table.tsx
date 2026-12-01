@@ -37,12 +37,15 @@ export function LinedTable<T>({
 	const line = 'grid items-center gap-4 px-4.5'
 	return (
 		// A real table laid out as a grid: every row uses the header's column template.
-		<div className={cn('overflow-x-auto rounded-2xl ring-1 ring-line ring-inset', className)}>
+		<div className={cn('overflow-x-auto rounded-card ring-1 ring-line ring-inset', className)}>
 			<table aria-label={label} className="block w-full">
 				<thead className="block">
 					<tr
 						style={{ gridTemplateColumns }}
-						className={cn(line, 'h-9.5 border-b border-line bg-side text-xs font-medium text-ink-3')}
+						className={cn(
+							line,
+							'h-9.5 border-b border-line bg-side text-xs leading-normal font-medium text-ink-3',
+						)}
 					>
 						{cols.map((c) => (
 							<th key={c.id} scope="col" className={cn('min-w-0 text-left font-medium', c.className)}>

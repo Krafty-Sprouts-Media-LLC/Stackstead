@@ -14,6 +14,7 @@ export function LineChart({
 	tone = 'brand',
 	max: top,
 	limit,
+	peak,
 	className,
 }: {
 	name: string
@@ -27,16 +28,21 @@ export function LineChart({
 	max?: number
 	/** A dashed line at this value. */
 	limit?: number
+	/** The highest reading of each point, drawn as a thin line above the average. */
+	peak?: (number | null)[]
 	className?: string
 }) {
-	const known = values.filter((v): v is number => v != null)
-	if (known.length === 0) return null
+	const known = [...values, ...(peak ?? [])].filter((v): v is number => v != null)
+	if (values.every((v) => v == null)) return null
 	const max = top ?? Math.max(...known, 1) * 1.18
 	const n = values.length
 	const x = (i: number) => (n > 1 ? (i / (n - 1)) * 100 : 0)
 	const y = (v: number) => height - (Math.min(v, max) / max) * (height - 4) - 1
 	const pts = values.map((v, i) => `${x(i).toFixed(2)},${y(v ?? 0).toFixed(2)}`)
 	const line = `M${pts.join(' L')}`
+	const peakLine = peak
+		? `M${peak.map((v, i) => `${x(i).toFixed(2)},${y(v ?? 0).toFixed(2)}`).join(' L')}`
+		: undefined
 	return (
 		<div className={className}>
 			<svg
@@ -66,6 +72,15 @@ export function LineChart({
 						strokeWidth={1.5}
 						strokeDasharray="4 4"
 						vectorEffect="non-scaling-stroke"
+					/>
+				)}
+				{peakLine && (
+					<path
+						d={peakLine}
+						className="fill-none stroke-ink-3"
+						strokeWidth={1}
+						vectorEffect="non-scaling-stroke"
+						strokeLinejoin="round"
 					/>
 				)}
 				<path

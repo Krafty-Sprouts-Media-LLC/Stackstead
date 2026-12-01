@@ -120,6 +120,12 @@ jobs:
       - name: Home
         run: node visual/compare.mjs home7 --v7 --strict
         working-directory: web
+      - name: A server
+        run: node visual/compare.mjs server7 --v7 --strict
+        working-directory: web
+      - name: The control server
+        run: node visual/compare.mjs control7 --v7 --strict
+        working-directory: web
   docs:
     needs: changes
     if: needs.changes.outputs.docs == 'true'

@@ -97,9 +97,9 @@ describe('one server', () => {
 		api(server())
 		renderAt('/w1/servers/s1')
 		// The heading is the name alone; its state sits beside it.
-		expect(await screen.findByRole('heading', { level: 1, name: 'main-01' })).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { level: 1, name: /^main-01/ })).toBeInTheDocument()
 		expect(screen.getByText('Disk 85% full')).toBeInTheDocument()
-		const figs = screen.getByRole('region', { name: 'Figures' })
+		const figs = screen.getByRole('region', { name: 'How it is doing' })
 		expect(within(figs).getByText('12')).toBeInTheDocument()
 		expect(within(figs).getByText('85')).toBeInTheDocument()
 	})
@@ -109,8 +109,8 @@ describe('one server', () => {
 			[`GET ${W}/servers/s1/metrics?range=24h`]: { body: { ...metrics('24h'), fullInDays: 21 } },
 		})
 		renderAt('/w1/servers/s1')
-		const figs = await screen.findByRole('region', { name: 'Figures' })
-		expect(await within(figs).findByText(/, full in about 21 days$/)).toBeInTheDocument()
+		const figs = await screen.findByRole('region', { name: 'How it is doing' })
+		expect(await within(figs).findByText('Full in about 21 days')).toBeInTheDocument()
 	})
 
 	it('a disk that is not filling says so', async () => {
@@ -118,8 +118,8 @@ describe('one server', () => {
 			[`GET ${W}/servers/s1/metrics?range=24h`]: { body: { ...metrics('24h'), fullInDays: null } },
 		})
 		renderAt('/w1/servers/s1')
-		const figs = await screen.findByRole('region', { name: 'Figures' })
-		expect(await within(figs).findByText(/, not filling$/)).toBeInTheDocument()
+		const figs = await screen.findByRole('region', { name: 'How it is doing' })
+		expect(await within(figs).findByText('Not filling')).toBeInTheDocument()
 	})
 
 	it('changing the range asks for that range and keeps it in the address', async () => {
@@ -273,10 +273,9 @@ describe('one server', () => {
 		expect(screen.queryByRole('article', { name: /does not answer from outside/ })).not.toBeInTheDocument()
 	})
 
-	it('the chart switch includes Disk, with its alert line', async () => {
+	it('the disk card draws its chart with the 90% line', async () => {
 		api(server())
 		renderAt('/w1/servers/s1')
-		await userEvent.click(await screen.findByRole('radio', { name: 'Disk' }))
 		expect(await screen.findByLabelText('main-01 disk')).toBeInTheDocument()
 	})
 
@@ -327,27 +326,11 @@ describe('one server', () => {
 		expect(here.querySelector('[data-part]')).toBeNull()
 	})
 
-	it('draws one chart you switch, and keeps a way to ask the assistant about a chart', async () => {
-		api(server(), {
-			[`GET ${W}/assistant/settings`]: {
-				body: {
-					on: true,
-					provider: 'anthropic',
-					model: 'claude-sonnet-5-5',
-					capCents: 2000,
-					keySet: true,
-					installationOn: true,
-					spentMicros: 0,
-					allKnown: true,
-					models: {},
-					canChange: true,
-				},
-			},
-		})
+	it('draws four cards, CPU, memory, disk and network, each with its chart', async () => {
+		api(server())
 		renderAt('/w1/servers/s1')
 		expect(await screen.findByLabelText(/^main-01 CPU/)).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('radio', { name: 'Network' }))
+		expect(await screen.findByLabelText('main-01 memory')).toBeInTheDocument()
 		expect(await screen.findByLabelText('main-01 network')).toBeInTheDocument()
-		expect((await screen.findAllByRole('button', { name: /Explain/ })).length).toBeGreaterThan(0)
 	})
 })

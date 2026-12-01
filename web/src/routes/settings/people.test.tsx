@@ -187,7 +187,7 @@ describe('Settings in the redesign', () => {
 	it("the control server's page holds everyone on the installation and every workspace", async () => {
 		api('owner', team, {}, true)
 		renderAt('/w1/control/settings?sec=people')
-		expect(await screen.findByRole('heading', { level: 1, name: 'The control server' })).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { level: 1, name: /^The control server/ })).toBeInTheDocument()
 		expect(await screen.findByRole('heading', { name: /People on this installation/ })).toBeInTheDocument()
 		const sections = screen.getByRole('navigation', { name: 'Sections' })
 		expect(within(sections).getByRole('link', { name: 'People on this installation' })).toHaveAttribute(
