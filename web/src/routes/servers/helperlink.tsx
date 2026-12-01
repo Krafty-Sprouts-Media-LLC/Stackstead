@@ -4,7 +4,7 @@
 // old address goes away. The same row, in other words, when the address that
 // worked stops working and the helper is on its last resort (#955).
 import type { Server } from '@/api/types'
-import { Problem } from '@/components/problem'
+import { ProblemStrip } from '@/components/problem-strip'
 import type { Software } from '@/routes/servers/parts'
 
 /** The host and port in an address such as wss://panel.example.com:7443/connect. */
@@ -24,8 +24,8 @@ export function HelperLinkProblem({ s }: { s: Server & Software }) {
 	const using = hostPort(l.using)
 	if (l.lastResort) {
 		return (
-			<div className="mt-6">
-				<Problem
+			<div>
+				<ProblemStrip
 					tone="warn"
 					title={`${s.name} cannot reach the control server at ${wanted}`}
 					cause={
@@ -44,8 +44,8 @@ export function HelperLinkProblem({ s }: { s: Server & Software }) {
 		)
 	}
 	return (
-		<div className="mt-6">
-			<Problem
+		<div>
+			<ProblemStrip
 				tone="warn"
 				title={`${s.name} could not reach the control server at its new address`}
 				cause={

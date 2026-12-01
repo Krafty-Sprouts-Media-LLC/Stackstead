@@ -12,7 +12,7 @@
 		"format": "biome check --write .",
 		"preview": "vite preview",
 		"visual": "node visual/compare.mjs",
-		"visual:v7": "node visual/compare.mjs home7 --v7 --strict"
+		"visual:v7": "for s in home7 server7 control7; do node visual/compare.mjs $s --v7 --strict || exit 1; done"
 	},
 	"dependencies": {
 		"@base-ui/react": "^1.9.0",

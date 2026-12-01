@@ -3,7 +3,7 @@
 import { cn } from '@/lib/utils'
 
 /** The mark in a dark tile; size-6.5 by default, size-8.5 for a list's line. */
-export function StacksteadTile({ className }: { className?: string }) {
+export function StacksteadTile({ className, iconClassName }: { className?: string; iconClassName?: string }) {
 	return (
 		<span
 			className={cn('grid size-6.5 shrink-0 place-items-center rounded-lg bg-ink text-bg', className)}
@@ -12,7 +12,7 @@ export function StacksteadTile({ className }: { className?: string }) {
 			<svg
 				viewBox="0 0 24 24"
 				aria-hidden="true"
-				className="size-3.75"
+				className={cn('size-3.75', iconClassName)}
 				fill="none"
 				stroke="currentColor"
 				strokeWidth="2.2"

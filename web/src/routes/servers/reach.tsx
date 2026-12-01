@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import type { Server } from '@/api/types'
-import { Problem } from '@/components/problem'
+import { ProblemStrip } from '@/components/problem-strip'
 import { Button } from '@/components/ui/button'
 import { closedPorts, type Reach, type Software } from '@/routes/servers/parts'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -39,8 +39,8 @@ export function ReachProblem({ s }: { s: Server & Software }) {
 		}
 	}
 	return (
-		<div className="mt-6">
-			<Problem
+		<div className="grid gap-2.5">
+			<ProblemStrip
 				tone={r.serves ? 'err' : 'warn'}
 				title={`${s.name} does not answer from outside on ${closedPorts(r)}`}
 				cause={
@@ -58,8 +58,8 @@ export function ReachProblem({ s }: { s: Server & Software }) {
 						Restart it
 					</Button>
 				)}
-			</Problem>
-			<ol className="ml-8 list-decimal space-y-1 pl-4 text-ink-2">
+			</ProblemStrip>
+			<ol className="list-decimal space-y-1 pl-9 text-ink-2">
 				<li>
 					<b className="font-medium text-ink">Your provider’s firewall.</b> In your provider’s control panel,
 					allow incoming TCP 80 and 443 (and UDP 443) to {s.name}.

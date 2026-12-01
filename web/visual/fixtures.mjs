@@ -1072,7 +1072,33 @@ const ROUTES = [
 		() => ({ body: { name: 'Krafty Sprouts Media', appDomain: 'kraftysprouts.app' } }),
 	],
 	['GET', '/api/v1/control', () => ({ body: { name: 'control-01', running: '1.3.3', newerReady: false } })],
-	['GET', '/api/v1/admin/updates', () => ({ body: { running: '1.3.3', latest: '1.3.3' } })],
+	// A newer release on offer, so the control server's page shows its update strip (#1039).
+	[
+		'GET',
+		'/api/v1/admin/updates',
+		() => ({
+			body: {
+				running: '1.3.3',
+				channel: 'final',
+				checkedAt: ago(60),
+				checkError: '',
+				offer: {
+					version: '1.3.4',
+					channel: 'final',
+					date: ago(600),
+					changelog: 'Deploys no longer wait on GitHub checks.',
+				},
+				newest: '1.3.4',
+				sourceSet: true,
+				backupSet: true,
+				days: [],
+				hour: 3,
+				timeZone: 'UTC',
+				last: null,
+			},
+		}),
+	],
+	['GET', '/api/v1/instance/backup', () => ({ body: { coverage: { lastOk: ago(60 * 10) }, storage: null } })],
 ]
 
 // The app's deploys with a result per part, as the second Deployments page reads them (#901).

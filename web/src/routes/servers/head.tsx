@@ -8,7 +8,7 @@ import { overviewQuery } from '@/api/overview'
 import type { Server } from '@/api/types'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { Dot, type DotTone } from '@/components/dot'
-import { Go } from '@/components/link'
+import { hueStyle } from '@/components/lane'
 import { StateWord } from '@/components/state'
 import { Tabs } from '@/components/tabs'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -68,31 +68,41 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 	const base = `/${w.id}/servers/${s.name}`
 	return (
 		<>
-			<header className="flex flex-wrap items-start justify-between gap-4">
-				<div className="flex min-w-0 items-start gap-3.5">
+			<header className="flex flex-wrap items-start justify-between gap-4.5">
+				<div className="flex min-w-0 items-center gap-3.5">
 					<span
-						className="grid size-11.5 shrink-0 place-items-center rounded-xl bg-sunken text-ink-2"
+						className="hue-tile grid size-11.5 shrink-0 place-items-center rounded-tile"
+						style={hueStyle(220)}
 						aria-hidden="true"
 					>
-						<ServerIcon className="size-5" />
+						<ServerIcon className="size-4.5" />
 					</span>
 					<div className="min-w-0">
-						<div className="flex flex-wrap items-center gap-2.5">
-							<h1 className="min-w-0 text-title font-semibold tracking-tight break-all">{s.name}</h1>
-							<StateWord tone={st.tone} className="text-ui">
+						<h1 className="flex min-w-0 flex-wrap items-center gap-3 text-title font-semibold tracking-tight break-all max-md:text-title-s">
+							{s.name}
+							<StateWord tone={st.tone} className="text-more tracking-normal">
 								{st.word}
 							</StateWord>
-						</div>
-						<p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-ink-2">
+						</h1>
+						<p className="mt-1.25 flex flex-wrap gap-x-4 gap-y-1 text-ui text-ink-3">
 							{apps != null && (
 								<span>
 									{apps} {apps === 1 ? 'app' : 'apps'}
 								</span>
 							)}
 							{size(s) && <span>{`${size(s)}${s.arch ? `, ${s.arch}` : ''}`}</span>}
-							{s.hostname && <span className="font-mono text-ink-3 break-all">{s.hostname}</span>}
+							{s.hostname && <span className="font-mono break-all">{s.hostname}</span>}
 						</p>
 						{s.status !== 'online' && <p className="mt-1 text-ink-2">{s.statusSentence}</p>}
+						<p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-note">
+							{checks.map(([n, tone, v]) => (
+								<span key={n} className="inline-flex items-center gap-1.5">
+									<Dot tone={tone} />
+									<b className="font-medium">{n}</b>
+									<span className="text-ink-3">{v}</span>
+								</span>
+							))}
+						</p>
 					</div>
 				</div>
 				<div className="flex flex-wrap gap-2">
@@ -102,30 +112,14 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 							Ask
 						</Button>
 					)}
-					{s.status === 'waiting' && atLeast(w.role, 'admin') ? (
+					{s.status === 'waiting' && atLeast(w.role, 'admin') && (
 						<button type="button" className={buttonVariants({ size: 'sm' })} onClick={onInstall}>
 							<TerminalSquareIcon aria-hidden="true" />
 							Show install command
 						</button>
-					) : (
-						atLeast(w.role, 'owner') && (
-							<Go href={`${base}/terminal`} className={buttonVariants({ variant: 'outline' })}>
-								<TerminalSquareIcon aria-hidden="true" />
-								Terminal
-							</Go>
-						)
 					)}
 				</div>
 			</header>
-			<p className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-note">
-				{checks.map(([n, tone, v]) => (
-					<span key={n} className="inline-flex items-center gap-1.5">
-						<Dot tone={tone} />
-						<b className="font-medium">{n}</b>
-						<span className="text-ink-3">{v}</span>
-					</span>
-				))}
-			</p>
 			<Tabs
 				label="Server sections"
 				tabs={[

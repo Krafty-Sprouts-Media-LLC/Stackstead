@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { isIPAddress } from '@/routes/settings/ControlSettings'
+import { updateSteps } from '@/routes/settings/ws/ControlPage'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -26,6 +27,15 @@ const SSLIP = {
 	tls: 'auto',
 }
 
+describe('the update steps', () => {
+	it('tick one by one from the update step, and all done when it ends', () => {
+		expect(updateSteps('downloading')).toEqual(['run', 'wait', 'wait', 'wait'])
+		expect(updateSteps('backing up')).toEqual(['ok', 'run', 'wait', 'wait'])
+		expect(updateSteps('updating')).toEqual(['ok', 'ok', 'run', 'wait'])
+		expect(updateSteps('', true)).toEqual(['ok', 'ok', 'ok', 'ok'])
+	})
+})
+
 describe('control server', () => {
 	it("is a page like a server's: Overview with Stackstead and the servers it talks to", async () => {
 		api(SSLIP, {
@@ -39,16 +49,16 @@ describe('control server', () => {
 			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: null } },
 		})
 		renderAt('/w1/control')
-		expect(await screen.findByRole('heading', { level: 1, name: 'The control server' })).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { level: 1, name: /^The control server/ })).toBeInTheDocument()
 		const tabs = screen.getByRole('navigation', { name: 'Control server sections' })
 		expect(
 			within(tabs)
 				.getAllByRole('link')
 				.map((a) => a.textContent),
 		).toEqual(['Overview', 'Terminal', 'Settings'])
-		expect(await screen.findByText(/Up to date, v0\.3\.0/)).toBeInTheDocument()
-		const talks = screen.getByRole('region', { name: 'Servers it talks to' })
-		expect(await within(talks).findByRole('link', { name: /edge-01/ })).toHaveAttribute(
+		expect(await screen.findByText('Stackstead is up to date.')).toBeInTheDocument()
+		const talks = await screen.findByRole('region', { name: 'Servers it looks after' })
+		expect(await within(talks).findByRole('link', { name: 'edge-01' })).toHaveAttribute(
 			'href',
 			'/w1/servers/edge-01',
 		)
@@ -98,8 +108,17 @@ describe('control server', () => {
 			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: null } },
 		})
 		renderAt('/w1/control')
-		expect(await screen.findByText(/Updating to/)).toBeInTheDocument()
-		expect(screen.getByText(/Apps keep running while it updates/)).toBeInTheDocument()
+		expect(await screen.findByText(/Updating Stackstead to v0\.9\.0/)).toBeInTheDocument()
+		expect(screen.getByText(/Your apps keep running/)).toBeInTheDocument()
+		// Its four steps, from the update's own step: the download runs, the rest wait.
+		const steps = within(screen.getByRole('list', { name: "The update's steps" })).getAllByRole('listitem')
+		expect(steps.map((li) => li.textContent)).toEqual([
+			'Download v0.9.0',
+			'Back up its own database',
+			'Restart the control server',
+			'Check every server’s helper',
+		])
+		expect(steps.map((li) => li.dataset.state)).toEqual(['run', 'wait', 'wait', 'wait'])
 	})
 
 	it('What changes? shows the release notes in place, not through the assistant (#819)', async () => {
