@@ -93,6 +93,10 @@ func (s *Scheduler) reconcile(ctx context.Context, now time.Time) error {
 // (a keep whose answer was lost); a run marked gone keeps the name and
 // takes it back when a later listing shows the point again.
 func (s *Scheduler) reconcileStorage(ctx context.Context, ws, storage uuid.UUID, now time.Time) error {
+	located, err := s.locatedAt(ctx, storage)
+	if err != nil {
+		return err
+	}
 	points, err := s.recordedPoints(ctx, ws, storage, now.Add(-reconcileSettle))
 	if err != nil {
 		return err
@@ -115,6 +119,10 @@ func (s *Scheduler) reconcileStorage(ctx context.Context, ws, storage uuid.UUID,
 	}
 	if res.Backup == nil || !res.Backup.Listed {
 		return nil // an older helper: nothing to judge by
+	}
+	if after, err := s.locatedAt(ctx, storage); err != nil || !after.Equal(located) {
+		// Moved while being listed: the listing may be of the new place.
+		return err
 	}
 	listed := make(map[string]bool, len(res.Backup.Snapshots))
 	for _, n := range res.Backup.Snapshots {
@@ -150,7 +158,7 @@ func (s *Scheduler) reconcileStorage(ctx context.Context, ws, storage uuid.UUID,
 
 	// Points listed again under the name they had: offered again.
 	for _, p := range marked {
-		if !listed[p.name] {
+		if !has(p.name) {
 			continue
 		}
 		if _, err := s.d.Pool.Exec(ctx, `update backup_runs set snapshot_id = gone_snapshot_id, gone_snapshot_id = '', reason = ''
@@ -209,8 +217,9 @@ func (s *Scheduler) reconcileStorage(ctx context.Context, ws, storage uuid.UUID,
 
 // recordedPoints are the workspace's restore points recorded for a storage
 // that ended before cutoff and were made where the storage points now: its
-// runs' and its deleted apps'. A run queued before the storage last moved
-// (or within a minute of it) may be in the old place and is left out.
+// runs' and its deleted apps'. A point whose run was queued before the
+// storage last moved (or within a minute of it), or is not known, may be in
+// the old place and is left out.
 func (s *Scheduler) recordedPoints(ctx context.Context, ws, storage uuid.UUID, cutoff time.Time) ([]recorded, error) {
 	rows, err := s.d.Pool.Query(ctx, `with st as (select located_at from backup_storages where id = $2)
 		select r.id, r.snapshot_id, false from backup_runs r, st
@@ -219,7 +228,7 @@ func (s *Scheduler) recordedPoints(ctx context.Context, ws, storage uuid.UUID, c
 		union all
 		select p.id, p.snapshot_id, true from deleted_app_points p, st
 			where p.workspace_id = $1 and p.storage_id = $2 and p.snapshot_id <> '' and p.finished_at < $3
-			and (st.located_at is null or exists (select 1 from backup_runs r where r.id = p.id and r.queued_at > st.located_at + interval '1 minute'))`,
+			and (st.located_at is null or p.queued_at > st.located_at + interval '1 minute')`,
 		ws, storage, cutoff)
 	if err != nil {
 		return nil, err
@@ -228,6 +237,18 @@ func (s *Scheduler) recordedPoints(ctx context.Context, ws, storage uuid.UUID, c
 		var p recorded
 		return p, r.Scan(&p.id, &p.name, &p.deleted)
 	})
+}
+
+// locatedAt is when the storage last moved, or the zero time.
+func (s *Scheduler) locatedAt(ctx context.Context, storage uuid.UUID) (time.Time, error) {
+	var at *time.Time
+	if err := s.d.Pool.QueryRow(ctx, `select located_at from backup_storages where id = $1`, storage).Scan(&at); err != nil {
+		return time.Time{}, err
+	}
+	if at == nil {
+		return time.Time{}, nil
+	}
+	return *at, nil
 }
 
 // markedPoints are the storage's runs the reconcile marked gone, by the

@@ -277,9 +277,9 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 		id, c.WorkspaceID, p.ID, p.Name, p.Description, now, c.Actor.Label, keepUntil, state, deleteNow, partsJSON, sealed); err != nil {
 		return projects.PartsGone{}, err
 	}
-	if _, err := tx.Exec(ctx, `insert into deleted_app_points (id, deleted_app_id, workspace_id, service_id, storage_id, part, snapshot_id, bytes, volumes, finished_at, pinned, undo)
+	if _, err := tx.Exec(ctx, `insert into deleted_app_points (id, deleted_app_id, workspace_id, service_id, storage_id, part, snapshot_id, bytes, volumes, finished_at, pinned, undo, queued_at)
 		select r.id, $1, r.workspace_id, r.service_id, r.storage_id, r.part, r.snapshot_id, r.bytes, r.volumes, coalesce(r.finished_at, r.queued_at),
-			r.kept or r.trigger = 'undo', r.trigger = 'undo'
+			r.kept or r.trigger = 'undo', r.trigger = 'undo', r.queued_at
 		from backup_runs r where r.workspace_id = $2 and r.service_id = any($3) and r.status = 'succeeded' and r.snapshot_id <> ''`,
 		id, c.WorkspaceID, ids); err != nil {
 		return projects.PartsGone{}, err
@@ -993,10 +993,10 @@ func (s *Scheduler) lateOfDeleted(ctx context.Context, r Run, snap string, bytes
 	if volumes == nil {
 		volumes = []string{}
 	}
-	if _, err := s.d.Pool.Exec(ctx, `insert into deleted_app_points (id, deleted_app_id, workspace_id, service_id, storage_id, part, snapshot_id, bytes, volumes, finished_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+	if _, err := s.d.Pool.Exec(ctx, `insert into deleted_app_points (id, deleted_app_id, workspace_id, service_id, storage_id, part, snapshot_id, bytes, volumes, finished_at, queued_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		on conflict (id) do update set volumes = excluded.volumes where deleted_app_points.volumes = '{}'`,
-		r.ID, app, r.WorkspaceID, r.ServiceID, r.StorageID, r.Part, snap, bytes, volumes, s.d.now()); err != nil {
+		r.ID, app, r.WorkspaceID, r.ServiceID, r.StorageID, r.Part, snap, bytes, volumes, s.d.now(), r.QueuedAt); err != nil {
 		s.d.logf("backups: run %s ended after its part was deleted: %v", r.ID, err)
 		return
 	}

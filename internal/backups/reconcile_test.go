@@ -198,15 +198,42 @@ func TestReconcileGivesBackAPointThatReturns(t *testing.T) {
 	old := at(2, 0).Add(-48 * time.Hour)
 	reconcileRun(t, x, "settings", here, old)
 	id := reconcileRun(t, x, "volumes", back, old)
+	short := reconcileRun(t, x, "database", "3c3c3c3c", old) // named by an older helper
 	listing(x, []string{here}, nil)
 	x.tick(t, at(2, 0))
 	if r := runByID(t, x, id); r.SnapshotID != "" {
 		t.Fatalf("not marked: %+v", r)
 	}
-	listing(x, []string{here, back}, nil)
+	listing(x, []string{here, back, "3c3c3c3c" + strings.Repeat("0", 56)}, nil)
 	x.tick(t, at(2, 0).Add(25*time.Hour))
 	if r := runByID(t, x, id); r.SnapshotID != back || r.Reason != "" {
 		t.Fatalf("a point listed again = %+v, want %s offered again", r, back)
+	}
+	if r := runByID(t, x, short); r.SnapshotID != "3c3c3c3c" || r.Reason != "" {
+		t.Fatalf("a short-named point listed again = %+v", r)
+	}
+}
+
+// A storage moved while it was being listed: the listing may be of the new
+// place, so nothing is judged by it.
+func TestReconcileChangesNothingWhenTheStorageMovesDuringTheListing(t *testing.T) {
+	x := newSched(t)
+	old := at(2, 0).Add(-48 * time.Hour)
+	here := strings.Repeat("1a", 32)
+	reconcileRun(t, x, "settings", here, old)
+	gone := reconcileRun(t, x, "volumes", strings.Repeat("2b", 32), old)
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind != proto.JobBackupList {
+			return proto.JobResult{}, false
+		}
+		if _, err := x.pool.Exec(context.Background(), `update backup_storages set located_at = $2 where id = $1`, x.st, at(2, 0)); err != nil {
+			t.Error(err)
+		}
+		return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Listed: true, Snapshots: []string{here}}}, true
+	}
+	x.tick(t, at(2, 0))
+	if r := runByID(t, x, gone); r.SnapshotID == "" {
+		t.Fatalf("judged by a listing of a storage that moved meanwhile: %+v", r)
 	}
 }
 
@@ -247,6 +274,11 @@ func TestReconcileDropsADeletedAppsGonePoint(t *testing.T) {
 		if p != gone {
 			rest = append(rest, p)
 		}
+	}
+	// The storage moved before any of these points were made: they are
+	// still judged, by when their runs were queued.
+	if _, err := x.pool.Exec(context.Background(), `update backup_storages set located_at = $2 where id = $1`, x.st, at(2, 0).Add(-72*time.Hour)); err != nil {
+		t.Fatal(err)
 	}
 	listingRuns(x.f, rest, nil, nil)
 	x.tick(t, x.now.Add(25*time.Hour))
