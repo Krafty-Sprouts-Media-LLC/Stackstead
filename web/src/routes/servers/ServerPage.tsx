@@ -1,11 +1,14 @@
 // One server, V7
 // (redesign/v7 views/servers7.js, #1039): problems as flat strips; four chart cards
 // (CPU, memory, disk with its 90% line, network) over a range; what runs here as a
-// lined-up table beside what fills the disk; what it is as one strip of facts. Its head and tabs (head.tsx) are shared with Settings
+// lined-up table; what it is as one strip of facts. What fills the disk, the
+// Move to menu and the Terminal of the control server are left out, not built. Its head and tabs (head.tsx) are shared with Settings
 // (ServerSection.tsx). The range is in the address (?range=).
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { PlusIcon, ScrollTextIcon } from 'lucide-react'
+import { alertsQuery } from '@/api/alerts'
+import { workspaceDeploymentsQuery } from '@/api/apps'
 import { ApiError } from '@/api/client'
 import { overviewQuery } from '@/api/overview'
 import type { MetricsRange, Server } from '@/api/types'
@@ -17,12 +20,12 @@ import { Go } from '@/components/link'
 import { Meter } from '@/components/meter'
 import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
-import { Tag } from '@/components/tag'
 import { buttonVariants } from '@/components/ui/button'
-import { ago, gb, rate } from '@/lib/format'
+import { ago, gb } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
 import { useAppKey } from '@/routes/apps/PartChoice'
+import { partTrouble } from '@/routes/apps/trouble'
 import { ServerHead } from '@/routes/servers/head'
 import { HelperLinkProblem } from '@/routes/servers/helperlink'
 import { type Software, usage } from '@/routes/servers/parts'
@@ -42,6 +45,8 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const s = server.data as (Server & Software & { builds?: ServerBuilds }) | undefined
 	const m = useQuery({ ...metricsQuery(w.id, id, range), enabled: !!s && s.status !== 'waiting' })
 	const ov = useQuery(overviewQuery(w.id, '1h'))
+	const alerts = useQuery(alertsQuery(w.id))
+	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
 
 	if (server.isPending) return <p className="py-6 text-ink-2">Looking at the server…</p>
 	if (server.isError || !s) {
@@ -68,25 +73,25 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const used = s.latest?.memUsedBytes ?? 0
 	const d = m.data
 	const online = s.status === 'online'
-	const free = Math.max(0, s.memTotalBytes - used)
+	// Memory still free to set aside: what is left once every part's limit (its use when it has
+	// none) and the system's share are taken, as the drawing's paragraph under the table says.
+	const setAside = apps.reduce((t, a) => t + a.parts.reduce((v, p) => v + (p.limitBytes || p.memBytes), 0), 0)
+	const system = Math.max(0, used - appsBytes)
+	const free = Math.max(0, s.memTotalBytes - setAside - system)
+	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
 	const last = (vals: (number | null)[] | undefined) => [...(vals ?? [])].reverse().find((x) => x != null)
 	const mbps = (rx: (number | null)[] | undefined, tx: (number | null)[] | undefined) => {
 		const a = last(rx)
 		const b = last(tx)
-		return a == null && b == null ? '—' : ((((a ?? 0) + (b ?? 0)) * 8) / 1e6).toFixed(1)
+		return a == null && b == null ? '—' : (((a ?? 0) + (b ?? 0)) / 1e6).toFixed(1)
 	}
-	const lastNet = (vals: (number | null)[] | undefined) => {
-		const v = [...(vals ?? [])].reverse().find((x) => x != null)
-		return v == null ? '—' : rate(v)
-	}
-
-	const cores = u ? `${((u.cpu * s.cpuCount) / 100).toFixed(1)} cores busy` : none
 	const diskBad = !!u && u.disk >= 80
 	const series = (v: (number | null)[] | undefined) => (v ?? []).map((x) => x)
 	const netLine = (d?.netRxBps ?? []).map((x, i) => {
 		const t = d?.netTxBps?.[i]
-		return x == null && t == null ? null : ((x ?? 0) + (t ?? 0)) * 8e-6
+		return x == null && t == null ? null : ((x ?? 0) + (t ?? 0)) / 1e6
 	})
+	const needs = (a: (typeof apps)[number]) => a.parts.filter((p) => trouble.has(p.serviceId)).length
 	const listed = [...apps]
 		.map((a) => ({
 			a,
@@ -102,16 +107,21 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 			note: `${gb(s.diskTotalBytes)} disk${s.arch ? `, ${s.arch}` : ''}`,
 		},
 		...(s.os ? [{ id: 'system', label: 'System', value: `${s.os} ${s.osVersion}, ${s.arch}` }] : []),
-		{
-			id: 'security',
-			label: 'Security',
-			value: 'Firewall and SSH sign-in',
-			note: (
-				<Go href={`/${w.id}/servers/${s.name}/settings?sec=security`} className="text-brand">
-					Change
-				</Go>
-			),
-		},
+		// Only what its helper found: SSH sign-in is not reported, so only the firewall is said.
+		...(s.firewall?.kind
+			? [
+					{
+						id: 'security',
+						label: 'Security',
+						value: s.firewall.closed ? `Firewall on, ${s.firewall.kind}, 80 and 443 closed` : 'Firewall on',
+						note: (
+							<Go href={`/${w.id}/servers/${s.name}/settings?sec=security`} className="text-brand">
+								Change
+							</Go>
+						),
+					},
+				]
+			: []),
 		...(s.builds
 			? [
 					{
@@ -177,10 +187,10 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 						{m.isError && <p className="text-ink-2">The charts could not be read. {m.error.message}</p>}
 						<ChartRow>
 							<ChartCard
-								label={`CPU, of ${s.cpuCount || '?'} cores`}
-								value={u ? String(u.cpu) : '—'}
-								unit={u ? '%' : undefined}
-								compare={{ text: cores }}
+								label="CPU"
+								value={u ? `${u.cpu}%` : '—'}
+								unit={u ? `of ${s.cpuCount} ${s.cpuCount === 1 ? 'CPU' : 'CPUs'}` : undefined}
+								compare={{ text: u ? steady(d?.cpuPct) : none }}
 								chart={
 									d && (
 										<LineChart
@@ -198,7 +208,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 								label="Memory in use"
 								value={u ? gb(used) : '—'}
 								unit={u ? `of ${gb(s.memTotalBytes)}` : undefined}
-								compare={{ text: u ? `${gb(free)} free` : none }}
+								compare={{ text: u ? `${gb(free)} free to set aside` : none }}
 								chart={
 									d && (
 										<LineChart
@@ -241,8 +251,8 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 							<ChartCard
 								label="Network"
 								value={u ? mbps(d?.netRxBps, d?.netTxBps) : '—'}
-								unit={u ? 'Mb/s' : undefined}
-								compare={{ text: u ? `In ${lastNet(d?.netRxBps)}, out ${lastNet(d?.netTxBps)}` : none }}
+								unit={u ? 'MB/s' : undefined}
+								compare={{ text: u ? 'In and out' : none }}
 								chart={
 									d && <LineChart name={`${s.name} network`} values={netLine} height={64} tone="quiet" />
 								}
@@ -251,7 +261,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 					</section>
 				)}
 
-				<div className="grid grid-cols-1 gap-x-12 gap-y-9 @split:grid-cols-map">
+				<div className="grid grid-cols-1 gap-x-12 gap-y-9">
 					<Section
 						title="What runs here"
 						count={ov.isSuccess ? apps.length : undefined}
@@ -259,7 +269,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 						action={
 							atLeast(w.role, 'admin') && (
 								<Go href={`/${w.id}/new/app`} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-									<PlusIcon className="size-3.5" aria-hidden="true" />
+									<PlusIcon aria-hidden="true" />
 									Add an app here
 								</Go>
 							)
@@ -289,6 +299,14 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 											>
 												<AppTile name={a.name} row />
 												<b className="font-semibold group-hover:text-brand">{a.name}</b>
+												{needs(a) > 0 && (
+													<span
+														className="ml-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-err px-1.25 text-tag font-semibold text-brand-ink tabular-nums"
+														title={`${needs(a)} needs you`}
+													>
+														{needs(a)}
+													</span>
+												)}
 											</Go>
 										),
 									},
@@ -369,13 +387,6 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 							</div>
 						)}
 					</Section>
-
-					<Section title="What fills the disk">
-						<p className="flex flex-wrap items-center gap-2 text-ink-3 opacity-70">
-							Apps’ data, images kept for rolling back, logs, old images nothing uses and the system, each
-							with its size, and a Clean up that never touches data. <Tag>Coming soon</Tag>
-						</p>
-					</Section>
 				</div>
 
 				<section>
@@ -394,4 +405,14 @@ function fullIn(days: number | null | undefined): string {
 	if (days < 1) return ', full in less than a day'
 	const n = Math.round(days)
 	return `, full in about ${n} ${n === 1 ? 'day' : 'days'}`
+}
+
+/** The CPU line's word: Steady, Rising or Falling, from the last quarter of the period against the rest. */
+function steady(vals: (number | null)[] | undefined): string {
+	const known = (vals ?? []).filter((v): v is number => v != null)
+	if (known.length < 8) return 'Steady'
+	const cut = Math.floor(known.length * 0.75)
+	const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
+	const d = mean(known.slice(cut)) - mean(known.slice(0, cut))
+	return d > 10 ? 'Rising' : d < -10 ? 'Falling' : 'Steady'
 }

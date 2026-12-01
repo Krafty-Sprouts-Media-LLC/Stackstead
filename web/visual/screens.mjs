@@ -513,40 +513,62 @@ SCREENS.server7 = {
 	v6: '#/server/apps-01',
 	liveReady: 'h1',
 	pairs: [
-		['name', 'main h1', '.app-id .h1'],
+		['name', 'main h1', '.app-id .h1', { text: true }],
+		['state word', 'main h1 > span', '.app-id .h1 .st, .app-id .h1 .state', { text: true }],
 		['tile', 'main header .hue-tile', '.app-id .mono-tile.lg'],
-		['meta', 'main header h1 + p', '.app-meta'],
-		['helper checks', 'main header h1 + p + p', '.sv7-parts'],
-		['tabs', 'nav[aria-label="Server sections"]', '.tabs'],
-		['current tab', 'nav[aria-label="Server sections"] a[aria-current="page"]', '.tabs a.on'],
-		['chart heading', 'main section[aria-label="How it is doing"] h2', '.v7c-how .h2'],
+		['meta', 'main header h1 + p', '.app-meta', { text: true }],
+		['helper checks', 'main header h1 + p + p', '.sv7-parts', { text: true }],
+		['tabs', 'nav[aria-label="Server sections"]', '.tabs', { text: true }],
+		['current tab', 'nav[aria-label="Server sections"] a[aria-current="page"]', '.tabs a.on', { text: true }],
+		['chart heading', 'main section[aria-label="How it is doing"] h2', '.v7c-how .h2', { text: true }],
 		['chart card', 'main figure', '.v7c-card'],
-		['card number', 'main figure > p:nth-child(2)', '.v7c-card .v'],
-		['runs heading', 'main section[aria-label="What runs here"] h2', '.v7c-grid .sec-h .h2'],
+		['card name', 'main figure > p:nth-child(1)', '.v7c-card .k', { text: true }],
+		['card number', 'main figure > p:nth-child(2)', '.v7c-card .v', { text: true }],
+		['card words', 'main figure > p:nth-child(3)', '.v7c-card .v7c-d', { text: true }],
+		['runs heading', 'main section[aria-label="What runs here"] h2', '.v7c-grid .sec-h .h2', { text: true }],
+		[
+			'add an app',
+			'main section[aria-label="What runs here"] a[href$="/new/app"]',
+			'.v7c-grid .sec-h .btn',
+			{ text: true },
+		],
 		['table', 'main div.overflow-x-auto', '.tb7'],
-		['table header', 'main thead tr', '.tb7-h'],
+		['table header', 'main thead tr', '.tb7-h', { text: true }],
 		['table row', 'main tbody tr', '.tb7-r'],
 		['facts strip', 'dl[aria-label^="What apps-01 is"]', '.v7c-facts'],
-		['fact name', 'dl[aria-label^="What apps-01 is"] dt', '.v7c-facts dt'],
-	], // Kept on purpose (each needs the owner's OK):
-	//  - the header's text block is as wide as its content: the drawing's helper line lists five checks,
-	//    the fixtures' server reports fewer, so the three header lines differ in width only;
+		['fact name', 'dl[aria-label^="What apps-01 is"] dt', '.v7c-facts dt', { text: true }],
+	],
+	// Kept on purpose (each needs the owner's OK):
 	//  - the tile holds an icon and no text, so its font properties cannot show;
-	//  - the table is as tall as its rows: the drawing's sample server runs more apps;
-	//  - the facts strip has the cells the API can fill (no Provider, no System line without an OS),
-	//    so its height and column widths differ.
+	//  - the sample server differs from the drawing's (its apps, its numbers, its helper's checks, its
+	//    version), so the words and the widths and heights that follow them differ;
+	//  - What fills the disk, the Move to menu and a provider and region are left out, not built: What runs
+	//    here fills the width the drawing shares with the disk list, and the header and facts strip have
+	//    fewer parts than drawn.
 	allow: [
 		'name.width',
 		'meta.width',
+		'meta.text',
 		'helper checks.width',
+		'helper checks.text',
 		'tile.fontSize',
 		'tile.fontWeight',
 		'tile.lineHeight',
 		'tile.letterSpacing',
+		'runs heading.text',
+		'card number.text',
+		'card words.text',
+		'table.width',
 		'table.height',
+		'table header.width',
+		'table header.gridTemplateColumns',
+		'table row.width',
+		'table row.gridTemplateColumns',
+		'table row.height',
 		'facts strip.height',
 		'facts strip.gridTemplateColumns',
 		'fact name.width',
+		'fact name.text',
 	],
 }
 
@@ -556,48 +578,107 @@ SCREENS.control7 = {
 	v6: '#/server/control-01',
 	liveReady: 'h1',
 	pairs: [
-		['name', 'main h1', '.app-id .h1'],
+		['name', 'main h1', '.app-id .h1', { text: true }],
+		['state word', 'main h1 > span', '.app-id .h1 .st, .app-id .h1 .state', { text: true }],
 		['tile', 'main header > div > span', '.app-id .logo'],
-		['tabs', 'nav[aria-label="Control server sections"]', '.tabs'],
+		['meta', 'main header h1 + p', '.app-meta', { text: true }],
+		['status line', 'main header h1 + p + p', '.sv7-parts', { text: true }],
+		['update button', 'main header button:last-child', '.app-head .btn.primary', { text: true }],
+		['tabs', 'nav[aria-label="Control server sections"]', '.tabs', { text: true }],
 		['update strip', 'main section.bg-brand-soft', '.sv7-upd'],
-		['update title', 'main section.bg-brand-soft p.font-semibold', '.sv7-upd .t'],
-		['update words', 'main section.bg-brand-soft p.font-semibold + p', '.sv7-upd .c'],
+		['update title', 'main section.bg-brand-soft p.font-semibold', '.sv7-upd .t', { text: true }],
+		['update words', 'main section.bg-brand-soft p.font-semibold + p', '.sv7-upd .c', { text: true }],
+		['what changes', 'main section.bg-brand-soft button:first-of-type', '.sv7-upd .btn.ai', { text: true }],
+		['update now', 'main section.bg-brand-soft button:last-of-type', '.sv7-upd .btn.primary', { text: true }],
 		[
 			'servers heading',
 			'main section[aria-label="Servers it looks after"] h2',
 			'.v7c > section:not(.sv7-upd):not(.v7c-how):not(.v7c-made) .sec-h .h2',
+			{ text: true },
 		],
 		['servers table', 'main div.overflow-x-auto', '.tb7'],
-		['servers header', 'main thead tr', '.tb7-h'],
+		['servers header', 'main thead tr', '.tb7-h', { text: true }],
 		['servers row', 'main tbody tr', '.tb7-r'],
 		['facts strip', 'dl[aria-label="What the control server is"]', '.v7c-facts'],
+		['fact name', 'dl[aria-label="What the control server is"] dt', '.v7c-facts dt', { text: true }],
 		['fact value', 'dl[aria-label="What the control server is"] dd', '.v7c-facts dd'],
 	],
 	// Kept on purpose (each needs the owner's OK):
-	//  - the tile holds a mark, no text; the header's width follows its content;
-	//  - the update strip's "What changes?" and "Update now" are the live ones (a toggle for the
-	//    release notes, a link to Settings, Updates where it is confirmed), so the strip is as wide as its words;
-	//  - the table has no "Answers in" column (the control server does not measure it), so its row template differs;
-	//  - the facts strip has no Its own database or Machine cell (nothing reports them), so it has 4 cells.
+	//  - the tile holds a mark, no text;
+	//  - the sample data differs from the drawing's (its version, its five-part status line, its release
+	//    note), so the words and the widths that follow them differ;
+	//  - the control server reports no provider, region, address, Docker or firewall, and has no Terminal
+	//    and no database size or machine: left out, not built, so the status line, tabs, rows and facts strip
+	//    have fewer parts than drawn.
 	allow: [
-		'name.width',
 		'tile.fontSize',
 		'tile.fontWeight',
 		'tile.lineHeight',
 		'tile.letterSpacing',
+		'name.width',
+		'meta.width',
+		'meta.text',
+		'status line.width',
+		'status line.text',
+		'update button.width',
+		'update button.text',
+		'tabs.text',
 		'update strip.height',
-		'update words.width',
-		'update words.height',
 		'update title.width',
-		// No provider line under a server's name (the API has none) and no Answers in column.
-		'servers row.height',
-		'servers row.gridTemplateColumns',
-		'servers header.gridTemplateColumns',
+		'update title.text',
+		'update words.height',
+		'update words.text',
 		'servers table.height',
+		'servers row.height',
 		'facts strip.height',
 		'facts strip.gridTemplateColumns',
+		'fact name.width',
 		'fact value.width',
 	],
+}
+
+// V7 (#1039): the control server while it updates (S.updating in the drawing, a step under way live).
+SCREENS.control7updating = {
+	live: '/w1/control',
+	v6: '#/server/control-01',
+	liveReady: 'h1',
+	// The live update is at its first step; the drawing's Update now starts one.
+	answer: (method, path) =>
+		method === 'GET' && path === '/api/v1/admin/updates'
+			? {
+					body: {
+						running: '1.3.3',
+						channel: 'final',
+						checkedAt: null,
+						checkError: '',
+						offer: null,
+						newest: '',
+						sourceSet: true,
+						backupSet: true,
+						days: [],
+						hour: 3,
+						timeZone: 'UTC',
+						last: null,
+						progress: { version: '1.3.4', step: 'downloading', error: '' },
+					},
+				}
+			: undefined,
+	v6Steps: async (page) => {
+		await page.click('[data-act="updateNow"]')
+		await page.waitForTimeout(400)
+	},
+	pairs: [
+		['name', 'main h1', '.app-id .h1'],
+		['state word', 'main h1 > span', '.app-id .h1 .st, .app-id .h1 .state', { text: true }],
+		['update strip', 'main section.bg-brand-soft', '.sv7-upd'],
+		['update title', 'main section.bg-brand-soft p.font-semibold', '.sv7-upd .t'],
+		['update words', 'main section.bg-brand-soft p.font-semibold + p', '.sv7-upd .c', { text: true }],
+		['steps', 'ol[aria-label="The update\'s steps"]', '.sv7-steps'],
+		['step', 'ol[aria-label="The update\'s steps"] li', '.sv7-steps li'],
+	],
+	// Kept on purpose (each needs the owner's OK): the drawing's percentage runs on a timer, so the title's
+	// width and the strip's height follow it, and its steps are those at its own moment.
+	allow: ['name.width', 'update title.width', 'update title.height', 'update title.text'],
 }
 
 // ---- V7 lists (redesign/v7 views/lists7.js, servers7.js): one number line, one lined-up table.

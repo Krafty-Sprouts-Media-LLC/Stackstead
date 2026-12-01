@@ -82,6 +82,16 @@ func (s *server) serverJSON(ctx context.Context, x servers.Server, latest *proto
 			out["helperLink"] = l
 		}
 	}
+	// The address its helper connects from, which is the server's public one.
+	var ip *string
+	if err := s.Pool.QueryRow(ctx, `select public_ip from servers where id = $1`, x.ID).Scan(&ip); err == nil && ip != nil {
+		out["ip"] = *ip
+	}
+	if s.HelperAnswersIn != nil {
+		if d, ok := s.HelperAnswersIn(x.ID); ok {
+			out["answersInMs"] = d.Milliseconds()
+		}
+	}
 	out["terminalsOn"] = x.TerminalsOn
 	if x.TerminalsChangedAt != nil {
 		out["terminalsChangedAt"] = x.TerminalsChangedAt
