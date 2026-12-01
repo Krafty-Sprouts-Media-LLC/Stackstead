@@ -65,9 +65,13 @@ describe('the terminal box', () => {
 	])('a session ended (%s) says why', async (reason, words) => {
 		box()
 		const s = openIt()
+		await waitFor(() => expect(screenLog.written).toContain('A shell inside web'))
 		s.emit({ type: 'closed', reason, words })
-		expect(await screen.findByText(words)).toBeInTheDocument()
+		await waitFor(() => expect(screenLog.written).toContain(words))
 		expect(screen.queryByRole('button', { name: 'End' })).not.toBeInTheDocument()
+		// As drawn, the sentence is the box's last, quiet line, under what was on screen.
+		expect(screenLog.written).toContain(`\x1b[38;2;139;147;161m${words}\x1b[0m`)
+		expect(screen.getByText('Session ended')).toBeInTheDocument()
 	})
 
 	it.each([
@@ -98,6 +102,15 @@ describe('the terminal box', () => {
 		openIt().drop()
 		expect(await screen.findByText(/The connection to Stackstead dropped/)).toBeInTheDocument()
 		await userEvent.click(screen.getByRole('button', { name: 'Open a new one' }))
+		expect(FakeSocket.all).toHaveLength(2)
+	})
+
+	it('Enter after the end opens a new session, as drawn', async () => {
+		box()
+		const s = openIt()
+		await waitFor(() => expect(screenLog.written).toContain('A shell inside web'))
+		s.emit({ type: 'closed', reason: 'end', words: 'You ended the session. Open a new one to keep going.' })
+		fireEvent.keyDown(screen.getByRole('application', { name: 'Terminal' }), { key: 'Enter' })
 		expect(FakeSocket.all).toHaveLength(2)
 	})
 

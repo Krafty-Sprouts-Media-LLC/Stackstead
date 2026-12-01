@@ -249,6 +249,8 @@ for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))
 			const live = await ctx.newPage()
 			if (pg.now) await live.clock.setFixedTime(pg.now())
 			if (pg.routes) await pg.routes(live)
+			// A state may answer differently (Playwright tries the last route first).
+			if (state.routes) await state.routes(live)
 			await live.goto(`${LIVE}/${ws}${pg.live}`)
 			await live.waitForTimeout(3000)
 			if (pg.prepareLive) await pg.prepareLive(live)

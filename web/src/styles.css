@@ -69,6 +69,12 @@
 	--knob: #ffffff;
 	--term-mute: #69728a;
 	--term-part: #9db4ff;
+	/* The terminal's copy switch and its quiet lines (redesign/v7 .t7-who .seg, .t7-box .t): dark in both themes. */
+	--term-seg: rgb(255 255 255 / 0.06);
+	--term-seg-ink: #aab2c3;
+	--term-seg-on: rgb(255 255 255 / 0.14);
+	--term-seg-on-ink: #ffffff;
+	--term-quiet: #8b93a1;
 	--scrim: rgb(10 12 16 / 0.28);
 	--chart-4: #b4479a;
 	--shadow-pop: 0 1px 2px rgb(18 21 28 / 0.05), 0 10px 30px -8px rgb(18 21 28 / 0.18);
@@ -154,6 +160,12 @@
 	--knob: #ffffff;
 	--term-mute: #69728a;
 	--term-part: #9db4ff;
+	/* The terminal's copy switch and its quiet lines (redesign/v7 .t7-who .seg, .t7-box .t): dark in both themes. */
+	--term-seg: rgb(255 255 255 / 0.06);
+	--term-seg-ink: #aab2c3;
+	--term-seg-on: rgb(255 255 255 / 0.14);
+	--term-seg-on-ink: #ffffff;
+	--term-quiet: #8b93a1;
 	--scrim: rgb(0 0 0 / 0.5);
 	--chart-4: #e07bc8;
 	--shadow-pop: 0 1px 2px rgb(0 0 0 / 0.4), 0 14px 34px -8px rgb(0 0 0 / 0.65);
@@ -220,6 +232,11 @@
 	--color-knob: var(--knob);
 	--color-term-mute: var(--term-mute);
 	--color-term-part: var(--term-part);
+	--color-term-seg: var(--term-seg);
+	--color-term-seg-ink: var(--term-seg-ink);
+	--color-term-seg-on: var(--term-seg-on);
+	--color-term-seg-on-ink: var(--term-seg-on-ink);
+	--color-term-quiet: var(--term-quiet);
 	--color-scrim: var(--scrim);
 	--color-sunken: var(--sunken);
 	--color-line: var(--line);
@@ -298,7 +315,6 @@
 	--radius-panel: 16px;
 	--radius-warn: 10px;
 	--radius-try: 8px;
-	--shadow-term: 0 1px 2px rgb(18 21 28 / 0.08);
 	--leading-bar: 1.4;
 	/* V7's day bars (redesign/v7 .ad7-bars i). */
 	--radius-tick: 1px;
@@ -615,11 +631,32 @@
 @utility h-term {
 	height: calc(100vh - 300px);
 }
+/* Its shadow alone, as drawn (a theme shadow would add Tailwind's empty ring layers). */
+@utility shadow-term {
+	box-shadow: 0 1px 2px rgb(18 21 28 / 0.08);
+}
 @utility min-h-term {
 	min-height: 520px;
 }
 @utility grid-cols-term {
 	grid-template-columns: 236px minmax(0, 1fr);
+}
+/* V7's rail beside a terminal or a folder (redesign/v7 .l7-rail, .l7-f, .t7-try): below 1100px of
+   screen it goes over the work, 200px of choices beside the rest, and one column below 720px. */
+@theme {
+	--breakpoint-rail: 1101px;
+	--breakpoint-rail-s: 721px;
+}
+@utility grid-cols-rail {
+	grid-template-columns: 200px minmax(0, 1fr);
+}
+@utility transition-rail {
+	transition:
+		background 0.14s,
+		color 0.14s;
+}
+@utility transition-try {
+	transition: background 0.14s;
 }
 
 /* The drawing's .mono: the monospace face a little under its neighbours' size. */

@@ -30,6 +30,22 @@ export type Screen = {
 	dispose: () => void
 }
 
+/** The factor that makes xterm's rows lineHeight × size apart: its cell is the font's own height. */
+export function rowFactor(el: HTMLElement, family: string, size: number, lineHeight: number) {
+	const probe = document.createElement('span')
+	probe.style.position = 'absolute'
+	probe.style.visibility = 'hidden'
+	probe.style.whiteSpace = 'pre'
+	probe.style.fontFamily = family
+	probe.style.fontSize = `${size}px`
+	probe.style.lineHeight = 'normal'
+	probe.textContent = 'W'
+	el.appendChild(probe)
+	const h = probe.getBoundingClientRect().height
+	probe.remove()
+	return h > 0 ? Math.max(1, (size * lineHeight) / h) : lineHeight
+}
+
 /** Opens a terminal in el. */
 export function makeScreen(el: HTMLElement): Screen {
 	// The box's own colours: the first ancestor that paints a background.
@@ -37,14 +53,17 @@ export function makeScreen(el: HTMLElement): Screen {
 	while (painted && /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(painted).backgroundColor))
 		painted = painted.parentElement
 	const css = getComputedStyle(painted ?? el)
+	const font = '"Geist Mono Variable", ui-monospace, monospace'
 	const term = new Terminal({
 		cursorBlink: true,
-		fontFamily: '"Geist Mono Variable", ui-monospace, monospace',
+		fontFamily: font,
 		fontSize: 13,
-		// The drawing's 1.7 (redesign/v7 .t7-box).
-		lineHeight: 1.7,
+		// The drawing's lines are 13px × 1.7 apart (redesign/v7 .t7-box); xterm multiplies its own
+		// cell's height, which is taller than 13px, so the factor is worked out from it.
+		lineHeight: rowFactor(el, font, 13, 1.7),
 		scrollback: 5000,
-		theme: { background: css.backgroundColor, foreground: css.color },
+		// The words in the box's own colour (redesign/v7 .t7-box), not the panel's inherited ink.
+		theme: { background: css.backgroundColor, foreground: getComputedStyle(el).color },
 	})
 	const fit = new FitAddon()
 	const search = new SearchAddon()

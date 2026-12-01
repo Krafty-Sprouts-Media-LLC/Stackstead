@@ -18,7 +18,7 @@ export function Dot({ tone, className }: { tone: DotTone; className?: string }) 
 	return (
 		<span
 			aria-hidden="true"
-			className={cn('inline-block size-2 shrink-0 rounded-full', TONE[tone], className)}
+			className={cn('inline-block size-2 shrink-0 rounded-pill', TONE[tone], className)}
 		/>
 	)
 }

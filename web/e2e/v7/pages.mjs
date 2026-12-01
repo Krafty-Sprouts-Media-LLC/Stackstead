@@ -7,5 +7,6 @@ import { deployments } from './deployments.mjs'
 import { frame } from './frame.mjs'
 import { metrics7 } from './metrics.mjs'
 import { overview } from './overview.mjs'
+import { terminal7 } from './terminal.mjs'
 
-export const PAGES = [frame, overview, deployments, metrics7]
+export const PAGES = [frame, overview, deployments, metrics7, terminal7]
