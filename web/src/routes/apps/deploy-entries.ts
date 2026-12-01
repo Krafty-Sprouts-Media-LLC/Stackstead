@@ -213,7 +213,7 @@ export type Arrival = {
 	/** Parts built from Git that Stackstead can no longer read. */
 	lost: string[]
 	/** Registry watches: the image and how often it is checked. */
-	registry: { image: string; everySeconds: number }[]
+	registry: { image: string; tag: string; everySeconds: number }[]
 	/** A deploy came from CI (a deploy token). */
 	ci: boolean
 }
@@ -232,6 +232,9 @@ export function everyWords(seconds: number): string {
  * with the dashboard, because Deploy always works.
  */
 export function arrivalsLine(a: Arrival, branch: string | undefined): string {
+	// Only a registry: the drawing's own sentence (deploys7.js).
+	if (a.registry.length > 0 && a.git.names.length === 0 && a.lost.length === 0 && !a.ci)
+		return `${a.registry.map((r) => `New versions come from ${r.image}, tag ${r.tag}, ${everyWords(r.everySeconds).replace('every', 'checked every')}`).join('; ')}.`
 	const how: string[] = []
 	if (a.git.names.length > 0 && branch) {
 		how.push(

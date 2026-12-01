@@ -27,6 +27,8 @@
 	--fill-2: #e9ebf0;
 	--line: #e7e9ee;
 	--line-strong: #d6d9e0;
+	/* V7's focus ring around a box (redesign/v7 --ring). */
+	--focus-ring: 0 0 0 3px rgb(43 89 230 / 0.18);
 	--ink: #12151c;
 	--ink-2: #4a5160;
 	--ink-3: #6f7686;
@@ -105,6 +107,7 @@
 	--fill-2: #1f2330;
 	--line: #222632;
 	--line-strong: #2e3342;
+	--focus-ring: 0 0 0 3px rgb(115 146 255 / 0.25);
 	--ink: #eceef4;
 	--ink-2: #b3b9c7;
 	--ink-3: #8a91a3;
@@ -223,9 +226,7 @@
 	--color-idle: var(--idle);
 	--color-idle-ink: var(--idle-ink);
 	--color-idle-soft: var(--idle-soft);
-	--shadow-pop: var(--shadow-pop);
-	/* The segmented switch's chosen button (redesign/v6 and v7 .seg button.on). */
-	--shadow-seg: 0 0 0 1px var(--line), 0 1px 2px rgb(18 21 28 / 0.06);
+	/* The segmented switch's corners (redesign/v6 and v7 .seg). */
 	--radius-seg: 10px;
 	/* v6's type sizes (redesign/v6/app.css): page titles, the UI's small text, notes, tags. */
 	--text-title: 27px;
@@ -281,6 +282,56 @@
 	--leading-name: 1.2;
 	/* V7's page width (redesign/v7 .page): wide screens use their width, up to 1720px. */
 	--container-page: 1720px;
+	/* V7's frame (redesign/v7 app.css @media 1000px, 760px): the sidebar stays from 1001px; the page's wide padding from 761px. */
+	--breakpoint-side: 1001px;
+	--breakpoint-page: 761px;
+	/* V7's split pages (redesign/v7 .d7 @container 1240px): the chosen item opens beside its list from here. */
+	--container-beside: 1240px;
+	/* V7's sidebar and app header (redesign/v7 app.css .s7*, .ws, .kbd, .count, .mono-tile, .avatar). */
+	--radius-5: 5px;
+	--radius-pill: 99px;
+	--text-mini: 11px;
+	--text-tile-xs: 9.5px;
+	--text-tile-lg: 17px;
+	--font-weight-row: 450;
+	--font-weight-tile: 650;
+	--tracking-tile: -0.03em;
+	--leading-ws: 1.2;
+	--leading-side: 1.3;
+	/* V7's Deployments (redesign/v7 .d7-now .v): the live version's size and tracking. */
+	--text-lead: 22px;
+	--tracking-lead: -0.015em;
+	/* V7's radii, drawn by the pixel (redesign/v7 app.css): tags, small buttons, notes, details, logs, tables, cards. */
+	--radius-6: 6px;
+	--radius-7: 7px;
+	--radius-8: 8px;
+	--radius-10: 10px;
+	--radius-12: 12px;
+	--radius-13: 13px;
+	--radius-14: 14px;
+	--radius-16: 16px;
+	/* V7's lifted detail under a row (redesign/v7 .d7-inline .d7-detail). */
+	/* V7's current sidebar row (redesign/v7 .nav a.on) and the box outlines (.find, .kbd). */
+	/* V7's chart card when its number is bad (redesign/v7 .v7c-card.is-bad). */
+	/* V7's chart card number (redesign/v7 .v7c-card .v). */
+	--tracking-figure: -0.025em;
+	/* V7's chosen choice in a segmented switch (redesign/v7 .seg button.on). */
+	/* A circle at any size (redesign/v7 .d7-steps .m: border-radius 50%). */
+	--radius-half: 50%;
+	/* V7's input outline and its focus ring (redesign/v7 .input, .input:focus). */
+	/* V7's mono text inside a line (redesign/v7 .mono: .92em of the text around it). */
+	--text-mono: 0.92em;
+	/* V7's log lines (redesign/v7 .d7-tail .term). */
+	--leading-term: 1.7;
+	--leading-tip: 1.45;
+	/* V7's lined-up rows fold to two lines below this width (redesign/v7 .d7 @container 820px). */
+	--container-fold: 820px;
+	/* V7's problem strip puts its fix at the right from this width (redesign/v7 .v7c @container 1100px). */
+	--container-alert: 1100px;
+	/* V7's Overview (redesign/v7 .v7c-charts, .v7-grid): four charts from 881px, two from 561px; the map beside What happened from 1060px. */
+	--container-charts-4: 881px;
+	--container-charts-2: 561px;
+	--container-map: 1060px;
 	/* The room the assistant panel has beside the page: the screen below the 54px top bar. */
 	--spacing-dock: calc(100svh - 54px);
 }
@@ -422,6 +473,103 @@
 	grid-template-columns: minmax(0, 1.75fr) minmax(330px, 1fr);
 }
 
+/* V7's Deployments (redesign/v7 .d7-grid): the list, and the chosen deploy beside it. */
+@utility grid-cols-split {
+	grid-template-columns: minmax(0, 1fr) minmax(400px, 460px);
+}
+
+/* V7's hover tint (redesign/v7 .d7-row): only the background moves, in .14s. */
+@utility transition-bg {
+	transition-property: background;
+	transition-duration: 0.14s;
+}
+
+/* V7's buttons (redesign/v7 .btn): background and outline .14s, the press .12s on V7's ease, colour .14s. */
+@utility transition-btn {
+	transition:
+		background 0.14s,
+		box-shadow 0.14s,
+		transform 0.12s cubic-bezier(0.23, 1, 0.32, 1),
+		color 0.14s;
+}
+
+/* V7's chart card (redesign/v7 .v7c-card): its outline moves in .16s. */
+@utility transition-card {
+	transition-property: box-shadow;
+	transition-duration: 0.16s;
+}
+
+/* V7's sidebar rows (redesign/v7 .nav a, .s7ws): background and colour move in .14s. */
+@utility transition-nav {
+	transition:
+		background 0.14s,
+		color 0.14s;
+}
+
+/* V7's Find box (redesign/v7 .find): colour and outline move in .14s. */
+@utility transition-find {
+	transition:
+		color 0.14s,
+		box-shadow 0.14s;
+}
+
+/* V7's tabs (redesign/v7 .tabs a): only the colour moves, in .14s. */
+@utility transition-ink {
+	transition-property: color;
+	transition-duration: 0.14s;
+}
+
+/* V7's segmented switch (redesign/v7 .seg button): background, colour and shadow move in .14s. */
+@utility transition-seg {
+	transition:
+		background 0.14s,
+		color 0.14s,
+		box-shadow 0.14s;
+}
+
+/* V7's box (redesign/v7 .input): its outline moves in .14s. */
+@utility transition-edge {
+	transition-property: box-shadow;
+	transition-duration: 0.14s;
+}
+
+/* V7's problem (redesign/v7 .prob): its icon, then what is wrong; on a wide strip the fix at the right. */
+@utility grid-cols-prob {
+	grid-template-columns: 22px minmax(0, 1fr);
+}
+@utility grid-cols-prob-wide {
+	grid-template-columns: 22px minmax(0, 1fr) auto;
+}
+
+/* V7's detail heading (redesign/v7 .d7-dh): the state icon, then the words. */
+@utility grid-cols-detail-head {
+	grid-template-columns: 22px minmax(0, 1fr);
+}
+
+/* V7's step markers' thread (redesign/v7 .d7-steps::before): a hairline from the first marker to the last. */
+@utility steps-thread {
+	position: relative;
+	&::before {
+		content: "";
+		position: absolute;
+		left: 10px;
+		top: 14px;
+		bottom: 14px;
+		width: 1px;
+		background: var(--line);
+	}
+}
+
+/* V7's deploy line (redesign/v7 .d7-row): icon, version, state, parts, by, at, took. */
+@utility grid-cols-deploy {
+	grid-template-columns: 22px minmax(0, 1.5fr) 108px minmax(0, 1.4fr) 76px 74px 64px;
+}
+
+/* The same line folded on a narrow screen: icon, version and state, the time. */
+@utility grid-cols-deploy-fold {
+	grid-template-columns: 22px minmax(0, 1fr) auto;
+}
+
 /* v6 (app.css, max-width 760px): page titles are 23px on a phone. */
 @layer utilities {
 	@media (width < 48rem) {
@@ -430,4 +578,86 @@
 			line-height: var(--text-title-s--line-height);
 		}
 	}
+}
+
+/* The drawing's line icon (.i, .i.sm, .i.lg): 24-unit shapes in the current colour. */
+@utility icon {
+	width: 18px;
+	height: 18px;
+	flex: none;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.75;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	vertical-align: -4px;
+}
+@utility icon-sm {
+	width: 15px;
+	height: 15px;
+	vertical-align: -3px;
+}
+@utility icon-lg {
+	width: 22px;
+	height: 22px;
+}
+/* The page's one tooltip (drawing #tip): fades in and rises 3px. */
+@utility transition-tip {
+	transition:
+		opacity 0.1s,
+		transform 0.14s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+/* Shadows as one plain box-shadow each, as the drawing writes them: a theme
+   shadow token would add Tailwind's empty ring and inset layers around it. */
+@utility shadow-lift {
+	box-shadow: 0 1px 2px rgb(18 21 28 / 0.06);
+}
+@utility shadow-on {
+	box-shadow:
+		0 0 0 1px var(--line),
+		0 1px 2px rgb(18 21 28 / 0.05);
+}
+@utility shadow-line {
+	box-shadow: inset 0 0 0 1px var(--line);
+}
+@utility shadow-ring {
+	box-shadow: 0 0 0 1px var(--line);
+}
+@utility shadow-kbd {
+	box-shadow: inset 0 -1px 0 var(--line-strong);
+}
+@utility shadow-bad-edge {
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--err) 30%, var(--line));
+}
+@utility shadow-seg {
+	box-shadow:
+		0 0 0 1px var(--line),
+		0 1px 2px rgb(18 21 28 / 0.06);
+}
+@utility shadow-edge {
+	box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+@utility shadow-dot-wait {
+	box-shadow: inset 0 0 0 1.5px var(--ink-3);
+}
+@utility shadow-focus {
+	box-shadow:
+		inset 0 0 0 1px var(--brand),
+		var(--focus-ring);
+}
+@utility shadow-pop {
+	box-shadow: var(--shadow-pop);
+}
+/* A built deploy's commit message in its line (redesign/v7 .d7-ver .msg). The
+   drawing's chat-bubble rule .msg applies to it too: its padding, radius,
+   widest width and line height are part of how the line is drawn. */
+@utility ver-msg {
+	max-width: 92%;
+	padding: 9px 12px;
+	border-radius: 13px;
+	line-height: 1.5;
+}
+@utility align-start {
+	align-items: start;
 }

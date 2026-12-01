@@ -16,17 +16,27 @@ export function PageSum({
 	label,
 	items,
 	className,
+	v7,
 }: {
 	label: string
 	items: SumItem[]
 	className?: string
+	/** The name the V7 match check finds it by (e2e/v7-match.mjs); its cells, names and numbers add -cell, -dt and -dd. */
+	v7?: string
 }) {
 	return (
-		<dl aria-label={label} className={cn('m-0 flex flex-wrap gap-0', className)}>
+		<dl aria-label={label} data-v7={v7} className={cn('m-0 flex gap-0', className)}>
 			{items.map((it) => (
-				<div key={it.label} className="border-l border-line px-6 first:border-l-0 first:pl-0">
-					<dt className="text-note text-ink-3">{it.label}</dt>
+				<div
+					key={it.label}
+					data-v7={v7 && `${v7}-cell`}
+					className="border-l border-line px-6 first:border-l-0 first:pl-0"
+				>
+					<dt data-v7={v7 && `${v7}-dt`} className="text-note text-ink-3">
+						{it.label}
+					</dt>
 					<dd
+						data-v7={v7 && `${v7}-dd`}
 						className={cn(
 							'm-0 mt-0.5 text-lg leading-normal font-semibold tracking-h2 tabular-nums',
 							it.tone,

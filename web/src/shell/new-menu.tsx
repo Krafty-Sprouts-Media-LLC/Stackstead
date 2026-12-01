@@ -6,10 +6,10 @@
 // projects, people and Dokploy imports live on their own pages, not in this menu.
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
-import { PlusIcon } from 'lucide-react'
 import { useState } from 'react'
 import { projectsQuery } from '@/api/apps'
 import type { Role } from '@/api/types'
+import { Glyph } from '@/components/glyph'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -113,7 +113,7 @@ export function NewMenu() {
 						/>
 					}
 				>
-					<PlusIcon className="size-4.5" />
+					<Glyph name="plus" className="size-4.5" />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-80" aria-label="New">
 					{items.map((it) => (
