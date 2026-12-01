@@ -263,6 +263,16 @@ describe('only on its own app', () => {
 		await none('/w1/deployments/d9')
 	})
 
+	it('not on Add an app, even for an app whose address is "new" (#1218)', async () => {
+		const named = projectsWith()
+		Object.assign(named[0], { slug: 'new' })
+		api('developer', { [`GET ${W}/projects`]: { body: { projects: named } } })
+		renderAt('/w1/apps/new')
+		await waitFor(() => expect(screen.getAllByRole('navigation').length).toBeGreaterThan(0))
+		await new Promise((r) => setTimeout(r, 50))
+		expect(screen.queryByRole('status', { name: /Changes waiting/ })).not.toBeInTheDocument()
+	})
+
 	it('not on Add an app, Servers or Settings', async () => {
 		setup()
 		await none('/w1/apps/new')
@@ -641,6 +651,57 @@ describe('Deploy', () => {
 		await router.options.context.queryClient.invalidateQueries()
 		await new Promise((r) => setTimeout(r, 300))
 		expect(screen.getByText('Your 2 changes in Telema did not go live')).toBeInTheDocument()
+	})
+
+	it('a failure with no part marked failed stays until a deploy of all its parts goes live (#1218)', async () => {
+		const failed = {
+			id: 'b1',
+			deploymentIds: ['d1', 'd3'],
+			state: 'failed',
+			createdAt: '2026-12-01T10:00:00Z',
+			parts: [
+				{ serviceId: 's1', name: 'web', kind: 'app', deploymentId: 'd1', state: 'notStarted' },
+				{ serviceId: 's2', name: 'worker', kind: 'app', deploymentId: 'd3', state: 'notStarted' },
+			],
+		}
+		const some = {
+			id: 'b2',
+			deploymentIds: ['d2'],
+			state: 'succeeded',
+			createdAt: '2026-12-01T10:05:00Z',
+			parts: [{ serviceId: 's2', name: 'worker', kind: 'app', deploymentId: 'd2', state: 'live' }],
+		}
+		const all = {
+			id: 'b3',
+			deploymentIds: ['d4', 'd5'],
+			state: 'succeeded',
+			createdAt: '2026-12-01T10:10:00Z',
+			parts: [
+				{ serviceId: 's1', name: 'web', kind: 'app', deploymentId: 'd4', state: 'live' },
+				{ serviceId: 's2', name: 'worker', kind: 'app', deploymentId: 'd5', state: 'live' },
+			],
+		}
+		let entries: unknown[] = []
+		api('developer', {
+			[`GET ${W}/environments/e1/deploys`]: () => ({ body: entries }),
+			[`POST ${W}/environments/e1/deploy`]: () => {
+				entries = [failed]
+				return { body: { deployId: 'b1', deploymentIds: ['d1', 'd3'] } }
+			},
+		})
+		const router = renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Deploy' }))
+		expect(
+			await screen.findByText('Your 2 changes in Telema did not go live', {}, { timeout: 5000 }),
+		).toBeInTheDocument()
+		entries = [some, failed]
+		await router.options.context.queryClient.invalidateQueries()
+		await new Promise((r) => setTimeout(r, 300))
+		expect(screen.getByText('Your 2 changes in Telema did not go live')).toBeInTheDocument()
+		entries = [all, some, failed]
+		await waitFor(() => expect(screen.queryByText(/did not go live/)).not.toBeInTheDocument(), {
+			timeout: 5000,
+		})
 	})
 
 	it('cannot start while a deploy of the same parts runs', async () => {

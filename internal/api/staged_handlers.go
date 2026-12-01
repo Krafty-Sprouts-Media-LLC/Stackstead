@@ -135,7 +135,8 @@ func (s *server) workspaceDeployments(w http.ResponseWriter, r *http.Request) {
 	// engines names a database part's engine for people ("PostgreSQL"); an app part has none.
 	engines := map[uuid.UUID]string{}
 	// ran says which parts run a version now, so a failed deploy that left
-	// one on its earlier version does not call it failed (#1199).
+	// one on its earlier version does not call it failed (#1199); ranAt reads
+	// it as at each deploy (#1218).
 	ran := map[uuid.UUID]bool{}
 	if rows, err := s.Pool.Query(ctx, `select id, name, kind, coalesce(settings -> 'database' ->> 'engine', ''), coalesce(live_image, '') <> ''
 		from services where workspace_id = $1`, ws); err == nil {
@@ -161,6 +162,11 @@ func (s *server) workspaceDeployments(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
+	firstLive, err := firstLiveAt(ctx, s.Pool, ws, deps)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
 	items := make([]map[string]any, 0, len(deps))
 	for _, d := range deps {
 		at := where[d.EnvironmentID]
@@ -175,7 +181,7 @@ func (s *server) workspaceDeployments(w http.ResponseWriter, r *http.Request) {
 			"trigger": d.Trigger, "tag": d.Tag, "status": d.Status, "failedStep": d.FailedStep, "reason": d.Reason,
 			"startedBy": d.StartedBy, "createdAt": d.CreatedAt, "startedAt": d.StartedAt, "finishedAt": d.FinishedAt,
 			"source": d.Source, "commit": d.CommitSHA, "commitMessage": d.CommitMessage, "label": d.Label,
-			"partStates": failedPartStates(d, ownFail[d.ID], ran)})
+			"partStates": failedPartStates(d, ownFail[d.ID], ranAt(d, ran, firstLive))})
 	}
 	writeJSON(w, 200, map[string]any{"deployments": items})
 }
@@ -251,6 +257,49 @@ func failedStarts(ctx context.Context, q db.Querier, deps []deploys.Deployment) 
 		}
 	}
 	return out, rows.Err()
+}
+
+// firstLiveAt reads, for the parts of the failed deployments listed, when
+// their first deploy that went live was made (#1218).
+func firstLiveAt(ctx context.Context, q db.Querier, ws uuid.UUID, deps []deploys.Deployment) (map[uuid.UUID]time.Time, error) {
+	var ids []uuid.UUID
+	for _, d := range deps {
+		if d.Status == deploys.StatusFailed {
+			ids = append(ids, d.ServiceIDs...)
+		}
+	}
+	out := map[uuid.UUID]time.Time{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `select part, min(d.created_at) from deployments d, unnest(d.service_ids) part
+		where d.workspace_id = $1 and d.status = 'succeeded' and d.service_ids && $2 and part = any($2) group by part`, ws, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		var at time.Time
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		out[id] = at
+	}
+	return out, rows.Err()
+}
+
+// ranAt says which parts ran a version when d was made: those that run one
+// now, less those whose first deploy that went live came after d. A part
+// that runs one with no such deploy known (its history pruned, or made live
+// another way) counts as having run (#1218).
+func ranAt(d deploys.Deployment, ran map[uuid.UUID]bool, firstLive map[uuid.UUID]time.Time) map[uuid.UUID]bool {
+	out := map[uuid.UUID]bool{}
+	for _, id := range d.ServiceIDs {
+		at, known := firstLive[id]
+		out[id] = ran[id] && (!known || at.Before(d.CreatedAt))
+	}
+	return out
 }
 
 // failedPartStates says which parts of a failed deployment are in trouble
