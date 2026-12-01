@@ -150,7 +150,10 @@ type BackupResult struct {
 	// Listed says a JobBackupList read the whole repository; Missing and
 	// Renamed are then what it found for the job's Check (CheckPoints). A
 	// listing restic warned about is never reported (#1217).
-	Listed  bool              `json:"listed,omitempty"`
+	Listed bool `json:"listed,omitempty"`
+	// Total is how many restore points the listing held. A listing that held
+	// none judges nothing (#1223).
+	Total   int               `json:"total,omitempty"`
 	Missing []string          `json:"missing,omitempty"`
 	Renamed map[string]string `json:"renamed,omitempty"`
 }

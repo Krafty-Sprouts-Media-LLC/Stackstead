@@ -122,6 +122,10 @@ func (s *Scheduler) reconcileStorage(ctx context.Context, ws, storage uuid.UUID,
 		check := make([]proto.PointCheck, len(batch))
 		for i, p := range batch {
 			check[i] = proto.PointCheck{Name: p.name, Run: p.id.String()}
+			if i+start >= len(points) {
+				// A point marked gone comes back only under its own name.
+				check[i].Run = ""
+			}
 		}
 		j, server, err := s.storageJob(ctx, ws, storage, &proto.BackupJob{Check: check})
 		if err != nil {
@@ -137,6 +141,12 @@ func (s *Scheduler) reconcileStorage(ctx context.Context, ws, storage uuid.UUID,
 		}
 		if res.Backup == nil || !res.Backup.Listed {
 			return nil // an older helper: nothing to judge by
+		}
+		if res.Backup.Total == 0 {
+			// A listing that held no point at all is more likely wrong than
+			// the storage empty: nothing changes, for any batch.
+			s.d.logf("backups: storage %s listed no restore points at all; nothing was marked", storage)
+			return nil
 		}
 		for _, n := range res.Backup.Missing {
 			missing[n] = true
@@ -160,9 +170,6 @@ func (s *Scheduler) reconcileStorage(ctx context.Context, ws, storage uuid.UUID,
 			continue
 		}
 		name := p.name
-		if to, ok := renamed[p.name]; ok {
-			name = to
-		}
 		if p.deleted {
 			_, err = s.d.Pool.Exec(ctx, `update deleted_app_points set snapshot_id = $5, gone_snapshot_id = ''
 				where workspace_id = $1 and storage_id = $2 and id = $3 and snapshot_id = '' and gone_snapshot_id = $4`, ws, storage, p.id, p.name, name)

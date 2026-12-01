@@ -1065,6 +1065,9 @@ func TestListAnswersOnlyForThePointsAsked(t *testing.T) {
 	if !res.OK || res.Backup == nil || !res.Backup.Listed {
 		t.Fatalf("result = %+v", res)
 	}
+	if res.Backup.Total != 2 {
+		t.Fatalf("total = %d, want the 2 points listed", res.Backup.Total)
+	}
 	if got := strings.Join(res.Backup.Missing, ","); got != b {
 		t.Fatalf("missing = %q, want only %s (--bad is not a name)", got, b)
 	}

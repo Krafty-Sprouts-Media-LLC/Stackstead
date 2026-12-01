@@ -695,7 +695,7 @@ func (d *Deps) forgotten(ctx context.Context, ws, storage uuid.UUID, names []str
 		and exists (select 1 from unnest($3::text[]) f where f = snapshot_id or (length(snapshot_id) < 64 and starts_with(f, snapshot_id)))`, ws, storage, names, forgottenReason); err != nil {
 		return err
 	}
-	_, err := d.Pool.Exec(ctx, `delete from deleted_app_points where workspace_id = $1 and storage_id = $2
+	_, err := d.Pool.Exec(ctx, `delete from deleted_app_points where workspace_id = $1 and storage_id = $2 and snapshot_id <> ''
 		and exists (select 1 from unnest($3::text[]) f where f = snapshot_id or (length(snapshot_id) < 64 and starts_with(f, snapshot_id)))`, ws, storage, names)
 	return err
 }
