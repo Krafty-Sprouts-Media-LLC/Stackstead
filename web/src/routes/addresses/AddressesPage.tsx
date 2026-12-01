@@ -4,11 +4,20 @@
 // All and Needs you. An address opens in place (?open=<check>): its figures,
 // the last day of answer times, when it was not simply up, and what the check
 // asks. Then the jobs that check in. In place of Uptime.
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, LockIcon, XIcon } from 'lucide-react'
+import {
+	ChevronDownIcon,
+	ChevronRightIcon,
+	CopyIcon,
+	ExternalLinkIcon,
+	LockIcon,
+	SparklesIcon,
+	XIcon,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { projectsQuery } from '@/api/apps'
+import { controlInfoQuery } from '@/api/updates'
 import {
 	type CheckState,
 	checkQuery,
@@ -17,7 +26,9 @@ import {
 	type UptimeDay,
 	uptimeQuery,
 } from '@/api/uptime'
+import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { FormError } from '@/auth/layout'
+import { copy } from '@/components/copy'
 import type { DotTone } from '@/components/dot'
 import { InfoHint } from '@/components/hint'
 import { LineChart } from '@/components/line-chart'
@@ -25,6 +36,7 @@ import { LinedTable } from '@/components/lined-table'
 import { Go } from '@/components/link'
 import { ListHead } from '@/components/list-head'
 import { PageSum } from '@/components/page-sum'
+import { ProblemStrip } from '@/components/problem-strip'
 import { Seg } from '@/components/seg'
 import { StateWord } from '@/components/state'
 import { Tag } from '@/components/tag'
@@ -33,11 +45,18 @@ import { zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Checkins } from '@/routes/addresses/Checkins'
 import { AppTile } from '@/routes/apps/app-header'
+import { addressesQuery } from '@/routes/services/queries'
 import { type Line, SettingLine } from '@/routes/settings/engine'
 import { workspaceSettingsQuery } from '@/routes/settings/ws/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const DAY = 86_400_000
+
+/** "host TYPE value" from the fix sentence "Add an A record for host pointing to value.", or undefined. */
+const recordOf = (fix?: string) => {
+	const m = /^Add an? (\S+) record for (\S+) pointing to (\S+?)\.$/.exec(fix ?? '')
+	return m ? `${m[2]} ${m[1]} ${m[3]}` : undefined
+}
 
 /** An address's state now, in words. */
 export const STATE: Record<CheckState, { tone: DotTone; word: string }> = {
@@ -121,7 +140,17 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 	const q = useQuery(uptimeQuery(w.id))
 	const projects = useQuery(projectsQuery(w.id))
 	const settings = useQuery(workspaceSettingsQuery(w.id))
+	const info = useQuery(controlInfoQuery)
+	const assistant = useOptionalAssistant()
 	const all = q.data ?? []
+	// What each own address's DNS says, for the services whose checks are not simply answering.
+	const dnsServices = [...new Set(all.filter((c) => c.state !== 'up').map((c) => c.serviceId))]
+	const dns = useQueries({ queries: dnsServices.map((id) => addressesQuery(w.id, id)) })
+	const dnsOff = dns
+		.flatMap((r) => r.data ?? [])
+		.flatMap((a) =>
+			a.kind === 'own' && a.dns.state !== 'points-here' && a.dns.state !== 'proxied-cloudflare' ? [a] : [],
+		)
 	const bad = all.filter(needsYou)
 	const answering = all.filter((c) => c.state === 'up').length
 	const go = (o: { open?: string; needs?: boolean }) => {
@@ -146,7 +175,13 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 	const rows = [...byApp.values()].flat()
 
 	let lead = q.isError ? 'The addresses could not be read.' : 'Looking at the addresses…'
-	if (q.data) lead = 'Every address your apps answer on, checked every minute from the control server.'
+	// One strip for each address that needs you, in the list's order: a certificate, else its DNS.
+	const strips = bad.flatMap((c): { c: UptimeCheck; off?: (typeof dnsOff)[number] }[] => {
+		const off = dnsOff.find((a) => a.host === c.address)
+		return certWarn(c) ? [{ c }] : off ? [{ c, off }] : []
+	})
+	const control = info.data?.name ?? 'the control server'
+	if (q.data) lead = `Every address your apps answer on, checked every minute from ${control}.`
 	const kind = (host: string) =>
 		settings.data?.appDomain && host.endsWith(settings.data.appDomain)
 			? 'Its Stackstead address'
@@ -160,7 +195,9 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 				lead={
 					<>
 						{lead}{' '}
-						<InfoHint text="An address is down only after two failed checks, 30 seconds apart. Grey days were not checked and count neither way. Nothing outside your servers checks them yet, so if the control server itself stops, nothing here can tell you." />
+						<InfoHint
+							text={`An address is down only after two failed checks, 30 seconds apart. Grey days were not checked and count neither way.\nNothing outside your servers checks them yet, so if ${control} itself stops, nothing here can tell you.`}
+						/>
 					</>
 				}
 			/>
@@ -177,6 +214,58 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 				/>
 			)}
 
+			{strips.length > 0 && (
+				<div className="@container mt-5.5 grid gap-2.5">
+					{strips.map(({ c, off }) =>
+						off ? (
+							<ProblemStrip
+								key={`dns-${c.id}`}
+								tone="warn"
+								title={`${off.host} does not point here yet`}
+								cause={[
+									off.dns.records.length > 0 && `It points to ${off.dns.records.join(', ')}.`,
+									off.dns.fix ??
+										'Where its DNS is kept, change it to point here; the certificate follows by itself.',
+								]
+									.filter(Boolean)
+									.join(' ')}
+							>
+								{recordOf(off.dns.fix) && (
+									<Button size="sm" onClick={() => copy(recordOf(off.dns.fix) ?? '')}>
+										<CopyIcon aria-hidden="true" />
+										Copy the record
+									</Button>
+								)}
+							</ProblemStrip>
+						) : (
+							<ProblemStrip
+								key={`cert-${c.id}`}
+								tone="warn"
+								title={`The certificate for ${c.address} ends in ${certDays(c)} days`}
+								cause="Stackstead renews it by itself at 30 days, so it should have renewed by now. Renewal is failing."
+							>
+								{assistant && (
+									<Button
+										size="sm"
+										variant="ghost"
+										className="text-brand"
+										onClick={() =>
+											assistant.shortcut(
+												{ label: c.address, context: { kind: 'investigate', serviceId: c.serviceId } },
+												`Why does the certificate for ${c.address} not renew?`,
+											)
+										}
+									>
+										<SparklesIcon aria-hidden="true" />
+										Ask why
+									</Button>
+								)}
+							</ProblemStrip>
+						),
+					)}
+				</div>
+			)}
+
 			{all.length > 0 && (
 				<div className="mt-5.5 flex flex-wrap items-center gap-2.5">
 					<Seg
@@ -188,11 +277,9 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 								'needs',
 								<>
 									Needs you
-									{bad.length > 0 && (
-										<span className="ml-1 inline-flex h-4.25 items-center rounded-md bg-warn-soft px-1.5 text-tag font-medium text-warn-ink tabular-nums">
-											{bad.length}
-										</span>
-									)}
+									<span className="ml-1 inline-flex h-4.25 items-center rounded-md bg-warn-soft px-1.5 text-tag font-medium text-warn-ink tabular-nums">
+										{bad.length}
+									</span>
 								</>,
 							],
 						]}
@@ -211,6 +298,7 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 					className="mt-3.5"
 					rows={rows}
 					rowKey={(r) => r.c.id}
+					emptyInside
 					empty="Every address is answering, with its certificate in order."
 					group={{
 						of: (r) => r.app.id || r.app.name,

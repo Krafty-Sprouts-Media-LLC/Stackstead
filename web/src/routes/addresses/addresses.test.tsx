@@ -5,7 +5,7 @@
 // missed ones shown as missed.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Checkin, UptimeCheck } from '@/api/uptime'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
@@ -157,6 +157,41 @@ describe('Addresses', () => {
 		expect(
 			within(opened).getByRole('button', { name: /Let Stackstead's proxy answer it, and renew/ }),
 		).toBeDisabled()
+	})
+
+	it('an address off its DNS gets a strip with the record to copy; Needs you counts 0 too', async () => {
+		const copied = vi.fn()
+		Object.defineProperty(navigator, 'clipboard', {
+			value: { writeText: copied.mockResolvedValue(undefined) },
+			configurable: true,
+		})
+		api('owner', {
+			[`GET ${W}/uptime`]: {
+				body: { checks: [check({ state: 'failing', lastError: 'its name does not resolve' })] },
+			},
+			[`GET ${W}/services/s1/addresses`]: {
+				body: {
+					addresses: [
+						{
+							kind: 'own',
+							id: 'd1',
+							host: 'shop.example.com',
+							forceHttps: true,
+							wwwRedirect: false,
+							dns: {
+								state: 'missing',
+								records: [],
+								fix: 'Add a CNAME record for shop.example.com pointing to control.example.com.',
+							},
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/addresses')
+		const strip = await screen.findByRole('article', { name: 'shop.example.com does not point here yet' })
+		await userEvent.click(within(strip).getByRole('button', { name: 'Copy the record' }))
+		expect(copied).toHaveBeenCalledWith('shop.example.com CNAME control.example.com')
 	})
 
 	it('an admin changes what a check asks for, in place', async () => {

@@ -837,8 +837,69 @@ SCREENS.backups7 = {
 }
 
 // ---- V7 Addresses (redesign/v7 views/addr7.js): the numbers, the All / Needs you switch, the grouped table.
+/** The addresses of V7's Addresses: the drawing's sample has one with a certificate ending and one off its DNS. */
+const ADDR7_CHECKS = [
+	{
+		id: 'u1',
+		address: 'shop.temecms.com',
+		path: '/',
+		word: '',
+		serviceId: 's-web',
+		serviceName: 'web',
+		certExpiresAt: new Date(Date.now() + 9 * 86400000).toISOString(),
+		state: 'up',
+		lastAt: new Date().toISOString(),
+		lastStatus: 200,
+		lastMs: 120,
+		lastError: null,
+		days: Array.from({ length: 30 }, (_, i) => ({
+			day: new Date(Date.now() - (30 - i) * 86400000).toISOString().slice(0, 10),
+			upShare: 1,
+			slowestMs: 300,
+		})),
+	},
+	{
+		id: 'u2',
+		address: 'app.temecms.com',
+		path: '/',
+		word: '',
+		serviceId: 's-web',
+		serviceName: 'web',
+		certExpiresAt: null,
+		state: 'failing',
+		lastAt: new Date().toISOString(),
+		lastStatus: null,
+		lastMs: null,
+		lastError: 'its name does not resolve',
+		days: [],
+	},
+]
 SCREENS.addresses7 = {
 	live: '/w1/addresses',
+	answer: (method, path) => {
+		if (method !== 'GET') return undefined
+		if (path === '/api/v1/workspaces/w1/uptime') return { body: { checks: ADDR7_CHECKS } }
+		if (path === '/api/v1/workspaces/w1/services/s-web/addresses')
+			return {
+				body: {
+					addresses: [
+						{
+							kind: 'own',
+							id: 'dm2',
+							host: 'app.temecms.com',
+							forceHttps: true,
+							wwwRedirect: false,
+							dns: {
+								state: 'missing',
+								records: ['76.76.21.21'],
+								fix: 'Add a CNAME record for app.temecms.com pointing to control.temecms.com.',
+							},
+						},
+					],
+				},
+			}
+		return undefined
+	},
 	v6: '#/addresses',
 	liveReady: 'tbody tr',
 	pairs: [

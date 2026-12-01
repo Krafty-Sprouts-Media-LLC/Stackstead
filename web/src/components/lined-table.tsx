@@ -31,6 +31,7 @@ export function LinedTable<T>({
 	group,
 	detail,
 	rowClass,
+	emptyInside,
 }: {
 	label: string
 	cols: LinedCol<T>[]
@@ -48,8 +49,10 @@ export function LinedTable<T>({
 	detail?: (row: T) => ReactNode
 	/** Extra classes for a row (a lit one, say). */
 	rowClass?: (row: T) => string | undefined
+	/** An empty table keeps its header and says so inside it (redesign/v7 .empty), not in place of it. */
+	emptyInside?: boolean
 }) {
-	if (rows.length === 0) return <p className="py-9 text-center text-ink-3">{empty}</p>
+	if (rows.length === 0 && !emptyInside) return <p className="py-9 text-center text-ink-3">{empty}</p>
 	const gridTemplateColumns = cols.map((c) => c.w).join(' ')
 	const line = 'grid items-center gap-4 px-4.5'
 	return (
@@ -77,6 +80,11 @@ export function LinedTable<T>({
 					</tr>
 				</thead>
 				<tbody className="block">
+					{rows.length === 0 && (
+						<tr className="block">
+							<td className="block p-4.5 text-center text-ink-3">{empty}</td>
+						</tr>
+					)}
 					{rows.map((r, i) => {
 						const first = group ? i === 0 || group.of(rows[i - 1]) !== group.of(r) : i === 0
 						const open = detail?.(r)
