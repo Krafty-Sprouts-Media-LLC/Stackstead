@@ -1,6 +1,6 @@
 # V7: an app's Metrics
 
-Drawing: `redesign/v7/views/` metrics view at `#/app/telema/metrics` (chart styles `.chart` in `redesign/v7/app.css`). Owner, 2026-12-01: the live page must be the drawing, exactly.
+Drawing: `redesign/v7/views/metrics7.js` at `#/app/telema/metrics` (chart styles `.chart` in `redesign/v7/app.css`). Owner, 2026-12-01: the live page must be the drawing, exactly.
 
 ## What changed
 
