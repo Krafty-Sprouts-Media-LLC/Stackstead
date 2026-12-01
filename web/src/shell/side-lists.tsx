@@ -75,16 +75,17 @@ export function memShare(s: Server): number | undefined {
 	return Math.round((s.latest.memUsedBytes / s.memTotalBytes) * 100)
 }
 
+// V7 .nav a.s7i (redesign/v7 app.css): 30px high, 9px gap, weight 450, the current one lifted.
 const ROW =
-	'group flex h-7.5 w-full shrink-0 items-center gap-2.25 rounded-lg px-2.5 text-left text-ui text-ink-2 transition-colors hover:bg-fill-2 hover:text-ink current:bg-bg current:text-ink current:shadow-xs current:ring-1 current:ring-line'
+	'group flex h-7.5 w-full items-center gap-2.25 rounded-lg px-2.5 font-row text-ink-2 transition-nav hover:bg-fill-2 hover:text-ink current:bg-bg current:text-ink current:shadow-on'
 /** The mark at a row's right. */
-const MARK = 'ml-auto inline-flex shrink-0 items-center text-tag text-ink-3 tabular-nums'
+const MARK = 'ml-auto inline-flex items-center text-tag text-ink-3 tabular-nums'
 
 /** A group's heading: its name, as a link to the full list, and how many. */
 function Head({ href, here, children }: { href?: string; here?: boolean; children: ReactNode }) {
 	const cls = 'inline-flex items-center gap-1.5 text-tag font-medium text-ink-3'
 	return (
-		<div className="flex items-center px-2.5 pt-2.5 pb-0.75">
+		<div data-v7="s7h" className="flex items-center px-2.5 pt-2.5 pb-0.75">
 			{href ? (
 				<HrefLink href={href} current={here} className={cn(cls, 'hover:text-ink current:text-ink')}>
 					{children}
@@ -129,6 +130,7 @@ export function AppList({ ws }: { ws: string }) {
 						key={a.p.id}
 						href={`/${ws}/apps/${slug}`}
 						current={area === 'apps' && (id === slug || id === a.p.id)}
+						data-v7={area === 'apps' && (id === slug || id === a.p.id) ? 's7i-on' : 's7i'}
 						className={ROW}
 					>
 						<AppTile name={a.p.name} tiny />
@@ -143,14 +145,18 @@ export function AppList({ ws }: { ws: string }) {
 							</span>
 						) : a.need > 0 ? (
 							<span
-								className="ml-auto grid h-4.5 min-w-4.5 shrink-0 place-items-center rounded-full bg-err px-1.25 text-tag font-semibold text-brand-ink tabular-nums"
+								data-v7="count-row"
+								className="ml-auto grid h-4.5 min-w-4.5 place-items-center rounded-pill bg-err px-1.25 text-mini font-medium text-brand-ink tabular-nums"
 								title={`${a.need} ${a.need === 1 ? 'thing needs' : 'things need'} you`}
 							>
 								{a.need}
-								<span className="sr-only"> {a.need === 1 ? 'thing needs' : 'things need'} you</span>
 							</span>
-						) : (
-							<span className={MARK} title={a.word}>
+						) : null}
+						{!a.deploying && a.need > 0 && (
+							<span className="sr-only"> {a.need === 1 ? 'thing needs' : 'things need'} you</span>
+						)}
+						{a.deploying || a.need > 0 ? null : (
+							<span data-v7="s7m" className={MARK} title={a.word}>
 								<Dot tone={a.tone} className="mx-1" />
 								<span className="sr-only">{a.word}</span>
 							</span>
@@ -162,7 +168,8 @@ export function AppList({ ws }: { ws: string }) {
 				<button
 					type="button"
 					onClick={() => setAll((x) => !x)}
-					className="flex h-6.5 shrink-0 items-center rounded-lg pl-9.5 text-left text-note text-ink-3 hover:bg-fill-2 hover:text-ink"
+					data-v7="s7more"
+					className="flex h-6.5 w-full items-center gap-2.5 rounded-lg pr-2.5 pl-9.25 text-note font-normal text-ink-3 transition-nav hover:bg-fill-2"
 				>
 					{all ? 'Fewer' : `All ${list.length} apps`}
 				</button>

@@ -14,7 +14,6 @@ import {
 	BellIcon,
 	CheckIcon,
 	ChevronRightIcon,
-	ChevronsUpDownIcon,
 	LayersIcon,
 	MoonIcon,
 	PanelLeftIcon,
@@ -71,6 +70,26 @@ function useShellWorkspace(): MyWorkspace | undefined {
 
 const TILE = 'grid size-7.5 shrink-0 place-items-center rounded-lg bg-ink text-xs font-semibold text-bg'
 
+/** Stackstead's mark (redesign/v7 app.js LOGO): three lines and a dot. */
+function BrandMark() {
+	return (
+		<svg
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="2.2"
+			strokeLinecap="round"
+			className="size-4.5"
+			aria-hidden="true"
+		>
+			<path d="M5 7.5h14" />
+			<path d="M5 12h14" opacity=".72" />
+			<path d="M5 16.5h8" opacity=".45" />
+			<circle cx="18" cy="16.5" r="1.6" fill="currentColor" stroke="none" />
+		</svg>
+	)
+}
+
 /** The workspace button: every workspace this person belongs to, and nothing else. */
 function WorkspaceSwitcher({ current, folded }: { current?: MyWorkspace; folded: boolean }) {
 	const me = useMe()
@@ -92,20 +111,24 @@ function WorkspaceSwitcher({ current, folded }: { current?: MyWorkspace; folded:
 					<button
 						type="button"
 						aria-label={`Workspace: ${current.name}. Switch workspace`}
-						className="mb-2 flex h-11 w-full items-center gap-2.5 rounded-lg px-1.5 text-left hover:bg-fill-2"
+						data-v7="s7ws"
+						className="flex w-full items-center gap-2.5 rounded-10 px-2 py-1.5 text-left transition-bg hover:bg-fill-2"
 					/>
 				}
 			>
-				<span className={TILE}>{initials(current.name)}</span>
+				<span data-v7="logo" className="block size-7.5 shrink-0 items-center rounded-lg bg-ink text-xs leading-side text-ink-3">
+					<BrandMark />
+				</span>
 				{!folded && (
 					<>
-						<span className="grid min-w-0 flex-1 leading-tight">
-							<b className="truncate text-ui font-semibold tracking-tight" title={current.name}>
+						<span className="block min-w-0 flex-1 text-left text-xs leading-side text-ink-3">
+							<b data-v7="ws-name" className="block text-ui leading-ws font-semibold tracking-h2" title={current.name}>
 								{current.name}
 							</b>
-							<span className="truncate text-xs text-ink-3">{PRODUCT_NAME}, self-hosted</span>
+							<span data-v7="ws-sub" className="block text-xs leading-side text-ink-3">
+								{PRODUCT_NAME}, self-hosted
+							</span>
 						</span>
-						<ChevronsUpDownIcon className="size-4 text-ink-3" />
 					</>
 				)}
 			</DropdownMenuTrigger>
@@ -139,21 +162,24 @@ function WorkspaceSwitcher({ current, folded }: { current?: MyWorkspace; folded:
 	)
 }
 
+// V7 .nav a (redesign/v7 app.css): 32px high in the V7 sidebar (.s7nav > a), 9px corners, the current one lifted.
 const NAV =
-	'group relative flex h-8 w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-medium text-ink-2 transition-colors hover:bg-fill-2 hover:text-ink current:bg-bg current:text-ink current:shadow-xs current:ring-1 current:ring-line'
+	'group flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 font-medium text-ink-2 transition-nav hover:bg-fill-2 hover:text-ink current:bg-bg current:text-ink current:shadow-on'
 const NAV_ICON =
 	'size-4.5 shrink-0 text-ink-3 transition-colors group-hover:text-ink group-current:text-brand'
 const GROUP = 'px-2.5 pt-2.5 pb-0.75 text-tag font-medium text-ink-3'
-const KBD = 'rounded-md bg-sunken px-1.25 py-0.75 font-mono text-tag text-ink-3'
+// V7 .kbd: 500 11px/1 mono, 3px 5px, 5px corners, a line under it.
+const KBD = 'rounded-5 bg-fill px-1.25 py-0.75 font-mono text-mini leading-none font-medium whitespace-nowrap text-ink-3 shadow-kbd'
 
 /** A count beside a menu entry: plain, or a pill for something live (brand) or wrong (err). */
 function Count({ n, tone }: { n?: number; tone?: 'brand' | 'err' }) {
 	if (n == null || n <= 0) return null
 	return (
 		<span
+			data-v7={tone ? `count-${tone}` : 'count'}
 			className={cn(
-				'ml-auto text-xs font-medium text-ink-3 tabular-nums',
-				tone && 'grid h-4.5 min-w-4.5 place-items-center rounded-full px-1.25 text-tag font-semibold',
+				'ml-auto font-medium text-ink-3 tabular-nums',
+				tone ? 'grid h-4.5 min-w-4.5 place-items-center rounded-pill px-1.25 text-mini' : 'text-xs',
 				tone === 'brand' && 'bg-brand text-brand-ink',
 				tone === 'err' && 'bg-err text-brand-ink',
 			)}
@@ -189,10 +215,11 @@ function AreaLink({
 			// Home's route holds every workspace page, so Home matches exactly.
 			activeOptions={{ exact: area.to === '/$ws' }}
 			className={NAV}
+			data-v7={here ? 'nav-on' : 'nav-a'}
 			aria-current={here ? 'page' : undefined}
 		>
 			<Icon name={area.icon} className={NAV_ICON} />
-			<span className="flex-1">{area.label}</span>
+			<span>{area.label}</span>
 			<Count n={count} tone={tone} />
 		</Link>
 	)
@@ -291,24 +318,26 @@ function PlatformNav({ running, onFind }: { running: number; onFind: () => void 
 	return (
 		<nav
 			aria-label="Stackstead"
-			className="flex h-full w-62 flex-col overflow-hidden bg-side px-2.5 pt-3 pb-2.5 whitespace-nowrap"
+			data-v7="side"
+			className="flex h-full min-h-0 w-62 flex-col border-r border-line bg-side px-2.5 pt-3 pb-2.5"
 		>
 			<WorkspaceSwitcher current={current} folded={false} />
 			{current && (
 				<>
-					<div className="flex gap-1.5">
+					<div data-v7="s7top" className="mt-2 flex gap-1.5">
 						<button
 							type="button"
-							className="flex h-8.5 min-w-0 flex-1 items-center gap-2 rounded-lg bg-bg px-2.5 text-left text-ink-3 ring-1 ring-line transition-colors ring-inset hover:text-ink hover:ring-line-strong"
+							data-v7="find"
+							className="flex h-8.5 w-full min-w-0 flex-1 items-center gap-2 rounded-lg bg-bg px-2.5 text-ink-3 shadow-line transition-find hover:text-ink hover:shadow-edge"
 							onClick={onFind}
 						>
-							<SearchIcon className="size-4 shrink-0" />
-							<span className="flex-1 truncate text-ui">Find anything</span>
-							<kbd className={KBD}>{shortcutLabel()}</kbd>
+							<SearchIcon className="size-3.75 shrink-0" strokeWidth={1.75} />
+							<span className="flex-1 text-left text-ui">Find</span>
+							<kbd data-v7="kbd" className={KBD}>{shortcutLabel()}</kbd>
 						</button>
 						<NewMenu />
 					</div>
-					<div className="mt-3 flex min-h-0 flex-1 flex-col gap-px overflow-y-auto scroll-thin">
+					<div data-v7="s7nav" className="mt-3 flex-1 overflow-y-auto scroll-thin">
 						{TOP_AREAS.map((a) => (
 							<AreaLink
 								key={a.id}
@@ -325,7 +354,7 @@ function PlatformNav({ running, onFind }: { running: number; onFind: () => void 
 							<AreaLink key={a.id} area={a} ws={current.id} />
 						))}
 					</div>
-					<div className="mt-2 flex items-center gap-1 border-t pt-2">
+					<div data-v7="s7foot" className="mt-2 flex items-center gap-2.5 border-t border-line pt-2.5 pr-1.5 pb-0.5 pl-2.5">
 						<div className="min-w-0 flex-1">
 							<AccountMenu role={ROLE_LABEL[current.role]} />
 						</div>
@@ -362,7 +391,7 @@ function TopBar({
 	const { resolvedTheme, setTheme } = useTheme()
 	const dark = resolvedTheme === 'dark'
 	return (
-		<header className="sticky top-0 z-20 flex h-13.5 shrink-0 items-center gap-2.5 border-b bg-bg/85 px-3 backdrop-blur md:px-6">
+		<header data-v7="top" className="relative flex h-13.5 shrink-0 items-center gap-2.5 border-b border-line px-6">
 			<button
 				type="button"
 				onClick={onMenu}
@@ -371,12 +400,12 @@ function TopBar({
 				aria-controls="sidebar"
 				className={cn(
 					'-ml-1 grid size-8 place-items-center rounded-lg text-ink-3 hover:bg-sunken hover:text-ink',
-					!inThing && 'lg:hidden',
+					!inThing && 'side:hidden',
 				)}
 			>
 				<PanelLeftIcon className="size-4" />
 			</button>
-			<nav aria-label="You are here" className="flex min-w-0 items-center gap-1.5 text-ui">
+			<nav aria-label="You are here" data-v7="crumbs" className="flex min-w-0 items-center gap-1.5 text-ui">
 				<Crumbs ws={current} path={path} />
 			</nav>
 			<span className="flex-1" />
@@ -387,7 +416,8 @@ function TopBar({
 							? `/${current.id}/apps/${running[0].projectId}/deployments`
 							: `/${current.id}/deployments`
 					}
-					className="inline-flex h-7 items-center gap-1.75 rounded-full bg-brand-soft px-2.75 text-note font-medium whitespace-nowrap text-brand max-md:hidden"
+					data-v7="livepill"
+					className="inline-flex h-7 items-center gap-1.75 rounded-pill bg-brand-soft px-2.75 text-note font-medium whitespace-nowrap text-brand max-md:hidden"
 				>
 					<Dot tone="run" />
 					{running.length === 1 ? `${running[0].projectName} deploying` : `${running.length} deploying`}
@@ -501,14 +531,14 @@ function Frame({ children }: { children: ReactNode }) {
 					type="button"
 					aria-label="Close the menu"
 					onClick={() => setOpen(false)}
-					className="fixed inset-0 z-40 bg-scrim lg:hidden"
+					className="fixed inset-0 z-40 bg-scrim side:hidden"
 				/>
 			)}
 			<aside
 				id="sidebar"
 				aria-label="Sidebar"
 				data-open={open}
-				className="fixed inset-y-0 left-0 z-50 flex h-svh shrink-0 -translate-x-full border-r bg-side shadow-pop transition-all duration-200 data-open:translate-x-0 max-lg:invisible max-lg:data-open:visible lg:sticky lg:top-0 lg:translate-x-0 lg:shadow-none"
+				className="fixed inset-y-0 left-0 z-50 flex h-svh shrink-0 -translate-x-full bg-side shadow-pop transition-all duration-200 data-open:translate-x-0 max-side:invisible max-side:data-open:visible side:sticky side:top-0 side:translate-x-0 side:shadow-none"
 			>
 				<PlatformNav running={running.data?.length ?? 0} onFind={() => setFinding(true)} />
 			</aside>
@@ -517,7 +547,7 @@ function Frame({ children }: { children: ReactNode }) {
 				<div className="flex min-h-0 min-w-0 flex-1">
 					{/* The page area scrolls, not the window: the scroll bar sits beside the dock (v6 app.css .scroll). */}
 					<main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-						<div className="mx-auto w-full max-w-page px-page pt-2.5 pb-30 md:pt-6">{children}</div>
+						<div data-v7="page" className="mx-auto w-full max-w-page px-4 pt-5.5 pb-30 page:px-page page:pt-8">{children}</div>
 					</main>
 				</div>
 				{ws && <SearchDialog open={finding} onOpenChange={setFinding} />}

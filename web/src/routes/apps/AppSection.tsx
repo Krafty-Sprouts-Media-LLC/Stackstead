@@ -13,6 +13,7 @@ import { FormError } from '@/auth/layout'
 import { Empty } from '@/components/empty'
 import { Section } from '@/components/section'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { AddEnvironmentPanel } from '@/routes/apps/AddEnvironment'
 import { AppDeployments } from '@/routes/apps/AppDeployments'
 import { AppDomains } from '@/routes/apps/AppDomains'
@@ -47,6 +48,9 @@ export type ProjectSection = (typeof APP_SECTIONS)[number] | 'services'
 type Tab = Exclude<ProjectSection, 'services'>
 
 /** One app at one of its sections; env is the environment name from the address. */
+/** The tabs rebuilt to V7, which use the page's full width (the rest keep v6's until theirs). */
+const V7_TABS = new Set<string>(['deployments'])
+
 export function ProjectPage({
 	id,
 	env,
@@ -178,7 +182,7 @@ function AppSectionView({
 		<div className="py-3">
 			<AppTop p={p} env={env} tab={section} deployOpen={deployingApp} onDeployOpen={setDeployingApp} />
 
-			<div className="mt-7 max-w-270">
+			<div className={cn('mt-7', !V7_TABS.has(section) && 'max-w-270')}>
 				{section === 'deployments' && (
 					<div className="grid grid-cols-1 gap-10">
 						<AppDeployments

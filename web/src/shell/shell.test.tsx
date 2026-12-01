@@ -367,7 +367,7 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		const side = screen.getByRole('complementary', { name: 'Sidebar' })
 		const button = screen.getByRole('button', { name: 'Open the menu' })
 		expect(button).toHaveAttribute('aria-expanded', 'false')
-		expect(side).toHaveClass('max-lg:invisible')
+		expect(side).toHaveClass('max-side:invisible')
 		await userEvent.click(button)
 		expect(button).toHaveAttribute('aria-expanded', 'true')
 		await userEvent.keyboard('{Escape}')

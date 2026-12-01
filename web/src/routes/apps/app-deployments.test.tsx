@@ -2,10 +2,17 @@
 // roll back and cancel gates by role, Cancel asking first, Explain on the part
 // that failed, and the top line from each part's real source.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
-afterEach(() => localStorage.clear())
+// The page lays itself out by its width; nothing lays out in tests, so a test sets the width it needs.
+const room = vi.hoisted(() => ({ width: 0 }))
+vi.mock('@/hooks/use-width', () => ({ useWidth: () => room.width }))
+
+afterEach(() => {
+	localStorage.clear()
+	room.width = 0
+})
 
 const W = '/api/v1/workspaces/w1'
 
@@ -161,9 +168,10 @@ describe('Deployments tab', () => {
 		renderAt('/w1/apps/telema/deployments')
 		await screen.findByText('Older one')
 		fireEvent.change(screen.getByLabelText('State'), { target: { value: 'failed' } })
-		await waitFor(() => expect(screen.getAllByText('Live one')).toHaveLength(1))
-		await screen.findByText('Older one')
-		expect(screen.getAllByText('Live one')).toHaveLength(1)
+		const rows = () => within(screen.getByRole('list', { name: 'Deploys' }))
+		await waitFor(() => expect(rows().getAllByText('Live one')).toHaveLength(1))
+		await screen.findAllByText('Older one')
+		expect(rows().getAllByText('Live one')).toHaveLength(1)
 	})
 
 	// The server's own shape (#963): read as a plain list it crashed the page,
@@ -176,36 +184,79 @@ describe('Deployments tab', () => {
 		})
 		renderAt('/w1/apps/telema/deployments')
 		await screen.findByText('Older one')
-		expect(screen.getAllByText(/^(Partly|Live|Older) one$/).map((x) => x.textContent)).toEqual([
-			'Live one',
+		const rows = within(screen.getByRole('list', { name: 'Deploys' }))
+		expect(rows.getAllByText(/^(Partly|Live|Older) one$/).map((x) => x.textContent)).toEqual([
 			'Partly one',
+			'Live one',
 			'Older one',
 		])
 	})
 
-	it('lists newest first with the live deploy pinned under its own heading', async () => {
+	// V7 (redesign/v7/views/deploys7.js): what is live now leads, then one line per deploy, newest first.
+	it("puts what is live now first with today's numbers, then one line per deploy, newest first", async () => {
 		api('developer', [partly, live, older])
 		renderAt('/w1/apps/telema/deployments')
 		await screen.findByText('Older one')
-		const titles = screen.getAllByText(/^(Partly|Live|Older) one$/).map((x) => x.textContent)
-		expect(titles).toEqual(['Live one', 'Partly one', 'Older one'])
-		expect(screen.getByText('Live now', { selector: 'p' })).toBeTruthy()
+		const now = screen.getByRole('region', { name: 'Live now' })
+		expect(within(now).getByText('Live one')).toBeTruthy()
+		const sum = within(now).getByLabelText('These deploys')
+		expect(within(sum).getByText('Today')).toBeTruthy()
+		expect(within(sum).getByText('Failed')).toBeTruthy()
+		expect(within(sum).getByText('Usually takes')).toBeTruthy()
+		const list = screen.getByRole('list', { name: 'Deploys' })
+		const rows = within(list).getAllByRole('button', { pressed: undefined, name: /one/ })
+		expect(rows.map((r) => r.textContent?.match(/(Partly|Live|Older) one/)?.[0])).toEqual([
+			'Partly one',
+			'Live one',
+			'Older one',
+		])
+	})
+
+	it('marks each part of a deploy with a dot and its name', async () => {
+		api('developer', [partly])
+		renderAt('/w1/apps/telema/deployments')
+		const row = (await screen.findByText('Partly one')).closest('button') as HTMLElement
+		expect(within(row).getByTitle('Worker: failed its health check')).toBeTruthy()
+		expect(within(row).getByTitle('Web: live')).toBeTruthy()
+	})
+
+	it('opens the chosen deploy beside the list on a wide page, with its heading', async () => {
+		room.width = 1400
+		api('developer', [partly, live, older])
+		renderAt('/w1/apps/telema/deployments')
+		const side = await screen.findByRole('complementary', { name: 'The chosen deploy' })
+		expect(within(side).getByText('Partly one')).toBeTruthy()
+		expect(within(side).getByRole('link', { name: /Every step and log/ })).toBeTruthy()
+	})
+
+	it('opens the chosen deploy, the newest first, and another when its line is pressed', async () => {
+		api('developer', [partly, live, older])
+		renderAt('/w1/apps/telema/deployments')
+		const first = (await screen.findByText('Partly one')).closest('button') as HTMLElement
+		expect(first.getAttribute('aria-pressed')).toBe('true')
+		expect(screen.getAllByRole('link', { name: /Every step and log/ })).toHaveLength(1)
+		const other = screen.getByText('Older one').closest('button') as HTMLElement
+		fireEvent.click(other)
+		expect(other.getAttribute('aria-pressed')).toBe('true')
+		expect(first.getAttribute('aria-pressed')).toBe('false')
 	})
 
 	it('offers Roll back and Cancel to a developer', async () => {
 		api('developer', [going, live, older])
 		renderAt('/w1/apps/telema/deployments')
+		expect(await screen.findByRole('button', { name: 'Cancel' })).toBeTruthy()
+		fireEvent.click(screen.getByText('Older one').closest('button') as HTMLElement)
 		expect(await screen.findByRole('button', { name: 'Roll back to this' })).toBeTruthy()
-		expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy()
 	})
 
 	it('offers neither Roll back, Cancel nor Deploy to a viewer', async () => {
 		api('viewer', [going, live, older])
 		renderAt('/w1/apps/telema/deployments')
 		await screen.findByText('Older one')
+		fireEvent.click(screen.getByText('Older one').closest('button') as HTMLElement)
 		expect(screen.queryByRole('button', { name: 'Roll back to this' })).toBeNull()
 		expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
-		expect(screen.queryByRole('button', { name: /Deploy/ })).toBeNull()
+		expect(screen.queryByRole('button', { name: /^Deploy/ })).toBeNull()
 	})
 
 	it('asks before it cancels a running deploy, and posts the cancel', async () => {
@@ -233,9 +284,9 @@ describe('Deployments tab', () => {
 	it('shows each step done with a tick, the one running in bold', async () => {
 		api('developer', [going, live])
 		renderAt('/w1/apps/telema/deployments')
-		const trail = (await screen.findByText('Pull')).closest('p') as HTMLElement
-		expect(within(trail).getByLabelText('done')).toBeTruthy()
-		expect(within(trail).getByText('Start').className).toContain('font-semibold')
+		const steps = (await screen.findByText('Pull')).closest('ol') as HTMLElement
+		expect(within(steps).getByText('Pull').closest('li')?.getAttribute('data-state')).toBe('done')
+		expect(within(steps).getByText('Start').closest('li')?.className).toContain('font-semibold')
 	})
 
 	it('explains the part that failed, not the one that worked', async () => {
@@ -261,7 +312,7 @@ describe('Deployments tab', () => {
 	it('hides an empty Scheduled runs and the registry line when nothing is watched', async () => {
 		api('developer', [live])
 		renderAt('/w1/apps/telema/deployments')
-		await screen.findByText('Live one')
+		await screen.findAllByText('Live one')
 		expect(screen.queryByRole('heading', { name: 'Scheduled runs' })).toBeNull()
 		expect(screen.queryByText(/Registry: last checked/)).toBeNull()
 	})
@@ -284,7 +335,7 @@ describe('Deployments tab: how new versions arrive (#890)', () => {
 		})
 		api('developer', [fromGit])
 		renderAt('/w1/apps/telema/deployments')
-		await screen.findByText('Old git deploy')
+		await screen.findAllByText('Old git deploy')
 		expect(screen.queryByText(/Every push to/)).toBeNull()
 		expect(screen.getByText(/You can always press Deploy\./)).toBeTruthy()
 		expect(screen.getAllByRole('button', { name: 'Deploy' }).length).toBeGreaterThan(0)
@@ -325,9 +376,10 @@ describe('Deployments tab: how new versions arrive (#890)', () => {
 			startedAt: '2026-11-20T10:00:00Z',
 			finishedAt: '2026-11-20T10:00:50Z',
 		})
+		room.width = 1400
 		api('developer', [failedGit], {}, 'git')
 		renderAt('/w1/apps/telema/deployments')
-		await screen.findByText('Git one')
+		await screen.findAllByText('Git one')
 		const line = screen.getByTestId('deploy-details').textContent ?? ''
 		expect(line).toMatch(/^Failed · hello@kraftysprouts\.com · .+ · built here from Git · took 50 s$/)
 	})

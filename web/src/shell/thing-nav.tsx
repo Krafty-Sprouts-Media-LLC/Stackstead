@@ -11,12 +11,15 @@ export function HrefLink({
 	children,
 	title,
 	current,
+	'data-v7': v7,
 }: {
 	href: string
 	className?: string
 	children: ReactNode
 	title?: string
 	current?: boolean
+	/** The name the V7 match check finds it by (e2e/v7-match.mjs). */
+	'data-v7'?: string
 }) {
 	const navigate = useNavigate()
 	const go = (e: MouseEvent) => {
@@ -30,6 +33,7 @@ export function HrefLink({
 			onClick={go}
 			className={className}
 			title={title}
+			data-v7={v7}
 			aria-current={current ? 'page' : undefined}
 		>
 			{children}
