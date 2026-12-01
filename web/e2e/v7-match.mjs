@@ -100,6 +100,11 @@ async function signIn(page) {
 		await page.getByRole('button', { name: /^Sign in as/ }).click()
 		await page.waitForURL((u) => !u.pathname.startsWith('/signin'))
 	}
+	// Waits for the redirect into the workspace: a slow first load can still be on / or a page in between.
+	await page.waitForURL((u) => {
+		const first = u.pathname.split('/')[1]
+		return first !== '' && first !== 'signin'
+	})
 	await page.waitForTimeout(800)
 	return new URL(page.url()).pathname.split('/')[1]
 }
