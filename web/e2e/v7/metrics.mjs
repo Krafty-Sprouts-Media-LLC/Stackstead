@@ -1,8 +1,9 @@
 // An app's Metrics (redesign/v7/views/metrics7.js, .m7-* in redesign/v7/app.css).
 // The drawing's numbers wander at random each time it opens, so the live page
 // is given steady numbers of the same shape (Telema's four parts, a web part on
-// the web, Worker failing); the boxes that show a number are marked as data,
-// their words beside the numbers, sizes, colours and order are compared.
+// the web, Worker failing, Failed over 1%, one spike that went back). Only the
+// digits are waived (`numbers`): the words, icons, sizes, colours and order of
+// every box are compared, in Live, 24 hours, 7 days and Against yesterday.
 import { DEPLOYS, NAMES, NOW } from './deploys-data.mjs'
 
 const NUMBERS = 'the drawing draws random numbers each time it opens; the live page shows steady ones'
@@ -32,10 +33,12 @@ function metrics(name, range) {
 				: [],
 	}
 	if (name === 'web') {
-		const req = wave(n, 6.1 * (step / 1), 6.1 * step * 0.15)
+		const req = wave(n, 6.1 * step, 6.1 * step * 0.15)
+		// The drawing always shows one spike outside Live, at 60% of the range, that went back.
+		if (range !== '1h') req[Math.floor(n * 0.6)] = 6.1 * step * 2.4
 		Object.assign(out, {
 			requests: { sum: req, before: wave(n, 5.8 * step, 5.8 * step * 0.15) },
-			r5xx: { sum: req.map((r) => r * 0.01) },
+			r5xx: { sum: req.map((r) => r * 0.012) },
 			r4xx: { sum: req.map(() => 0) },
 			p50Ms: { avg: wave(n, 64, 7) },
 			p95Ms: { avg: wave(n, 255, 30), peak: wave(n, 300, 30) },
@@ -57,9 +60,10 @@ async function routes(p) {
 			const inside = telema || o.slug === 'telema'
 			const named = typeof o.name === 'string' && NAMES[o.name] && typeof o.id === 'string'
 			if (named && typeof o.kind === 'string' && inside) ids[o.name] = o.id
-			if (named && (inside || Object.values(ids).includes(o.id))) o.name = NAMES[o.name]
+			const ours = inside || Object.values(ids).includes(o.id)
+			if (named && ours) o.name = NAMES[o.name]
 			// Worker is failing in the drawing: it stops on its memory.
-			if (inside && o.name === 'Worker' && typeof o.status === 'string') o.status = 'crashed'
+			if (ours && o.name === 'Worker' && typeof o.status === 'string') o.status = 'crashed'
 			for (const v of Object.values(o)) walk(v, inside)
 		}
 		walk(body, false)
@@ -90,17 +94,130 @@ async function routes(p) {
 }
 
 const ROW = '.m7-row'
-const cards = [
-	{ name: 'm7-cards', draw: '.m7-cards', data: NUMBERS },
-	{ name: 'm7-card', draw: '.m7-card:not(.is-bad)', data: NUMBERS },
-	{ name: 'm7-card-h', draw: '.m7-card:not(.is-bad) header', data: NUMBERS },
+/** A drawn line's own properties. */
+const LINE = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-opacity', 'fill-opacity']
+const BAD_ROW = '.m7-row:has(.m7-rs a)'
+const BAD = '.m7-card.is-bad'
+const NOTE = 'the Failed note stays general: the server keeps no per-route numbers ("All on /api/clusters")'
+const TECH = 'a part says what it does; the drawing says its framework, which the server does not know'
+const LIVE_AXIS = 'Live is the last hour on the live page (one point a minute), not the last 2 minutes'
+
+/** The cards, the failing Failed card, and the deploy marks: compared in every range. */
+const cards = (axis) => [
+	{ name: 'm7-cards', draw: '.m7-cards', numbers: NUMBERS },
+	{ name: 'm7-card', draw: '.m7-card:not(.is-bad)', numbers: NUMBERS },
+	{ name: 'm7-card-h', draw: '.m7-card:not(.is-bad) header', numbers: NUMBERS },
 	{ name: 'm7-k', draw: '.m7-card .k' },
-	{ name: 'm7-v', draw: '.m7-card:not(.is-bad) .v', data: NUMBERS },
-	{ name: 'm7-plot', draw: '.m7-card:not(.is-bad) .m7-plot', data: NUMBERS },
-	{ name: 'chart', draw: '.m7-card:not(.is-bad) .chart', data: NUMBERS },
-	{ name: 'axis', draw: '.m7-card .chart .axis', data: 'Live is the last hour on the live page' },
+	{ name: 'm7-v', draw: '.m7-card:not(.is-bad) .v', numbers: NUMBERS },
+	{ name: 'm7-plot', draw: '.m7-card:not(.is-bad) .m7-plot', numbers: NUMBERS },
+	{ name: 'chart', draw: '.m7-card:not(.is-bad) .chart', numbers: NUMBERS },
+	{ name: 'axis', draw: '.m7-card .chart .axis', numbers: NUMBERS, ...(axis ? {} : { noOrder: true }) },
+	{ name: 'm7-marks', draw: '.m7-card:not(.is-bad) .m7-marks', numbers: NUMBERS },
 	{ name: 'm7-legend', draw: '.m7-legend' },
+	{
+		name: 'line',
+		draw: '.m7-card:not(.is-bad) .chart svg path:last-of-type',
+		live: '[data-v7="m7-card"] [data-v7="chart"] svg path:last-of-type',
+		props: LINE,
+		noOrder: true,
+	},
+	{
+		name: 'area',
+		draw: '.m7-card:not(.is-bad) .chart svg path:first-of-type',
+		live: '[data-v7="m7-card"] [data-v7="chart"] svg path:first-of-type',
+		props: LINE,
+		noOrder: true,
+	},
+	{ name: 'm7-card-bad', draw: BAD, numbers: NUMBERS, noOrder: true },
+	{ name: 'm7-k-bad', draw: `${BAD} .k`, live: '[data-v7="m7-card-bad"] [data-v7="m7-k"]', noOrder: true },
+	{
+		name: 'm7-v-bad',
+		draw: `${BAD} .v`,
+		live: '[data-v7="m7-card-bad"] [data-v7="m7-v"]',
+		numbers: NUMBERS,
+		noOrder: true,
+	},
+	{ name: 'm7-n-bad', draw: `${BAD} .n`, live: '[data-v7="m7-card-bad"] [data-v7="m7-n"]', noOrder: true },
+	{
+		name: 'm7-plot-bad',
+		draw: `${BAD} .m7-plot`,
+		live: '[data-v7="m7-card-bad"] [data-v7="m7-plot"]',
+		numbers: NUMBERS,
+		noOrder: true,
+	},
+	{
+		name: 'line-bad',
+		draw: `${BAD} .chart svg path:last-of-type`,
+		live: '[data-v7="m7-card-bad"] [data-v7="chart"] svg path:last-of-type',
+		props: LINE,
+		noOrder: true,
+	},
+	{
+		name: 'area-bad',
+		draw: `${BAD} .chart svg path:first-of-type`,
+		live: '[data-v7="m7-card-bad"] [data-v7="chart"] svg path:first-of-type',
+		props: LINE,
+		noOrder: true,
+	},
+	{
+		name: 'm7-marks-bad',
+		draw: `${BAD} .m7-marks`,
+		live: '[data-v7="m7-card-bad"] [data-v7="m7-marks"]',
+		numbers: NUMBERS,
+		noOrder: true,
+	},
 ]
+
+/** The spike strip and its button (not in Live: the drawing draws its spike over a day or a week). */
+const spike = [
+	{ name: 'm7-spike', draw: '.m7-spike', numbers: NUMBERS },
+	{ name: 'm7-spike-btn', draw: '.m7-spike .btn' },
+]
+
+/** Every part's row, the failing one with its red memory, red restarts and "Its logs". */
+const rows = [
+	{ name: 'm7-table', draw: '.m7-table', numbers: NUMBERS },
+	{ name: 'm7-head', draw: '.m7-head' },
+	{ name: 'm7-row', draw: `${ROW}:not(:has(.m7-rs a))`, numbers: NUMBERS },
+	{ name: 'm7-part', draw: `${ROW} .m7-part`, numbers: NUMBERS },
+	{ name: 'm7-nm', draw: `${ROW} .m7-part .nm` },
+	{ name: 'm7-tech', draw: `${ROW} .m7-part .tech` },
+	{ name: 'm7-m', draw: `${ROW} .m7-m`, numbers: NUMBERS },
+	{ name: 'm7-rs', draw: `${ROW} .m7-rs`, numbers: NUMBERS },
+	{ name: 'm7-row-bad', draw: BAD_ROW, numbers: NUMBERS },
+	{
+		name: 'm7-mem',
+		draw: `${BAD_ROW} .m7-m:nth-child(3) b`,
+		live: '[data-v7="m7-row-bad"] [data-v7="m7-mem"]',
+		numbers: NUMBERS,
+	},
+	{
+		name: 'm7-mem-line',
+		draw: `${BAD_ROW} .m7-m:nth-child(3) .chart svg path:last-of-type`,
+		live: '[data-v7="m7-row-bad"] [data-v7="m7-m"]:nth-child(3) svg path:last-of-type',
+		props: LINE,
+		noOrder: true,
+	},
+	{
+		name: 'm7-mem-limit',
+		draw: `${BAD_ROW} .m7-m:nth-child(3) .chart svg line`,
+		live: '[data-v7="m7-row-bad"] [data-v7="m7-m"]:nth-child(3) svg line',
+		props: LINE,
+		noOrder: true,
+	},
+	{
+		name: 'm7-rs-n',
+		draw: `${BAD_ROW} .m7-rs b`,
+		live: '[data-v7="m7-row-bad"] [data-v7="m7-rs-n"]',
+		numbers: NUMBERS,
+	},
+	{ name: 'm7-logs', draw: `${BAD_ROW} .m7-rs a` },
+]
+
+const range = (label) => ({
+	prepareDraw: (p) => p.click(`.m7-bar .seg:not(.sm) button:nth-child(${label === '24 hours' ? 2 : 3})`),
+	prepareLive: (p) => p.getByRole('radio', { name: label }).click(),
+})
 
 export const metrics7 = {
 	name: 'metrics',
@@ -108,40 +225,57 @@ export const metrics7 = {
 	live: '/apps/telema/metrics',
 	now: NOW,
 	routes,
+	deliberate: {
+		'm7-n-bad @text': NOTE,
+		'm7-card-bad @text': `${NOTE}; ${LIVE_AXIS}`,
+		'm7-part @text': TECH,
+		'm7-row @text': TECH,
+		'm7-row-bad @text': TECH,
+		'm7-table @text': `${TECH}; ${LIVE_AXIS}`,
+		'm7-tech @text': TECH,
+		'm7-sec2 @text': `${TECH}; the note says how long the server keeps points`,
+		'm7-note @text':
+			'how long points are kept is said as the server keeps them (7 days a minute, 30 days an hour)',
+		'axis @text': LIVE_AXIS,
+		'm7-plot-bad @text': LIVE_AXIS,
+		'm7 @text': `${LIVE_AXIS}; ${TECH}; ${NOTE}; the note says how long the server keeps points`,
+		'm7-sec @text': `${LIVE_AXIS}; ${NOTE}`,
+		'm7-cards @text': `${LIVE_AXIS}; ${NOTE}`,
+		'm7-card @text': LIVE_AXIS,
+		'm7-plot @text': LIVE_AXIS,
+		'chart @text': LIVE_AXIS,
+	},
 	elements: [
-		{ name: 'm7', draw: '.m7', place: true, data: NUMBERS },
+		{ name: 'm7', draw: '.m7', place: true, numbers: NUMBERS },
 		{ name: 'm7-bar', draw: '.m7-bar' },
 		{ name: 'seg', draw: '.m7-bar .seg' },
 		{ name: 'btn-ask', draw: '.m7-bar .btn.ai' },
-		{ name: 'm7-hint', draw: '.m7-bar > .small' },
-		{ name: 'm7-sec', draw: '.m7-sec', data: NUMBERS },
+		{ name: 'm7-hint', draw: '.m7-bar > .small', numbers: NUMBERS },
+		{ name: 'm7-sec', draw: '.m7-sec', numbers: NUMBERS },
 		{ name: 'h2', draw: '.m7-sec .h2' },
-		...cards,
-		{ name: 'm7-sec2', draw: '.m7-sec:last-child', data: NUMBERS },
+		...cards(true),
+		{ name: 'm7-sec2', draw: '.m7-sec:last-child', numbers: NUMBERS },
 		{ name: 'more-link', draw: '.m7-sec .more-link' },
-		{ name: 'm7-table', draw: '.m7-table', data: NUMBERS },
-		{ name: 'm7-head', draw: '.m7-head' },
-		{ name: 'm7-row', draw: ROW, data: NUMBERS },
-		{
-			name: 'm7-part',
-			draw: `${ROW} .m7-part`,
-			data: 'a part says what it does; the drawing says its framework, which the server does not know',
-		},
-		{ name: 'm7-nm', draw: `${ROW} .m7-part .nm` },
-		{
-			name: 'm7-tech',
-			draw: `${ROW} .m7-part .tech`,
-			data: 'a part says what it does; the drawing says its framework, which the server does not know',
-		},
-		{ name: 'm7-m', draw: `${ROW} .m7-m`, data: NUMBERS },
-		{ name: 'm7-rs', draw: `${ROW} .m7-rs`, data: NUMBERS },
-		{
-			name: 'm7-note',
-			draw: '.m7-sec:last-child > .small',
-			data: 'how long numbers are kept is said as the server keeps them (7 days a minute, 30 days an hour)',
-		},
+		...rows,
+		{ name: 'm7-note', draw: '.m7-sec:last-child > .small' },
 	],
 	states: [
+		{
+			name: '24h',
+			...range('24 hours'),
+			elements: [
+				{ name: 'm7-bar', draw: '.m7-bar' },
+				{ name: 'seg', draw: '.m7-bar .seg:not(.sm)' },
+				...cards(),
+				...spike,
+				...rows,
+			],
+		},
+		{
+			name: '7d',
+			...range('7 days'),
+			elements: [{ name: 'm7-bar', draw: '.m7-bar' }, ...cards(), ...spike],
+		},
 		{
 			name: 'against',
 			prepareDraw: async (p) => {
@@ -154,30 +288,17 @@ export const metrics7 = {
 			},
 			elements: [
 				{ name: 'seg', draw: '.m7-bar .seg.sm', live: '[data-v7="m7-bar"] > [data-v7="seg"]:nth-of-type(2)' },
-				...cards.filter((c) => c.name !== 'axis'),
+				...cards(),
+				...spike,
 			],
 		},
 		{
 			name: 'narrow',
 			widths: [1024],
 			elements: [
-				{ name: 'm7-cards', draw: '.m7-cards', data: NUMBERS },
-				{ name: 'm7-card', draw: '.m7-card:not(.is-bad)', data: NUMBERS },
-				{ name: 'm7-table', draw: '.m7-table', data: NUMBERS },
-				{ name: 'm7-row', draw: ROW, data: NUMBERS },
-				{ name: 'm7-part', draw: `${ROW} .m7-part`, data: NUMBERS },
-				{ name: 'm7-m', draw: `${ROW} .m7-m`, data: NUMBERS },
-			],
-		},
-		{
-			name: '24h',
-			prepareDraw: (p) => p.click('.m7-bar .seg button:nth-child(2)'),
-			prepareLive: (p) => p.getByRole('radio', { name: '24 hours' }).click(),
-			elements: [
-				{ name: 'm7-bar', draw: '.m7-bar' },
-				{ name: 'seg', draw: '.m7-bar .seg:not(.sm)' },
-				...cards.filter((c) => c.name !== 'axis'),
-				{ name: 'm7-marks', draw: '.m7-card:not(.is-bad) .m7-marks', data: NUMBERS },
+				{ name: 'm7-cards', draw: '.m7-cards', numbers: NUMBERS },
+				{ name: 'm7-card', draw: '.m7-card:not(.is-bad)', numbers: NUMBERS },
+				...rows.filter((r) => r.name !== 'm7-head'),
 			],
 		},
 	],

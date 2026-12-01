@@ -30,12 +30,12 @@ import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const MB = 1024 ** 2
 const mbWords = (b: number) =>
-	b >= 1024 * MB ? `${+(b / (1024 * MB)).toFixed(1)} GB` : `${Math.round(b / MB)} MB`
+	b >= 1000 * MB ? `${+(b / (1024 * MB)).toFixed(1)} GB` : `${Math.round(b / MB)} MB`
 const last = (v: (number | null)[] | undefined) =>
 	[...(v ?? [])].reverse().find((x): x is number => x != null)
 const num = (v: number) => Math.round(v).toLocaleString('en-US')
 const clock = (iso: string | number) =>
-	new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+	new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 
 /** What a part is, in a few words, under its name. */
 const WHAT: Record<MapPart['role'], string> = {
@@ -130,7 +130,7 @@ function Card({
 	values: (number | null)[]
 	prev?: (number | null)[]
 	floor?: number
-	tone: 'brand' | 'quiet' | 'bad'
+	tone: 'brand' | 'quiet' | 'faint' | 'bad'
 	fmt: (v: number) => string
 	at: (i: number) => string
 	axis: [string, string, string]
@@ -140,7 +140,7 @@ function Card({
 }) {
 	const H = 132
 	const all = [...values, ...(prev ?? [])].filter((x): x is number => x != null)
-	const max = Math.max(...all, floor ?? 0) * 1.18 || 1
+	const max = Math.max(0, ...all, floor ?? 0) * 1.18 || 1
 	return (
 		<article
 			data-v7={v7}
@@ -176,8 +176,8 @@ function Card({
 						className="pointer-events-none absolute top-3 left-0 w-full"
 						style={{ height: H }}
 					>
-						<path
-							d={pathOf(prev, max, H)}
+						<polyline
+							points={pathOf(prev, max, H).slice(1).replaceAll(' L', ' ')}
 							fill="none"
 							className="stroke-ink-3"
 							strokeWidth={1.4}
@@ -376,7 +376,7 @@ export function AppMetrics({
 							bad={failing}
 							values={failedPct}
 							floor={1.2}
-							tone={failing ? 'bad' : 'quiet'}
+							tone={failing ? 'bad' : 'faint'}
 							fmt={(v) => `${v.toFixed(2)}% failed`}
 							at={atOf(wm)}
 							axis={axis}
@@ -406,12 +406,12 @@ export function AppMetrics({
 							<Glyph name="sparkle" size="sm" className="text-brand" />
 							<span className="flex-1 basis-80">
 								<b className="font-semibold">Requests more than doubled at {clock(wm.times[spike.index])}</b>,
-								to {num(spike.value)} a minute,{' '}
-								{spike.wentBack ? 'then went back.' : 'and has not gone back yet.'}
+								to {num(spike.value)} a minute{spike.wentBack ? ', then went back.' : '.'}
 							</span>
 							{canSet && env && (
 								<button
 									type="button"
+									data-v7="m7-spike-btn"
 									className={buttonVariants({ variant: 'outline', size: 'sm' })}
 									onClick={() =>
 										setDraft({
@@ -473,7 +473,7 @@ export function AppMetrics({
 						return (
 							<div
 								key={p.id}
-								data-v7="m7-row"
+								data-v7={bad ? 'm7-row-bad' : 'm7-row'}
 								className={cn(
 									'grid grid-cols-m7 items-center gap-7 px-5 py-4 @max-m7-fold:grid-cols-2 @max-m7-fold:gap-x-5 @max-m7-fold:gap-y-3.5',
 									i > 0 && 'border-t border-line',
@@ -510,20 +510,21 @@ export function AppMetrics({
 											</span>
 										) : null}
 									</p>
-									{m && (
+									{
 										<Chart7
 											name={`${p.name}: CPU`}
-											values={m.cpu.avg}
+											values={m?.cpu.avg ?? []}
 											h={46}
 											tone="quiet"
 											fmt={(v) => `${v.toFixed(0)}% CPU`}
-											at={atOf(m)}
+											at={atOf(m ?? wm)}
 										/>
-									)}
+									}
 								</div>
 								<div data-v7="m7-m" className="min-w-0">
 									<p className="mb-1.5 flex items-baseline gap-1.5">
 										<b
+											data-v7="m7-mem"
 											className={cn(
 												'text-h3 font-semibold tabular-nums',
 												bad ? 'text-err-ink' : near && 'text-warn-ink',
@@ -533,21 +534,22 @@ export function AppMetrics({
 										</b>
 										{limit ? <span className="text-note text-ink-3">of {mbWords(limit)}</span> : null}
 									</p>
-									{m && (
+									{
 										<Chart7
 											name={`${p.name}: memory`}
-											values={m.mem.avg}
+											values={m?.mem.avg ?? []}
 											h={46}
 											tone={bad ? 'bad' : 'quiet'}
 											max={limit ? limit * 1.08 : undefined}
 											limit={limit || undefined}
 											fmt={mbWords}
-											at={atOf(m)}
+											at={atOf(m ?? wm)}
 										/>
-									)}
+									}
 								</div>
 								<div data-v7="m7-rs" className="grid justify-items-start gap-0.5">
 									<b
+										data-v7="m7-rs-n"
 										className={cn(
 											'text-h3 font-semibold tabular-nums',
 											bad && restarts > 0 && 'text-err-ink',
@@ -561,7 +563,8 @@ export function AppMetrics({
 												href.replace(/\/metrics(\?|$)/, `/logs$1`) +
 												`${href.includes('?') ? '&' : '?'}part=${encodeURIComponent(p.name)}`
 											}
-											className="text-note text-brand hover:underline"
+											data-v7="m7-logs"
+											className="text-note font-medium text-brand hover:underline"
 										>
 											Its logs
 										</Go>

@@ -1,7 +1,8 @@
 // V7's line chart (redesign/v7 app.js chart(), .chart in app.css): one series as a
 // 1.6px line over a soft fill, a part's limit as a red dashed line, three labels
 // under it, and, while the pointer is on it, a hairline with the point's value
-// and time ("Point at a line for its value"). A gap (null) is drawn as zero.
+// and time ("Point at a line for its value"). A gap (null) is drawn as zero;
+// with no point yet it keeps its frame and axis, an empty plot.
 import { type PointerEvent, useState } from 'react'
 import { cn } from '@/lib/utils'
 
@@ -34,8 +35,8 @@ export function Chart7({
 	max?: number
 	/** A red dashed line at this value (a part's memory limit). */
 	limit?: number
-	/** brand: blue on its soft fill; quiet: grey on the fill colour; bad: red on its soft fill. */
-	tone?: 'brand' | 'quiet' | 'bad'
+	/** brand: blue on its soft fill; quiet: grey on the fill colour; faint: the lighter grey on it; bad: red on its soft fill. */
+	tone?: 'brand' | 'quiet' | 'faint' | 'bad'
 	axis?: [string, string, string]
 	/** A point's value in words, for the reading. */
 	fmt?: (v: number) => string
@@ -45,10 +46,10 @@ export function Chart7({
 }) {
 	const [hover, setHover] = useState<number | null>(null)
 	const n = values.length
-	if (n === 0 || values.every((v) => v == null)) return null
+	const empty = n === 0 || values.every((v) => v == null)
 	const known = values.filter((v): v is number => v != null)
-	const max = top ?? (Math.max(...known, limit ?? 0) * 1.18 || 1)
-	const line = pathOf(values, max || 1, h)
+	const max = top ?? (Math.max(0, ...known, limit ?? 0) * 1.18 || 1)
+	const line = empty ? '' : pathOf(values, max || 1, h)
 	const move = (e: PointerEvent<HTMLDivElement>) => {
 		const r = e.currentTarget.getBoundingClientRect()
 		const i = Math.round(((e.clientX - r.left) / Math.max(1, r.width)) * (n - 1))
@@ -60,7 +61,7 @@ export function Chart7({
 		<div
 			data-v7="chart"
 			className={cn('relative w-full', className)}
-			onPointerMove={move}
+			onPointerMove={empty ? undefined : move}
 			onPointerLeave={() => setHover(null)}
 		>
 			<svg
@@ -97,7 +98,7 @@ export function Chart7({
 					strokeLinejoin="round"
 				/>
 			</svg>
-			{hover != null && v != null && (
+			{hover != null && v != null && !empty && (
 				<>
 					<span
 						className="pointer-events-none absolute top-0 bottom-4.5 w-px bg-ink-3 opacity-35"
