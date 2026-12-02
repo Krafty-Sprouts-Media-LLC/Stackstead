@@ -13,6 +13,12 @@ Drawing: `redesign/v7/views/tools7.js` `tabFiles7` and `redesign/v7/views/files.
 - Shared pieces: `RailGroup`, `RailItem`, `RailNote` (`web/src/components/rail.tsx`, identical to the Terminal PR's copy, so either merges first), `Toast7` and `say` (`web/src/components/toast7.tsx`, the drawing's toast through sonner), `Confirm7` (`web/src/components/confirm7.tsx`, the drawing's question box), the Files API client `web/src/api/files.ts`.
 - New tokens: `--veil` (both themes), `--leading-toast`, `--leading-edit`, `--radius-9`, breakpoints `rail`, `rail-s`, `f7`; utilities `grid-cols-rail`, `grid-cols-f7`, `grid-cols-f7-open`, `w-f7-q`, `w-dlg`, `shadow-float`, `transition-rail`, `transition-try`.
 
+## Review fixes (2026-12-02)
+
+- **Safety (#1234), backend included.** An upload never replaces a file unless the person chose Replace: `PUT /upload` refuses a name that is there (409 `files_exists`) unless `replace=1`; the control server checks with a `stat` job before a byte is sent, and the helper checks again and renames with `RENAME_NOREPLACE`, so a name past the first 1,000 or one added since the list loaded is caught too; the tab then asks and sends those files again with Replace. A save sends the version it opened (sha256 of the text) and the helper refuses one changed or deleted since (409 `files_changed`); the tab says so and offers Reload. Uploads have a limit (`STACKSTEAD_FILES_UPLOAD_MAX`, default 5 GB, 413 `files_too_big`) and must leave 1 GiB free on the volume's disk (507 `files_space`). A file with CRLF line endings keeps them on save. A failed multi-file upload names the files that went through. Deleting or renaming a folder that holds a secret-looking file, or renaming to a secret-looking name, needs admin or owner, as opening that file does. A helper without the new `FilesGuard` capability gets no Files change ("Update this server's helper"). Tests were written first and seen failing; `go test -race` for internal/files, internal/filesvc, internal/agent (Files tests) and internal/api (Files tests); an Opus security review, whose points are fixed (the version is checked as 64 hex digits on both sides, a save without one is refused, the version is read and the file written through one handle, unknown refusal codes are only words, a disk whose free space cannot be read takes no upload).
+- **Fidelity.** The upload toast names the full path ("uploads/2026"); the empty state always has its second line; Download's hint is the drawing's `data-tip` tooltip; clicking the dimmed page closes the question box, which fades and pops in as drawn.
+- **The check.** No whole-block `@text` waivers on l7-fs, toast or toast-s: a volume's size, a folder's size, where an off-server app's files are kept, and the upload's percentage are each waived alone; new states compare the Rename/Delete menu, a non-text file open, and "Nothing here matches.".
+
 ## How it was checked
 
 - `web/e2e/v7-match.mjs` (CI job `v7-match`, `web/e2e/v7/files.mjs`) at 1536 and 1920, word by word and property by property: a volume list and a folder, a folder inside it, a text file open, an empty folder, an upload in progress, the question before deleting, an error, and an app with no files on its server. The dev seed's helpers do not run, so the Files API answers with the drawing's own folders, sizes and days, and the backup policy is the drawing's (each night at 02:00, kept 14 days).
@@ -28,7 +34,11 @@ Drawing: `redesign/v7/views/tools7.js` `tabFiles7` and `redesign/v7/views/files.
 2. The upload toast says "Keep this page open until it is done." with how far it is: the upload goes from this page, so the drawing's "Big files carry on if the connection drops. You can leave this page." would not be true.
 3. The outside storage line takes where it is from the map, which reads the variables' names only (their values are sealed): Telema's S3_ENDPOINT and S3_BUCKET say "S3-compatible storage", not "Cloudflare R2". It names the variables by their shared first word ("S3_ variables"), or "storage variables" when they share none or the person cannot see variables.
 4. A folder that cannot be opened says so in the list in the error colour (the drawing has no such state).
-5. Viewers see the folders and files but get no Download, Upload, New folder, Rename or Delete (the API keeps those to developers).
+5. Viewers see the folders and files but get no Download, Upload, New folder, Rename or Delete (the API keeps those to developers). The owner's ruling, 2026-12-02: viewers see the list only; opening and downloading need the developer role or higher.
+6. A file over 1 MB says "Over 1 MB, so it is not shown here." (new words; the drawing has only "Not text, so it is not shown here.", which would not be true of a large text file).
+7. Focus starts on Cancel in the question box (safer: Enter does not delete); the drawing focuses nothing.
+8. A failure toast stays 8 seconds (others 4.2), so its words can be read.
+9. A save that finds the file changed shows a line saying so and Reload in place of Save (not in the drawing, which has no such moment).
 
 ## For the release notes
 

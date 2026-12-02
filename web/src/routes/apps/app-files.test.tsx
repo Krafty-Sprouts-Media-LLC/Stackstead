@@ -272,7 +272,9 @@ describe('Files, rendered', () => {
 		fireEvent.change(input, {
 			target: { files: [new File(['a'], 'a.txt'), new File(['b'], 'b.txt'), new File(['c'], 'c.txt')] },
 		})
-		await waitFor(() => expect(toasts()).toContainEqual(['3 files were not all uploaded', expect.any(String)]))
+		await waitFor(() =>
+			expect(toasts()).toContainEqual(['3 files were not all uploaded', expect.any(String)]),
+		)
 		const words = toasts().find((t) => t[0] === '3 files were not all uploaded')?.[1]
 		expect(words).toBe('b.txt stopped: The disk stopped. a.txt was uploaded; the other 2 were not.')
 	})
@@ -294,7 +296,11 @@ describe('Files, rendered', () => {
 		fireEvent.change(edit, { target: { value: 'User-agent: *\nDisallow: /admin\n' } })
 		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 		await waitFor(() => expect(saves).toHaveLength(1))
-		expect(saves[0]).toEqual({ path: 'robots.txt', content: 'User-agent: *\r\nDisallow: /admin\r\n', version: 'v1' })
+		expect(saves[0]).toEqual({
+			path: 'robots.txt',
+			content: 'User-agent: *\r\nDisallow: /admin\r\n',
+			version: 'v1',
+		})
 		expect(await screen.findByRole('button', { name: 'Reload' })).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
 	})

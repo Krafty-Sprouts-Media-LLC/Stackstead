@@ -499,6 +499,7 @@ export const files7 = {
 		'toast-s height': 'The same.',
 		'toast min-height':
 			"The toast sits in sonner's list item (a block), not in the drawing's grid of toasts, so its minimum height computes to 0 rather than auto; no height is set in either.",
+		'f7-row-dir-size height': 'The same: the place for the size is empty.',
 		'f7-row-dir-size @text':
 			"A folder's line has no size: the Files API gives a folder's own entry size (4 KB), not what is in it.",
 		'toast-s @text':
@@ -510,7 +511,7 @@ export const files7 = {
 }
 
 /** Where an app's files are kept off the server, compared alone (f7-ext-where). */
-const WHERE = { draw: '.x-where', live: '[data-v7="f7-ext-where"]' }
+const WHERE = { draw: 'x-where', live: '[data-v7="f7-ext-where"]' }
 
 /** An app that keeps no files on its server: Telema, whose uploads go to Cloudflare R2. */
 export const filesNone7 = {
@@ -525,8 +526,8 @@ export const filesNone7 = {
 			const t = line?.firstChild
 			if (!t || t.nodeType !== Node.TEXT_NODE) return
 			const at = t.textContent.indexOf('. ')
-			const where = document.createElement('span')
-			where.className = 'x-where'
+			// Its own tag, so the drawing's styles for nested spans do not reach it.
+			const where = document.createElement('x-where')
 			where.textContent = t.textContent.slice(0, at)
 			t.textContent = t.textContent.slice(at)
 			line.insertBefore(where, t)
@@ -553,7 +554,7 @@ export const filesNone7 = {
 		},
 		{ name: 'l7-fs-ext', draw: '.f7 .l7-fs + .l7-fs', except: WHERE },
 		{ name: 'f7-ext', draw: '.f7-ext', except: WHERE },
-		{ name: 'f7-ext-where', draw: '.f7-ext .x-where' },
+		{ name: 'f7-ext-where', draw: '.f7-ext x-where' },
 		{ name: 'f7-ext-b', draw: '.f7-ext b', live: '[data-v7="f7-ext"] b' },
 		{ name: 'f7-ext-a', draw: '.f7-ext a', live: '[data-v7="f7-ext"] a' },
 		{ name: 'l7-note', draw: '.f7 .l7-rail > .l7-note', live: '[data-v7="l7-rail"] > [data-v7="l7-note"]' },
