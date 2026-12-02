@@ -123,11 +123,21 @@ export type DnsState = {
 export type CertState = { host: string; issuer?: string; notAfter: string; lastError?: string }
 
 /** A web address of a service: its temporary address or an own domain. */
+/** What an address does (#1089): visitors land on the main one; the others send them there or serve the app too. */
+export type AddressRole = 'main' | 'redirect' | 'serves'
+
+/** Where a redirect address sends visitors now, or the main address it waits for until that works over HTTPS. */
+type Roled = { role?: AddressRole; redirectsTo?: string; waitingFor?: string }
+
 export type Address =
-	| { kind: 'temporary'; host: string; note: string }
-	| {
+	| ({ kind: 'temporary'; host: string; note: string } & Roled)
+	| ({
 			kind: 'own'
 			id: string
+			/** Which password it asks for: its own, the app's, or none (#1181). */
+			password?: 'own' | 'app' | 'none'
+			/** The switch "No password on this address": public on purpose while the app has a password. */
+			noPassword?: boolean
 			host: string
 			forceHttps: boolean
 			wwwRedirect: boolean
@@ -137,7 +147,7 @@ export type Address =
 			maxBodyBytes?: number
 			dns: DnsState
 			cert?: CertState
-	  }
+	  } & Roled)
 
 /** One line of a service's output (proto LogLine). */
 export type LogLine = {
@@ -210,6 +220,15 @@ export const addressesQuery = (ws: string, id: string) =>
 		queryKey: ['services', ws, id, 'addresses'],
 		queryFn: () =>
 			api<{ addresses: Address[] }>(`${base(ws)}/services/${id}/addresses`).then((r) => r.addresses),
+		refetchInterval: 60_000,
+	})
+
+/** GET /services/{id}/addresses with whether the app has a password, for the Addresses tab. */
+export const addressListQuery = (ws: string, id: string) =>
+	queryOptions({
+		queryKey: ['services', ws, id, 'addresses', 'list'],
+		queryFn: () =>
+			api<{ addresses: Address[]; appHasPassword?: boolean }>(`${base(ws)}/services/${id}/addresses`),
 		refetchInterval: 60_000,
 	})
 

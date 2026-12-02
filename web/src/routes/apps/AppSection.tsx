@@ -51,7 +51,7 @@ type Tab = Exclude<ProjectSection, 'services'>
 
 /** One app at one of its sections; env is the environment name from the address. */
 /** The tabs rebuilt to V7, which use the page's full width (the rest keep v6's until theirs). */
-const V7_TABS = new Set<string>(['deployments', 'metrics', 'files'])
+const V7_TABS = new Set<string>(['deployments', 'metrics', 'files', 'domains'])
 
 export function ProjectPage({
 	id,
@@ -260,11 +260,18 @@ function AppSectionView({
 					/>
 				)}
 				{section === 'domains' && (
-					<AppDomains
-						parts={(partsOf.data?.parts ?? [])
-							.filter((x) => x.kind !== 'outside')
-							.map((x) => ({ id: x.id, name: x.name, public: x.public }))}
-					/>
+					<div className="grid">
+						{partsOf.data ? (
+							<AppDomains
+								app={p.name}
+								parts={partsOf.data?.parts ?? []}
+								server={partsOf.data?.environment?.serverName}
+								serverId={partsOf.data?.environment?.serverId}
+							/>
+						) : (
+							<p className="text-ink-2">Reading the addresses…</p>
+						)}
+					</div>
 				)}
 				{section === 'way' && (
 					<ProjectStandard

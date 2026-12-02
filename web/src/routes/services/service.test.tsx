@@ -287,9 +287,12 @@ describe('service page', () => {
 		expect(within(dialog).queryByText(/next to the old ones/)).not.toBeInTheDocument()
 	})
 
-	it('adding a domain sends its password, path and HTTPS choice', async () => {
+	it('adding a domain makes it the main address unless asked not to', async () => {
 		const calls = api('admin', {
 			[`POST ${W}/services/s1/domains`]: { body: { host: 'shop.example.com' } },
+			[`GET ${W}/services/s1/addresses`]: {
+				body: { addresses: [{ kind: 'temporary', host: 'web.sslip.io', note: 'for testing', role: 'main' }] },
+			},
 			[`GET ${W}/projects/p1/map?env=e1`]: {
 				body: {
 					environment: { id: 'e1', name: 'production', serverId: 'srv1', serverName: 'apps-01' },
@@ -315,22 +318,77 @@ describe('service page', () => {
 			},
 		})
 		renderAt('/w1/apps/p1/domains')
-		await userEvent.type(await screen.findByRole('textbox', { name: 'Your domain' }), 'shop.example.com')
-		await userEvent.click(screen.getByRole('button', { name: 'More options' }))
-		await userEvent.click(screen.getByRole('checkbox', { name: /Send visitors from http to https/ }))
-		await userEvent.type(screen.getByRole('textbox', { name: 'Only this path' }), '/api')
-		await userEvent.type(screen.getByRole('textbox', { name: 'User name' }), 'team')
-		await userEvent.type(screen.getByLabelText('Password'), 'a-long-password-1')
+		await userEvent.type(await screen.findByRole('textbox', { name: 'Add a domain' }), 'Shop.example.com')
+		expect(screen.getByRole('checkbox', { name: 'Make it the main address' })).toBeChecked()
 		await userEvent.click(screen.getByRole('button', { name: 'Add' }))
 		await waitFor(() =>
 			expect(calls.find((c) => c.method === 'POST' && c.path === `${W}/services/s1/domains`)?.body).toEqual({
 				host: 'shop.example.com',
-				wwwRedirect: false,
-				proxied: false,
-				forceHttps: false,
-				pathPrefix: '/api',
-				basicAuth: { username: 'team', password: 'a-long-password-1' },
+				forceHttps: true,
+				role: 'main',
 			}),
+		)
+		// Its DNS record to add shows until the domain points here.
+		expect(await screen.findByText(/Add this record where/)).toBeInTheDocument()
+	})
+
+	it('an address of an app with a password can be made public on purpose', async () => {
+		const calls = api('admin', {
+			[`GET ${W}/services/s1/addresses`]: {
+				body: {
+					appHasPassword: true,
+					addresses: [
+						{ kind: 'temporary', host: 'web.sslip.io', note: 'for testing', role: 'main' },
+						{
+							kind: 'own',
+							id: 'd2',
+							host: 'shop.example.com',
+							role: 'serves',
+							forceHttps: true,
+							wwwRedirect: false,
+							password: 'app',
+							noPassword: false,
+							dns: { state: 'points-here', records: [] },
+						},
+					],
+				},
+			},
+			[`PUT ${W}/domains/d2/no-password`]: { body: {} },
+			[`GET ${W}/projects/p1/map?env=e1`]: {
+				body: {
+					environment: { id: 'e1', name: 'production', serverId: 'srv1', serverName: 'apps-01' },
+					environments: [{ id: 'e1', name: 'production' }],
+					parts: [
+						{
+							id: 's1',
+							name: 'web',
+							kind: 'app',
+							role: 'web',
+							replicas: 1,
+							status: 'running',
+							port: 8080,
+							public: true,
+							domains: [],
+							memBytes: 0,
+							limitBytes: 0,
+							cpuPct: null,
+							reaches: [],
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/apps/p1/domains')
+		await screen.findByText('shop.example.com')
+		// The row's own More, after the app's.
+		await userEvent.click(screen.getAllByRole('button', { name: 'More' }).at(-1) as HTMLElement)
+		await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'No password on this address' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PUT' && c.path === `${W}/domains/d2/no-password`)?.body).toEqual(
+				{
+					on: true,
+				},
+			),
 		)
 	})
 

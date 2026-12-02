@@ -1,121 +1,201 @@
-// An app's domains, v6 (redesign/v6 apps.js tabDomains): a lead line, then one
-// line per address of the app's web parts in the environment (a lock, the
-// host, what it is and when its certificate renews, and its upload limit),
-// then "Add your own domain". The www redirect, Cloudflare proxying, a path
-// prefix and a password are under More options when adding a domain.
-import { useQueries } from '@tanstack/react-query'
-import { LockIcon, LockOpenIcon } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
-import { toast } from 'sonner'
+// An app's Addresses, V7 version b (redesign/v7 views/domains7.js tabDomains7b).
+//   - "From the internet": one table of the web part's addresses, the main
+//     one first and marked Main; the add row on top, with "Make it the main
+//     address"; while a new domain's DNS is not there yet, the record to add
+//     in its own row; the largest upload and the certificate words under it.
+//   - "Inside the server": each part's private address on the server's
+//     network, who reaches it, and whether the internet can.
+// Beyond the drawing (#1181): an address of an app with a password has the
+// switch "No password on this address" in its menu.
+import { useQueries, useQuery } from '@tanstack/react-query'
+import { type ReactNode, useEffect, useState } from 'react'
+import type { MapPart } from '@/api/app-map'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { Confirm, Pick } from '@/components/confirm'
+import { Confirm7 } from '@/components/confirm7'
+import { copy } from '@/components/copy'
+import { Glyph, type GlyphName } from '@/components/glyph'
 import { InfoHint } from '@/components/hint'
 import { Seg } from '@/components/seg'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Spinner } from '@/components/ui/spinner'
+import { say } from '@/components/toast7'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { uploadWords } from '@/routes/apps/part/settings/Domains'
-import { type Address, addressesQuery, wsPath } from '@/routes/services/queries'
+import { serversQuery } from '@/routes/servers/queries'
+import { type Address, type AddressRole, addressListQuery, wsPath } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
-type Own = Extract<Address, { kind: 'own' }>
-
-/** A part of the app that may have addresses: its id, name and whether it answers the internet. */
-export type DomainPart = { id: string; name: string; public: boolean }
-
 const MB = 1024 * 1024
-/** The limits drawn in v6; 0 is the standard 100 MB. */
+/** The limits drawn: 10 MB, 40 MB, 100 MB (the standard, sent as 0) and 1 GB. */
 const LIMITS = [10 * MB, 40 * MB, 0, 1024 * MB]
 
-/** Certificates are renewed 30 days before they run out (internal/domains RenewBefore). */
-const RENEW_DAYS = 30
-
-/** What an address is and where its certificate stands, in one sentence. */
-export function addressLine(a: Address, now = Date.now()): string {
-	if (a.kind !== 'own') return `Its temporary address${a.note === 'for testing' ? ', for testing' : ''}.`
-	const what = a.wwwRedirect ? `Your domain, www.${a.host} sends visitors here.` : 'Your domain.'
-	if (a.dns.state !== 'points-here' && a.dns.state !== 'proxied-cloudflare')
-		return `${what} ${a.dns.fix ?? 'Its DNS does not point here yet.'}`
-	if (a.cert?.lastError) return `${what} The certificate was not issued: ${a.cert.lastError}`
-	if (!a.cert?.notAfter) return `${what} The certificate is being issued.`
-	const left = Math.round((Date.parse(a.cert.notAfter) - now) / 86_400_000)
-	if (left < 0) return `${what} The certificate ran out.`
-	const renews = left - RENEW_DAYS
-	return renews > 0
-		? `${what} Certificate renews in ${renews} day${renews === 1 ? '' : 's'}.`
-		: `${what} The certificate is being renewed.`
+/** A part's icon (redesign/v7 partIcon), by what it does. */
+const ICON: Record<MapPart['role'], GlyphName> = {
+	web: 'globe',
+	worker: 'cog',
+	job: 'clock',
+	database: 'database',
+	cache: 'zap',
+	search: 'search',
+	files: 'files',
+	proxy: 'proxy',
 }
 
-/** Whether visitors reach the address over a working certificate. */
-function secure(a: Address): boolean {
-	if (a.kind !== 'own') return true
-	return !!a.cert?.notAfter && !a.cert.lastError && Date.parse(a.cert.notAfter) > Date.now()
+/** What a part is, in a few words, under its name. */
+const WHAT: Record<MapPart['role'], string> = {
+	web: 'Answers visitors',
+	worker: 'Works in the background',
+	job: 'Runs on a schedule',
+	database: 'Run by Stackstead',
+	cache: 'Run by Stackstead',
+	search: 'Search',
+	files: 'Files',
+	proxy: 'In front of the app',
 }
 
-/** The app's addresses in one list, with a way to add a domain. */
-export function AppDomains({ parts }: { parts: DomainPart[] }) {
+/** One address with the part it reaches. */
+type Line = { part: MapPart; a: Address }
+
+const roleOf = (a: Address): AddressRole => a.role ?? 'main'
+
+/** Days until an address's certificate runs out, or its state in words. */
+export function httpsWords(a: Address, now = Date.now()): string {
+	if (a.kind !== 'own') return 'Renewed by itself'
+	if (a.cert?.lastError) return 'Not issued'
+	if (!a.cert?.notAfter)
+		return a.dns.state === 'points-here' || a.dns.state === 'proxied-cloudflare'
+			? 'Being issued'
+			: 'Waits for DNS'
+	const left = Math.floor((Date.parse(a.cert.notAfter) - now) / 86_400_000)
+	if (left < 0) return 'Ran out'
+	return `${left} day${left === 1 ? '' : 's'} left`
+}
+
+/** Whether an own domain's DNS sends visitors to this server. */
+const pointsHere = (a: Address) =>
+	a.kind !== 'own' || a.dns.state === 'points-here' || a.dns.state === 'proxied-cloudflare'
+
+/** A domain with no dot before its last part takes an A record; any other a CNAME. */
+const bare = (host: string) => /^[^.]+\.[^.]+$/.test(host)
+
+/** The app's addresses: from the internet, and inside the server. */
+export function AppDomains({
+	app,
+	parts,
+	server,
+	serverId,
+}: {
+	app: string
+	parts: MapPart[]
+	/** The environment's server, by name and id (for its address in a DNS record). */
+	server?: string
+	serverId?: string
+}) {
 	const w = useCurrentWorkspace()
 	const admin = atLeast(w.role, 'admin')
-	const results = useQueries({ queries: parts.map((p) => addressesQuery(w.id, p.id)) })
-	const web = parts.filter((p) => p.public)
-	const [to, setTo] = useState('')
+	const web = parts.filter((p) => p.kind === 'app' && p.public)
+	const results = useQueries({ queries: web.map((p) => addressListQuery(w.id, p.id)) })
+	const servers = useQuery({ ...serversQuery(w.id), enabled: !!serverId })
+	const ip = servers.data?.find((s) => s.id === serverId)?.ip
 	const [host, setHost] = useState('')
-	const [www, setWww] = useState(false)
-	const [proxied, setProxied] = useState(false)
-	const [more, setMore] = useState(false)
-	const [https, setHttps] = useState(true)
-	const [prefix, setPrefix] = useState('')
-	const [user, setUser] = useState('')
-	const [pass, setPass] = useState('')
+	const [mainPick, setMakeMain] = useState<boolean | null>(null)
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
-	const [removing, setRemoving] = useState<Own | null>(null)
+	const [checking, setChecking] = useState<string | null>(null)
+	const [menu, setMenu] = useState<string | null>(null)
+	const [removing, setRemoving] = useState<Line | null>(null)
 
-	if (results.some((r) => r.isPending)) return <p className="text-ink-2">Reading the addresses…</p>
-	const rows = parts.flatMap((p, i) => (results[i].data ?? []).map((a: Address) => ({ part: p, address: a })))
-	if (web.length === 0 && rows.length === 0)
-		return (
-			<p className="py-9 text-center text-ink-3">
-				It has no part reached from the internet, so it has no address.
-			</p>
-		)
-	const target = web.find((p) => p.id === to) ?? web[0]
+	useEffect(() => {
+		if (!menu) return
+		const close = () => setMenu(null)
+		window.addEventListener('click', close)
+		return () => window.removeEventListener('click', close)
+	}, [menu])
 
-	const setLimit = async (a: Own, bytes: number) => {
+	const refresh = () => Promise.all(results.map((r) => r.refetch()))
+	const lines: Line[] = web.flatMap((p, i) =>
+		(results[i]?.data?.addresses ?? []).map((a) => ({ part: p, a })),
+	)
+	const appHasPassword = results.some((r) => r.data?.appHasPassword)
+	const main = lines.find((l) => roleOf(l.a) === 'main') ?? lines[0]
+	const ordered = main ? [main, ...lines.filter((l) => l !== main)] : lines
+	const owns = lines.filter((l): l is Line & { a: Extract<Address, { kind: 'own' }> } => l.a.kind === 'own')
+	const limitOf = main?.a.kind === 'own' ? main.a : owns[0]?.a
+	const limit = limitOf?.maxBodyBytes ?? 0
+	const limits = LIMITS.includes(limit)
+		? LIMITS
+		: [...LIMITS, limit].sort((x, y) => (x || 100 * MB) - (y || 100 * MB))
+	// Checked unless the main address is already a domain of yours, as drawn.
+	const makeMain = mainPick ?? main?.a.kind !== 'own'
+	const waiting = checking ? lines.find((l) => l.a.host === checking) : undefined
+	const target = web[0]
+
+	// While a new domain waits for its DNS, look every few seconds.
+	useEffect(() => {
+		if (!checking) return
+		if (waiting && pointsHere(waiting.a) && waiting.a.kind === 'own' && waiting.a.cert?.notAfter) {
+			setChecking(null)
+			return
+		}
+		const t = window.setInterval(() => void refresh(), 5000)
+		return () => window.clearInterval(t)
+	})
+
+	const run = async (path: string, body: unknown, ok: string, sub?: string) => {
 		try {
-			await api(`${wsPath(w.id)}/domains/${a.id}/upload-limit`, { method: 'PUT', body: { bytes } })
-			toast.success(`Uploads to ${a.host} may now be up to ${uploadWords(bytes)}.`)
-			await Promise.all(results.map((r) => r.refetch()))
+			await api(`${wsPath(w.id)}${path}`, { method: 'PUT', body })
+			say(ok, sub)
+			await refresh()
 		} catch (e) {
-			toast.error(e instanceof Error ? e.message : 'The upload limit was not changed. Try again.')
+			say('Nothing was changed', e instanceof Error ? e.message : 'Try again.', 'bad')
+		}
+	}
+
+	const setRole = (l: Line, role: AddressRole) =>
+		run(
+			l.a.kind === 'own' ? `/domains/${l.a.id}/role` : `/services/${l.part.id}/stackstead-address/role`,
+			{ role },
+			role === 'main'
+				? `${l.a.host} is the main address`
+				: role === 'redirect'
+					? `${l.a.host} sends visitors to the main address`
+					: `${l.a.host} serves the app too`,
+			role === 'main'
+				? 'Visitors to the other addresses are sent there, keeping the page they asked for.'
+				: 'Stackstead’s proxy applies it at once. No deploy.',
+		)
+
+	const setLimit = async (bytes: number) => {
+		try {
+			await Promise.all(
+				owns.map((l) =>
+					api(`${wsPath(w.id)}/domains/${l.a.id}/upload-limit`, { method: 'PUT', body: { bytes } }),
+				),
+			)
+			say(`Uploads may now be up to ${uploadWords(bytes)}`, 'On every address. No deploy.')
+			await refresh()
+		} catch (e) {
+			say('The upload limit was not changed', e instanceof Error ? e.message : 'Try again.', 'bad')
 		}
 	}
 
 	const add = async () => {
-		if (!target) return
+		const name = host
+			.trim()
+			.toLowerCase()
+			.replace(/^https?:\/\//, '')
+			.replace(/\/.*$/, '')
+		if (!target || !name) return
 		setBusy(true)
 		setError('')
 		try {
 			const r = await api<{ host: string }>(`${wsPath(w.id)}/services/${target.id}/domains`, {
 				method: 'POST',
-				body: {
-					host: host.trim(),
-					wwwRedirect: www,
-					proxied,
-					forceHttps: https,
-					...(prefix.trim() ? { pathPrefix: prefix.trim() } : {}),
-					...(user.trim() ? { basicAuth: { username: user.trim(), password: pass } } : {}),
-				},
+				body: { host: name, forceHttps: true, role: makeMain ? 'main' : 'redirect' },
 			})
-			toast.success(`Added ${r.host}. HTTPS is set up as soon as its DNS points here.`)
 			setHost('')
-			setPrefix('')
-			setUser('')
-			setPass('')
-			await Promise.all(results.map((x) => x.refetch()))
+			setChecking(r.host ?? name)
+			await refresh()
 		} catch (e) {
 			setError(e instanceof Error ? e.message : 'The domain was not added. Try again.')
 		} finally {
@@ -123,208 +203,529 @@ export function AppDomains({ parts }: { parts: DomainPart[] }) {
 		}
 	}
 
-	return (
-		<div>
-			<p className="text-ink-3">
-				Each address reaches {web.length === 1 ? web[0].name : 'one part'} over HTTPS. Certificates are issued
-				and renewed by themselves. The upload limit is per address, enforced by Stackstead’s proxy.
-			</p>
-			<ul className="mt-3.5 divide-y divide-line">
-				{rows.map(({ part, address: a }) => {
-					const Lock = secure(a) ? LockIcon : LockOpenIcon
-					const bytes = a.kind === 'own' ? (a.maxBodyBytes ?? 0) : 0
-					const limits = LIMITS.includes(bytes)
-						? LIMITS
-						: [...LIMITS, bytes].sort((x, y) => (x || 100 * MB) - (y || 100 * MB))
-					return (
-						<li
-							key={a.kind === 'own' ? a.id : a.host}
-							className="flex min-h-13 flex-wrap items-center gap-3.5 py-2.5"
-						>
-							<Lock aria-hidden className={`size-4 shrink-0 ${secure(a) ? 'text-ok' : 'text-warn'}`} />
-							<div className="min-w-50 flex-1">
-								<p className="font-semibold break-all">{a.host}</p>
-								<p className="text-note text-ink-3">
-									{addressLine(a)}
-									{web.length > 1 ? ` Reaches ${part.name}.` : ''}
-								</p>
-							</div>
-							{a.kind === 'own' && (
-								<div className="flex flex-wrap items-center gap-2">
-									<span className="inline-flex items-center gap-1 text-note text-ink-3">
-										Uploads up to
-										<InfoHint text="The largest request a visitor can send to this address." />
-									</span>
-									{admin ? (
-										<Seg
-											small
-											label={`Largest upload to ${a.host}`}
-											value={String(bytes)}
-											options={limits.map((b) => [String(b), uploadWords(b)])}
-											onChange={(v) => void setLimit(a, Number(v))}
-										/>
-									) : (
-										<span className="text-note">{uploadWords(bytes)}</span>
-									)}
-									{admin && (
-										<Button
-											size="xs"
-											variant="ghost"
-											aria-label={`Remove ${a.host}`}
-											onClick={() => setRemoving(a)}
-										>
-											Remove
-										</Button>
-									)}
-								</div>
-							)}
-						</li>
-					)
-				})}
-			</ul>
+	if (results.some((r) => r.isPending)) return <p className="text-ink-2">Reading the addresses…</p>
 
-			{target && (
-				<section className="mt-7.5">
-					<h2 className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">
-						Add your own domain
-					</h2>
-					{admin ? (
-						<form
-							className="mt-2.5 flex flex-wrap gap-2"
-							onSubmit={(e) => {
-								e.preventDefault()
-								if (host.trim()) void add()
-							}}
-						>
-							{web.length > 1 && (
-								<Pick
-									label="The part it reaches"
-									value={target.id}
-									onChange={setTo}
-									options={web.map((p) => [p.id, p.name])}
-								/>
-							)}
-							<Input
-								aria-label="Your domain"
-								className="max-w-85"
-								placeholder="app.example.com"
-								value={host}
-								onChange={(e) => setHost(e.target.value)}
+	const cname = main?.a.host ?? ''
+	const record = checking
+		? bare(checking)
+			? `${checking}  A  ${ip ?? ''}`
+			: `${checking}  CNAME  ${cname}`
+		: ''
+	const pending =
+		checking &&
+		(!waiting || !pointsHere(waiting.a) || (waiting.a.kind === 'own' && !waiting.a.cert?.notAfter))
+	const found = !!waiting && pointsHere(waiting.a)
+
+	const outside = target ? (
+		<section aria-label="From the internet" data-v7="dm7-sec">
+			<SecH
+				title="From the internet"
+				n={lines.length}
+				note={`Reach ${web.map((p) => p.name).join(' and ')} over HTTPS`}
+			/>
+			<div data-v7="dm7-table" className="rounded-14 shadow-line">
+				<div
+					data-v7="dm7-head"
+					aria-hidden="true"
+					className="grid h-9.5 grid-cols-dm7 items-center gap-4.5 rounded-t-14 border-b border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-dm7:hidden"
+				>
+					<span>Address</span>
+					<span>What it does</span>
+					<span>HTTPS</span>
+					<span>DNS</span>
+					<span />
+				</div>
+				{admin && !pending && (
+					<form
+						data-v7="dm7-add"
+						aria-label="Add a domain"
+						onSubmit={(e) => {
+							e.preventDefault()
+							void add()
+						}}
+						className="flex flex-wrap items-center gap-x-4.5 gap-y-3 border-b border-line bg-brand-soft px-4.5 py-3"
+					>
+						<input
+							aria-label="Add a domain"
+							placeholder="Add a domain: app.example.com"
+							autoComplete="off"
+							spellCheck={false}
+							value={host}
+							onChange={(e) => setHost(e.target.value)}
+							className="h-9 min-w-0 flex-add rounded-9 bg-bg px-2.75 shadow-edge transition-edge outline-none focus:shadow-focus"
+						/>
+						<label data-v7="dm7-chk" className="inline-flex items-center gap-2 text-more text-ink-2">
+							<input
+								type="checkbox"
+								checked={makeMain}
+								onChange={(e) => setMakeMain(e.target.checked)}
+								className="mt-0.75 mr-0.75 mb-0.75 ml-1 size-3.75 accent-brand"
 							/>
-							<Button type="submit" variant="outline" disabled={busy || !host.trim()}>
-								{busy && <Spinner data-icon="inline-start" />}
-								Add
-							</Button>
+							Make it the main address
+						</label>
+						<Button type="submit" size="sm" disabled={busy || !host.trim()}>
+							<Glyph name="plus" size="sm" />
+							{busy ? 'Adding…' : 'Add'}
+						</Button>
+						{error && (
 							<div className="w-full">
-								<Button
-									type="button"
-									variant="link"
+								<FormError>{error}</FormError>
+							</div>
+						)}
+					</form>
+				)}
+				{pending && checking && (
+					<div
+						data-v7="dm7-wait"
+						className="grid grid-cols-dm7-wait align-start gap-4.5 border-b border-line bg-brand-soft px-4.5 py-3.5 @max-dm7:grid-cols-1"
+					>
+						<div data-v7="dm7-a" className="flex min-w-0 items-start gap-2.5">
+							<span className="mt-0.75 inline-flex shrink-0 text-brand">
+								<Glyph
+									name={found ? 'check' : 'spin'}
 									size="sm"
-									className="h-auto p-0 text-note"
-									aria-expanded={more}
-									onClick={() => setMore((m) => !m)}
-								>
-									{more ? 'Fewer options' : 'More options'}
+									className={cn(found ? 'text-ok' : 'animate-spin')}
+								/>
+							</span>
+							<b className="block font-semibold break-all">{checking}</b>
+						</div>
+						<div data-v7="dm7-rec" className="grid gap-2 text-ui">
+							<p>
+								Add this record where <b>{checking}</b>’s DNS is kept
+								{bare(checking) ? ' (a bare domain takes an A record)' : ''}:
+							</p>
+							<div
+								data-v7="dm7-cmd"
+								className="flex items-center gap-3 rounded-12 bg-term px-3.5 py-3 font-mono text-more leading-cmd text-term-ink"
+							>
+								<span className="flex-1 overflow-x-auto whitespace-pre">{record}</span>
+								<Button size="xs" variant="outline" onClick={() => copy(bare(checking) ? (ip ?? '') : cname)}>
+									<Glyph name="copy" />
+									Copy
 								</Button>
 							</div>
-							{more && (
-								<div className="grid w-full max-w-130 gap-3 rounded-lg border border-line p-3 text-ui">
-									<Check id="dom-www" on={www} set={setWww}>
-										Also answer on www and redirect it
-									</Check>
-									<Check id="dom-proxied" on={proxied} set={setProxied}>
-										Proxied through Cloudflare (when Stackstead makes the DNS record)
-									</Check>
-									<Check id="dom-https" on={https} set={setHttps}>
-										Send visitors from http to https (on by default)
-									</Check>
-									<div className="grid gap-1">
-										<Label htmlFor="dom-prefix" className="text-ui">
-											Only this path
-										</Label>
-										<Input
-											id="dom-prefix"
-											className="h-8 w-56 text-ui"
-											placeholder="/api"
-											value={prefix}
-											onChange={(e) => setPrefix(e.target.value)}
-										/>
-										<p className="text-note text-ink-3">
-											Leave empty to serve the whole domain. With /api, only addresses under /api reach the
-											app.
-										</p>
-									</div>
-									<div className="grid gap-1">
-										<p className="font-medium">Password</p>
-										<div className="flex flex-wrap gap-2">
-											<Input
-												aria-label="User name"
-												className="h-8 w-40 text-ui"
-												placeholder="User name"
-												autoComplete="off"
-												value={user}
-												onChange={(e) => setUser(e.target.value)}
-											/>
-											<Input
-												aria-label="Password"
-												type="password"
-												className="h-8 w-56 text-ui"
-												placeholder="At least 12 characters"
-												autoComplete="new-password"
-												value={pass}
-												onChange={(e) => setPass(e.target.value)}
-											/>
-										</div>
-										<p className="text-note text-ink-3">
-											Visitors are asked for this user name and password before they see the site. It also
-											protects the app's temporary address. Leave empty for a public site.
-										</p>
-									</div>
-								</div>
+							<p className={cn('text-note', found ? 'text-ok-ink' : 'text-ink-3')}>
+								{found
+									? 'Found it. Issuing the certificate…'
+									: 'Checking every few seconds. It usually takes a minute or two; it can take an hour.'}
+							</p>
+						</div>
+						<Button size="sm" variant="ghost" onClick={() => setChecking(null)}>
+							Cancel
+						</Button>
+					</div>
+				)}
+				{ordered.map((l, i) => {
+					const a = l.a
+					const role = roleOf(a)
+					const key = a.kind === 'own' ? a.id : a.host
+					const own = a.kind === 'own' ? a : null
+					const canSwitch = !!own && appHasPassword && own.password !== 'own' && role !== 'redirect'
+					return (
+						<div
+							key={key}
+							data-v7="dm7-row"
+							className={cn(
+								'grid min-h-15 grid-cols-dm7 items-center gap-4.5 px-4.5 py-2.5 @max-dm7:grid-cols-dm7-fold @max-dm7:gap-x-3.5 @max-dm7:gap-y-1.5',
+								i > 0 && 'border-t border-line',
+								role === 'main' && 'main-row-tint',
 							)}
-							<FormError>{error}</FormError>
-						</form>
+						>
+							<div data-v7="dm7-a" className="flex min-w-0 items-start gap-2.5">
+								<Glyph
+									name={own?.noPassword ? 'globe' : 'lock'}
+									size="sm"
+									className={cn('mt-0.75 shrink-0', pointsHere(a) ? 'text-ok' : 'text-warn')}
+								/>
+								<span className="min-w-0">
+									<b className="block font-semibold break-all">{a.host}</b>
+									<span className="block text-fine text-ink-3">
+										{a.kind === 'own' ? 'Your domain' : 'Stackstead address'}
+										{own?.noPassword ? ' · No password, on purpose' : ''}
+									</span>
+								</span>
+							</div>
+							<div
+								data-v7="dm7-do"
+								className="flex flex-wrap items-center gap-2 text-ui text-ink-2 @max-dm7:col-start-1"
+							>
+								{role === 'main' ? (
+									<>
+										<span className="inline-flex h-5 items-center rounded-6 bg-brand-soft px-1.75 text-tag font-medium text-brand">
+											Main
+										</span>
+										Visitors land here
+									</>
+								) : role === 'redirect' && a.redirectsTo ? (
+									<>
+										Sends visitors to <b className="font-medium break-all text-ink">{a.redirectsTo}</b>
+									</>
+								) : role === 'redirect' && a.waitingFor ? (
+									<>
+										Serves {l.part.name} until{' '}
+										<b className="font-medium break-all text-ink">{a.waitingFor}</b> works over HTTPS
+									</>
+								) : (
+									`Serves ${l.part.name} too`
+								)}
+							</div>
+							<div
+								data-v7={a.kind === 'own' ? 'dm7-https' : 'dm7-https-temp'}
+								className="flex items-center gap-1.5 text-more text-ink-2 @max-dm7:col-start-1"
+							>
+								{httpsWords(a)}
+							</div>
+							<div
+								data-v7="dm7-c"
+								className="flex items-center gap-1.5 text-more text-ink-2 @max-dm7:col-start-1"
+							>
+								{a.kind !== 'own' ? (
+									<>
+										<Glyph name="check" size="sm" className="text-ok" />
+										Made by Stackstead
+									</>
+								) : pointsHere(a) ? (
+									<>
+										<Glyph name="check" size="sm" className="text-ok" />
+										{a.dns.state === 'proxied-cloudflare'
+											? 'Through Cloudflare'
+											: `Points to ${server ?? 'this server'}`}
+									</>
+								) : (
+									<span className="text-warn-ink">{a.dns.fix ?? 'Does not point here yet'}</span>
+								)}
+							</div>
+							<div
+								data-v7="dm7-acts"
+								className="flex items-center justify-end gap-1 @max-dm7:col-start-2 @max-dm7:row-start-1"
+							>
+								{role === 'main' ? (
+									<>
+										<a
+											href={`https://${a.host}`}
+											target="_blank"
+											rel="noreferrer"
+											aria-label="Open"
+											title="Open in a new tab"
+											className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+										>
+											<Glyph name="external" size="sm" />
+										</a>
+										<button
+											type="button"
+											aria-label="Copy"
+											title="Copy the address"
+											className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+											onClick={() => copy(`https://${a.host}`)}
+										>
+											<Glyph name="copy" size="sm" />
+										</button>
+									</>
+								) : admin ? (
+									<>
+										<Button size="sm" variant="ghost" onClick={() => void setRole(l, 'main')}>
+											Make main
+										</Button>
+										<span className="relative">
+											<button
+												type="button"
+												aria-label="More"
+												aria-expanded={menu === key}
+												onClick={(e) => {
+													e.stopPropagation()
+													setMenu(menu === key ? null : key)
+												}}
+												className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+											>
+												<Glyph name="more" />
+											</button>
+											{menu === key && (
+												<div
+													role="menu"
+													data-v7="menu"
+													className="absolute top-8.5 right-0 z-40 min-w-55 rounded-12 bg-bg p-1.5 shadow-float"
+												>
+													<MenuItem
+														icon="arrow"
+														onClick={() => void setRole(l, role === 'redirect' ? 'serves' : 'redirect')}
+													>
+														{role === 'redirect'
+															? 'Serve the app here too'
+															: 'Send visitors to the main address'}
+													</MenuItem>
+													{canSwitch && own && (
+														<MenuItem
+															icon={own.noPassword ? 'lock' : 'globe'}
+															checked={!!own.noPassword}
+															onClick={() =>
+																void run(
+																	`/domains/${own.id}/no-password`,
+																	{ on: !own.noPassword },
+																	own.noPassword
+																		? `${a.host} asks for the app’s password again`
+																		: `${a.host} has no password now`,
+																	own.noPassword
+																		? 'Like the other addresses.'
+																		: 'On purpose: anyone with the address can open it. The other addresses keep the app’s password.',
+																)
+															}
+														>
+															No password on this address
+														</MenuItem>
+													)}
+													{own && (
+														<>
+															<div className="my-1.25 h-px bg-line" />
+															<MenuItem icon="trash" bad onClick={() => setRemoving(l)}>
+																Remove
+															</MenuItem>
+														</>
+													)}
+												</div>
+											)}
+										</span>
+									</>
+								) : null}
+							</div>
+						</div>
+					)
+				})}
+				<div
+					data-v7="dm7-foot"
+					className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-b-14 border-t border-line bg-side px-4.5 py-2.5"
+				>
+					<span className="inline-flex items-center gap-1 text-note text-ink-3">
+						Largest upload
+						<InfoHint text="The largest request a visitor can send. Stackstead’s proxy enforces it, so the app needs no nginx for it. Applies to every address." />
+					</span>
+					{admin && owns.length > 0 ? (
+						<Seg
+							small
+							label="Largest upload"
+							value={String(limit)}
+							options={limits.map((b) => [String(b), uploadWords(b)])}
+							onChange={(v) => void setLimit(Number(v))}
+						/>
 					) : (
-						<p className="mt-2.5 text-note text-ink-3">Only owners and admins add or remove domains.</p>
+						<span className="text-note">{uploadWords(limit)}</span>
 					)}
-				</section>
-			)}
+					<span className="flex-1" />
+					<span className="text-note text-ink-3">
+						{lines.some((l) => l.a.kind !== 'own') && owns.length > 0
+							? 'The Stackstead address stays as a backup if your DNS breaks. '
+							: ''}
+						Certificates from Let’s Encrypt, renewed 30 days early.
+					</span>
+				</div>
+			</div>
+		</section>
+	) : (
+		<div
+			data-v7="dm7-empty"
+			className="flex max-w-190 items-start gap-3.5 rounded-14 bg-side px-5.5 py-5 text-ink-2"
+		>
+			<Glyph name="globe" />
+			<p>
+				<b className="text-ink">{app} is not reached from the internet</b>, so it has no address there. A part
+				gets one when it listens for visitors: its How it runs settings.
+			</p>
+		</div>
+	)
 
-			<Confirm
+	const shown = parts.filter((p) => p.kind !== 'outside' || p.outside)
+	const inside = (
+		<section aria-label="Inside the server" data-v7="dm7-sec">
+			<SecH
+				title="Inside the server"
+				n={shown.length}
+				note={`How ${app}’s parts reach each other, by name${server ? `, on ${server}` : ''}`}
+			/>
+			<div data-v7="dm7-table" className="rounded-14 shadow-line">
+				<div
+					data-v7="dm7-head"
+					aria-hidden="true"
+					className="grid h-9.5 grid-cols-dm7-in items-center gap-4.5 rounded-t-14 border-b border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-dm7:hidden"
+				>
+					<span>Part</span>
+					<span>Private address</span>
+					<span>Reached by</span>
+					<span>From the internet</span>
+				</div>
+				{shown.map((p, i) => {
+					const by = shown.filter((q) => q.reaches.includes(p.id)).map((q) => q.name)
+					const addr = p.outside ? '' : p.port ? `${p.name.toLowerCase()}:${p.port}` : ''
+					return (
+						<div
+							key={p.id}
+							data-v7="dm7-row"
+							className={cn(
+								'grid min-h-15 grid-cols-dm7-in items-center gap-4.5 px-4.5 py-2.5 last:rounded-b-14 @max-dm7:grid-cols-1 @max-dm7:gap-x-3.5 @max-dm7:gap-y-1.5',
+								i > 0 && 'border-t border-line',
+							)}
+						>
+							<div data-v7="dm7-a" className="flex min-w-0 items-start gap-2.5">
+								<Glyph name={p.outside ? 'cloud' : ICON[p.role]} size="sm" className="mt-0.75 shrink-0" />
+								<span className="min-w-0">
+									<b className="block font-semibold break-all">{p.name}</b>
+									<span data-v7="dm7-kind" className="block text-fine text-ink-3">
+										{p.outside ? p.where : WHAT[p.role]}
+									</span>
+								</span>
+							</div>
+							<div
+								data-v7={addr ? 'dm7-priv' : 'dm7-c'}
+								className="flex items-center gap-1.5 text-more text-ink-2"
+							>
+								{p.outside ? (
+									<span className="text-ink-3">
+										Not on the server{p.where ? `: ${p.where.split(',')[0]}` : ''}
+									</span>
+								) : addr ? (
+									<>
+										<code
+											data-v7="dm7-pa"
+											className="rounded-6 bg-fill px-2 py-0.5 font-mono text-note break-all"
+										>
+											{addr}
+										</code>
+										<button
+											type="button"
+											aria-label="Copy"
+											title="Copy"
+											className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+											onClick={() => copy(addr)}
+										>
+											<Glyph name="copy" size="sm" />
+										</button>
+									</>
+								) : (
+									<span className="text-ink-3">Listens on nothing; it only reaches others</span>
+								)}
+							</div>
+							<div data-v7="dm7-c" className="flex items-center gap-1.5 text-more text-ink-2">
+								{p.public ? (
+									`Visitors, through Stackstead’s proxy${by.length ? `, and ${by.join(', ')}` : ''}`
+								) : by.length ? (
+									by.join(', ')
+								) : (
+									<span className="text-ink-3">
+										{addr ? 'Nothing yet' : 'No one: it reaches out, nothing reaches it'}
+									</span>
+								)}
+							</div>
+							<div data-v7="dm7-c" className="flex items-center gap-1.5 text-more text-ink-2">
+								{p.outside ? (
+									<span className="text-ink-3">Its own service</span>
+								) : p.public ? (
+									<>
+										<Glyph name="globe" size="sm" />
+										Only through {main ? main.a.host : 'its address'}
+									</>
+								) : (
+									<>
+										<Glyph name="lock" size="sm" className="text-ok" />
+										Closed
+									</>
+								)}
+							</div>
+						</div>
+					)
+				})}
+			</div>
+			<p className="mt-2.5 text-note text-ink-3">
+				These names work only between {app}’s own parts. Stackstead writes them into variables for you, like
+				DATABASE_URL, and they follow if a part moves.
+			</p>
+		</section>
+	)
+
+	return (
+		<div data-v7="dm7" className="@container mt-6 grid min-h-0 gap-7.5">
+			{outside}
+			{inside}
+			<Confirm7
 				open={!!removing}
 				onOpenChange={(o) => !o && setRemoving(null)}
-				title={`Remove ${removing?.host ?? 'the domain'}?`}
-				desc="Visitors using this address stop reaching the app at once. Its DNS record and the app are not touched; you can add the domain again later."
-				action="Remove domain"
+				title={`Remove ${removing?.a.host ?? 'the domain'}?`}
+				desc={`Visitors to it get nothing from ${app} any more. Its DNS record is left as it is; remove it where the domain’s DNS is kept.`}
+				action="Remove"
 				onConfirm={async () => {
-					if (!removing) return
-					await api(`${wsPath(w.id)}/domains/${removing.id}`, { method: 'DELETE' })
-					toast(`Removed ${removing.host}.`)
-					await Promise.all(results.map((r) => r.refetch()))
+					if (removing?.a.kind !== 'own') return
+					await api(`${wsPath(w.id)}/domains/${removing.a.id}`, { method: 'DELETE' })
+					say(`${removing.a.host} removed`, 'Its certificate is no longer renewed.')
+					await refresh()
 				}}
 			/>
 		</div>
 	)
 }
 
-/** A checkbox with its sentence. */
-function Check({
-	id,
-	on,
-	set,
+/** A section's heading (redesign/v7 .sec-h .h2): its name and count, and a quiet line at its right. */
+function SecH({ title, n, note }: { title: string; n: number; note: string }) {
+	return (
+		<div data-v7="sec-h" className="mb-3 flex flex-wrap items-center justify-between gap-3">
+			<h2 className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">
+				{title} <span className="font-medium text-ink-3 tabular-nums">{n}</span>
+			</h2>
+			<span className="ml-auto text-note text-ink-3">{note}</span>
+		</div>
+	)
+}
+
+function MenuItem({
+	icon,
+	bad,
+	checked,
+	onClick,
 	children,
 }: {
-	id: string
-	on: boolean
-	set: (v: boolean) => void
+	icon: GlyphName
+	bad?: boolean
+	/** A switch in the menu: on or off. */
+	checked?: boolean
+	onClick: () => void
 	children: ReactNode
 }) {
+	const look = cn(
+		'flex min-h-8.5 w-full items-center gap-2.25 rounded-7 px-2.5 py-1.25 text-left text-ui hover:bg-fill',
+		bad && 'text-err-ink',
+	)
+	const inner = (
+		<>
+			<Glyph name={icon} className="size-4 text-ink-3" />
+			<span className="flex-1">{children}</span>
+		</>
+	)
+	if (checked === undefined)
+		return (
+			<button type="button" role="menuitem" data-v7="menu-item" onClick={onClick} className={look}>
+				{inner}
+			</button>
+		)
 	return (
-		<div className="flex items-center gap-2">
-			<Checkbox id={id} checked={on} onCheckedChange={(c) => set(!!c)} />
-			<Label htmlFor={id} className="text-ui font-normal">
-				{children}
-			</Label>
-		</div>
+		<button
+			type="button"
+			role="menuitemcheckbox"
+			aria-checked={checked}
+			data-v7="menu-item"
+			onClick={onClick}
+			className={look}
+		>
+			{inner}
+			<span
+				aria-hidden="true"
+				className={cn(
+					'relative h-4 w-7 shrink-0 rounded-full transition-colors',
+					checked ? 'bg-brand' : 'bg-line-strong',
+				)}
+			>
+				<span
+					className={cn(
+						'absolute top-0.5 size-3 rounded-full bg-bg transition-transform',
+						checked ? 'translate-x-3.5' : 'translate-x-0.5',
+					)}
+				/>
+			</span>
+		</button>
 	)
 }
