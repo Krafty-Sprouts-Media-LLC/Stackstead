@@ -97,14 +97,14 @@ export function DeployBehaviour({ s }: { s: Service }) {
 			body: { groupId },
 		})
 		await done()
-		const could = r?.could ?? []
-		if (could.length)
-			toast.message(couldWords(s.name, could), {
+		// One choice for each value: any of them may be a secret.
+		for (const n of r?.could ?? [])
+			toast.message(couldWords(s.name, [n]), {
 				action: {
-					label: `Let it read ${could.join(', ')}`,
+					label: `Let it read ${n}`,
 					onClick: () =>
-						void shareWith(w.id, s.id, could).then(
-							() => toast.success(`${s.name} reads ${could.join(', ')} from its next deploy.`),
+						void shareWith(w.id, s.id, [n]).then(
+							() => toast.success(`${s.name} reads ${n} from its next deploy.`),
 							(e) => toast.error(e instanceof Error ? e.message : 'Nothing was changed. Try again.'),
 						),
 				},

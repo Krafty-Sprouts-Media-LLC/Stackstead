@@ -183,7 +183,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				}
 				ids[ps.Name] = id
 			}
-			reads, could, note, err := joinAll(ctx, tx, c.WorkspaceID, env.ID, joins)
+			reads, could, couldIDs, note, err := joinAll(ctx, tx, c.WorkspaceID, env.ID, joins)
 			if err != nil {
 				return actions.Result{}, err
 			}
@@ -203,7 +203,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				return actions.Result{}, err
 			}
 			return actions.Result{
-				Output: map[string]any{"created": created, "made": made, "report": p.Report, "reads": reads, "could": could},
+				Output: map[string]any{"created": created, "made": made, "report": p.Report, "reads": reads, "could": could, "ids": couldIDs},
 				Activity: activity.Entry{Summary: "Imported a Compose file into " + env.Name + ": " + strings.Join(created, ", ") + "." + note + " Nothing runs until the first deploy.",
 					TargetKind: "environment", TargetID: env.ID.String()},
 			}, nil
@@ -317,12 +317,12 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			reads, could, note, err := joinAll(ctx, tx, c.WorkspaceID, env.ID, joins)
+			reads, could, couldIDs, note, err := joinAll(ctx, tx, c.WorkspaceID, env.ID, joins)
 			if err != nil {
 				return actions.Result{}, err
 			}
 			return actions.Result{
-				Output: map[string]any{"added": added, "changed": changed, "made": made, "notes": notes, "report": p.Report, "reads": reads, "could": could},
+				Output: map[string]any{"added": added, "changed": changed, "made": made, "notes": notes, "report": p.Report, "reads": reads, "could": could, "ids": couldIDs},
 				Activity: activity.Entry{Summary: "Imported the Compose file into " + env.Name + " again: " + itoa(added) + " added, " + itoa(changed) + " changed, staged for the next deploy." + note,
 					TargetKind: "environment", TargetID: env.ID.String()},
 			}, nil
@@ -342,15 +342,15 @@ type joined struct {
 
 // joinAll gives each part an import put in an app's deploy group the app's
 // values, as Add a part does (#1244). It returns, by part, what each now
-// reads and what else it could read if a person lets it, and a note for
-// Activity.
-func joinAll(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, joins []joined) (reads, could map[string][]string, note string, err error) {
-	reads, could = map[string][]string{}, map[string][]string{}
+// reads and what else it could read if a person lets it (with the part's
+// id, to let it), and a note for Activity.
+func joinAll(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, joins []joined) (reads, could map[string][]string, ids map[string]uuid.UUID, note string, err error) {
+	reads, could, ids = map[string][]string{}, map[string][]string{}, map[string]uuid.UUID{}
 	for _, j := range joins {
 		to := j.to
 		r, c, d, err := variables.MoveGroup(ctx, tx, wsID, envID, j.id, j.from, &to)
 		if err != nil {
-			return nil, nil, "", err
+			return nil, nil, nil, "", err
 		}
 		if len(r) > 0 {
 			reads[j.name] = r
@@ -361,8 +361,9 @@ func joinAll(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, joins []join
 		}
 		if len(c) > 0 {
 			could[j.name] = c
+			ids[j.name] = j.id
 			note += " " + j.name + " could also read " + strings.Join(c, ", ") + ", limited to other parts by hand; it does not unless someone lets it."
 		}
 	}
-	return reads, could, note, nil
+	return reads, could, ids, note, nil
 }

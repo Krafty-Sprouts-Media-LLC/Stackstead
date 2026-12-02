@@ -561,9 +561,19 @@ func TestAddAPartReadsTheAppValues(t *testing.T) {
 	if _, ok := resolve(mailer)["APP_NAME"]; ok {
 		t.Errorf("the part that left the app's group still reads APP_NAME")
 	}
+	// A person narrows APP_NAME by hand to web and the cron: it is no longer
+	// one the app hands out, so a part added later is only offered it.
+	run("variable.set", map[string]any{"environmentId": env, "name": "APP_NAME", "value": "shop2", "limitedTo": []uuid.UUID{web, cron}, "limitedToWas": []uuid.UUID{web}})
+	later := run("service.create", map[string]any{"environmentId": env, "name": "queue", "image": "ghcr.io/acme/queue", "tag": "1", "groupId": group})
+	if slices.Contains(names(later["reads"]), "APP_NAME") || !slices.Contains(names(later["could"]), "APP_NAME") {
+		t.Errorf("after APP_NAME was limited by hand, Add a part reads %v and could read %v; want APP_NAME only offered", later["reads"], later["could"])
+	}
+	if _, ok := resolve(later["id"].(uuid.UUID))["APP_NAME"]; ok {
+		t.Errorf("a part added later reads APP_NAME, limited by hand")
+	}
 	// Joining again gives them back.
 	back := run("service.set_group", map[string]any{"serviceId": mailer, "groupId": group})
-	if reads := names(back["reads"]); !slices.Contains(reads, "APP_NAME") {
-		t.Errorf("joining again says it reads %v, want APP_NAME", reads)
+	if reads := names(back["reads"]); !slices.Contains(reads, "BETTER_AUTH_URL") {
+		t.Errorf("joining again says it reads %v, want BETTER_AUTH_URL", reads)
 	}
 }

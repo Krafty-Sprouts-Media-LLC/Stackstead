@@ -842,7 +842,7 @@ describe('one app', () => {
 				names: ['STRIPE_KEY'],
 			}),
 		)
-		expect(await screen.findByText(/It reads STRIPE_KEY too\./)).toBeInTheDocument()
+		expect(await screen.findByText('mailer reads STRIPE_KEY from its next deploy.')).toBeInTheDocument()
 	})
 
 	it('a viewer changes nothing', async () => {

@@ -23,8 +23,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
 import { Icon } from '@/lib/icons'
-import { type GroupValues, shareWith } from '@/routes/apps/app-values'
+import type { GroupValues } from '@/routes/apps/app-values'
 import { ComposeImportDialog } from '@/routes/apps/ComposeImport'
+import { LetRead } from '@/routes/apps/let-read'
 import { NewDatabaseDialog } from '@/routes/apps/part/database/NewDatabaseDialog'
 import { ToneWord } from '@/routes/apps/part/tone'
 import { integrationsQuery, registryOf } from '@/routes/projects/queries'
@@ -251,10 +252,6 @@ function FromImage({
 		},
 	})
 
-	const share = useMutation({
-		mutationFn: (m: { id: string; names: string[] }) => shareWith(ws, m.id, m.names),
-	})
-
 	if (create.data) {
 		const made = create.data
 		const could = made.could ?? []
@@ -271,26 +268,14 @@ function FromImage({
 				{made.reads?.length ? (
 					<p className="text-ui">It deploys with the app’s parts and reads {made.reads.join(', ')}.</p>
 				) : null}
-				{could.length > 0 &&
-					(share.isSuccess ? (
-						<p className="text-ui">It reads {could.join(', ')} too.</p>
-					) : (
-						<div className="grid justify-items-start gap-2">
-							<p className="text-note text-ink-3">
-								It could also read {could.join(', ')}, limited to other parts by hand.
-							</p>
-							<Button
-								size="sm"
-								variant="outline"
-								disabled={share.isPending}
-								onClick={() => share.mutate({ id: made.id, names: could })}
-							>
-								{share.isPending && <Spinner data-icon="inline-start" />}
-								Let it read {could.join(', ')}
-							</Button>
-							{share.error && <FormError>{share.error.message}</FormError>}
-						</div>
-					))}
+				{could.length > 0 && (
+					<div className="grid justify-items-start gap-2">
+						<p className="text-note text-ink-3">
+							It could also read {could.join(', ')}, limited to other parts by hand.
+						</p>
+						<LetRead ws={ws} serviceId={made.id} part={made.name} who="it" names={could} />
+					</div>
+				)}
 				<p className="text-note text-ink-3">
 					Set its variables and address on its page first if it needs them, then deploy from the staged
 					changes bar.
