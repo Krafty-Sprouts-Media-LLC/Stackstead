@@ -70,3 +70,17 @@ func TestMergeSettings_KeepsWhatTheFileDoesNotSay(t *testing.T) {
 		t.Fatalf("a port the file says = %d, want 8080", got.Port)
 	}
 }
+
+// #1236: an import again takes the file's variables: a setting the file now
+// writes as a plain value follows no variable left from before.
+func TestMergeSettings_FileSaysWhatFollowsAVariable(t *testing.T) {
+	have := services.Defaults()
+	have.MemoryBytes = 3 << 30
+	have.FromVars = map[string]string{services.FromMemory: "${M:-3g}"}
+	file := services.Defaults()
+	file.MemoryBytes = 4 << 30
+	got := mergeSettings(have, file)
+	if got.MemoryBytes != 4<<30 || len(got.FromVars) != 0 {
+		t.Fatalf("memory %d, from %v; want 4 GiB and no variable", got.MemoryBytes, got.FromVars)
+	}
+}

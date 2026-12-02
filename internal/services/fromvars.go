@@ -265,7 +265,7 @@ func (s Settings) Filled(vars map[string]string) (out Settings, problems []strin
 	}
 	bad := func(k string) {
 		w := fromWords[k]
-		problems = append(problems, fmt.Sprintf("its %s is written as %s, which gives %q; it must be %s.", w[0], s.FromVars[k], values[k], w[1]))
+		problems = append(problems, fmt.Sprintf("its %s is written as %s, which gives \"%s\"; it must be %s.", w[0], s.FromVars[k], values[k], w[1]))
 	}
 	size := func(k string, to *int64) {
 		if v := values[k]; v != "" {

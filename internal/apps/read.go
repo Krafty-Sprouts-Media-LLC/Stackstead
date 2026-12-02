@@ -277,10 +277,21 @@ func withComposeVars(env []envLine, parts []Part) []envLine {
 				names = append(names, m[1])
 			}
 		}
+		// A setting the file writes with a variable (mem_limit:
+		// ${VIDEO_WORKER_MEMORY:-3g}) is read from it at each deploy: the
+		// variable is offered with the file's default (#1236).
+		defaults := map[string]string{}
+		for _, e := range typedVars(x) {
+			r := services.Interpolate(e, func(string) (string, bool) { return "", false })
+			names = append(names, r.Uses...)
+			if len(r.Uses) == 1 && len(r.Needs) == 0 && strings.TrimSpace(r.Value) != "" {
+				defaults[r.Uses[0]] = strings.TrimSpace(r.Value)
+			}
+		}
 		for _, n := range names {
 			if !have[n] {
 				have[n] = true
-				env = append(env, envLine{Name: n})
+				env = append(env, envLine{Name: n, Value: defaults[n]})
 			}
 		}
 	}
@@ -522,4 +533,22 @@ func secretName(name string) bool {
 		}
 	}
 	return false
+}
+
+// typedVars are the settings a part's Compose file writes with a variable,
+// as written, in a steady order.
+func typedVars(x Part) []string {
+	if x.Planned == nil {
+		return nil
+	}
+	keys := make([]string, 0, len(x.Planned.Settings.FromVars))
+	for k := range x.Planned.Settings.FromVars {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, x.Planned.Settings.FromVars[k])
+	}
+	return out
 }

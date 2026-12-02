@@ -1012,6 +1012,9 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		// the snapshot keeps them as written, so the next deploy reads the
 		// variable again (#1236).
 		st, unreadable := snap.Settings.Filled(res.Env)
+		for i, u := range unreadable {
+			unreadable[i] = variables.Mask(res, u) // a secret's value is never shown
+		}
 		out = append(out, Plan{Service: s, Desired: toDesired(s, image, st, res, auth), Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, Unreadable: unreadable})
 	}
 	return out, nil
@@ -2152,6 +2155,9 @@ func personBehind(a actions.Actor) *uuid.UUID {
 // same file at once. A warning, never a refusal.
 func copiesShareFiles(p Plan) []Problem {
 	st := p.Snapshot.Settings
+	if p.Desired.Replicas > 0 {
+		st.Replicas = p.Desired.Replicas // as read from its variables (#1236)
+	}
 	if st.Replicas <= 1 || st.OneCopyAtATime || len(st.Volumes) == 0 {
 		return nil
 	}

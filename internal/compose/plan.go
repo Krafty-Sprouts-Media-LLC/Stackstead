@@ -450,6 +450,11 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 	if len(sc.EnvFiles) > 0 {
 		p.note(Warn, "%s: reads an env file; set those variables in Stackstead instead.", n)
 	}
+	// A typed value whose variable it cannot do without (mem_limit: ${X})
+	// makes X required, as Compose refuses to start without it (#1236).
+	for _, e := range typed {
+		st.RequiredVars = append(st.RequiredVars, services.Interpolate(e, unset).Needs...)
+	}
 	slices.Sort(st.RequiredVars)
 	st.RequiredVars = slices.Compact(st.RequiredVars)
 	for _, name := range st.RequiredVars {
@@ -877,9 +882,6 @@ func fromVars(p *ImportPlan, n string, sc types.ServiceConfig, st *services.Sett
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
-	for _, path := range paths {
-		st.RequiredVars = append(st.RequiredVars, services.Interpolate(typed[path], unset).Needs...)
-	}
 	applied := map[string]bool{}
 	set := func(key, path string) {
 		if e, ok := typed[path]; ok {

@@ -60,6 +60,9 @@ func mergeSettings(have, file services.Settings) services.Settings {
 			v.Field(i).Set(f.Field(i))
 		}
 	}
+	// Which settings follow a variable is the file's to say: one it now
+	// writes as a plain value, or no longer writes, follows none (#1236).
+	out.FromVars = file.FromVars
 	return out
 }
 
