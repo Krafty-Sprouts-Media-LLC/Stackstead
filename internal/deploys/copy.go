@@ -122,7 +122,8 @@ func copyEnvironment(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions
 		if v.Secret {
 			toSet = append(toSet, v.Name)
 			for old, id := range newSvc {
-				if databaseIDs[old] {
+				// Only the parts that read it need it (review of #1224).
+				if databaseIDs[old] || len(v.LimitedTo) > 0 && !slices.Contains(v.LimitedTo, old) {
 					continue
 				}
 				if v.ServiceID == nil || *v.ServiceID == old {

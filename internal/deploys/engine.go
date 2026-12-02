@@ -1123,11 +1123,30 @@ func requiredVars(p Plan) []Problem {
 			ToDo:    "Change the variables to a value that can be read, then deploy again.",
 		})
 	}
-	var empty []string
+	app := p.Service.Kind == services.KindApp
+	var empty, appHold, appWarn []string
 	for _, n := range p.Resolved.Unfilled {
-		if !slices.Contains(missing, n) {
+		switch {
+		case slices.Contains(missing, n):
+		case app && slices.Contains(p.Resolved.NoAppAddress, n) && slices.Contains(p.Resolved.SoftUnfilled, n):
+			// A shared ${PUBLIC_URL:?...} that lacks nothing else: the part
+			// may not read it, so it warns, as any shared value needing the
+			// address (#1242).
+			appWarn = append(appWarn, n)
+		case app && slices.Contains(p.Resolved.NoAppAddress, n):
+			// Empty because the app's address is: say so (review of #1221).
+			appHold = append(appHold, n)
+		default:
 			empty = append(empty, n)
 		}
+	}
+	if len(p.Resolved.LimitedAway) > 0 {
+		out = append(out, Problem{
+			What:    p.Service.Name + " would get no value for " + strings.Join(p.Resolved.LimitedAway, ", "),
+			Matters: "These shared variables refer to values limited to other parts, so they are empty for " + p.Service.Name + ". If " + p.Service.Name + " reads them, it gets nothing.",
+			ToDo:    "If " + p.Service.Name + " reads them, add it to the parts those values are for; if not, limit these to the parts that do.",
+			Warning: true,
+		})
 	}
 	if len(empty) > 0 {
 		out = append(out, Problem{
@@ -1138,27 +1157,40 @@ func requiredVars(p Plan) []Problem {
 	}
 	// An app part whose variable refers to an address that is empty here is
 	// held when the variable is the part's own. A shared one, which the part
-	// may not read, only warns (#1196, as #1188), unless it is PUBLIC_URL:
-	// a part with no address and no app to take one from would send its
-	// links nowhere, so that holds too (#1216).
-	if p.Service.Kind == services.KindApp {
-		var own, app, shared []string
+	// may not read, only warns (#1196, as #1188). For PUBLIC_URL the words
+	// name it: the part has no address and no app to take one from (#1216,
+	// review of #1221).
+	if app {
+		var own, shared []string
 		for _, n := range p.Resolved.NoAddress {
+			isOwn := p.Resolved.Sources[n] == variables.FromService
 			switch {
-			case slices.Contains(missing, n), slices.Contains(empty, n):
+			case slices.Contains(missing, n), slices.Contains(empty, n), slices.Contains(appHold, n), slices.Contains(appWarn, n):
+			case slices.Contains(p.Resolved.NoAppAddress, n) && isOwn:
+				appHold = append(appHold, n)
 			case slices.Contains(p.Resolved.NoAppAddress, n):
-				app = append(app, n)
-			case p.Resolved.Sources[n] == variables.FromService:
+				appWarn = append(appWarn, n)
+			case isOwn:
 				own = append(own, n)
 			default:
 				shared = append(shared, n)
 			}
 		}
-		if len(app) > 0 {
+		slices.Sort(appHold)
+		empty := "PUBLIC_URL is empty for " + p.Service.Name + ": it has no address of its own, and no part of its deploy group has one to give it."
+		if len(appHold) > 0 {
 			out = append(out, Problem{
-				What:    p.Service.Name + " has no app address (PUBLIC_URL) for " + strings.Join(app, ", "),
-				Matters: "They refer to PUBLIC_URL, which is empty for " + p.Service.Name + ": it has no address of its own, and no part of its deploy group has one to give it.",
+				What:    p.Service.Name + " has no app address (PUBLIC_URL) for " + strings.Join(appHold, ", "),
+				Matters: "They refer to PUBLIC_URL. " + empty,
 				ToDo:    "Put " + p.Service.Name + " in the deploy group of its app's web part, or set these variables in " + p.Service.Name + "'s variables, then deploy again.",
+			})
+		}
+		if len(appWarn) > 0 {
+			out = append(out, Problem{
+				What:    p.Service.Name + " has no app address (PUBLIC_URL) for " + strings.Join(appWarn, ", "),
+				Matters: "These shared variables refer to PUBLIC_URL. " + empty + " If " + p.Service.Name + " reads them, it gets no address.",
+				ToDo:    "If " + p.Service.Name + " reads them, put it in the deploy group of its app's web part; if not, limit them to the parts that do.",
+				Warning: true,
 			})
 		}
 		for _, x := range []struct {

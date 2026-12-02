@@ -20,6 +20,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
 // serviceName: names become network names (other services reach a service by
@@ -489,7 +490,25 @@ func RegisterActions(reg *actions.Registry) {
 			if _, err := tx.Exec(ctx, `update services set group_id = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID, in.GroupID); err != nil {
 				return actions.Result{}, err
 			}
-			return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{Summary: summary, TargetKind: "service", TargetID: s.ID.String()}}, nil
+			// A part that joins an app's group is one of the app's parts: it
+			// reads the values limited to them, as Add an app saves them (#1242).
+			reads := []string{}
+			if in.GroupID != nil {
+				var peers []uuid.UUID
+				if err := tx.QueryRow(ctx, `select coalesce(array_agg(id), '{}') from services where workspace_id = $1 and group_id = $2 and id <> $3`,
+					c.WorkspaceID, *in.GroupID, s.ID).Scan(&peers); err != nil {
+					return actions.Result{}, err
+				}
+				names, err := variables.JoinParts(ctx, tx, c.WorkspaceID, s.EnvironmentID, s.ID, peers)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if len(names) > 0 {
+					reads = names
+					summary += "; it now reads the group's shared values " + strings.Join(names, ", ")
+				}
+			}
+			return actions.Result{Output: map[string]any{"ok": true, "reads": reads}, Activity: activity.Entry{Summary: summary, TargetKind: "service", TargetID: s.ID.String()}}, nil
 		},
 	})
 }

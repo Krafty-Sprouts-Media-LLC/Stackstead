@@ -8,12 +8,15 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
@@ -395,6 +398,45 @@ func TestPastedSecretIsKeptAsPasted(t *testing.T) {
 	}
 }
 
+// #1221 review: what Add an app saves for the whole environment is read only
+// by the parts it made. A cron added beside them later (New service) does
+// not read BETTER_AUTH_URL, so it is never held for an address it does not use.
+func TestAddAnAppValuesAreForItsOwnParts(t *testing.T) {
+	w := newCWorld(t, repoOf(t, map[string]string{
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+		".env.example": "BETTER_AUTH_URL=\n",
+	}))
+	ctx := context.Background()
+	out, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := out["environmentId"].(uuid.UUID)
+	var part uuid.UUID
+	if err := w.pool.QueryRow(ctx, `select id from services where environment_id = $1 and kind = 'app'`, env).Scan(&part); err != nil {
+		t.Fatal(err)
+	}
+	cron := uuid.Must(uuid.NewV7())
+	if _, err := w.pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'app', 'cron', 'busybox', '1', '{}')`,
+		cron, w.ws, env); err != nil {
+		t.Fatal(err)
+	}
+	r, err := variables.Resolve(ctx, w.pool, w.box, w.ws, part, map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://shop.example"}}, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Env["BETTER_AUTH_URL"]; got != "https://shop.example" {
+		t.Errorf("the app's BETTER_AUTH_URL = %q, want its address", got)
+	}
+	c, err := variables.Resolve(ctx, w.pool, w.box, w.ws, cron, nil, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.Env["BETTER_AUTH_URL"]; ok || len(c.NoAddress) > 0 {
+		t.Errorf("the cron reads BETTER_AUTH_URL (%q, no address for %v), want it left to the app's parts", c.Env["BETTER_AUTH_URL"], c.NoAddress)
+	}
+}
+
 // #1236: a setting the Compose file writes with a variable offers that
 // variable with the file's default, so it can be changed; a memory chosen
 // in the proposal is what runs, not the variable.
@@ -421,5 +463,76 @@ func TestTypedVariableIsOfferedWithItsDefault(t *testing.T) {
 	}
 	if ps.Settings.FromVars[services.FromShm] != "${CHROME_WORKER_SHM:-1gb}" {
 		t.Errorf("shared memory lost its variable: %v", ps.Settings.FromVars)
+	}
+}
+
+// #1242: a part that joins the deploy group Add an app made is one of the
+// app's parts: it reads the app's values from then on, and the answer names
+// them. A part outside the group still does not.
+func TestPartJoiningTheAppGroupReadsItsValues(t *testing.T) {
+	w := newCWorld(t, repoOf(t, map[string]string{
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+		".env.example": "BETTER_AUTH_URL=\nAPP_NAME=shop\n",
+	}))
+	services.RegisterActions(w.reg)
+	variables.RegisterActions(w.reg, w.box)
+	ctx := context.Background()
+	out, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := out["environmentId"].(uuid.UUID)
+	var group uuid.UUID
+	if err := w.pool.QueryRow(ctx, `select group_id from services where environment_id = $1 and kind = 'app'`, env).Scan(&group); err != nil {
+		t.Fatal(err)
+	}
+	run := func(name string, in map[string]any) any {
+		t.Helper()
+		raw, _ := json.Marshal(in)
+		out, err := w.reg.Execute(ctx, name, actions.Call{Actor: actions.Actor{Kind: actions.ActorPerson, Label: "Kingsley", Role: tenancy.RoleOwner, UserID: uuid.New()},
+			WorkspaceID: w.ws, Input: raw})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return out
+	}
+	part := func(name string) uuid.UUID {
+		return run("service.create", map[string]any{"environmentId": env, "name": name, "image": "ghcr.io/acme/" + name, "tag": "1"}).(map[string]any)["id"].(uuid.UUID)
+	}
+	worker, cron, mailer := part("worker"), part("cron"), part("mailer")
+	var web uuid.UUID
+	if err := w.pool.QueryRow(ctx, `select id from services where environment_id = $1 and group_id = $2`, env, group).Scan(&web); err != nil {
+		t.Fatal(err)
+	}
+	joined := run("service.set_group", map[string]any{"serviceId": worker, "groupId": group}).(map[string]any)
+	if reads, _ := joined["reads"].([]string); !slices.Contains(reads, "APP_NAME") {
+		t.Errorf("joining says it reads %v, want APP_NAME named", joined["reads"])
+	}
+	r, err := variables.Resolve(ctx, w.pool, w.box, w.ws, worker, map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://shop.example"}}, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Env["APP_NAME"] != "shop" || r.Env["BETTER_AUTH_URL"] != "https://shop.example" {
+		t.Errorf("the worker in the app's group reads APP_NAME=%q BETTER_AUTH_URL=%q, want the app's values", r.Env["APP_NAME"], r.Env["BETTER_AUTH_URL"])
+	}
+	// A value the person limited to only some of the group's parts stays so.
+	run("variable.set", map[string]any{"environmentId": env, "name": "STRIPE_KEY", "value": "sk", "limitedTo": []uuid.UUID{web}})
+	run("service.set_group", map[string]any{"serviceId": mailer, "groupId": group})
+	m, err := variables.Resolve(ctx, w.pool, w.box, w.ws, mailer, nil, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Env["APP_NAME"] != "shop" {
+		t.Errorf("the mailer joining later reads APP_NAME=%q, want shop", m.Env["APP_NAME"])
+	}
+	if _, ok := m.Env["STRIPE_KEY"]; ok {
+		t.Errorf("the mailer reads STRIPE_KEY, limited by hand to web only")
+	}
+	c, err := variables.Resolve(ctx, w.pool, w.box, w.ws, cron, nil, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.Env["APP_NAME"]; ok {
+		t.Errorf("the cron outside the group reads APP_NAME")
 	}
 }

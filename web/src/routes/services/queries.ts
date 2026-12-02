@@ -105,8 +105,8 @@ export type VarEntry = {
 	scope?: 'all' | 'parts' | 'part' | 'none'
 	/** Copied from the repository's example file (Add an app). */
 	fromExample?: boolean
-	/** Why a secret is a poor one: one of the app's own names (not hidden in logs), or short (#1158). */
-	weak?: 'name' | 'short'
+	/** Why a secret is a poor one: one of the app's own names (not hidden in logs), under 4 characters (never hidden in logs, #1173), or short (#1158). */
+	weak?: 'name' | 'unmasked' | 'short'
 	version: number
 	/** What the next deploy changes. */
 	pending?: 'added' | 'changed' | 'deleted'

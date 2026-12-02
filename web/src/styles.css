@@ -23,6 +23,8 @@
 	--bg: #ffffff;
 	--surface: #ffffff;
 	--side: #f6f7f9;
+	/* V7's terminal panel's shadow (redesign/v7 .t7-panel), the same in both themes. */
+	--shadow-term: 0 1px 2px rgb(18 21 28 / 0.08);
 	/* V7's dimmed page under a question box (redesign/v7 .veil); the same in both themes. */
 	--veil: rgb(10 12 16 / 0.28);
 	/* V7's rail above the work below 1100px: its choices' column (redesign/v7 .l7-rail). */
@@ -73,6 +75,12 @@
 	--knob: #ffffff;
 	--term-mute: #69728a;
 	--term-part: #9db4ff;
+	/* The terminal's copy switch and its quiet lines (redesign/v7 .t7-who .seg, .t7-box .t): dark in both themes. */
+	--term-seg: rgb(255 255 255 / 0.06);
+	--term-seg-ink: #aab2c3;
+	--term-seg-on: rgb(255 255 255 / 0.14);
+	--term-seg-on-ink: #ffffff;
+	--term-quiet: #8b93a1;
 	--scrim: rgb(10 12 16 / 0.28);
 	--chart-4: #b4479a;
 	--shadow-pop: 0 1px 2px rgb(18 21 28 / 0.05), 0 10px 30px -8px rgb(18 21 28 / 0.18);
@@ -114,6 +122,8 @@
 	--bg: #0d0f14;
 	--surface: #0d0f14;
 	--side: #0a0c10;
+	/* V7's terminal panel's shadow (redesign/v7 .t7-panel), the same in both themes. */
+	--shadow-term: 0 1px 2px rgb(18 21 28 / 0.08);
 	/* V7's dimmed page under a question box (redesign/v7 .veil); the same in both themes. */
 	--veil: rgb(10 12 16 / 0.28);
 	/* V7's rail above the work below 1100px: its choices' column (redesign/v7 .l7-rail). */
@@ -162,6 +172,12 @@
 	--knob: #ffffff;
 	--term-mute: #69728a;
 	--term-part: #9db4ff;
+	/* The terminal's copy switch and its quiet lines (redesign/v7 .t7-who .seg, .t7-box .t): dark in both themes. */
+	--term-seg: rgb(255 255 255 / 0.06);
+	--term-seg-ink: #aab2c3;
+	--term-seg-on: rgb(255 255 255 / 0.14);
+	--term-seg-on-ink: #ffffff;
+	--term-quiet: #8b93a1;
 	--scrim: rgb(0 0 0 / 0.5);
 	--chart-4: #e07bc8;
 	--shadow-pop: 0 1px 2px rgb(0 0 0 / 0.4), 0 14px 34px -8px rgb(0 0 0 / 0.65);
@@ -229,6 +245,11 @@
 	--color-knob: var(--knob);
 	--color-term-mute: var(--term-mute);
 	--color-term-part: var(--term-part);
+	--color-term-seg: var(--term-seg);
+	--color-term-seg-ink: var(--term-seg-ink);
+	--color-term-seg-on: var(--term-seg-on);
+	--color-term-seg-on-ink: var(--term-seg-on-ink);
+	--color-term-quiet: var(--term-quiet);
 	--color-scrim: var(--scrim);
 	--color-sunken: var(--sunken);
 	--color-line: var(--line);
@@ -316,7 +337,6 @@
 	--radius-panel: 16px;
 	--radius-warn: 10px;
 	--radius-try: 8px;
-	--shadow-term: 0 1px 2px rgb(18 21 28 / 0.08);
 	--leading-bar: 1.4;
 	/* V7's day bars (redesign/v7 .ad7-bars i). */
 	--radius-tick: 1px;
@@ -663,6 +683,10 @@
 @utility h-term {
 	height: calc(100vh - 300px);
 }
+/* Its shadow alone, the --shadow-term token as drawn (a theme shadow would add Tailwind's empty ring layers). */
+@utility shadow-term {
+	box-shadow: var(--shadow-term);
+}
 @utility min-h-term {
 	min-height: 520px;
 }
@@ -990,4 +1014,47 @@
 /* The main address's row (redesign/v7 .dm7-row.is-main): the brand tint at 45%. */
 @utility main-row-tint {
 	background: color-mix(in srgb, var(--brand-soft) 45%, transparent);
+}
+/* ---------------------------------------------------------------- V7 variables (redesign/v7 .v7-* of tabVars7b) */
+@theme {
+	/* The .env editor's lines and their numbers (13px, 1.7). */
+	--leading-env: 1.7;
+	/* The words under the bar: the drawing's .v7-say keeps the Overview verdict's weight, spacing and line. */
+	--leading-say-s: 1.25;
+	--tracking-say-s: -0.015em;
+	/* A row's notes and the add row's name box. */
+	--leading-row: 1.4;
+	--color-warn-line: color-mix(in srgb, var(--color-warn) 22%, transparent);
+}
+/* A variable's row and the add row: Name, Value, Goes to, the buttons. */
+@utility grid-cols-vars {
+	grid-template-columns: minmax(200px, 330px) minmax(0, 1fr) 150px 116px;
+}
+/* A variable with no value yet: its name, then the box to fill it. */
+@utility grid-cols-vars-need {
+	grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
+}
+/* A row's background under the pointer fades in (.14s, as drawn). */
+@utility transition-bg {
+	transition: background 0.14s;
+}
+/* A row's buttons come up under the pointer (.14s, as drawn). */
+@utility transition-fade {
+	transition: opacity 0.14s;
+}
+/* A row folded on a narrow screen: what it says, then its buttons. */
+@utility grid-cols-fold {
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+/* The .env editor: the line numbers, then the text. */
+@utility grid-cols-gutter {
+	grid-template-columns: 52px minmax(0, 1fr);
+}
+/* A secret typed into a box shows as dots, without the browser offering to keep it as a password. */
+@utility secret-dots {
+	-webkit-text-security: disc;
+}
+/* The .env editor while typing in it. */
+@utility shadow-env-focus {
+	box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--color-brand) 35%, transparent);
 }

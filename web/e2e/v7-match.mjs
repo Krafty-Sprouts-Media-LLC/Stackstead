@@ -125,13 +125,16 @@ async function unroll(page, selectors) {
  * (white space run together), its icons (each svg's shapes, tag and
  * attributes, in order) and where it falls in the page's order.
  */
-async function stylesOf(page, selector, props, index = 0, without = null) {
+async function stylesOf(page, selector, props, index = 0, without = null, hide = null) {
 	return page.evaluate(
-		([sel, ps, at, wo]) => {
+		([sel, ps, at, wo, hd]) => {
 			// The drawn matches: the drawing keeps hidden twins (a detail under its row and beside the list).
 			const drawn = [...document.querySelectorAll(sel)].filter((x) => x.getClientRects().length > 0)
 			const el = drawn[at]
 			if (!el) return null
+			// `hide`: these boxes inside it are left out of everything (words, icons, sizes).
+			const gone = hd ? [...el.querySelectorAll(hd)] : []
+			for (const h of gone) h.style.setProperty('display', 'none', 'important')
 			// `without`: the words of these boxes inside it are left out (compared on their own element).
 			const hidden = wo ? [...el.querySelectorAll(wo)] : []
 			for (const h of hidden) h.style.setProperty('display', 'none', 'important')
@@ -153,7 +156,7 @@ async function stylesOf(page, selector, props, index = 0, without = null) {
 						)
 						.join(''),
 				)
-			return {
+			const out = {
 				...Object.fromEntries(ps.map((p) => [p, cs.getPropertyValue(p)])),
 				'@text': text,
 				'@count': drawn.length,
@@ -164,8 +167,10 @@ async function stylesOf(page, selector, props, index = 0, without = null) {
 				// Its place in the page, to check the elements come in the drawn order.
 				'@order': [...document.querySelectorAll('*')].indexOf(el),
 			}
+			for (const h of gone) h.style.removeProperty('display')
+			return out
 		},
-		[selector, props, index, without],
+		[selector, props, index, without, hide],
 	)
 }
 
@@ -175,7 +180,10 @@ let failures = 0
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {})
 // Signs in once and shares the session: the dev sign-in refuses many quick sign-ins in a row.
 const first = await browser.newContext()
-const ws = await signIn(await first.newPage())
+const ws = await signIn(await first.newPage()).catch((err) => {
+	console.log(`✗ signing in to ${LIVE} failed: ${whatFailed(err)}`)
+	process.exit(1)
+})
 const session = await first.storageState()
 await first.close()
 /** Compares one state of a page: every element, its words, icons and order. */
@@ -192,8 +200,8 @@ async function compare(pg, state, width, draw, live) {
 		const lsel = el.live ?? `[data-v7="${el.name}"]`
 		// `without` (or `except`): the words of these boxes inside are left out; they are compared on their own.
 		el.without ??= el.except
-		const d0 = await stylesOf(draw, el.draw, props, 0, el.without?.draw)
-		const l0 = await stylesOf(live, lsel, props, 0, el.without?.live)
+		const d0 = await stylesOf(draw, el.draw, props, 0, el.without?.draw, el.hide?.draw)
+		const l0 = await stylesOf(live, lsel, props, 0, el.without?.live, el.hide?.live)
 		// `numbers` (with its reason): the box shows numbers from data; its digits are left out of
 		// its words, which are compared with everything else (icons, height, styles).
 		// Its drawn lines are data too, so each svg is compared by its shapes (their tags), and a
@@ -243,8 +251,8 @@ async function compare(pg, state, width, draw, live) {
 				console.log(`✗ ${tag} ${el.name}: ${d['@count']} in the drawing, ${l['@count']} on the live page`)
 			}
 			for (let i = 1; i < Math.min(d['@count'], l['@count']); i++) {
-				const di = await stylesOf(draw, el.draw, props, i, el.without?.draw)
-				const li = await stylesOf(live, lsel, props, i, el.without?.live)
+				const di = await stylesOf(draw, el.draw, props, i, el.without?.draw, el.hide?.draw)
+				const li = await stylesOf(live, lsel, props, i, el.without?.live, el.hide?.live)
 				diff(mask(normal(di)), mask(normal(li)), `${el.name} #${i + 1}`)
 			}
 		}
@@ -256,6 +264,15 @@ async function compare(pg, state, width, draw, live) {
 		failures++
 		console.log(`✗ ${tag} order: drawing ${byDraw.join(', ')}\n                live    ${byLive.join(', ')}`)
 	}
+}
+
+/** An error's first line and, for a Playwright wait, the selector it waited for. */
+function whatFailed(err) {
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: Playwright colours its call log.
+	const text = String(err?.message ?? err).replace(/\x1b\[[0-9;]*m/g, '')
+	const first = text.split('\n')[0]
+	const waited = text.match(/waiting for (.+)/)?.[1]
+	return waited && !first.includes(waited) ? `${first} (waiting for ${waited})` : first
 }
 
 for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))) {
@@ -271,29 +288,52 @@ for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))
 				locale: 'en-US',
 				timezoneId: pg.timezone ?? 'America/New_York',
 			})
-			const live = await ctx.newPage()
-			if (pg.now) await live.clock.setFixedTime(pg.now())
-			if (pg.routes) await pg.routes(live)
-			// A state may answer differently (Playwright tries the last route first).
-			if (state.routes) await state.routes(live)
-			await live.goto(`${LIVE}/${ws}${pg.live}`)
-			await live.waitForTimeout(3000)
-			if (pg.prepareLive) await pg.prepareLive(live)
-			if (state.prepareLive) await state.prepareLive(live)
-			const draw = await ctx.newPage()
-			await draw.goto(`${DRAW}/v7/index.html${pg.draw}`)
-			await draw.waitForTimeout(1500)
-			if (pg.prepareDraw) await pg.prepareDraw(draw)
-			if (state.prepareDraw) await state.prepareDraw(draw)
-			await live.waitForTimeout(400)
-			await draw.waitForTimeout(400)
-			await compare(pg, state, width, draw, live)
-			// Whole-page pictures: both pages scroll inside the frame, so the frame is let grow first.
-			const shot = `${pg.name}${state.name ? `-${state.name}` : ''}-${width}`
-			await unroll(draw, ['body', '.frame', '.main', '.scroll'])
-			await unroll(live, ['body', '#root', '#root > div', 'main', 'main > div'])
-			await draw.screenshot({ path: `${OUT}${shot}-drawing.png`, fullPage: true })
-			await live.screenshot({ path: `${OUT}${shot}-live.png`, fullPage: true })
+			const screen = `${pg.name}${state.name ? ` [${state.name}]` : ''} @${width}`
+			let step = 'start'
+			try {
+				const live = await ctx.newPage()
+				if (pg.now) await live.clock.setFixedTime(pg.now())
+				if (pg.routes) await pg.routes(live)
+				// A state may answer differently (Playwright tries the last route first).
+				if (state.routes) await state.routes(live)
+				step = 'open the live page'
+				await live.goto(`${LIVE}/${ws}${pg.live}`)
+				await live.waitForTimeout(3000)
+				step = 'prepareLive of the page'
+				if (pg.prepareLive) await pg.prepareLive(live)
+				step = 'prepareLive of the state'
+				if (state.prepareLive) await state.prepareLive(live)
+				const draw = await ctx.newPage()
+				step = 'open the drawing'
+				await draw.goto(`${DRAW}/v7/index.html${pg.draw}`)
+				await draw.waitForTimeout(1500)
+				step = 'prepareDraw of the page'
+				if (pg.prepareDraw) await pg.prepareDraw(draw)
+				step = 'prepareDraw of the state'
+				if (state.prepareDraw) await state.prepareDraw(draw)
+				await live.waitForTimeout(400)
+				await draw.waitForTimeout(400)
+				step = 'compare'
+				await compare(pg, state, width, draw, live)
+				// Whole-page pictures: both pages scroll inside the frame, so the frame is let grow first.
+				const shot = `${pg.name}${state.name ? `-${state.name}` : ''}-${width}`
+				step = 'the pictures'
+				await unroll(draw, ['body', '.frame', '.main', '.scroll'])
+				await unroll(live, ['body', '#root', '#root > div', 'main', 'main > div'])
+				await draw.screenshot({ path: `${OUT}${shot}-drawing.png`, fullPage: true })
+				await live.screenshot({ path: `${OUT}${shot}-live.png`, fullPage: true })
+			} catch (err) {
+				// A screen that cannot be prepared is one failure, named with its step and
+				// what it waited for; the other screens are still compared.
+				failures++
+				console.log(`✗ ${screen}: ${step} failed: ${whatFailed(err)}`)
+				for (const [i, p] of ctx.pages().entries())
+					await p
+						.screenshot({
+							path: `${OUT}${pg.name}${state.name ? `-${state.name}` : ''}-${width}-failed-${i ? 'drawing' : 'live'}.png`,
+						})
+						.catch(() => {})
+			}
 			// A route still waiting on an answer that never ends (a log stream passed on with
 			// route.fetch) would hold the close for ever: those are let go first.
 			await ctx.unrouteAll({ behavior: 'ignoreErrors' })

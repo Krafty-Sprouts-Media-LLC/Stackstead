@@ -1,4 +1,5 @@
-// An app's Variables, one list (redesign/v6/views/vars2.js, #900, #975). Each
+// An app's Variables, V7 version b (redesign/v7/views/vars7.js tabVars7b), with the
+// content of the one list (#900, #975). Each
 // variable is shown once and says where it applies: every part (said once, so
 // no label), or only the parts it names. A part picker shows what one part
 // really gets: the shared variables that reach it and its own, its own winning
@@ -9,19 +10,20 @@
 // Edit as .env shows the same values as text, and a whole .env can be pasted
 // into Add (#969). The databases' own settings live on the database's page.
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { EyeIcon, EyeOffIcon, LockIcon, PlusIcon, TriangleAlertIcon } from 'lucide-react'
-import { type FormEvent, type ReactNode, useRef, useState } from 'react'
+import { type FormEvent, Fragment, type ReactNode, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { DATA_ROLES, type MapPart } from '@/api/app-map'
 import { projectsQuery, type StagedChange, stagedQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
-import { Empty } from '@/components/empty'
+import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { EVERY_PART, PartPick, type PickPart } from '@/components/part-pick'
 import { Section } from '@/components/section'
-import { Button } from '@/components/ui/button'
+import { Seg } from '@/components/seg'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import {
 	envChanges,
 	formatEnv,
@@ -40,6 +42,14 @@ import {
 	wsPath,
 } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+
+/** Keeps password managers out of every box here (tabVars7b's data-lpignore, data-1p-ignore, data-bwignore, data-form-type). */
+const NO_FILL = {
+	'data-lpignore': 'true',
+	'data-1p-ignore': '',
+	'data-bwignore': '',
+	'data-form-type': 'other',
+} as const
 
 /** A part as this tab needs it: which role it plays decides if it runs code. */
 export type PartRef = Pick<MapPart, 'id' | 'name' | 'role' | 'kind'> &
@@ -169,47 +179,227 @@ const STAGED: Record<string, string> = {
 	deleted: 'Removed, not live yet',
 }
 
-/** The shared look of every list row: name, value, actions; one grid for all four groups. */
-function Line({
+/** The input of the drawing (.input): a white box with a hairline, the brand ring on focus. */
+const INPUT =
+	'h-9 w-full min-w-0 rounded-9 bg-bg px-2.75 text-ink shadow-edge transition-input outline-none placeholder:text-ink-3 focus:shadow-focus disabled:opacity-60'
+
+/** A part's name in the Goes to column, for a variable that is not every part's. */
+function One({ children }: { children: ReactNode }) {
+	return (
+		<span className="rounded-full bg-brand-soft px-2 py-px text-fine font-medium text-brand">{children}</span>
+	)
+}
+
+/** Where a variable goes: every part, or the parts by name (none when its parts were removed). */
+function Where({ v, names }: { v: VarEntry; names: string[] }) {
+	if (scopeOf(v) === 'all') return <span className="text-fine text-ink-3">Every part</span>
+	if (names.length === 0) return <span className="text-fine text-ink-3">No part</span>
+	return (
+		<>
+			{names.map((n) => (
+				<One key={n}>{n} only</One>
+			))}
+		</>
+	)
+}
+
+/** A warning under a row, across its columns. */
+function WarnLine({ children }: { children: ReactNode }) {
+	return (
+		<div
+			data-v7="v7-warn"
+			className="col-span-full mt-1.5 flex items-start gap-2 rounded-9 bg-warn-soft px-2.5 py-2 text-note"
+		>
+			<Glyph name="alert" size="sm" className="mt-px flex-none text-warn-ink" />
+			<span>{children}</span>
+		</div>
+	)
+}
+
+/** One row of the table: name with its notes, value, where it goes, its buttons; or its edit box. */
+function Row({
 	staged,
 	gone,
 	name,
+	notes,
+	later,
+	mark,
 	value,
+	where,
 	acts,
-	below,
+	edit,
+	warn,
 }: {
 	staged?: boolean
 	gone?: boolean
-	name: ReactNode
+	name: string
+	notes: ReactNode[]
+	/** When a part takes a change of this value (an address: at its next deploy), after the notes. */
+	later?: ReactNode
+	mark?: string
 	value: ReactNode
-	acts?: ReactNode
-	below?: ReactNode
+	where: ReactNode
+	acts: ReactNode
+	edit?: ReactNode
+	warn?: ReactNode
 }) {
-	// The note goes under the row, never beside it: inside the one-line row it
-	// took the width and left the value one letter wide (#1060).
 	return (
 		<li
-			className={`relative py-3 ${staged ? 'before:absolute before:inset-y-2.5 before:-left-3 before:w-0.75 before:rounded-sm before:bg-warn' : ''} ${gone ? 'text-ink-3 line-through' : ''}`}
+			data-v7="v7-row"
+			data-name={name}
+			className={cn(
+				'group/row relative grid min-h-12 grid-cols-vars items-center gap-x-4.5 gap-y-1 border-t border-line px-4.5 py-2.25 transition-bg first-of-type:border-t-0 hover:bg-side @max-fold:grid-cols-fold',
+				staged &&
+					'before:absolute before:top-2 before:bottom-2 before:left-0 before:w-0.75 before:rounded-r-xs before:bg-warn',
+			)}
 		>
-			<div data-row className="flex flex-wrap items-center gap-x-4 gap-y-1 md:flex-nowrap">
-				<div className="order-1 min-w-0 flex-1 basis-0 md:w-57.5 md:flex-none">{name}</div>
-				<div className="order-3 w-full min-w-0 font-mono text-ui break-all md:order-2 md:w-auto md:min-w-40 md:flex-1">
-					{value}
-				</div>
-				<div className="order-2 flex shrink-0 items-center justify-end gap-1 md:order-3">{acts}</div>
+			<div data-v7="v7-n" className="min-w-0">
+				<p
+					data-v7="v7-nm"
+					className={cn(
+						'block font-mono text-more font-medium wrap-anywhere',
+						gone && 'text-ink-3 line-through',
+					)}
+				>
+					{name}
+				</p>
+				{(notes.some(Boolean) || later) && (
+					<span data-v7="v7-note" className="mt-0.5 block text-fine leading-row text-ink-3">
+						{notes.filter(Boolean).map((n, i) => (
+							// biome-ignore lint/suspicious/noArrayIndexKey: notes are a fixed short list per row.
+							<Fragment key={i}>
+								{i > 0 && ' · '}
+								{n}
+							</Fragment>
+						))}
+						{later && (
+							<span data-v7="v7-note-later">
+								{notes.some(Boolean) && ' · '}
+								{later}
+							</span>
+						)}
+					</span>
+				)}
+				{mark && <span className="mt-0.5 block text-fine leading-row text-warn-ink">{mark}</span>}
 			</div>
-			{below && <div className="mt-1.5">{below}</div>}
+			{edit ? (
+				<div className="col-span-3 col-start-2 @max-fold:col-span-full">{edit}</div>
+			) : (
+				<>
+					<div
+						data-row
+						data-v7="v7-v"
+						className={cn(
+							'min-w-0 truncate font-mono text-more text-ink @max-fold:col-span-full @max-fold:row-start-2',
+							gone && 'text-ink-3 line-through',
+						)}
+					>
+						{value}
+					</div>
+					<div data-v7="v7-w" className="flex flex-wrap gap-1 @max-fold:col-start-1 @max-fold:row-start-3">
+						{where}
+					</div>
+					<div
+						data-v7="v7-a"
+						className={cn(
+							'flex items-center justify-end gap-0.5 opacity-55 transition-fade group-hover/row:opacity-100 focus-within:opacity-100 @max-fold:col-start-2 @max-fold:row-start-1 @max-fold:opacity-100',
+							staged && 'opacity-100',
+						)}
+					>
+						{acts}
+					</div>
+				</>
+			)}
+			{warn && <WarnLine>{warn}</WarnLine>}
 		</li>
 	)
 }
 
-/** A warning under a row: Stackstead's words for what the person set. */
-function Warn({ children }: { children: ReactNode }) {
+/** A group of rows under its name and count, with a short note beside them. */
+function Group({
+	title,
+	n,
+	note,
+	first,
+	children,
+}: {
+	title: string
+	n: number
+	note?: string
+	first?: boolean
+	children: ReactNode
+}) {
+	if (n === 0) return null
 	return (
-		<p className="flex items-start gap-2 rounded-lg bg-warn-soft px-2.5 py-2 text-note text-ink">
-			<TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warn-ink" aria-hidden="true" />
-			<span>{children}</span>
-		</p>
+		<section aria-label={title} data-v7="v7-groupbox">
+			<div
+				data-v7="v7-group"
+				className={cn('flex items-baseline gap-2 px-4.5 pt-4 pb-2', !first && 'border-t border-line')}
+			>
+				<b className="text-ui font-semibold">{title}</b>
+				<span className="text-note text-ink-3 tabular-nums">{n}</span>
+				{note && <span className="ml-2 min-w-0 truncate text-note text-ink-3">{note}</span>}
+			</div>
+			<ul>{children}</ul>
+		</section>
+	)
+}
+
+/** A variable with no value yet, in the strip above the table: a box to fill it. */
+function Need({
+	v,
+	canChange,
+	onSave,
+}: {
+	v: VarEntry
+	canChange: boolean
+	onSave: (value: string) => Promise<void>
+}) {
+	const [value, setValue] = useState('')
+	const [busy, setBusy] = useState(false)
+	const field = useRef<HTMLInputElement>(null)
+	const submit = async (e: FormEvent) => {
+		e.preventDefault()
+		if (!value.trim()) {
+			field.current?.focus()
+			return
+		}
+		setBusy(true)
+		try {
+			await onSave(value.trim())
+			setValue('')
+		} finally {
+			setBusy(false)
+		}
+	}
+	return (
+		<li
+			data-v7="v7-need"
+			className="grid grid-cols-vars-need items-center gap-x-3.5 gap-y-2 border-t border-warn-line py-2.5 pl-8 @max-fold:grid-cols-1 @max-fold:pl-0"
+		>
+			<div className="min-w-0">
+				<p className="block font-mono text-more font-medium wrap-anywhere">{v.name}</p>
+			</div>
+			{canChange && (
+				<form onSubmit={submit} className="relative flex min-w-0 items-center gap-2">
+					<input
+						{...NO_FILL}
+						ref={field}
+						aria-label={`Value for ${v.name}`}
+						type="text"
+						autoComplete="off"
+						spellCheck={false}
+						placeholder={v.secret ? 'Paste the secret' : 'Paste the value'}
+						className={cn(INPUT, 'h-8.5 flex-1 font-mono text-more', v.secret && 'secret-dots')}
+						value={value}
+						onChange={(e) => setValue(e.target.value)}
+					/>
+					<Button type="submit" variant="outline" size="sm" className="flex-none" disabled={busy}>
+						Set
+					</Button>
+				</form>
+			)}
+		</li>
 	)
 }
 
@@ -231,8 +421,13 @@ const refNames = (value: string) => [
  */
 export function keptAsText(name: string, value: string, r?: Saved, secret?: boolean): string {
 	const refs = refNames(value)
-	if (refs.length === 0 || !r) return ''
-	if (r.expand) return `${name} is filled in at deploy from ${refs.join(', ')}.`
+	// $${ is a $ kept as text: filled in, it becomes ${ (review of #1221).
+	const escaped = value.includes('$${')
+	if (!r || (refs.length === 0 && !(escaped && r.expand))) return ''
+	if (r.expand) {
+		if (refs.length === 0) return `${name} is filled in at deploy: $\${ becomes $\{.`
+		return `${name} is filled in at deploy from ${refs.join(', ')}${escaped ? ', and $${ becomes ${' : ''}.`
+	}
 	switch (r.kept ?? (secret ? 'secret' : 'unknown')) {
 		case 'secret':
 			return `${name} is a secret, so it is kept as typed, not filled in.`
@@ -276,32 +471,20 @@ export function namesFirst<T extends { name: string; value: string }>(lines: T[]
 	return out
 }
 
-/** The name of a row, with its notes under it. */
-function Name({ name, notes }: { name: string; notes: ReactNode[] }) {
-	return (
-		<>
-			<p className="font-mono text-ui font-medium break-all">{name}</p>
-			{notes.filter(Boolean).map((n, i) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: notes are a fixed short list per row.
-				<p key={i} className="text-note text-ink-3">
-					{n}
-				</p>
-			))}
-		</>
-	)
-}
-
 /** The inline edit of one variable: a real form, so Enter saves. */
 function EditLine({
 	v,
 	others,
 	onSave,
 	onCancel,
+	onRemove,
 }: {
 	v: VarEntry
 	others: string[]
 	onSave: (value: string) => Promise<void>
 	onCancel: () => void
+	/** Removing is offered here, in the edit box, not on every row (V7 draws no Remove beside a value). */
+	onRemove?: () => void
 }) {
 	const [value, setValue] = useState(v.secret ? '' : (v.value ?? ''))
 	const [busy, setBusy] = useState(false)
@@ -320,29 +503,33 @@ function EditLine({
 		}
 	}
 	return (
-		<form onSubmit={submit} className="grid gap-1.5">
-			<div className="flex items-center gap-2">
-				<input
-					ref={field}
-					// biome-ignore lint/a11y/noAutofocus: the person just asked to change this value.
-					autoFocus
-					aria-label={`New value for ${v.name}`}
-					className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 font-mono text-ui text-ink"
-					placeholder={v.secret ? 'Paste the new value' : ''}
-					value={value}
-					onChange={(e) => setValue(e.target.value)}
-				/>
-				<Button type="submit" size="sm" disabled={busy}>
-					Save
+		<form onSubmit={submit} data-v7="v7-edit" className="flex flex-wrap items-center gap-2">
+			<input
+				{...NO_FILL}
+				ref={field}
+				// biome-ignore lint/a11y/noAutofocus: the person just asked to change this value.
+				autoFocus
+				aria-label={`New value for ${v.name}`}
+				className={cn(INPUT, 'h-8.5 flex-1 basis-65 font-mono text-more')}
+				placeholder={v.secret ? 'Paste the new value' : ''}
+				value={value}
+				onChange={(e) => setValue(e.target.value)}
+			/>
+			<Button type="submit" size="sm" disabled={busy}>
+				Save
+			</Button>
+			<Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+				Cancel
+			</Button>
+			{onRemove && (
+				<Button type="button" variant="ghost" size="sm" className="text-err" onClick={onRemove}>
+					Remove
 				</Button>
-				<Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-					Cancel
-				</Button>
-			</div>
+			)}
 			{others.length > 1 && (
-				<p className="text-note font-sans text-ink-3">
+				<span className="w-full text-fine text-ink-3">
 					Changes it for {others.join(' and ')}, at the next deploy.
-				</p>
+				</span>
 			)}
 		</form>
 	)
@@ -363,7 +550,16 @@ function MailSection({ parts }: { parts: PartRef[] }) {
 }
 
 /** The whole app's variables in one list, as the part picker shows them. */
-export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[] }) {
+export function AppVariables({
+	app = 'The app',
+	envId,
+	parts,
+}: {
+	/** The app's name, as the page says it ("before Telema can deploy"). */
+	app?: string
+	envId: string
+	parts: PartRef[]
+}) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
 	const canChange = atLeast(w.role, 'developer')
@@ -382,7 +578,8 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 	const [editing, setEditing] = useState<string | null>(null)
 	const [removing, setRemoving] = useState<VarEntry | null>(null)
 	const [asText, setAsText] = useState(false)
-	const [draft, setDraft] = useState('')
+	const [edited, setEdited] = useState<{ view: string; text: string } | null>(null)
+	const [query, setQuery] = useState('')
 	const [name, setName] = useState('')
 	const [value, setValue] = useState('')
 	const [applyTo, setApplyTo] = useState(EVERY_PART)
@@ -398,11 +595,10 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 	// A database's own settings are on its page, not in this list.
 	const all = (q.data ?? []).filter((v) => !(v.serviceId && dataIds.has(v.serviceId)))
 	const rows = view === EVERY_PART ? all : partView(all, view)
-	const byName = (a: VarEntry, b: VarEntry) => a.name.localeCompare(b.name)
 	const groups = {
-		needs: rows.filter((v) => groupOf(v) === 'needs').sort(byName),
-		yours: rows.filter((v) => groupOf(v) === 'yours').sort(byName),
-		example: rows.filter((v) => groupOf(v) === 'example').sort(byName),
+		needs: rows.filter((v) => groupOf(v) === 'needs'),
+		yours: rows.filter((v) => groupOf(v) === 'yours'),
+		example: rows.filter((v) => groupOf(v) === 'example'),
 	}
 
 	// What Stackstead sets, once per name, with the parts that get it (read only).
@@ -417,7 +613,13 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 			else auto.set(v.name, { v, parts: [part.name] })
 		}
 	})
-	const autoRows = [...auto.entries()].sort(([a], [b]) => a.localeCompare(b))
+	// In the drawn order: databases, caches, the address, the port, then Stackstead's own.
+	const RANK = ['DATABASE_URL', 'REDIS_URL', 'PUBLIC_URL', 'PORT', 'STACKSTEAD_']
+	const rank = (n: string) => {
+		const i = RANK.findIndex((r) => n === r || n.startsWith(r.endsWith('_') ? r : `${r}_`))
+		return i < 0 ? RANK.length : i
+	}
+	const autoRows = [...auto.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
 	const total = rows.length + autoRows.length
 
 	const change = (v: VarEntry): StagedChange | undefined =>
@@ -559,13 +761,18 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 		rows.filter(
 			(v) => !v.secret && v.set && v.pending !== 'deleted' && (view !== EVERY_PART || scopeOf(v) === 'all'),
 		)
+	/** The .env view's text: as typed, or else the list's values for the part picked. */
+	const draft =
+		edited?.view === view
+			? edited.text
+			: formatEnv(
+					textRows().map((v) => ({ name: v.name, value: v.value ?? '' })),
+					// The footer names the secrets, so the file holds none of them.
+					[],
+				)
+	const setDraft = (text: string) => setEdited({ view, text })
 	const openText = () => {
-		setDraft(
-			formatEnv(
-				textRows().map((v) => ({ name: v.name, value: v.value ?? '' })),
-				rows.filter((v) => v.secret && v.set).map((v) => v.name),
-			),
-		)
+		setEdited(null)
 		setAsText(true)
 		setError('')
 		setNotes([])
@@ -626,12 +833,30 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 		setAsText(false)
 	}
 
+	/** The words of a weak secret (#1158, #1173), under its row. */
+	const weakText = (v: VarEntry) =>
+		v.weak === 'name' ? (
+			<>
+				<b>{v.name}</b> is the app’s own name, so it is not hidden in the logs (it would blank that word
+				everywhere). Use a generated secret instead.
+			</>
+		) : v.weak === 'unmasked' ? (
+			<>
+				<b>{v.name}</b> is under 4 characters, so it is never hidden in the logs, and easy to guess. Use a
+				longer, generated one.
+			</>
+		) : (
+			<>
+				<b>{v.name}</b> is a short secret and easy to guess. Use a longer, generated one.
+			</>
+		)
+
 	const row = (v: VarEntry) => {
-		const applies = view === EVERY_PART ? appliesText(v, names) : null
 		const isSecret = v.secret
 		const c = change(v)
-		const text = !v.set ? 'Empty' : isSecret ? (shown[v.id] ?? '••••••••••••') : (v.value ?? '')
 		const reach = reachNames(v, codeParts)
+		const isShown = !isSecret || shown[v.id] != null
+		const text = !v.set ? null : isSecret ? (shown[v.id] ?? '••••••••••••') : (v.value ?? '')
 		// A part's own value over a shared one says so; the shared one says who has its own.
 		const own = scopeOf(v) === 'part' && all.some((o) => o !== v && o.name === v.name && scopeOf(o) === 'all')
 		const overriding =
@@ -644,304 +869,374 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 			`${STAGED[v.pending]}${v.pending === 'changed' && c?.before != null && !v.secret ? ` (was ${c.before})` : ''}`
 		const warn =
 			v.secret && v.weak && v.pending !== 'deleted' ? (
-				<Warn>
-					{v.weak === 'name' ? (
-						<>
-							<b>{v.name}</b> is the app’s own name, so it is not hidden in the logs (it would blank that word
-							everywhere). Use a generated secret instead.
-						</>
-					) : (
-						<>
-							<b>{v.name}</b> is a short secret and easy to guess. Use a longer, generated one.
-						</>
-					)}
-				</Warn>
+				weakText(v)
 			) : !v.secret && v.value && pointsAtLocalhost(v.value) && v.pending !== 'deleted' ? (
-				<Warn>
+				<>
 					<b>{v.name}</b> points at <span className="font-mono">localhost</span>. Inside a part, that is only
 					the part itself, not this server or your computer. If it means a database, link the database
 					instead.
-				</Warn>
+				</>
 			) : groupOf(v) === 'yours' && v.pending !== 'deleted' ? (
-				(() => {
-					const msg = replaces(
-						v.name,
-						scopeOf(v) === 'part' ? (names.get(v.serviceId ?? '') ?? 'this part') : 'every part',
-					)
-					return msg ? <Warn>{msg}</Warn> : null
-				})()
+				replaces(v.name, scopeOf(v) === 'part' ? (names.get(v.serviceId ?? '') ?? 'this part') : 'every part')
 			) : null
 		const isEditing = editing === v.id
 		return (
-			<Line
+			<Row
 				key={v.id}
 				staged={!!v.pending}
 				gone={v.pending === 'deleted'}
-				name={
-					<Name
-						name={v.name}
-						notes={[
-							applies && (
-								<span className="inline-block rounded-full bg-brand-soft px-2 text-brand">{applies}</span>
-							),
-							own && 'Its own, over the shared value',
-							overridingNames.length > 0 && `${overridingNames.join(', ')} has its own`,
-							mark && (
-								<span className="text-warn-ink">
-									{mark}
-									{v.pending === 'changed' && scopeOf(v) === 'all' && reach.length > 1
-										? `. Changes it for ${reach.join(' and ')}`
-										: ''}
-								</span>
-							),
-						]}
-					/>
-				}
-				value={
+				name={v.name}
+				notes={[
+					own && 'Its own, over the shared value',
+					overridingNames.length > 0 && `${overridingNames.join(', ')} has its own`,
+				]}
+				mark={mark || undefined}
+				value={text == null ? <span className="font-sans text-ink-3">Empty</span> : text}
+				where={<Where v={v} names={reach} />}
+				edit={
 					isEditing ? (
 						<EditLine
 							v={v}
 							others={reach}
 							onSave={(val) => saveEdit(v, val)}
 							onCancel={() => setEditing(null)}
+							onRemove={
+								v.set
+									? () => {
+											setEditing(null)
+											setRemoving(v)
+										}
+									: undefined
+							}
 						/>
-					) : (
-						<span className={!v.set ? 'font-sans text-ink-3' : ''}>{text}</span>
-					)
+					) : undefined
 				}
 				acts={
-					isEditing ? null : (
-						<>
-							{isSecret && v.set && admin && (
-								<Button
-									variant="ghost"
-									size="sm"
-									onClick={() =>
-										shown[v.id]
-											? setShown((x) => {
-													const n = { ...x }
-													delete n[v.id]
-													return n
-												})
-											: reveal(v)
-									}
-									aria-label={`${shown[v.id] ? 'Hide' : 'Show'} ${v.name}`}
-								>
-									{shown[v.id] ? <EyeOffIcon className="size-4" /> : <EyeIcon className="size-4" />}
+					<>
+						{isSecret && v.set && admin && (
+							<button
+								type="button"
+								className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+								data-tip={isShown ? 'Hide' : 'Show the value. It is recorded in Activity.'}
+								aria-label={`${isShown ? 'Hide' : 'Show'} ${v.name}`}
+								onClick={() =>
+									isShown
+										? setShown((x) => {
+												const n = { ...x }
+												delete n[v.id]
+												return n
+											})
+										: reveal(v)
+								}
+							>
+								<Glyph name={isShown ? 'eyeoff' : 'eye'} />
+							</button>
+						)}
+						{v.set && isShown && (
+							<button
+								type="button"
+								className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+								data-tip="Copy the value"
+								aria-label={`Copy ${v.name}`}
+								onClick={() => copy(text ?? '', v.name)}
+							>
+								<Glyph name="copy" size="sm" />
+							</button>
+						)}
+						{canChange &&
+							(v.pending === 'added' ? (
+								// Never live: nothing to go back to, so it is removed (#1060).
+								<Button variant="ghost" size="sm" aria-label={`Remove ${v.name}`} onClick={() => undo(v)}>
+									Remove
 								</Button>
-							)}
-							{canChange &&
-								(v.pending === 'added' ? (
-									// Never live: nothing to go back to, so it is removed (#1060).
-									<Button variant="ghost" size="sm" aria-label={`Remove ${v.name}`} onClick={() => undo(v)}>
-										Remove
+							) : v.pending ? (
+								<Button variant="ghost" size="sm" aria-label={`Undo ${v.name}`} onClick={() => undo(v)}>
+									Undo
+								</Button>
+							) : (
+								<>
+									<Button
+										variant="ghost"
+										size="sm"
+										aria-label={`${v.set ? 'Change' : 'Set'} ${v.name}`}
+										onClick={() => setEditing(v.id)}
+									>
+										{v.set ? 'Change' : 'Set'}
 									</Button>
-								) : v.pending ? (
-									<Button variant="ghost" size="sm" aria-label={`Undo ${v.name}`} onClick={() => undo(v)}>
-										Undo
-									</Button>
-								) : (
-									<>
-										<Button
-											variant="ghost"
-											size="sm"
-											aria-label={`${v.set ? 'Change' : 'Set'} ${v.name}`}
-											onClick={() => setEditing(v.id)}
-										>
-											{v.set ? 'Change' : 'Set'}
-										</Button>
-										{v.set && (
-											<Button
-												variant="ghost"
-												size="sm"
-												aria-label={`Remove ${v.name}`}
-												onClick={() => setRemoving(v)}
-											>
-												Remove
-											</Button>
-										)}
-									</>
-								))}
-						</>
-					)
+								</>
+							))}
+					</>
 				}
-				below={warn}
+				warn={warn}
 			/>
 		)
 	}
 
-	const group = (title: string, list: VarEntry[], hint?: string, note?: ReactNode) =>
-		list.length > 0 && (
-			<Section title={title} count={list.length} hint={hint} note={note}>
-				<ul className="divide-y divide-line">{list.map(row)}</ul>
-			</Section>
-		)
+	const copy = async (t: string, n: string) => {
+		try {
+			await navigator.clipboard.writeText(t)
+			toast(`${n} copied.`)
+		} catch {
+			toast('The value was not copied. Select it and copy it instead.')
+		}
+	}
 
-	const viewName = names.get(view) ?? 'this part'
-	const dbLinks = dataParts.map((d, i) => {
-		const href = partHref(projects.data, w.id, d.id)
-		return (
-			<span key={d.id}>
-				{i > 0 && (i === dataParts.length - 1 ? ' and ' : ', ')}
-				{href ? (
-					<Go href={href} className="underline underline-offset-2 hover:text-ink">
-						{d.name}
-					</Go>
-				) : (
-					d.name
-				)}
-			</span>
-		)
-	})
 	const newName = name.trim()
 	const newWarn =
 		!looksLikeEnv(name) && newName
 			? replaces(newName, applyTo === EVERY_PART ? 'every part' : (names.get(applyTo) ?? 'this part'))
 			: null
+	const viewName = view === EVERY_PART ? 'Every part' : (names.get(view) ?? 'this part')
+	const find = query.trim().toLowerCase()
+	const found = (v: { name: string; value?: string; secret?: boolean }) =>
+		!find ||
+		v.name.toLowerCase().includes(find) ||
+		(!v.secret && (v.value ?? '').toLowerCase().includes(find))
+	const needsShown = groups.needs.filter(found)
+	const yoursShown = groups.yours.filter(found)
+	const autoShown = autoRows.filter(([n, { v }]) => found({ name: n, value: v.value, secret: v.secret }))
+	const exampleShown = groups.example.filter(found)
+	const anyShown = yoursShown.length + autoShown.length + exampleShown.length > 0
+
+	// The .env view: what is in the file, and what is left out of it and why.
+	const secretsOut = rows.filter((v) => v.secret && v.set && (view !== EVERY_PART || scopeOf(v) === 'all'))
+	const emptyOut = groups.needs
+	const envLines = draft.split('\n').filter((l) => l.trim() && !l.trim().startsWith('#')).length
+	const mono = (xs: string[]) =>
+		xs.map((x, i) => (
+			<span key={x}>
+				{i > 0 && ', '}
+				<span className="font-mono text-fine text-ink-2">{x}</span>
+			</span>
+		))
+	const download = () => {
+		const a = document.createElement('a')
+		a.href = URL.createObjectURL(new Blob([draft], { type: 'text/plain' }))
+		a.download = `${view === EVERY_PART ? 'app' : viewName.toLowerCase()}.env`
+		a.click()
+		URL.revokeObjectURL(a.href)
+	}
 
 	return (
-		<div className="grid gap-6.5">
-			<div>
-				<div className="flex flex-wrap items-center justify-between gap-3">
-					<PartPick
-						label="Part"
-						parts={pickParts}
-						value={view}
-						onChange={(v) => {
-							setView(v)
-							setAsText(false)
-						}}
-					/>
-					{canChange && (
-						<Button variant="ghost" size="sm" onClick={() => (asText ? setAsText(false) : openText())}>
-							{asText ? 'Back to the list' : 'Edit as .env'}
-						</Button>
-					)}
-				</div>
-				<p className="mt-3 max-w-155 text-ink-3">
-					{view === EVERY_PART ? (
-						`${total} ${total === 1 ? 'variable' : 'variables'} for the app's ${codeParts.length === 1 ? 'one part' : `${codeParts.length} parts`} that run code. Each one goes to every part unless its line says otherwise.`
-					) : (
-						<>
-							What <b className="text-ink">{viewName}</b> gets: the shared variables and its own. Its own wins
-							over a shared one with the same name.
-						</>
-					)}{' '}
-					Secrets are sealed and never shown to the assistant. A change waits for the next deploy.
-				</p>
+		<div data-v7="v7v" className="@container mt-6 min-h-0">
+			<div data-v7="v7-bar" className="flex flex-wrap items-center gap-2.5">
+				<PartPick
+					label="Part"
+					parts={pickParts}
+					value={view}
+					onChange={(v) => {
+						setView(v)
+						setEdited(null)
+					}}
+				/>
+				<Seg
+					label="Show as"
+					small
+					value={asText ? 'env' : 'list'}
+					onChange={(m) => (m === 'env' ? openText() : setAsText(false))}
+					options={[
+						[
+							'list',
+							<>
+								<Glyph name="list" size="sm" />
+								List
+							</>,
+						],
+						[
+							'env',
+							<>
+								<Glyph name="logs" size="sm" />
+								.env file
+							</>,
+						],
+					]}
+				/>
+				{!asText && (
+					<label data-v7="v7-find" className="relative w-70">
+						<Glyph
+							name="search"
+							size="sm"
+							className="pointer-events-none absolute top-1/2 left-2.75 -translate-y-1/2 text-ink-3"
+						/>
+						<input
+							{...NO_FILL}
+							value={query}
+							onChange={(e) => setQuery(e.target.value)}
+							placeholder="Find a variable"
+							aria-label="Find a variable"
+							className={cn(INPUT, 'pl-8.5')}
+						/>
+					</label>
+				)}
 			</div>
+			<p
+				data-v7="v7-say"
+				className="mt-3 max-w-190 text-more leading-say-s font-semibold tracking-say-s text-ink-3"
+			>
+				{view === EVERY_PART ? (
+					`${total} ${total === 1 ? 'variable' : 'variables'} for ${app}’s ${codeParts.length} ${codeParts.length === 1 ? 'part' : 'parts'} that run code. Secrets are sealed and never shown to the assistant. A change waits for the next deploy.`
+				) : (
+					<>
+						What <b className="font-semibold text-ink">{viewName}</b> gets: the shared variables and its own.
+						Its own wins over a shared one with the same name.
+					</>
+				)}
+			</p>
 
 			{asText ? (
-				<Section
-					title={`${view === EVERY_PART ? 'Every part' : viewName}, as a .env`}
-					hint={`Secrets and what Stackstead sets are left out. Saving stages every changed line; nothing changes until the next deploy.${view === EVERY_PART ? '' : ' A changed shared value is saved as this part’s own.'} A line taken out is not removed: use Remove in the list.`}
-				>
-					<textarea
-						aria-label=".env"
-						className="min-h-65 w-full rounded-lg border border-line bg-surface p-3 font-mono text-ui leading-relaxed text-ink"
-						value={draft}
-						onChange={(e) => setDraft(e.target.value)}
-					/>
-					<FormError>{error}</FormError>
-					<div className="mt-2.5 flex gap-2">
-						<Button onClick={saveText} disabled={busy}>
-							{busy ? 'Saving…' : 'Save the changes'}
-						</Button>
-						<Button variant="ghost" onClick={() => setAsText(false)}>
-							Cancel
-						</Button>
-					</div>
-				</Section>
-			) : (
 				<>
-					{total === 0 && <Empty title="No variables yet." />}
-					{group(
-						'Needs a value',
-						groups.needs,
-						'Deploy waits for these. Leave one empty only if the app runs without it.',
-						<span className="text-warn-ink">Deploy waits until these have a value.</span>,
-					)}
-					{group('Yours', groups.yours)}
-					{autoRows.length > 0 && (
-						<Section
-							title="Set by Stackstead"
-							count={autoRows.length}
-							hint="Made from its parts and its address. They follow by themselves: move the database and DATABASE_URL follows. Read only."
+					<section
+						data-v7="v7-env"
+						aria-label=".env file"
+						className="mt-4.5 overflow-hidden rounded-14 shadow-line"
+					>
+						<header
+							data-v7="v7-env-h"
+							className="flex flex-wrap items-center gap-3 border-b border-line bg-side py-2.5 pr-3 pl-4.5"
 						>
-							<ul className="divide-y divide-line">
-								{autoRows.map(([n, { v, parts: on }]) => {
-									const src = sourceOf(n, parts)
-									const href = src?.partId ? partHref(projects.data, w.id, src.partId) : undefined
-									const partial = view === EVERY_PART && on.length < codeParts.length
-									return (
-										<Line
-											key={n}
-											name={
-												<Name
-													name={n}
-													notes={[
-														partial && (
-															<span className="inline-block rounded-full bg-brand-soft px-2 text-brand">
-																{on.join(', ')} only
-															</span>
-														),
-														src &&
-															(href && src.partName ? (
-																<>
-																	From{' '}
-																	<Go href={href} className="underline underline-offset-2 hover:text-ink">
-																		{src.partName}
-																	</Go>
-																</>
-															) : (
-																src.text
-															)),
-														addressAtNextDeploy(n, on, parts),
-													]}
-												/>
-											}
-											value={v.secret ? '••••••••••••' : (v.value ?? '')}
-											acts={
-												<span
-													className="inline-grid size-8 place-items-center text-ink-3"
-													title={`Set by Stackstead${src ? `. ${src.text}` : ''}. It follows by itself.`}
-												>
-													<LockIcon className="size-4" aria-label="Kept by Stackstead" />
-												</span>
-											}
-										/>
-									)
-								})}
+							<span className="inline-flex items-center gap-2">
+								<Glyph name="logs" size="sm" />
+								<b className="font-semibold">{viewName}</b>
+								<span className="font-mono text-ink-3">.env</span>
+							</span>
+							<span className="text-note text-ink-3">{envLines} lines</span>
+							<span className="flex-1" />
+							<Button variant="ghost" size="sm" onClick={() => copy(draft, 'The file')}>
+								<Glyph name="copy" size="sm" />
+								Copy
+							</Button>
+							<Button variant="ghost" size="sm" onClick={download}>
+								<Glyph name="download" size="sm" />
+								Download
+							</Button>
+						</header>
+						<div data-v7="v7-ed" className="grid grid-cols-gutter bg-bg focus-within:shadow-env-focus">
+							<div
+								aria-hidden="true"
+								className="grid content-start border-r border-line bg-side py-3.5 text-right font-mono text-more leading-env text-ink-3 select-none"
+							>
+								{draft.split('\n').map((_, i) => (
+									// biome-ignore lint/suspicious/noArrayIndexKey: a line's number is its place.
+									<span key={i} className="pr-3">
+										{i + 1}
+									</span>
+								))}
+							</div>
+							<textarea
+								{...NO_FILL}
+								aria-label="The .env file"
+								spellCheck={false}
+								rows={Math.max(12, draft.split('\n').length + 1)}
+								readOnly={!canChange}
+								className="block w-full resize-none overflow-x-auto overflow-y-hidden bg-transparent px-4.5 py-3.5 font-mono text-more leading-env whitespace-pre text-ink outline-0"
+								value={draft}
+								onChange={(e) => setDraft(e.target.value)}
+							/>
+						</div>
+						<footer
+							data-v7="v7-env-f"
+							className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 border-t border-line bg-side px-4.5 py-3.5"
+						>
+							<div className="max-w-205 text-more text-ink-2">
+								<p>
+									<b className="font-semibold">Not in the file</b>, so a paste cannot overwrite them by
+									mistake:
+								</p>
+								<ul className="mt-1.5 grid list-disc gap-0.75 pl-4.5 text-ink-3">
+									{secretsOut.length > 0 && (
+										<li>
+											{secretsOut.length} secrets: {mono(secretsOut.map((v) => v.name))}. Change them in the
+											list.
+										</li>
+									)}
+									{emptyOut.length > 0 && (
+										<li>
+											{emptyOut.length} with no value yet: {mono(emptyOut.map((v) => v.name))}. Add a line for
+											each to set it.
+										</li>
+									)}
+									{autoRows.length > 0 && (
+										<li>
+											{autoRows.length} set by Stackstead: {mono(autoRows.map(([n]) => n))}. They follow by
+											themselves.
+										</li>
+									)}
+								</ul>
+							</div>
+							{canChange && (
+								<div className="flex gap-2">
+									<Button variant="ghost" onClick={() => setAsText(false)}>
+										Cancel
+									</Button>
+									<Button onClick={saveText} disabled={busy}>
+										{busy ? 'Saving…' : 'Save changes'}
+									</Button>
+								</div>
+							)}
+						</footer>
+					</section>
+					<FormError>{error}</FormError>
+					<p data-v7="v7-env-note" className="mt-2.5 text-note text-ink-3">
+						Saving stages each changed, added or removed line; nothing changes until the next deploy.
+						{view === EVERY_PART ? '' : ' A changed shared value is saved as this part’s own.'}
+					</p>
+				</>
+			) : (
+				<div data-v7="v7v-main" className="mt-4.5 grid min-w-0 gap-4.5">
+					{needsShown.length > 0 && (
+						<section
+							data-v7="v7-needs"
+							aria-label="Needs a value"
+							className="rounded-14 bg-warn-soft px-5 pt-4 pb-2"
+						>
+							<div className="flex items-start gap-3 pb-2.5">
+								<Glyph name="alert" className="mt-0.5 flex-none text-warn-ink" />
+								<div>
+									<p className="font-semibold">
+										{needsShown.length === 1 ? 'One variable needs' : `${needsShown.length} variables need`} a
+										value before {app} can deploy
+									</p>
+									<p className="mt-0.5 text-more text-ink-2">
+										Leave one empty only if {app} runs without it.
+									</p>
+								</div>
+							</div>
+							<ul>
+								{needsShown.map((v) => (
+									<Need key={v.id} v={v} canChange={canChange} onSave={(val) => saveEdit(v, val)} />
+								))}
 							</ul>
-						</Section>
+						</section>
 					)}
-					{group(
-						'Kept from .env.example',
-						groups.example,
-						"The value the app's example file gave. Change one if it is wrong here.",
-					)}
-
-					<MailSection parts={mailParts} />
-					{dataParts.length > 0 && (
-						<p className="max-w-160 text-note text-ink-3">
-							{dbLinks} {dataParts.length === 1 ? 'keeps its' : 'keep their'} own settings (user, password,
-							memory) on {dataParts.length === 1 ? 'its' : 'their'} own page
-							{dataParts.length === 1 ? '' : 's'}. Here is only what the app gets from{' '}
-							{dataParts.length === 1 ? 'it' : 'them'}.
-						</p>
-					)}
-
-					{canChange && (
-						<Section
-							title="Add one"
-							hint="Paste a whole .env into the name box to add every line at once. Lines starting with # are skipped."
+					<div data-v7="v7-table" className="overflow-hidden rounded-14 shadow-line">
+						<div
+							data-v7="v7-head"
+							aria-hidden="true"
+							className="grid h-9.5 grid-cols-vars items-center gap-x-4.5 gap-y-1 border-b border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-fold:hidden"
 						>
-							<form onSubmit={add} className="flex flex-col gap-2 md:flex-row md:items-start">
+							<span>Name</span>
+							<span>Value</span>
+							<span>Goes to</span>
+							<span />
+						</div>
+						{canChange && (
+							<form
+								data-v7="v7-addrow"
+								aria-label="Add a variable"
+								onSubmit={add}
+								className="grid grid-cols-vars align-start gap-x-4.5 gap-y-2.5 border-b border-line bg-brand-soft px-4.5 py-3 @max-fold:grid-cols-fold"
+							>
 								<textarea
+									{...NO_FILL}
 									aria-label="Name"
 									rows={1}
-									className="min-h-9 resize-y rounded-lg border border-line bg-surface px-3 py-1.5 font-mono text-ui text-ink md:w-57.5"
-									placeholder="NAME, or paste a .env"
+									spellCheck={false}
+									autoComplete="off"
+									className={cn(
+										INPUT,
+										'h-8.5 min-h-8.5 resize-y pt-1.75 font-mono text-more leading-row @max-fold:col-span-full',
+									)}
+									placeholder="NEW_NAME, or paste a .env"
 									value={name}
 									onChange={(e) => setName(e.target.value)}
 									onKeyDown={(e) => {
@@ -953,16 +1248,19 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 									}}
 								/>
 								<input
+									{...NO_FILL}
 									aria-label="Value"
-									className="h-9 min-w-0 rounded-lg border border-line bg-surface px-3 font-mono text-ui text-ink md:flex-1"
-									placeholder="value"
+									autoComplete="off"
+									spellCheck={false}
+									className={cn(INPUT, 'h-8.5 font-mono text-more @max-fold:col-span-full')}
+									placeholder="Its value"
 									value={value}
 									disabled={looksLikeEnv(name)}
 									onChange={(e) => setValue(e.target.value)}
 								/>
 								<select
-									aria-label="Applies to"
-									className="h-9 rounded-lg border border-line bg-surface px-2 text-ui text-ink md:w-37.5"
+									aria-label="Goes to"
+									className={cn(INPUT, 'h-8.5')}
 									value={applyTo}
 									onChange={(e) => setApplyTo(e.target.value)}
 								>
@@ -973,31 +1271,105 @@ export function AppVariables({ envId, parts }: { envId: string; parts: PartRef[]
 										</option>
 									))}
 								</select>
-								<Button type="submit" disabled={busy}>
-									{busy ? (
-										'Adding…'
-									) : (
-										<>
-											<PlusIcon className="size-4" />
-											Add
-										</>
-									)}
+								<Button type="submit" size="sm" className="h-8.5 justify-self-end" disabled={busy}>
+									<Glyph name="plus" size="sm" />
+									{busy ? 'Adding…' : 'Add'}
 								</Button>
+								{(newWarn || notes.length > 0 || error) && (
+									<div className="col-span-full grid gap-1.5">
+										{newWarn && <WarnLine>{newWarn}</WarnLine>}
+										{notes.map((n) => (
+											<p key={n} className="text-note text-ink-3">
+												{n}
+											</p>
+										))}
+										<FormError>{error}</FormError>
+									</div>
+								)}
 							</form>
-							{newWarn && (
-								<div className="mt-2">
-									<Warn>{newWarn}</Warn>
-								</div>
-							)}
-							{notes.map((n) => (
-								<p key={n} className="mt-2 text-note text-ink-3">
-									{n}
-								</p>
-							))}
-							<FormError>{error}</FormError>
-						</Section>
-					)}
-				</>
+						)}
+						<Group title="Yours" n={yoursShown.length} first>
+							{yoursShown.map(row)}
+						</Group>
+						<Group
+							title="Set by Stackstead"
+							n={autoShown.length}
+							first={yoursShown.length === 0}
+							note="Made from its parts and its address. They follow by themselves: move the database and DATABASE_URL follows. Read-only."
+						>
+							{autoShown.map(([n, { v, parts: on }]) => {
+								const src = sourceOf(n, parts)
+								const href = src?.partId ? partHref(projects.data, w.id, src.partId) : undefined
+								const next = addressAtNextDeploy(n, on, parts)
+								return (
+									<Row
+										key={n}
+										name={n}
+										notes={[
+											src &&
+												(href && src.partName ? (
+													<>
+														From{' '}
+														<Go href={href} className="text-brand hover:underline">
+															{src.partName}
+														</Go>
+													</>
+												) : (
+													src.text
+												)),
+										]}
+										later={next}
+										value={v.secret ? '••••••••••••' : (v.value ?? '')}
+										where={
+											view === EVERY_PART && on.length < codeParts.length ? (
+												on.map((p) => <One key={p}>{p} only</One>)
+											) : (
+												<span className="text-fine text-ink-3">Every part</span>
+											)
+										}
+										acts={
+											<>
+												{!v.secret && v.value && (
+													<button
+														type="button"
+														className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+														data-tip="Copy the value"
+														aria-label={`Copy ${n}`}
+														onClick={() => copy(v.value ?? '', n)}
+													>
+														<Glyph name="copy" size="sm" />
+													</button>
+												)}
+												<span
+													className="inline-grid size-7.5 place-items-center text-ink-3"
+													data-tip={`Set by Stackstead${src ? ` from ${src.follows}` : ''}. It follows by itself.`}
+												>
+													<Glyph name="lock" size="sm" label="Kept by Stackstead" />
+												</span>
+											</>
+										}
+									/>
+								)
+							})}
+						</Group>
+						<Group
+							title="Kept from .env.example"
+							n={exampleShown.length}
+							first={yoursShown.length + autoShown.length === 0}
+							note="The value the app’s example file gave. Change one if it is wrong for this server."
+						>
+							{exampleShown.map(row)}
+						</Group>
+						{!anyShown && (
+							<p data-v7="v7-empty" className="p-4.5 text-center text-ink-3">
+								{find ? 'No variable called that.' : 'No variables yet.'}
+							</p>
+						)}
+					</div>
+					<div data-v7="v7-mail" className="grid">
+						<MailSection parts={mailParts} />
+					</div>
+				</div>
 			)}
 
 			<Confirm
