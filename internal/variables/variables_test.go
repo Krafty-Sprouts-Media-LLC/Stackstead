@@ -843,3 +843,18 @@ func TestSet_AutomaticNamesButNotMail(t *testing.T) {
 		t.Errorf("MAIL_FROM_ADDRESS answers expand %v, want kept as typed", got)
 	}
 }
+
+// Review of #1224: a shared value for every part that refers to a value
+// limited to some parts (as Add an app saves them) is filled in: the name is
+// set for the parts that read it.
+func TestSet_SharedValueReadsALimitedOne(t *testing.T) {
+	f := setup(t)
+	f.must(t, as(tenancy.RoleDeveloper), "variable.set", map[string]any{"environmentId": f.env, "name": "BETTER_AUTH_URL", "value": "https://shop.example", "limitedTo": []uuid.UUID{f.web}})
+	out := f.must(t, as(tenancy.RoleDeveloper), "variable.set", map[string]any{"environmentId": f.env, "name": "CALLBACK", "value": "${BETTER_AUTH_URL}/cb"})
+	if out["expand"] != true {
+		t.Fatalf("CALLBACK answers expand %v, want filled in", out["expand"])
+	}
+	if got := f.resolve(t, f.web, variables.Next, nil).Env["CALLBACK"]; got != "https://shop.example/cb" {
+		t.Errorf("web CALLBACK = %q", got)
+	}
+}

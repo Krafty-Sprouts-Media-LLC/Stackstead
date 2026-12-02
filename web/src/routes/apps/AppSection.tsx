@@ -51,7 +51,7 @@ type Tab = Exclude<ProjectSection, 'services'>
 
 /** One app at one of its sections; env is the environment name from the address. */
 /** The tabs rebuilt to V7, which use the page's full width (the rest keep v6's until theirs). */
-const V7_TABS = new Set<string>(['deployments', 'logs', 'metrics', 'variables', 'files'])
+const V7_TABS = new Set<string>(['deployments', 'logs', 'metrics', 'variables', 'terminal', 'files'])
 
 export function ProjectPage({
 	id,
@@ -243,7 +243,11 @@ function AppSectionView({
 						<AppLogs project={p} env={current} part={part} href={here} />
 					</div>
 				)}
-				{section === 'terminal' && <TerminalTab p={p} env={current} part={part} href={here} />}
+				{section === 'terminal' && (
+					<div className="grid">
+						<TerminalTab p={p} env={current} part={part} href={here} />
+					</div>
+				)}
 				{section === 'files' && (
 					<div className="grid">
 						<AppFiles p={p} env={current} />

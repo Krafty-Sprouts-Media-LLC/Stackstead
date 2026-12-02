@@ -421,8 +421,13 @@ const refNames = (value: string) => [
  */
 export function keptAsText(name: string, value: string, r?: Saved, secret?: boolean): string {
 	const refs = refNames(value)
-	if (refs.length === 0 || !r) return ''
-	if (r.expand) return `${name} is filled in at deploy from ${refs.join(', ')}.`
+	// $${ is a $ kept as text: filled in, it becomes ${ (review of #1221).
+	const escaped = value.includes('$${')
+	if (!r || (refs.length === 0 && !(escaped && r.expand))) return ''
+	if (r.expand) {
+		if (refs.length === 0) return `${name} is filled in at deploy: $\${ becomes $\{.`
+		return `${name} is filled in at deploy from ${refs.join(', ')}${escaped ? ', and $${ becomes ${' : ''}.`
+	}
 	switch (r.kept ?? (secret ? 'secret' : 'unknown')) {
 		case 'secret':
 			return `${name} is a secret, so it is kept as typed, not filled in.`

@@ -553,6 +553,10 @@ func readable(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, serviceID *
 			out[name] = out[name] || slices.Contains(m.LimitedTo, *serviceID)
 		case len(limitedTo) > 0:
 			out[name] = out[name] || !slices.ContainsFunc(limitedTo, func(id uuid.UUID) bool { return !slices.Contains(m.LimitedTo, id) })
+		default:
+			// A shared value for every part reads it on the parts it is
+			// limited to, as an app's values from Add an app (review of #1224).
+			out[name] = true
 		}
 	}
 	return out, rows.Err()

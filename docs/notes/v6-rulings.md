@@ -31,6 +31,7 @@ and `redesign/README.md`.
 - 2026-12-01: Deployments follows `deploys7.js` word for word: the drawn step names, the drawn row icons, The last lines for any deploy that has them, the Deploy button always "Deploy" (off with the drawn tooltip while one runs), part dots with the dashboard's tooltip, not the browser's title.
 - 2026-12-01: An app's password covers every address that shows it (#1181). An address without a password of its own asks for the app's, unless "No password on this address" (off by default, admins, in Activity) makes it public on purpose; the switch shows on the Addresses tab only when the app has a password. Redirecting addresses keep the password for older helpers (#1174).
 - 2026-12-01: An address that asks for a password (its own or the app's) always sends HTTP to HTTPS first, whatever its Force HTTPS; Force HTTPS cannot be turned off for it, and the API refuses with the reason (#1185). The addresses list's `forceHttps` says what the address does. When an app's last password goes, "No password on this address" is turned off on its addresses.
+- 2026-12-02: When a terminal session ends, what was on screen stays, with the control server's sentence under it, so it can still be copied; the drawing's cleared box is not followed (#1227).
 
 ## Page order for matching the drawing
 
@@ -70,6 +71,8 @@ write path holds) loads data shaped like `redesign/v6/data.js`, so the live
 dashboard has apps, servers and alerts to compare.
 - 2026-12-01: An app's Logs follows V7 (logs7.js): one rail of filters with counts beside a panel of lines that fills the screen; long lines still wrap by default (#1050). (docs/notes/v6-match/52-v7-logs.md)
 - 2026-12-01: An app's Metrics follows V7: range and comparison, three visitor cards with deploy marks, a table of what each part uses. (docs/notes/v6-match/53-v7-metrics.md)
+- 2026-12-01: An app's Terminal follows V7: its parts in the rail with what opens in each, commands to try, Copy 1 / Copy 2, the terminal filling the height. (docs/notes/v6-match/54-v7-terminal.md)
+- 2026-12-01: A shared value that needs the app's address (PUBLIC_URL) only warns on a part that has none; a part's own value that needs it holds the deploy and names PUBLIC_URL. Add an app limits the values it saves to the parts it made, and apps it made before get the same limit by migration. (#1216 question 1, review of #1221)
 - 2026-12-01: An app's Files follows V7 on the Files API: its folders on the server and storage off it in the rail, one folder with find, New folder and Upload, a text file open beside the list; deleting and replacing ask first; no SFTP card (not in the backend). (docs/notes/v6-match/55-v7-files.md)
 - 2026-12-02: An app's Variables follows V7 version b: part picker, List or .env file, Find; needs strip; one table with the add row, Yours, Set by Stackstead and Kept from .env.example; secrets named under the .env file, not in it. (docs/notes/v6-match/56-v7-variables.md)
 - 2026-12-02: Files: viewers see the list only; opening and downloading need the developer role or higher (owner, review of #1228). An upload never replaces a file unless the person chose Replace; a save is refused when the file changed since it was opened (#1234).
