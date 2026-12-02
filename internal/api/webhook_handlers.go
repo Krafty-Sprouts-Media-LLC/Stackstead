@@ -1,0 +1,188 @@
+// Signed deploy webhooks (#111): a GitHub or GitLab webhook pointed at
+// /hooks/deploy/{target} proves itself with a deploy token's webhook secret
+// instead of carrying a token in its address, where proxies and the
+// provider's delivery log keep it.
+//
+// What the providers send (their docs, 2026-12-01):
+//   - GitHub: X-Hub-Signature-256 = "sha256=" + hex HMAC-SHA256 of the raw
+//     body, keyed with the webhook's secret; X-GitHub-Event names the event
+//     (ping when the webhook is made). JSON, or form-encoded with the JSON in
+//     a payload field (the signature still covers the raw body). No
+//     timestamp is signed. GitHub gives up on a delivery after 10 seconds.
+//   - GitLab: X-Gitlab-Token = the secret token, as plain text (no HMAC);
+//     X-Gitlab-Event "Tag Push Hook" or "Release Hook".
+//
+// So a delivery is answered at once (202 queued); the deploy goes on, and
+// its page shows how it went. A refusal is the same 401 whatever was wrong.
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
+)
+
+// maxHookBody bounds a delivery: GitHub's cap is 25 MB, but the events that
+// deploy (a tag, a release, a package) are a few kilobytes.
+const maxHookBody = 5 << 20
+
+// errHookRefused is every refusal of a signed delivery: no such target, no
+// webhook secret, a missing, malformed or wrong signature. One answer, so a
+// sender learns nothing about which.
+var errHookRefused = &Error{Status: 401, Code: "unauthenticated", Message: "This webhook delivery was refused. Check the webhook's secret: make one beside the deploy token in Settings, API tokens."}
+
+// signedWebhook checks a GitHub or GitLab delivery and deploys the tag its
+// event names, if any.
+func (s *server) signedWebhook(w http.ResponseWriter, r *http.Request, target uuid.UUID) {
+	ctx := r.Context()
+	if s.Box == nil {
+		WriteError(w, errHookRefused, s.Logf)
+		return
+	}
+	// GitLab's token is checked before the body is read, so an unknown
+	// sender cannot make the server read 5 MB; GitHub signs the body, so it
+	// has to be read first.
+	github := r.Header.Get("X-Hub-Signature-256") != "" || r.Header.Get("X-GitHub-Event") != ""
+	var t tokens.Token
+	var err error
+	if !github {
+		if t, err = tokens.ByWebhookSecret(ctx, s.Pool, s.Box, target, tokens.GitLab, r.Header.Get("X-Gitlab-Token"), nil); err != nil {
+			s.hookRefused(w, err)
+			return
+		}
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxHookBody+1))
+	if err != nil {
+		WriteError(w, errHookRefused, s.Logf)
+		return
+	}
+	if len(body) > maxHookBody {
+		WriteError(w, &Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", Message: "This webhook delivery is larger than 5 MB, so it was not read. Send only tag, release or package events."}, s.Logf)
+		return
+	}
+	if github {
+		if t, err = tokens.ByWebhookSecret(ctx, s.Pool, s.Box, target, tokens.GitHub, r.Header.Get("X-Hub-Signature-256"), body); err != nil {
+			s.hookRefused(w, err)
+			return
+		}
+	}
+	tag, ping, why := hookTag(r.Header, body)
+	switch {
+	case ping:
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "message": "Stackstead got the ping. A published release, a pushed tag or a published package deploys its tag."})
+	case tag == "":
+		writeJSON(w, http.StatusAccepted, map[string]any{"status": "ignored", "message": why})
+	default:
+		s.deployFor(w, r, t, target, nil, tag, false)
+	}
+}
+
+// hookRefused answers a delivery that did not prove itself. A database
+// error is logged (an outage is not a wrong secret) but answered the same.
+func (s *server) hookRefused(w http.ResponseWriter, err error) {
+	if !errors.Is(err, tokens.ErrInvalid) && s.Logf != nil {
+		s.Logf("deploy webhook: checking the secret: %v", err)
+	}
+	WriteError(w, errHookRefused, s.Logf)
+}
+
+// hookTag reads the tag to deploy from a provider's event: a published
+// GitHub release, a pushed tag (GitHub or GitLab), a published GitHub
+// package version, or a GitLab release made. ping is GitHub's hello when
+// the webhook is made. Any other event deploys nothing, and why says so.
+func hookTag(h http.Header, body []byte) (tag string, ping bool, why string) {
+	if event := h.Get("X-GitHub-Event"); event != "" {
+		payload := body
+		if ct, _, _ := mime.ParseMediaType(h.Get("Content-Type")); ct == "application/x-www-form-urlencoded" {
+			v, err := url.ParseQuery(string(body))
+			if err != nil {
+				return "", false, "Nothing to deploy: the delivery could not be read."
+			}
+			payload = []byte(v.Get("payload"))
+		}
+		type pkg struct {
+			PackageVersion struct {
+				ContainerMetadata struct {
+					Tag struct {
+						Name string `json:"name"`
+					} `json:"tag"`
+				} `json:"container_metadata"`
+			} `json:"package_version"`
+		}
+		var ev struct {
+			Action  string `json:"action"`
+			Ref     string `json:"ref"`
+			Deleted bool   `json:"deleted"`
+			Release struct {
+				TagName    string `json:"tag_name"`
+				Prerelease bool   `json:"prerelease"`
+			} `json:"release"`
+			RegistryPackage *pkg `json:"registry_package"`
+			Package         *pkg `json:"package"`
+		}
+		if json.Unmarshal(payload, &ev) != nil {
+			return "", false, "Nothing to deploy: the delivery is not JSON."
+		}
+		switch event {
+		case "ping":
+			return "", true, ""
+		case "push":
+			if t, ok := strings.CutPrefix(ev.Ref, "refs/tags/"); ok && !ev.Deleted {
+				return t, false, ""
+			}
+			return "", false, "Nothing to deploy: a push deploys only when it pushes a tag."
+		case "release":
+			// GitHub says published for a pre-release too; like registry
+			// watching, a pre-release is not deployed.
+			if ev.Action == "published" && ev.Release.Prerelease {
+				return "", false, "Nothing to deploy: " + ev.Release.TagName + " is a pre-release."
+			}
+			if ev.Action == "published" && ev.Release.TagName != "" {
+				return ev.Release.TagName, false, ""
+			}
+			return "", false, "Nothing to deploy: a release deploys when it is published, not when it is " + ev.Action + "."
+		case "registry_package", "package":
+			p := ev.Package
+			if event == "registry_package" {
+				p = ev.RegistryPackage
+			}
+			if ev.Action == "published" && p != nil && p.PackageVersion.ContainerMetadata.Tag.Name != "" {
+				return p.PackageVersion.ContainerMetadata.Tag.Name, false, ""
+			}
+			return "", false, "Nothing to deploy: only a published container image with a tag deploys."
+		}
+		return "", false, "Nothing to deploy: GitHub sent a " + event + " event. Choose releases, pushes or packages for this webhook."
+	}
+	event := h.Get("X-Gitlab-Event")
+	var ev struct {
+		Action string `json:"action"`
+		Ref    string `json:"ref"`
+		After  string `json:"after"`
+		Tag    string `json:"tag"`
+	}
+	if json.Unmarshal(body, &ev) != nil {
+		return "", false, "Nothing to deploy: the delivery is not JSON."
+	}
+	switch event {
+	case "Tag Push Hook":
+		// A deleted tag comes with after all zeros.
+		if t, ok := strings.CutPrefix(ev.Ref, "refs/tags/"); ok && strings.Trim(ev.After, "0") != "" {
+			return t, false, ""
+		}
+		return "", false, "Nothing to deploy: the tag was deleted."
+	case "Release Hook":
+		if ev.Action == "create" && ev.Tag != "" {
+			return ev.Tag, false, ""
+		}
+		return "", false, "Nothing to deploy: a release deploys when it is made, not on " + ev.Action + "."
+	}
+	return "", false, "Nothing to deploy: GitLab sent " + event + ". Choose tag push or release events for this webhook."
+}

@@ -1247,14 +1247,14 @@ function CiDialog({
 			<CopyField
 				label={
 					s.groupId
-						? 'Only for a tool that can do nothing but call an address: the deploy group’s webhook'
-						: 'Only for a tool that can do nothing but call an address: the webhook'
+						? 'For a GitHub or GitLab webhook: the deploy group’s webhook address'
+						: 'For a GitHub or GitLab webhook: the webhook address'
 				}
-				value={`${origin}/hooks/deploy/${s.groupId ?? s.id}?t=<the token>`}
+				value={`${origin}/hooks/deploy/${s.groupId ?? s.id}`}
 			/>
 			<p className="text-note text-ink-3">
-				Less safe than the step above: the token is part of the address, so it can end up in logs along the
-				way. Use the step when you can.
+				The webhook signs its deliveries with a webhook secret, made beside the token in Settings, API tokens:
+				no token goes in the address. A published release, a pushed tag or a published image deploys its tag.
 			</p>
 			{token ? (
 				<CopyField label="The token: shown once" value={token} />

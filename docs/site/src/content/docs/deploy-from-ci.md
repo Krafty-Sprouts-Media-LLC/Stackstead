@@ -115,13 +115,30 @@ POST https://panel.example.com/hooks/deploy/<target>
 Authorization: Bearer ss_d_...
 ```
 
-Only for tools that cannot set headers, the token can go in the address instead, as a fallback:
+`<target>` is the id of the token's service or deploy group (a service's id is the last part of its page address in the dashboard). Send the same JSON body, `{"tag": "v2.3.1"}`, with `Content-Type: application/json`.
 
-```text
-POST https://panel.example.com/hooks/deploy/<target>?t=ss_d_...
-```
+### GitHub and GitLab webhooks
 
-`<target>` is the id of the token's service or deploy group (a service's id is the last part of its page address in the dashboard). Send the same JSON body, `{"tag": "v2.3.1"}`, with `Content-Type: application/json`. Only a deploy token works in the address, because it can redeploy its own target and nothing else; a personal token is refused there and must go in the `Authorization` header. A token in an address can end up in logs along the way, so prefer the header form when you can, and rotate the token if it may have leaked.
+A GitHub or GitLab webhook cannot set the `Authorization` header, so it proves itself with a **webhook secret** instead, and no token goes in its address:
+
+1. In **Settings, API tokens**, choose **Webhook secret** beside the deploy token for the service or deploy group. Copy the secret: it is shown once.
+2. Point the webhook at `https://panel.example.com/hooks/deploy/<target>`, with nothing after it.
+3. Make the webhook on the app's own repository, not on its organisation or group: an organisation webhook would deploy a tag pushed in any of its repositories. On GitHub, put the secret in the webhook's **Secret** box (either content type works) and choose **one** of the release, push or package events, so a tag deploys once. GitHub signs each delivery with it (`X-Hub-Signature-256`). On GitLab, put it in **Secret token** and choose tag push or release events; GitLab sends it with each delivery (`X-Gitlab-Token`).
+
+What deploys:
+
+| Event | Deploys |
+|---|---|
+| GitHub release, published | its tag (`tag_name`); a pre-release deploys nothing |
+| GitHub or GitLab push of a tag | that tag; a deleted tag deploys nothing |
+| GitHub package (container image), published | the image's tag |
+| GitLab release, made | its tag |
+
+Any other event, a branch push or GitHub's ping, deploys nothing and is answered with why. A delivery is answered at once with the deployment queued, because GitHub gives up after 10 seconds; the deployment's page shows how it goes. A delivery whose signature or secret is missing or wrong is refused with the same answer whatever was wrong. GitHub signs no time, so anyone holding an old signed delivery (from the delivery log, which the repository's admins can read) could send it again and redeploy that tag; keep the webhook secret and the delivery log to the people who may deploy. Making a new webhook secret stops the old one at once; revoking the token stops both.
+
+### The old form: a token in the address
+
+Webhooks made before signed deliveries carry the deploy token in their address, `/hooks/deploy/<target>?t=ss_d_...`. They keep working, but an address ends up in proxy logs and in the provider's delivery log. **Settings, API tokens** marks each deploy token still sent that way, with when it was last used. To switch: make a webhook secret as above, take `?t=...` off the webhook's address, then **Rotate** the token, since the old one may be in logs. Rotating clears the mark.
 
 ## Watch the registry instead
 

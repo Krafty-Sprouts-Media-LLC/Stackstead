@@ -1,8 +1,9 @@
 // Deploying from CI: one call with a deploy token (or a personal one) and an
 // image tag. It waits for the result (up to 30 minutes), so a deploy that
 // fails also fails the CI run. The webhook form takes the token in the
-// Authorization header like the call above, or, for tools that cannot set
-// headers, in the address (deploy tokens only).
+// Authorization header like the call above, or a delivery signed with a
+// deploy token's webhook secret (GitHub, GitLab: webhook_handlers.go), or,
+// still, the old form: a deploy token in the address (#111).
 package api
 
 import (
@@ -27,27 +28,43 @@ import (
 // CIWait is how long the deploy call waits before answering 202.
 const CIWait = 30 * time.Minute
 
-func (s *server) mountCI(h func(string, http.HandlerFunc)) {
+func (s *server) mountCI(h, hook func(string, http.HandlerFunc)) {
 	h("POST /api/v1/deploy", func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		s.ciDeploy(w, r, strings.TrimSpace(raw), uuid.Nil, false)
 	})
 	h("GET /api/v1/deploy/{id}", s.ciDeployment) // #735: a deploy token reads its own deploys
-	h("POST /hooks/deploy/{target}", func(w http.ResponseWriter, r *http.Request) {
+	hook("POST /hooks/deploy/{target}", func(w http.ResponseWriter, r *http.Request) {
 		target, err := uuid.Parse(r.PathValue("target"))
 		if err != nil {
 			WriteError(w, errNotFound, s.Logf)
 			return
 		}
 		// The header is the main way (#111): it stays out of proxy and access
-		// logs, and any token may use it. An address token is the fallback for
-		// tools that cannot set headers, and only a deploy token may use it.
-		// A header that is present is never second-guessed by the address.
+		// logs, and any token may use it. A header that is present is never
+		// second-guessed by the address.
 		if raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && strings.TrimSpace(raw) != "" {
 			s.ciDeploy(w, r, strings.TrimSpace(raw), target, false)
 			return
 		}
-		s.ciDeploy(w, r, r.URL.Query().Get("t"), target, true)
+		// The old form, a deploy token in the address, keeps working until
+		// its owner switches (never break a deploy that runs today); the
+		// token is marked, so the dashboard says which still use it. It
+		// comes before the signed forms: a GitLab
+		// webhook made with ?t= may also send a secret token of its own, and
+		// a deploy that runs today must keep running (#111 review).
+		if r.URL.Query().Get("t") != "" {
+			s.ciDeploy(w, r, r.URL.Query().Get("t"), target, true)
+			return
+		}
+		// A provider's signed delivery: GitHub or GitLab, with a deploy
+		// token's webhook secret.
+		if r.Header.Get("X-Hub-Signature-256") != "" || r.Header.Get("X-Gitlab-Token") != "" || r.Header.Get("X-GitHub-Event") != "" {
+			s.signedWebhook(w, r, target)
+			return
+		}
+		// Nothing to go on: refused as before.
+		s.ciDeploy(w, r, "", target, true)
 	})
 }
 
@@ -70,6 +87,9 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 		WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "Only a deploy token can go in the webhook address, because addresses end up in logs. Send this token in the Authorization header instead, or make a deploy token for the target in Settings, API tokens."}, s.Logf)
 		return
 	}
+	if inAddress {
+		tokens.MarkAddressUsed(ctx, s.Pool, t.ID)
+	}
 	var body struct {
 		Target *uuid.UUID
 		Tag    string
@@ -78,6 +98,18 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 		WriteError(w, err, s.Logf)
 		return
 	}
+	s.deployFor(w, r, t, pathTarget, body.Target, body.Tag, r.URL.Query().Get("wait") != "false")
+}
+
+// deployFor deploys tag to target (the webhook's, or the body's) for a token
+// already checked, and answers: the result when wait is set (up to CIWait),
+// otherwise at once with the deployment queued.
+func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Token, pathTarget uuid.UUID, bodyTarget *uuid.UUID, tag string, wait bool) {
+	ctx := r.Context()
+	body := struct {
+		Target *uuid.UUID
+		Tag    string
+	}{bodyTarget, tag}
 	target := pathTarget
 	if body.Target != nil {
 		if target != uuid.Nil && *body.Target != target {
@@ -171,7 +203,7 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 	id := out.(map[string]any)["deploymentId"].(uuid.UUID)
 	// The deployment's own page: its steps and log as they happen.
 	url := strings.TrimRight(s.publicURL(), "/") + links.Named(ctx, s.Pool, "/w/"+t.WorkspaceID.String()+"/deployments/"+id.String())
-	if r.URL.Query().Get("wait") == "false" {
+	if !wait {
 		writeJSON(w, http.StatusAccepted, map[string]any{"deploymentId": id, "status": "queued", "url": url})
 		return
 	}
