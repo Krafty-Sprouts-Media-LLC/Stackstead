@@ -65,8 +65,18 @@ const line = ([t, p, lv, m, c], i) => ({
 })
 
 /** The lines of one part (or every part), as GET .../logs sends them. */
-export function page(part) {
-	const lines = LINES.map(line).filter((l) => !part || l.serviceId === `draw-${part}`)
+export function page(part, q = '', more = 0) {
+	// `more`: lines that came after the drawing's last one (Live, while paused: "3 new").
+	const after = Array.from({ length: more }, (_, i) => [
+		'21:07:4' + i,
+		'web',
+		'',
+		`GET /api/health 200 in ${i + 2}ms`,
+	])
+	const lines = [...LINES, ...after]
+		.map(line)
+		.filter((l) => !part || l.serviceId === `draw-${part}`)
+		.filter((l) => !q || l.text.toLowerCase().includes(q.toLowerCase()))
 	// Thirty two-minute bars from 20:30, as the drawing counts them.
 	const start = Date.parse(at('20:30'))
 	const buckets = Array.from({ length: 30 }, (_, i) => ({

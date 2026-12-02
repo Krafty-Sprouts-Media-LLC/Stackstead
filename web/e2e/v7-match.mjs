@@ -125,12 +125,18 @@ async function unroll(page, selectors) {
  * (white space run together), its icons (each svg's shapes, tag and
  * attributes, in order) and where it falls in the page's order.
  */
-async function stylesOf(page, selector, props) {
+async function stylesOf(page, selector, props, index = 0, without = null) {
 	return page.evaluate(
-		([sel, ps]) => {
-			// The first match that is drawn: the drawing keeps hidden twins (a detail under its row and beside the list).
-			const el = [...document.querySelectorAll(sel)].find((x) => x.getClientRects().length > 0)
+		([sel, ps, at, wo]) => {
+			// The drawn matches: the drawing keeps hidden twins (a detail under its row and beside the list).
+			const drawn = [...document.querySelectorAll(sel)].filter((x) => x.getClientRects().length > 0)
+			const el = drawn[at]
 			if (!el) return null
+			// `without`: the words of these boxes inside it are left out (compared on their own element).
+			const hidden = wo ? [...el.querySelectorAll(wo)] : []
+			for (const h of hidden) h.style.setProperty('display', 'none', 'important')
+			const text = (el.innerText ?? '').replace(/\s+/g, ' ').trim()
+			for (const h of hidden) h.style.removeProperty('display')
 			const cs = getComputedStyle(el)
 			const r = el.getBoundingClientRect()
 			const icons = [...el.querySelectorAll('svg')]
@@ -149,7 +155,8 @@ async function stylesOf(page, selector, props) {
 				)
 			return {
 				...Object.fromEntries(ps.map((p) => [p, cs.getPropertyValue(p)])),
-				'@text': (el.innerText ?? '').replace(/\s+/g, ' ').trim(),
+				'@text': text,
+				'@count': drawn.length,
 				'@icons': icons.join(' | ') || 'none',
 				// Where it sits on the screen, for the elements that place a page (place: true).
 				'@top': `${Math.round(r.top)}px`,
@@ -158,7 +165,7 @@ async function stylesOf(page, selector, props) {
 				'@order': [...document.querySelectorAll('*')].indexOf(el),
 			}
 		},
-		[selector, props],
+		[selector, props, index, without],
 	)
 }
 
@@ -182,8 +189,9 @@ async function compare(pg, state, width, draw, live) {
 			(p) => !(el.skip ?? []).includes(p) && !(el.data && p === 'height'),
 		)
 		const extra = [...(el.place ? ['@top', '@left'] : []), ...(el.data ? [] : ['@text', '@icons'])]
-		const d0 = await stylesOf(draw, el.draw, props)
-		const l0 = await stylesOf(live, el.live ?? `[data-v7="${el.name}"]`, props)
+		const lsel = el.live ?? `[data-v7="${el.name}"]`
+		const d0 = await stylesOf(draw, el.draw, props, 0, el.without?.draw)
+		const l0 = await stylesOf(live, lsel, props, 0, el.without?.live)
 		// `numbers` (with its reason): the box shows numbers from data; its digits are left out of
 		// its words, which are compared with everything else (icons, height, styles).
 		// Its drawn lines are data too, so each svg is compared by its shapes (their tags), and a
@@ -216,12 +224,27 @@ async function compare(pg, state, width, draw, live) {
 			continue
 		}
 		if (!el.noOrder) seen.push({ name: el.name, d: d['@order'], l: l['@order'] })
-		for (const p of [...props, ...extra]) {
-			if (d[p] === l[p] || !(p in d)) continue
-			const why = pg.deliberate?.[`${el.name} ${p}`]
-			if (why) continue
-			failures++
-			console.log(`✗ ${tag} ${el.name} ${p}: drawing ${JSON.stringify(d[p])} | live ${JSON.stringify(l[p])}`)
+		const diff = (d, l, label) => {
+			for (const p of [...props, ...extra]) {
+				if (d[p] === l[p] || !(p in d)) continue
+				const why = pg.deliberate?.[`${el.name} ${p}`]
+				if (why) continue
+				failures++
+				console.log(`✗ ${tag} ${label} ${p}: drawing ${JSON.stringify(d[p])} | live ${JSON.stringify(l[p])}`)
+			}
+		}
+		diff(d, l, el.name)
+		// `all`: every drawn match is compared, in turn, and there are as many on each page.
+		if (el.all) {
+			if (d['@count'] !== l['@count']) {
+				failures++
+				console.log(`✗ ${tag} ${el.name}: ${d['@count']} in the drawing, ${l['@count']} on the live page`)
+			}
+			for (let i = 1; i < Math.min(d['@count'], l['@count']); i++) {
+				const di = await stylesOf(draw, el.draw, props, i, el.without?.draw)
+				const li = await stylesOf(live, lsel, props, i, el.without?.live)
+				diff(mask(normal(di)), mask(normal(li)), `${el.name} #${i + 1}`)
+			}
 		}
 	}
 	// The order: the elements found in both come in the same order in each.

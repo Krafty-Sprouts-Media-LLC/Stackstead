@@ -238,7 +238,8 @@ export function AppLogs({
 		queryKey: ['app-logs', w.id, project.id, env?.name, scopeKey, time, range?.from, range?.to, query, live],
 		// A part that never ran has no output to read.
 		enabled: !!env && !(!every && neverRan),
-		refetchInterval: live && !frozen ? LIVE_EVERY_MS : false,
+		// Live keeps reading while paused, to count the lines that came since ("3 new").
+		refetchInterval: live ? LIVE_EVERY_MS : false,
 		queryFn: async () => {
 			const r = span()
 			if (every) {
@@ -460,7 +461,10 @@ export function AppLogs({
 					data-v7="l7-fs2"
 					className="grid gap-px max-logs:col-start-2 max-logs:flex max-logs:flex-wrap max-logs:gap-1 max-logs-s:col-auto"
 				>
-					<p className="mx-2.5 mb-1.5 text-tag font-medium tracking-log-cap text-ink-3 max-logs:hidden">
+					<p
+						data-v7="l7-cap-level"
+						className="mx-2.5 mb-1.5 text-tag font-medium tracking-log-cap text-ink-3 max-logs:hidden"
+					>
 						Level
 					</p>
 					<Facet
@@ -527,7 +531,7 @@ export function AppLogs({
 							<Glyph name={frozen ? 'play' : 'pause'} size="sm" />
 							{frozen ? 'Follow' : 'Pause'}
 							{frozen && fresh > 0 && (
-								<span className="inline-flex h-5 items-center rounded-6 bg-brand-soft px-1.75 text-tag font-medium text-brand">
+								<span className="inline-flex h-5 items-center gap-1 rounded-6 bg-brand-soft px-1.75 text-tag font-medium text-brand">
 									{fresh} new
 								</span>
 							)}
@@ -714,7 +718,9 @@ export function AppLogs({
 								<div
 									data-v7={r.copy ? 'l7-line-old' : r.level === 'error' ? 'l7-line-err' : 'l7-line'}
 									className={cn(
-										'group grid items-baseline gap-3 px-4 py-0.5 hover:bg-log-hover',
+										'group grid items-baseline gap-3 px-4 py-0.5',
+										// An error line keeps its tint under the pointer, as drawn.
+										r.level !== 'error' && 'hover:bg-log-hover',
 										times ? 'grid-cols-log-line' : 'grid-cols-log-line-bare',
 										r.level === 'error' && 'bg-log-err',
 										r.copy && 'shadow-log-old',
@@ -741,7 +747,7 @@ export function AppLogs({
 										className={cn(
 											'min-w-0 max-logs-s:col-span-full',
 											wrap
-												? 'wrap-anywhere whitespace-pre-wrap'
+												? 'overflow-hidden wrap-anywhere whitespace-pre-wrap'
 												: 'truncate whitespace-pre max-logs-s:wrap-anywhere max-logs-s:whitespace-pre-wrap',
 											r.level === 'error' && 'text-log-err-text',
 										)}

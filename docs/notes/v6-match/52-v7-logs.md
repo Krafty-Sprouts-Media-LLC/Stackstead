@@ -12,10 +12,11 @@ Drawing: `redesign/v7/views/logs7.js` at `#/app/telema/logs` (styles `.l7-*` in 
 
 ## How it was checked
 
-- `web/e2e/v7-match.mjs` (CI job `v7-match`): the live page is given the drawing's own lines (`web/e2e/v7/logs-data.mjs`), so every element is compared on its properties, words, icons and order, at 1536 and 1920, at 1024 (rail over the lines) and 700 (phone), and in the Live, Errors and Around states. Every element matches.
+- `web/e2e/v7-match.mjs` (CI job `v7-match`): the live page is given the drawing's own lines (`web/e2e/v7/logs-data.mjs`), so every element is compared on its properties, words, icons and order, at 1536 and 1920, at 1024 (rail over the lines) and 700 (phone), and in the states: Live, Live paused with "3 new", Errors, Around, one part picked, Find with text, a part and Find together, wrap on, times off and newest first. Every line of each kind and every facet is compared (`all`), so the counts on the rail ("Every line" included) and under the lines are checked after the part and Find filters. The only waived words are the stopped copy's heading, on its own element; the boxes around it compare their words without it. Every element matches.
+- Live keeps reading while paused, so Follow can say how many lines came since, as drawn.
 - `tsc -b`, `biome check src`, `vitest run` (all 929), `npm run build`.
 
-## Kept different, for the owner's OK
+## Accepted by the owner (review of #1198)
 
 1. Long lines wrap by default, as the owner asked in #1050; the drawing opens with wrapping off. The check turns it off before comparing.
 2. A stopped copy's heading is #960's sentence ("From Worker's copy 2, which was replaced at 21:06:00"). The drawing's sample names the deploy that made the copy ("of the 8:42 PM deploy"); the server does not keep that.
