@@ -592,7 +592,9 @@ export function AppDomains({
 							<div data-v7="dm7-a" className="flex min-w-0 items-start gap-2.5">
 								<Glyph name={p.outside ? 'cloud' : ICON[p.role]} size="sm" className="mt-0.75 shrink-0" />
 								<span className="min-w-0">
-									<b className="block font-semibold break-all">{p.name}</b>
+									<b data-v7="dm7-part" className="block font-semibold break-all">
+										{p.name}
+									</b>
 									<span data-v7="dm7-kind" className="block text-fine text-ink-3">
 										{p.outside ? p.where : WHAT[p.role]}
 									</span>

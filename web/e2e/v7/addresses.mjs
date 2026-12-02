@@ -2,8 +2,9 @@
 // .dm7-* in redesign/v7/app.css). The dev seed has no own domain and no
 // helper, so the app's map and its addresses answer here with the drawing's
 // Telema: Web on www.telema.app (the main address) and its Stackstead address
-// sending visitors there, Worker, PostgreSQL 18, Redis 8 and Files on
-// Cloudflare R2, on apps-01.
+// sending visitors there, Worker, postgresql-18, redis-8 and Files on
+// Cloudflare R2, on apps-01. Parts carry real service names, as live (the
+// drawing shows display names).
 
 const DAY = 86_400_000
 const NOW = new Date('2026-11-28T15:00:00-05:00')
@@ -30,14 +31,14 @@ const PARTS = [
 	},
 	{
 		id: 'p-pg',
-		name: 'PostgreSQL 18',
+		name: 'postgresql-18',
 		kind: 'database',
 		role: 'database',
 		port: 5432,
 		public: false,
 		reaches: [],
 	},
-	{ id: 'p-redis', name: 'Redis 8', kind: 'database', role: 'cache', port: 6379, public: false, reaches: [] },
+	{ id: 'p-redis', name: 'redis-8', kind: 'database', role: 'cache', port: 6379, public: false, reaches: [] },
 	{
 		id: 'p-files',
 		name: 'Files',
@@ -139,12 +140,32 @@ const TEMP_HTTPS = '.dm7-row:not(.is-main):not(.dm7-in) > .dm7-c:nth-child(3)'
  * address's certificate days.
  */
 const TECH = {
-	draw: `.dm7-in .dm7-a .kind, .dm7-pa, ${TEMP_HTTPS}`,
-	live: '[data-v7="dm7-kind"], [data-v7="dm7-pa"], [data-v7="dm7-https-temp"]',
+	draw: `.dm7-in .dm7-a .kind, .dm7-pa, .dm7-in .dm7-a b, ${TEMP_HTTPS}`,
+	live: '[data-v7="dm7-kind"], [data-v7="dm7-pa"], [data-v7="dm7-part"], [data-v7="dm7-https-temp"]',
 }
+/** The inside-the-server rows, in order (after the table's head), by part. */
+const INSIDE = ['web', 'worker', 'pg', 'redis', 'files']
+const inRow = (i) => ({
+	draw: `.dm7-sec:last-child .dm7-table > .dm7-in:nth-child(${i + 2})`,
+	live: `[data-v7="dm7-sec"]:last-of-type [data-v7="dm7-table"] > [data-v7="dm7-row"]:nth-child(${i + 2})`,
+})
+/** One element per inside row: what part it is, its name and its private address, each compared on its own. */
+const perPart = INSIDE.flatMap((id, i) => {
+	const r = inRow(i)
+	return [
+		{ name: `dm7-kind-${id}`, draw: `${r.draw} .kind`, live: `${r.live} [data-v7="dm7-kind"]` },
+		{ name: `dm7-part-${id}`, draw: `${r.draw} .dm7-a b`, live: `${r.live} [data-v7="dm7-part"]` },
+		...(id === 'worker' || id === 'files'
+			? []
+			: [{ name: `dm7-pa-${id}`, draw: `${r.draw} .dm7-pa`, live: `${r.live} [data-v7="dm7-pa"]` }]),
+	]
+})
 const TECHED = 'a part says what it does; the drawing says its framework, which the server does not know'
 const NAMED =
-	"a part's private address is its own name on the server's network; the drawing's sample names are made up (telema-web), and the seed's names here are the drawing's display names"
+	"a part's private address is its service name on the server's network (web:3000); the drawing's sample names are made up (telema-web)"
+const SERVICE =
+	'live shows the service name (postgresql-18); the drawing shows a display name (PostgreSQL 18)'
+
 const TEMPED =
 	'the Stackstead address renews its certificate by itself and the server keeps no date for it, so it says "Renewed by itself", not days left'
 
@@ -160,6 +181,17 @@ const SHOP = (noPassword) => ({
 	noPassword,
 	cert: { host: 'shop.telema.app', notAfter: later(58) },
 })
+/** An own address that sends visitors to the main one, public on purpose or not. */
+const OLD = (noPassword) => ({
+	...ADDRESSES[0],
+	id: 'd-old',
+	host: 'telema.app',
+	role: 'redirect',
+	redirectsTo: 'www.telema.app',
+	password: 'none',
+	noPassword,
+	cert: { host: 'telema.app', notAfter: later(58) },
+})
 const MAIN = '.dm7-row.is-main'
 const MAIN_LIVE = '[data-v7="dm7-row"][data-host="www.telema.app"]'
 /** The drawing has no such state: its words differ from the nearest drawn one, by name. */
@@ -173,9 +205,20 @@ export const addresses7 = {
 	now: () => NOW,
 	routes,
 	deliberate: {
-		'dm7-kind @text': TECHED,
-		'dm7-pa @text': NAMED,
-		'dm7-pa width': NAMED,
+		'dm7-kind-web @text': TECHED,
+		'dm7-kind-worker @text': TECHED,
+		'dm7-kind-pg @text': TECHED,
+		'dm7-kind-redis @text': TECHED,
+		'dm7-pa-web @text': NAMED,
+		'dm7-pa-web width': NAMED,
+		'dm7-pa-pg @text': NAMED,
+		'dm7-pa-pg width': NAMED,
+		'dm7-pa-redis @text': NAMED,
+		'dm7-pa-redis width': NAMED,
+		'dm7-part-pg @text': SERVICE,
+		'dm7-part-pg width': SERVICE,
+		'dm7-part-redis @text': SERVICE,
+		'dm7-part-redis width': SERVICE,
 		'dm7-https-temp @text': TEMPED,
 		'menu @text': UNDRAWN('switch line in a menu'),
 		'menu height': UNDRAWN('switch line in a menu'),
@@ -184,6 +227,13 @@ export const addresses7 = {
 		'menu-item @text': UNDRAWN('serving address with a password'),
 		'menu-switch @text': UNDRAWN('switch line'),
 		'menu-switch @icons': UNDRAWN('switch line (a globe and a switch)'),
+		'menu-on @text': UNDRAWN(
+			'menu for an own redirect address (the switch line and Remove under Serve the app here too)',
+		),
+		'menu-on height': UNDRAWN('menu for an own redirect address (three lines, the drawn one has one)'),
+		'menu-on @icons': UNDRAWN('menu for an own redirect address (three lines, the drawn one has one)'),
+		'menu-on-switch @text': UNDRAWN('switch line, already on, on a redirect address'),
+		'menu-on-switch @icons': UNDRAWN('switch line, already on (a lock and a switch)'),
 		'dm7-row-open @text': UNDRAWN('address public on purpose'),
 		'dm7-row-open @icons': UNDRAWN('address public on purpose (a globe for the lock)'),
 		'dm7-a-open @text': UNDRAWN('address public on purpose'),
@@ -218,10 +268,9 @@ export const addresses7 = {
 		{ name: 'dm7-https', draw: '.dm7-row.is-main > .dm7-c:nth-child(3)' },
 		{ name: 'dm7-https-temp', draw: TEMP_HTTPS },
 		{ name: 'dm7-priv', draw: '.dm7-c:has(.dm7-pa)', all: true, without: TECH },
-		{ name: 'dm7-kind', draw: '.dm7-in .dm7-a .kind', all: true },
 		{ name: 'dm7-acts', draw: '.dm7-acts', all: true },
 		{ name: 'dm7-foot', draw: '.dm7-foot' },
-		{ name: 'dm7-pa', draw: '.dm7-pa', all: true },
+		...perPart,
 	],
 	states: [
 		{
@@ -237,6 +286,24 @@ export const addresses7 = {
 				{ name: 'menu-item', draw: '.dm7 .menu button', live: '[data-v7="menu-item"][role="menuitem"]' },
 				{
 					name: 'menu-switch',
+					draw: '.dm7 .menu button',
+					live: '[data-v7="menu-item"][role="menuitemcheckbox"]',
+				},
+			],
+		},
+		{
+			// A redirect address with the switch already on: its menu keeps the switch line (on), so it can be turned off.
+			name: 'redirect-open',
+			routes: () => {
+				opts = { appHasPassword: true, addresses: [...ADDRESSES, OLD(true)] }
+			},
+			prepareDraw: (p) => p.click('.dm7-row:not(.is-main):not(.dm7-in) [data-act="menu"]'),
+			prepareLive: (p) => p.click('[data-host="telema.app"] button[aria-label="More"]'),
+			elements: [
+				{ name: 'menu-on', draw: '.dm7 .menu', live: '[data-v7="menu"]', numbers: UNDRAWN('switch line') },
+				{ name: 'menu-on-item', draw: '.dm7 .menu button', live: '[data-v7="menu-item"][role="menuitem"]' },
+				{
+					name: 'menu-on-switch',
 					draw: '.dm7 .menu button',
 					live: '[data-v7="menu-item"][role="menuitemcheckbox"]',
 				},
