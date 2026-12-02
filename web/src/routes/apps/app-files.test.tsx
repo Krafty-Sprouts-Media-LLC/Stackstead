@@ -239,8 +239,35 @@ describe('Files, rendered', () => {
 	})
 
 	it('asks before an upload replaces a file, when the server finds the name there', async () => {
-		api('developer')
-		// The first upload goes without Replace; the server refuses it (#1234).
+		const CHECK = `GET ${W}/services/web/files/upload-check?volume=media&path=robots.txt&size=1`
+		// The check comes before any byte is sent; the server refuses the name (#1234).
+		api('developer', {
+			[CHECK]: apiError(409, 'files_exists', 'robots.txt is already there'),
+			[`${CHECK}&replace=1`]: { body: { ok: true } },
+		})
+		const sent = fakeUploads(() => [200, '{}'])
+		renderAt('/w1/apps/p1/files')
+		await screen.findByText('robots.txt')
+		const input = document.querySelector('input[type="file"]') as HTMLInputElement
+		fireEvent.change(input, { target: { files: [new File(['x'], 'robots.txt')] } })
+		const box = await screen.findByRole('alertdialog')
+		expect(within(box).getByText('Replace robots.txt?')).toBeInTheDocument()
+		expect(sent).toHaveLength(0)
+		await userEvent.click(within(box).getByRole('button', { name: 'Replace' }))
+		await waitFor(() => expect(sent).toHaveLength(1))
+		expect(sent[0]).toContain('replace=1')
+	})
+
+	it('still asks when the upload itself finds the name there', async () => {
+		api('developer', {
+			[`GET ${W}/services/web/files/upload-check?volume=media&path=robots.txt&size=1`]: {
+				body: { ok: true },
+			},
+			[`GET ${W}/services/web/files/upload-check?volume=media&path=robots.txt&size=1&replace=1`]: {
+				body: { ok: true },
+			},
+		})
+		// The name arrived between the check and the upload; the helper's refusal is the backstop.
 		const sent = fakeUploads((url) =>
 			url.includes('replace=1')
 				? [200, '{}']
@@ -251,16 +278,38 @@ describe('Files, rendered', () => {
 		const input = document.querySelector('input[type="file"]') as HTMLInputElement
 		fireEvent.change(input, { target: { files: [new File(['x'], 'robots.txt')] } })
 		const box = await screen.findByRole('alertdialog')
-		expect(within(box).getByText('Replace robots.txt?')).toBeInTheDocument()
 		expect(sent).toHaveLength(1)
-		expect(sent[0]).not.toContain('replace=1')
 		await userEvent.click(within(box).getByRole('button', { name: 'Replace' }))
 		await waitFor(() => expect(sent).toHaveLength(2))
 		expect(sent[1]).toContain('replace=1')
 	})
 
+	it('sends no bytes of a file the disk has no room for, and says why', async () => {
+		const why = "This upload is 6 GB and the volume's disk has 4 GB free."
+		api('developer', {
+			[`GET ${W}/services/web/files/upload-check?volume=media&path=big.bin&size=3`]: apiError(
+				507,
+				'files_space',
+				why,
+			),
+		})
+		const sent = fakeUploads(() => [200, '{}'])
+		renderAt('/w1/apps/p1/files')
+		await screen.findByText('robots.txt')
+		const input = document.querySelector('input[type="file"]') as HTMLInputElement
+		fireEvent.change(input, { target: { files: [new File(['abc'], 'big.bin')] } })
+		await waitFor(() => expect(toasts()).toContainEqual(['big.bin was not all uploaded', why]))
+		expect(sent).toHaveLength(0)
+	})
+
 	it('names the files that went through when an upload of several fails', async () => {
-		api('developer')
+		const fits = Object.fromEntries(
+			['a.txt', 'b.txt', 'c.txt'].map((n) => [
+				`GET ${W}/services/web/files/upload-check?volume=media&path=${n}&size=1`,
+				{ body: { ok: true } },
+			]),
+		)
+		api('developer', fits)
 		fakeUploads((url) =>
 			url.includes('b.txt')
 				? [500, JSON.stringify({ error: { code: 'internal', message: 'The disk stopped.' } })]

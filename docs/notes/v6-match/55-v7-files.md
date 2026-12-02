@@ -19,6 +19,12 @@ Drawing: `redesign/v7/views/tools7.js` `tabFiles7` and `redesign/v7/views/files.
 - **Fidelity.** The upload toast names the full path ("uploads/2026"); the empty state always has its second line; Download's hint is the drawing's `data-tip` tooltip; clicking the dimmed page closes the question box, which fades and pops in as drawn.
 - **The check.** No whole-block `@text` waivers on l7-fs, toast or toast-s: a volume's size, a folder's size, where an off-server app's files are kept, and the upload's percentage are each waived alone; new states compare the Rename/Delete menu, a non-text file open, and "Nothing here matches.".
 
+## Second review fixes (2026-12-02)
+
+- **Download's hint.** It is drawn: `data-tip` is what the drawing itself uses for its one tooltip (`#tip`, `app.js` showTip), and the live page's `TipLayer` (`web/src/components/tip.tsx`, mounted in `main.tsx`) draws any `[data-tip]` the same way. A new state, `download-tip`, hovers a row's Download on both sides and compares the drawing's `#tip` with the live tooltip, box and words ("Download as .tar.gz" on a folder).
+- **Uploads are checked before their bytes are sent.** `GET /upload-check?volume&path&size[&replace=1]` gives the same 409 `files_exists`, 413 `files_too_big` and 507 `files_space` refusals as the upload, without a body, and the tab asks it before each file. The upload checks again and the helper checks once more as it writes, so a name added in between is still caught (and asked about). The browser check now uploads three 6 MB files, and a new state, `upload-there`, picks a 6 MB `robots.txt`: it fails unless the Replace question comes with no byte sent.
+- **Words.** The room refusal counts in GB of 2^30 bytes, as the margin is, so the margin reads "1 GB".
+
 ## How it was checked
 
 - `web/e2e/v7-match.mjs` (CI job `v7-match`, `web/e2e/v7/files.mjs`) at 1536 and 1920, word by word and property by property: a volume list and a folder, a folder inside it, a text file open, an empty folder, an upload in progress, the question before deleting, an error, and an app with no files on its server. The dev seed's helpers do not run, so the Files API answers with the drawing's own folders, sizes and days, and the backup policy is the drawing's (each night at 02:00, kept 14 days).
@@ -39,6 +45,9 @@ Drawing: `redesign/v7/views/tools7.js` `tabFiles7` and `redesign/v7/views/files.
 7. Focus starts on Cancel in the question box (safer: Enter does not delete); the drawing focuses nothing.
 8. A failure toast stays 8 seconds (others 4.2), so its words can be read.
 9. A save that finds the file changed shows a line saying so and Reload in place of Save (not in the drawing, which has no such moment).
+10. The upload toast's second line (`toast-s`) is not compared word for word: the drawing's words there are the untrue "Big files carry on if the connection drops. You can leave this page." (item 2). It is a named deliberate difference in `web/e2e/v7/files.mjs`, so the check reports the difference by name instead of failing; the percentage before it is waived as a number.
+11. A save is not locked against the app itself writing the same file in the moment between the helper's version check and its write. The check and the write use one open file, so the window is tiny, but an app writing at that instant could still lose its change or ours. Taking a lock would not help, as apps do not take Stackstead's locks.
+12. The question box pops in from 2% of its height lower, not 4px. This is the drawing's own `.dlg` motion (`@keyframes dlg-pop { from { transform: translate(-50%, -48%) scale(.98) } }`, `redesign/v7/app.css`: centred at -50%, so it starts 2% lower); the 4px is the drawing's menus and hints (`menu-pop`, `pop`). The live box is placed by flex rather than by translate(-50%), so it starts at `translateY(2%)`, which is the same distance.
 
 ## For the release notes
 

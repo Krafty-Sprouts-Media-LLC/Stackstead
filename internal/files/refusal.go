@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strings"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -26,9 +27,13 @@ func Version(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// NoRoomWords says why an upload does not fit, in GB with one decimal.
+// NoRoomWords says why an upload does not fit, in GB (of 2^30 bytes, as the
+// margin is) with one decimal, and none when it is whole: the margin reads
+// "1 GB".
 func NoRoomWords(size, free int64) string {
-	gb := func(n int64) string { return fmt.Sprintf("%.1f GB", float64(n)/1e9) }
+	gb := func(n int64) string {
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/(1<<30)), ".0") + " GB"
+	}
 	left := max(free-proto.FilesUploadMargin, 0)
 	return fmt.Sprintf("This upload is %s and the volume's disk has %s free. Stackstead keeps %s free for the app, so at most %s can be uploaded now. Nothing was written.",
 		gb(size), gb(free), gb(proto.FilesUploadMargin), gb(left))

@@ -13,6 +13,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"strconv"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/config"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/files"
@@ -36,6 +37,7 @@ func (s *server) mountFiles(h, raw func(string, http.HandlerFunc)) {
 	if s.Files != nil {
 		h("GET "+base+"/download", ws(s.downloadFile))
 		h("GET "+base+"/archive", ws(s.archiveFolder))
+		h("GET "+base+"/upload-check", ws(s.uploadCheck))
 		raw("PUT "+base+"/upload", ws(s.uploadFile)) // the body is the file, not JSON
 	}
 }
@@ -107,34 +109,38 @@ func (s *server) streamDownload(w http.ResponseWriter, r *http.Request, t filesv
 	_, _ = io.Copy(w, body) // a broken connection ends the copy; the person sees a short file
 }
 
-// uploadFile takes a file's bytes from the request body. The size must be sent
-// (Content-Length), so a broken upload never replaces the file.
-func (s *server) uploadFile(w http.ResponseWriter, r *http.Request) {
-	t, ok := s.fileTarget(w, r)
+// uploadCheck answers, before any byte is sent, whether an upload of size bytes
+// to path would be taken: the same 409, 413 and 507 refusals uploadFile gives.
+// A browser sending a large file may not read a refusal that comes before its
+// body is sent, so the dashboard asks this first (#1234).
+func (s *server) uploadCheck(w http.ResponseWriter, r *http.Request) {
+	size, err := strconv.ParseInt(r.URL.Query().Get("size"), 10, 64)
+	if err != nil || size < 0 {
+		WriteError(w, invalid("Send the file's size. Nothing was changed."), s.Logf)
+		return
+	}
+	t, p, replace, ok := s.uploadTarget(w, r, size)
 	if !ok {
 		return
 	}
-	p, err := files.Clean(r.URL.Query().Get("path"))
-	if err != nil {
-		WriteError(w, invalid(err.Error()), s.Logf)
-		return
-	}
-	if err := t.Check(actorFrom(r).Role, files.OpUpload, p); err != nil {
+	if err := s.Files.Fits(r.Context(), t, p, size, replace); err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// uploadFile takes a file's bytes from the request body. The size must be sent
+// (Content-Length), so a broken upload never replaces the file.
+func (s *server) uploadFile(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength < 0 {
 		WriteError(w, invalid("Send the file with its size. Nothing was changed."), s.Logf)
 		return
 	}
-	if limit := s.uploadMax(); r.ContentLength > limit {
-		WriteError(w, &Error{Status: http.StatusRequestEntityTooLarge, Code: "files_too_big",
-			Message: fmt.Sprintf("%s is %s, over the upload limit of %s, so nothing was sent. The limit is STACKSTEAD_FILES_UPLOAD_MAX on the control server.",
-				path.Base(p), sizeWords(r.ContentLength), sizeWords(limit))}, s.Logf)
+	t, p, replace, ok := s.uploadTarget(w, r, r.ContentLength)
+	if !ok {
 		return
 	}
-	// replace=1 is the person choosing Replace for a name that is there (#1234).
-	replace := r.URL.Query().Get("replace") == "1"
 	if err := s.Files.Upload(r.Context(), t, p, r.ContentLength, r.Body, replace); err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -147,6 +153,32 @@ func (s *server) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// uploadTarget reads an upload's volume, path and replace=1 (the person
+// choosing Replace for a name that is there), checks the person may upload
+// there, and refuses a size over the control server's limit.
+func (s *server) uploadTarget(w http.ResponseWriter, r *http.Request, size int64) (filesvc.Target, string, bool, bool) {
+	t, ok := s.fileTarget(w, r)
+	if !ok {
+		return t, "", false, false
+	}
+	p, err := files.Clean(r.URL.Query().Get("path"))
+	if err != nil {
+		WriteError(w, invalid(err.Error()), s.Logf)
+		return t, "", false, false
+	}
+	if err := t.Check(actorFrom(r).Role, files.OpUpload, p); err != nil {
+		WriteError(w, err, s.Logf)
+		return t, "", false, false
+	}
+	if limit := s.uploadMax(); size > limit {
+		WriteError(w, &Error{Status: http.StatusRequestEntityTooLarge, Code: "files_too_big",
+			Message: fmt.Sprintf("%s is %s, over the upload limit of %s, so nothing was sent. The limit is STACKSTEAD_FILES_UPLOAD_MAX on the control server.",
+				path.Base(p), sizeWords(size), sizeWords(limit))}, s.Logf)
+		return t, "", false, false
+	}
+	return t, p, r.URL.Query().Get("replace") == "1", true
 }
 
 // uploadMax is the largest upload the control server takes.

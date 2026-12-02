@@ -464,6 +464,52 @@ func TestFilesUploadWithoutRoomIsRefused(t *testing.T) {
 	}
 }
 
+// The dashboard asks upload-check before it sends a file's bytes, and gets the
+// same refusals an upload would, with nothing sent or written (review of #1228).
+func TestFilesUploadCheckAnswersBeforeTheBytes(t *testing.T) {
+	e, f, owner, ws, svc := newFilesEnv(t, func(d *api.Deps) { d.FilesUploadMax = 8 << 20 })
+	f.files["a.txt"] = []byte("old")
+	check := func(q string) (int, []byte) {
+		code, _, body := rawDo(t, e, owner, "GET", filesPath(ws, svc, "/upload-check?volume=data&"+q), nil, false)
+		return code, body
+	}
+	if code, body := check("path=a.txt&size=5"); code != 409 || bodyCode(body) != "files_exists" {
+		t.Errorf("check over a.txt = %d %s, want 409 files_exists", code, body)
+	}
+	if code, body := check("path=a.txt&size=5&replace=1"); code != 200 {
+		t.Errorf("check with Replace = %d %s, want 200", code, body)
+	}
+	if code, body := check("path=b.bin&size=9000000"); code != 413 || bodyCode(body) != "files_too_big" {
+		t.Errorf("check over the limit = %d %s, want 413 files_too_big", code, body)
+	}
+	f.free = proto.FilesUploadMargin + 2
+	if code, body := check("path=b.bin&size=5"); code != 507 || bodyCode(body) != "files_space" {
+		t.Errorf("check without room = %d %s, want 507 files_space", code, body)
+	}
+	if code, _ := check("path=b.bin"); code != 422 {
+		t.Errorf("check without a size = %d, want 422", code)
+	}
+	if code, _ := check("path=.env&size=1"); code != 200 {
+		t.Errorf("owner checks .env = %d, want 200", code)
+	}
+	f.mu.Lock()
+	n := len(f.uploads)
+	f.mu.Unlock()
+	if n != 0 || string(f.files["a.txt"]) != "old" {
+		t.Errorf("a check wrote something: uploads %d, a.txt %q", n, f.files["a.txt"])
+	}
+}
+
+// A developer's check of a secret-looking name is refused as its upload is.
+func TestFilesUploadCheckSecretNeedsAdmin(t *testing.T) {
+	e, _, owner, ws, svc := newFilesEnv(t)
+	developer, _ := e.join(owner, ws, "dev@example.com", "developer")
+	code, _, _ := rawDo(t, e, developer, "GET", filesPath(ws, svc, "/upload-check?volume=data&path=.env&size=3"), nil, false)
+	if code != 403 {
+		t.Fatalf("developer checks .env = %d, want 403", code)
+	}
+}
+
 // A save names the version it opened; a file changed since is kept (#1234).
 func TestFilesSaveOfAChangedFileIsRefused(t *testing.T) {
 	e, f, owner, ws, svc := newFilesEnv(t)

@@ -75,13 +75,21 @@ const VOLUMES = {
 	ofelia: [{ name: 'media', path: '/var/www/storage/app/public', readOnly: false }],
 }
 
-/** Answers the Files API as a helper would; `how` is 'ok', 'none' (no volumes), 'fail' (the folder errs) or 'hang' (an upload never ends). */
+/**
+ * Answers the Files API as a helper would; `how` is 'ok', 'none' (no volumes),
+ * 'fail' (the folder errs), 'hang' (an upload never ends) or 'exists' (the
+ * check before an upload finds the name there). Each upload's bytes are counted
+ * in `sentBytes`, so a check can prove none went before a refusal.
+ */
+/** Bytes the live page sent as uploads, across the check. */
+const sentBytes = { n: 0 }
+
 function filesAPI(how) {
 	return async (page) => {
 		const names = new Map()
-		await page.route(/\/api\/v1\/workspaces\/[^/]+\/services\/[^/]+\/files(\/[a-z]+)?(\?|$)/, async (r) => {
+		await page.route(/\/api\/v1\/workspaces\/[^/]+\/services\/[^/]+\/files(\/[a-z-]+)?(\?|$)/, async (r) => {
 			const url = new URL(r.request().url())
-			const [, ws, id, sub] = url.pathname.match(/workspaces\/([^/]+)\/services\/([^/]+)\/files\/?([a-z]*)/)
+			const [, ws, id, sub] = url.pathname.match(/workspaces\/([^/]+)\/services\/([^/]+)\/files\/?([a-z-]*)/)
 			if (!names.has(id)) {
 				const res = await r.fetch({
 					url: `${url.origin}/api/v1/workspaces/${ws}/services/${id}`,
@@ -92,7 +100,21 @@ function filesAPI(how) {
 			const part = names.get(id)
 			const volume = url.searchParams.get('volume')
 			const path = url.searchParams.get('path') ?? ''
+			if (sub === 'upload-check') {
+				if (how === 'exists')
+					return r.fulfill({
+						status: 409,
+						json: {
+							error: {
+								code: 'files_exists',
+								message: `${path} is already there, and an upload replaces it only when you choose Replace.`,
+							},
+						},
+					})
+				return r.fulfill({ json: { ok: true } })
+			}
 			if (sub === 'upload') {
+				sentBytes.n += r.request().postDataBuffer()?.length ?? 0
 				if (how === 'hang') return // the bytes are still going
 				return r.fulfill({ status: 204 })
 			}
@@ -369,11 +391,42 @@ const upload = {
 	},
 	live: async (p) => {
 		await p.locator('[data-v7="f7-main"] input[type="file"]').setInputFiles([
-			{ name: 'hero-spring.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(4096) },
-			{ name: 'menu-winter.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(4096) },
-			{ name: 'press.zip', mimeType: 'application/zip', buffer: Buffer.alloc(4096) },
+			// Files of several MB, as the review of #1228 asked: the check before
+			// each one answers first, then its bytes go.
+			{ name: 'hero-spring.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(6 << 20) },
+			{ name: 'menu-winter.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(6 << 20) },
+			{ name: 'press.zip', mimeType: 'application/zip', buffer: Buffer.alloc(6 << 20) },
 		])
 		await p.waitForTimeout(500)
+	},
+}
+/**
+ * A 6 MB file whose name is there: the check refuses it before a byte is sent,
+ * and the tab asks Replace (#1234, review of #1228). The live side fails the
+ * check if any byte went or the question is not asked.
+ */
+const uploadThere = {
+	draw: async () => {},
+	live: async (p) => {
+		sentBytes.n = 0
+		await p
+			.locator('[data-v7="f7-main"] input[type="file"]')
+			.setInputFiles([{ name: 'robots.txt', mimeType: 'text/plain', buffer: Buffer.alloc(6 << 20) }])
+		await p.getByRole('alertdialog').getByText('Replace robots.txt?').waitFor({ timeout: 5000 })
+		if (sentBytes.n !== 0) throw new Error(`${sentBytes.n} bytes were sent before the refusal`)
+		await p.keyboard.press('Escape')
+		await p.waitForTimeout(300)
+	},
+}
+/** The pointer rests on a row's Download; the page's one tooltip shows its words (#tip). */
+const hoverDownload = {
+	draw: async (p) => {
+		await p.hover('.f7-table > .f7-row:nth-child(4) .f7-acts > .btn')
+		await p.waitForTimeout(400)
+	},
+	live: async (p) => {
+		await p.hover('[data-v7="f7-table"] > :nth-child(4) [data-v7="f7-dl"]')
+		await p.waitForTimeout(400)
 	},
 }
 const toast = [
@@ -447,6 +500,25 @@ export const files7 = {
 			prepareDraw: upload.draw,
 			prepareLive: upload.live,
 			elements: [...rail, ...bar, ...toast],
+		},
+		{
+			// Not in the drawing: proves a refusal comes before the bytes. Only
+			// what the drawing also shows is compared.
+			name: 'upload-there',
+			routes: filesAPI('exists'),
+			prepareDraw: uploadThere.draw,
+			prepareLive: uploadThere.live,
+			elements: [...rail, ...bar],
+		},
+		{
+			// Download's hint: the drawing's #tip, drawn by the page's TipLayer.
+			name: 'download-tip',
+			prepareDraw: hoverDownload.draw,
+			prepareLive: hoverDownload.live,
+			elements: [
+				{ name: 'tip', draw: '#tip.show', live: '[data-v7="tip"]' },
+				{ name: 'tip-p', draw: '#tip.show p', live: '[data-v7="tip"] p' },
+			],
 		},
 		{
 			name: 'confirm-delete',

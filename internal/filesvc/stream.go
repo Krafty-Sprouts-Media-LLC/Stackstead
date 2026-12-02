@@ -351,20 +351,13 @@ func (tr *Transport) Download(ctx context.Context, t Target, job proto.FilesJob)
 	return rd, nil
 }
 
-// Upload sends body to the helper as the file job's Path, exactly size bytes.
-// The helper replaces the file only when all of them arrived; a body that
-// stops early leaves the file as it was and the answer says so.
-//
-// A file that is there is replaced only with replace (the person chose
-// Replace), and an upload that would leave the disk under
-// proto.FilesUploadMargin free is refused (#1234). Both are checked before a
-// byte is sent, and the helper checks again as it writes.
-//
-// A helper that takes windowed streams (#1110) gets at most a window of
-// bytes it has not acknowledged, so a slow disk on the server slows this
-// upload alone, never the helper's connection. An older helper gets the
-// bytes as before, and its connection waits while its disk catches up.
-func (tr *Transport) Upload(ctx context.Context, t Target, path string, size int64, body io.Reader, replace bool) error {
+// Fits answers whether an upload of size bytes to path would be taken, without
+// sending any of them: the helper must guard files, a file that is there needs
+// replace, and the disk must keep proto.FilesUploadMargin free. The dashboard
+// asks this before it sends a file's bytes, so a refusal is answered in words
+// rather than a dropped connection; Upload asks again, and the helper checks
+// once more as it writes (#1234).
+func (tr *Transport) Fits(ctx context.Context, t Target, path string, size int64, replace bool) error {
 	h, _ := tr.Hub.(Helloer)
 	if err := Guarded(h, t.Server); err != nil {
 		return err
@@ -379,6 +372,27 @@ func (tr *Transport) Upload(ctx context.Context, t Target, path string, size int
 	if size > st.Free-proto.FilesUploadMargin {
 		return &RefusedError{Code: proto.FilesNoRoom, Message: files.NoRoomWords(size, st.Free)}
 	}
+	return nil
+}
+
+// Upload sends body to the helper as the file job's Path, exactly size bytes.
+// The helper replaces the file only when all of them arrived; a body that
+// stops early leaves the file as it was and the answer says so.
+//
+// A file that is there is replaced only with replace (the person chose
+// Replace), and an upload that would leave the disk under
+// proto.FilesUploadMargin free is refused (#1234). Both are checked before a
+// byte is sent, and the helper checks again as it writes.
+//
+// A helper that takes windowed streams (#1110) gets at most a window of
+// bytes it has not acknowledged, so a slow disk on the server slows this
+// upload alone, never the helper's connection. An older helper gets the
+// bytes as before, and its connection waits while its disk catches up.
+func (tr *Transport) Upload(ctx context.Context, t Target, path string, size int64, body io.Reader, replace bool) error {
+	if err := tr.Fits(ctx, t, path, size, replace); err != nil {
+		return err
+	}
+	h, _ := tr.Hub.(Helloer)
 	id := tr.Streams.NextID()
 	job := proto.FilesJob{Volume: t.Volume, User: t.User, ReadOnly: t.ReadOnly, Op: proto.FilesPut, Path: path, Size: size, Replace: replace}
 	var up *upload

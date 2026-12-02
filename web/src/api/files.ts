@@ -102,6 +102,21 @@ export const uploadURL = (ws: string, id: string, volume: string, path: string, 
 	`${base(ws, id)}/upload?${q(volume, path)}${replace ? '&replace=1' : ''}`
 
 /**
+ * Asks, before any byte is sent, whether an upload of size bytes to path would
+ * be taken. It fails with the same refusals the upload would (files_exists,
+ * files_too_big, files_space), so a large file is never sent only to be
+ * refused; the upload itself checks again (#1234).
+ */
+export const uploadFits = (
+	ws: string,
+	id: string,
+	volume: string,
+	path: string,
+	size: number,
+	replace = false,
+) => api(`${base(ws, id)}/upload-check?${q(volume, path)}&size=${size}${replace ? '&replace=1' : ''}`)
+
+/**
  * Uploads one file, telling how far it is. A failure is an ApiError with the
  * control server's words; a dropped connection replaces nothing (the server
  * needs every byte it was told of).

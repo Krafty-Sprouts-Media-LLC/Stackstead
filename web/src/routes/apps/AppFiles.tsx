@@ -31,6 +31,7 @@ import {
 	saveText,
 	textQuery,
 	upload,
+	uploadFits,
 	uploadURL,
 	withLineEnds,
 } from '@/api/files'
@@ -395,7 +396,9 @@ function FolderView({
 			for (const f of files) {
 				now = f.name
 				try {
-					await upload(uploadURL(ws, place.via, place.name, inFolder(path, f.name), replacing), f, (n) => {
+					const to = inFolder(path, f.name)
+					await uploadFits(ws, place.via, place.name, to, f.size, replacing)
+					await upload(uploadURL(ws, place.via, place.name, to, replacing), f, (n) => {
 						const pct = total ? Math.floor(((before + n) / total) * 100) : 100
 						say(
 							`Uploading ${what} to ${where}`,
