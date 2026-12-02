@@ -23,6 +23,10 @@
 	--bg: #ffffff;
 	--surface: #ffffff;
 	--side: #f6f7f9;
+	/* V7's terminal panel's shadow (redesign/v7 .t7-panel), the same in both themes. */
+	--shadow-term: 0 1px 2px rgb(18 21 28 / 0.08);
+	/* V7's rail above the work below 1100px: its choices' column (redesign/v7 .l7-rail). */
+	--rail-choices: 200px;
 	--sunken: #f3f4f7;
 	--fill-2: #e9ebf0;
 	--line: #e7e9ee;
@@ -116,6 +120,10 @@
 	--bg: #0d0f14;
 	--surface: #0d0f14;
 	--side: #0a0c10;
+	/* V7's terminal panel's shadow (redesign/v7 .t7-panel), the same in both themes. */
+	--shadow-term: 0 1px 2px rgb(18 21 28 / 0.08);
+	/* V7's rail above the work below 1100px: its choices' column (redesign/v7 .l7-rail). */
+	--rail-choices: 200px;
 	--sunken: #161922;
 	--fill-2: #1f2330;
 	--line: #222632;
@@ -631,9 +639,9 @@
 @utility h-term {
 	height: calc(100vh - 300px);
 }
-/* Its shadow alone, as drawn (a theme shadow would add Tailwind's empty ring layers). */
+/* Its shadow alone, the --shadow-term token as drawn (a theme shadow would add Tailwind's empty ring layers). */
 @utility shadow-term {
-	box-shadow: 0 1px 2px rgb(18 21 28 / 0.08);
+	box-shadow: var(--shadow-term);
 }
 @utility min-h-term {
 	min-height: 520px;
@@ -648,7 +656,7 @@
 	--breakpoint-rail-s: 721px;
 }
 @utility grid-cols-rail {
-	grid-template-columns: 200px minmax(0, 1fr);
+	grid-template-columns: var(--rail-choices) minmax(0, 1fr);
 }
 @utility transition-rail {
 	transition:

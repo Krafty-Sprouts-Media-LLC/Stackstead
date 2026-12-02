@@ -10,6 +10,7 @@
 // clickable links; find with Ctrl+Shift+F; the terminal fits its box.
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { inColour } from './colour'
 import type { Opened } from './useTerminal'
 import { useTerminal } from './useTerminal'
 import type { Screen } from './xterm'
@@ -67,7 +68,7 @@ export function TerminalBox({
 	const introRef = useRef(intro)
 	introRef.current = intro
 	const t = useTerminal(ws, query, write, (o) =>
-		write(`\x1b[38;2;139;147;161m${introRef.current(o)}\x1b[0m\r\n`),
+		write(`${inColour('--term-quiet', introRef.current(o))}\r\n`),
 	)
 	const [ask, setAsk] = useState<{ text: string; words: string } | null>(null)
 	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
@@ -180,7 +181,7 @@ export function TerminalBox({
 		}
 		if (said.current === closedWords || !shown || !screen.current) return
 		said.current = closedWords
-		screen.current.write(`\r\n\x1b[38;2;139;147;161m${closedWords}\x1b[0m\r\n`)
+		screen.current.write(`\r\n${inColour('--term-quiet', closedWords)}\r\n`)
 	}, [closedWords, shown])
 
 	const minutes = Math.round((opened?.closesAfter ?? 900) / 60)

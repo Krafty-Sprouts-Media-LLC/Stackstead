@@ -7,6 +7,7 @@ import { SearchAddon } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
+import { themeColour } from './colour'
 
 /** What the page needs from the terminal on screen. */
 export type Screen = {
@@ -53,17 +54,27 @@ export function makeScreen(el: HTMLElement): Screen {
 	while (painted && /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(painted).backgroundColor))
 		painted = painted.parentElement
 	const css = getComputedStyle(painted ?? el)
-	const font = '"Geist Mono Variable", ui-monospace, monospace'
+	const green = themeColour('--term-ok')
+	// The box's own type (redesign/v7 .t7-box): its family, size and line height come from the
+	// box's classes (font-mono, text-more, leading-term), not from numbers written here.
+	const box = getComputedStyle(el)
+	const size = Number.parseFloat(box.fontSize)
+	const line = Number.parseFloat(box.lineHeight)
 	const term = new Terminal({
 		cursorBlink: true,
-		fontFamily: font,
-		fontSize: 13,
-		// The drawing's lines are 13px × 1.7 apart (redesign/v7 .t7-box); xterm multiplies its own
-		// cell's height, which is taller than 13px, so the factor is worked out from it.
-		lineHeight: rowFactor(el, font, 13, 1.7),
+		fontFamily: box.fontFamily,
+		...(size > 0 && { fontSize: size }),
+		// xterm multiplies its own cell's height, which is taller than the font's size, so the
+		// factor that puts rows the box's line height apart is worked out from it.
+		...(size > 0 && line > 0 && { lineHeight: rowFactor(el, box.fontFamily, size, line / size) }),
 		scrollback: 5000,
-		// The words in the box's own colour (redesign/v7 .t7-box), not the panel's inherited ink.
-		theme: { background: css.backgroundColor, foreground: getComputedStyle(el).color },
+		// The words in the box's own colour, not the panel's inherited ink; the prompt's green
+		// is the drawing's (redesign/v7 .t7-in .g), from the theme's --term-ok.
+		theme: {
+			background: css.backgroundColor,
+			foreground: box.color,
+			...(green && { green, brightGreen: green }),
+		},
 	})
 	const fit = new FitAddon()
 	const search = new SearchAddon()

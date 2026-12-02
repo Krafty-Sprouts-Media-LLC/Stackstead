@@ -35,3 +35,12 @@ func Gone(err error) bool { return gone(err) }
 
 // GoneReason is what a run whose point the storage no longer holds says.
 const GoneReason = goneReason
+
+// SetListBatch sets how many points one reconcile listing asks about; 0
+// restores the default.
+func SetListBatch(n int) {
+	if n == 0 {
+		n = defaultListBatch
+	}
+	listBatch = n
+}

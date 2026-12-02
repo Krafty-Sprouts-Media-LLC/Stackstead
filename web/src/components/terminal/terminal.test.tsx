@@ -63,6 +63,8 @@ describe('the terminal box', () => {
 		['access', 'Your access changed, so the session ended.'],
 		['end', 'You ended the session. Open a new one to keep going.'],
 	])('a session ended (%s) says why', async (reason, words) => {
+		// The quiet line takes the theme's --term-quiet, whatever it is.
+		document.documentElement.style.setProperty('--term-quiet', '#010203')
 		box()
 		const s = openIt()
 		await waitFor(() => expect(screenLog.written).toContain('A shell inside web'))
@@ -70,8 +72,9 @@ describe('the terminal box', () => {
 		await waitFor(() => expect(screenLog.written).toContain(words))
 		expect(screen.queryByRole('button', { name: 'End' })).not.toBeInTheDocument()
 		// As drawn, the sentence is the box's last, quiet line, under what was on screen.
-		expect(screenLog.written).toContain(`\x1b[38;2;139;147;161m${words}\x1b[0m`)
+		expect(screenLog.written).toContain(`\x1b[38;2;1;2;3m${words}\x1b[0m`)
 		expect(screen.getByText('Session ended')).toBeInTheDocument()
+		document.documentElement.style.removeProperty('--term-quiet')
 	})
 
 	it.each([
