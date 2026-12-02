@@ -1,0 +1,105 @@
+package services_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+)
+
+// #1236: Compose's references, as Compose fills them in.
+func TestInterpolate(t *testing.T) {
+	vars := map[string]string{"SET": "6g", "EMPTY": ""}
+	lookup := func(n string) (string, bool) { v, ok := vars[n]; return v, ok }
+	for _, c := range []struct {
+		in, want string
+		needs    []string
+	}{
+		{"${SET:-3g}", "6g", nil},
+		{"${NOPE:-3g}", "3g", nil},
+		{"${EMPTY:-3g}", "3g", nil},
+		{"${EMPTY-3g}", "", nil},
+		{"${NOPE:-${SET:-1g}}", "6g", nil},
+		{"${NOPE:-${ALSO_NOPE:-1g}}", "1g", nil},
+		{"${NOPE}", "", []string{"NOPE"}},
+		{"$NOPE", "", []string{"NOPE"}},
+		{"${EMPTY:?say}", "", []string{"EMPTY"}},
+		{"${EMPTY?say}", "", nil},
+		{"${SET:+2}", "2", nil},
+		{"${NOPE:+2}", "", nil},
+		{"$${SET}", "${SET}", nil},
+		{"$$SET", "$SET", nil},
+		{"${SET}b", "6gb", nil},
+		{"${NOPE:-a}}", "a}", nil},
+	} {
+		r := services.Interpolate(c.in, lookup)
+		if r.Value != c.want || !slices.Equal(r.Needs, c.needs) {
+			t.Errorf("Interpolate(%q) = %q, needs %v; want %q, needs %v", c.in, r.Value, r.Needs, c.want, c.needs)
+		}
+	}
+}
+
+// #1236: a setting written with a variable is read from the part's variables
+// at each deploy; with none set it keeps its value; a value that can't be
+// read is a problem, named with the setting as written.
+func TestSettings_FilledFromVariables(t *testing.T) {
+	st := services.Defaults()
+	st.MemoryBytes, st.ShmBytes = 3<<30, 1<<30
+	st.Health = services.Health{Kind: "exec", Command: []string{"true"}, Timeout: services.Duration{Duration: 5 * time.Minute}}
+	st.FromVars = map[string]string{
+		services.FromMemory:   "${VIDEO_WORKER_MEMORY:-3g}",
+		services.FromShm:      "${CHROME_WORKER_SHM:-1gb}",
+		services.FromReplicas: "${COPIES:-1}",
+		services.FromInterval: "${HEALTH_INTERVAL:-30s}",
+		services.FromRetries:  "${HEALTH_RETRIES:-3}",
+	}
+	same, problems := st.Filled(map[string]string{})
+	if len(problems) > 0 || same.MemoryBytes != 3<<30 || same.ShmBytes != 1<<30 || same.Replicas != 1 {
+		t.Fatalf("with nothing set: memory %d, shm %d, copies %d, problems %v", same.MemoryBytes, same.ShmBytes, same.Replicas, problems)
+	}
+	got, problems := st.Filled(map[string]string{"VIDEO_WORKER_MEMORY": "6g", "COPIES": "3", "HEALTH_RETRIES": "20"})
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	if got.MemoryBytes != 6<<30 || got.Replicas != 3 || got.ShmBytes != 1<<30 {
+		t.Errorf("memory %d, copies %d, shm %d; want 6 GiB, 3 and 1 GiB", got.MemoryBytes, got.Replicas, got.ShmBytes)
+	}
+	if got.Health.Timeout.Duration != 20*time.Minute {
+		t.Errorf("health window %v, want 20 retries of 30s and 30s", got.Health.Timeout)
+	}
+	if st.MemoryBytes != 3<<30 || st.FromVars[services.FromMemory] != "${VIDEO_WORKER_MEMORY:-3g}" {
+		t.Errorf("the settings themselves changed: %d, %v", st.MemoryBytes, st.FromVars)
+	}
+	_, problems = st.Filled(map[string]string{"VIDEO_WORKER_MEMORY": "lots"})
+	if len(problems) != 1 || !strings.Contains(problems[0], `memory limit is written as ${VIDEO_WORKER_MEMORY:-3g}, which gives "lots"`) {
+		t.Errorf("problems = %v", problems)
+	}
+	_, problems = st.Filled(map[string]string{"CHROME_WORKER_SHM": "4g", "VIDEO_WORKER_MEMORY": "2g"})
+	if len(problems) != 1 || !strings.Contains(problems[0], "less than the memory limit") {
+		t.Errorf("shared memory over the limit: problems = %v", problems)
+	}
+}
+
+// #1236: a setting changed by hand is no longer read from its variable.
+func TestSettings_KeepFromVars(t *testing.T) {
+	before := services.Defaults()
+	before.MemoryBytes = 3 << 30
+	before.FromVars = map[string]string{services.FromMemory: "${M:-3g}", services.FromShm: "${S:-1g}"}
+	after := before
+	after.FromVars = map[string]string{services.FromMemory: "${M:-3g}", services.FromShm: "${S:-1g}"}
+	after.MemoryBytes = 4 << 30
+	after.KeepFromVars(before)
+	if _, ok := after.FromVars[services.FromMemory]; ok {
+		t.Errorf("memory changed by hand is still read from its variable: %v", after.FromVars)
+	}
+	if after.FromVars[services.FromShm] != "${S:-1g}" {
+		t.Errorf("shared memory, not changed, lost its variable: %v", after.FromVars)
+	}
+	bad := services.Defaults()
+	bad.FromVars = map[string]string{"user": "${U}"}
+	if bad.Check() == nil {
+		t.Error("a setting a variable cannot set was accepted")
+	}
+}

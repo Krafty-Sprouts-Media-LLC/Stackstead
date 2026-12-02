@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -153,8 +154,7 @@ func healthWindow(hc *types.HealthCheckConfig) time.Duration {
 	if hc.Retries != nil {
 		retries = *hc.Retries
 	}
-	w := d(hc.StartPeriod, 0) + time.Duration(retries)*(d(hc.Interval, 30*time.Second)+d(hc.Timeout, 30*time.Second))
-	return min(max(w, services.DefaultHealthTimeout), services.MaxHealthTimeout)
+	return services.HealthWindow(d(hc.StartPeriod, 0), d(hc.Interval, 30*time.Second), d(hc.Timeout, 30*time.Second), retries)
 }
 
 // repoBuild is a build: as paths inside the repository the file came from;
@@ -221,9 +221,10 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		return ImportPlan{}, err
 	}
 	var typedNotes []ReportLine
+	var typedVars map[string]map[string]string
 	var tErr error
 	written := file
-	if file, typedNotes, tErr = settleTyped(file); tErr != nil {
+	if file, typedNotes, typedVars, tErr = settleTyped(file); tErr != nil {
 		return ImportPlan{}, tErr
 	}
 	if opt.StripDokploy {
@@ -257,9 +258,11 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 	}
 	// ${VAR} references are left as written, so they can be found below.
 	// A field compose-go still cannot read is left out with a note, never
-	// the whole file (#1229).
+	// the whole file (#1229). Each try leaves out at least one more field,
+	// so the tries end; a field that is not a number, size, duration or
+	// switch is never left out, and refuses the file (#1236).
 	var proj *types.Project
-	for tries := 0; ; tries++ {
+	for {
 		if err := os.WriteFile(main, file, 0o600); err != nil {
 			return ImportPlan{}, err
 		}
@@ -273,11 +276,14 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		if err == nil {
 			break
 		}
-		less, notes, ok := leaveOut(file, written, err)
-		if !ok || tries >= 10 {
+		less, notes, left, ok := leaveOut(file, written, err)
+		if !ok {
 			return ImportPlan{}, fmt.Errorf("this Compose file could not be read: %w", err)
 		}
 		file, typedNotes = less, append(typedNotes, notes...)
+		for _, l := range left {
+			delete(typedVars[l[0]], l[1])
+		}
 	}
 	var p ImportPlan
 	p.Report = append(p.Report, typedNotes...)
@@ -320,7 +326,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 			p.note(Unsupported, "%s: has no image.", n)
 			continue
 		}
-		ps, db := planService(&p, dir, files, n, sc, binds)
+		ps, db := planService(&p, dir, files, n, sc, binds, typedVars[n])
 		if build != nil {
 			ps.Image, ps.Tag, ps.Build, db = "", "", build, nil
 		}
@@ -376,13 +382,11 @@ func notApplied(p *ImportPlan, n string, sc types.ServiceConfig) {
 	if sc.ReadOnly {
 		say("read_only", "the container's files can be written.")
 	}
-	if sc.MemLimit > 0 || sc.CPUS > 0 {
-		say("mem_limit/cpus", "set them in its Settings, Resources.")
-	}
 }
 
-// planService maps one Compose service.
-func planService(p *ImportPlan, dir string, files map[string][]byte, n string, sc types.ServiceConfig, binds map[string]map[string]string) (PlannedService, *PlannedDatabase) {
+// planService maps one Compose service. typed is its typed values written
+// with a variable, by path, as written (settleTyped).
+func planService(p *ImportPlan, dir string, files map[string][]byte, n string, sc types.ServiceConfig, binds map[string]map[string]string, typed map[string]string) (PlannedService, *PlannedDatabase) {
 	image, tag := splitImage(sc.Image)
 	ps := PlannedService{Name: n, Image: image, Tag: tag, Settings: services.Defaults()}
 	st := &ps.Settings
@@ -544,6 +548,16 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 			st.MemoryBytes = int64(lim.MemoryBytes)
 		}
 	}
+	// mem_limit and cpus are the same limits, written the older way: they
+	// apply when deploy: does not set them (#1236).
+	limits := sc.Deploy != nil && sc.Deploy.Resources.Limits != nil
+	if st.MemoryBytes == 0 && sc.MemLimit > 0 && (!limits || sc.Deploy.Resources.Limits.MemoryBytes == 0) && typed["deploy.resources.limits.memory"] == "" {
+		st.MemoryBytes = int64(sc.MemLimit)
+	}
+	if st.CPU == 0 && sc.CPUS > 0 && (!limits || sc.Deploy.Resources.Limits.NanoCPUs == 0) && typed["deploy.resources.limits.cpus"] == "" {
+		st.CPU = cores(sc.CPUS)
+	}
+	fromVars(p, n, sc, st, typed)
 	for dep := range sc.DependsOn {
 		ps.DependsOn = append(ps.DependsOn, dep)
 	}
@@ -847,4 +861,89 @@ func bindSources(file []byte) map[string]map[string]string {
 		out[n] = m
 	}
 	return out
+}
+
+// fromVars keeps each setting the file writes with a variable as written, so
+// it is read from the variable at each deploy and changing the variable
+// changes it (#1236); the setting holds its value with no variable set. A
+// variable a typed value cannot do without is required, as Compose refuses
+// to start without it.
+func fromVars(p *ImportPlan, n string, sc types.ServiceConfig, st *services.Settings, typed map[string]string) {
+	if len(typed) == 0 {
+		return
+	}
+	paths := make([]string, 0, len(typed))
+	for path := range typed {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		st.RequiredVars = append(st.RequiredVars, services.Interpolate(typed[path], unset).Needs...)
+	}
+	applied := map[string]bool{}
+	set := func(key, path string) {
+		if e, ok := typed[path]; ok {
+			if st.FromVars == nil {
+				st.FromVars = map[string]string{}
+			}
+			st.FromVars[key] = e
+			applied[path] = true
+		}
+	}
+	set(services.FromShm, "shm_size")
+	set(services.FromStopGrace, "stop_grace_period")
+	set(services.FromReplicas, "deploy.replicas")
+	if _, ok := typed["deploy.resources.limits.memory"]; ok || (sc.Deploy != nil && sc.Deploy.Resources.Limits != nil && sc.Deploy.Resources.Limits.MemoryBytes > 0) {
+		set(services.FromMemory, "deploy.resources.limits.memory")
+	} else {
+		set(services.FromMemory, "mem_limit")
+	}
+	if _, ok := typed["deploy.resources.limits.cpus"]; ok || (sc.Deploy != nil && sc.Deploy.Resources.Limits != nil && sc.Deploy.Resources.Limits.NanoCPUs > 0) {
+		set(services.FromCPU, "deploy.resources.limits.cpus")
+	} else {
+		set(services.FromCPU, "cpus")
+	}
+	// The health check's window is worked out from its four timings, so
+	// when one is written with a variable all four are kept, as written.
+	if hc := sc.HealthCheck; hc != nil && st.Health.Kind == "exec" {
+		health := map[string]string{"interval": services.FromInterval, "timeout": services.FromTimeout, "start_period": services.FromStartPeriod, "retries": services.FromRetries}
+		withVar := false
+		for f := range health {
+			_, ok := typed["healthcheck."+f]
+			withVar = withVar || ok
+		}
+		if withVar {
+			literal := map[string]string{}
+			if hc.Interval != nil {
+				literal["interval"] = time.Duration(*hc.Interval).String()
+			}
+			if hc.Timeout != nil {
+				literal["timeout"] = time.Duration(*hc.Timeout).String()
+			}
+			if hc.StartPeriod != nil {
+				literal["start_period"] = time.Duration(*hc.StartPeriod).String()
+			}
+			if hc.Retries != nil {
+				literal["retries"] = strconv.FormatUint(*hc.Retries, 10)
+			}
+			for f, key := range health {
+				if _, ok := typed["healthcheck."+f]; ok {
+					set(key, "healthcheck."+f)
+				} else if v, ok := literal[f]; ok {
+					if st.FromVars == nil {
+						st.FromVars = map[string]string{}
+					}
+					st.FromVars[key] = v
+				}
+			}
+		}
+	}
+	// Say which variable each one reads, with its value until it is set.
+	for _, path := range paths {
+		r := services.Interpolate(typed[path], unset)
+		if !applied[path] || len(r.Needs) > 0 || strings.TrimSpace(r.Value) == "" || len(r.Uses) == 0 {
+			continue
+		}
+		p.note(Info, "%s: %s takes its value from %s when you set it in Stackstead; until then it is %s.", n, path, strings.Join(r.Uses, " or "), strings.TrimSpace(r.Value))
+	}
 }

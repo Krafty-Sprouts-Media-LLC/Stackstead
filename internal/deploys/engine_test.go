@@ -734,3 +734,41 @@ func TestChecks_NoAppAddressHoldsTheDeploy(t *testing.T) {
 		t.Fatalf("a deploy that failed its checks reached the server: %v", h.kinds())
 	}
 }
+
+// #1236: a setting an imported Compose file writes with a variable is read
+// from the environment's variables at each deploy: setting the variable
+// changes the part's memory limit, and a value that can't be read holds the
+// deploy. A limit changed by hand is no longer read from the variable.
+func TestDeploy_TypedSettingFollowsItsVariable(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	video := f.must(t, dev, "service.create", map[string]any{"environmentId": f.env, "name": "worker-video", "image": "ghcr.io/org/worker", "tag": "v1",
+		"settings": map[string]any{"memoryBytes": 3 << 30, "fromVars": map[string]string{"memoryBytes": "${VIDEO_WORKER_MEMORY:-3g}"}}})["id"].(uuid.UUID)
+	memory := func() int64 {
+		for _, s := range h.lastDesired().Services {
+			if s.ID == video.String() {
+				return s.MemoryBytes
+			}
+		}
+		t.Fatal("worker-video is not in the desired state")
+		return 0
+	}
+	deploy := func() deploys.Deployment {
+		return f.deploy(t, e, deploys.Request{ServiceID: &video, Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	}
+	if d := deploy(); d.Status != deploys.StatusSucceeded || memory() != 3<<30 {
+		t.Fatalf("with nothing set: %s %s, memory %d, want 3 GiB", d.Status, d.Reason, memory())
+	}
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "VIDEO_WORKER_MEMORY", "value": "6g"})
+	if d := deploy(); d.Status != deploys.StatusSucceeded || memory() != 6<<30 {
+		t.Fatalf("with VIDEO_WORKER_MEMORY=6g: %s %s, memory %d, want 6 GiB", d.Status, d.Reason, memory())
+	}
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "VIDEO_WORKER_MEMORY", "value": "lots"})
+	if d := deploy(); d.Status != deploys.StatusFailed || d.FailedStep != "checks" || !strings.Contains(d.Reason, `memory limit is written as ${VIDEO_WORKER_MEMORY:-3g}, which gives "lots"`) {
+		t.Fatalf("with VIDEO_WORKER_MEMORY=lots: %s at %s: %q", d.Status, d.FailedStep, d.Reason)
+	}
+	f.must(t, dev, "service.update_settings", map[string]any{"serviceId": video, "settings": map[string]any{"memoryBytes": 2 << 30}})
+	if d := deploy(); d.Status != deploys.StatusSucceeded || memory() != 2<<30 {
+		t.Fatalf("after a limit set by hand: %s %s, memory %d, want 2 GiB", d.Status, d.Reason, memory())
+	}
+}

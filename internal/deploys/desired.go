@@ -87,7 +87,13 @@ func (e *Engine) liveService(ctx context.Context, q db.Querier, s services.Servi
 	if err != nil {
 		return proto.DesiredService{}, variables.Resolved{}, err
 	}
-	return toDesired(s, image, *s.LiveSettings, res, auth), res, nil
+	// A setting written with a variable that can't be read now keeps its
+	// value with no variable set, rather than stop what runs (#1236).
+	st, unreadable := s.LiveSettings.Filled(res.Env)
+	if len(unreadable) > 0 {
+		st = *s.LiveSettings
+	}
+	return toDesired(s, image, st, res, auth), res, nil
 }
 
 // buildDesired is everything a server should run: each deployed service as
