@@ -37,7 +37,10 @@ type NotOursError struct {
 	Changed bool   // Stackstead's mark is on it: made by Stackstead, changed by the owner
 }
 
-func (e *NotOursError) Error() string        { return ErrNotOurs.Error() }
+// Error is ErrNotOurs's text.
+func (e *NotOursError) Error() string { return ErrNotOurs.Error() }
+
+// Is makes errors.Is(err, ErrNotOurs) true.
 func (e *NotOursError) Is(target error) bool { return target == ErrNotOurs }
 
 // notOurs is the error for record r, left alone.

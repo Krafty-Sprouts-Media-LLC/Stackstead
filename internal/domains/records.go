@@ -111,7 +111,7 @@ func trackBefore(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host, ip
 
 // errTrackedElsewhere: trackBefore found the name's record kept for another
 // address.
-var errTrackedElsewhere = errors.New("Stackstead already keeps this name's DNS record for another address")
+var errTrackedElsewhere = errors.New("the DNS record of this name is kept for another address")
 
 // olds are the addresses a record of Stackstead's may still be at: the one
 // it set and those moves cut short were going to, never to itself.
