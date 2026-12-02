@@ -49,7 +49,7 @@ type Tab = Exclude<ProjectSection, 'services'>
 
 /** One app at one of its sections; env is the environment name from the address. */
 /** The tabs rebuilt to V7, which use the page's full width (the rest keep v6's until theirs). */
-const V7_TABS = new Set<string>(['deployments', 'metrics'])
+const V7_TABS = new Set<string>(['deployments', 'metrics', 'variables'])
 
 export function ProjectPage({
 	id,
@@ -239,6 +239,7 @@ function AppSectionView({
 				{section === 'terminal' && <TerminalTab p={p} env={current} part={part} href={here} />}
 				{section === 'variables' && current && (
 					<AppVariables
+						app={p.name}
 						envId={current.id}
 						parts={
 							partsOf.data?.parts.filter((x) => x.kind !== 'outside') ??
