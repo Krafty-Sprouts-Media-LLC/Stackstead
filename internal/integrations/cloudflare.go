@@ -28,6 +28,23 @@ const ManagedComment = "managed by Stackstead"
 // ErrNotOurs means a record of that name exists that Stackstead did not make.
 var ErrNotOurs = errors.New("a DNS record of that name exists that Stackstead did not make")
 
+// NotOursError is ErrNotOurs (errors.Is matches it) with what the record
+// left alone is: where it points, and whether it carries Stackstead's mark,
+// that is, Stackstead made it and the owner pointed it elsewhere since
+// (#1245), rather than one Stackstead never made.
+type NotOursError struct {
+	Content string // where it points (an address, or a name for a CNAME)
+	Changed bool   // Stackstead's mark is on it: made by Stackstead, changed by the owner
+}
+
+func (e *NotOursError) Error() string        { return ErrNotOurs.Error() }
+func (e *NotOursError) Is(target error) bool { return target == ErrNotOurs }
+
+// notOurs is the error for record r, left alone.
+func notOurs(r Record) error {
+	return &NotOursError{Content: r.Content, Changed: r.Comment == ManagedComment}
+}
+
 // Cloudflare talks to Cloudflare's API with one token.
 type Cloudflare struct {
 	BaseURL string // empty means CloudflareAPI
@@ -188,12 +205,13 @@ func (c Cloudflare) Ensure(ctx context.Context, z Zone, host, ip string, proxied
 // while it still points at one of them, or already at ip (from may be
 // empty: then only a record already at ip is its own). One the owner pointed elsewhere
 // by hand is theirs now (ErrNotOurs, #559), and is never moved back. With no
-// record at all, one is made, as Ensure does.
-func (c Cloudflare) EnsureFrom(ctx context.Context, z Zone, host string, from []string, ip string) (string, error) {
+// record at all, one is made, as Ensure does, proxied as asked; a record of
+// the other address type it replaces passes on its proxy setting (#1245).
+func (c Cloudflare) EnsureFrom(ctx context.Context, z Zone, host string, from []string, ip string, proxied bool) (string, error) {
 	if from == nil {
 		from = []string{}
 	}
-	return c.ensure(ctx, z, host, from, ip, false)
+	return c.ensure(ctx, z, host, from, ip, proxied)
 }
 
 // RemoveOwn deletes host's A or AAAA record if Stackstead made it and it
@@ -246,7 +264,7 @@ func (c Cloudflare) MoveOwn(ctx context.Context, z Zone, host string, from []str
 			continue
 		}
 		if r.Comment != ManagedComment || (r.Content != to && !slices.Contains(from, r.Content)) {
-			return "", ErrNotOurs
+			return "", notOurs(r)
 		}
 		found = true
 		proxied = proxied || r.Proxied
@@ -309,7 +327,7 @@ func (c Cloudflare) ensure(ctx context.Context, z Zone, host string, from []stri
 			continue
 		}
 		if r.Comment != ManagedComment || (from != nil && r.Content != ip && !slices.Contains(from, r.Content)) {
-			return "", ErrNotOurs
+			return "", notOurs(r)
 		}
 		// One record of its own is kept; any other of its own (another
 		// type, or a second of the same type left by a move cut short) goes.
@@ -322,6 +340,15 @@ func (c Cloudflare) ensure(ctx context.Context, z Zone, host string, from []stri
 	what := "unchanged"
 	switch {
 	case ours == nil:
+		// A record of its own it replaces (an A, on a move to IPv6) passes
+		// on the owner's proxy setting: turned off, the server's address
+		// would be exposed and Cloudflare's protection skipped (#1245).
+		if len(stale) > 0 {
+			proxied = false
+			for _, r := range stale {
+				proxied = proxied || r.Proxied
+			}
+		}
 		if err := c.do(ctx, http.MethodPost, "/zones/"+z.ID+"/dns_records", Record{Type: typ, Name: host, Content: ip, TTL: 1, Proxied: proxied, Comment: ManagedComment}, nil); err != nil {
 			return "", err
 		}

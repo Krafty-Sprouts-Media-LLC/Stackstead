@@ -124,7 +124,7 @@ func TemporaryWithNote(ctx context.Context, q db.Querier, s services.Service) (h
 		if problem == "" || ip == nil {
 			return h, ""
 		}
-		return TemporaryHost(label, env, ip), problem + " Until it is Stackstead's, the app answers at this address instead of " + h + "."
+		return TemporaryHost(label, env, ip), problem + " So the app answers at this address instead of " + h + "."
 	}
 	return TemporaryHost(label, env, ip), ""
 }
@@ -421,6 +421,14 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 	reg.Register(actions.Definition{
 		Name: "domain.add", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			// The record sync's lock, once taken below, is held until the
+			// transaction ends (#1204); an error return lets it go here.
+			var unlock func()
+			defer func() {
+				if unlock != nil {
+					unlock()
+				}
+			}()
 			var in struct {
 				ServiceID   uuid.UUID
 				Host        string
@@ -550,20 +558,43 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 					viaDNS = d.Certs != nil
 					if ip == nil {
 						note = " Its DNS record is made once the server has connected."
-					} else if what, err := cf.Ensure(ctx, zone, host, ip.String(), in.Proxied); errors.Is(err, integrations.ErrNotOurs) {
-						noteRecord(ctx, tx, c.WorkspaceID, recordDomain, host, ip.String(), err)
-						note = " " + host + " already has a DNS record Stackstead did not make, so it was left alone: point it to " + ip.String() + " yourself."
-					} else if err != nil {
-						return actions.Result{}, actions.Invalid("Cloudflare refused the DNS record for " + host + ": " + err.Error())
 					} else {
-						// Kept, so the record goes when the domain does (#559).
-						noteRecord(ctx, tx, c.WorkspaceID, recordDomain, host, ip.String(), nil)
-						note = " Its DNS record was " + what + " in Cloudflare, and its certificate comes through DNS."
+						// With the record sync (d.Certs), Cloudflare is changed
+						// under its lock, held until this transaction ends, and
+						// the record is tracked before it is made, outside the
+						// transaction (#1204): no sweep acts on the host
+						// meanwhile, and should the commit fail, the record is
+						// still tracked and the next sweep removes it.
+						var q db.Querier = tx
+						if d.Certs != nil {
+							d.Certs.syncMu.Lock()
+							unlock = d.Certs.syncMu.Unlock
+							q = d.Certs.Pool
+							if err := trackBefore(ctx, q, c.WorkspaceID, recordDomain, host, ip.String(), in.Proxied); err != nil {
+								return actions.Result{}, err
+							}
+						}
+						what, err := cf.Ensure(ctx, zone, host, ip.String(), in.Proxied)
+						switch {
+						case errors.Is(err, integrations.ErrNotOurs):
+							noteRecord(ctx, q, c.WorkspaceID, recordDomain, host, ip.String(), err)
+							note = " " + host + " already has a DNS record Stackstead did not make, so it was left alone: point it to " + ip.String() + " yourself."
+						case err != nil:
+							noteRecord(ctx, q, c.WorkspaceID, recordDomain, host, ip.String(), err)
+							return actions.Result{}, actions.Invalid("Cloudflare refused the DNS record for " + host + ": " + err.Error())
+						default:
+							// Kept, so the record goes when the domain does (#559).
+							noteRecord(ctx, q, c.WorkspaceID, recordDomain, host, ip.String(), nil)
+							note = " Its DNS record was " + what + " in Cloudflare, and its certificate comes through DNS."
+						}
 					}
 				}
 			}
 			_, _, server := where(ctx, tx, s)
+			finally := unlock
+			unlock = nil // let go once the transaction ends, not now
 			return actions.Result{
+				Finally:  finally,
 				Output:   map[string]any{"id": id, "host": host},
 				Activity: activity.Entry{Summary: "Added " + host + " to " + s.Name + "." + addedRole(role, stepped) + note, TargetKind: "domain", TargetID: id.String()},
 				AfterCommit: func() {

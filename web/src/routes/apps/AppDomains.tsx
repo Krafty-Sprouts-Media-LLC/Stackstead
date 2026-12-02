@@ -35,8 +35,13 @@ const RENEW_DAYS = 30
 
 /** What an address is and where its certificate stands, in one sentence. */
 export function addressLine(a: Address, now = Date.now()): string {
-	if (a.kind !== 'own') return `Its temporary address${a.note === 'for testing' ? ', for testing' : ''}.`
+	if (a.kind !== 'own') {
+		if (a.note === 'for testing') return 'Its temporary address, for testing.'
+		// Why the app-domain address is not used (its record is not Stackstead's).
+		return a.note ? `Its temporary address. ${a.note}` : 'Its temporary address.'
+	}
 	const what = a.wwwRedirect ? `Your domain, www.${a.host} sends visitors here.` : 'Your domain.'
+	if (a.note) return `${what} ${a.note}`
 	if (a.dns.state !== 'points-here' && a.dns.state !== 'proxied-cloudflare')
 		return `${what} ${a.dns.fix ?? 'Its DNS does not point here yet.'}`
 	if (a.cert?.lastError) return `${what} The certificate was not issued: ${a.cert.lastError}`

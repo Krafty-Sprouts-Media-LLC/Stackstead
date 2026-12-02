@@ -93,6 +93,10 @@ type Result struct {
 	// AfterCommit, if set, runs once the change is saved (never on failure),
 	// for side effects outside the database such as disconnecting a helper.
 	AfterCommit func()
+	// Finally, if set, runs once the transaction has ended, saved or not
+	// (after AfterCommit when saved): to let go of something Run held until
+	// its change is saved or dropped, such as a lock.
+	Finally func()
 }
 
 // Definition describes one action.
@@ -159,6 +163,12 @@ func (r *Registry) Execute(ctx context.Context, name string, c Call) (any, error
 	res, err := d.Run(ctx, tx, c)
 	if err != nil {
 		return nil, err
+	}
+	if res.Finally != nil {
+		defer func() {
+			_ = tx.Rollback(ctx) // ended first, whatever happens below
+			res.Finally()
+		}()
 	}
 	e := res.Activity
 	e.Action = name

@@ -259,7 +259,7 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 			continue // without what it tracks, nothing is moved; tried again next run
 		default:
 			markMoving(ctx, c.Pool, recordApp, host, r.ip)
-			_, err = cf.EnsureFrom(ctx, zone, host, olds(r.ip, append([]string{from}, moving...)...), r.ip)
+			_, err = cf.EnsureFrom(ctx, zone, host, olds(r.ip, append([]string{from}, moving...)...), r.ip, false)
 		}
 		if err != nil && c.Logf != nil {
 			c.Logf("DNS record for %s: %v", host, err)

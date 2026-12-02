@@ -113,6 +113,9 @@ export function DomainsSection({ s }: { s: Service }) {
 								cell: (a) => (
 									<>
 										<span className="font-mono text-note">{a.host}</span>
+										{a.kind === 'own' && a.note && (
+											<span className="block max-w-105 text-note text-ink-3">{a.note}</span>
+										)}
 										{a.kind === 'own' && a.dns.fix && (
 											<span className="block max-w-105 text-note text-ink-3">{a.dns.fix}</span>
 										)}
