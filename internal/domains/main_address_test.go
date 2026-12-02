@@ -375,3 +375,18 @@ func TestMainAddress_SetRoleAndRemoveTogether(t *testing.T) {
 		_, _ = f.pool.Exec(context.Background(), `delete from domains where service_id = $1`, f.web)
 	}
 }
+
+// #1179: the www twin of a path-prefixed domain keeps the prefix, so a
+// helper that does not know RedirectTo serves the app on www only under
+// the prefix, never for the whole host.
+func TestWWWTwinOfAPathPrefixKeepsThePrefix(t *testing.T) {
+	f := setup(t)
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "example.com", "pathPrefix": "/shop", "wwwRedirect": true})
+	w, ok := f.routes(t)["www.example.com"]
+	if !ok {
+		t.Fatal("no www twin")
+	}
+	if w.PathPrefix != "/shop" || w.RedirectTo != "example.com" {
+		t.Fatalf("www twin = %+v, want a redirect under /shop only", w)
+	}
+}
