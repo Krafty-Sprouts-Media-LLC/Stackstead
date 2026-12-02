@@ -6,6 +6,7 @@ package backups_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -59,7 +60,12 @@ func listingRuns(f *fleet, names []string, runs map[string]string, answer *proto
 			a.ID = j.ID
 			return a, true
 		}
-		return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Listed: true, Snapshots: names, RunOf: runs}}, true
+		listed := make([]proto.ListedPoint, 0, len(names))
+		for _, name := range names {
+			listed = append(listed, proto.ListedPoint{Name: name, Run: runs[name]})
+		}
+		missing, renamed := proto.CheckPoints(listed, j.Backup.Check)
+		return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Listed: true, Total: len(listed), Missing: missing, Renamed: renamed}}, true
 	}
 	return n
 }
@@ -219,8 +225,15 @@ func TestReconcileGivesBackAPointThatReturns(t *testing.T) {
 	if r := runByID(t, x, id); r.SnapshotID != "" {
 		t.Fatalf("not marked: %+v", r)
 	}
-	listing(x, []string{here, back, "3c3c3c3c" + strings.Repeat("0", 56)}, nil)
+	// Only its run's tag is listed, on two points: not the point it had.
+	listingRuns(x.f, []string{here, strings.Repeat("7a", 32), strings.Repeat("7b", 32)},
+		map[string]string{strings.Repeat("7a", 32): id.String(), strings.Repeat("7b", 32): id.String()}, nil)
 	x.tick(t, at(2, 0).Add(25*time.Hour))
+	if r := runByID(t, x, id); r.SnapshotID != "" {
+		t.Fatalf("given back though its name is not listed: %+v", r)
+	}
+	listing(x, []string{here, back, "3c3c3c3c" + strings.Repeat("0", 56)}, nil)
+	x.tick(t, at(2, 0).Add(50*time.Hour))
 	if r := runByID(t, x, id); r.SnapshotID != back || r.Reason != "" {
 		t.Fatalf("a point listed again = %+v, want %s offered again", r, back)
 	}
@@ -244,7 +257,8 @@ func TestReconcileChangesNothingWhenTheStorageMovesDuringTheListing(t *testing.T
 		if _, err := x.pool.Exec(context.Background(), `update backup_storages set located_at = $2 where id = $1`, x.st, at(2, 0)); err != nil {
 			t.Error(err)
 		}
-		return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Listed: true, Snapshots: []string{here}}}, true
+		missing, renamed := proto.CheckPoints([]proto.ListedPoint{{Name: here}}, j.Backup.Check)
+		return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Listed: true, Total: 1, Missing: missing, Renamed: renamed}}, true
 	}
 	x.tick(t, at(2, 0))
 	if r := runByID(t, x, gone); r.SnapshotID == "" {
@@ -276,7 +290,7 @@ func TestKeepClearsTheGoneReason(t *testing.T) {
 
 // A deleted app's point the storage no longer holds is no longer counted
 // or offered with the app; its other points are.
-func TestReconcileDropsADeletedAppsGonePoint(t *testing.T) {
+func TestReconcileMarksADeletedAppsGonePoint(t *testing.T) {
 	x := newDeletedWorld(t)
 	x.deleteShop(t, false)
 	before := x.deleted(t)
@@ -295,15 +309,96 @@ func TestReconcileDropsADeletedAppsGonePoint(t *testing.T) {
 	if _, err := x.pool.Exec(context.Background(), `update backup_storages set located_at = $2 where id = $1`, x.st, at(2, 0).Add(-72*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
+	rows := func() (marked, offered int) {
+		t.Helper()
+		if err := x.pool.QueryRow(context.Background(), `select count(*) filter (where snapshot_id = '' and gone_snapshot_id = $1),
+			count(*) filter (where snapshot_id <> '') from deleted_app_points`, gone).Scan(&marked, &offered); err != nil {
+			t.Fatal(err)
+		}
+		return marked, offered
+	}
 	listingRuns(x.f, rest, nil, nil)
 	x.tick(t, x.now.Add(25*time.Hour))
-	var left, others int
-	if err := x.pool.QueryRow(context.Background(), `select count(*) filter (where snapshot_id = $1), count(*) filter (where snapshot_id <> $1)
-		from deleted_app_points`, gone).Scan(&left, &others); err != nil {
+	// Marked, as a run is: the row stays, with the name it had.
+	if marked, offered := rows(); marked != 1 || offered != len(x.all)-1 {
+		t.Fatalf("after the listing: %d marked, %d offered (of %d)", marked, offered, len(x.all))
+	}
+	if after := x.deleted(t); after == nil || after.Points != before.Points-1 {
+		t.Fatalf("app = %+v, want %d points", after, before.Points-1)
+	}
+	// Retention forgetting another point on the storage leaves the mark.
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup {
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{
+				SnapshotIDs: map[string]string{j.Backup.Parts[0]: strings.ReplaceAll(j.ID, "-", "")},
+				Forgotten:   []string{strings.Repeat("ee", 32)},
+			}}, true
+		}
+		return proto.JobResult{}, false
+	}
+	if _, err := x.exec(t, owner, "backup.run", map[string]any{"serviceId": x.blog}); err != nil {
 		t.Fatal(err)
 	}
-	if after := x.deleted(t); left != 0 || others == 0 || after == nil || after.Points != before.Points-1 {
-		t.Fatalf("after the listing: %d gone rows left, %d others, app = %+v (was %d points)", left, others, after, before.Points)
+	x.tick(t, x.now.Add(time.Minute))
+	if r := x.runs(t, x.blog)[0]; r.Status != backups.RunSucceeded {
+		t.Fatalf("the backup that forgets = %+v", r)
+	}
+	if marked, _ := rows(); marked != 1 {
+		t.Fatalf("a forget of another point removed the mark: %d marked", marked)
+	}
+	// Listed again: offered again.
+	listingRuns(x.f, x.all, nil, nil)
+	x.tick(t, x.now.Add(50*time.Hour))
+	if marked, offered := rows(); marked != 0 || offered != len(x.all) {
+		t.Fatalf("after it was listed again: %d marked, %d offered (of %d)", marked, offered, len(x.all))
+	}
+	if after := x.deleted(t); after == nil || after.Points != before.Points {
+		t.Fatalf("app = %+v, want %d points again", after, before.Points)
+	}
+}
+
+// #1223: the points are asked about in batches, so each answer stays small;
+// one batch that fails changes nothing for any.
+func TestReconcileAsksInBatches(t *testing.T) {
+	backups.SetListBatch(2)
+	t.Cleanup(func() { backups.SetListBatch(0) })
+	for _, fail := range []string{"", "failed", "empty"} {
+		x := newSched(t)
+		old := at(2, 0).Add(-48 * time.Hour)
+		var names []string
+		var ids []uuid.UUID
+		for i := range 5 {
+			name := strings.Repeat(fmt.Sprintf("%02x", i+16), 32)
+			names = append(names, name)
+			ids = append(ids, reconcileRun(t, x, "settings", name, old))
+		}
+		var jobs, biggest int
+		x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+			if j.Kind != proto.JobBackupList {
+				return proto.JobResult{}, false
+			}
+			jobs++
+			biggest = max(biggest, len(j.Backup.Check))
+			listed := []proto.ListedPoint{{Name: names[0]}, {Name: names[1]}}
+			switch {
+			case fail == "failed" && jobs == 3:
+				return proto.JobResult{ID: j.ID, Message: "unable to create lock in backend"}, true
+			case fail == "empty" && jobs == 3:
+				listed = nil // a listing that read nothing, without a word
+			}
+			missing, renamed := proto.CheckPoints(listed, j.Backup.Check)
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Listed: true, Total: len(listed), Missing: missing, Renamed: renamed}}, true
+		}
+		x.tick(t, at(2, 0))
+		if jobs != 3 || biggest != 2 {
+			t.Fatalf("%d jobs, %d points in the biggest, want 3 of at most 2", jobs, biggest)
+		}
+		for i, id := range ids {
+			r := runByID(t, x, id)
+			if want := i < 2 || fail != ""; (r.SnapshotID != "") != want {
+				t.Fatalf("batch %q: run %d = %+v", fail, i, r)
+			}
+		}
 	}
 }
 
