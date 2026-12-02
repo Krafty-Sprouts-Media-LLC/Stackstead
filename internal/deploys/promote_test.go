@@ -4,6 +4,7 @@ package deploys_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,24 @@ func TestEnvironmentCopy_SecretsNotCopied(t *testing.T) {
 	}
 	if _, ok := res.Env["STRIPE_KEY"]; ok || !strings.Contains(strings.Join(svcs[0].Settings.RequiredVars, ","), "STRIPE_KEY") {
 		t.Fatalf("secret copied, or not marked as needed: env %v, required %v", res.Env, svcs[0].Settings.RequiredVars)
+	}
+}
+
+// Review of #1224: a secret limited to some parts is needed only by those
+// in the copy; a part that never read it is not held for it.
+func TestEnvironmentCopy_LimitedSecretNeededOnlyByItsParts(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	cron := f.must(t, dev, "service.create", map[string]any{"environmentId": f.env, "name": "cron", "image": "busybox", "tag": "1"})["id"].(uuid.UUID)
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "AUTH_SECRET", "value": "s3cret-value", "secret": true, "limitedTo": []uuid.UUID{f.web}})
+	st := f.staging(t)
+	svcs, _ := services.InEnvironment(ctx, f.pool, f.ws, st)
+	_ = cron
+	for _, s := range svcs {
+		needs := slices.Contains(s.Settings.RequiredVars, "AUTH_SECRET")
+		if needs != (s.Name == "web") {
+			t.Errorf("copied %s needs AUTH_SECRET: %v, want only web", s.Name, needs)
+		}
 	}
 }
 

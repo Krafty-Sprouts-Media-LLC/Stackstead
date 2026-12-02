@@ -175,7 +175,10 @@ let failures = 0
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {})
 // Signs in once and shares the session: the dev sign-in refuses many quick sign-ins in a row.
 const first = await browser.newContext()
-const ws = await signIn(await first.newPage())
+const ws = await signIn(await first.newPage()).catch((err) => {
+	console.log(`✗ signing in to ${LIVE} failed: ${whatFailed(err)}`)
+	process.exit(1)
+})
 const session = await first.storageState()
 await first.close()
 /** Compares one state of a page: every element, its words, icons and order. */
@@ -258,6 +261,15 @@ async function compare(pg, state, width, draw, live) {
 	}
 }
 
+/** An error's first line and, for a Playwright wait, the selector it waited for. */
+function whatFailed(err) {
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: Playwright colours its call log.
+	const text = String(err?.message ?? err).replace(/\x1b\[[0-9;]*m/g, '')
+	const first = text.split('\n')[0]
+	const waited = text.match(/waiting for (.+)/)?.[1]
+	return waited && !first.includes(waited) ? `${first} (waiting for ${waited})` : first
+}
+
 for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))) {
 	const states = [{ name: '', elements: pg.elements, widths: WIDTHS }, ...(pg.states ?? [])]
 	// STATE=name compares only that state (while working on it); CI compares every one.
@@ -271,29 +283,52 @@ for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))
 				locale: 'en-US',
 				timezoneId: pg.timezone ?? 'America/New_York',
 			})
-			const live = await ctx.newPage()
-			if (pg.now) await live.clock.setFixedTime(pg.now())
-			if (pg.routes) await pg.routes(live)
-			// A state may answer differently (Playwright tries the last route first).
-			if (state.routes) await state.routes(live)
-			await live.goto(`${LIVE}/${ws}${pg.live}`)
-			await live.waitForTimeout(3000)
-			if (pg.prepareLive) await pg.prepareLive(live)
-			if (state.prepareLive) await state.prepareLive(live)
-			const draw = await ctx.newPage()
-			await draw.goto(`${DRAW}/v7/index.html${pg.draw}`)
-			await draw.waitForTimeout(1500)
-			if (pg.prepareDraw) await pg.prepareDraw(draw)
-			if (state.prepareDraw) await state.prepareDraw(draw)
-			await live.waitForTimeout(400)
-			await draw.waitForTimeout(400)
-			await compare(pg, state, width, draw, live)
-			// Whole-page pictures: both pages scroll inside the frame, so the frame is let grow first.
-			const shot = `${pg.name}${state.name ? `-${state.name}` : ''}-${width}`
-			await unroll(draw, ['body', '.frame', '.main', '.scroll'])
-			await unroll(live, ['body', '#root', '#root > div', 'main', 'main > div'])
-			await draw.screenshot({ path: `${OUT}${shot}-drawing.png`, fullPage: true })
-			await live.screenshot({ path: `${OUT}${shot}-live.png`, fullPage: true })
+			const screen = `${pg.name}${state.name ? ` [${state.name}]` : ''} @${width}`
+			let step = 'start'
+			try {
+				const live = await ctx.newPage()
+				if (pg.now) await live.clock.setFixedTime(pg.now())
+				if (pg.routes) await pg.routes(live)
+				// A state may answer differently (Playwright tries the last route first).
+				if (state.routes) await state.routes(live)
+				step = 'open the live page'
+				await live.goto(`${LIVE}/${ws}${pg.live}`)
+				await live.waitForTimeout(3000)
+				step = 'prepareLive of the page'
+				if (pg.prepareLive) await pg.prepareLive(live)
+				step = 'prepareLive of the state'
+				if (state.prepareLive) await state.prepareLive(live)
+				const draw = await ctx.newPage()
+				step = 'open the drawing'
+				await draw.goto(`${DRAW}/v7/index.html${pg.draw}`)
+				await draw.waitForTimeout(1500)
+				step = 'prepareDraw of the page'
+				if (pg.prepareDraw) await pg.prepareDraw(draw)
+				step = 'prepareDraw of the state'
+				if (state.prepareDraw) await state.prepareDraw(draw)
+				await live.waitForTimeout(400)
+				await draw.waitForTimeout(400)
+				step = 'compare'
+				await compare(pg, state, width, draw, live)
+				// Whole-page pictures: both pages scroll inside the frame, so the frame is let grow first.
+				const shot = `${pg.name}${state.name ? `-${state.name}` : ''}-${width}`
+				step = 'the pictures'
+				await unroll(draw, ['body', '.frame', '.main', '.scroll'])
+				await unroll(live, ['body', '#root', '#root > div', 'main', 'main > div'])
+				await draw.screenshot({ path: `${OUT}${shot}-drawing.png`, fullPage: true })
+				await live.screenshot({ path: `${OUT}${shot}-live.png`, fullPage: true })
+			} catch (err) {
+				// A screen that cannot be prepared is one failure, named with its step and
+				// what it waited for; the other screens are still compared.
+				failures++
+				console.log(`✗ ${screen}: ${step} failed: ${whatFailed(err)}`)
+				for (const [i, p] of ctx.pages().entries())
+					await p
+						.screenshot({
+							path: `${OUT}${pg.name}${state.name ? `-${state.name}` : ''}-${width}-failed-${i ? 'drawing' : 'live'}.png`,
+						})
+						.catch(() => {})
+			}
 			// A route still waiting on an answer that never ends (a log stream passed on with
 			// route.fetch) would hold the close for ever: those are let go first.
 			await ctx.unrouteAll({ behavior: 'ignoreErrors' })
