@@ -256,30 +256,21 @@ func TestRecordsAndCheck(t *testing.T) {
 	}
 }
 
-// fakeCloudflare refuses records Stackstead did not make.
-type fakeCloudflare struct{ asked []string }
-
-func (f *fakeCloudflare) Ensure(_ context.Context, _ integrations.Zone, host, ip string, _ bool) (string, error) {
-	f.asked = append(f.asked, host+" "+ip)
-	if host == "www.shop.example" {
+// fakeMove moves only Stackstead's tracked records: www.shop.example was
+// changed by hand, none.shop.example has none (#577, #1140).
+func fakeMove(_ context.Context, _ uuid.UUID, host, _ string) (string, error) {
+	switch host {
+	case "www.shop.example":
 		return "", integrations.ErrNotOurs
+	case "none.shop.example":
+		return "none", nil
 	}
 	return "updated", nil
 }
 
-// UpdateOwn moves only Stackstead's records; none.shop.example has none (#577).
-func (f *fakeCloudflare) UpdateOwn(ctx context.Context, z integrations.Zone, host, ip string) (string, error) {
-	if host == "none.shop.example" {
-		f.asked = append(f.asked, host+" "+ip)
-		return "none", nil
-	}
-	return f.Ensure(ctx, z, host, ip, false)
-}
-
 func TestOnlyOurCloudflareRecordsChange(t *testing.T) {
-	cf := &fakeCloudflare{}
-	got := importer.EnsureRecords(context.Background(), cf, integrations.Zone{}, importer.Records([]string{"shop.example", "www.shop.example"}, "198.51.100.20"))
-	if got["shop.example"] != "updated" || !strings.Contains(got["www.shop.example"], "change it") {
+	got := importer.MoveRecords(context.Background(), fakeMove, uuid.Nil, importer.Records([]string{"shop.example", "www.shop.example", "none.shop.example"}, "198.51.100.20"))
+	if got["shop.example"] != "updated" || !strings.Contains(got["www.shop.example"], "change it") || !strings.Contains(got["none.shop.example"], "yourself") {
 		t.Fatalf("result = %v", got)
 	}
 }

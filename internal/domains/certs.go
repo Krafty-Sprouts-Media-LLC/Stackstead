@@ -16,6 +16,7 @@ import (
 
 	"github.com/caddyserver/certmagic"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/libdns/cloudflare"
 
@@ -245,7 +246,21 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 		if err != nil || !ok {
 			continue
 		}
-		_, err = cf.Ensure(ctx, zone, host, r.ip, false)
+		// A record Stackstead tracks moves only from the address it set
+		// (#1140): one the owner pointed elsewhere by hand stays theirs.
+		var from string
+		var moving []string
+		switch qerr := c.Pool.QueryRow(ctx, `select ip, moving_ips from dns_records where host = $1 and kind = $2 and workspace_id = $3`,
+			host, recordApp, r.svc.WorkspaceID).Scan(&from, &moving); {
+		case errors.Is(qerr, pgx.ErrNoRows) || qerr == nil && from == "" && len(moving) == 0:
+			// Nothing tracked: a record of Stackstead's is made or fixed.
+			_, err = cf.Ensure(ctx, zone, host, r.ip, false)
+		case qerr != nil:
+			continue // without what it tracks, nothing is moved; tried again next run
+		default:
+			markMoving(ctx, c.Pool, recordApp, host, r.ip)
+			_, err = cf.EnsureFrom(ctx, zone, host, olds(r.ip, append([]string{from}, moving...)...), r.ip)
+		}
 		if err != nil && c.Logf != nil {
 			c.Logf("DNS record for %s: %v", host, err)
 		}
@@ -253,7 +268,9 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 	}
 	// Only a complete list may remove anything (#559).
 	if complete {
-		c.sweepRecords(ctx, recordApp, wanted)
+		// The app rows are written only here, under syncMu, so the list
+		// made above is complete for every row the sweep reads.
+		c.sweepRecords(ctx, recordApp, func(context.Context) (map[string]bool, bool) { return wanted, true })
 	}
 	c.moveDomainRecords(ctx)
 	c.sweepDomainRecords(ctx)
