@@ -784,6 +784,110 @@
 	align-items: start;
 }
 
+/* ---------------------------------------------------------------- V7 logs (redesign/v7 .l7-*) */
+@theme {
+	/* The rail beside the lines goes over them at 1100px of screen or less, and folds at 720px. */
+	--breakpoint-logs: 1101px;
+	--breakpoint-logs-s: 721px;
+	/* The lines are dark in both themes: times, part names, error and warning lines, marks and buttons. */
+	--color-log-time: #7d8597;
+	--color-log-part: #c5cbd6;
+	--color-log-hover: rgb(255 255 255 / 0.04);
+	--color-log-err: rgb(255 110 110 / 0.07);
+	--color-log-err-text: #ffc2c2;
+	--color-log-err-tag: rgb(255 110 110 / 0.2);
+	--color-log-err-tag-ink: #ff9c9c;
+	--color-log-warn-tag: rgb(245 196 107 / 0.18);
+	--color-log-warn-tag-ink: #f5c46b;
+	--color-log-hit: rgb(255 196 0 / 0.14);
+	--color-log-act: rgb(255 255 255 / 0.09);
+	--color-log-act-hover: rgb(255 255 255 / 0.16);
+	--color-log-act-ink: #d6dbe4;
+	--color-log-sep: rgb(255 138 138 / 0.08);
+	--color-log-sep-ink: #ffb4b4;
+	--color-log-ctx: #1d2230;
+	--color-log-link: #9db8ff;
+	--color-log-none: #8b93a1;
+	/* Each part's own colour in the lines (redesign/v7 L2_HUE): apps, then database engines. */
+	--color-hue-app-1: #7aa2ff;
+	--color-hue-app-2: #c79bff;
+	--color-hue-app-3: #e7a0d6;
+	--color-hue-app-4: #9bd0ff;
+	--color-hue-postgres: #5ec9b8;
+	--color-hue-redis: #ff8f7a;
+	--color-hue-search: #f2c46d;
+	--color-hue-files: #a6d58a;
+	--text-log: 12.5px;
+	--text-log--line-height: 1.65;
+	--text-log-note: 12px;
+	--text-log-tag: 10.5px;
+	--text-log-tag--line-height: 16px;
+	--leading-log-note: 1.5;
+	--tracking-log-tag: 0.02em;
+	--tracking-log-cap: 0.02em;
+	--leading-log-ctx: 1.4;
+	--radius-1: 1px;
+	--radius-3: 3px;
+	--radius-9: 9px;
+}
+/* A line's level tag sits 1px above the text's baseline. */
+@utility align-log-tag {
+	vertical-align: 1px;
+}
+/* The rail and the lines side by side: 236px of filters, 32px apart. */
+@utility grid-cols-logs {
+	grid-template-columns: 236px minmax(0, 1fr);
+}
+/* The lines' panel fills the screen's height under the page head. */
+@utility h-logs {
+	height: calc(100vh - 300px);
+	@media (width < 1101px) {
+		height: calc(100vh - 220px);
+	}
+}
+/* A line: time, part, message, its buttons; without times, the time's column goes. */
+@utility grid-cols-log-line {
+	grid-template-columns: 74px 128px minmax(0, 1fr) auto;
+	@media (width < 1101px) {
+		grid-template-columns: 70px 100px minmax(0, 1fr) auto;
+	}
+	@media (width < 721px) {
+		grid-template-columns: auto minmax(0, 1fr) auto;
+	}
+}
+@utility grid-cols-log-line-bare {
+	grid-template-columns: 128px minmax(0, 1fr) auto;
+	@media (width < 721px) {
+		grid-template-columns: auto minmax(0, 1fr) auto;
+	}
+}
+/* The narrow rail: the time choice beside the part filters. */
+@utility grid-cols-logs-rail {
+	grid-template-columns: 200px minmax(0, 1fr);
+}
+/* A line's bar in the chart: its height and the red share of errors come from the line. */
+@utility h-bar {
+	height: max(2px, var(--h));
+}
+@utility h-bar-err {
+	height: var(--e);
+}
+/* A stopped copy's line: a red edge on its left. */
+@utility shadow-log-old {
+	box-shadow: inset 3px 0 0 rgb(255 138 138 / 0.5);
+}
+/* The rail filters and the foot toggles warm on hover. */
+@utility transition-tg {
+	transition:
+		background 0.14s,
+		color 0.14s;
+}
+@utility transition-input {
+	transition: box-shadow 0.14s;
+}
+@utility transition-acts {
+	transition: opacity 0.12s;
+}
 /* ---------------------------------------------------------------- V7 metrics (redesign/v7 .m7-*) */
 @theme {
 	/* The chart cards go two across from 640px of the page's own width, three from 1000px. */
