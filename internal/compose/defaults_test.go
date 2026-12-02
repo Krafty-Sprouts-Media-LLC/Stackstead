@@ -105,3 +105,86 @@ func TestPlan_SelfReferenceBecomesPlainValue(t *testing.T) {
 		t.Fatalf("notes = %v", noted)
 	}
 }
+
+// #1229: a ${NAME:-default} in any typed field (a byte size, duration, number
+// or switch) is read as its default; one that still cannot be read is left
+// out with a note that shows it as written. The file is never refused, every
+// part is read, postgres included, and the required variables are kept.
+func TestPlan_TypedFieldsWithVariables(t *testing.T) {
+	file, err := os.ReadFile("testdata/typed/biobele.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := compose.PlanWith(context.Background(), file, nil, compose.Options{FromRepo: true})
+	if err != nil {
+		t.Fatalf("the file was refused: %v", err)
+	}
+	for _, name := range []string{"postgres", "worker-video", "worker-graphics", "worker-light"} {
+		if svc(p, name) == nil {
+			t.Errorf("%s was left out of %d services", name, len(p.Services))
+		}
+	}
+	if v := svc(p, "worker-video"); v != nil {
+		if v.Settings.ShmBytes != 1<<30 {
+			t.Errorf("worker-video shm %d, want 1 GiB", v.Settings.ShmBytes)
+		}
+		for _, n := range []string{"API_KEY", "DATABASE_URL"} {
+			if !slices.Contains(v.Settings.RequiredVars, n) {
+				t.Errorf("worker-video required = %v, want %s kept", v.Settings.RequiredVars, n)
+			}
+		}
+	}
+	if g := svc(p, "worker-graphics"); g != nil && g.Settings.StopGrace.String() != "20s" {
+		t.Errorf("worker-graphics stop grace = %v, want 20s", g.Settings.StopGrace)
+	}
+	if l := svc(p, "worker-light"); l != nil && l.Settings.MemoryBytes != 512<<20 {
+		t.Errorf("worker-light memory = %d, want 512 MiB", l.Settings.MemoryBytes)
+	}
+	var notes []string
+	for _, l := range p.Report {
+		notes = append(notes, l.Text)
+	}
+	all := strings.Join(notes, "\n")
+	for _, want := range []string{"${LIGHT_RESERVATION}", "${LIGHT_SWAP:-lots}"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no note shows %s as written: %v", want, notes)
+		}
+	}
+	// Read as their defaults: no note says they could not be read.
+	if strings.Contains(all, "VIDEO_WORKER_MEMORY") || strings.Contains(all, "CHROME_WORKER_SHM") || strings.Contains(all, "could not be read, so") {
+		t.Errorf("notes = %v", notes)
+	}
+}
+
+// Review of #1233: typed fields of networks and volumes are read too, and a
+// field compose-go cannot read that is not a number, size, duration or
+// switch still refuses the file, as before: only typed fields are left out.
+func TestPlan_TypedTopLevelAndTextFields(t *testing.T) {
+	p, err := compose.Plan(context.Background(), []byte(`services:
+  web:
+    image: nginx:1.29
+    networks: [back]
+    volumes: [data:/data]
+networks:
+  back:
+    internal: ${BACK_INTERNAL:-true}
+volumes:
+  data:
+    external: ${DATA_EXTERNAL:-false}
+`), nil)
+	if err != nil {
+		t.Fatalf("the file was refused: %v", err)
+	}
+	for _, l := range p.Report {
+		if strings.Contains(l.Text, "BACK_INTERNAL") || strings.Contains(l.Text, "DATA_EXTERNAL") {
+			t.Errorf("a typed network or volume field was not read: %s", l.Text)
+		}
+	}
+	if _, err := compose.Plan(context.Background(), []byte(`services:
+  web:
+    image: nginx:1.29
+    extra_hosts: ["foo"]
+`), nil); err == nil {
+		t.Errorf("a text field compose-go cannot read was left out, want the file refused as before")
+	}
+}
