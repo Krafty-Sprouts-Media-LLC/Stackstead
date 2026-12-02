@@ -34,6 +34,7 @@ export const cn = createCn({
 						'avatar',
 						'fine',
 						'h3',
+						'sline',
 					],
 				},
 			],

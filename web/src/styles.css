@@ -259,6 +259,8 @@
 	--text-tag: 11.5px;
 	/* V7's rail notes (redesign/v7 .l7-note, .t7-try span). */
 	--text-fine: 12px;
+	/* A setting's row in a card that is set smaller (redesign/v7 .sline): the page's own 14px. */
+	--text-sline: 14px;
 	--tracking-cap: 0.02em;
 	/* V7's initials in a table row's tile (redesign/v7 .tb7-n .mono-tile.xs). */
 	--text-chip: 10px;

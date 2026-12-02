@@ -850,6 +850,63 @@ const MEMBERS7 = [
 	lastLoginAt: new Date().toISOString(),
 	joinedAt: new Date().toISOString(),
 }))
+// Line names that differ on purpose, one string each, with the reason (never a whole pair): the dashboard has
+// lines the drawing has not (built features), the drawing has lines the dashboard does not (sample data or not built).
+const only = (side, why, ...texts) => texts.map((text) => ({ side, text, why }))
+const LINE_EXCEPTIONS7 = {
+	general: {
+		skip: [
+			...only('live', 'a line the dashboard really has (Cloudflare is connected here)', 'Cloudflare'),
+			...only('live', 'a line the dashboard really has (registry logins are built)', 'Registry logins'),
+			...only('drawing', 'not built: no time zone setting in the API', 'Times are shown in'),
+		],
+	},
+	github: {
+		skip: only(
+			'live',
+			'a line the dashboard really has (the GitHub App and its accounts)',
+			'The GitHub App and its accounts',
+		),
+	},
+	alerts: {
+		skip: [
+			...only('live', 'a line the dashboard really has (the channels list)', 'Channels'),
+			...only('drawing', 'sample alert route, not built here', 'Where an outage goes now'),
+			...only('drawing', 'a sample channel (data)', 'Telegram: Krafty Ops', 'Slack'),
+			...only(
+				'drawing',
+				'sample alert line, not built here',
+				'Krafty Ops hears',
+				'Other addresses',
+				'Who gets email',
+				'Quiet hours',
+			),
+		],
+	},
+	assistant: {
+		skip: [
+			...only('live', 'a line the dashboard really has (the assistant switch)', 'The assistant'),
+			...only('live', 'a line the dashboard really has (the monthly limit)', 'Monthly limit, in US dollars'),
+			...only('live', 'a line the dashboard really has (spend this month)', 'Spent this month'),
+			...only('drawing', 'not built: what the assistant may do by itself', 'It may, by itself'),
+			...only('drawing', 'not built: what the assistant reads', 'It reads logs'),
+		],
+	},
+	backups: {
+		skip: [
+			...only('live', 'a line the dashboard really has (other policies)', 'Other policies'),
+			...only('live', 'a line the dashboard really has (the recovery key)', 'The recovery key'),
+		],
+	},
+	account: {
+		skip: [
+			...only('live', 'a line the dashboard really has (your tokens)', 'Your tokens'),
+			...only('live', 'a line the dashboard really has (AI clients)', 'AI clients'),
+			...only('drawing', 'not built: the user has no email-alert setting', 'Alerts by email'),
+		],
+	},
+}
+
 SCREENS.settings7 = {
 	live: '/w1/settings',
 	answer: (method, path) => {
@@ -924,7 +981,7 @@ SCREENS.settings7 = {
 			`${live} line names`,
 			`section[data-sec="${live}"] [id^="set-"] > span:first-child`,
 			`#s7-${drawing} .sline .sl`,
-			{ each: true },
+			{ each: true, ...LINE_EXCEPTIONS7[live] },
 		]),
 		[
 			'invite placeholder',
@@ -932,10 +989,49 @@ SCREENS.settings7 = {
 			'.ws7-invite .input:first-child',
 			{
 				attr: 'placeholder',
+				same: [
+					{
+						live: 'Invite: name@example.com',
+						drawing: 'Invite: name@kraftysprouts.com',
+						why: "the example is the viewer's own domain",
+					},
+				],
 			},
 		],
-		['person names', 'ul[aria-label="People"] li b', '.ws7-pn b', { each: true }],
-		['person roles', 'ul[aria-label="People"] li > span:nth-child(4)', '.ws7-role', { each: true }],
+		[
+			'person names',
+			'ul[aria-label="People"] li b',
+			'.ws7-pn b',
+			{
+				each: true,
+				same: [
+					{ live: 'kingsley@example.com (you)', drawing: 'Kingsley Felix', why: 'the first person, as data' },
+					{ live: 'ada@temecms.com', drawing: 'Tamuno Briggs', why: 'the second person, as data' },
+				],
+				skip: [
+					{
+						side: 'live',
+						text: 'tobi@temecms.com',
+						why: 'a third person: the fixture has more people than the drawing',
+					},
+				],
+			},
+		],
+		[
+			'person roles',
+			'ul[aria-label="People"] li > span:nth-child(4)',
+			'.ws7-role',
+			{
+				each: true,
+				skip: [
+					{
+						side: 'drawing',
+						text: 'Developer',
+						why: 'the dashboard shows every role but the owner as a select the viewer may change',
+					},
+				],
+			},
+		],
 		[
 			'two-step tip',
 			'ul[aria-label="People"] li:last-child [role="note"]',
@@ -972,15 +1068,6 @@ SCREENS.settings7 = {
 		//    sample alert lines (an outage's route, Telegram, Slack, quiet hours) are data or not built here;
 		//  - the invite example is the viewer's own domain, People shows the email where the drawing shows a
 		//    name (no display name in the API), and the other roles are selects the viewer may change.
-		'general line names.text',
-		'github line names.text',
-		'alerts line names.text',
-		'assistant line names.text',
-		'backups line names.text',
-		'account line names.text',
-		'invite placeholder.text',
-		'person names.text',
-		'person roles.text',
 	],
 }
 
@@ -993,20 +1080,24 @@ const settings7State = (live, drawing) => ({
 	pairs: [
 		['rail', 'aside[aria-label="Settings"]', '.s7-rail'],
 		['only what I changed', 'aside[aria-label="Settings"] > div:has(> label)', '.s7-only'],
-		['empty words', 'main p.py-9', '.s7-main p.empty', { text: true }],
+		[
+			'empty words',
+			'main p.py-9',
+			'.s7-main p.empty',
+			{
+				text: true,
+				same: [
+					{
+						live: 'Everything in Krafty Sprouts Media is st',
+						drawing: 'Everything here is still on its default.',
+						why: 'the words name the workspace where the drawing says "here" (owner asked)',
+					},
+				],
+			},
+		],
 		['ask the assistant', 'main p.py-9 button', '.s7-main p.empty .link', { text: true }],
 	],
-	allow: [
-		'rail.height',
-		// The empty words name the thing ("Everything in Harbour & Pine is still on its default."), as the owner
-		// asked, where the drawing says "here"; the rest of the line is the same.
-		'empty words.text',
-		'empty words.paddingTop',
-		'empty words.paddingBottom',
-		'empty words.height',
-		'empty words.width',
-		'empty words.display',
-	],
+	allow: ['rail.height'],
 })
 SCREENS.settings7find = settings7State(
 	async (p) => {
@@ -1116,7 +1207,7 @@ SCREENS.settings7changedonly = {
 }
 
 // ---- V7 server and control server Settings (redesign/v7 views/servers7.js settingsPane7): the same shape.
-const settingsTab7 = (live, drawing, group, lineGroups) => ({
+const settingsTab7 = (live, drawing, group, lineGroups, ex = {}) => ({
 	live,
 	v6: drawing,
 	liveReady: 'section[data-sec]',
@@ -1126,9 +1217,19 @@ const settingsTab7 = (live, drawing, group, lineGroups) => ({
 		['only label', 'aside[aria-label="Settings"] label[for]', '.s7-only', { each: true }],
 		['group icon', 'nav[aria-label="Groups"] button:not([aria-current="true"]) svg', '.s7-g:not(.on) .i'],
 		['group', 'nav[aria-label="Groups"] button:not([aria-current="true"])', '.s7-g:not(.on)'],
-		['group names', 'nav[aria-label="Groups"] button', '.s7-g', { each: true }],
-		['group headings', 'section[data-sec] > div:first-child > h2', '.s7-sec .s7-head .h2', { each: true }],
-		['group lines', 'section[data-sec] > div:first-child > p', '.s7-sec .s7-head p', { each: true }],
+		['group names', 'nav[aria-label="Groups"] button', '.s7-g', { each: true, ...ex.groups }],
+		[
+			'group headings',
+			'section[data-sec] > div:first-child > h2',
+			'.s7-sec .s7-head .h2',
+			{ each: true, ...ex.groups },
+		],
+		[
+			'group lines',
+			'section[data-sec] > div:first-child > p',
+			'.s7-sec .s7-head p',
+			{ each: true, ...ex.lines },
+		],
 		['section', `section[data-sec="${group}"]`, `#s7-${group}`],
 		['section name', `section[data-sec="${group}"] h2`, `#s7-${group} .h2`, { text: true }],
 		['card', `section[data-sec="${group}"] > div:last-child`, `#s7-${group} .s7-card`],
@@ -1143,19 +1244,61 @@ const settingsTab7 = (live, drawing, group, lineGroups) => ({
 			`${l} line names`,
 			`section[data-sec="${l}"] [id^="set-"] > span:first-child`,
 			`#s7-${d} .sline .sl`,
-			{ each: true },
+			{ each: true, ...ex[l] },
 		]),
 	],
 	// Kept on purpose: the groups hold the lines the dashboard really has (the drawing's sample has others),
 	// so the rail, group and card heights follow them; the line's right side is the dashboard's own control.
 	allow: ['rail.height', 'section.height', 'card.height', 'line.height', 'line name.width', 'line.display'],
 })
-SCREENS.server7settings = settingsTab7('/w1/servers/apps-01/settings', '#/server/apps-01/settings', 'proxy', [
-	['proxy', 'proxy'],
-	['security', 'security'],
-	['builds', 'builds'],
-	['danger', 'danger'],
-])
+SCREENS.server7settings = settingsTab7(
+	'/w1/servers/apps-01/settings',
+	'#/server/apps-01/settings',
+	'proxy',
+	[
+		['proxy', 'proxy'],
+		['security', 'security'],
+		['builds', 'builds'],
+		['danger', 'danger'],
+	],
+	{
+		groups: {
+			skip: only('drawing', 'not drawn here: none of its lines is built (owner)', 'Disk & clean-up'),
+		},
+		security: {
+			skip: [
+				...only('live', 'a line the dashboard really has (Redis saves)', 'Memory for Redis saves'),
+				...only(
+					'live',
+					'a line the dashboard really has: the drawing puts it under Builds',
+					'Terminals on this server',
+				),
+				...only('drawing', 'not built: no firewall setting', 'Firewall'),
+				...only('drawing', 'not built: no security-updates setting', 'Security updates'),
+				...only('drawing', 'not built: no SSH sign-in setting', 'SSH sign-in'),
+			],
+		},
+		builds: {
+			skip: [
+				...only('live', 'a line the dashboard really has (CPUs per build)', 'CPUs for a build'),
+				...only(
+					'live',
+					'a line the dashboard really has (the build cache)',
+					'Build cache size',
+					'Clear the build cache',
+					'Building now',
+				),
+				...only('drawing', 'the dashboard shows it under Security', 'Terminals on this server'),
+			],
+		},
+		danger: {
+			skip: [
+				...only('live', 'a line the dashboard really has (rename)', 'Rename the server'),
+				...only('drawing', 'not built: no restart of a server from here', 'Restart the server'),
+			],
+		},
+	},
+)
 // The danger section: the group in red, its heading, its card with a red ring, its Remove button.
 SCREENS.server7settings.pairs.push(
 	['danger group', 'nav[aria-label="Groups"] button[data-sec="danger"]', '.s7-g.danger'],
@@ -1175,26 +1318,74 @@ SCREENS.server7settings.pairs.push(
 // the drawing has and the dashboard cannot do yet (Firewall, Security updates, SSH sign-in, Restart the
 // server, Memory for a build, Builds at the same time) are left out, and the lines it has that the drawing
 // has not (Memory for Redis saves, Rename the server) stay.
-SCREENS.server7settings.allow.push(
-	'group names.text',
-	'group headings.text',
-	'group lines.text',
-	'proxy line names.text',
-	'security line names.text',
-	'builds line names.text',
-	'danger line names.text',
-)
+SCREENS.server7settings.allow.push()
 // The control server's groups: the shell, the words of the rail and the headings, and the rows of its
 // Updates, Address and Its own backup groups (the drawing's lines: New versions, Which versions, Update now;
 // Its address; the backup switch and time). People, Workspaces and AI are beyond the drawing (built, drawn
 // in the same line shape) and What is kept is not drawn (its lines are not built).
-SCREENS.control7settings = settingsTab7('/w1/control/settings', '#/server/control-01/settings', 'updates', [
-	['updates', 'updates'],
-])
+SCREENS.control7settings = settingsTab7(
+	'/w1/control/settings',
+	'#/server/control-01/settings',
+	'updates',
+	[['updates', 'updates']],
+	{
+		groups: {
+			skip: [
+				...only(
+					'live',
+					"built, beyond the drawing: the installation's people",
+					'People on this installation',
+				),
+				...only('live', "built, beyond the drawing: the installation's workspaces", 'Workspaces'),
+				...only('live', "built, beyond the drawing: the installation's AI", 'AI for the installation'),
+				...only('drawing', 'not drawn here: none of its lines is built (owner)', 'What is kept'),
+			],
+		},
+		lines: {
+			skip: [
+				...only(
+					'live',
+					'built, beyond the drawing: People on this installation',
+					'Every account on this installation. You see how many workspaces each person is in, never which ones.',
+				),
+				...only(
+					'live',
+					'built, beyond the drawing: Workspaces',
+					'Each has its own servers, apps, members and settings.',
+				),
+			],
+		},
+		updates: {
+			skip: only(
+				'drawing',
+				'shown only when a newer version is waiting; the dashboard shows it in the status above',
+				'Update now',
+			),
+		},
+	},
+)
 SCREENS.control7settings.pairs = SCREENS.control7settings.pairs.filter(
 	([l]) => l !== 'line' && l !== 'line name',
 )
 SCREENS.control7settings.pairs.push(
+	['updates card', 'section[data-sec="updates"] > div:last-child', '#s7-updates .s7-card'],
+	['updates row', 'section[data-sec="updates"] [id^="set-"]', '#s7-updates .sline:first-child'],
+	[
+		'updates row name',
+		'section[data-sec="updates"] [id^="set-"] > span:first-child',
+		'#s7-updates .sline:first-child .sl',
+		{ text: true },
+	],
+	// The three groups beyond the drawing are drawn in its line shape, so their first rows are held to the
+	// drawing's first line (its row, its name).
+	...['people', 'workspaces', 'ai'].flatMap((g) => [
+		[`${g} row`, `section[data-sec="${g}"] [data-line]`, '#s7-updates .sline:first-child'],
+		[
+			`${g} row name`,
+			`section[data-sec="${g}"] [data-line] > span:first-child > span:first-child`,
+			'#s7-updates .sline:first-child .sl > span',
+		],
+	]),
 	['address row', 'section[data-sec="address"] [data-line]', '#s7-address .sline:first-child'],
 	[
 		'address row name',
@@ -1213,11 +1404,18 @@ SCREENS.control7settings.allow = [
 	'rail.height',
 	'section.height',
 	'card.height',
-	'group names.text',
-	'group headings.text',
-	'group lines.text',
-	'updates line names.text',
-	'address row name.text',
+	// The Updates card holds what the drawing's does not: what is running and the last result, the source and
+	// the status with its Update button.
+	'updates card.height',
+	// A row of these three groups carries a second line the drawing's lines have not (who it is: how many
+	// workspaces, two-step, last sign-in; what it holds; the provider's state), so the row is taller by it.
+	// A name's width is its own words' (a different name from the drawing's "New versions").
+	'people row name.width',
+	'workspaces row name.width',
+	'ai row name.width',
+	'people row.height',
+	'workspaces row.height',
+	'ai row.height',
 	// The name's room is what the right side leaves: the dashboard's own content is wider or narrower than the sample.
 	'address row name.width',
 	'backup row name.width',

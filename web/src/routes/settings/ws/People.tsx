@@ -85,7 +85,7 @@ export function People() {
 					<Input
 						type="email"
 						aria-label="Email to invite"
-						placeholder={`Invite: name@${domain}`}
+						placeholder={domain ? `Invite: name@${domain}` : undefined}
 						value={draft}
 						onChange={(e) => setDraft(e.target.value)}
 						autoComplete="off"

@@ -431,6 +431,12 @@ const SERVER = {
 	arch: 'x86_64',
 	createdAt: ago(60 * 24 * 17),
 	terminalsOn: true,
+	builds: {
+		limits: { cpu: 2, memoryBytes: 2 * GB, cacheBytes: 10 * GB, slots: 1 },
+		defaults: { cpu: 2, memoryBytes: 2 * GB, cacheBytes: 10 * GB, slots: 1 },
+		cacheUsedBytes: 3 * GB,
+		running: [],
+	},
 }
 function serverMetrics() {
 	const n = 60
