@@ -10,7 +10,7 @@
 // Edit as .env shows the same values as text, and a whole .env can be pasted
 // into Add (#969). The databases' own settings live on the database's page.
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, type ReactNode, useRef, useState } from 'react'
+import { type FormEvent, Fragment, type ReactNode, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { DATA_ROLES, type MapPart } from '@/api/app-map'
 import { projectsQuery, type StagedChange, stagedQuery } from '@/api/apps'
@@ -233,13 +233,14 @@ function Row({
 		<li
 			data-v7="v7-row"
 			className={cn(
-				'group/row relative grid min-h-12 grid-cols-vars items-center gap-x-4.5 gap-y-1 border-t border-line px-4.5 py-2.25 transition-colors first-of-type:border-t-0 hover:bg-side @max-fold:grid-cols-fold',
+				'group/row relative grid min-h-12 grid-cols-vars items-center gap-x-4.5 gap-y-1 border-t border-line px-4.5 py-2.25 transition-bg first-of-type:border-t-0 hover:bg-side @max-fold:grid-cols-fold',
 				staged &&
 					'before:absolute before:top-2 before:bottom-2 before:left-0 before:w-0.75 before:rounded-r-xs before:bg-warn',
 			)}
 		>
 			<div data-v7="v7-n" className="min-w-0">
 				<p
+					data-v7="v7-nm"
 					className={cn(
 						'block font-mono text-more font-medium wrap-anywhere',
 						gone && 'text-ink-3 line-through',
@@ -247,12 +248,17 @@ function Row({
 				>
 					{name}
 				</p>
-				{notes.filter(Boolean).map((n, i) => (
-					// biome-ignore lint/suspicious/noArrayIndexKey: notes are a fixed short list per row.
-					<span key={i} className="mt-0.5 block text-fine leading-row text-ink-3">
-						{n}
+				{notes.some(Boolean) && (
+					<span data-v7="v7-note" className="mt-0.5 block text-fine leading-row text-ink-3">
+						{notes.filter(Boolean).map((n, i) => (
+							// biome-ignore lint/suspicious/noArrayIndexKey: notes are a fixed short list per row.
+							<Fragment key={i}>
+								{i > 0 && ' · '}
+								{n}
+							</Fragment>
+						))}
 					</span>
-				))}
+				)}
 				{mark && <span className="mt-0.5 block text-fine leading-row text-warn-ink">{mark}</span>}
 			</div>
 			{edit ? (
@@ -275,7 +281,7 @@ function Row({
 					<div
 						data-v7="v7-a"
 						className={cn(
-							'flex items-center justify-end gap-0.5 opacity-55 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100 @max-fold:col-start-2 @max-fold:row-start-1 @max-fold:opacity-100',
+							'flex items-center justify-end gap-0.5 opacity-55 transition-fade group-hover/row:opacity-100 focus-within:opacity-100 @max-fold:col-start-2 @max-fold:row-start-1 @max-fold:opacity-100',
 							staged && 'opacity-100',
 						)}
 					>
@@ -293,21 +299,22 @@ function Group({
 	title,
 	n,
 	note,
+	first,
 	children,
 }: {
 	title: string
 	n: number
 	note?: string
+	first?: boolean
 	children: ReactNode
 }) {
 	if (n === 0) return null
 	return (
-		<section
-			aria-label={title}
-			data-v7="v7-groupbox"
-			className="border-t border-line first-of-type:border-t-0"
-		>
-			<div data-v7="v7-group" className="flex items-baseline gap-2 px-4.5 pt-4 pb-2">
+		<section aria-label={title} data-v7="v7-groupbox">
+			<div
+				data-v7="v7-group"
+				className={cn('flex items-baseline gap-2 px-4.5 pt-4 pb-2', !first && 'border-t border-line')}
+			>
 				<b className="text-ui font-semibold">{title}</b>
 				<span className="text-note text-ink-3 tabular-nums">{n}</span>
 				{note && <span className="ml-2 min-w-0 truncate text-note text-ink-3">{note}</span>}
@@ -562,11 +569,10 @@ export function AppVariables({
 	// A database's own settings are on its page, not in this list.
 	const all = (q.data ?? []).filter((v) => !(v.serviceId && dataIds.has(v.serviceId)))
 	const rows = view === EVERY_PART ? all : partView(all, view)
-	const byName = (a: VarEntry, b: VarEntry) => a.name.localeCompare(b.name)
 	const groups = {
-		needs: rows.filter((v) => groupOf(v) === 'needs').sort(byName),
-		yours: rows.filter((v) => groupOf(v) === 'yours').sort(byName),
-		example: rows.filter((v) => groupOf(v) === 'example').sort(byName),
+		needs: rows.filter((v) => groupOf(v) === 'needs'),
+		yours: rows.filter((v) => groupOf(v) === 'yours'),
+		example: rows.filter((v) => groupOf(v) === 'example'),
 	}
 
 	// What Stackstead sets, once per name, with the parts that get it (read only).
@@ -581,7 +587,13 @@ export function AppVariables({
 			else auto.set(v.name, { v, parts: [part.name] })
 		}
 	})
-	const autoRows = [...auto.entries()].sort(([a], [b]) => a.localeCompare(b))
+	// In the drawn order: databases, caches, the address, the port, then Stackstead's own.
+	const RANK = ['DATABASE_URL', 'REDIS_URL', 'PUBLIC_URL', 'PORT', 'STACKSTEAD_']
+	const rank = (n: string) => {
+		const i = RANK.findIndex((r) => n === r || n.startsWith(r.endsWith('_') ? r : `${r}_`))
+		return i < 0 ? RANK.length : i
+	}
+	const autoRows = [...auto.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
 	const total = rows.length + autoRows.length
 
 	const change = (v: VarEntry): StagedChange | undefined =>
@@ -729,7 +741,8 @@ export function AppVariables({
 			? edited.text
 			: formatEnv(
 					textRows().map((v) => ({ name: v.name, value: v.value ?? '' })),
-					rows.filter((v) => v.secret && v.set).map((v) => v.name),
+					// The footer names the secrets, so the file holds none of them.
+					[],
 				)
 	const setDraft = (text: string) => setEdited({ view, text })
 	const openText = () => {
@@ -979,7 +992,7 @@ export function AppVariables({
 	}
 
 	return (
-		<div data-v7="v7v" className="@container mt-6">
+		<div data-v7="v7v" className="@container mt-6 min-h-0">
 			<div data-v7="v7-bar" className="flex flex-wrap items-center gap-2.5">
 				<PartPick
 					label="Part"
@@ -1013,7 +1026,7 @@ export function AppVariables({
 					]}
 				/>
 				{!asText && (
-					<label data-v7="v7-find" className="relative w-70 max-w-full">
+					<label data-v7="v7-find" className="relative w-70">
 						<Glyph
 							name="search"
 							size="sm"
@@ -1029,7 +1042,10 @@ export function AppVariables({
 					</label>
 				)}
 			</div>
-			<p data-v7="v7-say" className="mt-3 max-w-190 text-more text-ink-3">
+			<p
+				data-v7="v7-say"
+				className="mt-3 max-w-190 text-more leading-say-s font-semibold tracking-say-s text-ink-3"
+			>
 				{view === EVERY_PART ? (
 					`${total} ${total === 1 ? 'variable' : 'variables'} for ${app}’s ${codeParts.length} ${codeParts.length === 1 ? 'part' : 'parts'} that run code. Secrets are sealed and never shown to the assistant. A change waits for the next deploy.`
 				) : (
@@ -1180,7 +1196,7 @@ export function AppVariables({
 								data-v7="v7-addrow"
 								aria-label="Add a variable"
 								onSubmit={add}
-								className="grid grid-cols-vars items-start gap-x-4.5 gap-y-2.5 border-b border-line bg-brand-soft px-4.5 py-3 @max-fold:grid-cols-fold"
+								className="grid grid-cols-vars align-start gap-x-4.5 gap-y-2.5 border-b border-line bg-brand-soft px-4.5 py-3 @max-fold:grid-cols-fold"
 							>
 								<textarea
 									aria-label="Name"
@@ -1189,7 +1205,7 @@ export function AppVariables({
 									autoComplete="off"
 									className={cn(
 										INPUT,
-										'min-h-8.5 resize-y pt-1.75 font-mono text-more leading-row @max-fold:col-span-full',
+										'h-8.5 min-h-8.5 resize-y pt-1.75 font-mono text-more leading-row @max-fold:col-span-full',
 									)}
 									placeholder="NEW_NAME, or paste a .env"
 									value={name}
@@ -1242,12 +1258,13 @@ export function AppVariables({
 								)}
 							</form>
 						)}
-						<Group title="Yours" n={yoursShown.length}>
+						<Group title="Yours" n={yoursShown.length} first>
 							{yoursShown.map(row)}
 						</Group>
 						<Group
 							title="Set by Stackstead"
 							n={autoShown.length}
+							first={yoursShown.length === 0}
 							note="Made from its parts and its address. They follow by themselves: move the database and DATABASE_URL follows. Read-only."
 						>
 							{autoShown.map(([n, { v, parts: on }]) => {
@@ -1281,12 +1298,25 @@ export function AppVariables({
 											)
 										}
 										acts={
-											<span
-												className="inline-grid size-7.5 place-items-center text-ink-3"
-												data-tip={`Set by Stackstead${src ? ` from ${src.follows}` : ''}. It follows by itself.`}
-											>
-												<Glyph name="lock" size="sm" label="Kept by Stackstead" />
-											</span>
+											<>
+												{!v.secret && v.value && (
+													<button
+														type="button"
+														className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+														data-tip="Copy the value"
+														aria-label={`Copy ${n}`}
+														onClick={() => copy(v.value ?? '', n)}
+													>
+														<Glyph name="copy" size="sm" />
+													</button>
+												)}
+												<span
+													className="inline-grid size-7.5 place-items-center text-ink-3"
+													data-tip={`Set by Stackstead${src ? ` from ${src.follows}` : ''}. It follows by itself.`}
+												>
+													<Glyph name="lock" size="sm" label="Kept by Stackstead" />
+												</span>
+											</>
 										}
 									/>
 								)
@@ -1295,6 +1325,7 @@ export function AppVariables({
 						<Group
 							title="Kept from .env.example"
 							n={exampleShown.length}
+							first={yoursShown.length + autoShown.length === 0}
 							note="The value the app’s example file gave. Change one if it is wrong for this server."
 						>
 							{exampleShown.map(row)}
@@ -1303,7 +1334,9 @@ export function AppVariables({
 							<p className="p-4.5 text-ink-3">{find ? 'No variable called that.' : 'No variables yet.'}</p>
 						)}
 					</div>
-					<MailSection parts={mailParts} />
+					<div data-v7="v7-mail" className="grid">
+						<MailSection parts={mailParts} />
+					</div>
 				</div>
 			)}
 

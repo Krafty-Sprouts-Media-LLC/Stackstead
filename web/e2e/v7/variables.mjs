@@ -106,6 +106,17 @@ async function routes(p) {
 }
 
 const ROW = '.v7-row'
+/** A row's notes: the drawing's sample says why some variables are there, which the server does not keep. */
+const NOTES = { draw: '.v7-n .note:not(.warn-t)', live: '[data-v7="v7-note"]' }
+const NOTED =
+	"the drawing's sample notes (why a variable is there) are not kept by the server; the words are compared without them"
+
+/**
+ * Left out of every comparison: the drawing's Show button on Stackstead's own secrets (the server
+ * has no way to reveal them; a question for review), and the Mail switches, built in Phase 10
+ * after the drawing.
+ */
+const HIDE = { draw: '.v7-a:has(.v7-lock) [data-act="v2Show"]', live: '[data-v7="v7-mail"]' }
 
 export const variables7 = {
 	name: 'variables',
@@ -113,20 +124,30 @@ export const variables7 = {
 	live: '/apps/telema/variables',
 	now: NOW,
 	routes,
+	deliberate: {
+		'v7-row height': NOTED,
+		'v7-n height': NOTED,
+		'v7-need height': NOTED,
+		'v7-table height': NOTED,
+		'v7-needs height': NOTED,
+		'v7v-main height': NOTED,
+		'v7v height': NOTED,
+	},
 	elements: [
-		{ name: 'v7v', draw: '.v7v', place: true },
+		{ name: 'v7v', draw: '.v7v', place: true, without: NOTES },
 		{ name: 'v7-bar', draw: '.v7-bar' },
 		{ name: 'v7-find', draw: '.v7-find' },
 		{ name: 'v7-say', draw: '.v7-say' },
-		{ name: 'v7v-main', draw: '.v7v-main' },
-		{ name: 'v7-needs', draw: '.v7-needs' },
-		{ name: 'v7-need', draw: '.v7-need', all: true },
-		{ name: 'v7-table', draw: '.v7-table' },
+		{ name: 'v7v-main', draw: '.v7v-main', without: NOTES },
+		{ name: 'v7-needs', draw: '.v7-needs', without: NOTES },
+		{ name: 'v7-need', draw: '.v7-need', all: true, without: NOTES },
+		{ name: 'v7-table', draw: '.v7-table', without: NOTES },
 		{ name: 'v7-head', draw: '.v7-head' },
 		{ name: 'v7-addrow', draw: '.v7-addrow' },
 		{ name: 'v7-group', draw: '.v7-group', all: true },
-		{ name: 'v7-row', draw: ROW, all: true },
-		{ name: 'v7-n', draw: `${ROW} .v7-n`, all: true },
+		{ name: 'v7-row', draw: ROW, all: true, without: NOTES },
+		{ name: 'v7-n', draw: `${ROW} .v7-n`, all: true, without: NOTES },
+		{ name: 'v7-nm', draw: `${ROW} .v7-n .nm`, all: true },
 		{ name: 'v7-v', draw: `${ROW} .v7-v`, all: true },
 		{ name: 'v7-w', draw: `${ROW} .v7-w`, all: true },
 		{ name: 'v7-a', draw: `${ROW} .v7-a`, all: true },
@@ -152,18 +173,20 @@ export const variables7 = {
 			elements: [
 				{ name: 'v7-say', draw: '.v7-say' },
 				{ name: 'v7-group', draw: '.v7-group', all: true },
-				{ name: 'v7-row', draw: ROW, all: true },
+				{ name: 'v7-row', draw: ROW, all: true, without: NOTES },
 			],
 		},
 		{
 			name: 'narrow',
 			widths: [800],
 			elements: [
-				{ name: 'v7-table', draw: '.v7-table' },
+				{ name: 'v7-table', draw: '.v7-table', without: NOTES },
 				{ name: 'v7-addrow', draw: '.v7-addrow' },
-				{ name: 'v7-row', draw: ROW, all: true },
-				{ name: 'v7-need', draw: '.v7-need', all: true },
+				{ name: 'v7-row', draw: ROW, all: true, without: NOTES },
+				{ name: 'v7-need', draw: '.v7-need', all: true, without: NOTES },
 			],
 		},
 	],
 }
+
+for (const el of [...variables7.elements, ...variables7.states.flatMap((s) => s.elements)]) el.hide = HIDE

@@ -827,6 +827,9 @@
 @theme {
 	/* The .env editor's lines and their numbers (13px, 1.7). */
 	--leading-env: 1.7;
+	/* The words under the bar: the drawing's .v7-say keeps the Overview verdict's weight, spacing and line. */
+	--leading-say-s: 1.25;
+	--tracking-say-s: -0.015em;
 	/* A row's notes and the add row's name box. */
 	--leading-row: 1.4;
 	--color-warn-line: color-mix(in srgb, var(--color-warn) 22%, transparent);
@@ -838,6 +841,14 @@
 /* A variable with no value yet: its name, then the box to fill it. */
 @utility grid-cols-vars-need {
 	grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
+}
+/* A row's background under the pointer fades in (.14s, as drawn). */
+@utility transition-bg {
+	transition: background 0.14s;
+}
+/* A row's buttons come up under the pointer (.14s, as drawn). */
+@utility transition-fade {
+	transition: opacity 0.14s;
 }
 /* A row folded on a narrow screen: what it says, then its buttons. */
 @utility grid-cols-fold {

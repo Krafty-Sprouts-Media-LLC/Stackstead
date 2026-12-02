@@ -245,20 +245,22 @@ function AppSectionView({
 					</div>
 				)}
 				{section === 'variables' && current && (
-					<AppVariables
-						app={p.name}
-						envId={current.id}
-						parts={
-							partsOf.data?.parts.filter((x) => x.kind !== 'outside') ??
-							// Until the app's map is read, the environment's own parts stand in.
-							servicesOf(current, true).map((x) => ({
-								id: x.id,
-								name: x.name,
-								kind: x.kind === 'database' ? 'database' : 'app',
-								role: x.kind === 'database' ? 'database' : 'web',
-							}))
-						}
-					/>
+					<div className="grid">
+						<AppVariables
+							app={p.name}
+							envId={current.id}
+							parts={
+								partsOf.data?.parts.filter((x) => x.kind !== 'outside') ??
+								// Until the app's map is read, the environment's own parts stand in.
+								servicesOf(current, true).map((x) => ({
+									id: x.id,
+									name: x.name,
+									kind: x.kind === 'database' ? 'database' : 'app',
+									role: x.kind === 'database' ? 'database' : 'web',
+								}))
+							}
+						/>
+					</div>
 				)}
 				{section === 'domains' && (
 					<AppDomains

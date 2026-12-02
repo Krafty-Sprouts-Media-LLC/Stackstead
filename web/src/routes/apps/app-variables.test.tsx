@@ -394,9 +394,8 @@ describe('Edit as .env', () => {
 		await userEvent.click(screen.getByRole('radio', { name: '.env file' }))
 		const box = screen.getByRole('textbox', { name: 'The .env file' })
 		expect((box as HTMLTextAreaElement).value).toContain('LOG_LEVEL=info')
-		expect((box as HTMLTextAreaElement).value).toContain(
-			'# BETTER_AUTH_SECRET is a secret: change it in the list',
-		)
+		// Secrets are named under the file, not in it.
+		expect((box as HTMLTextAreaElement).value).not.toContain('BETTER_AUTH_SECRET')
 		expect((box as HTMLTextAreaElement).value).not.toContain('debug')
 		await userEvent.clear(box)
 		await userEvent.paste('LOG_LEVEL=warn\nREDIS_HOST=localhost:6379\nNEW_ONE=1')
