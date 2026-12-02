@@ -70,4 +70,5 @@ write path holds) loads data shaped like `redesign/v6/data.js`, so the live
 dashboard has apps, servers and alerts to compare.
 - 2026-12-01: An app's Metrics follows V7: range and comparison, three visitor cards with deploy marks, a table of what each part uses. (docs/notes/v6-match/53-v7-metrics.md)
 - 2026-12-01: An app's Files follows V7 on the Files API: its folders on the server and storage off it in the rail, one folder with find, New folder and Upload, a text file open beside the list; deleting and replacing ask first; no SFTP card (not in the backend). (docs/notes/v6-match/55-v7-files.md)
+- 2026-12-02: An app's Variables follows V7 version b: part picker, List or .env file, Find; needs strip; one table with the add row, Yours, Set by Stackstead and Kept from .env.example; secrets named under the .env file, not in it. (docs/notes/v6-match/56-v7-variables.md)
 - 2026-12-02: Files: viewers see the list only; opening and downloading need the developer role or higher (owner, review of #1228). An upload never replaces a file unless the person chose Replace; a save is refused when the file changed since it was opened (#1234).
