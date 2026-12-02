@@ -7,7 +7,8 @@ import { addresses7 } from './addresses.mjs'
 import { deployments } from './deployments.mjs'
 import { files7, filesNone7 } from './files.mjs'
 import { frame } from './frame.mjs'
+import { logs } from './logs.mjs'
 import { metrics7 } from './metrics.mjs'
 import { overview } from './overview.mjs'
 
-export const PAGES = [frame, overview, deployments, metrics7, files7, filesNone7, addresses7]
+export const PAGES = [frame, overview, deployments, logs, metrics7, files7, filesNone7, addresses7]

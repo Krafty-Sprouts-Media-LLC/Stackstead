@@ -68,6 +68,7 @@ happened, where and how without reading every diff:
 Before the first page, a dev seed (through the action registry, so the one
 write path holds) loads data shaped like `redesign/v6/data.js`, so the live
 dashboard has apps, servers and alerts to compare.
+- 2026-12-01: An app's Logs follows V7 (logs7.js): one rail of filters with counts beside a panel of lines that fills the screen; long lines still wrap by default (#1050). (docs/notes/v6-match/52-v7-logs.md)
 - 2026-12-01: An app's Metrics follows V7: range and comparison, three visitor cards with deploy marks, a table of what each part uses. (docs/notes/v6-match/53-v7-metrics.md)
 - 2026-12-01: An app's Files follows V7 on the Files API: its folders on the server and storage off it in the rail, one folder with find, New folder and Upload, a text file open beside the list; deleting and replacing ask first; no SFTP card (not in the backend). (docs/notes/v6-match/55-v7-files.md)
 - 2026-12-02: An app's Addresses follows V7 version b: From the internet (main address first, add row, the DNS record while waiting, Make main, the largest upload for every address) and Inside the server; the switch "No password on this address" is in an address's menu. (docs/notes/v6-match/57-v7-addresses.md)
