@@ -29,7 +29,11 @@ type filesDocker struct {
 	got map[string][]byte
 }
 
-func (f *filesDocker) RunOnce(ctx context.Context, o docker.OneShot, stdin io.Reader, _ io.Writer) (string, error) {
+func (f *filesDocker) RunOnce(ctx context.Context, o docker.OneShot, stdin io.Reader, stdout io.Writer) (string, error) {
+	if len(o.Cmd) >= 3 && o.Cmd[1] == proto.FilesStat {
+		// The check before an upload: a new name, and room enough.
+		return "", json.NewEncoder(stdout).Encode(proto.FilesResult{Free: 100 << 30})
+	}
 	if len(o.Cmd) < 3 || o.Cmd[1] != proto.FilesPut {
 		return "", nil
 	}
@@ -89,6 +93,15 @@ func (h hubJobs) StartJob(ctx context.Context, server uuid.UUID, j proto.Job) (f
 	}, nil
 }
 
+// RunJob is StartJob and its wait, for the check before an upload.
+func (h hubJobs) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
+	wait, err := h.StartJob(ctx, server, j)
+	if err != nil {
+		return proto.JobResult{}, err
+	}
+	return wait()
+}
+
 func (b *brain) jobResult(id string) (proto.JobResult, bool) {
 	for _, raw := range b.received(proto.TypeJobResult) {
 		var r proto.JobResult
@@ -126,7 +139,7 @@ func runFilesHelper(t *testing.T, b *brain) (uuid.UUID, *filesDocker, *filesvc.T
 		}
 	})
 	waitFor(t, "connected", 3*time.Second, func() bool { return b.hub.Connected(id) })
-	tr := &filesvc.Transport{Starter: hubJobs{b}, Hub: b.hub, Streams: filesvc.NewStreams()}
+	tr := &filesvc.Transport{Jobs: hubJobs{b}, Starter: hubJobs{b}, Hub: b.hub, Streams: filesvc.NewStreams()}
 	b.mu.Lock()
 	b.also = tr.Streams.Handle
 	b.mu.Unlock()
@@ -155,14 +168,14 @@ func TestRun_AnUploadNobodyReadsDoesNotHoldUpTheConnection(t *testing.T) {
 	stuck := bytes.Repeat([]byte{1}, 16<<20)
 	uctx, stop := context.WithCancel(context.Background())
 	defer stop()
-	go func() { _ = tr.Upload(uctx, target, "stuck", int64(len(stuck)), bytes.NewReader(stuck)) }()
+	go func() { _ = tr.Upload(uctx, target, "stuck", int64(len(stuck)), bytes.NewReader(stuck), false) }()
 	time.Sleep(500 * time.Millisecond)
 
 	// Another upload still goes through, whole.
 	small := bytes.Repeat([]byte{2}, 256<<10)
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := tr.Upload(sctx, target, "small", int64(len(small)), bytes.NewReader(small)); err != nil {
+	if err := tr.Upload(sctx, target, "small", int64(len(small)), bytes.NewReader(small), false); err != nil {
 		t.Fatalf("a second upload behind a stuck one: %v", err)
 	}
 	if got := f.wrote("small"); !bytes.Equal(got, small) {
@@ -188,7 +201,7 @@ func TestRun_ASlowUploadLetsADeployStepThroughOnTime(t *testing.T) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		errc <- tr.Upload(ctx, target, "slow", int64(len(big)), bytes.NewReader(big))
+		errc <- tr.Upload(ctx, target, "slow", int64(len(big)), bytes.NewReader(big), false)
 	}()
 	time.Sleep(500 * time.Millisecond)
 

@@ -456,6 +456,7 @@ describe("a thing's sections", () => {
 			'Metrics',
 			'Logs',
 			'Terminal',
+			'Files',
 			'Variables',
 			'Addresses',
 			'Settings',

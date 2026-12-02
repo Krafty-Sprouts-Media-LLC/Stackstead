@@ -47,6 +47,35 @@ func (e *ForbiddenError) Is(target error) bool { return target == actions.ErrFor
 // ForbiddenMessage is the sentence the API shows.
 func (e *ForbiddenError) ForbiddenMessage() string { return e.Message }
 
+// RefusedError is a step the helper would not take, with a code the tab acts
+// on (#1234): proto.FilesExists (ask Replace), FilesChanged (offer Reload),
+// FilesNoRoom. The API answers it as a 409 or 507 with code files_<Code>.
+type RefusedError struct{ Code, Message string }
+
+func (e *RefusedError) Error() string { return e.Message }
+
+// ErrOldHelper refuses a Files change on a helper that does not keep the
+// guards (#1234): it would replace a file without asking or overwrite a newer one.
+var ErrOldHelper = actions.Invalid("Update this server's helper to change files here. Its helper is from before Files asked before replacing a file, so nothing was changed. Listing and opening still work.")
+
+// Helloer tells what a connected helper said about itself (the Hub).
+type Helloer interface {
+	Hello(server uuid.UUID) (proto.Hello, bool)
+}
+
+// Guarded refuses a change on a server whose helper does not keep the Files
+// guards. A server that is not connected is left to the job, which says so.
+func Guarded(h Helloer, server uuid.UUID) error {
+	if h == nil {
+		return ErrOldHelper
+	}
+	hello, ok := h.Hello(server)
+	if ok && !hello.GuardsFiles() {
+		return ErrOldHelper
+	}
+	return nil
+}
+
 // Target is a part's volume, resolved for one call.
 type Target struct {
 	Server   uuid.UUID
@@ -118,13 +147,31 @@ func Run(ctx context.Context, jobs Jobs, t Target, f proto.FilesJob) (proto.File
 		if msg == "" {
 			msg = "The file tool could not finish. Nothing is known to have changed."
 		}
-		return proto.FilesResult{}, actions.Invalid(msg)
+		return proto.FilesResult{}, refusal(res, msg)
 	}
 	if res.Files == nil {
 		return proto.FilesResult{}, nil
 	}
 	return *res.Files, nil
 }
+
+// refusal turns a helper's refusal into the error the API answers: a coded
+// one keeps its code (a secret is a 403), any other is invalid input.
+func refusal(res proto.JobResult, msg string) error {
+	if res.Files == nil || res.Files.Code == "" {
+		return actions.Invalid(msg)
+	}
+	switch res.Files.Code {
+	case proto.FilesSecret:
+		return &ForbiddenError{Message: msg}
+	case proto.FilesExists, proto.FilesChanged, proto.FilesNoRoom:
+		return &RefusedError{Code: res.Files.Code, Message: msg}
+	}
+	return actions.Invalid(msg) // a code this server does not know is only words
+}
+
+// ErrNoVersion refuses a save that does not say which version it changes (#1234).
+var ErrNoVersion = actions.Invalid("Open the file first: a save names the version it changes, so it never overwrites a newer one. Nothing was changed.")
 
 // List lists a folder of a volume. Every person who sees the app may list it.
 func List(ctx context.Context, jobs Jobs, t Target, role tenancy.Role, path string) (proto.FilesResult, string, error) {
@@ -162,11 +209,15 @@ type change struct {
 	Path      string    `json:"path"`
 	To        string    `json:"to,omitempty"`
 	Content   string    `json:"content,omitempty"`
+	// Version is the version of the text the save was opened at (#1234).
+	Version string `json:"version,omitempty"`
 }
 
 // RegisterActions adds the four changes the Files tab makes. Each is one
 // Activity entry that names the volume and the path, never the contents.
-func RegisterActions(reg *actions.Registry, jobs Jobs) {
+// hellos says whether a server's helper keeps the Files guards; one that
+// does not gets no change (#1234).
+func RegisterActions(reg *actions.Registry, jobs Jobs, hellos Helloer) {
 	define := func(name string, risk actions.Risk, op files.Op, jop string) {
 		reg.Register(actions.Definition{
 			Name: name, Risk: risk, MinRole: tenancy.RoleDeveloper,
@@ -198,11 +249,28 @@ func RegisterActions(reg *actions.Registry, jobs Jobs) {
 				if err := t.Check(c.Actor.Role, op, p); err != nil {
 					return actions.Result{}, err
 				}
+				if op == files.OpRename {
+					// The new name needs the same right: a secret-looking one is
+					// for admins and owners.
+					if err := t.Check(c.Actor.Role, op, f.To); err != nil {
+						return actions.Result{}, err
+					}
+				}
+				if err := Guarded(hellos, t.Server); err != nil {
+					return actions.Result{}, err
+				}
+				// A folder holding a secret-looking file is deleted or moved only
+				// by those who may open that file (#1234).
+				f.NoSecret = !c.Actor.Role.AtLeast(tenancy.RoleAdmin)
 				if op == files.OpWrite {
 					if len(in.Content) > proto.FilesMaxText {
 						return actions.Result{}, ErrText
 					}
 					f.Content = []byte(in.Content)
+					if !files.GoodVersion(in.Version) {
+						return actions.Result{}, ErrNoVersion
+					}
+					f.Base = in.Version
 				}
 				if _, err := Run(ctx, jobs, t, f); err != nil {
 					return actions.Result{}, err

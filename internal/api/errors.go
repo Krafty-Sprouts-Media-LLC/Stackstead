@@ -12,9 +12,11 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/filesvc"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // Error is an API error with an HTTP status, a stable code and a plain-words message.
@@ -61,6 +63,16 @@ func toAPIError(err error) *Error {
 		errors.As(err, &me)
 		return &Error{Status: http.StatusConflict, Code: "image_missing", Message: me.Error(),
 			Fields: map[string]any{"choices": me.Choices, "copyFrom": me.CopyFrom}}
+	case errors.As(err, new(*filesvc.RefusedError)):
+		// A Files step the helper would not take (#1234): the tab asks
+		// Replace, offers Reload, or says there is no room.
+		var re *filesvc.RefusedError
+		errors.As(err, &re)
+		status := http.StatusConflict
+		if re.Code == proto.FilesNoRoom {
+			status = http.StatusInsufficientStorage
+		}
+		return &Error{Status: status, Code: "files_" + re.Code, Message: re.Message}
 	case errors.Is(err, auth.ErrBusy):
 		// Every password-hashing slot is taken (#45): a retry soon works.
 		return &Error{Status: http.StatusServiceUnavailable, Code: "busy", Message: err.Error()}

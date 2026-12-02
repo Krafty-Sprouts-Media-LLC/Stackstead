@@ -127,29 +127,30 @@ describe('Logs: Every part', () => {
 		const calls = api()
 		mockProjectSearch(calls)
 		renderAt('/w1/apps/telema/logs?part=all')
-		expect(await screen.findByRole('button', { name: /Worker: 12 errors/ })).toBeTruthy()
+		expect(await screen.findByRole('button', { name: 'Worker, 13 lines, 12 errors' })).toBeTruthy()
 		expect(calls.some((c) => c.path.startsWith(`${W}/projects/p1/logs?`))).toBe(true)
-		const chart = await screen.findByRole('group', { name: /Lines over the chosen time/ })
-		const bars = within(chart).getAllByRole('button')
+		await screen.findByRole('button', { name: '11 lines' })
+		const bars = document.querySelectorAll<HTMLElement>('[data-v7="l7-bar"]')
 		expect(bars).toHaveLength(3)
-		// The busiest-error bar is marked as mostly errors (red).
-		expect(bars[2]).toHaveAttribute('data-mostly-errors', 'true')
-		expect(bars[0]).not.toHaveAttribute('data-mostly-errors')
+		// Each bar's red share is its errors.
+		expect(bars[2].style.getPropertyValue('--e')).toBe('55%')
+		expect(bars[0].style.getPropertyValue('--e')).toBe('0%')
 	})
 
 	it('clicking a part with errors chooses that part', async () => {
 		mockProjectSearch(api())
 		renderAt('/w1/apps/telema/logs?part=all')
-		fireEvent.click(await screen.findByRole('button', { name: /Worker: 12 errors/ }))
-		expect(await screen.findByRole('radio', { name: /Worker/ })).toHaveAttribute('aria-checked', 'true')
+		fireEvent.click(await screen.findByRole('button', { name: 'Worker, 13 lines, 12 errors' }))
+		await waitFor(() =>
+			expect(screen.getByRole('button', { name: /^Worker,/ })).toHaveAttribute('aria-pressed', 'true'),
+		)
 	})
 
 	it('clicking a bar searches only its minutes', async () => {
 		const calls = api()
 		mockProjectSearch(calls)
 		renderAt('/w1/apps/telema/logs?part=all')
-		const chart = await screen.findByRole('group', { name: /Lines over the chosen time/ })
-		fireEvent.click(within(chart).getAllByRole('button')[2])
+		fireEvent.click(await screen.findByRole('button', { name: '11 lines' }))
 		const from = encodeURIComponent('2026-11-25T13:04:00.000Z')
 		await waitFor(() => expect(calls.some((c) => c.path.includes(`from=${from}`))).toBe(true))
 	})
@@ -163,8 +164,8 @@ describe('Logs: Every part', () => {
 	it('the level chips count the lines shown and filter them', async () => {
 		mockProjectSearch(api())
 		renderAt('/w1/apps/telema/logs?part=all')
-		expect(await screen.findByRole('button', { name: /Errors 1/ })).toBeTruthy()
-		fireEvent.click(screen.getByRole('button', { name: /Warnings 0/ }))
+		expect(await screen.findByRole('button', { name: 'Errors, 1 line' })).toBeTruthy()
+		fireEvent.click(screen.getByRole('button', { name: 'Warnings, 0 lines' }))
 		expect(await screen.findByText('No lines match.')).toBeTruthy()
 	})
 
@@ -259,7 +260,7 @@ describe('Logs: Pause, Around and the phone (#974)', () => {
 		fireEvent.click(await screen.findByRole('button', { name: 'Pause' }))
 		expect(screen.getByRole('button', { name: /Follow/ })).toBeTruthy()
 		expect(await screen.findByText(/timeout waiting for Redis/)).toBeTruthy()
-		fireEvent.click(await screen.findByRole('radio', { name: /^Web/ }))
+		fireEvent.click(await screen.findByRole('button', { name: /^Web,/ }))
 		expect(await screen.findByText('GET /health 200')).toBeTruthy()
 		expect(screen.queryByText(/timeout waiting for Redis/)).toBeNull()
 		expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy()
@@ -278,12 +279,15 @@ describe('Logs: Pause, Around and the phone (#974)', () => {
 		expect(screen.queryByText(/Lines around/)).toBeNull()
 	})
 
-	it("shows each part's error count in the picker, and keeps the errors row when a part is picked", async () => {
+	it("shows each part's error count on the rail, and keeps every part there when one is picked", async () => {
 		api()
 		mockSearches({ [`${W}/projects/p1/logs?`]: projectPage, [`${W}/services/worker1/logs?`]: webOnly })
 		renderAt('/w1/apps/telema/logs?part=Worker')
-		expect(await screen.findByRole('radio', { name: /Worker · 12/ })).toBeTruthy()
-		expect(await screen.findByRole('button', { name: /Worker: 12 errors/ })).toBeTruthy()
+		expect(await screen.findByRole('button', { name: 'Worker, 13 lines, 12 errors' })).toHaveAttribute(
+			'aria-pressed',
+			'true',
+		)
+		expect(screen.getByRole('button', { name: 'Web, 0 lines' })).toBeTruthy()
 	})
 
 	it('shows the part on every line and keeps Around and Link visible on a phone', async () => {
@@ -292,19 +296,20 @@ describe('Logs: Pause, Around and the phone (#974)', () => {
 		renderAt('/w1/apps/telema/logs?part=all')
 		const line = (await screen.findByText(/timeout waiting for Redis/)).closest('div') as HTMLElement
 		expect(within(line).getByText('Worker').closest('span')?.className).not.toContain('hidden')
-		expect(within(line).getByRole('button', { name: 'Link' }).parentElement?.className).not.toMatch(
-			/(^| )opacity-0/,
+		// On a phone (720px or less) Around and Link show without a hover.
+		expect(within(line).getByRole('button', { name: 'Link' }).parentElement?.className).toContain(
+			'max-logs-s:opacity-100',
 		)
 	})
 
-	it('says the date once, not on every line', async () => {
+	it('says no date on one day of lines, and never on a line', async () => {
 		api()
 		mockSearches({ [`${W}/projects/p1/logs?`]: projectPage })
 		renderAt('/w1/apps/telema/logs?part=all')
 		const line = (await screen.findByText(/timeout waiting for Redis/)).closest('div') as HTMLElement
 		expect(line.textContent).not.toMatch(/Nov/)
-		// The day is in the machine's own format: "Nov 25" in en-US, "25 Nov" in en-GB (#989).
-		expect(screen.getByText(/^(Nov 25|25 Nov)$/)).toBeTruthy()
+		// The day is said once where it changes, only when the lines span more than one day.
+		expect(screen.queryByText(/^(Nov 25|25 Nov)$/)).toBeNull()
 	})
 
 	it('says so when the part in the address is not one of the app', async () => {
@@ -353,8 +358,8 @@ describe('Logs: copies that stopped (#960)', () => {
 		expect(
 			screen.getByText(/^From Worker's copy 2, which stopped on its own at .* \(exit code 3\)$/),
 		).toBeTruthy()
-		const line = screen.getByText('starting').closest('div') as HTMLElement
-		expect(line.className).toContain('border-err/55')
+		const line = screen.getByText('starting').closest('[data-v7^="l7-line"]') as HTMLElement
+		expect(line.className).toContain('shadow-log-old')
 	})
 
 	it('says a replaced copy was replaced, with no exit code', async () => {
@@ -409,13 +414,12 @@ describe('Logs: long lines wrap (#1050)', () => {
 		mockProjectSearch(api())
 		renderAt('/w1/apps/telema/logs?part=all')
 		const text = await screen.findByText('Error: timeout waiting for Redis')
-		const row = text.closest('.group') as HTMLElement
-		expect(screen.getByRole('button', { name: 'Wrap: on' })).toHaveAttribute('aria-pressed', 'true')
+		const row = text.closest('[data-v7="l7-m"]') as HTMLElement
+		expect(screen.getByRole('button', { name: 'Wrap long lines' })).toHaveAttribute('aria-pressed', 'true')
 		expect(row.classList.contains('whitespace-pre-wrap')).toBe(true)
-		expect(row.classList.contains('md:whitespace-pre')).toBe(false)
 
-		fireEvent.click(screen.getByRole('button', { name: 'Wrap: on' }))
-		expect(screen.getByRole('button', { name: 'Wrap: off' })).toHaveAttribute('aria-pressed', 'false')
+		fireEvent.click(screen.getByRole('button', { name: 'Wrap long lines' }))
+		expect(screen.getByRole('button', { name: 'Wrap long lines' })).toHaveAttribute('aria-pressed', 'false')
 		expect(row.classList.contains('whitespace-pre')).toBe(true)
 		expect(row.classList.contains('whitespace-pre-wrap')).toBe(false)
 	})

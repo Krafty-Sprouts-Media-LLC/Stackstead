@@ -160,6 +160,10 @@ If you put Stackstead behind a reverse proxy of your own that handles HTTPS (ngi
 
 Without `STACKSTEAD_TRUSTED_PROXIES`, every visitor seems to come from the proxy's address, so the sign-in limits count everyone together: a few wrong passwords from anyone slow down sign-in for that account for everybody. With it, the control server reads the visitor's address from the `X-Forwarded-For` header, but only on requests that come from those addresses. Name only your proxies: a request from anywhere else can put anything in that header.
 
+## Uploads in Files
+
+An upload in an app's Files tab can be up to 5 GB. To change that, set `STACKSTEAD_FILES_UPLOAD_MAX` on the control server, in bytes or with MB or GB, for example `500MB` or `20GB`. An upload must also leave 1 GiB free on the disk of the server that holds the volume, so the app and its database never run out of room because of one.
+
 ## If it doesn't work
 
 | What you see | Does it matter | What to do |
