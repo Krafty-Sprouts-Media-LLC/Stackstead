@@ -48,9 +48,20 @@ type ImportPlan = {
 }
 
 /** POST .../compose/import. */
-type Imported = { created: string[] | null }
+/** By part: the app's shared values it now reads, and others it could read if let (#1244). */
+type Joined = { reads?: Record<string, string[]> | null; could?: Record<string, string[]> | null }
+type Imported = { created: string[] | null } & Joined
 /** POST .../compose/reimport. */
-type Reimported = { added: number; changed: number; notes: string[] | null }
+type Reimported = { added: number; changed: number; notes: string[] | null } & Joined
+
+/** Says what each part put in the app's deploy group reads, and what it could. */
+const joinedNotes = (j: Joined) => [
+	...Object.entries(j.reads ?? {}).map(([p, n]) => `${p} reads ${n.join(', ')} from its next deploy.`),
+	...Object.entries(j.could ?? {}).map(
+		([p, n]) =>
+			`${p} could also read ${n.join(', ')}, limited to other parts by hand. Add it to them in Variables if it should.`,
+	),
+]
 
 const LEVELS: [Level, string, string][] = [
 	['unsupported', 'err', 'Not supported'],
@@ -113,7 +124,10 @@ export function ComposeImportDialog({
 					method: 'POST',
 					body: { file: text, files: files() },
 				})
-				return { line: `${r.added} added, ${r.changed} changed, staged.`, notes: r.notes ?? [] }
+				return {
+					line: `${r.added} added, ${r.changed} changed, staged.`,
+					notes: [...(r.notes ?? []), ...joinedNotes(r)],
+				}
 			}
 			const choices = Object.fromEntries(
 				Object.entries(managed)
@@ -127,7 +141,7 @@ export function ComposeImportDialog({
 			const n = r.created?.length ?? 0
 			return {
 				line: `Made ${n} service${n === 1 ? '' : 's'}, staged. Nothing runs until the first deploy.`,
-				notes: [],
+				notes: joinedNotes(r),
 			}
 		},
 		onSuccess: async (r) => {

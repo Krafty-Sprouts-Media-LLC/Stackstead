@@ -253,6 +253,31 @@ describe('Change, Undo and Remove', () => {
 		)
 	})
 
+	it('a value limited to some parts is saved with the parts the form showed, so one added since keeps it (#1244)', async () => {
+		const calls = api('developer', {
+			[`GET ${W}/environments/e1/variables`]: {
+				body: {
+					variables: [...VARS, v('v-lim', 'APP_NAME', { value: 'shop', scope: 'parts', limitedTo: ['web'] })],
+				},
+			},
+			[`POST ${W}/environments/e1/variables`]: { body: {} },
+		})
+		await open()
+		await userEvent.click(screen.getAllByRole('button', { name: 'Change APP_NAME' })[0])
+		const field = screen.getByRole('textbox', { name: 'New value for APP_NAME' })
+		await userEvent.clear(field)
+		await userEvent.type(field, 'shop2{Enter}')
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/variables'))?.body).toEqual({
+				name: 'APP_NAME',
+				value: 'shop2',
+				secret: false,
+				limitedTo: ['web'],
+				limitedToWas: ['web'],
+			}),
+		)
+	})
+
 	it('keeps a part’s own value tied to that part when it is changed', async () => {
 		const calls = api('developer', { [`POST ${W}/environments/e1/variables`]: { body: {} } })
 		await open()

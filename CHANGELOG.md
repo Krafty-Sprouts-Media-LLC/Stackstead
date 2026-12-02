@@ -7,6 +7,12 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Before you update
+- **Some apps' shared variables stay shared with every part** ([#1224](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1224), [#1244](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1244)). Add an app now limits the variables it saves to the app's own parts, and the update does the same for apps it made before, except: apps with a part renamed since, staging or preview copies made earlier, restored deleted apps, and variables added by hand in the first minutes after Add an app. Their variables are left shared with every part. To limit one, open it in Variables and choose the parts it is for.
+
+### Variables
+- **A part added to an app reads the app's shared variables** ([#1244](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1244)). Add a part (and a Compose import into the app's deploy group) puts the part in the app's group, and it reads the variables Add an app saved, from its next deploy. A variable you limited to other parts yourself is not given to it: the dashboard names it and you choose. Leaving the group takes the part off them.
+
 ## [1.5.8] - 2026-11-30
 
 Fixes from Telema's live test (deploy, backup, restore) and the reviews that followed: what goes live is what you saw waiting, restores and backups you can trust by hand, server connections that stay up, and more security fixes. Update with the **Update** button; helpers update themselves. Read **Before you update** first.

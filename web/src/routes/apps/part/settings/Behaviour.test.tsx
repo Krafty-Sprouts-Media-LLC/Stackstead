@@ -167,7 +167,7 @@ describe('Joining a deploy group', () => {
 				groupId: 'g2',
 			},
 		]
-		api(false, {
+		const calls = api(false, {
 			[`GET ${W}/projects`]: {
 				body: {
 					projects: [
@@ -178,17 +178,51 @@ describe('Joining a deploy group', () => {
 					],
 				},
 			},
-			[`PUT ${W}/services/s1/group`]: { body: { ok: true, reads: ['APP_KEY', 'BETTER_AUTH_URL'] } },
+			[`PUT ${W}/services/s1/group`]: {
+				body: { ok: true, reads: ['APP_KEY', 'BETTER_AUTH_URL'], could: ['STRIPE_KEY'], noLonger: [] },
+			},
+			[`POST ${W}/services/s1/shared-variables`]: { body: { given: ['STRIPE_KEY'] } },
 		})
 		const spy = vi.spyOn(toast, 'success')
+		const asked = vi.spyOn(toast, 'message')
 		renderAt('/w1/apps/p1/settings?sec=deploys')
 		await userEvent.click((await screen.findAllByRole('button', { name: 'Not in a group' }))[0])
 		const panel = await screen.findByRole('dialog')
 		await userEvent.click(within(panel).getByRole('button', { name: 'Join' }))
 		await waitFor(() =>
 			expect(spy).toHaveBeenCalledWith(
-				'sise now deploys with its group. It now reads APP_KEY, BETTER_AUTH_URL too.',
+				'sise now deploys with its group. It reads APP_KEY, BETTER_AUTH_URL from its next deploy.',
 				undefined,
+			),
+		)
+		// A value limited to other parts by hand is not given without asking (#1244).
+		await waitFor(() => expect(asked).toHaveBeenCalled())
+		const [text, opts] = asked.mock.calls.at(-1) as [
+			string,
+			{ action: { label: string; onClick: () => void } },
+		]
+		expect(text).toBe('sise could also read STRIPE_KEY, limited to other parts by hand.')
+		expect(opts.action.label).toBe('Let it read STRIPE_KEY')
+		opts.action.onClick()
+		await waitFor(() =>
+			expect(calls.find((c) => c.path.endsWith('/services/s1/shared-variables'))?.body).toEqual({
+				names: ['STRIPE_KEY'],
+			}),
+		)
+	})
+
+	it('leaving names the app’s values the part stops reading', async () => {
+		api(true, {
+			[`PUT ${W}/services/s1/group`]: { body: { ok: true, reads: [], could: [], noLonger: ['APP_KEY'] } },
+		})
+		const spy = vi.spyOn(toast, 'success')
+		const panel = await openPanel()
+		await userEvent.click(within(panel).getByRole('button', { name: 'Leave the group' }))
+		const dialog = await screen.findByRole('alertdialog')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Leave the group' }))
+		await waitFor(() =>
+			expect(spy.mock.calls.at(-1)?.[0]).toBe(
+				'sise left sisetest. Its release step no longer runs for it. It stops reading APP_KEY from its next deploy.',
 			),
 		)
 	})

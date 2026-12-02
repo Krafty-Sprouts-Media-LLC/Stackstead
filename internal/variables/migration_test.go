@@ -178,6 +178,10 @@ func TestMigration_AppValuesReachPartsInItsGroup(t *testing.T) {
 	exec(`insert into variables (id, workspace_id, environment_id, name, next, live) values ($1, $2, $3, 'BETTER_AUTH_URL', $4, $4)`, auth, ws.ID, env, limit)
 	exec(`insert into variables (id, workspace_id, environment_id, name, next, live) values ($1, $2, $3, 'SITE_URL', $4, null)`, byHand, ws.ID, env, hand)
 	exec(`insert into variables (id, workspace_id, environment_id, name, next, live) values ($1, $2, $3, 'GONE', null, $4)`, staged, ws.ID, env, limit)
+	// #1244: also limited to a part outside the app's group, so by hand.
+	wider := id()
+	exec(`insert into variables (id, workspace_id, environment_id, name, next, live) values ($1, $2, $3, 'WIDER', $4, null)`, wider, ws.ID, env,
+		`{"version":1,"limitedTo":["`+web.String()+`","`+worker.String()+`","`+cron.String()+`"]}`)
 
 	if err := db.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
@@ -213,4 +217,23 @@ func TestMigration_AppValuesReachPartsInItsGroup(t *testing.T) {
 	if got := limitOf(staged, "live"); !slices.Equal(got, made2) {
 		t.Errorf("GONE live limitedTo = %v, want a staged delete left as it was", got)
 	}
+	// #1244: the values Add an app made are marked as the app's, staged and
+	// live; a value limited by hand is not.
+	forApp := func(vid uuid.UUID, col string) bool {
+		t.Helper()
+		var b *bool
+		if err := pool.QueryRow(ctx, `select (`+col+`->>'forApp')::boolean from variables where id = $1`, vid).Scan(&b); err != nil {
+			t.Fatal(err)
+		}
+		return b != nil && *b
+	}
+	if !forApp(auth, "next") || !forApp(auth, "live") {
+		t.Errorf("BETTER_AUTH_URL is not marked as the app's value (next %v, live %v)", forApp(auth, "next"), forApp(auth, "live"))
+	}
+	for name, vid := range map[string]uuid.UUID{"SITE_URL": byHand, "WIDER": wider} {
+		if forApp(vid, "next") {
+			t.Errorf("%s, limited by hand, is marked as the app's value", name)
+		}
+	}
+
 }
