@@ -190,6 +190,8 @@ async function compare(pg, state, width, draw, live) {
 		)
 		const extra = [...(el.place ? ['@top', '@left'] : []), ...(el.data ? [] : ['@text', '@icons'])]
 		const lsel = el.live ?? `[data-v7="${el.name}"]`
+		// `without` (or `except`): the words of these boxes inside are left out; they are compared on their own.
+		el.without ??= el.except
 		const d0 = await stylesOf(draw, el.draw, props, 0, el.without?.draw)
 		const l0 = await stylesOf(live, lsel, props, 0, el.without?.live)
 		// `numbers` (with its reason): the box shows numbers from data; its digits are left out of
@@ -272,6 +274,8 @@ for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))
 			const live = await ctx.newPage()
 			if (pg.now) await live.clock.setFixedTime(pg.now())
 			if (pg.routes) await pg.routes(live)
+			// A state may answer differently (Playwright tries the last route first).
+			if (state.routes) await state.routes(live)
 			await live.goto(`${LIVE}/${ws}${pg.live}`)
 			await live.waitForTimeout(3000)
 			if (pg.prepareLive) await pg.prepareLive(live)

@@ -21,7 +21,7 @@ var (
 var errOS = errors.New("Files runs only on Linux servers")
 
 // Volume is a stand-in off Linux, where Files never runs.
-type Volume struct{}
+type Volume struct{ NoSecret bool }
 
 // OpenVolume fails off Linux.
 func OpenVolume(string) (*Volume, error) { return nil, errOS }
@@ -48,7 +48,16 @@ func (*Volume) Rename(string, string) error { return errOS }
 func (*Volume) OpenFile(string) (*os.File, int64, error) { return nil, 0, errOS }
 
 // WriteFrom fails off Linux.
-func (*Volume) WriteFrom(string, io.Reader, int64) (int64, error) { return 0, errOS }
+func (*Volume) WriteFrom(string, io.Reader, int64, bool) (int64, error) { return 0, errOS }
+
+// WriteIf fails off Linux.
+func (*Volume) WriteIf(string, []byte, string) error { return errOS }
+
+// Stat fails off Linux.
+func (*Volume) Stat(string) (*proto.FileEntry, error) { return nil, errOS }
+
+// Free fails off Linux.
+func (*Volume) Free() (int64, error) { return 0, errOS }
 
 // TarGz fails off Linux.
 func (*Volume) TarGz(string, io.Writer, bool) error { return errOS }

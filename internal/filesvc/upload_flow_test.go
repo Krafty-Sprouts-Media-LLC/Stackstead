@@ -23,9 +23,9 @@ type windowHelper struct {
 
 func (w windowHelper) Hello(uuid.UUID) (proto.Hello, bool) {
 	if !w.takes {
-		return proto.Hello{}, true
+		return proto.Hello{Caps: &proto.HelperCaps{FilesGuard: true}}, true
 	}
-	return proto.Hello{Caps: &proto.HelperCaps{InWindow: true}}, true
+	return proto.Hello{Caps: &proto.HelperCaps{InWindow: true, FilesGuard: true}}, true
 }
 
 func (w windowHelper) uploaded(id uint32) int {
@@ -53,6 +53,9 @@ func uploadRig(t *testing.T, takes bool, size int) (windowHelper, *Streams, Targ
 	s := NewStreams()
 	jobs := make(chan proto.Job, 1)
 	h := windowHelper{fakeHelper: newFake(func(_ *fakeHelper, j proto.Job) proto.JobResult {
+		if j.Files.Op == proto.FilesStat { // the check before the bytes: a new name, room enough
+			return proto.JobResult{ID: j.ID, OK: true, Files: &proto.FilesResult{Free: 100 << 30}}
+		}
 		jobs <- j
 		return proto.JobResult{ID: j.ID, OK: true}
 	}), takes: takes}
@@ -62,7 +65,7 @@ func uploadRig(t *testing.T, takes bool, size int) (windowHelper, *Streams, Targ
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		done <- tr.Upload(ctx, tg, "big.bin", int64(size), bytes.NewReader(make([]byte, size)))
+		done <- tr.Upload(ctx, tg, "big.bin", int64(size), bytes.NewReader(make([]byte, size)), false)
 	}()
 	return h, s, tg, jobs, done
 }

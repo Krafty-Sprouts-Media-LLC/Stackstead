@@ -23,6 +23,10 @@
 	--bg: #ffffff;
 	--surface: #ffffff;
 	--side: #f6f7f9;
+	/* V7's dimmed page under a question box (redesign/v7 .veil); the same in both themes. */
+	--veil: rgb(10 12 16 / 0.28);
+	/* V7's rail above the work below 1100px: its choices' column (redesign/v7 .l7-rail). */
+	--rail-choices: 200px;
 	--sunken: #f3f4f7;
 	--fill-2: #e9ebf0;
 	--line: #e7e9ee;
@@ -110,6 +114,10 @@
 	--bg: #0d0f14;
 	--surface: #0d0f14;
 	--side: #0a0c10;
+	/* V7's dimmed page under a question box (redesign/v7 .veil); the same in both themes. */
+	--veil: rgb(10 12 16 / 0.28);
+	/* V7's rail above the work below 1100px: its choices' column (redesign/v7 .l7-rail). */
+	--rail-choices: 200px;
 	--sunken: #161922;
 	--fill-2: #1f2330;
 	--line: #222632;
@@ -203,6 +211,7 @@
 	--color-bg: var(--bg);
 	--color-surface: var(--surface);
 	--color-side: var(--side);
+	--color-veil: var(--veil);
 	--color-fill: var(--sunken);
 	--color-fill-2: var(--fill-2);
 	--color-part: var(--part);
@@ -620,6 +629,72 @@
 }
 @utility grid-cols-term {
 	grid-template-columns: 236px minmax(0, 1fr);
+}
+/* V7's rail beside a terminal or a folder (redesign/v7 .l7-rail, .l7-f, .t7-try): below 1100px of
+   screen it goes over the work, 200px of choices beside the rest, and one column below 720px. */
+@theme {
+	--breakpoint-rail: 1101px;
+	--breakpoint-rail-s: 721px;
+}
+/* V7's question box (redesign/v7 .veil, .dlg): the page dims in .12s and the box pops in
+   .16s on V7's ease, from 2% lower and 98% of its size. */
+@theme {
+	--ease-v7: cubic-bezier(0.23, 1, 0.32, 1);
+	--animate-veil: veil-fade 0.12s;
+	--animate-dlg: dlg-pop 0.16s var(--ease-v7);
+	@keyframes veil-fade {
+		from {
+			opacity: 0;
+		}
+	}
+	@keyframes dlg-pop {
+		from {
+			opacity: 0;
+			transform: translateY(2%) scale(0.98);
+		}
+	}
+}
+@utility grid-cols-rail {
+	grid-template-columns: var(--rail-choices) minmax(0, 1fr);
+}
+@utility transition-rail {
+	transition:
+		background 0.14s,
+		color 0.14s;
+}
+@utility transition-try {
+	transition: background 0.14s;
+}
+/* V7's lifted cards (redesign/v7 .menu, .toast, .dlg): a hairline and the pop shadow. */
+@utility shadow-float {
+	box-shadow:
+		0 0 0 1px var(--line),
+		var(--shadow-pop);
+}
+/* V7's Files (redesign/v7 .f7-*): the folder's columns; the open file beside the list from 1300px. */
+@theme {
+	--breakpoint-f7: 1300px;
+	--radius-9: 9px;
+	--leading-toast: 1.35;
+	/* V7's text file open beside the list (redesign/v7 .f7-edit). */
+	--leading-edit: 1.6;
+}
+
+/* V7's question box (redesign/v7 .dlg): 440px, never wider than the screen less 24px. */
+@utility w-dlg {
+	width: min(440px, calc(100vw - 24px));
+}
+@utility grid-cols-f7 {
+	grid-template-columns: minmax(0, 1fr) 100px 120px 84px;
+	@media (width < 1101px) {
+		grid-template-columns: minmax(0, 1fr) 80px 84px;
+	}
+}
+@utility grid-cols-f7-open {
+	grid-template-columns: minmax(0, 1fr) minmax(320px, 420px);
+}
+@utility w-f7-q {
+	width: min(220px, 100%);
 }
 
 /* The drawing's .mono: the monospace face a little under its neighbours' size. */
