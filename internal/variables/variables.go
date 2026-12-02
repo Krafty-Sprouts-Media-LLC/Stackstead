@@ -99,6 +99,11 @@ type Resolved struct {
 	// (${NAME:?why}) whose NAME is limited to other parts, so it is empty
 	// here. The part may not read it: a deploy only warns (#1242).
 	LimitedAway []string
+	// SoftUnfilled are those of Unfilled that are shared values empty only
+	// for want of an address or of values limited to other parts: none asks
+	// for a value that is missing outright. The part may not read them, so a
+	// deploy only warns (#1242).
+	SoftUnfilled []string
 	secrets      []string // secret values, for Mask
 }
 
@@ -278,45 +283,59 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		}
 		return out
 	}
-	// awayOnly says that every reference a shared value asks for and does
-	// not get here is a value limited to other parts.
-	awayOnly := func(v val) bool {
+	// soft says whether a shared value lacks only values limited to other
+	// parts (away) or addresses (address): every reference that leaves it
+	// unfilled is one of these, none a value missing outright (#1242).
+	soft := func(n string, v val) (ok, anyAway, anyAddress bool) {
 		if v.source != FromEnvironment {
-			return false
+			return false, false, false
 		}
-		required, _ := References(v.value)
-		some := false
-		for _, r := range required {
-			if base[r] != "" {
-				continue
-			}
-			if _, set := final[r]; set || !away[r] {
-				return false
-			}
-			some = true
+		missing, selfToo := missingRefs(v.value, n, base)
+		if selfToo || len(missing) == 0 {
+			return false, false, false
 		}
-		return some
+		for _, r := range missing {
+			_, set := final[r]
+			switch {
+			case !set && away[r]:
+				anyAway = true
+			case IsAddress(r) && base[r] == "":
+				anyAddress = true
+			default:
+				return false, false, false
+			}
+		}
+		return true, anyAway, anyAddress
 	}
-	var unfilled, noAddress, noAppAddress, limitedAway []string
+	var unfilled, noAddress, noAppAddress, limitedAway, softUnfilled []string
 	for n, v := range final {
 		if !v.meta.Expand {
 			continue
-		}
-		if empty := emptyAddresses(n, v, below[n]); len(empty) > 0 {
-			noAddress = append(noAddress, n)
-			if n != "PUBLIC_URL" && slices.Contains(empty, "PUBLIC_URL") {
-				noAppAddress = append(noAppAddress, n)
-			}
 		}
 		value, secret, hard, bare := fill(n, v, below[n])
 		if len(value) > MaxValue {
 			return Resolved{}, actions.Invalid(n + " is longer than 64 KB once its references are filled in. Shorten it or the variables it refers to.")
 		}
-		switch {
-		case hard && awayOnly(v):
+		isSoft, anyAway, anyAddress := false, false, false
+		if hard {
+			isSoft, anyAway, anyAddress = soft(n, v)
+		}
+		if isSoft && anyAway && !anyAddress {
+			// Said once, as a value limited away, not again as an address.
 			limitedAway = append(limitedAway, n)
-		case hard || (bare && value == "" && v.source == FromService):
-			unfilled = append(unfilled, n)
+		} else {
+			if hard || (bare && value == "" && v.source == FromService) {
+				unfilled = append(unfilled, n)
+				if isSoft {
+					softUnfilled = append(softUnfilled, n)
+				}
+			}
+			if empty := emptyAddresses(n, v, below[n]); len(empty) > 0 {
+				noAddress = append(noAddress, n)
+				if n != "PUBLIC_URL" && slices.Contains(empty, "PUBLIC_URL") {
+					noAppAddress = append(noAppAddress, n)
+				}
+			}
 		}
 		v.value, v.meta.Secret = value, secret
 		final[n] = v
@@ -325,11 +344,12 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 	slices.Sort(noAddress)
 	slices.Sort(noAppAddress)
 	slices.Sort(limitedAway)
+	slices.Sort(softUnfilled)
 	own, err := ownNames(ctx, q, wsID, envID)
 	if err != nil {
 		return Resolved{}, err
 	}
-	r := Resolved{Env: map[string]string{}, Sources: map[string]Source{}, Secret: map[string]bool{}, Unfilled: unfilled, NoAddress: noAddress, NoAppAddress: noAppAddress, LimitedAway: limitedAway}
+	r := Resolved{Env: map[string]string{}, Sources: map[string]Source{}, Secret: map[string]bool{}, Unfilled: unfilled, NoAddress: noAddress, NoAppAddress: noAppAddress, LimitedAway: limitedAway, SoftUnfilled: softUnfilled}
 	names := make([]string, 0, len(final))
 	for n := range final {
 		names = append(names, n)
@@ -630,6 +650,26 @@ func References(value string) (required, optional []string) {
 		}
 	}
 	return required, optional
+}
+
+// missingRefs are the references that leave a value unfilled given vars:
+// ${X:?} with X empty and ${X?} with X unset. selfToo is true when one of them
+// is the value's own name, which reads the layer below.
+func missingRefs(value, self string, vars map[string]string) (names []string, selfToo bool) {
+	for _, part := range strings.Split(value, "$${") {
+		for _, m := range refPattern.FindAllStringSubmatch(part, -1) {
+			name, op := m[1], m[2]
+			v, set := vars[name]
+			if (op == ":?" && v == "") || (op == "?" && !set) {
+				if name == self {
+					selfToo = true
+					continue
+				}
+				names = append(names, name)
+			}
+		}
+	}
+	return names, selfToo
 }
 
 // SelfDefault reads a value that refers only to its own variable, such as

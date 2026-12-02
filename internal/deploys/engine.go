@@ -1128,9 +1128,10 @@ func requiredVars(p Plan) []Problem {
 	for _, n := range p.Resolved.Unfilled {
 		switch {
 		case slices.Contains(missing, n):
-		case app && slices.Contains(p.Resolved.NoAppAddress, n) && p.Resolved.Sources[n] != variables.FromService:
-			// A shared ${PUBLIC_URL:?...}: the part may not read it, so it
-			// warns, as any shared value needing the address (#1242).
+		case app && slices.Contains(p.Resolved.NoAppAddress, n) && slices.Contains(p.Resolved.SoftUnfilled, n):
+			// A shared ${PUBLIC_URL:?...} that lacks nothing else: the part
+			// may not read it, so it warns, as any shared value needing the
+			// address (#1242).
 			appWarn = append(appWarn, n)
 		case app && slices.Contains(p.Resolved.NoAppAddress, n):
 			// Empty because the app's address is: say so (review of #1221).

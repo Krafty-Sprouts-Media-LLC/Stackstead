@@ -475,6 +475,7 @@ func TestPartJoiningTheAppGroupReadsItsValues(t *testing.T) {
 		".env.example": "BETTER_AUTH_URL=\nAPP_NAME=shop\n",
 	}))
 	services.RegisterActions(w.reg)
+	variables.RegisterActions(w.reg, w.box)
 	ctx := context.Background()
 	out, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server})
 	if err != nil {
@@ -498,7 +499,11 @@ func TestPartJoiningTheAppGroupReadsItsValues(t *testing.T) {
 	part := func(name string) uuid.UUID {
 		return run("service.create", map[string]any{"environmentId": env, "name": name, "image": "ghcr.io/acme/" + name, "tag": "1"}).(map[string]any)["id"].(uuid.UUID)
 	}
-	worker, cron := part("worker"), part("cron")
+	worker, cron, mailer := part("worker"), part("cron"), part("mailer")
+	var web uuid.UUID
+	if err := w.pool.QueryRow(ctx, `select id from services where environment_id = $1 and group_id = $2`, env, group).Scan(&web); err != nil {
+		t.Fatal(err)
+	}
 	joined := run("service.set_group", map[string]any{"serviceId": worker, "groupId": group}).(map[string]any)
 	if reads, _ := joined["reads"].([]string); !slices.Contains(reads, "APP_NAME") {
 		t.Errorf("joining says it reads %v, want APP_NAME named", joined["reads"])
@@ -509,6 +514,19 @@ func TestPartJoiningTheAppGroupReadsItsValues(t *testing.T) {
 	}
 	if r.Env["APP_NAME"] != "shop" || r.Env["BETTER_AUTH_URL"] != "https://shop.example" {
 		t.Errorf("the worker in the app's group reads APP_NAME=%q BETTER_AUTH_URL=%q, want the app's values", r.Env["APP_NAME"], r.Env["BETTER_AUTH_URL"])
+	}
+	// A value the person limited to only some of the group's parts stays so.
+	run("variable.set", map[string]any{"environmentId": env, "name": "STRIPE_KEY", "value": "sk", "limitedTo": []uuid.UUID{web}})
+	run("service.set_group", map[string]any{"serviceId": mailer, "groupId": group})
+	m, err := variables.Resolve(ctx, w.pool, w.box, w.ws, mailer, nil, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Env["APP_NAME"] != "shop" {
+		t.Errorf("the mailer joining later reads APP_NAME=%q, want shop", m.Env["APP_NAME"])
+	}
+	if _, ok := m.Env["STRIPE_KEY"]; ok {
+		t.Errorf("the mailer reads STRIPE_KEY, limited by hand to web only")
 	}
 	c, err := variables.Resolve(ctx, w.pool, w.box, w.ws, cron, nil, variables.Next)
 	if err != nil {
