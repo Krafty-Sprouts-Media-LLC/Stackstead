@@ -180,7 +180,7 @@ describe('Logs search', () => {
 		api()
 		mockSearch(api())
 		renderAt('/w1/apps/p1/logs?part=s1')
-		expect(await screen.findByRole('button', { name: /Errors 1/ })).toBeInTheDocument()
+		expect(await screen.findByRole('button', { name: 'Errors, 1 line' })).toBeInTheDocument()
 	})
 })
 

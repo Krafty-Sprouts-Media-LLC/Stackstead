@@ -116,6 +116,9 @@ type Deps struct {
 	// Files moves files in and out of volumes as streams (issue #815); nil
 	// leaves the Files tab's listing and edits only, when LogJobs is set.
 	Files *filesvc.Transport
+	// FilesUploadMax is the largest file one Files upload may bring
+	// (config.FilesUploadMax); zero means config.DefaultFilesUploadMax.
+	FilesUploadMax int64
 	// Assistant answers questions in the dashboard (Phase 7, second part);
 	// nil leaves only its settings. NewRouter fills in its pool, box,
 	// registry and the cap alert when they are not set.
@@ -234,7 +237,13 @@ func NewRouter(d Deps) *http.ServeMux {
 	projects.RegisterActions(d.Actions)
 	services.RegisterActions(d.Actions)
 	if d.LogJobs != nil {
-		filesvc.RegisterActions(d.Actions, d.LogJobs)
+		// Changes go only to helpers that keep the Files guards (#1234);
+		// without the hub to ask, none do.
+		var hellos filesvc.Helloer
+		if d.Files != nil {
+			hellos, _ = d.Files.Hub.(filesvc.Helloer)
+		}
+		filesvc.RegisterActions(d.Actions, d.LogJobs, hellos)
 	}
 	tokens.RegisterActions(d.Actions)
 	if d.Box != nil {

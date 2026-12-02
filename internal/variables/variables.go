@@ -92,7 +92,8 @@ type Resolved struct {
 	NoAddress []string
 	// NoAppAddress are those of NoAddress that refer to PUBLIC_URL: a part
 	// with no address of its own and no app to take one from. A deploy is
-	// held on them, shared or not, so a link is never sent nowhere (#1216).
+	// held on a part's own one, and warned of a shared one (#1216, review of
+	// #1221).
 	NoAppAddress []string
 	secrets      []string // secret values, for Mask
 }
@@ -250,15 +251,35 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		}
 		return value, secret, unfilled, bare
 	}
+	// emptyAddresses is the addresses a value needs (no default) that are
+	// empty here, its own name read in the layer below: an imported part's
+	// BETTER_AUTH_URL: ${BETTER_AUTH_URL:?} needs what the shared
+	// ${PUBLIC_URL} needs (review of #1221).
+	var emptyAddresses func(n string, v val, under []val) []string
+	emptyAddresses = func(n string, v val, under []val) []string {
+		if !v.meta.Expand {
+			return nil
+		}
+		var out []string
+		required, _ := References(v.value)
+		for _, r := range required {
+			switch {
+			case r == n && len(under) > 0:
+				out = append(out, emptyAddresses(n, under[len(under)-1], under[:len(under)-1])...)
+			case r != n && IsAddress(r) && base[r] == "":
+				out = append(out, r)
+			}
+		}
+		return out
+	}
 	var unfilled, noAddress, noAppAddress []string
 	for n, v := range final {
 		if !v.meta.Expand {
 			continue
 		}
-		required, _ := References(v.value)
-		if slices.ContainsFunc(required, func(r string) bool { return r != n && IsAddress(r) && base[r] == "" }) {
+		if empty := emptyAddresses(n, v, below[n]); len(empty) > 0 {
 			noAddress = append(noAddress, n)
-			if n != "PUBLIC_URL" && slices.Contains(required, "PUBLIC_URL") && base["PUBLIC_URL"] == "" {
+			if n != "PUBLIC_URL" && slices.Contains(empty, "PUBLIC_URL") {
 				noAppAddress = append(noAppAddress, n)
 			}
 		}

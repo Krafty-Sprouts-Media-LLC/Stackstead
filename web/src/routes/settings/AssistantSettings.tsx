@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { LineRow } from '@/routes/settings/engine'
 import { SettingsHead } from '@/routes/settings/head'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -348,24 +349,24 @@ export function PlatformAssistant() {
 	})
 	const on = !!q.data?.installationOn
 	return (
-		<Section title="The AI assistant on this installation">
-			<div className="flex items-start justify-between gap-4 text-ui">
-				<div className="min-w-0 space-y-1">
-					<p>
-						{on
-							? 'Workspaces may use the assistant. Each stays off until its owner or admin sets it up.'
-							: 'No workspace here can use the assistant.'}
-					</p>
-					<p className="text-note text-ink-3">On by default. AI clients (MCP) have their own switch.</p>
-				</div>
+		<>
+			<LineRow
+				label="The assistant for workspaces"
+				tip="On by default. AI clients (MCP) have their own switch."
+				sub={
+					on
+						? 'Workspaces may use the assistant. Each stays off until its owner or admin sets it up.'
+						: 'No workspace here can use the assistant.'
+				}
+			>
 				<Switch
 					aria-label="The assistant on this installation"
 					checked={on}
 					disabled={!q.data || set.isPending}
 					onCheckedChange={(v) => set.mutate(v)}
 				/>
-			</div>
+			</LineRow>
 			<FormError>{set.error?.message}</FormError>
-		</Section>
+		</>
 	)
 }

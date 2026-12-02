@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
@@ -391,5 +392,73 @@ func TestPastedSecretIsKeptAsPasted(t *testing.T) {
 		if got := r.Env[name]; got != want {
 			t.Errorf("%s = %q, want it as pasted, %q", name, got, want)
 		}
+	}
+}
+
+// #1221 review: what Add an app saves for the whole environment is read only
+// by the parts it made. A cron added beside them later (New service) does
+// not read BETTER_AUTH_URL, so it is never held for an address it does not use.
+func TestAddAnAppValuesAreForItsOwnParts(t *testing.T) {
+	w := newCWorld(t, repoOf(t, map[string]string{
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+		".env.example": "BETTER_AUTH_URL=\n",
+	}))
+	ctx := context.Background()
+	out, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := out["environmentId"].(uuid.UUID)
+	var part uuid.UUID
+	if err := w.pool.QueryRow(ctx, `select id from services where environment_id = $1 and kind = 'app'`, env).Scan(&part); err != nil {
+		t.Fatal(err)
+	}
+	cron := uuid.Must(uuid.NewV7())
+	if _, err := w.pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'app', 'cron', 'busybox', '1', '{}')`,
+		cron, w.ws, env); err != nil {
+		t.Fatal(err)
+	}
+	r, err := variables.Resolve(ctx, w.pool, w.box, w.ws, part, map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://shop.example"}}, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Env["BETTER_AUTH_URL"]; got != "https://shop.example" {
+		t.Errorf("the app's BETTER_AUTH_URL = %q, want its address", got)
+	}
+	c, err := variables.Resolve(ctx, w.pool, w.box, w.ws, cron, nil, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.Env["BETTER_AUTH_URL"]; ok || len(c.NoAddress) > 0 {
+		t.Errorf("the cron reads BETTER_AUTH_URL (%q, no address for %v), want it left to the app's parts", c.Env["BETTER_AUTH_URL"], c.NoAddress)
+	}
+}
+
+// #1236: a setting the Compose file writes with a variable offers that
+// variable with the file's default, so it can be changed; a memory chosen
+// in the proposal is what runs, not the variable.
+func TestTypedVariableIsOfferedWithItsDefault(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  worker-video:\n    build: .\n    command: [node, worker.js]\n    mem_limit: ${VIDEO_WORKER_MEMORY:-3g}\n    shm_size: ${CHROME_WORKER_SHM:-1gb}\n",
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+	}))
+	v := vars(p)
+	if got := v["VIDEO_WORKER_MEMORY"]; got.State != VarDefault || got.Value != "3g" {
+		t.Errorf("VIDEO_WORKER_MEMORY = %+v, want offered with its default 3g", got)
+	}
+	if got := v["CHROME_WORKER_SHM"]; got.State != VarDefault || got.Value != "1gb" {
+		t.Errorf("CHROME_WORKER_SHM = %+v, want offered with its default 1gb", got)
+	}
+	x := part(t, p, "worker-video")
+	if ps := partService(x, p); ps.Settings.FromVars[services.FromMemory] != "${VIDEO_WORKER_MEMORY:-3g}" || ps.Settings.MemoryBytes != 3<<30 {
+		t.Errorf("as proposed: memory %d from %v", ps.Settings.MemoryBytes, ps.Settings.FromVars)
+	}
+	x.MemoryMB = 4096
+	ps := partService(x, p)
+	if _, ok := ps.Settings.FromVars[services.FromMemory]; ok || ps.Settings.MemoryBytes != 4<<30 {
+		t.Errorf("memory chosen as 4 GiB: memory %d, still from %v", ps.Settings.MemoryBytes, ps.Settings.FromVars)
+	}
+	if ps.Settings.FromVars[services.FromShm] != "${CHROME_WORKER_SHM:-1gb}" {
+		t.Errorf("shared memory lost its variable: %v", ps.Settings.FromVars)
 	}
 }

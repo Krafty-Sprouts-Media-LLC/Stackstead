@@ -1065,6 +1065,9 @@ func TestListAnswersOnlyForThePointsAsked(t *testing.T) {
 	if !res.OK || res.Backup == nil || !res.Backup.Listed {
 		t.Fatalf("result = %+v", res)
 	}
+	if !res.Backup.Checked {
+		t.Fatal("the answer does not say it answered for the points asked")
+	}
 	if res.Backup.Total != 2 {
 		t.Fatalf("total = %d, want the 2 points listed", res.Backup.Total)
 	}

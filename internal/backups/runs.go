@@ -128,7 +128,7 @@ func registerRunActions(reg *actions.Registry, d *Deps) {
 				snap = res.Backup.SnapshotIDs["tagged"]
 			}
 			if _, err := tx.Exec(ctx, `update backup_runs set kept = $2, snapshot_id = $3, gone_snapshot_id = '',
-				reason = case when reason = $4 then '' else reason end where id = $1`, r.ID, in.Keep, snap, goneReason); err != nil {
+				reason = `+earlierReasonAt(4)+` where id = $1`, r.ID, in.Keep, snap, goneReason); err != nil {
 				return actions.Result{}, err
 			}
 			when := r.QueuedAt.UTC().Format("2 Jan 15:04 UTC")

@@ -111,6 +111,12 @@ type Settings struct {
 	Paused bool `json:"paused,omitempty"`
 	// Database holds a database's own settings (Phase 2 Task 16).
 	Database json.RawMessage `json:"database,omitempty"`
+	// FromVars are the settings an imported Compose file wrote with a
+	// variable, each as written (FromMemory: "${VIDEO_WORKER_MEMORY:-3g}").
+	// They are read from the part's variables at each deploy (Filled), so
+	// the variable can be changed; the settings above hold their value with
+	// none set (#1236).
+	FromVars map[string]string `json:"fromVars,omitempty"`
 }
 
 // Defaults are the settings of a new app before anything is chosen.
@@ -145,6 +151,9 @@ func validPort(p int) bool { return p >= 1 && p <= 65535 }
 // server, with a message saying what to change. It also fills in values that
 // follow from others (the health check port from the app's port).
 func (s *Settings) Check() error {
+	if err := s.checkFromVars(); err != nil {
+		return err
+	}
 	if len(s.Aliases) > maxAliases {
 		return actions.Invalid("A service can have at most 5 extra network names.")
 	}
