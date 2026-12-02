@@ -63,6 +63,10 @@ type Plan struct {
 	// Built is true when the image is built from Git for this deploy: it is
 	// on the server once built, never pulled from a registry.
 	Built bool
+	// Unreadable says each setting written with a variable (an imported
+	// Compose file's shm_size: ${SHM:-1g}) whose value at this deploy cannot
+	// be read; the deploy is held on them (#1236).
+	Unreadable []string
 }
 
 // EngineDeps are what the engine needs. Every hook is optional.
@@ -1004,7 +1008,14 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 				return nil, err
 			}
 		}
-		out = append(out, Plan{Service: s, Desired: toDesired(s, image, snap.Settings, res, auth), Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt})
+		// Settings written with a variable take the environment's value now;
+		// the snapshot keeps them as written, so the next deploy reads the
+		// variable again (#1236).
+		st, unreadable := snap.Settings.Filled(res.Env)
+		for i, u := range unreadable {
+			unreadable[i] = variables.Mask(res, u) // a secret's value is never shown
+		}
+		out = append(out, Plan{Service: s, Desired: toDesired(s, image, st, res, auth), Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, Unreadable: unreadable})
 	}
 	return out, nil
 }
@@ -1103,6 +1114,13 @@ func requiredVars(p Plan) []Problem {
 			What:    p.Service.Name + " is missing " + strings.Join(missing, ", "),
 			Matters: "The app reads these when it starts; without them it usually fails to start or misbehaves.",
 			ToDo:    "Set them in " + p.Service.Name + "'s variables, or as shared variables of the environment, then deploy again.",
+		})
+	}
+	if len(p.Unreadable) > 0 {
+		out = append(out, Problem{
+			What:    p.Service.Name + "'s settings can't be read from its variables: " + strings.Join(p.Unreadable, " "),
+			Matters: "Its file sets these from variables, and Compose would not start it with these values.",
+			ToDo:    "Change the variables to a value that can be read, then deploy again.",
 		})
 	}
 	app := p.Service.Kind == services.KindApp
@@ -2156,6 +2174,9 @@ func personBehind(a actions.Actor) *uuid.UUID {
 // same file at once. A warning, never a refusal.
 func copiesShareFiles(p Plan) []Problem {
 	st := p.Snapshot.Settings
+	if p.Desired.Replicas > 0 {
+		st.Replicas = p.Desired.Replicas // as read from its variables (#1236)
+	}
 	if st.Replicas <= 1 || st.OneCopyAtATime || len(st.Volumes) == 0 {
 		return nil
 	}

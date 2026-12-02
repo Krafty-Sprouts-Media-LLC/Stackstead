@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -428,11 +429,22 @@ func partService(x Part, p Proposal) compose.PlannedService {
 	if x.Command != nil {
 		ps.Settings.Command = x.Command
 	}
+	before := ps.Settings
 	ps.Settings.MemoryBytes = int64(x.MemoryMB) << 20
 	if x.Health != nil {
 		h := *x.Health
 		h.Timeout = ps.Settings.Health.Timeout
 		ps.Settings.Health = h
+	}
+	// A memory or health check chosen here is what runs, not the file's
+	// variable (#1236). The file's own value, in whole MB, is the same one.
+	if x.Planned != nil && int64(x.MemoryMB)<<20 == x.Planned.Settings.MemoryBytes {
+		before.MemoryBytes = ps.Settings.MemoryBytes
+	}
+	if len(before.FromVars) > 0 {
+		before.FromVars = maps.Clone(before.FromVars)
+		ps.Settings.FromVars = before.FromVars
+		ps.Settings.KeepFromVars(before)
 	}
 	return ps
 }
