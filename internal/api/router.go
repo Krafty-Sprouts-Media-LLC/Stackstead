@@ -247,6 +247,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	tokens.RegisterActions(d.Actions)
 	if d.Box != nil {
+		tokens.RegisterWebhookActions(d.Actions, d.Box)
 		var auto variables.AutomaticFunc
 		if d.Automatic != nil {
 			auto = func(ctx context.Context, tx pgx.Tx, ws, id uuid.UUID) (map[string]variables.Automatic, error) {
@@ -395,7 +396,10 @@ func NewRouter(d Deps) *http.ServeMux {
 		s.mountBuilds(h)
 		s.mountPipeline(h)
 		s.mountDomains(h)
-		s.mountCI(h)
+		// The deploy webhook: GitHub may send a signed delivery
+		// form-encoded, and no session is ever accepted there, so it is not
+		// behind jsonOnly (request forgery needs a cookie to ride on).
+		s.mountCI(h, func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, s.localOnly(fn)) })
 	}
 	if d.Tunnels != nil {
 		s.mountTunnels(h)

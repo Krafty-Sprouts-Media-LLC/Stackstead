@@ -2,7 +2,9 @@
 // agents) and deploy tokens (CI, one deploy group or service). A token's
 // value is shown once, after creating or rotating it; Stackstead keeps only
 // a hash. Owners and admins see everyone's tokens and may revoke them; only
-// a token's owner can rotate it (token.rotate).
+// a token's owner can rotate it (token.rotate). A deploy token's owner makes
+// its webhook secret here (token.webhook_secret, #111), and a token still
+// sent in a webhook address, the old form, says so with the steps to switch.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CopyIcon, KeyRoundIcon } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
@@ -15,6 +17,7 @@ import { Confirm, useLast } from '@/components/confirm'
 import { copy } from '@/components/copy'
 import { Empty } from '@/components/empty'
 import { Section } from '@/components/section'
+import { StateWord } from '@/components/state'
 import { type Col, Table } from '@/components/table'
 import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
@@ -117,11 +120,15 @@ export function TokensSettings() {
 	const [shown, setShown] = useState<{ name: string; token: string; rotated: boolean } | null>(null)
 	const [revoking, setRevoking] = useState<ApiToken | null>(null)
 	const [rotating, setRotating] = useState<ApiToken | null>(null)
+	const [signing, setSigning] = useState<ApiToken | null>(null)
+	const [secret, setSecret] = useState<{ token: ApiToken; secret: string } | null>(null)
 	const lastRevoking = useLast(revoking)
 	const lastRotating = useLast(rotating)
+	const lastSigning = useLast(signing)
 	const admin = atLeast(w.role, 'admin')
 	const myId = me.data?.user.id
 	const refresh = () => qc.invalidateQueries({ queryKey: ['tokens', w.id] })
+	const origin = typeof window === 'undefined' ? '' : window.location.origin
 
 	const newButton = (
 		<Button size="sm" onClick={() => setCreating(true)}>
@@ -146,11 +153,29 @@ export function TokensSettings() {
 			id: 'can',
 			h: 'What it can do',
 			cell: (t) =>
-				t.scope === 'deploy'
-					? `Can only deploy ${targetName(projects.data, t.targetId)}`
-					: t.userId === myId
-						? 'Acts as you, with your role, in this workspace'
-						: 'Acts as its owner, with their role, in this workspace',
+				t.scope === 'deploy' ? (
+					<div className="grid gap-1">
+						<span>{`Can only deploy ${targetName(projects.data, t.targetId)}`}</span>
+						{t.addressUsedAt && (
+							<span className="grid gap-0.5">
+								<StateWord tone="warn">In a webhook address</StateWord>
+								<span className="text-note text-ink-3">
+									Last sent in an address {ago(t.addressUsedAt)}, where logs keep it.{' '}
+									{t.userId === myId
+										? 'Make a webhook secret and switch the webhook to it.'
+										: 'Its owner can switch the webhook to a webhook secret.'}
+								</span>
+							</span>
+						)}
+						{t.hasWebhookSecret && !t.addressUsedAt && (
+							<span className="text-note text-ink-3">Has a webhook secret</span>
+						)}
+					</div>
+				) : t.userId === myId ? (
+					'Acts as you, with your role, in this workspace'
+				) : (
+					'Acts as its owner, with their role, in this workspace'
+				),
 		},
 		{
 			id: 'created',
@@ -173,6 +198,16 @@ export function TokensSettings() {
 			className: 'text-right',
 			cell: (t) => (
 				<span className="inline-flex gap-1.5">
+					{t.userId === myId && t.scope === 'deploy' && (
+						<Button
+							size="sm"
+							variant="outline"
+							aria-label={`Webhook secret for ${t.name}`}
+							onClick={() => setSigning(t)}
+						>
+							Webhook secret
+						</Button>
+					)}
 					{t.userId === myId && (
 						<Button
 							size="sm"
@@ -248,6 +283,35 @@ export function TokensSettings() {
 			/>
 			<ShownOnce shown={shown} onClose={() => setShown(null)} />
 			<Confirm
+				open={!!signing}
+				onOpenChange={(o) => !o && setSigning(null)}
+				destructive={false}
+				title={
+					lastSigning?.hasWebhookSecret
+						? `New webhook secret for "${lastSigning.name}"?`
+						: `Make a webhook secret for "${lastSigning?.name}"?`
+				}
+				desc={
+					lastSigning?.hasWebhookSecret
+						? 'The old secret stops working at once: put the new one in the webhook straight away. The token itself does not change.'
+						: 'GitHub signs each delivery with it, and GitLab sends it, so no token goes in the webhook address. The token itself does not change.'
+				}
+				action="Make the secret"
+				onConfirm={async () => {
+					const t = lastSigning
+					if (!t) return
+					const r = await api<{ secret: string }>(
+						`/api/v1/workspaces/${w.id}/tokens/${t.id}/webhook-secret`,
+						{
+							method: 'POST',
+						},
+					)
+					setSecret({ token: t, secret: r.secret })
+					await refresh()
+				}}
+			/>
+			<WebhookSteps shown={secret} origin={origin} onClose={() => setSecret(null)} />
+			<Confirm
 				open={!!revoking}
 				onOpenChange={(o) => !o && setRevoking(null)}
 				title={`Revoke "${lastRevoking?.name}"?`}
@@ -315,6 +379,63 @@ function ShownOnce({
 						? 'The old one has stopped working. Put this one wherever the old one was used.'
 						: 'Stackstead keeps only a fingerprint of it.'}
 				</p>
+				<DialogFooter>
+					<Button onClick={onClose}>Done</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
+	)
+}
+
+/** A deploy token's new webhook secret, shown once, with the steps to switch a webhook to it. */
+function WebhookSteps({
+	shown,
+	origin,
+	onClose,
+}: {
+	shown: { token: ApiToken; secret: string } | null
+	origin: string
+	onClose: () => void
+}) {
+	const last = useLast(shown)
+	const address = `${origin}/hooks/deploy/${last?.token.targetId ?? ''}`
+	return (
+		<Dialog open={!!shown} onOpenChange={(o) => !o && onClose()}>
+			<DialogContent className="sm:max-w-lg">
+				<DialogHeader>
+					<DialogTitle>Webhook secret for "{last?.token.name}"</DialogTitle>
+					<DialogDescription>Copy it now: it is not shown again.</DialogDescription>
+				</DialogHeader>
+				{/* The value lives only in this dialog's state and is dropped on close. */}
+				{shown && (
+					<div className="flex min-w-0 items-center gap-2 rounded-lg bg-sunken p-2.5 ring-1 ring-line">
+						<code className="min-w-0 flex-1 font-mono text-note break-all">{shown.secret}</code>
+						<Button size="sm" variant="outline" onClick={() => copy(shown.secret)}>
+							<CopyIcon data-icon="inline-start" />
+							Copy
+						</Button>
+					</div>
+				)}
+				<ol className="grid list-decimal gap-1.5 pl-5 text-ui text-ink-2">
+					<li>
+						Set the webhook's address to <code className="font-mono text-note break-all">{address}</code>,
+						with nothing after it.
+					</li>
+					<li>
+						Make the webhook on the app’s own repository, not on its organisation or group. GitHub: put the
+						secret in its <b>Secret</b> box. GitLab: put it in <b>Secret token</b>.
+					</li>
+					<li>
+						Choose one kind of event, so a tag deploys once: releases (a pre-release deploys nothing), tag
+						pushes, or published images. Send a test delivery to check.
+					</li>
+					{last?.token.addressUsedAt && (
+						<li>
+							Then rotate this token: the one that was in the address may be in logs, and rotating also clears
+							the warning here.
+						</li>
+					)}
+				</ol>
 				<DialogFooter>
 					<Button onClick={onClose}>Done</Button>
 				</DialogFooter>
