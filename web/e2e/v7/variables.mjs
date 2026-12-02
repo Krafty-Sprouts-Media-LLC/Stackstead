@@ -22,8 +22,15 @@ const ENV = [
 	['ZEPTOMAIL_FROM_NAME', { value: 'Telema', fromExample: true }],
 ]
 
+/** Values saved on the live page during a state, by name (the drawing keeps its own). */
+let saved = {}
+
 const entries = () =>
-	ENV.map(([name, o], i) => ({
+	ENV.map(([name, o0], i) => ({
+		name,
+		o: saved[name] && !o0.part ? { ...o0, value: saved[name], pending: 'changed' } : o0,
+		i,
+	})).map(({ name, o, i }) => ({
 		id: `var-${i}`,
 		name,
 		serviceId: o.part ? `draw-${o.part}` : null,
@@ -46,6 +53,7 @@ const AUTO = (part) => [
 ]
 
 async function routes(p) {
+	saved = {}
 	const ids = {}
 	const rename = (body) => {
 		const walk = (o, telema) => {
@@ -76,8 +84,15 @@ async function routes(p) {
 		if (!ct.includes('json')) return r.fulfill({ response: res })
 		r.fulfill({ response: res, json: rename(await res.json()) })
 	})
-	await p.route(/\/api\/v1\/workspaces\/[^/]+\/environments\/[^/]+\/variables$/, (r) =>
-		r.request().method() === 'GET' ? r.fulfill({ json: withIds({ variables: entries() }) }) : r.continue(),
+	await p.route(/\/api\/v1\/workspaces\/[^/]+\/environments\/[^/]+\/variables$/, (r) => {
+		if (r.request().method() === 'GET') return r.fulfill({ json: withIds({ variables: entries() }) })
+		const b = r.request().postDataJSON()
+		saved[b.name] = b.value
+		// A ${NAME} reference is filled in at deploy (#1197).
+		return r.fulfill({ json: /\$\{/.test(b.value) ? { expand: true } : {} })
+	})
+	await p.route(/\/api\/v1\/workspaces\/[^/]+\/variables\/var-2\/reveal$/, (r) =>
+		r.fulfill({ json: { value: 'k2Jx9…' } }),
 	)
 	await p.route(/\/api\/v1\/workspaces\/[^/]+\/environments\/[^/]+\/staged$/, (r) =>
 		r.fulfill({
@@ -92,6 +107,19 @@ async function routes(p) {
 						before: 'telema-local',
 						after: 'telema-files',
 					},
+					// A value saved in a state waits for the next deploy, as the server stages it.
+					...Object.entries(saved).map(([name, after]) => {
+						const i = ENV.findIndex(([n, o]) => n === name && !o.part)
+						return {
+							id: `var-${i}`,
+							kind: 'variable',
+							serviceId: null,
+							target: name,
+							change: 'changed',
+							before: ENV[i][1].value,
+							after,
+						}
+					}),
 				],
 			},
 		}),
@@ -106,17 +134,26 @@ async function routes(p) {
 }
 
 const ROW = '.v7-row'
-/** A row's notes: the drawing's sample says why some variables are there, which the server does not keep. */
-const NOTES = { draw: '.v7-n .note:not(.warn-t)', live: '[data-v7="v7-note"]' }
-const NOTED =
-	"the drawing's sample notes (why a variable is there) are not kept by the server; the words are compared without them"
-
 /**
- * Left out of every comparison: the drawing's Show button on Stackstead's own secrets (the server
- * has no way to reveal them; a question for review), and the Mail switches, built in Phase 10
- * after the drawing.
+ * Left out of every comparison, each for its own reason (the owner's rule: what is not built is
+ * not drawn):
+ * - the drawing's Show on Stackstead's own secrets: the server cannot reveal them;
+ * - the Mail switches under the table: built in Phase 10, after the drawing;
+ * - when a part takes a changed address (PUBLIC_URL: "Worker takes a changed address at its next
+ *   deploy", #1221), which the drawing does not say.
  */
-const HIDE = { draw: '.v7-a:has(.v7-lock) [data-act="v2Show"]', live: '[data-v7="v7-mail"]' }
+const HIDE = {
+	draw: '.v7-a:has(.v7-lock) [data-act="v2Show"]',
+	live: '[data-v7="v7-mail"], [data-v7="v7-note-later"]',
+}
+
+/** The row of a variable, by its name. */
+const row = (name) => `${ROW}:has([data-a="telema|${name}|all"])`
+/** Its live twin. */
+const liveRow = (name) => `[data-v7="v7-row"][data-name="${name}"]`
+
+const REMOVE_IN_CHANGE =
+	'Remove is inside Change, as the owner ruled (the drawing has no trash on a row), so the edit box has one more button'
 
 export const variables7 = {
 	name: 'variables',
@@ -124,29 +161,32 @@ export const variables7 = {
 	live: '/apps/telema/variables',
 	now: NOW,
 	routes,
+	// The drawing's sample notes (why a variable is there) are taken out of its data: the server
+	// keeps none, so a row says only what the server knows (where it comes from, its own value).
+	prepareDraw: (p) =>
+		p.evaluate(() => {
+			for (const x of v2List(appOf('telema'))) delete x.note
+			render()
+		}),
 	deliberate: {
-		'v7-row height': NOTED,
-		'v7-n height': NOTED,
-		'v7-need height': NOTED,
-		'v7-table height': NOTED,
-		'v7-needs height': NOTED,
-		'v7v-main height': NOTED,
-		'v7v height': NOTED,
+		'v7-edit @text': REMOVE_IN_CHANGE,
+		'v7-edit min-height':
+			'the drawing puts the edit box straight in the row grid (min-height auto); the live box sits in a cell of the same size, so the computed value reads 0px',
 	},
 	elements: [
-		{ name: 'v7v', draw: '.v7v', place: true, without: NOTES },
+		{ name: 'v7v', draw: '.v7v', place: true },
 		{ name: 'v7-bar', draw: '.v7-bar' },
 		{ name: 'v7-find', draw: '.v7-find' },
 		{ name: 'v7-say', draw: '.v7-say' },
-		{ name: 'v7v-main', draw: '.v7v-main', without: NOTES },
-		{ name: 'v7-needs', draw: '.v7-needs', without: NOTES },
-		{ name: 'v7-need', draw: '.v7-need', all: true, without: NOTES },
-		{ name: 'v7-table', draw: '.v7-table', without: NOTES },
+		{ name: 'v7v-main', draw: '.v7v-main' },
+		{ name: 'v7-needs', draw: '.v7-needs' },
+		{ name: 'v7-need', draw: '.v7-need', all: true },
+		{ name: 'v7-table', draw: '.v7-table' },
 		{ name: 'v7-head', draw: '.v7-head' },
 		{ name: 'v7-addrow', draw: '.v7-addrow' },
 		{ name: 'v7-group', draw: '.v7-group', all: true },
-		{ name: 'v7-row', draw: ROW, all: true, without: NOTES },
-		{ name: 'v7-n', draw: `${ROW} .v7-n`, all: true, without: NOTES },
+		{ name: 'v7-row', draw: ROW, all: true },
+		{ name: 'v7-n', draw: `${ROW} .v7-n`, all: true },
 		{ name: 'v7-nm', draw: `${ROW} .v7-n .nm`, all: true },
 		{ name: 'v7-v', draw: `${ROW} .v7-v`, all: true },
 		{ name: 'v7-w', draw: `${ROW} .v7-w`, all: true },
@@ -163,7 +203,7 @@ export const variables7 = {
 				{ name: 'v7-env-h', draw: '.v7-env-h' },
 				{ name: 'v7-ed', draw: '.v7-ed' },
 				{ name: 'v7-env-f', draw: '.v7-env-f' },
-				{ name: 'v7-env-note', draw: '.v7v > .small' },
+				{ name: 'v7-env-note', draw: '.v7v > .v7-env + p.small' },
 			],
 		},
 		{
@@ -173,17 +213,98 @@ export const variables7 = {
 			elements: [
 				{ name: 'v7-say', draw: '.v7-say' },
 				{ name: 'v7-group', draw: '.v7-group', all: true },
-				{ name: 'v7-row', draw: ROW, all: true, without: NOTES },
+				{ name: 'v7-row', draw: ROW, all: true },
+			],
+		},
+		{
+			// A secret shown: its value in the row, and Hide (the reveal is recorded in Activity).
+			name: 'revealed',
+			prepareDraw: (p) => p.click(`${row('BETTER_AUTH_SECRET')} [data-act="v2Show"]`),
+			prepareLive: async (p) => {
+				await p.getByRole('button', { name: 'Show BETTER_AUTH_SECRET' }).click()
+				await p.waitForTimeout(500)
+			},
+			elements: [
+				{
+					name: 'v7-row',
+					draw: row('BETTER_AUTH_SECRET'),
+					live: liveRow('BETTER_AUTH_SECRET'),
+				},
+			],
+		},
+		{
+			// The Add row filled in, before Add.
+			name: 'adding',
+			prepareDraw: async (p) => {
+				await p.fill('#v2-k', 'SENTRY_DSN')
+				await p.fill('#v2-v', 'https://abc@sentry.io/1')
+			},
+			prepareLive: async (p) => {
+				await p.getByRole('textbox', { name: 'Name' }).fill('SENTRY_DSN')
+				await p.getByRole('textbox', { name: 'Value', exact: true }).fill('https://abc@sentry.io/1')
+			},
+			elements: [{ name: 'v7-addrow', draw: '.v7-addrow' }],
+		},
+		{
+			// A row being changed: its box, Save and Cancel.
+			name: 'editing',
+			prepareDraw: (p) => p.click(`${row('BETTER_AUTH_URL')} [data-act="v2Edit"]`),
+			prepareLive: (p) => p.getByRole('button', { name: 'Change BETTER_AUTH_URL' }).click(),
+			elements: [{ name: 'v7-edit', draw: '.v7-edit' }],
+		},
+		{
+			// A value with a ${NAME} reference, saved: the row shows it as typed (filled in at deploy).
+			name: 'reference',
+			prepareDraw: async (p) => {
+				await p.click(`${row('S3_ENDPOINT')} [data-act="v2Edit"]`)
+				await p.fill('#v2edit', '${BETTER_AUTH_URL}/files')
+				await p.click('[data-act="v2Save"]')
+			},
+			prepareLive: async (p) => {
+				await p.getByRole('button', { name: 'Change S3_ENDPOINT' }).click()
+				await p.getByRole('textbox', { name: 'New value for S3_ENDPOINT' }).fill('${BETTER_AUTH_URL}/files')
+				await p.getByRole('button', { name: 'Save' }).click()
+				await p.waitForTimeout(800)
+			},
+			elements: [{ name: 'v7-row', draw: row('S3_ENDPOINT'), live: liveRow('S3_ENDPOINT') }],
+		},
+		{
+			// A value that points at localhost: the row's warning line.
+			name: 'localhost',
+			prepareDraw: async (p) => {
+				await p.click(`${row('S3_ENDPOINT')} [data-act="v2Edit"]`)
+				await p.fill('#v2edit', 'http://localhost:9000')
+				await p.click('[data-act="v2Save"]')
+			},
+			prepareLive: async (p) => {
+				await p.getByRole('button', { name: 'Change S3_ENDPOINT' }).click()
+				await p.getByRole('textbox', { name: 'New value for S3_ENDPOINT' }).fill('http://localhost:9000')
+				await p.getByRole('button', { name: 'Save' }).click()
+				await p.waitForTimeout(800)
+			},
+			elements: [
+				{ name: 'v7-row', draw: row('S3_ENDPOINT'), live: liveRow('S3_ENDPOINT') },
+				{ name: 'v7-warn', draw: `${row('S3_ENDPOINT')} .v7-warn` },
+			],
+		},
+		{
+			// Find with no match.
+			name: 'empty',
+			prepareDraw: (p) => p.fill('.v7-find input', 'NOTHING_LIKE_THIS'),
+			prepareLive: (p) => p.getByRole('textbox', { name: 'Find a variable' }).fill('NOTHING_LIKE_THIS'),
+			elements: [
+				{ name: 'v7-table', draw: '.v7-table' },
+				{ name: 'v7-empty', draw: '.v7-table .empty' },
 			],
 		},
 		{
 			name: 'narrow',
 			widths: [800],
 			elements: [
-				{ name: 'v7-table', draw: '.v7-table', without: NOTES },
+				{ name: 'v7-table', draw: '.v7-table' },
 				{ name: 'v7-addrow', draw: '.v7-addrow' },
-				{ name: 'v7-row', draw: ROW, all: true, without: NOTES },
-				{ name: 'v7-need', draw: '.v7-need', all: true, without: NOTES },
+				{ name: 'v7-row', draw: ROW, all: true },
+				{ name: 'v7-need', draw: '.v7-need', all: true },
 			],
 		},
 	],

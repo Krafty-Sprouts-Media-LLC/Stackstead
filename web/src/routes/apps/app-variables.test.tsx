@@ -141,6 +141,34 @@ const open = async () => {
 const row = (name: string) => screen.getAllByText(name, { selector: 'p' })[0].closest('li') as HTMLElement
 
 describe('what the list says', () => {
+	it('says when the variables could not be read, with the server’s words', async () => {
+		api('developer', {
+			[`GET ${W}/environments/e1/variables`]: {
+				status: 500,
+				body: { error: 'The database is not answering.' },
+			},
+		})
+		renderAt('/w1/apps/p1/variables')
+		expect(
+			await screen.findByText(/The variables could not be read/, {}, { timeout: 8000 }),
+		).toBeInTheDocument()
+	})
+
+	it('keeps password managers out of every box', async () => {
+		api('admin')
+		await open()
+		for (const box of [
+			screen.getByRole('textbox', { name: 'Name' }),
+			screen.getByRole('textbox', { name: 'Value' }),
+			screen.getByRole('textbox', { name: 'Find a variable' }),
+		]) {
+			expect(box).toHaveAttribute('data-lpignore', 'true')
+			expect(box).toHaveAttribute('data-1p-ignore')
+			expect(box).toHaveAttribute('data-bwignore')
+			expect(box).toHaveAttribute('data-form-type', 'other')
+		}
+	})
+
 	it('gives Set by Stackstead rows their own columns, and says where each value comes from', async () => {
 		api('developer')
 		await open()

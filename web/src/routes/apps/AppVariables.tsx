@@ -43,6 +43,14 @@ import {
 } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
+/** Keeps password managers out of every box here (tabVars7b's data-lpignore, data-1p-ignore, data-bwignore, data-form-type). */
+const NO_FILL = {
+	'data-lpignore': 'true',
+	'data-1p-ignore': '',
+	'data-bwignore': '',
+	'data-form-type': 'other',
+} as const
+
 /** A part as this tab needs it: which role it plays decides if it runs code. */
 export type PartRef = Pick<MapPart, 'id' | 'name' | 'role' | 'kind'> &
 	Partial<Pick<MapPart, 'public' | 'port'>>
@@ -198,7 +206,10 @@ function Where({ v, names }: { v: VarEntry; names: string[] }) {
 /** A warning under a row, across its columns. */
 function WarnLine({ children }: { children: ReactNode }) {
 	return (
-		<div className="col-span-full mt-1.5 flex items-start gap-2 rounded-9 bg-warn-soft px-2.5 py-2 text-note">
+		<div
+			data-v7="v7-warn"
+			className="col-span-full mt-1.5 flex items-start gap-2 rounded-9 bg-warn-soft px-2.5 py-2 text-note"
+		>
 			<Glyph name="alert" size="sm" className="mt-px flex-none text-warn-ink" />
 			<span>{children}</span>
 		</div>
@@ -211,6 +222,7 @@ function Row({
 	gone,
 	name,
 	notes,
+	later,
 	mark,
 	value,
 	where,
@@ -222,6 +234,8 @@ function Row({
 	gone?: boolean
 	name: string
 	notes: ReactNode[]
+	/** When a part takes a change of this value (an address: at its next deploy), after the notes. */
+	later?: ReactNode
 	mark?: string
 	value: ReactNode
 	where: ReactNode
@@ -232,6 +246,7 @@ function Row({
 	return (
 		<li
 			data-v7="v7-row"
+			data-name={name}
 			className={cn(
 				'group/row relative grid min-h-12 grid-cols-vars items-center gap-x-4.5 gap-y-1 border-t border-line px-4.5 py-2.25 transition-bg first-of-type:border-t-0 hover:bg-side @max-fold:grid-cols-fold',
 				staged &&
@@ -248,7 +263,7 @@ function Row({
 				>
 					{name}
 				</p>
-				{notes.some(Boolean) && (
+				{(notes.some(Boolean) || later) && (
 					<span data-v7="v7-note" className="mt-0.5 block text-fine leading-row text-ink-3">
 						{notes.filter(Boolean).map((n, i) => (
 							// biome-ignore lint/suspicious/noArrayIndexKey: notes are a fixed short list per row.
@@ -257,6 +272,12 @@ function Row({
 								{n}
 							</Fragment>
 						))}
+						{later && (
+							<span data-v7="v7-note-later">
+								{notes.some(Boolean) && ' · '}
+								{later}
+							</span>
+						)}
 					</span>
 				)}
 				{mark && <span className="mt-0.5 block text-fine leading-row text-warn-ink">{mark}</span>}
@@ -362,6 +383,7 @@ function Need({
 			{canChange && (
 				<form onSubmit={submit} className="relative flex min-w-0 items-center gap-2">
 					<input
+						{...NO_FILL}
 						ref={field}
 						aria-label={`Value for ${v.name}`}
 						type="text"
@@ -480,6 +502,7 @@ function EditLine({
 	return (
 		<form onSubmit={submit} data-v7="v7-edit" className="flex flex-wrap items-center gap-2">
 			<input
+				{...NO_FILL}
 				ref={field}
 				// biome-ignore lint/a11y/noAutofocus: the person just asked to change this value.
 				autoFocus
@@ -1033,6 +1056,7 @@ export function AppVariables({
 							className="pointer-events-none absolute top-1/2 left-2.75 -translate-y-1/2 text-ink-3"
 						/>
 						<input
+							{...NO_FILL}
 							value={query}
 							onChange={(e) => setQuery(e.target.value)}
 							placeholder="Find a variable"
@@ -1096,6 +1120,7 @@ export function AppVariables({
 								))}
 							</div>
 							<textarea
+								{...NO_FILL}
 								aria-label="The .env file"
 								spellCheck={false}
 								rows={Math.max(12, draft.split('\n').length + 1)}
@@ -1199,6 +1224,7 @@ export function AppVariables({
 								className="grid grid-cols-vars align-start gap-x-4.5 gap-y-2.5 border-b border-line bg-brand-soft px-4.5 py-3 @max-fold:grid-cols-fold"
 							>
 								<textarea
+									{...NO_FILL}
 									aria-label="Name"
 									rows={1}
 									spellCheck={false}
@@ -1219,6 +1245,7 @@ export function AppVariables({
 									}}
 								/>
 								<input
+									{...NO_FILL}
 									aria-label="Value"
 									autoComplete="off"
 									spellCheck={false}
@@ -1287,8 +1314,8 @@ export function AppVariables({
 												) : (
 													src.text
 												)),
-											next,
 										]}
+										later={next}
 										value={v.secret ? '••••••••••••' : (v.value ?? '')}
 										where={
 											view === EVERY_PART && on.length < codeParts.length ? (
@@ -1331,7 +1358,9 @@ export function AppVariables({
 							{exampleShown.map(row)}
 						</Group>
 						{!anyShown && (
-							<p className="p-4.5 text-ink-3">{find ? 'No variable called that.' : 'No variables yet.'}</p>
+							<p data-v7="v7-empty" className="p-4.5 text-center text-ink-3">
+								{find ? 'No variable called that.' : 'No variables yet.'}
+							</p>
 						)}
 					</div>
 					<div data-v7="v7-mail" className="grid">
