@@ -47,6 +47,11 @@ type Token struct {
 	AllProjects bool        `json:"allProjects"`
 	ProjectIDs  []uuid.UUID `json:"projectIds"`
 	Logs        bool        `json:"logs"`
+	// A deploy token's signed webhook (#111): whether it has a webhook
+	// secret, and when it last came in a webhook address (?t=), the old
+	// form, which rotating the token clears.
+	HasWebhookSecret bool       `json:"hasWebhookSecret"`
+	AddressUsedAt    *time.Time `json:"addressUsedAt"`
 }
 
 var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
@@ -64,12 +69,13 @@ func Looks(s string) bool {
 	return strings.HasPrefix(s, "ss_p_") || strings.HasPrefix(s, "ss_d_") || strings.HasPrefix(s, "ss_m_")
 }
 
-const cols = `id, workspace_id, user_id, name, scope, target_id, expires_at, last_used_at, created_at, all_projects, project_ids, logs`
+const cols = `id, workspace_id, user_id, name, scope, target_id, expires_at, last_used_at, created_at, all_projects, project_ids, logs,
+	webhook_secret_sealed is not null, address_used_at`
 
 func scan(r pgx.Row) (Token, error) {
 	var t Token
 	err := r.Scan(&t.ID, &t.WorkspaceID, &t.UserID, &t.Name, &t.Scope, &t.TargetID, &t.ExpiresAt, &t.LastUsedAt, &t.CreatedAt,
-		&t.AllProjects, &t.ProjectIDs, &t.Logs)
+		&t.AllProjects, &t.ProjectIDs, &t.Logs, &t.HasWebhookSecret, &t.AddressUsedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Token{}, ErrInvalid
 	}

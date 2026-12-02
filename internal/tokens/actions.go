@@ -177,9 +177,11 @@ func RegisterActions(reg *actions.Registry) {
 				return actions.Result{}, projects.ErrNotFound
 			}
 			raw := New(t.Scope)
-			if _, err := tx.Exec(ctx, `update api_tokens set hash = $3, last_used_at = null where workspace_id = $1 and id = $2`, c.WorkspaceID, t.ID, tenancy.HashToken(raw)); err != nil {
+			if _, err := tx.Exec(ctx, `update api_tokens set hash = $3, last_used_at = null, address_used_at = null where workspace_id = $1 and id = $2`, c.WorkspaceID, t.ID, tenancy.HashToken(raw)); err != nil {
 				return actions.Result{}, err
 			}
+			// The value that was in a webhook address is dead now, so the
+			// token no longer says it is used there (#111).
 			return actions.Result{Output: map[string]any{"id": t.ID, "token": raw},
 				Activity: activity.Entry{Summary: "Rotated API token " + t.Name + ". The old one stopped working.", TargetKind: "token", TargetID: t.ID.String()}}, nil
 		},
