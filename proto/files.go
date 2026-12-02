@@ -19,6 +19,9 @@ const (
 	FilesMkdir  = "mkdir"
 	FilesRename = "rename"
 	FilesDelete = "delete"
+	// FilesStat answers one name's entry (none when it is not there) and the
+	// volume's free bytes, so an upload can be refused before it is sent.
+	FilesStat = "stat"
 	// Streamed operations: their bytes travel as binary frames on the job's
 	// Stream (see FilesStreamBase), not in the JSON answer.
 	FilesGet = "get" // a file's bytes out, to the person who downloads it
@@ -56,6 +59,19 @@ const (
 	FilesMaxEntries = 1000
 )
 
+// Refusal codes in FilesResult.Code (#1234): the helper would not take the
+// step, for a reason the tab answers in its own way.
+const (
+	FilesExists  = "exists"  // an upload without Replace found the name there
+	FilesChanged = "changed" // a save found the file changed (or gone) since it was opened
+	FilesSecret  = "secret"  // a folder holds a secret-looking file the person may not open
+	FilesNoRoom  = "space"   // an upload would leave less than FilesUploadMargin free
+)
+
+// FilesUploadMargin is what an upload must leave free on the volume's disk, so
+// an upload never fills the disk the app and its database write to.
+const FilesUploadMargin int64 = 1 << 30
+
 // FilesJob is one file operation. Paths are relative to the volume root and
 // already cleaned by the control server; the helper cleans them again.
 type FilesJob struct {
@@ -77,6 +93,15 @@ type FilesJob struct {
 	// arrives and acknowledges it as the container reads. Zero (an older
 	// control server, or an older helper for an upload) means none.
 	Window int `json:"window,omitempty"`
+	// Replace lets an upload (put) take a name that is there; without it the
+	// helper refuses with FilesExists (#1234).
+	Replace bool `json:"replace,omitempty"`
+	// Base is the Version of the text a write was opened at; the helper
+	// refuses with FilesChanged when the file is no longer that.
+	Base string `json:"base,omitempty"`
+	// NoSecret refuses to delete or rename a folder holding a secret-looking
+	// file (a person below admin), with FilesSecret.
+	NoSecret bool `json:"noSecret,omitempty"`
 }
 
 // FileEntry is one name in a folder.
@@ -94,4 +119,8 @@ type FilesResult struct {
 	Truncated bool        `json:"truncated,omitempty"`
 	Content   []byte      `json:"content,omitempty"`
 	Error     string      `json:"error,omitempty"`
+	// Code names a refusal the tab answers in its own way (FilesExists ...).
+	Code string `json:"code,omitempty"`
+	// Free is the volume's free bytes (stat).
+	Free int64 `json:"free,omitempty"`
 }

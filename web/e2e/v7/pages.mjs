@@ -4,8 +4,10 @@
 // properties that follow the content (the seed's data is not the drawing's),
 // and `deliberate` names a difference kept on purpose, with its reason.
 import { deployments } from './deployments.mjs'
+import { files7, filesNone7 } from './files.mjs'
 import { frame } from './frame.mjs'
+import { logs } from './logs.mjs'
 import { metrics7 } from './metrics.mjs'
 import { overview } from './overview.mjs'
 
-export const PAGES = [frame, overview, deployments, metrics7]
+export const PAGES = [frame, overview, deployments, logs, metrics7, files7, filesNone7]

@@ -13,7 +13,7 @@ import (
 
 func setEnv(t *testing.T, kv map[string]string) {
 	t.Helper()
-	for _, k := range []string{"STACKSTEAD_DATABASE_URL", "STACKSTEAD_DATA_DIR", "STACKSTEAD_HTTP_ADDR", "STACKSTEAD_HELPER_ADDR", "STACKSTEAD_PUBLIC_URL", "STACKSTEAD_HELPER_PUBLIC_URL", "STACKSTEAD_HTTPS_ADDR", "STACKSTEAD_TLS", "STACKSTEAD_ACME_EMAIL", "STACKSTEAD_ACME_STAGING", "STACKSTEAD_PUBLIC_IP", "STACKSTEAD_LOCAL_SERVER_ID", "STACKSTEAD_DEV_SIGNIN", "STACKSTEAD_TRUSTED_PROXIES"} {
+	for _, k := range []string{"STACKSTEAD_DATABASE_URL", "STACKSTEAD_DATA_DIR", "STACKSTEAD_HTTP_ADDR", "STACKSTEAD_HELPER_ADDR", "STACKSTEAD_PUBLIC_URL", "STACKSTEAD_HELPER_PUBLIC_URL", "STACKSTEAD_HTTPS_ADDR", "STACKSTEAD_TLS", "STACKSTEAD_ACME_EMAIL", "STACKSTEAD_ACME_STAGING", "STACKSTEAD_PUBLIC_IP", "STACKSTEAD_LOCAL_SERVER_ID", "STACKSTEAD_DEV_SIGNIN", "STACKSTEAD_TRUSTED_PROXIES", "STACKSTEAD_FILES_UPLOAD_MAX"} {
 		t.Setenv(k, "")
 	}
 	for k, v := range kv {
@@ -205,6 +205,27 @@ func TestLoad_TrustedProxiesRefused(t *testing.T) {
 		setEnv(t, map[string]string{"STACKSTEAD_DATABASE_URL": "postgres://x", "STACKSTEAD_PUBLIC_URL": "https://control.example.com", "STACKSTEAD_TLS": c.tls, "STACKSTEAD_TRUSTED_PROXIES": c.proxies})
 		if _, err := Load(); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s / %q: err = %v, want mention of %q", c.tls, c.proxies, err, c.want)
+		}
+	}
+}
+
+func TestFilesUploadMax(t *testing.T) {
+	base := map[string]string{"STACKSTEAD_DATABASE_URL": "postgres://x", "STACKSTEAD_PUBLIC_URL": "https://control.example.com"}
+	setEnv(t, base)
+	c, err := Load()
+	if err != nil || c.FilesUploadMax != DefaultFilesUploadMax {
+		t.Fatalf("default = %d, %v", c.FilesUploadMax, err)
+	}
+	for in, want := range map[string]int64{"500MB": 500_000_000, "2gb": 2_000_000_000, "12345": 12345} {
+		t.Setenv("STACKSTEAD_FILES_UPLOAD_MAX", in)
+		if c, err := Load(); err != nil || c.FilesUploadMax != want {
+			t.Errorf("%q = %d, %v, want %d", in, c.FilesUploadMax, err, want)
+		}
+	}
+	for _, in := range []string{"lots", "-1", "0", "5TB"} {
+		t.Setenv("STACKSTEAD_FILES_UPLOAD_MAX", in)
+		if _, err := Load(); err == nil {
+			t.Errorf("%q was taken as a size", in)
 		}
 	}
 }

@@ -68,5 +68,8 @@ happened, where and how without reading every diff:
 Before the first page, a dev seed (through the action registry, so the one
 write path holds) loads data shaped like `redesign/v6/data.js`, so the live
 dashboard has apps, servers and alerts to compare.
+- 2026-12-01: An app's Logs follows V7 (logs7.js): one rail of filters with counts beside a panel of lines that fills the screen; long lines still wrap by default (#1050). (docs/notes/v6-match/52-v7-logs.md)
 - 2026-12-01: An app's Metrics follows V7: range and comparison, three visitor cards with deploy marks, a table of what each part uses. (docs/notes/v6-match/53-v7-metrics.md)
 - 2026-12-01: A shared value that needs the app's address (PUBLIC_URL) only warns on a part that has none; a part's own value that needs it holds the deploy and names PUBLIC_URL. Add an app limits the values it saves to the parts it made, and apps it made before get the same limit by migration. (#1216 question 1, review of #1221)
+- 2026-12-01: An app's Files follows V7 on the Files API: its folders on the server and storage off it in the rail, one folder with find, New folder and Upload, a text file open beside the list; deleting and replacing ask first; no SFTP card (not in the backend). (docs/notes/v6-match/55-v7-files.md)
+- 2026-12-02: Files: viewers see the list only; opening and downloading need the developer role or higher (owner, review of #1228). An upload never replaces a file unless the person chose Replace; a save is refused when the file changed since it was opened (#1234).
