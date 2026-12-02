@@ -151,6 +151,9 @@ type BackupResult struct {
 	// Renamed are then what it found for the job's Check (CheckPoints). A
 	// listing restic warned about is never reported (#1217).
 	Listed bool `json:"listed,omitempty"`
+	// Checked says the helper answered for the job's Check; a helper too old
+	// to (it lists without answering) leaves it false (#1232).
+	Checked bool `json:"checked,omitempty"`
 	// Total is how many restore points the listing held. A listing that held
 	// none judges nothing (#1223).
 	Total   int               `json:"total,omitempty"`

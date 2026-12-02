@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -65,7 +66,7 @@ func listingRuns(f *fleet, names []string, runs map[string]string, answer *proto
 			listed = append(listed, proto.ListedPoint{Name: name, Run: runs[name]})
 		}
 		missing, renamed := proto.CheckPoints(listed, j.Backup.Check)
-		return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Listed: true, Total: len(listed), Missing: missing, Renamed: renamed}}, true
+		return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Listed: true, Checked: true, Total: len(listed), Missing: missing, Renamed: renamed}}, true
 	}
 	return n
 }
@@ -258,7 +259,7 @@ func TestReconcileChangesNothingWhenTheStorageMovesDuringTheListing(t *testing.T
 			t.Error(err)
 		}
 		missing, renamed := proto.CheckPoints([]proto.ListedPoint{{Name: here}}, j.Backup.Check)
-		return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Listed: true, Total: 1, Missing: missing, Renamed: renamed}}, true
+		return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Listed: true, Checked: true, Total: 1, Missing: missing, Renamed: renamed}}, true
 	}
 	x.tick(t, at(2, 0))
 	if r := runByID(t, x, gone); r.SnapshotID == "" {
@@ -387,7 +388,7 @@ func TestReconcileAsksInBatches(t *testing.T) {
 				listed = nil // a listing that read nothing, without a word
 			}
 			missing, renamed := proto.CheckPoints(listed, j.Backup.Check)
-			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Listed: true, Total: len(listed), Missing: missing, Renamed: renamed}}, true
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Listed: true, Checked: true, Total: len(listed), Missing: missing, Renamed: renamed}}, true
 		}
 		x.tick(t, at(2, 0))
 		if jobs != 3 || biggest != 2 {
@@ -428,3 +429,187 @@ func TestResticsWordsForAMissingNameReadAsGone(t *testing.T) {
 type errString string
 
 func (e errString) Error() string { return string(e) }
+
+// logs collects what the control server logs, safe for the reconcile's
+// goroutines.
+type logs struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *logs) capture(x *sched) {
+	x.d.Logf = func(format string, args ...any) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.lines = append(l.lines, fmt.Sprintf(format, args...))
+	}
+}
+
+func (l *logs) count(part string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, s := range l.lines {
+		if strings.Contains(s, part) {
+			n++
+		}
+	}
+	return n
+}
+
+// locatedAt is the storage's located_at, or nil.
+func locatedAt(t *testing.T, x *sched) *time.Time {
+	t.Helper()
+	var at *time.Time
+	if err := x.pool.QueryRow(context.Background(), `select located_at from backup_storages where id = $1`, x.st).Scan(&at); err != nil {
+		t.Fatal(err)
+	}
+	return at
+}
+
+// saveStorage saves the storage as the dashboard does on an edit: the
+// secret key left empty keeps the one stored.
+func saveStorage(t *testing.T, x *sched, change func(map[string]any)) {
+	t.Helper()
+	in := storageInput()
+	in["id"], in["secretKey"] = x.st, ""
+	change(in)
+	if _, err := x.exec(t, admin, "backup.storage.save", in); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// #1232: the whole way, as #1223 asked: a point made before 1.6.0, a later
+// save that only renamed the storage or set its limit (no move), the point
+// gone from the storage: it is judged and marked.
+func TestReconcileEndToEndAfterARenameOnlySave(t *testing.T) {
+	x := newSched(t)
+	here, gone := strings.Repeat("1a", 32), strings.Repeat("2b", 32)
+	old := at(2, 0).Add(-72 * time.Hour)
+	reconcileRun(t, x, "settings", here, old)
+	lost := reconcileRun(t, x, "volumes", gone, old)
+	x.setNow(at(2, 0).Add(-48 * time.Hour))
+	saveStorage(t, x, func(in map[string]any) { in["name"] = "B2 renamed" })
+	saveStorage(t, x, func(in map[string]any) { in["name"], in["limitGb"] = "B2 renamed", 50.0 })
+	if at := locatedAt(t, x); at != nil {
+		t.Fatalf("a rename or a limit counted as a move at %v", at)
+	}
+	listing(x, []string{here}, nil)
+	x.tick(t, at(2, 0))
+	if r := runByID(t, x, lost); r.SnapshotID != "" || !strings.Contains(r.Reason, "no longer in the storage") {
+		t.Fatalf("a point made before a rename and gone since = %+v", r)
+	}
+}
+
+// #1232: a rename-only or limit-only save keeps the time of the last real
+// move.
+func TestARenameOrLimitKeepsTheMoveTime(t *testing.T) {
+	x := newSched(t)
+	moved := at(2, 0).Add(-time.Hour).UTC()
+	if _, err := x.pool.Exec(context.Background(), `update backup_storages set located_at = $2 where id = $1`, x.st, moved); err != nil {
+		t.Fatal(err)
+	}
+	saveStorage(t, x, func(in map[string]any) { in["name"] = "B2 renamed" })
+	saveStorage(t, x, func(in map[string]any) { in["limitGb"] = 50.0 })
+	saveStorage(t, x, func(in map[string]any) { in["limitGb"] = nil })
+	if at := locatedAt(t, x); at == nil || !at.Equal(moved) {
+		t.Fatalf("located_at = %v, want %v kept", at, moved)
+	}
+}
+
+// #1232: a helper too old to check points (it lists without answering for
+// them, or does not know the step) is said once to be too old and skipped,
+// with nothing changed.
+func TestReconcileSkipsATooOldHelper(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		answer proto.JobResult
+	}{
+		{"lists everything", proto.JobResult{OK: true, Backup: &proto.BackupResult{Listed: true}}},
+		{"unknown step", proto.JobResult{Message: `This helper does not know the step "backupList". Update the helper.`}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			x := newSched(t)
+			var l logs
+			l.capture(x)
+			old := at(2, 0).Add(-48 * time.Hour)
+			reconcileRun(t, x, "settings", strings.Repeat("1a", 32), old)
+			id := reconcileRun(t, x, "volumes", strings.Repeat("2b", 32), old)
+			n := listing(x, nil, &c.answer)
+			x.tick(t, at(2, 0))
+			x.tick(t, at(2, 0).Add(2*time.Hour))
+			x.tick(t, at(2, 0).Add(25*time.Hour))
+			if *n != 2 {
+				t.Fatalf("%d listings in a day and an hour, want 2 (skipped for a day)", *n)
+			}
+			if got := l.count("too old"); got != 1 {
+				t.Fatalf("said %d times that the helper is too old, want once: %q", got, l.lines)
+			}
+			if l.count("listed no restore points") != 0 || l.count("were not checked") != 0 {
+				t.Fatalf("misleading words: %q", l.lines)
+			}
+			if r := runByID(t, x, id); r.SnapshotID == "" {
+				t.Fatalf("a too-old helper's answer marked %+v", r)
+			}
+		})
+	}
+}
+
+// #1232: a run's earlier reason stays under the gone mark, and is its
+// reason again when the point comes back.
+func TestAGoneMarkKeepsTheEarlierReason(t *testing.T) {
+	x := newSched(t)
+	here, back := strings.Repeat("1a", 32), strings.Repeat("2b", 32)
+	old := at(2, 0).Add(-48 * time.Hour)
+	reconcileRun(t, x, "settings", here, old)
+	id := reconcileRun(t, x, "volumes", back, old)
+	const earlier = "Copied while the app ran: its SQLite files may not start again."
+	if _, err := x.pool.Exec(context.Background(), `update backup_runs set reason = $2 where id = $1`, id, earlier); err != nil {
+		t.Fatal(err)
+	}
+	listing(x, []string{here}, nil)
+	x.tick(t, at(2, 0))
+	r := runByID(t, x, id)
+	if r.SnapshotID != "" || !strings.HasPrefix(r.Reason, backups.GoneReason) || !strings.Contains(r.Reason, earlier) {
+		t.Fatalf("marked run = %+v, want the gone reason then the earlier one", r)
+	}
+	listing(x, []string{here, back}, nil)
+	x.tick(t, at(2, 0).Add(25*time.Hour))
+	if r := runByID(t, x, id); r.SnapshotID != back || r.Reason != earlier {
+		t.Fatalf("given back = %+v, want reason %q", r, earlier)
+	}
+}
+
+// #1232: no server online is said once, then quietly retried; once a
+// listing works again, a later outage is said again.
+func TestReconcileSaysNoServerOnlineOnce(t *testing.T) {
+	x := newSched(t)
+	var l logs
+	l.capture(x)
+	here := strings.Repeat("1a", 32)
+	reconcileRun(t, x, "settings", here, at(2, 0).Add(-48*time.Hour))
+	n := listing(x, []string{here}, nil)
+	x.f.mu.Lock()
+	x.f.online[x.server] = false
+	x.f.mu.Unlock()
+	for h := range 4 {
+		x.tick(t, at(2, 0).Add(time.Duration(h)*(time.Hour+time.Minute)))
+	}
+	if got := l.count("No server that holds the backup key is online"); got != 1 {
+		t.Fatalf("said %d times, want once: %q", got, l.lines)
+	}
+	x.f.mu.Lock()
+	x.f.online[x.server] = true
+	x.f.mu.Unlock()
+	x.tick(t, at(2, 0).Add(5*time.Hour))
+	if *n != 1 {
+		t.Fatalf("%d listings after the server came back, want 1", *n)
+	}
+	x.f.mu.Lock()
+	x.f.online[x.server] = false
+	x.f.mu.Unlock()
+	x.tick(t, at(2, 0).Add(30*time.Hour))
+	if got := l.count("No server that holds the backup key is online"); got != 2 {
+		t.Fatalf("a new outage said %d times in all, want 2", got)
+	}
+}
