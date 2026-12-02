@@ -222,6 +222,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 	}
 	var typedNotes []ReportLine
 	var tErr error
+	written := file
 	if file, typedNotes, tErr = settleTyped(file); tErr != nil {
 		return ImportPlan{}, tErr
 	}
@@ -241,9 +242,6 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	main := filepath.Join(dir, "compose.yaml")
-	if err := os.WriteFile(main, file, 0o600); err != nil {
-		return ImportPlan{}, err
-	}
 	for name, b := range files {
 		clean := filepath.Clean(name)
 		if filepath.IsAbs(clean) || strings.HasPrefix(clean, "..") {
@@ -258,15 +256,28 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		}
 	}
 	// ${VAR} references are left as written, so they can be found below.
-	proj, err := loader.LoadWithContext(ctx, types.ConfigDetails{WorkingDir: dir, ConfigFiles: []types.ConfigFile{{Filename: main}}, Environment: types.Mapping{}},
-		func(o *loader.Options) {
-			o.SkipInterpolation = true
-			o.SkipInclude, o.SkipResolveEnvironment, o.SkipResolveLabels = true, true, true // never read other files (#107)
-			o.Profiles = []string{"*"}
-			o.SetProjectName("import", true)
-		})
-	if err != nil {
-		return ImportPlan{}, fmt.Errorf("this Compose file could not be read: %w", err)
+	// A field compose-go still cannot read is left out with a note, never
+	// the whole file (#1229).
+	var proj *types.Project
+	for tries := 0; ; tries++ {
+		if err := os.WriteFile(main, file, 0o600); err != nil {
+			return ImportPlan{}, err
+		}
+		proj, err = loader.LoadWithContext(ctx, types.ConfigDetails{WorkingDir: dir, ConfigFiles: []types.ConfigFile{{Filename: main}}, Environment: types.Mapping{}},
+			func(o *loader.Options) {
+				o.SkipInterpolation = true
+				o.SkipInclude, o.SkipResolveEnvironment, o.SkipResolveLabels = true, true, true // never read other files (#107)
+				o.Profiles = []string{"*"}
+				o.SetProjectName("import", true)
+			})
+		if err == nil {
+			break
+		}
+		less, notes, ok := leaveOut(file, written, err)
+		if !ok || tries >= 10 {
+			return ImportPlan{}, fmt.Errorf("this Compose file could not be read: %w", err)
+		}
+		file, typedNotes = less, append(typedNotes, notes...)
 	}
 	var p ImportPlan
 	p.Report = append(p.Report, typedNotes...)
