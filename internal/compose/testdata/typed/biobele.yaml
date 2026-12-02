@@ -1,0 +1,37 @@
+# The typed lines of biobele's docker-compose.yml (#1229), with a postgres
+# part beside them and a few more typed fields written with variables.
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+  worker-video:
+    build: .
+    command: ["node", "worker.js", "video"]
+    mem_limit: ${VIDEO_WORKER_MEMORY:-3g}
+    shm_size: ${CHROME_WORKER_SHM:-1gb}
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      API_KEY: ${API_KEY}
+  worker-graphics:
+    build: .
+    command: ["node", "worker.js", "graphics"]
+    shm_size: ${CHROME_WORKER_SHM:-1gb}
+    stop_grace_period: ${STOP_GRACE:-20s}
+    oom_score_adj: ${OOM_SCORE:-100}
+    ulimits:
+      nofile: ${NOFILE:-65536}
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: ${HEALTH_INTERVAL:-30s}
+      retries: ${HEALTH_RETRIES:-3}
+  worker-light:
+    build: .
+    command: ["node", "worker.js", "light"]
+    mem_reservation: ${LIGHT_RESERVATION}
+    memswap_limit: ${LIGHT_SWAP:-lots}
+    deploy:
+      resources:
+        limits:
+          memory: ${LIGHT_MEMORY:-512m}
+          cpus: ${LIGHT_CPUS:-0.5}

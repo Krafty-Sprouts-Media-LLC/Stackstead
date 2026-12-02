@@ -49,7 +49,7 @@ type Tab = Exclude<ProjectSection, 'services'>
 
 /** One app at one of its sections; env is the environment name from the address. */
 /** The tabs rebuilt to V7, which use the page's full width (the rest keep v6's until theirs). */
-const V7_TABS = new Set<string>(['deployments', 'logs'])
+const V7_TABS = new Set<string>(['deployments', 'logs', 'metrics'])
 
 export function ProjectPage({
 	id,
@@ -213,7 +213,14 @@ function AppSectionView({
 				)}
 				{section === 'metrics' && (
 					<div className="grid grid-cols-1 gap-10">
-						<AppMetrics app={p.name} parts={partsOf.data?.parts ?? []} detail={part} href={here} />
+						<AppMetrics
+							app={p.name}
+							project={p}
+							env={current}
+							parts={partsOf.data?.parts ?? []}
+							detail={part}
+							href={here}
+						/>
 						{/* A part's own charts open when its row is clicked (v6 keeps the tab to the rows). */}
 						{part && (
 							<Section

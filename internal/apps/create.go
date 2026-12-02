@@ -468,6 +468,9 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 		switch {
 		case v.State == VarNeed:
 			// What a person pastes is sealed: an address may carry a password.
+			// A secret is kept exactly as pasted, ${ and $${ included: it is
+			// never filled in, as variable.set never fills a new secret
+			// (#1216). A reference is typed on the Variables page instead.
 			value, meta.Secret = strings.TrimSpace(values[v.Name]), true
 		case v.State == VarSet && v.Name == "PUBLIC_URL":
 			continue // Stackstead fills it from the app's address

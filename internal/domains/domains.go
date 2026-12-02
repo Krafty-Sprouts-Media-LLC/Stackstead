@@ -198,14 +198,50 @@ func Routes(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.
 // address is a part's public address: its main address (its main own
 // domain, else its temporary address), else "".
 func address(ctx context.Context, q db.Querier, s services.Service) (string, error) {
+	h, _, err := addressOf(ctx, q, s)
+	return h, err
+}
+
+// addressOf is a part's address, and whether it is a domain of its own.
+func addressOf(ctx context.Context, q db.Querier, s services.Service) (string, bool, error) {
 	own, err := OfService(ctx, q, s.ID)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if m := mainOf(own); m != nil {
-		return m.Host, nil
+		return m.Host, true, nil
 	}
-	return Temporary(ctx, q, s), nil
+	return Temporary(ctx, q, s), false, nil
+}
+
+// addressed is another part's address, for working out an app's.
+type addressed struct {
+	host, name string
+	own        bool // a domain of its own, not Stackstead's address
+}
+
+// appAddress is the app's address among its parts with one: the only one;
+// else the part named web; else the only one with a domain of its own (the
+// address people use). With none of these, "": an address is never guessed.
+func appAddress(parts []addressed) string {
+	if len(parts) == 1 {
+		return parts[0].host
+	}
+	for _, pick := range []func(addressed) bool{
+		func(a addressed) bool { return a.name == "web" },
+		func(a addressed) bool { return a.own },
+	} {
+		var found []string
+		for _, a := range parts {
+			if pick(a) {
+				found = append(found, a.host)
+			}
+		}
+		if len(found) == 1 {
+			return found[0]
+		}
+	}
+	return ""
 }
 
 // URLName is the variable that carries a part's address to the other parts
@@ -224,9 +260,10 @@ func URLName(part string) string {
 	return b.String()
 }
 
-// Automatic gives PUBLIC_URL, the part's own address, and STACKSTEAD_URL_<PART>
-// for every part of its environment with an address, itself included, so a
-// worker can build links to the web part (#717). A part points its own
+// Automatic gives PUBLIC_URL, the part's own address (or, for a part with
+// none, its app's), and STACKSTEAD_URL_<PART> for every part of its
+// environment with an address, itself included, so a worker can build links
+// to the web part (#717). A part points its own
 // variable at one with a reference: APP_URL=${STACKSTEAD_URL_WEB}.
 func Automatic(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
 	out := map[string]variables.Automatic{}
@@ -241,15 +278,34 @@ func Automatic(ctx context.Context, q db.Querier, s services.Service) (map[strin
 	if err != nil {
 		return nil, err
 	}
+	// inGroup is the other app parts with an address in this part's deploy group.
+	var inGroup []addressed
 	for _, p := range parts {
-		h := host
+		h, own := host, false
 		if p.ID != s.ID {
-			if h, err = address(ctx, q, p); err != nil {
+			if h, own, err = addressOf(ctx, q, p); err != nil {
 				return nil, err
 			}
 		}
 		if h != "" {
 			out[URLName(p.Name)] = variables.Automatic{Value: "https://" + h}
+			if p.ID != s.ID && p.Kind == services.KindApp {
+				if s.GroupID != nil && p.GroupID != nil && *p.GroupID == *s.GroupID {
+					inGroup = append(inGroup, addressed{host: h, name: p.Name, own: own})
+				}
+			}
+		}
+	}
+	// A part with no address of its own (a worker) gets its app's address as
+	// PUBLIC_URL, so a value Add an app saved once for the environment
+	// (BETTER_AUTH_URL=${PUBLIC_URL}) is the web part's address on it too, and
+	// follows a domain change (#1196). The app's parts are those in its deploy
+	// group (Add an app puts an app's parts in one). Outside a group nothing
+	// says which app a part belongs to, and an environment may hold another
+	// app's web part, so none is taken (#1216): a deploy that needs it is held.
+	if host == "" && s.Kind == services.KindApp {
+		if h := appAddress(inGroup); h != "" {
+			out["PUBLIC_URL"] = variables.Automatic{Value: "https://" + h}
 		}
 	}
 	if len(out) == 0 {

@@ -169,6 +169,9 @@ jobs:
       - name: A server
         run: node visual/compare.mjs server7 --v7 --strict
         working-directory: web
+      - name: A server's terminal
+        run: node visual/compare.mjs terminal7 --v7 --strict
+        working-directory: web
       - name: The control server
         run: node visual/compare.mjs control7 --v7 --strict
         working-directory: web
@@ -177,6 +180,9 @@ jobs:
         working-directory: web
       - name: Servers
         run: node visual/compare.mjs servers7 --v7 --strict
+        working-directory: web
+      - name: Addresses
+        run: node visual/compare.mjs addresses7 --v7 --strict
         working-directory: web
       - name: Apps
         run: node visual/compare.mjs apps7 --v7 --strict

@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -132,12 +134,18 @@ func (s *server) workspaceDeployments(w http.ResponseWriter, r *http.Request) {
 	names := map[uuid.UUID]string{}
 	// engines names a database part's engine for people ("PostgreSQL"); an app part has none.
 	engines := map[uuid.UUID]string{}
-	if rows, err := s.Pool.Query(ctx, `select id, name, kind, coalesce(settings -> 'database' ->> 'engine', '') from services where workspace_id = $1`, ws); err == nil {
+	// ran says which parts run a version now, so a failed deploy that left
+	// one on its earlier version does not call it failed (#1199); ranAt reads
+	// it as at each deploy (#1218).
+	ran := map[uuid.UUID]bool{}
+	if rows, err := s.Pool.Query(ctx, `select id, name, kind, coalesce(settings -> 'database' ->> 'engine', ''), coalesce(live_image, '') <> ''
+		from services where workspace_id = $1`, ws); err == nil {
 		for rows.Next() {
 			var id uuid.UUID
 			var n, kind, engine string
-			if rows.Scan(&id, &n, &kind, &engine) == nil {
-				names[id] = n
+			var live bool
+			if rows.Scan(&id, &n, &kind, &engine, &live) == nil {
+				names[id], ran[id] = n, live
 				switch {
 				case kind != "database":
 				case engine == databases.Redis:
@@ -148,6 +156,16 @@ func (s *server) workspaceDeployments(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		rows.Close()
+	}
+	ownFail, err := failedStarts(ctx, s.Pool, deps)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	live, err := liveBefore(ctx, s.Pool, ws, deps)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
 	}
 	items := make([]map[string]any, 0, len(deps))
 	for _, d := range deps {
@@ -162,7 +180,8 @@ func (s *server) workspaceDeployments(w http.ResponseWriter, r *http.Request) {
 			"projectId": at.projectID, "projectName": at.project, "environmentId": d.EnvironmentID, "environmentName": at.envNm,
 			"trigger": d.Trigger, "tag": d.Tag, "status": d.Status, "failedStep": d.FailedStep, "reason": d.Reason,
 			"startedBy": d.StartedBy, "createdAt": d.CreatedAt, "startedAt": d.StartedAt, "finishedAt": d.FinishedAt,
-			"source": d.Source, "commit": d.CommitSHA, "commitMessage": d.CommitMessage, "label": d.Label})
+			"source": d.Source, "commit": d.CommitSHA, "commitMessage": d.CommitMessage, "label": d.Label,
+			"partStates": failedPartStates(d, ownFail[d.ID], ranAt(d, ran, live))})
 	}
 	writeJSON(w, 200, map[string]any{"deployments": items})
 }
@@ -203,4 +222,115 @@ func (s *server) serviceRuns(w http.ResponseWriter, r *http.Request) {
 		list = []deploys.Run{}
 	}
 	writeJSON(w, 200, map[string]any{"runs": list})
+}
+
+// failedStarts reads, for the failed deployments listed, the parts whose own
+// start failed (its start step, which its health check finishes).
+func failedStarts(ctx context.Context, q db.Querier, deps []deploys.Deployment) (map[uuid.UUID]map[uuid.UUID]bool, error) {
+	var failed []uuid.UUID
+	for _, d := range deps {
+		if d.Status == deploys.StatusFailed {
+			failed = append(failed, d.ID)
+		}
+	}
+	out := map[uuid.UUID]map[uuid.UUID]bool{}
+	if len(failed) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `select deployment_id, split_part(key, ':', 2) from deployment_steps
+		where deployment_id = any($1) and state = 'failed' and key like 'start:%'`, failed)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var dep uuid.UUID
+		var sid string
+		if err := rows.Scan(&dep, &sid); err != nil {
+			return nil, err
+		}
+		if id, err := uuid.Parse(sid); err == nil {
+			if out[dep] == nil {
+				out[dep] = map[uuid.UUID]bool{}
+			}
+			out[dep][id] = true
+		}
+	}
+	return out, rows.Err()
+}
+
+// liveBefore reads, for each part of the failed deployments listed, whether
+// a deployment that went live with it came before (before), and whether any
+// did at all (ever), in the same environment, as the Deployments tab reads
+// what a part ran (#1218).
+type liveRecord struct{ before, ever bool }
+
+func liveBefore(ctx context.Context, q db.Querier, ws uuid.UUID, deps []deploys.Deployment) (map[[2]uuid.UUID]liveRecord, error) {
+	var pairDep, pairSvc []uuid.UUID
+	for _, d := range deps {
+		if d.Status == deploys.StatusFailed {
+			for _, id := range d.ServiceIDs {
+				pairDep, pairSvc = append(pairDep, d.ID), append(pairSvc, id)
+			}
+		}
+	}
+	out := map[[2]uuid.UUID]liveRecord{}
+	if len(pairDep) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `select x.dep, x.sid,
+			exists (select 1 from deployments b where b.workspace_id = $1 and b.environment_id = d.environment_id
+				and b.status = 'succeeded' and x.sid = any(b.service_ids) and b.created_at < d.created_at),
+			exists (select 1 from deployments b where b.workspace_id = $1 and b.environment_id = d.environment_id
+				and b.status = 'succeeded' and x.sid = any(b.service_ids))
+		from unnest($2::uuid[], $3::uuid[]) as x(dep, sid)
+		join deployments d on d.id = x.dep`, ws, pairDep, pairSvc)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var dep, sid uuid.UUID
+		var r liveRecord
+		if err := rows.Scan(&dep, &sid, &r.before, &r.ever); err != nil {
+			return nil, err
+		}
+		out[[2]uuid.UUID{dep, sid}] = r
+	}
+	return out, rows.Err()
+}
+
+// ranAt says which parts ran a version when d was made: those a deployment
+// before it took live. A part that runs one now with no such deployment on
+// record (its history pruned, or made live another way) counts as having
+// run (#1218).
+func ranAt(d deploys.Deployment, ran map[uuid.UUID]bool, live map[[2]uuid.UUID]liveRecord) map[uuid.UUID]bool {
+	out := map[uuid.UUID]bool{}
+	for _, id := range d.ServiceIDs {
+		r := live[[2]uuid.UUID{d.ID, id}]
+		out[id] = r.before || (ran[id] && !r.ever)
+	}
+	return out
+}
+
+// failedPartStates says which parts of a failed deployment are in trouble
+// because of it: "failed" when its own start failed, "notStarted" when it
+// failed elsewhere and nothing runs for the part now. A part that runs a
+// version (it kept its earlier one) is left out, so the dashboard never calls
+// a part that started, or was never reached, failed (#1199). Other
+// deployments have none.
+func failedPartStates(d deploys.Deployment, own map[uuid.UUID]bool, ran map[uuid.UUID]bool) map[uuid.UUID]string {
+	out := map[uuid.UUID]string{}
+	if d.Status != deploys.StatusFailed {
+		return out
+	}
+	for _, id := range d.ServiceIDs {
+		switch {
+		case own[id]:
+			out[id] = "failed"
+		case !ran[id]:
+			out[id] = "notStarted"
+		}
+	}
+	return out
 }

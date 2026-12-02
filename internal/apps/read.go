@@ -420,7 +420,8 @@ var requiredMessage = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*):?\?([^}]*
 
 // markRequired marks each variable that needs a person's value and that a
 // kept part's Compose file calls required, with the file's own message when
-// it gave one (#895).
+// it gave one (#895). A required name left empty only because of its prefix
+// group is asked for after all (#1189).
 func markRequired(vars []Var, parts []Part) {
 	req, reason := map[string]bool{}, map[string]string{}
 	for _, x := range parts {
@@ -439,7 +440,16 @@ func markRequired(vars []Var, parts []Part) {
 		}
 	}
 	for i := range vars {
-		if vars[i].State == VarNeed && req[vars[i].Name] {
+		if !req[vars[i].Name] {
+			continue
+		}
+		// A required name is matched whole: a value elsewhere in its prefix
+		// group (S3_REGION=auto beside an empty S3_BUCKET) never makes it
+		// optional (#1189).
+		if vars[i].State == VarEmpty {
+			vars[i].State, vars[i].Note = VarNeed, ""
+		}
+		if vars[i].State == VarNeed {
 			vars[i].Required, vars[i].Reason = true, reason[vars[i].Name]
 		}
 	}

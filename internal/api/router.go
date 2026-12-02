@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"io"
 	"net/http"
 	"strings"
@@ -237,7 +238,17 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	tokens.RegisterActions(d.Actions)
 	if d.Box != nil {
-		variables.RegisterActions(d.Actions, d.Box)
+		var auto variables.AutomaticFunc
+		if d.Automatic != nil {
+			auto = func(ctx context.Context, tx pgx.Tx, ws, id uuid.UUID) (map[string]variables.Automatic, error) {
+				s, err := services.Get(ctx, tx, actions.Actor{Kind: actions.ActorSystem}, ws, id)
+				if err != nil {
+					return nil, err
+				}
+				return d.Automatic(ctx, tx, s)
+			}
+		}
+		variables.RegisterActions(d.Actions, d.Box, variables.Options{Automatic: auto})
 		deploys.RegisterActions(d.Actions, d.Box)
 		integrations.RegisterActions(d.Actions, d.Box, integrations.Options{})
 		databases.RegisterActions(d.Actions, d.Box)
