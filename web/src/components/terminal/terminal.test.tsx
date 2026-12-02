@@ -63,11 +63,18 @@ describe('the terminal box', () => {
 		['access', 'Your access changed, so the session ended.'],
 		['end', 'You ended the session. Open a new one to keep going.'],
 	])('a session ended (%s) says why', async (reason, words) => {
+		// The quiet line takes the theme's --term-quiet, whatever it is.
+		document.documentElement.style.setProperty('--term-quiet', '#010203')
 		box()
 		const s = openIt()
+		await waitFor(() => expect(screenLog.written).toContain('A shell inside web'))
 		s.emit({ type: 'closed', reason, words })
-		expect(await screen.findByText(words)).toBeInTheDocument()
+		await waitFor(() => expect(screenLog.written).toContain(words))
 		expect(screen.queryByRole('button', { name: 'End' })).not.toBeInTheDocument()
+		// As drawn, the sentence is the box's last, quiet line, under what was on screen.
+		expect(screenLog.written).toContain(`\x1b[38;2;1;2;3m${words}\x1b[0m`)
+		expect(screen.getByText('Session ended')).toBeInTheDocument()
+		document.documentElement.style.removeProperty('--term-quiet')
 	})
 
 	it.each([
@@ -97,7 +104,18 @@ describe('the terminal box', () => {
 		box()
 		openIt().drop()
 		expect(await screen.findByText(/The connection to Stackstead dropped/)).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Open a new one' }))
+		// As drawn, the bar keeps Clear alone; Enter in the box opens a new one.
+		expect(screen.queryByRole('button', { name: 'Open a new one' })).not.toBeInTheDocument()
+		fireEvent.keyDown(screen.getByRole('region', { name: /^Terminal in/ }), { key: 'Enter' })
+		expect(FakeSocket.all).toHaveLength(2)
+	})
+
+	it('Enter after the end opens a new session, as drawn', async () => {
+		box()
+		const s = openIt()
+		await waitFor(() => expect(screenLog.written).toContain('A shell inside web'))
+		s.emit({ type: 'closed', reason: 'end', words: 'You ended the session. Open a new one to keep going.' })
+		fireEvent.keyDown(screen.getByRole('application', { name: 'Terminal' }), { key: 'Enter' })
 		expect(FakeSocket.all).toHaveLength(2)
 	})
 
@@ -175,7 +193,9 @@ describe('the terminal box', () => {
 		box()
 		expect(await screen.findByText(PAGE_WORDS)).toBeInTheDocument()
 		expect(FakeSocket.all).toHaveLength(0)
-		await userEvent.click(screen.getByRole('button', { name: 'Open a new one' }))
+		const words = screen.getByText(PAGE_WORDS).parentElement as HTMLElement
+		expect(words).toHaveAttribute('tabindex', '0')
+		fireEvent.keyDown(words, { key: 'Enter' })
 		expect(FakeSocket.all).toHaveLength(1)
 	})
 })

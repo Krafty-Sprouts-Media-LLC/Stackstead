@@ -28,12 +28,15 @@ export function splitCommand(line: string): string[] {
 function useCall() {
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
-	const run = async (fn: () => Promise<unknown>, ok: string, undo?: () => void) => {
+	const run = async <T,>(fn: () => Promise<T>, ok: string | ((r: T) => string), undo?: () => void) => {
 		setBusy(true)
 		setError('')
 		try {
-			await fn()
-			toast.success(ok, undo ? { action: { label: 'Undo', onClick: undo } } : undefined)
+			const r = await fn()
+			toast.success(
+				typeof ok === 'function' ? ok(r) : ok,
+				undo ? { action: { label: 'Undo', onClick: undo } } : undefined,
+			)
 			return true
 		} catch (e) {
 			setError(e instanceof Error ? e.message : 'Nothing was changed. Try again.')
@@ -85,10 +88,22 @@ export function DeployBehaviour({ s }: { s: Service }) {
 	const [pattern, setPattern] = useState(s.group?.watchPattern ?? '')
 	const [every, setEvery] = useState(goEvery(s.group?.watchEvery))
 	const done = () => refresh(w.id, s.id, s.environmentId)
-	const putGroup = (groupId: string | null) =>
-		api(`${wsPath(w.id)}/services/${s.id}/group`, { method: 'PUT', body: { groupId } }).then(done)
+	// A part that joins a group reads the shared values limited to its parts (#1242).
+	const putGroup = async (groupId: string | null) => {
+		const r = await api<{ reads?: string[] }>(`${wsPath(w.id)}/services/${s.id}/group`, {
+			method: 'PUT',
+			body: { groupId },
+		})
+		await done()
+		return r?.reads ?? []
+	}
+	const readsToo = (reads: string[]) => (reads.length ? ` It now reads ${reads.join(', ')} too.` : '')
 
-	const setGroup = (groupId: string | null, ok: string) => group.run(() => putGroup(groupId), ok)
+	const setGroup = (groupId: string | null, ok: string) =>
+		group.run(
+			() => putGroup(groupId),
+			(reads) => ok + readsToo(reads),
+		)
 
 	// Leaving is one click away from losing the release step, so it asks first, and its toast can undo it.
 	const leave = async () => {
@@ -100,7 +115,10 @@ export function DeployBehaviour({ s }: { s: Service }) {
 			() => putGroup(null),
 			`${s.name} left ${name}. Its release step no longer runs for it.`,
 			() => {
-				void group.run(() => putGroup(was), `${s.name} is back in ${name}.`)
+				void group.run(
+					() => putGroup(was),
+					(reads) => `${s.name} is back in ${name}.${readsToo(reads)}`,
+				)
 			},
 		)
 	}

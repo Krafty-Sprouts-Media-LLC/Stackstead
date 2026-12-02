@@ -7,6 +7,7 @@ import { SearchAddon } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
+import { themeColour } from './colour'
 
 /** What the page needs from the terminal on screen. */
 export type Screen = {
@@ -30,6 +31,22 @@ export type Screen = {
 	dispose: () => void
 }
 
+/** The factor that makes xterm's rows lineHeight × size apart: its cell is the font's own height. */
+export function rowFactor(el: HTMLElement, family: string, size: number, lineHeight: number) {
+	const probe = document.createElement('span')
+	probe.style.position = 'absolute'
+	probe.style.visibility = 'hidden'
+	probe.style.whiteSpace = 'pre'
+	probe.style.fontFamily = family
+	probe.style.fontSize = `${size}px`
+	probe.style.lineHeight = 'normal'
+	probe.textContent = 'W'
+	el.appendChild(probe)
+	const h = probe.getBoundingClientRect().height
+	probe.remove()
+	return h > 0 ? Math.max(1, (size * lineHeight) / h) : lineHeight
+}
+
 /** Opens a terminal in el. */
 export function makeScreen(el: HTMLElement): Screen {
 	// The box's own colours: the first ancestor that paints a background.
@@ -37,19 +54,25 @@ export function makeScreen(el: HTMLElement): Screen {
 	while (painted && /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(painted).backgroundColor))
 		painted = painted.parentElement
 	const css = getComputedStyle(painted ?? el)
-	const green = getComputedStyle(document.documentElement).getPropertyValue('--term-ok').trim()
+	const green = themeColour('--term-ok')
+	// The box's own type (redesign/v7 .t7-box): its family, size and line height come from the
+	// box's classes (font-mono, text-more, leading-term), not from numbers written here.
+	const box = getComputedStyle(el)
+	const size = Number.parseFloat(box.fontSize)
+	const line = Number.parseFloat(box.lineHeight)
 	const term = new Terminal({
 		cursorBlink: true,
-		fontFamily: '"Geist Mono Variable", ui-monospace, monospace',
-		fontSize: 13,
-		// The drawing's 1.7 (redesign/v7 .t7-box).
-		lineHeight: 1.7,
+		fontFamily: box.fontFamily,
+		...(size > 0 && { fontSize: size }),
+		// xterm multiplies its own cell's height, which is taller than the font's size, so the
+		// factor that puts rows the box's line height apart is worked out from it.
+		...(size > 0 && line > 0 && { lineHeight: rowFactor(el, box.fontFamily, size, line / size) }),
 		scrollback: 5000,
-		// The prompt's green is the drawing's (redesign/v7 .t7-in .g), from the theme's --term-ok:
-		// a shell that colours its prompt green shows it as drawn.
+		// The words in the box's own colour, not the panel's inherited ink; the prompt's green
+		// is the drawing's (redesign/v7 .t7-in .g), from the theme's --term-ok.
 		theme: {
 			background: css.backgroundColor,
-			foreground: css.color,
+			foreground: box.color,
 			...(green && { green, brightGreen: green }),
 		},
 	})
