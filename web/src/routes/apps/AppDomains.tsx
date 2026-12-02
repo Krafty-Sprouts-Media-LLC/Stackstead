@@ -263,7 +263,7 @@ export function AppDomains({
 							/>
 							Make it the main address
 						</label>
-						<Button type="submit" size="sm" disabled={busy || !host.trim()}>
+						<Button type="submit" size="sm" disabled={busy}>
 							<Glyph name="plus" size="sm" />
 							{busy ? 'Adding…' : 'Add'}
 						</Button>
