@@ -31,6 +31,7 @@ and `redesign/README.md`.
 - 2026-12-01: Deployments follows `deploys7.js` word for word: the drawn step names, the drawn row icons, The last lines for any deploy that has them, the Deploy button always "Deploy" (off with the drawn tooltip while one runs), part dots with the dashboard's tooltip, not the browser's title.
 - 2026-12-01: An app's password covers every address that shows it (#1181). An address without a password of its own asks for the app's, unless "No password on this address" (off by default, admins, in Activity) makes it public on purpose; the switch shows on the Addresses tab only when the app has a password. Redirecting addresses keep the password for older helpers (#1174).
 - 2026-12-01: An address that asks for a password (its own or the app's) always sends HTTP to HTTPS first, whatever its Force HTTPS; Force HTTPS cannot be turned off for it, and the API refuses with the reason (#1185). The addresses list's `forceHttps` says what the address does. When an app's last password goes, "No password on this address" is turned off on its addresses.
+- 2026-12-02: When a terminal session ends, what was on screen stays, with the control server's sentence under it, so it can still be copied; the drawing's cleared box is not followed (#1227).
 
 ## Page order for matching the drawing
 
