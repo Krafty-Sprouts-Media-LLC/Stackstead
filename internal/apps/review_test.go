@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
@@ -391,5 +392,34 @@ func TestPastedSecretIsKeptAsPasted(t *testing.T) {
 		if got := r.Env[name]; got != want {
 			t.Errorf("%s = %q, want it as pasted, %q", name, got, want)
 		}
+	}
+}
+
+// #1236: a setting the Compose file writes with a variable offers that
+// variable with the file's default, so it can be changed; a memory chosen
+// in the proposal is what runs, not the variable.
+func TestTypedVariableIsOfferedWithItsDefault(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  worker-video:\n    build: .\n    command: [node, worker.js]\n    mem_limit: ${VIDEO_WORKER_MEMORY:-3g}\n    shm_size: ${CHROME_WORKER_SHM:-1gb}\n",
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+	}))
+	v := vars(p)
+	if got := v["VIDEO_WORKER_MEMORY"]; got.State != VarDefault || got.Value != "3g" {
+		t.Errorf("VIDEO_WORKER_MEMORY = %+v, want offered with its default 3g", got)
+	}
+	if got := v["CHROME_WORKER_SHM"]; got.State != VarDefault || got.Value != "1gb" {
+		t.Errorf("CHROME_WORKER_SHM = %+v, want offered with its default 1gb", got)
+	}
+	x := part(t, p, "worker-video")
+	if ps := partService(x, p); ps.Settings.FromVars[services.FromMemory] != "${VIDEO_WORKER_MEMORY:-3g}" || ps.Settings.MemoryBytes != 3<<30 {
+		t.Errorf("as proposed: memory %d from %v", ps.Settings.MemoryBytes, ps.Settings.FromVars)
+	}
+	x.MemoryMB = 4096
+	ps := partService(x, p)
+	if _, ok := ps.Settings.FromVars[services.FromMemory]; ok || ps.Settings.MemoryBytes != 4<<30 {
+		t.Errorf("memory chosen as 4 GiB: memory %d, still from %v", ps.Settings.MemoryBytes, ps.Settings.FromVars)
+	}
+	if ps.Settings.FromVars[services.FromShm] != "${CHROME_WORKER_SHM:-1gb}" {
+		t.Errorf("shared memory lost its variable: %v", ps.Settings.FromVars)
 	}
 }

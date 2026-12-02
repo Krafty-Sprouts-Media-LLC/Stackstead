@@ -14,25 +14,20 @@ import (
 
 	"github.com/compose-spec/compose-go/v2/types"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
-// varRef is one ${NAME}, ${NAME:-x}, ${NAME-x}, ${NAME:?m} or bare $NAME.
-var varRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?[-?+])([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)`)
+// unset looks up a variable that is not set: at import, nothing outside the
+// file is.
+func unset(string) (string, bool) { return "", false }
 
-// resolveTyped replaces each reference in s with its default. missing is
-// true when one had none (it became empty), so the value cannot be trusted.
+// resolveTyped replaces each reference in s with its default, as Compose
+// does with nothing set ($${X} is the text ${X}). missing is true when one
+// had no default (${X}, ${X:?msg}), so the value cannot be trusted.
 func resolveTyped(s string) (out string, missing bool) {
-	out = varRef.ReplaceAllStringFunc(s, func(m string) string {
-		g := varRef.FindStringSubmatch(m)
-		if g[4] == "" && (g[2] == "-" || g[2] == ":-") {
-			if g[3] != "" {
-				return g[3]
-			}
-		}
-		missing = true
-		return ""
-	})
-	return out, missing
+	r := services.Interpolate(s, unset)
+	return r.Value, len(r.Needs) > 0
 }
 
 var (
@@ -142,16 +137,53 @@ func fieldsOf(t reflect.Type, seen map[reflect.Type]*typedField) *typedField {
 type typedWalk struct {
 	svc     string
 	changed bool
-	say     func(format string, a ...any)
+	say     func(level, format string, a ...any)
+	// vars keeps each value written with a variable, by its path, so a
+	// setting can be read from the variable again at each deploy (#1236).
+	vars map[string]string
 }
 
+// settle reads a typed value written with variables as Compose does with
+// nothing set: its default. One with no default is left out: a variable it
+// cannot do without (${X}, ${X:?msg}) is required, as Compose refuses to
+// start without it; any other is empty, and the note says what that means.
 func (w *typedWalk) settle(s, where string) (any, bool) {
 	w.changed = true
-	if r, miss := resolveTyped(s); !miss && r != "" {
-		return scalar(r), true
+	if w.vars != nil {
+		w.vars[where] = s
 	}
-	w.say("%s: %s is written as %q, with no default; it was left at its normal value.", w.svc, where, s)
-	return nil, false
+	r := services.Interpolate(s, unset)
+	v := strings.TrimSpace(r.Value)
+	switch {
+	case len(r.Needs) > 0:
+		w.say(Info, "%s: %s is written as %q, so %s must be set in Stackstead.", w.svc, where, s, strings.Join(r.Needs, " and "))
+		return nil, false
+	case v == "":
+		w.say(Warn, "%s: %s is written as %q, which is empty while %s is not set, %s.", w.svc, where, s, strings.Join(r.Uses, " or "), emptyMeans(where))
+		return nil, false
+	}
+	return scalar(v), true
+}
+
+// emptyMeans says plainly what a typed field left out means for the part.
+func emptyMeans(where string) string {
+	switch {
+	case where == "mem_limit" || where == "deploy.resources.limits.memory":
+		return "so it has no memory limit"
+	case where == "cpus" || where == "deploy.resources.limits.cpus":
+		return "so it has no CPU limit"
+	case where == "pids_limit" || where == "deploy.resources.limits.pids":
+		return "so it has no limit on its processes"
+	case where == "shm_size":
+		return "so it gets Docker's 64 MB of shared memory"
+	case where == "stop_grace_period":
+		return "so it gets 30 seconds to stop"
+	case where == "deploy.replicas":
+		return "so one copy runs"
+	case strings.HasPrefix(where, "healthcheck."):
+		return "so its health check keeps Compose's usual timing"
+	}
+	return "so it was left out"
 }
 
 // walk settles node and returns it (a list may lose items).
@@ -203,21 +235,23 @@ func (w *typedWalk) walk(node any, f *typedField, where string) any {
 }
 
 // settleTyped rewrites the fields above in a Compose file so it loads, and
-// says what it changed.
-func settleTyped(file []byte) ([]byte, []ReportLine, error) {
+// says what it changed. written is each service's typed values written with
+// a variable, by path (deploy.resources.limits.memory), as written.
+func settleTyped(file []byte) (out []byte, notes []ReportLine, written map[string]map[string]string, err error) {
 	if !strings.Contains(string(file), "$") {
-		return file, nil, nil
+		return file, nil, nil, nil
 	}
 	var doc map[string]any
 	if err := yaml.Unmarshal(file, &doc); err != nil {
-		return nil, nil, fmt.Errorf("this is not a Compose file: %w", err)
+		return nil, nil, nil, fmt.Errorf("this is not a Compose file: %w", err)
 	}
 	svcs, _ := doc["services"].(map[string]any)
-	var notes []ReportLine
 	changed := false
-	say := func(format string, a ...any) {
-		notes = append(notes, ReportLine{Level: Info, Text: fmt.Sprintf(format, a...)})
+	sayAt := func(level, format string, a ...any) {
+		notes = append(notes, ReportLine{Level: level, Text: fmt.Sprintf(format, a...)})
 	}
+	say := func(format string, a ...any) { sayAt(Info, format, a...) }
+	written = map[string]map[string]string{}
 	for _, n := range sortedKeys(svcs) {
 		svc, ok := svcs[n].(map[string]any)
 		if !ok {
@@ -292,8 +326,11 @@ func settleTyped(file []byte) ([]byte, []ReportLine, error) {
 				rest[k] = v
 			}
 		}
-		w := typedWalk{svc: n, say: say}
+		w := typedWalk{svc: n, say: sayAt, vars: map[string]string{}}
 		rest = w.walk(rest, serviceFields, "").(map[string]any)
+		if len(w.vars) > 0 {
+			written[n] = w.vars
+		}
 		if w.changed {
 			changed = true
 			for k := range svc {
@@ -309,16 +346,16 @@ func settleTyped(file []byte) ([]byte, []ReportLine, error) {
 	for _, sec := range sections[1:] {
 		entries, _ := doc[sec.key].(map[string]any)
 		for _, n := range sortedKeys(entries) {
-			w := typedWalk{svc: sec.word + n, say: say}
+			w := typedWalk{svc: sec.word + n, say: sayAt}
 			entries[n] = w.walk(entries[n], sec.fields, "")
 			changed = changed || w.changed
 		}
 	}
 	if !changed {
-		return file, nil, nil
+		return file, nil, nil, nil
 	}
-	out, err := yaml.Marshal(doc)
-	return out, notes, err
+	out, err = yaml.Marshal(doc)
+	return out, notes, written, err
 }
 
 // scalar reads a resolved text as a number or a switch, as YAML would.
@@ -341,14 +378,14 @@ var (
 // them), so one field never makes the whole file unreadable (#1229). The
 // note shows the value as orig, the file as written, has it. ok is false
 // when err names no field that could be taken out.
-func leaveOut(file, orig []byte, err error) (out []byte, notes []ReportLine, ok bool) {
+func leaveOut(file, orig []byte, err error) (out []byte, notes []ReportLine, left [][2]string, ok bool) {
 	paths := fieldPath.FindAllStringSubmatch(err.Error(), -1)
 	if len(paths) == 0 {
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	var doc, was map[string]any
 	if yaml.Unmarshal(file, &doc) != nil {
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	_ = yaml.Unmarshal(orig, &was)
 	for _, m := range paths {
@@ -382,13 +419,16 @@ func leaveOut(file, orig []byte, err error) (out []byte, notes []ReportLine, ok 
 			continue
 		}
 		ok = true
+		if top == "services" {
+			left = append(left, [2]string{name, pathText(steps)})
+		}
 		notes = append(notes, ReportLine{Level: Warn, Text: fmt.Sprintf("%s%s: %s is written as %v, which could not be read; it was left out.", word, name, pathText(steps), quoted(value))})
 	}
 	if !ok {
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	out, mErr := yaml.Marshal(doc)
-	return out, notes, mErr == nil
+	return out, notes, left, mErr == nil
 }
 
 func quoted(v any) string {
@@ -424,21 +464,35 @@ func lookup(node any, at []string) (any, bool) {
 	return node, true
 }
 
-// remove takes the value at at out of a map that holds it.
+// remove takes the value at at out of the map or list that holds it.
 func remove(doc map[string]any, at []string) bool {
 	parent, ok := lookup(doc, at[:len(at)-1])
 	if !ok {
 		return false
 	}
-	m, ok := parent.(map[string]any)
-	if !ok {
-		return false
+	last := at[len(at)-1]
+	switch x := parent.(type) {
+	case map[string]any:
+		if _, ok := x[last]; !ok {
+			return false
+		}
+		delete(x, last)
+		return true
+	case []any:
+		// A list item: the list is put back without it (#1236).
+		i, err := strconv.Atoi(last)
+		if err != nil || i < 0 || i >= len(x) || len(at) < 2 {
+			return false
+		}
+		holder, ok := lookup(doc, at[:len(at)-2])
+		m, isMap := holder.(map[string]any)
+		if !ok || !isMap {
+			return false
+		}
+		m[at[len(at)-2]] = append(append([]any{}, x[:i]...), x[i+1:]...)
+		return true
 	}
-	if _, ok := m[at[len(at)-1]]; !ok {
-		return false
-	}
-	delete(m, at[len(at)-1])
-	return true
+	return false
 }
 
 // typedAt says whether the field at steps under f is a typed one.
