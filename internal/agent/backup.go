@@ -190,7 +190,7 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 			return fail("%s", err.Error())
 		}
 		missing, renamed := proto.CheckPoints(listed, b.Check)
-		res.Backup = &proto.BackupResult{Listed: true, Total: len(listed), Missing: missing, Renamed: renamed}
+		res.Backup = &proto.BackupResult{Listed: true, Checked: true, Total: len(listed), Missing: missing, Renamed: renamed}
 		return res
 	case proto.JobBackupTag:
 		// A point is found by its run tag: restic's tag command rewrites a

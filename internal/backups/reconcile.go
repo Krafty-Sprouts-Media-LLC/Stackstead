@@ -14,7 +14,10 @@ package backups
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -74,11 +77,24 @@ func (s *Scheduler) reconcile(ctx context.Context, now time.Time) error {
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
-			if err := s.reconcileStorage(ctx, d.ws, d.storage, now); err != nil {
-				s.d.logf("backups: restore points of storage %s were not checked against it: %v", d.storage, err)
-				s.recMu.Lock()
+			err := s.reconcileStorage(ctx, d.ws, d.storage, now)
+			s.recMu.Lock()
+			defer s.recMu.Unlock()
+			if err == nil {
+				delete(s.recSaid, d.storage)
+				return
+			}
+			// The same trouble is said once, then retried quietly (#1232).
+			if said := err.Error(); s.recSaid[d.storage] != said {
+				s.recSaid[d.storage] = said
+				if errors.Is(err, errTooOld) {
+					s.d.logf("backups: skipped checking the restore points of storage %s: %v", d.storage, err)
+				} else {
+					s.d.logf("backups: restore points of storage %s were not checked against it: %v", d.storage, err)
+				}
+			}
+			if !errors.Is(err, errTooOld) {
 				s.recNext[d.storage] = now.Add(reconcileRetry)
-				s.recMu.Unlock()
 			}
 		}()
 	}
@@ -137,10 +153,15 @@ func (s *Scheduler) reconcileStorage(ctx context.Context, ws, storage uuid.UUID,
 			return err
 		}
 		if !res.OK {
+			if strings.Contains(res.Message, "does not know the step") {
+				return fmt.Errorf("%w (server %s)", errTooOld, server)
+			}
 			return errString(res.Message)
 		}
-		if res.Backup == nil || !res.Backup.Listed {
-			return nil // an older helper: nothing to judge by
+		if res.Backup == nil || !res.Backup.Listed || !res.Backup.Checked {
+			// It lists everything, or not at all, without answering for the
+			// points asked about: nothing to judge by.
+			return fmt.Errorf("%w (server %s)", errTooOld, server)
 		}
 		if res.Backup.Total == 0 {
 			// A listing that held no point at all is more likely wrong than
@@ -174,8 +195,8 @@ func (s *Scheduler) reconcileStorage(ctx context.Context, ws, storage uuid.UUID,
 			_, err = s.d.Pool.Exec(ctx, `update deleted_app_points set snapshot_id = $5, gone_snapshot_id = ''
 				where workspace_id = $1 and storage_id = $2 and id = $3 and snapshot_id = '' and gone_snapshot_id = $4`, ws, storage, p.id, p.name, name)
 		} else {
-			_, err = s.d.Pool.Exec(ctx, `update backup_runs set snapshot_id = $5, gone_snapshot_id = '', reason = ''
-				where workspace_id = $1 and storage_id = $2 and id = $3 and snapshot_id = '' and gone_snapshot_id = $4 and reason = $6`,
+			_, err = s.d.Pool.Exec(ctx, `update backup_runs set snapshot_id = $5, gone_snapshot_id = '', reason = `+earlierReasonAt(6)+`
+				where workspace_id = $1 and storage_id = $2 and id = $3 and snapshot_id = '' and gone_snapshot_id = $4 and `+markedReasonAt(6),
 				ws, storage, p.id, p.name, name, goneReason)
 		}
 		if err != nil {
@@ -215,7 +236,11 @@ func (s *Scheduler) reconcileStorage(ctx context.Context, ws, storage uuid.UUID,
 			_, err = s.d.Pool.Exec(ctx, `update deleted_app_points set gone_snapshot_id = snapshot_id, snapshot_id = ''
 				where workspace_id = $1 and storage_id = $2 and id = $3 and snapshot_id = $4`, ws, storage, p.id, p.name)
 		} else {
-			_, err = s.d.Pool.Exec(ctx, `update backup_runs set gone_snapshot_id = snapshot_id, snapshot_id = '', reason = $5
+			// The run's earlier reason (a warning about what it copied) stays
+			// after the gone reason, and is its reason again if the point
+			// comes back (#1232).
+			_, err = s.d.Pool.Exec(ctx, `update backup_runs set gone_snapshot_id = snapshot_id, snapshot_id = '',
+				reason = $5 || case when reason <> '' then ' ' || reason else '' end
 				where workspace_id = $1 and storage_id = $2 and id = $3 and snapshot_id = $4`, ws, storage, p.id, p.name, goneReason)
 		}
 		if err != nil {
@@ -274,7 +299,7 @@ func (s *Scheduler) locatedAt(ctx context.Context, storage uuid.UUID) (time.Time
 // name they had: its runs' and its deleted apps'.
 func (s *Scheduler) markedPoints(ctx context.Context, ws, storage uuid.UUID) ([]recorded, error) {
 	rows, err := s.d.Pool.Query(ctx, `select id, gone_snapshot_id, false from backup_runs
-			where workspace_id = $1 and storage_id = $2 and snapshot_id = '' and gone_snapshot_id <> '' and reason = $3
+			where workspace_id = $1 and storage_id = $2 and snapshot_id = '' and gone_snapshot_id <> '' and `+markedReasonAt(3)+`
 		union all
 		select id, gone_snapshot_id, true from deleted_app_points
 			where workspace_id = $1 and storage_id = $2 and snapshot_id = '' and gone_snapshot_id <> ''`, ws, storage, goneReason)
@@ -286,6 +311,21 @@ func (s *Scheduler) markedPoints(ctx context.Context, ws, storage uuid.UUID) ([]
 		return p, r.Scan(&p.id, &p.name, &p.deleted)
 	})
 }
+
+// markedReasonAt is the SQL test that a run's reason is the gone reason
+// (passed as $n), alone or before the run's earlier reason.
+func markedReasonAt(n int) string {
+	return fmt.Sprintf("(reason = $%d or starts_with(reason, $%d || ' '))", n, n)
+}
+
+// earlierReasonAt is the run's reason with the gone reason ($n) taken off.
+func earlierReasonAt(n int) string {
+	return fmt.Sprintf("case when reason = $%d then '' when starts_with(reason, $%d || ' ') then substr(reason, length($%d) + 2) else reason end", n, n, n)
+}
+
+// errTooOld is a helper too old to check restore points against the
+// storage: skipped until it is updated.
+var errTooOld = errors.New("the helper is too old to check restore points against the storage; they are checked once it is updated")
 
 // errString is a helper's message as an error.
 type errString string
