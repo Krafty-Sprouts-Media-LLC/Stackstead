@@ -2,11 +2,13 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tlsx"
@@ -63,7 +65,14 @@ type Config struct {
 	// (STACKSTEAD_DEV_SEED=1; see internal/devseed). It rides on DevSignIn's
 	// check, so it is local development only; the dev command sets both.
 	DevSeed bool
+	// FilesUploadMax is the largest file one upload in the Files tab may
+	// bring (STACKSTEAD_FILES_UPLOAD_MAX: bytes, or with MB or GB; default
+	// 5 GB). A larger one is refused before a byte is sent (#1234).
+	FilesUploadMax int64
 }
+
+// DefaultFilesUploadMax is the upload limit when STACKSTEAD_FILES_UPLOAD_MAX is not set.
+const DefaultFilesUploadMax int64 = 5_000_000_000
 
 // Load reads the configuration from the environment, applying defaults.
 func Load() (Config, error) {
@@ -130,6 +139,12 @@ func Load() (Config, error) {
 		c.DevSignIn = true
 		c.DevSeed = os.Getenv("STACKSTEAD_DEV_SEED") == "1"
 	}
+	c.FilesUploadMax = DefaultFilesUploadMax
+	if s := os.Getenv("STACKSTEAD_FILES_UPLOAD_MAX"); s != "" {
+		if c.FilesUploadMax, err = parseSize(s); err != nil {
+			return Config{}, fmt.Errorf("STACKSTEAD_FILES_UPLOAD_MAX %q is not a size: write bytes, or a number with MB or GB, such as 500MB", s)
+		}
+	}
 	c.HelperPublicURLSet = c.HelperPublicURL != ""
 	if c.HelperPublicURL == "" {
 		c.HelperPublicURL = "https://" + net.JoinHostPort(u.Hostname(), portOf(c.HelperAddr))
@@ -191,4 +206,22 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// parseSize reads "5000", "500MB" or "5GB" (decimal units, as the dashboard
+// shows sizes) as a positive number of bytes.
+func parseSize(s string) (int64, error) {
+	s = strings.ToUpper(strings.TrimSpace(s))
+	unit := int64(1)
+	switch {
+	case strings.HasSuffix(s, "GB"):
+		unit, s = 1_000_000_000, strings.TrimSpace(strings.TrimSuffix(s, "GB"))
+	case strings.HasSuffix(s, "MB"):
+		unit, s = 1_000_000, strings.TrimSpace(strings.TrimSuffix(s, "MB"))
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n <= 0 || n > (1<<62)/unit {
+		return 0, errors.New("not a size")
+	}
+	return n * unit, nil
 }

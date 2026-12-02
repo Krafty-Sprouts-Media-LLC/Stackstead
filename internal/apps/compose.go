@@ -11,6 +11,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
 // proxies are images whose job Stackstead's own proxy does.
@@ -280,6 +281,15 @@ func composeOnly(file []byte, parts []Part) map[string]bool {
 			for _, m := range refName.FindAllStringSubmatch(v.Value, -1) {
 				used[m[1]] = true
 			}
+		}
+		// A setting read from a variable at each deploy uses it too (#1236).
+		for _, e := range typedVars(x) {
+			for _, n := range services.Interpolate(e, func(string) (string, bool) { return "", false }).Uses {
+				used[n] = true
+			}
+		}
+		for _, n := range x.Planned.Settings.RequiredVars {
+			used[n] = true
 		}
 	}
 	out := map[string]bool{}
