@@ -189,6 +189,157 @@ describe('the changes bar', () => {
 	})
 })
 
+// #1190: the bar, and its Deploy, belong to the app whose changes wait. With
+// changes waiting in Telema, no other page shows them; Home lists them.
+describe('only on its own app', () => {
+	const other = {
+		id: 'p2',
+		name: 'Bingegy',
+		createdAt: '2026-11-02T10:00:00Z',
+		environments: [
+			{
+				id: 'e2',
+				name: 'production',
+				serverId: 'sv1',
+				serverName: 'edge-01',
+				services: [part('s9', 'app')],
+			},
+		],
+	}
+	const deployment = (id: string, serviceId: string, environmentId: string) => ({
+		id,
+		trigger: 'dashboard',
+		tag: 'v2',
+		status: 'succeeded',
+		failedStep: null,
+		reason: null,
+		startedBy: 'Kingsley',
+		createdAt: '2026-12-01T10:00:00Z',
+		startedAt: '2026-12-01T10:00:00Z',
+		finishedAt: '2026-12-01T10:00:40Z',
+		groupId: null,
+		serviceId,
+		serviceIds: [serviceId],
+		log: '',
+		source: 'registry',
+		commit: '',
+		label: '',
+		environmentId,
+		environmentName: 'production',
+		projectId: environmentId === 'e1' ? 'p1' : 'p2',
+		serverName: 'edge-01',
+		groupName: '',
+		services: [{ id: serviceId, name: 'web' }],
+		images: {},
+	})
+	const setup = () =>
+		api('developer', {
+			[`GET ${W}/projects`]: { body: { projects: [...projectsWith(), other] } },
+			[`GET ${W}/environments/e2/staged`]: { body: { changes: [] } },
+			[`GET ${W}/deployments/d9`]: { body: deployment('d9', 's9', 'e2') },
+			[`GET ${W}/deployments/d1`]: { body: deployment('d1', 's1', 'e1') },
+			[`GET ${W}/deployments/d9/steps`]: { body: { steps: [] } },
+			[`GET ${W}/deployments/d1/steps`]: { body: { steps: [] } },
+		})
+	const none = async (path: string) => {
+		renderAt(path)
+		// Long enough for every list the bar reads to have answered.
+		await waitFor(() => expect(screen.getAllByRole('navigation').length).toBeGreaterThan(0))
+		await new Promise((r) => setTimeout(r, 50))
+		expect(screen.queryByRole('status', { name: /Changes waiting/ })).not.toBeInTheDocument()
+		expect(screen.queryByText(/changes waiting/)).not.toBeInTheDocument()
+	}
+
+	it("not on another app's pages", async () => {
+		setup()
+		renderAt('/w1/apps/p2')
+		await screen.findByRole('heading', { level: 1, name: /Bingegy/ })
+		expect(screen.queryByRole('status', { name: /Changes waiting/ })).not.toBeInTheDocument()
+		expect(screen.queryByText(/changes waiting/)).not.toBeInTheDocument()
+	})
+
+	it("not on another app's deployment", async () => {
+		setup()
+		await none('/w1/deployments/d9')
+	})
+
+	it('not on Add an app, and an app whose address is "new" keeps its bar (#1218)', async () => {
+		const named = projectsWith()
+		Object.assign(named[0], { slug: 'new' })
+		api('developer', { [`GET ${W}/projects`]: { body: { projects: named } } })
+		renderAt('/w1/new/app')
+		await waitFor(() => expect(screen.getAllByRole('navigation').length).toBeGreaterThan(0))
+		await new Promise((r) => setTimeout(r, 50))
+		expect(screen.queryByRole('status', { name: /Changes waiting/ })).not.toBeInTheDocument()
+		cleanup()
+		renderAt('/w1/apps/new')
+		expect(within(await bar()).getByText('2 changes waiting')).toBeInTheDocument()
+	})
+
+	it('not on Add an app, Servers or Settings', async () => {
+		setup()
+		await none('/w1/new/app')
+		cleanup()
+		await none('/w1/servers')
+		cleanup()
+		await none('/w1/settings')
+	})
+
+	it("on a copy the page shows, only that copy's changes, so Deploy never takes another", async () => {
+		const two = projectsWith()
+		two[0].environments.push({
+			id: 'e3',
+			name: 'staging',
+			serverId: 'sv1',
+			serverName: 'edge-01',
+			services: [part('s3', 'web')],
+		})
+		api('developer', {
+			[`GET ${W}/projects`]: { body: { projects: two } },
+			[`GET ${W}/environments/e3/staged`]: { body: { changes: [] } },
+		})
+		await none('/w1/apps/p1?env=staging')
+		cleanup()
+		renderAt('/w1/apps/p1?env=production')
+		expect(within(await bar()).getByText('2 changes waiting')).toBeInTheDocument()
+	})
+
+	it("with no ?env=, an app tab's bar is the first copy's, as the tab shows", async () => {
+		const two = projectsWith()
+		two[0].environments.unshift({
+			id: 'e3',
+			name: 'staging',
+			serverId: 'sv1',
+			serverName: 'edge-01',
+			services: [part('s3', 'web')],
+		})
+		api('developer', {
+			[`GET ${W}/projects`]: { body: { projects: two } },
+			[`GET ${W}/environments/e3/staged`]: { body: { changes: [] } },
+		})
+		// The tab shows staging (first), so production's changes are not offered,
+		// on the overview either: its header shows staging too.
+		await none('/w1/apps/p1/variables')
+		cleanup()
+		await none('/w1/apps/p1')
+		cleanup()
+		// An exact name, as the tabs match it.
+		await none('/w1/apps/p1/variables?env=Production')
+		cleanup()
+		renderAt('/w1/apps/p1/variables?env=production')
+		expect(within(await bar()).getByText('2 changes waiting')).toBeInTheDocument()
+	})
+
+	it("on the app's own pages and its own deployment", async () => {
+		setup()
+		renderAt('/w1/apps/p1')
+		expect(within(await bar()).getByText('2 changes waiting')).toBeInTheDocument()
+		cleanup()
+		renderAt('/w1/deployments/d1')
+		expect(within(await bar()).getByText('2 changes waiting')).toBeInTheDocument()
+	})
+})
+
 describe('Review', () => {
 	it('lists changes by part, before and after, and undoes one or all', async () => {
 		let staged = [MEMORY, BUCKET]
@@ -346,7 +497,9 @@ describe('Deploy', () => {
 		// It ends: live for a moment, and the changes do not come back.
 		entries = [entry('succeeded', 'live')]
 		staged = []
-		expect(await screen.findByText('Your 2 changes are live', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(
+			await screen.findByText('Your 2 changes in Telema are live', {}, { timeout: 5000 }),
+		).toBeInTheDocument()
 		expect(screen.queryByText(/changes waiting/)).not.toBeInTheDocument()
 	})
 
@@ -378,22 +531,29 @@ describe('Deploy', () => {
 		liveSetup()
 		renderAt('/w1/apps/p1')
 		await userEvent.click(within(await bar()).getByRole('button', { name: 'Deploy' }))
-		expect(await screen.findByText('Your 2 changes are live', {}, { timeout: 5000 })).toBeInTheDocument()
-		await waitFor(() => expect(screen.queryByText('Your 2 changes are live')).not.toBeInTheDocument(), {
-			timeout: 9000,
-		})
+		expect(
+			await screen.findByText('Your 2 changes in Telema are live', {}, { timeout: 5000 }),
+		).toBeInTheDocument()
+		await waitFor(
+			() => expect(screen.queryByText('Your 2 changes in Telema are live')).not.toBeInTheDocument(),
+			{
+				timeout: 9000,
+			},
+		)
 	}, 15000)
 
 	it('a change made after the deploy replaces "live" at once', async () => {
 		const state = liveSetup()
 		const router = renderAt('/w1/apps/p1')
 		await userEvent.click(within(await bar()).getByRole('button', { name: 'Deploy' }))
-		expect(await screen.findByText('Your 2 changes are live', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(
+			await screen.findByText('Your 2 changes in Telema are live', {}, { timeout: 5000 }),
+		).toBeInTheDocument()
 		// web's Memory is changed again in Settings: its save refreshes the staged list.
 		state.staged = [{ ...MEMORY, id: 'settings:s1:memoryBytes', after: '1 GB' }]
 		await router.options.context.queryClient.invalidateQueries({ queryKey: ['staged', 'w1', 'e1'] })
 		expect(await screen.findByText('1 change waiting', {}, { timeout: 1500 })).toBeInTheDocument()
-		expect(screen.queryByText('Your 2 changes are live')).not.toBeInTheDocument()
+		expect(screen.queryByText('Your 2 changes in Telema are live')).not.toBeInTheDocument()
 	})
 
 	it('a deploy that fails says so, links to it, and the changes are not lost', async () => {
@@ -413,8 +573,9 @@ describe('Deploy', () => {
 		})
 		renderAt('/w1/apps/p1')
 		await userEvent.click(within(await bar()).getByRole('button', { name: 'Deploy' }))
+		// The result names its app (#1190).
 		expect(
-			await screen.findByText('Your 2 changes did not go live', {}, { timeout: 5000 }),
+			await screen.findByText('Your 2 changes in Telema did not go live', {}, { timeout: 5000 }),
 		).toBeInTheDocument()
 		expect(screen.getByText(/web failed. Nothing is lost/)).toBeInTheDocument()
 		// The deploy itself, its failed part's deployment (#1060).
@@ -422,6 +583,165 @@ describe('Deploy', () => {
 		// Dismissed, the changes (still on the server) are back in the bar.
 		await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
 		expect(await screen.findByText('2 changes waiting')).toBeInTheDocument()
+	})
+
+	it('a later deploy of the same app that goes live clears the failure (#1190)', async () => {
+		const failed = {
+			id: 'b1',
+			deploymentIds: ['d1'],
+			state: 'failed',
+			createdAt: '2026-12-01T10:00:00Z',
+			parts: [{ serviceId: 's1', name: 'web', kind: 'app', deploymentId: 'd1', state: 'failed' }],
+		}
+		const live = {
+			id: 'b2',
+			deploymentIds: ['d2'],
+			state: 'succeeded',
+			createdAt: '2026-12-01T10:05:00Z',
+			parts: [{ serviceId: 's1', name: 'web', kind: 'app', deploymentId: 'd2', state: 'live' }],
+		}
+		let entries: unknown[] = []
+		api('developer', {
+			[`GET ${W}/environments/e1/staged`]: () => ({
+				body: { changes: entries.length ? [] : [MEMORY, BUCKET] },
+			}),
+			[`GET ${W}/environments/e1/deploys`]: () => ({ body: entries }),
+			[`POST ${W}/environments/e1/deploy`]: () => {
+				entries = [failed]
+				return { body: { deployId: 'b1', deploymentIds: ['d1'] } }
+			},
+		})
+		renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Deploy' }))
+		expect(
+			await screen.findByText('Your 2 changes in Telema did not go live', {}, { timeout: 5000 }),
+		).toBeInTheDocument()
+		entries = [live, failed]
+		await waitFor(() => expect(screen.queryByText(/did not go live/)).not.toBeInTheDocument(), {
+			timeout: 5000,
+		})
+	})
+
+	it('a later deploy that leaves out the failed part does not clear the failure (#1190)', async () => {
+		const failed = {
+			id: 'b1',
+			deploymentIds: ['d1'],
+			state: 'failed',
+			createdAt: '2026-12-01T10:00:00Z',
+			parts: [{ serviceId: 's1', name: 'web', kind: 'app', deploymentId: 'd1', state: 'failed' }],
+		}
+		const other = {
+			id: 'b2',
+			deploymentIds: ['d2'],
+			state: 'succeeded',
+			createdAt: '2026-12-01T10:05:00Z',
+			parts: [{ serviceId: 's2', name: 'db', kind: 'database', deploymentId: 'd2', state: 'live' }],
+		}
+		let entries: unknown[] = []
+		api('developer', {
+			[`GET ${W}/environments/e1/deploys`]: () => ({ body: entries }),
+			[`POST ${W}/environments/e1/deploy`]: () => {
+				entries = [failed]
+				return { body: { deployId: 'b1', deploymentIds: ['d1'] } }
+			},
+		})
+		const router = renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Deploy' }))
+		expect(
+			await screen.findByText('Your 2 changes in Telema did not go live', {}, { timeout: 5000 }),
+		).toBeInTheDocument()
+		entries = [other, failed]
+		await router.options.context.queryClient.invalidateQueries()
+		await new Promise((r) => setTimeout(r, 300))
+		expect(screen.getByText('Your 2 changes in Telema did not go live')).toBeInTheDocument()
+	})
+
+	it('a failure with no part marked failed stays until a deploy of all its parts goes live (#1218)', async () => {
+		const failed = {
+			id: 'b1',
+			deploymentIds: ['d1', 'd3'],
+			state: 'failed',
+			createdAt: '2026-12-01T10:00:00Z',
+			parts: [
+				{ serviceId: 's1', name: 'web', kind: 'app', deploymentId: 'd1', state: 'notStarted' },
+				{ serviceId: 's2', name: 'worker', kind: 'app', deploymentId: 'd3', state: 'notStarted' },
+			],
+		}
+		const some = {
+			id: 'b2',
+			deploymentIds: ['d2'],
+			state: 'succeeded',
+			createdAt: '2026-12-01T10:05:00Z',
+			parts: [{ serviceId: 's2', name: 'worker', kind: 'app', deploymentId: 'd2', state: 'live' }],
+		}
+		const all = {
+			id: 'b3',
+			deploymentIds: ['d4', 'd5'],
+			state: 'succeeded',
+			createdAt: '2026-12-01T10:10:00Z',
+			parts: [
+				{ serviceId: 's1', name: 'web', kind: 'app', deploymentId: 'd4', state: 'live' },
+				{ serviceId: 's2', name: 'worker', kind: 'app', deploymentId: 'd5', state: 'live' },
+			],
+		}
+		let entries: unknown[] = []
+		api('developer', {
+			[`GET ${W}/environments/e1/deploys`]: () => ({ body: entries }),
+			[`POST ${W}/environments/e1/deploy`]: () => {
+				entries = [failed]
+				return { body: { deployId: 'b1', deploymentIds: ['d1', 'd3'] } }
+			},
+		})
+		const router = renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Deploy' }))
+		expect(
+			await screen.findByText('Your 2 changes in Telema did not go live', {}, { timeout: 5000 }),
+		).toBeInTheDocument()
+		entries = [some, failed]
+		await router.options.context.queryClient.invalidateQueries()
+		await new Promise((r) => setTimeout(r, 300))
+		expect(screen.getByText('Your 2 changes in Telema did not go live')).toBeInTheDocument()
+		entries = [all, some, failed]
+		await waitFor(() => expect(screen.queryByText(/did not go live/)).not.toBeInTheDocument(), {
+			timeout: 5000,
+		})
+	})
+
+	it('a partial deploy is cleared by a later one of the part that did not go live (#1218)', async () => {
+		const partial = {
+			id: 'b1',
+			deploymentIds: ['d1', 'd3'],
+			state: 'partial',
+			createdAt: '2026-12-01T10:00:00Z',
+			parts: [
+				{ serviceId: 's1', name: 'web', kind: 'app', deploymentId: 'd1', state: 'live' },
+				{ serviceId: 's2', name: 'worker', kind: 'app', deploymentId: 'd3', state: 'kept' },
+			],
+		}
+		const worker = {
+			id: 'b2',
+			deploymentIds: ['d2'],
+			state: 'succeeded',
+			createdAt: '2026-12-01T10:05:00Z',
+			parts: [{ serviceId: 's2', name: 'worker', kind: 'app', deploymentId: 'd2', state: 'live' }],
+		}
+		let entries: unknown[] = []
+		api('developer', {
+			[`GET ${W}/environments/e1/deploys`]: () => ({ body: entries }),
+			[`POST ${W}/environments/e1/deploy`]: () => {
+				entries = [partial]
+				return { body: { deployId: 'b1', deploymentIds: ['d1', 'd3'] } }
+			},
+		})
+		renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Deploy' }))
+		expect(
+			await screen.findByText('Part of your 2 changes in Telema did not go live', {}, { timeout: 5000 }),
+		).toBeInTheDocument()
+		entries = [worker, partial]
+		await waitFor(() => expect(screen.queryByText(/did not go live/)).not.toBeInTheDocument(), {
+			timeout: 5000,
+		})
 	})
 
 	it('cannot start while a deploy of the same parts runs', async () => {

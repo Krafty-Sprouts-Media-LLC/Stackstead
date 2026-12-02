@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: the strings are ${NAME} references a person types, not templates
 // Tests for the .env text rules (#969): reading a pasted file, writing a
 // part's values out, which lines changed, and the localhost check.
 import { describe, expect, it } from 'vitest'
@@ -168,6 +169,10 @@ describe('looksSecret (#989): a pasted value that is a secret is kept secret, wh
 		expect(looksSecret('MAX_WIDTH', '2400')).toBe(false)
 		expect(looksSecret('VERSION', '1.2.3')).toBe(false)
 		expect(looksSecret('S3_BUCKET', 'telema-files')).toBe(false)
+	})
+	it('not an address whose password is a reference, which the server fills in (#1197)', () => {
+		expect(looksSecret('DB_URL', 'postgres://app:${DB_PASSWORD}@db/app')).toBe(false)
+		expect(looksSecret('DB_URL', 'postgres://app:x${DB_PASSWORD}@db/app')).toBe(true)
 	})
 })
 

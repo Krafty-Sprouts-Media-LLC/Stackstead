@@ -1,9 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { MapPart } from '@/api/app-map'
-import { failNote, PartsMap } from '@/routes/apps/parts-map'
+import { failNote, PartsMap, type ShownPart } from '@/routes/apps/parts-map'
 
-const part = (over: Partial<MapPart>): MapPart => ({
+const part = (over: Partial<ShownPart>): ShownPart => ({
 	id: 'p',
 	name: 'web',
 	kind: 'app',
@@ -181,6 +180,32 @@ describe('PartsMap lines and list (#974)', () => {
 		expect(screen.getByText('Keeps stopping')).toBeTruthy()
 		expect(failNote('unhealthy')).toBe('Fails its health check')
 		expect(failNote('failed')).toBe('Its last start failed')
+		localStorage.clear()
+	})
+
+	// #1199: a part in trouble says why: an alert's own title, or which way its
+	// deploy failed; "Its last start failed" only when its own start did.
+	it('a part in trouble says the real reason, on the map and in the list', () => {
+		const parts = [
+			part({ id: 'w', name: 'web', status: 'failed', why: 'web does not answer on /health', reaches: ['d'] }),
+			part({
+				id: 'd',
+				name: 'db',
+				kind: 'database',
+				role: 'database',
+				status: 'failed',
+				why: 'Its last deploy failed',
+			}),
+		]
+		const { unmount } = render(<PartsMap parts={parts} selected={null} onSelect={() => {}} appId="app7" />)
+		expect(screen.getAllByText('web does not answer on /health').length).toBeGreaterThan(0)
+		expect(screen.getAllByText('Its last deploy failed').length).toBeGreaterThan(0)
+		expect(screen.queryByText('Its last start failed')).toBeNull()
+		unmount()
+		localStorage.setItem('stackstead.partsMap.app7', 'list')
+		render(<PartsMap parts={parts} selected={null} onSelect={() => {}} appId="app7" />)
+		expect(screen.getByText('web does not answer on /health')).toBeTruthy()
+		expect(screen.queryByText('Its last start failed')).toBeNull()
 		localStorage.clear()
 	})
 })

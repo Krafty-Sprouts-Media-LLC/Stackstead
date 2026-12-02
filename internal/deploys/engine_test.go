@@ -486,6 +486,22 @@ func TestChecks_MissingRequiredVariable(t *testing.T) {
 	}
 }
 
+// #1188: a variable whose required reference resolves to empty holds the
+// deploy before anything starts, naming it; Telema's first deploy went ahead
+// and failed at start instead.
+func TestChecks_UnfilledReferenceHoldsTheDeploy(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.web, "name": "S3_ENDPOINT", "value": "${S3_ENDPOINT:?S3_ENDPOINT is required}", "expand": true})
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed || d.FailedStep != "checks" || !strings.Contains(d.Reason, "S3_ENDPOINT") {
+		t.Fatalf("deployment = %s at %s: %q", d.Status, d.FailedStep, d.Reason)
+	}
+	if len(h.kinds()) != 0 {
+		t.Fatalf("a deploy that failed its checks reached the server: %v", h.kinds())
+	}
+}
+
 func TestDeploy_ServerNotConnected(t *testing.T) {
 	f := setup(t)
 	h := newHelper()
@@ -644,14 +660,16 @@ func (f *fixture) serverID(t *testing.T) uuid.UUID {
 // watcher records how deploys end, as the alert rules hear it.
 type watcher struct {
 	mu        sync.Mutex
-	failed    []string // step: reason
+	failed    []string    // step: reason
+	failedFor []uuid.UUID // the part each failure was told about
 	succeeded int
 }
 
-func (w *watcher) DeployFailed(_ context.Context, _, _, _ uuid.UUID, step, reason string) {
+func (w *watcher) DeployFailed(_ context.Context, _, svc, _ uuid.UUID, step, reason string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.failed = append(w.failed, step+": "+reason)
+	w.failedFor = append(w.failedFor, svc)
 }
 
 func (w *watcher) DeploySucceeded(context.Context, uuid.UUID, uuid.UUID) {
@@ -676,5 +694,43 @@ func TestDeploy_WatcherHearsHowItEnded(t *testing.T) {
 	defer w.mu.Unlock()
 	if w.succeeded != 1 || len(w.failed) != 1 || !strings.Contains(w.failed[0], "port 3000") {
 		t.Fatalf("succeeded %d, failed %v", w.succeeded, w.failed)
+	}
+}
+
+// #1196: an app part whose own variable refers to an address that is empty
+// here is held at checks, naming it, not started with no address. A shared
+// one, which the part may not read, only warns (as #1188).
+func TestChecks_EmptyAddressHoldsTheDeploy(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "AUTH_URL", "value": "${STACKSTEAD_URL_NOT_A_PART}", "expand": true})
+	if d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true}); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("a shared empty address held the deploy: %s at %s: %q", d.Status, d.FailedStep, d.Reason)
+	}
+	before := len(h.kinds())
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.web, "name": "API_URL", "value": "${STACKSTEAD_URL_NOT_A_PART}/v1", "expand": true})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.web, "name": "OPTIONAL_URL", "value": "${PUBLIC_URL:-}", "expand": true})
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed || d.FailedStep != "checks" || !strings.Contains(d.Reason, "no address in API_URL") || strings.Contains(d.Reason, "OPTIONAL_URL") {
+		t.Fatalf("deployment = %s at %s: %q", d.Status, d.FailedStep, d.Reason)
+	}
+	if len(h.kinds()) != before {
+		t.Fatalf("a deploy that failed its checks reached the server: %v", h.kinds())
+	}
+}
+
+// #1216: a shared ${PUBLIC_URL} that is empty for a part (no address of its
+// own, no app in its deploy group to take one from) holds the deploy and
+// names PUBLIC_URL, so links are never sent nowhere.
+func TestChecks_NoAppAddressHoldsTheDeploy(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "BETTER_AUTH_URL", "value": "${PUBLIC_URL}/auth", "expand": true})
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed || d.FailedStep != "checks" || !strings.Contains(d.Reason, "no app address (PUBLIC_URL) for BETTER_AUTH_URL") {
+		t.Fatalf("deployment = %s at %s: %q", d.Status, d.FailedStep, d.Reason)
+	}
+	if len(h.kinds()) != 0 {
+		t.Fatalf("a deploy that failed its checks reached the server: %v", h.kinds())
 	}
 }

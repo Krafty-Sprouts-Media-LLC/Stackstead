@@ -34,6 +34,7 @@ type cworld struct {
 	reg    *actions.Registry
 	ws     uuid.UUID
 	server uuid.UUID
+	box    *secrets.Box
 }
 
 func newCWorld(t *testing.T, r Reader) *cworld {
@@ -46,6 +47,7 @@ func newCWorld(t *testing.T, r Reader) *cworld {
 	if err != nil {
 		t.Fatal(err)
 	}
+	w.box = box
 	RegisterActions(w.reg, box, r)
 	for _, q := range []string{
 		fmt.Sprintf(`insert into servers (id, workspace_id, name, cpu_count, mem_total_bytes, last_seen_at) values ('%s', '%s', 'test-01', 1, %d, now())`, w.server, w.ws, int64(1)<<30),

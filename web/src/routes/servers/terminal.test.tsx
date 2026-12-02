@@ -1,10 +1,11 @@
 // A server's Terminal tab (Phase 9, task 5): owners only, under one plain
 // warning; not offered to anyone else.
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
 import { ME, mockApi, renderAt } from '@/test/app'
-import { FakeSocket, useFakeTerminal } from '@/test/terminal'
+import { FakeSocket, screenLog, useFakeTerminal } from '@/test/terminal'
 
 vi.mock('@/components/terminal/xterm', async () => ({
 	makeScreen: (await import('@/test/terminal')).fakeScreen,
@@ -57,7 +58,34 @@ describe("a server's Terminal tab", () => {
 		expect(s.url).toContain('/terminals?server=sv1')
 		s.emit({ type: 'opened', as: 'stackstead', closesAfter: 900 })
 		expect(await screen.findByText(/Connected · closes after 15 minutes without input/)).toBeInTheDocument()
-		expect(screen.getByText('Everything typed here is written to Activity.')).toBeInTheDocument()
+		expect(screen.getByText(/^Everything typed here is written to Activity\./)).toBeInTheDocument()
+	})
+
+	it('a command to try is typed at the prompt, not run; Clear empties the screen', async () => {
+		api('owner')
+		renderAt('/w1/servers/apps-01/terminal')
+		await screen.findByText(/^Everything typed here/)
+		FakeSocket.last().emit({ type: 'opened', as: 'stackstead', closesAfter: 900 })
+		await screen.findByText(/Connected · closes after/)
+		await waitFor(() => expect(screenLog.written).toContain('A shell on'))
+		await userEvent.click(screen.getByRole('button', { name: /^df -h/ }))
+		expect(screenLog.pasted).toEqual(['df -h'])
+		expect(FakeSocket.last().sent).not.toContainEqual(expect.objectContaining({ data: 'df -h\r' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
+		expect(screenLog.cleared).toBe(1)
+	})
+
+	it('an ended session says Session ended, with End gone and the reason under the bar', async () => {
+		api('owner')
+		renderAt('/w1/servers/apps-01/terminal')
+		await screen.findByText(/^Everything typed here/)
+		const sock = FakeSocket.last()
+		sock.emit({ type: 'opened', as: 'stackstead', closesAfter: 900 })
+		await screen.findByText(/Connected · closes after/)
+		sock.emit({ type: 'closed', reason: 'idle', words: 'The session closed after 15 minutes without input.' })
+		expect(await screen.findByText(/Session ended/)).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'End' })).not.toBeInTheDocument()
+		expect(screen.getByRole('status')).toHaveTextContent('The session closed after 15 minutes without input.')
 	})
 
 	it('is not offered to an admin', async () => {

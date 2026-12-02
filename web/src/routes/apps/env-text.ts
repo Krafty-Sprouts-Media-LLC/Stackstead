@@ -132,7 +132,10 @@ const SECRET_NAME = /PASS|SECRET|TOKEN|KEY|PRIVATE|CREDENTIAL|AUTH|DSN|SALT|SIGN
 export function looksSecret(name: string, value: string): boolean {
 	if (SECRET_NAME.test(name)) return true
 	if (/-----BEGIN [A-Z ]*(PRIVATE KEY|CERTIFICATE)-----/.test(value)) return true
-	if (/^[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@/i.test(value)) return true
+	// An address whose password is a reference, postgres://app:${DB_PASSWORD}@db,
+	// is not: the server fills it in, and the value it reads is hidden if secret.
+	const pass = /^[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:([^/\s@]+)@/i.exec(value)
+	if (pass && !/^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(pass[1])) return true
 	const v = value.trim()
 	return (
 		v.length >= 24 &&

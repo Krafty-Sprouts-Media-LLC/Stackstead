@@ -183,6 +183,13 @@ export interface WorkspaceDeployment {
 	commit: string
 	commitMessage: string
 	label: string
+	/**
+	 * For a failed deployment, the parts in trouble because of it: `failed`
+	 * when the part's own start failed, `notStarted` when it failed elsewhere
+	 * and the part runs nothing now. A part left out started, or runs a
+	 * version (#1199).
+	 */
+	partStates?: Record<string, 'failed' | 'notStarted'>
 }
 
 /**
