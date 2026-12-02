@@ -133,6 +133,18 @@ func ByWebhookSecret(ctx context.Context, q db.Querier, box *secrets.Box, target
 	return t, nil
 }
 
+// HasWebhookSecret says whether target has a live deploy token with a
+// webhook secret, the same tokens ByWebhookSecret tries: without one, a
+// signed delivery cannot be checked, so it is refused before its body is
+// read (#1247).
+func HasWebhookSecret(ctx context.Context, q db.Querier, target uuid.UUID) (bool, error) {
+	var ok bool
+	err := q.QueryRow(ctx, `select exists (select 1 from api_tokens
+		where target_id = $1 and scope = $2 and webhook_secret_sealed is not null
+		  and revoked_at is null and (expires_at is null or expires_at > now()))`, target, ScopeDeploy).Scan(&ok)
+	return ok, err
+}
+
 // MarkAddressUsed records that t came in a webhook address (?t=), the old
 // form, so the dashboard can say which webhooks still need switching (at
 // most once a minute).

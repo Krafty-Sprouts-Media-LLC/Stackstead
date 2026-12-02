@@ -23,7 +23,10 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -31,8 +34,68 @@ import (
 )
 
 // maxHookBody bounds a delivery: GitHub's cap is 25 MB, but the events that
-// deploy (a tag, a release, a package) are a few kilobytes.
-const maxHookBody = 5 << 20
+// deploy (a tag, a release, a package) are a few kilobytes (#1247).
+const maxHookBody = 1 << 20
+
+// gitHubSignature is the form of X-Hub-Signature-256: sha256= and 64 hex
+// characters. Anything else is refused before the body is read (#1247).
+var gitHubSignature = regexp.MustCompile(`^sha256=[0-9a-fA-F]{64}$`)
+
+// hookSeen remembers the signed GitHub deliveries that deployed, for a day,
+// so the same one sent again (GitHub signs no time, so an old delivery stays
+// valid) deploys nothing (#1247). The key is the target and the signature,
+// which only the body can change; the delivery id header is not signed. It
+// lives in memory: a restart forgets it.
+type hookSeen struct {
+	mu   sync.Mutex
+	at   map[string]time.Time
+	keep time.Duration
+	max  int
+}
+
+var deliveriesSeen = &hookSeen{at: map[string]time.Time{}, keep: 24 * time.Hour, max: 20000}
+
+// take says whether key is new, and remembers it if so.
+func (h *hookSeen) take(key string, now time.Time) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if at, ok := h.at[key]; ok && now.Sub(at) < h.keep {
+		return false
+	}
+	if len(h.at) >= h.max {
+		for k, at := range h.at {
+			if now.Sub(at) >= h.keep {
+				delete(h.at, k)
+			}
+		}
+		for k := range h.at { // still full: the oldest is not known, any goes
+			if len(h.at) < h.max {
+				break
+			}
+			delete(h.at, k)
+		}
+	}
+	h.at[key] = now
+	return true
+}
+
+// forget lets key be taken again: its deploy did not start.
+func (h *hookSeen) forget(key string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.at, key)
+}
+
+// statusOf records the status an answer was written with.
+type statusOf struct {
+	http.ResponseWriter
+	code int
+}
+
+func (s *statusOf) WriteHeader(code int) {
+	s.code = code
+	s.ResponseWriter.WriteHeader(code)
+}
 
 // errHookRefused is every refusal of a signed delivery: no such target, no
 // webhook secret, a missing, malformed or wrong signature. One answer, so a
@@ -48,12 +111,26 @@ func (s *server) signedWebhook(w http.ResponseWriter, r *http.Request, target uu
 		return
 	}
 	// GitLab's token is checked before the body is read, so an unknown
-	// sender cannot make the server read 5 MB; GitHub signs the body, so it
-	// has to be read first.
+	// sender cannot make the server read the body; GitHub signs the body, so
+	// it has to be read first, but only once the signature has its form and
+	// the target has a secret to check it with (#1247).
 	github := r.Header.Get("X-Hub-Signature-256") != "" || r.Header.Get("X-GitHub-Event") != ""
 	var t tokens.Token
 	var err error
-	if !github {
+	if github {
+		if !gitHubSignature.MatchString(r.Header.Get("X-Hub-Signature-256")) {
+			s.hookRefused(w, tokens.ErrInvalid)
+			return
+		}
+		has, err := tokens.HasWebhookSecret(ctx, s.Pool, target)
+		if err == nil && !has {
+			err = tokens.ErrInvalid
+		}
+		if err != nil {
+			s.hookRefused(w, err)
+			return
+		}
+	} else {
 		if t, err = tokens.ByWebhookSecret(ctx, s.Pool, s.Box, target, tokens.GitLab, r.Header.Get("X-Gitlab-Token"), nil); err != nil {
 			s.hookRefused(w, err)
 			return
@@ -65,7 +142,7 @@ func (s *server) signedWebhook(w http.ResponseWriter, r *http.Request, target uu
 		return
 	}
 	if len(body) > maxHookBody {
-		WriteError(w, &Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", Message: "This webhook delivery is larger than 5 MB, so it was not read. Send only tag, release or package events."}, s.Logf)
+		WriteError(w, &Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", Message: "This webhook delivery is larger than 1 MB, so it was not read. Send only tag, release or package events."}, s.Logf)
 		return
 	}
 	if github {
@@ -80,6 +157,18 @@ func (s *server) signedWebhook(w http.ResponseWriter, r *http.Request, target uu
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "message": "Stackstead got the ping. A published release, a pushed tag or a published package deploys its tag."})
 	case tag == "":
 		writeJSON(w, http.StatusAccepted, map[string]any{"status": "ignored", "message": why})
+	case github:
+		// The same signed delivery deploys once (#1247).
+		key := target.String() + " " + strings.ToLower(r.Header.Get("X-Hub-Signature-256"))
+		if !deliveriesSeen.take(key, time.Now()) {
+			writeJSON(w, http.StatusOK, map[string]any{"status": "ignored", "message": "Stackstead already got this delivery in the last day, so it deployed nothing again. Publish a new release or tag to deploy."})
+			return
+		}
+		rec := &statusOf{ResponseWriter: w, code: http.StatusOK}
+		s.deployFor(rec, r, t, target, nil, tag, false)
+		if rec.code >= 300 {
+			deliveriesSeen.forget(key) // it did not deploy: it may be sent again
+		}
 	default:
 		s.deployFor(w, r, t, target, nil, tag, false)
 	}

@@ -134,7 +134,7 @@ What deploys:
 | GitHub package (container image), published | the image's tag |
 | GitLab release, made | its tag |
 
-Any other event, a branch push or GitHub's ping, deploys nothing and is answered with why. A delivery is answered at once with the deployment queued, because GitHub gives up after 10 seconds; the deployment's page shows how it goes. A delivery whose signature or secret is missing or wrong is refused with the same answer whatever was wrong. GitHub signs no time, so anyone holding an old signed delivery (from the delivery log, which the repository's admins can read) could send it again and redeploy that tag; keep the webhook secret and the delivery log to the people who may deploy. Making a new webhook secret stops the old one at once; revoking the token stops both.
+Any other event, a branch push or GitHub's ping, deploys nothing and is answered with why. A delivery is answered at once with the deployment queued, because GitHub gives up after 10 seconds; the deployment's page shows how it goes. A delivery whose signature or secret is missing or wrong is refused with the same answer whatever was wrong. A delivery larger than 1 MB is not read. GitHub signs no time, so an old signed delivery stays valid: Stackstead takes the same delivery once a day (sent again within a day, even through GitHub's Redeliver, it deploys nothing and says so), but after a day, or after Stackstead restarts, anyone holding it (from the delivery log, which the repository's admins can read) could send it again and redeploy that tag. Keep the webhook secret and the delivery log to the people who may deploy. Making a new webhook secret stops the old one at once; revoking the token stops both.
 
 ### The old form: a token in the address
 
