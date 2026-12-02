@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { LineRow } from '@/routes/settings/engine'
 import { RebuildReadiness } from '@/routes/settings/rebuild'
 
 /** GET /api/v1/admin/control. */
@@ -58,15 +59,11 @@ const HTTPS: Record<ControlInfo['tls'], [tone: 'ok' | 'off', word: string, text:
 	],
 }
 
-function Row({ label, help, children }: { label: string; help?: ReactNode; children: ReactNode }) {
+function Row({ label, help, children }: { label: string; help?: string; children: ReactNode }) {
 	return (
-		<div className="grid gap-1.5 py-3 text-ui first:pt-0 last:pb-0 sm:flex sm:gap-4">
-			<p className="font-medium sm:w-50 sm:shrink-0">{label}</p>
-			<div className="min-w-0 flex-1">
-				{children}
-				{help && <p className="mt-1 text-note leading-relaxed text-ink-3">{help}</p>}
-			</div>
-		</div>
+		<LineRow label={label} tip={help}>
+			{children}
+		</LineRow>
 	)
 }
 
@@ -104,8 +101,8 @@ export function ControlSettings() {
 	return (
 		<Section title={TITLE} hint={HINT}>
 			<RebuildReadiness host={c.primary} />
-			<div className="divide-y divide-line">
-				<Row label="Dashboard address">
+			<div>
+				<Row label="Its address">
 					<div className="flex flex-wrap items-center gap-2">
 						<a
 							href={c.publicUrl}

@@ -268,6 +268,8 @@
 	--text-tag: 11.5px;
 	/* V7's rail notes (redesign/v7 .l7-note, .t7-try span). */
 	--text-fine: 12px;
+	/* A setting's row in a card that is set smaller (redesign/v7 .sline): the page's own 14px. */
+	--text-sline: 14px;
 	--tracking-cap: 0.02em;
 	/* V7's initials in a table row's tile (redesign/v7 .tb7-n .mono-tile.xs). */
 	--text-chip: 10px;
@@ -277,6 +279,9 @@
 	--text-h2: 14.5px;
 	--text-h2--line-height: 1.5;
 	--tracking-h2: -0.01em;
+	/* V7's Settings group heading (redesign/v7 .s7-head .h2). */
+	--text-sec: 15px;
+	--text-sec--line-height: 1.5;
 	--text-more: 13px;
 	--text-head: 17px;
 	/* V7's big number on a chart card (redesign/v7 .v7c-card .v). */
@@ -303,6 +308,10 @@
 	--radius-tile: 13px;
 	/* V7's small tile in a table row (redesign/v7 .tb7-n .mono-tile.xs, the logo beside the control server): 6px corners. */
 	--radius-chip: 6px;
+	/* V7's avatar (redesign/v7 .avatar, .ws7-p): a full circle at 99px. */
+	--radius-avatar: 99px;
+	/* V7's changed dot (redesign/v7 .chgdot, .s7-g .chg): 9px corners on a 6px dot. */
+	--radius-dot: 9px;
 	/* V7's terminal panel (redesign/v7 .t7-panel). */
 	--radius-panel: 16px;
 	--radius-warn: 10px;
@@ -320,6 +329,8 @@
 	--tracking-tile: -0.03em;
 	/* V7's server name over its line (redesign/v7 .host-name b): 1.2. */
 	--leading-name: 1.2;
+	/* V7's Settings (redesign/v7 .s7-sec): a group's heading beside its card from 900px of the page's own width. */
+	--container-sec: 900px;
 	/* V7's page width (redesign/v7 .page): wide screens use their width, up to 1720px. */
 	--container-page: 1720px;
 	/* V7's frame (redesign/v7 app.css @media 1000px, 760px): the sidebar stays from 1001px; the page's wide padding from 761px. */
@@ -476,6 +487,30 @@
 		color: hsl(var(--h) 80% 90%);
 		text-shadow: none;
 	}
+}
+
+/* V7's Settings (redesign/v7 .s7, .s7-sec): the rail beside the groups; a group's heading beside its card. */
+@utility grid-cols-settings {
+	grid-template-columns: 248px minmax(0, 1fr);
+}
+@utility grid-cols-sec {
+	grid-template-columns: minmax(200px, 280px) minmax(0, 860px);
+}
+/* V7's People rows (redesign/v7 .ws7-p): avatar, who, two-step, role; and what an owner or admin may do. */
+@utility grid-cols-people {
+	grid-template-columns: 30px minmax(0, 1fr) auto 90px auto;
+}
+@utility grid-cols-people-narrow {
+	grid-template-columns: 30px minmax(0, 1fr) auto;
+}
+@utility pb-tail {
+	padding-bottom: 30vh;
+}
+@utility flex-field {
+	flex: 1 1 240px;
+}
+@utility max-h-rail {
+	max-height: calc(100vh - 110px);
 }
 
 /* v6 .pmap: the parts map's dotted ground (18 px apart, the strong line colour). */
@@ -748,6 +783,10 @@
 }
 @utility shadow-kbd {
 	box-shadow: inset 0 -1px 0 var(--line-strong);
+}
+/* V7's danger group's card (redesign/v7 .s7-sec.is-danger .s7-card): a red-tinted outline. */
+@utility shadow-danger {
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--err) 28%, var(--line));
 }
 @utility shadow-bad-edge {
 	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--err) 30%, var(--line));

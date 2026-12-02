@@ -10,7 +10,6 @@ import { type ServiceCoverage, STATE_LABEL, type Storage, usedOf } from '@/api/b
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Field } from '@/components/form'
-import { Pairs } from '@/components/pairs'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
@@ -24,6 +23,7 @@ import {
 } from '@/components/ui/dialog'
 import { ago } from '@/lib/format'
 import { STATE_DOT } from '@/routes/backups/shared'
+import { LineRow } from '@/routes/settings/engine'
 import { Channels } from '@/routes/settings/NotificationsSettings'
 
 const BASE = '/api/v1/instance/backup'
@@ -164,43 +164,40 @@ export function PlatformBackup() {
 	const st = state.data?.storage
 	return (
 		<>
-			<Section
-				title="Stackstead's own backup"
-				action={
-					<div className="flex flex-wrap gap-2">
-						<Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-							{st ? 'Change storage' : 'Choose a storage'}
-						</Button>
-						<Button size="sm" variant="outline" onClick={() => setKit(true)}>
-							Get the platform recovery kit
-						</Button>
-					</div>
-				}
-			>
-				<p className="mb-3 text-note text-ink-3">
-					Every hour: its database and its data folder, kept 48 hours hourly and 30 days daily.
-				</p>
+			<Section title="Stackstead's own backup">
 				{state.isError ? (
-					<p className="text-ink-2">It could not be read. {state.error.message}</p>
+					<p className="py-3 text-ink-2">It could not be read. {state.error.message}</p>
 				) : !c ? (
-					<p className="text-ink-2">Looking…</p>
+					<p className="py-3 text-ink-2">Looking…</p>
 				) : (
-					<Pairs
-						items={[
-							[
-								'State',
-								<StateWord
-									key="state"
-									tone={STATE_DOT[c.state]}
-									className="whitespace-normal"
-								>{`${STATE_LABEL[c.state]}. ${c.reason}`}</StateWord>,
-							],
-							['Last good backup', c.lastOk ? ago(c.lastOk) : 'none yet'],
-							['Storage', st ? `${st.name}, ${usedOf(st)}` : 'none'],
-							...(st?.expiryNote ? [['Bucket rules', st.expiryNote] as [string, string]] : []),
-						]}
-					/>
+					<>
+						<LineRow
+							label="State"
+							tip="Every hour: its database and its data folder, kept 48 hours hourly and 30 days daily."
+						>
+							<StateWord tone={STATE_DOT[c.state]} className="whitespace-normal">
+								{`${STATE_LABEL[c.state]}. ${c.reason}`}
+							</StateWord>
+						</LineRow>
+						<LineRow label="Last good backup">{c.lastOk ? ago(c.lastOk) : 'none yet'}</LineRow>
+					</>
 				)}
+				<LineRow label="Storage">
+					{st && <span className="min-w-0 break-words">{`${st.name}, ${usedOf(st)}`}</span>}
+					{c && !st && <span>none</span>}
+					<Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+						{st ? 'Change storage' : 'Choose a storage'}
+					</Button>
+				</LineRow>
+				{st?.expiryNote && <LineRow label="Bucket rules">{st.expiryNote}</LineRow>}
+				<LineRow
+					label="Recovery kit"
+					tip="What a new control server needs to take over, if this one is lost."
+				>
+					<Button size="sm" variant="outline" onClick={() => setKit(true)}>
+						Get the platform recovery kit
+					</Button>
+				</LineRow>
 			</Section>
 			<Channels
 				base="/api/v1/instance/notifications/channels"

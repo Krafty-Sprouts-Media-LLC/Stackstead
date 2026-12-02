@@ -14,12 +14,12 @@ import {
 import { PlatformAssistant } from '@/routes/settings/AssistantSettings'
 import { ControlSettings } from '@/routes/settings/ControlSettings'
 import { ControlUpdates } from '@/routes/settings/ControlUpdates'
-import { type Line, SettingLine, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
+import { type Line, SettingLine, type SettingsSection } from '@/routes/settings/engine'
 import { PeopleSettings } from '@/routes/settings/PeopleSettings'
 import { PlatformBackup } from '@/routes/settings/PlatformBackup'
 import { PlatformMcp } from '@/routes/settings/PlatformMcp'
+import { SettingsPane7 } from '@/routes/settings/settings-pane7'
 import { WorkspacesSettings } from '@/routes/settings/WorkspacesSettings'
-import { useCurrentWorkspace } from '@/workspace'
 
 /** The control server's sections, as their addresses name them. */
 export const CONTROL_SECTIONS = [
@@ -83,11 +83,9 @@ const SIGN_IN: Line[] = [
 function SignIn() {
 	return (
 		<>
-			<div className="lines">
-				{SIGN_IN.map((l) => (
-					<SettingLine key={l.k} l={l} />
-				))}
-			</div>
+			{SIGN_IN.filter((l) => !l.soon).map((l) => (
+				<SettingLine key={l.k} l={l} />
+			))}
 			<ControlSettings />
 		</>
 	)
@@ -119,11 +117,9 @@ const OWN_BACKUP: Line[] = [
 function OwnBackup() {
 	return (
 		<>
-			<div className="lines">
-				{OWN_BACKUP.map((l) => (
-					<SettingLine key={l.k} l={l} />
-				))}
-			</div>
+			{OWN_BACKUP.filter((l) => !l.soon).map((l) => (
+				<SettingLine key={l.k} l={l} />
+			))}
 			<PlatformBackup />
 		</>
 	)
@@ -131,7 +127,6 @@ function OwnBackup() {
 
 /** The control server's Settings tab, at one section. */
 export function ControlSettingsPane({ section }: { section: ControlSection }) {
-	const w = useCurrentWorkspace()
 	const sections: SettingsSection[] = [
 		{ id: 'updates', name: 'Updates', icon: RefreshCwIcon, custom: <ControlUpdates />, bare: true },
 		{
@@ -140,14 +135,23 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 			icon: KeyRoundIcon,
 			custom: <SignIn />,
 			bare: true,
+			alias: ['Dashboard address and HTTPS'],
 		},
 		{ id: 'kept', name: 'What is kept', icon: BoxIcon, lines: KEPT },
-		{ id: 'backup', name: 'Its own backup', icon: ShieldCheckIcon, custom: <OwnBackup />, bare: true },
+		{
+			id: 'backup',
+			name: 'Its own backup',
+			icon: ShieldCheckIcon,
+			custom: <OwnBackup />,
+			bare: true,
+			alias: ["Stackstead's own backup"],
+		},
 		{
 			id: 'people',
 			name: 'People on this installation',
 			icon: UsersIcon,
 			custom: <PeopleSettings />,
+			tip: 'Every account on this installation. You see how many workspaces each person is in, never which ones.',
 			bare: true,
 		},
 		{
@@ -155,6 +159,7 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 			name: 'Workspaces',
 			icon: LayoutGridIcon,
 			custom: <WorkspacesSettings />,
+			tip: 'Each has its own servers, apps, members and settings.',
 			bare: true,
 		},
 		{
@@ -162,19 +167,13 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 			name: 'AI for the installation',
 			icon: PlugZapIcon,
 			custom: (
-				<div className="grid gap-10">
+				<>
 					<PlatformMcp />
 					<PlatformAssistant />
-				</div>
+				</>
 			),
 			bare: true,
 		},
 	]
-	return (
-		<SettingsPane
-			sections={sections}
-			current={section}
-			hrefFor={(id) => `/${w.id}/control/settings?sec=${id}`}
-		/>
-	)
+	return <SettingsPane7 sections={sections} current={section} thing="the control server" />
 }

@@ -97,7 +97,7 @@ function UpdateLines({ s }: { s: UpdatesState }) {
 		},
 	]
 	return (
-		<div className="lines">
+		<div className="lines text-sline">
 			{lines.map((l) => (
 				<SettingLine key={l.k} l={l} />
 			))}

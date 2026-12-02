@@ -172,9 +172,11 @@ describe('shell', () => {
 	it("the workspace's Settings list only its own sections", async () => {
 		api('owner', [])
 		renderAt('/w1/settings/people')
-		const nav = await screen.findByRole('navigation', { name: 'Sections' })
-		expect(within(nav).getByRole('link', { name: 'People' })).toHaveAttribute('aria-current', 'page')
-		expect(within(nav).queryByRole('link', { name: /installation|control server/i })).not.toBeInTheDocument()
+		const nav = await screen.findByRole('navigation', { name: 'Groups' })
+		expect(within(nav).getByRole('button', { name: /^People/ })).toHaveAttribute('aria-current', 'true')
+		expect(
+			within(nav).queryByRole('button', { name: /installation|control server/i }),
+		).not.toBeInTheDocument()
 	})
 })
 
