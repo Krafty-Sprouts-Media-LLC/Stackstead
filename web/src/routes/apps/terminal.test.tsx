@@ -1,11 +1,13 @@
-// An app's Terminal tab (Phase 9, task 5): running parts only, the sentence
-// of where it opens (without the files sentence for a database), and what it
-// says when nothing runs.
+// An app's Terminal tab, V7 (redesign/v7 tabTerminal7): the parts in the rail
+// with what opens in each (a stopped one cannot be chosen), the commands to
+// try for that kind of part (typed, not run), the note of where it opens
+// (without the files sentence for a database), Copy 1 / Copy 2 for a part
+// with two copies, and what it says when nothing runs.
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ME, mockApi, renderAt } from '@/test/app'
-import { FakeSocket, useFakeTerminal } from '@/test/terminal'
+import { FakeSocket, screenLog, useFakeTerminal } from '@/test/terminal'
 
 vi.mock('@/components/terminal/xterm', async () => ({
 	makeScreen: (await import('@/test/terminal')).fakeScreen,
@@ -27,8 +29,35 @@ const part = (id: string, name: string, kind: string, status: string, image = 'g
 	groupId: null,
 })
 
-function api(services: ReturnType<typeof part>[], role = 'developer') {
+/** The map's part for a service: its role from its kind and image, its copies. */
+const mapPart = (s: ReturnType<typeof part>, replicas = 1) => ({
+	id: s.id,
+	name: s.name,
+	kind: s.kind,
+	role: s.kind === 'database' ? (/redis/.test(s.image) ? 'cache' : 'database') : 'web',
+	replicas,
+	status: s.status,
+	port: 3000,
+	public: false,
+	domains: [],
+	memBytes: 0,
+	limitBytes: 0,
+	cpuPct: null,
+	reaches: [],
+})
+
+function api(services: ReturnType<typeof part>[], role = 'developer', copies: Record<string, number> = {}) {
 	return mockApi({
+		[`GET ${W}/projects/p1/map?env=e1`]: {
+			body: {
+				environment: { id: 'e1', name: 'production', serverId: 'sv1', serverName: 'apps-01' },
+				environments: [{ id: 'e1', name: 'production' }],
+				parts: services.map((s) => mapPart(s, copies[s.name])),
+			},
+		},
+		[`GET ${W}/services/db/inside/tables`]: {
+			body: { tables: [{ name: 'tasks', sizeBytes: 8192, rows: 12, estimated: false }] },
+		},
 		'GET /api/v1/setup/status': { body: { needed: false } },
 		'GET /api/v1/me': { body: { user: ME.user, workspaces: [{ id: 'w1', name: 'Harbour & Pine', role }] } },
 		[`GET ${W}/projects`]: {
@@ -52,45 +81,64 @@ function api(services: ReturnType<typeof part>[], role = 'developer') {
 }
 
 describe("an app's Terminal tab", () => {
-	it('offers running parts only, and opens in the first', async () => {
+	it('lists the parts with what opens in each, a stopped one not chosen, and opens in the first', async () => {
 		api([
 			part('w1p', 'web', 'app', 'running'),
-			part('w2p', 'worker', 'app', 'paused'),
+			part('w2p', 'worker', 'app', 'stopped'),
 			part('db', 'orders-db', 'database', 'running', 'postgres'),
 		])
 		renderAt('/w1/apps/telema/terminal')
-		const sw = await screen.findByRole('radiogroup', { name: 'Part' })
+		const rail = await screen.findByRole('complementary', { name: 'Where' })
+		await within(rail).findByText('Open a terminal in')
+		const rows = within(rail)
+			.getAllByRole('button')
+			.filter((b) => b.hasAttribute('aria-pressed'))
+		expect(rows.map((r) => r.textContent)).toEqual(['webshell', 'workershell', 'orders-dbpsql'])
+		expect(rows[0]).toHaveAttribute('aria-pressed', 'true')
+		expect(rows[1]).toBeDisabled()
 		expect(
-			within(sw)
-				.getAllByRole('radio')
-				.map((r) => r.textContent),
-		).toEqual(['web', 'orders-db'])
-		expect(
-			screen.getByText(
-				'Opens inside the running part, on apps-01. Everything typed is in Activity. Files changed here go at the next deploy.',
+			within(rail).getByText(
+				'It opens inside the running part on apps-01. Everything typed is in Activity. A command that deletes data is stopped and asks first. Files changed here are gone at the next deploy.',
 			),
 		).toBeInTheDocument()
+		expect(within(rail).getByText('Its variables, secrets hidden')).toBeInTheDocument()
 		expect(FakeSocket.last().url).toContain('terminals?app=p1&env=e1&part=web')
 	})
 
-	it('a database part leaves out the sentence about files', async () => {
+	it('a database part offers its own commands and leaves out the sentence about files', async () => {
 		api([part('w1p', 'web', 'app', 'running'), part('db', 'orders-db', 'database', 'running', 'postgres')])
 		renderAt('/w1/apps/telema/terminal?part=orders-db')
 		expect(
-			await screen.findByText('Opens inside the running part, on apps-01. Everything typed is in Activity.'),
+			await screen.findByText(
+				'It opens inside the running part on apps-01. Everything typed is in Activity. A command that deletes data is stopped and asks first.',
+			),
 		).toBeInTheDocument()
+		expect(screen.getByText('Its tables')).toBeInTheDocument()
+		expect(await screen.findByText('Rows in tasks')).toBeInTheDocument()
 		expect(FakeSocket.last().url).toContain('part=orders-db')
 	})
 
-	it('switching part opens a terminal in it', async () => {
+	it('choosing a part opens a terminal in it; a command to try is typed, not run', async () => {
 		api([part('w1p', 'web', 'app', 'running'), part('w2p', 'worker', 'app', 'running')])
 		renderAt('/w1/apps/telema/terminal')
-		await userEvent.click(await screen.findByRole('radio', { name: 'worker' }))
+		await userEvent.click(await screen.findByRole('button', { name: /^worker/ }))
 		expect(FakeSocket.last().url).toContain('part=worker')
+		FakeSocket.last().emit({ type: 'opened', as: 'root', closesAfter: 900 })
+		await userEvent.click(await screen.findByRole('button', { name: /^free -m/ }))
+		expect(screenLog.pasted).toEqual(['free -m'])
+	})
+
+	it('a part with two copies offers Copy 1 and Copy 2, and opens in the one chosen', async () => {
+		api([part('w1p', 'web', 'app', 'running')], 'developer', { web: 2 })
+		renderAt('/w1/apps/telema/terminal')
+		const copies = await screen.findByRole('radiogroup', { name: 'Copy' })
+		expect(FakeSocket.last().url).toContain('part=web&copy=1')
+		await userEvent.click(within(copies).getByRole('radio', { name: 'Copy 2' }))
+		expect(FakeSocket.last().url).toContain('part=web&copy=2')
 	})
 
 	it('with nothing running, says so and opens nothing', async () => {
-		api([part('w1p', 'web', 'app', 'paused')])
+		api([part('w1p', 'web', 'app', 'stopped')])
 		renderAt('/w1/apps/telema/terminal')
 		expect(
 			await screen.findByText('Nothing is running, so there is nothing to open a shell in.'),

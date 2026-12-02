@@ -10,7 +10,7 @@
 // clickable links; find with Ctrl+Shift+F; the terminal fits its box.
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
+import { inColour } from './colour'
 import type { Opened } from './useTerminal'
 import { useTerminal } from './useTerminal'
 import type { Screen } from './xterm'
@@ -68,11 +68,13 @@ export function TerminalBox({
 	const introRef = useRef(intro)
 	introRef.current = intro
 	const t = useTerminal(ws, query, write, (o) =>
-		write(`\x1b[38;2;139;147;161m${introRef.current(o)}\x1b[0m\r\n`),
+		write(`${inColour('--term-quiet', introRef.current(o))}\r\n`),
 	)
 	const [ask, setAsk] = useState<{ text: string; words: string } | null>(null)
 	const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
 	const [finding, setFinding] = useState(false)
+	// Whether the screen is drawn: a session can end before it is.
+	const [shown, setShown] = useState(false)
 	const [needle, setNeedle] = useState('')
 	const findInput = useRef<HTMLInputElement>(null)
 	useEffect(() => {
@@ -103,6 +105,7 @@ export function TerminalBox({
 			if (gone) return
 			const s = makeScreen(el)
 			screen.current = s
+			setShown(true)
 			s.onData(input)
 			s.onKey((e) => {
 				if (e.type !== 'keydown') return true
@@ -144,6 +147,7 @@ export function TerminalBox({
 		return () => {
 			screen.current?.dispose()
 			screen.current = null
+			setShown(false)
 			pending.current = []
 		}
 	}, [t.state.phase])
@@ -166,67 +170,72 @@ export function TerminalBox({
 		return () => el.removeEventListener('paste', onPaste, true)
 	}, [paste, t.state.phase])
 
-	if (t.state.phase === 'closed' && !t.state.wasOpen) {
-		return (
-			<div className="rounded-xl bg-fill-2 px-4 py-6 text-ui" role="status">
-				<p>{t.state.words}</p>
-				{REOPEN.has(t.state.reason) && (
-					<Button size="sm" variant="outline" className="mt-3" onClick={t.reopen}>
-						Open a new one
-					</Button>
-				)}
-			</div>
-		)
-	}
+	// Ended: its sentence is the box's last, quiet line (redesign/v7 tabTerminal7: "The session
+	// ended. Open a new one."), under what was on screen, which stays to be copied.
+	const closedWords = t.state.phase === 'closed' ? t.state.words : null
+	const said = useRef<string | null>(null)
+	useEffect(() => {
+		if (!closedWords) {
+			said.current = null
+			return
+		}
+		if (said.current === closedWords || !shown || !screen.current) return
+		said.current = closedWords
+		screen.current.write(`\r\n${inColour('--term-quiet', closedWords)}\r\n`)
+	}, [closedWords, shown])
 
 	const minutes = Math.round((opened?.closesAfter ?? 900) / 60)
 	const reopen = t.state.phase === 'closed' && REOPEN.has(t.state.reason)
-	const bar = 'h-6.5 rounded-md px-2.5 text-note text-term-btn hover:bg-term-hover disabled:opacity-50'
+	// Never drawn (refused, after a reload, or ended at once): the sentence alone in the box.
+	const never = t.state.phase === 'closed' && !shown
+	const bar = 'h-6.5 rounded-7 px-2.5 text-note text-term-btn hover:bg-term-hover disabled:opacity-50'
+	const box =
+		'min-h-0 flex-1 overflow-auto px-4.5 py-3.5 font-mono text-more leading-term text-term-ink cursor-text'
 	return (
 		<section
 			aria-label={label}
-			className="relative flex h-term min-h-term min-w-0 flex-col overflow-hidden rounded-panel bg-term shadow-term"
+			data-v7="t7-panel"
+			className="flex h-term min-h-term min-w-0 flex-col overflow-hidden rounded-panel bg-term shadow-term"
+			onKeyDown={(e) => {
+				// As drawn, Enter after the end opens a new session.
+				if (reopen && e.key === 'Enter') t.reopen()
+			}}
 		>
-			<div className="flex flex-wrap items-center gap-3 border-b border-term-line px-3.5 py-2.25 text-note leading-bar text-term-bar">
+			<div
+				data-v7="t7-top"
+				className="flex flex-wrap items-center gap-3 border-b border-term-line px-3.5 py-2.25 text-note leading-bar text-term-bar"
+			>
 				{who}
 				{t.state.phase === 'closed' ? (
-					<span>
+					<span data-v7="t7-st">
 						<span className="text-term-off" aria-hidden="true">
 							○
 						</span>{' '}
 						Session ended
 					</span>
 				) : open ? (
-					<span>
+					<span data-v7="t7-st">
 						<span className="text-term-ok" aria-hidden="true">
 							●
 						</span>{' '}
 						Connected · closes after {minutes} minutes without input
 					</span>
 				) : (
-					<span role="status">Connecting…</span>
+					<span data-v7="t7-st" role="status">
+						Connecting…
+					</span>
 				)}
 				<span className="flex-1" />
-				<button type="button" className={bar} onClick={() => screen.current?.clear()}>
+				<button type="button" data-v7="t7-b" className={bar} onClick={() => screen.current?.clear()}>
 					Clear
 				</button>
-				{t.state.phase === 'closed' ? (
-					reopen && (
-						<button type="button" className={bar} onClick={t.reopen}>
-							Open a new one
-						</button>
-					)
-				) : (
-					<button type="button" className={bar} onClick={t.end} disabled={!open}>
+				{/* Ended, the bar keeps Clear alone, as drawn: Enter in the box opens a new session. */}
+				{t.state.phase !== 'closed' && (
+					<button type="button" data-v7="t7-b-end" className={bar} onClick={t.end} disabled={!open}>
 						End
 					</button>
 				)}
 			</div>
-			{t.state.phase === 'closed' && (
-				<p role="status" className="border-b border-term-line px-3.5 py-1.5 text-note text-term-bar">
-					{t.state.words}
-				</p>
-			)}
 			{finding && (
 				<form
 					className="flex items-center gap-2 border-b border-term-ink/10 px-4 py-1.5 text-note"
@@ -270,120 +279,135 @@ export function TerminalBox({
 					</button>
 				</form>
 			)}
-			<div
-				ref={host}
-				role="application"
-				aria-label="Terminal"
-				className={cn(
-					'min-h-0 flex-1 px-4.5 py-3.5 text-term-ink',
-					t.state.phase === 'closed' && 'opacity-60',
+			{/* The box, and what opens over it (the menu, a stopped line, a question before pasting). */}
+			<div className="relative flex min-h-0 flex-1 flex-col">
+				{never ? (
+					// Focusable, so Enter here opens a new session, as it does in an ended terminal.
+					<div data-v7="t7-box" className={box} tabIndex={reopen ? 0 : undefined}>
+						<p role="status" data-v7="t7-t" className="whitespace-pre-wrap text-term-quiet">
+							{closedWords}
+						</p>
+					</div>
+				) : (
+					<div
+						ref={host}
+						role="application"
+						aria-label="Terminal"
+						data-v7="t7-box"
+						className={box}
+						onContextMenu={(e) => {
+							e.preventDefault()
+							const r = e.currentTarget.getBoundingClientRect()
+							setMenu({ x: e.clientX - r.left, y: e.clientY - r.top })
+						}}
+						onClick={() => setMenu(null)}
+						onKeyDown={() => setMenu(null)}
+					/>
 				)}
-				onContextMenu={(e) => {
-					e.preventDefault()
-					const r = e.currentTarget.getBoundingClientRect()
-					setMenu({ x: e.clientX - r.left, y: e.clientY - r.top })
-				}}
-				onClick={() => setMenu(null)}
-				onKeyDown={() => setMenu(null)}
-			/>
-			{menu && (
-				<div
-					role="menu"
-					aria-label="Terminal"
-					className="absolute z-10 grid min-w-36 rounded-lg bg-bg p-1 text-ui text-ink shadow-lg ring-1 ring-line"
-					style={{ left: menu.x, top: menu.y + 40 }}
-				>
-					{(
-						[
-							['Copy', copy],
-							[
-								'Paste',
-								() =>
-									void navigator.clipboard
-										?.readText()
-										.then(paste)
-										.catch(() => undefined),
-							],
-							['Select all', () => screen.current?.selectAll()],
-						] as [string, () => void][]
-					).map(([name, act]) => (
-						<button
-							key={name}
-							type="button"
-							role="menuitem"
-							className="rounded-md px-2.5 py-1 text-left hover:bg-fill-2"
-							onClick={() => {
-								setMenu(null)
-								act()
-								screen.current?.focus()
-							}}
-						>
-							{name}
-						</button>
-					))}
-				</div>
-			)}
-			{t.stopped && (
-				<div
-					role="alertdialog"
-					aria-label="Stopped before it ran"
-					className="absolute inset-x-3 bottom-3 rounded-lg border border-err/60 bg-term px-3 py-2.5 font-sans text-ui shadow-lg"
-				>
-					<p>
-						<b className="block font-semibold text-err">Stopped before it ran</b>
-						{t.stopped.words}
+				{t.state.phase === 'closed' && !never && (
+					<p role="status" data-v7="t7-sr" className="sr-only">
+						{closedWords}
 					</p>
-					{!t.stopped.canRun && t.stopped.why && <p className="mt-1 opacity-80">{t.stopped.why}</p>}
-					<div className="mt-2 flex gap-2">
-						{t.stopped.canRun && (
-							<button type="button" className="h-7 rounded-md bg-term-ink/10 px-2.5" onClick={t.runAnyway}>
-								Run it anyway
+				)}
+				{menu && (
+					<div
+						role="menu"
+						aria-label="Terminal"
+						className="absolute z-10 grid min-w-36 rounded-lg bg-bg p-1 text-ui text-ink shadow-lg ring-1 ring-line"
+						style={{ left: menu.x, top: menu.y }}
+					>
+						{(
+							[
+								['Copy', copy],
+								[
+									'Paste',
+									() =>
+										void navigator.clipboard
+											?.readText()
+											.then(paste)
+											.catch(() => undefined),
+								],
+								['Select all', () => screen.current?.selectAll()],
+							] as [string, () => void][]
+						).map(([name, act]) => (
+							<button
+								key={name}
+								type="button"
+								role="menuitem"
+								className="rounded-md px-2.5 py-1 text-left hover:bg-fill-2"
+								onClick={() => {
+									setMenu(null)
+									act()
+									screen.current?.focus()
+								}}
+							>
+								{name}
 							</button>
-						)}
-						<button
-							type="button"
-							className="h-7 rounded-md bg-term-ink/10 px-2.5"
-							onClick={() => {
-								t.leave()
-								screen.current?.focus()
-							}}
-						>
-							Leave it
-						</button>
+						))}
 					</div>
-				</div>
-			)}
-			{ask && (
-				<div
-					role="alertdialog"
-					aria-label="Paste into the terminal"
-					className="absolute inset-x-3 bottom-3 rounded-lg bg-bg px-3 py-2.5 text-ui text-ink shadow-lg ring-1 ring-line"
-				>
-					<p>{ask.words}</p>
-					<div className="mt-2 flex gap-2">
-						<Button
-							size="sm"
-							onClick={() => {
-								screen.current?.paste(ask.text)
-								setAsk(null)
-								screen.current?.focus()
-							}}
-						>
-							Paste
-						</Button>
-						<Button
-							size="sm"
-							variant="outline"
-							onClick={() => {
-								setAsk(null)
-								screen.current?.focus()
-							}}
-						>
-							Cancel
-						</Button>
+				)}
+				{t.stopped && (
+					<div
+						role="alertdialog"
+						aria-label="Stopped before it ran"
+						className="absolute inset-x-3 bottom-3 rounded-lg border border-err/60 bg-term px-3 py-2.5 font-sans text-ui shadow-lg"
+					>
+						<p>
+							<b className="block font-semibold text-err">Stopped before it ran</b>
+							{t.stopped.words}
+						</p>
+						{!t.stopped.canRun && t.stopped.why && <p className="mt-1 opacity-80">{t.stopped.why}</p>}
+						<div className="mt-2 flex gap-2">
+							{t.stopped.canRun && (
+								<button type="button" className="h-7 rounded-md bg-term-ink/10 px-2.5" onClick={t.runAnyway}>
+									Run it anyway
+								</button>
+							)}
+							<button
+								type="button"
+								className="h-7 rounded-md bg-term-ink/10 px-2.5"
+								onClick={() => {
+									t.leave()
+									screen.current?.focus()
+								}}
+							>
+								Leave it
+							</button>
+						</div>
 					</div>
-				</div>
-			)}
+				)}
+				{ask && (
+					<div
+						role="alertdialog"
+						aria-label="Paste into the terminal"
+						className="absolute inset-x-3 bottom-3 rounded-lg bg-bg px-3 py-2.5 text-ui text-ink shadow-lg ring-1 ring-line"
+					>
+						<p>{ask.words}</p>
+						<div className="mt-2 flex gap-2">
+							<Button
+								size="sm"
+								onClick={() => {
+									screen.current?.paste(ask.text)
+									setAsk(null)
+									screen.current?.focus()
+								}}
+							>
+								Paste
+							</Button>
+							<Button
+								size="sm"
+								variant="outline"
+								onClick={() => {
+									setAsk(null)
+									screen.current?.focus()
+								}}
+							>
+								Cancel
+							</Button>
+						</div>
+					</div>
+				)}
+			</div>
 		</section>
 	)
 }

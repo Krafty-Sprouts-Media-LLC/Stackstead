@@ -1,16 +1,78 @@
-// An app's Terminal tab (Phase 9, redesign/compare-phase9-terminal-v1.html,
-// right side): the part switch (running parts only, kept in the address as
-// ?part=), the sentence of where it opens and what is kept, and the terminal
-// in the part's first running copy. A database part opens its client (psql
-// or redis-cli); its data is on a volume, so the sentence about files lost at
-// the next deploy is left out.
+// An app's Terminal tab, V7 (redesign/v7 views/tools7.js tabTerminal7): the
+// rail lists the app's parts on its server with their state and what opens in
+// each (a shell, psql or redis-cli; a stopped part cannot be chosen), commands
+// that help for that kind of part (one click types one at the prompt, it does
+// not run), and what is kept; the terminal fills the height beside it, with
+// Copy 1, Copy 2 for a part that runs several copies. The part chosen is kept
+// in the address as ?part=. Parts off the server (R2) are not listed: there is
+// nothing to open a shell in.
+import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import type { Environment, Project } from '@/api/apps'
+import { useRef, useState } from 'react'
+import { appMapQuery, type MapPart } from '@/api/app-map'
+import { type Environment, type Project, serviceQuery } from '@/api/apps'
+import { insideTablesQuery } from '@/api/inside'
+import { Dot } from '@/components/dot'
 import { Empty } from '@/components/empty'
+import { Glyph, type GlyphName } from '@/components/glyph'
+import { RailGroup, RailItem } from '@/components/rail'
 import { Seg } from '@/components/seg'
+import { TerminalLayout, type Try } from '@/components/terminal/layout'
 import { TerminalBox } from '@/components/terminal/Terminal'
 import type { Opened } from '@/components/terminal/useTerminal'
+import { partState } from '@/routes/apps/parts-map'
 import { useCurrentWorkspace } from '@/workspace'
+
+/** What opens in a part: its database's client, or a shell. */
+export function opens(p: Pick<MapPart, 'role'>) {
+	return p.role === 'database' ? 'psql' : p.role === 'cache' ? 'redis-cli' : 'shell'
+}
+
+/** The drawing's icon for what a part does (redesign/v7 partIcon). */
+export function partGlyph(p: Pick<MapPart, 'role' | 'outside'>): GlyphName {
+	const by: Record<MapPart['role'], GlyphName> = {
+		web: 'globe',
+		worker: 'cog',
+		database: 'database',
+		cache: 'zap',
+		search: 'search',
+		files: p.outside ? 'cloud' : 'files',
+		job: 'clock',
+		proxy: 'proxy',
+	}
+	return by[p.role] ?? 'box'
+}
+
+/** A part a shell can open in: it has run, and it is not stopped. */
+const canOpen = (p: MapPart) => p.status !== 'stopped' && p.status !== 'new'
+
+/**
+ * The commands to try for a part (redesign/v7 T7_TRY): a database's tables,
+ * databases and the rows of one of its tables; a cache's memory, keys and
+ * whether it answers; otherwise what runs, memory, disk, variables, and the
+ * part's own health check when it answers one over HTTP.
+ */
+export function triesFor(p: MapPart, table: string | undefined, health: string | undefined): Try[] {
+	if (p.role === 'database')
+		return [
+			{ command: '\\dt', what: 'Its tables' },
+			{ command: '\\l', what: 'Its databases' },
+			...(table ? [{ command: `select count(*) from ${table};`, what: `Rows in ${table}` }] : []),
+		]
+	if (p.role === 'cache')
+		return [
+			{ command: 'info memory', what: 'Memory it uses' },
+			{ command: 'keys *', what: 'Its keys' },
+			{ command: 'ping', what: 'Is it answering' },
+		]
+	return [
+		{ command: 'ps', what: 'What is running' },
+		{ command: 'free -m', what: 'Memory, against its limit' },
+		{ command: 'df -h', what: 'Disk on the server' },
+		{ command: 'env', what: 'Its variables, secrets hidden' },
+		...(p.role === 'web' && health ? [{ command: `curl ${health}`, what: 'Its health check' }] : []),
+	]
+}
 
 /** The tab for env of app p; part is the name in the address. */
 export function TerminalTab({
@@ -27,45 +89,109 @@ export function TerminalTab({
 }) {
 	const w = useCurrentWorkspace()
 	const navigate = useNavigate()
-	const running = (env?.services ?? []).filter((s) => s.status === 'running')
-	if (!env || running.length === 0)
+	const map = useQuery(appMapQuery(w.id, p.id, env?.id))
+	const parts = (map.data?.parts ?? []).filter((x) => !x.outside)
+	const open = parts.filter(canOpen)
+	const chosen = open.find((x) => x.name === part || x.id === part) ?? open[0]
+	const [copies, setCopies] = useState<Record<string, number>>({})
+	const type = useRef<((text: string) => void) | null>(null)
+	const svc = useQuery({ ...serviceQuery(w.id, chosen?.id ?? ''), enabled: chosen?.role === 'web' })
+	const tables = useQuery({
+		...insideTablesQuery(w.id, chosen?.id ?? ''),
+		enabled: chosen?.role === 'database',
+		retry: false,
+	})
+
+	if (!env || map.isError)
 		return (
 			<Empty title="Nothing is running" text="Nothing is running, so there is nothing to open a shell in." />
 		)
-	const chosen = running.find((s) => s.name === part || s.id === part) ?? running[0]
-	const database = chosen.kind === 'database'
+	if (map.isPending)
+		return (
+			<p role="status" className="mt-5.5 text-ink-2">
+				Looking at its parts…
+			</p>
+		)
+	if (!chosen)
+		return (
+			<Empty title="Nothing is running" text="Nothing is running, so there is nothing to open a shell in." />
+		)
+
 	const go = (name: string) => {
 		const u = new URL(href, 'http://x')
 		u.searchParams.set('part', name)
 		navigate({ href: `${u.pathname}${u.search}` })
 	}
-	const query = new URLSearchParams({ app: p.id, env: env.id, part: chosen.name }).toString()
+	const set = svc.data?.liveSettings ?? svc.data?.settings
+	const health =
+		set?.health.kind === 'http'
+			? `localhost:${set.health.port || set.port || 80}${set.health.path ?? '/'}`
+			: undefined
+	const tries = triesFor(chosen, tables.data?.tables[0]?.name, health)
+	const shell = opens(chosen) === 'shell'
+	const of = Math.max(1, chosen.replicas)
+	const copy = Math.min(copies[chosen.id] ?? 1, of)
+	const query = new URLSearchParams({
+		app: p.id,
+		env: env.id,
+		part: chosen.name,
+		...(of > 1 ? { copy: String(copy) } : {}),
+	}).toString()
+	// The first, quiet line, in the drawing's words; the part's own client then says its version.
+	const version = /^\d+(\.\d+)*/.exec(env.services.find((s) => s.id === chosen.id)?.tag ?? '')?.[0]
 	const intro = (o: Opened) => {
-		const copy = o.of && o.of > 1 ? ` (copy ${o.copy ?? 1} of ${o.of})` : ''
-		if (database)
-			return `${/redis/i.test(chosen.image) ? 'redis-cli' : 'psql'} inside ${chosen.name}${copy}, as ${o.as ?? 'its user'}.`
-		return `A shell inside ${chosen.name}${copy}, as ${o.as ?? 'root'}.`
+		if (chosen.role === 'database')
+			return `psql${version ? ` (${version})` : ''}. Connected to ${chosen.name} as ${o.as ?? 'its user'}. Type help.`
+		if (chosen.role === 'cache') return `redis-cli${version ? ` ${version}` : ''}. Type help.`
+		const n = o.of ?? of
+		return `A shell inside ${chosen.name}${n > 1 ? `, copy ${o.copy ?? copy} of ${n}` : ''}. Type help.`
 	}
 	return (
-		<div className="grid grid-cols-1 gap-3">
-			<div className="flex flex-wrap items-center justify-between gap-3">
-				{running.length > 1 ? (
-					<Seg
-						label="Part"
-						small
-						value={chosen.name}
-						options={running.map((s) => [s.name, s.name] as [string, string])}
-						onChange={go}
-					/>
-				) : (
-					<span className="text-ui font-medium">{chosen.name}</span>
-				)}
-				<span className="text-note text-ink-3">
-					Opens inside the running part, on {env.serverName}. Everything typed is in Activity.
-					{!database && ' Files changed here go at the next deploy.'}
-				</span>
-			</div>
-			<TerminalBox key={query} ws={w.id} query={query} intro={intro} label={`Terminal in ${chosen.name}`} />
-		</div>
+		<TerminalLayout
+			label="Where"
+			where={
+				<RailGroup cap="Open a terminal in">
+					{parts.map((x) => (
+						<RailItem
+							key={x.id}
+							on={x.id === chosen.id}
+							disabled={!canOpen(x)}
+							mark={<Dot tone={partState(x).tone} />}
+							name={x.name}
+							end={opens(x)}
+							onClick={() => go(x.name)}
+						/>
+					))}
+				</RailGroup>
+			}
+			tries={tries}
+			onTry={(c) => type.current?.(c)}
+			note={`It opens inside the running part on ${env.serverName}. Everything typed is in Activity. A command that deletes data is stopped and asks first.${shell ? ' Files changed here are gone at the next deploy.' : ''}`}
+		>
+			<TerminalBox
+				key={query}
+				ws={w.id}
+				query={query}
+				intro={intro}
+				label={`Terminal in ${chosen.name}`}
+				typeRef={type}
+				who={
+					<span data-v7="t7-who" className="inline-flex items-center gap-2 text-term-who">
+						<Glyph name={partGlyph(chosen)} size="sm" />
+						<b className="font-semibold">{chosen.name}</b>
+						{of > 1 && (
+							<Seg
+								label="Copy"
+								small
+								dark
+								value={String(copy)}
+								options={Array.from({ length: of }, (_, i) => [String(i + 1), `Copy ${i + 1}`])}
+								onChange={(v) => setCopies((c) => ({ ...c, [chosen.id]: Number(v) }))}
+							/>
+						)}
+					</span>
+				}
+			/>
+		</TerminalLayout>
 	)
 }

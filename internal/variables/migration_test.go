@@ -131,3 +131,86 @@ func TestMigration_AddAnAppValuesAreForItsParts(t *testing.T) {
 		t.Errorf("GONE live limitedTo = %v, want a staged delete left as it was", got)
 	}
 }
+
+// #1242: a part already in the app's deploy group is one of the app's parts,
+// so the values Add an app limited to the parts it made reach it too.
+func TestMigration_AppValuesReachPartsInItsGroup(t *testing.T) {
+	ctx := context.Background()
+	pool, err := db.Open(ctx, dbtest.URL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err := db.MigrateTo(ctx, pool, 89); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	made := time.Now().Add(-48 * time.Hour).Truncate(time.Microsecond)
+	id := func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
+	server, app, env, group := id(), id(), id(), id()
+	exec(`insert into servers (id, workspace_id, name) values ($1, $2, 'main-01')`, server, ws.ID)
+	exec(`insert into projects (id, workspace_id, name, created_at) values ($1, $2, 'Shop', $3)`, app, ws.ID, made)
+	exec(`insert into environments (id, workspace_id, project_id, name, server_id, created_at) values ($1, $2, $3, 'production', $4, $5)`, env, ws.ID, app, server, made)
+	exec(`insert into activity (workspace_id, actor_kind, actor_label, action, target_kind, target_id, summary) values ($1, 'person', 'K', 'app.create', 'project', $2, 'Added the app Shop from me/shop on main-01: web, worker')`, ws.ID, app.String())
+	exec(`insert into deploy_groups (id, workspace_id, environment_id, name, created_at) values ($1, $2, $3, 'Shop', $4)`, group, ws.ID, env, made)
+	web, worker, joined, cron := id(), id(), id(), id()
+	part := func(svc uuid.UUID, name string, g *uuid.UUID, at time.Time) {
+		exec(`insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings, group_id, created_at) values ($1, $2, $3, 'app', $4, 'x', '1', '{}', $5, $6)`, svc, ws.ID, env, name, g, at)
+	}
+	part(web, "web", &group, made)
+	part(worker, "worker", &group, made)
+	part(joined, "mailer", &group, made.Add(time.Hour)) // Add a part, then joined the group
+	part(cron, "cron", nil, made.Add(time.Hour))        // New service, in no group
+	made2 := []string{web.String(), worker.String()}
+	slices.Sort(made2)
+	limit := `{"version":1,"limitedTo":["` + made2[0] + `","` + made2[1] + `"]}`
+	hand := `{"version":1,"limitedTo":["` + web.String() + `"]}`
+	auth, byHand, staged := id(), id(), id()
+	exec(`insert into variables (id, workspace_id, environment_id, name, next, live) values ($1, $2, $3, 'BETTER_AUTH_URL', $4, $4)`, auth, ws.ID, env, limit)
+	exec(`insert into variables (id, workspace_id, environment_id, name, next, live) values ($1, $2, $3, 'SITE_URL', $4, null)`, byHand, ws.ID, env, hand)
+	exec(`insert into variables (id, workspace_id, environment_id, name, next, live) values ($1, $2, $3, 'GONE', null, $4)`, staged, ws.ID, env, limit)
+
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	limitOf := func(vid uuid.UUID, col string) []string {
+		t.Helper()
+		var raw []byte
+		if err := pool.QueryRow(ctx, `select `+col+` from variables where id = $1`, vid).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		if raw == nil {
+			return nil
+		}
+		var m struct {
+			LimitedTo []string `json:"limitedTo"`
+		}
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(m.LimitedTo)
+		return m.LimitedTo
+	}
+	want := []string{web.String(), worker.String(), joined.String()}
+	slices.Sort(want)
+	for _, col := range []string{"next", "live"} {
+		if got := limitOf(auth, col); !slices.Equal(got, want) {
+			t.Errorf("BETTER_AUTH_URL %s limitedTo = %v, want the group's parts %v (not the cron)", col, got, want)
+		}
+	}
+	if got := limitOf(byHand, "next"); !slices.Equal(got, []string{web.String()}) {
+		t.Errorf("SITE_URL limitedTo = %v, want a value limited by hand left as it was", got)
+	}
+	if got := limitOf(staged, "live"); !slices.Equal(got, made2) {
+		t.Errorf("GONE live limitedTo = %v, want a staged delete left as it was", got)
+	}
+}

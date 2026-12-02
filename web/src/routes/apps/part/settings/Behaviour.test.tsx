@@ -150,3 +150,46 @@ describe('Deploy group panel', () => {
 		)
 	})
 })
+
+// #1242: a part that joins a group reads the shared values limited to the
+// group's parts (an app's values from Add an app); the toast names them.
+describe('Joining a deploy group', () => {
+	it('names the shared values the part now reads', async () => {
+		const others = [
+			...members(false),
+			{
+				id: 's3',
+				name: 'web',
+				kind: 'app',
+				status: 'running',
+				image: 'ghcr.io/acme/web',
+				tag: '1',
+				groupId: 'g2',
+			},
+		]
+		api(false, {
+			[`GET ${W}/projects`]: {
+				body: {
+					projects: [
+						{
+							...projects(false)[0],
+							environments: [{ ...projects(false)[0].environments[0], services: others }],
+						},
+					],
+				},
+			},
+			[`PUT ${W}/services/s1/group`]: { body: { ok: true, reads: ['APP_KEY', 'BETTER_AUTH_URL'] } },
+		})
+		const spy = vi.spyOn(toast, 'success')
+		renderAt('/w1/apps/p1/settings?sec=deploys')
+		await userEvent.click((await screen.findAllByRole('button', { name: 'Not in a group' }))[0])
+		const panel = await screen.findByRole('dialog')
+		await userEvent.click(within(panel).getByRole('button', { name: 'Join' }))
+		await waitFor(() =>
+			expect(spy).toHaveBeenCalledWith(
+				'sise now deploys with its group. It now reads APP_KEY, BETTER_AUTH_URL too.',
+				undefined,
+			),
+		)
+	})
+})

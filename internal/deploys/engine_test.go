@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -793,5 +794,65 @@ func TestDeploy_TypedSettingFollowsItsVariable(t *testing.T) {
 	f.must(t, dev, "service.update_settings", map[string]any{"serviceId": video, "settings": map[string]any{"memoryBytes": 2 << 30}})
 	if d := deploy(); d.Status != deploys.StatusSucceeded || memory() != 2<<30 {
 		t.Fatalf("after a limit set by hand: %s %s, memory %d, want 2 GiB", d.Status, d.Reason, memory())
+	}
+}
+
+// #1242: a shared value whose required reference is limited to other parts
+// only warns on a part it is limited away from (it may not read it), and a
+// shared ${PUBLIC_URL:?...} on a part with no address only warns too.
+// A shared value that also asks for a value missing outright still holds,
+// even when it refers to the address or to a value limited away (#1242).
+func TestChecks_SharedValueMissingMoreStillHolds(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	cron := f.must(t, dev, "service.create", map[string]any{"environmentId": f.env, "name": "cron", "image": "busybox", "tag": "1"})["id"].(uuid.UUID)
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "BETTER_AUTH_URL", "value": "https://shop.example", "limitedTo": []uuid.UUID{f.web}})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "SIGNED", "value": "${PUBLIC_URL:?}/${SIGNING_KEY:?}", "expand": true})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "CALLBACK", "value": "${BETTER_AUTH_URL:?}/${SIGNING_KEY:?}", "expand": true})
+	req := deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &cron, Tag: "1", Trigger: deploys.TriggerDashboard, IncludeStaged: true}
+	ps, err := e.Check(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := ""
+	for _, p := range ps {
+		if !p.Warning {
+			held += p.What + "\n"
+		}
+	}
+	for _, want := range []string{"SIGNED", "CALLBACK"} {
+		if !strings.Contains(held, want) {
+			t.Errorf("%s is not held; held: %q, all: %+v", want, held, ps)
+		}
+	}
+}
+
+func TestChecks_SharedRequiredReferenceOnlyWarns(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	cron := f.must(t, dev, "service.create", map[string]any{"environmentId": f.env, "name": "cron", "image": "busybox", "tag": "1"})["id"].(uuid.UUID)
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "BETTER_AUTH_URL", "value": "https://shop.example", "limitedTo": []uuid.UUID{f.web}})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "CALLBACK", "value": "${BETTER_AUTH_URL:?}/cb", "expand": true})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "SITE", "value": "${PUBLIC_URL:?needs the address}", "expand": true})
+	// A bare ${OPTIONAL_PATH} never holds on its own, so it changes nothing.
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "PATHED", "value": "${BETTER_AUTH_URL:?}/${OPTIONAL_PATH}", "expand": true})
+	req := deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &cron, Tag: "1", Trigger: deploys.TriggerDashboard, IncludeStaged: true}
+	ps, err := e.Check(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range ps {
+		if !p.Warning {
+			t.Errorf("held: %+v", p)
+		}
+	}
+	all := fmt.Sprintf("%+v", ps)
+	for _, want := range []string{"CALLBACK", "SITE", "PATHED"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no word about %s in %s", want, all)
+		}
+	}
+	if d := f.deploy(t, e, req); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deployment = %s at %s: %q", d.Status, d.FailedStep, d.Reason)
 	}
 }
