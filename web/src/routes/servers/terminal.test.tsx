@@ -61,6 +61,16 @@ describe("a server's Terminal tab", () => {
 		expect(screen.getByText(/^Everything typed here is written to Activity\./)).toBeInTheDocument()
 	})
 
+	it('the first line names the real user the shell runs as, and says Type help', async () => {
+		api('owner')
+		renderAt('/w1/servers/apps-01/terminal')
+		await screen.findByText(/^Everything typed here/)
+		FakeSocket.last().emit({ type: 'opened', as: 'stackstead-term', closesAfter: 900 })
+		await waitFor(() =>
+			expect(screenLog.written).toContain('A shell on apps-01 as the stackstead-term user. Type help.'),
+		)
+	})
+
 	it('a command to try is typed at the prompt, not run; Clear empties the screen', async () => {
 		api('owner')
 		renderAt('/w1/servers/apps-01/terminal')

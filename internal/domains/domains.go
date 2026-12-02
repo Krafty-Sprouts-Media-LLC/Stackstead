@@ -221,18 +221,16 @@ type addressed struct {
 }
 
 // appAddress is the app's address among its parts with one: the only one;
-// else the part named web; else, when own is true, the only one with a
-// domain of its own (the address people use). With none of these, "": an
-// address is never guessed.
-func appAddress(parts []addressed, own bool) string {
+// else the part named web; else the only one with a domain of its own (the
+// address people use). With none of these, "": an address is never guessed.
+func appAddress(parts []addressed) string {
 	if len(parts) == 1 {
 		return parts[0].host
 	}
-	picks := []func(addressed) bool{func(a addressed) bool { return a.name == "web" }}
-	if own {
-		picks = append(picks, func(a addressed) bool { return a.own })
-	}
-	for _, pick := range picks {
+	for _, pick := range []func(addressed) bool{
+		func(a addressed) bool { return a.name == "web" },
+		func(a addressed) bool { return a.own },
+	} {
 		var found []string
 		for _, a := range parts {
 			if pick(a) {
@@ -280,9 +278,8 @@ func Automatic(ctx context.Context, q db.Querier, s services.Service) (map[strin
 	if err != nil {
 		return nil, err
 	}
-	// inGroup and alone are the other app parts with an address: those in
-	// this part's deploy group, and all of them in the environment.
-	var inGroup, alone []addressed
+	// inGroup is the other app parts with an address in this part's deploy group.
+	var inGroup []addressed
 	for _, p := range parts {
 		h, own := host, false
 		if p.ID != s.ID {
@@ -293,10 +290,8 @@ func Automatic(ctx context.Context, q db.Querier, s services.Service) (map[strin
 		if h != "" {
 			out[URLName(p.Name)] = variables.Automatic{Value: "https://" + h}
 			if p.ID != s.ID && p.Kind == services.KindApp {
-				a := addressed{host: h, name: p.Name, own: own}
-				alone = append(alone, a)
 				if s.GroupID != nil && p.GroupID != nil && *p.GroupID == *s.GroupID {
-					inGroup = append(inGroup, a)
+					inGroup = append(inGroup, addressed{host: h, name: p.Name, own: own})
 				}
 			}
 		}
@@ -305,15 +300,11 @@ func Automatic(ctx context.Context, q db.Querier, s services.Service) (map[strin
 	// PUBLIC_URL, so a value Add an app saved once for the environment
 	// (BETTER_AUTH_URL=${PUBLIC_URL}) is the web part's address on it too, and
 	// follows a domain change (#1196). The app's parts are those in its deploy
-	// group (Add an app puts an app's parts in one), else the environment's.
+	// group (Add an app puts an app's parts in one). Outside a group nothing
+	// says which app a part belongs to, and an environment may hold another
+	// app's web part, so none is taken (#1216): a deploy that needs it is held.
 	if host == "" && s.Kind == services.KindApp {
-		// Outside its group, a domain of its own may be another app's (a
-		// marketing site beside it), so only web, or the only one, counts.
-		h := appAddress(inGroup, true)
-		if len(inGroup) == 0 {
-			h = appAddress(alone, false)
-		}
-		if h != "" {
+		if h := appAddress(inGroup); h != "" {
 			out["PUBLIC_URL"] = variables.Automatic{Value: "https://" + h}
 		}
 	}

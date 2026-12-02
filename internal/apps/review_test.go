@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
@@ -367,31 +368,58 @@ func TestSelfReferencesKeepTheirValues(t *testing.T) {
 	}
 }
 
-// #1197: a value pasted in Add an app that refers to a name Stackstead sets
-// is filled in at deploy, not sent to the app as text; one that refers to a
-// name nothing sets is kept as pasted.
-func TestPastedReferenceIsFilledIn(t *testing.T) {
+// #1216: what a person pastes in Add an app is sealed as a secret, and a
+// secret is kept exactly as pasted: never filled in, $${ included.
+func TestPastedSecretIsKeptAsPasted(t *testing.T) {
 	w := newCWorld(t, repoOf(t, map[string]string{
 		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
 		".env.example": "CALLBACK_URL=\nSIGNING_KEY=\n",
 	}))
 	ctx := context.Background()
 	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server,
-		Values: map[string]string{"CALLBACK_URL": "${PUBLIC_URL}/auth", "SIGNING_KEY": "k${NOT_A_NAME}k"}}); err != nil {
+		Values: map[string]string{"CALLBACK_URL": "${PUBLIC_URL}/auth", "SIGNING_KEY": "k$${PORT}k"}}); err != nil {
 		t.Fatal(err)
 	}
 	var part uuid.UUID
 	if err := w.pool.QueryRow(ctx, `select id from services limit 1`).Scan(&part); err != nil {
 		t.Fatal(err)
 	}
-	r, err := variables.Resolve(ctx, w.pool, w.box, w.ws, part, map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://shop.example"}}, variables.Next)
+	r, err := variables.Resolve(ctx, w.pool, w.box, w.ws, part, map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://shop.example"}, "PORT": {Value: "3000"}}, variables.Next)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := r.Env["CALLBACK_URL"]; got != "https://shop.example/auth" {
-		t.Errorf("CALLBACK_URL = %q, want it filled in", got)
+	for name, want := range map[string]string{"CALLBACK_URL": "${PUBLIC_URL}/auth", "SIGNING_KEY": "k$${PORT}k"} {
+		if got := r.Env[name]; got != want {
+			t.Errorf("%s = %q, want it as pasted, %q", name, got, want)
+		}
 	}
-	if got := r.Env["SIGNING_KEY"]; got != "k${NOT_A_NAME}k" {
-		t.Errorf("SIGNING_KEY = %q, want it as pasted", got)
+}
+
+// #1236: a setting the Compose file writes with a variable offers that
+// variable with the file's default, so it can be changed; a memory chosen
+// in the proposal is what runs, not the variable.
+func TestTypedVariableIsOfferedWithItsDefault(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  worker-video:\n    build: .\n    command: [node, worker.js]\n    mem_limit: ${VIDEO_WORKER_MEMORY:-3g}\n    shm_size: ${CHROME_WORKER_SHM:-1gb}\n",
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+	}))
+	v := vars(p)
+	if got := v["VIDEO_WORKER_MEMORY"]; got.State != VarDefault || got.Value != "3g" {
+		t.Errorf("VIDEO_WORKER_MEMORY = %+v, want offered with its default 3g", got)
+	}
+	if got := v["CHROME_WORKER_SHM"]; got.State != VarDefault || got.Value != "1gb" {
+		t.Errorf("CHROME_WORKER_SHM = %+v, want offered with its default 1gb", got)
+	}
+	x := part(t, p, "worker-video")
+	if ps := partService(x, p); ps.Settings.FromVars[services.FromMemory] != "${VIDEO_WORKER_MEMORY:-3g}" || ps.Settings.MemoryBytes != 3<<30 {
+		t.Errorf("as proposed: memory %d from %v", ps.Settings.MemoryBytes, ps.Settings.FromVars)
+	}
+	x.MemoryMB = 4096
+	ps := partService(x, p)
+	if _, ok := ps.Settings.FromVars[services.FromMemory]; ok || ps.Settings.MemoryBytes != 4<<30 {
+		t.Errorf("memory chosen as 4 GiB: memory %d, still from %v", ps.Settings.MemoryBytes, ps.Settings.FromVars)
+	}
+	if ps.Settings.FromVars[services.FromShm] != "${CHROME_WORKER_SHM:-1gb}" {
+		t.Errorf("shared memory lost its variable: %v", ps.Settings.FromVars)
 	}
 }

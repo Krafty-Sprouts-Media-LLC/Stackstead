@@ -277,9 +277,9 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 		id, c.WorkspaceID, p.ID, p.Name, p.Description, now, c.Actor.Label, keepUntil, state, deleteNow, partsJSON, sealed); err != nil {
 		return projects.PartsGone{}, err
 	}
-	if _, err := tx.Exec(ctx, `insert into deleted_app_points (id, deleted_app_id, workspace_id, service_id, storage_id, part, snapshot_id, bytes, volumes, finished_at, pinned, undo)
+	if _, err := tx.Exec(ctx, `insert into deleted_app_points (id, deleted_app_id, workspace_id, service_id, storage_id, part, snapshot_id, bytes, volumes, finished_at, pinned, undo, queued_at)
 		select r.id, $1, r.workspace_id, r.service_id, r.storage_id, r.part, r.snapshot_id, r.bytes, r.volumes, coalesce(r.finished_at, r.queued_at),
-			r.kept or r.trigger = 'undo', r.trigger = 'undo'
+			r.kept or r.trigger = 'undo', r.trigger = 'undo', r.queued_at
 		from backup_runs r where r.workspace_id = $2 and r.service_id = any($3) and r.status = 'succeeded' and r.snapshot_id <> ''`,
 		id, c.WorkspaceID, ids); err != nil {
 		return projects.PartsGone{}, err
@@ -379,9 +379,9 @@ func DeletedApps(ctx context.Context, q db.Querier, ws uuid.UUID, a actions.Acto
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `select a.id, a.project_id, a.name, a.description, a.deleted_at, a.deleted_by, a.keep_until, a.state, a.delete_now, a.parts,
-			(select count(*) from deleted_app_points p where p.deleted_app_id = a.id),
-			(select coalesce(sum(p.bytes), 0)::bigint from deleted_app_points p where p.deleted_app_id = a.id),
-			(select max(p.finished_at) from deleted_app_points p where p.deleted_app_id = a.id)
+			(select count(*) from deleted_app_points p where p.deleted_app_id = a.id and p.snapshot_id <> ''),
+			(select coalesce(sum(p.bytes), 0)::bigint from deleted_app_points p where p.deleted_app_id = a.id and p.snapshot_id <> ''),
+			(select max(p.finished_at) from deleted_app_points p where p.deleted_app_id = a.id and p.snapshot_id <> '')
 		from deleted_apps a where a.workspace_id = $1 and a.state <> 'removed' order by a.deleted_at desc, a.id`, ws)
 	if err != nil {
 		return nil, err
@@ -640,7 +640,7 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 		}
 		ids[p.ID] = m.New
 		rows, err := tx.Query(ctx, `select distinct on (part) part, snapshot_id, storage_id, volumes from deleted_app_points
-			where workspace_id = $1 and deleted_app_id = $2 and service_id = $3 and not undo order by part, finished_at desc, id desc`, c.WorkspaceID, deleted, p.ID)
+			where workspace_id = $1 and deleted_app_id = $2 and service_id = $3 and not undo and snapshot_id <> '' order by part, finished_at desc, id desc`, c.WorkspaceID, deleted, p.ID)
 		if err != nil {
 			return reviveEnv{}, err
 		}
@@ -904,7 +904,7 @@ func (s *Scheduler) removeDeleted(ctx context.Context, now time.Time) error {
 	}
 	for _, a := range list {
 		rows, err := s.d.Pool.Query(ctx, `select storage_id, array_agg(distinct service_id), array_agg(id),
-				coalesce(array_agg(snapshot_id order by snapshot_id) filter (where pinned), '{}')
+				coalesce(array_agg(snapshot_id order by snapshot_id) filter (where pinned and snapshot_id <> ''), '{}')
 			from deleted_app_points where workspace_id = $1 and deleted_app_id = $2 group by storage_id order by storage_id`, a.ws, a.id)
 		if err != nil {
 			return err
@@ -993,10 +993,10 @@ func (s *Scheduler) lateOfDeleted(ctx context.Context, r Run, snap string, bytes
 	if volumes == nil {
 		volumes = []string{}
 	}
-	if _, err := s.d.Pool.Exec(ctx, `insert into deleted_app_points (id, deleted_app_id, workspace_id, service_id, storage_id, part, snapshot_id, bytes, volumes, finished_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+	if _, err := s.d.Pool.Exec(ctx, `insert into deleted_app_points (id, deleted_app_id, workspace_id, service_id, storage_id, part, snapshot_id, bytes, volumes, finished_at, queued_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		on conflict (id) do update set volumes = excluded.volumes where deleted_app_points.volumes = '{}'`,
-		r.ID, app, r.WorkspaceID, r.ServiceID, r.StorageID, r.Part, snap, bytes, volumes, s.d.now()); err != nil {
+		r.ID, app, r.WorkspaceID, r.ServiceID, r.StorageID, r.Part, snap, bytes, volumes, s.d.now(), r.QueuedAt); err != nil {
 		s.d.logf("backups: run %s ended after its part was deleted: %v", r.ID, err)
 		return
 	}

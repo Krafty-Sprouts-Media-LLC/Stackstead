@@ -45,7 +45,7 @@ var tagName = regexp.MustCompile(`^[a-z][a-z0-9:-]{0,62}$`)
 func isBackupKind(k proto.JobKind) bool {
 	switch k {
 	case proto.JobKeyMake, proto.JobKeyWrap, proto.JobStorageCheck, proto.JobBackup,
-		proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove, proto.JobBackupTag,
+		proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove, proto.JobBackupTag, proto.JobBackupList,
 		proto.JobPITRBase, proto.JobPITRDrop, proto.JobPITRRestore:
 		return true
 	}
@@ -182,6 +182,15 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 				res.Backup = &proto.BackupResult{Damage: damage}
 			}
 		}
+		return res
+	case proto.JobBackupList:
+		say("Listing the restore points…")
+		listed, err := r.listAll(ctx, b.Repo, pw)
+		if err != nil {
+			return fail("%s", err.Error())
+		}
+		missing, renamed := proto.CheckPoints(listed, b.Check)
+		res.Backup = &proto.BackupResult{Listed: true, Checked: true, Total: len(listed), Missing: missing, Renamed: renamed}
 		return res
 	case proto.JobBackupTag:
 		// A point is found by its run tag: restic's tag command rewrites a
@@ -714,6 +723,47 @@ func (r *Reconciler) forgetAll(ctx context.Context, b *proto.BackupJob, pw []byt
 		return nil, err
 	}
 	return names, nil
+}
+
+// listAll is every restore point in the repository, by full name with the
+// run of its run: tag, for the control server's reconcile (#1217). It is all
+// or nothing: anything restic says on stderr (a snapshot it could not load,
+// a cache warning) or a listing that does not read fails it, so a partial
+// listing never makes a point that exists look gone. restic's line saying
+// it waits for another's lock is no warning (#1223).
+func (r *Reconciler) listAll(ctx context.Context, repo proto.Repo, pw []byte) ([]proto.ListedPoint, error) {
+	var out bytes.Buffer
+	stderr, err := r.Restic.Run(ctx, repo, pw, []string{"snapshots", "--json"}, nil, nil, &out)
+	if err != nil {
+		return nil, errors.New(resticMessage(err))
+	}
+	for _, line := range strings.Split(stderr, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "repo already locked, waiting up to ") {
+			return nil, fmt.Errorf("restic warned while listing the restore points, so the list may be incomplete: %s", line)
+		}
+	}
+	var snaps []struct {
+		ID   string   `json:"id"`
+		Tags []string `json:"tags"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &snaps); err != nil {
+		return nil, fmt.Errorf("restic's list of restore points could not be read: %w", err)
+	}
+	listed := make([]proto.ListedPoint, 0, len(snaps))
+	for _, s := range snaps {
+		if !snapshotName.MatchString(s.ID) {
+			continue
+		}
+		p := proto.ListedPoint{Name: s.ID}
+		for _, t := range s.Tags {
+			if id, ok := strings.CutPrefix(t, "run:"); ok {
+				p.Run = id
+			}
+		}
+		listed = append(listed, p)
+	}
+	return listed, nil
 }
 
 // removedOf reads the full names of the restore points restic's

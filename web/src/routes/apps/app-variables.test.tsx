@@ -10,7 +10,7 @@ import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
-import { keptAsText, namesFirst } from './AppVariables'
+import { addressAtNextDeploy, keptAsText, namesFirst } from './AppVariables'
 
 const W = '/api/v1/workspaces/w1'
 
@@ -459,7 +459,20 @@ describe('References', () => {
 		)
 		expect(keptAsText('X', 'a ${FOO', { expand: false })).toBe('')
 		expect(keptAsText('X', '$${FOO}', { expand: false })).toBe('')
-		expect(keptAsText('X', '${FOO:-a}', { expand: true })).toBe('')
+		expect(keptAsText('X', 'plain', { expand: false })).toBe('')
+	})
+
+	it('says when a value will be filled in, and why one is kept as typed (#1216)', () => {
+		expect(keptAsText('LINKS', '${PUBLIC_URL}/l?k=${KEY:-a}', { expand: true })).toBe(
+			'LINKS is filled in at deploy from PUBLIC_URL, KEY.',
+		)
+		expect(keptAsText('CONF', 'url=${DB}', { expand: false, kept: 'file' })).toBe(
+			'CONF is a file, so it is kept as typed, not filled in.',
+		)
+		expect(keptAsText('T', 'host=${DB}', { expand: false, kept: 'before' })).toBe(
+			'T was kept as typed before, so it still is.',
+		)
+		expect(keptAsText('T', 'host=${DB}', { expand: false, kept: 'asked' })).toBe('')
 	})
 
 	it('a pasted line that refers to a name set further down is saved after it', () => {
@@ -492,5 +505,23 @@ describe('References', () => {
 				'Saved. It takes effect with the next deploy. LOG_LEVEL is kept as typed, not filled in: it refers to a name nothing here sets.',
 			),
 		)
+	})
+})
+
+describe('a part with no address of its own (#1216)', () => {
+	const parts = [
+		{ id: 'p1', name: 'web', role: 'web' as const, kind: 'app' as const, public: true },
+		{ id: 'p2', name: 'worker', role: 'worker' as const, kind: 'app' as const, public: false },
+	]
+	it('says it takes a changed app address only at its next deploy', () => {
+		expect(addressAtNextDeploy('PUBLIC_URL', ['web', 'worker'], parts)).toBe(
+			'worker takes a changed address at its next deploy',
+		)
+		expect(addressAtNextDeploy('PUBLIC_URL', ['web'], parts)).toBe('')
+		expect(addressAtNextDeploy('PORT', ['web', 'worker'], parts)).toBe('')
+		// A part whose address is not known is not called one without.
+		expect(
+			addressAtNextDeploy('PUBLIC_URL', ['api'], [{ id: 'p3', name: 'api', role: 'web', kind: 'app' }]),
+		).toBe('')
 	})
 })

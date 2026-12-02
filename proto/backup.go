@@ -1,5 +1,10 @@
 package proto
 
+import (
+	"slices"
+	"strings"
+)
+
 // Backup jobs (Phase 4, docs/superpowers/specs/2026-11-17-phase-4-backups-design.md).
 // The control server sends them; the helper runs restic in its pinned image.
 // The backup key travels only wrapped to this helper's own key pair
@@ -13,6 +18,7 @@ const (
 	JobBackupRestore JobKind = "backupRestore" // restore a snapshot into new volumes or a database copy
 	JobVolumeRemove  JobKind = "volumeRemove"  // remove volumes no container uses
 	JobBackupTag     JobKind = "backupTag"     // add or remove tags (keep) on a snapshot
+	JobBackupList    JobKind = "backupList"    // list every snapshot in the repository (the reconcile, #1217)
 )
 
 // BackupJob is what a backup job needs. Fields a kind does not use are empty.
@@ -49,6 +55,10 @@ type BackupJob struct {
 	TagRemove []string `json:"tagRemove,omitempty"`
 	// PITR is a base backup or a generation's removal (proto/walg.go).
 	PITR *PITRJob `json:"pitr,omitempty"`
+	// Check are the restore points a JobBackupList looks for (#1217, #1223).
+	// The helper answers only for these, so the answer stays small however
+	// many points the repository holds.
+	Check []PointCheck `json:"check,omitempty"`
 	// Map is written beside the backups after a backup succeeds, so the
 	// bucket says by itself what each folder holds (#1097, bucketmap.go).
 	// An older helper ignores it.
@@ -137,6 +147,18 @@ type BackupResult struct {
 	// after a backup removed, so the control server stops offering them for
 	// restore (#1169). Nil from an older helper.
 	Forgotten []string `json:"forgotten,omitempty"`
+	// Listed says a JobBackupList read the whole repository; Missing and
+	// Renamed are then what it found for the job's Check (CheckPoints). A
+	// listing restic warned about is never reported (#1217).
+	Listed bool `json:"listed,omitempty"`
+	// Checked says the helper answered for the job's Check; a helper too old
+	// to (it lists without answering) leaves it false (#1232).
+	Checked bool `json:"checked,omitempty"`
+	// Total is how many restore points the listing held. A listing that held
+	// none judges nothing (#1223).
+	Total   int               `json:"total,omitempty"`
+	Missing []string          `json:"missing,omitempty"`
+	Renamed map[string]string `json:"renamed,omitempty"`
 }
 
 // What a storage test found about the bucket's expiry rules.
@@ -170,4 +192,66 @@ type BackupSaved struct {
 type Count struct {
 	Name string `json:"name"`
 	N    int64  `json:"n"`
+}
+
+// PointCheck is a restore point a listing looks for: its recorded name and
+// the run whose run: tag it carries.
+type PointCheck struct {
+	Name string `json:"name"`
+	Run  string `json:"run,omitempty"`
+}
+
+// ListedPoint is a restore point a listing found: its full name and the
+// run of its run: tag, if any.
+type ListedPoint struct {
+	Name string
+	Run  string
+}
+
+// CheckPoints is what a listing says about each point looked for. A point
+// is there when a listed name is its name, or starts with it when it is
+// shorter than restic's 64 (named by an older helper). One not there by
+// name but whose run's tag one listed point carries is renamed to that
+// point (a keep whose answer was lost); several such leave it as it is.
+// Any other is missing.
+func CheckPoints(listed []ListedPoint, check []PointCheck) (missing []string, renamed map[string]string) {
+	names := make(map[string]bool, len(listed))
+	byRun := map[string][]string{}
+	for _, l := range listed {
+		names[l.Name] = true
+		if l.Run != "" {
+			byRun[l.Run] = append(byRun[l.Run], l.Name)
+		}
+	}
+	var sorted []string // for names shorter than restic's, by prefix
+	shortHere := func(name string) bool {
+		if len(name) >= 64 {
+			return false
+		}
+		if sorted == nil {
+			sorted = make([]string, 0, len(listed))
+			for _, l := range listed {
+				sorted = append(sorted, l.Name)
+			}
+			slices.Sort(sorted)
+		}
+		i, _ := slices.BinarySearch(sorted, name)
+		return i < len(sorted) && strings.HasPrefix(sorted[i], name)
+	}
+	missing = []string{}
+	renamed = map[string]string{}
+	for _, c := range check {
+		if c.Name == "" || names[c.Name] || shortHere(c.Name) {
+			continue
+		}
+		switch by := byRun[c.Run]; {
+		case c.Run != "" && len(by) == 1:
+			renamed[c.Name] = by[0]
+		case c.Run != "" && len(by) > 1:
+			// There, under one of several names: left as it is.
+		default:
+			missing = append(missing, c.Name)
+		}
+	}
+	return missing, renamed
 }

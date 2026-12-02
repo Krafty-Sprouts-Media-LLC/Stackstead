@@ -63,6 +63,10 @@ type Plan struct {
 	// Built is true when the image is built from Git for this deploy: it is
 	// on the server once built, never pulled from a registry.
 	Built bool
+	// Unreadable says each setting written with a variable (an imported
+	// Compose file's shm_size: ${SHM:-1g}) whose value at this deploy cannot
+	// be read; the deploy is held on them (#1236).
+	Unreadable []string
 }
 
 // EngineDeps are what the engine needs. Every hook is optional.
@@ -1004,7 +1008,14 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 				return nil, err
 			}
 		}
-		out = append(out, Plan{Service: s, Desired: toDesired(s, image, snap.Settings, res, auth), Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt})
+		// Settings written with a variable take the environment's value now;
+		// the snapshot keeps them as written, so the next deploy reads the
+		// variable again (#1236).
+		st, unreadable := snap.Settings.Filled(res.Env)
+		for i, u := range unreadable {
+			unreadable[i] = variables.Mask(res, u) // a secret's value is never shown
+		}
+		out = append(out, Plan{Service: s, Desired: toDesired(s, image, st, res, auth), Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, Unreadable: unreadable})
 	}
 	return out, nil
 }
@@ -1105,6 +1116,13 @@ func requiredVars(p Plan) []Problem {
 			ToDo:    "Set them in " + p.Service.Name + "'s variables, or as shared variables of the environment, then deploy again.",
 		})
 	}
+	if len(p.Unreadable) > 0 {
+		out = append(out, Problem{
+			What:    p.Service.Name + "'s settings can't be read from its variables: " + strings.Join(p.Unreadable, " "),
+			Matters: "Its file sets these from variables, and Compose would not start it with these values.",
+			ToDo:    "Change the variables to a value that can be read, then deploy again.",
+		})
+	}
 	var empty []string
 	for _, n := range p.Resolved.Unfilled {
 		if !slices.Contains(missing, n) {
@@ -1118,20 +1136,30 @@ func requiredVars(p Plan) []Problem {
 			ToDo:    "Give the variables they refer to a value in " + p.Service.Name + "'s variables, or as shared variables of the environment, then deploy again.",
 		})
 	}
-	// An app part whose variable refers to an address that is empty here
-	// (BETTER_AUTH_URL=${PUBLIC_URL} on a worker whose app's address cannot be
-	// told) is held when the variable is the part's own; a shared one, which
-	// the part may not read, is a warning (#1196, as #1188).
+	// An app part whose variable refers to an address that is empty here is
+	// held when the variable is the part's own. A shared one, which the part
+	// may not read, only warns (#1196, as #1188), unless it is PUBLIC_URL:
+	// a part with no address and no app to take one from would send its
+	// links nowhere, so that holds too (#1216).
 	if p.Service.Kind == services.KindApp {
-		var own, shared []string
+		var own, app, shared []string
 		for _, n := range p.Resolved.NoAddress {
 			switch {
 			case slices.Contains(missing, n), slices.Contains(empty, n):
+			case slices.Contains(p.Resolved.NoAppAddress, n):
+				app = append(app, n)
 			case p.Resolved.Sources[n] == variables.FromService:
 				own = append(own, n)
 			default:
 				shared = append(shared, n)
 			}
+		}
+		if len(app) > 0 {
+			out = append(out, Problem{
+				What:    p.Service.Name + " has no app address (PUBLIC_URL) for " + strings.Join(app, ", "),
+				Matters: "They refer to PUBLIC_URL, which is empty for " + p.Service.Name + ": it has no address of its own, and no part of its deploy group has one to give it.",
+				ToDo:    "Put " + p.Service.Name + " in the deploy group of its app's web part, or set these variables in " + p.Service.Name + "'s variables, then deploy again.",
+			})
 		}
 		for _, x := range []struct {
 			names []string
@@ -2127,6 +2155,9 @@ func personBehind(a actions.Actor) *uuid.UUID {
 // same file at once. A warning, never a refusal.
 func copiesShareFiles(p Plan) []Problem {
 	st := p.Snapshot.Settings
+	if p.Desired.Replicas > 0 {
+		st.Replicas = p.Desired.Replicas // as read from its variables (#1236)
+	}
 	if st.Replicas <= 1 || st.OneCopyAtATime || len(st.Volumes) == 0 {
 		return nil
 	}
