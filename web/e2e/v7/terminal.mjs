@@ -191,6 +191,8 @@ export const terminal7 = {
 		},
 	],
 	deliberate: {
+		'l7 @top':
+			"Data, not this page: at 700px the app's header above wraps its name beside the drawing's copy switch, 1.4px taller than the name; the dev seed's Telema has one copy, so it has no switch (redesign/v7 envSwitch draws none for one copy either).",
 		't7-st-connecting @text':
 			'Before the shell answers, the state says Connecting… (the drawing shows only an open or ended session).',
 		't7-b-end-connecting opacity':
