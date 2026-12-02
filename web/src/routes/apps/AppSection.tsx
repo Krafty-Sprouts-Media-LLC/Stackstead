@@ -18,6 +18,7 @@ import { AddEnvironmentPanel } from '@/routes/apps/AddEnvironment'
 import { AppDeployments } from '@/routes/apps/AppDeployments'
 import { AppDomains } from '@/routes/apps/AppDomains'
 import { AppEnvironments } from '@/routes/apps/AppEnvironments'
+import { AppFiles } from '@/routes/apps/AppFiles'
 import { AppMetrics } from '@/routes/apps/AppMetrics'
 import { AppSettingsPane } from '@/routes/apps/AppSettings'
 import { AppTop } from '@/routes/apps/AppTop'
@@ -39,6 +40,7 @@ export const APP_SECTIONS = [
 	'metrics',
 	'logs',
 	'terminal',
+	'files',
 	'variables',
 	'domains',
 	'settings',
@@ -49,7 +51,7 @@ type Tab = Exclude<ProjectSection, 'services'>
 
 /** One app at one of its sections; env is the environment name from the address. */
 /** The tabs rebuilt to V7, which use the page's full width (the rest keep v6's until theirs). */
-const V7_TABS = new Set<string>(['deployments', 'metrics', 'terminal'])
+const V7_TABS = new Set<string>(['deployments', 'logs', 'metrics', 'terminal', 'files'])
 
 export function ProjectPage({
 	id,
@@ -235,11 +237,20 @@ function AppSectionView({
 						)}
 					</div>
 				)}
-				{section === 'logs' && <AppLogs project={p} env={current} part={part} href={here} />}
+				{section === 'logs' && (
+					// A grid keeps the page's own top margin (V7's 22px) from folding into this one.
+					<div className="grid">
+						<AppLogs project={p} env={current} part={part} href={here} />
+					</div>
+				)}
 				{section === 'terminal' && (
-					// A grid keeps the tab's own top margin (V7's 22px) from folding into this one.
 					<div className="grid">
 						<TerminalTab p={p} env={current} part={part} href={here} />
+					</div>
+				)}
+				{section === 'files' && (
+					<div className="grid">
+						<AppFiles p={p} env={current} />
 					</div>
 				)}
 				{section === 'variables' && current && (

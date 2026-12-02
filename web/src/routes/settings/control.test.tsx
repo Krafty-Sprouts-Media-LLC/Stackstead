@@ -64,20 +64,22 @@ describe('control server', () => {
 		)
 	})
 
-	it('its own backup opens with the hourly line, greyed until the server can change it', async () => {
+	it('its own backup draws no line the server cannot do yet', async () => {
 		api(SSLIP, {
 			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: null } },
 		})
 		renderAt('/w1/control/settings?sec=backup')
-		expect(await screen.findByText('Back up Stackstead itself')).toBeInTheDocument()
-		expect(screen.getAllByText('Coming soon').length).toBeGreaterThan(0)
+		expect(await screen.findByRole('region', { name: 'Its own backup' })).toBeInTheDocument()
+		expect(screen.queryByText('Back up Stackstead itself')).not.toBeInTheDocument()
+		expect(screen.queryByText('Coming soon')).not.toBeInTheDocument()
 	})
 
-	it('address and signing in opens with two-step sign-in, greyed until the server can enforce it', async () => {
+	it('address and signing in draws no line the server cannot do yet', async () => {
 		api(SSLIP)
 		renderAt('/w1/control/settings?sec=address')
-		expect(await screen.findByText('Two-step sign-in')).toBeInTheDocument()
-		expect(screen.getAllByText('Coming soon').length).toBeGreaterThan(0)
+		expect(await screen.findByRole('region', { name: 'Address & signing in' })).toBeInTheDocument()
+		expect(screen.queryByText('Two-step sign-in')).not.toBeInTheDocument()
+		expect(screen.queryByText('Coming soon')).not.toBeInTheDocument()
 	})
 
 	it('the Overview says an update is running, with its step, and that apps keep running', async () => {
@@ -244,7 +246,9 @@ describe('control server', () => {
 		renderAt('/w1/control/settings?sec=address')
 		await userEvent.type(await screen.findByLabelText('Your own domain'), 'https://Panel.Example.com/')
 		await userEvent.click(screen.getByRole('button', { name: 'Check DNS and switch' }))
-		const alert = await screen.findByRole('alert')
+		const alert = within(await screen.findByRole('region', { name: 'Address & signing in' })).getByRole(
+			'alert',
+		)
 		expect(within(alert).getByText(msg)).toBeInTheDocument()
 		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ host: 'panel.example.com' })
 		await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
@@ -315,7 +319,8 @@ describe('rebuild warning', () => {
 			},
 		)
 		renderAt('/w1/control/settings?sec=address')
-		expect(await screen.findByText('Two-step sign-in')).toBeInTheDocument()
+		expect(await screen.findByRole('region', { name: 'Address & signing in' })).toBeInTheDocument()
+		await screen.findByText('Its address')
 		expect(screen.queryByText(/couldn't be rebuilt/)).toBeNull()
 	})
 })

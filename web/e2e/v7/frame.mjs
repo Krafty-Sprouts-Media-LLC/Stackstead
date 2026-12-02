@@ -67,8 +67,6 @@ export const frame = {
 		{ name: 'tab-on', draw: '.tabs a.on' },
 	],
 	deliberate: {
-		'tabs @text':
-			'Files is built in its own pull request (Terminal and Files, #1173 item 8); its tab appears with it.',
 		'tile-lg background-color': HUE,
 		'tile-lg color': HUE,
 		'tile-xs background-color': HUE,

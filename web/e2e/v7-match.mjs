@@ -125,12 +125,18 @@ async function unroll(page, selectors) {
  * (white space run together), its icons (each svg's shapes, tag and
  * attributes, in order) and where it falls in the page's order.
  */
-async function stylesOf(page, selector, props, except) {
+async function stylesOf(page, selector, props, index = 0, without = null) {
 	return page.evaluate(
-		([sel, ps, ex]) => {
-			// The first match that is drawn: the drawing keeps hidden twins (a detail under its row and beside the list).
-			const el = [...document.querySelectorAll(sel)].find((x) => x.getClientRects().length > 0)
+		([sel, ps, at, wo]) => {
+			// The drawn matches: the drawing keeps hidden twins (a detail under its row and beside the list).
+			const drawn = [...document.querySelectorAll(sel)].filter((x) => x.getClientRects().length > 0)
+			const el = drawn[at]
 			if (!el) return null
+			// `without`: the words of these boxes inside it are left out (compared on their own element).
+			const hidden = wo ? [...el.querySelectorAll(wo)] : []
+			for (const h of hidden) h.style.setProperty('display', 'none', 'important')
+			const text = (el.innerText ?? '').replace(/\s+/g, ' ').trim()
+			for (const h of hidden) h.style.removeProperty('display')
 			const cs = getComputedStyle(el)
 			const r = el.getBoundingClientRect()
 			const icons = [...el.querySelectorAll('svg')]
@@ -149,17 +155,8 @@ async function stylesOf(page, selector, props, except) {
 				)
 			return {
 				...Object.fromEntries(ps.map((p) => [p, cs.getPropertyValue(p)])),
-				// `except`: the words of a part compared on its own (a bar's state, a box) are left out of the whole's.
-				'@text': (() => {
-					const hidden = ex ? [...el.querySelectorAll(ex)] : []
-					const was = hidden.map((x) => x.style.display)
-					for (const x of hidden) x.style.display = 'none'
-					const t = (el.innerText ?? '').replace(/\s+/g, ' ').trim()
-					hidden.forEach((x, i) => {
-						x.style.display = was[i]
-					})
-					return t
-				})(),
+				'@text': text,
+				'@count': drawn.length,
 				'@icons': icons.join(' | ') || 'none',
 				// Where it sits on the screen, for the elements that place a page (place: true).
 				'@top': `${Math.round(r.top)}px`,
@@ -168,7 +165,7 @@ async function stylesOf(page, selector, props, except) {
 				'@order': [...document.querySelectorAll('*')].indexOf(el),
 			}
 		},
-		[selector, props, except ?? null],
+		[selector, props, index, without],
 	)
 }
 
@@ -192,8 +189,11 @@ async function compare(pg, state, width, draw, live) {
 			(p) => !(el.skip ?? []).includes(p) && !(el.data && p === 'height'),
 		)
 		const extra = [...(el.place ? ['@top', '@left'] : []), ...(el.data ? [] : ['@text', '@icons'])]
-		const d0 = await stylesOf(draw, el.draw, props, el.except?.draw)
-		const l0 = await stylesOf(live, el.live ?? `[data-v7="${el.name}"]`, props, el.except?.live)
+		const lsel = el.live ?? `[data-v7="${el.name}"]`
+		// `without` (or `except`): the words of these boxes inside are left out; they are compared on their own.
+		el.without ??= el.except
+		const d0 = await stylesOf(draw, el.draw, props, 0, el.without?.draw)
+		const l0 = await stylesOf(live, lsel, props, 0, el.without?.live)
 		// `numbers` (with its reason): the box shows numbers from data; its digits are left out of
 		// its words, which are compared with everything else (icons, height, styles).
 		// Its drawn lines are data too, so each svg is compared by its shapes (their tags), and a
@@ -226,12 +226,27 @@ async function compare(pg, state, width, draw, live) {
 			continue
 		}
 		if (!el.noOrder) seen.push({ name: el.name, d: d['@order'], l: l['@order'] })
-		for (const p of [...props, ...extra]) {
-			if (d[p] === l[p] || !(p in d)) continue
-			const why = pg.deliberate?.[`${el.name} ${p}`]
-			if (why) continue
-			failures++
-			console.log(`✗ ${tag} ${el.name} ${p}: drawing ${JSON.stringify(d[p])} | live ${JSON.stringify(l[p])}`)
+		const diff = (d, l, label) => {
+			for (const p of [...props, ...extra]) {
+				if (d[p] === l[p] || !(p in d)) continue
+				const why = pg.deliberate?.[`${el.name} ${p}`]
+				if (why) continue
+				failures++
+				console.log(`✗ ${tag} ${label} ${p}: drawing ${JSON.stringify(d[p])} | live ${JSON.stringify(l[p])}`)
+			}
+		}
+		diff(d, l, el.name)
+		// `all`: every drawn match is compared, in turn, and there are as many on each page.
+		if (el.all) {
+			if (d['@count'] !== l['@count']) {
+				failures++
+				console.log(`✗ ${tag} ${el.name}: ${d['@count']} in the drawing, ${l['@count']} on the live page`)
+			}
+			for (let i = 1; i < Math.min(d['@count'], l['@count']); i++) {
+				const di = await stylesOf(draw, el.draw, props, i, el.without?.draw)
+				const li = await stylesOf(live, lsel, props, i, el.without?.live)
+				diff(mask(normal(di)), mask(normal(li)), `${el.name} #${i + 1}`)
+			}
 		}
 	}
 	// The order: the elements found in both come in the same order in each.
@@ -279,7 +294,13 @@ for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))
 			await unroll(live, ['body', '#root', '#root > div', 'main', 'main > div'])
 			await draw.screenshot({ path: `${OUT}${shot}-drawing.png`, fullPage: true })
 			await live.screenshot({ path: `${OUT}${shot}-live.png`, fullPage: true })
-			await ctx.close()
+			// A route still waiting on an answer that never ends (a log stream passed on with
+			// route.fetch) would hold the close for ever: those are let go first.
+			await ctx.unrouteAll({ behavior: 'ignoreErrors' })
+			for (const p of ctx.pages()) await p.unrouteAll({ behavior: 'ignoreErrors' })
+			const stuck = new Promise((go) => setTimeout(go, 20_000, 'stuck'))
+			if ((await Promise.race([ctx.close(), stuck])) === 'stuck')
+				console.log(`· ${pg.name} ${state.name} @${width}: the page took over 20 s to close; left open`)
 		}
 	}
 }
