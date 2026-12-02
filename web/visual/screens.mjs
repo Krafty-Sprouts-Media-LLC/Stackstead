@@ -1367,38 +1367,68 @@ SCREENS.control7settings = settingsTab7(
 SCREENS.control7settings.pairs = SCREENS.control7settings.pairs.filter(
 	([l]) => l !== 'line' && l !== 'line name',
 )
+const ROWS7 = { people: 2, workspaces: 2, ai: 2 }
+// The names a row has that the drawing's line has not (data or beyond the drawing), one string each.
+const ROWNAMES7 = {
+	backup: ['State'],
+	people: ['kingsley@example.comYou', 'ada@temecms.com'],
+	workspaces: ['Harbour & Pine', 'New workspace'],
+	ai: ['AI clients may connect', 'The assistant for workspaces'],
+}
+const ROWDRAW7 = { backup: 'Back up Stackstead itself', other: ['New versions', 'Which versions'] }
 SCREENS.control7settings.pairs.push(
 	['updates card', 'section[data-sec="updates"] > div:last-child', '#s7-updates .s7-card'],
-	['updates row', 'section[data-sec="updates"] [id^="set-"]', '#s7-updates .sline:first-child'],
-	[
-		'updates row name',
-		'section[data-sec="updates"] [id^="set-"] > span:first-child',
-		'#s7-updates .sline:first-child .sl',
-		{ text: true },
-	],
-	// The three groups beyond the drawing are drawn in its line shape, so their first rows are held to the
-	// drawing's first line (its row, its name).
-	...['people', 'workspaces', 'ai'].flatMap((g) => [
-		[`${g} row`, `section[data-sec="${g}"] [data-line]`, '#s7-updates .sline:first-child'],
+	// Every row of every group that holds rows, each held to the drawing's line (its box, its name's words).
+	// The three groups beyond the drawing are drawn in the same shape and are held to its first line; their
+	// names are their own words (named below, one string each).
+	...[
+		['updates', 'updates', 'section[data-sec="updates"] [id^="set-"]', 2, '#s7-updates'],
+		['address', 'address', 'section[data-sec="address"] [data-line]', 1, '#s7-address'],
+		['backup', 'backup', 'section[data-sec="backup"] [data-line]', 1, '#s7-own'],
+		['people', 'people', 'section[data-sec="people"] [data-line]', ROWS7.people, '#s7-updates'],
 		[
-			`${g} row name`,
-			`section[data-sec="${g}"] [data-line] > span:first-child > span:first-child`,
-			'#s7-updates .sline:first-child .sl > span',
+			'workspaces',
+			'workspaces',
+			'section[data-sec="workspaces"] [data-line]',
+			ROWS7.workspaces,
+			'#s7-updates',
 		],
-	]),
-	['address row', 'section[data-sec="address"] [data-line]', '#s7-address .sline:first-child'],
-	[
-		'address row name',
-		'section[data-sec="address"] [data-line] > span:first-child',
-		'#s7-address .sline:first-child .sl',
-		{ text: true },
-	],
-	['backup row', 'section[data-sec="backup"] [data-line]', '#s7-own .sline:first-child'],
-	[
-		'backup row name',
-		'section[data-sec="backup"] [data-line] > span:first-child',
-		'#s7-own .sline:first-child .sl',
-	],
+		['ai', 'ai', 'section[data-sec="ai"] [data-line]', ROWS7.ai, '#s7-updates'],
+	].flatMap(([label, , liveRow, count, card]) =>
+		Array.from({ length: count }, (_, i) => {
+			const beyond = ['people', 'workspaces', 'ai'].includes(label)
+			// A group beyond the drawing is held to its first line, and to its second from the second row on.
+			// (People's rows each sit in a list item that draws the line between them.)
+			const at = beyond && label !== 'people' ? Math.min(i, 1) : beyond ? 0 : i
+			const nameSel = beyond
+				? `${liveRow} > span:first-child > span:first-child`
+				: `${liveRow} > span:first-child`
+			const own = ROWNAMES7[label]?.[i]
+			const drawn = label === 'backup' ? ROWDRAW7.backup : ROWDRAW7.other[at]
+			return [
+				[`${label} row ${i + 1}`, `${liveRow} @${i}`, `${card} .sline @${at}`],
+				[
+					`${label} row ${i + 1} name`,
+					`${nameSel} @${i}`,
+					`${card} .sline .sl${beyond ? ' > span' : ''} @${at}`,
+					{
+						text: true,
+						same: own
+							? [
+									{
+										live: own,
+										drawing: drawn,
+										why: beyond
+											? 'its own words, beyond the drawing'
+											: 'the line the drawing has is not built here; this one is',
+									},
+								]
+							: [],
+					},
+				],
+			]
+		}).flat(),
+	),
 )
 SCREENS.control7settings.allow = [
 	'rail.height',
@@ -1409,16 +1439,18 @@ SCREENS.control7settings.allow = [
 	'updates card.height',
 	// A row of these three groups carries a second line the drawing's lines have not (who it is: how many
 	// workspaces, two-step, last sign-in; what it holds; the provider's state), so the row is taller by it.
-	// A name's width is its own words' (a different name from the drawing's "New versions").
-	'people row name.width',
-	'workspaces row name.width',
-	'ai row name.width',
-	'people row.height',
-	'workspaces row.height',
-	'ai row.height',
+	// A name's width is its own words' (a different name from the drawing's), and a row of these three groups
+	// carries a second line the drawing's lines have not (who it is, what it holds, the provider's state), so
+	// the row is taller by it.
+	...['people', 'workspaces', 'ai'].flatMap((g) =>
+		Array.from({ length: ROWS7[g] }, (_, i) => [
+			`${g} row ${i + 1}.height`,
+			`${g} row ${i + 1} name.width`,
+		]).flat(),
+	),
 	// The name's room is what the right side leaves: the dashboard's own content is wider or narrower than the sample.
-	'address row name.width',
-	'backup row name.width',
+	'address row 1 name.width',
+	'backup row 1 name.width',
 ]
 // ---- V7 a server's Terminal (redesign/v7 views/servers7.js srv7Terminal): the rail and the panel.
 SCREENS.terminal7 = {

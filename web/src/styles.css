@@ -490,7 +490,7 @@
 }
 
 /* V7's Settings (redesign/v7 .s7, .s7-sec): the rail beside the groups; a group's heading beside its card. */
-@utility grid-cols-rail {
+@utility grid-cols-settings {
 	grid-template-columns: 248px minmax(0, 1fr);
 }
 @utility grid-cols-sec {

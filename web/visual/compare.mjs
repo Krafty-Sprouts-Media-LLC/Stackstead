@@ -97,7 +97,9 @@ const PROPS = [
 async function measure(page, sel) {
 	return page.evaluate(
 		([s, props]) => {
-			const el = document.querySelector(s)
+			// "selector @2": the third match, for a row among several.
+			const nth = s.match(/^(.*) @(\d+)$/)
+			const el = nth ? document.querySelectorAll(nth[1])[Number(nth[2])] : document.querySelector(s)
 			if (!el) return null
 			const cs = getComputedStyle(el)
 			const r = el.getBoundingClientRect()

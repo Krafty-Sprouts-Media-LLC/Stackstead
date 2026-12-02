@@ -71,7 +71,7 @@ export function SettingsPane7({
 		.filter((g): g is NonNullable<typeof g> => g !== null)
 
 	return (
-		<div ref={root} className="mt-6.5 grid grid-cols-1 gap-x-14 lg:grid-cols-rail">
+		<div ref={root} className="mt-6.5 grid grid-cols-1 gap-x-14 lg:grid-cols-settings">
 			<aside
 				aria-label="Settings"
 				className="sticky top-5 grid max-h-rail gap-2.5 self-start overflow-y-auto p-0.5 max-lg:static"
