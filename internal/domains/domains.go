@@ -569,10 +569,11 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 				AfterCommit: func() {
 					push(context.Background(), server)
 					if viaDNS {
-						ws := c.WorkspaceID
+						// Read once here: the goroutine never reads Deps again.
+						ws, certs := c.WorkspaceID, d.Certs
 						go func() {
-							if err := d.Certs.Obtain(context.Background(), ws, []string{host}); err != nil && d.Certs.Logf != nil {
-								d.Certs.Logf("certificate for %s: %v", host, err)
+							if err := certs.Obtain(context.Background(), ws, []string{host}); err != nil && certs.Logf != nil {
+								certs.Logf("certificate for %s: %v", host, err)
 							}
 						}()
 					}
