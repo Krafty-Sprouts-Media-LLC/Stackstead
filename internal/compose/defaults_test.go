@@ -134,7 +134,7 @@ func TestPlan_TypedFieldsWithVariables(t *testing.T) {
 			}
 		}
 	}
-	if g := svc(p, "worker-graphics"); g != nil && g.Settings.StopGrace.Duration.String() != "20s" {
+	if g := svc(p, "worker-graphics"); g != nil && g.Settings.StopGrace.String() != "20s" {
 		t.Errorf("worker-graphics stop grace = %v, want 20s", g.Settings.StopGrace)
 	}
 	if l := svc(p, "worker-light"); l != nil && l.Settings.MemoryBytes != 512<<20 {
@@ -153,5 +153,38 @@ func TestPlan_TypedFieldsWithVariables(t *testing.T) {
 	// Read as their defaults: no note says they could not be read.
 	if strings.Contains(all, "VIDEO_WORKER_MEMORY") || strings.Contains(all, "CHROME_WORKER_SHM") || strings.Contains(all, "could not be read, so") {
 		t.Errorf("notes = %v", notes)
+	}
+}
+
+// Review of #1233: typed fields of networks and volumes are read too, and a
+// field compose-go cannot read that is not a number, size, duration or
+// switch still refuses the file, as before: only typed fields are left out.
+func TestPlan_TypedTopLevelAndTextFields(t *testing.T) {
+	p, err := compose.Plan(context.Background(), []byte(`services:
+  web:
+    image: nginx:1.29
+    networks: [back]
+    volumes: [data:/data]
+networks:
+  back:
+    internal: ${BACK_INTERNAL:-true}
+volumes:
+  data:
+    external: ${DATA_EXTERNAL:-false}
+`), nil)
+	if err != nil {
+		t.Fatalf("the file was refused: %v", err)
+	}
+	for _, l := range p.Report {
+		if strings.Contains(l.Text, "BACK_INTERNAL") || strings.Contains(l.Text, "DATA_EXTERNAL") {
+			t.Errorf("a typed network or volume field was not read: %s", l.Text)
+		}
+	}
+	if _, err := compose.Plan(context.Background(), []byte(`services:
+  web:
+    image: nginx:1.29
+    extra_hosts: ["foo"]
+`), nil); err == nil {
+		t.Errorf("a text field compose-go cannot read was left out, want the file refused as before")
 	}
 }

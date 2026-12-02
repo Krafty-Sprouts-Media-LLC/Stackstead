@@ -75,6 +75,19 @@ type typedField struct {
 // serviceFields is a service's keys, as compose-go decodes them.
 var serviceFields = fieldsOf(reflect.TypeOf(types.ServiceConfig{}), map[reflect.Type]*typedField{})
 
+// sections are the parts of a Compose file whose entries have typed fields,
+// with what an entry is called in a note.
+var sections = []struct {
+	key, word string
+	fields    *typedField
+}{
+	{"services", "", serviceFields},
+	{"networks", "network ", fieldsOf(reflect.TypeOf(types.NetworkConfig{}), map[reflect.Type]*typedField{})},
+	{"volumes", "volume ", fieldsOf(reflect.TypeOf(types.VolumeConfig{}), map[reflect.Type]*typedField{})},
+	{"configs", "config ", fieldsOf(reflect.TypeOf(types.ConfigObjConfig{}), map[reflect.Type]*typedField{})},
+	{"secrets", "secret ", fieldsOf(reflect.TypeOf(types.SecretConfig{}), map[reflect.Type]*typedField{})},
+}
+
 func fieldsOf(t reflect.Type, seen map[reflect.Type]*typedField) *typedField {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
@@ -105,6 +118,8 @@ func fieldsOf(t reflect.Type, seen map[reflect.Type]*typedField) *typedField {
 			if strings.Contains(opts, "inline") {
 				for k, v := range child.fields {
 					f.fields[k] = v
+					named++
+					numbers = numbers && v.typed
 				}
 				continue
 			}
@@ -291,6 +306,14 @@ func settleTyped(file []byte) ([]byte, []ReportLine, error) {
 			}
 		}
 	}
+	for _, sec := range sections[1:] {
+		entries, _ := doc[sec.key].(map[string]any)
+		for _, n := range sortedKeys(entries) {
+			w := typedWalk{svc: sec.word + n, say: say}
+			entries[n] = w.walk(entries[n], sec.fields, "")
+			changed = changed || w.changed
+		}
+	}
 	if !changed {
 		return file, nil, nil
 	}
@@ -338,6 +361,17 @@ func leaveOut(file, orig []byte, err error) (out []byte, notes []ReportLine, ok 
 		if len(steps) == 0 {
 			continue
 		}
+		// Only a number, size, duration or switch is left out: anything
+		// else compose-go cannot read refuses the file, as before.
+		word, f := "", (*typedField)(nil)
+		for _, sec := range sections {
+			if sec.key == top {
+				word, f = sec.word, sec.fields
+			}
+		}
+		if !typedAt(f, steps) {
+			continue
+		}
 		at := []string{top, name}
 		at = append(at, steps...)
 		value, found := lookup(was, at)
@@ -348,7 +382,7 @@ func leaveOut(file, orig []byte, err error) (out []byte, notes []ReportLine, ok 
 			continue
 		}
 		ok = true
-		notes = append(notes, ReportLine{Level: Info, Text: fmt.Sprintf("%s: %s is written as %v, which could not be read; it was left out.", name, strings.Join(steps, "."), quoted(value))})
+		notes = append(notes, ReportLine{Level: Warn, Text: fmt.Sprintf("%s%s: %s is written as %v, which could not be read; it was left out.", word, name, pathText(steps), quoted(value))})
 	}
 	if !ok {
 		return nil, nil, false
@@ -405,4 +439,35 @@ func remove(doc map[string]any, at []string) bool {
 	}
 	delete(m, at[len(at)-1])
 	return true
+}
+
+// typedAt says whether the field at steps under f is a typed one.
+func typedAt(f *typedField, steps []string) bool {
+	for _, k := range steps {
+		if f == nil {
+			return false
+		}
+		if f.fields != nil {
+			f = f.fields[k]
+		} else {
+			f = f.elem
+		}
+	}
+	return f != nil && f.typed
+}
+
+// pathText writes a field's path as a person reads it: devices[0].count.
+func pathText(steps []string) string {
+	var b strings.Builder
+	for i, k := range steps {
+		if _, err := strconv.Atoi(k); err == nil {
+			b.WriteString("[" + k + "]")
+			continue
+		}
+		if i > 0 {
+			b.WriteString(".")
+		}
+		b.WriteString(k)
+	}
+	return b.String()
 }
