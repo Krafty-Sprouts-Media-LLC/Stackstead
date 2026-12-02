@@ -7,9 +7,12 @@ package compose
 
 import (
 	"fmt"
+	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 
+	"github.com/compose-spec/compose-go/v2/types"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -58,8 +61,131 @@ func readablePort(s string) (string, bool) {
 	return strings.Join(parts, ":"), true
 }
 
-// typedKeys are service settings that must be a switch or a number.
-var typedKeys = []string{"read_only", "privileged", "init", "tty", "stdin_open", "cpus", "cpu_shares", "pids_limit", "scale"}
+// typedField is how compose-go decodes a key of a Compose file: typed when a
+// value written there is read as a number, byte size, duration or switch (so
+// a ${NAME:-default} in it has to be settled first), with the keys under it.
+// It is worked out from compose-go's own types, not a list, so a typed field
+// compose-go adds is settled too (#1229).
+type typedField struct {
+	typed  bool
+	fields map[string]*typedField // a struct's keys
+	elem   *typedField            // a list's or map's items
+}
+
+// serviceFields is a service's keys, as compose-go decodes them.
+var serviceFields = fieldsOf(reflect.TypeOf(types.ServiceConfig{}), map[reflect.Type]*typedField{})
+
+func fieldsOf(t reflect.Type, seen map[reflect.Type]*typedField) *typedField {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if f, ok := seen[t]; ok {
+		return f
+	}
+	f := &typedField{}
+	seen[t] = f
+	switch t.Kind() {
+	case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Float32, reflect.Float64:
+		// types.UnitBytes, types.Duration and NanoCPUs are numbers too.
+		f.typed = true
+	case reflect.Struct:
+		f.fields = map[string]*typedField{}
+		named, numbers := 0, true
+		for i := range t.NumField() {
+			sf := t.Field(i)
+			if !sf.IsExported() {
+				continue
+			}
+			name, opts, _ := strings.Cut(sf.Tag.Get("yaml"), ",")
+			if name == "-" || strings.HasPrefix(name, "#") {
+				continue // extensions (x-...) are kept as written
+			}
+			child := fieldsOf(sf.Type, seen)
+			if strings.Contains(opts, "inline") {
+				for k, v := range child.fields {
+					f.fields[k] = v
+				}
+				continue
+			}
+			if name == "" {
+				name = strings.ToLower(sf.Name)
+			}
+			f.fields[name] = child
+			named++
+			numbers = numbers && child.typed
+		}
+		// A struct of numbers only (ulimits) is also written as one number.
+		f.typed = named > 0 && numbers
+	case reflect.Slice, reflect.Array, reflect.Map:
+		f.elem = fieldsOf(t.Elem(), seen)
+	}
+	return f
+}
+
+// typedWalk settles each typed value under node, as f says how it is read.
+type typedWalk struct {
+	svc     string
+	changed bool
+	say     func(format string, a ...any)
+}
+
+func (w *typedWalk) settle(s, where string) (any, bool) {
+	w.changed = true
+	if r, miss := resolveTyped(s); !miss && r != "" {
+		return scalar(r), true
+	}
+	w.say("%s: %s is written as %q, with no default; it was left at its normal value.", w.svc, where, s)
+	return nil, false
+}
+
+// walk settles node and returns it (a list may lose items).
+func (w *typedWalk) walk(node any, f *typedField, where string) any {
+	switch x := node.(type) {
+	case map[string]any:
+		for _, k := range sortedKeys(x) {
+			child := f.elem
+			if f.fields != nil {
+				child = f.fields[k]
+			}
+			if child == nil {
+				continue
+			}
+			at := k
+			if where != "" {
+				at = where + "." + k
+			}
+			if s, ok := x[k].(string); ok {
+				if child.typed && strings.Contains(s, "$") {
+					if v, ok := w.settle(s, at); ok {
+						x[k] = v
+					} else {
+						delete(x, k)
+					}
+				}
+				continue
+			}
+			x[k] = w.walk(x[k], child, at)
+		}
+	case []any:
+		if f.elem == nil {
+			return x
+		}
+		kept := make([]any, 0, len(x))
+		for i, e := range x {
+			at := where + "[" + strconv.Itoa(i) + "]"
+			if s, ok := e.(string); ok && f.elem.typed && strings.Contains(s, "$") {
+				if v, ok := w.settle(s, at); ok {
+					kept = append(kept, v)
+				}
+				continue
+			}
+			kept = append(kept, w.walk(e, f.elem, at))
+		}
+		return kept
+	}
+	return node
+}
 
 // settleTyped rewrites the fields above in a Compose file so it loads, and
 // says what it changed.
@@ -144,37 +270,24 @@ func settleTyped(file []byte) ([]byte, []ReportLine, error) {
 			}
 			svc["expose"] = kept
 		}
-		for _, k := range typedKeys {
-			s, ok := svc[k].(string)
-			if !ok || !strings.Contains(s, "$") {
-				continue
+		// Every other typed field, ports and expose done above.
+		rest := map[string]any{}
+		for k, v := range svc {
+			if k != "ports" && k != "expose" {
+				rest[k] = v
 			}
+		}
+		w := typedWalk{svc: n, say: say}
+		rest = w.walk(rest, serviceFields, "").(map[string]any)
+		if w.changed {
 			changed = true
-			if r, miss := resolveTyped(s); !miss && r != "" {
-				svc[k] = scalar(r)
-			} else {
-				delete(svc, k)
-				say("%s: %s is set by a variable with no default; it was left at its normal value.", n, k)
-			}
-		}
-		if d, ok := svc["deploy"].(map[string]any); ok {
-			if s, ok := d["replicas"].(string); ok && strings.Contains(s, "$") {
-				changed = true
-				if r, miss := resolveTyped(s); !miss && r != "" {
-					d["replicas"] = scalar(r)
-				} else {
-					delete(d, "replicas")
+			for k := range svc {
+				if _, ok := rest[k]; !ok && k != "ports" && k != "expose" {
+					delete(svc, k)
 				}
 			}
-		}
-		if h, ok := svc["healthcheck"].(map[string]any); ok {
-			if s, ok := h["retries"].(string); ok && strings.Contains(s, "$") {
-				changed = true
-				if r, miss := resolveTyped(s); !miss && r != "" {
-					h["retries"] = scalar(r)
-				} else {
-					delete(h, "retries")
-				}
+			for k, v := range rest {
+				svc[k] = v
 			}
 		}
 	}
@@ -192,4 +305,104 @@ func scalar(s string) any {
 		return s
 	}
 	return v
+}
+
+// fieldPath is a field compose-go names in an error:
+// 'services[worker-video].deploy.resources.limits.memory'.
+var (
+	fieldPath = regexp.MustCompile(`'((?:services|networks|volumes|configs|secrets)\[[^\]]+\](?:\.[^.\[' ]+|\[[^\]]+\])*)'`)
+	pathStep  = regexp.MustCompile(`\.([^.\[]+)|\[([^\]]+)\]`)
+)
+
+// leaveOut takes out of file each field compose-go could not read (err names
+// them), so one field never makes the whole file unreadable (#1229). The
+// note shows the value as orig, the file as written, has it. ok is false
+// when err names no field that could be taken out.
+func leaveOut(file, orig []byte, err error) (out []byte, notes []ReportLine, ok bool) {
+	paths := fieldPath.FindAllStringSubmatch(err.Error(), -1)
+	if len(paths) == 0 {
+		return nil, nil, false
+	}
+	var doc, was map[string]any
+	if yaml.Unmarshal(file, &doc) != nil {
+		return nil, nil, false
+	}
+	_ = yaml.Unmarshal(orig, &was)
+	for _, m := range paths {
+		top, rest, _ := strings.Cut(m[1], "[")
+		name, tail, _ := strings.Cut(rest, "]")
+		var steps []string
+		for _, st := range pathStep.FindAllStringSubmatch(tail, -1) {
+			steps = append(steps, st[1]+st[2])
+		}
+		if len(steps) == 0 {
+			continue
+		}
+		at := []string{top, name}
+		at = append(at, steps...)
+		value, found := lookup(was, at)
+		if !found {
+			value, _ = lookup(doc, at)
+		}
+		if !remove(doc, at) {
+			continue
+		}
+		ok = true
+		notes = append(notes, ReportLine{Level: Info, Text: fmt.Sprintf("%s: %s is written as %v, which could not be read; it was left out.", name, strings.Join(steps, "."), quoted(value))})
+	}
+	if !ok {
+		return nil, nil, false
+	}
+	out, mErr := yaml.Marshal(doc)
+	return out, notes, mErr == nil
+}
+
+func quoted(v any) string {
+	if s, ok := v.(string); ok {
+		return strconv.Quote(s)
+	}
+	return fmt.Sprint(v)
+}
+
+// step goes one key or list index down a decoded YAML value.
+func step(node any, key string) (any, bool) {
+	switch x := node.(type) {
+	case map[string]any:
+		v, ok := x[key]
+		return v, ok
+	case []any:
+		i, err := strconv.Atoi(key)
+		if err != nil || i < 0 || i >= len(x) {
+			return nil, false
+		}
+		return x[i], true
+	}
+	return nil, false
+}
+
+func lookup(node any, at []string) (any, bool) {
+	for _, k := range at {
+		var ok bool
+		if node, ok = step(node, k); !ok {
+			return nil, false
+		}
+	}
+	return node, true
+}
+
+// remove takes the value at at out of a map that holds it.
+func remove(doc map[string]any, at []string) bool {
+	parent, ok := lookup(doc, at[:len(at)-1])
+	if !ok {
+		return false
+	}
+	m, ok := parent.(map[string]any)
+	if !ok {
+		return false
+	}
+	if _, ok := m[at[len(at)-1]]; !ok {
+		return false
+	}
+	delete(m, at[len(at)-1])
+	return true
 }
