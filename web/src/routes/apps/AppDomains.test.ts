@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { httpsWords } from '@/routes/apps/AppDomains'
+import { httpsBad, httpsWords, privateName } from '@/routes/apps/AppDomains'
 import type { Address } from '@/routes/services/queries'
 
 const now = Date.parse('2026-11-28T00:00:00Z')
@@ -25,14 +25,28 @@ describe('httpsWords', () => {
 		expect(httpsWords(own({ cert: undefined, dns: { state: 'missing', records: [] } }), now)).toBe(
 			'Waits for DNS',
 		)
-		expect(httpsWords(own({ cert: { host: 'x', notAfter: days(3), lastError: 'rate limited' } }), now)).toBe(
-			'Not issued',
-		)
-		expect(httpsWords(own({ cert: { host: 'x', notAfter: days(-2) } }), now)).toBe('Ran out')
+		const failed = own({ cert: { host: 'x', notAfter: days(3), lastError: 'rate limited' } })
+		expect(httpsWords(failed, now)).toBe('Not issued: rate limited')
+		expect(httpsBad(failed, now)).toBe(true)
+		const out = own({ cert: { host: 'x', notAfter: days(-2) } })
+		expect(httpsWords(out, now)).toBe('Ran out')
+		expect(httpsBad(out, now)).toBe(true)
+		// Waiting is not a failure: it stays quiet.
+		expect(httpsBad(own({ cert: undefined }), now)).toBe(false)
 	})
 	it('says a Stackstead address renews by itself', () => {
 		expect(httpsWords({ kind: 'temporary', host: 'a.sslip.io', note: 'for testing' }, now)).toBe(
 			'Renewed by itself',
 		)
+	})
+})
+
+describe('privateName', () => {
+	it('is the part’s service name on the network', () => {
+		expect(privateName('web')).toBe('web')
+		expect(privateName('telema-pg')).toBe('telema-pg')
+	})
+	it('never keeps a space or capitals, which a name on the network cannot have', () => {
+		expect(privateName('PostgreSQL 18')).toBe('postgresql-18')
 	})
 })

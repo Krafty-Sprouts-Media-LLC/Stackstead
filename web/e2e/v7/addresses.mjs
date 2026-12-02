@@ -99,8 +99,12 @@ const ADDED = (host) => ({
 	removable: true,
 })
 
+/** A state's own answers: its addresses, whether the app has a password, and its parts. */
+let opts = {}
+
 async function routes(p) {
 	added = null
+	opts = {}
 	await p.route(/\/api\/v1\/workspaces\/[^/]+\/projects\/[^/]+\/map/, async (r) => {
 		const res = await r.fetch()
 		const body = await res.json()
@@ -109,13 +113,16 @@ async function routes(p) {
 			json: {
 				...body,
 				environment: { ...(body.environment ?? { id: 'e', name: 'production' }), serverName: 'apps-01' },
-				parts: PARTS,
+				parts: opts.parts ?? PARTS,
 			},
 		})
 	})
 	await p.route(/\/api\/v1\/workspaces\/[^/]+\/services\/p-web\/addresses/, (r) =>
 		r.fulfill({
-			json: { addresses: added ? [...ADDRESSES, ADDED(added)] : ADDRESSES, appHasPassword: false },
+			json: {
+				addresses: [...(opts.addresses ?? ADDRESSES), ...(added ? [ADDED(added)] : [])],
+				appHasPassword: !!opts.appHasPassword,
+			},
 		}),
 	)
 	await p.route(/\/api\/v1\/workspaces\/[^/]+\/services\/p-web\/domains$/, (r) => {
@@ -141,6 +148,24 @@ const NAMED =
 const TEMPED =
 	'the Stackstead address renews its certificate by itself and the server keeps no date for it, so it says "Renewed by itself", not days left'
 
+/** The main address with some fields changed, then the Stackstead address. */
+const mainWith = (over) => [{ ...ADDRESSES[0], ...over }, ADDRESSES[1]]
+/** A third address that serves the app too, asking for the app's password (or not, on purpose). */
+const SHOP = (noPassword) => ({
+	...ADDRESSES[0],
+	id: 'd-shop',
+	host: 'shop.telema.app',
+	role: 'serves',
+	password: noPassword ? 'none' : 'app',
+	noPassword,
+	cert: { host: 'shop.telema.app', notAfter: later(58) },
+})
+const MAIN = '.dm7-row.is-main'
+const MAIN_LIVE = '[data-v7="dm7-row"][data-host="www.telema.app"]'
+/** The drawing has no such state: its words differ from the nearest drawn one, by name. */
+const UNDRAWN = (what) =>
+	`the drawing has no ${what}; compared with the nearest drawn row, only its words differ`
+
 export const addresses7 = {
 	name: 'addresses',
 	draw: '#/app/telema/domains',
@@ -152,6 +177,27 @@ export const addresses7 = {
 		'dm7-pa @text': NAMED,
 		'dm7-pa width': NAMED,
 		'dm7-https-temp @text': TEMPED,
+		'menu @text': UNDRAWN('switch line in a menu'),
+		'menu height': UNDRAWN('switch line in a menu'),
+		'menu @icons': UNDRAWN('switch line in a menu (a globe and a switch)'),
+		'menu width': UNDRAWN('switch line in a menu (the longer words)'),
+		'menu-item @text': UNDRAWN('serving address with a password'),
+		'menu-switch @text': UNDRAWN('switch line'),
+		'menu-switch @icons': UNDRAWN('switch line (a globe and a switch)'),
+		'dm7-row-open @text': UNDRAWN('address public on purpose'),
+		'dm7-row-open @icons': UNDRAWN('address public on purpose (a globe for the lock)'),
+		'dm7-a-open @text': UNDRAWN('address public on purpose'),
+		'dm7-a-open @icons': UNDRAWN('address public on purpose (a globe for the lock)'),
+		'dm7-https-pending @text': UNDRAWN('certificate being issued'),
+		'dm7-https-failed @text': UNDRAWN('failed certificate'),
+		'dm7-https-failed height': UNDRAWN('failed certificate (its reason takes more lines)'),
+		'dm7-https-failed color': UNDRAWN('failed certificate (the warning tone)'),
+		'dm7-https-failed @icons': UNDRAWN('failed certificate (a warning mark)'),
+		'dm7-dns-off @text': UNDRAWN('domain whose DNS points elsewhere'),
+		'dm7-dns-off @icons': UNDRAWN('domain whose DNS points elsewhere'),
+		'dm7-dns-off height': UNDRAWN('domain whose DNS points elsewhere (the server’s fix takes more lines)'),
+		'dm7-dns-off color': UNDRAWN('domain whose DNS points elsewhere (the warning tone)'),
+		'dm7-a-off @icons': UNDRAWN('domain whose DNS points elsewhere (the lock in the warning tone)'),
 	},
 	elements: [
 		{ name: 'dm7', draw: '.dm7', place: true, without: TECH },
@@ -178,6 +224,153 @@ export const addresses7 = {
 		{ name: 'dm7-pa', draw: '.dm7-pa', all: true },
 	],
 	states: [
+		{
+			// The app has a password: the switch in a serving address's menu (off), and the row itself.
+			name: 'password',
+			routes: () => {
+				opts = { appHasPassword: true, addresses: [...ADDRESSES, SHOP(false)] }
+			},
+			prepareDraw: (p) => p.click('.dm7-row:not(.is-main):not(.dm7-in) [data-act="menu"]'),
+			prepareLive: (p) => p.click('[data-host="shop.telema.app"] button[aria-label="More"]'),
+			elements: [
+				{ name: 'menu', draw: '.dm7 .menu', numbers: UNDRAWN('switch line') },
+				{ name: 'menu-item', draw: '.dm7 .menu button', live: '[data-v7="menu-item"][role="menuitem"]' },
+				{
+					name: 'menu-switch',
+					draw: '.dm7 .menu button',
+					live: '[data-v7="menu-item"][role="menuitemcheckbox"]',
+				},
+			],
+		},
+		{
+			// An address public on purpose: "No password, on purpose" and the globe, on its row.
+			name: 'no-password',
+			routes: () => {
+				opts = { appHasPassword: true, addresses: [...ADDRESSES, SHOP(true)] }
+			},
+			elements: [
+				{
+					name: 'dm7-row-open',
+					draw: '.dm7-row:not(.is-main):not(.dm7-in)',
+					live: '[data-host="shop.telema.app"]',
+				},
+				{
+					name: 'dm7-a-open',
+					draw: '.dm7-row:not(.is-main):not(.dm7-in) .dm7-a',
+					live: '[data-host="shop.telema.app"] [data-v7="dm7-a"]',
+				},
+			],
+		},
+		{
+			// A certificate being issued: quiet words.
+			name: 'cert-pending',
+			routes: () => {
+				opts = { addresses: mainWith({ cert: undefined }) }
+			},
+			elements: [
+				{
+					name: 'dm7-https-pending',
+					draw: `${MAIN} > .dm7-c:nth-child(3)`,
+					live: `${MAIN_LIVE} [data-v7="dm7-https"]`,
+				},
+			],
+		},
+		{
+			// A certificate that failed: the warning tone and its reason.
+			name: 'cert-failed',
+			routes: () => {
+				opts = {
+					addresses: mainWith({
+						cert: {
+							host: 'www.telema.app',
+							notAfter: later(3),
+							lastError: 'too many certificates for this domain this week',
+						},
+					}),
+				}
+			},
+			elements: [
+				{
+					name: 'dm7-https-failed',
+					draw: `${MAIN} > .dm7-c:nth-child(3)`,
+					live: `${MAIN_LIVE} [data-v7="dm7-https"]`,
+				},
+			],
+		},
+		{
+			// An own domain whose DNS does not point here: the warning lock and the server's fix.
+			name: 'dns-elsewhere',
+			routes: () => {
+				opts = {
+					addresses: mainWith({
+						cert: undefined,
+						dns: {
+							state: 'elsewhere',
+							records: ['198.51.100.7'],
+							fix: 'www.telema.app points to 198.51.100.7, not this server.',
+						},
+					}),
+				}
+			},
+			elements: [
+				{
+					name: 'dm7-dns-off',
+					draw: `${MAIN} > .dm7-c:nth-child(4)`,
+					live: `${MAIN_LIVE} > [data-v7="dm7-c"]`,
+				},
+				{ name: 'dm7-a-off', draw: `${MAIN} .dm7-a`, live: `${MAIN_LIVE} [data-v7="dm7-a"]` },
+			],
+		},
+		{
+			// An app with no part on the internet.
+			name: 'empty',
+			routes: () => {
+				opts = { parts: PARTS.map((x) => ({ ...x, public: false })), addresses: [] }
+			},
+			prepareDraw: (p) =>
+				p.evaluate(() => {
+					for (const x of appOf('telema').parts) x.public = false
+					render()
+				}),
+			elements: [{ name: 'dm7-empty', draw: '.dm7-empty' }],
+		},
+		{
+			// Another inside-the-server list: Worker listens on a port, and Web reaches it.
+			name: 'inside',
+			routes: () => {
+				opts = {
+					parts: PARTS.map((x) =>
+						x.id === 'p-worker'
+							? { ...x, port: 8080 }
+							: x.id === 'p-web'
+								? { ...x, reaches: [...x.reaches, 'p-worker'] }
+								: x,
+					),
+				}
+			},
+			prepareDraw: (p) =>
+				p.evaluate(() => {
+					const a = appOf('telema')
+					a.parts.find((x) => x.id === 'worker').port = 8080
+					a.parts.find((x) => x.id === 'web').reaches.push('worker')
+					render()
+				}),
+			elements: [
+				{
+					name: 'dm7-table',
+					draw: '.dm7-sec:last-child .dm7-table',
+					live: '[data-v7="dm7-sec"]:last-of-type [data-v7="dm7-table"]',
+					without: TECH,
+				},
+				{
+					name: 'dm7-row',
+					draw: '.dm7-in.dm7-row',
+					live: '[data-v7="dm7-sec"]:last-of-type [data-v7="dm7-row"]',
+					all: true,
+					without: TECH,
+				},
+			],
+		},
 		{
 			name: 'checking',
 			prepareDraw: async (p) => {

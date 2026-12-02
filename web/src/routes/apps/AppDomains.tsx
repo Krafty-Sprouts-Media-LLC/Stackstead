@@ -53,15 +53,34 @@ const WHAT: Record<MapPart['role'], string> = {
 	proxy: 'In front of the app',
 }
 
+/**
+ * A part's name on the app's network: its service name, which is the alias the helper gives its
+ * containers (internal/deploys desired.go). Service names are already lowercase letters, digits
+ * and dashes; anything else is made so, as a name on the network must be.
+ */
+export function privateName(name: string): string {
+	return name
+		.toLowerCase()
+		.replace(/[^a-z0-9-]+/g, '-')
+		.replace(/^-+|-+$/g, '')
+}
+
 /** One address with the part it reaches. */
 type Line = { part: MapPart; a: Address }
 
 const roleOf = (a: Address): AddressRole => a.role ?? 'main'
 
-/** Days until an address's certificate runs out, or its state in words. */
+/** A certificate that failed or ran out: the warning tone, with its reason. */
+export function httpsBad(a: Address, now = Date.now()): boolean {
+	if (a.kind !== 'own') return false
+	if (a.cert?.lastError) return true
+	return !!a.cert?.notAfter && Date.parse(a.cert.notAfter) < now
+}
+
+/** Days until an address's certificate runs out, or its state in words (a failure with its reason). */
 export function httpsWords(a: Address, now = Date.now()): string {
 	if (a.kind !== 'own') return 'Renewed by itself'
-	if (a.cert?.lastError) return 'Not issued'
+	if (a.cert?.lastError) return `Not issued: ${a.cert.lastError}`
 	if (!a.cert?.notAfter)
 		return a.dns.state === 'points-here' || a.dns.state === 'proxied-cloudflare'
 			? 'Being issued'
@@ -320,11 +339,13 @@ export function AppDomains({
 					const role = roleOf(a)
 					const key = a.kind === 'own' ? a.id : a.host
 					const own = a.kind === 'own' ? a : null
-					const canSwitch = !!own && appHasPassword && own.password !== 'own' && role !== 'redirect'
+					const canSwitch =
+						!!own && appHasPassword && own.password !== 'own' && (role !== 'redirect' || !!own.noPassword)
 					return (
 						<div
 							key={key}
 							data-v7="dm7-row"
+							data-host={a.host}
 							className={cn(
 								'grid min-h-15 grid-cols-dm7 items-center gap-4.5 px-4.5 py-2.5 @max-dm7:grid-cols-dm7-fold @max-dm7:gap-x-3.5 @max-dm7:gap-y-1.5',
 								i > 0 && 'border-t border-line',
@@ -341,6 +362,7 @@ export function AppDomains({
 									<b className="block font-semibold break-all">{a.host}</b>
 									<span className="block text-fine text-ink-3">
 										{a.kind === 'own' ? 'Your domain' : 'Stackstead address'}
+										{own?.wwwRedirect ? ` · www.${a.host} sends here` : ''}
 										{own?.noPassword ? ' · No password, on purpose' : ''}
 									</span>
 								</span>
@@ -371,8 +393,12 @@ export function AppDomains({
 							</div>
 							<div
 								data-v7={a.kind === 'own' ? 'dm7-https' : 'dm7-https-temp'}
-								className="flex items-center gap-1.5 text-more text-ink-2 @max-dm7:col-start-1"
+								className={cn(
+									'flex items-center gap-1.5 text-more @max-dm7:col-start-1',
+									httpsBad(a) ? 'text-warn-ink' : 'text-ink-2',
+								)}
 							>
+								{httpsBad(a) && <Glyph name="alert" size="sm" className="shrink-0" />}
 								{httpsWords(a)}
 							</div>
 							<div
@@ -406,7 +432,7 @@ export function AppDomains({
 											target="_blank"
 											rel="noreferrer"
 											aria-label="Open"
-											title="Open in a new tab"
+											data-tip="Open in a new tab"
 											className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
 										>
 											<Glyph name="external" size="sm" />
@@ -414,7 +440,7 @@ export function AppDomains({
 										<button
 											type="button"
 											aria-label="Copy"
-											title="Copy the address"
+											data-tip="Copy the address"
 											className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
 											onClick={() => copy(`https://${a.host}`)}
 										>
@@ -443,7 +469,7 @@ export function AppDomains({
 												<div
 													role="menu"
 													data-v7="menu"
-													className="absolute top-8.5 right-0 z-40 min-w-55 rounded-12 bg-bg p-1.5 shadow-float"
+													className="absolute top-8.5 right-0 z-40 w-max min-w-55 rounded-12 bg-bg p-1.5 shadow-float"
 												>
 													<MenuItem
 														icon="arrow"
@@ -511,7 +537,7 @@ export function AppDomains({
 					)}
 					<span className="flex-1" />
 					<span className="text-note text-ink-3">
-						{lines.some((l) => l.a.kind !== 'own') && owns.length > 0
+						{lines.some((l) => l.a.kind !== 'own')
 							? 'The Stackstead address stays as a backup if your DNS breaks. '
 							: ''}
 						Certificates from Let’s Encrypt, renewed 30 days early.
@@ -522,7 +548,7 @@ export function AppDomains({
 	) : (
 		<div
 			data-v7="dm7-empty"
-			className="flex max-w-190 items-start gap-3.5 rounded-14 bg-side px-5.5 py-5 text-ink-2"
+			className="mt-6 flex max-w-190 items-start gap-3.5 rounded-14 bg-side px-5.5 py-5 text-ink-2"
 		>
 			<Glyph name="globe" />
 			<p>
@@ -553,7 +579,7 @@ export function AppDomains({
 				</div>
 				{shown.map((p, i) => {
 					const by = shown.filter((q) => q.reaches.includes(p.id)).map((q) => q.name)
-					const addr = p.outside ? '' : p.port ? `${p.name.toLowerCase()}:${p.port}` : ''
+					const addr = p.outside ? '' : p.port ? `${privateName(p.name)}:${p.port}` : ''
 					return (
 						<div
 							key={p.id}
@@ -591,7 +617,7 @@ export function AppDomains({
 										<button
 											type="button"
 											aria-label="Copy"
-											title="Copy"
+											data-tip="Copy"
 											className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
 											onClick={() => copy(addr)}
 										>

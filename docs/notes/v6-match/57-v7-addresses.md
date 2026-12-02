@@ -22,3 +22,13 @@ Drawing: `redesign/v7/views/domains7.js` (version b, `tabDomains7b`) at `#/app/t
 2. The Stackstead address's HTTPS says "Renewed by itself": the server keeps no date for its certificate.
 3. A part's private address is its own name on the network (`web:3000`), not the drawing's sample (`telema-web:3000`).
 4. The add row has no More options: a path, www, Cloudflare proxying and an address's own password are no longer offered when adding (the app's password covers every address since #1181).
+
+## Changes after review (owner, 2026-12-02)
+
+- Force HTTPS has no control: every address is added with it on, and an address with a password is always HTTPS.
+- An address with the www redirect on says so on its row ("www.<host> sends here"); no www option when adding in 1.6.0.
+- The main address keeps only Open and Copy; to make it public, make another address main first. A redirect row shows the switch while it is already on, so it can be turned off.
+- A failed or ran-out certificate is in the warning tone with its reason; "Waits for DNS" and "Being issued" stay quiet.
+- The Stackstead-address footer line shows whenever a Stackstead address exists; the empty state has its 24px margin; buttons carry the drawing's tooltips; the Stackstead way line says Addresses.
+- A part's private address is its service name, the alias the helper gives it, made safe for the network.
+- The check adds: the app's password with the switch in a menu, an address public on purpose, a certificate being issued and one failed, a domain whose DNS points elsewhere, the empty state, and another inside-the-server list. Where the drawing has no such state, the nearest drawn row is compared and only what differs is waived, each by name.
