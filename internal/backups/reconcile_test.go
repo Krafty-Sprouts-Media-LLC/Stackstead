@@ -287,6 +287,19 @@ func TestKeepClearsTheGoneReason(t *testing.T) {
 	if r := runByID(t, x, id); r.Reason != "" || !r.Kept {
 		t.Fatalf("kept run = %+v", r)
 	}
+	// A run whose gone mark sits before an earlier reason gets that reason
+	// back (#1232).
+	const earlier = "Copied while the app ran: its SQLite files may not start again."
+	other := reconcileRun(t, x, "volumes", strings.Repeat("2b", 32), at(2, 0).Add(-48*time.Hour))
+	if _, err := x.pool.Exec(context.Background(), `update backup_runs set reason = $2 where id = $1`, other, backups.GoneReason+" "+earlier); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.exec(t, admin, "backup.keep", map[string]any{"runId": other, "keep": true}); err != nil {
+		t.Fatal(err)
+	}
+	if r := runByID(t, x, other); r.Reason != earlier || !r.Kept {
+		t.Fatalf("kept run = %+v, want reason %q", r, earlier)
+	}
 }
 
 // A deleted app's point the storage no longer holds is no longer counted
