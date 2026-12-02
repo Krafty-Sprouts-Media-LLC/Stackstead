@@ -7,9 +7,12 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +20,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/files"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/filesvc"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -33,10 +37,62 @@ type fakeFiles struct {
 	jobs    []proto.Job       // every file job, in order
 	ends    map[uint32]chan struct{}
 	bufs    map[uint32][]byte
+	free    int64 // what stat says is free on the volume's disk
+	old     bool  // a helper from before the Files guards (#1234)
+}
+
+// Hello is the helper's hello: it keeps the Files guards unless old.
+func (f *fakeFiles) Hello(uuid.UUID) (proto.Hello, bool) {
+	return proto.Hello{Caps: &proto.HelperCaps{InWindow: true, FilesGuard: !f.old}}, true
+}
+
+// coded is a helper refusal with its code (#1234).
+func coded(j proto.Job, code, msg string) proto.JobResult {
+	r := refusal(j, msg)
+	r.Files = &proto.FilesResult{Error: msg, Code: code}
+	return r
+}
+
+// change answers the jobs that change or read one file in place, as the
+// helper's guards do: a save of an older version, and NoSecret on a folder
+// that holds a secret-looking name, are refused.
+func (f *fakeFiles) change(j proto.Job) proto.JobResult {
+	fj := j.Files
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ok := proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true}
+	switch fj.Op {
+	case proto.FilesStat:
+		fr := &proto.FilesResult{Free: f.free}
+		if b, there := f.files[fj.Path]; there {
+			fr.Entries = []proto.FileEntry{{Name: path.Base(fj.Path), Kind: "file", Size: int64(len(b))}}
+		}
+		ok.Files = fr
+	case proto.FilesRead:
+		b, there := f.files[fj.Path]
+		if !there {
+			return refusal(j, fj.Path+" was not found")
+		}
+		ok.Files = &proto.FilesResult{Content: b}
+	case proto.FilesWrite:
+		if b, there := f.files[fj.Path]; fj.Base != "" && (!there || files.Version(b) != fj.Base) {
+			return coded(j, proto.FilesChanged, path.Base(fj.Path)+" changed since you opened it.")
+		}
+		f.files[fj.Path] = fj.Content
+	case proto.FilesDelete, proto.FilesRename:
+		if fj.NoSecret {
+			for p := range f.files {
+				if strings.HasPrefix(p, fj.Path+"/") && files.IsSecret(p) {
+					return coded(j, proto.FilesSecret, fj.Path+" holds "+p+", which only an admin or owner can open, so only they can delete or move it.")
+				}
+			}
+		}
+	}
+	return ok
 }
 
 func newFakeFiles() *fakeFiles {
-	return &fakeFiles{streams: filesvc.NewStreams(), files: map[string][]byte{},
+	return &fakeFiles{streams: filesvc.NewStreams(), files: map[string][]byte{}, free: 100 << 30,
 		uploads: map[string][]byte{}, ends: map[uint32]chan struct{}{}, bufs: map[uint32][]byte{}}
 }
 
@@ -55,8 +111,11 @@ func (f *fakeFiles) record(j proto.Job) {
 func (f *fakeFiles) RunJob(_ context.Context, server uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
 	f.record(j)
 	fj := j.Files
-	if fj == nil || (fj.Op != proto.FilesGet && fj.Op != proto.FilesTar) {
+	if fj == nil {
 		return refusal(j, "unexpected job"), nil
+	}
+	if fj.Op != proto.FilesGet && fj.Op != proto.FilesTar {
+		return f.change(j), nil
 	}
 	f.mu.Lock()
 	body, ok := f.files[fj.Path]
@@ -86,6 +145,9 @@ func (f *fakeFiles) StartJob(_ context.Context, _ uuid.UUID, j proto.Job) (func(
 		got := f.bufs[j.Stream]
 		if fj == nil || int64(len(got)) != fj.Size {
 			return refusal(j, "the upload stopped early, so the file was not replaced"), nil
+		}
+		if _, there := f.files[fj.Path]; there && !fj.Replace {
+			return coded(j, proto.FilesExists, fj.Path+" is already there"), nil
 		}
 		f.uploads[fj.Path] = got
 		return proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true}, nil
@@ -125,12 +187,15 @@ func (f *fakeFiles) lastOp() string {
 
 // newFilesEnv is a server whose helper is the fake, with an app that has a
 // writable volume "data" and a read-only volume "ro".
-func newFilesEnv(t *testing.T) (*env, *fakeFiles, *http.Client, string, string) {
+func newFilesEnv(t *testing.T, change ...func(*api.Deps)) (*env, *fakeFiles, *http.Client, string, string) {
 	t.Helper()
 	f := newFakeFiles()
 	e := newServerEnvChange(t, nil, func(d *api.Deps) {
 		d.LogJobs = f
 		d.Files = &filesvc.Transport{Jobs: f, Starter: f, Hub: f, Streams: f.streams}
+		for _, c := range change {
+			c(d)
+		}
 	})
 	owner, ws := e.admin()
 	_, _, svc, _ := e.project(t, owner, ws)
@@ -311,5 +376,222 @@ func TestFilesUploadRefusedOnReadOnlyVolume(t *testing.T) {
 	f.mu.Unlock()
 	if n != 0 {
 		t.Errorf("a read-only volume took an upload")
+	}
+}
+
+// A path that leaves the volume is refused before the helper is asked, for
+// every way the Files tab names one (#815; the V7 Files tab, 2026-12-01).
+func TestFilesPathOutsideTheVolumeIsRefused(t *testing.T) {
+	e, f, owner, ws, svc := newFilesEnv(t)
+	out := url.QueryEscape("../../etc/passwd")
+	for _, c := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", filesPath(ws, svc, "?volume=data&path="+out), nil},
+		{"GET", filesPath(ws, svc, "/download?volume=data&path="+out), nil},
+		{"GET", filesPath(ws, svc, "/archive?volume=data&path="+out), nil},
+		{"GET", filesPath(ws, svc, "/content?volume=data&path="+out), nil},
+		{"PUT", filesPath(ws, svc, "/content?volume=data"), map[string]any{"path": "../x.txt", "content": "x"}},
+		{"POST", filesPath(ws, svc, "/folders?volume=data&path="+out), nil},
+		{"POST", filesPath(ws, svc, "/rename?volume=data"), map[string]any{"path": "a.txt", "to": "../a.txt"}},
+		{"POST", filesPath(ws, svc, "/rename?volume=data"), map[string]any{"path": "../a.txt", "to": "b.txt"}},
+		{"DELETE", filesPath(ws, svc, "?volume=data&path="+out), nil},
+	} {
+		code, body := e.do(owner, c.method, c.path, c.body)
+		if code < 400 || code >= 500 {
+			t.Errorf("%s %s = %d %v, want it refused", c.method, c.path, code, body)
+		}
+	}
+	code, _, _ := rawDo(t, e, owner, "PUT", filesPath(ws, svc, "/upload?volume=data&path="+out), strings.NewReader("x"), false)
+	if code < 400 || code >= 500 {
+		t.Errorf("upload outside the volume = %d, want it refused", code)
+	}
+	if op := f.lastOp(); op != "" {
+		t.Errorf("a path outside the volume reached the helper (%q)", op)
+	}
+}
+
+// bodyCode is the code in an API error body.
+func bodyCode(body []byte) string {
+	var out map[string]any
+	_ = json.Unmarshal(body, &out)
+	return errCode(out)
+}
+
+// An upload never replaces a file unless the person chose Replace (#1234).
+func TestFilesUploadAsksBeforeReplacing(t *testing.T) {
+	e, f, owner, ws, svc := newFilesEnv(t)
+	f.files["a.txt"] = []byte("old")
+	code, _, body := rawDo(t, e, owner, "PUT", filesPath(ws, svc, "/upload?volume=data&path=a.txt"), strings.NewReader("new"), false)
+	if code != 409 || bodyCode(body) != "files_exists" {
+		t.Fatalf("upload over a.txt = %d %s, want 409 files_exists", code, body)
+	}
+	if f.lastOp() != proto.FilesStat {
+		t.Errorf("the refused upload went past the check (%q)", f.lastOp())
+	}
+	code, _, body = rawDo(t, e, owner, "PUT", filesPath(ws, svc, "/upload?volume=data&path=a.txt&replace=1"), strings.NewReader("new"), false)
+	if code != 200 {
+		t.Fatalf("upload with Replace = %d %s", code, body)
+	}
+	f.mu.Lock()
+	got := string(f.uploads["a.txt"])
+	f.mu.Unlock()
+	if got != "new" {
+		t.Errorf("uploaded = %q", got)
+	}
+}
+
+// An upload over the limit is refused before a byte is sent (#1234).
+func TestFilesUploadOverTheLimitIsRefused(t *testing.T) {
+	e, f, owner, ws, svc := newFilesEnv(t, func(d *api.Deps) { d.FilesUploadMax = 4 })
+	code, _, body := rawDo(t, e, owner, "PUT", filesPath(ws, svc, "/upload?volume=data&path=a.txt"), strings.NewReader("12345"), false)
+	if code != 413 || bodyCode(body) != "files_too_big" || !strings.Contains(string(body), "4 bytes") {
+		t.Fatalf("upload over the limit = %d %s, want 413 files_too_big naming the limit", code, body)
+	}
+	if op := f.lastOp(); op != "" {
+		t.Errorf("an upload over the limit reached the helper (%q)", op)
+	}
+}
+
+// An upload the disk cannot hold, with the margin, is refused (#1234).
+func TestFilesUploadWithoutRoomIsRefused(t *testing.T) {
+	e, f, owner, ws, svc := newFilesEnv(t)
+	f.free = proto.FilesUploadMargin + 2
+	code, _, body := rawDo(t, e, owner, "PUT", filesPath(ws, svc, "/upload?volume=data&path=a.txt"), strings.NewReader("12345"), false)
+	if code != 507 || bodyCode(body) != "files_space" {
+		t.Fatalf("upload without room = %d %s, want 507 files_space", code, body)
+	}
+}
+
+// The dashboard asks upload-check before it sends a file's bytes, and gets the
+// same refusals an upload would, with nothing sent or written (review of #1228).
+func TestFilesUploadCheckAnswersBeforeTheBytes(t *testing.T) {
+	e, f, owner, ws, svc := newFilesEnv(t, func(d *api.Deps) { d.FilesUploadMax = 8 << 20 })
+	f.files["a.txt"] = []byte("old")
+	check := func(q string) (int, []byte) {
+		code, _, body := rawDo(t, e, owner, "GET", filesPath(ws, svc, "/upload-check?volume=data&"+q), nil, false)
+		return code, body
+	}
+	if code, body := check("path=a.txt&size=5"); code != 409 || bodyCode(body) != "files_exists" {
+		t.Errorf("check over a.txt = %d %s, want 409 files_exists", code, body)
+	}
+	if code, body := check("path=a.txt&size=5&replace=1"); code != 200 {
+		t.Errorf("check with Replace = %d %s, want 200", code, body)
+	}
+	if code, body := check("path=b.bin&size=9000000"); code != 413 || bodyCode(body) != "files_too_big" {
+		t.Errorf("check over the limit = %d %s, want 413 files_too_big", code, body)
+	}
+	f.free = proto.FilesUploadMargin + 2
+	if code, body := check("path=b.bin&size=5"); code != 507 || bodyCode(body) != "files_space" {
+		t.Errorf("check without room = %d %s, want 507 files_space", code, body)
+	}
+	if code, _ := check("path=b.bin"); code != 422 {
+		t.Errorf("check without a size = %d, want 422", code)
+	}
+	if code, _ := check("path=.env&size=1"); code != 200 {
+		t.Errorf("owner checks .env = %d, want 200", code)
+	}
+	f.mu.Lock()
+	n := len(f.uploads)
+	f.mu.Unlock()
+	if n != 0 || string(f.files["a.txt"]) != "old" {
+		t.Errorf("a check wrote something: uploads %d, a.txt %q", n, f.files["a.txt"])
+	}
+}
+
+// A developer's check of a secret-looking name is refused as its upload is.
+func TestFilesUploadCheckSecretNeedsAdmin(t *testing.T) {
+	e, _, owner, ws, svc := newFilesEnv(t)
+	developer, _ := e.join(owner, ws, "dev@example.com", "developer")
+	code, _, _ := rawDo(t, e, developer, "GET", filesPath(ws, svc, "/upload-check?volume=data&path=.env&size=3"), nil, false)
+	if code != 403 {
+		t.Fatalf("developer checks .env = %d, want 403", code)
+	}
+}
+
+// A save names the version it opened; a file changed since is kept (#1234).
+func TestFilesSaveOfAChangedFileIsRefused(t *testing.T) {
+	e, f, owner, ws, svc := newFilesEnv(t)
+	f.files["a.txt"] = []byte("one")
+	code, out := e.do(owner, "GET", filesPath(ws, svc, "/content?volume=data&path=a.txt"), nil)
+	if code != 200 || out["version"] != files.Version([]byte("one")) {
+		t.Fatalf("open = %d %v, want the version", code, out)
+	}
+	f.mu.Lock()
+	f.files["a.txt"] = []byte("two") // the app changed it
+	f.mu.Unlock()
+	code, out = e.do(owner, "PUT", filesPath(ws, svc, "/content?volume=data"), map[string]any{"path": "a.txt", "content": "mine", "version": files.Version([]byte("one"))})
+	errBody, _ := out["error"].(map[string]any)
+	if code != 409 || errBody["code"] != "files_changed" {
+		t.Fatalf("save of an old version = %d %v, want 409 files_changed", code, out)
+	}
+	f.mu.Lock()
+	got := string(f.files["a.txt"])
+	f.mu.Unlock()
+	if got != "two" {
+		t.Errorf("content = %q, want the app's version kept", got)
+	}
+}
+
+// A folder holding a secret-looking file is deleted or renamed only by those
+// who may open that file (#1234).
+func TestFilesFolderHoldingASecretNeedsAdmin(t *testing.T) {
+	e, f, owner, ws, svc := newFilesEnv(t)
+	developer, _ := e.join(owner, ws, "dev@example.com", "developer")
+	f.files["site/.env"] = []byte("K=1")
+	code, out := e.do(developer, "DELETE", filesPath(ws, svc, "?volume=data&path=site"), nil)
+	if code != 403 {
+		t.Fatalf("developer deletes site = %d %v, want 403", code, out)
+	}
+	code, out = e.do(developer, "POST", filesPath(ws, svc, "/rename?volume=data"), map[string]any{"path": "site", "to": "web"})
+	if code != 403 {
+		t.Fatalf("developer renames site = %d %v, want 403", code, out)
+	}
+	code, out = e.do(developer, "POST", filesPath(ws, svc, "/rename?volume=data"), map[string]any{"path": "notes.txt", "to": "notes.pem"})
+	if code != 403 {
+		t.Fatalf("developer renames to a secret-looking name = %d %v, want 403", code, out)
+	}
+	if code, out := e.do(owner, "DELETE", filesPath(ws, svc, "?volume=data&path=site"), nil); code != 200 {
+		t.Fatalf("owner deletes site = %d %v", code, out)
+	}
+	f.mu.Lock()
+	last := f.jobs[len(f.jobs)-1].Files
+	f.mu.Unlock()
+	if last.NoSecret {
+		t.Error("an owner's delete was sent with NoSecret")
+	}
+}
+
+// A helper from before the guards gets no change (#1234).
+func TestFilesChangesNeedAHelperThatGuards(t *testing.T) {
+	e, f, owner, ws, svc := newFilesEnv(t)
+	f.old = true
+	code, out := e.do(owner, "POST", filesPath(ws, svc, "/folders?volume=data&path=new"), nil)
+	if code != 422 || !strings.Contains(fmt.Sprint(out), "Update this server's helper") {
+		t.Fatalf("change on an older helper = %d %v", code, out)
+	}
+	code, _, body := rawDo(t, e, owner, "PUT", filesPath(ws, svc, "/upload?volume=data&path=a.txt"), strings.NewReader("x"), false)
+	if code != 422 || !strings.Contains(string(body), "Update this server's helper") {
+		t.Fatalf("upload on an older helper = %d %s", code, body)
+	}
+	if op := f.lastOp(); op != "" {
+		t.Errorf("an older helper got a job (%q)", op)
+	}
+}
+
+// A save names the version it changes; without one (or with anything but a
+// version) nothing is written (#1234).
+func TestFilesSaveNeedsTheVersionOpened(t *testing.T) {
+	e, f, owner, ws, svc := newFilesEnv(t)
+	f.files["a.txt"] = []byte("one")
+	for _, v := range []string{"", "x,base=", strings.Repeat("A", 64)} {
+		code, out := e.do(owner, "PUT", filesPath(ws, svc, "/content?volume=data"), map[string]any{"path": "a.txt", "content": "mine", "version": v})
+		if code != 422 {
+			t.Errorf("save with version %q = %d %v, want 422", v, code, out)
+		}
+	}
+	if op := f.lastOp(); op != "" {
+		t.Errorf("a save without a version reached the helper (%q)", op)
 	}
 }

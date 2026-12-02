@@ -95,6 +95,7 @@ export function AppTabs({
 		['metrics', 'Metrics', true],
 		['logs', 'Logs', dev],
 		['terminal', 'Terminal', dev],
+		['files', 'Files', true],
 		['variables', 'Variables', dev],
 		['domains', 'Addresses', dev],
 		['settings', 'Settings', dev],

@@ -169,13 +169,16 @@ func TestDownloadRefusalComesBackAsInvalid(t *testing.T) {
 func TestUploadSendsTheBodyThenTheEndFrame(t *testing.T) {
 	s := NewStreams()
 	var seen proto.FilesJob
-	h := newFake(func(h *fakeHelper, j proto.Job) proto.JobResult {
+	h := guardHelper{guards: true, fakeHelper: newFake(func(h *fakeHelper, j proto.Job) proto.JobResult {
+		if j.Files.Op == proto.FilesStat {
+			return proto.JobResult{ID: j.ID, OK: true, Files: &proto.FilesResult{Free: 100 << 30}}
+		}
 		seen = *j.Files
 		return proto.JobResult{ID: j.ID, OK: true}
-	})
+	})}
 	tr := &Transport{Jobs: h, Starter: h, Hub: h, Streams: s}
 	body := strings.NewReader("the whole file")
-	if err := tr.Upload(context.Background(), target(false), "docs/a.txt", 14, body); err != nil {
+	if err := tr.Upload(context.Background(), target(false), "docs/a.txt", 14, body, false); err != nil {
 		t.Fatal(err)
 	}
 	if seen.Op != proto.FilesPut || seen.Size != 14 || seen.Path != "docs/a.txt" {
@@ -192,11 +195,14 @@ func TestUploadSendsTheBodyThenTheEndFrame(t *testing.T) {
 
 func TestUploadRefusalIsReturned(t *testing.T) {
 	s := NewStreams()
-	h := newFake(func(h *fakeHelper, j proto.Job) proto.JobResult {
+	h := guardHelper{guards: true, fakeHelper: newFake(func(h *fakeHelper, j proto.Job) proto.JobResult {
+		if j.Files.Op == proto.FilesStat {
+			return proto.JobResult{ID: j.ID, OK: true, Files: &proto.FilesResult{Free: 100 << 30}}
+		}
 		return proto.JobResult{ID: j.ID, OK: false, Message: "the upload stopped after 4 of 14 bytes, so the file was not replaced"}
-	})
+	})}
 	tr := &Transport{Jobs: h, Starter: h, Hub: h, Streams: s}
-	err := tr.Upload(context.Background(), target(false), "a.txt", 14, strings.NewReader("half"))
+	err := tr.Upload(context.Background(), target(false), "a.txt", 14, strings.NewReader("half"), false)
 	var ie *actions.InvalidError
 	if !errors.As(err, &ie) || !strings.Contains(ie.Message, "not replaced") {
 		t.Errorf("err = %v, want the helper's refusal", err)
