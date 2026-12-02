@@ -125,13 +125,16 @@ async function unroll(page, selectors) {
  * (white space run together), its icons (each svg's shapes, tag and
  * attributes, in order) and where it falls in the page's order.
  */
-async function stylesOf(page, selector, props, index = 0, without = null) {
+async function stylesOf(page, selector, props, index = 0, without = null, hide = null) {
 	return page.evaluate(
-		([sel, ps, at, wo]) => {
+		([sel, ps, at, wo, hd]) => {
 			// The drawn matches: the drawing keeps hidden twins (a detail under its row and beside the list).
 			const drawn = [...document.querySelectorAll(sel)].filter((x) => x.getClientRects().length > 0)
 			const el = drawn[at]
 			if (!el) return null
+			// `hide`: these boxes inside it are left out of everything (words, icons, sizes).
+			const gone = hd ? [...el.querySelectorAll(hd)] : []
+			for (const h of gone) h.style.setProperty('display', 'none', 'important')
 			// `without`: the words of these boxes inside it are left out (compared on their own element).
 			const hidden = wo ? [...el.querySelectorAll(wo)] : []
 			for (const h of hidden) h.style.setProperty('display', 'none', 'important')
@@ -153,7 +156,7 @@ async function stylesOf(page, selector, props, index = 0, without = null) {
 						)
 						.join(''),
 				)
-			return {
+			const out = {
 				...Object.fromEntries(ps.map((p) => [p, cs.getPropertyValue(p)])),
 				'@text': text,
 				'@count': drawn.length,
@@ -164,8 +167,10 @@ async function stylesOf(page, selector, props, index = 0, without = null) {
 				// Its place in the page, to check the elements come in the drawn order.
 				'@order': [...document.querySelectorAll('*')].indexOf(el),
 			}
+			for (const h of gone) h.style.removeProperty('display')
+			return out
 		},
-		[selector, props, index, without],
+		[selector, props, index, without, hide],
 	)
 }
 
@@ -195,8 +200,8 @@ async function compare(pg, state, width, draw, live) {
 		const lsel = el.live ?? `[data-v7="${el.name}"]`
 		// `without` (or `except`): the words of these boxes inside are left out; they are compared on their own.
 		el.without ??= el.except
-		const d0 = await stylesOf(draw, el.draw, props, 0, el.without?.draw)
-		const l0 = await stylesOf(live, lsel, props, 0, el.without?.live)
+		const d0 = await stylesOf(draw, el.draw, props, 0, el.without?.draw, el.hide?.draw)
+		const l0 = await stylesOf(live, lsel, props, 0, el.without?.live, el.hide?.live)
 		// `numbers` (with its reason): the box shows numbers from data; its digits are left out of
 		// its words, which are compared with everything else (icons, height, styles).
 		// Its drawn lines are data too, so each svg is compared by its shapes (their tags), and a
@@ -246,8 +251,8 @@ async function compare(pg, state, width, draw, live) {
 				console.log(`✗ ${tag} ${el.name}: ${d['@count']} in the drawing, ${l['@count']} on the live page`)
 			}
 			for (let i = 1; i < Math.min(d['@count'], l['@count']); i++) {
-				const di = await stylesOf(draw, el.draw, props, i, el.without?.draw)
-				const li = await stylesOf(live, lsel, props, i, el.without?.live)
+				const di = await stylesOf(draw, el.draw, props, i, el.without?.draw, el.hide?.draw)
+				const li = await stylesOf(live, lsel, props, i, el.without?.live, el.hide?.live)
 				diff(mask(normal(di)), mask(normal(li)), `${el.name} #${i + 1}`)
 			}
 		}

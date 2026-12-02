@@ -51,7 +51,7 @@ type Tab = Exclude<ProjectSection, 'services'>
 
 /** One app at one of its sections; env is the environment name from the address. */
 /** The tabs rebuilt to V7, which use the page's full width (the rest keep v6's until theirs). */
-const V7_TABS = new Set<string>(['deployments', 'logs', 'metrics', 'terminal', 'files'])
+const V7_TABS = new Set<string>(['deployments', 'logs', 'metrics', 'variables', 'terminal', 'files'])
 
 export function ProjectPage({
 	id,
@@ -254,19 +254,22 @@ function AppSectionView({
 					</div>
 				)}
 				{section === 'variables' && current && (
-					<AppVariables
-						envId={current.id}
-						parts={
-							partsOf.data?.parts.filter((x) => x.kind !== 'outside') ??
-							// Until the app's map is read, the environment's own parts stand in.
-							servicesOf(current, true).map((x) => ({
-								id: x.id,
-								name: x.name,
-								kind: x.kind === 'database' ? 'database' : 'app',
-								role: x.kind === 'database' ? 'database' : 'web',
-							}))
-						}
-					/>
+					<div className="grid">
+						<AppVariables
+							app={p.name}
+							envId={current.id}
+							parts={
+								partsOf.data?.parts.filter((x) => x.kind !== 'outside') ??
+								// Until the app's map is read, the environment's own parts stand in.
+								servicesOf(current, true).map((x) => ({
+									id: x.id,
+									name: x.name,
+									kind: x.kind === 'database' ? 'database' : 'app',
+									role: x.kind === 'database' ? 'database' : 'web',
+								}))
+							}
+						/>
+					</div>
 				)}
 				{section === 'domains' && (
 					<AppDomains

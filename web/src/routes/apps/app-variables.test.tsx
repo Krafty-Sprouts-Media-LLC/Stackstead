@@ -141,6 +141,41 @@ const open = async () => {
 const row = (name: string) => screen.getAllByText(name, { selector: 'p' })[0].closest('li') as HTMLElement
 
 describe('what the list says', () => {
+	it('says when the variables could not be read, with the server’s words', async () => {
+		api('developer', {
+			[`GET ${W}/environments/e1/variables`]: {
+				status: 500,
+				body: { error: 'The database is not answering.' },
+			},
+		})
+		renderAt('/w1/apps/p1/variables')
+		expect(
+			await screen.findByText(/The variables could not be read/, {}, { timeout: 8000 }),
+		).toBeInTheDocument()
+	})
+
+	it('keeps password managers out of every box: add, find, needs, change and .env', async () => {
+		api('admin')
+		await open()
+		const guarded = (box: HTMLElement) => {
+			expect(box).toHaveAttribute('data-lpignore', 'true')
+			expect(box).toHaveAttribute('data-1p-ignore')
+			expect(box).toHaveAttribute('data-bwignore')
+			expect(box).toHaveAttribute('data-form-type', 'other')
+		}
+		guarded(screen.getByRole('textbox', { name: 'Name' }))
+		guarded(screen.getByRole('textbox', { name: 'Value' }))
+		guarded(screen.getByRole('textbox', { name: 'Find a variable' }))
+		const needs = within(screen.getByRole('region', { name: 'Needs a value' }))
+		const needBoxes = needs.getAllByRole('textbox', { name: /^Value for / })
+		expect(needBoxes.length).toBeGreaterThan(0)
+		for (const box of needBoxes) guarded(box)
+		await userEvent.click(screen.getAllByRole('button', { name: 'Change LOG_LEVEL' })[0])
+		guarded(screen.getByRole('textbox', { name: 'New value for LOG_LEVEL' }))
+		await userEvent.click(screen.getByRole('radio', { name: '.env file' }))
+		guarded(screen.getByRole('textbox', { name: 'The .env file' }))
+	})
+
 	it('gives Set by Stackstead rows their own columns, and says where each value comes from', async () => {
 		api('developer')
 		await open()
@@ -173,10 +208,11 @@ describe('what the list says', () => {
 		api('developer')
 		await open()
 		expect(row('S3_BUCKET')).toHaveTextContent('Changed, not live yet (was telema-local)')
-		expect(row('S3_BUCKET')).toHaveTextContent('Changes it for web and worker')
 		expect(row('PUBLIC_URL')).toHaveTextContent('New, not live yet')
 		expect(row('OLD_FLAG')).toHaveTextContent('Removed, not live yet')
-		expect(screen.getByText('Deploy waits until these have a value.')).toBeInTheDocument()
+		expect(screen.getByRole('region', { name: 'Needs a value' })).toHaveTextContent(
+			/a value before .+ can deploy/,
+		)
 	})
 
 	// A secret that is the app's own name is not hidden in logs (#1158): say so where it is set.
@@ -311,7 +347,9 @@ describe('Change, Undo and Remove', () => {
 	it('Remove asks first, then stages the removal', async () => {
 		const calls = api('developer', { [`DELETE ${W}/variables/v-ex`]: { body: {} } })
 		await open()
-		await userEvent.click(screen.getByRole('button', { name: 'Remove S3_REGION' }))
+		// Remove is in the edit box, not on every row.
+		await userEvent.click(screen.getByRole('button', { name: 'Change S3_REGION' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
 		const dlg = await screen.findByRole('alertdialog')
 		expect(within(dlg).getByText('Remove S3_REGION?')).toBeInTheDocument()
 		expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
@@ -343,7 +381,7 @@ describe('Add', () => {
 	it('adds one name in a form, Enter in the name box included, for the part picked', async () => {
 		const calls = api('developer', { [`POST ${W}/environments/e1/variables`]: { body: {} } })
 		await open()
-		await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Applies to' }), 'worker')
+		await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Goes to' }), 'worker')
 		await userEvent.type(screen.getByRole('textbox', { name: 'Value' }), 'abc')
 		await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'SMTP_HOST{Enter}')
 		await waitFor(() =>
@@ -388,17 +426,16 @@ describe('Edit as .env', () => {
 	it('shows the shared values as text, leaves secrets out, and stages only the lines that changed', async () => {
 		const calls = api('developer', { [`POST ${W}/environments/e1/variables`]: { body: {} } })
 		await open()
-		await userEvent.click(screen.getByRole('button', { name: 'Edit as .env' }))
-		const box = screen.getByRole('textbox', { name: '.env' })
+		await userEvent.click(screen.getByRole('radio', { name: '.env file' }))
+		const box = screen.getByRole('textbox', { name: 'The .env file' })
 		expect((box as HTMLTextAreaElement).value).toContain('LOG_LEVEL=info')
-		expect((box as HTMLTextAreaElement).value).toContain(
-			'# BETTER_AUTH_SECRET is a secret: change it in the list',
-		)
+		// Secrets are named under the file, not in it.
+		expect((box as HTMLTextAreaElement).value).not.toContain('BETTER_AUTH_SECRET')
 		expect((box as HTMLTextAreaElement).value).not.toContain('debug')
 		await userEvent.clear(box)
 		await userEvent.paste('LOG_LEVEL=warn\nREDIS_HOST=localhost:6379\nNEW_ONE=1')
-		await userEvent.click(screen.getByRole('button', { name: 'Save the changes' }))
-		await waitFor(() => expect(screen.getByRole('button', { name: 'Edit as .env' })).toBeInTheDocument())
+		await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+		await waitFor(() => expect(screen.getByRole('radio', { name: '.env file' })).toBeInTheDocument())
 		const posts = calls.filter((c) => c.method === 'POST' && c.path.endsWith('/variables')).map((c) => c.body)
 		expect(posts).toEqual([
 			{ name: 'LOG_LEVEL', value: 'warn', secret: false },
@@ -410,11 +447,11 @@ describe('Edit as .env', () => {
 		const calls = api('developer', { [`POST ${W}/environments/e1/variables`]: { body: {} } })
 		await open()
 		await userEvent.click(screen.getByRole('radio', { name: 'web' }))
-		await userEvent.click(screen.getByRole('button', { name: 'Edit as .env' }))
-		const box = screen.getByRole('textbox', { name: '.env' })
+		await userEvent.click(screen.getByRole('radio', { name: '.env file' }))
+		const box = screen.getByRole('textbox', { name: 'The .env file' })
 		await userEvent.clear(box)
 		await userEvent.paste('LOG_LEVEL=error')
-		await userEvent.click(screen.getByRole('button', { name: 'Save the changes' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
 		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
 			name: 'LOG_LEVEL',
