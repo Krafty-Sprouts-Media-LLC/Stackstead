@@ -299,7 +299,13 @@ for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))
 			await unroll(live, ['body', '#root', '#root > div', 'main', 'main > div'])
 			await draw.screenshot({ path: `${OUT}${shot}-drawing.png`, fullPage: true })
 			await live.screenshot({ path: `${OUT}${shot}-live.png`, fullPage: true })
-			await ctx.close()
+			// A route still waiting on an answer that never ends (a log stream passed on with
+			// route.fetch) would hold the close for ever: those are let go first.
+			await ctx.unrouteAll({ behavior: 'ignoreErrors' })
+			for (const p of ctx.pages()) await p.unrouteAll({ behavior: 'ignoreErrors' })
+			const stuck = new Promise((go) => setTimeout(go, 20_000, 'stuck'))
+			if ((await Promise.race([ctx.close(), stuck])) === 'stuck')
+				console.log(`· ${pg.name} ${state.name} @${width}: the page took over 20 s to close; left open`)
 		}
 	}
 }
