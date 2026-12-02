@@ -23,6 +23,7 @@ function shell(how) {
 				return
 			}
 			ws.send(JSON.stringify({ type: 'opened', copy: 1, of: 2, as: 'root', closesAfter: 900 }))
+			// The drawing's prompt (redesign/v7 apps.js termPrompt), as the helper's shell sends it.
 			ws.send(JSON.stringify({ type: 'output', data: 'root@telema-web-1:/app# ' }))
 			if (how === 'end')
 				setTimeout(
@@ -62,12 +63,12 @@ async function routes(page) {
 	await shell('open')(page)
 }
 
-/** The box: the shell's own lines are its own (a real shell's prompt, not the drawing's sample). */
-const SHELL = "the shell's own output and prompt (xterm's rows), not the drawing's sample lines"
+/** The bar's words without its state, which each state compares on its own (t7-st). */
+const TOP = { name: 't7-top', draw: '.t7-top', except: { draw: '.t7-st', live: '[data-v7="t7-st"]' } }
 
 /** The rail: where, what to try, the note. */
 const rail = [
-	{ name: 'l7', data: SHELL, draw: '.l7.t7', place: true },
+	{ name: 'l7', draw: '.l7.t7', place: true },
 	{ name: 'l7-rail', draw: '.t7 .l7-rail' },
 	{ name: 'l7-fs', draw: '.t7 .l7-fs:first-child' },
 	{ name: 'l7-cap', draw: '.t7 .l7-fs:first-child .l7-cap' },
@@ -84,10 +85,24 @@ const rail = [
 	{ name: 'l7-note', draw: '.t7 .l7-note' },
 ]
 
+/** The box, and the sentence it says to a screen reader (the box's words again), on the live page. */
+const BOX = '[data-v7="t7-box"], [data-v7="t7-sr"]'
+
+/** The rail, with the page's words but the box's and the bar's state (each state compares those on their own). */
+const railBut = [
+	{ ...rail[0], except: { draw: '.t7-box, .t7-st', live: `${BOX}, [data-v7="t7-st"]` } },
+	...rail.slice(1),
+]
+
+/** Below 1100px the rail's caption and note are hidden in both (redesign/v7 app.css). */
+const railNarrow = rail.map((x) =>
+	['l7-cap', 'l7-note'].includes(x.name) ? { ...x, optional: 'hidden below 1100px, as drawn' } : x,
+)
+
 /** The panel and its bar. */
 const panel = [
-	{ name: 't7-panel', data: SHELL, draw: '.t7-panel' },
-	{ name: 't7-top', draw: '.t7-top' },
+	{ name: 't7-panel', draw: '.t7-panel' },
+	TOP,
 	{ name: 't7-who', draw: '.t7-who' },
 	{ name: 't7-who-b', draw: '.t7-who b', live: '[data-v7="t7-who"] b' },
 	{ name: 'seg', draw: '.t7-who .seg', live: '[data-v7="t7-who"] [data-v7="seg"]' },
@@ -113,19 +128,24 @@ export const terminal7 = {
 		...rail,
 		...panel,
 		{ name: 't7-b-end', draw: '.t7-b[data-act="termEnd"]' },
-		{ name: 't7-box', data: SHELL, draw: '.t7-box' },
+		{ name: 't7-box', draw: '.t7-box' },
 	],
 	states: [
 		{
 			name: 'connecting',
 			routes: shell('connecting'),
 			elements: [
-				...rail,
-				{ name: 't7-panel', data: SHELL, draw: '.t7-panel' },
-				{ name: 't7-top-connecting', draw: '.t7-top', live: '[data-v7="t7-top"]' },
+				...railBut,
+				{
+					name: 't7-panel',
+					draw: '.t7-panel',
+					except: { draw: '.t7-st, .t7-box', live: `[data-v7="t7-st"], ${BOX}` },
+				},
+				TOP,
 				{ name: 't7-st-connecting', draw: '.t7-st', live: '[data-v7="t7-st"]' },
 				{ name: 't7-b', draw: '.t7-b' },
 				{ name: 't7-b-end-connecting', draw: '.t7-b[data-act="termEnd"]', live: '[data-v7="t7-b-end"]' },
+				{ name: 't7-box-connecting', draw: '.t7-box', live: '[data-v7="t7-box"]' },
 			],
 		},
 		{
@@ -133,41 +153,55 @@ export const terminal7 = {
 			routes: shell('end'),
 			prepareDraw: endDraw,
 			elements: [
-				...rail,
-				{ name: 't7-panel', data: SHELL, draw: '.t7-panel' },
-				{ name: 't7-top-ended', draw: '.t7-top', live: '[data-v7="t7-top"]' },
+				...railBut,
+				{ name: 't7-panel', draw: '.t7-panel', except: { draw: '.t7-box', live: BOX } },
+				TOP,
 				{ name: 't7-st', draw: '.t7-st' },
 				{ name: 't7-b', draw: '.t7-b' },
-				{ name: 't7-box', data: SHELL, draw: '.t7-box' },
+				{ name: 't7-box-ended', draw: '.t7-box', live: '[data-v7="t7-box"]' },
 			],
 		},
 		{
+			// A viewer: the helper refuses before a shell opens, so the box holds only why.
+			// The drawing has no refusal; its ended session is the nearest drawn, compared piece by piece.
 			name: 'not-allowed',
 			routes: shell('refuse'),
 			prepareDraw: endDraw,
 			elements: [
-				...rail,
-				{ name: 't7-panel', data: SHELL, draw: '.t7-panel' },
-				{ name: 't7-top', draw: '.t7-top' },
+				...railBut,
+				{ name: 't7-panel', draw: '.t7-panel', except: { draw: '.t7-box', live: BOX } },
+				TOP,
 				{ name: 't7-st', draw: '.t7-st' },
 				{ name: 't7-b', draw: '.t7-b' },
-				{ name: 't7-box-refused', draw: '.t7-box', live: '[data-v7="t7-box"]' },
-				{ name: 't7-t-refused', draw: '.t7-box .t', live: '[data-v7="t7-t"]' },
+				{
+					name: 't7-box-refused',
+					draw: '.t7-box',
+					live: '[data-v7="t7-box"]',
+					except: { draw: '.t7-box > *', live: '[data-v7="t7-t"]' },
+				},
+				{ name: 't7-t-refused', draw: '.t7-box > .t', live: '[data-v7="t7-t"]' },
 			],
+		},
+		{
+			// Below 1100px the rail goes over the terminal (redesign/v7 app.css @media (max-width: 1100px)),
+			// and below 720px its choices stack.
+			name: 'narrow',
+			widths: [1024, 700],
+			elements: [...railNarrow, ...panel, { name: 't7-box', draw: '.t7-box' }],
 		},
 	],
 	deliberate: {
-		't7-top-connecting @text':
-			'Before the shell answers, the bar says Connecting… (the drawing shows only an open or ended session).',
-		't7-st-connecting @text': 'The same: Connecting… until the shell answers.',
+		't7-st-connecting @text':
+			'Before the shell answers, the state says Connecting… (the drawing shows only an open or ended session).',
 		't7-b-end-connecting opacity':
 			'End is greyed until there is a session to end (the drawing has no moment before it opens).',
-		't7-top-ended @text':
-			'An ended session keeps "Open a new one" in the bar, beside Clear: a mouse needs a way to open one (in the drawing, Enter at the prompt does it; Enter does it here too).',
-		't7-box-refused @text':
-			"Refused before it opened, the box holds only the control server's sentence: there is no shell, so no prompt.",
-		't7-box-refused height': "The same: the drawing's box also holds its prompt line.",
+		't7-box-connecting @text':
+			'Before the shell answers, the box is empty (the drawing has no moment before it opens).',
+		't7-box-ended @text':
+			"What was on screen stays after the end, with the control server's sentence under it, so it can still be copied (the drawing clears it and writes its own sentence).",
 		't7-t-refused @text':
 			"The control server's own sentence for why (here, the person's role); the drawing's generic one is for a session that ended.",
+		't7-t-refused color':
+			"The sentence is quiet, as the drawing's ended line (.t) is, in the terminal's quiet colour.",
 	},
 }

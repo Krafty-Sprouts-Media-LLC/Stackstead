@@ -19,11 +19,14 @@ Drawing: `redesign/v7/views/tools7.js` `tabTerminal7` at `#/app/telema/terminal`
 
 ## Kept different, for the owner's OK
 
-1. Before the shell answers, the bar says "Connecting…" and End is greyed: the drawing shows only an open or ended session.
-2. An ended session keeps "Open a new one" in the bar beside Clear, so a mouse can open one; Enter does it too, as drawn.
-3. What was on screen stays after the end, with the sentence under it, so it can still be copied (the drawing clears it).
-4. The first quiet line names the part, its version from the image tag and the user it runs as ("psql (18). Connected to pg as app. Type help."); the drawing's names the app's database, which the dashboard does not know.
-5. Refused before it opened, the box holds only the control server's sentence (no prompt: there is no shell).
+1. Before the shell answers, the state says "Connecting…", End is greyed and the box is empty: the drawing shows only an open or ended session.
+2. What was on screen stays after the end, with the control server's sentence under it, so it can still be copied (the drawing clears it). As drawn, the ended bar has Clear alone and Enter opens a new session.
+3. The first quiet line names the part, its version from the image tag and the user it runs as ("psql (18). Connected to pg as app. Type help."); the drawing's names the app's database, which the dashboard does not know.
+4. Refused before it opened, the box holds only the control server's sentence (no prompt: there is no shell).
+5. "Looking at its parts…" while the map loads, and "Nothing is running, so there is nothing to open a shell in." when no part can open one (the drawing has neither moment).
+6. A never-deployed part (status new) cannot be chosen, like a stopped one; the curl line uses the real health-check port and path, and is left out without an HTTP check; "Rows in <table>" is left out when there is no table.
+
+Review fixes, 2026-12-02: the quiet lines take --term-quiet from the theme, xterm's type comes from the box's tokens, shadow-term and the rail's 200px are tokens; the check compares the whole tab with no data waivers, a bar except its state, not allowed on its own, and below 1100px.
 
 ## For the release notes
 

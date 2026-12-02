@@ -104,7 +104,9 @@ describe('the terminal box', () => {
 		box()
 		openIt().drop()
 		expect(await screen.findByText(/The connection to Stackstead dropped/)).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Open a new one' }))
+		// As drawn, the bar keeps Clear alone; Enter in the box opens a new one.
+		expect(screen.queryByRole('button', { name: 'Open a new one' })).not.toBeInTheDocument()
+		fireEvent.keyDown(screen.getByRole('region', { name: /^Terminal in/ }), { key: 'Enter' })
 		expect(FakeSocket.all).toHaveLength(2)
 	})
 
@@ -191,7 +193,9 @@ describe('the terminal box', () => {
 		box()
 		expect(await screen.findByText(PAGE_WORDS)).toBeInTheDocument()
 		expect(FakeSocket.all).toHaveLength(0)
-		await userEvent.click(screen.getByRole('button', { name: 'Open a new one' }))
+		const words = screen.getByText(PAGE_WORDS).parentElement as HTMLElement
+		expect(words).toHaveAttribute('tabindex', '0')
+		fireEvent.keyDown(words, { key: 'Enter' })
 		expect(FakeSocket.all).toHaveLength(1)
 	})
 })

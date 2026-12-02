@@ -229,13 +229,8 @@ export function TerminalBox({
 				<button type="button" data-v7="t7-b" className={bar} onClick={() => screen.current?.clear()}>
 					Clear
 				</button>
-				{t.state.phase === 'closed' ? (
-					reopen && (
-						<button type="button" data-v7="t7-b-new" className={bar} onClick={t.reopen}>
-							Open a new one
-						</button>
-					)
-				) : (
+				{/* Ended, the bar keeps Clear alone, as drawn: Enter in the box opens a new session. */}
+				{t.state.phase !== 'closed' && (
 					<button type="button" data-v7="t7-b-end" className={bar} onClick={t.end} disabled={!open}>
 						End
 					</button>
@@ -287,7 +282,8 @@ export function TerminalBox({
 			{/* The box, and what opens over it (the menu, a stopped line, a question before pasting). */}
 			<div className="relative flex min-h-0 flex-1 flex-col">
 				{never ? (
-					<div data-v7="t7-box" className={box}>
+					// Focusable, so Enter here opens a new session, as it does in an ended terminal.
+					<div data-v7="t7-box" className={box} tabIndex={reopen ? 0 : undefined}>
 						<p role="status" data-v7="t7-t" className="whitespace-pre-wrap text-term-quiet">
 							{closedWords}
 						</p>
@@ -309,7 +305,7 @@ export function TerminalBox({
 					/>
 				)}
 				{t.state.phase === 'closed' && !never && (
-					<p role="status" className="sr-only">
+					<p role="status" data-v7="t7-sr" className="sr-only">
 						{closedWords}
 					</p>
 				)}

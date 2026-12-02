@@ -38,7 +38,7 @@ export function TerminalLayout({
 			<aside
 				aria-label={label}
 				data-v7="l7-rail"
-				className="sticky top-4 grid gap-4.5 max-rail:static max-rail:grid-cols-rail max-rail:items-start max-rail-s:grid-cols-1"
+				className="sticky top-4 grid gap-4.5 max-rail:static max-rail:grid-cols-rail max-rail:align-start max-rail-s:grid-cols-1"
 			>
 				{warning && (
 					<div
