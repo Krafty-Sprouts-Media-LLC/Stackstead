@@ -144,6 +144,11 @@ type HelperCaps struct {
 	// and acknowledged as they are used, when the job asks for a window
 	// (#1110). An image copy's sender keeps to one too.
 	InWindow bool `json:"inWindow,omitempty"`
+	// FilesGuard: the helper keeps a Files job's guards (#1234): an upload
+	// without Replace, a save of an older version and a folder holding a
+	// secret are refused, and it answers stat. The control server sends no
+	// Files change to a helper without it.
+	FilesGuard bool `json:"filesGuard,omitempty"`
 }
 
 // TakesWindowedStreams reports whether the helper queues and acknowledges
@@ -151,6 +156,9 @@ type HelperCaps struct {
 // control server sends as before, and that helper's connection waits while
 // the stream's reader catches up.
 func (h Hello) TakesWindowedStreams() bool { return h.Caps != nil && h.Caps.InWindow }
+
+// GuardsFiles reports whether the helper keeps Files guards (HelperCaps.FilesGuard).
+func (h Hello) GuardsFiles() bool { return h.Caps != nil && h.Caps.FilesGuard }
 
 // SupportsTerminals reports whether the helper can run terminals. A helper
 // older than Phase 9 sends no caps, and the control server says "Update this

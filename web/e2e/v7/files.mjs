@@ -152,16 +152,22 @@ async function routes(page) {
 	await filesAPI('ok')(page)
 }
 
+/** A volume's size in the rail, waived alone (l7-n). */
+const SIZE = { draw: '.n', live: '[data-v7="l7-n"]' }
+/** A folder's size in its line, waived alone (f7-row-dir-size). */
+const DIR_SIZE = { draw: '.num', live: '[data-v7="f7-size"]' }
+
 /** The rail: the volumes on the server, the note. */
 const rail = [
 	{ name: 'l7', draw: '.l7.f7', place: true, data: 'the whole tab; its parts are compared one by one below' },
 	{ name: 'l7-rail', draw: '.f7 .l7-rail', data: 'the rail; its parts are compared one by one below' },
-	{ name: 'l7-fs', draw: '.f7 .l7-fs:first-child' },
+	// A volume's size is waived on l7-n alone (below), so the lines around it compare their words.
+	{ name: 'l7-fs', draw: '.f7 .l7-fs:first-child', except: SIZE },
 	{ name: 'l7-cap', draw: '.f7 .l7-fs:first-child .l7-cap' },
-	{ name: 'l7-f-on', draw: '.f7 .l7-f.on' },
+	{ name: 'l7-f-on', draw: '.f7 .l7-f.on', except: SIZE },
 	{ name: 'l7-nm', draw: '.f7 .l7-f.on .nm', live: '[data-v7="l7-f-on"] [data-v7="l7-nm"]' },
 	{ name: 'l7-n', draw: '.f7 .l7-f.on .n', live: '[data-v7="l7-f-on"] [data-v7="l7-n"]' },
-	{ name: 'l7-f', draw: '.f7 .l7-f:not(.on)' },
+	{ name: 'l7-f', draw: '.f7 .l7-f:not(.on)', except: SIZE },
 	{ name: 'l7-note', draw: '.f7 .l7-rail > .l7-note', live: '[data-v7="l7-rail"] > [data-v7="l7-note"]' },
 ]
 
@@ -183,7 +189,12 @@ const table = [
 	{ name: 'f7-grid', draw: '.f7-grid', data: 'the list and what opens beside it; compared one by one below' },
 	{ name: 'f7-table', draw: '.f7-table', data: 'the list; its lines are compared one by one below' },
 	{ name: 'f7-head', draw: '.f7-head' },
-	{ name: 'f7-row-dir', draw: '.f7-row:not(.f7-head)', live: '[data-v7="f7-row"]' },
+	{ name: 'f7-row-dir', draw: '.f7-row:not(.f7-head)', live: '[data-v7="f7-row"]', except: DIR_SIZE },
+	{
+		name: 'f7-row-dir-size',
+		draw: '.f7-row:not(.f7-head) .num',
+		live: '[data-v7="f7-row"] [data-v7="f7-size"]',
+	},
 	{
 		name: 'f7-row',
 		draw: '.f7-table > .f7-row:nth-child(4)',
@@ -299,6 +310,55 @@ const dialog = [
 	{ name: 'dlg-go', draw: '#confirm-go', live: '[data-v7="dlg-acts"] > :last-child' },
 ]
 
+/** The Rename and Delete menu of robots.txt. */
+const openMenu = {
+	draw: async (p) => {
+		await p.click('.f7-table > .f7-row:nth-child(5) [data-act="menu"]')
+		await p.waitForTimeout(300)
+	},
+	live: async (p) => {
+		await p.locator('[data-v7="f7-table"] > :nth-child(5) [data-v7="f7-more"]').click()
+		await p.waitForTimeout(500)
+	},
+}
+const menu = [
+	{ name: 'menu', draw: '.f7-row .menu', props: ['width'], skip: ['position'] },
+	{ name: 'menu-rename', draw: '.f7-row .menu button:first-child', live: '[data-v7="menu"] > :first-child' },
+	{ name: 'menu-sep', draw: '.f7-row .menu .sep', live: '[data-v7="menu"] > :nth-child(2)' },
+	{ name: 'menu-delete', draw: '.f7-row .menu .bad-t', live: '[data-v7="menu"] > :last-child' },
+]
+
+/** A file that is not text, open beside the list (favicon.ico). */
+const openFavicon = {
+	draw: async (p) => {
+		await p.click('.f7-name[data-a="favicon.ico"]')
+		await p.waitForTimeout(200)
+	},
+	live: async (p) => {
+		await p.locator('[data-v7="f7-name"]', { hasText: /^favicon\.ico$/ }).click()
+		await p.waitForTimeout(800)
+	},
+}
+const notText = [
+	{ name: 'f7-row-on', draw: '.f7-row.on' },
+	{ name: 'f7-open', draw: '.f7-open' },
+	{ name: 'f7-oh', draw: '.f7-oh' },
+	{ name: 'f7-not-text', draw: '.f7-open > p.small' },
+	{ name: 'btn-dl-file', draw: '.f7-open > div:last-child .btn' },
+]
+
+/** A find that matches nothing in the folder. */
+const findNothing = {
+	draw: async (p) => {
+		await p.fill('#file-q', 'zzz')
+		await p.waitForTimeout(300)
+	},
+	live: async (p) => {
+		await p.locator('[data-v7="f7-q"] input').fill('zzz')
+		await p.waitForTimeout(500)
+	},
+}
+
 /** Three files picked for Upload; the drawing's Upload shows its toast at once. */
 const upload = {
 	draw: async (p) => {
@@ -317,9 +377,16 @@ const upload = {
 	},
 }
 const toast = [
-	{ name: 'toast', draw: '.toast', props: ['width'] },
+	// The line under the title is compared on its own (toast-s).
+	{ name: 'toast', draw: '.toast', props: ['width'], except: { draw: 'span', live: '[data-v7="toast-s"]' } },
 	{ name: 'toast-b', draw: '.toast b' },
-	{ name: 'toast-s', draw: '.toast span', live: '[data-v7="toast-s"]' },
+	// How far the upload is (its percentage) is the one number waived.
+	{
+		name: 'toast-s',
+		draw: '.toast span',
+		live: '[data-v7="toast-s"]',
+		except: { draw: '.none', live: '[data-v7="toast-pct"]' },
+	},
 ]
 
 export const files7 = {
@@ -341,7 +408,12 @@ export const files7 = {
 				{ name: 'crumb-link', draw: '.fl-crumbs button.ulink' },
 				{ name: 'crumb', draw: '.fl-crumbs button:not(.ulink)' },
 				...table.filter((x) => !x.name.startsWith('f7-row') && x.draw.includes(':nth-child(4)') === false),
-				{ name: 'f7-row-dir', draw: '.f7-row:not(.f7-head)', live: '[data-v7="f7-row"]' },
+				{ name: 'f7-row-dir', draw: '.f7-row:not(.f7-head)', live: '[data-v7="f7-row"]', except: DIR_SIZE },
+				{
+					name: 'f7-row-dir-size',
+					draw: '.f7-row:not(.f7-head) .num',
+					live: '[data-v7="f7-row"] [data-v7="f7-size"]',
+				},
 				{
 					name: 'f7-row-zip',
 					draw: '.f7-table > .f7-row:nth-child(4)',
@@ -383,6 +455,30 @@ export const files7 = {
 			elements: [...rail, ...dialog],
 		},
 		{
+			name: 'menu',
+			prepareDraw: openMenu.draw,
+			prepareLive: openMenu.live,
+			elements: [...rail, ...menu],
+		},
+		{
+			name: 'file-open',
+			prepareDraw: openFavicon.draw,
+			prepareLive: openFavicon.live,
+			elements: [...rail, ...bar, ...notText, { name: 'f7-foot', draw: '.f7-main > p.small' }],
+		},
+		{
+			name: 'no-match',
+			prepareDraw: findNothing.draw,
+			prepareLive: findNothing.live,
+			elements: [
+				...rail,
+				...bar,
+				{ name: 'f7-table', draw: '.f7-table', data: 'the list; its line is compared below' },
+				{ name: 'f7-head', draw: '.f7-head' },
+				{ name: 'f7-none', draw: '.f7-table > .empty' },
+			],
+		},
+		{
 			name: 'error',
 			routes: filesAPI('fail'),
 			// The drawing has no folder that fails to open; its empty folder's line is the place one is said.
@@ -398,30 +494,44 @@ export const files7 = {
 	deliberate: {
 		'l7-n @text':
 			"A folder's size is not shown: the helper lists names, not what a folder holds, and adding up a whole volume on each look would read every file in it.",
-		'l7-f @text': 'The same: the size after page-cache.',
-		'l7-f-on @text': 'The same: the size after media.',
 		'l7-n height': 'The same: the place for the size is empty.',
-		'toast @text': 'The same words as toast-s, below.',
 		'toast height': 'The same: one line of words under the title, not two.',
 		'toast-s height': 'The same.',
 		'toast min-height':
 			"The toast sits in sonner's list item (a block), not in the drawing's grid of toasts, so its minimum height computes to 0 rather than auto; no height is set in either.",
-		'l7-fs @text': 'The same: the sizes after media and page-cache.',
-		'f7-row-dir @text':
+		'f7-row-dir-size @text':
 			"A folder's line has no size: the Files API gives a folder's own entry size (4 KB), not what is in it.",
 		'toast-s @text':
-			'The drawing says big files carry on if the connection drops and the page can be left; the upload goes from this page, so leaving it stops the upload. The toast says so, with how far it is.',
+			'The drawing says big files carry on if the connection drops and the page can be left. Neither is built: an upload is one request from this page, so a dropped connection or a closed page stops it (and replaces nothing). The words say so instead of promising what does not happen; the percentage before them is waived as a number.',
 		'f7-error @text':
 			"A folder that cannot be opened says so in the list, in the control server's words, and that nothing was changed (the drawing has no such state).",
 		'f7-error color': 'The same, in the error colour, as the drawing writes a failure.',
 	},
 }
 
+/** Where an app's files are kept off the server, compared alone (f7-ext-where). */
+const WHERE = { draw: '.x-where', live: '[data-v7="f7-ext-where"]' }
+
 /** An app that keeps no files on its server: Telema, whose uploads go to Cloudflare R2. */
 export const filesNone7 = {
 	name: 'files-none',
 	draw: '#/app/telema/files',
 	live: '/apps/telema/files',
+	// Where the files are leads the line under its name; the drawing writes it as bare text, so it is put in
+	// a span here (in the browser only) to compare the rest of the line word by word.
+	prepareDraw: async (p) => {
+		await p.evaluate(() => {
+			const line = document.querySelector('.f7-ext > span > span')
+			const t = line?.firstChild
+			if (!t || t.nodeType !== Node.TEXT_NODE) return
+			const at = t.textContent.indexOf('. ')
+			const where = document.createElement('span')
+			where.className = 'x-where'
+			where.textContent = t.textContent.slice(0, at)
+			t.textContent = t.textContent.slice(at)
+			line.insertBefore(where, t)
+		})
+	},
 	routes: async (page) => {
 		await routes(page)
 		await filesAPI('none')(page)
@@ -441,8 +551,9 @@ export const filesNone7 = {
 			draw: '.f7 .l7-fs:first-child .l7-note',
 			live: '[data-v7="l7-rail"] > :first-child [data-v7="l7-note"]',
 		},
-		{ name: 'l7-fs-ext', draw: '.f7 .l7-fs + .l7-fs' },
-		{ name: 'f7-ext', draw: '.f7-ext' },
+		{ name: 'l7-fs-ext', draw: '.f7 .l7-fs + .l7-fs', except: WHERE },
+		{ name: 'f7-ext', draw: '.f7-ext', except: WHERE },
+		{ name: 'f7-ext-where', draw: '.f7-ext .x-where' },
 		{ name: 'f7-ext-b', draw: '.f7-ext b', live: '[data-v7="f7-ext"] b' },
 		{ name: 'f7-ext-a', draw: '.f7-ext a', live: '[data-v7="f7-ext"] a' },
 		{ name: 'l7-note', draw: '.f7 .l7-rail > .l7-note', live: '[data-v7="l7-rail"] > [data-v7="l7-note"]' },
@@ -451,8 +562,7 @@ export const filesNone7 = {
 		{ name: 'f7-empty-c', draw: '.f7-empty .c' },
 	],
 	deliberate: {
-		'l7-fs-ext @text': 'The same words as f7-ext, below.',
-		'f7-ext @text':
+		'f7-ext-where @text':
 			"Where the files are is the app map's (internal/api app_map_handlers.go storageVar): from the variables' names only, since their values are sealed. Telema's are S3_ENDPOINT and S3_BUCKET, which do not say Cloudflare R2 (the drawing's sample knows it).",
 	},
 }

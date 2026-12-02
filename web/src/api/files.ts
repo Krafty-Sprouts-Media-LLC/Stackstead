@@ -52,13 +52,31 @@ export const folderQuery = (ws: string, id: string, volume: string, path: string
 export const textQuery = (ws: string, id: string, volume: string, path: string) =>
 	queryOptions({
 		queryKey: ['services', ws, id, 'files', volume, path, 'content'],
-		queryFn: () => api<{ content: string }>(`${base(ws, id)}/content?${q(volume, path)}`),
+		queryFn: () => api<{ content: string; version: string }>(`${base(ws, id)}/content?${q(volume, path)}`),
 		retry: false,
 	})
 
-/** Saves a text file. */
-export const saveText = (ws: string, id: string, volume: string, path: string, content: string) =>
-	api(`${base(ws, id)}/content?${q(volume)}`, { method: 'PUT', body: { path, content } })
+/**
+ * Saves a text file opened at version. The control server refuses (409,
+ * files_changed) when the file changed since it was opened (#1234).
+ */
+export const saveText = (
+	ws: string,
+	id: string,
+	volume: string,
+	path: string,
+	content: string,
+	version: string,
+) => api(`${base(ws, id)}/content?${q(volume)}`, { method: 'PUT', body: { path, content, version } })
+
+/**
+ * The text as it goes back to the file: a file that had Windows line endings
+ * (CRLF) keeps them, though the editor shows plain line ends (#1234).
+ */
+export function withLineEnds(original: string, edited: string) {
+	if (!original.includes('\r\n')) return edited
+	return edited.replace(/\r?\n/g, '\r\n')
+}
 
 /** Makes a folder at path. */
 export const makeFolder = (ws: string, id: string, volume: string, path: string) =>
@@ -76,9 +94,12 @@ export const deleteFile = (ws: string, id: string, volume: string, path: string)
 export const downloadURL = (ws: string, id: string, volume: string, path: string, folder: boolean) =>
 	`${base(ws, id)}/${folder ? 'archive' : 'download'}?${q(volume, path)}`
 
-/** Where a file is uploaded to (its bytes are the body). */
-export const uploadURL = (ws: string, id: string, volume: string, path: string) =>
-	`${base(ws, id)}/upload?${q(volume, path)}`
+/**
+ * Where a file is uploaded to (its bytes are the body). Without replace a
+ * name that is there is refused (409, files_exists), so the tab asks first (#1234).
+ */
+export const uploadURL = (ws: string, id: string, volume: string, path: string, replace = false) =>
+	`${base(ws, id)}/upload?${q(volume, path)}${replace ? '&replace=1' : ''}`
 
 /**
  * Uploads one file, telling how far it is. A failure is an ApiError with the

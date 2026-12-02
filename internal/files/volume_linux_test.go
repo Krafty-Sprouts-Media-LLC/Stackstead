@@ -211,14 +211,14 @@ func TestOpenFileStreamsRegularFilesOnly(t *testing.T) {
 func TestWriteFromReplacesOnlyOnCleanEnd(t *testing.T) {
 	dir, v := newVolume(t)
 	_ = os.WriteFile(filepath.Join(dir, "x.txt"), []byte("old"), 0o644)
-	if n, err := v.WriteFrom("x.txt", strings.NewReader("new content"), 11); err != nil || n != 11 {
+	if n, err := v.WriteFrom("x.txt", strings.NewReader("new content"), 11, true); err != nil || n != 11 {
 		t.Fatalf("WriteFrom = %d, %v", n, err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, "x.txt")); string(got) != "new content" {
 		t.Errorf("content = %q", got)
 	}
 	// A reader that fails midway keeps the old file and leaves no temp file.
-	_, err := v.WriteFrom("x.txt", io.MultiReader(strings.NewReader("half"), &failReader{}), 100)
+	_, err := v.WriteFrom("x.txt", io.MultiReader(strings.NewReader("half"), &failReader{}), 100, true)
 	if err == nil {
 		t.Fatal("WriteFrom with a failing reader succeeded")
 	}
@@ -241,7 +241,7 @@ func TestWriteFromShortUploadKeepsOldFile(t *testing.T) {
 	dir, v := newVolume(t)
 	_ = os.WriteFile(filepath.Join(dir, "x.txt"), []byte("old"), 0o644)
 	// Promised 10 bytes, sent 4 and a clean end: the old file must stay.
-	if _, err := v.WriteFrom("x.txt", strings.NewReader("half"), 10); err == nil {
+	if _, err := v.WriteFrom("x.txt", strings.NewReader("half"), 10, true); err == nil {
 		t.Fatal("a short upload was accepted")
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, "x.txt")); string(got) != "old" {
@@ -252,7 +252,7 @@ func TestWriteFromShortUploadKeepsOldFile(t *testing.T) {
 func TestWriteFromRefusesAFolder(t *testing.T) {
 	dir, v := newVolume(t)
 	_ = os.Mkdir(filepath.Join(dir, "d"), 0o755)
-	if _, err := v.WriteFrom("d", strings.NewReader("x"), 1); err == nil {
+	if _, err := v.WriteFrom("d", strings.NewReader("x"), 1, true); err == nil {
 		t.Error("WriteFrom replaced a folder")
 	}
 }
@@ -319,5 +319,137 @@ func readTar(t *testing.T, b []byte) map[string]string {
 		default:
 			out[h.Name] = ""
 		}
+	}
+}
+
+// refusalCode is the Refusal's code, or "" when err is not one.
+func refusalCode(err error) string {
+	var r *Refusal
+	if errors.As(err, &r) {
+		return r.Code
+	}
+	return ""
+}
+
+// An upload never replaces a file unless the person chose Replace (#1234).
+func TestWriteFromKeepsAnExistingFileWithoutReplace(t *testing.T) {
+	dir, v := newVolume(t)
+	_ = os.WriteFile(filepath.Join(dir, "x.txt"), []byte("old"), 0o644)
+	_, err := v.WriteFrom("x.txt", strings.NewReader("new"), 3, false)
+	if refusalCode(err) != proto.FilesExists {
+		t.Fatalf("upload over a file without Replace: err = %v, want a refusal %q", err, proto.FilesExists)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "x.txt")); string(got) != "old" {
+		t.Errorf("content = %q, want the old file kept", got)
+	}
+	if _, err := v.WriteFrom("x.txt", strings.NewReader("new"), 3, true); err != nil {
+		t.Fatalf("upload with Replace: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "x.txt")); string(got) != "new" {
+		t.Errorf("content = %q, want the new file", got)
+	}
+	// A new name needs no Replace.
+	if _, err := v.WriteFrom("y.txt", strings.NewReader("y"), 1, false); err != nil {
+		t.Errorf("upload of a new name: %v", err)
+	}
+}
+
+// A file that appears while the bytes travel is not replaced either: the
+// last step refuses to take a name that is there.
+func TestWriteFromKeepsAFileMadeDuringTheUpload(t *testing.T) {
+	dir, v := newVolume(t)
+	r := &makeOnRead{path: filepath.Join(dir, "late.txt"), body: strings.NewReader("new")}
+	_, err := v.WriteFrom("late.txt", r, 3, false)
+	if refusalCode(err) != proto.FilesExists {
+		t.Fatalf("err = %v, want a refusal %q", err, proto.FilesExists)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "late.txt")); string(got) != "app's" {
+		t.Errorf("content = %q, want the file the app made", got)
+	}
+}
+
+// makeOnRead makes a file at path the first time it is read, as an app would.
+type makeOnRead struct {
+	path string
+	body io.Reader
+	done bool
+}
+
+func (m *makeOnRead) Read(p []byte) (int, error) {
+	if !m.done {
+		m.done = true
+		_ = os.WriteFile(m.path, []byte("app's"), 0o644)
+	}
+	return m.body.Read(p)
+}
+
+// An upload that would leave less than the margin free is refused before a byte is written.
+func TestWriteFromRefusesWhatTheDiskCannotHold(t *testing.T) {
+	dir, v := newVolume(t)
+	free, err := v.Free()
+	if err != nil || free <= 0 {
+		t.Fatalf("Free = %d, %v", free, err)
+	}
+	_, err = v.WriteFrom("big.bin", strings.NewReader("x"), free, false)
+	if refusalCode(err) != proto.FilesNoRoom {
+		t.Fatalf("err = %v, want a refusal %q", err, proto.FilesNoRoom)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "big.bin")); err == nil {
+		t.Error("a refused upload left a file")
+	}
+}
+
+// A save names the version it opened; a file changed since is not overwritten (#1234).
+func TestWriteIfRefusesAChangedFile(t *testing.T) {
+	dir, v := newVolume(t)
+	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one"), 0o644)
+	opened := Version([]byte("one"))
+	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("two"), 0o644) // the app changed it
+	if err := v.WriteIf("a.txt", []byte("mine"), opened); refusalCode(err) != proto.FilesChanged {
+		t.Fatalf("err = %v, want a refusal %q", err, proto.FilesChanged)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(got) != "two" {
+		t.Errorf("content = %q, want the app's change kept", got)
+	}
+	if err := v.WriteIf("a.txt", []byte("mine"), Version([]byte("two"))); err != nil {
+		t.Fatalf("save of the version on disk: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(got) != "mine" {
+		t.Errorf("content = %q, want the save", got)
+	}
+	// A file deleted since it was opened is not made again by the save.
+	_ = os.Remove(filepath.Join(dir, "a.txt"))
+	if err := v.WriteIf("a.txt", []byte("mine"), Version([]byte("mine"))); refusalCode(err) != proto.FilesChanged {
+		t.Fatalf("save of a deleted file: err = %v, want a refusal %q", err, proto.FilesChanged)
+	}
+}
+
+// With NoSecret (a person below admin), a folder holding a secret-looking
+// file is neither deleted nor renamed (#1234).
+func TestNoSecretKeepsAFolderHoldingASecret(t *testing.T) {
+	dir, v := newVolume(t)
+	_ = os.MkdirAll(filepath.Join(dir, "site", "conf"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "site", "conf", ".env"), []byte("K=1"), 0o600)
+	_ = os.MkdirAll(filepath.Join(dir, "plain"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "plain", "a.txt"), []byte("a"), 0o644)
+	v.NoSecret = true
+	if err := v.Delete("site"); refusalCode(err) != proto.FilesSecret {
+		t.Fatalf("delete: err = %v, want a refusal %q", err, proto.FilesSecret)
+	}
+	if err := v.Rename("site", "web"); refusalCode(err) != proto.FilesSecret {
+		t.Fatalf("rename: err = %v, want a refusal %q", err, proto.FilesSecret)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "site", "conf", ".env")); err != nil {
+		t.Errorf("the secret file is gone: %v", err)
+	}
+	if err := v.Rename("plain", "other"); err != nil {
+		t.Errorf("rename of a folder with no secret: %v", err)
+	}
+	if err := v.Delete("other"); err != nil {
+		t.Errorf("delete of a folder with no secret: %v", err)
+	}
+	v.NoSecret = false
+	if err := v.Delete("site"); err != nil {
+		t.Errorf("an admin's delete: %v", err)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
@@ -42,6 +43,44 @@ var filesOps = map[string]bool{
 	proto.FilesList: true, proto.FilesRead: true, proto.FilesWrite: true,
 	proto.FilesMkdir: true, proto.FilesRename: true, proto.FilesDelete: true,
 	proto.FilesGet: true, proto.FilesTar: true, proto.FilesPut: true,
+	proto.FilesStat: true,
+}
+
+// jobFlags are a job's guards (#1234) as the in-volume program's last
+// argument: "replace", "nosecret" and "base=<version>", comma-separated.
+func jobFlags(f *proto.FilesJob) string {
+	var out []string
+	if f.Replace {
+		out = append(out, "replace")
+	}
+	if f.NoSecret {
+		out = append(out, "nosecret")
+	}
+	if f.Base != "" {
+		out = append(out, "base="+f.Base)
+	}
+	return strings.Join(out, ",")
+}
+
+// guards reads jobFlags back.
+type guards struct {
+	replace, noSecret bool
+	base              string
+}
+
+func parseFlags(s string) guards {
+	var g guards
+	for _, f := range strings.Split(s, ",") {
+		switch {
+		case f == "replace":
+			g.replace = true
+		case f == "nosecret":
+			g.noSecret = true
+		case strings.HasPrefix(f, "base="):
+			g.base = strings.TrimPrefix(f, "base=")
+		}
+	}
+	return g
 }
 
 // streamedOp reports whether op moves bytes on a stream, not in the answer.
@@ -108,7 +147,7 @@ func (r *Reconciler) files(ctx context.Context, j proto.Job) proto.JobResult {
 		{Bind: exe, Target: filesProgram, ReadOnly: true},
 	}
 	o := docker.OneShot{
-		Image: RsyncImage, Entrypoint: []string{filesProgram}, Cmd: []string{"files", f.Op, path, to},
+		Image: RsyncImage, Entrypoint: []string{filesProgram}, Cmd: []string{"files", f.Op, path, to, jobFlags(f)},
 		Mounts: mounts, User: f.User, Network: "none",
 		NanoCPUs: 500_000_000, Memory: 256 << 20,
 	}
@@ -129,6 +168,17 @@ func (r *Reconciler) files(ctx context.Context, j proto.Job) proto.JobResult {
 		res.OK, res.Message = false, fr.Error
 	}
 	return res
+}
+
+// putAnswer reads the in-volume program's answer to an upload. A refusal
+// (the name is there, no room) is a JSON answer, read even when the
+// container's input was cut short by the refusal itself.
+func putAnswer(out []byte) (proto.FilesResult, bool) {
+	var fr proto.FilesResult
+	if len(bytes.TrimSpace(out)) == 0 || json.Unmarshal(out, &fr) != nil {
+		return fr, false
+	}
+	return fr, true
 }
 
 // filesStreamed runs a download (a file or a folder as .tar.gz) or an upload.
@@ -161,14 +211,19 @@ func (r *Reconciler) filesStreamed(ctx context.Context, j proto.Job, f *proto.Fi
 		if f.Size <= 0 {
 			return fail("The upload did not say how big it is, so nothing was replaced.")
 		}
-		o.Cmd = append(o.Cmd, strconv.FormatInt(f.Size, 10))
+		o.Cmd = append(o.Cmd, strconv.FormatInt(f.Size, 10), jobFlags(f))
 		rd := r.Streams.Take(j.Stream)
 		if rd == nil {
 			return fail("The upload did not start on this server.")
 		}
 		defer func() { _ = rd.Close() }()
 		var out bytes.Buffer
-		if _, err := run.RunOnce(ctx, o, rd, &out); err != nil {
+		_, err := run.RunOnce(ctx, o, rd, &out)
+		if fr, ok := putAnswer(out.Bytes()); ok && fr.Error != "" {
+			res.Files = &fr
+			return fail(fr.Error)
+		}
+		if err != nil {
 			return fail(fmt.Sprintf("The upload did not finish: %v. The file was not replaced.", err))
 		}
 		return res
@@ -345,7 +400,7 @@ func RunFilesCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 
 // runStreamed is get, tar or put: its output (or input) is the file's bytes,
 // so a refusal is written to stderr with exit 1 rather than as JSON.
-func runStreamed(v *files.Volume, op, p, flag string, stdin io.Reader, stdout, stderr io.Writer) int {
+func runStreamed(v *files.Volume, op, p, flag string, g guards, stdin io.Reader, stdout, stderr io.Writer) int {
 	fail := func(err error) int {
 		_, _ = fmt.Fprintln(stderr, err.Error())
 		return 1
@@ -371,8 +426,15 @@ func runStreamed(v *files.Volume, op, p, flag string, stdin io.Reader, stdout, s
 		if perr != nil || want < 0 {
 			return fail(errors.New("the upload did not say how big it is, so nothing was replaced"))
 		}
-		if _, err := v.WriteFrom(p, stdin, want); err != nil {
-			return fail(fmt.Errorf("%v, so the file was not replaced", err))
+		if _, err := v.WriteFrom(p, stdin, want, g.replace); err != nil {
+			// The answer is JSON, so a refusal keeps its code (#1234).
+			fr := proto.FilesResult{Error: fmt.Sprintf("%v, so the file was not replaced", err)}
+			var rf *files.Refusal
+			if errors.As(err, &rf) {
+				fr = proto.FilesResult{Error: rf.Message, Code: rf.Code}
+			}
+			_ = json.NewEncoder(stdout).Encode(fr)
+			return 1
 		}
 	}
 	return 0
@@ -388,9 +450,21 @@ func runFilesIn(dir string, args []string, stdin io.Reader, stdout, stderr io.Wr
 	if len(args) > 2 {
 		to = args[2]
 	}
+	var g guards
+	if len(args) > 3 {
+		g = parseFlags(args[3])
+	}
 	answer := func(fr proto.FilesResult) int {
 		_ = json.NewEncoder(stdout).Encode(fr)
 		return 0
+	}
+	// refused answers err, keeping a refusal's code (#1234).
+	refused := func(err error) int {
+		var rf *files.Refusal
+		if errors.As(err, &rf) {
+			return answer(proto.FilesResult{Error: rf.Message, Code: rf.Code})
+		}
+		return answer(proto.FilesResult{Error: err.Error()})
 	}
 	p, err := files.Clean(path)
 	if err != nil {
@@ -401,8 +475,9 @@ func runFilesIn(dir string, args []string, stdin io.Reader, stdout, stderr io.Wr
 		return answer(proto.FilesResult{Error: err.Error()})
 	}
 	defer func() { _ = v.Close() }()
+	v.NoSecret = g.noSecret
 	if streamedOp(op) {
-		return runStreamed(v, op, p, to, stdin, stdout, stderr)
+		return runStreamed(v, op, p, to, g, stdin, stdout, stderr)
 	}
 	switch op {
 	case proto.FilesList:
@@ -422,8 +497,8 @@ func runFilesIn(dir string, args []string, stdin io.Reader, stdout, stderr io.Wr
 		if err != nil {
 			return answer(proto.FilesResult{Error: "the text could not be read"})
 		}
-		if err := v.Write(p, b); err != nil {
-			return answer(proto.FilesResult{Error: err.Error()})
+		if err := v.WriteIf(p, b, g.base); err != nil {
+			return refused(err)
 		}
 	case proto.FilesMkdir:
 		if err := v.Mkdir(p); err != nil {
@@ -435,12 +510,26 @@ func runFilesIn(dir string, args []string, stdin io.Reader, stdout, stderr io.Wr
 			return answer(proto.FilesResult{Error: err.Error()})
 		}
 		if err := v.Rename(p, t); err != nil {
-			return answer(proto.FilesResult{Error: err.Error()})
+			return refused(err)
 		}
 	case proto.FilesDelete:
 		if err := v.Delete(p); err != nil {
+			return refused(err)
+		}
+	case proto.FilesStat:
+		free, err := v.Free()
+		if err != nil {
 			return answer(proto.FilesResult{Error: err.Error()})
 		}
+		e, err := v.Stat(p)
+		if err != nil {
+			return answer(proto.FilesResult{Error: err.Error()})
+		}
+		fr := proto.FilesResult{Free: free}
+		if e != nil {
+			fr.Entries = []proto.FileEntry{*e}
+		}
+		return answer(fr)
 	}
 	return answer(proto.FilesResult{})
 }

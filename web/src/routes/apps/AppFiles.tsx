@@ -13,9 +13,11 @@
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { type DragEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { appMapQuery } from '@/api/app-map'
 import type { Environment, Project } from '@/api/apps'
 import { coverageQuery, policiesQuery } from '@/api/backups'
+import { ApiError } from '@/api/client'
 import {
 	deleteFile,
 	downloadURL,
@@ -30,6 +32,7 @@ import {
 	textQuery,
 	upload,
 	uploadURL,
+	withLineEnds,
 } from '@/api/files'
 import { Confirm7 } from '@/components/confirm7'
 import { Glyph } from '@/components/glyph'
@@ -166,7 +169,6 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 		vols.map((v) => v.data?.volumes),
 	)
 	const outside = (map.data?.parts ?? []).filter((x) => x.outside)
-	const hasDb = (env?.services ?? []).some((s) => s.kind === 'database')
 	const [chosen, setChosen] = useState<string | null>(null)
 	const place = places.find((x) => x.name === chosen) ?? places[0]
 	const backup = useBackupWords(place?.via ?? apps[0]?.id)
@@ -206,7 +208,8 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 							<span>
 								<b className="block font-semibold">{x.name}</b>
 								<span className="block text-note text-ink-3">
-									{x.where}. Browse it in its own dashboard; {p.name} reaches it with its{' '}
+									<span data-v7="f7-ext-where">{x.where}</span>. Browse it in its own dashboard; {p.name}{' '}
+									reaches it with its{' '}
 									<Link
 										to="/$ws/apps/$id/$section"
 										params={{ ws: w.id, id: p.slug ?? p.id, section: 'variables' }}
@@ -246,13 +249,7 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 		main = (
 			<Nothing
 				title={`${p.name} keeps no files on ${server}`}
-				words={
-					outside.length
-						? `Its uploads go to ${outside.map((x) => x.name).join(' and ')}, outside the server.${hasDb ? ' Its data is in its databases, which Backups keep.' : ''}`
-						: hasDb
-							? 'Its data is in its databases, which Backups keep.'
-							: ''
-				}
+				words={`${outside.length ? `Its uploads go to ${outside.map((x) => x.name).join(' and ')}, outside the server. ` : ''}Its data is in its databases, which Backups keep.`}
 			/>
 		)
 	else main = <FolderView key={place.name} ws={w.id} place={place} dev={dev} backup={backup} />
@@ -359,7 +356,7 @@ function FolderView({
 	const opened = open ? entries.find((e) => e.name === open) : undefined
 	const writable = dev && !place.readOnly && !folder.data?.readOnly
 	const segs = path ? path.split('/') : []
-	const where = segs.at(-1) ?? place.name
+	const where = path || place.name
 	const refresh = () => qc.invalidateQueries({ queryKey: ['services', ws, place.via, 'files', place.name] })
 
 	useEffect(() => {
@@ -382,31 +379,53 @@ function FolderView({
 			say(`${e.name} was not downloaded`, words, 'bad'),
 		)
 	}
-	const sendFiles = async (files: File[]) => {
+	// Uploads go without Replace, so a name that is there (even one past the
+	// first 1,000, or added since the list loaded) is refused, not replaced;
+	// those files are asked about, then sent again with Replace (#1234).
+	const sendFiles = async (files: File[], replacing = false) => {
 		const id = `upload-${place.name}-${path}-${Date.now()}`
 		const total = files.reduce((n, f) => n + f.size, 0)
 		const what = files.length === 1 ? files[0].name : `${files.length} files`
+		const sent: string[] = []
+		const there: File[] = []
+		let now = ''
 		let before = 0
 		say(`Uploading ${what} to ${where}`, 'Keep this page open until it is done.', 'ok', id, true)
 		try {
 			for (const f of files) {
-				await upload(uploadURL(ws, place.via, place.name, inFolder(path, f.name)), f, (sent) => {
-					const pct = total ? Math.floor(((before + sent) / total) * 100) : 100
-					say(
-						`Uploading ${what} to ${where}`,
-						`${pct}%. Keep this page open until it is done.`,
-						'ok',
-						id,
-						true,
-					)
-				})
+				now = f.name
+				try {
+					await upload(uploadURL(ws, place.via, place.name, inFolder(path, f.name), replacing), f, (n) => {
+						const pct = total ? Math.floor(((before + n) / total) * 100) : 100
+						say(
+							`Uploading ${what} to ${where}`,
+							`${pct}%. Keep this page open until it is done.`,
+							'ok',
+							id,
+							true,
+						)
+					})
+					sent.push(f.name)
+				} catch (err) {
+					if (!replacing && err instanceof ApiError && err.code === 'files_exists') there.push(f)
+					else throw err
+				}
 				before += f.size
 			}
-			say(`${what} uploaded to ${where}`, 'Each part that uses it sees it at once.', 'ok', id)
+			if (sent.length)
+				say(
+					`${sent.length === 1 ? sent[0] : `${sent.length} files`} uploaded to ${where}`,
+					'Each part that uses it sees it at once.',
+					'ok',
+					id,
+				)
+			else toast.dismiss(id)
+			if (there.length) setReplace(there)
 		} catch (err) {
+			const why = err instanceof Error ? err.message : 'The upload stopped.'
 			say(
 				`${what} ${files.length === 1 ? 'was' : 'were'} not all uploaded`,
-				err instanceof Error ? err.message : 'The upload stopped. Nothing was replaced.',
+				files.length === 1 ? why : `${now} stopped: ${why} ${wentThrough(sent, files.length)}`,
 				'bad',
 				id,
 			)
@@ -416,8 +435,7 @@ function FolderView({
 	const take = (list: FileList | null) => {
 		const files = [...(list ?? [])]
 		if (!files.length || !writable) return
-		if (files.some((f) => entries.some((e) => e.name === f.name))) setReplace(files)
-		else void sendFiles(files)
+		void sendFiles(files)
 	}
 	const drop = (e: DragEvent) => {
 		e.preventDefault()
@@ -626,7 +644,7 @@ function FolderView({
 									{dev && (
 										<button
 											type="button"
-											title={`Download${e.kind === 'dir' ? ' as .tar.gz' : ''}`}
+											data-tip={`Download${e.kind === 'dir' ? ' as .tar.gz' : ''}`}
 											aria-label={`Download ${e.name}`}
 											data-v7="f7-dl"
 											onClick={() => download(e)}
@@ -731,9 +749,7 @@ function FolderView({
 				open={!!replace}
 				onOpenChange={(o) => !o && setReplace(null)}
 				title={
-					replace?.length === 1
-						? `Replace ${replace[0].name}?`
-						: `Replace ${replace?.filter((f) => entries.some((e) => e.name === f.name)).length ?? 0} files?`
+					replace?.length === 1 ? `Replace ${replace[0].name}?` : `Replace ${replace?.length ?? 0} files?`
 				}
 				desc={
 					<>
@@ -745,11 +761,21 @@ function FolderView({
 				onConfirm={async () => {
 					const files = replace ?? []
 					setReplace(null)
-					void sendFiles(files)
+					void sendFiles(files, true)
 				}}
 			/>
 		</section>
 	)
+}
+
+/**
+ * After a failed upload of several files, which went through (#1234): the
+ * ones before it are in the folder, the one that failed and those after it are not.
+ */
+export function wentThrough(sent: string[], of: number) {
+	if (!sent.length) return 'None of them was uploaded.'
+	const list = sent.length === 1 ? sent[0] : `${sent.slice(0, -1).join(', ')} and ${sent.at(-1)}`
+	return `${list} ${sent.length === 1 ? 'was' : 'were'} uploaded; the other ${of - sent.length === 1 ? 'one was' : `${of - sent.length} were`} not.`
 }
 
 /** One line of the folder (redesign/v7 .f7-row). */
@@ -826,13 +852,25 @@ function OpenFile({
 	const isText = content !== undefined && !/[\0�]/.test(content)
 	const [draft, setDraft] = useState<string | null>(null)
 	const [busy, setBusy] = useState(false)
+	// stale: the save found the file changed since it was opened (#1234).
+	const [stale, setStale] = useState(false)
 	const save = async () => {
 		setBusy(true)
 		try {
-			await saveText(ws, place.via, place.name, path, draft ?? content ?? '')
+			// The version opened goes with the text, and a file with Windows
+			// line endings keeps them (#1234).
+			await saveText(
+				ws,
+				place.via,
+				place.name,
+				path,
+				withLineEnds(content ?? '', draft ?? content ?? ''),
+				text.data?.version ?? '',
+			)
 			say(`${entry.name} saved`, 'The part reads it at once; nothing restarts.')
 			onSaved()
 		} catch (err) {
+			if (err instanceof ApiError && err.code === 'files_changed') setStale(true)
 			say(
 				`${entry.name} was not saved`,
 				err instanceof Error ? err.message : 'Nothing was changed. Try again.',
@@ -841,6 +879,11 @@ function OpenFile({
 		} finally {
 			setBusy(false)
 		}
+	}
+	const reload = async () => {
+		await text.refetch()
+		setDraft(null)
+		setStale(false)
 	}
 	let body: ReactNode
 	if (!dev) body = <p className="text-note text-ink-3">Opening a file needs the developer role or higher.</p>
@@ -868,10 +911,21 @@ function OpenFile({
 					onChange={(e) => setDraft(e.target.value)}
 					className="min-h-55 w-full resize-y rounded-10 border border-line bg-side p-3 font-mono text-note leading-edit text-ink"
 				/>
+				{stale && (
+					<p data-v7="f7-stale" role="alert" className="text-note text-err-ink">
+						{entry.name} changed since you opened it, so your text was not saved over it. Reload shows it as
+						it is now; copy your change first if you want to keep it.
+					</p>
+				)}
 				<div className="flex flex-wrap items-center gap-1.5">
-					{writable && (
+					{writable && !stale && (
 						<Button size="sm" data-v7="btn-save" disabled={busy} onClick={save}>
 							Save
+						</Button>
+					)}
+					{writable && stale && (
+						<Button size="sm" data-v7="btn-reload" onClick={reload}>
+							Reload
 						</Button>
 					)}
 					<Button size="sm" variant="ghost" data-v7="btn-dl-text" onClick={onDownload}>

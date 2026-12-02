@@ -17,6 +17,8 @@ const ICON: Record<ToastTone, [GlyphName, string]> = {
 /** The card itself. */
 export function Toast7({ text, sub, tone = 'ok' }: { text: string; sub?: string; tone?: ToastTone }) {
 	const [icon, colour] = ICON[tone]
+	// How far an upload is ("42%.") leads its line, in its own span.
+	const pct = sub?.match(/^(\d+%\.) (.*)$/s)
 	return (
 		<div
 			data-v7="toast"
@@ -30,7 +32,13 @@ export function Toast7({ text, sub, tone = 'ok' }: { text: string; sub?: string;
 				</b>
 				{sub && (
 					<span data-v7="toast-s" className="mt-px block text-more leading-bar text-ink-3">
-						{sub}
+						{pct ? (
+							<>
+								<span data-v7="toast-pct">{pct[1]}</span> {pct[2]}
+							</>
+						) : (
+							sub
+						)}
 					</span>
 				)}
 			</div>

@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/files"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -315,12 +316,6 @@ type Starter interface {
 	StartJob(ctx context.Context, server uuid.UUID, j proto.Job) (wait func() (proto.JobResult, error), err error)
 }
 
-// Helloer tells what a connected helper said about itself (the Hub), so an
-// upload knows whether the helper takes windowed streams.
-type Helloer interface {
-	Hello(server uuid.UUID) (proto.Hello, bool)
-}
-
 // FrameSender sends binary frames and messages to a helper (the Hub).
 type FrameSender interface {
 	Messenger
@@ -360,15 +355,34 @@ func (tr *Transport) Download(ctx context.Context, t Target, job proto.FilesJob)
 // The helper replaces the file only when all of them arrived; a body that
 // stops early leaves the file as it was and the answer says so.
 //
+// A file that is there is replaced only with replace (the person chose
+// Replace), and an upload that would leave the disk under
+// proto.FilesUploadMargin free is refused (#1234). Both are checked before a
+// byte is sent, and the helper checks again as it writes.
+//
 // A helper that takes windowed streams (#1110) gets at most a window of
 // bytes it has not acknowledged, so a slow disk on the server slows this
 // upload alone, never the helper's connection. An older helper gets the
 // bytes as before, and its connection waits while its disk catches up.
-func (tr *Transport) Upload(ctx context.Context, t Target, path string, size int64, body io.Reader) error {
+func (tr *Transport) Upload(ctx context.Context, t Target, path string, size int64, body io.Reader, replace bool) error {
+	h, _ := tr.Hub.(Helloer)
+	if err := Guarded(h, t.Server); err != nil {
+		return err
+	}
+	st, err := Run(ctx, tr.Jobs, t, proto.FilesJob{Op: proto.FilesStat, Path: path})
+	if err != nil {
+		return err
+	}
+	if len(st.Entries) > 0 && !replace {
+		return &RefusedError{Code: proto.FilesExists, Message: st.Entries[0].Name + " is already there, and an upload replaces it only when you choose Replace."}
+	}
+	if size > st.Free-proto.FilesUploadMargin {
+		return &RefusedError{Code: proto.FilesNoRoom, Message: files.NoRoomWords(size, st.Free)}
+	}
 	id := tr.Streams.NextID()
-	job := proto.FilesJob{Volume: t.Volume, User: t.User, ReadOnly: t.ReadOnly, Op: proto.FilesPut, Path: path, Size: size}
+	job := proto.FilesJob{Volume: t.Volume, User: t.User, ReadOnly: t.ReadOnly, Op: proto.FilesPut, Path: path, Size: size, Replace: replace}
 	var up *upload
-	if h, ok := tr.Hub.(Helloer); ok {
+	if h != nil {
 		if hello, ok := h.Hello(t.Server); ok && hello.TakesWindowedStreams() {
 			job.Window = proto.InWindow
 			up = tr.Streams.sending(id, t.Server, job.Window)
@@ -437,7 +451,7 @@ func uploadResult(res proto.JobResult, err error) error {
 		if msg == "" {
 			msg = "The upload could not finish. The file was not replaced."
 		}
-		return actions.Invalid(msg)
+		return refusal(res, msg)
 	}
 	return nil
 }

@@ -8,11 +8,13 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
 	"path"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/config"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/files"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/filesvc"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -125,7 +127,15 @@ func (s *server) uploadFile(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, invalid("Send the file with its size. Nothing was changed."), s.Logf)
 		return
 	}
-	if err := s.Files.Upload(r.Context(), t, p, r.ContentLength, r.Body); err != nil {
+	if limit := s.uploadMax(); r.ContentLength > limit {
+		WriteError(w, &Error{Status: http.StatusRequestEntityTooLarge, Code: "files_too_big",
+			Message: fmt.Sprintf("%s is %s, over the upload limit of %s, so nothing was sent. The limit is STACKSTEAD_FILES_UPLOAD_MAX on the control server.",
+				path.Base(p), sizeWords(r.ContentLength), sizeWords(limit))}, s.Logf)
+		return
+	}
+	// replace=1 is the person choosing Replace for a name that is there (#1234).
+	replace := r.URL.Query().Get("replace") == "1"
+	if err := s.Files.Upload(r.Context(), t, p, r.ContentLength, r.Body, replace); err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
@@ -137,6 +147,28 @@ func (s *server) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// uploadMax is the largest upload the control server takes.
+func (s *server) uploadMax() int64 {
+	if s.FilesUploadMax > 0 {
+		return s.FilesUploadMax
+	}
+	return config.DefaultFilesUploadMax
+}
+
+// sizeWords is a size as the dashboard writes it: bytes under 1 KB, then
+// decimal KB, MB or GB with one decimal.
+func sizeWords(n int64) string {
+	switch {
+	case n < 1000:
+		return fmt.Sprintf("%d bytes", n)
+	case n < 1_000_000:
+		return fmt.Sprintf("%.1f KB", float64(n)/1e3)
+	case n < 1_000_000_000:
+		return fmt.Sprintf("%.1f MB", float64(n)/1e6)
+	}
+	return fmt.Sprintf("%.1f GB", float64(n)/1e9)
 }
 
 // pathID is the app id in the request path (already checked by fileTarget).
@@ -204,7 +236,9 @@ func (s *server) readFile(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"volume": t.Name, "path": r.URL.Query().Get("path"), "content": string(b)})
+	// version names what was opened, so a save can be refused when the file
+	// changed since (#1234).
+	writeJSON(w, 200, map[string]any{"volume": t.Name, "path": r.URL.Query().Get("path"), "content": string(b), "version": files.Version(b)})
 }
 
 // fileChange is the body of a text save.
@@ -212,6 +246,7 @@ type fileChange struct {
 	Content string `json:"content"`
 	To      string `json:"to"`
 	Path    string `json:"path"`
+	Version string `json:"version"` // what a save was opened at (#1234)
 }
 
 // runFileAction sends one change to the action named name, with the app and
@@ -227,7 +262,8 @@ func (s *server) runFileAction(w http.ResponseWriter, r *http.Request, name stri
 		Path      string `json:"path"`
 		To        string `json:"to,omitempty"`
 		Content   string `json:"content,omitempty"`
-	}{ServiceID: x.ID.String(), Volume: r.URL.Query().Get("volume"), Path: body.Path, To: body.To, Content: body.Content}
+		Version   string `json:"version,omitempty"`
+	}{ServiceID: x.ID.String(), Volume: r.URL.Query().Get("volume"), Path: body.Path, To: body.To, Content: body.Content, Version: body.Version}
 	if in.Path == "" {
 		in.Path = r.URL.Query().Get("path")
 	}

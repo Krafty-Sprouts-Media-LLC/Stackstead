@@ -23,6 +23,7 @@ afterEach(() => {
 	cleanup()
 	vi.mocked(toast.custom).mockClear()
 	vi.restoreAllMocks()
+	vi.unstubAllGlobals()
 })
 
 const svc = (id: string, name: string, kind = 'app') => ({
@@ -105,6 +106,38 @@ function api(role: Role, extra: Record<string, Reply | ((b: unknown) => Reply)> 
 	})
 }
 
+/** The bold line and the line under it of each toast shown. */
+const toasts = () =>
+	vi.mocked(toast.custom).mock.calls.map(([render]) => {
+		const el = (render as (id: number) => { props: { text: string; sub?: string } })(0)
+		return [el.props.text, el.props.sub]
+	})
+
+/** Answers each upload (an XHR PUT) by its URL, and gives the URLs sent. */
+function fakeUploads(answer: (url: string) => [number, string]) {
+	const sent: string[] = []
+	class FakeXHR {
+		status = 0
+		responseText = ''
+		withCredentials = false
+		upload = { onprogress: null as ((e: { loaded: number }) => void) | null }
+		onload: (() => void) | null = null
+		onerror: (() => void) | null = null
+		url = ''
+		open(_m: string, url: string) {
+			this.url = url
+		}
+		setRequestHeader() {}
+		send() {
+			sent.push(this.url)
+			;[this.status, this.responseText] = answer(this.url)
+			setTimeout(() => this.onload?.(), 0)
+		}
+	}
+	vi.stubGlobal('XMLHttpRequest', FakeXHR)
+	return sent
+}
+
 describe('Files, the pieces', () => {
 	it('never takes a name that leaves the folder', () => {
 		for (const bad of ['', ' ', '.', '..', '../x', 'a/b', 'a\\b', 'x\0']) expect(goodName(bad)).toBe(false)
@@ -181,9 +214,16 @@ describe('Files, rendered', () => {
 		const line = screen.getByText('robots.txt').closest('[data-v7^="f7-row"]') as HTMLElement
 		await userEvent.click(within(line).getByRole('button', { name: 'More' }))
 		await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
-		const box = await screen.findByRole('alertdialog')
+		let box = await screen.findByRole('alertdialog')
 		expect(within(box).getByText('Delete robots.txt?')).toBeInTheDocument()
+		// Focus starts on Cancel, and clicking the dimmed page is Cancel too.
+		await waitFor(() => expect(within(box).getByRole('button', { name: 'Cancel' })).toHaveFocus())
+		fireEvent.click(document.querySelector('[data-v7="veil"]') as HTMLElement)
+		await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
 		expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+		await userEvent.click(within(line).getByRole('button', { name: 'More' }))
+		await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+		box = await screen.findByRole('alertdialog')
 		await userEvent.click(within(box).getByRole('button', { name: 'Delete' }))
 		await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true))
 	})
@@ -198,16 +238,65 @@ describe('Files, rendered', () => {
 		expect(toast.custom).toHaveBeenCalled()
 	})
 
-	it('asks before an upload replaces a file of the same name', async () => {
+	it('asks before an upload replaces a file, when the server finds the name there', async () => {
 		api('developer')
-		const open = vi.spyOn(XMLHttpRequest.prototype, 'open')
+		// The first upload goes without Replace; the server refuses it (#1234).
+		const sent = fakeUploads((url) =>
+			url.includes('replace=1')
+				? [200, '{}']
+				: [409, JSON.stringify({ error: { code: 'files_exists', message: 'robots.txt is already there' } })],
+		)
 		renderAt('/w1/apps/p1/files')
 		await screen.findByText('robots.txt')
 		const input = document.querySelector('input[type="file"]') as HTMLInputElement
 		fireEvent.change(input, { target: { files: [new File(['x'], 'robots.txt')] } })
 		const box = await screen.findByRole('alertdialog')
 		expect(within(box).getByText('Replace robots.txt?')).toBeInTheDocument()
-		expect(open).not.toHaveBeenCalled()
+		expect(sent).toHaveLength(1)
+		expect(sent[0]).not.toContain('replace=1')
+		await userEvent.click(within(box).getByRole('button', { name: 'Replace' }))
+		await waitFor(() => expect(sent).toHaveLength(2))
+		expect(sent[1]).toContain('replace=1')
+	})
+
+	it('names the files that went through when an upload of several fails', async () => {
+		api('developer')
+		fakeUploads((url) =>
+			url.includes('b.txt')
+				? [500, JSON.stringify({ error: { code: 'internal', message: 'The disk stopped.' } })]
+				: [200, '{}'],
+		)
+		renderAt('/w1/apps/p1/files')
+		await screen.findByText('robots.txt')
+		const input = document.querySelector('input[type="file"]') as HTMLInputElement
+		fireEvent.change(input, {
+			target: { files: [new File(['a'], 'a.txt'), new File(['b'], 'b.txt'), new File(['c'], 'c.txt')] },
+		})
+		await waitFor(() => expect(toasts()).toContainEqual(['3 files were not all uploaded', expect.any(String)]))
+		const words = toasts().find((t) => t[0] === '3 files were not all uploaded')?.[1]
+		expect(words).toBe('b.txt stopped: The disk stopped. a.txt was uploaded; the other 2 were not.')
+	})
+
+	it('saves the version it opened, keeps Windows line endings, and offers Reload when the file changed', async () => {
+		const saves: unknown[] = []
+		api('developer', {
+			[`GET ${W}/services/web/files/content?volume=media&path=robots.txt`]: {
+				body: { content: 'User-agent: *\r\nDisallow:\r\n', version: 'v1' },
+			},
+			[`PUT ${W}/services/web/files/content?volume=media`]: (b) => {
+				saves.push(b)
+				return apiError(409, 'files_changed', 'robots.txt changed since you opened it.')
+			},
+		})
+		renderAt('/w1/apps/p1/files')
+		await userEvent.click(await screen.findByText('robots.txt'))
+		const edit = await screen.findByRole('textbox', { name: 'Contents of robots.txt' })
+		fireEvent.change(edit, { target: { value: 'User-agent: *\nDisallow: /admin\n' } })
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+		await waitFor(() => expect(saves).toHaveLength(1))
+		expect(saves[0]).toEqual({ path: 'robots.txt', content: 'User-agent: *\r\nDisallow: /admin\r\n', version: 'v1' })
+		expect(await screen.findByRole('button', { name: 'Reload' })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
 	})
 
 	it('says plainly when a folder cannot be opened', async () => {
@@ -232,5 +321,6 @@ describe('Files, rendered', () => {
 		renderAt('/w1/apps/p1/files')
 		expect(await screen.findByText('Teme keeps no files on apps-01')).toBeInTheDocument()
 		expect(screen.getByText('Nothing: Teme keeps no files on the server.')).toBeInTheDocument()
+		expect(screen.getByText('Its data is in its databases, which Backups keep.')).toBeInTheDocument()
 	})
 })

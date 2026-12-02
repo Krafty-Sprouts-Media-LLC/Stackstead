@@ -2,7 +2,8 @@
 // .veil in app.css): a title, the words, Cancel and the action at the right,
 // in a 440px box over a dimmed page. Like Confirm, it waits for the action:
 // a spinner while it runs, and the server's words if it fails, instead of
-// closing as if it had worked.
+// closing as if it had worked. Clicking the dimmed page is Cancel, as drawn;
+// focus starts on Cancel (safer than the drawing's none).
 import { AlertDialog } from '@base-ui/react/alert-dialog'
 import { type ReactNode, useState } from 'react'
 import { FormError } from '@/auth/layout'
@@ -34,10 +35,14 @@ export function Confirm7({
 	return (
 		<AlertDialog.Root open={open} onOpenChange={close}>
 			<AlertDialog.Portal>
-				<AlertDialog.Backdrop className="fixed inset-0 z-70 bg-veil" />
+				<AlertDialog.Backdrop
+					data-v7="veil"
+					onClick={() => !busy && close(false)}
+					className="fixed inset-0 z-70 animate-veil bg-veil motion-reduce:animate-none"
+				/>
 				<AlertDialog.Popup
 					data-v7="dlg"
-					className="fixed top-1/2 left-1/2 z-71 w-dlg -translate-x-1/2 -translate-y-1/2 rounded-14 bg-bg p-5.5 text-ink shadow-float outline-none"
+					className="fixed top-1/2 left-1/2 z-71 w-dlg -translate-x-1/2 -translate-y-1/2 animate-dlg rounded-14 bg-bg p-5.5 text-ink shadow-float outline-none motion-reduce:animate-none"
 				>
 					<AlertDialog.Title data-v7="dlg-h" className="text-head font-semibold tracking-lead">
 						{title}

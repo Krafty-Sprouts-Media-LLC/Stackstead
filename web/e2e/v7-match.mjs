@@ -125,9 +125,9 @@ async function unroll(page, selectors) {
  * (white space run together), its icons (each svg's shapes, tag and
  * attributes, in order) and where it falls in the page's order.
  */
-async function stylesOf(page, selector, props) {
+async function stylesOf(page, selector, props, except) {
 	return page.evaluate(
-		([sel, ps]) => {
+		([sel, ps, ex]) => {
 			// The first match that is drawn: the drawing keeps hidden twins (a detail under its row and beside the list).
 			const el = [...document.querySelectorAll(sel)].find((x) => x.getClientRects().length > 0)
 			if (!el) return null
@@ -149,7 +149,17 @@ async function stylesOf(page, selector, props) {
 				)
 			return {
 				...Object.fromEntries(ps.map((p) => [p, cs.getPropertyValue(p)])),
-				'@text': (el.innerText ?? '').replace(/\s+/g, ' ').trim(),
+				// `except`: the words of a part compared on its own (a bar's state, a box) are left out of the whole's.
+				'@text': (() => {
+					const hidden = ex ? [...el.querySelectorAll(ex)] : []
+					const was = hidden.map((x) => x.style.display)
+					for (const x of hidden) x.style.display = 'none'
+					const t = (el.innerText ?? '').replace(/\s+/g, ' ').trim()
+					hidden.forEach((x, i) => {
+						x.style.display = was[i]
+					})
+					return t
+				})(),
 				'@icons': icons.join(' | ') || 'none',
 				// Where it sits on the screen, for the elements that place a page (place: true).
 				'@top': `${Math.round(r.top)}px`,
@@ -158,7 +168,7 @@ async function stylesOf(page, selector, props) {
 				'@order': [...document.querySelectorAll('*')].indexOf(el),
 			}
 		},
-		[selector, props],
+		[selector, props, except ?? null],
 	)
 }
 
@@ -182,8 +192,8 @@ async function compare(pg, state, width, draw, live) {
 			(p) => !(el.skip ?? []).includes(p) && !(el.data && p === 'height'),
 		)
 		const extra = [...(el.place ? ['@top', '@left'] : []), ...(el.data ? [] : ['@text', '@icons'])]
-		const d0 = await stylesOf(draw, el.draw, props)
-		const l0 = await stylesOf(live, el.live ?? `[data-v7="${el.name}"]`, props)
+		const d0 = await stylesOf(draw, el.draw, props, el.except?.draw)
+		const l0 = await stylesOf(live, el.live ?? `[data-v7="${el.name}"]`, props, el.except?.live)
 		// `numbers` (with its reason): the box shows numbers from data; its digits are left out of
 		// its words, which are compared with everything else (icons, height, styles).
 		// Its drawn lines are data too, so each svg is compared by its shapes (their tags), and a

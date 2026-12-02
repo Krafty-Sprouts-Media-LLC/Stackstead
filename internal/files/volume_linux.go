@@ -29,7 +29,13 @@ var ErrLink = errors.New("this is a link, and Files does not follow links")
 var ErrTooBig = fmt.Errorf("this file is over 1 MiB, so it cannot be opened as text")
 
 // Volume is an open volume root.
-type Volume struct{ fd int }
+type Volume struct {
+	fd int
+	// NoSecret refuses to delete or rename a folder that holds a
+	// secret-looking file anywhere under it: the person may not open that
+	// file, so they may not remove or move it with its folder (#1234).
+	NoSecret bool
+}
 
 // OpenVolume opens the volume's root folder, refusing a symlink at the root.
 func OpenVolume(dir string) (*Volume, error) {
@@ -94,10 +100,16 @@ func openErr(err error, name string) error {
 	case errors.Is(err, unix.ENOTDIR):
 		return fmt.Errorf("%s is not a folder", name)
 	case errors.Is(err, unix.ENOENT):
-		return fmt.Errorf("%s was not found", name)
+		return notFound(name)
 	}
 	return err
 }
+
+// notFound says a name is not there, and still counts as ENOENT.
+type notFound string
+
+func (n notFound) Error() string        { return string(n) + " was not found" }
+func (n notFound) Is(target error) bool { return target == unix.ENOENT }
 
 // stat reads name in dirfd without following a link.
 func stat(dirfd int, name string) (unix.Stat_t, error) {
@@ -147,6 +159,27 @@ func (v *Volume) List(rel string) ([]proto.FileEntry, bool, error) {
 	return out, truncated, nil
 }
 
+// Stat gives the entry for rel without following a link, or nil when no
+// such name (or folder on the way) is there.
+func (v *Volume) Stat(rel string) (*proto.FileEntry, error) {
+	dfd, name, err := v.parentOf(rel)
+	if errors.Is(err, unix.ENOENT) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = unix.Close(dfd) }()
+	st, err := stat(dfd, name)
+	if errors.Is(err, unix.ENOENT) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, openErr(err, name)
+	}
+	return &proto.FileEntry{Name: name, Kind: kindOf(st.Mode), Size: st.Size, Changed: timeOf(st)}, nil
+}
+
 // Read returns a text file's contents, up to 1 MiB.
 func (v *Volume) Read(rel string) ([]byte, error) {
 	dfd, name, err := v.parentOf(rel)
@@ -181,7 +214,12 @@ func (v *Volume) Read(rel string) ([]byte, error) {
 }
 
 // Write replaces a text file's contents in place, creating it when missing.
-func (v *Volume) Write(rel string, b []byte) error {
+func (v *Volume) Write(rel string, b []byte) error { return v.WriteIf(rel, b, "") }
+
+// WriteIf is Write for a file opened at version base (see Version): when the
+// file on disk is no longer that version, or is gone, nothing is written and
+// the answer is a FilesChanged refusal (#1234). An empty base writes as Write.
+func (v *Volume) WriteIf(rel string, b []byte, base string) error {
 	if len(b) > proto.FilesMaxText {
 		return ErrTooBig
 	}
@@ -190,8 +228,24 @@ func (v *Volume) Write(rel string, b []byte) error {
 		return err
 	}
 	defer func() { _ = unix.Close(dfd) }()
-	if st, err := stat(dfd, name); err == nil && kindOf(st.Mode) != "file" {
+	st, err := stat(dfd, name)
+	if err == nil && kindOf(st.Mode) != "file" {
 		return fmt.Errorf("%s is not a file, so it cannot be written as text", name)
+	}
+	if base != "" {
+		if err != nil {
+			if errors.Is(err, unix.ENOENT) {
+				return &Refusal{Code: proto.FilesChanged, Message: name + " was deleted since you opened it."}
+			}
+			return openErr(err, name)
+		}
+		now, err := v.Read(rel)
+		if err != nil && !errors.Is(err, ErrTooBig) {
+			return err
+		}
+		if err != nil || Version(now) != base {
+			return &Refusal{Code: proto.FilesChanged, Message: name + " changed since you opened it."}
+		}
 	}
 	fd, err := unix.Openat(dfd, name, unix.O_WRONLY|unix.O_CREAT|unix.O_TRUNC|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o644)
 	if err != nil {
@@ -221,6 +275,9 @@ func (v *Volume) Mkdir(rel string) error {
 
 // Rename moves from to to. It never replaces an existing name.
 func (v *Volume) Rename(from, to string) error {
+	if err := v.secretInside(from); err != nil {
+		return err
+	}
 	fdFrom, nameFrom, err := v.parentOf(from)
 	if err != nil {
 		return err
@@ -246,6 +303,9 @@ func (v *Volume) Rename(from, to string) error {
 // Delete removes a file, or a folder with everything in it. A link is removed
 // itself and never followed.
 func (v *Volume) Delete(rel string) error {
+	if err := v.secretInside(rel); err != nil {
+		return err
+	}
 	dfd, name, err := v.parentOf(rel)
 	if err != nil {
 		return err
@@ -259,6 +319,70 @@ func (v *Volume) Delete(rel string) error {
 		return unix.Unlinkat(dfd, name, 0)
 	}
 	return removeTree(dfd, name)
+}
+
+// secretInside refuses, with NoSecret, when rel is a folder holding a
+// secret-looking name anywhere under it. Links are not followed.
+func (v *Volume) secretInside(rel string) error {
+	if !v.NoSecret {
+		return nil
+	}
+	dfd, name, err := v.parentOf(rel)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(dfd) }()
+	st, err := stat(dfd, name)
+	if err != nil || kindOf(st.Mode) != "dir" {
+		return nil // the step itself says what is wrong
+	}
+	found, err := findSecret(dfd, name, rel)
+	if err != nil {
+		return err
+	}
+	if found != "" {
+		return &Refusal{Code: proto.FilesSecret, Message: rel + " holds " + found +
+			", which only an admin or owner can open, so only they can delete or move it."}
+	}
+	return nil
+}
+
+// findSecret returns the first secret-looking path under the folder name in
+// dirfd (named p), or "".
+func findSecret(dirfd int, name, p string) (string, error) {
+	fd, err := unix.Openat(dirfd, name, unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return "", openErr(err, name)
+	}
+	d := os.NewFile(uintptr(fd), name)
+	defer func() { _ = d.Close() }()
+	entries, err := d.ReadDir(-1)
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		sub := p + "/" + e.Name()
+		if IsSecret(e.Name()) {
+			return sub, nil
+		}
+		st, err := stat(fd, e.Name())
+		if err != nil || kindOf(st.Mode) != "dir" {
+			continue
+		}
+		if found, err := findSecret(fd, e.Name(), sub); err != nil || found != "" {
+			return found, err
+		}
+	}
+	return "", nil
+}
+
+// Free is how many bytes the volume's file system has free for its user.
+func (v *Volume) Free() (int64, error) {
+	var st unix.Statfs_t
+	if err := unix.Fstatfs(v.fd, &st); err != nil {
+		return 0, err
+	}
+	return int64(st.Bavail) * int64(st.Bsize), nil
 }
 
 // removeTree deletes the folder name in dirfd and everything under it.
@@ -317,15 +441,26 @@ func (v *Volume) OpenFile(rel string) (*os.File, int64, error) {
 // WriteFrom writes the bytes r holds to the file rel, streamed, and they must
 // be exactly size bytes. It writes a temporary file beside rel and renames it
 // over rel only when the bytes are all there, so a failed or short upload
-// leaves the old file, or none, never half a new one.
-func (v *Volume) WriteFrom(rel string, r io.Reader, size int64) (int64, error) {
+// leaves the old file, or none, never half a new one. Without replace it
+// never takes a name that is there, even one made while the bytes travel
+// (#1234). It refuses, before writing, what would leave the disk with less
+// than proto.FilesUploadMargin free.
+func (v *Volume) WriteFrom(rel string, r io.Reader, size int64, replace bool) (int64, error) {
 	dfd, name, err := v.parentOf(rel)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = unix.Close(dfd) }()
-	if st, err := stat(dfd, name); err == nil && kindOf(st.Mode) != "file" {
-		return 0, fmt.Errorf("%s is not a file, so it cannot be replaced", name)
+	if st, err := stat(dfd, name); err == nil {
+		if kindOf(st.Mode) != "file" {
+			return 0, fmt.Errorf("%s is not a file, so it cannot be replaced", name)
+		}
+		if !replace {
+			return 0, existsRefusal(name)
+		}
+	}
+	if free, err := v.Free(); err == nil && size > free-proto.FilesUploadMargin {
+		return 0, &Refusal{Code: proto.FilesNoRoom, Message: NoRoomWords(size, free)}
 	}
 	var rnd [8]byte
 	if _, err := rand.Read(rnd[:]); err != nil {
@@ -348,13 +483,21 @@ func (v *Volume) WriteFrom(rel string, r io.Reader, size int64) (int64, error) {
 		err = cerr
 	}
 	if err == nil {
-		err = unix.Renameat(dfd, tmp, dfd, name)
+		if replace {
+			err = unix.Renameat(dfd, tmp, dfd, name)
+		} else if err = unix.Renameat2(dfd, tmp, dfd, name, unix.RENAME_NOREPLACE); errors.Is(err, unix.EEXIST) {
+			err = existsRefusal(name)
+		}
 	}
 	if err != nil {
 		_ = unix.Unlinkat(dfd, tmp, 0)
 		return n, err
 	}
 	return n, nil
+}
+
+func existsRefusal(name string) error {
+	return &Refusal{Code: proto.FilesExists, Message: name + " is already there, and an upload replaces it only when you choose Replace."}
 }
 
 // TarGz writes the folder rel, and everything in it, to w as a gzip'd tar,

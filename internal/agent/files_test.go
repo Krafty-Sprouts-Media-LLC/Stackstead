@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/files"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -273,5 +274,99 @@ func readTarBytes(t *testing.T, b []byte) map[string]string {
 			body, _ := io.ReadAll(tr)
 			out[h.Name] = string(body)
 		}
+	}
+}
+
+// putJob runs an upload of body to path through the helper, as the control
+// server sends it, and gives the helper's answer.
+func putJob(t *testing.T, g *streamRig, id uint32, path, body string, replace bool) proto.JobResult {
+	t.Helper()
+	j := fileJob(id, proto.FilesPut, path)
+	j.Files.Size = int64(len(body))
+	j.Files.Replace = replace
+	g.r.Streams.Prepare(id, j.Files.Window)
+	done := make(chan proto.JobResult, 1)
+	go func() { done <- g.r.files(context.Background(), j) }()
+	g.r.Streams.Frame(id, []byte(body))
+	g.r.Streams.Frame(id, nil)
+	return <-done
+}
+
+func codeOf(res proto.JobResult) string {
+	if res.Files == nil {
+		return ""
+	}
+	return res.Files.Code
+}
+
+// An upload never replaces a file unless the person chose Replace (#1234),
+// and the refusal carries its code so the tab can ask.
+func TestPutWithoutReplaceKeepsTheFileAndSaysSo(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("old"), 0o644)
+	g := newStreamRig(t, dir)
+	res := putJob(t, g, proto.FilesStreamBase+20, "a.txt", "new", false)
+	if res.OK || codeOf(res) != proto.FilesExists {
+		t.Fatalf("put without Replace = %+v, want a refusal %q", res, proto.FilesExists)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(got) != "old" {
+		t.Errorf("content = %q, want the old file", got)
+	}
+	if res := putJob(t, g, proto.FilesStreamBase+21, "a.txt", "new", true); !res.OK {
+		t.Fatalf("put with Replace: %s", res.Message)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(got) != "new" {
+		t.Errorf("content = %q, want the new file", got)
+	}
+}
+
+// A save names the version it opened; the helper refuses one the app changed since.
+func TestWriteOfAChangedFileIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("two"), 0o644)
+	r := &Reconciler{Driver: &volumeRunner{dir: dir}}
+	job := func(base string) proto.JobResult {
+		return r.files(context.Background(), proto.Job{ID: "w", Kind: proto.JobFiles,
+			Files: &proto.FilesJob{Volume: "v", Op: proto.FilesWrite, Path: "a.txt", Content: []byte("mine"), Base: base}})
+	}
+	if res := job(files.Version([]byte("one"))); res.OK || codeOf(res) != proto.FilesChanged {
+		t.Fatalf("save of an old version = %+v, want a refusal %q", res, proto.FilesChanged)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(got) != "two" {
+		t.Errorf("content = %q, want the app's version", got)
+	}
+	if res := job(files.Version([]byte("two"))); !res.OK {
+		t.Fatalf("save of the current version: %s", res.Message)
+	}
+}
+
+// NoSecret keeps a folder that holds a secret-looking file.
+func TestDeleteWithNoSecretKeepsAFolderHoldingASecret(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(dir, "site"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "site", "tls.pem"), []byte("k"), 0o600)
+	r := &Reconciler{Driver: &volumeRunner{dir: dir}}
+	for _, op := range []string{proto.FilesDelete, proto.FilesRename} {
+		res := r.files(context.Background(), proto.Job{ID: "d", Kind: proto.JobFiles,
+			Files: &proto.FilesJob{Volume: "v", Op: op, Path: "site", To: "web", NoSecret: true}})
+		if res.OK || codeOf(res) != proto.FilesSecret {
+			t.Errorf("%s with NoSecret = %+v, want a refusal %q", op, res, proto.FilesSecret)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "site", "tls.pem")); err != nil {
+		t.Errorf("the folder changed: %v", err)
+	}
+}
+
+// stat answers one name and the free space, so an upload can be refused first.
+func TestStatAnswersTheNameAndTheFreeSpace(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("abc"), 0o644)
+	got := answer(t, dir, nil, "stat", "a.txt")
+	if len(got.Entries) != 1 || got.Entries[0].Name != "a.txt" || got.Entries[0].Size != 3 || got.Free <= 0 {
+		t.Errorf("stat a.txt = %+v", got)
+	}
+	if got := answer(t, dir, nil, "stat", "none.txt"); len(got.Entries) != 0 || got.Error != "" || got.Free <= 0 {
+		t.Errorf("stat none.txt = %+v", got)
 	}
 }
