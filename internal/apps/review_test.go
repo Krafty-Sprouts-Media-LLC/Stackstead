@@ -8,12 +8,15 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
@@ -460,5 +463,58 @@ func TestTypedVariableIsOfferedWithItsDefault(t *testing.T) {
 	}
 	if ps.Settings.FromVars[services.FromShm] != "${CHROME_WORKER_SHM:-1gb}" {
 		t.Errorf("shared memory lost its variable: %v", ps.Settings.FromVars)
+	}
+}
+
+// #1242: a part that joins the deploy group Add an app made is one of the
+// app's parts: it reads the app's values from then on, and the answer names
+// them. A part outside the group still does not.
+func TestPartJoiningTheAppGroupReadsItsValues(t *testing.T) {
+	w := newCWorld(t, repoOf(t, map[string]string{
+		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+		".env.example": "BETTER_AUTH_URL=\nAPP_NAME=shop\n",
+	}))
+	services.RegisterActions(w.reg)
+	ctx := context.Background()
+	out, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := out["environmentId"].(uuid.UUID)
+	var group uuid.UUID
+	if err := w.pool.QueryRow(ctx, `select group_id from services where environment_id = $1 and kind = 'app'`, env).Scan(&group); err != nil {
+		t.Fatal(err)
+	}
+	run := func(name string, in map[string]any) any {
+		t.Helper()
+		raw, _ := json.Marshal(in)
+		out, err := w.reg.Execute(ctx, name, actions.Call{Actor: actions.Actor{Kind: actions.ActorPerson, Label: "Kingsley", Role: tenancy.RoleOwner, UserID: uuid.New()},
+			WorkspaceID: w.ws, Input: raw})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return out
+	}
+	part := func(name string) uuid.UUID {
+		return run("service.create", map[string]any{"environmentId": env, "name": name, "image": "ghcr.io/acme/" + name, "tag": "1"}).(map[string]any)["id"].(uuid.UUID)
+	}
+	worker, cron := part("worker"), part("cron")
+	joined := run("service.set_group", map[string]any{"serviceId": worker, "groupId": group}).(map[string]any)
+	if reads, _ := joined["reads"].([]string); !slices.Contains(reads, "APP_NAME") {
+		t.Errorf("joining says it reads %v, want APP_NAME named", joined["reads"])
+	}
+	r, err := variables.Resolve(ctx, w.pool, w.box, w.ws, worker, map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://shop.example"}}, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Env["APP_NAME"] != "shop" || r.Env["BETTER_AUTH_URL"] != "https://shop.example" {
+		t.Errorf("the worker in the app's group reads APP_NAME=%q BETTER_AUTH_URL=%q, want the app's values", r.Env["APP_NAME"], r.Env["BETTER_AUTH_URL"])
+	}
+	c, err := variables.Resolve(ctx, w.pool, w.box, w.ws, cron, nil, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.Env["APP_NAME"]; ok {
+		t.Errorf("the cron outside the group reads APP_NAME")
 	}
 }

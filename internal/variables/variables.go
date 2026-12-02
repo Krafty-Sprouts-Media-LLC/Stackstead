@@ -95,6 +95,10 @@ type Resolved struct {
 	// held on a part's own one, and warned of a shared one (#1216, review of
 	// #1221).
 	NoAppAddress []string
+	// LimitedAway names each shared value that asks for a reference
+	// (${NAME:?why}) whose NAME is limited to other parts, so it is empty
+	// here. The part may not read it: a deploy only warns (#1242).
+	LimitedAway []string
 	secrets      []string // secret values, for Mask
 }
 
@@ -176,6 +180,7 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		source Source
 	}
 	final := map[string]val{}
+	away := map[string]bool{} // shared values limited to other parts
 	// below keeps, for each name, the values the layers under the winning
 	// one gave it, lowest first: a value that refers to its own name reads
 	// the one under it (#1188).
@@ -203,6 +208,7 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 				continue
 			}
 			if layer == FromEnvironment && len(m.LimitedTo) > 0 && !slices.Contains(m.LimitedTo, serviceID) {
+				away[x.Name] = true
 				continue
 			}
 			v, err := box.Open(sealed, aad(x.ID))
@@ -272,7 +278,26 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		}
 		return out
 	}
-	var unfilled, noAddress, noAppAddress []string
+	// awayOnly says that every reference a shared value asks for and does
+	// not get here is a value limited to other parts.
+	awayOnly := func(v val) bool {
+		if v.source != FromEnvironment {
+			return false
+		}
+		required, _ := References(v.value)
+		some := false
+		for _, r := range required {
+			if base[r] != "" {
+				continue
+			}
+			if _, set := final[r]; set || !away[r] {
+				return false
+			}
+			some = true
+		}
+		return some
+	}
+	var unfilled, noAddress, noAppAddress, limitedAway []string
 	for n, v := range final {
 		if !v.meta.Expand {
 			continue
@@ -287,7 +312,10 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		if len(value) > MaxValue {
 			return Resolved{}, actions.Invalid(n + " is longer than 64 KB once its references are filled in. Shorten it or the variables it refers to.")
 		}
-		if hard || (bare && value == "" && v.source == FromService) {
+		switch {
+		case hard && awayOnly(v):
+			limitedAway = append(limitedAway, n)
+		case hard || (bare && value == "" && v.source == FromService):
 			unfilled = append(unfilled, n)
 		}
 		v.value, v.meta.Secret = value, secret
@@ -296,11 +324,12 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 	slices.Sort(unfilled)
 	slices.Sort(noAddress)
 	slices.Sort(noAppAddress)
+	slices.Sort(limitedAway)
 	own, err := ownNames(ctx, q, wsID, envID)
 	if err != nil {
 		return Resolved{}, err
 	}
-	r := Resolved{Env: map[string]string{}, Sources: map[string]Source{}, Secret: map[string]bool{}, Unfilled: unfilled, NoAddress: noAddress, NoAppAddress: noAppAddress}
+	r := Resolved{Env: map[string]string{}, Sources: map[string]Source{}, Secret: map[string]bool{}, Unfilled: unfilled, NoAddress: noAddress, NoAppAddress: noAppAddress, LimitedAway: limitedAway}
 	names := make([]string, 0, len(final))
 	for n := range final {
 		names = append(names, n)
