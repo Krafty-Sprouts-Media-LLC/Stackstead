@@ -122,7 +122,7 @@ func TestDomainRecordTheOwnerChangedIsSaid(t *testing.T) {
 	if recs := z.find("shop.example.com"); len(recs) != 1 || recs[0]["content"] != "198.51.100.77" {
 		t.Fatalf("the owner's record was moved: %v", recs)
 	}
-	note := domains.RecordNote(ctx, f.pool, "shop.example.com")
+	note := domains.RecordNote(ctx, f.pool, f.ws, "shop.example.com")
 	if strings.Contains(note, "did not make") || !strings.Contains(note, "changed") || !strings.Contains(note, "198.51.100.77") {
 		t.Fatalf("note = %q", note)
 	}
@@ -221,5 +221,118 @@ func TestSyncRemakesAMissingTrackedRecord(t *testing.T) {
 	recs := z.find("shop.example.com")
 	if len(recs) != 1 || recs[0]["content"] != "203.0.113.7" || recs[0]["proxied"] != true {
 		t.Fatalf("the missing record was not made again: %v", recs)
+	}
+}
+
+// #1204 review: domain.adds waiting for a running sync hold no database
+// connection, so however many there are, the sync and then every add finish.
+// (Waiting inside their transactions, they could take every connection the
+// sync needs, and nothing would ever finish.)
+func TestManyAddsWaitingForASyncDoNotHang(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	gotten, release := make(chan struct{}), make(chan struct{})
+	z.mu.Lock()
+	z.gotten, z.releaseGet = gotten, release
+	z.mu.Unlock()
+	synced := make(chan struct{})
+	go func() { certs.SyncRecords(ctx); close(synced) }()
+	select {
+	case <-gotten: // the sync holds its lock, waiting on Cloudflare
+	case <-time.After(10 * time.Second):
+		close(release)
+		t.Fatal("the sync never reached Cloudflare")
+	}
+	n := 2*int(f.pool.Config().MaxConns) + 2
+	errs := make(chan error, n)
+	for i := range n {
+		go func() {
+			_, err := f.exec(admin, "domain.add", map[string]any{"serviceId": f.web, "host": "x" + strings.Repeat("a", i+1) + ".example.com"})
+			errs <- err
+		}()
+	}
+	time.Sleep(500 * time.Millisecond) // the adds are all waiting now
+	close(release)
+	deadline := time.After(60 * time.Second)
+	select {
+	case <-synced:
+	case <-deadline:
+		t.Fatal("the sync never finished: the waiting adds hold the connections it needs")
+	}
+	for range n {
+		select {
+		case err := <-errs:
+			if err != nil {
+				t.Errorf("add: %v", err)
+			}
+		case <-deadline:
+			t.Fatal("an add never finished")
+		}
+	}
+}
+
+// #1245 review: a tracked record from before Stackstead kept the proxy
+// setting, gone from Cloudflare, is not made again (made unproxied, it could
+// expose the server's address), and that is said; one still there has its
+// setting learned, so it can be made again later.
+func TestMissingRecordWithUnknownProxyIsNotRemade(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "blog.example.com"})
+	if _, err := f.pool.Exec(ctx, `update dns_records set proxied = null`); err != nil {
+		t.Fatal(err)
+	}
+	z.setProxied("blog.example.com")
+	z.mu.Lock()
+	var kept []map[string]any
+	for _, r := range z.records {
+		if r["name"] != "shop.example.com" {
+			kept = append(kept, r)
+		}
+	}
+	z.records = kept
+	z.mu.Unlock()
+	certs.SyncRecords(ctx)
+	if recs := z.find("shop.example.com"); len(recs) != 0 {
+		t.Fatalf("a record whose proxy setting is not known was made again: %v", recs)
+	}
+	if note := domains.RecordNote(ctx, f.pool, f.ws, "shop.example.com"); !strings.Contains(note, "missing") {
+		t.Fatalf("note = %q", note)
+	}
+	var proxied *bool
+	if err := f.pool.QueryRow(ctx, `select proxied from dns_records where host = 'blog.example.com'`).Scan(&proxied); err != nil || proxied == nil || !*proxied {
+		t.Fatalf("the setting of a record still there was not learned: %v, %v", proxied, err)
+	}
+	// Learned, so once gone it comes back proxied, and that is said.
+	z.mu.Lock()
+	z.records = nil
+	z.mu.Unlock()
+	certs.SyncRecords(ctx)
+	if recs := z.find("blog.example.com"); len(recs) != 1 || recs[0]["proxied"] != true {
+		t.Fatalf("blog's record: %v", recs)
+	}
+	if n := activityCount(t, f, "dns.record_remade", "blog.example.com"); n != 1 {
+		t.Fatalf("%d Activity lines for the record made again, want 1", n)
+	}
+}
+
+// #1245 review: the note on an address is read from the workspace's own
+// row only; another workspace's row for the same name (its app address, say)
+// carries that workspace's addresses and errors.
+func TestRecordNoteIsTheWorkspacesOwn(t *testing.T) {
+	f, _, _ := setupZone(t)
+	ctx := context.Background()
+	other := "0193a0a0-0000-7000-8000-0000000000aa"
+	if _, err := f.pool.Exec(ctx, `insert into workspaces (id, name) values ($1, 'other')`, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `insert into dns_records (host, workspace_id, kind, ip, state, detail)
+		values ('shop.example.com', $1, 'app', '192.0.2.9', 'failed', 'Cloudflare refused the DNS record: their error')`, other); err != nil {
+		t.Fatal(err)
+	}
+	if note := domains.RecordNote(ctx, f.pool, f.ws, "shop.example.com"); note != "" {
+		t.Fatalf("another workspace's note was shown: %q", note)
 	}
 }

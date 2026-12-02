@@ -47,7 +47,29 @@ type Certs struct {
 	Push          func(ctx context.Context, serverID uuid.UUID)
 	Logf          func(string, ...any)
 
-	syncMu sync.Mutex // one DNS record sync at a time
+	// One DNS record change at a time: the sync, its sweeps, a move and
+	// domain.add's Cloudflare step (#1140, #1204). A channel, so a wait for
+	// it can end with its context.
+	syncOnce sync.Once
+	syncSem  chan struct{}
+}
+
+func (c *Certs) sem() chan struct{} {
+	c.syncOnce.Do(func() { c.syncSem = make(chan struct{}, 1) })
+	return c.syncSem
+}
+
+func (c *Certs) lockSync()   { c.sem() <- struct{}{} }
+func (c *Certs) unlockSync() { <-c.sem() }
+
+// lockSyncCtx is lockSync, given up when ctx ends.
+func (c *Certs) lockSyncCtx(ctx context.Context) error {
+	select {
+	case c.sem() <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func certAAD(id uuid.UUID, part string) string { return "certificates:" + id.String() + ":" + part }
@@ -205,8 +227,8 @@ func (c *Certs) Loop(ctx context.Context) {
 // at its server (a wildcard record cannot, with servers in several places).
 func (c *Certs) syncAppRecords(ctx context.Context) {
 	// One run at a time: the loop and an address change may both ask.
-	c.syncMu.Lock()
-	defer c.syncMu.Unlock()
+	c.lockSync()
+	defer c.unlockSync()
 	rows, err := c.Pool.Query(ctx, `select w.id, w.app_domain, s.id, s.name, e.project_id, s.created_at, e.name, sv.public_ip from workspaces w
 		join environments e on e.workspace_id = w.id join servers sv on sv.id = e.server_id
 		join services s on s.environment_id = e.id
@@ -259,7 +281,8 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 			continue // without what it tracks, nothing is moved; tried again next run
 		default:
 			markMoving(ctx, c.Pool, recordApp, host, r.ip)
-			_, err = cf.EnsureFrom(ctx, zone, host, olds(r.ip, append([]string{from}, moving...)...), r.ip, false)
+			off := false // an app record is made without the proxy
+			_, _, err = cf.EnsureFrom(ctx, zone, host, olds(r.ip, append([]string{from}, moving...)...), r.ip, &off)
 		}
 		if err != nil && c.Logf != nil {
 			c.Logf("DNS record for %s: %v", host, err)
@@ -268,7 +291,7 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 	}
 	// Only a complete list may remove anything (#559).
 	if complete {
-		// The app rows are written only here, under syncMu, so the list
+		// The app rows are written only here, under the sync lock, so the list
 		// made above is complete for every row the sweep reads.
 		c.sweepRecords(ctx, recordApp, func(context.Context) (map[string]bool, bool) { return wanted, true })
 	}

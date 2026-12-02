@@ -95,7 +95,7 @@ func (s *server) serviceAddresses(w http.ResponseWriter, r *http.Request) {
 		}
 		// Why its record in Cloudflare is not Stackstead's, such as one the
 		// owner changed there (#1245).
-		if note := domains.RecordNote(ctx, s.Pool, d.Host); note != "" {
+		if note := domains.RecordNote(ctx, s.Pool, x.WorkspaceID, d.Host); note != "" {
 			item["note"] = note
 		}
 		items = append(items, item)

@@ -197,7 +197,8 @@ func ZoneFor(zones []Zone, host string) (Zone, bool) {
 // from before an IPv6 move) is removed. It says what it did: created,
 // updated or unchanged.
 func (c Cloudflare) Ensure(ctx context.Context, z Zone, host, ip string, proxied bool) (string, error) {
-	return c.ensure(ctx, z, host, nil, ip, proxied)
+	what, _, err := c.ensure(ctx, z, host, nil, ip, &proxied)
+	return what, err
 }
 
 // EnsureFrom is Ensure for a record Stackstead already keeps track of at
@@ -205,9 +206,12 @@ func (c Cloudflare) Ensure(ctx context.Context, z Zone, host, ip string, proxied
 // while it still points at one of them, or already at ip (from may be
 // empty: then only a record already at ip is its own). One the owner pointed elsewhere
 // by hand is theirs now (ErrNotOurs, #559), and is never moved back. With no
-// record at all, one is made, as Ensure does, proxied as asked; a record of
-// the other address type it replaces passes on its proxy setting (#1245).
-func (c Cloudflare) EnsureFrom(ctx context.Context, z Zone, host string, from []string, ip string, proxied bool) (string, error) {
+// record at all, one is made, as Ensure does, proxied as asked, or not at
+// all when proxied is nil (not known): then it says "missing". A record of
+// the other address type it replaces passes on its proxy setting (#1245):
+// Stackstead never turns one off. It also says whether the record it leaves
+// is proxied, for the caller to keep.
+func (c Cloudflare) EnsureFrom(ctx context.Context, z Zone, host string, from []string, ip string, proxied *bool) (what string, proxiedNow bool, err error) {
 	if from == nil {
 		from = []string{}
 	}
@@ -311,14 +315,14 @@ func (c Cloudflare) MoveOwn(ctx context.Context, z Zone, host string, from []str
 
 // ensure is Ensure and EnsureFrom: a nil from trusts any record of
 // Stackstead's; otherwise only one still at one of them or already at ip.
-func (c Cloudflare) ensure(ctx context.Context, z Zone, host string, from []string, ip string, proxied bool) (string, error) {
+func (c Cloudflare) ensure(ctx context.Context, z Zone, host string, from []string, ip string, proxied *bool) (string, bool, error) {
 	typ := "A"
 	if parsed := net.ParseIP(ip); parsed != nil && parsed.To4() == nil {
 		typ = "AAAA"
 	}
 	var recs []Record
 	if err := c.do(ctx, http.MethodGet, "/zones/"+z.ID+"/dns_records?name="+url.QueryEscape(host), nil, &recs); err != nil {
-		return "", err
+		return "", false, err
 	}
 	var ours *Record
 	var stale []Record
@@ -327,7 +331,7 @@ func (c Cloudflare) ensure(ctx context.Context, z Zone, host string, from []stri
 			continue
 		}
 		if r.Comment != ManagedComment || (from != nil && r.Content != ip && !slices.Contains(from, r.Content)) {
-			return "", notOurs(r)
+			return "", false, notOurs(r)
 		}
 		// One record of its own is kept; any other of its own (another
 		// type, or a second of the same type left by a move cut short) goes.
@@ -337,33 +341,38 @@ func (c Cloudflare) ensure(ctx context.Context, z Zone, host string, from []stri
 			stale = append(stale, r)
 		}
 	}
-	what := "unchanged"
+	what, now := "unchanged", false
+	if ours != nil {
+		now = ours.Proxied // a change of address keeps it
+	}
 	switch {
 	case ours == nil:
 		// A record of its own it replaces (an A, on a move to IPv6) passes
 		// on the owner's proxy setting: turned off, the server's address
 		// would be exposed and Cloudflare's protection skipped (#1245).
-		if len(stale) > 0 {
-			proxied = false
-			for _, r := range stale {
-				proxied = proxied || r.Proxied
-			}
+		// Stackstead never turns a proxy off by itself.
+		if proxied == nil && len(stale) == 0 {
+			return "missing", false, nil // how to make it is not known
 		}
-		if err := c.do(ctx, http.MethodPost, "/zones/"+z.ID+"/dns_records", Record{Type: typ, Name: host, Content: ip, TTL: 1, Proxied: proxied, Comment: ManagedComment}, nil); err != nil {
-			return "", err
+		on := proxied != nil && *proxied
+		for _, r := range stale {
+			on = on || r.Proxied
 		}
-		what = "created"
+		if err := c.do(ctx, http.MethodPost, "/zones/"+z.ID+"/dns_records", Record{Type: typ, Name: host, Content: ip, TTL: 1, Proxied: on, Comment: ManagedComment}, nil); err != nil {
+			return "", false, err
+		}
+		what, now = "created", on
 	case ours.Content != ip:
 		if err := c.do(ctx, http.MethodPatch, "/zones/"+z.ID+"/dns_records/"+ours.ID, map[string]any{"content": ip}, nil); err != nil {
-			return "", err
+			return "", false, err
 		}
 		what = "updated"
 	}
 	for _, r := range stale {
 		if err := c.do(ctx, http.MethodDelete, "/zones/"+z.ID+"/dns_records/"+r.ID, nil, nil); err != nil {
-			return what, err
+			return what, now, err
 		}
 		what = "updated"
 	}
-	return what, nil
+	return what, now, nil
 }

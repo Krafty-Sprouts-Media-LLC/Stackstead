@@ -21,6 +21,14 @@ describe('addressLine', () => {
 		expect(addressLine(own)).toBe('Your domain. Point an A record at 203.0.113.8.')
 	})
 
+	it('keeps the certificate line under a note when the name points here', () => {
+		const note = 'The DNS record for shop.example.com is missing in Cloudflare.'
+		const ok = { ...own, dns: { state: 'points-here', records: ['203.0.113.8'] }, note }
+		expect(
+			addressLine({ ...ok, cert: { host: 'shop.example.com', notAfter: '', lastError: 'rate limited' } }),
+		).toBe(`Your domain. ${note} The certificate was not issued: rate limited`)
+	})
+
 	it('says why the temporary address is used instead of the app-domain one', () => {
 		expect(addressLine({ kind: 'temporary', host: 'web.example.sslip.io', note: 'for testing' })).toBe(
 			'Its temporary address, for testing.',
