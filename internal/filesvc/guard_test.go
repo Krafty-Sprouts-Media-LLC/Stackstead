@@ -123,3 +123,14 @@ func TestAHelperWithoutGuardsGetsNoChange(t *testing.T) {
 		t.Errorf("Guarded refused a helper with FilesGuard: %v", err)
 	}
 }
+
+// A code this server does not know is only words, never a status of its own.
+func TestAnUnknownRefusalCodeIsOnlyWords(t *testing.T) {
+	jobs := &fakeJobs{res: proto.JobResult{OK: false, Message: "no",
+		Files: &proto.FilesResult{Error: "no", Code: "teapot"}}}
+	_, err := Run(context.Background(), jobs, target(false), proto.FilesJob{Op: proto.FilesMkdir, Path: "a"})
+	var re *RefusedError
+	if errors.As(err, &re) {
+		t.Fatalf("err = %#v, want plain invalid input", err)
+	}
+}

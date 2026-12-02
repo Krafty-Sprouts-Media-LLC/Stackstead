@@ -161,11 +161,17 @@ func refusal(res proto.JobResult, msg string) error {
 	if res.Files == nil || res.Files.Code == "" {
 		return actions.Invalid(msg)
 	}
-	if res.Files.Code == proto.FilesSecret {
+	switch res.Files.Code {
+	case proto.FilesSecret:
 		return &ForbiddenError{Message: msg}
+	case proto.FilesExists, proto.FilesChanged, proto.FilesNoRoom:
+		return &RefusedError{Code: res.Files.Code, Message: msg}
 	}
-	return &RefusedError{Code: res.Files.Code, Message: msg}
+	return actions.Invalid(msg) // a code this server does not know is only words
 }
+
+// ErrNoVersion refuses a save that does not say which version it changes (#1234).
+var ErrNoVersion = actions.Invalid("Open the file first: a save names the version it changes, so it never overwrites a newer one. Nothing was changed.")
 
 // List lists a folder of a volume. Every person who sees the app may list it.
 func List(ctx context.Context, jobs Jobs, t Target, role tenancy.Role, path string) (proto.FilesResult, string, error) {
@@ -261,6 +267,9 @@ func RegisterActions(reg *actions.Registry, jobs Jobs, hellos Helloer) {
 						return actions.Result{}, ErrText
 					}
 					f.Content = []byte(in.Content)
+					if !files.GoodVersion(in.Version) {
+						return actions.Result{}, ErrNoVersion
+					}
 					f.Base = in.Version
 				}
 				if _, err := Run(ctx, jobs, t, f); err != nil {

@@ -232,28 +232,42 @@ func (v *Volume) WriteIf(rel string, b []byte, base string) error {
 	if err == nil && kindOf(st.Mode) != "file" {
 		return fmt.Errorf("%s is not a file, so it cannot be written as text", name)
 	}
-	if base != "" {
+	if base == "" {
+		fd, err := unix.Openat(dfd, name, unix.O_WRONLY|unix.O_CREAT|unix.O_TRUNC|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o644)
 		if err != nil {
-			if errors.Is(err, unix.ENOENT) {
-				return &Refusal{Code: proto.FilesChanged, Message: name + " was deleted since you opened it."}
-			}
 			return openErr(err, name)
 		}
-		now, err := v.Read(rel)
-		if err != nil && !errors.Is(err, ErrTooBig) {
-			return err
-		}
-		if err != nil || Version(now) != base {
-			return &Refusal{Code: proto.FilesChanged, Message: name + " changed since you opened it."}
-		}
+		f := os.NewFile(uintptr(fd), name)
+		defer func() { _ = f.Close() }()
+		_, err = f.Write(b)
+		return err
 	}
-	fd, err := unix.Openat(dfd, name, unix.O_WRONLY|unix.O_CREAT|unix.O_TRUNC|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o644)
+	// The file is opened once, without creating it: its version is read
+	// through the same handle that is then cut and written, so nothing can
+	// change it between the check and the write by another path.
+	fd, err := unix.Openat(dfd, name, unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if errors.Is(err, unix.ENOENT) {
+		return &Refusal{Code: proto.FilesChanged, Message: name + " was deleted since you opened it."}
+	}
 	if err != nil {
 		return openErr(err, name)
 	}
 	f := os.NewFile(uintptr(fd), name)
 	defer func() { _ = f.Close() }()
-	_, err = f.Write(b)
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a file, so it cannot be written as text", name)
+	}
+	now, err := io.ReadAll(io.LimitReader(f, proto.FilesMaxText+1))
+	if err != nil {
+		return err
+	}
+	if len(now) > proto.FilesMaxText || Version(now) != base {
+		return &Refusal{Code: proto.FilesChanged, Message: name + " changed since you opened it."}
+	}
+	if err := f.Truncate(0); err != nil {
+		return err
+	}
+	_, err = f.WriteAt(b, 0)
 	return err
 }
 
@@ -459,7 +473,11 @@ func (v *Volume) WriteFrom(rel string, r io.Reader, size int64, replace bool) (i
 			return 0, existsRefusal(name)
 		}
 	}
-	if free, err := v.Free(); err == nil && size > free-proto.FilesUploadMargin {
+	free, err := v.Free()
+	if err != nil {
+		return 0, fmt.Errorf("the free space on the volume's disk could not be read (%v), so nothing was written", err)
+	}
+	if size > free-proto.FilesUploadMargin {
 		return 0, &Refusal{Code: proto.FilesNoRoom, Message: NoRoomWords(size, free)}
 	}
 	var rnd [8]byte

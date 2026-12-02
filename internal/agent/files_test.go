@@ -370,3 +370,18 @@ func TestStatAnswersTheNameAndTheFreeSpace(t *testing.T) {
 		t.Errorf("stat none.txt = %+v", got)
 	}
 }
+
+// The helper takes only a version as Base, so nothing rides in with it.
+func TestWriteWithABadBaseIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("two"), 0o644)
+	r := &Reconciler{Driver: &volumeRunner{dir: dir}}
+	res := r.files(context.Background(), proto.Job{ID: "w", Kind: proto.JobFiles,
+		Files: &proto.FilesJob{Volume: "v", Op: proto.FilesWrite, Path: "a.txt", Content: []byte("mine"), Base: "x,replace"}})
+	if res.OK {
+		t.Fatal("a write with a bad base ran")
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(got) != "two" {
+		t.Errorf("content = %q", got)
+	}
+}

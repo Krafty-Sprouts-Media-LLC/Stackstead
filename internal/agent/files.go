@@ -120,6 +120,9 @@ func (r *Reconciler) files(ctx context.Context, j proto.Job) proto.JobResult {
 	if f.ReadOnly && files.Writable(opOf(f.Op)) {
 		return fail("This volume is read-only, so nothing can be changed in it. Its files stay as they are.")
 	}
+	if f.Base != "" && !files.GoodVersion(f.Base) {
+		return fail("The file request was not understood, so nothing was changed.")
+	}
 	if f.Op == proto.FilesWrite && len(f.Content) > proto.FilesMaxText {
 		return fail("This text is over 1 MiB, so it cannot be saved as text.")
 	}

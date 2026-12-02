@@ -33,3 +33,16 @@ func NoRoomWords(size, free int64) string {
 	return fmt.Sprintf("This upload is %s and the volume's disk has %s free. Stackstead keeps %s free for the app, so at most %s can be uploaded now. Nothing was written.",
 		gb(size), gb(free), gb(proto.FilesUploadMargin), gb(left))
 }
+
+// GoodVersion reports whether v is a Version: 64 lowercase hex digits.
+func GoodVersion(v string) bool {
+	if len(v) != 64 {
+		return false
+	}
+	for _, c := range v {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}

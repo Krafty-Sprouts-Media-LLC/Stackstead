@@ -533,3 +533,19 @@ func TestFilesChangesNeedAHelperThatGuards(t *testing.T) {
 		t.Errorf("an older helper got a job (%q)", op)
 	}
 }
+
+// A save names the version it changes; without one (or with anything but a
+// version) nothing is written (#1234).
+func TestFilesSaveNeedsTheVersionOpened(t *testing.T) {
+	e, f, owner, ws, svc := newFilesEnv(t)
+	f.files["a.txt"] = []byte("one")
+	for _, v := range []string{"", "x,base=", strings.Repeat("A", 64)} {
+		code, out := e.do(owner, "PUT", filesPath(ws, svc, "/content?volume=data"), map[string]any{"path": "a.txt", "content": "mine", "version": v})
+		if code != 422 {
+			t.Errorf("save with version %q = %d %v, want 422", v, code, out)
+		}
+	}
+	if op := f.lastOp(); op != "" {
+		t.Errorf("a save without a version reached the helper (%q)", op)
+	}
+}
