@@ -1,4 +1,4 @@
-// Tests for migration 00088 (review of #1221): what Add an app saved for the
+// Tests for migration 00089 (review of #1221): what Add an app saved for the
 // whole environment of an app it made is limited to the parts it made, so a
 // part added later never reads it. Anything else is left as it is.
 package variables_test
@@ -34,7 +34,7 @@ func TestMigration_AddAnAppValuesAreForItsParts(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if err := db.MigrateTo(ctx, pool, 87); err != nil {
+	if err := db.MigrateTo(ctx, pool, 88); err != nil {
 		t.Fatal(err)
 	}
 	ws, err := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
