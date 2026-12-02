@@ -59,25 +59,25 @@ func CheckRecords(ctx context.Context, r domains.Resolver, recs []Record) []Reco
 	return out
 }
 
-// CloudflareEnsurer makes a record point somewhere (integrations.Cloudflare).
-type CloudflareEnsurer interface {
-	Ensure(ctx context.Context, z integrations.Zone, host, ip string, proxied bool) (string, error)
-	UpdateOwn(ctx context.Context, z integrations.Zone, host, ip string) (string, error)
-}
+// RecordMover points a DNS record Stackstead made, and still tracks as its
+// own, at a new address (domains.Certs.MoveRecord): "none" when it tracks no
+// record for the name, integrations.ErrNotOurs when the owner pointed it
+// elsewhere by hand.
+type RecordMover func(ctx context.Context, ws uuid.UUID, host, ip string) (string, error)
 
-// EnsureRecords points the records Stackstead made in Cloudflare at the new
-// server, and says for each the owner must change it themself.
-func EnsureRecords(ctx context.Context, cf CloudflareEnsurer, z integrations.Zone, recs []Record) map[string]string {
+// MoveRecords points the records Stackstead made and tracks at the new
+// server, and says for each the owner must change it themself. It never
+// adds a record to the owner's zone (#577), and never moves one that is not
+// Stackstead's or that the owner pointed elsewhere (#1140).
+func MoveRecords(ctx context.Context, move RecordMover, ws uuid.UUID, recs []Record) map[string]string {
 	out := map[string]string{}
 	for _, rec := range recs {
-		// Only records Stackstead made are moved; it never adds one to the
-		// owner's zone by itself (#577).
-		res, err := cf.UpdateOwn(ctx, z, rec.Host, rec.Value)
+		res, err := move(ctx, ws, rec.Host, rec.Value)
 		switch {
 		case res == "none" && err == nil:
 			out[rec.Host] = "No record of Stackstead's here: point it at the new server yourself."
 		case errors.Is(err, integrations.ErrNotOurs):
-			out[rec.Host] = "Stackstead did not make this record, so change it yourself in Cloudflare."
+			out[rec.Host] = "Stackstead did not make this record, or it was changed by hand, so change it yourself in Cloudflare."
 		case err != nil:
 			out[rec.Host] = "Cloudflare did not take the change: " + err.Error()
 		default:
@@ -89,7 +89,7 @@ func EnsureRecords(ctx context.Context, cf CloudflareEnsurer, z integrations.Zon
 
 // CheckDNS checks, once, the records of every switched service of every
 // move that is not over: Cloudflare records Stackstead made are pointed at
-// the new server, and what each name points at now is stored on the item.
+// the new server (MoveRecord), and what each name points at now is stored on the item.
 func (r *Runner) CheckDNS(ctx context.Context, resolver domains.Resolver) {
 	rows, err := r.Pool.Query(ctx, `select i.id, m.workspace_id, i.becomes, sv.public_ip from import_items i
 		join import_moves m on m.id = i.move_id join services s on s.id = i.service_id
@@ -120,10 +120,8 @@ func (r *Runner) CheckDNS(ctx context.Context, resolver domains.Resolver) {
 			hosts = append(hosts, d.Host)
 		}
 		recs := Records(hosts, x.ip)
-		for _, rec := range recs {
-			if cf, zone, ok, err := integrations.CloudflareFor(ctx, r.Pool, r.Box, x.ws, rec.Host, ""); err == nil && ok {
-				EnsureRecords(ctx, cf, zone, []Record{rec})
-			}
+		if r.MoveRecord != nil {
+			MoveRecords(ctx, r.MoveRecord, x.ws, recs)
 		}
 		raw, _ := json.Marshal(CheckRecords(ctx, resolver, recs))
 		if _, err := r.Pool.Exec(ctx, `update import_items set dns = $2 where id = $1`, x.id, raw); err != nil {

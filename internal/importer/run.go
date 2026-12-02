@@ -68,6 +68,9 @@ type Runner struct {
 	Push func(ctx context.Context, server uuid.UUID) error
 	// Wait waits for a deploy to finish; nil polls the deployments table.
 	Wait func(ctx context.Context, id uuid.UUID) error
+	// MoveRecord moves a Cloudflare record Stackstead made and tracks to the
+	// new server after a switch (domains.Certs.MoveRecord); nil moves none.
+	MoveRecord RecordMover
 
 	mu   sync.Mutex
 	busy map[uuid.UUID]bool
