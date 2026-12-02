@@ -1124,16 +1124,29 @@ func requiredVars(p Plan) []Problem {
 		})
 	}
 	app := p.Service.Kind == services.KindApp
-	var empty, appHold []string
+	var empty, appHold, appWarn []string
 	for _, n := range p.Resolved.Unfilled {
 		switch {
 		case slices.Contains(missing, n):
+		case app && slices.Contains(p.Resolved.NoAppAddress, n) && slices.Contains(p.Resolved.SoftUnfilled, n):
+			// A shared ${PUBLIC_URL:?...} that lacks nothing else: the part
+			// may not read it, so it warns, as any shared value needing the
+			// address (#1242).
+			appWarn = append(appWarn, n)
 		case app && slices.Contains(p.Resolved.NoAppAddress, n):
 			// Empty because the app's address is: say so (review of #1221).
 			appHold = append(appHold, n)
 		default:
 			empty = append(empty, n)
 		}
+	}
+	if len(p.Resolved.LimitedAway) > 0 {
+		out = append(out, Problem{
+			What:    p.Service.Name + " would get no value for " + strings.Join(p.Resolved.LimitedAway, ", "),
+			Matters: "These shared variables refer to values limited to other parts, so they are empty for " + p.Service.Name + ". If " + p.Service.Name + " reads them, it gets nothing.",
+			ToDo:    "If " + p.Service.Name + " reads them, add it to the parts those values are for; if not, limit these to the parts that do.",
+			Warning: true,
+		})
 	}
 	if len(empty) > 0 {
 		out = append(out, Problem{
@@ -1148,11 +1161,11 @@ func requiredVars(p Plan) []Problem {
 	// name it: the part has no address and no app to take one from (#1216,
 	// review of #1221).
 	if app {
-		var own, shared, appWarn []string
+		var own, shared []string
 		for _, n := range p.Resolved.NoAddress {
 			isOwn := p.Resolved.Sources[n] == variables.FromService
 			switch {
-			case slices.Contains(missing, n), slices.Contains(empty, n), slices.Contains(appHold, n):
+			case slices.Contains(missing, n), slices.Contains(empty, n), slices.Contains(appHold, n), slices.Contains(appWarn, n):
 			case slices.Contains(p.Resolved.NoAppAddress, n) && isOwn:
 				appHold = append(appHold, n)
 			case slices.Contains(p.Resolved.NoAppAddress, n):
