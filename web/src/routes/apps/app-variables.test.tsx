@@ -154,19 +154,26 @@ describe('what the list says', () => {
 		).toBeInTheDocument()
 	})
 
-	it('keeps password managers out of every box', async () => {
+	it('keeps password managers out of every box: add, find, needs, change and .env', async () => {
 		api('admin')
 		await open()
-		for (const box of [
-			screen.getByRole('textbox', { name: 'Name' }),
-			screen.getByRole('textbox', { name: 'Value' }),
-			screen.getByRole('textbox', { name: 'Find a variable' }),
-		]) {
+		const guarded = (box: HTMLElement) => {
 			expect(box).toHaveAttribute('data-lpignore', 'true')
 			expect(box).toHaveAttribute('data-1p-ignore')
 			expect(box).toHaveAttribute('data-bwignore')
 			expect(box).toHaveAttribute('data-form-type', 'other')
 		}
+		guarded(screen.getByRole('textbox', { name: 'Name' }))
+		guarded(screen.getByRole('textbox', { name: 'Value' }))
+		guarded(screen.getByRole('textbox', { name: 'Find a variable' }))
+		const needs = within(screen.getByRole('region', { name: 'Needs a value' }))
+		const needBoxes = needs.getAllByRole('textbox', { name: /^Value for / })
+		expect(needBoxes.length).toBeGreaterThan(0)
+		for (const box of needBoxes) guarded(box)
+		await userEvent.click(screen.getAllByRole('button', { name: 'Change LOG_LEVEL' })[0])
+		guarded(screen.getByRole('textbox', { name: 'New value for LOG_LEVEL' }))
+		await userEvent.click(screen.getByRole('radio', { name: '.env file' }))
+		guarded(screen.getByRole('textbox', { name: 'The .env file' }))
 	})
 
 	it('gives Set by Stackstead rows their own columns, and says where each value comes from', async () => {

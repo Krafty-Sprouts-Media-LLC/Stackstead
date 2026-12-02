@@ -389,8 +389,6 @@ function Need({
 						type="text"
 						autoComplete="off"
 						spellCheck={false}
-						data-lpignore="true"
-						data-1p-ignore
 						placeholder={v.secret ? 'Paste the secret' : 'Paste the value'}
 						className={cn(INPUT, 'h-8.5 flex-1 font-mono text-more', v.secret && 'secret-dots')}
 						value={value}
