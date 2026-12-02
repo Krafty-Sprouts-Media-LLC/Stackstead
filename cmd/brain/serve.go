@@ -517,7 +517,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, HelperLink: helperLink(hub), HelperAnswersIn: hub.AnswersIn, HelperRefused: helperRefused(pool, helperRefusals), TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
-		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, HelperUpdates: rollout,
+		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, FilesUploadMax: cfg.FilesUploadMax, HelperUpdates: rollout,
 		Updates: updates, Updater: updater, UpdateBackupSet: platform.Configured,
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,

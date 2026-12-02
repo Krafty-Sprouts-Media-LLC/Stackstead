@@ -80,11 +80,12 @@ type Scheduler struct {
 	// once after the control server starts.
 	recMu   sync.Mutex
 	recNext map[uuid.UUID]time.Time
+	recSaid map[uuid.UUID]string // what the last failed reconcile of a storage said
 }
 
 // NewScheduler makes the scheduler; "Back up now" kicks it.
 func NewScheduler(d *Deps) *Scheduler {
-	s := &Scheduler{d: d, kick: make(chan struct{}, 1), runTest: d.RunTest, recNext: map[uuid.UUID]time.Time{}}
+	s := &Scheduler{d: d, kick: make(chan struct{}, 1), runTest: d.RunTest, recNext: map[uuid.UUID]time.Time{}, recSaid: map[uuid.UUID]string{}}
 	d.kick = s.Kick
 	return s
 }

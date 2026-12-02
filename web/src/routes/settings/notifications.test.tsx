@@ -125,7 +125,7 @@ describe('Settings, Notifications', () => {
 			true,
 		)
 		renderAt('/w1/control/settings?sec=backup')
-		expect(await screen.findByText("Stackstead's own backup")).toBeInTheDocument()
+		expect(await screen.findByRole('region', { name: 'Its own backup' })).toBeInTheDocument()
 		await userEvent.click(await screen.findByRole('button', { name: 'Choose a storage' }))
 		const dialog = await screen.findByRole('dialog', { name: "Storage for Stackstead's own backup" })
 		expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
@@ -155,7 +155,7 @@ describe('Settings, Notifications', () => {
 			true,
 		)
 		renderAt('/w1/control/settings?sec=backup')
-		expect(await screen.findByText("Stackstead's own backup")).toBeInTheDocument()
+		expect(await screen.findByRole('region', { name: 'Its own backup' })).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /Get the platform recovery kit/ })).toBeInTheDocument()
 	})
 })

@@ -462,6 +462,14 @@ describe('References', () => {
 		expect(keptAsText('X', 'plain', { expand: false })).toBe('')
 	})
 
+	it('says when $${ becomes ${ at deploy (review of #1221)', () => {
+		expect(keptAsText('X', 'a$${B}', { expand: true })).toBe('X is filled in at deploy: $${ becomes ${.')
+		expect(keptAsText('X', '${A}/$${B}', { expand: true })).toBe(
+			'X is filled in at deploy from A, and $${ becomes ${.',
+		)
+		expect(keptAsText('X', 'a$${B}', { expand: false })).toBe('')
+	})
+
 	it('says when a value will be filled in, and why one is kept as typed (#1216)', () => {
 		expect(keptAsText('LINKS', '${PUBLIC_URL}/l?k=${KEY:-a}', { expand: true })).toBe(
 			'LINKS is filled in at deploy from PUBLIC_URL, KEY.',

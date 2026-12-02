@@ -195,11 +195,14 @@ func RegisterActions(reg *actions.Registry) {
 			if s.Kind == KindDatabase {
 				return actions.Result{}, errDatabase
 			}
-			// Fields not sent keep their value.
+			// Fields not sent keep their value. A setting changed by hand is
+			// no longer read from a variable (#1236).
 			if len(in.Settings) > 0 && string(in.Settings) != "null" {
+				before := s.Settings
 				if err := json.Unmarshal(in.Settings, &s.Settings); err != nil {
 					return actions.Result{}, actions.Invalid("Some settings are not in the expected format: " + err.Error())
 				}
+				s.Settings.KeepFromVars(before)
 			}
 			if err := s.Settings.Check(); err != nil {
 				return actions.Result{}, err

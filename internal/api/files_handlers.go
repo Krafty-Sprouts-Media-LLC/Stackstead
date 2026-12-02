@@ -8,11 +8,14 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
 	"path"
+	"strconv"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/config"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/files"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/filesvc"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -34,6 +37,7 @@ func (s *server) mountFiles(h, raw func(string, http.HandlerFunc)) {
 	if s.Files != nil {
 		h("GET "+base+"/download", ws(s.downloadFile))
 		h("GET "+base+"/archive", ws(s.archiveFolder))
+		h("GET "+base+"/upload-check", ws(s.uploadCheck))
 		raw("PUT "+base+"/upload", ws(s.uploadFile)) // the body is the file, not JSON
 	}
 }
@@ -105,27 +109,39 @@ func (s *server) streamDownload(w http.ResponseWriter, r *http.Request, t filesv
 	_, _ = io.Copy(w, body) // a broken connection ends the copy; the person sees a short file
 }
 
-// uploadFile takes a file's bytes from the request body. The size must be sent
-// (Content-Length), so a broken upload never replaces the file.
-func (s *server) uploadFile(w http.ResponseWriter, r *http.Request) {
-	t, ok := s.fileTarget(w, r)
+// uploadCheck answers, before any byte is sent, whether an upload of size bytes
+// to path would be taken: the same 409, 413 and 507 refusals uploadFile gives.
+// A browser sending a large file may not read a refusal that comes before its
+// body is sent, so the dashboard asks this first (#1234).
+func (s *server) uploadCheck(w http.ResponseWriter, r *http.Request) {
+	size, err := strconv.ParseInt(r.URL.Query().Get("size"), 10, 64)
+	if err != nil || size < 0 {
+		WriteError(w, invalid("Send the file's size. Nothing was changed."), s.Logf)
+		return
+	}
+	t, p, replace, ok := s.uploadTarget(w, r, size)
 	if !ok {
 		return
 	}
-	p, err := files.Clean(r.URL.Query().Get("path"))
-	if err != nil {
-		WriteError(w, invalid(err.Error()), s.Logf)
-		return
-	}
-	if err := t.Check(actorFrom(r).Role, files.OpUpload, p); err != nil {
+	if err := s.Files.Fits(r.Context(), t, p, size, replace); err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// uploadFile takes a file's bytes from the request body. The size must be sent
+// (Content-Length), so a broken upload never replaces the file.
+func (s *server) uploadFile(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength < 0 {
 		WriteError(w, invalid("Send the file with its size. Nothing was changed."), s.Logf)
 		return
 	}
-	if err := s.Files.Upload(r.Context(), t, p, r.ContentLength, r.Body); err != nil {
+	t, p, replace, ok := s.uploadTarget(w, r, r.ContentLength)
+	if !ok {
+		return
+	}
+	if err := s.Files.Upload(r.Context(), t, p, r.ContentLength, r.Body, replace); err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
@@ -137,6 +153,54 @@ func (s *server) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// uploadTarget reads an upload's volume, path and replace=1 (the person
+// choosing Replace for a name that is there), checks the person may upload
+// there, and refuses a size over the control server's limit.
+func (s *server) uploadTarget(w http.ResponseWriter, r *http.Request, size int64) (filesvc.Target, string, bool, bool) {
+	t, ok := s.fileTarget(w, r)
+	if !ok {
+		return t, "", false, false
+	}
+	p, err := files.Clean(r.URL.Query().Get("path"))
+	if err != nil {
+		WriteError(w, invalid(err.Error()), s.Logf)
+		return t, "", false, false
+	}
+	if err := t.Check(actorFrom(r).Role, files.OpUpload, p); err != nil {
+		WriteError(w, err, s.Logf)
+		return t, "", false, false
+	}
+	if limit := s.uploadMax(); size > limit {
+		WriteError(w, &Error{Status: http.StatusRequestEntityTooLarge, Code: "files_too_big",
+			Message: fmt.Sprintf("%s is %s, over the upload limit of %s, so nothing was sent. The limit is STACKSTEAD_FILES_UPLOAD_MAX on the control server.",
+				path.Base(p), sizeWords(size), sizeWords(limit))}, s.Logf)
+		return t, "", false, false
+	}
+	return t, p, r.URL.Query().Get("replace") == "1", true
+}
+
+// uploadMax is the largest upload the control server takes.
+func (s *server) uploadMax() int64 {
+	if s.FilesUploadMax > 0 {
+		return s.FilesUploadMax
+	}
+	return config.DefaultFilesUploadMax
+}
+
+// sizeWords is a size as the dashboard writes it: bytes under 1 KB, then
+// decimal KB, MB or GB with one decimal.
+func sizeWords(n int64) string {
+	switch {
+	case n < 1000:
+		return fmt.Sprintf("%d bytes", n)
+	case n < 1_000_000:
+		return fmt.Sprintf("%.1f KB", float64(n)/1e3)
+	case n < 1_000_000_000:
+		return fmt.Sprintf("%.1f MB", float64(n)/1e6)
+	}
+	return fmt.Sprintf("%.1f GB", float64(n)/1e9)
 }
 
 // pathID is the app id in the request path (already checked by fileTarget).
@@ -204,7 +268,9 @@ func (s *server) readFile(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"volume": t.Name, "path": r.URL.Query().Get("path"), "content": string(b)})
+	// version names what was opened, so a save can be refused when the file
+	// changed since (#1234).
+	writeJSON(w, 200, map[string]any{"volume": t.Name, "path": r.URL.Query().Get("path"), "content": string(b), "version": files.Version(b)})
 }
 
 // fileChange is the body of a text save.
@@ -212,6 +278,7 @@ type fileChange struct {
 	Content string `json:"content"`
 	To      string `json:"to"`
 	Path    string `json:"path"`
+	Version string `json:"version"` // what a save was opened at (#1234)
 }
 
 // runFileAction sends one change to the action named name, with the app and
@@ -227,7 +294,8 @@ func (s *server) runFileAction(w http.ResponseWriter, r *http.Request, name stri
 		Path      string `json:"path"`
 		To        string `json:"to,omitempty"`
 		Content   string `json:"content,omitempty"`
-	}{ServiceID: x.ID.String(), Volume: r.URL.Query().Get("volume"), Path: body.Path, To: body.To, Content: body.Content}
+		Version   string `json:"version,omitempty"`
+	}{ServiceID: x.ID.String(), Volume: r.URL.Query().Get("volume"), Path: body.Path, To: body.To, Content: body.Content, Version: body.Version}
 	if in.Path == "" {
 		in.Path = r.URL.Query().Get("path")
 	}

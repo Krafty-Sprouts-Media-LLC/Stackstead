@@ -59,7 +59,8 @@ const section = () => renderAt('/w1/settings/assistant')
 /** The provider form, opened from its line. */
 async function providerForm(word: 'Choose' | 'Change') {
 	section()
-	await userEvent.click(await screen.findByRole('button', { name: `${word}: Provider` }))
+	const group = await screen.findByRole('region', { name: 'Assistant' })
+	await userEvent.click(await within(group).findByRole('button', { name: `${word}: Provider` }))
 	return screen.findByRole('form', { name: 'Provider and key' })
 }
 
@@ -149,9 +150,7 @@ describe('AI assistant settings', () => {
 			'PUT /api/v1/platform/assistant': { body: { enabled: false } },
 		})
 		renderAt('/w1/control/settings?sec=ai')
-		const panel = (await screen.findByText('The AI assistant on this installation')).closest(
-			'section',
-		) as HTMLElement
+		const panel = await screen.findByRole('region', { name: 'AI for the installation' })
 		await userEvent.click(within(panel).getByRole('switch', { name: 'The assistant on this installation' }))
 		await waitFor(() =>
 			expect(calls.find((c) => c.method === 'PUT' && c.path === '/api/v1/platform/assistant')?.body).toEqual({

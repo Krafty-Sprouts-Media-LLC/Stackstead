@@ -13,9 +13,6 @@ import { FormError } from '@/auth/layout'
 import { meQuery, useMe } from '@/auth/session'
 import { Confirm, useLast } from '@/components/confirm'
 import { copy } from '@/components/copy'
-import { Section } from '@/components/section'
-import { StateWord } from '@/components/state'
-import { type Col, Table } from '@/components/table'
 import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import {
@@ -35,6 +32,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ago } from '@/lib/format'
+import { LineRow } from '@/routes/settings/engine'
 import { useCurrentWorkspace } from '@/workspace'
 
 const usersQuery = {
@@ -59,111 +57,83 @@ export function PeopleSettings() {
 	const lastLink = useLast(link)
 	const refresh = () => qc.invalidateQueries({ queryKey: usersQuery.queryKey })
 
-	const cols: Col<Account>[] = [
-		{
-			id: 'person',
-			h: 'Person',
-			cell: (a) => (
-				<span className="inline-flex min-w-0 items-center gap-1.5">
-					<span className="font-medium break-all">{a.email}</span>
-					{a.id === myId && <Tag>You</Tag>}
-				</span>
-			),
-		},
-		{ id: 'ws', h: 'Workspaces', className: 'tabular-nums', cell: (a) => a.workspaces },
-		{
-			id: '2fa',
-			h: 'Two-step',
-			cell: (a) =>
-				a.totpEnabled ? <StateWord tone="ok">On</StateWord> : <StateWord tone="warn">Off</StateWord>,
-		},
-		{
-			id: 'admin',
-			h: 'Instance admin',
-			cell: (a) => (a.instanceAdmin ? <Tag>Instance admin</Tag> : <span className="text-ink-3">No</span>),
-		},
-		{
-			id: 'last',
-			h: 'Last sign-in',
-			cell: (a) => <span className="whitespace-nowrap">{a.lastLoginAt ? ago(a.lastLoginAt) : 'Never'}</span>,
-		},
-		{
-			id: 'actions',
-			h: <span className="sr-only">Change</span>,
-			className: 'w-10 text-right',
-			cell: (a) => (
-				<DropdownMenu>
-					<DropdownMenuTrigger
-						render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${a.email}`} />}
-					>
-						<EllipsisIcon />
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end" className="min-w-56">
-						{a.totpEnabled && (
-							<DropdownMenuItem onClick={() => setReset(a)}>Reset two-step sign-in</DropdownMenuItem>
-						)}
-						<DropdownMenuItem
-							onClick={async () => {
-								setLinkError('')
-								try {
-									const r = await api<{ link: string; expiresAt: string }>(
-										`/api/v1/admin/users/${a.id}/password-link`,
-										{ method: 'POST' },
-									)
-									setLink({ email: a.email, ...r })
-								} catch (err) {
-									setLinkError(err instanceof Error ? err.message : 'Could not create a password link.')
-								}
-							}}
-						>
-							Password link
-						</DropdownMenuItem>
-						<DropdownMenuSeparator />
-						<DropdownMenuItem onClick={() => setAdmin(a)}>
-							{a.instanceAdmin ? 'Remove instance admin' : 'Make instance admin'}
-						</DropdownMenuItem>
-					</DropdownMenuContent>
-				</DropdownMenu>
-			),
-		},
-	]
+	const actions = (a: Account) => (
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				render={<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${a.email}`} />}
+			>
+				<EllipsisIcon />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end" className="min-w-56">
+				{a.totpEnabled && (
+					<DropdownMenuItem onClick={() => setReset(a)}>Reset two-step sign-in</DropdownMenuItem>
+				)}
+				<DropdownMenuItem
+					onClick={async () => {
+						setLinkError('')
+						try {
+							const r = await api<{ link: string; expiresAt: string }>(
+								`/api/v1/admin/users/${a.id}/password-link`,
+								{ method: 'POST' },
+							)
+							setLink({ email: a.email, ...r })
+						} catch (err) {
+							setLinkError(err instanceof Error ? err.message : 'Could not create a password link.')
+						}
+					}}
+				>
+					Password link
+				</DropdownMenuItem>
+				<DropdownMenuSeparator />
+				<DropdownMenuItem onClick={() => setAdmin(a)}>
+					{a.instanceAdmin ? 'Remove instance admin' : 'Make instance admin'}
+				</DropdownMenuItem>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	)
 
 	return (
 		<>
-			<Section
-				title="People on this installation"
-				count={users.data?.length}
-				hint="Every account on this installation. You see how many workspaces each person is in, never which ones. Only instance admins see this."
-			>
-				{users.isPending ? (
-					<div className="space-y-2" role="status" aria-label="Loading people">
-						<Skeleton className="h-8 w-full" />
-						<Skeleton className="h-8 w-full" />
-					</div>
-				) : users.isError ? (
-					<div className="space-y-3">
-						<FormError>{users.error.message}</FormError>
-						<Button size="sm" variant="outline" onClick={() => users.refetch()}>
-							Try again
-						</Button>
-					</div>
-				) : (
-					<Table
-						label="People"
-						rows={users.data}
-						rowKey={(a) => a.id}
-						empty="Nothing here yet."
-						cols={cols}
-					/>
-				)}
-				<div className="mt-3 grid gap-2">
-					<FormError>{linkError}</FormError>
-					<p className="max-w-170 text-note text-ink-3">
-						Instance admins manage the installation: people, workspaces and the control server. Being an
-						instance admin gives no access to a workspace's apps; that still needs a role in the workspace.
-					</p>
+			{users.isPending ? (
+				<div className="space-y-2 py-3" role="status" aria-label="Loading people">
+					<Skeleton className="h-8 w-full" />
+					<Skeleton className="h-8 w-full" />
 				</div>
-			</Section>
+			) : users.isError ? (
+				<div className="space-y-3 py-3">
+					<FormError>{users.error.message}</FormError>
+					<Button size="sm" variant="outline" onClick={() => users.refetch()}>
+						Try again
+					</Button>
+				</div>
+			) : (
+				<ul aria-label="People">
+					{users.data.map((a) => (
+						<li key={a.id} className="not-first:border-t border-line">
+							<LineRow
+								label={
+									<span className="inline-flex min-w-0 items-center gap-1.5">
+										<span className="font-medium break-all">{a.email}</span>
+										{a.id === myId && <Tag>You</Tag>}
+									</span>
+								}
+								sub={`${a.workspaces === 1 ? '1 workspace' : `${a.workspaces} workspaces`} · Two-step ${a.totpEnabled ? 'on' : 'off'} · Last sign-in ${a.lastLoginAt ? ago(a.lastLoginAt) : 'never'}`}
+							>
+								{a.instanceAdmin && <Tag>Instance admin</Tag>}
+								{actions(a)}
+							</LineRow>
+						</li>
+					))}
+					{users.data.length === 0 && <li className="py-3 text-ui text-ink-3">Nothing here yet.</li>}
+				</ul>
+			)}
+			<div className="grid gap-2 py-3">
+				<FormError>{linkError}</FormError>
+				<p className="max-w-170 text-note text-ink-3">
+					Instance admins manage the installation: people, workspaces and the control server. Being an
+					instance admin gives no access to a workspace's apps; that still needs a role in the workspace.
+				</p>
+			</div>
 
 			<Confirm
 				open={reset != null}

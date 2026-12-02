@@ -13,7 +13,8 @@ import { api } from '@/api/client'
 import type { Server } from '@/api/types'
 import { Confirm } from '@/components/confirm'
 import { gb } from '@/lib/format'
-import { type Line, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
+import type { Line, SettingsSection } from '@/routes/settings/engine'
+import { SettingsPane7 } from '@/routes/settings/settings-pane7'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** One server's build limits (internal/servers BuildLimits). */
@@ -173,7 +174,7 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 	// The switch is there even while the server's size is unknown: the action allows it (#1014).
 	const buildsSwitch: Line | null = {
 		k: 'bon',
-		label: 'Build images on this server',
+		label: 'Builds run here',
 		type: 'switch',
 		value: !b?.off,
 		readonly: notAdmin,
@@ -316,7 +317,7 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 		{ k: 'reboot', label: 'Restart the server', type: 'action', cta: 'Restart', soon: SOON },
 		{
 			k: 'remove',
-			label: `Remove ${s.name} from Stackstead`,
+			label: 'Remove it from Stackstead',
 			type: 'action',
 			cta: 'Remove',
 			danger: true,
@@ -336,11 +337,7 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 
 	return (
 		<>
-			<SettingsPane
-				sections={sections}
-				current={sec ?? 'disk'}
-				hrefFor={(id) => `/${w.id}/servers/${s.name}/settings?sec=${id}`}
-			/>
+			<SettingsPane7 sections={sections} current={sec} thing={s.name} />
 			<Confirm
 				open={clearing}
 				onOpenChange={setClearing}

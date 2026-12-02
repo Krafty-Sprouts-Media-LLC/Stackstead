@@ -8,8 +8,6 @@ import { api } from '@/api/client'
 import type { WorkspaceSummary } from '@/api/types'
 import { FormError } from '@/auth/layout'
 import { copy } from '@/components/copy'
-import { Section } from '@/components/section'
-import { type Col, Table } from '@/components/table'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -22,27 +20,13 @@ import {
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { LineRow } from '@/routes/settings/engine'
 
 const workspacesQuery = {
 	queryKey: ['admin', 'workspaces'],
 	queryFn: () =>
 		api<{ workspaces: WorkspaceSummary[] }>('/api/v1/admin/workspaces').then((r) => r.workspaces),
 }
-
-const COLS: Col<WorkspaceSummary>[] = [
-	{ id: 'name', h: 'Name', cell: (x) => <span className="font-medium break-all">{x.name}</span> },
-	{
-		id: 'owners',
-		h: 'Owners',
-		cell: (x) =>
-			x.owners.length ? (
-				<span className="break-all">{x.owners.join(', ')}</span>
-			) : (
-				<span className="text-ink-3">Invite pending</span>
-			),
-	},
-	{ id: 'servers', h: 'Servers', className: 'w-24 text-right tabular-nums', cell: (x) => x.servers },
-]
 
 /** The section. */
 export function WorkspacesSettings() {
@@ -68,29 +52,32 @@ export function WorkspacesSettings() {
 		)
 	else
 		body = (
-			<Table
-				label="Workspaces"
-				rows={list.data}
-				rowKey={(x) => x.id}
-				empty="No workspaces yet."
-				cols={COLS}
-			/>
+			<ul aria-label="Workspaces">
+				{list.data.map((x) => (
+					<li key={x.id} className="not-first:border-t border-line">
+						<LineRow label={x.name} sub={x.owners.length ? x.owners.join(', ') : 'Invite pending'}>
+							<span className="tabular-nums text-ink-2">
+								{x.servers === 1 ? '1 server' : `${x.servers} servers`}
+							</span>
+						</LineRow>
+					</li>
+				))}
+				{list.data.length === 0 && <li className="py-3 text-ui text-ink-3">No workspaces yet.</li>}
+			</ul>
 		)
 
 	return (
 		<>
-			<Section
-				title="Workspaces"
-				hint="Each workspace has its own servers, apps, members and settings. Nobody sees across workspaces, including you, unless you are a member."
-				action={
-					<Button size="sm" onClick={() => setCreating(true)}>
-						<PlusIcon data-icon="inline-start" />
-						New workspace
-					</Button>
-				}
+			{body}
+			<LineRow
+				label="New workspace"
+				tip="Each workspace has its own servers, apps, members and settings. Nobody sees across workspaces, including you, unless you are a member."
 			>
-				{body}
-			</Section>
+				<Button size="sm" onClick={() => setCreating(true)}>
+					<PlusIcon data-icon="inline-start" />
+					New workspace
+				</Button>
+			</LineRow>
 			<Dialog open={creating} onOpenChange={setCreating}>
 				<DialogContent className="sm:max-w-lg">
 					{creating && <NewWorkspace close={() => setCreating(false)} />}
