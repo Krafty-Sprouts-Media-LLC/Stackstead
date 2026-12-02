@@ -276,7 +276,9 @@ export const metrics7 = {
 			prepareLive: async (p) => {
 				healthy = true
 				await p.reload()
-				await p.waitForSelector('[data-v7="m7-cards"] > :nth-child(2) [data-v7="chart"] svg path')
+				await p.waitForSelector('[data-v7="m7-cards"] > :nth-child(2) [data-v7="chart"] svg path', {
+					state: 'attached',
+				})
 			},
 			elements: [
 				{
