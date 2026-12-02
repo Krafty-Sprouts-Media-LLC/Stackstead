@@ -97,7 +97,9 @@ const PROPS = [
 async function measure(page, sel) {
 	return page.evaluate(
 		([s, props]) => {
-			const el = document.querySelector(s)
+			// "selector @2": the third match, for a row among several.
+			const nth = s.match(/^(.*) @(\d+)$/)
+			const el = nth ? document.querySelectorAll(nth[1])[Number(nth[2])] : document.querySelector(s)
 			if (!el) return null
 			const cs = getComputedStyle(el)
 			const r = el.getBoundingClientRect()
@@ -184,12 +186,50 @@ for (const width of WIDTHS) {
 	for (const [label, liveSel, v6Sel, opts] of screen.pairs ?? []) {
 		const allowed = (p) =>
 			screen.allow?.includes(`${label}.${p}`) || screen.allow?.includes(`${width}:${label}.${p}`)
+		// Words only: every element the selector finds, in order (`each`), or one attribute of the first (`attr`),
+		// such as the placeholder or the words of a hint.
+		// `skip`: a word one side has on purpose and the other has not, left out of that side's list, by name
+		// (the reason goes beside it in the screen). `same`: a word that differs on purpose, read as one on both sides.
+		const waive = (items, side) =>
+			items
+				.filter((w) => !(opts?.skip ?? []).some((s) => s.side === side && s.text === w))
+				.map((w) => {
+					const s = (opts?.same ?? []).find((e) => e[side] === w)
+					return s ? `[same: ${s.why}]` : w
+				})
+		if (opts?.each || opts?.attr) {
+			const read = (page, sel) =>
+				page.evaluate(
+					([s, each, attr]) => {
+						const els = [...document.querySelectorAll(s)]
+						if (!els.length) return null
+						const one = (e) =>
+							(attr ? (e.getAttribute(attr) ?? '') : e.textContent || '').trim().replace(/\s+/g, ' ')
+						return (each ? els : els.slice(0, 1)).map(one)
+					},
+					[sel, !!opts.each, opts.attr ?? ''],
+				)
+			const rx = await read(live, liveSel)
+			const ry = await read(v6, v6Sel)
+			const xs = rx ? waive(rx, 'live') : null
+			const ys = ry ? waive(ry, 'drawing') : null
+			// Nothing left on one side after its named exceptions, and nothing on the other: the same.
+			if ((!xs || !xs.length) && (!ys || !ys.length) && (xs || ys)) continue
+			const x = xs ? xs.join(' | ') : '(missing)'
+			const y = ys ? ys.join(' | ') : '(missing)'
+			if (x !== y) rows.push({ width, element: label, property: 'text', live: x, drawing: y })
+			continue
+		}
 		const a = await measure(live, liveSel)
 		const b = await measure(v6, v6Sel)
 		// The words are compared only where the pair says so: the drawing's sample data differs.
 		for (const p of opts?.text ? [...PROPS, 'text'] : PROPS) {
-			const x = a?.[p] ?? '(missing)'
-			const y = b?.[p] ?? '(missing)'
+			let x = a?.[p] ?? '(missing)'
+			let y = b?.[p] ?? '(missing)'
+			if (p === 'text') {
+				x = waive([x], 'live')[0] ?? ''
+				y = waive([y], 'drawing')[0] ?? ''
+			}
 			if (x !== y && !allowed(p)) rows.push({ width, element: label, property: p, live: x, drawing: y })
 		}
 	}

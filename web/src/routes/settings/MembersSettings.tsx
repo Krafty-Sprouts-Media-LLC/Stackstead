@@ -327,26 +327,41 @@ export function InviteDialog({
 	open,
 	onOpenChange,
 	initial,
+	initialRole,
 }: {
 	w: MyWorkspace
 	open: boolean
 	onOpenChange: (o: boolean) => void
 	/** Addresses already typed on the page, shown in the dialog. */
 	initial?: string
+	/** The role chosen on the page, which the dialog starts with. */
+	initialRole?: Role
 }) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="sm:max-w-lg">
-				{open && <Invite w={w} close={() => onOpenChange(false)} initial={initial} />}
+				{open && (
+					<Invite w={w} close={() => onOpenChange(false)} initial={initial} initialRole={initialRole} />
+				)}
 			</DialogContent>
 		</Dialog>
 	)
 }
 
-function Invite({ w, close, initial }: { w: MyWorkspace; close: () => void; initial?: string }) {
+function Invite({
+	w,
+	close,
+	initial,
+	initialRole,
+}: {
+	w: MyWorkspace
+	close: () => void
+	initial?: string
+	initialRole?: Role
+}) {
 	const qc = useQueryClient()
 	const [emails, setEmails] = useState(initial ?? '')
-	const [role, setRole] = useState<Role>('developer')
+	const [role, setRole] = useState<Role>(initialRole ?? 'developer')
 	const [busy, setBusy] = useState(false)
 	const [sent, setSent] = useState<Sent[] | null>(null)
 	const list = emails
