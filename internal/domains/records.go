@@ -258,7 +258,7 @@ func (c *Certs) moveDomainRecords(ctx context.Context) {
 			// As Cloudflare has it now, for the next time it must be made.
 			_, _ = c.Pool.Exec(ctx, `update dns_records set proxied = $2 where host = $1 and kind = $3 and workspace_id = $4`, r.host, proxied, recordDomain, r.ws)
 		}
-		if what == "created" {
+		if what == "created" && err == nil {
 			ws := r.ws
 			e := activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "dns.record_remade",
 				Summary: "Made the DNS record for " + r.host + " again in Cloudflare: it was missing."}
