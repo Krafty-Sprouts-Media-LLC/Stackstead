@@ -42,7 +42,7 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 	if file == nil {
 		return false, ""
 	}
-	plan, err := compose.PlanWith(ctx, defaultsOnly(file), nil, compose.Options{FromRepo: true, StripDokploy: true})
+	plan, err := compose.PlanWith(ctx, file, nil, compose.Options{FromRepo: true, StripDokploy: true})
 	if err != nil || len(plan.Services) == 0 {
 		why := "it holds no service."
 		if err != nil {
@@ -257,17 +257,6 @@ func frontsBuilt(deps []string, built map[string]bool) bool {
 	}
 	return false
 }
-
-// defaultsOnly fills ${NAME:-default} with its default where the planner
-// needs a value it can read (limits), leaving every other reference as
-// written so the variables it names are still found.
-func defaultsOnly(file []byte) []byte {
-	return limitRef.ReplaceAllFunc(file, func(m []byte) []byte {
-		return limitRef.ReplaceAll(m, []byte("$2"))
-	})
-}
-
-var limitRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*_(?:CPU|CPUS|MEM|MEMORY)_LIMIT):-([^}]*)\}`)
 
 // composeOnly names the variables a Compose file uses only for itself:
 // referenced in it, but never by a part that is made.

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,9 +28,12 @@ var (
 	// prodCompose matches the Compose files that describe production, which a
 	// repository keeps beside a development one (#1094).
 	prodCompose = regexp.MustCompile(`^(docker-)?compose\.(prod|production)\.ya?ml$`)
-	envNames    = []string{".env.example", ".env.sample", ".env.template"}
-	nameClean   = regexp.MustCompile(`[^a-z0-9-]+`)
-	limitName   = regexp.MustCompile(`_(CPU|CPUS|MEM|MEMORY)_LIMIT$`)
+	// overrideCompose matches the file `docker compose` merges into the
+	// base on its own, which Stackstead does not (#1270).
+	overrideCompose = regexp.MustCompile(`^(docker-)?compose\.override\.ya?ml$`)
+	envNames        = []string{".env.example", ".env.sample", ".env.template"}
+	nameClean       = regexp.MustCompile(`[^a-z0-9-]+`)
+	limitName       = regexp.MustCompile(`_(CPU|CPUS|MEM|MEMORY)_LIMIT$`)
 )
 
 // madeSecrets are variables Stackstead fills with a random secret when the
@@ -64,6 +68,7 @@ func displayName(repo string) string {
 type files struct {
 	compose     []string // top-level Compose files named for development or nothing in particular
 	prod        []string // top-level Compose files named for production (#1094)
+	override    string   // docker-compose.override.yml, merged by docker compose on its own (#1270)
 	composeUsed string
 	dockerfiles []string
 	env         string
@@ -81,6 +86,8 @@ func scan(paths []string) files {
 			f.compose = append(f.compose, p)
 		case depth == 0 && prodCompose.MatchString(base):
 			f.prod = append(f.prod, p)
+		case depth == 0 && f.override == "" && overrideCompose.MatchString(base):
+			f.override = p
 		case depth == 0 && f.env == "" && contains(envNames, base):
 			f.env = p
 		case depth < maxDepth && (base == "Dockerfile" || strings.HasPrefix(base, "Dockerfile.") || strings.HasSuffix(base, ".Dockerfile")):
@@ -262,6 +269,18 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	p.ComposeFiles = candidates
 	if usedCompose {
 		sayComposeChoice(&p, candidates, f.composeUsed)
+		if f.override != "" && slices.Contains(f.compose, f.composeUsed) {
+			p.Warnings = append(p.Warnings, "`"+f.override+"` is not applied: `docker compose` adds it to `"+f.composeUsed+
+				"` on a developer's machine, where it usually holds local settings. Set what the app needs on the parts once it is added.")
+		}
+		if seen := localSigns(composeFile); len(seen) > 0 {
+			w := "`" + f.composeUsed + "` looks like a local development setup: "
+			if slices.Contains(f.prod, f.composeUsed) {
+				w = "`" + f.composeUsed + "` has what a local development setup has: "
+			}
+			p.Warnings = append(p.Warnings, w+strings.Join(seen, "; ")+
+				". Check the parts below: on a server, databases stay private and each part runs what its image holds.")
+		}
 		p.Found = append(p.Found, because...)
 		// A Compose file with no part built here (databases for local
 		// work, say) still has the app itself in the repository.
@@ -328,6 +347,10 @@ func withComposeVars(env []envLine, parts []Part) []envLine {
 	for _, e := range env {
 		have[e.Name] = true
 	}
+	// What each part's file says a typed setting's variable is without a
+	// value, by variable, then by part (#1238).
+	typedDefaults := map[string][][2]string{}
+	unreadable := map[string]string{}
 	for _, x := range parts {
 		if x.Planned == nil || x.Kind == KindLeftOut || x.Kind == KindDatabase {
 			continue
@@ -341,22 +364,73 @@ func withComposeVars(env []envLine, parts []Part) []envLine {
 		// A setting the file writes with a variable (mem_limit:
 		// ${VIDEO_WORKER_MEMORY:-3g}) is read from it at each deploy: the
 		// variable is offered with the file's default (#1236).
-		defaults := map[string]string{}
-		for _, e := range typedVars(x) {
+		for _, k := range typedKeys(x) {
+			e := x.Planned.Settings.FromVars[k]
 			r := services.Interpolate(e, func(string) (string, bool) { return "", false })
 			names = append(names, r.Uses...)
-			if len(r.Uses) == 1 && len(r.Needs) == 0 && strings.TrimSpace(r.Value) != "" {
-				defaults[r.Uses[0]] = strings.TrimSpace(r.Value)
+			if len(r.Uses) != 1 || len(r.Needs) > 0 {
+				continue
+			}
+			n, d := r.Uses[0], strings.TrimSpace(r.Value)
+			typedDefaults[n] = append(typedDefaults[n], [2]string{x.Name, d})
+			if d != "" && !services.ReadableAlone(k, e) {
+				unreadable[n] = d
 			}
 		}
 		for _, n := range names {
 			if !have[n] {
 				have[n] = true
-				env = append(env, envLine{Name: n, Value: defaults[n]})
+				env = append(env, envLine{Name: n})
 			}
 		}
 	}
+	for i := range env {
+		ds, ok := typedDefaults[env[i].Name]
+		if !ok {
+			continue
+		}
+		e := &env[i]
+		e.typed = true
+		if e.Value != "" {
+			continue // the example's value is what the app is given
+		}
+		distinct := map[string]bool{}
+		for _, d := range ds {
+			distinct[d[1]] = true
+		}
+		switch {
+		case unreadable[e.Name] != "":
+			e.state, e.note = VarNeed, "The Compose file's default, "+unreadable[e.Name]+", cannot be used. Give a value such as 1g or 30s."
+		case len(distinct) > 1:
+			var each []string
+			for _, d := range ds {
+				v := d[1]
+				if v == "" {
+					v = "none"
+				}
+				each = append(each, d[0]+" "+v)
+			}
+			e.state, e.note = VarEmpty, "Left unset, so each part keeps its own default from the Compose file ("+strings.Join(each, ", ")+"). Set it to give them all one value."
+		case ds[0][1] == "":
+			e.state, e.note = VarEmpty, "Left unset: the Compose file does without it."
+		default:
+			e.state, e.note, e.Value = VarDefault, ds[0][1], ds[0][1]
+		}
+	}
 	return env
+}
+
+// typedKeys are the settings a part's file writes with a variable, sorted.
+func typedKeys(x Part) []string {
+	if x.Planned == nil {
+		return nil
+	}
+	keys := make([]string, 0, len(x.Planned.Settings.FromVars))
+	for k := range x.Planned.Settings.FromVars {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func foundEnv(p *Proposal, f files, env []envLine) {
@@ -456,9 +530,14 @@ func classify(env []envLine, parts []Part, composeOnly map[string]bool) []Var {
 	for _, e := range env {
 		v := Var{Name: e.Name}
 		switch {
+		case e.state != "":
+			v.State, v.Note = e.state, e.note
+			if e.state == VarDefault {
+				v.Value = e.Value
+			}
 		case e.Name == "PORT" && port > 0:
 			v.State, v.Note = VarSet, fmt.Sprintf("%d, from the Dockerfile", port)
-		case limitName.MatchString(e.Name):
+		case limitName.MatchString(e.Name) && !e.typed:
 			v.State, v.Note = VarOut, "Stackstead sets limits itself"
 		case strings.Contains(e.Name, "DOKPLOY") || composeOnly[e.Name]:
 			v.State, v.Note = VarOut, "Only the Compose file used it"
@@ -626,9 +705,8 @@ func partNames(parts []Part) []string {
 // overrideOf is the base Compose file that file only changes (an override,
 // meant for -f base -f file), or "". Read alone, an override drops what the
 // base holds, such as the database (#1144). It is one when every service it
-// names is in the base, and either a service has no image and no build (it
-// cannot run on its own, and does not extend another) or a service with no
-// depends_on of its own needs one the base has and it lacks.
+// names is in the base and a service has no image and no build (it cannot
+// run on its own, and does not extend another).
 func overrideOf(file []byte, bases []string, readFile func(string) []byte) string {
 	over := composeServices(file)
 	if len(over) == 0 {
@@ -639,31 +717,60 @@ func overrideOf(file []byte, bases []string, readFile func(string) []byte) strin
 		if len(base) == 0 {
 			continue
 		}
-		inBase, partial, needs := true, false, false
+		// A file whose every service has an image or a build runs on its
+		// own: it is a whole production file, even when the development
+		// file's services need a database it leaves out (a managed one,
+		// say), never an override (#1270).
+		// A service that reaches one only the base has (DATABASE_URL at
+		// @db:5432) needs the base too, though it builds (#1270).
+		inBase, partial := true, false
 		for s, def := range over {
-			b, ok := base[s]
-			if !ok {
+			if _, ok := base[s]; !ok {
 				inBase = false
 				break
 			}
 			if def["image"] == nil && def["build"] == nil && def["extends"] == nil {
 				partial = true
 			}
-			// A service that says its own depends_on is a whole one: a
-			// production file may leave out a development-only service.
-			if def["depends_on"] == nil {
-				for _, d := range dependsOn(b["depends_on"]) {
-					if _, has := over[d]; !has {
-						needs = true
-					}
+			for b := range base {
+				if _, has := over[b]; !has && reaches(def["environment"], b) {
+					partial = true
 				}
 			}
 		}
-		if inBase && (partial || needs) {
+		if inBase && partial {
 			return name
 		}
 	}
 	return ""
+}
+
+// reaches says whether a service's environment names host as an address:
+// user@host:port, //host:port, host:port, or host alone.
+func reaches(env any, host string) bool {
+	var values []string
+	switch e := env.(type) {
+	case map[string]any:
+		for _, v := range e {
+			if s, ok := v.(string); ok {
+				values = append(values, s)
+			}
+		}
+	case []any:
+		for _, v := range e {
+			if s, ok := v.(string); ok {
+				_, val, _ := strings.Cut(s, "=")
+				values = append(values, val)
+			}
+		}
+	}
+	re := regexp.MustCompile(`(^|[@/])` + regexp.QuoteMeta(host) + `(:\d+|/|$)`)
+	for _, v := range values {
+		if re.MatchString(v) {
+			return true
+		}
+	}
+	return false
 }
 
 // composeServices are a Compose file's services as written.
@@ -677,20 +784,113 @@ func composeServices(file []byte) map[string]map[string]any {
 	return doc.Services
 }
 
-// dependsOn reads depends_on in its list or its map form.
-func dependsOn(v any) []string {
-	var out []string
-	switch d := v.(type) {
-	case []any:
-		for _, x := range d {
-			if s, ok := x.(string); ok {
-				out = append(out, s)
+// dbImages are the images of databases a development setup runs locally.
+var dbImages = regexp.MustCompile(`(?i)(^|/)(postgres|postgresql|postgis|pgvector|timescaledb|mysql|mariadb|mongo|mongodb|mongodb-community-server|redis|redis-stack|redis-stack-server|valkey|keydb|memcached|clickhouse-server|clickhouse)([:@]|$)`)
+
+// testImages are services only a developer's machine runs: mail catchers,
+// cloud stand-ins, database browsers.
+var testImages = regexp.MustCompile(`(?i)(^|/)(mailhog|mailpit|maildev|smtp4dev|localstack|adminer|pgadmin4|mockserver|wiremock)([:@]|$)`)
+
+// devProfiles are profiles for tests and local tools.
+var devProfiles = map[string]bool{"test": true, "tests": true, "testing": true, "dev": true, "development": true, "local": true, "debug": true, "tools": true}
+
+// appDirs are where an image keeps the app, which a development file mounts
+// the source over.
+var codeDirs = map[string]bool{"src": true, "app": true, "lib": true, "server": true, "client": true}
+
+var appDirs = []string{"/app", "/usr/src/app", "/usr/app", "/var/www", "/code", "/src", "/srv/app", "/opt/app", "/workspace", "/home/node/app"}
+
+// localSigns says what in a Compose file shows a local development setup
+// (#1270): a database's port published, the source mounted over the app,
+// a test or dev profile, a mail catcher or other test service.
+func localSigns(file []byte) []string {
+	svcs := composeServices(file)
+	names := make([]string, 0, len(svcs))
+	for n := range svcs {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var seen []string
+	for _, n := range names {
+		def := svcs[n]
+		image, _ := def["image"].(string)
+		if dbImages.MatchString(image) {
+			if port := publishedPort(def["ports"]); port != "" {
+				seen = append(seen, "`"+n+"` publishes port "+port)
 			}
 		}
-	case map[string]any:
-		for k := range d {
-			out = append(out, k)
+		if testImages.MatchString(image) {
+			seen = append(seen, "`"+n+"` is a test service ("+image+")")
+		}
+		if m := sourceMount(def["volumes"]); m != "" {
+			seen = append(seen, "`"+n+"` mounts the source (`"+m+"`)")
+		}
+		if prs, ok := def["profiles"].([]any); ok {
+			for _, pr := range prs {
+				if s, _ := pr.(string); devProfiles[strings.ToLower(s)] {
+					seen = append(seen, "`"+n+"` is in the `"+s+"` profile")
+					break
+				}
+			}
 		}
 	}
-	return out
+	return seen
+}
+
+// publishedPort is the first port a service publishes on the host, or "".
+func publishedPort(v any) string {
+	list, _ := v.([]any)
+	for _, x := range list {
+		// Every entry of ports publishes, on a port of its own or any
+		// free one; the port named is the database's own.
+		switch p := x.(type) {
+		case string:
+			parts := strings.Split(p, ":")
+			return strings.Split(parts[len(parts)-1], "/")[0]
+		case int:
+			return strconv.Itoa(p)
+		case map[string]any:
+			if t, ok := p["target"]; ok {
+				return fmt.Sprint(t)
+			}
+			return "it"
+		}
+	}
+	return ""
+}
+
+// sourceMount is a bind mount of the repository over the app's folder, as
+// written, or "".
+func sourceMount(v any) string {
+	list, _ := v.([]any)
+	for _, x := range list {
+		var src, dst, written string
+		switch m := x.(type) {
+		case string:
+			parts := strings.Split(m, ":")
+			if len(parts) < 2 {
+				continue
+			}
+			src, dst, written = parts[0], parts[1], m
+		case map[string]any:
+			src, _ = m["source"].(string)
+			dst, _ = m["target"].(string)
+			written = src + ":" + dst
+		}
+		// The repository itself, or a folder of code, mounted over the
+		// app: never a folder of data (./storage, ./uploads) or one file.
+		for _, pwd := range []string{"${PWD}", "$PWD"} {
+			if src == pwd || strings.HasPrefix(src, pwd+"/") {
+				src = "." + strings.TrimPrefix(src, pwd)
+			}
+		}
+		if !strings.HasPrefix(src, ".") {
+			continue
+		}
+		clean := path.Clean(src)
+		if clean == "." || clean == ".." || codeDirs[path.Base(clean)] || slices.Contains(appDirs, path.Clean(dst)) {
+			return written
+		}
+	}
+	return ""
 }

@@ -585,6 +585,197 @@ describe('Backups', () => {
 		expect(dialog.className).toMatch(/sm:max-w-md\b/)
 	})
 
+	const LONG = {
+		id: 'pol9',
+		name: 'Long',
+		every: 'day',
+		hours: 1,
+		at: '03:00',
+		at2: '',
+		days: [],
+		monthDay: 0,
+		keepHourly: 0,
+		keepDaily: 7,
+		keepWeekly: 4,
+		keepMonthly: 24,
+		storageIds: ['s1'],
+		isDefault: false,
+		services: 2,
+	}
+	const editLong = async () => {
+		const sheet = await panel('bk-policies')
+		await userEvent.click(await within(sheet).findByRole('button', { name: 'Edit' }))
+		return screen.findByRole('dialog', { name: 'Edit Long' })
+	}
+
+	it('#1271: a new schedule keeps the numbers that still fit', async () => {
+		api('owner', { [`GET ${W}/backups/policies`]: { body: { policies: [{ ...LONG, keepDaily: 30 }] } } })
+		const dialog = await editLong()
+		await userEvent.selectOptions(within(dialog).getByLabelText('Runs'), 'week')
+		expect(within(dialog).getByLabelText('Monthly')).toHaveValue(24)
+		expect(within(dialog).getByLabelText('Weekly')).toHaveValue(4)
+		expect(within(dialog).queryByLabelText('Daily')).not.toBeInTheDocument()
+		await userEvent.selectOptions(within(dialog).getByLabelText('Runs'), 'day')
+		expect(within(dialog).getByLabelText('Monthly')).toHaveValue(24)
+		expect(within(dialog).getByLabelText('Daily')).toHaveValue(30)
+	})
+
+	const REFUSED = (words: string, tail: string) => ({
+		status: 422,
+		body: { error: { code: 'invalid', message: `${words} ${tail}` } },
+	})
+
+	it('#1271: removing a policy whose default keeps fewer says how many go and asks again', async () => {
+		const sent: unknown[] = []
+		const words =
+			'Daily keeps fewer restore points: about 12 points there are now would be removed at the next backup.'
+		api('owner', {
+			[`GET ${W}/backups/policies`]: { body: { policies: [LONG] } },
+			[`DELETE ${W}/backups/policies/pol9`]: (b) => {
+				sent.push(b)
+				return (b as { confirmLower?: boolean })?.confirmLower
+					? { body: { id: 'pol9' } }
+					: REFUSED(words, 'Confirm to remove the policy.')
+			},
+		})
+		const sheet = await panel('bk-policies')
+		await userEvent.click(await within(sheet).findByRole('button', { name: 'Remove' }))
+		const ask = await screen.findByRole('alertdialog')
+		await userEvent.click(within(ask).getByRole('button', { name: 'Remove' }))
+		expect(await within(ask).findByText(words)).toBeInTheDocument()
+		await userEvent.click(within(ask).getByRole('button', { name: 'Remove and keep fewer' }))
+		await waitFor(() => expect(sent).toHaveLength(2))
+		expect(sent[1]).toMatchObject({ confirmLower: true })
+	})
+
+	it('#1271: moving a part to a policy that keeps fewer asks first', async () => {
+		const sent: unknown[] = []
+		const words =
+			'Short keeps fewer restore points: about 7 points there are now would be removed at the next backup.'
+		api('admin', {
+			[`GET ${W}/backups/runs?service=a1&limit=50`]: { body: { runs: [] } },
+			[`GET ${W}/backups/policies`]: {
+				body: {
+					policies: [
+						{ ...LONG, id: 'pol1', name: 'Daily' },
+						{ ...LONG, name: 'Short', keepDaily: 3 },
+					],
+				},
+			},
+			[`PUT ${W}/services/a1/backup`]: (b) => {
+				sent.push(b)
+				return (b as { confirmLower?: boolean }).confirmLower
+					? { body: {} }
+					: REFUSED(words, 'Confirm to change the policy.')
+			},
+		})
+		renderAt('/w1/backups?app=p1')
+		const choice = await screen.findByLabelText('Policy')
+		await waitFor(() => expect(within(choice).getByRole('option', { name: 'Short' })).toBeInTheDocument())
+		await userEvent.selectOptions(choice, 'pol9')
+		const ask = await screen.findByRole('alertdialog')
+		expect(ask).toHaveTextContent('about 7 points')
+		expect(ask).not.toHaveTextContent('Confirm to')
+		await userEvent.click(within(ask).getByRole('button', { name: 'Change policy' }))
+		await waitFor(() => expect(sent).toHaveLength(2))
+		expect(sent[1]).toMatchObject({ policyId: 'pol9', confirmLower: true })
+	})
+
+	it('#1271: a save that keeps fewer points says how many go and asks first', async () => {
+		const saved: unknown[] = []
+		api('owner', {
+			[`GET ${W}/backups/policies`]: { body: { policies: [LONG] } },
+			[`POST ${W}/backups/policies/pol9/lowering`]: {
+				body: {
+					lowers: true,
+					removes: 18,
+					words:
+						'This keeps fewer restore points than before: about 18 points there are now would be removed at the next backup.',
+				},
+			},
+			[`PUT ${W}/backups/policies/pol9`]: (b) => {
+				saved.push(b)
+				return { body: { id: 'pol9' } }
+			},
+		})
+		const dialog = await editLong()
+		const monthly = within(dialog).getByLabelText('Monthly')
+		await userEvent.clear(monthly)
+		await userEvent.type(monthly, '6')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Save policy' }))
+		const ask = await screen.findByRole('alertdialog')
+		expect(ask).toHaveTextContent('about 18 points')
+		expect(saved).toHaveLength(0)
+		await userEvent.click(within(ask).getByRole('button', { name: 'Keep fewer' }))
+		await waitFor(() => expect(saved).toHaveLength(1))
+		expect(saved[0]).toMatchObject({ keepMonthly: 6, confirmLower: true })
+	})
+
+	it('#1271: a save the server finds removes points asks too', async () => {
+		const saved: { confirmLower?: boolean }[] = []
+		const words =
+			'This keeps fewer restore points than before: about 4 points there are now would be removed at the next backup.'
+		api('owner', {
+			[`GET ${W}/backups/policies`]: { body: { policies: [LONG] } },
+			[`PUT ${W}/backups/policies/pol9`]: (b) => {
+				saved.push(b as { confirmLower?: boolean })
+				return (b as { confirmLower?: boolean }).confirmLower
+					? { body: { id: 'pol9' } }
+					: { status: 422, body: { error: { code: 'invalid', message: `${words} Confirm to save.` } } }
+			},
+		})
+		const dialog = await editLong()
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Save policy' }))
+		const ask = await screen.findByRole('alertdialog')
+		expect(ask).toHaveTextContent('about 4 points')
+		expect(within(dialog).queryByText(/Confirm to save/)).not.toBeInTheDocument()
+		await userEvent.click(within(ask).getByRole('button', { name: 'Keep fewer' }))
+		await waitFor(() => expect(saved).toHaveLength(2))
+		expect(saved[1]).toMatchObject({ confirmLower: true })
+	})
+
+	it('#1271: twice a day suggests hourly keeps, or says one point a day is kept', async () => {
+		api('owner', { [`GET ${W}/backups/policies`]: { body: { policies: [LONG] } } })
+		const dialog = await editLong()
+		await userEvent.type(within(dialog).getByLabelText('And at (UTC), optional'), '15:00')
+		expect(within(dialog).getByLabelText('Hourly')).toHaveValue(14)
+		const hourly = within(dialog).getByLabelText('Hourly')
+		await userEvent.clear(hourly)
+		await userEvent.type(hourly, '0')
+		expect(within(dialog).getByText(/one point a day is kept/i)).toBeInTheDocument()
+	})
+
+	it('#1271: Settings, Kept for asks before keeping fewer nights', async () => {
+		const saved: unknown[] = []
+		api('owner', {
+			[`GET ${W}/backups/policies`]: { body: { policies: [{ ...LONG, isDefault: true, keepDaily: 14 }] } },
+			[`POST ${W}/backups/policies/pol9/lowering`]: {
+				body: {
+					lowers: true,
+					removes: 7,
+					words: 'This keeps fewer restore points than before: about 7 points.',
+				},
+			},
+			[`PUT ${W}/backups/policies/pol9`]: (b) => {
+				saved.push(b)
+				return { body: { id: 'pol9' } }
+			},
+		})
+		renderAt('/w1/settings/backups')
+		const row = await waitFor(() => {
+			const el = document.getElementById('set-bk-keep')
+			if (!el) throw new Error('no line')
+			return el
+		})
+		await userEvent.click(within(row).getByText('7 nights'))
+		const ask = await screen.findByRole('alertdialog')
+		expect(ask).toHaveTextContent('about 7 points')
+		expect(saved).toHaveLength(0)
+		await userEvent.click(within(ask).getByRole('button', { name: 'Keep fewer' }))
+		await waitFor(() => expect(saved).toHaveLength(1))
+		expect(saved[0]).toMatchObject({ keepDaily: 7, confirmLower: true })
+	})
+
 	it('show recovery key is only for owners', async () => {
 		api('admin')
 		const dialog = await panel('bk-key')

@@ -791,6 +791,8 @@ func TestDeploy_TypedSettingFollowsItsVariable(t *testing.T) {
 	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "VIDEO_WORKER_MEMORY", "value": "lots"})
 	if d := deploy(); d.Status != deploys.StatusFailed || d.FailedStep != "checks" || !strings.Contains(d.Reason, `memory limit is written as ${VIDEO_WORKER_MEMORY:-3g}, which gives "lots"`) {
 		t.Fatalf("with VIDEO_WORKER_MEMORY=lots: %s at %s: %q", d.Status, d.FailedStep, d.Reason)
+	} else if strings.Contains(d.Reason, "..") {
+		t.Fatalf("a double period in the reason: %q", d.Reason) // #1238
 	}
 	f.must(t, dev, "service.update_settings", map[string]any{"serviceId": video, "settings": map[string]any{"memoryBytes": 2 << 30}})
 	if d := deploy(); d.Status != deploys.StatusSucceeded || memory() != 2<<30 {

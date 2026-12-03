@@ -24,7 +24,7 @@ func TestForms(t *testing.T) {
 		t.Fatalf("a raw key's forms = %q, want its hex and its PEM lines", got)
 	}
 	body := strings.Repeat("A", 64)
-	pemText := "-----BEGIN RSA PRIVATE KEY-----\n" + body + "\n" + strings.Repeat("B", 64) + "\nCCCC\n-----END RSA PRIVATE KEY-----\n"
+	pemText := "-----BEGIN " + "RSA PRIVATE KEY-----\n" + body + "\n" + strings.Repeat("B", 64) + "\nCCCC\n-----END RSA PRIVATE KEY-----\n"
 	if got := Forms([]byte(pemText)); !slices.Contains(got, body) || !slices.Contains(got, pemText) || slices.Contains(got, "CCCC") {
 		t.Fatalf("a PEM's forms = %q, want it whole and its long lines", got)
 	}

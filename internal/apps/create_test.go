@@ -131,8 +131,9 @@ func TestCreateHappy(t *testing.T) {
 		vars = append(vars, n)
 	}
 	// PORT twice: the Compose file's own value on the part, which wins, and
-	// the environment's from the Dockerfile.
-	if strings.Join(vars, ",") != "FAL_KEY,PORT,PORT" {
+	// the environment's from the Dockerfile. The limits the file writes
+	// with a variable are offered with their defaults (#1238).
+	if strings.Join(vars, ",") != "APP_CPU_LIMIT,APP_MEMORY_LIMIT,FAL_KEY,PORT,PORT" {
 		t.Fatalf("variables %v", vars)
 	}
 }
