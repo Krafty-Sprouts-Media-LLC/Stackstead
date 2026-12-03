@@ -26,7 +26,7 @@ Only owners can grant or remove the owner role, and a workspace always keeps at 
 
 You need to be an owner or admin.
 
-1. Open **Settings, Members & roles** and choose **Invite**.
+1. Open **Settings**, then **People**. Type an address in the invite field, or choose **Invite**.
 2. Enter one or more email addresses, separated by commas.
 3. Choose a role. Each role shows what it can do. Admins are not offered the owner role.
 4. Choose **Create invite link**.
@@ -41,7 +41,7 @@ When someone opens their link:
 
 ## Change a role, remove someone, or leave
 
-In **Settings, Members & roles**:
+In **Settings**, **People**:
 
 - **Role:** pick a new one in the person's row. It applies straight away.
 - **Remove from workspace:** in the row's menu. They lose access to this workspace; their account stays, and what they changed stays in Activity.

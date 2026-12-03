@@ -144,8 +144,8 @@ Webhooks made before signed deliveries carry the deploy token in their address, 
 
 Stackstead can check your registry and deploy new images by itself, with nothing in CI. Watching belongs to a deploy group.
 
-1. In the service's **Deploy behaviour** section, make a deploy group: give it a name and the image repository (for example `ghcr.io/your-org/booking-api`), then choose **Make a group**. A service that is already in a group skips this.
-2. Under **Registry watching**, write what to follow:
+1. Open the app, **Settings**, and under **Deploy behaviour** choose **Deploy group, release step, registry watching**. Give the group an image repository (for example `ghcr.io/your-org/booking-api`). A part that is already in a group skips making one.
+2. Under **Registry watching**, write what to follow under **Watch for**:
    - a tag, such as `latest`: a new image is deployed whenever the tag points at a new one;
    - a version pattern, such as `v*` or `v2.*`: the newest release version that matches and is newer than the running one is deployed. Pre-releases (`v2.4.0-rc.1`) are skipped.
 3. Choose how often to **check every**: 1 minute (the default) up to 1 hour. Then choose **Watch**.

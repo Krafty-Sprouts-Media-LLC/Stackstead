@@ -8,20 +8,20 @@ description: Turn a Docker Compose file into Stackstead services, see what carri
 ## Before you start
 
 - You are a **developer, admin or owner**. Turning a database image into a managed database is an **owner's or admin's** choice.
-- The environment you import into exists (see [Run an app](/run-an-app/)). A first import goes into an environment with no services of the same names.
+- The app and the copy you import into exist (see [Run an app](/run-an-app/)). A first import goes into a copy with no parts of the same names.
 - Every service uses a ready image. For a Compose file in a GitHub repository whose services build from source, use [Add an app](/add-an-app/): it builds them from the repository.
 - An image pinned by its digest (`ghcr.io/org/app:1.7.0@sha256:…`) keeps the digest: the service runs exactly that image. **Deploy a tag** or a deploy from CI replaces it with the tag it is given, and registry watching follows tags, not digests.
 - Small files the Compose file mounts, such as `nginx.conf`, are at hand, up to 256 KB each.
 
 ## Steps
 
-1. On the project page, pick the environment and choose **Import Compose file** (or **New service**, then **From a Compose file**).
+1. Open the app, pick the copy (such as production) under its name, open **More** (the `⋯` button) and choose **Import a Compose file** (or **Add a part**, then **From a Compose file**). When the copy already has parts the choice reads **Import a Compose file again**.
 2. Paste the file under **Compose file**, or choose **Upload a file**.
 3. Under **Files it mounts**, choose **Add files** for each small file the Compose file mounts. Name each as the Compose file names it, for example `config/nginx.conf`. Stackstead never reads files from the control server.
 4. Choose **Check the file**.
 5. Look at **Services it will make** and the **Report**. For a PostgreSQL or Redis image, choose under **Becomes** whether it is a **Managed database** or stays **As an app**.
 6. Choose **Import, staged**.
-7. Review the staged changes from the bar on the environment page, set the variables it needs, then deploy.
+7. Review the staged changes from the bar at the foot of the app's pages, set the variables it needs, then deploy.
 
 ## What you should see
 
@@ -89,7 +89,7 @@ A `postgres`, `pgvector/pgvector` or `redis` image is offered as a managed datab
 
 ## Import again
 
-When the file changes, choose **Import again** on the environment and paste the new version. It compares the file with what the environment has now and stages only the differences: *Compares the file with what this environment has now and stages only the differences. Variables are never overwritten.* Choose **Stage the differences**.
+When the file changes, choose **Import a Compose file again** in the app's **More** menu and paste the new version. It compares the file with what the copy has now and stages only the differences: *Compares the file with what this environment has now and stages only the differences. Variables are never overwritten.* Choose **Stage the differences**.
 
 - New services are added, staged.
 - Services whose image, tag or settings changed are updated, staged.
@@ -152,7 +152,7 @@ Then:
 4. Set the release step to `php artisan migrate --force` (see [Databases](/databases/#run-migrations-with-the-release-step)).
 5. Deploy from the bar, and check the app on its temporary address.
 6. Copy your data from the old database into the new one, for example with `pg_dump` on the old server and `psql` through `stackstead db connect db` on your computer.
-7. Add `shop.example.com` in **Settings, Domains**, and point its DNS at the new server (see [Domains and HTTPS](/domains/)).
+7. Add `shop.example.com` on the app's **Addresses** tab, and point its DNS at the new server (see [Domains and HTTPS](/domains/)).
 
 ## If it doesn't work
 

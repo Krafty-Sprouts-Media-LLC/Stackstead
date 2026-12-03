@@ -1,0 +1,11 @@
+# Words the guides name in bold that web/src does not hold, each with why.
+# tools/task/docs_labels_test.go reads this file. One entry per line: "guide.md: label  # reason".
+# Add a line here only for a word on another site's screen or one the dashboard builds from a name.
+# A word the dashboard dropped is fixed in the guide, never listed here.
+
+build-from-git.md: All connections  # GitHub's own settings page, not the dashboard
+deploy-from-ci.md: All connections  # GitHub's own settings page, not the dashboard
+deploy-from-ci.md: Secrets and variables  # GitHub's own settings page, not the dashboard
+domains.md: My Profile  # Cloudflare's own dashboard, not Stackstead's
+install-control-server.md: Set up Stackstead  # the page title is built from the product name (SetupPage.tsx)
+run-an-app.md: Open booking-worker  # the button is built from the part's name
