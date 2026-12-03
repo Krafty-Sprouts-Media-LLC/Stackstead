@@ -7,12 +7,17 @@ import { api } from '@/api/client'
 import type { Tone } from '@/lib/tone'
 
 /** The engines on offer (internal/databases). */
-export type Engine = 'postgres' | 'redis'
+export type Engine = 'postgres' | 'redis' | 'valkey'
+
+/** Whether an engine speaks Redis's protocol: Redis, or Valkey, its open fork (#864). */
+export const redisLike = (engine: string | undefined) => engine === 'redis' || engine === 'valkey'
 
 /** PostgreSQL versions offered; the newest is the default. */
 export const POSTGRES_VERSIONS = ['16', '17', '18'] as const
 /** Redis versions offered. */
 export const REDIS_VERSIONS = ['8'] as const
+/** Valkey versions offered: 9 for a new one, 8 for one brought from elsewhere. */
+export const VALKEY_VERSIONS = ['9', '8'] as const
 
 /** A Redis instance's own settings. */
 export type RedisSettings = {
@@ -40,7 +45,7 @@ export type DatabaseSettings = {
  */
 export function connectionAddress(d: DatabaseSettings, host: string, port: number, pw: string) {
 	const p = /^<.*>$/.test(pw) ? pw : encodeURIComponent(pw)
-	return d.engine === 'redis'
+	return redisLike(d.engine)
 		? `redis://:${p}@${host}:${port}/0`
 		: `postgresql://${encodeURIComponent(d.user || 'app')}:${p}@${host}:${port}/${encodeURIComponent(d.dbName || 'app')}`
 }
@@ -139,12 +144,15 @@ export function engineOf(s: Pick<ServiceSummary, 'image' | 'tag'>): {
 	if (image === 'postgres' || image.endsWith('/postgres'))
 		return { engine: 'postgres', label: `PostgreSQL ${tag}` }
 	if (image === 'redis' || image.endsWith('/redis')) return { engine: 'redis', label: `Redis ${tag}` }
+	if (image === 'valkey/valkey' || image.endsWith('/valkey'))
+		return { engine: 'valkey', label: `Valkey ${tag}` }
 	return { engine: 'other', label: `${s.image}:${s.tag}` }
 }
 
 /** The engine label from a database's own settings. */
 export function engineLabel(d: DatabaseSettings): string {
 	if (d.engine === 'redis') return `Redis ${d.version}`
+	if (d.engine === 'valkey') return `Valkey ${d.version}`
 	return `PostgreSQL ${d.version}${d.extensions?.includes('pgvector') ? ' with pgvector' : ''}`
 }
 
@@ -184,9 +192,9 @@ export function serviceState(status: string): [Tone, string] {
 	}
 }
 
-/** The variable a linked app gets: DATABASE_URL or REDIS_URL, with a suffix for a second one. */
+/** The variable a linked app gets: DATABASE_URL or REDIS_URL (Redis and Valkey), with a suffix for a second one. */
 export function linkVariable(engine: Engine | string, name: string, second: boolean): string {
-	const b = engine === 'redis' ? 'REDIS_URL' : 'DATABASE_URL'
+	const b = redisLike(engine) ? 'REDIS_URL' : 'DATABASE_URL'
 	return second ? `${b}_${name.toUpperCase().replaceAll('-', '_')}` : b
 }
 

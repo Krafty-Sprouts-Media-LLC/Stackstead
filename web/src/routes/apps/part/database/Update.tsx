@@ -17,6 +17,8 @@ export interface DatabaseVersion {
 	newest: string
 	checkedAt: string | null
 	suggest: boolean
+	/** The engine for people: PostgreSQL, Redis or Valkey (#864). Older servers leave it out. */
+	engine?: string
 }
 
 export const versionQuery = (ws: string, id: string) =>
@@ -31,11 +33,11 @@ function engineWord(redis: boolean) {
 }
 
 /** The update dialog's steps, in the order they happen. */
-export function updateSteps(name: string, redis: boolean, from: string, to: string): string[] {
+export function updateSteps(name: string, redis: boolean, from: string, to: string, word?: string): string[] {
 	return [
 		...(redis ? [] : ['A snapshot of the database is taken first, kept 7 days.']),
 		`${to} is downloaded while ${from} keeps running.`,
-		`${engineWord(redis)} restarts on ${to}. ${name}’s apps wait a few seconds for it, then sign in again by themselves.`,
+		`${word || engineWord(redis)} restarts on ${to}. ${name}’s apps wait a few seconds for it, then sign in again by themselves.`,
 		`If ${to} does not start, it goes back to ${from} on the same data, and says so.`,
 	]
 }
@@ -63,7 +65,7 @@ export function UpdateLine({
 	})
 	const d = v.data
 	if (!d?.suggest) return null
-	const engine = engineWord(redis)
+	const engine = d.engine || engineWord(redis)
 	return (
 		<>
 			<div className="mt-3.5 flex flex-wrap items-center gap-2.5 rounded-xl border bg-fill px-3 py-2 text-ui">
@@ -89,7 +91,7 @@ export function UpdateLine({
 				title={`Update ${name}’s ${engine} to ${d.newest}`}
 				desc={
 					<>
-						{updateSteps(name, redis, d.running, d.newest).map((s, i) => (
+						{updateSteps(name, redis, d.running, d.newest, engine).map((s, i) => (
 							<span key={s} className="mt-1.5 block">
 								{i + 1}. {s}
 							</span>

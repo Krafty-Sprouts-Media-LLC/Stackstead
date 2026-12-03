@@ -22,6 +22,11 @@ describe('restoreTestCopy for Redis', () => {
 			'its 1 key counted',
 		)
 	})
+	it('a Valkey counts keys too (#864)', () => {
+		expect(
+			restoreTestCopy({ ...base, engine: 'valkey', label: 'Valkey', found: { keys: 3 } }, null).body,
+		).toBe("SISEtest's Valkey was restored into a throwaway copy, opened, and its 3 keys counted.")
+	})
 	it('knows Redis by its label from an older server', () => {
 		expect(restoreTestCopy(base, null).body).toContain('its 0 keys counted')
 	})

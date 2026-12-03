@@ -25,6 +25,7 @@ import {
 	type DatabaseSettings,
 	engineLabel,
 	envVariablesQuery,
+	redisLike,
 	redisPassword,
 } from '@/routes/apps/part/database/queries'
 import { atLeast, type MyWorkspace, useCurrentWorkspace } from '@/workspace'
@@ -34,7 +35,7 @@ const FORBIDDEN =
 	"Only owners and admins can connect to this database from their computer. An admin can allow developers in the database's settings."
 const MASK = '••••••••'
 /** The engines' usual ports. */
-export const PORT: Record<string, number> = { postgres: 5432, redis: 6379 }
+export const PORT: Record<string, number> = { postgres: 5432, redis: 6379, valkey: 6379 }
 
 /** Everything a database part's pieces need. */
 export type DatabaseCtx = {
@@ -64,13 +65,13 @@ export function useDatabase(s: Service): DatabaseCtx | undefined {
 	const vars = useQuery({ ...envVariablesQuery(w.id, s.environmentId), enabled: !!d })
 	const reveal = useMutation({
 		mutationFn: async () => {
-			const name = d?.engine === 'redis' ? 'REDIS_CONFIG' : 'POSTGRES_PASSWORD'
+			const name = redisLike(d?.engine) ? 'REDIS_CONFIG' : 'POSTGRES_PASSWORD'
 			const v = vars.data?.find((x) => x.serviceId === s.id && x.name === name)
 			if (!v) throw new Error('The password is not set yet. Try again in a moment.')
 			const r = await api<{ value: string }>(`/api/v1/workspaces/${w.id}/variables/${v.id}/reveal`, {
 				method: 'POST',
 			})
-			return d?.engine === 'redis' ? redisPassword(r.value) : r.value
+			return redisLike(d?.engine) ? redisPassword(r.value) : r.value
 		},
 		onSuccess: (pw) => setPassword(pw),
 	})
@@ -153,7 +154,7 @@ export function Row({ label, children, help }: { label: string; children: ReactN
 function Connection({ c }: { c: DatabaseCtx }) {
 	const port = c.s.settings.port || PORT[c.d.engine] || 5432
 	const pw = c.password ?? MASK
-	const redis = c.d.engine === 'redis'
+	const redis = redisLike(c.d.engine)
 	return (
 		<Section
 			title="Connection"
