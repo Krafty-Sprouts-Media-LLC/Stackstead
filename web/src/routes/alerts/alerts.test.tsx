@@ -262,7 +262,7 @@ describe('Alerts', () => {
 		await userEvent.click(within(box).getByRole('button', { name: 'Apply and restart' }))
 		await waitFor(() =>
 			expect(err).toHaveBeenCalledWith(
-				'The memory was set, but the deploy failed: The server is full.. It goes live with the next deploy.',
+				'The memory was set, but the deploy failed: The server is full. It goes live with the next deploy.',
 			),
 		)
 		err.mockRestore()
@@ -296,6 +296,40 @@ describe('Alerts', () => {
 		err.mockRestore()
 	})
 
+	it('a build fix the server refuses changes nothing, deploys nothing and keeps the box open', async () => {
+		const failed = alert({
+			kind: 'deploy-failed',
+			title: 'Deploy failed: shop-web',
+			cause: { strength: 'likely', text: 'x', short: 'the build ran out of memory', facts: [], held: false },
+			fix: {
+				kind: 'build-memory',
+				serviceId: 's1',
+				service: 'shop-web',
+				serverId: 'sv1',
+				server: 'edge-01',
+				currentMb: 1024,
+				toMb: 2048,
+			},
+		})
+		const calls = api('admin', {
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [failed] } },
+			[`PUT ${W}/servers/sv1/build-limits`]: apiError(403, 'forbidden', 'Your role does not allow this.'),
+			...partIs(),
+		})
+		renderAt('/w1/alerts')
+		const p = await problem('Deploy failed: shop-web')
+		await userEvent.click(within(p).getByRole('button', { name: 'Give builds 2 GB and retry' }))
+		const box = await screen.findByRole('alertdialog')
+		await userEvent.click(within(box).getByRole('button', { name: 'Apply and retry' }))
+		expect(
+			await within(box).findByText(
+				'The build memory was not changed and nothing was deployed: Your role does not allow this.',
+			),
+		).toBeInTheDocument()
+		expect(calls.some((c) => c.path === `${W}/services/s1/deploy`)).toBe(false)
+		expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+	})
+
 	it('a build fix that fails after the build memory was set says so', async () => {
 		const err = vi.spyOn(toast, 'error')
 		const failed = alert({
@@ -325,7 +359,7 @@ describe('Alerts', () => {
 		await userEvent.click(within(box).getByRole('button', { name: 'Apply and retry' }))
 		await waitFor(() =>
 			expect(err).toHaveBeenCalledWith(
-				'Builds on edge-01 now have more memory, but the deploy failed: Busy.. Deploy shop-web again to use it.',
+				'Builds on edge-01 now have more memory, but the deploy failed: Busy. Deploy shop-web again to use it.',
 			),
 		)
 		err.mockRestore()

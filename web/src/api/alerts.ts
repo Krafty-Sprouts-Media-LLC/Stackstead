@@ -183,7 +183,8 @@ export class FixError extends Error {
 	}
 }
 
-const why = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
+/** A failure's own words, without the full stop that would end the sentence it is placed in. */
+const why = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong').replace(/[.\s]+$/, '')
 
 /**
  * Applies an alert's fix through the same calls the settings pages make, so
@@ -210,7 +211,7 @@ export async function applyFix(ws: string, fix: AlertFix, mb: number, deploy = t
 		}
 	} catch (e) {
 		throw new FixError(
-			`${memory ? 'The memory was not changed' : 'The build memory was not changed'} and nothing was deployed: ${why(e)}`,
+			`${memory ? 'The memory was not changed' : 'The build memory was not changed'} and nothing was deployed: ${why(e)}.`,
 			false,
 		)
 	}
