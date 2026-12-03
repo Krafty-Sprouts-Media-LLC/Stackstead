@@ -170,6 +170,36 @@ describe('one server', () => {
 		expect(screen.getByText('2.11.7')).toBeInTheDocument()
 	})
 
+	it('says how much memory Stackstead itself uses beside the apps and the system (#781)', async () => {
+		const MB = 1024 ** 2
+		api(
+			server({
+				latest: {
+					at: new Date().toISOString(),
+					cpuPct: 12,
+					memUsedBytes: 2 * GB,
+					diskUsedBytes: 10 * GB,
+					load1: 0.4,
+					own: [
+						{ name: 'helper', memBytes: 100 * MB, cpuPct: 0.4 },
+						{ name: 'proxy', memBytes: 200 * MB, cpuPct: 0.1 },
+					],
+				},
+			}),
+		)
+		renderAt('/w1/servers/s1')
+		expect(
+			await screen.findByText(/set aside for apps, 0\.3 GB for Stackstead itself, 1\.4 GB for the system/),
+		).toBeInTheDocument()
+	})
+
+	it('leaves Stackstead out of the sentence when an older helper does not say (#781)', async () => {
+		api(server())
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText(/set aside for apps, 1\.7 GB for the system/)).toBeInTheDocument()
+		expect(screen.queryByText(/for Stackstead itself/)).not.toBeInTheDocument()
+	})
+
 	it('says when visitors cannot reach it, with the cause and Restart it for a stopped proxy (#455)', async () => {
 		const low = {
 			latest: {
