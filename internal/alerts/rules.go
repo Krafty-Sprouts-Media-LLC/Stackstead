@@ -20,6 +20,7 @@ import (
 	"github.com/robfig/cron/v3"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -59,6 +60,10 @@ type Rules struct {
 	// Started is when the control server started; servers get until five
 	// minutes after it to report before they count as silent. Zero: no wait.
 	Started time.Time
+	// Mail says what a part's last deploy stopped filling of the
+	// workspace's mail; nil asks notify.MailStopped.
+	// blocked: it still gets none of it, so an open alert stays open.
+	Mail func(ctx context.Context, ws, svc uuid.UUID) (stop *notify.MailStop, blocked bool, err error)
 
 	mu           sync.Mutex
 	stoppedSince map[uuid.UUID]time.Time
@@ -114,6 +119,8 @@ var partTabs = map[string][2]string{
 	"resources": {"settings", "parts"},
 	// An app's Notifications, where its limits are.
 	"notifications": {"settings", "notifications"},
+	// The app's Stackstead way, where Use the workspace's mail is.
+	"way": {"way", ""},
 }
 
 // servicePage links to a part, as a tab of its app with the part and its
@@ -606,10 +613,58 @@ func (r *Rules) DeployFailed(ctx context.Context, ws, svc, deployment uuid.UUID,
 	}
 }
 
-// DeploySucceeded clears Deploy failed for a service.
+// DeploySucceeded clears Deploy failed for a service, and raises or clears
+// Mail stopped.
 func (r *Rules) DeploySucceeded(ctx context.Context, ws, svc uuid.UUID) {
 	if err := r.E.Clear(ctx, &ws, KindDeployFailed, svc); err != nil {
 		r.E.logf("alerts: could not resolve a failed deploy: %v", err)
+	}
+	r.mailStopped(ctx, ws, svc)
+}
+
+// mailStopped raises Mail stopped when the deploy that just succeeded no
+// longer fills the workspace's mail it filled before, for a part with the
+// switch on, because the part sets a mail variable itself (#1286 review);
+// it clears it otherwise.
+func (r *Rules) mailStopped(ctx context.Context, ws, svc uuid.UUID) {
+	look := r.Mail
+	if look == nil {
+		look = func(ctx context.Context, ws, svc uuid.UUID) (*notify.MailStop, bool, error) {
+			return notify.MailStopped(ctx, r.pool(), ws, svc)
+		}
+	}
+	stop, blocked, err := look(ctx, ws, svc)
+	if err != nil {
+		r.E.logf("alerts: could not read a part's mail: %v", err)
+		return
+	}
+	if stop == nil && blocked {
+		return // still blocked: an open alert stays open
+	}
+	if stop == nil {
+		if err := r.E.Clear(ctx, &ws, KindMailStopped, svc); err != nil {
+			r.E.logf("alerts: could not resolve mail stopped: %v", err)
+		}
+		return
+	}
+	name := r.serviceName(ctx, svc)
+	blockers := notify.Words(stop.Blockers)
+	action := &CauseAction{Label: "Use the workspace's mail", Link: servicePage(ctx, r.pool(), ws, svc, "way")}
+	if stop.Shared {
+		action = &CauseAction{Label: "Open its variables", Link: servicePage(ctx, r.pool(), ws, svc, "variables")}
+	}
+	err = r.E.Raise(ctx, Alert{WorkspaceID: &ws, Kind: KindMailStopped, SubjectKind: "service", SubjectID: svc, Name: name, Severity: Action,
+		Title:   "Mail stopped: " + name,
+		What:    name + " no longer gets the workspace's mail: it sets " + blockers + " itself, so its last deploy did not fill " + notify.Words(stop.Lost) + ".",
+		Matters: "Mail it sends through those settings, such as password resets and invitations, fails or goes nowhere.",
+		Todo:    stop.Todo() + ".",
+		Link:    action.Link,
+		Cause: &Cause{Strength: Known, Short: "sets " + blockers + " itself",
+			Text:   name + " sets " + blockers + " itself; the workspace's mail is never filled beside a mail setting of the app's own.",
+			Action: action},
+	})
+	if err != nil {
+		r.E.logf("alerts: could not raise mail stopped: %v", err)
 	}
 }
 

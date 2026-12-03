@@ -209,3 +209,59 @@ func TestMailOfferOtherServerNamesAndSender(t *testing.T) {
 		t.Fatal("its own EMAIL_FROM was kept")
 	}
 }
+
+// A part with the workspace's mail switched on that sets a mail server of
+// its own gets none of it: it is offered Use, which removes what blocks the
+// fill, and Keep, which keeps its own and turns the switch off (#1286 review).
+func TestMailOfferPartSwitchedOnButBlocked(t *testing.T) {
+	ctx := context.Background()
+	w := newOWorld(t)
+	w.do(t, adm, "notify.mail.apps_key.set", map[string]any{"username": "apps", "secret": "pw"})
+	if _, err := w.pool.Exec(ctx, `update services set use_workspace_mail = true where id = $1`, w.web); err != nil {
+		t.Fatal(err)
+	}
+	w.variable(t, w.web, "MAIL_SERVER", true)
+	o := w.offers(t)
+	if len(o) != 1 || o[0].ServiceID != w.web || strings.Join(o[0].Remove, ",") != "MAIL_SERVER" {
+		t.Fatalf("offers = %+v", o)
+	}
+	if o[0].Words != "Telema's web is switched to the workspace's mail, but sets its own mail server (MAIL_SERVER), so none of the workspace's mail is filled. Use removes MAIL_SERVER at its next deploy." {
+		t.Fatalf("words = %q", o[0].Words)
+	}
+	w.do(t, dev, "apps.mail.keep", map[string]any{"serviceId": w.web})
+	var on bool
+	_ = w.pool.QueryRow(ctx, `select use_workspace_mail from services where id = $1`, w.web).Scan(&on)
+	if on {
+		t.Fatal("Keep left the switch on")
+	}
+}
+
+// A shared EMAIL_FROM never blocks the fill and Use does not remove it: the
+// offer says it stays, and Use removes the rest (#1286 review).
+func TestMailOfferSharedSender(t *testing.T) {
+	w := newOWorld(t)
+	w.do(t, adm, "notify.mail.apps_key.set", map[string]any{"username": "apps", "secret": "pw"})
+	w.variable(t, w.web, "SMTP_HOST", true)
+	w.variable(t, nil, "EMAIL_FROM", true)
+	o := w.offers(t)
+	if len(o) != 1 || strings.Join(o[0].Remove, ",") != "SMTP_HOST" || !strings.Contains(o[0].Words, "EMAIL_FROM stays, shared by the whole environment") {
+		t.Fatalf("offers = %+v", o)
+	}
+	w.do(t, dev, "apps.mail.use", map[string]any{"serviceId": w.web})
+}
+
+// A part kept as an exception, whose switch was turned on later, is offered
+// Use again when its own mail blocks the fill.
+func TestMailOfferKeptThenSwitchedOn(t *testing.T) {
+	ctx := context.Background()
+	w := newOWorld(t)
+	w.do(t, adm, "notify.mail.apps_key.set", map[string]any{"username": "apps", "secret": "pw"})
+	w.variable(t, w.web, "MAIL_SERVER", true)
+	w.do(t, dev, "apps.mail.keep", map[string]any{"serviceId": w.web})
+	if _, err := w.pool.Exec(ctx, `update services set use_workspace_mail = true where id = $1`, w.web); err != nil {
+		t.Fatal(err)
+	}
+	if o := w.offers(t); len(o) != 1 {
+		t.Fatalf("offers = %+v", o)
+	}
+}

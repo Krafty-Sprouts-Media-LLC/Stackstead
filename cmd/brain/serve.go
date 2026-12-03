@@ -303,7 +303,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			_, err := bd.NameMoment(ctx, bd.Pool, actions.Actor{Kind: actions.ActorSystem, Label: "Stackstead"}, ws, db.ID, name, true)
 			return err
 		},
-		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box), domains.DNSWarnings(net.DefaultResolver)},
+		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box), domains.DNSWarnings(net.DefaultResolver), mailStoppedCheck},
 		Automatic: automatic,
 		Routes:    domains.Routes,
 		Certs: func(ctx context.Context, q db.Querier, id uuid.UUID) ([]proto.CertBundle, error) {
@@ -796,4 +796,16 @@ func ownSecrets(cfg config.Config) []string {
 		out = append(out, string(key))
 	}
 	return out
+}
+
+// mailStoppedCheck warns, in the deploy dialog and the deploy log, when a
+// part with the workspace's mail switched on would get none of what its last
+// deploy filled, naming the variable of its own that blocks it (#1286
+// review). It never stops the deploy.
+func mailStoppedCheck(ctx context.Context, q db.Querier, p deploys.Plan) []deploys.Problem {
+	stop, err := notify.MailWarning(ctx, q, p.Service, p.Resolved)
+	if err != nil || stop == nil {
+		return nil
+	}
+	return []deploys.Problem{{What: stop.What(p.Service.Name), Matters: "Mail it sends through those settings stops working.", ToDo: stop.Todo() + ".", Warning: true}}
 }

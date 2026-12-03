@@ -75,6 +75,11 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			"The assistant can answer questions again, back after " + after + ".",
 			"The cap was raised, or a new month began, so there is room to spend again.",
 			"Nothing to do."
+	case KindMailStopped:
+		return "Mail filled again: " + name,
+			name + " gets the workspace's mail again at its last deploy, back after " + after + ".",
+			"Mail it sends goes through the workspace's mail service.",
+			"Nothing to do."
 	case KindCertExpiring:
 		return "Certificate renewed: " + name,
 			"The certificate of " + name + " was renewed, back after " + after + ".",
