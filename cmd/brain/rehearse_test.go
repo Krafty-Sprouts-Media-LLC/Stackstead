@@ -267,11 +267,15 @@ func TestRehearseStartNeverMarksALiveServer(t *testing.T) {
 }
 
 // The real restic runner (its argument order, --retry-lock added before
-// --no-lock), with networking held to the two stand-ins (#1316): restic is a
-// script that refuses any call without --no-lock and says where its secret
-// files are; the workspace bucket is a local S3 that refuses anything but a
-// read. Any other HTTP request fails the test.
-func TestRehearseWithTheRealResticRunnerAndNoNetwork(t *testing.T) {
+// --no-lock) with the reachable network held to two local stand-ins (#1316):
+// restic is a script that refuses any call without --no-lock and says where
+// its secret files are; the workspace bucket is a local S3 that refuses
+// anything but a read. Any request through Go's default HTTP transport (the
+// clients for DNS, mail, alerts, GitHub and updates use it) fails the test.
+// What it does not cover: minio's own transport (only the bucket list uses
+// it, pointed at the stand-in) and raw dials such as SMTP, which no code the
+// rehearsal runs makes.
+func TestRehearseWithTheRealResticRunnerAndHTTPBlocked(t *testing.T) {
 	t.Setenv("STACKSTEAD_RESTORE_ACCESS_KEY_ID", "id")
 	t.Setenv("STACKSTEAD_RESTORE_SECRET_KEY", "secret")
 	var mu sync.Mutex

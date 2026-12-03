@@ -471,28 +471,53 @@ MARKER=$DATA_DIR/rehearsal.json
 remove_rehearsal() {
 	[ -f "$MARKER" ] || fail "This machine holds no rehearsal ($MARKER is missing), so nothing was removed. A control server is never removed this way."
 	[ ! -f "$UNIT" ] || fail "This machine runs a control server ($UNIT exists), so nothing was removed."
+	dropped=yes
 	if command -v psql >/dev/null 2>&1 && id postgres >/dev/null 2>&1; then
-		runuser -u postgres -- psql -q -c 'drop database if exists stackstead' >/dev/null || fail "Could not drop the rehearsal's database. See the message above."
-		runuser -u postgres -- psql -q -c 'drop role if exists stackstead' >/dev/null || fail "Could not drop the rehearsal's database user. See the message above."
+		runuser -u postgres -- psql -q -c 'drop database if exists stackstead' >/dev/null 2>&1 || dropped=
+		runuser -u postgres -- psql -q -c 'drop role if exists stackstead' >/dev/null 2>&1 || dropped=
 	fi
+	# The files go even when the database could not be dropped: the master
+	# key and the settings are the secrets.
 	rm -rf "$DATA_DIR" "$ENV_FILE" "$BIN"
 	rmdir "$ENV_DIR" 2>/dev/null || true
-	echo "The rehearsal was removed: its database and database user, $DATA_DIR, $ENV_FILE and $BIN. PostgreSQL itself stays installed."
+	if [ -n "$dropped" ]; then
+		say "The rehearsal was removed: its database and database user, $DATA_DIR, $ENV_FILE and $BIN. PostgreSQL itself stays installed."
+	else
+		say "The rehearsal's files were removed ($DATA_DIR, $ENV_FILE, $BIN), but not its database. Remove it with: sudo -u postgres dropdb stackstead; sudo -u postgres dropuser stackstead"
+	fi
+}
+
+# say prints a line, never stopping the script when the terminal is gone.
+say() {
+	printf '%s\n' "$*" 2>/dev/null || true
+}
+
+# shred_kit shreds the kit, only when it is a plain file on this machine's
+# own disk: through a link, or on a mounted disk, it may be the operator's
+# only copy, and is left.
+shred_kit() {
+	k=$REHEARSE_FROM
+	if [ -f "$k" ] && [ ! -L "$k" ] && [ "$(stat -c %h -- "$k" 2>/dev/null)" = 1 ] && df -l -- "$k" >/dev/null 2>&1; then
+		shred -u -- "$k" 2>/dev/null || rm -f -- "$k"
+		say "The recovery kit $k was shredded on this machine. To rehearse again, copy it back from your own copy."
+	elif [ -e "$k" ]; then
+		say "The recovery kit $k was not shredded: it is a link, or on another disk, so it may be your own copy. Delete it yourself if it is not."
+	fi
 }
 
 # end_rehearsal runs however a rehearsal ends: done, failed, Ctrl-C or the
-# terminal closed (#1316). It shreds the kit and removes what was set up, so
-# no secret of the live installation is left on this machine.
+# connection dropped (#1316). It removes what was set up first, then shreds
+# the kit, so no secret of the live installation is left on this machine,
+# even when the terminal is gone.
 end_rehearsal() {
 	trap - EXIT INT TERM HUP
-	if [ -f "$REHEARSE_FROM" ]; then
-		shred -u "$REHEARSE_FROM" 2>/dev/null || rm -f "$REHEARSE_FROM"
-		echo "The recovery kit $REHEARSE_FROM was shredded on this machine; keep your own copy elsewhere."
-	fi
+	trap '' PIPE
+	set +e
 	if [ -f "$MARKER" ]; then
 		remove_rehearsal
 	fi
-	echo "Delete this spare machine now (or wipe its disk): the restored backup was on it."
+	shred_kit
+	say "Delete this spare machine now (or wipe its disk): the restored backup was on it."
 }
 
 rehearse() {
@@ -511,7 +536,9 @@ rehearse() {
 	install -d -m 0750 "$DATA_DIR"
 	printf '{"rehearsal": true}\n' >"$MARKER"
 	trap end_rehearsal EXIT
-	trap 'end_rehearsal; exit 130' INT TERM HUP
+	trap 'end_rehearsal; exit 130' INT
+	trap 'end_rehearsal; exit 143' TERM
+	trap 'end_rehearsal; exit 129' HUP
 	install -d -m 0700 "$REHEARSAL_DIR"
 	echo "Rehearsing a rebuild of the control server on this machine. Nothing outside it is changed:"
 	echo "the backups are only read, and no dashboard, helper port or background work is started."
