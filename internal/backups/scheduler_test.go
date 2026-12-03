@@ -898,7 +898,7 @@ func TestWeeklyPolicyRunsOnItsDayAndIsNotLateBetween(t *testing.T) {
 	if n := len(x.runs(t, x.app)); n != 1 {
 		t.Fatalf("runs after first tick = %d, want 1", n)
 	}
-	x.tick(t, at(3, 15))                   // a daily plan would run now
+	x.tick(t, at(3, 15))                  // a daily plan would run now
 	x.tick(t, at(4, 15).AddDate(0, 0, 3)) // Friday
 	if n := len(x.runs(t, x.app)); n != 1 {
 		t.Fatalf("runs before Sunday = %d, want 1", n)

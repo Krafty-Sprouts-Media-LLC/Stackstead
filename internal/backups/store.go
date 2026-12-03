@@ -68,13 +68,13 @@ type Storage struct {
 
 // Policy says when to back up, how many points to keep, and where.
 type Policy struct {
-	ID          uuid.UUID   `json:"id"`
-	WorkspaceID uuid.UUID   `json:"-"`
-	Name        string      `json:"name"`
-	Every       string      `json:"every"` // "hour", "day", "week" or "month"
-	Hours       int         `json:"hours"` // every N hours, for "hour"
-	At          string      `json:"at"`    // "HH:MM" UTC, for "day", "week" and "month"
-	At2         string      `json:"at2"`   // the second time of a twice-a-day plan, or ""
+	ID          uuid.UUID `json:"id"`
+	WorkspaceID uuid.UUID `json:"-"`
+	Name        string    `json:"name"`
+	Every       string    `json:"every"` // "hour", "day", "week" or "month"
+	Hours       int       `json:"hours"` // every N hours, for "hour"
+	At          string    `json:"at"`    // "HH:MM" UTC, for "day", "week" and "month"
+	At2         string    `json:"at2"`   // the second time of a twice-a-day plan, or ""
 	// Days are weekdays, 0 Sunday to 6 Saturday: those a daily plan runs on
 	// (none is every day), or the one a weekly plan runs on.
 	Days []int `json:"days"`
