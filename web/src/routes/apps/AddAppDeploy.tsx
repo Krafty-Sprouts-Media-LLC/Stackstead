@@ -73,6 +73,7 @@ export function Deploying({
 	const text = stepText.data?.trim() ? stepText.data : (d?.log ?? '')
 	const lines = useMemo(() => text.trimEnd().split('\n').slice(-8), [text])
 	const list: Row[] = useMemo(() => (d?.services && steps ? rows(d, steps) : []), [d, steps])
+	// Once asked, Cancel stays off: the deploy's status says the rest.
 	const [cancelling, setCancelling] = useState(false)
 	const [cancelError, setCancelError] = useState('')
 	const cancel = async () => {
@@ -80,10 +81,9 @@ export function Deploying({
 		setCancelError('')
 		try {
 			await api(`/api/v1/workspaces/${w.id}/deploys/${id}/cancel`, { method: 'POST', body: {} })
-			toast('Cancelling. Nothing goes live.')
+			toast(`Cancelling. ${name} does not go live.`)
 		} catch (err) {
 			setCancelError(err instanceof Error ? err.message : 'The deploy was not cancelled. Try again.')
-		} finally {
 			setCancelling(false)
 		}
 	}

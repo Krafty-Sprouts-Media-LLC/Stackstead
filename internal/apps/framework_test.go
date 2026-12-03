@@ -28,6 +28,11 @@ func TestFrameworkOf(t *testing.T) {
 		{"go", "golang:1.24 ", map[string]string{"go.mod": "module x\n\ngo 1.24\n"}, ".", "Go"},
 		{"plain node", "node:22", map[string]string{"package.json": `{"dependencies":{"lodash":"4"}}`}, ".", "Node 22"},
 		{"nothing", "alpine", map[string]string{}, ".", ""},
+		// Only the runtime's own image names it (#1005 review).
+		{"phpmyadmin", "phpmyadmin:5", map[string]string{}, ".", ""},
+		{"gotenberg", "gotenberg/gotenberg:8", map[string]string{}, ".", ""},
+		{"node-red", "nodered/node-red:4", map[string]string{}, ".", ""},
+		{"registry port", "localhost:5000/node:20", map[string]string{}, ".", "Node 20"},
 	} {
 		if got := frameworkOf(strings.TrimSpace(c.base), c.ctx, files(c.files)); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)

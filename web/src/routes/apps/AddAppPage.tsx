@@ -484,7 +484,8 @@ function Choose({
 	// Its Stackstead address on the chosen server, as it will be (#1005);
 	// a name another app has gets another, so none is said then.
 	const host =
-		web && chosen?.addressDomain && !takenNames.includes(web.name)
+		// A part on the web with no port gets no address (create makes it private).
+		web?.port && chosen?.addressDomain && !takenNames.includes(web.name)
 			? `${web.name}.${chosen.addressDomain}`
 			: ''
 	const liveAt = !web ? '' : ownDomain ? domain.trim() : host

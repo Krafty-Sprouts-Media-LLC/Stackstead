@@ -21,7 +21,7 @@ var pyFrameworks = []struct{ dep, name string }{{"django", "Django"}, {"fastapi"
 
 var (
 	majorRe   = regexp.MustCompile(`(\d+)`)
-	runtimeRe = regexp.MustCompile(`^(?:[\w.-]+/)*(node|python|ruby|php|golang|go)(?::(\d+(?:\.\d+)?))?`)
+	runtimeRe = regexp.MustCompile(`^(?:[\w.:-]+/)*(node|python|ruby|php|golang|go)(?::(\d+(?:\.\d+)?)?[^/]*|@.*)?$`)
 )
 
 // frameworkOf says what a part built from context with a Dockerfile FROM
