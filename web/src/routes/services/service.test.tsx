@@ -437,7 +437,12 @@ describe('service page', () => {
 			},
 		})
 		renderAt('/w1/apps/p1/settings?sec=deploys')
-		await userEvent.click(await screen.findByRole('button', { name: 'In booking' }))
+		await userEvent.click(
+			within((await screen.findAllByText('In booking'))[0].closest('[data-line]') as HTMLElement).getByRole(
+				'button',
+				{ name: 'Change' },
+			),
+		)
 		expect(await screen.findByDisplayValue('php artisan migrate --force')).toBeInTheDocument()
 		expect(screen.getByDisplayValue('v2.*')).toBeInTheDocument()
 	})

@@ -293,8 +293,8 @@ export const settings7 = {
 		'L web danger.deletePart border-top-width': NOT_BUILT.web.danger,
 		'L web danger.deletePart border-top-color': NOT_BUILT.web.danger,
 		'V web run.command height':
-			'the same face and size from another font file (Geist Mono Variable, bundled)',
-		'V web run.port height': 'the same face and size from another font file (Geist Mono Variable, bundled)',
+			'the same face and size from another font file (Geist Mono Variable, bundled); #1265 fixes the font',
+		'V web run.port height': 'the same face and size from another font file (Geist Mono Variable, bundled); #1265 fixes the font',
 		// Protect from deletion and Stop every part are not built, so Delete is the card's first line.
 		'L danger.deleteApp border-top-width': NOT_BUILT.app.danger,
 		'L danger.deleteApp border-top-color': NOT_BUILT.app.danger,
@@ -302,7 +302,7 @@ export const settings7 = {
 		'card-copies height': COPIES,
 		// "None" in Geist Mono at 13px: the bundled variable file's box is 0.19px taller than Google Fonts'.
 		'V deploys.release height':
-			'the same face and size from another font file (Geist Mono Variable, bundled)',
+			'the same face and size from another font file (Geist Mono Variable, bundled); #1265 fixes the font',
 		's7-g-copies @text': COPIES,
 		'L copies.copies height': COPIES,
 	},

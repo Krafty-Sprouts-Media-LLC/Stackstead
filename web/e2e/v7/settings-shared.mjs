@@ -53,15 +53,101 @@ const frame = [
 	},
 ]
 
-const page = (name, draw, live) => ({ name, draw, live, elements: [...rail, ...frame] })
+/**
+ * The groups' list, flat as drawn (.s7-gs.flat), and each group both have, paired by id:
+ * [drawing id, live id]. `drawnOnly` and `liveOnly` are the groups one page has and the other
+ * has not (each named with its reason); they are left out of the list's words and size.
+ */
+const groups = (pairs, drawnOnly = [], liveOnly = []) => {
+	const gone = {
+		draw: drawnOnly.map((x) => `.s7-g[data-sec="${x}"]`).join(', ') || undefined,
+		live: liveOnly.map((x) => `[data-v7="s7-g"][data-sec="${x}"]`).join(', ') || undefined,
+	}
+	return [
+		{ name: 's7-things', draw: '.s7-things', live: '[data-v7="s7-things"]', hide: gone },
+		{ name: 's7-gs', draw: '.s7-gs', live: '[data-v7="s7-gs"]', hide: gone },
+		...pairs.map(([d, l]) => ({
+			name: `s7-g ${l}`,
+			draw: `.s7-g[data-sec="${d}"]`,
+			live: `[data-v7="s7-g"][data-sec="${l}"]`,
+		})),
+	]
+}
 
-export const wsSettings7 = page('ws-settings', '#/settings', '/settings')
+const page = (name, draw, live, g, deliberate = {}) => ({
+	name,
+	draw,
+	live,
+	deliberate,
+	// The frame hides the page's groups while it is measured, which moves the marked group,
+	// so the rail's groups are measured first.
+	elements: [...rail.slice(1), ...groups(...g), rail[0], ...frame],
+})
+
+// Groups one page has and the other has not, each already ruled on its own page.
+const WS_GROUPS = [
+	[
+		['general', 'general'],
+		['people', 'people'],
+		['git', 'github'],
+		['notify', 'alerts'],
+		['ai', 'assistant'],
+		['backups', 'backups'],
+		['account', 'account'],
+	],
+	// The Stackstead way is not built; Mail (the workspace's own mail, Phase 10) is not drawn.
+	['way'],
+	['mail'],
+]
+const SERVER_GROUPS = [
+	[
+		['proxy', 'proxy'],
+		['security', 'security'],
+		['builds', 'builds'],
+		['danger', 'danger'],
+	],
+	// Disk & clean-up shows only when it has a built line; the seed's apps-01 has none.
+	['disk'],
+	[],
+]
+const CONTROL_GROUPS = [
+	[
+		['updates', 'updates'],
+		['address', 'address'],
+		['own', 'backup'],
+	],
+	// What is kept has no built line on the seed; people, workspaces and the installation's AI
+	// are the control server's own groups, built after the drawing.
+	['kept'],
+	['people', 'workspaces', 'ai'],
+]
+
+/** Which group is marked follows the scroll and each group's height, which is the page's own. */
+const MARKED =
+	'at 1920 the seed’s General is shorter than the drawing’s, so People’s heading is already past the mark and People is the one marked; the marked look itself is compared on the app’s Settings'
+export const wsSettings7 = page(
+	'ws-settings',
+	'#/settings',
+	'/settings',
+	WS_GROUPS,
+	Object.fromEntries(
+		['general', 'people'].flatMap((g) =>
+			['font-weight', 'color', 'background-color'].map((p) => [`s7-g ${g} ${p}`, MARKED]),
+		),
+	),
+)
 export const serverSettings7 = page(
 	'server-settings',
 	'#/server/apps-01/settings',
 	'/servers/apps-01/settings',
+	SERVER_GROUPS,
 )
-export const controlSettings7 = page('control-settings', '#/server/control-01/settings', '/control/settings')
+export const controlSettings7 = page(
+	'control-settings',
+	'#/server/control-01/settings',
+	'/control/settings',
+	CONTROL_GROUPS,
+)
 
 /** Apps' find box, the same FindBox the rail uses. */
 export const appsFind7 = {

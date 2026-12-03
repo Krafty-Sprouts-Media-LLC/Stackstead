@@ -6,6 +6,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { FindBox } from '@/components/find-box'
+import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { GroupNames } from '@/components/section'
 import { Tag } from '@/components/tag'
@@ -214,12 +215,13 @@ export function SettingsPane7({
 				) : (
 					<nav
 						aria-label="Groups"
+						data-v7="s7-things"
 						className={cn(
-							'mt-2 grid gap-px border-t border-line pt-3.5 transition-opacity',
+							'mt-2 grid gap-px border-t border-line pt-3.5 transition-opacity duration-200',
 							wide && 'opacity-50',
 						)}
 					>
-						<div className="mt-0.75 mb-2 grid gap-px">
+						<div data-v7="s7-gs" className="mt-0.75 mb-2 grid gap-px">
 							{sections
 								.filter((sec) => sec.custom || built(sec).length > 0)
 								.map((sec) => {
@@ -229,6 +231,7 @@ export function SettingsPane7({
 										<button
 											key={sec.id}
 											type="button"
+											data-v7="s7-g"
 											data-sec={sec.id}
 											aria-current={!wide && on === sec.id ? 'true' : undefined}
 											onClick={() =>
@@ -237,11 +240,11 @@ export function SettingsPane7({
 													?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
 											}
 											className={cn(
-												'flex h-7.25 items-center rounded-md px-2.5 text-left text-more text-ink-3 transition-colors hover:bg-fill hover:text-ink aria-current:bg-fill aria-current:font-medium aria-current:text-ink',
+												'relative flex h-7.25 items-center rounded-7 px-2.5 text-left text-more text-ink-3 transition-tint hover:bg-fill hover:text-ink aria-current:bg-fill aria-current:font-medium aria-current:text-ink',
 												sec.id === 'danger' && 'text-err-ink',
 											)}
 										>
-											<Icon className="size-3.75" />
+											{sec.glyph ? <Glyph name={sec.glyph} size="sm" /> : <Icon className="size-3.75" />}
 											<span className="ml-2 min-w-0 truncate">{sec.name}</span>
 											{n > 0 && (
 												<span

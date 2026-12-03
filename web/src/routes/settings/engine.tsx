@@ -8,7 +8,7 @@
 import { SearchIcon } from 'lucide-react'
 import { type ComponentType, type ReactNode, useId, useState } from 'react'
 import { toast } from 'sonner'
-import { Glyph } from '@/components/glyph'
+import { Glyph, type GlyphName } from '@/components/glyph'
 import { InfoHint } from '@/components/hint'
 import { Go } from '@/components/link'
 import { Seg } from '@/components/seg'
@@ -72,6 +72,8 @@ export interface SettingsSection {
 	id: string
 	name: string
 	icon: ComponentType<{ className?: string }>
+	/** The drawing's glyph for it on V7's flat group list (redesign/v7 settings.js SETTINGS icon). */
+	glyph?: GlyphName
 	lines?: Line[]
 	/** The one line under its heading (V7's Settings). */
 	tip?: string

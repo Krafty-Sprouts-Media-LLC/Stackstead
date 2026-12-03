@@ -128,20 +128,29 @@ function OwnBackup() {
 /** The control server's Settings tab, at one section. */
 export function ControlSettingsPane({ section }: { section: ControlSection }) {
 	const sections: SettingsSection[] = [
-		{ id: 'updates', name: 'Updates', icon: RefreshCwIcon, custom: <ControlUpdates />, bare: true },
+		{
+			id: 'updates',
+			name: 'Updates',
+			icon: RefreshCwIcon,
+			glyph: 'refresh',
+			custom: <ControlUpdates />,
+			bare: true,
+		},
 		{
 			id: 'address',
 			name: 'Address & signing in',
 			icon: KeyRoundIcon,
+			glyph: 'key',
 			custom: <SignIn />,
 			bare: true,
 			alias: ['Dashboard address and HTTPS'],
 		},
-		{ id: 'kept', name: 'What is kept', icon: BoxIcon, lines: KEPT },
+		{ id: 'kept', name: 'What is kept', icon: BoxIcon, glyph: 'box', lines: KEPT },
 		{
 			id: 'backup',
 			name: 'Its own backup',
 			icon: ShieldCheckIcon,
+			glyph: 'shield',
 			custom: <OwnBackup />,
 			bare: true,
 			alias: ["Stackstead's own backup"],
