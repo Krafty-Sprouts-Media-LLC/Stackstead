@@ -84,6 +84,9 @@ type PlannedDatabase struct {
 
 // ImportPlan is what an import would make.
 type ImportPlan struct {
+	// unread are each service's fields written with a variable whose
+	// default cannot be read, while it is planned (#1238).
+	unread    map[string][]string
 	Services  []PlannedService  `json:"services"`
 	Databases []PlannedDatabase `json:"databases"` // offered; also listed as services until chosen
 	Report    []ReportLine      `json:"report"`
@@ -222,6 +225,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 	}
 	var typedNotes []ReportLine
 	var typedVars map[string]map[string]string
+	var unreadTyped map[string][]string // fields whose default cannot be read, by service (#1238)
 	var tErr error
 	written := file
 	if file, typedNotes, typedVars, tErr = settleTyped(file); tErr != nil {
@@ -276,16 +280,23 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		if err == nil {
 			break
 		}
-		less, notes, left, ok := leaveOut(file, written, err)
+		less, notes, left, unread, ok := leaveOut(file, written, err, typedVars)
 		if !ok {
 			return ImportPlan{}, fmt.Errorf("this Compose file could not be read: %w", err)
 		}
 		file, typedNotes = less, append(typedNotes, notes...)
+		for _, u := range unread {
+			if unreadTyped == nil {
+				unreadTyped = map[string][]string{}
+			}
+			unreadTyped[u[0]] = append(unreadTyped[u[0]], u[1])
+		}
 		for _, l := range left {
 			delete(typedVars[l[0]], l[1])
 		}
 	}
 	var p ImportPlan
+	p.unread = unreadTyped
 	p.Report = append(p.Report, typedNotes...)
 	for _, n := range envFiles {
 		p.note(Info, "%s: its env_file is not read; its variables are set in Stackstead.", n)
@@ -962,10 +973,21 @@ func fromVars(p *ImportPlan, n string, sc types.ServiceConfig, st *services.Sett
 			}
 		}
 	}
+	// A field whose default cannot be read is read from its variable at
+	// each deploy when a setting takes it; otherwise it is left out.
+	for _, path := range p.unread[n] {
+		e := typed[path]
+		if applied[path] {
+			p.note(Warn, "%s: %s is written as %s, whose default cannot be used; it is read from %s at each deploy, which waits until that is a value it can use.",
+				n, path, quoted(e), strings.Join(varNames(e), " or "))
+		} else {
+			p.note(Warn, "%s: %s is written as %s, which could not be read; it was left out.", n, path, quoted(e))
+		}
+	}
 	// Say which variable each one reads, with its value until it is set.
 	for _, path := range paths {
 		r := services.Interpolate(typed[path], unset)
-		if !applied[path] || len(r.Needs) > 0 || strings.TrimSpace(r.Value) == "" || len(r.Uses) == 0 {
+		if !applied[path] || len(r.Needs) > 0 || strings.TrimSpace(r.Value) == "" || len(r.Uses) == 0 || slices.Contains(p.unread[n], path) {
 			continue
 		}
 		p.note(Info, "%s: %s takes its value from %s when you set it in Stackstead; until then it is %s.", n, path, strings.Join(r.Uses, " or "), strings.TrimSpace(r.Value))
