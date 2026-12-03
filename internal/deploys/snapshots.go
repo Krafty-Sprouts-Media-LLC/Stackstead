@@ -305,7 +305,9 @@ func (e *Engine) restore(ws uuid.UUID, actor actions.Actor, snap databases.Snaps
 		note("The restore of " + db.Name + " failed, so nothing changed: " + strings.TrimPrefix(res.Message, "The restore failed, so nothing changed: "))
 		return
 	}
-	note("Restored " + db.Name + " to the snapshot taken " + snap.TakenAt.Format("2 Jan 15:04") + ".")
+	// The helper says how the tables' owners came back, when there is
+	// something to say (#1268).
+	note(strings.TrimSpace("Restored " + db.Name + " to the snapshot taken " + snap.TakenAt.Format("2 Jan 15:04") + ". " + res.Detail))
 	if prev == nil {
 		return
 	}
