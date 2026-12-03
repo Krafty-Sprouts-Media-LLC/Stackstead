@@ -333,6 +333,16 @@ export const settings7 = {
 		...group('parts'),
 		...group('danger'),
 		...lines(APP),
+		// #1096's lines (Back up now, each kept part's last backup) are not in the drawing: each is
+		// compared in the shape of the group's drawn line (Includes), its words left to its tests.
+		...['now', 'last-'].map((k) => ({
+			name: `NEW backups.${k.replace(/-$/, '')}`,
+			// A line after the card's first, so it has the drawn line's border above it.
+			draw: '#s7-backups #set-backups-incl',
+			noOrder: true,
+			live: k.endsWith('-') ? '#s7-backups [id^="set-last-"]' : '#s7-backups #set-now',
+			data: 'a line #1096 adds, not in the drawing: its row is the drawn line’s, its words its own',
+		})),
 		// The parts: each one's icon and name; what it is and its memory and state are the seed's.
 		{
 			name: 's7-part',

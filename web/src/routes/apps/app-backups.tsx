@@ -100,6 +100,8 @@ export function LastBackup({ service, restoreHref }: { service: string; restoreH
 	const w = useCurrentWorkspace()
 	const runs = useQuery(runsQuery(w.id, { service, limit: 1 }))
 	const r = runs.data?.[0]
+	// Restore is for developers and up, and only toward a point that can still be put back.
+	const canRestore = atLeast(w.role, 'developer') && !!r && restorable(r)
 	if (runs.isError) return <span className="text-ink-3">Could not be read</span>
 	if (!runs.data) return <span className="text-ink-3">Reading…</span>
 	if (!r) return <span className="text-ink-3">No backup yet</span>
@@ -109,9 +111,14 @@ export function LastBackup({ service, restoreHref }: { service: string; restoreH
 				{ago(r.finishedAt ?? r.queuedAt)} · {momentWords(r)}
 			</span>
 			<StateWord tone={RUN[r.status][0]}>{RUN[r.status][1]}</StateWord>
-			<Go href={restoreHref} className="text-note font-medium text-brand underline-offset-3 hover:underline">
-				Restore
-			</Go>
+			{canRestore && (
+				<Go
+					href={restoreHref}
+					className="text-note font-medium text-brand underline-offset-3 hover:underline"
+				>
+					Restore
+				</Go>
+			)}
 		</span>
 	)
 }
