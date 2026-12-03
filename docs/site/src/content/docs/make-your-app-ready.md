@@ -42,7 +42,7 @@ Stackstead sets these at each deploy. A variable you set yourself with the same 
 | `STACKSTEAD_VERSION` | What the part runs: the commit it was built from, or its image tag |
 | `MAIL_*` (Laravel) or `SMTP_*` (Node and others) | The workspace's mail, when **Use the workspace's mail** is on for the part. See [Mail](/mail/). |
 
-Read the database from `DATABASE_URL`, not from separate host, user and password settings. For mail, read the names your framework already uses: Laravel's `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_FROM_ADDRESS`; elsewhere `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`. An app that sends through a provider's API key (for example `ZEPTOMAIL_TOKEN`) keeps its own key; mail settings change nothing for it.
+Read the database from `DATABASE_URL`, not from separate host, user and password settings. For mail, read the names your framework already uses: Laravel's `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_FROM_ADDRESS`; elsewhere `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (or `SMTP_PASSWORD`), `SMTP_FROM` (or `EMAIL_FROM`, `MAIL_FROM`). An app that sends through a provider's API key (for example `ZEPTOMAIL_TOKEN`) keeps its own key; mail settings change nothing for it.
 
 ## Declare its variables
 

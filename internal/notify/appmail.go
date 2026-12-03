@@ -40,8 +40,22 @@ const (
 var (
 	laravelNames = []string{"MAIL_MAILER", "MAIL_HOST", "MAIL_PORT", "MAIL_USERNAME", "MAIL_PASSWORD", "MAIL_ENCRYPTION",
 		"MAIL_SCHEME", "MAIL_FROM_ADDRESS", "MAIL_FROM_NAME"}
-	nodeNames = []string{"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM"}
+	// SMTP_PASSWORD is the name many Node apps read for the password (#716).
+	nodeNames = []string{"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_PASSWORD", "SMTP_FROM"}
+	// senderNames are other names apps read for the sender, filled with
+	// SMTP_FROM's value (#716). Only a sender, not a login: an app that sets
+	// one itself keeps its own, and the rest is still filled.
+	senderNames = []string{"EMAIL_FROM", "MAIL_FROM"}
 )
+
+// SenderNames are the sender names filled beside a framework's own, when it
+// is not Laravel's (which reads MAIL_FROM_ADDRESS).
+func SenderNames(framework string) []string {
+	if framework == FrameworkLaravel {
+		return nil
+	}
+	return slices.Clone(senderNames)
+}
 
 // MailNames are the variables filled for a framework: Laravel's, Node's, or
 // both when it is not known (WordPress reads neither without a plugin).
@@ -173,10 +187,13 @@ func mailVariables(l AppsLogin, framework, appName string) map[string]variables.
 		"SMTP_PORT":         {Value: port},
 		"SMTP_USER":         {Value: l.Username},
 		"SMTP_PASS":         {Value: l.Password, Secret: true},
+		"SMTP_PASSWORD":     {Value: l.Password, Secret: true},
 		"SMTP_FROM":         {Value: l.From},
+		"EMAIL_FROM":        {Value: l.From},
+		"MAIL_FROM":         {Value: l.From},
 	}
 	out := map[string]variables.Automatic{}
-	for _, n := range MailNames(framework) {
+	for _, n := range append(MailNames(framework), SenderNames(framework)...) {
 		out[n] = all[n]
 	}
 	return out

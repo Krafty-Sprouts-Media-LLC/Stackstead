@@ -33,13 +33,13 @@ Both passwords are stored sealed and never shown again.
 - The app's switch says, for example, "ZeptoMail, from noreply@example.com. Takes effect at its next deploy."
 - After the deploy the app has its mail settings filled in, with the password as a secret:
   - Laravel: `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_SCHEME`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`.
-  - Node: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`.
+  - Node: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, and the names many Node apps read instead: `SMTP_PASSWORD` (the password again), `EMAIL_FROM` and `MAIL_FROM` (the sender again).
   - Anything else: both sets.
   - WordPress sends through them only with an SMTP plugin, such as WP Mail SMTP.
 
 ### An app that sets its own mail settings
 
-If a part, or its environment, sets **any** of those names itself, Stackstead fills **none** of them, not even the password beside your own server. The switch says "Telema sets its own mail settings; the workspace's are not used."
+If a part, or its environment, sets **any** of those names itself, Stackstead fills **none** of them, not even the password beside your own server. `EMAIL_FROM` and `MAIL_FROM` are the exception: they only name the sender, so an app that sets one keeps its own and the rest is still filled. The switch says "Telema sets its own mail settings; the workspace's are not used."
 
 The app's **Stackstead way** page (the card on its Overview) offers the workspace's mail to a part that has its own mail server. **Use the workspace's mail** removes only those variables at its next deploy and turns the switch on. **Keep** records it as an exception and the offer goes away. A part that sends through a provider's API key (such as `ZEPTOMAIL_TOKEN`) is not offered it.
 
