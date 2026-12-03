@@ -352,7 +352,8 @@ func withComposeVars(env []envLine, parts []Part) []envLine {
 	typedDefaults := map[string][][2]string{}
 	unreadable := map[string]string{}
 	for _, x := range parts {
-		if x.Planned == nil || x.Kind == KindLeftOut || x.Kind == KindDatabase {
+		// A profiled part's variables are offered, for when it is kept.
+		if x.Planned == nil || x.madeAs() == KindLeftOut || x.madeAs() == KindDatabase {
 			continue
 		}
 		names := append([]string{}, x.Planned.Settings.RequiredVars...)
@@ -575,11 +576,17 @@ var requiredMessage = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*):?\?([^}]*
 // group is asked for after all (#1189).
 func markRequired(vars []Var, parts []Part) {
 	req, reason := map[string]bool{}, map[string]string{}
+	// A profiled part's required names are required once it is kept (#1278).
+	reqFor := map[string][]string{}
 	for _, x := range parts {
-		if x.Planned == nil || x.Kind == KindLeftOut || x.Kind == KindDatabase {
+		if x.Planned == nil || x.madeAs() == KindLeftOut || x.madeAs() == KindDatabase {
 			continue
 		}
 		for _, n := range x.Planned.Settings.RequiredVars {
+			if x.KeepAs != "" {
+				reqFor[n] = append(reqFor[n], x.Name)
+				continue
+			}
 			req[n] = true
 		}
 		for _, v := range x.Planned.Vars {
@@ -591,6 +598,15 @@ func markRequired(vars []Var, parts []Part) {
 		}
 	}
 	for i := range vars {
+		if !req[vars[i].Name] && len(reqFor[vars[i].Name]) > 0 {
+			if vars[i].State == VarEmpty {
+				vars[i].State, vars[i].Note, vars[i].emptyUnlessKept = VarNeed, "", true
+			}
+			if vars[i].State == VarNeed {
+				vars[i].RequiredFor, vars[i].Reason = reqFor[vars[i].Name], reason[vars[i].Name]
+			}
+			continue
+		}
 		if !req[vars[i].Name] {
 			continue
 		}
@@ -815,8 +831,12 @@ func localSigns(file []byte) []string {
 		def := svcs[n]
 		image, _ := def["image"].(string)
 		if dbImages.MatchString(image) {
-			if port := publishedPort(def["ports"]); port != "" {
-				seen = append(seen, "`"+n+"` publishes port "+port)
+			if port, ok := publishedPort(def["ports"]); ok {
+				if port == "" {
+					seen = append(seen, "`"+n+"` publishes a port")
+				} else {
+					seen = append(seen, "`"+n+"` publishes port "+port)
+				}
 			}
 		}
 		if testImages.MatchString(image) {
@@ -837,8 +857,9 @@ func localSigns(file []byte) []string {
 	return seen
 }
 
-// publishedPort is the first port a service publishes on the host, or "".
-func publishedPort(v any) string {
+// publishedPort is the first port a service publishes on the host; "" with
+// true when an entry names no port of its own (long syntax with no target).
+func publishedPort(v any) (string, bool) {
 	list, _ := v.([]any)
 	for _, x := range list {
 		// Every entry of ports publishes, on a port of its own or any
@@ -846,17 +867,17 @@ func publishedPort(v any) string {
 		switch p := x.(type) {
 		case string:
 			parts := strings.Split(p, ":")
-			return strings.Split(parts[len(parts)-1], "/")[0]
+			return strings.Split(parts[len(parts)-1], "/")[0], true
 		case int:
-			return strconv.Itoa(p)
+			return strconv.Itoa(p), true
 		case map[string]any:
-			if t, ok := p["target"]; ok {
-				return fmt.Sprint(t)
+			if t, ok := p["target"]; ok && t != nil {
+				return fmt.Sprint(t), true
 			}
-			return "it"
+			return "", true
 		}
 	}
-	return ""
+	return "", false
 }
 
 // sourceMount is a bind mount of the repository over the app's folder, as

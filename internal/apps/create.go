@@ -89,6 +89,13 @@ func apply(p *Proposal, edits []Part) error {
 			continue
 		}
 		switch {
+		case x.Kind == KindLeftOut && x.KeepAs != "" && e.Kind != KindLeftOut:
+			// A service only in a profile, kept: made as it was read, a
+			// database too, unless the person asks for a plain part (#1278).
+			x.Kind, x.What = x.KeepAs, x.KeepWhat
+			if x.Kind == KindDatabase && e.Kind == KindImage && x.Planned != nil {
+				x.Kind, x.Image, x.Tag = KindImage, x.Planned.Image, x.Planned.Tag
+			}
 		case x.Kind == KindLeftOut && e.Kind != KindLeftOut && x.Planned != nil && x.Planned.Build != nil:
 			// A proxy built from the repository, kept: built again.
 			x.Kind, x.Dockerfile, x.Context = KindBuild, x.Planned.Build.Dockerfile, x.Planned.Build.Context
@@ -219,12 +226,26 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	release := releaseToSave(p, in.ReleaseStep)
 	leftOut := map[string]bool{}
 	for _, x := range p.Parts {
-		if x.Kind == KindLeftOut {
+		// A service only in a profile is no exception when kept (#1278).
+		if x.Kind == KindLeftOut && x.KeepAs == "" {
 			leftOut[x.Name] = true
 		}
 	}
 	if err := apply(&p, in.Parts); err != nil {
 		return actions.Result{}, err
+	}
+	// A kept part in a profile needs what it names kept too (#1278).
+	for _, x := range p.Parts {
+		if x.KeepAs == "" || x.Kind == KindLeftOut {
+			continue
+		}
+		for _, n := range x.Needs {
+			for _, y := range p.Parts {
+				if y.Name == n && y.Kind == KindLeftOut && y.KeepAs != "" {
+					return actions.Result{}, actions.Invalid(x.Name + " needs " + n + ", which is only in a profile too. Keep " + n + " as well.")
+				}
+			}
+		}
 	}
 	// The release step the person accepted; a service left out for it is
 	// made after all when that step is not saved (#1195), whatever the page
@@ -239,6 +260,19 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	}
 	for i, v := range p.Vars {
 		if v.State != VarNeed || strings.TrimSpace(in.Values[v.Name]) != "" {
+			continue
+		}
+		// Required by a profiled part that is kept (#1278); with none kept,
+		// a value left empty stays empty.
+		for _, n := range v.RequiredFor {
+			for _, x := range p.Parts {
+				if x.Name == n && x.Kind != KindLeftOut {
+					v.Required = true
+				}
+			}
+		}
+		if v.emptyUnlessKept && !v.Required {
+			p.Vars[i].State = VarEmpty
 			continue
 		}
 		// Left empty on purpose (#810): made like Stackstead's own "left empty".

@@ -52,9 +52,10 @@ func TestLocalDevelopmentFileIsSaidPlainly(t *testing.T) {
 			t.Fatalf("warnings = %q, want %q named", p.Warnings, seen)
 		}
 	}
-	// docker compose up does not start the test database.
+	// docker compose up does not start the test database: it is offered
+	// left out, to keep on the page (#1278).
 	for _, x := range p.Parts {
-		if x.Name == "db-test" {
+		if x.Name == "db-test" && x.Kind != KindLeftOut {
 			t.Fatalf("db-test proposed as a part: %+v", x)
 		}
 	}

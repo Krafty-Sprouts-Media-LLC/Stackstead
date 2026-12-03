@@ -66,6 +66,11 @@ type PlannedService struct {
 	Build *PlannedBuild `json:"build,omitempty"`
 	// Group is the deploy group the service deploys with (x-stackstead).
 	Group string `json:"group,omitempty"`
+	// Profiles are set on a service only in profiles that are not started
+	// (Options.KeepProfiled): `docker compose up` does not start it.
+	Profiles []string `json:"profiles,omitempty"`
+	// Needs are the services a profiled one needs to run, kept with it.
+	Needs []string `json:"needs,omitempty"`
 }
 
 // PlannedBuild is how a service is built from its repository: paths inside it.
@@ -116,6 +121,12 @@ type Options struct {
 	// StripDokploy removes Dokploy's own network (dokploy-network) and its
 	// proxy labels (traefik.*) before planning.
 	StripDokploy bool
+	// Profiles are the profiles started, as COMPOSE_PROFILES says ("*"
+	// starts every one); a service only in another profile is left out.
+	Profiles []string
+	// KeepProfiled plans a service only in a profile that is not started
+	// as well, with its Profiles set, so it can be chosen (Add an app).
+	KeepProfiled bool
 }
 
 func (p *ImportPlan) note(level, format string, args ...any) {
@@ -316,29 +327,85 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 	// only in a profile (tests, tools) is left out, and said (#1270). One
 	// that a started service depends on is kept, so the file still works.
 	active := map[string]bool{}
+	// What a service needs: depends_on, links and network_mode or
+	// volumes_from a service (#1278).
+	needsOf := func(n string) []string {
+		sc := proj.Services[n]
+		needs := make([]string, 0, len(sc.DependsOn)+len(sc.Links)+2)
+		for dep := range sc.DependsOn {
+			needs = append(needs, dep)
+		}
+		for _, l := range sc.Links {
+			dep, _, _ := strings.Cut(l, ":")
+			needs = append(needs, dep)
+		}
+		if dep, ok := strings.CutPrefix(sc.NetworkMode, "service:"); ok {
+			needs = append(needs, dep)
+		}
+		for _, v := range sc.VolumesFrom {
+			if !strings.HasPrefix(v, "container:") {
+				dep, _, _ := strings.Cut(strings.TrimPrefix(v, "service:"), ":")
+				needs = append(needs, dep)
+			}
+		}
+		out := needs[:0]
+		for _, dep := range needs {
+			if _, ok := proj.Services[dep]; ok && !slices.Contains(out, dep) {
+				out = append(out, dep)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
 	var activate func(n string)
 	activate = func(n string) {
 		if active[n] {
 			return
 		}
 		active[n] = true
-		for dep := range proj.Services[n].DependsOn {
-			if _, ok := proj.Services[dep]; ok {
-				activate(dep)
-			}
+		for _, dep := range needsOf(n) {
+			activate(dep)
 		}
 	}
+	started := func(prs []string) bool {
+		if len(prs) == 0 {
+			return true
+		}
+		for _, pr := range prs {
+			if slices.Contains(opt.Profiles, pr) || slices.Contains(opt.Profiles, "*") {
+				return true
+			}
+		}
+		return false
+	}
 	for _, n := range names {
-		if len(proj.Services[n].Profiles) == 0 {
+		if started(proj.Services[n].Profiles) {
 			activate(n)
 		}
 	}
 	var profiled []string
+	// What the plan says of a profiled service holds only if it is kept
+	// (#1278): its lines are said so once its turn is over.
+	ifKept, from := "", 0
+	sayIfKept := func() {
+		if ifKept == "" {
+			return
+		}
+		for i := from; i < len(p.Report); i++ {
+			p.Report[i].Text = "If " + ifKept + " is kept: " + p.Report[i].Text
+		}
+		ifKept = ""
+	}
 	for _, n := range names {
+		sayIfKept()
 		sc := proj.Services[n]
-		if !active[n] {
-			profiled = append(profiled, n+" ("+strings.Join(sc.Profiles, ", ")+")")
+		said := n + " (" + strings.Join(sc.Profiles, ", ") + ")"
+		if !active[n] && !opt.KeepProfiled {
+			profiled = append(profiled, said)
 			continue
+		}
+		if !active[n] {
+			ifKept, from = n, len(p.Report)
 		}
 		var build *PlannedBuild
 		if opt.FromRepo && sc.Build != nil {
@@ -359,18 +426,32 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 			p.note(Unsupported, "%s: has no image.", n)
 			continue
 		}
+		if build != nil && sc.Build.Target != "" {
+			p.note(Warn, "%s: builds the %s stage of its Dockerfile; Stackstead builds the last stage, so check it is the one you want.", n, sc.Build.Target)
+		}
 		ps, db := planService(&p, dir, files, n, sc, binds, typedVars[n])
 		if build != nil {
 			ps.Image, ps.Tag, ps.Build, db = "", "", build, nil
+		}
+		if !active[n] {
+			// Offered left out, to keep: what it needs is named, and what
+			// the plan says of it holds only if it is kept (#1278).
+			ps.Profiles, ps.Needs = sc.Profiles, needsOf(n)
+			profiled = append(profiled, said)
 		}
 		if db != nil {
 			p.Databases = append(p.Databases, *db)
 		}
 		p.Services = append(p.Services, ps)
 	}
+	sayIfKept()
 	applyBlocks(&p, file)
 	if len(profiled) > 0 {
-		p.note(Warn, "Left out %s: only in a profile, which `docker compose up` does not start. Add one as its own service if you need it.", strings.Join(profiled, ", "))
+		todo := "Add one as its own service if you need it."
+		if opt.KeepProfiled {
+			todo = "Keep one below to add it."
+		}
+		p.note(Warn, "Left out %s: only in a profile, which `docker compose up` does not start. %s", strings.Join(profiled, ", "), todo)
 	}
 	return p, nil
 }
