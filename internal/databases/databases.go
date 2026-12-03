@@ -328,7 +328,7 @@ func CreateWith(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID uuid.UUID
 	}
 	id := uuid.Must(uuid.NewV7())
 	b, _ := json.Marshal(st)
-	if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'database', $4, $5, $6, $7)`,
+	if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings, protected) values ($1, $2, $3, 'database', $4, $5, $6, $7, true)`,
 		id, wsID, env.ID, name, image, tag, b); err != nil {
 		return uuid.Nil, err
 	}
@@ -433,6 +433,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 	registerUserActions(reg)
 	registerPasswordAction(reg)
 	registerRetryAction(reg)
+	registerProtectAction(reg)
 	registerUpgradeActions(reg)
 	reg.Register(actions.Definition{
 		Name: "database.create", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,

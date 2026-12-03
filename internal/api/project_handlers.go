@@ -66,7 +66,11 @@ func (s *server) runWithPath(w http.ResponseWriter, r *http.Request, name string
 }
 
 func serviceSummary(x services.Service) map[string]any {
-	return map[string]any{"id": x.ID, "name": x.Name, "kind": x.Kind, "status": x.Status, "image": x.Image, "tag": x.Tag, "groupId": x.GroupID}
+	status := x.Status
+	if x.Kind == services.KindDatabase && x.Settings.Paused {
+		status = "stopped" // held stopped on its Settings (#1034)
+	}
+	return map[string]any{"id": x.ID, "name": x.Name, "kind": x.Kind, "status": status, "image": x.Image, "tag": x.Tag, "groupId": x.GroupID}
 }
 
 func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
@@ -125,7 +129,7 @@ func (s *server) getService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := serviceSummary(x)
-	maps.Copy(out, map[string]any{"environmentId": x.EnvironmentID, "projectId": x.ProjectID, "settings": x.Settings, "liveSettings": x.LiveSettings, "createdAt": x.CreatedAt,
+	maps.Copy(out, map[string]any{"environmentId": x.EnvironmentID, "projectId": x.ProjectID, "settings": x.Settings, "liveSettings": x.LiveSettings, "protected": x.Protected, "createdAt": x.CreatedAt,
 		"source": x.Source, "sourceAccessLost": x.SourceAccessLostAt != nil})
 	if x.GroupID != nil {
 		g, err := services.GetGroup(r.Context(), s.Pool, actorFrom(r), workspaceFrom(r), *x.GroupID)

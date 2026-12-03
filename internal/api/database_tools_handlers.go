@@ -31,6 +31,19 @@ func (s *server) mountDatabaseTools(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/databases/{id}/update/dismiss", sess(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "database.update.dismiss", 200, map[string]string{"id": "databaseId"})
 	}))
+	// A database's Memory & CPU, Stop and Start, and Protect from deletion (#1034).
+	h("PUT /api/v1/workspaces/{ws}/databases/{id}/size", sess(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "database.size", 200, map[string]string{"id": "databaseId"})
+	}))
+	h("POST /api/v1/workspaces/{ws}/databases/{id}/stop", sess(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "database.stop", 200, map[string]string{"id": "databaseId"})
+	}))
+	h("POST /api/v1/workspaces/{ws}/databases/{id}/start", sess(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "database.start", 200, map[string]string{"id": "databaseId"})
+	}))
+	h("PUT /api/v1/workspaces/{ws}/databases/{id}/protect", sess(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "database.protect", 200, map[string]string{"id": "databaseId"})
+	}))
 	// A Redis's settings changed after it was made (#116).
 	h("PUT /api/v1/workspaces/{ws}/databases/{id}/redis", sess(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "database.redis.settings", 200, map[string]string{"id": "databaseId"})

@@ -976,3 +976,44 @@ func TestLoweringCountsThePointsItRemoves(t *testing.T) {
 		t.Fatalf("refusal = %v, want %q", err, want)
 	}
 }
+
+// #1034: a database stopped on purpose has no running server to copy: its
+// database part is not queued (its data cannot change while it is stopped),
+// Back up now and a restore into it ask for it to start first, and its
+// coverage says so instead of turning late.
+func TestStoppedDatabaseWaitsForItsStart(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	db := x.database(t, "orders-db")
+	attachDB(t, x.world, db)
+	if _, err := x.pool.Exec(ctx, `update services set settings = settings || '{"paused": true}', live_settings = settings || '{"paused": true}' where id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, x.now.Add(25*time.Hour))
+	var n int
+	if err := x.pool.QueryRow(ctx, `select count(*) from backup_runs where service_id = $1 and part = 'database'`, db).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("database runs queued for a stopped database = %d %v, want 0", n, err)
+	}
+	if _, err := x.exec(t, owner, "backup.run", map[string]any{"serviceId": db}); err == nil || !strings.Contains(err.Error(), "is stopped") {
+		t.Fatalf("Back up now of a stopped database = %v", err)
+	}
+	if _, err := x.exec(t, owner, "backup.restore.replace", map[string]any{"serviceId": db, "confirmName": "orders-db"}); err == nil || !strings.Contains(err.Error(), "is stopped") {
+		t.Fatalf("a restore into a stopped database = %v", err)
+	}
+	// An app's restore takes its linked databases along: refused too.
+	if _, err := x.pool.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2)`, db, x.app); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.exec(t, owner, "backup.restore.replace", map[string]any{"serviceId": x.app, "confirmName": "Shop"}); err == nil || !strings.Contains(err.Error(), "orders-db is stopped") {
+		t.Fatalf("a restore of an app whose database is stopped = %v", err)
+	}
+	cov, err := backups.Coverage(ctx, x.pool, x.ws, owner, x.now.Add(25*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cov {
+		if c.ServiceID == db && (c.State == backups.StateLate || !strings.Contains(c.Reason, "stopped")) {
+			t.Fatalf("coverage of a stopped database = %s %q", c.State, c.Reason)
+		}
+	}
+}

@@ -232,6 +232,44 @@ func RegisterActions(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			// A part protected from deletion keeps its app (#1034). Its row is
+			// locked, so Protect turned on meanwhile waits for this delete.
+			rows, err := tx.Query(ctx, `select s.name, e.name from services s join environments e on e.id = s.environment_id
+				where e.workspace_id = $1 and e.project_id = $2 and s.restore_of is null and s.protected
+				order by s.name, e.name for update of s`, c.WorkspaceID, p.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			type part struct{ name, env string }
+			found, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (part, error) {
+				var x part
+				return x, r.Scan(&x.name, &x.env)
+			})
+			if err != nil {
+				return actions.Result{}, err
+			}
+			// A name in several copies says which copy (staging, pr-12).
+			kept := make([]string, 0, len(found))
+			for _, x := range found {
+				n := 0
+				for _, y := range found {
+					if y.name == x.name {
+						n++
+					}
+				}
+				if n > 1 {
+					kept = append(kept, x.name+" ("+x.env+")")
+				} else {
+					kept = append(kept, x.name)
+				}
+			}
+			if len(kept) > 0 {
+				what, verb := strings.Join(kept, ", "), "is"
+				if len(kept) > 1 {
+					verb = "are"
+				}
+				return actions.Result{}, actions.Invalid(what + " " + verb + " protected from deletion, so " + p.Name + " is kept. An owner turns Protect off in its Settings first.")
+			}
 			return Delete(ctx, tx, reg, c, p, in.WithParts, in.DeleteBackups)
 		},
 	})

@@ -192,7 +192,8 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 	rows, err := q.Query(ctx, `select s.id, s.name, s.kind, coalesce(s.settings->'database'->>'engine', ''), e.project_id, p.name, e.name,
 			coalesce(jsonb_array_length(s.settings->'volumes'), 0), b.parts, bp.id, coalesce(bp.name, ''), coalesce(bp.every, ''), coalesce(bp.hours, 1), coalesce(bp.at, ''),
 			coalesce(bp.at2, ''), coalesce(bp.days, '{}'), coalesce(bp.month_day, 0),
-			coalesce((select array_agg(storage_id order by storage_id) from backup_policy_storages where policy_id = bp.id), '{}')
+			coalesce((select array_agg(storage_id order by storage_id) from backup_policy_storages where policy_id = bp.id), '{}'),
+			(s.kind = 'database' and coalesce((s.settings->>'paused')::boolean, false))
 		from services s join environments e on e.id = s.environment_id join projects p on p.id = e.project_id
 		left join service_backup b on b.service_id = s.id left join backup_policies bp on bp.id = b.policy_id
 		where s.workspace_id = $1 and s.restore_of is null and ($2::uuid is null or s.id = $2)
@@ -207,12 +208,13 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 		parts    []string
 		policy   Policy // its schedule only
 		storages []uuid.UUID
+		stopped  bool
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (svc, error) {
 		var x svc
 		err := r.Scan(&x.c.ServiceID, &x.c.Name, &x.c.Kind, &x.c.Engine, &x.c.ProjectID, &x.c.Project, &x.c.Env, &x.volumes, &x.parts,
 			&x.c.PolicyID, &x.c.Policy, &x.policy.Every, &x.policy.Hours, &x.policy.At,
-			&x.policy.At2, &x.policy.Days, &x.policy.MonthDay, &x.storages)
+			&x.policy.At2, &x.policy.Days, &x.policy.MonthDay, &x.storages, &x.stopped)
 		return x, err
 	})
 	if err != nil {
@@ -359,6 +361,14 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 			}
 		default:
 			c.State, c.Reason = StateFailing, reason
+		}
+		// A database held stopped (#1034) is not copied, and its data cannot
+		// change, so it is not late: it says so instead.
+		if x.stopped {
+			c.State, c.Reason = StateNone, "It is stopped, so nothing is copied until it starts again; its newest copy is from before it stopped."
+			if c.LastOK == nil {
+				c.Reason = "It is stopped and was not backed up before; nothing is copied until it starts again."
+			}
 		}
 		out = append(out, c)
 	}

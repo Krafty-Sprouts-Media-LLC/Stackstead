@@ -560,6 +560,13 @@ func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID,
 		}
 		svcs = append(more, svcs...)
 	}
+	// A database held stopped stays stopped: a deploy would wait for it
+	// to answer (#1034).
+	for _, s := range svcs {
+		if Stopped(s) {
+			return uuid.Nil, req, nil, actions.Invalid(s.Name + " is stopped. Start it again on its Settings first.")
+		}
+	}
 	tag := strings.TrimSpace(req.Tag)
 	if tag == "" && !req.IncludeStaged && req.rollback == nil && req.Trigger != TriggerGit && len(req.images) == 0 && len(req.tags) == 0 {
 		return uuid.Nil, req, nil, actions.Invalid("Give the image tag to deploy, for example v2.3.1.")
@@ -2330,6 +2337,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 	e.registerStatementsAction(reg)
 	e.registerDBUpdateActions(reg)
 	e.registerRedisSettingsAction(reg)
+	e.registerDatabaseControlActions(reg)
 	e.registerArchiveAction(reg)
 	e.reg = reg
 }
