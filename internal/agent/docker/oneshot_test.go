@@ -124,3 +124,34 @@ func TestRunOnceDiskWeightFallsBack(t *testing.T) {
 		t.Fatalf("%d containers left behind", n)
 	}
 }
+
+// closedWriter takes n bytes, then fails, as a pipe whose reader stopped.
+type closedWriter struct{ n int }
+
+func (w *closedWriter) Write(p []byte) (int, error) {
+	if w.n <= 0 {
+		return 0, io.ErrClosedPipe
+	}
+	w.n -= len(p)
+	return len(p), nil
+}
+
+// #1268: when whoever reads the output stops (pg_restore reading only a
+// dump's table of contents), the container is stopped too, instead of
+// hanging on a full output pipe until the job's time runs out.
+func TestRunOnceStoppedReaderStops(t *testing.T) {
+	d, _, run := setup(t)
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_, err := d.RunOnce(ctx, oneShot(run, "sh", "-c", "yes 0123456789abcdef | head -c 200000000; sleep 60"), nil, &closedWriter{n: 1024})
+	if err == nil || !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("err = %v, want the closed pipe", err)
+	}
+	if time.Since(start) > 30*time.Second {
+		t.Fatal("the container was not stopped")
+	}
+	if n := leftOver(t, run); n != 0 {
+		t.Fatalf("%d containers left behind", n)
+	}
+}

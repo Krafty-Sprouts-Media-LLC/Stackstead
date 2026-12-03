@@ -152,6 +152,10 @@ func TestRestore_StopsAppsAndOffersRollback(t *testing.T) {
 		t.Fatalf("without the database's name: %v", err)
 	}
 
+	// What the helper says about the tables' owners goes with it (#1268).
+	h.mu.Lock()
+	h.detail = map[proto.JobKind]string{proto.JobRestore: "Made without a login, as none was found to copy: reporter."}
+	h.mu.Unlock()
 	f.must(t, owner, "database.restore_snapshot", in)
 	eventually(t, "the restore and the rollback", func() bool { return f.svc(t).LiveTag == "v1" })
 	r := h.jobsOf(proto.JobRestore)
@@ -161,7 +165,7 @@ func TestRestore_StopsAppsAndOffersRollback(t *testing.T) {
 	}
 	eventually(t, "Activity to say so", func() bool {
 		var n int
-		_ = f.pool.QueryRow(ctx, `select count(*) from activity where summary like 'Restored orders-db to the snapshot taken%'`).Scan(&n)
+		_ = f.pool.QueryRow(ctx, `select count(*) from activity where summary like 'Restored orders-db to the snapshot taken% Made without a login, as none was found to copy: reporter.'`).Scan(&n)
 		return n == 1
 	})
 

@@ -45,15 +45,20 @@ func (r *Reconciler) dbMove(ctx context.Context, j proto.Job) proto.JobResult {
 	if err != nil {
 		return fail("The new database is not running, so nothing could be restored into it.")
 	}
-	if msg := r.move(ctx, ex, from, into, m); msg != "" {
+	var owners ownersNote
+	if msg := r.move(ctx, ex, from, into, m, &owners); msg != "" {
 		return fail("%s", msg)
 	}
+	res.Backup = &proto.BackupResult{}
+	owners.result(res.Backup)
+	res.Detail = owners.words()
 	return res
 }
 
 // move dumps the container from's database into into's; it is why it did
 // not, or "".
-func (r *Reconciler) move(ctx context.Context, ex ContainerExec, from, into string, m *proto.DBMoveJob) string {
+// note says how the tables' owners came over (#1268).
+func (r *Reconciler) move(ctx context.Context, ex ContainerExec, from, into string, m *proto.DBMoveJob, note *ownersNote) string {
 	if msg := r.moveRoom(ctx, ex, from, m.From); msg != "" {
 		return msg
 	}
@@ -65,7 +70,7 @@ func (r *Reconciler) move(ctx context.Context, ex ContainerExec, from, into stri
 	if se, err := ex.ExecIn(ctx, from, []string{"pg_dump", "-U", m.From.PGUser(), "-d", m.From.PGName(), "--schema-only"}, nil, &schema); err != nil {
 		schemaErr = errors.New(strings.TrimSpace(lastLines(se, 3) + " " + err.Error()))
 	}
-	flags := pgKeepOwners(ctx, execIn(ex, into), m.Into.PGUser(), m.Into.PGName(), schema.Bytes(), schemaErr, execIn(ex, from), m.From.PGUser(), nil)
+	flags, owners := pgKeepOwners(ctx, execIn(ex, into), m.Into.PGUser(), m.Into.PGName(), schema.Bytes(), schemaErr, execIn(ex, from), m.From.PGUser())
 	load := func(flags []string) (se, dumpErr string, err error) {
 		pr, pw := io.Pipe()
 		dumped := make(chan string, 1)
@@ -88,8 +93,10 @@ func (r *Reconciler) move(ctx context.Context, ex ContainerExec, from, into stri
 	if flags == nil && ownersError(se, err) {
 		// A role the schema names that was missed: the failed try changed
 		// nothing, so the move runs as before #808, without owners.
+		owners = ownersNote{none: ownersFailed(se, err)}
 		se, dumpErr, err = load(noOwnerFlags)
 	}
+	*note = owners
 	// A load that fails stops reading the dump, whose stream then breaks:
 	// that is not the cause. Any other dump error is.
 	if dumpErr != "" && (err == nil || !pipeClosed(dumpErr)) {

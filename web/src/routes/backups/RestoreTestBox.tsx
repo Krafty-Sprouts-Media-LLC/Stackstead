@@ -53,7 +53,7 @@ export function restoreTestCopy(last: RestoreTestLast, next: string | null, now 
 	if (last.state === 'passed') {
 		return {
 			title: `Restore test passed, ${when}`,
-			body: `${last.app}'s ${last.label} was restored into a throwaway copy, opened, and ${counted(last)}.${nextLine ? ` ${nextLine}` : ''}`,
+			body: `${last.app}'s ${last.label} was restored into a throwaway copy, opened, and ${counted(last)}.${last.reason ? ` ${last.reason}` : ''}${nextLine ? ` ${nextLine}` : ''}`,
 		}
 	}
 	if (last.state === 'failed') {

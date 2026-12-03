@@ -52,8 +52,10 @@ type upWorld struct {
 	users  *fakeUsers
 	fail   map[string]string // a job kind (or "check-new") that fails, with its message
 	differ bool
-	oldVol string
-	done   []int // the steps reported done
+	// noOwners has the move bring the tables over without their owners (#1268).
+	noOwners bool
+	oldVol   string
+	done     []int // the steps reported done
 }
 
 func newUpWorld(t *testing.T) *upWorld {
@@ -110,6 +112,8 @@ func newUpWorld(t *testing.T) *upWorld {
 				step = "room"
 			} else if j.DBMove.From.ServiceID != r.db.String() || j.DBMove.Into.ServiceID == r.db.String() {
 				t.Errorf("move %+v", j.DBMove)
+			} else if u.noOwners {
+				ok.Backup = &proto.BackupResult{Owners: proto.OwnersNone, OwnersWhy: "the app's own roles could not be made (permission denied to create role)"}
 			}
 		case proto.JobSnapshot:
 			ok.Snapshot = &proto.Snapshot{Path: "/var/lib/stackstead/snapshots/x.dump", Size: 10, SHA256: "ab", PGVersion: "17"}
@@ -215,6 +219,9 @@ func TestUpgradeFailureGoesBack(t *testing.T) {
 		{"the move", func(u *upWorld) {
 			u.fail["dbMove"] = "The new version did not take the dump, so nothing was restored: ERROR: x."
 		}, 3, "did not take the dump"},
+		// #1268: an upgrade that would leave the app's tables without their
+		// own owners stops before the switch, saying so.
+		{"the owners", func(u *upWorld) { u.noOwners = true }, 3, "the tables would lose their own owners (the app's own roles could not be made"},
 		{"the checks", func(u *upWorld) { u.differ = true }, 4, ""},
 		{"the new check", func(u *upWorld) { u.fail["check-new"] = "the server is busy" }, 4, "could not check it on PostgreSQL 18"},
 		{"the users", func(u *upWorld) { u.users.remakeErr = errors.New("notes_web could not be made again: refused") }, 5, "notes_web could not be made again"},

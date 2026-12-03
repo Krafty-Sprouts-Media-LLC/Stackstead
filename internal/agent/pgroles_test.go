@@ -91,11 +91,12 @@ func TestPGIdent(t *testing.T) {
 // left out: the script runs as the database's main user (#808 review).
 func TestPGRolesScriptKeepsOnlyWhatPGDumpallWrites(t *testing.T) {
 	// A name with a line break could put a whole line of its own choosing
-	// in: then nothing is copied (the roles are made without a login).
+	// in: that statement is left out, line by line inside it (#1268), and
+	// the rest is kept.
 	evil := "CREATE ROLE \"z\nALTER ROLE helper WITH SUPERUSER LOGIN PASSWORD 'x';\n--\";\n" +
 		"ALTER ROLE helper WITH LOGIN PASSWORD 'SCRAM-SHA-256$4096:a+b/c=$d:e';\n"
-	if got := PGRolesScript(evil, []string{"helper"}, []string{"app"}); got != "" {
-		t.Fatalf("script with a line break inside a name =\n%s\nwant none", got)
+	if got := PGRolesScript(evil, []string{"helper", "z"}, []string{"app"}); got != "ALTER ROLE helper WITH LOGIN PASSWORD 'SCRAM-SHA-256$4096:a+b/c=$d:e';\n" {
+		t.Fatalf("script with a line break inside a name =\n%s\nwant only the line after it", got)
 	}
 	all := "ALTER ROLE helper WITH SUPERUSER LOGIN PASSWORD 'x'; ALTER ROLE app PASSWORD 'y';\n" +
 		"ALTER ROLE helper WITH LOGIN PASSWORD 'SCRAM-SHA-256$4096:a+b/c=$d:e';\n" +
@@ -145,5 +146,29 @@ func TestPGRoleNamesReadsPolicies(t *testing.T) {
 	got := PGRoleNames(strings.NewReader("CREATE POLICY own_rows ON public.items FOR SELECT TO reader, \"Mixed Case\" USING ((owner = CURRENT_USER));\n"))
 	if strings.Join(got, ",") != "Mixed Case,reader" {
 		t.Fatalf("names = %q", got)
+	}
+}
+
+// A role comment with a line break (#1268) leaves the other roles' lines as
+// they are; nothing inside a value spanning lines is ever read as a line of
+// its own, in a plain or an E” string.
+func TestPGRolesScriptKeepsRolesBesideMultiLineValues(t *testing.T) {
+	all := "CREATE ROLE helper;\n" +
+		"ALTER ROLE helper WITH NOSUPERUSER INHERIT LOGIN PASSWORD 'SCRAM-SHA-256$4096:a+b/c=$d:e';\n" +
+		"COMMENT ON ROLE helper IS 'line one\nALTER ROLE helper WITH SUPERUSER;\nline two';\n" +
+		"COMMENT ON ROLE helper IS E'it\\'s\nALTER ROLE helper WITH SUPERUSER;\n';\n" +
+		"CREATE ROLE reader;\n" +
+		"GRANT reader TO helper;\n"
+	got := PGRolesScript(all, []string{"helper", "reader"}, []string{"app"})
+	want := "CREATE ROLE helper;\n" +
+		"ALTER ROLE helper WITH NOSUPERUSER INHERIT LOGIN PASSWORD 'SCRAM-SHA-256$4096:a+b/c=$d:e';\n" +
+		"CREATE ROLE reader;\n" +
+		"GRANT \"reader\" TO \"helper\";\n"
+	if got != want {
+		t.Fatalf("script =\n%s\nwant\n%s", got, want)
+	}
+	// A quote never closed: nothing is copied.
+	if got := PGRolesScript("CREATE ROLE helper;\nCOMMENT ON ROLE helper IS 'open\n", []string{"helper"}, nil); got != "" {
+		t.Fatalf("script with an open quote = %q, want none", got)
 	}
 }

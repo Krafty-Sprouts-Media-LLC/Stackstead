@@ -179,3 +179,24 @@ func TestTryLeftoverCopiesRemoved(t *testing.T) {
 		t.Fatalf("%d copies left", n)
 	}
 }
+
+// #1268: a try whose copy came back without the app's own owners passes on
+// its counts, and says so.
+func TestTrySaysWhenTheOwnersWereNotKept(t *testing.T) {
+	tw := newTryWorld(t)
+	restore := tw.f.answer
+	tw.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		res, ok := restore(s, j)
+		if j.Kind == proto.JobBackupRestore && res.Backup != nil {
+			res.Backup.Owners, res.Backup.OwnersWhy = proto.OwnersNone, "the dump's table owners could not be read (it was empty)"
+		}
+		return res, ok
+	}
+	res := tw.try()
+	if res.State != databases.RunPassed || !strings.Contains(res.Reason, "Restored without the app's own owners: the dump's table owners could not be read") {
+		t.Fatalf("result = %+v", res)
+	}
+	if s := databases.RehearsalSummary("notes-db", "18", res); !strings.Contains(s, "Restored without the app's own owners") {
+		t.Fatalf("summary = %s", s)
+	}
+}

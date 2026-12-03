@@ -306,8 +306,12 @@ func (u *Upgrades) RunRehearsal(ctx context.Context, st RehearsalStart) {
 func RehearsalSummary(name, version string, r Rehearsal) string {
 	switch r.State {
 	case RunPassed:
-		return fmt.Sprintf("PostgreSQL %s tried on a copy of %s: the same rows in all %d tables and the same answers. The move took %s. Nothing live changed.",
+		s := fmt.Sprintf("PostgreSQL %s tried on a copy of %s: the same rows in all %d tables and the same answers. The move took %s. Nothing live changed.",
 			version, name, r.Tables, tookWords(r.TookMs))
+		if r.Reason != "" { // the copy lost its tables' owners (#1268)
+			s += " " + r.Reason
+		}
+		return s
 	case RunFailed:
 		if len(r.Differences) == 0 {
 			return fmt.Sprintf("Trying PostgreSQL %s on a copy of %s failed: %s. Nothing live changed.", version, name, strings.TrimSuffix(r.Reason, "."))

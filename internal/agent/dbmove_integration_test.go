@@ -31,7 +31,7 @@ func TestMoveToANewVersion(t *testing.T) {
 	m := &proto.DBMoveJob{From: ref, Into: ref}
 
 	small := &Reconciler{DiskFree: func() (int64, error) { return 1000, nil }}
-	if msg := small.move(ctx, d, old, fresh, m); !strings.Contains(msg, "Not enough room") {
+	if msg := small.move(ctx, d, old, fresh, m, new(ownersNote)); !strings.Contains(msg, "Not enough room") {
 		t.Fatalf("no room = %q", msg)
 	}
 	// A move that fails part way: the new database already has a table by
@@ -40,7 +40,7 @@ func TestMoveToANewVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &Reconciler{DiskFree: func() (int64, error) { return 1 << 40, nil }}
-	if msg := r.move(ctx, d, old, fresh, m); !strings.Contains(msg, "did not take the dump") {
+	if msg := r.move(ctx, d, old, fresh, m, new(ownersNote)); !strings.Contains(msg, "did not take the dump") {
 		t.Fatalf("failed move = %q", msg)
 	}
 	if n := count(t, d, fresh, "true"); n != "0" {
@@ -52,7 +52,7 @@ func TestMoveToANewVersion(t *testing.T) {
 	if _, err := d.ExecIn(ctx, fresh, []string{"psql", "-U", "shop", "-d", "orders", "-c", "drop table tasks"}, nil, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
-	if msg := r.move(ctx, d, old, fresh, m); msg != "" {
+	if msg := r.move(ctx, d, old, fresh, m, new(ownersNote)); msg != "" {
 		t.Fatal(msg)
 	}
 	if a, b := checkOf(t, d, old), checkOf(t, d, fresh); !reflect.DeepEqual(a, b) || a.Tables[0].Rows != 500 {
@@ -74,7 +74,7 @@ func TestMoveKeepsTheAppsOwnRoles(t *testing.T) {
 	}
 	ref := proto.DBRef{Engine: "postgres", User: "shop", Name: "orders"}
 	r := &Reconciler{DiskFree: func() (int64, error) { return 1 << 40, nil }}
-	if msg := r.move(ctx, d, old, fresh, &proto.DBMoveJob{From: ref, Into: ref}); msg != "" {
+	if msg := r.move(ctx, d, old, fresh, &proto.DBMoveJob{From: ref, Into: ref}, new(ownersNote)); msg != "" {
 		t.Fatal(msg)
 	}
 	var out bytes.Buffer
