@@ -481,9 +481,10 @@ rehearse() {
 	[ ! -e "$DATA_DIR" ] || fail "$DATA_DIR already exists. If a rehearsal was stopped part way, remove it first with --remove-rehearsal."
 	# A stackstead database left by an earlier install is never the
 	# rehearsal's to change or drop.
-	if command -v psql >/dev/null 2>&1 && id postgres >/dev/null 2>&1 &&
-		[ -n "$(runuser -u postgres -- psql -tA -c "select 1 from pg_database where datname = 'stackstead'" 2>/dev/null)" ]; then
-		fail "A stackstead database is already on this server, left by an earlier install. Rehearse on a spare machine without one."
+	if command -v psql >/dev/null 2>&1 && id postgres >/dev/null 2>&1; then
+		FOUND=$(runuser -u postgres -- psql -tA -c "select 1 from pg_database where datname = 'stackstead'" 2>/dev/null) ||
+			fail "PostgreSQL is installed here but does not answer, so it can't be checked for an earlier install's database. Start it, or rehearse on a spare machine without it."
+		[ -z "$FOUND" ] || fail "A stackstead database is already on this server, left by an earlier install. Rehearse on a spare machine without one."
 	fi
 	# The marker first, so --remove-rehearsal can clean up whatever happens next.
 	install -d -m 0750 "$DATA_DIR"
