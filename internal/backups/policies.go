@@ -193,11 +193,11 @@ func registerPolicyActions(reg *actions.Registry) {
 				// Fewer points kept means points removed at the next backup:
 				// never without the person's yes, which says how many (#1271).
 				from, to := keepsOf(old), Keeps{in.KeepHourly, in.KeepDaily, in.KeepWeekly, in.KeepMonthly}
-				if from.Lowers(to) {
-					n, err := PointsLost(ctx, tx, c.WorkspaceID, old.ID, nil, in.StorageIDs, from, to)
-					if err != nil {
-						return actions.Result{}, err
-					}
+				n, _, err := PointsLost(ctx, tx, c.WorkspaceID, old.ID, nil, RegimeOf(old), &Regime{Keeps: to, Storages: in.StorageIDs})
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if from.Lowers(to) || n > 0 {
 					if !in.ConfirmLower {
 						return actions.Result{}, actions.Invalid(LoweringWords(n) + " Confirm to save.")
 					}
@@ -243,14 +243,14 @@ func registerPolicyActions(reg *actions.Registry) {
 			if def != nil {
 				// Its services follow the default policy now: when that keeps
 				// fewer points, never without the person's yes (#1271).
-				if keepsOf(p).Lowers(keepsOf(*def)) {
-					n, err := PointsLost(ctx, tx, c.WorkspaceID, p.ID, nil, def.StorageIDs, keepsOf(p), keepsOf(*def))
-					if err != nil {
-						return actions.Result{}, err
-					}
-					if n > 0 && !in.ConfirmLower {
-						return actions.Result{}, actions.Invalid(movingWords(def.Name, n) + " Confirm to remove the policy.")
-					}
+				// The count is close, not exact: fewer kept of any kind asks
+				// too, while there are points.
+				n, total, err := PointsLost(ctx, tx, c.WorkspaceID, p.ID, nil, RegimeOf(p), RegimeOf(*def))
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if (n > 0 || total > 0 && keepsOf(p).Lowers(keepsOf(*def))) && !in.ConfirmLower {
+					return actions.Result{}, actions.Invalid(movingWords(def.Name, n) + " Confirm to remove the policy.")
 				}
 				tag, err := tx.Exec(ctx, `update service_backup set policy_id = $2 where policy_id = $1`, p.ID, def.ID)
 				if err != nil {
@@ -299,9 +299,9 @@ func registerPolicyActions(reg *actions.Registry) {
 			}
 			// A policy that keeps fewer points removes the service's points at
 			// its next backup: never without the person's yes (#1271).
-			if n, err := AttachLost(ctx, tx, c.WorkspaceID, in.ServiceID, p); err != nil {
+			if n, ask, err := AttachLost(ctx, tx, c.WorkspaceID, in.ServiceID, p); err != nil {
 				return actions.Result{}, err
-			} else if n > 0 && !in.ConfirmLower {
+			} else if ask && !in.ConfirmLower {
 				return actions.Result{}, actions.Invalid(movingWords(p.Name, n) + " Confirm to change the policy.")
 			}
 			can := partsOfKind(kind)
@@ -382,19 +382,27 @@ func movingWords(name string, n int) string {
 }
 
 // AttachLost is about how many of the service's existing restore points
-// the next backup would remove if it followed to instead of its policy now
-// (0 when it follows none, or to keeps no fewer of any kind).
-func AttachLost(ctx context.Context, q db.Querier, ws, service uuid.UUID, to Policy) (int, error) {
+// the next backup would remove if it followed to instead of what it follows
+// now (no policy keeps them all). ask is whether to ask first: points would
+// go, or to keeps fewer of any kind than its policy now while it has points
+// (the count is close, not exact).
+func AttachLost(ctx context.Context, q db.Querier, ws, service uuid.UUID, to Policy) (n int, ask bool, err error) {
 	at, err := AttachmentOf(ctx, q, service)
-	if err != nil || at == nil || at.PolicyID == to.ID {
-		return 0, err
-	}
-	from, err := GetPolicy(ctx, q, ws, at.PolicyID)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	if !keepsOf(from).Lowers(keepsOf(to)) {
-		return 0, nil
+	var from *Regime
+	lowers := false
+	if at != nil {
+		if at.PolicyID == to.ID {
+			return 0, false, nil
+		}
+		old, err := GetPolicy(ctx, q, ws, at.PolicyID)
+		if err != nil {
+			return 0, false, err
+		}
+		from, lowers = RegimeOf(old), keepsOf(old).Lowers(keepsOf(to))
 	}
-	return PointsLost(ctx, q, ws, from.ID, &service, to.StorageIDs, keepsOf(from), keepsOf(to))
+	n, total, err := PointsLost(ctx, q, ws, uuid.Nil, &service, from, RegimeOf(to))
+	return n, n > 0 || total > 0 && lowers, err
 }

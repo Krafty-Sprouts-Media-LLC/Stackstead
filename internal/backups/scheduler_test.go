@@ -956,7 +956,8 @@ func TestLoweredKeepAppliedOnlyAfterConfirming(t *testing.T) {
 }
 
 // The refusal counts the points a lowering removes, as restic forget would
-// (#1271): three nights kept by "7 daily", one by "1 daily".
+// (#1271): "7 daily" keeps the three nights and, with days to spare, the
+// oldest point too (restic 0.17 and later); "1 daily" keeps one night.
 func TestLoweringCountsThePointsItRemoves(t *testing.T) {
 	x := newSched(t)
 	def, _ := backups.DefaultPolicy(context.Background(), x.pool, x.ws)
@@ -971,7 +972,7 @@ func TestLoweringCountsThePointsItRemoves(t *testing.T) {
 	parts := len(runs) / 4
 	_, err := x.exec(t, admin, "backup.policy.save", map[string]any{"id": def.ID, "name": def.Name, "every": "day", "at": "03:00",
 		"keepDaily": 1, "storageIds": def.StorageIDs})
-	if want := fmt.Sprintf("about %d points", 2*parts); err == nil || !strings.Contains(err.Error(), want) {
+	if want := fmt.Sprintf("about %d points", 3*parts); err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("refusal = %v, want %q", err, want)
 	}
 }

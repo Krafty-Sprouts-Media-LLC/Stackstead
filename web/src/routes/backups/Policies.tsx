@@ -168,7 +168,15 @@ function PolicyDialog({
 			setSeeded(null)
 			onOpenChange(false)
 		},
-		onError: (e) => setError(e.message),
+		onError: (e, confirmLower) => {
+			// The confirm box shows its own failure.
+			if (confirmLower) return
+			// The server found points to remove that this screen did not
+			// (another storage, or keeps changed meanwhile): ask here too.
+			const words = askedToConfirm(e)
+			if (words) setLowering(words)
+			else setError(e.message)
+		},
 	})
 	return (
 		<Dialog

@@ -711,6 +711,29 @@ describe('Backups', () => {
 		expect(saved[0]).toMatchObject({ keepMonthly: 6, confirmLower: true })
 	})
 
+	it('#1271: a save the server finds removes points asks too', async () => {
+		const saved: { confirmLower?: boolean }[] = []
+		const words =
+			'This keeps fewer restore points than before: about 4 points there are now would be removed at the next backup.'
+		api('owner', {
+			[`GET ${W}/backups/policies`]: { body: { policies: [LONG] } },
+			[`PUT ${W}/backups/policies/pol9`]: (b) => {
+				saved.push(b as { confirmLower?: boolean })
+				return (b as { confirmLower?: boolean }).confirmLower
+					? { body: { id: 'pol9' } }
+					: { status: 422, body: { error: { code: 'invalid', message: `${words} Confirm to save.` } } }
+			},
+		})
+		const dialog = await editLong()
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Save policy' }))
+		const ask = await screen.findByRole('alertdialog')
+		expect(ask).toHaveTextContent('about 4 points')
+		expect(within(dialog).queryByText(/Confirm to save/)).not.toBeInTheDocument()
+		await userEvent.click(within(ask).getByRole('button', { name: 'Keep fewer' }))
+		await waitFor(() => expect(saved).toHaveLength(2))
+		expect(saved[1]).toMatchObject({ confirmLower: true })
+	})
+
 	it('#1271: twice a day suggests hourly keeps, or says one point a day is kept', async () => {
 		api('owner', { [`GET ${W}/backups/policies`]: { body: { policies: [LONG] } } })
 		const dialog = await editLong()

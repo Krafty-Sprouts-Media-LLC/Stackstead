@@ -348,6 +348,42 @@ func TestAttachToFewerKeepsNeedsConfirming(t *testing.T) {
 	if _, err := w.exec(t, admin, "backup.attach", map[string]any{"serviceId": w.app, "policyId": long["id"], "parts": []string{"settings"}}); err != nil {
 		t.Fatalf("moving to more keeps = %v", err)
 	}
+	// Stopped, nothing forgets its points; following Short again asks.
+	if _, err := w.exec(t, admin, "backup.attach", map[string]any{"serviceId": w.app, "policyId": nil}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = w.exec(t, admin, "backup.attach", map[string]any{"serviceId": w.app, "policyId": short["id"], "parts": []string{"settings"}})
+	if err == nil || !strings.Contains(err.Error(), "about 7 points") {
+		t.Fatalf("a stopped app following fewer keeps without confirming = %v", err)
+	}
+}
+
+// #1271: a storage newly added to a policy starts forgetting there, so an
+// app's older points in it count, and the save asks first.
+func TestPolicyAddingAStorageCountsItsPoints(t *testing.T) {
+	w := newWorld(t)
+	f := newFleet()
+	f.join(t, w, w.server)
+	w.withBackups(t, f)
+	st := w.readyStorage(t, f)
+	other := w.readyStorage(t, f)
+	out, err := w.exec(t, admin, "backup.policy.save", map[string]any{"name": "Short", "every": "day", "at": "03:00", "keepDaily": 3, "storageIds": []uuid.UUID{st}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.exec(t, admin, "backup.attach", map[string]any{"serviceId": w.app, "policyId": out["id"], "parts": []string{"settings"}}); err != nil {
+		t.Fatal(err)
+	}
+	w.seedDaily(t, other, 10)
+	both := map[string]any{"id": out["id"], "name": "Short", "every": "day", "at": "03:00", "keepDaily": 3, "storageIds": []uuid.UUID{st, other}}
+	_, err = w.exec(t, admin, "backup.policy.save", both)
+	if err == nil || !strings.Contains(err.Error(), "about 7 points") {
+		t.Fatalf("adding a storage with older points without confirming = %v", err)
+	}
+	both["confirmLower"] = true
+	if _, err := w.exec(t, admin, "backup.policy.save", both); err != nil {
+		t.Fatalf("confirmed = %v", err)
+	}
 }
 
 // #1271: removing a policy moves its apps to the default policy; when that

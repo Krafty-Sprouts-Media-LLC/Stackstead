@@ -144,17 +144,17 @@ func (s *server) backupPolicyLowering(w http.ResponseWriter, r *http.Request) {
 	}
 	from := backups.Keeps{Hourly: p.KeepHourly, Daily: p.KeepDaily, Weekly: p.KeepWeekly, Monthly: p.KeepMonthly}
 	to := backups.Keeps{Hourly: in.KeepHourly, Daily: in.KeepDaily, Weekly: in.KeepWeekly, Monthly: in.KeepMonthly}
-	if !from.Lowers(to) {
-		writeJSON(w, 200, map[string]any{"lowers": false, "removes": 0})
-		return
-	}
 	storages := p.StorageIDs
 	if in.StorageIDs != nil {
 		storages = in.StorageIDs
 	}
-	n, err := backups.PointsLost(r.Context(), s.Pool, workspaceFrom(r), id, nil, storages, from, to)
+	n, _, err := backups.PointsLost(r.Context(), s.Pool, workspaceFrom(r), id, nil, backups.RegimeOf(p), &backups.Regime{Keeps: to, Storages: storages})
 	if err != nil {
 		WriteError(w, err, s.Logf)
+		return
+	}
+	if !from.Lowers(to) && n == 0 {
+		writeJSON(w, 200, map[string]any{"lowers": false, "removes": 0})
 		return
 	}
 	writeJSON(w, 200, map[string]any{"lowers": true, "removes": n, "words": backups.LoweringWords(n)})
