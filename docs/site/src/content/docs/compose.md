@@ -67,6 +67,7 @@ If everything maps as it is, the report says *Everything in the file maps to Sta
 - **Named volumes** keep their names. A mounted file you added becomes a variable mounted as a file at the same path.
 - **The first port** becomes the app's port, served at its web address with HTTPS. Further published ports are published on the server.
 - **Health checks** written as `CMD` or `CMD-SHELL` become a command health check.
+- **Services with no profile**, as `docker compose up` starts them, and the services they depend on. A service only in a profile (`profiles: [test]`) is left out, and the report names it.
 
 ## What is refused
 

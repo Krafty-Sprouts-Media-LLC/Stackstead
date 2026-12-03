@@ -301,11 +301,33 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		}
 		p.note(Info, "%s: dropped. Every environment has its own private network, where services reach each other by name.", nw.Name)
 	}
-	profiles := map[string][]string{}
+	// `docker compose up` starts the services with no profile, and those
+	// they depend on; a service only in a profile (tests, tools) is left
+	// out, and said (#1270).
+	active := map[string]bool{}
+	var activate func(n string)
+	activate = func(n string) {
+		if active[n] {
+			return
+		}
+		active[n] = true
+		for dep := range proj.Services[n].DependsOn {
+			if _, ok := proj.Services[dep]; ok {
+				activate(dep)
+			}
+		}
+	}
+	for _, n := range names {
+		if len(proj.Services[n].Profiles) == 0 {
+			activate(n)
+		}
+	}
+	var profiled []string
 	for _, n := range names {
 		sc := proj.Services[n]
-		for _, pr := range sc.Profiles {
-			profiles[pr] = append(profiles[pr], n)
+		if !active[n] {
+			profiled = append(profiled, n+" ("+strings.Join(sc.Profiles, ", ")+")")
+			continue
 		}
 		var build *PlannedBuild
 		if opt.FromRepo && sc.Build != nil {
@@ -336,8 +358,8 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		p.Services = append(p.Services, ps)
 	}
 	applyBlocks(&p, file)
-	for pr, svcs := range profiles {
-		p.note(Info, "Profile %s (%s) was imported too; delete what you do not need.", pr, strings.Join(svcs, ", "))
+	if len(profiled) > 0 {
+		p.note(Info, "Left out %s: only in a profile, which `docker compose up` does not start. Add one as its own service if you need it.", strings.Join(profiled, ", "))
 	}
 	return p, nil
 }

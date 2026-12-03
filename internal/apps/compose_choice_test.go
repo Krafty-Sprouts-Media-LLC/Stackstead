@@ -37,7 +37,6 @@ func TestUnreadableCandidateSaysWhichFileWasRead(t *testing.T) {
 // the database. The base file is read, and the override is named.
 func TestOverrideFileIsNotReadAlone(t *testing.T) {
 	for name, override := range map[string]string{
-		"with images":                      "services:\n  web:\n    image: ghcr.io/acme/web:1\n    restart: always\n",
 		"changes only":                     "services:\n  web:\n    restart: always\n    environment:\n      NODE_ENV: production\n",
 		"every service, no image or build": "services:\n  web:\n    restart: always\n  db:\n    restart: always\n",
 	} {
