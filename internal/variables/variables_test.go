@@ -887,3 +887,14 @@ func TestSet_KeepsALimitUnlessSaid(t *testing.T) {
 		t.Fatalf("after choosing every part web reads DB_URL=%q, want postgres://d", got)
 	}
 }
+
+// A Valkey part's address is REDIS_URL_<NAME>, as a Redis's (#864).
+func TestStacksteadSetsValkeyAddress(t *testing.T) {
+	parts := []variables.Part{{Name: "cache", Database: true, Engine: "valkey"}}
+	if !variables.StacksteadSets("REDIS_URL_CACHE", parts) {
+		t.Fatal("REDIS_URL_CACHE of a Valkey part is not known")
+	}
+	if variables.StacksteadSets("DATABASE_URL_CACHE", parts) {
+		t.Fatal("DATABASE_URL_CACHE of a Valkey part is known")
+	}
+}

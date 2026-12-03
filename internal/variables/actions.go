@@ -595,7 +595,7 @@ func linkBase(engine string) string {
 	switch engine {
 	case "postgres":
 		return "DATABASE_URL"
-	case "redis":
+	case "redis", "valkey": // Valkey speaks Redis's protocol (#864)
 		return "REDIS_URL"
 	}
 	return ""
@@ -685,7 +685,7 @@ var mailNames = map[string]bool{
 type Part struct {
 	Name      string
 	Database  bool
-	Engine    string // a database's: postgres or redis
+	Engine    string // a database's: postgres, redis or valkey
 	Port      int
 	Scheduled bool // a part that runs on a schedule has no address
 }
@@ -706,9 +706,9 @@ func StacksteadSets(name string, parts []Part) bool {
 	if rest, ok := strings.CutPrefix(name, "STACKSTEAD_URL_"); ok {
 		return slices.ContainsFunc(parts, func(p Part) bool { return p.Addressed() && partSuffix(p.Name) == rest })
 	}
-	for _, engine := range []string{"postgres", "redis"} {
-		if rest, ok := strings.CutPrefix(name, linkBase(engine)+"_"); ok {
-			return slices.ContainsFunc(parts, func(p Part) bool { return p.Database && p.Engine == engine && partSuffix(p.Name) == rest })
+	for _, base := range []string{"DATABASE_URL", "REDIS_URL"} {
+		if rest, ok := strings.CutPrefix(name, base+"_"); ok {
+			return slices.ContainsFunc(parts, func(p Part) bool { return p.Database && linkBase(p.Engine) == base && partSuffix(p.Name) == rest })
 		}
 	}
 	return false

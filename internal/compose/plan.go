@@ -625,6 +625,8 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 		db = &PlannedDatabase{Name: n, Engine: "postgres", Version: strings.SplitN(v, "-", 2)[0]}
 	case "redis":
 		db = &PlannedDatabase{Name: n, Engine: "redis", Version: strings.SplitN(strings.SplitN(tag, ".", 2)[0], "-", 2)[0]}
+	case "valkey/valkey": // Valkey, Redis's open fork (#864)
+		db = &PlannedDatabase{Name: n, Engine: "valkey", Version: strings.SplitN(strings.SplitN(tag, ".", 2)[0], "-", 2)[0]}
 	case "mariadb", "mysql":
 		p.note(Info, "%s: imported as an app; managed MariaDB comes later. Its data stays on its volume.", n)
 	}

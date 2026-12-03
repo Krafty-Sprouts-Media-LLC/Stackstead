@@ -409,7 +409,7 @@ func partService(x Part, p Proposal) compose.PlannedService {
 	runs := map[string]bool{}
 	for _, y := range p.Parts {
 		if y.Kind == KindDatabase {
-			runs[y.Engine] = true
+			runs[family(y.Engine)] = true
 		}
 	}
 	var keep []compose.PlannedVar

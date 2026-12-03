@@ -93,7 +93,7 @@ func (a *app) password(ctx context.Context, c config, d dbInfo) string {
 		return ""
 	}
 	want := "POSTGRES_PASSWORD"
-	if d.Engine == "redis" {
+	if redisLike(d.Engine) {
 		want = "REDIS_CONFIG"
 	}
 	for _, v := range vars.Variables {
@@ -104,7 +104,7 @@ func (a *app) password(ctx context.Context, c config, d dbInfo) string {
 		if a.call(ctx, c, http.MethodPost, "/api/v1/workspaces/"+c.WorkspaceID+"/variables/"+v.ID+"/reveal", map[string]any{}, &out) != nil {
 			return ""
 		}
-		if d.Engine == "redis" {
+		if redisLike(d.Engine) {
 			for _, line := range strings.Split(out.Value, "\n") {
 				if p, ok := strings.CutPrefix(line, "requirepass "); ok {
 					return strings.TrimSpace(p)
@@ -155,7 +155,9 @@ func (a *app) dbConnect(ctx context.Context, args []string) int {
 		pw = "<ask an admin for the password>"
 	}
 	what, url := "PostgreSQL "+d.Version, connectURL(d, pw, local)
-	if d.Engine == "redis" {
+	if d.Engine == "valkey" {
+		what = "Valkey " + d.Version
+	} else if redisLike(d.Engine) {
 		what = "Redis " + d.Version
 	}
 	_, _ = fmt.Fprintf(a.stdout, "Connected to %s (%s). Use: %s\nPress Ctrl+C to close.\n", d.Name, what, url)
@@ -254,8 +256,12 @@ func connectURL(d dbInfo, pw string, port int) string {
 		pw = neturl.UserPassword("", pw).String()[1:] // escaped as a URL password
 		user, db = neturl.User(user).String(), neturl.PathEscape(db)
 	}
-	if d.Engine == "redis" {
+	if redisLike(d.Engine) {
 		return fmt.Sprintf("redis://:%s@localhost:%d/0", pw, port)
 	}
 	return fmt.Sprintf("postgresql://%s:%s@localhost:%d/%s", user, pw, port, db)
 }
+
+// redisLike says whether a database speaks Redis's protocol: Redis, or
+// Valkey (#864).
+func redisLike(engine string) bool { return engine == "redis" || engine == "valkey" }

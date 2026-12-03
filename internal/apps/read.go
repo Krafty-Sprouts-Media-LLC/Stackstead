@@ -18,6 +18,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // readFor bounds reading a whole repository.
@@ -516,7 +517,7 @@ func classify(env []envLine, parts []Part, composeOnly map[string]bool) []Var {
 			port = x.Port
 		}
 		if x.Kind == KindDatabase {
-			db[x.Engine] = x.Name
+			db[family(x.Engine)] = x.Engine
 		}
 	}
 	// Groups that some values fill: their empty members stay empty.
@@ -544,7 +545,7 @@ func classify(env []envLine, parts []Part, composeOnly map[string]bool) []Var {
 		case isDatabaseURL(e.Name, "postgres") && db["postgres"] != "":
 			v.State, v.Note = VarSet, "Points at the PostgreSQL above"
 		case isDatabaseURL(e.Name, "redis") && db["redis"] != "":
-			v.State, v.Note = VarSet, "Points at the Redis above"
+			v.State, v.Note = VarSet, "Points at the "+engineName(db["redis"])+" above"
 		case madeSecrets[e.Name] && e.Value == "":
 			v.State, v.Note = VarSet, "Made by Stackstead: 48 random characters, sealed"
 		case ownURLs[e.Name]:
@@ -647,7 +648,8 @@ func isDatabaseURL(name, engine string) bool {
 
 // dbAlias is the address a link fills that a variable means: DATABASE_URL
 // for PostgreSQL and REDIS_URL for Redis are filled as they are; other
-// names an app may read them by point at those.
+// names an app may read them by point at those. Valkey's link fills Redis's
+// names (#864): its family is "redis".
 func dbAlias(name, engine string) (string, bool) {
 	switch engine {
 	case "postgres":
@@ -893,4 +895,13 @@ func sourceMount(v any) string {
 		}
 	}
 	return ""
+}
+
+// family is the engine whose addresses an engine's link fills: Valkey's are
+// Redis's (#864).
+func family(engine string) string {
+	if proto.RedisLike(engine) {
+		return proto.EngineRedis
+	}
+	return engine
 }

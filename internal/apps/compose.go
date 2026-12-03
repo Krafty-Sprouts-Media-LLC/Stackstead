@@ -12,6 +12,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // proxies are images whose job Stackstead's own proxy does.
@@ -132,7 +133,7 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 			x.What = "A " + engineName(d.Engine) + " Stackstead runs: backed up every night, with upgrades offered when they are safe"
 			if x.MemoryMB == 0 {
 				x.MemoryMB = 512
-				if d.Engine == "redis" {
+				if proto.RedisLike(d.Engine) {
 					x.MemoryMB = 128
 				}
 			}
@@ -214,6 +215,12 @@ func offered(engine, version string) string {
 		return "18"
 	case "redis":
 		return "8"
+	case "valkey":
+		// 9 and 8 are offered; older Valkey data (7.2) loads in 8.
+		if version == "9" || version == "8" {
+			return version
+		}
+		return "8"
 	}
 	return version
 }
@@ -224,6 +231,8 @@ func engineName(e string) string {
 		return "PostgreSQL"
 	case "redis":
 		return "Redis"
+	case "valkey":
+		return "Valkey"
 	}
 	return e
 }

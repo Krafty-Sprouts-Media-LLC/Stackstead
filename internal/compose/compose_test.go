@@ -224,3 +224,14 @@ func TestPlanHealthTimeoutIsPerTry(t *testing.T) {
 		t.Fatalf("a longer window from the file = %s, want 13m30s (start 1m + 5 tries of 2m30s)", got)
 	}
 }
+
+// A Valkey service becomes a Valkey database Stackstead runs (#864).
+func TestPlanValkeyIsAManagedDatabase(t *testing.T) {
+	p, err := compose.Plan(context.Background(), []byte("services:\n  web:\n    image: nginx:1.27\n  cache:\n    image: valkey/valkey:8.1-alpine\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Databases) != 1 || p.Databases[0].Name != "cache" || p.Databases[0].Engine != "valkey" || p.Databases[0].Version != "8" {
+		t.Fatalf("databases = %+v", p.Databases)
+	}
+}
