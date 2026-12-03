@@ -57,7 +57,16 @@ So a report page that always takes 2 seconds is not slow at 2.5, a quiet night i
 
 Each alert opens once and says **what happened**, **whether it matters** and **what to do**, with the technical line and a link (for errors and crashes, to the app's logs at the moment it started). While it lasts you are reminded: an alert that wakes you after an hour, then once a day; anything else once a day. When it ends you get one message saying how long it lasted, such as "shop-web is back after 12 minutes." A problem that ends before its message goes out sends nothing at all.
 
-Open alerts are in the **bell** at the top of every page and on **Alerts**, worst first. **Ended** lists the last 90 days. Home lists open alerts first under **Needs attention**.
+Open alerts are in the **bell** at the top of every page and on **Alerts**, worst first. **Ended** lists the last 90 days. Home lists open alerts first, at the top of the page.
+
+## Fix it in place
+
+When one change cures an alert and your role may make it, the alert carries the fix: a **memory** alert (a part killed for running out of memory) offers sizes to give the part, with one suggested; a **build ran out of memory** alert offers more memory for builds on that server. It shows on **Alerts** and on Home.
+
+1. Choose the size, then the button (**Give … and restart**, or **Give builds … and retry**).
+2. A dialog says what changes before anything does: which part, from what to what, that the part is down for a moment while it restarts, and that its data is not touched. A build's memory applies to every app that builds on that server.
+3. If other changes are already waiting on that part, the dialog lists them and asks: **Deploy everything waiting**, or **Only the memory change** (the rest stays waiting). Stackstead never deploys changes you were not shown. If what is waiting changes while the dialog is open, it asks you to check the list and apply again.
+4. Choose **Apply and restart** (or **Apply and retry**, or **Apply**). The same change is made as in the part's settings, as you, and Activity records it as yours.
 
 ## Why it happened
 

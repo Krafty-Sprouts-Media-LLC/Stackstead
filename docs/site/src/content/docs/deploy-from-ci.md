@@ -9,7 +9,7 @@ description: Deploy a new image tag from GitHub Actions or any CI with a deploy 
 
 - The service has been added in Stackstead (see [Run an app](/run-an-app/)). It may or may not have been deployed yet; a first deploy from CI takes all of its staged settings.
 - You are a **developer, admin or owner**. Viewers cannot make deploy tokens.
-- Your CI builds the image and pushes it to a registry the server can pull from (with a registry login in **Settings, All connections** for a private image).
+- Your CI builds the image and pushes it to a registry the server can pull from (with a registry login saved in **Settings, General**, under **Registry logins**, for a private image).
 - There is no official GitHub Action yet. The steps below use `curl` or the `stackstead` command.
 
 ## Steps
@@ -144,7 +144,7 @@ Webhooks made before signed deliveries carry the deploy token in their address, 
 
 Stackstead can check your registry and deploy new images by itself, with nothing in CI. Watching belongs to a deploy group.
 
-1. Open the app, **Settings**, and under **Deploy behaviour** choose **Deploy group, release step, registry watching**. Give the group an image repository (for example `ghcr.io/your-org/booking-api`). A part that is already in a group skips making one.
+1. Open the app, **Settings**, and under **Deploy behaviour** choose **Change** on the **Deploy group** line. In the **Deploy group** panel, give the group an image repository (for example `ghcr.io/your-org/booking-api`). A part that is already in a group skips making one.
 2. Under **Registry watching**, write what to follow under **Watch for**:
    - a tag, such as `latest`: a new image is deployed whenever the tag points at a new one;
    - a version pattern, such as `v*` or `v2.*`: the newest release version that matches and is newer than the running one is deployed. Pre-releases (`v2.4.0-rc.1`) are skipped.
@@ -187,7 +187,7 @@ A deploy token acts with its creator's access as it is now. If that person leave
 | `422` `Give the image tag to deploy, for example v2.3.1.` | A CI deploy always names a tag. | Send `{"tag": "..."}`. |
 | `404` `We couldn't find that. It may have been removed, or it belongs to a workspace you're not in.` | The target is not the token's own, or was deleted. | A deploy token deploys only its own target. Check the webhook's `<target>`, or make a token for the right one. |
 | `422` with `deploy_failed` | The deploy failed; the current version keeps running. | Read `message` and `detail`, or open `url`. See [Run an app](/run-an-app/#if-it-doesnt-work). |
-| Registry watching: *registry check failed: ...* in the trigger log | Nothing was deployed. | Check the image repository and the registry login in **Settings, All connections**. |
+| Registry watching: *registry check failed: ...* in the trigger log | Nothing was deployed. | Check the image repository and the registry login in **Settings, General**, under **Registry logins**. |
 | `Set the deploy group's image repository first, for example ghcr.io/your-org/app.` | Watching needs to know which repository to check. | Give the group its image repository. |
 | `Check the registry every 1 minute at least, and at most every hour.` | Nothing was changed. | Pick an interval from the list. |
 
