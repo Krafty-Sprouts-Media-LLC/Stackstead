@@ -54,7 +54,11 @@ export function useBackupLines(): { lines: Line[]; dialogs: ReactNode } {
 			{
 				name: p.name,
 				every: p.every,
+				hours: p.hours,
 				at: p.at,
+				at2: p.at2,
+				days: p.days,
+				monthDay: p.monthDay,
 				keepHourly: p.keepHourly,
 				keepDaily: p.keepDaily,
 				keepWeekly: p.keepWeekly,
@@ -87,7 +91,8 @@ export function useBackupLines(): { lines: Line[]; dialogs: ReactNode } {
 			),
 		},
 	]
-	if (def?.every === 'day')
+	// One time every day: a plan with two times or chosen days is changed in Policies (#987).
+	if (def?.every === 'day' && !def.at2 && !def.days?.length)
 		lines.push({
 			k: 'bk-at',
 			label: 'Every night at',
@@ -100,7 +105,8 @@ export function useBackupLines(): { lines: Line[]; dialogs: ReactNode } {
 			readonly,
 			save: (v) => saveDefault({ at: String(v) }),
 		})
-	if (def)
+	// Nightly points to keep: a weekly or monthly plan makes none (#987).
+	if (def && (def.every === 'day' || def.every === 'hour'))
 		lines.push({
 			k: 'bk-keep',
 			label: 'Kept for',

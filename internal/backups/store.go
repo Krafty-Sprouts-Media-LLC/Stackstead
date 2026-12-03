@@ -71,8 +71,16 @@ type Policy struct {
 	ID          uuid.UUID   `json:"id"`
 	WorkspaceID uuid.UUID   `json:"-"`
 	Name        string      `json:"name"`
-	Every       string      `json:"every"` // "hour" or "day"
-	At          string      `json:"at"`    // "HH:MM" UTC, for "day"
+	Every       string      `json:"every"` // "hour", "day", "week" or "month"
+	Hours       int         `json:"hours"` // every N hours, for "hour"
+	At          string      `json:"at"`    // "HH:MM" UTC, for "day", "week" and "month"
+	At2         string      `json:"at2"`   // the second time of a twice-a-day plan, or ""
+	// Days are weekdays, 0 Sunday to 6 Saturday: those a daily plan runs on
+	// (none is every day), or the one a weekly plan runs on.
+	Days []int `json:"days"`
+	// MonthDay is the day a monthly plan runs on, 1 to 28, or -1 for the
+	// last day of the month.
+	MonthDay    int         `json:"monthDay"`
 	KeepHourly  int         `json:"keepHourly"`
 	KeepDaily   int         `json:"keepDaily"`
 	KeepWeekly  int         `json:"keepWeekly"`
@@ -188,13 +196,16 @@ func SetCleanupError(ctx context.Context, q db.Querier, storage uuid.UUID, why s
 	return err
 }
 
-const policyCols = `p.id, p.workspace_id, p.name, p.every, p.at, p.keep_hourly, p.keep_daily, p.keep_weekly, p.keep_monthly,
+const policyCols = `p.id, p.workspace_id, p.name, p.every, p.hours, p.at, p.at2, p.days, p.month_day, p.keep_hourly, p.keep_daily, p.keep_weekly, p.keep_monthly,
 	p.is_default, coalesce((select array_agg(storage_id order by storage_id) from backup_policy_storages where policy_id = p.id), '{}')`
 
 func scanPolicy(r pgx.Row) (Policy, error) {
 	var p Policy
-	err := r.Scan(&p.ID, &p.WorkspaceID, &p.Name, &p.Every, &p.At, &p.KeepHourly, &p.KeepDaily, &p.KeepWeekly,
+	err := r.Scan(&p.ID, &p.WorkspaceID, &p.Name, &p.Every, &p.Hours, &p.At, &p.At2, &p.Days, &p.MonthDay, &p.KeepHourly, &p.KeepDaily, &p.KeepWeekly,
 		&p.KeepMonthly, &p.IsDefault, &p.StorageIDs)
+	if p.Days == nil {
+		p.Days = []int{} // every day reads [], not null
+	}
 	return p, err
 }
 
@@ -220,12 +231,19 @@ func GetPolicy(ctx context.Context, q db.Querier, ws, id uuid.UUID) (Policy, err
 // SavePolicy inserts or updates a policy and replaces its storages.
 func SavePolicy(ctx context.Context, q db.Querier, p *Policy) error {
 	newID(&p.ID)
+	if p.Hours == 0 {
+		p.Hours = 1
+	}
+	if p.Days == nil {
+		p.Days = []int{}
+	}
 	if _, err := q.Exec(ctx, `insert into backup_policies (id, workspace_id, name, every, at, keep_hourly, keep_daily,
-			keep_weekly, keep_monthly, is_default)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			keep_weekly, keep_monthly, is_default, hours, at2, days, month_day)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		on conflict (id) do update set name = $3, every = $4, at = $5, keep_hourly = $6, keep_daily = $7,
-			keep_weekly = $8, keep_monthly = $9, is_default = $10`,
-		p.ID, p.WorkspaceID, p.Name, p.Every, p.At, p.KeepHourly, p.KeepDaily, p.KeepWeekly, p.KeepMonthly, p.IsDefault); err != nil {
+			keep_weekly = $8, keep_monthly = $9, is_default = $10, hours = $11, at2 = $12, days = $13, month_day = $14`,
+		p.ID, p.WorkspaceID, p.Name, p.Every, p.At, p.KeepHourly, p.KeepDaily, p.KeepWeekly, p.KeepMonthly, p.IsDefault,
+		p.Hours, p.At2, p.Days, p.MonthDay); err != nil {
 		return err
 	}
 	if _, err := q.Exec(ctx, `delete from backup_policy_storages where policy_id = $1`, p.ID); err != nil {
