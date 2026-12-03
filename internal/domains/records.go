@@ -17,7 +17,6 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 )
 
 // Record kinds.
@@ -528,19 +527,37 @@ func recordRemoved(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host s
 	return removed
 }
 
-// RecordManaged reports whether Stackstead makes own domain host's record in
-// Cloudflare (#858): it keeps that record, or host is in a connected zone
-// and no record of it is kept yet (made once the server connects). A record
-// the owner changed or removed there is not.
-func RecordManaged(ctx context.Context, q db.Querier, box *secrets.Box, ws uuid.UUID, host string) bool {
-	var state string
-	err := q.QueryRow(ctx, `select state from dns_records where host = $1 and workspace_id = $2 and kind = $3`, host, ws, recordDomain).Scan(&state)
-	if err == nil {
-		return state == "ours"
+// ManagedHosts says, for the own domains of workspace ws, whether
+// Stackstead makes a domain's record in Cloudflare (#858): it keeps that
+// record, or the domain is in a connected zone and no record of it is kept
+// yet (made once the server connects). A record the owner changed or
+// removed there is not. It reads the records and the saved zones once, for
+// every domain of a request, and opens no token and calls no one.
+func ManagedHosts(ctx context.Context, q db.Querier, ws uuid.UUID) (func(host string) bool, error) {
+	states := map[string]string{}
+	rows, err := q.Query(ctx, `select host, state from dns_records where workspace_id = $1 and kind = $2`, ws, recordDomain)
+	if err != nil {
+		return nil, err
 	}
-	if box == nil {
-		return false
+	for rows.Next() {
+		var h, st string
+		if rows.Scan(&h, &st) == nil {
+			states[h] = st
+		}
 	}
-	_, _, ok, err := integrations.CloudflareFor(ctx, q, box, ws, host, "")
-	return err == nil && ok
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	zones, err := integrations.SavedZones(ctx, q, ws)
+	if err != nil {
+		return nil, err
+	}
+	return func(host string) bool {
+		if st, ok := states[host]; ok {
+			return st == "ours"
+		}
+		_, ok := integrations.ZoneFor(zones, host)
+		return ok
+	}, nil
 }

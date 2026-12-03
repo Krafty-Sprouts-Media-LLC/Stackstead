@@ -7,7 +7,7 @@
 //     network, who reaches it, and whether the internet can.
 // Beyond the drawing (#1181): an address of an app with a password has the
 // switch "No password on this address" in its menu.
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQueries } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useState } from 'react'
 import type { MapPart } from '@/api/app-map'
 import { api } from '@/api/client'
@@ -21,7 +21,6 @@ import { say } from '@/components/toast7'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { uploadWords } from '@/routes/apps/part/settings/Domains'
-import { serversQuery } from '@/routes/servers/queries'
 import { type Address, type AddressRole, addressListQuery, wsPath } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -123,10 +122,7 @@ const WAITING = 'Checking every few seconds. It usually takes a minute or two; i
  * (or to change, when it points elsewhere) and its Copy, or that Stackstead makes it in Cloudflare, or
  * that the server's address is not known yet; and the wait line, which stops at a domain pointing elsewhere.
  */
-export function waitWords(
-	a: Address | undefined,
-	ip: string | undefined,
-): {
+export function waitWords(a: Address | undefined): {
 	intro: string
 	record: string | null
 	copy: string | null
@@ -134,20 +130,23 @@ export function waitWords(
 } {
 	if (a?.kind !== 'own') return { intro: '', record: null, copy: null, line: { tone: 'wait', text: WAITING } }
 	const elsewhere = a.dns.state === 'elsewhere'
-	const others = a.dns.records.filter((r) => r !== ip)
 	const line = pointsHere(a)
 		? { tone: 'found' as const, text: 'Found it. Issuing the certificate…' }
 		: elsewhere
 			? {
 					tone: 'warn' as const,
-					text: `${a.host} points to ${(others.length ? others : a.dns.records).join(', ')}, not this server.`,
+					// The server names the records that are not its own, against every address it has.
+					text: `${a.host} points to ${(a.dns.elsewhere?.length ? a.dns.elsewhere : a.dns.records).join(', ')}, not this server.`,
 				}
 			: { tone: 'wait' as const, text: WAITING }
 	if (a.managed)
 		return { intro: 'Stackstead makes this record in Cloudflare.', record: null, copy: null, line }
 	if (!a.record)
 		return {
-			intro: 'The server’s address is not known yet, so the record to add shows here once it has connected.',
+			intro:
+				a.recordWait === 'stackstead'
+					? 'The app’s Stackstead address is not ready yet, so the record to add shows here once it is.'
+					: 'The server’s address is not known yet, so the record to add shows here once it has connected.',
 			record: null,
 			copy: null,
 			line,
@@ -169,20 +168,16 @@ export function AppDomains({
 	app,
 	parts,
 	server,
-	serverId,
 }: {
 	app: string
 	parts: MapPart[]
-	/** The environment's server, by name and id (for its address in a DNS record). */
+	/** The environment's server, by name. */
 	server?: string
-	serverId?: string
 }) {
 	const w = useCurrentWorkspace()
 	const admin = atLeast(w.role, 'admin')
 	const web = parts.filter((p) => p.kind === 'app' && p.public)
 	const results = useQueries({ queries: web.map((p) => addressListQuery(w.id, p.id)) })
-	const servers = useQuery({ ...serversQuery(w.id), enabled: !!serverId })
-	const ip = servers.data?.find((s) => s.id === serverId)?.ip
 	const [host, setHost] = useState('')
 	const [mainPick, setMakeMain] = useState<boolean | null>(null)
 	const [busy, setBusy] = useState(false)
@@ -319,7 +314,7 @@ export function AppDomains({
 
 	if (results.some((r) => r.isPending)) return <p className="text-ink-2">Reading the addresses…</p>
 
-	const words = waitWords(waiting?.a, ip)
+	const words = waitWords(waiting?.a)
 	const pending =
 		checking &&
 		(!waiting || !pointsHere(waiting.a) || (waiting.a.kind === 'own' && !waiting.a.cert?.notAfter))

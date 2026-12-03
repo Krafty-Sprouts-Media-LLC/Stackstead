@@ -568,7 +568,9 @@ export const addresses7 = {
 				await p.waitForTimeout(300)
 			},
 			prepareLive: async (p) => {
-				opts.added = { dns: { state: 'elsewhere', records: ['198.51.100.4'], fix: '' } }
+				opts.added = {
+					dns: { state: 'elsewhere', records: ['198.51.100.4'], elsewhere: ['198.51.100.4'], fix: '' },
+				}
 				await p.getByRole('textbox', { name: 'Add a domain' }).fill('telema.dev')
 				await p.getByRole('button', { name: 'Add', exact: true }).click()
 				await p.waitForTimeout(800)
