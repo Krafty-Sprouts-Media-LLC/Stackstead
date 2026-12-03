@@ -7,6 +7,7 @@
 package agent
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -253,7 +254,16 @@ func (s *Snapshots) Restore(ctx context.Context, databaseID, path, sum string) e
 	if _, err := s.query(ctx, "select count(pg_terminate_backend(pid)) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()"); err != nil {
 		return snapshotError("The other connections to the database could not be closed, so nothing changed: " + err.Error())
 	}
-	stderr, err := s.Exec(ctx, append(append([]string{"pg_restore"}, s.who()...), "--single-transaction", "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error"), f, io.Discard)
+	// The roles the snapshot's tables were owned by (or granted to) are
+	// made first, so the owners come back too (#808).
+	var schema bytes.Buffer
+	_, _ = s.Exec(ctx, []string{"pg_restore", "--schema-only", "-f", "-"}, f, &schema)
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	who := s.who()
+	flags := pgKeepOwners(ctx, s.Exec, who[1], who[3], &schema, nil, "", nil)
+	stderr, err := s.Exec(ctx, append(append(append([]string{"pg_restore"}, who...), "--single-transaction", "--clean", "--if-exists", "--exit-on-error"), flags...), f, io.Discard)
 	if err != nil {
 		return snapshotError("The restore failed, so nothing changed: " + strings.TrimSpace(lastLines(stderr, 5)))
 	}

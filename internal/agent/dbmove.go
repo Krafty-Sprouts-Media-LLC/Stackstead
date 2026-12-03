@@ -6,6 +6,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -55,6 +56,12 @@ func (r *Reconciler) move(ctx context.Context, ex ContainerExec, from, into stri
 	if msg := r.moveRoom(ctx, ex, from, m.From); msg != "" {
 		return msg
 	}
+	// The roles the old version's tables are owned by (or granted to) are
+	// made in the new one first, with their passwords, so the owners and
+	// the app's logins come over too (#808).
+	var schema bytes.Buffer
+	_, _ = ex.ExecIn(ctx, from, []string{"pg_dump", "-U", m.From.PGUser(), "-d", m.From.PGName(), "--schema-only"}, nil, &schema)
+	flags := pgKeepOwners(ctx, execIn(ex, into), m.Into.PGUser(), m.Into.PGName(), &schema, execIn(ex, from), m.From.PGUser(), nil)
 	pr, pw := io.Pipe()
 	dumped := make(chan string, 1)
 	go func() {
@@ -66,8 +73,8 @@ func (r *Reconciler) move(ctx context.Context, ex ContainerExec, from, into stri
 		}
 		dumped <- ""
 	}()
-	se, err := ex.ExecIn(ctx, into, []string{"pg_restore", "-U", m.Into.PGUser(), "-d", m.Into.PGName(),
-		"--single-transaction", "--no-owner", "--no-acl", "--exit-on-error"}, pr, io.Discard)
+	se, err := ex.ExecIn(ctx, into, append([]string{"pg_restore", "-U", m.Into.PGUser(), "-d", m.Into.PGName(),
+		"--single-transaction", "--exit-on-error"}, flags...), pr, io.Discard)
 	_ = pr.CloseWithError(io.ErrClosedPipe)
 	if dumpErr := <-dumped; dumpErr != "" {
 		return "The dump of the old version failed, so nothing was restored: " + dumpErr

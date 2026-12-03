@@ -147,6 +147,11 @@ func TestRestoreStartsCopiesAndChecks(t *testing.T) {
 	if db := restores[1].Backup.Into.Database; db == nil || db.ServiceID != got.Copies[r.db.String()] || db.Engine != "postgres" || db.User != "notes" || db.Name != "notes" {
 		t.Fatalf("database restore = %+v", restores[1].Backup.Into)
 	}
+	// The live database rides along, so the helper makes the dump's own
+	// roles with their passwords (#808).
+	if live := restores[1].Backup.Database; live == nil || live.ServiceID != r.db.String() || live.Engine != "postgres" || live.User != "notes" || live.Name != "notes" {
+		t.Fatalf("database restore's live database = %+v", live)
+	}
 	if len(r.pushed) == 0 {
 		t.Fatal("the server was not told to run the copies")
 	}

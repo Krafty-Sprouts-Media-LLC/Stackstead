@@ -252,6 +252,29 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 	if err != nil {
 		return fail("The database copy is not running.")
 	}
+	user, db := b.Into.Database.PGUser(), b.Into.Database.PGName()
+	// The roles the dump's schema names are made first, so its tables keep
+	// their owners (#808). pg_restore reads only the dump's table of
+	// contents for this, so restic is stopped early, and its error then is
+	// not one.
+	var schema bytes.Buffer
+	{
+		pr, pwr := io.Pipe()
+		go func() {
+			_, err := r.Restic.Run(ctx, b.Repo, pw, []string{"dump", b.SnapshotID, "database.dump"}, nil, nil, pwr)
+			_ = pwr.CloseWithError(err)
+		}()
+		_, _ = ex.ExecIn(ctx, name, []string{"pg_restore", "--schema-only", "-f", "-"}, pr, &schema)
+		_ = pr.CloseWithError(io.ErrClosedPipe)
+	}
+	var source DBExec
+	sourceUser := ""
+	if live := b.Database; live != nil && live.Engine == "postgres" && live.ServiceID != "" {
+		if n, err := r.runningContainer(ctx, live.ServiceID); err == nil {
+			source, sourceUser = execIn(ex, n), live.PGUser()
+		}
+	}
+	flags := pgKeepOwners(ctx, execIn(ex, name), user, db, &schema, source, sourceUser, func(msg string) { res.Detail = msg })
 	pr, pwr := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
@@ -259,7 +282,7 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 		_ = pwr.CloseWithError(err)
 		done <- err
 	}()
-	stderr, err := ex.ExecIn(ctx, name, []string{"pg_restore", "-U", b.Into.Database.PGUser(), "-d", b.Into.Database.PGName(), "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error"}, pr, io.Discard)
+	stderr, err := ex.ExecIn(ctx, name, append([]string{"pg_restore", "-U", user, "-d", db, "--clean", "--if-exists", "--exit-on-error"}, flags...), pr, io.Discard)
 	_ = pr.CloseWithError(io.ErrClosedPipe)
 	if dumpErr := <-done; dumpErr != nil {
 		return fail("Could not read the dump: %s", resticMessage(dumpErr))
@@ -268,7 +291,7 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 		return fail("The dump did not load: %s", strings.TrimSpace(stderr+" "+err.Error()))
 	}
 	var out bytes.Buffer
-	if _, err := ex.ExecIn(ctx, name, []string{"psql", "-U", b.Into.Database.PGUser(), "-d", b.Into.Database.PGName(), "-tA", "-F", "|", "-c", countRows}, nil, &out); err != nil {
+	if _, err := ex.ExecIn(ctx, name, []string{"psql", "-U", user, "-d", db, "-tA", "-F", "|", "-c", countRows}, nil, &out); err != nil {
 		return fail("The database loaded, but its tables could not be counted: %v", err)
 	}
 	sc := bufio.NewScanner(&out)

@@ -23,10 +23,13 @@ const (
 
 // BackupJob is what a backup job needs. Fields a kind does not use are empty.
 type BackupJob struct {
-	Repo     Repo       `json:"repo"`
-	Wrapped  []byte     `json:"wrapped,omitempty"` // the workspace key, wrapped to this helper
-	Parts    []string   `json:"parts,omitempty"`
-	Volumes  []string   `json:"volumes,omitempty"` // Docker volume names, for the volumes part
+	Repo    Repo     `json:"repo"`
+	Wrapped []byte   `json:"wrapped,omitempty"` // the workspace key, wrapped to this helper
+	Parts   []string `json:"parts,omitempty"`
+	Volumes []string `json:"volumes,omitempty"` // Docker volume names, for the volumes part
+	// Database is the database a backup reads; for a restore, the live
+	// database the copy is restored beside, which the helper reads the
+	// roles of the dump from (#808), or nil.
 	Database *DBRef     `json:"database,omitempty"`
 	Settings []byte     `json:"settings,omitempty"` // the settings part, as JSON
 	Tags     []string   `json:"tags,omitempty"`     // added to every snapshot (service:, run:)

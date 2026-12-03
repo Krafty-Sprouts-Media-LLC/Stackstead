@@ -244,3 +244,66 @@ func TestRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("settings: %+v", r)
 	}
 }
+
+// #808: an app whose tables belong to its own role works after a restore.
+// The copy gets the role (with its password, read from the live database
+// beside it) and the role still owns its tables and keeps its grants. With
+// no live database to read from (a deleted app), the roles are made
+// without a login, and the owners are still kept.
+func TestRestoreKeepsTheAppsOwnRoles(t *testing.T) {
+	w := newRealWorld(t)
+	stamp := time.Now().Format("150405")
+	live := "ss-db-roles-" + stamp
+	startPostgres(t, w.d, "db-roles", live)
+	psql(t, w.d, live, `create role owner1 login password 'pw1';
+		create role reader nologin;
+		create role "Mixed Case" nologin;
+		grant owner1 to app;
+		create schema shop authorization owner1;
+		create table shop.items (id int); insert into shop.items values (1), (2);
+		alter table shop.items owner to owner1;
+		grant select on shop.items to reader;
+		create table plain (id int); alter table plain owner to "Mixed Case"`)
+	if res := w.job(t, proto.JobStorageCheck, proto.BackupJob{}); !res.OK {
+		t.Fatalf("storage check: %s", res.Message)
+	}
+	res := w.job(t, proto.JobBackup, proto.BackupJob{Parts: []string{"database"},
+		Database: &proto.DBRef{ServiceID: "db-roles", Engine: "postgres"}, Tags: []string{"service:svc-roles"}})
+	if !res.OK {
+		t.Fatalf("backup: %s", res.Message)
+	}
+	snap := res.Backup.SnapshotIDs["database"]
+	owners := `select string_agg(tablename || '=' || tableowner, ',' order by tablename) from pg_tables where schemaname in ('public', 'shop')`
+
+	for _, c := range []struct {
+		name   string
+		source *proto.DBRef
+		login  string // owner1's login and password, as the copy has them
+	}{
+		{"beside the live database", &proto.DBRef{ServiceID: "db-roles", Engine: "postgres"}, "true|true"},
+		{"with no live database", nil, "false|false"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			copyName := live + "-copy" + map[bool]string{true: "a", false: "b"}[c.source != nil]
+			copyID := "db-roles-copy" + map[bool]string{true: "a", false: "b"}[c.source != nil]
+			startPostgres(t, w.d, copyID, copyName)
+			r := w.job(t, proto.JobBackupRestore, proto.BackupJob{SnapshotID: snap, Database: c.source,
+				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: copyID, Engine: "postgres"}}})
+			if !r.OK {
+				t.Fatalf("restore: %s", r.Message)
+			}
+			if got := psql(t, w.d, copyName, owners); got != "items=owner1,plain=Mixed Case" {
+				t.Fatalf("owners in the copy = %q", got)
+			}
+			if got := psql(t, w.d, copyName, `select has_table_privilege('reader', 'shop.items', 'select')`); got != "t" {
+				t.Fatalf("reader's grant in the copy = %q", got)
+			}
+			if got := psql(t, w.d, copyName, `select rolcanlogin || '|' || (rolpassword is not null) from pg_authid where rolname = 'owner1'`); got != c.login {
+				t.Fatalf("owner1 in the copy = %q, want %q", got, c.login)
+			}
+			if got := psql(t, w.d, copyName, `select count(*) from shop.items`); got != "2" {
+				t.Fatalf("rows = %q", got)
+			}
+		})
+	}
+}
