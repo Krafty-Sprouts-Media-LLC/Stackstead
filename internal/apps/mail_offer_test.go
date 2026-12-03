@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -185,5 +186,26 @@ func TestMailOfferOtherWorkspace(t *testing.T) {
 	raw, _ := json.Marshal(map[string]any{"serviceId": w.web})
 	if _, err := w.reg.Execute(context.Background(), "apps.mail.use", actions.Call{Actor: dev, WorkspaceID: uuid.New(), Input: raw}); err == nil {
 		t.Fatal("used from another workspace")
+	}
+}
+
+// A part with a mail server under a name Stackstead does not fill is offered
+// the workspace's mail too, and Use removes its own sender with it, so it
+// sends as the workspace (#716).
+func TestMailOfferOtherServerNamesAndSender(t *testing.T) {
+	ctx := context.Background()
+	w := newOWorld(t)
+	w.do(t, adm, "notify.mail.apps_key.set", map[string]any{"username": "apps", "secret": "pw"})
+	w.variable(t, w.web, "SMTP_SERVER", true)
+	w.variable(t, w.web, "EMAIL_FROM", false)
+	o := w.offers(t)
+	if len(o) != 1 || strings.Join(o[0].Remove, ",") != "SMTP_SERVER,EMAIL_FROM" {
+		t.Fatalf("offers = %+v", o)
+	}
+	w.do(t, dev, "apps.mail.use", map[string]any{"serviceId": w.web})
+	var gone bool
+	_ = w.pool.QueryRow(ctx, `select not exists (select 1 from variables where service_id = $1 and name = 'EMAIL_FROM')`, w.web).Scan(&gone)
+	if !gone {
+		t.Fatal("its own EMAIL_FROM was kept")
 	}
 }
