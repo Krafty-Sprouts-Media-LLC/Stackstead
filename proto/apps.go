@@ -313,6 +313,15 @@ const (
 	JobLogAround JobKind = "logAround"
 )
 
+// Searching the helper's own log (#880), kept on its server beside the apps'
+// output; Logs.ServiceID is not read. The helper answers these even when
+// Docker is not available, which is when its log matters most. Older
+// helpers answer that they do not know the step.
+const (
+	JobOwnLogSearch JobKind = "ownLogSearch"
+	JobOwnLogAround JobKind = "ownLogAround"
+)
+
 // Job is one deploy step for one service. Brain -> helper.
 type Job struct {
 	ID      string         `json:"id"`

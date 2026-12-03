@@ -75,6 +75,84 @@ func CleanerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, servi
 		}
 		values = append(values, v...)
 	}
+	return CleanerOf(values), nil
+}
+
+// ServerCleaner is CleanerFor every service that runs on server, so a
+// helper's own log, which may quote any of them, hides all their secrets
+// (#880). Like CleanerFor, it errors when the values cannot be loaded.
+func ServerCleaner(ctx context.Context, q db.Querier, box *secrets.Box, wsID, server uuid.UUID) (func(string) string, error) {
+	return cleanerOfServices(ctx, q, box, `select s.id from services s join environments e on e.id = s.environment_id
+		where e.server_id = $1 and s.workspace_id = $2`, server, wsID)
+}
+
+// InstanceCleaner hides the secrets of every service in every workspace, and
+// extra (the control server's own, such as its database password), for the
+// control server's own log, which instance admins read (#880).
+func InstanceCleaner(ctx context.Context, q db.Querier, box *secrets.Box, extra ...string) (func(string) string, error) {
+	rows, err := q.Query(ctx, `select workspace_id, id from services`)
+	if err != nil {
+		return nil, err
+	}
+	type ref struct{ ws, id uuid.UUID }
+	var refs []ref
+	for rows.Next() {
+		var r ref
+		if err := rows.Scan(&r.ws, &r.id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		refs = append(refs, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	values := append([]string(nil), extra...)
+	for _, r := range refs {
+		v, err := secretValues(ctx, q, box, r.ws, r.id)
+		if err != nil {
+			return nil, err
+		}
+		values = append(values, v...)
+	}
+	return CleanerOf(values), nil
+}
+
+// cleanerOfServices loads the secret values of the services the query finds
+// (by server and workspace) and of the databases linked to them.
+func cleanerOfServices(ctx context.Context, q db.Querier, box *secrets.Box, query string, server, wsID uuid.UUID) (func(string) string, error) {
+	rows, err := q.Query(ctx, query, server, wsID)
+	if err != nil {
+		return nil, err
+	}
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var values []string
+	for _, id := range ids {
+		v, err := secretValues(ctx, q, box, wsID, id)
+		if err != nil {
+			return nil, err
+		}
+		values = append(values, v...)
+	}
+	return CleanerOf(values), nil
+}
+
+// CleanerOf hides values, in the forms an app may print them, and common
+// secret shapes.
+func CleanerOf(values []string) func(string) string {
 	var long, short []string
 	seen := map[string]bool{}
 	add := func(v string) {
@@ -124,5 +202,5 @@ func CleanerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, servi
 			text = s.re.ReplaceAllString(text, s.with)
 		}
 		return text
-	}, nil
+	}
 }

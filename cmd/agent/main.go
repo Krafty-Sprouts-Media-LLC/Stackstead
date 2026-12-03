@@ -20,6 +20,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -112,8 +113,12 @@ func runLoop(args []string, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	logger := log.New(stderr, "", log.LstdFlags)
-	o := agent.RunOptions{StateDir: *state, Collector: agent.NewSystemCollector(""), Logf: logger.Printf}
+	// The helper's own log is kept on the server too, so the dashboard can
+	// show it on the server's Logs tab (#880).
+	own := logkeep.NewOwn(agent.OwnLogRoot, "helper")
+	go own.Run(ctx)
+	logger := log.New(io.MultiWriter(stderr, own), "", log.LstdFlags)
+	o := agent.RunOptions{StateDir: *state, Collector: agent.NewSystemCollector(""), Logf: logger.Printf, OwnLog: own}
 	if exe, err := os.Executable(); err == nil {
 		o.BinPath = exe
 	}
