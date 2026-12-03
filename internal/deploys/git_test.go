@@ -808,3 +808,39 @@ func TestPush_ReleaseStepNamedPartGoneIsSaid(t *testing.T) {
 		t.Fatalf("log = %s", log)
 	}
 }
+
+// #925: the deploy log follows the build's own steps as they start, once
+// each, not only "Still building" each minute.
+func TestPush_DeployLogFollowsTheBuildSteps(t *testing.T) {
+	g := setupGit(t)
+	g.h.mu.Lock()
+	g.h.buildLines = []string{
+		"#1 [internal] load build definition from Dockerfile",
+		"#1 DONE 0.0s",
+		"#5 [build 2/4] RUN npm ci",
+		"#5 12.31 added 812 packages",
+		"#5 [build 2/4] RUN npm ci",
+		"#5 DONE 14.2s",
+		"#6 [build 3/4] RUN npm run build",
+		"#6 CACHED",
+		"#8 [stage-1 2/2] COPY --from=build /app/dist /srv",
+	}
+	g.h.mu.Unlock()
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	if len(ids) != 1 {
+		t.Fatalf("queued %d deployments", len(ids))
+	}
+	if d := g.wait(t, ids[0]); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deployment = %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+	var log string
+	_ = g.pool.QueryRow(context.Background(), `select log from deployments where id = $1`, ids[0]).Scan(&log)
+	for _, want := range []string{"Building web: build 2/4, RUN npm ci", "Building web: build 3/4, RUN npm run build", "Building web: stage-1 2/2, COPY --from=build /app/dist /srv"} {
+		if strings.Count(log, want) != 1 {
+			t.Fatalf("log has %q %d times:\n%s", want, strings.Count(log, want), log)
+		}
+	}
+	if strings.Contains(log, "added 812 packages") || strings.Contains(log, "load build definition") {
+		t.Fatalf("the build's own output is in the deploy log:\n%s", log)
+	}
+}
