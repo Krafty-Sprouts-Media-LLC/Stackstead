@@ -1,7 +1,7 @@
 // The head of one server's page, the same on each of its tabs: its name and
 // state, its facts in a line (apps, size), what its helper reports (Helper,
 // Docker, Proxy, Firewall), Show install command while it waits for its helper, and the
-// tabs Overview, Terminal and Settings (redesign/v6 views/servers.js).
+// tabs Overview, Logs (the helper's own log, #880), Terminal and Settings (redesign/v6 views/servers.js).
 import { useQuery } from '@tanstack/react-query'
 import { CopyIcon, ServerIcon, SparklesIcon, TerminalSquareIcon } from 'lucide-react'
 import { overviewQuery } from '@/api/overview'
@@ -18,7 +18,7 @@ import { CONN, closedPorts, type Software, unreachable, usage, version } from '@
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** A server's tabs. */
-export type ServerTab = 'overview' | 'terminal' | 'settings'
+export type ServerTab = 'overview' | 'logs' | 'terminal' | 'settings'
 
 /**
  * The word beside a server's name: Healthy, a full disk, or its connection state. In its own header
@@ -140,6 +140,10 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 				label="Server sections"
 				tabs={[
 					['Overview', base, tab === 'overview'],
+					// The helper's own log (#880), for admins and owners.
+					...(atLeast(w.role, 'admin')
+						? [['Logs', `${base}/logs`, tab === 'logs'] as [string, string, boolean]]
+						: []),
 					...(atLeast(w.role, 'owner')
 						? [['Terminal', `${base}/terminal`, tab === 'terminal'] as [string, string, boolean]]
 						: []),
