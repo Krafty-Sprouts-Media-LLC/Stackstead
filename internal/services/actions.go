@@ -282,6 +282,15 @@ func RegisterActions(reg *actions.Registry) {
 				c.WorkspaceID, s.EnvironmentID, s.Name, name); err != nil {
 				return actions.Result{}, err
 			}
+			// A part that waits for it to be healthy goes on doing so (#881).
+			for _, col := range []string{"settings", "live_settings"} {
+				if _, err := tx.Exec(ctx, `update services set `+col+` = jsonb_set(`+col+`, '{waitFor}',
+					(select jsonb_agg(case when x = $3 then $4 else x end) from jsonb_array_elements_text(`+col+`->'waitFor') x))
+					where workspace_id = $1 and environment_id = $2 and `+col+`->'waitFor' @> to_jsonb($3::text)`,
+					c.WorkspaceID, s.EnvironmentID, s.Name, name); err != nil {
+					return actions.Result{}, err
+				}
+			}
 			return actions.Result{
 				Output: map[string]any{"ok": true},
 				Activity: activity.Entry{Summary: "Renamed " + s.Name + " to " + name + ". Other services reach it by the new name after its next deploy.",

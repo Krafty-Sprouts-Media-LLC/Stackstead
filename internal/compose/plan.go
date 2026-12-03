@@ -445,6 +445,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		p.Services = append(p.Services, ps)
 	}
 	sayIfKept()
+	waitsFor(&p)
 	applyBlocks(&p, file)
 	if len(profiled) > 0 {
 		todo := "Add one as its own service if you need it."
@@ -454,6 +455,32 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		p.note(Warn, "Left out %s: only in a profile, which `docker compose up` does not start. %s", strings.Join(profiled, ", "), todo)
 	}
 	return p, nil
+}
+
+// waitsFor keeps, of the services each one waits to be healthy for, those
+// planned as parts: a database Stackstead runs is healthy before any part
+// starts anyway, and a service left out is not there to wait for (#881).
+func waitsFor(p *ImportPlan) {
+	parts := map[string]bool{}
+	for _, s := range p.Services {
+		parts[s.Name] = true
+	}
+	for _, d := range p.Databases {
+		parts[d.Name] = false
+	}
+	for i := range p.Services {
+		s := &p.Services[i]
+		var keep []string
+		for _, n := range s.Settings.WaitFor {
+			if parts[n] {
+				keep = append(keep, n)
+			}
+		}
+		s.Settings.WaitFor = keep
+		if len(keep) > 0 {
+			p.note(Info, "%s: starts once %s %s healthy, when they deploy together.", s.Name, strings.Join(keep, " and "), map[bool]string{true: "is", false: "are"}[len(keep) == 1])
+		}
+	}
 }
 
 // notApplied says each Compose setting Stackstead accepts but does not apply,
@@ -677,12 +704,21 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 		st.CPU = cores(sc.CPUS)
 	}
 	fromVars(p, n, sc, st, typed)
-	for dep := range sc.DependsOn {
+	var unordered []string
+	for dep, c := range sc.DependsOn {
 		ps.DependsOn = append(ps.DependsOn, dep)
+		// condition: service_healthy starts it once dep is healthy (#881).
+		if c.Condition == types.ServiceConditionHealthy {
+			st.WaitFor = append(st.WaitFor, dep)
+		} else {
+			unordered = append(unordered, dep)
+		}
 	}
 	sort.Strings(ps.DependsOn)
-	if len(ps.DependsOn) > 0 {
-		p.note(Info, "%s: depends_on (%s) does not order starts here; all services start together and apps should retry their connections.", n, strings.Join(ps.DependsOn, ", "))
+	sort.Strings(st.WaitFor)
+	sort.Strings(unordered)
+	if len(unordered) > 0 {
+		p.note(Info, "%s: depends_on (%s) does not order starts here; all services start together and apps should retry their connections.", n, strings.Join(unordered, ", "))
 	}
 	if len(sc.Labels) > 0 {
 		kinds := "labels"

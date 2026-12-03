@@ -99,6 +99,65 @@ func unitsOf(svcs []services.Service) []unit {
 		}
 		out = append(out, unit{service: &s.ID})
 	}
+	return waitOrder(out, svcs)
+}
+
+// waitOrder puts a unit after the units holding the parts its own parts
+// wait to be healthy for (#881); otherwise, and in a loop, the order stays.
+func waitOrder(units []unit, svcs []services.Service) []unit {
+	of := func(s services.Service) int {
+		for i, u := range units {
+			if u.group != nil && s.GroupID != nil && *u.group == *s.GroupID || u.service != nil && *u.service == s.ID {
+				return i
+			}
+		}
+		return -1
+	}
+	byName := map[string]int{}
+	for _, s := range svcs {
+		byName[s.Name] = of(s)
+	}
+	after := make([]map[int]bool, len(units))
+	for _, s := range svcs {
+		i := of(s)
+		for _, n := range s.Settings.WaitFor {
+			if j, ok := byName[n]; ok && j >= 0 && j != i {
+				if after[i] == nil {
+					after[i] = map[int]bool{}
+				}
+				after[i][j] = true
+			}
+		}
+	}
+	var out []unit
+	done := make([]bool, len(units))
+	for len(out) < len(units) {
+		next := -1
+		for i := range units {
+			if done[i] {
+				continue
+			}
+			ready := true
+			for j := range after[i] {
+				ready = ready && done[j]
+			}
+			if ready {
+				next = i
+				break
+			}
+		}
+		if next < 0 { // a loop: the rest keep their order
+			for i := range units {
+				if !done[i] {
+					done[i] = true
+					out = append(out, units[i])
+				}
+			}
+			break
+		}
+		done[next] = true
+		out = append(out, units[next])
+	}
 	return out
 }
 
