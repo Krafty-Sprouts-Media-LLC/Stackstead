@@ -63,7 +63,7 @@ A `compose.yaml` that starts a local database, test containers or published data
 4. Under **What it needs**, fill in the values marked **Needs you**.
 5. Choose **Deploy**.
 
-**A part you did not write.** When the Compose file builds nothing, Add an app in 1.6.0 also proposes one part built from the repository, named like the repository: it assumes your own code is still to be built. The page has no switch to leave it out. If you do not want it, delete it once the app exists: on the app's **Settings** tab, choose the part and use **Delete** in its **Danger zone**. Until then the first deploy also builds it on your server.
+**Nothing is built on your server.** When every part names an image and none has `build:`, **What Stackstead found** says *Every part runs an image your CI builds; nothing is built here*, and Add an app adds no part built from the repository. A Compose file with only databases and local tools (such as `adminer` or `mailpit`) still gets one, because then the app itself is in the repository. An app added with 1.6.0 may have that extra part, named like the repository: delete it on the app's **Settings** tab, in the part's **Danger zone**.
 
 ### 4. Set the release step
 

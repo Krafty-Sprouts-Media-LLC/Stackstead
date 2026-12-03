@@ -284,8 +284,11 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		}
 		p.Found = append(p.Found, because...)
 		// A Compose file with no part built here (databases for local
-		// work, say) still has the app itself in the repository.
-		if !hasBuild(p.Parts) {
+		// work, say) still has the app itself in the repository; one whose
+		// parts all run images, built by its CI, has it there (#1294).
+		if ranByCI(p.Parts) {
+			p.Found = append(p.Found, "Every part runs an image your CI builds; nothing is built here.")
+		} else if !hasBuild(p.Parts) {
 			x := fromDockerfile(&p, f, readFile)
 			for taken(p.Parts, x.Name) {
 				x.Name += "-app"
@@ -321,6 +324,21 @@ func sayComposeChoice(p *Proposal, candidates []string, used string) {
 		msg = "Read `" + used + "`, which describes production; " + strings.Join(others, ", ") + " looks like local development."
 	}
 	p.Found = append(p.Found, msg)
+}
+
+// ranByCI says no part is built here and some part runs an image of the
+// app's own: one that is not a database or a tool for local work (adminer,
+// mailpit).
+func ranByCI(parts []Part) bool {
+	if hasBuild(parts) {
+		return false
+	}
+	for _, x := range parts {
+		if x.Kind == KindImage && !testImages.MatchString(x.Image) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasBuild(parts []Part) bool {
