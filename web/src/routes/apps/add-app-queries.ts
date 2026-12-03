@@ -48,6 +48,8 @@ export type Var = {
 /** What Stackstead would make from a repository (internal/apps Proposal). */
 export type Proposal = {
 	repo: { installationId: number; repoId: number; fullName: string; defaultBranch: string }
+	/** Variables every app part sets the same, offered as one value (#1088). */
+	shared?: { name: string; parts: string[] }[]
 	name: string
 	found: string[]
 	parts: Part[]

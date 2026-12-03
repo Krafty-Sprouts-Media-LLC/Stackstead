@@ -21,6 +21,7 @@ import { type Repository, repositoriesQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Empty } from '@/components/empty'
+import { Switch } from '@/components/ui/switch'
 import { Go } from '@/components/link'
 import { matchRepos } from '@/components/RepoPicker'
 import { Section } from '@/components/section'
@@ -358,6 +359,8 @@ function Choose({
 	const [address, setAddress] = useState<'stackstead' | 'own' | 'none'>('stackstead')
 	const ownDomain = address === 'own'
 	const [showAll, setShowAll] = useState(false)
+	// Variables every part sets the same are shared unless the person keeps them apart (#1088).
+	const [unshared, setUnshared] = useState<Set<string>>(new Set())
 	const need = needMb(parts)
 	const fits = servers.map((s) => ({ ...s, fits: need <= s.freeMb }))
 	// An app built from Git needs a server that builds (#1014), so it comes first (#1032).
@@ -390,6 +393,10 @@ function Choose({
 	// A part left out, or made a database, is not on the web, whatever it was found as (#1014).
 	const onWeb = (p: Part) => p.public && p.kind !== 'left-out' && p.kind !== 'database'
 	const web = sent.find(onWeb)
+	// Offered while every part that sets it is still made as an app part.
+	const shareable = (proposal.shared ?? []).filter((v) =>
+		v.parts.every((n) => parts.some((p) => p.name === n && (p.kind === 'build' || p.kind === 'image'))),
+	)
 	// Whether the app still has a web part, as the person has edited the parts, to offer an address.
 	const hasWeb = parts.some(onWeb)
 	// A part on the web must say its port before anything is made.
@@ -414,6 +421,7 @@ function Choose({
 						parts: sent,
 						values,
 						empty: emptied.map((v) => v.name),
+						share: shareable.filter((v) => !unshared.has(v.name)).map((v) => v.name),
 						releaseStep: splitCommand(release),
 					},
 				})
@@ -866,6 +874,32 @@ function Choose({
 									</span>
 								</li>
 							))}
+					</ul>
+				)}
+				{shareable.length > 0 && (
+					<ul className="mt-3.5 divide-y divide-line" aria-label="Set the same by every part">
+						{shareable.map((v) => (
+							<li key={v.name} className="flex items-center justify-between gap-4 py-2">
+								<span className="min-w-0 flex-1">
+									<span className="font-mono font-medium break-all">{v.name}</span>
+									<span className="block text-note text-ink-3">
+										{v.parts.join(' and ')} set it the same. Shared, it is one value they all read.
+									</span>
+								</span>
+								<Switch
+									aria-label={`Share ${v.name}`}
+									checked={!unshared.has(v.name)}
+									onCheckedChange={(on) =>
+										setUnshared((s) => {
+											const next = new Set(s)
+											if (on) next.delete(v.name)
+											else next.add(v.name)
+											return next
+										})
+									}
+								/>
+							</li>
+						))}
 					</ul>
 				)}
 				<p className="mt-2.5">

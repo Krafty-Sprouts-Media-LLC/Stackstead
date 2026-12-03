@@ -911,3 +911,43 @@ describe('Add an app', () => {
 		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/new/app'))
 	})
 })
+
+describe('Add an app, a variable every part sets the same (#1088)', () => {
+	const twoParts: Proposal = {
+		...happy,
+		parts: [
+			{ ...happy.parts[0], name: 'web' },
+			{ name: 'worker', kind: 'build', what: 'Built from `Dockerfile`', memoryMb: 256, public: false },
+		],
+		variables: [],
+		shared: [
+			{ name: 'BETTER_AUTH_URL', parts: ['web', 'worker'] },
+			{ name: 'LOG_LEVEL', parts: ['web', 'worker'] },
+		],
+	}
+	it('offers to share it, on by default, and sends the names left on', async () => {
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: twoParts, servers: [test01] },
+			},
+			'POST /api/v1/workspaces/w1/apps': { status: 422, body: { error: { message: 'stop here' } } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		const share = await screen.findByRole('switch', { name: 'Share LOG_LEVEL' })
+		expect(share).toBeChecked()
+		expect(
+			screen.getAllByText('web and worker set it the same. Shared, it is one value they all read.'),
+		).toHaveLength(2)
+		await userEvent.click(share)
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await waitFor(() =>
+			expect(
+				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')?.body,
+			).toMatchObject({
+				share: ['BETTER_AUTH_URL'],
+			}),
+		)
+	})
+})
