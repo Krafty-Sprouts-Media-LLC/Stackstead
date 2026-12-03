@@ -50,7 +50,7 @@ func registerAddBack(reg *actions.Registry, d *Deps) {
 				return actions.Result{}, actions.Invalid("Stackstead does not know whether the DNS record for " + host + " was proxied through Cloudflare, so it cannot add it back. Remove the address and add it again, choosing whether it is proxied.")
 			}
 			// Its last address stays, so a record still there is found.
-			if _, err := tx.Exec(ctx, `update dns_records set state = 'ours', detail = '', made = false, updated_at = now()
+			if _, err := tx.Exec(ctx, `update dns_records set state = 'ours', detail = '', made = false, failures = 0, updated_at = now()
 				where host = $1 and workspace_id = $2`, host, c.WorkspaceID); err != nil {
 				return actions.Result{}, err
 			}
