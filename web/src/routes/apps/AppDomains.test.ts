@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addressLine } from '@/routes/apps/AppDomains'
+import { httpsBad, httpsWords, privateName } from '@/routes/apps/AppDomains'
 import type { Address } from '@/routes/services/queries'
 
 const now = Date.parse('2026-11-28T00:00:00Z')
@@ -15,28 +15,38 @@ const own = (over: Partial<Extract<Address, { kind: 'own' }>> = {}): Address => 
 	...over,
 })
 
-describe('addressLine', () => {
-	it('says when the certificate renews, 30 days before it runs out', () => {
-		expect(addressLine(own(), now)).toBe('Your domain. Certificate renews in 34 days.')
+describe('httpsWords', () => {
+	it('says how many days the certificate has left', () => {
+		expect(httpsWords(own(), now)).toBe('64 days left')
+		expect(httpsWords(own({ cert: { host: 'x', notAfter: days(1.5) } }), now)).toBe('1 day left')
 	})
-	it('says a certificate inside the 30 days is being renewed', () => {
-		expect(addressLine(own({ cert: { host: 'x', notAfter: days(12) } }), now)).toBe(
-			'Your domain. The certificate is being renewed.',
+	it('says when it is not there yet or failed', () => {
+		expect(httpsWords(own({ cert: undefined }), now)).toBe('Being issued')
+		expect(httpsWords(own({ cert: undefined, dns: { state: 'missing', records: [] } }), now)).toBe(
+			'Waits for DNS',
+		)
+		const failed = own({ cert: { host: 'x', notAfter: days(3), lastError: 'rate limited' } })
+		expect(httpsWords(failed, now)).toBe('Not issued: rate limited')
+		expect(httpsBad(failed, now)).toBe(true)
+		const out = own({ cert: { host: 'x', notAfter: days(-2) } })
+		expect(httpsWords(out, now)).toBe('Ran out')
+		expect(httpsBad(out, now)).toBe(true)
+		// Waiting is not a failure: it stays quiet.
+		expect(httpsBad(own({ cert: undefined }), now)).toBe(false)
+	})
+	it('says a Stackstead address renews by itself', () => {
+		expect(httpsWords({ kind: 'temporary', host: 'a.sslip.io', note: 'for testing' }, now)).toBe(
+			'Renewed by itself',
 		)
 	})
-	it('gives the DNS fix while the domain does not point here', () => {
-		expect(addressLine(own({ dns: { state: 'missing', records: [], fix: 'Add an A record.' } }), now)).toBe(
-			'Your domain. Add an A record.',
-		)
+})
+
+describe('privateName', () => {
+	it('is the part’s service name on the network', () => {
+		expect(privateName('web')).toBe('web')
+		expect(privateName('telema-pg')).toBe('telema-pg')
 	})
-	it('names the www redirect', () => {
-		expect(addressLine(own({ wwwRedirect: true }), now)).toBe(
-			'Your domain, www.temecms.com sends visitors here. Certificate renews in 34 days.',
-		)
-	})
-	it('calls a temporary address what it is', () => {
-		expect(addressLine({ kind: 'temporary', host: 'a.sslip.io', note: 'for testing' }, now)).toBe(
-			'Its temporary address, for testing.',
-		)
+	it('never keeps a space or capitals, which a name on the network cannot have', () => {
+		expect(privateName('PostgreSQL 18')).toBe('postgresql-18')
 	})
 })

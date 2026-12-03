@@ -58,6 +58,7 @@ const V7_TABS = new Set<string>([
 	'variables',
 	'terminal',
 	'files',
+	'domains',
 	'settings',
 ])
 
@@ -281,11 +282,18 @@ function AppSectionView({
 					</div>
 				)}
 				{section === 'domains' && (
-					<AppDomains
-						parts={(partsOf.data?.parts ?? [])
-							.filter((x) => x.kind !== 'outside')
-							.map((x) => ({ id: x.id, name: x.name, public: x.public }))}
-					/>
+					<div className="grid">
+						{partsOf.data ? (
+							<AppDomains
+								app={p.name}
+								parts={partsOf.data?.parts ?? []}
+								server={partsOf.data?.environment?.serverName}
+								serverId={partsOf.data?.environment?.serverId}
+							/>
+						) : (
+							<p className="text-ink-2">Reading the addresses…</p>
+						)}
+					</div>
 				)}
 				{section === 'way' && (
 					<ProjectStandard

@@ -5,13 +5,51 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
-## [Unreleased]
+## [1.6.0] - 2026-12-03
+
+The new dashboard (V7): the same look, with every page rebuilt for space and flow. Alongside it, the fixes from Telema's and biobele's tests: variables that mean what they say, backups that are only offered when they can be restored, safer addresses and DNS, and signed deploy webhooks. Update with the **Update** button; helpers update themselves. Read **Before you update** first.
 
 ### Before you update
+- **Update every server's helper before using Files.** The Files tab changes nothing on a server whose helper is older than 1.6.0; it says so and asks you to update ([#1228](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1228)).
 - **Some apps' shared variables stay shared with every part** ([#1224](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1224), [#1244](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1244)). Add an app now limits the variables it saves to the app's own parts, and the update does the same for apps it made before, except: apps with a part renamed since, staging or preview copies made earlier, restored deleted apps, and variables added by hand in the first minutes after Add an app. Their variables are left shared with every part. To limit one, open it in Variables and choose the parts it is for.
+- **Compose sizes and limits written with a variable** (`mem_limit: ${WORKER_MEMORY:-3g}`) become changeable per environment only for apps added from now on. For an app added before 1.6.0, import its Compose file again ([#1237](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1237)).
+- **Restore points that are gone are marked so.** Stackstead now checks every backup storage against what it really holds, and a restore point that is no longer there is no longer offered. If you moved a storage to a new bucket before 1.6.0, its older points are marked gone in the current one: true, since they cannot be restored from there, and undone by itself if they show up again. Their data may still be in the old bucket ([#1220](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1220), [#1226](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1226), [#1235](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1235)).
+- **Deploy webhooks: switch to the signed form.** Webhook addresses with the token in them still work, and the token's page now marks them and shows the steps to switch to a signed webhook ([#1210](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1210)).
 
-### Variables
-- **A part added to an app reads the app's shared variables** ([#1244](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1244)). Add a part (and a Compose import into the app's deploy group) puts the part in the app's group, and it reads the variables Add an app saved, from its next deploy. A variable you limited to other parts yourself is not given to it: the dashboard names it and you choose. Leaving the group takes the part off them.
+### The new dashboard (V7)
+- **Rebuilt:** the sidebar and frame, Home, the lists (Servers, Apps, Activity, Deployments, Alerts, Backups), a server and the control server with their Terminal and Settings, workspace Addresses and Settings, and an app's Overview, Deployments, Logs, Metrics, Variables, Addresses, Terminal and Files ([#1165](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1165), [#1175](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1175), [#1176](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1176), [#1178](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1178), [#1182](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1182), [#1187](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1187), [#1191](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1191), [#1192](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1192), [#1193](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1193), [#1198](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1198), [#1200](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1200), [#1227](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1227), [#1228](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1228), [#1239](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1239), [#1240](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1240)). An app's Settings tab keeps its earlier look for now; its V7 version comes in 1.6.1.
+- **An app's Domains tab is now Addresses,** with the addresses inside the server (how its parts reach each other) beside the public ones.
+- **Files:** browse, open, edit, upload and download an app's files. Nothing is ever replaced without asking, a save is refused if the file changed since you opened it, uploads have a size limit and a free-space check, and viewers see the list only ([#1228](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1228)).
+- **What is not built is not shown:** no more "Coming soon" anywhere ([#1194](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1194)).
+
+### Addresses and DNS
+- **One main address per app; the others redirect to it** ([#1164](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1164)).
+- **An app's password covers every address that shows it,** unless you make an address public on purpose, and an address with a password is reached over HTTPS only ([#1177](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1177), [#1183](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1183), [#1186](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1186)).
+- **DNS records move only while Stackstead still owns them;** a record you changed at Cloudflare is left alone and the dashboard says so; a move between IPv4 and IPv6 keeps Cloudflare's proxy setting ([#1205](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1205), [#1248](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1248)).
+
+### Variables and Add an app
+- **A part added to an app reads the app's shared variables** ([#1243](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1243), [#1246](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1246)). Add a part (and a Compose import into the app's deploy group) puts the part in the app's group, and it reads the variables Add an app saved, from its next deploy. A variable you limited to other parts yourself is not given to it: the dashboard names it and you choose. Leaving the group takes the part off them.
+- **A worker gets its app's address,** never another app's ([#1215](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1215), [#1221](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1221), [#1224](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1224)).
+- **A reference you type in the dashboard is filled in at deploy,** a saved value keeps its meaning when you edit it, and a pasted secret is kept exactly as typed ([#1214](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1214), [#1221](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1221)).
+- **Compose files:** a size, limit or time written with a variable (`${NAME:-default}`) is read, changeable per environment, and a missing limit is said plainly; required variables (`${NAME:?}`) are kept ([#1203](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1203), [#1233](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1233), [#1237](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1237)); a required name is asked for whatever names beside it hold ([#1202](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1202)).
+
+### Backups
+- **A deleted app's backups are kept 30 days,** or deleted at once if you choose ([#1168](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1168), [#1213](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1213)).
+- **Restore points retention removed are no longer offered** ([#1206](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1206), [#1208](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1208), [#1211](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1211)).
+
+### Security
+- **Signed deploy webhooks** (GitHub's signature, GitLab's token); an unsigned request is refused before it is read ([#1210](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1210), [#1248](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1248)).
+- **A slow stream no longer stalls a server's helper connection,** and the helper's connection limits say why they refuse ([#1167](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1167), [#1171](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1171)).
+
+### Also fixed
+- **Deploys say why a copy that never answered its health check was stopped** ([#1162](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1162), [#1180](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1180)).
+- **Logs:** an app's own-name secrets stay readable, and the log follow-ups from 1.5.8 ([#1163](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1163)).
+- **The parts map names the real reason,** and only a part whose own start failed shows as failed ([#1212](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1212), [#1222](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1222)).
+- **The changes bar shows only on its own app's pages** ([#1207](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1207)).
+
+### Known
+- **A DNS record you delete at Cloudflare for an address Stackstead tracks is made again within about five minutes,** and Activity says so. To take an address offline, remove it in Stackstead. A change you make to a record is still left alone. This will change in 1.6.1.
+- **An app's Settings tab** keeps its earlier look until 1.6.1.
 
 ## [1.5.8] - 2026-11-30
 
