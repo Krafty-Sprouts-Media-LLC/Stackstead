@@ -260,6 +260,22 @@ func cloudflareRows(ctx context.Context, q db.Querier, wsID uuid.UUID) ([]cfRow,
 	return list, rows.Err()
 }
 
+// SavedZones are the Cloudflare zones saved with every token of workspace
+// wsID, read without opening a token.
+func SavedZones(ctx context.Context, q db.Querier, wsID uuid.UUID) ([]Zone, error) {
+	list, err := cloudflareRows(ctx, q, wsID)
+	if err != nil {
+		return nil, err
+	}
+	var all []Zone
+	for _, r := range list {
+		var zones []Zone
+		_ = json.Unmarshal([]byte(r.zones), &zones)
+		all = append(all, zones...)
+	}
+	return all, nil
+}
+
 // CloudflareFor finds a connected Cloudflare zone that host belongs to,
 // among the zones saved with each token. It never calls Cloudflare, so the
 // background loops can use it freely.

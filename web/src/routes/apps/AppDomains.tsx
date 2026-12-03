@@ -7,7 +7,7 @@
 //     network, who reaches it, and whether the internet can.
 // Beyond the drawing (#1181): an address of an app with a password has the
 // switch "No password on this address" in its menu.
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQueries } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useState } from 'react'
 import type { MapPart } from '@/api/app-map'
 import { api } from '@/api/client'
@@ -21,7 +21,6 @@ import { say } from '@/components/toast7'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { uploadWords } from '@/routes/apps/part/settings/Domains'
-import { serversQuery } from '@/routes/servers/queries'
 import { type Address, type AddressRole, addressListQuery, wsPath } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -103,28 +102,82 @@ export function httpsWords(a: Address, now = Date.now()): string {
 const pointsHere = (a: Address) =>
 	a.kind !== 'own' || a.dns.state === 'points-here' || a.dns.state === 'proxied-cloudflare'
 
-/** A domain with no dot before its last part takes an A record; any other a CNAME. */
-const bare = (host: string) => /^[^.]+\.[^.]+$/.test(host)
+/** The words with the domain's name in bold, as drawn. */
+function bold(words: string, host: string) {
+	const i = words.indexOf(host)
+	if (i < 0) return words
+	return (
+		<>
+			{words.slice(0, i)}
+			<b>{host}</b>
+			{words.slice(i + host.length)}
+		</>
+	)
+}
 
-/** The app's addresses: from the internet, and inside the server. */
+const WAITING = 'Checking every few seconds. It usually takes a minute or two; it can take an hour.'
+
+/**
+ * What the block under a new domain says (#858), from what the server says of it: the record to add
+ * (or to change, when it points elsewhere) and its Copy, or that Stackstead makes it in Cloudflare, or
+ * that the server's address is not known yet; and the wait line, which stops at a domain pointing elsewhere.
+ */
+export function waitWords(a: Address | undefined): {
+	intro: string
+	record: string | null
+	copy: string | null
+	line: { tone: 'wait' | 'found' | 'warn'; text: string }
+} {
+	if (a?.kind !== 'own') return { intro: '', record: null, copy: null, line: { tone: 'wait', text: WAITING } }
+	const elsewhere = a.dns.state === 'elsewhere'
+	const line = pointsHere(a)
+		? { tone: 'found' as const, text: 'Found it. Issuing the certificate…' }
+		: elsewhere
+			? {
+					tone: 'warn' as const,
+					// The server names the records that are not its own, against every address it has.
+					text: `${a.host} points to ${(a.dns.elsewhere?.length ? a.dns.elsewhere : a.dns.records).join(', ')}, not this server.`,
+				}
+			: { tone: 'wait' as const, text: WAITING }
+	if (a.managed)
+		return { intro: 'Stackstead makes this record in Cloudflare.', record: null, copy: null, line }
+	if (!a.record)
+		return {
+			intro:
+				a.recordWait === 'stackstead'
+					? 'The app’s Stackstead address is not ready yet, so the record to add shows here once it is.'
+					: 'The server’s address is not known yet, so the record to add shows here once it has connected.',
+			record: null,
+			copy: null,
+			line,
+		}
+	const { type, value } = a.record
+	const apex =
+		type === 'A' || type === 'AAAA'
+			? ` (a bare domain takes ${type === 'A' ? 'an A' : 'an AAAA'} record)`
+			: ''
+	return {
+		intro: `${elsewhere ? 'Change' : 'Add'} this record where ${a.host}’s DNS is kept${apex}:`,
+		record: `${a.host}  ${type}  ${value}`,
+		copy: value,
+		line,
+	}
+}
+
 export function AppDomains({
 	app,
 	parts,
 	server,
-	serverId,
 }: {
 	app: string
 	parts: MapPart[]
-	/** The environment's server, by name and id (for its address in a DNS record). */
+	/** The environment's server, by name. */
 	server?: string
-	serverId?: string
 }) {
 	const w = useCurrentWorkspace()
 	const admin = atLeast(w.role, 'admin')
 	const web = parts.filter((p) => p.kind === 'app' && p.public)
 	const results = useQueries({ queries: web.map((p) => addressListQuery(w.id, p.id)) })
-	const servers = useQuery({ ...serversQuery(w.id), enabled: !!serverId })
-	const ip = servers.data?.find((s) => s.id === serverId)?.ip
 	const [host, setHost] = useState('')
 	const [mainPick, setMakeMain] = useState<boolean | null>(null)
 	const [busy, setBusy] = useState(false)
@@ -165,6 +218,8 @@ export function AppDomains({
 			setChecking(null)
 			return
 		}
+		// Pointing elsewhere, checking stops and says so (#858).
+		if (waiting && waiting.a.kind === 'own' && waiting.a.dns.state === 'elsewhere') return
 		const t = window.setInterval(() => void refresh(), 5000)
 		return () => window.clearInterval(t)
 	})
@@ -259,16 +314,12 @@ export function AppDomains({
 
 	if (results.some((r) => r.isPending)) return <p className="text-ink-2">Reading the addresses…</p>
 
-	const cname = main?.a.host ?? ''
-	const record = checking
-		? bare(checking)
-			? `${checking}  A  ${ip ?? ''}`
-			: `${checking}  CNAME  ${cname}`
-		: ''
+	const words = waitWords(waiting?.a)
 	const pending =
 		checking &&
 		(!waiting || !pointsHere(waiting.a) || (waiting.a.kind === 'own' && !waiting.a.cert?.notAfter))
-	const found = !!waiting && pointsHere(waiting.a)
+	const found = words.line.tone === 'found'
+	const warn = words.line.tone === 'warn'
 
 	const outside = target ? (
 		<section aria-label="From the internet" data-v7="dm7-sec">
@@ -336,32 +387,32 @@ export function AppDomains({
 						<div data-v7="dm7-a" className="flex min-w-0 items-start gap-2.5">
 							<span className="mt-0.75 inline-flex shrink-0 text-brand">
 								<Glyph
-									name={found ? 'check' : 'spin'}
+									name={found ? 'check' : warn ? 'warn' : 'spin'}
 									size="sm"
-									className={cn(found ? 'text-ok' : 'animate-spin')}
+									className={cn(found ? 'text-ok' : warn ? 'text-warn-ink' : 'animate-spin')}
 								/>
 							</span>
 							<b className="block font-semibold break-all">{checking}</b>
 						</div>
 						<div data-v7="dm7-rec" className="grid gap-2 text-ui">
-							<p>
-								Add this record where <b>{checking}</b>’s DNS is kept
-								{bare(checking) ? ' (a bare domain takes an A record)' : ''}:
-							</p>
-							<div
-								data-v7="dm7-cmd"
-								className="flex items-center gap-3 rounded-12 bg-term px-3.5 py-3 font-mono text-more leading-cmd text-term-ink"
+							<p>{bold(words.intro, checking)}</p>
+							{words.record && (
+								<div
+									data-v7="dm7-cmd"
+									className="flex items-center gap-3 rounded-12 bg-term px-3.5 py-3 font-mono text-more leading-cmd text-term-ink"
+								>
+									<span className="flex-1 overflow-x-auto whitespace-pre">{words.record}</span>
+									<Button size="xs" variant="outline" onClick={() => copy(words.copy ?? '')}>
+										<Glyph name="copy" />
+										Copy
+									</Button>
+								</div>
+							)}
+							<p
+								data-v7="dm7-line"
+								className={cn('text-note', found ? 'text-ok-ink' : warn ? 'text-warn-ink' : 'text-ink-3')}
 							>
-								<span className="flex-1 overflow-x-auto whitespace-pre">{record}</span>
-								<Button size="xs" variant="outline" onClick={() => copy(bare(checking) ? (ip ?? '') : cname)}>
-									<Glyph name="copy" />
-									Copy
-								</Button>
-							</div>
-							<p className={cn('text-note', found ? 'text-ok-ink' : 'text-ink-3')}>
-								{found
-									? 'Found it. Issuing the certificate…'
-									: 'Checking every few seconds. It usually takes a minute or two; it can take an hour.'}
+								{words.line.text}
 							</p>
 						</div>
 						<Button size="sm" variant="ghost" onClick={() => setChecking(null)}>

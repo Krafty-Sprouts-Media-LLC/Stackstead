@@ -288,7 +288,6 @@ function AppSectionView({
 								app={p.name}
 								parts={partsOf.data?.parts ?? []}
 								server={partsOf.data?.environment?.serverName}
-								serverId={partsOf.data?.environment?.serverId}
 							/>
 						) : (
 							<p className="text-ink-2">Reading the addresses…</p>

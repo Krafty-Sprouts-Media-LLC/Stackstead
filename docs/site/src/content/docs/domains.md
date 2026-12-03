@@ -21,7 +21,7 @@ Every app with a port gets a temporary address from its server's IP, through ssl
 1. Open the app, then its **Addresses** tab. Under **From the internet** is the table of the web part's addresses, with the row **Add a domain** on top.
 2. Enter the domain in **Add a domain: app.example.com**, for example `shop.example.com`.
 3. Tick **Make it the main address** if visitors should be sent to it from the other addresses. Choose **Add**.
-4. The tab shows the record to add where the domain's DNS is kept: its type (a bare domain takes an **A record** with the server's IP, for example `203.0.113.7`; a name under a domain takes a CNAME), with **Copy**, and says *Checking every few seconds. It usually takes a minute or two; it can take an hour.* With Cloudflare connected, Stackstead makes the record for you.
+4. The tab shows the record to add where the domain's DNS is kept, with **Copy**, and says *Checking every few seconds. It usually takes a minute or two; it can take an hour.* A bare domain (`example.com`, `example.co.uk`) takes an **A record** with the server's IP, for example `203.0.113.7`, or an **AAAA record** on an IPv6 server; a name under a domain takes a **CNAME** to the app's Stackstead address. Until the server has connected, its address is not known, and the tab says so. With the domain in a Cloudflare zone Stackstead manages, it says *Stackstead makes this record in Cloudflare.* If the domain points somewhere else, checking stops and the tab says where it points, with the record to change.
 5. When the record is found, the tab says *Found it. Issuing the certificate…*, and the address gets HTTPS.
 
 Address changes apply at once; they are not staged and need no deploy.
