@@ -209,7 +209,7 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 			e.Groups = append(e.Groups, planGroup{ID: g.ID, Name: g.Name, ImageRepo: g.ImageRepo, ReleaseCommand: g.ReleaseCommand, ReleasePart: g.ReleasePart})
 		}
 		rows, err := tx.Query(ctx, `select s.id, s.name, s.kind, s.image, s.tag, s.group_id, s.settings, s.source,
-				coalesce((select array_agg(l.database_id order by l.created_at) from database_links l join services ld on ld.id = l.database_id
+				coalesce((select array_agg(l.database_id order by l.created_at, ld.name) from database_links l join services ld on ld.id = l.database_id
 					where l.service_id = s.id and ld.workspace_id = $1), '{}')
 			from services s where s.workspace_id = $1 and s.environment_id = $2 and s.restore_of is null order by lower(s.name), s.id`,
 			c.WorkspaceID, e.ID)
@@ -673,9 +673,11 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 		if !ok || isDB[p.ID] {
 			continue
 		}
-		for _, db := range p.Databases {
+		// In the order they were linked, a moment apart: the first keeps
+		// DATABASE_URL (#1257).
+		for i, db := range p.Databases {
 			if to, ok := ids[db]; ok {
-				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2) on conflict do nothing`, to, app); err != nil {
+				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at) values ($1, $2, now() + $3::int * interval '1 millisecond') on conflict do nothing`, to, app, i); err != nil {
 					return reviveEnv{}, err
 				}
 			}
