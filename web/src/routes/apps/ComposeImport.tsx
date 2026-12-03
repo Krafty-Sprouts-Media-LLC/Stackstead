@@ -24,6 +24,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
+import { LetRead } from '@/routes/apps/let-read'
 import { Choices } from '@/routes/apps/part/database/NewDatabaseDialog'
 import { ToneWord } from '@/routes/apps/part/tone'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -48,9 +49,29 @@ type ImportPlan = {
 }
 
 /** POST .../compose/import. */
-type Imported = { created: string[] | null }
+/** By part: the app's shared values it now reads, and others it could read if let (#1244). */
+type Joined = {
+	reads?: Record<string, string[]> | null
+	could?: Record<string, string[]> | null
+	ids?: Record<string, string> | null
+}
+type Imported = { created: string[] | null } & Joined
 /** POST .../compose/reimport. */
-type Reimported = { added: number; changed: number; notes: string[] | null }
+type Reimported = { added: number; changed: number; notes: string[] | null } & Joined
+
+/** Says what each part put in the app's deploy group reads, and what it could. */
+const joinedNotes = (j: Joined) => [
+	...Object.entries(j.reads ?? {}).map(([p, n]) => `${p} reads ${n.join(', ')} from its next deploy.`),
+	...Object.entries(j.could ?? {}).map(
+		([p, n]) => `${p} could also read ${n.join(', ')}, limited to other parts by hand.`,
+	),
+]
+
+/** The values each part could read if the person lets it, with its id. */
+const offersOf = (j: Joined) =>
+	Object.entries(j.could ?? {})
+		.filter(([p]) => j.ids?.[p])
+		.map(([part, names]) => ({ part, id: j.ids?.[part] ?? '', names }))
 
 const LEVELS: [Level, string, string][] = [
 	['unsupported', 'err', 'Not supported'],
@@ -82,7 +103,11 @@ export function ComposeImportDialog({
 	const [managed, setManaged] = useState<Record<string, boolean>>({})
 	const [step, setStep] = useState<'file' | 'plan' | 'done'>('file')
 	const [fileError, setFileError] = useState('')
-	const [result, setResult] = useState<{ line: string; notes: string[] } | null>(null)
+	const [result, setResult] = useState<{
+		line: string
+		notes: string[]
+		offers?: { part: string; id: string; names: string[] }[]
+	} | null>(null)
 	const base = `/api/v1/workspaces/${w.id}/environments/${envId}/compose`
 	const files = () =>
 		Object.fromEntries(extras.filter((x) => x.name.trim()).map((x) => [x.name.trim(), x.content]))
@@ -113,7 +138,11 @@ export function ComposeImportDialog({
 					method: 'POST',
 					body: { file: text, files: files() },
 				})
-				return { line: `${r.added} added, ${r.changed} changed, staged.`, notes: r.notes ?? [] }
+				return {
+					line: `${r.added} added, ${r.changed} changed, staged.`,
+					notes: [...(r.notes ?? []), ...joinedNotes(r)],
+					offers: offersOf(r),
+				}
 			}
 			const choices = Object.fromEntries(
 				Object.entries(managed)
@@ -127,7 +156,8 @@ export function ComposeImportDialog({
 			const n = r.created?.length ?? 0
 			return {
 				line: `Made ${n} service${n === 1 ? '' : 's'}, staged. Nothing runs until the first deploy.`,
-				notes: [],
+				notes: joinedNotes(r),
+				offers: offersOf(r),
 			}
 		},
 		onSuccess: async (r) => {
@@ -388,6 +418,9 @@ export function ComposeImportDialog({
 								))}
 							</ul>
 						)}
+						{result.offers?.map((o) => (
+							<LetRead key={o.id} ws={w.id} serviceId={o.id} part={o.part} who={o.part} names={o.names} />
+						))}
 						<p className="text-ink-3">
 							Review the staged changes from the bar on the environment page, then deploy. Fix the warnings
 							first if they matter for you.

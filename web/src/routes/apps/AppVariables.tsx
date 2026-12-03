@@ -658,7 +658,10 @@ export function AppVariables({
 				secret: v.secret,
 				...(v.asFile ? { asFile: v.asFile } : {}),
 				...(scopeOf(v) === 'part' && v.serviceId ? { serviceId: v.serviceId } : {}),
-				...(scopeOf(v) === 'parts' || scopeOf(v) === 'none' ? { limitedTo: v.limitedTo ?? [] } : {}),
+				// The parts the form showed: a part that joined the app since keeps it (#1244).
+				...(scopeOf(v) === 'parts' || scopeOf(v) === 'none'
+					? { limitedTo: v.limitedTo ?? [], limitedToWas: v.limitedTo ?? [] }
+					: {}),
 			})
 			setEditing(null)
 			await refresh()
@@ -802,7 +805,9 @@ export function AppVariables({
 					secret,
 					...(own ? { serviceId: view } : {}),
 					...(!own && had && scopeOf(had) === 'part' && had.serviceId ? { serviceId: had.serviceId } : {}),
-					...(!own && had && scopeOf(had) === 'parts' ? { limitedTo: had.limitedTo ?? [] } : {}),
+					...(!own && had && scopeOf(had) === 'parts'
+						? { limitedTo: had.limitedTo ?? [], limitedToWas: had.limitedTo ?? [] }
+						: {}),
 				})
 				n++
 				const text = keptAsText(l.name, l.value, r, secret)

@@ -13,6 +13,7 @@ import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { couldWords, type GroupValues, readsWords, shareWith, stopsWords } from '@/routes/apps/app-values'
 import { Labelled } from '@/routes/apps/part/settings/words'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
@@ -88,21 +89,33 @@ export function DeployBehaviour({ s }: { s: Service }) {
 	const [pattern, setPattern] = useState(s.group?.watchPattern ?? '')
 	const [every, setEvery] = useState(goEvery(s.group?.watchEvery))
 	const done = () => refresh(w.id, s.id, s.environmentId)
-	// A part that joins a group reads the shared values limited to its parts (#1242).
+	// A part that joins an app's group reads the app's shared values; one that
+	// leaves stops. A value limited to other parts by hand is only offered (#1244).
 	const putGroup = async (groupId: string | null) => {
-		const r = await api<{ reads?: string[] }>(`${wsPath(w.id)}/services/${s.id}/group`, {
+		const r = await api<GroupValues>(`${wsPath(w.id)}/services/${s.id}/group`, {
 			method: 'PUT',
 			body: { groupId },
 		})
 		await done()
-		return r?.reads ?? []
+		// One choice for each value: any of them may be a secret.
+		for (const n of r?.could ?? [])
+			toast.message(couldWords(s.name, [n]), {
+				action: {
+					label: `Let it read ${n}`,
+					onClick: () =>
+						void shareWith(w.id, s.id, [n]).then(
+							() => toast.success(`${s.name} reads ${n} from its next deploy.`),
+							(e) => toast.error(e instanceof Error ? e.message : 'Nothing was changed. Try again.'),
+						),
+				},
+			})
+		return r ?? {}
 	}
-	const readsToo = (reads: string[]) => (reads.length ? ` It now reads ${reads.join(', ')} too.` : '')
 
 	const setGroup = (groupId: string | null, ok: string) =>
 		group.run(
 			() => putGroup(groupId),
-			(reads) => ok + readsToo(reads),
+			(g) => ok + readsWords(g),
 		)
 
 	// Leaving is one click away from losing the release step, so it asks first, and its toast can undo it.
@@ -113,11 +126,11 @@ export function DeployBehaviour({ s }: { s: Service }) {
 		if (!was) return
 		await group.run(
 			() => putGroup(null),
-			`${s.name} left ${name}. Its release step no longer runs for it.`,
+			(g) => `${s.name} left ${name}. Its release step no longer runs for it.${stopsWords(g)}`,
 			() => {
 				void group.run(
 					() => putGroup(was),
-					(reads) => `${s.name} is back in ${name}.${readsToo(reads)}`,
+					(g) => `${s.name} is back in ${name}.${readsWords(g)}`,
 				)
 			},
 		)

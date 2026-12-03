@@ -131,6 +131,9 @@ func RegisterActions(reg *actions.Registry) {
 				Image         string
 				Tag           string
 				Settings      json.RawMessage
+				// GroupID puts the part in a deploy group: Add a part sends
+				// its app's, so the part is one of the app's parts (#1244).
+				GroupID *uuid.UUID
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -164,15 +167,33 @@ func RegisterActions(reg *actions.Registry) {
 			if err := NamesFree(ctx, tx, env.ID, uuid.Nil, settings.Aliases); err != nil {
 				return actions.Result{}, err
 			}
+			groupNote := ""
+			if in.GroupID != nil {
+				g, err := GetGroup(ctx, tx, c.Actor, c.WorkspaceID, *in.GroupID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if g.EnvironmentID != env.ID {
+					return actions.Result{}, actions.Invalid("A service can only join a deploy group in its own environment.")
+				}
+				groupNote = " It deploys with group " + g.Name + "."
+			}
 			id := uuid.Must(uuid.NewV7())
 			b, _ := json.Marshal(settings)
-			if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'app', $4, $5, $6, $7)`,
-				id, c.WorkspaceID, env.ID, name, image, tag, b); err != nil {
+			if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings, group_id) values ($1, $2, $3, 'app', $4, $5, $6, $7, $8)`,
+				id, c.WorkspaceID, env.ID, name, image, tag, b, in.GroupID); err != nil {
 				return actions.Result{}, err
 			}
+			reads, could := []string{}, []string{}
+			if in.GroupID != nil {
+				if reads, could, err = variables.JoinGroup(ctx, tx, c.WorkspaceID, env.ID, id, *in.GroupID); err != nil {
+					return actions.Result{}, err
+				}
+			}
 			return actions.Result{
-				Output:   map[string]any{"id": id, "name": name},
-				Activity: activity.Entry{Summary: "Added app " + name + " (" + image + ":" + tag + ") to " + env.Name + ". It starts with the first deploy.", TargetKind: "service", TargetID: id.String()},
+				Output: map[string]any{"id": id, "name": name, "reads": nonNil(reads), "could": nonNil(could)},
+				Activity: activity.Entry{Summary: "Added app " + name + " (" + image + ":" + tag + ") to " + env.Name + "." + groupNote + valuesNote(reads, could, nil) + " It starts with the first deploy.",
+					TargetKind: "service", TargetID: id.String()},
 			}, nil
 		},
 	})
@@ -476,7 +497,7 @@ func RegisterActions(reg *actions.Registry) {
 			if s.Kind == KindDatabase {
 				return actions.Result{}, errDatabase
 			}
-			summary := s.Name + " no longer deploys with a group"
+			summary := s.Name + " no longer deploys with a group."
 			if in.GroupID != nil {
 				g, err := GetGroup(ctx, tx, c.Actor, c.WorkspaceID, *in.GroupID)
 				if err != nil {
@@ -485,30 +506,43 @@ func RegisterActions(reg *actions.Registry) {
 				if g.EnvironmentID != s.EnvironmentID {
 					return actions.Result{}, actions.Invalid("A service can only join a deploy group in its own environment.")
 				}
-				summary = s.Name + " now deploys with group " + g.Name
+				summary = s.Name + " now deploys with group " + g.Name + "."
 			}
 			if _, err := tx.Exec(ctx, `update services set group_id = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID, in.GroupID); err != nil {
 				return actions.Result{}, err
 			}
-			// A part that joins an app's group is one of the app's parts: it
-			// reads the values limited to them, as Add an app saves them (#1242).
-			reads := []string{}
-			if in.GroupID != nil {
-				var peers []uuid.UUID
-				if err := tx.QueryRow(ctx, `select coalesce(array_agg(id), '{}') from services where workspace_id = $1 and group_id = $2 and id <> $3`,
-					c.WorkspaceID, *in.GroupID, s.ID).Scan(&peers); err != nil {
-					return actions.Result{}, err
-				}
-				names, err := variables.JoinParts(ctx, tx, c.WorkspaceID, s.EnvironmentID, s.ID, peers)
-				if err != nil {
-					return actions.Result{}, err
-				}
-				if len(names) > 0 {
-					reads = names
-					summary += "; it now reads the group's shared values " + strings.Join(names, ", ")
-				}
+			reads, could, dropped, err := variables.MoveGroup(ctx, tx, c.WorkspaceID, s.EnvironmentID, s.ID, s.GroupID, in.GroupID)
+			if err != nil {
+				return actions.Result{}, err
 			}
-			return actions.Result{Output: map[string]any{"ok": true, "reads": reads}, Activity: activity.Entry{Summary: summary, TargetKind: "service", TargetID: s.ID.String()}}, nil
+			return actions.Result{
+				Output:   map[string]any{"ok": true, "reads": nonNil(reads), "could": nonNil(could), "noLonger": nonNil(dropped)},
+				Activity: activity.Entry{Summary: summary + valuesNote(reads, could, dropped), TargetKind: "service", TargetID: s.ID.String()},
+			}, nil
 		},
 	})
+}
+
+func nonNil(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
+}
+
+// valuesNote says, for Activity, which of the app's shared values a part
+// now reads or no longer reads, and which others it could read if a person
+// lets it (#1244).
+func valuesNote(reads, could, dropped []string) string {
+	out := ""
+	if len(reads) > 0 {
+		out += " It now reads the app's shared variables " + strings.Join(reads, ", ") + " (with its next deploy)."
+	}
+	if len(dropped) > 0 {
+		out += " It no longer reads the app's shared variables " + strings.Join(dropped, ", ") + " (with its next deploy)."
+	}
+	if len(could) > 0 {
+		out += " It could also read " + strings.Join(could, ", ") + ", limited to other parts by hand; it does not unless someone lets it."
+	}
+	return out
 }
