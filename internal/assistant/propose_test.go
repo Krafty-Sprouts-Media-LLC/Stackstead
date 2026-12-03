@@ -186,12 +186,12 @@ func TestProposalStateIsKeptOnce(t *testing.T) {
 	if err != nil || msgs[0].ToolResults[0].Receipt.Proposal.State != assistant.ProposalApplied {
 		t.Fatalf("stored %v %+v", err, msgs)
 	}
-	// Applying that changed nothing gives the card back.
-	if err := set(assistant.ProposalApplied, ""); err != nil {
-		t.Fatal(err)
+	// An applied card is never opened again.
+	if err := set(assistant.ProposalApplied, ""); !errors.Is(err, assistant.ErrBadContext) {
+		t.Fatalf("reopening an applied card = %v", err)
 	}
-	if err := set("", assistant.ProposalDeclined); err != nil {
-		t.Fatal(err)
+	if err := set("", assistant.ProposalDeclined); !errors.Is(err, assistant.ErrProposalChanged) {
+		t.Fatalf("declining after applying = %v", err)
 	}
 	if err := set("", "shout"); !errors.Is(err, assistant.ErrBadContext) {
 		t.Fatalf("an unknown state = %v", err)

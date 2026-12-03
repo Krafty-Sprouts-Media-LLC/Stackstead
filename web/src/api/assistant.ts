@@ -214,8 +214,15 @@ const why = (e: unknown) => (e instanceof Error ? e.message : 'Something went wr
 /**
  * Applies a proposal as the person, through the calls the settings pages make.
  * deploy false saves a memory change and leaves the deploy (and what else waits) for later.
+ * onWritten runs once the first write (the restart, or the memory setting) has succeeded: the card is
+ * recorded as applied only then, so a failed first write leaves it open and an applied one is never reopened.
  */
-export async function applyProposal(ws: string, p: Proposal, deploy = true): Promise<void> {
+export async function applyProposal(
+	ws: string,
+	p: Proposal,
+	deploy = true,
+	onWritten?: () => Promise<void>,
+): Promise<void> {
 	const root = `/api/v1/workspaces/${ws}`
 	if (p.kind === 'restart') {
 		try {
@@ -223,6 +230,7 @@ export async function applyProposal(ws: string, p: Proposal, deploy = true): Pro
 		} catch (e) {
 			throw new ApplyError(`${p.service} was not restarted: ${why(e)}.`, false)
 		}
+		await onWritten?.()
 		return
 	}
 	try {
@@ -233,6 +241,7 @@ export async function applyProposal(ws: string, p: Proposal, deploy = true): Pro
 	} catch (e) {
 		throw new ApplyError(`The memory was not changed and nothing was deployed: ${why(e)}.`, false)
 	}
+	await onWritten?.()
 	if (!deploy) return
 	try {
 		await api(`${root}/services/${p.serviceId}/deploy`, { method: 'POST', body: {} })

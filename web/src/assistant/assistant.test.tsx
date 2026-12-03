@@ -251,7 +251,7 @@ describe('The assistant dock', () => {
 		})
 		fireEvent.click(within(card).getByRole('button', { name: 'Apply' }))
 		const box = await screen.findByRole('alertdialog')
-		expect(within(box).getByText(/up from 512 MB, and is deployed/)).toBeInTheDocument()
+		expect(within(box).getByText(/\(up from 512 MB\), and is deployed/)).toBeInTheDocument()
 		expect(within(box).getByText(/It is down for a moment/)).toBeInTheDocument()
 		expect(calls.some((c) => c.method === 'PATCH' || c.method === 'PUT')).toBe(false)
 		fireEvent.click(within(box).getByRole('button', { name: 'Apply and deploy' }))
@@ -259,9 +259,10 @@ describe('The assistant dock', () => {
 		const order = calls
 			.filter((c) => c.method !== 'GET' && !c.path.endsWith('/ask'))
 			.map((c) => `${c.method} ${c.path}`)
+		// Recorded as applied only after the first write succeeded, before the deploy.
 		expect(order).toEqual([
-			`PUT ${W}/assistant/conversations/c1/proposals/call_1`,
 			`PATCH ${W}/services/s1/settings`,
+			`PUT ${W}/assistant/conversations/c1/proposals/call_1`,
 			`POST ${W}/services/s1/deploy`,
 		])
 		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ from: '', to: 'applied' })
@@ -291,6 +292,13 @@ describe('The assistant dock', () => {
 		expect(within(box).getByText('shop-web: port changed')).toBeInTheDocument()
 		expect(within(box).getByRole('radio', { name: 'Deploy everything waiting' })).toBeChecked()
 		fireEvent.click(within(box).getByRole('radio', { name: 'Only the memory change' }))
+		expect(
+			within(box).getByText("Save shop-web's memory as 1 GB; it goes live with the next deploy"),
+		).toBeInTheDocument()
+		expect(
+			within(box).getByText(/It is saved now and goes live with the next deploy; nothing restarts now/),
+		).toBeInTheDocument()
+		expect(within(box).queryByText(/is deployed|down for a moment/)).not.toBeInTheDocument()
 		fireEvent.click(within(box).getByRole('button', { name: 'Save the memory' }))
 		await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
 		expect(calls.some((c) => c.path.endsWith('/deploy'))).toBe(false)
@@ -345,24 +353,7 @@ describe('The assistant dock', () => {
 		expect(calls.some((c) => c.method === 'PATCH')).toBe(false)
 	})
 
-	it('a card already applied elsewhere is refused and nothing is changed', async () => {
-		const { calls, card } = await proposed(PROP, {
-			[`PUT ${W}/assistant/conversations/c1/proposals/call_1`]: apiError(
-				409,
-				'proposal_changed',
-				'This suggestion was already applied or turned down.',
-			),
-		})
-		fireEvent.click(within(card).getByRole('button', { name: 'Apply' }))
-		const box = await screen.findByRole('alertdialog')
-		fireEvent.click(within(box).getByRole('button', { name: 'Apply and deploy' }))
-		expect(
-			await within(box).findByText('This suggestion was already applied or turned down.'),
-		).toBeInTheDocument()
-		expect(calls.some((c) => c.method === 'PATCH')).toBe(false)
-	})
-
-	it('a memory change that fails gives the card back and says nothing was changed', async () => {
+	it('a memory change that fails leaves the card open and records nothing', async () => {
 		const { calls, card } = await proposed(PROP, {
 			[`PATCH ${W}/services/s1/settings`]: apiError(422, 'invalid', 'More than the server has.'),
 		})
@@ -374,11 +365,71 @@ describe('The assistant dock', () => {
 				'The memory was not changed and nothing was deployed: More than the server has.',
 			),
 		).toBeInTheDocument()
-		const puts = calls.filter((c) => c.method === 'PUT').map((c) => c.body)
-		expect(puts).toEqual([
-			{ from: '', to: 'applied' },
-			{ from: 'applied', to: '' },
-		])
+		expect(calls.some((c) => c.method === 'PUT')).toBe(false)
+		expect(calls.some((c) => c.path.endsWith('/deploy'))).toBe(false)
+	})
+
+	it('a card applied elsewhere in the meantime is said, not applied twice silently', async () => {
+		const err = vi.spyOn(toast, 'error')
+		const { card, dock } = await proposed(PROP, {
+			[`PATCH ${W}/services/s1/settings`]: { body: {} },
+			[`POST ${W}/services/s1/deploy`]: { body: {} },
+			[`PUT ${W}/assistant/conversations/c1/proposals/call_1`]: apiError(
+				409,
+				'proposal_changed',
+				'This suggestion was already applied or turned down.',
+			),
+		})
+		fireEvent.click(within(card).getByRole('button', { name: 'Apply' }))
+		const box = await screen.findByRole('alertdialog')
+		fireEvent.click(within(box).getByRole('button', { name: 'Apply and deploy' }))
+		await waitFor(() =>
+			expect(err).toHaveBeenCalledWith('This suggestion was already applied or turned down.'),
+		)
+		expect(await within(dock).findByText(/^Applied: Give shop-web/)).toBeInTheDocument()
+		err.mockRestore()
+	})
+
+	it('asks again when what is waiting changed after the box opened', async () => {
+		let reads = 0
+		const { calls, card } = await proposed(PROP, {
+			[`PATCH ${W}/services/s1/settings`]: { body: {} },
+			[`GET ${W}/environments/e1/staged`]: () => {
+				reads++
+				return {
+					body: {
+						changes:
+							reads === 1
+								? []
+								: [
+										{
+											id: 'c9',
+											kind: 'setting',
+											serviceId: 's1',
+											serviceName: 'shop-web',
+											target: 'port',
+											change: 'changed',
+										},
+									],
+					},
+				}
+			},
+		})
+		fireEvent.click(within(card).getByRole('button', { name: 'Apply' }))
+		const box = await screen.findByRole('alertdialog')
+		fireEvent.click(within(box).getByRole('button', { name: 'Apply and deploy' }))
+		expect(
+			await within(box).findByText('What is waiting on shop-web changed. Check the list and apply again.'),
+		).toBeInTheDocument()
+		expect(await within(box).findByText('shop-web: port changed')).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'PATCH' || c.method === 'PUT')).toBe(false)
+	})
+
+	it('a smaller size is said to be down from, not up', async () => {
+		const { card } = await proposed({ ...PROP, currentMb: 2048, memoryMb: 1024 })
+		fireEvent.click(within(card).getByRole('button', { name: 'Apply' }))
+		const box = await screen.findByRole('alertdialog')
+		expect(within(box).getByText(/\(down from 2 GB\)/)).toBeInTheDocument()
 	})
 
 	it('a deploy that fails after the setting was saved says it goes live with the next deploy', async () => {

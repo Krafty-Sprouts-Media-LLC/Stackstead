@@ -25,6 +25,21 @@ export function proposalTitle(p: Proposal): string {
 	return `Give ${p.service}'s memory ${from}to ${to}, then deploy it`
 }
 
+/** "up from 512 MB" or "down from 2 GB", or nothing when the size is not changing. */
+function change(p: Proposal): string {
+	const cur = p.currentMb ?? 0
+	const to = p.memoryMb ?? 0
+	if (!cur || cur === to) return ''
+	return ` (${to > cur ? 'up' : 'down'} from ${mem(cur * MB)})`
+}
+
+/** What a list of waiting changes is, for telling whether it is the one the person was shown. */
+const sig = (list: StagedChange[]) =>
+	list
+		.map((c) => `${c.id}:${c.change}:${c.target}`)
+		.sort()
+		.join('|')
+
 const waitingLine = (c: StagedChange) => `${c.serviceName ?? 'Shared variables'}: ${c.target} ${c.change}`
 
 export function ProposalCard({ p, conversationId }: { p: Proposal; conversationId?: string }) {
@@ -41,18 +56,22 @@ export function ProposalCard({ p, conversationId }: { p: Proposal; conversationI
 	if (state === 'applied') return <p className="text-note text-ink-2">Applied: {title}.</p>
 
 	const where = `${p.project}, ${p.environment}`
+	/** The part's state and every change waiting on it, read fresh, never from the cache: what is shown is what a deploy would take live. */
+	const read = async () => {
+		const svc = await qc.fetchQuery({ ...serviceQuery(ws, p.serviceId), staleTime: 0 })
+		const waiting = memory
+			? (await qc.fetchQuery({ ...stagedQuery(ws, svc.environmentId), staleTime: 0 })).filter(
+					(c) => c.serviceId === p.serviceId || c.serviceId === null,
+				)
+			: []
+		return { running: svc.status === 'running', waiting }
+	}
 	const open = async () => {
 		setLooking(true)
 		try {
-			// Read fresh, never from the cache: what is shown is what a deploy would take live.
-			const svc = await qc.fetchQuery({ ...serviceQuery(ws, p.serviceId), staleTime: 0 })
-			const waiting = memory
-				? (await qc.fetchQuery({ ...stagedQuery(ws, svc.environmentId), staleTime: 0 })).filter(
-						(c) => c.serviceId === p.serviceId || c.serviceId === null,
-					)
-				: []
+			const now = await read()
 			setScope('all')
-			setAsk({ running: svc.status === 'running', waiting })
+			setAsk(now)
 		} catch {
 			// Nothing is applied that could not be shown first.
 			toast.error(`Could not check ${p.service}. Nothing was changed.`)
@@ -69,10 +88,25 @@ export function ProposalCard({ p, conversationId }: { p: Proposal; conversationI
 		}
 	}
 	const apply = async () => {
-		// Claim the card first: a second Apply, here or in another window, is refused.
-		if (conversationId) await setProposalState(ws, conversationId, p.callId, '', 'applied')
+		if (ask && memory) {
+			// What waits may have changed since the box opened: if so, show it again and ask again.
+			const now = await read()
+			if (sig(now.waiting) !== sig(ask.waiting)) {
+				setAsk(now)
+				throw new Error(`What is waiting on ${p.service} changed. Check the list and apply again.`)
+			}
+		}
+		// Recorded as applied only once the first write has succeeded: a failed one leaves the card open, an applied one is never reopened.
+		const record = async () => {
+			try {
+				if (conversationId) await setProposalState(ws, conversationId, p.callId, '', 'applied')
+			} catch (e) {
+				toast.error(e instanceof Error ? e.message : 'Could not record that.')
+			}
+			setState('applied')
+		}
 		try {
-			await applyProposal(ws, p, scope === 'all')
+			await applyProposal(ws, p, scope === 'all', record)
 			toast.success(
 				!memory
 					? `${p.service} is restarting.`
@@ -81,18 +115,17 @@ export function ProposalCard({ p, conversationId }: { p: Proposal; conversationI
 						: `${p.service}'s memory setting is saved and goes live with the next deploy.`,
 			)
 		} catch (e) {
-			if (e instanceof ApplyError && !e.changed) {
-				// Nothing changed: give the card back, and keep the box open with the reason.
-				if (conversationId)
-					await setProposalState(ws, conversationId, p.callId, 'applied', '').catch(() => {})
-				throw e
-			}
+			// Nothing was written: keep the box open with the reason. Otherwise it is said once and the card is applied.
+			if (e instanceof ApplyError && !e.changed) throw e
 			toast.error(e instanceof Error ? e.message : 'Something went wrong.')
 		}
-		setState('applied')
 		void qc.invalidateQueries({ queryKey: ['staged', ws] })
 		void qc.invalidateQueries({ queryKey: ['deployments', ws] })
 	}
+	const only = memory && scope === 'only'
+	const dialogTitle = only
+		? `Save ${p.service}'s memory as ${mem((p.memoryMb ?? 0) * MB)}; it goes live with the next deploy`
+		: title
 	const others = ask?.waiting ?? []
 	return (
 		<fieldset
@@ -117,14 +150,16 @@ export function ProposalCard({ p, conversationId }: { p: Proposal; conversationI
 				<Confirm7
 					open
 					onOpenChange={(o) => !o && setAsk(null)}
-					title={title}
+					title={dialogTitle}
 					action={memory && scope === 'only' ? 'Save the memory' : memory ? 'Apply and deploy' : 'Restart'}
 					onConfirm={apply}
 					desc={
 						<>
 							<span className="block">
 								{memory
-									? `In ${where}. ${p.service} gets a limit of ${mem((p.memoryMb ?? 0) * MB)}${p.currentMb ? `, up from ${mem(p.currentMb * MB)}` : ''}, and is deployed. ${ask.running ? 'It is down for a moment while it restarts. ' : ''}Its data is not touched.`
+									? only
+										? `In ${where}. ${p.service} gets a limit of ${mem((p.memoryMb ?? 0) * MB)}${change(p)}. It is saved now and goes live with the next deploy; nothing restarts now. Its data is not touched.`
+										: `In ${where}. ${p.service} gets a limit of ${mem((p.memoryMb ?? 0) * MB)}${change(p)}, and is deployed. ${ask.running ? 'It is down for a moment while it restarts. ' : ''}Its data is not touched.`
 									: `In ${where}. ${p.service} restarts${ask.running ? ' and is down for a moment' : ''}.`}
 							</span>
 							{others.length > 0 && (

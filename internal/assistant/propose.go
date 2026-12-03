@@ -34,8 +34,9 @@ const (
 	ProposeRestart = "restart" // restart a part (service.restart)
 )
 
-// proposeMemoryMB are the limits a part may be proposed: the sizes an alert's memory fix
-// offers (internal/alerts memorySizes), a subset of what the part's Memory line allows.
+// proposeMemoryMB are the limits a part may be proposed. They are a copy of
+// the list an alert's memory fix offers (memorySizes in internal/alerts/fix.go):
+// keep the two the same.
 var proposeMemoryMB = []int{384, 512, 768, 1024, 2048, 3072}
 
 // What a stored proposal came to. Empty is still open: the person has not chosen.
@@ -173,13 +174,12 @@ func (d ToolDeps) outsidePage(ctx context.Context, project uuid.UUID) bool {
 var ErrProposalChanged error = sentence("This suggestion was already applied or turned down.")
 
 // SetProposalState records what became of a proposal in the stored receipt, if
-// it is still in state from: "" to applied or declined, or applied back to ""
-// when applying changed nothing. Done under a lock, so one card is applied once.
+// it is still in state from. Only "" to applied or declined exists: a card that
+// is applied or turned down is never open again. Done under a lock.
 func SetProposalState(ctx context.Context, pool interface {
 	Begin(context.Context) (pgx.Tx, error)
 }, conv uuid.UUID, callID, from, to string) error {
-	ok := (from == "" && (to == ProposalApplied || to == ProposalDeclined)) || (from == ProposalApplied && to == "")
-	if !ok {
+	if from != "" || (to != ProposalApplied && to != ProposalDeclined) {
 		return ErrBadContext
 	}
 	tx, err := pool.Begin(ctx)
