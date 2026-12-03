@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
 	"github.com/coder/websocket"
@@ -49,6 +50,9 @@ type RunOptions struct {
 	// Firewall is what CheckFirewall found when the helper started, sent in
 	// every Hello; nil when it did not look.
 	Firewall *proto.Firewall
+	// OwnLog keeps the helper's own log (#880); own-log search jobs read
+	// it, with or without Docker. nil answers that no log is kept.
+	OwnLog *logkeep.Own
 }
 
 // RetryNewAddressEvery is how often a helper that fell back to the control
@@ -309,7 +313,7 @@ func Run(ctx context.Context, o RunOptions) error {
 					if i > 0 {
 						h.Link = &proto.LinkNote{Using: cu, Wanted: cands[0], Why: err.Error(), LastResort: ls.lastResort(cu)}
 					}
-					err = session(ctx, cu, cfg, h, buf, &interval, fresh, changed, rec, o.Logf, up, connected, ls)
+					err = session(ctx, cu, cfg, h, buf, &interval, fresh, changed, rec, o.Logf, up, connected, ls, o.OwnLog)
 				}
 			}
 			if herr != nil {
@@ -359,7 +363,7 @@ func Run(ctx context.Context, o RunOptions) error {
 	return nil
 }
 
-func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello proto.Hello, buf *ring, interval *atomic.Int64, fresh, changed chan struct{}, rec *Reconciler, logf func(string, ...any), up Updater, connected chan struct{}, ls *links) error {
+func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello proto.Hello, buf *ring, interval *atomic.Int64, fresh, changed chan struct{}, rec *Reconciler, logf func(string, ...any), up Updater, connected chan struct{}, ls *links, own *logkeep.Own) error {
 	up.HTTP = httpClient(tlsCfg) // updates download over the address this connection uses
 	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -677,7 +681,9 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				}
 				go func() {
 					res := proto.JobResult{ID: j.ID, Step: string(j.Kind), Message: "This server cannot run apps: Docker is not available on it. Install Docker, then restart the helper."}
-					if rec != nil {
+					if j.Kind == proto.JobOwnLogSearch || j.Kind == proto.JobOwnLogAround {
+						res = OwnLogJob(sctx, own, j)
+					} else if rec != nil {
 						res = rec.RunJobWith(sctx, j, func(l proto.JobLog) error { return send(proto.TypeJobLog, l) })
 					}
 					if err := send(proto.TypeJobResult, res); err != nil {

@@ -37,7 +37,11 @@ func TestRestoreUsesTheDatabasesUser(t *testing.T) {
 		t.Fatalf("restore failed: %s", res.Message)
 	}
 	for _, cmd := range h.d.execs {
-		if got := strings.Join(cmd, " "); !strings.Contains(got, "-U shop -d orders") {
+		got := strings.Join(cmd, " ")
+		if got == "pg_restore --schema-only -f -" { // reads the dump's roles (#808); connects to nothing
+			continue
+		}
+		if !strings.Contains(got, "-U shop -d orders") {
 			t.Fatalf("command = %q", got)
 		}
 	}
