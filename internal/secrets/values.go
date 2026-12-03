@@ -45,7 +45,9 @@ func openRows[T any](ctx context.Context, q Querier, box *Box, query string, aad
 		if len(sealed) == 0 {
 			continue
 		}
-		if b, err := box.Open(sealed, aad(id, part)); err == nil {
+		b, err := box.Open(sealed, aad(id, part))
+		note(ctx, query, id, err == nil)
+		if err == nil {
 			out = append(out, Forms(b)...)
 		}
 	}

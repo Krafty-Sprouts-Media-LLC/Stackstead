@@ -98,6 +98,7 @@ type fakeRestic struct {
 	dataDir string
 	master  []byte // the master key the backed-up data folder holds; nil for none
 	dump    string
+	version string // the version tag the backups carry; empty for none
 	calls   []string
 }
 
@@ -109,7 +110,12 @@ func (f *fakeRestic) run(_ context.Context, repo proto.Repo, _ []byte, args []st
 	switch args[0] {
 	case "snapshots":
 		t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
-		return "", json.NewEncoder(out).Encode([]platformSnapshot{snap("db1", "database", t0), snap("f1", "files", t0.Add(time.Minute))})
+		db, files := snap("db1", "database", t0), snap("f1", "files", t0.Add(time.Minute))
+		if f.version != "" {
+			db.Tags = append(db.Tags, "version:"+f.version)
+			files.Tags = append(files.Tags, "version:"+f.version)
+		}
+		return "", json.NewEncoder(out).Encode([]platformSnapshot{db, files})
 	case "restore":
 		if f.master != nil {
 			return "", os.WriteFile(filepath.Join(f.dataDir, "master.key"), f.master, 0o600)
@@ -195,5 +201,61 @@ func TestPlatformRestoreWritesTheKitsMasterWhenTheBackupHasNone(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(f.dataDir, "master.key"))
 	if err != nil || !bytes.Equal(got, testMaster) {
 		t.Fatalf("master.key = %x %v", got, err)
+	}
+}
+
+// A rehearsal (#1307) reads the live backup bucket: every restic call it
+// makes carries --no-lock, so restic writes no lock file there.
+func TestPlatformRestoreWithNoLockLocksNothing(t *testing.T) {
+	f := &fakeRestic{dataDir: t.TempDir(), master: testMaster, dump: "PGDMP"}
+	p, _ := restoreFor(t, f, true)
+	p.NoLock = true
+	if _, err := p.Run(context.Background(), testKit(), proto.Repo{AccessKeyID: "id"}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.calls) != 3 {
+		t.Fatalf("calls = %v", f.calls)
+	}
+	for _, c := range f.calls {
+		if !strings.Contains(c, "--no-lock") {
+			t.Fatalf("%q runs without --no-lock", c)
+		}
+	}
+	// The real rebuild keeps restic's usual locking.
+	f2 := &fakeRestic{dataDir: t.TempDir(), master: testMaster, dump: "PGDMP"}
+	p2, _ := restoreFor(t, f2, true)
+	if _, err := p2.Run(context.Background(), testKit(), proto.Repo{AccessKeyID: "id"}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(f2.calls, "|"), "--no-lock") {
+		t.Fatalf("the rebuild ran with --no-lock: %v", f2.calls)
+	}
+}
+
+// The rehearsal installs the version that made the backup: Newest says which
+// backup a restore would use and its version tag, without a lock, and Run
+// reports the same.
+func TestPlatformRestoreNewestReadsTheVersion(t *testing.T) {
+	f := &fakeRestic{dataDir: t.TempDir(), master: testMaster, dump: "PGDMP", version: "1.7.0"}
+	p, _ := restoreFor(t, f, true)
+	p.NoLock = true
+	b, err := p.Newest(context.Background(), testKit(), proto.Repo{AccessKeyID: "id"}, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Version != "1.7.0" || b.Database != "db1" || b.Files != "f1" || b.At.IsZero() {
+		t.Fatalf("newest = %+v", b)
+	}
+	if len(f.calls) != 1 || !strings.Contains(f.calls[0], "--no-lock") {
+		t.Fatalf("calls = %v", f.calls)
+	}
+	got, err := p.Run(context.Background(), testKit(), proto.Repo{AccessKeyID: "id"}, time.Time{})
+	if err != nil || got.Version != "1.7.0" {
+		t.Fatalf("restored = %+v, %v", got, err)
+	}
+	// An older backup has no version tag.
+	f.version = ""
+	if b, err := p.Newest(context.Background(), testKit(), proto.Repo{AccessKeyID: "id"}, time.Time{}); err != nil || b.Version != "" {
+		t.Fatalf("untagged = %+v, %v", b, err)
 	}
 }
