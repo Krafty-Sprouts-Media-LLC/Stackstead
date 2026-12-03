@@ -484,6 +484,7 @@ remove_rehearsal() {
 		say "The rehearsal was removed: its database and database user, $DATA_DIR, $ENV_FILE and $BIN. PostgreSQL itself stays installed."
 	else
 		say "The rehearsal's files were removed ($DATA_DIR, $ENV_FILE, $BIN), but not its database. Remove it with: sudo -u postgres dropdb stackstead; sudo -u postgres dropuser stackstead"
+		return 1
 	fi
 }
 
@@ -492,16 +493,17 @@ say() {
 	printf '%s\n' "$*" 2>/dev/null || true
 }
 
-# shred_kit shreds the kit, only when it is a plain file on this machine's
-# own disk: through a link, or on a mounted disk, it may be the operator's
-# only copy, and is left.
+# shred_kit shreds the kit, only when it is a plain file on the same
+# filesystem as / : through a link, or on a USB stick, another disk or a
+# network share, it may be the operator's only copy, and is left.
 shred_kit() {
 	k=$REHEARSE_FROM
-	if [ -f "$k" ] && [ ! -L "$k" ] && [ "$(stat -c %h -- "$k" 2>/dev/null)" = 1 ] && df -l -- "$k" >/dev/null 2>&1; then
+	if [ -f "$k" ] && [ ! -L "$k" ] && [ "$(stat -c %h -- "$k" 2>/dev/null)" = 1 ] &&
+		[ "$(stat -c %d -- "$k" 2>/dev/null)" = "$(stat -c %d / 2>/dev/null)" ]; then
 		shred -u -- "$k" 2>/dev/null || rm -f -- "$k"
 		say "The recovery kit $k was shredded on this machine. To rehearse again, copy it back from your own copy."
 	elif [ -e "$k" ]; then
-		say "The recovery kit $k was not shredded: it is a link, or on another disk, so it may be your own copy. Delete it yourself if it is not."
+		say "The recovery kit $k was not shredded: it is a link, or on another disk or a USB stick, so it may be your own copy. Delete it yourself if it is not."
 	fi
 }
 
@@ -593,7 +595,7 @@ ENV
 }
 
 if [ -n "$REMOVE_REHEARSAL" ]; then
-	remove_rehearsal
+	remove_rehearsal || exit 1
 	exit 0
 fi
 if [ -n "$REHEARSE_FROM" ]; then
