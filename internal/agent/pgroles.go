@@ -36,7 +36,8 @@ var noOwnerFlags = []string{"--no-owner", "--no-acl"}
 
 // PGRoleNames reads the roles a dump's schema names, from pg_restore
 // --schema-only (or pg_dump --schema-only) output: the owners (OWNER TO,
-// AUTHORIZATION), grantees and revokees, and default privileges' roles.
+// AUTHORIZATION), grantees and revokees, default privileges' roles and
+// the roles of row security policies.
 // PUBLIC and the CURRENT_/SESSION_ names are no roles.
 func PGRoleNames(r io.Reader) []string {
 	seen := map[string]bool{}
@@ -48,6 +49,8 @@ func PGRoleNames(r io.Reader) []string {
 		switch {
 		case strings.HasPrefix(line, "ALTER ") && strings.Contains(line, " OWNER TO "):
 			rest = []string{line[strings.LastIndex(line, " OWNER TO ")+len(" OWNER TO "):]}
+		case strings.HasPrefix(line, "CREATE POLICY ") && strings.Contains(line, " TO "):
+			rest = []string{line[strings.Index(line, " TO ")+len(" TO "):]}
 		case strings.HasPrefix(line, "CREATE SCHEMA ") && strings.Contains(line, " AUTHORIZATION "):
 			rest = []string{line[strings.LastIndex(line, " AUTHORIZATION ")+len(" AUTHORIZATION "):]}
 		case strings.HasPrefix(line, "GRANT "), strings.HasPrefix(line, "REVOKE "), strings.HasPrefix(line, "ALTER DEFAULT PRIVILEGES "):
@@ -359,7 +362,11 @@ func pgKeepOwners(ctx context.Context, into DBExec, user, db string, schema []by
 // ownersError reports whether a load failed over a table's owner or a
 // grant: a role it names is missing, or may not be set.
 func ownersError(stderr string, err error) bool {
-	return err != nil && strings.Contains(stderr+" "+err.Error(), `role "`)
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(stderr + " " + err.Error())
+	return strings.Contains(msg, `role "`) || strings.Contains(msg, "permission denied for schema")
 }
 
 // ownersFailed is the note when a restore that kept the owners failed and

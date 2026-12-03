@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -117,5 +118,32 @@ func TestPGRolesScriptKeepsOnlyWhatPGDumpallWrites(t *testing.T) {
 	}
 	if names := PGRoleNames(strings.NewReader("ALTER TABLE t OWNER TO \"a\nb\";\nALTER TABLE u OWNER TO ok;\n")); strings.Join(names, ",") != "ok" {
 		t.Fatalf("names = %q, want only ok (a name with a line break is left out)", names)
+	}
+}
+
+// A load is tried again without owners only when it failed over one.
+func TestOwnersError(t *testing.T) {
+	err := errors.New("exit status 1")
+	for stderr, want := range map[string]bool{
+		`ERROR:  role "owner1" does not exist`:                   true,
+		`ERROR:  must be able to SET ROLE "owner1"`:              true,
+		`ERROR:  permission denied for schema public`:            true,
+		`ERROR:  could not extend file: No space left on device`: false,
+		`ERROR:  relation "items" already exists`:                false,
+	} {
+		if got := ownersError(stderr, err); got != want {
+			t.Errorf("%q: %v, want %v", stderr, got, want)
+		}
+	}
+	if ownersError(`role "x" does not exist`, nil) {
+		t.Error("no error is no owners error")
+	}
+}
+
+// A role only a row security policy names is made too.
+func TestPGRoleNamesReadsPolicies(t *testing.T) {
+	got := PGRoleNames(strings.NewReader("CREATE POLICY own_rows ON public.items FOR SELECT TO reader, \"Mixed Case\" USING ((owner = CURRENT_USER));\n"))
+	if strings.Join(got, ",") != "Mixed Case,reader" {
+		t.Fatalf("names = %q", got)
 	}
 }

@@ -299,11 +299,13 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 		res.Detail = ownersFailed(user, stderr, err)
 		stderr, dumpErr, err = load(noOwnerFlags)
 	}
-	if dumpErr != nil {
-		return fail("Could not read the dump: %s", resticMessage(dumpErr))
-	}
+	// The load's own error first: when it fails, it stops reading the dump,
+	// whose stream then fails too.
 	if err != nil {
 		return fail("The dump did not load: %s", strings.TrimSpace(stderr+" "+err.Error()))
+	}
+	if dumpErr != nil {
+		return fail("Could not read the dump: %s", resticMessage(dumpErr))
 	}
 	var out bytes.Buffer
 	if _, err := ex.ExecIn(ctx, name, []string{"psql", "-U", user, "-d", db, "-tA", "-F", "|", "-c", countRows}, nil, &out); err != nil {

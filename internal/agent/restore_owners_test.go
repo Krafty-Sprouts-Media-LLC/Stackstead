@@ -91,8 +91,14 @@ func TestRestoreFailingOtherwiseIsNotLoadedAgain(t *testing.T) {
 		}
 		return nil
 	}
+	// It stops reading the dump, whose stream then fails: the person sees
+	// the load's own error, not the dump's.
+	h.d.readsPart = func(cmd []string) bool { return cmd[0] == "pg_restore" && !slices.Contains(cmd, "--schema-only") }
 	res := h.job(proto.JobBackupRestore, ownersJob())
 	if res.OK || len(loads(h.d.execs)) != 1 {
 		t.Fatalf("result = %+v, loads = %q, want one failed load", res, loads(h.d.execs))
+	}
+	if !strings.Contains(res.Message, "No space left") {
+		t.Fatalf("message = %q, want the load's own error", res.Message)
 	}
 }
