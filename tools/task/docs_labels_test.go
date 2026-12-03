@@ -37,10 +37,26 @@ func plainWords(s string) string {
 	return strings.Join(strings.Fields(strings.ToLower(r.Replace(s))), " ")
 }
 
-// dashboardText is everything the dashboard's source says, apart from its tests.
-func dashboardText(t *testing.T, root string) string {
+// uiFile is what one source file shows people: its string literals and JSX text,
+// never its identifiers, imports or comments.
+type uiFile struct {
+	name  string
+	texts []string
+}
+
+var (
+	blockComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	lineComment  = regexp.MustCompile(`(?m)(^|\s)//.*$`)
+	// quoted covers 'a', "a" and `a` on one line; template holes stay as text.
+	quoted = regexp.MustCompile("'([^'\\n]*)'|\"([^\"\\n]*)\"|`([^`]*)`")
+	// jsxText is the text between a tag's end and the next tag or expression.
+	jsxText = regexp.MustCompile(`>\s*([^<>{}]+?)\s*<|>\s*([^<>{}]+?)\s*\{|\}\s*([^<>{}]+?)\s*<|\}\s*([^<>{}]+?)\s*\{`)
+)
+
+// dashboardUI reads every non-test source file under web/src as the words it shows.
+func dashboardUI(t *testing.T, root string) []uiFile {
 	t.Helper()
-	var b strings.Builder
+	var files []uiFile
 	err := filepath.WalkDir(filepath.Join(root, "web", "src"), func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -53,14 +69,52 @@ func dashboardText(t *testing.T, root string) string {
 		if err != nil {
 			return err
 		}
-		b.WriteString(plainWords(string(raw)))
-		b.WriteByte('\n')
+		code := lineComment.ReplaceAllString(blockComment.ReplaceAllString(string(raw), ""), "$1")
+		f := uiFile{name: p}
+		for _, m := range quoted.FindAllStringSubmatch(code, -1) {
+			f.texts = append(f.texts, plainWords(m[1]+m[2]+m[3]))
+		}
+		for _, m := range jsxText.FindAllStringSubmatch(code, -1) {
+			f.texts = append(f.texts, plainWords(m[1]+m[2]+m[3]+m[4]))
+		}
+		files = append(files, f)
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return b.String()
+	return files
+}
+
+// shows reports whether the file shows the label in one of its texts.
+func (f uiFile) shows(label string) bool {
+	for _, x := range f.texts {
+		if strings.Contains(x, label) {
+			return true
+		}
+	}
+	return false
+}
+
+// anywhere reports whether any file shows the label.
+func anywhere(files []uiFile, label string) bool {
+	for _, f := range files {
+		if f.shows(label) {
+			return true
+		}
+	}
+	return false
+}
+
+// inside reports whether one file shows both words of a path: "Settings, General" is
+// a page and a section of it, which the same screen's source holds together.
+func inside(files []uiFile, outer, inner string) bool {
+	for _, f := range files {
+		if f.shows(outer) && f.shows(inner) {
+			return true
+		}
+	}
+	return false
 }
 
 // allowedLabels reads docs/site/dashboard-labels.txt: "guide.md: label  # why" per line.
@@ -89,8 +143,9 @@ func allowedLabels(t *testing.T, root string) map[string]bool {
 
 func TestGuidesNameOnlyDashboardLabels(t *testing.T) {
 	root := filepath.Join("..", "..")
-	src := dashboardText(t, root)
+	ui := dashboardUI(t, root)
 	allowed := allowedLabels(t, root)
+	used := map[string]bool{}
 	guides, err := filepath.Glob(filepath.Join(root, "docs", "site", "src", "content", "docs", "*.md"))
 	if err != nil || len(guides) == 0 {
 		t.Fatalf("no guides found: %v", err)
@@ -109,19 +164,42 @@ func TestGuidesNameOnlyDashboardLabels(t *testing.T) {
 				}
 			}
 			for _, m := range labelAfterVerb.FindAllStringSubmatch(line, -1) {
-				// "Settings, Health & restarts" is a path: each part is a label of its own.
+				var path []string
 				for _, part := range strings.Split(m[2], ", ") {
 					label := strings.TrimRight(strings.TrimSpace(part), ".:")
 					if label == "" || strings.ContainsAny(label, "<>`") {
-						continue
+						path = nil
+						break
 					}
+					path = append(path, label)
+				}
+				// "Settings, General" is a path: each part is a label, and the second is inside the first.
+				for j, label := range path {
 					key := plainWords(label)
-					if strings.Contains(src, key) || allowed[plainWords(name+": "+label)] {
+					entry := plainWords(name + ": " + label)
+					if allowed[entry] {
+						used[entry] = true
+						// From a word on another site's screen on, the rest of the path is that site's to word.
+						break
+					}
+					if !anywhere(ui, key) {
+						t.Errorf("%s:%d names %q, which the dashboard shows nowhere (strings and text in web/src). Fix the guide, or list it in docs/site/dashboard-labels.txt with a reason", name, i+1, label)
 						continue
 					}
-					t.Errorf("%s:%d names %q, which appears nowhere in web/src. Fix the guide, or list it in docs/site/dashboard-labels.txt with a reason", name, i+1, label)
+					if j > 0 && !inside(ui, plainWords(path[j-1]), key) {
+						t.Errorf("%s:%d says %q inside %q, but no screen in web/src shows both", name, i+1, label, path[j-1])
+					}
 				}
 			}
+		}
+	}
+	// An allow-list entry the dashboard now shows, or no guide uses, is a false reason waiting to hide a stale word.
+	for entry := range allowed {
+		_, label, _ := strings.Cut(entry, ": ")
+		if anywhere(ui, label) {
+			t.Errorf("dashboard-labels.txt lists %q, but the dashboard shows that word: remove the entry", entry)
+		} else if !used[entry] {
+			t.Errorf("dashboard-labels.txt lists %q, but no guide uses it: remove the entry", entry)
 		}
 	}
 }

@@ -15,7 +15,7 @@ export default defineConfig({
 			sidebar: [
 				{ label: 'Start here', items: ['', 'install-control-server', 'add-a-server', 'people-and-roles', 'connect-an-ai', 'the-assistant'] },
 				{ label: 'Run apps', items: ['make-your-app-ready', 'add-an-app', 'run-an-app', 'build-from-git', 'an-app-your-ci-builds', 'deploy-from-ci', 'databases', 'domains', 'terminals', 'compose', 'move-from-dokploy'] },
-				{ label: 'Keep it running', items: ['alerts-and-uptime', 'notifications', 'mail'] },
+				{ label: 'Keep it running', items: ['alerts-and-uptime', 'notifications', 'mail', 'server-disk', 'own-logs'] },
 				{ label: 'Keep data safe', items: ['backups', 'rebuild-control-server'] },
 				{ label: 'Help', items: ['troubleshooting'] },
 			],

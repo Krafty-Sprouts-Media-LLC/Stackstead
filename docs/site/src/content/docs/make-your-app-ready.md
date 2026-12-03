@@ -50,8 +50,8 @@ Read the database from `DATABASE_URL`, not from separate host, user and password
 
 1. **List every variable in `.env.example`** (or `.env.sample` or `.env.template`) at the repository's root, one `NAME=value` per line.
    - **A working default is kept**, for example `LOG_LEVEL=info`.
-   - **Leave a value empty when only a person has it**, for example `STRIPE_SECRET_KEY=`. It is shown as **Needs you**.
-   - **Never write a real secret, a `localhost` address or a placeholder** (`changeme`, `your-key`, `<token>`). An example value is never kept for a name with `SECRET`, `PASSWORD`, `PASS`, `TOKEN`, `KEY` or `PRIVATE` in it. A `localhost` address or a placeholder is shown as **Needs you**.
+   - **Leave a value empty when only a person has it**, for example `STRIPE_SECRET_KEY=`. It is shown as **Needed** when your Compose file marks it required, and **Optional** otherwise.
+   - **Never write a real secret, a `localhost` address or a placeholder** (`changeme`, `your-key`, `<token>`). An example value is never kept for a name with `SECRET`, `PASSWORD`, `PASS`, `TOKEN`, `KEY` or `PRIVATE` in it. A `localhost` address or a placeholder is asked for, tagged **Needed** when your Compose file marks it required and **Optional** otherwise.
    - **Leave empty what Stackstead fills:**
      - `PORT`, `DATABASE_URL` and `REDIS_URL`.
      - The app's own address: `BETTER_AUTH_URL`, `NEXTAUTH_URL`, `APP_URL`, `PUBLIC_URL`, `SITE_URL`, `BASE_URL`, `NEXT_PUBLIC_APP_URL` or `NEXT_PUBLIC_SITE_URL`.
@@ -79,7 +79,7 @@ services:
 
 Add an app reads a Compose file at the top of the repository as the description of production: `compose.yaml`, `compose.yml`, `docker-compose.yaml` or `docker-compose.yml`, or one named for production (`compose.prod.yaml`, `docker-compose.production.yml`), which is read first. A file made for your laptop (a local database, test containers, published database ports) is then read as if it ran on the server, and the app is proposed with parts it should never have.
 
-Keep that file under a name Stackstead does not read, for example `docker-compose.local.yml`, and start it with `docker compose -f docker-compose.local.yml up`. If your app's image is built by CI, the file Stackstead reads names that image: see [An app your CI builds](/an-app-your-ci-builds/).
+Keep that file under a name Stackstead does not read, for example `docker-compose.local.yml`, and start it with `docker compose -f docker-compose.local.yml up`. When a file looks like a local setup (a database that publishes its port, the source mounted over the app, a `test` or `dev` profile, a mail catcher), Add an app says so in an amber note. It does not apply `docker-compose.override.yml`. A service only in a profile is left out, listed under **Only in a profile** with a switch to keep it, and the profiles `COMPOSE_PROFILES` names in the `.env` beside the file are started. If your app's image is built by CI, the file Stackstead reads names that image: see [An app your CI builds](/an-app-your-ci-builds/).
 
 ## Name its parts
 
@@ -118,7 +118,7 @@ These are set by a person (developers and up), in [Add an app](/add-an-app/) or 
 
 - The repository and branch, or the image.
 - **Health check**: **A path answers (http)**, with the app's health path and port; for a part with no port, **A command exits with 0** or **Stays up 10 seconds (weak)** (rule 2).
-- **Release step**: the database-changes command, on the app's deploy group, under **Settings**, **Deploy behaviour** (see [Databases](/databases/#run-migrations-with-the-release-step)).
+- **Release step**: the database-changes command, on the app's deploy group: Add an app asks for it under **Release step**, and later it is **Settings**, **Deploy behaviour**, **Release command** (see [Databases](/databases/#run-migrations-with-the-release-step)).
 - Its database parts (PostgreSQL, Redis), linked to the app.
 - Variables the app needs that Stackstead doesn't set, marked secret where they are.
 - Volumes, if the app keeps files.

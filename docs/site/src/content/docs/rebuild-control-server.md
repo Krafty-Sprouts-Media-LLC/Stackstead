@@ -60,4 +60,22 @@ It can also wait quietly for a while at "Reading the backups": the lost server m
 
 ## Rehearse it
 
-A rebuild you've never tried is a guess. Once, on a spare server, run the steps above with a copy of the kit, using `--domain` with a test name rather than your real one, so your servers stay with the real control server. Don't turn Stackstead's own backup on there. The spare server sees your servers as offline (they still talk to the real control server), so expect "server offline" alerts while it runs. Then delete the spare server.
+A rebuild you've never tried is a guess. Rehearse it on a spare server (any small one running a supported system, with nothing else on it): it rebuilds from your backup there, checks the copy, writes a report and removes the copy again. Nothing outside the spare server changes while it runs: your real control server and your servers aren't contacted, no DNS record, email, alert, webhook or deploy is sent, and your backups are only read, never written.
+
+Copy the release and the kit to the spare server as for a rebuild, using the release that made your newest backup (the version in **Settings**; the installer stops and names the right one if it differs), then run:
+
+```sh
+sudo sh /root/release/install-control.sh --from /root/release --rehearse-from /root/kit.txt
+```
+
+It asks for the storage's keys as the rebuild does. Then it:
+
+1. checks that the release is the one that made the newest backup (a backup made before 1.7.0 doesn't say, and is rehearsed with the release you copied);
+2. puts back the database and the data folder, and checks the kit's master key against the backup's;
+3. brings the database up to date, without starting the control server;
+4. checks the copy: how many workspaces, apps, parts, variables, servers, backup storages, policies and restore points it holds; that every secret opens with the restored key; that each workspace's backup storage answers and holds its restore points;
+5. prints the report, keeps it in `/var/lib/stackstead-rehearsal/`, and removes the copy: its database, `/var/lib/stackstead`, the settings file and the program. PostgreSQL stays installed.
+
+The report ends with **Passed**, or **Failed** and how many checks failed, and says how long each step took. Keep it. A restore point the backup recorded but the storage no longer holds is named in the report: keep rules remove points every day, so that alone doesn't fail the check. A missing point kept for good does, and so does a storage that holds none of them.
+
+If the rehearsal is stopped part way, remove what it set up with `install-control.sh --remove-rehearsal`. It only works on a machine that holds a rehearsal, never on a control server.

@@ -48,6 +48,8 @@ Add any of these to the installer command:
 | `--upgrade` | Update an existing install; see [Update a control server](#update-a-control-server). |
 | `--staging` | Use Let's Encrypt's test service. Browsers do not trust these certificates; use it only for trying things out. |
 | `--restore-from KIT` | Rebuild a lost control server on this new one from Stackstead's own backup; see [Rebuild the control server](/rebuild-control-server/). |
+| `--rehearse-from KIT` | Rehearse that rebuild on a spare server, changing nothing outside it, and keep a report; see [Rehearse it](/rebuild-control-server/#rehearse-it). |
+| `--remove-rehearsal` | Remove a rehearsal that was stopped part way. |
 
 ## What you should see
 

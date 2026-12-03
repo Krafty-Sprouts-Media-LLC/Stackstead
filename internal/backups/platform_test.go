@@ -372,3 +372,27 @@ func TestPlatformStorageTestWarnsAboutBucketExpiry(t *testing.T) {
 		t.Fatalf("test = %v, %v", res, err)
 	}
 }
+
+// Each platform backup carries the version that made it (#1307), so a
+// rehearsal installs that version to open it.
+func TestPlatformBackupTagsTheVersion(t *testing.T) {
+	pw := newPlatformWorld(t)
+	pw.p.Version = "1.7.0"
+	pw.setUp(t)
+	if err := pw.p.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, c := range pw.calls {
+		if c[0] != "backup" {
+			continue
+		}
+		n++
+		if !strings.Contains(strings.Join(c, " "), "--tag version:1.7.0") {
+			t.Fatalf("backup %v has no version tag", c)
+		}
+	}
+	if n != 2 {
+		t.Fatalf("backups = %d, want 2", n)
+	}
+}

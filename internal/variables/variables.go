@@ -842,3 +842,31 @@ var secretName = regexp.MustCompile(`(?i)(PASS|SECRET|TOKEN|KEY|PRIVATE|CREDENTI
 // (a password, token, key or credential). Imports use it to keep such
 // variables secret when the source does not say.
 func LooksSecret(name string) bool { return secretName.MatchString(name) }
+
+// OpenAll opens every value kept, next and live, secret or not, and counts
+// each into the context's secrets.Tally (#1307): a rehearsal of a rebuild
+// proves the restored master key opens them. It returns how many there were.
+func OpenAll(ctx context.Context, q db.Querier, box *secrets.Box) (int, error) {
+	rows, err := q.Query(ctx, `select id, next_value_sealed, live_value_sealed from variables`)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var id uuid.UUID
+		var next, live []byte
+		if err := rows.Scan(&id, &next, &live); err != nil {
+			return n, err
+		}
+		n++
+		for _, sealed := range [][]byte{next, live} {
+			if len(sealed) == 0 {
+				continue
+			}
+			_, err := box.Open(sealed, aad(id))
+			secrets.Note(ctx, "variables", id, err == nil)
+		}
+	}
+	return n, rows.Err()
+}

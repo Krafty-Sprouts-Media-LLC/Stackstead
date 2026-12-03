@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -11,13 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/config"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // restorePlatform rebuilds this new control server from Stackstead's own
@@ -34,27 +31,9 @@ func restorePlatform(ctx context.Context, cfg config.Config, args []string, stdo
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *kitPath == "" {
-		return errors.New("say which recovery kit: restore-platform --kit FILE")
-	}
-	raw, err := os.ReadFile(*kitPath)
-	if err != nil {
-		return fmt.Errorf("could not read the recovery kit: %w", err)
-	}
-	kit, err := backups.ParseKit(string(raw))
+	kit, repo, at, err := restoreInput(*kitPath, *atText, "restore-platform")
 	if err != nil {
 		return err
-	}
-	var at time.Time
-	if *atText != "" {
-		if at, err = time.Parse("2006-01-02 15:04", *atText); err != nil {
-			return fmt.Errorf("--at: write the time as 2026-11-29 14:00 (UTC): %w", err)
-		}
-	}
-	repo := proto.Repo{AccessKeyID: os.Getenv("STACKSTEAD_RESTORE_ACCESS_KEY_ID"), SecretKey: os.Getenv("STACKSTEAD_RESTORE_SECRET_KEY"),
-		Region: os.Getenv("STACKSTEAD_RESTORE_REGION")}
-	if repo.AccessKeyID == "" || repo.SecretKey == "" {
-		return errors.New("give the storage's access key ID and secret key in STACKSTEAD_RESTORE_ACCESS_KEY_ID and STACKSTEAD_RESTORE_SECRET_KEY")
 	}
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
