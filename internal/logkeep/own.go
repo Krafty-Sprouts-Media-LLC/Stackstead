@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -125,10 +126,21 @@ func (o *Own) Run(ctx context.Context) {
 // is ignored.
 func (o *Own) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage, error) {
 	q.ServiceID = o.Writer.Service
-	return o.Store.Search(ctx, q)
+	p, err := o.Store.Search(ctx, q)
+	p.Writer = o.Writer.Service
+	return p, err
 }
 
 // Around returns the lines kept just before and after the line at cursor.
 func (o *Own) Around(ctx context.Context, cursor string) (proto.LogPage, error) {
-	return o.Store.Around(ctx, o.Writer.Service, cursor)
+	p, err := o.Store.Around(ctx, o.Writer.Service, cursor)
+	p.Writer = o.Writer.Service
+	return p, err
+}
+
+// RemoveShared removes, under root, the log the control server and its helper
+// both wrote in 1.6.1's first builds (#1259). Either may run it at start;
+// neither reads it, and a helper of those builds must not serve it.
+func RemoveShared(root string) {
+	_ = os.RemoveAll(filepath.Join(root, "own"))
 }

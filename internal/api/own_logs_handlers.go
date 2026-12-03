@@ -19,13 +19,19 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/assistant"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logs"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/update"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -142,7 +148,8 @@ func (c *ownCleaners) get(key string, now time.Time, build func() (func(string) 
 	if err != nil {
 		return nil, err
 	}
-	x.fn, x.at = fn, now
+	// Fresh from when it was built, not from when it was asked for.
+	x.fn, x.at = fn, time.Now()
 	return fn, nil
 }
 
@@ -226,6 +233,13 @@ func (s *server) helperLog(w http.ResponseWriter, r *http.Request, kind proto.Jo
 		WriteError(w, errHelperOffline, s.Logf)
 		return
 	}
+	// A helper of 1.6.1's first builds kept its log where the control
+	// server's was, so its page could hold the control server's lines: it
+	// shows nothing until it is updated (#1259).
+	if page.Writer != logkeep.Helper.Service {
+		WriteError(w, errHelperTooOld, s.Logf)
+		return
+	}
 	writeJSON(w, 200, cleanPage(page, func(t string) string { return t }))
 }
 
@@ -245,7 +259,9 @@ func (s *server) helperLogAround(w http.ResponseWriter, r *http.Request) {
 // own log never shows one (#1259): the ones it is started with (its
 // database password, its master key), every backup storage's key and the
 // platform backup key, every connection's token, every alert channel's and
-// mail service's secret, the release source's key and its CA key.
+// mail service's secret, the release source's key, its CA key, the GitHub
+// app's keys, every move's keys, every API token's webhook secret, every
+// assistant key and every database user's password.
 func (s *server) controlSecrets(ctx context.Context) ([]string, error) {
 	var values []string
 	for _, v := range s.OwnSecrets {
@@ -253,6 +269,7 @@ func (s *server) controlSecrets(ctx context.Context) ([]string, error) {
 	}
 	for _, of := range []func(context.Context, secrets.Querier, *secrets.Box) ([]string, error){
 		backups.SecretValues, integrations.SecretValues, notify.SecretValues, update.SecretValues, pki.SecretValues,
+		github.SecretValues, importer.SecretValues, tokens.SecretValues, assistant.SecretValues, databases.SecretValues,
 	} {
 		v, err := of(ctx, s.Pool, s.Box)
 		if err != nil {

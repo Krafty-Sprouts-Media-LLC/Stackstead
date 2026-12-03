@@ -498,6 +498,11 @@ type LogPage struct {
 	// Buckets is filled when Buckets > 0; Counts when Buckets > 0 or CountParts.
 	Buckets []LogBucket      `json:"buckets,omitempty"`
 	Counts  []LogCountByPart `json:"counts,omitempty"`
+	// Writer names whose own log a page is from ("helper", "control"); a
+	// page of app output leaves it empty, and so does a helper of 1.6.1's
+	// first builds, which kept its own log where the control server's was
+	// (#1259).
+	Writer string `json:"writer,omitempty"`
 }
 
 // TunnelOpen asks the helper to connect a stream to a database's port. Brain -> helper.

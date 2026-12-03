@@ -17,6 +17,11 @@ import (
 // with it (#1259).
 func OwnLogDir(state string) string { return filepath.Join(state, "own-log") }
 
+// SharedOwnLogDir is where 1.6.1's first builds kept the helper's own log,
+// beside the control server's; the helper removes what it left there at
+// start (logkeep.RemoveShared).
+const SharedOwnLogDir = "/var/lib/stackstead/own-log"
+
 // OwnLogJob answers a search of the helper's own log (JobOwnLogSearch or
 // JobOwnLogAround) from own.
 func OwnLogJob(ctx context.Context, own *logkeep.Own, j proto.Job) proto.JobResult {

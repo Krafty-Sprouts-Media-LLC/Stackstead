@@ -6,6 +6,7 @@ package api_test
 import (
 	"context"
 	"encoding/hex"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -108,9 +109,17 @@ func TestHelperLog_AdminsSearchItMasked(t *testing.T) {
 		t.Fatal(err)
 	}
 	jobs.mu.Lock()
-	jobs.page = proto.LogPage{Lines: []proto.LogLine{{At: time.Now(), Text: "Could not pull: the registry said sk_live_hidden_value is wrong", Cursor: "2026-12-03.4"}}}
+	// A helper of 1.6.1's first builds kept its log where the control
+	// server's was, and does not say whose its page is: it is refused (#1259).
+	jobs.page = proto.LogPage{Lines: []proto.LogLine{{At: time.Now(), Text: "a control server line", Cursor: "2026-12-03.1"}}}
 	jobs.mu.Unlock()
 	base := "/api/v1/workspaces/" + ws + "/servers/" + server + "/logs"
+	if code, out := e.do(c, "GET", base+ownRange(), nil); code != 422 || strings.Contains(fmt.Sprint(out), "a control server line") {
+		t.Fatalf("an older helper's page = %d %v, want 422", code, out)
+	}
+	jobs.mu.Lock()
+	jobs.page = proto.LogPage{Writer: "helper", Lines: []proto.LogLine{{At: time.Now(), Text: "Could not pull: the registry said sk_live_hidden_value is wrong", Cursor: "2026-12-03.4"}}}
+	jobs.mu.Unlock()
 	code, out := e.do(c, "GET", base+ownRange()+"&q=pull&min=warn", nil)
 	got := strings.Join(lineTexts(out), "")
 	if code != 200 || !strings.Contains(got, "Could not pull") || strings.Contains(got, "sk_live_hidden_value") {

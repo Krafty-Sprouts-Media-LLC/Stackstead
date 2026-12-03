@@ -83,6 +83,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		default:
 			// The control server's own log is kept beside its data, so
 			// instance admins can read it in the dashboard (#880).
+			logkeep.RemoveShared(filepath.Join(cfg.DataDir, "own-log")) // left by 1.6.1's first builds (#1259)
 			own := logkeep.NewOwn(filepath.Join(cfg.DataDir, "own-log"), logkeep.ControlServer)
 			go own.Run(ctx)
 			logger := log.New(io.MultiWriter(own, stderr), "", log.LstdFlags) // own first: it never fails

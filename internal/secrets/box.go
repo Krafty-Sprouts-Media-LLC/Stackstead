@@ -6,12 +6,14 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -83,14 +85,37 @@ func (b *Box) Open(sealed []byte, aad string) ([]byte, error) {
 	return out, nil
 }
 
-// Forms is how an opened secret may show in a log: itself, and in hex when
-// it is not text (a raw key). Logs mask every form (#1259).
+// Forms is how an opened secret may show in a log: itself; a raw key also in
+// hex and as the lines of its PEM; a PEM text also line by line, as a log
+// that prints it breaks it. Logs mask every form (#1259).
 func Forms(b []byte) []string {
 	if len(b) == 0 {
 		return nil
 	}
-	if utf8.Valid(b) && !slices.ContainsFunc([]rune(string(b)), func(r rune) bool { return r < ' ' && r != '\n' && r != '\t' && r != '\r' }) {
-		return []string{string(b)}
+	text := string(b)
+	if utf8.Valid(b) && !slices.ContainsFunc([]rune(text), func(r rune) bool { return r < ' ' && r != '\n' && r != '\t' && r != '\r' }) {
+		out := []string{text}
+		if strings.Contains(text, "-----BEGIN ") {
+			for line := range strings.SplitSeq(text, "\n") {
+				if line = strings.TrimSpace(line); len(line) >= pemLineMasked && !strings.HasPrefix(line, "-----") {
+					out = append(out, line)
+				}
+			}
+		}
+		return out
 	}
-	return []string{string(b), hex.EncodeToString(b)}
+	out := []string{text, hex.EncodeToString(b)}
+	enc := base64.StdEncoding.EncodeToString(b)
+	for len(enc) > 0 {
+		n := min(64, len(enc))
+		if n >= pemLineMasked {
+			out = append(out, enc[:n])
+		}
+		enc = enc[n:]
+	}
+	return out
 }
+
+// pemLineMasked is the shortest line of a key's PEM masked on its own: a
+// shorter last line is too common a string to hide.
+const pemLineMasked = 40
