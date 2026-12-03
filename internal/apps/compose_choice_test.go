@@ -105,3 +105,46 @@ func TestDatabaseOnlyFilesKeepTheProductionOne(t *testing.T) {
 }
 
 const dockerfileApp = "FROM node:22\nEXPOSE 3000\n"
+
+// Review of #1144: what is not an override.
+func TestNotAnOverride(t *testing.T) {
+	cases := map[string]map[string]string{
+		// One file whose services extend one in the same file.
+		"the only file, with extends": {
+			"docker-compose.yml": "services:\n  base:\n    build: .\n  web:\n    extends:\n      service: base\n    ports: ['3000:3000']\n    depends_on: [db]\n  db:\n    image: postgres:18\n",
+			"Dockerfile":         dockerfileApp,
+		},
+		// A whole production file that leaves out a development-only service.
+		"production without the dev mail catcher": {
+			"docker-compose.prod.yml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    depends_on: [db]\n  db:\n    image: postgres:18\n",
+			"docker-compose.yml":      "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    depends_on: [db, mailhog]\n  db:\n    image: postgres:18\n  mailhog:\n    image: mailhog/mailhog\n",
+			"Dockerfile":              dockerfileApp,
+		},
+	}
+	for name, files := range cases {
+		t.Run(name, func(t *testing.T) {
+			p := readRepo(t, repoOf(t, files))
+			if p.ComposeFile == "" || strings.Contains(strings.Join(p.Warnings, "\n"), "override") {
+				t.Fatalf("read %q, warnings %q", p.ComposeFile, p.Warnings)
+			}
+			if _, ok := files["docker-compose.prod.yml"]; ok && p.ComposeFile != "docker-compose.prod.yml" {
+				t.Fatalf("read %q, want the production file", p.ComposeFile)
+			}
+			part(t, p, "db")
+		})
+	}
+}
+
+// An override whose base cannot be read either: the page never says the base
+// was read.
+func TestOverrideWhoseBaseFails(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"docker-compose.prod.yml": "services:\n  web:\n    restart: always\n",
+		"docker-compose.yml":      "services:\n  web:\n    build: .\n    deploy:\n      resources: nope\n",
+		"Dockerfile":              dockerfileApp,
+	}))
+	w := strings.Join(p.Warnings, "\n")
+	if !strings.Contains(w, "override") || strings.Contains(w, "`docker-compose.yml` was read") {
+		t.Fatalf("warnings = %q", p.Warnings)
+	}
+}

@@ -192,9 +192,10 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	// leaves nothing behind (#1144).
 	var composeFile []byte
 	usedCompose := false
-	var failed [][2]string // file, why
-	var because []string   // why a file was passed over, said on the page
-	var dbOnly *Proposal   // the first file that builds nothing, kept in case no other does
+	var failed [][2]string    // file, why
+	var because []string      // why a file was passed over, said on the page
+	var overrides [][2]string // override file, its base: said once a file is read
+	var dbOnly *Proposal      // the first file that builds nothing, kept in case no other does
 	var dbOnlyFile []byte
 	var dbOnlyName string
 	for _, c := range candidates {
@@ -205,11 +206,11 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		if b == nil {
 			continue
 		}
-		// A file the person chose is read as chosen.
-		if c != repo.ComposeFile {
+		// A production file can be an override of a development one; a file
+		// the person chose is read as chosen.
+		if c != repo.ComposeFile && slices.Contains(f.prod, c) {
 			if base := overrideOf(b, f.compose, readFile); base != "" {
-				p.Warnings = append(p.Warnings, "`"+c+"` only changes services of `"+base+"` (an override file, used with -f "+base+" -f "+c+"), so `"+base+
-					"` was read. The override's changes are not applied: set them on the parts once the app is added.")
+				overrides = append(overrides, [2]string{c, base})
 				continue
 			}
 		}
@@ -237,6 +238,13 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	}
 	if !usedCompose && dbOnly != nil {
 		p, composeFile, f.composeUsed, usedCompose = *dbOnly, dbOnlyFile, dbOnlyName, true
+	}
+	for _, o := range overrides {
+		w := "`" + o[0] + "` only changes services of `" + o[1] + "` (an override file, used with `-f " + o[1] + " -f " + o[0] + "`), so it is not read alone, which would leave out what `" + o[1] + "` holds."
+		if f.composeUsed == o[1] {
+			w += " `" + o[1] + "` was read; the override's changes are not applied: set them on the parts once the app is added."
+		}
+		p.Warnings = append(p.Warnings, w)
 	}
 	for _, x := range failed {
 		// An amber warning with the whole reason and what was left out,
@@ -619,7 +627,8 @@ func partNames(parts []Part) []string {
 // meant for -f base -f file), or "". Read alone, an override drops what the
 // base holds, such as the database (#1144). It is one when every service it
 // names is in the base, and either a service has no image and no build (it
-// cannot run on its own) or a service needs one the base has and it lacks.
+// cannot run on its own, and does not extend another) or a service with no
+// depends_on of its own needs one the base has and it lacks.
 func overrideOf(file []byte, bases []string, readFile func(string) []byte) string {
 	over := composeServices(file)
 	if len(over) == 0 {
@@ -637,12 +646,16 @@ func overrideOf(file []byte, bases []string, readFile func(string) []byte) strin
 				inBase = false
 				break
 			}
-			if def["image"] == nil && def["build"] == nil {
+			if def["image"] == nil && def["build"] == nil && def["extends"] == nil {
 				partial = true
 			}
-			for _, d := range dependsOn(b["depends_on"]) {
-				if _, has := over[d]; !has {
-					needs = true
+			// A service that says its own depends_on is a whole one: a
+			// production file may leave out a development-only service.
+			if def["depends_on"] == nil {
+				for _, d := range dependsOn(b["depends_on"]) {
+					if _, has := over[d]; !has {
+						needs = true
+					}
 				}
 			}
 		}
