@@ -362,6 +362,8 @@ type Job struct {
 	DBUser *DBUserJob `json:"dbUser,omitempty"`
 	// Files is one operation on a volume (proto/files.go).
 	Files *FilesJob `json:"files,omitempty"`
+	// DiskClear is the images a JobDiskClear removes (proto/disk.go).
+	DiskClear *DiskClear `json:"diskClear,omitempty"`
 }
 
 // JobResult is a step's outcome. Helper -> brain.
@@ -396,6 +398,9 @@ type JobResult struct {
 	DBQuery *DBQueryResult `json:"dbQuery,omitempty"`
 	// DBUser is a JobDBUser's answer.
 	DBUser *DBUserResult `json:"dbUser,omitempty"`
+	// Disk is what a JobDiskReport found; Cleared is what a JobDiskClear did.
+	Disk    *DiskReport  `json:"disk,omitempty"`
+	Cleared *DiskCleared `json:"cleared,omitempty"`
 }
 
 // JobRun is one finished run of a scheduled job. Helper -> brain.

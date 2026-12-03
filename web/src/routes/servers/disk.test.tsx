@@ -1,0 +1,197 @@
+// What fills a server's disk (#845): the groups in the drawing's order with
+// Free, System as what is left of the disk used, Clear only for admins and
+// owners, and Clear lists what it removes and asks before it sends the ids.
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Role } from '@/api/types'
+import { say } from '@/components/toast7'
+import { ME, mockApi, renderAt } from '@/test/app'
+
+vi.mock('@/components/toast7', async (orig) => ({
+	...(await orig<typeof import('@/components/toast7')>()),
+	say: vi.fn(),
+}))
+
+afterEach(() => {
+	localStorage.clear()
+	vi.mocked(say).mockClear()
+})
+
+const GiB = 2 ** 30
+const W = '/api/v1/workspaces/w1'
+const SERVER = {
+	id: 'sv1',
+	name: 'apps-01',
+	hostname: 'apps-01.example',
+	os: 'Ubuntu',
+	osVersion: '24.04',
+	arch: 'amd64',
+	agentVersion: '1.6.1',
+	cpuCount: 4,
+	memTotalBytes: 8 * GiB,
+	diskTotalBytes: 160 * GiB,
+	lastSeenAt: new Date().toISOString(),
+	createdAt: '2026-11-01T10:00:00Z',
+	status: 'online',
+	statusSentence: 'Online.',
+	latest: {
+		at: new Date().toISOString(),
+		cpuPct: 10,
+		memUsedBytes: 2 * GiB,
+		diskUsedBytes: 130 * GiB,
+		load1: 0.2,
+	},
+}
+const IMG = `sha256:${'a'.repeat(64)}`
+const DISK = {
+	at: new Date().toISOString(),
+	appsData: 61 * GiB,
+	kept: 22 * GiB,
+	logs: 6 * GiB,
+	unused: 9.4 * GiB,
+	other: 11.6 * GiB,
+	otherName: 'Dokploy',
+	buildCache: 0,
+	backups: 0,
+}
+
+function api(role: Role) {
+	const admin = role === 'admin' || role === 'owner'
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: { ...ME, workspaces: [{ ...ME.workspaces[0], role }] } },
+		[`GET ${W}/servers`]: { body: { servers: [SERVER] } },
+		[`GET ${W}/servers/sv1`]: { body: SERVER },
+		[`GET ${W}/servers/sv1/disk`]: {
+			body: {
+				...DISK,
+				canClear: admin,
+				...(admin ? { clearable: [{ id: IMG, name: 'ghcr.io/acme/web:v0', bytes: 9.4 * GiB }] } : {}),
+			},
+		},
+		[`POST ${W}/servers/sv1/disk/clear`]: { status: 202, body: { clearing: true } },
+	})
+}
+
+describe('What fills the disk', () => {
+	it('shows every group with its size, System and Free; a viewer cannot clear', async () => {
+		api('viewer')
+		renderAt('/w1/servers/sv1')
+		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
+		const legend = await within(sec).findByRole('list')
+		const rows = within(legend)
+			.getAllByRole('listitem')
+			.map((li) => li.textContent)
+		expect(rows).toEqual([
+			'Apps’ data61 GB',
+			'Images kept for rolling back22 GB',
+			'Logs6.0 GB',
+			'Old images nothing uses9.4 GB',
+			'What Dokploy left12 GB',
+			'System20 GB',
+			'Free30 GB',
+		])
+		expect(within(sec).getByText(/What Dokploy left is not Stackstead’s to delete/)).toBeInTheDocument()
+		expect(within(sec).queryByRole('button', { name: /Clear/ })).not.toBeInTheDocument()
+	})
+
+	it('an admin sees what Clear removes and agrees first', async () => {
+		const calls = api('admin')
+		renderAt('/w1/servers/sv1')
+		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
+		await userEvent.click(await within(sec).findByRole('button', { name: 'Clear 9.4 GB' }))
+		const dlg = await screen.findByRole('alertdialog')
+		expect(within(dlg).getByText('ghcr.io/acme/web:v0')).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'POST')).toBe(false)
+		await userEvent.click(within(dlg).getByRole('button', { name: 'Clear 9.4 GB' }))
+		expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/disk/clear'))?.body).toEqual({
+			images: [IMG],
+		})
+	})
+
+	it('a clear that keeps an image ends once the disk is measured again, and says why to look at Activity', async () => {
+		let cleared = false
+		let after = 0 // measures answered since the clear was sent
+		mockApi({
+			'GET /api/v1/setup/status': { body: { needed: false } },
+			'GET /api/v1/me': { body: { ...ME, workspaces: [{ ...ME.workspaces[0], role: 'admin' }] } },
+			[`GET ${W}/servers`]: { body: { servers: [SERVER] } },
+			[`GET ${W}/servers/sv1`]: { body: SERVER },
+			[`GET ${W}/servers/sv1/disk`]: () => ({
+				body: {
+					...DISK,
+					// The first measure after the clear may come before the
+					// helper starts it; the next one is after it, and the helper
+					// kept the image.
+					at: !cleared
+						? '2026-12-01T00:00:00Z'
+						: ++after === 1
+							? '2026-12-01T00:01:00Z'
+							: '2099-01-01T00:00:00Z',
+					canClear: true,
+					clearable: [{ id: IMG, name: 'ghcr.io/acme/web:v0', bytes: 9.4 * GiB }],
+				},
+			}),
+			[`POST ${W}/servers/sv1/disk/clear`]: () => {
+				cleared = true
+				return { status: 202, body: { clearing: true } }
+			},
+		})
+		renderAt('/w1/servers/sv1')
+		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
+		await userEvent.click(await within(sec).findByRole('button', { name: 'Clear 9.4 GB' }))
+		const dlg = await screen.findByRole('alertdialog')
+		await userEvent.click(within(dlg).getByRole('button', { name: 'Clear 9.4 GB' }))
+		await waitFor(() => expect(after).toBe(1))
+		await new Promise((r) => setTimeout(r, 100))
+		expect(say).not.toHaveBeenCalled() // one measure may be from before the clear began
+		await waitFor(
+			() =>
+				expect(say).toHaveBeenCalledWith(
+					'Some images were kept on apps-01',
+					expect.stringMatching(/Activity says why each was kept/),
+					'warn',
+				),
+			{ timeout: 8000 },
+		)
+		expect(await within(sec).findByRole('button', { name: 'Clear 9.4 GB' })).toBeEnabled()
+	}, 15_000)
+
+	it('a clear stops waiting when the disk cannot be looked at any more', async () => {
+		let cleared = false
+		mockApi({
+			'GET /api/v1/setup/status': { body: { needed: false } },
+			'GET /api/v1/me': { body: { ...ME, workspaces: [{ ...ME.workspaces[0], role: 'admin' }] } },
+			[`GET ${W}/servers`]: { body: { servers: [SERVER] } },
+			[`GET ${W}/servers/sv1`]: { body: SERVER },
+			[`GET ${W}/servers/sv1/disk`]: () =>
+				cleared
+					? { status: 503, body: { code: 'unavailable', message: 'apps-01 is not connected.' } }
+					: {
+							body: {
+								...DISK,
+								canClear: true,
+								clearable: [{ id: IMG, name: 'ghcr.io/acme/web:v0', bytes: 9.4 * GiB }],
+							},
+						},
+			[`POST ${W}/servers/sv1/disk/clear`]: () => {
+				cleared = true
+				return { status: 202, body: { clearing: true } }
+			},
+		})
+		renderAt('/w1/servers/sv1')
+		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
+		await userEvent.click(await within(sec).findByRole('button', { name: 'Clear 9.4 GB' }))
+		const dlg = await screen.findByRole('alertdialog')
+		await userEvent.click(within(dlg).getByRole('button', { name: 'Clear 9.4 GB' }))
+		await waitFor(() =>
+			expect(say).toHaveBeenCalledWith(
+				'Still clearing on apps-01',
+				expect.stringMatching(/Activity says what was removed once it is done/),
+				'warn',
+			),
+		)
+		expect(within(sec).queryByRole('button', { name: 'Clearing…' })).not.toBeInTheDocument()
+	})
+})
