@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { httpsBad, httpsWords, privateName } from '@/routes/apps/AppDomains'
+import { cnameTarget, httpsBad, httpsWords, privateName } from '@/routes/apps/AppDomains'
 import type { Address } from '@/routes/services/queries'
 
 const now = Date.parse('2026-11-28T00:00:00Z')
@@ -48,5 +48,28 @@ describe('privateName', () => {
 	})
 	it('never keeps a space or capitals, which a name on the network cannot have', () => {
 		expect(privateName('PostgreSQL 18')).toBe('postgresql-18')
+	})
+})
+
+// #858: the record to add for a new domain points at an address that already
+// reaches the app, never at the new domain itself.
+describe('cnameTarget', () => {
+	const temp: Address = { kind: 'temporary', host: 'web.203-0-113-7.sslip.io', note: '', role: 'redirect' }
+	it('points at the Stackstead address when the new domain became the main one', () => {
+		const added = own({
+			id: 'd2',
+			host: 'shop.example.com',
+			role: 'main',
+			dns: { state: 'missing', records: [] },
+		})
+		expect(cnameTarget([added, temp], 'shop.example.com')).toBe('web.203-0-113-7.sslip.io')
+	})
+	it('points at your main domain when the new one only sends visitors there', () => {
+		const mainOwn = own({ host: 'www.shop.app', role: 'main' })
+		const added = own({ id: 'd2', host: 'shop.example.com', role: 'redirect' })
+		expect(cnameTarget([mainOwn, temp, added], 'shop.example.com')).toBe('www.shop.app')
+	})
+	it('points at the Stackstead address when there is no domain of yours', () => {
+		expect(cnameTarget([{ ...temp, role: 'main' }], 'shop.example.com')).toBe('web.203-0-113-7.sslip.io')
 	})
 })

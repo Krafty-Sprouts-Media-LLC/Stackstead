@@ -106,6 +106,16 @@ const pointsHere = (a: Address) =>
 /** A domain with no dot before its last part takes an A record; any other a CNAME. */
 const bare = (host: string) => /^[^.]+\.[^.]+$/.test(host)
 
+/** Where a new domain's CNAME points (#858): the main address before it was added, or the Stackstead address; never the new domain itself, as drawn. */
+export function cnameTarget(addresses: Address[], adding: string): string {
+	const others = addresses.filter((a) => a.host !== adding)
+	const target =
+		others.find((a) => a.kind === 'own' && roleOf(a) === 'main') ??
+		others.find((a) => a.kind === 'temporary') ??
+		others[0]
+	return target?.host ?? ''
+}
+
 /** The app's addresses: from the internet, and inside the server. */
 export function AppDomains({
 	app,
@@ -130,6 +140,8 @@ export function AppDomains({
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
 	const [checking, setChecking] = useState<string | null>(null)
+	// Where the new domain's CNAME points: the main address before it was added, as drawn (#858).
+	const [pointTo, setPointTo] = useState('')
 	const [menu, setMenu] = useState<string | null>(null)
 	const [removing, setRemoving] = useState<Line | null>(null)
 
@@ -242,6 +254,12 @@ export function AppDomains({
 		if (!target || !name) return
 		setBusy(true)
 		setError('')
+		setPointTo(
+			cnameTarget(
+				ordered.map((l) => l.a),
+				name,
+			),
+		)
 		try {
 			const r = await api<{ host: string }>(`${wsPath(w.id)}/services/${target.id}/domains`, {
 				method: 'POST',
@@ -259,7 +277,13 @@ export function AppDomains({
 
 	if (results.some((r) => r.isPending)) return <p className="text-ink-2">Reading the addresses…</p>
 
-	const cname = main?.a.host ?? ''
+	const cname = checking
+		? pointTo ||
+			cnameTarget(
+				ordered.map((l) => l.a),
+				checking,
+			)
+		: ''
 	const record = checking
 		? bare(checking)
 			? `${checking}  A  ${ip ?? ''}`

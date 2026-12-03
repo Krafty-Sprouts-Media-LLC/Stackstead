@@ -87,11 +87,13 @@ const ADDRESSES = [
 
 /** A domain added in the "checking" state: its DNS does not point here yet. */
 let added = null
+/** The role it was added with: "main" moves the main address to it, as the server does. */
+let addedRole = 'redirect'
 const ADDED = (host) => ({
 	kind: 'own',
 	id: 'd-new',
 	host,
-	role: 'redirect',
+	role: addedRole,
 	forceHttps: true,
 	wwwRedirect: false,
 	dns: { state: 'missing', records: [], fix: `Add an A record for ${host} pointing to 203.0.113.24.` },
@@ -105,6 +107,7 @@ let opts = {}
 
 async function routes(p) {
 	added = null
+	addedRole = 'redirect'
 	opts = {}
 	await p.route(/\/api\/v1\/workspaces\/[^/]+\/projects\/[^/]+\/map/, async (r) => {
 		const res = await r.fetch()
@@ -121,13 +124,22 @@ async function routes(p) {
 	await p.route(/\/api\/v1\/workspaces\/[^/]+\/services\/p-web\/addresses/, (r) =>
 		r.fulfill({
 			json: {
-				addresses: [...(opts.addresses ?? ADDRESSES), ...(added ? [ADDED(added)] : [])],
+				addresses: [
+					...(opts.addresses ?? ADDRESSES).map((a) =>
+						added && addedRole === 'main' && a.role === 'main'
+							? { ...a, role: 'redirect', redirectsTo: added }
+							: a,
+					),
+					...(added ? [ADDED(added)] : []),
+				],
 				appHasPassword: !!opts.appHasPassword,
 			},
 		}),
 	)
 	await p.route(/\/api\/v1\/workspaces\/[^/]+\/services\/p-web\/domains$/, (r) => {
-		added = r.request().postDataJSON().host
+		const sent = r.request().postDataJSON()
+		added = sent.host
+		addedRole = sent.role ?? 'redirect'
 		r.fulfill({ status: 201, json: { host: added } })
 	})
 }
@@ -453,6 +465,26 @@ export const addresses7 = {
 			elements: [
 				{ name: 'dm7-wait', draw: '.dm7-wait' },
 				{ name: 'dm7-rec', draw: '.dm7-rec' },
+				{ name: 'dm7-cmd', draw: '.dm7-rec .cmd' },
+			],
+		},
+		{
+			// #858: made the main address, its record still points at the address that reaches the app now.
+			name: 'checking-main',
+			prepareDraw: async (p) => {
+				await p.fill('#newdom', 'shop.example.com')
+				await p.check('#dom7-main')
+				await p.click('[data-act="dom7Add"]')
+				await p.waitForTimeout(300)
+			},
+			prepareLive: async (p) => {
+				await p.getByRole('textbox', { name: 'Add a domain' }).fill('shop.example.com')
+				await p.getByRole('checkbox', { name: 'Make it the main address' }).check()
+				await p.getByRole('button', { name: 'Add', exact: true }).click()
+				await p.waitForTimeout(800)
+			},
+			elements: [
+				{ name: 'dm7-wait', draw: '.dm7-wait' },
 				{ name: 'dm7-cmd', draw: '.dm7-rec .cmd' },
 			],
 		},
