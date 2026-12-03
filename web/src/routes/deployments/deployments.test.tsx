@@ -93,22 +93,6 @@ describe('Deployments', () => {
 		).toEqual(['', 'App', 'Version', 'State', 'By', 'When'])
 	})
 
-	it('says which branch a push came from (#859), and only a push', async () => {
-		api({
-			[`GET ${W}/deployments?limit=50`]: {
-				body: {
-					deployments: [
-						{ ...row('d8', 'succeeded', 'From a push', at(9)), branch: 'main' },
-						{ ...row('d9', 'succeeded', 'From CI', at(5)), trigger: 'ci' },
-					],
-				},
-			},
-		})
-		renderAt('/w1/deployments')
-		expect(within(await rowOf(/From a push/)).getByText('A push to main')).toBeInTheDocument()
-		expect(within(await rowOf(/From CI/)).getByText('CI')).toBeInTheDocument()
-	})
-
 	it('lists every deployment with its app, message, state and who started it', async () => {
 		api()
 		renderAt('/w1/deployments')

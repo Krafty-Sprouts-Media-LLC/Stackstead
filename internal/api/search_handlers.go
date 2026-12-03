@@ -33,8 +33,6 @@ func (s *server) mountSearch(h func(string, http.HandlerFunc)) {
 type envPlace struct {
 	projectID      uuid.UUID
 	project, envNm string
-	// branch is the Git branch the environment follows now.
-	branch string
 }
 
 // visibleEnvironments returns the environments of the projects the actor may
@@ -53,7 +51,7 @@ func (s *server) visibleEnvironments(ctx context.Context, actor actions.Actor, w
 		pids = append(pids, p.ID)
 	}
 	// One query for every visible project's environments.
-	rows, err := s.Pool.Query(ctx, `select id, project_id, name, coalesce(git_branch, '') from environments
+	rows, err := s.Pool.Query(ctx, `select id, project_id, name from environments
 		where workspace_id = $1 and project_id = any($2) order by created_at`, ws, pids)
 	if err != nil {
 		return nil, nil, nil, err
@@ -61,11 +59,11 @@ func (s *server) visibleEnvironments(ctx context.Context, actor actions.Actor, w
 	defer rows.Close()
 	for rows.Next() {
 		var id, pid uuid.UUID
-		var name, branch string
-		if err := rows.Scan(&id, &pid, &name, &branch); err != nil {
+		var name string
+		if err := rows.Scan(&id, &pid, &name); err != nil {
 			return nil, nil, nil, err
 		}
-		where[id] = envPlace{projectID: pid, project: names[pid], envNm: name, branch: branch}
+		where[id] = envPlace{pid, names[pid], name}
 		ids = append(ids, id)
 	}
 	return where, ids, list, rows.Err()

@@ -87,6 +87,10 @@ type Deployment struct {
 	// CommitMessage is the first line of the pushed commit's message, at most
 	// 200 characters; empty for a deployment not made from a push.
 	CommitMessage string
+	// Branch is the branch a push came from, kept when the deployment is
+	// made (#859); empty for a deployment not made from a push, and for
+	// older ones.
+	Branch string
 	// Images are the images built from Git for this deployment, by service.
 	Images map[uuid.UUID]BuiltImage
 	// WaitChecks is false once someone chose to go live without waiting for
@@ -141,23 +145,23 @@ func Create(ctx context.Context, q db.Querier, d Deployment) (uuid.UUID, error) 
 			return uuid.Nil, err
 		}
 	}
-	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by, source, commit_sha, image_digests, delivery, label, commit_message, started_by_user, batch_id, rollback_of)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), $13, nullif($14, ''), nullif($15, ''), $16, $17, $18, $19)`,
+	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by, source, commit_sha, image_digests, delivery, label, commit_message, started_by_user, batch_id, rollback_of, git_branch)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), $13, nullif($14, ''), nullif($15, ''), $16, $17, $18, $19, nullif($20, ''))`,
 		id, d.WorkspaceID, d.EnvironmentID, d.GroupID, d.ServiceID, d.ServiceIDs, d.Trigger, d.Tag, d.Snapshot, d.StartedBy, d.Source, d.CommitSHA, images, d.Delivery, d.Label, FirstLine(d.CommitMessage), d.StartedByUser,
-		d.BatchID, d.RollbackOf)
+		d.BatchID, d.RollbackOf, d.Branch)
 	return id, err
 }
 
 const depCols = `id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, status, coalesce(failed_step, ''), coalesce(reason, ''),
 	snapshot, log, started_by, created_at, started_at, finished_at, source, coalesce(commit_sha, ''), image_digests, wait_checks, coalesce(delivery, ''), coalesce(label, ''), commit_message,
-	batch_id, rollback_of, started_by_user`
+	batch_id, rollback_of, started_by_user, coalesce(git_branch, '')`
 
 func scanDep(r pgx.Row) (Deployment, error) {
 	var d Deployment
 	var images []byte
 	err := r.Scan(&d.ID, &d.WorkspaceID, &d.EnvironmentID, &d.GroupID, &d.ServiceID, &d.ServiceIDs, &d.Trigger, &d.Tag, &d.Status, &d.FailedStep, &d.Reason,
 		&d.Snapshot, &d.Log, &d.StartedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt, &d.Source, &d.CommitSHA, &images, &d.WaitChecks, &d.Delivery, &d.Label, &d.CommitMessage,
-		&d.BatchID, &d.RollbackOf, &d.StartedByUser)
+		&d.BatchID, &d.RollbackOf, &d.StartedByUser, &d.Branch)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Deployment{}, projects.ErrNotFound
 	}

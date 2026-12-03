@@ -937,7 +937,7 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 			// (#956). The databases the parts would take along are locked
 			// too, as a deploy locks them.
 			req := Request{WorkspaceID: c.WorkspaceID, GroupID: old.GroupID, ServiceID: old.ServiceID, ServiceIDs: old.ServiceIDs, Trigger: old.Trigger,
-				IncludeStaged: old.Trigger == TriggerDashboard, Commit: old.CommitSHA, Actor: c.Actor, retry: true, retryFrom: old.FailedStep}
+				IncludeStaged: old.Trigger == TriggerDashboard, Commit: old.CommitSHA, Branch: old.Branch, Actor: c.Actor, retry: true, retryFrom: old.FailedStep}
 			parts, err := servicesByID(ctx, tx, c.WorkspaceID, old.ServiceIDs)
 			if err != nil {
 				return actions.Result{}, err
