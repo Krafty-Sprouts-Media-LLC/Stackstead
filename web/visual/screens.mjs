@@ -550,6 +550,22 @@ SCREENS.server7 = {
 		['table', 'main div.overflow-x-auto', '.tb7'],
 		['table header', 'main thead tr', '.tb7-h', { text: true }],
 		['table row', 'main tbody tr', '.tb7-r'],
+		[
+			'disk heading',
+			'main section[aria-label="What fills the disk"] h2',
+			'.v7-side .sec-h .h2',
+			{ text: true },
+		],
+		[
+			'clear',
+			'main section[aria-label="What fills the disk"] button',
+			'.v7-side .sec-h .btn',
+			{ text: true },
+		],
+		['disk bar', '[data-v7="sv7-disk"]', '.sv7-disk'],
+		['disk legend', '[data-v7="sv7-legend"]', '.sv7-legend'],
+		['disk legend row', '[data-v7="sv7-legend"] li', '.sv7-legend li', { text: true }],
+		['disk note', '[data-v7="sv7-legend"] + p', '.v7-side .sec-h ~ p.small', { text: true }],
 		['facts strip', 'dl[aria-label^="What apps-01 is"]', '.v7c-facts'],
 		['fact name', 'dl[aria-label^="What apps-01 is"] dt', '.v7c-facts dt', { text: true }],
 	],
@@ -557,9 +573,8 @@ SCREENS.server7 = {
 	//  - the tile holds an icon and no text, so its font properties cannot show;
 	//  - the sample server differs from the drawing's (its apps, its numbers, its helper's checks, its
 	//    version), so the words and the widths and heights that follow them differ;
-	//  - What fills the disk, the Move to menu and a provider and region are left out, not built: What runs
-	//    here fills the width the drawing shares with the disk list, and the header and facts strip have
-	//    fewer parts than drawn.
+	//  - the Move to menu and a provider and region are left out, not built: the header and facts strip
+	//    have fewer parts than drawn. What fills the disk is built (#845) beside What runs here.
 	allow: [
 		'name.width',
 		'meta.width',

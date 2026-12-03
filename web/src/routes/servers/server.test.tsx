@@ -124,11 +124,11 @@ describe('one server', () => {
 		expect(await screen.findByText('Firewall on')).toBeInTheDocument()
 	})
 
-	it('leaves out what is not built: the disk breakdown and its Coming soon', async () => {
+	it('shows what fills the disk beside what runs here, and no Coming soon', async () => {
 		api(server())
 		renderAt('/w1/servers/s1')
 		await screen.findByRole('heading', { level: 1, name: /^main-01/ })
-		expect(screen.queryByText('What fills the disk')).not.toBeInTheDocument()
+		expect(screen.getByRole('heading', { name: 'What fills the disk' })).toBeInTheDocument()
 		expect(screen.queryByText(/Coming soon/)).not.toBeInTheDocument()
 	})
 
