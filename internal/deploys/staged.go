@@ -212,6 +212,10 @@ type ServiceSnapshot struct {
 	Settings  services.Settings `json:"settings"`
 	Variables []variables.Ref   `json:"variables"`
 	Deleted   []uuid.UUID       `json:"deletedVariables,omitempty"`
+	// Automatic names the variables Stackstead filled at the deploy (never
+	// their values), so the next deploy can say when a part stops getting
+	// the workspace's mail (#1286 review). Absent on deploys before 1.6.1.
+	Automatic []string `json:"automatic"`
 }
 
 // nextTag is the tag a service's next deploy runs. A database runs its

@@ -209,3 +209,44 @@ func TestMailOfferOtherServerNamesAndSender(t *testing.T) {
 		t.Fatal("its own EMAIL_FROM was kept")
 	}
 }
+
+// A part with the workspace's mail switched on that sets a mail server of
+// its own gets none of it: it is offered Use, which removes what blocks the
+// fill, and Keep, which keeps its own and turns the switch off (#1286 review).
+func TestMailOfferPartSwitchedOnButBlocked(t *testing.T) {
+	ctx := context.Background()
+	w := newOWorld(t)
+	w.do(t, adm, "notify.mail.apps_key.set", map[string]any{"username": "apps", "secret": "pw"})
+	if _, err := w.pool.Exec(ctx, `update services set use_workspace_mail = true where id = $1`, w.web); err != nil {
+		t.Fatal(err)
+	}
+	w.variable(t, w.web, "MAIL_SERVER", true)
+	o := w.offers(t)
+	if len(o) != 1 || o[0].ServiceID != w.web || strings.Join(o[0].Remove, ",") != "MAIL_SERVER" {
+		t.Fatalf("offers = %+v", o)
+	}
+	if o[0].Words != "Telema's web is switched to the workspace's mail, but sets its own mail server (MAIL_SERVER), so none of the workspace's mail is filled. Use removes MAIL_SERVER at its next deploy." {
+		t.Fatalf("words = %q", o[0].Words)
+	}
+	w.do(t, dev, "apps.mail.keep", map[string]any{"serviceId": w.web})
+	var on bool
+	_ = w.pool.QueryRow(ctx, `select use_workspace_mail from services where id = $1`, w.web).Scan(&on)
+	if on {
+		t.Fatal("Keep left the switch on")
+	}
+}
+
+// A shared EMAIL_FROM is counted with the part's mail: Use does not remove a
+// variable the whole environment shares, so it is neither offered nor done.
+func TestMailOfferSharedSender(t *testing.T) {
+	w := newOWorld(t)
+	w.do(t, adm, "notify.mail.apps_key.set", map[string]any{"username": "apps", "secret": "pw"})
+	w.variable(t, w.web, "SMTP_HOST", true)
+	w.variable(t, nil, "EMAIL_FROM", true)
+	if o := w.offers(t); len(o) != 0 {
+		t.Fatalf("offers = %+v", o)
+	}
+	if _, err := w.try(dev, "apps.mail.use", map[string]any{"serviceId": w.web}); err == nil || !strings.Contains(err.Error(), "EMAIL_FROM") {
+		t.Fatalf("Use = %v", err)
+	}
+}

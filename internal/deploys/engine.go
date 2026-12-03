@@ -987,7 +987,7 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 				snap.Tag += "@" + d
 			}
 		}
-		auto, err := e.automatic(ctx, q, s)
+		auto, err := e.automatic(variables.ForDeploy(ctx, which), q, s)
 		if err != nil {
 			return nil, err
 		}
@@ -1001,6 +1001,7 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		if err != nil {
 			return nil, err
 		}
+		snap.Automatic = filledBy(res)
 		image := snap.Image + ":" + snap.Tag
 		var auth *proto.RegistryAuth
 		if !isBuilt {
@@ -1018,6 +1019,19 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		out = append(out, Plan{Service: s, Desired: toDesired(s, image, st, res, auth), Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, Unreadable: unreadable})
 	}
 	return out, nil
+}
+
+// filledBy names the variables Stackstead filled, sorted; never nil, so a
+// deploy that filled none still records that it filled none.
+func filledBy(res variables.Resolved) []string {
+	out := []string{}
+	for n, src := range res.Sources {
+		if src == variables.FromAutomatic {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Version is what STACKSTEAD_VERSION says a part runs (#728): the commit
