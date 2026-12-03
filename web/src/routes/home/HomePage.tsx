@@ -7,7 +7,7 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { ArrowRightIcon, CheckIcon, PlusIcon, ServerIcon, SparklesIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { alertCountQuery, alertsQuery } from '@/api/alerts'
+import { type Alert, alertCountQuery, alertsQuery, type AlertFix as Fix } from '@/api/alerts'
 import {
 	type Project,
 	projectsQuery,
@@ -38,6 +38,7 @@ import { buttonVariants } from '@/components/ui/button'
 import { clock } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
+import { AlertFix, fixOf } from '@/routes/alerts/alert-fix'
 import { useAppKey } from '@/routes/apps/PartChoice'
 import { STEP_LABEL, stepsQuery } from '@/routes/deployments/model'
 import { attention, type Waiting } from '@/routes/home/attention'
@@ -462,6 +463,12 @@ export function HomePage() {
 									),
 								}
 
+	// What an open alert can fix in place, for the people who may apply it (#850).
+	const fixes = new Map<string, Fix>()
+	for (const i of items) {
+		const f = i.alert ? fixOf(i.alert, w.role) : null
+		if (f) fixes.set(i.key, f)
+	}
 	const servers_ = servers.data ?? []
 	const sentence = headline(items.length, unread.length > 0, looking && !items.length, list.length)
 	const [first, ...restOf] = sentence.split('. ')
@@ -503,9 +510,13 @@ export function HomePage() {
 					)}
 					{items.slice(0, 6).map((i) => (
 						<ProblemStrip key={i.key} tone={i.tone === 'err' ? 'err' : 'warn'} title={i.title} cause={i.body}>
-							<Go href={`/${w.id}${i.href}`} className={OUTLINE}>
-								{i.action}
-							</Go>
+							{fixes.get(i.key) ? (
+								<AlertFix ws={w.id} alert={i.alert as Alert} fix={fixes.get(i.key) as Fix} />
+							) : (
+								<Go href={`/${w.id}${i.href}`} className={OUTLINE}>
+									{i.action}
+								</Go>
+							)}
 							{i.about && assistant && (
 								<button
 									type="button"

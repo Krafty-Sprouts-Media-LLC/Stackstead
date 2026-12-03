@@ -27,6 +27,23 @@ export interface Alert {
 	link: string
 	/** Why it happened, as far as Stackstead can tell; absent for kinds that take none. */
 	cause?: AlertCause | null
+	/** The one-click cure an open alert offers (#850), worked out when the list is read. */
+	fix?: AlertFix | null
+}
+
+/** An open alert's fix: a part's memory, or a server's build memory. */
+export interface AlertFix {
+	kind: 'memory' | 'build-memory'
+	serviceId: string
+	service: string
+	serverId: string
+	server: string
+	/** The part's memory limit, or the server's build memory, now (MB). */
+	currentMb: number
+	/** Memory: the current size, then the ones above it that fit. */
+	sizes?: { mb: number; current?: boolean; suggested?: boolean }[]
+	/** Build memory: what the fix sets (MB). */
+	toMb?: number
 }
 
 /** An alert's cause (redesign/v3/alert-cause.html). */
@@ -152,4 +169,61 @@ export const RULES: Record<string, string> = {
 		'Mail stopped. A part with the workspace’s mail switched on was deployed without it, because it now sets a mail variable of its own. It ends at the next deploy that fills it; turning the switch off or Keep closes it.',
 	'wal-stopped':
 		'Changes not sent. A database that keeps every change has changes waiting over 5 minutes, or its last send failed. It ends when a send succeeds and nothing waits.',
+}
+
+const MB = 1024 * 1024
+
+/** A fix that stopped part way: what was set is said as it is, and nothing is hidden. */
+export class FixError extends Error {
+	/** True when the change was made and only the deploy failed. */
+	changed: boolean
+	constructor(message: string, changed: boolean) {
+		super(message)
+		this.changed = changed
+	}
+}
+
+/** A failure's own words, without the full stop that would end the sentence it is placed in. */
+const why = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong').replace(/[.\s]+$/, '')
+
+/**
+ * Applies an alert's fix through the same calls the settings pages make, so
+ * their role checks and Activity records are the ones that run: a part's memory
+ * is staged, or a server's build memory set, and then (deploy) the part is
+ * deployed, which also takes live everything else waiting on it. mb is the size
+ * picked (memory only). A failure says what did and did not happen (FixError).
+ */
+export async function applyFix(ws: string, fix: AlertFix, mb: number, deploy = true): Promise<void> {
+	const root = `/api/v1/workspaces/${ws}`
+	const memory = fix.kind === 'memory'
+	const size = mb * MB
+	try {
+		if (memory) {
+			await api(`${root}/services/${fix.serviceId}/settings`, {
+				method: 'PATCH',
+				body: { settings: { memoryBytes: size } },
+			})
+		} else {
+			await api(`${root}/servers/${fix.serverId}/build-limits`, {
+				method: 'PUT',
+				body: { memoryBytes: (fix.toMb ?? mb) * MB },
+			})
+		}
+	} catch (e) {
+		throw new FixError(
+			`${memory ? 'The memory was not changed' : 'The build memory was not changed'} and nothing was deployed: ${why(e)}.`,
+			false,
+		)
+	}
+	if (!deploy) return
+	try {
+		await api(`${root}/services/${fix.serviceId}/deploy`, { method: 'POST', body: {} })
+	} catch (e) {
+		throw new FixError(
+			memory
+				? `The memory was set, but the deploy failed: ${why(e)}. It goes live with the next deploy.`
+				: `Builds on ${fix.server} now have more memory, but the deploy failed: ${why(e)}. Deploy ${fix.service} again to use it.`,
+			true,
+		)
+	}
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/uptime"
@@ -98,11 +99,18 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, err, s.Logf)
 			return
 		}
-		list = append(list, map[string]any{"id": id, "kind": kind, "subjectKind": subjectKind, "subjectId": subject, "serviceId": svc,
+		item := map[string]any{"id": id, "kind": kind, "subjectKind": subjectKind, "subjectId": subject, "serviceId": svc,
 			"name": name, "severity": severity, "state": st, "openedAt": opened, "resolvedAt": resolved,
 			"snoozedUntil": snoozedUntil, "snoozedTillResolved": tillResolved,
 			"title": title, "what": what, "matters": matters, "todo": todo, "detail": detail, "link": link,
-			"cause": causeJSON(strength, causeText, short, facts, action, causedBy, held)})
+			"cause": causeJSON(strength, causeText, short, facts, action, causedBy, held)}
+		// The fix right under an open alert, when its cause has one (#850): worked out now, never stored.
+		if st == "open" {
+			if fix := alerts.FixFor(r.Context(), s.Pool, s.Servers, workspaceFrom(r), kind, subject, short); fix != nil {
+				item["fix"] = fix
+			}
+		}
+		list = append(list, item)
 	}
 	if err := rows.Err(); err != nil {
 		WriteError(w, err, s.Logf)
