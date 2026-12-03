@@ -70,3 +70,16 @@ func TestReAddedDomainWhoseRecordFailsSaysItFailed(t *testing.T) {
 		t.Fatal("the address says the owner removed a record Cloudflare refused")
 	}
 }
+
+func TestReAddedDomainWithoutAZoneIsNotRemoved(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	removedThenLeft(t, f, certs, z)
+	if _, err := f.pool.Exec(ctx, `delete from integrations where workspace_id = $1`, f.ws); err != nil {
+		t.Fatal(err)
+	}
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	if domains.RecordRemoved(ctx, f.pool, f.ws, "shop.example.com") {
+		t.Fatal("a domain added again with no Cloudflare zone offers to add its record back")
+	}
+}

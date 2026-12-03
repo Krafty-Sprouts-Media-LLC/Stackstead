@@ -578,7 +578,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			// With a connected Cloudflare zone, the record is made or fixed now,
 			// so a problem is said at once, and the certificate comes through DNS.
 			note := " Its HTTPS certificate is requested when it points to the server."
-			viaDNS := false
+			viaDNS, forgot := false, false
 			_, ip, _ := where(ctx, tx, s)
 			if d.Box != nil {
 				cf, zone, ok, err := integrations.CloudflareForFresh(ctx, tx, d.Box, c.WorkspaceID, host, d.CloudflareURL)
@@ -592,6 +592,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 						if err := forgetRemoved(ctx, tx, c.WorkspaceID, recordDomain, host, in.Proxied); err != nil {
 							return actions.Result{}, err
 						}
+						forgot = true
 					} else {
 						// With the record sync (d.Certs), whose lock Before took,
 						// the record is tracked before it is made, outside the
@@ -604,6 +605,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 						if err := forgetRemoved(ctx, q, c.WorkspaceID, recordDomain, host, in.Proxied); err != nil {
 							return actions.Result{}, err
 						}
+						forgot = true
 						if d.Certs != nil {
 							if err := trackBefore(ctx, q, c.WorkspaceID, recordDomain, host, ip.String(), in.Proxied); errors.Is(err, errTrackedElsewhere) {
 								return actions.Result{}, actions.Invalid("Stackstead already keeps the DNS record for " + host + " for another address, so it was not changed. Remove that address first, or try again in a few minutes.")
@@ -625,6 +627,13 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 							note = " Its DNS record was " + what + " in Cloudflare, and its certificate comes through DNS."
 						}
 					}
+				}
+			}
+			if !forgot {
+				// No zone to make it in: still a new address, not the one
+				// whose record the owner removed (#1249).
+				if err := forgetRemoved(ctx, tx, c.WorkspaceID, recordDomain, host, in.Proxied); err != nil {
+					return actions.Result{}, err
 				}
 			}
 			_, _, server := where(ctx, tx, s)

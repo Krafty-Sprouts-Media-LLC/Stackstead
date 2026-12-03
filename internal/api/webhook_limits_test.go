@@ -247,7 +247,11 @@ func TestSignedWebhook_OneTargetsStalledSendersDoNotBlockAnother(t *testing.T) {
 	forged := map[string]string{"X-GitHub-Event": "release", "X-Hub-Signature-256": "sha256=" + strings.Repeat("ab", 32)}
 	e.hookStalled(t, "/hooks/deploy/"+svcA, forged)
 	e.hookStalled(t, "/hooks/deploy/"+svcA, forged)
-	time.Sleep(200 * time.Millisecond) // svcA's senders hold or wait for its place
+	for deadline := time.Now().Add(5 * time.Second); api.HookPlacesInUse() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("setup: no stalled sender holds svcA's place")
+		}
+	}
 	body := bigRelease("v4.2.0", 1000)
 	code, out := e.hook(t, "/hooks/deploy/"+svcB, body, signGitHub(secretB, "release", body))
 	if code != 202 || out["deploymentId"] == nil {
