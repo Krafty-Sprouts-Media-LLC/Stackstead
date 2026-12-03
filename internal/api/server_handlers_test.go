@@ -519,7 +519,7 @@ func TestServerAPI_LatestSaysWhatStacksteadUses(t *testing.T) {
 	seen := time.Now().Add(-3 * time.Second)
 	id := e.addServer(t, ws, "edge-01", &seen)
 	_ = metrics.Insert(context.Background(), e.deps.Pool, id, proto.Metrics{At: time.Now(), CPUPct: 42,
-		Own: []proto.OwnPart{{Name: "helper", MemBytes: 40 << 20, CPUPct: 0.5}}})
+		Own: []proto.OwnPart{{Name: "helper", MemBytes: 40 << 20}}})
 	code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/servers", nil)
 	if code != 200 {
 		t.Fatalf("list = %d %v", code, out)

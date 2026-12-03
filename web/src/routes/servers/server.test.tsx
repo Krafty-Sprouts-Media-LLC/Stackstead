@@ -189,7 +189,9 @@ describe('one server', () => {
 		)
 		renderAt('/w1/servers/s1')
 		expect(
-			await screen.findByText(/set aside for apps, 0\.3 GB for Stackstead itself, 1\.4 GB for the system/),
+			await screen.findByText(
+				/set aside for apps, 300 MB for Stackstead itself, 1\.4 GB for the system, 5\.8 GB free/,
+			),
 		).toBeInTheDocument()
 	})
 

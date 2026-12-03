@@ -56,7 +56,8 @@ func TestOwnUseCountsStackstead(t *testing.T) {
 	fakeProc(t, root, "7", "stackstead-agen", 30*1024, 100, 0)
 	fakeProc(t, root, "20", "dockerd", 80*1024, 200, 0)
 	fakeProc(t, root, "21", "containerd", 40*1024, 100, 0)
-	fakeProc(t, root, "30", "node", 500*1024, 0, 0) // an app's process: not Stackstead's
+	fakeProc(t, root, "22", "containerd-shim", 10*1024, 0, 0) // one per running app
+	fakeProc(t, root, "30", "node", 500*1024, 0, 0)           // an app's process: not Stackstead's
 
 	r, err := NewReconciler(ownDocker{&fakeDockerLite{}}, t.TempDir())
 	if err != nil {
@@ -64,11 +65,21 @@ func TestOwnUseCountsStackstead(t *testing.T) {
 	}
 	now := time.Now()
 	r.Now = func() time.Time { return now }
+	// The proxy and the builder are measured with the apps, in one list of
+	// Docker's: OwnUse asks Docker nothing more.
+	if apps := r.Containers(context.Background()); len(apps) != 1 {
+		t.Fatalf("apps = %+v", apps)
+	}
 	first := r.OwnUse(context.Background())
-	want := map[string]uint64{"helper": 30 << 20, "proxy": 40 << 20, "builder": 60 << 20, "docker": 120 << 20}
+	want := map[string]uint64{"helper": 30 << 20, "proxy": 40 << 20, "builder": 60 << 20, "docker": 130 << 20}
 	got := map[string]uint64{}
 	for _, p := range first {
 		got[p.Name] = p.MemBytes
+		// No earlier reading of the processes: their CPU is not known yet,
+		// so it is not sent (never as zero).
+		if (p.Name == "helper" || p.Name == "docker") && p.CPUPct != nil {
+			t.Fatalf("%s CPU on the first sample = %v", p.Name, *p.CPUPct)
+		}
 	}
 	if len(got) != len(want) {
 		t.Fatalf("parts = %+v", first)
@@ -84,11 +95,29 @@ func TestOwnUseCountsStackstead(t *testing.T) {
 	fakeProc(t, root, "7", "stackstead-agen", 30*1024, 200, 0) // 100 ticks = 1 s in 10 s on 2 CPUs: 5%
 	fakeProc(t, root, "20", "dockerd", 80*1024, 300, 100)      // 200 ticks: 10%
 	fakeProc(t, root, "21", "containerd", 40*1024, 100, 0)     // none
-	cpu := map[string]float64{}
-	for _, p := range r.OwnUse(context.Background()) {
-		cpu[p.Name] = p.CPUPct
+	read := func() map[string]float64 {
+		r.Containers(context.Background())
+		cpu := map[string]float64{}
+		for _, p := range r.OwnUse(context.Background()) {
+			if p.CPUPct != nil {
+				cpu[p.Name] = *p.CPUPct
+			}
+		}
+		return cpu
 	}
+	cpu := read()
 	if cpu["helper"] != 5 || cpu["docker"] != 10 || cpu["proxy"] != 1.5 || cpu["builder"] != 0.5 {
 		t.Fatalf("cpu = %v", cpu)
+	}
+	// dockerd restarted (a new process, its count from zero): its CPU since
+	// the last sample is not known, so Docker's share is not sent, never a
+	// drop to zero.
+	now = now.Add(10 * time.Second)
+	_ = os.RemoveAll(filepath.Join(root, "20"))
+	fakeProc(t, root, "25", "dockerd", 80*1024, 5, 0)
+	fakeProc(t, root, "21", "containerd", 40*1024, 300, 0) // 200 ticks: 10%
+	cpu = read()
+	if cpu["docker"] != 10 {
+		t.Fatalf("after a restart, docker cpu = %v (only containerd's ticks count)", cpu)
 	}
 }

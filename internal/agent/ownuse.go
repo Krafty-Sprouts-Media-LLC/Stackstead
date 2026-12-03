@@ -28,78 +28,72 @@ var (
 // every Linux Stackstead runs on).
 const clockTicks = 100
 
-// dockerProcs are Docker's own processes, by their name in /proc.
-var dockerProcs = []string{"dockerd", "containerd"}
+// dockerProcs are Docker's own processes, by their name in /proc (a name is
+// cut to 15 characters there): the daemons, a shim per running container,
+// and the port forwarder.
+var dockerProcs = []string{"dockerd", "containerd", "containerd-shim", "docker-proxy"}
 
-// ownMark is the CPU ticks each own piece had used at a sample.
+// ownMark is the CPU ticks each own process had used at a sample, by piece
+// and process id.
 type ownMark struct {
 	at    time.Time
-	ticks map[string]uint64
+	ticks map[string]map[string]uint64
 }
 
 // OwnUse reads what Stackstead's own pieces use now. A piece that cannot be
-// read is left out, never sent as zero; the builder only while it runs.
-func (r *Reconciler) OwnUse(ctx context.Context) []proto.OwnPart {
-	now := r.Now()
-	ticks := map[string]uint64{}
+// read is left out, never sent as zero; the builder only while it runs. The
+// proxy and the builder come from the last Containers reading, which
+// measures them with the apps, so Docker is asked nothing more here.
+func (r *Reconciler) OwnUse(_ context.Context) []proto.OwnPart {
+	at := r.Now()
+	ticks := map[string]map[string]uint64{}
 	var out []proto.OwnPart
-	// The helper.
-	if mem, t, ok := procUse(procSelf); ok {
-		out = append(out, proto.OwnPart{Name: "helper", MemBytes: mem})
-		ticks["helper"] = t
-	}
-	// Docker: every dockerd and containerd process.
-	var dmem, dt uint64
-	found := false
-	for _, pid := range procsNamed(dockerProcs...) {
-		if mem, t, ok := procUse(pid); ok {
-			dmem, dt, found = dmem+mem, dt+t, true
+	read := func(name string, pids []string) {
+		var mem uint64
+		found := false
+		for _, pid := range pids {
+			if m, t, ok := procUse(pid); ok {
+				mem, found = mem+m, true
+				if ticks[name] == nil {
+					ticks[name] = map[string]uint64{}
+				}
+				ticks[name][pid] = t
+			}
+		}
+		if found {
+			out = append(out, proto.OwnPart{Name: name, MemBytes: mem})
 		}
 	}
-	if found {
-		out = append(out, proto.OwnPart{Name: "docker", MemBytes: dmem})
-		ticks["docker"] = dt
-	}
-	// CPU of the processes, since the previous reading.
+	read("helper", []string{procSelf})
+	read("docker", procsNamed(dockerProcs...))
+	// CPU of the processes since the previous reading, counting only the
+	// processes read both times: a process that started since (dockerd
+	// restarted, say) has no earlier count to take from.
 	r.mu.Lock()
 	prev := r.ownMark
-	r.ownMark = ownMark{at: now, ticks: ticks}
+	r.ownMark = ownMark{at: at, ticks: ticks}
+	own := r.ownContainers
 	r.mu.Unlock()
-	if secs := now.Sub(prev.at).Seconds(); !prev.at.IsZero() && secs > 0 {
+	if secs := at.Sub(prev.at).Seconds(); !prev.at.IsZero() && secs > 0 {
 		n := cpus
 		if n <= 0 {
 			n = runtime.NumCPU()
 		}
 		for i := range out {
-			was, ok := prev.ticks[out[i].Name]
-			if now := ticks[out[i].Name]; ok && now >= was {
-				out[i].CPUPct = float64(now-was) / clockTicks / secs / float64(n) * 100
+			var used uint64
+			known := false
+			for pid, t := range ticks[out[i].Name] {
+				if was, ok := prev.ticks[out[i].Name][pid]; ok && t >= was {
+					used, known = used+t-was, true
+				}
+			}
+			if known {
+				pct := float64(used) / clockTicks / secs / float64(n) * 100
+				out[i].CPUPct = &pct
 			}
 		}
 	}
-	// The proxy and the builder, as Docker measures them.
-	if all, err := r.Driver.List(ctx, ""); err == nil {
-		for _, c := range all {
-			if c.State != "running" {
-				continue
-			}
-			name := ""
-			switch {
-			case isProxy(c.ServiceID):
-				name = "proxy"
-			case c.ServiceID == BuilderName:
-				name = "builder"
-			default:
-				continue
-			}
-			st, err := r.Driver.Stats(ctx, c.Name)
-			if err != nil || st.MemBytes < 0 {
-				continue
-			}
-			out = append(out, proto.OwnPart{Name: name, MemBytes: uint64(st.MemBytes), CPUPct: st.CPUPct})
-		}
-	}
-	return out
+	return append(out, own...)
 }
 
 // procUse reads a process's resident memory in bytes and the CPU ticks it

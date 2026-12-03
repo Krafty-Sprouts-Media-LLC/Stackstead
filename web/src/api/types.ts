@@ -53,7 +53,7 @@ export type LatestSample = {
 }
 
 /** One piece of Stackstead on a server, and what it uses: memory, and CPU as a share of the whole server. */
-export type OwnPart = { name: string; memBytes: number; cpuPct: number }
+export type OwnPart = { name: string; memBytes: number; cpuPct: number | null }
 
 /** A server, as listed and as fetched alone. */
 export type Server = {

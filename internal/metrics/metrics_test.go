@@ -374,7 +374,8 @@ func TestLatestKeepsWhatStacksteadUses(t *testing.T) {
 	ctx := context.Background()
 	pool, id := newServer(t)
 	now := time.Now()
-	own := []proto.OwnPart{{Name: "helper", MemBytes: 40 << 20, CPUPct: 0.5}, {Name: "proxy", MemBytes: 30 << 20, CPUPct: 0.2}}
+	half := 0.5
+	own := []proto.OwnPart{{Name: "helper", MemBytes: 40 << 20, CPUPct: &half}, {Name: "proxy", MemBytes: 30 << 20}}
 	if err := metrics.Insert(ctx, pool, id, proto.Metrics{At: now.Add(-time.Minute), CPUPct: 10}); err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +387,9 @@ func TestLatestKeepsWhatStacksteadUses(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err = metrics.Latest(ctx, pool, []uuid.UUID{id})
-	if err != nil || len(got[id].Own) != 2 || got[id].Own[0] != own[0] || got[id].Own[1] != own[1] {
+	g := got[id].Own
+	if err != nil || len(g) != 2 || g[0].Name != "helper" || g[0].MemBytes != 40<<20 || g[0].CPUPct == nil || *g[0].CPUPct != 0.5 ||
+		g[1].Name != "proxy" || g[1].CPUPct != nil {
 		t.Fatalf("own use = %+v, %v", got[id].Own, err)
 	}
 }

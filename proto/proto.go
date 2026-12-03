@@ -182,12 +182,13 @@ type Metrics struct {
 }
 
 // OwnPart is one of Stackstead's own pieces on a server: "helper", "proxy",
-// "builder" (only while it runs) or "docker" (dockerd and containerd), with
-// its memory in use and its CPU as a share of the whole server.
+// "builder" (only while it runs) or "docker" (dockerd, containerd and their
+// helpers), with its memory in use and its CPU as a share of the whole
+// server: nil when not known yet (the first sample, or a process restarted).
 type OwnPart struct {
-	Name     string  `json:"name"`
-	MemBytes uint64  `json:"memBytes"`
-	CPUPct   float64 `json:"cpuPct"`
+	Name     string   `json:"name"`
+	MemBytes uint64   `json:"memBytes"`
+	CPUPct   *float64 `json:"cpuPct"`
 }
 
 // DatabaseSample is one database's numbers, read from PostgreSQL's or
