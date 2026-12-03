@@ -1176,12 +1176,7 @@ SCREENS.settings7changed = {
 	v6Steps: changeDrawing,
 	pairs: [
 		['only what I changed', '[data-v7="s7-only"]', '.s7-only'],
-		[
-			'count',
-			'[data-v7="s7-only"] > span:not([data-v7])',
-			'.s7-only .tag',
-			{ text: true },
-		],
+		['count', '[data-v7="s7-only"] > span:not([data-v7])', '.s7-only .tag', { text: true }],
 		[
 			'group dot',
 			'nav[aria-label="Groups"] button[data-sec="backups"] [role="img"]',
