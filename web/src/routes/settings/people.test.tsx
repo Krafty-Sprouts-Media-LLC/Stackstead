@@ -238,7 +238,7 @@ describe('Settings in the redesign', () => {
 		api('owner', team)
 		renderAt('/w1/settings')
 		await screen.findByRole('region', { name: 'General' })
-		await userEvent.click(screen.getByRole('switch', { name: 'Only what I changed' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Only what I changed' }))
 		expect(
 			await screen.findByText('Everything in Harbour & Pine is still on its default.'),
 		).toBeInTheDocument()

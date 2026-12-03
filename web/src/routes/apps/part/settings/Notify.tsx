@@ -41,7 +41,7 @@ export function useAppNotify(p: Project): Line[] {
 		return [
 			{
 				k: 'nWhere',
-				label: 'Where its outages go now',
+				label: 'Its outages go to',
 				type: 'info',
 				text: q.isError ? 'Could not read this app’s notifications.' : 'Loading…',
 			},
@@ -104,8 +104,9 @@ export function useAppNotify(p: Project): Line[] {
 	const lines: Line[] = [
 		{
 			k: 'nWhere',
-			label: 'Where its outages go now',
+			label: 'Its outages go to',
 			type: 'info',
+			hint: 'From the workspace',
 			tip: 'Outages of the production copy wake people, at any hour. Data at risk always wakes, for every app and copy.',
 			text: <span className="text-ink-2">{a.outageSentence}</span>,
 		},
