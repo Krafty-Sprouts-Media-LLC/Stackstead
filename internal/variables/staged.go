@@ -214,6 +214,16 @@ type CopyVar struct {
 	Value     string
 	AsFile    string
 	LimitedTo []uuid.UUID
+	// Expand and ForApp keep the value's meaning in the copy: filled in at
+	// deploy or kept as typed, and Add an app's own or not (#1225).
+	Expand bool
+	ForApp bool
+}
+
+// Meta is what a copy of v is saved with, its parts given as limited (the
+// copy's own ids).
+func (v CopyVar) Meta(limited []uuid.UUID) Meta {
+	return Meta{AsFile: v.AsFile, LimitedTo: limited, Version: 1, Expand: v.Expand, ForApp: v.ForApp && len(limited) > 0}
 }
 
 // Copyable lists an environment's variables as the next deploy uses them,
@@ -228,7 +238,8 @@ func Copyable(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID u
 		if x.Next == nil {
 			continue
 		}
-		v := CopyVar{Name: x.Name, ServiceID: x.ServiceID, Secret: x.Next.Secret, AsFile: x.Next.AsFile, LimitedTo: x.Next.LimitedTo}
+		v := CopyVar{Name: x.Name, ServiceID: x.ServiceID, Secret: x.Next.Secret, AsFile: x.Next.AsFile, LimitedTo: x.Next.LimitedTo,
+			Expand: x.Next.Expand, ForApp: x.Next.ForApp}
 		if !v.Secret {
 			b, err := box.Open(x.NextSealed, aad(x.ID))
 			if err != nil {

@@ -49,6 +49,36 @@ func TestEnvironmentCopy_SecretsNotCopied(t *testing.T) {
 	}
 }
 
+// #1225: a copy keeps each value's meaning: one filled in at deploy is
+// filled in in the copy, from the copy's own values; the Add an app mark
+// stays, so a part added to the copy reads it as in the original.
+func TestEnvironmentCopy_KeepsFilledInAndTheAppMark(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "APP_ENV", "value": "production"})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "SITE", "value": "${APP_ENV}-site", "expand": true})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "RAW", "value": "${APP_ENV}", "expand": false})
+	if err := variables.Insert(ctx, f.pool, f.box, f.ws, f.env, nil, "APP_NAME", "shop", variables.Meta{Version: 1, ForApp: true, LimitedTo: []uuid.UUID{f.web}}); err != nil {
+		t.Fatal(err)
+	}
+	st := f.staging(t)
+	svcs, _ := services.InEnvironment(ctx, f.pool, f.ws, st)
+	res, _ := variables.Resolve(ctx, f.pool, f.box, f.ws, svcs[0].ID, nil, variables.Next)
+	if res.Env["SITE"] != "production-site" {
+		t.Errorf("copied SITE = %q, want it filled in (production-site)", res.Env["SITE"])
+	}
+	if res.Env["RAW"] != "${APP_ENV}" {
+		t.Errorf("copied RAW = %q, want it kept as typed", res.Env["RAW"])
+	}
+	var forApp bool
+	if err := f.pool.QueryRow(ctx, `select coalesce((next->>'forApp')::boolean, false) from variables where environment_id = $1 and name = 'APP_NAME'`, st).Scan(&forApp); err != nil {
+		t.Fatal(err)
+	}
+	if !forApp {
+		t.Errorf("the copy lost the Add an app mark on APP_NAME")
+	}
+}
+
 // Review of #1224: a secret limited to some parts is needed only by those
 // in the copy; a part that never read it is not held for it.
 func TestEnvironmentCopy_LimitedSecretNeededOnlyByItsParts(t *testing.T) {

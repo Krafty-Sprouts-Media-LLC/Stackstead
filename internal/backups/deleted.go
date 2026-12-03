@@ -138,6 +138,10 @@ type planVar struct {
 	Value     string      `json:"value,omitempty"`
 	AsFile    string      `json:"asFile,omitempty"`
 	LimitedTo []uuid.UUID `json:"limitedTo,omitempty"`
+	// Expand and ForApp keep the value's meaning when the app comes back
+	// (#1225). An app deleted before they were kept has neither.
+	Expand bool `json:"expand,omitempty"`
+	ForApp bool `json:"forApp,omitempty"`
 }
 
 func planAAD(id uuid.UUID) string { return "deleted-app:" + id.String() }
@@ -221,7 +225,7 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 			return projects.PartsGone{}, err
 		}
 		for _, v := range vars {
-			pv := planVar{Name: v.Name, Part: v.ServiceID, Secret: v.Secret, AsFile: v.AsFile, LimitedTo: v.LimitedTo}
+			pv := planVar{Name: v.Name, Part: v.ServiceID, Secret: v.Secret, AsFile: v.AsFile, LimitedTo: v.LimitedTo, Expand: v.Expand, ForApp: v.ForApp}
 			if !v.Secret {
 				pv.Value = v.Value
 			}
@@ -698,7 +702,7 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 				limited = append(limited, to)
 			}
 		}
-		if err := variables.Insert(ctx, tx, d.Box, c.WorkspaceID, env, part, v.Name, v.Value, variables.Meta{AsFile: v.AsFile, LimitedTo: limited, Version: 1}); err != nil {
+		if err := variables.Insert(ctx, tx, d.Box, c.WorkspaceID, env, part, v.Name, v.Value, variables.CopyVar{AsFile: v.AsFile, Expand: v.Expand, ForApp: v.ForApp}.Meta(limited)); err != nil {
 			return reviveEnv{}, err
 		}
 	}

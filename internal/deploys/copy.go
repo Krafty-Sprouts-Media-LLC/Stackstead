@@ -138,7 +138,7 @@ func copyEnvironment(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions
 				limited = append(limited, id)
 			}
 		}
-		if err := variables.Insert(ctx, tx, box, c.WorkspaceID, env, svc, v.Name, v.Value, variables.Meta{AsFile: v.AsFile, LimitedTo: limited, Version: 1}); err != nil {
+		if err := variables.Insert(ctx, tx, box, c.WorkspaceID, env, svc, v.Name, v.Value, v.Meta(limited)); err != nil {
 			return actions.Result{}, err
 		}
 	}

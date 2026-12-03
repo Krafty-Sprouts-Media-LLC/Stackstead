@@ -52,6 +52,13 @@ func newDeletedWorld(t *testing.T) *deletedWorld {
 	if err := variables.Insert(ctx, r.pool, r.d.Box, r.ws, r.env, &r.notes, "MODE", "busy", variables.Meta{Version: 1}); err != nil {
 		t.Fatal(err)
 	}
+	// #1225: one filled in at deploy, one the app's own (Add an app's mark).
+	if err := variables.Insert(ctx, r.pool, r.d.Box, r.ws, r.env, &r.notes, "MODE_URL", "${MODE}/x", variables.Meta{Version: 1, Expand: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := variables.Insert(ctx, r.pool, r.d.Box, r.ws, r.env, nil, "APP_NAME", "shop", variables.Meta{Version: 1, ForApp: true, LimitedTo: []uuid.UUID{r.notes}}); err != nil {
+		t.Fatal(err)
+	}
 	if err := variables.Insert(ctx, r.pool, r.d.Box, r.ws, r.env, &r.notes, "API_TOKEN", "tok-secret-value", variables.Meta{Secret: true, Version: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -271,6 +278,21 @@ func TestRestoreDeletedAppIntoNewApp(t *testing.T) {
 	// as a variable the first deploy asks for.
 	if v, _ := variables.ValueOf(ctx, x.pool, x.d.Box, x.ws, ids["notes"], "MODE"); v != "busy" {
 		t.Fatalf("MODE = %q", v)
+	}
+	// #1225: a value filled in at deploy still is; the app's mark stays.
+	r, err := variables.Resolve(ctx, x.pool, x.d.Box, x.ws, ids["notes"], nil, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Env["MODE_URL"] != "busy/x" {
+		t.Fatalf("MODE_URL = %q, want it filled in (busy/x)", r.Env["MODE_URL"])
+	}
+	var forApp bool
+	if err := x.pool.QueryRow(ctx, `select coalesce((next->>'forApp')::boolean, false) from variables where environment_id = $1 and name = 'APP_NAME'`, env).Scan(&forApp); err != nil {
+		t.Fatal(err)
+	}
+	if !forApp {
+		t.Fatalf("the restored app lost the Add an app mark on APP_NAME")
 	}
 	if v, _ := variables.ValueOf(ctx, x.pool, x.d.Box, x.ws, ids["notes"], "API_TOKEN"); v != "" {
 		t.Fatalf("the secret's value came back: %q", v)
