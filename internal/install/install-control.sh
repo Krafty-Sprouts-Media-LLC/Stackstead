@@ -102,7 +102,9 @@ if [ -n "$REMOVE_REHEARSAL" ] && [ -n "$RESTORE_FROM$REHEARSE_FROM$UPGRADE$ENABL
 fi
 KIT=$RESTORE_FROM$REHEARSE_FROM
 if [ -n "$KIT" ]; then
-	[ -z "$UPGRADE" ] && [ -z "$ENABLE_APPS" ] || fail "--restore-from and --rehearse-from need a new server; they can't be used with --upgrade or --enable-apps."
+	if [ -n "$UPGRADE" ] || [ -n "$ENABLE_APPS" ]; then
+		fail "--restore-from and --rehearse-from need a new server; they can't be used with --upgrade or --enable-apps."
+	fi
 	[ -r "$KIT" ] || fail "Could not read the recovery kit $KIT."
 	grep -q "Stackstead platform recovery kit" "$KIT" || fail "$KIT is not a Stackstead recovery kit (Settings, Stackstead's own backup, Show the recovery kit)."
 	if [ -z "${STACKSTEAD_RESTORE_ACCESS_KEY_ID:-}" ] || [ -z "${STACKSTEAD_RESTORE_SECRET_KEY:-}" ]; then
@@ -122,7 +124,9 @@ if [ -n "$KIT" ]; then
 			read -r STACKSTEAD_RESTORE_REGION </dev/tty || STACKSTEAD_RESTORE_REGION=
 		fi
 	fi
-	[ -n "$STACKSTEAD_RESTORE_ACCESS_KEY_ID" ] && [ -n "$STACKSTEAD_RESTORE_SECRET_KEY" ] || fail "The backup storage's keys are needed to read its backup."
+	if [ -z "$STACKSTEAD_RESTORE_ACCESS_KEY_ID" ] || [ -z "$STACKSTEAD_RESTORE_SECRET_KEY" ]; then
+		fail "The backup storage's keys are needed to read its backup."
+	fi
 	STACKSTEAD_RESTORE_REGION=${STACKSTEAD_RESTORE_REGION:-}
 	export STACKSTEAD_RESTORE_ACCESS_KEY_ID STACKSTEAD_RESTORE_SECRET_KEY STACKSTEAD_RESTORE_REGION
 fi
@@ -476,8 +480,25 @@ remove_rehearsal() {
 	echo "The rehearsal was removed: its database and database user, $DATA_DIR, $ENV_FILE and $BIN. PostgreSQL itself stays installed."
 }
 
+# end_rehearsal runs however a rehearsal ends: done, failed, Ctrl-C or the
+# terminal closed (#1316). It shreds the kit and removes what was set up, so
+# no secret of the live installation is left on this machine.
+end_rehearsal() {
+	trap - EXIT INT TERM HUP
+	if [ -f "$REHEARSE_FROM" ]; then
+		shred -u "$REHEARSE_FROM" 2>/dev/null || rm -f "$REHEARSE_FROM"
+		echo "The recovery kit $REHEARSE_FROM was shredded on this machine; keep your own copy elsewhere."
+	fi
+	if [ -f "$MARKER" ]; then
+		remove_rehearsal
+	fi
+	echo "Delete this spare machine now (or wipe its disk): the restored backup was on it."
+}
+
 rehearse() {
-	[ ! -f "$UNIT" ] && [ ! -f "$ENV_FILE" ] || fail "Stackstead is installed on this server. Rehearse a rebuild on a spare machine, never on a control server."
+	if [ -f "$UNIT" ] || [ -f "$ENV_FILE" ]; then
+		fail "Stackstead is installed on this server. Rehearse a rebuild on a spare machine, never on a control server."
+	fi
 	[ ! -e "$DATA_DIR" ] || fail "$DATA_DIR already exists. If a rehearsal was stopped part way, remove it first with --remove-rehearsal."
 	# A stackstead database left by an earlier install is never the
 	# rehearsal's to change or drop.
@@ -486,13 +507,15 @@ rehearse() {
 			fail "PostgreSQL is installed here but does not answer, so it can't be checked for an earlier install's database. Start it, or rehearse on a spare machine without it."
 		[ -z "$FOUND" ] || fail "A stackstead database is already on this server, left by an earlier install. Rehearse on a spare machine without one."
 	fi
-	# The marker first, so --remove-rehearsal can clean up whatever happens next.
+	# The marker first, then the traps: whatever happens next is removed.
 	install -d -m 0750 "$DATA_DIR"
 	printf '{"rehearsal": true}\n' >"$MARKER"
+	trap end_rehearsal EXIT
+	trap 'end_rehearsal; exit 130' INT TERM HUP
 	install -d -m 0700 "$REHEARSAL_DIR"
 	echo "Rehearsing a rebuild of the control server on this machine. Nothing outside it is changed:"
 	echo "the backups are only read, and no dashboard, helper port or background work is started."
-	echo "If it stops part way, remove what it set up with: install-control.sh --remove-rehearsal"
+	echo "However it ends, what it sets up is removed and the kit shredded."
 	load_sums
 	install_postgres
 	make_database
@@ -510,16 +533,13 @@ ENV
 	umask 022
 	# The version that made the backup, unless --version says otherwise.
 	if [ -z "$VERSION" ]; then
-		WANT=$(run_brain "$BIN" rehearse version --kit "$REHEARSE_FROM") || {
-			remove_rehearsal
-			fail "Could not read the backups; the rehearsal was removed. See the message above."
-		}
+		WANT=$(run_brain "$BIN" rehearse version --kit "$REHEARSE_FROM") ||
+			fail "Could not read the backups; the rehearsal is removed. See the message above."
 		HAVE=$("$BIN" version)
 		case "$WANT" in
 		"$HAVE") ;;
 		v[0-9]*.[0-9]*.[0-9]*)
 			if [ -n "$FROM" ]; then
-				remove_rehearsal
 				fail "The backup was made by $WANT, but $FROM holds $HAVE. Copy release $WANT to this machine and run again, or add --version $HAVE to rehearse with $HAVE anyway."
 			fi
 			echo "The backup was made by $WANT: rehearsing with that version."
@@ -535,7 +555,7 @@ ENV
 	REPORT=$REHEARSAL_DIR/report-$(date -u +%Y%m%d-%H%M%S).txt
 	RESULT=0
 	run_brain "$BIN" rehearse start --kit "$REHEARSE_FROM" --report "$REPORT" || RESULT=1
-	remove_rehearsal
+	end_rehearsal
 	if [ ! -f "$REPORT" ]; then
 		fail "The rehearsal stopped before its checks; everything it set up was removed. See the message above."
 	fi
@@ -552,6 +572,11 @@ fi
 if [ -n "$REHEARSE_FROM" ]; then
 	rehearse
 	exit 0
+fi
+# Nothing else runs on a machine that holds a rehearsal: the control server
+# would refuse to start there.
+if [ -f "$MARKER" ]; then
+	fail "This machine holds a rehearsal of a rebuild ($MARKER). Remove it first with: install-control.sh --remove-rehearsal"
 fi
 
 if [ -n "$ENABLE_APPS" ] && [ -z "$UPGRADE" ]; then
@@ -620,9 +645,6 @@ if [ -n "$UPGRADE" ]; then
 	exit 0
 fi
 
-if [ -f "$MARKER" ]; then
-	fail "This machine holds a rehearsal of a rebuild ($MARKER). Remove it first with: install-control.sh --remove-rehearsal"
-fi
 if [ -f "$ENV_FILE" ]; then
 	fail "Stackstead is already installed on this server ($ENV_FILE exists). To update it, run the installer with --upgrade. To start over, remove it, the data folder $DATA_DIR and the database: sudo -u postgres dropdb stackstead; sudo -u postgres dropuser stackstead"
 fi

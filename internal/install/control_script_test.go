@@ -349,13 +349,13 @@ func TestControlScript_RehearseFromKit(t *testing.T) {
 		}
 		return i
 	}
-	refuse := at(`[ ! -f "$UNIT" ] && [ ! -f "$ENV_FILE" ] || fail`)
+	refuse := at(`if [ -f "$UNIT" ] || [ -f "$ENV_FILE" ]; then`)
 	marker := at(`>"$MARKER"`)
 	pg := at("install_postgres")
 	version := at(`rehearse version --kit "$REHEARSE_FROM"`)
 	fetchAgain := at(`VERSION=$WANT`)
 	run := at(`rehearse start --kit "$REHEARSE_FROM" --report "$REPORT"`)
-	remove := strings.LastIndex(body, "remove_rehearsal")
+	remove := strings.LastIndex(body, "end_rehearsal")
 	if refuse >= marker || marker >= pg || pg >= version || version >= fetchAgain || fetchAgain >= run || run >= remove {
 		t.Fatalf("order: refuse %d, marker %d, postgres %d, version %d, fetch %d, run %d, remove %d", refuse, marker, pg, version, fetchAgain, run, remove)
 	}
@@ -399,5 +399,92 @@ func TestControlScript_RehearsalOptionsRefused(t *testing.T) {
 		if !failed || !strings.Contains(out, c.say) {
 			t.Errorf("%q: failed=%v output=%q, want %q", c.args, failed, out, c.say)
 		}
+	}
+}
+
+// funcBody is a shell function's text in the installer, from its name to its
+// closing brace.
+func funcBody(t *testing.T, name string) string {
+	t.Helper()
+	s := install.ControlScript
+	i := strings.Index(s, "\n"+name+"() {")
+	if i < 0 {
+		t.Fatalf("install-control.sh has no %s function", name)
+	}
+	j := strings.Index(s[i+1:], "\n}\n")
+	return s[i+1 : i+1+j+2]
+}
+
+// However a rehearsal ends (done, failed, Ctrl-C, the terminal closed), it
+// removes what it set up and shreds the kit (#1316). This runs the
+// installer's own functions with a rehearsal stopped by a signal.
+func TestControlScript_InterruptedRehearsalRemovesItself(t *testing.T) {
+	if _, err := exec.LookPath("shred"); err != nil {
+		t.Skip("no shred here")
+	}
+	dir := t.TempDir()
+	data, env, bin, kit := filepath.Join(dir, "data"), filepath.Join(dir, "etc", "brain.env"), filepath.Join(dir, "brain"), filepath.Join(dir, "kit.txt")
+	for _, f := range []string{filepath.Join(data, "rehearsal.json"), filepath.Join(data, "master.key"), env, bin, kit} {
+		if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script := "set -eu\n" +
+		"fail() { printf '%s\\n' \"$*\" >&2; exit 1; }\n" +
+		"DATA_DIR=" + data + "\nMARKER=$DATA_DIR/rehearsal.json\nENV_FILE=" + env + "\nENV_DIR=" + filepath.Dir(env) +
+		"\nBIN=" + bin + "\nUNIT=" + filepath.Join(dir, "no.service") + "\nREHEARSE_FROM=" + kit + "\nPATH=/usr/bin:/bin\n" +
+		"runuser() { :; }\n" + // never this machine's own PostgreSQL
+		funcBody(t, "remove_rehearsal") + "\n" + funcBody(t, "end_rehearsal") + "\n" +
+		rehearsalTraps(t) + "\nkill -TERM $$\nsleep 5\necho not-stopped\n"
+	out, err := exec.Command("sh", "-c", script).CombinedOutput()
+	if err == nil || strings.Contains(string(out), "not-stopped") {
+		t.Fatalf("the rehearsal went on after the signal: %v\n%s", err, out)
+	}
+	for _, f := range []string{data, env, bin, kit} {
+		if _, err := os.Stat(f); !os.IsNotExist(err) {
+			t.Errorf("%s is still there after an interrupted rehearsal:\n%s", f, out)
+		}
+	}
+	if !strings.Contains(string(out), "Delete this spare machine") {
+		t.Errorf("no word to delete the spare machine:\n%s", out)
+	}
+}
+
+// rehearsalTraps is the trap lines rehearse() sets.
+func rehearsalTraps(t *testing.T) string {
+	t.Helper()
+	var lines []string
+	for line := range strings.SplitSeq(funcBody(t, "rehearse"), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "trap ") {
+			lines = append(lines, strings.TrimSpace(line))
+		}
+	}
+	if len(lines) == 0 {
+		t.Fatal("rehearse() sets no trap")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// The traps are set as soon as the marker is written, before anything is
+// installed; the marker refusal comes before --upgrade and --enable-apps.
+func TestControlScript_RehearsalGuardsComeFirst(t *testing.T) {
+	body := funcBody(t, "rehearse")
+	marker, trap, pg := strings.Index(body, `>"$MARKER"`), strings.Index(body, "trap end_rehearsal EXIT"), strings.Index(body, "install_postgres")
+	if marker < 0 || trap < marker || pg < trap {
+		t.Fatalf("marker %d, trap %d, postgres %d", marker, trap, pg)
+	}
+	s := install.ControlScript
+	refuse := strings.Index(s, `if [ -f "$MARKER" ]; then`)
+	apps := strings.Index(s, `if [ -n "$ENABLE_APPS" ] && [ -z "$UPGRADE" ]; then`)
+	upgrade := strings.Index(s, `if [ -n "$UPGRADE" ]; then`)
+	if refuse < 0 || refuse > apps || refuse > upgrade {
+		t.Fatalf("marker refusal %d, --enable-apps %d, --upgrade %d", refuse, apps, upgrade)
+	}
+	end := funcBody(t, "end_rehearsal")
+	if !strings.Contains(end, `shred -u "$REHEARSE_FROM"`) || !strings.Contains(end, "trap - EXIT INT TERM HUP") {
+		t.Fatalf("end_rehearsal = %s", end)
 	}
 }
