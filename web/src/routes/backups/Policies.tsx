@@ -26,6 +26,7 @@ import {
 	keepWords,
 	nextWords,
 	ordinal,
+	removesIn,
 	scheduleWords,
 	WEEKDAYS,
 } from '@/routes/backups/shared'
@@ -134,6 +135,7 @@ function PolicyDialog({
 				keepMonthly: Number(f.keepMonthly) || 0,
 				storageIds: f.storageIds,
 				confirmLower,
+				confirmedRemoves: confirmLower ? removesIn(lowering ?? '') : undefined,
 			}
 			// Fewer points kept removes points at the next backup: ask first,
 			// saying how many (#1271).
@@ -345,7 +347,15 @@ function PolicyDialog({
 				desc={lowering ?? ''}
 				action="Keep fewer"
 				onConfirm={async () => {
-					await save.mutateAsync(true)
+					try {
+						await save.mutateAsync(true)
+					} catch (e) {
+						// More points would go than when asked: say the new count, ask again (#1290).
+						const words = askedToConfirm(e)
+						if (!words) throw e
+						setLowering(words)
+						throw new Error('')
+					}
 					setLowering(null)
 				}}
 			/>
@@ -465,13 +475,14 @@ export function Policies() {
 					try {
 						await post(
 							`${backupsPath(w.id)}/policies/${removing.id}`,
-							removeFewer ? { confirmLower: true } : {},
+							removeFewer ? { confirmLower: true, confirmedRemoves: removesIn(removeFewer) } : {},
 							'DELETE',
 						)
 					} catch (e) {
 						// The default keeps fewer points: say how many go, ask again (#1271).
+						// Asked again when more would go than said (#1290).
 						const words = askedToConfirm(e)
-						if (!words || removeFewer) throw e
+						if (!words) throw e
 						setRemoveFewer(words)
 						throw new Error('')
 					}
