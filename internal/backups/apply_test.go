@@ -175,6 +175,11 @@ func TestSettingsComeBackStaged(t *testing.T) {
 		return answer(s, j)
 	}
 	id := a.ready(t, []string{"volumes", "settings"})
+	// #1098: before Apply, the restore shows the backup's settings against
+	// today's; the volume's name is the same in both, so only the port counts.
+	if got := a.restore(t, id).Settings; len(got) != 1 || got[0].Target != "port" || got[0].After != "4000" {
+		t.Fatalf("settings before apply = %+v, want port only", got)
+	}
 	a.apply(t, id)
 	if len(a.seen) != 1 || strings.Contains(a.seen[0], "4000") {
 		t.Fatalf("the restored settings went live with the deploy: %v", a.seen)

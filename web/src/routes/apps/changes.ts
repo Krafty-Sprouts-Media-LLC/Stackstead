@@ -57,6 +57,9 @@ const SETTING_WORDS: Record<string, string> = {
 	image: 'Image',
 }
 
+/** A setting's name as the Settings page words it; its key when it has none. */
+export const settingWord = (key: string) => SETTING_WORDS[key] ?? key
+
 /**
  * A change named for its part, as the changes bar and Review say it: "Web ·
  * Start command". A variable keeps its own name; a change with no part too.

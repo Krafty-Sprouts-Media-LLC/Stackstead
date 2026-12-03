@@ -18,6 +18,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -52,6 +53,16 @@ func RepoFor(s Storage, ws uuid.UUID, secret string) proto.Repo {
 	}
 	parts = append(parts, "stackstead", tail)
 	return proto.Repo{URL: "s3:" + strings.Join(parts, "/"), Region: s.Region, AccessKeyID: s.AccessKeyID, SecretKey: secret}
+}
+
+// StorageSecret opens a storage's sealed secret key with box (a rehearsal
+// of a rebuild, #1307, proves the restored key opens it).
+func StorageSecret(box *secrets.Box, s Storage) (string, error) {
+	b, err := box.Open(s.SecretSealed, storageAAD(s.ID))
+	if err != nil {
+		return "", errors.New("the storage's secret key could not be opened")
+	}
+	return string(b), nil
 }
 
 // secretOf opens a storage's sealed secret key.

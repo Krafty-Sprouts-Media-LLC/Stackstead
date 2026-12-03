@@ -33,6 +33,8 @@ commands:
   setup-link  print the one-time link to create the first account
   restore-platform --kit FILE [--at TIME]
               rebuild a new control server from Stackstead's own backup
+  rehearse version|start --kit FILE [--at TIME] [--report FILE]
+              rehearse that rebuild on a spare machine, changing nothing outside it
   update-apply carry out a requested update (run as root by systemd)
   version     print the version
 `
@@ -59,7 +61,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			_, _ = fmt.Fprintf(stdout, "Update to %s: %s\n%s\n", r.Version, r.Outcome, r.Output)
 		}
 		return 0
-	case "serve", "migrate", "setup-link", "restore-platform":
+	case "serve", "migrate", "setup-link", "restore-platform", "rehearse":
 		cfg, err := config.Load()
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
@@ -75,6 +77,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 			}
 		case "restore-platform":
 			err = restorePlatform(ctx, cfg, args[1:], stdout)
+		case "rehearse":
+			err = rehearse(ctx, cfg, args[1:], stdout, liveRehearseDeps(cfg))
 		case "setup-link":
 			var link string
 			if link, err = setupLink(ctx, cfg); err == nil {

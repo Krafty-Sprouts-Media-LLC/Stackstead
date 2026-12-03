@@ -856,6 +856,18 @@ SCREENS.activity7 = {
 		['who', 'main tbody tr:nth-child(2) td:first-child > span > *', '.tb7-r .logo'],
 		['what', 'main tbody tr:first-child td:nth-child(2) > span', '.tb7-r:first-child .ac7'],
 		['when', 'main tbody tr:first-child td:last-child', '.tb7-r:first-child > span:last-child'],
+		// The person and the thing acted on, both in bold ("Stackstead restarted Telema's worker").
+		[
+			'bold names',
+			'main tbody tr:nth-child(2) td:nth-child(2) b',
+			'.tb7-r:nth-child(2) .ac7 b',
+			{
+				each: true,
+				same: [{ live: "Teme's web", drawing: "Telema's worker", why: 'the sample data names another part' }],
+			},
+		],
+		// GitHub's mark, on the rows GitHub did.
+		['GitHub mark', 'main tbody tr:first-child td:first-child svg', '.tb7-r:first-child svg'],
 	],
 	// Kept on purpose: the sample workspaces differ (how many lines, who did the newest),
 	// so the table's height and the first row's mark follow the data.
