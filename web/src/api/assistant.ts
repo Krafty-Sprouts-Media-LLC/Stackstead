@@ -7,7 +7,35 @@ import { queryOptions } from '@tanstack/react-query'
 import { ApiError, api } from '@/api/client'
 
 /** What one tool call looked at and how it ended. */
-export type Receipt = { tool: string; targetKind?: string; target?: string; result: string; reason?: string }
+export type Receipt = {
+	tool: string
+	targetKind?: string
+	target?: string
+	result: string
+	reason?: string
+	/** A change the assistant suggests (propose_change). It has changed nothing; only Apply does. */
+	proposal?: Proposal
+}
+
+/** A suggested change to a part: more memory (then a deploy), or a restart. Stackstead worked out everything but why. */
+export type Proposal = {
+	/** The tool call it came from; names it when its state is recorded. */
+	callId: string
+	kind: 'memory' | 'restart'
+	serviceId: string
+	service: string
+	project: string
+	environment: string
+	/** The part's memory limit now (absent: none) and the one proposed. */
+	currentMb?: number
+	memoryMb?: number
+	/** The page the person asked from is another app than the part's. */
+	outside?: boolean
+	/** Empty while open; applied or declined once the person chose. */
+	state?: '' | 'applied' | 'declined'
+	/** The assistant's own reason, in its words. */
+	why?: string
+}
 
 /** Part of an answer as it streams. */
 export type StreamEvent = {
@@ -21,6 +49,8 @@ export type StreamEvent = {
 /** What the page is about: IDs, a metric and a range, never screen text. */
 export type PageContext = {
 	kind: 'dock' | 'explain' | 'investigate' | 'debug'
+	projectId?: string
+	environmentId?: string
 	serviceId?: string
 	serverId?: string
 	alertId?: string
@@ -153,5 +183,62 @@ export async function askStream(
 		}
 	} catch (e) {
 		if (!signal.aborted) throw e
+	}
+}
+
+/** Records what became of a proposal on the server, once: from the state it must be in now. A 409 says it already changed. */
+export const setProposalState = (
+	ws: string,
+	conversationId: string,
+	callId: string,
+	from: '' | 'applied',
+	to: '' | 'applied' | 'declined',
+) =>
+	api(`${base(ws)}/conversations/${conversationId}/proposals/${callId}`, {
+		method: 'PUT',
+		body: { from, to },
+	})
+
+/** An apply that stopped part way: changed says whether the setting was saved before the failure. */
+export class ApplyError extends Error {
+	changed: boolean
+	constructor(message: string, changed: boolean) {
+		super(message)
+		this.changed = changed
+	}
+}
+
+const why = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
+
+/**
+ * Applies a proposal as the person, through the calls the settings pages make.
+ * deploy false saves a memory change and leaves the deploy (and what else waits) for later.
+ */
+export async function applyProposal(ws: string, p: Proposal, deploy = true): Promise<void> {
+	const root = `/api/v1/workspaces/${ws}`
+	if (p.kind === 'restart') {
+		try {
+			await api(`${root}/services/${p.serviceId}/restart`, { method: 'POST' })
+		} catch (e) {
+			throw new ApplyError(`${p.service} was not restarted: ${why(e)}`, false)
+		}
+		return
+	}
+	try {
+		await api(`${root}/services/${p.serviceId}/settings`, {
+			method: 'PATCH',
+			body: { settings: { memoryBytes: (p.memoryMb ?? 0) * 1024 * 1024 } },
+		})
+	} catch (e) {
+		throw new ApplyError(`The memory was not changed and nothing was deployed: ${why(e)}`, false)
+	}
+	if (!deploy) return
+	try {
+		await api(`${root}/services/${p.serviceId}/deploy`, { method: 'POST', body: {} })
+	} catch (e) {
+		throw new ApplyError(
+			`The memory setting is saved, but the deploy failed: ${why(e)}. It goes live with the next deploy.`,
+			true,
+		)
 	}
 }

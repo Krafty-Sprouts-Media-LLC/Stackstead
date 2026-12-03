@@ -4,10 +4,11 @@
 // recent conversations reopen, and one question runs at a time.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '@/api/assistant'
 import { AssistantProvider, useAssistant } from '@/assistant/useAssistant'
-import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+import { apiError, ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
 
@@ -151,6 +152,259 @@ describe('The assistant dock', () => {
 		const sent = calls.find((c) => c.method === 'POST')?.body as { context: unknown }
 		expect(sent.context).toEqual({ kind: 'investigate', alertId: 'a1' })
 		a.end()
+	})
+
+	it('inside an app the dock knows the app and its environment', async () => {
+		const a = answer()
+		const calls = api({
+			[`GET ${W}/projects`]: {
+				body: {
+					projects: [
+						{
+							id: 'p1',
+							name: 'Telematest',
+							slug: 'telematest',
+							createdAt: '2026-11-01T00:00:00Z',
+							environments: [{ id: 'e1', name: 'production', services: [] }],
+						},
+					],
+				},
+			},
+			[`POST ${W}/assistant/ask`]: a.reply,
+		})
+		renderAt('/w1/apps/telematest')
+		const dock = await openDock()
+		expect(await within(dock).findByText('Telematest (production)')).toBeInTheDocument()
+		expect(within(dock).queryByText(/You are on Apps/)).not.toBeInTheDocument()
+		await ask(dock, 'Is anything wrong?')
+		await waitFor(() => expect(calls.find((c) => c.method === 'POST')).toBeTruthy())
+		const sent = calls.find((c) => c.method === 'POST')?.body as { context: unknown }
+		expect(sent.context).toEqual({ kind: 'dock', projectId: 'p1', environmentId: 'e1' })
+		a.end()
+	})
+
+	const PROP = {
+		callId: 'call_1',
+		kind: 'memory',
+		serviceId: 's1',
+		service: 'shop-web',
+		project: 'Shop',
+		environment: 'production',
+		currentMb: 512,
+		memoryMb: 1024,
+		why: 'It ran out of memory.',
+	} as const
+
+	/** The dock after a question whose answer carried one proposal. */
+	async function proposed(
+		proposal: object,
+		extra: Record<string, Reply | ((b: unknown) => Reply)> = {},
+		changes: unknown[] = [],
+	) {
+		const a = answer()
+		const calls = api({
+			[`POST ${W}/assistant/ask`]: a.reply,
+			[`GET ${W}/services/s1`]: {
+				body: { id: 's1', name: 'shop-web', status: 'running', environmentId: 'e1', projectId: 'p1' },
+			},
+			[`GET ${W}/environments/e1/staged`]: { body: { changes } },
+			[`PUT ${W}/assistant/conversations/c1/proposals/call_1`]: { body: {} },
+			...extra,
+		})
+		renderAt('/w1/alerts')
+		const dock = await openDock()
+		await ask(dock, 'Why did it stop?')
+		a.send({ type: 'started', conversationId: 'c1' })
+		a.send({ type: 'receipt.start', receipt: { tool: 'propose_change', targetKind: 'service', result: '' } })
+		a.send({
+			type: 'receipt.end',
+			receipt: { tool: 'propose_change', targetKind: 'service', result: 'proposed', proposal } as never,
+		})
+		a.send({ type: 'done', conversationId: 'c1' })
+		a.end()
+		const card = await within(dock).findByRole('group', { name: 'Suggested change' })
+		return { calls, dock, card }
+	}
+
+	it("a suggested card says what changes and where, and the reason as the assistant's", async () => {
+		const { calls, card } = await proposed(PROP)
+		expect(
+			within(card).getByText("Give shop-web's memory from 512 MB to 1 GB, then deploy it"),
+		).toBeInTheDocument()
+		expect(within(card).getByText('In Shop, production.')).toBeInTheDocument()
+		expect(within(card).getByText(/The assistant.s reason: It ran out of memory/)).toBeInTheDocument()
+		expect(within(card).getByText(/Nothing has changed yet/)).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'PATCH' || c.method === 'PUT')).toBe(false)
+	})
+
+	it('a part outside the page says so plainly', async () => {
+		const { card } = await proposed({ ...PROP, outside: true, project: 'Blog' })
+		expect(
+			within(card).getByText('Not the page you are on: this part is in Blog, production.'),
+		).toBeInTheDocument()
+	})
+
+	it('Apply asks first, claims the card, then makes the settings calls', async () => {
+		const { calls, card, dock } = await proposed(PROP, {
+			[`PATCH ${W}/services/s1/settings`]: { body: {} },
+			[`POST ${W}/services/s1/deploy`]: { body: {} },
+		})
+		fireEvent.click(within(card).getByRole('button', { name: 'Apply' }))
+		const box = await screen.findByRole('alertdialog')
+		expect(within(box).getByText(/up from 512 MB, and is deployed/)).toBeInTheDocument()
+		expect(within(box).getByText(/It is down for a moment/)).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'PATCH' || c.method === 'PUT')).toBe(false)
+		fireEvent.click(within(box).getByRole('button', { name: 'Apply and deploy' }))
+		expect(await within(dock).findByText(/^Applied: Give shop-web/)).toBeInTheDocument()
+		const order = calls
+			.filter((c) => c.method !== 'GET' && !c.path.endsWith('/ask'))
+			.map((c) => `${c.method} ${c.path}`)
+		expect(order).toEqual([
+			`PUT ${W}/assistant/conversations/c1/proposals/call_1`,
+			`PATCH ${W}/services/s1/settings`,
+			`POST ${W}/services/s1/deploy`,
+		])
+		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ from: '', to: 'applied' })
+		expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({
+			settings: { memoryBytes: 1024 * 1024 * 1024 },
+		})
+	})
+
+	it('lists what already waits and lets the person apply only the memory change', async () => {
+		const { calls, card } = await proposed(
+			PROP,
+			{ [`PATCH ${W}/services/s1/settings`]: { body: {} }, [`POST ${W}/services/s1/deploy`]: { body: {} } },
+			[
+				{
+					id: 'c1',
+					kind: 'setting',
+					serviceId: 's1',
+					serviceName: 'shop-web',
+					target: 'port',
+					change: 'changed',
+				},
+			],
+		)
+		fireEvent.click(within(card).getByRole('button', { name: 'Apply' }))
+		const box = await screen.findByRole('alertdialog')
+		expect(within(box).getByText(/One other change is already waiting on shop-web/)).toBeInTheDocument()
+		expect(within(box).getByText('shop-web: port changed')).toBeInTheDocument()
+		expect(within(box).getByRole('radio', { name: 'Deploy everything waiting' })).toBeChecked()
+		fireEvent.click(within(box).getByRole('radio', { name: 'Only the memory change' }))
+		fireEvent.click(within(box).getByRole('button', { name: 'Save the memory' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+		expect(calls.some((c) => c.path.endsWith('/deploy'))).toBe(false)
+	})
+
+	it('a stored card that was applied or turned down has no Apply', async () => {
+		const calls = api({
+			[`GET ${W}/assistant/conversations`]: {
+				body: { conversations: [{ id: 'c1', title: 'Why did it stop?', lastAt: new Date().toISOString() }] },
+			},
+			[`GET ${W}/assistant/conversations/c1`]: {
+				body: {
+					id: 'c1',
+					title: 'Why did it stop?',
+					lastAt: new Date().toISOString(),
+					messages: [
+						{ role: 'user', text: 'Why did it stop?' },
+						{
+							role: 'tool',
+							toolResults: [
+								{
+									callId: 'call_1',
+									content: 'x',
+									receipt: {
+										tool: 'propose_change',
+										result: 'proposed',
+										proposal: { ...PROP, state: 'applied' },
+									},
+								},
+								{
+									callId: 'call_2',
+									content: 'x',
+									receipt: {
+										tool: 'propose_change',
+										result: 'proposed',
+										proposal: { ...PROP, callId: 'call_2', kind: 'restart', state: 'declined' },
+									},
+								},
+							],
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/alerts')
+		const dock = await openDock()
+		fireEvent.click(within(dock).getByRole('button', { name: 'Recent conversations' }))
+		fireEvent.click(await screen.findByRole('button', { name: 'Why did it stop?' }))
+		expect(await within(dock).findByText(/^Applied: Give shop-web/)).toBeInTheDocument()
+		expect(within(dock).getByText('Not applied: Restart shop-web.')).toBeInTheDocument()
+		expect(within(dock).queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'PATCH')).toBe(false)
+	})
+
+	it('a card already applied elsewhere is refused and nothing is changed', async () => {
+		const { calls, card } = await proposed(PROP, {
+			[`PUT ${W}/assistant/conversations/c1/proposals/call_1`]: apiError(
+				409,
+				'proposal_changed',
+				'This suggestion was already applied or turned down.',
+			),
+		})
+		fireEvent.click(within(card).getByRole('button', { name: 'Apply' }))
+		const box = await screen.findByRole('alertdialog')
+		fireEvent.click(within(box).getByRole('button', { name: 'Apply and deploy' }))
+		expect(
+			await within(box).findByText('This suggestion was already applied or turned down.'),
+		).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'PATCH')).toBe(false)
+	})
+
+	it('a memory change that fails gives the card back and says nothing was changed', async () => {
+		const { calls, card } = await proposed(PROP, {
+			[`PATCH ${W}/services/s1/settings`]: apiError(422, 'invalid', 'More than the server has.'),
+		})
+		fireEvent.click(within(card).getByRole('button', { name: 'Apply' }))
+		const box = await screen.findByRole('alertdialog')
+		fireEvent.click(within(box).getByRole('button', { name: 'Apply and deploy' }))
+		expect(
+			await within(box).findByText(
+				'The memory was not changed and nothing was deployed: More than the server has.',
+			),
+		).toBeInTheDocument()
+		const puts = calls.filter((c) => c.method === 'PUT').map((c) => c.body)
+		expect(puts).toEqual([
+			{ from: '', to: 'applied' },
+			{ from: 'applied', to: '' },
+		])
+	})
+
+	it('a deploy that fails after the setting was saved says it goes live with the next deploy', async () => {
+		const err = vi.spyOn(toast, 'error')
+		const { card, dock } = await proposed(PROP, {
+			[`PATCH ${W}/services/s1/settings`]: { body: {} },
+			[`POST ${W}/services/s1/deploy`]: apiError(422, 'invalid', 'The server is busy.'),
+		})
+		fireEvent.click(within(card).getByRole('button', { name: 'Apply' }))
+		const box = await screen.findByRole('alertdialog')
+		fireEvent.click(within(box).getByRole('button', { name: 'Apply and deploy' }))
+		await waitFor(() =>
+			expect(err).toHaveBeenCalledWith(
+				'The memory setting is saved, but the deploy failed: The server is busy.. It goes live with the next deploy.',
+			),
+		)
+		expect(await within(dock).findByText(/^Applied: Give shop-web/)).toBeInTheDocument()
+		err.mockRestore()
+	})
+
+	it('Not now records it and leaves the part alone', async () => {
+		const { calls, card, dock } = await proposed({ ...PROP, kind: 'restart', memoryMb: undefined })
+		fireEvent.click(within(card).getByRole('button', { name: 'Not now' }))
+		expect(await within(dock).findByText('Not applied: Restart shop-web.')).toBeInTheDocument()
+		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ from: '', to: 'declined' })
+		expect(calls.some((c) => c.path.endsWith('/restart'))).toBe(false)
 	})
 
 	it('not set up says ask an admin', async () => {

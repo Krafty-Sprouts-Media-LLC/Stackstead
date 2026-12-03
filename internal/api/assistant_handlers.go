@@ -43,6 +43,7 @@ func (s *server) mountAssistant(h func(string, http.HandlerFunc)) {
 	h("GET "+base+"/conversations", ws(s.assistantConversations))
 	h("GET "+base+"/conversations/{id}", ws(s.assistantConversation))
 	h("DELETE "+base+"/conversations/{id}", ws(s.assistantDeleteConversation))
+	h("PUT "+base+"/conversations/{id}/proposals/{call}", ws(s.assistantProposalState))
 }
 
 func (s *server) assistantSettings(w http.ResponseWriter, r *http.Request) {
@@ -74,6 +75,8 @@ func assistantError(err error) error {
 		return &Error{Status: http.StatusTooManyRequests, Code: "rate_limited", Message: err.Error()}
 	case errors.Is(err, assistant.ErrBusy):
 		return conflict("assistant_busy")
+	case errors.Is(err, assistant.ErrProposalChanged):
+		return conflict("proposal_changed")
 	case errors.Is(err, assistant.ErrPaused):
 		return conflict("assistant_paused")
 	case errors.Is(err, assistant.ErrNotSetUp), errors.Is(err, assistant.ErrOff):
@@ -225,4 +228,25 @@ func (s *server) assistantDeleteConversation(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	writeJSON(w, 200, map[string]any{"deleted": true})
+}
+
+// assistantProposalState records what became of a suggested change in the
+// person's own conversation: applied or turned down, once. It changes nothing
+// else; applying is the person's own call to the settings actions.
+func (s *server) assistantProposalState(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.ownConversation(w, r)
+	if !ok {
+		return
+	}
+	var in struct{ From, To string }
+	if err := decode(r, &in); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	switch err := assistant.SetProposalState(r.Context(), s.Pool, c.ID, r.PathValue("call"), in.From, in.To); {
+	case err != nil:
+		WriteError(w, assistantError(err), s.Logf)
+	default:
+		writeJSON(w, 200, map[string]any{"state": in.To})
+	}
 }

@@ -256,3 +256,22 @@ func TestAssistantAskSendsPings(t *testing.T) {
 		t.Fatal("no ping while the answer was quiet")
 	}
 }
+
+func TestAssistantProposalStateIsTheirsAndChecked(t *testing.T) {
+	e := newAssistantEnv(t, &fakeModel{})
+	c, ws := e.admin()
+	e.do(c, "PUT", "/api/v1/workspaces/"+ws+"/assistant/settings", assistantOn)
+	_, evs, _ := e.ask(context.Background(), c, ws, map[string]any{"question": "Mine"})
+	id := evs[len(evs)-1].ConversationID
+	url := "/api/v1/workspaces/" + ws + "/assistant/conversations/" + id + "/proposals/call_1"
+	dev, _ := e.join(c, ws, "dev@example.com", "developer")
+	if code, _ := e.do(dev, "PUT", url, map[string]any{"from": "", "to": "applied"}); code != 404 {
+		t.Fatalf("another member recorded a state: %d", code)
+	}
+	if code, _ := e.do(c, "PUT", url, map[string]any{"from": "", "to": "shout"}); code != 422 {
+		t.Fatalf("an unknown state = %d", code)
+	}
+	if code, _ := e.do(c, "PUT", url, map[string]any{"from": "", "to": "applied"}); code != 404 {
+		t.Fatalf("an unknown proposal = %d", code)
+	}
+}
