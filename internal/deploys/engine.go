@@ -1095,7 +1095,44 @@ func (e *Engine) problems(ctx context.Context, plans []Plan) []Problem {
 			out = append(out, c(ctx, e.d.Pool, p)...)
 		}
 	}
-	return out
+	return append(out, waitLoops(plans)...)
+}
+
+// waitLoops: parts of one deploy that wait for each other to be healthy
+// can never start (#881).
+func waitLoops(plans []Plan) []Problem {
+	waits := map[string][]string{}
+	for _, p := range plans {
+		waits[p.Service.Name] = p.Snapshot.Settings.WaitFor
+	}
+	state := map[string]int{} // 1 on the path, 2 done
+	var loop []string
+	var visit func(n string, path []string) bool
+	visit = func(n string, path []string) bool {
+		switch state[n] {
+		case 1:
+			loop = append(path[slices.Index(path, n):], n)
+			return true
+		case 2:
+			return false
+		}
+		state[n] = 1
+		for _, m := range waits[n] {
+			if _, ok := waits[m]; ok && visit(m, append(path, n)) {
+				return true
+			}
+		}
+		state[n] = 2
+		return false
+	}
+	names := slices.Sorted(maps.Keys(waits))
+	for _, n := range names {
+		if visit(n, nil) {
+			return []Problem{{What: "Its parts wait for each other to be healthy (" + strings.Join(loop, " waits for ") + ")", Matters: "None of them could ever start.",
+				ToDo: "In Settings, Deploy behaviour, take one of them off another's Start after."}}
+		}
+	}
+	return nil
 }
 
 // requiredVars: variables the service needs that are not set, and variables
@@ -1306,6 +1343,9 @@ func (r *deployRun) steps(ctx context.Context) error {
 	if len(blocking) > 0 {
 		return r.failStep(ctx, "checks", strings.Join(blocking, " "))
 	}
+	if err := r.waitedAcross(ctx, plans); err != nil {
+		return err
+	}
 	job := func(kind proto.JobKind, ds proto.DesiredService, old []string, timeout time.Duration) (proto.JobResult, error) {
 		res, err := e.job(ctx, server, proto.Job{ID: uuid.NewString(), Kind: kind, Service: ds, Auth: ds.Auth, Old: old, Timeout: timeout})
 		if err != nil {
@@ -1503,13 +1543,55 @@ func (r *deployRun) steps(ctx context.Context) error {
 		}
 	}
 
+	// A part that waits for others (depends_on: condition: service_healthy,
+	// or set by hand) starts once their new copies are healthy; when one
+	// never is, it does not start, and its step says why (#881).
+	byName := map[string]Plan{}
+	for _, p := range plans {
+		byName[p.Service.Name] = p
+	}
+	begun := map[uuid.UUID]bool{}
+	var startAfter func(p Plan) error
+	startAfter = func(p Plan) error {
+		if begun[p.Service.ID] {
+			return nil
+		}
+		begun[p.Service.ID] = true
+		for _, n := range p.Snapshot.Settings.WaitFor {
+			q, ok := byName[n]
+			if !ok || q.Service.ID == p.Service.ID || q.Desired.Schedule != "" {
+				continue // not in this deploy (it runs already), or runs only on its schedule
+			}
+			err := startAfter(q)
+			if err == nil && !checked[q.Service.ID] {
+				err = check(q)
+			}
+			if err != nil {
+				var se stepError
+				if !errors.As(err, &se) {
+					return err
+				}
+				why := p.Service.Name + " waits for " + n + ", which did not become healthy, so it did not start."
+				key := "start:" + p.Service.ID.String()
+				_ = e.steps.Begin(bg, d.ID, key)
+				_ = e.steps.Finish(bg, d.ID, key, StepFailed, why)
+				return stepError{se.step, strings.TrimSuffix(se.msg, ".") + ". " + why}
+			}
+			r.log("%s is healthy, so %s starts", n, p.Service.Name)
+		}
+		if checked[p.Service.ID] {
+			return nil // a new database, started before the release step
+		}
+		return startOne(p)
+	}
+
 	// 5 and 6. Start the new copies next to the old ones, then check them.
 	if err := r.stage(ctx, "start", func() error {
 		for _, p := range plans {
 			if checked[p.Service.ID] {
 				continue // a new database, started before the release step
 			}
-			if err := startOne(p); err != nil {
+			if err := startAfter(p); err != nil {
 				return err
 			}
 			// A database is waited for until healthy before the next part starts (#902).
@@ -1996,11 +2078,13 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			units := map[uuid.UUID]*unit{} // by destination group, or by part when it has none
 			var order []uuid.UUID
 			var parts []string
+			var dests []services.Service
 			for _, s := range from {
 				t, ok := byName[s.Name]
 				if !ok {
 					return actions.Result{}, actions.Invalid(to.Name + " has no service called " + s.Name + ".")
 				}
+				dests = append(dests, t)
 				if s.LiveTag == "" {
 					return actions.Result{}, actions.Invalid(s.Name + " in " + src.Name + " has not been deployed yet, so there is nothing to promote.")
 				}
@@ -2049,6 +2133,8 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			// release step runs once, and one for each part on its own.
 			var reqs []Request
 			batch := uuid.Must(uuid.NewV7()) // one deploy of the app, in the Deployments tab (#901)
+			// A part waited for deploys before the part waiting (#881).
+			order = keysInWaitOrder(order, dests)
 			for _, key := range order {
 				u := units[key]
 				req := Request{WorkspaceID: c.WorkspaceID, Trigger: TriggerPromote, Actor: c.Actor, Source: "from " + src.Name, Commit: u.commit, tags: u.tags, batch: &batch}
@@ -2332,6 +2418,43 @@ func (r *deployRun) alongStarted(ctx context.Context, svcs []services.Service) e
 	db := strings.Join(names, ", ")
 	return r.failStep(ctx, "checks", "The new database "+db+" never started, because the deploy before this one, which was starting it, did not finish. "+
 		serviceNames(svcs)+" was not started against a database that is not there, and nothing about it changed. Fix what stopped the deploy before, then deploy again.")
+}
+
+// waitedAcross stops a later deployment of an app's deploy when a part it
+// waits for was in an earlier one that did not end healthy: that part never
+// became healthy, so this one does not start (#881). Nothing changes for it.
+func (r *deployRun) waitedAcross(ctx context.Context, plans []Plan) error {
+	if r.d.BatchID == nil {
+		return nil
+	}
+	here := map[string]bool{}
+	for _, p := range plans {
+		here[p.Service.Name] = true
+	}
+	waits := map[string][]string{}
+	for _, p := range plans {
+		for _, n := range p.Snapshot.Settings.WaitFor {
+			if !here[n] {
+				waits[n] = append(waits[n], p.Service.Name)
+			}
+		}
+	}
+	if len(waits) == 0 {
+		return nil
+	}
+	rows, err := r.e.d.Pool.Query(ctx, `select s.name from deployments d join services s on s.id = any(d.service_ids)
+		where d.workspace_id = $1 and d.batch_id = $2 and d.id <> $3 and d.status <> 'succeeded' and s.name = any($4)`,
+		r.d.WorkspaceID, *r.d.BatchID, r.d.ID, slices.Collect(maps.Keys(waits)))
+	if err != nil {
+		return err
+	}
+	failed, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(failed) == 0 {
+		return err
+	}
+	slices.Sort(failed)
+	n := failed[0]
+	return r.failStep(ctx, "checks", strings.Join(waits[n], " and ")+" waits for "+n+", whose deploy in this deploy of the app has not succeeded, so it did not start. Nothing about it changed. Deploy "+n+" first.")
 }
 
 // refuseActive refuses when a deploy of any of the parts is queued, running

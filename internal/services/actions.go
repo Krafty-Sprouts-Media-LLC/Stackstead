@@ -229,6 +229,9 @@ func RegisterActions(reg *actions.Registry) {
 			if err := s.Settings.Check(); err != nil {
 				return actions.Result{}, err
 			}
+			if slices.Contains(s.Settings.WaitFor, s.Name) {
+				return actions.Result{}, actions.Invalid(s.Name + " cannot wait for itself. Name the other parts it starts after.")
+			}
 			if err := NamesFree(ctx, tx, s.EnvironmentID, s.ID, append([]string{s.Name}, s.Settings.Aliases...)); err != nil {
 				return actions.Result{}, err
 			}
@@ -281,6 +284,15 @@ func RegisterActions(reg *actions.Registry) {
 			if _, err := tx.Exec(ctx, `update deploy_groups set release_part = $4 where workspace_id = $1 and environment_id = $2 and release_part = $3`,
 				c.WorkspaceID, s.EnvironmentID, s.Name, name); err != nil {
 				return actions.Result{}, err
+			}
+			// A part that waits for it to be healthy goes on doing so (#881).
+			for _, col := range []string{"settings", "live_settings"} {
+				if _, err := tx.Exec(ctx, `update services set `+col+` = jsonb_set(`+col+`, '{waitFor}',
+					(select jsonb_agg(case when x = $3 then $4 else x end) from jsonb_array_elements_text(`+col+`->'waitFor') x))
+					where workspace_id = $1 and environment_id = $2 and `+col+`->'waitFor' @> to_jsonb($3::text)`,
+					c.WorkspaceID, s.EnvironmentID, s.Name, name); err != nil {
+					return actions.Result{}, err
+				}
 			}
 			return actions.Result{
 				Output: map[string]any{"ok": true},
