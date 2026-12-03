@@ -161,7 +161,7 @@ describe("a server's Settings", () => {
 		expect(within(line).getByText('On')).toBeInTheDocument()
 	})
 
-	it('the tabs are Overview, Terminal and Settings; Builds is a section of Settings', async () => {
+	it('the tabs are Overview, Logs, Terminal and Settings; Builds is a section of Settings', async () => {
 		api('owner')
 		renderAt('/w1/servers/sv1/settings')
 		const tabs = await screen.findByRole('navigation', { name: 'Server sections' })
@@ -169,7 +169,7 @@ describe("a server's Settings", () => {
 			within(tabs)
 				.getAllByRole('link')
 				.map((a) => a.textContent),
-		).toEqual(['Overview', 'Terminal', 'Settings'])
+		).toEqual(['Overview', 'Logs', 'Terminal', 'Settings'])
 		const nav = screen.getByRole('navigation', { name: 'Groups' })
 		expect(within(nav).getByRole('button', { name: /^Builds/ })).toBeInTheDocument()
 	})

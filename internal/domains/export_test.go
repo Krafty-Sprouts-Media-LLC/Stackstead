@@ -9,3 +9,6 @@ func (c *Certs) SweepCertificates(ctx context.Context)  { c.sweepCertificates(ct
 
 // SweepAfterRemove runs the sweep domain.remove starts after its commit (tests).
 func (c *Certs) SweepAfterRemove(ctx context.Context) { c.sweepAfterRemove(ctx) }
+
+// WaitBackground waits for the DNS work actions start after they commit.
+func (c *Certs) WaitBackground() { c.bg.Wait() }
