@@ -111,7 +111,8 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 					x.MemoryMB = 512
 				}
 			}
-			x.What = "Built from `" + ps.Build.Dockerfile + "`"
+			fw := frameworkOf(base, ps.Build.Context, readFile)
+			x.What = builtLine(fw, ps.Build.Dockerfile)
 			// A proxy built here (FROM nginx and the like) in front of a part
 			// built here is left out like a ready-made one (the app standard).
 			if isProxyBase(base) && frontsBuilt(ps.DependsOn, built) {
@@ -138,7 +139,7 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 					p.Found = append(p.Found, "Found the Dockerfile at the top")
 				}
 				if x.Port > 0 {
-					p.Found = append(p.Found, fmt.Sprintf("Its Dockerfile has it answering on port %d", x.Port))
+					p.Found = append(p.Found, answering(fw, x.Port))
 				}
 			}
 		case databases[ps.Name].Engine != "":

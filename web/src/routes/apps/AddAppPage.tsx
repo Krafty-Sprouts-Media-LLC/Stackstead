@@ -298,6 +298,7 @@ function Proposed({
 		<Choose
 			proposal={q.data.proposal}
 			servers={q.data.servers}
+			takenNames={q.data.takenNames}
 			prefer={prefer}
 			code={code}
 			onAnother={onAnother}
@@ -337,12 +338,15 @@ export function pickFirstFit<T extends { id: string; fits: boolean; buildsOff?: 
 function Choose({
 	proposal,
 	servers,
+	takenNames = [],
 	prefer,
 	code,
 	onAnother,
 }: {
 	proposal: Proposal
 	servers: ServerFit[]
+	/** Names other apps' parts have, whose address this app's part cannot have (#1005). */
+	takenNames?: string[]
 	prefer?: string
 	code: React.ReactNode
 	onAnother: () => void
@@ -477,6 +481,13 @@ function Choose({
 		})
 	const todo = stillOut.length ? (proposal.todo ?? []) : []
 	const chosen = fits.find((s) => s.id === server)
+	// Its Stackstead address on the chosen server, as it will be (#1005);
+	// a name another app has gets another, so none is said then.
+	const host =
+		web && chosen?.addressDomain && !takenNames.includes(web.name)
+			? `${web.name}.${chosen.addressDomain}`
+			: ''
+	const liveAt = !web ? '' : ownDomain ? domain.trim() : host
 	const progress = useFirstDeploy(deploymentId ?? '')
 	if (deploymentId)
 		return (
@@ -496,6 +507,7 @@ function Choose({
 					projectId={projectId}
 					progress={progress}
 					todo={todo}
+					address={liveAt}
 					onAnother={onAnother}
 				/>
 			</Page>
@@ -556,7 +568,7 @@ function Choose({
 							web
 								? ownDomain
 									? domain.trim() || 'Your domain'
-									: 'Its Stackstead address'
+									: host || 'Its Stackstead address'
 								: 'None, kept private',
 						],
 						[
@@ -757,9 +769,16 @@ function Choose({
 					) : (
 						<p className="mt-3 flex items-center gap-2 text-ui">
 							<LockIcon className="size-4 text-ok-ink" aria-hidden="true" />
-							<span className="text-ink-2">
-								Its Stackstead address, ready the moment it is live, with HTTPS
-							</span>
+							{host ? (
+								<>
+									<span className="font-mono">https://{host}</span>
+									<span className="text-note text-ink-3">ready the moment it is live, with HTTPS</span>
+								</>
+							) : (
+								<span className="text-ink-2">
+									Its Stackstead address, ready the moment it is live, with HTTPS
+								</span>
+							)}
 						</p>
 					)}
 				</Section>

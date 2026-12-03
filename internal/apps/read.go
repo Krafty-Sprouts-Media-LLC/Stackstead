@@ -602,10 +602,11 @@ func fromDockerfile(p *Proposal, f files, readFile func(string) []byte) Part {
 	if nextJS(base, readFile(path.Join(x.Context, "package.json"))) {
 		x.MemoryMB = 512
 	}
-	x.What = "Built from `" + df + "`"
+	fw := frameworkOf(base, x.Context, readFile)
+	x.What = builtLine(fw, df)
 	if port > 0 {
 		x.What += fmt.Sprintf(", answers on port %d", port)
-		p.Found = append(p.Found, fmt.Sprintf("Its Dockerfile has it answering on port %d", port))
+		p.Found = append(p.Found, answering(fw, port))
 	} else {
 		p.Found = append(p.Found, "Its Dockerfile names no port. Say which port it answers on.")
 	}

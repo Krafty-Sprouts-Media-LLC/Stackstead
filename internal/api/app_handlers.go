@@ -130,7 +130,12 @@ func (s *server) appProposal(w http.ResponseWriter, r *http.Request, reader apps
 	if fits == nil {
 		fits = []apps.ServerFit{}
 	}
-	writeJSON(w, 200, map[string]any{"proposal": p, "servers": fits})
+	taken, err := apps.TakenNames(ctx, s.Pool, workspaceFrom(r))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"proposal": p, "servers": fits, "takenNames": taken})
 }
 
 // mailOffers are the app's parts offered the workspace's mail.

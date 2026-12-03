@@ -911,3 +911,95 @@ describe('Add an app', () => {
 		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/new/app'))
 	})
 })
+
+describe('Add an app, the rest of the drawing (#1005)', () => {
+	const made = {
+		'POST /api/v1/workspaces/w1/apps': {
+			body: {
+				projectId: 'p1',
+				environmentId: 'e1',
+				groupId: 'g1',
+				serviceIds: ['v1'],
+				databaseIds: [],
+				services: { app: 'v1' },
+			},
+		},
+		'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+	}
+	const at = { ...test01, addressDomain: '203-0-113-7.sslip.io' }
+	const deployment = (status: string) => ({
+		'GET /api/v1/workspaces/w1/deployments/d1': {
+			body: { id: 'd1', status, log: 'Building app', groupId: 'g1', serviceId: null, serviceIds: ['v1'] },
+		},
+	})
+	async function open() {
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await screen.findByText(/not at the top/)
+	}
+
+	it('says the real Stackstead address, in the summary and under Its address', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: happy, servers: [at], takenNames: [] },
+			},
+		})
+		await open()
+		expect(screen.getByText('app.203-0-113-7.sslip.io')).toBeInTheDocument()
+		expect(screen.getByText('https://app.203-0-113-7.sslip.io')).toBeInTheDocument()
+	})
+
+	it('a name another app has gets another address, so it is not said', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: happy, servers: [at], takenNames: ['app'] },
+			},
+		})
+		await open()
+		expect(screen.queryByText(/sslip\.io/)).not.toBeInTheDocument()
+		expect(screen.getByText('Its Stackstead address')).toBeInTheDocument()
+	})
+
+	it('while it deploys there is Cancel and no Open; it cancels the deploy', async () => {
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: { ...happy, variables: [] }, servers: [at], takenNames: [] },
+			},
+			...made,
+			...deployment('running'),
+			'POST /api/v1/workspaces/w1/deploys/d1/cancel': { body: {} },
+		})
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		expect(await screen.findByText('Deploying Happy')).toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: 'Open Happy' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: 'The whole deploy, step by step' })).not.toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+		await waitFor(() =>
+			expect(
+				calls.some((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/deploys/d1/cancel'),
+			).toBe(true),
+		)
+	})
+
+	it('live, it offers Open, its address and Add another app, and no Cancel', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: { ...happy, variables: [] }, servers: [at], takenNames: [] },
+			},
+			...made,
+			...deployment('succeeded'),
+		})
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		expect(await screen.findByText('Happy is live')).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Open Happy' })).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'app.203-0-113-7.sslip.io' })).toHaveAttribute(
+			'href',
+			'https://app.203-0-113-7.sslip.io',
+		)
+		expect(screen.getByRole('button', { name: 'Add another app' })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+	})
+})
