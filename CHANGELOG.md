@@ -5,7 +5,35 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
-## [Unreleased]
+## [1.6.1] - 2026-12-03
+
+The last V7 pages, safer backups and restores, Add an app that reads real projects right, and Stackstead's own logs, disk use and Valkey. Update with the **Update** button; helpers update themselves. Read **Before you update** first.
+
+### Before you update
+- **Update every server's helper.** Stackstead's own logs, a server's disk page and Clear, Valkey, and the safer restores need 1.6.1 helpers; an older helper says so where it is needed.
+- **If you typed the workspace's mail password into `SMTP_PASSWORD` to make mail work, remove it** (see the mail entry below); with it set, nothing is filled from the next deploy.
+- **Changing a backup plan never lowers its keeps quietly any more:** a save that would remove restore points says how many and asks first.
+
+### The new dashboard (V7), finished
+- **An app's Settings** in the V7 shape: one rail, every group on one page ([#1250](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1250)).
+- **An app's backups inside the app,** with Back up now and Restore from its Settings ([#1096](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1096)).
+- **An alert's fix in place:** the choice and the button on Alerts and Home; it asks first, says what changes, and never deploys changes you were not shown ([#850](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/850)).
+- **The assistant knows the page you are on** and can suggest a change for you to approve; it changes nothing itself ([#907](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/907)).
+
+### Servers, databases and backups
+- **Stackstead's own logs** (the control server's and each helper's) in the dashboard, with Find, Live and download, secrets hidden ([#880](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/880)).
+- **What fills a server's disk, and Clear** what nothing uses: images only, never volumes, admins only, asked first ([#845](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/845)).
+- **Valkey** as a database Stackstead runs, beside Redis ([#864](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/864)).
+- **More backup schedules** (every few hours, twice a day, chosen days, weekly, monthly) with keeps that fit them ([#987](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/987)), and **keeps are never lowered without asking** ([#1271](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1271)).
+- **A restore keeps the app's own database roles and table owners,** and says before Apply when it cannot ([#808](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/808), [#1268](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1268)).
+- **A restore no longer writes a second copy of the database into Docker's log,** and a stalled restore ends on time ([#1290](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1290)).
+- **Restore points that are gone from the storage are no longer offered,** including ones removed before 1.6.0 ([#1217](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1217), [#1223](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1223)).
+
+### Add an app: CI-built images
+- **When every part runs an image your own CI builds** (for example `ghcr.io/<you>/app`), Add an app adds no part built from the repository; any other image beside a Dockerfile keeps that part, as before ([#1294](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1294)).
+
+### Known
+- The Restore page's settings wording (#1098, #1101) and the app map's line from Visitors (#1090) come in a later release.
 
 ### Added
 - **A part can start only once others are healthy** ([#881](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/881)). A Compose file's `depends_on` with `condition: service_healthy` is read as **Start after** (in a part's Settings, Health & restarts, where it can also be set by hand). When they deploy together, the part's new copies start only once those parts' new copies pass their health check; in an app's deploy, the parts it waits for deploy first. If one never gets healthy, the part does not start, and the deploy says which part it waited for. Parts that wait for each other are refused at the checks. A plain `depends_on`, and one on a database Stackstead runs (which is healthy before any part starts), orders nothing as before.
