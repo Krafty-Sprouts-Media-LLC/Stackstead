@@ -19,7 +19,7 @@ import (
 // migrates is a command known to apply a framework's migrations. Anything
 // else, even with "migrat" in it (a migration-worker.js), is not taken for one.
 var migrates = regexp.MustCompile(`(?i)\bprisma\s+migrate\s+deploy\b|\b(rails|rake)\s+db:migrate(\s|$|&&|;)|\bmanage\.py\s+migrate\b|\bartisan\s+migrate\b|` +
-	`\b(npm|pnpm|yarn|bun)\s+(run\s+)?(db:)?migrate(:deploy)?(\s|$|&&|;)|\bknex\s+migrate:latest\b|\bsequelize(-cli)?\s+db:migrate\b|` +
+	`\b(npm|pnpm|yarn|bun)\s+(run\s+)?(db:)?migrate(:(deploy|latest|prod|production))?(\s|$|&&|;)|\bknex\s+migrate:latest\b|\bsequelize(-cli)?\s+db:migrate\b|` +
 	`\btypeorm\s+migration:run\b|\bdrizzle-kit\s+migrate\b|\bgoose\b.*\bup\b|\bmigrate\b.*\bup\b`)
 
 // devOnly is a migration command that undoes or resets: meant for a
@@ -32,6 +32,10 @@ var shell = regexp.MustCompile(`^-[a-z]*c$`)
 
 // assignment is a leading NAME=value of a command: not its program.
 var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+
+// unquoted removes what is inside quotes from a command, to look at its
+// words alone.
+var unquoted = regexp.MustCompile(`'[^']*'|"(?:[^"\\]|\\.)*"`)
 
 // cdStep is a shell step that changes folder, kept before the migration it
 // leads to (#1267).
@@ -162,7 +166,8 @@ func fromCommands(p *Proposal) bool {
 		at := -1
 		n := 0
 		for j, s := range steps {
-			if migrates.MatchString(s) && !devOnly.MatchString(s) {
+			// Words inside quotes (an echo's message) are not commands.
+			if u := unquoted.ReplaceAllString(s, "''"); migrates.MatchString(u) && !devOnly.MatchString(u) {
 				at, n = j, n+1
 			}
 		}
@@ -228,6 +233,12 @@ func scriptSteps(script string) []string {
 	var quote byte
 	for i := 0; i < len(script); i++ {
 		c := script[i]
+		// A backslash before a new line joins the two lines, outside
+		// single quotes.
+		if c == '\\' && quote != '\'' && i+1 < len(script) && script[i+1] == '\n' {
+			i++
+			continue
+		}
 		switch {
 		case quote != 0:
 			if c == '\\' && quote == '"' && i+1 < len(script) {
@@ -275,8 +286,10 @@ func joinWords(words []string) string {
 // for the program (#1267).
 func releaseCommand(steps []string, at int) []string {
 	mig := steps[at]
-	if at > 0 && cdStep.MatchString(steps[at-1]) {
-		return []string{"sh", "-c", steps[at-1] + " && " + mig}
+	for j := at - 1; j >= 0; j-- {
+		if cdStep.MatchString(steps[j]) {
+			return []string{"sh", "-c", steps[j] + " && " + mig}
+		}
 	}
 	words := split(mig)
 	if len(words) > 0 && assignment.MatchString(words[0]) {

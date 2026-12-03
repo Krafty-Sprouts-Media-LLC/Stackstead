@@ -1773,7 +1773,9 @@ func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
 		// holds the migrations (#1267).
 		i := -1
 		if g.ReleasePart != "" {
-			i = slices.IndexFunc(plans, func(p Plan) bool { return inGroup(p) && p.Service.Name == g.ReleasePart })
+			i = slices.IndexFunc(plans, func(p Plan) bool {
+				return inGroup(p) && p.Service.Name == g.ReleasePart && p.Service.Source.Active == services.SourceGit
+			})
 		}
 		if i < 0 {
 			i = slices.IndexFunc(plans, func(p Plan) bool { return inGroup(p) && p.Service.Source.Active == services.SourceGit })

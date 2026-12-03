@@ -91,8 +91,12 @@ func TestReleaseStepFromAShellScript(t *testing.T) {
 			[]string{"env", "NODE_ENV=production", "npx", "prisma", "migrate", "deploy"}},
 		{"a ; inside quotes does not split it", "npx prisma migrate deploy --schema='db;main.prisma'",
 			[]string{"npx", "prisma", "migrate", "deploy", "--schema=db;main.prisma"}},
-		{"&& inside quotes does not split it", `echo 'ready && waiting' && npx prisma migrate deploy`,
+		{"&& inside quotes does not split it", `echo 'npm run migrate; done' && npx prisma migrate deploy`,
 			[]string{"npx", "prisma", "migrate", "deploy"}},
+		{"a cd further back is kept", "cd api && npm ci && npx prisma migrate deploy",
+			[]string{"sh", "-c", "cd api && npx prisma migrate deploy"}},
+		{"a line continued with a backslash is one step", "npx prisma migrate deploy \\\\\\n  --schema db.prisma",
+			[]string{"npx", "prisma", "migrate", "deploy", "--schema", "db.prisma"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
