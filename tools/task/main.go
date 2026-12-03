@@ -134,6 +134,7 @@ var custom = map[string]func() error{
 	"release":     release,
 	"deploy":      deploy,
 	"publish":     publish,
+	"prune":       pruneTask,
 	"signing-key": signingKey,
 }
 
