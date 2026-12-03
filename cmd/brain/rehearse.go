@@ -30,11 +30,15 @@ type rehearseDeps struct {
 
 func liveRehearseDeps(cfg config.Config) rehearseDeps {
 	return rehearseDeps{
-		Restic:   (&backups.LocalRestic{Dir: filepath.Join(cfg.DataDir, "tools")}).Run,
+		Restic:   (&backups.LocalRestic{Dir: filepath.Join(cfg.DataDir, "tools"), TempDir: cfg.DataDir}).Run,
 		LoadDump: backups.PgRestore(cfg.DatabaseURL),
 		List:     bucketrules.SnapshotIDs,
 	}
 }
+
+// controlUnit is the control server's service, which the installer makes
+// only on a real control server; tests point it elsewhere.
+var controlUnit = "/etc/systemd/system/stackstead-brain.service"
 
 // errRehearsalFailed ends a rehearsal whose report has a failed check: the
 // installer exits with an error, so an unattended rehearsal is noticed.
@@ -80,10 +84,6 @@ func rehearse(ctx context.Context, cfg config.Config, args []string, stdout io.W
 	}
 
 	started := time.Now()
-	// The marker first: from here on, serve refuses to start on this machine.
-	if err := rehearsal.Mark(cfg.DataDir, started); err != nil {
-		return fmt.Errorf("could not mark this machine as a rehearsal: %w", err)
-	}
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return fmt.Errorf("could not connect to the database: %w", err)
@@ -93,6 +93,15 @@ func rehearse(ctx context.Context, cfg config.Config, args []string, stdout io.W
 		var n int
 		err := pool.QueryRow(ctx, `select count(*) from pg_tables where schemaname = 'public'`).Scan(&n)
 		return n == 0, err
+	}
+	// Never on a control server (#1316): the marker would stop it at its next
+	// start. Everything that says so is checked before the marker is written.
+	if err := notAControlServer(ctx, cfg, p.DatabaseEmpty); err != nil {
+		return err
+	}
+	// The marker next: from here on, serve refuses to start on this machine.
+	if err := rehearsal.Mark(cfg.DataDir, started); err != nil {
+		return fmt.Errorf("could not mark this machine as a rehearsal: %w", err)
 	}
 	host, _ := os.Hostname()
 	report := rehearsal.Report{Made: started, Host: host, Version: Version}
@@ -151,6 +160,34 @@ func rehearse(ctx context.Context, cfg config.Config, args []string, stdout io.W
 	_, _ = fmt.Fprintf(stdout, "\nThe report is kept in %s.\n", *reportPath)
 	if report.Failed() > 0 {
 		return errRehearsalFailed
+	}
+	return nil
+}
+
+// rehearsalURL is the address the installer gives a rehearsal's settings;
+// no control server has it.
+const rehearsalURL = "https://rehearsal.invalid"
+
+// notAControlServer refuses a machine that is, or may be, a control server:
+// one with the control server's service, another address than a
+// rehearsal's, a master key, or a database with tables.
+func notAControlServer(ctx context.Context, cfg config.Config, empty func(context.Context) (bool, error)) error {
+	const run = "Rehearse on a spare machine with install-control.sh --rehearse-from, never on a control server. Nothing was changed."
+	if _, err := os.Lstat(controlUnit); err == nil {
+		return fmt.Errorf("this machine runs a control server (%s exists). %s", controlUnit, run)
+	}
+	if cfg.PublicURL != rehearsalURL {
+		return fmt.Errorf("this machine's settings are a control server's (its address is %s, not %s). %s", cfg.PublicURL, rehearsalURL, run)
+	}
+	if _, err := os.Lstat(filepath.Join(cfg.DataDir, "master.key")); err == nil {
+		return fmt.Errorf("%s already holds a master key. %s", cfg.DataDir, run)
+	}
+	ok, err := empty(ctx)
+	if err != nil {
+		return fmt.Errorf("could not check the database: %w", err)
+	}
+	if !ok {
+		return fmt.Errorf("the database already has tables. %s", run)
 	}
 	return nil
 }

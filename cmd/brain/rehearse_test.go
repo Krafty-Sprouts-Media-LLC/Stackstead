@@ -9,16 +9,22 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/config"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
@@ -37,12 +43,14 @@ type rehearsalWorld struct {
 	master []byte
 	calls  []string
 	listed []string // the snapshot ids the workspace's bucket holds
+	// endpoint is where the workspace's storage is.
+	endpoint string
 }
 
 func newRehearsalWorld(t *testing.T) *rehearsalWorld {
 	t.Helper()
 	master := bytes.Repeat([]byte{7}, 32)
-	return &rehearsalWorld{t: t, master: master, listed: []string{"aaaa1111" + strings.Repeat("0", 56)},
+	return &rehearsalWorld{t: t, master: master, listed: []string{"aaaa1111" + strings.Repeat("0", 56)}, endpoint: "https://s3.example.com",
 		cfg: config.Config{DatabaseURL: dbtest.URL(t), DataDir: t.TempDir(), TLS: tlsx.Off, PublicURL: "https://rehearsal.invalid"}}
 }
 
@@ -111,7 +119,7 @@ func (w *rehearsalWorld) seed(ctx context.Context) error {
 		{`insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'production', $4)`, []any{env, ws, project, server}},
 		{`insert into services (id, workspace_id, environment_id, kind, name, image) values ($1, $2, $3, 'app', 'web', 'x')`, []any{svc, ws, env}},
 		{`insert into variables (id, workspace_id, environment_id, service_id, name, next, next_value_sealed) values ($1, $2, $3, $4, 'A', '{"secret": true}', $5)`, []any{v, ws, env, svc, sealedVar}},
-		{`insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed) values ($1, $2, 'Main', 'https://s3.example.com', 'b', 'id', $3)`, []any{st, ws, sealedSt}},
+		{`insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed) values ($1, $2, 'Main', $4, 'bkt', 'id', $3)`, []any{st, ws, sealedSt, w.endpoint}},
 		{`insert into backup_runs (id, workspace_id, service_id, storage_id, part, status, snapshot_id, finished_at) values ($1, $2, $3, $4, 'volumes', 'succeeded', 'aaaa1111', now())`, []any{uuid.New(), ws, svc, st}},
 		{`insert into instance_backup (id, storage_id, enabled) values (1, $1, true) on conflict (id) do update set enabled = true`, []any{st}},
 	} {
@@ -205,3 +213,169 @@ func TestServeRefusesOnARehearsalMachine(t *testing.T) {
 		t.Fatalf("serve = %v", err)
 	}
 }
+
+// rehearse start never marks a machine that is, or may be, a live control
+// server (#1316): the checks come before the marker, so a run by mistake on
+// the live server changes nothing there.
+func TestRehearseStartNeverMarksALiveServer(t *testing.T) {
+	t.Setenv("STACKSTEAD_RESTORE_ACCESS_KEY_ID", "id")
+	t.Setenv("STACKSTEAD_RESTORE_SECRET_KEY", "secret")
+	cases := map[string]func(w *rehearsalWorld){
+		"a database with tables": func(w *rehearsalWorld) {
+			pool, err := db.Open(context.Background(), w.cfg.DatabaseURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer pool.Close()
+			if err := db.Migrate(context.Background(), pool); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a master key": func(w *rehearsalWorld) {
+			if err := os.WriteFile(filepath.Join(w.cfg.DataDir, "master.key"), w.master, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"the control server's service": func(*rehearsalWorld) {
+			unit := filepath.Join(t.TempDir(), "stackstead-brain.service")
+			if err := os.WriteFile(unit, []byte("[Unit]\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			old := controlUnit
+			controlUnit = unit
+			t.Cleanup(func() { controlUnit = old })
+		},
+		"a real address": func(w *rehearsalWorld) { w.cfg.PublicURL = "https://panel.example.com" },
+	}
+	for name, setUp := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := newRehearsalWorld(t)
+			setUp(w)
+			var out bytes.Buffer
+			err := rehearse(context.Background(), w.cfg, []string{"start", "--kit", w.kit(), "--report", filepath.Join(t.TempDir(), "r.txt")}, &out, w.deps())
+			if err == nil {
+				t.Fatal("rehearse start ran")
+			}
+			if rehearsal.Marked(w.cfg.DataDir) {
+				t.Fatalf("marked after refusing: %v", err)
+			}
+			if len(w.calls) != 0 {
+				t.Fatalf("restic ran: %v", w.calls)
+			}
+		})
+	}
+}
+
+// The real restic runner (its argument order, --retry-lock added before
+// --no-lock) with the reachable network held to two local stand-ins (#1316):
+// restic is a script that refuses any call without --no-lock and says where
+// its secret files are; the workspace bucket is a local S3 that refuses
+// anything but a read. Any request through Go's default HTTP transport (the
+// clients for DNS, mail, alerts, GitHub and updates use it) fails the test.
+// What it does not cover: minio's own transport (only the bucket list uses
+// it, pointed at the stand-in) and raw dials such as SMTP, which no code the
+// rehearsal runs makes.
+func TestRehearseWithTheRealResticRunnerAndHTTPBlocked(t *testing.T) {
+	t.Setenv("STACKSTEAD_RESTORE_ACCESS_KEY_ID", "id")
+	t.Setenv("STACKSTEAD_RESTORE_SECRET_KEY", "secret")
+	var mu sync.Mutex
+	var s3 []string
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		s3 = append(s3, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		if r.Method != http.MethodGet {
+			rw.WriteHeader(http.StatusForbidden)
+			return
+		}
+		prefix := r.URL.Query().Get("prefix")
+		_, _ = fmt.Fprintf(rw, `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>bkt</Name><Prefix>%s</Prefix><KeyCount>1</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated><Contents><Key>%saaaa1111%s</Key><Size>1</Size><ETag>"x"</ETag><LastModified>2026-12-01T10:00:00.000Z</LastModified></Contents></ListBucketResult>`,
+			prefix, prefix, strings.Repeat("0", 56))
+	}))
+	defer srv.Close()
+	// Everything else that speaks HTTP through the default transport fails.
+	var stray []string
+	old := http.DefaultTransport
+	http.DefaultTransport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		mu.Lock()
+		stray = append(stray, r.URL.String())
+		mu.Unlock()
+		return nil, errors.New("networking is blocked in this test")
+	})
+	t.Cleanup(func() { http.DefaultTransport = old })
+
+	w := newRehearsalWorld(t)
+	w.endpoint = srv.URL
+	tools := filepath.Join(w.cfg.DataDir, "tools")
+	if err := os.MkdirAll(tools, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 12, 3, 20, 0, 0, 0, time.UTC)
+	snaps, _ := json.Marshal([]map[string]any{
+		{"id": "db1", "time": t0, "tags": []string{"platform", "part:database", "version:v1.7.0"}, "paths": []string{"/var/lib/stackstead"}},
+		{"id": "f1", "time": t0.Add(time.Minute), "tags": []string{"platform", "part:files", "version:v1.7.0"}, "paths": []string{"/var/lib/stackstead"}},
+	})
+	for name, body := range map[string][]byte{"snapshots.json": snaps, "backed-up-master.key": w.master} {
+		if err := os.WriteFile(filepath.Join(tools, name), body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script := `#!/bin/sh
+echo "$* | $RESTIC_PASSWORD_FILE" >>"$HOME/calls.log"
+case " $* " in *" --no-lock "*) ;; *) echo "this call would lock the repository" >&2; exit 9 ;; esac
+case "$1" in
+snapshots) cat "$HOME/snapshots.json" ;;
+restore)
+	while [ $# -gt 0 ]; do [ "$1" = --target ] && target=$2; shift; done
+	cp "$HOME/backed-up-master.key" "$target/master.key" ;;
+dump) printf PGDMP ;;
+*) echo "unexpected $1" >&2; exit 9 ;;
+esac
+`
+	bin := filepath.Join(tools, "restic-"+backups.ResticVersion+"-"+runtime.GOARCH)
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d := liveRehearseDeps(w.cfg)
+	d.LoadDump = w.deps().LoadDump // pg_restore here is older than the test database
+	var out bytes.Buffer
+	if err := rehearse(context.Background(), w.cfg, []string{"start", "--kit", w.kit(), "--report", filepath.Join(t.TempDir(), "r.txt")}, &out, d); err != nil {
+		t.Fatalf("rehearse: %v\n%s", err, out.String())
+	}
+	log, err := os.ReadFile(filepath.Join(tools, "calls.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := strings.Split(strings.TrimSpace(string(log)), "\n")
+	if len(calls) != 3 {
+		t.Fatalf("restic calls = %q", calls)
+	}
+	for _, c := range calls {
+		args, pw, _ := strings.Cut(c, " | ")
+		if !strings.Contains(args, "--retry-lock 30m") || !strings.Contains(args, "--no-lock") {
+			t.Fatalf("restic ran %q", args)
+		}
+		// Its password and credentials are kept in the data folder, so they
+		// go when the rehearsal is removed, even if it was killed.
+		if !strings.HasPrefix(pw, w.cfg.DataDir+string(os.PathSeparator)) {
+			t.Fatalf("restic's secret files were in %s, not the data folder", pw)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(stray) != 0 {
+		t.Fatalf("requests outside the stand-ins: %v", stray)
+	}
+	for _, r := range s3 {
+		if !strings.HasPrefix(r, "GET ") {
+			t.Fatalf("the bucket was asked %s", r)
+		}
+	}
+	if len(s3) == 0 || !strings.Contains(out.String(), "Passed") {
+		t.Fatalf("s3 %v, out:\n%s", s3, out.String())
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

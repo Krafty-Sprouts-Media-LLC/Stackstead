@@ -58,6 +58,10 @@ type LocalRestic struct {
 	Arch  string                                                       // amd64 or arm64; "" is this machine's
 	Fetch func(ctx context.Context, url string) (io.ReadCloser, error) // nil uses HTTPS
 	Sums  map[string]string                                            // nil uses the pinned ones
+	// TempDir is where each run's password and credentials files go; ""
+	// is the system's. A rehearsal keeps them in its data folder, so they
+	// go with it even when the run was killed (#1316).
+	TempDir string
 
 	mu sync.Mutex
 }
@@ -135,7 +139,7 @@ func (l *LocalRestic) Run(ctx context.Context, repo proto.Repo, password []byte,
 	if err != nil {
 		return "", err
 	}
-	secret, err := os.MkdirTemp("", "stackstead-restic-")
+	secret, err := os.MkdirTemp(l.TempDir, "stackstead-restic-")
 	if err != nil {
 		return "", err
 	}
