@@ -1,6 +1,6 @@
 // The control server's page (redesign/v6 views/servers.js, ctlOverview; the
 // owner's ruling, 2026-11-23): the server Stackstead itself runs on, with the
-// tabs Overview and Settings (no Terminal until one exists), like any server. Overview: Stackstead
+// tabs Overview, Logs (its own log, #880) and Settings (no Terminal until one exists), like any server. Overview: Stackstead
 // (its version, an update on offer, its address, its own backup) and the
 // servers it talks to. Settings: its updates, address, what it keeps, its own
 // backup, everyone on the installation and every workspace. Instance admins.
@@ -35,6 +35,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { ago, whenDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { serverState } from '@/routes/servers/head'
+import { OwnLogs } from '@/routes/servers/OwnLogs'
 import { version } from '@/routes/servers/parts'
 import { serversQuery } from '@/routes/servers/queries'
 import { controlQuery } from '@/routes/settings/ControlSettings'
@@ -42,7 +43,7 @@ import { type ControlSection, ControlSettingsPane } from '@/routes/settings/ws/C
 import { useCurrentWorkspace } from '@/workspace'
 
 /** The control server's tabs: it has no Terminal until one exists. */
-export type ControlTab = 'overview' | 'settings'
+export type ControlTab = 'overview' | 'logs' | 'settings'
 
 /** Update now: starts the update the page offers, asking first when there is no backup to go back to. */
 function useUpdateNow(offered: string | undefined, backupSet: boolean | undefined) {
@@ -137,6 +138,7 @@ export function ControlPage({ tab, sec }: { tab: ControlTab; sec?: ControlSectio
 				label="Control server sections"
 				tabs={[
 					['Overview', base, tab === 'overview'],
+					['Logs', `${base}/logs`, tab === 'logs'],
 					['Settings', `${base}/settings`, tab === 'settings'],
 				]}
 			/>
@@ -144,6 +146,7 @@ export function ControlPage({ tab, sec }: { tab: ControlTab; sec?: ControlSectio
 				{tab === 'overview' && (
 					<Overview onUpdate={update.start} applying={update.applying} error={update.error} />
 				)}
+				{tab === 'logs' && <OwnLogs of={{ kind: 'control' }} who="control server" file="control-server" />}
 				{tab === 'settings' && <ControlSettingsPane section={sec ?? 'updates'} />}
 			</div>
 			{update.confirm}
