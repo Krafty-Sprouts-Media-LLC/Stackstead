@@ -381,7 +381,8 @@ func appImage(image string) bool {
 // localhost, is a host.
 func registryHost(image string) (string, string) {
 	first, rest, ok := strings.Cut(strings.ToLower(image), "/")
-	if ok && (strings.ContainsAny(first, ".:") || first == "localhost") {
+	// A registry given by a variable (${REGISTRY:-ghcr.io}) is a host too.
+	if ok && (strings.ContainsAny(first, ".:") || first == "localhost" || strings.HasPrefix(first, "${")) {
 		return first, rest
 	}
 	return "", strings.ToLower(image)
@@ -417,8 +418,10 @@ func ownImage(image, repo string) bool {
 	if label, rest, _ := strings.Cut(host, "."); label == owner && tenantRegistries[rest] && !publicRegistries[host] {
 		return true
 	}
+	// The first namespace is whose it is; a later one (ghcr.io/someone/
+	// acme/web) is the other owner's folder (#1294 low items).
 	segs := strings.Split(rest, "/")
-	return slices.Contains(segs[:len(segs)-1], owner)
+	return len(segs) > 1 && segs[0] == owner
 }
 
 // imagesOnly is what Add an app says when no part is built here and some

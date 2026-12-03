@@ -152,6 +152,11 @@ func runsIn(dockerfile, rel string) bool {
 					here = false
 				case into && (src == rel || from && strings.HasSuffix(src, "/"+rel)):
 					here = true
+				case !from && strings.HasPrefix(src, rel+"/") && (into || path.Base(dest) == path.Base(src)):
+					// Its files one by one, where it works or into
+					// folders named as in it (COPY web/src ./src): its
+					// contents are here, not a folder of it (#1195 low).
+					here = true
 				}
 			}
 		}
