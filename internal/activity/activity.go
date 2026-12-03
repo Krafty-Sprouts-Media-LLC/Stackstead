@@ -105,3 +105,56 @@ func list(ctx context.Context, q db.Querier, scope string, wsID any, f Filter) (
 		return x, err
 	})
 }
+
+// thingTables are the kinds of target whose name is read from their own table
+// (kind: table, name column). They all carry the workspace they belong to.
+var thingTables = map[string][2]string{
+	"service":     {"services", "name"},
+	"server":      {"servers", "name"},
+	"project":     {"projects", "name"},
+	"environment": {"environments", "name"},
+	"domain":      {"domains", "host"},
+}
+
+// Things returns, for each row whose target still exists, the target's name:
+// the thing the entry acted on, which the dashboard writes in bold inside the
+// summary. It only reads, so it also names old entries. A target that is gone
+// or is of a kind without a name of its own has no entry.
+func Things(ctx context.Context, q db.Querier, ws uuid.UUID, rows []Row) (map[int64]string, error) {
+	ids := map[string][]uuid.UUID{}
+	for _, x := range rows {
+		if _, ok := thingTables[x.TargetKind]; !ok {
+			continue
+		}
+		if id, err := uuid.Parse(x.TargetID); err == nil {
+			ids[x.TargetKind] = append(ids[x.TargetKind], id)
+		}
+	}
+	names := map[string]string{} // kind/id to name
+	for kind, list := range ids {
+		t := thingTables[kind]
+		found, err := q.Query(ctx, `select id, `+t[1]+` from `+t[0]+` where id = any($1) and workspace_id = $2`, list, ws)
+		if err != nil {
+			return nil, err
+		}
+		for found.Next() {
+			var id uuid.UUID
+			var name string
+			if err := found.Scan(&id, &name); err != nil {
+				found.Close()
+				return nil, err
+			}
+			names[kind+"/"+id.String()] = name
+		}
+		if err := found.Err(); err != nil {
+			return nil, err
+		}
+	}
+	out := map[int64]string{}
+	for _, x := range rows {
+		if n, ok := names[x.TargetKind+"/"+x.TargetID]; ok {
+			out[x.ID] = n
+		}
+	}
+	return out, nil
+}

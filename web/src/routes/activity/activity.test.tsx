@@ -35,6 +35,48 @@ function api(routes: Record<string, Reply> = {}) {
 }
 
 describe('Activity', () => {
+	it('writes the thing acted on in bold, whole words only, and plain without a name', async () => {
+		api({
+			[`GET ${W}/activity?limit=50`]: {
+				body: {
+					items: [
+						item(3, { summary: 'Restarted shop-web', thing: 'shop-web' }),
+						item(2, { summary: 'Restarted shop-web-two', thing: 'shop' }),
+						item(1, { summary: 'Removed the old copy', thing: '' }),
+					],
+				},
+			},
+		})
+		renderAt('/w1/activity')
+		const table = await screen.findByRole('table', { name: 'Activity' })
+		const bold = within(table)
+			.getAllByText((_, el) => el?.tagName === 'B')
+			.map((b) => b.textContent)
+		// The person on every row, and the name only where it stands alone in the summary.
+		expect(bold.filter((t) => t !== 'kingsley@example.com')).toEqual(['shop-web'])
+		expect(within(table).getByText(/restarted shop-web-two/)).toBeInTheDocument()
+	})
+
+	it("GitHub's own mark marks what GitHub did", async () => {
+		api({
+			[`GET ${W}/activity?limit=50`]: {
+				body: {
+					items: [
+						item(1, {
+							actorKind: 'github',
+							actorLabel: 'GitHub',
+							summary: 'Started a deploy of Teme',
+							thing: 'Teme',
+						}),
+					],
+				},
+			},
+		})
+		renderAt('/w1/activity')
+		const table = await screen.findByRole('table', { name: 'Activity' })
+		expect(table.querySelector('svg[data-glyph="github"]')).not.toBeNull()
+	})
+
 	it('lists every change with who made it', async () => {
 		api({ [`GET ${W}/activity?limit=50`]: { body: { items: [item(2, { tag: 'by hand' }), item(1)] } } })
 		renderAt('/w1/activity')
