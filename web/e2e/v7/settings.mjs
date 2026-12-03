@@ -131,7 +131,7 @@ export const NOT_BUILT = {
 }
 /** Built lines the drawing does not have. */
 export const EXTRA = {
-	app: 'code: image, tag, login (an image’s); deploys: group; notify: nAddLimit, nPeople, nProd',
+	app: 'code: image, tag, login (an image’s); deploys: group; backups: now, last-<part> (#1096, backups inside the app); notify: nAddLimit, nPeople, nProd',
 	web: 'run: partName, user, schedule; health: check; size: shm; visitors: ports',
 	db: 'engine: engine, exact-version, version, pgvector; users: tunnel; danger: deletePart',
 }
@@ -333,6 +333,16 @@ export const settings7 = {
 		...group('parts'),
 		...group('danger'),
 		...lines(APP),
+		// #1096's lines (Back up now, each kept part's last backup) are not in the drawing: each is
+		// compared in the shape of the group's drawn line (Includes), its words left to its tests.
+		...['now', 'last-'].map((k) => ({
+			name: `NEW backups.${k.replace(/-$/, '')}`,
+			// A line after the card's first, so it has the drawn line's border above it.
+			draw: '#s7-backups #set-backups-incl',
+			noOrder: true,
+			live: k.endsWith('-') ? '#s7-backups [id^="set-last-"]' : '#s7-backups #set-now',
+			data: 'a line #1096 adds, not in the drawing: its row is the drawn line’s, its words its own',
+		})),
 		// The parts: each one's icon and name; what it is and its memory and state are the seed's.
 		{
 			name: 's7-part',
@@ -383,6 +393,23 @@ export const settings7 = {
 				...top('db ', true),
 				...['engine', 'users', 'backups', 'danger'].flatMap((g) => group(g, g, 'db ')),
 				...lines(DB, 'db '),
+				// #1096's moments under the Backups lines: each row in the shape of the drawn line
+				// (Backed up), its words (when, size, storage, state) the seed's own.
+				{
+					name: 'db moment',
+					draw: '#s7-backups #set-backups-bk',
+					live: '#s7-backups [data-v7="moment"]',
+					noOrder: true,
+					data: 'a backup moment #1096 adds; its words are the seed’s backups',
+				},
+				{
+					name: 'db moment-sub',
+					draw: '#s7-backups #set-backups-bk .sh',
+					live: '#s7-backups [data-v7="moment"] [data-v7="s7-sh"]',
+					noOrder: true,
+					optional: 'the seed has no backup yet',
+					data: 'its size and storage are the seed’s',
+				},
 			],
 		},
 		{

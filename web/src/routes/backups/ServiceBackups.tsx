@@ -83,7 +83,7 @@ export function BucketPlaces({ places }: { places: BucketPlace[] }) {
 const partsOf = (kind: string) => (kind === 'database' ? ['database', 'settings'] : ['volumes', 'settings'])
 
 /** Restore a point: into a test copy, or straight over the live data. */
-function RestoreDialog({
+export function RestoreDialog({
 	run,
 	service,
 	kind,

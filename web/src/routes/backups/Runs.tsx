@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { ago, gb } from '@/lib/format'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
-const RUN: Record<BackupRun['status'], [DotTone, string]> = {
+export const RUN: Record<BackupRun['status'], [DotTone, string]> = {
 	queued: ['off', 'Waiting'],
 	running: ['run', 'Running'],
 	succeeded: ['ok', 'Done'],

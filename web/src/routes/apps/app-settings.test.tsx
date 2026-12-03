@@ -384,3 +384,140 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 		expect(within(code).queryByText('acme/telema')).not.toBeInTheDocument()
 	})
 })
+
+// #1096: an app's backups inside the app, with Back up now and Restore there.
+describe('backups inside the app', () => {
+	const RUNS = {
+		runs: [
+			{
+				id: 'r1',
+				serviceId: 'v2',
+				service: 'PostgreSQL',
+				storageId: 'st1',
+				storage: 'Cloudflare R2',
+				part: 'database',
+				status: 'succeeded',
+				reason: '',
+				snapshotId: 'sn1',
+				bytes: 120 * 1024 ** 2,
+				kept: false,
+				trigger: 'manual',
+				queuedAt: '2026-12-02T03:00:00Z',
+				startedAt: '2026-12-02T03:00:01Z',
+				finishedAt: '2026-12-02T03:00:09Z',
+			},
+			{
+				id: 'r2',
+				serviceId: 'v2',
+				service: 'PostgreSQL',
+				storageId: 'st1',
+				storage: 'Cloudflare R2',
+				part: 'database',
+				status: 'failed',
+				reason: 'The bucket refused the upload.',
+				snapshotId: '',
+				bytes: 0,
+				kept: false,
+				trigger: 'schedule',
+				queuedAt: '2026-12-01T03:00:00Z',
+				startedAt: null,
+				finishedAt: '2026-12-01T03:00:05Z',
+			},
+		],
+	}
+	const runs = {
+		[`GET ${W}/backups/runs?service=v2&limit=1`]: { body: { runs: RUNS.runs.slice(0, 1) } },
+		[`GET ${W}/backups/runs?service=v2&limit=5`]: { body: RUNS },
+	}
+
+	const run = (o: Partial<(typeof RUNS.runs)[0]>) => ({ ...RUNS.runs[0], ...o })
+	const only = (r: unknown[]) => ({
+		[`GET ${W}/backups/runs?service=v2&limit=1`]: { body: { runs: r.slice(0, 1) } },
+		[`GET ${W}/backups/runs?service=v2&limit=5`]: { body: { runs: r } },
+	})
+	const viewer = {
+		'GET /api/v1/me': {
+			body: { user: ME.user, workspaces: [{ id: 'w1', name: 'Harbour & Pine', role: 'viewer' }] },
+		},
+	}
+
+	it('a viewer is not offered Restore or Back up now: Settings is for developers and up', async () => {
+		api([web, db], { ...runs, ...viewer })
+		renderAt('/w1/apps/telema/settings?sec=backups')
+		// A viewer's Settings address is not found, so nothing on it can restore or back up.
+		expect(await screen.findByText('Page not found', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: 'Restore' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Back up now' })).not.toBeInTheDocument()
+	})
+
+	it('a part with no backup yet says so, on the app and on the part', async () => {
+		api([web, db], only([]))
+		renderAt('/w1/apps/telema/settings?sec=backups')
+		const bk = await screen.findByRole('region', { name: 'Backups' })
+		expect(await within(bk).findByText('No backup yet')).toBeInTheDocument()
+		expect(within(bk).queryByRole('link', { name: 'Restore' })).not.toBeInTheDocument()
+		cleanup()
+		api([web, db], only([]))
+		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=backups')
+		expect(
+			await screen.findByText('No backup yet. Back up now makes the first.', {}, { timeout: 5000 }),
+		).toBeInTheDocument()
+	})
+
+	it('a running or failed last backup is said as it is, with no Restore toward it', async () => {
+		for (const [o, word] of [
+			[{ status: 'running', snapshotId: '', finishedAt: null }, 'Running'],
+			[{ status: 'failed', snapshotId: '', reason: 'The bucket refused the upload.' }, 'Failed'],
+		] as const) {
+			api([web, db], only([run(o as Partial<(typeof RUNS.runs)[0]>)]))
+			renderAt('/w1/apps/telema/settings?sec=backups')
+			const bk = await screen.findByRole('region', { name: 'Backups' })
+			expect(await within(bk).findByText(word)).toBeInTheDocument()
+			expect(within(bk).queryByRole('link', { name: 'Restore' })).not.toBeInTheDocument()
+			cleanup()
+		}
+	})
+
+	it('a point that is gone from its storage is not offered for Restore', async () => {
+		// The reconcile moves a missing snapshot aside: the run keeps succeeded with no snapshot.
+		const gone = run({ id: 'r3', snapshotId: '' })
+		api([web, db], only([gone]))
+		renderAt('/w1/apps/telema/settings?sec=backups')
+		const bk = await screen.findByRole('region', { name: 'Backups' })
+		expect(await within(bk).findByText(/120 MB on Cloudflare R2/)).toBeInTheDocument()
+		expect(within(bk).queryByRole('link', { name: 'Restore' })).not.toBeInTheDocument()
+		cleanup()
+		api([web, db], only([gone]))
+		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=backups')
+		const list = await screen.findByRole('list', { name: 'PostgreSQL’s backups' }, { timeout: 5000 })
+		expect(within(list).queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument()
+	})
+
+	it('the app says each part’s last backup, with Back up now and Restore at the part', async () => {
+		api([web, db], runs)
+		renderAt('/w1/apps/telema/settings?sec=backups')
+		const bk = await screen.findByRole('region', { name: 'Backups' })
+		expect(await within(bk).findByText(/120 MB on Cloudflare R2/)).toBeInTheDocument()
+		expect(within(bk).getByRole('button', { name: 'Back up now' })).toBeInTheDocument()
+		expect(within(bk).getByRole('link', { name: 'Restore' })).toHaveAttribute(
+			'href',
+			'/w1/apps/telema/settings?part=PostgreSQL&sec=backups',
+		)
+	})
+
+	it('a database lists its moments, newest first, each with its state, and Restore on a kept point', async () => {
+		api([web, db], runs)
+		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=backups')
+		const list = await screen.findByRole('list', { name: 'PostgreSQL’s backups' }, { timeout: 5000 })
+		const items = within(list).getAllByRole('listitem')
+		expect(items[0]).toHaveTextContent('120 MB on Cloudflare R2 · by hand')
+		expect(items[0]).toHaveTextContent('Done')
+		expect(within(items[0]).getByRole('button', { name: 'Restore' })).toBeInTheDocument()
+		expect(items[1]).toHaveTextContent('The bucket refused the upload.')
+		expect(items[1]).toHaveTextContent('Failed')
+		expect(within(items[1]).queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument()
+		await userEvent.click(within(items[0]).getByRole('button', { name: 'Restore' }))
+		expect(await screen.findByRole('dialog')).toBeInTheDocument()
+	})
+})
