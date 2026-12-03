@@ -274,7 +274,11 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 				"` on a developer's machine, where it usually holds local settings. Set what the app needs on the parts once it is added.")
 		}
 		if seen := localSigns(composeFile); len(seen) > 0 {
-			p.Warnings = append(p.Warnings, "`"+f.composeUsed+"` looks like a local development setup: "+strings.Join(seen, "; ")+
+			w := "`" + f.composeUsed + "` looks like a local development setup: "
+			if slices.Contains(f.prod, f.composeUsed) {
+				w = "`" + f.composeUsed + "` has what a local development setup has: "
+			}
+			p.Warnings = append(p.Warnings, w+strings.Join(seen, "; ")+
 				". Check the parts below: on a server, databases stay private and each part runs what its image holds.")
 		}
 		p.Found = append(p.Found, because...)
@@ -657,6 +661,8 @@ func overrideOf(file []byte, bases []string, readFile func(string) []byte) strin
 		// own: it is a whole production file, even when the development
 		// file's services need a database it leaves out (a managed one,
 		// say), never an override (#1270).
+		// A service that reaches one only the base has (DATABASE_URL at
+		// @db:5432) needs the base too, though it builds (#1270).
 		inBase, partial := true, false
 		for s, def := range over {
 			if _, ok := base[s]; !ok {
@@ -666,12 +672,45 @@ func overrideOf(file []byte, bases []string, readFile func(string) []byte) strin
 			if def["image"] == nil && def["build"] == nil && def["extends"] == nil {
 				partial = true
 			}
+			for b := range base {
+				if _, has := over[b]; !has && reaches(def["environment"], b) {
+					partial = true
+				}
+			}
 		}
 		if inBase && partial {
 			return name
 		}
 	}
 	return ""
+}
+
+// reaches says whether a service's environment names host as an address:
+// user@host:port, //host:port, host:port, or host alone.
+func reaches(env any, host string) bool {
+	var values []string
+	switch e := env.(type) {
+	case map[string]any:
+		for _, v := range e {
+			if s, ok := v.(string); ok {
+				values = append(values, s)
+			}
+		}
+	case []any:
+		for _, v := range e {
+			if s, ok := v.(string); ok {
+				_, val, _ := strings.Cut(s, "=")
+				values = append(values, val)
+			}
+		}
+	}
+	re := regexp.MustCompile(`(^|[@/])` + regexp.QuoteMeta(host) + `(:\d+|/|$)`)
+	for _, v := range values {
+		if re.MatchString(v) {
+			return true
+		}
+	}
+	return false
 }
 
 // composeServices are a Compose file's services as written.
@@ -704,17 +743,19 @@ func dependsOn(v any) []string {
 }
 
 // dbImages are the images of databases a development setup runs locally.
-var dbImages = regexp.MustCompile(`(?i)(^|/)(postgres|postgis|pgvector|mysql|mariadb|mongo|redis|valkey|keydb|memcached|clickhouse-server|clickhouse)(:|$)`)
+var dbImages = regexp.MustCompile(`(?i)(^|/)(postgres|postgresql|postgis|pgvector|timescaledb|mysql|mariadb|mongo|mongodb|mongodb-community-server|redis|redis-stack|redis-stack-server|valkey|keydb|memcached|clickhouse-server|clickhouse)([:@]|$)`)
 
 // testImages are services only a developer's machine runs: mail catchers,
 // cloud stand-ins, database browsers.
-var testImages = regexp.MustCompile(`(?i)(^|/)(mailhog|mailpit|maildev|smtp4dev|localstack|adminer|pgadmin4|mockserver|wiremock)(:|$)`)
+var testImages = regexp.MustCompile(`(?i)(^|/)(mailhog|mailpit|maildev|smtp4dev|localstack|adminer|pgadmin4|mockserver|wiremock)([:@]|$)`)
 
 // devProfiles are profiles for tests and local tools.
 var devProfiles = map[string]bool{"test": true, "tests": true, "testing": true, "dev": true, "development": true, "local": true, "debug": true, "tools": true}
 
 // appDirs are where an image keeps the app, which a development file mounts
 // the source over.
+var codeDirs = map[string]bool{"src": true, "app": true, "lib": true, "server": true, "client": true}
+
 var appDirs = []string{"/app", "/usr/src/app", "/usr/app", "/var/www", "/code", "/src", "/srv/app", "/opt/app", "/workspace", "/home/node/app"}
 
 // localSigns says what in a Compose file shows a local development setup
@@ -739,10 +780,8 @@ func localSigns(file []byte) []string {
 		if testImages.MatchString(image) {
 			seen = append(seen, "`"+n+"` is a test service ("+image+")")
 		}
-		if def["build"] != nil {
-			if m := sourceMount(def["volumes"]); m != "" {
-				seen = append(seen, "`"+n+"` mounts the source (`"+m+"`)")
-			}
+		if m := sourceMount(def["volumes"]); m != "" {
+			seen = append(seen, "`"+n+"` mounts the source (`"+m+"`)")
 		}
 		if prs, ok := def["profiles"].([]any); ok {
 			for _, pr := range prs {
@@ -769,7 +808,10 @@ func publishedPort(v any) string {
 		case int:
 			return strconv.Itoa(p)
 		case map[string]any:
-			return fmt.Sprint(p["target"])
+			if t, ok := p["target"]; ok {
+				return fmt.Sprint(t)
+			}
+			return "it"
 		}
 	}
 	return ""
@@ -793,17 +835,19 @@ func sourceMount(v any) string {
 			dst, _ = m["target"].(string)
 			written = src + ":" + dst
 		}
+		// The repository itself, or a folder of code, mounted over the
+		// app: never a folder of data (./storage, ./uploads) or one file.
+		for _, pwd := range []string{"${PWD}", "$PWD"} {
+			if src == pwd || strings.HasPrefix(src, pwd+"/") {
+				src = "." + strings.TrimPrefix(src, pwd)
+			}
+		}
 		if !strings.HasPrefix(src, ".") {
 			continue
 		}
-		clean := strings.TrimSuffix(path.Clean(src), "/")
-		if clean == "." || clean == ".." {
+		clean := path.Clean(src)
+		if clean == "." || clean == ".." || codeDirs[path.Base(clean)] || slices.Contains(appDirs, path.Clean(dst)) {
 			return written
-		}
-		for _, d := range appDirs {
-			if dst == d || strings.HasPrefix(dst, d+"/") {
-				return written
-			}
 		}
 	}
 	return ""

@@ -301,9 +301,9 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		}
 		p.note(Info, "%s: dropped. Every environment has its own private network, where services reach each other by name.", nw.Name)
 	}
-	// `docker compose up` starts the services with no profile, and those
-	// they depend on; a service only in a profile (tests, tools) is left
-	// out, and said (#1270).
+	// `docker compose up` starts the services with no profile; a service
+	// only in a profile (tests, tools) is left out, and said (#1270). One
+	// that a started service depends on is kept, so the file still works.
 	active := map[string]bool{}
 	var activate func(n string)
 	activate = func(n string) {
@@ -359,7 +359,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 	}
 	applyBlocks(&p, file)
 	if len(profiled) > 0 {
-		p.note(Info, "Left out %s: only in a profile, which `docker compose up` does not start. Add one as its own service if you need it.", strings.Join(profiled, ", "))
+		p.note(Warn, "Left out %s: only in a profile, which `docker compose up` does not start. Add one as its own service if you need it.", strings.Join(profiled, ", "))
 	}
 	return p, nil
 }
