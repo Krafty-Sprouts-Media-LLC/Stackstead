@@ -71,6 +71,6 @@ When every service is switched or left on Dokploy, choose **Finish the move**. S
 ## Not yet
 
 - Compose stacks are made and their named volumes are copied, each read from the Docker volume Dokploy made for it (found by its Compose labels, never by guessing its name). Stackstead does not switch a stack yet: switch it by hand, or leave it on Dokploy. A stack's bind folders and its anonymous volumes are not copied; copy them by hand.
-- Registry logins are not made for you: add them under Settings, Integrations.
+- Registry logins are not made for you: add them in Settings, General, under Registry logins.
 - An app that reaches a database in another Dokploy environment cannot reach it after the move: each Stackstead environment has its own network.
 - Every environment moves to the one server you chose.

@@ -20,7 +20,7 @@ If GitHub access is taken away (the app is uninstalled, or a repository is no lo
 
 ## Point a service at a repository
 
-Open the service, then **Settings, Source**, and choose **Build from Git**.
+Open the app, then **Settings**. Under **Code & build**, on the **Comes from** line, choose **Change** and pick **Its GitHub repository**.
 
 - **Repository**: one the workspace's GitHub accounts share.
 - **Dockerfile** and **Build folder**: where the Dockerfile is, and what the build sees (`.` is the whole repository).
@@ -84,4 +84,4 @@ The last five images built for each service are kept on its server, whatever the
 
 **Promote** to an environment on another server copies the exact image there through Stackstead's own connections: only the layers the other server lacks travel, compressed, and the receiving server checks the image before using it. No registry is needed.
 
-If you would like every build in a registry too, an owner or admin sets a registry login in **Settings, All connections** to take builds into one repository. Each build is pushed under its own tag, never `latest`, and a pushed tag never changes.
+If you would like every build in a registry too, an owner or admin saves a registry login in **Settings, General**, under **Registry logins**, to take builds into one repository. Each build is pushed under its own tag, never `latest`, and a pushed tag never changes.
