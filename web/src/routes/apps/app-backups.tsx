@@ -57,17 +57,18 @@ export function Moments({
 					{runs.data.map((r) => (
 						<li
 							key={r.id}
-							className="flex min-h-13 flex-wrap items-center justify-between gap-4.5 border-line py-2 not-first:border-t"
+							data-v7="moment"
+							className="flex min-h-13 items-center justify-between gap-4.5 border-line py-2 not-first:border-t max-page:flex-wrap"
 						>
 							<span className="min-w-0 flex-1">
 								<span title={r.finishedAt ?? r.queuedAt}>{ago(r.finishedAt ?? r.queuedAt)}</span>
-								<span className="block text-note leading-snug text-ink-3">
+								<span data-v7="s7-sh" className="block text-note leading-sh text-ink-3">
 									{momentWords(r)}
 									{r.trigger === 'manual' ? ' · by hand' : ''}
 									{r.kept ? ' · kept for good' : ''}
 								</span>
 							</span>
-							<span className="flex items-center justify-end gap-2.5">
+							<span className="flex min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start">
 								<StateWord tone={RUN[r.status][0]}>{RUN[r.status][1]}</StateWord>
 								{dev && restorable(r) && (
 									<Button size="sm" variant="outline" onClick={() => setRestoring(r)}>

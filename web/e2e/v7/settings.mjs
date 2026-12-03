@@ -393,6 +393,23 @@ export const settings7 = {
 				...top('db ', true),
 				...['engine', 'users', 'backups', 'danger'].flatMap((g) => group(g, g, 'db ')),
 				...lines(DB, 'db '),
+				// #1096's moments under the Backups lines: each row in the shape of the drawn line
+				// (Backed up), its words (when, size, storage, state) the seed's own.
+				{
+					name: 'db moment',
+					draw: '#s7-backups #set-backups-bk',
+					live: '#s7-backups [data-v7="moment"]',
+					noOrder: true,
+					data: 'a backup moment #1096 adds; its words are the seed’s backups',
+				},
+				{
+					name: 'db moment-sub',
+					draw: '#s7-backups #set-backups-bk .sh',
+					live: '#s7-backups [data-v7="moment"] [data-v7="s7-sh"]',
+					noOrder: true,
+					optional: 'the seed has no backup yet',
+					data: 'its size and storage are the seed’s',
+				},
 			],
 		},
 		{
