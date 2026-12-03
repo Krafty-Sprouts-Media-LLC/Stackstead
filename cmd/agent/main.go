@@ -115,7 +115,7 @@ func runLoop(args []string, stderr io.Writer) int {
 	defer stop()
 	// The helper's own log is kept on the server too, so the dashboard can
 	// show it on the server's Logs tab (#880).
-	own := logkeep.NewOwn(agent.OwnLogRoot, "helper")
+	own := logkeep.NewOwn(agent.OwnLogDir(*state), logkeep.Helper)
 	go own.Run(ctx)
 	logger := log.New(io.MultiWriter(own, stderr), "", log.LstdFlags) // own first: it never fails
 	o := agent.RunOptions{StateDir: *state, Collector: agent.NewSystemCollector(""), Logf: logger.Printf, OwnLog: own}

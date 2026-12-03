@@ -26,7 +26,7 @@ func ownSearch(t *testing.T, o *Own, text string) []proto.LogLine {
 }
 
 func TestOwnKeepsALoggersLines(t *testing.T) {
-	o := NewOwn(t.TempDir(), "control server")
+	o := NewOwn(t.TempDir(), ControlServer)
 	l := log.New(o, "", log.LstdFlags)
 	l.Printf("Stackstead control server %s starting", "v1.6.1")
 	l.Printf("Could not renew the certificate for %s: timeout\nsecond line", "a.example.com")
@@ -49,7 +49,7 @@ func TestOwnKeepsALoggersLines(t *testing.T) {
 }
 
 func TestOwnJoinsAWriteSplitInTwo(t *testing.T) {
-	o := NewOwn(t.TempDir(), "helper")
+	o := NewOwn(t.TempDir(), Helper)
 	_, _ = o.Write([]byte("half of a "))
 	if got := ownSearch(t, o, ""); len(got) != 0 {
 		t.Fatalf("a line without its end was kept: %+v", got)
@@ -61,7 +61,7 @@ func TestOwnJoinsAWriteSplitInTwo(t *testing.T) {
 }
 
 func TestOwnAroundFindsTheLine(t *testing.T) {
-	o := NewOwn(t.TempDir(), "helper")
+	o := NewOwn(t.TempDir(), Helper)
 	for _, s := range []string{"one\n", "two\n", "three\n"} {
 		_, _ = o.Write([]byte(s))
 	}
@@ -72,5 +72,27 @@ func TestOwnAroundFindsTheLine(t *testing.T) {
 	p, err := o.Around(context.Background(), hit[0].Cursor)
 	if err != nil || len(p.Lines) != 3 {
 		t.Fatalf("around = %+v, %v", p, err)
+	}
+}
+
+// On a control server that also runs apps, the control server and its helper
+// keep their logs on one machine (#1259): even under one folder, each search
+// reads only its own writer's lines, and never the mixed files of 1.6.1's
+// first builds.
+func TestOwnWritersOnOneMachineReadOnlyTheirOwn(t *testing.T) {
+	root := t.TempDir()
+	control, helper := NewOwn(root, ControlServer), NewOwn(root, Helper)
+	_, _ = control.Write([]byte("workspace Okafor Bakeries signed in from 203.0.113.7\n"))
+	_, _ = helper.Write([]byte("Docker is not available\n"))
+	_ = control.Store.Flush()
+	_ = helper.Store.Flush()
+	old := &Store{Root: root, DailyCap: OwnDailyCap}
+	_ = old.Write("own", proto.LogLine{At: time.Now(), Text: "a mixed line from before"})
+	_ = old.Flush()
+	if got := ownSearch(t, helper, ""); len(got) != 1 || got[0].Text != "Docker is not available" {
+		t.Fatalf("the helper's search = %+v, want only its own line", got)
+	}
+	if got := ownSearch(t, control, ""); len(got) != 1 || !strings.HasPrefix(got[0].Text, "workspace Okafor") {
+		t.Fatalf("the control server's search = %+v, want only its own line", got)
 	}
 }

@@ -5,13 +5,17 @@ package agent
 
 import (
 	"context"
+	"path/filepath"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-// OwnLogRoot is where the helper keeps its own log on its server.
-const OwnLogRoot = "/var/lib/stackstead/own-log"
+// OwnLogDir is where the helper keeps its own log: in its own state folder
+// (/var/lib/stackstead-agent), never in the control server's data folder
+// (/var/lib/stackstead), which a control server that also runs apps shares
+// with it (#1259).
+func OwnLogDir(state string) string { return filepath.Join(state, "own-log") }
 
 // OwnLogJob answers a search of the helper's own log (JobOwnLogSearch or
 // JobOwnLogAround) from own.

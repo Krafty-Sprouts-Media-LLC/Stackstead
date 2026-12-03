@@ -3,6 +3,7 @@ package agent
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 )
 
 func TestOwnLogJobSearchesTheHelpersOwnLog(t *testing.T) {
-	own := logkeep.NewOwn(t.TempDir(), "helper")
+	own := logkeep.NewOwn(t.TempDir(), logkeep.Helper)
 	_, _ = own.Write([]byte("Docker is not available (no socket), so this server cannot run apps.\nfine\n"))
 	_ = own.Store.Flush()
 	now := time.Now()
@@ -27,5 +28,18 @@ func TestOwnLogJobSearchesTheHelpersOwnLog(t *testing.T) {
 	}
 	if res := OwnLogJob(context.Background(), nil, proto.Job{ID: "l", Kind: proto.JobOwnLogSearch, Logs: &q}); res.OK {
 		t.Fatal("a helper keeping no log answered")
+	}
+}
+
+// The helper keeps its own log in its own state folder, never under the
+// control server's data folder (/var/lib/stackstead), which a control server
+// that also runs apps shares with it (#1259).
+func TestOwnLogDirIsTheHelpersOwn(t *testing.T) {
+	dir := OwnLogDir(DefaultStateDir)
+	if dir != "/var/lib/stackstead-agent/own-log" || strings.HasPrefix(dir, "/var/lib/stackstead/") {
+		t.Fatalf("own log in %s", dir)
+	}
+	if got := OwnLogDir("/tmp/h"); got != "/tmp/h/own-log" {
+		t.Fatalf("with --state /tmp/h: %s", got)
 	}
 }

@@ -518,7 +518,22 @@ SCREENS.server7 = {
 		['tile', 'main header .hue-tile', '.app-id .mono-tile.lg'],
 		['meta', 'main header h1 + p', '.app-meta', { text: true }],
 		['helper checks', 'main header h1 + p + p', '.sv7-parts', { text: true }],
-		['tabs', 'nav[aria-label="Server sections"]', '.tabs', { text: true }],
+		// Logs is a tab the drawing lacks: the helper's own log (#880), placed by the V7 rules (#1039).
+		[
+			'tabs',
+			'nav[aria-label="Server sections"]',
+			'.tabs',
+			{
+				text: true,
+				same: [
+					{
+						live: 'OverviewLogsTerminalSettings',
+						drawing: 'OverviewTerminalSettings',
+						why: 'Logs added by the V7 rules (#880, #1039)',
+					},
+				],
+			},
+		],
 		['current tab', 'nav[aria-label="Server sections"] a[aria-current="page"]', '.tabs a.on', { text: true }],
 		['chart heading', 'main section[aria-label="How it is doing"] h2', '.v7c-how .h2', { text: true }],
 		['chart card', 'main figure', '.v7c-card'],

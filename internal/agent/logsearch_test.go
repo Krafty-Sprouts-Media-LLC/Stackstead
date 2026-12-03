@@ -31,14 +31,6 @@ func query(text string) proto.LogQuery {
 	return proto.LogQuery{ServiceID: "svc", From: searchDay.Add(-time.Hour), To: searchDay.Add(time.Hour), Text: text}
 }
 
-func texts(p proto.LogPage) []string {
-	var out []string
-	for _, l := range p.Lines {
-		out = append(out, l.Text)
-	}
-	return out
-}
-
 func TestLogSearchJob(t *testing.T) {
 	s := filled(t, "one", "two")
 	r := &Reconciler{Logs: s, Now: time.Now, Logf: func(string, ...any) {}}

@@ -6,10 +6,13 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"unicode/utf8"
 )
 
 // ErrTampered means sealed data could not be opened: it was changed, cut short,
@@ -78,4 +81,16 @@ func (b *Box) Open(sealed []byte, aad string) ([]byte, error) {
 		return nil, ErrTampered
 	}
 	return out, nil
+}
+
+// Forms is how an opened secret may show in a log: itself, and in hex when
+// it is not text (a raw key). Logs mask every form (#1259).
+func Forms(b []byte) []string {
+	if len(b) == 0 {
+		return nil
+	}
+	if utf8.Valid(b) && !slices.ContainsFunc([]rune(string(b)), func(r rune) bool { return r < ' ' && r != '\n' && r != '\t' && r != '\r' }) {
+		return []string{string(b)}
+	}
+	return []string{string(b), hex.EncodeToString(b)}
 }
