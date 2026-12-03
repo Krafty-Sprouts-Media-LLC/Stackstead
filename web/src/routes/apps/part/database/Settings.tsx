@@ -36,6 +36,7 @@ import {
 } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { when } from '@/lib/format'
 import { type DatabaseCtx, databaseOf, useDatabase } from '@/routes/apps/part/database/Connect'
 import { Choices } from '@/routes/apps/part/database/NewDatabaseDialog'
 import {
@@ -206,14 +207,6 @@ export type UpgradeRun = {
 	wentBackAt: string | null
 	canGoBack: boolean
 }
-
-const when = (iso: string) =>
-	new Date(iso).toLocaleString(undefined, {
-		day: 'numeric',
-		month: 'long',
-		hour: '2-digit',
-		minute: '2-digit',
-	})
 
 /** How long a move took, in words. */
 export function tookWords(ms: number): string {

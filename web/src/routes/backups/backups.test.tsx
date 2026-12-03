@@ -843,7 +843,7 @@ describe('Deleted apps on Backups (#1031)', () => {
 		const list = await screen.findByRole('region', { name: 'Deleted apps' })
 		expect(within(list).getByText('Booking')).toBeInTheDocument()
 		expect(within(list).getByText(/web, db: 9 restore points, 2 GB/)).toBeInTheDocument()
-		expect(within(list).getByText(/Kept until .*2026/)).toBeInTheDocument()
+		expect(within(list).getByText(/Kept until [A-Z][a-z]{2} \d{1,2}/)).toBeInTheDocument()
 		expect(within(list).getByRole('button', { name: 'Restore into a new app' })).toBeInTheDocument()
 	})
 

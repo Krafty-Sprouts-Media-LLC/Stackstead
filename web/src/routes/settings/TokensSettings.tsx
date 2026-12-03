@@ -33,7 +33,7 @@ import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { ago, when } from '@/lib/format'
+import { ago, when, whenExact } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { type ApiToken, type NewToken, tokensQuery } from '@/routes/settings/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -180,17 +180,29 @@ export function TokensSettings() {
 		{
 			id: 'created',
 			h: 'Created',
-			cell: (t) => <span className="whitespace-nowrap">{when(t.createdAt)}</span>,
+			cell: (t) => (
+				<span className="whitespace-nowrap" title={whenExact(t.createdAt)}>
+					{when(t.createdAt)}
+				</span>
+			),
 		},
 		{
 			id: 'used',
 			h: 'Last used',
-			cell: (t) => <span className="whitespace-nowrap">{t.lastUsedAt ? ago(t.lastUsedAt) : 'Never'}</span>,
+			cell: (t) => (
+				<span className="whitespace-nowrap" title={t.lastUsedAt ? whenExact(t.lastUsedAt) : undefined}>
+					{t.lastUsedAt ? ago(t.lastUsedAt) : 'Never'}
+				</span>
+			),
 		},
 		{
 			id: 'expires',
 			h: 'Expires',
-			cell: (t) => <span className="whitespace-nowrap">{t.expiresAt ? when(t.expiresAt) : 'Never'}</span>,
+			cell: (t) => (
+				<span className="whitespace-nowrap" title={t.expiresAt ? whenExact(t.expiresAt) : undefined}>
+					{t.expiresAt ? when(t.expiresAt) : 'Never'}
+				</span>
+			),
 		},
 		{
 			id: 'actions',

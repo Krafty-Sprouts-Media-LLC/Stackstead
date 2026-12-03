@@ -35,7 +35,7 @@ import { ProblemStrip } from '@/components/problem-strip'
 import { MORE, Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { buttonVariants } from '@/components/ui/button'
-import { clock } from '@/lib/format'
+import { clock, day } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
 import { AlertFix, fixOf } from '@/routes/alerts/alert-fix'
@@ -642,7 +642,7 @@ export function HomePage() {
 								up == null
 									? 'No address is checked yet'
 									: worst
-										? `${worst.c.address}, ${new Date(worst.d.day).toLocaleDateString([], { day: 'numeric', month: 'short' })}`
+										? `${worst.c.address}, ${day(new Date(worst.d.day).toISOString())}`
 										: 'Not once down',
 						}}
 						chart={

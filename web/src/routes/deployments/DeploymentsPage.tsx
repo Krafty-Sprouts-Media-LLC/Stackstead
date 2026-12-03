@@ -13,7 +13,7 @@ import { Go } from '@/components/link'
 import { ListHead } from '@/components/list-head'
 import { PageSum } from '@/components/page-sum'
 import { Button } from '@/components/ui/button'
-import { agoShort, zoneName } from '@/lib/format'
+import { agoShort, whenExact, zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
 import { AppTile } from '@/routes/apps/app-header'
@@ -210,7 +210,11 @@ export function DeploymentsPage() {
 								id: 'when',
 								h: 'When',
 								w: '110px',
-								cell: (d) => <time dateTime={d.createdAt}>{agoShort(d.createdAt, now)}</time>,
+								cell: (d) => (
+									<time dateTime={d.createdAt} title={whenExact(d.createdAt)}>
+										{agoShort(d.createdAt, now)}
+									</time>
+								),
 							},
 						]}
 					/>

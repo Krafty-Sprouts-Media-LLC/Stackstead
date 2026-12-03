@@ -14,6 +14,7 @@ import { RANGES } from '@/components/ranges'
 import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { Button } from '@/components/ui/button'
+import { when, whenExact } from '@/lib/format'
 import { type LimitDraft, LimitSheet } from '@/routes/apps/part/settings/LimitForm'
 import { findSpike, type LimitMeasure } from '@/routes/apps/part/spike'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -319,7 +320,9 @@ export function MetricsTab({ s, p }: { s: Service; p: Project }) {
 									.reverse()
 									.map((d) => (
 										<li key={d.at} className="py-2 text-ui">
-											<b className="font-medium">{new Date(d.at).toLocaleString()}</b>
+											<b className="font-medium" title={whenExact(d.at)}>
+												{when(d.at)}
+											</b>
 											<span className="text-ink-2">
 												{d.exitCode === null ? ', restarted by Docker' : `, exit code ${d.exitCode}`}
 											</span>
