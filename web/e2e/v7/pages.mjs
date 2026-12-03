@@ -11,6 +11,7 @@ import { logs } from './logs.mjs'
 import { metrics7 } from './metrics.mjs'
 import { overview } from './overview.mjs'
 import { settings7 } from './settings.mjs'
+import { appsFind7, controlSettings7, serverSettings7, wsSettings7 } from './settings-shared.mjs'
 import { terminal7 } from './terminal.mjs'
 import { variables7 } from './variables.mjs'
 
@@ -26,4 +27,8 @@ export const PAGES = [
 	variables7,
 	addresses7,
 	settings7,
+	wsSettings7,
+	serverSettings7,
+	controlSettings7,
+	appsFind7,
 ]

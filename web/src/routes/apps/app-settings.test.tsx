@@ -184,7 +184,7 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 			await within(bk).findByText(/Nightly: Every day at 03:00 UTC, keeps 7 daily, 4 weekly/),
 		).toBeInTheDocument()
 		expect(within(bk).getByText('PostgreSQL')).toBeInTheDocument()
-		expect(within(bk).getByRole('button', { name: 'Change on Backups: Follows' })).toBeInTheDocument()
+		expect(within(bk).getByRole('button', { name: 'Change on Backups' })).toBeInTheDocument()
 	})
 
 	it('Its parts lists each part, code first, each a link to its own settings', async () => {
@@ -276,13 +276,13 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 		renderAt('/w1/apps/telema/settings?sec=danger')
 		const danger = await screen.findByRole('region', { name: 'Danger zone' })
 		expect(within(danger).getAllByRole('button', { name: 'Delete' })).toHaveLength(1)
-		expect(danger.textContent).toContain('Delete Telema')
+		expect(danger.textContent).toContain('Delete the app and its parts')
 		cleanup()
 		renderAt('/w1/apps/telema/settings?part=Web&sec=danger')
 		const own = await screen.findByRole('region', { name: 'Danger zone' })
 		expect(own.textContent).toContain('Delete Web')
 		expect(within(own).getAllByRole('button', { name: 'Delete' })).toHaveLength(1)
-		expect(own.textContent).not.toContain('Delete Telema')
+		expect(own.textContent).not.toContain('Delete the app and its parts')
 	})
 
 	// #1028 review: deleting a database alone would delete its backup records and

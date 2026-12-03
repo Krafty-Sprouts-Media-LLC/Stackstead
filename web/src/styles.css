@@ -587,6 +587,15 @@
 	transition-property: background;
 	transition-duration: 0.14s;
 }
+/* V7's find box (redesign/v7 .searchbox, width:min(280px,100%)). */
+@utility w-find {
+	width: min(280px, 100%);
+}
+/* V7's switch (redesign/v7 .sw): its background moves in .18s. */
+@utility transition-sw {
+	transition-property: background;
+	transition-duration: 0.18s;
+}
 
 /* V7's buttons (redesign/v7 .btn): background and outline .14s, the press .12s on V7's ease, colour .14s. */
 @utility transition-btn {

@@ -107,7 +107,7 @@ const HEALTH: [HealthKind, string][] = [
 	['http', 'A path answers (http)'],
 	['tcp', 'The port takes connections'],
 	['exec', 'A command exits with 0'],
-	['image', "The image's own check"],
+	['image', 'The image’s own check'],
 	['stays-up', 'Stays up 10 seconds (weak)'],
 ]
 
@@ -347,28 +347,53 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 	// are the build part's (parts built from one image deploy together).
 	const deploys: Line[] = owns
 		? [
-				...(!image
-					? [
-							{
-								k: 'release',
-								label: 'Release command',
-								type: 'custom',
-								tip: 'Runs once per deploy, before visitors move over. The place for database changes (migrations). It belongs to the deploy group, so parts built from one image run it once.',
-								render: () => (
-									<ValueChange
-										mono
-										text={(s.group?.releaseCommand ?? []).join(' ')}
-										empty="None"
-										label="Release command"
-										onChange={dev ? () => setSheet('group') : undefined}
-									/>
-								),
-							} satisfies Line,
-						]
-					: []),
+				s.groupId
+					? ({
+							k: 'release',
+							label: 'Release command',
+							type: 'text',
+							mono: true,
+							value: (s.group?.releaseCommand ?? []).join(' '),
+							empty: 'None',
+							readonly: notDev,
+							apply: 'deploy',
+							tip: 'Runs once per deploy, before visitors move over. The place for database changes (migrations).',
+							save: async (x) => {
+								await api(`${wsPath(w.id)}/groups/${s.groupId}/release`, {
+									method: 'PUT',
+									body: { command: splitCommand(String(x)) },
+								})
+								await refresh(w.id, s.id, s.environmentId)
+							},
+						} satisfies Line)
+					: ({
+							// A release command belongs to a deploy group: Change makes one first.
+							k: 'release',
+							label: 'Release command',
+							type: 'custom',
+							tip: 'Runs once per deploy, before visitors move over. The place for database changes (migrations). It belongs to the deploy group, so Change puts this part in one first.',
+							render: () => (
+								<ValueChange
+									mono
+									text=""
+									empty="None"
+									label="Release command"
+									onChange={dev ? () => setSheet('group') : undefined}
+								/>
+							),
+						} satisfies Line),
+				staged({
+					k: 'zero',
+					label: 'No downtime',
+					type: 'switch',
+					value: !v.oneCopyAtATime,
+					def: live ? !live.oneCopyAtATime : undefined,
+					tip: 'The new version starts beside the old one; visitors move once it is healthy. Turn off for an app that must never run twice, such as one using a SQLite file.',
+					save: (x) => stage({ settings: { oneCopyAtATime: !x } }),
+				}),
 				{
 					k: 'group',
-					label: 'Deploy group, release step, registry watching',
+					label: 'Deploy group',
 					type: 'action',
 					cta: s.group ? `In ${s.group.name}` : 'Not in a group',
 					readonly: notDev,
@@ -401,7 +426,7 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 			type: 'text',
 			mono: true,
 			value: (v.command ?? []).join(' '),
-			empty: "The image's own",
+			empty: 'The image’s own',
 			tip: "Leave empty to run the image's own command. Parts built from the same code differ here.",
 			save: (x) => stage({ settings: { command: splitCommand(String(x)) } }),
 		}),
@@ -409,6 +434,7 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 			k: 'port',
 			label: 'Listens on',
 			type: 'text',
+			mono: true,
 			value: v.port ? String(v.port) : '',
 			empty: 'No port: not reached from the web',
 			def: live?.port ? String(live.port) : undefined,
@@ -425,7 +451,7 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 			type: 'text',
 			mono: true,
 			value: v.user ?? '',
-			empty: "The image's own",
+			empty: 'The image’s own',
 			tip: 'A user name or number, with an optional :group, for example 9990 or app:app. Leave empty for the image’s USER.',
 			save: (x) => stage({ settings: { user: String(x).trim() } }),
 		}),
@@ -488,19 +514,23 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 			type: 'pick',
 			value: timeout,
 			def: live ? secondsOf(live.health.timeout) : undefined,
-			opts: secs(timeout, 60, 300, 900, 1800),
-			tip: 'If the new version is not healthy by then, the deploy stops and the version before stays.',
+			opts: secs(timeout, 60, 300, 900),
 			save: (x) => stage({ settings: { health: { ...v.health, timeout: `${x}s` } } }),
 		}),
-		staged({
-			k: 'zero',
-			label: 'No downtime',
-			type: 'switch',
-			value: !v.oneCopyAtATime,
-			def: live ? !live.oneCopyAtATime : undefined,
-			tip: 'The new version starts beside the old one, and visitors move only once it is healthy. Turn off for an app that must never run twice, such as one using a SQLite file.',
-			save: (x) => stage({ settings: { oneCopyAtATime: !x } }),
-		}),
+		// The build part says it under Deploy behaviour, as drawn.
+		...(owns
+			? []
+			: [
+					staged({
+						k: 'zero',
+						label: 'No downtime',
+						type: 'switch',
+						value: !v.oneCopyAtATime,
+						def: live ? !live.oneCopyAtATime : undefined,
+						tip: 'The new version starts beside the old one, and visitors move only once it is healthy. Turn off for an app that must never run twice, such as one using a SQLite file.',
+						save: (x) => stage({ settings: { oneCopyAtATime: !x } }),
+					}),
+				]),
 	]
 
 	const size: Line[] = [
@@ -513,6 +543,29 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 			opts: [...new Set([...SIZES, mem])].sort((a, b) => a - b).map((m) => [m, m ? fmtMb(m) : 'No limit']),
 			tip: `The most memory ${s.name} may use; above it, it is restarted.`,
 			save: (x) => stage({ settings: { memoryBytes: Number(x) * MB } }),
+		}),
+		staged({
+			k: 'cpu',
+			label: 'CPU limit',
+			type: 'pick',
+			value: v.cpu ?? 0,
+			def: live ? (live.cpu ?? 0) : undefined,
+			opts: [...new Set([0, 0.5, 1, 2, 4, v.cpu ?? 0])]
+				.sort((a, b) => a - b)
+				.map((c) => [c, c === 0 ? 'No limit' : c === 0.5 ? 'Half a CPU' : c === 1 ? '1 CPU' : `${c} CPUs`]),
+			tip: 'The most CPU it may use, so one busy part cannot slow its neighbours.',
+			save: (x) => stage({ settings: { cpu: Number(x) } }),
+		}),
+		staged({
+			k: 'copies',
+			label: 'Copies',
+			type: 'number',
+			value: v.replicas,
+			def: live?.replicas,
+			min: 0,
+			max: 20,
+			tip: 'More copies share the visitors and keep it up if one stops. Each copy uses its memory limit. Up to 20.',
+			save: (x) => stage({ settings: { replicas: Number(x) } }),
 		}),
 		staged({
 			k: 'shm',
@@ -539,29 +592,6 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 					},
 				]
 			: []),
-		staged({
-			k: 'copies',
-			label: 'Copies',
-			type: 'number',
-			value: v.replicas,
-			def: live?.replicas,
-			min: 0,
-			max: 20,
-			tip: 'More copies share the visitors and keep it up if one stops. Each copy uses its memory limit. Up to 20.',
-			save: (x) => stage({ settings: { replicas: Number(x) } }),
-		}),
-		staged({
-			k: 'cpu',
-			label: 'CPU limit',
-			type: 'pick',
-			value: v.cpu ?? 0,
-			def: live ? (live.cpu ?? 0) : undefined,
-			opts: [...new Set([0, 0.5, 1, 2, 4, v.cpu ?? 0])]
-				.sort((a, b) => a - b)
-				.map((c) => [c, c === 0 ? 'No limit' : c === 0.5 ? 'Half a CPU' : c === 1 ? '1 CPU' : `${c} CPUs`]),
-			tip: 'The most CPU it may use, so one busy part cannot slow its neighbours.',
-			save: (x) => stage({ settings: { cpu: Number(x) } }),
-		}),
 	]
 
 	// Only the part that listens has visitors; addresses are added and checked on Addresses.
@@ -799,7 +829,7 @@ export function AppSettingsPane({
 	]
 	const deleteLine: Line = {
 		k: 'deleteApp',
-		label: `Delete ${p.name}`,
+		label: 'Delete the app and its parts',
 		type: 'action',
 		cta: 'Delete',
 		danger: true,
@@ -892,26 +922,19 @@ export function AppSettingsPane({
 		{
 			k: 'plan',
 			label: 'Follows',
-			type: 'custom',
+			type: 'action',
+			cta: 'Change on Backups',
+			hint: backups.loading
+				? 'Reading its plan…'
+				: backups.failed
+					? 'Could not read its plan'
+					: plans.length === 0
+						? 'No plan yet'
+						: plans.length === 1
+							? plans[0]
+							: `${plans.length} plans, one per part`,
 			tip: 'Plans are made once for the workspace, on Backups. Each app follows one.',
-			render: () => (
-				<ValueChange
-					text={
-						backups.loading
-							? 'Reading its plan…'
-							: backups.failed
-								? 'Could not read its plan'
-								: plans.length === 0
-									? 'No plan yet'
-									: plans.length === 1
-										? plans[0]
-										: `${plans.length} plans, one per part`
-					}
-					label="Follows"
-					cta="Change on Backups"
-					onChange={() => navigate({ href: backupsHref() })}
-				/>
-			),
+			run: () => navigate({ href: backupsHref() }),
 		},
 		{
 			k: 'incl',
@@ -957,7 +980,7 @@ export function AppSettingsPane({
 							</span>
 							<span className="block text-note leading-sh text-ink-3">{PART_WHAT[k]}</span>
 						</span>
-						<span className="flex items-center justify-end gap-2.5">
+						<span className="flex min-w-0 flex-wrap items-center justify-end gap-2.5">
 							{mem > 0 && <span className="text-more text-ink-3 tabular-nums">{fmtMb(mem)}</span>}
 							<StateWord tone={st.tone}>{st.word}</StateWord>
 							<Glyph name="right" size="sm" className="text-ink-3" />
@@ -980,16 +1003,12 @@ export function AppSettingsPane({
 	const copiesLine: Line = {
 		k: 'copies',
 		label: 'Copies',
-		type: 'custom',
+		type: 'action',
+		cta: 'Add a copy',
+		hint: `${p.environments.length} ${p.environments.length === 1 ? 'copy' : 'copies'}: ${p.environments.map((e) => e.name).join(', ')}`,
 		tip: 'A copy, like staging, follows its own branch with its own parts, data and address. Switch between them beside the app’s name.',
-		render: () => (
-			<ValueChange
-				text={`${p.environments.length} ${p.environments.length === 1 ? 'copy' : 'copies'}: ${p.environments.map((e) => e.name).join(', ')}`}
-				label="Copies"
-				cta="Add a copy"
-				onChange={admin ? () => setAddingCopy(true) : undefined}
-			/>
-		),
+		readonly: admin ? undefined : 'Only an owner or admin adds a copy.',
+		run: admin ? () => setAddingCopy(true) : undefined,
 	}
 	const appSections: SettingsSection[] = [
 		...group('general', 'General', SettingsIcon, generalLines),
@@ -1011,7 +1030,6 @@ export function AppSettingsPane({
 		danger: true,
 		readonly: notAdmin,
 		run: admin ? () => setDeletingPart(s) : undefined,
-		tip: 'Only this part goes: its copies stop on the server and its addresses stop answering. Its volumes are kept. The rest of the app keeps running.',
 	})
 	const partSections = (s: Service): SettingsSection[] => {
 		const kind = partKindOf(s)
@@ -1147,7 +1165,7 @@ export function AppSettingsPane({
 		secs.map((x) => ({
 			...x,
 			id: `${id}:${x.id}`,
-			name: owner ? `${owner} · ${x.name}` : x.name,
+			whose: owner || p.name,
 			lines: (x.lines ?? []).map((l) => (owner ? { ...l, scope: owner } : l)),
 		}))
 	const partSecs = all.map((s) => ({ s, secs: partSections(s) }))
@@ -1193,12 +1211,16 @@ export function AppSettingsPane({
 	const st = sel ? partState({ status: sel.status } as MapPart) : undefined
 	const top = (
 		<header data-v7="s7-top" className="mb-2 border-b border-line pb-5.5">
-			<h2 className="flex items-center gap-2.5 text-s7 font-semibold tracking-lead">
+			<h2 data-v7="s7-title" className="flex items-center gap-2.5 text-s7 font-semibold tracking-lead">
 				{sel && <Glyph name={partGlyph(sel)} size="lg" className="text-ink-3" />}
 				{sel ? sel.name : 'The app'}
-				{st && <StateWord tone={st.tone}>{st.word}</StateWord>}
+				{st && (
+					<StateWord tone={st.tone} className="tracking-normal">
+						{st.word}
+					</StateWord>
+				)}
 			</h2>
-			<p className="mt-1.25 max-w-180 text-ink-2">
+			<p data-v7="s7-sub" className="mt-1.25 max-w-180 text-ink-2">
 				{sel ? (
 					<>
 						{partWords(sel)}. Only its own settings; what the whole app shares is under{' '}
@@ -1434,7 +1456,7 @@ function ValueChange({
 			<span
 				className={cn(
 					'min-w-0 max-w-85 truncate font-medium',
-					mono && text && 'font-mono text-more',
+					mono && 'font-mono text-more',
 					!text && 'text-ink-3',
 				)}
 			>

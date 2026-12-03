@@ -445,7 +445,10 @@ describe('service page', () => {
 		api('owner')
 		renderAt('/w1/apps/p1/settings?sec=deploys')
 		const deploys = await screen.findByRole('region', { name: 'Deploy behaviour' })
-		expect(within(deploys).getByText('Deploy group, release step, registry watching')).toBeInTheDocument()
+		expect(within(deploys).getByText('Deploy group')).toBeInTheDocument()
+		// Its lines are on the page, as drawn: the release command and No downtime.
+		expect(within(deploys).getByText('Release command')).toBeInTheDocument()
+		expect(within(deploys).getByRole('switch', { name: 'No downtime' })).toBeInTheDocument()
 		expect(screen.queryByText('A newer push replaces an older one')).not.toBeInTheDocument()
 		expect(document.body.textContent).not.toContain('Coming soon')
 		cleanup()

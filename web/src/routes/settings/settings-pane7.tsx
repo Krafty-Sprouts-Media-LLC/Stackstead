@@ -3,13 +3,12 @@
 // a card on the right, so a wide screen is used. The rail finds a setting, shows only
 // what was changed, and follows the scroll. A line the server cannot do yet is not
 // drawn (no "Coming soon"). Built on the same lines as the settings engine.
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { FindBox } from '@/components/find-box'
 import { Go } from '@/components/link'
 import { GroupNames } from '@/components/section'
 import { Tag } from '@/components/tag'
-import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { changed, SettingLine, type SettingsSection } from '@/routes/settings/engine'
 
@@ -56,7 +55,6 @@ export function SettingsPane7({
 	const [q, setQ] = useState('')
 	const [only, setOnly] = useState(false)
 	const [on, setOn] = useState<string | undefined>(current ?? sections[0]?.id)
-	const onlyId = useId()
 	const assistant = useOptionalAssistant()
 	const find = q.trim().toLowerCase()
 	const wide = !!find || only
@@ -94,7 +92,10 @@ export function SettingsPane7({
 		.map((sec) => {
 			if (sec.custom) return wide ? null : { sec, lines: null }
 			let ls = built(sec)
-			if (find) ls = ls.filter((l) => `${l.label} ${l.tip ?? ''} ${sec.name}`.toLowerCase().includes(find))
+			if (find)
+				ls = ls.filter((l) =>
+					`${l.label} ${l.tip ?? ''} ${sec.name} ${sec.whose ?? ''}`.toLowerCase().includes(find),
+				)
 			if (only) ls = ls.filter(changed)
 			return ls.length ? { sec, lines: ls } : null
 		})
@@ -107,12 +108,24 @@ export function SettingsPane7({
 				data-v7="s7-rail"
 				className="sticky top-5 grid max-h-rail gap-2.5 self-start overflow-y-auto p-0.5 max-lg:static max-lg:max-h-none max-lg:grid-cols-fold max-lg:items-center"
 			>
-				<FindBox label="Find a setting" value={q} onChange={setQ} />
-				<div className="flex h-7.5 items-center gap-2.25 text-more text-ink-2">
-					<Switch id={onlyId} checked={only} onCheckedChange={(v: boolean) => setOnly(v)} />
-					<label htmlFor={onlyId}>Only what I changed</label>
+				<FindBox label="Find a setting" value={q} onChange={setQ} className="w-full" />
+				<button
+					type="button"
+					data-v7="s7-only"
+					aria-pressed={only}
+					onClick={() => setOnly(!only)}
+					className="group/only flex h-7.5 items-center gap-2.25 text-more text-ink-2"
+				>
+					<span
+						aria-hidden="true"
+						data-v7="s7-sw"
+						className="relative h-5.25 w-9 flex-none rounded-pill bg-line-strong transition-sw group-aria-pressed/only:bg-ok"
+					>
+						<span className="absolute top-0.625 left-0.625 size-4 rounded-pill bg-knob shadow-xs transition-transform group-aria-pressed/only:translate-x-3.75" />
+					</span>
+					Only what I changed
 					{total > 0 && <Tag className="ml-auto bg-brand-soft text-brand tabular-nums">{total}</Tag>}
-				</div>
+				</button>
 				{things ? (
 					<nav
 						aria-label="The app and its parts"
@@ -245,9 +258,20 @@ export function SettingsPane7({
 				)}
 			</aside>
 			<div data-v7="s7-main" className="@container min-w-0 pb-tail">
-				{intro}
+				{wide && everywhere && thing ? (
+					<header data-v7="s7-top" className="mb-2 border-b border-line pb-5.5">
+						<h2 data-v7="s7-title" className="flex items-center gap-2.5 text-s7 font-semibold tracking-lead">
+							{find ? `Settings matching “${q.trim()}”` : 'What you changed'}
+						</h2>
+						<p data-v7="s7-sub" className="mt-1.25 max-w-180 text-ink-2">
+							In {thing} and all its parts.
+						</p>
+					</header>
+				) : (
+					intro
+				)}
 				{groups.length === 0 ? (
-					<p className="py-9 text-center text-ink-3">
+					<p data-v7="s7-empty" className="py-9 text-center text-ink-3">
 						{only && !find
 							? `Everything ${thing ? `in ${thing}` : 'here'} is still on its default.`
 							: 'No setting called that.'}
@@ -276,7 +300,7 @@ export function SettingsPane7({
 							id={`s7-${sec.id}`}
 							data-sec={sec.id}
 							data-v7="s7-sec"
-							aria-label={sec.name}
+							aria-label={wide && sec.whose ? `${sec.whose} · ${sec.name}` : sec.name}
 							className="s7-sec grid scroll-mt-4 grid-cols-1 gap-3 border-b border-line py-7.5 last:border-b-0 @sec:grid-cols-sec @sec:gap-12"
 						>
 							<div data-v7="s7-head">
@@ -286,9 +310,14 @@ export function SettingsPane7({
 										sec.id === 'danger' && 'text-err-ink',
 									)}
 								>
-									{sec.name}
+									<span>
+										{wide && sec.whose && <span className="text-ink-3">{sec.whose} · </span>}
+										{sec.name}
+									</span>
 								</h2>
-								{sec.tip && <p className="mt-1.25 max-w-75 text-more text-ink-3">{sec.tip}</p>}
+								{sec.tip && !(wide && sec.whose) && (
+									<p className="mt-1.25 max-w-75 text-more text-ink-3">{sec.tip}</p>
+								)}
 							</div>
 							<div
 								data-v7="s7-card"

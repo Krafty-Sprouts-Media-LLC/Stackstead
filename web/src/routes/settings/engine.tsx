@@ -5,9 +5,10 @@
 // differs from its default, and its control. Above the sections: Find a
 // setting and Only what I changed. A line the server cannot do yet is shown
 // greyed and marked Coming soon (the owner's ruling, 2026-11-23).
-import { MinusIcon, PlusIcon, SearchIcon } from 'lucide-react'
+import { SearchIcon } from 'lucide-react'
 import { type ComponentType, type ReactNode, useId, useState } from 'react'
 import { toast } from 'sonner'
+import { Glyph } from '@/components/glyph'
 import { InfoHint } from '@/components/hint'
 import { Go } from '@/components/link'
 import { Seg } from '@/components/seg'
@@ -47,6 +48,8 @@ export interface Line {
 	danger?: boolean
 	/** For info: what it says. */
 	text?: ReactNode
+	/** A second line under its name (V7 .sline .sh), such as where a value comes from. */
+	hint?: ReactNode
 	/** For custom: the right-hand side. */
 	render?: () => ReactNode
 	/** Drawn after the control, such as a button that opens a side panel. */
@@ -72,6 +75,8 @@ export interface SettingsSection {
 	lines?: Line[]
 	/** The one line under its heading (V7's Settings). */
 	tip?: string
+	/** Whose group it is, said muted before its name when every thing's groups show at once (V7's Settings). */
+	whose?: string
 	/** A section that is not lines (People): shown when it is the section open, never in a search. */
 	custom?: ReactNode
 	/** A custom section that draws its own heading. */
@@ -99,6 +104,9 @@ const APPLY: Record<Apply, string> = {
 }
 
 function tipOf(l: Line): string | undefined {
+	// As drawn (redesign/v7 settings.js sLine): a line without words of its own has no ⓘ,
+	// unless it says why it cannot be changed or is coming.
+	if (!l.tip && !l.readonly && !l.soon) return undefined
 	const parts = [l.tip]
 	if (l.def !== undefined && l.type !== 'action' && l.type !== 'info')
 		parts.push(`Default: ${labelOf(l, l.def)}.`)
@@ -161,7 +169,7 @@ function TextControl({ l }: { l: Line }) {
 			<span
 				className={cn(
 					'min-w-0 max-w-85 truncate font-medium',
-					l.mono && v && 'font-mono text-more',
+					l.mono && 'font-mono text-more',
 					!v && 'text-ink-3',
 				)}
 			>
@@ -245,7 +253,7 @@ function Control({ l }: { l: Line }) {
 			const max = l.max ?? 99
 			if (off) return <span className="tabular-nums">{n}</span>
 			return (
-				<span className="inline-flex items-center gap-1">
+				<span data-v7="s7-stepper" className="inline-flex items-center gap-0.5">
 					<Button
 						size="icon-sm"
 						variant="ghost"
@@ -253,9 +261,9 @@ function Control({ l }: { l: Line }) {
 						disabled={n <= min}
 						onClick={() => void put(l, n - 1)}
 					>
-						<MinusIcon />
+						<Glyph name="minus" />
 					</Button>
-					<b className="w-6 text-center font-semibold tabular-nums">{n}</b>
+					<b className="min-w-8.5 text-center font-semibold tabular-nums">{n}</b>
 					<Button
 						size="icon-sm"
 						variant="ghost"
@@ -263,7 +271,7 @@ function Control({ l }: { l: Line }) {
 						disabled={n >= max}
 						onClick={() => void put(l, n + 1)}
 					>
-						<PlusIcon />
+						<Glyph name="plus" />
 					</Button>
 				</span>
 			)
@@ -307,7 +315,7 @@ export function LineRow({
 		<div
 			data-line=""
 			className={cn(
-				'flex min-h-13 flex-wrap items-center justify-between gap-4.5 border-line py-2 not-first:border-t',
+				'flex min-h-13 items-center justify-between gap-4.5 border-line py-2 not-first:border-t max-page:flex-wrap',
 				className,
 			)}
 		>
@@ -316,9 +324,17 @@ export function LineRow({
 					<span className="min-w-0 break-words">{label}</span>
 					{tip && <InfoHint text={tip} />}
 				</span>
-				{sub && <span className="block text-note text-ink-3">{sub}</span>}
+				{sub && (
+					<span data-v7="s7-sh" className="block text-note leading-sh text-ink-3">
+						{sub}
+					</span>
+				)}
 			</span>
-			{children && <span className="flex min-w-0 max-w-full items-center justify-end gap-3">{children}</span>}
+			{children && (
+				<span className="flex min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start">
+					{children}
+				</span>
+			)}
 		</div>
 	)
 }
@@ -330,8 +346,9 @@ export function SettingLine({ l }: { l: Line }) {
 	return (
 		<div
 			id={`set-${l.k}`}
+			data-line=""
 			className={cn(
-				'flex min-h-13 flex-wrap items-center justify-between gap-4.5 border-line py-2 not-first:border-t',
+				'flex min-h-13 items-center justify-between gap-4.5 border-line py-2 not-first:border-t max-page:flex-wrap',
 				l.soon && 'opacity-60',
 			)}
 		>
@@ -348,8 +365,13 @@ export function SettingLine({ l }: { l: Line }) {
 						/>
 					)}
 				</span>
+				{l.hint && (
+					<span data-v7="s7-sh" className="block text-note leading-sh text-ink-3">
+						{l.hint}
+					</span>
+				)}
 			</span>
-			<span className="flex min-w-0 max-w-full items-center justify-end gap-3">
+			<span className="flex min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start">
 				{dirty && l.save && !l.readonly && l.def !== undefined && (
 					<button
 						type="button"
