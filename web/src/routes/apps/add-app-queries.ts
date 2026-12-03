@@ -11,6 +11,8 @@ export type Part = {
 	builder?: string
 	dockerfile?: string
 	context?: string
+	/** The Dockerfile stage it builds (Compose build target); none builds the last (#1296). */
+	target?: string
 	image?: string
 	tag?: string
 	engine?: string

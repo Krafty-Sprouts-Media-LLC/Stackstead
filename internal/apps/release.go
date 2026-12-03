@@ -170,12 +170,21 @@ func firstBuilt(parts []Part) string {
 	return ""
 }
 
-// builtFrom is the Dockerfile and folder a part is built from.
-func builtFrom(x Part) [2]string {
+// builtFrom is the Dockerfile, folder and stage a part is built from.
+func builtFrom(x Part) [3]string {
 	if x.Planned != nil && x.Planned.Build != nil {
-		return [2]string{x.Planned.Build.Dockerfile, x.Planned.Build.Context}
+		return [3]string{x.Planned.Build.Dockerfile, x.Planned.Build.Context, x.Planned.Build.Target}
 	}
-	return [2]string{x.Dockerfile, x.Context}
+	return [3]string{x.Dockerfile, x.Context, x.Target}
+}
+
+// builtWhat says what a part is built from: "`Dockerfile`", or "the
+// `worker` stage of `Dockerfile`" when it builds a stage (#1296).
+func builtWhat(x Part) string {
+	if x.Target != "" {
+		return "the `" + x.Target + "` stage of `" + x.Dockerfile + "`"
+	}
+	return "`" + x.Dockerfile + "`"
 }
 
 // fromGroups takes the release step the Compose file declares. Add an app
@@ -495,8 +504,8 @@ func keepReleasePart(p *Proposal, saved []string) bool {
 	for i := range p.Parts {
 		x := &p.Parts[i]
 		if x.Name == p.releasePart && x.Kind == KindLeftOut && x.Planned != nil && x.Planned.Build != nil {
-			x.Kind, x.Dockerfile, x.Context = KindBuild, x.Planned.Build.Dockerfile, x.Planned.Build.Context
-			x.What = "Built from `" + x.Dockerfile + "`, started as `" + strings.Join(x.Command, " ") + "`, with no address"
+			x.Kind, x.Dockerfile, x.Context, x.Target = KindBuild, x.Planned.Build.Dockerfile, x.Planned.Build.Context, x.Planned.Build.Target
+			x.What = "Built from " + builtWhat(*x) + ", started as `" + strings.Join(x.Command, " ") + "`, with no address"
 			return true
 		}
 	}

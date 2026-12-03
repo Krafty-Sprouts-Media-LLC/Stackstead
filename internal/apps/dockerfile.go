@@ -20,6 +20,15 @@ var (
 // its final stage exposes (the first, when several), its health check, and
 // its final base image. Line continuations are joined; nothing is run.
 func parseDockerfile(b []byte) (port int, health *services.Health, base string) {
+	port, health, base, _ = parseStage(b, "")
+	return port, health, base
+}
+
+// parseStage is parseDockerfile for the stage named target (FROM x AS
+// target, compared as BuildKit does, ignoring case), or the last stage when
+// target is "". ok is false when the Dockerfile has no such stage; what the
+// last stage says is given then (#1296).
+func parseStage(b []byte, target string) (port int, health *services.Health, base string, ok bool) {
 	var lines []string
 	var cur strings.Builder
 	sc := bufio.NewScanner(bytes.NewReader(b))
@@ -36,6 +45,7 @@ func parseDockerfile(b []byte) (port int, health *services.Health, base string) 
 		lines = append(lines, cur.String())
 		cur.Reset()
 	}
+	inTarget := false
 	for _, l := range lines {
 		f := strings.Fields(l)
 		if len(f) < 2 {
@@ -43,11 +53,19 @@ func parseDockerfile(b []byte) (port int, health *services.Health, base string) 
 		}
 		switch strings.ToUpper(f[0]) {
 		case "FROM":
+			if inTarget {
+				// The stage asked for has ended.
+				return port, health, base, true
+			}
 			// A new stage: what an earlier one said no longer counts.
 			port, health = 0, nil
-			base = f[1]
-			if strings.HasPrefix(base, "--platform") && len(f) > 2 {
-				base = f[2]
+			from := f[1:]
+			if strings.HasPrefix(from[0], "--platform") && len(from) > 1 {
+				from = from[1:]
+			}
+			base = from[0]
+			if target != "" && len(from) >= 3 && strings.EqualFold(from[1], "AS") && strings.EqualFold(from[2], target) {
+				inTarget = true
 			}
 		case "EXPOSE":
 			if port == 0 {
@@ -58,7 +76,7 @@ func parseDockerfile(b []byte) (port int, health *services.Health, base string) 
 			health = healthOf(f[1:])
 		}
 	}
-	return port, health, base
+	return port, health, base, target == "" || inTarget
 }
 
 // healthOf turns a HEALTHCHECK's words into a check: an address it asks

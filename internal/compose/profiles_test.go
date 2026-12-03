@@ -108,7 +108,7 @@ func TestProfilesChosen(t *testing.T) {
 }
 
 // What the plan says of a profiled service holds only if it is kept, and a
-// build target is said (#1278 review).
+// build target is kept on its build (#1278 review, #1296).
 func TestProfiledNotesSayIfKept(t *testing.T) {
 	file := []byte("services:\n  web:\n    image: nginx\n  tests:\n    build:\n      context: .\n      target: test\n    profiles: [test]\n    shm_size: 1g\n  tools:\n    build: ../other\n    profiles: [dev]\n")
 	p, err := PlanWith(context.Background(), file, nil, Options{FromRepo: true, KeepProfiled: true})
@@ -122,7 +122,12 @@ func TestProfiledNotesSayIfKept(t *testing.T) {
 			t.Fatalf("report line %q, want it said only if kept", l.Text)
 		}
 	}
-	if all := strings.Join(said, "\n"); !strings.Contains(all, "builds the test stage") || !strings.Contains(all, "If tools is kept: tools: builds from another repository") {
-		t.Fatalf("report = %q, want the target said", said)
+	if all := strings.Join(said, "\n"); !strings.Contains(all, "If tools is kept: tools: builds from another repository") {
+		t.Fatalf("report = %q", said)
+	}
+	for _, s := range p.Services {
+		if s.Name == "tests" && (s.Build == nil || s.Build.Target != "test") {
+			t.Fatalf("tests build = %+v, want the test stage", s.Build)
+		}
 	}
 }

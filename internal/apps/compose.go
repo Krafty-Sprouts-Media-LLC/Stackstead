@@ -95,8 +95,11 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 		x := Part{Name: ps.Name, Command: ps.Settings.Command, DependsOn: ps.DependsOn, Planned: ps, Port: ps.Settings.Port, MemoryMB: memoryMB(ps.Settings.MemoryBytes)}
 		switch {
 		case ps.Build != nil:
-			x.Kind, x.Dockerfile, x.Context = KindBuild, ps.Build.Dockerfile, ps.Build.Context
-			port, health, base := parseDockerfile(readFile(ps.Build.Dockerfile))
+			x.Kind, x.Dockerfile, x.Context, x.Target = KindBuild, ps.Build.Dockerfile, ps.Build.Context, ps.Build.Target
+			port, health, base, ok := parseStage(readFile(ps.Build.Dockerfile), x.Target)
+			if !ok {
+				p.Warnings = append(p.Warnings, x.Name+" builds the "+x.Target+" stage, which its Dockerfile ("+ps.Build.Dockerfile+") does not have, so its build would fail. Name one of its stages in the Compose file, or change it in the part's Settings, Code, once it is added.")
+			}
 			if x.Port == 0 {
 				x.Port = port
 			}
@@ -111,7 +114,7 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 					x.MemoryMB = 512
 				}
 			}
-			x.What = "Built from `" + ps.Build.Dockerfile + "`"
+			x.What = "Built from " + builtWhat(x)
 			// A proxy built here (FROM nginx and the like) in front of a part
 			// built here is left out like a ready-made one (the app standard).
 			if isProxyBase(base) && frontsBuilt(ps.DependsOn, built) {
