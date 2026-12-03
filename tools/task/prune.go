@@ -156,6 +156,7 @@ func prune(b releaseBucket, priv ed25519.PrivateKey, dryRun bool, also ...string
 		return nil, fmt.Errorf("listing the releases failed: %w", err)
 	}
 	indexes := map[string]update.Index{}
+	raw := map[string][2][]byte{} // each index's body and signature as read
 	for _, ch := range pruneChannels {
 		body, found, err := b.Get("channels/" + ch + ".json")
 		if err != nil {
@@ -173,7 +174,13 @@ func prune(b releaseBucket, priv ed25519.PrivateKey, dryRun bool, also ...string
 		}
 		if found {
 			indexes[ch] = idx
+			raw[ch] = [2][]byte{body, sig}
 		}
+	}
+	// Without an index nothing counts as published, so nothing would be
+	// kept: a wrong bucket or lost indexes must never empty the bucket.
+	if len(indexes) == 0 {
+		return nil, fmt.Errorf("no channel index in the bucket (channels/rc.json, channels/final.json), so nothing was removed; check RELEASE_BUCKET")
 	}
 	// Every version the bucket knows of: its folders and index entries.
 	all := slices.Clone(folders)
@@ -221,7 +228,7 @@ func prune(b releaseBucket, priv ed25519.PrivateKey, dryRun bool, also ...string
 		if err != nil {
 			return nil, err
 		}
-		if err := putSigned(b, priv, ch, body, idx); err != nil {
+		if err := putSigned(b, priv, ch, body, raw[ch][0], raw[ch][1]); err != nil {
 			return nil, err
 		}
 	}
@@ -248,7 +255,7 @@ func prune(b releaseBucket, priv ed25519.PrivateKey, dryRun bool, also ...string
 // with its signature, so the bucket always holds a signed pair: an index
 // signed by nothing would stop every control server's updates and every
 // later publish.
-func putSigned(b releaseBucket, priv ed25519.PrivateKey, ch string, body []byte, was update.Index) error {
+func putSigned(b releaseBucket, priv ed25519.PrivateKey, ch string, body, oldBody, oldSig []byte) error {
 	try := func(key string, data []byte) error {
 		var err error
 		for range 3 {
@@ -258,17 +265,18 @@ func putSigned(b releaseBucket, priv ed25519.PrivateKey, ch string, body []byte,
 		}
 		return err
 	}
-	if err := try("channels/"+ch+".json", body); err != nil {
-		return fmt.Errorf("updating channel %s failed, so nothing was removed: %w", ch, err)
-	}
-	if err := try("channels/"+ch+".sig", ed25519.Sign(priv, body)); err != nil {
-		old, merr := json.MarshalIndent(was, "", "  ")
-		if merr == nil && try("channels/"+ch+".json", old) == nil && try("channels/"+ch+".sig", ed25519.Sign(priv, old)) == nil {
-			return fmt.Errorf("signing channel %s failed, so it was put back as it was and nothing was removed: %w", ch, err)
+	err := try("channels/"+ch+".json", body)
+	if err == nil {
+		if err = try("channels/"+ch+".sig", ed25519.Sign(priv, body)); err == nil {
+			return nil
 		}
-		return fmt.Errorf("signing channel %s failed, and putting it back failed too: control servers cannot update until channels/%s.json and .sig match. Run the prune again: %w", ch, ch, err)
 	}
-	return nil
+	// A failed write may still have landed: put back exactly what was
+	// there, which its old signature still matches.
+	if try("channels/"+ch+".json", oldBody) == nil && try("channels/"+ch+".sig", oldSig) == nil {
+		return fmt.Errorf("updating channel %s failed, so it was put back as it was and nothing was removed: %w", ch, err)
+	}
+	return fmt.Errorf("updating channel %s failed, and putting it back failed too: control servers cannot update until channels/%s.json and .sig match. Run the prune again: %w", ch, ch, err)
 }
 
 // s3Bucket is the release bucket through the aws command line.

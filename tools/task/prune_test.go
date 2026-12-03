@@ -24,6 +24,7 @@ type fakeBucket struct {
 	log     []string
 	failRm  string // a version whose removal fails
 	failPut string // a key whose writes fail
+	landPut bool   // a failed write lands anyway
 }
 
 func (b *fakeBucket) Versions() ([]string, error) {
@@ -48,6 +49,10 @@ func (b *fakeBucket) Get(key string) ([]byte, bool, error) {
 
 func (b *fakeBucket) Put(key string, body []byte) error {
 	if key == b.failPut {
+		if b.landPut {
+			b.objects[key] = body
+			b.log = append(b.log, "put "+key)
+		}
 		return errors.New("the bucket refused")
 	}
 	b.objects[key] = body
@@ -267,5 +272,41 @@ func TestPruneAFailedSignatureLeavesTheIndexAsItWas(t *testing.T) {
 	}
 	if got := indexOf(t, b, pub, "final"); !slices.Equal(got, beforeFinal) {
 		t.Fatalf("final index = %v, want %v", got, beforeFinal)
+	}
+}
+
+// An index write that fails but lands anyway is put back as it was.
+func TestPruneAFailedIndexWriteThatLandedIsPutBack(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	b := bucketWith(t, priv, history, nil)
+	b.failPut, b.landPut = "channels/rc.json", true
+	before := indexOf(t, b, pub, "rc")
+	if _, err := prune(b, priv, false); err == nil {
+		t.Fatal("a failed index write was not reported")
+	}
+	b.failPut = ""
+	if got := indexOf(t, b, pub, "rc"); !slices.Equal(got, before) {
+		t.Fatalf("rc index = %v, want %v", got, before)
+	}
+	for _, s := range b.log {
+		if strings.HasPrefix(s, "rm ") {
+			t.Fatalf("removed a folder: %v", b.log)
+		}
+	}
+}
+
+// A bucket without channel indexes (a wrong bucket, or lost indexes) is
+// never emptied.
+func TestPruneWithoutIndexesRemovesNothing(t *testing.T) {
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	b := bucketWith(t, priv, history, nil)
+	for _, k := range []string{"rc.json", "rc.sig", "final.json", "final.sig"} {
+		delete(b.objects, "channels/"+k)
+	}
+	if _, err := prune(b, priv, false); err == nil {
+		t.Fatal("pruned a bucket without indexes")
+	}
+	if len(b.log) != 0 {
+		t.Fatalf("changed the bucket: %v", b.log)
 	}
 }

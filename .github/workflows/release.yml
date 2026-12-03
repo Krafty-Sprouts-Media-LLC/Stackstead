@@ -33,7 +33,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   prune:
-    if: github.event_name == 'workflow_dispatch'
+    # Only main's (or the release branch's) prune holds the signing key.
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
