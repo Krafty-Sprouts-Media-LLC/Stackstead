@@ -140,14 +140,21 @@ func cleanerOfServices(ctx context.Context, q db.Querier, box *secrets.Box, quer
 		values = append(values, v...)
 	}
 	if minLen > 0 {
-		values = slices.DeleteFunc(values, func(v string) bool { return utf8.RuneCountInString(v) < minLen })
+		values = longEnough(values, minLen)
 	}
-	return CleanerOf(append(values, always...)), nil
+	// The Redis passwords inside values keep the same minimum (#1259 review):
+	// "requirepass the" must not blur every "the". The control server's own
+	// secrets hold no Redis config.
+	return cleanerOf(append(values, always...), minLen), nil
 }
 
 // CleanerOf hides values, in the forms an app may print them, and common
 // secret shapes.
-func CleanerOf(values []string) func(string) string {
+func CleanerOf(values []string) func(string) string { return cleanerOf(values, 0) }
+
+// cleanerOf is CleanerOf leaving out Redis passwords, found inside values,
+// shorter than minPass characters.
+func cleanerOf(values []string, minPass int) func(string) string {
 	var long, short []string
 	seen := map[string]bool{}
 	add := func(v string) {
@@ -163,7 +170,9 @@ func CleanerOf(values []string) func(string) string {
 	}
 	for _, v := range values {
 		for _, m := range requirePass.FindAllStringSubmatch(v, -1) {
-			add(m[1])
+			if utf8.RuneCountInString(m[1]) >= minPass {
+				add(m[1])
+			}
 		}
 		// url.UserPassword is how a database URL carries it (spaces as %20).
 		userinfo := strings.TrimPrefix(url.UserPassword("x", v).String(), "x:")
@@ -198,4 +207,9 @@ func CleanerOf(values []string) func(string) string {
 		}
 		return text
 	}
+}
+
+// longEnough leaves out values shorter than minLen.
+func longEnough(values []string, minLen int) []string {
+	return slices.DeleteFunc(values, func(v string) bool { return utf8.RuneCountInString(v) < minLen })
 }

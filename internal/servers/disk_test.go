@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -93,9 +94,48 @@ func TestClearDisk_RecordsWhatWasRemovedAndKept(t *testing.T) {
 		t.Fatal("the helper was never asked")
 	}
 	summary, action, actor := f.activityAbout(t, "Removed")
-	if summary != "Removed 1 image nothing used on edge-01 (3 GB): ghcr.io/acme/web:v0. Kept 1 that something uses again." ||
+	if summary != "Removed 1 image nothing used on edge-01 (3 GB): ghcr.io/acme/web:v0. Kept 1: A copy uses it now." ||
 		action != "server.clear_unused_images" || actor != "k@example.com" {
 		t.Fatalf("result recorded as %q by %q for %q", summary, actor, action)
+	}
+	// The record keeps the whole list and each kept image's reason (#845 review).
+	var detail struct {
+		Removed []proto.DiskItem `json:"removed"`
+		Kept    []proto.DiskKept `json:"kept"`
+	}
+	if err := f.pool.QueryRow(context.Background(), `select detail from activity where starts_with(summary, 'Removed') order by id desc limit 1`).Scan(&detail); err != nil {
+		t.Fatal(err)
+	}
+	if len(detail.Removed) != 1 || detail.Removed[0].Name != "ghcr.io/acme/web:v0" || detail.Removed[0].Bytes != 3*gib ||
+		len(detail.Kept) != 1 || detail.Kept[0].Why != "A copy uses it now." {
+		t.Fatalf("detail = %+v", detail)
+	}
+}
+
+// Every removed image is in the record, past the five the summary names.
+func TestClearedSummaryNamesFiveAndKeepsAll(t *testing.T) {
+	var out proto.DiskCleared
+	for i := range 7 {
+		out.Removed = append(out.Removed, proto.DiskItem{ID: "sha256:" + strings.Repeat(strconv.Itoa(i), 64), Name: "img" + strconv.Itoa(i), Bytes: gib})
+	}
+	summary, detail := servers.ClearedRecord("edge-01", out, nil)
+	if !strings.HasSuffix(summary, "img0, img1, img2, img3, img4 and 2 more.") {
+		t.Fatalf("summary %q", summary)
+	}
+	if got := detail["removed"].([]proto.DiskItem); len(got) != 7 {
+		t.Fatalf("detail lists %d", len(got))
+	}
+	out.Kept = append(out.Kept[:0], proto.DiskKept{ID: "x", Why: "web could not be removed: " + strings.Repeat("e", 1000)})
+	if summary, detail := servers.ClearedRecord("edge-01", out, nil); len(summary) > 1000 || len(detail["kept"].([]proto.DiskKept)[0].Why) > 250 {
+		t.Fatalf("a long reason was kept whole: %d, %d", len(summary), len(detail["kept"].([]proto.DiskKept)[0].Why))
+	}
+	out.Kept = out.Kept[:0]
+	for i := range 5 {
+		out.Kept = append(out.Kept, proto.DiskKept{ID: "x", Why: "k" + strconv.Itoa(i) + " is not Stackstead's, so it is left alone."})
+	}
+	summary, _ = servers.ClearedRecord("edge-01", out, nil)
+	if !strings.HasSuffix(summary, "Kept 5: k0 is not Stackstead's, so it is left alone; k1 is not Stackstead's, so it is left alone; k2 is not Stackstead's, so it is left alone; and 2 more, each with its reason in this record's detail.") {
+		t.Fatalf("summary %q", summary)
 	}
 }
 

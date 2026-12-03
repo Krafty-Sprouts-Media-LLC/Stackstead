@@ -57,10 +57,11 @@ type DiskUse struct {
 // Managed says whether labels are Stackstead's.
 func Managed(labels map[string]string) bool { return labels[LabelManaged] == "true" }
 
-// DiskUse measures what Docker keeps. It can take a while on a full disk
-// (Docker measures every volume), so callers bound ctx.
-func (d *Driver) DiskUse(ctx context.Context) (DiskUse, error) {
-	du, err := d.c.DiskUsage(ctx, client.DiskUsageOptions{Containers: true, Images: true, Volumes: true, BuildCache: true, Verbose: true})
+// DiskUse measures what Docker keeps; volumes' sizes only when asked, since
+// Docker sizes a volume by walking its files, which is slow for a big
+// database. Without, Volumes lists their names with Size -1. Callers bound ctx.
+func (d *Driver) DiskUse(ctx context.Context, volumes bool) (DiskUse, error) {
+	du, err := d.c.DiskUsage(ctx, client.DiskUsageOptions{Containers: true, Images: true, Volumes: volumes, BuildCache: true, Verbose: true})
 	if err != nil {
 		return DiskUse{}, err
 	}
@@ -80,6 +81,18 @@ func (d *Driver) DiskUse(ctx context.Context) (DiskUse, error) {
 			size = v.UsageData.Size
 		}
 		out.Volumes = append(out.Volumes, DiskVolume{Name: v.Name, Labels: v.Labels, Size: size})
+	}
+	if !volumes {
+		// Their names only, which Docker lists without walking their files,
+		// so a caller can tell a volume made or removed since it sized them.
+		vl, err := d.c.VolumeList(ctx, client.VolumeListOptions{})
+		if err != nil {
+			return DiskUse{}, err
+		}
+		out.Volumes = nil
+		for _, v := range vl.Items {
+			out.Volumes = append(out.Volumes, DiskVolume{Name: v.Name, Labels: v.Labels, Size: -1})
+		}
 	}
 	for _, c := range du.Containers.Items {
 		dc := DiskContainer{ImageID: c.ImageID, Labels: c.Labels, Written: c.SizeRw}

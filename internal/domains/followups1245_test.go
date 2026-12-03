@@ -159,7 +159,7 @@ func TestReAddDuringASweepKeepsTheRecord(t *testing.T) {
 	f, certs, z := setupZone(t)
 	ctx := context.Background()
 	made := f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
-	f.deps.Certs = nil // sweeps are run below
+	f.setCerts(nil) // sweeps are run below
 	z.mu.Lock()
 	z.failDeletes = 1
 	z.mu.Unlock()
@@ -168,7 +168,7 @@ func TestReAddDuringASweepKeepsTheRecord(t *testing.T) {
 	if recs := z.find("shop.example.com"); len(recs) != 1 {
 		t.Fatalf("setup: records = %v", recs)
 	}
-	f.deps.Certs = certs
+	f.setCerts(certs)
 
 	gotten, release := make(chan struct{}), make(chan struct{})
 	z.mu.Lock()

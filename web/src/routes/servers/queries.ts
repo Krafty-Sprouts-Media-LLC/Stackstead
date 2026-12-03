@@ -36,6 +36,8 @@ export type ServerDisk = {
 	unused: number
 	other: number
 	otherName?: string
+	/** Of other: images with neither a name nor a digest, never cleared (#845). */
+	nameless?: number
 	buildCache: number
 	backups: number
 	partial?: string

@@ -37,7 +37,7 @@ func (f *diskJobs) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(pr
 const imgID = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 func TestServerDisk(t *testing.T) {
-	jobs := &diskJobs{rep: proto.DiskReport{AppsData: 5 << 30, Unused: 3 << 30, Other: 2 << 30, OtherName: "Dokploy",
+	jobs := &diskJobs{rep: proto.DiskReport{AppsData: 5 << 30, Unused: 3 << 30, Other: 2 << 30, OtherName: "Dokploy", Nameless: 1 << 30,
 		Clearable: []proto.DiskItem{{ID: imgID, Name: "ghcr.io/acme/web:v0", Bytes: 3 << 30}}}}
 	e := newServerEnvChange(t, nil, func(d *api.Deps) { d.LogJobs = jobs })
 	c, ws := e.admin()
@@ -46,7 +46,7 @@ func TestServerDisk(t *testing.T) {
 
 	code, out := e.do(c, "GET", base, nil)
 	items, _ := out["clearable"].([]any)
-	if code != 200 || out["appsData"] != float64(5<<30) || out["otherName"] != "Dokploy" || len(items) != 1 || out["canClear"] != true {
+	if code != 200 || out["appsData"] != float64(5<<30) || out["otherName"] != "Dokploy" || len(items) != 1 || out["canClear"] != true || out["nameless"] != float64(1<<30) {
 		t.Fatalf("admin report = %d %v", code, out)
 	}
 	// A viewer sees the groups but not the list, and cannot clear.

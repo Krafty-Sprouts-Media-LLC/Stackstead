@@ -227,7 +227,13 @@ func parseRedis(info string, now time.Time, prev dbMark) (map[string]float64, db
 		vals["hit_pct"] = 100 * hits / (hits + misses)
 	}
 	ev, _ := num("evicted_keys")
-	m := dbMark{at: now, evicted: ev, version: strings.TrimSpace(kv["redis_version"])}
+	// Valkey reports redis_version:7.2.4 for its clients and its own version
+	// in valkey_version (#1288).
+	version := strings.TrimSpace(kv["valkey_version"])
+	if version == "" {
+		version = strings.TrimSpace(kv["redis_version"])
+	}
+	m := dbMark{at: now, evicted: ev, version: version}
 	if !prev.at.IsZero() {
 		if ev >= prev.evicted {
 			vals["evicted"] = ev - prev.evicted

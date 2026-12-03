@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -50,11 +51,21 @@ type fixture struct {
 	hub          *recorder
 	deps         *domains.Deps
 	ws, srv, web uuid.UUID
+	// bundles is what the engine's deploys read certificates from: they
+	// run in the background, so a test that swaps Certs must not race them.
+	bundles atomic.Pointer[domains.Certs]
+}
+
+// setCerts gives the domain actions and the engine's deploys certs (nil: none).
+func (f *fixture) setCerts(c *domains.Certs) {
+	f.deps.Certs = c
+	f.bundles.Store(c)
 }
 
 // reg2 gives the domain actions certificates and Cloudflare.
 func (f *fixture) reg2(_ *testing.T, certs *domains.Certs, box *secrets.Box) {
-	f.deps.Certs, f.deps.Box, f.deps.CloudflareURL = certs, box, certs.CloudflareURL
+	f.setCerts(certs)
+	f.deps.Box, f.deps.CloudflareURL = box, certs.CloudflareURL
 }
 
 var admin = actions.Actor{Kind: actions.ActorPerson, Label: "a@example.com", Role: tenancy.RoleAdmin}
@@ -70,10 +81,11 @@ func setup(t *testing.T) *fixture {
 	f.deps = &domains.Deps{}
 	eng, err := deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: f.hub, Routes: domains.Routes,
 		Certs: func(ctx context.Context, q db.Querier, server uuid.UUID) ([]proto.CertBundle, error) {
-			if f.deps.Certs == nil {
+			c := f.bundles.Load()
+			if c == nil {
 				return nil, nil
 			}
-			return f.deps.Certs.Bundles(ctx, q, server)
+			return c.Bundles(ctx, q, server)
 		}})
 	if err != nil {
 		t.Fatal(err)

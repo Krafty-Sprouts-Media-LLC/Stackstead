@@ -13,6 +13,7 @@ package backups
 // before keeps working; the map only adds files beside them.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -403,13 +404,19 @@ func workspaceReadme(wsName string, ws uuid.UUID, st Storage, repo string, parts
 					// A Redis set to keep every write (aof, appendonly yes) ignores a
 					// lone dump.rdb: the data goes in as the base of its
 					// append-only file, as Stackstead's own restore does (#1142).
+					word := engineWord(p.Engine)
 					fmt.Fprintf(&b, "  restic dump %s database.rdb > dump.rdb\n", sel)
-					b.WriteString("  # Put both in: a Redis set to keep every write (aof) ignores dump.rdb alone:\n")
+					fmt.Fprintf(&b, "  # Put both in: a %s set to keep every write (aof) ignores dump.rdb alone:\n", word)
 					b.WriteString("  mkdir -p appendonlydir && cp dump.rdb appendonlydir/appendonly.aof.1.base.rdb\n")
 					b.WriteString("  : > appendonlydir/appendonly.aof.1.incr.aof\n")
 					b.WriteString("  printf 'file appendonly.aof.1.base.rdb seq 1 type b\\nfile appendonly.aof.1.incr.aof seq 1 type i\\n' > appendonlydir/appendonly.aof.manifest\n")
-					b.WriteString("  # With Redis stopped, put dump.rdb and appendonlydir/ in its data folder (/data),\n")
-					b.WriteString("  # replacing what is there, then start it (Redis 7 or later).\n")
+					fmt.Fprintf(&b, "  # With %s stopped, put dump.rdb and appendonlydir/ in its data folder (/data),\n", word)
+					// The version it ran, or one that reads its data (#1288).
+					runs := "Redis 7 or later"
+					if p.Engine == proto.EngineValkey {
+						runs = "Valkey " + cmp.Or(strings.SplitN(p.Version, ".", 2)[0], "8 or later")
+					}
+					fmt.Fprintf(&b, "  # replacing what is there, then start it (%s).\n", runs)
 				} else {
 					fmt.Fprintf(&b, "  restic dump %s database.dump > database.dump   # load it with pg_restore\n", sel)
 				}

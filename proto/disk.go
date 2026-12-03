@@ -37,6 +37,10 @@ type DiskReport struct {
 	// the software when the helper recognises it ("Dokploy").
 	Other     int64  `json:"other"`
 	OtherName string `json:"otherName,omitempty"`
+	// Nameless is the part of Other that is images with neither a name nor a
+	// digest: nothing says whose they are, so Stackstead never removes them
+	// (#845 review). Older helpers leave it out.
+	Nameless int64 `json:"nameless,omitempty"`
 	// BuildCache is what image builds keep to be faster next time.
 	BuildCache int64 `json:"buildCache"`
 	// Backups is database changes waiting to go to backup storage and the

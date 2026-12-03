@@ -35,16 +35,37 @@ const DiskReportTimeout = 2 * time.Minute
 // volume, so a page opened again and again does not measure each time.
 const diskFresh = time.Minute
 
+// volumesFresh is how long the volumes' sizes answer reports: sizing them
+// walks every database's files, so it happens at most this often (#845
+// review). A volume's size changes slowly; images and logs are measured each
+// diskFresh.
+const volumesFresh = 15 * time.Minute
+
+// sameVolumes says whether two volume lists name the same volumes.
+func sameVolumes(a, b []docker.DiskVolume) bool {
+	names := func(vs []docker.DiskVolume) []string {
+		out := make([]string, 0, len(vs))
+		for _, v := range vs {
+			out = append(out, v.Name)
+		}
+		slices.Sort(out)
+		return out
+	}
+	return slices.Equal(names(a), names(b))
+}
+
 // diskMeasure is the last measure, and one measure or clear at a time.
 type diskMeasure struct {
 	mu  sync.Mutex
 	at  time.Time
 	use docker.DiskUse
+	// volsAt is when the volumes in use were last sized.
+	volsAt time.Time
 }
 
 // diskDriver is what measuring and clearing need from Docker.
 type diskDriver interface {
-	DiskUse(ctx context.Context) (docker.DiskUse, error)
+	DiskUse(ctx context.Context, volumes bool) (docker.DiskUse, error)
 	RemoveImageID(ctx context.Context, id string) error
 }
 
@@ -308,12 +329,30 @@ func (r *Reconciler) DiskReport(ctx context.Context) (proto.DiskReport, error) {
 	r.disk.mu.Lock()
 	now := r.Now()
 	if r.disk.at.IsZero() || now.Sub(r.disk.at) >= diskFresh || now.Before(r.disk.at) {
+		sizeVolumes := r.disk.volsAt.IsZero() || now.Sub(r.disk.volsAt) >= volumesFresh || now.Before(r.disk.volsAt)
 		mctx, cancel := context.WithTimeout(ctx, DiskReportTimeout)
-		du, err := d.DiskUse(mctx)
+		du, err := d.DiskUse(mctx, sizeVolumes)
 		cancel()
 		if err != nil {
 			r.disk.mu.Unlock()
 			return proto.DiskReport{}, err
+		}
+		if !sizeVolumes && !sameVolumes(du.Volumes, r.disk.use.Volumes) {
+			// A volume was made or removed since they were sized: size
+			// them again rather than report a list that is no longer true.
+			sizeVolumes = true
+			mctx, cancel := context.WithTimeout(ctx, DiskReportTimeout)
+			du, err = d.DiskUse(mctx, true)
+			cancel()
+			if err != nil {
+				r.disk.mu.Unlock()
+				return proto.DiskReport{}, err
+			}
+		}
+		if sizeVolumes {
+			r.disk.volsAt = now
+		} else {
+			du.Volumes = r.disk.use.Volumes // the same volumes: their last sizes
 		}
 		r.disk.at, r.disk.use = now, du
 		r.noteDigests(du.Images)
@@ -360,6 +399,9 @@ func (r *Reconciler) DiskReport(ctx context.Context) (proto.DiskReport, error) {
 			rep.Clearable = append(rep.Clearable, proto.DiskItem{ID: img.ID, Name: imageName(img), Bytes: img.Unique})
 		case imageOther:
 			rep.Other += img.Unique
+			if len(img.Refs) == 0 {
+				rep.Nameless += img.Unique
+			}
 		default:
 			rep.Kept += img.Unique
 		}
@@ -397,7 +439,7 @@ func (r *Reconciler) DiskClear(ctx context.Context, ids []string) (proto.DiskCle
 	defer r.disk.mu.Unlock()
 	r.disk.at = time.Time{}
 	mctx, cancel := context.WithTimeout(ctx, DiskReportTimeout)
-	du, err := d.DiskUse(mctx)
+	du, err := d.DiskUse(mctx, false) // a clear removes images only
 	cancel()
 	if err != nil {
 		return proto.DiskCleared{}, err
