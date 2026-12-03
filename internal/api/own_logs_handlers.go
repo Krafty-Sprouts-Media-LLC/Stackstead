@@ -158,11 +158,11 @@ func (c *ownCleaners) get(key string, now time.Time, build func() (func(string) 
 // controlLogCleaner hides every service's secrets and the control server's own.
 func (s *server) controlLogCleaner(r *http.Request) (func(string) string, error) {
 	return cleaners.get(fmt.Sprintf("%p|control", s.Pool), time.Now(), func() (func(string) string, error) {
-		values, err := s.controlSecrets(r.Context())
+		own, values, err := s.controlSecrets(r.Context())
 		if err != nil {
 			return nil, err
 		}
-		return variables.InstanceCleaner(r.Context(), s.Pool, s.Box, values...)
+		return variables.InstanceCleaner(r.Context(), s.Pool, s.Box, own, values...)
 	})
 }
 
@@ -266,10 +266,12 @@ func (s *server) helperLogAround(w http.ResponseWriter, r *http.Request) {
 // token's webhook secret, every assistant key, every database user's
 // password, every DNS-01 certificate's key and every person's two-step
 // secret (#1273 review).
-func (s *server) controlSecrets(ctx context.Context) ([]string, error) {
-	var values []string
+//
+// own are the ones it is started with, hidden however short; values are the
+// rest, which workspaces may set.
+func (s *server) controlSecrets(ctx context.Context) (own, values []string, err error) {
 	for _, v := range s.OwnSecrets {
-		values = append(values, secrets.Forms([]byte(v))...)
+		own = append(own, secrets.Forms([]byte(v))...)
 	}
 	for _, of := range []func(context.Context, secrets.Querier, *secrets.Box) ([]string, error){
 		backups.SecretValues, integrations.SecretValues, notify.SecretValues, update.SecretValues, pki.SecretValues,
@@ -278,9 +280,9 @@ func (s *server) controlSecrets(ctx context.Context) ([]string, error) {
 	} {
 		v, err := of(ctx, s.Pool, s.Box)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		values = append(values, v...)
 	}
-	return values, nil
+	return own, values, nil
 }

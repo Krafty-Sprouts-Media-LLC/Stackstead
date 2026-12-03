@@ -161,12 +161,14 @@ func RemoveShared(root, done string) {
 		return
 	}
 	defer func() { _ = parent.Close() }()
-	if fi, err := parent.Lstat(filepath.Base(root)); err != nil {
+	seen, err := parent.Lstat(filepath.Base(root))
+	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			markDone(done)
 		}
 		return
-	} else if !fi.IsDir() {
+	}
+	if !seen.IsDir() {
 		return // a link or a file: not a folder of ours
 	}
 	dir, err := parent.OpenRoot(filepath.Base(root))
@@ -174,6 +176,10 @@ func RemoveShared(root, done string) {
 		return
 	}
 	defer func() { _ = dir.Close() }()
+	// Swapped for a link since it was looked at: leave it.
+	if opened, err := dir.Stat("."); err != nil || !os.SameFile(seen, opened) {
+		return
+	}
 	fi, err := dir.Lstat("own")
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

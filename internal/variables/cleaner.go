@@ -87,26 +87,29 @@ func CleanerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, servi
 // who read it, may open all of them anyway. Like CleanerFor, it errors when
 // the values cannot be loaded.
 func WorkspaceCleaner(ctx context.Context, q db.Querier, box *secrets.Box, wsID uuid.UUID) (func(string) string, error) {
-	return cleanerOfServices(ctx, q, box, `select workspace_id, id from services where workspace_id = $1`, []any{wsID}, 0)
+	return cleanerOfServices(ctx, q, box, `select workspace_id, id from services where workspace_id = $1`, []any{wsID}, 0, nil)
 }
 
 // InstanceCleaner hides the secrets of every service in every workspace, and
 // extra (the control server's own, such as its database password), for the
-// control server's own log, which instance admins read (#880). It ignores
-// secrets shorter than InstanceMinSecret characters: a workspace admin could
-// otherwise set one that blurs a common word in the instance's log (#1273
-// review).
-func InstanceCleaner(ctx context.Context, q db.Querier, box *secrets.Box, extra ...string) (func(string) string, error) {
-	return cleanerOfServices(ctx, q, box, `select workspace_id, id from services`, nil, InstanceMinSecret, extra...)
+// control server's own log, which instance admins read (#880). Of the
+// services' secrets and extra, which workspaces set, it ignores those shorter
+// than InstanceMinSecret characters: a workspace admin could otherwise set one
+// that blurs a common word in the instance's log (#1273 review). own, the
+// control server's own (its database password, say), are hidden however
+// short.
+func InstanceCleaner(ctx context.Context, q db.Querier, box *secrets.Box, own []string, extra ...string) (func(string) string, error) {
+	return cleanerOfServices(ctx, q, box, `select workspace_id, id from services`, nil, InstanceMinSecret, own, extra...)
 }
 
 // InstanceMinSecret is the shortest secret the control server's log hides.
 const InstanceMinSecret = 8
 
 // cleanerOfServices loads the secret values of the services the query finds
-// (workspace_id, id), plus extra, leaving out values shorter than minLen. A service removed while they load is
+// (workspace_id, id), plus extra, leaving out values shorter than minLen,
+// plus always, whatever their length. A service removed while they load is
 // skipped: its values are gone with it.
-func cleanerOfServices(ctx context.Context, q db.Querier, box *secrets.Box, query string, args []any, minLen int, extra ...string) (func(string) string, error) {
+func cleanerOfServices(ctx context.Context, q db.Querier, box *secrets.Box, query string, args []any, minLen int, always []string, extra ...string) (func(string) string, error) {
 	rows, err := q.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -139,7 +142,7 @@ func cleanerOfServices(ctx context.Context, q db.Querier, box *secrets.Box, quer
 	if minLen > 0 {
 		values = slices.DeleteFunc(values, func(v string) bool { return utf8.RuneCountInString(v) < minLen })
 	}
-	return CleanerOf(values), nil
+	return CleanerOf(append(values, always...)), nil
 }
 
 // CleanerOf hides values, in the forms an app may print them, and common

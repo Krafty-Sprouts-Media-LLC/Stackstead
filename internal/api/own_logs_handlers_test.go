@@ -214,10 +214,15 @@ func TestControlLog_MasksCertKeysTOTPAndMovePasswords(t *testing.T) {
 	e := newServerEnvChange(t, nil, func(d *api.Deps) {
 		d.LogJobs = &fakeLogJobs{}
 		d.OwnLog = own
-		d.OwnSecrets = []string{"deploy"}
+		// The control server's own secrets are hidden however short.
+		d.OwnSecrets = []string{"pw5x"}
 		deps = d
 	})
 	c, ws := e.admin()
+	// A workspace admin sets a short secret that is a common word.
+	if code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/integrations/registries", map[string]any{"server": "ghcr.io", "username": "bot", "token": "deploy"}); code != 200 {
+		t.Fatalf("registry = %d %v", code, out)
+	}
 	ctx := context.Background()
 	seal := func(v, aad string) []byte {
 		b, err := deps.Box.Seal([]byte(v), aad)
@@ -248,16 +253,16 @@ func TestControlLog_MasksCertKeysTOTPAndMovePasswords(t *testing.T) {
 		uuid.New(), moveID, seal(movePW, "import-item:"+moveID.String()+":postgres-1")); err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{strings.Repeat("CertKeyLine", 6), totp, movePW, "a deploy started"} {
+	for _, s := range []string{strings.Repeat("CertKeyLine", 6), totp, movePW, "a deploy started", "the pw5x one"} {
 		_, _ = own.Write([]byte("a line that leaks " + s + "\n"))
 	}
 	_ = own.Store.Flush()
 	code, out := e.do(c, "GET", "/api/v1/admin/control/logs"+ownRange(), nil)
 	got := strings.Join(lineTexts(out), "\n")
-	if code != 200 || strings.Count(got, "a line that leaks") != 4 {
+	if code != 200 || strings.Count(got, "a line that leaks") != 5 {
 		t.Fatalf("control log = %d %v", code, out)
 	}
-	for _, s := range []string{"CertKeyLine", "TOTPSEED", "moved-db"} {
+	for _, s := range []string{"CertKeyLine", "TOTPSEED", "moved-db", "pw5x"} {
 		if strings.Contains(got, s) {
 			t.Fatalf("%s left the control server: %s", s, got)
 		}
