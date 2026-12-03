@@ -74,3 +74,14 @@ func TestScheduleLateWindow(t *testing.T) {
 		}
 	}
 }
+
+// A slot of yesterday that the spread pushes past midnight is still next
+// (#987 review).
+func TestNextSlotAfterMidnightSpread(t *testing.T) {
+	svc := uuid.MustParse("00000000-0000-0000-0000-00000000021c") // 540 s: 9 minutes
+	p := Policy{Every: "day", At: "23:55"}
+	now := time.Date(2026, 12, 3, 0, 2, 0, 0, time.UTC)
+	if got, want := p.nextSlot(svc, now), time.Date(2026, 12, 3, 0, 4, 0, 0, time.UTC); !got.Equal(want) {
+		t.Fatalf("next = %s, want %s", got, want)
+	}
+}

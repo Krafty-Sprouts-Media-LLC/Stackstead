@@ -99,7 +99,7 @@ function PolicyDialog({
 		setF((x) => ({
 			...x,
 			every,
-			days: every === 'week' ? [x.days[0] ?? 0] : every === 'day' ? x.days : [],
+			days: every === 'week' ? [x.days[0] ?? 0] : every === 'day' && x.every === 'day' ? x.days : [],
 			keepHourly: String(h),
 			keepDaily: String(d),
 			keepWeekly: String(w),

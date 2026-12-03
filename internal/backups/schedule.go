@@ -98,7 +98,7 @@ func (p Policy) nextSlot(service uuid.UUID, now time.Time) time.Time {
 	}
 	times := p.times()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	for i := 0; i <= slotDays; i++ {
+	for i := -1; i <= slotDays; i++ { // from yesterday: its slot's spread can pass midnight
 		day := today.AddDate(0, 0, i)
 		if !p.runsOn(day) {
 			continue

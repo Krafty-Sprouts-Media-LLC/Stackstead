@@ -67,7 +67,10 @@ func (in *policyInput) check() error {
 	hours, at, at2, monthDay := 1, in.At, "", 0
 	switch in.Every {
 	case "hour":
-		hours, at, days = max(in.Hours, 1), "", nil
+		hours, at, days = in.Hours, "", nil
+		if hours == 0 {
+			hours = 1 // a plan from before
+		}
 		if !slices.Contains([]int{1, 2, 3, 4, 6, 12}, hours) {
 			return actions.Invalid("An every-few-hours backup runs every 1, 2, 3, 4, 6 or 12 hours.")
 		}
@@ -129,6 +132,38 @@ func registerPolicyActions(reg *actions.Registry) {
 			var in policyInput
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
+			}
+			// A save that leaves out the schedule's newer fields (an older
+			// dashboard tab, a script) keeps what the plan has, while it runs
+			// on the same kind of schedule (#987).
+			var sent struct {
+				Hours    *int    `json:"hours"`
+				At2      *string `json:"at2"`
+				Days     *[]int  `json:"days"`
+				MonthDay *int    `json:"monthDay"`
+			}
+			if err := c.Decode(&sent); err != nil {
+				return actions.Result{}, err
+			}
+			if in.ID != nil {
+				old, err := GetPolicy(ctx, tx, c.WorkspaceID, *in.ID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if old.Every == in.Every {
+					if sent.Hours == nil {
+						in.Hours = old.Hours
+					}
+					if sent.At2 == nil {
+						in.At2 = old.At2
+					}
+					if sent.Days == nil {
+						in.Days = old.Days
+					}
+					if sent.MonthDay == nil {
+						in.MonthDay = old.MonthDay
+					}
+				}
 			}
 			if err := in.check(); err != nil {
 				return actions.Result{}, err

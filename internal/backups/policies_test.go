@@ -203,3 +203,44 @@ func TestPolicySavesEachSchedule(t *testing.T) {
 		}
 	}
 }
+
+// A save that leaves out the new schedule fields (an older dashboard tab, a
+// script) keeps what the plan has, while it runs on the same kind of
+// schedule (#987 review).
+func TestPolicySaveWithoutNewFieldsKeepsThem(t *testing.T) {
+	w := newWorld(t)
+	f := newFleet()
+	f.join(t, w, w.server)
+	w.withBackups(t, f)
+	st := w.readyStorage(t, f)
+	ctx := context.Background()
+	out, err := w.exec(t, admin, "backup.policy.save", map[string]any{"name": "Twice", "every": "day", "at": "03:00", "at2": "15:00",
+		"days": []int{1, 3}, "keepDaily": 7, "storageIds": []uuid.UUID{st}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := out["id"].(uuid.UUID)
+	if _, err := w.exec(t, admin, "backup.policy.save", map[string]any{"id": id, "name": "Twice", "every": "day", "at": "04:00",
+		"keepDaily": 14, "storageIds": []uuid.UUID{st}}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := backups.GetPolicy(ctx, w.pool, w.ws, id)
+	if got := fmt.Sprintf("%s %s %s %v %d", p.Every, p.At, p.At2, p.Days, p.KeepDaily); got != "day 04:00 15:00 [1 3] 14" {
+		t.Fatalf("after a save without the new fields: %q", got)
+	}
+	// "hours" left out of a save of a plan that runs every 6 hours.
+	out, err = w.exec(t, admin, "backup.policy.save", map[string]any{"name": "Six", "every": "hour", "hours": 6, "keepHourly": 8, "storageIds": []uuid.UUID{st}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id = out["id"].(uuid.UUID)
+	if _, err := w.exec(t, admin, "backup.policy.save", map[string]any{"id": id, "name": "Six", "every": "hour", "keepHourly": 12, "storageIds": []uuid.UUID{st}}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := backups.GetPolicy(ctx, w.pool, w.ws, id); p.Hours != 6 || p.KeepHourly != 12 {
+		t.Fatalf("every 6 hours after a save without hours: %+v", p)
+	}
+	if _, err := w.exec(t, admin, "backup.policy.save", map[string]any{"name": "Bad", "every": "hour", "hours": -2, "keepHourly": 8, "storageIds": []uuid.UUID{st}}); err == nil {
+		t.Fatal("saved every -2 hours")
+	}
+}
