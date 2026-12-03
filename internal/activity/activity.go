@@ -106,14 +106,18 @@ func list(ctx context.Context, q db.Querier, scope string, wsID any, f Filter) (
 	})
 }
 
-// thingTables are the kinds of target whose name is read from their own table
-// (kind: table, name column). They all carry the workspace they belong to.
-var thingTables = map[string][2]string{
-	"service":     {"services", "name"},
-	"server":      {"servers", "name"},
-	"project":     {"projects", "name"},
-	"environment": {"environments", "name"},
-	"domain":      {"domains", "host"},
+// thingQueries read the name of a kind of target from its own table: each
+// takes the ids ($1) and the workspace ($2) and returns (id, name). A
+// deployment is named by its first service, which its summary names too
+// ("Started a deploy of Teme").
+var thingQueries = map[string]string{
+	"service":     `select id, name from services where id = any($1) and workspace_id = $2`,
+	"server":      `select id, name from servers where id = any($1) and workspace_id = $2`,
+	"project":     `select id, name from projects where id = any($1) and workspace_id = $2`,
+	"environment": `select id, name from environments where id = any($1) and workspace_id = $2`,
+	"domain":      `select id, host from domains where id = any($1) and workspace_id = $2`,
+	"deployment": `select d.id, s.name from deployments d join services s on s.id = coalesce(d.service_ids[1], d.service_id)
+		where d.id = any($1) and d.workspace_id = $2`,
 }
 
 // Things returns, for each row whose target still exists, the target's name:
@@ -123,7 +127,7 @@ var thingTables = map[string][2]string{
 func Things(ctx context.Context, q db.Querier, ws uuid.UUID, rows []Row) (map[int64]string, error) {
 	ids := map[string][]uuid.UUID{}
 	for _, x := range rows {
-		if _, ok := thingTables[x.TargetKind]; !ok {
+		if _, ok := thingQueries[x.TargetKind]; !ok {
 			continue
 		}
 		if id, err := uuid.Parse(x.TargetID); err == nil {
@@ -132,8 +136,7 @@ func Things(ctx context.Context, q db.Querier, ws uuid.UUID, rows []Row) (map[in
 	}
 	names := map[string]string{} // kind/id to name
 	for kind, list := range ids {
-		t := thingTables[kind]
-		found, err := q.Query(ctx, `select id, `+t[1]+` from `+t[0]+` where id = any($1) and workspace_id = $2`, list, ws)
+		found, err := q.Query(ctx, thingQueries[kind], list, ws)
 		if err != nil {
 			return nil, err
 		}

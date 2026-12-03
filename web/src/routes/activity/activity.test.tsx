@@ -57,6 +57,28 @@ describe('Activity', () => {
 		expect(within(table).getByText(/restarted shop-web-two/)).toBeInTheDocument()
 	})
 
+	it('a name with < or * is shown as plain text, never as markup', async () => {
+		api({
+			[`GET ${W}/activity?limit=50`]: {
+				body: {
+					items: [
+						item(2, {
+							summary: 'Removed <img src=x onerror=alert(1)> now',
+							thing: '<img src=x onerror=alert(1)>',
+						}),
+						item(1, { summary: 'Renamed *big* app', thing: '*big*' }),
+					],
+				},
+			},
+		})
+		renderAt('/w1/activity')
+		const table = await screen.findByRole('table', { name: 'Activity' })
+		expect(await within(table).findByText('<img src=x onerror=alert(1)>')).toBeInTheDocument()
+		expect(within(table).getByText('*big*').tagName).toBe('B')
+		expect(table.querySelector('img')).toBeNull()
+		expect(table.querySelector('em')).toBeNull()
+	})
+
 	it("GitHub's own mark marks what GitHub did", async () => {
 		api({
 			[`GET ${W}/activity?limit=50`]: {
