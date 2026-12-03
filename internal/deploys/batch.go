@@ -224,6 +224,17 @@ func (e *Engine) registerBatchActions(reg *actions.Registry) {
 			if len(parts) == 0 {
 				return actions.Result{}, actions.Invalid("This environment has no parts to deploy yet. Add one first.")
 			}
+			// Parts that wait for each other across its deployments: none
+			// could start, so it is refused as a loop, not told to deploy
+			// one of them first (#881 review).
+			waits := map[string][]string{}
+			for _, s := range all {
+				waits[s.Name] = s.Settings.WaitFor
+			}
+			if loop := WaitLoop(waits); len(loop) > 0 && slices.ContainsFunc(parts, func(s services.Service) bool { return slices.Contains(loop, s.Name) }) {
+				return actions.Result{}, actions.Invalid("Its parts wait for each other to be healthy (" + strings.Join(loop, " waits for ") +
+					"), so none of them could ever start. In Settings, Deploy behaviour, take one of them off another's Start after.")
+			}
 			// One call for the whole deploy: its parts are locked together,
 			// in one sorted order, so two deploys sharing a part (a linked
 			// database) cannot lock in opposite orders and deadlock (#977).

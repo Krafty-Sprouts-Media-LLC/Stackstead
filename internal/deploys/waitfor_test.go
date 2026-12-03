@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -150,6 +151,73 @@ func TestRename_KeepsWhatWaitsForIt(t *testing.T) {
 func TestUpdateSettings_RefusesWaitingForItself(t *testing.T) {
 	f := setup(t)
 	if _, err := f.exec(dev, "service.update_settings", map[string]any{"serviceId": f.web, "settings": map[string]any{"waitFor": []string{"web"}}}); err == nil || !strings.Contains(err.Error(), "cannot wait for itself") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// Review of #881: Try again on the part that was refused works once what it
+// waits for was put right by a deploy of its own.
+func TestDeployApp_TryAgainAfterTheDependencyWasFixed(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	installer := f.installer(t)
+	f.waitFor(t, f.web, "installer")
+	h.mu.Lock()
+	h.failFor["installer/health"] = "installer never answered its health check."
+	h.mu.Unlock()
+	_, deps := f.deployApp(t, e, "deploy.start_app", map[string]any{"environmentId": f.env})
+	if len(deps) != 2 || deps[1].Status != deploys.StatusFailed {
+		t.Fatalf("deployments %+v", deps)
+	}
+	h.mu.Lock()
+	delete(h.failFor, "installer/health")
+	h.mu.Unlock()
+	if d := f.deploy(t, e, deploys.Request{ServiceID: &installer, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true}); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("installer = %s: %s", d.Status, d.Reason)
+	}
+	f.must(t, dev, "deploy.retry", map[string]any{"deploymentId": deps[1].ID})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	d, err := e.Wait(ctx, deps[1].ID)
+	if err != nil || d.Status != deploys.StatusSucceeded {
+		t.Fatalf("retry = %s: %s %v", d.Status, d.Reason, err)
+	}
+}
+
+// Review of #881: the wait is said when it begins; a part waited for with
+// no health check, and a Start after naming no part, are said at the checks.
+func TestDeploy_WaitIsSaid(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	installer := f.installer(t)
+	f.waitFor(t, f.web, "installer", "ghost")
+	g := f.group(t, nil, f.web, installer)
+	d := f.deploy(t, e, deploys.Request{GroupID: &g, Tag: "v3", Trigger: deploys.TriggerCI})
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deployment = %s: %s", d.Status, d.Reason)
+	}
+	var log string
+	_ = f.pool.QueryRow(context.Background(), `select log from deployments where id = $1`, d.ID).Scan(&log)
+	for _, want := range []string{
+		"web waits for installer to be healthy",
+		"Warning: web waits for installer, which has no health check, so healthy only means it kept running for 10 seconds",
+		"Warning: web's Start after names ghost, which is no part of this environment, so it does not wait for it",
+	} {
+		if !strings.Contains(log, want) {
+			t.Fatalf("log lacks %q:\n%s", want, log)
+		}
+	}
+}
+
+// Review of #881: parts in two deployments of one app deploy that wait for
+// each other are refused as a loop, not told to deploy one first.
+func TestDeployApp_LoopAcrossDeploymentsIsRefused(t *testing.T) {
+	f := setup(t)
+	newEngine(t, f)
+	installer := f.installer(t)
+	f.waitFor(t, f.web, "installer")
+	f.waitFor(t, installer, "web")
+	if _, err := f.exec(dev, "deploy.start_app", map[string]any{"environmentId": f.env}); err == nil || !strings.Contains(err.Error(), "wait for each other") {
 		t.Fatalf("err = %v", err)
 	}
 }
