@@ -23,6 +23,7 @@ type fakeBucket struct {
 	objects map[string][]byte
 	log     []string
 	failRm  string // a version whose removal fails
+	failPut string // a key whose writes fail
 }
 
 func (b *fakeBucket) Versions() ([]string, error) {
@@ -46,6 +47,9 @@ func (b *fakeBucket) Get(key string) ([]byte, bool, error) {
 }
 
 func (b *fakeBucket) Put(key string, body []byte) error {
+	if key == b.failPut {
+		return errors.New("the bucket refused")
+	}
 	b.objects[key] = body
 	b.log = append(b.log, "put "+key)
 	return nil
@@ -112,24 +116,25 @@ var history = []string{
 
 func TestPruneKeepsWhatIsNeeded(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
-	// v1.6.0 may be reached only from v1.5.0 on: v1.5.0 stays, as a step.
+	// v1.6.0 may be reached only from v1.5.0 on: v1.5.7, kept anyway, is
+	// that step, so v1.5.0 is not needed.
 	b := bucketWith(t, priv, history, map[string]string{"v1.6.0": "v1.5.0"})
 	removed, err := prune(b, priv, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	slices.Sort(removed)
-	if want := []string{"v1.4.0", "v1.5.0-rc.1", "v1.6.0-rc.1", "v1.6.0-rc.2"}; !slices.Equal(removed, want) {
+	if want := []string{"v1.4.0", "v1.5.0", "v1.5.0-rc.1", "v1.6.0-rc.1", "v1.6.0-rc.2"}; !slices.Equal(removed, want) {
 		t.Fatalf("removed %v, want %v", removed, want)
 	}
 	left, _ := b.Versions()
-	if want := []string{"v1.5.0", "v1.5.7", "v1.5.8", "v1.6.0", "v1.6.1-rc.1"}; !slices.Equal(left, want) {
+	if want := []string{"v1.5.7", "v1.5.8", "v1.6.0", "v1.6.1-rc.1"}; !slices.Equal(left, want) {
 		t.Fatalf("folders left %v, want %v", left, want)
 	}
-	if got := indexOf(t, b, pub, "final"); !slices.Equal(got, []string{"v1.5.0", "v1.5.7", "v1.5.8", "v1.6.0"}) {
+	if got := indexOf(t, b, pub, "final"); !slices.Equal(got, []string{"v1.5.7", "v1.5.8", "v1.6.0"}) {
 		t.Fatalf("final index = %v", got)
 	}
-	if got := indexOf(t, b, pub, "rc"); !slices.Equal(got, []string{"v1.5.0", "v1.5.7", "v1.5.8", "v1.6.0", "v1.6.1-rc.1"}) {
+	if got := indexOf(t, b, pub, "rc"); !slices.Equal(got, []string{"v1.5.7", "v1.5.8", "v1.6.0", "v1.6.1-rc.1"}) {
 		t.Fatalf("rc index = %v", got)
 	}
 }
@@ -223,5 +228,44 @@ func TestPruneLeavesWhatItDoesNotKnow(t *testing.T) {
 	}
 	if _, ok := b.objects["releases/notes/readme.txt"]; !ok {
 		t.Fatal("removed a folder that is not a version")
+	}
+}
+
+// When no kept version is a step to a kept release's minFrom, the oldest
+// version that is one stays, and what it needs in turn.
+func TestPruneKeepsAStepWhenNoneIsKept(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	vs := []string{"v1.3.0", "v1.4.0", "v1.4.5", "v1.5.1", "v1.6.0", "v1.6.1", "v1.6.2"}
+	mf := map[string]string{"v1.6.0": "v1.5.0", "v1.6.1": "v1.5.0", "v1.6.2": "v1.5.0", "v1.5.1": "v1.4.5"}
+	b := bucketWith(t, priv, vs, mf)
+	if _, err := prune(b, priv, false); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"v1.4.5", "v1.5.1", "v1.6.0", "v1.6.1", "v1.6.2"}
+	if left, _ := b.Versions(); !slices.Equal(left, want) {
+		t.Fatalf("folders left %v, want %v", left, want)
+	}
+	if got := indexOf(t, b, pub, "final"); !slices.Equal(got, want) {
+		t.Fatalf("final index = %v", got)
+	}
+}
+
+// A signature that cannot be written puts the index back as it was, signed,
+// and nothing is removed.
+func TestPruneAFailedSignatureLeavesTheIndexAsItWas(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	b := bucketWith(t, priv, history, nil)
+	b.failPut = "channels/final.sig"
+	beforeFinal := indexOf(t, b, pub, "final")
+	if _, err := prune(b, priv, false); err == nil {
+		t.Fatal("a failed signature was not reported")
+	}
+	for _, s := range b.log {
+		if strings.HasPrefix(s, "rm ") {
+			t.Fatalf("removed a folder: %v", b.log)
+		}
+	}
+	if got := indexOf(t, b, pub, "final"); !slices.Equal(got, beforeFinal) {
+		t.Fatalf("final index = %v, want %v", got, beforeFinal)
 	}
 }

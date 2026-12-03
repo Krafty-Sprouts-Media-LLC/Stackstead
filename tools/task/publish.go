@@ -165,9 +165,6 @@ func signingKey() error {
 	return nil
 }
 
-// publish signs dist/release and uploads it to the release bucket. Without
-// STACKSTEAD_SIGNING_KEY it says so and does nothing, so a release still
-// works before the bucket is set up.
 // signingKeyFromEnv reads STACKSTEAD_SIGNING_KEY. Without it, it says so and
 // ok is false, so a release still works before the bucket is set up.
 func signingKeyFromEnv() (ed25519.PrivateKey, bool, error) {
@@ -183,6 +180,9 @@ func signingKeyFromEnv() (ed25519.PrivateKey, bool, error) {
 	return ed25519.NewKeyFromSeed(seed), true, nil
 }
 
+// publish signs dist/release and uploads it to the release bucket, then
+// prunes it. Without STACKSTEAD_SIGNING_KEY it says so and does nothing, so
+// a release still works before the bucket is set up.
 func publish() error {
 	priv, ok, err := signingKeyFromEnv()
 	if err != nil || !ok {
@@ -271,8 +271,9 @@ func publish() error {
 	// Then the bucket keeps only what is needed (owner, 2026-12-03). The
 	// release is published either way; a failed prune is said, and runs
 	// again with the next release or `task prune`.
-	if err := runPrune(s3Bucket{base: base, endpoint: endpoint}, priv, false); err != nil {
-		fmt.Fprintf(os.Stderr, "Pruning the release bucket failed: %v\n", err)
+	// The version just published always stays, even an older patch.
+	if err := runPrune(s3Bucket{base: base, endpoint: endpoint}, priv, false, version); err != nil {
+		fmt.Fprintf(os.Stderr, "::warning::Pruning the release bucket failed: %v\n", err)
 	}
 	return nil
 }

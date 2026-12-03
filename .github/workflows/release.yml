@@ -24,7 +24,10 @@ on:
 permissions:
   contents: write
   actions: read  # to read CI's result on the tagged commit
-# One release at a time: two would race on the bucket's channel indexes.
+# One release or prune at a time: two would race on the bucket's channel
+# indexes. GitHub keeps only one waiting run in the group, and a newer one
+# cancels it: start a prune by hand only when no release is running or
+# waiting (a cancelled release is run again with "Re-run all jobs").
 concurrency:
   group: release
   cancel-in-progress: false

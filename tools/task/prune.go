@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/update"
@@ -40,9 +41,14 @@ var pruneChannels = []string{"rc", "final"}
 const keepFinals = 3
 
 // keptVersions is what the bucket keeps of versions (folders and index
-// entries), as described above.
-func keptVersions(versions []string, indexes map[string]update.Index) map[string]bool {
+// entries), as described above. Only a version with its folder and an
+// index entry (whole) counts toward the newest releases kept; also is kept
+// whatever it is (the version being published).
+func keptVersions(versions []string, whole func(string) bool, indexes map[string]update.Index, also ...string) map[string]bool {
 	keep := map[string]bool{}
+	for _, v := range also {
+		keep[v] = true
+	}
 	type pv struct {
 		s string
 		v update.Version
@@ -50,7 +56,7 @@ func keptVersions(versions []string, indexes map[string]update.Index) map[string
 	var finals, rcs []pv
 	for _, s := range versions {
 		v, err := update.ParseVersion(s)
-		if err != nil {
+		if err != nil || !whole(s) {
 			continue
 		}
 		if v.IsRC() {
@@ -77,6 +83,10 @@ func keptVersions(versions []string, indexes map[string]update.Index) map[string
 		keep[rcs[0].s] = true
 	}
 	minFrom := map[string]string{}
+	finalIdx := map[string]bool{}
+	for _, e := range indexes["final"].Versions {
+		finalIdx[e.Version] = true
+	}
 	for _, idx := range indexes {
 		var newest *update.Version
 		newestS := ""
@@ -92,13 +102,41 @@ func keptVersions(versions []string, indexes map[string]update.Index) map[string
 			keep[newestS] = true
 		}
 	}
-	// What a kept version must be reached from first stays too, and what
-	// that one needs in turn.
+	// A server older than a kept version's minFrom must first update to a
+	// version from minFrom up (update.Pick): one such step stays, the
+	// oldest whole one below the kept version (a final one for a final
+	// release, which is all a server on the final channel sees), unless one
+	// is kept already; and what that one needs, in turn.
 	for changed := true; changed; {
 		changed = false
-		for v := range keep {
-			if m := minFrom[v]; m != "" && !keep[m] && slices.Contains(versions, m) {
-				keep[m] = true
+		for k := range keep {
+			m := minFrom[k]
+			if m == "" {
+				continue
+			}
+			kv, err1 := update.ParseVersion(k)
+			mv, err2 := update.ParseVersion(m)
+			if err1 != nil || err2 != nil {
+				continue
+			}
+			var step string
+			var stepV update.Version
+			covered := false
+			for _, s := range versions {
+				v, err := update.ParseVersion(s)
+				if err != nil || v.Less(mv) || !v.Less(kv) || !whole(s) || (!kv.IsRC() && (v.IsRC() || !finalIdx[s])) {
+					continue
+				}
+				if keep[s] {
+					covered = true
+					break
+				}
+				if step == "" || v.Less(stepV) {
+					step, stepV = s, v
+				}
+			}
+			if !covered && step != "" {
+				keep[step] = true
 				changed = true
 			}
 		}
@@ -111,7 +149,7 @@ func keptVersions(versions []string, indexes map[string]update.Index) map[string
 // changing nothing). The indexes, read only if priv's key signed them, are
 // written first; a folder whose removal fails is reported, and the indexes
 // stay valid, since they no longer list it.
-func prune(b releaseBucket, priv ed25519.PrivateKey, dryRun bool) ([]string, error) {
+func prune(b releaseBucket, priv ed25519.PrivateKey, dryRun bool, also ...string) ([]string, error) {
 	pub := priv.Public().(ed25519.PublicKey)
 	folders, err := b.Versions()
 	if err != nil {
@@ -146,7 +184,14 @@ func prune(b releaseBucket, priv ed25519.PrivateKey, dryRun bool) ([]string, err
 			}
 		}
 	}
-	keep := keptVersions(all, indexes)
+	listed := map[string]bool{}
+	for _, idx := range indexes {
+		for _, e := range idx.Versions {
+			listed[e.Version] = true
+		}
+	}
+	whole := func(v string) bool { return listed[v] && slices.Contains(folders, v) }
+	keep := keptVersions(all, whole, indexes, also...)
 	var gone []string
 	for _, v := range all {
 		if _, err := update.ParseVersion(v); err == nil && !keep[v] {
@@ -176,11 +221,8 @@ func prune(b releaseBucket, priv ed25519.PrivateKey, dryRun bool) ([]string, err
 		if err != nil {
 			return nil, err
 		}
-		if err := b.Put("channels/"+ch+".json", body); err != nil {
-			return nil, fmt.Errorf("updating channel %s failed: %w", ch, err)
-		}
-		if err := b.Put("channels/"+ch+".sig", ed25519.Sign(priv, body)); err != nil {
-			return nil, fmt.Errorf("signing channel %s failed: %w", ch, err)
+		if err := putSigned(b, priv, ch, body, idx); err != nil {
+			return nil, err
 		}
 	}
 	var failed []string
@@ -199,6 +241,34 @@ func prune(b releaseBucket, priv ed25519.PrivateKey, dryRun bool) ([]string, err
 		return removed, fmt.Errorf("could not remove %s; the channel indexes no longer list them, so run the prune again", strings.Join(failed, ", "))
 	}
 	return gone, nil
+}
+
+// putSigned writes a channel's index and then its signature, trying each a
+// few times. Should the signature still fail, the index as it was goes back
+// with its signature, so the bucket always holds a signed pair: an index
+// signed by nothing would stop every control server's updates and every
+// later publish.
+func putSigned(b releaseBucket, priv ed25519.PrivateKey, ch string, body []byte, was update.Index) error {
+	try := func(key string, data []byte) error {
+		var err error
+		for range 3 {
+			if err = b.Put(key, data); err == nil {
+				return nil
+			}
+		}
+		return err
+	}
+	if err := try("channels/"+ch+".json", body); err != nil {
+		return fmt.Errorf("updating channel %s failed, so nothing was removed: %w", ch, err)
+	}
+	if err := try("channels/"+ch+".sig", ed25519.Sign(priv, body)); err != nil {
+		old, merr := json.MarshalIndent(was, "", "  ")
+		if merr == nil && try("channels/"+ch+".json", old) == nil && try("channels/"+ch+".sig", ed25519.Sign(priv, old)) == nil {
+			return fmt.Errorf("signing channel %s failed, so it was put back as it was and nothing was removed: %w", ch, err)
+		}
+		return fmt.Errorf("signing channel %s failed, and putting it back failed too: control servers cannot update until channels/%s.json and .sig match. Run the prune again: %w", ch, ch, err)
+	}
+	return nil
 }
 
 // s3Bucket is the release bucket through the aws command line.
@@ -254,18 +324,26 @@ func (s s3Bucket) RemoveVersion(v string) error {
 	return err
 }
 
-// pruneTask is `task prune`: the prune on its own. DRY_RUN=1 only lists what
-// it would remove.
+// pruneTask is `task prune`: the prune on its own. It only lists what it
+// would remove unless DRY_RUN=false.
 func pruneTask() error {
+	dryRun := true
+	if v := os.Getenv("DRY_RUN"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("DRY_RUN is %q: set it to true (only list) or false (remove)", v)
+		}
+		dryRun = b
+	}
 	priv, b, ok, err := releaseBucketFromEnv()
 	if err != nil || !ok {
 		return err
 	}
-	return runPrune(b, priv, os.Getenv("DRY_RUN") == "1" || os.Getenv("DRY_RUN") == "true")
+	return runPrune(b, priv, dryRun)
 }
 
-func runPrune(b releaseBucket, priv ed25519.PrivateKey, dryRun bool) error {
-	gone, err := prune(b, priv, dryRun)
+func runPrune(b releaseBucket, priv ed25519.PrivateKey, dryRun bool, also ...string) error {
+	gone, err := prune(b, priv, dryRun, also...)
 	verb := "Removed"
 	if dryRun {
 		verb = "Would remove"
