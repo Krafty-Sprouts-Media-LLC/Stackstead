@@ -244,7 +244,13 @@ func TestEnvironmentCopy_KeepsTheOrderOfLinks(t *testing.T) {
 			pw[s.Name], _ = variables.ValueOf(ctx, f.pool, f.box, f.ws, s.ID, "POSTGRES_PASSWORD")
 		}
 	}
-	auto, _ := databases.Automatic(f.box)(ctx, f.pool, copyWeb)
+	if pw["notes-db"] == "" || pw["analytics-db"] == "" || pw["notes-db"] == pw["analytics-db"] {
+		t.Fatalf("the copy's databases have no passwords of their own: %v", pw)
+	}
+	auto, err := databases.Automatic(f.box)(ctx, f.pool, copyWeb)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(auto["DATABASE_URL"].Value, pw["notes-db"]) || !strings.Contains(auto["DATABASE_URL_ANALYTICS_DB"].Value, pw["analytics-db"]) {
 		t.Fatalf("in the copy, DATABASE_URL = %q, DATABASE_URL_ANALYTICS_DB = %q; want notes-db first, as linked", auto["DATABASE_URL"].Value, auto["DATABASE_URL_ANALYTICS_DB"].Value)
 	}

@@ -677,7 +677,7 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 		// DATABASE_URL (#1257).
 		for i, db := range p.Databases {
 			if to, ok := ids[db]; ok {
-				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at) values ($1, $2, now() + $3 * interval '1 millisecond') on conflict do nothing`, to, app, i); err != nil {
+				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at) values ($1, $2, now() + $3::int * interval '1 millisecond') on conflict do nothing`, to, app, i); err != nil {
 					return reviveEnv{}, err
 				}
 			}
