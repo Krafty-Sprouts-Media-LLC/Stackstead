@@ -781,15 +781,19 @@ func agentSums(dataDir string) map[string]string {
 	return out
 }
 
-// ownSecrets are the control server's own secrets that its log could quote
-// (#880): its database password. They are hidden in the log as shown.
+// ownSecrets are the secrets the control server is started with that its
+// log could quote (#880, #1259): its database password and master key. The
+// ones it keeps in its database are added when the log is read.
 func ownSecrets(cfg config.Config) []string {
-	u, err := url.Parse(cfg.DatabaseURL)
-	if err != nil || u.User == nil {
-		return nil
+	var out []string
+	if u, err := url.Parse(cfg.DatabaseURL); err == nil && u.User != nil {
+		if p, ok := u.User.Password(); ok && p != "" {
+			out = append(out, p)
+		}
 	}
-	if p, ok := u.User.Password(); ok && p != "" {
-		return []string{p}
+	// The master key itself (#1259); the dashboard masks its hex too.
+	if key, err := os.ReadFile(filepath.Join(cfg.DataDir, "master.key")); err == nil && len(key) > 0 {
+		out = append(out, string(key))
 	}
-	return nil
+	return out
 }

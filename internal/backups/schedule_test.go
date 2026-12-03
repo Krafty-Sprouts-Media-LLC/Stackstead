@@ -10,7 +10,9 @@ import (
 )
 
 func TestScheduleSlots(t *testing.T) {
-	d := func(y int, mo time.Month, day, h, m int) time.Time { return time.Date(y, mo, day, h, m, 0, 0, time.UTC) }
+	d := func(y int, mo time.Month, day, h, m int) time.Time {
+		return time.Date(y, mo, day, h, m, 0, 0, time.UTC)
+	}
 	for _, c := range []struct {
 		name       string
 		p          Policy

@@ -263,6 +263,11 @@ func TestJoin_WrongHostnameFailsTLS(t *testing.T) {
 func TestJoin_SavesStateFiles(t *testing.T) {
 	b := newBrain(t)
 	dir := t.TempDir()
+	// A server joined again (to another workspace, say) keeps none of the
+	// log it kept before: its new owners never read the old ones' lines (#1259).
+	old := filepath.Join(agent.OwnLogDir(dir), "helper", "2026-12-01.log.gz")
+	_ = os.MkdirAll(filepath.Dir(old), 0o700)
+	_ = os.WriteFile(old, []byte("x"), 0o600)
 	if err := agent.Join(context.Background(), joinOpts(b, dir)); err != nil {
 		t.Fatal(err)
 	}
@@ -274,6 +279,9 @@ func TestJoin_SavesStateFiles(t *testing.T) {
 	st, err := agent.LoadState(dir)
 	if err != nil || st.ServerID == "" || !strings.HasPrefix(st.ConnectURL, "wss://") {
 		t.Fatalf("state = %+v, %v", st, err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("the log kept before joining is still there: %v", err)
 	}
 }
 

@@ -9,6 +9,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -18,8 +19,20 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/assistant"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logs"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/update"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -92,44 +105,62 @@ func cleanPage(p proto.LogPage, clean func(string) string) proto.LogPage {
 const cleanerTTL = 5 * time.Second
 
 // ownCleaners keeps built cleaners briefly, by database and whose log
-// they mask.
+// they mask. Each key builds on its own: a slow build for one workspace does
+// not hold up another's search (#1259).
 type ownCleaners struct {
 	mu   sync.Mutex
-	byOf map[string]ownCleaner
+	byOf map[string]*ownCleaner
 }
 
 type ownCleaner struct {
+	mu sync.Mutex // one build at a time for this key
 	fn func(string) string
 	at time.Time
 }
 
-var cleaners = &ownCleaners{byOf: map[string]ownCleaner{}}
+var cleaners = &ownCleaners{byOf: map[string]*ownCleaner{}}
 
 // get returns the cleaner for key, building it with build when it is older
 // than cleanerTTL.
 func (c *ownCleaners) get(key string, now time.Time, build func() (func(string) string, error)) (func(string) string, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if x, ok := c.byOf[key]; ok && now.Sub(x.at) < cleanerTTL {
+	for k, x := range c.byOf { // drop the stale ones nobody is building
+		if x.mu.TryLock() {
+			if now.Sub(x.at) >= cleanerTTL {
+				delete(c.byOf, k)
+			}
+			x.mu.Unlock()
+		}
+	}
+	x, ok := c.byOf[key]
+	if !ok {
+		x = &ownCleaner{}
+		c.byOf[key] = x
+	}
+	c.mu.Unlock()
+
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.fn != nil && now.Sub(x.at) < cleanerTTL {
 		return x.fn, nil
 	}
 	fn, err := build()
 	if err != nil {
 		return nil, err
 	}
-	for k, x := range c.byOf { // drop the stale ones
-		if now.Sub(x.at) >= cleanerTTL {
-			delete(c.byOf, k)
-		}
-	}
-	c.byOf[key] = ownCleaner{fn: fn, at: now}
+	// Fresh from when it was built, not from when it was asked for.
+	x.fn, x.at = fn, time.Now()
 	return fn, nil
 }
 
 // controlLogCleaner hides every service's secrets and the control server's own.
 func (s *server) controlLogCleaner(r *http.Request) (func(string) string, error) {
 	return cleaners.get(fmt.Sprintf("%p|control", s.Pool), time.Now(), func() (func(string) string, error) {
-		return variables.InstanceCleaner(r.Context(), s.Pool, s.Box, s.OwnSecrets...)
+		values, err := s.controlSecrets(r.Context())
+		if err != nil {
+			return nil, err
+		}
+		return variables.InstanceCleaner(r.Context(), s.Pool, s.Box, values...)
 	})
 }
 
@@ -202,6 +233,13 @@ func (s *server) helperLog(w http.ResponseWriter, r *http.Request, kind proto.Jo
 		WriteError(w, errHelperOffline, s.Logf)
 		return
 	}
+	// A helper of 1.6.1's first builds kept its log where the control
+	// server's was, so its page could hold the control server's lines: it
+	// shows nothing until it is updated (#1259).
+	if page.Writer != logkeep.Helper.Service {
+		WriteError(w, errHelperTooOld, s.Logf)
+		return
+	}
 	writeJSON(w, 200, cleanPage(page, func(t string) string { return t }))
 }
 
@@ -215,4 +253,29 @@ func (s *server) searchHelperLog(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) helperLogAround(w http.ResponseWriter, r *http.Request) {
 	s.helperLog(w, r, proto.JobOwnLogAround, proto.LogQuery{ServiceID: "own", Around: r.URL.Query().Get("cursor")})
+}
+
+// controlSecrets is every secret the control server holds, opened, so its
+// own log never shows one (#1259): the ones it is started with (its
+// database password, its master key), every backup storage's key and the
+// platform backup key, every connection's token, every alert channel's and
+// mail service's secret, the release source's key, its CA key, the GitHub
+// app's keys, every move's keys, every API token's webhook secret, every
+// assistant key and every database user's password.
+func (s *server) controlSecrets(ctx context.Context) ([]string, error) {
+	var values []string
+	for _, v := range s.OwnSecrets {
+		values = append(values, secrets.Forms([]byte(v))...)
+	}
+	for _, of := range []func(context.Context, secrets.Querier, *secrets.Box) ([]string, error){
+		backups.SecretValues, integrations.SecretValues, notify.SecretValues, update.SecretValues, pki.SecretValues,
+		github.SecretValues, importer.SecretValues, tokens.SecretValues, assistant.SecretValues, databases.SecretValues,
+	} {
+		v, err := of(ctx, s.Pool, s.Box)
+		if err != nil {
+			return nil, err
+		}
+		values = append(values, v...)
+	}
+	return values, nil
 }

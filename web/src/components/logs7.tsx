@@ -56,7 +56,8 @@ export function byTime(a: { at: string }, b: { at: string }) {
 
 /** Lines to CSV: a header, then one row per line, quoted where needed. */
 export function toCsv(rows: { at: string; part: string; level?: string; text: string }[]) {
-	const cell = (s: string) => `"${s.replaceAll('"', '""')}"`
+	// A cell a spreadsheet would run as a formula is kept as text (#1259).
+	const cell = (s: string) => `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replaceAll('"', '""')}"`
 	return [
 		'time,part,level,message',
 		...rows.map((r) => [cell(r.at), cell(r.part), cell(r.level ?? ''), cell(r.text)].join(',')),

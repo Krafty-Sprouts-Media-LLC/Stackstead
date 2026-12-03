@@ -132,5 +132,10 @@ func Join(ctx context.Context, o JoinOptions) error {
 	if err := writeFile(o.StateDir, caFile, caPEM, 0o644); err != nil {
 		return err
 	}
+	// The log kept before belongs to whoever had the server then: a server
+	// joined again keeps none of it (#1259).
+	if err := os.RemoveAll(OwnLogDir(o.StateDir)); err != nil {
+		return fmt.Errorf("remove the log kept before joining: %w", err)
+	}
 	return saveState(o.StateDir, State{ControlURL: o.ControlURL, ConnectURL: jr.ConnectURL, ServerID: jr.ServerID, LastResortConnectURLs: []string{jr.ConnectURL}})
 }
