@@ -35,6 +35,7 @@ export const cn = createCn({
 						'avatar',
 						'log',
 						'log-tag',
+						'pick-tag',
 						'log-note',
 						'fine',
 						'h3',
