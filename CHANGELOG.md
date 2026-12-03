@@ -7,7 +7,11 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Added
+- **Add an app sets the release step.** It shows a **Release step** before Deploy: the one your Compose file names (`x-stackstead: release-step`), or one it suggests when it finds migrations (Prisma, Rails, Django, Laravel, a `migrate` script, or a Compose service or command that migrates). Change or clear it there; it is saved on the app's deploy group, and the first deploy runs it once, after the databases start and before the app's parts. Before, nothing set it, so an app's tables were never made ([#1195](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1195)). A Compose service that only migrates is left out, since its command is now the release step.
+
 ### Fixed
+- **A deploy group's release step runs in the image built from your repository,** not in a ready-made image of the same group, such as an app's MinIO, which has none of the app's tools ([#1195](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1195)).
 - **A staging or preview copy, and a deleted app brought back, keep what each variable means.** A value filled in at deploy (such as one that uses another variable) is filled in in the copy too, from the copy's own values, instead of being kept as the typed text; a value Add an app made for the app's parts stays the app's, so a part added later reads it without asking ([#1225](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1225)). A secret that only points at other values, such as an app's `DATABASE_URL` that points at its database's address, is copied as that link, so a staging copy reads its own database instead of asking you for the address; a secret with any text of its own is still left for you to set. A value limited to parts that no longer exist is not copied, instead of becoming every part's. Copies made before this update, and apps deleted before it, keep their values as typed.
 
 ## [1.6.0] - 2026-12-03

@@ -115,6 +115,16 @@ type Proposal struct {
 	// Todo is what only the app can change to run the Stackstead way
 	// (the app standard), kept on the app once it is made.
 	Todo []string `json:"todo"`
+	// ReleaseStep is the command proposed to run once per deploy, after the
+	// databases start and before the app's parts (#1195), and ReleaseWhy
+	// says where it came from. Empty proposes none.
+	ReleaseStep []string `json:"releaseStep"`
+	ReleaseWhy  string   `json:"releaseWhy,omitempty"`
+	// declared is a step the repository names itself (x-stackstead), as
+	// opposed to one Stackstead suggests from what it found.
+	declared bool
+	// groups are the Compose file's deploy groups, with their steps.
+	groups []compose.PlannedGroup
 }
 
 // NeedMB is the memory the kept parts need together.

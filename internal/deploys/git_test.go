@@ -725,3 +725,31 @@ func TestCheck_GitPartIsNotCheckedInARegistry(t *testing.T) {
 		t.Fatalf("problems %+v, built seen %v: a part built from Git was checked as a registry image", probs, saw)
 	}
 }
+
+// The release step runs in the image built from the repository, not in a
+// ready-made one of the same group (#1195): Add an app puts an app's MinIO
+// in its group, and its image has no `npx`.
+func TestPush_ReleaseStepRunsInTheBuiltImage(t *testing.T) {
+	g := setupGit(t)
+	files := g.service(t, g.env, "aaa-files")
+	g.group(t, []string{"npx", "prisma", "migrate", "deploy"}, files, g.web)
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	if len(ids) != 1 {
+		t.Fatalf("queued %d deployments", len(ids))
+	}
+	d := g.wait(t, ids[0])
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deployment = %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+	var ran []string
+	g.h.mu.Lock()
+	for _, j := range g.h.jobs {
+		if j.Kind == proto.JobRelease {
+			ran = append(ran, j.Service.Image)
+		}
+	}
+	g.h.mu.Unlock()
+	if len(ran) != 1 || ran[0] != d.Images[g.web].Image {
+		t.Fatalf("release step ran in %v, want once in the built image %s", ran, d.Images[g.web].Image)
+	}
+}

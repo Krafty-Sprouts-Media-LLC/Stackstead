@@ -39,6 +39,10 @@ type CreateInput struct {
 	// Empty names variables the person chose to leave empty (#810): the app
 	// starts without them, and they can be set later in Variables.
 	Empty []string `json:"empty,omitempty"`
+	// ReleaseStep is the release step the person accepted (#1195), split
+	// into words; empty runs none. Not sent, only a step the repository
+	// declares itself is saved, never one Stackstead guessed.
+	ReleaseStep *[]string `json:"releaseStep,omitempty"`
 }
 
 // SharedRepo is a repository GitHub shares with the workspace, by its ids.
@@ -251,6 +255,12 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		return actions.Result{}, actions.Invalid("Choose a server for " + name + " to run on.")
 	}
 	projectID, envID, groupID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	// The release step runs once per deploy, after the databases start and
+	// before the app's parts (#1195): the one the person accepted.
+	var release any
+	if cmd := releaseToSave(p, in.ReleaseStep); len(cmd) > 0 {
+		release = cmd
+	}
 	branch := in.Repo.DefaultBranch
 	if branch == "" {
 		branch = "main"
@@ -262,7 +272,8 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		{`insert into projects (id, workspace_id, name) values ($1, $2, $3)`, []any{projectID, c.WorkspaceID, name}},
 		{`insert into environments (id, workspace_id, project_id, name, server_id, git_branch) values ($1, $2, $3, 'production', $4, $5)`,
 			[]any{envID, c.WorkspaceID, projectID, in.ServerID, branch}},
-		{`insert into deploy_groups (id, workspace_id, environment_id, name) values ($1, $2, $3, $4)`, []any{groupID, c.WorkspaceID, envID, strings.ToLower(name)}},
+		{`insert into deploy_groups (id, workspace_id, environment_id, name, release_command) values ($1, $2, $3, $4, $5)`,
+			[]any{groupID, c.WorkspaceID, envID, strings.ToLower(name), release}},
 	} {
 		if _, err := tx.Exec(ctx, q.sql, q.args...); err != nil {
 			return actions.Result{}, err
