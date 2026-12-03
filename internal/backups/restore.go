@@ -600,8 +600,9 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 			}
 			if json.Unmarshal(res.Backup.Settings, &part) == nil && len(part.Settings) > 0 {
 				x.detail.BackupSettings = part.Settings
+				// Written only while it is still preparing, as every step here is.
 				if raw, err := json.Marshal(x.detail); err == nil {
-					if _, err := d.Pool.Exec(ctx, `update restores set detail = $2, updated_at = $3 where id = $1`, id, raw, d.now()); err != nil {
+					if _, err := d.Pool.Exec(ctx, `update restores set detail = $2, updated_at = $3 where id = $1 and state = 'preparing'`, id, raw, d.now()); err != nil {
 						d.logf("backups: restore %s: %v", id, err)
 					}
 				}

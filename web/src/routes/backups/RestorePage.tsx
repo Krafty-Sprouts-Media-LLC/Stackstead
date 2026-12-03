@@ -116,7 +116,6 @@ function H2({ children, hint }: { children: React.ReactNode; hint?: string }) {
 	)
 }
 
-/** The person's changes waiting on the services a restore's Apply deploys: they would go live with it, so Apply waits (#1099). */
 /**
  * Under "Its settings": what they are, and each one the backup would change
  * against today's (#1098). Variables are not settings: they stay as they are.
@@ -154,6 +153,7 @@ function SettingsBack({ x }: { x: Restore }) {
 	)
 }
 
+/** The person's changes waiting on the services a restore's Apply deploys: they would go live with it, so Apply waits (#1099). */
 function useApplyWaiting(ws: string, x: Restore | undefined, enabled: boolean): StagedChange[] {
 	const env = x?.environmentId ?? ''
 	const staged = useQuery({ ...stagedQuery(ws, env), enabled: enabled && !!env })
@@ -495,7 +495,9 @@ export function RestorePage({ id }: { id: string }) {
 													<SettingsBack x={x} />
 												) : (
 													<p className="text-note text-ink-3" data-v7="todo-sub">
-														Becomes the backup’s
+														{p === 'volumes'
+															? 'Its files become the backup’s'
+															: 'Its data becomes the backup’s'}
 													</p>
 												)}
 											</div>

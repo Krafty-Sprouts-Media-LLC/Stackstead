@@ -68,9 +68,14 @@ const routesWith = (settings) => async (page) => {
 }
 
 // The parts differ (the drawing puts back Telema's PostgreSQL and Redis, the seed's restore one
-// database with its settings), so each row's words are the restore's own.
-const PARTS = 'the restore’s own parts, each said in its own words'
-const KV = 'the restore’s own parts and point'
+// database with its settings): only the parts' names, and what each row says they become, are the
+// restore's own. The first row (a database in both) and the labels are compared word by word.
+const NAME = 'the part’s name'
+const VALUE = 'the restore’s own parts, by name'
+const BACKUP =
+	'the live page says “the backup’s”: a restore can come from any point, not only last night’s, so “last night’s” would be wrong for most'
+const DOWN =
+	'the server does not know how long Apply keeps the parts down (a deploy of each, with its own health check), so the live page says how it is done, not for how long'
 
 /** #1101: the last line of every part shows whole, under nothing else. */
 async function wholeLines(page) {
@@ -94,13 +99,33 @@ const elements = [
 		hide: { draw: ':scope > *', live: ':scope > *' },
 	},
 	{ name: 'put-back h2', draw: '.sec:has(.todo) > .h2', live: '[data-v7="put-back"] h2' },
-	{ name: 'todo', draw: '.todo', live: '[data-v7="todo"]', all: true, data: PARTS },
+	{
+		name: 'todo',
+		draw: '.todo:first-child',
+		live: '[data-v7="todo"]:first-child',
+		without: { draw: '.tt', live: '[data-v7="todo-title"]' },
+	},
 	{ name: 'tick', draw: '.todo .tick', live: '[data-v7="tick"]' },
-	{ name: 'todo-title', draw: '.todo .tt', live: '[data-v7="todo-title"]', data: PARTS },
-	{ name: 'todo-sub', draw: '.todo .small', live: '[data-v7="todo-sub"]', data: PARTS },
+	{ name: 'todo-title', draw: '.todo .tt', live: '[data-v7="todo-title"]', data: NAME },
+	{
+		name: 'todo-sub',
+		draw: '.todo:first-child .small',
+		live: '[data-v7="todo"]:first-child [data-v7="todo-sub"]',
+	},
 	{ name: 'apply-changes h2', draw: '.sec:has(.kv) > .h2', live: '[data-v7="apply-changes"] h2' },
-	{ name: 'kv', draw: '.kv', live: '[data-v7="kv"]', all: true, data: KV },
+	{ name: 'kv', draw: '.kv', live: '[data-v7="kv"]', all: true, data: VALUE },
+	...[1, 2, 3, 4].map((n) => ({
+		name: `kv-label ${n}`,
+		draw: `.kv:nth-child(${n}) > span:first-child`,
+		live: `[data-v7="kv"]:nth-child(${n}) > dt`,
+	})),
 ]
+
+const deliberate = {
+	'todo @text': BACKUP,
+	'todo-sub @text': BACKUP,
+	'kv-label 3 @text': DOWN,
+}
 
 const page = (settings) => ({
 	routes: routesWith(settings),
@@ -113,6 +138,7 @@ const page = (settings) => ({
 		await p.waitForSelector('.todo')
 	},
 	elements,
+	deliberate,
 })
 
 export const restore7 = {
