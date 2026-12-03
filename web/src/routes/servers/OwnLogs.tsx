@@ -3,7 +3,9 @@
 // Placed by the V7 rules (#1039): the Logs V7 layout an app's Logs tab uses
 // (redesign/v7/views/logs7.js), with When and Level on the rail and no parts,
 // since one program writes these lines. Find, Live, Around, copy and
-// download work as they do there. Lines are masked on the control server.
+// download work as they do there. The level is chosen on the control server,
+// so Errors finds every error in the range, not only the newest page's;
+// a page holds at most 500 lines. Lines are masked on the control server.
 import { useQuery } from '@tanstack/react-query'
 import { type FormEvent, Fragment, useMemo, useState } from 'react'
 import { type KeptLine, type OwnLogOf, ownLogAround, searchOwnLog } from '@/api/observe'
@@ -32,6 +34,9 @@ import { buttonVariants } from '@/components/ui/button'
 
 type Level = 'all' | 'error' | 'warn'
 
+/** How many lines: one page of the control server's search holds at most 500. */
+const OWN_CHOICES = [100, 500]
+
 /** Stackstead's own log: of says whose; who names the writer on each line. */
 export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: string }) {
 	const [time, setTime] = useState<Time>('1h')
@@ -59,12 +64,17 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 	}
 
 	const page = useQuery({
-		queryKey: ['own-logs', ...ofKey, time, range?.from, range?.to, query],
+		queryKey: ['own-logs', ...ofKey, time, range?.from, range?.to, query, level, limit],
 		refetchInterval: live ? LIVE_EVERY_MS : false,
 		retry: false,
 		queryFn: async () => {
 			const r = span()
-			const p = await searchOwnLog(of, { ...r, q: query })
+			const p = await searchOwnLog(of, {
+				...r,
+				q: query,
+				level: level === 'all' ? '' : level,
+				limit,
+			})
 			return { ...r, lines: p.lines, buckets: p.buckets ?? [] }
 		},
 	})
@@ -81,8 +91,13 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 		const last = f.slice(-limit)
 		return newest ? [...last].reverse() : last
 	}, [source, level, limit, newest])
+	// The chart counts every error in the range; without it (Live), the lines read.
+	const buckets = page.data?.buckets ?? []
 	const levels = {
-		error: source.filter((r) => r.level === 'error').length,
+		all: buckets.length ? buckets.reduce((n, b) => n + b.matches, 0) : source.length,
+		error: buckets.length
+			? buckets.reduce((n, b) => n + b.errors, 0)
+			: source.filter((r) => r.level === 'error').length,
 		warn: source.filter((r) => r.level === 'warn').length,
 	}
 	const rows: KeptLine[] = around && aroundQ.data ? [...aroundQ.data.lines].sort(byTime) : around ? [] : shown
@@ -98,7 +113,6 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 	const manyDays = rows.length > 1 && dayOf(rows[0].at) !== dayOf(rows[rows.length - 1].at)
 	const fresh = frozen ? Math.max(0, all.length - frozen.length) : 0
 	const asText = () => rows.map((r) => `${r.at} ${who} ${r.level ?? ''} ${r.text}`).join('\n')
-	const buckets = page.data?.buckets ?? []
 
 	const submit = (e: FormEvent) => {
 		e.preventDefault()
@@ -142,7 +156,7 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 						v7="l7-level"
 						on={level === 'all'}
 						label="Every line"
-						n={source.length}
+						n={levels.all}
 						onClick={() => setLevel('all')}
 					/>
 					<Facet
@@ -314,6 +328,7 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 					setWrap={setWrap}
 					times={times}
 					setTimes={setTimes}
+					choices={OWN_CHOICES}
 				/>
 			</section>
 		</div>

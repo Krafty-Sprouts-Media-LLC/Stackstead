@@ -309,6 +309,7 @@ export function LogFoot({
 	setWrap,
 	times,
 	setTimes,
+	choices = LINE_CHOICES,
 }: {
 	count: number
 	limit: number
@@ -319,6 +320,8 @@ export function LogFoot({
 	setWrap: (f: (v: boolean) => boolean) => void
 	times: boolean
 	setTimes: (f: (v: boolean) => boolean) => void
+	/** The choices of how many lines; LINE_CHOICES unless one page holds fewer. */
+	choices?: number[]
 }) {
 	return (
 		<div
@@ -334,7 +337,7 @@ export function LogFoot({
 				onChange={(e) => setLimit(Number(e.target.value))}
 				className="h-7 w-auto rounded-9 bg-bg px-2.75 text-note text-ink shadow-edge outline-none focus:shadow-focus"
 			>
-				{LINE_CHOICES.map((n) => (
+				{choices.map((n) => (
 					<option key={n} value={n}>
 						At most {n}
 					</option>

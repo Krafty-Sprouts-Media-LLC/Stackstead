@@ -85,9 +85,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 			// instance admins can read it in the dashboard (#880).
 			own := logkeep.NewOwn(filepath.Join(cfg.DataDir, "own-log"), "control server")
 			go own.Run(ctx)
-			logger := log.New(io.MultiWriter(stderr, own), "", log.LstdFlags)
+			logger := log.New(io.MultiWriter(own, stderr), "", log.LstdFlags) // own first: it never fails
 			logger.Printf("Stackstead control server %s starting", Version)
 			err = serve(ctx, cfg, serveOptions{Logf: logger.Printf, OwnLog: own})
+			// Why it stopped is kept too, written before the program ends.
+			if err != nil {
+				_, _ = own.Write([]byte(err.Error() + "\n"))
+			}
+			_ = own.Store.Flush()
 		}
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)

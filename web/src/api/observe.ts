@@ -121,6 +121,8 @@ export interface LogSearch {
 	level?: '' | 'error' | 'warn'
 	cursor?: string
 	env?: string
+	/** At most this many lines (the control server reads at most 500 a page). */
+	limit?: number
 }
 
 const svc = (ws: string, id: string) => `/api/v1/workspaces/${ws}/services/${id}`
@@ -252,6 +254,7 @@ export function searchOwnLog(of: OwnLogOf, s: LogSearch): Promise<LogPage> {
 	if (s.q) p.set('q', s.q)
 	if (s.level) p.set('level', s.level)
 	if (s.cursor) p.set('cursor', s.cursor)
+	if (s.limit) p.set('limit', String(s.limit))
 	return api<LogPage>(`${ownLogBase(of)}?${p}`).then((r) => ({
 		...r,
 		lines: r.lines ?? [],

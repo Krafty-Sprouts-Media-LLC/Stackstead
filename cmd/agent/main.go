@@ -117,7 +117,7 @@ func runLoop(args []string, stderr io.Writer) int {
 	// show it on the server's Logs tab (#880).
 	own := logkeep.NewOwn(agent.OwnLogRoot, "helper")
 	go own.Run(ctx)
-	logger := log.New(io.MultiWriter(stderr, own), "", log.LstdFlags)
+	logger := log.New(io.MultiWriter(own, stderr), "", log.LstdFlags) // own first: it never fails
 	o := agent.RunOptions{StateDir: *state, Collector: agent.NewSystemCollector(""), Logf: logger.Printf, OwnLog: own}
 	if exe, err := os.Executable(); err == nil {
 		o.BinPath = exe
@@ -126,7 +126,14 @@ func runLoop(args []string, stderr io.Writer) int {
 	hostUser(ctx, logger)
 	overcommit(ctx, logger)
 	o.Reconciler, o.DockerVersion = apps(ctx, *state, logger)
-	if err := agent.Run(ctx, o); errors.Is(err, agent.ErrRestart) {
+	err := agent.Run(ctx, o)
+	// The last lines (an update's "restarting", or why it stopped) are kept
+	// before the program ends.
+	if err != nil && !errors.Is(err, agent.ErrRestart) {
+		_, _ = own.Write([]byte(err.Error() + "\n"))
+	}
+	_ = own.Store.Flush()
+	if errors.Is(err, agent.ErrRestart) {
 		return agent.ExitRestart // systemd starts the helper again
 	} else if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)

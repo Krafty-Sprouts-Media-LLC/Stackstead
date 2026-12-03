@@ -9,6 +9,7 @@ package variables
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/url"
 	"regexp"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 )
 
@@ -78,19 +80,27 @@ func CleanerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, servi
 	return CleanerOf(values), nil
 }
 
-// ServerCleaner is CleanerFor every service that runs on server, so a
-// helper's own log, which may quote any of them, hides all their secrets
-// (#880). Like CleanerFor, it errors when the values cannot be loaded.
-func ServerCleaner(ctx context.Context, q db.Querier, box *secrets.Box, wsID, server uuid.UUID) (func(string) string, error) {
-	return cleanerOfServices(ctx, q, box, `select s.id from services s join environments e on e.id = s.environment_id
-		where e.server_id = $1 and s.workspace_id = $2`, server, wsID)
+// WorkspaceCleaner hides the secrets of every service in a workspace,
+// databases included, for a helper's own log (#880): its log may quote any
+// service that runs or ever ran on its server, and the workspace's admins,
+// who read it, may open all of them anyway. Like CleanerFor, it errors when
+// the values cannot be loaded.
+func WorkspaceCleaner(ctx context.Context, q db.Querier, box *secrets.Box, wsID uuid.UUID) (func(string) string, error) {
+	return cleanerOfServices(ctx, q, box, `select workspace_id, id from services where workspace_id = $1`, []any{wsID})
 }
 
 // InstanceCleaner hides the secrets of every service in every workspace, and
 // extra (the control server's own, such as its database password), for the
 // control server's own log, which instance admins read (#880).
 func InstanceCleaner(ctx context.Context, q db.Querier, box *secrets.Box, extra ...string) (func(string) string, error) {
-	rows, err := q.Query(ctx, `select workspace_id, id from services`)
+	return cleanerOfServices(ctx, q, box, `select workspace_id, id from services`, nil, extra...)
+}
+
+// cleanerOfServices loads the secret values of the services the query finds
+// (workspace_id, id), plus extra. A service removed while they load is
+// skipped: its values are gone with it.
+func cleanerOfServices(ctx context.Context, q db.Querier, box *secrets.Box, query string, args []any, extra ...string) (func(string) string, error) {
+	rows, err := q.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -111,37 +121,9 @@ func InstanceCleaner(ctx context.Context, q db.Querier, box *secrets.Box, extra 
 	values := append([]string(nil), extra...)
 	for _, r := range refs {
 		v, err := secretValues(ctx, q, box, r.ws, r.id)
-		if err != nil {
-			return nil, err
+		if errors.Is(err, projects.ErrNotFound) {
+			continue
 		}
-		values = append(values, v...)
-	}
-	return CleanerOf(values), nil
-}
-
-// cleanerOfServices loads the secret values of the services the query finds
-// (by server and workspace) and of the databases linked to them.
-func cleanerOfServices(ctx context.Context, q db.Querier, box *secrets.Box, query string, server, wsID uuid.UUID) (func(string) string, error) {
-	rows, err := q.Query(ctx, query, server, wsID)
-	if err != nil {
-		return nil, err
-	}
-	var ids []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	var values []string
-	for _, id := range ids {
-		v, err := secretValues(ctx, q, box, wsID, id)
 		if err != nil {
 			return nil, err
 		}
