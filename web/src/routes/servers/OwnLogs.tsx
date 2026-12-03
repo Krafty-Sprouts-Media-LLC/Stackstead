@@ -225,7 +225,7 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 						className={buttonVariants({ variant: 'ghost', size: 'sm' })}
 						onClick={() => {
 							download(`${file}-log-${today()}.log`, asText(), 'text/plain')
-							void ownLogDownloaded(of, 'log', rows.length).catch(() => {})
+							if (rows.length) void ownLogDownloaded(of, 'log', rows.length).catch(() => {})
 						}}
 					>
 						<Glyph name="download" size="sm" />
@@ -241,7 +241,7 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 								toCsv(rows.map((r) => ({ ...r, part: who }))),
 								'text/csv',
 							)
-							void ownLogDownloaded(of, 'csv', rows.length).catch(() => {})
+							if (rows.length) void ownLogDownloaded(of, 'csv', rows.length).catch(() => {})
 						}}
 					>
 						<Glyph name="download" size="sm" />
