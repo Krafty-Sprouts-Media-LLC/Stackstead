@@ -221,7 +221,7 @@ func TestUpgradeFailureGoesBack(t *testing.T) {
 		}, 3, "did not take the dump"},
 		// #1268: an upgrade that would leave the app's tables without their
 		// own owners stops before the switch, saying so.
-		{"the owners", func(u *upWorld) { u.noOwners = true }, 3, "Restored without the app's own owners: the app's own roles could not be made"},
+		{"the owners", func(u *upWorld) { u.noOwners = true }, 3, "the tables would lose their own owners (the app's own roles could not be made"},
 		{"the checks", func(u *upWorld) { u.differ = true }, 4, ""},
 		{"the new check", func(u *upWorld) { u.fail["check-new"] = "the server is busy" }, 4, "could not check it on PostgreSQL 18"},
 		{"the users", func(u *upWorld) { u.users.remakeErr = errors.New("notes_web could not be made again: refused") }, 5, "notes_web could not be made again"},

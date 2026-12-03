@@ -323,7 +323,9 @@ func pgEnsureRoles(ctx context.Context, exec DBExec, user, db string, names []st
 	if sql.Len() == 0 {
 		return nil, nil
 	}
-	if stderr, err := exec(ctx, []string{"psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-U", user, "-d", db, "-f", "-"}, strings.NewReader(sql.String()), io.Discard); err != nil {
+	// All or none: a role left made by a failed batch would never be
+	// removed (#1268).
+	if stderr, err := exec(ctx, []string{"psql", "-X", "-q", "-1", "-v", "ON_ERROR_STOP=1", "-U", user, "-d", db, "-f", "-"}, strings.NewReader(sql.String()), io.Discard); err != nil {
 		return nil, roleError(stderr, err)
 	}
 	return noLogin, nil
