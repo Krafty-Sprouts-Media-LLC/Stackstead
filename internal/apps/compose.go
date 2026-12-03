@@ -96,8 +96,14 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 		switch {
 		case ps.Build != nil:
 			x.Kind, x.Dockerfile, x.Context, x.Target = KindBuild, ps.Build.Dockerfile, ps.Build.Context, ps.Build.Target
-			port, health, base, ok := parseStage(readFile(ps.Build.Dockerfile), x.Target)
-			if !ok {
+			df := readFile(ps.Build.Dockerfile)
+			port, health, base, ok, last := parseStage(df, x.Target)
+			if last {
+				// The last stage is what a build without a target makes:
+				// the same image as a part that names none.
+				x.Target, ps.Build.Target = "", ""
+			}
+			if !ok && len(df) > 0 {
 				p.Warnings = append(p.Warnings, x.Name+" builds the "+x.Target+" stage, which its Dockerfile ("+ps.Build.Dockerfile+") does not have, so its build would fail. Name one of its stages in the Compose file, or change it in the part's Settings, Code, once it is added.")
 			}
 			if x.Port == 0 {

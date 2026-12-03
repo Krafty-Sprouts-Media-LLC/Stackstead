@@ -69,3 +69,50 @@ func TestComposeTargetIsKeptOnThePart(t *testing.T) {
 		t.Fatalf("targets %s", got)
 	}
 }
+
+// #1296 review: a stage built FROM an earlier one keeps what it exposes; a
+// target that is the last stage builds what no target builds.
+func TestParseStageInheritsAndKnowsTheLast(t *testing.T) {
+	df := []byte("FROM node:22 AS base\nEXPOSE 3000\nFROM base AS api\nRUN npm ci\nFROM base AS prod\n")
+	port, _, base, ok, last := parseStage(df, "api")
+	if port != 3000 || base != "node:22" || !ok || last {
+		t.Fatalf("api: %d %q %v %v", port, base, ok, last)
+	}
+	if _, _, _, ok, last := parseStage(df, "PROD"); !ok || !last {
+		t.Fatalf("prod: %v %v", ok, last)
+	}
+	if _, _, _, ok, _ := parseStage(df, "nope"); ok {
+		t.Fatal("a missing stage was found")
+	}
+}
+
+// The release step's folder is read from the stage it runs in.
+func TestRunsInReadsTheTargetStage(t *testing.T) {
+	df := "FROM node:22 AS runtime\nWORKDIR /app/api\nFROM node:22 AS dev\nWORKDIR /src\n"
+	if !runsIn(df, "runtime", "api") {
+		t.Fatal("runtime works in api")
+	}
+	if runsIn(df, "", "api") {
+		t.Fatal("the last stage (dev) does not")
+	}
+}
+
+// Web names the last stage, migrate none: the same image, so the release
+// step runs in web, and no warning says otherwise.
+func TestTargetThatIsTheLastStageIsTheSameImage(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build:\n      context: .\n      target: prod\n    ports: ['3000:3000']\n" +
+			"  migrate:\n    build: .\n    command: npm run migrate\n",
+		"Dockerfile":   "FROM node:22 AS deps\nRUN npm ci\nFROM deps AS prod\nEXPOSE 3000\n",
+		"package.json": `{"scripts":{"migrate":"node migrate.js"}}`,
+	}))
+	if web := part(t, p, "web"); web.Target != "" {
+		t.Fatalf("web target %q", web.Target)
+	}
+	if p.ReleaseIn != "" && p.ReleaseIn != "web" {
+		t.Fatalf("release runs in %q", p.ReleaseIn)
+	}
+	if w := strings.Join(p.Warnings, "\n"); strings.Contains(w, "which no part that runs is") {
+		t.Fatalf("warnings %q", w)
+	}
+}

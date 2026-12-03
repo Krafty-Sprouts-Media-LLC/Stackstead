@@ -103,26 +103,52 @@ func proposeRelease(p *Proposal, all map[string]bool, readFile func(string) []by
 			continue
 		}
 		p.ReleaseIn = x.Name
-		if !runsIn(string(readFile(b[0])), rel) {
+		if !runsIn(string(readFile(b[0])), b[2], rel) {
 			p.ReleaseStep = []string{"sh", "-c", "cd " + rel + " && " + strings.Join(p.ReleaseStep, " ")}
 		}
 		return
 	}
 }
 
-// runsIn says a Dockerfile's final stage, where the release step runs, puts
+// stageOf is the lines of the stage named target (#1296), or of the last
+// stage when target is "" or not found.
+func stageOf(lines []string, target string) []string {
+	start, end := -1, len(lines)
+	for i, l := range lines {
+		f := strings.Fields(l)
+		if len(f) == 0 || !strings.EqualFold(f[0], "FROM") {
+			continue
+		}
+		if start >= 0 && target != "" {
+			end = i
+			break
+		}
+		if target == "" || isStage(l, target) {
+			start = i
+		}
+	}
+	switch {
+	case start < 0 && target != "":
+		return stageOf(lines, "")
+	case start < 0:
+		return lines
+	}
+	return lines[start+1 : end]
+}
+
+// isStage says a FROM line starts the stage named target.
+func isStage(from, target string) bool {
+	f := strings.Fields(from)
+	return len(f) >= 3 && strings.EqualFold(f[len(f)-2], "AS") && strings.EqualFold(f[len(f)-1], target)
+}
+
+// runsIn says a Dockerfile's stage target (the final one when ""), where the release step runs, puts
 // folder rel of its build context where its commands run: it works in it
 // (WORKDIR …/rel) or copies only it there (COPY rel/ ., or another stage's
 // …/rel). Copied into a folder of its own (COPY rel ./rel), it is not.
-func runsIn(dockerfile, rel string) bool {
+func runsIn(dockerfile, target, rel string) bool {
 	rel = strings.Trim(strings.TrimPrefix(rel, "./"), "/")
-	lines := strings.Split(dockerfile, "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if f := strings.Fields(lines[i]); len(f) > 0 && strings.EqualFold(f[0], "FROM") {
-			lines = lines[i+1:]
-			break
-		}
-	}
+	lines := stageOf(strings.Split(dockerfile, "\n"), target)
 	workdir, here := "", false
 	for _, l := range lines {
 		f := strings.Fields(l)
@@ -274,7 +300,7 @@ func fromCommands(p *Proposal) bool {
 			if p.ReleaseIn == "" {
 				p.ReleaseIn = firstBuilt(p.Parts)
 				if p.ReleaseIn != "" {
-					p.Warnings = append(p.Warnings, "`"+x.Name+"` is built from `"+builtFrom(*x)[0]+"`, which no part that runs is, so its release step runs in `"+p.ReleaseIn+
+					p.Warnings = append(p.Warnings, "`"+x.Name+"` is built from "+builtWhat(*x)+", which no part that runs is, so its release step runs in `"+p.ReleaseIn+
 						"`'s image. If that image cannot run it, clear the step: `"+x.Name+"` is then made as a part.")
 				}
 			}

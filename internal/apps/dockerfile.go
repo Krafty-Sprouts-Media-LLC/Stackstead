@@ -20,15 +20,79 @@ var (
 // its final stage exposes (the first, when several), its health check, and
 // its final base image. Line continuations are joined; nothing is run.
 func parseDockerfile(b []byte) (port int, health *services.Health, base string) {
-	port, health, base, _ = parseStage(b, "")
+	port, health, base, _, _ = parseStage(b, "")
 	return port, health, base
 }
 
 // parseStage is parseDockerfile for the stage named target (FROM x AS
 // target, compared as BuildKit does, ignoring case), or the last stage when
-// target is "". ok is false when the Dockerfile has no such stage; what the
-// last stage says is given then (#1296).
-func parseStage(b []byte, target string) (port int, health *services.Health, base string, ok bool) {
+// target is "". A stage built FROM an earlier one starts with what that one
+// said, as Docker passes it down. ok is false when the Dockerfile has no
+// such stage; what the last stage says is given then. last says the target
+// is the last stage, which a build without a target builds too (#1296).
+func parseStage(b []byte, target string) (port int, health *services.Health, base string, ok, last bool) {
+	type stage struct {
+		name   string
+		port   int
+		health *services.Health
+		base   string
+	}
+	var all []stage
+	byName := map[string]stage{}
+	cur := -1
+	for _, l := range dockerLines(b) {
+		f := strings.Fields(l)
+		if len(f) < 2 {
+			continue
+		}
+		switch strings.ToUpper(f[0]) {
+		case "FROM":
+			if cur >= 0 && all[cur].name != "" {
+				byName[all[cur].name] = all[cur]
+			}
+			from := f[1:]
+			if strings.HasPrefix(from[0], "--platform") && len(from) > 1 {
+				from = from[1:]
+			}
+			st := stage{base: from[0]}
+			if parent, found := byName[strings.ToLower(from[0])]; found {
+				st.port, st.health, st.base = parent.port, parent.health, parent.base
+			}
+			if len(from) >= 3 && strings.EqualFold(from[1], "AS") {
+				st.name = strings.ToLower(from[2])
+			}
+			all = append(all, st)
+			cur = len(all) - 1
+		case "EXPOSE":
+			if cur >= 0 && all[cur].port == 0 {
+				p, _, _ := strings.Cut(f[1], "/")
+				all[cur].port, _ = strconv.Atoi(p)
+			}
+		case "HEALTHCHECK":
+			if cur >= 0 {
+				all[cur].health = healthOf(f[1:])
+			}
+		}
+	}
+	if len(all) == 0 {
+		return 0, nil, "", target == "", target == ""
+	}
+	pick := len(all) - 1
+	ok = target == ""
+	if target != "" {
+		for i, st := range all {
+			if st.name == strings.ToLower(target) {
+				pick, ok = i, true
+			}
+		}
+	}
+	st := all[pick]
+	return st.port, st.health, st.base, ok, ok && pick == len(all)-1
+}
+
+// dockerLines are a Dockerfile's instructions, continuations joined and
+// comments left out.
+func dockerLines(b []byte) []string {
 	var lines []string
 	var cur strings.Builder
 	sc := bufio.NewScanner(bytes.NewReader(b))
@@ -45,38 +109,7 @@ func parseStage(b []byte, target string) (port int, health *services.Health, bas
 		lines = append(lines, cur.String())
 		cur.Reset()
 	}
-	inTarget := false
-	for _, l := range lines {
-		f := strings.Fields(l)
-		if len(f) < 2 {
-			continue
-		}
-		switch strings.ToUpper(f[0]) {
-		case "FROM":
-			if inTarget {
-				// The stage asked for has ended.
-				return port, health, base, true
-			}
-			// A new stage: what an earlier one said no longer counts.
-			port, health = 0, nil
-			from := f[1:]
-			if strings.HasPrefix(from[0], "--platform") && len(from) > 1 {
-				from = from[1:]
-			}
-			base = from[0]
-			if target != "" && len(from) >= 3 && strings.EqualFold(from[1], "AS") && strings.EqualFold(from[2], target) {
-				inTarget = true
-			}
-		case "EXPOSE":
-			if port == 0 {
-				p, _, _ := strings.Cut(f[1], "/")
-				port, _ = strconv.Atoi(p)
-			}
-		case "HEALTHCHECK":
-			health = healthOf(f[1:])
-		}
-	}
-	return port, health, base, target == "" || inTarget
+	return lines
 }
 
 // healthOf turns a HEALTHCHECK's words into a check: an address it asks
