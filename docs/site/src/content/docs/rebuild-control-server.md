@@ -76,6 +76,6 @@ It asks for the storage's keys as the rebuild does. Then it:
 4. checks the copy: how many workspaces, apps, parts, variables, servers, backup storages, policies and restore points it holds; that every secret opens with the restored key; that each workspace's backup storage answers and holds its restore points;
 5. prints the report, keeps it in `/var/lib/stackstead-rehearsal/`, and removes the copy: its database, `/var/lib/stackstead`, the settings file and the program. PostgreSQL stays installed.
 
-The report ends with **Passed**, or **Failed** and how many checks failed, and says how long each step took. Keep it. A restore point the backup recorded but the storage no longer holds is named in the report: older ones are removed by keep rules every day, so that alone doesn't fail the check; the newest point of each part does.
+The report ends with **Passed**, or **Failed** and how many checks failed, and says how long each step took. Keep it. A restore point the backup recorded but the storage no longer holds is named in the report: keep rules remove points every day, so that alone doesn't fail the check. A missing point kept for good does, and so does a storage that holds none of them.
 
 If the rehearsal is stopped part way, remove what it set up with `install-control.sh --remove-rehearsal`. It only works on a machine that holds a rehearsal, never on a control server.

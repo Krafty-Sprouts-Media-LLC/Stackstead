@@ -197,9 +197,14 @@ func Secrets(ctx context.Context, q db.Querier, box *secrets.Box) Line {
 	if _, err := controlsecrets.All(tctx, q, box); err != nil {
 		return Line{Name: name, Text: "the sealed values could not be read: " + err.Error()}
 	}
+	for _, open := range controlsecrets.Counted {
+		if err := open(tctx, q, box); err != nil {
+			return Line{Name: name, Text: "the sealed values could not be read: " + err.Error()}
+		}
+	}
 	total := t.Opened + len(t.Failed)
 	l := Line{Name: name, OK: len(t.Failed) == 0,
-		Text: fmt.Sprintf("%s of %s sealed values opened (variables, storages' keys, registry and Git credentials, certificates' keys, two-step secrets, mail settings and the rest)",
+		Text: fmt.Sprintf("%s of %s sealed values opened (variables, storages' keys, registry and Git credentials, certificates, deleted apps' plans, two-step secrets, mail settings and the rest)",
 			grouped(int64(t.Opened)), grouped(int64(total)))}
 	for _, f := range limit(t.Failed, 50) {
 		l.Notes = append(l.Notes, "did not open: "+f)
@@ -220,7 +225,7 @@ type point struct {
 	id       uuid.UUID
 	snapshot string
 	at       time.Time
-	must     bool // the newest of its part, or kept for good: keep rules never remove it
+	must     bool // kept for good: keep rules never remove it
 	early    bool // made before the storage last moved: it may be in the old place
 }
 
@@ -300,19 +305,25 @@ func storage(ctx context.Context, q db.Querier, box *secrets.Box, list func(cont
 			gone = append(gone, what)
 		}
 	}
-	l.OK = len(missing) == 0
+	// Keep rules remove points every day, even the newest one the backup
+	// recorded once a newer one came; only a point kept for good, or every
+	// point at once (another place, or all lost), fails.
+	l.OK = len(missing) == 0 && (judged == 0 || found > 0)
 	l.Text = fmt.Sprintf("its key opens and the bucket answers; %s of %s restore points found", grouped(int64(found)), grouped(int64(judged)))
+	if judged > 0 && found == 0 {
+		l.Text += ": none of them is there, so this may be another place, or the points are lost"
+	}
 	if judged == 0 {
 		l.Text = "its key opens and the bucket answers; no restore points are recorded for it"
 	}
 	if len(gone) > 0 {
-		l.Text += fmt.Sprintf("; %s older ones are gone, as keep rules remove old points every day", grouped(int64(len(gone))))
+		l.Text += fmt.Sprintf("; %s are gone since the backup, as keep rules remove old points every day", grouped(int64(len(gone))))
 	}
 	if early > 0 {
 		l.Text += fmt.Sprintf("; %s made before the storage last moved were not looked for", grouped(int64(early)))
 	}
 	for _, m := range limit(missing, 20) {
-		l.Notes = append(l.Notes, "missing, though keep rules never remove it: "+m)
+		l.Notes = append(l.Notes, "missing, though it is kept for good: "+m)
 	}
 	for _, g := range limit(gone, 20) {
 		l.Notes = append(l.Notes, "gone since: "+g)
@@ -337,7 +348,7 @@ func pointsOf(ctx context.Context, q db.Querier, ws, storage uuid.UUID) ([]point
 			select p.id, p.snapshot_id, p.finished_at, coalesce(p.queued_at, p.finished_at), p.pinned, p.service_id, p.part from deleted_app_points p
 				where p.workspace_id = $1 and p.storage_id = $2 and p.snapshot_id <> '')
 		select id, snapshot_id, coalesce(finished_at, queued_at),
-			kept or row_number() over (partition by service_id, part order by coalesce(finished_at, queued_at) desc, id desc) = 1,
+			kept,
 			st.located_at is not null and queued_at <= st.located_at + interval '1 minute'
 		from pts, st`, ws, storage)
 	if err != nil {

@@ -479,6 +479,12 @@ remove_rehearsal() {
 rehearse() {
 	[ ! -f "$UNIT" ] && [ ! -f "$ENV_FILE" ] || fail "Stackstead is installed on this server. Rehearse a rebuild on a spare machine, never on a control server."
 	[ ! -e "$DATA_DIR" ] || fail "$DATA_DIR already exists. If a rehearsal was stopped part way, remove it first with --remove-rehearsal."
+	# A stackstead database left by an earlier install is never the
+	# rehearsal's to change or drop.
+	if command -v psql >/dev/null 2>&1 && id postgres >/dev/null 2>&1 &&
+		[ -n "$(runuser -u postgres -- psql -tA -c "select 1 from pg_database where datname = 'stackstead'" 2>/dev/null)" ]; then
+		fail "A stackstead database is already on this server, left by an earlier install. Rehearse on a spare machine without one."
+	fi
 	# The marker first, so --remove-rehearsal can clean up whatever happens next.
 	install -d -m 0750 "$DATA_DIR"
 	printf '{"rehearsal": true}\n' >"$MARKER"
@@ -613,6 +619,9 @@ if [ -n "$UPGRADE" ]; then
 	exit 0
 fi
 
+if [ -f "$MARKER" ]; then
+	fail "This machine holds a rehearsal of a rebuild ($MARKER). Remove it first with: install-control.sh --remove-rehearsal"
+fi
 if [ -f "$ENV_FILE" ]; then
 	fail "Stackstead is already installed on this server ($ENV_FILE exists). To update it, run the installer with --upgrade. To start over, remove it, the data folder $DATA_DIR and the database: sudo -u postgres dropdb stackstead; sudo -u postgres dropuser stackstead"
 fi

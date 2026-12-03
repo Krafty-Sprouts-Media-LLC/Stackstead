@@ -113,12 +113,7 @@ func rehearse(ctx context.Context, cfg config.Config, args []string, stdout io.W
 		backupLine.Notes = append(backupLine.Notes, "the backup does not say which version made it, so it was rehearsed with the latest")
 	}
 	report.Add(backupLine)
-	// The copy's own backup goes off, as after a rebuild: it can never write
-	// to the live bucket, even if this machine is later made a control
-	// server by hand. An update the live server was asked for is dropped.
-	if _, err := control.AfterRebuild(ctx, pool, cfg.PublicURL); err != nil {
-		return fmt.Errorf("restored, but could not turn the copy's own backup off: %w. Remove it with: install-control.sh --remove-rehearsal", err)
-	}
+	// An update the live server was asked for is dropped.
 	for _, f := range []string{"update-requests", "updates"} {
 		_ = os.RemoveAll(filepath.Join(cfg.DataDir, f))
 	}
@@ -130,6 +125,12 @@ func rehearse(ctx context.Context, cfg config.Config, args []string, stdout io.W
 		restored = rehearsal.Line{Name: "Restored", Text: "the database loaded, but this version could not bring it up to date: " + err.Error()}
 	}
 	report.Timed("database changes", time.Since(t))
+	// The copy's own backup goes off, as after a rebuild: it could never
+	// write to the live bucket here (serve never starts), and stays off if
+	// this machine is later made a control server by hand.
+	if _, err := control.AfterRebuild(ctx, pool, cfg.PublicURL); err != nil && restored.OK {
+		restored = rehearsal.Line{Name: "Restored", Text: "the database loaded and was brought up to date, but the copy's own backup could not be turned off: " + err.Error()}
+	}
 	report.Add(restored)
 
 	t = time.Now()

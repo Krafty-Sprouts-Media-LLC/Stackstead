@@ -13,3 +13,10 @@ import (
 func SecretValues(ctx context.Context, q secrets.Querier, box *secrets.Box) ([]string, error) {
 	return secrets.OpenRowsKeyed(ctx, q, box, `select id, key_sealed, 'key' from certificates where key_sealed is not null`, certAAD)
 }
+
+// OpenCerts opens every certificate's sealed chain, only to count each into
+// the context's secrets.Tally (#1307); a chain is public, never masked.
+func OpenCerts(ctx context.Context, q secrets.Querier, box *secrets.Box) error {
+	_, err := secrets.OpenRowsKeyed(ctx, q, box, `select id, cert_sealed, 'cert' from certificates where cert_sealed is not null`, certAAD)
+	return err
+}

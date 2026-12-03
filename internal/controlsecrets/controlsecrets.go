@@ -37,6 +37,10 @@ var Openers = []Opener{
 	domains.SecretValues, auth.SecretValues,
 }
 
+// Counted are sealed values that are no secret a log could show, so they
+// are never masked, but a rebuild needs them: a rehearsal opens them too.
+var Counted = []func(context.Context, secrets.Querier, *secrets.Box) error{backups.OpenPlans, domains.OpenCerts}
+
 // All opens every one.
 func All(ctx context.Context, q secrets.Querier, box *secrets.Box) ([]string, error) {
 	var out []string

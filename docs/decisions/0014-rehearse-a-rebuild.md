@@ -103,8 +103,10 @@ Each line of the report is passed or failed, with its numbers:
   - Keep rules remove old points every day, so a point recorded in the backup may be gone by
     the time of the rehearsal. A missing older point is named in the report but does not fail
     the check.
-  - The newest point of each part, and every point kept for good, is never removed by keep
-    rules: if one of those is missing, the check fails. (Question 2 in the PR.)
+  - Even the newest point the backup recorded may be gone, once a newer one came and keep rules
+    ran. Only a point kept for good is never removed: if one is missing, the check fails. It
+    also fails when none of the recorded points is there (another place, or all lost).
+    (Question 2 in the PR.)
   - Points made before the storage last moved may be in the old place, so they are not looked
     for, as in the daily reconcile (#1217).
 - **How long it took:** from the start of the restore to the end of the checks, and each step's
@@ -115,7 +117,7 @@ Each line of the report is passed or failed, with its numbers:
 | Step | What happens |
 |---|---|
 | The kit cannot be read, or the keys are missing | It stops before anything is installed. Same messages as the rebuild. |
-| Stackstead is installed on the machine | It stops before anything is installed. |
+| Stackstead is installed on the machine, or a stackstead database is there | It stops before anything is installed. A normal install or a rebuild likewise refuses on a machine that still holds a rehearsal. |
 | The backup's version cannot be found | Latest version; the report says so. |
 | The restore fails | It stops, says what failed, and removes what it set up. |
 | The migrations fail | That is a finding: this version cannot open the backup. The report says it fails, and the remaining checks still run where they can. |

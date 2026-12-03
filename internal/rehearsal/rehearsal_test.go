@@ -177,11 +177,25 @@ func TestStoragesFindTheRestorePoints(t *testing.T) {
 		t.Fatalf("an older point gone = %+v", lines)
 	}
 
-	// The newest point of a part is never removed by keep rules: missing,
-	// it fails.
+	// Even the newest point the backup recorded may be gone since: a newer
+	// one came after the backup and keep rules removed it. Named, passes.
 	lines = Storages(ctx, w.pool, w.box, list("aaaa1111", "aaaa2222", "bbbb1111"))
-	if lines[0].OK || !strings.Contains(strings.Join(lines[0].Notes, " "), "bbbb2222") {
+	if !lines[0].OK || !strings.Contains(strings.Join(lines[0].Notes, " "), "bbbb2222") {
 		t.Fatalf("the newest point gone = %+v", lines)
+	}
+
+	// A point kept for good is never removed: missing, it fails.
+	w.exec(`update backup_runs set kept = true where snapshot_id = 'bbbb2222'`)
+	lines = Storages(ctx, w.pool, w.box, list("aaaa1111", "aaaa2222", "bbbb1111"))
+	if lines[0].OK || !strings.Contains(strings.Join(lines[0].Notes, " "), "kept for good") {
+		t.Fatalf("a kept point gone = %+v", lines)
+	}
+	w.exec(`update backup_runs set kept = false`)
+
+	// None of the recorded points there: another place, or all lost. Fails.
+	lines = Storages(ctx, w.pool, w.box, list("cccc1111"))
+	if lines[0].OK || !strings.Contains(lines[0].Text, "0 of 4") {
+		t.Fatalf("none there = %+v", lines)
 	}
 
 	// A storage that does not answer fails with its error.
