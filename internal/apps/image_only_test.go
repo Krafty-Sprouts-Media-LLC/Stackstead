@@ -182,6 +182,15 @@ func TestOwnImage(t *testing.T) {
 		{"docker.pkg.github.com/other/r/x", "docker/shop", false},
 		{"us.gcr.io/p/x", "us/shop", false},
 		{"registry.redhat.io/ubi9/x", "registry/shop", false},
+		// Shared registries: the owner is the first namespace, never a
+		// later one (#1294 low items).
+		{"ghcr.io/someone/acme/web", "acme/shop", false},
+		{"someone/acme", "acme/shop", false},
+		{"registry.gitlab.com/acme/shop/web", "acme/shop", true},
+		{"docker.pkg.github.com/acme/shop/web", "acme/shop", true},
+		{"${REGISTRY:-ghcr.io}/acme/web", "acme/shop", true},
+		{"${REGISTRY}/someone/acme", "acme/shop", false},
+		{"ACME/Web", "Acme/shop", true},
 	} {
 		if got := ownImage(c.image, c.repo); got != c.own {
 			t.Errorf("ownImage(%q, %q) = %v, want %v", c.image, c.repo, got, c.own)

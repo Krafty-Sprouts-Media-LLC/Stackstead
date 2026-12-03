@@ -844,3 +844,24 @@ func TestPush_DeployLogFollowsTheBuildSteps(t *testing.T) {
 		t.Fatalf("the build's own output is in the deploy log:\n%s", log)
 	}
 }
+
+// #1195 low items: the deploy dialog's checks say it too, before the
+// deploy, not only its log.
+func TestCheck_ReleaseStepNamedPartGoneIsSaid(t *testing.T) {
+	g := setupGit(t)
+	gid := g.group(t, []string{"npx", "prisma", "migrate", "deploy"}, g.web)
+	if _, err := g.pool.Exec(context.Background(), `update deploy_groups set release_part = 'migrate' where id = $1`, gid); err != nil {
+		t.Fatal(err)
+	}
+	ps, err := g.e.Check(context.Background(), deploys.Request{WorkspaceID: g.ws, GroupID: &gid, IncludeStaged: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range ps {
+		if p.Warning && strings.HasPrefix(p.What, "The release step names migrate, which is not a part built from the repository in this deploy, so it runs in web's image") &&
+			p.ToDo == "If that image cannot run it, change the step in the app's Settings, Deploy behaviour." {
+			return
+		}
+	}
+	t.Fatalf("problems %+v", ps)
+}
