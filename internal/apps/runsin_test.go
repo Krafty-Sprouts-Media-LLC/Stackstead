@@ -19,6 +19,9 @@ func TestRunsIn(t *testing.T) {
 		{"a file of it elsewhere", "FROM node:22\nWORKDIR /app\nCOPY . .\nCOPY web/nginx.conf /etc/nginx/conf.d/nginx.conf\n", false},
 		{"files into a folder of it", "FROM node:22\nWORKDIR /app\nCOPY web/package.json web/package.json\nCOPY web/prisma ./web/prisma\n", false},
 		{"piecemeal, then into its own folder", "FROM node:22\nWORKDIR /app\nCOPY web/package.json ./\nRUN npm ci\nCOPY web ./web\n", false},
+		{"one file of it over the whole context", "FROM node:22\nWORKDIR /app\nCOPY . .\nCOPY web/.env ./\n", false},
+		{"one named file of it over the whole context", "FROM node:22\nWORKDIR /app\nCOPY . .\nCOPY web/nginx.conf ./nginx.conf\n", false},
+		{"only it over the whole context", "FROM node:22\nWORKDIR /app\nCOPY . .\nCOPY web/ .\n", true},
 		{"piecemeal by full path", "FROM node:22\nWORKDIR /app\nCOPY web/src /app/src\n", true},
 	} {
 		if got := runsIn(c.dockerfile, "web"); got != c.want {
