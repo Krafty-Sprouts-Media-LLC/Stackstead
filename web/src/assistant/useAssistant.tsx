@@ -18,7 +18,11 @@ import { askStream, getConversation, type PageContext, type Receipt, type Stream
 import { ApiError } from '@/api/client'
 
 /** What the dock is about: a name to show and the IDs to send. */
-export type Subject = { label: string; context: PageContext }
+export type Subject = {
+	label: string
+	context: PageContext /** The subject is a whole app (and an environment), not a part or a server. */
+	app?: boolean
+}
 
 /** One thing in the conversation on screen. */
 export type Item =

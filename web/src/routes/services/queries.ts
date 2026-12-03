@@ -116,6 +116,8 @@ export type VarEntry = {
 export type DnsState = {
 	state: 'points-here' | 'proxied-cloudflare' | 'elsewhere' | 'missing' | string
 	records: string[]
+	/** The records that are not this server's, checked against every address it has (#858). */
+	elsewhere?: string[]
 	fix?: string
 }
 
@@ -155,6 +157,12 @@ export type Address =
 			cert?: CertState
 			/** Why its DNS record in Cloudflare is not Stackstead's, such as one changed there by hand. */
 			note?: string
+			/** The record it needs to reach the app, said by the server; none while the server's address is not known (#858). */
+			record?: { type: string; value: string }
+			/** Stackstead makes its record in Cloudflare, so there is none to add by hand (#858). */
+			managed?: boolean
+			/** What the record waits for while there is none: the server's address, or the app's Stackstead address (#858). */
+			recordWait?: 'server' | 'stackstead'
 			/** Its own name, when the owner removed its DNS record at Cloudflare, to add back (#1249). */
 			addBack?: string
 	  } & Roled)

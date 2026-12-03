@@ -260,6 +260,22 @@ func cloudflareRows(ctx context.Context, q db.Querier, wsID uuid.UUID) ([]cfRow,
 	return list, rows.Err()
 }
 
+// SavedZones are the Cloudflare zones saved with every token of workspace
+// wsID, read without opening a token.
+func SavedZones(ctx context.Context, q db.Querier, wsID uuid.UUID) ([]Zone, error) {
+	list, err := cloudflareRows(ctx, q, wsID)
+	if err != nil {
+		return nil, err
+	}
+	var all []Zone
+	for _, r := range list {
+		var zones []Zone
+		_ = json.Unmarshal([]byte(r.zones), &zones)
+		all = append(all, zones...)
+	}
+	return all, nil
+}
+
 // CloudflareFor finds a connected Cloudflare zone that host belongs to,
 // among the zones saved with each token. It never calls Cloudflare, so the
 // background loops can use it freely.
@@ -286,21 +302,28 @@ func CloudflareForFresh(ctx context.Context, q db.Querier, box *secrets.Box, wsI
 	return freshZone(ctx, q, box, list, host, baseURL)
 }
 
+// storedZone finds host's zone in the saved zones of every token, taking the
+// longest match across them all, so a child zone delegated to another token
+// wins over its parent (#1249 review of #1258); among equal matches, the
+// oldest token's.
 func storedZone(box *secrets.Box, list []cfRow, host, baseURL string) (Cloudflare, Zone, bool, error) {
-	for _, r := range list {
+	var best Zone
+	var bestRow *cfRow
+	for i, r := range list {
 		var zones []Zone
 		_ = json.Unmarshal([]byte(r.zones), &zones)
-		z, ok := ZoneFor(zones, host)
-		if !ok {
-			continue
+		if z, ok := ZoneFor(zones, host); ok && len(z.Name) > len(best.Name) {
+			best, bestRow = z, &list[i]
 		}
-		tok, err := box.Open(r.sealed, AAD(r.id))
-		if err != nil {
-			return Cloudflare{}, Zone{}, false, err
-		}
-		return Cloudflare{BaseURL: baseURL, Token: string(tok)}, z, true, nil
 	}
-	return Cloudflare{}, Zone{}, false, nil
+	if bestRow == nil {
+		return Cloudflare{}, Zone{}, false, nil
+	}
+	tok, err := box.Open(bestRow.sealed, AAD(bestRow.id))
+	if err != nil {
+		return Cloudflare{}, Zone{}, false, err
+	}
+	return Cloudflare{BaseURL: baseURL, Token: string(tok)}, best, true, nil
 }
 
 func freshZone(ctx context.Context, q db.Querier, box *secrets.Box, list []cfRow, host, baseURL string) (Cloudflare, Zone, bool, error) {

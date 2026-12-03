@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
@@ -82,32 +83,92 @@ func MailWarning(ctx context.Context, q db.Querier, s services.Service, res vari
 	return mailStop(ctx, q, s, FilledMail(res), last[0])
 }
 
+// MailState is where a part with an open Mail stopped alert stands after a
+// deploy.
+type MailState int
+
+const (
+	// MailFilled means it gets the workspace's mail; the alert clears ("Mail
+	// filled again").
+	MailFilled MailState = iota
+	// MailBlocked means still none of it, because of a variable of its own; an
+	// open alert stays open.
+	MailBlocked
+	// MailOff means the switch is off, or the workspace has no key for apps; the
+	// alert closes quietly, since nothing was filled again.
+	MailOff
+)
+
+// KindMailStopped is the alert's kind (alerts.KindMailStopped).
+const KindMailStopped = "mail-stopped"
+
 // MailStopped is what the part's last succeeded deploy stopped filling,
-// against the one before it; nil when it stopped nothing. blocked says the
-// part, with the switch on and a key, still gets none of the workspace's
-// mail because of a variable of its own: an alert already open stays open.
-func MailStopped(ctx context.Context, q db.Querier, ws, svc uuid.UUID) (stop *MailStop, blocked bool, err error) {
-	last, err := lastFilled(ctx, q, ws, svc, 2)
-	if err != nil || len(last) == 0 || !last[0].known {
-		return nil, false, err
-	}
+// against the one before it (nil when it stopped nothing), and where the
+// part stands now. What blocks is what runs now (#1292 review).
+func MailStopped(ctx context.Context, q db.Querier, ws, svc uuid.UUID) (*MailStop, MailState, error) {
+	ctx = variables.ForDeploy(ctx, variables.Live)
 	s, err := services.Get(ctx, q, actions.Actor{Kind: actions.ActorSystem}, ws, svc)
 	if err != nil {
-		return nil, false, err
+		return nil, MailFilled, err
+	}
+	on, err := mailSwitch(ctx, q, ws, svc)
+	if err != nil {
+		return nil, MailFilled, err
+	}
+	st, err := GetAppsState(ctx, q, ws)
+	if err != nil {
+		return nil, MailFilled, err
+	}
+	if !on || !st.Configured {
+		return nil, MailOff, nil
+	}
+	last, err := lastFilled(ctx, q, ws, svc, 2)
+	if err != nil || len(last) == 0 || !last[0].known {
+		return nil, MailFilled, err
 	}
 	if len(last) > 1 {
-		if stop, err = mailStop(ctx, q, s, last[0].names, last[1]); err != nil {
-			return nil, false, err
+		stop, err := mailStop(ctx, q, s, last[0].names, last[1])
+		if err != nil || stop != nil {
+			return stop, MailBlocked, err
 		}
 	}
-	if stop != nil {
-		return stop, true, nil
-	}
 	if len(last[0].names) > 0 {
-		return nil, false, nil
+		return nil, MailFilled, nil
 	}
 	own, err := blockers(ctx, q, s)
-	return nil, len(own) > 0, err
+	if err != nil || len(own) == 0 {
+		return nil, MailFilled, err
+	}
+	return nil, MailBlocked, nil
+}
+
+// CloseMailStopped closes the part's open Mail stopped alert without saying
+// its mail is back, which it is not: the switch was turned off, or its own
+// mail server kept (#1292 review). why goes to Activity.
+func CloseMailStopped(ctx context.Context, q db.Querier, ws, svc uuid.UUID, why string) error {
+	rows, err := q.Query(ctx, `update alerts set state = 'resolved', resolved_at = now()
+		where workspace_id = $1 and kind = $2 and subject_id = $3 and state = 'open' returning id`, ws, KindMailStopped, svc)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	// No alert names Mail stopped as its cause today; were one to, it is
+	// not held by a closed one.
+	if len(ids) > 0 {
+		if _, err := q.Exec(ctx, `update alerts set caused_by = null where caused_by = any($1) and state = 'open'`, ids); err != nil {
+			return err
+		}
+	}
+	for _, id := range ids {
+		if err := activity.Insert(ctx, q, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Alerts", Action: "alert.resolved",
+			TargetKind: "service", TargetID: svc.String(), Summary: why, Detail: map[string]any{"alert": id, "kind": KindMailStopped}}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // blockers are the part's own mail variables when its switch is on and the
@@ -182,10 +243,11 @@ func mailStop(ctx context.Context, q db.Querier, s services.Service, cur []strin
 		}
 		old := filledIn160(framework)
 		// 1.6.0 blocked on any value, a copied example's too.
-		_, example, _, err := setVariables(ctx, q, s.WorkspaceID, s.ID, AllMailNames())
+		set, err := setVariables(ctx, q, s.WorkspaceID, s.ID, AllMailNames())
 		if err != nil {
 			return nil, err
 		}
+		example := set.example
 		blocked160 := func(n string) bool { return slices.Contains(old, n) }
 		if since == nil || since.After(prev.at) || slices.ContainsFunc(own, blocked160) || slices.ContainsFunc(example, blocked160) {
 			return nil, nil
@@ -202,9 +264,9 @@ func mailStop(ctx context.Context, q db.Querier, s services.Service, cur []strin
 		return nil, nil
 	}
 	slices.Sort(lost)
-	shared, err := SharedMailVariables(ctx, q, s.WorkspaceID, s.ID)
+	set, err := MailVariablesSet(ctx, q, s.WorkspaceID, s.ID)
 	if err != nil {
 		return nil, err
 	}
-	return &MailStop{Lost: lost, Blockers: own, Shared: slices.ContainsFunc(own, func(n string) bool { return slices.Contains(shared, n) })}, nil
+	return &MailStop{Lost: lost, Blockers: own, Shared: slices.ContainsFunc(own, func(n string) bool { return slices.Contains(set.Shared, n) })}, nil
 }

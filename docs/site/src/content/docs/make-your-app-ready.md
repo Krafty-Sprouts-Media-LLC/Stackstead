@@ -3,7 +3,7 @@ title: Make your app ready
 description: What an app must do to run well on Stackstead, what it gets, and what it leaves to Stackstead. Written so a person or a coding agent can prepare an app's repository from this page alone.
 ---
 
-**What you will do:** change your app's own code and files so it runs the Stackstead way, then add it in the dashboard. Hand this page to a coding agent (Claude Code, Cursor) working in **your app's repository** and it has everything it needs for the first part.
+**What you will do:** change your app's own code and files so it runs the Stackstead way, then add it in the dashboard. Hand this page to a coding agent (Claude Code, Cursor) working in your app's repository and it has everything it needs for the first part.
 
 :::note[For a coding agent]
 Work in the app's repository, not in Stackstead's. Change only the app: its code, its `Dockerfile` if it has one, its scripts. Don't add the things listed under [Leave these out](#leave-these-out). When you are done, list what the person must still set in the dashboard (see [Then, in the dashboard](#then-in-the-dashboard)): an AI client can look at a workspace but cannot change it yet.
@@ -75,6 +75,12 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
 ```
 
+## Keep a local-only Compose file under another name
+
+Add an app reads a Compose file at the top of the repository as the description of production: `compose.yaml`, `compose.yml`, `docker-compose.yaml` or `docker-compose.yml`, or one named for production (`compose.prod.yaml`, `docker-compose.production.yml`), which is read first. A file made for your laptop (a local database, test containers, published database ports) is then read as if it ran on the server, and the app is proposed with parts it should never have.
+
+Keep that file under a name Stackstead does not read, for example `docker-compose.local.yml`, and start it with `docker compose -f docker-compose.local.yml up`. If your app's image is built by CI, the file Stackstead reads names that image: see [An app your CI builds](/an-app-your-ci-builds/).
+
 ## Name its parts
 
 A part's name is its Compose service name (in [Add an app](/add-an-app/)). It is the part's address, too: the app's other parts reach it by that name on the app's private network.
@@ -111,13 +117,13 @@ Stackstead does these jobs for every app, the same way. An app that brings its o
 These are set by a person (developers and up), in [Add an app](/add-an-app/) or the part's **Settings**:
 
 - The repository and branch, or the image.
-- **Health check**: **http: a path answers**, with the app's health path and port; for a part with no port, **a command succeeds** or **stays up** (rule 2).
-- **Release step**: the database-changes command, on the app's deploy group (see [Databases](/databases/#run-migrations-with-the-release-step)).
+- **Health check**: **A path answers (http)**, with the app's health path and port; for a part with no port, **A command exits with 0** or **Stays up 10 seconds (weak)** (rule 2).
+- **Release step**: the database-changes command, on the app's deploy group, under **Settings**, **Deploy behaviour** (see [Databases](/databases/#run-migrations-with-the-release-step)).
 - Its database parts (PostgreSQL, Redis), linked to the app.
 - Variables the app needs that Stackstead doesn't set, marked secret where they are.
 - Volumes, if the app keeps files.
 - **Use the workspace's mail**, if the app sends email over SMTP.
-- Its domain, under **Domains**.
+- Its domain, on the **Addresses** tab.
 
 ## What you should see
 

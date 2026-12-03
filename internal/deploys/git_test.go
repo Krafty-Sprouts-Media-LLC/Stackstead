@@ -784,3 +784,27 @@ func TestPush_ReleaseStepRunsInTheNamedPart(t *testing.T) {
 		t.Fatalf("release step ran in %v, want once in web %s", ran, g.web)
 	}
 }
+
+// Review of #1276: a release step whose named part was left out on Add an
+// app, or deleted later, runs in the first part built from the repository,
+// and the deploy log says so rather than staying silent.
+func TestPush_ReleaseStepNamedPartGoneIsSaid(t *testing.T) {
+	g := setupGit(t)
+	gid := g.group(t, []string{"npx", "prisma", "migrate", "deploy"}, g.web)
+	if _, err := g.pool.Exec(context.Background(), `update deploy_groups set release_part = 'migrate' where id = $1`, gid); err != nil {
+		t.Fatal(err)
+	}
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	if len(ids) != 1 {
+		t.Fatalf("queued %d deployments", len(ids))
+	}
+	d := g.wait(t, ids[0])
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deployment = %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+	var log string
+	_ = g.pool.QueryRow(context.Background(), `select log from deployments where id = $1`, ids[0]).Scan(&log)
+	if !strings.Contains(log, "Warning: the release step names migrate, which is not a part built from the repository in this deploy, so it runs in web's image") {
+		t.Fatalf("log = %s", log)
+	}
+}

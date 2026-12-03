@@ -224,7 +224,7 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		}
 		q := p
 		q.Found, q.Warnings, q.Todo, q.Parts = slices.Clone(p.Found), slices.Clone(p.Warnings), slices.Clone(p.Todo), nil
-		ok, why := fromCompose(ctx, &q, f, b, readFile)
+		ok, why := fromCompose(ctx, &q, f, c, b, readFile)
 		if !ok {
 			failed = append(failed, [2]string{c, why})
 			continue

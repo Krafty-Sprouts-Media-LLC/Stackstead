@@ -420,3 +420,88 @@ func TestDeletingPolicyToFewerKeepsNeedsConfirming(t *testing.T) {
 		t.Fatalf("confirmed delete = %v", err)
 	}
 }
+
+// #1290 (from #1271): a yes counts for the points it was shown. When more
+// would go by the time it arrives (backups ran meanwhile), it asks again;
+// the Activity entry says how many go.
+func TestConfirmAsksAgainWhenMorePointsWouldGo(t *testing.T) {
+	w := newWorld(t)
+	f := newFleet()
+	f.join(t, w, w.server)
+	w.withBackups(t, f)
+	st := w.readyStorage(t, f)
+	ctx := context.Background()
+	long, err := w.exec(t, admin, "backup.policy.save", map[string]any{"name": "Long", "every": "day", "at": "03:00", "keepDaily": 30, "storageIds": []uuid.UUID{st}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	short, err := w.exec(t, admin, "backup.policy.save", map[string]any{"name": "Short", "every": "day", "at": "03:00", "keepDaily": 3, "storageIds": []uuid.UUID{st}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.exec(t, admin, "backup.attach", map[string]any{"serviceId": w.app, "policyId": long["id"], "parts": []string{"settings"}}); err != nil {
+		t.Fatal(err)
+	}
+	w.seedDaily(t, st, 10)
+	move := map[string]any{"serviceId": w.app, "policyId": short["id"], "parts": []string{"settings"}, "confirmLower": true, "confirmedRemoves": 5}
+	_, err = w.exec(t, admin, "backup.attach", move)
+	if err == nil || !strings.Contains(err.Error(), "Backups ran since you said yes") || !strings.Contains(err.Error(), "about 7 points") || !strings.Contains(err.Error(), "Confirm") {
+		t.Fatalf("a yes for 5 points when 7 go = %v", err)
+	}
+	if at, _ := backups.AttachmentOf(ctx, w.pool, w.app); at == nil || at.PolicyID != long["id"].(uuid.UUID) {
+		t.Fatalf("a yes for fewer points moved the app: %+v", at)
+	}
+	move["confirmedRemoves"] = 7
+	if _, err := w.exec(t, admin, "backup.attach", move); err != nil {
+		t.Fatalf("a yes for 7 points = %v", err)
+	}
+	var n int
+	_ = w.pool.QueryRow(ctx, `select count(*) from activity where workspace_id = $1 and summary like '% with the policy Short (about 7 restore points to be removed)'`, w.ws).Scan(&n)
+	if n != 1 {
+		t.Fatalf("Activity entries naming the 7 points = %d, want 1", n)
+	}
+
+	// Saving: a yes for fewer than now go asks again.
+	lower := map[string]any{"id": short["id"], "name": "Short", "every": "day", "at": "03:00", "keepDaily": 1, "storageIds": []uuid.UUID{st},
+		"confirmLower": true, "confirmedRemoves": 0}
+	if _, err := w.exec(t, admin, "backup.policy.save", lower); err == nil || !strings.Contains(err.Error(), "about 2 points") {
+		t.Fatalf("a save confirmed for 0 points when 2 go = %v", err)
+	}
+	lower["confirmedRemoves"] = 2
+	if _, err := w.exec(t, admin, "backup.policy.save", lower); err != nil {
+		t.Fatalf("a save confirmed for 2 points = %v", err)
+	}
+
+	// Removing: a yes for fewer than now go asks again, and Activity says the count.
+	if _, err := w.exec(t, admin, "backup.attach", map[string]any{"serviceId": w.app, "policyId": long["id"], "parts": []string{"settings"}}); err != nil {
+		t.Fatal(err)
+	}
+	def, err := backups.DefaultPolicy(ctx, w.pool, w.ws)
+	if err != nil || def == nil {
+		t.Fatalf("default = %v, %v", def, err)
+	}
+	lp, err := backups.GetPolicy(ctx, w.pool, w.ws, long["id"].(uuid.UUID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, _, err := backups.PointsLost(ctx, w.pool, w.ws, lp.ID, nil, backups.RegimeOf(lp), backups.RegimeOf(*def))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gone == 0 {
+		t.Fatal("the default policy removes none of the 10 points; the test needs it to")
+	}
+	del := map[string]any{"id": long["id"], "confirmLower": true, "confirmedRemoves": gone - 1}
+	if _, err := w.exec(t, admin, "backup.policy.delete", del); err == nil || !strings.Contains(err.Error(), "Confirm") {
+		t.Fatalf("a delete confirmed for fewer points = %v", err)
+	}
+	del["confirmedRemoves"] = gone
+	if _, err := w.exec(t, admin, "backup.policy.delete", del); err != nil {
+		t.Fatalf("a delete confirmed for %d points = %v", gone, err)
+	}
+	_ = w.pool.QueryRow(ctx, `select count(*) from activity where workspace_id = $1 and summary like 'Removed the backup policy Long%' and summary like $2`,
+		w.ws, fmt.Sprintf("%%(about %d restore points to be removed)%%", gone)).Scan(&n)
+	if n != 1 {
+		t.Fatalf("Activity entries for the delete naming %d points = %d, want 1", gone, n)
+	}
+}

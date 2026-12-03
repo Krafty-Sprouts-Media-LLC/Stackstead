@@ -158,6 +158,17 @@ func trackBefore(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host, ip
 	return err
 }
 
+// forgetRemoved makes a row left from an earlier address of host, which the
+// owner had removed at Cloudflare, a record Stackstead is still to make
+// (#1249 review of #1258): a domain added again is a new address, not the one
+// whose record the owner removed. Its last address stays, so a record still
+// there is found. Only this workspace's row of this kind is changed.
+func forgetRemoved(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host string, proxied bool) error {
+	_, err := q.Exec(ctx, `update dns_records set state = 'ours', detail = '', made = false, failures = 0, proxied = $4, updated_at = now()
+		where host = $1 and workspace_id = $2 and kind = $3 and state = 'removed'`, host, ws, kind, proxied)
+	return err
+}
+
 // errTrackedElsewhere: trackBefore found the name's record kept for another
 // address.
 var errTrackedElsewhere = errors.New("the DNS record of this name is kept for another address")
@@ -514,4 +525,39 @@ func recordRemoved(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host s
 	var removed bool
 	_ = q.QueryRow(ctx, `select state = 'removed' from dns_records where host = $1 and workspace_id = $2 and kind = $3`, host, ws, kind).Scan(&removed)
 	return removed
+}
+
+// ManagedHosts says, for the own domains of workspace ws, whether
+// Stackstead makes a domain's record in Cloudflare (#858): it keeps that
+// record, or the domain is in a connected zone and no record of it is kept
+// yet (made once the server connects). A record the owner changed or
+// removed there is not. It reads the records and the saved zones once, for
+// every domain of a request, and opens no token and calls no one.
+func ManagedHosts(ctx context.Context, q db.Querier, ws uuid.UUID) (func(host string) bool, error) {
+	states := map[string]string{}
+	rows, err := q.Query(ctx, `select host, state from dns_records where workspace_id = $1 and kind = $2`, ws, recordDomain)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var h, st string
+		if rows.Scan(&h, &st) == nil {
+			states[h] = st
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	zones, err := integrations.SavedZones(ctx, q, ws)
+	if err != nil {
+		return nil, err
+	}
+	return func(host string) bool {
+		if st, ok := states[host]; ok {
+			return st == "ours"
+		}
+		_, ok := integrations.ZoneFor(zones, host)
+		return ok
+	}, nil
 }

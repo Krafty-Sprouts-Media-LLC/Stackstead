@@ -23,7 +23,7 @@ func TestProfiledServicesAreOfferedLeftOut(t *testing.T) {
 			t.Fatalf("%s = %+v, want offered left out, its profile said", n, x)
 		}
 	}
-	if x := part(t, p, "worker-video"); x.Dockerfile != "apps/workers/Dockerfile" && (x.Planned == nil || x.Planned.Build == nil) {
+	if x := part(t, p, "worker-video"); x.Dockerfile != "apps/workers/Dockerfile" || x.Planned == nil || x.Planned.Build == nil {
 		t.Fatalf("worker-video cannot be kept: %+v", x)
 	}
 	var notes []string
@@ -207,5 +207,31 @@ func TestProfiledRequiredValueEmptyUnlessKept(t *testing.T) {
 	markRequired(vars, parts)
 	if v := vars[0]; v.State != VarNeed || v.Required || !v.emptyUnlessKept || strings.Join(v.RequiredFor, ",") != "worker" {
 		t.Fatalf("FOO = %+v", v)
+	}
+}
+
+// docker compose reads .env beside the Compose file (#1270 review). Add an
+// app reads Compose files at the top of a repository today, so that is the
+// top too; a file elsewhere reads its own folder's.
+func TestComposeProfilesFromTheEnvFileBesideIt(t *testing.T) {
+	compose := []byte("services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  worker:\n    build: .\n    command: [node, worker.js]\n    profiles: [prod]\n")
+	files := map[string]string{"deploy/docker-compose.yml": string(compose), "deploy/.env": "COMPOSE_PROFILES=prod\n", ".env": "COMPOSE_PROFILES=other\n"}
+	f := scan([]string{"deploy/docker-compose.yml", "deploy/.env", ".env"})
+	var p Proposal
+	if ok, why := fromCompose(context.Background(), &p, f, "deploy/docker-compose.yml", compose, func(n string) []byte { return []byte(files[n]) }); !ok {
+		t.Fatal(why)
+	}
+	if x := part(t, p, "worker"); x.Kind != KindBuild {
+		t.Fatalf("worker = %+v, want made: its profile is in deploy/.env", x)
+	}
+}
+
+// A profiled database kept on the page, whose version Stackstead does not
+// run, says so as any other database does (#1270 review).
+func TestProfiledDatabaseVersionNotOffered(t *testing.T) {
+	compose := "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  db:\n    image: postgres:9.6\n    profiles: [full]\n"
+	p := readRepo(t, repoOf(t, map[string]string{"docker-compose.yml": compose, "Dockerfile": dockerfileApp}))
+	if w := strings.Join(p.Warnings, "\n"); !strings.Contains(w, "If db is kept: PostgreSQL 9 is not one Stackstead runs") {
+		t.Fatalf("warnings = %q", p.Warnings)
 	}
 }

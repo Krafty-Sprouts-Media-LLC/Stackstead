@@ -12,6 +12,8 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // DNS states.
@@ -32,6 +34,9 @@ type Result struct {
 	State   string   `json:"state"`
 	Records []string `json:"records"`
 	Fix     string   `json:"fix,omitempty"`
+	// Elsewhere are the records that are not this server's, against every
+	// address it has (#858 second review).
+	Elsewhere []string `json:"elsewhere,omitempty"`
 }
 
 // Cloudflare's published ranges (cloudflare.com/ips-v4 and ips-v6).
@@ -120,11 +125,11 @@ func Check(ctx context.Context, r Resolver, host string, ours []net.IP) Result {
 	case here > 0:
 		// Some records point here and some elsewhere (often an old AAAA
 		// record): visitors who get the others do not reach this server.
-		res.State = Elsewhere
+		res.State, res.Elsewhere = Elsewhere, others
 		res.Fix = host + " also points to " + strings.Join(others, ", ") + ". Visitors who get " + them(len(others)) + " do not reach this server: remove " +
 			recordWords(others) + " or point " + them(len(others)) + " to this server (" + oursWords(ours) + ")."
 	default:
-		res.State = Elsewhere
+		res.State, res.Elsewhere = Elsewhere, addrs
 		res.Fix = host + " points to " + strings.Join(addrs, ", ") + ", not this server. If that is a CDN or load balancer in front of this server (CloudFront, Fastly, and the like), it is fine as long as it sends visitors on to " +
 			want + ". Otherwise change its " + recordWords(addrs) + " to " + oursWords(ours) + "."
 	}
@@ -184,4 +189,32 @@ func them(n int) string {
 		return "it"
 	}
 	return "them"
+}
+
+// RecordToAdd is the DNS record a new domain host needs to reach the app
+// (#858): an apex domain (one level under its public suffix: example.com,
+// example.co.uk) takes an A or AAAA record to the server's address, since an
+// apex cannot hold a CNAME; any other name a CNAME to the app's Stackstead
+// address, which always exists and follows the server. Without one, wait
+// says what it waits for: "server" while the server's address is not known,
+// "stackstead" while the app's Stackstead address is not there yet.
+func RecordToAdd(host, stackstead string, ip net.IP) (typ, value, wait string) {
+	if ip == nil {
+		return "", "", "server"
+	}
+	if apex(host) {
+		return recordType(ip.String()), ip.String(), ""
+	}
+	if stackstead == "" {
+		return "", "", "stackstead"
+	}
+	return "CNAME", stackstead, ""
+}
+
+// apex reports whether host is a registrable domain itself, by the public
+// suffix list; a name the list cannot place counts as one, so it never gets
+// a CNAME.
+func apex(host string) bool {
+	top, err := publicsuffix.EffectiveTLDPlusOne(strings.TrimSuffix(host, "."))
+	return err != nil || top == strings.TrimSuffix(host, ".")
 }

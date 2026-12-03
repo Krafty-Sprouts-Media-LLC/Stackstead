@@ -320,7 +320,11 @@ func RehearsalSummary(name, version string, r Rehearsal) string {
 		if len(d) > 10 {
 			d, more = d[:10], fmt.Sprintf("; and %d more", len(r.Differences)-10)
 		}
-		return fmt.Sprintf("PostgreSQL %s tried on a copy of %s did not match: %s%s. Nothing live changed.", version, name, strings.Join(d, "; "), more)
+		s := fmt.Sprintf("PostgreSQL %s tried on a copy of %s did not match: %s%s. Nothing live changed.", version, name, strings.Join(d, "; "), more)
+		if r.Reason != "" { // what the copies said about the owners (#1290)
+			s += " " + r.Reason
+		}
+		return s
 	default:
 		return fmt.Sprintf("Could not try PostgreSQL %s on a copy of %s: %s Nothing live changed.", version, name, r.Reason)
 	}

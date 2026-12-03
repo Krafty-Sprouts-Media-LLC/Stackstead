@@ -44,6 +44,9 @@ type policyInput struct {
 	// ConfirmLower is the person's yes to keeping fewer restore points of a
 	// kind than before, which removes points at the next backup (#1271).
 	ConfirmLower bool `json:"confirmLower"`
+	// ConfirmedRemoves is the count of points the yes was given for: when
+	// more would go now, it asks again (#1290).
+	ConfirmedRemoves *int `json:"confirmedRemoves"`
 }
 
 func (in *policyInput) check() error {
@@ -198,10 +201,10 @@ func registerPolicyActions(reg *actions.Registry) {
 					return actions.Result{}, err
 				}
 				if from.Lowers(to) || n > 0 {
-					if !in.ConfirmLower {
-						return actions.Result{}, actions.Invalid(LoweringWords(n) + " Confirm to save.")
+					if !confirmed(in.ConfirmLower, in.ConfirmedRemoves, n) {
+						return actions.Result{}, actions.Invalid(askAgain(in.ConfirmLower) + LoweringWords(n) + " Confirm to save.")
 					}
-					summary = fmt.Sprintf("Lowered the keeps (about %d restore points to be removed) of the backup policy ", n)
+					summary = "Lowered the keeps" + removingWords(n) + " of the backup policy "
 				}
 			}
 			p.Name, p.Every, p.Hours, p.At, p.At2, p.Days, p.MonthDay = in.Name, in.Every, in.Hours, in.At, in.At2, in.Days, in.MonthDay
@@ -224,6 +227,8 @@ func registerPolicyActions(reg *actions.Registry) {
 			var in struct {
 				ID           uuid.UUID `json:"id"`
 				ConfirmLower bool      `json:"confirmLower"`
+				// The count the yes was given for (#1290).
+				ConfirmedRemoves *int `json:"confirmedRemoves"`
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -239,7 +244,7 @@ func registerPolicyActions(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			moved := int64(0)
+			moved, removes := int64(0), 0
 			if def != nil {
 				// Its services follow the default policy now: when that keeps
 				// fewer points, never without the person's yes (#1271).
@@ -249,9 +254,10 @@ func registerPolicyActions(reg *actions.Registry) {
 				if err != nil {
 					return actions.Result{}, err
 				}
-				if (n > 0 || total > 0 && keepsOf(p).Lowers(keepsOf(*def))) && !in.ConfirmLower {
-					return actions.Result{}, actions.Invalid(movingWords(def.Name, n) + " Confirm to remove the policy.")
+				if (n > 0 || total > 0 && keepsOf(p).Lowers(keepsOf(*def))) && !confirmed(in.ConfirmLower, in.ConfirmedRemoves, n) {
+					return actions.Result{}, actions.Invalid(askAgain(in.ConfirmLower) + movingWords(def.Name, n) + " Confirm to remove the policy.")
 				}
+				removes = n
 				tag, err := tx.Exec(ctx, `update service_backup set policy_id = $2 where policy_id = $1`, p.ID, def.ID)
 				if err != nil {
 					return actions.Result{}, err
@@ -265,6 +271,7 @@ func registerPolicyActions(reg *actions.Registry) {
 			if moved > 0 {
 				summary += fmt.Sprintf("; its %d services follow %s now", moved, def.Name)
 			}
+			summary += removingWords(removes)
 			return actions.Result{Output: map[string]any{"ok": true, "moved": moved},
 				Activity: activity.Entry{Summary: summary, TargetKind: "backup-policy", TargetID: p.ID.String()}}, nil
 		},
@@ -278,6 +285,8 @@ func registerPolicyActions(reg *actions.Registry) {
 				PolicyID     *uuid.UUID `json:"policyId"`
 				Parts        []string   `json:"parts"`
 				ConfirmLower bool       `json:"confirmLower"`
+				// The count the yes was given for (#1290).
+				ConfirmedRemoves *int `json:"confirmedRemoves"`
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -299,10 +308,12 @@ func registerPolicyActions(reg *actions.Registry) {
 			}
 			// A policy that keeps fewer points removes the service's points at
 			// its next backup: never without the person's yes (#1271).
-			if n, ask, err := AttachLost(ctx, tx, c.WorkspaceID, in.ServiceID, p); err != nil {
+			n, ask, err := AttachLost(ctx, tx, c.WorkspaceID, in.ServiceID, p)
+			if err != nil {
 				return actions.Result{}, err
-			} else if ask && !in.ConfirmLower {
-				return actions.Result{}, actions.Invalid(movingWords(p.Name, n) + " Confirm to change the policy.")
+			}
+			if ask && !confirmed(in.ConfirmLower, in.ConfirmedRemoves, n) {
+				return actions.Result{}, actions.Invalid(askAgain(in.ConfirmLower) + movingWords(p.Name, n) + " Confirm to change the policy.")
 			}
 			can := partsOfKind(kind)
 			var parts []string
@@ -323,7 +334,7 @@ func registerPolicyActions(reg *actions.Registry) {
 				return actions.Result{}, err
 			}
 			return actions.Result{Output: map[string]any{"ok": true},
-				Activity: activity.Entry{Summary: name + " backs up its " + strings.Join(parts, " and ") + " with the policy " + p.Name,
+				Activity: activity.Entry{Summary: name + " backs up its " + strings.Join(parts, " and ") + " with the policy " + p.Name + removingWords(n),
 					TargetKind: "service", TargetID: in.ServiceID.String()}}, nil
 		},
 	})
@@ -371,6 +382,32 @@ func LoweringWords(n int) string {
 		return "This keeps fewer restore points than before: about 1 point there is now would be removed at the next backup."
 	}
 	return fmt.Sprintf("This keeps fewer restore points than before: about %d points there are now would be removed at the next backup.", n)
+}
+
+// confirmed reports whether the person's yes covers n points going: a yes
+// given for fewer points than go now (backups ran since it was asked) asks
+// again (#1290); a yes sent without its count covers any.
+func confirmed(yes bool, shown *int, n int) bool {
+	return yes && (shown == nil || n <= *shown)
+}
+
+// askAgain opens the words when a yes was given, for fewer points.
+func askAgain(yes bool) string {
+	if yes {
+		return "Backups ran since you said yes, so more would go now. "
+	}
+	return ""
+}
+
+// removingWords is how an Activity entry ends when points are to go.
+func removingWords(n int) string {
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return " (about 1 restore point to be removed)"
+	}
+	return fmt.Sprintf(" (about %d restore points to be removed)", n)
 }
 
 // movingWords says what moving to the policy name removes.

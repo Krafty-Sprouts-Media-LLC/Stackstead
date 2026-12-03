@@ -320,3 +320,20 @@ func TestTestSaysWhenTheOwnersWereNotKept(t *testing.T) {
 		t.Fatalf("activity entries = %d", n)
 	}
 }
+
+// #1290: a restore test whose copy made roles without a login says so.
+func TestTestSaysRolesMadeWithoutALogin(t *testing.T) {
+	tw := newTestWorld(t)
+	answer := tw.f.answer
+	tw.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		res, ok := answer(s, j)
+		if j.Kind == proto.JobBackupRestore && res.Backup != nil && j.Backup.Into.Database != nil {
+			res.Backup.Owners, res.Backup.NoLogin = proto.OwnersKept, []string{"reporter"}
+		}
+		return res, ok
+	}
+	res := tw.runDB(t)
+	if res.State != backups.TestPassed || !strings.Contains(res.Reason, "Made without a login") || !strings.Contains(res.Reason, "reporter") {
+		t.Fatalf("result = %+v", res)
+	}
+}

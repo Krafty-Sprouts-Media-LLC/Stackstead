@@ -1,11 +1,11 @@
 ---
 title: The assistant
-description: Ask why something happened from any page. The assistant looks with your access, changes nothing, and runs on your own AI key within a monthly cap.
+description: Ask why something happened from any page. The assistant looks with your access, can only suggest changes for you to approve, and runs on your own AI key within a monthly cap.
 ---
 
 **What you will do:** set up the assistant with an Anthropic or OpenRouter key and a monthly cap, ask it about your apps and servers, and use its shortcuts on charts, alerts, failed deploys and log lines.
 
-The assistant reads what you can see in the dashboard and answers in plain words. It only looks: nothing it is asked changes anything. It cannot deploy, restart or edit; when something should change, it says what and where you can do it.
+The assistant reads what you can see in the dashboard and answers in plain words. It looks, and it never changes anything by itself: it cannot deploy, restart or edit. When one change would cure what it found (more memory for a part, or a restart), and your role may make it, it can suggest it as a card under its answer. The card says which app and environment, and what changes, from what to what. Nothing happens until you press **Apply**, and Apply asks first: it says what will happen and lists any changes already waiting on that part, so you can deploy them all or apply only the memory change. It then makes the same change the settings pages do, as you, and Activity records it as yours. **Not now** turns it down. A card you applied or turned down cannot be applied again. For anything else it says what and where you can do it.
 
 ## Before you start
 

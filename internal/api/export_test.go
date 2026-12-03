@@ -26,3 +26,10 @@ func ForgetCleaners() {
 	defer cleaners.mu.Unlock()
 	clear(cleaners.byOf)
 }
+
+// HookPlacesInUse is how many large-delivery places are held now.
+func HookPlacesInUse() int {
+	bigHooks.mu.Lock()
+	defer bigHooks.mu.Unlock()
+	return bigHooks.inUse
+}

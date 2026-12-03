@@ -229,3 +229,32 @@ func TestSignedWebhook_AnnouncedOverTheCapIsRefusedUnread(t *testing.T) {
 		t.Fatalf("a body announced at 30 MB: %v %v, want 413 unread", res, err)
 	}
 }
+
+// #1249 review of #1264: large deliveries take places per target, so a
+// sender stalling one app's webhook cannot keep another app's large
+// deliveries out.
+func TestSignedWebhook_OneTargetsStalledSendersDoNotBlockAnother(t *testing.T) {
+	defer api.SetHookWaits(300*time.Millisecond, 2*time.Second)()
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, envID, svcA, _ := e.project(t, owner, ws)
+	idA, _ := e.deployToken(t, owner, ws, svcA)
+	_ = e.webhookSecret(t, owner, ws, idA)
+	_, made := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/environments/"+envID+"/services", map[string]any{"name": "shop", "image": "nginx"})
+	svcB := made["id"].(string)
+	idB, _ := e.deployToken(t, owner, ws, svcB)
+	secretB := e.webhookSecret(t, owner, ws, idB)
+	forged := map[string]string{"X-GitHub-Event": "release", "X-Hub-Signature-256": "sha256=" + strings.Repeat("ab", 32)}
+	e.hookStalled(t, "/hooks/deploy/"+svcA, forged)
+	e.hookStalled(t, "/hooks/deploy/"+svcA, forged)
+	for deadline := time.Now().Add(5 * time.Second); api.HookPlacesInUse() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("setup: no stalled sender holds svcA's place")
+		}
+	}
+	body := bigRelease("v4.2.0", 1000)
+	code, out := e.hook(t, "/hooks/deploy/"+svcB, body, signGitHub(secretB, "release", body))
+	if code != 202 || out["deploymentId"] == nil {
+		t.Fatalf("another app's large delivery while one app's senders stall = %d %v, want 202", code, out)
+	}
+}

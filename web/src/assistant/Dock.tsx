@@ -28,6 +28,7 @@ import { pageLabel } from '@/shell/nav'
 import { HrefLink } from '@/shell/thing-nav'
 import { thingAt } from '@/shell/things'
 import { useWorkspace } from '@/workspace'
+import { ProposalCard } from './proposal'
 import { type Item, type Refusal, type Subject, useAssistant, useOptionalAssistant } from './useAssistant'
 
 /** What the page on screen is about, when it is a service or a server. */
@@ -49,6 +50,19 @@ function usePageSubject(ws: string): Subject | null {
 		...serverQuery(ws, thing?.id ?? ''),
 		enabled: thing?.kind === 'server' && !!thing.id,
 	})
+	// An app's own pages (Overview, Deployments, ...) are about the app and its environment.
+	const app =
+		thing?.kind === 'project' && thing.id
+			? projects.data?.find((x) => x.slug === thing.id || x.id === thing.id)
+			: undefined
+	if (app && !isService) {
+		const env = app.environments.find((e) => e.name === search.env) ?? app.environments[0]
+		return {
+			label: env ? `${app.name} (${env.name})` : app.name,
+			app: true,
+			context: { kind: 'dock', projectId: app.id, environmentId: env?.id },
+		}
+	}
 	if (isService && svc.data)
 		return { label: svc.data.name, context: { kind: 'dock', serviceId: svc.data.id } }
 	if (thing?.kind === 'server' && srv.data)
@@ -64,6 +78,7 @@ function nextMonth(now = new Date()): string {
 
 function receiptLine(r: Receipt): string {
 	const what = r.targetKind ? ` (${r.targetKind})` : ''
+	if (r.proposal) return `${r.tool}${what}: suggested, nothing changed`
 	return `${r.tool}${what}: ${r.result || 'looking'}`
 }
 
@@ -100,14 +115,24 @@ function Answer({ item }: { item: Extract<Item, { kind: 'answer' }> }) {
 	)
 }
 
-function ItemView({ it, running }: { it: Item; running: boolean }) {
+function ItemView({ it, running, conversationId }: { it: Item; running: boolean; conversationId?: string }) {
 	if (it.kind === 'me')
 		return (
 			<div className="max-w-11/12 justify-self-end rounded-2xl rounded-br-sm bg-brand px-3 py-2 whitespace-pre-wrap text-brand-ink">
 				{it.text}
 			</div>
 		)
-	if (it.kind === 'receipts') return <Receipts list={it.list} running={running} />
+	if (it.kind === 'receipts')
+		return (
+			<>
+				<Receipts list={it.list} running={running} />
+				{it.list
+					.flatMap((r) => (r.proposal ? [r.proposal] : []))
+					.map((p) => (
+						<ProposalCard key={p.callId} p={p} conversationId={conversationId} />
+					))}
+			</>
+		)
 	return <Answer item={it} />
 }
 
@@ -231,6 +256,7 @@ export function waitingCount(): number {
 
 /** The first questions offered above the box: about the page on screen, or the workspace. */
 function chipsFor(subject: Subject | null): string[] {
+	if (subject?.app) return [`How is ${subject.label} doing?`, 'What changed lately?', 'Is anything wrong?']
 	if (subject) return [`How is ${subject.label} doing?`, `What changed on ${subject.label} lately?`]
 	return ['What needs me today?', 'Which server should my next app go on?', 'What is the Stackstead way?']
 }
@@ -353,19 +379,26 @@ export function Dock({ ws }: { ws: string }) {
 								<p>
 									You are on{' '}
 									<b className="font-semibold text-ink">
-										{[pageLabel(path), subject?.label].filter(Boolean).join(' / ')}
+										{subject?.app
+											? subject.label
+											: [pageLabel(path), subject?.label].filter(Boolean).join(' / ')}
 									</b>
 									.
 								</p>
 								<p className="text-ink-3">
 									Ask why something happened, what changed, or what a chart means. It looks with your access
-									and changes nothing.
+									and changes nothing itself; it may suggest one change, and only your Apply makes it.
 								</p>
 							</div>
 						)}
 						{a.items.map((it, i) => (
-							// biome-ignore lint/suspicious/noArrayIndexKey: the conversation only grows, in order
-							<ItemView key={i} it={it} running={a.running && it === last} />
+							<ItemView
+								// biome-ignore lint/suspicious/noArrayIndexKey: the conversation only grows, in order
+								key={i}
+								it={it}
+								running={a.running && it === last}
+								conversationId={a.conversationId}
+							/>
 						))}
 						{a.running && last?.kind !== 'answer' && <p className="text-ink-3">Looking…</p>}
 						{a.refusal && <RefusalCard r={a.refusal} settings={s} />}

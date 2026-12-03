@@ -13,9 +13,9 @@ description: Connect a server to Stackstead with one command, then watch its CPU
 
 ## Steps
 
-1. In the dashboard, open **Servers** and choose **Add server**.
-2. Enter a name, for example `app-02`. Use lowercase letters, numbers and hyphens. The name is shown in the dashboard; the machine's own hostname is not changed.
-3. Choose **Get install command**. You get a command like this:
+1. In the dashboard, choose **New**, then **Server** (or open **Servers** and choose **Add a server**).
+2. Under **Name it, and what it will do**, enter a **Server name**, for example `app-02`. Use lowercase letters, numbers and hyphens. The name is shown in the dashboard; the machine's own hostname is not changed.
+3. Under **Run this on it, as root**, the page shows the install command as soon as the name is valid. You get a command like this:
 
    ```sh
    curl -fsSL https://49-12-188-31.sslip.io/install.sh | sudo sh -s -- --control https://49-12-188-31.sslip.io:7443 --join K7QM-4WZP --ca-sha256 9f2c41d7...
@@ -39,7 +39,7 @@ Connected. This server now appears in your dashboard.
 
 The installer first brings the system up to date, keeping your existing configuration files, and turns on nightly security updates (Ubuntu's and Debian's own `unattended-upgrades`, security fixes only). It never restarts the server; when an update needs a restart, it says so. To leave automatic updates as they were, add `--no-auto-updates` after `sh -s --`.
 
-In the dashboard, the dialog changes from **Waiting for app-02 to call in** to **Connected**, and offers **Open app-02**. Within a minute the server page shows CPU, memory and disk use, with charts for the last hour up to the last 30 days.
+In the dashboard, the page changes from *Copy the command; this page moves on by itself when the server calls in.* to *app-02 called in.*, and offers **Add its first app** and **Open app-02**. Within a minute the server page shows CPU, memory and disk use, with charts for the last hour up to the last 30 days.
 
 Each server shows one of three states:
 

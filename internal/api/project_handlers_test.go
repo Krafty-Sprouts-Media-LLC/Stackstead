@@ -217,6 +217,18 @@ func TestAddressesAPI_TemporaryAndOwn(t *testing.T) {
 	if !strings.Contains(raw, `"web.203-0-113-7.sslip.io"`) || !strings.Contains(raw, `"shop.invalid"`) || !strings.Contains(raw, `"state":"missing"`) {
 		t.Fatalf("addresses = %s", raw)
 	}
+	// #858 review: the record a new domain needs, and whether Stackstead
+	// makes it: an apex takes an A record to the server, any other name a
+	// CNAME to the Stackstead address.
+	if !strings.Contains(raw, `"record":{"type":"A","value":"203.0.113.7"}`) || !strings.Contains(raw, `"managed":false`) {
+		t.Fatalf("an apex's record to add = %s", raw)
+	}
+	if code, out := e.do(owner, "POST", base+"/services/"+svc["id"].(string)+"/domains", map[string]any{"host": "www.shop.invalid"}); code != 201 {
+		t.Fatalf("add domain = %d %v", code, out)
+	}
+	if raw := e.raw(owner, base+"/services/"+svc["id"].(string)+"/addresses"); !strings.Contains(raw, `"record":{"type":"CNAME","value":"web.203-0-113-7.sslip.io"}`) {
+		t.Fatalf("a subdomain's record to add = %s", raw)
+	}
 	// Another project's web gets its own address (found in the acceptance
 	// run: both answered on web.<ip>.sslip.io); the first keeps its own.
 	_, p2 := e.do(owner, "POST", base+"/projects", map[string]any{"name": "Orders"})

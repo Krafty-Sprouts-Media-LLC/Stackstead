@@ -2,7 +2,8 @@
 // from real data; the headline, the figures from the overview, the servers as
 // lanes of app blocks, the Stackstead way; an empty workspace gets the guide;
 // a source that cannot be read says so, and no traffic is never a made-up number.
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { WorkspaceDeployment } from '@/api/apps'
 import type { Server } from '@/api/types'
@@ -207,6 +208,75 @@ describe('Home', () => {
 			'href',
 			'/w1/settings/alerts',
 		)
+	})
+
+	it("an open alert with a fix shows it in place of 'Open it', and applies it", async () => {
+		const MB = 1024 * 1024
+		const calls = api({
+			[`GET ${W}/alerts?state=open`]: {
+				body: {
+					alerts: [
+						{
+							id: 'a1',
+							kind: 'crashing',
+							subjectKind: 'service',
+							subjectId: 's1',
+							serviceId: 's1',
+							name: 'web',
+							severity: 'outage',
+							state: 'open',
+							openedAt: new Date().toISOString(),
+							resolvedAt: null,
+							snoozedUntil: null,
+							snoozedTillResolved: false,
+							title: 'Crashing: web',
+							what: 'web keeps stopping.',
+							matters: '',
+							todo: '',
+							detail: '',
+							link: '/w1/apps/p1',
+							cause: {
+								strength: 'known',
+								text: 'It ran out of memory.',
+								short: 'out of memory',
+								facts: [],
+								held: false,
+							},
+							fix: {
+								kind: 'memory',
+								serviceId: 's1',
+								service: 'web',
+								serverId: 'sv1',
+								server: 'edge-01',
+								currentMb: 512,
+								sizes: [
+									{ mb: 512, current: true },
+									{ mb: 1024, suggested: true },
+								],
+							},
+						},
+					],
+				},
+			},
+			[`PATCH ${W}/services/s1/settings`]: { body: {} },
+			[`POST ${W}/services/s1/deploy`]: { body: {} },
+			[`GET ${W}/services/s1`]: {
+				body: { id: 's1', name: 'web', status: 'running', environmentId: 'e1', projectId: 'p1' },
+			},
+			[`GET ${W}/environments/e1/staged`]: { body: { changes: [] } },
+		})
+		renderAt('/w1')
+		const apply = await screen.findByRole('button', { name: 'Apply and restart' })
+		expect(screen.queryByRole('link', { name: 'Open it' })).not.toBeInTheDocument()
+		await userEvent.click(apply)
+		const box = await screen.findByRole('alertdialog')
+		expect(within(box).getByText('Give web 1 GB and restart it')).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'PATCH')).toBe(false)
+		await userEvent.click(within(box).getByRole('button', { name: 'Apply and restart' }))
+		await waitFor(() => expect(calls.some((c) => c.path === `${W}/services/s1/deploy`)).toBe(true))
+		expect(calls.find((c) => c.path === `${W}/services/s1/settings`)?.body).toEqual({
+			settings: { memoryBytes: 1024 * MB },
+		})
 	})
 
 	it('the headline says what needs you', async () => {
