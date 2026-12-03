@@ -20,6 +20,7 @@ import { useEffect, useState } from 'react'
 import { type Repository, repositoriesQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
+import { Pick } from '@/components/confirm'
 import { Empty } from '@/components/empty'
 import { Go } from '@/components/link'
 import { matchRepos } from '@/components/RepoPicker'
@@ -279,7 +280,9 @@ function Proposed({
 	onAnother: () => void
 }) {
 	const w = useCurrentWorkspace()
-	const q = useQuery(proposalQuery(w.id, repo.installationId, repo.repoId))
+	// A Compose file the person picked to read instead (#1127).
+	const [composeFile, setComposeFile] = useState('')
+	const q = useQuery(proposalQuery(w.id, repo.installationId, repo.repoId, composeFile))
 	// A proposal already read stays, even if a later read fails (#804).
 	if (!q.data)
 		return (
@@ -296,8 +299,10 @@ function Proposed({
 		)
 	return (
 		<Choose
+			key={composeFile}
 			proposal={q.data.proposal}
 			servers={q.data.servers}
+			onComposeFile={setComposeFile}
 			prefer={prefer}
 			code={code}
 			onAnother={onAnother}
@@ -337,12 +342,15 @@ export function pickFirstFit<T extends { id: string; fits: boolean; buildsOff?: 
 function Choose({
 	proposal,
 	servers,
+	onComposeFile,
 	prefer,
 	code,
 	onAnother,
 }: {
 	proposal: Proposal
 	servers: ServerFit[]
+	/** Reads the repository again with another of its Compose files (#1127). */
+	onComposeFile?: (file: string) => void
 	prefer?: string
 	code: React.ReactNode
 	onAnother: () => void
@@ -634,6 +642,18 @@ function Choose({
 						</li>
 					))}
 				</ul>
+				{onComposeFile && proposal.composeFile && (proposal.composeFiles?.length ?? 0) > 1 && (
+					<p className="mt-3 flex flex-wrap items-center gap-2 text-ui">
+						<span className="text-ink-2">The Compose file it reads</span>
+						<Pick
+							label="Compose file it reads"
+							value={proposal.composeFile}
+							options={(proposal.composeFiles ?? []).map((f) => [f, f])}
+							onChange={onComposeFile}
+							className="font-mono"
+						/>
+					</p>
+				)}
 			</Section>
 
 			<Section title="What it is" count={`${kept.length} ${kept.length === 1 ? 'part' : 'parts'}`}>

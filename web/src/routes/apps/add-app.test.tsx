@@ -911,3 +911,56 @@ describe('Add an app', () => {
 		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/new/app'))
 	})
 })
+
+describe('Add an app, the Compose file it reads (#1127)', () => {
+	it('says the file it read and reads another when one is picked', async () => {
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						composeFile: 'compose.prod.yaml',
+						composeFiles: ['compose.prod.yaml', 'compose.yaml'],
+					},
+					servers: [test01],
+				},
+			},
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2&composeFile=compose.yaml': {
+				body: {
+					proposal: {
+						...happy,
+						found: ['Read the repository', 'Read compose.yaml, as asked'],
+						composeFile: 'compose.yaml',
+						composeFiles: ['compose.yaml', 'compose.prod.yaml'],
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		const pick = await screen.findByRole('combobox', { name: 'Compose file it reads' })
+		expect(pick).toHaveTextContent('compose.prod.yaml')
+		await userEvent.click(pick)
+		await userEvent.click(await screen.findByRole('option', { name: 'compose.yaml' }))
+		expect(await screen.findByText('Read compose.yaml, as asked')).toBeInTheDocument()
+		expect(calls.some((c) => c.path.endsWith('&composeFile=compose.yaml'))).toBe(true)
+	})
+
+	it('offers no choice when the repository has one Compose file', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: { ...happy, composeFile: 'compose.yaml', composeFiles: ['compose.yaml'] },
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await screen.findByText(/not at the top/)
+		expect(screen.queryByRole('combobox', { name: 'Compose file it reads' })).not.toBeInTheDocument()
+	})
+})
