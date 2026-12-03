@@ -356,10 +356,11 @@ var usedImage = regexp.MustCompile(`(?i)(^|/)(cp-)?(` + strings.Join(slices.Sort
 	`|postgres|postgresql|postgis|pgvector|timescaledb|mysql|mariadb|mongo|mongodb|redis|valkey|keydb|memcached|clickhouse|` +
 	`nginx|traefik|caddy|haproxy|envoy|varnish|squid)(-[a-z0-9-]+)?$|(^|/)mssql/|(^|/)azurite$|(^|/)minio/mc$|(^|/)temporalio/`)
 
-// appImage says an image is the app's own: it is not software the app uses,
-// and it is not an official image of Docker Hub's library (node, python),
-// which carries no app: it has a namespace or a registry (org/app,
-// ghcr.io/org/app).
+// appImage says an image could be the app's: it is not software the app
+// uses, and not an official image of Docker Hub's library (node, python),
+// which carries no app: it is on a registry of its own, or has a namespace
+// once Docker Hub's host is taken off (index.docker.io/library/node is
+// node).
 func appImage(image string) bool {
 	name := strings.ToLower(imageName(image))
 	if usedImage.MatchString(image) || proxies[name] || dbImages.MatchString(image) || testImages.MatchString(image) {
@@ -368,23 +369,56 @@ func appImage(image string) bool {
 	if _, ok := backing[name]; ok {
 		return false
 	}
-	return strings.Contains(strings.TrimPrefix(strings.TrimPrefix(image, "docker.io/"), "library/"), "/")
+	host, rest := registryHost(image)
+	if host != "" && !dockerHub[host] {
+		return true // a registry of its own, not Docker Hub's library
+	}
+	return strings.Contains(strings.TrimPrefix(rest, "library/"), "/")
 }
 
-// ownImage says an image is under the repository's owner: its namespace is
-// the owner (ghcr.io/acme/web or acme/web for acme/shop). Not its name, and
-// not its registry (docker.io for the owner docker).
+// registryHost splits an image into its registry host ("" for Docker Hub
+// by default) and the rest: a first segment with a dot or a colon, or
+// localhost, is a host.
+func registryHost(image string) (string, string) {
+	first, rest, ok := strings.Cut(strings.ToLower(image), "/")
+	if ok && (strings.ContainsAny(first, ".:") || first == "localhost") {
+		return first, rest
+	}
+	return "", strings.ToLower(image)
+}
+
+// dockerHub are Docker Hub's hosts, where an image with no namespace is
+// one of its library's.
+var dockerHub = map[string]bool{"docker.io": true, "index.docker.io": true, "registry-1.docker.io": true}
+
+// publicRegistries are hosts many owners share: their name says nothing of
+// whose an image is.
+var publicRegistries = map[string]bool{
+	"docker.io": true, "index.docker.io": true, "registry-1.docker.io": true, "ghcr.io": true, "quay.io": true,
+	"gcr.io": true, "mcr.microsoft.com": true, "public.ecr.aws": true, "cgr.dev": true, "registry.gitlab.com": true,
+	"registry.k8s.io": true, "docker.elastic.co": true, "nvcr.io": true, "lscr.io": true,
+}
+
+// tenantRegistries are registry services that give each customer a host of
+// its own, named first (acme.azurecr.io): only there does a host name say
+// whose an image is.
+var tenantRegistries = map[string]bool{"azurecr.io": true, "jfrog.io": true}
+
+// ownImage says an image is the repository owner's: its namespace is the
+// owner (ghcr.io/acme/web or acme/web for acme/shop), or its registry is
+// the owner's own host at a registry service (acme.azurecr.io/web). Not its name, and not a registry many share
+// (docker.io for the owner docker).
 func ownImage(image, repo string) bool {
 	owner, _, _ := strings.Cut(strings.ToLower(repo), "/")
-	segs := strings.Split(strings.ToLower(image), "/")
-	if owner == "" || len(segs) < 2 {
+	if owner == "" {
 		return false
 	}
-	segs = segs[:len(segs)-1]
-	if strings.ContainsAny(segs[0], ".:") || segs[0] == "localhost" {
-		segs = segs[1:]
+	host, rest := registryHost(image)
+	if label, rest, _ := strings.Cut(host, "."); label == owner && tenantRegistries[rest] && !publicRegistries[host] {
+		return true
 	}
-	return slices.Contains(segs, owner)
+	segs := strings.Split(rest, "/")
+	return slices.Contains(segs[:len(segs)-1], owner)
 }
 
 // imagesOnly is what Add an app says when no part is built here and some
@@ -395,13 +429,18 @@ func imagesOnly(parts []Part, repo string) string {
 	if hasBuild(parts) {
 		return ""
 	}
-	found, own := false, true
+	found := false
 	var profiled []string
 	for _, x := range parts {
 		switch {
 		case x.Kind == KindImage && appImage(x.Image):
+			// Only the owner's own images: any other (phpmyadmin, an
+			// exporter) beside a Dockerfile keeps the part built here, so
+			// no list can drop the app (#1303 review).
+			if !ownImage(x.Image, repo) {
+				return ""
+			}
 			found = true
-			own = own && ownImage(x.Image, repo)
 		case x.Kind == KindLeftOut && x.KeepAs == KindBuild:
 			profiled = append(profiled, x.Name)
 		}
@@ -409,10 +448,7 @@ func imagesOnly(parts []Part, repo string) string {
 	if !found {
 		return ""
 	}
-	said := "Every part runs an image from a registry; nothing is built here"
-	if own {
-		said = "Every part runs an image your CI builds; nothing is built here"
-	}
+	said := "Every part runs an image your CI builds; nothing is built here"
 	if len(profiled) > 0 {
 		return said + " unless you keep " + notify.Words(profiled) + ", built from the repository in a profile."
 	}

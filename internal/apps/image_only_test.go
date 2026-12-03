@@ -30,10 +30,14 @@ func TestImageOnlyComposeAddsNoBuiltPart(t *testing.T) {
 // Added, it has the parts the file names and none built here.
 func TestImageOnlyComposeIsAdded(t *testing.T) {
 	files := map[string]string{
-		"compose.yaml": "services:\n  web:\n    image: ghcr.io/acme/shop-web:1.0\n    ports: ['3000:3000']\n    depends_on: [db]\n  db:\n    image: postgres:18\n",
+		"compose.yaml": "services:\n  web:\n    image: ghcr.io/iamkingsleyf/happy-web:1.0\n    ports: ['3000:3000']\n    depends_on: [db]\n  db:\n    image: postgres:18\n",
 		"Dockerfile":   "FROM node:22\nEXPOSE 3000\n",
 	}
-	p := readRepo(t, repoOf(t, files))
+	// The repository Add an app reads when it adds it.
+	p, err := Read(context.Background(), repoOf(t, files), Repo{FullName: "iamkingsleyf/happy", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	w := newCWorld(t, repoOf(t, files))
 	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server, Parts: p.Parts}); err != nil {
 		t.Fatal(err)
@@ -103,19 +107,37 @@ func TestTelemaLocalKeepsItsWebPart(t *testing.T) {
 	}
 }
 
-// Images of another owner's are said to come from a registry, not from the
-// app's CI.
-func TestImageOnlyComposeOfAnotherOwner(t *testing.T) {
-	p := readRepo(t, repoOf(t, map[string]string{
-		"compose.yaml": "services:\n  web:\n    image: ghcr.io/someone-else/shop-web:1.0\n    ports: ['3000:3000']\n",
-		"Dockerfile":   "FROM node:22\nEXPOSE 3000\n",
-	}))
-	if hasBuild(p.Parts) {
-		t.Fatalf("a part built here: %+v", p.Parts)
-	}
-	found := strings.Join(p.Found, "\n")
-	if !strings.Contains(found, "Every part runs an image from a registry; nothing is built here.") || strings.Contains(found, "your CI builds") {
-		t.Fatalf("found = %q", found)
+// #1303 review: only the owner's own images skip the part built here. Any
+// other image beside a Dockerfile, on a list or not, keeps it, as before
+// #1302: the person can remove it.
+func TestOnlyTheOwnersImagesSkipTheBuiltPart(t *testing.T) {
+	for name, c := range map[string]struct {
+		services string
+		built    bool
+	}{
+		"phpmyadmin beside postgres": {"  db:\n    image: postgres:18\n  pma:\n    image: phpmyadmin/phpmyadmin:5\n", true},
+		"portainer":                  {"  ui:\n    image: portainer/portainer-ce:2.21\n", true},
+		"an exporter":                {"  metrics:\n    image: prometheuscommunity/postgres-exporter:v0.16\n", true},
+		"another owner's app":        {"  web:\n    image: ghcr.io/someone-else/shop-web:1.0\n    ports: ['3000:3000']\n", true},
+		"a library image on a host":  {"  app:\n    image: index.docker.io/library/node:22\n", true},
+		"the owner's app":            {"  web:\n    image: ghcr.io/acme/shop-web:1.0\n    ports: ['3000:3000']\n  db:\n    image: postgres:18\n", false},
+		"the owner's app on Hub":     {"  web:\n    image: acme/shop-web:1.0\n    ports: ['3000:3000']\n", false},
+		"the owner's registry":       {"  web:\n    image: acme.azurecr.io/shop-web:1.0\n    ports: ['3000:3000']\n", false},
+		"the owner's and another's":  {"  web:\n    image: ghcr.io/acme/shop-web:1.0\n    ports: ['3000:3000']\n  pma:\n    image: phpmyadmin/phpmyadmin:5\n", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := readRepo(t, repoOf(t, map[string]string{
+				"compose.yaml": "services:\n" + c.services,
+				"Dockerfile":   "FROM node:22\nEXPOSE 3000\n",
+			}))
+			if hasBuild(p.Parts) != c.built {
+				t.Fatalf("built here %v, want %v: %+v", hasBuild(p.Parts), c.built, p.Parts)
+			}
+			said := strings.Contains(strings.Join(p.Found, "\n"), "Every part runs an image your CI builds; nothing is built here")
+			if said == c.built {
+				t.Fatalf("found = %q", p.Found)
+			}
+		})
 	}
 }
 
@@ -152,6 +174,14 @@ func TestOwnImage(t *testing.T) {
 		{"bitnami/plausible", "plausible/analytics", false},
 		{"docker.io/someone/x", "docker/shop", false},
 		{"quay.io/someone/x", "quay/shop", false},
+		{"acme.azurecr.io/web", "acme/shop", true},
+		{"index.docker.io/acme/web", "acme/shop", true},
+		{"docker.io/library/x", "docker/shop", false},
+		{"acme.jfrog.io/web", "acme/shop", true},
+		{"codeberg.org/someone/x", "codeberg/shop", false},
+		{"docker.pkg.github.com/other/r/x", "docker/shop", false},
+		{"us.gcr.io/p/x", "us/shop", false},
+		{"registry.redhat.io/ubi9/x", "registry/shop", false},
 	} {
 		if got := ownImage(c.image, c.repo); got != c.own {
 			t.Errorf("ownImage(%q, %q) = %v, want %v", c.image, c.repo, got, c.own)
