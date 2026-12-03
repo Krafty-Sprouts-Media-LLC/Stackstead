@@ -89,10 +89,17 @@ const ADDRESSES = [
 let added = null
 /** The role it was added with: "main" moves the main address to it, as the server does. */
 let addedRole = 'redirect'
+/** The record the server says a new domain needs (#858): an A record to apps-01 for a bare domain, else a CNAME to the Stackstead address. */
+const RECORD = (host) =>
+	/^[^.]+\.[^.]+$/.test(host)
+		? { type: 'A', value: '203.0.113.24' }
+		: { type: 'CNAME', value: 'telema.kraftysprouts.app' }
 const ADDED = (host) => ({
 	kind: 'own',
 	id: 'd-new',
 	host,
+	record: RECORD(host),
+	managed: false,
 	role: addedRole,
 	forceHttps: true,
 	wwwRedirect: false,
@@ -100,6 +107,7 @@ const ADDED = (host) => ({
 	password: 'none',
 	noPassword: false,
 	removable: true,
+	...opts.added,
 })
 
 /** A state's own answers: its addresses, whether the app has a password, and its parts. */
@@ -178,6 +186,14 @@ const NAMED =
 const SERVICE =
 	'live shows the service name (postgresql-18); the drawing shows a display name (PostgreSQL 18)'
 
+const CNAMED =
+	"a new domain's CNAME points at the app's Stackstead address, which always exists and follows the server (owner, 2026-12-03); the drawing points it at the main address of the moment"
+/** Undrawn states of the block under a new domain (#858), placed in the drawn wait block by the V7 rules (#1039). */
+const MANAGED =
+	'the drawing has no domain in a Cloudflare zone Stackstead manages: the record line gives way to "Stackstead makes this record in Cloudflare."'
+const ELSEWHERE =
+	'the drawing has no domain pointing elsewhere: checking stops, the wait line turns to the warning tone and names where it points, and the record is the one to change'
+
 const TEMPED =
 	'the Stackstead address renews its certificate by itself and the server keeps no date for it, so it says "Renewed by itself", not days left'
 
@@ -218,6 +234,23 @@ export const addresses7 = {
 	routes,
 	deliberate: {
 		'dm7-kind-web @text': TECHED,
+		'dm7-wait-cname @text': CNAMED,
+		'dm7-rec-cname @text': CNAMED,
+		'dm7-cmd-cname @text': CNAMED,
+		'dm7-wait-managed @text': MANAGED,
+		'dm7-wait-managed @icons': MANAGED,
+		'dm7-wait-managed height': MANAGED,
+		'dm7-wait-managed grid-template-columns': MANAGED,
+		'dm7-rec-managed @text': MANAGED,
+		'dm7-rec-managed height': MANAGED,
+		'dm7-rec-managed grid-template-columns': MANAGED,
+		'dm7-rec-managed @icons': MANAGED,
+		'dm7-wait-elsewhere @text': ELSEWHERE,
+		'dm7-wait-elsewhere @icons': ELSEWHERE,
+		'dm7-a-elsewhere @icons': ELSEWHERE,
+		'dm7-rec-elsewhere @text': ELSEWHERE,
+		'dm7-line-elsewhere @text': ELSEWHERE,
+		'dm7-line-elsewhere color': ELSEWHERE,
 		'dm7-kind-worker @text': TECHED,
 		'dm7-kind-pg @text': TECHED,
 		'dm7-kind-redis @text': TECHED,
@@ -463,9 +496,9 @@ export const addresses7 = {
 				await p.waitForTimeout(800)
 			},
 			elements: [
-				{ name: 'dm7-wait', draw: '.dm7-wait' },
-				{ name: 'dm7-rec', draw: '.dm7-rec' },
-				{ name: 'dm7-cmd', draw: '.dm7-rec .cmd' },
+				{ name: 'dm7-wait-cname', draw: '.dm7-wait', live: '[data-v7="dm7-wait"]' },
+				{ name: 'dm7-rec-cname', draw: '.dm7-rec', live: '[data-v7="dm7-rec"]' },
+				{ name: 'dm7-cmd-cname', draw: '.dm7-rec .cmd', live: '[data-v7="dm7-cmd"]' },
 			],
 		},
 		{
@@ -484,8 +517,68 @@ export const addresses7 = {
 				await p.waitForTimeout(800)
 			},
 			elements: [
+				{ name: 'dm7-wait-cname', draw: '.dm7-wait', live: '[data-v7="dm7-wait"]' },
+				{ name: 'dm7-cmd-cname', draw: '.dm7-rec .cmd', live: '[data-v7="dm7-cmd"]' },
+			],
+		},
+		{
+			// #858: a bare domain takes an A record to the server.
+			name: 'checking-apex',
+			prepareDraw: async (p) => {
+				await p.fill('#newdom', 'telema.dev')
+				await p.click('[data-act="dom7Add"]')
+				await p.waitForTimeout(300)
+			},
+			prepareLive: async (p) => {
+				await p.getByRole('textbox', { name: 'Add a domain' }).fill('telema.dev')
+				await p.getByRole('button', { name: 'Add', exact: true }).click()
+				await p.waitForTimeout(800)
+			},
+			elements: [
 				{ name: 'dm7-wait', draw: '.dm7-wait' },
+				{ name: 'dm7-rec', draw: '.dm7-rec' },
 				{ name: 'dm7-cmd', draw: '.dm7-rec .cmd' },
+			],
+		},
+		{
+			// #858: in a Cloudflare zone Stackstead manages, no record to add.
+			name: 'checking-managed',
+			prepareDraw: async (p) => {
+				await p.fill('#newdom', 'shop.example.com')
+				await p.click('[data-act="dom7Add"]')
+				await p.waitForTimeout(300)
+			},
+			prepareLive: async (p) => {
+				opts.added = { managed: true }
+				await p.getByRole('textbox', { name: 'Add a domain' }).fill('shop.example.com')
+				await p.getByRole('button', { name: 'Add', exact: true }).click()
+				await p.waitForTimeout(800)
+			},
+			elements: [
+				{ name: 'dm7-wait-managed', draw: '.dm7-wait', live: '[data-v7="dm7-wait"]' },
+				{ name: 'dm7-rec-managed', draw: '.dm7-rec', live: '[data-v7="dm7-rec"]' },
+			],
+		},
+		{
+			// #858: a domain pointing elsewhere stops the checking and says where it points.
+			name: 'checking-elsewhere',
+			prepareDraw: async (p) => {
+				await p.fill('#newdom', 'telema.dev')
+				await p.click('[data-act="dom7Add"]')
+				await p.waitForTimeout(300)
+			},
+			prepareLive: async (p) => {
+				opts.added = { dns: { state: 'elsewhere', records: ['198.51.100.4'], fix: '' } }
+				await p.getByRole('textbox', { name: 'Add a domain' }).fill('telema.dev')
+				await p.getByRole('button', { name: 'Add', exact: true }).click()
+				await p.waitForTimeout(800)
+			},
+			elements: [
+				{ name: 'dm7-wait-elsewhere', draw: '.dm7-wait', live: '[data-v7="dm7-wait"]' },
+				{ name: 'dm7-a-elsewhere', draw: '.dm7-wait .dm7-a', live: '[data-v7="dm7-wait"] [data-v7="dm7-a"]' },
+				{ name: 'dm7-rec-elsewhere', draw: '.dm7-rec', live: '[data-v7="dm7-rec"]' },
+				{ name: 'dm7-cmd', draw: '.dm7-rec .cmd' },
+				{ name: 'dm7-line-elsewhere', draw: '.dm7-rec > p.small', live: '[data-v7="dm7-line"]' },
 			],
 		},
 		{

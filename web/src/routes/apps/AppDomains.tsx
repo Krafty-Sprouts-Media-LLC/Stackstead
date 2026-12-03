@@ -103,20 +103,68 @@ export function httpsWords(a: Address, now = Date.now()): string {
 const pointsHere = (a: Address) =>
 	a.kind !== 'own' || a.dns.state === 'points-here' || a.dns.state === 'proxied-cloudflare'
 
-/** A domain with no dot before its last part takes an A record; any other a CNAME. */
-const bare = (host: string) => /^[^.]+\.[^.]+$/.test(host)
-
-/** Where a new domain's CNAME points (#858): the main address before it was added, or the Stackstead address; never the new domain itself, as drawn. */
-export function cnameTarget(addresses: Address[], adding: string): string {
-	const others = addresses.filter((a) => a.host !== adding)
-	const target =
-		others.find((a) => a.kind === 'own' && roleOf(a) === 'main') ??
-		others.find((a) => a.kind === 'temporary') ??
-		others[0]
-	return target?.host ?? ''
+/** The words with the domain's name in bold, as drawn. */
+function bold(words: string, host: string) {
+	const i = words.indexOf(host)
+	if (i < 0) return words
+	return (
+		<>
+			{words.slice(0, i)}
+			<b>{host}</b>
+			{words.slice(i + host.length)}
+		</>
+	)
 }
 
-/** The app's addresses: from the internet, and inside the server. */
+const WAITING = 'Checking every few seconds. It usually takes a minute or two; it can take an hour.'
+
+/**
+ * What the block under a new domain says (#858), from what the server says of it: the record to add
+ * (or to change, when it points elsewhere) and its Copy, or that Stackstead makes it in Cloudflare, or
+ * that the server's address is not known yet; and the wait line, which stops at a domain pointing elsewhere.
+ */
+export function waitWords(
+	a: Address | undefined,
+	ip: string | undefined,
+): {
+	intro: string
+	record: string | null
+	copy: string | null
+	line: { tone: 'wait' | 'found' | 'warn'; text: string }
+} {
+	if (a?.kind !== 'own') return { intro: '', record: null, copy: null, line: { tone: 'wait', text: WAITING } }
+	const elsewhere = a.dns.state === 'elsewhere'
+	const others = a.dns.records.filter((r) => r !== ip)
+	const line = pointsHere(a)
+		? { tone: 'found' as const, text: 'Found it. Issuing the certificate…' }
+		: elsewhere
+			? {
+					tone: 'warn' as const,
+					text: `${a.host} points to ${(others.length ? others : a.dns.records).join(', ')}, not this server.`,
+				}
+			: { tone: 'wait' as const, text: WAITING }
+	if (a.managed)
+		return { intro: 'Stackstead makes this record in Cloudflare.', record: null, copy: null, line }
+	if (!a.record)
+		return {
+			intro: 'The server’s address is not known yet, so the record to add shows here once it has connected.',
+			record: null,
+			copy: null,
+			line,
+		}
+	const { type, value } = a.record
+	const apex =
+		type === 'A' || type === 'AAAA'
+			? ` (a bare domain takes ${type === 'A' ? 'an A' : 'an AAAA'} record)`
+			: ''
+	return {
+		intro: `${elsewhere ? 'Change' : 'Add'} this record where ${a.host}’s DNS is kept${apex}:`,
+		record: `${a.host}  ${type}  ${value}`,
+		copy: value,
+		line,
+	}
+}
+
 export function AppDomains({
 	app,
 	parts,
@@ -140,8 +188,6 @@ export function AppDomains({
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
 	const [checking, setChecking] = useState<string | null>(null)
-	// Where the new domain's CNAME points: the main address before it was added, as drawn (#858).
-	const [pointTo, setPointTo] = useState('')
 	const [menu, setMenu] = useState<string | null>(null)
 	const [removing, setRemoving] = useState<Line | null>(null)
 
@@ -177,6 +223,8 @@ export function AppDomains({
 			setChecking(null)
 			return
 		}
+		// Pointing elsewhere, checking stops and says so (#858).
+		if (waiting && waiting.a.kind === 'own' && waiting.a.dns.state === 'elsewhere') return
 		const t = window.setInterval(() => void refresh(), 5000)
 		return () => window.clearInterval(t)
 	})
@@ -254,12 +302,6 @@ export function AppDomains({
 		if (!target || !name) return
 		setBusy(true)
 		setError('')
-		setPointTo(
-			cnameTarget(
-				ordered.map((l) => l.a),
-				name,
-			),
-		)
 		try {
 			const r = await api<{ host: string }>(`${wsPath(w.id)}/services/${target.id}/domains`, {
 				method: 'POST',
@@ -277,22 +319,12 @@ export function AppDomains({
 
 	if (results.some((r) => r.isPending)) return <p className="text-ink-2">Reading the addresses…</p>
 
-	const cname = checking
-		? pointTo ||
-			cnameTarget(
-				ordered.map((l) => l.a),
-				checking,
-			)
-		: ''
-	const record = checking
-		? bare(checking)
-			? `${checking}  A  ${ip ?? ''}`
-			: `${checking}  CNAME  ${cname}`
-		: ''
+	const words = waitWords(waiting?.a, ip)
 	const pending =
 		checking &&
 		(!waiting || !pointsHere(waiting.a) || (waiting.a.kind === 'own' && !waiting.a.cert?.notAfter))
-	const found = !!waiting && pointsHere(waiting.a)
+	const found = words.line.tone === 'found'
+	const warn = words.line.tone === 'warn'
 
 	const outside = target ? (
 		<section aria-label="From the internet" data-v7="dm7-sec">
@@ -360,32 +392,32 @@ export function AppDomains({
 						<div data-v7="dm7-a" className="flex min-w-0 items-start gap-2.5">
 							<span className="mt-0.75 inline-flex shrink-0 text-brand">
 								<Glyph
-									name={found ? 'check' : 'spin'}
+									name={found ? 'check' : warn ? 'warn' : 'spin'}
 									size="sm"
-									className={cn(found ? 'text-ok' : 'animate-spin')}
+									className={cn(found ? 'text-ok' : warn ? 'text-warn-ink' : 'animate-spin')}
 								/>
 							</span>
 							<b className="block font-semibold break-all">{checking}</b>
 						</div>
 						<div data-v7="dm7-rec" className="grid gap-2 text-ui">
-							<p>
-								Add this record where <b>{checking}</b>’s DNS is kept
-								{bare(checking) ? ' (a bare domain takes an A record)' : ''}:
-							</p>
-							<div
-								data-v7="dm7-cmd"
-								className="flex items-center gap-3 rounded-12 bg-term px-3.5 py-3 font-mono text-more leading-cmd text-term-ink"
+							<p>{bold(words.intro, checking)}</p>
+							{words.record && (
+								<div
+									data-v7="dm7-cmd"
+									className="flex items-center gap-3 rounded-12 bg-term px-3.5 py-3 font-mono text-more leading-cmd text-term-ink"
+								>
+									<span className="flex-1 overflow-x-auto whitespace-pre">{words.record}</span>
+									<Button size="xs" variant="outline" onClick={() => copy(words.copy ?? '')}>
+										<Glyph name="copy" />
+										Copy
+									</Button>
+								</div>
+							)}
+							<p
+								data-v7="dm7-line"
+								className={cn('text-note', found ? 'text-ok-ink' : warn ? 'text-warn-ink' : 'text-ink-3')}
 							>
-								<span className="flex-1 overflow-x-auto whitespace-pre">{record}</span>
-								<Button size="xs" variant="outline" onClick={() => copy(bare(checking) ? (ip ?? '') : cname)}>
-									<Glyph name="copy" />
-									Copy
-								</Button>
-							</div>
-							<p className={cn('text-note', found ? 'text-ok-ink' : 'text-ink-3')}>
-								{found
-									? 'Found it. Issuing the certificate…'
-									: 'Checking every few seconds. It usually takes a minute or two; it can take an hour.'}
+								{words.line.text}
 							</p>
 						</div>
 						<Button size="sm" variant="ghost" onClick={() => setChecking(null)}>

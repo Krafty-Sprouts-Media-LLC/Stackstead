@@ -17,6 +17,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 )
 
 // Record kinds.
@@ -525,4 +526,21 @@ func recordRemoved(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host s
 	var removed bool
 	_ = q.QueryRow(ctx, `select state = 'removed' from dns_records where host = $1 and workspace_id = $2 and kind = $3`, host, ws, kind).Scan(&removed)
 	return removed
+}
+
+// RecordManaged reports whether Stackstead makes own domain host's record in
+// Cloudflare (#858): it keeps that record, or host is in a connected zone
+// and no record of it is kept yet (made once the server connects). A record
+// the owner changed or removed there is not.
+func RecordManaged(ctx context.Context, q db.Querier, box *secrets.Box, ws uuid.UUID, host string) bool {
+	var state string
+	err := q.QueryRow(ctx, `select state from dns_records where host = $1 and workspace_id = $2 and kind = $3`, host, ws, recordDomain).Scan(&state)
+	if err == nil {
+		return state == "ours"
+	}
+	if box == nil {
+		return false
+	}
+	_, _, ok, err := integrations.CloudflareFor(ctx, q, box, ws, host, "")
+	return err == nil && ok
 }

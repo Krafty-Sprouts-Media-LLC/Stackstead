@@ -12,6 +12,8 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // DNS states.
@@ -184,4 +186,31 @@ func them(n int) string {
 		return "it"
 	}
 	return "them"
+}
+
+// RecordToAdd is the DNS record a new domain host needs to reach the app
+// (#858): an apex domain (one level under its public suffix: example.com,
+// example.co.uk) takes an A or AAAA record to the server's address, since an
+// apex cannot hold a CNAME; any other name a CNAME to the app's Stackstead
+// address, which always exists and follows the server. ok is false while
+// the server's address is not known.
+func RecordToAdd(host, stackstead string, ip net.IP) (typ, value string, ok bool) {
+	if apex(host) {
+		if ip == nil {
+			return "", "", false
+		}
+		return recordType(ip.String()), ip.String(), true
+	}
+	if stackstead == "" {
+		return "", "", false
+	}
+	return "CNAME", stackstead, true
+}
+
+// apex reports whether host is a registrable domain itself, by the public
+// suffix list; a name the list cannot place counts as one, so it never gets
+// a CNAME.
+func apex(host string) bool {
+	top, err := publicsuffix.EffectiveTLDPlusOne(strings.TrimSuffix(host, "."))
+	return err != nil || top == strings.TrimSuffix(host, ".")
 }

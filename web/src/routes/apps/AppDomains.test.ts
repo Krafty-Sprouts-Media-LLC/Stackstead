@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cnameTarget, httpsBad, httpsWords, privateName } from '@/routes/apps/AppDomains'
+import { httpsBad, httpsWords, privateName, waitWords } from '@/routes/apps/AppDomains'
 import type { Address } from '@/routes/services/queries'
 
 const now = Date.parse('2026-11-28T00:00:00Z')
@@ -51,25 +51,80 @@ describe('privateName', () => {
 	})
 })
 
-// #858: the record to add for a new domain points at an address that already
-// reaches the app, never at the new domain itself.
-describe('cnameTarget', () => {
-	const temp: Address = { kind: 'temporary', host: 'web.203-0-113-7.sslip.io', note: '', role: 'redirect' }
-	it('points at the Stackstead address when the new domain became the main one', () => {
-		const added = own({
-			id: 'd2',
-			host: 'shop.example.com',
-			role: 'main',
-			dns: { state: 'missing', records: [] },
+// #858 review: what the block under a new domain says, from what the server says of it.
+describe('waitWords', () => {
+	const added = (over: Partial<Extract<Address, { kind: 'own' }>> = {}): Address =>
+		own({ host: 'shop.example.com', cert: undefined, dns: { state: 'missing', records: [] }, ...over })
+	it('shows the CNAME to the Stackstead address, with Copy', () => {
+		const w = waitWords(
+			added({ record: { type: 'CNAME', value: 'web.203-0-113-7.sslip.io' } }),
+			'203.0.113.7',
+		)
+		expect(w.intro).toBe('Add this record where shop.example.com’s DNS is kept:')
+		expect(w.record).toBe('shop.example.com  CNAME  web.203-0-113-7.sslip.io')
+		expect(w.copy).toBe('web.203-0-113-7.sslip.io')
+		expect(w.line).toEqual({
+			tone: 'wait',
+			text: 'Checking every few seconds. It usually takes a minute or two; it can take an hour.',
 		})
-		expect(cnameTarget([added, temp], 'shop.example.com')).toBe('web.203-0-113-7.sslip.io')
 	})
-	it('points at your main domain when the new one only sends visitors there', () => {
-		const mainOwn = own({ host: 'www.shop.app', role: 'main' })
-		const added = own({ id: 'd2', host: 'shop.example.com', role: 'redirect' })
-		expect(cnameTarget([mainOwn, temp, added], 'shop.example.com')).toBe('www.shop.app')
+	it('says an apex takes an AAAA record on an IPv6 server', () => {
+		const w = waitWords(
+			added({ host: 'example.co.uk', record: { type: 'AAAA', value: '2001:db8::7' } }),
+			'2001:db8::7',
+		)
+		expect(w.intro).toBe(
+			'Add this record where example.co.uk’s DNS is kept (a bare domain takes an AAAA record):',
+		)
+		expect(w.record).toBe('example.co.uk  AAAA  2001:db8::7')
 	})
-	it('points at the Stackstead address when there is no domain of yours', () => {
-		expect(cnameTarget([{ ...temp, role: 'main' }], 'shop.example.com')).toBe('web.203-0-113-7.sslip.io')
+	it('never shows a blank value: no record while the server address is not known, and no Copy', () => {
+		const w = waitWords(added(), undefined)
+		expect(w.intro).toBe(
+			'The server’s address is not known yet, so the record to add shows here once it has connected.',
+		)
+		expect(w.record).toBeNull()
+		expect(w.copy).toBeNull()
+	})
+	it('says Stackstead makes the record in a zone it manages, with no record to add', () => {
+		const w = waitWords(
+			added({ managed: true, record: { type: 'CNAME', value: 'web.x.sslip.io' } }),
+			'203.0.113.7',
+		)
+		expect(w.intro).toBe('Stackstead makes this record in Cloudflare.')
+		expect(w.record).toBeNull()
+		expect(w.copy).toBeNull()
+	})
+	it('stops checking and says where the domain points instead, with the record to change', () => {
+		const w = waitWords(
+			added({
+				record: { type: 'A', value: '203.0.113.7' },
+				host: 'example.com',
+				dns: { state: 'elsewhere', records: ['198.51.100.4'] },
+			}),
+			'203.0.113.7',
+		)
+		expect(w.intro).toBe(
+			'Change this record where example.com’s DNS is kept (a bare domain takes an A record):',
+		)
+		expect(w.line).toEqual({ tone: 'warn', text: 'example.com points to 198.51.100.4, not this server.' })
+	})
+	it('names only the records that are not this server', () => {
+		const w = waitWords(
+			added({
+				record: { type: 'A', value: '203.0.113.7' },
+				host: 'example.com',
+				dns: { state: 'elsewhere', records: ['203.0.113.7', '2001:db8::1'] },
+			}),
+			'203.0.113.7',
+		)
+		expect(w.line.text).toBe('example.com points to 2001:db8::1, not this server.')
+	})
+	it('says when it was found', () => {
+		const w = waitWords(
+			added({ record: { type: 'CNAME', value: 'w' }, dns: { state: 'points-here', records: [] } }),
+			'1.2.3.4',
+		)
+		expect(w.line).toEqual({ tone: 'found', text: 'Found it. Issuing the certificate…' })
 	})
 })

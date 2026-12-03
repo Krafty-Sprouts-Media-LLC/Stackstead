@@ -100,6 +100,16 @@ func (s *server) serviceAddresses(w http.ResponseWriter, r *http.Request) {
 		if d.Role == domains.RoleRedirect && d.Host != target {
 			addRedirect(item, target, main)
 		}
+		// The record it needs, for the dashboard to show after Add, and
+		// whether Stackstead makes it in Cloudflare instead (#858).
+		var at net.IP
+		if len(ours) > 0 {
+			at = ours[0]
+		}
+		if typ, value, ok := domains.RecordToAdd(d.Host, t, at); ok {
+			item["record"] = map[string]string{"type": typ, "value": value}
+		}
+		item["managed"] = domains.RecordManaged(ctx, s.Pool, s.Box, x.WorkspaceID, d.Host)
 		// Why its record in Cloudflare is not Stackstead's, such as one the
 		// owner changed there (#1245).
 		if note := domains.RecordNote(ctx, s.Pool, x.WorkspaceID, d.Host); note != "" {
