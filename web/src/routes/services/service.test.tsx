@@ -288,11 +288,31 @@ describe('service page', () => {
 	})
 
 	it('adding a domain makes it the main address unless asked not to', async () => {
+		const temporary = { kind: 'temporary', host: 'web.sslip.io', note: 'for testing', role: 'main' }
+		let added = false
 		const calls = api('admin', {
-			[`POST ${W}/services/s1/domains`]: { body: { host: 'shop.example.com' } },
-			[`GET ${W}/services/s1/addresses`]: {
-				body: { addresses: [{ kind: 'temporary', host: 'web.sslip.io', note: 'for testing', role: 'main' }] },
+			[`POST ${W}/services/s1/domains`]: () => {
+				added = true
+				return { body: { host: 'shop.example.com' } }
 			},
+			// Once added, the server lists the domain with the record it needs (#858).
+			[`GET ${W}/services/s1/addresses`]: () => ({
+				body: {
+					addresses: added
+						? [
+								{ ...temporary, role: 'other' },
+								{
+									kind: 'own',
+									id: 'd1',
+									host: 'shop.example.com',
+									role: 'main',
+									dns: { state: 'missing', records: [] },
+									record: { type: 'CNAME', value: 'web.sslip.io' },
+								},
+							]
+						: [temporary],
+				},
+			}),
 			[`GET ${W}/projects/p1/map?env=e1`]: {
 				body: {
 					environment: { id: 'e1', name: 'production', serverId: 'srv1', serverName: 'apps-01' },
@@ -328,8 +348,9 @@ describe('service page', () => {
 				role: 'main',
 			}),
 		)
-		// Its DNS record to add shows until the domain points here.
+		// Its DNS record to add, said by the server, shows until the domain points here.
 		expect(await screen.findByText(/Add this record where/)).toBeInTheDocument()
+		expect(screen.getByText(/^shop\.example\.com CNAME web\.sslip\.io$/)).toBeInTheDocument()
 	})
 
 	it('an address of an app with a password can be made public on purpose', async () => {
