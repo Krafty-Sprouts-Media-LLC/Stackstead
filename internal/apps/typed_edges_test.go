@@ -71,3 +71,16 @@ func TestUnreadableDefaultIsAskedFor(t *testing.T) {
 		t.Fatalf("S=64m: shm %d, problems %v", got.ShmBytes, problems)
 	}
 }
+
+// An example that lists a limit with no value: the file's default is
+// offered, not asked for (#1238 review).
+func TestExampleWithoutValueOffersTheFileDefault(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    mem_limit: ${APP_MEMORY_LIMIT:-1g}\n",
+		".env.example": "APP_MEMORY_LIMIT=\n",
+		"Dockerfile":   dockerfileApp,
+	}))
+	if v := vars(p)["APP_MEMORY_LIMIT"]; v.State != VarDefault || v.Value != "1g" {
+		t.Fatalf("APP_MEMORY_LIMIT = %+v", v)
+	}
+}

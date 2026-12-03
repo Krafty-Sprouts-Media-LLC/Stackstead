@@ -123,3 +123,17 @@ func TestSettings_FilledEdges(t *testing.T) {
 		t.Errorf("M=0, no limit: memory %d, problems %v", got.MemoryBytes, problems)
 	}
 }
+
+// ${C:-} treats an empty C as unset, so blanking it is fine; ${M-x} reads
+// the empty value as given, which Compose refuses (#1238 review).
+func TestSettings_EmptyOnlyWhenItMatters(t *testing.T) {
+	st := services.Defaults()
+	st.FromVars = map[string]string{services.FromCPU: "${C:-}"}
+	if _, problems := st.Filled(map[string]string{"C": ""}); len(problems) > 0 {
+		t.Errorf("C empty under :-: problems = %v", problems)
+	}
+	st.FromVars = map[string]string{services.FromMemory: "${M-1g}"}
+	if _, problems := st.Filled(map[string]string{"M": ""}); len(problems) != 1 || !strings.Contains(problems[0], "M is set but empty") {
+		t.Errorf("M empty under -: problems = %v", problems)
+	}
+}

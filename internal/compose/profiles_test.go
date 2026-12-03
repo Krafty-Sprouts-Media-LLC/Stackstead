@@ -54,3 +54,26 @@ func TestProfiledServiceNeededByAnotherIsKept(t *testing.T) {
 		t.Fatalf("cache left out though web needs it: %+v", p)
 	}
 }
+
+// A field whose default cannot be read is said read from its variable only
+// when a setting takes it, and never also said to have that default
+// (#1238 review).
+func TestUnreadableDefaultNotes(t *testing.T) {
+	p, err := Plan(context.Background(), []byte("services:\n  a:\n    image: busybox\n    shm_size: ${S:-lots}\n  b:\n    image: busybox\n    mem_limit: ${M:-lots}\n    deploy:\n      resources:\n        limits:\n          memory: 1g\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r []string
+	for _, l := range p.Report {
+		r = append(r, l.Text)
+	}
+	all := strings.Join(r, "\n")
+	for _, want := range []string{`a: shm_size is written as "${S:-lots}", whose default cannot be used; it is read from S`, `b: mem_limit is written as "${M:-lots}", which could not be read; it was left out.`} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no %q in:\n%s", want, all)
+		}
+	}
+	if strings.Contains(all, "until then it is lots") {
+		t.Errorf("says the default holds:\n%s", all)
+	}
+}

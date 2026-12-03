@@ -267,7 +267,15 @@ func (s Settings) Filled(vars map[string]string) (out Settings, problems []strin
 		// used in its place (#1238).
 		if values[k] == "" {
 			for _, u := range r.Uses {
-				if v, set := vars[u]; set && strings.TrimSpace(v) == "" {
+				// Only when it matters: ${C:-} is empty either way, while
+				// ${M} and ${M-x} read the empty value as given.
+				without := Interpolate(s.FromVars[k], func(n string) (string, bool) {
+					if n == u {
+						return "", false
+					}
+					return lookup(n)
+				})
+				if v, set := vars[u]; set && strings.TrimSpace(v) == "" && (strings.TrimSpace(without.Value) != "" || slices.Contains(without.Needs, u)) {
 					problems = append(problems, fmt.Sprintf("its %s is written as %s, and %s is set but empty; give it a value, or remove it.", fromWords[k][0], s.FromVars[k], u))
 					break
 				}
@@ -346,4 +354,15 @@ func (s Settings) Filled(vars map[string]string) (out Settings, problems []strin
 		}
 	}
 	return out, problems
+}
+
+// ReadableAlone says whether a setting written as e (a key of FromVars) can
+// be used with no variable set: a default that cannot be read or is out of
+// bounds (shm_size: ${S:-lots}, mem_limit: ${M:-5m}) needs a value (#1238).
+func ReadableAlone(key, e string) bool {
+	st := Defaults()
+	st.Health = Health{Kind: "exec", Command: []string{"true"}}
+	st.FromVars = map[string]string{key: e}
+	_, problems := st.Filled(map[string]string{})
+	return len(problems) == 0
 }

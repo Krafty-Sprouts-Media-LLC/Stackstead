@@ -373,7 +373,7 @@ func withComposeVars(env []envLine, parts []Part) []envLine {
 			}
 			n, d := r.Uses[0], strings.TrimSpace(r.Value)
 			typedDefaults[n] = append(typedDefaults[n], [2]string{x.Name, d})
-			if d != "" && !readableAlone(k, e) {
+			if d != "" && !services.ReadableAlone(k, e) {
 				unreadable[n] = d
 			}
 		}
@@ -391,7 +391,7 @@ func withComposeVars(env []envLine, parts []Part) []envLine {
 		}
 		e := &env[i]
 		e.typed = true
-		if e.Value != "" || e.fromExample {
+		if e.Value != "" {
 			continue // the example's value is what the app is given
 		}
 		distinct := map[string]bool{}
@@ -400,7 +400,7 @@ func withComposeVars(env []envLine, parts []Part) []envLine {
 		}
 		switch {
 		case unreadable[e.Name] != "":
-			e.state, e.note = VarNeed, "The Compose file's default, "+unreadable[e.Name]+", cannot be read. Give a value such as 1g or 30s."
+			e.state, e.note = VarNeed, "The Compose file's default, "+unreadable[e.Name]+", cannot be used. Give a value such as 1g or 30s."
 		case len(distinct) > 1:
 			var each []string
 			for _, d := range ds {
@@ -431,21 +431,6 @@ func typedKeys(x Part) []string {
 	}
 	sort.Strings(keys)
 	return keys
-}
-
-// readableAlone says whether a setting written as e can be read with no
-// variable set: an unreadable default (shm_size: ${S:-lots}) needs a value.
-func readableAlone(key, e string) bool {
-	st := services.Defaults()
-	st.Health = services.Health{Kind: "exec", Command: []string{"true"}}
-	st.FromVars = map[string]string{key: e}
-	_, problems := st.Filled(map[string]string{})
-	for _, p := range problems {
-		if strings.Contains(p, "which gives") {
-			return false
-		}
-	}
-	return true
 }
 
 func foundEnv(p *Proposal, f files, env []envLine) {

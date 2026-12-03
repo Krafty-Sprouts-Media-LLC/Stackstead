@@ -384,14 +384,14 @@ var (
 // (shm_size: ${S:-lots}) is taken out of what is loaded but kept in left
 // only when it is not in written: it is still read from the variable at each
 // deploy, so setting the variable sets it (#1238).
-func leaveOut(file, orig []byte, err error, written map[string]map[string]string) (out []byte, notes []ReportLine, left [][2]string, ok bool) {
+func leaveOut(file, orig []byte, err error, written map[string]map[string]string) (out []byte, notes []ReportLine, left, unread [][2]string, ok bool) {
 	paths := fieldPath.FindAllStringSubmatch(err.Error(), -1)
 	if len(paths) == 0 {
-		return nil, nil, nil, false
+		return nil, nil, nil, nil, false
 	}
 	var doc, was map[string]any
 	if yaml.Unmarshal(file, &doc) != nil {
-		return nil, nil, nil, false
+		return nil, nil, nil, nil, false
 	}
 	_ = yaml.Unmarshal(orig, &was)
 	for _, m := range paths {
@@ -426,9 +426,10 @@ func leaveOut(file, orig []byte, err error, written map[string]map[string]string
 		}
 		ok = true
 		if top == "services" {
+			// Said once the service is planned: whether a variable then
+			// sets it depends on what else the service writes.
 			if e, viaVar := written[name][pathText(steps)]; viaVar && fromVarPaths[pathText(steps)] && len(services.Interpolate(e, unset).Uses) > 0 {
-				notes = append(notes, ReportLine{Level: Warn, Text: fmt.Sprintf("%s: %s is written as %s, whose default cannot be read; it is read from %s at each deploy, which waits until that is a value it can read.",
-					name, pathText(steps), quoted(e), strings.Join(varNames(e), " or "))})
+				unread = append(unread, [2]string{name, pathText(steps)})
 				continue
 			}
 			left = append(left, [2]string{name, pathText(steps)})
@@ -436,10 +437,10 @@ func leaveOut(file, orig []byte, err error, written map[string]map[string]string
 		notes = append(notes, ReportLine{Level: Warn, Text: fmt.Sprintf("%s%s: %s is written as %v, which could not be read; it was left out.", word, name, pathText(steps), quoted(value))})
 	}
 	if !ok {
-		return nil, nil, nil, false
+		return nil, nil, nil, nil, false
 	}
 	out, mErr := yaml.Marshal(doc)
-	return out, notes, left, mErr == nil
+	return out, notes, left, unread, mErr == nil
 }
 
 // fromVarPaths are the fields a variable sets at each deploy (fromVars).
