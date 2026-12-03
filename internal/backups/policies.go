@@ -41,6 +41,9 @@ type policyInput struct {
 	KeepWeekly  int         `json:"keepWeekly"`
 	KeepMonthly int         `json:"keepMonthly"`
 	StorageIDs  []uuid.UUID `json:"storageIds"`
+	// ConfirmLower is the person's yes to keeping fewer restore points of a
+	// kind than before, which removes points at the next backup (#1271).
+	ConfirmLower bool `json:"confirmLower"`
 }
 
 func (in *policyInput) check() error {
@@ -180,12 +183,26 @@ func registerPolicyActions(reg *actions.Registry) {
 				}
 			}
 			p := Policy{WorkspaceID: c.WorkspaceID}
+			summary := "Saved the backup policy "
 			if in.ID != nil {
 				old, err := GetPolicy(ctx, tx, c.WorkspaceID, *in.ID)
 				if err != nil {
 					return actions.Result{}, err
 				}
 				p = old
+				// Fewer points kept means points removed at the next backup:
+				// never without the person's yes, which says how many (#1271).
+				from, to := keepsOf(old), Keeps{in.KeepHourly, in.KeepDaily, in.KeepWeekly, in.KeepMonthly}
+				n, _, err := PointsLost(ctx, tx, c.WorkspaceID, old.ID, nil, RegimeOf(old), &Regime{Keeps: to, Storages: in.StorageIDs})
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if from.Lowers(to) || n > 0 {
+					if !in.ConfirmLower {
+						return actions.Result{}, actions.Invalid(LoweringWords(n) + " Confirm to save.")
+					}
+					summary = fmt.Sprintf("Lowered the keeps (about %d restore points to be removed) of the backup policy ", n)
+				}
 			}
 			p.Name, p.Every, p.Hours, p.At, p.At2, p.Days, p.MonthDay = in.Name, in.Every, in.Hours, in.At, in.At2, in.Days, in.MonthDay
 			p.KeepHourly, p.KeepDaily, p.KeepWeekly, p.KeepMonthly = in.KeepHourly, in.KeepDaily, in.KeepWeekly, in.KeepMonthly
@@ -197,7 +214,7 @@ func registerPolicyActions(reg *actions.Registry) {
 				return actions.Result{}, err
 			}
 			return actions.Result{Output: map[string]any{"id": p.ID},
-				Activity: activity.Entry{Summary: "Saved the backup policy " + p.Name, TargetKind: "backup-policy", TargetID: p.ID.String()}}, nil
+				Activity: activity.Entry{Summary: summary + p.Name, TargetKind: "backup-policy", TargetID: p.ID.String()}}, nil
 		},
 	})
 
@@ -205,7 +222,8 @@ func registerPolicyActions(reg *actions.Registry) {
 		Name: "backup.policy.delete", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			var in struct {
-				ID uuid.UUID `json:"id"`
+				ID           uuid.UUID `json:"id"`
+				ConfirmLower bool      `json:"confirmLower"`
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -223,6 +241,17 @@ func registerPolicyActions(reg *actions.Registry) {
 			}
 			moved := int64(0)
 			if def != nil {
+				// Its services follow the default policy now: when that keeps
+				// fewer points, never without the person's yes (#1271).
+				// The count is close, not exact: fewer kept of any kind asks
+				// too, while there are points.
+				n, total, err := PointsLost(ctx, tx, c.WorkspaceID, p.ID, nil, RegimeOf(p), RegimeOf(*def))
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if (n > 0 || total > 0 && keepsOf(p).Lowers(keepsOf(*def))) && !in.ConfirmLower {
+					return actions.Result{}, actions.Invalid(movingWords(def.Name, n) + " Confirm to remove the policy.")
+				}
 				tag, err := tx.Exec(ctx, `update service_backup set policy_id = $2 where policy_id = $1`, p.ID, def.ID)
 				if err != nil {
 					return actions.Result{}, err
@@ -245,9 +274,10 @@ func registerPolicyActions(reg *actions.Registry) {
 		Name: "backup.attach", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			var in struct {
-				ServiceID uuid.UUID  `json:"serviceId"`
-				PolicyID  *uuid.UUID `json:"policyId"`
-				Parts     []string   `json:"parts"`
+				ServiceID    uuid.UUID  `json:"serviceId"`
+				PolicyID     *uuid.UUID `json:"policyId"`
+				Parts        []string   `json:"parts"`
+				ConfirmLower bool       `json:"confirmLower"`
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -266,6 +296,13 @@ func registerPolicyActions(reg *actions.Registry) {
 			p, err := GetPolicy(ctx, tx, c.WorkspaceID, *in.PolicyID)
 			if err != nil {
 				return actions.Result{}, err
+			}
+			// A policy that keeps fewer points removes the service's points at
+			// its next backup: never without the person's yes (#1271).
+			if n, ask, err := AttachLost(ctx, tx, c.WorkspaceID, in.ServiceID, p); err != nil {
+				return actions.Result{}, err
+			} else if ask && !in.ConfirmLower {
+				return actions.Result{}, actions.Invalid(movingWords(p.Name, n) + " Confirm to change the policy.")
 			}
 			can := partsOfKind(kind)
 			var parts []string
@@ -322,4 +359,50 @@ func serviceOf(ctx context.Context, q db.Querier, c actions.Call, id uuid.UUID) 
 func CanSeeService(ctx context.Context, q db.Querier, a actions.Actor, ws, id uuid.UUID) (string, error) {
 	name, _, err := serviceOf(ctx, q, actions.Call{Actor: a, WorkspaceID: ws}, id)
 	return name, err
+}
+
+// LoweringWords says what lowering a policy's keeps does, with about how
+// many restore points it removes.
+func LoweringWords(n int) string {
+	switch n {
+	case 0:
+		return "This keeps fewer restore points than before. None of the points there are now would be removed."
+	case 1:
+		return "This keeps fewer restore points than before: about 1 point there is now would be removed at the next backup."
+	}
+	return fmt.Sprintf("This keeps fewer restore points than before: about %d points there are now would be removed at the next backup.", n)
+}
+
+// movingWords says what moving to the policy name removes.
+func movingWords(name string, n int) string {
+	if n == 1 {
+		return name + " keeps fewer restore points: about 1 point there is now would be removed at the next backup."
+	}
+	return fmt.Sprintf("%s keeps fewer restore points: about %d points there are now would be removed at the next backup.", name, n)
+}
+
+// AttachLost is about how many of the service's existing restore points
+// the next backup would remove if it followed to instead of what it follows
+// now (no policy keeps them all). ask is whether to ask first: points would
+// go, or to keeps fewer of any kind than its policy now while it has points
+// (the count is close, not exact).
+func AttachLost(ctx context.Context, q db.Querier, ws, service uuid.UUID, to Policy) (n int, ask bool, err error) {
+	at, err := AttachmentOf(ctx, q, service)
+	if err != nil {
+		return 0, false, err
+	}
+	var from *Regime
+	lowers := false
+	if at != nil {
+		if at.PolicyID == to.ID {
+			return 0, false, nil
+		}
+		old, err := GetPolicy(ctx, q, ws, at.PolicyID)
+		if err != nil {
+			return 0, false, err
+		}
+		from, lowers = RegimeOf(old), keepsOf(old).Lowers(keepsOf(to))
+	}
+	n, total, err := PointsLost(ctx, q, ws, uuid.Nil, &service, from, RegimeOf(to))
+	return n, n > 0 || total > 0 && lowers, err
 }

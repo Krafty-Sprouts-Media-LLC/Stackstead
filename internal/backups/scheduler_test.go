@@ -7,6 +7,7 @@ package backups_test
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strings"
 	"sync"
@@ -891,7 +892,7 @@ func TestWeeklyPolicyRunsOnItsDayAndIsNotLateBetween(t *testing.T) {
 		t.Fatalf("default policy = %v, %v", def, err)
 	}
 	if _, err := x.exec(t, admin, "backup.policy.save", map[string]any{"id": def.ID, "name": def.Name, "every": "week", "at": "04:00",
-		"days": []int{0}, "keepWeekly": 8, "keepMonthly": 6, "storageIds": def.StorageIDs}); err != nil {
+		"days": []int{0}, "keepWeekly": 8, "keepMonthly": 6, "storageIds": def.StorageIDs, "confirmLower": true}); err != nil {
 		t.Fatal(err)
 	}
 	x.tick(t, at(2, 0)) // Tuesday: a newly protected service gets its first point at once
@@ -910,5 +911,68 @@ func TestWeeklyPolicyRunsOnItsDayAndIsNotLateBetween(t *testing.T) {
 	x.tick(t, at(4, 12).AddDate(0, 0, 5))
 	if n := len(x.runs(t, x.app)); n != 2 {
 		t.Fatalf("runs after Sunday 04:00 = %d, want 2", n)
+	}
+}
+
+// A lowered keep reaches the backups' retention only once it is confirmed
+// (#1271).
+func TestLoweredKeepAppliedOnlyAfterConfirming(t *testing.T) {
+	x := newSched(t)
+	def, err := backups.DefaultPolicy(context.Background(), x.pool, x.ws)
+	if err != nil || def == nil {
+		t.Fatalf("default policy = %v, %v", def, err)
+	}
+	keep := func() *proto.Retention {
+		t.Helper()
+		var k *proto.Retention
+		for _, j := range x.f.sent {
+			if j.Kind == proto.JobBackup {
+				k = j.Backup.Keep
+			}
+		}
+		return k
+	}
+	x.tick(t, at(2, 0))
+	if k := keep(); k == nil || k.Monthly != 6 {
+		t.Fatalf("retention = %+v", k)
+	}
+	lower := map[string]any{"id": def.ID, "name": def.Name, "every": "day", "at": "03:00", "keepDaily": 7, "keepWeekly": 4,
+		"keepMonthly": 2, "storageIds": def.StorageIDs}
+	if _, err := x.exec(t, admin, "backup.policy.save", lower); err == nil {
+		t.Fatal("lowered the monthly keep without confirming")
+	}
+	x.tick(t, at(3, 15))
+	if k := keep(); k == nil || k.Monthly != 6 {
+		t.Fatalf("retention after a refused lowering = %+v", k)
+	}
+	lower["confirmLower"] = true
+	if _, err := x.exec(t, admin, "backup.policy.save", lower); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, at(3, 15).AddDate(0, 0, 1))
+	if k := keep(); k == nil || k.Monthly != 2 {
+		t.Fatalf("retention after confirming = %+v", k)
+	}
+}
+
+// The refusal counts the points a lowering removes, as restic forget would
+// (#1271): "7 daily" keeps the three nights and, with days to spare, the
+// oldest point too (restic 0.17 and later); "1 daily" keeps one night.
+func TestLoweringCountsThePointsItRemoves(t *testing.T) {
+	x := newSched(t)
+	def, _ := backups.DefaultPolicy(context.Background(), x.pool, x.ws)
+	x.tick(t, at(2, 0))
+	for d := 0; d < 3; d++ {
+		x.tick(t, at(3, 15).AddDate(0, 0, d))
+	}
+	runs := x.runs(t, x.app)
+	if len(runs) == 0 || len(runs)%4 != 0 {
+		t.Fatalf("runs = %d", len(runs))
+	}
+	parts := len(runs) / 4
+	_, err := x.exec(t, admin, "backup.policy.save", map[string]any{"id": def.ID, "name": def.Name, "every": "day", "at": "03:00",
+		"keepDaily": 1, "storageIds": def.StorageIDs})
+	if want := fmt.Sprintf("about %d points", 3*parts); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("refusal = %v, want %q", err, want)
 	}
 }
