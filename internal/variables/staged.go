@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 
 	"github.com/google/uuid"
@@ -218,16 +219,25 @@ type CopyVar struct {
 	// deploy or kept as typed, and Add an app's own or not (#1225).
 	Expand bool
 	ForApp bool
+	// Linked is a secret that is nothing but references, such as an app's
+	// DATABASE_URL = ${DATABASE_URL_NOTES_DB}: it holds no secret text, so a
+	// copy keeps it (with Value) and it follows the copy's own values,
+	// instead of asking for it and inviting the original's address (#1225).
+	Linked bool
 }
+
+// bareRefs is a value made only of ${NAME} references, with no default or
+// message that could hold secret text.
+var bareRefs = regexp.MustCompile(`^(?:\$\{[A-Za-z_][A-Za-z0-9_]*\})+$`)
 
 // Meta is what a copy of v is saved with, its parts given as limited (the
 // copy's own ids).
 func (v CopyVar) Meta(limited []uuid.UUID) Meta {
-	return Meta{AsFile: v.AsFile, LimitedTo: limited, Version: 1, Expand: v.Expand, ForApp: v.ForApp && len(limited) > 0}
+	return Meta{Secret: v.Secret, AsFile: v.AsFile, LimitedTo: limited, Version: 1, Expand: v.Expand, ForApp: v.ForApp && len(limited) > 0}
 }
 
 // Copyable lists an environment's variables as the next deploy uses them,
-// with the values of the ones that are not secret.
+// with the values of the ones that are not secret and of the Linked ones.
 func Copyable(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uuid.UUID) ([]CopyVar, error) {
 	rows, err := load(ctx, q, wsID, envID)
 	if err != nil {
@@ -240,12 +250,16 @@ func Copyable(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID u
 		}
 		v := CopyVar{Name: x.Name, ServiceID: x.ServiceID, Secret: x.Next.Secret, AsFile: x.Next.AsFile, LimitedTo: x.Next.LimitedTo,
 			Expand: x.Next.Expand, ForApp: x.Next.ForApp}
-		if !v.Secret {
+		if !v.Secret || v.Expand && v.AsFile == "" {
 			b, err := box.Open(x.NextSealed, aad(x.ID))
 			if err != nil {
 				return nil, err
 			}
-			v.Value = string(b)
+			if !v.Secret {
+				v.Value = string(b)
+			} else if bareRefs.Match(b) {
+				v.Value, v.Linked = string(b), true
+			}
 		}
 		out = append(out, v)
 	}

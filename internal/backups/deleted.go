@@ -142,6 +142,8 @@ type planVar struct {
 	// (#1225). An app deleted before they were kept has neither.
 	Expand bool `json:"expand,omitempty"`
 	ForApp bool `json:"forApp,omitempty"`
+	// Linked is a secret made only of references, kept with its Value.
+	Linked bool `json:"linked,omitempty"`
 }
 
 func planAAD(id uuid.UUID) string { return "deleted-app:" + id.String() }
@@ -225,8 +227,8 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 			return projects.PartsGone{}, err
 		}
 		for _, v := range vars {
-			pv := planVar{Name: v.Name, Part: v.ServiceID, Secret: v.Secret, AsFile: v.AsFile, LimitedTo: v.LimitedTo, Expand: v.Expand, ForApp: v.ForApp}
-			if !v.Secret {
+			pv := planVar{Name: v.Name, Part: v.ServiceID, Secret: v.Secret, AsFile: v.AsFile, LimitedTo: v.LimitedTo, Expand: v.Expand, ForApp: v.ForApp, Linked: v.Linked}
+			if !v.Secret || v.Linked {
 				pv.Value = v.Value
 			}
 			e.Variables = append(e.Variables, pv)
@@ -688,7 +690,7 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 			}
 			part = &to
 		}
-		if v.Secret {
+		if v.Secret && !v.Linked {
 			for old, to := range ids {
 				if !isDB[old] && (v.Part == nil || *v.Part == old) && (len(v.LimitedTo) == 0 || slices.Contains(v.LimitedTo, old)) {
 					needs[to] = append(needs[to], v.Name)
@@ -702,7 +704,11 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 				limited = append(limited, to)
 			}
 		}
-		if err := variables.Insert(ctx, tx, d.Box, c.WorkspaceID, env, part, v.Name, v.Value, variables.CopyVar{AsFile: v.AsFile, Expand: v.Expand, ForApp: v.ForApp}.Meta(limited)); err != nil {
+		if len(v.LimitedTo) > 0 && len(limited) == 0 {
+			continue // its parts are gone: no part reads it, and an empty list would mean every part
+		}
+		meta := variables.CopyVar{Secret: v.Secret, AsFile: v.AsFile, Expand: v.Expand, ForApp: v.ForApp}.Meta(limited)
+		if err := variables.Insert(ctx, tx, d.Box, c.WorkspaceID, env, part, v.Name, v.Value, meta); err != nil {
 			return reviveEnv{}, err
 		}
 	}

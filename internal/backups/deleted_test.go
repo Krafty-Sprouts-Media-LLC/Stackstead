@@ -59,6 +59,9 @@ func newDeletedWorld(t *testing.T) *deletedWorld {
 	if err := variables.Insert(ctx, r.pool, r.d.Box, r.ws, r.env, nil, "APP_NAME", "shop", variables.Meta{Version: 1, ForApp: true, LimitedTo: []uuid.UUID{r.notes}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := variables.Insert(ctx, r.pool, r.d.Box, r.ws, r.env, &r.notes, "LINKED_URL", "${MODE}", variables.Meta{Version: 1, Secret: true, Expand: true}); err != nil {
+		t.Fatal(err)
+	}
 	if err := variables.Insert(ctx, r.pool, r.d.Box, r.ws, r.env, &r.notes, "API_TOKEN", "tok-secret-value", variables.Meta{Secret: true, Version: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -286,6 +289,9 @@ func TestRestoreDeletedAppIntoNewApp(t *testing.T) {
 	}
 	if r.Env["MODE_URL"] != "busy/x" {
 		t.Fatalf("MODE_URL = %q, want it filled in (busy/x)", r.Env["MODE_URL"])
+	}
+	if r.Env["LINKED_URL"] != "busy" {
+		t.Fatalf("LINKED_URL = %q, want the link kept (busy)", r.Env["LINKED_URL"])
 	}
 	var forApp bool
 	if err := x.pool.QueryRow(ctx, `select coalesce((next->>'forApp')::boolean, false) from variables where environment_id = $1 and name = 'APP_NAME'`, env).Scan(&forApp); err != nil {
