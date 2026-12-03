@@ -229,8 +229,9 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	// The release step the person accepted; a service left out for it is
 	// made after all when that step is not saved (#1195), whatever the page
 	// sent for it: its migrations must still run. It is no exception.
-	if keepReleasePart(&p, release) {
-		delete(leftOut, p.releasePart)
+	keepReleasePart(&p, release)
+	if p.releasePart != "" {
+		delete(leftOut, p.releasePart) // kept here or on its card, it is no proxy
 	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {

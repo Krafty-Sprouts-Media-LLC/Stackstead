@@ -198,13 +198,22 @@ func TestMigrateServiceKeptWhenItsStepIsNotSaved(t *testing.T) {
 	none := []string{}
 	accepted := []string{"npx", "prisma", "migrate", "deploy"}
 	for name, c := range map[string]struct {
-		sent *[]string
-		made bool
-	}{"cleared": {&none, true}, "not sent": {nil, true}, "accepted": {&accepted, false}} {
+		sent       *[]string
+		made       bool
+		keptOnCard bool
+	}{"cleared": {&none, true, false}, "not sent": {nil, true, false}, "accepted": {&accepted, false, false}, "kept on its card": {&accepted, true, true}} {
 		t.Run(name, func(t *testing.T) {
 			w := newCWorld(t, repoOf(t, files))
-			// Every part as the page sends it, migrate still marked left out.
+			// Every part as the page sends it, migrate still marked left out,
+			// or kept on its card.
 			parts := readRepo(t, repoOf(t, files)).Parts
+			if c.keptOnCard {
+				for i := range parts {
+					if parts[i].Name == "migrate" {
+						parts[i].Kind = KindBuild
+					}
+				}
+			}
 			if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server, ReleaseStep: c.sent, Parts: parts}); err != nil {
 				t.Fatal(err)
 			}
