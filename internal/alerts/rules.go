@@ -62,7 +62,8 @@ type Rules struct {
 	Started time.Time
 	// Mail says what a part's last deploy stopped filling of the
 	// workspace's mail; nil asks notify.MailStopped.
-	Mail func(ctx context.Context, ws, svc uuid.UUID) (*notify.MailStop, error)
+	// blocked: it still gets none of it, so an open alert stays open.
+	Mail func(ctx context.Context, ws, svc uuid.UUID) (stop *notify.MailStop, blocked bool, err error)
 
 	mu           sync.Mutex
 	stoppedSince map[uuid.UUID]time.Time
@@ -628,14 +629,17 @@ func (r *Rules) DeploySucceeded(ctx context.Context, ws, svc uuid.UUID) {
 func (r *Rules) mailStopped(ctx context.Context, ws, svc uuid.UUID) {
 	look := r.Mail
 	if look == nil {
-		look = func(ctx context.Context, ws, svc uuid.UUID) (*notify.MailStop, error) {
+		look = func(ctx context.Context, ws, svc uuid.UUID) (*notify.MailStop, bool, error) {
 			return notify.MailStopped(ctx, r.pool(), ws, svc)
 		}
 	}
-	stop, err := look(ctx, ws, svc)
+	stop, blocked, err := look(ctx, ws, svc)
 	if err != nil {
 		r.E.logf("alerts: could not read a part's mail: %v", err)
 		return
+	}
+	if stop == nil && blocked {
+		return // still blocked: an open alert stays open
 	}
 	if stop == nil {
 		if err := r.E.Clear(ctx, &ws, KindMailStopped, svc); err != nil {

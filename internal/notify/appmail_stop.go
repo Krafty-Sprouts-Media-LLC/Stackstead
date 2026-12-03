@@ -83,17 +83,44 @@ func MailWarning(ctx context.Context, q db.Querier, s services.Service, res vari
 }
 
 // MailStopped is what the part's last succeeded deploy stopped filling,
-// against the one before it; nil when it stopped nothing.
-func MailStopped(ctx context.Context, q db.Querier, ws, svc uuid.UUID) (*MailStop, error) {
+// against the one before it; nil when it stopped nothing. blocked says the
+// part, with the switch on and a key, still gets none of the workspace's
+// mail because of a variable of its own: an alert already open stays open.
+func MailStopped(ctx context.Context, q db.Querier, ws, svc uuid.UUID) (stop *MailStop, blocked bool, err error) {
 	last, err := lastFilled(ctx, q, ws, svc, 2)
-	if err != nil || len(last) < 2 || !last[0].known {
-		return nil, err
+	if err != nil || len(last) == 0 || !last[0].known {
+		return nil, false, err
 	}
 	s, err := services.Get(ctx, q, actions.Actor{Kind: actions.ActorSystem}, ws, svc)
 	if err != nil {
+		return nil, false, err
+	}
+	if len(last) > 1 {
+		if stop, err = mailStop(ctx, q, s, last[0].names, last[1]); err != nil {
+			return nil, false, err
+		}
+	}
+	if stop != nil {
+		return stop, true, nil
+	}
+	if len(last[0].names) > 0 {
+		return nil, false, nil
+	}
+	own, err := blockers(ctx, q, s)
+	return nil, len(own) > 0, err
+}
+
+// blockers are the part's own mail variables when its switch is on and the
+// workspace has a key for apps; nil otherwise.
+func blockers(ctx context.Context, q db.Querier, s services.Service) ([]string, error) {
+	on, err := mailSwitch(ctx, q, s.WorkspaceID, s.ID)
+	if err != nil || !on {
 		return nil, err
 	}
-	return mailStop(ctx, q, s, last[0].names, last[1])
+	if st, err := GetAppsState(ctx, q, s.WorkspaceID); err != nil || !st.Configured {
+		return nil, err
+	}
+	return OwnMailVariables(ctx, q, s.WorkspaceID, s.ID)
 }
 
 // filled is what one succeeded deploy filled. known is false for a deploy
@@ -137,18 +164,15 @@ func filledIn160(framework string) []string {
 }
 
 func mailStop(ctx context.Context, q db.Querier, s services.Service, cur []string, prev filled) (*MailStop, error) {
-	on, err := mailSwitch(ctx, q, s.WorkspaceID, s.ID)
-	if err != nil || !on {
-		return nil, err
-	}
-	if st, err := GetAppsState(ctx, q, s.WorkspaceID); err != nil || !st.Configured {
-		return nil, err
-	}
-	own, err := OwnMailVariables(ctx, q, s.WorkspaceID, s.ID)
+	own, err := blockers(ctx, q, s)
 	if err != nil || len(own) == 0 {
 		return nil, err
 	}
-	before := prev.names
+	// Only the names its framework reads: one left empty because an
+	// example copied it is not mail it got.
+	framework := FrameworkOf(s)
+	reads := append(MailNames(framework), SenderNames(framework)...)
+	before := slices.DeleteFunc(slices.Clone(prev.names), func(n string) bool { return !slices.Contains(reads, n) })
 	if !prev.known {
 		// A deploy from before the record: it filled the framework's names
 		// if the switch was on then and nothing 1.6.0 blocked on is set now.
@@ -156,8 +180,14 @@ func mailStop(ctx context.Context, q db.Querier, s services.Service, cur []strin
 		if err := q.QueryRow(ctx, `select workspace_mail_at from services where workspace_id = $1 and id = $2`, s.WorkspaceID, s.ID).Scan(&since); err != nil {
 			return nil, err
 		}
-		old := filledIn160(FrameworkOf(s))
-		if since == nil || since.After(prev.at) || slices.ContainsFunc(own, func(n string) bool { return slices.Contains(old, n) }) {
+		old := filledIn160(framework)
+		// 1.6.0 blocked on any value, a copied example's too.
+		_, example, _, err := setVariables(ctx, q, s.WorkspaceID, s.ID, AllMailNames())
+		if err != nil {
+			return nil, err
+		}
+		blocked160 := func(n string) bool { return slices.Contains(old, n) }
+		if since == nil || since.After(prev.at) || slices.ContainsFunc(own, blocked160) || slices.ContainsFunc(example, blocked160) {
 			return nil, nil
 		}
 		before = old

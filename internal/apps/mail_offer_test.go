@@ -236,17 +236,32 @@ func TestMailOfferPartSwitchedOnButBlocked(t *testing.T) {
 	}
 }
 
-// A shared EMAIL_FROM is counted with the part's mail: Use does not remove a
-// variable the whole environment shares, so it is neither offered nor done.
+// A shared EMAIL_FROM never blocks the fill and Use does not remove it: the
+// offer says it stays, and Use removes the rest (#1286 review).
 func TestMailOfferSharedSender(t *testing.T) {
 	w := newOWorld(t)
 	w.do(t, adm, "notify.mail.apps_key.set", map[string]any{"username": "apps", "secret": "pw"})
 	w.variable(t, w.web, "SMTP_HOST", true)
 	w.variable(t, nil, "EMAIL_FROM", true)
-	if o := w.offers(t); len(o) != 0 {
+	o := w.offers(t)
+	if len(o) != 1 || strings.Join(o[0].Remove, ",") != "SMTP_HOST" || !strings.Contains(o[0].Words, "EMAIL_FROM stays, shared by the whole environment") {
 		t.Fatalf("offers = %+v", o)
 	}
-	if _, err := w.try(dev, "apps.mail.use", map[string]any{"serviceId": w.web}); err == nil || !strings.Contains(err.Error(), "EMAIL_FROM") {
-		t.Fatalf("Use = %v", err)
+	w.do(t, dev, "apps.mail.use", map[string]any{"serviceId": w.web})
+}
+
+// A part kept as an exception, whose switch was turned on later, is offered
+// Use again when its own mail blocks the fill.
+func TestMailOfferKeptThenSwitchedOn(t *testing.T) {
+	ctx := context.Background()
+	w := newOWorld(t)
+	w.do(t, adm, "notify.mail.apps_key.set", map[string]any{"username": "apps", "secret": "pw"})
+	w.variable(t, w.web, "MAIL_SERVER", true)
+	w.do(t, dev, "apps.mail.keep", map[string]any{"serviceId": w.web})
+	if _, err := w.pool.Exec(ctx, `update services set use_workspace_mail = true where id = $1`, w.web); err != nil {
+		t.Fatal(err)
+	}
+	if o := w.offers(t); len(o) != 1 {
+		t.Fatalf("offers = %+v", o)
 	}
 }

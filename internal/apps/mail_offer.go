@@ -56,7 +56,7 @@ func MailOffers(ctx context.Context, q db.Querier, a actions.Actor, ws, project 
 	// own stops the fill: it gets none of the workspace's mail (#1286 review).
 	rows, err := q.Query(ctx, `select s.id, s.use_workspace_mail from services s join environments e on e.id = s.environment_id
 		where s.workspace_id = $1 and e.project_id = $2 and s.kind = 'app'
-		  and not exists (select 1 from project_notes n where n.project_id = $2 and n.kind = 'exception' and n.part = s.name and n.text = $3)
+		  and (s.use_workspace_mail or not exists (select 1 from project_notes n where n.project_id = $2 and n.kind = 'exception' and n.part = s.name and n.text = $3))
 		order by e.created_at, s.name`, ws, project, keepMailText)
 	if err != nil {
 		return nil, err
@@ -78,13 +78,14 @@ func MailOffers(ctx context.Context, q db.Querier, a actions.Actor, ws, project 
 		if err != nil {
 			return nil, err
 		}
-		own, shared, err := ownSMTP(ctx, q, ws, s, p.on)
+		own, kept, err := ownSMTP(ctx, q, ws, s, p.on)
 		if err != nil {
 			return nil, err
 		}
 		// Only its own SMTP settings, all on the part itself: a shared one
 		// belongs to other parts too, and removing it is not this offer's.
-		if len(own) == 0 || len(shared) > 0 {
+		// A shared sender only stays (#1286 review).
+		if len(own) == 0 || slices.ContainsFunc(kept, func(n string) bool { return !slices.Contains(notify.SenderNames(notify.FrameworkUnknown), n) }) {
 			continue
 		}
 		label := appName
@@ -97,17 +98,20 @@ func MailOffers(ctx context.Context, q db.Querier, a actions.Actor, ws, project 
 			words = label + " is switched to the workspace's mail, but sets its own mail server (" + strings.Join(own, ", ") +
 				"), so none of the workspace's mail is filled. Use removes " + notify.Words(own) + " at its next deploy."
 		}
+		if len(kept) > 0 {
+			words += " " + notify.Words(kept) + " stays, shared by the whole environment: it sends from that address unless you remove it there."
+		}
 		out = append(out, MailOffer{ServiceID: s.ID, Part: s.Name, Remove: own, Words: words})
 	}
 	return out, nil
 }
 
-// ownSMTP is the mail names the part sets itself, and those of them its
-// environment shares rather than the part's own. Its own sender names
-// (EMAIL_FROM, MAIL_FROM), its own or shared, come with them: switching to
-// the workspace's mail sends as the workspace (#716, #1286 review). Values
-// copied from .env.example are not its own. With the switch on, only the
-// names that stop the fill.
+// ownSMTP is the mail names the part sets itself that Use removes, and
+// those its environment shares, which Use does not remove. Its own sender
+// names (EMAIL_FROM, MAIL_FROM) come with them: switching to the workspace's
+// mail sends as the workspace (#716, #1286 review). Values copied from
+// .env.example are not its own. With the switch on, only the names that
+// stop the fill.
 func ownSMTP(ctx context.Context, q db.Querier, ws uuid.UUID, s services.Service, on bool) ([]string, []string, error) {
 	// What the next dashboard deploy has: once Use removed them, they are
 	// gone from it, and that deploy fills the workspace's mail.
@@ -127,7 +131,8 @@ func ownSMTP(ctx context.Context, q db.Querier, ws uuid.UUID, s services.Service
 	if err != nil {
 		return nil, nil, err
 	}
-	return own, slices.DeleteFunc(shared, func(n string) bool { return !slices.Contains(own, n) }), nil
+	shared = slices.DeleteFunc(shared, func(n string) bool { return !slices.Contains(own, n) })
+	return slices.DeleteFunc(own, func(n string) bool { return slices.Contains(shared, n) }), shared, nil
 }
 
 // registerMailOffer adds apps.mail.keep and apps.mail.use: developers and up.
@@ -196,6 +201,9 @@ func registerMailOffer(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			// A shared sender only stays; a shared login or server is not
+			// this part's to remove.
+			shared = slices.DeleteFunc(shared, func(n string) bool { return slices.Contains(notify.SenderNames(notify.FrameworkUnknown), n) })
 			if len(shared) > 0 {
 				return actions.Result{}, actions.Invalid(notify.Words(shared) + " is shared by the whole environment. Remove it there first.")
 			}

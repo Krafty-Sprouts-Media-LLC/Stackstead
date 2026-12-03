@@ -19,7 +19,8 @@ func TestMailStoppedAlert(t *testing.T) {
 	w := newRWorld(t)
 	ctx := context.Background()
 	var stop *notify.MailStop
-	w.r.Mail = func(context.Context, uuid.UUID, uuid.UUID) (*notify.MailStop, error) { return stop, nil }
+	blocked := true
+	w.r.Mail = func(context.Context, uuid.UUID, uuid.UUID) (*notify.MailStop, bool, error) { return stop, blocked, nil }
 	stop = &notify.MailStop{Lost: []string{"SMTP_HOST", "SMTP_PASS"}, Blockers: []string{"MAIL_SERVER"}}
 	w.r.DeploySucceeded(ctx, w.ws, w.svc)
 	if w.open(t, alerts.KindMailStopped) != 1 {
@@ -34,7 +35,13 @@ func TestMailStoppedAlert(t *testing.T) {
 		!strings.Contains(link, "/way") || action != "Use the workspace's mail" {
 		t.Fatalf("what %q todo %q link %q action %q", what, todo, link, action)
 	}
+	// A later deploy still blocked: nothing new stopped, and it stays open.
 	stop = nil
+	w.r.DeploySucceeded(ctx, w.ws, w.svc)
+	if w.open(t, alerts.KindMailStopped) != 1 {
+		t.Fatal("cleared while still blocked")
+	}
+	blocked = false
 	w.r.DeploySucceeded(ctx, w.ws, w.svc)
 	if w.open(t, alerts.KindMailStopped) != 0 {
 		t.Fatal("filled again and still open")

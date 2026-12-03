@@ -125,14 +125,23 @@ func TestMailStoppedNamesWhatBlocksIt(t *testing.T) {
 		t.Fatalf("what %q todo %q", what, todo)
 	}
 	w.deployed(t, 2, []string{"DATABASE_URL"})
-	after, err := notify.MailStopped(ctx, w.pool, w.ws, w.svc)
-	if err != nil || after == nil || strings.Join(after.Lost, ",") != strings.Join(nodeFilled, ",") {
-		t.Fatalf("after the deploy: %+v %v", after, err)
+	after, blocked, err := notify.MailStopped(ctx, w.pool, w.ws, w.svc)
+	if err != nil || after == nil || !blocked || strings.Join(after.Lost, ",") != strings.Join(nodeFilled, ",") {
+		t.Fatalf("after the deploy: %+v %v %v", after, blocked, err)
+	}
+	// Another deploy, still blocked: nothing new stopped, but still blocked,
+	// so an open alert stays open.
+	w.deployed(t, 3, []string{"DATABASE_URL"})
+	if again, blocked, err := notify.MailStopped(ctx, w.pool, w.ws, w.svc); err != nil || again != nil || !blocked {
+		t.Fatalf("still blocked: %+v %v %v", again, blocked, err)
 	}
 	// Filled again at the next deploy: nothing to say.
-	w.deployed(t, 3, nodeFilled)
-	if again, err := notify.MailStopped(ctx, w.pool, w.ws, w.svc); err != nil || again != nil {
-		t.Fatalf("filled again: %+v %v", again, err)
+	if _, err := w.pool.Exec(ctx, `delete from variables where name = 'MAIL_SERVER'`); err != nil {
+		t.Fatal(err)
+	}
+	w.deployed(t, 4, nodeFilled)
+	if again, blocked, err := notify.MailStopped(ctx, w.pool, w.ws, w.svc); err != nil || again != nil || blocked {
+		t.Fatalf("filled again: %+v %v %v", again, blocked, err)
 	}
 }
 
@@ -245,5 +254,35 @@ func TestAppMailRemovedAtThisDeploy(t *testing.T) {
 	}
 	if n := fill(ctx); n != 0 {
 		t.Fatalf("unsaid filled %d", n)
+	}
+}
+
+// 1.6.0 blocked on a copied example value too: a part with one filled
+// nothing then, so nothing stopped now (#1286 review of this change).
+func TestMailStoppedFromBeforeTheRecordWithExample(t *testing.T) {
+	w := newAppWorld(t, "node")
+	if err := w.switchOn(t, true); err != nil {
+		t.Fatal(err)
+	}
+	w.deployed(t, 1, nil)
+	w.ownExample(t, "SMTP_HOST", false)
+	w.own(t, "EMAIL_HOST_USER", false)
+	if stop, err := notify.MailWarning(context.Background(), w.pool, w.service(t), resolved()); err != nil || stop != nil {
+		t.Fatalf("stop = %+v %v", stop, err)
+	}
+}
+
+// A name left empty because an example copied it, or one the framework does
+// not read, is never said to be lost.
+func TestMailStoppedOnlyTheFrameworksNames(t *testing.T) {
+	w := newAppWorld(t, "node")
+	if err := w.switchOn(t, true); err != nil {
+		t.Fatal(err)
+	}
+	w.deployed(t, 1, append([]string{"MAIL_HOST"}, nodeFilled...))
+	w.own(t, "MAIL_SERVER", false)
+	stop, err := notify.MailWarning(context.Background(), w.pool, w.service(t), resolved())
+	if err != nil || stop == nil || slices.Contains(stop.Lost, "MAIL_HOST") {
+		t.Fatalf("stop = %+v %v", stop, err)
 	}
 }
