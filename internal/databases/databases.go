@@ -38,12 +38,21 @@ import (
 // Engines and the versions offered.
 const (
 	Postgres = "postgres"
-	Redis    = "redis"
+	Redis    = proto.EngineRedis
+	// Valkey is the open fork of Redis (#864): the same protocol, settings
+	// and data, so it shares Redis's code; only its image and commands
+	// differ.
+	Valkey = proto.EngineValkey
 )
+
+// RedisLike says whether engine is Redis or Valkey.
+func RedisLike(engine string) bool { return proto.RedisLike(engine) }
 
 var (
 	postgresVersions = []string{"16", "17", "18"}
 	redisVersions    = []string{"8"}
+	// valkeyVersions: 9 for new databases, 8 for ones brought from elsewhere.
+	valkeyVersions = []string{"9", "8"}
 	redisPolicies    = []string{"noeviction", "allkeys-lru", "allkeys-lfu", "allkeys-random", "volatile-lru", "volatile-lfu", "volatile-random", "volatile-ttl"}
 )
 
@@ -148,7 +157,7 @@ func checkPassword(engine, pw string) error {
 		return actions.Invalid("The database password must be 1 to 512 characters.")
 	}
 	for _, r := range pw {
-		if r < 0x20 || r == 0x7f || engine == Redis && (r == ' ' || r == '"' || r == '\'') {
+		if r < 0x20 || r == 0x7f || RedisLike(engine) && (r == ' ' || r == '"' || r == '\'') {
 			return actions.Invalid("The database password has a character that cannot be stored as it is (a line break, a control character, or for Redis a space or a quote).")
 		}
 	}
@@ -243,16 +252,48 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 		}
 		image, tag = "redis", d.Version
 		st.Port = 6379
-		st.Command = []string{"redis-server", RedisConfigFile}
+		st.Command = []string{proto.RedisServer(Redis), RedisConfigFile}
 		st.Volumes = []services.Volume{{Name: "db-" + name, Path: "/data"}}
 		d.User, d.DBName = "", ""
-		st.Health = services.Health{Kind: "exec", Command: []string{"sh", "-c", `REDISCLI_AUTH="$(sed -n 's/^requirepass //p' ` + RedisConfigFile + `)" redis-cli ping | grep -q PONG`}}
+		st.Health = redisHealth()
+	case Valkey:
+		if !slices.Contains(valkeyVersions, d.Version) {
+			return "", "", st, actions.Invalid("Valkey " + d.Version + " is not offered. Choose 9 (or 8 for a database brought from elsewhere).")
+		}
+		if err := checkRedis(&d.Redis); err != nil {
+			return "", "", st, err
+		}
+		image, tag = "valkey/valkey", d.Version
+		st.Port = 6379
+		st.Command = []string{proto.RedisServer(Valkey), RedisConfigFile}
+		st.Volumes = []services.Volume{{Name: "db-" + name, Path: "/data"}}
+		d.User, d.DBName = "", ""
+		st.Health = redisHealth()
 	default:
-		return "", "", st, actions.Invalid("Choose postgres or redis.")
+		return "", "", st, actions.Invalid("Choose postgres, redis or valkey.")
 	}
 	raw, _ := json.Marshal(d)
 	st.Database = raw
 	return image, tag, st, st.Check()
+}
+
+// EngineName is how an engine is said: PostgreSQL, Redis, Valkey.
+func EngineName(engine string) string {
+	switch engine {
+	case Postgres:
+		return "PostgreSQL"
+	case Redis:
+		return "Redis"
+	case Valkey:
+		return "Valkey"
+	}
+	return engine
+}
+
+// redisHealth pings a Redis-family database with the password from its
+// config file (REDISCLI_AUTH: Valkey's client reads it too).
+func redisHealth() services.Health {
+	return services.Health{Kind: "exec", Command: []string{"sh", "-c", `REDISCLI_AUTH="$(sed -n 's/^requirepass //p' ` + RedisConfigFile + `)" ` + proto.RedisCLIShell + ` ping | grep -q PONG`}}
 }
 
 // Create adds a database service with a new password to an environment.
@@ -303,7 +344,7 @@ func CreateWith(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID uuid.UUID
 			set("POSTGRES_USER", PostgresUser(d), variables.Meta{Version: 1}),
 			set("POSTGRES_DB", PostgresDB(d), variables.Meta{Version: 1}),
 		)
-	case Redis:
+	case Redis, Valkey:
 		// The password lives only in the config file; REDIS_URL reads it from there.
 		err = set("REDIS_CONFIG", redisConfig(pw, d.Redis), variables.Meta{Secret: true, AsFile: RedisConfigFile, Version: 1})
 	}
@@ -351,7 +392,7 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 				}
 				u := neturl.URL{Scheme: "postgresql", User: neturl.UserPassword(user, pw), Host: d.Name + ":5432", Path: "/" + PostgresDB(ds)}
 				base, url = "DATABASE_URL", u.String()
-			case Redis:
+			case Redis, Valkey:
 				conf, err := variables.ValueOf(ctx, q, box, s.WorkspaceID, d.ID, "REDIS_CONFIG")
 				if err != nil {
 					return nil, err
@@ -416,8 +457,8 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				return actions.Result{}, err
 			}
 			what := "PostgreSQL " + in.Version
-			if in.Engine == Redis {
-				what = "Redis " + in.Version
+			if RedisLike(in.Engine) {
+				what = EngineName(in.Engine) + " " + in.Version
 			}
 			return actions.Result{
 				Output:   map[string]any{"id": id},

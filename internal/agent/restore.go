@@ -53,7 +53,7 @@ func (r *Reconciler) restoreJob(ctx context.Context, res proto.JobResult, b *pro
 		return res
 	}
 	db := b.Into.Database
-	redisCount := db != nil && db.Engine == "redis" && len(b.Into.Volumes) == 0
+	redisCount := db != nil && proto.RedisLike(db.Engine) && len(b.Into.Volumes) == 0
 	if !redisCount {
 		if msg := r.checkRoom(ctx, b, pw); msg != "" {
 			return fail("%s", msg)
@@ -71,7 +71,7 @@ func (r *Reconciler) restoreJob(ctx context.Context, res proto.JobResult, b *pro
 		res.Backup.Tables = []proto.Count{{Name: "keys", N: n}}
 		res.Backup.Saved = &proto.BackupSaved{Keys: n}
 		return res
-	case db != nil && db.Engine == "redis":
+	case db != nil && proto.RedisLike(db.Engine):
 		// Before the copy starts: Redis loads dump.rdb from its data folder.
 		say("Putting the Redis data in place…")
 		var target string
@@ -338,7 +338,7 @@ func (r *Reconciler) redisKeys(ctx context.Context, serviceID string) (int64, er
 		return 0, err
 	}
 	var out bytes.Buffer
-	if _, err := ex.ExecIn(ctx, name, []string{"sh", "-c", redisAuth + "redis-cli INFO keyspace"}, nil, &out); err != nil {
+	if _, err := ex.ExecIn(ctx, name, []string{"sh", "-c", redisAuth + proto.RedisCLIShell + " INFO keyspace"}, nil, &out); err != nil {
 		return 0, err
 	}
 	return keyspaceKeys(out.String())

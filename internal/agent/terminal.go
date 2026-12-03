@@ -292,7 +292,7 @@ func (t *Terminals) prepare(ctx context.Context, o proto.TermOpen) (spec TermSpe
 		if !t.Docker.HasPath(ctx, spec.Container, "/bin/sh") {
 			return spec, opened, proto.TermEndNoShell, ""
 		}
-		spec.Cmd = []string{"/bin/sh", "-c", `REDISCLI_AUTH="$(sed -n 's/^requirepass //p' ` + redisConfigFile + ` 2>/dev/null)" exec redis-cli`}
+		spec.Cmd = []string{"/bin/sh", "-c", `REDISCLI_AUTH="$(sed -n 's/^requirepass //p' ` + redisConfigFile + ` 2>/dev/null)" exec ` + proto.RedisCLIShell}
 	default:
 		switch {
 		case t.Docker.HasPath(ctx, spec.Container, "/bin/bash"):
