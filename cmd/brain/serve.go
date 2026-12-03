@@ -43,6 +43,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/install"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/machine"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/mcp"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
@@ -74,6 +75,10 @@ const pruneEvery = time.Hour
 
 // rollupEvery is how often finished minutes are rolled up for the charts.
 const rollupEvery = time.Minute
+
+// ownSampleEvery is how often the control server samples its own machine
+// (#827), as often as a helper samples its server.
+const ownSampleEvery = 15 * time.Second
 
 type serveOptions struct {
 	Logf func(string, ...any)
@@ -522,8 +527,12 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			logf("automatic update: %s", why)
 		}
 	})
+	// The control server measures its own machine like a helper measures a server (#827).
+	ownMachine := machine.NewSampler("")
+	controlMachine := &api.ControlMachine{Facts: ownMachine.Facts(), Samples: &metrics.Control{}}
 	mux := api.NewRouter(api.Deps{
-		DBUsers: dbUsers, DBUpgrades: dbUpgrades, Automatic: automatic,
+		ControlMachine: controlMachine,
+		DBUsers:        dbUsers, DBUpgrades: dbUpgrades, Automatic: automatic,
 		Imports: moves,
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
@@ -588,6 +597,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	go func() { errc <- web443.Serve(runCtx, mux) }()
 	go func() { errc <- helper.ServeTLS(helperLn, "", "") }()
 	go prune(runCtx, pool, logf)
+	go sampleSelf(runCtx, pool, ownMachine, controlMachine.Samples, logf)
 
 	var dashAddr string
 	select {
@@ -673,6 +683,27 @@ func helperRefused(pool *pgxpool.Pool, r *fleet.Refusals) func(context.Context, 
 			return &x
 		}
 		return nil
+	}
+}
+
+// sampleSelf samples the control server's own machine every ownSampleEvery
+// and keeps the samples for its page (#827). A failed write is said once
+// until one succeeds again, so a database that is away does not fill the log.
+func sampleSelf(ctx context.Context, pool *pgxpool.Pool, m *machine.Sampler, c *metrics.Control, logf func(string, ...any)) {
+	t := time.NewTicker(ownSampleEvery)
+	defer t.Stop()
+	failing := false
+	for {
+		err := c.Record(ctx, pool, m.Sample(ctx))
+		if err != nil && ctx.Err() == nil && !failing {
+			logf("Could not keep the control server's own figures: %v", err)
+		}
+		failing = err != nil
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
 	}
 }
 

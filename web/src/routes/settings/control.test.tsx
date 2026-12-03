@@ -194,6 +194,84 @@ describe('control server', () => {
 		expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument()
 	})
 
+	it('measures its own machine like any server: four figures over a range, and what the machine is (#827)', async () => {
+		const series = (last: number) => [...Array(59).fill(null), last]
+		const chart = {
+			range: '24h',
+			stepSeconds: 900,
+			times: [],
+			cpuPct: series(12),
+			memUsedBytes: series(2 ** 30),
+			diskUsedBytes: series(10 * 2 ** 30),
+			load1: series(0.2),
+			netRxBps: series(1_000_000),
+			netTxBps: series(500_000),
+			memTotalBytes: 4 * 2 ** 30,
+			diskTotalBytes: 40 * 2 ** 30,
+			fullInDays: null,
+		}
+		const calls = api(SSLIP, {
+			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: null } },
+			'GET /api/v1/admin/control/machine': {
+				body: {
+					hostname: 'control-01',
+					os: 'linux',
+					osVersion: 'ubuntu 24.04',
+					arch: 'amd64',
+					cpuCount: 2,
+					memTotalBytes: 4 * 2 ** 30,
+					diskTotalBytes: 40 * 2 ** 30,
+					latest: {
+						at: new Date().toISOString(),
+						cpuPct: 12.4,
+						memUsedBytes: 2 ** 30,
+						diskUsedBytes: 10 * 2 ** 30,
+						load1: 0.2,
+					},
+				},
+			},
+			'GET /api/v1/admin/control/metrics?range=24h': { body: chart },
+			'GET /api/v1/admin/control/metrics?range=7d': { body: { ...chart, range: '7d' } },
+		})
+		renderAt('/w1/control')
+		const how = await screen.findByRole('region', { name: 'How it is doing' })
+		expect(await within(how).findByText('12%')).toBeInTheDocument()
+		expect(within(how).getByText('of 2 CPUs')).toBeInTheDocument()
+		expect(within(how).getByText('3.0 GB free')).toBeInTheDocument()
+		expect(within(how).getByText('25')).toBeInTheDocument()
+		expect(await within(how).findByText('Not filling')).toBeInTheDocument()
+		expect(within(how).getByText('1.5')).toBeInTheDocument()
+		expect(screen.getByText('2 vCPU, 4.0 GB')).toBeInTheDocument()
+		expect(screen.getByText('40 GB disk, amd64')).toBeInTheDocument()
+		// The range is the address's, like a server's page.
+		await userEvent.click(within(how).getByRole('radio', { name: '7 days' }))
+		await waitFor(() =>
+			expect(calls.some((c) => c.path === '/api/v1/admin/control/metrics?range=7d')).toBe(true),
+		)
+	})
+
+	it('says it has no live figures rather than zeros while it has no fresh sample', async () => {
+		api(SSLIP, {
+			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: null } },
+			'GET /api/v1/admin/control/machine': {
+				body: {
+					hostname: '',
+					os: 'linux',
+					osVersion: '',
+					arch: 'amd64',
+					cpuCount: 2,
+					memTotalBytes: 1,
+					diskTotalBytes: 1,
+					latest: null,
+				},
+			},
+		})
+		renderAt('/w1/control')
+		const how = await screen.findByRole('region', { name: 'How it is doing' })
+		expect((await within(how).findAllByText('No live data')).length).toBe(4)
+		expect(within(how).queryByText('0%')).not.toBeInTheDocument()
+	})
+
 	it('is for instance admins only', async () => {
 		mockApi({
 			'GET /api/v1/setup/status': { body: { needed: false } },

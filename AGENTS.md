@@ -72,7 +72,8 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 - `internal/logs`: searches a service's kept output on its helper, with every line cleaned first.
 - `internal/logkeep`: keeps lines on disk, a day file each, and searches them: services' output on a helper, and the control server's and each helper's own log.
 - `internal/loglevel`: works out how serious a line of app output is.
-- `internal/metrics`: stores the samples helpers send and answers range queries for the charts.
+- `internal/metrics`: stores the samples helpers send, and the control server's samples of its own machine, and answers range queries for the charts.
+- `internal/machine`: reads the machine it runs on (CPU, memory, disk, network); the helper and the control server both use it.
 - `internal/alerts`: one row per problem, said through the notification outbox.
 - `internal/notify`: email and Telegram messages in the four-field style.
 

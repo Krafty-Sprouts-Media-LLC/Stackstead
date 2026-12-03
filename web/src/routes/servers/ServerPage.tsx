@@ -30,7 +30,7 @@ import { partTrouble } from '@/routes/apps/trouble'
 import { DiskFill } from '@/routes/servers/disk'
 import { ServerHead } from '@/routes/servers/head'
 import { HelperLinkProblem } from '@/routes/servers/helperlink'
-import { type Software, usage } from '@/routes/servers/parts'
+import { fullIn, type Software, steady, usage } from '@/routes/servers/parts'
 import { metricsQuery, serverQuery } from '@/routes/servers/queries'
 import { ReachProblem } from '@/routes/servers/reach'
 import type { ServerBuilds } from '@/routes/servers/ServerSettings'
@@ -401,23 +401,4 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 			</div>
 		</div>
 	)
-}
-
-/** When the disk will be full, as the figure's note ends: ", full in about 21 days", ", not filling", or nothing before the numbers come. */
-function fullIn(days: number | null | undefined): string {
-	if (days === undefined) return ''
-	if (days === null) return ', not filling'
-	if (days < 1) return ', full in less than a day'
-	const n = Math.round(days)
-	return `, full in about ${n} ${n === 1 ? 'day' : 'days'}`
-}
-
-/** The CPU line's word: Steady, Rising or Falling, from the last quarter of the period against the rest. */
-function steady(vals: (number | null)[] | undefined): string {
-	const known = (vals ?? []).filter((v): v is number => v != null)
-	if (known.length < 8) return 'Steady'
-	const cut = Math.floor(known.length * 0.75)
-	const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
-	const d = mean(known.slice(cut)) - mean(known.slice(0, cut))
-	return d > 10 ? 'Rising' : d < -10 ? 'Falling' : 'Steady'
 }
