@@ -157,6 +157,13 @@ export interface Restore {
 	environmentId?: string
 	/** The services Apply deploys: a change waiting on one blocks it (#1099). */
 	deploys?: string[]
+	/**
+	 * The settings Apply would change, the backup's against today's, one per setting
+	 * (#1098); null while they are not known (not restored, or not read yet).
+	 */
+	settings?:
+		| { target: string; change: 'added' | 'changed' | 'deleted'; before?: string; after?: string }[]
+		| null
 }
 
 const base = (ws: string) => `/api/v1/workspaces/${ws}/backups`
