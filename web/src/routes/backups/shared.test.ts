@@ -1,6 +1,6 @@
 // A policy's schedule in words (#987).
 import { describe, expect, it } from 'vitest'
-import { nextWords, scheduleWords } from '@/routes/backups/shared'
+import { askedToConfirm, nextWords, removesIn, scheduleWords } from '@/routes/backups/shared'
 
 describe('scheduleWords', () => {
 	it('says each schedule', () => {
@@ -31,5 +31,36 @@ describe('nextWords', () => {
 	it('says the next run in UTC', () => {
 		expect(nextWords('2026-12-06T04:00:00Z')).toBe('Next: Sun 6 Dec, 04:00 UTC')
 		expect(nextWords(undefined)).toBe('')
+	})
+})
+
+// #1290: a yes is sent with the count it was given for, so the server asks
+// again when more points would go by then.
+describe('removesIn', () => {
+	it('reads the count from the server words', () => {
+		expect(
+			removesIn(
+				'This keeps fewer restore points than before: about 7 points there are now would be removed at the next backup.',
+			),
+		).toBe(7)
+		expect(
+			removesIn(
+				'Short keeps fewer restore points: about 1 point there is now would be removed at the next backup.',
+			),
+		).toBe(1)
+		expect(
+			removesIn(
+				'This keeps fewer restore points than before. None of the points there are now would be removed.',
+			),
+		).toBe(0)
+		expect(removesIn('This keeps fewer restore points than before.')).toBeUndefined()
+	})
+	it('reads it again from an ask that came back with more', () => {
+		const words = askedToConfirm(
+			new Error(
+				'More restore points would go now than when you said yes. Short keeps fewer restore points: about 9 points there are now would be removed at the next backup. Confirm to change the policy.',
+			),
+		)
+		expect(removesIn(words)).toBe(9)
 	})
 })

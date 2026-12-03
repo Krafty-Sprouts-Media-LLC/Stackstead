@@ -44,6 +44,8 @@ type upgradeWork struct {
 	paused  bool
 	swapped bool
 	done    func(step int, detail databases.UpgradeDetail)
+	// noLogin says the roles the move made without a login (#1290).
+	noLogin string
 }
 
 // UpgradeDatabase moves a database to the version to and says how it went.
@@ -233,7 +235,7 @@ func (w *upgradeWork) do(ctx context.Context, to databases.Target, users databas
 	if err := users.ProveUsers(ctx, w.ws, w.id); err != nil {
 		return w.fail(ctx, 5, err.Error()), nil
 	}
-	return databases.UpgradeResult{State: databases.RunPassed, TookMs: took.Milliseconds(), Tables: len(before.Tables)}, nil
+	return databases.UpgradeResult{State: databases.RunPassed, TookMs: took.Milliseconds(), Tables: len(before.Tables), Reason: w.noLogin}, nil
 }
 
 // fail puts everything back as it was: the copy gone with its volume, the
@@ -519,6 +521,9 @@ func (w *upgradeWork) moveJob(ctx context.Context, m *proto.DBMoveJob) (msg stri
 	if !m.RoomOnly && res.Backup != nil && res.Backup.Owners == proto.OwnersNone {
 		return "On the new version the tables would lose their own owners (" + strings.TrimSuffix(res.Backup.OwnersWhy, ".") +
 			"), and the app's own database user may not reach them, so it was not switched.", nil
+	}
+	if !m.RoomOnly && res.Backup != nil && len(res.Backup.NoLogin) > 0 {
+		w.noLogin = NoLoginWords(res.Backup.NoLogin) // said with the result (#1290)
 	}
 	return "", nil
 }

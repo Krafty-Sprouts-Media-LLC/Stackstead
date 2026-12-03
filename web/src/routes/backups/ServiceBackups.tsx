@@ -41,7 +41,7 @@ import { SnapshotsSection } from '@/routes/apps/part/database/Snapshots'
 import { ToneWord } from '@/routes/apps/part/tone'
 import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { RunsTable } from '@/routes/backups/Runs'
-import { askedToConfirm, STATE_DOT as STATE_TONE } from '@/routes/backups/shared'
+import { askedToConfirm, removesIn, STATE_DOT as STATE_TONE } from '@/routes/backups/shared'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /**
@@ -315,10 +315,17 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 	// its next backup: the server says how many, and it is asked first (#1271).
 	const [moving, setMoving] = useState<{ policyId: string; words: string } | null>(null)
 	const lastMoving = useLast(moving)
-	const attachTo = (policyId: string, confirmLower = false) =>
+	const attachTo = (policyId: string, confirmedWords?: string) =>
 		post(
 			`/api/v1/workspaces/${w.id}/services/${id}/backup`,
-			policyId ? { policyId, parts: partsOf(kind), confirmLower } : { policyId: null },
+			policyId
+				? {
+						policyId,
+						parts: partsOf(kind),
+						confirmLower: confirmedWords !== undefined,
+						confirmedRemoves: confirmedWords === undefined ? undefined : removesIn(confirmedWords),
+					}
+				: { policyId: null },
 			'PUT',
 		)
 	const attached = () => {
@@ -430,7 +437,15 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 				action="Change policy"
 				onConfirm={async () => {
 					if (!moving) return
-					await attachTo(moving.policyId, true)
+					try {
+						await attachTo(moving.policyId, moving.words)
+					} catch (e) {
+						// More points would go than when asked: say the new count, ask again (#1290).
+						const words = askedToConfirm(e)
+						if (!words) throw e
+						setMoving({ policyId: moving.policyId, words })
+						throw new Error('')
+					}
 					attached()
 					setMoving(null)
 				}}

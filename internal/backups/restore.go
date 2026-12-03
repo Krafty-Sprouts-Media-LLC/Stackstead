@@ -571,11 +571,13 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 				if o, ok := ownersCheck(m.Name, res.Backup); ok {
 					checks = append(checks, c)
 					c = o
-					if !o.OK {
+					// In Activity too, also roles made without a login: that
+					// check passes, and a replace-with-backup goes on (#1290).
+					if note := OwnersNote(res.Backup); note != "" {
 						ws := x.WorkspaceID
 						if err := activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Backups",
 							Action: "backup.restore.owners", TargetKind: "service", TargetID: m.Live.String(),
-							Summary: m.Name + ", in the test copy: " + o.Detail}); err != nil {
+							Summary: m.Name + ", in the test copy: " + note}); err != nil {
 							d.logf("backups: restore %s: %v", id, err)
 						}
 					}
@@ -632,6 +634,20 @@ func OwnersNoneWords(why string) string {
 // NoLoginWords is the sentence for roles a restore made without a login.
 func NoLoginWords(names []string) string {
 	return "Made without a login, as none was found to copy: " + strings.Join(names, ", ") + ". If the app logs in as one of them, set its password again."
+}
+
+// OwnersNote is what a PostgreSQL restore's result says about its tables'
+// owners, in words: lost, or roles made without a login; "" otherwise.
+func OwnersNote(b *proto.BackupResult) string {
+	switch {
+	case b == nil:
+		return ""
+	case b.Owners == proto.OwnersNone:
+		return OwnersNoneWords(b.OwnersWhy)
+	case len(b.NoLogin) > 0:
+		return NoLoginWords(b.NoLogin)
+	}
+	return ""
 }
 
 // ownersCheck is the check that says how a PostgreSQL restore's tables'

@@ -8,13 +8,13 @@ description: Add a managed PostgreSQL or Redis database, link it to your apps, r
 ## Before you start
 
 - You are an **owner or admin** to add a database. Developers can link databases to apps; developers and viewers cannot add them.
-- The project has an environment on a server (see [Run an app](/run-an-app/)).
+- The app has a copy on a server (see [Run an app](/run-an-app/)).
 - Every database is backed up once a storage is added: see [Backups](/backups/).
 
 ## Steps
 
-1. Open the app, then **Settings**, **Parts & resources**, and choose **Add PostgreSQL or Redis**. You can also choose **Add a part**, then **Database**, from the app's **⋯** menu, or **New**, then **Database**, while you are in the app.
-2. Pick the **Project and environment**, for example `Booking / production`.
+1. Open the app, open **More** (the `⋯` button) and choose **Add a part**, then **Database**. You can also choose **New**, then **Database for an app**, while you are in the app.
+2. Choosing **New** from a page that is not an app asks for the **Project and environment** first, for example `Booking / production`.
 3. Enter a **Name**, for example `booking-db`. Apps in the environment reach it by this name.
 4. Choose the **Engine**:
    - **PostgreSQL**, with **Version** 16, 17 or 18. Tick **With pgvector** for the pgvector extension.
@@ -55,7 +55,7 @@ A second database of the same engine gets its name, in capitals with `_` for `-`
 
 The release step is a command that runs once per deploy, before the new copies start, while the old version keeps serving. Use it for database migrations.
 
-1. In the app's **Deploy behaviour** section, put the app in a deploy group (give the group a name and choose **Make a group**). A release step needs a deploy group.
+1. Open the app, **Settings**, and under **Deploy behaviour** choose **Deploy group, release step, registry watching**. A release step belongs to a deploy group; an app made by Add an app already has one.
 2. Under **Release step**, enter the command, for example:
 
    ```sh

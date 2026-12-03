@@ -38,6 +38,7 @@ import {
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
+import { AlertFix, fixOf } from '@/routes/alerts/alert-fix'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const ORDER: Severity[] = ['outage', 'action', 'advisory']
@@ -201,6 +202,7 @@ function OpenProblem({ a, explainedBy }: { a: Alert; explainedBy?: string }) {
 	const dev = atLeast(w.role, 'developer')
 	const admin = atLeast(w.role, 'admin')
 	const quiet = quietNow(a)
+	const fix = fixOf(a, w.role)
 	const done = (msg: string) => {
 		toast.success(msg)
 		void qc.invalidateQueries({ queryKey: ['alerts', w.id] })
@@ -259,10 +261,14 @@ function OpenProblem({ a, explainedBy }: { a: Alert; explainedBy?: string }) {
 					</>
 				}
 			>
-				{a.cause?.action && (
-					<Go href={a.cause.action.link} className={buttonVariants({ size: 'sm' })}>
-						{a.cause.action.label}
-					</Go>
+				{fix ? (
+					<AlertFix ws={w.id} alert={a} fix={fix} />
+				) : (
+					a.cause?.action && (
+						<Go href={a.cause.action.link} className={buttonVariants({ size: 'sm' })}>
+							{a.cause.action.label}
+						</Go>
+					)
 				)}
 				<AskButton
 					label="Ask why"

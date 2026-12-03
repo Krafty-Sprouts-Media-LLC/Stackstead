@@ -288,9 +288,7 @@ func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part stri
 				} else {
 					found.Tables = int64(len(res.Backup.Tables))
 				}
-				if res.Backup.Owners == proto.OwnersNone {
-					*note = OwnersNoneWords(res.Backup.OwnersWhy)
-				}
+				*note = OwnersNote(res.Backup) // lost owners, or roles without a login (#1290)
 			}
 			return compareSaved(found, expected, "tables", found.Tables, expectedTables(expected))
 		case proto.EngineRedis, proto.EngineValkey:
