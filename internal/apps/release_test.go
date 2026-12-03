@@ -142,3 +142,80 @@ func TestReleaseStepSentBlankRunsNone(t *testing.T) {
 		t.Fatalf("release step saved = %q, want none", cmd)
 	}
 }
+
+// Review of #1195: what must not be proposed, or must not be dropped.
+func TestReleaseStepReviewCases(t *testing.T) {
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  string
+		kept  string // a part that must still be made
+	}{
+		{"a worker that migrates then runs keeps running", map[string]string{
+			"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  jobs:\n    build: .\n    command: bash -lc \"bin/rails db:migrate && bundle exec sidekiq\"\n",
+			"Dockerfile":   dockerfile,
+		}, "bin/rails db:migrate", "jobs"},
+		{"a worker named for migrations is not a migration", map[string]string{
+			"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  mover:\n    build: .\n    command: node dist/migration-worker.js\n",
+			"Dockerfile":   dockerfile,
+		}, "", "mover"},
+		{"a rollback script is never proposed", map[string]string{"Dockerfile": dockerfile, "package.json": `{"scripts":{"migrate":"knex migrate:rollback --all"}}`}, "", ""},
+		{"a db push script is never proposed", map[string]string{"Dockerfile": dockerfile, "package.json": `{"scripts":{"migrate":"prisma db push --accept-data-loss"}}`}, "", ""},
+		{"two steps for one group: no guess instead", map[string]string{
+			"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    x-stackstead:\n      deploy-group: shop\n      release-step: npm run migrate\n" +
+				"  worker:\n    build: .\n    command: node worker.js\n    x-stackstead:\n      deploy-group: shop\n      release-step: npm run migrate:all\n",
+			"Dockerfile": dockerfile, "prisma/migrations/1/migration.sql": "",
+		}, "", ""},
+		{"migrations in a second part's folder", map[string]string{
+			"compose.yaml":                          "services:\n  admin:\n    build: ./admin\n    ports: ['8080:80']\n  api:\n    build: ./api\n    ports: ['3000:3000']\n",
+			"admin/Dockerfile":                      "FROM nginx\nEXPOSE 80\n",
+			"api/Dockerfile":                        dockerfile,
+			"api/prisma/migrations/1/migration.sql": "",
+		}, "npx prisma migrate deploy", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := readRepo(t, repoOf(t, c.files))
+			if got := step(p); got != c.want {
+				t.Fatalf("release step = %q, want %q (why %q)", got, c.want, p.ReleaseWhy)
+			}
+			if c.kept != "" {
+				if x := part(t, p, c.kept); x.Kind == KindLeftOut {
+					t.Fatalf("%s left out: %+v", c.kept, x)
+				}
+			}
+		})
+	}
+}
+
+// A service left out because its command is the release step is made after
+// all when that step is cleared, or not sent: its migrations must still run.
+func TestMigrateServiceKeptWhenItsStepIsNotSaved(t *testing.T) {
+	files := map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  migrate:\n    build: .\n    command: npx prisma migrate deploy\n",
+		"Dockerfile":   dockerfile,
+	}
+	none := []string{}
+	accepted := []string{"npx", "prisma", "migrate", "deploy"}
+	for name, c := range map[string]struct {
+		sent *[]string
+		made bool
+	}{"cleared": {&none, true}, "not sent": {nil, true}, "accepted": {&accepted, false}} {
+		t.Run(name, func(t *testing.T) {
+			w := newCWorld(t, repoOf(t, files))
+			if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server, ReleaseStep: c.sent}); err != nil {
+				t.Fatal(err)
+			}
+			var n int
+			_ = w.pool.QueryRow(context.Background(), `select count(*) from services where name = 'migrate'`).Scan(&n)
+			if (n == 1) != c.made {
+				t.Fatalf("migrate made %d times, want made=%v", n, c.made)
+			}
+			var notes int
+			_ = w.pool.QueryRow(context.Background(), `select count(*) from project_notes where kind = 'exception'`).Scan(&notes)
+			if notes != 0 {
+				t.Fatalf("%d exception notes, want none: migrate is not a proxy kept", notes)
+			}
+		})
+	}
+}

@@ -1379,9 +1379,93 @@ func (r *deployRun) steps(ctx context.Context) error {
 		}
 	}
 
+	// The new copies started so far, and how to stop them when the deploy
+	// does not go on.
+	started := map[uuid.UUID][]string{}
+	stopNew := func() {
+		for _, p := range plans {
+			if names := started[p.Service.ID]; len(names) > 0 {
+				r.log("Stopping the new copies of %s; the current version keeps running", p.Service.Name)
+				_, _ = e.job(bg, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobStop, Service: p.Desired, Old: names, Timeout: p.Desired.StopGrace + time.Minute})
+			}
+		}
+	}
+	// Each service is a step of its own, start:<serviceID>: its new copies
+	// start, then they are checked.
+	sub := func(p Plan, fn func() error) error {
+		key := "start:" + p.Service.ID.String()
+		_ = e.steps.Begin(bg, d.ID, key)
+		_ = e.steps.Running(bg, d.ID, key)
+		err := fn()
+		state, msg := StepSucceeded, ""
+		var se stepError
+		switch {
+		case err == nil:
+		case errors.As(err, &se):
+			state, msg = StepFailed, variables.MaskValues(r.secret, se.msg)
+		default:
+			state = StepCancelled
+		}
+		if err != nil || p.Desired.Schedule != "" {
+			_ = e.steps.Finish(bg, d.ID, key, state, msg)
+		}
+		return err
+	}
+	checked := map[uuid.UUID]bool{}
+	check := func(p Plan) error {
+		key := "start:" + p.Service.ID.String()
+		r.log("Checking %s is healthy (%s)", p.Service.Name, p.Desired.Health.Kind)
+		if _, err := job(proto.JobHealth, p.Desired, started[p.Service.ID], p.Desired.Health.Timeout+30*time.Second); err != nil {
+			msg := ""
+			var se stepError
+			if errors.As(err, &se) {
+				msg = variables.MaskValues(r.secret, se.msg)
+			}
+			if lines := r.tailLines(); len(lines) > 0 {
+				_ = e.steps.Append(bg, d.ID, key, append([]string{"The last lines " + p.Service.Name + " wrote:"}, lines...))
+			}
+			_ = e.steps.Finish(bg, d.ID, key, StepFailed, msg)
+			return err
+		}
+		checked[p.Service.ID] = true
+		_ = e.steps.Finish(bg, d.ID, key, StepSucceeded, "")
+		return nil
+	}
+	startOne := func(p Plan) error {
+		return sub(p, func() error {
+			if p.Desired.Schedule != "" {
+				r.log("%s runs on its schedule, so no copy starts now", p.Service.Name)
+				return nil // scheduled jobs run on their schedule, not all the time
+			}
+			r.log("Starting %d new cop%s of %s", p.Desired.Replicas, plural(p.Desired.Replicas, "y", "ies"), p.Service.Name)
+			res, err := job(proto.JobStart, p.Desired, nil, 5*time.Minute)
+			started[p.Service.ID] = res.Containers
+			return err
+		})
+	}
+
 	// 4. A snapshot of each linked PostgreSQL database, then the release
 	// step, once per deploy group, while the old version keeps serving.
 	rels := r.releases(bg, plans)
+	// A new database the deploy takes along (an app's first deploy) starts,
+	// and is healthy, before the release step, which needs it: its tables
+	// are what the step makes (#1195). It has no version before it to keep
+	// serving, so starting it early changes nothing anyone uses.
+	if len(rels) > 0 {
+		for _, p := range plans {
+			if p.Service.Kind != services.KindDatabase || p.Service.LiveSettings != nil || p.Desired.Schedule != "" {
+				continue
+			}
+			if err := startOne(p); err != nil {
+				stopNew()
+				return err
+			}
+			if err := check(p); err != nil {
+				stopNew()
+				return err
+			}
+		}
+	}
 	// A database's own update has no release step, and its snapshot is
 	// taken all the same, before anything stops (#710).
 	if len(rels) == 0 && r.req.snapshotSelf {
@@ -1393,10 +1477,14 @@ func (r *deployRun) steps(ctx context.Context) error {
 		// After, once the deploy ends, whether it worked or not, so what
 		// Before began (maintenance mode) always ends (#732).
 		defer func() { _ = r.runHook(bg, job, rels, "after") }() // its failure is on its own step
+		// A database started above is stopped again when the deploy goes no
+		// further (stopNew stops only what has started so far).
 		if err := r.runHook(ctx, job, rels, "before"); err != nil {
+			stopNew()
 			return err
 		}
 		if err := r.snapshots(ctx, server); err != nil {
+			stopNew()
 			return err
 		}
 		if r.req.retry && r.prior["release"] == StepSucceeded {
@@ -1415,73 +1503,18 @@ func (r *deployRun) steps(ctx context.Context) error {
 			}
 			return nil
 		}); err != nil {
+			stopNew()
 			return err
 		}
 	}
 
 	// 5 and 6. Start the new copies next to the old ones, then check them.
-	started := map[uuid.UUID][]string{}
-	stopNew := func() {
-		for _, p := range plans {
-			if names := started[p.Service.ID]; len(names) > 0 {
-				r.log("Stopping the new copies of %s; the current version keeps running", p.Service.Name)
-				_, _ = e.job(bg, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobStop, Service: p.Desired, Old: names, Timeout: p.Desired.StopGrace + time.Minute})
-			}
-		}
-	}
 	if err := r.stage(ctx, "start", func() error {
-		// Each service is a step of its own, start:<serviceID>: its new
-		// copies start, then they are checked.
-		sub := func(p Plan, fn func() error) error {
-			key := "start:" + p.Service.ID.String()
-			_ = e.steps.Begin(bg, d.ID, key)
-			_ = e.steps.Running(bg, d.ID, key)
-			err := fn()
-			state, msg := StepSucceeded, ""
-			var se stepError
-			switch {
-			case err == nil:
-			case errors.As(err, &se):
-				state, msg = StepFailed, variables.MaskValues(r.secret, se.msg)
-			default:
-				state = StepCancelled
-			}
-			if err != nil || p.Desired.Schedule != "" {
-				_ = e.steps.Finish(bg, d.ID, key, state, msg)
-			}
-			return err
-		}
-		checked := map[uuid.UUID]bool{}
-		check := func(p Plan) error {
-			key := "start:" + p.Service.ID.String()
-			r.log("Checking %s is healthy (%s)", p.Service.Name, p.Desired.Health.Kind)
-			if _, err := job(proto.JobHealth, p.Desired, started[p.Service.ID], p.Desired.Health.Timeout+30*time.Second); err != nil {
-				msg := ""
-				var se stepError
-				if errors.As(err, &se) {
-					msg = variables.MaskValues(r.secret, se.msg)
-				}
-				if lines := r.tailLines(); len(lines) > 0 {
-					_ = e.steps.Append(bg, d.ID, key, append([]string{"The last lines " + p.Service.Name + " wrote:"}, lines...))
-				}
-				_ = e.steps.Finish(bg, d.ID, key, StepFailed, msg)
-				return err
-			}
-			checked[p.Service.ID] = true
-			_ = e.steps.Finish(bg, d.ID, key, StepSucceeded, "")
-			return nil
-		}
 		for _, p := range plans {
-			if err := sub(p, func() error {
-				if p.Desired.Schedule != "" {
-					r.log("%s runs on its schedule, so no copy starts now", p.Service.Name)
-					return nil // scheduled jobs run on their schedule, not all the time
-				}
-				r.log("Starting %d new cop%s of %s", p.Desired.Replicas, plural(p.Desired.Replicas, "y", "ies"), p.Service.Name)
-				res, err := job(proto.JobStart, p.Desired, nil, 5*time.Minute)
-				started[p.Service.ID] = res.Containers
-				return err
-			}); err != nil {
+			if checked[p.Service.ID] {
+				continue // a new database, started before the release step
+			}
+			if err := startOne(p); err != nil {
 				return err
 			}
 			// A database is waited for until healthy before the next part starts (#902).

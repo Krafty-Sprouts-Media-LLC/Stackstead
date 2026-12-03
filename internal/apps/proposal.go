@@ -125,6 +125,9 @@ type Proposal struct {
 	declared bool
 	// groups are the Compose file's deploy groups, with their steps.
 	groups []compose.PlannedGroup
+	// releasePart is the Compose service left out because its command is
+	// the proposed release step.
+	releasePart string
 }
 
 // NeedMB is the memory the kept parts need together.

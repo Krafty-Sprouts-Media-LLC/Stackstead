@@ -1,27 +1,34 @@
-package apps
-
-import (
-	"encoding/json"
-	"path"
-	"regexp"
-	"strings"
-
-	"github.com/mattn/go-shellwords"
-)
-
 // The release step Add an app proposes (#1195). An app whose database
 // changes are never run starts against empty tables, so Add an app proposes
 // the step the repository declares (x-stackstead: release-step) or, without
 // one, a step it suggests from the migrations it finds. A declared step is
 // the repository's own word and is saved as it is; a suggested one is saved
 // only when the person accepts it on the page.
+package apps
 
-// migrates is a command that changes a database's tables.
-var migrates = regexp.MustCompile(`(?i)migrat`)
+import (
+	"encoding/json"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
 
-// devOnly is a migration command meant for a developer's machine: it can
-// reset the database, so it is never proposed.
-var devOnly = regexp.MustCompile(`(?i)\bmigrate\s+(dev|reset)\b|\bdb:(reset|drop)\b|\bmigrate:(fresh|refresh|reset)\b`)
+	"github.com/mattn/go-shellwords"
+)
+
+// migrates is a command known to apply a framework's migrations. Anything
+// else, even with "migrat" in it (a migration-worker.js), is not taken for one.
+var migrates = regexp.MustCompile(`(?i)\bprisma\s+migrate\s+deploy\b|\b(rails|rake)\s+db:migrate\b|\bmanage\.py\s+migrate\b|\bartisan\s+migrate\b|` +
+	`\b(npm|pnpm|yarn|bun)\s+(run\s+)?(db:)?migrate(:deploy)?\b|\bknex\s+migrate:latest\b|\bsequelize(-cli)?\s+db:migrate\b|` +
+	`\btypeorm\s+migration:run\b|\bdrizzle-kit\s+migrate\b|\bgoose\b.*\bup\b|\bmigrate\b.*\bup\b`)
+
+// devOnly is a migration command that undoes or resets: meant for a
+// developer's machine, never proposed to run on every deploy.
+var devOnly = regexp.MustCompile(`(?i)\bmigrate\s+(dev|reset)\b|\b(rollback|undo|revert|reset|fresh|refresh|drop|down)\b|` +
+	`:(rollback|undo|undo:all|revert|reset|fresh|refresh|down)\b|\bdb\s+push\b|accept-data-loss|force-reset`)
+
+// shell is a shell running a script: sh -c, bash -lc, /bin/sh -ec and the like.
+var shell = regexp.MustCompile(`^-[a-z]*c$`)
 
 // shellSeps end one command of a shell's script and start the next.
 var shellSeps = regexp.MustCompile(`&&|\|\||;|\n`)
@@ -36,20 +43,35 @@ func proposeRelease(p *Proposal, all map[string]bool, readFile func(string) []by
 	if fromCommands(p) {
 		return
 	}
-	ctxDir := "."
+	// Every folder an app part is built from, the first that has
+	// migrations; with none built here, the top.
+	dirs := []string{}
 	for _, x := range p.Parts {
-		if x.Kind == KindBuild {
-			ctxDir = x.Context
-			break
+		if x.Kind == KindBuild && !slices.Contains(dirs, x.Context) {
+			dirs = append(dirs, x.Context)
 		}
 	}
-	fromFiles(p, ctxDir, all, readFile)
+	if len(dirs) == 0 {
+		dirs = []string{"."}
+	}
+	for _, d := range dirs {
+		if fromFiles(p, d, all, readFile) {
+			return
+		}
+	}
 }
 
 // fromGroups takes the release step the Compose file declares. Add an app
 // makes one deploy group, so groups the file keeps apart, and steps that
 // differ, are said rather than dropped.
 func fromGroups(p *Proposal) bool {
+	// The file names two steps for one group: the planner says so and sets
+	// none, and no guess takes the place of what the file asked for.
+	for _, n := range p.Notes {
+		if strings.Contains(n.Text, "name two release steps") {
+			return true
+		}
+	}
 	if len(p.groups) == 0 {
 		return false
 	}
@@ -105,9 +127,12 @@ func fromCommands(p *Proposal) bool {
 		}
 		p.ReleaseStep = split(mig[0])
 		if len(steps) == 1 && x.Port == 0 && !x.Public {
+			// Only while the step is saved: create keeps the part when the
+			// person clears or changes it (leftForRelease).
 			x.Kind, x.Health = KindLeftOut, nil
 			x.What = "Left out: it only changes the database, so its command runs as the release step, once per deploy, before the other parts start."
 			p.ReleaseWhy = "`" + x.Name + "` in the Compose file only runs this."
+			p.releasePart = x.Name
 		} else {
 			p.ReleaseWhy = "`" + x.Name + "` runs this as it starts, in the Compose file; as the release step it runs once per deploy, before any copy starts."
 		}
@@ -122,7 +147,7 @@ func commandSteps(cmd []string) []string {
 	if len(cmd) == 1 {
 		cmd = split(cmd[0])
 	}
-	if len(cmd) >= 3 && (path.Base(cmd[0]) == "sh" || path.Base(cmd[0]) == "bash" || path.Base(cmd[0]) == "ash") && cmd[1] == "-c" {
+	if len(cmd) >= 3 && (path.Base(cmd[0]) == "sh" || path.Base(cmd[0]) == "bash" || path.Base(cmd[0]) == "ash") && shell.MatchString(cmd[1]) {
 		var out []string
 		for _, s := range shellSeps.Split(cmd[2], -1) {
 			if s = strings.TrimSpace(s); s != "" {
@@ -136,8 +161,8 @@ func commandSteps(cmd []string) []string {
 
 // fromFiles suggests the step the framework the repository uses runs its
 // migrations with, when it has migrations. Paths are inside the folder the
-// image is built from, where the command runs.
-func fromFiles(p *Proposal, ctxDir string, all map[string]bool, readFile func(string) []byte) {
+// image is built from, where the command runs. It says whether it found one.
+func fromFiles(p *Proposal, ctxDir string, all map[string]bool, readFile func(string) []byte) bool {
 	in := func(rel string) string {
 		if ctxDir == "" || ctxDir == "." {
 			return rel
@@ -152,24 +177,25 @@ func fromFiles(p *Proposal, ctxDir string, all map[string]bool, readFile func(st
 		}
 		return false
 	}
-	set := func(cmd, why string) {
+	set := func(cmd, why string) bool {
 		p.ReleaseStep, p.ReleaseWhy = split(cmd), why
+		return true
 	}
 	switch {
 	case under("prisma/migrations"):
-		set("npx prisma migrate deploy", "Found `"+in("prisma/migrations")+"`: Prisma's migrations.")
+		return set("npx prisma migrate deploy", "Found `"+in("prisma/migrations")+"`: Prisma's migrations.")
 	case all[in("bin/rails")] && under("db/migrate"):
-		set("bin/rails db:migrate", "Found `"+in("db/migrate")+"`: Rails' migrations.")
+		return set("bin/rails db:migrate", "Found `"+in("db/migrate")+"`: Rails' migrations.")
 	case all[in("artisan")] && under("database/migrations"):
-		set("php artisan migrate --force", "Found `"+in("database/migrations")+"`: Laravel's migrations.")
+		return set("php artisan migrate --force", "Found `"+in("database/migrations")+"`: Laravel's migrations.")
 	case all[in("manage.py")] && djangoMigrations(all, in("")):
-		set("python manage.py migrate --noinput", "Found Django's `manage.py` and `migrations` folders.")
+		return set("python manage.py migrate --noinput", "Found Django's `manage.py` and `migrations` folders.")
 	default:
 		var pkg struct {
 			Scripts map[string]string `json:"scripts"`
 		}
 		if json.Unmarshal(readFile(in("package.json")), &pkg) != nil {
-			return
+			return false
 		}
 		for _, name := range []string{"migrate", "db:migrate", "migrate:deploy"} {
 			if s, ok := pkg.Scripts[name]; ok && !devOnly.MatchString(s) {
@@ -182,11 +208,11 @@ func fromFiles(p *Proposal, ctxDir string, all map[string]bool, readFile func(st
 				case all[in("bun.lockb")] || all[in("bun.lock")]:
 					run = "bun run"
 				}
-				set(run+" "+name, "Found a `"+name+"` script in `"+in("package.json")+"`.")
-				return
+				return set(run+" "+name, "Found a `"+name+"` script in `"+in("package.json")+"`.")
 			}
 		}
 	}
+	return false
 }
 
 // djangoMigrations is a Django app's migrations folder under prefix.
@@ -240,4 +266,20 @@ func releaseToSave(p Proposal, sent *[]string) []string {
 		}
 	}
 	return out
+}
+
+// keepReleasePart builds again the Compose service that was left out because
+// its command is the release step, when the step saved is not that command
+// (cleared or changed on the page, or not sent): its migrations still run.
+func keepReleasePart(p *Proposal, saved []string) {
+	if p.releasePart == "" || slices.Equal(saved, p.ReleaseStep) {
+		return
+	}
+	for i := range p.Parts {
+		x := &p.Parts[i]
+		if x.Name == p.releasePart && x.Kind == KindLeftOut && x.Planned != nil && x.Planned.Build != nil {
+			x.Kind, x.Dockerfile, x.Context = KindBuild, x.Planned.Build.Dockerfile, x.Planned.Build.Context
+			x.What = "Built from `" + x.Dockerfile + "`, started as `" + strings.Join(x.Command, " ") + "`, with no address"
+		}
+	}
 }

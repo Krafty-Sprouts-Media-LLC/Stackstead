@@ -41,7 +41,7 @@ import {
 	size,
 	type Var,
 } from '@/routes/apps/add-app-queries'
-import { splitCommand } from '@/routes/apps/part/settings/Behaviour'
+import { joinCommand, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { serversQuery } from '@/routes/servers/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -353,7 +353,7 @@ function Choose({
 	const [values, setValues] = useState<Record<string, string>>({})
 	const [domain, setDomain] = useState('')
 	// The release step, as proposed; the person can change or clear it (#1195).
-	const [release, setRelease] = useState((proposal.releaseStep ?? []).join(' '))
+	const [release, setRelease] = useState(joinCommand(proposal.releaseStep ?? []))
 	// Its address: Stackstead's own, the person's, or none (kept private).
 	const [address, setAddress] = useState<'stackstead' | 'own' | 'none'>('stackstead')
 	const ownDomain = address === 'own'
@@ -749,7 +749,7 @@ function Choose({
 
 			<Section
 				title="Release step"
-				hint="Runs once on each deploy, after its databases start and before its parts do, while the old version keeps serving. Migrations must keep working with the previous version."
+				hint="Runs once on each deploy, after its databases start and before its parts do, while the old version keeps serving, so a change must keep that version working: add first, remove later."
 			>
 				<Input
 					aria-label="Release step command"

@@ -216,6 +216,10 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 			return actions.Result{}, actions.Invalid("The repository changed since it was read. Read it again, then deploy.")
 		}
 	}
+	// The release step the person accepted; a service left out for it is
+	// kept when that step is not saved (#1195).
+	release := releaseToSave(p, in.ReleaseStep)
+	keepReleasePart(&p, release)
 	leftOut := map[string]bool{}
 	for _, x := range p.Parts {
 		if x.Kind == KindLeftOut {
@@ -257,9 +261,9 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	projectID, envID, groupID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	// The release step runs once per deploy, after the databases start and
 	// before the app's parts (#1195): the one the person accepted.
-	var release any
-	if cmd := releaseToSave(p, in.ReleaseStep); len(cmd) > 0 {
-		release = cmd
+	var releaseCmd any
+	if len(release) > 0 {
+		releaseCmd = release
 	}
 	branch := in.Repo.DefaultBranch
 	if branch == "" {
@@ -273,7 +277,7 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		{`insert into environments (id, workspace_id, project_id, name, server_id, git_branch) values ($1, $2, $3, 'production', $4, $5)`,
 			[]any{envID, c.WorkspaceID, projectID, in.ServerID, branch}},
 		{`insert into deploy_groups (id, workspace_id, environment_id, name, release_command) values ($1, $2, $3, $4, $5)`,
-			[]any{groupID, c.WorkspaceID, envID, strings.ToLower(name), release}},
+			[]any{groupID, c.WorkspaceID, envID, strings.ToLower(name), releaseCmd}},
 	} {
 		if _, err := tx.Exec(ctx, q.sql, q.args...); err != nil {
 			return actions.Result{}, err

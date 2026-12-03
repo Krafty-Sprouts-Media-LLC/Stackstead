@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Repository } from '@/api/apps'
 import { matchRepos } from '@/components/RepoPicker'
 import { type Proposal, proposalQuery, type ServerFit } from '@/routes/apps/add-app-queries'
+import { joinCommand, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -94,6 +95,20 @@ describe('matchRepos', () => {
 			'Krafty-Sprouts-Media-LLC/Telema',
 		])
 		expect(matchRepos(repos, 'krafty').map((r) => r.fullName)).toEqual(['Krafty-Sprouts-Media-LLC/Telema'])
+	})
+})
+
+describe('joinCommand', () => {
+	it('reads back the same words through splitCommand, quotes and all (#1195)', () => {
+		for (const words of [
+			['npx', 'prisma', 'migrate', 'deploy'],
+			['sh', '-c', 'php artisan migrate --force && php artisan config:cache'],
+			['sh', '-c', `echo "it's done"`],
+			['node', '-e', "console.log('x')"],
+			['sh', '-c', `printf '%s\\n' "a b"`],
+			['echo', ''],
+		])
+			expect(splitCommand(joinCommand(words))).toEqual(words)
 	})
 })
 
