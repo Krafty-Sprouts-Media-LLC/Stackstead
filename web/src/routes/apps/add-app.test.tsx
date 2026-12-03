@@ -303,7 +303,13 @@ describe('Add an app', () => {
 						...happy,
 						parts: [
 							{ ...happy.parts[0], name: 'admin', dockerfile: 'admin/Dockerfile', context: 'admin' },
-							{ ...happy.parts[0], name: 'api', kind: 'left-out', dockerfile: 'api/Dockerfile', context: 'api' },
+							{
+								...happy.parts[0],
+								name: 'api',
+								kind: 'left-out',
+								dockerfile: 'api/Dockerfile',
+								context: 'api',
+							},
 						],
 						variables: [],
 						releaseStep: ['npx', 'prisma', 'migrate', 'deploy'],
