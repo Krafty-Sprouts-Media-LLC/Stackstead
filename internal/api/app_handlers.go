@@ -14,6 +14,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/apps"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
@@ -25,6 +26,7 @@ func (s *server) mountApps(h func(string, http.HandlerFunc), reader apps.Reader)
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/notes", ws(s.appNotes))
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/mail-offers", ws(s.mailOffers))
 	h("GET /api/v1/workspaces/{ws}/images/port", ws(s.imagePort))
+	h("GET /api/v1/workspaces/{ws}/services/{id}/pushed-images", ws(func(w http.ResponseWriter, r *http.Request) { s.pushedImages(w, r, reader) }))
 	h("PUT /api/v1/workspaces/{ws}/notes/{id}", ws(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "app.note_done", 200, map[string]string{"id": "id"})
 	}))
@@ -149,4 +151,31 @@ func (s *server) mailOffers(w http.ResponseWriter, r *http.Request) {
 		offers = []apps.MailOffer{}
 	}
 	writeJSON(w, 200, map[string]any{"offers": offers})
+}
+
+// pushedImages lists the images the GitHub workflows of a part's repository
+// push, the part's own first (#887). GitHub out of reach is said, not an
+// error page: the person can still type the image.
+func (s *server) pushedImages(w http.ResponseWriter, r *http.Request, reader apps.Reader) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	images, repo, err := apps.PartImages(r.Context(), s.Pool, reader, actorFrom(r), workspaceFrom(r), id)
+	var inv *actions.InvalidError
+	switch {
+	case err == nil:
+	case errors.Is(err, projects.ErrNotFound), errors.As(err, &inv), errors.Is(err, actions.ErrForbidden):
+		WriteError(w, err, s.Logf)
+		return
+	default:
+		s.Logf("pushed images of %s: %v", id, err)
+		writeJSON(w, 200, map[string]any{"images": []apps.PushedImage{}, "repo": repo, "note": "GitHub could not be read, so the images your workflows push are not listed. Type the image instead."})
+		return
+	}
+	if images == nil {
+		images = []apps.PushedImage{}
+	}
+	writeJSON(w, 200, map[string]any{"images": images, "repo": repo})
 }

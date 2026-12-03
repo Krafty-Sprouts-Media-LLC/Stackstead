@@ -7,7 +7,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
-import { type GitSource, repositoriesQuery, type Service } from '@/api/apps'
+import {
+	type GitSource,
+	type PushedImage,
+	pushedImagesQuery,
+	repositoriesQuery,
+	type Service,
+} from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { matchRepos } from '@/components/RepoPicker'
@@ -32,6 +38,24 @@ const lines = (t: string) =>
 		.split('\n')
 		.map((l) => l.trim())
 		.filter(Boolean)
+
+/** "tags v3 and latest", "tag latest and others": what a workflow pushes. */
+function pushedTags(p: PushedImage): string {
+	const tags = p.tags ?? []
+	if (tags.length === 0) return p.otherTags ? 'tags it works out when it runs' : 'no tag named'
+	const named = tags.length === 1 ? tags[0] : `${tags.slice(0, -1).join(', ')} and ${tags[tags.length - 1]}`
+	return `${tags.length === 1 ? 'tag' : 'tags'} ${named}${p.otherTags ? ' and others' : ''}`
+}
+
+/** An image typed with its tag, name:tag or name@sha256:…, split in two (#887). A registry port is not a tag. */
+function splitTag(ref: string): [string, string] {
+	const at = ref.indexOf('@')
+	const name = at < 0 ? ref : ref.slice(0, at)
+	const colon = name.lastIndexOf(':')
+	const [image, tag] =
+		colon > name.lastIndexOf('/') ? [name.slice(0, colon), name.slice(colon + 1)] : [name, '']
+	return at < 0 ? [image, tag] : [image, `${tag || 'latest'}${ref.slice(at)}`]
+}
 
 /** A setting in one column: its label and help above the control. */
 function Labelled({
@@ -61,6 +85,7 @@ export function SourceSection({ s }: { s: Service }) {
 	const w = useCurrentWorkspace()
 	const refresh = useRefreshService()
 	const repos = useQuery(repositoriesQuery(w.id))
+	const pushed = useQuery(pushedImagesQuery(w.id, s.id))
 	const active: Kind = s.source?.active ?? 'registry'
 	const git: GitSource = s.source?.git ?? {}
 
@@ -216,7 +241,45 @@ export function SourceSection({ s }: { s: Service }) {
 								className="h-8 font-mono text-note"
 								value={image}
 								onChange={(e) => setImage(e.target.value)}
+								onBlur={() => {
+									const [name, pasted] = splitTag(image.trim())
+									if (pasted !== '') {
+										setImage(name)
+										setTag(pasted)
+									}
+								}}
 							/>
+							{pushed.data?.note && <p className="text-note text-ink-3">{pushed.data.note}</p>}
+							{(pushed.data?.images.length ?? 0) > 0 && (
+								<ul
+									aria-label={`Images ${pushed.data?.repo || 'its repository'} pushes`}
+									className="divide-y divide-line overflow-hidden rounded-lg ring-1 ring-line"
+								>
+									{pushed.data?.images.map((p) => (
+										<li key={`${p.workflow}:${p.image}`}>
+											<button
+												type="button"
+												aria-pressed={image.trim() === p.image}
+												className={cn(
+													'grid w-full gap-0.5 px-3 py-2 text-left hover:bg-sunken/60',
+													image.trim() === p.image && 'bg-sunken',
+												)}
+												onClick={() => {
+													setImage(p.image)
+													// Keep a version it pushes; else its first named tag.
+													const tags = p.tags ?? []
+													if (tags.length > 0 && !tags.includes(tag)) setTag(tags[0])
+												}}
+											>
+												<span className="font-mono text-note">{p.image}</span>
+												<span className="text-note text-ink-3">
+													Pushed by {p.workflow}, {pushedTags(p)}
+												</span>
+											</button>
+										</li>
+									))}
+								</ul>
+							)}
 						</Labelled>
 						<Labelled
 							label="Version (tag)"
