@@ -59,7 +59,11 @@ const HOW: Record<string, string> = {
 	promote: 'A promotion',
 }
 const by = (d: WorkspaceDeployment) =>
-	d.trigger === 'dashboard' ? d.startedBy || 'The dashboard' : (HOW[d.trigger] ?? d.trigger)
+	d.trigger === 'dashboard'
+		? d.startedBy || 'The dashboard'
+		: d.trigger === 'git' && d.branch
+			? `A push to ${d.branch}`
+			: (HOW[d.trigger] ?? d.trigger)
 
 const isRunning = (d: WorkspaceDeployment) => d.status === 'running' || d.status === 'queued'
 

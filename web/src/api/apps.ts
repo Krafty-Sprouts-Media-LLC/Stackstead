@@ -181,6 +181,8 @@ export interface WorkspaceDeployment {
 	createdAt: string
 	startedAt?: string | null
 	finishedAt?: string | null
+	/** For a push, the branch the environment follows; empty otherwise. */
+	branch?: string
 	source: string
 	commit: string
 	commitMessage: string

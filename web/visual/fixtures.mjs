@@ -228,6 +228,7 @@ const DEPLOYS = [
 		commitMessage: 'Theme support in the editor',
 		status: 'succeeded',
 		startedBy: 'a push to main',
+		branch: 'main',
 		createdAt: ago(60 * 33),
 		startedAt: ago(60 * 33),
 		finishedAt: ago(60 * 33 - 2.4),
