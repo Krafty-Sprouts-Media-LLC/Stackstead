@@ -20,7 +20,9 @@ func TestMailStoppedAlert(t *testing.T) {
 	ctx := context.Background()
 	var stop *notify.MailStop
 	state := notify.MailBlocked
-	w.r.Mail = func(context.Context, uuid.UUID, uuid.UUID) (*notify.MailStop, notify.MailState, error) { return stop, state, nil }
+	w.r.Mail = func(context.Context, uuid.UUID, uuid.UUID) (*notify.MailStop, notify.MailState, error) {
+		return stop, state, nil
+	}
 	stop = &notify.MailStop{Lost: []string{"SMTP_HOST", "SMTP_PASS"}, Blockers: []string{"MAIL_SERVER"}}
 	w.r.DeploySucceeded(ctx, w.ws, w.svc)
 	if w.open(t, alerts.KindMailStopped) != 1 {
@@ -55,7 +57,9 @@ func TestMailStoppedClosesQuietlyWhenOff(t *testing.T) {
 	ctx := context.Background()
 	stop := &notify.MailStop{Lost: []string{"SMTP_HOST"}, Blockers: []string{"MAIL_SERVER"}}
 	state := notify.MailBlocked
-	w.r.Mail = func(context.Context, uuid.UUID, uuid.UUID) (*notify.MailStop, notify.MailState, error) { return stop, state, nil }
+	w.r.Mail = func(context.Context, uuid.UUID, uuid.UUID) (*notify.MailStop, notify.MailState, error) {
+		return stop, state, nil
+	}
 	w.r.DeploySucceeded(ctx, w.ws, w.svc)
 	w.deliver(t)
 	stop, state = nil, notify.MailOff

@@ -88,13 +88,13 @@ func MailWarning(ctx context.Context, q db.Querier, s services.Service, res vari
 type MailState int
 
 const (
-	// MailFilled: it gets the workspace's mail; the alert clears ("Mail
+	// MailFilled means it gets the workspace's mail; the alert clears ("Mail
 	// filled again").
 	MailFilled MailState = iota
-	// MailBlocked: still none of it, because of a variable of its own; an
+	// MailBlocked means still none of it, because of a variable of its own; an
 	// open alert stays open.
 	MailBlocked
-	// MailOff: the switch is off, or the workspace has no key for apps; the
+	// MailOff means the switch is off, or the workspace has no key for apps; the
 	// alert closes quietly, since nothing was filled again.
 	MailOff
 )

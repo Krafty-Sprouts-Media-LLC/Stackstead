@@ -205,10 +205,6 @@ func registerMailOffer(reg *actions.Registry) {
 			} else if !st.Configured {
 				return actions.Result{}, actions.Invalid("Add a key for apps in Settings, Mail first.")
 			}
-			var on bool
-			if err := tx.QueryRow(ctx, `select use_workspace_mail from services where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID).Scan(&on); err != nil {
-				return actions.Result{}, err
-			}
 			own, kept, err := ownSMTP(ctx, tx, c.WorkspaceID, s)
 			if err != nil {
 				return actions.Result{}, err
