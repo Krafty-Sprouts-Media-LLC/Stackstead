@@ -21,3 +21,12 @@ func SecretValues(ctx context.Context, q secrets.Querier, box *secrets.Box) ([]s
 		func(uuid.UUID, bool) string { return platformAAD })
 	return append(out, key...), err
 }
+
+// OpenPlans opens every deleted app's sealed plan, only to count each into
+// the context's secrets.Tally (#1307): a plan is what restoring a deleted
+// app needs, though it is no secret a log could show.
+func OpenPlans(ctx context.Context, q secrets.Querier, box *secrets.Box) error {
+	_, err := secrets.OpenRows(ctx, q, box, `select id, plan_sealed, false from deleted_apps where plan_sealed is not null`,
+		func(id uuid.UUID, _ bool) string { return planAAD(id) })
+	return err
+}

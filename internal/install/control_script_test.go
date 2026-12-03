@@ -243,7 +243,7 @@ func TestControlScript_RestoreFromKit(t *testing.T) {
 		}
 		return i
 	}
-	check := at(`grep -q "Stackstead platform recovery kit" "$RESTORE_FROM"`)
+	check := at(`grep -q "Stackstead platform recovery kit" "$KIT"`)
 	pg := at("apt-get install -y -qq postgresql-18")
 	env := at(`chmod 600 "$ENV_FILE"`)
 	restore := at(`run_brain "$BIN" restore-platform --kit "$RESTORE_FROM"`)
@@ -256,7 +256,7 @@ func TestControlScript_RestoreFromKit(t *testing.T) {
 	}
 	for _, want := range []string{
 		"--restore-from) RESTORE_FROM=",
-		"it can't be used with --upgrade or --enable-apps",
+		"they can't be used with --upgrade or --enable-apps",
 		"stty -echo",
 		"export STACKSTEAD_RESTORE_ACCESS_KEY_ID STACKSTEAD_RESTORE_SECRET_KEY",
 		"join each again (Servers, Add a server)",
@@ -327,5 +327,77 @@ func TestControlScript_DatabaseSetupCanRunAgain(t *testing.T) {
 	}
 	if strings.Contains(s, "create role stackstead login password") {
 		t.Error("the role is still created without a check that it exists")
+	}
+}
+
+// A rehearsal of a rebuild (#1307) marks the machine before anything else,
+// installs the backup's version, never makes a service or starts the control
+// server, keeps its report outside the data folder and removes the copy.
+func TestControlScript_RehearseFromKit(t *testing.T) {
+	s := install.ControlScript
+	start := strings.Index(s, "\nrehearse() {")
+	if start < 0 {
+		t.Fatal("install-control.sh has no rehearse function")
+	}
+	end := strings.Index(s[start+1:], "\n}\n")
+	body := s[start : start+1+end]
+	at := func(want string) int {
+		t.Helper()
+		i := strings.Index(body, want)
+		if i < 0 {
+			t.Fatalf("rehearse() is missing %q", want)
+		}
+		return i
+	}
+	refuse := at(`[ ! -f "$UNIT" ] && [ ! -f "$ENV_FILE" ] || fail`)
+	marker := at(`>"$MARKER"`)
+	pg := at("install_postgres")
+	version := at(`rehearse version --kit "$REHEARSE_FROM"`)
+	fetchAgain := at(`VERSION=$WANT`)
+	run := at(`rehearse start --kit "$REHEARSE_FROM" --report "$REPORT"`)
+	remove := strings.LastIndex(body, "remove_rehearsal")
+	if refuse >= marker || marker >= pg || pg >= version || version >= fetchAgain || fetchAgain >= run || run >= remove {
+		t.Fatalf("order: refuse %d, marker %d, postgres %d, version %d, fetch %d, run %d, remove %d", refuse, marker, pg, version, fetchAgain, run, remove)
+	}
+	for _, never := range []string{"systemctl", `"$UNIT"` + " <<", `"$BIN" serve`, "update_units", "put_download", "setup-link", "migrate"} {
+		if strings.Contains(body, never) {
+			t.Errorf("rehearse() runs %q", never)
+		}
+	}
+	at("STACKSTEAD_PUBLIC_URL=https://rehearsal.invalid")
+	if !strings.Contains(s, "REHEARSAL_DIR=/var/lib/stackstead-rehearsal") {
+		t.Fatal("the report is not kept outside the data folder")
+	}
+	// Removing a rehearsal never removes a control server.
+	rs := strings.Index(s, "remove_rehearsal() {")
+	re := strings.Index(s[rs:], "\n}\n")
+	removal := s[rs : rs+re]
+	guard := strings.Index(removal, `[ -f "$MARKER" ] || fail`)
+	unit := strings.Index(removal, `[ ! -f "$UNIT" ] || fail`)
+	rm := strings.Index(removal, `rm -rf "$DATA_DIR"`)
+	if guard < 0 || unit < 0 || rm < 0 || guard >= rm || unit >= rm {
+		t.Fatalf("remove_rehearsal checks the marker %d and the unit %d before removing %d", guard, unit, rm)
+	}
+}
+
+// The rehearsal's options are checked before anything else happens.
+func TestControlScript_RehearsalOptionsRefused(t *testing.T) {
+	kit := filepath.Join(t.TempDir(), "kit.txt")
+	if err := os.WriteFile(kit, []byte("Stackstead platform recovery kit\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		args []string
+		say  string
+	}{
+		{[]string{"--rehearse-from", kit, "--restore-from", kit}, "not both"},
+		{[]string{"--rehearse-from", kit, "--upgrade"}, "can't be used with --upgrade"},
+		{[]string{"--remove-rehearsal", "--upgrade"}, "run it on its own"},
+		{[]string{"--rehearse-from", filepath.Join(t.TempDir(), "missing.txt")}, "Could not read the recovery kit"},
+	} {
+		out, failed := runControlScript(t, c.args...)
+		if !failed || !strings.Contains(out, c.say) {
+			t.Errorf("%q: failed=%v output=%q, want %q", c.args, failed, out, c.say)
+		}
 	}
 }
