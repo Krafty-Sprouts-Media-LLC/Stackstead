@@ -137,6 +137,8 @@ export type Address =
 			maxBodyBytes?: number
 			dns: DnsState
 			cert?: CertState
+			/** Why its DNS record in Cloudflare is not Stackstead's, such as one changed there by hand. */
+			note?: string
 	  }
 
 /** One line of a service's output (proto LogLine). */
