@@ -285,9 +285,9 @@ func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part stri
 				}
 			}
 			return compareSaved(found, expected, "tables", found.Tables, expectedTables(expected))
-		case "redis":
+		case proto.EngineRedis, proto.EngineValkey:
 			res, rerr := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
-				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: "redis"}}})
+				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}}})
 			if rerr != nil {
 				return found, "", false, rerr
 			}

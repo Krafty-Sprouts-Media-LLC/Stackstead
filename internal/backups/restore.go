@@ -507,13 +507,13 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 				return
 			}
 		}
-		if snap := m.Points[PartDatabase]; snap != "" && m.Engine == "redis" {
+		if snap := m.Points[PartDatabase]; snap != "" && proto.RedisLike(m.Engine) {
 			var data string
 			for _, v := range m.Volumes {
 				data = v
 			}
 			if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: snap, Into: &proto.RestoreTarget{
-				Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: "redis"}, Volumes: map[string]string{"data": data}}}); err != nil {
+				Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}, Volumes: map[string]string{"data": data}}}); err != nil {
 				fail(fmt.Errorf("restoring the data of %s: %w", m.Name, err))
 				return
 			}
@@ -568,9 +568,9 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 			} else {
 				c.OK, c.Detail = true, counts(res.Backup.Tables)
 			}
-		case m.Engine == "redis":
+		case proto.RedisLike(m.Engine):
 			res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
-				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: "redis"}}})
+				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}}})
 			if err != nil {
 				c.Detail = sentence(err)
 			} else {

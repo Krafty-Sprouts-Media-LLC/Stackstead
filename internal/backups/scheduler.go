@@ -570,7 +570,7 @@ func savedField(part string, job *proto.BackupJob, s proto.BackupSaved) (which s
 	case PartVolumes:
 		return "files", s.Files
 	case PartDatabase:
-		if job != nil && job.Database != nil && job.Database.Engine == "redis" {
+		if job != nil && job.Database != nil && proto.RedisLike(job.Database.Engine) {
 			return "keys", s.Keys
 		}
 		return "tables", s.Tables

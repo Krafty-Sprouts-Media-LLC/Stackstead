@@ -399,7 +399,7 @@ func workspaceReadme(wsName string, ws uuid.UUID, st Storage, repo string, parts
 			sel := fmt.Sprintf("latest --host %s --tag part:%s", p.ServiceID, part)
 			switch part {
 			case PartDatabase:
-				if p.Engine == "redis" {
+				if proto.RedisLike(p.Engine) {
 					// A Redis set to keep every write (aof, appendonly yes) ignores a
 					// lone dump.rdb: the data goes in as the base of its
 					// append-only file, as Stackstead's own restore does (#1142).
@@ -485,8 +485,10 @@ func pgDataFor(v string) string {
 // engineWord is how the map names an engine.
 func engineWord(engine string) string {
 	switch engine {
-	case "redis":
+	case proto.EngineRedis:
 		return "Redis"
+	case proto.EngineValkey:
+		return "Valkey"
 	case "postgres", "":
 		return "PostgreSQL"
 	}

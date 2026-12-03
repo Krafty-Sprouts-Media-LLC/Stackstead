@@ -825,10 +825,10 @@ func (d *Deps) reviveData(ctx context.Context, ws uuid.UUID, e reviveEnv) ([]str
 				return nil, fmt.Errorf("restoring the files of %s: %w", m.Name, err)
 			}
 		}
-		if pt, ok := m.Points[PartDatabase]; ok && m.Engine == databases.Redis && len(s.Settings.Volumes) > 0 {
+		if pt, ok := m.Points[PartDatabase]; ok && databases.RedisLike(m.Engine) && len(s.Settings.Volumes) > 0 {
 			data := deploys.VolumeName(e.New, s.Settings.Volumes[0].Name)
 			if _, err := d.storageRestore(ctx, ws, pt.Storage, e.Server, &proto.BackupJob{SnapshotID: pt.Snapshot, Into: &proto.RestoreTarget{
-				Database: &proto.DBRef{ServiceID: m.New.String(), Engine: databases.Redis}, Volumes: map[string]string{"data": data}}}); err != nil {
+				Database: &proto.DBRef{ServiceID: m.New.String(), Engine: m.Engine}, Volumes: map[string]string{"data": data}}}); err != nil {
 				return nil, fmt.Errorf("restoring the data of %s: %w", m.Name, err)
 			}
 		}
