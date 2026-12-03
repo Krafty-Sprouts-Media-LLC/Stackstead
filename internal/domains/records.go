@@ -313,7 +313,8 @@ func (c *Certs) moveDomainRecords(ctx context.Context) {
 		if what == "missing" && err == nil {
 			// Gone, and how it was proxied is not known (a row from before
 			// that was kept): not made again, which could expose the
-			// server's address, but said.
+			// server's address, but said. Not a failed call, so shown at
+			// once (#1249 item 3 counts only failed calls).
 			_, _ = c.Pool.Exec(ctx, `update dns_records set state = 'failed', detail = $2, updated_at = now() where host = $1 and kind = $3 and workspace_id = $4`,
 				r.host, "The DNS record for "+r.host+" is missing in Cloudflare, and Stackstead does not know whether it was proxied, so it did not make it again. Make it in Cloudflare, or remove the domain and add it again.",
 				recordDomain, r.ws)
