@@ -471,7 +471,8 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 		}
 	}
 	// The values are the app's own parts': a part added beside them later
-	// (New service) does not read them (review of #1221).
+	// (New service) does not read them (review of #1221) unless it joins the
+	// app's deploy group, which ForApp marks them for (#1244).
 	var own []uuid.UUID
 	for _, x := range p.Parts {
 		if (x.Kind == KindBuild || x.Kind == KindImage) && ids[x.Name] != uuid.Nil {
@@ -480,7 +481,7 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 	}
 	for _, v := range p.Vars {
 		var value string
-		meta := variables.Meta{Version: 1, Secret: secretName(v.Name), LimitedTo: own}
+		meta := variables.Meta{Version: 1, Secret: secretName(v.Name), LimitedTo: own, ForApp: len(own) > 0}
 		alias, isAlias := dbAlias(v.Name, "postgres")
 		if !isAlias {
 			alias, isAlias = dbAlias(v.Name, "redis")

@@ -162,6 +162,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			}
 			ids := map[string]uuid.UUID{}
 			var created []string
+			var joins []joined
 			for _, ps := range p.Services {
 				var id uuid.UUID
 				if ds, ok := managed[ps.Name]; ok {
@@ -172,12 +173,19 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 					created = append(created, ps.Name)
 					if err == nil && ps.Group != "" {
 						_, err = tx.Exec(ctx, `update services set group_id = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, id, groups[ps.Group])
+						if err == nil {
+							joins = append(joins, joined{name: ps.Name, id: id, to: groups[ps.Group]})
+						}
 					}
 				}
 				if err != nil {
 					return actions.Result{}, err
 				}
 				ids[ps.Name] = id
+			}
+			reads, could, couldIDs, note, err := joinAll(ctx, tx, c.WorkspaceID, env.ID, joins)
+			if err != nil {
+				return actions.Result{}, err
 			}
 			// Apps that depended on a database that is now managed get its address.
 			for _, ps := range p.Services {
@@ -195,8 +203,8 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				return actions.Result{}, err
 			}
 			return actions.Result{
-				Output: map[string]any{"created": created, "made": made, "report": p.Report},
-				Activity: activity.Entry{Summary: "Imported a Compose file into " + env.Name + ": " + strings.Join(created, ", ") + ". Nothing runs until the first deploy.",
+				Output: map[string]any{"created": created, "made": made, "report": p.Report, "reads": reads, "could": could, "ids": couldIDs},
+				Activity: activity.Entry{Summary: "Imported a Compose file into " + env.Name + ": " + strings.Join(created, ", ") + "." + note + " Nothing runs until the first deploy.",
 					TargetKind: "environment", TargetID: env.ID.String()},
 			}, nil
 		},
@@ -231,6 +239,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			}
 			added, changed := 0, 0
 			var notes []string
+			var joins []joined
 			for _, ps := range p.Services {
 				s, ok := byName[ps.Name]
 				if !ok {
@@ -242,6 +251,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 						if _, err := tx.Exec(ctx, `update services set group_id = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, id, groups[ps.Group]); err != nil {
 							return actions.Result{}, err
 						}
+						joins = append(joins, joined{name: ps.Name, id: id, to: groups[ps.Group]})
 					}
 					added++
 					continue
@@ -254,6 +264,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 					if _, err := tx.Exec(ctx, `update services set group_id = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID, groups[ps.Group]); err != nil {
 						return actions.Result{}, err
 					}
+					joins = append(joins, joined{name: ps.Name, id: s.ID, from: s.GroupID, to: groups[ps.Group]})
 					changed++
 				}
 				// Only what the file says changes; a port or health check set
@@ -306,9 +317,13 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			reads, could, couldIDs, note, err := joinAll(ctx, tx, c.WorkspaceID, env.ID, joins)
+			if err != nil {
+				return actions.Result{}, err
+			}
 			return actions.Result{
-				Output: map[string]any{"added": added, "changed": changed, "made": made, "notes": notes, "report": p.Report},
-				Activity: activity.Entry{Summary: "Imported the Compose file into " + env.Name + " again: " + itoa(added) + " added, " + itoa(changed) + " changed, staged for the next deploy",
+				Output: map[string]any{"added": added, "changed": changed, "made": made, "notes": notes, "report": p.Report, "reads": reads, "could": could, "ids": couldIDs},
+				Activity: activity.Entry{Summary: "Imported the Compose file into " + env.Name + " again: " + itoa(added) + " added, " + itoa(changed) + " changed, staged for the next deploy." + note,
 					TargetKind: "environment", TargetID: env.ID.String()},
 			}, nil
 		},
@@ -316,3 +331,39 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// joined is a part an import put in a deploy group, and the group it was in.
+type joined struct {
+	name string
+	id   uuid.UUID
+	from *uuid.UUID
+	to   uuid.UUID
+}
+
+// joinAll gives each part an import put in an app's deploy group the app's
+// values, as Add a part does (#1244). It returns, by part, what each now
+// reads and what else it could read if a person lets it (with the part's
+// id, to let it), and a note for Activity.
+func joinAll(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, joins []joined) (reads, could map[string][]string, ids map[string]uuid.UUID, note string, err error) {
+	reads, could, ids = map[string][]string{}, map[string][]string{}, map[string]uuid.UUID{}
+	for _, j := range joins {
+		to := j.to
+		r, c, d, err := variables.MoveGroup(ctx, tx, wsID, envID, j.id, j.from, &to)
+		if err != nil {
+			return nil, nil, nil, "", err
+		}
+		if len(r) > 0 {
+			reads[j.name] = r
+			note += " " + j.name + " now reads the app's shared variables " + strings.Join(r, ", ") + "."
+		}
+		if len(d) > 0 {
+			note += " " + j.name + " no longer reads " + strings.Join(d, ", ") + "."
+		}
+		if len(c) > 0 {
+			could[j.name] = c
+			ids[j.name] = j.id
+			note += " " + j.name + " could also read " + strings.Join(c, ", ") + ", limited to other parts by hand; it does not unless someone lets it."
+		}
+	}
+	return reads, could, ids, note, nil
+}

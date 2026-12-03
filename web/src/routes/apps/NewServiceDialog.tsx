@@ -23,7 +23,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
 import { Icon } from '@/lib/icons'
+import type { GroupValues } from '@/routes/apps/app-values'
 import { ComposeImportDialog } from '@/routes/apps/ComposeImport'
+import { LetRead } from '@/routes/apps/let-read'
 import { NewDatabaseDialog } from '@/routes/apps/part/database/NewDatabaseDialog'
 import { ToneWord } from '@/routes/apps/part/tone'
 import { integrationsQuery, registryOf } from '@/routes/projects/queries'
@@ -88,6 +90,12 @@ function NewService({
 	const projects = useQuery(projectsQuery(w.id))
 	const env = projects.data?.flatMap((p) => p.environments).find((e) => e.id === envId)
 	const app = projects.data?.find((p) => p.environments.some((e) => e.id === envId))
+	// The app's deploy group: the one most of its app parts deploy with. A part
+	// added to the app joins it, so it is one of the app's parts (#1244).
+	const counts = new Map<string, number>()
+	for (const x of env?.services ?? [])
+		if (x.kind === 'app' && x.groupId) counts.set(x.groupId, (counts.get(x.groupId) ?? 0) + 1)
+	const appGroup = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0]
 	const [step, setStep] = useState<'choose' | 'image'>('choose')
 	const choices: Choice[] = [
 		...(atLeast(w.role, 'admin')
@@ -131,6 +139,7 @@ function NewService({
 				app={app?.slug ?? app?.id ?? ''}
 				envId={envId}
 				envName={env?.name}
+				groupId={appGroup}
 				close={close}
 				back={() => setStep('choose')}
 			/>
@@ -174,6 +183,7 @@ function FromImage({
 	ws,
 	envId,
 	envName,
+	groupId,
 	close,
 	back,
 }: {
@@ -182,6 +192,8 @@ function FromImage({
 	ws: string
 	envId: string
 	envName?: string
+	/** The app's deploy group, which the new part joins. */
+	groupId?: string
 	close: () => void
 	back: () => void
 }) {
@@ -219,15 +231,19 @@ function FromImage({
 
 	const create = useMutation({
 		mutationFn: () =>
-			api<{ id: string; name: string }>(`/api/v1/workspaces/${ws}/environments/${envId}/services`, {
-				method: 'POST',
-				body: {
-					name: name.trim(),
-					image: image.trim(),
-					tag: tag.trim() || 'latest',
-					...(portNum !== undefined ? { settings: { port: portNum } } : {}),
+			api<{ id: string; name: string } & GroupValues>(
+				`/api/v1/workspaces/${ws}/environments/${envId}/services`,
+				{
+					method: 'POST',
+					body: {
+						name: name.trim(),
+						image: image.trim(),
+						tag: tag.trim() || 'latest',
+						...(portNum !== undefined ? { settings: { port: portNum } } : {}),
+						...(groupId ? { groupId } : {}),
+					},
 				},
-			}),
+			),
 		onSuccess: async () => {
 			await Promise.all([
 				qc.invalidateQueries({ queryKey: ['staged', ws, envId] }),
@@ -238,6 +254,7 @@ function FromImage({
 
 	if (create.data) {
 		const made = create.data
+		const could = made.could ?? []
 		return (
 			<>
 				<DialogHeader>
@@ -248,6 +265,17 @@ function FromImage({
 					<ToneWord tone="idle">Not deployed yet</ToneWord> {made.name} is in {envName ?? 'the environment'},
 					waiting with its other staged changes. Nothing runs until you deploy it.
 				</p>
+				{made.reads?.length ? (
+					<p className="text-ui">It deploys with the app’s parts and reads {made.reads.join(', ')}.</p>
+				) : null}
+				{could.length > 0 && (
+					<div className="grid justify-items-start gap-2">
+						<p className="text-note text-ink-3">
+							It could also read {could.join(', ')}, limited to other parts by hand.
+						</p>
+						<LetRead ws={ws} serviceId={made.id} part={made.name} who="it" names={could} />
+					</div>
+				)}
 				<p className="text-note text-ink-3">
 					Set its variables and address on its page first if it needs them, then deploy from the staged
 					changes bar.

@@ -92,6 +92,10 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, opts ...Options) {
 				Secret        bool
 				AsFile        string
 				LimitedTo     []uuid.UUID
+				// LimitedToWas, when sent, is the parts the form showed: only
+				// what the person changed from it is applied, so a part that
+				// joined the app since keeps the value (#1244).
+				LimitedToWas *[]uuid.UUID
 				// Expand, when sent, says whether references are filled in.
 				// The dashboard sends none: it is worked out (#1197).
 				Expand *bool
@@ -152,7 +156,9 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, opts ...Options) {
 
 			var id uuid.UUID
 			var nextRaw, liveRaw, nextSealed, liveSealed []byte
-			err = tx.QueryRow(ctx, `select id, next, live, next_value_sealed, live_value_sealed from variables where workspace_id = $1 and environment_id = $2 and service_id is not distinct from $3 and name = $4`,
+			// Locked, so a part joining or leaving the app meanwhile is not
+			// undone by this write (#1244).
+			err = tx.QueryRow(ctx, `select id, next, live, next_value_sealed, live_value_sealed from variables where workspace_id = $1 and environment_id = $2 and service_id is not distinct from $3 and name = $4 for update`,
 				c.WorkspaceID, env.ID, in.ServiceID, name).Scan(&id, &nextRaw, &liveRaw, &nextSealed, &liveSealed)
 			// kept says why a value with a reference is kept as typed, for
 			// the screen: a secret, a file, as it was before, or a name
@@ -209,6 +215,33 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, opts ...Options) {
 					if i == 0 || nextRaw == nil {
 						was = was || m.Expand
 						before = [][]byte{nextSealed, liveSealed}[i]
+						// Where a shared value goes (#1244). An edit that says
+						// nothing keeps its parts: it never gives a limited
+						// value to every part. A form's list changes only what
+						// the person changed, so a part that joined the app
+						// since keeps it.
+						sameReach := true
+						if in.ServiceID == nil {
+							switch {
+							case in.LimitedToWas != nil:
+								sameReach = sameParts(meta.LimitedTo, *in.LimitedToWas)
+								if len(meta.LimitedTo) > 0 {
+									meta.LimitedTo = changedFrom(m.LimitedTo, *in.LimitedToWas, meta.LimitedTo)
+									if len(meta.LimitedTo) == 0 {
+										return actions.Result{}, actions.Invalid("The parts " + name + " is for changed while it was open. Open it again, then save.")
+									}
+								}
+							case in.LimitedTo == nil:
+								meta.LimitedTo = m.LimitedTo
+							default:
+								sameReach = sameParts(meta.LimitedTo, m.LimitedTo)
+							}
+						}
+						// Still the app's value, which joining and leaving its
+						// group follow, only while a person has not chosen its
+						// parts by hand. One added again after its removal was
+						// staged is a new value.
+						meta.ForApp = m.ForApp && i == 0 && in.ServiceID == nil && sameReach
 					}
 				}
 				// An edit that says nothing about filling in keeps the value's
@@ -252,6 +285,57 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, opts ...Options) {
 				Output: map[string]any{"id": id, "version": meta.Version, "expand": meta.Expand, "kept": keptWhy(kept, meta.Expand, in.Value)},
 				Activity: activity.Entry{Summary: "Set " + kind + " " + name + " for " + where(ctx, tx, c.WorkspaceID, in.ServiceID, env.Name) + ". It takes effect with the next deploy.",
 					TargetKind: "variable", TargetID: id.String()},
+			}, nil
+		},
+	})
+
+	// variable.share_with lets a part read shared values a person limited to
+	// other parts: what joining the app's group never does by itself, since
+	// it may be a secret (#1244). The part gets them with its next deploy.
+	// A value given by hand is no longer one joining hands out.
+	reg.Register(actions.Definition{
+		Name: "variable.share_with", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ServiceID uuid.UUID
+				Names     []string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			var envID uuid.UUID
+			var svc string
+			err := tx.QueryRow(ctx, `select environment_id, name from services where workspace_id = $1 and id = $2`, c.WorkspaceID, in.ServiceID).Scan(&envID, &svc)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return actions.Result{}, projects.ErrNotFound
+			}
+			if err != nil {
+				return actions.Result{}, err
+			}
+			env, err := projects.GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, envID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if len(in.Names) == 0 {
+				return actions.Result{}, actions.Invalid("Name the shared variables " + svc + " should read.")
+			}
+			given, err := names(ctx, tx, `update variables v
+				set next = jsonb_set(jsonb_set(v.next, '{limitedTo}', (v.next->'limitedTo') || to_jsonb($3::text)),
+				        '{version}', to_jsonb(greatest(coalesce((v.next->>'version')::int, 0), coalesce((v.live->>'version')::int, 0)) + 1))
+				        - 'forApp'
+				where v.workspace_id = $1 and v.environment_id = $2 and v.service_id is null and v.next is not null
+				  and jsonb_typeof(v.next->'limitedTo') = 'array' and not v.next->'limitedTo' ? $3 and v.name = any($4)
+				returning v.name`, c.WorkspaceID, env.ID, in.ServiceID.String(), in.Names)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if len(given) == 0 {
+				return actions.Result{}, actions.Invalid(svc + " already reads these, or they are not shared variables limited to some parts.")
+			}
+			return actions.Result{
+				Output: map[string]any{"given": given},
+				Activity: activity.Entry{Summary: "Let " + svc + " read the shared variables " + strings.Join(given, ", ") + " in " + env.Name + ". It takes effect with its next deploy.",
+					TargetKind: "service", TargetID: in.ServiceID.String()},
 			}, nil
 		},
 	})
@@ -642,4 +726,28 @@ func partSuffix(part string) string {
 		}
 	}
 	return b.String()
+}
+
+// changedFrom applies to a value's parts now only what a form changed from
+// the parts it showed: those it added, less those it took off. A part added
+// since the form opened (a join) stays (#1244).
+func changedFrom(now, shown, sent []uuid.UUID) []uuid.UUID {
+	out := slices.Clone(now)
+	for _, id := range sent {
+		if !slices.Contains(shown, id) && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	out = slices.DeleteFunc(out, func(id uuid.UUID) bool { return slices.Contains(shown, id) && !slices.Contains(sent, id) })
+	slices.SortFunc(out, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	return slices.Compact(out)
+}
+
+// sameParts says whether two lists name the same parts.
+func sameParts(a, b []uuid.UUID) bool {
+	x, y := slices.Clone(a), slices.Clone(b)
+	cmp := func(p, q uuid.UUID) int { return strings.Compare(p.String(), q.String()) }
+	slices.SortFunc(x, cmp)
+	slices.SortFunc(y, cmp)
+	return slices.Equal(slices.Compact(x), slices.Compact(y))
 }
