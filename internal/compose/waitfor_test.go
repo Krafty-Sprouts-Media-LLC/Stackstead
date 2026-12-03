@@ -73,7 +73,8 @@ func TestDependsOnServiceHealthyLowercase(t *testing.T) {
 func TestDroppedWaitsAreSaid(t *testing.T) {
 	p := ImportPlan{
 		Services: []PlannedService{
-			{Name: "web", Settings: settingsWaiting("ghost", "db", "installer")},
+			{Name: "web", Settings: settingsWaiting("ghost", "db", "installer", "Cache")},
+			{Name: "cache"},
 			{Name: "installer"},
 			{Name: "db"},
 		},
@@ -81,7 +82,7 @@ func TestDroppedWaitsAreSaid(t *testing.T) {
 	}
 	waitsFor(&p)
 	web := p.Services[0]
-	if !slices.Equal(web.Settings.WaitFor, []string{"installer"}) || !slices.Equal(web.WaitsForDatabases, []string{"db"}) {
+	if !slices.Equal(web.Settings.WaitFor, []string{"installer", "cache"}) || !slices.Equal(web.WaitsForDatabases, []string{"db"}) {
 		t.Fatalf("web = %+v", web)
 	}
 	var said []string
@@ -89,6 +90,9 @@ func TestDroppedWaitsAreSaid(t *testing.T) {
 		said = append(said, l.Text)
 	}
 	all := strings.Join(said, "\n")
+	if strings.Contains(all, "waits for Cache to be healthy, which is not made") {
+		t.Fatalf("a name in other letters is said dropped: %s", all)
+	}
 	if !strings.Contains(all, "web: waits for ghost to be healthy, which is not made as a part, so it does not wait for it.") ||
 		!strings.Contains(all, "web: waits for db, a database Stackstead runs, which is healthy before any part starts.") {
 		t.Fatalf("report = %s", all)

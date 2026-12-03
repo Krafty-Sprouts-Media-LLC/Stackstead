@@ -155,6 +155,13 @@ func CloseMailStopped(ctx context.Context, q db.Querier, ws, svc uuid.UUID, why 
 	if err != nil {
 		return err
 	}
+	// No alert names Mail stopped as its cause today; were one to, it is
+	// not held by a closed one.
+	if len(ids) > 0 {
+		if _, err := q.Exec(ctx, `update alerts set caused_by = null where caused_by = any($1) and state = 'open'`, ids); err != nil {
+			return err
+		}
+	}
 	for _, id := range ids {
 		if err := activity.Insert(ctx, q, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Alerts", Action: "alert.resolved",
 			TargetKind: "service", TargetID: svc.String(), Summary: why, Detail: map[string]any{"alert": id, "kind": KindMailStopped}}); err != nil {

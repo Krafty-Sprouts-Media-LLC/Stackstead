@@ -110,19 +110,53 @@ func proposeRelease(p *Proposal, all map[string]bool, readFile func(string) []by
 	}
 }
 
-// runsIn says a Dockerfile puts folder rel of its build context where its
-// commands run: it works in it (WORKDIR …/rel) or copies only it (COPY rel/ .).
+// runsIn says a Dockerfile's final stage, where the release step runs, puts
+// folder rel of its build context where its commands run: it works in it
+// (WORKDIR …/rel) or copies only it there (COPY rel/ ., or another stage's
+// …/rel). Copied into a folder of its own (COPY rel ./rel), it is not.
 func runsIn(dockerfile, rel string) bool {
-	q := regexp.QuoteMeta(strings.TrimSuffix(rel, "/"))
-	work := regexp.MustCompile(`(?im)^\s*WORKDIR\s+(\S+)\s*$`).FindAllStringSubmatch(dockerfile, -1)
-	if n := len(work); n > 0 && regexp.MustCompile(`(^|/)`+q+`/?$`).MatchString(work[n-1][1]) {
-		return true
+	rel = strings.Trim(strings.TrimPrefix(rel, "./"), "/")
+	lines := strings.Split(dockerfile, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if f := strings.Fields(lines[i]); len(f) > 0 && strings.EqualFold(f[0], "FROM") {
+			lines = lines[i+1:]
+			break
+		}
 	}
-	// The whole context copied (COPY . .): rel stays a folder of it.
-	if regexp.MustCompile(`(?im)^\s*(COPY|ADD)\s+(--\S+\s+)*\./?\s`).MatchString(dockerfile) {
-		return false
+	workdir, here := "", false
+	for _, l := range lines {
+		f := strings.Fields(l)
+		if len(f) < 2 {
+			continue
+		}
+		switch strings.ToUpper(f[0]) {
+		case "WORKDIR":
+			workdir = strings.TrimSuffix(f[1], "/")
+			here = workdir == rel || strings.HasSuffix(workdir, "/"+rel)
+		case "COPY", "ADD":
+			from, args := false, f[1:]
+			for len(args) > 0 && strings.HasPrefix(args[0], "--") {
+				from = from || strings.HasPrefix(args[0], "--from")
+				args = args[1:]
+			}
+			if len(args) < 2 {
+				continue
+			}
+			dest := strings.TrimSuffix(args[len(args)-1], "/")
+			into := dest == "." || dest == "" || (workdir != "" && dest == workdir)
+			for _, src := range args[:len(args)-1] {
+				src = strings.Trim(strings.TrimPrefix(src, "./"), "/")
+				switch {
+				case !from && (src == "" || src == "."):
+					// The whole context: rel stays a folder of it.
+					here = false
+				case into && (src == rel || from && strings.HasSuffix(src, "/"+rel)):
+					here = true
+				}
+			}
+		}
 	}
-	return regexp.MustCompile(`(?im)^\s*(COPY|ADD)\s+(--\S+\s+)*(\./)?` + q + `(/|\s)`).MatchString(dockerfile)
+	return here
 }
 
 // firstBuilt is the first part built from the repository, where the engine

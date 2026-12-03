@@ -179,6 +179,12 @@ func TestReleaseStepMonorepoDockerfileFolder(t *testing.T) {
 		"copies web alone":                            {"FROM node:22\nWORKDIR /app\nCOPY web/ .\nRUN npm ci\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n", "npm run migrate"},
 		"copies web's package files, then everything": {"FROM node:22\nWORKDIR /app\nCOPY web/package.json web/\nRUN cd web && npm ci\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"web/server.js\"]\n", "sh -c cd web && npm run migrate"},
 		"works in web":                                {"FROM node:22\nWORKDIR /app\nCOPY . .\nWORKDIR /app/web\nRUN npm ci\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n", "npm run migrate"},
+		// Opus review: web copied into a folder of its own, and a final
+		// stage built from another one's copy of the repository.
+		"copies web into a folder web":       {"FROM node:22\nWORKDIR /app\nCOPY web ./web\nRUN cd web && npm ci\nEXPOSE 3000\nCMD [\"node\", \"web/server.js\"]\n", "sh -c cd web && npm run migrate"},
+		"copies web into the workdir":        {"FROM node:22\nWORKDIR /app\nCOPY web /app\nRUN npm ci\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n", "npm run migrate"},
+		"final stage copies the built web":   {"FROM node:22 AS build\nWORKDIR /app\nCOPY . .\nRUN cd web && npm ci\nFROM node:22\nWORKDIR /app\nCOPY --from=build /app/web ./\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n", "npm run migrate"},
+		"final stage copies the whole build": {"FROM node:22 AS build\nWORKDIR /app\nCOPY web/ .\nRUN npm ci\nFROM node:22\nWORKDIR /srv\nCOPY --from=build /app /srv\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"web/server.js\"]\n", "sh -c cd web && npm run migrate"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := readRepo(t, repoOf(t, map[string]string{

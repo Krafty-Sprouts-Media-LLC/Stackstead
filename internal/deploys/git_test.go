@@ -804,7 +804,7 @@ func TestPush_ReleaseStepNamedPartGoneIsSaid(t *testing.T) {
 	}
 	var log string
 	_ = g.pool.QueryRow(context.Background(), `select log from deployments where id = $1`, ids[0]).Scan(&log)
-	if !strings.Contains(log, "Warning: the release step names migrate, which is not a part built from the repository in this deploy (left out or deleted), so it runs in web's image") {
+	if !strings.Contains(log, "Warning: the release step names migrate, which is not a part built from the repository in this deploy, so it runs in web's image") {
 		t.Fatalf("log = %s", log)
 	}
 }

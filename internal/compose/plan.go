@@ -466,6 +466,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 // planned as parts: a database Stackstead runs is healthy before any part
 // starts anyway, and a service left out is not there to wait for (#881).
 func waitsFor(p *ImportPlan) {
+	// By name in any letters: parts are named in lowercase.
 	parts := map[string]bool{}
 	for _, s := range p.Services {
 		parts[strings.ToLower(s.Name)] = true
@@ -477,6 +478,7 @@ func waitsFor(p *ImportPlan) {
 		s := &p.Services[i]
 		var keep []string
 		for _, n := range s.Settings.WaitFor {
+			n = strings.ToLower(n)
 			isPart, known := parts[n]
 			switch {
 			case isPart:

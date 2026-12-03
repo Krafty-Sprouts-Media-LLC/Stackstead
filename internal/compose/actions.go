@@ -243,6 +243,20 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			for _, s := range current {
 				byName[s.Name] = s
 			}
+			// A database that is, or is made, a plain part is not healthy
+			// before the parts start: what waits for it keeps waiting (#881,
+			// Opus review). Only a managed one is.
+			for i := range p.Services {
+				ps := &p.Services[i]
+				for _, n := range ps.WaitsForDatabases {
+					if d, ok := byName[n]; ok && d.Kind != services.KindApp {
+						continue
+					}
+					if !slices.Contains(ps.Settings.WaitFor, n) {
+						ps.Settings.WaitFor = append(ps.Settings.WaitFor, n)
+					}
+				}
+			}
 			groups, err := makeGroups(ctx, tx, c.WorkspaceID, env.ID, p.Groups)
 			if err != nil {
 				return actions.Result{}, err

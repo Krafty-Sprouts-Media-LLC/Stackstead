@@ -1949,7 +1949,7 @@ func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
 		}
 		var note string
 		if g.ReleasePart != "" && !named && len(g.ReleaseCommand) > 0 {
-			note = "the release step names " + g.ReleasePart + ", which is not a part built from the repository in this deploy (left out or deleted), so it runs in " +
+			note = "the release step names " + g.ReleasePart + ", which is not a part built from the repository in this deploy, so it runs in " +
 				plans[i].Service.Name + "'s image. If that image cannot run it, change the step in the app's Settings, Deploy behaviour"
 		}
 		out = append(out, release{cmd: g.ReleaseCommand, before: g.BeforeRelease, after: g.AfterDeploy, plan: plans[i], note: note})

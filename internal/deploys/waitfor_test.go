@@ -221,3 +221,23 @@ func TestDeployApp_LoopAcrossDeploymentsIsRefused(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// Opus review: a loop among other parts of the environment, named first,
+// does not hide the loop among the parts deployed.
+func TestDeployApp_LoopAmongTheDeployedPartsIsFoundBesideAnother(t *testing.T) {
+	f := setup(t)
+	newEngine(t, f)
+	installer := f.installer(t)
+	part := func(name string) uuid.UUID {
+		return f.must(t, dev, "service.create", map[string]any{"environmentId": f.env, "name": name, "image": "ghcr.io/org/web", "tag": "v1"})["id"].(uuid.UUID)
+	}
+	a, b := part("aa"), part("ab")
+	f.waitFor(t, a, "ab")
+	f.waitFor(t, b, "aa")
+	f.waitFor(t, f.web, "installer")
+	f.waitFor(t, installer, "web")
+	_, err := f.exec(dev, "deploy.start_app", map[string]any{"environmentId": f.env, "serviceIds": []uuid.UUID{f.web, installer}})
+	if err == nil || !strings.Contains(err.Error(), "web waits for installer") && !strings.Contains(err.Error(), "installer waits for web") {
+		t.Fatalf("err = %v", err)
+	}
+}
