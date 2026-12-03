@@ -255,15 +255,29 @@ func (s *Snapshots) Restore(ctx context.Context, databaseID, path, sum string) e
 		return snapshotError("The other connections to the database could not be closed, so nothing changed: " + err.Error())
 	}
 	// The roles the snapshot's tables were owned by (or granted to) are
-	// made first, so the owners come back too (#808).
-	var schema bytes.Buffer
-	_, _ = s.Exec(ctx, []string{"pg_restore", "--schema-only", "-f", "-"}, f, &schema)
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
+	// made first, so the owners come back too (#808). Each pass reads the
+	// file on its own (a pass that stops early may still be reading).
+	info, err := f.Stat()
+	if err != nil {
 		return err
 	}
+	var schema bytes.Buffer
+	var schemaErr error
+	if stderr, err := s.Exec(ctx, []string{"pg_restore", "--schema-only", "-f", "-"}, io.NewSectionReader(f, 0, info.Size()), &schema); err != nil {
+		schemaErr = errors.New(strings.TrimSpace(lastLines(stderr, 3) + " " + err.Error()))
+	}
 	who := s.who()
-	flags := pgKeepOwners(ctx, s.Exec, who[1], who[3], &schema, nil, "", nil)
-	stderr, err := s.Exec(ctx, append(append(append([]string{"pg_restore"}, who...), "--single-transaction", "--clean", "--if-exists", "--exit-on-error"), flags...), f, io.Discard)
+	flags := pgKeepOwners(ctx, s.Exec, who[1], who[3], schema.Bytes(), schemaErr, nil, "", nil)
+	load := func(flags []string) (string, error) {
+		return s.Exec(ctx, append(append(append([]string{"pg_restore"}, who...), "--single-transaction", "--clean", "--if-exists", "--exit-on-error"), flags...),
+			io.NewSectionReader(f, 0, info.Size()), io.Discard)
+	}
+	stderr, err := load(flags)
+	if err != nil && flags == nil {
+		// A role the schema names that was missed: the failed try changed
+		// nothing, so going back runs as before #808, without owners.
+		stderr, err = load(noOwnerFlags)
+	}
 	if err != nil {
 		return snapshotError("The restore failed, so nothing changed: " + strings.TrimSpace(lastLines(stderr, 5)))
 	}

@@ -71,7 +71,7 @@ ALTER ROLE "Mixed Case" WITH NOSUPERUSER INHERIT NOCREATEROLE NOCREATEDB NOLOGIN
 CREATE ROLE owner1;
 ALTER ROLE owner1 WITH NOSUPERUSER INHERIT NOCREATEROLE NOCREATEDB LOGIN NOREPLICATION NOBYPASSRLS PASSWORD 'SCRAM-SHA-256$4096:abc';
 ALTER ROLE owner1 SET search_path TO 'shop';
-GRANT owner1 TO app WITH INHERIT TRUE;
+GRANT "owner1" TO "app" WITH INHERIT TRUE;
 `
 	if got != want {
 		t.Fatalf("script =\n%s\nwant\n%s", got, want)
@@ -83,5 +83,35 @@ func TestPGIdent(t *testing.T) {
 		if got := pgIdent(in); got != want {
 			t.Errorf("pgIdent(%q) = %s, want %s", in, got, want)
 		}
+	}
+}
+
+// A role name or line that would carry more SQL than pg_dumpall writes is
+// left out: the script runs as the database's main user (#808 review).
+func TestPGRolesScriptKeepsOnlyWhatPGDumpallWrites(t *testing.T) {
+	// A name with a line break could put a whole line of its own choosing
+	// in: then nothing is copied (the roles are made without a login).
+	evil := "CREATE ROLE \"z\nALTER ROLE helper WITH SUPERUSER LOGIN PASSWORD 'x';\n--\";\n" +
+		"ALTER ROLE helper WITH LOGIN PASSWORD 'SCRAM-SHA-256$4096:a+b/c=$d:e';\n"
+	if got := PGRolesScript(evil, []string{"helper"}, []string{"app"}); got != "" {
+		t.Fatalf("script with a line break inside a name =\n%s\nwant none", got)
+	}
+	all := "ALTER ROLE helper WITH SUPERUSER LOGIN PASSWORD 'x'; ALTER ROLE app PASSWORD 'y';\n" +
+		"ALTER ROLE helper WITH LOGIN PASSWORD 'SCRAM-SHA-256$4096:a+b/c=$d:e';\n" +
+		"ALTER ROLE helper SET search_path TO 'a''b'; DROP TABLE x;\n" +
+		"ALTER ROLE helper SET search_path TO 'a''b', public;\n" +
+		"ALTER ROLE helper WITH VALID UNTIL '2027-01-01 00:00:00+00' CONNECTION LIMIT 5;\n" +
+		"GRANT helper TO app WITH ADMIN OPTION; ALTER ROLE app SUPERUSER;\n" +
+		"GRANT helper TO app WITH ADMIN TRUE, INHERIT FALSE GRANTED BY app;\n"
+	got := PGRolesScript(all, []string{"helper"}, []string{"app"})
+	want := "ALTER ROLE helper WITH LOGIN PASSWORD 'SCRAM-SHA-256$4096:a+b/c=$d:e';\n" +
+		"ALTER ROLE helper SET search_path TO 'a''b', public;\n" +
+		"ALTER ROLE helper WITH VALID UNTIL '2027-01-01 00:00:00+00' CONNECTION LIMIT 5;\n" +
+		"GRANT \"helper\" TO \"app\" WITH ADMIN TRUE, INHERIT FALSE;\n"
+	if got != want {
+		t.Fatalf("script =\n%s\nwant\n%s", got, want)
+	}
+	if names := PGRoleNames(strings.NewReader("ALTER TABLE t OWNER TO \"a\nb\";\nALTER TABLE u OWNER TO ok;\n")); strings.Join(names, ",") != "ok" {
+		t.Fatalf("names = %q, want only ok (a name with a line break is left out)", names)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -258,13 +259,16 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 	// contents for this, so restic is stopped early, and its error then is
 	// not one.
 	var schema bytes.Buffer
+	var schemaErr error
 	{
 		pr, pwr := io.Pipe()
 		go func() {
 			_, err := r.Restic.Run(ctx, b.Repo, pw, []string{"dump", b.SnapshotID, "database.dump"}, nil, nil, pwr)
 			_ = pwr.CloseWithError(err)
 		}()
-		_, _ = ex.ExecIn(ctx, name, []string{"pg_restore", "--schema-only", "-f", "-"}, pr, &schema)
+		if stderr, err := ex.ExecIn(ctx, name, []string{"pg_restore", "--schema-only", "-f", "-"}, pr, &schema); err != nil {
+			schemaErr = errors.New(strings.TrimSpace(lastLines(stderr, 3) + " " + err.Error()))
+		}
 		_ = pr.CloseWithError(io.ErrClosedPipe)
 	}
 	var source DBExec
@@ -274,17 +278,27 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 			source, sourceUser = execIn(ex, n), live.PGUser()
 		}
 	}
-	flags := pgKeepOwners(ctx, execIn(ex, name), user, db, &schema, source, sourceUser, func(msg string) { res.Detail = msg })
-	pr, pwr := io.Pipe()
-	done := make(chan error, 1)
-	go func() {
-		_, err := r.Restic.Run(ctx, b.Repo, pw, []string{"dump", b.SnapshotID, "database.dump"}, nil, nil, pwr)
-		_ = pwr.CloseWithError(err)
-		done <- err
-	}()
-	stderr, err := ex.ExecIn(ctx, name, append([]string{"pg_restore", "-U", user, "-d", db, "--clean", "--if-exists", "--exit-on-error"}, flags...), pr, io.Discard)
-	_ = pr.CloseWithError(io.ErrClosedPipe)
-	if dumpErr := <-done; dumpErr != nil {
+	flags := pgKeepOwners(ctx, execIn(ex, name), user, db, schema.Bytes(), schemaErr, source, sourceUser, func(msg string) { res.Detail = msg })
+	load := func(flags []string) (stderr string, dumpErr, err error) {
+		pr, pwr := io.Pipe()
+		done := make(chan error, 1)
+		go func() {
+			_, err := r.Restic.Run(ctx, b.Repo, pw, []string{"dump", b.SnapshotID, "database.dump"}, nil, nil, pwr)
+			_ = pwr.CloseWithError(err)
+			done <- err
+		}()
+		stderr, err = ex.ExecIn(ctx, name, append([]string{"pg_restore", "-U", user, "-d", db, "--clean", "--if-exists", "--exit-on-error"}, flags...), pr, io.Discard)
+		_ = pr.CloseWithError(io.ErrClosedPipe)
+		return stderr, <-done, err
+	}
+	stderr, dumpErr, err := load(flags)
+	if flags == nil && err != nil && dumpErr == nil {
+		// A role the schema names that was missed: as before #808, rather
+		// than no restore at all. --clean drops what the first try loaded.
+		res.Detail = ownersFailed(user, stderr, err)
+		stderr, dumpErr, err = load(noOwnerFlags)
+	}
+	if dumpErr != nil {
 		return fail("Could not read the dump: %s", resticMessage(dumpErr))
 	}
 	if err != nil {

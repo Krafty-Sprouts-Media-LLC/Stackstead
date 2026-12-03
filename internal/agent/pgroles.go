@@ -28,6 +28,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // noOwnerFlags are pg_restore's flags when the roles could not be made.
@@ -69,6 +70,9 @@ func PGRoleNames(r io.Reader) []string {
 				switch strings.ToUpper(name) {
 				case "PUBLIC", "CURRENT_USER", "SESSION_USER", "CURRENT_ROLE":
 					continue
+				}
+				if strings.ContainsFunc(name, unicode.IsControl) {
+					continue // not made: its restore falls back to no owners
 				}
 				seen[name] = true
 			}
@@ -141,7 +145,15 @@ func pgIdent(name string) string {
 // its password), and the memberships between roles that will exist (want
 // and have). Nothing about a role in have: those are the database's own
 // users, whose passwords are Stackstead's.
+//
+// The script runs as the database's main user, so only lines exactly as
+// pg_dumpall writes them are kept, memberships are written anew, and when a
+// name or value runs over a line break (which could put a line of its own
+// choosing in) nothing is kept.
 func PGRolesScript(all string, want, have []string) string {
+	if !pgOneLinePerStatement(all) {
+		return ""
+	}
 	keep := map[string]bool{}
 	for _, n := range want {
 		keep[n] = true
@@ -156,38 +168,102 @@ func PGRolesScript(all string, want, have []string) string {
 	sc.Buffer(make([]byte, 64<<10), 16<<20)
 	for sc.Scan() {
 		line := sc.Text()
-		for _, verb := range []string{"CREATE ROLE ", "ALTER ROLE "} {
-			if rest, ok := strings.CutPrefix(line, verb); ok {
-				if names := pgIdents(rest); len(names) > 0 && keep[names[0]] {
-					b.WriteString(line + "\n")
-				}
+		if rest, ok := strings.CutPrefix(line, "CREATE ROLE "); ok {
+			if name, tail, ok := pgIdentAt(rest); ok && keep[name] && tail == ";" {
+				b.WriteString(line + "\n")
 			}
+			continue
+		}
+		if rest, ok := strings.CutPrefix(line, "ALTER ROLE "); ok {
+			if name, tail, ok := pgIdentAt(rest); ok && keep[name] && (roleWith.MatchString(tail) || roleSet.MatchString(tail)) {
+				b.WriteString(line + "\n")
+			}
+			continue
 		}
 		rest, ok := strings.CutPrefix(line, "GRANT ")
 		if !ok {
 			continue
 		}
-		roles := pgIdents(rest)
-		i := strings.Index(rest, " TO ")
-		if len(roles) != 1 || i < 0 {
+		role, rest, ok := pgIdentAt(rest)
+		if !ok {
 			continue
 		}
-		members := pgIdents(rest[i+len(" TO "):])
-		if len(members) != 1 {
+		rest, ok = strings.CutPrefix(rest, " TO ")
+		if !ok {
 			continue
 		}
-		role, member := roles[0], members[0]
+		member, rest, ok := pgIdentAt(rest)
+		m := grantTail.FindStringSubmatch(rest)
+		if !ok || m == nil {
+			continue
+		}
 		if (keep[role] || own[role]) && (keep[member] || own[member]) && (keep[role] || keep[member]) {
-			// As written, without GRANTED BY: the granting role may not
-			// exist here, and the restore's user grants it.
-			stmt := strings.TrimSuffix(line, ";")
-			if j := strings.Index(stmt, " GRANTED BY "); j >= 0 {
-				stmt = stmt[:j]
-			}
-			b.WriteString(stmt + ";\n")
+			b.WriteString("GRANT " + pgIdent(role) + " TO " + pgIdent(member) + m[1] + ";\n")
 		}
 	}
 	return b.String()
+}
+
+var (
+	// roleWith is the rest of pg_dumpall's ALTER ROLE x WITH ...: attribute
+	// words, a connection limit, an expiry and a password hash, none of which
+	// can hold a quote.
+	roleWith = regexp.MustCompile(`^ WITH(?: (?:[A-Z]+|CONNECTION LIMIT -?[0-9]+|VALID UNTIL '[0-9A-Za-z:+. -]+'|PASSWORD '[A-Za-z0-9$:+/=-]+'))+;$`)
+	// roleSet is the rest of ALTER ROLE x SET name TO value, ...: quoted
+	// values ('' inside) or plain words.
+	roleSet = regexp.MustCompile(`^ SET [A-Za-z_][A-Za-z0-9_.]* TO (?:'(?:[^']|'')*'|[A-Za-z0-9_.$-]+)(?:, (?:'(?:[^']|'')*'|[A-Za-z0-9_.$-]+))*;$`)
+	// grantTail is the rest of GRANT role TO member: its options (kept) and
+	// who granted it (left out: that role may not exist here, and the
+	// restore's user grants it).
+	grantTail = regexp.MustCompile(`^((?: WITH (?:ADMIN OPTION|(?:ADMIN|INHERIT|SET) (?:TRUE|FALSE)(?:, (?:ADMIN|INHERIT|SET) (?:TRUE|FALSE))*))?)(?: GRANTED BY (?:[A-Za-z_][A-Za-z0-9_$]*|"(?:[^"]|"")*"))?;$`)
+)
+
+// pgOneLinePerStatement reports whether no quoted name or string in sql runs
+// over a line break.
+func pgOneLinePerStatement(sql string) bool {
+	var quote byte
+	for i := 0; i < len(sql); i++ {
+		c := sql[i]
+		switch {
+		case quote == 0 && c == '-' && i+1 < len(sql) && sql[i+1] == '-':
+			for i < len(sql) && sql[i] != '\n' {
+				i++
+			}
+		case quote == 0 && (c == '"' || c == '\''):
+			quote = c
+		case quote != 0 && c == '\n':
+			return false
+		case quote != 0 && c == quote:
+			if i+1 < len(sql) && sql[i+1] == quote {
+				i++ // a doubled quote is one inside
+			} else {
+				quote = 0
+			}
+		}
+	}
+	return quote == 0
+}
+
+// pgIdentAt reads one identifier from the start of s, as pg_dumpall writes
+// it, and the rest of s.
+func pgIdentAt(s string) (name, rest string, ok bool) {
+	if strings.HasPrefix(s, `"`) {
+		var b strings.Builder
+		for i := 1; i < len(s); i++ {
+			if s[i] == '"' {
+				if i+1 < len(s) && s[i+1] == '"' {
+					b.WriteByte('"')
+					i++
+					continue
+				}
+				return b.String(), s[i+1:], b.Len() > 0
+			}
+			b.WriteByte(s[i])
+		}
+		return "", "", false
+	}
+	m := bareIdent.FindString(s)
+	return strings.ToLower(m), s[len(m):], m != ""
 }
 
 // pgEnsureRoles makes the roles names that the database (as user, in db)
@@ -247,22 +323,40 @@ func pgSourceRoles(ctx context.Context, exec DBExec, user string) string {
 
 // pgKeepOwners makes the roles a dump names in the target and says which
 // pg_restore flags to use: none when they all exist, noOwnerFlags (as
-// before #808) when they could not be made. schema is the dump's schema
-// as SQL; source runs commands in the live database to read roles from,
-// or is nil.
-func pgKeepOwners(ctx context.Context, into DBExec, user, db string, schema io.Reader, source DBExec, sourceUser string, logf func(string)) []string {
-	names := PGRoleNames(schema)
+// before #808) when they could not be made or the dump's schema could not
+// be read (schemaErr, or nothing). source runs commands in the live
+// database to read roles from, or is nil.
+func pgKeepOwners(ctx context.Context, into DBExec, user, db string, schema []byte, schemaErr error, source DBExec, sourceUser string, logf func(string)) []string {
+	say := func(msg string) {
+		if logf != nil {
+			logf(msg)
+		}
+	}
+	if schemaErr != nil || len(bytes.TrimSpace(schema)) == 0 {
+		why := "it was empty"
+		if schemaErr != nil {
+			why = schemaErr.Error()
+		}
+		say("The dump's table owners could not be read (" + why + "), so its tables are restored owned by " + user + ".")
+		return noOwnerFlags
+	}
+	names := PGRoleNames(bytes.NewReader(schema))
 	script := ""
 	if source != nil {
 		script = PGRolesScript(pgSourceRoles(ctx, source, sourceUser), names, []string{user, sourceUser})
 	}
 	if err := pgEnsureRoles(ctx, into, user, db, names, script); err != nil {
-		if logf != nil {
-			logf("The database's own roles could not be made, so its tables are restored owned by " + user + ": " + err.Error())
-		}
+		say("The database's own roles could not be made, so its tables are restored owned by " + user + ": " + err.Error())
 		return noOwnerFlags
 	}
 	return nil
+}
+
+// ownersFailed is the note when a restore that kept the owners failed and
+// ran again without them.
+func ownersFailed(user, stderr string, err error) string {
+	return "Restoring with the tables' own owners failed (" + strings.TrimSpace(lastLines(stderr, 3)+" "+err.Error()) +
+		"), so they are restored owned by " + user + "."
 }
 
 // execIn is a DBExec in the running container name.
