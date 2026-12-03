@@ -2166,6 +2166,20 @@ func (e *Engine) RestartProxy(ctx context.Context, serverID uuid.UUID) error {
 	return nil
 }
 
+// DiskClear has a server's helper remove the given images, each only if it
+// is still one nothing uses when the helper looks again, and says what it
+// removed and what it kept (#845).
+func (e *Engine) DiskClear(ctx context.Context, serverID uuid.UUID, images []string) (proto.DiskCleared, error) {
+	res, err := e.job(ctx, serverID, proto.Job{ID: uuid.NewString(), Kind: proto.JobDiskClear, Timeout: proto.DiskJobTimeout, DiskClear: &proto.DiskClear{Images: images}})
+	if err != nil {
+		return proto.DiskCleared{}, err
+	}
+	if !res.OK || res.Cleared == nil {
+		return proto.DiskCleared{}, errors.New(res.Message) // the helper's own sentence
+	}
+	return *res.Cleared, nil
+}
+
 // clearCacheTimeout is how long a helper may take to clear its build cache,
 // most of it waiting for the builds that were running to finish.
 const clearCacheTimeout = time.Hour

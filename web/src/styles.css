@@ -27,6 +27,8 @@
 	--shadow-term: 0 1px 2px rgb(18 21 28 / 0.08);
 	/* V7's dimmed page under a question box (redesign/v7 .veil); the same in both themes. */
 	--veil: rgb(10 12 16 / 0.28);
+	/* V7's images kept for rolling back in What fills the disk (redesign/v7 servers7.js); the same in both themes. */
+	--disk-kept: hsl(222 50% 70%);
 	/* V7's rail above the work below 1100px: its choices' column (redesign/v7 .l7-rail). */
 	--rail-choices: 200px;
 	--sunken: #f3f4f7;
@@ -228,6 +230,7 @@
 	--color-surface: var(--surface);
 	--color-side: var(--side);
 	--color-veil: var(--veil);
+	--color-disk-kept: var(--disk-kept);
 	--color-fill: var(--sunken);
 	--color-fill-2: var(--fill-2);
 	--color-part: var(--part);
@@ -570,6 +573,11 @@
 /* V7's Overview (redesign/v7 .v7-grid): the parts map, wider, beside What happened. */
 @utility grid-cols-map {
 	grid-template-columns: minmax(0, 1.75fr) minmax(330px, 1fr);
+}
+
+/* V7's What fills the disk legend (redesign/v7 .sv7-legend li): a swatch, the group, its size. */
+@utility grid-cols-legend {
+	grid-template-columns: 10px minmax(0, 1fr) auto;
 }
 
 /* V7's Deployments (redesign/v7 .d7-grid): the list, and the chosen deploy beside it. */

@@ -127,6 +127,8 @@ type Reconciler struct {
 
 	heal sync.Mutex // one Apply or Heal at a time
 
+	disk diskMeasure // the last measure of what fills the disk (#845)
+
 	mu        sync.Mutex
 	desired   proto.Desired
 	applied   int64                              // the desired revision last applied in full (proxy included)

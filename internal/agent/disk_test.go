@@ -1,0 +1,205 @@
+// Tests for what fills a server's disk and Clear (#845): every kind of image
+// that is still needed is kept (a part's, a rollback's, a copy's, a tool's,
+// one made lately, other software's), volumes are never removed, and an
+// image that became needed between the list and the clear stays.
+package agent
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// diskDocker is a fake Docker that reports use and records removals.
+type diskDocker struct {
+	*fakeDockerLite
+	mu       sync.Mutex
+	use      docker.DiskUse
+	removed  []string
+	measured int
+}
+
+func (d *diskDocker) DiskUse(context.Context) (docker.DiskUse, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.measured++
+	return d.use, nil
+}
+
+func (d *diskDocker) RemoveImageID(_ context.Context, id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.removed = append(d.removed, id)
+	return nil
+}
+
+const gb = int64(1) << 30
+
+// diskFixture is a server with one image of each kind.
+func diskFixture(t *testing.T) (*Reconciler, *diskDocker) {
+	t.Helper()
+	d := &diskDocker{fakeDockerLite: &fakeDockerLite{}}
+	d.use = docker.DiskUse{
+		Images: []docker.DiskImage{
+			{ID: "sha256:part", Refs: []string{"ghcr.io/acme/web:v3"}, Size: 1 * gb, Unique: 1 * gb},
+			{ID: "sha256:rollback", Refs: []string{"ghcr.io/acme/web:v2"}, Size: 1 * gb, Unique: 1 * gb},
+			{ID: "sha256:rollbackdigest", Refs: []string{"ghcr.io/acme/api@sha256:aaa"}, Size: gb, Unique: gb},
+			{ID: "sha256:copy", Refs: []string{"ghcr.io/acme/web:v1"}, Size: gb, Unique: gb, Containers: 1},
+			{ID: "sha256:restic", Refs: []string{ResticImage}, Size: gb, Unique: gb},
+			{ID: "sha256:made", Refs: []string{"stackstead/web:build-7"}, Size: gb, Unique: gb},
+			{ID: "sha256:foreign", Refs: []string{"dokploy/dokploy:latest"}, Size: 2 * gb, Unique: 2 * gb},
+			{ID: "sha256:stranger", Refs: []string{"postgres:15"}, Size: gb, Unique: gb},
+			{ID: "sha256:old", Refs: []string{"ghcr.io/acme/web:v0"}, Size: 3 * gb, Unique: 3 * gb},
+			{ID: "sha256:dangling", Refs: []string{"ghcr.io/acme/web@sha256:bbb"}, Size: 2 * gb, Unique: 2 * gb},
+			{ID: "sha256:unknown", Refs: []string{"ghcr.io/acme/web:v-1"}, Size: gb, Unique: gb, Containers: -1},
+		},
+		Volumes: []docker.DiskVolume{
+			{Name: "ss-acme-db", Labels: map[string]string{docker.LabelManaged: "true"}, Size: 5 * gb},
+			{Name: builderVolume, Size: 4 * gb},
+			{Name: "dokploy-postgres", Size: 6 * gb},
+		},
+		Containers: []docker.DiskContainer{
+			{Name: "ss-acme-web-1", ImageID: "sha256:part", Labels: map[string]string{docker.LabelManaged: "true"}, Written: gb / 2, Log: gb / 4},
+		},
+		ImagesTotal: 16 * gb,
+	}
+	r, err := NewReconciler(d, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Now = time.Now
+	r.desired = proto.Desired{
+		Services:   []proto.DesiredService{{ID: "web", Image: "ghcr.io/acme/web:v3"}},
+		KeepImages: []string{"ghcr.io/acme/web:v2", "ghcr.io/acme/api@sha256:aaa"},
+	}
+	for _, i := range []string{"ghcr.io/acme/web:v3", "ghcr.io/acme/web:v2", "ghcr.io/acme/web:v1", "ghcr.io/acme/web:v0", "ghcr.io/acme/web:v-1", ResticImage} {
+		r.images[i] = true
+	}
+	r.made["stackstead/web:build-7"] = time.Now().Add(-time.Hour)
+	r.images["stackstead/web:build-7"] = true
+	r.foreign["dokploy/dokploy:latest"] = true
+	logs, backups := t.TempDir(), t.TempDir()
+	logDirs, backupDirs = []string{logs}, []string{backups}
+	t.Cleanup(func() {
+		logDirs, backupDirs = []string{LogRoot, ownLogDir}, []string{DefaultWALSpoolRoot, SnapshotRoot}
+	})
+	_ = os.WriteFile(filepath.Join(logs, "a.log.gz"), make([]byte, 1000), 0o600)
+	_ = os.WriteFile(filepath.Join(backups, "wal"), make([]byte, 500), 0o600)
+	return r, d
+}
+
+func TestDiskReportGroups(t *testing.T) {
+	r, _ := diskFixture(t)
+	rep, err := r.DiskReport(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, x := range rep.Clearable {
+		ids = append(ids, x.ID)
+	}
+	// Only Stackstead's own image nothing needs, and the nameless older
+	// download of one of its names, are offered; the bigger first.
+	if !slices.Equal(ids, []string{"sha256:old", "sha256:dangling"}) || rep.Unused != 5*gb {
+		t.Fatalf("clearable = %v (%d), want old and dangling, 5 GiB", ids, rep.Unused)
+	}
+	if rep.AppsData != 5*gb+gb/2 || rep.BuildCache != 4*gb || rep.Other != 6*gb+2*gb+gb || rep.OtherName != "Dokploy" {
+		t.Fatalf("groups = %+v", rep)
+	}
+	// Kept: the part, both rollbacks, the copy, restic, the one made lately,
+	// the one Docker said nothing about (7 GiB), and the 1 GiB of layers
+	// images share.
+	if rep.Kept != 8*gb {
+		t.Fatalf("kept = %d GiB, want 8", rep.Kept/gb)
+	}
+	if rep.Logs != gb/4+1000 || rep.Backups != 500 {
+		t.Fatalf("logs = %d, backups = %d", rep.Logs, rep.Backups)
+	}
+}
+
+func TestDiskClearKeepsEveryNeededKind(t *testing.T) {
+	r, d := diskFixture(t)
+	all := []string{}
+	for _, i := range d.use.Images {
+		all = append(all, i.ID)
+	}
+	// Asked to clear every image there is, and a volume's name too, it
+	// removes only the images nothing needs: never a volume.
+	out, err := r.DiskClear(context.Background(), append(all, "ss-acme-db", builderVolume))
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(d.removed)
+	if !slices.Equal(d.removed, []string{"sha256:dangling", "sha256:old"}) {
+		t.Fatalf("removed %v, want only old and dangling", d.removed)
+	}
+	if len(out.Kept) != len(all)-2 {
+		t.Fatalf("kept = %+v", out.Kept)
+	}
+	if r.images["ghcr.io/acme/web:v0"] {
+		t.Fatal("a removed image is still tracked")
+	}
+}
+
+func TestDiskClearLooksAgain(t *testing.T) {
+	r, d := diskFixture(t)
+	rep, _ := r.DiskReport(context.Background())
+	// Between the list and the clear, a rollback starts to run the old image.
+	d.mu.Lock()
+	d.use.Containers = append(d.use.Containers, docker.DiskContainer{Name: "ss-acme-web-2", ImageID: "sha256:old"})
+	d.mu.Unlock()
+	var ids []string
+	for _, x := range rep.Clearable {
+		ids = append(ids, x.ID)
+	}
+	out, _ := r.DiskClear(context.Background(), ids)
+	if slices.Contains(d.removed, "sha256:old") || len(out.Removed) != 1 {
+		t.Fatalf("removed %v; an image a copy now uses must stay", d.removed)
+	}
+}
+
+func TestNormRef(t *testing.T) {
+	for in, want := range map[string]string{
+		"nginx":                        "docker.io/library/nginx:latest",
+		"nginx:1.27":                   "docker.io/library/nginx:1.27",
+		"acme/web":                     "docker.io/acme/web:latest",
+		"ghcr.io/acme/web:v3":          "ghcr.io/acme/web:v3",
+		"localhost:5000/web":           "localhost:5000/web:latest",
+		"ghcr.io/acme/web:v3@sha256:a": "ghcr.io/acme/web@sha256:a",
+	} {
+		if got := normRef(in); got != want {
+			t.Errorf("normRef(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestDiskReportMeasuresOnceAMinute(t *testing.T) {
+	r, d := diskFixture(t)
+	now := time.Now()
+	r.Now = func() time.Time { return now }
+	ctx := context.Background()
+	_, _ = r.DiskReport(ctx)
+	d.mu.Lock()
+	d.use.ImagesTotal = 99 * gb // a change Docker would show
+	d.mu.Unlock()
+	if _, _ = r.DiskReport(ctx); d.measured != 1 {
+		t.Fatalf("measured %d times in a minute, want once", d.measured)
+	}
+	// A clear measures again, and the report after it too.
+	_, _ = r.DiskClear(ctx, []string{"sha256:old"})
+	_, _ = r.DiskReport(ctx)
+	if d.measured != 3 {
+		t.Fatalf("measured %d times, want 3 (report, clear, report)", d.measured)
+	}
+	now = now.Add(2 * time.Minute)
+	if _, _ = r.DiskReport(ctx); d.measured != 4 {
+		t.Fatalf("measured %d times, want a fresh measure after a minute", d.measured)
+	}
+}

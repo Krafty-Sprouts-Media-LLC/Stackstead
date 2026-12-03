@@ -86,6 +86,9 @@ func newServerEnvChange(t *testing.T, healthy *healthyServer, change func(*api.D
 		// Every helper is connected, and clearing a build cache frees 5 GiB.
 		Connected:       func(uuid.UUID) bool { return true },
 		ClearBuildCache: func(context.Context, uuid.UUID) (int64, error) { return 5 << 30, nil },
+		ClearDisk: func(context.Context, uuid.UUID, []string) (proto.DiskCleared, error) {
+			return proto.DiskCleared{}, nil
+		},
 	})
 	var hub deploys.Sender = fleet.NewHub(fleet.Deps{Pool: e.deps.Pool, Servers: e.deps.Servers})
 	if healthy != nil {

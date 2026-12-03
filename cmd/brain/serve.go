@@ -404,7 +404,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Store: srvStore, CA: ca, PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL,
 		HelperPublicURL: cfg.HelperPublicURL, HelperURLFunc: address.HelperURL, OnRemove: hub.Disconnect,
 		Connected: hub.Connected, ClearBuildCache: engine.ClearBuildCache,
-		RestartProxy: engine.RestartProxy,
+		RestartProxy: engine.RestartProxy, ClearDisk: engine.DiskClear,
 		OnProxyRestarted: func(id uuid.UUID) {
 			if reacher != nil {
 				reacher.Kick(id)

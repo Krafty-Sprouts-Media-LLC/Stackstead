@@ -439,6 +439,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	if d.Servers != nil {
 		s.mountServers(h)
+		s.mountDisk(h)
 	}
 	s.mountOwnLogs(h)
 	if d.Control != nil {
