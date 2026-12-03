@@ -19,6 +19,16 @@ type Querier interface {
 // each row's purpose from its id and flag. A row that will not open is
 // skipped: it shows nothing a log could hold.
 func OpenRows(ctx context.Context, q Querier, box *Box, query string, aad func(id uuid.UUID, flag bool) string) ([]string, error) {
+	return openRows[bool](ctx, q, box, query, aad)
+}
+
+// OpenRowsKeyed is OpenRows for secrets sealed with a text part beside the
+// id: the query returns (id uuid, sealed bytea, part text).
+func OpenRowsKeyed(ctx context.Context, q Querier, box *Box, query string, aad func(id uuid.UUID, part string) string) ([]string, error) {
+	return openRows[string](ctx, q, box, query, aad)
+}
+
+func openRows[T any](ctx context.Context, q Querier, box *Box, query string, aad func(uuid.UUID, T) string) ([]string, error) {
 	rows, err := q.Query(ctx, query)
 	if err != nil {
 		return nil, err
@@ -28,14 +38,14 @@ func OpenRows(ctx context.Context, q Querier, box *Box, query string, aad func(i
 	for rows.Next() {
 		var id uuid.UUID
 		var sealed []byte
-		var flag bool
-		if err := rows.Scan(&id, &sealed, &flag); err != nil {
+		var part T
+		if err := rows.Scan(&id, &sealed, &part); err != nil {
 			return nil, err
 		}
 		if len(sealed) == 0 {
 			continue
 		}
-		if b, err := box.Open(sealed, aad(id, flag)); err == nil {
+		if b, err := box.Open(sealed, aad(id, part)); err == nil {
 			out = append(out, Forms(b)...)
 		}
 	}

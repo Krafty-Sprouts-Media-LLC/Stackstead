@@ -203,3 +203,66 @@ func TestControlLog_MasksTheControlServersOwnSecrets(t *testing.T) {
 		}
 	}
 }
+
+// The control log also hides DNS-01 certificates' keys, people's two-step
+// secrets and the passwords of databases a move copies (#1273 review), and
+// ignores secrets shorter than 8 characters: a workspace admin cannot blur
+// a common word in the instance's log.
+func TestControlLog_MasksCertKeysTOTPAndMovePasswords(t *testing.T) {
+	own := logkeep.NewOwn(t.TempDir(), logkeep.ControlServer)
+	var deps *api.Deps
+	e := newServerEnvChange(t, nil, func(d *api.Deps) {
+		d.LogJobs = &fakeLogJobs{}
+		d.OwnLog = own
+		d.OwnSecrets = []string{"deploy"}
+		deps = d
+	})
+	c, ws := e.admin()
+	ctx := context.Background()
+	seal := func(v, aad string) []byte {
+		b, err := deps.Box.Seal([]byte(v), aad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	keyPEM := "-----BEGIN " + "EC PRIVATE KEY-----\n" + strings.Repeat("CertKeyLine", 6) + "\n-----END " + "EC PRIVATE KEY-----\n"
+	certID, moveID := uuid.New(), uuid.New()
+	if _, err := deps.Pool.Exec(ctx, `insert into certificates (id, workspace_id, hosts, key_sealed) values ($1, $2, '{shop.example}', $3)`,
+		certID, ws, seal(keyPEM, "certificates:"+certID.String()+":key")); err != nil {
+		t.Fatal(err)
+	}
+	totp := strings.Repeat("TOTPSEED", 4)
+	var userID uuid.UUID
+	if err := deps.Pool.QueryRow(ctx, `select id from users order by created_at limit 1`).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deps.Pool.Exec(ctx, `update users set totp_secret_sealed = $2 where id = $1`, userID, seal(totp, "totp:"+userID.String())); err != nil {
+		t.Fatal(err)
+	}
+	movePW := strings.Join([]string{"moved", "db", "password", "42"}, "-")
+	if _, err := deps.Pool.Exec(ctx, `insert into import_moves (id, workspace_id, dokploy_url, ssh_public) values ($1, $2, 'https://dokploy.example', '')`, moveID, ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deps.Pool.Exec(ctx, `insert into import_items (id, move_id, key, kind, name, grade, secrets_sealed) values ($1, $2, 'postgres-1', 'postgres', 'shop-db', 'comes', $3)`,
+		uuid.New(), moveID, seal(movePW, "import-item:"+moveID.String()+":postgres-1")); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{strings.Repeat("CertKeyLine", 6), totp, movePW, "a deploy started"} {
+		_, _ = own.Write([]byte("a line that leaks " + s + "\n"))
+	}
+	_ = own.Store.Flush()
+	code, out := e.do(c, "GET", "/api/v1/admin/control/logs"+ownRange(), nil)
+	got := strings.Join(lineTexts(out), "\n")
+	if code != 200 || strings.Count(got, "a line that leaks") != 4 {
+		t.Fatalf("control log = %d %v", code, out)
+	}
+	for _, s := range []string{"CertKeyLine", "TOTPSEED", "moved-db"} {
+		if strings.Contains(got, s) {
+			t.Fatalf("%s left the control server: %s", s, got)
+		}
+	}
+	if !strings.Contains(got, "a deploy started") {
+		t.Fatalf("a short secret blurred a word in the control log: %s", got)
+	}
+}

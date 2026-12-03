@@ -20,8 +20,10 @@ import (
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/assistant"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
@@ -260,8 +262,10 @@ func (s *server) helperLogAround(w http.ResponseWriter, r *http.Request) {
 // database password, its master key), every backup storage's key and the
 // platform backup key, every connection's token, every alert channel's and
 // mail service's secret, the release source's key, its CA key, the GitHub
-// app's keys, every move's keys, every API token's webhook secret, every
-// assistant key and every database user's password.
+// app's keys, every move's keys and copied databases' passwords, every API
+// token's webhook secret, every assistant key, every database user's
+// password, every DNS-01 certificate's key and every person's two-step
+// secret (#1273 review).
 func (s *server) controlSecrets(ctx context.Context) ([]string, error) {
 	var values []string
 	for _, v := range s.OwnSecrets {
@@ -270,6 +274,7 @@ func (s *server) controlSecrets(ctx context.Context) ([]string, error) {
 	for _, of := range []func(context.Context, secrets.Querier, *secrets.Box) ([]string, error){
 		backups.SecretValues, integrations.SecretValues, notify.SecretValues, update.SecretValues, pki.SecretValues,
 		github.SecretValues, importer.SecretValues, tokens.SecretValues, assistant.SecretValues, databases.SecretValues,
+		domains.SecretValues, auth.SecretValues,
 	} {
 		v, err := of(ctx, s.Pool, s.Box)
 		if err != nil {

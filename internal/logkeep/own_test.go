@@ -111,7 +111,7 @@ func TestOwnRemoveSharedAndWriter(t *testing.T) {
 	old := &Store{Root: root, DailyCap: OwnDailyCap}
 	_ = old.Write("own", proto.LogLine{At: time.Now(), Text: "mixed"})
 	_ = old.Flush()
-	RemoveShared(root)
+	RemoveShared(root, filepath.Join(t.TempDir(), "done"))
 	if _, err := os.Stat(filepath.Join(root, "own")); !os.IsNotExist(err) {
 		t.Fatalf("the shared folder is still there: %v", err)
 	}
@@ -122,5 +122,48 @@ func TestOwnRemoveSharedAndWriter(t *testing.T) {
 	}
 	if p, _ := control.Around(context.Background(), p.Lines[0].Cursor); p.Writer != "control" {
 		t.Fatalf("around writer = %q", p.Writer)
+	}
+}
+
+// The helper removes the shared folder as root in a folder another user owns
+// (#1273 review): it never follows a link out of the log folder, whether the
+// shared folder or the log folder itself is one, and it runs once.
+func TestOwnRemoveSharedFollowsNoLinkAndRunsOnce(t *testing.T) {
+	outside := t.TempDir()
+	keep := filepath.Join(outside, "own", "keep")
+	_ = os.MkdirAll(filepath.Dir(keep), 0o700)
+	_ = os.WriteFile(keep, []byte("x"), 0o600)
+
+	// The shared folder is a link to elsewhere.
+	root := t.TempDir()
+	_ = os.Symlink(filepath.Join(outside, "own"), filepath.Join(root, "own"))
+	RemoveShared(root, filepath.Join(t.TempDir(), "done"))
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatalf("a file the shared link points at was removed: %v", err)
+	}
+
+	// The log folder itself is a link to elsewhere.
+	parent := t.TempDir()
+	_ = os.Symlink(outside, filepath.Join(parent, "own-log"))
+	RemoveShared(filepath.Join(parent, "own-log"), filepath.Join(t.TempDir(), "done"))
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatalf("a file under a linked log folder was removed: %v", err)
+	}
+
+	// Once done, it is not done again.
+	root = t.TempDir()
+	done := filepath.Join(t.TempDir(), "done")
+	_ = os.MkdirAll(filepath.Join(root, "own"), 0o700)
+	RemoveShared(root, done)
+	if _, err := os.Stat(filepath.Join(root, "own")); !os.IsNotExist(err) {
+		t.Fatalf("the shared folder is still there: %v", err)
+	}
+	if _, err := os.Stat(done); err != nil {
+		t.Fatalf("not marked done: %v", err)
+	}
+	_ = os.MkdirAll(filepath.Join(root, "own"), 0o700)
+	RemoveShared(root, done)
+	if _, err := os.Stat(filepath.Join(root, "own")); err != nil {
+		t.Fatalf("ran again after it was done: %v", err)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -86,20 +87,26 @@ func CleanerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, servi
 // who read it, may open all of them anyway. Like CleanerFor, it errors when
 // the values cannot be loaded.
 func WorkspaceCleaner(ctx context.Context, q db.Querier, box *secrets.Box, wsID uuid.UUID) (func(string) string, error) {
-	return cleanerOfServices(ctx, q, box, `select workspace_id, id from services where workspace_id = $1`, []any{wsID})
+	return cleanerOfServices(ctx, q, box, `select workspace_id, id from services where workspace_id = $1`, []any{wsID}, 0)
 }
 
 // InstanceCleaner hides the secrets of every service in every workspace, and
 // extra (the control server's own, such as its database password), for the
-// control server's own log, which instance admins read (#880).
+// control server's own log, which instance admins read (#880). It ignores
+// secrets shorter than InstanceMinSecret characters: a workspace admin could
+// otherwise set one that blurs a common word in the instance's log (#1273
+// review).
 func InstanceCleaner(ctx context.Context, q db.Querier, box *secrets.Box, extra ...string) (func(string) string, error) {
-	return cleanerOfServices(ctx, q, box, `select workspace_id, id from services`, nil, extra...)
+	return cleanerOfServices(ctx, q, box, `select workspace_id, id from services`, nil, InstanceMinSecret, extra...)
 }
 
+// InstanceMinSecret is the shortest secret the control server's log hides.
+const InstanceMinSecret = 8
+
 // cleanerOfServices loads the secret values of the services the query finds
-// (workspace_id, id), plus extra. A service removed while they load is
+// (workspace_id, id), plus extra, leaving out values shorter than minLen. A service removed while they load is
 // skipped: its values are gone with it.
-func cleanerOfServices(ctx context.Context, q db.Querier, box *secrets.Box, query string, args []any, extra ...string) (func(string) string, error) {
+func cleanerOfServices(ctx context.Context, q db.Querier, box *secrets.Box, query string, args []any, minLen int, extra ...string) (func(string) string, error) {
 	rows, err := q.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -128,6 +135,9 @@ func cleanerOfServices(ctx context.Context, q db.Querier, box *secrets.Box, quer
 			return nil, err
 		}
 		values = append(values, v...)
+	}
+	if minLen > 0 {
+		values = slices.DeleteFunc(values, func(v string) bool { return utf8.RuneCountInString(v) < minLen })
 	}
 	return CleanerOf(values), nil
 }
