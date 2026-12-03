@@ -41,6 +41,9 @@ type policyInput struct {
 	KeepWeekly  int         `json:"keepWeekly"`
 	KeepMonthly int         `json:"keepMonthly"`
 	StorageIDs  []uuid.UUID `json:"storageIds"`
+	// ConfirmLower is the person's yes to keeping fewer restore points of a
+	// kind than before, which removes points at the next backup (#1271).
+	ConfirmLower bool `json:"confirmLower"`
 }
 
 func (in *policyInput) check() error {
@@ -180,12 +183,26 @@ func registerPolicyActions(reg *actions.Registry) {
 				}
 			}
 			p := Policy{WorkspaceID: c.WorkspaceID}
+			summary := "Saved the backup policy "
 			if in.ID != nil {
 				old, err := GetPolicy(ctx, tx, c.WorkspaceID, *in.ID)
 				if err != nil {
 					return actions.Result{}, err
 				}
 				p = old
+				// Fewer points kept means points removed at the next backup:
+				// never without the person's yes, which says how many (#1271).
+				from, to := keepsOf(old), Keeps{in.KeepHourly, in.KeepDaily, in.KeepWeekly, in.KeepMonthly}
+				if from.Lowers(to) {
+					n, err := PointsLost(ctx, tx, c.WorkspaceID, old.ID, from, to)
+					if err != nil {
+						return actions.Result{}, err
+					}
+					if !in.ConfirmLower {
+						return actions.Result{}, actions.Invalid(LoweringWords(n) + " Confirm to save.")
+					}
+					summary = fmt.Sprintf("Lowered the keeps (about %d restore points to be removed) of the backup policy ", n)
+				}
 			}
 			p.Name, p.Every, p.Hours, p.At, p.At2, p.Days, p.MonthDay = in.Name, in.Every, in.Hours, in.At, in.At2, in.Days, in.MonthDay
 			p.KeepHourly, p.KeepDaily, p.KeepWeekly, p.KeepMonthly = in.KeepHourly, in.KeepDaily, in.KeepWeekly, in.KeepMonthly
@@ -197,7 +214,7 @@ func registerPolicyActions(reg *actions.Registry) {
 				return actions.Result{}, err
 			}
 			return actions.Result{Output: map[string]any{"id": p.ID},
-				Activity: activity.Entry{Summary: "Saved the backup policy " + p.Name, TargetKind: "backup-policy", TargetID: p.ID.String()}}, nil
+				Activity: activity.Entry{Summary: summary + p.Name, TargetKind: "backup-policy", TargetID: p.ID.String()}}, nil
 		},
 	})
 
@@ -322,4 +339,16 @@ func serviceOf(ctx context.Context, q db.Querier, c actions.Call, id uuid.UUID) 
 func CanSeeService(ctx context.Context, q db.Querier, a actions.Actor, ws, id uuid.UUID) (string, error) {
 	name, _, err := serviceOf(ctx, q, actions.Call{Actor: a, WorkspaceID: ws}, id)
 	return name, err
+}
+
+// LoweringWords says what lowering a policy's keeps does, with about how
+// many restore points it removes.
+func LoweringWords(n int) string {
+	switch n {
+	case 0:
+		return "This keeps fewer restore points than before. None of the points there are now would be removed."
+	case 1:
+		return "This keeps fewer restore points than before: about 1 point there is now would be removed at the next backup."
+	}
+	return fmt.Sprintf("This keeps fewer restore points than before: about %d points there are now would be removed at the next backup.", n)
 }

@@ -254,3 +254,41 @@ func TestPolicySaveWithoutNewFieldsKeepsThem(t *testing.T) {
 		t.Fatal("saved every -2 hours")
 	}
 }
+
+// A save that lowers a keep says how many restore points go and is refused
+// until it is confirmed (#1271).
+func TestPolicyLoweringKeepsNeedsConfirming(t *testing.T) {
+	w := newWorld(t)
+	f := newFleet()
+	f.join(t, w, w.server)
+	w.withBackups(t, f)
+	st := w.readyStorage(t, f)
+	ctx := context.Background()
+	out, err := w.exec(t, admin, "backup.policy.save", map[string]any{"name": "Long", "every": "day", "at": "03:00",
+		"keepDaily": 7, "keepMonthly": 24, "storageIds": []uuid.UUID{st}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := out["id"].(uuid.UUID)
+	lower := map[string]any{"id": id, "name": "Long", "every": "week", "at": "03:00", "days": []int{0},
+		"keepWeekly": 4, "keepMonthly": 6, "storageIds": []uuid.UUID{st}}
+	_, err = w.exec(t, admin, "backup.policy.save", lower)
+	if err == nil || !strings.Contains(err.Error(), "restore points") || !strings.Contains(err.Error(), "Confirm") {
+		t.Fatalf("lowering without confirming = %v", err)
+	}
+	if p, _ := backups.GetPolicy(ctx, w.pool, w.ws, id); p.Every != "day" || p.KeepMonthly != 24 || p.KeepDaily != 7 {
+		t.Fatalf("refused save changed the plan: %+v", p)
+	}
+	// Raising, or changing nothing kept, needs no confirming.
+	if _, err := w.exec(t, admin, "backup.policy.save", map[string]any{"id": id, "name": "Long", "every": "day", "at": "04:00",
+		"keepDaily": 14, "keepMonthly": 24, "storageIds": []uuid.UUID{st}}); err != nil {
+		t.Fatalf("raising = %v", err)
+	}
+	lower["confirmLower"] = true
+	if _, err := w.exec(t, admin, "backup.policy.save", lower); err != nil {
+		t.Fatalf("confirmed lowering = %v", err)
+	}
+	if p, _ := backups.GetPolicy(ctx, w.pool, w.ws, id); p.Every != "week" || p.KeepMonthly != 6 {
+		t.Fatalf("confirmed lowering not saved: %+v", p)
+	}
+}

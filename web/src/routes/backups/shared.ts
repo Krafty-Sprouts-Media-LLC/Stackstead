@@ -52,6 +52,35 @@ export function nextWords(next: string | undefined) {
 	return `Next: ${WEEKDAYS[d.getUTCDay()].slice(0, 3)} ${d.getUTCDate()} ${month}, ${hm} UTC`
 }
 
+/** The keep kinds each schedule makes points for: a weekly plan makes no daily points. */
+export const KEEPS_THAT_FIT: Record<Policy['every'], ('hourly' | 'daily' | 'weekly' | 'monthly')[]> = {
+	hour: ['hourly', 'daily', 'weekly', 'monthly'],
+	day: ['hourly', 'daily', 'weekly', 'monthly'],
+	week: ['weekly', 'monthly'],
+	month: ['monthly'],
+}
+
+/**
+ * The keeps after a schedule change (#1271): the person's numbers wherever
+ * they still fit, 0 where they no longer do, and a suggestion only for a
+ * kind that fits and keeps nothing yet. Never fewer points of a kind that fits.
+ */
+export function keepsForSchedule(
+	every: Policy['every'],
+	k: { keepHourly: string; keepDaily: string; keepWeekly: string; keepMonthly: string },
+) {
+	const [h, d, w, m] = SUGGESTED_KEEPS[every]
+	const fits = KEEPS_THAT_FIT[every]
+	const one = (kind: (typeof fits)[number], now: string, suggest: number) =>
+		!fits.includes(kind) ? '0' : Number(now) > 0 ? now : String(suggest)
+	return {
+		keepHourly: one('hourly', k.keepHourly, h),
+		keepDaily: one('daily', k.keepDaily, d),
+		keepWeekly: one('weekly', k.keepWeekly, w),
+		keepMonthly: one('monthly', k.keepMonthly, m),
+	}
+}
+
 /** The restore points worth keeping for each schedule: a weekly plan makes no daily points. */
 export const SUGGESTED_KEEPS: Record<
 	Policy['every'],
