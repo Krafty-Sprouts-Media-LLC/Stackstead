@@ -517,7 +517,11 @@ func RegisterActions(reg *actions.Registry) {
 			}
 			note := valuesNote(reads, could, dropped)
 			if len(kept) > 0 {
-				note += " It still reads " + strings.Join(kept, ", ") + ": it is the only part listed, and taking it off would give them to every part."
+				them := "them"
+				if len(kept) == 1 {
+					them = "it"
+				}
+				note += " It still reads " + strings.Join(kept, ", ") + ": it is the only part listed, and taking it off would give " + them + " to every part."
 			}
 			return actions.Result{
 				Output:   map[string]any{"ok": true, "reads": nonNil(reads), "could": nonNil(could), "noLonger": nonNil(dropped), "stillReads": nonNil(kept)},
