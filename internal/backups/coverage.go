@@ -4,8 +4,9 @@ package backups
 //
 //   - covered: every part has a fresh point in every storage of its policy;
 //   - one-place: every part has a fresh point, but not in every storage;
-//   - late: a part has had nothing succeed in 26 hours (or, on an hourly
-//     policy, its last 3 runs failed in every storage);
+//   - late: a part has had nothing succeed in 26 hours, or the gap between
+//     two of its policy's runs plus 2 hours when that is longer (#987) (or, on
+//     an hourly policy, its last 3 runs failed in every storage);
 //   - failing: the last run of a part failed and it has no fresh point;
 //   - none: no policy, nothing to back up, or the first backup is on its way.
 //
@@ -189,7 +190,8 @@ type partKey struct {
 // service is set, those in the given projects when projects is not nil.
 func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.UUID, projectIDs []uuid.UUID, now time.Time) ([]ServiceCoverage, error) {
 	rows, err := q.Query(ctx, `select s.id, s.name, s.kind, coalesce(s.settings->'database'->>'engine', ''), e.project_id, p.name, e.name,
-			coalesce(jsonb_array_length(s.settings->'volumes'), 0), b.parts, bp.id, coalesce(bp.name, ''), coalesce(bp.every, ''),
+			coalesce(jsonb_array_length(s.settings->'volumes'), 0), b.parts, bp.id, coalesce(bp.name, ''), coalesce(bp.every, ''), coalesce(bp.hours, 1), coalesce(bp.at, ''),
+			coalesce(bp.at2, ''), coalesce(bp.days, '{}'), coalesce(bp.month_day, 0),
 			coalesce((select array_agg(storage_id order by storage_id) from backup_policy_storages where policy_id = bp.id), '{}')
 		from services s join environments e on e.id = s.environment_id join projects p on p.id = e.project_id
 		left join service_backup b on b.service_id = s.id left join backup_policies bp on bp.id = b.policy_id
@@ -203,13 +205,14 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 		c        ServiceCoverage
 		volumes  int
 		parts    []string
-		every    string
+		policy   Policy // its schedule only
 		storages []uuid.UUID
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (svc, error) {
 		var x svc
 		err := r.Scan(&x.c.ServiceID, &x.c.Name, &x.c.Kind, &x.c.Engine, &x.c.ProjectID, &x.c.Project, &x.c.Env, &x.volumes, &x.parts,
-			&x.c.PolicyID, &x.c.Policy, &x.every, &x.storages)
+			&x.c.PolicyID, &x.c.Policy, &x.policy.Every, &x.policy.Hours, &x.policy.At,
+			&x.policy.At2, &x.policy.Days, &x.policy.MonthDay, &x.storages)
 		return x, err
 	})
 	if err != nil {
@@ -276,16 +279,19 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 			out = append(out, c)
 			continue
 		}
-		fresh := lateAfter
-		if x.every == "hour" {
-			fresh = hourlyFresh
+		// A part is held while its last backup is not older than the gap
+		// between two runs, plus 2 hours; late after that (#987).
+		late := x.policy.lateWindow()
+		fresh := late
+		if x.policy.Every == "hour" {
+			fresh = max(hourlyFresh, time.Duration(x.policy.everyHours())*time.Hour+2*time.Hour)
 		}
 		allHeld, someLate, anyFinished, allSome := true, false, false, true
 		reason := ""
 		for _, part := range wanted {
 			pc := PartCoverage{Part: part, Wanted: len(x.storages)}
 			var first *time.Time
-			failedEverywhere := x.every == "hour"
+			failedEverywhere := x.policy.Every == "hour"
 			for _, st := range x.storages {
 				l := runs[partKey{c.ServiceID, st, part}]
 				if l == nil {
@@ -322,9 +328,9 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 				}
 			}
 			switch {
-			case pc.LastAt != nil && now.Sub(*pc.LastAt) > lateAfter:
+			case pc.LastAt != nil && now.Sub(*pc.LastAt) > late:
 				someLate = true
-			case pc.LastAt == nil && first != nil && now.Sub(*first) > lateAfter:
+			case pc.LastAt == nil && first != nil && now.Sub(*first) > late:
 				someLate = true
 			case failedEverywhere:
 				someLate = true

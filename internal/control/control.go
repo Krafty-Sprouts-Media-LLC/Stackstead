@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -127,6 +128,85 @@ func (a *Address) HelperOlderURLs() []string {
 	return out
 }
 
+// HelperLastResortURLs are what helpers keep as last resorts: the older
+// helper addresses, then the IPs its IP-based addresses are made of (#965),
+// so a helper whose names all fail (the owner's domain, and sslip.io's DNS)
+// still reaches the control server, whose certificate covers those IPs.
+// Empty when the address is fixed.
+func (a *Address) HelperLastResortURLs() []string {
+	out := a.HelperOlderURLs()
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.helperFixed != "" {
+		return out
+	}
+	for _, ip := range a.ips() {
+		if u := a.helperURLFor(ip); u != "" && !slices.Contains(out, u) && u != a.helperURLFor(a.hosts[0]) {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// ips are the IP addresses among the dashboard's addresses, or that its
+// IP-based names (sslip.io, nip.io) are made of: the address the installer
+// found the control server at, so the one helpers reached when they joined,
+// whatever other addresses the machine has. A name that does not spell an
+// IP gives none.
+func (a *Address) ips() []string {
+	var out []string
+	for _, h := range a.hosts {
+		ip := IPOfHost(h)
+		// An address no other machine reaches this one at is no last
+		// resort. A private one stays, for a server reached on its LAN; one
+		// behind NAT is a useless but harmless entry.
+		if ip == nil || ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsMulticast() {
+			continue
+		}
+		if !slices.Contains(out, ip.String()) && !slices.Contains(a.hosts, ip.String()) {
+			out = append(out, ip.String())
+		}
+	}
+	return out
+}
+
+// IPOfHost is the IP an address is, or spells as an sslip.io or nip.io name
+// (49-12-188-31.sslip.io, 49.12.188.31.sslip.io, panel-49-12-188-31.nip.io,
+// 2a01-4f8-c17-b8f--2.sslip.io), or nil.
+func IPOfHost(host string) net.IP {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if ip := net.ParseIP(host); ip != nil {
+		return ip
+	}
+	var name string
+	for _, suffix := range []string{".sslip.io", ".nip.io"} {
+		if strings.HasSuffix(host, suffix) {
+			name = strings.TrimSuffix(host, suffix)
+		}
+	}
+	if name == "" {
+		return nil
+	}
+	// The dotted form: the last four labels.
+	if labels := strings.Split(name, "."); len(labels) >= 4 {
+		if ip := net.ParseIP(strings.Join(labels[len(labels)-4:], ".")).To4(); ip != nil {
+			return ip
+		}
+	}
+	last := name[strings.LastIndex(name, ".")+1:]
+	// The dashed form, after any prefix: its last four parts.
+	if parts := strings.Split(last, "-"); len(parts) >= 4 {
+		if ip := net.ParseIP(strings.Join(parts[len(parts)-4:], ".")).To4(); ip != nil {
+			return ip
+		}
+	}
+	// IPv6, dashes for colons.
+	if ip := net.ParseIP(strings.ReplaceAll(last, "-", ":")); ip != nil && ip.To4() == nil {
+		return ip
+	}
+	return nil
+}
+
 // HelperHosts are the names the helper port's certificate must cover: the
 // host of the current helper address, then every dashboard address, so a
 // helper keeps connecting through whichever address it saved.
@@ -148,6 +228,12 @@ func (a *Address) HelperHosts() []string {
 	}
 	for _, h := range a.hosts {
 		add(h)
+	}
+	// And the IPs, which are last resorts for helpers (#965).
+	if a.helperFixed == "" {
+		for _, ip := range a.ips() {
+			add(ip)
+		}
 	}
 	return out
 }

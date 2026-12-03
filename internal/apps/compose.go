@@ -55,6 +55,7 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 		return false, why
 	}
 	p.Notes = plan.Report
+	p.groups = plan.Groups
 	p.Found = append(p.Found, fmt.Sprintf("Found a Compose file with %d service%s", len(plan.Services), plural(len(plan.Services))))
 	databases := map[string]compose.PlannedDatabase{}
 	for _, d := range plan.Databases {

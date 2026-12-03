@@ -272,6 +272,7 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		p.Vars = classify(env, p.Parts, nil)
 	}
 	foundEnv(&p, f, env)
+	proposeRelease(&p, f.all, readFile)
 	return p, readErr
 }
 

@@ -49,6 +49,7 @@ type brain struct {
 	control string
 	moved   string           // the helper address the control server now gives out, once it moved
 	extra   []string         // names the helper port's certificate also covers, once it moved
+	older   []string         // the last resorts the control server lists (HelperOlderURLs)
 	msgs    []proto.Envelope // messages the hub passed to OnMessage
 	live    []net.Conn       // helper connections taken over by websockets
 	// also takes the hub's messages too, when a test needs them handled.
@@ -73,7 +74,7 @@ func newBrain(t *testing.T, hosts ...string) *brain {
 	}
 	b.addr = ln.Addr().String()
 	b.control = "https://" + b.addr
-	b.hub = fleet.NewHub(fleet.Deps{Pool: pool, Servers: store, CA: ca, HelperPublicURL: b.control, HelperURL: b.helperURL, Now: time.Now, MetricsInterval: 100 * time.Millisecond,
+	b.hub = fleet.NewHub(fleet.Deps{Pool: pool, Servers: store, CA: ca, HelperPublicURL: b.control, HelperURL: b.helperURL, HelperOlderURLs: b.olderURLs, Now: time.Now, MetricsInterval: 100 * time.Millisecond,
 		OnMessage: func(ctx context.Context, id uuid.UUID, env proto.Envelope) {
 			b.mu.Lock()
 			b.msgs = append(b.msgs, env)
@@ -99,6 +100,13 @@ func (b *brain) helperURL() string {
 		return b.moved
 	}
 	return b.control
+}
+
+// olderURLs are the last resorts the control server lists right now.
+func (b *brain) olderURLs() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]string(nil), b.older...)
 }
 
 // certHosts are the names the helper port's certificate covers right now.

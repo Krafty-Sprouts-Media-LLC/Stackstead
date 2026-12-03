@@ -16,7 +16,7 @@ export function healthWords(h: ServiceSettings['health']): string {
 		case 'exec':
 			return `${(h.command ?? []).join(' ')} exits with 0`
 		case 'image':
-			return "The image's own check"
+			return 'The image’s own check'
 		default:
 			return 'Stays up for 10 seconds (weak)'
 	}

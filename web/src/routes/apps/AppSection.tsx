@@ -59,6 +59,7 @@ const V7_TABS = new Set<string>([
 	'terminal',
 	'files',
 	'domains',
+	'settings',
 ])
 
 export function ProjectPage({
@@ -192,7 +193,8 @@ function AppSectionView({
 		<div className="pb-3">
 			<AppTop p={p} env={env} tab={section} deployOpen={deployingApp} onDeployOpen={setDeployingApp} />
 
-			<div className={cn('mt-7', !V7_TABS.has(section) && 'max-w-270')}>
+			{/* Settings' own top margin adds to this one, as the drawing's .tab-body padding does. */}
+			<div className={cn(section === 'settings' ? 'pt-7' : 'mt-7', !V7_TABS.has(section) && 'max-w-270')}>
 				{section === 'deployments' && (
 					<div className="grid grid-cols-1 gap-10">
 						<AppDeployments

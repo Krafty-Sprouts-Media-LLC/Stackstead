@@ -205,7 +205,7 @@ function FromImage({
 	const [tag, setTag] = useState('latest')
 	const [name, setName] = useState('')
 	const [typedPort, setPort] = useState<string | null>(null)
-	// The image's own port (#454): read from its registry once the name stops changing.
+	// The image’s own port (#454): read from its registry once the name stops changing.
 	const [asked, setAsked] = useState('')
 	useEffect(() => {
 		const t = setTimeout(() => setAsked(image.trim() ? `${image.trim()}:${tag.trim() || 'latest'}` : ''), 600)

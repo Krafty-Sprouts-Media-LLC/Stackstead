@@ -48,6 +48,10 @@ export type Proposal = {
 	warnings?: string[]
 	/** What only the app can change to run the Stackstead way. */
 	todo?: string[]
+	/** The release step proposed (#1195): the Compose file's own, or one suggested from its migrations; empty for none. */
+	releaseStep?: string[]
+	/** Where the proposed release step came from. */
+	releaseWhy?: string
 }
 
 /** Whether the app fits on a server (internal/apps ServerFit). */
@@ -73,6 +77,7 @@ export function withLists(p: Proposal): Proposal {
 		notes: p.notes ?? [],
 		warnings: p.warnings ?? [],
 		todo: p.todo ?? [],
+		releaseStep: p.releaseStep ?? [],
 	}
 }
 

@@ -6,7 +6,9 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -55,21 +57,42 @@ func (r *Reconciler) move(ctx context.Context, ex ContainerExec, from, into stri
 	if msg := r.moveRoom(ctx, ex, from, m.From); msg != "" {
 		return msg
 	}
-	pr, pw := io.Pipe()
-	dumped := make(chan string, 1)
-	go func() {
-		se, err := ex.ExecIn(ctx, from, []string{"pg_dump", "-U", m.From.PGUser(), "-d", m.From.PGName(), "--format=custom"}, nil, pw)
-		_ = pw.CloseWithError(err)
-		if err != nil {
-			dumped <- strings.TrimSpace(lastLines(se, 5) + " " + err.Error())
-			return
-		}
-		dumped <- ""
-	}()
-	se, err := ex.ExecIn(ctx, into, []string{"pg_restore", "-U", m.Into.PGUser(), "-d", m.Into.PGName(),
-		"--single-transaction", "--no-owner", "--no-acl", "--exit-on-error"}, pr, io.Discard)
-	_ = pr.CloseWithError(io.ErrClosedPipe)
-	if dumpErr := <-dumped; dumpErr != "" {
+	// The roles the old version's tables are owned by (or granted to) are
+	// made in the new one first, with their passwords, so the owners and
+	// the app's logins come over too (#808).
+	var schema bytes.Buffer
+	var schemaErr error
+	if se, err := ex.ExecIn(ctx, from, []string{"pg_dump", "-U", m.From.PGUser(), "-d", m.From.PGName(), "--schema-only"}, nil, &schema); err != nil {
+		schemaErr = errors.New(strings.TrimSpace(lastLines(se, 3) + " " + err.Error()))
+	}
+	flags := pgKeepOwners(ctx, execIn(ex, into), m.Into.PGUser(), m.Into.PGName(), schema.Bytes(), schemaErr, execIn(ex, from), m.From.PGUser(), nil)
+	load := func(flags []string) (se, dumpErr string, err error) {
+		pr, pw := io.Pipe()
+		dumped := make(chan string, 1)
+		go func() {
+			se, err := ex.ExecIn(ctx, from, []string{"pg_dump", "-U", m.From.PGUser(), "-d", m.From.PGName(), "--format=custom"}, nil, pw)
+			_ = pw.CloseWithError(err)
+			if err != nil {
+				dumped <- strings.TrimSpace(lastLines(se, 5) + " " + err.Error())
+				return
+			}
+			dumped <- ""
+		}()
+		se, err = ex.ExecIn(ctx, into, append([]string{"pg_restore", "-U", m.Into.PGUser(), "-d", m.Into.PGName(),
+			"--single-transaction", "--exit-on-error"}, flags...), pr, io.Discard)
+		_ = pr.CloseWithError(io.ErrClosedPipe)
+		return se, <-dumped, err
+	}
+	se, dumpErr, err := load(flags)
+	// The dump's own error then is no cause: pg_restore stopped reading it.
+	if flags == nil && ownersError(se, err) {
+		// A role the schema names that was missed: the failed try changed
+		// nothing, so the move runs as before #808, without owners.
+		se, dumpErr, err = load(noOwnerFlags)
+	}
+	// A load that fails stops reading the dump, whose stream then breaks:
+	// that is not the cause. Any other dump error is.
+	if dumpErr != "" && (err == nil || !pipeClosed(dumpErr)) {
 		return "The dump of the old version failed, so nothing was restored: " + dumpErr
 	}
 	if err != nil {

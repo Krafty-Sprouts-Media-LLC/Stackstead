@@ -103,7 +103,12 @@ function api(inGroup: boolean, extra: Record<string, Reply | ((b: unknown) => Re
 /** Opens the deploy group panel from Settings, Deploy behaviour. */
 async function openPanel() {
 	renderAt('/w1/apps/p1/settings?sec=deploys')
-	await userEvent.click(await screen.findByRole('button', { name: 'In sisetest' }))
+	await userEvent.click(
+		within((await screen.findAllByText('In sisetest'))[0].closest('[data-line]') as HTMLElement).getByRole(
+			'button',
+			{ name: 'Change' },
+		),
+	)
 	return screen.findByRole('dialog')
 }
 
@@ -186,7 +191,11 @@ describe('Joining a deploy group', () => {
 		const spy = vi.spyOn(toast, 'success')
 		const asked = vi.spyOn(toast, 'message')
 		renderAt('/w1/apps/p1/settings?sec=deploys')
-		await userEvent.click((await screen.findAllByRole('button', { name: 'Not in a group' }))[0])
+		await userEvent.click(
+			within(
+				(await screen.findAllByText('Not in a group'))[0].closest('[data-line]') as HTMLElement,
+			).getByRole('button', { name: 'Change' }),
+		)
 		const panel = await screen.findByRole('dialog')
 		await userEvent.click(within(panel).getByRole('button', { name: 'Join' }))
 		await waitFor(() =>

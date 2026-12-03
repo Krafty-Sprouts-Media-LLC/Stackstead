@@ -562,7 +562,7 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 			c = d.pitrCheck(ctx, x, m)
 		case m.Engine == "postgres" && m.Points[PartDatabase] != "":
 			res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
-				Into: &proto.RestoreTarget{Database: m.ref()}})
+				Database: m.liveRef(), Into: &proto.RestoreTarget{Database: m.ref()}})
 			if err != nil {
 				c.Detail = sentence(err)
 			} else {
@@ -876,6 +876,16 @@ func (d *Deps) startRestore(ctx context.Context, tx pgx.Tx, c actions.Call, in *
 // user and database (the copy runs with the same settings).
 func (m member) ref() *proto.DBRef {
 	return databases.Ref(m.Copy.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName})
+}
+
+// liveRef is the live database a copy is restored beside: the helper reads
+// the roles the dump names from it, with their passwords, so the app logs in
+// as before once the copy is applied (#808). nil when there is none.
+func (m member) liveRef() *proto.DBRef {
+	if m.Live == uuid.Nil {
+		return nil
+	}
+	return databases.Ref(m.Live.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName})
 }
 
 // databaseSettings reads a database service's own settings, which sit

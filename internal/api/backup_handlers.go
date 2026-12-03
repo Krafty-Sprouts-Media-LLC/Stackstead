@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -139,11 +140,13 @@ func (s *server) listBackupPolicies(w http.ResponseWriter, r *http.Request) {
 	rows.Close()
 	type view struct {
 		backups.Policy
-		Services int `json:"services"`
+		Services int       `json:"services"`
+		Next     time.Time `json:"next"` // when it runs next (#987)
 	}
 	out := make([]view, len(list))
+	now := time.Now()
 	for i, p := range list {
-		out[i] = view{p, counts[p.ID]}
+		out[i] = view{p, counts[p.ID], p.NextRun(now)}
 	}
 	writeJSON(w, 200, map[string]any{"policies": out})
 }

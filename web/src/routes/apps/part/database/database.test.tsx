@@ -181,8 +181,10 @@ describe('no Databases pages', () => {
 			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
 		})
 		const router = renderAt(`${SETTINGS}?sec=parts`)
+		// Its parts ends with Add a part (redesign/v7 settings7.js s7Parts); a database is one of its choices.
+		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
 		await userEvent.click(
-			await screen.findByRole('button', { name: 'Add PostgreSQL or Redis' }, { timeout: 5000 }),
+			await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Database/ }),
 		)
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.type(within(dialog).getByLabelText('Name'), 'orders-db')
@@ -198,12 +200,12 @@ describe('no Databases pages', () => {
 		await waitFor(() => expect(router.state.location.href).toBe('/w1/apps/p1/settings?part=app-db'))
 	}, 20_000) // types, clicks and navigates: slow on a cold start
 
-	it('developers are told only owners and admins add one', async () => {
+	it('developers add a part, but a database is only for owners and admins', async () => {
 		api('developer', PG)
 		renderAt(`${SETTINGS}?sec=parts`)
-		expect(
-			await screen.findByRole('button', { name: 'Add PostgreSQL or Redis' }, { timeout: 5000 }),
-		).toBeDisabled()
+		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
+		const dialog = await screen.findByRole('dialog')
+		expect(within(dialog).queryByRole('button', { name: /^Database/ })).not.toBeInTheDocument()
 	})
 })
 
