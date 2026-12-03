@@ -678,7 +678,8 @@ var stacksteadNames = map[string]bool{
 var mailNames = map[string]bool{
 	"MAIL_MAILER": true, "MAIL_HOST": true, "MAIL_PORT": true, "MAIL_USERNAME": true, "MAIL_PASSWORD": true,
 	"MAIL_ENCRYPTION": true, "MAIL_SCHEME": true, "MAIL_FROM_ADDRESS": true, "MAIL_FROM_NAME": true,
-	"SMTP_HOST": true, "SMTP_PORT": true, "SMTP_USER": true, "SMTP_PASS": true, "SMTP_FROM": true,
+	"SMTP_HOST": true, "SMTP_PORT": true, "SMTP_USER": true, "SMTP_PASS": true, "SMTP_PASSWORD": true, "SMTP_FROM": true,
+	"EMAIL_FROM": true, "MAIL_FROM": true,
 }
 
 // Part is what StacksteadSets needs to know of a part of the environment.

@@ -35,6 +35,7 @@ type fakeHelper struct {
 	// failFor makes one part's step fail: "name/kind" to the message.
 	failFor map[string]string
 	output  map[proto.JobKind]string
+	detail  map[proto.JobKind]string
 	gate    map[proto.JobKind]chan struct{}
 	// gateFor holds one part's step: "name/kind" to the channel that lets it go.
 	gateFor map[string]chan struct{}
@@ -96,7 +97,7 @@ func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, bod
 		h.steps = append(h.steps, string(j.Kind))
 		h.jobs = append(h.jobs, j)
 		h.servers = append(h.servers, server)
-		res := proto.JobResult{ID: j.ID, OK: h.fail[j.Kind] == "", Step: string(j.Kind), Message: h.fail[j.Kind], Output: h.output[j.Kind], FreedBytes: h.freed[j.Kind]}
+		res := proto.JobResult{ID: j.ID, OK: h.fail[j.Kind] == "", Step: string(j.Kind), Message: h.fail[j.Kind], Output: h.output[j.Kind], Detail: h.detail[j.Kind], FreedBytes: h.freed[j.Kind]}
 		if msg := h.failFor[j.Service.Name+"/"+string(j.Kind)]; msg != "" {
 			res.OK, res.Message = false, msg
 		}

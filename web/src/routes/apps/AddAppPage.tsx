@@ -31,7 +31,7 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
 import { Deploying, useFirstDeploy } from '@/routes/apps/AddAppDeploy'
-import { isException, LeftOutCard, PartRow, plain } from '@/routes/apps/AddAppParts'
+import { isException, LeftOutCard, PartRow, ProfiledCard, plain } from '@/routes/apps/AddAppParts'
 import {
 	needMb,
 	type Part,
@@ -375,10 +375,14 @@ function Choose({
 	// Only a variable the file calls required stops the deploy while it is
 	// empty (#895). Any other can be left empty from this page, and the app
 	// starts without it (#803).
-	const blocks = (v: Var) => !!v.required && !values[v.name]?.trim()
+	// A profiled part's required variable is required once it is kept (#1278).
+	const required = (v: Var) =>
+		!!v.required ||
+		(v.requiredFor ?? []).some((n) => parts.some((p) => p.name === n && p.kind !== 'left-out'))
+	const blocks = (v: Var) => required(v) && !values[v.name]?.trim()
 	const missing = needs.find(blocks)
 	const left = needs.filter(blocks).length
-	const emptied = needs.filter((v) => !v.required && !values[v.name]?.trim())
+	const emptied = needs.filter((v) => !required(v) && !values[v.name]?.trim())
 	const change = (n: string, c: Partial<Part>) =>
 		setParts((ps) => ps.map((p) => (p.name === n ? { ...p, ...c } : p)))
 	// With no address nothing is public: the parts are made private.
@@ -444,10 +448,33 @@ function Choose({
 	const projectId = made?.projectId ?? null
 	const hasData = parts.some((p) => p.kind === 'database')
 	// Left out, and kept anyway (an exception): both have a card under "Left out".
-	const out = parts.filter((p) => p.kind === 'left-out' || isException(p))
+	// A service only in a Compose profile has its own list, to keep (#1278).
+	const out = parts.filter((p) => !p.keepAs && (p.kind === 'left-out' || isException(p)))
+	const profiled = parts.filter((p) => p.keepAs)
 	const kept = parts.filter((p) => p.kind !== 'left-out')
 	const dbs = parts.filter((p) => p.kind === 'database').length
-	const stillOut = parts.filter((p) => p.kind === 'left-out')
+	const stillOut = parts.filter((p) => !p.keepAs && p.kind === 'left-out')
+	// Keeping a profiled part keeps what it needs; letting one go lets go
+	// the kept profiled parts that need it (#1278).
+	const keepProfiled = (name: string, keep: boolean) =>
+		setParts((ps) => {
+			const on = new Set<string>()
+			const walk = (n: string) => {
+				if (on.has(n) || !ps.some((p) => p.name === n && p.keepAs)) return
+				on.add(n)
+				const next = keep
+					? (ps.find((p) => p.name === n)?.needs ?? [])
+					: ps.filter((p) => p.keepAs && p.needs?.includes(n)).map((p) => p.name)
+				for (const d of next) walk(d)
+			}
+			walk(name)
+			return ps.map((p) => {
+				if (!on.has(p.name) || !p.keepAs) return p
+				if (keep) return p.kind === 'left-out' ? { ...p, kind: p.keepAs, what: p.keepWhat ?? p.what } : p
+				const was = proposal.parts.find((o) => o.name === p.name)
+				return { ...p, kind: 'left-out' as const, what: was?.what ?? p.what }
+			})
+		})
 	const todo = stillOut.length ? (proposal.todo ?? []) : []
 	const chosen = fits.find((s) => s.id === server)
 	const progress = useFirstDeploy(deploymentId ?? '')
@@ -618,7 +645,9 @@ function Choose({
 							suggested={suggested(p.name)?.memoryMb}
 							askPort={!suggested(p.name)?.port}
 							room={room(p)}
-							onChange={(c) => change(p.name, c)}
+							onChange={(c) =>
+								p.keepAs && c.kind === 'left-out' ? keepProfiled(p.name, false) : change(p.name, c)
+							}
 						/>
 					))}
 				</ul>
@@ -640,6 +669,17 @@ function Choose({
 								})
 							}
 						/>
+					))}
+				</Section>
+			)}
+
+			{profiled.length > 0 && (
+				<Section
+					title="Only in a profile"
+					hint="docker compose up does not start these. Keep one to make it part of the app."
+				>
+					{profiled.map((p) => (
+						<ProfiledCard key={p.name} part={p} onKeep={(keep) => keepProfiled(p.name, keep)} />
 					))}
 				</Section>
 			)}
@@ -776,12 +816,12 @@ function Choose({
 						<div key={v.name} className="grid items-center gap-x-3.5 gap-y-1 py-2 sm:grid-cols-5">
 							<label htmlFor={`var-${v.name}`} className="min-w-0 sm:col-span-2">
 								<span className="font-mono font-medium break-all">{v.name}</span>
-								{v.required ? (
+								{required(v) ? (
 									<Tag className="ml-2 bg-warn-soft text-warn-ink">Needed</Tag>
 								) : (
 									<Tag className="ml-2">Optional</Tag>
 								)}
-								{v.required && (
+								{required(v) && (
 									<span className="block text-note text-ink-3">
 										{v.reason ?? `${name} cannot start without it.`}
 									</span>
@@ -794,10 +834,10 @@ function Choose({
 									type="password"
 									className={cn(
 										'min-w-0 font-mono',
-										v.required && !values[v.name]?.trim() && 'ring-1 ring-warn/55',
+										required(v) && !values[v.name]?.trim() && 'ring-1 ring-warn/55',
 									)}
 									autoComplete="off"
-									placeholder={v.required ? 'Paste it here' : 'Leave it empty, or paste it'}
+									placeholder={required(v) ? 'Paste it here' : 'Leave it empty, or paste it'}
 									value={values[v.name] ?? ''}
 									onChange={(e) => setValues((x) => ({ ...x, [v.name]: e.target.value }))}
 								/>

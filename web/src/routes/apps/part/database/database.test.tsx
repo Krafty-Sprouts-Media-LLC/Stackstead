@@ -453,6 +453,20 @@ describe("a database part's Settings", () => {
 		canGoBack: false,
 	}
 
+	it('a passed try says when the copy lost its tables owners (#1268)', async () => {
+		const why =
+			"Restored without the app's own owners: the dump's table owners could not be read (it was empty). Its own database user may not reach these tables."
+		api('owner', PG, { [`GET ${W}/services/d1/upgrade`]: { body: { run: { ...RUN, reason: why } } } })
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
+		expect(
+			await screen.findByText(
+				`PostgreSQL 18 tried on a copy: the same rows in all 12 tables and the same answers. The move took about 3 minutes. ${why}`,
+				{},
+				{ timeout: 5000 },
+			),
+		).toBeInTheDocument()
+	})
+
 	it('opens Upgrade now after a passed try, confirmed, for owners only', async () => {
 		let asked: unknown
 		api('owner', PG, {

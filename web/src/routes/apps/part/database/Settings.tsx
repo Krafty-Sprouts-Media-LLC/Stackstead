@@ -245,7 +245,7 @@ export function runWords(r: UpgradeRun): string {
 		case 'running':
 			return `Trying PostgreSQL ${r.to} on a copy…`
 		case 'passed':
-			return `PostgreSQL ${r.to} tried on a copy: the same rows in all ${r.tables} tables and the same answers. The move took ${tookWords(r.took)}.`
+			return `PostgreSQL ${r.to} tried on a copy: the same rows in all ${r.tables} tables and the same answers. The move took ${tookWords(r.took)}.${r.reason ? ` ${r.reason}` : ''}`
 		case 'failed':
 			return r.differences.length
 				? `PostgreSQL ${r.to} tried on a copy did not match: ${r.differences.join('; ')}. Nothing live changed.`

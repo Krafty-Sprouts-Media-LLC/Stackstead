@@ -757,7 +757,7 @@ func TestSet_WorksOutReferencesTheDashboardTypes(t *testing.T) {
 // The names a typed reference may point at include every mail name a mail
 // service fills, so the two lists never drift apart (#1197).
 func TestStacksteadSetsEveryMailName(t *testing.T) {
-	for _, n := range notify.AllMailNames() {
+	for _, n := range notify.FilledMailNames() {
 		if !variables.StacksteadSets(n, nil) {
 			t.Errorf("%s is filled by a mail service but not known as a name Stackstead sets", n)
 		}

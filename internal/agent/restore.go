@@ -263,7 +263,9 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 	var schemaErr error
 	{
 		pr, pwr := io.Pipe()
+		read := make(chan struct{})
 		go func() {
+			defer close(read)
 			_, err := r.Restic.Run(ctx, b.Repo, pw, []string{"dump", b.SnapshotID, "database.dump"}, nil, nil, pwr)
 			_ = pwr.CloseWithError(err)
 		}()
@@ -271,6 +273,7 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 			schemaErr = errors.New(strings.TrimSpace(lastLines(stderr, 3) + " " + err.Error()))
 		}
 		_ = pr.CloseWithError(io.ErrClosedPipe)
+		<-read // restic has ended before the next run reads the repository (#1268)
 	}
 	var source DBExec
 	sourceUser := ""
@@ -279,7 +282,7 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 			source, sourceUser = execIn(ex, n), live.PGUser()
 		}
 	}
-	flags := pgKeepOwners(ctx, execIn(ex, name), user, db, schema.Bytes(), schemaErr, source, sourceUser, func(msg string) { res.Detail = msg })
+	flags, owners := pgKeepOwners(ctx, execIn(ex, name), user, db, schema.Bytes(), schemaErr, source, sourceUser)
 	load := func(flags []string) (stderr string, dumpErr, err error) {
 		pr, pwr := io.Pipe()
 		done := make(chan error, 1)
@@ -297,9 +300,12 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 	if flags == nil && ownersError(stderr, err) {
 		// A role the schema names that was missed: as before #808, rather
 		// than no restore at all. --clean drops what the first try loaded.
-		res.Detail = ownersFailed(user, stderr, err)
+		owners = ownersNote{none: ownersFailed(stderr, err)}
 		stderr, dumpErr, err = load(noOwnerFlags)
 	}
+	// Said on the restore's review screen and in Activity, before Apply.
+	owners.result(res.Backup)
+	res.Detail = owners.words()
 	// A load that fails stops reading the dump, whose stream then breaks:
 	// that is not the cause. Any other dump error is.
 	if dumpErr != nil && (err == nil || !pipeClosed(dumpErr.Error())) {

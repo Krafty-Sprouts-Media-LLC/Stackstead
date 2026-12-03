@@ -50,6 +50,7 @@ If everything maps as it is, the report says *Everything in the file maps to Sta
 | Info | `booking-api: APP_KEY comes from a variable you set in Stackstead.` |
 | Info | `booking-api: port 8000 is served at its web address (HTTPS) instead of a raw port 8000.` |
 | Info | `booking-api: depends_on (cache, db) does not order starts here; all services start together and apps should retry their connections.` |
+| Info | `web: starts once installer is healthy, when they deploy together.` (a `depends_on` with `condition: service_healthy`: set as the part's **Start after**) |
 | Info | `booking-api: traefik labels were dropped; set its web address in Domains.` |
 | Info | `db: imported as an app; managed MariaDB comes later. Its data stays on its volume.` (for a `mariadb` or `mysql` image) |
 
@@ -68,7 +69,7 @@ If everything maps as it is, the report says *Everything in the file maps to Sta
 - **Named volumes** keep their names. A mounted file you added becomes a variable mounted as a file at the same path.
 - **The first port** becomes the app's port, served at its web address with HTTPS. Further published ports are published on the server.
 - **Health checks** written as `CMD` or `CMD-SHELL` become a command health check.
-- **Services with no profile**, as `docker compose up` starts them, and the services they depend on. A service only in a profile (`profiles: [test]`) is left out, and the report names it.
+- **Services with no profile**, as `docker compose up` starts them, and the services they need (through `depends_on`, `links`, `network_mode: service:x` or `volumes_from`). The profiles your repository's `.env` names in `COMPOSE_PROFILES` start too, as they do for `docker compose`. Any other service only in a profile (`profiles: [test]`) is left out; Add an app lists it under **Only in a profile**, with a switch to keep it and the services it needs, and the report names it.
 
 ## What is refused
 

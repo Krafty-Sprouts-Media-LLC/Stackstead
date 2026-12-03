@@ -40,8 +40,22 @@ const (
 var (
 	laravelNames = []string{"MAIL_MAILER", "MAIL_HOST", "MAIL_PORT", "MAIL_USERNAME", "MAIL_PASSWORD", "MAIL_ENCRYPTION",
 		"MAIL_SCHEME", "MAIL_FROM_ADDRESS", "MAIL_FROM_NAME"}
-	nodeNames = []string{"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM"}
+	// SMTP_PASSWORD is the name many Node apps read for the password (#716).
+	nodeNames = []string{"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_PASSWORD", "SMTP_FROM"}
+	// senderNames are other names apps read for the sender, filled with
+	// SMTP_FROM's value (#716). Only a sender, not a login: an app that sets
+	// one itself keeps its own, and the rest is still filled.
+	senderNames = []string{"EMAIL_FROM", "MAIL_FROM"}
 )
+
+// SenderNames are the sender names filled beside a framework's own, when it
+// is not Laravel's (which reads MAIL_FROM_ADDRESS).
+func SenderNames(framework string) []string {
+	if framework == FrameworkLaravel {
+		return nil
+	}
+	return slices.Clone(senderNames)
+}
 
 // MailNames are the variables filled for a framework: Laravel's, Node's, or
 // both when it is not known (WordPress reads neither without a plugin).
@@ -55,9 +69,19 @@ func MailNames(framework string) []string {
 	return append(slices.Clone(laravelNames), nodeNames...)
 }
 
-// AllMailNames are every name Stackstead may fill: an app that sets any of
-// them itself gets none.
-func AllMailNames() []string { return MailNames(FrameworkUnknown) }
+// serverNames are names apps commonly read for a mail server or login of
+// their own that Stackstead never fills: an app that sets one has its own
+// mail, so the apps' password is never filled beside it (#716).
+var serverNames = []string{"SMTP_SERVER", "SMTP_HOSTNAME", "SMTP_USERNAME", "SMTP_LOGIN", "SMTP_URL",
+	"EMAIL_HOST", "EMAIL_HOST_USER", "EMAIL_HOST_PASSWORD", "EMAIL_SERVER", "EMAIL_SERVER_HOST", "EMAIL_SERVER_USER", "EMAIL_SERVER_PASSWORD",
+	"MAIL_SERVER", "MAIL_USER", "MAIL_PASS", "MAILER_DSN", "MAIL_URL"}
+
+// FilledMailNames are every name Stackstead may fill, for any framework.
+func FilledMailNames() []string { return append(MailNames(FrameworkUnknown), senderNames...) }
+
+// AllMailNames are every name Stackstead may fill, and the other names of a
+// mail server or login: an app that sets any of them itself gets none.
+func AllMailNames() []string { return append(MailNames(FrameworkUnknown), serverNames...) }
 
 // FrameworkOf is a part's framework as far as its image says; unknown when
 // it does not, and then both sets are filled.
@@ -77,9 +101,19 @@ func FrameworkOf(s services.Service) string {
 // OwnMailVariables are the mail names the part or its environment sets
 // itself (now, or staged for the next deploy), sorted.
 func OwnMailVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID) ([]string, error) {
+	return ownVariables(ctx, q, wsID, serviceID, AllMailNames())
+}
+
+// OwnSenderVariables are the sender names (EMAIL_FROM, MAIL_FROM) the part
+// or its environment sets itself: its own sender, which it keeps (#716).
+func OwnSenderVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID) ([]string, error) {
+	return ownVariables(ctx, q, wsID, serviceID, senderNames)
+}
+
+func ownVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, names []string) ([]string, error) {
 	rows, err := q.Query(ctx, `select v.name, v.service_id, v.next, v.live from variables v join services s on s.environment_id = v.environment_id
 		where v.workspace_id = $1 and s.id = $2 and s.workspace_id = $1 and (v.service_id is null or v.service_id = $2) and v.name = any($3)`,
-		wsID, serviceID, AllMailNames())
+		wsID, serviceID, names)
 	if err != nil {
 		return nil, err
 	}
@@ -173,10 +207,13 @@ func mailVariables(l AppsLogin, framework, appName string) map[string]variables.
 		"SMTP_PORT":         {Value: port},
 		"SMTP_USER":         {Value: l.Username},
 		"SMTP_PASS":         {Value: l.Password, Secret: true},
+		"SMTP_PASSWORD":     {Value: l.Password, Secret: true},
 		"SMTP_FROM":         {Value: l.From},
+		"EMAIL_FROM":        {Value: l.From},
+		"MAIL_FROM":         {Value: l.From},
 	}
 	out := map[string]variables.Automatic{}
-	for _, n := range MailNames(framework) {
+	for _, n := range append(MailNames(framework), SenderNames(framework)...) {
 		out[n] = all[n]
 	}
 	return out
@@ -236,11 +273,18 @@ func GetAppMail(ctx context.Context, q db.Querier, a actions.Actor, wsID, servic
 	}
 	var appName string
 	_ = q.QueryRow(ctx, `select p.name from projects p where p.id = $1`, s.ProjectID).Scan(&appName)
+	senders, err := OwnSenderVariables(ctx, q, wsID, serviceID)
+	if err != nil {
+		return out, err
+	}
 	switch {
 	case !out.Ready:
 		out.Line = "Add a key for apps in Settings, Mail"
 	case len(own) > 0:
 		out.Line = appName + " sets its own mail settings; the workspace's are not used."
+	case len(senders) > 0:
+		// Its own sender wins over the workspace's (#716).
+		out.Line = out.Provider + ", from its own " + strings.Join(senders, " and ") + ", which " + out.Provider + " must accept. Takes effect at its next deploy."
 	default:
 		out.Line = out.Provider + ", from " + out.From + ". Takes effect at its next deploy."
 	}

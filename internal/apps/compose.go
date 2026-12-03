@@ -43,7 +43,21 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 	if file == nil {
 		return false, ""
 	}
-	plan, err := compose.PlanWith(ctx, file, nil, compose.Options{FromRepo: true, StripDokploy: true})
+	// COMPOSE_PROFILES in the repository's .env starts those profiles, as
+	// docker compose does; the others' services are offered left out.
+	var profiles []string
+	if f.all[".env"] {
+		for _, e := range parseEnvExample(readFile(".env")) {
+			if e.Name == "COMPOSE_PROFILES" {
+				for pr := range strings.SplitSeq(e.Value, ",") {
+					if pr = strings.TrimSpace(pr); pr != "" {
+						profiles = append(profiles, pr)
+					}
+				}
+			}
+		}
+	}
+	plan, err := compose.PlanWith(ctx, file, nil, compose.Options{FromRepo: true, StripDokploy: true, Profiles: profiles, KeepProfiled: true})
 	if err != nil || len(plan.Services) == 0 {
 		why := "it holds no service."
 		if err != nil {
@@ -58,6 +72,9 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 	p.Notes = plan.Report
 	p.groups = plan.Groups
 	p.Found = append(p.Found, fmt.Sprintf("Found a Compose file with %d service%s", len(plan.Services), plural(len(plan.Services))))
+	if len(profiles) > 0 {
+		p.Found = append(p.Found, "Started the profiles `.env` names in COMPOSE_PROFILES: "+quoteAll(profiles))
+	}
 	databases := map[string]compose.PlannedDatabase{}
 	for _, d := range plan.Databases {
 		databases[d.Name] = d
@@ -126,7 +143,7 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 		case databases[ps.Name].Engine != "":
 			d := databases[ps.Name]
 			x.Kind, x.Engine, x.Version = KindDatabase, d.Engine, offered(d.Engine, d.Version)
-			if x.Version != d.Version {
+			if x.Version != d.Version && len(ps.Profiles) == 0 {
 				// A choice to make, so amber, never a tick (#803).
 				p.Warnings = append(p.Warnings, notOffered(d.Engine, d.Version, x.Version))
 			}
@@ -151,9 +168,18 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 				x.MemoryMB = max(256, backing[imageName(ps.Image)])
 			}
 		}
+		// Only in a profile docker compose up does not start: offered left
+		// out, to keep on the page (#1278).
+		// What it is made as when kept is kept beside it (#1278 review).
+		if len(ps.Profiles) > 0 && x.Kind != KindLeftOut {
+			x.Profiles, x.KeepAs, x.KeepWhat, x.Needs = ps.Profiles, x.Kind, x.What, ps.Needs
+			x.Kind = KindLeftOut
+			x.What = "Left out: only in the " + quoteAll(ps.Profiles) + " profile, which `docker compose up` does not start. Keep it to add it."
+		}
 		// The planner makes a published port the web port: those answer on the web.
 		_, store := backing[imageName(ps.Image)]
-		x.Public = ps.Settings.Port > 0 && x.Kind != KindDatabase && x.Kind != KindLeftOut && (x.Kind != KindImage || !store)
+		k := x.madeAs()
+		x.Public = ps.Settings.Port > 0 && k != KindDatabase && k != KindLeftOut && (k != KindImage || !store)
 		p.Parts = append(p.Parts, x)
 	}
 	// What a proxy fronted is public; with none public yet, the first part
@@ -166,7 +192,7 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 		if fronted[p.Parts[i].Name] && p.Parts[i].Port > 0 && p.Parts[i].Kind != KindDatabase && (p.Parts[i].Kind != KindImage || !store) {
 			p.Parts[i].Public = true
 		}
-		any = any || p.Parts[i].Public
+		any = any || p.Parts[i].Public && p.Parts[i].KeepAs == ""
 	}
 	if !any {
 		for i := range p.Parts {
@@ -178,17 +204,22 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 	}
 	for i := range p.Parts {
 		x := &p.Parts[i]
+		// A profiled part is said as it would be made, kept (#1278 review).
+		what := &x.What
+		if x.KeepAs != "" {
+			what = &x.KeepWhat
+		}
 		switch {
-		case x.Kind == KindBuild && x.Public:
-			x.What += fmt.Sprintf(", answers on port %d", x.Port)
-		case x.Kind == KindBuild && x.Planned.Settings.Port == 0:
+		case x.madeAs() == KindBuild && x.Public:
+			*what += fmt.Sprintf(", answers on port %d", x.Port)
+		case x.madeAs() == KindBuild && x.Planned.Settings.Port == 0:
 			// Not on the web, and no port of its own in the file (a worker
 			// started from the same build): it only has to keep running.
 			x.Port, x.Health = 0, nil
 			if len(x.Command) > 0 {
-				x.What += ", started as `" + strings.Join(x.Command, " ") + "`"
+				*what += ", started as `" + strings.Join(x.Command, " ") + "`"
 			}
-			x.What += ", with no address"
+			*what += ", with no address"
 		}
 	}
 	return true, ""
@@ -269,7 +300,7 @@ func frontsBuilt(deps []string, built map[string]bool) bool {
 func composeOnly(file []byte, parts []Part) map[string]bool {
 	used := map[string]bool{}
 	for _, x := range parts {
-		if x.Kind == KindLeftOut || x.Planned == nil {
+		if x.madeAs() == KindLeftOut || x.Planned == nil {
 			continue
 		}
 		for _, v := range x.Planned.Vars {

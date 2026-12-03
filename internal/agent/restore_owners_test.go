@@ -7,7 +7,9 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -44,8 +46,8 @@ func TestRestoreWithoutTheSchemaRunsWithoutOwners(t *testing.T) {
 	if len(l) != 1 || !slices.Contains(l[0], "--no-owner") || !slices.Contains(l[0], "--no-acl") {
 		t.Fatalf("loads = %q, want one without owners", l)
 	}
-	if !strings.Contains(res.Detail, "could not be read") {
-		t.Fatalf("detail = %q", res.Detail)
+	if b := res.Backup; b == nil || b.Owners != proto.OwnersNone || !strings.Contains(b.OwnersWhy, "could not be read") {
+		t.Fatalf("owners = %+v, want none, with why", res.Backup)
 	}
 }
 
@@ -77,8 +79,8 @@ func TestRestoreWithOwnersThatFailsLoadsAgainWithout(t *testing.T) {
 	if len(l) != 2 || slices.Contains(l[0], "--no-owner") || !slices.Contains(l[1], "--no-owner") {
 		t.Fatalf("loads = %q, want one with owners, then one without", l)
 	}
-	if !strings.Contains(res.Detail, "failed") {
-		t.Fatalf("detail = %q", res.Detail)
+	if b := res.Backup; b == nil || b.Owners != proto.OwnersNone || !strings.Contains(b.OwnersWhy, "does not exist") {
+		t.Fatalf("owners = %+v, want none, with why", res.Backup)
 	}
 }
 
@@ -124,5 +126,60 @@ func TestRestoreSaysTheDumpsOwnError(t *testing.T) {
 	res := h.job(proto.JobBackupRestore, ownersJob())
 	if res.OK || !strings.Contains(res.Message, "Could not read the dump") {
 		t.Fatalf("message = %q, want the dump's own error", res.Message)
+	}
+}
+
+// #1268: a role the dump names that is made without a login (no live
+// database to copy it from) is said, and the owners are kept.
+func TestRestoreSaysRolesMadeWithoutALogin(t *testing.T) {
+	h := restoreWorld(t, 100<<30, 1<<30)
+	h.d.execOut = func(cmd []string) (string, bool) {
+		if slices.Contains(cmd, "--schema-only") {
+			return "ALTER TABLE public.items OWNER TO owner1;\n", true
+		}
+		if slices.Contains(cmd, "select rolname from pg_roles") {
+			return "app\npostgres\n", true
+		}
+		return "", false
+	}
+	res := h.job(proto.JobBackupRestore, ownersJob())
+	if !res.OK {
+		t.Fatalf("restore failed: %s", res.Message)
+	}
+	if b := res.Backup; b == nil || b.Owners != proto.OwnersKept || !slices.Equal(b.NoLogin, []string{"owner1"}) {
+		t.Fatalf("owners = %+v, want kept, owner1 without a login", res.Backup)
+	}
+}
+
+// #1268: the restic run that feeds the schema read has ended before the
+// load's own run starts, even when pg_restore stopped reading it early.
+func TestRestoreWaitsForTheSchemaRead(t *testing.T) {
+	h := restoreWorld(t, 100<<30, 1<<30)
+	var mu sync.Mutex
+	running, most := 0, 0
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		switch args[0] {
+		case "stats":
+			return `{"total_size":1024}`, nil
+		case "dump":
+			mu.Lock()
+			running++
+			most = max(most, running)
+			mu.Unlock()
+			time.Sleep(100 * time.Millisecond)
+			mu.Lock()
+			running--
+			mu.Unlock()
+			return "PGDMP-restored", nil
+		}
+		return "", nil
+	}
+	h.d.readsPart = func(cmd []string) bool { return slices.Contains(cmd, "--schema-only") }
+	res := h.job(proto.JobBackupRestore, ownersJob())
+	if !res.OK {
+		t.Fatalf("restore failed: %s", res.Message)
+	}
+	if most != 1 {
+		t.Fatalf("%d restic dumps ran at once, want 1", most)
 	}
 }

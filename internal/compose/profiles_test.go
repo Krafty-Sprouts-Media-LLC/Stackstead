@@ -77,3 +77,52 @@ func TestUnreadableDefaultNotes(t *testing.T) {
 		t.Errorf("says the default holds:\n%s", all)
 	}
 }
+
+// A service with no profile that needs a profiled one through links or
+// network_mode keeps it too (#1278 review).
+func TestProfiledServiceNeededThroughLinksOrNetworkMode(t *testing.T) {
+	file := []byte("services:\n  web:\n    image: nginx:1.27\n    links: [cache]\n  sidecar:\n    image: busybox\n    network_mode: service:vpn\n  cache:\n    image: redis:8\n    profiles: [full]\n  vpn:\n    image: busybox\n    profiles: [full]\n")
+	p, err := Plan(context.Background(), file, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]bool{}
+	for _, s := range p.Services {
+		have[s.Name] = true
+	}
+	if !have["cache"] || !have["vpn"] {
+		t.Fatalf("services = %v, want cache and vpn kept", have)
+	}
+}
+
+// Profiles named in Options start their services.
+func TestProfilesChosen(t *testing.T) {
+	file := []byte("services:\n  web:\n    image: nginx:1.27\n  worker:\n    image: busybox\n    profiles: [prod]\n")
+	p, err := PlanWith(context.Background(), file, nil, Options{Profiles: []string{"prod"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Services) != 2 {
+		t.Fatalf("services = %+v", p.Services)
+	}
+}
+
+// What the plan says of a profiled service holds only if it is kept, and a
+// build target is said (#1278 review).
+func TestProfiledNotesSayIfKept(t *testing.T) {
+	file := []byte("services:\n  web:\n    image: nginx\n  tests:\n    build:\n      context: .\n      target: test\n    profiles: [test]\n    shm_size: 1g\n  tools:\n    build: ../other\n    profiles: [dev]\n")
+	p, err := PlanWith(context.Background(), file, nil, Options{FromRepo: true, KeepProfiled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, l := range p.Report {
+		said = append(said, l.Text)
+		if strings.Contains(l.Text, "tests:") && !strings.HasPrefix(l.Text, "If tests is kept: ") || strings.Contains(l.Text, "tools:") && !strings.HasPrefix(l.Text, "If tools is kept: ") {
+			t.Fatalf("report line %q, want it said only if kept", l.Text)
+		}
+	}
+	if all := strings.Join(said, "\n"); !strings.Contains(all, "builds the test stage") || !strings.Contains(all, "If tools is kept: tools: builds from another repository") {
+		t.Fatalf("report = %q, want the target said", said)
+	}
+}
