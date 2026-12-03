@@ -6,9 +6,21 @@
 # linux/amd64 and linux/arm64, install-control.sh and SHA256SUMS. Install or
 # upgrade a server with: make deploy HOST=<address> VERSION=<tag>
 name: release
+#
+# Run by hand (Actions, release, Run workflow), it only prunes the release
+# bucket: it keeps the channel indexes, the newest 3 final releases, the
+# newest pre-release and what those need first, and removes the rest. Tick
+# "dry run" to only list what it would remove. GitHub releases are never
+# touched.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: only list what would be removed"
+        type: boolean
+        default: true
 permissions:
   contents: write
   actions: read  # to read CI's result on the tagged commit
@@ -17,7 +29,26 @@ concurrency:
   group: release
   cancel-in-progress: false
 jobs:
+  prune:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Prune the release bucket
+        env:
+          STACKSTEAD_SIGNING_KEY: ${{ secrets.STACKSTEAD_SIGNING_KEY }}
+          RELEASE_BUCKET: ${{ secrets.RELEASE_BUCKET }}
+          RELEASE_ENDPOINT: ${{ secrets.RELEASE_ENDPOINT }}
+          RELEASE_KEY_ID: ${{ secrets.RELEASE_KEY_ID }}
+          RELEASE_KEY_SECRET: ${{ secrets.RELEASE_KEY_SECRET }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: go run ./tools/task prune
   release:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
