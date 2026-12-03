@@ -395,6 +395,8 @@
 	/* V7's log lines (redesign/v7 .d7-tail .term). */
 	--leading-term: 1.7;
 	--leading-tip: 1.45;
+	/* A command line's own height (redesign/v7 .cmd: the font's normal line). */
+	--leading-cmd: normal;
 	/* V7's lined-up rows fold to two lines below this width (redesign/v7 .d7 @container 820px). */
 	--container-fold: 820px;
 	/* V7's problem strip puts its fix at the right from this width (redesign/v7 .v7c @container 1100px). */
@@ -403,6 +405,8 @@
 	--container-charts-4: 881px;
 	--container-charts-2: 561px;
 	--container-map: 1060px;
+	/* V7's Addresses tables fold to two columns below this width (redesign/v7 .dm7 @container 900px). */
+	--container-dm7: 900px;
 	/* The room the assistant panel has beside the page: the screen below the 54px top bar. */
 	--spacing-dock: calc(100svh - 54px);
 }
@@ -990,6 +994,27 @@
 	}
 }
 
+/* V7 Addresses, version b (redesign/v7 .dm7-head, .dm7-row, .dm7-in, .dm7-wait). */
+@utility grid-cols-dm7 {
+	grid-template-columns: minmax(220px, 1.3fr) minmax(200px, 1.4fr) 130px 170px 150px;
+}
+@utility grid-cols-dm7-in {
+	grid-template-columns: minmax(220px, 1.3fr) minmax(220px, 1.4fr) minmax(160px, 1.2fr) 200px;
+}
+@utility grid-cols-dm7-wait {
+	grid-template-columns: minmax(220px, 1.3fr) minmax(0, 3fr) auto;
+}
+/* The add row's box (redesign/v7 .dm7-add .input: flex 1 1 280px). */
+@utility flex-add {
+	flex: 1 1 280px;
+}
+@utility grid-cols-dm7-fold {
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+/* The main address's row (redesign/v7 .dm7-row.is-main): the brand tint at 45%. */
+@utility main-row-tint {
+	background: color-mix(in srgb, var(--brand-soft) 45%, transparent);
+}
 /* ---------------------------------------------------------------- V7 variables (redesign/v7 .v7-* of tabVars7b) */
 @theme {
 	/* The .env editor's lines and their numbers (13px, 1.7). */

@@ -82,7 +82,7 @@ export function ProjectStandard({
 	const jobs: [string, string][] = [
 		['Address, HTTPS, routing', "Stackstead's proxy, certificates by themselves"],
 		['Compression, security headers', 'The proxy: zstd and gzip; headers unless the app sends its own'],
-		['Upload size', 'Set on each domain, on its Domains'],
+		['Upload size', 'Set for every address, on its Addresses'],
 		['Health', 'Checked before going live and every minute after'],
 		['Copies, deploys, rollback', 'One switch at a time; any of the last 5 versions'],
 		['Scheduled jobs', 'Scheduled parts, alerted when one fails or is missed'],
