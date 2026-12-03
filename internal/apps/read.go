@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -186,23 +188,81 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	if i := slices.Index(candidates, repo.ComposeFile); i > 0 {
 		candidates = append([]string{repo.ComposeFile}, slices.Delete(candidates, i, i+1)...)
 	}
+	// Each candidate is tried on a copy, so one that fails or gives way
+	// leaves nothing behind (#1144).
 	var composeFile []byte
 	usedCompose := false
+	var failed [][2]string    // file, why
+	var because []string      // why a file was passed over, said on the page
+	var overrides [][2]string // override file, its base: said once a file is read
+	var dbOnly *Proposal      // the first file that builds nothing, kept in case no other does
+	var dbOnlyFile []byte
+	var dbOnlyName string
 	for _, c := range candidates {
-		composeFile = readFile(c)
+		b := readFile(c)
 		if readErr != nil {
 			return p, readErr
 		}
-		if fromCompose(ctx, &p, f, composeFile, readFile) {
-			usedCompose = true
-			f.composeUsed = c
-			break
+		if b == nil {
+			continue
 		}
+		// A production file can be an override of a development one; a file
+		// the person chose is read as chosen.
+		if c != repo.ComposeFile && slices.Contains(f.prod, c) {
+			if base := overrideOf(b, f.compose, readFile); base != "" {
+				overrides = append(overrides, [2]string{c, base})
+				continue
+			}
+		}
+		q := p
+		q.Found, q.Warnings, q.Todo, q.Parts = slices.Clone(p.Found), slices.Clone(p.Warnings), slices.Clone(p.Todo), nil
+		ok, why := fromCompose(ctx, &q, f, b, readFile)
+		if !ok {
+			failed = append(failed, [2]string{c, why})
+			continue
+		}
+		// A file that builds nothing (a production file with only
+		// databases) gives way to a later one that builds the app.
+		// A file the person chose is read as chosen.
+		if !hasBuild(q.Parts) && c != repo.ComposeFile {
+			if dbOnly == nil {
+				dbOnly, dbOnlyFile, dbOnlyName = &q, b, c
+			}
+			continue
+		}
+		if dbOnly != nil {
+			because = append(because, "`"+dbOnlyName+"` holds only "+strings.Join(partNames(dbOnly.Parts), ", ")+", so `"+c+"`, which builds the app, was read.")
+		}
+		p, composeFile, f.composeUsed, usedCompose = q, b, c, true
+		break
+	}
+	if !usedCompose && dbOnly != nil {
+		p, composeFile, f.composeUsed, usedCompose = *dbOnly, dbOnlyFile, dbOnlyName, true
+	}
+	for _, o := range overrides {
+		w := "`" + o[0] + "` only changes services of `" + o[1] + "` (an override file, used with `-f " + o[1] + " -f " + o[0] + "`), so it is not read alone, which would leave out what `" + o[1] + "` holds."
+		if f.composeUsed == o[1] {
+			w += " `" + o[1] + "` was read; the override's changes are not applied: set them on the parts once the app is added."
+		}
+		p.Warnings = append(p.Warnings, w)
+	}
+	for _, x := range failed {
+		// An amber warning with the whole reason and what was left out,
+		// never a tick (#894), naming what was read instead (#1144).
+		instead := "The Compose file could not be read, so the Dockerfile was used instead."
+		switch {
+		case usedCompose:
+			instead = "`" + x[0] + "` could not be read, so `" + f.composeUsed + "` was read instead."
+		case len(failed) > 1:
+			instead = "`" + x[0] + "` could not be read, so the Dockerfile was used instead."
+		}
+		p.Warnings = append(p.Warnings, instead+"\n"+x[1])
 	}
 	p.ComposeFile = f.composeUsed
 	p.ComposeFiles = candidates
 	if usedCompose {
 		sayComposeChoice(&p, candidates, f.composeUsed)
+		p.Found = append(p.Found, because...)
 		// A Compose file with no part built here (databases for local
 		// work, say) still has the app itself in the repository.
 		if !hasBuild(p.Parts) {
@@ -550,6 +610,87 @@ func typedVars(x Part) []string {
 	out := make([]string, 0, len(keys))
 	for _, k := range keys {
 		out = append(out, x.Planned.Settings.FromVars[k])
+	}
+	return out
+}
+
+// partNames are the parts' names.
+func partNames(parts []Part) []string {
+	out := make([]string, 0, len(parts))
+	for _, x := range parts {
+		out = append(out, x.Name)
+	}
+	return out
+}
+
+// overrideOf is the base Compose file that file only changes (an override,
+// meant for -f base -f file), or "". Read alone, an override drops what the
+// base holds, such as the database (#1144). It is one when every service it
+// names is in the base, and either a service has no image and no build (it
+// cannot run on its own, and does not extend another) or a service with no
+// depends_on of its own needs one the base has and it lacks.
+func overrideOf(file []byte, bases []string, readFile func(string) []byte) string {
+	over := composeServices(file)
+	if len(over) == 0 {
+		return ""
+	}
+	for _, name := range bases {
+		base := composeServices(readFile(name))
+		if len(base) == 0 {
+			continue
+		}
+		inBase, partial, needs := true, false, false
+		for s, def := range over {
+			b, ok := base[s]
+			if !ok {
+				inBase = false
+				break
+			}
+			if def["image"] == nil && def["build"] == nil && def["extends"] == nil {
+				partial = true
+			}
+			// A service that says its own depends_on is a whole one: a
+			// production file may leave out a development-only service.
+			if def["depends_on"] == nil {
+				for _, d := range dependsOn(b["depends_on"]) {
+					if _, has := over[d]; !has {
+						needs = true
+					}
+				}
+			}
+		}
+		if inBase && (partial || needs) {
+			return name
+		}
+	}
+	return ""
+}
+
+// composeServices are a Compose file's services as written.
+func composeServices(file []byte) map[string]map[string]any {
+	var doc struct {
+		Services map[string]map[string]any `yaml:"services"`
+	}
+	if file == nil || yaml.Unmarshal(file, &doc) != nil {
+		return nil
+	}
+	return doc.Services
+}
+
+// dependsOn reads depends_on in its list or its map form.
+func dependsOn(v any) []string {
+	var out []string
+	switch d := v.(type) {
+	case []any:
+		for _, x := range d {
+			if s, ok := x.(string); ok {
+				out = append(out, s)
+			}
+		}
+	case map[string]any:
+		for k := range d {
+			out = append(out, k)
+		}
 	}
 	return out
 }
