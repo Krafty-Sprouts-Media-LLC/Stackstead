@@ -276,7 +276,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		if err == nil {
 			break
 		}
-		less, notes, left, ok := leaveOut(file, written, err)
+		less, notes, left, ok := leaveOut(file, written, err, typedVars)
 		if !ok {
 			return ImportPlan{}, fmt.Errorf("this Compose file could not be read: %w", err)
 		}

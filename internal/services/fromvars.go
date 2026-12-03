@@ -262,6 +262,17 @@ func (s Settings) Filled(vars map[string]string) (out Settings, problems []strin
 	for _, k := range keys {
 		r := Interpolate(s.FromVars[k], lookup)
 		values[k] = strings.TrimSpace(r.Value)
+		// A variable set but empty that leaves the setting empty: Compose
+		// refuses it, so the deploy is held too, never the stored value
+		// used in its place (#1238).
+		if values[k] == "" {
+			for _, u := range r.Uses {
+				if v, set := vars[u]; set && strings.TrimSpace(v) == "" {
+					problems = append(problems, fmt.Sprintf("its %s is written as %s, and %s is set but empty; give it a value, or remove it.", fromWords[k][0], s.FromVars[k], u))
+					break
+				}
+			}
+		}
 	}
 	bad := func(k string) {
 		w := fromWords[k]

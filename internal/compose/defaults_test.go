@@ -264,7 +264,8 @@ func TestPlan_TypedSmallCases(t *testing.T) {
 		"warn: web: cpus is written as \"${WEB_CPUS:+2}\", which is empty while WEB_CPUS is not set, so it has no CPU limit.",
 		"web: shm_size is written as \"$${SHM}\", which could not be read; it was left out.",
 		"web: deploy.resources.reservations.devices[0].count is written as \"${GPUS:-several}\", which could not be read; it was left out.",
-		"w13: shm_size is written as \"${S13:-lots}\", which could not be read; it was left out.",
+		// #1238: read from S13 at each deploy, so setting S13 sets it.
+		"w13: shm_size is written as \"${S13:-lots}\", whose default cannot be read; it is read from S13 at each deploy, which waits until that is a value it can read.",
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("no note %q in:\n%s", want, all)

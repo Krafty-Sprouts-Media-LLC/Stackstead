@@ -95,6 +95,11 @@ func healthOf(words []string) *services.Health {
 // envLine is one variable in an example file.
 type envLine struct {
 	Name, Value string
+	fromExample bool // listed in the example file
+	// A Compose setting reads it (#1238); state and note, when set, are
+	// how it is offered.
+	typed       bool
+	state, note string
 }
 
 // parseEnvExample reads an .env.example: each name once, in order, with its
@@ -119,7 +124,7 @@ func parseEnvExample(b []byte) []envLine {
 		} else if i := strings.Index(v, " #"); i >= 0 {
 			v = strings.TrimSpace(v[:i])
 		}
-		out = append(out, envLine{Name: m[1], Value: v})
+		out = append(out, envLine{Name: m[1], Value: v, fromExample: true})
 	}
 	return out
 }

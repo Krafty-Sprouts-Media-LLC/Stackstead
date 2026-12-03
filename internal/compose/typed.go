@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -378,7 +379,12 @@ var (
 // them), so one field never makes the whole file unreadable (#1229). The
 // note shows the value as orig, the file as written, has it. ok is false
 // when err names no field that could be taken out.
-func leaveOut(file, orig []byte, err error) (out []byte, notes []ReportLine, left [][2]string, ok bool) {
+//
+// A service's field written with a variable whose default cannot be read
+// (shm_size: ${S:-lots}) is taken out of what is loaded but kept in left
+// only when it is not in written: it is still read from the variable at each
+// deploy, so setting the variable sets it (#1238).
+func leaveOut(file, orig []byte, err error, written map[string]map[string]string) (out []byte, notes []ReportLine, left [][2]string, ok bool) {
 	paths := fieldPath.FindAllStringSubmatch(err.Error(), -1)
 	if len(paths) == 0 {
 		return nil, nil, nil, false
@@ -420,6 +426,11 @@ func leaveOut(file, orig []byte, err error) (out []byte, notes []ReportLine, lef
 		}
 		ok = true
 		if top == "services" {
+			if e, viaVar := written[name][pathText(steps)]; viaVar && fromVarPaths[pathText(steps)] && len(services.Interpolate(e, unset).Uses) > 0 {
+				notes = append(notes, ReportLine{Level: Warn, Text: fmt.Sprintf("%s: %s is written as %s, whose default cannot be read; it is read from %s at each deploy, which waits until that is a value it can read.",
+					name, pathText(steps), quoted(e), strings.Join(varNames(e), " or "))})
+				continue
+			}
 			left = append(left, [2]string{name, pathText(steps)})
 		}
 		notes = append(notes, ReportLine{Level: Warn, Text: fmt.Sprintf("%s%s: %s is written as %v, which could not be read; it was left out.", word, name, pathText(steps), quoted(value))})
@@ -430,6 +441,24 @@ func leaveOut(file, orig []byte, err error) (out []byte, notes []ReportLine, lef
 	out, mErr := yaml.Marshal(doc)
 	return out, notes, left, mErr == nil
 }
+
+// fromVarPaths are the fields a variable sets at each deploy (fromVars).
+var fromVarPaths = map[string]bool{"shm_size": true, "stop_grace_period": true, "deploy.replicas": true, "mem_limit": true, "cpus": true,
+	"deploy.resources.limits.memory": true, "deploy.resources.limits.cpus": true,
+	"healthcheck.interval": true, "healthcheck.timeout": true, "healthcheck.start_period": true, "healthcheck.retries": true}
+
+// varNames are the variables a value refers to, in order, each once.
+func varNames(s string) []string {
+	var out []string
+	for _, m := range varRef.FindAllStringSubmatch(s, -1) {
+		if !slices.Contains(out, m[1]) {
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
+var varRef = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)`)
 
 func quoted(v any) string {
 	if s, ok := v.(string); ok {

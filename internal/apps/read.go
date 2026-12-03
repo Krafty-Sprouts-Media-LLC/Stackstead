@@ -347,6 +347,10 @@ func withComposeVars(env []envLine, parts []Part) []envLine {
 	for _, e := range env {
 		have[e.Name] = true
 	}
+	// What each part's file says a typed setting's variable is without a
+	// value, by variable, then by part (#1238).
+	typedDefaults := map[string][][2]string{}
+	unreadable := map[string]string{}
 	for _, x := range parts {
 		if x.Planned == nil || x.Kind == KindLeftOut || x.Kind == KindDatabase {
 			continue
@@ -360,22 +364,88 @@ func withComposeVars(env []envLine, parts []Part) []envLine {
 		// A setting the file writes with a variable (mem_limit:
 		// ${VIDEO_WORKER_MEMORY:-3g}) is read from it at each deploy: the
 		// variable is offered with the file's default (#1236).
-		defaults := map[string]string{}
-		for _, e := range typedVars(x) {
+		for _, k := range typedKeys(x) {
+			e := x.Planned.Settings.FromVars[k]
 			r := services.Interpolate(e, func(string) (string, bool) { return "", false })
 			names = append(names, r.Uses...)
-			if len(r.Uses) == 1 && len(r.Needs) == 0 && strings.TrimSpace(r.Value) != "" {
-				defaults[r.Uses[0]] = strings.TrimSpace(r.Value)
+			if len(r.Uses) != 1 || len(r.Needs) > 0 {
+				continue
+			}
+			n, d := r.Uses[0], strings.TrimSpace(r.Value)
+			typedDefaults[n] = append(typedDefaults[n], [2]string{x.Name, d})
+			if d != "" && !readableAlone(k, e) {
+				unreadable[n] = d
 			}
 		}
 		for _, n := range names {
 			if !have[n] {
 				have[n] = true
-				env = append(env, envLine{Name: n, Value: defaults[n]})
+				env = append(env, envLine{Name: n})
 			}
 		}
 	}
+	for i := range env {
+		ds, ok := typedDefaults[env[i].Name]
+		if !ok {
+			continue
+		}
+		e := &env[i]
+		e.typed = true
+		if e.Value != "" || e.fromExample {
+			continue // the example's value is what the app is given
+		}
+		distinct := map[string]bool{}
+		for _, d := range ds {
+			distinct[d[1]] = true
+		}
+		switch {
+		case unreadable[e.Name] != "":
+			e.state, e.note = VarNeed, "The Compose file's default, "+unreadable[e.Name]+", cannot be read. Give a value such as 1g or 30s."
+		case len(distinct) > 1:
+			var each []string
+			for _, d := range ds {
+				v := d[1]
+				if v == "" {
+					v = "none"
+				}
+				each = append(each, d[0]+" "+v)
+			}
+			e.state, e.note = VarEmpty, "Left unset, so each part keeps its own default from the Compose file ("+strings.Join(each, ", ")+"). Set it to give them all one value."
+		case ds[0][1] == "":
+			e.state, e.note = VarEmpty, "Left unset: the Compose file does without it."
+		default:
+			e.state, e.note, e.Value = VarDefault, ds[0][1], ds[0][1]
+		}
+	}
 	return env
+}
+
+// typedKeys are the settings a part's file writes with a variable, sorted.
+func typedKeys(x Part) []string {
+	if x.Planned == nil {
+		return nil
+	}
+	keys := make([]string, 0, len(x.Planned.Settings.FromVars))
+	for k := range x.Planned.Settings.FromVars {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// readableAlone says whether a setting written as e can be read with no
+// variable set: an unreadable default (shm_size: ${S:-lots}) needs a value.
+func readableAlone(key, e string) bool {
+	st := services.Defaults()
+	st.Health = services.Health{Kind: "exec", Command: []string{"true"}}
+	st.FromVars = map[string]string{key: e}
+	_, problems := st.Filled(map[string]string{})
+	for _, p := range problems {
+		if strings.Contains(p, "which gives") {
+			return false
+		}
+	}
+	return true
 }
 
 func foundEnv(p *Proposal, f files, env []envLine) {
@@ -475,9 +545,14 @@ func classify(env []envLine, parts []Part, composeOnly map[string]bool) []Var {
 	for _, e := range env {
 		v := Var{Name: e.Name}
 		switch {
+		case e.state != "":
+			v.State, v.Note = e.state, e.note
+			if e.state == VarDefault {
+				v.Value = e.Value
+			}
 		case e.Name == "PORT" && port > 0:
 			v.State, v.Note = VarSet, fmt.Sprintf("%d, from the Dockerfile", port)
-		case limitName.MatchString(e.Name):
+		case limitName.MatchString(e.Name) && !e.typed:
 			v.State, v.Note = VarOut, "Stackstead sets limits itself"
 		case strings.Contains(e.Name, "DOKPLOY") || composeOnly[e.Name]:
 			v.State, v.Note = VarOut, "Only the Compose file used it"

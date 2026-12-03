@@ -1,0 +1,73 @@
+// Review of #1237 (#1238): the edge cases of Compose settings written with a
+// variable, as Add an app offers them.
+package apps
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+)
+
+// One variable, two defaults: each part keeps its own until the variable
+// is set, as Compose does, and the page says so.
+func TestOneVariableTwoDefaults(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  w1:\n    build: .\n    command: [node, a.js]\n    mem_limit: ${SHARED_MEM:-1g}\n  w2:\n    build: .\n    command: [node, b.js]\n    mem_limit: ${SHARED_MEM:-4g}\n",
+		"Dockerfile":   dockerfileApp,
+	}))
+	v := vars(p)["SHARED_MEM"]
+	if v.State != VarEmpty || v.Value != "" || !strings.Contains(v.Note, "w1 1g") || !strings.Contains(v.Note, "w2 4g") {
+		t.Fatalf("SHARED_MEM = %+v, want left unset with each part's default said", v)
+	}
+	if m := partService(part(t, p, "w2"), p).Settings.MemoryBytes; m != 4<<30 {
+		t.Fatalf("w2 memory %d, want its own 4g", m)
+	}
+}
+
+// *_MEMORY_LIMIT and *_CPU_LIMIT, the commonest names, follow the variable
+// like any other.
+func TestLimitNamesFollowTheVariable(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    mem_limit: ${WEB_MEMORY_LIMIT:-1g}\n    cpus: ${WEB_CPU_LIMIT:-0.5}\n",
+		"Dockerfile":   dockerfileApp,
+	}))
+	v := vars(p)
+	if v["WEB_MEMORY_LIMIT"].State != VarDefault || v["WEB_MEMORY_LIMIT"].Value != "1g" || v["WEB_CPU_LIMIT"].State != VarDefault {
+		t.Fatalf("WEB_MEMORY_LIMIT = %+v, WEB_CPU_LIMIT = %+v, want offered with their defaults", v["WEB_MEMORY_LIMIT"], v["WEB_CPU_LIMIT"])
+	}
+	st := partService(part(t, p, "web"), p).Settings
+	if st.FromVars[services.FromMemory] != "${WEB_MEMORY_LIMIT:-1g}" || st.FromVars[services.FromCPU] != "${WEB_CPU_LIMIT:-0.5}" {
+		t.Fatalf("from variables: %v", st.FromVars)
+	}
+}
+
+// ${W2_CPUS:-} can do without a value: it is not asked for.
+func TestEmptyDefaultIsOptional(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    cpus: ${W2_CPUS:-}\n",
+		"Dockerfile":   dockerfileApp,
+	}))
+	if v := vars(p)["W2_CPUS"]; v.State == VarNeed {
+		t.Fatalf("W2_CPUS = %+v, want not asked for", v)
+	}
+}
+
+// A default that cannot be read: the variable is asked for, and setting it
+// later sets the shared memory (under the part's memory limit).
+func TestUnreadableDefaultIsAskedFor(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    shm_size: ${S:-lots}\n",
+		"Dockerfile":   dockerfileApp,
+	}))
+	if v := vars(p)["S"]; v.State != VarNeed || !strings.Contains(v.Note, "lots") {
+		t.Fatalf("S = %+v, want asked for, its default said", v)
+	}
+	st := partService(part(t, p, "web"), p).Settings
+	if st.FromVars[services.FromShm] != "${S:-lots}" {
+		t.Fatalf("shared memory not read from S: %v", st.FromVars)
+	}
+	if got, problems := st.Filled(map[string]string{"S": "64m"}); len(problems) > 0 || got.ShmBytes != 64<<20 {
+		t.Fatalf("S=64m: shm %d, problems %v", got.ShmBytes, problems)
+	}
+}
