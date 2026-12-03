@@ -16,6 +16,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/pkg/stdcopy"
@@ -154,7 +155,12 @@ func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout
 		// Whoever reads the output stopped (pg_restore reading only a dump's
 		// table of contents): nothing reads the container's output any more,
 		// so it would block on it until the job's time ran out (#1268).
-		_, _ = d.c.ContainerKill(context.WithoutCancel(ctx), id, client.ContainerKillOptions{Signal: "KILL"})
+		// The attach stream is closed first: while the daemon is blocked
+		// writing to it, a kill can wait on it too.
+		att.Close()
+		kctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		_, _ = d.c.ContainerKill(kctx, id, client.ContainerKillOptions{Signal: "KILL"})
+		cancel()
 	}
 	code := -1
 	select {
