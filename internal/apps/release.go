@@ -152,16 +152,29 @@ func runsIn(dockerfile, rel string) bool {
 					here = false
 				case into && (src == rel || from && strings.HasSuffix(src, "/"+rel)):
 					here = true
-				case !from && strings.HasPrefix(src, rel+"/") && (into || path.Base(dest) == path.Base(src)):
+				case !from && src == rel:
+					// Into a folder of its own (COPY web ./web).
+					here = false
+				case !from && strings.HasPrefix(src, rel+"/") && (into || inWorkdir(dest, workdir) && path.Base(dest) == path.Base(src)):
 					// Its files one by one, where it works or into
-					// folders named as in it (COPY web/src ./src): its
-					// contents are here, not a folder of it (#1195 low).
+					// folders of it named as in it (COPY web/src ./src):
+					// its contents are here, not a folder of it (#1195 low).
 					here = true
 				}
 			}
 		}
 	}
 	return here
+}
+
+// inWorkdir says dest is a direct child of the folder the stage works in:
+// ./src, or /app/src under WORKDIR /app.
+func inWorkdir(dest, workdir string) bool {
+	if !strings.HasPrefix(dest, "/") {
+		dest = strings.TrimPrefix(path.Clean(dest), "./")
+		return dest != "." && !strings.Contains(dest, "/")
+	}
+	return workdir != "" && path.Dir(path.Clean(dest)) == path.Clean(workdir)
 }
 
 // firstBuilt is the first part built from the repository, where the engine
