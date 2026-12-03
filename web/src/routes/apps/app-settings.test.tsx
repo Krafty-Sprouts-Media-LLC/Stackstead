@@ -265,6 +265,23 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 		)
 	})
 
+	it('Start after sets the parts this one waits to be healthy for (#881)', async () => {
+		let sent: unknown
+		api([web, db], {
+			[`PATCH ${W}/services/v1/settings`]: (b: unknown) => {
+				sent = b
+				return { body: { ok: true } }
+			},
+		})
+		renderAt('/w1/apps/telema/settings?part=Web')
+		await userEvent.click(await screen.findByRole('button', { name: 'Health & restarts' }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Change Start after' }))
+		const box = await screen.findByRole('textbox', { name: 'Start after' })
+		await userEvent.type(box, 'installer, migrate')
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+		await waitFor(() => expect(sent).toMatchObject({ settings: { waitFor: ['installer', 'migrate'] } }))
+	})
+
 	it('an old address that names a part’s code opens the app’s Code & build', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?part=v1&sec=code')
