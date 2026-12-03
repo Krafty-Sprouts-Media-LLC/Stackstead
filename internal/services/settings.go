@@ -26,6 +26,7 @@ const (
 	MaxHealthTimeout     = 60 * time.Minute
 	MaxReplicas          = 20
 	MaxShmBytes          = 16 << 30 // the most /dev/shm a part may have (#761)
+	MaxMemoryBytes       = 4 << 40  // the most memory a part may be limited to (#1238)
 )
 
 // Duration is a time.Duration written as "30s" or "5m" in JSON. A plain
@@ -214,8 +215,8 @@ func (s *Settings) Check() error {
 	if s.CPU < 0 || s.CPU > 256 {
 		return actions.Invalid("The CPU limit must be between 0 (no limit) and 256 cores.")
 	}
-	if s.MemoryBytes != 0 && s.MemoryBytes < 6<<20 {
-		return actions.Invalid("The memory limit must be at least 6 MB, or 0 for no limit.")
+	if s.MemoryBytes != 0 && (s.MemoryBytes < 6<<20 || s.MemoryBytes > MaxMemoryBytes) {
+		return actions.Invalid("The memory limit must be at least 6 MB and at most 4 TB, or 0 for no limit.")
 	}
 	if s.ShmBytes < 0 || s.ShmBytes > MaxShmBytes {
 		return actions.Invalid("Shared memory must be between 0 (Docker's 64 MB) and 16 GB.")

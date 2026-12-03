@@ -1118,7 +1118,7 @@ func requiredVars(p Plan) []Problem {
 	}
 	if len(p.Unreadable) > 0 {
 		out = append(out, Problem{
-			What:    p.Service.Name + "'s settings can't be read from its variables: " + strings.Join(p.Unreadable, " "),
+			What:    p.Service.Name + "'s settings can't be read from its variables: " + strings.TrimSuffix(strings.Join(p.Unreadable, " "), "."),
 			Matters: "Its file sets these from variables, and Compose would not start it with these values.",
 			ToDo:    "Change the variables to a value that can be read, then deploy again.",
 		})
