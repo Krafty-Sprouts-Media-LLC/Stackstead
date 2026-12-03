@@ -40,6 +40,9 @@ func (d *diskDocker) RemoveImageID(_ context.Context, id string) error {
 	return nil
 }
 
+// Pull downloads nothing: the image is already listed.
+func (d *diskDocker) Pull(context.Context, string, *proto.RegistryAuth) error { return nil }
+
 const gb = int64(1) << 30
 
 // diskFixture is a server with one image of each kind.
@@ -175,6 +178,11 @@ func TestNormRef(t *testing.T) {
 		"ghcr.io/acme/web:v3":          "ghcr.io/acme/web:v3",
 		"localhost:5000/web":           "localhost:5000/web:latest",
 		"ghcr.io/acme/web:v3@sha256:a": "ghcr.io/acme/web@sha256:a",
+		// Docker Hub written in full, either way, is the same image (#845 review).
+		"docker.io/nginx:1.25":        "docker.io/library/nginx:1.25",
+		"docker.io/library/nginx":     "docker.io/library/nginx:latest",
+		"index.docker.io/acme/web:v1": "docker.io/acme/web:v1",
+		"index.docker.io/nginx":       "docker.io/library/nginx:latest",
 	} {
 		if got := normRef(in); got != want {
 			t.Errorf("normRef(%q) = %q, want %q", in, got, want)
@@ -203,5 +211,71 @@ func TestDiskReportMeasuresOnceAMinute(t *testing.T) {
 	now = now.Add(2 * time.Minute)
 	if _, _ = r.DiskReport(ctx); d.measured != 4 {
 		t.Fatalf("measured %d times, want a fresh measure after a minute", d.measured)
+	}
+}
+
+// A rollback written "docker.io/nginx:1.25" keeps the image Docker lists as
+// "nginx:1.25", whatever spelling the helper tracked it under.
+func TestDiskClearKeepsARollbackWrittenInFull(t *testing.T) {
+	r, d := diskFixture(t)
+	d.use.Images = append(d.use.Images, docker.DiskImage{ID: "sha256:hub", Refs: []string{"nginx:1.25"}, Size: gb, Unique: gb})
+	r.images["nginx:1.25"] = true
+	r.desired.KeepImages = append(r.desired.KeepImages, "docker.io/nginx:1.25")
+	if _, err := r.DiskClear(context.Background(), []string{"sha256:hub"}); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(d.removed, "sha256:hub") {
+		t.Fatal("a rollback written in full was removed")
+	}
+}
+
+// An older download without a name is left alone when other software uses
+// the same repository: it may be theirs (Dokploy upgraded its postgres:16).
+func TestDiskClearLeavesANamelessImageOtherSoftwareMayOwn(t *testing.T) {
+	r, d := diskFixture(t)
+	d.use.Images = append(d.use.Images, docker.DiskImage{ID: "sha256:oldpg", Refs: []string{"postgres@sha256:ccc"}, Size: gb, Unique: gb})
+	r.images["postgres:16"] = true
+	r.foreign["postgres:16"] = true
+	rep, err := r.DiskReport(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range rep.Clearable {
+		if x.ID == "sha256:oldpg" {
+			t.Fatal("a nameless image of a repository other software uses is offered")
+		}
+	}
+	if _, _ = r.DiskClear(context.Background(), []string{"sha256:oldpg"}); slices.Contains(d.removed, "sha256:oldpg") {
+		t.Fatal("a nameless image of a repository other software uses was removed")
+	}
+}
+
+// An image pulled for a deploy that has not started yet stays: the deploy's
+// next step runs it.
+func TestDiskClearKeepsAnImageJustPulled(t *testing.T) {
+	r, d := diskFixture(t)
+	if err := r.pullImage(context.Background(), "ghcr.io/acme/web:v0", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _ = r.DiskClear(context.Background(), []string{"sha256:old"}); slices.Contains(d.removed, "sha256:old") {
+		t.Fatal("an image just pulled for a deploy was removed")
+	}
+}
+
+// An image already gone when it is removed counts as removed, and the helper
+// stops tracking it under the name it was written with.
+func TestDiskClearCountsAGoneImageAndForgetsItsName(t *testing.T) {
+	r, d := diskFixture(t)
+	d.use.Images = append(d.use.Images, docker.DiskImage{ID: "sha256:hubold", Refs: []string{"nginx:1.24"}, Size: gb, Unique: gb})
+	r.images["docker.io/library/nginx:1.24"] = true
+	out, err := r.DiskClear(context.Background(), []string{"sha256:hubold"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Removed) != 1 {
+		t.Fatalf("removed = %+v", out.Removed)
+	}
+	if r.images["docker.io/library/nginx:1.24"] {
+		t.Fatal("a removed image is still tracked under its written name")
 	}
 }

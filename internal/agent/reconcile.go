@@ -137,6 +137,7 @@ type Reconciler struct {
 	images    map[string]bool                    // every image a desired version used
 	made      map[string]time.Time               // images built or copied here, and when
 	foreign   map[string]bool                    // images on the server before Stackstead first used them
+	pulled    map[string]time.Time               // images pulled lately, for a deploy on its way (not saved)
 	cancels   map[string]context.CancelCauseFunc // running jobs a JobCancel can stop
 	runs      []proto.JobRun                     // scheduled runs not yet reported
 	running   map[string]bool                    // scheduled jobs running now
@@ -748,7 +749,17 @@ func (r *Reconciler) pullImage(ctx context.Context, image string, auth *proto.Re
 			}
 		}
 	}
-	return r.Driver.Pull(ctx, image, auth)
+	if err := r.Driver.Pull(ctx, image, auth); err != nil {
+		return err
+	}
+	// Clear leaves it alone until the deploy's next step starts it (#845).
+	r.mu.Lock()
+	if r.pulled == nil {
+		r.pulled = map[string]time.Time{}
+	}
+	r.pulled[image] = r.Now()
+	r.mu.Unlock()
+	return nil
 }
 
 // madeKept is how long an image built or copied here is kept although no

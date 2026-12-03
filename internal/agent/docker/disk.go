@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/client"
 )
 
@@ -100,6 +101,9 @@ func (d *Driver) DiskUse(ctx context.Context) (DiskUse, error) {
 // (Docker refuses otherwise) and without removing its parents' other names.
 func (d *Driver) RemoveImageID(ctx context.Context, id string) error {
 	_, err := d.c.ImageRemove(ctx, id, client.ImageRemoveOptions{Force: false, PruneChildren: true})
+	if cerrdefs.IsNotFound(err) {
+		return nil // gone already: what was asked for is done
+	}
 	return err
 }
 

@@ -13,6 +13,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -57,7 +58,6 @@ var (
 	backupDirs = []string{DefaultWALSpoolRoot, SnapshotRoot}
 )
 
-
 // normRef writes an image reference the way Docker lists it: "nginx" is
 // "docker.io/library/nginx:latest", so the same image matches however it
 // was written.
@@ -67,10 +67,16 @@ func normRef(ref string) string {
 		return ""
 	}
 	name, digest, hasDigest := strings.Cut(ref, "@")
-	first, _, hasSlash := strings.Cut(name, "/")
+	first, rest, hasSlash := strings.Cut(name, "/")
 	switch {
 	case !hasSlash:
 		name = "docker.io/library/" + name
+	case first == "docker.io" || first == "index.docker.io":
+		// Docker Hub written in full: its official images are under library/.
+		if !strings.Contains(rest, "/") {
+			rest = "library/" + rest
+		}
+		name = "docker.io/" + rest
 	case !strings.ContainsAny(first, ".:") && first != "localhost":
 		name = "docker.io/" + name
 	}
@@ -112,13 +118,20 @@ type diskView struct {
 	keep    map[string]string // normalised ref -> why it is kept
 	tracked map[string]bool   // normalised refs Stackstead pulled, built or copied
 	repos   map[string]bool   // their repositories
-	foreign map[string]bool
+	foreign map[string]bool   // normalised refs other software brought
+	// foreignRepos are their repositories: an older download without a name
+	// in one of them may be other software's.
+	foreignRepos map[string]bool
 }
+
+// pulledKept is how long an image pulled for a deploy is kept although no
+// part runs it yet: the deploy's next step starts it.
+const pulledKept = time.Hour
 
 func (r *Reconciler) diskView() diskView {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	v := diskView{keep: map[string]string{}, tracked: map[string]bool{}, repos: map[string]bool{}, foreign: map[string]bool{}}
+	v := diskView{keep: map[string]string{}, tracked: map[string]bool{}, repos: map[string]bool{}, foreign: map[string]bool{}, foreignRepos: map[string]bool{}}
 	for _, s := range r.desired.Services {
 		v.keep[normRef(s.Image)] = "a part runs it"
 	}
@@ -138,13 +151,24 @@ func (r *Reconciler) diskView() diskView {
 			}
 		}
 	}
+	for i, at := range r.pulled {
+		if now.Sub(at) >= pulledKept {
+			delete(r.pulled, i)
+			continue
+		}
+		if _, ok := v.keep[normRef(i)]; !ok {
+			v.keep[normRef(i)] = "it was just downloaded for a deploy that is on its way"
+		}
+	}
 	for i := range r.images {
 		n := normRef(i)
 		v.tracked[n] = true
 		v.repos[repoOf(n)] = true
 	}
 	for i := range r.foreign {
-		v.foreign[normRef(i)] = true
+		n := normRef(i)
+		v.foreign[n] = true
+		v.foreignRepos[repoOf(n)] = true
 	}
 	return v
 }
@@ -186,7 +210,7 @@ func (v diskView) classify(img docker.DiskImage, used map[string]bool) (imageCla
 		return imageOther, ""
 	}
 	for _, n := range digests {
-		if !v.repos[repoOf(n)] {
+		if !v.repos[repoOf(n)] || v.foreignRepos[repoOf(n)] {
 			return imageOther, ""
 		}
 	}
@@ -303,10 +327,7 @@ func (r *Reconciler) DiskReport(ctx context.Context) (proto.DiskReport, error) {
 		}
 	}
 	slices.SortFunc(rep.Clearable, func(a, b proto.DiskItem) int {
-		if a.Bytes != b.Bytes {
-			return int(b.Bytes - a.Bytes)
-		}
-		return strings.Compare(a.Name, b.Name)
+		return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), strings.Compare(a.Name, b.Name))
 	})
 	if unmeasured > 0 {
 		rep.Partial = "Docker did not measure every volume, so apps' data may be larger than shown."
@@ -361,14 +382,21 @@ func (r *Reconciler) DiskClear(ctx context.Context, ids []string) (proto.DiskCle
 		}
 		out.Removed = append(out.Removed, proto.DiskItem{ID: id, Name: imageName(img), Bytes: img.Unique})
 		for _, ref := range img.Refs {
-			removedRefs[ref] = true
+			removedRefs[normRef(ref)] = true
 		}
 	}
-	// What was removed is no longer the helper's to keep track of.
+	// What was removed is no longer the helper's to keep track of, however
+	// its name was written when it was tracked.
 	r.mu.Lock()
-	for ref := range removedRefs {
-		delete(r.images, ref)
-		delete(r.made, ref)
+	for ref := range r.images {
+		if removedRefs[normRef(ref)] {
+			delete(r.images, ref)
+		}
+	}
+	for ref := range r.made {
+		if removedRefs[normRef(ref)] {
+			delete(r.made, ref)
+		}
 	}
 	imgs := slices.Sorted(maps.Keys(r.images))
 	made := maps.Clone(r.made)

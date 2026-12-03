@@ -46,37 +46,78 @@ const CLEAR_WAIT_MS = 5 * 60_000
 export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 	const qc = useQueryClient()
 	const online = s.status === 'online'
-	const [clearing, setClearing] = useState<{ ids: string[]; until: number } | null>(null)
+	// A clear under way: its images, when it was sent, the measure before it
+	// and when the page stops waiting.
+	const [clearing, setClearing] = useState<{
+		ids: string[]
+		sent: number
+		from: string
+		until: number
+	} | null>(null)
 	const disk = useQuery({
 		...diskQuery(ws, s.id),
 		enabled: online,
-		refetchInterval: clearing ? 10_000 : 5 * 60_000,
+		refetchInterval: (q) => (clearing && q.state.status !== 'error' ? 10_000 : 5 * 60_000),
 	})
 	const [asking, setAsking] = useState(false)
+	// What the dialog lists is fixed when it opens: Clear sends exactly that.
+	const [asked, setAsked] = useState<ServerDisk['clearable'] | null>(null)
 	const d = disk.data
 
-	// A clear is done once none of its images is on the list any more, or
-	// after a while: Activity has the result either way.
+	// A clear is done once none of its images is on the list, or once the disk
+	// was measured again after it (the helper kept some, and Activity says
+	// why). It stops waiting when the disk cannot be looked at, or after a while.
 	useEffect(() => {
-		if (!clearing || !d) return
-		const left = (d.clearable ?? []).some((x) => clearing.ids.includes(x.id))
-		if (!left || Date.now() > clearing.until) {
+		if (!clearing) return
+		const stop = (title: string, body: string, tone: 'ok' | 'warn') => {
 			setClearing(null)
-			say(
-				left ? `Still clearing on ${s.name}` : `Cleared old images on ${s.name}`,
-				left
-					? 'It takes longer than usual. Activity says what was removed once it is done.'
-					: 'Data and the images kept for rolling back were not touched. Activity lists what was removed.',
-				left ? 'warn' : 'ok',
-			)
+			say(title, body, tone)
 		}
-	}, [d, clearing, s.name])
+		if (disk.isError) {
+			stop(
+				`Still clearing on ${s.name}`,
+				`${disk.error.message} Activity says what was removed once it is done.`,
+				'warn',
+			)
+			return
+		}
+		if (d) {
+			const left = (d.clearable ?? []).some((x) => clearing.ids.includes(x.id))
+			if (!left) {
+				stop(
+					`Cleared old images on ${s.name}`,
+					'Data and the images kept for rolling back were not touched. Activity lists what was removed.',
+					'ok',
+				)
+				return
+			}
+			if (d.at !== clearing.from) {
+				stop(
+					`Some images were kept on ${s.name}`,
+					'A deploy or other software started using them, or they could not be removed. Activity says why each was kept.',
+					'warn',
+				)
+				return
+			}
+		}
+		const t = setTimeout(
+			() =>
+				stop(
+					`Still clearing on ${s.name}`,
+					'It takes longer than usual. Activity says what was removed once it is done.',
+					'warn',
+				),
+			Math.max(0, clearing.until - Date.now()),
+		)
+		return () => clearTimeout(t)
+	}, [d, disk.isError, disk.error, clearing, s.name])
 
 	const used = s.latest?.diskUsedBytes ?? 0
 	const total = s.diskTotalBytes
 	const groups = d ? diskGroups(d, used) : []
 	const items = d?.clearable ?? []
 	const unused = items.reduce((t, x) => t + x.bytes, 0)
+	const askedBytes = (asked ?? []).reduce((t, x) => t + x.bytes, 0)
 	const pct = (b: number) => (total > 0 ? (b / total) * 100 : 0)
 
 	return (
@@ -89,7 +130,10 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 						variant="outline"
 						className="border-line-strong"
 						disabled={!!clearing}
-						onClick={() => setAsking(true)}
+						onClick={() => {
+							setAsked(items)
+							setAsking(true)
+						}}
 					>
 						<Glyph name="broom" size="sm" />
 						{clearing ? 'Clearing…' : `Clear ${gb(unused)}`}
@@ -145,21 +189,23 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 			<Confirm7
 				open={asking}
 				onOpenChange={setAsking}
-				title={`Clear ${gb(unused)} on ${s.name}?`}
+				title={`Clear ${gb(askedBytes)} on ${s.name}?`}
 				desc="These images nothing uses are removed. Each is checked again first, and one a deploy started using since is kept. Data, volumes and the images kept for rolling back are not touched."
-				action={`Clear ${gb(unused)}`}
+				action={`Clear ${gb(askedBytes)}`}
 				onConfirm={async () => {
-					const ids = items.map((x) => x.id)
+					const ids = (asked ?? []).map((x) => x.id)
+					const from = d?.at ?? ''
 					await api(`/api/v1/workspaces/${ws}/servers/${s.id}/disk/clear`, {
 						method: 'POST',
 						body: { images: ids },
 					})
-					setClearing({ ids, until: Date.now() + CLEAR_WAIT_MS })
+					const sent = Date.now()
+					setClearing({ ids, sent, from, until: sent + CLEAR_WAIT_MS })
 					await qc.invalidateQueries({ queryKey: diskQuery(ws, s.id).queryKey })
 				}}
 			>
 				<ul aria-label="What is removed" className="mt-3 grid max-h-60 gap-1 overflow-y-auto text-note">
-					{items.map((x) => (
+					{(asked ?? []).map((x) => (
 						<li key={x.id} className="flex justify-between gap-3">
 							<span className="min-w-0 truncate font-mono">{x.name}</span>
 							<span className="shrink-0 text-ink-3 tabular-nums">{gb(x.bytes)}</span>
