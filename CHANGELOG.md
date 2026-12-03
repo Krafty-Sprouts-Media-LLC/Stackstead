@@ -5,6 +5,11 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
+## [1.6.1] - Unreleased
+
+### Changed
+- **A DNS record you delete at Cloudflare stays deleted** ([#1249](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1249)). Stackstead stops managing it, says so on the address and in Activity (*You removed this record at Cloudflare, so Stackstead stopped managing it.*), and offers **Add it back** on the address. A record Stackstead never managed to make, such as one Cloudflare refused, is still made by the next check. This replaces the 1.6.0 Known line below.
+
 ## [1.6.0] - 2026-12-03
 
 The new dashboard (V7): the same look, with every page rebuilt for space and flow. Alongside it, the fixes from Telema's and biobele's tests: variables that mean what they say, backups that are only offered when they can be restored, safer addresses and DNS, and signed deploy webhooks. Update with the **Update** button; helpers update themselves. Read **Before you update** first.
@@ -48,7 +53,7 @@ The new dashboard (V7): the same look, with every page rebuilt for space and flo
 - **The changes bar shows only on its own app's pages** ([#1207](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1207)).
 
 ### Known
-- **A DNS record you delete at Cloudflare for an address Stackstead tracks is made again within about five minutes,** and Activity says so. To take an address offline, remove it in Stackstead. A change you make to a record is still left alone. This will change in 1.6.1.
+- **A DNS record you delete at Cloudflare for an address Stackstead tracks is made again within about five minutes,** and Activity says so. To take an address offline, remove it in Stackstead. A change you make to a record is still left alone. Changed in 1.6.1: a deleted record stays deleted.
 - **An app's Settings tab** keeps its earlier look until 1.6.1.
 
 ## [1.5.8] - 2026-11-30

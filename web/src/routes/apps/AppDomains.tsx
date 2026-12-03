@@ -169,15 +169,39 @@ export function AppDomains({
 		return () => window.clearInterval(t)
 	})
 
-	const run = async (path: string, body: unknown, ok: string, sub?: string) => {
+	const run = async (path: string, body: unknown, ok: string, sub?: string, method = 'PUT') => {
 		try {
-			await api(`${wsPath(w.id)}${path}`, { method: 'PUT', body })
+			await api(`${wsPath(w.id)}${path}`, { method, body })
 			say(ok, sub)
 			await refresh()
 		} catch (e) {
 			say('Nothing was changed', e instanceof Error ? e.message : 'Try again.', 'bad')
 		}
 	}
+
+	/** The one action an address offers once its DNS record was removed at Cloudflare (#1249). */
+	const addBack = (host: string) =>
+		run(
+			'/dns-records/add-back',
+			{ host },
+			`Stackstead manages ${host}’s DNS record again`,
+			'It is made in Cloudflare in a moment.',
+			'POST',
+		)
+	const addBackFor = (a: Address) =>
+		admin && a.addBack ? (
+			<>
+				{' '}
+				<button
+					type="button"
+					data-v7="dm7-add-back"
+					className="font-medium text-brand hover:underline"
+					onClick={() => void addBack(a.addBack ?? '')}
+				>
+					Add it back
+				</button>
+			</>
+		) : null
 
 	const setRole = (l: Line, role: AddressRole) =>
 		run(
@@ -377,6 +401,7 @@ export function AppDomains({
 									{dnsNote(a) && (a.kind !== 'own' || pointsHere(a)) && (
 										<span data-v7="dm7-note" className="block text-fine text-warn-ink">
 											{dnsNote(a)}
+											{addBackFor(a)}
 										</span>
 									)}
 								</span>
@@ -434,6 +459,7 @@ export function AppDomains({
 								) : (
 									<span className="text-warn-ink">
 										{dnsNote(a) ?? a.dns.fix ?? 'Does not point here yet'}
+										{dnsNote(a) && addBackFor(a)}
 									</span>
 								)}
 							</div>
