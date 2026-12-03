@@ -32,7 +32,8 @@ func sharedVars(p Proposal) ([]SharedVar, map[string]compose.PlannedVar) {
 			// A value that reads its own name (${X:-…}) reads the layer
 			// below it; made the app's one value, nothing is below it.
 			req, opt := variables.References(v.Value)
-			if v.AsFile == "" && !(v.Expand && (slices.Contains(req, v.Name) || slices.Contains(opt, v.Name))) {
+			self := v.Expand && (slices.Contains(req, v.Name) || slices.Contains(opt, v.Name))
+			if v.AsFile == "" && !self {
 				m[v.Name] = v
 			}
 		}
