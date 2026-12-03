@@ -2,6 +2,7 @@
 package api_test
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -199,5 +200,36 @@ func TestDeploymentsAPI_PartStatesAreAsAtTheDeploy(t *testing.T) {
 	}
 	if got := state(); got != "notStarted" {
 		t.Fatalf("web on the old failed deploy = %v, want notStarted: it ran nothing then", got)
+	}
+}
+
+// A deployment a push started says which branch the push was to (the branch
+// its environment follows); any other deployment says none.
+func TestDeploymentsAPI_ListNamesThePushedBranch(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	srv := e.addServer(t, ws, "main-01", nil)
+	base := "/api/v1/workspaces/" + ws
+	_, p := e.do(owner, "POST", base+"/projects", map[string]any{"name": "shop"})
+	_, env := e.do(owner, "POST", base+"/projects/"+p["id"].(string)+"/environments", map[string]any{"name": "production", "serverId": srv})
+	_, svc := e.do(owner, "POST", base+"/environments/"+env["id"].(string)+"/services", map[string]any{"name": "shop-web", "image": "nginx", "tag": "1"})
+	_, out := e.do(owner, "POST", base+"/services/"+svc["id"].(string)+"/deploy", map[string]any{"tag": "1.27"})
+	dep := out["deploymentId"].(string)
+	ctx := context.Background()
+	if _, err := e.deps.Pool.Exec(ctx, `update environments set git_branch = 'release' where id = $1`, env["id"]); err != nil {
+		t.Fatal(err)
+	}
+	branch := func() any {
+		_, list := e.do(owner, "GET", base+"/deployments", nil)
+		return list["deployments"].([]any)[0].(map[string]any)["branch"]
+	}
+	if got := branch(); got != "" {
+		t.Fatalf("a deploy from the dashboard names branch %v", got)
+	}
+	if _, err := e.deps.Pool.Exec(ctx, `update deployments set trigger = 'git' where id = $1`, dep); err != nil {
+		t.Fatal(err)
+	}
+	if got := branch(); got != "release" {
+		t.Fatalf("a push's deploy names branch %v", got)
 	}
 }

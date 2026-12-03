@@ -180,10 +180,20 @@ func (s *server) workspaceDeployments(w http.ResponseWriter, r *http.Request) {
 			"projectId": at.projectID, "projectName": at.project, "environmentId": d.EnvironmentID, "environmentName": at.envNm,
 			"trigger": d.Trigger, "tag": d.Tag, "status": d.Status, "failedStep": d.FailedStep, "reason": d.Reason,
 			"startedBy": d.StartedBy, "createdAt": d.CreatedAt, "startedAt": d.StartedAt, "finishedAt": d.FinishedAt,
-			"source": d.Source, "commit": d.CommitSHA, "commitMessage": d.CommitMessage, "label": d.Label,
+			"branch": pushedBranch(d, at), "source": d.Source, "commit": d.CommitSHA, "commitMessage": d.CommitMessage, "label": d.Label,
 			"partStates": failedPartStates(d, ownFail[d.ID], ranAt(d, ran, live))})
 	}
 	writeJSON(w, 200, map[string]any{"deployments": items})
+}
+
+// pushedBranch is the branch a push-triggered deployment came from: the
+// branch its environment follows (a push only deploys an environment that
+// follows the pushed branch). Empty for any other trigger.
+func pushedBranch(d deploys.Deployment, at envPlace) string {
+	if d.Trigger != deploys.TriggerGit {
+		return ""
+	}
+	return at.branch
 }
 
 func (s *server) serviceTriggers(w http.ResponseWriter, r *http.Request) {
