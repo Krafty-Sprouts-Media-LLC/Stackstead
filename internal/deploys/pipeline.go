@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -592,7 +593,18 @@ func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch
 			}
 		}
 	}()
-	digest, err := r.e.BuildImage(ctx, server, r.d.ID, job, buildTimeout)
+	// Each of the build's own steps is said as it starts, once (#925).
+	var seen sync.Map
+	follow := func(lines []string) {
+		for _, l := range lines {
+			if n, step, ok := buildStep(l); ok {
+				if _, dup := seen.LoadOrStore(n, true); !dup {
+					r.log("Building %s: %s", p.Service.Name, step)
+				}
+			}
+		}
+	}
+	digest, err := r.e.buildImage(ctx, server, r.d.ID, job, buildTimeout, follow)
 	close(stop)
 	if err == nil {
 		r.log("Built %s in %s", p.Service.Name, minutes(r.e.d.Now().Sub(began).Round(time.Second)))
@@ -1104,4 +1116,23 @@ func BuildArgs(args map[string]string, commit string) map[string]string {
 		out[k] = v
 	}
 	return out
+}
+
+// buildKitStep is a step's first line in BuildKit's plain progress: "#5
+// [build 2/4] RUN npm ci". Its other lines (output, DONE, CACHED) and
+// BuildKit's own work ("[internal] load …") have no count.
+var buildKitStep = regexp.MustCompile(`^#(\d+) \[(?:(\S+) )?(\d+/\d+)\] (.+)$`)
+
+// buildStep is a build's own step a line starts, by its number in
+// BuildKit's progress, in the deploy log's words: "build 2/4, RUN npm ci".
+func buildStep(line string) (string, string, bool) {
+	m := buildKitStep.FindStringSubmatch(strings.TrimSpace(line))
+	if m == nil {
+		return "", "", false
+	}
+	where := m[3]
+	if m[2] != "" {
+		where = m[2] + " " + m[3]
+	}
+	return m[1], where + ", " + m[4], true
 }

@@ -160,6 +160,7 @@ type Engine struct {
 	actuals map[uuid.UUID]proto.Actual
 	steps   *Steps
 	builds  map[string]stepID             // running build jobs, to the step their output belongs to
+	follow  map[string]func([]string)     // running build jobs, to who follows their lines (#925)
 	logs    map[string]func(proto.JobLog) // RunJob callers that take a job's output
 	runs    map[uuid.UUID]*runState
 	streams atomic.Uint32 // image copy stream ids handed out
@@ -203,7 +204,7 @@ func NewEngine(ctx context.Context, d EngineDeps) (*Engine, error) {
 	}
 	return &Engine{d: d, jobs: map[string]chan proto.JobResult{}, locks: map[uuid.UUID]chan struct{}{},
 		active: map[uuid.UUID]bool{}, reqs: map[uuid.UUID]Request{}, done: map[uuid.UUID]chan struct{}{}, actuals: map[uuid.UUID]proto.Actual{},
-		steps: NewSteps(d.Pool, d.Box), builds: map[string]stepID{}, runs: map[uuid.UUID]*runState{},
+		steps: NewSteps(d.Pool, d.Box), builds: map[string]stepID{}, follow: map[string]func([]string){}, runs: map[uuid.UUID]*runState{},
 		logs: map[string]func(proto.JobLog){}}, nil
 }
 
@@ -251,6 +252,7 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 		e.mu.Lock()
 		id, ok := e.builds[l.JobID]
 		take := e.logs[l.JobID]
+		follow := e.follow[l.JobID]
 		e.mu.Unlock()
 		if take != nil {
 			take(l)
@@ -266,6 +268,9 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 		}
 		if err := e.steps.Append(ctx, id.dep, id.key, l.Lines); err != nil {
 			e.d.Logf("could not keep %d lines of step %s of deployment %s: %v", len(l.Lines), id.key, id.dep, err)
+		}
+		if follow != nil && len(l.Lines) > 0 {
+			follow(l.Lines)
 		}
 	case proto.TypeActual:
 		var a proto.Actual
@@ -2360,6 +2365,12 @@ const clearCacheTimeout = time.Hour
 // The step waits while the build waits for a slot on the server, and runs
 // once the helper says the build started.
 func (e *Engine) BuildImage(ctx context.Context, server, dep uuid.UUID, b proto.BuildJob, timeout time.Duration) (string, error) {
+	return e.buildImage(ctx, server, dep, b, timeout, nil)
+}
+
+// buildImage is BuildImage, with follow given the build's lines as they
+// come (#925).
+func (e *Engine) buildImage(ctx context.Context, server, dep uuid.UUID, b proto.BuildJob, timeout time.Duration, follow func([]string)) (string, error) {
 	key := b.StepKey
 	if err := e.steps.Begin(ctx, dep, key); err != nil {
 		return "", err
@@ -2367,10 +2378,14 @@ func (e *Engine) BuildImage(ctx context.Context, server, dep uuid.UUID, b proto.
 	id := uuid.NewString()
 	e.mu.Lock()
 	e.builds[id] = stepID{dep, key}
+	if follow != nil {
+		e.follow[id] = follow
+	}
 	e.mu.Unlock()
 	defer func() {
 		e.mu.Lock()
 		delete(e.builds, id)
+		delete(e.follow, id)
 		e.mu.Unlock()
 	}()
 	res, err := e.job(ctx, server, proto.Job{ID: id, Kind: proto.JobBuild, Build: &b, Timeout: timeout})

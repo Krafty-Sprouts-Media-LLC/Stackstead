@@ -223,6 +223,18 @@ var leftOut = regexp.MustCompile(`\n\[\.\.\. (\d+) lines left out \.\.\.\]\n`)
 // the log keeps its first half and its newest half, and says how many lines
 // were left out between them.
 func AppendLog(ctx context.Context, q db.Querier, wsID, id uuid.UUID, add string) error {
+	// In a transaction of its own, so the row lock holds until the write:
+	// a build's steps are said while the deploy says other things (#925),
+	// and two appends at once must not lose either's lines.
+	if b, ok := q.(interface {
+		Begin(context.Context) (pgx.Tx, error)
+	}); ok {
+		return pgx.BeginFunc(ctx, b, func(tx pgx.Tx) error { return appendLog(ctx, tx, wsID, id, add) })
+	}
+	return appendLog(ctx, q, wsID, id, add)
+}
+
+func appendLog(ctx context.Context, q db.Querier, wsID, id uuid.UUID, add string) error {
 	var cur string
 	if err := q.QueryRow(ctx, `select log from deployments where workspace_id = $1 and id = $2 for update`, wsID, id).Scan(&cur); err != nil {
 		return err
