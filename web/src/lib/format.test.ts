@@ -1,17 +1,20 @@
 // Tests for the time words lists of events use.
 import { afterEach, describe, expect, it } from 'vitest'
-import { agoShort, LOCAL_TIMES_NOTE, localLogLine, localLogLines, mem, whenDay } from './format'
+import { agoShort, LOCAL_TIMES_NOTE, localLogLine, localLogLines, mem, when } from './format'
 
-describe('whenDay', () => {
+describe('when', () => {
 	const now = new Date(2026, 10, 24, 12, 0)
 	it('says today, yesterday, then the date', () => {
-		expect(whenDay(new Date(2026, 10, 24, 11, 37).toISOString(), now)).toBe('today 11:37')
-		expect(whenDay(new Date(2026, 10, 23, 6, 50).toISOString(), now)).toBe('yesterday 06:50')
+		expect(when(new Date(2026, 10, 24, 11, 37).toISOString(), now)).toBe('today 11:37')
+		expect(when(new Date(2026, 10, 23, 6, 50).toISOString(), now)).toBe('yesterday 06:50')
 		// Within the week, the weekday (redesign/v7 when()); older, the date.
-		expect(whenDay(new Date(2026, 10, 20, 9, 5).toISOString(), now)).toBe(
+		expect(when(new Date(2026, 10, 20, 9, 5).toISOString(), now)).toBe(
 			`${new Date(2026, 10, 20).toLocaleDateString([], { weekday: 'short' })} 09:05`,
 		)
-		expect(whenDay(new Date(2026, 10, 10, 9, 5).toISOString(), now)).toMatch(/10.*09:05/)
+		expect(when(new Date(2026, 10, 10, 9, 5).toISOString(), now)).toMatch(/10.*09:05/)
+	})
+	it('writes 24-hour clocks, never AM or PM', () => {
+		expect(when(new Date(2026, 10, 24, 13, 36).toISOString(), now)).toBe('today 13:36')
 	})
 })
 

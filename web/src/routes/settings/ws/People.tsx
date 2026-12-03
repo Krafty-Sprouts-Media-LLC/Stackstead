@@ -13,7 +13,7 @@ import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { ago } from '@/lib/format'
+import { ago, when } from '@/lib/format'
 import { ROLE_TEXT, ROLES } from '@/roles'
 import { InviteDialog, invitesQuery, LeavePanel, membersQuery } from '@/routes/settings/MembersSettings'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -174,8 +174,7 @@ export function People() {
 						<span className="min-w-0">
 							<b className="block truncate font-medium">{i.email}</b>
 							<span className="block truncate text-note text-ink-3">
-								Invited as {ROLE_TEXT[i.role][0]} {ago(i.createdAt)}; the link works until{' '}
-								{new Date(i.expiresAt).toLocaleDateString()}
+								Invited as {ROLE_TEXT[i.role][0]} {ago(i.createdAt)}; the link works until {when(i.expiresAt)}
 							</span>
 						</span>
 						<span>

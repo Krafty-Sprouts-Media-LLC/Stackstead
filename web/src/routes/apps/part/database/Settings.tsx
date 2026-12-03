@@ -231,7 +231,7 @@ export function runWords(r: UpgradeRun): string {
 			case 'running':
 				return `Upgrading its database to PostgreSQL ${r.to}: back in about ${Math.max(1, Math.round(r.took / 60_000))} minutes.`
 			case 'passed':
-				if (r.wentBackAt) return `Went back to PostgreSQL ${r.from} on ${when(r.wentBackAt)}.`
+				if (r.wentBackAt) return `Went back to PostgreSQL ${r.from} ${when(r.wentBackAt)}.`
 				return `${
 					r.keptUntil && r.canGoBack
 						? `Upgraded from PostgreSQL ${r.from}. The old data is kept until ${when(r.keptUntil)}.`

@@ -66,14 +66,11 @@ export function chartTime(iso: string, withDay: boolean): string {
 	return withDay ? `${d.toLocaleDateString([], { weekday: 'short' })} ${t}` : t
 }
 
-/** A local date and time for tables: "6 Nov, 14:05". */
-export function when(iso: string): string {
-	const d = new Date(iso)
-	return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-}
-
-/** A time the way a list of events says it: "today 11:37", "yesterday 06:50", else "22 Nov 11:31". */
-export function whenDay(iso: string, now = new Date()): string {
+/**
+ * Every date and time the dashboard writes, as the drawings do (redesign/v7 when()), 24-hour, in the viewer's
+ * time zone: "today 11:37", "yesterday 06:50", "Thu 10:35" within the week, else "Nov 28 10:35".
+ */
+export function when(iso: string, now = new Date()): string {
 	const d = new Date(iso)
 	const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 	const days = Math.round(
