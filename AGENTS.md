@@ -105,7 +105,7 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 | Helper | The small program on each server (package `agent`). |
 | Control server | The machine running Stackstead itself. |
 | Deployment | One release of a service. |
-| Activity | The audit log of every change. |
+| Activity | The audit log of every change, and of who read or downloaded Stackstead's own logs. |
 
 Never say "agent", "node" or "container" in the default UI.
 
@@ -124,7 +124,7 @@ Further rules:
 - No em dashes in UI copy.
 
 ## Hard rules
-- **One write path.** State changes go through `actions.Registry.Execute`. Handlers never write tables directly. Exempt: sessions, helper hello and metrics ingest, and the signed-out paths (first-time setup, helper join and spending a password link), which still write Activity.
+- **One write path.** State changes go through `actions.Registry.Execute`. Handlers never write tables directly. Exempt: sessions, helper hello and metrics ingest, the Activity records of who read or downloaded Stackstead's own logs (#880; they change nothing), and the signed-out paths (first-time setup, helper join and spending a password link), which still write Activity.
 - **Workspace scoping.** Every query on a workspace-owned table filters by `workspace_id`. Cross-workspace access returns *not found*.
 - **Secrets.**
   - Never logged, never returned after creation, never sent to an AI model.

@@ -8,7 +8,7 @@
 // a page holds at most 500 lines. Lines are masked on the control server.
 import { useQuery } from '@tanstack/react-query'
 import { type FormEvent, Fragment, useMemo, useState } from 'react'
-import { type KeptLine, type OwnLogOf, ownLogAround, searchOwnLog } from '@/api/observe'
+import { type KeptLine, type OwnLogOf, ownLogAround, ownLogDownloaded, searchOwnLog } from '@/api/observe'
 import { copy } from '@/components/copy'
 import { Glyph } from '@/components/glyph'
 import {
@@ -223,7 +223,10 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 						type="button"
 						data-v7="btn-log"
 						className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-						onClick={() => download(`${file}-log-${today()}.log`, asText(), 'text/plain')}
+						onClick={() => {
+							download(`${file}-log-${today()}.log`, asText(), 'text/plain')
+							if (rows.length) void ownLogDownloaded(of, 'log', rows.length).catch(() => {})
+						}}
 					>
 						<Glyph name="download" size="sm" />
 						.log
@@ -232,13 +235,14 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 						type="button"
 						data-v7="btn-csv"
 						className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-						onClick={() =>
+						onClick={() => {
 							download(
 								`${file}-log-${today()}.csv`,
 								toCsv(rows.map((r) => ({ ...r, part: who }))),
 								'text/csv',
 							)
-						}
+							if (rows.length) void ownLogDownloaded(of, 'csv', rows.length).catch(() => {})
+						}}
 					>
 						<Glyph name="download" size="sm" />
 						.csv

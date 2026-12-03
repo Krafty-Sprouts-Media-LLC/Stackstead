@@ -45,7 +45,12 @@ const PAGE = {
 }
 
 /** Answers own-log searches whatever their range; records the queries asked. */
-function routes(role: Role, base: string, reply: Reply, extra: Record<string, Reply> = {}) {
+function routes(
+	role: Role,
+	base: string,
+	reply: Reply,
+	extra: Record<string, Reply | ((b: unknown) => Reply)> = {},
+) {
 	const asked: URLSearchParams[] = []
 	mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
@@ -86,6 +91,28 @@ describe("a server's helper log", () => {
 		expect(within(box).queryByText('Connected to the control server.')).not.toBeInTheDocument()
 		await userEvent.type(screen.getByRole('textbox', { name: 'Find text' }), 'docker{Enter}')
 		await waitFor(() => expect(asked.at(-1)?.get('q')).toBe('docker'))
+	})
+
+	it('tells the control server when its lines are downloaded, for Activity (#880)', async () => {
+		let said: unknown = null
+		routes(
+			'admin',
+			`${W}/servers/sv1/logs`,
+			{ body: PAGE },
+			{
+				[`POST ${W}/servers/sv1/logs/downloaded`]: (b: unknown) => {
+					said = b
+					return { body: { ok: true } }
+				},
+			},
+		)
+		URL.createObjectURL ??= () => 'blob:x'
+		URL.revokeObjectURL ??= () => {}
+		renderAt('/w1/servers/sv1/logs')
+		const box = await screen.findByRole('log', { name: 'Lines' })
+		await within(box).findByText('Connected to the control server.')
+		await userEvent.click(screen.getByRole('button', { name: '.csv' }))
+		await waitFor(() => expect(said).toEqual({ format: 'csv', lines: 2 }))
 	})
 
 	it('is not a tab for developers', async () => {
