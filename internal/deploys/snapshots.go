@@ -86,6 +86,9 @@ func (r *deployRun) snapshots(ctx context.Context, server uuid.UUID) error {
 	if err != nil {
 		return err
 	}
+	// A database never deployed holds no data yet: an app's first deploy
+	// starts it with nothing to keep (#1195).
+	dbs = slices.DeleteFunc(dbs, func(x services.Service) bool { return x.LiveSettings == nil })
 	// An update of a database's own image takes a snapshot of it first.
 	if r.req.snapshotSelf {
 		for _, id := range r.d.ServiceIDs {

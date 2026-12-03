@@ -1447,11 +1447,28 @@ func (r *deployRun) steps(ctx context.Context) error {
 	// 4. A snapshot of each linked PostgreSQL database, then the release
 	// step, once per deploy group, while the old version keeps serving.
 	rels := r.releases(bg, plans)
-	// A new database the deploy takes along (an app's first deploy) starts,
-	// and is healthy, before the release step, which needs it: its tables
-	// are what the step makes (#1195). It has no version before it to keep
-	// serving, so starting it early changes nothing anyone uses.
+	// A database's own update has no release step, and its snapshot is
+	// taken all the same, before anything stops (#710).
+	if len(rels) == 0 && r.req.snapshotSelf {
+		if err := r.snapshots(ctx, server); err != nil {
+			return err
+		}
+	}
 	if len(rels) > 0 {
+		// After, once the deploy ends, whether it worked or not, so what
+		// Before began (maintenance mode) always ends (#732).
+		defer func() { _ = r.runHook(bg, job, rels, "after") }() // its failure is on its own step
+		if err := r.runHook(ctx, job, rels, "before"); err != nil {
+			return err
+		}
+		if err := r.snapshots(ctx, server); err != nil {
+			return err
+		}
+		// A new database the deploy takes along (an app's first deploy)
+		// starts, and is healthy, just before the release step, which needs
+		// it: its tables are what the step makes (#1195). It has no version
+		// before it to keep serving, so starting it early changes nothing
+		// anyone uses; it has no data, so it has no snapshot either.
 		for _, p := range plans {
 			if p.Service.Kind != services.KindDatabase || p.Service.LiveSettings != nil || p.Desired.Schedule != "" {
 				continue
@@ -1464,28 +1481,6 @@ func (r *deployRun) steps(ctx context.Context) error {
 				stopNew()
 				return err
 			}
-		}
-	}
-	// A database's own update has no release step, and its snapshot is
-	// taken all the same, before anything stops (#710).
-	if len(rels) == 0 && r.req.snapshotSelf {
-		if err := r.snapshots(ctx, server); err != nil {
-			return err
-		}
-	}
-	if len(rels) > 0 {
-		// After, once the deploy ends, whether it worked or not, so what
-		// Before began (maintenance mode) always ends (#732).
-		defer func() { _ = r.runHook(bg, job, rels, "after") }() // its failure is on its own step
-		// A database started above is stopped again when the deploy goes no
-		// further (stopNew stops only what has started so far).
-		if err := r.runHook(ctx, job, rels, "before"); err != nil {
-			stopNew()
-			return err
-		}
-		if err := r.snapshots(ctx, server); err != nil {
-			stopNew()
-			return err
 		}
 		if r.req.retry && r.prior["release"] == StepSucceeded {
 			r.log("The release step succeeded in the earlier attempt, so it does not run again")
@@ -1503,7 +1498,7 @@ func (r *deployRun) steps(ctx context.Context) error {
 			}
 			return nil
 		}); err != nil {
-			stopNew()
+			stopNew() // a new database started for it goes no further
 			return err
 		}
 	}

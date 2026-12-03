@@ -203,7 +203,9 @@ func TestMigrateServiceKeptWhenItsStepIsNotSaved(t *testing.T) {
 	}{"cleared": {&none, true}, "not sent": {nil, true}, "accepted": {&accepted, false}} {
 		t.Run(name, func(t *testing.T) {
 			w := newCWorld(t, repoOf(t, files))
-			if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server, ReleaseStep: c.sent}); err != nil {
+			// Every part as the page sends it, migrate still marked left out.
+			parts := readRepo(t, repoOf(t, files)).Parts
+			if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server, ReleaseStep: c.sent, Parts: parts}); err != nil {
 				t.Fatal(err)
 			}
 			var n int

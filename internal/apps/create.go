@@ -216,10 +216,7 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 			return actions.Result{}, actions.Invalid("The repository changed since it was read. Read it again, then deploy.")
 		}
 	}
-	// The release step the person accepted; a service left out for it is
-	// kept when that step is not saved (#1195).
 	release := releaseToSave(p, in.ReleaseStep)
-	keepReleasePart(&p, release)
 	leftOut := map[string]bool{}
 	for _, x := range p.Parts {
 		if x.Kind == KindLeftOut {
@@ -228,6 +225,12 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	}
 	if err := apply(&p, in.Parts); err != nil {
 		return actions.Result{}, err
+	}
+	// The release step the person accepted; a service left out for it is
+	// made after all when that step is not saved (#1195), whatever the page
+	// sent for it: its migrations must still run. It is no exception.
+	if keepReleasePart(&p, release) {
+		delete(leftOut, p.releasePart)
 	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {

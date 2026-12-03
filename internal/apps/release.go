@@ -130,7 +130,7 @@ func fromCommands(p *Proposal) bool {
 			// Only while the step is saved: create keeps the part when the
 			// person clears or changes it (leftForRelease).
 			x.Kind, x.Health = KindLeftOut, nil
-			x.What = "Left out: it only changes the database, so its command runs as the release step, once per deploy, before the other parts start."
+			x.What = "Left out: it only changes the database, so its command is the release step below, run once per deploy before the other parts start. Clear or change the step, and it is made as a part instead."
 			p.ReleaseWhy = "`" + x.Name + "` in the Compose file only runs this."
 			p.releasePart = x.Name
 		} else {
@@ -271,15 +271,17 @@ func releaseToSave(p Proposal, sent *[]string) []string {
 // keepReleasePart builds again the Compose service that was left out because
 // its command is the release step, when the step saved is not that command
 // (cleared or changed on the page, or not sent): its migrations still run.
-func keepReleasePart(p *Proposal, saved []string) {
+func keepReleasePart(p *Proposal, saved []string) bool {
 	if p.releasePart == "" || slices.Equal(saved, p.ReleaseStep) {
-		return
+		return false
 	}
 	for i := range p.Parts {
 		x := &p.Parts[i]
 		if x.Name == p.releasePart && x.Kind == KindLeftOut && x.Planned != nil && x.Planned.Build != nil {
 			x.Kind, x.Dockerfile, x.Context = KindBuild, x.Planned.Build.Dockerfile, x.Planned.Build.Context
 			x.What = "Built from `" + x.Dockerfile + "`, started as `" + strings.Join(x.Command, " ") + "`, with no address"
+			return true
 		}
 	}
+	return false
 }
