@@ -126,3 +126,14 @@ func TestImagePort_FromTheImage(t *testing.T) {
 		t.Fatalf("no image: %d", code)
 	}
 }
+
+// The images a part's workflows push are read from GitHub with the
+// installation's calls: developers and up only (#887 review).
+func TestPushedImages_DevelopersOnly(t *testing.T) {
+	e := newEnv(t)
+	owner, ws := e.admin()
+	viewer, _ := e.join(owner, ws, "viewer@example.com", "viewer")
+	if code, _ := e.do(viewer, "GET", "/api/v1/workspaces/"+ws+"/services/"+uuid.NewString()+"/pushed-images", nil); code != 403 {
+		t.Fatalf("viewer = %d, want 403", code)
+	}
+}

@@ -157,6 +157,12 @@ func (s *server) mailOffers(w http.ResponseWriter, r *http.Request) {
 // push, the part's own first (#887). GitHub out of reach is said, not an
 // error page: the person can still type the image.
 func (s *server) pushedImages(w http.ResponseWriter, r *http.Request, reader apps.Reader) {
+	// Developers and up, as they switch the source: it spends the
+	// installation's GitHub calls (#887 review).
+	if !actorFrom(r).Role.AtLeast(tenancy.RoleDeveloper) {
+		WriteError(w, actions.ErrForbidden, s.Logf)
+		return
+	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		WriteError(w, errNotFound, s.Logf)
@@ -166,8 +172,12 @@ func (s *server) pushedImages(w http.ResponseWriter, r *http.Request, reader app
 	var inv *actions.InvalidError
 	switch {
 	case err == nil:
-	case errors.Is(err, projects.ErrNotFound), errors.As(err, &inv), errors.Is(err, actions.ErrForbidden):
+	case errors.Is(err, projects.ErrNotFound), errors.Is(err, actions.ErrForbidden):
 		WriteError(w, err, s.Logf)
+		return
+	case errors.As(err, &inv):
+		// The repository is no longer shared: said where the offers would be.
+		writeJSON(w, 200, map[string]any{"images": []apps.PushedImage{}, "repo": repo, "note": inv.Error() + " Until then, type the image."})
 		return
 	default:
 		s.Logf("pushed images of %s: %v", id, err)

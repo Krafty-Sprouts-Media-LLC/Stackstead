@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -104,6 +105,9 @@ func PushedImages(files map[string][]byte, repo string) []PushedImage {
 			for k, v := range job.Env {
 				env[k] = v
 			}
+			// An env value made of others (IMAGE_NAME: ${{ github.repository }},
+			// as GitHub's own starter has it) is filled once, so it cannot loop.
+			filled := map[string]string{}
 			// fill puts in what is known; false when something is left.
 			fill := func(s string) (string, bool) {
 				ok := true
@@ -126,6 +130,14 @@ func PushedImages(files map[string][]byte, repo string) []PushedImage {
 				})
 				return s, ok
 			}
+			for k, v := range env {
+				if strings.Contains(v, "${{") {
+					if f, ok := fill(v); ok {
+						filled[k] = f
+					}
+				}
+			}
+			maps.Copy(env, filled)
 			meta := map[string]workflowStep{}
 			for _, st := range job.Steps {
 				if st.ID != "" && strings.HasPrefix(st.Uses, "docker/metadata-action") {
@@ -153,7 +165,7 @@ func PushedImages(files map[string][]byte, repo string) []PushedImage {
 				}
 				for _, t := range splitList(st.With["tags"]) {
 					// Tags from the metadata action: its images, its rules.
-					if m := regexp.MustCompile(`^\$\{\{\s*steps\.([\w-]+)\.outputs\.tags\s*\}\}$`).FindStringSubmatch(t); m != nil {
+					if m := metaTags.FindStringSubmatch(t); m != nil {
 						md, found := meta[m[1]]
 						if !found {
 							continue
@@ -256,6 +268,9 @@ func cmpOr(a, b string) string {
 	return b
 }
 
+// metaTags is a tags value taken from a metadata-action step's output.
+var metaTags = regexp.MustCompile(`^\$\{\{\s*steps\.([\w-]+)\.outputs\.tags\s*\}\}$`)
+
 // maxWorkflows is how many workflow files a part's offer reads at most.
 const maxWorkflows = 20
 
@@ -305,7 +320,11 @@ func PartImages(ctx context.Context, q db.Querier, r Reader, a actions.Actor, ws
 		}
 		b, err := r.File(ctx, repo.InstallationID, repo.FullName, ref, p)
 		if err != nil {
-			return nil, repo.FullName, err
+			// One file that cannot be read (too big, a link) hides no other.
+			if ctx.Err() != nil {
+				return nil, repo.FullName, err
+			}
+			continue
 		}
 		files[p] = b
 	}

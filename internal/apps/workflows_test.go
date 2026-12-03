@@ -5,7 +5,9 @@ package apps
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -135,5 +137,76 @@ func TestPartImagesFromTheAppsRepository(t *testing.T) {
 		if repo != "iamkingsleyf/happy" || len(got) != 2 || got[0].Image != first || !got[0].Likely {
 			t.Fatalf("%s: %s %+v", part, repo, got)
 		}
+	}
+}
+
+// GitHub's own docker-publish starter: the image is env values made of
+// other expressions (#887 review).
+const starterWorkflow = `name: Docker
+on:
+  push:
+    branches: [ "main" ]
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+`
+
+func TestPushedImagesFromTheStarterWorkflow(t *testing.T) {
+	got := PushedImages(map[string][]byte{".github/workflows/docker-publish.yml": []byte(starterWorkflow)}, "Harbourpine/Booking")
+	if len(got) != 1 || got[0].Image != "ghcr.io/harbourpine/booking" || !got[0].OtherTags {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// A workflow file that cannot be read hides no other (#887 review).
+type failingFile struct{ Reader }
+
+func (f failingFile) File(ctx context.Context, inst int64, repo, ref, p string) ([]byte, error) {
+	if strings.HasSuffix(p, "broken.yml") {
+		return nil, errors.New("too big")
+	}
+	return f.Reader.File(ctx, inst, repo, ref, p)
+}
+
+func TestPartImagesSkipsAnUnreadableWorkflow(t *testing.T) {
+	files := map[string]string{
+		"compose.yaml":                 "services:\n  app:\n    build: ./app\n    ports: ['3000:3000']\n",
+		"app/Dockerfile":               "FROM node:22\nEXPOSE 3000\n",
+		".github/workflows/docker.yml": siseWorkflow,
+		".github/workflows/broken.yml": "name: x\n",
+	}
+	r := repoOf(t, files)
+	w := newCWorld(t, r)
+	p, err := Read(context.Background(), r, Repo{InstallationID: 1, ID: 2, FullName: "iamkingsleyf/happy", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server, Parts: p.Parts}); err != nil {
+		t.Fatal(err)
+	}
+	var id uuid.UUID
+	if err := w.pool.QueryRow(context.Background(), `select id from services where name = 'app'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	owner := actions.Actor{Kind: actions.ActorPerson, Role: tenancy.RoleOwner, UserID: uuid.New()}
+	got, _, err := PartImages(context.Background(), w.pool, failingFile{r}, owner, w.ws, id)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("got %+v, %v", got, err)
 	}
 }

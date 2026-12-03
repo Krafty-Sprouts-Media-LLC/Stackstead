@@ -85,11 +85,12 @@ export function SourceSection({ s }: { s: Service }) {
 	const w = useCurrentWorkspace()
 	const refresh = useRefreshService()
 	const repos = useQuery(repositoriesQuery(w.id))
-	const pushed = useQuery(pushedImagesQuery(w.id, s.id))
 	const active: Kind = s.source?.active ?? 'registry'
 	const git: GitSource = s.source?.git ?? {}
 
 	const [kind, setKind] = useState<Kind>(active)
+	// Asked only while an image is chosen: it reads GitHub (#887).
+	const pushed = useQuery({ ...pushedImagesQuery(w.id, s.id), enabled: kind === 'registry' })
 	const [image, setImage] = useState(s.image ?? '')
 	const [tag, setTag] = useState(s.tag ?? '')
 	const [repoId, setRepoId] = useState(git.repoId ? String(git.repoId) : '')
