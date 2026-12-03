@@ -241,3 +241,19 @@ func TestImport_IntoTheAppGroupReadsTheAppValues(t *testing.T) {
 		t.Errorf("the import says queue could also read %v, want STRIPE_KEY", out["could"])
 	}
 }
+
+// Review of #881: a database kept as a plain part is waited for again by the
+// parts that wait for it to be healthy; a managed one is not.
+func TestImport_WaitsForADatabaseKeptAsAPart(t *testing.T) {
+	f := setupDB(t)
+	ctx := context.Background()
+	file := "services:\n  web:\n    image: teme/web:1.0\n    depends_on:\n      db: {condition: service_healthy}\n  db:\n    image: postgres:17\n"
+	f.must(t, dev, "compose.import", map[string]any{"environmentId": f.env, "file": file})
+	var waits string
+	if err := f.pool.QueryRow(ctx, `select coalesce(settings->>'waitFor', '') from services where environment_id = $1 and name = 'web'`, f.env).Scan(&waits); err != nil {
+		t.Fatal(err)
+	}
+	if waits != `["db"]` {
+		t.Fatalf("web waits for %s, want db", waits)
+	}
+}

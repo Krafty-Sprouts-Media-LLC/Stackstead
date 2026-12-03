@@ -132,6 +132,27 @@ func apply(p *Proposal, edits []Part) error {
 		}
 		x.Public = e.Public && x.Port > 0 && x.Kind != KindDatabase && x.Kind != KindLeftOut
 	}
+	// A database made a plain part is not healthy before the parts start:
+	// what waited for it in the Compose file waits for it again (#881 review).
+	plain := map[string]bool{}
+	for _, x := range p.Parts {
+		if x.Kind == KindImage {
+			plain[x.Name] = true
+		}
+	}
+	for i := range p.Parts {
+		x := &p.Parts[i]
+		if x.Planned == nil || x.Kind == KindLeftOut {
+			continue
+		}
+		for _, n := range x.Planned.WaitsForDatabases {
+			if plain[n] && !slices.Contains(x.Planned.Settings.WaitFor, n) {
+				planned := *x.Planned
+				planned.Settings.WaitFor = append(slices.Clone(planned.Settings.WaitFor), n)
+				x.Planned = &planned
+			}
+		}
+	}
 	return nil
 }
 

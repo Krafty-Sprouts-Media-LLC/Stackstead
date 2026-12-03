@@ -156,6 +156,16 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			if len(managed) > 0 && !c.Actor.Role.AtLeast(tenancy.RoleAdmin) {
 				return actions.Result{}, actions.ErrForbidden // managed databases are an admin's choice
 			}
+			// A database kept as a plain part is not healthy before the parts
+			// start: what waited for it waits for it again (#881 review).
+			for i := range p.Services {
+				ps := &p.Services[i]
+				for _, n := range ps.WaitsForDatabases {
+					if _, ok := managed[n]; !ok && !slices.Contains(ps.Settings.WaitFor, n) {
+						ps.Settings.WaitFor = append(ps.Settings.WaitFor, n)
+					}
+				}
+			}
 			groups, err := makeGroups(ctx, tx, c.WorkspaceID, env.ID, p.Groups)
 			if err != nil {
 				return actions.Result{}, err

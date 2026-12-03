@@ -192,3 +192,26 @@ func TestReleaseStepMonorepoDockerfileFolder(t *testing.T) {
 		})
 	}
 }
+
+// Review of #881: a part that waits for a database to be healthy (Compose's
+// service_healthy) waits for it again when the database is made a plain part.
+func TestWaitForDatabaseMadeAPlainPart(t *testing.T) {
+	files := map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n    depends_on:\n      db: {condition: service_healthy}\n  db:\n    image: postgres:17\n",
+		"Dockerfile":   dockerfile,
+	}
+	p := readRepo(t, repoOf(t, files))
+	w := newCWorld(t, repoOf(t, files))
+	db := part(t, p, "db")
+	db.Kind = KindImage
+	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server, Parts: []Part{db}}); err != nil {
+		t.Fatal(err)
+	}
+	var waits string
+	if err := w.pool.QueryRow(context.Background(), `select coalesce(settings->>'waitFor', '') from services where name = 'web'`).Scan(&waits); err != nil {
+		t.Fatal(err)
+	}
+	if waits != `["db"]` {
+		t.Fatalf("web waits for %s, want db", waits)
+	}
+}
