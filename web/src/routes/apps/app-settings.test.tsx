@@ -370,3 +370,76 @@ describe("an app's Settings with the part picker", () => {
 		expect(within(code).queryByText('acme/telema')).not.toBeInTheDocument()
 	})
 })
+
+// #1096: an app's backups inside the app, with Back up now and Restore there.
+describe('backups inside the app', () => {
+	const RUNS = {
+		runs: [
+			{
+				id: 'r1',
+				serviceId: 'v2',
+				service: 'PostgreSQL',
+				storageId: 'st1',
+				storage: 'Cloudflare R2',
+				part: 'database',
+				status: 'succeeded',
+				reason: '',
+				snapshotId: 'sn1',
+				bytes: 120 * 1024 ** 2,
+				kept: false,
+				trigger: 'manual',
+				queuedAt: '2026-12-02T03:00:00Z',
+				startedAt: '2026-12-02T03:00:01Z',
+				finishedAt: '2026-12-02T03:00:09Z',
+			},
+			{
+				id: 'r2',
+				serviceId: 'v2',
+				service: 'PostgreSQL',
+				storageId: 'st1',
+				storage: 'Cloudflare R2',
+				part: 'database',
+				status: 'failed',
+				reason: 'The bucket refused the upload.',
+				snapshotId: '',
+				bytes: 0,
+				kept: false,
+				trigger: 'schedule',
+				queuedAt: '2026-12-01T03:00:00Z',
+				startedAt: null,
+				finishedAt: '2026-12-01T03:00:05Z',
+			},
+		],
+	}
+	const runs = {
+		[`GET ${W}/backups/runs?service=v2&limit=1`]: { body: { runs: RUNS.runs.slice(0, 1) } },
+		[`GET ${W}/backups/runs?service=v2&limit=5`]: { body: RUNS },
+	}
+
+	it('the app says each part’s last backup, with Back up now and Restore at the part', async () => {
+		api([web, db], runs)
+		renderAt('/w1/apps/telema/settings?sec=backups')
+		const bk = await screen.findByRole('region', { name: 'Backups' })
+		expect(await within(bk).findByText(/120 MB on Cloudflare R2/)).toBeInTheDocument()
+		expect(within(bk).getByRole('button', { name: 'Back up now' })).toBeInTheDocument()
+		expect(within(bk).getByRole('link', { name: 'Restore' })).toHaveAttribute(
+			'href',
+			'/w1/apps/telema/settings?part=PostgreSQL&sec=backups',
+		)
+	})
+
+	it('a database lists its moments, newest first, each with its state, and Restore on a kept point', async () => {
+		api([web, db], runs)
+		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=backups')
+		const list = await screen.findByRole('list', { name: 'PostgreSQL’s backups' }, { timeout: 5000 })
+		const items = within(list).getAllByRole('listitem')
+		expect(items[0]).toHaveTextContent('120 MB on Cloudflare R2 · by hand')
+		expect(items[0]).toHaveTextContent('Done')
+		expect(within(items[0]).getByRole('button', { name: 'Restore' })).toBeInTheDocument()
+		expect(items[1]).toHaveTextContent('The bucket refused the upload.')
+		expect(items[1]).toHaveTextContent('Failed')
+		expect(within(items[1]).queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument()
+		await userEvent.click(within(items[0]).getByRole('button', { name: 'Restore' }))
+		expect(await screen.findByRole('dialog')).toBeInTheDocument()
+	})
+})

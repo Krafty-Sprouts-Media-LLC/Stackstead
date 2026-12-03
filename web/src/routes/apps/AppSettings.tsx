@@ -62,6 +62,7 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import { versionLabel } from '@/lib/version'
+import { LastBackup, Moments } from '@/routes/apps/app-backups'
 import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
 import { databaseOf } from '@/routes/apps/part/database/Connect'
 import { NewDatabaseDialog } from '@/routes/apps/part/database/NewDatabaseDialog'
@@ -69,6 +70,7 @@ import { type DatabaseLines, databaseLines } from '@/routes/apps/part/database/S
 import { DeployBehaviour, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { useAppNotify } from '@/routes/apps/part/settings/Notify'
 import { SourceSection } from '@/routes/apps/part/settings/Source'
+import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { keepWords, scheduleWords } from '@/routes/backups/shared'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { changed, type Line, SettingLine, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
@@ -839,6 +841,26 @@ export function AppSettingsPane({
 	const buildLines = build ? codeOf.get(build.id) : undefined
 	const kept = backups.mine.filter((c) => c.policyId && c.kind !== 'platform')
 	const plans = [...new Set(kept.map((c) => planWords(c, backups.policies)))]
+	/** Back up now, for the app's data parts or one part (the same button as Overview's). */
+	const nowLine = (name: string, parts: typeof backups.mine): Line => ({
+		k: 'now',
+		label: 'Back up now',
+		type: 'custom',
+		tip: 'A backup of its data now, beside the plan’s own. It is kept as the plan says.',
+		render: () => (
+			<BackUpNow
+				ws={w.id}
+				parts={parts}
+				name={name}
+				seeHref={backupsHref()}
+				button={(b) => (
+					<Button size="sm" variant="outline" disabled={b.disabled} onClick={b.onClick}>
+						{b.label}
+					</Button>
+				)}
+			/>
+		),
+	})
 	const backupLines: Line[] = [
 		{
 			k: 'plan',
@@ -882,6 +904,22 @@ export function AppSettingsPane({
 							text: line.text,
 							tip: 'Alongside the plan, PostgreSQL saves every change as it happens, so it can go back to any second.',
 						} satisfies Line,
+					]
+				: []
+		}),
+		...(kept.length > 0 ? [nowLine(p.name, kept)] : []),
+		// Each part's newest backup, with Restore at its part (#1096).
+		...kept.flatMap((c): Line[] => {
+			const x = all.find((y) => y.id === c.serviceId)
+			return x
+				? [
+						{
+							k: `last-${x.id}`,
+							label: kept.length > 1 ? `${x.name}: last backup` : 'Last backup',
+							type: 'custom',
+							tip: 'Its newest backup: when, its size, where it is kept and how it went. Restore opens its moments.',
+							render: () => <LastBackup service={x.id} restoreHref={`${partHref(x)}&sec=backups`} />,
+						},
 					]
 				: []
 		}),
@@ -982,7 +1020,25 @@ export function AppSettingsPane({
 				/>
 			),
 		}
-		const backupGroup = group('backups', 'Backups', ShieldIcon, [backupLine])
+		const mineOf = backups.mine.filter((c) => c.serviceId === s.id)
+		const partBackupLines = [backupLine, ...(mineOf.length > 0 ? [nowLine(s.name, mineOf)] : [])]
+		const backupGroup = group('backups', 'Backups', ShieldIcon, partBackupLines, {
+			// Its newest moments under its lines, each with Restore (#1096).
+			custom:
+				mineOf.length > 0 ? (
+					<>
+						{partBackupLines.map((l) => (
+							<SettingLine key={l.k} l={{ ...l, scope: s.name }} />
+						))}
+						<Moments
+							service={{ id: s.id, name: s.name }}
+							kind={s.kind}
+							postgres={backups.pg.some((c) => c.serviceId === s.id)}
+							seeAll={backupsHref(s)}
+						/>
+					</>
+				) : undefined,
+		})
 		if (kind === 'code') {
 			const l = codeOf.get(s.id)
 			if (!l) return danger
