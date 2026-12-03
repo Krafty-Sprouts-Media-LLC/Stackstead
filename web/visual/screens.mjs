@@ -936,7 +936,7 @@ SCREENS.settings7 = {
 		['title', 'main h1', '.page h1', { text: true }],
 		['lead', 'main h1 + p', '.page .lead', { text: true }],
 		['rail', 'aside[aria-label="Settings"]', '.s7-rail'],
-		['only what I changed', 'aside[aria-label="Settings"] > div:has(> label)', '.s7-only'],
+		['only what I changed', '[data-v7="s7-only"]', '.s7-only'],
 		['group', 'nav[aria-label="Groups"] button', '.s7-g'],
 		['group name', 'nav[aria-label="Groups"] button span', '.s7-g span'],
 		['section', 'section[data-sec="general"]', '#s7-general'],
@@ -964,7 +964,7 @@ SCREENS.settings7 = {
 		// The words, in every group: the rail, the headings and the one line under each, the lines' names.
 		['group icon', 'nav[aria-label="Groups"] button svg', '.s7-g .i'],
 		['find icon', 'aside[aria-label="Settings"] svg', '.s7-rail .searchbox .i'],
-		['only label', 'aside[aria-label="Settings"] label[for]', '.s7-only', { each: true }],
+		['only label', '[data-v7="s7-only-label"]', '.s7-only', { each: true }],
 		// The rail and the headings: the dashboard's Mail group is one more than the drawing has, and The
 		// Stackstead way is left out until its settings are built (owner's decisions), so neither is compared.
 		[
@@ -1094,7 +1094,7 @@ const settings7State = (live, drawing) => ({
 	liveReady: 'aside[aria-label="Settings"]',
 	pairs: [
 		['rail', 'aside[aria-label="Settings"]', '.s7-rail'],
-		['only what I changed', 'aside[aria-label="Settings"] > div:has(> label)', '.s7-only'],
+		['only what I changed', '[data-v7="s7-only"]', '.s7-only'],
 		[
 			'empty words',
 			'main p.py-9',
@@ -1126,7 +1126,7 @@ SCREENS.settings7find = settings7State(
 )
 SCREENS.settings7only = settings7State(
 	async (p) => {
-		await p.click('aside[aria-label="Settings"] [role="switch"]')
+		await p.click('[data-v7="s7-only"]')
 		await p.waitForTimeout(300)
 	},
 	async (p) => {
@@ -1175,10 +1175,10 @@ SCREENS.settings7changed = {
 	...SCREENS.settings7,
 	v6Steps: changeDrawing,
 	pairs: [
-		['only what I changed', 'aside[aria-label="Settings"] > div:has(> label)', '.s7-only'],
+		['only what I changed', '[data-v7="s7-only"]', '.s7-only'],
 		[
 			'count',
-			'aside[aria-label="Settings"] > div:has(> label) > .tabular-nums',
+			'[data-v7="s7-only"] > span:not([data-v7])',
 			'.s7-only .tag',
 			{ text: true },
 		],
@@ -1200,7 +1200,7 @@ SCREENS.settings7changed = {
 SCREENS.settings7changedonly = {
 	...SCREENS.settings7changed,
 	liveSteps: async (p) => {
-		await p.click('aside[aria-label="Settings"] [role="switch"]')
+		await p.click('[data-v7="s7-only"]')
 		await p.waitForTimeout(300)
 	},
 	v6Steps: async (p) => {
@@ -1228,8 +1228,8 @@ const settingsTab7 = (live, drawing, group, lineGroups, ex = {}) => ({
 	liveReady: 'section[data-sec]',
 	pairs: [
 		['rail', 'aside[aria-label="Settings"]', '.s7-rail'],
-		['only what I changed', 'aside[aria-label="Settings"] > div:has(> label)', '.s7-only'],
-		['only label', 'aside[aria-label="Settings"] label[for]', '.s7-only', { each: true }],
+		['only what I changed', '[data-v7="s7-only"]', '.s7-only'],
+		['only label', '[data-v7="s7-only-label"]', '.s7-only', { each: true }],
 		['group icon', 'nav[aria-label="Groups"] button:not([aria-current="true"]) svg', '.s7-g:not(.on) .i'],
 		['group', 'nav[aria-label="Groups"] button:not([aria-current="true"])', '.s7-g:not(.on)'],
 		['group names', 'nav[aria-label="Groups"] button', '.s7-g', { each: true, ...ex.groups }],
