@@ -177,6 +177,7 @@ func TestReleaseStepMonorepoDockerfileFolder(t *testing.T) {
 	for name, c := range map[string]struct{ dockerfile, want string }{
 		"copies the whole repository": {"FROM node:22\nWORKDIR /app\nCOPY . .\nRUN npm ci\nEXPOSE 3000\nCMD [\"node\", \"web/server.js\"]\n", "sh -c cd web && npm run migrate"},
 		"copies web alone":            {"FROM node:22\nWORKDIR /app\nCOPY web/ .\nRUN npm ci\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n", "npm run migrate"},
+		"copies web's package files, then everything": {"FROM node:22\nWORKDIR /app\nCOPY web/package.json web/\nRUN cd web && npm ci\nCOPY . .\nEXPOSE 3000\nCMD [\"node\", \"web/server.js\"]\n", "sh -c cd web && npm run migrate"},
 		"works in web":                {"FROM node:22\nWORKDIR /app\nCOPY . .\nWORKDIR /app/web\nRUN npm ci\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n", "npm run migrate"},
 	} {
 		t.Run(name, func(t *testing.T) {

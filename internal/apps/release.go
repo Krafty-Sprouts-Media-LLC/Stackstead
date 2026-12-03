@@ -118,6 +118,10 @@ func runsIn(dockerfile, rel string) bool {
 	if n := len(work); n > 0 && regexp.MustCompile(`(^|/)`+q+`/?$`).MatchString(work[n-1][1]) {
 		return true
 	}
+	// The whole context copied (COPY . .): rel stays a folder of it.
+	if regexp.MustCompile(`(?im)^\s*(COPY|ADD)\s+(--\S+\s+)*\./?\s`).MatchString(dockerfile) {
+		return false
+	}
 	return regexp.MustCompile(`(?im)^\s*(COPY|ADD)\s+(--\S+\s+)*(\./)?` + q + `(/|\s)`).MatchString(dockerfile)
 }
 
