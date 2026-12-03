@@ -80,6 +80,7 @@ export const PARITY: Screen[] = [
 			'routes/servers/ServerSection.tsx',
 			'routes/servers/ServerSettings.tsx',
 			'routes/servers/head.tsx',
+			'routes/servers/OwnLogs.tsx',
 		],
 	},
 	{ path: '/$ws/activity', name: 'Activity', files: ['routes/activity/ActivityPage.tsx'] },
@@ -100,8 +101,12 @@ export const PARITY: Screen[] = [
 	},
 	{
 		path: '/$ws/control/$tab',
-		name: "The control server's Terminal and Settings",
-		files: ['routes/settings/ws/ControlPage.tsx', 'routes/settings/ws/ControlServerSettings.tsx'],
+		name: "The control server's Logs and Settings",
+		files: [
+			'routes/settings/ws/ControlPage.tsx',
+			'routes/settings/ws/ControlServerSettings.tsx',
+			'routes/servers/OwnLogs.tsx',
+		],
 	},
 	{
 		path: '/$ws/backups',

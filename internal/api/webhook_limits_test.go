@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
 )
 
 // hookUnread sends headers that announce a large body, and only its first
@@ -151,5 +153,79 @@ func TestSignedWebhook_TheSameDeliveryDeploysOnce(t *testing.T) {
 	code, out = e.hook(t, "/hooks/deploy/"+svc, body2, signGitHub(secret, "release", body2))
 	if code != 202 || out["deploymentId"] == nil {
 		t.Fatalf("a new delivery = %d %v", code, out)
+	}
+}
+
+// hookStalled opens a delivery that announces a large body, sends a little
+// of it, and then nothing: it holds a place among the large deliveries
+// until the server gives up on it.
+func (e *env) hookStalled(t *testing.T, path string, headers map[string]string) net.Conn {
+	t.Helper()
+	u, _ := url.Parse(e.srv.URL)
+	conn, err := net.Dial("tcp", u.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	var req strings.Builder
+	req.WriteString("POST " + path + " HTTP/1.1\r\nHost: " + u.Host + "\r\nContent-Type: application/json\r\nContent-Length: 2000000\r\n")
+	for k, v := range headers {
+		req.WriteString(k + ": " + v + "\r\n")
+	}
+	req.WriteString("\r\n" + `{"action":"published"`)
+	if _, err := conn.Write([]byte(req.String())); err != nil {
+		t.Fatal(err)
+	}
+	return conn
+}
+
+// #1249 review: senders that stall cannot hold the large-delivery places:
+// a large delivery waiting for one is answered "busy" at once, and once the
+// stalled ones are given up, a large delivery deploys again.
+func TestSignedWebhook_StalledSendersCannotHoldTheWayForever(t *testing.T) {
+	defer api.SetHookWaits(300*time.Millisecond, 2*time.Second)()
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	id, _ := e.deployToken(t, owner, ws, svc)
+	secret := e.webhookSecret(t, owner, ws, id)
+	forged := map[string]string{"X-GitHub-Event": "release", "X-Hub-Signature-256": "sha256=" + strings.Repeat("ab", 32)}
+	e.hookStalled(t, "/hooks/deploy/"+svc, forged)
+	e.hookStalled(t, "/hooks/deploy/"+svc, forged)
+	time.Sleep(200 * time.Millisecond) // both hold a place now
+	body := bigRelease("v4.1.0", 1000)
+	start := time.Now()
+	code, out := e.hook(t, "/hooks/deploy/"+svc, body, signGitHub(secret, "release", body))
+	if code != 503 || time.Since(start) > 3*time.Second {
+		t.Fatalf("a large delivery behind two stalled ones = %d %v after %v, want 503 at once", code, out, time.Since(start))
+	}
+	time.Sleep(2500 * time.Millisecond) // the stalled ones are given up
+	code, out = e.hook(t, "/hooks/deploy/"+svc, body, signGitHub(secret, "release", body))
+	if code != 202 || out["deploymentId"] == nil {
+		t.Fatalf("after the stalled senders were given up = %d %v, want 202", code, out)
+	}
+}
+
+// A body announced over the cap is refused without reading it.
+func TestSignedWebhook_AnnouncedOverTheCapIsRefusedUnread(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	id, _ := e.deployToken(t, owner, ws, svc)
+	_ = e.webhookSecret(t, owner, ws, id)
+	u, _ := url.Parse(e.srv.URL)
+	conn, err := net.Dial("tcp", u.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	req := "POST /hooks/deploy/" + svc + " HTTP/1.1\r\nHost: " + u.Host + "\r\nContent-Type: application/json\r\nContent-Length: 30000000\r\nX-GitHub-Event: release\r\nX-Hub-Signature-256: sha256=" + strings.Repeat("ab", 32) + "\r\n\r\n{"
+	if _, err := conn.Write([]byte(req)); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	res, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil || res.StatusCode != 413 {
+		t.Fatalf("a body announced at 30 MB: %v %v, want 413 unread", res, err)
 	}
 }

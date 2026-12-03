@@ -121,6 +121,8 @@ export interface LogSearch {
 	level?: '' | 'error' | 'warn'
 	cursor?: string
 	env?: string
+	/** At most this many lines (the control server reads at most 500 a page). */
+	limit?: number
 }
 
 const svc = (ws: string, id: string) => `/api/v1/workspaces/${ws}/services/${id}`
@@ -234,3 +236,32 @@ export const stoppedCopiesQuery = (ws: string, projectId: string, env: string) =
 			).then((r) => r.copies ?? []),
 		staleTime: 30_000,
 	})
+
+/**
+ * Where Stackstead's own log is read (#880): the control server's (instance
+ * admins) or one server's helper (the workspace's admins).
+ */
+export type OwnLogOf = { kind: 'control' } | { kind: 'helper'; ws: string; server: string }
+
+const ownLogBase = (of: OwnLogOf) =>
+	of.kind === 'control'
+		? '/api/v1/admin/control/logs'
+		: `/api/v1/workspaces/${of.ws}/servers/${of.server}/logs`
+
+/** Searches Stackstead's own kept log, masked; the first page carries the chart's counts. */
+export function searchOwnLog(of: OwnLogOf, s: LogSearch): Promise<LogPage> {
+	const p = new URLSearchParams({ from: s.from, to: s.to })
+	if (s.q) p.set('q', s.q)
+	if (s.level) p.set('level', s.level)
+	if (s.cursor) p.set('cursor', s.cursor)
+	if (s.limit) p.set('limit', String(s.limit))
+	return api<LogPage>(`${ownLogBase(of)}?${p}`).then((r) => ({
+		...r,
+		lines: r.lines ?? [],
+		buckets: r.buckets ?? [],
+	}))
+}
+
+/** The lines just before and after one line of Stackstead's own log. */
+export const ownLogAround = (of: OwnLogOf, cursor: string) =>
+	api<LogPage>(`${ownLogBase(of)}/around?cursor=${encodeURIComponent(cursor)}`)

@@ -17,7 +17,7 @@
 package api
 
 import (
-	"context"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -45,36 +45,82 @@ const maxHookBody = 1 << 20
 // and a package's README can be large too (#1249).
 const maxSignedHookBody = 25 << 20
 
-// bigHooks lets two deliveries at a time read past maxHookBody, so senders
-// that know a target's id cannot make the server hold many large bodies at
-// once (#1249).
+// bigHooks lets two deliveries at a time read a body past maxHookBody and
+// check it, so senders that know a target's id cannot make the server hold
+// many large bodies at once (#1249). A delivery waits bigHookWait for a
+// place, then is answered "busy"; and every delivery's body must arrive
+// within hookReadWait, so no sender holds a place for long.
 var bigHooks = make(chan struct{}, 2)
 
-// readHookBody reads up to limit bytes of r, and whether there was more. A
-// body past maxHookBody waits for a bigHooks slot before the rest is read.
-func readHookBody(ctx context.Context, r io.Reader, limit int64) ([]byte, bool, error) {
-	body, err := io.ReadAll(io.LimitReader(r, maxHookBody+1))
-	if err != nil || int64(len(body)) <= maxHookBody {
-		return body, false, err
+var (
+	bigHookWait  = 5 * time.Second
+	hookReadWait = 15 * time.Second // GitHub gives up after 10 seconds
+)
+
+// errHookBusy: two large deliveries are being read; nothing was deployed.
+var errHookBusy = &Error{Status: http.StatusServiceUnavailable, Code: "busy", Message: "Stackstead is reading other large webhook deliveries. Nothing was deployed: redeliver this one from the webhook's Recent deliveries in GitHub."}
+
+// errHookUnread: the body did not arrive whole in time; nothing was deployed.
+var errHookUnread = &Error{Status: http.StatusBadRequest, Code: "unread", Message: "This webhook delivery did not arrive whole in time, so nothing was deployed. Redeliver it from the webhook's Recent deliveries in GitHub."}
+
+// readHookBody reads the body of r, up to limit bytes. A body past
+// maxHookBody (by its Content-Length, or once that much was read) first
+// takes a bigHooks place, held until release is called, after the body was
+// checked. tooLarge reports a body over limit, refused unread when its
+// Content-Length says so.
+func readHookBody(r *http.Request, limit int64) (body []byte, release func(), tooLarge bool, err error) {
+	release = func() {}
+	if r.ContentLength > limit {
+		return nil, release, true, nil
+	}
+	take := func() error {
+		t := time.NewTimer(bigHookWait)
+		defer t.Stop()
+		select {
+		case bigHooks <- struct{}{}:
+			release = sync.OnceFunc(func() { <-bigHooks })
+			return nil
+		case <-t.C:
+			return errHookBusy
+		case <-r.Context().Done():
+			return r.Context().Err()
+		}
+	}
+	size := int64(512)
+	if r.ContentLength > maxHookBody {
+		if err := take(); err != nil {
+			return nil, release, false, err
+		}
+		size = r.ContentLength
+	} else if r.ContentLength > 0 {
+		size = r.ContentLength
+	}
+	buf := bytes.NewBuffer(make([]byte, 0, size+1))
+	if _, err := io.Copy(buf, io.LimitReader(r.Body, maxHookBody+1)); err != nil {
+		release()
+		return nil, func() {}, false, err
+	}
+	if int64(buf.Len()) <= maxHookBody {
+		return buf.Bytes(), release, false, nil
 	}
 	if limit <= maxHookBody {
-		return nil, true, nil
+		release()
+		return nil, func() {}, true, nil
 	}
-	select {
-	case bigHooks <- struct{}{}:
-		defer func() { <-bigHooks }()
-	case <-ctx.Done():
-		return nil, false, ctx.Err()
+	if r.ContentLength <= maxHookBody { // no length given, or a wrong one
+		if err := take(); err != nil {
+			return nil, release, false, err
+		}
 	}
-	rest, err := io.ReadAll(io.LimitReader(r, limit-int64(len(body))+1))
-	if err != nil {
-		return nil, false, err
+	if _, err := io.Copy(buf, io.LimitReader(r.Body, limit-int64(buf.Len())+1)); err != nil {
+		release()
+		return nil, func() {}, false, err
 	}
-	body = append(body, rest...)
-	if int64(len(body)) > limit {
-		return nil, true, nil
+	if int64(buf.Len()) > limit {
+		release()
+		return nil, func() {}, true, nil
 	}
-	return body, false, nil
+	return buf.Bytes(), release, false, nil
 }
 
 // gitHubSignature is the form of X-Hub-Signature-256: sha256= and 64 hex
@@ -182,13 +228,23 @@ func (s *server) signedWebhook(w http.ResponseWriter, r *http.Request, target uu
 	if github {
 		limit, words = maxSignedHookBody, "25 MB"
 	}
-	body, tooLarge, err := readHookBody(ctx, r.Body, limit)
-	if err != nil {
-		WriteError(w, errHookRefused, s.Logf)
+	// The whole body arrives in time, or the delivery is given up (#1249).
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(hookReadWait))
+	body, release, tooLarge, err := readHookBody(r, limit)
+	defer release()
+	switch {
+	case errors.Is(err, errHookBusy):
+		w.Header().Set("Retry-After", "30")
+		WriteError(w, errHookBusy, s.Logf)
 		return
-	}
-	if tooLarge {
-		WriteError(w, &Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", Message: "This webhook delivery is larger than " + words + ", so it was not read. Send only tag, release or package events."}, s.Logf)
+	case err != nil:
+		if s.Logf != nil {
+			s.Logf("deploy webhook: reading the delivery: %v", err)
+		}
+		WriteError(w, errHookUnread, s.Logf)
+		return
+	case tooLarge:
+		WriteError(w, &Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", Message: "This webhook delivery is larger than " + words + ", so it was not read and nothing was deployed. A tag push, a release or a published package deploys."}, s.Logf)
 		return
 	}
 	if github {

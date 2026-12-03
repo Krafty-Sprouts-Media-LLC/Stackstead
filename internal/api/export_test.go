@@ -10,3 +10,11 @@ func SetAssistantPing(d time.Duration) func() {
 	assistantPing = d
 	return func() { assistantPing = old }
 }
+
+// SetHookWaits changes how long a large webhook delivery waits for a place
+// and how long any delivery's body may take, and returns a restore function.
+func SetHookWaits(place, read time.Duration) func() {
+	oldPlace, oldRead := bigHookWait, hookReadWait
+	bigHookWait, hookReadWait = place, read
+	return func() { bigHookWait, hookReadWait = oldPlace, oldRead }
+}

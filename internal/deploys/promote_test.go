@@ -49,6 +49,75 @@ func TestEnvironmentCopy_SecretsNotCopied(t *testing.T) {
 	}
 }
 
+// #1225: a copy keeps each value's meaning: one filled in at deploy is
+// filled in in the copy, from the copy's own values; the Add an app mark
+// stays, so a part added to the copy reads it as in the original.
+func TestEnvironmentCopy_KeepsFilledInAndTheAppMark(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "APP_ENV", "value": "production"})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "SITE", "value": "${APP_ENV}-site", "expand": true})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "RAW", "value": "${APP_ENV}", "expand": false})
+	if err := variables.Insert(ctx, f.pool, f.box, f.ws, f.env, nil, "APP_NAME", "shop", variables.Meta{Version: 1, ForApp: true, LimitedTo: []uuid.UUID{f.web}}); err != nil {
+		t.Fatal(err)
+	}
+	// A secret that is only a link (Add an app's DATABASE_URL alias) follows
+	// the copy's own values; one with secret text in it is still asked for.
+	if err := variables.Insert(ctx, f.pool, f.box, f.ws, f.env, nil, "LINKED", "${APP_ENV}", variables.Meta{Version: 1, Secret: true, Expand: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := variables.Insert(ctx, f.pool, f.box, f.ws, f.env, nil, "WITH_TEXT", "${APP_ENV:-hunter2}", variables.Meta{Version: 1, Secret: true, Expand: true}); err != nil {
+		t.Fatal(err)
+	}
+	// A value limited to a part that is gone reads nowhere; the copy must not
+	// make it every part's.
+	if err := variables.Insert(ctx, f.pool, f.box, f.ws, f.env, nil, "ORPHAN", "x", variables.Meta{Version: 1, LimitedTo: []uuid.UUID{uuid.New()}}); err != nil {
+		t.Fatal(err)
+	}
+	st := f.staging(t)
+	svcs, _ := services.InEnvironment(ctx, f.pool, f.ws, st)
+	res, err := variables.Resolve(ctx, f.pool, f.box, f.ws, svcs[0].ID, nil, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Env["LINKED"] != "production" {
+		t.Errorf("copied LINKED = %q, want it to follow the copy's APP_ENV (production)", res.Env["LINKED"])
+	}
+	if _, ok := res.Env["WITH_TEXT"]; ok {
+		t.Errorf("a secret with text in it was copied: %q", res.Env["WITH_TEXT"])
+	}
+	if _, ok := res.Env["ORPHAN"]; ok {
+		t.Errorf("a value limited to a gone part became every part's in the copy")
+	}
+	var linkedSecret bool
+	if err := f.pool.QueryRow(ctx, `select coalesce((next->>'secret')::boolean, false) from variables where environment_id = $1 and name = 'LINKED'`, st).Scan(&linkedSecret); err != nil {
+		t.Fatal(err)
+	}
+	if !linkedSecret {
+		t.Errorf("the copied LINKED is no longer a secret")
+	}
+	var limited []string
+	if err := f.pool.QueryRow(ctx, `select coalesce(array(select jsonb_array_elements_text(next->'limitedTo')), '{}') from variables where environment_id = $1 and name = 'APP_NAME'`, st).Scan(&limited); err != nil {
+		t.Fatal(err)
+	}
+	if len(limited) != 1 || limited[0] != svcs[0].ID.String() {
+		t.Errorf("copied APP_NAME limited to %v, want the copy's web (%s)", limited, svcs[0].ID)
+	}
+	if res.Env["SITE"] != "production-site" {
+		t.Errorf("copied SITE = %q, want it filled in (production-site)", res.Env["SITE"])
+	}
+	if res.Env["RAW"] != "${APP_ENV}" {
+		t.Errorf("copied RAW = %q, want it kept as typed", res.Env["RAW"])
+	}
+	var forApp bool
+	if err := f.pool.QueryRow(ctx, `select coalesce((next->>'forApp')::boolean, false) from variables where environment_id = $1 and name = 'APP_NAME'`, st).Scan(&forApp); err != nil {
+		t.Fatal(err)
+	}
+	if !forApp {
+		t.Errorf("the copy lost the Add an app mark on APP_NAME")
+	}
+}
+
 // Review of #1224: a secret limited to some parts is needed only by those
 // in the copy; a part that never read it is not held for it.
 func TestEnvironmentCopy_LimitedSecretNeededOnlyByItsParts(t *testing.T) {
