@@ -41,6 +41,7 @@ import {
 	size,
 	type Var,
 } from '@/routes/apps/add-app-queries'
+import { joinCommand, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { serversQuery } from '@/routes/servers/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -351,6 +352,8 @@ function Choose({
 	const [name, setName] = useState(proposal.name)
 	const [values, setValues] = useState<Record<string, string>>({})
 	const [domain, setDomain] = useState('')
+	// The release step, as proposed; the person can change or clear it (#1195).
+	const [release, setRelease] = useState(joinCommand(proposal.releaseStep ?? []))
 	// Its address: Stackstead's own, the person's, or none (kept private).
 	const [address, setAddress] = useState<'stackstead' | 'own' | 'none'>('stackstead')
 	const ownDomain = address === 'own'
@@ -407,6 +410,7 @@ function Choose({
 						parts: sent,
 						values,
 						empty: emptied.map((v) => v.name),
+						releaseStep: splitCommand(release),
 					},
 				})
 				setMade(m)
@@ -519,6 +523,7 @@ function Choose({
 						],
 						['Server', chosen ? chosen.name : 'None fits'],
 						['Memory', size(need)],
+						['Release step', release.trim() || 'None'],
 						[
 							'Address',
 							web
@@ -741,6 +746,23 @@ function Choose({
 					)}
 				</Section>
 			)}
+
+			<Section
+				title="Release step"
+				hint="Runs once on each deploy, after its databases start and before its parts do, while the old version keeps serving, so a change must keep that version working: add first, remove later."
+			>
+				<Input
+					aria-label="Release step command"
+					className="h-8 max-w-115 font-mono text-note"
+					placeholder="for example: npm run migrate"
+					value={release}
+					onChange={(e) => setRelease(e.target.value)}
+				/>
+				<p className="mt-1.5 text-note text-ink-3">
+					{proposal.releaseWhy && <>{plain(proposal.releaseWhy)} </>}Leave it empty for none; change it later
+					in Settings, Deploy behaviour.
+				</p>
+			</Section>
 
 			<Section title="What it needs" count={`${proposal.variables.length} variables in .env.example`}>
 				<p className="flex flex-wrap gap-x-4 gap-y-1 text-note">{tally(proposal)}</p>

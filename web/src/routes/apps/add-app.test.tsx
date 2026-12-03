@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Repository } from '@/api/apps'
 import { matchRepos } from '@/components/RepoPicker'
 import { type Proposal, proposalQuery, type ServerFit } from '@/routes/apps/add-app-queries'
+import { joinCommand, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -94,6 +95,20 @@ describe('matchRepos', () => {
 			'Krafty-Sprouts-Media-LLC/Telema',
 		])
 		expect(matchRepos(repos, 'krafty').map((r) => r.fullName)).toEqual(['Krafty-Sprouts-Media-LLC/Telema'])
+	})
+})
+
+describe('joinCommand', () => {
+	it('reads back the same words through splitCommand, quotes and all (#1195)', () => {
+		for (const words of [
+			['npx', 'prisma', 'migrate', 'deploy'],
+			['sh', '-c', 'php artisan migrate --force && php artisan config:cache'],
+			['sh', '-c', `echo "it's done"`],
+			['node', '-e', "console.log('x')"],
+			['sh', '-c', `printf '%s\\n' "a b"`],
+			['echo', ''],
+		])
+			expect(splitCommand(joinCommand(words))).toEqual(words)
 	})
 })
 
@@ -215,6 +230,76 @@ describe('Add an app', () => {
 			expect(
 				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')?.body,
 			).toMatchObject({ values: { FAL_KEY: 'fal-123' }, empty: [] }),
+		)
+	})
+
+	it('proposes the release step it found, says why, and sends it; cleared, it sends none (#1195)', async () => {
+		const made = {
+			projectId: 'p1',
+			environmentId: 'e1',
+			groupId: 'g1',
+			serviceIds: ['v1'],
+			databaseIds: [],
+			services: { app: 'v1' },
+		}
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						variables: [],
+						releaseStep: ['npx', 'prisma', 'migrate', 'deploy'],
+						releaseWhy: "Found `prisma/migrations`: Prisma's migrations.",
+					},
+					servers: [test01],
+				},
+			},
+			'POST /api/v1/workspaces/w1/apps': { body: made },
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		const input = await screen.findByLabelText('Release step command')
+		expect(input).toHaveValue('npx prisma migrate deploy')
+		expect(screen.getByText('prisma/migrations')).toBeInTheDocument()
+		expect(screen.getAllByText('npx prisma migrate deploy').length).toBeGreaterThan(0)
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await waitFor(() =>
+			expect(
+				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')?.body,
+			).toMatchObject({ releaseStep: ['npx', 'prisma', 'migrate', 'deploy'] }),
+		)
+	})
+
+	it('a release step cleared on the page is sent as none (#1195)', async () => {
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: { ...happy, variables: [], releaseStep: ['npm', 'run', 'migrate'] },
+					servers: [test01],
+				},
+			},
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					environmentId: 'e1',
+					groupId: 'g1',
+					serviceIds: ['v1'],
+					databaseIds: [],
+					services: { app: 'v1' },
+				},
+			},
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await userEvent.clear(await screen.findByLabelText('Release step command'))
+		expect(screen.getByText('None')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await waitFor(() =>
+			expect(
+				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')?.body,
+			).toMatchObject({ releaseStep: [] }),
 		)
 	})
 

@@ -32,6 +32,15 @@ func (f *fixture) withDatabases(t *testing.T) (pg, redis uuid.UUID) {
 	return pg, redis
 }
 
+// wasDeployed marks a database as deployed before, so it holds data: a
+// database never deployed has no snapshot (#1195).
+func (f *fixture) wasDeployed(t *testing.T, id uuid.UUID) {
+	t.Helper()
+	if _, err := f.pool.Exec(context.Background(), `update services set live_settings = settings, live_image = image, live_tag = tag where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (f *fixture) state(t *testing.T, id uuid.UUID) deploys.Deployment {
 	t.Helper()
 	d, err := deploys.Get(context.Background(), f.pool, f.ws, id)
@@ -81,6 +90,7 @@ func TestPipeline_BigDatabaseAsksContinueOrCancel(t *testing.T) {
 	f := setup(t)
 	e, h := newEngine(t, f)
 	pg, _ := f.withDatabases(t)
+	f.wasDeployed(t, pg)
 	g := f.group(t, []string{"migrate"}, f.web)
 	h.mu.Lock()
 	h.dbBytes = 12 << 30
@@ -178,7 +188,8 @@ func TestRestore_StopsAppsAndOffersRollback(t *testing.T) {
 // forgotten question never holds the environment's deploys (#182).
 func TestPipeline_NewerPushReplacesAWaitingDeploy(t *testing.T) {
 	g := setupGit(t)
-	g.withDatabases(t)
+	pg, _ := g.withDatabases(t)
+	g.wasDeployed(t, pg)
 	g.group(t, []string{"migrate"}, g.web)
 	g.h.mu.Lock()
 	g.h.dbBytes = 12 << 30
@@ -190,4 +201,24 @@ func TestPipeline_NewerPushReplacesAWaitingDeploy(t *testing.T) {
 		t.Fatalf("the waiting deploy = %s: %q", d.Status, d.Reason)
 	}
 	eventually(t, "the newer deploy to ask in turn", func() bool { return g.state(t, second[0]).Status == deploys.StatusWaiting })
+}
+
+// An app's first deploy: its new PostgreSQL holds nothing, so no snapshot is
+// taken of it (it was not even running), and it starts before the release
+// step (#1195).
+func TestPipeline_NoSnapshotOfANewDatabase(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	f.withDatabases(t)
+	f.group(t, []string{"npx", "prisma", "migrate", "deploy"}, f.web)
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("status = %s (%s: %s)", d.Status, d.FailedStep, d.Reason)
+	}
+	if n := h.count(proto.JobSnapshot); n != 0 {
+		t.Fatalf("%d snapshots of a new, empty database", n)
+	}
+	if n := h.count(proto.JobRelease); n != 1 {
+		t.Fatalf("release steps = %d, want 1", n)
+	}
 }
