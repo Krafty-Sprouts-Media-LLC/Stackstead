@@ -54,7 +54,11 @@ export function useBackupLines(): { lines: Line[]; dialogs: ReactNode } {
 			{
 				name: p.name,
 				every: p.every,
+				hours: p.hours,
 				at: p.at,
+				at2: p.at2,
+				days: p.days,
+				monthDay: p.monthDay,
 				keepHourly: p.keepHourly,
 				keepDaily: p.keepDaily,
 				keepWeekly: p.keepWeekly,

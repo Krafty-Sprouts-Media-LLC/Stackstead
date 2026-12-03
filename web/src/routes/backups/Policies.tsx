@@ -19,13 +19,27 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '@/components/ui/dialog'
-import { keepWords, scheduleWords } from '@/routes/backups/shared'
+import {
+	keepWords,
+	nextWords,
+	ordinal,
+	SUGGESTED_KEEPS,
+	scheduleWords,
+	WEEKDAYS,
+} from '@/routes/backups/shared'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+
+/** How often an every-few-hours policy may run (#987). */
+const EVERY_HOURS = [1, 2, 3, 4, 6, 12]
 
 const EMPTY = {
 	name: '',
-	every: 'day',
+	every: 'day' as Policy['every'],
+	hours: '1',
 	at: '03:00',
+	at2: '',
+	days: [] as number[],
+	monthDay: '1',
 	keepHourly: '0',
 	keepDaily: '7',
 	keepWeekly: '4',
@@ -57,7 +71,11 @@ function PolicyDialog({
 				? {
 						name: editing.name,
 						every: editing.every,
+						hours: String(editing.hours || 1),
 						at: editing.at || '03:00',
+						at2: editing.at2 ?? '',
+						days: editing.days ?? [],
+						monthDay: String(editing.monthDay || 1),
 						keepHourly: String(editing.keepHourly),
 						keepDaily: String(editing.keepDaily),
 						keepWeekly: String(editing.keepWeekly),
@@ -74,15 +92,39 @@ function PolicyDialog({
 		)
 	}
 	const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }))
+	// A new schedule brings the keeps that fit it (#987).
+	const setEvery = (v: string) => {
+		const every = v as Policy['every']
+		const [h, d, w, m] = SUGGESTED_KEEPS[every]
+		setF((x) => ({
+			...x,
+			every,
+			days: every === 'week' ? [x.days[0] ?? 0] : every === 'day' ? x.days : [],
+			keepHourly: String(h),
+			keepDaily: String(d),
+			keepWeekly: String(w),
+			keepMonthly: String(m),
+		}))
+	}
+	const keeps = {
+		hour: ['Hourly', 'Daily', 'Weekly', 'Monthly'],
+		day: ['Hourly', 'Daily', 'Weekly', 'Monthly'],
+		week: ['Weekly', 'Monthly'],
+		month: ['Monthly'],
+	}[f.every]
 	const save = useMutation({
 		mutationFn: () => {
 			const body = {
 				name: f.name,
 				every: f.every,
+				hours: Number(f.hours) || 1,
 				at: f.at,
-				keepHourly: Number(f.keepHourly) || 0,
-				keepDaily: Number(f.keepDaily) || 0,
-				keepWeekly: Number(f.keepWeekly) || 0,
+				at2: f.every === 'day' ? f.at2.trim() : '',
+				days: f.days,
+				monthDay: Number(f.monthDay) || 1,
+				keepHourly: keeps.includes('Hourly') ? Number(f.keepHourly) || 0 : 0,
+				keepDaily: keeps.includes('Daily') ? Number(f.keepDaily) || 0 : 0,
+				keepWeekly: keeps.includes('Weekly') ? Number(f.keepWeekly) || 0 : 0,
 				keepMonthly: Number(f.keepMonthly) || 0,
 				storageIds: f.storageIds,
 			}
@@ -126,20 +168,83 @@ function PolicyDialog({
 						<Choice
 							label="Runs"
 							value={f.every}
-							onChange={set('every')}
+							onChange={setEvery}
 							options={[
 								['day', 'Every day'],
-								['hour', 'Every hour'],
+								['hour', 'Every few hours'],
+								['week', 'Every week'],
+								['month', 'Every month'],
 							]}
 						/>
-						{f.every === 'day' && (
+						{f.every === 'hour' && (
+							<Choice
+								label="Every"
+								value={f.hours}
+								onChange={set('hours')}
+								options={EVERY_HOURS.map((n) => [String(n), n === 1 ? '1 hour' : `${n} hours`])}
+							/>
+						)}
+						{f.every === 'week' && (
+							<Choice
+								label="On"
+								value={String(f.days[0] ?? 0)}
+								onChange={(v) => setF((x) => ({ ...x, days: [Number(v)] }))}
+								options={WEEKDAYS.map((d, i) => [String(i), d])}
+							/>
+						)}
+						{f.every === 'month' && (
+							<Choice
+								label="On the"
+								value={f.monthDay}
+								onChange={set('monthDay')}
+								options={[
+									...Array.from({ length: 28 }, (_, i): [string, string] => [String(i + 1), ordinal(i + 1)]),
+									['-1', 'Last day'],
+								]}
+							/>
+						)}
+						{f.every !== 'hour' && (
 							<Field label="At (UTC)" value={f.at} onChange={set('at')} placeholder="03:00" />
 						)}
+						{f.every === 'day' && (
+							<Field label="And at (UTC), optional" value={f.at2} onChange={set('at2')} placeholder="15:00" />
+						)}
 					</div>
+					{f.every === 'day' && (
+						<fieldset className="grid gap-1.5">
+							<legend className="mb-1 text-ui font-medium">On</legend>
+							<div className="flex flex-wrap gap-x-3 gap-y-1.5">
+								{WEEKDAYS.map((d, i) => (
+									<label key={d} className="flex items-center gap-1.5 text-ui">
+										<input
+											type="checkbox"
+											checked={f.days.length === 0 || f.days.includes(i)}
+											onChange={(e) =>
+												setF((x) => {
+													const all = x.days.length === 0 ? [0, 1, 2, 3, 4, 5, 6] : x.days
+													const days = e.target.checked
+														? [...all, i].sort((a, b) => a - b)
+														: all.filter((n) => n !== i)
+													return { ...x, days: days.length === 7 ? [] : days.length ? days : [i] }
+												})
+											}
+										/>
+										{d.slice(0, 3)}
+									</label>
+								))}
+							</div>
+						</fieldset>
+					)}
 					<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-						<Field label="Hourly" type="number" value={f.keepHourly} onChange={set('keepHourly')} />
-						<Field label="Daily" type="number" value={f.keepDaily} onChange={set('keepDaily')} />
-						<Field label="Weekly" type="number" value={f.keepWeekly} onChange={set('keepWeekly')} />
+						{keeps.includes('Hourly') && (
+							<Field label="Hourly" type="number" value={f.keepHourly} onChange={set('keepHourly')} />
+						)}
+						{keeps.includes('Daily') && (
+							<Field label="Daily" type="number" value={f.keepDaily} onChange={set('keepDaily')} />
+						)}
+						{keeps.includes('Weekly') && (
+							<Field label="Weekly" type="number" value={f.keepWeekly} onChange={set('keepWeekly')} />
+						)}
 						<Field label="Monthly" type="number" value={f.keepMonthly} onChange={set('keepMonthly')} />
 					</div>
 					<p className="text-note text-ink-3">
@@ -216,7 +321,16 @@ export function Policies() {
 				</div>
 			),
 		},
-		{ id: 'when', h: 'Runs', cell: (p) => scheduleWords(p) },
+		{
+			id: 'when',
+			h: 'Runs',
+			cell: (p) => (
+				<div className="grid">
+					<span>{scheduleWords(p)}</span>
+					{nextWords(p.next) && <span className="text-note text-ink-3">{nextWords(p.next)}</span>}
+				</div>
+			),
+		},
 		{ id: 'keep', h: 'Keeps', cell: (p) => keepWords(p) },
 		{
 			id: 'where',

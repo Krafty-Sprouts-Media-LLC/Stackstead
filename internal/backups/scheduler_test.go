@@ -882,3 +882,33 @@ func TestRetentionForgottenPointsAreNotRestorable(t *testing.T) {
 		t.Fatalf("kept run = %+v", r)
 	}
 }
+
+// A weekly plan runs on its day only, and is not late in between (#987).
+func TestWeeklyPolicyRunsOnItsDayAndIsNotLateBetween(t *testing.T) {
+	x := newSched(t)
+	def, err := backups.DefaultPolicy(context.Background(), x.pool, x.ws)
+	if err != nil || def == nil {
+		t.Fatalf("default policy = %v, %v", def, err)
+	}
+	if _, err := x.exec(t, admin, "backup.policy.save", map[string]any{"id": def.ID, "name": def.Name, "every": "week", "at": "04:00",
+		"days": []int{0}, "keepWeekly": 8, "keepMonthly": 6, "storageIds": def.StorageIDs}); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, at(2, 0)) // Tuesday: a newly protected service gets its first point at once
+	if n := len(x.runs(t, x.app)); n != 1 {
+		t.Fatalf("runs after first tick = %d, want 1", n)
+	}
+	x.tick(t, at(3, 15))                   // a daily plan would run now
+	x.tick(t, at(4, 15).AddDate(0, 0, 3)) // Friday
+	if n := len(x.runs(t, x.app)); n != 1 {
+		t.Fatalf("runs before Sunday = %d, want 1", n)
+	}
+	if c := x.coverage(t, x.app); c.State != "covered" || x.ev.count("late") != 0 {
+		t.Fatalf("three days after a weekly backup: coverage = %+v, events = %v", c, x.ev.list)
+	}
+	x.tick(t, at(4, 11).AddDate(0, 0, 5)) // Sunday, 04:00 plus up to 10 minutes
+	x.tick(t, at(4, 12).AddDate(0, 0, 5))
+	if n := len(x.runs(t, x.app)); n != 2 {
+		t.Fatalf("runs after Sunday 04:00 = %d, want 2", n)
+	}
+}

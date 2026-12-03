@@ -5,6 +5,7 @@ package backups_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -146,9 +147,59 @@ func TestPolicyChecksItsSchedule(t *testing.T) {
 		{"name": "C", "every": "day", "at": "02:00", "storageIds": []uuid.UUID{st}},
 		{"name": "D", "every": "day", "at": "02:00", "keepDaily": 7, "storageIds": []uuid.UUID{}},
 		{"name": "Daily", "every": "day", "at": "02:00", "keepDaily": 7, "storageIds": []uuid.UUID{st}},
+		// #987: the new schedules, and the keeps that fit them.
+		{"name": "E", "every": "hour", "hours": 5, "keepHourly": 7, "storageIds": []uuid.UUID{st}},
+		{"name": "F", "every": "day", "at": "02:00", "at2": "02:00", "keepDaily": 7, "storageIds": []uuid.UUID{st}},
+		{"name": "G", "every": "day", "at": "02:00", "at2": "2pm", "keepDaily": 7, "storageIds": []uuid.UUID{st}},
+		{"name": "H", "every": "day", "at": "02:00", "days": []int{1, 7}, "keepDaily": 7, "storageIds": []uuid.UUID{st}},
+		{"name": "I", "every": "week", "at": "02:00", "days": []int{0, 3}, "keepWeekly": 4, "storageIds": []uuid.UUID{st}},
+		{"name": "J", "every": "week", "at": "02:00", "keepWeekly": 4, "storageIds": []uuid.UUID{st}},
+		{"name": "K", "every": "week", "at": "02:00", "days": []int{0}, "keepDaily": 7, "keepWeekly": 4, "storageIds": []uuid.UUID{st}},
+		{"name": "L", "every": "month", "at": "02:00", "monthDay": 30, "keepMonthly": 6, "storageIds": []uuid.UUID{st}},
+		{"name": "M", "every": "month", "at": "02:00", "monthDay": 0, "keepMonthly": 6, "storageIds": []uuid.UUID{st}},
+		{"name": "N", "every": "month", "at": "02:00", "monthDay": 1, "keepWeekly": 4, "keepMonthly": 6, "storageIds": []uuid.UUID{st}},
+		{"name": "O", "every": "fortnight", "at": "02:00", "keepDaily": 7, "storageIds": []uuid.UUID{st}},
 	} {
 		if _, err := w.exec(t, admin, "backup.policy.save", in); err == nil {
 			t.Fatalf("saved a bad policy %v", in)
+		}
+	}
+}
+
+// Each new schedule saves and reads back as it was chosen; what does not
+// belong to it is cleared (#987).
+func TestPolicySavesEachSchedule(t *testing.T) {
+	w := newWorld(t)
+	f := newFleet()
+	f.join(t, w, w.server)
+	w.withBackups(t, f)
+	st := w.readyStorage(t, f)
+	ctx := context.Background()
+	for _, c := range []struct {
+		in   map[string]any
+		want string
+	}{
+		{map[string]any{"every": "hour", "hours": 6, "at": "02:00", "days": []int{1}, "keepHourly": 8, "keepDaily": 7}, "hour 6 [] 0  "},
+		{map[string]any{"every": "hour", "keepHourly": 24}, "hour 1 [] 0  "},
+		{map[string]any{"every": "day", "at": "15:00", "at2": "03:00", "keepHourly": 14, "keepDaily": 7}, "day 1 [] 0 03:00 15:00"},
+		{map[string]any{"every": "day", "at": "02:00", "days": []int{5, 1, 3, 1}, "keepDaily": 7}, "day 1 [1 3 5] 0 02:00 "},
+		{map[string]any{"every": "day", "at": "02:00", "days": []int{0, 1, 2, 3, 4, 5, 6}, "keepDaily": 7}, "day 1 [] 0 02:00 "},
+		{map[string]any{"every": "week", "at": "04:00", "days": []int{0}, "monthDay": 3, "keepWeekly": 8, "keepMonthly": 6}, "week 1 [0] 0 04:00 "},
+		{map[string]any{"every": "month", "at": "01:00", "monthDay": -1, "keepMonthly": 12}, "month 1 [] -1 01:00 "},
+	} {
+		in := c.in
+		in["name"] = "Plan " + c.want
+		in["storageIds"] = []uuid.UUID{st}
+		out, err := w.exec(t, admin, "backup.policy.save", in)
+		if err != nil {
+			t.Fatalf("%v: %v", in, err)
+		}
+		p, err := backups.GetPolicy(ctx, w.pool, w.ws, out["id"].(uuid.UUID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprintf("%s %d %v %d %s %s", p.Every, p.Hours, p.Days, p.MonthDay, p.At, p.At2); got != c.want {
+			t.Fatalf("%v saved as %q, want %q", in, got, c.want)
 		}
 	}
 }

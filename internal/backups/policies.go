@@ -30,7 +30,11 @@ type policyInput struct {
 	ID          *uuid.UUID  `json:"id"`
 	Name        string      `json:"name"`
 	Every       string      `json:"every"`
+	Hours       int         `json:"hours"`
 	At          string      `json:"at"`
+	At2         string      `json:"at2"`
+	Days        []int       `json:"days"`
+	MonthDay    int         `json:"monthDay"`
 	KeepHourly  int         `json:"keepHourly"`
 	KeepDaily   int         `json:"keepDaily"`
 	KeepWeekly  int         `json:"keepWeekly"`
@@ -43,16 +47,54 @@ func (in *policyInput) check() error {
 	switch {
 	case in.Name == "" || len(in.Name) > 60:
 		return actions.Invalid("Give the policy a name of up to 60 characters.")
-	case in.Every != "hour" && in.Every != "day":
-		return actions.Invalid("A policy runs every hour or every day.")
-	case in.Every == "day" && !clock.MatchString(in.At):
-		return actions.Invalid("Choose the time a daily backup runs, as HH:MM in UTC (for example 03:00).")
+	case !slices.Contains([]string{"hour", "day", "week", "month"}, in.Every):
+		return actions.Invalid("A policy runs every few hours, every day, every week or every month.")
+	case in.Every != "hour" && !clock.MatchString(in.At):
+		return actions.Invalid("Choose the time a backup runs, as HH:MM in UTC (for example 03:00).")
 	case len(in.StorageIDs) == 0:
 		return actions.Invalid("Choose at least one storage to keep backups in.")
 	}
-	if in.Every == "hour" {
-		in.At = ""
+	// What does not belong to the schedule is cleared, so a plan reads as
+	// it runs (#987).
+	days := slices.Clone(in.Days)
+	slices.Sort(days)
+	days = slices.Compact(days)
+	for _, d := range days {
+		if d < 0 || d > 6 {
+			return actions.Invalid("Days of the week go from 0 (Sunday) to 6 (Saturday).")
+		}
 	}
+	hours, at, at2, monthDay := 1, in.At, "", 0
+	switch in.Every {
+	case "hour":
+		hours, at, days = max(in.Hours, 1), "", nil
+		if !slices.Contains([]int{1, 2, 3, 4, 6, 12}, hours) {
+			return actions.Invalid("An every-few-hours backup runs every 1, 2, 3, 4, 6 or 12 hours.")
+		}
+	case "day":
+		if in.At2 != "" {
+			if !clock.MatchString(in.At2) {
+				return actions.Invalid("Choose the second time as HH:MM in UTC (for example 15:00).")
+			}
+			if in.At2 == in.At {
+				return actions.Invalid("Choose two different times for a backup twice a day.")
+			}
+			at, at2 = min(in.At, in.At2), max(in.At, in.At2)
+		}
+		if len(days) == 7 {
+			days = nil // every day
+		}
+	case "week":
+		if len(days) != 1 {
+			return actions.Invalid("Choose the one day of the week a weekly backup runs on.")
+		}
+	case "month":
+		monthDay, days = in.MonthDay, nil
+		if monthDay != -1 && (monthDay < 1 || monthDay > 28) {
+			return actions.Invalid("Choose the day of the month a monthly backup runs on: 1 to 28, or the last day.")
+		}
+	}
+	in.Hours, in.At, in.At2, in.Days, in.MonthDay = hours, at, at2, days, monthDay
 	any := false
 	for _, n := range []int{in.KeepHourly, in.KeepDaily, in.KeepWeekly, in.KeepMonthly} {
 		if n < 0 || n > maxKeep {
@@ -62,6 +104,14 @@ func (in *policyInput) check() error {
 	}
 	if !any {
 		return actions.Invalid("Keep at least one restore point, or the backups would be removed as soon as they are made.")
+	}
+	// Keeps that fit the schedule: a weekly backup makes no daily points to
+	// keep, and "keep 7 daily" would quietly keep 7 weeks (#987).
+	switch {
+	case in.Every == "week" && in.KeepHourly+in.KeepDaily > 0:
+		return actions.Invalid("A weekly backup makes one restore point a week, so keep weekly and monthly points only.")
+	case in.Every == "month" && in.KeepHourly+in.KeepDaily+in.KeepWeekly > 0:
+		return actions.Invalid("A monthly backup makes one restore point a month, so keep monthly points only.")
 	}
 	return nil
 }
@@ -100,7 +150,7 @@ func registerPolicyActions(reg *actions.Registry) {
 				}
 				p = old
 			}
-			p.Name, p.Every, p.At = in.Name, in.Every, in.At
+			p.Name, p.Every, p.Hours, p.At, p.At2, p.Days, p.MonthDay = in.Name, in.Every, in.Hours, in.At, in.At2, in.Days, in.MonthDay
 			p.KeepHourly, p.KeepDaily, p.KeepWeekly, p.KeepMonthly = in.KeepHourly, in.KeepDaily, in.KeepWeekly, in.KeepMonthly
 			p.StorageIDs = slices.Compact(slices.Clone(in.StorageIDs))
 			if err := SavePolicy(ctx, tx, &p); err != nil {

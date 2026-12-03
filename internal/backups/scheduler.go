@@ -17,7 +17,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -188,28 +187,6 @@ func jitter(service uuid.UUID) time.Duration {
 	return time.Duration(binary.BigEndian.Uint64(service[8:])%uint64(spread/time.Second)) * time.Second
 }
 
-// lastSlot is the latest time a policy's run was due for a service.
-func lastSlot(every, at string, service uuid.UUID, now time.Time) time.Time {
-	now = now.UTC()
-	if every == "hour" {
-		slot := now.Truncate(time.Hour).Add(jitter(service))
-		if now.Before(slot) {
-			slot = slot.Add(-time.Hour)
-		}
-		return slot
-	}
-	h, m := 3, 0
-	if hh, mm, ok := strings.Cut(at, ":"); ok {
-		h, _ = strconv.Atoi(hh)
-		m, _ = strconv.Atoi(mm)
-	}
-	slot := time.Date(now.Year(), now.Month(), now.Day(), h, m, 0, 0, time.UTC).Add(jitter(service))
-	if now.Before(slot) {
-		slot = slot.AddDate(0, 0, -1)
-	}
-	return slot
-}
-
 // attached is a service that follows a policy, with what a run needs.
 type attached struct {
 	service, ws, env, server uuid.UUID
@@ -233,7 +210,7 @@ func (s *Scheduler) attachments(ctx context.Context, ws *uuid.UUID, service *uui
 		var a attached
 		p := &a.policy
 		err := r.Scan(&a.service, &a.ws, &a.env, &a.server, &a.name, &a.kind, &a.volumes, &a.parts,
-			&p.ID, &p.WorkspaceID, &p.Name, &p.Every, &p.At, &p.KeepHourly, &p.KeepDaily, &p.KeepWeekly, &p.KeepMonthly, &p.IsDefault, &p.StorageIDs)
+			&p.ID, &p.WorkspaceID, &p.Name, &p.Every, &p.Hours, &p.At, &p.At2, &p.Days, &p.MonthDay, &p.KeepHourly, &p.KeepDaily, &p.KeepWeekly, &p.KeepMonthly, &p.IsDefault, &p.StorageIDs)
 		return a, err
 	})
 }
@@ -278,7 +255,7 @@ func (s *Scheduler) queueDue(ctx context.Context, now time.Time) error {
 		return err
 	}
 	for _, a := range list {
-		slot := lastSlot(a.policy.Every, a.policy.At, a.service, now)
+		slot := a.policy.lastSlot(a.service, now)
 		var done bool
 		if err := s.d.Pool.QueryRow(ctx, `select exists (select 1 from backup_runs where service_id = $1 and trigger = 'schedule'
 			and queued_at >= $2)`, a.service, slot).Scan(&done); err != nil {

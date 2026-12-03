@@ -322,10 +322,10 @@ func (s *Scheduler) queueBases(ctx context.Context, now time.Time) error {
 			rows.Close()
 			return err
 		}
-		if every != "day" {
+		if every == "hour" {
 			at = defaultPolicyAt
 		}
-		slot := lastSlot("day", at, x.g.ServiceID, now)
+		slot := Policy{Every: "day", At: at}.lastSlot(x.g.ServiceID, now)
 		switch {
 		case x.g.StartedAt.Before(slot) && (x.lastBase == nil || x.lastBase.Before(slot)):
 			x.trigger = "nightly"
