@@ -125,6 +125,11 @@ func TestClearedSummaryNamesFiveAndKeepsAll(t *testing.T) {
 	if got := detail["removed"].([]proto.DiskItem); len(got) != 7 {
 		t.Fatalf("detail lists %d", len(got))
 	}
+	out.Kept = append(out.Kept[:0], proto.DiskKept{ID: "x", Why: "web could not be removed: " + strings.Repeat("e", 1000)})
+	if summary, detail := servers.ClearedRecord("edge-01", out, nil); len(summary) > 1000 || len(detail["kept"].([]proto.DiskKept)[0].Why) > 250 {
+		t.Fatalf("a long reason was kept whole: %d, %d", len(summary), len(detail["kept"].([]proto.DiskKept)[0].Why))
+	}
+	out.Kept = out.Kept[:0]
 	for i := range 5 {
 		out.Kept = append(out.Kept, proto.DiskKept{ID: "x", Why: "k" + strconv.Itoa(i) + " is not Stackstead's, so it is left alone."})
 	}

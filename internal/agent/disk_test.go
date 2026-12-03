@@ -36,7 +36,11 @@ func (d *diskDocker) DiskUse(_ context.Context, volumes bool) (docker.DiskUse, e
 	if volumes {
 		d.volumes++
 	} else {
+		// Names only, as Docker's volume list gives them.
 		u.Volumes = nil
+		for _, v := range d.use.Volumes {
+			u.Volumes = append(u.Volumes, docker.DiskVolume{Name: v.Name, Labels: v.Labels, Size: -1})
+		}
 	}
 	return u, nil
 }
@@ -277,6 +281,15 @@ func TestDiskReportSizesVolumesRarely(t *testing.T) {
 	_, _ = r.DiskReport(ctx)
 	if d.volumes != 2 {
 		t.Fatalf("volumes sized %d times, want again after a quarter of an hour", d.volumes)
+	}
+	// A volume made or removed since: sized again at once, never an old list.
+	d.mu.Lock()
+	d.use.Volumes = d.use.Volumes[:1]
+	d.mu.Unlock()
+	now = now.Add(2 * time.Minute)
+	rep, _ := r.DiskReport(ctx)
+	if d.volumes != 3 || rep.BuildCache != 0 || rep.AppsData != 5*gb+gb/2 { // the builder volume is gone
+		t.Fatalf("after a volume went: sized %d times, report %+v", d.volumes, rep)
 	}
 }
 

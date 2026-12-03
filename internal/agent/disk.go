@@ -41,6 +41,19 @@ const diskFresh = time.Minute
 // diskFresh.
 const volumesFresh = 15 * time.Minute
 
+// sameVolumes says whether two volume lists name the same volumes.
+func sameVolumes(a, b []docker.DiskVolume) bool {
+	names := func(vs []docker.DiskVolume) []string {
+		out := make([]string, 0, len(vs))
+		for _, v := range vs {
+			out = append(out, v.Name)
+		}
+		slices.Sort(out)
+		return out
+	}
+	return slices.Equal(names(a), names(b))
+}
+
 // diskMeasure is the last measure, and one measure or clear at a time.
 type diskMeasure struct {
 	mu  sync.Mutex
@@ -324,10 +337,22 @@ func (r *Reconciler) DiskReport(ctx context.Context) (proto.DiskReport, error) {
 			r.disk.mu.Unlock()
 			return proto.DiskReport{}, err
 		}
+		if !sizeVolumes && !sameVolumes(du.Volumes, r.disk.use.Volumes) {
+			// A volume was made or removed since they were sized: size
+			// them again rather than report a list that is no longer true.
+			sizeVolumes = true
+			mctx, cancel := context.WithTimeout(ctx, DiskReportTimeout)
+			du, err = d.DiskUse(mctx, true)
+			cancel()
+			if err != nil {
+				r.disk.mu.Unlock()
+				return proto.DiskReport{}, err
+			}
+		}
 		if sizeVolumes {
 			r.disk.volsAt = now
 		} else {
-			du.Volumes = r.disk.use.Volumes // the last sizes
+			du.Volumes = r.disk.use.Volumes // the same volumes: their last sizes
 		}
 		r.disk.at, r.disk.use = now, du
 		r.noteDigests(du.Images)

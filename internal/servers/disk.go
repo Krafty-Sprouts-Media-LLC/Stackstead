@@ -96,7 +96,21 @@ func clearedRecord(server string, out proto.DiskCleared, err error) (string, map
 	if err != nil {
 		return "Could not remove unused images on " + server + ": " + strings.TrimSuffix(err.Error(), ".") + ".", nil
 	}
+	// A reason can carry Docker's own error: kept short (#845 review).
+	kept := make([]proto.DiskKept, 0, len(out.Kept))
+	for _, k := range out.Kept {
+		kept = append(kept, proto.DiskKept{ID: k.ID, Why: shortReason(k.Why)})
+	}
+	out.Kept = kept
 	return clearedSummary(server, out), map[string]any{"removed": out.Removed, "kept": out.Kept}
+}
+
+// shortReason cuts a reason to at most 200 characters.
+func shortReason(why string) string {
+	if r := []rune(why); len(r) > 200 {
+		return string(r[:199]) + "…"
+	}
+	return why
 }
 
 // clearedSummary says in one line what a clear on server did.

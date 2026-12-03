@@ -14,7 +14,7 @@ func TestLongEnoughDropsShortRequirepass(t *testing.T) {
 		"port 6379\nrequirepass " + strings.Repeat("k", 12) + "\n",
 		"short",
 	}, InstanceMinSecret)
-	clean := CleanerOf(values)
+	clean := cleanerOf(values, InstanceMinSecret)
 	if got := clean("the deploy began"); got != "the deploy began" {
 		t.Fatalf("a short requirepass blurred a word: %q", got)
 	}
@@ -23,5 +23,15 @@ func TestLongEnoughDropsShortRequirepass(t *testing.T) {
 	}
 	if got := clean("a short word"); got != "a short word" {
 		t.Fatalf("a short value was kept: %q", got)
+	}
+	// The whole value stays hidden, and nothing that was never a secret
+	// becomes one (review of #1259's fix).
+	conf := "requirepass ab\nmasterauth " + strings.Repeat("m", 20)
+	clean = cleanerOf(longEnough([]string{conf, "requirepass cd\nappendonly yes"}, InstanceMinSecret), InstanceMinSecret)
+	if got := clean("config: " + conf); strings.Contains(got, "mmmm") {
+		t.Fatalf("the whole config was not hidden: %q", got)
+	}
+	if got := clean("set\nappendonly yes"); got != "set\nappendonly yes" {
+		t.Fatalf("a part of a config became a secret: %q", got)
 	}
 }
