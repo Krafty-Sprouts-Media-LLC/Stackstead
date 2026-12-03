@@ -27,6 +27,23 @@ export interface Alert {
 	link: string
 	/** Why it happened, as far as Stackstead can tell; absent for kinds that take none. */
 	cause?: AlertCause | null
+	/** The one-click cure an open alert offers (#850), worked out when the list is read. */
+	fix?: AlertFix | null
+}
+
+/** An open alert's fix: a part's memory, or a server's build memory. */
+export interface AlertFix {
+	kind: 'memory' | 'build-memory'
+	serviceId: string
+	service: string
+	serverId: string
+	server: string
+	/** The part's memory limit, or the server's build memory, now (MB). */
+	currentMb: number
+	/** Memory: the current size, then the ones above it that fit. */
+	sizes?: { mb: number; current?: boolean; suggested?: boolean }[]
+	/** Build memory: what the fix sets (MB). */
+	toMb?: number
 }
 
 /** An alert's cause (redesign/v3/alert-cause.html). */
@@ -150,4 +167,28 @@ export const RULES: Record<string, string> = {
 		'Running, but writing errors. An app part with no health check writes errors in at least 10 of the last 15 minutes. It ends when 2 minutes or fewer have errors.',
 	'wal-stopped':
 		'Changes not sent. A database that keeps every change has changes waiting over 5 minutes, or its last send failed. It ends when a send succeeds and nothing waits.',
+}
+
+const MB = 1024 * 1024
+
+/**
+ * Applies an alert's fix through the same calls the settings pages make, so
+ * their role checks and Activity records are the ones that run: a part's memory
+ * is staged and the part deployed; a server's build memory is set and the app
+ * deployed again. mb is the size picked (memory only).
+ */
+export async function applyFix(ws: string, fix: AlertFix, mb: number): Promise<void> {
+	const root = `/api/v1/workspaces/${ws}`
+	if (fix.kind === 'memory') {
+		await api(`${root}/services/${fix.serviceId}/settings`, {
+			method: 'PATCH',
+			body: { settings: { memoryBytes: mb * MB } },
+		})
+	} else {
+		await api(`${root}/servers/${fix.serverId}/build-limits`, {
+			method: 'PUT',
+			body: { memoryBytes: (fix.toMb ?? mb) * MB },
+		})
+	}
+	await api(`${root}/services/${fix.serviceId}/deploy`, { method: 'POST', body: {} })
 }

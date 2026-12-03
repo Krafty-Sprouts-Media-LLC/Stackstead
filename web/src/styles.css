@@ -619,6 +619,10 @@
 }
 
 /* V7's segmented switch (redesign/v7 .seg button): background, colour and shadow move in .14s. */
+/* A choice on a strip tinted by its state (redesign/v7 .v7c-alert .seg): the page's ground at 70%. */
+@utility seg-tint {
+	background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
 @utility transition-seg {
 	transition:
 		background 0.14s,
@@ -887,6 +891,9 @@
 	--text-log: 12.5px;
 	--text-log--line-height: 1.65;
 	--text-log-note: 12px;
+	/* The mark on a choice that is suggested (redesign/v7 home.js fix choices): 10.5px at the page's own 1.5. */
+	--text-pick-tag: 10.5px;
+	--text-pick-tag--line-height: 1.5;
 	--text-log-tag: 10.5px;
 	--text-log-tag--line-height: 16px;
 	--leading-log-note: 1.5;
