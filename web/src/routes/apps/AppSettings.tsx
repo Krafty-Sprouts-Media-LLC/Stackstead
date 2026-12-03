@@ -532,6 +532,7 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 				stage({
 					settings: {
 						waitFor: String(x)
+							.toLowerCase()
 							.split(/[\s,]+/)
 							.filter(Boolean),
 					},

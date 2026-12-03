@@ -47,3 +47,20 @@ func TestDependsOnServiceHealthyWaits(t *testing.T) {
 		t.Fatalf("report = %s", all)
 	}
 }
+
+// A service named with capitals is waited for by its part's lowercase name.
+func TestDependsOnServiceHealthyLowercase(t *testing.T) {
+	file := []byte("services:\n  web:\n    image: ghcr.io/teme/web:1\n    depends_on:\n      Installer: {condition: service_healthy}\n  Installer:\n    image: ghcr.io/teme/web:1\n")
+	p, err := PlanWith(context.Background(), file, nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range p.Services {
+		if s.Name == "web" && !slices.Equal(s.Settings.WaitFor, []string{"installer"}) {
+			t.Fatalf("web waits for %v, want installer", s.Settings.WaitFor)
+		}
+		if err := s.Settings.Check(); err != nil {
+			t.Fatalf("%s: %v", s.Name, err)
+		}
+	}
+}

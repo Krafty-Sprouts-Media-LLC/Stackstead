@@ -229,6 +229,9 @@ func RegisterActions(reg *actions.Registry) {
 			if err := s.Settings.Check(); err != nil {
 				return actions.Result{}, err
 			}
+			if slices.Contains(s.Settings.WaitFor, s.Name) {
+				return actions.Result{}, actions.Invalid(s.Name + " cannot wait for itself. Name the other parts it starts after.")
+			}
 			if err := NamesFree(ctx, tx, s.EnvironmentID, s.ID, append([]string{s.Name}, s.Settings.Aliases...)); err != nil {
 				return actions.Result{}, err
 			}

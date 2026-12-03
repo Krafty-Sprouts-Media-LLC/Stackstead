@@ -145,3 +145,11 @@ func TestRename_KeepsWhatWaitsForIt(t *testing.T) {
 		t.Fatalf("waitFor = %v, want setup", s.Settings.WaitFor)
 	}
 }
+
+// A part cannot wait for itself: every deploy of it would be refused.
+func TestUpdateSettings_RefusesWaitingForItself(t *testing.T) {
+	f := setup(t)
+	if _, err := f.exec(dev, "service.update_settings", map[string]any{"serviceId": f.web, "settings": map[string]any{"waitFor": []string{"web"}}}); err == nil || !strings.Contains(err.Error(), "cannot wait for itself") {
+		t.Fatalf("err = %v", err)
+	}
+}

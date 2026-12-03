@@ -463,10 +463,10 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 func waitsFor(p *ImportPlan) {
 	parts := map[string]bool{}
 	for _, s := range p.Services {
-		parts[s.Name] = true
+		parts[strings.ToLower(s.Name)] = true
 	}
 	for _, d := range p.Databases {
-		parts[d.Name] = false
+		parts[strings.ToLower(d.Name)] = false
 	}
 	for i := range p.Services {
 		s := &p.Services[i]
@@ -709,7 +709,7 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 		ps.DependsOn = append(ps.DependsOn, dep)
 		// condition: service_healthy starts it once dep is healthy (#881).
 		if c.Condition == types.ServiceConditionHealthy {
-			st.WaitFor = append(st.WaitFor, dep)
+			st.WaitFor = append(st.WaitFor, strings.ToLower(dep)) // part names are lowercase
 		} else {
 			unordered = append(unordered, dep)
 		}

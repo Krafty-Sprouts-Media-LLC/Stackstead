@@ -102,6 +102,29 @@ func unitsOf(svcs []services.Service) []unit {
 	return waitOrder(out, svcs)
 }
 
+// keysInWaitOrder orders a promote's units, each keyed by its deploy group or
+// its own part, as waitOrder does (#881).
+func keysInWaitOrder(keys []uuid.UUID, dests []services.Service) []uuid.UUID {
+	units := make([]unit, len(keys))
+	for i, k := range keys {
+		k := k
+		if slices.ContainsFunc(dests, func(s services.Service) bool { return s.GroupID != nil && *s.GroupID == k }) {
+			units[i] = unit{group: &k}
+		} else {
+			units[i] = unit{service: &k}
+		}
+	}
+	var out []uuid.UUID
+	for _, u := range waitOrder(units, dests) {
+		if u.group != nil {
+			out = append(out, *u.group)
+		} else {
+			out = append(out, *u.service)
+		}
+	}
+	return out
+}
+
 // waitOrder puts a unit after the units holding the parts its own parts
 // wait to be healthy for (#881); otherwise, and in a loop, the order stays.
 func waitOrder(units []unit, svcs []services.Service) []unit {

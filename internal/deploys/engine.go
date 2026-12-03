@@ -1560,7 +1560,7 @@ func (r *deployRun) steps(ctx context.Context) error {
 		for _, n := range p.Snapshot.Settings.WaitFor {
 			q, ok := byName[n]
 			if !ok || q.Service.ID == p.Service.ID || q.Desired.Schedule != "" {
-				continue // not in this deploy: it is running already
+				continue // not in this deploy (it runs already), or runs only on its schedule
 			}
 			err := startAfter(q)
 			if err == nil && !checked[q.Service.ID] {
@@ -2078,11 +2078,13 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			units := map[uuid.UUID]*unit{} // by destination group, or by part when it has none
 			var order []uuid.UUID
 			var parts []string
+			var dests []services.Service
 			for _, s := range from {
 				t, ok := byName[s.Name]
 				if !ok {
 					return actions.Result{}, actions.Invalid(to.Name + " has no service called " + s.Name + ".")
 				}
+				dests = append(dests, t)
 				if s.LiveTag == "" {
 					return actions.Result{}, actions.Invalid(s.Name + " in " + src.Name + " has not been deployed yet, so there is nothing to promote.")
 				}
@@ -2131,6 +2133,8 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			// release step runs once, and one for each part on its own.
 			var reqs []Request
 			batch := uuid.Must(uuid.NewV7()) // one deploy of the app, in the Deployments tab (#901)
+			// A part waited for deploys before the part waiting (#881).
+			order = keysInWaitOrder(order, dests)
 			for _, key := range order {
 				u := units[key]
 				req := Request{WorkspaceID: c.WorkspaceID, Trigger: TriggerPromote, Actor: c.Actor, Source: "from " + src.Name, Commit: u.commit, tags: u.tags, batch: &batch}
@@ -2439,7 +2443,7 @@ func (r *deployRun) waitedAcross(ctx context.Context, plans []Plan) error {
 		return nil
 	}
 	rows, err := r.e.d.Pool.Query(ctx, `select s.name from deployments d join services s on s.id = any(d.service_ids)
-		where d.workspace_id = $1 and d.batch_id = $2 and d.id <> $3 and d.status in ('failed', 'cancelled') and s.name = any($4)`,
+		where d.workspace_id = $1 and d.batch_id = $2 and d.id <> $3 and d.status <> 'succeeded' and s.name = any($4)`,
 		r.d.WorkspaceID, *r.d.BatchID, r.d.ID, slices.Collect(maps.Keys(waits)))
 	if err != nil {
 		return err
@@ -2450,7 +2454,7 @@ func (r *deployRun) waitedAcross(ctx context.Context, plans []Plan) error {
 	}
 	slices.Sort(failed)
 	n := failed[0]
-	return r.failStep(ctx, "checks", strings.Join(waits[n], " and ")+" waits for "+n+", whose deploy just before did not succeed, so it did not start. Nothing about it changed.")
+	return r.failStep(ctx, "checks", strings.Join(waits[n], " and ")+" waits for "+n+", whose deploy in this deploy of the app has not succeeded, so it did not start. Nothing about it changed. Deploy "+n+" first.")
 }
 
 // refuseActive refuses when a deploy of any of the parts is queued, running
