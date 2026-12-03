@@ -200,3 +200,37 @@ func TestAlertAPIReturnsCause(t *testing.T) {
 		t.Fatalf("cause = %v", a["cause"])
 	}
 }
+
+// An open alert whose cause is memory carries its fix (#850): the sizes the
+// server has room for, worked out when the list is read; the same alert
+// without a cause that has a fix carries none.
+func TestAlertAPIReturnsItsFix(t *testing.T) {
+	e := newAlertEnv(t)
+	c, ws := e.admin()
+	_, _, svc, _ := e.project(t, c, ws)
+	e.raise(t, ws, alerts.KindCrashing, "service", svc, "web")
+	ctx := context.Background()
+	if _, err := e.deps.Pool.Exec(ctx, `update alerts set cause_strength = 'known', cause_text = 'It ran out of memory.', cause_short = 'out of memory' where subject_id = $1`, svc); err != nil {
+		t.Fatal(err)
+	}
+	fix := func() map[string]any {
+		_, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/alerts?state=open", nil)
+		f, _ := out["alerts"].([]any)[0].(map[string]any)["fix"].(map[string]any)
+		return f
+	}
+	// No memory limit set: the server's memory ran out, there is no setting to raise.
+	if f := fix(); f != nil {
+		t.Fatalf("no limit, yet a fix %v", f)
+	}
+	if _, err := e.deps.Pool.Exec(ctx, `update services set live_settings = coalesce(live_settings, '{}'::jsonb) || '{"memoryBytes": 536870912}' where id = $1`, svc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.deps.Pool.Exec(ctx, `update servers set mem_total_bytes = 4294967296 where id = (select e.server_id from services s join environments e on e.id = s.environment_id where s.id = $1)`, svc); err != nil {
+		t.Fatal(err)
+	}
+	f := fix()
+	sizes, _ := f["sizes"].([]any)
+	if f == nil || f["kind"] != "memory" || f["currentMb"] != float64(512) || len(sizes) != 4 {
+		t.Fatalf("fix = %v", f)
+	}
+}

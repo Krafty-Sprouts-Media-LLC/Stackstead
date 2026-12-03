@@ -36,6 +36,9 @@ type ToolDeps struct {
 	MaxAnswer int              // DefaultMaxAnswer when 0
 	Now       func() time.Time // time.Now when nil
 	Logf      func(string, ...any)
+	// Page is what the person is looking at, for telling a proposal about
+	// another app from one about this page.
+	Page PageContext
 }
 
 // Receipt is what the person is shown about one tool call: which tool, what
@@ -46,6 +49,8 @@ type Receipt struct {
 	Target     string `json:"target,omitempty"`
 	Result     string `json:"result"`
 	Reason     string `json:"reason,omitempty"`
+	// Proposal is a change suggested by propose_change, for the person to apply.
+	Proposal *Proposal `json:"proposal,omitempty"`
 }
 
 // ToolsFor is the queries actor may run, as tools for the model.
@@ -64,6 +69,9 @@ func ToolsFor(reg *actions.Registry, actor actions.Actor) []ToolSpec {
 			continue
 		}
 		out = append(out, ToolSpec{Name: q.Name, Description: q.Description, Schema: raw})
+	}
+	if CanPropose(actor) {
+		out = append(out, ProposeSpec())
 	}
 	return out
 }
@@ -123,6 +131,19 @@ func RunTool(ctx context.Context, d ToolDeps, actor actions.Actor, ws uuid.UUID,
 	}
 	finish := func(result, why string) {
 		_ = mcp.Finish(context.WithoutCancel(ctx), d.Pool, logID, result, why, now().Sub(start))
+	}
+	if call.Name == ProposeTool {
+		// Logged like any call, refused ones too: a refused proposal may be a sign of injection.
+		res, prc := d.propose(ctx, actor, ws, call)
+		result := prc.Result
+		if result == "proposed" {
+			result = mcp.Answered
+		}
+		finish(result, prc.Reason)
+		if result == mcp.Refused && d.Logf != nil {
+			d.Logf("assistant: refused a proposal: %s", prc.Reason)
+		}
+		return res, prc
 	}
 	out, err := d.Registry.Ask(ctx, call.Name, actions.Call{Actor: actor, WorkspaceID: ws, Input: raw, Client: Client})
 	if err != nil {

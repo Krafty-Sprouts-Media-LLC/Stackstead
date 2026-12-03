@@ -30,15 +30,17 @@ var kinds = []string{"dock", "explain", "investigate", "debug"}
 
 // PageContext is what the page the person asks from is about.
 type PageContext struct {
-	Kind         string     `json:"kind"`
-	ServiceID    *uuid.UUID `json:"serviceId,omitempty"`
-	ServerID     *uuid.UUID `json:"serverId,omitempty"`
-	AlertID      *uuid.UUID `json:"alertId,omitempty"`
-	DeploymentID *uuid.UUID `json:"deploymentId,omitempty"`
-	Metric       string     `json:"metric,omitempty"`
-	From         *time.Time `json:"from,omitempty"`
-	To           *time.Time `json:"to,omitempty"`
-	LogCursor    string     `json:"logCursor,omitempty"`
+	Kind          string     `json:"kind"`
+	ProjectID     *uuid.UUID `json:"projectId,omitempty"`     // an app (a project)
+	EnvironmentID *uuid.UUID `json:"environmentId,omitempty"` // one of its environments
+	ServiceID     *uuid.UUID `json:"serviceId,omitempty"`
+	ServerID      *uuid.UUID `json:"serverId,omitempty"`
+	AlertID       *uuid.UUID `json:"alertId,omitempty"`
+	DeploymentID  *uuid.UUID `json:"deploymentId,omitempty"`
+	Metric        string     `json:"metric,omitempty"`
+	From          *time.Time `json:"from,omitempty"`
+	To            *time.Time `json:"to,omitempty"`
+	LogCursor     string     `json:"logCursor,omitempty"`
 }
 
 var (
@@ -116,6 +118,27 @@ func resolveContext(ctx context.Context, q db.Querier, actor actions.Actor, ws u
 		return true, nil
 	}
 	var parts []string
+	if pc.ProjectID != nil {
+		var name, env string
+		var envID *uuid.UUID
+		if pc.EnvironmentID != nil {
+			envID = pc.EnvironmentID
+		}
+		err := q.QueryRow(ctx, `select p.name, coalesce(e.name, '') from projects p
+			left join environments e on e.project_id = p.id and e.id = $3
+			where p.id = $1 and p.workspace_id = $2`, *pc.ProjectID, ws, envID).Scan(&name, &env)
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && !all && !slices.Contains(visible, *pc.ProjectID) {
+			return "", projects.ErrNotFound
+		}
+		if err != nil {
+			return "", err
+		}
+		line := "the app " + name
+		if env != "" {
+			line += " (its " + env + " environment)"
+		}
+		parts = append(parts, line+", id "+pc.ProjectID.String())
+	}
 	if pc.ServiceID != nil {
 		var svc, env, proj string
 		var projID uuid.UUID

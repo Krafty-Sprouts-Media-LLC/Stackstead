@@ -4,13 +4,22 @@
 // open alerts first.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { toast } from 'sonner'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Alert } from '@/api/alerts'
-import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+import { apiError, ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
 
 const W = '/api/v1/workspaces/w1'
+
+/** The part the fix is for, and what already waits on it (the question box reads both). */
+const partIs = (changes: unknown[] = [], status = 'running'): Record<string, Reply> => ({
+	[`GET ${W}/services/s1`]: {
+		body: { id: 's1', name: 'shop-web', status, environmentId: 'e1', projectId: 'p1' },
+	},
+	[`GET ${W}/environments/e1/staged`]: { body: { changes } },
+})
 
 const alert = (over: Partial<Alert> = {}): Alert => ({
 	id: 'a1',
@@ -115,6 +124,353 @@ describe('Alerts', () => {
 			kind: 'stopped',
 			subjectId: 's1',
 		})
+	})
+
+	it('a part that ran out of memory offers the sizes that fit and applies the one picked', async () => {
+		const MB = 1024 * 1024
+		const crashed = alert({
+			kind: 'crashing',
+			title: 'Crashing: shop-web',
+			cause: {
+				strength: 'known',
+				text: 'It ran out of memory.',
+				short: 'out of memory',
+				facts: [],
+				held: false,
+			},
+			fix: {
+				kind: 'memory',
+				serviceId: 's1',
+				service: 'shop-web',
+				serverId: 'sv1',
+				server: 'edge-01',
+				currentMb: 512,
+				sizes: [{ mb: 512, current: true }, { mb: 768 }, { mb: 1024, suggested: true }, { mb: 2048 }],
+			},
+		})
+		const calls = api('developer', {
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [crashed] } },
+			[`PATCH ${W}/services/s1/settings`]: { body: {} },
+			[`POST ${W}/services/s1/deploy`]: { body: {} },
+			...partIs(),
+		})
+		renderAt('/w1/alerts')
+		const p = await problem('Crashing: shop-web')
+		// The sizes, the current one greyed, the suggested one marked and chosen.
+		const choices = within(p).getAllByRole('radio')
+		expect(choices.map((c) => c.textContent)).toEqual(['512 MB', '768 MB', '1 GBsuggested', '2 GB'])
+		expect(choices[2]).toBeChecked()
+		expect(choices[0]).toHaveAttribute('aria-disabled', 'true')
+		// Another size, then Apply: the part's memory is staged, then it is deployed.
+		await userEvent.click(choices[3])
+		await userEvent.click(within(p).getByRole('button', { name: 'Apply and restart' }))
+		// It asks first, and says what will change; nothing is sent until the box's own button.
+		const box = await screen.findByRole('alertdialog')
+		expect(within(box).getByText('Give shop-web 2 GB and restart it')).toBeInTheDocument()
+		expect(within(box).getByText(/It is down for a moment while it restarts/)).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'PATCH')).toBe(false)
+		await userEvent.click(within(box).getByRole('button', { name: 'Apply and restart' }))
+		await waitFor(() => expect(calls.some((c) => c.path === `${W}/services/s1/deploy`)).toBe(true))
+		expect(calls.find((c) => c.path === `${W}/services/s1/settings`)?.body).toEqual({
+			settings: { memoryBytes: 2048 * MB },
+		})
+		const order = calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`)
+		expect(order).toEqual([`PATCH ${W}/services/s1/settings`, `POST ${W}/services/s1/deploy`])
+	})
+
+	const memoryAlert = () =>
+		alert({
+			kind: 'crashing',
+			title: 'Crashing: shop-web',
+			cause: {
+				strength: 'known',
+				text: 'It ran out of memory.',
+				short: 'out of memory',
+				facts: [],
+				held: false,
+			},
+			fix: {
+				kind: 'memory',
+				serviceId: 's1',
+				service: 'shop-web',
+				serverId: 'sv1',
+				server: 'edge-01',
+				currentMb: 512,
+				sizes: [
+					{ mb: 512, current: true },
+					{ mb: 1024, suggested: true },
+				],
+			},
+		})
+	const waitingChange = {
+		id: 'c1',
+		kind: 'setting',
+		serviceId: 's1',
+		serviceName: 'shop-web',
+		target: 'port',
+		change: 'changed',
+	}
+
+	async function applyMemory(extra: Record<string, Reply>, changes: unknown[] = []) {
+		const calls = api('developer', {
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [memoryAlert()] } },
+			...partIs(changes),
+			...extra,
+		})
+		renderAt('/w1/alerts')
+		const p = await problem('Crashing: shop-web')
+		await userEvent.click(within(p).getByRole('button', { name: 'Apply and restart' }))
+		return { calls, box: await screen.findByRole('alertdialog') }
+	}
+
+	it('says what else is waiting and lets the person apply only the memory change', async () => {
+		const { calls, box } = await applyMemory(
+			{
+				[`PATCH ${W}/services/s1/settings`]: { body: {} },
+				[`POST ${W}/services/s1/deploy`]: { body: {} },
+			},
+			[waitingChange],
+		)
+		expect(within(box).getByText(/One other change is already waiting on shop-web/)).toBeInTheDocument()
+		expect(within(box).getByText('shop-web: port changed')).toBeInTheDocument()
+		await userEvent.click(within(box).getByRole('radio', { name: 'Only the memory change' }))
+		expect(within(box).getByText(/goes live with the next deploy/)).toBeInTheDocument()
+		await userEvent.click(within(box).getByRole('button', { name: 'Apply' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+		expect(calls.some((c) => c.path === `${W}/services/s1/deploy`)).toBe(false)
+	})
+
+	it('deploys what is waiting only after showing it', async () => {
+		const { calls, box } = await applyMemory(
+			{
+				[`PATCH ${W}/services/s1/settings`]: { body: {} },
+				[`POST ${W}/services/s1/deploy`]: { body: {} },
+			},
+			[waitingChange],
+		)
+		expect(within(box).getByRole('radio', { name: 'Deploy everything waiting' })).toBeChecked()
+		await userEvent.click(within(box).getByRole('button', { name: 'Apply and restart' }))
+		await waitFor(() => expect(calls.some((c) => c.path === `${W}/services/s1/deploy`)).toBe(true))
+	})
+
+	it('a deploy that fails after the memory was set says so, and that it goes live with the next deploy', async () => {
+		const err = vi.spyOn(toast, 'error')
+		const { box } = await applyMemory({
+			[`PATCH ${W}/services/s1/settings`]: { body: {} },
+			[`POST ${W}/services/s1/deploy`]: apiError(422, 'invalid', 'The server is full.'),
+		})
+		await userEvent.click(within(box).getByRole('button', { name: 'Apply and restart' }))
+		await waitFor(() =>
+			expect(err).toHaveBeenCalledWith(
+				'The memory was set, but the deploy failed: The server is full. It goes live with the next deploy.',
+			),
+		)
+		err.mockRestore()
+	})
+
+	it('a memory change that fails says nothing was changed or deployed, and keeps the box open', async () => {
+		const { calls, box } = await applyMemory({
+			[`PATCH ${W}/services/s1/settings`]: apiError(422, 'invalid', 'That is more than the server has.'),
+		})
+		await userEvent.click(within(box).getByRole('button', { name: 'Apply and restart' }))
+		expect(
+			await within(box).findByText(
+				'The memory was not changed and nothing was deployed: That is more than the server has.',
+			),
+		).toBeInTheDocument()
+		expect(calls.some((c) => c.path === `${W}/services/s1/deploy`)).toBe(false)
+	})
+
+	it('does not offer to apply when what is waiting cannot be read', async () => {
+		const err = vi.spyOn(toast, 'error')
+		const calls = api('developer', {
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [memoryAlert()] } },
+			[`GET ${W}/services/s1`]: apiError(500, 'internal', 'down'),
+		})
+		renderAt('/w1/alerts')
+		const p = await problem('Crashing: shop-web')
+		await userEvent.click(within(p).getByRole('button', { name: 'Apply and restart' }))
+		await waitFor(() => expect(err).toHaveBeenCalled())
+		expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+		expect(calls.some((c) => c.method !== 'GET')).toBe(false)
+		err.mockRestore()
+	})
+
+	it('a build fix the server refuses changes nothing, deploys nothing and keeps the box open', async () => {
+		const failed = alert({
+			kind: 'deploy-failed',
+			title: 'Deploy failed: shop-web',
+			cause: { strength: 'likely', text: 'x', short: 'the build ran out of memory', facts: [], held: false },
+			fix: {
+				kind: 'build-memory',
+				serviceId: 's1',
+				service: 'shop-web',
+				serverId: 'sv1',
+				server: 'edge-01',
+				currentMb: 1024,
+				toMb: 2048,
+			},
+		})
+		const calls = api('admin', {
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [failed] } },
+			[`PUT ${W}/servers/sv1/build-limits`]: apiError(403, 'forbidden', 'Your role does not allow this.'),
+			...partIs(),
+		})
+		renderAt('/w1/alerts')
+		const p = await problem('Deploy failed: shop-web')
+		await userEvent.click(within(p).getByRole('button', { name: 'Give builds 2 GB and retry' }))
+		const box = await screen.findByRole('alertdialog')
+		await userEvent.click(within(box).getByRole('button', { name: 'Apply and retry' }))
+		expect(
+			await within(box).findByText(
+				'The build memory was not changed and nothing was deployed: Your role does not allow this.',
+			),
+		).toBeInTheDocument()
+		expect(calls.some((c) => c.path === `${W}/services/s1/deploy`)).toBe(false)
+		expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+	})
+
+	it('a build fix that fails after the build memory was set says so', async () => {
+		const err = vi.spyOn(toast, 'error')
+		const failed = alert({
+			kind: 'deploy-failed',
+			title: 'Deploy failed: shop-web',
+			cause: { strength: 'likely', text: 'x', short: 'the build ran out of memory', facts: [], held: false },
+			fix: {
+				kind: 'build-memory',
+				serviceId: 's1',
+				service: 'shop-web',
+				serverId: 'sv1',
+				server: 'edge-01',
+				currentMb: 1024,
+				toMb: 2048,
+			},
+		})
+		api('admin', {
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [failed] } },
+			[`PUT ${W}/servers/sv1/build-limits`]: { body: {} },
+			[`POST ${W}/services/s1/deploy`]: apiError(422, 'invalid', 'Busy.'),
+			...partIs(),
+		})
+		renderAt('/w1/alerts')
+		const p = await problem('Deploy failed: shop-web')
+		await userEvent.click(within(p).getByRole('button', { name: 'Give builds 2 GB and retry' }))
+		const box = await screen.findByRole('alertdialog')
+		await userEvent.click(within(box).getByRole('button', { name: 'Apply and retry' }))
+		await waitFor(() =>
+			expect(err).toHaveBeenCalledWith(
+				'Builds on edge-01 now have more memory, but the deploy failed: Busy. Deploy shop-web again to use it.',
+			),
+		)
+		err.mockRestore()
+	})
+
+	it("a viewer is not offered the memory fix, and sees the cause's link instead", async () => {
+		const crashed = alert({
+			kind: 'crashing',
+			title: 'Crashing: shop-web',
+			cause: {
+				strength: 'known',
+				text: 'It ran out of memory.',
+				short: 'out of memory',
+				facts: [],
+				held: false,
+				action: { label: 'Change its memory', link: '/w1/apps/p1/settings' },
+			},
+			fix: {
+				kind: 'memory',
+				serviceId: 's1',
+				service: 'shop-web',
+				serverId: 'sv1',
+				server: 'edge-01',
+				currentMb: 512,
+				sizes: [
+					{ mb: 512, current: true },
+					{ mb: 1024, suggested: true },
+				],
+			},
+		})
+		api('viewer', { [`GET ${W}/alerts?state=open`]: { body: { alerts: [crashed] } } })
+		renderAt('/w1/alerts')
+		const p = await problem('Crashing: shop-web')
+		expect(within(p).queryByRole('button', { name: 'Apply and restart' })).not.toBeInTheDocument()
+		expect(within(p).getByRole('link', { name: 'Change its memory' })).toBeInTheDocument()
+	})
+
+	it('a build that ran out of memory is given 2 GB and retried, by an admin', async () => {
+		const MB = 1024 * 1024
+		const failed = alert({
+			kind: 'deploy-failed',
+			title: 'Deploy failed: shop-web',
+			cause: {
+				strength: 'likely',
+				text: 'The build ran out of memory.',
+				short: 'the build ran out of memory',
+				facts: [],
+				held: false,
+			},
+			fix: {
+				kind: 'build-memory',
+				serviceId: 's1',
+				service: 'shop-web',
+				serverId: 'sv1',
+				server: 'edge-01',
+				currentMb: 1024,
+				toMb: 2048,
+			},
+		})
+		const calls = api('admin', {
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [failed] } },
+			[`PUT ${W}/servers/sv1/build-limits`]: { body: {} },
+			[`POST ${W}/services/s1/deploy`]: { body: {} },
+			...partIs(),
+		})
+		renderAt('/w1/alerts')
+		const p = await problem('Deploy failed: shop-web')
+		expect(within(p).getByRole('link', { name: 'See the log' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/logs?part=s1',
+		)
+		await userEvent.click(within(p).getByRole('button', { name: 'Give builds 2 GB and retry' }))
+		const box = await screen.findByRole('alertdialog')
+		expect(
+			within(box).getByText(/Builds on edge-01 get 2 GB, for every app that builds there/),
+		).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'PUT')).toBe(false)
+		await userEvent.click(within(box).getByRole('button', { name: 'Apply and retry' }))
+		await waitFor(() => expect(calls.some((c) => c.path === `${W}/services/s1/deploy`)).toBe(true))
+		expect(calls.find((c) => c.path === `${W}/servers/sv1/build-limits`)?.body).toEqual({
+			memoryBytes: 2048 * MB,
+		})
+		const order = calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`)
+		expect(order).toEqual([`PUT ${W}/servers/sv1/build-limits`, `POST ${W}/services/s1/deploy`])
+	})
+
+	it('a developer, who may not change build limits, is not offered the build fix', async () => {
+		const failed = alert({
+			kind: 'deploy-failed',
+			title: 'Deploy failed: shop-web',
+			cause: {
+				strength: 'likely',
+				text: 'The build ran out of memory.',
+				short: 'the build ran out of memory',
+				facts: [],
+				held: false,
+			},
+			fix: {
+				kind: 'build-memory',
+				serviceId: 's1',
+				service: 'shop-web',
+				serverId: 'sv1',
+				server: 'edge-01',
+				currentMb: 1024,
+				toMb: 2048,
+			},
+		})
+		api('developer', { [`GET ${W}/alerts?state=open`]: { body: { alerts: [failed] } } })
+		renderAt('/w1/alerts')
+		const p = await problem('Deploy failed: shop-web')
+		expect(within(p).queryByRole('button', { name: /Give builds/ })).not.toBeInTheDocument()
 	})
 
 	it('nothing open says so', async () => {
