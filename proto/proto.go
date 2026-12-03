@@ -176,6 +176,18 @@ type Metrics struct {
 	// Databases is each database's own numbers, read from the engine about
 	// once a minute: most samples carry none.
 	Databases []DatabaseSample `json:"databases,omitempty"`
+	// Own is what Stackstead itself uses on the server (#781): the helper,
+	// its web proxy and builder, and Docker. An older helper sends none.
+	Own []OwnPart `json:"own,omitempty"`
+}
+
+// OwnPart is one of Stackstead's own pieces on a server: "helper", "proxy",
+// "builder" (only while it runs) or "docker" (dockerd and containerd), with
+// its memory in use and its CPU as a share of the whole server.
+type OwnPart struct {
+	Name     string  `json:"name"`
+	MemBytes uint64  `json:"memBytes"`
+	CPUPct   float64 `json:"cpuPct"`
 }
 
 // DatabaseSample is one database's numbers, read from PostgreSQL's or
