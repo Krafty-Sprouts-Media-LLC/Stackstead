@@ -208,7 +208,8 @@ export class ApplyError extends Error {
 	}
 }
 
-const why = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
+/** A failure's own words, without the full stop that would end the sentence it is placed in. */
+const why = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong').replace(/[.\s]+$/, '')
 
 /**
  * Applies a proposal as the person, through the calls the settings pages make.
@@ -220,7 +221,7 @@ export async function applyProposal(ws: string, p: Proposal, deploy = true): Pro
 		try {
 			await api(`${root}/services/${p.serviceId}/restart`, { method: 'POST' })
 		} catch (e) {
-			throw new ApplyError(`${p.service} was not restarted: ${why(e)}`, false)
+			throw new ApplyError(`${p.service} was not restarted: ${why(e)}.`, false)
 		}
 		return
 	}
@@ -230,7 +231,7 @@ export async function applyProposal(ws: string, p: Proposal, deploy = true): Pro
 			body: { settings: { memoryBytes: (p.memoryMb ?? 0) * 1024 * 1024 } },
 		})
 	} catch (e) {
-		throw new ApplyError(`The memory was not changed and nothing was deployed: ${why(e)}`, false)
+		throw new ApplyError(`The memory was not changed and nothing was deployed: ${why(e)}.`, false)
 	}
 	if (!deploy) return
 	try {

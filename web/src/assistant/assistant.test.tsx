@@ -392,7 +392,7 @@ describe('The assistant dock', () => {
 		fireEvent.click(within(box).getByRole('button', { name: 'Apply and deploy' }))
 		await waitFor(() =>
 			expect(err).toHaveBeenCalledWith(
-				'The memory setting is saved, but the deploy failed: The server is busy.. It goes live with the next deploy.',
+				'The memory setting is saved, but the deploy failed: The server is busy. It goes live with the next deploy.',
 			),
 		)
 		expect(await within(dock).findByText(/^Applied: Give shop-web/)).toBeInTheDocument()
