@@ -102,12 +102,16 @@ func TestPGRolesScriptKeepsOnlyWhatPGDumpallWrites(t *testing.T) {
 		"ALTER ROLE helper SET search_path TO 'a''b', public;\n" +
 		"ALTER ROLE helper WITH VALID UNTIL '2027-01-01 00:00:00+00' CONNECTION LIMIT 5;\n" +
 		"GRANT helper TO app WITH ADMIN OPTION; ALTER ROLE app SUPERUSER;\n" +
-		"GRANT helper TO app WITH ADMIN TRUE, INHERIT FALSE GRANTED BY app;\n"
+		"GRANT helper TO app WITH ADMIN TRUE, INHERIT FALSE GRANTED BY app;\n" +
+		"ALTER ROLE helper SET search_path TO 'a\\', ';DROP ROLE y;--';\n" +
+		"ALTER ROLE helper SET x TO $q$, 'a$q$;DROP ROLE y;--';\n" +
+		"GRANT app TO helper WITH ADMIN OPTION, INHERIT TRUE GRANTED BY app;\n"
 	got := PGRolesScript(all, []string{"helper"}, []string{"app"})
 	want := "ALTER ROLE helper WITH LOGIN PASSWORD 'SCRAM-SHA-256$4096:a+b/c=$d:e';\n" +
 		"ALTER ROLE helper SET search_path TO 'a''b', public;\n" +
 		"ALTER ROLE helper WITH VALID UNTIL '2027-01-01 00:00:00+00' CONNECTION LIMIT 5;\n" +
-		"GRANT \"helper\" TO \"app\" WITH ADMIN TRUE, INHERIT FALSE;\n"
+		"GRANT \"helper\" TO \"app\" WITH ADMIN TRUE, INHERIT FALSE;\n" +
+		"GRANT \"app\" TO \"helper\" WITH ADMIN OPTION, INHERIT TRUE;\n"
 	if got != want {
 		t.Fatalf("script =\n%s\nwant\n%s", got, want)
 	}

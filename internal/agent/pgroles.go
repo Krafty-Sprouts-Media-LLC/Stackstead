@@ -211,11 +211,13 @@ var (
 	roleWith = regexp.MustCompile(`^ WITH(?: (?:[A-Z]+|CONNECTION LIMIT -?[0-9]+|VALID UNTIL '[0-9A-Za-z:+. -]+'|PASSWORD '[A-Za-z0-9$:+/=-]+'))+;$`)
 	// roleSet is the rest of ALTER ROLE x SET name TO value, ...: quoted
 	// values ('' inside) or plain words.
-	roleSet = regexp.MustCompile(`^ SET [A-Za-z_][A-Za-z0-9_.]* TO (?:'(?:[^']|'')*'|[A-Za-z0-9_.$-]+)(?:, (?:'(?:[^']|'')*'|[A-Za-z0-9_.$-]+))*;$`)
+	// No backslash (an escape where standard_conforming_strings is off) and
+	// no $ (a dollar quote).
+	roleSet = regexp.MustCompile(`^ SET [A-Za-z_][A-Za-z0-9_.]* TO (?:'(?:[^'\\]|'')*'|[A-Za-z0-9_.-]+)(?:, (?:'(?:[^'\\]|'')*'|[A-Za-z0-9_.-]+))*;$`)
 	// grantTail is the rest of GRANT role TO member: its options (kept) and
 	// who granted it (left out: that role may not exist here, and the
 	// restore's user grants it).
-	grantTail = regexp.MustCompile(`^((?: WITH (?:ADMIN OPTION|(?:ADMIN|INHERIT|SET) (?:TRUE|FALSE)(?:, (?:ADMIN|INHERIT|SET) (?:TRUE|FALSE))*))?)(?: GRANTED BY (?:[A-Za-z_][A-Za-z0-9_$]*|"(?:[^"]|"")*"))?;$`)
+	grantTail = regexp.MustCompile(`^((?: WITH (?:ADMIN|INHERIT|SET) (?:OPTION|TRUE|FALSE)(?:, (?:ADMIN|INHERIT|SET) (?:OPTION|TRUE|FALSE))*)?)(?: GRANTED BY (?:[A-Za-z_][A-Za-z0-9_$]*|"(?:[^"]|"")*"))?;$`)
 )
 
 // pgOneLinePerStatement reports whether no quoted name or string in sql runs
@@ -275,6 +277,8 @@ func pgEnsureRoles(ctx context.Context, exec DBExec, user, db string, names []st
 		return nil
 	}
 	if script != "" {
+		// As pg_dumpall's own header sets it: quotes then hold no escapes.
+		script = "SET standard_conforming_strings = on;\n" + script
 		_, _ = exec(ctx, []string{"psql", "-X", "-q", "-U", user, "-d", db, "-f", "-"}, strings.NewReader(script), io.Discard)
 	}
 	var out bytes.Buffer
@@ -350,6 +354,12 @@ func pgKeepOwners(ctx context.Context, into DBExec, user, db string, schema []by
 		return noOwnerFlags
 	}
 	return nil
+}
+
+// ownersError reports whether a load failed over a table's owner or a
+// grant: a role it names is missing, or may not be set.
+func ownersError(stderr string, err error) bool {
+	return err != nil && strings.Contains(stderr+" "+err.Error(), `role "`)
 }
 
 // ownersFailed is the note when a restore that kept the owners failed and

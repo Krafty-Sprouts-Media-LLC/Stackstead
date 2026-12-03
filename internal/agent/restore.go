@@ -292,7 +292,8 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 		return stderr, <-done, err
 	}
 	stderr, dumpErr, err := load(flags)
-	if flags == nil && err != nil && dumpErr == nil {
+	// The dump's own error then is no cause: pg_restore stopped reading it.
+	if flags == nil && ownersError(stderr, err) {
 		// A role the schema names that was missed: as before #808, rather
 		// than no restore at all. --clean drops what the first try loaded.
 		res.Detail = ownersFailed(user, stderr, err)

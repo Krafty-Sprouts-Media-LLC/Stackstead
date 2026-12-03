@@ -273,7 +273,7 @@ func (s *Snapshots) Restore(ctx context.Context, databaseID, path, sum string) e
 			io.NewSectionReader(f, 0, info.Size()), io.Discard)
 	}
 	stderr, err := load(flags)
-	if err != nil && flags == nil {
+	if flags == nil && ownersError(stderr, err) {
 		// A role the schema names that was missed: the failed try changed
 		// nothing, so going back runs as before #808, without owners.
 		stderr, err = load(noOwnerFlags)

@@ -57,12 +57,18 @@ func TestRestoreWithOwnersThatFailsLoadsAgainWithout(t *testing.T) {
 		}
 		return "", false
 	}
+	withOwners := func(cmd []string) bool {
+		return cmd[0] == "pg_restore" && !slices.Contains(cmd, "--schema-only") && !slices.Contains(cmd, "--no-owner")
+	}
 	h.d.execErr = func(cmd []string) error {
-		if cmd[0] == "pg_restore" && !slices.Contains(cmd, "--schema-only") && !slices.Contains(cmd, "--no-owner") {
-			return errors.New(`pg_restore: error: role "x TO y" does not exist`)
+		if withOwners(cmd) {
+			return errors.New(`pg_restore: error: could not execute query: ERROR:  role "x TO y" does not exist`)
 		}
 		return nil
 	}
+	// It fails in the schema, before reading most of the dump, so the dump
+	// it stopped reading fails too: not the cause.
+	h.d.readsPart = withOwners
 	res := h.job(proto.JobBackupRestore, ownersJob())
 	if !res.OK {
 		t.Fatalf("restore failed: %s", res.Message)
@@ -73,5 +79,20 @@ func TestRestoreWithOwnersThatFailsLoadsAgainWithout(t *testing.T) {
 	}
 	if !strings.Contains(res.Detail, "failed") {
 		t.Fatalf("detail = %q", res.Detail)
+	}
+}
+
+// A load that fails for another reason than an owner is not run again.
+func TestRestoreFailingOtherwiseIsNotLoadedAgain(t *testing.T) {
+	h := restoreWorld(t, 100<<30, 1<<30)
+	h.d.execErr = func(cmd []string) error {
+		if cmd[0] == "pg_restore" && !slices.Contains(cmd, "--schema-only") {
+			return errors.New("pg_restore: error: could not execute query: ERROR:  could not extend file: No space left on device")
+		}
+		return nil
+	}
+	res := h.job(proto.JobBackupRestore, ownersJob())
+	if res.OK || len(loads(h.d.execs)) != 1 {
+		t.Fatalf("result = %+v, loads = %q, want one failed load", res, loads(h.d.execs))
 	}
 }

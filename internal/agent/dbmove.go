@@ -84,7 +84,8 @@ func (r *Reconciler) move(ctx context.Context, ex ContainerExec, from, into stri
 		return se, <-dumped, err
 	}
 	se, dumpErr, err := load(flags)
-	if flags == nil && err != nil && dumpErr == "" {
+	// The dump's own error then is no cause: pg_restore stopped reading it.
+	if flags == nil && ownersError(se, err) {
 		// A role the schema names that was missed: the failed try changed
 		// nothing, so the move runs as before #808, without owners.
 		se, dumpErr, err = load(noOwnerFlags)
