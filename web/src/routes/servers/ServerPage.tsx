@@ -82,16 +82,17 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const free = Math.max(0, s.memTotalBytes - setAside - system)
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
 	const last = (vals: (number | null)[] | undefined) => [...(vals ?? [])].reverse().find((x) => x != null)
+	// The rates are in bits a second (as the helper sends them); the card says megabytes.
 	const mbps = (rx: (number | null)[] | undefined, tx: (number | null)[] | undefined) => {
 		const a = last(rx)
 		const b = last(tx)
-		return a == null && b == null ? '—' : (((a ?? 0) + (b ?? 0)) / 1e6).toFixed(1)
+		return a == null && b == null ? '—' : (((a ?? 0) + (b ?? 0)) / 8e6).toFixed(1)
 	}
 	const diskBad = !!u && u.disk >= 80
 	const series = (v: (number | null)[] | undefined) => (v ?? []).map((x) => x)
 	const netLine = (d?.netRxBps ?? []).map((x, i) => {
 		const t = d?.netTxBps?.[i]
-		return x == null && t == null ? null : ((x ?? 0) + (t ?? 0)) / 1e6
+		return x == null && t == null ? null : ((x ?? 0) + (t ?? 0)) / 8e6
 	})
 	const needs = (a: (typeof apps)[number]) => a.parts.filter((p) => trouble.has(p.serviceId)).length
 	const listed = [...apps]

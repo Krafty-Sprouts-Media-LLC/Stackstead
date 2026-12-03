@@ -24,13 +24,16 @@ export function ControlCharts({ machine, range }: { machine?: ControlMachine; ra
 	const last = (vals: (number | null)[] | undefined) => [...(vals ?? [])].reverse().find((x) => x != null)
 	const rx = last(d?.netRxBps)
 	const tx = last(d?.netTxBps)
-	const net = rx == null && tx == null ? '—' : (((rx ?? 0) + (tx ?? 0)) / 1e6).toFixed(1)
+	const net = rx == null && tx == null ? '—' : (((rx ?? 0) + (tx ?? 0)) / 8e6).toFixed(1)
+	// The rates are in bits a second (as helpers send them); the card says megabytes.
 	const netLine = (d?.netRxBps ?? []).map((x, i) => {
 		const t = d?.netTxBps?.[i]
-		return x == null && t == null ? null : ((x ?? 0) + (t ?? 0)) / 1e6
+		return x == null && t == null ? null : ((x ?? 0) + (t ?? 0)) / 8e6
 	})
-	const disk = now && machine ? pct(now.diskUsedBytes, machine.diskTotalBytes) : 0
-	const diskBad = !!now && disk >= 80
+	// A disk whose size could not be read has no share to show.
+	const sized = !!now && !!machine?.diskTotalBytes
+	const disk = sized && machine ? pct(now.diskUsedBytes, machine.diskTotalBytes) : 0
+	const diskBad = sized && disk >= 80
 	const cpus = machine?.cpuCount ?? 0
 	return (
 		<section aria-label="How it is doing" className="min-w-0">
@@ -95,8 +98,8 @@ export function ControlCharts({ machine, range }: { machine?: ControlMachine; ra
 				/>
 				<ChartCard
 					label="Disk"
-					value={now ? String(disk) : '—'}
-					unit={now && machine ? `% of ${gb(machine.diskTotalBytes)}` : undefined}
+					value={sized ? String(disk) : '—'}
+					unit={sized && machine ? `% of ${gb(machine.diskTotalBytes)}` : undefined}
 					bad={diskBad}
 					compare={{
 						text: now

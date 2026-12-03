@@ -11,10 +11,11 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 )
 
-// ControlMachine is the control server's own machine: its facts, read once at
-// start, and the samples it keeps of itself.
+// ControlMachine is the control server's own machine: its facts, read again
+// on each request (a disk grown while it runs shows at once), and the samples
+// it keeps of itself.
 type ControlMachine struct {
-	Facts   machine.Facts
+	Facts   func() machine.Facts
 	Samples *metrics.Control
 }
 
@@ -27,7 +28,7 @@ func (s *server) mountControlMachine(h func(string, http.HandlerFunc)) {
 // controlMachine answers what the machine is and its last sample; latest is
 // null while there is no fresh one, never zeros.
 func (s *server) controlMachine(w http.ResponseWriter, _ *http.Request) {
-	f := s.ControlMachine.Facts
+	f := s.ControlMachine.Facts()
 	writeJSON(w, 200, map[string]any{
 		"hostname": f.Hostname, "os": f.OS, "osVersion": f.OSVersion, "arch": f.Arch,
 		"cpuCount": f.CPUCount, "memTotalBytes": f.MemTotalBytes, "diskTotalBytes": f.DiskTotalBytes,
@@ -47,7 +48,7 @@ func (s *server) controlMetrics(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	f := s.ControlMachine.Facts
+	f := s.ControlMachine.Facts()
 	out := map[string]any{
 		"range": rng.Name, "stepSeconds": int(rng.Step.Seconds()), "times": c.Times,
 		"memTotalBytes": f.MemTotalBytes, "diskTotalBytes": f.DiskTotalBytes, "fullInDays": nil,

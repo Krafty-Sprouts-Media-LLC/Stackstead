@@ -91,3 +91,24 @@ func TestControlLatestOnlyWhileFresh(t *testing.T) {
 		t.Fatal("an old sample must not read as now")
 	}
 }
+
+// A restart mid-minute (an update) adds to the minute's row; it never replaces it.
+func TestControlRestartKeepsTheMinute(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	minute := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	before := &metrics.Control{}
+	for i, cpu := range []float64{100, 20} {
+		if err := before.Record(ctx, pool, proto.Metrics{At: minute.Add(time.Duration(i*15) * time.Second), CPUPct: cpu, MemUsedBytes: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after := &metrics.Control{} // the new process
+	if err := after.Record(ctx, pool, proto.Metrics{At: minute.Add(45 * time.Second), CPUPct: 30, MemUsedBytes: 1}); err != nil {
+		t.Fatal(err)
+	}
+	avg, peak, sum, ok := rollup(t, pool, 60, metrics.KindControl, metrics.ControlSubject, "cpu", minute)
+	if !ok || avg != 50 || peak != 100 || sum != 150 {
+		t.Fatalf("after a restart the minute = avg %v peak %v sum %v, want 50/100/150", avg, peak, sum)
+	}
+}

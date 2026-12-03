@@ -17,7 +17,9 @@ func TestControlMachine_FiguresForInstanceAdmins(t *testing.T) {
 	samples := &metrics.Control{}
 	e := newServerEnvChange(t, nil, func(d *api.Deps) {
 		d.ControlMachine = &api.ControlMachine{
-			Facts:   machine.Facts{OS: "linux", OSVersion: "ubuntu 24.04", Arch: "amd64", CPUCount: 2, MemTotalBytes: 4 << 30, DiskTotalBytes: 40 << 30},
+			Facts: func() machine.Facts {
+				return machine.Facts{OS: "linux", OSVersion: "ubuntu 24.04", Arch: "amd64", CPUCount: 2, MemTotalBytes: 4 << 30, DiskTotalBytes: 40 << 30}
+			},
 			Samples: samples,
 		}
 	})
@@ -60,7 +62,7 @@ func TestControlMachine_FiguresForInstanceAdmins(t *testing.T) {
 // With no sample yet (the control server just started), now is null, never zeros.
 func TestControlMachine_NoSampleYet(t *testing.T) {
 	e := newServerEnvChange(t, nil, func(d *api.Deps) {
-		d.ControlMachine = &api.ControlMachine{Facts: machine.Facts{CPUCount: 1}, Samples: &metrics.Control{}}
+		d.ControlMachine = &api.ControlMachine{Facts: func() machine.Facts { return machine.Facts{CPUCount: 1} }, Samples: &metrics.Control{}}
 	})
 	c, _ := e.admin()
 	code, out := e.do(c, "GET", "/api/v1/admin/control/machine", nil)

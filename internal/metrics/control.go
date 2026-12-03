@@ -40,39 +40,86 @@ type Control struct {
 
 // Record adds one sample of the control server's machine: it becomes the
 // latest, and its minute's row is written again with the minute's average,
-// peak and sum so far.
+// peak and sum so far. A minute this Control has not counted yet (the first
+// after a restart, or a clock set back) starts from the row already kept for
+// it, so a restart mid-minute adds to that minute instead of replacing it.
 func (c *Control) Record(ctx context.Context, q db.Querier, m proto.Metrics) error {
 	at := m.At.UTC().Truncate(time.Minute)
+	c.mu.Lock()
+	fresh := !at.Equal(c.minute)
+	c.mu.Unlock()
+	var kept map[string][3]float64 // name: avg, peak, sum
+	if fresh {
+		var err error
+		if kept, err = keptMinute(ctx, q, at); err != nil {
+			return err
+		}
+	}
 	vals := map[string]float64{"cpu": m.CPUPct, "mem": float64(m.MemUsedBytes), "disk": float64(m.DiskUsedBytes),
 		"load1": m.Load1, "net_rx": float64(m.NetRxBps), "net_tx": float64(m.NetTxBps)}
-	type row struct{ avg, peak, sum float64 }
-	rows := map[string]row{}
 	c.mu.Lock()
 	cp := m
 	c.latest = &cp
-	if !at.Equal(c.minute) {
+	if fresh {
 		c.minute, c.n, c.sum, c.peak = at, 0, map[string]float64{}, map[string]float64{}
-	}
-	c.n++
-	for k, v := range vals {
-		c.sum[k] += v
-		if c.n == 1 || v > c.peak[k] {
-			c.peak[k] = v
+		// Every series of a minute is written together, so any one with an
+		// average says how many samples the kept row holds.
+		for _, r := range kept {
+			if r[0] > 0 {
+				c.n = int(r[2]/r[0] + 0.5)
+				break
+			}
 		}
-		rows[k] = row{c.sum[k] / float64(c.n), c.peak[k], c.sum[k]}
+		if c.n > 0 {
+			for k, r := range kept {
+				c.peak[k], c.sum[k] = r[1], r[2]
+			}
+		}
+	}
+	had := c.n
+	c.n++
+	args := []any{KindControl, ControlSubject, at}
+	sql := `insert into metric_rollups (step, kind, subject, name, at, avg, peak, sum) values `
+	for i, name := range Names[KindControl] {
+		v := vals[name]
+		c.sum[name] += v
+		if p, ok := c.peak[name]; had == 0 || !ok || v > p {
+			c.peak[name] = v
+		}
+		if i > 0 {
+			sql += ", "
+		}
+		n := len(args)
+		sql += fmt.Sprintf("(60, $1, $2, $%d, $3, $%d, $%d, $%d)", n+1, n+2, n+3, n+4)
+		args = append(args, name, c.sum[name]/float64(c.n), c.peak[name], c.sum[name])
 	}
 	c.mu.Unlock()
-	for _, name := range Names[KindControl] {
-		r := rows[name]
-		if _, err := q.Exec(ctx, `insert into metric_rollups (step, kind, subject, name, at, avg, peak, sum)
-			values (60, $1, $2, $3, $4, $5, $6, $7)
-			on conflict (step, kind, subject, name, at) do update
-			set avg = excluded.avg, peak = excluded.peak, sum = excluded.sum`,
-			KindControl, ControlSubject, name, at, r.avg, r.peak, r.sum); err != nil {
-			return fmt.Errorf("keep the control server's %s: %w", name, err)
-		}
+	// One statement, so a chart never reads a minute with some series written and not others.
+	if _, err := q.Exec(ctx, sql+` on conflict (step, kind, subject, name, at) do update
+		set avg = excluded.avg, peak = excluded.peak, sum = excluded.sum`, args...); err != nil {
+		return fmt.Errorf("keep the control server's figures: %w", err)
 	}
 	return nil
+}
+
+// keptMinute reads the control server's row for minute at, by series name.
+func keptMinute(ctx context.Context, q db.Querier, at time.Time) (map[string][3]float64, error) {
+	rows, err := q.Query(ctx, `select name, coalesce(avg, 0), coalesce(peak, 0), coalesce(sum, 0) from metric_rollups
+		where step = 60 and kind = $1 and subject = $2 and at = $3`, KindControl, ControlSubject, at)
+	if err != nil {
+		return nil, fmt.Errorf("read the control server's figures: %w", err)
+	}
+	defer rows.Close()
+	out := map[string][3]float64{}
+	for rows.Next() {
+		var name string
+		var r [3]float64
+		if err := rows.Scan(&name, &r[0], &r[1], &r[2]); err != nil {
+			return nil, err
+		}
+		out[name] = r
+	}
+	return out, rows.Err()
 }
 
 // Latest is the control server's last sample, or nil when there is none
