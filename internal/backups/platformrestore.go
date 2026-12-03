@@ -139,11 +139,65 @@ type PlatformRestore struct {
 	LoadDump func(ctx context.Context, dump io.Reader) error
 	DataDir  string
 	Logf     func(string, ...any)
+	// NoLock runs every restic call with --no-lock, so nothing is written
+	// to the bucket: a rehearsal (#1307) reads the live backups.
+	NoLock bool
 }
 
 // PlatformRestored says what was put back.
 type PlatformRestored struct {
-	At time.Time // when the backup was made
+	At      time.Time // when the backup was made
+	Version string    // the version that made it; empty for a backup older than the tag
+}
+
+// PlatformBackup is the backup a restore would use.
+type PlatformBackup struct {
+	At              time.Time
+	Version         string // empty for a backup older than the tag
+	Database, Files string // restic's snapshot ids
+}
+
+// versionOf reads a snapshot's version:<v> tag.
+func versionOf(s platformSnapshot) string {
+	for _, t := range s.Tags {
+		if v, ok := strings.CutPrefix(t, "version:"); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// args puts --no-lock after restic's command when asked for.
+func (p PlatformRestore) args(a ...string) []string {
+	if p.NoLock {
+		return append([]string{a[0], "--no-lock"}, a[1:]...)
+	}
+	return a
+}
+
+// Newest says which backup Run would restore (at or before at, the newest
+// when zero) and which version made it, reading only the list of backups.
+func (p PlatformRestore) Newest(ctx context.Context, kit Kit, repo proto.Repo, at time.Time) (PlatformBackup, error) {
+	repo.URL = kit.Repo
+	pw := []byte(kit.Key)
+	defer clear(pw)
+	db, files, err := p.choose(ctx, repo, pw, at)
+	if err != nil {
+		return PlatformBackup{}, err
+	}
+	return PlatformBackup{At: db.Time, Version: versionOf(db), Database: db.ID, Files: files.ID}, nil
+}
+
+func (p PlatformRestore) choose(ctx context.Context, repo proto.Repo, pw []byte, at time.Time) (db, files platformSnapshot, err error) {
+	var out bytes.Buffer
+	if _, err := p.Restic(ctx, repo, pw, p.args("snapshots", "--json", "--tag", "platform"), nil, &out); err != nil {
+		return db, files, fmt.Errorf("could not list the backups (check the storage's access keys and the kit): %w", err)
+	}
+	var snaps []platformSnapshot
+	if err := json.Unmarshal(out.Bytes(), &snaps); err != nil {
+		return db, files, fmt.Errorf("could not read the list of backups: %w", err)
+	}
+	return choosePair(snaps, at)
 }
 
 // Run restores the backup at or before at (the newest when zero).
@@ -162,15 +216,7 @@ func (p PlatformRestore) Run(ctx context.Context, kit Kit, repo proto.Repo, at t
 	if !empty {
 		return PlatformRestored{}, errors.New("the database already has tables: restore only into a new, empty database")
 	}
-	var out bytes.Buffer
-	if _, err := p.Restic(ctx, repo, pw, []string{"snapshots", "--json", "--tag", "platform"}, nil, &out); err != nil {
-		return PlatformRestored{}, fmt.Errorf("could not list the backups (check the storage's access keys and the kit): %w", err)
-	}
-	var snaps []platformSnapshot
-	if err := json.Unmarshal(out.Bytes(), &snaps); err != nil {
-		return PlatformRestored{}, fmt.Errorf("could not read the list of backups: %w", err)
-	}
-	db, files, err := choosePair(snaps, at)
+	db, files, err := p.choose(ctx, repo, pw, at)
 	if err != nil {
 		return PlatformRestored{}, err
 	}
@@ -180,7 +226,7 @@ func (p PlatformRestore) Run(ctx context.Context, kit Kit, repo proto.Repo, at t
 	p.logf("Restoring the backup of %s (database %s, data folder %s)", db.Time.UTC().Format("2006-01-02 15:04 UTC"), db.ID, files.ID)
 	// The data folder first: the master key in it is checked before the
 	// database is touched.
-	if _, err := p.Restic(ctx, repo, pw, []string{"restore", files.ID + ":" + files.Paths[0], "--target", p.DataDir}, nil, io.Discard); err != nil {
+	if _, err := p.Restic(ctx, repo, pw, p.args("restore", files.ID+":"+files.Paths[0], "--target", p.DataDir), nil, io.Discard); err != nil {
 		return PlatformRestored{}, fmt.Errorf("could not restore the data folder: %w", err)
 	}
 	got, err := os.ReadFile(master)
@@ -198,7 +244,7 @@ func (p PlatformRestore) Run(ctx context.Context, kit Kit, repo proto.Repo, at t
 	pr, pw2 := io.Pipe()
 	dumpErr := make(chan error, 1)
 	go func() {
-		_, err := p.Restic(ctx, repo, pw, []string{"dump", db.ID, "stackstead.dump"}, nil, pw2)
+		_, err := p.Restic(ctx, repo, pw, p.args("dump", db.ID, "stackstead.dump"), nil, pw2)
 		_ = pw2.CloseWithError(err)
 		dumpErr <- err
 	}()
@@ -212,7 +258,7 @@ func (p PlatformRestore) Run(ctx context.Context, kit Kit, repo proto.Repo, at t
 	if err := <-dumpErr; err != nil {
 		return PlatformRestored{}, fmt.Errorf("could not read the database backup: %w", err)
 	}
-	return PlatformRestored{At: db.Time}, nil
+	return PlatformRestored{At: db.Time, Version: versionOf(db)}, nil
 }
 
 func (p PlatformRestore) logf(format string, args ...any) {

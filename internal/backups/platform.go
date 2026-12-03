@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -70,6 +71,9 @@ type Platform struct {
 	// PutMap writes the bucket's map beside the backup (#1097,
 	// bucketrules.PutFiles); nil writes none.
 	PutMap func(ctx context.Context, repo proto.Repo, files []proto.BucketFile) error
+	// Version is this control server's version, tagged on each backup
+	// (version:<v>) so a rehearsal installs the version that made it (#1307).
+	Version string
 }
 
 func (p *Platform) now() time.Time {
@@ -179,6 +183,10 @@ func (p *Platform) BackUp(ctx context.Context, trigger string) error {
 	pw := []byte(hex.EncodeToString(key))
 	defer clear(pw)
 	base := []string{"backup", "--json", "--host", "stackstead", "--tag", "platform"}
+	if p.Version != "" {
+		base = append(base, "--tag", "version:"+p.Version)
+	}
+	base = slices.Clip(base) // each part appends its own arguments to a copy
 	failed := ""
 	for _, part := range []string{PartDatabase, "files"} {
 		r := Run{StorageID: st.ID, Part: part, Trigger: trigger, Status: RunRunning, QueuedAt: now}
