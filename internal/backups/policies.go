@@ -194,7 +194,7 @@ func registerPolicyActions(reg *actions.Registry) {
 				// never without the person's yes, which says how many (#1271).
 				from, to := keepsOf(old), Keeps{in.KeepHourly, in.KeepDaily, in.KeepWeekly, in.KeepMonthly}
 				if from.Lowers(to) {
-					n, err := PointsLost(ctx, tx, c.WorkspaceID, old.ID, from, to)
+					n, err := PointsLost(ctx, tx, c.WorkspaceID, old.ID, nil, in.StorageIDs, from, to)
 					if err != nil {
 						return actions.Result{}, err
 					}
@@ -222,7 +222,8 @@ func registerPolicyActions(reg *actions.Registry) {
 		Name: "backup.policy.delete", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			var in struct {
-				ID uuid.UUID `json:"id"`
+				ID           uuid.UUID `json:"id"`
+				ConfirmLower bool      `json:"confirmLower"`
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -240,6 +241,17 @@ func registerPolicyActions(reg *actions.Registry) {
 			}
 			moved := int64(0)
 			if def != nil {
+				// Its services follow the default policy now: when that keeps
+				// fewer points, never without the person's yes (#1271).
+				if keepsOf(p).Lowers(keepsOf(*def)) {
+					n, err := PointsLost(ctx, tx, c.WorkspaceID, p.ID, nil, def.StorageIDs, keepsOf(p), keepsOf(*def))
+					if err != nil {
+						return actions.Result{}, err
+					}
+					if n > 0 && !in.ConfirmLower {
+						return actions.Result{}, actions.Invalid(movingWords(def.Name, n) + " Confirm to remove the policy.")
+					}
+				}
 				tag, err := tx.Exec(ctx, `update service_backup set policy_id = $2 where policy_id = $1`, p.ID, def.ID)
 				if err != nil {
 					return actions.Result{}, err
@@ -262,9 +274,10 @@ func registerPolicyActions(reg *actions.Registry) {
 		Name: "backup.attach", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			var in struct {
-				ServiceID uuid.UUID  `json:"serviceId"`
-				PolicyID  *uuid.UUID `json:"policyId"`
-				Parts     []string   `json:"parts"`
+				ServiceID    uuid.UUID  `json:"serviceId"`
+				PolicyID     *uuid.UUID `json:"policyId"`
+				Parts        []string   `json:"parts"`
+				ConfirmLower bool       `json:"confirmLower"`
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -283,6 +296,13 @@ func registerPolicyActions(reg *actions.Registry) {
 			p, err := GetPolicy(ctx, tx, c.WorkspaceID, *in.PolicyID)
 			if err != nil {
 				return actions.Result{}, err
+			}
+			// A policy that keeps fewer points removes the service's points at
+			// its next backup: never without the person's yes (#1271).
+			if n, err := AttachLost(ctx, tx, c.WorkspaceID, in.ServiceID, p); err != nil {
+				return actions.Result{}, err
+			} else if n > 0 && !in.ConfirmLower {
+				return actions.Result{}, actions.Invalid(movingWords(p.Name, n) + " Confirm to change the policy.")
 			}
 			can := partsOfKind(kind)
 			var parts []string
@@ -351,4 +371,30 @@ func LoweringWords(n int) string {
 		return "This keeps fewer restore points than before: about 1 point there is now would be removed at the next backup."
 	}
 	return fmt.Sprintf("This keeps fewer restore points than before: about %d points there are now would be removed at the next backup.", n)
+}
+
+// movingWords says what moving to the policy name removes.
+func movingWords(name string, n int) string {
+	if n == 1 {
+		return name + " keeps fewer restore points: about 1 point there is now would be removed at the next backup."
+	}
+	return fmt.Sprintf("%s keeps fewer restore points: about %d points there are now would be removed at the next backup.", name, n)
+}
+
+// AttachLost is about how many of the service's existing restore points
+// the next backup would remove if it followed to instead of its policy now
+// (0 when it follows none, or to keeps no fewer of any kind).
+func AttachLost(ctx context.Context, q db.Querier, ws, service uuid.UUID, to Policy) (int, error) {
+	at, err := AttachmentOf(ctx, q, service)
+	if err != nil || at == nil || at.PolicyID == to.ID {
+		return 0, err
+	}
+	from, err := GetPolicy(ctx, q, ws, at.PolicyID)
+	if err != nil {
+		return 0, err
+	}
+	if !keepsOf(from).Lowers(keepsOf(to)) {
+		return 0, nil
+	}
+	return PointsLost(ctx, q, ws, from.ID, &service, to.StorageIDs, keepsOf(from), keepsOf(to))
 }

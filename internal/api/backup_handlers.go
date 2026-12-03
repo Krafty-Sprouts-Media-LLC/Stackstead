@@ -129,6 +129,9 @@ func (s *server) backupPolicyLowering(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		KeepHourly, KeepDaily, KeepWeekly, KeepMonthly int
+		// The storages the save keeps (forget runs only there); the
+		// policy's own when not sent.
+		StorageIDs []uuid.UUID `json:"storageIds"`
 	}
 	if err := decode(r, &in); err != nil {
 		WriteError(w, err, s.Logf)
@@ -145,7 +148,11 @@ func (s *server) backupPolicyLowering(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"lowers": false, "removes": 0})
 		return
 	}
-	n, err := backups.PointsLost(r.Context(), s.Pool, workspaceFrom(r), id, from, to)
+	storages := p.StorageIDs
+	if in.StorageIDs != nil {
+		storages = in.StorageIDs
+	}
+	n, err := backups.PointsLost(r.Context(), s.Pool, workspaceFrom(r), id, nil, storages, from, to)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return

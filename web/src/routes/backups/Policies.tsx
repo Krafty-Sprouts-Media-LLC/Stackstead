@@ -20,6 +20,7 @@ import {
 	DialogTitle,
 } from '@/components/ui/dialog'
 import {
+	askedToConfirm,
 	KEEPS_THAT_FIT,
 	keepsForSchedule,
 	keepWords,
@@ -149,6 +150,7 @@ function PolicyDialog({
 					keepDaily: body.keepDaily,
 					keepWeekly: body.keepWeekly,
 					keepMonthly: body.keepMonthly,
+					storageIds: body.storageIds,
 				})) as { lowers: boolean; words?: string }
 				if (r.lowers) {
 					setLowering(r.words ?? 'This keeps fewer restore points than before.')
@@ -352,6 +354,7 @@ export function Policies() {
 	const [dialog, setDialog] = useState<{ editing: Policy | null } | null>(null)
 	const [removing, setRemoving] = useState<Policy | null>(null)
 	const lastRemoving = useLast(removing)
+	const [removeFewer, setRemoveFewer] = useState('')
 	const names = new Map((storages.data ?? []).map((s) => [s.id, s.name]))
 	const cols: Col<Policy>[] = [
 		{
@@ -437,15 +440,36 @@ export function Policies() {
 			/>
 			<Confirm
 				open={!!removing}
-				onOpenChange={(o) => !o && setRemoving(null)}
+				onOpenChange={(o) => {
+					if (!o) {
+						setRemoving(null)
+						setRemoveFewer('')
+					}
+				}}
 				title={`Remove the policy ${lastRemoving?.name ?? ''}?`}
-				desc="Its services follow the default policy from now on. Restore points already made stay until the default policy's keep rules remove them."
-				action="Remove"
+				desc={
+					removeFewer ||
+					"Its services follow the default policy from now on. Restore points already made stay until the default policy's keep rules remove them."
+				}
+				action={removeFewer ? 'Remove and keep fewer' : 'Remove'}
 				onConfirm={async () => {
 					if (!removing) return
-					await post(`${backupsPath(w.id)}/policies/${removing.id}`, {}, 'DELETE')
+					try {
+						await post(
+							`${backupsPath(w.id)}/policies/${removing.id}`,
+							removeFewer ? { confirmLower: true } : {},
+							'DELETE',
+						)
+					} catch (e) {
+						// The default keeps fewer points: say how many go, ask again (#1271).
+						const words = askedToConfirm(e)
+						if (!words || removeFewer) throw e
+						setRemoveFewer(words)
+						throw new Error('')
+					}
 					qc.invalidateQueries({ queryKey: ['backups', w.id] })
 					setRemoving(null)
+					setRemoveFewer('')
 				}}
 			/>
 		</>

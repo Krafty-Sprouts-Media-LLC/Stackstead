@@ -609,7 +609,7 @@ describe('Backups', () => {
 	}
 
 	it('#1271: a new schedule keeps the numbers that still fit', async () => {
-		api('owner', { [`GET ${W}/backups/policies`]: { body: { policies: [LONG] } } })
+		api('owner', { [`GET ${W}/backups/policies`]: { body: { policies: [{ ...LONG, keepDaily: 30 }] } } })
 		const dialog = await editLong()
 		await userEvent.selectOptions(within(dialog).getByLabelText('Runs'), 'week')
 		expect(within(dialog).getByLabelText('Monthly')).toHaveValue(24)
@@ -617,7 +617,68 @@ describe('Backups', () => {
 		expect(within(dialog).queryByLabelText('Daily')).not.toBeInTheDocument()
 		await userEvent.selectOptions(within(dialog).getByLabelText('Runs'), 'day')
 		expect(within(dialog).getByLabelText('Monthly')).toHaveValue(24)
-		expect(within(dialog).getByLabelText('Daily')).toHaveValue(7)
+		expect(within(dialog).getByLabelText('Daily')).toHaveValue(30)
+	})
+
+	const REFUSED = (words: string, tail: string) => ({
+		status: 422,
+		body: { error: { code: 'invalid', message: `${words} ${tail}` } },
+	})
+
+	it('#1271: removing a policy whose default keeps fewer says how many go and asks again', async () => {
+		const sent: unknown[] = []
+		const words =
+			'Daily keeps fewer restore points: about 12 points there are now would be removed at the next backup.'
+		api('owner', {
+			[`GET ${W}/backups/policies`]: { body: { policies: [LONG] } },
+			[`DELETE ${W}/backups/policies/pol9`]: (b) => {
+				sent.push(b)
+				return (b as { confirmLower?: boolean })?.confirmLower
+					? { body: { id: 'pol9' } }
+					: REFUSED(words, 'Confirm to remove the policy.')
+			},
+		})
+		const sheet = await panel('bk-policies')
+		await userEvent.click(await within(sheet).findByRole('button', { name: 'Remove' }))
+		const ask = await screen.findByRole('alertdialog')
+		await userEvent.click(within(ask).getByRole('button', { name: 'Remove' }))
+		expect(await within(ask).findByText(words)).toBeInTheDocument()
+		await userEvent.click(within(ask).getByRole('button', { name: 'Remove and keep fewer' }))
+		await waitFor(() => expect(sent).toHaveLength(2))
+		expect(sent[1]).toMatchObject({ confirmLower: true })
+	})
+
+	it('#1271: moving a part to a policy that keeps fewer asks first', async () => {
+		const sent: unknown[] = []
+		const words =
+			'Short keeps fewer restore points: about 7 points there are now would be removed at the next backup.'
+		api('admin', {
+			[`GET ${W}/backups/runs?service=a1&limit=50`]: { body: { runs: [] } },
+			[`GET ${W}/backups/policies`]: {
+				body: {
+					policies: [
+						{ ...LONG, id: 'pol1', name: 'Daily' },
+						{ ...LONG, name: 'Short', keepDaily: 3 },
+					],
+				},
+			},
+			[`PUT ${W}/services/a1/backup`]: (b) => {
+				sent.push(b)
+				return (b as { confirmLower?: boolean }).confirmLower
+					? { body: {} }
+					: REFUSED(words, 'Confirm to change the policy.')
+			},
+		})
+		renderAt('/w1/backups?app=p1')
+		const choice = await screen.findByLabelText('Policy')
+		await waitFor(() => expect(within(choice).getByRole('option', { name: 'Short' })).toBeInTheDocument())
+		await userEvent.selectOptions(choice, 'pol9')
+		const ask = await screen.findByRole('alertdialog')
+		expect(ask).toHaveTextContent('about 7 points')
+		expect(ask).not.toHaveTextContent('Confirm to')
+		await userEvent.click(within(ask).getByRole('button', { name: 'Change policy' }))
+		await waitFor(() => expect(sent).toHaveLength(2))
+		expect(sent[1]).toMatchObject({ policyId: 'pol9', confirmLower: true })
 	})
 
 	it('#1271: a save that keeps fewer points says how many go and asks first', async () => {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -290,5 +291,96 @@ func TestPolicyLoweringKeepsNeedsConfirming(t *testing.T) {
 	}
 	if p, _ := backups.GetPolicy(ctx, w.pool, w.ws, id); p.Every != "week" || p.KeepMonthly != 6 {
 		t.Fatalf("confirmed lowering not saved: %+v", p)
+	}
+}
+
+// seedDaily records n succeeded settings points of the app in st, one a day.
+func (w *world) seedDaily(t *testing.T, st uuid.UUID, n int) {
+	t.Helper()
+	now := time.Now().UTC().Truncate(time.Hour)
+	for i := range n {
+		at := now.Add(-time.Duration(i) * 24 * time.Hour)
+		if _, err := w.pool.Exec(context.Background(), `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status,
+			snapshot_id, trigger, queued_at, started_at, finished_at) values ($1, $2, $3, $4, $5, 'settings', 'succeeded', $6, 'schedule', $7, $7, $7)`,
+			uuid.Must(uuid.NewV7()), w.ws, w.app, st, w.server, fmt.Sprintf("%064x", i+1), at); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// #1271: moving an app to a policy that keeps fewer points removes some of
+// its points at the next backup, so it asks first, saying how many.
+func TestAttachToFewerKeepsNeedsConfirming(t *testing.T) {
+	w := newWorld(t)
+	f := newFleet()
+	f.join(t, w, w.server)
+	w.withBackups(t, f)
+	st := w.readyStorage(t, f)
+	ctx := context.Background()
+	long, err := w.exec(t, admin, "backup.policy.save", map[string]any{"name": "Long", "every": "day", "at": "03:00", "keepDaily": 30, "storageIds": []uuid.UUID{st}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	short, err := w.exec(t, admin, "backup.policy.save", map[string]any{"name": "Short", "every": "day", "at": "03:00", "keepDaily": 3, "storageIds": []uuid.UUID{st}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.exec(t, admin, "backup.attach", map[string]any{"serviceId": w.app, "policyId": long["id"], "parts": []string{"settings"}}); err != nil {
+		t.Fatal(err)
+	}
+	w.seedDaily(t, st, 10)
+	move := map[string]any{"serviceId": w.app, "policyId": short["id"], "parts": []string{"settings"}}
+	_, err = w.exec(t, admin, "backup.attach", move)
+	if err == nil || !strings.Contains(err.Error(), "about 7 points") || !strings.Contains(err.Error(), "Confirm") {
+		t.Fatalf("moving to fewer keeps without confirming = %v", err)
+	}
+	if at, _ := backups.AttachmentOf(ctx, w.pool, w.app); at == nil || at.PolicyID != long["id"].(uuid.UUID) {
+		t.Fatalf("refused move changed the policy: %+v", at)
+	}
+	move["confirmLower"] = true
+	if _, err := w.exec(t, admin, "backup.attach", move); err != nil {
+		t.Fatalf("confirmed move = %v", err)
+	}
+	if at, _ := backups.AttachmentOf(ctx, w.pool, w.app); at == nil || at.PolicyID != short["id"].(uuid.UUID) {
+		t.Fatalf("confirmed move not saved: %+v", at)
+	}
+	// Back to more keeps needs no confirming.
+	if _, err := w.exec(t, admin, "backup.attach", map[string]any{"serviceId": w.app, "policyId": long["id"], "parts": []string{"settings"}}); err != nil {
+		t.Fatalf("moving to more keeps = %v", err)
+	}
+}
+
+// #1271: removing a policy moves its apps to the default policy; when that
+// keeps fewer points, it asks first.
+func TestDeletingPolicyToFewerKeepsNeedsConfirming(t *testing.T) {
+	w := newWorld(t)
+	f := newFleet()
+	f.join(t, w, w.server)
+	w.withBackups(t, f)
+	st := w.readyStorage(t, f)
+	ctx := context.Background()
+	def, err := backups.DefaultPolicy(ctx, w.pool, w.ws)
+	if err != nil || def == nil {
+		t.Fatalf("default = %v, %v", def, err)
+	}
+	out, err := w.exec(t, admin, "backup.policy.save", map[string]any{"name": "Long", "every": "day", "at": "03:00",
+		"keepDaily": 400, "keepWeekly": 100, "keepMonthly": 100, "storageIds": []uuid.UUID{st}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := out["id"].(uuid.UUID)
+	if _, err := w.exec(t, admin, "backup.attach", map[string]any{"serviceId": w.app, "policyId": long, "parts": []string{"settings"}}); err != nil {
+		t.Fatal(err)
+	}
+	w.seedDaily(t, st, 400)
+	_, err = w.exec(t, admin, "backup.policy.delete", map[string]any{"id": long})
+	if err == nil || !strings.Contains(err.Error(), "restore points") || !strings.Contains(err.Error(), "Confirm") {
+		t.Fatalf("deleting without confirming = %v", err)
+	}
+	if _, err := backups.GetPolicy(ctx, w.pool, w.ws, long); err != nil {
+		t.Fatalf("refused delete removed the policy: %v", err)
+	}
+	if _, err := w.exec(t, admin, "backup.policy.delete", map[string]any{"id": long, "confirmLower": true}); err != nil {
+		t.Fatalf("confirmed delete = %v", err)
 	}
 }

@@ -25,10 +25,19 @@ func (k Keeps) Lowers(to Keeps) bool {
 	return to.Hourly < k.Hourly || to.Daily < k.Daily || to.Weekly < k.Weekly || to.Monthly < k.Monthly
 }
 
-// keptBy says which of times (one group's restore points, newest first)
-// the keeps hold, as restic forget picks them: each rule keeps the newest
-// point of each of its last N hours, days, weeks (ISO) or months.
-func keptBy(times []time.Time, k Keeps) []bool {
+// point is one restore point of a group, for keptBy: pinned points (kept
+// for good, undo points) are never removed, yet use up their buckets as
+// restic counts them.
+type point struct {
+	at     time.Time
+	pinned bool
+}
+
+// keptBy says which of points (one group's restore points, newest first)
+// the keeps hold, as restic 0.19's forget picks them: each rule keeps the
+// newest point of each of its last N hours, days, weeks (ISO) or months,
+// and a rule with counts left over keeps the oldest point too.
+func keptBy(points []point, k Keeps) []bool {
 	type rule struct {
 		n    int
 		last int
@@ -40,27 +49,33 @@ func keptBy(times []time.Time, k Keeps) []bool {
 		{k.Weekly, -1, func(t time.Time) int { y, w := t.ISOWeek(); return y*100 + w }},
 		{k.Monthly, -1, func(t time.Time) int { return t.Year()*100 + int(t.Month()) }},
 	}
-	out := make([]bool, len(times))
-	for i, t := range times {
+	out := make([]bool, len(points))
+	for i, p := range points {
+		out[i] = p.pinned
 		for _, r := range rules {
 			if r.n <= 0 {
 				continue
 			}
-			if v := r.key(t); v != r.last {
+			if v := r.key(p.at); v != r.last {
 				r.last = v
 				r.n--
 				out[i] = true
 			}
 		}
 	}
+	for _, r := range rules {
+		if r.n > 0 && len(points) > 0 {
+			out[len(points)-1] = true
+		}
+	}
 	return out
 }
 
-// lostBy is how many of times (newest first) from keeps and to does not.
-func lostBy(times []time.Time, from, to Keeps) int {
-	before, after := keptBy(times, from), keptBy(times, to)
+// lostBy is how many of points (newest first) from keeps and to does not.
+func lostBy(points []point, from, to Keeps) int {
+	before, after := keptBy(points, from), keptBy(points, to)
 	n := 0
-	for i := range times {
+	for i := range points {
 		if before[i] && !after[i] {
 			n++
 		}
@@ -68,17 +83,20 @@ func lostBy(times []time.Time, from, to Keeps) int {
 	return n
 }
 
-// PointsLost is about how many existing restore points of the policy's
-// services the next backups would remove if its keeps went from from to
-// to. Points kept for good and undo points are never removed. Times are
-// taken in UTC; restic groups by the helper's own clock, so it is close,
-// not exact.
-func PointsLost(ctx context.Context, q db.Querier, ws, policy uuid.UUID, from, to Keeps) (int, error) {
-	rows, err := q.Query(ctx, `select r.storage_id, r.service_id, r.part, coalesce(r.started_at, r.finished_at, r.queued_at)
-		from backup_runs r join service_backup b on b.service_id = r.service_id
-		where b.policy_id = $1 and r.workspace_id = $2 and r.status = $3 and r.snapshot_id <> '' and not r.kept
-			and r.trigger <> 'undo'
-		order by r.storage_id, r.service_id, r.part, 4 desc`, policy, ws, RunSucceeded)
+// PointsLost is about how many existing restore points the next backups
+// would remove if keeps went from from to to: those of service, or (nil)
+// of every service following policy, in storages (where forget runs).
+// Points kept for good and undo points are never removed. Times are taken
+// in UTC, as the helpers run; restic groups by the helper's own clock, so
+// it is close, not exact.
+func PointsLost(ctx context.Context, q db.Querier, ws, policy uuid.UUID, service *uuid.UUID, storages []uuid.UUID, from, to Keeps) (int, error) {
+	rows, err := q.Query(ctx, `select r.storage_id, r.service_id, r.part, coalesce(r.started_at, r.finished_at, r.queued_at),
+			r.kept or r.trigger = 'undo'
+		from backup_runs r
+		where r.workspace_id = $2 and r.status = $3 and r.snapshot_id <> '' and r.storage_id = any($5)
+			and (($4::uuid is null and r.service_id in (select service_id from service_backup where policy_id = $1))
+				or r.service_id = $4)
+		order by r.storage_id, r.service_id, r.part, 4 desc`, policy, ws, RunSucceeded, service, storages)
 	if err != nil {
 		return 0, err
 	}
@@ -88,22 +106,23 @@ func PointsLost(ctx context.Context, q db.Querier, ws, policy uuid.UUID, from, t
 		part             string
 	}
 	var cur group
-	var times []time.Time
+	var points []point
 	lost := 0
 	for rows.Next() {
 		var g group
-		var at time.Time
-		if err := rows.Scan(&g.storage, &g.service, &g.part, &at); err != nil {
+		var p point
+		if err := rows.Scan(&g.storage, &g.service, &g.part, &p.at, &p.pinned); err != nil {
 			return 0, err
 		}
 		if g != cur {
-			lost += lostBy(times, from, to)
-			cur, times = g, nil
+			lost += lostBy(points, from, to)
+			cur, points = g, nil
 		}
-		times = append(times, at.UTC())
+		p.at = p.at.UTC()
+		points = append(points, p)
 	}
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
-	return lost + lostBy(times, from, to), nil
+	return lost + lostBy(points, from, to), nil
 }
