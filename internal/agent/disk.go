@@ -117,11 +117,13 @@ const (
 type diskView struct {
 	keep    map[string]string // normalised ref -> why it is kept
 	tracked map[string]bool   // normalised refs Stackstead pulled, built or copied
-	repos   map[string]bool   // their repositories
 	foreign map[string]bool   // normalised refs other software brought
 	// foreignRepos are their repositories: an older download without a name
 	// in one of them may be other software's.
 	foreignRepos map[string]bool
+	// ownDigests are digests seen under Stackstead's names: an image without
+	// a name is Stackstead's only when its digest is one of them.
+	ownDigests map[string]bool
 }
 
 // pulledKept is how long an image pulled for a deploy is kept although no
@@ -131,7 +133,7 @@ const pulledKept = time.Hour
 func (r *Reconciler) diskView() diskView {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	v := diskView{keep: map[string]string{}, tracked: map[string]bool{}, repos: map[string]bool{}, foreign: map[string]bool{}, foreignRepos: map[string]bool{}}
+	v := diskView{keep: map[string]string{}, tracked: map[string]bool{}, foreign: map[string]bool{}, foreignRepos: map[string]bool{}, ownDigests: map[string]bool{}}
 	for _, s := range r.desired.Services {
 		v.keep[normRef(s.Image)] = "a part runs it"
 	}
@@ -163,7 +165,9 @@ func (r *Reconciler) diskView() diskView {
 	for i := range r.images {
 		n := normRef(i)
 		v.tracked[n] = true
-		v.repos[repoOf(n)] = true
+	}
+	for i := range r.ownDigests {
+		v.ownDigests[normRef(i)] = true
 	}
 	for i := range r.foreign {
 		n := normRef(i)
@@ -205,16 +209,61 @@ func (v diskView) classify(img docker.DiskImage, used map[string]bool) (imageCla
 		return imageOther, ""
 	}
 	// Without a name: an older download of a name Stackstead uses again
-	// (":latest" pulled anew leaves the old one nameless), or something else.
+	// (":latest" pulled anew leaves the old one nameless) only when that very
+	// digest was seen under one of its names; anything else may be other
+	// software's, which may use the same repository (#845 review).
 	if len(digests) == 0 {
 		return imageOther, ""
 	}
 	for _, n := range digests {
-		if !v.repos[repoOf(n)] || v.foreignRepos[repoOf(n)] {
+		if !v.ownDigests[n] || v.foreignRepos[repoOf(n)] {
 			return imageOther, ""
 		}
 	}
 	return imageUnused, ""
+}
+
+// noteDigests remembers the digests of images under names Stackstead tracks,
+// and forgets ones no image on the server has any more.
+func (r *Reconciler) noteDigests(images []docker.DiskImage) {
+	r.mu.Lock()
+	tracked := map[string]bool{}
+	for i := range r.images {
+		tracked[normRef(i)] = true
+	}
+	present := map[string]bool{}
+	changed := false
+	for _, img := range images {
+		var digests []string
+		ours := false
+		for _, ref := range img.Refs {
+			n := normRef(ref)
+			if strings.Contains(n, "@") {
+				digests = append(digests, n)
+				present[n] = true
+			} else if tracked[n] {
+				ours = true
+			}
+		}
+		for _, n := range digests {
+			if ours && !r.ownDigests[n] {
+				r.ownDigests[n], changed = true, true
+			}
+		}
+	}
+	for n := range r.ownDigests {
+		if !present[normRef(n)] {
+			delete(r.ownDigests, n)
+			changed = true
+		}
+	}
+	list := slices.Sorted(maps.Keys(r.ownDigests))
+	r.mu.Unlock()
+	if changed && r.StateDir != "" {
+		if err := saveJSON(r.StateDir, ownDigestsFile, list); err != nil {
+			r.Logf("could not save the digests of Stackstead's images: %v", err)
+		}
+	}
 }
 
 // imageName is how an image is said on screen.
@@ -267,6 +316,7 @@ func (r *Reconciler) DiskReport(ctx context.Context) (proto.DiskReport, error) {
 			return proto.DiskReport{}, err
 		}
 		r.disk.at, r.disk.use = now, du
+		r.noteDigests(du.Images)
 	}
 	du, at := r.disk.use, r.disk.at
 	r.disk.mu.Unlock()
@@ -352,7 +402,7 @@ func (r *Reconciler) DiskClear(ctx context.Context, ids []string) (proto.DiskCle
 	if err != nil {
 		return proto.DiskCleared{}, err
 	}
-	v := r.diskView()
+	r.noteDigests(du.Images)
 	used := map[string]bool{}
 	for _, c := range du.Containers {
 		used[c.ImageID] = true
@@ -368,7 +418,9 @@ func (r *Reconciler) DiskClear(ctx context.Context, ids []string) (proto.DiskCle
 		if !ok {
 			continue // gone already
 		}
-		switch class, why := v.classify(img, used); class {
+		// Looked at again just before each removal: a deploy may have
+		// pulled it a moment ago.
+		switch class, why := r.diskView().classify(img, used); class {
 		case imageKept:
 			out.Kept = append(out.Kept, proto.DiskKept{ID: id, Why: imageName(img) + " is kept: " + why + "."})
 			continue
@@ -376,7 +428,13 @@ func (r *Reconciler) DiskClear(ctx context.Context, ids []string) (proto.DiskCle
 			out.Kept = append(out.Kept, proto.DiskKept{ID: id, Why: imageName(img) + " is not Stackstead's, so it is left alone."})
 			continue
 		}
-		if err := d.RemoveImageID(ctx, id); err != nil {
+		err := d.RemoveImageID(ctx, id)
+		if errors.Is(err, docker.ErrImageGone) {
+			// Gone already; its names may now be a newer image of ours.
+			out.Removed = append(out.Removed, proto.DiskItem{ID: id, Name: imageName(img), Bytes: img.Unique})
+			continue
+		}
+		if err != nil {
 			out.Kept = append(out.Kept, proto.DiskKept{ID: id, Why: imageName(img) + " could not be removed: " + err.Error()})
 			continue
 		}

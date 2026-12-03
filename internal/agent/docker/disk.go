@@ -7,6 +7,7 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 
@@ -102,10 +103,13 @@ func (d *Driver) DiskUse(ctx context.Context) (DiskUse, error) {
 func (d *Driver) RemoveImageID(ctx context.Context, id string) error {
 	_, err := d.c.ImageRemove(ctx, id, client.ImageRemoveOptions{Force: false, PruneChildren: true})
 	if cerrdefs.IsNotFound(err) {
-		return nil // gone already: what was asked for is done
+		return ErrImageGone
 	}
 	return err
 }
+
+// ErrImageGone says the image was already gone: what was asked for is done.
+var ErrImageGone = errors.New("the image is already gone")
 
 func slicesWithout(s []string, drop ...string) []string {
 	out := s[:0]

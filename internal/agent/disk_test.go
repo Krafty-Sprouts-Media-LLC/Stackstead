@@ -24,6 +24,7 @@ type diskDocker struct {
 	use      docker.DiskUse
 	removed  []string
 	measured int
+	gone     map[string]bool // ids Docker no longer has
 }
 
 func (d *diskDocker) DiskUse(context.Context) (docker.DiskUse, error) {
@@ -36,6 +37,9 @@ func (d *diskDocker) DiskUse(context.Context) (docker.DiskUse, error) {
 func (d *diskDocker) RemoveImageID(_ context.Context, id string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.gone[id] {
+		return docker.ErrImageGone
+	}
 	d.removed = append(d.removed, id)
 	return nil
 }
@@ -88,6 +92,7 @@ func diskFixture(t *testing.T) (*Reconciler, *diskDocker) {
 	r.made["stackstead/web:build-7"] = time.Now().Add(-time.Hour)
 	r.images["stackstead/web:build-7"] = true
 	r.foreign["dokploy/dokploy:latest"] = true
+	r.ownDigests["ghcr.io/acme/web@sha256:bbb"] = true // seen named web:v-2 before it lost its name
 	logs, backups := t.TempDir(), t.TempDir()
 	logDirs, backupDirs = []string{logs}, []string{backups}
 	t.Cleanup(func() {
@@ -277,5 +282,49 @@ func TestDiskClearCountsAGoneImageAndForgetsItsName(t *testing.T) {
 	}
 	if r.images["docker.io/library/nginx:1.24"] {
 		t.Fatal("a removed image is still tracked under its written name")
+	}
+}
+
+// An older download without a name is offered only when Stackstead saw that
+// very digest under one of its own names: other software that arrived later
+// may use the same repository (#845 review 2).
+func TestDiskClearLeavesANamelessImageItNeverSawNamed(t *testing.T) {
+	r, d := diskFixture(t)
+	d.use.Images = append(d.use.Images, docker.DiskImage{ID: "sha256:pg15", Refs: []string{"postgres@sha256:ccc"}, Size: gb, Unique: gb})
+	r.images["postgres:16"] = true
+	if _, _ = r.DiskClear(context.Background(), []string{"sha256:pg15"}); slices.Contains(d.removed, "sha256:pg15") {
+		t.Fatal("a nameless image Stackstead never had was removed")
+	}
+}
+
+// Measuring notes the digests of Stackstead's named images, and keeps the
+// note across restarts, so their copies can be cleared once they lose
+// their names.
+func TestDiskReportNotesItsOwnDigests(t *testing.T) {
+	r, d := diskFixture(t)
+	d.use.Images[0].Refs = append(d.use.Images[0].Refs, "ghcr.io/acme/web@sha256:ddd")
+	if _, err := r.DiskReport(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	again, err := NewReconciler(d, r.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.ownDigests["ghcr.io/acme/web@sha256:ddd"] {
+		t.Fatalf("own digests = %v", again.ownDigests)
+	}
+}
+
+// An image whose id is gone counts as removed, but its names stay tracked:
+// the tag may have moved to a newer image of Stackstead's (#845 review).
+func TestDiskClearKeepsTheNamesOfAnImageAlreadyGone(t *testing.T) {
+	r, d := diskFixture(t)
+	d.gone = map[string]bool{"sha256:old": true}
+	out, err := r.DiskClear(context.Background(), []string{"sha256:old"})
+	if err != nil || len(out.Removed) != 1 {
+		t.Fatalf("removed = %+v, %v", out.Removed, err)
+	}
+	if !r.images["ghcr.io/acme/web:v0"] {
+		t.Fatal("the name of an image already gone is no longer tracked")
 	}
 }

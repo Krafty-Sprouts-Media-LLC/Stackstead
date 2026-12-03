@@ -46,22 +46,25 @@ const CLEAR_WAIT_MS = 5 * 60_000
 export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 	const qc = useQueryClient()
 	const online = s.status === 'online'
-	// A clear under way: its images, when it was sent, the measure before it
-	// and when the page stops waiting.
+	// A clear under way: its images, the measure before it, the first measure
+	// after it (which may come before the helper starts it) and when the page
+	// stops waiting.
 	const [clearing, setClearing] = useState<{
 		ids: string[]
-		sent: number
 		from: string
+		first?: string
 		until: number
 	} | null>(null)
 	const disk = useQuery({
 		...diskQuery(ws, s.id),
 		enabled: online,
-		refetchInterval: (q) => (clearing && q.state.status !== 'error' ? 10_000 : 5 * 60_000),
+		refetchInterval: (q) => (clearing && q.state.status !== 'error' ? 3_000 : 5 * 60_000),
 	})
 	const [asking, setAsking] = useState(false)
 	// What the dialog lists is fixed when it opens: Clear sends exactly that.
-	const [asked, setAsked] = useState<ServerDisk['clearable'] | null>(null)
+	const [asked, setAsked] = useState<{ items: NonNullable<ServerDisk['clearable']>; from: string } | null>(
+		null,
+	)
 	const d = disk.data
 
 	// A clear is done once none of its images is on the list, or once the disk
@@ -91,7 +94,12 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 				)
 				return
 			}
-			if (d.at !== clearing.from) {
+			if (d.at !== clearing.from && clearing.first === undefined) {
+				// Possibly measured before the helper began: wait for the next.
+				setClearing({ ...clearing, first: d.at })
+				return
+			}
+			if (d.at !== clearing.from && d.at !== clearing.first) {
 				stop(
 					`Some images were kept on ${s.name}`,
 					'A deploy or other software started using them, or they could not be removed. Activity says why each was kept.',
@@ -117,7 +125,7 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 	const groups = d ? diskGroups(d, used) : []
 	const items = d?.clearable ?? []
 	const unused = items.reduce((t, x) => t + x.bytes, 0)
-	const askedBytes = (asked ?? []).reduce((t, x) => t + x.bytes, 0)
+	const askedBytes = (asked?.items ?? []).reduce((t, x) => t + x.bytes, 0)
 	const pct = (b: number) => (total > 0 ? (b / total) * 100 : 0)
 
 	return (
@@ -131,7 +139,7 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 						className="border-line-strong"
 						disabled={!!clearing}
 						onClick={() => {
-							setAsked(items)
+							setAsked({ items, from: d?.at ?? '' })
 							setAsking(true)
 						}}
 					>
@@ -193,19 +201,17 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 				desc="These images nothing uses are removed. Each is checked again first, and one a deploy started using since is kept. Data, volumes and the images kept for rolling back are not touched."
 				action={`Clear ${gb(askedBytes)}`}
 				onConfirm={async () => {
-					const ids = (asked ?? []).map((x) => x.id)
-					const from = d?.at ?? ''
+					const ids = (asked?.items ?? []).map((x) => x.id)
 					await api(`/api/v1/workspaces/${ws}/servers/${s.id}/disk/clear`, {
 						method: 'POST',
 						body: { images: ids },
 					})
-					const sent = Date.now()
-					setClearing({ ids, sent, from, until: sent + CLEAR_WAIT_MS })
+					setClearing({ ids, from: asked?.from ?? '', until: Date.now() + CLEAR_WAIT_MS })
 					await qc.invalidateQueries({ queryKey: diskQuery(ws, s.id).queryKey })
 				}}
 			>
 				<ul aria-label="What is removed" className="mt-3 grid max-h-60 gap-1 overflow-y-auto text-note">
-					{(asked ?? []).map((x) => (
+					{(asked?.items ?? []).map((x) => (
 						<li key={x.id} className="flex justify-between gap-3">
 							<span className="min-w-0 truncate font-mono">{x.name}</span>
 							<span className="shrink-0 text-ink-3 tabular-nums">{gb(x.bytes)}</span>

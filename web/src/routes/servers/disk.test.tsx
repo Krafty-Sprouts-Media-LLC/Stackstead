@@ -112,6 +112,7 @@ describe('What fills the disk', () => {
 
 	it('a clear that keeps an image ends once the disk is measured again, and says why to look at Activity', async () => {
 		let cleared = false
+		let after = 0 // measures answered since the clear was sent
 		mockApi({
 			'GET /api/v1/setup/status': { body: { needed: false } },
 			'GET /api/v1/me': { body: { ...ME, workspaces: [{ ...ME.workspaces[0], role: 'admin' }] } },
@@ -120,8 +121,14 @@ describe('What fills the disk', () => {
 			[`GET ${W}/servers/sv1/disk`]: () => ({
 				body: {
 					...DISK,
-					// Measured again after the clear: the helper kept the image.
-					at: cleared ? '2099-01-01T00:00:00Z' : '2026-12-01T00:00:00Z',
+					// The first measure after the clear may come before the
+					// helper starts it; the next one is after it, and the helper
+					// kept the image.
+					at: !cleared
+						? '2026-12-01T00:00:00Z'
+						: ++after === 1
+							? '2026-12-01T00:01:00Z'
+							: '2099-01-01T00:00:00Z',
 					canClear: true,
 					clearable: [{ id: IMG, name: 'ghcr.io/acme/web:v0', bytes: 9.4 * GiB }],
 				},
@@ -136,15 +143,20 @@ describe('What fills the disk', () => {
 		await userEvent.click(await within(sec).findByRole('button', { name: 'Clear 9.4 GB' }))
 		const dlg = await screen.findByRole('alertdialog')
 		await userEvent.click(within(dlg).getByRole('button', { name: 'Clear 9.4 GB' }))
-		await waitFor(() =>
-			expect(say).toHaveBeenCalledWith(
-				'Some images were kept on apps-01',
-				expect.stringMatching(/Activity says why each was kept/),
-				'warn',
-			),
+		await waitFor(() => expect(after).toBe(1))
+		await new Promise((r) => setTimeout(r, 100))
+		expect(say).not.toHaveBeenCalled() // one measure may be from before the clear began
+		await waitFor(
+			() =>
+				expect(say).toHaveBeenCalledWith(
+					'Some images were kept on apps-01',
+					expect.stringMatching(/Activity says why each was kept/),
+					'warn',
+				),
+			{ timeout: 8000 },
 		)
 		expect(await within(sec).findByRole('button', { name: 'Clear 9.4 GB' })).toBeEnabled()
-	})
+	}, 15_000)
 
 	it('a clear stops waiting when the disk cannot be looked at any more', async () => {
 		let cleared = false

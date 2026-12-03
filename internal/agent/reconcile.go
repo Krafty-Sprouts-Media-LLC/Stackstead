@@ -27,8 +27,10 @@ const (
 	desiredFile = "desired.json"
 	imagesFile  = "images.json"
 	madeFile    = "made.json" // images built or copied here, and when
-	foreignFile = "foreign-images.json"
-	runsFile    = "jobruns.json"
+	// ownDigestsFile is digests seen under Stackstead's names (#845).
+	ownDigestsFile = "own-digests.json"
+	foreignFile    = "foreign-images.json"
+	runsFile       = "jobruns.json"
 )
 
 // DefaultJobTimeout stops a scheduled run that sets no timeout of its own.
@@ -131,26 +133,30 @@ type Reconciler struct {
 
 	mu        sync.Mutex
 	desired   proto.Desired
-	applied   int64                              // the desired revision last applied in full (proxy included)
-	appliedCh chan struct{}                      // closed, and replaced, each time a revision is applied
-	holds     map[string]hold                    // service id -> the deploy that holds it
-	images    map[string]bool                    // every image a desired version used
-	made      map[string]time.Time               // images built or copied here, and when
-	foreign   map[string]bool                    // images on the server before Stackstead first used them
-	pulled    map[string]time.Time               // images pulled lately, for a deploy on its way (not saved)
-	cancels   map[string]context.CancelCauseFunc // running jobs a JobCancel can stop
-	runs      []proto.JobRun                     // scheduled runs not yet reported
-	running   map[string]bool                    // scheduled jobs running now
-	checked   map[string]time.Time               // scheduled jobs: last time due runs were looked for
-	runsOut   chan struct{}                      // a new run is waiting to be reported
-	deaths    []proto.Death                      // copies that died, not yet reported
-	stopped   []proto.StoppedCopy                // last lines of copies that stopped, not yet reported (#960)
-	restarts  map[string]int                     // running copies: Docker's restart count at the last look
-	exits     map[string]exitInfo                // copies: how each last ended, from Docker's events
-	ownStops  map[string]bool                    // copies Stackstead stopped on purpose, not yet removed (#1052)
-	io        map[string]ioMark                  // running copies: byte totals at the last sample
-	dbRead    time.Time                          // when databases' own numbers were last read
-	dbMarks   map[string]dbMark                  // database service id -> its counters at the last read
+	applied   int64                // the desired revision last applied in full (proxy included)
+	appliedCh chan struct{}        // closed, and replaced, each time a revision is applied
+	holds     map[string]hold      // service id -> the deploy that holds it
+	images    map[string]bool      // every image a desired version used
+	made      map[string]time.Time // images built or copied here, and when
+	foreign   map[string]bool      // images on the server before Stackstead first used them
+	pulled    map[string]time.Time // images pulled lately, for a deploy on its way (not saved)
+	// ownDigests are digest references seen on images under names
+	// Stackstead tracks: once such an image loses its name, it is still
+	// known to be Stackstead's (#845).
+	ownDigests map[string]bool
+	cancels    map[string]context.CancelCauseFunc // running jobs a JobCancel can stop
+	runs       []proto.JobRun                     // scheduled runs not yet reported
+	running    map[string]bool                    // scheduled jobs running now
+	checked    map[string]time.Time               // scheduled jobs: last time due runs were looked for
+	runsOut    chan struct{}                      // a new run is waiting to be reported
+	deaths     []proto.Death                      // copies that died, not yet reported
+	stopped    []proto.StoppedCopy                // last lines of copies that stopped, not yet reported (#960)
+	restarts   map[string]int                     // running copies: Docker's restart count at the last look
+	exits      map[string]exitInfo                // copies: how each last ended, from Docker's events
+	ownStops   map[string]bool                    // copies Stackstead stopped on purpose, not yet removed (#1052)
+	io         map[string]ioMark                  // running copies: byte totals at the last sample
+	dbRead     time.Time                          // when databases' own numbers were last read
+	dbMarks    map[string]dbMark                  // database service id -> its counters at the last read
 
 	backupSlot  chan struct{} // one backup, forget, restore or removal at a time
 	restoreSlot chan struct{} // one restore to a second at a time, beside the backups
@@ -166,17 +172,20 @@ func NewReconciler(d Driver, stateDir string) (*Reconciler, error) {
 		Driver: d, StateDir: stateDir, Now: time.Now, Logf: func(string, ...any) {},
 		holds: map[string]hold{}, images: map[string]bool{}, made: map[string]time.Time{}, running: map[string]bool{},
 		checked: map[string]time.Time{}, runsOut: make(chan struct{}, 1), appliedCh: make(chan struct{}),
-		restarts: map[string]int{}, io: map[string]ioMark{},
+		restarts: map[string]int{}, io: map[string]ioMark{}, ownDigests: map[string]bool{},
 		backupSlot: make(chan struct{}, 1), restoreSlot: make(chan struct{}, 1),
 	}
-	var imgs, foreign []string
-	for name, v := range map[string]any{desiredFile: &r.desired, imagesFile: &imgs, runsFile: &r.runs, madeFile: &r.made, foreignFile: &foreign} {
+	var imgs, foreign, digests []string
+	for name, v := range map[string]any{desiredFile: &r.desired, imagesFile: &imgs, runsFile: &r.runs, madeFile: &r.made, foreignFile: &foreign, ownDigestsFile: &digests} {
 		if err := loadJSON(filepath.Join(stateDir, name), v); err != nil {
 			return nil, err
 		}
 	}
 	for _, i := range imgs {
 		r.images[i] = true
+	}
+	for _, i := range digests {
+		r.ownDigests[i] = true
 	}
 	r.foreign = map[string]bool{}
 	for _, i := range foreign {
