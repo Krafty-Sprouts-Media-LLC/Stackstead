@@ -102,3 +102,27 @@ func TestRestoreFailingOtherwiseIsNotLoadedAgain(t *testing.T) {
 		t.Fatalf("message = %q, want the load's own error", res.Message)
 	}
 }
+
+// A dump that cannot be read is said, not the load's end of file.
+func TestRestoreSaysTheDumpsOwnError(t *testing.T) {
+	h := restoreWorld(t, 100<<30, 1<<30)
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		switch args[0] {
+		case "stats":
+			return `{"total_size":1024}`, nil
+		case "dump":
+			return "", errors.New("Fatal: wrong password or no key found")
+		}
+		return "", nil
+	}
+	h.d.execErr = func(cmd []string) error {
+		if cmd[0] == "pg_restore" && !slices.Contains(cmd, "--schema-only") {
+			return errors.New("pg_restore: error: could not read from input file: end of file")
+		}
+		return nil
+	}
+	res := h.job(proto.JobBackupRestore, ownersJob())
+	if res.OK || !strings.Contains(res.Message, "Could not read the dump") {
+		t.Fatalf("message = %q, want the dump's own error", res.Message)
+	}
+}

@@ -369,6 +369,13 @@ func ownersError(stderr string, err error) bool {
 	return strings.Contains(msg, `role "`) || strings.Contains(msg, "permission denied for schema")
 }
 
+// pipeClosed reports whether a dump stream's error is only that its reader
+// stopped reading.
+func pipeClosed(msg string) bool {
+	msg = strings.ToLower(msg)
+	return strings.Contains(msg, "closed pipe") || strings.Contains(msg, "broken pipe")
+}
+
 // ownersFailed is the note when a restore that kept the owners failed and
 // ran again without them.
 func ownersFailed(user, stderr string, err error) string {

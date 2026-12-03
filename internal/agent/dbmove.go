@@ -90,13 +90,13 @@ func (r *Reconciler) move(ctx context.Context, ex ContainerExec, from, into stri
 		// nothing, so the move runs as before #808, without owners.
 		se, dumpErr, err = load(noOwnerFlags)
 	}
-	// The load's own error first: when it fails, it stops reading the dump,
-	// whose stream then fails too.
+	// A load that fails stops reading the dump, whose stream then breaks:
+	// that is not the cause. Any other dump error is.
+	if dumpErr != "" && (err == nil || !pipeClosed(dumpErr)) {
+		return "The dump of the old version failed, so nothing was restored: " + dumpErr
+	}
 	if err != nil {
 		return "The new version did not take the dump, so nothing was restored: " + strings.TrimSpace(lastLines(se, 5)+" "+err.Error())
-	}
-	if dumpErr != "" {
-		return "The dump of the old version failed, so nothing was restored: " + dumpErr
 	}
 	return ""
 }
