@@ -165,20 +165,29 @@ func signingKey() error {
 	return nil
 }
 
-// publish signs dist/release and uploads it to the release bucket. Without
-// STACKSTEAD_SIGNING_KEY it says so and does nothing, so a release still
-// works before the bucket is set up.
-func publish() error {
+// signingKeyFromEnv reads STACKSTEAD_SIGNING_KEY. Without it, it says so and
+// ok is false, so a release still works before the bucket is set up.
+func signingKeyFromEnv() (ed25519.PrivateKey, bool, error) {
 	seed64 := os.Getenv("STACKSTEAD_SIGNING_KEY")
 	if seed64 == "" {
-		fmt.Println("No STACKSTEAD_SIGNING_KEY: not publishing to the release bucket.")
-		return nil
+		fmt.Println("No STACKSTEAD_SIGNING_KEY: the release bucket is left as it is.")
+		return nil, false, nil
 	}
 	seed, err := base64.StdEncoding.DecodeString(strings.TrimSpace(seed64))
 	if err != nil || len(seed) != ed25519.SeedSize {
-		return fmt.Errorf("STACKSTEAD_SIGNING_KEY is not a signing key made by `go run ./tools/task signing-key`")
+		return nil, false, fmt.Errorf("STACKSTEAD_SIGNING_KEY is not a signing key made by `go run ./tools/task signing-key`")
 	}
-	priv := ed25519.NewKeyFromSeed(seed)
+	return ed25519.NewKeyFromSeed(seed), true, nil
+}
+
+// publish signs dist/release and uploads it to the release bucket, then
+// prunes it. Without STACKSTEAD_SIGNING_KEY it says so and does nothing, so
+// a release still works before the bucket is set up.
+func publish() error {
+	priv, ok, err := signingKeyFromEnv()
+	if err != nil || !ok {
+		return err
+	}
 	version := envOr("VERSION", os.Getenv("GITHUB_REF_NAME"))
 	bucket, endpoint := os.Getenv("RELEASE_BUCKET"), os.Getenv("RELEASE_ENDPOINT")
 	if version == "" || bucket == "" || endpoint == "" {
@@ -259,5 +268,12 @@ func publish() error {
 		}
 	}
 	fmt.Printf("Published %s on the %s channel.\n", version, strings.Join(channels, " and "))
+	// Then the bucket keeps only what is needed (owner, 2026-12-03). The
+	// release is published either way; a failed prune is said, and runs
+	// again with the next release or `task prune`.
+	// The version just published always stays, even an older patch.
+	if err := runPrune(s3Bucket{base: base, endpoint: endpoint}, priv, false, version); err != nil {
+		fmt.Fprintf(os.Stderr, "::warning::Pruning the release bucket failed: %v\n", err)
+	}
 	return nil
 }

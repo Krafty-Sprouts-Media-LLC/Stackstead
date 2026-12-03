@@ -31,7 +31,8 @@ const (
 // one can still be removed. A record that is Stackstead's ends any move.
 // One Stackstead made that the owner has since pointed elsewhere is said
 // once in Activity as well (#1245): the dashboard shows the detail on its
-// address.
+// address. One failed call is not shown until a second in a row fails
+// (#1249).
 func noteRecord(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host, ip string, err error) {
 	state, detail := "ours", ""
 	var left *integrations.NotOursError
@@ -49,13 +50,25 @@ func noteRecord(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host, ip 
 	}
 	// What it was before, to say a change once rather than on every run.
 	var was, wasDetail string
-	_ = q.QueryRow(ctx, `select state, detail from dns_records where host = $1`, host).Scan(&was, &wasDetail)
+	var failures int
+	_ = q.QueryRow(ctx, `select state, detail, failures from dns_records where host = $1 and workspace_id = $2 and kind = $3`, host, ws, kind).Scan(&was, &wasDetail, &failures)
+	if state == "failed" && was == "removed" {
+		return // the owner removed it: a failed call changes nothing (#1249)
+	}
+	if state == "failed" && was == "ours" && failures == 0 {
+		// One failed call is tried again on the next run before the
+		// address shows it (#1249): Cloudflare has passing errors. Nothing
+		// else changes, so a move cut short is still tracked.
+		_, _ = q.Exec(ctx, `update dns_records set failures = failures + 1, updated_at = now() where host = $1 and workspace_id = $2 and kind = $3`, host, ws, kind)
+		return
+	}
 	// made: Stackstead has seen its record in Cloudflare (#1249).
 	_, _ = q.Exec(ctx, `insert into dns_records (host, workspace_id, kind, ip, state, detail, made) values ($1, $2, $3, $4, $5, $6, $5 = 'ours')
 		on conflict (host) do update set workspace_id = $2, kind = $3,
 			ip = case when $5 = 'ours' then $4 else dns_records.ip end,
 			moving_ips = case when $5 = 'ours' then '{}' else dns_records.moving_ips end,
 			made = dns_records.made or $5 = 'ours',
+			failures = case when $5 = 'failed' then dns_records.failures + 1 else 0 end,
 			state = $5, detail = $6, updated_at = now()`,
 		host, ws, kind, ip, state, detail)
 	if changed && (was != state || wasDetail != detail) {
@@ -300,7 +313,8 @@ func (c *Certs) moveDomainRecords(ctx context.Context) {
 		if what == "missing" && err == nil {
 			// Gone, and how it was proxied is not known (a row from before
 			// that was kept): not made again, which could expose the
-			// server's address, but said.
+			// server's address, but said. Not a failed call, so shown at
+			// once (#1249 item 3 counts only failed calls).
 			_, _ = c.Pool.Exec(ctx, `update dns_records set state = 'failed', detail = $2, updated_at = now() where host = $1 and kind = $3 and workspace_id = $4`,
 				r.host, "The DNS record for "+r.host+" is missing in Cloudflare, and Stackstead does not know whether it was proxied, so it did not make it again. Make it in Cloudflare, or remove the domain and add it again.",
 				recordDomain, r.ws)
