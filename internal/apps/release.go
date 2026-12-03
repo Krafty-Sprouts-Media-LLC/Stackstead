@@ -18,47 +18,94 @@ import (
 
 // migrates is a command known to apply a framework's migrations. Anything
 // else, even with "migrat" in it (a migration-worker.js), is not taken for one.
-var migrates = regexp.MustCompile(`(?i)\bprisma\s+migrate\s+deploy\b|\b(rails|rake)\s+db:migrate\b|\bmanage\.py\s+migrate\b|\bartisan\s+migrate\b|` +
-	`\b(npm|pnpm|yarn|bun)\s+(run\s+)?(db:)?migrate(:deploy)?\b|\bknex\s+migrate:latest\b|\bsequelize(-cli)?\s+db:migrate\b|` +
+var migrates = regexp.MustCompile(`(?i)\bprisma\s+migrate\s+deploy\b|\b(rails|rake)\s+db:migrate(\s|$|&&|;)|\bmanage\.py\s+migrate\b|\bartisan\s+migrate\b|` +
+	`\b(npm|pnpm|yarn|bun)\s+(run\s+)?(db:)?migrate(:(deploy|latest|prod|production))?(\s|$|&&|;)|\bknex\s+migrate:latest\b|\bsequelize(-cli)?\s+db:migrate\b|` +
 	`\btypeorm\s+migration:run\b|\bdrizzle-kit\s+migrate\b|\bgoose\b.*\bup\b|\bmigrate\b.*\bup\b`)
 
 // devOnly is a migration command that undoes or resets: meant for a
 // developer's machine, never proposed to run on every deploy.
 var devOnly = regexp.MustCompile(`(?i)\bmigrate\s+(dev|reset)\b|\b(rollback|undo|revert|reset|fresh|refresh|drop|down)\b|` +
-	`:(rollback|undo|undo:all|revert|reset|fresh|refresh|down)\b|\bdb\s+push\b|accept-data-loss|force-reset`)
+	`:(rollback|undo|undo:all|revert|reset|fresh|refresh|down|dev)\b|\bdb\s+push\b|\bdrizzle-kit\s+push\b|accept-data-loss|force-reset`)
 
 // shell is a shell running a script: sh -c, bash -lc, /bin/sh -ec and the like.
 var shell = regexp.MustCompile(`^-[a-z]*c$`)
 
-// shellSeps end one command of a shell's script and start the next.
-var shellSeps = regexp.MustCompile(`&&|\|\||;|\n`)
+// assignment is a leading NAME=value of a command: not its program.
+var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+
+// unquoted removes what is inside quotes from a command, to look at its
+// words alone.
+var unquoted = regexp.MustCompile(`'[^']*'|"(?:[^"\\]|\\.)*"`)
+
+// cdStep is a shell step that changes folder, kept before the migration it
+// leads to (#1267).
+var cdStep = regexp.MustCompile(`^cd(\s|$)`)
 
 // proposeRelease sets p.ReleaseStep: the Compose file's own, else a Compose
 // service or command that migrates, else what the repository's framework
 // uses.
 func proposeRelease(p *Proposal, all map[string]bool, readFile func(string) []byte) {
 	if fromGroups(p) {
+		if len(p.ReleaseStep) > 0 {
+			p.ReleaseIn = firstBuilt(p.Parts)
+		}
 		return
 	}
 	if fromCommands(p) {
 		return
 	}
 	// Every folder an app part is built from, the first that has
-	// migrations; with none built here, the top.
+	// migrations; with none built here, the top. The step runs in the
+	// image of the first part built from that folder (#1267).
 	dirs := []string{}
+	partIn := map[string]string{}
 	for _, x := range p.Parts {
 		if x.Kind == KindBuild && !slices.Contains(dirs, x.Context) {
 			dirs = append(dirs, x.Context)
+			partIn[x.Context] = x.Name
 		}
 	}
 	if len(dirs) == 0 {
 		dirs = []string{"."}
 	}
-	for _, d := range dirs {
-		if fromFiles(p, d, all, readFile) {
-			return
+	for i, d := range dirs {
+		if !fromFiles(p, d, all, readFile) {
+			continue
+		}
+		p.ReleaseIn = partIn[d]
+		// Another folder with migrations of its own: only one step runs.
+		var also []string
+		for _, o := range dirs[i+1:] {
+			probe := Proposal{}
+			if fromFiles(&probe, o, all, readFile) {
+				also = append(also, probe.migrationsAt+" (`"+partIn[o]+"`)")
+			}
+		}
+		if len(also) > 0 {
+			p.Warnings = append(p.Warnings, "Migrations were found in more than one folder: `"+p.migrationsAt+"` (`"+partIn[d]+"`), and "+strings.Join(also, ", ")+
+				". Only one release step runs, in `"+partIn[d]+"`'s image: write one that runs them all, or run the others as each part starts.")
+		}
+		return
+	}
+}
+
+// firstBuilt is the first part built from the repository, where the engine
+// runs a release step whose group names none.
+func firstBuilt(parts []Part) string {
+	for _, x := range parts {
+		if x.Kind == KindBuild {
+			return x.Name
 		}
 	}
+	return ""
+}
+
+// builtFrom is the Dockerfile and folder a part is built from.
+func builtFrom(x Part) [2]string {
+	if x.Planned != nil && x.Planned.Build != nil {
+		return [2]string{x.Planned.Build.Dockerfile, x.Planned.Build.Context}
+	}
+	return [2]string{x.Dockerfile, x.Context}
 }
 
 // fromGroups takes the release step the Compose file declares. Add an app
@@ -116,16 +163,19 @@ func fromCommands(p *Proposal) bool {
 			continue
 		}
 		steps := commandSteps(x.Command)
-		var mig []string
-		for _, s := range steps {
-			if migrates.MatchString(s) && !devOnly.MatchString(s) {
-				mig = append(mig, s)
+		at := -1
+		n := 0
+		for j, s := range steps {
+			// Words inside quotes (an echo's message) are not commands.
+			if u := unquoted.ReplaceAllString(s, "''"); migrates.MatchString(u) && !devOnly.MatchString(u) {
+				at, n = j, n+1
 			}
 		}
-		if len(mig) != 1 {
+		if n != 1 {
 			continue
 		}
-		p.ReleaseStep = split(mig[0])
+		p.ReleaseStep = releaseCommand(steps, at)
+		p.ReleaseIn = x.Name
 		if len(steps) == 1 && x.Port == 0 && !x.Public {
 			// Only while the step is saved: create keeps the part when the
 			// person clears or changes it (leftForRelease).
@@ -133,6 +183,22 @@ func fromCommands(p *Proposal) bool {
 			x.What = "Left out: it only changes the database, so its command is the release step below, run once per deploy before the other parts start. Clear or change the step, and it is made as a part instead."
 			p.ReleaseWhy = "`" + x.Name + "` in the Compose file only runs this."
 			p.releasePart = x.Name
+			// It runs in a kept part built the same way; with none, the
+			// first part built here, and the page says so (#1267).
+			p.ReleaseIn = ""
+			for _, y := range p.Parts {
+				if y.Kind == KindBuild && builtFrom(y) == builtFrom(*x) {
+					p.ReleaseIn = y.Name
+					break
+				}
+			}
+			if p.ReleaseIn == "" {
+				p.ReleaseIn = firstBuilt(p.Parts)
+				if p.ReleaseIn != "" {
+					p.Warnings = append(p.Warnings, "`"+x.Name+"` is built from `"+builtFrom(*x)[0]+"`, which no part that runs is, so its release step runs in `"+p.ReleaseIn+
+						"`'s image. If that image cannot run it, clear the step: `"+x.Name+"` is then made as a part.")
+				}
+			}
 		} else {
 			p.ReleaseWhy = "`" + x.Name + "` runs this as it starts, in the Compose file; as the release step it runs once per deploy, before any copy starts."
 		}
@@ -148,15 +214,88 @@ func commandSteps(cmd []string) []string {
 		cmd = split(cmd[0])
 	}
 	if len(cmd) >= 3 && (path.Base(cmd[0]) == "sh" || path.Base(cmd[0]) == "bash" || path.Base(cmd[0]) == "ash") && shell.MatchString(cmd[1]) {
-		var out []string
-		for _, s := range shellSeps.Split(cmd[2], -1) {
-			if s = strings.TrimSpace(s); s != "" {
-				out = append(out, s)
-			}
-		}
-		return out
+		return scriptSteps(cmd[2])
 	}
-	return []string{strings.Join(cmd, " ")}
+	return []string{joinWords(cmd)}
+}
+
+// scriptSteps splits a shell script at &&, ||, ; and new lines that are not
+// inside quotes.
+func scriptSteps(script string) []string {
+	var out []string
+	var b strings.Builder
+	end := func() {
+		if s := strings.TrimSpace(b.String()); s != "" {
+			out = append(out, s)
+		}
+		b.Reset()
+	}
+	var quote byte
+	for i := 0; i < len(script); i++ {
+		c := script[i]
+		// A backslash before a new line joins the two lines, outside
+		// single quotes.
+		if c == '\\' && quote != '\'' && i+1 < len(script) && script[i+1] == '\n' {
+			i++
+			continue
+		}
+		switch {
+		case quote != 0:
+			if c == '\\' && quote == '"' && i+1 < len(script) {
+				b.WriteByte(c)
+				i++
+				c = script[i]
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '\\' && i+1 < len(script):
+			b.WriteByte(c)
+			i++
+			c = script[i]
+		case c == '\'' || c == '"':
+			quote = c
+		case c == ';' || c == '\n':
+			end()
+			continue
+		case (c == '&' || c == '|') && i+1 < len(script) && script[i+1] == c:
+			end()
+			i++
+			continue
+		}
+		b.WriteByte(c)
+	}
+	end()
+	return out
+}
+
+// joinWords writes words back as one command, quoting a word a shell would
+// split.
+func joinWords(words []string) string {
+	q := make([]string, len(words))
+	for i, w := range words {
+		if w == "" || strings.ContainsAny(w, " \t\n'\"\\;&|$`<>(){}*?#~") {
+			w = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+		}
+		q[i] = w
+	}
+	return strings.Join(q, " ")
+}
+
+// releaseCommand is the release step for steps[at]: a cd just before it is
+// kept, through sh -c, and a leading NAME=value is set with env, never taken
+// for the program (#1267).
+func releaseCommand(steps []string, at int) []string {
+	mig := steps[at]
+	for j := at - 1; j >= 0; j-- {
+		if cdStep.MatchString(steps[j]) {
+			return []string{"sh", "-c", steps[j] + " && " + mig}
+		}
+	}
+	words := split(mig)
+	if len(words) > 0 && assignment.MatchString(words[0]) {
+		return append([]string{"env"}, words...)
+	}
+	return words
 }
 
 // fromFiles suggests the step the framework the repository uses runs its
@@ -177,19 +316,21 @@ func fromFiles(p *Proposal, ctxDir string, all map[string]bool, readFile func(st
 		}
 		return false
 	}
-	set := func(cmd, why string) bool {
-		p.ReleaseStep, p.ReleaseWhy = split(cmd), why
+	set := func(cmd, at, why string) bool {
+		p.ReleaseStep, p.ReleaseWhy, p.migrationsAt = split(cmd), why, at
 		return true
 	}
+	// A workspace keeps its lockfile at the repository's top.
+	lock := func(name string) bool { return all[in(name)] || all[name] }
 	switch {
 	case under("prisma/migrations"):
-		return set("npx prisma migrate deploy", "Found `"+in("prisma/migrations")+"`: Prisma's migrations.")
+		return set("npx prisma migrate deploy", in("prisma/migrations"), "Found `"+in("prisma/migrations")+"`: Prisma's migrations.")
 	case all[in("bin/rails")] && under("db/migrate"):
-		return set("bin/rails db:migrate", "Found `"+in("db/migrate")+"`: Rails' migrations.")
+		return set("bin/rails db:migrate", in("db/migrate"), "Found `"+in("db/migrate")+"`: Rails' migrations.")
 	case all[in("artisan")] && under("database/migrations"):
-		return set("php artisan migrate --force", "Found `"+in("database/migrations")+"`: Laravel's migrations.")
+		return set("php artisan migrate --force", in("database/migrations"), "Found `"+in("database/migrations")+"`: Laravel's migrations.")
 	case all[in("manage.py")] && djangoMigrations(all, in("")):
-		return set("python manage.py migrate --noinput", "Found Django's `manage.py` and `migrations` folders.")
+		return set("python manage.py migrate --noinput", in("manage.py"), "Found Django's `manage.py` and `migrations` folders.")
 	default:
 		var pkg struct {
 			Scripts map[string]string `json:"scripts"`
@@ -201,14 +342,14 @@ func fromFiles(p *Proposal, ctxDir string, all map[string]bool, readFile func(st
 			if s, ok := pkg.Scripts[name]; ok && !devOnly.MatchString(s) {
 				run := "npm run"
 				switch {
-				case all[in("pnpm-lock.yaml")]:
+				case lock("pnpm-lock.yaml"):
 					run = "pnpm run"
-				case all[in("yarn.lock")]:
+				case lock("yarn.lock"):
 					run = "yarn run"
-				case all[in("bun.lockb")] || all[in("bun.lock")]:
+				case lock("bun.lockb") || lock("bun.lock"):
 					run = "bun run"
 				}
-				return set(run+" "+name, "Found a `"+name+"` script in `"+in("package.json")+"`.")
+				return set(run+" "+name, in("package.json"), "Found a `"+name+"` script in `"+in("package.json")+"`.")
 			}
 		}
 	}

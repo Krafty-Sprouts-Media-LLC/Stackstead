@@ -271,6 +271,30 @@ describe('Add an app', () => {
 		)
 	})
 
+	it('says which part the release step runs in when several are built (#1267)', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						parts: [
+							{ ...happy.parts[0], name: 'admin', dockerfile: 'admin/Dockerfile', context: 'admin' },
+							{ ...happy.parts[0], name: 'api', dockerfile: 'api/Dockerfile', context: 'api' },
+						],
+						variables: [],
+						releaseStep: ['npx', 'prisma', 'migrate', 'deploy'],
+						releaseIn: 'api',
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await screen.findByLabelText('Release step command')
+		expect(screen.getByText(/It runs in the image of/)).toHaveTextContent('It runs in the image of api.')
+	})
+
 	it('a release step cleared on the page is sent as none (#1195)', async () => {
 		const calls = api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {

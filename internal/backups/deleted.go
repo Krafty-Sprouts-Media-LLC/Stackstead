@@ -115,6 +115,7 @@ type planGroup struct {
 	Name           string    `json:"name"`
 	ImageRepo      string    `json:"imageRepo"`
 	ReleaseCommand []string  `json:"releaseCommand,omitempty"`
+	ReleasePart    string    `json:"releasePart,omitempty"`
 }
 
 type planPart struct {
@@ -205,7 +206,7 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 			return projects.PartsGone{}, err
 		}
 		for _, g := range groups {
-			e.Groups = append(e.Groups, planGroup{ID: g.ID, Name: g.Name, ImageRepo: g.ImageRepo, ReleaseCommand: g.ReleaseCommand})
+			e.Groups = append(e.Groups, planGroup{ID: g.ID, Name: g.Name, ImageRepo: g.ImageRepo, ReleaseCommand: g.ReleaseCommand, ReleasePart: g.ReleasePart})
 		}
 		rows, err := tx.Query(ctx, `select s.id, s.name, s.kind, s.image, s.tag, s.group_id, s.settings, s.source,
 				coalesce((select array_agg(l.database_id order by l.created_at) from database_links l join services ld on ld.id = l.database_id
@@ -599,8 +600,8 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 		if len(g.ReleaseCommand) > 0 {
 			cmd = g.ReleaseCommand
 		}
-		if _, err := tx.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name, image_repo, release_command) values ($1, $2, $3, $4, $5, $6)`,
-			gid, c.WorkspaceID, env, g.Name, g.ImageRepo, cmd); err != nil {
+		if _, err := tx.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name, image_repo, release_command, release_part) values ($1, $2, $3, $4, $5, $6, nullif($7, ''))`,
+			gid, c.WorkspaceID, env, g.Name, g.ImageRepo, cmd, g.ReleasePart); err != nil {
 			return reviveEnv{}, err
 		}
 		groups[g.ID] = gid

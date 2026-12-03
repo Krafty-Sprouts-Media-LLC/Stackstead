@@ -120,6 +120,9 @@ type Proposal struct {
 	// says where it came from. Empty proposes none.
 	ReleaseStep []string `json:"releaseStep"`
 	ReleaseWhy  string   `json:"releaseWhy,omitempty"`
+	// ReleaseIn is the part whose image the release step runs in: the one
+	// whose folder proposed it (#1267). Saved on the app's deploy group.
+	ReleaseIn string `json:"releaseIn,omitempty"`
 	// declared is a step the repository names itself (x-stackstead), as
 	// opposed to one Stackstead suggests from what it found.
 	declared bool
@@ -128,6 +131,8 @@ type Proposal struct {
 	// releasePart is the Compose service left out because its command is
 	// the proposed release step.
 	releasePart string
+	// migrationsAt is where fromFiles found the migrations.
+	migrationsAt string
 }
 
 // NeedMB is the memory the kept parts need together.

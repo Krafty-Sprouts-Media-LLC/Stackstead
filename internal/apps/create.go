@@ -266,8 +266,16 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	// The release step runs once per deploy, after the databases start and
 	// before the app's parts (#1195): the one the person accepted.
 	var releaseCmd any
+	releaseIn := ""
 	if len(release) > 0 {
 		releaseCmd = release
+		// It runs in the image of the part whose folder proposed it, while
+		// that part is made (#1267).
+		for _, x := range p.Parts {
+			if x.Name == p.ReleaseIn && x.Kind == KindBuild {
+				releaseIn = x.Name
+			}
+		}
 	}
 	branch := in.Repo.DefaultBranch
 	if branch == "" {
@@ -280,8 +288,8 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		{`insert into projects (id, workspace_id, name) values ($1, $2, $3)`, []any{projectID, c.WorkspaceID, name}},
 		{`insert into environments (id, workspace_id, project_id, name, server_id, git_branch) values ($1, $2, $3, 'production', $4, $5)`,
 			[]any{envID, c.WorkspaceID, projectID, in.ServerID, branch}},
-		{`insert into deploy_groups (id, workspace_id, environment_id, name, release_command) values ($1, $2, $3, $4, $5)`,
-			[]any{groupID, c.WorkspaceID, envID, strings.ToLower(name), releaseCmd}},
+		{`insert into deploy_groups (id, workspace_id, environment_id, name, release_command, release_part) values ($1, $2, $3, $4, $5, nullif($6, ''))`,
+			[]any{groupID, c.WorkspaceID, envID, strings.ToLower(name), releaseCmd, releaseIn}},
 	} {
 		if _, err := tx.Exec(ctx, q.sql, q.args...); err != nil {
 			return actions.Result{}, err

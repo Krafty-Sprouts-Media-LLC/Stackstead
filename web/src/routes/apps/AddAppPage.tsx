@@ -759,8 +759,13 @@ function Choose({
 					onChange={(e) => setRelease(e.target.value)}
 				/>
 				<p className="mt-1.5 text-note text-ink-3">
-					{proposal.releaseWhy && <>{plain(proposal.releaseWhy)} </>}Leave it empty for none; change it later
-					in Settings, Deploy behaviour.
+					{proposal.releaseWhy && <>{plain(proposal.releaseWhy)} </>}
+					{proposal.releaseIn &&
+						parts.some((x) => x.name === proposal.releaseIn && x.kind === 'build') &&
+						parts.filter((x) => x.kind === 'build').length > 1 && (
+						<>{plain(`It runs in the image of \`${proposal.releaseIn}\`.`)} </>
+					)}
+					Leave it empty for none; change it later in Settings, Deploy behaviour.
 				</p>
 			</Section>
 

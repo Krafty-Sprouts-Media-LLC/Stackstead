@@ -1769,7 +1769,17 @@ func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
 		// It runs in the app's own image: a part built from the repository
 		// first, never a ready-made one of the group (an app's MinIO has no
 		// npx) unless the group has nothing else (#1195).
-		i := slices.IndexFunc(plans, func(p Plan) bool { return inGroup(p) && p.Service.Source.Active == services.SourceGit })
+		// The part the group names comes first: the one whose folder
+		// holds the migrations (#1267).
+		i := -1
+		if g.ReleasePart != "" {
+			i = slices.IndexFunc(plans, func(p Plan) bool {
+				return inGroup(p) && p.Service.Name == g.ReleasePart && p.Service.Source.Active == services.SourceGit
+			})
+		}
+		if i < 0 {
+			i = slices.IndexFunc(plans, func(p Plan) bool { return inGroup(p) && p.Service.Source.Active == services.SourceGit })
+		}
 		if i < 0 {
 			i = slices.IndexFunc(plans, inGroup)
 		}
