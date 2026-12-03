@@ -454,23 +454,25 @@ function Choose({
 	const kept = parts.filter((p) => p.kind !== 'left-out')
 	const dbs = parts.filter((p) => p.kind === 'database').length
 	const stillOut = parts.filter((p) => !p.keepAs && p.kind === 'left-out')
-	// Keeping a profiled part keeps what it needs; letting it go keeps those.
+	// Keeping a profiled part keeps what it needs; letting one go lets go
+	// the kept profiled parts that need it (#1278).
 	const keepProfiled = (name: string, keep: boolean) =>
 		setParts((ps) => {
 			const on = new Set<string>()
-			const add = (n: string) => {
-				const x = ps.find((p) => p.name === n && p.keepAs)
-				if (!x || on.has(n)) return
+			const walk = (n: string) => {
+				if (on.has(n) || !ps.some((p) => p.name === n && p.keepAs)) return
 				on.add(n)
-				for (const d of x.needs ?? []) add(d)
+				const next = keep
+					? (ps.find((p) => p.name === n)?.needs ?? [])
+					: ps.filter((p) => p.keepAs && p.needs?.includes(n)).map((p) => p.name)
+				for (const d of next) walk(d)
 			}
-			if (keep) add(name)
+			walk(name)
 			return ps.map((p) => {
+				if (!on.has(p.name) || !p.keepAs) return p
+				if (keep) return p.kind === 'left-out' ? { ...p, kind: p.keepAs, what: p.keepWhat ?? p.what } : p
 				const was = proposal.parts.find((o) => o.name === p.name)
-				if (keep && on.has(p.name) && p.keepAs && p.kind === 'left-out')
-					return { ...p, kind: p.keepAs, what: p.keepWhat ?? p.what }
-				if (!keep && p.name === name) return { ...p, kind: 'left-out', what: was?.what ?? p.what }
-				return p
+				return { ...p, kind: 'left-out' as const, what: was?.what ?? p.what }
 			})
 		})
 	const todo = stillOut.length ? (proposal.todo ?? []) : []
@@ -643,7 +645,9 @@ function Choose({
 							suggested={suggested(p.name)?.memoryMb}
 							askPort={!suggested(p.name)?.port}
 							room={room(p)}
-							onChange={(c) => change(p.name, c)}
+							onChange={(c) =>
+								p.keepAs && c.kind === 'left-out' ? keepProfiled(p.name, false) : change(p.name, c)
+							}
 						/>
 					))}
 				</ul>

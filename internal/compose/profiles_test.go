@@ -110,7 +110,7 @@ func TestProfilesChosen(t *testing.T) {
 // What the plan says of a profiled service holds only if it is kept, and a
 // build target is said (#1278 review).
 func TestProfiledNotesSayIfKept(t *testing.T) {
-	file := []byte("services:\n  web:\n    image: nginx\n  tests:\n    build:\n      context: .\n      target: test\n    profiles: [test]\n    shm_size: 1g\n")
+	file := []byte("services:\n  web:\n    image: nginx\n  tests:\n    build:\n      context: .\n      target: test\n    profiles: [test]\n    shm_size: 1g\n  tools:\n    build: ../other\n    profiles: [dev]\n")
 	p, err := PlanWith(context.Background(), file, nil, Options{FromRepo: true, KeepProfiled: true})
 	if err != nil {
 		t.Fatal(err)
@@ -118,11 +118,11 @@ func TestProfiledNotesSayIfKept(t *testing.T) {
 	var said []string
 	for _, l := range p.Report {
 		said = append(said, l.Text)
-		if strings.Contains(l.Text, "tests:") && !strings.HasPrefix(l.Text, "If tests is kept: ") {
+		if strings.Contains(l.Text, "tests:") && !strings.HasPrefix(l.Text, "If tests is kept: ") || strings.Contains(l.Text, "tools:") && !strings.HasPrefix(l.Text, "If tools is kept: ") {
 			t.Fatalf("report line %q, want it said only if kept", l.Text)
 		}
 	}
-	if !strings.Contains(strings.Join(said, "\n"), "builds the test stage") {
+	if all := strings.Join(said, "\n"); !strings.Contains(all, "builds the test stage") || !strings.Contains(all, "If tools is kept: tools: builds from another repository") {
 		t.Fatalf("report = %q, want the target said", said)
 	}
 }

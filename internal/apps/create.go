@@ -262,13 +262,18 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		if v.State != VarNeed || strings.TrimSpace(in.Values[v.Name]) != "" {
 			continue
 		}
-		// Required by a profiled part that is kept (#1278).
+		// Required by a profiled part that is kept (#1278); with none kept,
+		// a value left empty stays empty.
 		for _, n := range v.RequiredFor {
 			for _, x := range p.Parts {
 				if x.Name == n && x.Kind != KindLeftOut {
 					v.Required = true
 				}
 			}
+		}
+		if v.emptyUnlessKept && !v.Required {
+			p.Vars[i].State = VarEmpty
+			continue
 		}
 		// Left empty on purpose (#810): made like Stackstead's own "left empty".
 		if slices.Contains(in.Empty, v.Name) && !v.Required {

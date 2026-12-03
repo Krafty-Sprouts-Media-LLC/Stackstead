@@ -384,12 +384,28 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		}
 	}
 	var profiled []string
+	// What the plan says of a profiled service holds only if it is kept
+	// (#1278): its lines are said so once its turn is over.
+	ifKept, from := "", 0
+	sayIfKept := func() {
+		if ifKept == "" {
+			return
+		}
+		for i := from; i < len(p.Report); i++ {
+			p.Report[i].Text = "If " + ifKept + " is kept: " + p.Report[i].Text
+		}
+		ifKept = ""
+	}
 	for _, n := range names {
+		sayIfKept()
 		sc := proj.Services[n]
 		said := n + " (" + strings.Join(sc.Profiles, ", ") + ")"
 		if !active[n] && !opt.KeepProfiled {
 			profiled = append(profiled, said)
 			continue
+		}
+		if !active[n] {
+			ifKept, from = n, len(p.Report)
 		}
 		var build *PlannedBuild
 		if opt.FromRepo && sc.Build != nil {
@@ -410,7 +426,6 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 			p.note(Unsupported, "%s: has no image.", n)
 			continue
 		}
-		from := len(p.Report)
 		if build != nil && sc.Build.Target != "" {
 			p.note(Warn, "%s: builds the %s stage of its Dockerfile; Stackstead builds the last stage, so check it is the one you want.", n, sc.Build.Target)
 		}
@@ -423,15 +438,13 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 			// the plan says of it holds only if it is kept (#1278).
 			ps.Profiles, ps.Needs = sc.Profiles, needsOf(n)
 			profiled = append(profiled, said)
-			for i := from; i < len(p.Report); i++ {
-				p.Report[i].Text = "If " + n + " is kept: " + p.Report[i].Text
-			}
 		}
 		if db != nil {
 			p.Databases = append(p.Databases, *db)
 		}
 		p.Services = append(p.Services, ps)
 	}
+	sayIfKept()
 	applyBlocks(&p, file)
 	if len(profiled) > 0 {
 		todo := "Add one as its own service if you need it."

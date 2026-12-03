@@ -600,7 +600,7 @@ func markRequired(vars []Var, parts []Part) {
 	for i := range vars {
 		if !req[vars[i].Name] && len(reqFor[vars[i].Name]) > 0 {
 			if vars[i].State == VarEmpty {
-				vars[i].State, vars[i].Note = VarNeed, ""
+				vars[i].State, vars[i].Note, vars[i].emptyUnlessKept = VarNeed, "", true
 			}
 			if vars[i].State == VarNeed {
 				vars[i].RequiredFor, vars[i].Reason = reqFor[vars[i].Name], reason[vars[i].Name]

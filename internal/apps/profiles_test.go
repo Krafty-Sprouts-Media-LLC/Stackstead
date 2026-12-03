@@ -8,6 +8,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 )
 
 func TestProfiledServicesAreOfferedLeftOut(t *testing.T) {
@@ -192,5 +194,18 @@ func TestProfiledPartVariablesAndNeeds(t *testing.T) {
 	in.Parts, in.Empty = p.Parts, []string{"FOO"}
 	if _, err := w.create(in); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A value left empty, required only by a profiled part, is asked for and
+// marked to stay empty while that part is not kept (#1278 review).
+func TestProfiledRequiredValueEmptyUnlessKept(t *testing.T) {
+	ps := &compose.PlannedService{Name: "worker"}
+	ps.Settings.RequiredVars = []string{"FOO"}
+	parts := []Part{{Name: "worker", Kind: KindLeftOut, KeepAs: KindBuild, Planned: ps}}
+	vars := []Var{{Name: "FOO", State: VarEmpty, Note: "Left empty"}}
+	markRequired(vars, parts)
+	if v := vars[0]; v.State != VarNeed || v.Required || !v.emptyUnlessKept || strings.Join(v.RequiredFor, ",") != "worker" {
+		t.Fatalf("FOO = %+v", v)
 	}
 }

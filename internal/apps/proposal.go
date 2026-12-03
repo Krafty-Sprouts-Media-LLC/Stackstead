@@ -110,6 +110,9 @@ type Var struct {
 	// RequiredFor are the parts in a profile that call it required: it is
 	// required once one of them is kept (#1278).
 	RequiredFor []string `json:"requiredFor,omitempty"`
+	// emptyUnlessKept is a value that was left empty, asked for only because
+	// a profiled part requires it: empty again while none is kept.
+	emptyUnlessKept bool
 	// Value is the repository's example value, kept for VarDefault; never
 	// a secret's.
 	Value string `json:"-"`

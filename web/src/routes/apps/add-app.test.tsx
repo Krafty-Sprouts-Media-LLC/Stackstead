@@ -852,6 +852,9 @@ describe('Add an app', () => {
 		expect(screen.getByRole('switch', { name: 'Keep queue' })).toBeChecked()
 		expect(screen.getByText('Needed')).toBeInTheDocument()
 		expect(screen.queryByText('Exception')).not.toBeInTheDocument()
+		// Letting queue go lets worker go, which needs it.
+		await userEvent.click(screen.getByRole('switch', { name: 'Keep queue' }))
+		expect(screen.getByRole('switch', { name: 'Keep worker' })).not.toBeChecked()
 	})
 
 	it('asks for a server, then for GitHub, first', async () => {
