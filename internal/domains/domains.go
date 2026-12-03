@@ -589,6 +589,9 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 					viaDNS = d.Certs != nil
 					if ip == nil {
 						note = " Its DNS record is made once the server has connected."
+						if err := forgetRemoved(ctx, tx, c.WorkspaceID, recordDomain, host, in.Proxied); err != nil {
+							return actions.Result{}, err
+						}
 					} else {
 						// With the record sync (d.Certs), whose lock Before took,
 						// the record is tracked before it is made, outside the
@@ -597,6 +600,11 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 						var q db.Querier = tx
 						if d.Certs != nil {
 							q = d.Certs.Pool
+						}
+						if err := forgetRemoved(ctx, q, c.WorkspaceID, recordDomain, host, in.Proxied); err != nil {
+							return actions.Result{}, err
+						}
+						if d.Certs != nil {
 							if err := trackBefore(ctx, q, c.WorkspaceID, recordDomain, host, ip.String(), in.Proxied); errors.Is(err, errTrackedElsewhere) {
 								return actions.Result{}, actions.Invalid("Stackstead already keeps the DNS record for " + host + " for another address, so it was not changed. Remove that address first, or try again in a few minutes.")
 							} else if err != nil {

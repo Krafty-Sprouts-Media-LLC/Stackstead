@@ -18,6 +18,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -45,12 +46,72 @@ const maxHookBody = 1 << 20
 // and a package's README can be large too (#1249).
 const maxSignedHookBody = 25 << 20
 
-// bigHooks lets two deliveries at a time read a body past maxHookBody and
-// check it, so senders that know a target's id cannot make the server hold
-// many large bodies at once (#1249). A delivery waits bigHookWait for a
-// place, then is answered "busy"; and every delivery's body must arrive
-// within hookReadWait, so no sender holds a place for long.
-var bigHooks = make(chan struct{}, 2)
+// bigHooks lets one delivery per target, and four in all, read a body past
+// maxHookBody and check it, so senders that know a target's id cannot make
+// the server hold many large bodies at once (#1249), nor keep other apps'
+// large deliveries out (#1249 review of #1264). A delivery waits bigHookWait
+// for a place, then is answered "busy"; and every delivery's body must
+// arrive within hookReadWait, so no sender holds a place for long.
+var bigHooks = &hookPlaces{perTarget: 1, total: 4, held: map[uuid.UUID]int{}, changed: make(chan struct{})}
+
+// hookPlaces are the places large webhook deliveries are read in.
+type hookPlaces struct {
+	mu               sync.Mutex
+	perTarget, total int
+	held             map[uuid.UUID]int
+	inUse            int
+	changed          chan struct{} // closed, and replaced, when a place frees
+}
+
+// take waits until target has a place, at most wait; it returns the
+// function that gives the place back.
+func (p *hookPlaces) take(ctx context.Context, target uuid.UUID, wait time.Duration) (func(), error) {
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	for {
+		p.mu.Lock()
+		if p.held[target] < p.perTarget && p.inUse < p.total {
+			p.held[target]++
+			p.inUse++
+			p.mu.Unlock()
+			return sync.OnceFunc(func() { p.give(target) }), nil
+		}
+		changed := p.changed
+		p.mu.Unlock()
+		select {
+		case <-changed:
+		case <-t.C:
+			return nil, errHookBusy
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+func (p *hookPlaces) give(target uuid.UUID) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.held[target]--; p.held[target] <= 0 {
+		delete(p.held, target)
+	}
+	p.inUse--
+	close(p.changed)
+	p.changed = make(chan struct{})
+}
+
+// hookFirstRead is the size of the first buffer for a body of length (-1
+// when not given): its length, but at most 64 KB until a place is held, so
+// senders that never send what they announce pin little memory (#1249
+// review of #1264).
+func hookFirstRead(length int64, held bool) int64 {
+	switch {
+	case length <= 0:
+		return 512
+	case held:
+		return length
+	}
+	return min(length, 64<<10)
+}
 
 var (
 	bigHookWait  = 5 * time.Second
@@ -65,37 +126,29 @@ var errHookUnread = &Error{Status: http.StatusBadRequest, Code: "unread", Messag
 
 // readHookBody reads the body of r, up to limit bytes. A body past
 // maxHookBody (by its Content-Length, or once that much was read) first
-// takes a bigHooks place, held until release is called, after the body was
-// checked. tooLarge reports a body over limit, refused unread when its
-// Content-Length says so.
-func readHookBody(r *http.Request, limit int64) (body []byte, release func(), tooLarge bool, err error) {
+// takes one of target's bigHooks places, held until release is called,
+// once the body was checked and read. tooLarge reports a body over limit,
+// refused unread when its Content-Length says so.
+func readHookBody(r *http.Request, target uuid.UUID, limit int64) (body []byte, release func(), tooLarge bool, err error) {
 	release = func() {}
 	if r.ContentLength > limit {
 		return nil, release, true, nil
 	}
 	take := func() error {
-		t := time.NewTimer(bigHookWait)
-		defer t.Stop()
-		select {
-		case bigHooks <- struct{}{}:
-			release = sync.OnceFunc(func() { <-bigHooks })
-			return nil
-		case <-t.C:
-			return errHookBusy
-		case <-r.Context().Done():
-			return r.Context().Err()
+		give, err := bigHooks.take(r.Context(), target, bigHookWait)
+		if err == nil {
+			release = give
 		}
+		return err
 	}
-	size := int64(512)
+	held := false
 	if r.ContentLength > maxHookBody {
 		if err := take(); err != nil {
 			return nil, release, false, err
 		}
-		size = r.ContentLength
-	} else if r.ContentLength > 0 {
-		size = r.ContentLength
+		held = true
 	}
-	buf := bytes.NewBuffer(make([]byte, 0, size+1))
+	buf := bytes.NewBuffer(make([]byte, 0, hookFirstRead(r.ContentLength, held)+1))
 	if _, err := io.Copy(buf, io.LimitReader(r.Body, maxHookBody+1)); err != nil {
 		release()
 		return nil, func() {}, false, err
@@ -230,7 +283,7 @@ func (s *server) signedWebhook(w http.ResponseWriter, r *http.Request, target uu
 	}
 	// The whole body arrives in time, or the delivery is given up (#1249).
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(hookReadWait))
-	body, release, tooLarge, err := readHookBody(r, limit)
+	body, release, tooLarge, err := readHookBody(r, target, limit)
 	defer release()
 	switch {
 	case errors.Is(err, errHookBusy):
@@ -254,6 +307,9 @@ func (s *server) signedWebhook(w http.ResponseWriter, r *http.Request, target uu
 		}
 	}
 	tag, ping, why := hookTag(r.Header, body)
+	// The body is not needed any more: its place goes to the next delivery
+	// before the deploy is started (#1249 review of #1264).
+	release()
 	switch {
 	case ping:
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "message": "Stackstead got the ping. A published release, a pushed tag or a published package deploys its tag."})

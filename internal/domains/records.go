@@ -158,6 +158,17 @@ func trackBefore(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host, ip
 	return err
 }
 
+// forgetRemoved makes a row left from an earlier address of host, which the
+// owner had removed at Cloudflare, a record Stackstead is still to make
+// (#1249 review of #1258): a domain added again is a new address, not the one
+// whose record the owner removed. Its last address stays, so a record still
+// there is found. Only this workspace's row of this kind is changed.
+func forgetRemoved(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host string, proxied bool) error {
+	_, err := q.Exec(ctx, `update dns_records set state = 'ours', detail = '', made = false, failures = 0, proxied = $4, updated_at = now()
+		where host = $1 and workspace_id = $2 and kind = $3 and state = 'removed'`, host, ws, kind, proxied)
+	return err
+}
+
 // errTrackedElsewhere: trackBefore found the name's record kept for another
 // address.
 var errTrackedElsewhere = errors.New("the DNS record of this name is kept for another address")
