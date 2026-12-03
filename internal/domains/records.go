@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
 )
@@ -28,9 +29,16 @@ const (
 // Stackstead's, or that Cloudflare refused, keeps the IP an earlier record
 // of Stackstead's had (and any address a move was under way to), so that
 // one can still be removed. A record that is Stackstead's ends any move.
+// One Stackstead made that the owner has since pointed elsewhere is said
+// once in Activity as well (#1245): the dashboard shows the detail on its
+// address.
 func noteRecord(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host, ip string, err error) {
 	state, detail := "ours", ""
+	var left *integrations.NotOursError
+	changed := errors.As(err, &left) && left.Changed
 	switch {
+	case changed:
+		state, detail = "not-ours", "You changed the DNS record for "+host+" at Cloudflare, so Stackstead left it alone: it still points at "+left.Content+", not "+ip+"."
 	case errors.Is(err, integrations.ErrNotOurs):
 		state, detail = "not-ours", host+" already has a DNS record Stackstead did not make, so it was left alone."
 	case err != nil:
@@ -39,19 +47,34 @@ func noteRecord(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host, ip 
 	if state != "ours" {
 		ip = ""
 	}
+	// What it was before, to say a change once rather than on every run.
+	var was, wasDetail string
+	_ = q.QueryRow(ctx, `select state, detail from dns_records where host = $1`, host).Scan(&was, &wasDetail)
 	_, _ = q.Exec(ctx, `insert into dns_records (host, workspace_id, kind, ip, state, detail) values ($1, $2, $3, $4, $5, $6)
 		on conflict (host) do update set workspace_id = $2, kind = $3,
 			ip = case when $5 = 'ours' then $4 else dns_records.ip end,
 			moving_ips = case when $5 = 'ours' then '{}' else dns_records.moving_ips end,
 			state = $5, detail = $6, updated_at = now()`,
 		host, ws, kind, ip, state, detail)
+	if changed && (was != state || wasDetail != detail) {
+		e := activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "dns.record_left", Summary: detail}
+		if kind == recordDomain {
+			var id uuid.UUID
+			if q.QueryRow(ctx, `select id from domains where host = $1 and workspace_id = $2`, host, ws).Scan(&id) == nil {
+				e.TargetKind, e.TargetID = "domain", id.String()
+			}
+		}
+		_ = activity.Insert(ctx, q, e)
+	}
 }
 
-// recordProblem is why host's record is not Stackstead's, or "" when it is
-// or when Stackstead never tried to make it (the owner's own DNS).
-func recordProblem(ctx context.Context, q db.Querier, host string) string {
+// recordProblem is why host's record of kind, in workspace ws, is not
+// Stackstead's, or "" when it is or when Stackstead never tried to make it
+// (the owner's own DNS). Another workspace's row for the same name is never
+// read (#1245 review: its text carries that workspace's addresses).
+func recordProblem(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host string) string {
 	var state, detail string
-	if err := q.QueryRow(ctx, `select state, detail from dns_records where host = $1`, host).Scan(&state, &detail); err != nil || state == "ours" {
+	if err := q.QueryRow(ctx, `select state, detail from dns_records where host = $1 and workspace_id = $2 and kind = $3`, host, ws, kind).Scan(&state, &detail); err != nil || state == "ours" {
 		return ""
 	}
 	return detail
@@ -60,11 +83,35 @@ func recordProblem(ctx context.Context, q db.Querier, host string) string {
 // markMoving adds the address host's record is about to be moved to, before
 // Cloudflare is asked, so a move cut short leaves no record of Stackstead's
 // that nothing tracks (#1140 review). Earlier unfinished moves stay listed.
-// The caller holds syncMu.
+// The caller holds the sync lock.
 func markMoving(ctx context.Context, q db.Querier, kind, host, to string) {
 	_, _ = q.Exec(ctx, `update dns_records set moving_ips = array_append(moving_ips, $3)
 		where host = $1 and kind = $2 and ip <> $3 and not $3 = any(moving_ips)`, host, kind, to)
 }
+
+// trackBefore keeps host's record tracked at ip before domain.add asks
+// Cloudflare for it (#1204), outside the add's transaction: should the add
+// not commit, the record it made is still tracked, and the next sweep
+// removes it, as no domain wants it. An earlier record of Stackstead's
+// already tracked stays tracked too. The caller holds the sync lock until the add's
+// transaction ends, so no sweep reads this row before its domain commits.
+func trackBefore(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host, ip string, proxied bool) error {
+	tag, err := q.Exec(ctx, `insert into dns_records (host, workspace_id, kind, ip, state, detail, proxied) values ($1, $2, $3, $4, 'ours', '', $5)
+		on conflict (host) do update set proxied = $5, updated_at = now(),
+			moving_ips = case when dns_records.ip <> $4 and not $4 = any(dns_records.moving_ips)
+				then array_append(dns_records.moving_ips, $4) else dns_records.moving_ips end
+		where dns_records.kind = $3 and dns_records.workspace_id = $2`, host, ws, kind, ip, proxied)
+	if err == nil && tag.RowsAffected() == 0 {
+		// Stackstead keeps this name's record for another address (another
+		// kind, or another workspace): it is not touched (#1245 review).
+		return errTrackedElsewhere
+	}
+	return err
+}
+
+// errTrackedElsewhere: trackBefore found the name's record kept for another
+// address.
+var errTrackedElsewhere = errors.New("the DNS record of this name is kept for another address")
 
 // olds are the addresses a record of Stackstead's may still be at: the one
 // it set and those moves cut short were going to, never to itself.
@@ -153,21 +200,22 @@ func (c *Certs) sweepRecords(ctx context.Context, kind string, wanted func(conte
 	}
 }
 
-// moveDomainRecords points the custom-domain records Stackstead made at
-// their server's current address (#1082): a server whose public address
+// moveDomainRecords keeps the custom-domain records Stackstead made pointed
+// at their server's current address (#1082): a server whose public address
 // changed, or a domain whose record was moved elsewhere (the importer's
 // switch), no longer leaves its record pointing at an address that may be
-// someone else's now. Only a record that is Stackstead's is moved (its
-// proxy setting stays); none is ever made here. dns_records keeps the new
-// address, so the record can still be removed later. A Cloudflare error is
-// tried again on the next run.
+// someone else's now. Only a record that is Stackstead's and still at an
+// address it set moves (#1140), keeping its proxy setting across an IPv4 and
+// IPv6 change (#1245); one the owner changed is left and said (#1245). A
+// tracked record that went missing at Cloudflare is made again, proxied as
+// it was added (#1204). A Cloudflare error is tried again on the next run.
+// The caller holds the sync lock.
 func (c *Certs) moveDomainRecords(ctx context.Context) {
-	rows, err := c.Pool.Query(ctx, `select r.host, r.workspace_id, r.ip, r.moving_ips, sv.public_ip from dns_records r
+	rows, err := c.Pool.Query(ctx, `select r.host, r.workspace_id, r.ip, r.moving_ips, r.proxied, sv.public_ip from dns_records r
 		join domains d on d.host = r.host and d.workspace_id = r.workspace_id
 		join services s on s.id = d.service_id join environments e on e.id = s.environment_id
 		join servers sv on sv.id = e.server_id
-		where r.kind = $1 and r.state = 'ours' and sv.removed_at is null
-		  and sv.public_ip is not null and r.ip is distinct from sv.public_ip`, recordDomain)
+		where r.kind = $1 and r.state <> 'not-ours' and sv.removed_at is null and sv.public_ip is not null`, recordDomain)
 	if err != nil {
 		if c.Logf != nil {
 			c.Logf("moving domain DNS records: %v", err)
@@ -177,20 +225,64 @@ func (c *Certs) moveDomainRecords(ctx context.Context) {
 	type rec struct {
 		host, from, ip string
 		moving         []string
+		proxied        *bool // nil: not known yet
 		ws             uuid.UUID
 	}
 	var list []rec
 	for rows.Next() {
 		var r rec
-		if rows.Scan(&r.host, &r.ws, &r.from, &r.moving, &r.ip) == nil {
+		if rows.Scan(&r.host, &r.ws, &r.from, &r.moving, &r.proxied, &r.ip) == nil {
 			list = append(list, r)
 		}
 	}
 	rows.Close()
 	for _, r := range list {
-		if _, err := c.moveRecord(ctx, r.ws, recordDomain, r.host, r.from, r.moving, r.ip); err != nil && !errors.Is(err, integrations.ErrNotOurs) && c.Logf != nil {
-			c.Logf("moving the DNS record for %s: %v", r.host, err)
+		cf, zone, ok, err := integrations.CloudflareFor(ctx, c.Pool, c.Box, r.ws, r.host, c.CloudflareURL)
+		if err != nil || !ok {
+			continue
 		}
+		if r.from != r.ip {
+			markMoving(ctx, c.Pool, recordDomain, r.host, r.ip)
+		}
+		what, proxied, err := cf.EnsureFrom(ctx, zone, r.host, olds(r.ip, append([]string{r.from}, r.moving...)...), r.ip, r.proxied)
+		if what == "missing" && err == nil {
+			// Gone, and how it was proxied is not known (a row from before
+			// that was kept): not made again, which could expose the
+			// server's address, but said.
+			_, _ = c.Pool.Exec(ctx, `update dns_records set state = 'failed', detail = $2, updated_at = now() where host = $1 and kind = $3 and workspace_id = $4`,
+				r.host, "The DNS record for "+r.host+" is missing in Cloudflare, and Stackstead does not know whether it was proxied, so it did not make it again. Make it in Cloudflare, or remove the domain and add it again.",
+				recordDomain, r.ws)
+			continue
+		}
+		if err == nil {
+			// As Cloudflare has it now, for the next time it must be made.
+			_, _ = c.Pool.Exec(ctx, `update dns_records set proxied = $2 where host = $1 and kind = $3 and workspace_id = $4`, r.host, proxied, recordDomain, r.ws)
+		}
+		if what == "created" && err == nil {
+			ws := r.ws
+			e := activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "dns.record_remade",
+				Summary: "Made the DNS record for " + r.host + " again in Cloudflare: it was missing."}
+			var id uuid.UUID
+			if c.Pool.QueryRow(ctx, `select id from domains where host = $1 and workspace_id = $2`, r.host, r.ws).Scan(&id) == nil {
+				e.TargetKind, e.TargetID = "domain", id.String()
+			}
+			_ = activity.Insert(ctx, c.Pool, e)
+		}
+		switch {
+		case errors.Is(err, integrations.ErrNotOurs):
+			if c.Logf != nil {
+				c.Logf("left the DNS record for %s alone: it is not Stackstead's", r.host)
+			}
+		case err != nil:
+			if c.Logf != nil {
+				c.Logf("the DNS record for %s: %v", r.host, err)
+			}
+		case what == "created" && c.Logf != nil:
+			c.Logf("made the DNS record for %s again: it was missing", r.host)
+		case what == "updated" && c.Logf != nil:
+			c.Logf("pointed the DNS record for %s at %s, its server's address now", r.host, r.ip)
+		}
+		noteRecord(ctx, c.Pool, r.ws, recordDomain, r.host, r.ip, err)
 	}
 }
 
@@ -198,7 +290,7 @@ func (c *Certs) moveDomainRecords(ctx context.Context) {
 // set (from, or moving, where moves cut short were going) to ip, and keeps dns_records in line with what happened: moved
 // (tracked at ip), not Stackstead's any more (not-ours, never moved), or
 // gone from Cloudflare (forgotten). A Cloudflare error changes nothing here,
-// so the next run tries again. The caller holds syncMu. A zone no longer
+// so the next run tries again. The caller holds the sync lock. A zone no longer
 // connected says "none" and keeps the row.
 func (c *Certs) moveRecord(ctx context.Context, ws uuid.UUID, kind, host, from string, moving []string, ip string) (string, error) {
 	cf, zone, ok, err := integrations.CloudflareFor(ctx, c.Pool, c.Box, ws, host, c.CloudflareURL)
@@ -238,8 +330,8 @@ func (c *Certs) moveRecord(ctx context.Context, ws uuid.UUID, kind, host, from s
 // integrations.ErrNotOurs when the owner changed it or took it over. The
 // moved record stays tracked, so removing its domain later removes it.
 func (c *Certs) MoveRecord(ctx context.Context, ws uuid.UUID, host, ip string) (string, error) {
-	c.syncMu.Lock()
-	defer c.syncMu.Unlock()
+	c.lockSync()
+	defer c.unlockSync()
 	var kind, from, state string
 	var moving []string
 	err := c.Pool.QueryRow(ctx, `select kind, ip, moving_ips, state from dns_records where host = $1 and workspace_id = $2`,
@@ -324,7 +416,13 @@ func (c *Certs) sweepCertificates(ctx context.Context) {
 // point the record at a new address the sweep no longer recognises, leaving
 // it untracked (#1140).
 func (c *Certs) sweepAfterRemove(ctx context.Context) {
-	c.syncMu.Lock()
-	defer c.syncMu.Unlock()
+	c.lockSync()
+	defer c.unlockSync()
 	c.sweepDomainRecords(ctx)
+}
+
+// RecordNote is why the DNS record of workspace ws's own domain host is not
+// Stackstead's, for its address, or "" when it is.
+func RecordNote(ctx context.Context, q db.Querier, ws uuid.UUID, host string) string {
+	return recordProblem(ctx, q, ws, recordDomain, host)
 }

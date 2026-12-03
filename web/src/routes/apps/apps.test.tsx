@@ -795,6 +795,56 @@ describe('one app', () => {
 		})
 	})
 
+	it('Add a part puts it in the app’s deploy group, names the values it reads, and asks about the others (#1244)', async () => {
+		const grouped: Project = {
+			...booking,
+			environments: [
+				{
+					...booking.environments[0],
+					services: booking.environments[0].services.map((x) =>
+						x.kind === 'app' ? { ...x, groupId: 'g1' } : x,
+					),
+				},
+				booking.environments[1],
+			],
+		}
+		const calls = api('developer', [grouped], {
+			[`GET ${W}/images/port?image=acme%2Fmailer&tag=latest`]: {
+				body: { ports: [], port: 3000, found: false, note: '' },
+			},
+			[`POST ${W}/environments/e1/services`]: {
+				body: { id: 'v9', name: 'mailer', reads: ['APP_NAME', 'BETTER_AUTH_URL'], could: ['STRIPE_KEY'] },
+			},
+			[`POST ${W}/services/v9/shared-variables`]: { body: { given: ['STRIPE_KEY'] } },
+		})
+		renderAt('/w1/apps/p1')
+		await userEvent.click(await screen.findByRole('button', { name: 'More' }))
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'Add a part' }))
+		await userEvent.click(await screen.findByRole('button', { name: /From an image/ }))
+		await userEvent.type(screen.getByLabelText('Image'), 'acme/mailer')
+		await userEvent.type(screen.getByLabelText('Name'), 'mailer')
+		await userEvent.click(screen.getByRole('button', { name: 'Add service' }))
+		await waitFor(() =>
+			expect(
+				(calls.find((c) => c.method === 'POST' && c.path.endsWith('/services'))?.body as { groupId?: string })
+					?.groupId,
+			).toBe('g1'),
+		)
+		expect(
+			await screen.findByText(/It deploys with the app’s parts and reads APP_NAME, BETTER_AUTH_URL\./),
+		).toBeInTheDocument()
+		expect(
+			screen.getByText(/It could also read STRIPE_KEY, limited to other parts by hand\./),
+		).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Let it read STRIPE_KEY' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path.endsWith('/services/v9/shared-variables'))?.body).toEqual({
+				names: ['STRIPE_KEY'],
+			}),
+		)
+		expect(await screen.findByText('mailer reads STRIPE_KEY from its next deploy.')).toBeInTheDocument()
+	})
+
 	it('a viewer changes nothing', async () => {
 		api('viewer', [booking])
 		renderAt('/w1/apps/p1')

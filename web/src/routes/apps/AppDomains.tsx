@@ -29,6 +29,15 @@ const MB = 1024 * 1024
 /** The limits drawn: 10 MB, 40 MB, 100 MB (the standard, sent as 0) and 1 GB. */
 const LIMITS = [10 * MB, 40 * MB, 0, 1024 * MB]
 
+/**
+ * Why Stackstead left an address's DNS record in Cloudflare alone (#1245), in the server's words.
+ * A temporary address's "for testing" is not such a note.
+ */
+export function dnsNote(a: Address): string | undefined {
+	if (!a.note || a.note === 'for testing') return undefined
+	return a.note
+}
+
 /** A part's icon (redesign/v7 partIcon), by what it does. */
 const ICON: Record<MapPart['role'], GlyphName> = {
 	web: 'globe',
@@ -365,6 +374,11 @@ export function AppDomains({
 										{own?.wwwRedirect ? ` · www.${a.host} sends here` : ''}
 										{own?.noPassword ? ' · No password, on purpose' : ''}
 									</span>
+									{dnsNote(a) && (a.kind !== 'own' || pointsHere(a)) && (
+										<span data-v7="dm7-note" className="block text-fine text-warn-ink">
+											{dnsNote(a)}
+										</span>
+									)}
 								</span>
 							</div>
 							<div
@@ -418,7 +432,9 @@ export function AppDomains({
 											: `Points to ${server ?? 'this server'}`}
 									</>
 								) : (
-									<span className="text-warn-ink">{a.dns.fix ?? 'Does not point here yet'}</span>
+									<span className="text-warn-ink">
+										{dnsNote(a) ?? a.dns.fix ?? 'Does not point here yet'}
+									</span>
 								)}
 							</div>
 							<div

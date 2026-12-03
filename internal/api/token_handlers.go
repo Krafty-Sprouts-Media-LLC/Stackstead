@@ -20,6 +20,7 @@ func (s *server) mountTokens(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/tokens", ws(s.createToken))
 	h("DELETE /api/v1/workspaces/{ws}/tokens/{id}", act("token.revoke", 200, map[string]string{"id": "id"}))
 	h("POST /api/v1/workspaces/{ws}/tokens/{id}/rotate", act("token.rotate", 200, map[string]string{"id": "id"}))
+	h("POST /api/v1/workspaces/{ws}/tokens/{id}/webhook-secret", act("token.webhook_secret", 200, map[string]string{"id": "id"}))
 }
 
 func (s *server) listTokens(w http.ResponseWriter, r *http.Request) {

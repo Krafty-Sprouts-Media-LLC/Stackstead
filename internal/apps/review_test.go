@@ -469,7 +469,7 @@ func TestTypedVariableIsOfferedWithItsDefault(t *testing.T) {
 // #1242: a part that joins the deploy group Add an app made is one of the
 // app's parts: it reads the app's values from then on, and the answer names
 // them. A part outside the group still does not.
-func TestPartJoiningTheAppGroupReadsItsValues(t *testing.T) {
+func TestAddAPartReadsTheAppValues(t *testing.T) {
 	w := newCWorld(t, repoOf(t, map[string]string{
 		"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
 		".env.example": "BETTER_AUTH_URL=\nAPP_NAME=shop\n",
@@ -482,11 +482,11 @@ func TestPartJoiningTheAppGroupReadsItsValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := out["environmentId"].(uuid.UUID)
-	var group uuid.UUID
-	if err := w.pool.QueryRow(ctx, `select group_id from services where environment_id = $1 and kind = 'app'`, env).Scan(&group); err != nil {
+	var web, group uuid.UUID
+	if err := w.pool.QueryRow(ctx, `select id, group_id from services where environment_id = $1 and kind = 'app'`, env).Scan(&web, &group); err != nil {
 		t.Fatal(err)
 	}
-	run := func(name string, in map[string]any) any {
+	run := func(name string, in map[string]any) map[string]any {
 		t.Helper()
 		raw, _ := json.Marshal(in)
 		out, err := w.reg.Execute(ctx, name, actions.Call{Actor: actions.Actor{Kind: actions.ActorPerson, Label: "Kingsley", Role: tenancy.RoleOwner, UserID: uuid.New()},
@@ -494,45 +494,86 @@ func TestPartJoiningTheAppGroupReadsItsValues(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		return out
+		return out.(map[string]any)
 	}
-	part := func(name string) uuid.UUID {
-		return run("service.create", map[string]any{"environmentId": env, "name": name, "image": "ghcr.io/acme/" + name, "tag": "1"}).(map[string]any)["id"].(uuid.UUID)
+	resolve := func(svc uuid.UUID) map[string]string {
+		t.Helper()
+		r, err := variables.Resolve(ctx, w.pool, w.box, w.ws, svc, map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://shop.example"}}, variables.Next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Env
 	}
-	worker, cron, mailer := part("worker"), part("cron"), part("mailer")
-	var web uuid.UUID
-	if err := w.pool.QueryRow(ctx, `select id from services where environment_id = $1 and group_id = $2`, env, group).Scan(&web); err != nil {
+	names := func(v any) []string {
+		got, _ := v.([]string)
+		return got
+	}
+	// A secret the person limited to web by hand.
+	run("variable.set", map[string]any{"environmentId": env, "name": "STRIPE_KEY", "value": "sk_live_abcdef", "secret": true, "limitedTo": []uuid.UUID{web}})
+
+	// Add a part, as the dialog sends it: into the app's deploy group.
+	added := run("service.create", map[string]any{"environmentId": env, "name": "mailer", "image": "ghcr.io/acme/mailer", "tag": "1", "groupId": group})
+	mailer := added["id"].(uuid.UUID)
+	var in *uuid.UUID
+	if err := w.pool.QueryRow(ctx, `select group_id from services where id = $1`, mailer).Scan(&in); err != nil {
 		t.Fatal(err)
 	}
-	joined := run("service.set_group", map[string]any{"serviceId": worker, "groupId": group}).(map[string]any)
-	if reads, _ := joined["reads"].([]string); !slices.Contains(reads, "APP_NAME") {
-		t.Errorf("joining says it reads %v, want APP_NAME named", joined["reads"])
+	if in == nil || *in != group {
+		t.Fatalf("the added part's group = %v, want the app's %v", in, group)
 	}
-	r, err := variables.Resolve(ctx, w.pool, w.box, w.ws, worker, map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://shop.example"}}, variables.Next)
-	if err != nil {
-		t.Fatal(err)
+	if reads := names(added["reads"]); !slices.Contains(reads, "APP_NAME") || !slices.Contains(reads, "BETTER_AUTH_URL") {
+		t.Errorf("Add a part says it reads %v, want the app's values named", reads)
 	}
-	if r.Env["APP_NAME"] != "shop" || r.Env["BETTER_AUTH_URL"] != "https://shop.example" {
-		t.Errorf("the worker in the app's group reads APP_NAME=%q BETTER_AUTH_URL=%q, want the app's values", r.Env["APP_NAME"], r.Env["BETTER_AUTH_URL"])
+	if could := names(added["could"]); !slices.Equal(could, []string{"STRIPE_KEY"}) {
+		t.Errorf("Add a part says it could also read %v, want STRIPE_KEY", could)
 	}
-	// A value the person limited to only some of the group's parts stays so.
-	run("variable.set", map[string]any{"environmentId": env, "name": "STRIPE_KEY", "value": "sk", "limitedTo": []uuid.UUID{web}})
-	run("service.set_group", map[string]any{"serviceId": mailer, "groupId": group})
-	m, err := variables.Resolve(ctx, w.pool, w.box, w.ws, mailer, nil, variables.Next)
-	if err != nil {
-		t.Fatal(err)
+	env1 := resolve(mailer)
+	if env1["APP_NAME"] != "shop" || env1["BETTER_AUTH_URL"] != "https://shop.example" {
+		t.Errorf("the added part reads APP_NAME=%q BETTER_AUTH_URL=%q, want the app's values", env1["APP_NAME"], env1["BETTER_AUTH_URL"])
 	}
-	if m.Env["APP_NAME"] != "shop" {
-		t.Errorf("the mailer joining later reads APP_NAME=%q, want shop", m.Env["APP_NAME"])
+	if _, ok := env1["STRIPE_KEY"]; ok {
+		t.Errorf("the added part reads STRIPE_KEY, limited by hand to web, without being asked")
 	}
-	if _, ok := m.Env["STRIPE_KEY"]; ok {
-		t.Errorf("the mailer reads STRIPE_KEY, limited by hand to web only")
+
+	// The person chooses to let it read the secret too.
+	run("variable.share_with", map[string]any{"serviceId": mailer, "names": []string{"STRIPE_KEY"}})
+	if resolve(mailer)["STRIPE_KEY"] != "sk_live_abcdef" {
+		t.Errorf("the part does not read STRIPE_KEY after the person chose it")
 	}
-	c, err := variables.Resolve(ctx, w.pool, w.box, w.ws, cron, nil, variables.Next)
-	if err != nil {
-		t.Fatal(err)
+
+	// A form opened before the part was added saves APP_NAME with the parts it showed.
+	run("variable.set", map[string]any{"environmentId": env, "name": "APP_NAME", "value": "shop2", "limitedTo": []uuid.UUID{web}, "limitedToWas": []uuid.UUID{web}})
+	if got := resolve(mailer)["APP_NAME"]; got != "shop2" {
+		t.Errorf("after a stale form saved APP_NAME the added part reads %q, want shop2", got)
 	}
-	if _, ok := c.Env["APP_NAME"]; ok {
-		t.Errorf("the cron outside the group reads APP_NAME")
+
+	// A part added with no group reads none of the app's values.
+	cron := run("service.create", map[string]any{"environmentId": env, "name": "cron", "image": "busybox", "tag": "1"})["id"].(uuid.UUID)
+	if _, ok := resolve(cron)["APP_NAME"]; ok {
+		t.Errorf("a part outside the app's group reads APP_NAME")
+	}
+
+	// Leaving the group takes it off the app's values, and says which.
+	left := run("service.set_group", map[string]any{"serviceId": mailer, "groupId": nil})
+	if gone := names(left["noLonger"]); !slices.Contains(gone, "APP_NAME") || !slices.Contains(gone, "BETTER_AUTH_URL") {
+		t.Errorf("leaving says it no longer reads %v, want the app's values named", gone)
+	}
+	if _, ok := resolve(mailer)["APP_NAME"]; ok {
+		t.Errorf("the part that left the app's group still reads APP_NAME")
+	}
+	// A person narrows APP_NAME by hand to web and the cron: it is no longer
+	// one the app hands out, so a part added later is only offered it.
+	run("variable.set", map[string]any{"environmentId": env, "name": "APP_NAME", "value": "shop2", "limitedTo": []uuid.UUID{web, cron}, "limitedToWas": []uuid.UUID{web}})
+	later := run("service.create", map[string]any{"environmentId": env, "name": "queue", "image": "ghcr.io/acme/queue", "tag": "1", "groupId": group})
+	if slices.Contains(names(later["reads"]), "APP_NAME") || !slices.Contains(names(later["could"]), "APP_NAME") {
+		t.Errorf("after APP_NAME was limited by hand, Add a part reads %v and could read %v; want APP_NAME only offered", later["reads"], later["could"])
+	}
+	if _, ok := resolve(later["id"].(uuid.UUID))["APP_NAME"]; ok {
+		t.Errorf("a part added later reads APP_NAME, limited by hand")
+	}
+	// Joining again gives them back.
+	back := run("service.set_group", map[string]any{"serviceId": mailer, "groupId": group})
+	if reads := names(back["reads"]); !slices.Contains(reads, "BETTER_AUTH_URL") {
+		t.Errorf("joining again says it reads %v, want BETTER_AUTH_URL", reads)
 	}
 }

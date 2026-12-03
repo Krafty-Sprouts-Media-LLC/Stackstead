@@ -67,6 +67,11 @@ type Meta struct {
 	// example file. It never replaces an address Stackstead sets for a linked
 	// database; one a person typed does (#899).
 	FromExample bool `json:"fromExample,omitempty"`
+	// ForApp marks a shared value Add an app saved for its parts: a part
+	// that joins the app's deploy group reads it, and one that leaves stops.
+	// Any other value limited to some parts is widened only when a person
+	// says so (#1244).
+	ForApp bool `json:"forApp,omitempty"`
 }
 
 // Resolved is what one service gets.

@@ -858,3 +858,32 @@ func TestSet_SharedValueReadsALimitedOne(t *testing.T) {
 		t.Errorf("web CALLBACK = %q", got)
 	}
 }
+
+// #1244: an edit that says nothing of where a limited value goes keeps its
+// limit; a form's stale list never empties it (which would mean every part);
+// an empty list sent on purpose still means every part.
+func TestSet_KeepsALimitUnlessSaid(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "DB_URL", "value": "postgres://a", "secret": true, "limitedTo": []uuid.UUID{f.worker}})
+	f.set(t, map[string]any{"name": "DB_URL", "value": "postgres://b", "secret": true})
+	if _, ok := f.resolve(t, f.web, variables.Next, nil).Env["DB_URL"]; ok {
+		t.Fatalf("an edit that sent no parts gave a limited secret to every part")
+	}
+	if got := f.resolve(t, f.worker, variables.Next, nil).Env["DB_URL"]; got != "postgres://b" {
+		t.Fatalf("worker reads DB_URL=%q, want the new value", got)
+	}
+	// The form showed worker and web; worker is still listed, web is not. A
+	// result of no parts at all is refused, not taken as every part.
+	if _, err := f.exec(as(tenancy.RoleDeveloper), "variable.set", map[string]any{"environmentId": f.env, "name": "DB_URL", "value": "postgres://c", "secret": true,
+		"limitedTo": []uuid.UUID{f.web}, "limitedToWas": []uuid.UUID{f.worker, f.web}}); err == nil {
+		t.Fatalf("a stale form that would leave the value for no part was saved")
+	}
+	if _, ok := f.resolve(t, f.web, variables.Next, nil).Env["DB_URL"]; ok {
+		t.Fatalf("web reads DB_URL after a refused edit")
+	}
+	// Every part, said on purpose.
+	f.set(t, map[string]any{"name": "DB_URL", "value": "postgres://d", "secret": true, "limitedTo": []uuid.UUID{}, "limitedToWas": []uuid.UUID{f.worker}})
+	if got := f.resolve(t, f.web, variables.Next, nil).Env["DB_URL"]; got != "postgres://d" {
+		t.Fatalf("after choosing every part web reads DB_URL=%q, want postgres://d", got)
+	}
+}

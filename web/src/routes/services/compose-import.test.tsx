@@ -8,7 +8,7 @@ import {
 	createRouter,
 	RouterProvider,
 } from '@tanstack/react-router'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -152,6 +152,38 @@ describe('Compose import', () => {
 		expect(await within(dialog).findByText('2 added, 1 changed, staged.')).toBeInTheDocument()
 		expect(within(dialog).getByText(/DB_PASSWORD differs in the file/)).toBeInTheDocument()
 		expect(calls.find((c) => c.path.endsWith('/reimport'))?.body).toEqual({ file: FILE, files: {} })
+	})
+
+	it('a part put in the app’s group is offered, one by one, the values limited to other parts by hand (#1244)', async () => {
+		const calls = open('owner', true, {
+			[`POST ${E}/reimport`]: {
+				body: {
+					added: 1,
+					changed: 0,
+					notes: [],
+					report: [],
+					reads: { queue: ['APP_NAME'] },
+					could: { queue: ['STRIPE_KEY'] },
+					ids: { queue: 'q1' },
+				},
+			},
+			'POST /api/v1/workspaces/w1/services/q1/shared-variables': { body: { given: ['STRIPE_KEY'] } },
+		})
+		const dialog = await pasteAndCheck()
+		await userEvent.click(await within(dialog).findByRole('button', { name: 'Stage the differences' }))
+		expect(await within(dialog).findByText('queue reads APP_NAME from its next deploy.')).toBeInTheDocument()
+		expect(
+			within(dialog).getByText('queue could also read STRIPE_KEY, limited to other parts by hand.'),
+		).toBeInTheDocument()
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Let queue read STRIPE_KEY' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path.endsWith('/services/q1/shared-variables'))?.body).toEqual({
+				names: ['STRIPE_KEY'],
+			}),
+		)
+		expect(
+			await within(dialog).findByText('queue reads STRIPE_KEY from its next deploy.'),
+		).toBeInTheDocument()
 	})
 
 	it('shows why the file could not be read', async () => {

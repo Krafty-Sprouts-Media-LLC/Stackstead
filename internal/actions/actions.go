@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -101,7 +102,12 @@ type Definition struct {
 	Risk          Risk
 	MinRole       tenancy.Role
 	InstanceLevel bool
-	Run           func(ctx context.Context, tx pgx.Tx, c Call) (Result, error)
+	// Before, if set, runs before the transaction begins, so a wait in it
+	// holds no database connection; what it holds is let go by release once
+	// the transaction has ended, saved or not, before AfterCommit runs. It
+	// is for a lock the action must hold until its change is saved (#1204).
+	Before func(ctx context.Context, c Call) (release func(), err error)
+	Run    func(ctx context.Context, tx pgx.Tx, c Call) (Result, error)
 }
 
 // Errors returned by Execute.
@@ -150,6 +156,15 @@ func (r *Registry) Execute(ctx context.Context, name string, c Call) (any, error
 		return nil, ErrNeedsApproval
 	}
 
+	release := func() {}
+	if d.Before != nil {
+		rel, err := d.Before(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		release = sync.OnceFunc(rel)
+		defer release() // after the rollback below, on any failure
+	}
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -178,6 +193,7 @@ func (r *Registry) Execute(ctx context.Context, name string, c Call) (any, error
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	release()
 	if res.AfterCommit != nil {
 		res.AfterCommit()
 	}

@@ -34,6 +34,9 @@ type zoneCF struct {
 	// patched, when set, is told of the next change of a record's address,
 	// and the answer waits for release: a move held after Cloudflare took it.
 	patched, release chan struct{}
+	// gotten, when set, is told of the next look-up of a name's records,
+	// which waits for releaseGet before it is answered.
+	gotten, releaseGet chan struct{}
 }
 
 func (z *zoneCF) find(name string) []map[string]any {
@@ -49,6 +52,16 @@ func (z *zoneCF) find(name string) []map[string]any {
 }
 
 func (z *zoneCF) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && r.URL.Path == "/zones/z1/dns_records" {
+		z.mu.Lock()
+		gotten, release := z.gotten, z.releaseGet
+		z.gotten = nil
+		z.mu.Unlock()
+		if gotten != nil {
+			close(gotten)
+			<-release
+		}
+	}
 	z.serve(w, r)
 	if r.Method != http.MethodPatch {
 		return

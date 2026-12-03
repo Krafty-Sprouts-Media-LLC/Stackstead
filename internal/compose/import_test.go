@@ -22,6 +22,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
 type fixture struct {
@@ -200,5 +201,43 @@ func TestImport_RefusesSettingsServiceCreateRefuses(t *testing.T) {
 	}
 	if svcs, _ := services.InEnvironment(context.Background(), f.pool, f.ws, f.env); len(svcs) != 0 {
 		t.Fatalf("%d services were stored", len(svcs))
+	}
+}
+
+// A Compose import into an app whose deploy group it reuses joins the group:
+// the new part reads the app's values, and is told of the others it could
+// read, which it does not get without asking (#1244).
+func TestImport_IntoTheAppGroupReadsTheAppValues(t *testing.T) {
+	f := setupDB(t)
+	ctx := context.Background()
+	f.must(t, dev, "compose.import", map[string]any{"environmentId": f.env, "file": "services:\n  web:\n    image: shop/web:1.0\n    x-stackstead:\n      deploy-group: shop\n"})
+	var web uuid.UUID
+	if err := f.pool.QueryRow(ctx, `select id from services where environment_id = $1 and name = 'web'`, f.env).Scan(&web); err != nil {
+		t.Fatal(err)
+	}
+	if err := variables.Insert(ctx, f.pool, f.box, f.ws, f.env, nil, "APP_NAME", "shop", variables.Meta{Version: 1, LimitedTo: []uuid.UUID{web}, ForApp: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := variables.Insert(ctx, f.pool, f.box, f.ws, f.env, nil, "STRIPE_KEY", "sk_live_abcdef", variables.Meta{Version: 1, Secret: true, LimitedTo: []uuid.UUID{web}}); err != nil {
+		t.Fatal(err)
+	}
+	out := f.must(t, dev, "compose.import", map[string]any{"environmentId": f.env, "file": "services:\n  queue:\n    image: shop/web:1.0\n    x-stackstead:\n      deploy-group: shop\n"})
+	var queue uuid.UUID
+	if err := f.pool.QueryRow(ctx, `select id from services where environment_id = $1 and name = 'queue'`, f.env).Scan(&queue); err != nil {
+		t.Fatal(err)
+	}
+	r, err := variables.Resolve(ctx, f.pool, f.box, f.ws, queue, nil, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Env["APP_NAME"] != "shop" {
+		t.Errorf("the imported part in the app's group reads APP_NAME=%q, want shop", r.Env["APP_NAME"])
+	}
+	if _, ok := r.Env["STRIPE_KEY"]; ok {
+		t.Errorf("the imported part reads STRIPE_KEY, limited by hand to web, without being asked")
+	}
+	could, _ := out["could"].(map[string][]string)
+	if !slices.Equal(could["queue"], []string{"STRIPE_KEY"}) {
+		t.Errorf("the import says queue could also read %v, want STRIPE_KEY", out["could"])
 	}
 }

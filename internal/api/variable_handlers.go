@@ -19,6 +19,7 @@ func (s *server) mountVariables(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/environments/{id}/variables", ws(s.listVariables))
 	h("POST /api/v1/workspaces/{ws}/environments/{id}/variables", act("variable.set", 200, map[string]string{"id": "environmentId"}))
 	h("DELETE /api/v1/workspaces/{ws}/variables/{id}", act("variable.delete", 200, map[string]string{"id": "id"}))
+	h("POST /api/v1/workspaces/{ws}/services/{id}/shared-variables", act("variable.share_with", 200, map[string]string{"id": "serviceId"}))
 	h("POST /api/v1/workspaces/{ws}/variables/{id}/reveal", act("variable.reveal", 200, map[string]string{"id": "id"}))
 	h("GET /api/v1/workspaces/{ws}/services/{id}/variables", ws(s.serviceVariables))
 }
