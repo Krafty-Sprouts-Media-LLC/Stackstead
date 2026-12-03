@@ -345,3 +345,25 @@ func TestReadHonoursChosenComposeFile(t *testing.T) {
 		t.Fatalf("read %q of %v", p.ComposeFile, p.ComposeFiles)
 	}
 }
+
+// A Compose Valkey becomes a Valkey Stackstead runs, small like a Redis,
+// and REDIS_URL points at it (#864).
+func TestReadValkeyFillsRedisURL(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, ".env.example"), []byte("REDIS_URL=redis://127.0.0.1:6379\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte("services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  cache:\n    image: valkey/valkey:7.2\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM node\nEXPOSE 3000\n"), 0o600)
+	p, err := Read(context.Background(), dirReader{root: dir}, Repo{FullName: "acme/site", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := part(t, p, "cache")
+	if c.Kind != KindDatabase || c.Engine != "valkey" || c.Version != "8" || c.MemoryMB != 128 || !strings.Contains(c.What, "A Valkey Stackstead runs") {
+		t.Fatalf("cache = %+v", c)
+	}
+	for _, v := range p.Vars {
+		if v.Name == "REDIS_URL" && (v.State != VarSet || v.Note != "Points at the Valkey above") {
+			t.Fatalf("REDIS_URL = %+v", v)
+		}
+	}
+}

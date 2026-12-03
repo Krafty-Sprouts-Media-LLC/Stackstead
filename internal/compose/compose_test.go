@@ -224,3 +224,28 @@ func TestPlanHealthTimeoutIsPerTry(t *testing.T) {
 		t.Fatalf("a longer window from the file = %s, want 13m30s (start 1m + 5 tries of 2m30s)", got)
 	}
 }
+
+// A Valkey service becomes a Valkey database Stackstead runs (#864).
+func TestPlanValkeyIsAManagedDatabase(t *testing.T) {
+	p, err := compose.Plan(context.Background(), []byte("services:\n  web:\n    image: nginx:1.27\n  cache:\n    image: valkey/valkey:8.1-alpine\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Databases) != 1 || p.Databases[0].Name != "cache" || p.Databases[0].Engine != "valkey" || p.Databases[0].Version != "8" {
+		t.Fatalf("databases = %+v", p.Databases)
+	}
+}
+
+// A Valkey tag Stackstead does not run becomes the one that reads its data,
+// so choosing "managed" never fails the import (#864).
+func TestPlanValkeyVersionIsOneStacksteadRuns(t *testing.T) {
+	for tag, want := range map[string]string{"7.2": "8", "latest": "9", "9.0.2": "9"} {
+		p, err := compose.Plan(context.Background(), []byte("services:\n  cache:\n    image: valkey/valkey:"+tag+"\n"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Databases) != 1 || p.Databases[0].Version != want {
+			t.Errorf("%s: databases = %+v, want version %s", tag, p.Databases, want)
+		}
+	}
+}

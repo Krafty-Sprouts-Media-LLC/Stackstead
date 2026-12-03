@@ -200,6 +200,32 @@ describe('no Databases pages', () => {
 		await waitFor(() => expect(router.state.location.href).toBe('/w1/apps/p1/settings?part=app-db'))
 	}, 20_000) // types, clicks and navigates: slow on a cold start
 
+	it('adding a Valkey says how it differs from Redis and sends Valkey 9 with its settings (#864)', async () => {
+		const calls = api('owner', PG, {
+			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
+		})
+		renderAt(`${SETTINGS}?sec=parts`)
+		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
+		await userEvent.click(
+			await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Database/ }),
+		)
+		const dialog = await screen.findByRole('dialog')
+		const engines = within(dialog).getByRole('radiogroup', { name: 'Engine' })
+		for (const sentence of [/Relational data/, /Redis Ltd's own/, /open-source fork of Redis/])
+			expect(within(engines).getByText(sentence)).toBeInTheDocument()
+		await userEvent.click(within(engines).getByRole('radio', { name: /Valkey/ }))
+		expect(within(dialog).getByText('Valkey 9')).toBeInTheDocument()
+		await userEvent.type(within(dialog).getByLabelText('Name'), 'cache')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Create database' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+			name: 'cache',
+			engine: 'valkey',
+			version: '9',
+			redis: { policy: 'noeviction', persistence: 'rdb' },
+		})
+	}, 20_000)
+
 	it('developers add a part, but a database is only for owners and admins', async () => {
 		api('developer', PG)
 		renderAt(`${SETTINGS}?sec=parts`)

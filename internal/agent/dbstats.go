@@ -50,13 +50,19 @@ const postgresStats = `/* stackstead */ select
 
 // databaseOf says which engine a desired service runs, and for PostgreSQL its
 // user and database, from what the control server sends for every database:
-// PostgreSQL gets POSTGRES_USER, Redis runs redis-server on Stackstead's file.
+// PostgreSQL gets POSTGRES_USER, Redis runs redis-server (Valkey
+// valkey-server) on Stackstead's file.
 func databaseOf(s proto.DesiredService) (engine, user, db string) {
 	if u := s.Env["POSTGRES_USER"]; u != "" && strings.Contains(s.Image, "postgres") {
 		return "postgres", u, cmpOr(s.Env["POSTGRES_DB"], u)
 	}
-	if len(s.Command) == 2 && s.Command[0] == "redis-server" && s.Command[1] == redisConfigFile {
-		return "redis", "", ""
+	if len(s.Command) == 2 && s.Command[1] == redisConfigFile {
+		switch s.Command[0] {
+		case proto.RedisServer(proto.EngineRedis):
+			return proto.EngineRedis, "", ""
+		case proto.RedisServer(proto.EngineValkey):
+			return proto.EngineValkey, "", ""
+		}
 	}
 	return "", "", ""
 }
@@ -96,7 +102,7 @@ func (r *Reconciler) DatabaseStats(ctx context.Context) []proto.DatabaseSample {
 		switch engine {
 		case "postgres":
 			vals, m, err = readPostgres(rctx, ex, name, user, db, now, prev[s.ID])
-		case "redis":
+		case proto.EngineRedis, proto.EngineValkey:
 			vals, m, err = readRedis(rctx, ex, name, now, prev[s.ID])
 		}
 		cancel()
@@ -166,7 +172,7 @@ func parsePostgres(row string, now time.Time, prev dbMark) (map[string]float64, 
 // readRedis runs INFO in the Redis container, signed in from its own file.
 func readRedis(ctx context.Context, ex ContainerExec, name string, now time.Time, prev dbMark) (map[string]float64, dbMark, error) {
 	var out bytes.Buffer
-	if _, err := ex.ExecIn(ctx, name, []string{"sh", "-c", redisAuth + "redis-cli INFO"}, nil, &out); err != nil {
+	if _, err := ex.ExecIn(ctx, name, []string{"sh", "-c", redisAuth + proto.RedisCLIShell + " INFO"}, nil, &out); err != nil {
 		return nil, dbMark{}, err
 	}
 	return parseRedis(out.String(), now, prev)

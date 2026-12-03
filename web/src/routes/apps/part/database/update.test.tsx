@@ -55,6 +55,21 @@ describe('the update line', () => {
 		expect(screen.queryByText(/is out/)).not.toBeInTheDocument()
 	})
 
+	it('names a Valkey as Valkey (#864)', async () => {
+		mockApi({
+			[`GET ${V}/version`]: { body: { ...NEWER, running: '9.0.0', newest: '9.0.2', engine: 'Valkey' } },
+		})
+		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+		render(
+			<QueryClientProvider client={qc}>
+				<UpdateLine ws="w1" id="d1" name="cache" redis admin />
+			</QueryClientProvider>,
+		)
+		await userEvent.click(await screen.findByRole('button', { name: 'Update…' }))
+		expect(await screen.findByText('Update cache’s Valkey to 9.0.2')).toBeInTheDocument()
+		expect(screen.getByText(/Valkey restarts on 9\.0\.2/)).toBeInTheDocument()
+	})
+
 	it('shows the line without buttons to a developer', async () => {
 		show(NEWER, false)
 		expect(await screen.findByText(/is out/)).toBeInTheDocument()

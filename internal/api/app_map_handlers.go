@@ -327,7 +327,7 @@ func imageBase(image string) string {
 }
 
 // partRole is what a part does. A database Stackstead runs is a database,
-// or a cache when its engine is Redis. A part with a schedule is a job.
+// or a cache when its engine is Redis or Valkey. A part with a schedule is a job.
 // Otherwise its image (or its name, for a part built from the repository,
 // such as an app's own nginx) can say it is a proxy, cache, file store,
 // search engine or database. Failing that, a part that listens on a port is
@@ -335,7 +335,7 @@ func imageBase(image string) string {
 // own icon and layer.
 func partRole(kind string, port int, schedule, image, engine, name string) string {
 	switch {
-	case kind == "database" && engine == "redis":
+	case kind == "database" && (engine == "redis" || engine == "valkey"):
 		return "cache"
 	case kind == "database":
 		return "database"

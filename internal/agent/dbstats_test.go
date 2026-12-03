@@ -63,7 +63,7 @@ func TestDatabaseStatsReadsBothEngines(t *testing.T) {
 		switch {
 		case strings.HasPrefix(j, "psql"):
 			return "12|100|" + strconv.Itoa(xacts) + "|52428800|99.25\n", true
-		case strings.Contains(j, "redis-cli INFO"):
+		case strings.Contains(j, "redis-cli)\" INFO"):
 			return strings.Replace(redisInfo, "%d", strconv.Itoa(evicted), 1), true
 		}
 		return "", false
@@ -191,7 +191,7 @@ func TestDatabaseStatsCarryTheExactVersion(t *testing.T) {
 			switch {
 			case strings.HasPrefix(j, "psql"):
 				return pgRow, true
-			case strings.Contains(j, "redis-cli INFO"):
+			case strings.Contains(j, "redis-cli)\" INFO"):
 				return strings.Replace(redisInfo, "%d", "0", 1), true
 			}
 			return "", false

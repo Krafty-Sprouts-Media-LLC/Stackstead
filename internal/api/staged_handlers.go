@@ -148,10 +148,10 @@ func (s *server) workspaceDeployments(w http.ResponseWriter, r *http.Request) {
 				names[id], ran[id] = n, live
 				switch {
 				case kind != "database":
-				case engine == databases.Redis:
-					engines[id] = "Redis"
-				default:
+				case engine == "":
 					engines[id] = "PostgreSQL"
+				default:
+					engines[id] = databases.EngineName(engine)
 				}
 			}
 		}
