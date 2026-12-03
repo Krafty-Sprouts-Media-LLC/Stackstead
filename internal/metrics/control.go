@@ -28,7 +28,9 @@ const ControlFresh = 2 * time.Minute
 func init() { Names[KindControl] = Names[KindServer] }
 
 // Control keeps the control server's samples: the minute being filled, and
-// the latest sample for the page's figures. Its zero value is ready.
+// the latest sample for the page's figures. Its zero value is ready. Record
+// has one caller at a time (the control server's sampling loop); Latest may
+// be called alongside it.
 type Control struct {
 	mu     sync.Mutex
 	latest *proto.Metrics
@@ -46,6 +48,8 @@ type Control struct {
 func (c *Control) Record(ctx context.Context, q db.Querier, m proto.Metrics) error {
 	at := m.At.UTC().Truncate(time.Minute)
 	c.mu.Lock()
+	cp := m
+	c.latest = &cp // the machine now, even while its minute cannot be kept
 	fresh := !at.Equal(c.minute)
 	c.mu.Unlock()
 	var kept map[string][3]float64 // name: avg, peak, sum
@@ -58,8 +62,6 @@ func (c *Control) Record(ctx context.Context, q db.Querier, m proto.Metrics) err
 	vals := map[string]float64{"cpu": m.CPUPct, "mem": float64(m.MemUsedBytes), "disk": float64(m.DiskUsedBytes),
 		"load1": m.Load1, "net_rx": float64(m.NetRxBps), "net_tx": float64(m.NetTxBps)}
 	c.mu.Lock()
-	cp := m
-	c.latest = &cp
 	if fresh {
 		c.minute, c.n, c.sum, c.peak = at, 0, map[string]float64{}, map[string]float64{}
 		// Every series of a minute is written together, so any one with an
