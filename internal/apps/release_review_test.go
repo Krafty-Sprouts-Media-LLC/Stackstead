@@ -95,6 +95,8 @@ func TestReleaseStepFromAShellScript(t *testing.T) {
 			[]string{"npx", "prisma", "migrate", "deploy"}},
 		{"a cd further back is kept", "cd api && npm ci && npx prisma migrate deploy",
 			[]string{"sh", "-c", "cd api && npx prisma migrate deploy"}},
+		{"every cd before it is kept", "cd /app && npm ci && cd api && npx prisma migrate deploy",
+			[]string{"sh", "-c", "cd /app && cd api && npx prisma migrate deploy"}},
 		{"a line continued with a backslash is one step", "npx prisma migrate deploy \\\\\\n  --schema db.prisma",
 			[]string{"npx", "prisma", "migrate", "deploy", "--schema", "db.prisma"}},
 	}
@@ -137,5 +139,55 @@ func TestReleaseStepSaysWhenTwoFoldersMigrate(t *testing.T) {
 	w := strings.Join(p.Warnings, "\n")
 	if step(p) == "" || !strings.Contains(w, "admin/prisma/migrations") || !strings.Contains(w, "api/prisma/migrations") {
 		t.Fatalf("release step = %q, warnings = %q, want both folders named", step(p), p.Warnings)
+	}
+}
+
+// Review of #1276: the part that proposed the step, left out on the page,
+// stays named on the deploy group, so every deploy says it runs elsewhere.
+func TestReleaseStepPartLeftOutStaysNamed(t *testing.T) {
+	files := map[string]string{
+		"compose.yaml":                          "services:\n  admin:\n    build: ./admin\n    ports: ['8080:80']\n  api:\n    build: ./api\n    ports: ['3000:3000']\n",
+		"admin/Dockerfile":                      "FROM nginx\nEXPOSE 80\n",
+		"api/Dockerfile":                        dockerfile,
+		"api/prisma/migrations/1/migration.sql": "",
+	}
+	p := readRepo(t, repoOf(t, files))
+	w := newCWorld(t, repoOf(t, files))
+	accepted := p.ReleaseStep
+	api := part(t, p, "api")
+	api.Kind = KindLeftOut
+	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server, ReleaseStep: &accepted, Parts: []Part{api}}); err != nil {
+		t.Fatal(err)
+	}
+	var in string
+	if err := w.pool.QueryRow(context.Background(), `select coalesce(release_part, '') from deploy_groups`).Scan(&in); err != nil {
+		t.Fatal(err)
+	}
+	if in != "api" {
+		t.Fatalf("release part saved = %q, want api", in)
+	}
+}
+
+// Review of #1276: the common monorepo shape, built from the top with the
+// Dockerfile in web/, finds web/package.json's migrate script. A Dockerfile
+// that copies the whole repository runs it in web/; one that copies web/
+// alone, or works in web/, runs it where it is.
+func TestReleaseStepMonorepoDockerfileFolder(t *testing.T) {
+	compose := "services:\n  web:\n    build:\n      context: .\n      dockerfile: web/Dockerfile\n    ports: ['3000:3000']\n"
+	for name, c := range map[string]struct{ dockerfile, want string }{
+		"copies the whole repository": {"FROM node:22\nWORKDIR /app\nCOPY . .\nRUN npm ci\nEXPOSE 3000\nCMD [\"node\", \"web/server.js\"]\n", "sh -c cd web && npm run migrate"},
+		"copies web alone":            {"FROM node:22\nWORKDIR /app\nCOPY web/ .\nRUN npm ci\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n", "npm run migrate"},
+		"works in web":                {"FROM node:22\nWORKDIR /app\nCOPY . .\nWORKDIR /app/web\nRUN npm ci\nEXPOSE 3000\nCMD [\"node\", \"server.js\"]\n", "npm run migrate"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := readRepo(t, repoOf(t, map[string]string{
+				"compose.yaml":     compose,
+				"web/Dockerfile":   c.dockerfile,
+				"web/package.json": `{"scripts":{"migrate":"knex migrate:latest"}}`,
+			}))
+			if step(p) != c.want || p.ReleaseIn != "web" {
+				t.Fatalf("release step = %q in %q, want %q in web", step(p), p.ReleaseIn, c.want)
+			}
+		})
 	}
 }

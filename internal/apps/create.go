@@ -303,13 +303,10 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	releaseIn := ""
 	if len(release) > 0 {
 		releaseCmd = release
-		// It runs in the image of the part whose folder proposed it, while
-		// that part is made (#1267).
-		for _, x := range p.Parts {
-			if x.Name == p.ReleaseIn && x.Kind == KindBuild {
-				releaseIn = x.Name
-			}
-		}
+		// It runs in the image of the part whose folder proposed it (#1267).
+		// Left out, it stays named: each deploy says it runs in another
+		// part's image rather than doing so silently (#1276 review).
+		releaseIn = p.ReleaseIn
 	}
 	branch := in.Repo.DefaultBranch
 	if branch == "" {

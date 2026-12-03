@@ -1504,6 +1504,11 @@ func (r *deployRun) steps(ctx context.Context) error {
 	// 4. A snapshot of each linked PostgreSQL database, then the release
 	// step, once per deploy group, while the old version keeps serving.
 	rels := r.releases(bg, plans)
+	for _, rel := range rels {
+		if rel.note != "" {
+			r.log("Warning: %s", rel.note)
+		}
+	}
 	// A database's own update has no release step, and its snapshot is
 	// taken all the same, before anything stops (#710).
 	if len(rels) == 0 && r.req.snapshotSelf {
@@ -1808,6 +1813,9 @@ type release struct {
 	cmd           []string
 	before, after []string // the group's commands around it (#732)
 	plan          Plan
+	// note says the part the group names was not found, so it runs in
+	// another's image (#1276 review).
+	note string
 }
 
 // hookJob runs one job on the deploy's server (the release step's way).
@@ -1876,6 +1884,7 @@ func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
 				return inGroup(p) && p.Service.Name == g.ReleasePart && p.Service.Source.Active == services.SourceGit
 			})
 		}
+		named := i >= 0
 		if i < 0 {
 			i = slices.IndexFunc(plans, func(p Plan) bool { return inGroup(p) && p.Service.Source.Active == services.SourceGit })
 		}
@@ -1885,7 +1894,12 @@ func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
 		if i < 0 {
 			i = 0
 		}
-		out = append(out, release{cmd: g.ReleaseCommand, before: g.BeforeRelease, after: g.AfterDeploy, plan: plans[i]})
+		var note string
+		if g.ReleasePart != "" && !named && len(g.ReleaseCommand) > 0 {
+			note = "the release step names " + g.ReleasePart + ", which is not a part built from the repository in this deploy (left out or deleted), so it runs in " +
+				plans[i].Service.Name + "'s image. If that image cannot run it, change the step in the app's Settings, Deploy behaviour"
+		}
+		out = append(out, release{cmd: g.ReleaseCommand, before: g.BeforeRelease, after: g.AfterDeploy, plan: plans[i], note: note})
 	}
 	return out
 }

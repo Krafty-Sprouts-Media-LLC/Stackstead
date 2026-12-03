@@ -87,6 +87,38 @@ func proposeRelease(p *Proposal, all map[string]bool, readFile func(string) []by
 		}
 		return
 	}
+	// Built from the top with its Dockerfile in a folder (context ".",
+	// web/Dockerfile): that folder's own migrations (#1276 review).
+	for _, x := range p.Parts {
+		if x.Kind != KindBuild {
+			continue
+		}
+		b := builtFrom(x)
+		dir := path.Dir(b[0])
+		rel, ok := dir, b[1] == "" || b[1] == "."
+		if !ok {
+			rel, ok = strings.CutPrefix(dir, b[1]+"/")
+		}
+		if !ok || rel == "." || dir == b[1] || !fromFiles(p, dir, all, readFile) {
+			continue
+		}
+		p.ReleaseIn = x.Name
+		if !runsIn(string(readFile(b[0])), rel) {
+			p.ReleaseStep = []string{"sh", "-c", "cd " + rel + " && " + strings.Join(p.ReleaseStep, " ")}
+		}
+		return
+	}
+}
+
+// runsIn says a Dockerfile puts folder rel of its build context where its
+// commands run: it works in it (WORKDIR …/rel) or copies only it (COPY rel/ .).
+func runsIn(dockerfile, rel string) bool {
+	q := regexp.QuoteMeta(strings.TrimSuffix(rel, "/"))
+	work := regexp.MustCompile(`(?im)^\s*WORKDIR\s+(\S+)\s*$`).FindAllStringSubmatch(dockerfile, -1)
+	if n := len(work); n > 0 && regexp.MustCompile(`(^|/)`+q+`/?$`).MatchString(work[n-1][1]) {
+		return true
+	}
+	return regexp.MustCompile(`(?im)^\s*(COPY|ADD)\s+(--\S+\s+)*(\./)?` + q + `(/|\s)`).MatchString(dockerfile)
 }
 
 // firstBuilt is the first part built from the repository, where the engine
@@ -286,10 +318,16 @@ func joinWords(words []string) string {
 // for the program (#1267).
 func releaseCommand(steps []string, at int) []string {
 	mig := steps[at]
-	for j := at - 1; j >= 0; j-- {
-		if cdStep.MatchString(steps[j]) {
-			return []string{"sh", "-c", steps[j] + " && " + mig}
+	// Every cd before it, in order: one may be relative to another (#1276
+	// review).
+	var cds []string
+	for _, st := range steps[:at] {
+		if cdStep.MatchString(st) {
+			cds = append(cds, st)
 		}
+	}
+	if len(cds) > 0 {
+		return []string{"sh", "-c", strings.Join(append(cds, mig), " && ")}
 	}
 	words := split(mig)
 	if len(words) > 0 && assignment.MatchString(words[0]) {
