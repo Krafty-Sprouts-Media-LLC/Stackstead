@@ -40,6 +40,10 @@ const systemPrompt = `You are the assistant inside Stackstead, a control panel t
 	`Name what you looked at. Say when you are unsure or when the tools could not tell. ` +
 	`Answer in plain words, briefly, for someone who may not be technical.`
 
+// proposePrompt is added only for a person who may make changes, so the others
+// are not told about a tool they are not offered.
+const proposePrompt = ` When one change to a part would cure what you found, you may suggest it with propose_change, which shows the person a card they can apply or turn down; say that you did. Nothing changes until they press Apply.`
+
 // wrapUp is added when a question reaches its limit.
 const wrapUp = "This question has reached its limit (%s). Answer now with what you found so far, without tools, and say the answer may be incomplete."
 
@@ -179,10 +183,18 @@ func (r *Runner) Ask(ctx context.Context, actor actions.Actor, ws uuid.UUID, con
 	// The dock learns the conversation's id now, not at the end: a question
 	// stopped or cut off still belongs to this conversation.
 	emit(StreamEvent{Type: "started", ConversationID: conv.String()})
-	t := &turnState{r: r, ctx: ctx, actor: actor, ws: ws, conv: conv, emit: emit, prov: r.Providers(s, key),
-		req: TurnRequest{System: systemPrompt, Model: model, Effort: pc.effort(),
+	t := &turnState{r: r, ctx: ctx, actor: actor, page: pc, ws: ws, conv: conv, emit: emit, prov: r.Providers(s, key),
+		req: TurnRequest{System: systemFor(actor), Model: model, Effort: pc.effort(),
 			Tools: ToolsFor(r.Registry, actor), Messages: TrimHistory(append(history, q), HistoryLimit)}}
 	return conv, t.run()
+}
+
+// systemFor is the system prompt for actor: the proposing sentence only for a role that has the tool.
+func systemFor(actor actions.Actor) string {
+	if CanPropose(actor) {
+		return systemPrompt + proposePrompt
+	}
+	return systemPrompt
 }
 
 // turnState is one question being answered.
@@ -192,6 +204,7 @@ type turnState struct {
 	actor actions.Actor
 	ws    uuid.UUID
 	conv  uuid.UUID
+	page  PageContext
 	emit  func(StreamEvent)
 	prov  Provider
 	req   TurnRequest
@@ -292,7 +305,7 @@ func (t *turnState) run() error {
 // runTools runs the calls the question may still make; the others get a
 // result saying why they did not run, so the conversation stays whole.
 func (t *turnState) runTools(calls []ToolCall, paused bool) Message {
-	deps := ToolDeps{Pool: t.r.Pool, Registry: t.r.Registry, MaxAnswer: t.r.MaxAnswer, Now: t.r.Now, Logf: t.r.Logf}
+	deps := ToolDeps{Pool: t.r.Pool, Registry: t.r.Registry, MaxAnswer: t.r.MaxAnswer, Now: t.r.Now, Logf: t.r.Logf, Page: t.page}
 	out := Message{Role: "user"}
 	for _, c := range calls {
 		why := ""
