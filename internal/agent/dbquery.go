@@ -123,6 +123,26 @@ func (r *Reconciler) dbQuery(ctx context.Context, j proto.Job) proto.JobResult {
 		if err != nil {
 			return fail("Could not check the database: %v", err)
 		}
+		// A part's other databases are checked too (#733), their tables and
+		// sequences named database/name.
+		for _, other := range q.Database.Also {
+			if !userNameRe.MatchString(other) {
+				return fail("The part names a database Stackstead does not make: %q.", other)
+			}
+			o, err := checkDatabase(ctx, ex, name, other, j.ID)
+			if err != nil {
+				return fail("Could not check the database %s: %v", other, err)
+			}
+			for _, t := range o.Tables {
+				t.Name = other + "/" + t.Name
+				c.Tables = append(c.Tables, t)
+			}
+			for _, x := range o.Sequences {
+				x.Name = other + "/" + x.Name
+				c.Sequences = append(c.Sequences, x)
+			}
+			c.Views += o.Views
+		}
 		res.DBQuery = &proto.DBQueryResult{Check: c}
 		return res
 	case proto.DBQueryStop:

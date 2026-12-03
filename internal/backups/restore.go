@@ -64,13 +64,15 @@ type Check struct {
 
 // member is one service a restore copies.
 type member struct {
-	Live    uuid.UUID         `json:"live"`
-	Copy    uuid.UUID         `json:"copy"`
-	Name    string            `json:"name"`
-	Kind    string            `json:"kind"`
-	Engine  string            `json:"engine,omitempty"`
-	User    string            `json:"user,omitempty"`   // a Postgres database's user and
-	DBName  string            `json:"dbName,omitempty"` // database; empty means app
+	Live   uuid.UUID `json:"live"`
+	Copy   uuid.UUID `json:"copy"`
+	Name   string    `json:"name"`
+	Kind   string    `json:"kind"`
+	Engine string    `json:"engine,omitempty"`
+	User   string    `json:"user,omitempty"`   // a Postgres database's user and
+	DBName string    `json:"dbName,omitempty"` // database; empty means app
+	// Also are a PostgreSQL part's other databases (#733), restored with it.
+	Also    []string          `json:"also,omitempty"`
 	Parts   []string          `json:"parts"`
 	Points  map[string]string `json:"points"`  // part -> snapshot
 	Volumes map[string]string `json:"volumes"` // live volume -> the copy's new one
@@ -342,7 +344,7 @@ func (d *Deps) newMember(ctx context.Context, q db.Querier, c actions.Call, live
 	m := member{Live: live, Copy: uuid.Must(uuid.NewV7()), Name: name, Kind: kind, Parts: parts, Points: map[string]string{}, Volumes: map[string]string{}}
 	if kind == "database" {
 		ds, _ := databaseSettings(ctx, q, live)
-		m.Engine, m.User, m.DBName = ds.Engine, ds.User, ds.DBName
+		m.Engine, m.User, m.DBName, m.Also = ds.Engine, ds.User, ds.DBName, ds.Databases
 	}
 	ds, err := deploys.RunningOf(ctx, q, d.Box, live)
 	if err != nil {
@@ -1026,7 +1028,7 @@ func (d *Deps) startRestore(ctx context.Context, tx pgx.Tx, c actions.Call, in *
 // ref names the member's copy for a helper job, with the live database's
 // user and database (the copy runs with the same settings).
 func (m member) ref() *proto.DBRef {
-	return databases.Ref(m.Copy.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName})
+	return databases.Ref(m.Copy.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName, Databases: m.Also})
 }
 
 // liveRef is the live database a copy is restored beside: the helper reads
@@ -1036,7 +1038,7 @@ func (m member) liveRef() *proto.DBRef {
 	if m.Live == uuid.Nil {
 		return nil
 	}
-	return databases.Ref(m.Live.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName})
+	return databases.Ref(m.Live.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName, Databases: m.Also})
 }
 
 // databaseSettings reads a database service's own settings, which sit

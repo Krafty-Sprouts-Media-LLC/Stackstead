@@ -255,6 +255,25 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 		return fail("The database copy is not running.")
 	}
 	user, db := b.Into.Database.PGUser(), b.Into.Database.PGName()
+	// A part with more than one database is backed up as one file of them
+	// all (#733): the restore point says which it holds, whatever the part
+	// has now.
+	bundle, err := r.snapshotHolds(ctx, b.Repo, pw, b.SnapshotID, pgBundleFile)
+	if err != nil {
+		return fail("Could not list what the restore point holds: %s", resticMessage(err))
+	}
+	if bundle {
+		return r.restorePGBundle(ctx, res, b, pw, execIn(ex, name))
+	}
+	if also := b.Into.Database.Also; len(also) > 0 {
+		// A backup from before the others were added: the copy still gets
+		// them, empty, so the parts linked to them keep working.
+		for _, n := range also {
+			if err := pgMakeDatabase(ctx, execIn(ex, name), user, db, n); err != nil {
+				return fail("Could not make the database %s in the copy: %v", n, err)
+			}
+		}
+	}
 	// The roles the dump's schema names are made first, so its tables keep
 	// their owners (#808). pg_restore reads only the dump's table of
 	// contents for this, so restic is stopped early, and its error then is
@@ -328,6 +347,51 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 		res.Backup.Tables = append(res.Backup.Tables, proto.Count{Name: t, N: v})
 	}
 	res.Backup.Saved = &proto.BackupSaved{Tables: int64(len(res.Backup.Tables))}
+	return res
+}
+
+// snapshotHolds reports whether a restore point holds the file name.
+func (r *Reconciler) snapshotHolds(ctx context.Context, repo proto.Repo, pw []byte, snapshot, name string) (bool, error) {
+	var out bytes.Buffer
+	if _, err := r.Restic.Run(ctx, repo, pw, []string{"ls", "--json", snapshot}, nil, nil, &out); err != nil {
+		return false, err
+	}
+	for _, line := range bytes.Split(out.Bytes(), []byte("\n")) {
+		var n struct {
+			Type string `json:"struct_type"`
+			Path string `json:"path"`
+		}
+		if json.Unmarshal(line, &n) == nil && n.Type == "node" && n.Path == "/"+name {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// restorePGBundle loads a databases.tar into the database copy (#733).
+func (r *Reconciler) restorePGBundle(ctx context.Context, res proto.JobResult, b *proto.BackupJob, pw []byte, into DBExec) proto.JobResult {
+	var source DBExec
+	sourceUser := ""
+	if live := b.Database; live != nil && live.Engine == "postgres" && live.ServiceID != "" {
+		if ex, ok := r.Driver.(ContainerExec); ok {
+			if n, err := r.runningContainer(ctx, live.ServiceID); err == nil {
+				source, sourceUser = execIn(ex, n), live.PGUser()
+			}
+		}
+	}
+	open := func(w io.Writer) error {
+		_, err := r.Restic.Run(ctx, b.Repo, pw, []string{"dump", b.SnapshotID, pgBundleFile}, nil, nil, w)
+		return err
+	}
+	owners, counts, err := pgLoadBundle(ctx, into, b.Into.Database.PGUser(), b.Into.Database.PGName(), b.Into.Database.Also, open, source, sourceUser)
+	owners.result(res.Backup)
+	res.Detail = owners.words()
+	if err != nil {
+		res.OK, res.Message = false, "The restore failed: "+resticMessage(err)
+		return res
+	}
+	res.Backup.Tables = counts
+	res.Backup.Saved = &proto.BackupSaved{Tables: int64(len(counts))}
 	return res
 }
 

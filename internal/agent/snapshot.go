@@ -46,6 +46,9 @@ type Snapshots struct {
 	Now    func() time.Time
 	// User and DB are the Postgres user and database; empty means app.
 	User, DB string
+	// Also are the part's other databases (#733): each is dumped beside
+	// the main one, into <deployment>.<name>.dump, and put back with it.
+	Also []string
 	// Disk gives the free and total bytes of the disk path is on; nil
 	// measures it (#598).
 	Disk func(path string) (free, total uint64, err error)
@@ -62,6 +65,9 @@ type SnapshotRecord struct {
 	PGVersion string    `json:"pgVersion"`
 	Commit    string    `json:"commit"`
 	TakenAt   time.Time `json:"takenAt"`
+	// Others are the part's other databases' dumps, by name, with their
+	// checksums (#733).
+	Others map[string]string `json:"others,omitempty"`
 }
 
 // TooBigError is a database over the size a snapshot is taken for.
@@ -113,7 +119,16 @@ func (s *Snapshots) Take(ctx context.Context, databaseID, deploymentID, commit s
 	if !safeName.MatchString(databaseID) || !safeName.MatchString(deploymentID) {
 		return proto.Snapshot{}, errors.New("a snapshot is named by its database and deployment ids")
 	}
-	size, err := s.query(ctx, "select pg_database_size(current_database())")
+	for _, n := range s.Also {
+		if !userNameRe.MatchString(n) {
+			return proto.Snapshot{}, fmt.Errorf("%q is not a database Stackstead makes", n)
+		}
+	}
+	sizeQ := "select pg_database_size(current_database())"
+	if len(s.Also) > 0 {
+		sizeQ = "select pg_database_size(current_database()) + coalesce(sum(pg_database_size(datname)), 0) from pg_database where datname in ('" + strings.Join(s.Also, "', '") + "')"
+	}
+	size, err := s.query(ctx, sizeQ)
 	if err != nil {
 		return proto.Snapshot{}, snapshotError("The database could not be asked its size: " + err.Error())
 	}
@@ -166,6 +181,42 @@ func (s *Snapshots) Take(ctx context.Context, databaseID, deploymentID, commit s
 		return fail(closeErr)
 	}
 
+	// The part's other databases, each beside it.
+	var others map[string]string
+	var otherFiles []string
+	failMain := fail
+	failOthers := func(err error) (proto.Snapshot, error) {
+		for _, f := range otherFiles {
+			_ = os.Remove(f)
+		}
+		return failMain(err)
+	}
+	for _, n := range s.Also {
+		file := filepath.Join(dir, deploymentID+"."+n+".dump.partial")
+		_ = os.Remove(file)
+		ow, err := s.create(file)
+		if err != nil {
+			return failOthers(diskError(err))
+		}
+		otherFiles = append(otherFiles, file)
+		oh := sha256.New()
+		se, derr := s.Exec(ctx, []string{"pg_dump", "-U", cmp.Or(s.User, "app"), "-d", n, "--format=custom"}, nil, io.MultiWriter(ow, oh))
+		cerr := ow.Close()
+		switch {
+		case isDiskFull(derr) || isDiskFull(cerr):
+			return failOthers(snapshotError("The disk on this server is full, so the snapshot could not be written. The earlier snapshots are kept."))
+		case derr != nil:
+			return failOthers(snapshotError("pg_dump of " + n + " failed: " + strings.TrimSpace(lastLines(se, 5)+" "+derr.Error())))
+		case cerr != nil:
+			return failOthers(cerr)
+		}
+		if others == nil {
+			others = map[string]string{}
+		}
+		others[n] = hex.EncodeToString(oh.Sum(nil))
+	}
+	fail = failOthers
+
 	kept := s.records(dir)
 	if len(kept) > 0 {
 		sizes := make([]int64, 0, len(kept))
@@ -177,10 +228,16 @@ func (s *Snapshots) Take(ctx context.Context, databaseID, deploymentID, commit s
 			return fail(snapshotError(fmt.Sprintf("The snapshot is far smaller than the earlier ones (%s against %s), so it counts as failed.", dumpSize(cw.n), dumpSize(median))))
 		}
 	}
-	rec := SnapshotRecord{Size: cw.n, SHA256: hex.EncodeToString(h.Sum(nil)), PGVersion: version, Commit: commit, TakenAt: s.now().UTC()}
+	rec := SnapshotRecord{Size: cw.n, SHA256: hex.EncodeToString(h.Sum(nil)), PGVersion: version, Commit: commit, TakenAt: s.now().UTC(), Others: others}
 	raw, _ := json.Marshal(rec)
 	if err := os.WriteFile(filepath.Join(dir, deploymentID+".json"), raw, 0o600); err != nil {
 		return fail(diskError(err))
+	}
+	for _, f := range otherFiles {
+		if err := os.Rename(f, strings.TrimSuffix(f, ".partial")); err != nil {
+			_ = os.Remove(filepath.Join(dir, deploymentID+".json"))
+			return fail(err)
+		}
 	}
 	if err := os.Rename(partial, final); err != nil {
 		_ = os.Remove(filepath.Join(dir, deploymentID+".json"))
@@ -192,6 +249,9 @@ func (s *Snapshots) Take(ctx context.Context, databaseID, deploymentID, commit s
 	all := s.records(dir)
 	for i := keep; i < len(all) && keep > 0; i++ {
 		_ = os.Remove(filepath.Join(dir, all[i].id+".dump"))
+		for n := range all[i].Others {
+			_ = os.Remove(filepath.Join(dir, all[i].id+"."+n+".dump"))
+		}
 		_ = os.Remove(filepath.Join(dir, all[i].id+".json"))
 		removed = append(removed, filepath.Join(dir, all[i].id+".dump"))
 	}
@@ -249,6 +309,30 @@ func (s *Snapshots) Restore(ctx context.Context, databaseID, path, sum string) (
 	if hex.EncodeToString(h.Sum(nil)) != sum {
 		return "", snapshotError("The snapshot file changed since it was taken, so it is not restored.")
 	}
+	// The part's other databases' dumps, checked before anything changes.
+	var others []string
+	if raw, err := os.ReadFile(strings.TrimSuffix(path, ".dump") + ".json"); err == nil {
+		var rec SnapshotRecord
+		if json.Unmarshal(raw, &rec) == nil {
+			for n, want := range rec.Others {
+				if !userNameRe.MatchString(n) {
+					return "", snapshotError("The snapshot names a database Stackstead does not make.")
+				}
+				of, err := os.Open(strings.TrimSuffix(path, ".dump") + "." + n + ".dump")
+				if err != nil {
+					return "", snapshotError("The snapshot of " + n + " is no longer on the server, so nothing is restored.")
+				}
+				oh := sha256.New()
+				_, cerr := io.Copy(oh, of)
+				_ = of.Close()
+				if cerr != nil || hex.EncodeToString(oh.Sum(nil)) != want {
+					return "", snapshotError("The snapshot of " + n + " changed since it was taken, so nothing is restored.")
+				}
+				others = append(others, n)
+			}
+			slices.Sort(others)
+		}
+	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
@@ -288,6 +372,29 @@ func (s *Snapshots) Restore(ctx context.Context, databaseID, path, sum string) (
 	}
 	if err != nil {
 		return "", snapshotError("The restore failed, so nothing changed: " + strings.TrimSpace(lastLines(stderr, 5)))
+	}
+	// Then each other database, each in its own transaction: one that fails
+	// is left as it was, and says so.
+	for i, n := range others {
+		file := strings.TrimSuffix(path, ".dump") + "." + n + ".dump"
+		_, _ = s.Exec(ctx, append(append([]string{"psql"}, who...), "-v", "ON_ERROR_STOP=1", "-Atc",
+			"select count(pg_terminate_backend(pid)) from pg_stat_activity where datname = '"+n+"' and pid <> pg_backend_pid()"), nil, io.Discard)
+		loadOther := func(flags []string) (string, error) {
+			of, err := os.Open(file)
+			if err != nil {
+				return "", err
+			}
+			defer func() { _ = of.Close() }()
+			return s.Exec(ctx, append([]string{"pg_restore", "-U", who[1], "-d", n, "--single-transaction", "--clean", "--if-exists", "--exit-on-error"}, flags...), of, io.Discard)
+		}
+		se, err := loadOther(flags)
+		if flags == nil && ownersError(se, err) {
+			se, err = loadOther(noOwnerFlags)
+		}
+		if err != nil {
+			done := append([]string{who[3]}, others[:i]...)
+			return "", snapshotError("Put back " + strings.Join(done, ", ") + ", but " + n + " did not load, so it is as it was: " + strings.TrimSpace(lastLines(se, 5)))
+		}
 	}
 	return owners.words(), nil
 }
@@ -348,6 +455,9 @@ func (r *Reconciler) snapshotJob(ctx context.Context, j proto.Job) proto.JobResu
 		ref = j.Restore.Database
 	}
 	s.User, s.DB = ref.PGUser(), ref.PGName()
+	if ref != nil {
+		s.Also = ref.Also
+	}
 	switch {
 	case j.Kind == proto.JobSnapshot && j.Snapshot != nil:
 		snap, err := s.Take(ctx, j.Service.ID, j.Snapshot.DeploymentID, j.Snapshot.Commit, j.Snapshot.Keep, j.Snapshot.MaxBytes)

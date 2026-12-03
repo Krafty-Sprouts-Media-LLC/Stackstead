@@ -425,6 +425,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	s.mountServiceMetrics(h)
 	s.mountDatabaseTools(h)
+	s.mountDatabaseMore(h)
 	s.mountPITR(h)
 	s.mountDatabaseUsers(h)
 	s.mountDatabaseUpgrades(h)

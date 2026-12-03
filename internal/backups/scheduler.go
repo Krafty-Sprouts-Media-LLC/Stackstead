@@ -510,6 +510,11 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 		fail("The server did not say which restore point it made.")
 		return
 	}
+	if missed := missedDatabases(j.Backup, res.Backup); len(missed) > 0 {
+		// A helper from before #733 dumps the main database only.
+		fail("The server's helper backed up only the main database, not " + strings.Join(missed, ", ") + ". Update the helper on that server.")
+		return
+	}
 	var vols []string
 	if r.Part == PartVolumes && j.Backup != nil {
 		vols = j.Backup.Volumes
@@ -854,4 +859,19 @@ func (d *Deps) nearlyFull(ctx context.Context, ws, storage uuid.UUID, name strin
 	if d.Notify != nil {
 		d.Notify.StorageNearlyFull(ctx, ws, storage, name, used, limit)
 	}
+}
+
+// missedDatabases are the databases a backup job asked for that its result
+// does not hold (#733).
+func missedDatabases(b *proto.BackupJob, res *proto.BackupResult) []string {
+	if b == nil || b.Database == nil || len(b.Database.Also) == 0 {
+		return nil
+	}
+	var out []string
+	for _, n := range b.Database.Also {
+		if !slices.Contains(res.Databases, n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }

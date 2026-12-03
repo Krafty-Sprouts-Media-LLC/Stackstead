@@ -129,6 +129,9 @@ type planPart struct {
 	Source   json.RawMessage `json:"source,omitempty"`
 	// Databases are the databases it is linked to, by their old ids.
 	Databases []uuid.UUID `json:"databases,omitempty"`
+	// Names are, by the old database's id, the other databases of that
+	// PostgreSQL part it is linked to as well (#733).
+	Names map[string][]string `json:"names,omitempty"`
 }
 
 // planVar is a variable: a secret by its name only, never its value.
@@ -210,7 +213,9 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 		}
 		rows, err := tx.Query(ctx, `select s.id, s.name, s.kind, s.image, s.tag, s.group_id, s.settings, s.source,
 				coalesce((select array_agg(l.database_id order by l.created_at, ld.name) from database_links l join services ld on ld.id = l.database_id
-					where l.service_id = s.id and ld.workspace_id = $1), '{}')
+					where l.service_id = s.id and ld.workspace_id = $1), '{}'),
+				(select jsonb_object_agg(l.database_id::text, to_jsonb(l.names)) from database_links l
+					where l.service_id = s.id and cardinality(l.names) > 0)
 			from services s where s.workspace_id = $1 and s.environment_id = $2 and s.restore_of is null order by lower(s.name), s.id`,
 			c.WorkspaceID, e.ID)
 		if err != nil {
@@ -218,7 +223,7 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 		}
 		e.Parts, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (planPart, error) {
 			var x planPart
-			return x, r.Scan(&x.ID, &x.Name, &x.Kind, &x.Image, &x.Tag, &x.Group, &x.Settings, &x.Source, &x.Databases)
+			return x, r.Scan(&x.ID, &x.Name, &x.Kind, &x.Image, &x.Tag, &x.Group, &x.Settings, &x.Source, &x.Databases, &x.Names)
 		})
 		if err != nil {
 			return projects.PartsGone{}, err
@@ -677,7 +682,11 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 		// DATABASE_URL (#1257).
 		for i, db := range p.Databases {
 			if to, ok := ids[db]; ok {
-				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at) values ($1, $2, now() + $3::int * interval '1 millisecond') on conflict do nothing`, to, app, i); err != nil {
+				names := p.Names[db.String()]
+				if names == nil {
+					names = []string{}
+				}
+				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at, names) values ($1, $2, now() + $3::int * interval '1 millisecond', $4) on conflict do nothing`, to, app, i, names); err != nil {
 					return reviveEnv{}, err
 				}
 			}

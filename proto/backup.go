@@ -85,6 +85,19 @@ type DBRef struct {
 	Engine    string `json:"engine"`
 	User      string `json:"user,omitempty"`
 	Name      string `json:"name,omitempty"`
+	// Also are a PostgreSQL part's other databases, beside Name (#733):
+	// each is backed up, restored, moved and given its users with it. An
+	// older helper ignores them.
+	Also []string `json:"also,omitempty"`
+}
+
+// PGAll is every database of a PostgreSQL part: its main one, then Also.
+func (d *DBRef) PGAll() []string {
+	out := []string{d.PGName()}
+	if d != nil {
+		out = append(out, d.Also...)
+	}
+	return out
 }
 
 // PGUser is the Postgres user to run as.
@@ -121,10 +134,13 @@ type RestoreTarget struct {
 // BackupResult is what a backup job reports.
 type BackupResult struct {
 	SnapshotIDs map[string]string `json:"snapshotIds,omitempty"` // by part
-	Bytes       int64             `json:"bytes,omitempty"`       // added to the repository
-	RepoBytes   int64             `json:"repoBytes,omitempty"`   // the repository's size
-	Wraps       [][]byte          `json:"wraps,omitempty"`       // in WrapTo's order
-	Tables      []Count           `json:"tables,omitempty"`
+	// Databases are the PostgreSQL databases a database backup holds
+	// (#733); empty from a helper older than that.
+	Databases []string `json:"databases,omitempty"`
+	Bytes     int64    `json:"bytes,omitempty"`     // added to the repository
+	RepoBytes int64    `json:"repoBytes,omitempty"` // the repository's size
+	Wraps     [][]byte `json:"wraps,omitempty"`     // in WrapTo's order
+	Tables    []Count  `json:"tables,omitempty"`
 	// Owners says how a PostgreSQL restore's tables came back (#1268):
 	// OwnersKept, or OwnersNone (owned by the database's main user, as
 	// before 1.6.1; OwnersWhy says why). "" from an older helper.

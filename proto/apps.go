@@ -360,6 +360,8 @@ type Job struct {
 	DBMove *DBMoveJob `json:"dbMove,omitempty"`
 	// DBUser makes, removes or proves an app's database user (proto/dbuser.go).
 	DBUser *DBUserJob `json:"dbUser,omitempty"`
+	// DBMake is another database made in a PostgreSQL part (proto/dbuser.go).
+	DBMake *DBMakeJob `json:"dbMake,omitempty"`
 	// Files is one operation on a volume (proto/files.go).
 	Files *FilesJob `json:"files,omitempty"`
 	// DiskClear is the images a JobDiskClear removes (proto/disk.go).

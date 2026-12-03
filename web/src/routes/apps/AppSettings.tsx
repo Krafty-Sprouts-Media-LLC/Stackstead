@@ -1205,6 +1205,7 @@ export function AppSettingsPane({
 		icon: UsersIcon,
 		custom: (
 			<div className="grid gap-6">
+				{dl.databases}
 				<div>
 					<h3 className="mb-1 text-ui font-medium text-ink-2">Parts that use it</h3>
 					{dl.links}

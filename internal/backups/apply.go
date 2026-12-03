@@ -446,6 +446,12 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 			renamed, _, err = renameVolumes(restored, env, x.renames())
 		}
 		if err == nil {
+			// The data volume holds every database the part has now (the
+			// restore made those missing from the backup), so its list never
+			// shrinks with settings from before one was added (#733).
+			var now []string
+			_ = d.Pool.QueryRow(ctx, `select coalesce(array(select jsonb_array_elements_text(settings->'database'->'databases')), '{}') from services where id = $1`, main.Live).Scan(&now)
+			renamed = keepDatabases(renamed, now)
 			_, err = d.Pool.Exec(ctx, `update services set settings = $2 where id = $1`, main.Live, renamed)
 		}
 		if err != nil {
@@ -736,4 +742,34 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 				}}, nil
 		},
 	})
+}
+
+// keepDatabases adds to settings' list of a PostgreSQL part's other
+// databases each of now it lacks (#733); other settings are as they are.
+func keepDatabases(settings []byte, now []string) []byte {
+	if len(now) == 0 {
+		return settings
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(settings, &top) != nil || len(top["database"]) == 0 {
+		return settings
+	}
+	var dbs map[string]json.RawMessage
+	if json.Unmarshal(top["database"], &dbs) != nil {
+		return settings
+	}
+	var list []string
+	_ = json.Unmarshal(dbs["databases"], &list)
+	for _, n := range now {
+		if !slices.Contains(list, n) {
+			list = append(list, n)
+		}
+	}
+	dbs["databases"], _ = json.Marshal(list)
+	top["database"], _ = json.Marshal(dbs)
+	out, err := json.Marshal(top)
+	if err != nil {
+		return settings
+	}
+	return out
 }
