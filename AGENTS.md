@@ -69,6 +69,7 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 - `internal/install`: serves the install script, the internal CA certificate and the helper binaries.
 - `internal/backups`: backups of services: where they go, when they run, what they keep; the helpers run restic.
 - `internal/logs`: searches a service's kept output on its helper, with every line cleaned first.
+- `internal/logkeep`: keeps lines on disk, a day file each, and searches them: services' output on a helper, and the control server's and each helper's own log.
 - `internal/loglevel`: works out how serious a line of app output is.
 - `internal/metrics`: stores the samples helpers send and answers range queries for the charts.
 - `internal/alerts`: one row per problem, said through the notification outbox.

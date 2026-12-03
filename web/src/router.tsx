@@ -434,7 +434,7 @@ const controlRoute = createRoute({
 	component: () => <ControlPage tab="overview" />,
 })
 
-const CONTROL_TABS = new Set(['settings'])
+const CONTROL_TABS = new Set(['logs', 'settings'])
 
 const controlTabRoute = createRoute({
 	getParentRoute: () => wsRoute,

@@ -22,32 +22,31 @@ import {
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { copy } from '@/components/copy'
 import { Glyph } from '@/components/glyph'
+import {
+	byTime,
+	clock,
+	dayOf,
+	download,
+	Facet,
+	LIVE_EVERY_MS,
+	LIVE_MS,
+	LogChart,
+	LogFind,
+	LogFoot,
+	LogRow,
+	SPAN_MS,
+	TIMES,
+	type Time,
+	toCsv,
+	today,
+	tzOffset,
+} from '@/components/logs7'
 import { EVERY_PART } from '@/components/part-pick'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { FailedDeployOutput } from '@/routes/apps/part/Logs'
 import { bannerText, withStopped } from '@/routes/apps/part/stopped'
 import { useCurrentWorkspace } from '@/workspace'
-
-/** The time choices, as the drawing has them. Live is one of them. */
-const TIMES: [value: Time, label: string][] = [
-	['live', 'Live'],
-	['1h', 'The last hour'],
-	['24h', 'The last 24 hours'],
-	['7d', 'The last 7 days'],
-	['range', 'Pick a range…'],
-]
-type Time = 'live' | '1h' | '24h' | '7d' | 'range'
-
-const SPAN_MS: Record<Exclude<Time, 'live' | 'range'>, number> = {
-	'1h': 3_600_000,
-	'24h': 86_400_000,
-	'7d': 7 * 86_400_000,
-}
-/** How far back Live looks each time it refreshes. */
-const LIVE_MS = 15 * 60_000
-const LIVE_EVERY_MS = 4_000
-const LINE_CHOICES = [100, 500, 1000, 5000]
 
 type Level = 'all' | 'error' | 'warn'
 
@@ -56,19 +55,6 @@ type Row = KeptLine & { part: string; partId: string; copy?: StoppedCopy }
 
 /** The address of one line: the app's Logs tab opens at that moment (Link). */
 const AT_PARAM = 'at'
-
-const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour12: false })
-const hhmm = (iso: string) =>
-	new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-/** The day of a line, in words: "Nov 29". Said only when the lines span more than one day. */
-const dayOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
-
-/** The screen's time zone, as the drawing says it: "UTC−5", "UTC+5.5". */
-export function tzOffset(d = new Date()) {
-	const m = -d.getTimezoneOffset()
-	const h = m / 60
-	return `UTC${m >= 0 ? '+' : '−'}${Number.isInteger(h) ? Math.abs(h) : Math.abs(h).toFixed(1)}`
-}
 
 /** Each part's colour (redesign/v7 L2_HUE): apps in their order, databases by engine. */
 const APP_HUES = ['bg-hue-app-1', 'bg-hue-app-2', 'bg-hue-app-3', 'bg-hue-app-4']
@@ -79,78 +65,6 @@ export function hueOf(s: ServiceSummary, apps: ServiceSummary[]) {
 	if (img.includes('meili') || img.includes('search') || img.includes('typesense')) return 'bg-hue-search'
 	if (img.includes('minio') || img.includes('garage')) return 'bg-hue-files'
 	return 'bg-hue-postgres'
-}
-
-/** A file name's date: 2026-11-29. */
-const today = () => new Date().toISOString().slice(0, 10)
-
-/** Sorts the lines oldest first; the stream reads top to bottom. */
-function byTime(a: KeptLine, b: KeptLine) {
-	return Date.parse(a.at) - Date.parse(b.at)
-}
-
-/** Lines to CSV: a header, then one row per line, quoted where needed. */
-function toCsv(rows: Row[]) {
-	const cell = (s: string) => `"${s.replaceAll('"', '""')}"`
-	return [
-		'time,part,level,message',
-		...rows.map((r) => [cell(r.at), cell(r.part), cell(r.level ?? ''), cell(r.text)].join(',')),
-	].join('\n')
-}
-
-/** Saves text as a file the browser downloads. */
-function download(name: string, text: string, type: string) {
-	const url = URL.createObjectURL(new Blob([text], { type }))
-	const a = document.createElement('a')
-	a.href = url
-	a.download = name
-	document.body.appendChild(a)
-	a.click()
-	a.remove()
-	URL.revokeObjectURL(url)
-}
-
-/** One filter on the rail (redesign/v7 .l7-f): a dot, a name, its errors, its count. */
-function Facet({
-	on,
-	label,
-	n,
-	err,
-	dot,
-	onClick,
-	v7,
-}: {
-	on: boolean
-	label: string
-	n: number
-	err?: number
-	dot?: string
-	onClick: () => void
-	v7: string
-}) {
-	return (
-		<button
-			type="button"
-			aria-pressed={on}
-			aria-label={`${label}, ${n} ${n === 1 ? 'line' : 'lines'}${err ? `, ${err} ${err === 1 ? 'error' : 'errors'}` : ''}`}
-			onClick={onClick}
-			data-v7={on ? `${v7}-on` : v7}
-			className={cn(
-				'flex h-8 items-center gap-2.25 rounded-8 px-2.5 text-left text-ui text-ink-2 transition-tg hover:bg-fill hover:text-ink',
-				'max-logs:h-7.5 max-logs:border max-logs:border-line',
-				on && 'bg-fill font-semibold text-ink',
-			)}
-		>
-			{dot && <i className={cn('size-2 flex-none rounded-half', dot)} aria-hidden="true" />}
-			<span className="min-w-0 flex-1 truncate">{label}</span>
-			{!!err && (
-				<span className="rounded-6 bg-err-soft px-1.5 text-tag leading-4.5 font-semibold text-err-ink">
-					{err}
-				</span>
-			)}
-			<span className="min-w-5.5 text-right text-note font-medium text-ink-3 tabular-nums">{n}</span>
-		</button>
-	)
 }
 
 /** The app's Logs tab. part is the address's part ('all' or a part's name). */
@@ -392,14 +306,6 @@ export function AppLogs({
 	}
 	const firstWithErrors = services.find((s) => partCount(s.id).err > 0)
 
-	const top = Math.max(1, ...buckets.map((b) => b.matches))
-	const chartFrom = buckets[0]?.at ?? page.data?.from
-	// The chart's last bar ends one step after it starts.
-	const step = buckets.length > 1 ? Date.parse(buckets[1].at) - Date.parse(buckets[0].at) : 0
-	const chartTo = buckets.length
-		? new Date(Date.parse(buckets[buckets.length - 1].at) + step).toISOString()
-		: page.data?.to
-
 	return (
 		<div
 			data-v7="l7"
@@ -506,21 +412,7 @@ export function AppLogs({
 					data-v7="l7-top"
 					className="flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-2.5"
 				>
-					<form onSubmit={submit} data-v7="l7-q" className="relative min-w-0 flex-1 basis-65">
-						<Glyph
-							name="search"
-							size="sm"
-							className="pointer-events-none absolute top-1/2 left-2.75 -translate-y-1/2 text-ink-3"
-						/>
-						<input
-							value={text}
-							onChange={(e) => setText(e.target.value)}
-							placeholder="Find text, as it is written, then Enter"
-							aria-label="Find text"
-							data-v7="l7-q-input"
-							className="h-8.5 w-full rounded-9 bg-fill pr-2.75 pl-8.5 text-ink shadow-edge transition-input outline-none placeholder:text-ink-3 focus:shadow-focus"
-						/>
-					</form>
+					<LogFind text={text} setText={setText} onSubmit={submit} />
 					{live && (
 						<button
 							type="button"
@@ -601,49 +493,14 @@ export function AppLogs({
 				</div>
 
 				{!live && buckets.length > 0 && (
-					<>
-						<div data-v7="l7-chart" className="flex h-11 items-end gap-0.75 px-3.5 pt-3">
-							{buckets.map((b, i) => {
-								const end = i + 1 < buckets.length ? buckets[i + 1].at : (chartTo ?? b.at)
-								return (
-									<button
-										key={b.at}
-										type="button"
-										data-v7="l7-bar"
-										data-tip={`${b.matches} lines${b.errors ? `, ${b.errors} errors` : ''}`}
-										aria-label={`${b.matches} lines`}
-										className="relative h-bar flex-1 overflow-hidden rounded-t-3 rounded-b-1 bg-fill-2 transition-bg hover:bg-line-strong"
-										style={
-											{
-												'--h': `${Math.round((b.matches / top) * 100)}%`,
-												'--e': `${b.matches ? Math.round((b.errors / b.matches) * 100) : 0}%`,
-											} as React.CSSProperties
-										}
-										onClick={() => {
-											setTime('range')
-											setRange({ from: b.at, to: end })
-										}}
-									>
-										<span className="absolute inset-x-0 bottom-0 h-bar-err bg-err opacity-80" />
-									</button>
-								)
-							})}
-						</div>
-						<div
-							data-v7="l7-axis"
-							className="flex justify-between border-b border-line px-3.5 pt-1 pb-2.5 text-mini text-ink-3"
-						>
-							{chartFrom && chartTo && (
-								<>
-									<span>{hhmm(chartFrom)}</span>
-									<span>
-										{hhmm(new Date((Date.parse(chartFrom) + Date.parse(chartTo)) / 2).toISOString())}
-									</span>
-									<span>{hhmm(chartTo)}</span>
-								</>
-							)}
-						</div>
-					</>
+					<LogChart
+						buckets={buckets}
+						to={page.data?.to}
+						onPick={(from, to) => {
+							setTime('range')
+							setRange({ from, to })
+						}}
+					/>
 				)}
 
 				<div
@@ -715,150 +572,45 @@ export function AppLogs({
 										{bannerText(r.copy, r.part || r.copy.part)}
 									</div>
 								)}
-								<div
-									data-v7={r.copy ? 'l7-line-old' : r.level === 'error' ? 'l7-line-err' : 'l7-line'}
-									className={cn(
-										'group grid items-baseline gap-3 px-4 py-0.5',
-										// An error line keeps its tint under the pointer, as drawn.
-										r.level !== 'error' && 'hover:bg-log-hover',
-										times ? 'grid-cols-log-line' : 'grid-cols-log-line-bare',
-										r.level === 'error' && 'bg-log-err',
-										r.copy && 'shadow-log-old',
-										isHit && 'bg-log-hit',
-									)}
-								>
-									{times && (
-										<span data-v7="l7-t" className="text-log-time tabular-nums">
-											{clock(r.at)}
-										</span>
-									)}
-									<span
-										data-v7="l7-p"
-										className="flex min-w-0 items-center gap-1.75 truncate font-sans text-log-part"
-									>
-										<i
-											className={cn('size-1.75 flex-none rounded-half', hueFor(r.partId))}
-											aria-hidden="true"
-										/>
-										{partName(r)}
-									</span>
-									<span
-										data-v7="l7-m"
-										className={cn(
-											'min-w-0 max-logs-s:col-span-full',
-											wrap
-												? 'overflow-hidden wrap-anywhere whitespace-pre-wrap'
-												: 'truncate whitespace-pre max-logs-s:wrap-anywhere max-logs-s:whitespace-pre-wrap',
-											r.level === 'error' && 'text-log-err-text',
-										)}
-									>
-										{r.level && (
-											<b
-												data-v7="l7-lv"
-												className={cn(
-													'mr-2 inline-block rounded-night px-1.25 align-log-tag font-sans text-log-tag font-semibold tracking-log-tag uppercase',
-													r.level === 'error'
-														? 'bg-log-err-tag text-log-err-tag-ink'
-														: 'bg-log-warn-tag text-log-warn-tag-ink',
-												)}
-											>
-												{r.level === 'error' ? 'Error' : 'Warn'}
-											</b>
-										)}
-										{r.text}
-									</span>
-									<span
-										data-v7="l7-a"
-										className="flex gap-1 opacity-0 transition-acts group-focus-within:opacity-100 group-hover:opacity-100 max-logs-s:col-start-3 max-logs-s:row-start-1 max-logs-s:opacity-100"
-									>
-										{r.cursor && (
-											<>
-												<button
-													type="button"
-													data-tip="The lines just before and after, from the same part"
-													className="rounded-6 bg-log-act px-2 py-1 font-sans text-mini leading-none font-medium text-log-act-ink hover:bg-log-act-hover"
-													onClick={() =>
-														setAround({
-															key: viewKey,
-															cursor: r.cursor ?? '',
-															part: r.part,
-															partId: r.partId,
-															at: r.at,
-														})
-													}
-												>
-													Around
-												</button>
-												<button
-													type="button"
-													data-tip="Copy a link to this line"
-													className="rounded-6 bg-log-act px-2 py-1 font-sans text-mini leading-none font-medium text-log-act-ink hover:bg-log-act-hover"
-													onClick={() => linkTo(r)}
-												>
-													Link
-												</button>
-											</>
-										)}
-									</span>
-								</div>
+								<LogRow
+									at={r.at}
+									level={r.level}
+									text={r.text}
+									cursor={r.cursor}
+									who={partName(r)}
+									dot={hueFor(r.partId)}
+									times={times}
+									wrap={wrap}
+									old={!!r.copy}
+									hit={isHit}
+									aroundTip="The lines just before and after, from the same part"
+									onAround={() =>
+										setAround({
+											key: viewKey,
+											cursor: r.cursor ?? '',
+											part: r.part,
+											partId: r.partId,
+											at: r.at,
+										})
+									}
+									onLink={() => linkTo(r)}
+								/>
 							</Fragment>
 						)
 					})}
 				</div>
 
-				<div
-					data-v7="l7-foot"
-					className="flex flex-wrap items-center gap-2.5 border-t border-line px-3 py-2 text-note text-ink-3"
-				>
-					<span className="tabular-nums">
-						{rows.length} {rows.length === 1 ? 'line' : 'lines'}
-					</span>
-					<select
-						aria-label="How many lines"
-						value={limit}
-						onChange={(e) => setLimit(Number(e.target.value))}
-						className="h-7 w-auto rounded-9 bg-bg px-2.75 text-note text-ink shadow-edge outline-none focus:shadow-focus"
-					>
-						{LINE_CHOICES.map((n) => (
-							<option key={n} value={n}>
-								At most {n}
-							</option>
-						))}
-					</select>
-					<span className="flex-1" />
-					<button
-						type="button"
-						data-v7="l7-tg"
-						className="h-7 rounded-7 px-2.5 text-note text-ink-2 hover:bg-fill hover:text-ink"
-						onClick={() => setNewest((v) => !v)}
-					>
-						{newest ? 'Newest first' : 'Oldest first'}
-					</button>
-					<button
-						type="button"
-						aria-pressed={wrap}
-						data-v7={wrap ? 'l7-tg-on' : 'l7-tg'}
-						className={cn(
-							'h-7 rounded-7 px-2.5 text-note text-ink-2 hover:bg-fill hover:text-ink',
-							wrap && 'bg-fill font-medium text-ink',
-						)}
-						onClick={() => setWrap((v) => !v)}
-					>
-						Wrap long lines
-					</button>
-					<button
-						type="button"
-						aria-pressed={times}
-						data-v7={times ? 'l7-tg-on' : 'l7-tg'}
-						className={cn(
-							'h-7 rounded-7 px-2.5 text-note text-ink-2 hover:bg-fill hover:text-ink',
-							times && 'bg-fill font-medium text-ink',
-						)}
-						onClick={() => setTimes((v) => !v)}
-					>
-						Times
-					</button>
-				</div>
+				<LogFoot
+					count={rows.length}
+					limit={limit}
+					setLimit={setLimit}
+					newest={newest}
+					setNewest={setNewest}
+					wrap={wrap}
+					setWrap={setWrap}
+					times={times}
+					setTimes={setTimes}
+				/>
 			</section>
 		</div>
 	)
