@@ -8,7 +8,7 @@ description: Every app gets a temporary address at once; add your own domains, w
 ## Before you start
 
 - You are an **owner or admin**. Developers and viewers see an app's domains but cannot add or remove them.
-- The app has a port set (**Settings, Network & ports, Port the app listens on**). Without one it has no web address.
+- The web part has a port set (**Settings**, the part, **Listens on**). Without one it has no web address.
 - The app's server has ports **80 and 443** open to the internet.
 - You can change DNS for the domain, at your DNS provider or in Cloudflare.
 
@@ -18,13 +18,13 @@ Every app with a port gets a temporary address from its server's IP, through ssl
 
 ## Steps
 
-1. Open the app, then **Settings, Domains**.
-2. Enter the domain, for example `shop.example.com`.
-3. Tick **Also answer on www and redirect it** if `www.shop.example.com` should redirect to it. It works the other way too: on `www.shop.example.com`, it sends `shop.example.com` to the www name.
-4. Choose **Add domain**.
-5. At your DNS provider, add an **A record** for `shop.example.com` pointing to the server's IP, for example `203.0.113.7`. With Cloudflare connected, Stackstead does this for you.
+1. Open the app, then its **Addresses** tab. Under **From the internet** is the table of the web part's addresses, with the row **Add a domain** on top.
+2. Enter the domain in **Add a domain: app.example.com**, for example `shop.example.com`.
+3. Tick **Make it the main address** if visitors should be sent to it from the other addresses. Choose **Add**.
+4. The tab shows the record to add where the domain's DNS is kept: its type (a bare domain takes an **A record** with the server's IP, for example `203.0.113.7`; a name under a domain takes a CNAME), with **Copy**, and says *Checking every few seconds. It usually takes a minute or two; it can take an hour.* With Cloudflare connected, Stackstead makes the record for you.
+5. When the record is found, the tab says *Found it. Issuing the certificate…*, and the address gets HTTPS.
 
-Domain changes apply at once; they are not staged and need no deploy.
+Address changes apply at once; they are not staged and need no deploy.
 
 ## The main address
 
@@ -36,7 +36,7 @@ Each app has one **main address**, the one it is known by. Every other address i
 
 The temporary address redirects once your domain is main, so links, cookies and sign-in callbacks all use one name. It is never removed: while the main domain has no working HTTPS certificate (DNS not pointed yet, or broken later), the other addresses serve the app instead of sending visitors to a broken address, and they redirect again as soon as it works.
 
-Any address can be made main, the temporary address too; the one that was main then redirects to it. A domain with **Only this path** set is part of a site, so it cannot be main. A change applies at once; the app's `PUBLIC_URL` follows with its next deploy.
+Any address can be made main with **Make main** in its row, the temporary address too; the one that was main then redirects to it. In an address's menu, **Send visitors to the main address** and **Serve the app here too** switch it between redirecting and serving. A change applies at once; the app's `PUBLIC_URL` follows with its next deploy.
 
 ## What every address gets
 
@@ -51,7 +51,7 @@ Stackstead's proxy answers every address with HTTPS, compresses what it sends (z
 
 ## What you should see
 
-*Added shop.example.com. HTTPS is set up as soon as its DNS points here.* The **Domains** list shows each address with its **DNS** and **HTTPS** state.
+The **Addresses** tab shows each address with its **HTTPS** and **DNS** state. Under it, **Inside the server** shows each part's private address and who reaches it.
 
 **DNS** says what the domain points to now:
 
@@ -83,13 +83,9 @@ While a domain's DNS is wrong, a deploy shows a **Warning**: *shop.example.com d
 
 ## Other options
 
-Under **More options** when you add a domain:
-
-- **Send visitors from http to https**: on by default, so plain HTTP redirects to HTTPS.
-- **Only this path**, for example `/api`: only addresses under that path reach this app. Leave it empty to serve the whole domain.
-- **Password**: a user name and a password of at least 12 characters. Visitors are asked for them before they see the site. A password on any of the app's domains protects its temporary address too, or the site would be open there.
-
-**Uploads**: each domain takes requests of up to 100 MB. In its row on the app's **Domains** settings, choose a larger limit (up to 10 GB) for an app that takes big uploads or imports. It applies at once.
+- **Password**: when the app has a password, an address answers only to visitors who give it, and a password on the app protects its temporary address too, or the site would be open there. In an address's menu, **No password on this address** opens that one address on purpose; it then says *No password, on purpose*, and is recorded in Activity.
+- **Largest upload**: each address takes requests of up to 100 MB. Under the table, choose a larger limit (up to 1 GB) for an app that takes big uploads or imports. It applies to every address at once.
+- **Remove** in an address's menu stops it reaching the app at once. Its DNS record is left as it is: remove it where the domain's DNS is kept. Its certificate is no longer renewed.
 
 ## Connect Cloudflare
 
@@ -120,7 +116,7 @@ It says *Apps now get addresses under apps.example.com, for example web.apps.exa
 
 | What you see | Does it matter | What to do |
 |---|---|---|
-| `Set the port booking-api listens on first, in its settings.` | An app without a port has no web address. | Set **Port the app listens on** in **Settings, Network & ports**, deploy, then add the domain. |
+| `Set the port booking-api listens on first, in its settings.` | An app without a port has no web address. | Set **Listens on** in the part's **Settings**, deploy, then add the domain. |
 | `shop example.com is not a domain name. Use one like shop.example.com.` | Nothing was added. | Check the spelling. |
 | `That is a temporary address; every app gets one by itself. Add a domain you own.` | sslip.io and nip.io addresses are made by Stackstead. | Add a domain you own. |
 | `shop.example.com is already in use. A domain can belong to one service.` | Nothing was added. | Remove it from the other service first. |
