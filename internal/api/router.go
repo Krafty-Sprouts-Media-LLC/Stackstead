@@ -115,8 +115,9 @@ type Deps struct {
 	// enables searching kept output.
 	LogJobs LogJobs
 	// OwnLog is the control server's own log (#880); nil answers that none
-	// is kept. OwnSecrets are the control server's own secrets (its
-	// database password), hidden in it as well as every service's.
+	// is kept. OwnSecrets are the secrets the control server is started
+	// with (its database password, its master key), hidden in it as well as
+	// every service's and every secret it keeps in its database (#1259).
 	OwnLog     *logkeep.Own
 	OwnSecrets []string
 	// Files moves files in and out of volumes as streams (issue #815); nil

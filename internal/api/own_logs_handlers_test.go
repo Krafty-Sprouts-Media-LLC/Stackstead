@@ -5,6 +5,8 @@ package api_test
 
 import (
 	"context"
+	"encoding/hex"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -13,7 +15,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -42,7 +46,7 @@ func lineTexts(out map[string]any) []string {
 }
 
 func TestControlLog_InstanceAdminsOnlyAndMasked(t *testing.T) {
-	own := logkeep.NewOwn(t.TempDir(), "control server")
+	own := logkeep.NewOwn(t.TempDir(), logkeep.ControlServer)
 	e := newServerEnvChange(t, nil, func(d *api.Deps) {
 		d.LogJobs = &fakeLogJobs{}
 		d.OwnLog = own
@@ -105,9 +109,17 @@ func TestHelperLog_AdminsSearchItMasked(t *testing.T) {
 		t.Fatal(err)
 	}
 	jobs.mu.Lock()
-	jobs.page = proto.LogPage{Lines: []proto.LogLine{{At: time.Now(), Text: "Could not pull: the registry said sk_live_hidden_value is wrong", Cursor: "2026-12-03.4"}}}
+	// A helper of 1.6.1's first builds kept its log where the control
+	// server's was, and does not say whose its page is: it is refused (#1259).
+	jobs.page = proto.LogPage{Lines: []proto.LogLine{{At: time.Now(), Text: "a control server line", Cursor: "2026-12-03.1"}}}
 	jobs.mu.Unlock()
 	base := "/api/v1/workspaces/" + ws + "/servers/" + server + "/logs"
+	if code, out := e.do(c, "GET", base+ownRange(), nil); code != 422 || strings.Contains(fmt.Sprint(out), "a control server line") {
+		t.Fatalf("an older helper's page = %d %v, want 422", code, out)
+	}
+	jobs.mu.Lock()
+	jobs.page = proto.LogPage{Writer: "helper", Lines: []proto.LogLine{{At: time.Now(), Text: "Could not pull: the registry said sk_live_hidden_value is wrong", Cursor: "2026-12-03.4"}}}
+	jobs.mu.Unlock()
 	code, out := e.do(c, "GET", base+ownRange()+"&q=pull&min=warn", nil)
 	got := strings.Join(lineTexts(out), "")
 	if code != 200 || !strings.Contains(got, "Could not pull") || strings.Contains(got, "sk_live_hidden_value") {
@@ -146,5 +158,45 @@ func TestHelperLog_OlderHelperSaysUpdate(t *testing.T) {
 	er, _ := out["error"].(map[string]any)
 	if msg, _ := er["message"].(string); code != 422 || !strings.Contains(msg, "older than Stackstead 1.6.1") {
 		t.Fatalf("older helper = %d %v", code, out)
+	}
+}
+
+// The control server's own secrets never show in its log (#1259): a backup
+// storage's secret key, an alert channel's token and a registry password
+// saved after the log is first read, and the ones it is started with.
+func TestControlLog_MasksTheControlServersOwnSecrets(t *testing.T) {
+	own := logkeep.NewOwn(t.TempDir(), logkeep.ControlServer)
+	e := newServerEnvChange(t, nil, func(d *api.Deps) {
+		d.LogJobs = &fakeLogJobs{}
+		d.OwnLog = own
+		d.OwnSecrets = []string{"pg-password-123", "\x01\x02master-key-bytes\x03"}
+		d.Backups = &backups.Deps{Pool: d.Pool, Box: d.Box, Online: func(uuid.UUID) bool { return false }, Logf: t.Logf}
+		d.Notify = &notify.Deps{Pool: d.Pool, Box: d.Box, Senders: map[string]notify.Sender{}, Logf: t.Logf}
+	})
+	c, ws := e.admin()
+	if code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/backups/storages", map[string]any{"name": "R2", "endpoint": "r2.example.com",
+		"bucket": "shop-backups", "accessKeyId": "AK1", "secretKey": "r2-secret-key-0123456789"}); code != 200 {
+		t.Fatalf("storage = %d %v", code, out)
+	}
+	if code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/notifications/channels", map[string]any{"kind": "telegram", "name": "Ops",
+		"chatId": "-100123", "secret": "123:TELEGRAM-BOT-TOKEN"}); code != 200 {
+		t.Fatalf("channel = %d %v", code, out)
+	}
+	if code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/integrations/registries", map[string]any{"server": "ghcr.io", "username": "bot", "token": "ghp_registrytoken0123"}); code != 200 {
+		t.Fatalf("registry = %d %v", code, out)
+	}
+	for _, s := range []string{"r2-secret-key-0123456789", "123:TELEGRAM-BOT-TOKEN", "ghp_registrytoken0123", "pg-password-123", hex.EncodeToString([]byte("\x01\x02master-key-bytes\x03"))} {
+		_, _ = own.Write([]byte("a line that leaks " + s + "\n"))
+	}
+	_ = own.Store.Flush()
+	code, out := e.do(c, "GET", "/api/v1/admin/control/logs"+ownRange(), nil)
+	got := strings.Join(lineTexts(out), "\n")
+	if code != 200 || strings.Count(got, "a line that leaks") != 5 {
+		t.Fatalf("control log = %d %v", code, out)
+	}
+	for _, s := range []string{"r2-secret", "TELEGRAM-BOT", "ghp_registry", "pg-password", "6d61737465"} {
+		if strings.Contains(got, s) {
+			t.Fatalf("%s left the control server: %s", s, got)
+		}
 	}
 }
