@@ -459,6 +459,52 @@ SCREENS.home7 = {
 		['strip title', 'main [data-tone] h3', '.v7c-alert .prob .t'],
 		['strip cause', 'main [data-tone] p', '.v7c-alert .prob .c'],
 		['strip fix', 'main [data-tone] > div > div:last-child', '.v7c-alert .prob .acts'],
+		// The fix in place (#850): "Give it", the sizes (the current one, the suggested one marked), Apply and restart.
+		[
+			'fix label',
+			'main [data-tone] > div > div:last-child > span:first-child',
+			'.v7c-alert .prob .acts > .small',
+			{ text: true },
+		],
+		['fix sizes', 'main [data-tone] [role="radiogroup"]', '.v7c-alert .prob .acts .seg'],
+		['fix size', 'main [data-tone] [role="radio"]', '.v7c-alert .prob .acts .seg button'],
+		[
+			'fix sizes words',
+			'main [data-tone] [role="radio"]',
+			'.v7c-alert .prob .acts .seg button',
+			{ each: true },
+		],
+		[
+			'fix suggested',
+			'main [data-tone] [role="radio"] > span',
+			'.v7c-alert .prob .acts .seg .tag',
+			{ text: true },
+		],
+		[
+			'fix apply',
+			'main [data-tone] > div > div:last-child > button:not([role])',
+			'.v7c-alert .prob .acts .btn.primary',
+			{ text: true },
+		],
+		// The build fix, the second strip: its strip, its button with the refresh icon, and See the log.
+		['build strip', 'main [data-tone] @1', '.h7-strips .v7c-alert:nth-child(2)'],
+		[
+			'build fix button',
+			'main [data-tone] > div > div:last-child > button:not([role]) @2',
+			'.h7-strips .v7c-alert:nth-child(2) .acts .btn.primary',
+			{ text: true },
+		],
+		[
+			'build fix icon',
+			'main [data-tone] > div > div:last-child > button:not([role]) svg @1',
+			'.h7-strips .v7c-alert:nth-child(2) .acts .btn.primary svg',
+		],
+		[
+			'build fix log',
+			'main [data-tone] > div > div:last-child > a @0',
+			'.h7-strips .v7c-alert:nth-child(2) .acts a.btn',
+			{ text: true },
+		],
 		['empty server note', 'main div.bg-side', '.e7o'],
 		['empty server note text', 'main div.bg-side > p', '.e7o p'],
 		['range switch', '[aria-label="Time range"]', '.v7c-how .seg'],
@@ -840,8 +886,11 @@ SCREENS.alerts7 = {
 	// Kept on purpose (each needs the owner's OK):
 	//  - the strip's title is a heading beside its level tag (shrinks to its words), the drawing's a full-width line;
 	//  - the rules list has the app's real words and numbers (two lines each), the drawing's one short line;
-	//  - the ended table's height follows how many ended in the sample.
-	allow: ['strip title.width', 'rule.height', 'rule line.height', 'ended table.height'],
+	//  - the ended table's height follows how many ended in the sample;
+	//  - the first strip is taller by a line: each live strip has its facts line (since when) and Quiet for an
+	//    hour and the menu beside the fix (the owner's default of 2026-11-23), so the cause wraps and the
+	//    words take a third line. The fix itself (its sizes, its button) is compared on Home, the same piece.
+	allow: ['strip title.width', 'strip.height', 'rule.height', 'rule line.height', 'ended table.height'],
 }
 SCREENS.backups7 = {
 	live: '/w1/backups',

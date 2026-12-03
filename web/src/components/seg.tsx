@@ -15,6 +15,8 @@ export function Seg<T extends string>({
 	small,
 	dark,
 	disabled,
+	current,
+	tint,
 }: {
 	label: string
 	value: T
@@ -26,8 +28,12 @@ export function Seg<T extends string>({
 	dark?: boolean
 	/** Choices that cannot be picked yet (Coming soon): greyed, and skipped by the arrow keys. */
 	disabled?: T[]
+	/** The choice that is what it is now (redesign/v7 .seg button.cur): struck through and not pickable; the others are the changes. */
+	current?: T
+	/** On a strip tinted by its state (redesign/v7 .v7c-alert .seg): the ground is the page's, seen through. */
+	tint?: boolean
 }) {
-	const off = (v: T) => disabled?.includes(v) ?? false
+	const off = (v: T) => (disabled?.includes(v) ?? false) || v === current
 	const move = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
 		const step = STEP[e.key]
 		if (!step) return
@@ -49,7 +55,11 @@ export function Seg<T extends string>({
 			role="radiogroup"
 			aria-label={label}
 			data-v7="seg"
-			className={cn('inline-flex flex-wrap gap-0.5 rounded-10 bg-fill p-0.75', dark && 'bg-term-seg')}
+			className={cn(
+				'inline-flex flex-wrap gap-0.5 rounded-10 p-0.75',
+				tint ? 'seg-tint' : 'bg-fill',
+				dark && 'bg-term-seg',
+			)}
 		>
 			{options.map(([v, name], i) => (
 				// biome-ignore lint/a11y/useSemanticElements: a segmented switch is a row of buttons that act as one radio group.
@@ -69,6 +79,8 @@ export function Seg<T extends string>({
 						dark
 							? 'text-term-seg-ink aria-checked:bg-term-seg-on aria-checked:text-term-seg-on-ink'
 							: 'text-ink-2 hover:text-ink aria-checked:bg-bg aria-checked:text-ink aria-checked:shadow-seg',
+						v === current &&
+							'pointer-events-none text-ink-3 line-through decoration-line-strong aria-disabled:opacity-100',
 					)}
 				>
 					{name}

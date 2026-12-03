@@ -10,3 +10,6 @@ func SetGenerationRetryDelay(d time.Duration) func() {
 	generationRetryDelay = d
 	return func() { generationRetryDelay = old }
 }
+
+// SystemFor is the system prompt for an actor.
+var SystemFor = systemFor

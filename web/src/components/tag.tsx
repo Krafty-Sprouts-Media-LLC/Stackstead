@@ -3,12 +3,24 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
-/** A small neutral tag. */
-export function Tag({ children, className }: { children: ReactNode; className?: string }) {
+/** A small neutral tag. mini is the 17px one inside a choice (with .seg button .tag's 2px margin), brand its brand-coloured form (redesign/v7 .tag.brand). */
+export function Tag({
+	children,
+	className,
+	mini,
+	brand,
+}: {
+	children: ReactNode
+	className?: string
+	mini?: boolean
+	brand?: boolean
+}) {
 	return (
 		<span
 			className={cn(
-				'inline-flex h-5 items-center gap-1 rounded-chip bg-fill px-1.75 text-tag font-medium whitespace-nowrap text-ink-2',
+				'inline-flex items-center gap-1 rounded-chip px-1.75 font-medium whitespace-nowrap',
+				mini ? 'ml-0.5 h-tag-mini text-pick-tag' : 'h-5 text-tag',
+				brand ? 'bg-brand-soft text-brand' : 'bg-fill text-ink-2',
 				className,
 			)}
 		>
