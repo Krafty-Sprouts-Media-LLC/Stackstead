@@ -2,14 +2,17 @@
 // read it (#880): the control server keeps its log and each helper keeps
 // its own, without SSH or journalctl. Own is an io.Writer that the
 // program's log.Logger writes to beside its usual output; every line is
-// kept in a Store under OwnService and searched with the same Search and
-// Around as app output.
+// kept in a Store under its writer's own name and searched with the same
+// Search and Around as app output.
 package logkeep
 
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -18,8 +21,21 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-// OwnService is the name the program's own lines are kept under.
-const OwnService = "own"
+// OwnWriter is who keeps an own log: the name its lines are kept under,
+// and the words each line's source shows. A control server that also runs
+// apps has both writers on one machine (#1259); each reads only the lines
+// kept under its own name.
+type OwnWriter struct {
+	Service string
+	Source  string
+}
+
+// The two writers of an own log. The first builds of 1.6.1 kept both under
+// "own"; those files are read by neither, and RemoveShared removes them.
+var (
+	ControlServer = OwnWriter{Service: "control", Source: "control server"}
+	Helper        = OwnWriter{Service: "helper", Source: "helper"}
+)
 
 // OwnDailyCap bounds how much of its own log a program keeps per day.
 const OwnDailyCap = 64 << 20
@@ -34,17 +50,17 @@ var stdPrefix = regexp.MustCompile(`^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?
 // Own keeps a program's own log lines in Store.
 type Own struct {
 	Store *Store
-	// Source names who wrote the lines ("control server", "helper"); it is
-	// kept as each line's container.
-	Source string
+	// Writer names who wrote the lines; its Source is kept as each line's
+	// container.
+	Writer OwnWriter
 
 	mu      sync.Mutex
 	partial []byte // the start of a line whose end has not been written yet
 }
 
-// NewOwn keeps source's own log under root.
-func NewOwn(root, source string) *Own {
-	return &Own{Store: &Store{Root: root, DailyCap: OwnDailyCap}, Source: source}
+// NewOwn keeps w's own log under root.
+func NewOwn(root string, w OwnWriter) *Own {
+	return &Own{Store: &Store{Root: root, DailyCap: OwnDailyCap}, Writer: w}
 }
 
 // Write keeps every whole line in p. It never fails: a log that cannot be
@@ -78,7 +94,7 @@ func (o *Own) keep(text string) {
 	if len(text) > ownMaxLine {
 		text = text[:ownMaxLine]
 	}
-	_ = o.Store.Write(OwnService, proto.LogLine{At: o.Store.now(), Stream: "stderr", Text: text, Container: o.Source})
+	_ = o.Store.Write(o.Writer.Service, proto.LogLine{At: o.Store.now(), Stream: "stderr", Text: text, Container: o.Writer.Source})
 }
 
 // Run writes kept lines to disk every second and deletes days past Keep
@@ -108,13 +124,82 @@ func (o *Own) Run(ctx context.Context) {
 	}
 }
 
-// Search searches the kept own log; q.ServiceID is ignored.
+// Search searches the kept own log, only this writer's lines; q.ServiceID
+// is ignored.
 func (o *Own) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage, error) {
-	q.ServiceID = OwnService
-	return o.Store.Search(ctx, q)
+	q.ServiceID = o.Writer.Service
+	p, err := o.Store.Search(ctx, q)
+	p.Writer = o.Writer.Service
+	return p, err
 }
 
 // Around returns the lines kept just before and after the line at cursor.
 func (o *Own) Around(ctx context.Context, cursor string) (proto.LogPage, error) {
-	return o.Store.Around(ctx, OwnService, cursor)
+	p, err := o.Store.Around(ctx, o.Writer.Service, cursor)
+	p.Writer = o.Writer.Service
+	return p, err
+}
+
+// RemoveShared removes, under root, the log the control server and its helper
+// both wrote in 1.6.1's first builds (#1259). Either may run it at start;
+// neither reads it, and a helper of those builds must not serve it.
+//
+// The helper runs it as root in a folder another user may own (#1273
+// review), so it follows no link: it opens root from its parent, refusing a
+// root that is a link out of it, and removes only inside root. Once it has
+// removed the folder (or there was none), it writes done and never runs
+// again.
+func RemoveShared(root, done string) {
+	if _, err := os.Lstat(done); err == nil {
+		return
+	}
+	parent, err := os.OpenRoot(filepath.Dir(root))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			markDone(done)
+		}
+		return
+	}
+	defer func() { _ = parent.Close() }()
+	seen, err := parent.Lstat(filepath.Base(root))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			markDone(done)
+		}
+		return
+	}
+	if !seen.IsDir() {
+		return // a link or a file: not a folder of ours
+	}
+	dir, err := parent.OpenRoot(filepath.Base(root))
+	if err != nil {
+		return
+	}
+	defer func() { _ = dir.Close() }()
+	// Swapped for a link since it was looked at: leave it.
+	if opened, err := dir.Stat("."); err != nil || !os.SameFile(seen, opened) {
+		return
+	}
+	fi, err := dir.Lstat("own")
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return
+	case fi.Mode()&fs.ModeSymlink != 0:
+		// A link where the folder was: remove the link, never what it names.
+		if err := dir.Remove("own"); err != nil {
+			return
+		}
+	default:
+		if err := dir.RemoveAll("own"); err != nil {
+			return
+		}
+	}
+	markDone(done)
+}
+
+// markDone writes the file that says a one-time step ran.
+func markDone(done string) {
+	_ = os.MkdirAll(filepath.Dir(done), 0o700)
+	_ = os.WriteFile(done, []byte("done\n"), 0o600)
 }

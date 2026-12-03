@@ -91,8 +91,19 @@ export interface Storage {
 export interface Policy {
 	id: string
 	name: string
-	every: 'hour' | 'day'
+	every: 'hour' | 'day' | 'week' | 'month'
+	/** Every N hours, for "hour". */
+	hours: number
+	/** "HH:MM" UTC, for "day", "week" and "month". */
 	at: string
+	/** The second time of a twice-a-day policy, or "". */
+	at2: string
+	/** Weekdays, 0 Sunday to 6 Saturday: those a daily policy runs on (none is every day), or a weekly policy's one. */
+	days: number[]
+	/** The day a monthly policy runs on, 1 to 28, or -1 for the last day. */
+	monthDay: number
+	/** When it runs next (ISO time). */
+	next?: string
 	keepHourly: number
 	keepDaily: number
 	keepWeekly: number

@@ -303,7 +303,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			_, err := bd.NameMoment(ctx, bd.Pool, actions.Actor{Kind: actions.ActorSystem, Label: "Stackstead"}, ws, db.ID, name, true)
 			return err
 		},
-		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box), domains.DNSWarnings(net.DefaultResolver)},
+		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box), domains.DNSWarnings(net.DefaultResolver), mailStoppedCheck},
 		Automatic: automatic,
 		Routes:    domains.Routes,
 		Certs: func(ctx context.Context, q db.Querier, id uuid.UUID) ([]proto.CertBundle, error) {
@@ -404,7 +404,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Store: srvStore, CA: ca, PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL,
 		HelperPublicURL: cfg.HelperPublicURL, HelperURLFunc: address.HelperURL, OnRemove: hub.Disconnect,
 		Connected: hub.Connected, ClearBuildCache: engine.ClearBuildCache,
-		RestartProxy: engine.RestartProxy,
+		RestartProxy: engine.RestartProxy, ClearDisk: engine.DiskClear,
 		OnProxyRestarted: func(id uuid.UUID) {
 			if reacher != nil {
 				reacher.Kick(id)
@@ -781,15 +781,31 @@ func agentSums(dataDir string) map[string]string {
 	return out
 }
 
-// ownSecrets are the control server's own secrets that its log could quote
-// (#880): its database password. They are hidden in the log as shown.
+// ownSecrets are the secrets the control server is started with that its
+// log could quote (#880, #1259): its database password and master key. The
+// ones it keeps in its database are added when the log is read.
 func ownSecrets(cfg config.Config) []string {
-	u, err := url.Parse(cfg.DatabaseURL)
-	if err != nil || u.User == nil {
+	var out []string
+	if u, err := url.Parse(cfg.DatabaseURL); err == nil && u.User != nil {
+		if p, ok := u.User.Password(); ok && p != "" {
+			out = append(out, p)
+		}
+	}
+	// The master key itself (#1259); the dashboard masks its hex too.
+	if key, err := os.ReadFile(filepath.Join(cfg.DataDir, "master.key")); err == nil && len(key) > 0 {
+		out = append(out, string(key))
+	}
+	return out
+}
+
+// mailStoppedCheck warns, in the deploy dialog and the deploy log, when a
+// part with the workspace's mail switched on would get none of what its last
+// deploy filled, naming the variable of its own that blocks it (#1286
+// review). It never stops the deploy.
+func mailStoppedCheck(ctx context.Context, q db.Querier, p deploys.Plan) []deploys.Problem {
+	stop, err := notify.MailWarning(ctx, q, p.Service, p.Resolved)
+	if err != nil || stop == nil {
 		return nil
 	}
-	if p, ok := u.User.Password(); ok && p != "" {
-		return []string{p}
-	}
-	return nil
+	return []deploys.Problem{{What: stop.What(p.Service.Name), Matters: "Mail it sends through those settings stops working.", ToDo: stop.Todo() + ".", Warning: true}}
 }

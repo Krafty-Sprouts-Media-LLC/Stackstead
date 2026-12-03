@@ -1,7 +1,7 @@
 // The connection address the database page shows: the database's own user
 // and name, the password escaped, a placeholder shown as it is.
 import { describe, expect, it } from 'vitest'
-import { connectionAddress } from './queries'
+import { connectionAddress, engineLabel, engineOf, linkVariable } from './queries'
 
 describe('connectionAddress', () => {
 	it('uses app when the database has no user of its own', () => {
@@ -23,5 +23,22 @@ describe('connectionAddress', () => {
 		expect(connectionAddress({ engine: 'redis', version: '8' }, 'cache', 6379, '<password>')).toBe(
 			'redis://:<password>@cache:6379/0',
 		)
+	})
+})
+
+describe('Valkey (#864)', () => {
+	it('speaks Redis: a redis:// address and REDIS_URL', () => {
+		expect(connectionAddress({ engine: 'valkey', version: '9' }, 'cache', 6379, 'pw')).toBe(
+			'redis://:pw@cache:6379/0',
+		)
+		expect(linkVariable('valkey', 'cache', false)).toBe('REDIS_URL')
+		expect(linkVariable('valkey', 'cache', true)).toBe('REDIS_URL_CACHE')
+	})
+	it('is named Valkey', () => {
+		expect(engineOf({ image: 'valkey/valkey', tag: '9@sha256:ab' })).toEqual({
+			engine: 'valkey',
+			label: 'Valkey 9',
+		})
+		expect(engineLabel({ engine: 'valkey', version: '8' })).toBe('Valkey 8')
 	})
 })

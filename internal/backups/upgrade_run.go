@@ -514,6 +514,12 @@ func (w *upgradeWork) moveJob(ctx context.Context, m *proto.DBMoveJob) (msg stri
 	if !res.OK {
 		return strings.TrimSuffix(res.Message, ".") + ".", nil
 	}
+	// Tables without the app's own owners: the app may fail on them once
+	// switched, so the upgrade stops here, nothing live changed (#1268).
+	if !m.RoomOnly && res.Backup != nil && res.Backup.Owners == proto.OwnersNone {
+		return "On the new version the tables would lose their own owners (" + strings.TrimSuffix(res.Backup.OwnersWhy, ".") +
+			"), and the app's own database user may not reach them, so it was not switched.", nil
+	}
 	return "", nil
 }
 

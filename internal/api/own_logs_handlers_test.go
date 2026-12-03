@@ -5,6 +5,8 @@ package api_test
 
 import (
 	"context"
+	"encoding/hex"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -13,7 +15,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -42,7 +46,7 @@ func lineTexts(out map[string]any) []string {
 }
 
 func TestControlLog_InstanceAdminsOnlyAndMasked(t *testing.T) {
-	own := logkeep.NewOwn(t.TempDir(), "control server")
+	own := logkeep.NewOwn(t.TempDir(), logkeep.ControlServer)
 	e := newServerEnvChange(t, nil, func(d *api.Deps) {
 		d.LogJobs = &fakeLogJobs{}
 		d.OwnLog = own
@@ -105,9 +109,17 @@ func TestHelperLog_AdminsSearchItMasked(t *testing.T) {
 		t.Fatal(err)
 	}
 	jobs.mu.Lock()
-	jobs.page = proto.LogPage{Lines: []proto.LogLine{{At: time.Now(), Text: "Could not pull: the registry said sk_live_hidden_value is wrong", Cursor: "2026-12-03.4"}}}
+	// A helper of 1.6.1's first builds kept its log where the control
+	// server's was, and does not say whose its page is: it is refused (#1259).
+	jobs.page = proto.LogPage{Lines: []proto.LogLine{{At: time.Now(), Text: "a control server line", Cursor: "2026-12-03.1"}}}
 	jobs.mu.Unlock()
 	base := "/api/v1/workspaces/" + ws + "/servers/" + server + "/logs"
+	if code, out := e.do(c, "GET", base+ownRange(), nil); code != 422 || strings.Contains(fmt.Sprint(out), "a control server line") {
+		t.Fatalf("an older helper's page = %d %v, want 422", code, out)
+	}
+	jobs.mu.Lock()
+	jobs.page = proto.LogPage{Writer: "helper", Lines: []proto.LogLine{{At: time.Now(), Text: "Could not pull: the registry said sk_live_hidden_value is wrong", Cursor: "2026-12-03.4"}}}
+	jobs.mu.Unlock()
 	code, out := e.do(c, "GET", base+ownRange()+"&q=pull&min=warn", nil)
 	got := strings.Join(lineTexts(out), "")
 	if code != 200 || !strings.Contains(got, "Could not pull") || strings.Contains(got, "sk_live_hidden_value") {
@@ -146,5 +158,116 @@ func TestHelperLog_OlderHelperSaysUpdate(t *testing.T) {
 	er, _ := out["error"].(map[string]any)
 	if msg, _ := er["message"].(string); code != 422 || !strings.Contains(msg, "older than Stackstead 1.6.1") {
 		t.Fatalf("older helper = %d %v", code, out)
+	}
+}
+
+// r2Secret is a made-up storage key, built so the secrets check does not read it as one.
+var r2Secret = strings.Join([]string{"r2", "secret", "key", "0123456789"}, "-")
+
+// The control server's own secrets never show in its log (#1259): a backup
+// storage's secret key, an alert channel's token and a registry password
+// saved after the log is first read, and the ones it is started with.
+func TestControlLog_MasksTheControlServersOwnSecrets(t *testing.T) {
+	own := logkeep.NewOwn(t.TempDir(), logkeep.ControlServer)
+	e := newServerEnvChange(t, nil, func(d *api.Deps) {
+		d.LogJobs = &fakeLogJobs{}
+		d.OwnLog = own
+		d.OwnSecrets = []string{"pg-password-123", "\x01\x02master-key-bytes\x03"}
+		d.Backups = &backups.Deps{Pool: d.Pool, Box: d.Box, Online: func(uuid.UUID) bool { return false }, Logf: t.Logf}
+		d.Notify = &notify.Deps{Pool: d.Pool, Box: d.Box, Senders: map[string]notify.Sender{}, Logf: t.Logf}
+	})
+	c, ws := e.admin()
+	if code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/backups/storages", map[string]any{"name": "R2", "endpoint": "r2.example.com",
+		"bucket": "shop-backups", "accessKeyId": "AK1", "secretKey": r2Secret}); code != 200 {
+		t.Fatalf("storage = %d %v", code, out)
+	}
+	if code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/notifications/channels", map[string]any{"kind": "telegram", "name": "Ops",
+		"chatId": "-100123", "secret": "123:TELEGRAM-BOT-TOKEN"}); code != 200 {
+		t.Fatalf("channel = %d %v", code, out)
+	}
+	if code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/integrations/registries", map[string]any{"server": "ghcr.io", "username": "bot", "token": "ghp_registrytoken0123"}); code != 200 {
+		t.Fatalf("registry = %d %v", code, out)
+	}
+	for _, s := range []string{r2Secret, "123:TELEGRAM-BOT-TOKEN", "ghp_registrytoken0123", "pg-password-123", hex.EncodeToString([]byte("\x01\x02master-key-bytes\x03"))} {
+		_, _ = own.Write([]byte("a line that leaks " + s + "\n"))
+	}
+	_ = own.Store.Flush()
+	code, out := e.do(c, "GET", "/api/v1/admin/control/logs"+ownRange(), nil)
+	got := strings.Join(lineTexts(out), "\n")
+	if code != 200 || strings.Count(got, "a line that leaks") != 5 {
+		t.Fatalf("control log = %d %v", code, out)
+	}
+	for _, s := range []string{"r2-secret", "TELEGRAM-BOT", "ghp_registry", "pg-password", "6d61737465"} {
+		if strings.Contains(got, s) {
+			t.Fatalf("%s left the control server: %s", s, got)
+		}
+	}
+}
+
+// The control log also hides DNS-01 certificates' keys, people's two-step
+// secrets and the passwords of databases a move copies (#1273 review), and
+// ignores secrets shorter than 8 characters: a workspace admin cannot blur
+// a common word in the instance's log.
+func TestControlLog_MasksCertKeysTOTPAndMovePasswords(t *testing.T) {
+	own := logkeep.NewOwn(t.TempDir(), logkeep.ControlServer)
+	var deps *api.Deps
+	e := newServerEnvChange(t, nil, func(d *api.Deps) {
+		d.LogJobs = &fakeLogJobs{}
+		d.OwnLog = own
+		// The control server's own secrets are hidden however short.
+		d.OwnSecrets = []string{"pw5x"}
+		deps = d
+	})
+	c, ws := e.admin()
+	// A workspace admin sets a short secret that is a common word.
+	if code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/integrations/registries", map[string]any{"server": "ghcr.io", "username": "bot", "token": "deploy"}); code != 200 {
+		t.Fatalf("registry = %d %v", code, out)
+	}
+	ctx := context.Background()
+	seal := func(v, aad string) []byte {
+		b, err := deps.Box.Seal([]byte(v), aad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	keyPEM := "-----BEGIN " + "EC PRIVATE KEY-----\n" + strings.Repeat("CertKeyLine", 6) + "\n-----END " + "EC PRIVATE KEY-----\n"
+	certID, moveID := uuid.New(), uuid.New()
+	if _, err := deps.Pool.Exec(ctx, `insert into certificates (id, workspace_id, hosts, key_sealed) values ($1, $2, '{shop.example}', $3)`,
+		certID, ws, seal(keyPEM, "certificates:"+certID.String()+":key")); err != nil {
+		t.Fatal(err)
+	}
+	totp := strings.Repeat("TOTPSEED", 4)
+	var userID uuid.UUID
+	if err := deps.Pool.QueryRow(ctx, `select id from users order by created_at limit 1`).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deps.Pool.Exec(ctx, `update users set totp_secret_sealed = $2 where id = $1`, userID, seal(totp, "totp:"+userID.String())); err != nil {
+		t.Fatal(err)
+	}
+	movePW := strings.Join([]string{"moved", "db", "password", "42"}, "-")
+	if _, err := deps.Pool.Exec(ctx, `insert into import_moves (id, workspace_id, dokploy_url, ssh_public) values ($1, $2, 'https://dokploy.example', '')`, moveID, ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deps.Pool.Exec(ctx, `insert into import_items (id, move_id, key, kind, name, grade, secrets_sealed) values ($1, $2, 'postgres-1', 'postgres', 'shop-db', 'comes', $3)`,
+		uuid.New(), moveID, seal(movePW, "import-item:"+moveID.String()+":postgres-1")); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{strings.Repeat("CertKeyLine", 6), totp, movePW, "a deploy started", "the pw5x one"} {
+		_, _ = own.Write([]byte("a line that leaks " + s + "\n"))
+	}
+	_ = own.Store.Flush()
+	code, out := e.do(c, "GET", "/api/v1/admin/control/logs"+ownRange(), nil)
+	got := strings.Join(lineTexts(out), "\n")
+	if code != 200 || strings.Count(got, "a line that leaks") != 5 {
+		t.Fatalf("control log = %d %v", code, out)
+	}
+	for _, s := range []string{"CertKeyLine", "TOTPSEED", "moved-db", "pw5x"} {
+		if strings.Contains(got, s) {
+			t.Fatalf("%s left the control server: %s", s, got)
+		}
+	}
+	if !strings.Contains(got, "a deploy started") {
+		t.Fatalf("a short secret blurred a word in the control log: %s", got)
 	}
 }

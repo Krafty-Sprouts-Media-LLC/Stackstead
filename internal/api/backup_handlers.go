@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -29,6 +30,7 @@ func (s *server) mountBackups(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/backups/policies", act("backup.policy.save", 200, nil))
 	h("PUT /api/v1/workspaces/{ws}/backups/policies/{id}", act("backup.policy.save", 200, map[string]string{"id": "id"}))
 	h("DELETE /api/v1/workspaces/{ws}/backups/policies/{id}", act("backup.policy.delete", 200, map[string]string{"id": "id"}))
+	h("POST /api/v1/workspaces/{ws}/backups/policies/{id}/lowering", ws(s.backupPolicyLowering))
 	h("PUT /api/v1/workspaces/{ws}/services/{id}/backup", act("backup.attach", 200, map[string]string{"id": "serviceId"}))
 	h("POST /api/v1/workspaces/{ws}/services/{id}/backup/run", act("backup.run", 200, map[string]string{"id": "serviceId"}))
 	h("GET /api/v1/workspaces/{ws}/backups/coverage", ws(s.backupCoverage))
@@ -115,6 +117,49 @@ func (s *server) backupRuns(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"runs": list})
 }
 
+// backupPolicyLowering says whether saving a policy with the keeps given
+// keeps fewer restore points than now, and about how many existing points
+// the next backups would then remove (#1271): what the screen asks about
+// before a save that lowers a keep.
+func (s *server) backupPolicyLowering(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	var in struct {
+		KeepHourly, KeepDaily, KeepWeekly, KeepMonthly int
+		// The storages the save keeps (forget runs only there); the
+		// policy's own when not sent.
+		StorageIDs []uuid.UUID `json:"storageIds"`
+	}
+	if err := decode(r, &in); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	p, err := backups.GetPolicy(r.Context(), s.Pool, workspaceFrom(r), id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	from := backups.Keeps{Hourly: p.KeepHourly, Daily: p.KeepDaily, Weekly: p.KeepWeekly, Monthly: p.KeepMonthly}
+	to := backups.Keeps{Hourly: in.KeepHourly, Daily: in.KeepDaily, Weekly: in.KeepWeekly, Monthly: in.KeepMonthly}
+	storages := p.StorageIDs
+	if in.StorageIDs != nil {
+		storages = in.StorageIDs
+	}
+	n, _, err := backups.PointsLost(r.Context(), s.Pool, workspaceFrom(r), id, nil, backups.RegimeOf(p), &backups.Regime{Keeps: to, Storages: storages})
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	if !from.Lowers(to) && n == 0 {
+		writeJSON(w, 200, map[string]any{"lowers": false, "removes": 0})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"lowers": true, "removes": n, "words": backups.LoweringWords(n)})
+}
+
 func (s *server) listBackupPolicies(w http.ResponseWriter, r *http.Request) {
 	list, err := backups.Policies(r.Context(), s.Pool, workspaceFrom(r))
 	if err != nil {
@@ -139,11 +184,13 @@ func (s *server) listBackupPolicies(w http.ResponseWriter, r *http.Request) {
 	rows.Close()
 	type view struct {
 		backups.Policy
-		Services int `json:"services"`
+		Services int       `json:"services"`
+		Next     time.Time `json:"next"` // when it runs next (#987)
 	}
 	out := make([]view, len(list))
+	now := time.Now()
 	for i, p := range list {
-		out[i] = view{p, counts[p.ID]}
+		out[i] = view{p, counts[p.ID], p.NextRun(now)}
 	}
 	writeJSON(w, 200, map[string]any{"policies": out})
 }

@@ -148,6 +148,8 @@ export const RULES: Record<string, string> = {
 		'A server does not answer from outside: ports 80 and 443 fail from the control server twice, 30 seconds apart, checked every 5 minutes. It ends when both answer.',
 	'part-errors':
 		'Running, but writing errors. An app part with no health check writes errors in at least 10 of the last 15 minutes. It ends when 2 minutes or fewer have errors.',
+	'mail-stopped':
+		'Mail stopped. A part with the workspace’s mail switched on was deployed without it, because it now sets a mail variable of its own. It ends at the next deploy that fills it, or deploys with the switch off.',
 	'wal-stopped':
 		'Changes not sent. A database that keeps every change has changes waiting over 5 minutes, or its last send failed. It ends when a send succeeds and nothing waits.',
 }

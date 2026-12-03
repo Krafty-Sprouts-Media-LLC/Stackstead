@@ -103,3 +103,37 @@ func TestSettings_KeepFromVars(t *testing.T) {
 		t.Error("a setting a variable cannot set was accepted")
 	}
 }
+
+// Review of #1237 (#1238): a variable set but empty is refused, as Compose
+// does, and a size has an upper bound.
+func TestSettings_FilledEdges(t *testing.T) {
+	st := services.Defaults()
+	st.FromVars = map[string]string{services.FromMemory: "${M}"}
+	if _, problems := st.Filled(map[string]string{"M": ""}); len(problems) != 1 || !strings.Contains(problems[0], "M is set but empty") {
+		t.Errorf("M empty: problems = %v", problems)
+	}
+	st.FromVars = map[string]string{services.FromMemory: "${M:-1g}"}
+	if got, problems := st.Filled(map[string]string{"M": ""}); len(problems) > 0 || got.MemoryBytes != 1<<30 {
+		t.Errorf("M empty with :-: memory %d, problems %v; want the default", got.MemoryBytes, problems)
+	}
+	if _, problems := st.Filled(map[string]string{"M": "99999999g"}); len(problems) != 1 || !strings.Contains(problems[0], "at most 4 TB") {
+		t.Errorf("M huge: problems = %v", problems)
+	}
+	if got, problems := st.Filled(map[string]string{"M": "0"}); len(problems) > 0 || got.MemoryBytes != 0 {
+		t.Errorf("M=0, no limit: memory %d, problems %v", got.MemoryBytes, problems)
+	}
+}
+
+// ${C:-} treats an empty C as unset, so blanking it is fine; ${M-x} reads
+// the empty value as given, which Compose refuses (#1238 review).
+func TestSettings_EmptyOnlyWhenItMatters(t *testing.T) {
+	st := services.Defaults()
+	st.FromVars = map[string]string{services.FromCPU: "${C:-}"}
+	if _, problems := st.Filled(map[string]string{"C": ""}); len(problems) > 0 {
+		t.Errorf("C empty under :-: problems = %v", problems)
+	}
+	st.FromVars = map[string]string{services.FromMemory: "${M-1g}"}
+	if _, problems := st.Filled(map[string]string{"M": ""}); len(problems) != 1 || !strings.Contains(problems[0], "M is set but empty") {
+		t.Errorf("M empty under -: problems = %v", problems)
+	}
+}

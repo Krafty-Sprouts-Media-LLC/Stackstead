@@ -520,6 +520,26 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 			opts: secs(timeout, 60, 300, 900),
 			save: (x) => stage({ settings: { health: { ...v.health, timeout: `${x}s` } } }),
 		}),
+		// Compose's depends_on with condition: service_healthy, set by hand (#881).
+		staged({
+			k: 'after',
+			label: 'Start after',
+			type: 'text',
+			mono: true,
+			value: (v.waitFor ?? []).join(', '),
+			def: live ? (live.waitFor ?? []).join(', ') : undefined,
+			empty: 'Nothing: it starts with the others',
+			tip: 'Parts whose new version must be healthy before this one starts, when they deploy together. Names, separated by commas. If one never gets healthy, this part does not start, and the deploy says why.',
+			save: (x) =>
+				stage({
+					settings: {
+						waitFor: String(x)
+							.toLowerCase()
+							.split(/[\s,]+/)
+							.filter(Boolean),
+					},
+				}),
+		}),
 		// The build part says it under Deploy behaviour, as drawn.
 		...(owns
 			? []

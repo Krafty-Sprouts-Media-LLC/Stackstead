@@ -1,5 +1,5 @@
 // New managed database in an environment: PostgreSQL 16, 17 or 18 (optionally
-// with pgvector) or Redis 8, from internal/databases. It is created empty and
+// with pgvector), Redis 8 or Valkey 9 (#864), from internal/databases. It is created empty and
 // staged: it starts with the environment's next deploy. Owners and admins
 // only (database.create).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -25,7 +25,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
 import { partHref } from '@/routes/apps/PartChoice'
-import { type Engine, POSTGRES_VERSIONS } from '@/routes/apps/part/database/queries'
+import { type Engine, POSTGRES_VERSIONS, redisLike } from '@/routes/apps/part/database/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const POLICIES = [
@@ -131,7 +131,7 @@ export function NewDatabaseDialog({
 					: {
 							name: name.trim(),
 							engine,
-							version: '8',
+							version: engine === 'valkey' ? '9' : '8',
 							redis: {
 								policy,
 								persistence,
@@ -213,7 +213,7 @@ export function NewDatabaseDialog({
 								id="db-name"
 								value={name}
 								onChange={(e) => setName(e.target.value)}
-								placeholder={engine === 'redis' ? 'cache' : 'app-db'}
+								placeholder={redisLike(engine) ? 'cache' : 'app-db'}
 								autoComplete="off"
 								className="font-mono"
 							/>
@@ -228,11 +228,16 @@ export function NewDatabaseDialog({
 								value={engine}
 								onChange={(v) => {
 									setEngine(v as Engine)
-									setVersion(v === 'redis' ? '8' : '18')
+									setVersion(v === 'redis' ? '8' : v === 'valkey' ? '9' : '18')
 								}}
 								options={[
-									['postgres', 'PostgreSQL'],
-									['redis', 'Redis'],
+									['postgres', 'PostgreSQL', 'Relational data: tables, queries and transactions.'],
+									['redis', 'Redis', "Redis Ltd's own in-memory store, for caches, queues and sessions."],
+									[
+										'valkey',
+										'Valkey',
+										'The open-source fork of Redis, run by the Linux Foundation: the same commands, and apps connect the same way.',
+									],
 								]}
 							/>
 						</div>
@@ -260,7 +265,8 @@ export function NewDatabaseDialog({
 						) : (
 							<>
 								<p>
-									<span className="font-medium">Version</span> Redis 8
+									<span className="font-medium">Version</span>{' '}
+									<span>{engine === 'valkey' ? 'Valkey 9' : 'Redis 8'}</span>
 								</p>
 								<div className="grid gap-1.5">
 									<span className="font-medium">Persistence</span>

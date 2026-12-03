@@ -115,6 +115,7 @@ type planGroup struct {
 	Name           string    `json:"name"`
 	ImageRepo      string    `json:"imageRepo"`
 	ReleaseCommand []string  `json:"releaseCommand,omitempty"`
+	ReleasePart    string    `json:"releasePart,omitempty"`
 }
 
 type planPart struct {
@@ -205,10 +206,10 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 			return projects.PartsGone{}, err
 		}
 		for _, g := range groups {
-			e.Groups = append(e.Groups, planGroup{ID: g.ID, Name: g.Name, ImageRepo: g.ImageRepo, ReleaseCommand: g.ReleaseCommand})
+			e.Groups = append(e.Groups, planGroup{ID: g.ID, Name: g.Name, ImageRepo: g.ImageRepo, ReleaseCommand: g.ReleaseCommand, ReleasePart: g.ReleasePart})
 		}
 		rows, err := tx.Query(ctx, `select s.id, s.name, s.kind, s.image, s.tag, s.group_id, s.settings, s.source,
-				coalesce((select array_agg(l.database_id order by l.created_at) from database_links l join services ld on ld.id = l.database_id
+				coalesce((select array_agg(l.database_id order by l.created_at, ld.name) from database_links l join services ld on ld.id = l.database_id
 					where l.service_id = s.id and ld.workspace_id = $1), '{}')
 			from services s where s.workspace_id = $1 and s.environment_id = $2 and s.restore_of is null order by lower(s.name), s.id`,
 			c.WorkspaceID, e.ID)
@@ -599,8 +600,8 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 		if len(g.ReleaseCommand) > 0 {
 			cmd = g.ReleaseCommand
 		}
-		if _, err := tx.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name, image_repo, release_command) values ($1, $2, $3, $4, $5, $6)`,
-			gid, c.WorkspaceID, env, g.Name, g.ImageRepo, cmd); err != nil {
+		if _, err := tx.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name, image_repo, release_command, release_part) values ($1, $2, $3, $4, $5, $6, nullif($7, ''))`,
+			gid, c.WorkspaceID, env, g.Name, g.ImageRepo, cmd, g.ReleasePart); err != nil {
 			return reviveEnv{}, err
 		}
 		groups[g.ID] = gid
@@ -672,9 +673,11 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 		if !ok || isDB[p.ID] {
 			continue
 		}
-		for _, db := range p.Databases {
+		// In the order they were linked, a moment apart: the first keeps
+		// DATABASE_URL (#1257).
+		for i, db := range p.Databases {
 			if to, ok := ids[db]; ok {
-				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2) on conflict do nothing`, to, app); err != nil {
+				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at) values ($1, $2, now() + $3::int * interval '1 millisecond') on conflict do nothing`, to, app, i); err != nil {
 					return reviveEnv{}, err
 				}
 			}
@@ -822,10 +825,10 @@ func (d *Deps) reviveData(ctx context.Context, ws uuid.UUID, e reviveEnv) ([]str
 				return nil, fmt.Errorf("restoring the files of %s: %w", m.Name, err)
 			}
 		}
-		if pt, ok := m.Points[PartDatabase]; ok && m.Engine == databases.Redis && len(s.Settings.Volumes) > 0 {
+		if pt, ok := m.Points[PartDatabase]; ok && databases.RedisLike(m.Engine) && len(s.Settings.Volumes) > 0 {
 			data := deploys.VolumeName(e.New, s.Settings.Volumes[0].Name)
 			if _, err := d.storageRestore(ctx, ws, pt.Storage, e.Server, &proto.BackupJob{SnapshotID: pt.Snapshot, Into: &proto.RestoreTarget{
-				Database: &proto.DBRef{ServiceID: m.New.String(), Engine: databases.Redis}, Volumes: map[string]string{"data": data}}}); err != nil {
+				Database: &proto.DBRef{ServiceID: m.New.String(), Engine: m.Engine}, Volumes: map[string]string{"data": data}}}); err != nil {
 				return nil, fmt.Errorf("restoring the data of %s: %w", m.Name, err)
 			}
 		}

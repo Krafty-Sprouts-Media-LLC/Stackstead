@@ -57,6 +57,8 @@ export type ServiceSettings = {
 	user?: string
 	stopGrace: string
 	oneCopyAtATime?: boolean
+	/** The parts whose new copies must be healthy before this one starts (#881). */
+	waitFor?: string[]
 	volumes?: { name: string; path: string; readOnly?: boolean }[]
 	ports?: { host: number; container: number; proto?: string }[]
 	schedule?: string

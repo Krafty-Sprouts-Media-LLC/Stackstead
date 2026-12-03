@@ -27,8 +27,9 @@ import (
 const countRows = `select case when table_schema = 'public' then table_name else table_schema || '.' || table_name end, (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text::bigint
 from information_schema.tables where table_schema not in ('pg_catalog','information_schema') and table_type = 'BASE TABLE' order by table_schema, table_name`
 
-// redisAuth runs a command with the Redis password read inside the container.
-const redisAuth = `REDISCLI_AUTH="$(sed -n 's/^requirepass //p' /usr/local/etc/redis/stackstead.conf)" `
+// redisAuth runs a command with the Redis or Valkey password read inside the
+// container (#864: each client reads its own variable).
+var redisAuth = proto.RedisAuth(redisConfigFile)
 
 func gbWords(n int64) string { return fmt.Sprintf("%.1f GB", float64(n)/(1<<30)) }
 
@@ -53,7 +54,7 @@ func (r *Reconciler) restoreJob(ctx context.Context, res proto.JobResult, b *pro
 		return res
 	}
 	db := b.Into.Database
-	redisCount := db != nil && db.Engine == "redis" && len(b.Into.Volumes) == 0
+	redisCount := db != nil && proto.RedisLike(db.Engine) && len(b.Into.Volumes) == 0
 	if !redisCount {
 		if msg := r.checkRoom(ctx, b, pw); msg != "" {
 			return fail("%s", msg)
@@ -71,7 +72,7 @@ func (r *Reconciler) restoreJob(ctx context.Context, res proto.JobResult, b *pro
 		res.Backup.Tables = []proto.Count{{Name: "keys", N: n}}
 		res.Backup.Saved = &proto.BackupSaved{Keys: n}
 		return res
-	case db != nil && db.Engine == "redis":
+	case db != nil && proto.RedisLike(db.Engine):
 		// Before the copy starts: Redis loads dump.rdb from its data folder.
 		say("Putting the Redis data in place…")
 		var target string
@@ -262,7 +263,9 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 	var schemaErr error
 	{
 		pr, pwr := io.Pipe()
+		read := make(chan struct{})
 		go func() {
+			defer close(read)
 			_, err := r.Restic.Run(ctx, b.Repo, pw, []string{"dump", b.SnapshotID, "database.dump"}, nil, nil, pwr)
 			_ = pwr.CloseWithError(err)
 		}()
@@ -270,6 +273,7 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 			schemaErr = errors.New(strings.TrimSpace(lastLines(stderr, 3) + " " + err.Error()))
 		}
 		_ = pr.CloseWithError(io.ErrClosedPipe)
+		<-read // restic has ended before the next run reads the repository (#1268)
 	}
 	var source DBExec
 	sourceUser := ""
@@ -278,7 +282,7 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 			source, sourceUser = execIn(ex, n), live.PGUser()
 		}
 	}
-	flags := pgKeepOwners(ctx, execIn(ex, name), user, db, schema.Bytes(), schemaErr, source, sourceUser, func(msg string) { res.Detail = msg })
+	flags, owners := pgKeepOwners(ctx, execIn(ex, name), user, db, schema.Bytes(), schemaErr, source, sourceUser)
 	load := func(flags []string) (stderr string, dumpErr, err error) {
 		pr, pwr := io.Pipe()
 		done := make(chan error, 1)
@@ -296,9 +300,12 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 	if flags == nil && ownersError(stderr, err) {
 		// A role the schema names that was missed: as before #808, rather
 		// than no restore at all. --clean drops what the first try loaded.
-		res.Detail = ownersFailed(user, stderr, err)
+		owners = ownersNote{none: ownersFailed(stderr, err)}
 		stderr, dumpErr, err = load(noOwnerFlags)
 	}
+	// Said on the restore's review screen and in Activity, before Apply.
+	owners.result(res.Backup)
+	res.Detail = owners.words()
 	// A load that fails stops reading the dump, whose stream then breaks:
 	// that is not the cause. Any other dump error is.
 	if dumpErr != nil && (err == nil || !pipeClosed(dumpErr.Error())) {
@@ -338,7 +345,7 @@ func (r *Reconciler) redisKeys(ctx context.Context, serviceID string) (int64, er
 		return 0, err
 	}
 	var out bytes.Buffer
-	if _, err := ex.ExecIn(ctx, name, []string{"sh", "-c", redisAuth + "redis-cli INFO keyspace"}, nil, &out); err != nil {
+	if _, err := ex.ExecIn(ctx, name, []string{"sh", "-c", redisAuth + proto.RedisCLIShell + " INFO keyspace"}, nil, &out); err != nil {
 		return 0, err
 	}
 	return keyspaceKeys(out.String())

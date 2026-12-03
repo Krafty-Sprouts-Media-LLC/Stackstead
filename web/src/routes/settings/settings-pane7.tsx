@@ -124,7 +124,7 @@ export function SettingsPane7({
 					>
 						<span className="absolute top-0.625 left-0.625 size-4 rounded-pill bg-knob shadow-xs transition-transform group-aria-pressed/only:translate-x-3.75" />
 					</span>
-					Only what I changed
+					<span data-v7="s7-only-label">Only what I changed</span>
 					{total > 0 && <Tag className="ml-auto bg-brand-soft text-brand tabular-nums">{total}</Tag>}
 				</button>
 				{things ? (

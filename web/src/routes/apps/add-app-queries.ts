@@ -22,6 +22,13 @@ export type Part = {
 	dependsOn?: string[]
 	/** What a left-out proxy did, and where each thing goes now. */
 	did?: string[]
+	/** A service only in a Compose profile: offered left out, to keep (#1278). */
+	profiles?: string[]
+	/** What it is made as, and said as, when kept. */
+	keepAs?: Part['kind']
+	keepWhat?: string
+	/** The services it needs to run, kept with it. */
+	needs?: string[]
 }
 
 /** A variable and who fills it (internal/apps Var). */
@@ -34,6 +41,8 @@ export type Var = {
 	required?: boolean
 	/** The file's own message for a required variable. */
 	reason?: string
+	/** Parts in a profile that call it required: required once one is kept. */
+	requiredFor?: string[]
 }
 
 /** What Stackstead would make from a repository (internal/apps Proposal). */
@@ -48,6 +57,12 @@ export type Proposal = {
 	warnings?: string[]
 	/** What only the app can change to run the Stackstead way. */
 	todo?: string[]
+	/** The release step proposed (#1195): the Compose file's own, or one suggested from its migrations; empty for none. */
+	releaseStep?: string[]
+	/** Where the proposed release step came from. */
+	releaseWhy?: string
+	/** The part whose image the release step runs in: the one whose folder proposed it (#1267). */
+	releaseIn?: string
 }
 
 /** Whether the app fits on a server (internal/apps ServerFit). */
@@ -73,6 +88,7 @@ export function withLists(p: Proposal): Proposal {
 		notes: p.notes ?? [],
 		warnings: p.warnings ?? [],
 		todo: p.todo ?? [],
+		releaseStep: p.releaseStep ?? [],
 	}
 }
 

@@ -35,6 +35,22 @@ const (
 	Live
 )
 
+type whichKey struct{}
+
+// ForDeploy marks ctx as planning a deploy that reads which, so a hook that
+// gives automatic values can look at the same set (#1286 review: the
+// workspace's mail is filled at the deploy that removes what blocked it).
+func ForDeploy(ctx context.Context, which Which) context.Context {
+	return context.WithValue(ctx, whichKey{}, which)
+}
+
+// DeployReads is the set a deploy planned with ctx reads; false when ctx
+// is not a deploy's.
+func DeployReads(ctx context.Context) (Which, bool) {
+	w, ok := ctx.Value(whichKey{}).(Which)
+	return w, ok
+}
+
 // Source says which layer a value came from.
 type Source string
 

@@ -408,3 +408,67 @@ func TestStopWhilePreparing(t *testing.T) {
 		t.Fatalf("the live service changed: %s, was %s", after, before)
 	}
 }
+
+// #1268: a restore whose tables came back without their own owners says so
+// on its review screen (a check that did not pass) and in Activity, before
+// Apply; roles made without a login are said too.
+func TestRestoreSaysWhenTheOwnersWereNotKept(t *testing.T) {
+	r := newRestoreWorld(t)
+	r.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupRestore {
+			res := proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{}}
+			if j.Backup.Into != nil && j.Backup.Into.Database != nil {
+				res.Backup.Tables = []proto.Count{{Name: "orders", N: 3}}
+				res.Backup.Owners, res.Backup.OwnersWhy = proto.OwnersNone, "the app's own roles could not be made (permission denied to create role)"
+			}
+			return res, true
+		}
+		return proto.JobResult{}, false
+	}
+	out := r.start(t, map[string]any{"parts": []string{"volumes"}})
+	got := r.restore(t, out["id"].(uuid.UUID))
+	if got.State != "ready" {
+		t.Fatalf("restore = %+v", got)
+	}
+	var owners *backups.Check
+	for i, c := range got.Checks {
+		if c.Name == "notes-db keeps its tables' owners" {
+			owners = &got.Checks[i]
+		}
+	}
+	want := "Restored without the app's own owners: the app's own roles could not be made (permission denied to create role). Its own database user may not reach these tables."
+	if owners == nil || owners.OK || owners.Detail != want {
+		t.Fatalf("checks = %+v", got.Checks)
+	}
+	var n int
+	_ = r.pool.QueryRow(context.Background(), `select count(*) from activity where workspace_id = $1 and action = 'backup.restore.owners'
+		and summary = $2`, r.ws, "notes-db, in the test copy: "+want).Scan(&n)
+	if n != 1 {
+		t.Fatalf("activity entries = %d", n)
+	}
+}
+
+func TestRestoreSaysRolesMadeWithoutALogin(t *testing.T) {
+	r := newRestoreWorld(t)
+	r.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupRestore {
+			res := proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{}}
+			if j.Backup.Into != nil && j.Backup.Into.Database != nil {
+				res.Backup.Owners, res.Backup.NoLogin = proto.OwnersKept, []string{"reporter"}
+			}
+			return res, true
+		}
+		return proto.JobResult{}, false
+	}
+	out := r.start(t, map[string]any{"parts": []string{"volumes"}})
+	got := r.restore(t, out["id"].(uuid.UUID))
+	for _, c := range got.Checks {
+		if c.Name == "notes-db keeps its tables' owners" {
+			if !c.OK || !strings.Contains(c.Detail, "Made without a login") || !strings.Contains(c.Detail, "reporter") {
+				t.Fatalf("check = %+v", c)
+			}
+			return
+		}
+	}
+	t.Fatalf("checks = %+v", got.Checks)
+}

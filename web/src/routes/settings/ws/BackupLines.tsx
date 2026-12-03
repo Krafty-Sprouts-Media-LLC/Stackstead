@@ -14,6 +14,7 @@ import {
 	storagesQuery,
 	testsQuery,
 } from '@/api/backups'
+import { Confirm } from '@/components/confirm'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -41,6 +42,7 @@ export function useBackupLines(): { lines: Line[]; dialogs: ReactNode } {
 	const key = useQuery(keyQuery(w.id))
 	const tests = useQuery(testsQuery(w.id))
 	const [panel, setPanel] = useState<Panel>(null)
+	const [lowering, setLowering] = useState<{ words: string; answer: (yes: boolean) => void } | null>(null)
 	const def = (policies.data ?? []).find((p) => p.isDefault)
 	const others = (policies.data ?? []).filter((p) => !p.isDefault)
 	const ready = (storages.data ?? []).filter((s) => s.ready)
@@ -49,12 +51,40 @@ export function useBackupLines(): { lines: Line[]; dialogs: ReactNode } {
 		if (!def)
 			throw new Error('There is no default policy yet: it is made when the first storage passes its test.')
 		const p = { ...def, ...change }
+		// Fewer points kept removes points at the next backup: ask first,
+		// saying how many (#1271).
+		let confirmLower = false
+		if (
+			p.keepHourly < def.keepHourly ||
+			p.keepDaily < def.keepDaily ||
+			p.keepWeekly < def.keepWeekly ||
+			p.keepMonthly < def.keepMonthly
+		) {
+			const r = (await post(`${backupsPath(w.id)}/policies/${def.id}/lowering`, {
+				keepHourly: p.keepHourly,
+				keepDaily: p.keepDaily,
+				keepWeekly: p.keepWeekly,
+				keepMonthly: p.keepMonthly,
+			})) as { lowers: boolean; words?: string }
+			if (r.lowers) {
+				const yes = await new Promise<boolean>((answer) =>
+					setLowering({ words: r.words ?? 'This keeps fewer restore points than before.', answer }),
+				)
+				if (!yes) throw new Error('Not changed: the restore points there are now are kept.')
+				confirmLower = true
+			}
+		}
 		await post(
 			`${backupsPath(w.id)}/policies/${def.id}`,
 			{
+				confirmLower,
 				name: p.name,
 				every: p.every,
+				hours: p.hours,
 				at: p.at,
+				at2: p.at2,
+				days: p.days,
+				monthDay: p.monthDay,
 				keepHourly: p.keepHourly,
 				keepDaily: p.keepDaily,
 				keepWeekly: p.keepWeekly,
@@ -87,7 +117,8 @@ export function useBackupLines(): { lines: Line[]; dialogs: ReactNode } {
 			),
 		},
 	]
-	if (def?.every === 'day')
+	// One time every day: a plan with two times or chosen days is changed in Policies (#987).
+	if (def?.every === 'day' && !def.at2 && !def.days?.length)
 		lines.push({
 			k: 'bk-at',
 			label: 'Every night at',
@@ -100,7 +131,8 @@ export function useBackupLines(): { lines: Line[]; dialogs: ReactNode } {
 			readonly,
 			save: (v) => saveDefault({ at: String(v) }),
 		})
-	if (def)
+	// Nightly points to keep: a weekly or monthly plan makes none (#987).
+	if (def && (def.every === 'day' || def.every === 'hour'))
 		lines.push({
 			k: 'bk-keep',
 			label: 'Kept for',
@@ -167,18 +199,36 @@ export function useBackupLines(): { lines: Line[]; dialogs: ReactNode } {
 	return {
 		lines,
 		dialogs: (
-			<Sheet open={panel !== null} onOpenChange={(o) => !o && setPanel(null)}>
-				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-3xl">
-					<SheetHeader>
-						<SheetTitle>{panel ? TITLE[panel] : ''}</SheetTitle>
-					</SheetHeader>
-					<div className="px-4 pb-6">
-						{panel === 'storage' && <Storage />}
-						{panel === 'policies' && <Policies />}
-						{panel === 'key' && <Key />}
-					</div>
-				</SheetContent>
-			</Sheet>
+			<>
+				<Confirm
+					open={lowering !== null}
+					onOpenChange={(o) => {
+						if (!o && lowering) {
+							lowering.answer(false)
+							setLowering(null)
+						}
+					}}
+					title="Keep fewer restore points?"
+					desc={lowering?.words ?? ''}
+					action="Keep fewer"
+					onConfirm={async () => {
+						lowering?.answer(true)
+						setLowering(null)
+					}}
+				/>
+				<Sheet open={panel !== null} onOpenChange={(o) => !o && setPanel(null)}>
+					<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-3xl">
+						<SheetHeader>
+							<SheetTitle>{panel ? TITLE[panel] : ''}</SheetTitle>
+						</SheetHeader>
+						<div className="px-4 pb-6">
+							{panel === 'storage' && <Storage />}
+							{panel === 'policies' && <Policies />}
+							{panel === 'key' && <Key />}
+						</div>
+					</SheetContent>
+				</Sheet>
+			</>
 		),
 	}
 }

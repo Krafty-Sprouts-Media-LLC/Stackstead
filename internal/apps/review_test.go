@@ -576,4 +576,16 @@ func TestAddAPartReadsTheAppValues(t *testing.T) {
 	if reads := names(back["reads"]); !slices.Contains(reads, "BETTER_AUTH_URL") {
 		t.Errorf("joining again says it reads %v, want BETTER_AUTH_URL", reads)
 	}
+	// #1249 item 5: the last part listed on an app's value keeps it when it
+	// leaves (an empty list would give it to every part), and is told so.
+	if err := variables.Insert(context.Background(), w.pool, w.box, w.ws, env, nil, "ONLY_MAILER", "m", variables.Meta{Version: 1, ForApp: true, LimitedTo: []uuid.UUID{mailer}}); err != nil {
+		t.Fatal(err)
+	}
+	again := run("service.set_group", map[string]any{"serviceId": mailer, "groupId": nil})
+	if still := names(again["stillReads"]); !slices.Equal(still, []string{"ONLY_MAILER"}) {
+		t.Errorf("leaving says it still reads %v, want ONLY_MAILER (the only part listed)", still)
+	}
+	if slices.Contains(names(again["noLonger"]), "ONLY_MAILER") {
+		t.Errorf("leaving says it no longer reads ONLY_MAILER, which it keeps")
+	}
 }

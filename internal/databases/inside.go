@@ -50,7 +50,7 @@ func LookInside(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (I
 		return Inside{}, ErrInsideForbidden
 	}
 	if d.Engine != Postgres {
-		return Inside{}, actions.Invalid(s.Name + " is Redis. Its Terminal tab opens redis-cli.")
+		return Inside{}, actions.Invalid(s.Name + " is " + EngineName(d.Engine) + ". Its Terminal tab opens its own client.")
 	}
 	in := Inside{Service: s, Ref: *Ref(s.ID.String(), d)}
 	if err := tx.QueryRow(ctx, `select server_id from environments where id = $1`, s.EnvironmentID).Scan(&in.ServerID); err != nil {

@@ -33,15 +33,19 @@ Both passwords are stored sealed and never shown again.
 - The app's switch says, for example, "ZeptoMail, from noreply@example.com. Takes effect at its next deploy."
 - After the deploy the app has its mail settings filled in, with the password as a secret:
   - Laravel: `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_SCHEME`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`.
-  - Node: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`.
+  - Node: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, and the names many Node apps read instead: `SMTP_PASSWORD` (the password again), `EMAIL_FROM` and `MAIL_FROM` (the sender again).
   - Anything else: both sets.
   - WordPress sends through them only with an SMTP plugin, such as WP Mail SMTP.
 
 ### An app that sets its own mail settings
 
-If a part, or its environment, sets **any** of those names itself, Stackstead fills **none** of them, not even the password beside your own server. The switch says "Telema sets its own mail settings; the workspace's are not used."
+If a part, or its environment, sets **any** of those names itself, Stackstead fills **none** of them, not even the password beside your own server. The same goes for the other names apps read for a server or login of their own, which Stackstead never fills: `SMTP_SERVER`, `SMTP_HOSTNAME`, `SMTP_USERNAME`, `SMTP_LOGIN`, `SMTP_URL`, `EMAIL_HOST`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_SERVER` (and its `_HOST`, `_USER`, `_PASSWORD`), `MAIL_SERVER`, `MAIL_USER`, `MAIL_PASS`, `MAILER_DSN` and `MAIL_URL`. `EMAIL_FROM` and `MAIL_FROM` are the exception: they only name the sender, so an app that sets one keeps its own, the rest is still filled, and the switch says it sends from its own address (the provider must accept it). The switch says "Telema sets its own mail settings; the workspace's are not used." A Laravel part sends from `MAIL_FROM_ADDRESS`, which is filled, so its own `EMAIL_FROM` changes nothing.
 
-The app's **Stackstead way** page (the card on its Overview) offers the workspace's mail to a part that has its own mail server. **Use the workspace's mail** removes only those variables at its next deploy and turns the switch on. **Keep** records it as an exception and the offer goes away. A part that sends through a provider's API key (such as `ZEPTOMAIL_TOKEN`) is not offered it.
+A value **Add an app** copied from the repository's `.env.example` is not the app's own: it never stops the fill. A mail server or login copied that way (`MAIL_SERVER`, `EMAIL_HOST_USER`) is left empty while the workspace's mail is filled, so the password never goes to the example's server.
+
+If a part with the switch on starts setting one of these names itself, its next deploy fills none of the workspace's mail. That is never silent: the deploy dialog and the deploy log say which variable blocks it, and the part gets a **Mail stopped** alert, which ends at the next deploy that fills it again.
+
+The app's **Stackstead way** page (the card on its Overview) offers the workspace's mail to a part that has its own mail server, and to a part with the switch on whose own mail variable stops the fill. **Use the workspace's mail** removes only those variables (with its own `EMAIL_FROM` and `MAIL_FROM`) and turns the switch on; the next deploy fills the workspace's mail. **Keep** records it as an exception, turns the switch off, and the offer goes away. A mail server or login shared by the whole environment is not removed (Use names it, to remove there first); a shared `EMAIL_FROM` or `MAIL_FROM` stays, and the offer says the part sends from it. A part that sends through a provider's API key (such as `ZEPTOMAIL_TOKEN`) is not offered it.
 
 ### The domain's records
 

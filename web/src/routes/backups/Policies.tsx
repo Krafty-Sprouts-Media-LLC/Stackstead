@@ -19,13 +19,29 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '@/components/ui/dialog'
-import { keepWords, scheduleWords } from '@/routes/backups/shared'
+import {
+	askedToConfirm,
+	KEEPS_THAT_FIT,
+	keepsForSchedule,
+	keepWords,
+	nextWords,
+	ordinal,
+	scheduleWords,
+	WEEKDAYS,
+} from '@/routes/backups/shared'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+
+/** How often an every-few-hours policy may run (#987). */
+const EVERY_HOURS = [1, 2, 3, 4, 6, 12]
 
 const EMPTY = {
 	name: '',
-	every: 'day',
+	every: 'day' as Policy['every'],
+	hours: '1',
 	at: '03:00',
+	at2: '',
+	days: [] as number[],
+	monthDay: '1',
 	keepHourly: '0',
 	keepDaily: '7',
 	keepWeekly: '4',
@@ -57,7 +73,11 @@ function PolicyDialog({
 				? {
 						name: editing.name,
 						every: editing.every,
+						hours: String(editing.hours || 1),
 						at: editing.at || '03:00',
+						at2: editing.at2 ?? '',
+						days: editing.days ?? [],
+						monthDay: String(editing.monthDay || 1),
 						keepHourly: String(editing.keepHourly),
 						keepDaily: String(editing.keepDaily),
 						keepWeekly: String(editing.keepWeekly),
@@ -74,29 +94,89 @@ function PolicyDialog({
 		)
 	}
 	const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }))
+	// A new schedule keeps the person's numbers wherever they still fit
+	// (#1271): it never lowers a keep by itself.
+	const setEvery = (v: string) => {
+		const every = v as Policy['every']
+		setF((x) => ({
+			...x,
+			every,
+			days: every === 'week' ? [x.days[0] ?? 0] : every === 'day' && x.every === 'day' ? x.days : [],
+			...keepsForSchedule(every, x),
+		}))
+	}
+	// A second time a day: daily keeps hold one point a day, so hourly keeps
+	// are suggested for both (#1271).
+	const setAt2 = (v: string) =>
+		setF((x) => ({
+			...x,
+			at2: v,
+			keepHourly:
+				!x.at2.trim() && v.trim() && !(Number(x.keepHourly) > 0)
+					? String(2 * (Number(x.keepDaily) || 7))
+					: x.keepHourly,
+		}))
+	const keeps = KEEPS_THAT_FIT[f.every].map((k) => k[0].toUpperCase() + k.slice(1))
+	const [lowering, setLowering] = useState<string | null>(null)
 	const save = useMutation({
-		mutationFn: () => {
+		mutationFn: async (confirmLower: boolean) => {
 			const body = {
 				name: f.name,
 				every: f.every,
+				hours: Number(f.hours) || 1,
 				at: f.at,
-				keepHourly: Number(f.keepHourly) || 0,
-				keepDaily: Number(f.keepDaily) || 0,
-				keepWeekly: Number(f.keepWeekly) || 0,
+				at2: f.every === 'day' ? f.at2.trim() : '',
+				days: f.days,
+				monthDay: Number(f.monthDay) || 1,
+				keepHourly: keeps.includes('Hourly') ? Number(f.keepHourly) || 0 : 0,
+				keepDaily: keeps.includes('Daily') ? Number(f.keepDaily) || 0 : 0,
+				keepWeekly: keeps.includes('Weekly') ? Number(f.keepWeekly) || 0 : 0,
 				keepMonthly: Number(f.keepMonthly) || 0,
 				storageIds: f.storageIds,
+				confirmLower,
+			}
+			// Fewer points kept removes points at the next backup: ask first,
+			// saying how many (#1271).
+			if (
+				editing &&
+				!confirmLower &&
+				(body.keepHourly < editing.keepHourly ||
+					body.keepDaily < editing.keepDaily ||
+					body.keepWeekly < editing.keepWeekly ||
+					body.keepMonthly < editing.keepMonthly)
+			) {
+				const r = (await post(`${backupsPath(w.id)}/policies/${editing.id}/lowering`, {
+					keepHourly: body.keepHourly,
+					keepDaily: body.keepDaily,
+					keepWeekly: body.keepWeekly,
+					keepMonthly: body.keepMonthly,
+					storageIds: body.storageIds,
+				})) as { lowers: boolean; words?: string }
+				if (r.lowers) {
+					setLowering(r.words ?? 'This keeps fewer restore points than before.')
+					return 'asked'
+				}
 			}
 			return editing
 				? post(`${backupsPath(w.id)}/policies/${editing.id}`, body, 'PUT')
 				: post(`${backupsPath(w.id)}/policies`, body)
 		},
-		onSuccess: () => {
+		onSuccess: (r) => {
+			if (r === 'asked') return
 			toast.success(`Saved the policy ${f.name}.`)
 			qc.invalidateQueries({ queryKey: ['backups', w.id] })
 			setSeeded(null)
 			onOpenChange(false)
 		},
-		onError: (e) => setError(e.message),
+		onError: (e, confirmLower) => {
+			// The confirm box shows its own failure.
+			if (confirmLower) return
+			// The server found points to remove that this screen did not
+			// (another storage, or keeps changed meanwhile): ask here too.
+			const words = askedToConfirm(e)
+			if (words) setLowering(words)
+			else setError(e.message)
+		},
 	})
 	return (
 		<Dialog
@@ -118,7 +198,7 @@ function PolicyDialog({
 					onSubmit={(e) => {
 						e.preventDefault()
 						setError('')
-						save.mutate()
+						save.mutate(false)
 					}}
 				>
 					<Field label="Name" value={f.name} onChange={set('name')} required />
@@ -126,25 +206,94 @@ function PolicyDialog({
 						<Choice
 							label="Runs"
 							value={f.every}
-							onChange={set('every')}
+							onChange={setEvery}
 							options={[
 								['day', 'Every day'],
-								['hour', 'Every hour'],
+								['hour', 'Every few hours'],
+								['week', 'Every week'],
+								['month', 'Every month'],
 							]}
 						/>
-						{f.every === 'day' && (
+						{f.every === 'hour' && (
+							<Choice
+								label="Every"
+								value={f.hours}
+								onChange={set('hours')}
+								options={EVERY_HOURS.map((n) => [String(n), n === 1 ? '1 hour' : `${n} hours`])}
+							/>
+						)}
+						{f.every === 'week' && (
+							<Choice
+								label="On"
+								value={String(f.days[0] ?? 0)}
+								onChange={(v) => setF((x) => ({ ...x, days: [Number(v)] }))}
+								options={WEEKDAYS.map((d, i) => [String(i), d])}
+							/>
+						)}
+						{f.every === 'month' && (
+							<Choice
+								label="On the"
+								value={f.monthDay}
+								onChange={set('monthDay')}
+								options={[
+									...Array.from({ length: 28 }, (_, i): [string, string] => [String(i + 1), ordinal(i + 1)]),
+									['-1', 'Last day'],
+								]}
+							/>
+						)}
+						{f.every !== 'hour' && (
 							<Field label="At (UTC)" value={f.at} onChange={set('at')} placeholder="03:00" />
 						)}
+						{f.every === 'day' && (
+							<Field label="And at (UTC), optional" value={f.at2} onChange={setAt2} placeholder="15:00" />
+						)}
 					</div>
+					{f.every === 'day' && (
+						<fieldset className="grid gap-1.5">
+							<legend className="mb-1 text-ui font-medium">On</legend>
+							<div className="flex flex-wrap gap-x-3 gap-y-1.5">
+								{WEEKDAYS.map((d, i) => (
+									<label key={d} className="flex items-center gap-1.5 text-ui">
+										<input
+											type="checkbox"
+											checked={f.days.length === 0 || f.days.includes(i)}
+											onChange={(e) =>
+												setF((x) => {
+													const all = x.days.length === 0 ? [0, 1, 2, 3, 4, 5, 6] : x.days
+													const days = e.target.checked
+														? [...all, i].sort((a, b) => a - b)
+														: all.filter((n) => n !== i)
+													return { ...x, days: days.length === 7 ? [] : days.length ? days : [i] }
+												})
+											}
+										/>
+										{d.slice(0, 3)}
+									</label>
+								))}
+							</div>
+						</fieldset>
+					)}
 					<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-						<Field label="Hourly" type="number" value={f.keepHourly} onChange={set('keepHourly')} />
-						<Field label="Daily" type="number" value={f.keepDaily} onChange={set('keepDaily')} />
-						<Field label="Weekly" type="number" value={f.keepWeekly} onChange={set('keepWeekly')} />
+						{keeps.includes('Hourly') && (
+							<Field label="Hourly" type="number" value={f.keepHourly} onChange={set('keepHourly')} />
+						)}
+						{keeps.includes('Daily') && (
+							<Field label="Daily" type="number" value={f.keepDaily} onChange={set('keepDaily')} />
+						)}
+						{keeps.includes('Weekly') && (
+							<Field label="Weekly" type="number" value={f.keepWeekly} onChange={set('keepWeekly')} />
+						)}
 						<Field label="Monthly" type="number" value={f.keepMonthly} onChange={set('keepMonthly')} />
 					</div>
 					<p className="text-note text-ink-3">
 						How many restore points of each kind are kept. Points you keep for good are never removed.
 					</p>
+					{f.every === 'day' && f.at2.trim() !== '' && !(Number(f.keepHourly) > 0) && (
+						<p className="text-note text-ink-2">
+							One point a day is kept: daily keeps hold the later of the two times. Keep hourly points to keep
+							both.
+						</p>
+					)}
 					<fieldset className="grid gap-1.5">
 						<legend className="mb-1 text-ui font-medium">Storages</legend>
 						{(storages.data ?? []).map((s) => (
@@ -189,6 +338,17 @@ function PolicyDialog({
 					</DialogFooter>
 				</form>
 			</DialogContent>
+			<Confirm
+				open={lowering !== null}
+				onOpenChange={(o) => !o && setLowering(null)}
+				title="Keep fewer restore points?"
+				desc={lowering ?? ''}
+				action="Keep fewer"
+				onConfirm={async () => {
+					await save.mutateAsync(true)
+					setLowering(null)
+				}}
+			/>
 		</Dialog>
 	)
 }
@@ -202,6 +362,7 @@ export function Policies() {
 	const [dialog, setDialog] = useState<{ editing: Policy | null } | null>(null)
 	const [removing, setRemoving] = useState<Policy | null>(null)
 	const lastRemoving = useLast(removing)
+	const [removeFewer, setRemoveFewer] = useState('')
 	const names = new Map((storages.data ?? []).map((s) => [s.id, s.name]))
 	const cols: Col<Policy>[] = [
 		{
@@ -216,7 +377,16 @@ export function Policies() {
 				</div>
 			),
 		},
-		{ id: 'when', h: 'Runs', cell: (p) => scheduleWords(p) },
+		{
+			id: 'when',
+			h: 'Runs',
+			cell: (p) => (
+				<div className="grid">
+					<span>{scheduleWords(p)}</span>
+					{nextWords(p.next) && <span className="text-note text-ink-3">{nextWords(p.next)}</span>}
+				</div>
+			),
+		},
 		{ id: 'keep', h: 'Keeps', cell: (p) => keepWords(p) },
 		{
 			id: 'where',
@@ -278,15 +448,36 @@ export function Policies() {
 			/>
 			<Confirm
 				open={!!removing}
-				onOpenChange={(o) => !o && setRemoving(null)}
+				onOpenChange={(o) => {
+					if (!o) {
+						setRemoving(null)
+						setRemoveFewer('')
+					}
+				}}
 				title={`Remove the policy ${lastRemoving?.name ?? ''}?`}
-				desc="Its services follow the default policy from now on. Restore points already made stay until the default policy's keep rules remove them."
-				action="Remove"
+				desc={
+					removeFewer ||
+					"Its services follow the default policy from now on. Restore points already made stay until the default policy's keep rules remove them."
+				}
+				action={removeFewer ? 'Remove and keep fewer' : 'Remove'}
 				onConfirm={async () => {
 					if (!removing) return
-					await post(`${backupsPath(w.id)}/policies/${removing.id}`, {}, 'DELETE')
+					try {
+						await post(
+							`${backupsPath(w.id)}/policies/${removing.id}`,
+							removeFewer ? { confirmLower: true } : {},
+							'DELETE',
+						)
+					} catch (e) {
+						// The default keeps fewer points: say how many go, ask again (#1271).
+						const words = askedToConfirm(e)
+						if (!words || removeFewer) throw e
+						setRemoveFewer(words)
+						throw new Error('')
+					}
 					qc.invalidateQueries({ queryKey: ['backups', w.id] })
 					setRemoving(null)
+					setRemoveFewer('')
 				}}
 			/>
 		</>

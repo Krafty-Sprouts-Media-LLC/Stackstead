@@ -29,6 +29,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // noOwnerFlags are pg_restore's flags when the roles could not be made.
@@ -150,11 +152,13 @@ func pgIdent(name string) string {
 // users, whose passwords are Stackstead's.
 //
 // The script runs as the database's main user, so only lines exactly as
-// pg_dumpall writes them are kept, memberships are written anew, and when a
-// name or value runs over a line break (which could put a line of its own
-// choosing in) nothing is kept.
+// pg_dumpall writes them are kept, and memberships are written anew. A
+// statement whose name or value runs over a line break (a role comment of
+// several lines) is left out whole, and nothing inside it is read as a line
+// of its own (#1268); a quote never closed leaves out everything.
 func PGRolesScript(all string, want, have []string) string {
-	if !pgOneLinePerStatement(all) {
+	lines, ok := pgStatements(all)
+	if !ok {
 		return ""
 	}
 	keep := map[string]bool{}
@@ -167,10 +171,10 @@ func PGRolesScript(all string, want, have []string) string {
 		delete(keep, n)
 	}
 	var b strings.Builder
-	sc := bufio.NewScanner(strings.NewReader(all))
-	sc.Buffer(make([]byte, 64<<10), 16<<20)
-	for sc.Scan() {
-		line := sc.Text()
+	for _, line := range lines {
+		if strings.ContainsAny(line, "\r\n") {
+			continue
+		}
 		if rest, ok := strings.CutPrefix(line, "CREATE ROLE "); ok {
 			if name, tail, ok := pgIdentAt(rest); ok && keep[name] && tail == ";" {
 				b.WriteString(line + "\n")
@@ -223,21 +227,30 @@ var (
 	grantTail = regexp.MustCompile(`^((?: WITH (?:ADMIN|INHERIT|SET) (?:OPTION|TRUE|FALSE)(?:, (?:ADMIN|INHERIT|SET) (?:OPTION|TRUE|FALSE))*)?)(?: GRANTED BY (?:[A-Za-z_][A-Za-z0-9_$]*|"(?:[^"]|"")*"))?;$`)
 )
 
-// pgOneLinePerStatement reports whether no quoted name or string in sql runs
-// over a line break.
-func pgOneLinePerStatement(sql string) bool {
+// pgStatements splits pg_dumpall output into its lines, a line going on
+// while a quoted name or string runs over a line break, so a value of
+// several lines stays inside its own statement. In an E” string a
+// backslash escapes the next character. ok is false when a quote is never
+// closed.
+func pgStatements(sql string) (lines []string, ok bool) {
 	var quote byte
+	escapes := false
+	start := 0
 	for i := 0; i < len(sql); i++ {
 		c := sql[i]
 		switch {
+		case quote == 0 && c == '\n':
+			lines = append(lines, sql[start:i])
+			start = i + 1
 		case quote == 0 && c == '-' && i+1 < len(sql) && sql[i+1] == '-':
-			for i < len(sql) && sql[i] != '\n' {
+			for i+1 < len(sql) && sql[i+1] != '\n' {
 				i++
 			}
 		case quote == 0 && (c == '"' || c == '\''):
 			quote = c
-		case quote != 0 && c == '\n':
-			return false
+			escapes = c == '\'' && i > 0 && (sql[i-1] == 'E' || sql[i-1] == 'e') && (i < 2 || !isIdentByte(sql[i-2]))
+		case quote != 0 && escapes && c == '\\':
+			i++
 		case quote != 0 && c == quote:
 			if i+1 < len(sql) && sql[i+1] == quote {
 				i++ // a doubled quote is one inside
@@ -246,7 +259,14 @@ func pgOneLinePerStatement(sql string) bool {
 			}
 		}
 	}
-	return quote == 0
+	if start < len(sql) {
+		lines = append(lines, sql[start:])
+	}
+	return lines, quote == 0
+}
+
+func isIdentByte(c byte) bool {
+	return c == '_' || c == '$' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
 }
 
 // pgIdentAt reads one identifier from the start of s, as pg_dumpall writes
@@ -274,10 +294,11 @@ func pgIdentAt(s string) (name, rest string, ok bool) {
 // pgEnsureRoles makes the roles names that the database (as user, in db)
 // does not have: first by script (from the live database, with passwords;
 // errors such as "already exists" are let pass), then any still missing
-// without a login. It fails when a role is still missing after that.
-func pgEnsureRoles(ctx context.Context, exec DBExec, user, db string, names []string, script string) error {
+// without a login, which it returns. It fails when a role is still missing
+// after that.
+func pgEnsureRoles(ctx context.Context, exec DBExec, user, db string, names []string, script string) (noLogin []string, err error) {
 	if len(names) == 0 {
-		return nil
+		return nil, nil
 	}
 	if script != "" {
 		// As pg_dumpall's own header sets it: quotes then hold no escapes.
@@ -286,7 +307,7 @@ func pgEnsureRoles(ctx context.Context, exec DBExec, user, db string, names []st
 	}
 	var out bytes.Buffer
 	if stderr, err := exec(ctx, []string{"psql", "-X", "-U", user, "-d", db, "-tAc", "select rolname from pg_roles"}, nil, &out); err != nil {
-		return roleError(stderr, err)
+		return nil, roleError(stderr, err)
 	}
 	have := map[string]bool{}
 	for _, n := range strings.Split(out.String(), "\n") {
@@ -296,15 +317,27 @@ func pgEnsureRoles(ctx context.Context, exec DBExec, user, db string, names []st
 	for _, n := range names {
 		if !have[n] {
 			sql.WriteString("CREATE ROLE " + pgIdent(n) + " NOLOGIN;\n")
+			noLogin = append(noLogin, n)
 		}
 	}
 	if sql.Len() == 0 {
-		return nil
+		return nil, nil
 	}
-	if stderr, err := exec(ctx, []string{"psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-U", user, "-d", db, "-f", "-"}, strings.NewReader(sql.String()), io.Discard); err != nil {
-		return roleError(stderr, err)
+	// All or none: a role left made by a failed batch would never be
+	// removed (#1268).
+	if stderr, err := exec(ctx, []string{"psql", "-X", "-q", "-1", "-v", "ON_ERROR_STOP=1", "-U", user, "-d", db, "-f", "-"}, strings.NewReader(sql.String()), io.Discard); err != nil {
+		return nil, roleError(stderr, err)
 	}
-	return nil
+	return noLogin, nil
+}
+
+// pgDropRoles removes roles a restore made that nothing uses after all (a
+// restore that failed, or ran without owners): best effort, a role
+// something depends on stays.
+func pgDropRoles(ctx context.Context, exec DBExec, user, db string, names []string) {
+	for _, n := range names {
+		_, _ = exec(ctx, []string{"psql", "-X", "-q", "-U", user, "-d", db, "-c", "DROP ROLE IF EXISTS " + pgIdent(n)}, nil, io.Discard)
+	}
 }
 
 type roleErr struct{ msg string }
@@ -328,35 +361,70 @@ func pgSourceRoles(ctx context.Context, exec DBExec, user string) string {
 	return ""
 }
 
+// ownersNote is how a restore's tables came back (#1268).
+type ownersNote struct {
+	// none says why they came back owned by the database's main user; ""
+	// when their owners were kept.
+	none string
+	// noLogin are the roles made without a login.
+	noLogin []string
+}
+
+// words says it in plain words, "" when there is nothing to say.
+func (n ownersNote) words() string {
+	var out []string
+	if n.none != "" {
+		out = append(out, ownersNoneWords(n.none))
+	}
+	if len(n.noLogin) > 0 && n.none == "" {
+		out = append(out, noLoginWords(n.noLogin))
+	}
+	return strings.Join(out, " ")
+}
+
+// result writes the note into a restore's result.
+func (n ownersNote) result(b *proto.BackupResult) {
+	b.Owners, b.OwnersWhy, b.NoLogin = proto.OwnersKept, "", nil
+	if n.none != "" {
+		b.Owners, b.OwnersWhy = proto.OwnersNone, n.none
+		return
+	}
+	b.NoLogin = n.noLogin
+}
+
+// ownersNoneWords is the sentence for tables restored without their owners.
+func ownersNoneWords(why string) string {
+	return "Restored without the app's own owners: " + strings.TrimSuffix(why, ".") + ". Its own database user may not reach these tables."
+}
+
+// noLoginWords is the sentence for roles made without a login.
+func noLoginWords(names []string) string {
+	return "Made without a login, as none was found to copy: " + strings.Join(names, ", ") + ". If the app logs in as one of them, set its password again."
+}
+
 // pgKeepOwners makes the roles a dump names in the target and says which
 // pg_restore flags to use: none when they all exist, noOwnerFlags (as
 // before #808) when they could not be made or the dump's schema could not
 // be read (schemaErr, or nothing). source runs commands in the live
 // database to read roles from, or is nil.
-func pgKeepOwners(ctx context.Context, into DBExec, user, db string, schema []byte, schemaErr error, source DBExec, sourceUser string, logf func(string)) []string {
-	say := func(msg string) {
-		if logf != nil {
-			logf(msg)
-		}
-	}
+func pgKeepOwners(ctx context.Context, into DBExec, user, db string, schema []byte, schemaErr error, source DBExec, sourceUser string) ([]string, ownersNote) {
 	if schemaErr != nil || len(bytes.TrimSpace(schema)) == 0 {
 		why := "it was empty"
 		if schemaErr != nil {
 			why = schemaErr.Error()
 		}
-		say("The dump's table owners could not be read (" + why + "), so its tables are restored owned by " + user + ".")
-		return noOwnerFlags
+		return noOwnerFlags, ownersNote{none: "the dump's table owners could not be read (" + why + ")"}
 	}
 	names := PGRoleNames(bytes.NewReader(schema))
 	script := ""
 	if source != nil {
 		script = PGRolesScript(pgSourceRoles(ctx, source, sourceUser), names, []string{user, sourceUser})
 	}
-	if err := pgEnsureRoles(ctx, into, user, db, names, script); err != nil {
-		say("The database's own roles could not be made, so its tables are restored owned by " + user + ": " + err.Error())
-		return noOwnerFlags
+	noLogin, err := pgEnsureRoles(ctx, into, user, db, names, script)
+	if err != nil {
+		return noOwnerFlags, ownersNote{none: "the app's own roles could not be made (" + err.Error() + ")"}
 	}
-	return nil
+	return nil, ownersNote{noLogin: noLogin}
 }
 
 // ownersError reports whether a load failed over a table's owner or a
@@ -376,11 +444,10 @@ func pipeClosed(msg string) bool {
 	return strings.Contains(msg, "closed pipe") || strings.Contains(msg, "broken pipe")
 }
 
-// ownersFailed is the note when a restore that kept the owners failed and
-// ran again without them.
-func ownersFailed(user, stderr string, err error) string {
-	return "Restoring with the tables' own owners failed (" + strings.TrimSpace(lastLines(stderr, 3)+" "+err.Error()) +
-		"), so they are restored owned by " + user + "."
+// ownersFailed is why a restore that kept the owners failed and ran again
+// without them.
+func ownersFailed(stderr string, err error) string {
+	return "loading with them failed (" + strings.TrimSpace(lastLines(stderr, 3)+" "+err.Error()) + ")"
 }
 
 // execIn is a DBExec in the running container name.

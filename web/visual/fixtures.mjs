@@ -892,6 +892,26 @@ const ROUTES = [
 		() => ({ body: serverMetrics() }),
 	],
 	['GET', /^\/api\/v1\/workspaces\/w1\/servers\/(apps-01|srv-apps-01)$/, () => ({ body: SERVER })],
+	// What fills apps-01's disk, as the drawing's sample has it (#845).
+	[
+		'GET',
+		/^\/api\/v1\/workspaces\/w1\/servers\/(apps-01|srv-apps-01)\/disk$/,
+		() => ({
+			body: {
+				at: ago(0),
+				appsData: 61 * GB,
+				kept: 22 * GB,
+				logs: 6 * GB,
+				unused: 9.4 * GB,
+				other: 11.6 * GB,
+				otherName: 'Dokploy',
+				buildCache: 0,
+				backups: 0,
+				canClear: true,
+				clearable: [{ id: `sha256:${'a'.repeat(64)}`, name: 'ghcr.io/krafty/teme:v41', bytes: 9.4 * GB }],
+			},
+		}),
+	],
 	['GET', /^\/api\/v1\/workspaces\/w1\/overview/, () => ({ body: overview() })],
 	['GET', /^\/api\/v1\/workspaces\/w1\/activity/, () => ({ body: { items: ACTIVITY } })],
 	['GET', `/api/v1/workspaces/${WS}/uptime`, () => ({ body: { checks: UPTIME } })],

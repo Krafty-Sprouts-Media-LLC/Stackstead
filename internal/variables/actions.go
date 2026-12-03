@@ -595,7 +595,7 @@ func linkBase(engine string) string {
 	switch engine {
 	case "postgres":
 		return "DATABASE_URL"
-	case "redis":
+	case "redis", "valkey": // Valkey speaks Redis's protocol (#864)
 		return "REDIS_URL"
 	}
 	return ""
@@ -678,14 +678,15 @@ var stacksteadNames = map[string]bool{
 var mailNames = map[string]bool{
 	"MAIL_MAILER": true, "MAIL_HOST": true, "MAIL_PORT": true, "MAIL_USERNAME": true, "MAIL_PASSWORD": true,
 	"MAIL_ENCRYPTION": true, "MAIL_SCHEME": true, "MAIL_FROM_ADDRESS": true, "MAIL_FROM_NAME": true,
-	"SMTP_HOST": true, "SMTP_PORT": true, "SMTP_USER": true, "SMTP_PASS": true, "SMTP_FROM": true,
+	"SMTP_HOST": true, "SMTP_PORT": true, "SMTP_USER": true, "SMTP_PASS": true, "SMTP_PASSWORD": true, "SMTP_FROM": true,
+	"EMAIL_FROM": true, "MAIL_FROM": true,
 }
 
 // Part is what StacksteadSets needs to know of a part of the environment.
 type Part struct {
 	Name      string
 	Database  bool
-	Engine    string // a database's: postgres or redis
+	Engine    string // a database's: postgres, redis or valkey
 	Port      int
 	Scheduled bool // a part that runs on a schedule has no address
 }
@@ -706,9 +707,9 @@ func StacksteadSets(name string, parts []Part) bool {
 	if rest, ok := strings.CutPrefix(name, "STACKSTEAD_URL_"); ok {
 		return slices.ContainsFunc(parts, func(p Part) bool { return p.Addressed() && partSuffix(p.Name) == rest })
 	}
-	for _, engine := range []string{"postgres", "redis"} {
-		if rest, ok := strings.CutPrefix(name, linkBase(engine)+"_"); ok {
-			return slices.ContainsFunc(parts, func(p Part) bool { return p.Database && p.Engine == engine && partSuffix(p.Name) == rest })
+	for _, base := range []string{"DATABASE_URL", "REDIS_URL"} {
+		if rest, ok := strings.CutPrefix(name, base+"_"); ok {
+			return slices.ContainsFunc(parts, func(p Part) bool { return p.Database && linkBase(p.Engine) == base && partSuffix(p.Name) == rest })
 		}
 	}
 	return false

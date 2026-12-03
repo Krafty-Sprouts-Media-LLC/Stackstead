@@ -305,3 +305,49 @@ func mustJSON(v any) json.RawMessage {
 	b, _ := json.Marshal(v)
 	return b
 }
+
+// On an app's first deploy, the new database starts and is healthy before
+// the release step, which makes its tables; then the app's parts start
+// (#1195). Before, the step ran against a database that was not there.
+func TestDeploy_NewDatabaseStartsBeforeTheReleaseStep(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	f.addLinkedDB(t, "web-db")
+	f.group(t, []string{"npx", "prisma", "migrate", "deploy"}, f.web)
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("status = %s (%s: %s)", d.Status, d.FailedStep, d.Reason)
+	}
+	var order []string
+	h.mu.Lock()
+	for _, j := range h.jobs {
+		if j.Kind == proto.JobStart || j.Kind == proto.JobHealth || j.Kind == proto.JobRelease {
+			order = append(order, string(j.Kind)+":"+j.Service.Name)
+		}
+	}
+	h.mu.Unlock()
+	want := []string{"start:web-db", "health:web-db", "release:web", "start:web", "health:web"}
+	if !slices.Equal(order, want) {
+		t.Fatalf("order = %v, want %v", order, want)
+	}
+}
+
+// A release step that fails on the first deploy stops the new database it
+// started for it: nothing is left running for a deploy that did not happen.
+func TestDeploy_FailedReleaseStopsTheNewDatabase(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	f.addLinkedDB(t, "web-db")
+	f.group(t, []string{"npx", "prisma", "migrate", "deploy"}, f.web)
+	h.fail[proto.JobRelease] = "the command exited with code 1"
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed {
+		t.Fatalf("status = %s", d.Status)
+	}
+	if got := startedNames(h, proto.JobStop); !slices.Contains(got, "web-db") {
+		t.Fatalf("stopped %v, want the new web-db stopped", got)
+	}
+	if got := startedNames(h, proto.JobStart); slices.Contains(got, "web") {
+		t.Fatalf("web started although the release step failed: %v", got)
+	}
+}

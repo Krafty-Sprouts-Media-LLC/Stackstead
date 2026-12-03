@@ -321,7 +321,7 @@ func TestTermRedisRunsCli(t *testing.T) {
 	openPart(tm, 0, proto.TermRedis)
 	spec, _ := d.last()
 	cmd := strings.Join(spec.Cmd, " ")
-	if !strings.Contains(cmd, "exec redis-cli") || !strings.Contains(cmd, "/usr/local/etc/redis/stackstead.conf") {
+	if !strings.Contains(cmd, "exec \"$(command -v valkey-cli || echo redis-cli)\"") || !strings.Contains(cmd, "/usr/local/etc/redis/stackstead.conf") {
 		t.Fatalf("ran %q", cmd)
 	}
 	for _, e := range spec.Env {

@@ -20,9 +20,47 @@ import { useCurrentWorkspace } from '@/workspace'
 
 /** Splits a command line into words, keeping quoted parts together. */
 export function splitCommand(line: string): string[] {
+	// As a shell splits: '…' as written, "…" with \" and \\, \ before any
+	// other character outside quotes, and quoted pieces joined to their word.
 	const out: string[] = []
-	for (const m of line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) out.push(m[1] ?? m[2] ?? m[3])
+	let word: string | null = null
+	for (let i = 0; i < line.length; i++) {
+		const c = line[i]
+		if (/\s/.test(c)) {
+			if (word !== null) out.push(word)
+			word = null
+			continue
+		}
+		word ??= ''
+		if (c === "'") {
+			const end = line.indexOf("'", i + 1)
+			const stop = end < 0 ? line.length : end
+			word += line.slice(i + 1, stop)
+			i = stop
+		} else if (c === '"') {
+			for (i++; i < line.length && line[i] !== '"'; i++) {
+				if (line[i] === '\\' && (line[i + 1] === '"' || line[i + 1] === '\\')) i++
+				word += line[i]
+			}
+		} else if (c === '\\' && i + 1 < line.length) {
+			word += line[++i]
+		} else {
+			word += c
+		}
+	}
+	if (word !== null) out.push(word)
 	return out
+}
+
+/** Joins words into a command line that splitCommand reads back the same: a word with a space or a quote is quoted (#1195). */
+export function joinCommand(words: string[]): string {
+	return words
+		.map((w) => {
+			if (w !== '' && !/[\s"'\\]/.test(w)) return w
+			if (!w.includes("'")) return `'${w}'`
+			return `"${w.replace(/[\\"]/g, '\\$&')}"`
+		})
+		.join(' ')
 }
 
 /** Runs an API call with a busy flag, an error message and a toast. */
@@ -82,7 +120,7 @@ export function DeployBehaviour({ s }: { s: Service }) {
 	const [join, setJoin] = useState(otherGroups[0] ?? '')
 	const [leaving, setLeaving] = useState(false)
 	// Start from the group's saved values, so saving never blanks them.
-	const [cmd, setCmd] = useState((s.group?.releaseCommand ?? []).join(' '))
+	const [cmd, setCmd] = useState(joinCommand(s.group?.releaseCommand ?? []))
 	const [before, setBefore] = useState((s.group?.beforeRelease ?? []).join(' '))
 	const [after, setAfter] = useState((s.group?.afterDeploy ?? []).join(' '))
 	const hooks = useCall()

@@ -39,6 +39,10 @@ type CreateInput struct {
 	// Empty names variables the person chose to leave empty (#810): the app
 	// starts without them, and they can be set later in Variables.
 	Empty []string `json:"empty,omitempty"`
+	// ReleaseStep is the release step the person accepted (#1195), split
+	// into words; empty runs none. Not sent, only a step the repository
+	// declares itself is saved, never one Stackstead guessed.
+	ReleaseStep *[]string `json:"releaseStep,omitempty"`
 }
 
 // SharedRepo is a repository GitHub shares with the workspace, by its ids.
@@ -85,6 +89,13 @@ func apply(p *Proposal, edits []Part) error {
 			continue
 		}
 		switch {
+		case x.Kind == KindLeftOut && x.KeepAs != "" && e.Kind != KindLeftOut:
+			// A service only in a profile, kept: made as it was read, a
+			// database too, unless the person asks for a plain part (#1278).
+			x.Kind, x.What = x.KeepAs, x.KeepWhat
+			if x.Kind == KindDatabase && e.Kind == KindImage && x.Planned != nil {
+				x.Kind, x.Image, x.Tag = KindImage, x.Planned.Image, x.Planned.Tag
+			}
 		case x.Kind == KindLeftOut && e.Kind != KindLeftOut && x.Planned != nil && x.Planned.Build != nil:
 			// A proxy built from the repository, kept: built again.
 			x.Kind, x.Dockerfile, x.Context = KindBuild, x.Planned.Build.Dockerfile, x.Planned.Build.Context
@@ -212,14 +223,36 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 			return actions.Result{}, actions.Invalid("The repository changed since it was read. Read it again, then deploy.")
 		}
 	}
+	release := releaseToSave(p, in.ReleaseStep)
 	leftOut := map[string]bool{}
 	for _, x := range p.Parts {
-		if x.Kind == KindLeftOut {
+		// A service only in a profile is no exception when kept (#1278).
+		if x.Kind == KindLeftOut && x.KeepAs == "" {
 			leftOut[x.Name] = true
 		}
 	}
 	if err := apply(&p, in.Parts); err != nil {
 		return actions.Result{}, err
+	}
+	// A kept part in a profile needs what it names kept too (#1278).
+	for _, x := range p.Parts {
+		if x.KeepAs == "" || x.Kind == KindLeftOut {
+			continue
+		}
+		for _, n := range x.Needs {
+			for _, y := range p.Parts {
+				if y.Name == n && y.Kind == KindLeftOut && y.KeepAs != "" {
+					return actions.Result{}, actions.Invalid(x.Name + " needs " + n + ", which is only in a profile too. Keep " + n + " as well.")
+				}
+			}
+		}
+	}
+	// The release step the person accepted; a service left out for it is
+	// made after all when that step is not saved (#1195), whatever the page
+	// sent for it: its migrations must still run. It is no exception.
+	keepReleasePart(&p, release)
+	if p.releasePart != "" {
+		delete(leftOut, p.releasePart) // kept here or on its card, it is no proxy
 	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
@@ -227,6 +260,19 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	}
 	for i, v := range p.Vars {
 		if v.State != VarNeed || strings.TrimSpace(in.Values[v.Name]) != "" {
+			continue
+		}
+		// Required by a profiled part that is kept (#1278); with none kept,
+		// a value left empty stays empty.
+		for _, n := range v.RequiredFor {
+			for _, x := range p.Parts {
+				if x.Name == n && x.Kind != KindLeftOut {
+					v.Required = true
+				}
+			}
+		}
+		if v.emptyUnlessKept && !v.Required {
+			p.Vars[i].State = VarEmpty
 			continue
 		}
 		// Left empty on purpose (#810): made like Stackstead's own "left empty".
@@ -251,6 +297,20 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		return actions.Result{}, actions.Invalid("Choose a server for " + name + " to run on.")
 	}
 	projectID, envID, groupID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	// The release step runs once per deploy, after the databases start and
+	// before the app's parts (#1195): the one the person accepted.
+	var releaseCmd any
+	releaseIn := ""
+	if len(release) > 0 {
+		releaseCmd = release
+		// It runs in the image of the part whose folder proposed it, while
+		// that part is made (#1267).
+		for _, x := range p.Parts {
+			if x.Name == p.ReleaseIn && x.Kind == KindBuild {
+				releaseIn = x.Name
+			}
+		}
+	}
 	branch := in.Repo.DefaultBranch
 	if branch == "" {
 		branch = "main"
@@ -262,7 +322,8 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		{`insert into projects (id, workspace_id, name) values ($1, $2, $3)`, []any{projectID, c.WorkspaceID, name}},
 		{`insert into environments (id, workspace_id, project_id, name, server_id, git_branch) values ($1, $2, $3, 'production', $4, $5)`,
 			[]any{envID, c.WorkspaceID, projectID, in.ServerID, branch}},
-		{`insert into deploy_groups (id, workspace_id, environment_id, name) values ($1, $2, $3, $4)`, []any{groupID, c.WorkspaceID, envID, strings.ToLower(name)}},
+		{`insert into deploy_groups (id, workspace_id, environment_id, name, release_command, release_part) values ($1, $2, $3, $4, $5, nullif($6, ''))`,
+			[]any{groupID, c.WorkspaceID, envID, strings.ToLower(name), releaseCmd, releaseIn}},
 	} {
 		if _, err := tx.Exec(ctx, q.sql, q.args...); err != nil {
 			return actions.Result{}, err
@@ -382,7 +443,7 @@ func partService(x Part, p Proposal) compose.PlannedService {
 	runs := map[string]bool{}
 	for _, y := range p.Parts {
 		if y.Kind == KindDatabase {
-			runs[y.Engine] = true
+			runs[family(y.Engine)] = true
 		}
 	}
 	var keep []compose.PlannedVar

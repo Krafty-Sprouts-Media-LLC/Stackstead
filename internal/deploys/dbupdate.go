@@ -27,12 +27,7 @@ import (
 )
 
 // engineName is how an engine is named to people.
-func engineName(engine string) string {
-	if engine == databases.Redis {
-		return "Redis"
-	}
-	return "PostgreSQL"
-}
+func engineName(engine string) string { return databases.EngineName(engine) }
 
 // registerDBUpdateActions adds database.update and database.update.dismiss.
 func (e *Engine) registerDBUpdateActions(reg *actions.Registry) {

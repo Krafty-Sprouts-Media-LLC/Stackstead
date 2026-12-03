@@ -50,12 +50,14 @@ If everything maps as it is, the report says *Everything in the file maps to Sta
 | Info | `booking-api: APP_KEY comes from a variable you set in Stackstead.` |
 | Info | `booking-api: port 8000 is served at its web address (HTTPS) instead of a raw port 8000.` |
 | Info | `booking-api: depends_on (cache, db) does not order starts here; all services start together and apps should retry their connections.` |
+| Info | `web: starts once installer is healthy, when they deploy together.` (a `depends_on` with `condition: service_healthy`: set as the part's **Start after**) |
 | Info | `booking-api: traefik labels were dropped; set its web address in Domains.` |
 | Info | `db: imported as an app; managed MariaDB comes later. Its data stays on its volume.` (for a `mariadb` or `mysql` image) |
 
 ### What carries over
 
 - **Images and tags**, **commands** (an entrypoint and command are joined into one), **copies** (`deploy.replicas`), **CPU and memory limits**, and the **graceful stop** (`stop_grace_period`).
+- **Sizes, limits and times written with a variable** (`mem_limit: ${WORKER_MEMORY_LIMIT:-3g}`) are read from the variable at each deploy, so each environment can set its own. A variable set but empty holds the deploy, as Compose refuses it; a default that cannot be read (`${SHM:-lots}`) holds it until the variable is set; a memory limit is at most 4 TB. When two services give one variable different defaults, each keeps its own until the variable is set.
 - **Variables** with a value are kept, as service variables. Names that look like passwords, secrets, tokens or keys become secrets. A variable written as `${APP_KEY}` or with no value becomes a required variable: set it in Stackstead, and the deploy is blocked until you do. Compose's other forms work as they do in Compose: `${NAME:-default}` uses the default when `NAME` is unset or empty (`${NAME-default}` only when it is unset), so `NAME` is optional; `${NAME:?message}` is required. A bare `$NAME` is not filled in; write `${NAME}`.
 - **Secrets the file asks for** are made for you when you import: a required variable whose name looks like a password, secret, token or key (such as `${DB_PASSWORD}` or `${APP_KEY:?set it}`) gets a new random value, set on the environment, so every part reads it. `APP_KEY` is made as Laravel expects, `base64:` and 32 random bytes; other secrets are 48 random letters and digits. A value the environment already has is never replaced, and the report never shows the value. To use your own, change it in **Variables** before you deploy.
 - **An `x-stackstead` block** on a service carries the settings Stackstead has an equivalent for:
@@ -67,6 +69,7 @@ If everything maps as it is, the report says *Everything in the file maps to Sta
 - **Named volumes** keep their names. A mounted file you added becomes a variable mounted as a file at the same path.
 - **The first port** becomes the app's port, served at its web address with HTTPS. Further published ports are published on the server.
 - **Health checks** written as `CMD` or `CMD-SHELL` become a command health check.
+- **Services with no profile**, as `docker compose up` starts them, and the services they need (through `depends_on`, `links`, `network_mode: service:x` or `volumes_from`). The profiles your repository's `.env` names in `COMPOSE_PROFILES` start too, as they do for `docker compose`. Any other service only in a profile (`profiles: [test]`) is left out; Add an app lists it under **Only in a profile**, with a switch to keep it and the services it needs, and the report names it.
 
 ## What is refused
 

@@ -16,6 +16,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/pkg/stdcopy"
@@ -150,6 +151,17 @@ func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout
 		stdout = io.Discard
 	}
 	_, copyErr := stdcopy.StdCopy(stdout, stderr, att.Reader)
+	if copyErr != nil {
+		// Whoever reads the output stopped (pg_restore reading only a dump's
+		// table of contents): nothing reads the container's output any more,
+		// so it would block on it until the job's time ran out (#1268).
+		// The attach stream is closed first: while the daemon is blocked
+		// writing to it, a kill can wait on it too.
+		att.Close()
+		kctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		_, _ = d.c.ContainerKill(kctx, id, client.ContainerKillOptions{Signal: "KILL"})
+		cancel()
+	}
 	code := -1
 	select {
 	case r := <-w.Result:
@@ -162,11 +174,11 @@ func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout
 	if err := <-stdinErr; err != nil {
 		return stderr.String(), fmt.Errorf("the input stopped: %w", err)
 	}
-	if code != 0 {
-		return stderr.String(), &ExitError{Code: code, Stderr: stderr.String()}
-	}
 	if copyErr != nil {
 		return stderr.String(), copyErr
+	}
+	if code != 0 {
+		return stderr.String(), &ExitError{Code: code, Stderr: stderr.String()}
 	}
 	return stderr.String(), nil
 }

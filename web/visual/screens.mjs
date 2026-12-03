@@ -518,7 +518,22 @@ SCREENS.server7 = {
 		['tile', 'main header .hue-tile', '.app-id .mono-tile.lg'],
 		['meta', 'main header h1 + p', '.app-meta', { text: true }],
 		['helper checks', 'main header h1 + p + p', '.sv7-parts', { text: true }],
-		['tabs', 'nav[aria-label="Server sections"]', '.tabs', { text: true }],
+		// Logs is a tab the drawing lacks: the helper's own log (#880), placed by the V7 rules (#1039).
+		[
+			'tabs',
+			'nav[aria-label="Server sections"]',
+			'.tabs',
+			{
+				text: true,
+				same: [
+					{
+						live: 'OverviewLogsTerminalSettings',
+						drawing: 'OverviewTerminalSettings',
+						why: 'Logs added by the V7 rules (#880, #1039)',
+					},
+				],
+			},
+		],
 		['current tab', 'nav[aria-label="Server sections"] a[aria-current="page"]', '.tabs a.on', { text: true }],
 		['chart heading', 'main section[aria-label="How it is doing"] h2', '.v7c-how .h2', { text: true }],
 		['chart card', 'main figure', '.v7c-card'],
@@ -535,6 +550,22 @@ SCREENS.server7 = {
 		['table', 'main div.overflow-x-auto', '.tb7'],
 		['table header', 'main thead tr', '.tb7-h', { text: true }],
 		['table row', 'main tbody tr', '.tb7-r'],
+		[
+			'disk heading',
+			'main section[aria-label="What fills the disk"] h2',
+			'.v7-side .sec-h .h2',
+			{ text: true },
+		],
+		[
+			'clear',
+			'main section[aria-label="What fills the disk"] button',
+			'.v7-side .sec-h .btn',
+			{ text: true },
+		],
+		['disk bar', '[data-v7="sv7-disk"]', '.sv7-disk'],
+		['disk legend', '[data-v7="sv7-legend"]', '.sv7-legend'],
+		['disk legend row', '[data-v7="sv7-legend"] li', '.sv7-legend li', { text: true }],
+		['disk note', '[data-v7="sv7-legend"] + p', '.v7-side .sec-h ~ p.small', { text: true }],
 		['facts strip', 'dl[aria-label^="What apps-01 is"]', '.v7c-facts'],
 		['fact name', 'dl[aria-label^="What apps-01 is"] dt', '.v7c-facts dt', { text: true }],
 	],
@@ -542,9 +573,8 @@ SCREENS.server7 = {
 	//  - the tile holds an icon and no text, so its font properties cannot show;
 	//  - the sample server differs from the drawing's (its apps, its numbers, its helper's checks, its
 	//    version), so the words and the widths and heights that follow them differ;
-	//  - What fills the disk, the Move to menu and a provider and region are left out, not built: What runs
-	//    here fills the width the drawing shares with the disk list, and the header and facts strip have
-	//    fewer parts than drawn.
+	//  - the Move to menu and a provider and region are left out, not built: the header and facts strip
+	//    have fewer parts than drawn. What fills the disk is built (#845) beside What runs here.
 	allow: [
 		'name.width',
 		'meta.width',
@@ -921,7 +951,7 @@ SCREENS.settings7 = {
 		['title', 'main h1', '.page h1', { text: true }],
 		['lead', 'main h1 + p', '.page .lead', { text: true }],
 		['rail', 'aside[aria-label="Settings"]', '.s7-rail'],
-		['only what I changed', 'aside[aria-label="Settings"] > div:has(> label)', '.s7-only'],
+		['only what I changed', '[data-v7="s7-only"]', '.s7-only'],
 		['group', 'nav[aria-label="Groups"] button', '.s7-g'],
 		['group name', 'nav[aria-label="Groups"] button span', '.s7-g span'],
 		['section', 'section[data-sec="general"]', '#s7-general'],
@@ -949,7 +979,7 @@ SCREENS.settings7 = {
 		// The words, in every group: the rail, the headings and the one line under each, the lines' names.
 		['group icon', 'nav[aria-label="Groups"] button svg', '.s7-g .i'],
 		['find icon', 'aside[aria-label="Settings"] svg', '.s7-rail .searchbox .i'],
-		['only label', 'aside[aria-label="Settings"] label[for]', '.s7-only', { each: true }],
+		['only label', '[data-v7="s7-only-label"]', '.s7-only', { each: true }],
 		// The rail and the headings: the dashboard's Mail group is one more than the drawing has, and The
 		// Stackstead way is left out until its settings are built (owner's decisions), so neither is compared.
 		[
@@ -1079,7 +1109,7 @@ const settings7State = (live, drawing) => ({
 	liveReady: 'aside[aria-label="Settings"]',
 	pairs: [
 		['rail', 'aside[aria-label="Settings"]', '.s7-rail'],
-		['only what I changed', 'aside[aria-label="Settings"] > div:has(> label)', '.s7-only'],
+		['only what I changed', '[data-v7="s7-only"]', '.s7-only'],
 		[
 			'empty words',
 			'main p.py-9',
@@ -1111,7 +1141,7 @@ SCREENS.settings7find = settings7State(
 )
 SCREENS.settings7only = settings7State(
 	async (p) => {
-		await p.click('aside[aria-label="Settings"] [role="switch"]')
+		await p.click('[data-v7="s7-only"]')
 		await p.waitForTimeout(300)
 	},
 	async (p) => {
@@ -1160,13 +1190,8 @@ SCREENS.settings7changed = {
 	...SCREENS.settings7,
 	v6Steps: changeDrawing,
 	pairs: [
-		['only what I changed', 'aside[aria-label="Settings"] > div:has(> label)', '.s7-only'],
-		[
-			'count',
-			'aside[aria-label="Settings"] > div:has(> label) > .tabular-nums',
-			'.s7-only .tag',
-			{ text: true },
-		],
+		['only what I changed', '[data-v7="s7-only"]', '.s7-only'],
+		['count', '[data-v7="s7-only"] > span:not([data-v7])', '.s7-only .tag', { text: true }],
 		[
 			'group dot',
 			'nav[aria-label="Groups"] button[data-sec="backups"] [role="img"]',
@@ -1185,7 +1210,7 @@ SCREENS.settings7changed = {
 SCREENS.settings7changedonly = {
 	...SCREENS.settings7changed,
 	liveSteps: async (p) => {
-		await p.click('aside[aria-label="Settings"] [role="switch"]')
+		await p.click('[data-v7="s7-only"]')
 		await p.waitForTimeout(300)
 	},
 	v6Steps: async (p) => {
@@ -1213,8 +1238,8 @@ const settingsTab7 = (live, drawing, group, lineGroups, ex = {}) => ({
 	liveReady: 'section[data-sec]',
 	pairs: [
 		['rail', 'aside[aria-label="Settings"]', '.s7-rail'],
-		['only what I changed', 'aside[aria-label="Settings"] > div:has(> label)', '.s7-only'],
-		['only label', 'aside[aria-label="Settings"] label[for]', '.s7-only', { each: true }],
+		['only what I changed', '[data-v7="s7-only"]', '.s7-only'],
+		['only label', '[data-v7="s7-only-label"]', '.s7-only', { each: true }],
 		['group icon', 'nav[aria-label="Groups"] button:not([aria-current="true"]) svg', '.s7-g:not(.on) .i'],
 		['group', 'nav[aria-label="Groups"] button:not([aria-current="true"])', '.s7-g:not(.on)'],
 		['group names', 'nav[aria-label="Groups"] button', '.s7-g', { each: true, ...ex.groups }],

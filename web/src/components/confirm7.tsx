@@ -17,6 +17,7 @@ export function Confirm7({
 	desc,
 	action,
 	onConfirm,
+	children,
 }: {
 	open: boolean
 	onOpenChange: (o: boolean) => void
@@ -25,6 +26,8 @@ export function Confirm7({
 	action: string
 	/** Runs the action; a rejected promise keeps the box open with its message. */
 	onConfirm: () => Promise<unknown>
+	/** What comes under the words and is not a sentence: a list of what the action changes. */
+	children?: ReactNode
 }) {
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
@@ -50,6 +53,7 @@ export function Confirm7({
 					<AlertDialog.Description data-v7="dlg-p" className="mt-2 text-ink-2">
 						{desc}
 					</AlertDialog.Description>
+					{children}
 					<FormError>{error}</FormError>
 					<div data-v7="dlg-acts" className="mt-5 flex justify-end gap-2">
 						<AlertDialog.Close render={<Button variant="ghost" />}>Cancel</AlertDialog.Close>
