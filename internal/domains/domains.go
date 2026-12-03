@@ -107,12 +107,11 @@ func Temporary(ctx context.Context, q db.Querier, s services.Service) string {
 	return host
 }
 
-// TemporaryWithNote is Temporary, and why the app-domain address is not
-// used when its DNS record is not Stackstead's (#562): the sslip.io address
-// is given then, since the app-domain name points somewhere else.
-func TemporaryWithNote(ctx context.Context, q db.Querier, s services.Service) (host, note string) {
+// TemporaryRecord is TemporaryWithNote, and the app-domain name whose
+// record the owner removed at Cloudflare, to offer adding it back (#1249).
+func TemporaryRecord(ctx context.Context, q db.Querier, s services.Service) (host, note, addBack string) {
 	if s.Kind != services.KindApp || s.Settings.Port == 0 || s.Settings.Schedule != "" {
-		return "", ""
+		return "", "", ""
 	}
 	env, ip, _ := where(ctx, q, s)
 	label := temporaryLabel(ctx, q, s, env)
@@ -122,11 +121,22 @@ func TemporaryWithNote(ctx context.Context, q db.Querier, s services.Service) (h
 		h := appHost(label, env, *app)
 		problem := recordProblem(ctx, q, s.WorkspaceID, recordApp, h)
 		if problem == "" || ip == nil {
-			return h, ""
+			return h, "", ""
 		}
-		return TemporaryHost(label, env, ip), problem + " So the app answers at this address instead of " + h + "."
+		if recordRemoved(ctx, q, s.WorkspaceID, recordApp, h) {
+			addBack = h
+		}
+		return TemporaryHost(label, env, ip), problem + " So the app answers at this address instead of " + h + ".", addBack
 	}
-	return TemporaryHost(label, env, ip), ""
+	return TemporaryHost(label, env, ip), "", ""
+}
+
+// TemporaryWithNote is Temporary, and why the app-domain address is not
+// used when its DNS record is not Stackstead's (#562): the sslip.io address
+// is given then, since the app-domain name points somewhere else.
+func TemporaryWithNote(ctx context.Context, q db.Querier, s services.Service) (host, note string) {
+	host, note, _ = TemporaryRecord(ctx, q, s)
+	return host, note
 }
 
 // temporaryLabel is the name part of a service's temporary address: its own
@@ -414,8 +424,27 @@ type Deps struct {
 // at that moment before it asks to be tried again.
 const addLockWait = 2 * time.Minute
 
+// syncLockBefore takes the DNS record sync's lock before an action's
+// transaction begins, for an action that changes a record (#1204): the wait
+// holds no database connection, and is given up after a while rather than
+// hanging the request. Without the record sync there is nothing to wait for.
+func (d *Deps) syncLockBefore(ctx context.Context, _ actions.Call) (func(), error) {
+	if d.Certs == nil {
+		return func() {}, nil
+	}
+	wait, cancel := context.WithTimeout(ctx, addLockWait)
+	defer cancel()
+	if err := d.Certs.lockSyncCtx(wait); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, actions.Invalid("Stackstead is updating DNS records in Cloudflare. Try again in a minute.")
+	}
+	return d.Certs.unlockSync, nil
+}
+
 // RegisterActions adds domain.add, domain.remove, domain.set_role,
-// domain.upload_limit and workspace.set_app_domain.
+// domain.upload_limit, workspace.set_app_domain and dns.add_back.
 func RegisterActions(reg *actions.Registry, d *Deps) {
 	push := func(ctx context.Context, id uuid.UUID) {
 		if d.Push != nil {
@@ -429,20 +458,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 		// tracked while no sweep or move can act on the host, and the domain
 		// is saved before one can. The wait holds no database connection,
 		// and is given up after a while rather than hanging the request.
-		Before: func(ctx context.Context, _ actions.Call) (func(), error) {
-			if d.Certs == nil {
-				return func() {}, nil
-			}
-			wait, cancel := context.WithTimeout(ctx, addLockWait)
-			defer cancel()
-			if err := d.Certs.lockSyncCtx(wait); err != nil {
-				if ctx.Err() != nil {
-					return nil, ctx.Err()
-				}
-				return nil, actions.Invalid("Stackstead is updating DNS records in Cloudflare. Try again in a minute.")
-			}
-			return d.Certs.unlockSync, nil
-		},
+		Before: d.syncLockBefore,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			var in struct {
 				ServiceID   uuid.UUID
@@ -695,6 +711,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 
 	registerMainAddress(reg, push)
 	registerNoPassword(reg, push)
+	registerAddBack(reg, d)
 
 	// An address's upload limit (#726): how big a request's body may be.
 	// It applies at once, like any domain change; it is not staged.
@@ -773,13 +790,12 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 				Activity: activity.Entry{Summary: "Apps now get addresses under " + domain + " (for example web." + domain + "), with one wildcard certificate",
 					TargetKind: "workspace", TargetID: ws.String()},
 				AfterCommit: func() {
-					go func() {
-						ctx := context.Background()
+					d.Certs.background(func(ctx context.Context) {
 						if err := d.Certs.Obtain(ctx, ws, []string{"*." + domain}); err != nil && d.Certs.Logf != nil {
 							d.Certs.Logf("wildcard certificate for %s: %v", domain, err)
 						}
 						d.Certs.syncAppRecords(ctx)
-					}()
+					})
 				},
 			}, nil
 		},
