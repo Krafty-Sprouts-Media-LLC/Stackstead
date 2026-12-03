@@ -5,6 +5,11 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
+## [1.6.1] - Unreleased
+
+### Fixed
+- **A finished deploy no longer ends on a step named only "moment"** ([#1201](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1201)). The step is called **Name a restore point**, with the database under it, comes before the release step, shows as skipped with why (for example until the database's first base backup), and a finished deploy opens on the last step that ran.
+
 ## [1.6.0] - 2026-12-03
 
 The new dashboard (V7): the same look, with every page rebuilt for space and flow. Alongside it, the fixes from Telema's and biobele's tests: variables that mean what they say, backups that are only offered when they can be restored, safer addresses and DNS, and signed deploy webhooks. Update with the **Update** button; helpers update themselves. Read **Before you update** first.
