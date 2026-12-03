@@ -203,6 +203,9 @@ func scanPolicy(r pgx.Row) (Policy, error) {
 	var p Policy
 	err := r.Scan(&p.ID, &p.WorkspaceID, &p.Name, &p.Every, &p.Hours, &p.At, &p.At2, &p.Days, &p.MonthDay, &p.KeepHourly, &p.KeepDaily, &p.KeepWeekly,
 		&p.KeepMonthly, &p.IsDefault, &p.StorageIDs)
+	if p.Days == nil {
+		p.Days = []int{} // every day reads [], not null
+	}
 	return p, err
 }
 

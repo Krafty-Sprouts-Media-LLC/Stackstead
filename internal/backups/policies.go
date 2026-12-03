@@ -5,6 +5,7 @@ package backups
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -136,11 +137,12 @@ func registerPolicyActions(reg *actions.Registry) {
 			// A save that leaves out the schedule's newer fields (an older
 			// dashboard tab, a script) keeps what the plan has, while it runs
 			// on the same kind of schedule (#987).
+			// A field sent as null counts as sent (empty).
 			var sent struct {
-				Hours    *int    `json:"hours"`
-				At2      *string `json:"at2"`
-				Days     *[]int  `json:"days"`
-				MonthDay *int    `json:"monthDay"`
+				Hours    json.RawMessage `json:"hours"`
+				At2      json.RawMessage `json:"at2"`
+				Days     json.RawMessage `json:"days"`
+				MonthDay json.RawMessage `json:"monthDay"`
 			}
 			if err := c.Decode(&sent); err != nil {
 				return actions.Result{}, err

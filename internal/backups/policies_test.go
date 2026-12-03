@@ -228,6 +228,16 @@ func TestPolicySaveWithoutNewFieldsKeepsThem(t *testing.T) {
 	if got := fmt.Sprintf("%s %s %s %v %d", p.Every, p.At, p.At2, p.Days, p.KeepDaily); got != "day 04:00 15:00 [1 3] 14" {
 		t.Fatalf("after a save without the new fields: %q", got)
 	}
+	// null is sent: a plan copied from the list, whose every-day plans read
+	// "days": null in older versions, runs on every day.
+	if _, err := w.exec(t, admin, "backup.policy.save", map[string]any{"id": id, "name": "Twice", "every": "day", "at": "04:00",
+		"at2": nil, "days": nil, "keepDaily": 14, "storageIds": []uuid.UUID{st}}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ = backups.GetPolicy(ctx, w.pool, w.ws, id)
+	if got := fmt.Sprintf("%s %q %v", p.At, p.At2, p.Days); got != `04:00 "" []` {
+		t.Fatalf("after a save with nulls: %s", got)
+	}
 	// "hours" left out of a save of a plan that runs every 6 hours.
 	out, err = w.exec(t, admin, "backup.policy.save", map[string]any{"name": "Six", "every": "hour", "hours": 6, "keepHourly": 8, "storageIds": []uuid.UUID{st}})
 	if err != nil {
