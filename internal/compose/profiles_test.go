@@ -77,3 +77,32 @@ func TestUnreadableDefaultNotes(t *testing.T) {
 		t.Errorf("says the default holds:\n%s", all)
 	}
 }
+
+// A service with no profile that needs a profiled one through links or
+// network_mode keeps it too (#1278 review).
+func TestProfiledServiceNeededThroughLinksOrNetworkMode(t *testing.T) {
+	file := []byte("services:\n  web:\n    image: nginx:1.27\n    links: [cache]\n  sidecar:\n    image: busybox\n    network_mode: service:vpn\n  cache:\n    image: redis:8\n    profiles: [full]\n  vpn:\n    image: busybox\n    profiles: [full]\n")
+	p, err := Plan(context.Background(), file, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]bool{}
+	for _, s := range p.Services {
+		have[s.Name] = true
+	}
+	if !have["cache"] || !have["vpn"] {
+		t.Fatalf("services = %v, want cache and vpn kept", have)
+	}
+}
+
+// Profiles named in Options start their services.
+func TestProfilesChosen(t *testing.T) {
+	file := []byte("services:\n  web:\n    image: nginx:1.27\n  worker:\n    image: busybox\n    profiles: [prod]\n")
+	p, err := PlanWith(context.Background(), file, nil, Options{Profiles: []string{"prod"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Services) != 2 {
+		t.Fatalf("services = %+v", p.Services)
+	}
+}

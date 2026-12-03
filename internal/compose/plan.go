@@ -66,6 +66,9 @@ type PlannedService struct {
 	Build *PlannedBuild `json:"build,omitempty"`
 	// Group is the deploy group the service deploys with (x-stackstead).
 	Group string `json:"group,omitempty"`
+	// Profiles are set on a service only in profiles that are not started
+	// (Options.KeepProfiled): `docker compose up` does not start it.
+	Profiles []string `json:"profiles,omitempty"`
 }
 
 // PlannedBuild is how a service is built from its repository: paths inside it.
@@ -116,6 +119,12 @@ type Options struct {
 	// StripDokploy removes Dokploy's own network (dokploy-network) and its
 	// proxy labels (traefik.*) before planning.
 	StripDokploy bool
+	// Profiles are the profiles started, as COMPOSE_PROFILES says ("*"
+	// starts every one); a service only in another profile is left out.
+	Profiles []string
+	// KeepProfiled plans a service only in a profile that is not started
+	// as well, with its Profiles set, so it can be chosen (Add an app).
+	KeepProfiled bool
 }
 
 func (p *ImportPlan) note(level, format string, args ...any) {
@@ -322,14 +331,45 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 			return
 		}
 		active[n] = true
-		for dep := range proj.Services[n].DependsOn {
+		sc := proj.Services[n]
+		// What it needs: depends_on, links and network_mode or
+		// volumes_from a service (#1278).
+		needs := make([]string, 0, len(sc.DependsOn)+len(sc.Links)+2)
+		for dep := range sc.DependsOn {
+			needs = append(needs, dep)
+		}
+		for _, l := range sc.Links {
+			dep, _, _ := strings.Cut(l, ":")
+			needs = append(needs, dep)
+		}
+		if dep, ok := strings.CutPrefix(sc.NetworkMode, "service:"); ok {
+			needs = append(needs, dep)
+		}
+		for _, v := range sc.VolumesFrom {
+			if !strings.HasPrefix(v, "container:") {
+				dep, _, _ := strings.Cut(strings.TrimPrefix(v, "service:"), ":")
+				needs = append(needs, dep)
+			}
+		}
+		for _, dep := range needs {
 			if _, ok := proj.Services[dep]; ok {
 				activate(dep)
 			}
 		}
 	}
+	started := func(prs []string) bool {
+		if len(prs) == 0 {
+			return true
+		}
+		for _, pr := range prs {
+			if slices.Contains(opt.Profiles, pr) || slices.Contains(opt.Profiles, "*") {
+				return true
+			}
+		}
+		return false
+	}
 	for _, n := range names {
-		if len(proj.Services[n].Profiles) == 0 {
+		if started(proj.Services[n].Profiles) {
 			activate(n)
 		}
 	}
@@ -338,7 +378,9 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		sc := proj.Services[n]
 		if !active[n] {
 			profiled = append(profiled, n+" ("+strings.Join(sc.Profiles, ", ")+")")
-			continue
+			if !opt.KeepProfiled {
+				continue
+			}
 		}
 		var build *PlannedBuild
 		if opt.FromRepo && sc.Build != nil {
@@ -363,6 +405,9 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		if build != nil {
 			ps.Image, ps.Tag, ps.Build, db = "", "", build, nil
 		}
+		if !active[n] {
+			ps.Profiles = sc.Profiles
+		}
 		if db != nil {
 			p.Databases = append(p.Databases, *db)
 		}
@@ -370,7 +415,11 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 	}
 	applyBlocks(&p, file)
 	if len(profiled) > 0 {
-		p.note(Warn, "Left out %s: only in a profile, which `docker compose up` does not start. Add one as its own service if you need it.", strings.Join(profiled, ", "))
+		todo := "Add one as its own service if you need it."
+		if opt.KeepProfiled {
+			todo = "Keep one below to add it."
+		}
+		p.note(Warn, "Left out %s: only in a profile, which `docker compose up` does not start. %s", strings.Join(profiled, ", "), todo)
 	}
 	return p, nil
 }

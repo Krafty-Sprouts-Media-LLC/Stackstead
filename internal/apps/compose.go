@@ -42,7 +42,21 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 	if file == nil {
 		return false, ""
 	}
-	plan, err := compose.PlanWith(ctx, file, nil, compose.Options{FromRepo: true, StripDokploy: true})
+	// COMPOSE_PROFILES in the repository's .env starts those profiles, as
+	// docker compose does; the others' services are offered left out.
+	var profiles []string
+	if f.all[".env"] {
+		for _, e := range parseEnvExample(readFile(".env")) {
+			if e.Name == "COMPOSE_PROFILES" {
+				for pr := range strings.SplitSeq(e.Value, ",") {
+					if pr = strings.TrimSpace(pr); pr != "" {
+						profiles = append(profiles, pr)
+					}
+				}
+			}
+		}
+	}
+	plan, err := compose.PlanWith(ctx, file, nil, compose.Options{FromRepo: true, StripDokploy: true, Profiles: profiles, KeepProfiled: true})
 	if err != nil || len(plan.Services) == 0 {
 		why := "it holds no service."
 		if err != nil {
@@ -57,6 +71,9 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 	p.Notes = plan.Report
 	p.groups = plan.Groups
 	p.Found = append(p.Found, fmt.Sprintf("Found a Compose file with %d service%s", len(plan.Services), plural(len(plan.Services))))
+	if len(profiles) > 0 {
+		p.Found = append(p.Found, "Started the profiles `.env` names in COMPOSE_PROFILES: "+quoteAll(profiles))
+	}
 	databases := map[string]compose.PlannedDatabase{}
 	for _, d := range plan.Databases {
 		databases[d.Name] = d
@@ -149,6 +166,12 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 			if x.MemoryMB == 0 {
 				x.MemoryMB = max(256, backing[imageName(ps.Image)])
 			}
+		}
+		// Only in a profile docker compose up does not start: offered left
+		// out, to keep on the page (#1278).
+		if len(ps.Profiles) > 0 {
+			x.Kind = KindLeftOut
+			x.What = "Left out: only in the " + quoteAll(ps.Profiles) + " profile, which `docker compose up` does not start. Keep it to add it."
 		}
 		// The planner makes a published port the web port: those answer on the web.
 		_, store := backing[imageName(ps.Image)]

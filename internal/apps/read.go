@@ -815,8 +815,12 @@ func localSigns(file []byte) []string {
 		def := svcs[n]
 		image, _ := def["image"].(string)
 		if dbImages.MatchString(image) {
-			if port := publishedPort(def["ports"]); port != "" {
-				seen = append(seen, "`"+n+"` publishes port "+port)
+			if port, ok := publishedPort(def["ports"]); ok {
+				if port == "" {
+					seen = append(seen, "`"+n+"` publishes a port")
+				} else {
+					seen = append(seen, "`"+n+"` publishes port "+port)
+				}
 			}
 		}
 		if testImages.MatchString(image) {
@@ -837,8 +841,9 @@ func localSigns(file []byte) []string {
 	return seen
 }
 
-// publishedPort is the first port a service publishes on the host, or "".
-func publishedPort(v any) string {
+// publishedPort is the first port a service publishes on the host; "" with
+// true when an entry names no port of its own (long syntax with no target).
+func publishedPort(v any) (string, bool) {
 	list, _ := v.([]any)
 	for _, x := range list {
 		// Every entry of ports publishes, on a port of its own or any
@@ -846,17 +851,17 @@ func publishedPort(v any) string {
 		switch p := x.(type) {
 		case string:
 			parts := strings.Split(p, ":")
-			return strings.Split(parts[len(parts)-1], "/")[0]
+			return strings.Split(parts[len(parts)-1], "/")[0], true
 		case int:
-			return strconv.Itoa(p)
+			return strconv.Itoa(p), true
 		case map[string]any:
-			if t, ok := p["target"]; ok {
-				return fmt.Sprint(t)
+			if t, ok := p["target"]; ok && t != nil {
+				return fmt.Sprint(t), true
 			}
-			return "it"
+			return "", true
 		}
 	}
-	return ""
+	return "", false
 }
 
 // sourceMount is a bind mount of the repository over the app's folder, as
