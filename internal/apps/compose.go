@@ -35,9 +35,12 @@ func imageName(image string) string {
 
 // fromCompose proposes the parts a Compose file holds; false when the file
 // cannot be used and the Dockerfiles decide instead.
-func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFile func(string) []byte) bool {
+// fromCompose plans the proposal from a Compose file. When it cannot be
+// read, it says why (every line, and the services left out) and changes
+// nothing; the caller says which file was used instead (#894, #1144).
+func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFile func(string) []byte) (bool, string) {
 	if file == nil {
-		return false
+		return false, ""
 	}
 	plan, err := compose.PlanWith(ctx, defaultsOnly(file), nil, compose.Options{FromRepo: true, StripDokploy: true})
 	if err != nil || len(plan.Services) == 0 {
@@ -45,14 +48,11 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 		if err != nil {
 			why = strings.TrimPrefix(err.Error(), "this Compose file could not be read: ")
 		}
-		// An amber warning with the whole reason and what was left out,
-		// never a tick (#894).
-		w := "The Compose file could not be read, so the Dockerfile was used instead.\n" + strings.TrimSpace(why)
+		why = strings.TrimSpace(why)
 		if names := composeServiceNames(file); len(names) > 0 {
-			w += "\nLeft out because of this: " + strings.Join(names, ", ") + "."
+			why += "\nLeft out because of this: " + strings.Join(names, ", ") + "."
 		}
-		p.Warnings = append(p.Warnings, w)
-		return false
+		return false, why
 	}
 	p.Notes = plan.Report
 	p.Found = append(p.Found, fmt.Sprintf("Found a Compose file with %d service%s", len(plan.Services), plural(len(plan.Services))))
@@ -189,7 +189,7 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 			x.What += ", with no address"
 		}
 	}
-	return true
+	return true, ""
 }
 
 // notOffered says a database version is not one Stackstead runs, and which
