@@ -61,7 +61,7 @@ func TestControlLog_ActivityRecordsReadsAndDownloads(t *testing.T) {
 	if len(downs) != 1 || !strings.HasPrefix(downs[0], "Downloaded 120 lines of the control server's log as .csv|-|") {
 		t.Fatalf("downloads = %q", downs)
 	}
-	for _, bad := range []map[string]any{{"format": "exe", "lines": 1}, {"format": "log", "lines": -1}} {
+	for _, bad := range []map[string]any{{"format": "exe", "lines": 1}, {"format": "log", "lines": -1}, {"format": "log", "lines": 0}, {"format": "csv", "lines": 100_001}} {
 		if code, _ := e.do(c, "POST", "/api/v1/admin/control/logs/downloaded", bad); code != 422 {
 			t.Fatalf("%v = %d, want 422", bad, code)
 		}

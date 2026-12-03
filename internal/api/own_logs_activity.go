@@ -3,9 +3,12 @@
 // recorded here, on the control server, once a read has been answered;
 // Live asks every few seconds, so it is recorded once an hour for each person
 // and log. A download is made in the browser from lines already read, so the
-// dashboard says when it saves one and every download is recorded. Both are
-// records of access, written straight to Activity as a database tunnel's
-// opening is: they change nothing else.
+// dashboard says when it saves one and every download is recorded: what it
+// reports is what is recorded, while the reads are recorded by the control
+// server whatever asks. Both are records of access, not changes, so they are
+// written straight to Activity (AGENTS.md, one write path, exempt) rather than
+// as actions with a risk and a role of their own; the read itself is checked
+// by the route that answers it.
 package api
 
 import (
@@ -25,8 +28,12 @@ import (
 // logReadEvery is how often one person's reading of one log is recorded.
 const logReadEvery = time.Hour
 
-// logDownloadMax is the most lines a download may say it holds.
-const logDownloadMax = 10_000_000
+// logDownloadMax is the most lines a download may say it holds: far more
+// than the page loads.
+const logDownloadMax = 100_000
+
+// logRecordWait is how long recording a read may hold the answer up.
+const logRecordWait = 3 * time.Second
 
 var logReads = struct {
 	mu   sync.Mutex
@@ -63,11 +70,18 @@ func (s *server) recordLogRead(ctx context.Context, e activity.Entry) {
 				delete(logReads.last, k)
 			}
 		}
+		// Still full within the hour: start again, at worst recording a read twice.
+		if len(logReads.last) > 10_000 {
+			logReads.last = map[string]time.Time{key: now}
+		}
 	}
 	logReads.mu.Unlock()
-	if err := activity.Insert(context.WithoutCancel(ctx), s.Pool, e); err != nil {
+	ictx, cancel := context.WithTimeout(context.WithoutCancel(ctx), logRecordWait)
+	defer cancel()
+	if err := activity.Insert(ictx, s.Pool, e); err != nil {
+		// Tried again a minute later, not on every Live poll.
 		logReads.mu.Lock()
-		delete(logReads.last, key) // try again on the next read
+		logReads.last[key] = now.Add(time.Minute - logReadEvery)
 		logReads.mu.Unlock()
 		s.Logf("own logs: could not record a read in Activity: %v", err)
 	}
@@ -80,8 +94,8 @@ func (s *server) downloadedWords(w http.ResponseWriter, r *http.Request) (lines 
 		Format string `json:"format"`
 		Lines  int    `json:"lines"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil || (in.Format != "log" && in.Format != "csv") || in.Lines < 0 || in.Lines > logDownloadMax {
-		WriteError(w, invalid("Say what was downloaded: format log or csv, and how many lines."), s.Logf)
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil || (in.Format != "log" && in.Format != "csv") || in.Lines < 1 || in.Lines > logDownloadMax {
+		WriteError(w, invalid("The download was not recorded in Activity: it did not say its format (log or csv) or how many lines it held. The file itself was saved."), s.Logf)
 		return 0, "", false
 	}
 	return in.Lines, in.Format, true
