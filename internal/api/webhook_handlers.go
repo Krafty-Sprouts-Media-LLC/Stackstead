@@ -17,6 +17,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -33,9 +34,48 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
 )
 
-// maxHookBody bounds a delivery: GitHub's cap is 25 MB, but the events that
-// deploy (a tag, a release, a package) are a few kilobytes (#1247).
+// maxHookBody bounds a delivery: the events that deploy (a tag, a release, a
+// package) are usually a few kilobytes (#1247).
 const maxHookBody = 1 << 20
+
+// maxSignedHookBody bounds a signed GitHub delivery, read only once its
+// signature has its form and the target has a secret to check it with:
+// GitHub's own cap, since a release with many assets passes 1 MB (each asset
+// is about 1.7 KB, measured on a real release; GitHub allows 1,000 of them),
+// and a package's README can be large too (#1249).
+const maxSignedHookBody = 25 << 20
+
+// bigHooks lets two deliveries at a time read past maxHookBody, so senders
+// that know a target's id cannot make the server hold many large bodies at
+// once (#1249).
+var bigHooks = make(chan struct{}, 2)
+
+// readHookBody reads up to limit bytes of r, and whether there was more. A
+// body past maxHookBody waits for a bigHooks slot before the rest is read.
+func readHookBody(ctx context.Context, r io.Reader, limit int64) ([]byte, bool, error) {
+	body, err := io.ReadAll(io.LimitReader(r, maxHookBody+1))
+	if err != nil || int64(len(body)) <= maxHookBody {
+		return body, false, err
+	}
+	if limit <= maxHookBody {
+		return nil, true, nil
+	}
+	select {
+	case bigHooks <- struct{}{}:
+		defer func() { <-bigHooks }()
+	case <-ctx.Done():
+		return nil, false, ctx.Err()
+	}
+	rest, err := io.ReadAll(io.LimitReader(r, limit-int64(len(body))+1))
+	if err != nil {
+		return nil, false, err
+	}
+	body = append(body, rest...)
+	if int64(len(body)) > limit {
+		return nil, true, nil
+	}
+	return body, false, nil
+}
 
 // gitHubSignature is the form of X-Hub-Signature-256: sha256= and 64 hex
 // characters. Anything else is refused before the body is read (#1247).
@@ -138,13 +178,17 @@ func (s *server) signedWebhook(w http.ResponseWriter, r *http.Request, target uu
 			return
 		}
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxHookBody+1))
+	limit, words := int64(maxHookBody), "1 MB"
+	if github {
+		limit, words = maxSignedHookBody, "25 MB"
+	}
+	body, tooLarge, err := readHookBody(ctx, r.Body, limit)
 	if err != nil {
 		WriteError(w, errHookRefused, s.Logf)
 		return
 	}
-	if len(body) > maxHookBody {
-		WriteError(w, &Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", Message: "This webhook delivery is larger than 1 MB, so it was not read. Send only tag, release or package events."}, s.Logf)
+	if tooLarge {
+		WriteError(w, &Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", Message: "This webhook delivery is larger than " + words + ", so it was not read. Send only tag, release or package events."}, s.Logf)
 		return
 	}
 	if github {

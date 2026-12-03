@@ -1,10 +1,12 @@
 // #1247: a delivery that cannot be a signed one from a sender that has a
-// secret here is refused before its body is read, the body is capped at
-// 1 MB, and the same signed delivery is taken once.
+// secret here is refused before its body is read, the body is capped (25 MB
+// for a signed GitHub delivery, #1249; 1 MB otherwise), and the same signed
+// delivery is taken once.
 package api_test
 
 import (
 	"bufio"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -67,16 +69,61 @@ func TestSignedWebhook_RefusedBeforeTheBodyIsRead(t *testing.T) {
 	}
 }
 
-func TestSignedWebhook_BodyOverOneMBIsNotRead(t *testing.T) {
+// bigRelease is a GitHub release event with n assets, each as large as a
+// real one (1,684 bytes each in Stackstead's own v1.5.8 release, 2026-12-03).
+func bigRelease(tag string, n int) string {
+	asset := `{"url":"https://api.github.com/repos/acme/web/releases/assets/123456789","id":123456789,"node_id":"RA_kwDOAbCdEfGhIjKlMnOpQrStUvWx","name":"web-linux-amd64-%04d.tar.gz","label":"","uploader":{"login":"github-actions[bot]","id":41898282,"node_id":"MDM6Qm90NDE4OTgyODI=","avatar_url":"https://avatars.githubusercontent.com/in/15368?v=4","gravatar_id":"","url":"https://api.github.com/users/github-actions%%5Bbot%%5D","html_url":"https://github.com/apps/github-actions","followers_url":"https://api.github.com/users/github-actions%%5Bbot%%5D/followers","following_url":"https://api.github.com/users/github-actions%%5Bbot%%5D/following{/other_user}","gists_url":"https://api.github.com/users/github-actions%%5Bbot%%5D/gists{/gist_id}","starred_url":"https://api.github.com/users/github-actions%%5Bbot%%5D/starred{/owner}{/repo}","subscriptions_url":"https://api.github.com/users/github-actions%%5Bbot%%5D/subscriptions","organizations_url":"https://api.github.com/users/github-actions%%5Bbot%%5D/orgs","repos_url":"https://api.github.com/users/github-actions%%5Bbot%%5D/repos","events_url":"https://api.github.com/users/github-actions%%5Bbot%%5D/events{/privacy}","received_events_url":"https://api.github.com/users/github-actions%%5Bbot%%5D/received_events","type":"Bot","user_view_type":"public","site_admin":false},"content_type":"application/gzip","state":"uploaded","size":12345678,"digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","download_count":0,"created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-01T10:00:00Z","browser_download_url":"https://github.com/acme/web/releases/download/v4.1.0/web-linux-amd64-%04d.tar.gz"}`
+	parts := make([]string, n)
+	for i := range n {
+		parts[i] = fmt.Sprintf(asset, i, i)
+	}
+	return `{"action":"published","release":{"tag_name":"` + tag + `","body":"` + strings.Repeat("Notes. ", 1000) + `","assets":[` + strings.Join(parts, ",") + `]}}`
+}
+
+// #1249 item 2: a release with many assets is larger than 1 MB; signed, it
+// is read and deploys. (GitHub allows 1,000 assets: about 1.7 MB.)
+func TestSignedWebhook_ALargeSignedReleaseDeploys(t *testing.T) {
 	e := newHealthyEnv(t)
 	owner, ws := e.admin()
 	_, _, svc, _ := e.project(t, owner, ws)
 	id, _ := e.deployToken(t, owner, ws, svc)
 	secret := e.webhookSecret(t, owner, ws, id)
-	body := `{"action":"published","release":{"tag_name":"v4.1.0"},"pad":"` + strings.Repeat("x", 1<<20+100) + `"}`
+	body := bigRelease("v4.1.0", 1000)
+	if len(body) < 3<<19 {
+		t.Fatalf("the release is only %d bytes", len(body))
+	}
+	code, out := e.hook(t, "/hooks/deploy/"+svc, body, signGitHub(secret, "release", body))
+	if code != 202 || out["deploymentId"] == nil {
+		t.Fatalf("a signed release of %d bytes = %d %v, want 202", len(body), code, out)
+	}
+}
+
+// Over GitHub's own cap (25 MB), nothing is read.
+func TestSignedWebhook_BodyOverGitHubsCapIsNotRead(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	id, _ := e.deployToken(t, owner, ws, svc)
+	secret := e.webhookSecret(t, owner, ws, id)
+	body := `{"action":"published","release":{"tag_name":"v4.1.0"},"pad":"` + strings.Repeat("x", 25<<20) + `"}`
 	code, out := e.hook(t, "/hooks/deploy/"+svc, body, signGitHub(secret, "release", body))
 	if code != 413 || out["deploymentId"] != nil {
-		t.Fatalf("a signed delivery over 1 MB = %d %v, want 413", code, out)
+		t.Fatalf("a signed delivery over 25 MB = %d %v, want 413", code, out)
+	}
+}
+
+// A GitLab delivery, whose token proves nothing about a large body's
+// purpose, stays capped at 1 MB.
+func TestGitLabWebhook_BodyOverOneMBIsNotRead(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	id, _ := e.deployToken(t, owner, ws, svc)
+	secret := e.webhookSecret(t, owner, ws, id)
+	body := `{"object_kind":"tag_push","ref":"refs/tags/v4.1.0","pad":"` + strings.Repeat("x", 1<<20+100) + `"}`
+	code, _ := e.hook(t, "/hooks/deploy/"+svc, body, map[string]string{"X-Gitlab-Token": secret, "X-Gitlab-Event": "Tag Push Hook"})
+	if code != 413 {
+		t.Fatalf("a GitLab delivery over 1 MB = %d, want 413", code)
 	}
 }
 

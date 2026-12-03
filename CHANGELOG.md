@@ -5,6 +5,12 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
+## [1.6.1] - Unreleased
+
+### Fixed
+- **A signed GitHub webhook for a large release deploys** ([#1249](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1249)). A release with several hundred assets, or a package with a long README, passed the 1 MB limit and was refused. A signed GitHub delivery is now read up to 25 MB, GitHub's own limit, and only after its signature has the right form and the app has a webhook secret. GitLab deliveries keep the 1 MB limit.
+- **One failed call to Cloudflare no longer shows an address's DNS record as failed** ([#1249](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1249)). Stackstead tries again on its next check, a few minutes later, and says so only when a second call in a row fails. An app's address under your app domain no longer falls back to its sslip.io address after one passing Cloudflare error.
+
 ## [1.6.0] - 2026-12-03
 
 The new dashboard (V7): the same look, with every page rebuilt for space and flow. Alongside it, the fixes from Telema's and biobele's tests: variables that mean what they say, backups that are only offered when they can be restored, safer addresses and DNS, and signed deploy webhooks. Update with the **Update** button; helpers update themselves. Read **Before you update** first.

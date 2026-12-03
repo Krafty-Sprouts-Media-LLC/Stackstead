@@ -31,7 +31,8 @@ const (
 // one can still be removed. A record that is Stackstead's ends any move.
 // One Stackstead made that the owner has since pointed elsewhere is said
 // once in Activity as well (#1245): the dashboard shows the detail on its
-// address.
+// address. One failed call is not shown until a second in a row fails
+// (#1249).
 func noteRecord(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host, ip string, err error) {
 	state, detail := "ours", ""
 	var left *integrations.NotOursError
@@ -49,11 +50,20 @@ func noteRecord(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host, ip 
 	}
 	// What it was before, to say a change once rather than on every run.
 	var was, wasDetail string
-	_ = q.QueryRow(ctx, `select state, detail from dns_records where host = $1`, host).Scan(&was, &wasDetail)
+	var failures int
+	_ = q.QueryRow(ctx, `select state, detail, failures from dns_records where host = $1`, host).Scan(&was, &wasDetail, &failures)
+	if state == "failed" && was == "ours" && failures == 0 {
+		// One failed call is tried again on the next run before the
+		// address shows it (#1249): Cloudflare has passing errors. Nothing
+		// else changes, so a move cut short is still tracked.
+		_, _ = q.Exec(ctx, `update dns_records set failures = failures + 1, updated_at = now() where host = $1`, host)
+		return
+	}
 	_, _ = q.Exec(ctx, `insert into dns_records (host, workspace_id, kind, ip, state, detail) values ($1, $2, $3, $4, $5, $6)
 		on conflict (host) do update set workspace_id = $2, kind = $3,
 			ip = case when $5 = 'ours' then $4 else dns_records.ip end,
 			moving_ips = case when $5 = 'ours' then '{}' else dns_records.moving_ips end,
+			failures = case when $5 = 'failed' then dns_records.failures + 1 else 0 end,
 			state = $5, detail = $6, updated_at = now()`,
 		host, ws, kind, ip, state, detail)
 	if changed && (was != state || wasDetail != detail) {
