@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
 func (s *server) mountBackups(h func(string, http.HandlerFunc)) {
@@ -122,6 +123,11 @@ func (s *server) backupRuns(w http.ResponseWriter, r *http.Request) {
 // the next backups would then remove (#1271): what the screen asks about
 // before a save that lowers a keep.
 func (s *server) backupPolicyLowering(w http.ResponseWriter, r *http.Request) {
+	// Only those who may save a policy are asked (#1290).
+	if err := requireRole(r, tenancy.RoleAdmin); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		WriteError(w, errNotFound, s.Logf)

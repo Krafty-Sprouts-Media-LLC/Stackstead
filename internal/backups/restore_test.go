@@ -467,6 +467,14 @@ func TestRestoreSaysRolesMadeWithoutALogin(t *testing.T) {
 			if !c.OK || !strings.Contains(c.Detail, "Made without a login") || !strings.Contains(c.Detail, "reporter") {
 				t.Fatalf("check = %+v", c)
 			}
+			// Said in Activity too: the check passes, and a replace-with-
+			// backup goes on without anyone looking at it (#1290).
+			var n int
+			_ = r.pool.QueryRow(context.Background(), `select count(*) from activity where workspace_id = $1 and action = 'backup.restore.owners'
+				and summary like '%Made without a login%reporter%'`, r.ws).Scan(&n)
+			if n != 1 {
+				t.Fatalf("activity entries = %d", n)
+			}
 			return
 		}
 	}

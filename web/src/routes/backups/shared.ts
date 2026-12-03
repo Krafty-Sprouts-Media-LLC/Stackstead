@@ -63,6 +63,17 @@ export function askedToConfirm(e: unknown) {
 	return i > 0 && m.includes('restore points') ? m.slice(0, i) : ''
 }
 
+/**
+ * How many restore points the server's words say would go: a yes is sent
+ * with it, so the server asks again when more would go by then (#1290).
+ * undefined when the words give no count.
+ */
+export function removesIn(words: string) {
+	const m = words.match(/about (\d+) points? there/)
+	if (m) return Number(m[1])
+	return words.includes('None of the points') ? 0 : undefined
+}
+
 /** The keep kinds each schedule makes points for: a weekly plan makes no daily points. */
 export const KEEPS_THAT_FIT: Record<Policy['every'], ('hourly' | 'daily' | 'weekly' | 'monthly')[]> = {
 	hour: ['hourly', 'daily', 'weekly', 'monthly'],

@@ -288,8 +288,12 @@ func UpgradeSummary(name, from, to string, r UpgradeResult) string {
 		if r.Detail.Safety != "" {
 			safety = " Before the move: " + r.Detail.Safety + "."
 		}
-		return fmt.Sprintf("Upgraded %s to PostgreSQL %s: the same rows in all %d tables and the same answers, and %s started again and signed in. The old data is kept for 7 days; Go back is open until then.%s",
-			name, to, r.Tables, parts, safety)
+		note := ""
+		if r.Reason != "" { // roles made without a login (#1290)
+			note = " " + r.Reason
+		}
+		return fmt.Sprintf("Upgraded %s to PostgreSQL %s: the same rows in all %d tables and the same answers, and %s started again and signed in. The old data is kept for 7 days; Go back is open until then.%s%s",
+			name, to, r.Tables, parts, safety, note)
 	case RunFailed:
 		why := r.Reason
 		if len(r.Differences) > 0 {

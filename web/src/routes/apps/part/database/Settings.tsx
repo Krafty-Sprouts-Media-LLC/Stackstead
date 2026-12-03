@@ -232,9 +232,11 @@ export function runWords(r: UpgradeRun): string {
 				return `Upgrading its database to PostgreSQL ${r.to}: back in about ${Math.max(1, Math.round(r.took / 60_000))} minutes.`
 			case 'passed':
 				if (r.wentBackAt) return `Went back to PostgreSQL ${r.from} on ${when(r.wentBackAt)}.`
-				return r.keptUntil && r.canGoBack
-					? `Upgraded from PostgreSQL ${r.from}. The old data is kept until ${when(r.keptUntil)}.`
-					: `Upgraded from PostgreSQL ${r.from}.`
+				return `${
+					r.keptUntil && r.canGoBack
+						? `Upgraded from PostgreSQL ${r.from}. The old data is kept until ${when(r.keptUntil)}.`
+						: `Upgraded from PostgreSQL ${r.from}.`
+				}${r.reason ? ` ${r.reason}` : ''}`
 			case 'failed':
 				return `The upgrade to PostgreSQL ${r.to} did not finish and was undone: ${(r.differences.length ? r.differences.join('; ') : r.reason).replace(/\.$/, '')}.`
 			default:
@@ -248,7 +250,7 @@ export function runWords(r: UpgradeRun): string {
 			return `PostgreSQL ${r.to} tried on a copy: the same rows in all ${r.tables} tables and the same answers. The move took ${tookWords(r.took)}.${r.reason ? ` ${r.reason}` : ''}`
 		case 'failed':
 			return r.differences.length
-				? `PostgreSQL ${r.to} tried on a copy did not match: ${r.differences.join('; ')}. Nothing live changed.`
+				? `PostgreSQL ${r.to} tried on a copy did not match: ${r.differences.join('; ')}. Nothing live changed.${r.reason ? ` ${r.reason}` : ''}`
 				: `Trying PostgreSQL ${r.to} on a copy failed: ${r.reason.replace(/\.$/, '')}. Nothing live changed.`
 		default:
 			return `Could not try PostgreSQL ${r.to} on a copy: ${r.reason}`

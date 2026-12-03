@@ -144,4 +144,10 @@ func TestBackupPolicyLowering(t *testing.T) {
 	if code != 200 || out["lowers"] != false {
 		t.Fatalf("raising = %d %v", code, out)
 	}
+	// Only those who may save a policy are told what a save would remove
+	// (#1290).
+	dev, _ := e.join(c, ws, "dev@example.com", "developer")
+	if code, _ := e.do(dev, "POST", path, map[string]any{"keepDaily": 7, "keepMonthly": 6}); code != 403 {
+		t.Fatalf("developer lowering = %d, want 403", code)
+	}
 }
