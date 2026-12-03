@@ -61,3 +61,116 @@ func TestComposeWithToolsOnlyStillAddsTheApp(t *testing.T) {
 		t.Fatalf("found = %q", p.Found)
 	}
 }
+
+// #1302 review: services the app uses (object storage, queues, search, a
+// proxy) are not the app's own images: beside a Dockerfile, the app is
+// still built from the repository.
+func TestBackingServicesStillAddTheApp(t *testing.T) {
+	for name, services := range map[string]string{
+		"postgres, redis and minio": "  db:\n    image: postgres:18\n  cache:\n    image: redis:8\n  files:\n    image: minio/minio:latest\n",
+		"chainguard minio":          "  files:\n    image: cgr.dev/chainguard/minio:latest\n",
+		"queues and search":         "  mq:\n    image: rabbitmq:4-management\n  kafka:\n    image: bitnami/kafka:3.9\n  search:\n    image: getmeili/meilisearch:v1.12\n  es:\n    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.0\n",
+		"a proxy":                   "  proxy:\n    image: nginx:1.27\n",
+		"an image of the library":   "  app:\n    image: node:22\n",
+		"namespaced databases":      "  db:\n    image: mysql/mysql-server:8.0\n  sql:\n    image: mcr.microsoft.com/mssql/server:2022-latest\n",
+		"namespaced services":       "  kafka:\n    image: confluentinc/cp-kafka:7.8\n  zk:\n    image: confluentinc/cp-zookeeper:7.8\n  mc:\n    image: minio/mc\n  blobs:\n    image: mcr.microsoft.com/azure-storage/azurite\n",
+		"namespaced proxies":        "  proxy:\n    image: nginxproxy/nginx-proxy:1.6\n  web:\n    image: nginxinc/nginx-unprivileged:1.27\n",
+		"temporal":                  "  temporal:\n    image: temporalio/auto-setup:1.25\n  ui:\n    image: temporalio/ui:2.31\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := readRepo(t, repoOf(t, map[string]string{
+				"compose.yaml": "services:\n" + services,
+				"Dockerfile":   "FROM node:22\nEXPOSE 3000\n",
+			}))
+			if !hasBuild(p.Parts) {
+				t.Fatalf("no app part: %+v", p.Parts)
+			}
+			if strings.Contains(strings.Join(p.Found, "\n"), "nothing is built here") {
+				t.Fatalf("found = %q", p.Found)
+			}
+		})
+	}
+}
+
+// Telema's own layout keeps its web part.
+func TestTelemaLocalKeepsItsWebPart(t *testing.T) {
+	p, err := Read(context.Background(), reader("telema-local"), Repo{FullName: "acme/telema", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x := part(t, p, "web"); x.Kind != KindBuild {
+		t.Fatalf("web = %+v", x)
+	}
+}
+
+// Images of another owner's are said to come from a registry, not from the
+// app's CI.
+func TestImageOnlyComposeOfAnotherOwner(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    image: ghcr.io/someone-else/shop-web:1.0\n    ports: ['3000:3000']\n",
+		"Dockerfile":   "FROM node:22\nEXPOSE 3000\n",
+	}))
+	if hasBuild(p.Parts) {
+		t.Fatalf("a part built here: %+v", p.Parts)
+	}
+	found := strings.Join(p.Found, "\n")
+	if !strings.Contains(found, "Every part runs an image from a registry; nothing is built here.") || strings.Contains(found, "your CI builds") {
+		t.Fatalf("found = %q", found)
+	}
+}
+
+// A part built here only in a profile, beside the app's images: nothing is
+// built unless it is kept, and that is said.
+func TestImageOnlyComposeWithAProfiledBuild(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    image: ghcr.io/acme/shop-web:1.0\n    ports: ['3000:3000']\n" +
+			"  trial:\n    build: .\n    profiles: [trial]\n",
+		"Dockerfile": "FROM node:22\nEXPOSE 3000\n",
+	}))
+	if hasBuild(p.Parts) || len(p.Parts) != 2 {
+		t.Fatalf("parts: %+v", p.Parts)
+	}
+	if x := part(t, p, "trial"); x.Kind != KindLeftOut || x.KeepAs != KindBuild {
+		t.Fatalf("trial = %+v", x)
+	}
+	found := strings.Join(p.Found, "\n")
+	if !strings.Contains(found, "Every part runs an image your CI builds; nothing is built here unless you keep trial, built from the repository in a profile.") {
+		t.Fatalf("found = %q", found)
+	}
+}
+
+// #1302 review: an image is the owner's by its namespace, not by its name
+// or a registry that starts like the owner.
+func TestOwnImage(t *testing.T) {
+	for _, c := range []struct {
+		image, repo string
+		own         bool
+	}{
+		{"ghcr.io/acme/web", "acme/shop", true},
+		{"acme/web", "acme/shop", true},
+		{"ghcr.io/someone/web", "acme/shop", false},
+		{"bitnami/plausible", "plausible/analytics", false},
+		{"docker.io/someone/x", "docker/shop", false},
+		{"quay.io/someone/x", "quay/shop", false},
+	} {
+		if got := ownImage(c.image, c.repo); got != c.own {
+			t.Errorf("ownImage(%q, %q) = %v, want %v", c.image, c.repo, got, c.own)
+		}
+	}
+}
+
+// A database beside a part built from the top Dockerfile only in a profile:
+// the app is still built from the repository, and the page says the left
+// out part builds the same, so keeping both builds it twice.
+func TestProfiledBuildOfTheSameDockerfileIsSaid(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  db:\n    image: postgres:18\n  trial:\n    build: .\n    profiles: [trial]\n",
+		"Dockerfile":   "FROM node:22\nEXPOSE 3000\n",
+	}))
+	if x := part(t, p, "shop"); x.Kind != KindBuild {
+		t.Fatalf("shop = %+v", x)
+	}
+	if !strings.Contains(strings.Join(p.Found, "\n"), "shop is built from `Dockerfile`, as trial is in a profile: keep trial only if it runs something else.") {
+		t.Fatalf("found = %q", p.Found)
+	}
+}

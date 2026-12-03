@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -286,12 +288,19 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		// A Compose file with no part built here (databases for local
 		// work, say) still has the app itself in the repository; one whose
 		// parts all run images, built by its CI, has it there (#1294).
-		if ranByCI(p.Parts) {
-			p.Found = append(p.Found, "Every part runs an image your CI builds; nothing is built here.")
+		if said := imagesOnly(p.Parts, p.Repo.FullName); said != "" {
+			p.Found = append(p.Found, said)
 		} else if !hasBuild(p.Parts) {
 			x := fromDockerfile(&p, f, readFile)
 			for taken(p.Parts, x.Name) {
 				x.Name += "-app"
+			}
+			// A part left out in a profile that builds the same: keeping it
+			// builds it twice (#1302 review).
+			for _, y := range p.Parts {
+				if y.Kind == KindLeftOut && y.KeepAs == KindBuild && builtFrom(y) == builtFrom(x) {
+					p.Found = append(p.Found, x.Name+" is built from `"+x.Dockerfile+"`, as "+y.Name+" is in a profile: keep "+y.Name+" only if it runs something else.")
+				}
 			}
 			p.Parts = append(p.Parts, x)
 		}
@@ -326,19 +335,88 @@ func sayComposeChoice(p *Proposal, candidates []string, used string) {
 	p.Found = append(p.Found, msg)
 }
 
-// ranByCI says no part is built here and some part runs an image of the
-// app's own: one that is not a database or a tool for local work (adminer,
-// mailpit).
-func ranByCI(parts []Part) bool {
-	if hasBuild(parts) {
+// usedServices are images of software an app uses, not the app: object
+// storage, queues, search, mail and the like (#1302 review). With proxies,
+// backing stores, databases and tools for local work, they never make a
+// Compose file an app's own images.
+var usedServices = map[string]bool{
+	"minio": true, "rabbitmq": true, "kafka": true, "zookeeper": true, "nats": true, "meilisearch": true,
+	"typesense": true, "elasticsearch": true, "opensearch": true, "solr": true, "kibana": true, "keycloak": true,
+	"grafana": true, "prometheus": true, "loki": true, "jaeger": true, "otel-collector": true, "opentelemetry-collector": true,
+	"opentelemetry-collector-contrib": true, "mosquitto": true, "eclipse-mosquitto": true, "centrifugo": true, "soketi": true,
+	"gotenberg": true, "browserless": true, "chrome": true, "selenium": true, "unleash-server": true, "vault": true,
+	"consul": true, "etcd": true, "cassandra": true, "neo4j": true, "influxdb": true, "qdrant": true, "weaviate": true,
+	"chroma": true, "ollama": true, "postfix": true, "registry": true, "redpanda": true, "temporal": true, "seaweedfs": true,
+}
+
+// usedImage matches, by the name of the image, software an app uses: a
+// database, a proxy or a service, also in a vendor's name for it
+// (mysql/mysql-server, confluentinc/cp-kafka, nginxproxy/nginx-proxy).
+var usedImage = regexp.MustCompile(`(?i)(^|/)(cp-)?(` + strings.Join(slices.Sorted(maps.Keys(usedServices)), "|") +
+	`|postgres|postgresql|postgis|pgvector|timescaledb|mysql|mariadb|mongo|mongodb|redis|valkey|keydb|memcached|clickhouse|` +
+	`nginx|traefik|caddy|haproxy|envoy|varnish|squid)(-[a-z0-9-]+)?$|(^|/)mssql/|(^|/)azurite$|(^|/)minio/mc$|(^|/)temporalio/`)
+
+// appImage says an image is the app's own: it is not software the app uses,
+// and it is not an official image of Docker Hub's library (node, python),
+// which carries no app: it has a namespace or a registry (org/app,
+// ghcr.io/org/app).
+func appImage(image string) bool {
+	name := strings.ToLower(imageName(image))
+	if usedImage.MatchString(image) || proxies[name] || dbImages.MatchString(image) || testImages.MatchString(image) {
 		return false
 	}
+	if _, ok := backing[name]; ok {
+		return false
+	}
+	return strings.Contains(strings.TrimPrefix(strings.TrimPrefix(image, "docker.io/"), "library/"), "/")
+}
+
+// ownImage says an image is under the repository's owner: its namespace is
+// the owner (ghcr.io/acme/web or acme/web for acme/shop). Not its name, and
+// not its registry (docker.io for the owner docker).
+func ownImage(image, repo string) bool {
+	owner, _, _ := strings.Cut(strings.ToLower(repo), "/")
+	segs := strings.Split(strings.ToLower(image), "/")
+	if owner == "" || len(segs) < 2 {
+		return false
+	}
+	segs = segs[:len(segs)-1]
+	if strings.ContainsAny(segs[0], ".:") || segs[0] == "localhost" {
+		segs = segs[1:]
+	}
+	return slices.Contains(segs, owner)
+}
+
+// imagesOnly is what Add an app says when no part is built here and some
+// part runs one of the app's own images (#1294): nothing is built, unless a
+// part built here only in a profile is kept. "" otherwise: the app itself
+// is still in the repository.
+func imagesOnly(parts []Part, repo string) string {
+	if hasBuild(parts) {
+		return ""
+	}
+	found, own := false, true
+	var profiled []string
 	for _, x := range parts {
-		if x.Kind == KindImage && !testImages.MatchString(x.Image) {
-			return true
+		switch {
+		case x.Kind == KindImage && appImage(x.Image):
+			found = true
+			own = own && ownImage(x.Image, repo)
+		case x.Kind == KindLeftOut && x.KeepAs == KindBuild:
+			profiled = append(profiled, x.Name)
 		}
 	}
-	return false
+	if !found {
+		return ""
+	}
+	said := "Every part runs an image from a registry; nothing is built here"
+	if own {
+		said = "Every part runs an image your CI builds; nothing is built here"
+	}
+	if len(profiled) > 0 {
+		return said + " unless you keep " + notify.Words(profiled) + ", built from the repository in a profile."
+	}
+	return said + "."
 }
 
 func hasBuild(parts []Part) bool {

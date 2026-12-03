@@ -63,7 +63,7 @@ A `compose.yaml` that starts a local database, test containers or published data
 4. Under **What it needs**, fill in the values marked **Needs you**.
 5. Choose **Deploy**.
 
-**Nothing is built on your server.** When every part names an image and none has `build:`, **What Stackstead found** says *Every part runs an image your CI builds; nothing is built here*, and Add an app adds no part built from the repository. A Compose file with only databases and local tools (such as `adminer` or `mailpit`) still gets one, because then the app itself is in the repository. An app added with 1.6.0 may have that extra part, named like the repository: delete it on the app's **Settings** tab, in the part's **Danger zone**.
+**Nothing is built on your server.** When every part names an image and none has `build:`, Add an app adds no part built from the repository. **What Stackstead found** says *Every part runs an image your CI builds; nothing is built here* when the images are under the repository's owner (`ghcr.io/your-org/…` for `your-org/shop`), and *Every part runs an image from a registry* otherwise. Images of software the app uses, such as `postgres`, `redis`, `minio`, `rabbitmq` or `nginx`, and Docker Hub's own images such as `node`, do not count: a Compose file with only those still gets a part built from the repository, because then the app itself is there. A part built from the repository only in a profile is offered left out, and the same line names it. An app added with 1.6.0 may have an extra part named like the repository: delete it on the app's **Settings** tab, in the part's **Danger zone**.
 
 ### 4. Set the release step
 
