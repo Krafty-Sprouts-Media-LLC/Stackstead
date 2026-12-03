@@ -9,6 +9,8 @@ package logkeep
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,7 +31,7 @@ type OwnWriter struct {
 }
 
 // The two writers of an own log. The first builds of 1.6.1 kept both under
-// "own"; those files are read by neither and age out with the rest.
+// "own"; those files are read by neither, and RemoveShared removes them.
 var (
 	ControlServer = OwnWriter{Service: "control", Source: "control server"}
 	Helper        = OwnWriter{Service: "helper", Source: "helper"}
@@ -141,6 +143,63 @@ func (o *Own) Around(ctx context.Context, cursor string) (proto.LogPage, error) 
 // RemoveShared removes, under root, the log the control server and its helper
 // both wrote in 1.6.1's first builds (#1259). Either may run it at start;
 // neither reads it, and a helper of those builds must not serve it.
-func RemoveShared(root string) {
-	_ = os.RemoveAll(filepath.Join(root, "own"))
+//
+// The helper runs it as root in a folder another user may own (#1273
+// review), so it follows no link: it opens root from its parent, refusing a
+// root that is a link out of it, and removes only inside root. Once it has
+// removed the folder (or there was none), it writes done and never runs
+// again.
+func RemoveShared(root, done string) {
+	if _, err := os.Lstat(done); err == nil {
+		return
+	}
+	parent, err := os.OpenRoot(filepath.Dir(root))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			markDone(done)
+		}
+		return
+	}
+	defer func() { _ = parent.Close() }()
+	seen, err := parent.Lstat(filepath.Base(root))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			markDone(done)
+		}
+		return
+	}
+	if !seen.IsDir() {
+		return // a link or a file: not a folder of ours
+	}
+	dir, err := parent.OpenRoot(filepath.Base(root))
+	if err != nil {
+		return
+	}
+	defer func() { _ = dir.Close() }()
+	// Swapped for a link since it was looked at: leave it.
+	if opened, err := dir.Stat("."); err != nil || !os.SameFile(seen, opened) {
+		return
+	}
+	fi, err := dir.Lstat("own")
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return
+	case fi.Mode()&fs.ModeSymlink != 0:
+		// A link where the folder was: remove the link, never what it names.
+		if err := dir.Remove("own"); err != nil {
+			return
+		}
+	default:
+		if err := dir.RemoveAll("own"); err != nil {
+			return
+		}
+	}
+	markDone(done)
+}
+
+// markDone writes the file that says a one-time step ran.
+func markDone(done string) {
+	_ = os.MkdirAll(filepath.Dir(done), 0o700)
+	_ = os.WriteFile(done, []byte("done\n"), 0o600)
 }

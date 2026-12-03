@@ -18,3 +18,11 @@ func SetHookWaits(place, read time.Duration) func() {
 	bigHookWait, hookReadWait = place, read
 	return func() { bigHookWait, hookReadWait = oldPlace, oldRead }
 }
+
+// ForgetCleaners drops built log cleaners, so a test does not reuse one a
+// test before it built for a database at the same address.
+func ForgetCleaners() {
+	cleaners.mu.Lock()
+	defer cleaners.mu.Unlock()
+	clear(cleaners.byOf)
+}
