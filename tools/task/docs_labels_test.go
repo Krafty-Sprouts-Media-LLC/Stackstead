@@ -46,7 +46,7 @@ func dashboardText(t *testing.T, root string) string {
 			return err
 		}
 		n := d.Name()
-		if d.IsDir() || !(strings.HasSuffix(n, ".ts") || strings.HasSuffix(n, ".tsx")) || strings.Contains(n, ".test.") {
+		if d.IsDir() || (!strings.HasSuffix(n, ".ts") && !strings.HasSuffix(n, ".tsx")) || strings.Contains(n, ".test.") {
 			return nil
 		}
 		raw, err := os.ReadFile(p)
@@ -70,7 +70,7 @@ func allowedLabels(t *testing.T, root string) map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	allowed := map[string]bool{}
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
