@@ -20,3 +20,7 @@ f0e2766ea5ae0652caef504246c10eafe550d6b1:internal/variables/variables_test.go:st
 53c6f8f98dd96979661ecc26d89e29dcfe597be0:internal/agent/walg_test.go:generic-api-key:48
 92765a8f0978374c6bb18b011f26c145eddf4257:internal/agent/dbuser_ready_test.go:generic-api-key:61
 f2e88d73e81f3904e37b00e0068dfe2b8bfa0450:internal/agent/dbuser_ready_test.go:generic-api-key:61
+1577b70984cb841fd9a7fd3585e2302f7b1fca4e:internal/api/own_logs_handlers_test.go:generic-api-key:178
+1577b70984cb841fd9a7fd3585e2302f7b1fca4e:internal/secrets/forms_test.go:private-key:27
+76fa2d7116b16370fb1112b16c33a93dd33dafae:internal/api/own_logs_handlers_test.go:generic-api-key:169
+c45bfdb6072a06664277f13e0411df89dab27768:internal/secrets/forms_test.go:private-key:27

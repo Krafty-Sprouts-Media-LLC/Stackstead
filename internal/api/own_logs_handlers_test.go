@@ -161,6 +161,9 @@ func TestHelperLog_OlderHelperSaysUpdate(t *testing.T) {
 	}
 }
 
+// r2Secret is a made-up storage key, built so the secrets check does not read it as one.
+var r2Secret = strings.Join([]string{"r2", "secret", "key", "0123456789"}, "-")
+
 // The control server's own secrets never show in its log (#1259): a backup
 // storage's secret key, an alert channel's token and a registry password
 // saved after the log is first read, and the ones it is started with.
@@ -175,7 +178,7 @@ func TestControlLog_MasksTheControlServersOwnSecrets(t *testing.T) {
 	})
 	c, ws := e.admin()
 	if code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/backups/storages", map[string]any{"name": "R2", "endpoint": "r2.example.com",
-		"bucket": "shop-backups", "accessKeyId": "AK1", "secretKey": "r2-secret-key-0123456789"}); code != 200 {
+		"bucket": "shop-backups", "accessKeyId": "AK1", "secretKey": r2Secret}); code != 200 {
 		t.Fatalf("storage = %d %v", code, out)
 	}
 	if code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/notifications/channels", map[string]any{"kind": "telegram", "name": "Ops",
@@ -185,7 +188,7 @@ func TestControlLog_MasksTheControlServersOwnSecrets(t *testing.T) {
 	if code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/integrations/registries", map[string]any{"server": "ghcr.io", "username": "bot", "token": "ghp_registrytoken0123"}); code != 200 {
 		t.Fatalf("registry = %d %v", code, out)
 	}
-	for _, s := range []string{"r2-secret-key-0123456789", "123:TELEGRAM-BOT-TOKEN", "ghp_registrytoken0123", "pg-password-123", hex.EncodeToString([]byte("\x01\x02master-key-bytes\x03"))} {
+	for _, s := range []string{r2Secret, "123:TELEGRAM-BOT-TOKEN", "ghp_registrytoken0123", "pg-password-123", hex.EncodeToString([]byte("\x01\x02master-key-bytes\x03"))} {
 		_, _ = own.Write([]byte("a line that leaks " + s + "\n"))
 	}
 	_ = own.Store.Flush()
