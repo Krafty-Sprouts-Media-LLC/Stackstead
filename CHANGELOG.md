@@ -10,6 +10,11 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 ### Fixed
 - **A staging or preview copy, and a deleted app brought back, keep what each variable means.** A value filled in at deploy (such as one that uses another variable) is filled in in the copy too, from the copy's own values, instead of being kept as the typed text; a value Add an app made for the app's parts stays the app's, so a part added later reads it without asking ([#1225](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1225)). A secret that only points at other values, such as an app's `DATABASE_URL` that points at its database's address, is copied as that link, so a staging copy reads its own database instead of asking you for the address; a secret with any text of its own is still left for you to set. A value limited to parts that no longer exist is not copied, instead of becoming every part's. Copies made before this update, and apps deleted before it, keep their values as typed.
 
+## [1.6.1] - Unreleased
+
+### Changed
+- **Servers can reach the control server through its IP address as a last resort** ([#965](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/965)). If your own domain stops reaching the control server and sslip.io's DNS is down too, helpers connect to the IP address the installation was set up with, on the helper port, and the server's page says they are on a last resort. Nothing to do: helpers learn it the next time they connect. An installation whose helper address was set by hand (STACKSTEAD_HELPER_PUBLIC_URL) is left as it is.
+
 ## [1.6.0] - 2026-12-03
 
 The new dashboard (V7): the same look, with every page rebuilt for space and flow. Alongside it, the fixes from Telema's and biobele's tests: variables that mean what they say, backups that are only offered when they can be restored, safer addresses and DNS, and signed deploy webhooks. Update with the **Update** button; helpers update themselves. Read **Before you update** first.

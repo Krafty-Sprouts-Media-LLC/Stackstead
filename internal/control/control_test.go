@@ -176,11 +176,14 @@ func TestHelperURL_FollowsTheDashboardAddress(t *testing.T) {
 	if got := e.addr.HelperURL(); got != "https://panel.example.com:7443" {
 		t.Fatalf("after the move: %q", got)
 	}
-	if got := e.addr.HelperOlderURLs(); len(got) != 1 || got[0] != "https://49-12-188-31.sslip.io:7443" {
+	if got := strings.Join(e.addr.HelperOlderURLs(), ","); got != "https://49-12-188-31.sslip.io:7443" {
 		t.Fatalf("older = %v", got)
 	}
-	// The certificate keeps covering both, new first.
-	if got := strings.Join(e.addr.HelperHosts(), ","); got != "panel.example.com,49-12-188-31.sslip.io" {
+	if got := strings.Join(e.addr.HelperLastResortURLs(), ","); got != "https://49-12-188-31.sslip.io:7443,https://49.12.188.31:7443" {
+		t.Fatalf("last resorts = %v", got)
+	}
+	// The certificate keeps covering both, new first, and the IP (#965).
+	if got := strings.Join(e.addr.HelperHosts(), ","); got != "panel.example.com,49-12-188-31.sslip.io,49.12.188.31" {
 		t.Fatalf("certificate hosts = %s", got)
 	}
 	// And back again (Settings, Go back): the helper address follows.
@@ -190,8 +193,11 @@ func TestHelperURL_FollowsTheDashboardAddress(t *testing.T) {
 	if got := e.addr.HelperURL(); got != "https://49-12-188-31.sslip.io:7443" {
 		t.Fatalf("after moving back: %q", got)
 	}
-	if got := e.addr.HelperOlderURLs(); len(got) != 1 || got[0] != "https://panel.example.com:7443" {
+	if got := strings.Join(e.addr.HelperOlderURLs(), ","); got != "https://panel.example.com:7443" {
 		t.Fatalf("older after moving back = %v", got)
+	}
+	if got := strings.Join(e.addr.HelperLastResortURLs(), ","); got != "https://panel.example.com:7443,https://49.12.188.31:7443" {
+		t.Fatalf("last resorts after moving back = %v", got)
 	}
 }
 
@@ -269,5 +275,43 @@ func TestAfterRebuildUsesTheNewAddressAndPausesItsOwnBackup(t *testing.T) {
 	var enabled bool
 	if err := e.pool.QueryRow(ctx, `select enabled from instance_backup where id = 1`).Scan(&enabled); err != nil || enabled {
 		t.Fatalf("own backup enabled = %v (%v); want off after a rebuild", enabled, err)
+	}
+}
+
+// #965: the IP an sslip.io address is made of is a last resort too, so
+// helpers that lose every name (the owner's domain and sslip.io both) still
+// reach the control server; its certificate covers the IP.
+func TestHelperURL_TheIPIsALastResort(t *testing.T) {
+	e := newEnv(t, fakeResolver{})
+	e.addr.SetHelper("https://49-12-188-31.sslip.io:7443", false)
+	if got := e.addr.HelperOlderURLs(); len(got) != 0 {
+		t.Fatalf("older on a fresh install = %v: the dashboard would call the IP an old address", got)
+	}
+	if got := strings.Join(e.addr.HelperLastResortURLs(), ","); got != "https://49.12.188.31:7443" {
+		t.Fatalf("last resorts on a fresh install = %v", got)
+	}
+	if got := strings.Join(e.addr.HelperHosts(), ","); got != "49-12-188-31.sslip.io,49.12.188.31" {
+		t.Fatalf("certificate hosts = %s", got)
+	}
+}
+
+func TestIPOfHost(t *testing.T) {
+	for host, want := range map[string]string{
+		"49-12-188-31.sslip.io":        "49.12.188.31",
+		"49.12.188.31.sslip.io":        "49.12.188.31",
+		"panel-49-12-188-31.nip.io":    "49.12.188.31",
+		"49.12.188.31":                 "49.12.188.31",
+		"2a01-4f8-c17-b8f--2.sslip.io": "2a01:4f8:c17:b8f::2",
+		"panel.example.com":            "",
+		"sslip.io":                     "",
+		"999-1-1-1.sslip.io":           "",
+	} {
+		got := ""
+		if ip := control.IPOfHost(host); ip != nil {
+			got = ip.String()
+		}
+		if got != want {
+			t.Errorf("IPOfHost(%q) = %q, want %q", host, got, want)
+		}
 	}
 }

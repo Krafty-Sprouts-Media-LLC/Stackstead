@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -205,4 +206,32 @@ func TestMove_ADomainThatStopsWorkingAfterTheMoveFallsBackToTheOldAddress(t *tes
 	if st, _ := agent.LoadState(dir); len(st.LastResortConnectURLs) == 0 || st.LastResortConnectURLs[0] != oldWS {
 		t.Fatalf("last resorts = %v; never dropped", st.LastResortConnectURLs)
 	}
+}
+
+// #965: a helper that joined through a name learns the control server's IP
+// as a last resort, and with every name failing reconnects through it.
+func TestMove_EveryNameFailingTheHelperReconnectsThroughTheIP(t *testing.T) {
+	b := newBrain(t)
+	b.coverHost("localhost")
+	b.control = "https://localhost:" + b.port()
+	ipWS := "wss://127.0.0.1:" + b.port() + "/connect"
+	b.mu.Lock()
+	b.older = []string{"https://127.0.0.1:" + b.port()} // as control.HelperLastResortURLs gives it
+	b.mu.Unlock()
+	id, dir := runHelper(t, b)
+	sid := uuid.MustParse(id)
+	nameWS := "wss://localhost:" + b.port() + "/connect"
+	waitFor(t, "the helper to learn the IP as a last resort", 10*time.Second, func() bool {
+		st, err := agent.LoadState(dir)
+		return err == nil && st.ConnectURL == nameWS && slices.Contains(st.LastResortConnectURLs, ipWS)
+	})
+	// The name stops reaching the control server, and the connection drops.
+	b.uncoverHost("localhost")
+	b.drop()
+	waitFor(t, "the helper to reconnect through the IP", 10*time.Second, func() bool {
+		h, ok := b.hub.Hello(sid)
+		return ok && h.Link != nil && h.Link.Using == ipWS && h.Link.LastResort
+	})
+	before := b.rows(id)
+	waitFor(t, "samples through the IP", 5*time.Second, func() bool { return b.rows(id) > before+2 })
 }
