@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -896,5 +897,35 @@ func TestStacksteadSetsValkeyAddress(t *testing.T) {
 	}
 	if variables.StacksteadSets("DATABASE_URL_CACHE", parts) {
 		t.Fatal("DATABASE_URL_CACHE of a Valkey part is known")
+	}
+}
+
+// #1301: letting a part read a secret limited to other parts needs the role
+// that reveals it (admin). A developer can still widen a plain value, or set
+// the secret again with its value.
+func TestShareWith_SecretNeedsAdmin(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "STRIPE_KEY", "value": "sk_live_abcdef", "secret": true, "limitedTo": []uuid.UUID{f.web}})
+	f.set(t, map[string]any{"name": "APP_NAME", "value": "shop", "limitedTo": []uuid.UUID{f.web}})
+
+	_, err := f.exec(as(tenancy.RoleDeveloper), "variable.share_with", map[string]any{"serviceId": f.worker, "names": []string{"STRIPE_KEY", "APP_NAME"}})
+	if err == nil || !strings.Contains(err.Error(), "STRIPE_KEY") || !strings.Contains(err.Error(), "admin") {
+		t.Fatalf("a developer widening a secret: err = %v, want a refusal naming STRIPE_KEY and admins", err)
+	}
+	if _, ok := f.resolve(t, f.worker, variables.Next, nil).Env["APP_NAME"]; ok {
+		t.Fatal("a refused share still widened the plain value named with it")
+	}
+
+	out := f.must(t, as(tenancy.RoleDeveloper), "variable.share_with", map[string]any{"serviceId": f.worker, "names": []string{"APP_NAME"}})
+	if fmt.Sprint(out["given"]) != "[APP_NAME]" {
+		t.Fatalf("a developer widening a plain value: given = %v", out["given"])
+	}
+	if _, ok := f.resolve(t, f.worker, variables.Next, nil).Env["STRIPE_KEY"]; ok {
+		t.Fatal("the worker reads the secret after a developer's refused share")
+	}
+
+	f.must(t, as(tenancy.RoleAdmin), "variable.share_with", map[string]any{"serviceId": f.worker, "names": []string{"STRIPE_KEY"}})
+	if f.resolve(t, f.worker, variables.Next, nil).Env["STRIPE_KEY"] != "sk_live_abcdef" {
+		t.Fatal("an admin's share did not let the worker read the secret")
 	}
 }

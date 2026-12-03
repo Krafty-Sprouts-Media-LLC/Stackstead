@@ -100,15 +100,13 @@ func (p *hookPlaces) give(target uuid.UUID) {
 }
 
 // hookFirstRead is the size of the first buffer for a body of length (-1
-// when not given): its length, but at most 64 KB until a place is held, so
-// senders that never send what they announce pin little memory (#1249
-// review of #1264).
-func hookFirstRead(length int64, held bool) int64 {
-	switch {
-	case length <= 0:
+// when not given): its length, but at most 64 KB, before a place is held and
+// after. The buffer grows as bytes arrive, so senders that never send what
+// they announce pin little memory, even holding a place (#1249 review of
+// #1264, #1301).
+func hookFirstRead(length int64) int64 {
+	if length <= 0 {
 		return 512
-	case held:
-		return length
 	}
 	return min(length, 64<<10)
 }
@@ -141,14 +139,12 @@ func readHookBody(r *http.Request, target uuid.UUID, limit int64) (body []byte, 
 		}
 		return err
 	}
-	held := false
 	if r.ContentLength > maxHookBody {
 		if err := take(); err != nil {
 			return nil, release, false, err
 		}
-		held = true
 	}
-	buf := bytes.NewBuffer(make([]byte, 0, hookFirstRead(r.ContentLength, held)+1))
+	buf := bytes.NewBuffer(make([]byte, 0, hookFirstRead(r.ContentLength)+1))
 	if _, err := io.Copy(buf, io.LimitReader(r.Body, maxHookBody+1)); err != nil {
 		release()
 		return nil, func() {}, false, err
