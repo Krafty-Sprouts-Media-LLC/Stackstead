@@ -511,13 +511,21 @@ func RegisterActions(reg *actions.Registry) {
 			if _, err := tx.Exec(ctx, `update services set group_id = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID, in.GroupID); err != nil {
 				return actions.Result{}, err
 			}
-			reads, could, dropped, err := variables.MoveGroup(ctx, tx, c.WorkspaceID, s.EnvironmentID, s.ID, s.GroupID, in.GroupID)
+			reads, could, dropped, kept, err := variables.MoveGroup(ctx, tx, c.WorkspaceID, s.EnvironmentID, s.ID, s.GroupID, in.GroupID)
 			if err != nil {
 				return actions.Result{}, err
 			}
+			note := valuesNote(reads, could, dropped)
+			if len(kept) > 0 {
+				them := "them"
+				if len(kept) == 1 {
+					them = "it"
+				}
+				note += " It still reads " + strings.Join(kept, ", ") + ": it is the only part listed, and taking it off would give " + them + " to every part."
+			}
 			return actions.Result{
-				Output:   map[string]any{"ok": true, "reads": nonNil(reads), "could": nonNil(could), "noLonger": nonNil(dropped)},
-				Activity: activity.Entry{Summary: summary + valuesNote(reads, could, dropped), TargetKind: "service", TargetID: s.ID.String()},
+				Output:   map[string]any{"ok": true, "reads": nonNil(reads), "could": nonNil(could), "noLonger": nonNil(dropped), "stillReads": nonNil(kept)},
+				Activity: activity.Entry{Summary: summary + note, TargetKind: "service", TargetID: s.ID.String()},
 			}, nil
 		},
 	})

@@ -174,7 +174,8 @@ func TestMigration_AppValuesReachPartsInItsGroup(t *testing.T) {
 	slices.Sort(made2)
 	limit := `{"version":1,"limitedTo":["` + made2[0] + `","` + made2[1] + `"]}`
 	hand := `{"version":1,"limitedTo":["` + web.String() + `"]}`
-	auth, byHand, staged := id(), id(), id()
+	// Add an app made BETTER_AUTH_URL with the app; its id says so (00098).
+	auth, byHand, staged := v7At(made.Add(time.Second)), id(), id()
 	exec(`insert into variables (id, workspace_id, environment_id, name, next, live) values ($1, $2, $3, 'BETTER_AUTH_URL', $4, $4)`, auth, ws.ID, env, limit)
 	exec(`insert into variables (id, workspace_id, environment_id, name, next, live) values ($1, $2, $3, 'SITE_URL', $4, null)`, byHand, ws.ID, env, hand)
 	exec(`insert into variables (id, workspace_id, environment_id, name, next, live) values ($1, $2, $3, 'GONE', null, $4)`, staged, ws.ID, env, limit)
