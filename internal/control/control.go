@@ -156,7 +156,14 @@ func (a *Address) HelperLastResortURLs() []string {
 func (a *Address) ips() []string {
 	var out []string
 	for _, h := range a.hosts {
-		if ip := IPOfHost(h); ip != nil && !slices.Contains(out, ip.String()) && !slices.Contains(a.hosts, ip.String()) {
+		ip := IPOfHost(h)
+		// An address no other machine reaches this one at is no last
+		// resort. A private one stays, for a server reached on its LAN; one
+		// behind NAT is a useless but harmless entry.
+		if ip == nil || ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsMulticast() {
+			continue
+		}
+		if !slices.Contains(out, ip.String()) && !slices.Contains(a.hosts, ip.String()) {
 			out = append(out, ip.String())
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 
@@ -292,6 +293,26 @@ func TestHelperURL_TheIPIsALastResort(t *testing.T) {
 	}
 	if got := strings.Join(e.addr.HelperHosts(), ","); got != "49-12-188-31.sslip.io,49.12.188.31" {
 		t.Fatalf("certificate hosts = %s", got)
+	}
+}
+
+// A name spelling an address no other machine reaches this one at gives
+// no last resort.
+func TestHelperURL_NoLastResortThroughALocalAddress(t *testing.T) {
+	for host, ip := range map[string]string{"127-0-0-1.sslip.io": "127.0.0.1", "0-0-0-0.nip.io": "0.0.0.0", "fe80--1.sslip.io": "[fe80::1]", "224-0-0-1.sslip.io": "224.0.0.1"} {
+		addr, err := control.Load(context.Background(), dbtest.New(t), "https://"+host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr.SetHelper("https://"+host+":7443", false)
+		for _, u := range addr.HelperLastResortURLs() {
+			if strings.Contains(u, "//"+ip+":") {
+				t.Fatalf("%s: last resort %s", host, u)
+			}
+		}
+		if slices.Contains(addr.HelperHosts(), strings.Trim(ip, "[]")) {
+			t.Fatalf("%s: certificate names %s", host, ip)
+		}
 	}
 }
 
