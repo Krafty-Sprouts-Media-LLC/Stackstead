@@ -812,6 +812,48 @@ describe('Add an app', () => {
 		expect(screen.queryByText('1 item for Happy')).not.toBeInTheDocument()
 	})
 
+	it('keeps a service only in a profile with what it needs, and asks for its required values (#1278)', async () => {
+		const worker = {
+			name: 'worker',
+			kind: 'left-out' as const,
+			what: 'Left out: only in the `prod` profile.',
+			memoryMb: 256,
+			public: false,
+			profiles: ['prod'],
+			keepAs: 'build' as const,
+			keepWhat: 'Built from `Dockerfile`, with no address',
+			dockerfile: 'Dockerfile',
+			needs: ['queue'],
+		}
+		const queue = {
+			...worker,
+			name: 'queue',
+			keepAs: 'image' as const,
+			keepWhat: '`rabbitmq:4` as it comes',
+			needs: [],
+		}
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						parts: [happy.parts[0], worker, queue],
+						variables: [{ name: 'FOO', state: 'need', note: '', requiredFor: ['worker'] }],
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText('Only in a profile')).toBeInTheDocument()
+		expect(screen.getByText('Optional')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('switch', { name: 'Keep worker' }))
+		expect(screen.getByRole('switch', { name: 'Keep queue' })).toBeChecked()
+		expect(screen.getByText('Needed')).toBeInTheDocument()
+		expect(screen.queryByText('Exception')).not.toBeInTheDocument()
+	})
+
 	it('asks for a server, then for GitHub, first', async () => {
 		api({}, { servers: [] })
 		renderAt('/w1/new/app')

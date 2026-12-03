@@ -69,6 +69,8 @@ type PlannedService struct {
 	// Profiles are set on a service only in profiles that are not started
 	// (Options.KeepProfiled): `docker compose up` does not start it.
 	Profiles []string `json:"profiles,omitempty"`
+	// Needs are the services a profiled one needs to run, kept with it.
+	Needs []string `json:"needs,omitempty"`
 }
 
 // PlannedBuild is how a service is built from its repository: paths inside it.
@@ -325,15 +327,10 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 	// only in a profile (tests, tools) is left out, and said (#1270). One
 	// that a started service depends on is kept, so the file still works.
 	active := map[string]bool{}
-	var activate func(n string)
-	activate = func(n string) {
-		if active[n] {
-			return
-		}
-		active[n] = true
+	// What a service needs: depends_on, links and network_mode or
+	// volumes_from a service (#1278).
+	needsOf := func(n string) []string {
 		sc := proj.Services[n]
-		// What it needs: depends_on, links and network_mode or
-		// volumes_from a service (#1278).
 		needs := make([]string, 0, len(sc.DependsOn)+len(sc.Links)+2)
 		for dep := range sc.DependsOn {
 			needs = append(needs, dep)
@@ -351,10 +348,23 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 				needs = append(needs, dep)
 			}
 		}
+		out := needs[:0]
 		for _, dep := range needs {
-			if _, ok := proj.Services[dep]; ok {
-				activate(dep)
+			if _, ok := proj.Services[dep]; ok && !slices.Contains(out, dep) {
+				out = append(out, dep)
 			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	var activate func(n string)
+	activate = func(n string) {
+		if active[n] {
+			return
+		}
+		active[n] = true
+		for _, dep := range needsOf(n) {
+			activate(dep)
 		}
 	}
 	started := func(prs []string) bool {
@@ -376,11 +386,10 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 	var profiled []string
 	for _, n := range names {
 		sc := proj.Services[n]
-		if !active[n] {
-			profiled = append(profiled, n+" ("+strings.Join(sc.Profiles, ", ")+")")
-			if !opt.KeepProfiled {
-				continue
-			}
+		said := n + " (" + strings.Join(sc.Profiles, ", ") + ")"
+		if !active[n] && !opt.KeepProfiled {
+			profiled = append(profiled, said)
+			continue
 		}
 		var build *PlannedBuild
 		if opt.FromRepo && sc.Build != nil {
@@ -401,12 +410,22 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 			p.note(Unsupported, "%s: has no image.", n)
 			continue
 		}
+		from := len(p.Report)
+		if build != nil && sc.Build.Target != "" {
+			p.note(Warn, "%s: builds the %s stage of its Dockerfile; Stackstead builds the last stage, so check it is the one you want.", n, sc.Build.Target)
+		}
 		ps, db := planService(&p, dir, files, n, sc, binds, typedVars[n])
 		if build != nil {
 			ps.Image, ps.Tag, ps.Build, db = "", "", build, nil
 		}
 		if !active[n] {
-			ps.Profiles = sc.Profiles
+			// Offered left out, to keep: what it needs is named, and what
+			// the plan says of it holds only if it is kept (#1278).
+			ps.Profiles, ps.Needs = sc.Profiles, needsOf(n)
+			profiled = append(profiled, said)
+			for i := from; i < len(p.Report); i++ {
+				p.Report[i].Text = "If " + n + " is kept: " + p.Report[i].Text
+			}
 		}
 		if db != nil {
 			p.Databases = append(p.Databases, *db)

@@ -77,8 +77,23 @@ type Part struct {
 	DependsOn  []string         `json:"dependsOn,omitempty"`
 	// Did is what a left-out proxy did, and where each thing goes now.
 	Did []string `json:"did,omitempty"`
+	// Profiles are the Compose profiles a service left out only for them is
+	// in; KeepAs and KeepWhat are what it is made as when kept (#1278).
+	Profiles []string `json:"profiles,omitempty"`
+	KeepAs   string   `json:"keepAs,omitempty"`
+	KeepWhat string   `json:"keepWhat,omitempty"`
+	// Needs are the services a profiled part needs to run: kept with it.
+	Needs []string `json:"needs,omitempty"`
 	// Planned is the Compose planner's service, kept for making the app.
 	Planned *compose.PlannedService `json:"-"`
+}
+
+// madeAs is what a part is made as: a profiled part counts as kept.
+func (x Part) madeAs() string {
+	if x.Kind == KindLeftOut && x.KeepAs != "" {
+		return x.KeepAs
+	}
+	return x.Kind
 }
 
 // Var is one variable the app reads, and who fills it.
@@ -92,6 +107,9 @@ type Var struct {
 	// not be left empty; Reason is the file's own message when it has one (#895).
 	Required bool   `json:"required"`
 	Reason   string `json:"reason,omitempty"`
+	// RequiredFor are the parts in a profile that call it required: it is
+	// required once one of them is kept (#1278).
+	RequiredFor []string `json:"requiredFor,omitempty"`
 	// Value is the repository's example value, kept for VarDefault; never
 	// a secret's.
 	Value string `json:"-"`

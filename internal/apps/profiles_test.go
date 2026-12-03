@@ -109,3 +109,88 @@ func TestPublishedPortWithNoTarget(t *testing.T) {
 		}
 	}
 }
+
+// Review of #1278: a profiled part kept is made as it was read. A worker
+// with no port of its own has no address and no web health check; a
+// database is run by Stackstead; neither is an exception (#1278).
+func TestProfiledPartKeptAsRead(t *testing.T) {
+	files := map[string]string{
+		"docker-compose.yml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  worker:\n    build: .\n    command: [node, worker.js]\n    profiles: [prod]\n  cache:\n    image: redis:8\n    profiles: [prod]\n",
+		"Dockerfile":         dockerfileApp,
+	}
+	p := readRepo(t, repoOf(t, files))
+	wk := part(t, p, "worker")
+	if wk.Kind != KindLeftOut || wk.KeepAs != KindBuild || wk.Port != 0 || wk.Health != nil || !strings.Contains(wk.KeepWhat, "with no address") {
+		t.Fatalf("worker = %+v, want left out, kept as a build with no address", wk)
+	}
+	if c := part(t, p, "cache"); c.KeepAs != KindDatabase {
+		t.Fatalf("cache = %+v, want kept as a database", c)
+	}
+	parts := p.Parts
+	for i := range parts {
+		if parts[i].KeepAs != "" {
+			parts[i].Kind = parts[i].KeepAs
+		}
+	}
+	w := newCWorld(t, repoOf(t, files))
+	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server, Parts: parts}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var port, dbs, exceptions int
+	if err := w.pool.QueryRow(ctx, `select coalesce((settings->>'port')::int, 0) from services where name = 'worker'`).Scan(&port); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.pool.QueryRow(ctx, `select count(*) from services where name = 'cache' and kind = 'database'`).Scan(&dbs)
+	_ = w.pool.QueryRow(ctx, `select count(*) from project_notes where kind = 'exception'`).Scan(&exceptions)
+	if port != 0 || dbs != 1 || exceptions != 0 {
+		t.Fatalf("worker port %d, cache databases %d, exceptions %d; want 0, 1, 0", port, dbs, exceptions)
+	}
+}
+
+// A profiled part's variables are offered, and its required ones are
+// required once it is kept; what it needs is kept with it (#1278).
+func TestProfiledPartVariablesAndNeeds(t *testing.T) {
+	files := map[string]string{
+		"docker-compose.yml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  worker:\n    build: .\n    command: [node, worker.js]\n    profiles: [prod]\n    depends_on: [queue]\n    environment:\n      FOO: ${FOO:?set it}\n  queue:\n    image: rabbitmq:4\n    profiles: [prod]\n",
+		"Dockerfile":         dockerfileApp,
+	}
+	p := readRepo(t, repoOf(t, files))
+	var foo *Var
+	for i := range p.Vars {
+		if p.Vars[i].Name == "FOO" {
+			foo = &p.Vars[i]
+		}
+	}
+	if foo == nil || foo.Required || strings.Join(foo.RequiredFor, ",") != "worker" {
+		t.Fatalf("vars = %+v, want FOO offered, required for worker", p.Vars)
+	}
+	if wk := part(t, p, "worker"); strings.Join(wk.Needs, ",") != "queue" {
+		t.Fatalf("worker needs %q, want queue", wk.Needs)
+	}
+	keep := func(names ...string) []Part {
+		parts := append([]Part{}, p.Parts...)
+		for i := range parts {
+			for _, n := range names {
+				if parts[i].Name == n {
+					parts[i].Kind = parts[i].KeepAs
+				}
+			}
+		}
+		return parts
+	}
+	w := newCWorld(t, repoOf(t, files))
+	in := CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server, Parts: keep("worker"), Values: map[string]string{"FOO": "x"}}
+	if _, err := w.create(in); err == nil || !strings.Contains(err.Error(), "Keep queue as well") {
+		t.Fatalf("err = %v, want queue asked for", err)
+	}
+	in.Parts, in.Values = keep("worker", "queue"), nil
+	if _, err := w.create(in); err == nil || !strings.Contains(err.Error(), "FOO is required") {
+		t.Fatalf("err = %v, want FOO asked for", err)
+	}
+	// Not kept, FOO can be left empty.
+	in.Parts, in.Empty = p.Parts, []string{"FOO"}
+	if _, err := w.create(in); err != nil {
+		t.Fatal(err)
+	}
+}
