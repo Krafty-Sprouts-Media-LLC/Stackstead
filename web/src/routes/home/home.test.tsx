@@ -260,11 +260,19 @@ describe('Home', () => {
 			},
 			[`PATCH ${W}/services/s1/settings`]: { body: {} },
 			[`POST ${W}/services/s1/deploy`]: { body: {} },
+			[`GET ${W}/services/s1`]: {
+				body: { id: 's1', name: 'web', status: 'running', environmentId: 'e1', projectId: 'p1' },
+			},
+			[`GET ${W}/environments/e1/staged`]: { body: { changes: [] } },
 		})
 		renderAt('/w1')
 		const apply = await screen.findByRole('button', { name: 'Apply and restart' })
 		expect(screen.queryByRole('link', { name: 'Open it' })).not.toBeInTheDocument()
 		await userEvent.click(apply)
+		const box = await screen.findByRole('alertdialog')
+		expect(within(box).getByText('Give web 1 GB and restart it')).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'PATCH')).toBe(false)
+		await userEvent.click(within(box).getByRole('button', { name: 'Apply and restart' }))
 		await waitFor(() => expect(calls.some((c) => c.path === `${W}/services/s1/deploy`)).toBe(true))
 		expect(calls.find((c) => c.path === `${W}/services/s1/settings`)?.body).toEqual({
 			settings: { memoryBytes: 1024 * MB },

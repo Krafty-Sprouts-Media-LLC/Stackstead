@@ -47,7 +47,7 @@ export function Confirm7({
 					<AlertDialog.Title data-v7="dlg-h" className="text-head font-semibold tracking-lead">
 						{title}
 					</AlertDialog.Title>
-					<AlertDialog.Description data-v7="dlg-p" className="mt-2 text-ink-2">
+					<AlertDialog.Description render={<div />} data-v7="dlg-p" className="mt-2 text-ink-2">
 						{desc}
 					</AlertDialog.Description>
 					<FormError>{error}</FormError>

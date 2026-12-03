@@ -620,6 +620,10 @@
 
 /* V7's segmented switch (redesign/v7 .seg button): background, colour and shadow move in .14s. */
 /* A choice on a strip tinted by its state (redesign/v7 .v7c-alert .seg): the page's ground at 70%. */
+/* The small brand tag inside a choice (redesign/v7 home.js "suggested": 17px high, 10.5px type). */
+@utility h-tag-mini {
+	height: 17px;
+}
 @utility seg-tint {
 	background: color-mix(in srgb, var(--bg) 70%, transparent);
 }

@@ -171,24 +171,56 @@ export const RULES: Record<string, string> = {
 
 const MB = 1024 * 1024
 
+/** A fix that stopped part way: what was set is said as it is, and nothing is hidden. */
+export class FixError extends Error {
+	/** True when the change was made and only the deploy failed. */
+	changed: boolean
+	constructor(message: string, changed: boolean) {
+		super(message)
+		this.changed = changed
+	}
+}
+
+const why = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
+
 /**
  * Applies an alert's fix through the same calls the settings pages make, so
  * their role checks and Activity records are the ones that run: a part's memory
- * is staged and the part deployed; a server's build memory is set and the app
- * deployed again. mb is the size picked (memory only).
+ * is staged, or a server's build memory set, and then (deploy) the part is
+ * deployed, which also takes live everything else waiting on it. mb is the size
+ * picked (memory only). A failure says what did and did not happen (FixError).
  */
-export async function applyFix(ws: string, fix: AlertFix, mb: number): Promise<void> {
+export async function applyFix(ws: string, fix: AlertFix, mb: number, deploy = true): Promise<void> {
 	const root = `/api/v1/workspaces/${ws}`
-	if (fix.kind === 'memory') {
-		await api(`${root}/services/${fix.serviceId}/settings`, {
-			method: 'PATCH',
-			body: { settings: { memoryBytes: mb * MB } },
-		})
-	} else {
-		await api(`${root}/servers/${fix.serverId}/build-limits`, {
-			method: 'PUT',
-			body: { memoryBytes: (fix.toMb ?? mb) * MB },
-		})
+	const memory = fix.kind === 'memory'
+	const size = mb * MB
+	try {
+		if (memory) {
+			await api(`${root}/services/${fix.serviceId}/settings`, {
+				method: 'PATCH',
+				body: { settings: { memoryBytes: size } },
+			})
+		} else {
+			await api(`${root}/servers/${fix.serverId}/build-limits`, {
+				method: 'PUT',
+				body: { memoryBytes: (fix.toMb ?? mb) * MB },
+			})
+		}
+	} catch (e) {
+		throw new FixError(
+			`${memory ? 'The memory was not changed' : 'The build memory was not changed'} and nothing was deployed: ${why(e)}`,
+			false,
+		)
 	}
-	await api(`${root}/services/${fix.serviceId}/deploy`, { method: 'POST', body: {} })
+	if (!deploy) return
+	try {
+		await api(`${root}/services/${fix.serviceId}/deploy`, { method: 'POST', body: {} })
+	} catch (e) {
+		throw new FixError(
+			memory
+				? `The memory was set, but the deploy failed: ${why(e)}. It goes live with the next deploy.`
+				: `Builds on ${fix.server} now have more memory, but the deploy failed: ${why(e)}. Deploy ${fix.service} again to use it.`,
+			true,
+		)
+	}
 }
