@@ -52,8 +52,8 @@ var (
 	postgresVersions = []string{"16", "17", "18"}
 	redisVersions    = []string{"8"}
 	// valkeyVersions: 9 for new databases, 8 for ones brought from elsewhere.
-	valkeyVersions = []string{"9", "8"}
-	redisPolicies    = []string{"noeviction", "allkeys-lru", "allkeys-lfu", "allkeys-random", "volatile-lru", "volatile-lfu", "volatile-random", "volatile-ttl"}
+	valkeyVersions = proto.ValkeyVersions
+	redisPolicies  = []string{"noeviction", "allkeys-lru", "allkeys-lfu", "allkeys-random", "volatile-lru", "volatile-lfu", "volatile-random", "volatile-ttl"}
 )
 
 // StatementsCommand starts PostgreSQL with pg_stat_statements loaded, which
@@ -291,9 +291,9 @@ func EngineName(engine string) string {
 }
 
 // redisHealth pings a Redis-family database with the password from its
-// config file (REDISCLI_AUTH: Valkey's client reads it too).
+// config file (proto.RedisAuth sets both clients' variables).
 func redisHealth() services.Health {
-	return services.Health{Kind: "exec", Command: []string{"sh", "-c", `REDISCLI_AUTH="$(sed -n 's/^requirepass //p' ` + RedisConfigFile + `)" ` + proto.RedisCLIShell + ` ping | grep -q PONG`}}
+	return services.Health{Kind: "exec", Command: []string{"sh", "-c", proto.RedisAuth(RedisConfigFile) + proto.RedisCLIShell + ` ping | grep -q PONG`}}
 }
 
 // Create adds a database service with a new password to an environment.

@@ -216,11 +216,8 @@ func offered(engine, version string) string {
 	case "redis":
 		return "8"
 	case "valkey":
-		// 9 and 8 are offered; older Valkey data (7.2) loads in 8.
-		if version == "9" || version == "8" {
-			return version
-		}
-		return "8"
+		// 9 and 8 are offered; latest is 9, older Valkey data (7.2) loads in 8.
+		return proto.ValkeyVersion(version)
 	}
 	return version
 }

@@ -115,7 +115,7 @@ func checkCommand(args []string, c Context) (string, bool) {
 				}
 			}
 		}
-	case name == "redis-cli":
+	case name == "redis-cli" || name == "valkey-cli": // Valkey's client takes the same options (#864)
 		return checkRedis(redisArgs(rest))
 	}
 	return "", false

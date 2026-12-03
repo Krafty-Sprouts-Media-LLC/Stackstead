@@ -27,6 +27,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // Report levels.
@@ -626,7 +627,12 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 	case "redis":
 		db = &PlannedDatabase{Name: n, Engine: "redis", Version: strings.SplitN(strings.SplitN(tag, ".", 2)[0], "-", 2)[0]}
 	case "valkey/valkey": // Valkey, Redis's open fork (#864)
-		db = &PlannedDatabase{Name: n, Engine: "valkey", Version: strings.SplitN(strings.SplitN(tag, ".", 2)[0], "-", 2)[0]}
+		// The Valkey Stackstead runs that reads this image's data, so a
+		// managed choice never fails on a version it does not run.
+		db = &PlannedDatabase{Name: n, Engine: "valkey", Version: proto.ValkeyVersion(tag)}
+		if was := strings.SplitN(strings.SplitN(tag, ".", 2)[0], "-", 2)[0]; was != db.Version {
+			p.note(Info, "%s: valkey/valkey:%s becomes Valkey %s if Stackstead runs it.", n, tag, db.Version)
+		}
 	case "mariadb", "mysql":
 		p.note(Info, "%s: imported as an app; managed MariaDB comes later. Its data stays on its volume.", n)
 	}

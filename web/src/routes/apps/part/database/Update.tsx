@@ -137,7 +137,7 @@ export function VersionLine({ ws, id, redis }: { ws: string; id: string; redis: 
 				: ''
 	return (
 		<span className="text-right">
-			{engineWord(redis)} {d.running} exactly.{looked}
+			{d.engine || engineWord(redis)} {d.running} exactly.{looked}
 			{found}
 		</span>
 	)
