@@ -178,7 +178,7 @@ func (d *Deps) rehearsalCopy(ctx context.Context, ws, live uuid.UUID, run Run, s
 		return m, restoreID, 0, up, false, nil
 	}
 	start := time.Now()
-	_, rerr := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Into: &proto.RestoreTarget{Database: m.ref()}})
+	_, rerr := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Database: m.liveRef(), Into: &proto.RestoreTarget{Database: m.ref()}})
 	took = time.Since(start)
 	if rerr != nil {
 		if isNoRoom(rerr.Error()) {

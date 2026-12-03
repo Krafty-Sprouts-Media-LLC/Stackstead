@@ -30,7 +30,7 @@ type zoneCF struct {
 	n       int
 	// failDeletes and failPatches make that many deletes or changes fail
 	// with a server error.
-	failDeletes, failPatches int
+	failDeletes, failPatches, failPosts, failGets int
 	// patched, when set, is told of the next change of a record's address,
 	// and the answer waits for release: a move held after Cloudflare took it.
 	patched, release chan struct{}
@@ -85,6 +85,9 @@ func (z *zoneCF) serve(w http.ResponseWriter, r *http.Request) {
 		ok(map[string]any{"status": "active"})
 	case r.URL.Path == "/zones":
 		ok([]map[string]any{{"id": "z1", "name": "example.com"}})
+	case r.URL.Path == "/zones/z1/dns_records" && r.Method == http.MethodGet && z.failGets > 0:
+		z.failGets--
+		w.WriteHeader(http.StatusInternalServerError)
 	case r.URL.Path == "/zones/z1/dns_records" && r.Method == http.MethodGet:
 		out := []map[string]any{}
 		for _, rec := range z.records {
@@ -94,6 +97,11 @@ func (z *zoneCF) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		ok(out)
 	case r.URL.Path == "/zones/z1/dns_records" && r.Method == http.MethodPost:
+		if z.failPosts > 0 {
+			z.failPosts--
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
 		var rec map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&rec)
 		z.n++

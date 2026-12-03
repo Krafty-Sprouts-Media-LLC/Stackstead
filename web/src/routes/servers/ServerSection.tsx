@@ -1,4 +1,5 @@
-// One server's Terminal and Settings tabs (v6): the same head and tabs as its
+// One server's Logs, Terminal and Settings tabs (v6; Logs is the helper's own
+// log, #880): the same head and tabs as its
 // Overview (head.tsx), then the tab: the terminal (owners only: a shell on
 // the server itself, as the stackstead user), or its Settings on the
 // settings engine (ServerSettings.tsx).
@@ -14,6 +15,7 @@ import { TerminalBox } from '@/components/terminal/Terminal'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ServerHead, type ServerTab } from '@/routes/servers/head'
+import { OwnLogs } from '@/routes/servers/OwnLogs'
 import { serverQuery } from '@/routes/servers/queries'
 import { ServerSettings } from '@/routes/servers/ServerSettings'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -74,7 +76,9 @@ export function ServerPage({ id, tab, sec }: { id: string; tab: ServerTab; sec?:
 				onInstall={() => navigate({ href: `/${w.id}/new/server?name=${encodeURIComponent(s.name)}` })}
 			/>
 			<div>
-				{tab === 'terminal' ? (
+				{tab === 'logs' ? (
+					<OwnLogs of={{ kind: 'helper', ws: w.id, server: s.id }} who="helper" file={s.name} />
+				) : tab === 'terminal' ? (
 					<ServerTerminal ws={w.id} id={s.id} name={s.name} />
 				) : (
 					<ServerSettings s={s} sec={sec} />

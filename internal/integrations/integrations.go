@@ -242,7 +242,10 @@ type cfRow struct {
 }
 
 func cloudflareRows(ctx context.Context, q db.Querier, wsID uuid.UUID) ([]cfRow, error) {
-	rows, err := q.Query(ctx, `select id, meta->>'zones', secret_sealed from integrations where workspace_id = $1 and kind = 'cloudflare'`, wsID)
+	// In the order they were connected (ids are UUIDv7), so a zone two
+	// tokens both list is always looked up through the same one (#1249
+	// review: an empty answer from the other would read as a record gone).
+	rows, err := q.Query(ctx, `select id, meta->>'zones', secret_sealed from integrations where workspace_id = $1 and kind = 'cloudflare' order by id`, wsID)
 	if err != nil {
 		return nil, err
 	}

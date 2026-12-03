@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,6 +42,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/install"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/mcp"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
@@ -78,6 +80,9 @@ type serveOptions struct {
 	Ready func(httpAddr, helperAddr string)
 	// MetricsInterval overrides how often helpers report (tests); zero means the default.
 	MetricsInterval time.Duration
+	// OwnLog is the control server's own log, which instance admins read
+	// in the dashboard (#880); nil shows that none is kept.
+	OwnLog *logkeep.Own
 }
 
 // serve runs the control server until ctx ends.
@@ -139,7 +144,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 
 	reg := actions.NewRegistry(pool)
 	srvStore := servers.NewStore(pool)
-	fd := fleet.Deps{Pool: pool, Servers: srvStore, CA: ca, HelperPublicURL: cfg.HelperPublicURL, HelperURL: address.HelperURL, HelperOlderURLs: address.HelperOlderURLs, Now: time.Now, MetricsInterval: o.MetricsInterval, Logf: logf}
+	fd := fleet.Deps{Pool: pool, Servers: srvStore, CA: ca, HelperPublicURL: cfg.HelperPublicURL, HelperURL: address.HelperURL, HelperOlderURLs: address.HelperLastResortURLs, Now: time.Now, MetricsInterval: o.MetricsInterval, Logf: logf}
 	// The last lines of a stopped copy are masked with the part's secrets as
 	// they are stored, so a secret rotated later is not left in clear (#1014).
 	fd.StoppedCleaner = func(ctx context.Context, svc uuid.UUID) (func(string) string, error) {
@@ -517,7 +522,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, HelperLink: helperLink(hub), HelperAnswersIn: hub.AnswersIn, HelperRefused: helperRefused(pool, helperRefusals), TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
-		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, FilesUploadMax: cfg.FilesUploadMax, HelperUpdates: rollout,
+		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, OwnLog: o.OwnLog, OwnSecrets: ownSecrets(cfg), Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, FilesUploadMax: cfg.FilesUploadMax, HelperUpdates: rollout,
 		Updates: updates, Updater: updater, UpdateBackupSet: platform.Configured,
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,
@@ -774,4 +779,17 @@ func agentSums(dataDir string) map[string]string {
 		out[arch] = hex.EncodeToString(h[:])
 	}
 	return out
+}
+
+// ownSecrets are the control server's own secrets that its log could quote
+// (#880): its database password. They are hidden in the log as shown.
+func ownSecrets(cfg config.Config) []string {
+	u, err := url.Parse(cfg.DatabaseURL)
+	if err != nil || u.User == nil {
+		return nil
+	}
+	if p, ok := u.User.Password(); ok && p != "" {
+		return []string{p}
+	}
+	return nil
 }

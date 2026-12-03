@@ -151,7 +151,7 @@ export function RunsTab({ s }: { s: Service }) {
 									{s.settings.command.join(' ')}
 								</span>
 							) : (
-								"The image's own"
+								'The image’s own'
 							),
 						],
 						[

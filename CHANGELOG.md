@@ -5,6 +5,18 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
+## [Unreleased]
+
+### Fixed
+- **A staging or preview copy, and a deleted app brought back, keep what each variable means.** A value filled in at deploy (such as one that uses another variable) is filled in in the copy too, from the copy's own values, instead of being kept as the typed text; a value Add an app made for the app's parts stays the app's, so a part added later reads it without asking ([#1225](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1225)). A secret that only points at other values, such as an app's `DATABASE_URL` that points at its database's address, is copied as that link, so a staging copy reads its own database instead of asking you for the address; a secret with any text of its own is still left for you to set. A value limited to parts that no longer exist is not copied, instead of becoming every part's. Copies made before this update, and apps deleted before it, keep their values as typed.
+- **A signed GitHub webhook for a large release deploys** ([#1249](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1249)). A release with several hundred assets, or a package with a long README, passed the 1 MB limit and was refused. A signed GitHub delivery is now read up to 25 MB, GitHub's own limit, and only after its signature has the right form and the app has a webhook secret. GitLab deliveries keep the 1 MB limit.
+- **One failed call to Cloudflare no longer shows an address's DNS record as failed** ([#1249](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1249)). Stackstead tries again on its next check, a few minutes later, and says so only when a second call in a row fails. An app's address under your app domain no longer falls back to its sslip.io address after one passing Cloudflare error.
+- **A finished deploy no longer ends on a step named only "moment"** ([#1201](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1201)). The step is called **Name a restore point**, with the database under it, comes before the release step, shows as skipped with why (for example until the database's first base backup), and a finished deploy opens on the last step that ran.
+
+### Changed
+- **A DNS record you delete at Cloudflare stays deleted** ([#1249](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1249)). Stackstead stops managing it, says so on the address and in Activity (*You removed this record at Cloudflare, so Stackstead stopped managing it.*), and offers **Add it back** on the address. An app address's record that Cloudflare refused is still made by the next check. This replaces the 1.6.0 Known line below.
+- **Servers can reach the control server through its IP address as a last resort** ([#965](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/965)). If your own domain stops reaching the control server and sslip.io's DNS is down too, helpers connect to the IP address the installation was set up with, on the helper port, and the server's page says they are on a last resort. Nothing to do: helpers learn it the next time they connect. An installation whose helper address was set by hand (STACKSTEAD_HELPER_PUBLIC_URL) is left as it is.
+
 ## [1.6.0] - 2026-12-03
 
 The new dashboard (V7): the same look, with every page rebuilt for space and flow. Alongside it, the fixes from Telema's and biobele's tests: variables that mean what they say, backups that are only offered when they can be restored, safer addresses and DNS, and signed deploy webhooks. Update with the **Update** button; helpers update themselves. Read **Before you update** first.
@@ -48,7 +60,7 @@ The new dashboard (V7): the same look, with every page rebuilt for space and flo
 - **The changes bar shows only on its own app's pages** ([#1207](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1207)).
 
 ### Known
-- **A DNS record you delete at Cloudflare for an address Stackstead tracks is made again within about five minutes,** and Activity says so. To take an address offline, remove it in Stackstead. A change you make to a record is still left alone. This will change in 1.6.1.
+- **A DNS record you delete at Cloudflare for an address Stackstead tracks is made again within about five minutes,** and Activity says so. To take an address offline, remove it in Stackstead. A change you make to a record is still left alone. Changed in 1.6.1: a deleted record stays deleted.
 - **An app's Settings tab** keeps its earlier look until 1.6.1.
 
 ## [1.5.8] - 2026-11-30

@@ -130,7 +130,13 @@ export type AddressRole = 'main' | 'redirect' | 'serves'
 type Roled = { role?: AddressRole; redirectsTo?: string; waitingFor?: string }
 
 export type Address =
-	| ({ kind: 'temporary'; host: string; note: string } & Roled)
+	| ({
+			kind: 'temporary'
+			host: string
+			note: string
+			/** The app-domain name whose DNS record the owner removed at Cloudflare, to add back (#1249). */
+			addBack?: string
+	  } & Roled)
 	| ({
 			kind: 'own'
 			id: string
@@ -149,6 +155,8 @@ export type Address =
 			cert?: CertState
 			/** Why its DNS record in Cloudflare is not Stackstead's, such as one changed there by hand. */
 			note?: string
+			/** Its own name, when the owner removed its DNS record at Cloudflare, to add back (#1249). */
+			addBack?: string
 	  } & Roled)
 
 /** One line of a service's output (proto LogLine). */
