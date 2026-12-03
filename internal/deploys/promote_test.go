@@ -219,6 +219,37 @@ func TestEnvironmentCopy_DatabasesAreNewAndEmpty(t *testing.T) {
 	}
 }
 
+// #1257: a copy keeps which database each link is: the first linked keeps
+// DATABASE_URL, though the copy links them all at once.
+func TestEnvironmentCopy_KeepsTheOrderOfLinks(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	databases.RegisterActions(f.reg, f.box)
+	owner := dev
+	owner.Role = "owner"
+	// notes-db is linked first, though analytics-db sorts first by name.
+	notes := f.must(t, owner, "database.create", map[string]any{"environmentId": f.env, "name": "notes-db", "engine": "postgres", "version": "18"})["id"].(uuid.UUID)
+	analytics := f.must(t, owner, "database.create", map[string]any{"environmentId": f.env, "name": "analytics-db", "engine": "postgres", "version": "18"})["id"].(uuid.UUID)
+	f.must(t, dev, "database.link", map[string]any{"databaseId": notes, "serviceIds": []uuid.UUID{f.web}})
+	f.must(t, dev, "database.link", map[string]any{"databaseId": analytics, "serviceIds": []uuid.UUID{f.web}})
+	st := f.staging(t)
+	svcs, _ := services.InEnvironment(ctx, f.pool, f.ws, st)
+	var copyWeb services.Service
+	pw := map[string]string{}
+	for _, s := range svcs {
+		if s.Name == "web" {
+			copyWeb = s
+		}
+		if s.Kind == services.KindDatabase {
+			pw[s.Name], _ = variables.ValueOf(ctx, f.pool, f.box, f.ws, s.ID, "POSTGRES_PASSWORD")
+		}
+	}
+	auto, _ := databases.Automatic(f.box)(ctx, f.pool, copyWeb)
+	if !strings.Contains(auto["DATABASE_URL"].Value, pw["notes-db"]) || !strings.Contains(auto["DATABASE_URL_ANALYTICS_DB"].Value, pw["analytics-db"]) {
+		t.Fatalf("in the copy, DATABASE_URL = %q, DATABASE_URL_ANALYTICS_DB = %q; want notes-db first, as linked", auto["DATABASE_URL"].Value, auto["DATABASE_URL_ANALYTICS_DB"].Value)
+	}
+}
+
 // #137: promoting a deploy group makes one deployment for the destination
 // group (its release step runs once), and each part keeps its own image.
 func TestPromote_GroupOnceEachWithItsOwnImage(t *testing.T) {

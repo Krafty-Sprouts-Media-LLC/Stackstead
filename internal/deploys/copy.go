@@ -89,11 +89,12 @@ func copyEnvironment(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions
 		}
 		copied = append(copied, s.Name)
 	}
-	// Links between the copied apps and databases.
+	// Links between the copied apps and databases, each made when the
+	// original was: the first linked keeps DATABASE_URL (#1257).
 	olds, news := pairs(newSvc)
 	for old, id := range newSvc {
-		if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id)
-			select $2, n.new from database_links l join unnest($3::uuid[], $4::uuid[]) as n(old, new) on n.old = l.service_id
+		if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at)
+			select $2, n.new, l.created_at from database_links l join unnest($3::uuid[], $4::uuid[]) as n(old, new) on n.old = l.service_id
 			where l.database_id = $1 on conflict do nothing`, old, id, olds, news); err != nil {
 			return actions.Result{}, err
 		}

@@ -996,3 +996,34 @@ func TestDeleteNowKeepsRemovingAfterAnotherFailure(t *testing.T) {
 		t.Fatalf("the pinned point's record was dropped after a failed forget")
 	}
 }
+
+// #1257: a revived app keeps which database each link is: the first linked
+// keeps DATABASE_URL, though all are linked again at once.
+func TestRestoreDeletedAppKeepsTheOrderOfLinks(t *testing.T) {
+	x := newDeletedWorld(t)
+	ctx := context.Background()
+	// analytics-db sorts first by name, but is linked after notes-db.
+	analytics := uuid.Must(uuid.NewV7())
+	if _, err := x.pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings)
+		values ($1, $2, $3, 'database', 'analytics-db', 'postgres', '18', '{"database":{"engine":"postgres","version":"18","user":"a","dbName":"a"}}')`, analytics, x.ws, x.env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(ctx, `insert into database_links (database_id, service_id, created_at) values ($1, $2, now() + interval '1 second')`, analytics, x.notes); err != nil {
+		t.Fatal(err)
+	}
+	x.deleteShop(t, false)
+	d := x.deleted(t)
+	out, err := x.exec(t, admin, "backup.deleted.restore", map[string]any{"id": d.ID, "name": "Shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.d.WaitRestores()
+	var first string
+	if err := x.pool.QueryRow(ctx, `select d.name from database_links l join services d on d.id = l.database_id join services a on a.id = l.service_id
+		join environments e on e.id = a.environment_id where e.project_id = $1 and a.name = 'notes' order by l.created_at, d.name limit 1`, out["projectId"]).Scan(&first); err != nil {
+		t.Fatal(err)
+	}
+	if first != "notes-db" {
+		t.Fatalf("first link = %s, want notes-db, as in the deleted app", first)
+	}
+}
