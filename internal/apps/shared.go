@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
 // SharedVar is a variable every app part sets to the same value (#1088):
@@ -28,7 +29,10 @@ func sharedVars(p Proposal) ([]SharedVar, map[string]compose.PlannedVar) {
 		}
 		m := map[string]compose.PlannedVar{}
 		for _, v := range partService(x, p).Vars {
-			if v.AsFile == "" {
+			// A value that reads its own name (${X:-…}) reads the layer
+			// below it; made the app's one value, nothing is below it.
+			req, opt := variables.References(v.Value)
+			if v.AsFile == "" && !(v.Expand && (slices.Contains(req, v.Name) || slices.Contains(opt, v.Name))) {
 				m[v.Name] = v
 			}
 		}

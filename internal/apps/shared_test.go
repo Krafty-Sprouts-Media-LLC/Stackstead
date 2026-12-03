@@ -50,3 +50,17 @@ func TestSharedVarIsOneValue(t *testing.T) {
 		t.Fatalf("variables %s", got)
 	}
 }
+
+// #1088 review: a value that reads its own name is never offered; shared,
+// nothing would be below it to read.
+func TestSelfReferenceIsNotShared(t *testing.T) {
+	files := map[string]string{
+		"compose.yaml": "services:\n" +
+			"  web:\n    build: .\n    ports: ['3000:3000']\n    environment:\n      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set it}\n" +
+			"  worker:\n    build: .\n    command: node worker.js\n    environment:\n      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?set it}\n",
+		"Dockerfile": "FROM node:22\nEXPOSE 3000\n",
+	}
+	if p := readRepo(t, repoOf(t, files)); len(p.Shared) != 0 {
+		t.Fatalf("shared %+v", p.Shared)
+	}
+}

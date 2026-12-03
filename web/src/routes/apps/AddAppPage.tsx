@@ -393,9 +393,11 @@ function Choose({
 	// A part left out, or made a database, is not on the web, whatever it was found as (#1014).
 	const onWeb = (p: Part) => p.public && p.kind !== 'left-out' && p.kind !== 'database'
 	const web = sent.find(onWeb)
-	// Offered while every part that sets it is still made as an app part.
-	const shareable = (proposal.shared ?? []).filter((v) =>
-		v.parts.every((n) => parts.some((p) => p.name === n && (p.kind === 'build' || p.kind === 'image'))),
+	// Offered while the app parts are the ones that set it, as read: the
+	// server shares it only then (#1088 review).
+	const appParts = parts.filter((p) => p.kind === 'build' || p.kind === 'image').map((p) => p.name)
+	const shareable = (proposal.shared ?? []).filter(
+		(v) => v.parts.length === appParts.length && v.parts.every((n) => appParts.includes(n)),
 	)
 	// Whether the app still has a web part, as the person has edited the parts, to offer an address.
 	const hasWeb = parts.some(onWeb)
