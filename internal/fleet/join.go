@@ -111,8 +111,9 @@ type Deps struct {
 	// HelperPublicURL: it follows the dashboard when that moves (issue 882).
 	HelperURL func() string
 	// HelperOlderURLs, if set, lists the older helper addresses
-	// (https://host:port) that still reach the control server. They go to
-	// helpers with the current address, as a last resort (issue 955).
+	// (https://host:port) that still reach the control server, and its IP
+	// (#965). They go to helpers with the current address, as a last resort
+	// (issue 955).
 	HelperOlderURLs func() []string
 	Now             func() time.Time
 	MetricsInterval time.Duration

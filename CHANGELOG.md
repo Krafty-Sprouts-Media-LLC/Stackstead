@@ -15,6 +15,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Changed
 - **A DNS record you delete at Cloudflare stays deleted** ([#1249](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1249)). Stackstead stops managing it, says so on the address and in Activity (*You removed this record at Cloudflare, so Stackstead stopped managing it.*), and offers **Add it back** on the address. An app address's record that Cloudflare refused is still made by the next check. This replaces the 1.6.0 Known line below.
+- **Servers can reach the control server through its IP address as a last resort** ([#965](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/965)). If your own domain stops reaching the control server and sslip.io's DNS is down too, helpers connect to the IP address the installation was set up with, on the helper port, and the server's page says they are on a last resort. Nothing to do: helpers learn it the next time they connect. An installation whose helper address was set by hand (STACKSTEAD_HELPER_PUBLIC_URL) is left as it is.
 
 ## [1.6.0] - 2026-12-03
 

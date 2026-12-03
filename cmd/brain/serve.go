@@ -144,7 +144,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 
 	reg := actions.NewRegistry(pool)
 	srvStore := servers.NewStore(pool)
-	fd := fleet.Deps{Pool: pool, Servers: srvStore, CA: ca, HelperPublicURL: cfg.HelperPublicURL, HelperURL: address.HelperURL, HelperOlderURLs: address.HelperOlderURLs, Now: time.Now, MetricsInterval: o.MetricsInterval, Logf: logf}
+	fd := fleet.Deps{Pool: pool, Servers: srvStore, CA: ca, HelperPublicURL: cfg.HelperPublicURL, HelperURL: address.HelperURL, HelperOlderURLs: address.HelperLastResortURLs, Now: time.Now, MetricsInterval: o.MetricsInterval, Logf: logf}
 	// The last lines of a stopped copy are masked with the part's secrets as
 	// they are stored, so a secret rotated later is not left in clear (#1014).
 	fd.StoppedCleaner = func(ctx context.Context, svc uuid.UUID) (func(string) string, error) {
