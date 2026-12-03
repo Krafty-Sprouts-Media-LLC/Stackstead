@@ -251,8 +251,8 @@ func prune(b releaseBucket, priv ed25519.PrivateKey, dryRun bool, also ...string
 }
 
 // putSigned writes a channel's index and then its signature, trying each a
-// few times. Should the signature still fail, the index as it was goes back
-// with its signature, so the bucket always holds a signed pair: an index
+// few times. Should either write fail, the old index and signature go back
+// exactly as they were, so the bucket always holds a signed pair: an index
 // signed by nothing would stop every control server's updates and every
 // later publish.
 func putSigned(b releaseBucket, priv ed25519.PrivateKey, ch string, body, oldBody, oldSig []byte) error {
