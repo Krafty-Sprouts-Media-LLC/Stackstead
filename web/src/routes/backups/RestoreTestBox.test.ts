@@ -31,3 +31,17 @@ describe('restoreTestCopy for Redis', () => {
 		).toContain('its 4 tables counted')
 	})
 })
+
+// #1268: a pass whose copy lost its tables' owners says so.
+describe('restoreTestCopy, owners', () => {
+	it('a pass carries the reason the server gave', () => {
+		const why =
+			"Restored without the app's own owners: the dump's table owners could not be read (it was empty). Its own database user may not reach these tables."
+		const body = restoreTestCopy(
+			{ ...base, engine: 'postgres', label: 'PostgreSQL', found: { tables: 4 }, reason: why },
+			null,
+		).body
+		expect(body).toContain('its 4 tables counted.')
+		expect(body).toContain(why)
+	})
+})

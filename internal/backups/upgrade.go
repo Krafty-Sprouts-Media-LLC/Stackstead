@@ -67,7 +67,8 @@ func (d *Deps) rehearse(ctx context.Context, ws, id uuid.UUID, to databases.Targ
 			d.removeRehearsalCopy(context.WithoutCancel(ctx), r)
 		}
 	}()
-	old, rid, _, reason, noRoom, err := d.rehearsalCopy(ctx, ws, id, run, server, nil)
+	var owners string
+	old, rid, _, reason, noRoom, err := d.rehearsalCopy(ctx, ws, id, run, server, nil, &owners)
 	if rid != uuid.Nil {
 		made = append(made, rid)
 	}
@@ -80,7 +81,7 @@ func (d *Deps) rehearse(ctx context.Context, ws, id uuid.UUID, to databases.Targ
 	if reason != "" {
 		return databases.Rehearsal{State: databases.RunFailed, Reason: "The copy on the version it runs now: " + reason}, nil
 	}
-	fresh, rid, took, reason, noRoom, err := d.rehearsalCopy(ctx, ws, id, run, server, &to)
+	fresh, rid, took, reason, noRoom, err := d.rehearsalCopy(ctx, ws, id, run, server, &to, &owners)
 	if rid != uuid.Nil {
 		made = append(made, rid)
 	}
@@ -109,6 +110,9 @@ func (d *Deps) rehearse(ctx context.Context, ws, id uuid.UUID, to databases.Targ
 	if !rows || !answers {
 		out.State = databases.RunFailed
 	}
+	// The counts match, but the copy's tables lost their own owners: said
+	// with the result, before any upgrade (#1268).
+	out.Reason = owners
 	return out, nil
 }
 
@@ -116,7 +120,10 @@ func (d *Deps) rehearse(ctx context.Context, ws, id uuid.UUID, to databases.Targ
 // (nil: the version it runs). restoreID names the copy for removal, once it
 // exists. took is how long the restore took. A reason is why the copy could
 // not be made; noRoom says that was a lack of disk.
-func (d *Deps) rehearsalCopy(ctx context.Context, ws, live uuid.UUID, run Run, server uuid.UUID, to *databases.Target) (m member, restoreID uuid.UUID, took time.Duration, reason string, noRoom bool, err error) {
+//
+// owners is set to the words when the copy came back without the app's own
+// owners (#1268).
+func (d *Deps) rehearsalCopy(ctx context.Context, ws, live uuid.UUID, run Run, server uuid.UUID, to *databases.Target, owners *string) (m member, restoreID uuid.UUID, took time.Duration, reason string, noRoom bool, err error) {
 	suffix := randomWord(6, "abcdefghijklmnopqrstuvwxyz")
 	call := actions.Call{Actor: actions.Actor{Kind: actions.ActorSystem, Label: "Stackstead"}, WorkspaceID: ws}
 	m, err = d.newMember(ctx, d.Pool, call, live, []string{PartDatabase},
@@ -178,8 +185,11 @@ func (d *Deps) rehearsalCopy(ctx context.Context, ws, live uuid.UUID, run Run, s
 		return m, restoreID, 0, up, false, nil
 	}
 	start := time.Now()
-	_, rerr := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Database: m.liveRef(), Into: &proto.RestoreTarget{Database: m.ref()}})
+	res, rerr := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Database: m.liveRef(), Into: &proto.RestoreTarget{Database: m.ref()}})
 	took = time.Since(start)
+	if rerr == nil && res.Backup != nil && res.Backup.Owners == proto.OwnersNone {
+		*owners = OwnersNoneWords(res.Backup.OwnersWhy)
+	}
 	if rerr != nil {
 		if isNoRoom(rerr.Error()) {
 			return m, restoreID, took, noRoomReason(ctx, d, server, rerr.Error()), true, nil

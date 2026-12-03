@@ -36,7 +36,7 @@ func TestSnapshotRestoreKeepsOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(`drop table items; drop role reader`)
-	if err := s.Restore(ctx, "db1", snap.Path, snap.SHA256); err != nil {
+	if _, err := s.Restore(ctx, "db1", snap.Path, snap.SHA256); err != nil {
 		t.Fatal(err)
 	}
 	if got := run(`select tableowner || '|' || has_table_privilege('reader', 'items', 'select') from pg_tables where tablename = 'items'`); got != "owner1|true" {

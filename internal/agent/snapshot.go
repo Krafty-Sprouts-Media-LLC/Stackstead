@@ -230,36 +230,37 @@ func (s *Snapshots) records(dir string) []keptRecord {
 // Restore puts the database back as the snapshot at path was, in one
 // transaction: other connections are closed first, and a restore that fails
 // changes nothing. Only a snapshot of that database whose file still has its
-// checksum is restored.
-func (s *Snapshots) Restore(ctx context.Context, databaseID, path, sum string) error {
+// checksum is restored. note says how the tables' owners came back, when
+// there is something to say (#1268).
+func (s *Snapshots) Restore(ctx context.Context, databaseID, path, sum string) (note string, err error) {
 	dir := filepath.Join(s.Root, databaseID)
 	if !safeName.MatchString(databaseID) || filepath.Dir(filepath.Clean(path)) != dir || !strings.HasSuffix(path, ".dump") {
-		return snapshotError("That file is not a snapshot of this database.")
+		return "", snapshotError("That file is not a snapshot of this database.")
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return snapshotError("The snapshot file is no longer on the server.")
+		return "", snapshotError("The snapshot file is no longer on the server.")
 	}
 	defer func() { _ = f.Close() }()
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
-		return err
+		return "", err
 	}
 	if hex.EncodeToString(h.Sum(nil)) != sum {
-		return snapshotError("The snapshot file changed since it was taken, so it is not restored.")
+		return "", snapshotError("The snapshot file changed since it was taken, so it is not restored.")
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return err
+		return "", err
 	}
 	if _, err := s.query(ctx, "select count(pg_terminate_backend(pid)) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()"); err != nil {
-		return snapshotError("The other connections to the database could not be closed, so nothing changed: " + err.Error())
+		return "", snapshotError("The other connections to the database could not be closed, so nothing changed: " + err.Error())
 	}
 	// The roles the snapshot's tables were owned by (or granted to) are
 	// made first, so the owners come back too (#808). Each pass reads the
 	// file on its own (a pass that stops early may still be reading).
 	info, err := f.Stat()
 	if err != nil {
-		return err
+		return "", err
 	}
 	var schema bytes.Buffer
 	var schemaErr error
@@ -267,7 +268,7 @@ func (s *Snapshots) Restore(ctx context.Context, databaseID, path, sum string) e
 		schemaErr = errors.New(strings.TrimSpace(lastLines(stderr, 3) + " " + err.Error()))
 	}
 	who := s.who()
-	flags := pgKeepOwners(ctx, s.Exec, who[1], who[3], schema.Bytes(), schemaErr, nil, "", nil)
+	flags, owners := pgKeepOwners(ctx, s.Exec, who[1], who[3], schema.Bytes(), schemaErr, nil, "")
 	load := func(flags []string) (string, error) {
 		return s.Exec(ctx, append(append(append([]string{"pg_restore"}, who...), "--single-transaction", "--clean", "--if-exists", "--exit-on-error"), flags...),
 			io.NewSectionReader(f, 0, info.Size()), io.Discard)
@@ -276,12 +277,19 @@ func (s *Snapshots) Restore(ctx context.Context, databaseID, path, sum string) e
 	if flags == nil && ownersError(stderr, err) {
 		// A role the schema names that was missed: the failed try changed
 		// nothing, so going back runs as before #808, without owners.
+		owners.none = ownersFailed(stderr, err)
 		stderr, err = load(noOwnerFlags)
 	}
-	if err != nil {
-		return snapshotError("The restore failed, so nothing changed: " + strings.TrimSpace(lastLines(stderr, 5)))
+	// The roles were made outside the restore's transaction: when nothing
+	// uses them after all, they go too (#1268).
+	if err != nil || owners.none != "" {
+		pgDropRoles(context.WithoutCancel(ctx), s.Exec, who[1], who[3], owners.noLogin)
+		owners.noLogin = nil
 	}
-	return nil
+	if err != nil {
+		return "", snapshotError("The restore failed, so nothing changed: " + strings.TrimSpace(lastLines(stderr, 5)))
+	}
+	return owners.words(), nil
 }
 
 func isDiskFull(err error) bool { return errors.Is(err, syscall.ENOSPC) }
@@ -371,9 +379,11 @@ func (r *Reconciler) snapshotJob(ctx context.Context, j proto.Job) proto.JobResu
 			}
 			_ = r.Heal(context.WithoutCancel(ctx))
 		}()
-		if err := s.Restore(ctx, j.Service.ID, j.Restore.Path, j.Restore.SHA256); err != nil {
+		note, err := s.Restore(ctx, j.Service.ID, j.Restore.Path, j.Restore.SHA256)
+		if err != nil {
 			return fail(err.Error())
 		}
+		res.Detail = note
 		return res
 	}
 	return fail("The job did not say which snapshot.")

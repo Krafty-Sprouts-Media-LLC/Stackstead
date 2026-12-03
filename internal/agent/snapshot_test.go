@@ -5,6 +5,8 @@ package agent_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -141,4 +143,86 @@ func TestSnapshot_RefusedWithoutRoom(t *testing.T) {
 	if got := files(t, filepath.Join(root, "db1")); len(got) != 0 {
 		t.Fatalf("files written: %v", got)
 	}
+}
+
+// rolesPG is a database for going back to a snapshot whose schema names
+// owner1, which the database does not have (#1268).
+type rolesPG struct {
+	loadErr error
+	execs   []string
+}
+
+func (f *rolesPG) exec(_ context.Context, cmd []string, stdin io.Reader, out io.Writer) (string, error) {
+	line := strings.Join(cmd, " ")
+	if stdin != nil {
+		raw, _ := io.ReadAll(stdin)
+		line += " <<" + string(raw)
+	}
+	f.execs = append(f.execs, line)
+	switch {
+	case slices.Contains(cmd, "--schema-only"):
+		_, _ = io.WriteString(out, "ALTER TABLE public.items OWNER TO owner1;\n")
+	case slices.Contains(cmd, "select rolname from pg_roles"):
+		_, _ = io.WriteString(out, "app\n")
+	case cmd[0] == "pg_restore" && f.loadErr != nil:
+		return f.loadErr.Error(), f.loadErr
+	}
+	return "", nil
+}
+
+func (f *rolesPG) ran(word string) bool {
+	return slices.ContainsFunc(f.execs, func(l string) bool { return strings.Contains(l, word) })
+}
+
+// Going back to a snapshot that fails leaves no role behind it made
+// (#1268): "nothing changed" stays true.
+func TestSnapshotRestoreThatFailsRemovesTheRolesItMade(t *testing.T) {
+	pg := &rolesPG{loadErr: errors.New("pg_restore: error: could not execute query: ERROR:  out of memory")}
+	s, root := newSnapshotsExec(t, pg.exec)
+	path := writeSnapshot(t, root, "db1", "dep1", "PGDMP")
+	_, err := s.Restore(context.Background(), "db1", path, sumOf("PGDMP"))
+	if err == nil {
+		t.Fatal("restore did not fail")
+	}
+	if !pg.ran(`CREATE ROLE "owner1" NOLOGIN`) || !pg.ran(`DROP ROLE IF EXISTS "owner1"`) {
+		t.Fatalf("execs = %q, want owner1 made, then removed", pg.execs)
+	}
+}
+
+// Going back to a snapshot says which roles it made without a login.
+func TestSnapshotRestoreSaysRolesMadeWithoutALogin(t *testing.T) {
+	pg := &rolesPG{}
+	s, root := newSnapshotsExec(t, pg.exec)
+	path := writeSnapshot(t, root, "db1", "dep1", "PGDMP")
+	note, err := s.Restore(context.Background(), "db1", path, sumOf("PGDMP"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(note, "without a login") || !strings.Contains(note, "owner1") || pg.ran("DROP ROLE") {
+		t.Fatalf("note = %q, execs = %q", note, pg.execs)
+	}
+}
+
+func newSnapshotsExec(t *testing.T, exec agent.DBExec) (*agent.Snapshots, string) {
+	t.Helper()
+	root := t.TempDir()
+	return &agent.Snapshots{Root: root, Exec: exec, Now: time.Now}, root
+}
+
+func writeSnapshot(t *testing.T, root, db, name, body string) string {
+	t.Helper()
+	dir := filepath.Join(root, db)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, name+".dump")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func sumOf(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:])
 }
