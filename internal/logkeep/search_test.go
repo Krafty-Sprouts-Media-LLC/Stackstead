@@ -256,6 +256,9 @@ func TestSearchPageFitsTheReadLimit(t *testing.T) {
 		lines = append(lines, fmt.Sprintf("%04d %s", i, strings.Repeat("\x01", proto.LogLineMax-8)))
 	}
 	s := filled(t, lines...)
+	// This is about a page's size, not time: a busy CI machine under -race
+	// read nothing in the usual 10 s and the page came back empty.
+	s.SearchTimeout = 10 * time.Minute
 	q := query("")
 	seen := map[string]bool{}
 	for pages := 0; ; pages++ {
@@ -288,6 +291,7 @@ func TestAroundKeepsTheLineAskedFor(t *testing.T) {
 		lines = append(lines, fmt.Sprintf("%04d %s", i, strings.Repeat("\x01", proto.LogLineMax-8)))
 	}
 	s := filled(t, lines...)
+	s.SearchTimeout = 10 * time.Minute // about size, not time
 	p, err := s.Search(context.Background(), query(""))
 	if err != nil || len(p.Lines) == 0 {
 		t.Fatal(err)
