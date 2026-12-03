@@ -1930,12 +1930,11 @@ func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
 		// first, never a ready-made one of the group (an app's MinIO has no
 		// npx) unless the group has nothing else (#1195).
 		// The part the group names comes first: the one whose folder
-		// holds the migrations (#1267).
+		// holds the migrations (#1267), or the one a person chose, also
+		// one running the app's own image (#947).
 		i := -1
 		if g.ReleasePart != "" {
-			i = slices.IndexFunc(plans, func(p Plan) bool {
-				return inGroup(p) && p.Service.Name == g.ReleasePart && p.Service.Source.Active == services.SourceGit
-			})
+			i = slices.IndexFunc(plans, func(p Plan) bool { return inGroup(p) && p.Service.Name == g.ReleasePart })
 		}
 		named := i >= 0
 		if i < 0 {
@@ -1949,7 +1948,7 @@ func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
 		}
 		var note string
 		if g.ReleasePart != "" && !named && len(g.ReleaseCommand) > 0 {
-			note = "the release step names " + g.ReleasePart + ", which is not a part built from the repository in this deploy, so it runs in " +
+			note = "the release step names " + g.ReleasePart + ", which is not a part in this deploy, so it runs in " +
 				plans[i].Service.Name + "'s image. If that image cannot run it, change the step in the app's Settings, Deploy behaviour"
 		}
 		out = append(out, release{cmd: g.ReleaseCommand, before: g.BeforeRelease, after: g.AfterDeploy, plan: plans[i], note: note})

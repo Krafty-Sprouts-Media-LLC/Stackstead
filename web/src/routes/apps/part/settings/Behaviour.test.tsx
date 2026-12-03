@@ -116,11 +116,86 @@ describe('Deploy group panel', () => {
 	it('shows the group name, its image repository and parts, and the watch it has', async () => {
 		api(true)
 		const panel = await openPanel()
-		expect(within(panel).getByText('sisetest')).toBeInTheDocument()
-		expect(within(panel).getByText('ghcr.io/krafty-sprouts-media-llc/sise-app')).toBeInTheDocument()
+		expect(within(panel).getByRole('textbox', { name: 'Name' })).toHaveValue('sisetest')
+		expect(within(panel).getByRole('textbox', { name: 'Image repository' })).toHaveValue(
+			'ghcr.io/krafty-sprouts-media-llc/sise-app',
+		)
 		expect(within(panel).getByText('sise-worker')).toBeInTheDocument()
 		expect(within(panel).getByRole('textbox', { name: 'Watch for' })).toHaveValue('latest')
-		expect(within(panel).getByText('Watching latest, every 1 minute.')).toBeInTheDocument()
+		expect(within(panel).getByText('Watching latest, every 1 minute. Not checked yet.')).toBeInTheDocument()
+	})
+
+	// #947: the group's name and image repository are edited in the panel.
+	it('saves the group name and image repository', async () => {
+		const calls = api(true, { [`PATCH ${W}/groups/g1`]: { body: { ok: true } } })
+		const panel = await openPanel()
+		const name = within(panel).getByRole('textbox', { name: 'Name' })
+		await userEvent.clear(name)
+		await userEvent.type(name, 'sise')
+		const repo = within(panel).getByRole('textbox', { name: 'Image repository' })
+		await userEvent.clear(repo)
+		await userEvent.type(repo, 'ghcr.io/krafty-sprouts-media-llc/sise')
+		await userEvent.click(within(panel).getByRole('button', { name: 'Save name and repository' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PATCH' && c.path.endsWith('/groups/g1'))?.body).toEqual({
+				name: 'sise',
+				imageRepo: 'ghcr.io/krafty-sprouts-media-llc/sise',
+			}),
+		)
+	})
+
+	it('says when registry watching last checked', async () => {
+		const checked = new Date(Date.now() - 5 * 60_000).toISOString()
+		api(true, {
+			[`GET ${W}/services/s1`]: { body: { ...service(true), group: { ...group, watchChecked: checked } } },
+		})
+		const panel = await openPanel()
+		expect(
+			within(panel).getByText('Watching latest, every 1 minute. Last checked 5 min ago.'),
+		).toBeInTheDocument()
+	})
+
+	it('says when registry watching has not checked yet', async () => {
+		api(true)
+		const panel = await openPanel()
+		expect(within(panel).getByText('Watching latest, every 1 minute. Not checked yet.')).toBeInTheDocument()
+	})
+
+	it('chooses the part the release step runs in', async () => {
+		const calls = api(true, { [`PUT ${W}/groups/g1/release`]: { body: { ok: true } } })
+		const panel = await openPanel()
+		await userEvent.type(
+			within(panel).getByPlaceholderText('for example: npm run migrate'),
+			'npm run migrate',
+		)
+		await userEvent.click(within(panel).getByRole('combobox', { name: 'Runs in' }))
+		await userEvent.click(await screen.findByRole('option', { name: 'sise-worker' }))
+		await userEvent.click(within(panel).getByRole('button', { name: 'Set release step' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/groups/g1/release'))?.body).toEqual({
+				command: ['npm', 'run', 'migrate'],
+				part: 'sise-worker',
+			}),
+		)
+	})
+
+	it('a release part that left the group starts as the first part, so saving clears it', async () => {
+		const calls = api(true, {
+			[`GET ${W}/services/s1`]: { body: { ...service(true), group: { ...group, releasePart: 'migrate' } } },
+			[`PUT ${W}/groups/g1/release`]: { body: { ok: true } },
+		})
+		const panel = await openPanel()
+		await userEvent.type(
+			within(panel).getByPlaceholderText('for example: npm run migrate'),
+			'npm run migrate',
+		)
+		await userEvent.click(within(panel).getByRole('button', { name: 'Set release step' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/groups/g1/release'))?.body).toEqual({
+				command: ['npm', 'run', 'migrate'],
+				part: '',
+			}),
+		)
 	})
 
 	it('no example from another framework is offered as a placeholder', async () => {

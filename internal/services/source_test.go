@@ -497,3 +497,48 @@ func TestSource_RailpackNeedsNoDockerfile(t *testing.T) {
 		t.Fatalf("an unknown builder = %q", msg)
 	}
 }
+
+// #947: a part in a deploy group with no image repository that switches to
+// an image gives the group its repository, so registry watching can start.
+func TestSwitchToImageGivesTheGroupItsRepository(t *testing.T) {
+	f := sourceSetup(t)
+	dev := as(tenancy.RoleDeveloper)
+	if err := f.setGit(f.svc, map[string]any{"installationId": 42, "repoId": 7, "dockerfile": "Dockerfile", "context": "."}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.switchTo(f.svc, "git"); err != nil {
+		t.Fatal(err)
+	}
+	g, err := f.exec(dev, "group.create", map[string]any{"environmentId": f.env, "name": "booking"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(dev, "service.set_group", map[string]any{"serviceId": f.svc, "groupId": g["id"]}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.switchTo(f.svc, "registry"); err != nil {
+		t.Fatal(err)
+	}
+	if x := groupOf(t, f.fixture, g["id"]); x.ImageRepo != "ghcr.io/org/booking-api" {
+		t.Fatalf("image repository = %q", x.ImageRepo)
+	}
+	if a := f.lastActivity(); !strings.Contains(a, "The deploy group booking now takes its images from ghcr.io/org/booking-api") {
+		t.Fatalf("activity = %q", a)
+	}
+	// A group that has one keeps it, and says so.
+	if _, err := f.exec(dev, "group.update", map[string]any{"groupId": g["id"], "imageRepo": "ghcr.io/org/elsewhere"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.switchTo(f.svc, "git"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.switchTo(f.svc, "registry"); err != nil {
+		t.Fatal(err)
+	}
+	if x := groupOf(t, f.fixture, g["id"]); x.ImageRepo != "ghcr.io/org/elsewhere" {
+		t.Fatalf("image repository = %q", x.ImageRepo)
+	}
+	if a := f.lastActivity(); !strings.Contains(a, "The deploy group booking takes its images from ghcr.io/org/elsewhere, not ghcr.io/org/booking-api") {
+		t.Fatalf("activity = %q", a)
+	}
+}
