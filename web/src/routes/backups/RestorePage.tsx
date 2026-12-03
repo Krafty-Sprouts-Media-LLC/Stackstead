@@ -41,6 +41,7 @@ import { usePartHref } from '@/routes/apps/PartChoice'
 import { describeChange } from '@/routes/apps/part/StagedBar'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { restoreSettingChange, restoreSettingName } from './restore-settings'
 
 const STATE: Record<Restore['state'], [DotTone, string, string]> = {
 	preparing: ['run', 'Preparing', 'Restoring the backup into new volumes and starting the test copy…'],
@@ -112,6 +113,43 @@ function H2({ children, hint }: { children: React.ReactNode; hint?: string }) {
 			{children}
 			{hint && <InfoHint text={hint} />}
 		</h2>
+	)
+}
+
+/**
+ * Under "Its settings": what they are, and each one the backup would change
+ * against today's (#1098). Variables are not settings: they stay as they are.
+ */
+function SettingsBack({ x }: { x: Restore }) {
+	const what =
+		'Memory, copies, start command, health check and its other settings, as they were in the backup. Variables stay as they are.'
+	const sub = 'text-note text-ink-3'
+	if (!x.settings)
+		return (
+			<p className={sub} data-v7="todo-sub">
+				{what}
+			</p>
+		)
+	if (x.settings.length === 0)
+		return (
+			<p className={sub} data-v7="todo-sub">
+				The backup’s settings are the same as today’s, so nothing changes.
+			</p>
+		)
+	return (
+		<>
+			<p className={sub} data-v7="todo-sub">
+				The backup’s settings differ from today’s in{' '}
+				{x.settings.length === 1 ? 'one place' : `${x.settings.length} places`}:
+			</p>
+			<ul aria-label="Settings that change" className="mt-1 text-note">
+				{x.settings.map((c) => (
+					<li key={c.target}>
+						{restoreSettingName(c)} <span className="text-ink-3">{restoreSettingChange(c)}</span>
+					</li>
+				))}
+			</ul>
+		</>
 	)
 }
 
@@ -433,22 +471,35 @@ export function RestorePage({ id }: { id: string }) {
 
 					{(x.state === 'ready' || x.state === 'applying') && (
 						<>
-							<section aria-label="What to put back" className="mt-11">
+							<section aria-label="What to put back" className="mt-11" data-v7="put-back">
 								<H2 hint="The parts chosen when the restore started. Apply puts back all of them.">
 									What to put back
 								</H2>
 								<ul className="mt-1">
 									{x.parts.map((p) => (
-										<li key={p} className="flex items-start gap-3 py-3">
+										<li
+											key={p}
+											className="flex items-start gap-3 border-line py-3 not-first:border-t"
+											data-v7="todo"
+										>
 											<span
-												className="mt-px grid size-5 shrink-0 place-items-center rounded-md bg-ok text-knob"
+												data-v7="tick"
+												className="mt-px grid size-5 shrink-0 place-items-center rounded-6 bg-ok text-center text-knob transition-tick"
 												aria-hidden="true"
 											>
 												<CheckIcon className="size-3.5" strokeWidth={2.6} />
 											</span>
 											<div className="min-w-0">
-												<p>{partWords(p)}</p>
-												<p className="text-note text-ink-3">Becomes the backup’s</p>
+												<p data-v7="todo-title">{partWords(p)}</p>
+												{p === 'settings' ? (
+													<SettingsBack x={x} />
+												) : (
+													<p className="text-note text-ink-3" data-v7="todo-sub">
+														{p === 'volumes'
+															? 'Its files become the backup’s'
+															: 'Its data becomes the backup’s'}
+													</p>
+												)}
 											</div>
 										</li>
 									))}
@@ -458,9 +509,9 @@ export function RestorePage({ id }: { id: string }) {
 								</p>
 							</section>
 
-							<section aria-label="What Apply changes" className="mt-11">
+							<section aria-label="What Apply changes" className="mt-11" data-v7="apply-changes">
 								<H2>What Apply changes</H2>
-								<dl className="mt-1.5 divide-y divide-line text-ui">
+								<dl className="mt-1.5">
 									{(
 										[
 											[
@@ -473,14 +524,18 @@ export function RestorePage({ id }: { id: string }) {
 											[
 												'Left alone',
 												x.parts.includes('settings')
-													? 'Its code and addresses'
+													? 'Its code, variables and addresses'
 													: 'Its code, variables, addresses and settings',
 											],
 											['How', 'Through a deploy, after an undo point is taken'],
 											['Kept for Undo', 'What it used, labelled “before restore”, 7 days'],
 										] as [string, string][]
 									).map(([k, v]) => (
-										<div key={k} className="flex items-baseline justify-between gap-4 py-2.25">
+										<div
+											key={k}
+											className="flex items-baseline justify-between gap-4 border-line py-2.25 not-first:border-t"
+											data-v7="kv"
+										>
 											<dt className="shrink-0 text-ink-3">{k}</dt>
 											<dd className="min-w-0 text-right font-medium">{v}</dd>
 										</div>
