@@ -120,7 +120,7 @@ export function rollbackWord(p: PartResult): string {
 function stepGroup(key: string): string {
 	const k = key.split(':')[0]
 	if (k === 'checks' || k === 'clone' || k === 'build' || k === 'pull') return 'get'
-	if (k === 'snapshot') return 'backup'
+	if (k === 'snapshot' || k === 'moment') return 'backup'
 	if (k === 'before' || k === 'release') return 'release'
 	if (k === 'start' || k === 'health') return 'start'
 	return 'move'
