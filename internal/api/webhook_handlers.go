@@ -99,7 +99,9 @@ func (s *statusOf) WriteHeader(code int) {
 
 // errHookRefused is every refusal of a signed delivery: no such target, no
 // webhook secret, a missing, malformed or wrong signature. One answer, so a
-// sender learns nothing about which.
+// sender learns nothing about which, beyond whether the target has a
+// webhook secret: without one, a GitHub delivery is refused before its body
+// is read (#1247).
 var errHookRefused = &Error{Status: 401, Code: "unauthenticated", Message: "This webhook delivery was refused. Check the webhook's secret: make one beside the deploy token in Settings, API tokens."}
 
 // signedWebhook checks a GitHub or GitLab delivery and deploys the tag its
