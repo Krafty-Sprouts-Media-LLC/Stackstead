@@ -319,6 +319,25 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, opts ...Options) {
 			if len(in.Names) == 0 {
 				return actions.Result{}, actions.Invalid("Name the shared variables " + svc + " should read.")
 			}
+			// A secret limited to other parts is widened only by those who can
+			// reveal it (admins), or by setting it again with its value (#1301).
+			if !c.Actor.Role.AtLeast(tenancy.RoleAdmin) && c.Actor.Kind != actions.ActorSystem {
+				secret, err := names(ctx, tx, `select v.name from variables v
+					where v.workspace_id = $1 and v.environment_id = $2 and v.service_id is null and v.next is not null
+					  and (v.next->>'secret')::boolean is true and jsonb_typeof(v.next->'limitedTo') = 'array'
+					  and not v.next->'limitedTo' ? $3 and v.name = any($4)
+					order by v.name`, c.WorkspaceID, env.ID, in.ServiceID.String(), in.Names)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if len(secret) > 0 {
+					what, it := " is a secret", "it"
+					if len(secret) > 1 {
+						what, it = " are secrets", "them"
+					}
+					return actions.Result{}, actions.Invalid(strings.Join(secret, ", ") + what + " limited to other parts. An admin can let " + svc + " read " + it + ", or you can set " + it + " again with the value and choose the parts there.")
+				}
+			}
 			given, err := names(ctx, tx, `update variables v
 				set next = jsonb_set(jsonb_set(v.next, '{limitedTo}', (v.next->'limitedTo') || to_jsonb($3::text)),
 				        '{version}', to_jsonb(greatest(coalesce((v.next->>'version')::int, 0), coalesce((v.live->>'version')::int, 0)) + 1))
