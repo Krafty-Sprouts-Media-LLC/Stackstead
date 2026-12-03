@@ -84,16 +84,23 @@ func (d ActionDeps) clearDisk(name string, c actions.Call, s Server, ids []strin
 	ctx, cancel := context.WithTimeout(context.Background(), clearDiskWait)
 	defer cancel()
 	out, err := d.ClearDisk(ctx, s.ID, ids)
-	e := actions.Followup(name, c, activity.Entry{Summary: clearedSummary(s.Name, out, err), TargetKind: "server", TargetID: s.ID.String()})
+	summary, detail := clearedRecord(s.Name, out, err)
+	e := actions.Followup(name, c, activity.Entry{Summary: summary, Detail: detail, TargetKind: "server", TargetID: s.ID.String()})
 	// Nothing is left to tell if even this fails: the helper's own log has it.
 	_ = activity.Insert(context.WithoutCancel(ctx), d.Store.pool, e)
 }
 
-// clearedSummary says in one line what a clear on server did.
-func clearedSummary(server string, out proto.DiskCleared, err error) string {
+// clearedRecord says in one line what a clear on server did, and keeps, as
+// the record's detail, every image it removed and why it kept each other one.
+func clearedRecord(server string, out proto.DiskCleared, err error) (string, map[string]any) {
 	if err != nil {
-		return "Could not remove unused images on " + server + ": " + strings.TrimSuffix(err.Error(), ".") + "."
+		return "Could not remove unused images on " + server + ": " + strings.TrimSuffix(err.Error(), ".") + ".", nil
 	}
+	return clearedSummary(server, out), map[string]any{"removed": out.Removed, "kept": out.Kept}
+}
+
+// clearedSummary says in one line what a clear on server did.
+func clearedSummary(server string, out proto.DiskCleared) string {
 	var freed int64
 	var names []string
 	for _, x := range out.Removed {
@@ -112,7 +119,17 @@ func clearedSummary(server string, out proto.DiskCleared, err error) string {
 		summary += "."
 	}
 	if len(out.Kept) > 0 {
-		summary += " Kept " + strconv.Itoa(len(out.Kept)) + " that something uses again."
+		// Kept for many reasons (in use again, not Stackstead's, refused):
+		// the first three say theirs here, and the detail keeps every one.
+		var why []string
+		for _, k := range out.Kept[:min(3, len(out.Kept))] {
+			why = append(why, strings.TrimSuffix(k.Why, "."))
+		}
+		summary += " Kept " + strconv.Itoa(len(out.Kept)) + ": " + strings.Join(why, "; ")
+		if more := len(out.Kept) - len(why); more > 0 {
+			summary += "; and " + strconv.Itoa(more) + " more, each with its reason in this record's detail"
+		}
+		summary += "."
 	}
 	return summary
 }

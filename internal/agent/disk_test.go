@@ -24,14 +24,21 @@ type diskDocker struct {
 	use      docker.DiskUse
 	removed  []string
 	measured int
+	volumes  int             // measures that sized the volumes
 	gone     map[string]bool // ids Docker no longer has
 }
 
-func (d *diskDocker) DiskUse(context.Context) (docker.DiskUse, error) {
+func (d *diskDocker) DiskUse(_ context.Context, volumes bool) (docker.DiskUse, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.measured++
-	return d.use, nil
+	u := d.use
+	if volumes {
+		d.volumes++
+	} else {
+		u.Volumes = nil
+	}
+	return u, nil
 }
 
 func (d *diskDocker) RemoveImageID(_ context.Context, id string) error {
@@ -195,6 +202,27 @@ func TestNormRef(t *testing.T) {
 	}
 }
 
+// An image with neither a name nor a digest cannot be told apart from other
+// software's: it counts with what other software left, and the report says
+// how much of that it is, so the page can say why it is never cleared.
+func TestDiskReportCountsNamelessImages(t *testing.T) {
+	r, d := diskFixture(t)
+	d.use.Images = append(d.use.Images, docker.DiskImage{ID: "sha256:nameless", Size: 2 * gb, Unique: 2 * gb})
+	d.use.ImagesTotal += 2 * gb
+	rep, err := r.DiskReport(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Nameless != 2*gb || rep.Other != 6*gb+2*gb+gb+2*gb {
+		t.Fatalf("nameless = %d, other = %d", rep.Nameless, rep.Other)
+	}
+	for _, x := range rep.Clearable {
+		if x.ID == "sha256:nameless" {
+			t.Fatal("a nameless image was offered")
+		}
+	}
+}
+
 func TestDiskReportMeasuresOnceAMinute(t *testing.T) {
 	r, d := diskFixture(t)
 	now := time.Now()
@@ -216,6 +244,39 @@ func TestDiskReportMeasuresOnceAMinute(t *testing.T) {
 	now = now.Add(2 * time.Minute)
 	if _, _ = r.DiskReport(ctx); d.measured != 4 {
 		t.Fatalf("measured %d times, want a fresh measure after a minute", d.measured)
+	}
+}
+
+// Sizing volumes walks every database's files, so it happens at most once in
+// a quarter of an hour (#845 review); the reports between keep the last
+// sizes, and a clear never sizes them.
+func TestDiskReportSizesVolumesRarely(t *testing.T) {
+	r, d := diskFixture(t)
+	now := time.Now()
+	r.Now = func() time.Time { return now }
+	ctx := context.Background()
+	first, err := r.DiskReport(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		now = now.Add(2 * time.Minute)
+		rep, err := r.DiskReport(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rep.AppsData != first.AppsData || rep.BuildCache != first.BuildCache || rep.Other != first.Other {
+			t.Fatalf("report without sizing volumes = %+v, want the last sizes %+v", rep, first)
+		}
+	}
+	_, _ = r.DiskClear(ctx, []string{"sha256:old"})
+	if d.measured != 7 || d.volumes != 1 {
+		t.Fatalf("measured %d times, volumes %d times; want 7 and 1", d.measured, d.volumes)
+	}
+	now = now.Add(6 * time.Minute) // 16 minutes after the first
+	_, _ = r.DiskReport(ctx)
+	if d.volumes != 2 {
+		t.Fatalf("volumes sized %d times, want again after a quarter of an hour", d.volumes)
 	}
 }
 

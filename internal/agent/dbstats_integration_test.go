@@ -16,6 +16,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // realDatabase starts image with env and cmd, and returns the Docker driver
@@ -100,6 +101,30 @@ func TestRedisStats(t *testing.T) {
 	}
 	if second["evicted"] != 0 {
 		t.Fatalf("keys pushed out = %v, want 0", second["evicted"])
+	}
+}
+
+// A real Valkey 9 (#1288): valkey-cli signs in with the password from the
+// config file, its keys and memory come back, and the version is Valkey's
+// own, never the 7.2.4 it reports as redis_version.
+func TestValkeyStats(t *testing.T) {
+	d, name := realDatabase(t, "valkey/valkey:9", nil,
+		[]string{"sh", "-c", "mkdir -p /usr/local/etc/redis && printf 'requirepass pw\\nmaxmemory 134217728\\n' > " + redisConfigFile + " && exec valkey-server " + redisConfigFile},
+		wait.ForLog("Ready to accept connections").WithStartupTimeout(time.Minute))
+	ctx := context.Background()
+	var out bytes.Buffer
+	if _, err := d.ExecIn(ctx, name, []string{"sh", "-c", redisAuth + proto.RedisCLIShell + " SET a 1 && " + redisAuth + proto.RedisCLIShell + " SET b 2"}, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	first, mark, err := readRedis(ctx, d, name, time.Now(), dbMark{})
+	if err != nil {
+		t.Fatalf("%v (%s)", err, out.String())
+	}
+	if first["keys"] != 2 || first["mem_used"] <= 0 || first["mem_max"] != 134217728 {
+		t.Fatalf("first read = %v", first)
+	}
+	if !strings.HasPrefix(mark.version, "9.") {
+		t.Fatalf("version = %q, want Valkey's own 9.x", mark.version)
 	}
 }
 

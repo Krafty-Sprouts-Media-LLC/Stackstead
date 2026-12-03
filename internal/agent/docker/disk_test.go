@@ -15,7 +15,7 @@ func TestDiskUseSeesImagesAndVolumes(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.RemoveVolume(context.Background(), vol) })
-	du, err := d.DiskUse(ctx)
+	du, err := d.DiskUse(ctx, true)
 	if err != nil {
 		t.Fatal(err)
 	}

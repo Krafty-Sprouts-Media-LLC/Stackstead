@@ -90,3 +90,13 @@ func TestRedisLike(t *testing.T) {
 		}
 	}
 }
+
+// A database row written before engines were named has an empty engine: it
+// is a PostgreSQL (#1288), so its words never say "the newest  18".
+func TestEngineNameOfAnOlderRowIsPostgreSQL(t *testing.T) {
+	for engine, want := range map[string]string{"": "PostgreSQL", "postgres": "PostgreSQL", "redis": "Redis", "valkey": "Valkey"} {
+		if got := databases.EngineName(engine); got != want {
+			t.Errorf("EngineName(%q) = %q, want %q", engine, got, want)
+		}
+	}
+}

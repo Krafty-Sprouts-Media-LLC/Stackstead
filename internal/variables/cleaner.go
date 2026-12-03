@@ -140,7 +140,7 @@ func cleanerOfServices(ctx context.Context, q db.Querier, box *secrets.Box, quer
 		values = append(values, v...)
 	}
 	if minLen > 0 {
-		values = slices.DeleteFunc(values, func(v string) bool { return utf8.RuneCountInString(v) < minLen })
+		values = longEnough(values, minLen)
 	}
 	return CleanerOf(append(values, always...)), nil
 }
@@ -198,4 +198,24 @@ func CleanerOf(values []string) func(string) string {
 		}
 		return text
 	}
+}
+
+// longEnough leaves out values shorter than minLen, and the Redis passwords
+// shorter than minLen inside longer values (#1259 review): CleanerOf hides a
+// requirepass on its own, so "requirepass the" would blur every "the".
+func longEnough(values []string, minLen int) []string {
+	short := func(v string) bool { return utf8.RuneCountInString(v) < minLen }
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		v = requirePass.ReplaceAllStringFunc(v, func(line string) string {
+			if m := requirePass.FindStringSubmatch(line); m != nil && short(m[1]) {
+				return ""
+			}
+			return line
+		})
+		if !short(v) {
+			out = append(out, v)
+		}
+	}
+	return out
 }

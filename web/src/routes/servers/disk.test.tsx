@@ -96,6 +96,23 @@ describe('What fills the disk', () => {
 		expect(within(sec).queryByRole('button', { name: /Clear/ })).not.toBeInTheDocument()
 	})
 
+	it('says why images with neither a name nor a digest are never cleared', async () => {
+		mockApi({
+			'GET /api/v1/setup/status': { body: { needed: false } },
+			'GET /api/v1/me': { body: { ...ME, workspaces: [{ ...ME.workspaces[0], role: 'admin' }] } },
+			[`GET ${W}/servers`]: { body: { servers: [SERVER] } },
+			[`GET ${W}/servers/sv1`]: { body: SERVER },
+			[`GET ${W}/servers/sv1/disk`]: { body: { ...DISK, nameless: 2 * GiB, canClear: true, clearable: [] } },
+		})
+		renderAt('/w1/servers/sv1')
+		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
+		expect(
+			await within(sec).findByText(
+				/2\.0 GB of it is images with neither a name nor a digest: nothing says whose they are, so Stackstead never removes them\./,
+			),
+		).toBeInTheDocument()
+	})
+
 	it('an admin sees what Clear removes and agrees first', async () => {
 		const calls = api('admin')
 		renderAt('/w1/servers/sv1')

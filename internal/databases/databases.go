@@ -280,7 +280,7 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 // EngineName is how an engine is said: PostgreSQL, Redis, Valkey.
 func EngineName(engine string) string {
 	switch engine {
-	case Postgres:
+	case Postgres, "": // rows from before engines were named are PostgreSQL
 		return "PostgreSQL"
 	case Redis:
 		return "Redis"

@@ -76,6 +76,9 @@ func (s *server) serverDisk(w http.ResponseWriter, r *http.Request) {
 	if rep.Partial != "" {
 		out["partial"] = rep.Partial
 	}
+	if rep.Nameless > 0 {
+		out["nameless"] = rep.Nameless
+	}
 	if rep.Clearable != nil {
 		out["clearable"] = rep.Clearable
 	}
