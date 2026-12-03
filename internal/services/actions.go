@@ -277,6 +277,11 @@ func RegisterActions(reg *actions.Registry) {
 			if _, err := tx.Exec(ctx, `update services set name = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID, name); err != nil {
 				return actions.Result{}, err
 			}
+			// A release step that runs in its image keeps doing so (#1267).
+			if _, err := tx.Exec(ctx, `update deploy_groups set release_part = $4 where workspace_id = $1 and environment_id = $2 and release_part = $3`,
+				c.WorkspaceID, s.EnvironmentID, s.Name, name); err != nil {
+				return actions.Result{}, err
+			}
 			return actions.Result{
 				Output: map[string]any{"ok": true},
 				Activity: activity.Entry{Summary: "Renamed " + s.Name + " to " + name + ". Other services reach it by the new name after its next deploy.",

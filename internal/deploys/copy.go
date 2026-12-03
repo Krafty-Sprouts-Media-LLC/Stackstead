@@ -41,8 +41,8 @@ func copyEnvironment(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions
 		if len(g.ReleaseCommand) > 0 {
 			cmd = g.ReleaseCommand
 		}
-		if _, err := tx.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name, image_repo, release_command) values ($1, $2, $3, $4, $5, $6)`,
-			id, c.WorkspaceID, env, g.Name, g.ImageRepo, cmd); err != nil {
+		if _, err := tx.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name, image_repo, release_command, release_part) values ($1, $2, $3, $4, $5, $6, nullif($7, ''))`,
+			id, c.WorkspaceID, env, g.Name, g.ImageRepo, cmd, g.ReleasePart); err != nil {
 			return actions.Result{}, err
 		}
 		newGroup[g.ID] = id

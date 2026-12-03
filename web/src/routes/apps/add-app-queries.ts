@@ -52,6 +52,8 @@ export type Proposal = {
 	releaseStep?: string[]
 	/** Where the proposed release step came from. */
 	releaseWhy?: string
+	/** The part whose image the release step runs in: the one whose folder proposed it (#1267). */
+	releaseIn?: string
 }
 
 /** Whether the app fits on a server (internal/apps ServerFit). */

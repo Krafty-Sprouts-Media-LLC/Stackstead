@@ -753,3 +753,34 @@ func TestPush_ReleaseStepRunsInTheBuiltImage(t *testing.T) {
 		t.Fatalf("release step ran in %v, want once in the built image %s", ran, d.Images[g.web].Image)
 	}
 }
+
+// Review of #1267: the release step runs in the image of the part the deploy
+// group names, not the first part built from the repository.
+func TestPush_ReleaseStepRunsInTheNamedPart(t *testing.T) {
+	g := setupGit(t)
+	admin := g.service(t, g.env, "aaa-admin")
+	g.fromGit(t, admin, nil)
+	gid := g.group(t, []string{"npx", "prisma", "migrate", "deploy"}, admin, g.web)
+	if _, err := g.pool.Exec(context.Background(), `update deploy_groups set release_part = (select name from services where id = $2) where id = $1`, gid, g.web); err != nil {
+		t.Fatal(err)
+	}
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	if len(ids) != 1 {
+		t.Fatalf("queued %d deployments", len(ids))
+	}
+	d := g.wait(t, ids[0])
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deployment = %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+	var ran []string
+	g.h.mu.Lock()
+	for _, j := range g.h.jobs {
+		if j.Kind == proto.JobRelease {
+			ran = append(ran, j.Service.ID)
+		}
+	}
+	g.h.mu.Unlock()
+	if len(ran) != 1 || ran[0] != g.web.String() {
+		t.Fatalf("release step ran in %v, want once in web %s", ran, g.web)
+	}
+}

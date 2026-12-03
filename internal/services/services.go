@@ -60,10 +60,13 @@ type Group struct {
 	// the deploy ends, whether it worked or not (#732).
 	BeforeRelease []string
 	AfterDeploy   []string
-	WatchPattern  string
-	WatchEvery    time.Duration
-	WatchLast     string // the digest a watched fixed tag last pointed at
-	CreatedAt     time.Time
+	// ReleasePart names the part whose image the release step runs in
+	// (#1267); empty is the first part built from the repository.
+	ReleasePart  string
+	WatchPattern string
+	WatchEvery   time.Duration
+	WatchLast    string // the digest a watched fixed tag last pointed at
+	CreatedAt    time.Time
 }
 
 const cols = `s.id, s.workspace_id, s.environment_id, e.project_id, s.kind, s.name, s.group_id, s.image, s.tag, s.settings, s.live_settings, s.status, s.created_at, coalesce(s.live_image, ''), coalesce(s.live_tag, ''), s.source, s.source_access_lost_at`
@@ -132,11 +135,11 @@ func InGroup(ctx context.Context, q db.Querier, wsID, groupID uuid.UUID) ([]Serv
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Service, error) { return scan(r) })
 }
 
-const groupCols = `id, workspace_id, environment_id, name, image_repo, coalesce(release_command, '{}'), coalesce(before_release, '{}'), coalesce(after_deploy, '{}'), coalesce(watch_pattern, ''), watch_every, coalesce(watch_last, ''), created_at`
+const groupCols = `id, workspace_id, environment_id, name, image_repo, coalesce(release_command, '{}'), coalesce(before_release, '{}'), coalesce(after_deploy, '{}'), coalesce(release_part, ''), coalesce(watch_pattern, ''), watch_every, coalesce(watch_last, ''), created_at`
 
 func scanGroup(r pgx.Row) (Group, error) {
 	var g Group
-	err := r.Scan(&g.ID, &g.WorkspaceID, &g.EnvironmentID, &g.Name, &g.ImageRepo, &g.ReleaseCommand, &g.BeforeRelease, &g.AfterDeploy, &g.WatchPattern, &g.WatchEvery, &g.WatchLast, &g.CreatedAt)
+	err := r.Scan(&g.ID, &g.WorkspaceID, &g.EnvironmentID, &g.Name, &g.ImageRepo, &g.ReleaseCommand, &g.BeforeRelease, &g.AfterDeploy, &g.ReleasePart, &g.WatchPattern, &g.WatchEvery, &g.WatchLast, &g.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Group{}, projects.ErrNotFound
 	}
