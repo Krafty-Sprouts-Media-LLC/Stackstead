@@ -72,6 +72,10 @@ type PlannedService struct {
 	Profiles []string `json:"profiles,omitempty"`
 	// Needs are the services a profiled one needs to run, kept with it.
 	Needs []string `json:"needs,omitempty"`
+	// WaitsForDatabases are the databases Stackstead runs it waits to be
+	// healthy for: dropped from WaitFor, since those are healthy first, and
+	// waited for again if one is made a plain part (#881 review).
+	WaitsForDatabases []string `json:"waitsForDatabases,omitempty"`
 }
 
 // PlannedBuild is how a service is built from its repository: paths inside it.
@@ -462,6 +466,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 // planned as parts: a database Stackstead runs is healthy before any part
 // starts anyway, and a service left out is not there to wait for (#881).
 func waitsFor(p *ImportPlan) {
+	// By name in any letters: parts are named in lowercase.
 	parts := map[string]bool{}
 	for _, s := range p.Services {
 		parts[strings.ToLower(s.Name)] = true
@@ -473,8 +478,16 @@ func waitsFor(p *ImportPlan) {
 		s := &p.Services[i]
 		var keep []string
 		for _, n := range s.Settings.WaitFor {
-			if parts[n] {
+			n = strings.ToLower(n)
+			isPart, known := parts[n]
+			switch {
+			case isPart:
 				keep = append(keep, n)
+			case known:
+				s.WaitsForDatabases = append(s.WaitsForDatabases, n)
+				p.note(Info, "%s: waits for %s, a database Stackstead runs, which is healthy before any part starts.", s.Name, n)
+			default:
+				p.note(Warn, "%s: waits for %s to be healthy, which is not made as a part, so it does not wait for it.", s.Name, n)
 			}
 		}
 		s.Settings.WaitFor = keep

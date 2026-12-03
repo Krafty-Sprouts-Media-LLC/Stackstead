@@ -39,15 +39,16 @@ func imageName(image string) string {
 // fromCompose plans the proposal from a Compose file. When it cannot be
 // read, it says why (every line, and the services left out) and changes
 // nothing; the caller says which file was used instead (#894, #1144).
-func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFile func(string) []byte) (bool, string) {
+func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []byte, readFile func(string) []byte) (bool, string) {
 	if file == nil {
 		return false, ""
 	}
-	// COMPOSE_PROFILES in the repository's .env starts those profiles, as
-	// docker compose does; the others' services are offered left out.
+	// COMPOSE_PROFILES in the .env beside the Compose file starts those
+	// profiles, as docker compose does; the others' services are offered
+	// left out (#1270 review).
 	var profiles []string
-	if f.all[".env"] {
-		for _, e := range parseEnvExample(readFile(".env")) {
+	if env := path.Join(path.Dir(name), ".env"); f.all[env] {
+		for _, e := range parseEnvExample(readFile(env)) {
 			if e.Name == "COMPOSE_PROFILES" {
 				for pr := range strings.SplitSeq(e.Value, ",") {
 					if pr = strings.TrimSpace(pr); pr != "" {
@@ -143,9 +144,14 @@ func fromCompose(ctx context.Context, p *Proposal, f files, file []byte, readFil
 		case databases[ps.Name].Engine != "":
 			d := databases[ps.Name]
 			x.Kind, x.Engine, x.Version = KindDatabase, d.Engine, offered(d.Engine, d.Version)
-			if x.Version != d.Version && len(ps.Profiles) == 0 {
-				// A choice to make, so amber, never a tick (#803).
-				p.Warnings = append(p.Warnings, notOffered(d.Engine, d.Version, x.Version))
+			if x.Version != d.Version {
+				// A choice to make, so amber, never a tick (#803); for a
+				// database only in a profile, when it is kept (#1270 review).
+				w := notOffered(d.Engine, d.Version, x.Version)
+				if len(ps.Profiles) > 0 {
+					w = "If " + ps.Name + " is kept: " + w
+				}
+				p.Warnings = append(p.Warnings, w)
 			}
 			x.What = "A " + engineName(d.Engine) + " Stackstead runs: backed up every night, with upgrades offered when they are safe"
 			if x.MemoryMB == 0 {

@@ -87,6 +87,76 @@ func proposeRelease(p *Proposal, all map[string]bool, readFile func(string) []by
 		}
 		return
 	}
+	// Built from the top with its Dockerfile in a folder (context ".",
+	// web/Dockerfile): that folder's own migrations (#1276 review).
+	for _, x := range p.Parts {
+		if x.Kind != KindBuild {
+			continue
+		}
+		b := builtFrom(x)
+		dir := path.Dir(b[0])
+		rel, ok := dir, b[1] == "" || b[1] == "."
+		if !ok {
+			rel, ok = strings.CutPrefix(dir, b[1]+"/")
+		}
+		if !ok || rel == "." || dir == b[1] || !fromFiles(p, dir, all, readFile) {
+			continue
+		}
+		p.ReleaseIn = x.Name
+		if !runsIn(string(readFile(b[0])), rel) {
+			p.ReleaseStep = []string{"sh", "-c", "cd " + rel + " && " + strings.Join(p.ReleaseStep, " ")}
+		}
+		return
+	}
+}
+
+// runsIn says a Dockerfile's final stage, where the release step runs, puts
+// folder rel of its build context where its commands run: it works in it
+// (WORKDIR …/rel) or copies only it there (COPY rel/ ., or another stage's
+// …/rel). Copied into a folder of its own (COPY rel ./rel), it is not.
+func runsIn(dockerfile, rel string) bool {
+	rel = strings.Trim(strings.TrimPrefix(rel, "./"), "/")
+	lines := strings.Split(dockerfile, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if f := strings.Fields(lines[i]); len(f) > 0 && strings.EqualFold(f[0], "FROM") {
+			lines = lines[i+1:]
+			break
+		}
+	}
+	workdir, here := "", false
+	for _, l := range lines {
+		f := strings.Fields(l)
+		if len(f) < 2 {
+			continue
+		}
+		switch strings.ToUpper(f[0]) {
+		case "WORKDIR":
+			workdir = strings.TrimSuffix(f[1], "/")
+			here = workdir == rel || strings.HasSuffix(workdir, "/"+rel)
+		case "COPY", "ADD":
+			from, args := false, f[1:]
+			for len(args) > 0 && strings.HasPrefix(args[0], "--") {
+				from = from || strings.HasPrefix(args[0], "--from")
+				args = args[1:]
+			}
+			if len(args) < 2 {
+				continue
+			}
+			dest := strings.TrimSuffix(args[len(args)-1], "/")
+			into := dest == "." || dest == "" || (workdir != "" && dest == workdir)
+			for _, src := range args[:len(args)-1] {
+				src = strings.Trim(strings.TrimPrefix(src, "./"), "/")
+				switch {
+				case !from && (src == "" || src == "."):
+					// The whole context: rel stays a folder of it.
+					here = false
+				case into && (src == rel || from && strings.HasSuffix(src, "/"+rel)):
+					here = true
+				}
+			}
+		}
+	}
+	return here
 }
 
 // firstBuilt is the first part built from the repository, where the engine
@@ -286,10 +356,16 @@ func joinWords(words []string) string {
 // for the program (#1267).
 func releaseCommand(steps []string, at int) []string {
 	mig := steps[at]
-	for j := at - 1; j >= 0; j-- {
-		if cdStep.MatchString(steps[j]) {
-			return []string{"sh", "-c", steps[j] + " && " + mig}
+	// Every cd before it, in order: one may be relative to another (#1276
+	// review).
+	var cds []string
+	for _, st := range steps[:at] {
+		if cdStep.MatchString(st) {
+			cds = append(cds, st)
 		}
+	}
+	if len(cds) > 0 {
+		return []string{"sh", "-c", strings.Join(append(cds, mig), " && ")}
 	}
 	words := split(mig)
 	if len(words) > 0 && assignment.MatchString(words[0]) {

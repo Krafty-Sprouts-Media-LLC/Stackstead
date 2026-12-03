@@ -295,6 +295,38 @@ describe('Add an app', () => {
 		expect(screen.getByText(/It runs in the image of/)).toHaveTextContent('It runs in the image of api.')
 	})
 
+	it('says the release step runs elsewhere when its part is left out (#1276 review)', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						parts: [
+							{ ...happy.parts[0], name: 'admin', dockerfile: 'admin/Dockerfile', context: 'admin' },
+							{
+								...happy.parts[0],
+								name: 'api',
+								kind: 'left-out',
+								dockerfile: 'api/Dockerfile',
+								context: 'api',
+							},
+						],
+						variables: [],
+						releaseStep: ['npx', 'prisma', 'migrate', 'deploy'],
+						releaseIn: 'api',
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await screen.findByLabelText('Release step command')
+		expect(screen.getByText(/is left out, so it runs in/)).toHaveTextContent(
+			'api is left out, so it runs in the image of admin, the first part built from the repository: check that image can run it.',
+		)
+	})
+
 	it('a release step cleared on the page is sent as none (#1195)', async () => {
 		const calls = api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {

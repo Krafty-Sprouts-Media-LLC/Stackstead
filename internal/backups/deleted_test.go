@@ -1027,3 +1027,35 @@ func TestRestoreDeletedAppKeepsTheOrderOfLinks(t *testing.T) {
 		t.Fatalf("first link = %s, want notes-db, as in the deleted app", first)
 	}
 }
+
+// Review of #1276: an app brought back keeps the part its release step runs
+// in.
+func TestRestoreDeletedAppKeepsTheReleasePart(t *testing.T) {
+	x := newDeletedWorld(t)
+	ctx := context.Background()
+	var env uuid.UUID
+	_ = x.pool.QueryRow(ctx, `select environment_id from services where id = $1`, x.notes).Scan(&env)
+	gid := uuid.New()
+	if _, err := x.pool.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name, release_command, release_part) values ($1, $2, $3, 'shop', '{npm,run,migrate}', 'notes')`,
+		gid, x.ws, env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(ctx, `update services set group_id = $1 where id = $2`, gid, x.notes); err != nil {
+		t.Fatal(err)
+	}
+	x.deleteShop(t, false)
+	d := x.deleted(t)
+	out, err := x.exec(t, admin, "backup.deleted.restore", map[string]any{"id": d.ID, "name": "Shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.d.WaitRestores()
+	var part string
+	if err := x.pool.QueryRow(ctx, `select coalesce(g.release_part, '') from deploy_groups g join environments e on e.id = g.environment_id where e.project_id = $1`,
+		out["projectId"].(uuid.UUID)).Scan(&part); err != nil {
+		t.Fatal(err)
+	}
+	if part != "notes" {
+		t.Fatalf("release part = %q, want notes", part)
+	}
+}

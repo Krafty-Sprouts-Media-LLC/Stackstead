@@ -805,6 +805,9 @@ function Choose({
 						parts.filter((x) => x.kind === 'build').length > 1 && (
 							<>{plain(`It runs in the image of \`${proposal.releaseIn}\`.`)} </>
 						)}
+					{release.trim() && releaseElsewhere(proposal.releaseIn, parts) && (
+						<span className="text-warn-ink">{plain(releaseElsewhere(proposal.releaseIn, parts))} </span>
+					)}
 					Leave it empty for none; change it later in Settings, Deploy behaviour.
 				</p>
 			</Section>
@@ -954,4 +957,14 @@ function tally(p: Proposal) {
 				<b className={cn('font-semibold', k === 'need' && 'text-warn-ink')}>{n}</b> {word[k]}
 			</span>
 		))
+}
+
+/** Says the release step runs in another part's image when the part that
+ * proposed it is left out (#1276 review); '' when it runs where proposed. */
+function releaseElsewhere(releaseIn: string | undefined, parts: Part[]): string {
+	if (!releaseIn || parts.some((x) => x.name === releaseIn && x.kind === 'build')) return ''
+	const first = parts.find((x) => x.kind === 'build')
+	return first
+		? `\`${releaseIn}\` is left out, so it runs in the image of \`${first.name}\`, the first part built from the repository: check that image can run it.`
+		: `\`${releaseIn}\` is left out, and no part is built from the repository to run it in.`
 }

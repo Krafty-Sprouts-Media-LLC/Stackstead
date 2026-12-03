@@ -228,11 +228,16 @@ func TestMailOfferPartSwitchedOnButBlocked(t *testing.T) {
 	if o[0].Words != "Telema's web is switched to the workspace's mail, but sets its own mail server (MAIL_SERVER), so none of the workspace's mail is filled. Use removes MAIL_SERVER at its next deploy." {
 		t.Fatalf("words = %q", o[0].Words)
 	}
+	if _, err := w.pool.Exec(ctx, `insert into alerts (id, workspace_id, kind, subject_kind, subject_id, name, severity, opened_at, title, what, matters, todo)
+		values ($1, $2, 'mail-stopped', 'service', $3, 'web', 'action', now(), 'Mail stopped: web', 'w', 'm', 't')`, uuid.New(), w.ws, w.web); err != nil {
+		t.Fatal(err)
+	}
 	w.do(t, dev, "apps.mail.keep", map[string]any{"serviceId": w.web})
-	var on bool
+	var on, open bool
 	_ = w.pool.QueryRow(ctx, `select use_workspace_mail from services where id = $1`, w.web).Scan(&on)
-	if on {
-		t.Fatal("Keep left the switch on")
+	_ = w.pool.QueryRow(ctx, `select exists (select 1 from alerts where kind = 'mail-stopped' and state = 'open')`).Scan(&open)
+	if on || open {
+		t.Fatalf("Keep left the switch on %v, the alert open %v", on, open)
 	}
 }
 
@@ -263,5 +268,31 @@ func TestMailOfferKeptThenSwitchedOn(t *testing.T) {
 	}
 	if o := w.offers(t); len(o) != 1 {
 		t.Fatalf("offers = %+v", o)
+	}
+}
+
+// Use removes the part's own sender with the switch on too, as the docs say;
+// a part's own EMAIL_FROM under a shared one is removed, and the shared one
+// is said to stay (#1292 review).
+func TestMailOfferUseRemovesOwnSenderSwitchedOn(t *testing.T) {
+	ctx := context.Background()
+	w := newOWorld(t)
+	w.do(t, adm, "notify.mail.apps_key.set", map[string]any{"username": "apps", "secret": "pw"})
+	if _, err := w.pool.Exec(ctx, `update services set use_workspace_mail = true where id = $1`, w.web); err != nil {
+		t.Fatal(err)
+	}
+	w.variable(t, w.web, "MAIL_SERVER", true)
+	w.variable(t, w.web, "MAIL_FROM", false)
+	w.variable(t, w.web, "EMAIL_FROM", false)
+	w.variable(t, nil, "EMAIL_FROM", true)
+	o := w.offers(t)
+	if len(o) != 1 || strings.Join(o[0].Remove, ",") != "MAIL_SERVER,EMAIL_FROM,MAIL_FROM" || !strings.Contains(o[0].Words, "EMAIL_FROM stays, shared by the whole environment") {
+		t.Fatalf("offers = %+v", o)
+	}
+	w.do(t, dev, "apps.mail.use", map[string]any{"serviceId": w.web})
+	var left int
+	_ = w.pool.QueryRow(ctx, `select count(*) from variables where service_id = $1 and name in ('MAIL_FROM', 'EMAIL_FROM') and next is not null`, w.web).Scan(&left)
+	if left != 0 {
+		t.Fatalf("%d own senders left", left)
 	}
 }
