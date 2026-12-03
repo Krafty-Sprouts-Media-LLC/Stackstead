@@ -26,6 +26,7 @@ import {
 	ActivityIcon,
 	BellIcon,
 	BoxIcon,
+	CopyIcon,
 	CpuIcon,
 	DatabaseIcon,
 	GitBranchIcon,
@@ -40,6 +41,7 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
+import type { MapPart } from '@/api/app-map'
 import {
 	type Environment,
 	type GitSource,
@@ -55,24 +57,31 @@ import { pitrQuery, windowLine } from '@/api/pitr'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
 import { copy } from '@/components/copy'
+import { Dot } from '@/components/dot'
 import { Empty } from '@/components/empty'
+import { Glyph, type GlyphName } from '@/components/glyph'
 import { Go } from '@/components/link'
-import { EVERY_PART, orderParts, PartPick, type PickPart } from '@/components/part-pick'
+import { orderParts } from '@/components/part-pick'
+import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import { versionLabel } from '@/lib/version'
+import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
+import { AppTile } from '@/routes/apps/app-header'
 import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
+import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { databaseOf } from '@/routes/apps/part/database/Connect'
-import { NewDatabaseDialog } from '@/routes/apps/part/database/NewDatabaseDialog'
 import { type DatabaseLines, databaseLines } from '@/routes/apps/part/database/Settings'
 import { DeployBehaviour, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { useAppNotify } from '@/routes/apps/part/settings/Notify'
 import { SourceSection } from '@/routes/apps/part/settings/Source'
+import { partState } from '@/routes/apps/parts-map'
 import { keepWords, scheduleWords } from '@/routes/backups/shared'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { changed, type Line, SettingLine, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
 import type { NewToken } from '@/routes/settings/queries'
+import { type RailThing, SettingsPane7 } from '@/routes/settings/settings-pane7'
 import { atLeast, type MyWorkspace, useCurrentWorkspace } from '@/workspace'
 
 /** "5m0s", "300s", "1h" → seconds. */
@@ -671,6 +680,44 @@ function planWords(c: ServiceCoverage | undefined, policies: ReturnType<typeof u
  * An app's Settings: the part picker (The app first), then the groups of the one
  * chosen. Find a setting and Only what I changed look at the app and every part.
  */
+/** Each group's one line under its heading (redesign/v7 settings7.js S7_SAYS), by whose groups they are. */
+const SAYS: Record<'app' | PartKind, Record<string, string>> = {
+	app: {
+		general: 'What everyone sees, and where it runs.',
+		code: 'Where its code comes from. One build serves every part.',
+		copies: 'Other copies of the app.',
+		deploys: 'What happens each time it deploys, and when it goes back.',
+		backups: 'The plan it follows. Plans are made on Backups.',
+		notify: 'Who hears when it goes down.',
+		parts: 'Each part keeps its own settings.',
+		danger: 'Stop or delete the whole app.',
+	},
+	code: {
+		code: 'Where its code comes from. It builds on its own.',
+		deploys: 'What happens each time it deploys, and when it goes back.',
+		run: 'How it starts and stops.',
+		health: 'How Stackstead knows it is working.',
+		size: 'What it may use on its server.',
+		visitors: 'How the internet reaches it.',
+		danger: 'Stop or delete this part only.',
+	},
+	database: {
+		engine: 'What runs, and moving to a newer version.',
+		size: 'What it may use on its server.',
+		users: 'Who signs in, and from where.',
+		backups: 'Copied with the rest of the app.',
+		danger: 'Protected by default: its data goes with it.',
+	},
+	data: {
+		image: 'What runs.',
+		size: 'What it may use on its server.',
+		backups: 'Copied with the rest of the app.',
+		danger: 'Its data goes with it.',
+	},
+}
+const said = (kind: 'app' | PartKind, secs: SettingsSection[]): SettingsSection[] =>
+	secs.map((x) => (SAYS[kind][x.id] ? { ...x, tip: SAYS[kind][x.id] } : x))
+
 export function AppSettingsPane({
 	p,
 	env,
@@ -689,13 +736,15 @@ export function AppSettingsPane({
 	const navigate = useNavigate()
 	const refresh = useRefreshService()
 	const admin = atLeast(w.role, 'admin')
+	const dev = atLeast(w.role, 'developer')
 	const owner = w.role === 'owner'
 	const notAdmin = admin ? undefined : 'Owners and admins change it.'
 	const [sheet, setSheet] = useState<{ kind: 'source' | 'group'; s: Service } | null>(null)
 	const [ci, setCi] = useState<{ s: Service; token: string | null } | null>(null)
 	const [deletingPart, setDeletingPart] = useState<Service | null>(null)
 	const [deletingApp, setDeletingApp] = useState(false)
-	const [addingDb, setAddingDb] = useState(false)
+	const [addingCopy, setAddingCopy] = useState(false)
+	const [addingPart, setAddingPart] = useState(false)
 	const notify = useAppNotify(p)
 	const backups = useBackupFacts(p, env)
 	const qs = useQueries({ queries: env.services.map((x) => serviceQuery(w.id, x.id)) })
@@ -886,43 +935,70 @@ export function AppSettingsPane({
 				: []
 		}),
 	]
-	const partLines2: Line[] = [
-		...all.map(
-			(s): Line => ({
-				k: `part-${s.id}`,
-				label: s.name,
-				type: 'custom',
-				tip: 'Each part has its own settings. Pick it above, or here.',
-				render: () => (
-					<span className="flex min-w-0 items-center gap-3">
-						<span className="text-ink-2">{partWords(s)}</span>
-						<Go
-							href={partHref(s)}
-							className="shrink-0 text-note font-medium text-brand underline-offset-3 hover:underline"
-						>
-							Settings
-						</Go>
-					</span>
-				),
-			}),
+	// The app's parts, each opening its own settings (redesign/v7 settings7.js s7Parts).
+	const partsList = (
+		<div>
+			{orderParts(all.map((x) => ({ id: x.id, name: x.name, runsCode: x.kind !== 'database' }))).map((o) => {
+				const s = all.find((x) => x.id === o.id) as Service
+				const k = partKindOf(s)
+				const st = partState({ status: s.status } as MapPart)
+				const mem = Math.round((s.settings.memoryBytes ?? 0) / MB)
+				return (
+					<Go
+						key={s.id}
+						href={partHref(s)}
+						data-v7="s7-part"
+						className="group flex min-h-13 items-center justify-between gap-4.5 border-line py-2 not-first:border-t"
+					>
+						<span className="min-w-0 flex-1">
+							<span className="inline-flex items-center gap-1.5 font-medium group-hover:text-brand">
+								<Glyph name={partGlyph(s)} size="sm" />
+								{s.name}
+							</span>
+							<span className="block text-note leading-sh text-ink-3">{PART_WHAT[k]}</span>
+						</span>
+						<span className="flex items-center justify-end gap-2.5">
+							{mem > 0 && <span className="text-more text-ink-3 tabular-nums">{fmtMb(mem)}</span>}
+							<StateWord tone={st.tone}>{st.word}</StateWord>
+							<Glyph name="right" size="sm" className="text-ink-3" />
+						</span>
+					</Go>
+				)
+			})}
+			{dev && (
+				<div data-v7="s7-add" className="border-t border-line pt-3.5 pb-4">
+					<Button variant="outline" size="sm" onClick={() => setAddingPart(true)}>
+						<Glyph name="plus" size="sm" />
+						Add a part
+					</Button>
+				</div>
+			)}
+		</div>
+	)
+	// Other copies of the app, like staging (redesign/v7 envs7.js "Copies & previews": previews
+	// are not built, so only its Copies line is drawn).
+	const copiesLine: Line = {
+		k: 'copies',
+		label: 'Copies',
+		type: 'custom',
+		tip: 'A copy, like staging, follows its own branch with its own parts, data and address. Switch between them beside the app’s name.',
+		render: () => (
+			<ValueChange
+				text={`${p.environments.length} ${p.environments.length === 1 ? 'copy' : 'copies'}: ${p.environments.map((e) => e.name).join(', ')}`}
+				label="Copies"
+				cta="Add a copy"
+				onChange={admin ? () => setAddingCopy(true) : undefined}
+			/>
 		),
-		{
-			k: 'addDb',
-			label: `Add a database to ${p.name}`,
-			type: 'action',
-			cta: 'Add PostgreSQL or Redis',
-			readonly: notAdmin,
-			run: admin ? () => setAddingDb(true) : undefined,
-			tip: 'The new part starts with the next deploy, new and empty. Link it to the parts that use it.',
-		},
-	]
+	}
 	const appSections: SettingsSection[] = [
 		...group('general', 'General', SettingsIcon, generalLines),
 		...group('code', 'Code & build', GitBranchIcon, buildLines?.code ?? []),
+		...group('copies', 'Copies', CopyIcon, [copiesLine]),
 		...group('deploys', 'Deploy behaviour', RocketIcon, buildLines?.deploys ?? []),
 		...group('backups', 'Backups', ShieldIcon, backupLines),
 		...group('notify', 'Notifications', BellIcon, notify),
-		...group('parts', 'Its parts', LayersIcon, partLines2),
+		...group('parts', 'Its parts', LayersIcon, [], { custom: partsList }),
 		...dangerGroup,
 	]
 
@@ -1085,31 +1161,65 @@ export function AppSettingsPane({
 			secs.reduce((n, x) => n + (x.lines ?? []).filter(changed).length, 0),
 		]),
 	)
-	const pickParts: PickPart[] = orderParts(
+	const order = orderParts(
 		env.services.map((x) => ({ id: x.id, name: x.name, runsCode: x.kind !== 'database' })),
 	)
-	const picker = (
-		<PartPick
-			label="Part"
-			everyLabel="The app"
-			parts={pickParts}
-			value={sel?.id ?? EVERY_PART}
-			counts={counts}
-			onChange={(v) => {
-				const s = all.find((x) => x.id === v)
-				navigate({
-					href: `${base}/settings?${where0}${s ? `part=${encodeURIComponent(s.name)}` : ''}`.replace(
-						/[?&]$/,
-						'',
-					),
-				})
-			}}
-		/>
+	const settingsHref = (x?: { name: string }) =>
+		`${base}/settings?${where0}${x ? `part=${encodeURIComponent(x.name)}` : ''}`.replace(/[?&]$/, '')
+	const appChanged = appSections.reduce((n, x) => n + (x.lines ?? []).filter(changed).length, 0)
+	const things: RailThing[] = [
+		{
+			id: 'app',
+			label: 'The app',
+			mark: <AppTile name={p.name} tiny />,
+			href: settingsHref(),
+			changed: appChanged,
+		},
+		...order.flatMap((o) => {
+			const x = env.services.find((y) => y.id === o.id)
+			return x
+				? [
+						{
+							id: x.id,
+							label: x.name,
+							mark: <Dot tone={partState({ status: x.status } as MapPart).tone} className="mx-1" />,
+							href: settingsHref(x),
+							changed: counts[x.id] ?? 0,
+						},
+					]
+				: []
+		}),
+	]
+	const st = sel ? partState({ status: sel.status } as MapPart) : undefined
+	const top = (
+		<header data-v7="s7-top" className="mb-2 border-b border-line pb-5.5">
+			<h2 className="flex items-center gap-2.5 text-s7 font-semibold tracking-lead">
+				{sel && <Glyph name={partGlyph(sel)} size="lg" className="text-ink-3" />}
+				{sel ? sel.name : 'The app'}
+				{st && <StateWord tone={st.tone}>{st.word}</StateWord>}
+			</h2>
+			<p className="mt-1.25 max-w-180 text-ink-2">
+				{sel ? (
+					<>
+						{partWords(sel)}. Only its own settings; what the whole app shares is under{' '}
+						<Go href={settingsHref()} className="font-medium text-brand hover:underline">
+							The app
+						</Go>
+						.
+					</>
+				) : (
+					`What every part of ${p.name} shares. Each part’s own settings are under its name.`
+				)}
+			</p>
+		</header>
 	)
 	// A part's lines are named for it, so a change says "Web · Start command".
-	const sections = sel
-		? shown.map((x) => ({ ...x, lines: (x.lines ?? []).map((l) => ({ ...l, scope: sel.name })) }))
-		: shown
+	const sections = said(
+		sel ? partKindOf(sel) : 'app',
+		sel
+			? shown.map((x) => ({ ...x, lines: (x.lines ?? []).map((l) => ({ ...l, scope: sel.name })) }))
+			: shown,
+	)
 
 	return (
 		<>
@@ -1118,25 +1228,14 @@ export function AppSettingsPane({
 					<FormError>{failed.join(' ')}</FormError>
 				</div>
 			)}
-			<SettingsPane
+			<SettingsPane7
 				sections={sections}
-				current={current}
-				hrefFor={(id) =>
-					`${base}/settings?${where0}${sel ? `part=${encodeURIComponent(sel.name)}&` : ''}sec=${id}`
-				}
-				top={picker}
+				current={sec ? current : undefined}
+				things={things}
+				open={sel?.id ?? 'app'}
 				everywhere={everywhere}
-				intro={
-					sel ? (
-						<p className="mt-3 text-note text-ink-3">
-							{sel.name}: only its own settings. What every part shares is under{' '}
-							<Go href={`${base}/settings?${where0}`.replace(/[?&]$/, '')} className="text-brand underline">
-								The app
-							</Go>
-							.
-						</p>
-					) : undefined
-				}
+				intro={top}
+				thing={p.name}
 			/>
 			<Sheet open={!!sheet} onOpenChange={(o) => !o && setSheet(null)}>
 				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
@@ -1176,9 +1275,25 @@ export function AppSettingsPane({
 				}}
 			/>
 			{deleteConfirm}
-			{admin && <NewDatabaseDialog envId={env.id} open={addingDb} onOpenChange={setAddingDb} />}
+			{admin && (
+				<AddEnvironmentDialog ws={w.id} p={p} from={env} open={addingCopy} onOpenChange={setAddingCopy} />
+			)}
+			{dev && <NewServiceDialog envId={env.id} open={addingPart} onOpenChange={setAddingPart} />}
 		</>
 	)
+}
+
+/** A part's icon (redesign/v7 partIcon): a cache, a database, one that answers visitors, or one that works. */
+function partGlyph(s: Service): GlyphName {
+	if (partKindOf(s) === 'database') return /redis|valkey/i.test(s.image) ? 'zap' : 'database'
+	return (s.settings.port ?? 0) > 0 ? 'globe' : 'cog'
+}
+
+/** What a part does, under its name in the list of the app's parts. */
+const PART_WHAT: Record<PartKind, string> = {
+	code: 'Runs its code',
+	database: 'Keeps its data',
+	data: 'Plain data',
 }
 
 /** What a part is, in a few words, for the list of the app's parts. */

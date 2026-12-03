@@ -185,8 +185,8 @@ describe('project sections (backups, shared variables, settings)', () => {
 		expect(screen.getByRole('button', { name: 'Change Name' })).toBeInTheDocument()
 		cleanup()
 		renderAt('/w1/apps/p1/settings?sec=danger')
-		await screen.findByRole('region', { name: 'Danger zone' })
-		expect(screen.queryByRole('button', { name: 'Change Name' })).not.toBeInTheDocument()
+		const danger = await screen.findByRole('region', { name: 'Danger zone' })
+		expect(within(danger).queryByRole('button', { name: 'Change Name' })).not.toBeInTheDocument()
 		const line = document.getElementById('set-deleteApp') as HTMLElement
 		expect(within(line).getByRole('button', { name: 'Delete' })).toBeDisabled()
 	})

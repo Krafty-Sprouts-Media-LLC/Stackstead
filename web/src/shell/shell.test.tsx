@@ -477,18 +477,19 @@ describe("a thing's sections", () => {
 	it("an app's Settings lists its sections beside the one shown", async () => {
 		api('owner')
 		renderAt('/w1/apps/p1/settings')
-		const list = await screen.findByRole('navigation', { name: 'Sections' })
+		const list = await screen.findByRole('group', { name: 'Groups' })
 		for (const label of [
 			'General',
 			'Code & build',
+			'Copies',
 			'Deploy behaviour',
 			'Backups',
 			'Notifications',
 			'Its parts',
 			'Danger zone',
 		])
-			expect(within(list).getByRole('link', { name: label })).toBeInTheDocument()
-		expect(within(list).getByRole('link', { name: 'General' })).toHaveAttribute('aria-current', 'page')
+			expect(within(list).getByRole('button', { name: label })).toBeInTheDocument()
+		expect(within(list).getByRole('button', { name: 'General' })).toHaveAttribute('aria-current', 'true')
 		const tabs = screen.getByRole('navigation', { name: 'App sections' })
 		expect(within(tabs).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
 	})

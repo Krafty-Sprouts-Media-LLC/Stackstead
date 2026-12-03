@@ -1,6 +1,6 @@
 // V7's find box (redesign/v7 .searchbox .input in a .v7-bar): a 36px field with a
 // magnifier inside its left edge, 280px at most.
-import { SearchIcon } from 'lucide-react'
+import { Glyph } from '@/components/glyph'
 
 /** A search field; `label` names it for screen readers and is its hint. */
 export function FindBox({
@@ -14,9 +14,10 @@ export function FindBox({
 }) {
 	return (
 		<label className="relative block w-full max-w-70">
-			<SearchIcon
-				className="pointer-events-none absolute top-1/2 left-2.75 size-3.75 -translate-y-1/2 text-ink-3"
-				aria-hidden="true"
+			<Glyph
+				name="search"
+				size="sm"
+				className="pointer-events-none absolute top-1/2 left-2.75 -translate-y-1/2 text-ink-3"
 			/>
 			<input
 				type="search"
