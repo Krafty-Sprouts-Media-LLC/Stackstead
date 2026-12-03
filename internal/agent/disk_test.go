@@ -88,10 +88,12 @@ func diskFixture(t *testing.T) (*Reconciler, *diskDocker) {
 	logs, backups := t.TempDir(), t.TempDir()
 	logDirs, backupDirs = []string{logs}, []string{backups}
 	t.Cleanup(func() {
-		logDirs, backupDirs = []string{LogRoot, ownLogDir}, []string{DefaultWALSpoolRoot, SnapshotRoot}
+		logDirs, backupDirs = []string{LogRoot}, []string{DefaultWALSpoolRoot, SnapshotRoot}
 	})
 	_ = os.WriteFile(filepath.Join(logs, "a.log.gz"), make([]byte, 1000), 0o600)
 	_ = os.WriteFile(filepath.Join(backups, "wal"), make([]byte, 500), 0o600)
+	_ = os.MkdirAll(filepath.Join(OwnLogDir(r.StateDir), "helper"), 0o700)
+	_ = os.WriteFile(filepath.Join(OwnLogDir(r.StateDir), "helper", "d.log.gz"), make([]byte, 200), 0o600)
 	return r, d
 }
 
@@ -119,7 +121,7 @@ func TestDiskReportGroups(t *testing.T) {
 	if rep.Kept != 8*gb {
 		t.Fatalf("kept = %d GiB, want 8", rep.Kept/gb)
 	}
-	if rep.Logs != gb/4+1000 || rep.Backups != 500 {
+	if rep.Logs != gb/4+1000+200 || rep.Backups != 500 {
 		t.Fatalf("logs = %d, backups = %d", rep.Logs, rep.Backups)
 	}
 }

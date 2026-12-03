@@ -82,7 +82,7 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 	return (
 		<section aria-label="What fills the disk" className="min-w-0">
 			<div data-v7="sec-h" className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
-				<h2 className="text-h2 font-semibold tracking-h2">What fills the disk</h2>
+				<h2 className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">What fills the disk</h2>
 				{d?.canClear && unused > 0 && (
 					<Button
 						size="sm"
@@ -107,7 +107,7 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 						data-v7="sv7-disk"
 						role="img"
 						aria-label={`${s.name} disk: ${groups.map((g) => `${g.name} ${gb(g.bytes)}`).join(', ')}, ${gb(Math.max(0, total - used))} free`}
-						className="flex h-3.5 gap-0.5 overflow-hidden rounded-full bg-fill"
+						className="flex h-3.5 gap-0.5 overflow-hidden rounded-7 bg-fill"
 					>
 						{groups.map((g) => (
 							<i
@@ -118,7 +118,7 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 							/>
 						))}
 					</div>
-					<ul data-v7="sv7-legend" className="mt-3 grid gap-1.5 text-note">
+					<ul data-v7="sv7-legend" className="mt-3 grid gap-1.5 text-more">
 						{groups.map((g) => (
 							<li key={g.name} className="grid grid-cols-legend items-center gap-2.5">
 								<i aria-hidden="true" className={cn('size-2.5 rounded-3', g.colour)} />

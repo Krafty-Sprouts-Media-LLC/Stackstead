@@ -53,12 +53,10 @@ var toolImages = []string{BuildkitImage, CaddyImage, ResticImage, RsyncImage, Ra
 
 // diskDirs are the helper's own folders, by group. Tests change them.
 var (
-	logDirs    = []string{LogRoot, ownLogDir}
+	logDirs    = []string{LogRoot}
 	backupDirs = []string{DefaultWALSpoolRoot, SnapshotRoot}
 )
 
-// ownLogDir is where the helper keeps its own log (#880).
-const ownLogDir = "/var/lib/stackstead/own-log"
 
 // normRef writes an image reference the way Docker lists it: "nginx" is
 // "docker.io/library/nginx:latest", so the same image matches however it
@@ -297,7 +295,7 @@ func (r *Reconciler) DiskReport(ctx context.Context) (proto.DiskReport, error) {
 	if du.ImagesTotal > unique {
 		rep.Kept += du.ImagesTotal - unique
 	}
-	rep.Logs += dirSize(logDirs...)
+	rep.Logs += dirSize(append(slices.Clone(logDirs), OwnLogDir(r.StateDir))...) // its own log too (#880, #1259)
 	rep.Backups = dirSize(backupDirs...)
 	for name := range other {
 		if strings.Contains(name, "dokploy") {
