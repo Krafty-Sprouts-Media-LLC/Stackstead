@@ -948,6 +948,34 @@ describe('Add an app, the Compose file it reads (#1127)', () => {
 		expect(calls.some((c) => c.path.endsWith('&composeFile=compose.yaml'))).toBe(true)
 	})
 
+	it('keeps the file it read when another cannot be read', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						composeFile: 'compose.prod.yaml',
+						composeFiles: ['compose.prod.yaml', 'compose.yaml'],
+					},
+					servers: [test01],
+				},
+			},
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2&composeFile=compose.yaml': {
+				status: 502,
+				body: { error: { code: 'github', message: 'GitHub did not answer.' } },
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('combobox', { name: 'Compose file it reads' }))
+		await userEvent.click(await screen.findByRole('option', { name: 'compose.yaml' }))
+		expect(await screen.findByText(/GitHub did not answer/)).toBeInTheDocument()
+		expect(screen.getByRole('combobox', { name: 'Compose file it reads' })).toHaveTextContent(
+			'compose.prod.yaml',
+		)
+	})
+
 	it('offers no choice when the repository has one Compose file', async () => {
 		api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {

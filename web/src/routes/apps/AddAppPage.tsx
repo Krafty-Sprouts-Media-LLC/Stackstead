@@ -282,9 +282,20 @@ function Proposed({
 	const w = useCurrentWorkspace()
 	// A Compose file the person picked to read instead (#1127).
 	const [composeFile, setComposeFile] = useState('')
+	// The file last read fine: a pick that cannot be read keeps it (#804).
+	const [readFile, setReadFile] = useState('')
 	const q = useQuery(proposalQuery(w.id, repo.installationId, repo.repoId, composeFile))
+	const last = useQuery({
+		...proposalQuery(w.id, repo.installationId, repo.repoId, readFile),
+		enabled: false,
+	})
+	useEffect(() => {
+		if (q.data) setReadFile(composeFile)
+	}, [q.data, composeFile])
+	const kept = q.isError && composeFile !== readFile ? last.data : undefined
+	const data = q.data ?? kept
 	// A proposal already read stays, even if a later read fails (#804).
-	if (!q.data)
+	if (!data)
 		return (
 			<Page lead="Reading the repository.">
 				{code}
@@ -299,10 +310,11 @@ function Proposed({
 		)
 	return (
 		<Choose
-			key={composeFile}
-			proposal={q.data.proposal}
-			servers={q.data.servers}
+			key={q.data ? composeFile : readFile}
+			proposal={data.proposal}
+			servers={data.servers}
 			onComposeFile={setComposeFile}
+			readError={kept && (q.error as Error).message}
 			prefer={prefer}
 			code={code}
 			onAnother={onAnother}
@@ -343,6 +355,7 @@ function Choose({
 	proposal,
 	servers,
 	onComposeFile,
+	readError,
 	prefer,
 	code,
 	onAnother,
@@ -351,6 +364,8 @@ function Choose({
 	servers: ServerFit[]
 	/** Reads the repository again with another of its Compose files (#1127). */
 	onComposeFile?: (file: string) => void
+	/** Why the Compose file last picked could not be read. */
+	readError?: string
 	prefer?: string
 	code: React.ReactNode
 	onAnother: () => void
@@ -654,6 +669,7 @@ function Choose({
 						/>
 					</p>
 				)}
+				{readError && <FormError>{readError}</FormError>}
 			</Section>
 
 			<Section title="What it is" count={`${kept.length} ${kept.length === 1 ? 'part' : 'parts'}`}>

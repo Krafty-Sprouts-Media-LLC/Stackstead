@@ -1,3 +1,5 @@
+// Tests for reading the proposal query: the Compose file a person picked
+// is passed on to the read (#1127).
 package api
 
 import (
