@@ -241,3 +241,42 @@ func TestImport_IntoTheAppGroupReadsTheAppValues(t *testing.T) {
 		t.Errorf("the import says queue could also read %v, want STRIPE_KEY", out["could"])
 	}
 }
+
+// Review of #881: a database kept as a plain part is waited for again by the
+// parts that wait for it to be healthy; a managed one is not.
+func TestImport_WaitsForADatabaseKeptAsAPart(t *testing.T) {
+	f := setupDB(t)
+	ctx := context.Background()
+	file := "services:\n  web:\n    image: teme/web:1.0\n    depends_on:\n      db: {condition: service_healthy}\n  db:\n    image: postgres:17\n"
+	f.must(t, dev, "compose.import", map[string]any{"environmentId": f.env, "file": file})
+	var waits string
+	if err := f.pool.QueryRow(ctx, `select coalesce(settings->>'waitFor', '') from services where environment_id = $1 and name = 'web'`, f.env).Scan(&waits); err != nil {
+		t.Fatal(err)
+	}
+	if waits != `["db"]` {
+		t.Fatalf("web waits for %s, want db", waits)
+	}
+}
+
+// Opus review of #881: a reimport keeps the wait on a database kept as a
+// plain part, and adds it for a database it makes as one.
+func TestReimport_WaitsForADatabaseKeptAsAPart(t *testing.T) {
+	f := setupDB(t)
+	ctx := context.Background()
+	file := "services:\n  web:\n    image: teme/web:1.0\n    depends_on:\n      db: {condition: service_healthy}\n  db:\n    image: postgres:17\n"
+	f.must(t, dev, "compose.import", map[string]any{"environmentId": f.env, "file": file})
+	changed := "services:\n  web:\n    image: teme/web:1.1\n    depends_on:\n      db: {condition: service_healthy}\n      cache: {condition: service_healthy}\n  db:\n    image: postgres:17\n  cache:\n    image: redis:7\n"
+	f.must(t, dev, "compose.reimport", map[string]any{"environmentId": f.env, "file": changed})
+	var waits []string
+	var raw []byte
+	if err := f.pool.QueryRow(ctx, `select coalesce(settings->'waitFor', '[]') from services where environment_id = $1 and name = 'web'`, f.env).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &waits); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(waits)
+	if !slices.Equal(waits, []string{"cache", "db"}) {
+		t.Fatalf("web waits for %v, want cache and db", waits)
+	}
+}

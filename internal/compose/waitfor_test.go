@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
 // depends_on with condition: service_healthy makes the part wait; a
@@ -63,4 +65,42 @@ func TestDependsOnServiceHealthyLowercase(t *testing.T) {
 			t.Fatalf("%s: %v", s.Name, err)
 		}
 	}
+}
+
+// A dropped wait is said: one on a service not made as a part warns; one on
+// a database Stackstead runs is kept aside, so the part waits for it again if
+// it is made a plain part (#881 review).
+func TestDroppedWaitsAreSaid(t *testing.T) {
+	p := ImportPlan{
+		Services: []PlannedService{
+			{Name: "web", Settings: settingsWaiting("ghost", "db", "installer", "Cache")},
+			{Name: "cache"},
+			{Name: "installer"},
+			{Name: "db"},
+		},
+		Databases: []PlannedDatabase{{Name: "db", Engine: "postgres"}},
+	}
+	waitsFor(&p)
+	web := p.Services[0]
+	if !slices.Equal(web.Settings.WaitFor, []string{"installer", "cache"}) || !slices.Equal(web.WaitsForDatabases, []string{"db"}) {
+		t.Fatalf("web = %+v", web)
+	}
+	var said []string
+	for _, l := range p.Report {
+		said = append(said, l.Text)
+	}
+	all := strings.Join(said, "\n")
+	if strings.Contains(all, "waits for Cache to be healthy, which is not made") {
+		t.Fatalf("a name in other letters is said dropped: %s", all)
+	}
+	if !strings.Contains(all, "web: waits for ghost to be healthy, which is not made as a part, so it does not wait for it.") ||
+		!strings.Contains(all, "web: waits for db, a database Stackstead runs, which is healthy before any part starts.") {
+		t.Fatalf("report = %s", all)
+	}
+}
+
+func settingsWaiting(names ...string) services.Settings {
+	s := services.Defaults()
+	s.WaitFor = names
+	return s
 }

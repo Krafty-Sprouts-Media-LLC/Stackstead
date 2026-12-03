@@ -303,3 +303,27 @@ func TestPromote_GroupOnceEachWithItsOwnImage(t *testing.T) {
 		t.Fatalf("live tags: web %q, api %q", web.LiveTag, api.LiveTag)
 	}
 }
+
+// Review of #1276: renaming the part the release step runs in, and copying
+// the environment, keep it named.
+func TestReleasePartKeptOnRenameAndCopy(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	gid := f.group(t, []string{"npm", "run", "migrate"}, f.web)
+	if _, err := f.pool.Exec(ctx, `update deploy_groups set release_part = 'web' where id = $1`, gid); err != nil {
+		t.Fatal(err)
+	}
+	owner := dev
+	owner.Role = "owner"
+	f.must(t, owner, "service.rename", map[string]any{"serviceId": f.web, "name": "site"})
+	var part string
+	_ = f.pool.QueryRow(ctx, `select coalesce(release_part, '') from deploy_groups where id = $1`, gid).Scan(&part)
+	if part != "site" {
+		t.Fatalf("after rename: %q, want site", part)
+	}
+	st := f.staging(t)
+	_ = f.pool.QueryRow(ctx, `select coalesce(release_part, '') from deploy_groups where environment_id = $1`, st).Scan(&part)
+	if part != "site" {
+		t.Fatalf("in the copy: %q, want site", part)
+	}
+}

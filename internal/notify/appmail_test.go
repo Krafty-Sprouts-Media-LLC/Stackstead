@@ -86,8 +86,9 @@ func (w *appWorld) own(t *testing.T, name string, shared bool, limitedTo ...uuid
 	if len(limitedTo) > 0 {
 		meta["limitedTo"] = limitedTo
 	}
-	if _, err := w.pool.Exec(context.Background(), `insert into variables (id, workspace_id, environment_id, service_id, name, next, next_value_sealed)
-		values ($1, $2, $3, $4, $5, $6, 'x')`, uuid.New(), w.ws, w.env, svc, name, meta); err != nil {
+	// Set now and staged alike, as after a deploy.
+	if _, err := w.pool.Exec(context.Background(), `insert into variables (id, workspace_id, environment_id, service_id, name, next, next_value_sealed, live, live_value_sealed)
+		values ($1, $2, $3, $4, $5, $6, 'x', $6, 'x')`, uuid.New(), w.ws, w.env, svc, name, meta); err != nil {
 		t.Fatal(err)
 	}
 }

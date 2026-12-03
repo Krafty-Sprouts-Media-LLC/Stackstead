@@ -125,23 +125,23 @@ func TestMailStoppedNamesWhatBlocksIt(t *testing.T) {
 		t.Fatalf("what %q todo %q", what, todo)
 	}
 	w.deployed(t, 2, []string{"DATABASE_URL"})
-	after, blocked, err := notify.MailStopped(ctx, w.pool, w.ws, w.svc)
-	if err != nil || after == nil || !blocked || strings.Join(after.Lost, ",") != strings.Join(nodeFilled, ",") {
-		t.Fatalf("after the deploy: %+v %v %v", after, blocked, err)
+	after, state, err := notify.MailStopped(ctx, w.pool, w.ws, w.svc)
+	if err != nil || after == nil || state != notify.MailBlocked || strings.Join(after.Lost, ",") != strings.Join(nodeFilled, ",") {
+		t.Fatalf("after the deploy: %+v %v %v", after, state, err)
 	}
 	// Another deploy, still blocked: nothing new stopped, but still blocked,
 	// so an open alert stays open.
 	w.deployed(t, 3, []string{"DATABASE_URL"})
-	if again, blocked, err := notify.MailStopped(ctx, w.pool, w.ws, w.svc); err != nil || again != nil || !blocked {
-		t.Fatalf("still blocked: %+v %v %v", again, blocked, err)
+	if again, state, err := notify.MailStopped(ctx, w.pool, w.ws, w.svc); err != nil || again != nil || state != notify.MailBlocked {
+		t.Fatalf("still blocked: %+v %v %v", again, state, err)
 	}
 	// Filled again at the next deploy: nothing to say.
 	if _, err := w.pool.Exec(ctx, `delete from variables where name = 'MAIL_SERVER'`); err != nil {
 		t.Fatal(err)
 	}
 	w.deployed(t, 4, nodeFilled)
-	if again, blocked, err := notify.MailStopped(ctx, w.pool, w.ws, w.svc); err != nil || again != nil || blocked {
-		t.Fatalf("filled again: %+v %v %v", again, blocked, err)
+	if again, state, err := notify.MailStopped(ctx, w.pool, w.ws, w.svc); err != nil || again != nil || state != notify.MailFilled {
+		t.Fatalf("filled again: %+v %v %v", again, state, err)
 	}
 }
 
@@ -284,5 +284,72 @@ func TestMailStoppedOnlyTheFrameworksNames(t *testing.T) {
 	stop, err := notify.MailWarning(context.Background(), w.pool, w.service(t), resolved())
 	if err != nil || stop == nil || slices.Contains(stop.Lost, "MAIL_HOST") {
 		t.Fatalf("stop = %+v %v", stop, err)
+	}
+}
+
+// openMailStopped opens a Mail stopped alert on the part.
+func (w *appWorld) openMailStopped(t *testing.T) {
+	t.Helper()
+	if _, err := w.pool.Exec(context.Background(), `insert into alerts (id, workspace_id, kind, subject_kind, subject_id, name, severity, opened_at, title, what, matters, todo)
+		values ($1, $2, 'mail-stopped', 'service', $3, 'web', 'action', now(), 'Mail stopped: web', 'w', 'm', 't')`, uuid.New(), w.ws, w.svc); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *appWorld) mailStoppedOpen(t *testing.T) bool {
+	t.Helper()
+	var open bool
+	_ = w.pool.QueryRow(context.Background(), `select exists (select 1 from alerts where kind = 'mail-stopped' and subject_id = $1 and state = 'open')`, w.svc).Scan(&open)
+	return open
+}
+
+// Turning the switch off closes Mail stopped at once, quietly: the mail was
+// not filled again, so nothing says it was (#1292 review).
+func TestMailSwitchOffClosesMailStopped(t *testing.T) {
+	w := newAppWorld(t, "node")
+	if err := w.switchOn(t, true); err != nil {
+		t.Fatal(err)
+	}
+	w.openMailStopped(t)
+	if err := w.switchOn(t, false); err != nil {
+		t.Fatal(err)
+	}
+	if w.mailStoppedOpen(t) {
+		t.Fatal("still open with the switch off")
+	}
+	var words string
+	_ = w.pool.QueryRow(context.Background(), `select summary from activity where action = 'alert.resolved' order by id desc limit 1`).Scan(&words)
+	if !strings.Contains(words, "turned off") || strings.Contains(words, "filled again") {
+		t.Fatalf("activity = %q", words)
+	}
+}
+
+// After a deploy, what blocks is what runs now: a staged mail server is not
+// named until it is deployed (#1292 review).
+func TestMailStoppedNamesWhatRuns(t *testing.T) {
+	ctx := context.Background()
+	w := newAppWorld(t, "node")
+	if err := w.switchOn(t, true); err != nil {
+		t.Fatal(err)
+	}
+	w.deployed(t, 1, nodeFilled)
+	if _, err := w.pool.Exec(ctx, `insert into variables (id, workspace_id, environment_id, service_id, name, next, next_value_sealed)
+		values ($1, $2, $3, $4, 'MAIL_SERVER', '{"version":1}', 'x')`, uuid.New(), w.ws, w.env, w.svc); err != nil { // staged only
+		t.Fatal(err)
+	}
+	if _, err := w.pool.Exec(ctx, `insert into variables (id, workspace_id, environment_id, service_id, name, live, live_value_sealed, next, next_value_sealed)
+		values ($1, $2, $3, $4, 'MAIL_HOST', '{"version":1}', 'x', '{"version":1}', 'x')`, uuid.New(), w.ws, w.env, w.svc); err != nil {
+		t.Fatal(err)
+	}
+	w.deployed(t, 2, []string{})
+	stop, state, err := notify.MailStopped(ctx, w.pool, w.ws, w.svc)
+	if err != nil || stop == nil || state != notify.MailBlocked || strings.Join(stop.Blockers, ",") != "MAIL_HOST" {
+		t.Fatalf("stop = %+v %v %v", stop, state, err)
+	}
+	if _, err := w.pool.Exec(ctx, `update services set use_workspace_mail = false where id = $1`, w.svc); err != nil {
+		t.Fatal(err)
+	}
+	if _, state, _ := notify.MailStopped(ctx, w.pool, w.ws, w.svc); state != notify.MailOff {
+		t.Fatalf("switch off: state %v", state)
 	}
 }

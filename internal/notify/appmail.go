@@ -112,26 +112,38 @@ func OwnSenderVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.
 }
 
 func ownVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, names []string) ([]string, error) {
-	own, _, _, err := setVariables(ctx, q, wsID, serviceID, names)
-	return own, err
+	set, err := setVariables(ctx, q, wsID, serviceID, names)
+	return set.own, err
 }
 
-// SharedMailVariables are the mail names the part's environment sets for it
-// (shared, not its own), sorted: Use does not remove those.
-func SharedMailVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID) ([]string, error) {
-	_, _, shared, err := setVariables(ctx, q, wsID, serviceID, append(AllMailNames(), senderNames...))
-	return shared, err
+// MailSet is where a part's own mail names (and senders) are set.
+type MailSet struct {
+	// Part: set on the part itself; Use removes these.
+	Part []string
+	// Shared: set by its environment for it; Use does not remove these. A
+	// name can be in both.
+	Shared []string
 }
 
-// setVariables are the names the part or its environment sets itself, the
-// others it has only as values copied from .env.example, and those of the
-// first set by its environment (shared), each sorted.
-func setVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, names []string) (own, example, sharedOwn []string, err error) {
+// MailVariablesSet says where the part's own mail names and senders are set.
+func MailVariablesSet(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID) (MailSet, error) {
+	set, err := setVariables(ctx, q, wsID, serviceID, append(AllMailNames(), senderNames...))
+	return MailSet{Part: set.part, Shared: set.shared}, err
+}
+
+// varSet are the names the part or its environment sets itself (own), the
+// others it has only as values copied from .env.example, and of the first,
+// those set on the part and those its environment shares, each sorted.
+type varSet struct {
+	own, example, part, shared []string
+}
+
+func setVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, names []string) (varSet, error) {
 	rows, err := q.Query(ctx, `select v.name, v.service_id, v.next, v.live from variables v join services s on s.environment_id = v.environment_id
 		where v.workspace_id = $1 and s.id = $2 and s.workspace_id = $1 and (v.service_id is null or v.service_id = $2) and v.name = any($3)`,
 		wsID, serviceID, names)
 	if err != nil {
-		return nil, nil, nil, err
+		return varSet{}, err
 	}
 	type r struct {
 		name       string
@@ -143,7 +155,7 @@ func setVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, 
 		return x, row.Scan(&x.name, &x.service, &x.next, &x.live)
 	})
 	if err != nil {
-		return nil, nil, nil, err
+		return varSet{}, err
 	}
 	// A value counts when a person set it: not one Add an app copied from
 	// the repository's .env.example (#1286 review), which what Stackstead
@@ -156,6 +168,12 @@ func setVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, 
 	// staged (a variable Use removed is gone), any other at what runs now.
 	// Anything else looks at both.
 	which, deploy := variables.DeployReads(ctx)
+	var out varSet
+	add := func(l *[]string, n string) {
+		if !slices.Contains(*l, n) {
+			*l = append(*l, n)
+		}
+	}
 	for _, x := range list {
 		if deploy && which == variables.Next {
 			x.live = x.next
@@ -165,23 +183,21 @@ func setVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, 
 		shared := x.service == nil
 		switch {
 		case reaches(x.next, shared) && !x.next.FromExample, reaches(x.live, shared) && !x.live.FromExample:
-			if !slices.Contains(own, x.name) {
-				own = append(own, x.name)
-			}
-			if shared && !slices.Contains(sharedOwn, x.name) {
-				sharedOwn = append(sharedOwn, x.name)
+			add(&out.own, x.name)
+			if shared {
+				add(&out.shared, x.name)
+			} else {
+				add(&out.part, x.name)
 			}
 		case reaches(x.next, shared), reaches(x.live, shared):
-			if !slices.Contains(example, x.name) {
-				example = append(example, x.name)
-			}
+			add(&out.example, x.name)
 		}
 	}
-	example = slices.DeleteFunc(example, func(n string) bool { return slices.Contains(own, n) })
-	slices.Sort(own)
-	slices.Sort(example)
-	slices.Sort(sharedOwn)
-	return own, example, sharedOwn, nil
+	out.example = slices.DeleteFunc(out.example, func(n string) bool { return slices.Contains(out.own, n) })
+	for _, l := range []*[]string{&out.own, &out.example, &out.part, &out.shared} {
+		slices.Sort(*l)
+	}
+	return out, nil
 }
 
 // AppMailAutomatic fills the mail variables of a part with the switch on,
@@ -193,8 +209,8 @@ func AppMailAutomatic(box *secrets.Box) func(ctx context.Context, q db.Querier, 
 		if err != nil || !on {
 			return nil, err
 		}
-		own, example, _, err := setVariables(ctx, q, s.WorkspaceID, s.ID, AllMailNames())
-		if err != nil || len(own) > 0 {
+		set, err := setVariables(ctx, q, s.WorkspaceID, s.ID, AllMailNames())
+		if err != nil || len(set.own) > 0 {
 			return nil, err
 		}
 		l, ok, err := GetAppsLogin(ctx, q, box, s.WorkspaceID)
@@ -207,7 +223,7 @@ func AppMailAutomatic(box *secrets.Box) func(ctx context.Context, q db.Querier, 
 		// A mail server or login copied from .env.example (MAIL_SERVER,
 		// EMAIL_HOST_USER) is left empty, so the apps' password never goes
 		// to the example's server (#1286 review).
-		for _, n := range example {
+		for _, n := range set.example {
 			if _, ok := out[n]; !ok {
 				out[n] = variables.Automatic{}
 			}
@@ -401,6 +417,9 @@ func registerAppMail(reg *actions.Registry, now func() time.Time) {
 			words := "Turned on the workspace's mail for " + label + ". It takes effect at its next deploy."
 			if !in.On {
 				words = "Turned off the workspace's mail for " + label + ". Its mail variables go at its next deploy."
+				if err := CloseMailStopped(ctx, tx, c.WorkspaceID, s.ID, "Mail stopped closed: the workspace's mail was turned off for "+label+"."); err != nil {
+					return actions.Result{}, err
+				}
 			}
 			return actions.Result{Output: map[string]any{"ok": true, "on": in.On},
 				Activity: activity.Entry{Summary: words, TargetKind: "service", TargetID: s.ID.String()}}, nil
