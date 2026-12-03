@@ -1,8 +1,9 @@
 // One server, V7
 // (redesign/v7 views/servers7.js, #1039): problems as flat strips; four chart cards
 // (CPU, memory, disk with its 90% line, network) over a range; what runs here as a
-// lined-up table; what it is as one strip of facts. What fills the disk, the
-// Move to menu and the Terminal of the control server are left out, not built. Its head and tabs (head.tsx) are shared with Settings
+// lined-up table beside what fills the disk (disk.tsx, #845); what it is as one
+// strip of facts. The Move to menu and the Terminal of the control server are
+// left out, not built. Its head and tabs (head.tsx) are shared with Settings
 // (ServerSection.tsx). The range is in the address (?range=).
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -26,6 +27,7 @@ import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
 import { useAppKey } from '@/routes/apps/PartChoice'
 import { partTrouble } from '@/routes/apps/trouble'
+import { DiskFill } from '@/routes/servers/disk'
 import { ServerHead } from '@/routes/servers/head'
 import { HelperLinkProblem } from '@/routes/servers/helperlink'
 import { type Software, usage } from '@/routes/servers/parts'
@@ -261,7 +263,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 					</section>
 				)}
 
-				<div className="grid grid-cols-1 gap-x-12 gap-y-9">
+				<div data-v7="v7c-grid" className="grid grid-cols-1 gap-x-12 gap-y-9 @map:grid-cols-map">
 					<Section
 						title="What runs here"
 						count={ov.isSuccess ? apps.length : undefined}
@@ -387,6 +389,9 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 							</div>
 						)}
 					</Section>
+					<aside data-v7="v7-side" className="grid min-w-0 content-start gap-x-12 gap-y-8.5">
+						<DiskFill ws={w.id} s={s} />
+					</aside>
 				</div>
 
 				<section>

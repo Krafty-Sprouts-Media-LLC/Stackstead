@@ -30,6 +30,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/investigate"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/mcp"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
@@ -113,6 +114,12 @@ type Deps struct {
 	// LogJobs runs log search jobs on helpers (the deploy engine); it
 	// enables searching kept output.
 	LogJobs LogJobs
+	// OwnLog is the control server's own log (#880); nil answers that none
+	// is kept. OwnSecrets are the secrets the control server is started
+	// with (its database password, its master key), hidden in it as well as
+	// every service's and every secret it keeps in its database (#1259).
+	OwnLog     *logkeep.Own
+	OwnSecrets []string
 	// Files moves files in and out of volumes as streams (issue #815); nil
 	// leaves the Files tab's listing and edits only, when LogJobs is set.
 	Files *filesvc.Transport
@@ -432,7 +439,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	if d.Servers != nil {
 		s.mountServers(h)
+		s.mountDisk(h)
 	}
+	s.mountOwnLogs(h)
 	if d.Control != nil {
 		s.mountControl(h)
 	}

@@ -9,12 +9,12 @@ description: Pick a GitHub repository; Stackstead reads it, proposes the app's p
 
 - A [server](/add-a-server/) shows **Online**.
 - GitHub is connected and shares the repository (see [Build from Git](/build-from-git/), *Connect GitHub*).
-- You are an **owner or admin**: adding an app makes a project and the databases Stackstead runs.
+- You are an **owner or admin**: adding an app makes the app and the databases Stackstead runs.
 
 ## Steps
 
-1. Choose **New**, **App** (or **Add an app** on Projects, or on Home's guide).
-2. Under **Where its code is**, type part of the repository's name and choose it.
+1. Choose **New**, **App** (or **Add an app** on the **Apps** page, or on Home's guide).
+2. Under **Where its code is**, keep **GitHub**, type part of the repository's name and choose it. **An image** and **A Compose file** are greyed and say **Coming soon**; an app whose image your CI builds goes in through its repository too, see [An app your CI builds](/an-app-your-ci-builds/). **From Dokploy** starts [a move](/move-from-dokploy/).
 3. Read **What Stackstead found**: the Compose file and its services, the Dockerfile and its folder, the port it answers on, and the variables in `.env.example`.
 4. Under **What it is**, check the parts:
    - Parts **built from the repository** use the Dockerfile the Compose file names, or the one Stackstead found. Change the port or memory if you need to.

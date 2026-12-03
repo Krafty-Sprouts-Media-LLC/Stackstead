@@ -306,8 +306,12 @@ func (u *Upgrades) RunRehearsal(ctx context.Context, st RehearsalStart) {
 func RehearsalSummary(name, version string, r Rehearsal) string {
 	switch r.State {
 	case RunPassed:
-		return fmt.Sprintf("PostgreSQL %s tried on a copy of %s: the same rows in all %d tables and the same answers. The move took %s. Nothing live changed.",
+		s := fmt.Sprintf("PostgreSQL %s tried on a copy of %s: the same rows in all %d tables and the same answers. The move took %s. Nothing live changed.",
 			version, name, r.Tables, tookWords(r.TookMs))
+		if r.Reason != "" { // the copy lost its tables' owners (#1268)
+			s += " " + r.Reason
+		}
+		return s
 	case RunFailed:
 		if len(r.Differences) == 0 {
 			return fmt.Sprintf("Trying PostgreSQL %s on a copy of %s failed: %s. Nothing live changed.", version, name, strings.TrimSuffix(r.Reason, "."))
@@ -316,7 +320,11 @@ func RehearsalSummary(name, version string, r Rehearsal) string {
 		if len(d) > 10 {
 			d, more = d[:10], fmt.Sprintf("; and %d more", len(r.Differences)-10)
 		}
-		return fmt.Sprintf("PostgreSQL %s tried on a copy of %s did not match: %s%s. Nothing live changed.", version, name, strings.Join(d, "; "), more)
+		s := fmt.Sprintf("PostgreSQL %s tried on a copy of %s did not match: %s%s. Nothing live changed.", version, name, strings.Join(d, "; "), more)
+		if r.Reason != "" { // what the copies said about the owners (#1290)
+			s += " " + r.Reason
+		}
+		return s
 	default:
 		return fmt.Sprintf("Could not try PostgreSQL %s on a copy of %s: %s Nothing live changed.", version, name, r.Reason)
 	}

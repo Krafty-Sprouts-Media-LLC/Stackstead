@@ -125,3 +125,29 @@ func TestDeletedAppBackupsAPI(t *testing.T) {
 		t.Fatalf("unknown restore = %d, want 404", code)
 	}
 }
+
+// The screen asks before a save that lowers a keep: the API says whether
+// it does, and about how many points go (#1271).
+func TestBackupPolicyLowering(t *testing.T) {
+	e := newBackupEnv(t)
+	c, ws := e.admin()
+	p := backups.Policy{WorkspaceID: uuid.MustParse(ws), Name: "Long", Every: "day", At: "03:00", KeepDaily: 7, KeepMonthly: 24}
+	if err := backups.SavePolicy(context.Background(), e.deps.Pool, &p); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/workspaces/" + ws + "/backups/policies/" + p.ID.String() + "/lowering"
+	code, out := e.do(c, "POST", path, map[string]any{"keepDaily": 7, "keepMonthly": 6})
+	if code != 200 || out["lowers"] != true || out["removes"] != float64(0) || !strings.Contains(out["words"].(string), "fewer") {
+		t.Fatalf("lowering = %d %v", code, out)
+	}
+	code, out = e.do(c, "POST", path, map[string]any{"keepDaily": 14, "keepMonthly": 24})
+	if code != 200 || out["lowers"] != false {
+		t.Fatalf("raising = %d %v", code, out)
+	}
+	// Only those who may save a policy are told what a save would remove
+	// (#1290).
+	dev, _ := e.join(c, ws, "dev@example.com", "developer")
+	if code, _ := e.do(dev, "POST", path, map[string]any{"keepDaily": 7, "keepMonthly": 6}); code != 403 {
+		t.Fatalf("developer lowering = %d, want 403", code)
+	}
+}

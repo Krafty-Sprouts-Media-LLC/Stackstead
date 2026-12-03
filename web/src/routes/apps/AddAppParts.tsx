@@ -241,3 +241,35 @@ function engineName(p: Part): string {
 	const n = p.engine ? (names[p.engine] ?? p.engine) : p.name
 	return p.version ? `${n} ${p.version.split('.')[0]}` : n
 }
+
+/**
+ * A service only in a Compose profile, which `docker compose up` does not
+ * start: left out unless kept, with what it needs kept beside it (#1278).
+ */
+export function ProfiledCard({ part, onKeep }: { part: Part; onKeep: (keep: boolean) => void }) {
+	const kept = part.kind !== 'left-out'
+	return (
+		<div className="flex items-start gap-3.5 py-2">
+			<span className="grid size-7.5 shrink-0 place-items-center rounded-lg bg-fill text-ink-3">
+				<BoxIcon className="size-4" aria-hidden="true" />
+			</span>
+			<div className="min-w-0 flex-1">
+				<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+					<p>
+						<b className="font-semibold">{part.name}</b>{' '}
+						<span className="text-ink-3">
+							{kept ? 'kept' : 'left out'}, in the {(part.profiles ?? []).join(', ')} profile
+						</span>
+					</p>
+					<span className="flex items-center gap-2 text-note">
+						Keep it
+						<Switch aria-label={`Keep ${part.name}`} checked={kept} onCheckedChange={onKeep} />
+					</span>
+				</div>
+				{part.needs && part.needs.length > 0 && (
+					<p className="text-note text-ink-3">Needs {part.needs.join(', ')}, kept with it.</p>
+				)}
+			</div>
+		</div>
+	)
+}

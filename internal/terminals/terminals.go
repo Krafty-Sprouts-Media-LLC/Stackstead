@@ -458,7 +458,7 @@ func (s *Session) openMessage(t Target) proto.TermOpen {
 		switch s.Info.Engine {
 		case databases.Postgres:
 			o.Client = proto.TermPsql
-		case databases.Redis:
+		case databases.Redis, databases.Valkey:
 			o.Client = proto.TermRedis
 		default:
 			o.Client = proto.TermShell

@@ -124,3 +124,90 @@ func TestRunOnceDiskWeightFallsBack(t *testing.T) {
 		t.Fatalf("%d containers left behind", n)
 	}
 }
+
+// closedWriter takes n bytes, then fails, as a pipe whose reader stopped.
+type closedWriter struct{ n int }
+
+func (w *closedWriter) Write(p []byte) (int, error) {
+	if w.n <= 0 {
+		return 0, io.ErrClosedPipe
+	}
+	w.n -= len(p)
+	return len(p), nil
+}
+
+// #1268: when whoever reads the output stops (pg_restore reading only a
+// dump's table of contents), the container is stopped too, instead of
+// hanging on a full output pipe until the job's time runs out.
+func TestRunOnceStoppedReaderStops(t *testing.T) {
+	d, _, run := setup(t)
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_, err := d.RunOnce(ctx, oneShot(run, "sh", "-c", "yes 0123456789abcdef | head -c 200000000; sleep 60"), nil, &closedWriter{n: 1024})
+	if err == nil || !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("err = %v, want the closed pipe", err)
+	}
+	if time.Since(start) > 30*time.Second {
+		t.Fatal("the container was not stopped")
+	}
+	if n := leftOver(t, run); n != 0 {
+		t.Fatalf("%d containers left behind", n)
+	}
+}
+
+// #1290: a one-off keeps nothing in Docker's log: a restore's restic dump
+// prints the whole database, which would otherwise sit under /var/lib/docker
+// (twice the disk, and a plain copy of the data) until the container goes.
+func TestRunOnceKeepsNoDockerLog(t *testing.T) {
+	d, _, run := setup(t)
+	c, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	seen := make(chan string, 1)
+	go func() {
+		for range 100 {
+			list, _ := c.ContainerList(context.Background(), client.ContainerListOptions{All: true, Filters: client.Filters{}.Add("label", "stackstead.test="+run)})
+			if len(list.Items) > 0 {
+				in, err := c.ContainerInspect(context.Background(), list.Items[0].ID, client.ContainerInspectOptions{})
+				if err == nil && in.Container.HostConfig != nil {
+					seen <- in.Container.HostConfig.LogConfig.Type
+					return
+				}
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		seen <- "not seen"
+	}()
+	if _, err := d.RunOnce(context.Background(), oneShot(run, "sh", "-c", "echo secret-dump; sleep 3"), nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-seen; got != "none" {
+		t.Fatalf("log driver = %q, want none", got)
+	}
+}
+
+// #1290: a one-off whose time runs out ends then, even when it prints
+// nothing more (a restic stalled on its storage).
+func TestRunOnceEndsWhenItsTimeRunsOut(t *testing.T) {
+	d, _, run := setup(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	start := time.Now()
+	var out bytes.Buffer
+	_, err := d.RunOnce(ctx, oneShot(run, "sh", "-c", "echo started; sleep 600"), nil, &out)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want its time ran out", err)
+	}
+	if !strings.Contains(out.String(), "started") {
+		t.Fatalf("output = %q: it ran out of time before it was running, so the stalled stream was not tested", out.String())
+	}
+	if time.Since(start) > 30*time.Second {
+		t.Fatalf("it ended after %s, its time was 3s", time.Since(start))
+	}
+	if n := leftOver(t, run); n != 0 {
+		t.Fatalf("%d containers left behind", n)
+	}
+}

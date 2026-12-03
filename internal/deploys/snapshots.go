@@ -86,6 +86,10 @@ func (r *deployRun) snapshots(ctx context.Context, server uuid.UUID) error {
 	if err != nil {
 		return err
 	}
+	// A database never deployed holds no data yet: an app's first deploy
+	// starts it with nothing to keep (#1195). A deleted app brought back
+	// has its data restored before it, from a backup point that is kept.
+	dbs = slices.DeleteFunc(dbs, func(x services.Service) bool { return x.LiveSettings == nil })
 	// An update of a database's own image takes a snapshot of it first.
 	if r.req.snapshotSelf {
 		for _, id := range r.d.ServiceIDs {
@@ -301,7 +305,9 @@ func (e *Engine) restore(ws uuid.UUID, actor actions.Actor, snap databases.Snaps
 		note("The restore of " + db.Name + " failed, so nothing changed: " + strings.TrimPrefix(res.Message, "The restore failed, so nothing changed: "))
 		return
 	}
-	note("Restored " + db.Name + " to the snapshot taken " + snap.TakenAt.Format("2 Jan 15:04") + ".")
+	// The helper says how the tables' owners came back, when there is
+	// something to say (#1268).
+	note(strings.TrimSpace("Restored " + db.Name + " to the snapshot taken " + snap.TakenAt.Format("2 Jan 15:04") + ". " + res.Detail))
 	if prev == nil {
 		return
 	}

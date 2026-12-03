@@ -60,6 +60,7 @@ func TestStopped(t *testing.T) {
 		{`psql -c "DROP TABLE users"`, appCtx, "the table users"},
 		{"psql app -c 'truncate orders'", appCtx, "empties the table orders"},
 		{"redis-cli -h cache -a x FLUSHALL", appCtx, "every key"},
+		{"valkey-cli -h cache FLUSHALL", appCtx, "every key"}, // #864
 	}
 	for _, c := range cases {
 		words, ok := Check(c.line, c.ctx)

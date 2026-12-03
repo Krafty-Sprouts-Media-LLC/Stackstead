@@ -229,6 +229,9 @@ func RegisterActions(reg *actions.Registry) {
 			if err := s.Settings.Check(); err != nil {
 				return actions.Result{}, err
 			}
+			if slices.Contains(s.Settings.WaitFor, s.Name) {
+				return actions.Result{}, actions.Invalid(s.Name + " cannot wait for itself. Name the other parts it starts after.")
+			}
 			if err := NamesFree(ctx, tx, s.EnvironmentID, s.ID, append([]string{s.Name}, s.Settings.Aliases...)); err != nil {
 				return actions.Result{}, err
 			}
@@ -276,6 +279,20 @@ func RegisterActions(reg *actions.Registry) {
 			}
 			if _, err := tx.Exec(ctx, `update services set name = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID, name); err != nil {
 				return actions.Result{}, err
+			}
+			// A release step that runs in its image keeps doing so (#1267).
+			if _, err := tx.Exec(ctx, `update deploy_groups set release_part = $4 where workspace_id = $1 and environment_id = $2 and release_part = $3`,
+				c.WorkspaceID, s.EnvironmentID, s.Name, name); err != nil {
+				return actions.Result{}, err
+			}
+			// A part that waits for it to be healthy goes on doing so (#881).
+			for _, col := range []string{"settings", "live_settings"} {
+				if _, err := tx.Exec(ctx, `update services set `+col+` = jsonb_set(`+col+`, '{waitFor}',
+					(select jsonb_agg(case when x = $3 then $4 else x end) from jsonb_array_elements_text(`+col+`->'waitFor') x))
+					where workspace_id = $1 and environment_id = $2 and `+col+`->'waitFor' @> to_jsonb($3::text)`,
+					c.WorkspaceID, s.EnvironmentID, s.Name, name); err != nil {
+					return actions.Result{}, err
+				}
 			}
 			return actions.Result{
 				Output: map[string]any{"ok": true},
@@ -511,13 +528,21 @@ func RegisterActions(reg *actions.Registry) {
 			if _, err := tx.Exec(ctx, `update services set group_id = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID, in.GroupID); err != nil {
 				return actions.Result{}, err
 			}
-			reads, could, dropped, err := variables.MoveGroup(ctx, tx, c.WorkspaceID, s.EnvironmentID, s.ID, s.GroupID, in.GroupID)
+			reads, could, dropped, kept, err := variables.MoveGroup(ctx, tx, c.WorkspaceID, s.EnvironmentID, s.ID, s.GroupID, in.GroupID)
 			if err != nil {
 				return actions.Result{}, err
 			}
+			note := valuesNote(reads, could, dropped)
+			if len(kept) > 0 {
+				them := "them"
+				if len(kept) == 1 {
+					them = "it"
+				}
+				note += " It still reads " + strings.Join(kept, ", ") + ": it is the only part listed, and taking it off would give " + them + " to every part."
+			}
 			return actions.Result{
-				Output:   map[string]any{"ok": true, "reads": nonNil(reads), "could": nonNil(could), "noLonger": nonNil(dropped)},
-				Activity: activity.Entry{Summary: summary + valuesNote(reads, could, dropped), TargetKind: "service", TargetID: s.ID.String()},
+				Output:   map[string]any{"ok": true, "reads": nonNil(reads), "could": nonNil(could), "noLonger": nonNil(dropped), "stillReads": nonNil(kept)},
+				Activity: activity.Entry{Summary: summary + note, TargetKind: "service", TargetID: s.ID.String()},
 			}, nil
 		},
 	})

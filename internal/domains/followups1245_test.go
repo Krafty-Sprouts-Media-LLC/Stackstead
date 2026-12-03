@@ -1,9 +1,8 @@
 // #1245 items 1 and 2, and #1204: an IPv4/IPv6 change keeps Cloudflare's
 // proxy on a record; a record left alone because the owner changed it is
 // said, in Activity and on the address; domain.add's Cloudflare change and
-// the record sweep never act on one host at the same time, a failed commit
-// leaves no record nothing tracks, and a tracked record that went missing is
-// made again.
+// the record sweep never act on one host at the same time, and a failed
+// commit leaves no record nothing tracks.
 package domains_test
 
 import (
@@ -160,7 +159,7 @@ func TestReAddDuringASweepKeepsTheRecord(t *testing.T) {
 	f, certs, z := setupZone(t)
 	ctx := context.Background()
 	made := f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
-	f.deps.Certs = nil // sweeps are run below
+	f.setCerts(nil) // sweeps are run below
 	z.mu.Lock()
 	z.failDeletes = 1
 	z.mu.Unlock()
@@ -169,7 +168,7 @@ func TestReAddDuringASweepKeepsTheRecord(t *testing.T) {
 	if recs := z.find("shop.example.com"); len(recs) != 1 {
 		t.Fatalf("setup: records = %v", recs)
 	}
-	f.deps.Certs = certs
+	f.setCerts(certs)
 
 	gotten, release := make(chan struct{}), make(chan struct{})
 	z.mu.Lock()
@@ -205,22 +204,6 @@ func TestReAddDuringASweepKeepsTheRecord(t *testing.T) {
 	}
 	if recs := z.find("shop.example.com"); len(recs) != 1 || recs[0]["content"] != "203.0.113.7" {
 		t.Fatalf("the domain added again has no record: %v", recs)
-	}
-}
-
-// #1204: a tracked record that went missing at Cloudflare is made again by
-// the next sync, with the proxy setting it was added with.
-func TestSyncRemakesAMissingTrackedRecord(t *testing.T) {
-	f, certs, z := setupZone(t)
-	ctx := context.Background()
-	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com", "proxied": true})
-	z.mu.Lock()
-	z.records = nil
-	z.mu.Unlock()
-	certs.SyncRecords(ctx)
-	recs := z.find("shop.example.com")
-	if len(recs) != 1 || recs[0]["content"] != "203.0.113.7" || recs[0]["proxied"] != true {
-		t.Fatalf("the missing record was not made again: %v", recs)
 	}
 }
 
@@ -272,10 +255,10 @@ func TestManyAddsWaitingForASyncDoNotHang(t *testing.T) {
 	}
 }
 
-// #1245 review: a tracked record from before Stackstead kept the proxy
-// setting, gone from Cloudflare, is not made again (made unproxied, it could
-// expose the server's address), and that is said; one still there has its
-// setting learned, so it can be made again later.
+// #1245 review: a record Stackstead never made whose proxy setting is not
+// known is not made (made unproxied, it could expose the server's address),
+// and that is said; one still there has its setting learned. Since #1249,
+// one Stackstead made that is gone was removed by the owner: not made again.
 func TestMissingRecordWithUnknownProxyIsNotRemade(t *testing.T) {
 	f, certs, z := setupZone(t)
 	ctx := context.Background()
@@ -284,16 +267,11 @@ func TestMissingRecordWithUnknownProxyIsNotRemade(t *testing.T) {
 	if _, err := f.pool.Exec(ctx, `update dns_records set proxied = null`); err != nil {
 		t.Fatal(err)
 	}
-	z.setProxied("blog.example.com")
-	z.mu.Lock()
-	var kept []map[string]any
-	for _, r := range z.records {
-		if r["name"] != "shop.example.com" {
-			kept = append(kept, r)
-		}
+	if _, err := f.pool.Exec(ctx, `update dns_records set made = false where host = 'shop.example.com'`); err != nil {
+		t.Fatal(err)
 	}
-	z.records = kept
-	z.mu.Unlock()
+	z.setProxied("blog.example.com")
+	z.drop("shop.example.com")
 	certs.SyncRecords(ctx)
 	if recs := z.find("shop.example.com"); len(recs) != 0 {
 		t.Fatalf("a record whose proxy setting is not known was made again: %v", recs)
@@ -305,16 +283,16 @@ func TestMissingRecordWithUnknownProxyIsNotRemade(t *testing.T) {
 	if err := f.pool.QueryRow(ctx, `select proxied from dns_records where host = 'blog.example.com'`).Scan(&proxied); err != nil || proxied == nil || !*proxied {
 		t.Fatalf("the setting of a record still there was not learned: %v, %v", proxied, err)
 	}
-	// Learned, so once gone it comes back proxied, and that is said.
-	z.mu.Lock()
-	z.records = nil
-	z.mu.Unlock()
+	// Learned, so added back after the owner removed it, it comes back proxied.
+	z.drop("blog.example.com")
 	certs.SyncRecords(ctx)
-	if recs := z.find("blog.example.com"); len(recs) != 1 || recs[0]["proxied"] != true {
-		t.Fatalf("blog's record: %v", recs)
+	if recs := z.find("blog.example.com"); len(recs) != 0 {
+		t.Fatalf("blog's removed record was made again: %v", recs)
 	}
-	if n := activityCount(t, f, "dns.record_remade", "blog.example.com"); n != 1 {
-		t.Fatalf("%d Activity lines for the record made again, want 1", n)
+	f.must(t, admin, "dns.add_back", map[string]any{"host": "blog.example.com"})
+	certs.WaitBackground()
+	if recs := z.find("blog.example.com"); len(recs) != 1 || recs[0]["proxied"] != true {
+		t.Fatalf("blog's record added back: %v", recs)
 	}
 }
 

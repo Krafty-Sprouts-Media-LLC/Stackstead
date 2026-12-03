@@ -17,7 +17,7 @@ description: Move a Dokploy project onto a Stackstead server, service by service
 
 ## 1. Connect
 
-Open **New, Import from Dokploy**. Paste Dokploy's address and the API key, choose the project and the server it moves to.
+Open **Moving in from Dokploy** (from **Add an app**, choose **From Dokploy**), and choose **Start a move**. Paste Dokploy's address and the API key, choose the project and the server it moves to.
 
 Stackstead then shows, for each Dokploy server the project uses, one line to run there as root. It adds a key that only your Stackstead server can use (it is limited to that server's address), for this move only, with no terminal and no forwarding. The line that removes it is shown beside it; Stackstead runs it for you when you finish.
 
@@ -44,7 +44,7 @@ Apps keep answering to their Dokploy names, so an app that connects to `postgres
 
 ## 3. Copy
 
-Choose **Make the project and copy**. Stackstead makes the project and its environments, staged, then copies each service's data straight from the Dokploy server to yours: databases first (Postgres by a dump, Redis by its saved file), then volumes and folders (a Compose stack's named volumes included), then the images Dokploy built. Only the services with a domain start, on temporary addresses, so you can try them; workers and scheduled jobs wait for their switch, so nothing runs twice. Dokploy still serves every visitor.
+Choose **Make <project name> and copy** under **The report**. Stackstead makes the project and its environments, staged, then copies each service's data straight from the Dokploy server to yours: databases first (Postgres by a dump, Redis by its saved file), then volumes and folders (a Compose stack's named volumes included), then the images Dokploy built. Only the services with a domain start, on temporary addresses, so you can try them; workers and scheduled jobs wait for their switch, so nothing runs twice. Dokploy still serves every visitor.
 
 Each copy is counted on both sides (rows per table, newest row, files and their size), for information.
 

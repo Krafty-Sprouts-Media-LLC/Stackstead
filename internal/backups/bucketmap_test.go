@@ -230,3 +230,25 @@ func TestBucketMapRemovedDatabaseKeepsOnlyLivingHistory(t *testing.T) {
 		t.Fatalf("the workspace README still points at deleted history:\n%s", m["stackstead/"+x.ws.String()+"/README.txt"])
 	}
 }
+
+// #1288: a Valkey's steps name Valkey and the version to start, never Redis;
+// the storage's own README names Valkey beside Redis.
+func TestBucketReadmeValkeyStepsSayValkey(t *testing.T) {
+	r := backups.WorkspaceReadme([]backups.MapPart{{ServiceID: uuid.New(), App: "Shop", Environment: "production",
+		Name: "cache", Kind: "database", Engine: "valkey", Version: "9", Parts: []string{backups.PartDatabase}}})
+	at := strings.Index(r, "restic dump")
+	if at < 0 {
+		t.Fatalf("no steps:\n%s", r)
+	}
+	steps := r[at:]
+	if strings.Contains(steps, "Redis") || !strings.Contains(steps, "With Valkey stopped") || !strings.Contains(steps, "(Valkey 9)") {
+		t.Fatalf("Valkey steps:\n%s", steps)
+	}
+	if !strings.Contains(steps, "appendonlydir") {
+		t.Fatalf("Valkey steps lack the append-only base:\n%s", steps)
+	}
+	kit := backups.KitText(nil, uuid.New())
+	if !strings.Contains(kit, "(Redis or Valkey;") {
+		t.Fatalf("kit README = %s", kit)
+	}
+}

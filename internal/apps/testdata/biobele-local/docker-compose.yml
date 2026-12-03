@@ -1,0 +1,122 @@
+# biobele's Compose file (Krafty-Sprouts-Media-LLC/biobele), local passwords replaced (#1278).
+# @file         docker-compose.yml
+# @purpose      The local Postgres V3 develops and tests against. 5446 because 5432-5435 and
+#               5437 are taken by other projects on the owner's machine. The `trial` profile
+#               adds the two light workers the job engine trial (plan 0.5) runs; a plain
+#               `docker compose up` never starts them (worker-a and worker-b, one image, two
+#               containers: the second is the trial's "second machine"). The `workers` profile
+#               runs V3's four workers (plan 0.10a), each from its own target of one Dockerfile:
+#               light, graphics, video and audio (locally, `npm run worker` runs one role).
+# @consumed-by  npm run db:up; the engine trial (packages/jobs/src/trial/run-trial.ts, which sets
+#               the trial's worker settings for each scenario)
+# @system-tag   biobele/deploy
+
+name: biobele-v3
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: biobele
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: postgres
+    ports:
+      - "5446:5432"
+    volumes:
+      - biobele_v3_pgdata:/var/lib/postgresql
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+  # The light worker, twice. run-trial.ts sets WORKER_CONCURRENCY, TRIAL_UNIT_JOB_MS and
+  # TRIAL_GAUGE_KEY in its own environment before it starts them. Inside Docker the workers reach
+  # Postgres by service name on its own port. A clean stop is given 60 seconds, longer than pg-boss's 30-second
+  # wait for the jobs in hand, so `docker compose stop` is never cut short by docker's 10-second default.
+  worker-a:
+    build: &light-worker-build
+      context: .
+      dockerfile: apps/workers/Dockerfile
+      target: light
+    image: biobele-v3-worker-light:trial
+    profiles: ["trial"]
+    depends_on:
+      - postgres
+    stop_grace_period: 60s
+    environment: &light-worker-environment
+      WORKER_JOBS: trial
+      WORKER_NAME: a
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-10}
+      TRIAL_UNIT_JOB_MS: ${TRIAL_UNIT_JOB_MS:-100}
+      TRIAL_GAUGE_KEY: ${TRIAL_GAUGE_KEY:-provider:fake}
+      TRIAL_DATABASE_BASE_URL: "postgresql://biobele:dev@postgres:5432/"
+
+  worker-b:
+    build: *light-worker-build
+    image: biobele-v3-worker-light:trial
+    profiles: ["trial"]
+    depends_on:
+      - postgres
+    stop_grace_period: 60s
+    environment:
+      <<: *light-worker-environment
+      WORKER_NAME: b
+
+  # V3's four workers in containers. Opt in with --profile workers. The AI keys are the ones set
+  # in /admin, read from the database with ENCRYPTION_KEY, which comes from the shell, never from a
+  # file baked into an image. Each serves only its own kinds of run (WORKER_ROLE, set by its target).
+  worker-light:
+    build: *light-worker-build
+    image: biobele-v3-worker-light:latest
+    profiles: ["workers"]
+    depends_on:
+      - postgres
+    stop_grace_period: 60s
+    environment: &v3-worker-environment
+      DATABASE_URL: "postgresql://biobele:dev@postgres:5432/biobele_v3"
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      # On this machine the workers keep made files in their folder until R2 is saved in /admin;
+      # in production (the image's own setting) a worker with no R2 settings refuses to start.
+      NODE_ENV: ${WORKER_NODE_ENV:-development}
+
+  worker-graphics:
+    build:
+      context: .
+      dockerfile: apps/workers/Dockerfile
+      target: graphics
+    image: biobele-v3-worker-graphics:latest
+    profiles: ["workers"]
+    # Chrome keeps pages in shared memory; Docker's default 64 MB is too little.
+    shm_size: ${CHROME_WORKER_SHM:-1gb}
+    depends_on:
+      - postgres
+    stop_grace_period: 60s
+    environment: *v3-worker-environment
+
+  # Filming the widest video needed about 2 GB free (the video gate's own measure, plan 0.7);
+  # 3 GB leaves room for Node and ffmpeg beside Chrome. One film at a time per video worker.
+  worker-video:
+    build:
+      context: .
+      dockerfile: apps/workers/Dockerfile
+      target: video
+    image: biobele-v3-worker-video:latest
+    profiles: ["workers"]
+    depends_on:
+      - postgres
+    stop_grace_period: 60s
+    mem_limit: ${VIDEO_WORKER_MEMORY:-3g}
+    shm_size: ${CHROME_WORKER_SHM:-1gb}
+    environment: *v3-worker-environment
+
+  worker-audio:
+    build:
+      context: .
+      dockerfile: apps/workers/Dockerfile
+      target: audio
+    image: biobele-v3-worker-audio:latest
+    profiles: ["workers"]
+    depends_on:
+      - postgres
+    stop_grace_period: 60s
+    environment: *v3-worker-environment
+
+volumes:
+  biobele_v3_pgdata:

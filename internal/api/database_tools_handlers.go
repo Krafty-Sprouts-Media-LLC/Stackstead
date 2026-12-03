@@ -6,6 +6,7 @@
 package api
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"time"
@@ -57,7 +58,11 @@ func (s *server) databaseVersion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	suggest := running != "" && newest != "" && databases.NewerVersion(newest, running) && newest != dismissed
-	writeJSON(w, 200, map[string]any{"running": running, "newest": newest, "checkedAt": checked, "suggest": suggest})
+	var engine string
+	if d, err := databases.Of(x); err == nil {
+		engine = databases.EngineName(cmp.Or(d.Engine, databases.Postgres))
+	}
+	writeJSON(w, 200, map[string]any{"running": running, "newest": newest, "checkedAt": checked, "suggest": suggest, "engine": engine})
 }
 
 // topStatementsShown is how many statements the part panel lists.

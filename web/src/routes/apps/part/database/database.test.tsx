@@ -181,8 +181,10 @@ describe('no Databases pages', () => {
 			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
 		})
 		const router = renderAt(`${SETTINGS}?sec=parts`)
+		// Its parts ends with Add a part (redesign/v7 settings7.js s7Parts); a database is one of its choices.
+		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
 		await userEvent.click(
-			await screen.findByRole('button', { name: 'Add PostgreSQL or Redis' }, { timeout: 5000 }),
+			await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Database/ }),
 		)
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.type(within(dialog).getByLabelText('Name'), 'orders-db')
@@ -198,12 +200,38 @@ describe('no Databases pages', () => {
 		await waitFor(() => expect(router.state.location.href).toBe('/w1/apps/p1/settings?part=app-db'))
 	}, 20_000) // types, clicks and navigates: slow on a cold start
 
-	it('developers are told only owners and admins add one', async () => {
+	it('adding a Valkey says how it differs from Redis and sends Valkey 9 with its settings (#864)', async () => {
+		const calls = api('owner', PG, {
+			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
+		})
+		renderAt(`${SETTINGS}?sec=parts`)
+		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
+		await userEvent.click(
+			await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Database/ }),
+		)
+		const dialog = await screen.findByRole('dialog')
+		const engines = within(dialog).getByRole('radiogroup', { name: 'Engine' })
+		for (const sentence of [/Relational data/, /Redis Ltd's own/, /open-source fork of Redis/])
+			expect(within(engines).getByText(sentence)).toBeInTheDocument()
+		await userEvent.click(within(engines).getByRole('radio', { name: /Valkey/ }))
+		expect(within(dialog).getByText('Valkey 9')).toBeInTheDocument()
+		await userEvent.type(within(dialog).getByLabelText('Name'), 'cache')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Create database' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+			name: 'cache',
+			engine: 'valkey',
+			version: '9',
+			redis: { policy: 'noeviction', persistence: 'rdb' },
+		})
+	}, 20_000)
+
+	it('developers add a part, but a database is only for owners and admins', async () => {
 		api('developer', PG)
 		renderAt(`${SETTINGS}?sec=parts`)
-		expect(
-			await screen.findByRole('button', { name: 'Add PostgreSQL or Redis' }, { timeout: 5000 }),
-		).toBeDisabled()
+		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
+		const dialog = await screen.findByRole('dialog')
+		expect(within(dialog).queryByRole('button', { name: /^Database/ })).not.toBeInTheDocument()
 	})
 })
 
@@ -424,6 +452,20 @@ describe("a database part's Settings", () => {
 		wentBackAt: null,
 		canGoBack: false,
 	}
+
+	it('a passed try says when the copy lost its tables owners (#1268)', async () => {
+		const why =
+			"Restored without the app's own owners: the dump's table owners could not be read (it was empty). Its own database user may not reach these tables."
+		api('owner', PG, { [`GET ${W}/services/d1/upgrade`]: { body: { run: { ...RUN, reason: why } } } })
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
+		expect(
+			await screen.findByText(
+				`PostgreSQL 18 tried on a copy: the same rows in all 12 tables and the same answers. The move took about 3 minutes. ${why}`,
+				{},
+				{ timeout: 5000 },
+			),
+		).toBeInTheDocument()
+	})
 
 	it('opens Upgrade now after a passed try, confirmed, for owners only', async () => {
 		let asked: unknown

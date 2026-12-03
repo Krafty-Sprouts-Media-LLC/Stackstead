@@ -17,6 +17,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -38,6 +39,7 @@ type fixture struct {
 	connected map[uuid.UUID]bool
 	clear     func(ctx context.Context, id uuid.UUID) (int64, error)
 	restart   func(ctx context.Context, id uuid.UUID) error
+	diskClear func(ctx context.Context, id uuid.UUID, images []string) (proto.DiskCleared, error)
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -71,6 +73,12 @@ func newFixture(t *testing.T) *fixture {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			f.pushed = append(f.pushed, id)
+		},
+		ClearDisk: func(ctx context.Context, id uuid.UUID, images []string) (proto.DiskCleared, error) {
+			f.mu.Lock()
+			clear := f.diskClear
+			f.mu.Unlock()
+			return clear(ctx, id, images)
 		},
 		RestartProxy: func(ctx context.Context, id uuid.UUID) error {
 			f.mu.Lock()

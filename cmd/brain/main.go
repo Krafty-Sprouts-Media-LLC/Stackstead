@@ -10,12 +10,14 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/config"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/update"
 )
@@ -79,9 +81,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 				_, _ = fmt.Fprintln(stdout, link)
 			}
 		default:
-			logger := log.New(stderr, "", log.LstdFlags)
+			// The control server's own log is kept beside its data, so
+			// instance admins can read it in the dashboard (#880).
+			logkeep.RemoveShared(filepath.Join(cfg.DataDir, "own-log"), filepath.Join(cfg.DataDir, "shared-own-log-removed")) // left by 1.6.1's first builds (#1259), once
+			own := logkeep.NewOwn(filepath.Join(cfg.DataDir, "own-log"), logkeep.ControlServer)
+			go own.Run(ctx)
+			logger := log.New(io.MultiWriter(own, stderr), "", log.LstdFlags) // own first: it never fails
 			logger.Printf("Stackstead control server %s starting", Version)
-			err = serve(ctx, cfg, serveOptions{Logf: logger.Printf})
+			err = serve(ctx, cfg, serveOptions{Logf: logger.Printf, OwnLog: own})
+			// Why it stopped is kept too, written before the program ends.
+			if err != nil {
+				_, _ = own.Write([]byte(err.Error() + "\n"))
+			}
+			_ = own.Store.Flush()
 		}
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)

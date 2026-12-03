@@ -26,3 +26,31 @@ export const metricsQuery = (ws: string, id: string, range: MetricsRange) =>
 		queryFn: () => api<ServerMetrics>(`/api/v1/workspaces/${ws}/servers/${id}/metrics?range=${range}`),
 		refetchInterval: 60_000,
 	})
+
+/** What fills a server's disk, by group, in bytes (#845). The list Clear would remove comes to admins and owners only. */
+export type ServerDisk = {
+	at: string
+	appsData: number
+	kept: number
+	logs: number
+	unused: number
+	other: number
+	otherName?: string
+	/** Of other: images with neither a name nor a digest, never cleared (#845). */
+	nameless?: number
+	buildCache: number
+	backups: number
+	partial?: string
+	canClear: boolean
+	clearable?: { id: string; name: string; bytes: number }[]
+}
+
+/** GET /workspaces/{ws}/servers/{id}/disk. The helper measures at most once a minute. */
+export const diskQuery = (ws: string, id: string) =>
+	queryOptions({
+		queryKey: ['servers', ws, id, 'disk'],
+		queryFn: () => api<ServerDisk>(`/api/v1/workspaces/${ws}/servers/${id}/disk`),
+		staleTime: 60_000,
+		refetchInterval: 5 * 60_000,
+		retry: false,
+	})

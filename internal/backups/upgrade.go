@@ -67,7 +67,8 @@ func (d *Deps) rehearse(ctx context.Context, ws, id uuid.UUID, to databases.Targ
 			d.removeRehearsalCopy(context.WithoutCancel(ctx), r)
 		}
 	}()
-	old, rid, _, reason, noRoom, err := d.rehearsalCopy(ctx, ws, id, run, server, nil)
+	var owners rehearsalOwners
+	old, rid, _, reason, noRoom, err := d.rehearsalCopy(ctx, ws, id, run, server, nil, &owners)
 	if rid != uuid.Nil {
 		made = append(made, rid)
 	}
@@ -80,7 +81,7 @@ func (d *Deps) rehearse(ctx context.Context, ws, id uuid.UUID, to databases.Targ
 	if reason != "" {
 		return databases.Rehearsal{State: databases.RunFailed, Reason: "The copy on the version it runs now: " + reason}, nil
 	}
-	fresh, rid, took, reason, noRoom, err := d.rehearsalCopy(ctx, ws, id, run, server, &to)
+	fresh, rid, took, reason, noRoom, err := d.rehearsalCopy(ctx, ws, id, run, server, &to, &owners)
 	if rid != uuid.Nil {
 		made = append(made, rid)
 	}
@@ -109,14 +110,33 @@ func (d *Deps) rehearse(ctx context.Context, ws, id uuid.UUID, to databases.Targ
 	if !rows || !answers {
 		out.State = databases.RunFailed
 	}
+	// The copy's tables lost their own owners, or roles were made without a
+	// login: said with the result, before any upgrade (#1268, #1290).
+	out.Reason = owners.words()
 	return out, nil
+}
+
+// rehearsalOwners is what a try's copies said about the tables' owners.
+type rehearsalOwners struct {
+	lost    string // OwnersNoneWords, when a copy lost them
+	noLogin string // NoLoginWords, when a copy made roles without a login
+}
+
+func (o rehearsalOwners) words() string {
+	if o.lost != "" {
+		return o.lost + " An upgrade copies the live database instead, and stops before the switch if that copy loses them too: this version then keeps running unchanged."
+	}
+	return o.noLogin
 }
 
 // rehearsalCopy restores run into a new hidden copy of the database, on to
 // (nil: the version it runs). restoreID names the copy for removal, once it
 // exists. took is how long the restore took. A reason is why the copy could
 // not be made; noRoom says that was a lack of disk.
-func (d *Deps) rehearsalCopy(ctx context.Context, ws, live uuid.UUID, run Run, server uuid.UUID, to *databases.Target) (m member, restoreID uuid.UUID, took time.Duration, reason string, noRoom bool, err error) {
+//
+// owners is told when the copy came back without the app's own owners, or
+// made roles without a login (#1268, #1290).
+func (d *Deps) rehearsalCopy(ctx context.Context, ws, live uuid.UUID, run Run, server uuid.UUID, to *databases.Target, owners *rehearsalOwners) (m member, restoreID uuid.UUID, took time.Duration, reason string, noRoom bool, err error) {
 	suffix := randomWord(6, "abcdefghijklmnopqrstuvwxyz")
 	call := actions.Call{Actor: actions.Actor{Kind: actions.ActorSystem, Label: "Stackstead"}, WorkspaceID: ws}
 	m, err = d.newMember(ctx, d.Pool, call, live, []string{PartDatabase},
@@ -178,8 +198,16 @@ func (d *Deps) rehearsalCopy(ctx context.Context, ws, live uuid.UUID, run Run, s
 		return m, restoreID, 0, up, false, nil
 	}
 	start := time.Now()
-	_, rerr := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Into: &proto.RestoreTarget{Database: m.ref()}})
+	res, rerr := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Database: m.liveRef(), Into: &proto.RestoreTarget{Database: m.ref()}})
 	took = time.Since(start)
+	if rerr == nil && res.Backup != nil {
+		switch {
+		case res.Backup.Owners == proto.OwnersNone:
+			owners.lost = OwnersNoneWords(res.Backup.OwnersWhy)
+		case len(res.Backup.NoLogin) > 0:
+			owners.noLogin = NoLoginWords(res.Backup.NoLogin)
+		}
+	}
 	if rerr != nil {
 		if isNoRoom(rerr.Error()) {
 			return m, restoreID, took, noRoomReason(ctx, d, server, rerr.Error()), true, nil

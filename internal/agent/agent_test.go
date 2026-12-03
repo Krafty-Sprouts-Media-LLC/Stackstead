@@ -49,6 +49,7 @@ type brain struct {
 	control string
 	moved   string           // the helper address the control server now gives out, once it moved
 	extra   []string         // names the helper port's certificate also covers, once it moved
+	older   []string         // the last resorts the control server lists (HelperOlderURLs)
 	msgs    []proto.Envelope // messages the hub passed to OnMessage
 	live    []net.Conn       // helper connections taken over by websockets
 	// also takes the hub's messages too, when a test needs them handled.
@@ -73,7 +74,7 @@ func newBrain(t *testing.T, hosts ...string) *brain {
 	}
 	b.addr = ln.Addr().String()
 	b.control = "https://" + b.addr
-	b.hub = fleet.NewHub(fleet.Deps{Pool: pool, Servers: store, CA: ca, HelperPublicURL: b.control, HelperURL: b.helperURL, Now: time.Now, MetricsInterval: 100 * time.Millisecond,
+	b.hub = fleet.NewHub(fleet.Deps{Pool: pool, Servers: store, CA: ca, HelperPublicURL: b.control, HelperURL: b.helperURL, HelperOlderURLs: b.olderURLs, Now: time.Now, MetricsInterval: 100 * time.Millisecond,
 		OnMessage: func(ctx context.Context, id uuid.UUID, env proto.Envelope) {
 			b.mu.Lock()
 			b.msgs = append(b.msgs, env)
@@ -99,6 +100,13 @@ func (b *brain) helperURL() string {
 		return b.moved
 	}
 	return b.control
+}
+
+// olderURLs are the last resorts the control server lists right now.
+func (b *brain) olderURLs() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]string(nil), b.older...)
 }
 
 // certHosts are the names the helper port's certificate covers right now.
@@ -255,6 +263,11 @@ func TestJoin_WrongHostnameFailsTLS(t *testing.T) {
 func TestJoin_SavesStateFiles(t *testing.T) {
 	b := newBrain(t)
 	dir := t.TempDir()
+	// A server joined again (to another workspace, say) keeps none of the
+	// log it kept before: its new owners never read the old ones' lines (#1259).
+	old := filepath.Join(agent.OwnLogDir(dir), "helper", "2026-12-01.log.gz")
+	_ = os.MkdirAll(filepath.Dir(old), 0o700)
+	_ = os.WriteFile(old, []byte("x"), 0o600)
 	if err := agent.Join(context.Background(), joinOpts(b, dir)); err != nil {
 		t.Fatal(err)
 	}
@@ -266,6 +279,9 @@ func TestJoin_SavesStateFiles(t *testing.T) {
 	st, err := agent.LoadState(dir)
 	if err != nil || st.ServerID == "" || !strings.HasPrefix(st.ConnectURL, "wss://") {
 		t.Fatalf("state = %+v, %v", st, err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("the log kept before joining is still there: %v", err)
 	}
 }
 

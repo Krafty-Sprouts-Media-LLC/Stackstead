@@ -348,7 +348,7 @@ func joinAll(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, joins []join
 	reads, could, ids = map[string][]string{}, map[string][]string{}, map[string]uuid.UUID{}
 	for _, j := range joins {
 		to := j.to
-		r, c, d, err := variables.MoveGroup(ctx, tx, wsID, envID, j.id, j.from, &to)
+		r, c, d, _, err := variables.MoveGroup(ctx, tx, wsID, envID, j.id, j.from, &to)
 		if err != nil {
 			return nil, nil, nil, "", err
 		}

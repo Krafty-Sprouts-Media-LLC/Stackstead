@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/caddyserver/certmagic"
@@ -52,6 +53,32 @@ type Certs struct {
 	// it can end with its context.
 	syncOnce sync.Once
 	syncSem  chan struct{}
+	// bg counts the DNS work actions start once they commit (tests wait
+	// for it).
+	bg sync.WaitGroup
+	// syncQueued: a sync asked for by an action has not started yet, so
+	// another ask joins it rather than queuing a second.
+	syncQueued atomic.Bool
+}
+
+// syncSoon runs SyncRecords in the background once, however many actions
+// ask for it before it starts.
+func (c *Certs) syncSoon() {
+	if !c.syncQueued.CompareAndSwap(false, true) {
+		return
+	}
+	c.background(func(ctx context.Context) {
+		c.lockSync()
+		c.syncQueued.Store(false) // asks from now on need another run
+		c.unlockSync()
+		c.SyncRecords(ctx)
+	})
+}
+
+// background runs fn after an action has committed, without holding up
+// its answer.
+func (c *Certs) background(fn func(context.Context)) {
+	c.bg.Go(func() { fn(context.Background()) })
 }
 
 func (c *Certs) sem() chan struct{} {
@@ -270,10 +297,13 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 		}
 		// A record Stackstead tracks moves only from the address it set
 		// (#1140): one the owner pointed elsewhere by hand stays theirs.
-		var from string
+		var from, state string
 		var moving []string
-		switch qerr := c.Pool.QueryRow(ctx, `select ip, moving_ips from dns_records where host = $1 and kind = $2 and workspace_id = $3`,
-			host, recordApp, r.svc.WorkspaceID).Scan(&from, &moving); {
+		var made bool
+		switch qerr := c.Pool.QueryRow(ctx, `select ip, moving_ips, state, made from dns_records where host = $1 and kind = $2 and workspace_id = $3`,
+			host, recordApp, r.svc.WorkspaceID).Scan(&from, &moving, &state, &made); {
+		case qerr == nil && state == "removed":
+			continue // the owner removed it: not managed until added back (#1249)
 		case errors.Is(qerr, pgx.ErrNoRows) || qerr == nil && from == "" && len(moving) == 0:
 			// Nothing tracked: a record of Stackstead's is made or fixed.
 			_, err = cf.Ensure(ctx, zone, host, r.ip, false)
@@ -281,8 +311,23 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 			continue // without what it tracks, nothing is moved; tried again next run
 		default:
 			markMoving(ctx, c.Pool, recordApp, host, r.ip)
-			off := false // an app record is made without the proxy
-			_, _, err = cf.EnsureFrom(ctx, zone, host, olds(r.ip, append([]string{from}, moving...)...), r.ip, &off)
+			// An app record is made without the proxy, and only while
+			// Stackstead has never made it: gone after that, the owner
+			// removed it (#1249).
+			off := false
+			want := &off
+			if made {
+				want = nil
+			}
+			var what string
+			what, _, err = cf.EnsureFrom(ctx, zone, host, olds(r.ip, append([]string{from}, moving...)...), r.ip, want)
+			if what == "missing" && err == nil {
+				noteRemoved(ctx, c.Pool, r.svc.WorkspaceID, recordApp, host)
+				if c.Logf != nil {
+					c.Logf("the DNS record for %s was removed at Cloudflare: Stackstead stopped managing it", host)
+				}
+				continue
+			}
 		}
 		if err != nil && c.Logf != nil {
 			c.Logf("DNS record for %s: %v", host, err)

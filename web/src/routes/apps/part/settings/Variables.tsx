@@ -336,7 +336,7 @@ export function AddVariable({
 			toast(
 				serviceId
 					? `Staged ${name}. The app sees it after the next deploy from the dashboard.`
-					: `Staged ${name} for every service in ${owner}. They see it after the next deploy from the dashboard.`,
+					: `Staged ${name}, shared in ${owner}. The parts that read it see it after the next deploy from the dashboard.`,
 			)
 			await onDone()
 			reset()

@@ -23,10 +23,13 @@ const (
 
 // BackupJob is what a backup job needs. Fields a kind does not use are empty.
 type BackupJob struct {
-	Repo     Repo       `json:"repo"`
-	Wrapped  []byte     `json:"wrapped,omitempty"` // the workspace key, wrapped to this helper
-	Parts    []string   `json:"parts,omitempty"`
-	Volumes  []string   `json:"volumes,omitempty"` // Docker volume names, for the volumes part
+	Repo    Repo     `json:"repo"`
+	Wrapped []byte   `json:"wrapped,omitempty"` // the workspace key, wrapped to this helper
+	Parts   []string `json:"parts,omitempty"`
+	Volumes []string `json:"volumes,omitempty"` // Docker volume names, for the volumes part
+	// Database is the database a backup reads; for a restore, the live
+	// database the copy is restored beside, which the helper reads the
+	// roles of the dump from (#808), or nil.
 	Database *DBRef     `json:"database,omitempty"`
 	Settings []byte     `json:"settings,omitempty"` // the settings part, as JSON
 	Tags     []string   `json:"tags,omitempty"`     // added to every snapshot (service:, run:)
@@ -122,7 +125,15 @@ type BackupResult struct {
 	RepoBytes   int64             `json:"repoBytes,omitempty"`   // the repository's size
 	Wraps       [][]byte          `json:"wraps,omitempty"`       // in WrapTo's order
 	Tables      []Count           `json:"tables,omitempty"`
-	SQLite      bool              `json:"sqlite,omitempty"` // a backed-up volume holds a live database's files (LiveDB says which)
+	// Owners says how a PostgreSQL restore's tables came back (#1268):
+	// OwnersKept, or OwnersNone (owned by the database's main user, as
+	// before 1.6.1; OwnersWhy says why). "" from an older helper.
+	Owners    string `json:"owners,omitempty"`
+	OwnersWhy string `json:"ownersWhy,omitempty"`
+	// NoLogin are the roles the restore made without a login: none was
+	// found to copy with its password.
+	NoLogin []string `json:"noLogin,omitempty"`
+	SQLite  bool     `json:"sqlite,omitempty"` // a backed-up volume holds a live database's files (LiveDB says which)
 	// LiveDB names the database engine whose files a backed-up volume holds
 	// ("SQLite", "MySQL", "MongoDB", "PostgreSQL"), or "" (#599). Copied while
 	// the app runs, such files may not start again.
@@ -160,6 +171,12 @@ type BackupResult struct {
 	Missing []string          `json:"missing,omitempty"`
 	Renamed map[string]string `json:"renamed,omitempty"`
 }
+
+// How a PostgreSQL restore's tables came back (BackupResult.Owners).
+const (
+	OwnersKept = "kept"
+	OwnersNone = "none"
+)
 
 // What a storage test found about the bucket's expiry rules.
 const (

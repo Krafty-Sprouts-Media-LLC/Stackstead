@@ -10,3 +10,19 @@ func SetAssistantPing(d time.Duration) func() {
 	assistantPing = d
 	return func() { assistantPing = old }
 }
+
+// SetHookWaits changes how long a large webhook delivery waits for a place
+// and how long any delivery's body may take, and returns a restore function.
+func SetHookWaits(place, read time.Duration) func() {
+	oldPlace, oldRead := bigHookWait, hookReadWait
+	bigHookWait, hookReadWait = place, read
+	return func() { bigHookWait, hookReadWait = oldPlace, oldRead }
+}
+
+// ForgetCleaners drops built log cleaners, so a test does not reuse one a
+// test before it built for a database at the same address.
+func ForgetCleaners() {
+	cleaners.mu.Lock()
+	defer cleaners.mu.Unlock()
+	clear(cleaners.byOf)
+}

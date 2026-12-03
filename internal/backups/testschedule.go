@@ -242,8 +242,10 @@ func testLabel(part, name, engine string) string {
 		return name
 	}
 	switch engine {
-	case "redis":
+	case proto.EngineRedis:
 		return "Redis"
+	case proto.EngineValkey:
+		return "Valkey"
 	case "postgres", "":
 		return "PostgreSQL"
 	}
@@ -607,7 +609,7 @@ func counted(l LastTest) string {
 	switch l.Part {
 	case PartDatabase:
 		// Redis has keys, not tables (#1100).
-		if l.Engine == "redis" || (l.Engine == "" && l.Found.Keys > 0) {
+		if proto.RedisLike(l.Engine) || (l.Engine == "" && l.Found.Keys > 0) {
 			if l.Found.Keys == 1 {
 				return "its 1 key counted"
 			}

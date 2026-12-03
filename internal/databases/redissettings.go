@@ -24,14 +24,14 @@ import (
 // CheckRedis checks Redis settings and fills in the defaults.
 func CheckRedis(r *RedisSettings) error { return checkRedis(r) }
 
-// RedisOf is a Redis database's service and its settings now.
+// RedisOf is a Redis (or Valkey) database's service and its settings now.
 func RedisOf(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (services.Service, RedisSettings, error) {
 	s, d, err := getDatabase(ctx, tx, c, id)
 	if err != nil {
 		return s, RedisSettings{}, err
 	}
-	if d.Engine != Redis {
-		return s, RedisSettings{}, actions.Invalid(s.Name + " is PostgreSQL; these settings are Redis's.")
+	if !RedisLike(d.Engine) {
+		return s, RedisSettings{}, actions.Invalid(s.Name + " is PostgreSQL; these settings are Redis's and Valkey's.")
 	}
 	r := d.Redis
 	_ = checkRedis(&r) // the defaults it runs with

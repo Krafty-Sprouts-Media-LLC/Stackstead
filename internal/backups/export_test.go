@@ -44,3 +44,6 @@ func SetListBatch(n int) {
 	}
 	listBatch = n
 }
+
+// EngineWord is how the bucket map names an engine.
+func EngineWord(engine string) string { return engineWord(engine) }
