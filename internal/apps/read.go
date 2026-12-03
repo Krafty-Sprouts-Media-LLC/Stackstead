@@ -784,24 +784,6 @@ func composeServices(file []byte) map[string]map[string]any {
 	return doc.Services
 }
 
-// dependsOn reads depends_on in its list or its map form.
-func dependsOn(v any) []string {
-	var out []string
-	switch d := v.(type) {
-	case []any:
-		for _, x := range d {
-			if s, ok := x.(string); ok {
-				out = append(out, s)
-			}
-		}
-	case map[string]any:
-		for k := range d {
-			out = append(out, k)
-		}
-	}
-	return out
-}
-
 // dbImages are the images of databases a development setup runs locally.
 var dbImages = regexp.MustCompile(`(?i)(^|/)(postgres|postgresql|postgis|pgvector|timescaledb|mysql|mariadb|mongo|mongodb|mongodb-community-server|redis|redis-stack|redis-stack-server|valkey|keydb|memcached|clickhouse-server|clickhouse)([:@]|$)`)
 
