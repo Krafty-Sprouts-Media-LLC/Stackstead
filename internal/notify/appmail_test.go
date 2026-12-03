@@ -270,3 +270,31 @@ func TestAppMailAliasesAndTheAppsOwn(t *testing.T) {
 		t.Fatalf("own SMTP_PASSWORD = %v, want nothing filled", out)
 	}
 }
+
+// A mail server or login under a name Stackstead does not fill is the app's
+// own too: nothing is filled beside it (#716 review).
+func TestAppMailOtherServerNamesFillNone(t *testing.T) {
+	for _, n := range []string{"SMTP_SERVER", "EMAIL_HOST", "MAIL_SERVER", "MAILER_DSN"} {
+		w := newAppWorld(t, "node")
+		if err := w.switchOn(t, true); err != nil {
+			t.Fatal(err)
+		}
+		w.own(t, n, false)
+		if out := w.fill(t); len(out) != 0 {
+			t.Fatalf("own %s = %v, want nothing filled", n, out)
+		}
+	}
+}
+
+// With a sender of its own, the switch says the app sends from it.
+func TestAppMailOwnSenderSaid(t *testing.T) {
+	w := newAppWorld(t, "node")
+	if err := w.switchOn(t, true); err != nil {
+		t.Fatal(err)
+	}
+	w.own(t, "EMAIL_FROM", false)
+	m, err := notify.GetAppMail(context.Background(), w.pool, admin, w.ws, w.svc)
+	if err != nil || !strings.Contains(m.Line, "from its own EMAIL_FROM") {
+		t.Fatalf("line = %q %v", m.Line, err)
+	}
+}

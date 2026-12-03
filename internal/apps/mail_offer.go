@@ -89,7 +89,9 @@ func MailOffers(ctx context.Context, q db.Querier, a actions.Actor, ws, project 
 }
 
 // ownSMTP is the mail names the part sets itself, and whether any of them is
-// shared by its environment rather than its own.
+// shared by its environment rather than its own. Its own sender names
+// (EMAIL_FROM, MAIL_FROM) come with them: switching to the workspace's mail
+// sends as the workspace (#716).
 func ownSMTP(ctx context.Context, q db.Querier, ws uuid.UUID, s services.Service) ([]string, bool, error) {
 	own, err := notify.OwnMailVariables(ctx, q, ws, s.ID)
 	if err != nil || len(own) == 0 {
@@ -100,7 +102,16 @@ func ownSMTP(ctx context.Context, q db.Querier, ws uuid.UUID, s services.Service
 		and service_id is null and name = any($3) and (next is not null or live is not null))`, ws, s.EnvironmentID, own).Scan(&shared); err != nil {
 		return nil, false, err
 	}
-	return own, shared, nil
+	rows, err := q.Query(ctx, `select name from variables where workspace_id = $1 and service_id = $2 and name = any($3)
+		and (next is not null or live is not null) order by name`, ws, s.ID, notify.SenderNames(notify.FrameworkUnknown))
+	if err != nil {
+		return nil, false, err
+	}
+	senders, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, false, err
+	}
+	return append(own, senders...), shared, nil
 }
 
 // registerMailOffer adds apps.mail.keep and apps.mail.use: developers and up.
