@@ -19,8 +19,8 @@ func TestMailStoppedAlert(t *testing.T) {
 	w := newRWorld(t)
 	ctx := context.Background()
 	var stop *notify.MailStop
-	blocked := true
-	w.r.Mail = func(context.Context, uuid.UUID, uuid.UUID) (*notify.MailStop, bool, error) { return stop, blocked, nil }
+	state := notify.MailBlocked
+	w.r.Mail = func(context.Context, uuid.UUID, uuid.UUID) (*notify.MailStop, notify.MailState, error) { return stop, state, nil }
 	stop = &notify.MailStop{Lost: []string{"SMTP_HOST", "SMTP_PASS"}, Blockers: []string{"MAIL_SERVER"}}
 	w.r.DeploySucceeded(ctx, w.ws, w.svc)
 	if w.open(t, alerts.KindMailStopped) != 1 {
@@ -41,9 +41,32 @@ func TestMailStoppedAlert(t *testing.T) {
 	if w.open(t, alerts.KindMailStopped) != 1 {
 		t.Fatal("cleared while still blocked")
 	}
-	blocked = false
+	state = notify.MailFilled
 	w.r.DeploySucceeded(ctx, w.ws, w.svc)
 	if w.open(t, alerts.KindMailStopped) != 0 {
 		t.Fatal("filled again and still open")
+	}
+}
+
+// With the switch off (or no key), it closes without "Mail filled again",
+// which would be false (#1292 review).
+func TestMailStoppedClosesQuietlyWhenOff(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	stop := &notify.MailStop{Lost: []string{"SMTP_HOST"}, Blockers: []string{"MAIL_SERVER"}}
+	state := notify.MailBlocked
+	w.r.Mail = func(context.Context, uuid.UUID, uuid.UUID) (*notify.MailStop, notify.MailState, error) { return stop, state, nil }
+	w.r.DeploySucceeded(ctx, w.ws, w.svc)
+	w.deliver(t)
+	stop, state = nil, notify.MailOff
+	w.r.DeploySucceeded(ctx, w.ws, w.svc)
+	w.deliver(t)
+	if w.open(t, alerts.KindMailStopped) != 0 {
+		t.Fatal("still open with the switch off")
+	}
+	for _, s := range w.rec.subjects() {
+		if strings.Contains(s, "filled again") {
+			t.Fatalf("sent %v", w.rec.subjects())
+		}
 	}
 }

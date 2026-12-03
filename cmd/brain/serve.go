@@ -803,7 +803,7 @@ func ownSecrets(cfg config.Config) []string {
 // deploy filled, naming the variable of its own that blocks it (#1286
 // review). It never stops the deploy.
 func mailStoppedCheck(ctx context.Context, q db.Querier, p deploys.Plan) []deploys.Problem {
-	stop, err := notify.MailWarning(ctx, q, p.Service, p.Resolved)
+	stop, err := notify.MailWarning(variables.ForDeploy(ctx, p.Reads), q, p.Service, p.Resolved)
 	if err != nil || stop == nil {
 		return nil
 	}

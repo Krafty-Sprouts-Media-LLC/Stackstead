@@ -78,14 +78,14 @@ func MailOffers(ctx context.Context, q db.Querier, a actions.Actor, ws, project 
 		if err != nil {
 			return nil, err
 		}
-		own, kept, err := ownSMTP(ctx, q, ws, s, p.on)
+		own, kept, err := ownSMTP(ctx, q, ws, s)
 		if err != nil {
 			return nil, err
 		}
 		// Only its own SMTP settings, all on the part itself: a shared one
 		// belongs to other parts too, and removing it is not this offer's.
 		// A shared sender only stays (#1286 review).
-		if len(own) == 0 || slices.ContainsFunc(kept, func(n string) bool { return !slices.Contains(notify.SenderNames(notify.FrameworkUnknown), n) }) {
+		if len(own) == 0 || len(blocking(kept)) > 0 {
 			continue
 		}
 		label := appName
@@ -106,13 +106,14 @@ func MailOffers(ctx context.Context, q db.Querier, a actions.Actor, ws, project 
 	return out, nil
 }
 
-// ownSMTP is the mail names the part sets itself that Use removes, and
-// those its environment shares, which Use does not remove. Its own sender
-// names (EMAIL_FROM, MAIL_FROM) come with them: switching to the workspace's
-// mail sends as the workspace (#716, #1286 review). Values copied from
-// .env.example are not its own. With the switch on, only the names that
-// stop the fill.
-func ownSMTP(ctx context.Context, q db.Querier, ws uuid.UUID, s services.Service, on bool) ([]string, []string, error) {
+// ownSMTP is the mail names the part sets on itself, which Use removes, and
+// those its environment shares, which stay after Use (a name can be in
+// both). Its own sender names (EMAIL_FROM, MAIL_FROM) come with them, with
+// the switch on or off: switching to the workspace's mail sends as the
+// workspace (#716, #1286 and #1292 reviews). Values copied from .env.example
+// are not its own. Nothing when no mail server or login of its own stops the
+// fill.
+func ownSMTP(ctx context.Context, q db.Querier, ws uuid.UUID, s services.Service) ([]string, []string, error) {
 	// What the next dashboard deploy has: once Use removed them, they are
 	// gone from it, and that deploy fills the workspace's mail.
 	ctx = variables.ForDeploy(ctx, variables.Next)
@@ -120,19 +121,27 @@ func ownSMTP(ctx context.Context, q db.Querier, ws uuid.UUID, s services.Service
 	if err != nil || len(own) == 0 {
 		return nil, nil, err
 	}
-	if !on {
-		senders, err := notify.OwnSenderVariables(ctx, q, ws, s.ID)
-		if err != nil {
-			return nil, nil, err
-		}
-		own = append(own, senders...)
-	}
-	shared, err := notify.SharedMailVariables(ctx, q, ws, s.ID)
+	senders, err := notify.OwnSenderVariables(ctx, q, ws, s.ID)
 	if err != nil {
 		return nil, nil, err
 	}
-	shared = slices.DeleteFunc(shared, func(n string) bool { return !slices.Contains(own, n) })
-	return slices.DeleteFunc(own, func(n string) bool { return slices.Contains(shared, n) }), shared, nil
+	names := append(own, senders...)
+	set, err := notify.MailVariablesSet(ctx, q, ws, s.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	in := func(l []string) []string {
+		return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return !slices.Contains(l, n) })
+	}
+	return in(set.Part), in(set.Shared), nil
+}
+
+// blocking are the names in kept that still stop the fill after Use: a
+// shared mail server or login (a shared sender only stays).
+func blocking(kept []string) []string {
+	return slices.DeleteFunc(slices.Clone(kept), func(n string) bool {
+		return slices.Contains(notify.SenderNames(notify.FrameworkUnknown), n)
+	})
 }
 
 // registerMailOffer adds apps.mail.keep and apps.mail.use: developers and up.
@@ -173,6 +182,9 @@ func registerMailOffer(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			if err := notify.CloseMailStopped(ctx, tx, c.WorkspaceID, s.ID, "Mail stopped closed: "+appName+"'s "+s.Name+" keeps its own mail server."); err != nil {
+				return actions.Result{}, err
+			}
 			summary := "Kept " + appName + "'s own mail server for " + s.Name + ", as an exception to the Stackstead way."
 			if off.RowsAffected() > 0 {
 				summary = "Kept " + appName + "'s own mail server for " + s.Name + ", as an exception to the Stackstead way, and turned off the workspace's mail for it."
@@ -197,14 +209,13 @@ func registerMailOffer(reg *actions.Registry) {
 			if err := tx.QueryRow(ctx, `select use_workspace_mail from services where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID).Scan(&on); err != nil {
 				return actions.Result{}, err
 			}
-			own, shared, err := ownSMTP(ctx, tx, c.WorkspaceID, s, on)
+			own, kept, err := ownSMTP(ctx, tx, c.WorkspaceID, s)
 			if err != nil {
 				return actions.Result{}, err
 			}
 			// A shared sender only stays; a shared login or server is not
 			// this part's to remove.
-			shared = slices.DeleteFunc(shared, func(n string) bool { return slices.Contains(notify.SenderNames(notify.FrameworkUnknown), n) })
-			if len(shared) > 0 {
+			if shared := blocking(kept); len(shared) > 0 {
 				return actions.Result{}, actions.Invalid(notify.Words(shared) + " is shared by the whole environment. Remove it there first.")
 			}
 			// Only the part's own mail variables: removed at the next deploy

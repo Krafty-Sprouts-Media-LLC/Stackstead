@@ -84,7 +84,7 @@ const (
 	// KindMailStopped: a part with the workspace's mail switched on whose
 	// last deploy no longer filled it, because it sets a mail variable
 	// itself (#1286 review).
-	KindMailStopped = "mail-stopped"
+	KindMailStopped = notify.KindMailStopped
 )
 
 // Kinds lists every kind, for checking input.

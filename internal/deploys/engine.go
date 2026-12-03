@@ -67,6 +67,9 @@ type Plan struct {
 	// Compose file's shm_size: ${SHM:-1g}) whose value at this deploy cannot
 	// be read; the deploy is held on them (#1236).
 	Unreadable []string
+	// Reads is the variable set the deploy reads: staged (Next) or what
+	// runs now (Live).
+	Reads variables.Which
 }
 
 // EngineDeps are what the engine needs. Every hook is optional.
@@ -1016,7 +1019,7 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		for i, u := range unreadable {
 			unreadable[i] = variables.Mask(res, u) // a secret's value is never shown
 		}
-		out = append(out, Plan{Service: s, Desired: toDesired(s, image, st, res, auth), Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, Unreadable: unreadable})
+		out = append(out, Plan{Service: s, Desired: toDesired(s, image, st, res, auth), Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, Unreadable: unreadable, Reads: which})
 	}
 	return out, nil
 }
