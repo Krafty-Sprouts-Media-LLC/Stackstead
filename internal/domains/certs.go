@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/caddyserver/certmagic"
@@ -55,6 +56,23 @@ type Certs struct {
 	// bg counts the DNS work actions start once they commit (tests wait
 	// for it).
 	bg sync.WaitGroup
+	// syncQueued: a sync asked for by an action has not started yet, so
+	// another ask joins it rather than queuing a second.
+	syncQueued atomic.Bool
+}
+
+// syncSoon runs SyncRecords in the background once, however many actions
+// ask for it before it starts.
+func (c *Certs) syncSoon() {
+	if !c.syncQueued.CompareAndSwap(false, true) {
+		return
+	}
+	c.background(func(ctx context.Context) {
+		c.lockSync()
+		c.syncQueued.Store(false) // asks from now on need another run
+		c.unlockSync()
+		c.SyncRecords(ctx)
+	})
 }
 
 // background runs fn after an action has committed, without holding up

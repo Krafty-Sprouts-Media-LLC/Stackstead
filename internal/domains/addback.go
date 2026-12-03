@@ -36,12 +36,22 @@ func registerAddBack(reg *actions.Registry, d *Deps) {
 			// Managed again, as a record not made yet: the next sync makes
 			// it, which it does at once below.
 			var kind string
-			err := tx.QueryRow(ctx, `update dns_records set state = 'ours', detail = '', made = false, ip = '', moving_ips = '{}', updated_at = now()
-				where host = $1 and workspace_id = $2 and state = 'removed' returning kind`, host, c.WorkspaceID).Scan(&kind)
+			var proxied *bool
+			err := tx.QueryRow(ctx, `select kind, proxied from dns_records where host = $1 and workspace_id = $2 and state = 'removed' for update`,
+				host, c.WorkspaceID).Scan(&kind, &proxied)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return actions.Result{}, actions.Invalid("Stackstead has no DNS record for " + host + " that was removed at Cloudflare.")
 			}
 			if err != nil {
+				return actions.Result{}, err
+			}
+			if kind == recordDomain && proxied == nil {
+				// Made unproxied, it could expose the server's address.
+				return actions.Result{}, actions.Invalid("Stackstead does not know whether the DNS record for " + host + " was proxied through Cloudflare, so it cannot add it back. Remove the address and add it again, choosing whether it is proxied.")
+			}
+			// Its last address stays, so a record still there is found.
+			if _, err := tx.Exec(ctx, `update dns_records set state = 'ours', detail = '', made = false, updated_at = now()
+				where host = $1 and workspace_id = $2`, host, c.WorkspaceID); err != nil {
 				return actions.Result{}, err
 			}
 			e := activity.Entry{Summary: "Stackstead manages the DNS record for " + host + " again, and makes it in Cloudflare."}
@@ -55,7 +65,7 @@ func registerAddBack(reg *actions.Registry, d *Deps) {
 			return actions.Result{
 				Output:      map[string]any{"ok": true},
 				Activity:    e,
-				AfterCommit: func() { certs.background(certs.SyncRecords) },
+				AfterCommit: certs.syncSoon,
 			}, nil
 		},
 	})

@@ -8,7 +8,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 ## [1.6.1] - Unreleased
 
 ### Changed
-- **A DNS record you delete at Cloudflare stays deleted** ([#1249](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1249)). Stackstead stops managing it, says so on the address and in Activity (*You removed this record at Cloudflare, so Stackstead stopped managing it.*), and offers **Add it back** on the address. A record Stackstead never managed to make, such as one Cloudflare refused, is still made by the next check. This replaces the 1.6.0 Known line below.
+- **A DNS record you delete at Cloudflare stays deleted** ([#1249](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1249)). Stackstead stops managing it, says so on the address and in Activity (*You removed this record at Cloudflare, so Stackstead stopped managing it.*), and offers **Add it back** on the address. An app address's record that Cloudflare refused is still made by the next check. This replaces the 1.6.0 Known line below.
 
 ## [1.6.0] - 2026-12-03
 

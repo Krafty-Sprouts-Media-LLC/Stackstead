@@ -8,9 +8,13 @@
 alter table dns_records drop constraint dns_records_state_check;
 alter table dns_records add constraint dns_records_state_check check (state in ('ours', 'not-ours', 'failed', 'removed'));
 alter table dns_records add column made boolean not null default false;
-update dns_records set made = true where state = 'ours' and ip <> '';
+-- A row keeps an address only once its record was made (a refused add's
+-- row has none, and is swept), so ip <> '' means it was made, 'failed' rows
+-- (a passing error since) too.
+update dns_records set made = true where state in ('ours', 'failed') and ip <> '';
 
 -- +goose Down
+-- Rows of records the owner removed go: 1.6.0 would make those again.
 delete from dns_records where state = 'removed';
 alter table dns_records drop column made;
 alter table dns_records drop constraint dns_records_state_check;

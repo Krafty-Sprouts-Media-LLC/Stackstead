@@ -48,8 +48,8 @@ func TestDomainRecordTheOwnerRemovedIsNotMadeAgain(t *testing.T) {
 	if n := activityCount(t, f, "dns.record_removed", "shop.example.com"); n != 1 {
 		t.Fatalf("%d Activity lines for the removed record, want 1", n)
 	}
-	if n := activityCount(t, f, "dns.record_remade", "shop.example.com"); n != 0 {
-		t.Fatalf("%d Activity lines for a record made again, want 0", n)
+	if n := activityCount(t, f, "dns.record_made", "shop.example.com"); n != 0 {
+		t.Fatalf("%d Activity lines for a record made, want 0", n)
 	}
 	// Not managed any more: a move of the server leaves the name alone.
 	if _, err := f.pool.Exec(ctx, `update servers set public_ip = '203.0.113.8' where id = $1`, f.srv); err != nil {
@@ -103,6 +103,9 @@ func TestAddBackMakesTheRemovedRecordAgain(t *testing.T) {
 	}
 	if n := activityCount(t, f, "dns.add_back", "shop.example.com"); n != 1 {
 		t.Fatalf("%d Activity lines for adding it back, want 1", n)
+	}
+	if n := activityCount(t, f, "dns.record_made", "shop.example.com"); n != 0 {
+		t.Fatalf("adding back also said Cloudflare had refused it (%d lines)", n)
 	}
 	// Managed again: removed once more, it is said once more.
 	z.drop("shop.example.com")
@@ -186,5 +189,84 @@ func TestARecordNeverMadeIsMadeByTheNextSync(t *testing.T) {
 	}
 	if n := activityCount(t, f, "dns.record_removed", "shop.example.com"); n != 0 {
 		t.Fatal("a record Stackstead never made was said to be removed by the owner")
+	}
+}
+
+// A failed look-up at Cloudflare is not a record removed.
+func TestAFailedLookUpIsNotARemovedRecord(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	z.mu.Lock()
+	z.failGets = 3
+	z.mu.Unlock()
+	certs.SyncRecords(ctx)
+	if domains.RecordRemoved(ctx, f.pool, f.ws, "shop.example.com") {
+		t.Fatal("a failed look-up marked the record removed")
+	}
+}
+
+// A record marked removed keeps its last address: should it still be there,
+// removing the domain still removes it (#559), and the importer's move
+// leaves it alone. One the owner made again by hand is never touched.
+func TestARemovedRecordKeepsItsAddressForTheSweep(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	out := f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	saved := z.find("shop.example.com")
+	z.drop("shop.example.com")
+	certs.SyncRecords(ctx)
+	if what, err := certs.MoveRecord(ctx, f.ws, "shop.example.com", "203.0.113.9"); err != nil || what != "none" {
+		t.Fatalf("the importer's move of a removed record = %q, %v", what, err)
+	}
+	// It was there after all (a wrong empty answer): the sweep still
+	// removes it once the domain goes.
+	z.mu.Lock()
+	z.records = append(z.records, saved...)
+	z.mu.Unlock()
+	f.must(t, admin, "domain.remove", map[string]any{"id": out["id"]})
+	certs.WaitBackground()
+	certs.SweepDomainRecords(ctx)
+	if recs := z.find("shop.example.com"); len(recs) != 0 {
+		t.Fatalf("the record was left behind: %v", recs)
+	}
+}
+
+func TestOwnersOwnRecordAfterRemovalIsLeftAlone(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	out := f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	z.drop("shop.example.com")
+	certs.SyncRecords(ctx)
+	z.mu.Lock()
+	z.records = append(z.records, map[string]any{"id": "own1", "type": "A", "name": "shop.example.com", "content": "203.0.113.7", "proxied": false})
+	z.mu.Unlock()
+	if _, err := f.exec(admin, "dns.add_back", map[string]any{"host": "shop.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	certs.WaitBackground()
+	if note := domains.RecordNote(ctx, f.pool, f.ws, "shop.example.com"); !strings.Contains(note, "did not make") {
+		t.Fatalf("note = %q", note)
+	}
+	f.must(t, admin, "domain.remove", map[string]any{"id": out["id"]})
+	certs.WaitBackground()
+	certs.SweepDomainRecords(ctx)
+	if recs := z.find("shop.example.com"); len(recs) != 1 {
+		t.Fatalf("the owner's own record was touched: %v", recs)
+	}
+}
+
+// Without knowing whether it was proxied, it is not added back.
+func TestAddBackWithAnUnknownProxyIsRefused(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	z.drop("shop.example.com")
+	certs.SyncRecords(ctx)
+	if _, err := f.pool.Exec(ctx, `update dns_records set proxied = null`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(admin, "dns.add_back", map[string]any{"host": "shop.example.com"}); err == nil || !strings.Contains(err.Error(), "proxied") {
+		t.Fatalf("add back = %v", err)
 	}
 }

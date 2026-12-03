@@ -189,7 +189,9 @@ export function AppDomains({
 			'POST',
 		)
 	const addBackFor = (a: Address) =>
-		admin && a.addBack ? (
+		a.addBack && !admin ? (
+			' Ask an admin to add it back.'
+		) : a.addBack ? (
 			<>
 				{' '}
 				<button

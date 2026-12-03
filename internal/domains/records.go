@@ -76,16 +76,19 @@ const removedWords = "You removed this record at Cloudflare, so Stackstead stopp
 
 // noteRemoved stops managing host's record, which Stackstead made and the
 // owner has since deleted at Cloudflare (#1249, the owner's decision): it is
-// not made again, and the sweep and moves leave the name alone (its address
-// is forgotten). It is said once in Activity, and on the address, which
-// offers to add it back (dns.add_back). The caller holds the sync lock.
+// not made again, and moves leave the name alone. Its last address is kept:
+// should the record still be there after all (a wrong empty answer), the
+// sweep still removes it once nothing uses the name, as only a record of
+// Stackstead's still at that address is ever removed (#559). It is said once
+// in Activity, and on the address, which offers to add it back
+// (dns.add_back). The caller holds the sync lock.
 func noteRemoved(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host string) {
 	detail := removedWords
 	if kind == recordApp {
 		// Said on the address the app answers at instead, so it names its own.
 		detail = "You removed the DNS record for " + host + " at Cloudflare, so Stackstead stopped managing it."
 	}
-	tag, err := q.Exec(ctx, `update dns_records set state = 'removed', detail = $4, ip = '', moving_ips = '{}', updated_at = now()
+	tag, err := q.Exec(ctx, `update dns_records set state = 'removed', detail = $4, updated_at = now()
 		where host = $1 and kind = $2 and workspace_id = $3 and state <> 'removed'`, host, kind, ws, detail)
 	if err != nil || tag.RowsAffected() == 0 {
 		return
@@ -245,7 +248,7 @@ func (c *Certs) sweepRecords(ctx context.Context, kind string, wanted func(conte
 // as it was asked for. A Cloudflare error is tried again on the next run.
 // The caller holds the sync lock.
 func (c *Certs) moveDomainRecords(ctx context.Context) {
-	rows, err := c.Pool.Query(ctx, `select r.host, r.workspace_id, r.ip, r.moving_ips, r.proxied, r.made, sv.public_ip from dns_records r
+	rows, err := c.Pool.Query(ctx, `select r.host, r.workspace_id, r.ip, r.moving_ips, r.proxied, r.made, r.state, sv.public_ip from dns_records r
 		join domains d on d.host = r.host and d.workspace_id = r.workspace_id
 		join services s on s.id = d.service_id join environments e on e.id = s.environment_id
 		join servers sv on sv.id = e.server_id
@@ -261,12 +264,13 @@ func (c *Certs) moveDomainRecords(ctx context.Context) {
 		moving         []string
 		proxied        *bool // nil: not known yet
 		made           bool  // seen in Cloudflare (#1249)
+		state          string
 		ws             uuid.UUID
 	}
 	var list []rec
 	for rows.Next() {
 		var r rec
-		if rows.Scan(&r.host, &r.ws, &r.from, &r.moving, &r.proxied, &r.made, &r.ip) == nil {
+		if rows.Scan(&r.host, &r.ws, &r.from, &r.moving, &r.proxied, &r.made, &r.state, &r.ip) == nil {
 			list = append(list, r)
 		}
 	}
@@ -306,7 +310,9 @@ func (c *Certs) moveDomainRecords(ctx context.Context) {
 			// As Cloudflare has it now, for the next time it must be made.
 			_, _ = c.Pool.Exec(ctx, `update dns_records set proxied = $2 where host = $1 and kind = $3 and workspace_id = $4`, r.host, proxied, recordDomain, r.ws)
 		}
-		if what == "created" && err == nil && !r.made {
+		// Said when Cloudflare had refused it; one added back was said by
+		// dns.add_back.
+		if what == "created" && err == nil && r.state == "failed" {
 			ws := r.ws
 			e := activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "dns.record_made",
 				Summary: "Made the DNS record for " + r.host + " in Cloudflare: Cloudflare had refused it before."}
@@ -358,9 +364,16 @@ func (c *Certs) moveRecord(ctx context.Context, ws uuid.UUID, kind, host, from s
 	case err != nil:
 		return "", err
 	case what == "none":
-		// The record is gone from Cloudflare: nothing of Stackstead's to
-		// move, or to remove later.
-		_, _ = c.Pool.Exec(ctx, `delete from dns_records where host = $1 and kind = $2 and ip = $3`, host, kind, from)
+		// The record is gone from Cloudflare. One Stackstead made was
+		// removed by the owner, and that is said (#1249); one never made
+		// leaves nothing to move, or to remove later.
+		var made bool
+		_ = c.Pool.QueryRow(ctx, `select made from dns_records where host = $1 and kind = $2 and workspace_id = $3`, host, kind, ws).Scan(&made)
+		if made {
+			noteRemoved(ctx, c.Pool, ws, kind, host)
+			return what, nil
+		}
+		_, _ = c.Pool.Exec(ctx, `delete from dns_records where host = $1 and kind = $2 and ip = $3 and workspace_id = $4`, host, kind, from, ws)
 	default:
 		noteRecord(ctx, c.Pool, ws, kind, host, ip, nil)
 		if c.Logf != nil && what != "unchanged" {
@@ -391,6 +404,8 @@ func (c *Certs) MoveRecord(ctx context.Context, ws uuid.UUID, host, ip string) (
 		return "", err
 	case state == "not-ours":
 		return "", integrations.ErrNotOurs
+	case state == "removed":
+		return "none", nil // the owner removed it: not Stackstead's to move (#1249)
 	case from == "":
 		return "none", nil
 	}

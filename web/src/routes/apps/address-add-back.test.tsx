@@ -114,6 +114,7 @@ describe('an address whose DNS record was removed at Cloudflare', () => {
 		renderAt('/w1/apps/p1/domains')
 		await screen.findByText(REMOVED, { exact: false })
 		expect(screen.queryByRole('button', { name: 'Add it back' })).toBeNull()
+		expect(screen.getByText(/Ask an admin to add it back\./)).toBeInTheDocument()
 	})
 
 	it('offers nothing on a record Stackstead still manages', async () => {
