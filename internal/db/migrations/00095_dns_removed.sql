@@ -8,9 +8,9 @@
 alter table dns_records drop constraint dns_records_state_check;
 alter table dns_records add constraint dns_records_state_check check (state in ('ours', 'not-ours', 'failed', 'removed'));
 alter table dns_records add column made boolean not null default false;
--- A row keeps an address only once its record was made (a refused add's
--- row has none, and is swept), so ip <> '' means it was made, 'failed' rows
--- (a passing error since) too.
+-- A row with an address and a domain had its record made ('failed' rows
+-- too: a passing error since). A refused add's row has an address but no
+-- domain: nothing moves it, and the sweep removes it.
 update dns_records set made = true where state in ('ours', 'failed') and ip <> '';
 
 -- +goose Down
