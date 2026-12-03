@@ -220,6 +220,24 @@ describe('Joining a deploy group', () => {
 		)
 	})
 
+	it('leaving says which values it still reads as the only part listed (#1249)', async () => {
+		api(true, {
+			[`PUT ${W}/services/s1/group`]: {
+				body: { ok: true, reads: [], could: [], noLonger: [], stillReads: ['MAIL_FROM'] },
+			},
+		})
+		const spy = vi.spyOn(toast, 'success')
+		const panel = await openPanel()
+		await userEvent.click(within(panel).getByRole('button', { name: 'Leave the group' }))
+		const dialog = await screen.findByRole('alertdialog')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Leave the group' }))
+		await waitFor(() =>
+			expect(spy.mock.calls.at(-1)?.[0]).toBe(
+				'sise left sisetest. Its release step no longer runs for it. It still reads MAIL_FROM: it is the only part listed, and taking it off would give it to every part. Change it in Variables.',
+			),
+		)
+	})
+
 	it('leaving names the app’s values the part stops reading', async () => {
 		api(true, {
 			[`PUT ${W}/services/s1/group`]: { body: { ok: true, reads: [], could: [], noLonger: ['APP_KEY'] } },
