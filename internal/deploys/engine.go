@@ -160,6 +160,7 @@ type Engine struct {
 	actuals map[uuid.UUID]proto.Actual
 	steps   *Steps
 	builds  map[string]stepID             // running build jobs, to the step their output belongs to
+	follow  map[string]func([]string)     // running build jobs, to who follows their lines (#925)
 	logs    map[string]func(proto.JobLog) // RunJob callers that take a job's output
 	runs    map[uuid.UUID]*runState
 	streams atomic.Uint32 // image copy stream ids handed out
@@ -203,7 +204,7 @@ func NewEngine(ctx context.Context, d EngineDeps) (*Engine, error) {
 	}
 	return &Engine{d: d, jobs: map[string]chan proto.JobResult{}, locks: map[uuid.UUID]chan struct{}{},
 		active: map[uuid.UUID]bool{}, reqs: map[uuid.UUID]Request{}, done: map[uuid.UUID]chan struct{}{}, actuals: map[uuid.UUID]proto.Actual{},
-		steps: NewSteps(d.Pool, d.Box), builds: map[string]stepID{}, runs: map[uuid.UUID]*runState{},
+		steps: NewSteps(d.Pool, d.Box), builds: map[string]stepID{}, follow: map[string]func([]string){}, runs: map[uuid.UUID]*runState{},
 		logs: map[string]func(proto.JobLog){}}, nil
 }
 
@@ -251,6 +252,7 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 		e.mu.Lock()
 		id, ok := e.builds[l.JobID]
 		take := e.logs[l.JobID]
+		follow := e.follow[l.JobID]
 		e.mu.Unlock()
 		if take != nil {
 			take(l)
@@ -266,6 +268,9 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 		}
 		if err := e.steps.Append(ctx, id.dep, id.key, l.Lines); err != nil {
 			e.d.Logf("could not keep %d lines of step %s of deployment %s: %v", len(l.Lines), id.key, id.dep, err)
+		}
+		if follow != nil && len(l.Lines) > 0 {
+			follow(l.Lines)
 		}
 	case proto.TypeActual:
 		var a proto.Actual
@@ -1081,7 +1086,19 @@ func (e *Engine) Check(ctx context.Context, req Request) ([]Problem, error) {
 	if err != nil {
 		return nil, err
 	}
-	return e.problems(ctx, plans), nil
+	out := e.problems(ctx, plans)
+	// A release step that runs in another part's image than the one it
+	// names is said before the deploy, not only in its log (#1195 low).
+	g := withGroup(ctx, e.d.Pool, req)
+	if len(plans) > 0 {
+		for _, rel := range releasesOf(ctx, e.d.Pool, req.WorkspaceID, g.GroupID, g.ServiceID, plans) {
+			if rel.note != "" {
+				what, todo, _ := strings.Cut(rel.note, ". ")
+				out = append(out, Problem{What: strings.ToUpper(what[:1]) + what[1:], ToDo: todo + ".", Warning: true})
+			}
+		}
+	}
+	return out, nil
 }
 
 // Along names the databases a dashboard deploy of the request takes along,
@@ -1122,17 +1139,21 @@ func (e *Engine) problems(ctx context.Context, plans []Plan) []Problem {
 func (e *Engine) waitWarnings(ctx context.Context, plans []Plan) []Problem {
 	var out []Problem
 	health := map[uuid.UUID]map[string]string{} // environment: part name to its health check kind
+	unread := map[uuid.UUID]bool{}              // environments whose parts could not be read
 	for _, p := range plans {
-		if len(p.Snapshot.Settings.WaitFor) == 0 {
+		env := p.Service.EnvironmentID
+		if len(p.Snapshot.Settings.WaitFor) == 0 || unread[env] {
 			continue
 		}
-		env := p.Service.EnvironmentID
 		if health[env] == nil {
-			health[env] = map[string]string{}
 			svcs, err := services.InEnvironment(ctx, e.d.Pool, p.Service.WorkspaceID, env)
 			if err != nil {
+				// Not known is not missing: no part's Start after is
+				// said to name nothing (#1195 low items).
+				unread[env] = true
 				continue
 			}
+			health[env] = map[string]string{}
 			for _, s := range svcs {
 				health[env][s.Name] = s.Settings.Health.Kind
 			}
@@ -1149,7 +1170,8 @@ func (e *Engine) waitWarnings(ctx context.Context, plans []Plan) []Problem {
 			case !ok:
 				out = append(out, Problem{What: p.Service.Name + "'s Start after names " + n + ", which is no part of this environment, so it does not wait for it",
 					ToDo: "Correct the name in " + p.Service.Name + "'s Settings, Health & restarts.", Warning: true})
-			case kind == "stays-up":
+			case kind == "stays-up" || kind == "":
+				// No kind saved is stays-up, as Settings.Check makes it.
 				out = append(out, Problem{What: p.Service.Name + " waits for " + n + ", which has no health check, so healthy only means it kept running for 10 seconds",
 					ToDo: "Give " + n + " a health check in its Settings, Health & restarts, so " + p.Service.Name + " starts once it is ready.", Warning: true})
 			}
@@ -1908,11 +1930,18 @@ func (r *deployRun) runHook(ctx context.Context, job hookJob, rels []release, wh
 // deploy of a group, each group's for a deploy of several, none for one
 // service on its own (a rollback of one service of a group).
 func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
+	return releasesOf(ctx, r.e.d.Pool, r.d.WorkspaceID, r.d.GroupID, r.d.ServiceID, plans)
+}
+
+// releasesOf are the release steps of a deploy of group, of service, or of
+// the plans' groups when neither is given. The deploy dialog's checks say
+// their notes too (#1195 low items).
+func releasesOf(ctx context.Context, q db.Querier, ws uuid.UUID, group, service *uuid.UUID, plans []Plan) []release {
 	var groups []uuid.UUID
 	switch {
-	case r.d.GroupID != nil:
-		groups = []uuid.UUID{*r.d.GroupID}
-	case r.d.ServiceID == nil:
+	case group != nil:
+		groups = []uuid.UUID{*group}
+	case service == nil:
 		for _, p := range plans {
 			if g := p.Service.GroupID; g != nil && !slices.Contains(groups, *g) {
 				groups = append(groups, *g)
@@ -1921,7 +1950,7 @@ func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
 	}
 	var out []release
 	for _, gid := range groups {
-		g, err := services.GetGroup(ctx, r.e.d.Pool, actions.Actor{Kind: actions.ActorSystem}, r.d.WorkspaceID, gid)
+		g, err := services.GetGroup(ctx, q, actions.Actor{Kind: actions.ActorSystem}, ws, gid)
 		if err != nil || len(g.ReleaseCommand)+len(g.BeforeRelease)+len(g.AfterDeploy) == 0 {
 			continue
 		}
@@ -2359,6 +2388,12 @@ const clearCacheTimeout = time.Hour
 // The step waits while the build waits for a slot on the server, and runs
 // once the helper says the build started.
 func (e *Engine) BuildImage(ctx context.Context, server, dep uuid.UUID, b proto.BuildJob, timeout time.Duration) (string, error) {
+	return e.buildImage(ctx, server, dep, b, timeout, nil)
+}
+
+// buildImage is BuildImage, with follow given the build's lines as they
+// come (#925).
+func (e *Engine) buildImage(ctx context.Context, server, dep uuid.UUID, b proto.BuildJob, timeout time.Duration, follow func([]string)) (string, error) {
 	key := b.StepKey
 	if err := e.steps.Begin(ctx, dep, key); err != nil {
 		return "", err
@@ -2366,10 +2401,14 @@ func (e *Engine) BuildImage(ctx context.Context, server, dep uuid.UUID, b proto.
 	id := uuid.NewString()
 	e.mu.Lock()
 	e.builds[id] = stepID{dep, key}
+	if follow != nil {
+		e.follow[id] = follow
+	}
 	e.mu.Unlock()
 	defer func() {
 		e.mu.Lock()
 		delete(e.builds, id)
+		delete(e.follow, id)
 		e.mu.Unlock()
 	}()
 	res, err := e.job(ctx, server, proto.Job{ID: id, Kind: proto.JobBuild, Build: &b, Timeout: timeout})

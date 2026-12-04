@@ -19,22 +19,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/assistant"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/controlsecrets"
+
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logs"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/update"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -55,10 +45,12 @@ func (s *server) mountOwnLogs(h func(string, http.HandlerFunc)) {
 	admin := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireSession(false, s.requireInstanceAdmin(fn)) }
 	h("GET /api/v1/admin/control/logs", admin(s.searchControlLog))
 	h("GET /api/v1/admin/control/logs/around", admin(s.controlLogAround))
+	h("POST /api/v1/admin/control/logs/downloaded", admin(s.controlLogDownloaded))
 	if s.LogJobs != nil && s.Servers != nil {
 		ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireAuth(s.requireWorkspace(fn)) }
 		h("GET /api/v1/workspaces/{ws}/servers/{id}/logs", ws(s.searchHelperLog))
 		h("GET /api/v1/workspaces/{ws}/servers/{id}/logs/around", ws(s.helperLogAround))
+		h("POST /api/v1/workspaces/{ws}/servers/{id}/logs/downloaded", ws(s.helperLogDownloaded))
 	}
 }
 
@@ -200,6 +192,7 @@ func (s *server) answerControlLog(w http.ResponseWriter, r *http.Request, read f
 		return
 	}
 	writeJSON(w, 200, cleanPage(page, clean))
+	s.recordLogRead(r.Context(), ownLogEntry(r, nil, "log.control.read", "control", "control", "Read the control server's log"))
 }
 
 // helperLog checks the role and the server, then runs kind on its helper
@@ -243,6 +236,8 @@ func (s *server) helperLog(w http.ResponseWriter, r *http.Request, kind proto.Jo
 		return
 	}
 	writeJSON(w, 200, cleanPage(page, func(t string) string { return t }))
+	ws := x.WorkspaceID
+	s.recordLogRead(r.Context(), ownLogEntry(r, &ws, "log.helper.read", "server", x.ID.String(), "Read "+x.Name+"'s helper log"))
 }
 
 func (s *server) searchHelperLog(w http.ResponseWriter, r *http.Request) {
@@ -273,16 +268,9 @@ func (s *server) controlSecrets(ctx context.Context) (own, values []string, err 
 	for _, v := range s.OwnSecrets {
 		own = append(own, secrets.Forms([]byte(v))...)
 	}
-	for _, of := range []func(context.Context, secrets.Querier, *secrets.Box) ([]string, error){
-		backups.SecretValues, integrations.SecretValues, notify.SecretValues, update.SecretValues, pki.SecretValues,
-		github.SecretValues, importer.SecretValues, tokens.SecretValues, assistant.SecretValues, databases.SecretValues,
-		domains.SecretValues, auth.SecretValues,
-	} {
-		v, err := of(ctx, s.Pool, s.Box)
-		if err != nil {
-			return nil, nil, err
-		}
-		values = append(values, v...)
+	values, err = controlsecrets.All(ctx, s.Pool, s.Box)
+	if err != nil {
+		return nil, nil, err
 	}
 	return own, values, nil
 }

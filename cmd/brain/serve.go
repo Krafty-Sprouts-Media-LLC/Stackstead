@@ -49,6 +49,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/reach"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/rehearsal"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -88,6 +89,11 @@ type serveOptions struct {
 // serve runs the control server until ctx ends.
 func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	logf := o.Logf
+	// A machine that holds a rehearsal of a rebuild (#1307) never serves:
+	// its copy would reach the live helpers, buckets and DNS.
+	if rehearsal.Marked(cfg.DataDir) {
+		return errors.New("this machine holds a rehearsal of a rebuild; remove it with install-control.sh --remove-rehearsal")
+	}
 	box, err := secrets.LoadOrCreateKey(filepath.Join(cfg.DataDir, "master.key"))
 	if err != nil {
 		return fmt.Errorf("master key: %w", err)
@@ -485,7 +491,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	platform := &backups.Platform{Pool: pool, Box: box, DataDir: cfg.DataDir, MasterKeyPath: filepath.Join(cfg.DataDir, "master.key"),
 		Restic: (&backups.LocalRestic{Dir: filepath.Join(cfg.DataDir, "tools")}).Run, Dump: backups.PgDump(cfg.DatabaseURL),
 		Now: time.Now, Logf: logf, Notify: &alerts.Backups{E: alertEngine}, Expiry: bucketrules.Check,
-		PutMap: bucketrules.PutFiles}
+		PutMap: bucketrules.PutFiles, Version: Version}
 	go platform.Run(runCtx)
 	// Changes to a database that ran out (15 minutes, or the page closed) end.
 	go databases.EndRunOut(runCtx, pool, reg, databases.StopChangesWith(engine), logf)

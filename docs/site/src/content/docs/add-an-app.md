@@ -15,7 +15,7 @@ description: Pick a GitHub repository; Stackstead reads it, proposes the app's p
 
 1. Choose **New**, **App** (or **Add an app** on the **Apps** page, or on Home's guide).
 2. Under **Where its code is**, keep **GitHub**, type part of the repository's name and choose it. **An image** and **A Compose file** are greyed and say **Coming soon**; an app whose image your CI builds goes in through its repository too, see [An app your CI builds](/an-app-your-ci-builds/). **From Dokploy** starts [a move](/move-from-dokploy/).
-3. Read **What Stackstead found**: the Compose file and its services, the Dockerfile and its folder, the port it answers on, and the variables in `.env.example`.
+3. Read **What Stackstead found**: the Compose file and its services, the Dockerfile and its folder, the port it answers on, and the variables in `.env.example`. An amber note names anything that makes the Compose file look like a local development setup.
 4. Under **What it is**, check the parts:
    - Parts **built from the repository** use the Dockerfile the Compose file names, or the one Stackstead found. Change the port or memory if you need to.
    - **PostgreSQL** and **Redis** images become databases **run by Stackstead**: backed up every night, with upgrades offered when they are safe.
@@ -23,7 +23,8 @@ description: Pick a GitHub repository; Stackstead reads it, proposes the app's p
 5. Under **Where it runs**, the server it fits on best is chosen. A server it does not fit on says why.
 6. Under **Its address**, keep its Stackstead address, or give your own domain and add the A record it shows.
 7. Under **What it needs**, paste the values only you have (an API key, say). Stackstead fills the rest: database addresses, secrets it makes, the app's own address.
-8. Choose **Deploy**.
+8. Under **Release step**, check the command that runs once on each deploy before the parts start (database migrations). Add an app fills it when your Compose file names one or it finds migrations; otherwise type one, or leave it empty. You can change it later in the app's **Settings**.
+9. Choose **Deploy**.
 
 ## Its data from Dokploy
 
@@ -41,11 +42,12 @@ The app's code, parts and variables stay those Add an app made from the reposito
 
 The deploy's steps and the build's last lines as they happen, then **<app> is running** and **Open <app>**. Pushes to the repository's default branch deploy from then on (see [Build from Git](/build-from-git/)).
 
-Who fills each variable:
+Above the list, a line counts the variables that **need you**, are **optional**, are **set by Stackstead**, **keep their defaults**, are **left empty** or **left out**. Each variable you can fill is tagged **Needed** or **Optional**. Who fills each variable:
 
 | Shown as | Meaning |
 |---|---|
-| **Needs you** | A value only you have. When the app's Compose file marks it required (`${NAME}` or `${NAME:?why}`), Deploy waits until it is filled; the others can stay empty. See [Declare its variables](/make-your-app-ready/#declare-its-variables). |
+| **Needed** | A value only you have, and the app's Compose file marks it required (`${NAME}` or `${NAME:?why}`): Deploy waits until it is filled, and the reason is shown under the name. See [Declare its variables](/make-your-app-ready/#declare-its-variables). |
+| **Optional** | A value only you have that the app can run without. It can stay empty. |
 | **Set by Stackstead** | `DATABASE_URL` and `REDIS_URL` from the databases above, `PORT` from the Dockerfile, a secret it makes (48 random characters, sealed), the app's own address (`BETTER_AUTH_URL` and the like). |
 | **Keeps its default** | The value `.env.example` gives, when it is not a secret. |
 | **Left empty** | Part of a group the app runs without, such as mail settings left blank beside a filled port. |
