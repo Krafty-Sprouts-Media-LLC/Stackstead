@@ -93,9 +93,9 @@ Each case uses a real-shaped curve over 3 days of minute rows:
 - **A daily ramp:** 400 MB at night, a climb to 800 MB from 06:00 to 12:00, back down by 20:00, the same each day, with noise. It must never fire.
 - **A cache:** a fast climb to its size in 2 hours, then flat. It must never fire.
 - **A leak:** a steady 60 MB an hour toward a 1 GB limit. It must fire on the second check after the copy has run 7 hours.
-- **A slow leak over 3 days:** a steady 12 MB an hour (noise under 5 MB) from 1.2 GB toward a 2 GB limit, with no restart. It rises the same way every day but never comes back down. The limit comes under 48 hours away after about 23 hours, and the copy has a yesterday after 24 hours (rule 6). So it must fire on day 2, just after hour 25 (at about 1.5 GB, some 45 hours from the limit), and stay open through day 3. It must never be read as a daily repeat. On paper, at that point it passes every rule:
+- **A slow leak over 3 days:** a steady 12 MB an hour (noise under 5 MB) from 1.2 GB toward a 2 GB limit, with no restart. It rises the same way every day but never comes back down. The limit comes under 48 hours away after about 20 hours, and the copy has a yesterday after 24 hours (rule 6). So it must fire on day 2, just after hour 25 (at about 1.5 GB, some 43 hours from the limit), and stay open through day 3. It must never be read as a daily repeat. On paper, at that point it passes every rule:
   - rule 4: 72 MB against about 60 MB (10% of the room left);
-  - rule 5: about 45 hours to the limit;
+  - rule 5: about 43 hours to the limit;
   - rule 6: today starts about 290 MB above yesterday's start.
 - **A weekly shape:** flat on Sunday, then a ramp on Monday that falls back by Tuesday. It must not fire on the second Monday, because it repeats the Monday a week earlier.
 - **A month-end batch:** a rise on the last day of each month that falls back the next day. It must not fire on the second month-end, because it repeats the month before.
