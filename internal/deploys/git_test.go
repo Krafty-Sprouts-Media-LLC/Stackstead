@@ -897,7 +897,7 @@ func TestCheck_ReleaseStepNamedPartGoneIsSaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range ps {
-		if p.Warning && strings.HasPrefix(p.What, "The release step names migrate, which is not a part built from the repository in this deploy, so it runs in web's image") &&
+		if p.Warning && strings.HasPrefix(p.What, "The release step names migrate, which is not a part in this deploy, so it runs in web's image") &&
 			p.ToDo == "If that image cannot run it, change the step in the app's Settings, Deploy behaviour." {
 			return
 		}
