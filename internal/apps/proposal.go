@@ -65,6 +65,7 @@ type Part struct {
 	Builder    string           `json:"builder,omitempty"` // "" with the Dockerfile, or "railpack"
 	Dockerfile string           `json:"dockerfile,omitempty"`
 	Context    string           `json:"context,omitempty"`
+	Target     string           `json:"target,omitempty"` // the Dockerfile stage it builds; "" the last (#1296)
 	Image      string           `json:"image,omitempty"`
 	Tag        string           `json:"tag,omitempty"`
 	Engine     string           `json:"engine,omitempty"`
