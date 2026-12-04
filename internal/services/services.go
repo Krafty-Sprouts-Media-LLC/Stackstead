@@ -66,6 +66,8 @@ type Group struct {
 	WatchPattern string
 	WatchEvery   time.Duration
 	WatchLast    string // the digest a watched fixed tag last pointed at
+	// WatchChecked is when registry watching last asked the registry (#947).
+	WatchChecked *time.Time
 	CreatedAt    time.Time
 }
 
@@ -135,11 +137,11 @@ func InGroup(ctx context.Context, q db.Querier, wsID, groupID uuid.UUID) ([]Serv
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Service, error) { return scan(r) })
 }
 
-const groupCols = `id, workspace_id, environment_id, name, image_repo, coalesce(release_command, '{}'), coalesce(before_release, '{}'), coalesce(after_deploy, '{}'), coalesce(release_part, ''), coalesce(watch_pattern, ''), watch_every, coalesce(watch_last, ''), created_at`
+const groupCols = `id, workspace_id, environment_id, name, image_repo, coalesce(release_command, '{}'), coalesce(before_release, '{}'), coalesce(after_deploy, '{}'), coalesce(release_part, ''), coalesce(watch_pattern, ''), watch_every, coalesce(watch_last, ''), watch_checked_at, created_at`
 
 func scanGroup(r pgx.Row) (Group, error) {
 	var g Group
-	err := r.Scan(&g.ID, &g.WorkspaceID, &g.EnvironmentID, &g.Name, &g.ImageRepo, &g.ReleaseCommand, &g.BeforeRelease, &g.AfterDeploy, &g.ReleasePart, &g.WatchPattern, &g.WatchEvery, &g.WatchLast, &g.CreatedAt)
+	err := r.Scan(&g.ID, &g.WorkspaceID, &g.EnvironmentID, &g.Name, &g.ImageRepo, &g.ReleaseCommand, &g.BeforeRelease, &g.AfterDeploy, &g.ReleasePart, &g.WatchPattern, &g.WatchEvery, &g.WatchLast, &g.WatchChecked, &g.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Group{}, projects.ErrNotFound
 	}

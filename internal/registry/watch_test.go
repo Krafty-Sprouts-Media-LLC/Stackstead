@@ -373,3 +373,28 @@ func TestWatch_UnclassifiedErrorIsGenericInTheTriggerLog(t *testing.T) {
 		t.Fatalf("server log = %q, want the detail", logged)
 	}
 }
+
+// #947: the group keeps when it last checked the registry, whatever the
+// check found, so the panel can say it.
+func TestWatch_LastCheckedIsKept(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	push(t, f.host+"/org/app:latest", "linux/amd64")
+	f.must(t, admin, "group.set_watch", map[string]any{"groupId": f.group, "pattern": "latest"})
+	g, _ := services.GetGroup(ctx, f.pool, admin, f.ws, f.group)
+	if g.WatchChecked != nil {
+		t.Fatalf("checked before any check: %v", g.WatchChecked)
+	}
+	f.watcher().CheckGroup(ctx, f.group)
+	g, _ = services.GetGroup(ctx, f.pool, admin, f.ws, f.group)
+	if g.WatchChecked == nil || time.Since(*g.WatchChecked) > time.Minute {
+		t.Fatalf("checked = %v", g.WatchChecked)
+	}
+	// A failed check is a check too.
+	_, _ = f.pool.Exec(ctx, `update deploy_groups set watch_checked_at = now() - interval '1 hour', image_repo = $2 where id = $1`, f.group, f.host+"/org/missing")
+	f.watcher().CheckGroup(ctx, f.group)
+	g, _ = services.GetGroup(ctx, f.pool, admin, f.ws, f.group)
+	if g.WatchChecked == nil || time.Since(*g.WatchChecked) > time.Minute {
+		t.Fatalf("checked after a failed check = %v", g.WatchChecked)
+	}
+}

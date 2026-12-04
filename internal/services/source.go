@@ -364,6 +364,25 @@ func RegisterSourceActions(reg *actions.Registry, repos Repos) {
 			if err := saveSource(ctx, tx, s, src, to == SourceGit); err != nil {
 				return actions.Result{}, err
 			}
+			// Its deploy group takes the image's repository when it has none,
+			// so registry watching can look there (#947).
+			if to == SourceRegistry && s.GroupID != nil {
+				g, err := GetGroup(ctx, tx, c.Actor, c.WorkspaceID, *s.GroupID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				switch {
+				case g.ImageRepo == "":
+					if _, err := tx.Exec(ctx, `update deploy_groups set image_repo = $3, watch_last = null, watch_checked_at = null where workspace_id = $1 and id = $2`,
+						c.WorkspaceID, g.ID, s.Image); err != nil {
+						return actions.Result{}, err
+					}
+					summary += " The deploy group " + g.Name + " now takes its images from " + s.Image + "."
+				case g.ImageRepo != s.Image:
+					summary += " The deploy group " + g.Name + " takes its images from " + g.ImageRepo + ", not " + s.Image +
+						": change its image repository in Deploy behaviour if registry watching should look at " + s.Image + "."
+				}
+			}
 			return actions.Result{
 				Output:   map[string]any{"ok": true, "active": to},
 				Activity: activity.Entry{Summary: summary + " Nothing changed yet: deploy to use it.", TargetKind: "service", TargetID: s.ID.String()},

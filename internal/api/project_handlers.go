@@ -35,6 +35,7 @@ func (s *server) mountProjects(h func(string, http.HandlerFunc)) {
 	h("PUT /api/v1/workspaces/{ws}/services/{id}/group", act("service.set_group", 200, map[string]string{"id": "serviceId"}))
 	h("PUT /api/v1/workspaces/{ws}/services/{id}/required-vars", act("service.set_required_vars", 200, map[string]string{"id": "serviceId"}))
 	h("PUT /api/v1/workspaces/{ws}/groups/{id}/release", act("group.set_release", 200, map[string]string{"id": "groupId"}))
+	h("PATCH /api/v1/workspaces/{ws}/groups/{id}", act("group.update", 200, map[string]string{"id": "groupId"}))
 	h("PUT /api/v1/workspaces/{ws}/members/{id}/projects", act("member.set_projects", 200, map[string]string{"id": "userId"}))
 	h("POST /api/v1/workspaces/{ws}/environments/{id}/copy", act("environment.copy", 201, map[string]string{"id": "fromEnvironmentId"}))
 	h("POST /api/v1/workspaces/{ws}/services/{id}/promote", act("deploy.promote", 200, map[string]string{"id": "fromServiceId"}))
@@ -137,7 +138,8 @@ func (s *server) getService(w http.ResponseWriter, r *http.Request) {
 		if g.WatchEvery > 0 {
 			every = g.WatchEvery.String()
 		}
-		out["group"] = map[string]any{"id": g.ID, "name": g.Name, "imageRepo": g.ImageRepo, "releaseCommand": g.ReleaseCommand, "beforeRelease": g.BeforeRelease, "afterDeploy": g.AfterDeploy, "watchPattern": g.WatchPattern, "watchEvery": every}
+		out["group"] = map[string]any{"id": g.ID, "name": g.Name, "imageRepo": g.ImageRepo, "releaseCommand": g.ReleaseCommand, "beforeRelease": g.BeforeRelease, "afterDeploy": g.AfterDeploy, "watchPattern": g.WatchPattern, "watchEvery": every,
+			"releasePart": g.ReleasePart, "watchChecked": g.WatchChecked}
 	}
 	writeJSON(w, 200, out)
 }
