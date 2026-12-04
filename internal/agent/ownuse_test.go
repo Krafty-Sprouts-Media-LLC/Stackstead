@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -92,6 +93,8 @@ func TestOwnUseFindsDockerOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	now := time.Now()
+	r.Now = func() time.Time { return now }
 	scans := 0
 	listProcs = func() []os.DirEntry { scans++; return readProcDir() }
 	t.Cleanup(func() { listProcs = readProcDir })
@@ -111,7 +114,8 @@ func TestOwnUseFindsDockerOnce(t *testing.T) {
 	if got := docker(); got != 80 || scans != 1 {
 		t.Fatalf("again: docker %d MB, %d scans", got, scans)
 	}
-	// containerd started, but no kept process is gone: not looked for yet.
+	// containerd started, but no kept process is gone: not looked for until
+	// a kept one goes, the copies change, or five minutes pass.
 	fakeProc(t, root, "21", "containerd", 40*1024)
 	if docker(); scans != 1 {
 		t.Fatalf("%d scans with nothing gone", scans)
@@ -133,6 +137,49 @@ func TestOwnUseFindsDockerOnce(t *testing.T) {
 	r.Containers(context.Background())
 	if got := docker(); got != 80 || scans != 4 {
 		t.Fatalf("after a copy started: docker %d MB, %d scans", got, scans)
+	}
+	// The owner's own container (not counted as a copy) starts a shim: found
+	// within five minutes.
+	fakeProc(t, root, "31", "containerd-shim", 10*1024)
+	now = now.Add(4 * time.Minute)
+	if got := docker(); got != 80 || scans != 4 {
+		t.Fatalf("within five minutes: docker %d MB, %d scans", got, scans)
+	}
+	now = now.Add(time.Minute)
+	if got := docker(); got != 90 || scans != 5 {
+		t.Fatalf("after five minutes: docker %d MB, %d scans", got, scans)
+	}
+	// A copy stopped: looked for again.
+	r.Driver = ownDocker{&fakeDockerLite{}}
+	r.Containers(context.Background())
+	if docker(); scans != 6 {
+		t.Fatalf("after a copy stopped: %d scans", scans)
+	}
+}
+
+// Docker not running yet when the helper starts: looked for again at each
+// sample until it is found.
+func TestOwnUseFindsDockerStartedLater(t *testing.T) {
+	root := t.TempDir()
+	procRoot, procSelf = root, "7"
+	t.Cleanup(func() { procRoot, procSelf = "/proc", "self" })
+	fakeProc(t, root, "7", "stackstead-agen", 10*1024)
+	r, err := NewReconciler(ownDocker{&fakeDockerLite{}}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range r.OwnUse(context.Background()) {
+		if p.Name == "docker" {
+			t.Fatalf("docker before it runs: %+v", p)
+		}
+	}
+	fakeProc(t, root, "20", "dockerd", 80*1024)
+	found := false
+	for _, p := range r.OwnUse(context.Background()) {
+		found = found || (p.Name == "docker" && p.MemBytes == 80<<20)
+	}
+	if !found {
+		t.Fatal("dockerd started later is not found")
 	}
 }
 

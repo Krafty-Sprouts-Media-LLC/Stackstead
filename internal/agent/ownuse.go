@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -39,12 +40,19 @@ func readProcDir() []os.DirEntry {
 }
 
 // dockerFound is Docker's processes as last found in /proc, by process id
-// and name, and how many copies were running then: each running copy has a
-// shim of its own, so a copy that started or stopped means looking again.
+// and name, when, and how many copies were running then: each running copy
+// has a shim of its own, so a copy that started or stopped means looking
+// again.
 type dockerFound struct {
 	pids   map[string]string
 	copies int
+	at     time.Time
 }
+
+// lookAgainAfter is how long the found processes are kept at most: a
+// container Stackstead does not manage (the owner's own, a one-off run)
+// starts a shim the copies count does not see.
+const lookAgainAfter = 5 * time.Minute
 
 // OwnUse reads the memory Stackstead's own pieces use now. A piece that
 // cannot be read is left out, never sent as zero; the builder only while it
@@ -70,14 +78,19 @@ func (r *Reconciler) OwnUse(_ context.Context) []proto.OwnPart {
 	}
 	read("helper", []string{procSelf}, nil)
 	// Docker's processes are found once and kept, so /proc is not listed
-	// every sample: only when one is gone or the running copies changed.
+	// every sample: only when one is gone, the running copies changed, or
+	// after lookAgainAfter.
 	r.mu.Lock()
 	kept, copies, own := r.dockerFound, r.copies, r.ownContainers
 	r.mu.Unlock()
-	if kept.pids == nil || kept.copies != copies || !read("docker", slices.Sorted(maps.Keys(kept.pids)), kept.pids) {
-		kept = dockerFound{pids: procsNamed(dockerProcs...), copies: copies}
-		if !read("docker", slices.Sorted(maps.Keys(kept.pids)), kept.pids) {
-			kept.pids = nil // one stopped while being read: look again next time
+	now := r.Now()
+	if kept.pids == nil || kept.copies != copies || now.Sub(kept.at) >= lookAgainAfter ||
+		!read("docker", slices.Sorted(maps.Keys(kept.pids)), kept.pids) {
+		kept = dockerFound{pids: procsNamed(dockerProcs...), copies: copies, at: now}
+		// None found (Docker not started yet), or one stopped while being
+		// read: look again next time.
+		if len(kept.pids) == 0 || !read("docker", slices.Sorted(maps.Keys(kept.pids)), kept.pids) {
+			kept.pids = nil
 		}
 		r.mu.Lock()
 		r.dockerFound = kept
