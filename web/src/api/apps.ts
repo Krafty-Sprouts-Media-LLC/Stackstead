@@ -53,6 +53,8 @@ export type ServiceSettings = {
 	replicas: number
 	cpu?: number
 	memoryBytes?: number
+	/** Held stopped: a database stopped on its Settings (#1034); its server runs none of it. */
+	paused?: boolean
 	// /dev/shm in bytes; absent is Docker's 64 MB (#761).
 	shmBytes?: number
 	// Runs as this user (name or uid, with :group), not the image's (#731).
@@ -99,6 +101,10 @@ export type Service = ServiceSummary & {
 	source?: ServiceSource
 	/** GitHub no longer lets Stackstead read the service's repository. */
 	sourceAccessLost?: boolean
+	/** Its app cannot be deleted while this is on; a database starts protected (#1034). */
+	protected?: boolean
+	/** A database's least memory limit, as the server takes it (#1034). */
+	minMemoryBytes?: number
 }
 
 /** A repository to build (internal/services GitSource). */

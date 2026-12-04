@@ -73,6 +73,7 @@ import { AppTile } from '@/routes/apps/app-header'
 import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { databaseOf } from '@/routes/apps/part/database/Connect'
+import { dangerLines, sizeLines, useStopDatabase } from '@/routes/apps/part/database/Control'
 import { type DatabaseLines, databaseLines } from '@/routes/apps/part/database/Settings'
 import { DeployBehaviour, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { useAppNotify } from '@/routes/apps/part/settings/Notify'
@@ -795,6 +796,7 @@ export function AppSettingsPane({
 	const [sheet, setSheet] = useState<{ kind: 'source' | 'group'; s: Service } | null>(null)
 	const [ci, setCi] = useState<{ s: Service; token: string | null } | null>(null)
 	const [deletingPart, setDeletingPart] = useState<Service | null>(null)
+	const stopDb = useStopDatabase(w.id, p.name, () => refresh(w.id, undefined, env.id))
 	const [deletingApp, setDeletingApp] = useState(false)
 	const [addingCopy, setAddingCopy] = useState(false)
 	const [addingPart, setAddingPart] = useState(false)
@@ -1173,6 +1175,15 @@ export function AppSettingsPane({
 		}
 		if (kind === 'database') {
 			const dl = databaseLines({ w, p, s, refresh })
+			// Memory & CPU, Stop and Protect (#1034), as drawn: Delete is hidden while protected.
+			const control = {
+				ws: w.id,
+				app: p.name,
+				admin,
+				owner,
+				refresh: () => refresh(w.id, s.id, env.id),
+				askStop: stopDb.ask,
+			}
 			return [
 				...group(
 					'engine',
@@ -1180,9 +1191,16 @@ export function AppSettingsPane({
 					DatabaseIcon,
 					(dl?.parts ?? []).map((l) => bare(s, l)),
 				),
+				...group('size', 'Memory & CPU', CpuIcon, sizeLines(s, control)),
 				...(dl ? [reachGroup(s, dl)] : []),
 				...backupGroup,
-				...danger,
+				...group(
+					'danger',
+					'Danger zone',
+					TriangleAlertIcon,
+					[...dangerLines(s, control), ...(s.protected !== false ? [] : [keepsData])],
+					{ danger: true },
+				),
 			]
 		}
 		return [
@@ -1358,6 +1376,7 @@ export function AppSettingsPane({
 					setToken={(t) => setCi(t === null ? null : { s: ci.s, token: t })}
 				/>
 			)}
+			{stopDb.dialog}
 			<Confirm
 				open={!!deletingPart}
 				onOpenChange={(o) => !o && setDeletingPart(null)}

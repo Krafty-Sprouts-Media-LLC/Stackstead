@@ -98,6 +98,7 @@ type watched struct {
 	id, ws, server uuid.UUID
 	name, kind     string
 	replicas, port int
+	paused         bool
 	schedule       string
 	// noCheck: its deploy is judged by staying up only, so nothing says when it
 	// is failing but its own output (#905).
@@ -201,7 +202,8 @@ func (r *Rules) Tick(ctx context.Context) error {
 	rows, err := r.pool().Query(ctx, `select s.id, s.workspace_id, e.server_id, s.name, s.kind,
 			coalesce((s.live_settings ->> 'replicas')::int, 0), coalesce((s.live_settings ->> 'port')::int, 0),
 			coalesce(s.live_settings ->> 'schedule', ''),
-			coalesce(s.live_settings -> 'health' ->> 'kind', 'stays-up') in ('', 'stays-up')
+			coalesce(s.live_settings -> 'health' ->> 'kind', 'stays-up') in ('', 'stays-up'),
+			coalesce((s.live_settings ->> 'paused')::boolean, false)
 		from services s join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
 		where s.status = 'running' and s.live_settings is not null and v.removed_at is null`)
 	if err != nil {
@@ -210,7 +212,7 @@ func (r *Rules) Tick(ctx context.Context) error {
 	var svcs []watched
 	for rows.Next() {
 		var w watched
-		if err := rows.Scan(&w.id, &w.ws, &w.server, &w.name, &w.kind, &w.replicas, &w.port, &w.schedule, &w.noCheck); err != nil {
+		if err := rows.Scan(&w.id, &w.ws, &w.server, &w.name, &w.kind, &w.replicas, &w.port, &w.schedule, &w.noCheck, &w.paused); err != nil {
 			rows.Close()
 			return err
 		}
@@ -222,6 +224,13 @@ func (r *Rules) Tick(ctx context.Context) error {
 	}
 	var errs []error
 	for _, s := range svcs {
+		if s.paused {
+			// Held stopped on purpose (a database stopped, #1034, or a part
+			// paused while its database moves): it should not run.
+			r.forgetStopped(s.id)
+			errs = append(errs, r.E.Clear(ctx, &s.ws, KindStopped, s.id))
+			continue
+		}
 		deploying := r.deploying(ctx, s.id)
 		open := r.Gate.Open(s.ws)
 		if s.port > 0 {

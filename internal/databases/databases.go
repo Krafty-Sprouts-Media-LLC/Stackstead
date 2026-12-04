@@ -48,6 +48,17 @@ const (
 // RedisLike says whether engine is Redis or Valkey.
 func RedisLike(engine string) bool { return proto.RedisLike(engine) }
 
+// MinMemoryBytes is the least memory limit a database of engine may be
+// given: Redis and Valkey start in 64 MB; PostgreSQL's shared buffers, a
+// backup's pg_dump and a few connections need 256 MB (#1034 review). The
+// dashboard's picker reads it from the server, so the two never differ.
+func MinMemoryBytes(engine string) int64 {
+	if RedisLike(engine) {
+		return 64 << 20
+	}
+	return 256 << 20
+}
+
 var (
 	postgresVersions = []string{"16", "17", "18"}
 	redisVersions    = []string{"8"}
@@ -328,7 +339,7 @@ func CreateWith(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID uuid.UUID
 	}
 	id := uuid.Must(uuid.NewV7())
 	b, _ := json.Marshal(st)
-	if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'database', $4, $5, $6, $7)`,
+	if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings, protected) values ($1, $2, $3, 'database', $4, $5, $6, $7, true)`,
 		id, wsID, env.ID, name, image, tag, b); err != nil {
 		return uuid.Nil, err
 	}
@@ -433,6 +444,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 	registerUserActions(reg)
 	registerPasswordAction(reg)
 	registerRetryAction(reg)
+	registerProtectAction(reg)
 	registerUpgradeActions(reg)
 	reg.Register(actions.Definition{
 		Name: "database.create", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,

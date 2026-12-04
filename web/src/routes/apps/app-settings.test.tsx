@@ -215,7 +215,7 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 		expect(await screen.findByRole('button', { name: 'Open Addresses' })).toBeInTheDocument()
 	})
 
-	it('a database has Engine & version, Who reaches it, Backups and Danger zone, and no Memory it cannot keep', async () => {
+	it('a database has Engine & version, Memory & CPU, Who reaches it, Backups and Danger zone, as drawn (#1034)', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?part=PostgreSQL')
 		const nav = await screen.findByRole('group', { name: 'Groups' })
@@ -223,7 +223,7 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 			within(nav)
 				.getAllByRole('button')
 				.map((a) => a.textContent),
-		).toEqual(['Engine & version', 'Who reaches it', 'Backups', 'Danger zone'])
+		).toEqual(['Engine & version', 'Memory & CPU', 'Who reaches it', 'Backups', 'Danger zone'])
 		await userEvent.click(within(nav).getByRole('button', { name: 'Backups' }))
 		const bk = await screen.findByRole('region', { name: 'Backups' })
 		expect(await within(bk).findByText(/In Telema’s plan\. Nightly/)).toBeInTheDocument()
@@ -304,11 +304,29 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 
 	// #1028 review: deleting a database alone would delete its backup records and
 	// plan too, so its backups could no longer be listed or restored.
-	it('a database is deleted only with its app: its Danger zone has no Delete', async () => {
+	it('a database is protected, can be stopped, and is deleted only with its app (#1034)', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=danger')
 		const own = await screen.findByRole('region', { name: 'Danger zone' })
-		expect(own.textContent).toContain('Only with the app')
+		expect(own.textContent).toContain('Protect from deletion')
+		expect(own.textContent).toContain('Stop PostgreSQL')
+		// Delete is hidden while it is protected, as drawn.
+		expect(own.textContent).not.toContain('Only with the app')
+		expect(within(own).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+	})
+
+	it('a database not protected says it goes only with its app', async () => {
+		api([web, db], {
+			[`GET ${W}/services/v2`]: {
+				body: {
+					...full(db as typeof web, { ...SETTINGS, database: { engine: 'postgres', version: '17' } }),
+					protected: false,
+				},
+			},
+		})
+		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=danger')
+		const own = await screen.findByRole('region', { name: 'Danger zone' })
+		expect(await within(own).findByText('Only with the app')).toBeInTheDocument()
 		expect(within(own).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
 	})
 
