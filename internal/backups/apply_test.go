@@ -587,3 +587,40 @@ func TestApplyLooksAgainBeforeItChangesAnything(t *testing.T) {
 		t.Fatalf("restore %s %q, want ready, naming the change", x.State, x.Error)
 	}
 }
+
+// #733 review: a restore point from before a database was added keeps that
+// database's live data: the check says so, and Apply brings its newest
+// live data into the copy just before the switch.
+func TestApplyKeepsDatabasesThePointLacks(t *testing.T) {
+	a := newApplyWorld(t)
+	ctx := context.Background()
+	if _, err := a.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{database,databases}', '["shop"]'),
+		live_settings = jsonb_set(live_settings, '{database,databases}', '["shop"]') where id = $1`, a.db); err != nil {
+		t.Fatal(err)
+	}
+	answer := a.f.answer
+	var carried []string
+	a.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupRestore && j.Backup.Into != nil && j.Backup.Into.Database != nil {
+			if len(j.Backup.Carry) > 0 {
+				carried = append(carried, j.Backup.Carry...)
+			}
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Tables: []proto.Count{{Name: "notes", N: 3}}, Kept: []string{"shop"}}}, true
+		}
+		return answer(s, j)
+	}
+	id := a.ready(t, []string{"volumes"})
+	var checks string
+	if err := a.pool.QueryRow(ctx, `select checks::text from restores where id = $1`, id).Scan(&checks); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(checks, "shop is not in this backup; it keeps its data.") {
+		t.Fatalf("checks = %s", checks)
+	}
+	if got := a.apply(t, id); got.State != "applied" {
+		t.Fatalf("apply = %+v", got)
+	}
+	if len(carried) != 1 || carried[0] != "shop" {
+		t.Fatalf("carried before the switch = %v, want shop", carried)
+	}
+}

@@ -5,6 +5,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -115,6 +117,13 @@ func (s *server) addDatabase(w http.ResponseWriter, r *http.Request) {
 			if msg == "" {
 				msg = "The server could not make the database. Update its helper, then try again."
 			}
+		case !errors.Is(err, fleet.ErrNotConnected):
+			// Sent, but no answer came (#733 review): it may have been made,
+			// so the name stays. If it was not, the server makes it before
+			// the part's next backup or move (pgEnsureAlso).
+			writeJSON(w, 200, map[string]any{"started": true, "name": name,
+				"waiting": "The server did not answer in time. " + name + " is kept; if it was not made yet, the server makes it before the next backup."})
+			return
 		}
 	}
 	// Taken back, as the person who asked, so the record says who.

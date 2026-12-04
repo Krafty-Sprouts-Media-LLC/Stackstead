@@ -72,7 +72,10 @@ type member struct {
 	User   string    `json:"user,omitempty"`   // a Postgres database's user and
 	DBName string    `json:"dbName,omitempty"` // database; empty means app
 	// Also are a PostgreSQL part's other databases (#733), restored with it.
-	Also    []string          `json:"also,omitempty"`
+	Also []string `json:"also,omitempty"`
+	// Kept are those of Also the restore point does not hold: the copy got
+	// their live data, again just before Apply (#733 review).
+	Kept    []string          `json:"kept,omitempty"`
 	Parts   []string          `json:"parts"`
 	Points  map[string]string `json:"points"`  // part -> snapshot
 	Volumes map[string]string `json:"volumes"` // live volume -> the copy's new one
@@ -639,7 +642,8 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 		return // stopped meanwhile: Stop cleans up
 	}
 	var checks []Check
-	for _, m := range x.detail.Members {
+	keptAny := false
+	for i, m := range x.detail.Members {
 		up := d.waitRunning(ctx, x.detail.Server, m.Copy)
 		if m.Kind == "app" {
 			c := Check{Name: m.Name + " starts and passes its health check", OK: up == ""}
@@ -663,6 +667,10 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 				c.Detail = sentence(err)
 			} else {
 				c.OK, c.Detail = true, counts(res.Backup.Tables)
+				if len(res.Backup.Kept) > 0 {
+					c.Detail += " " + KeptWords(res.Backup.Kept)
+					x.detail.Members[i].Kept, keptAny = res.Backup.Kept, true
+				}
 				// How the tables' owners came back, said before Apply (#1268).
 				if o, ok := ownersCheck(m.Name, res.Backup); ok {
 					checks = append(checks, c)
@@ -692,6 +700,12 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 		}
 		checks = append(checks, c)
 	}
+	if keptAny {
+		// Apply brings their newest live data into the copy again.
+		if _, err := d.Pool.Exec(ctx, `update restores set detail = $2, updated_at = $3 where id = $1 and state = 'checking'`, id, mustJSON(x.detail), d.now()); err != nil {
+			d.logf("backups: restore %s: %v", id, err)
+		}
+	}
 	address := ""
 	var isTest bool
 	_ = d.Pool.QueryRow(ctx, `select test from restores where id = $1`, id).Scan(&isTest)
@@ -708,6 +722,15 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 		id, raw, strings.TrimPrefix(address, "https://"), d.now()); err != nil {
 		d.logf("backups: restore %s: %v", id, err)
 	}
+}
+
+// KeptWords says which databases of a PostgreSQL part a restore point does
+// not hold, so they keep their data (#733 review).
+func KeptWords(names []string) string {
+	if len(names) == 1 {
+		return names[0] + " is not in this backup; it keeps its data."
+	}
+	return strings.Join(names, ", ") + " are not in this backup; they keep their data."
 }
 
 // savedKeysOf is how many keys the backup at snapshot held, or -1 when it

@@ -1297,8 +1297,10 @@ func TestRestoreOfAPartWithTwoDatabases(t *testing.T) {
 			for _, c := range res.Backup.Tables {
 				names[c.Name] = true
 			}
-			if !names["items"] || !names["shop/items"] || !names["later/items"] {
-				t.Fatalf("tables = %+v", res.Backup.Tables)
+			// With no live part (a restore test), later is made empty and
+			// not counted: the backup's own tables are what is checked.
+			if !names["items"] || !names["shop/items"] || names["later/items"] || len(res.Backup.Kept) != 0 {
+				t.Fatalf("tables = %+v, kept = %v", res.Backup.Tables, res.Backup.Kept)
 			}
 		} else if h.d.findExec("-d app --clean") == nil {
 			t.Fatalf("the one dump was not loaded: %v", h.d.execs)

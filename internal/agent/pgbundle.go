@@ -282,16 +282,21 @@ func pgDumpBundle(ctx context.Context, exec DBExec, user string, names []string,
 
 // pgLoadBundle loads a databases.tar, read by open (as often as it needs),
 // into the database copy whose main database is db: each database into its
-// own, made first when missing, and each of also too, so the copy has every
-// database the part has now, those added since the backup empty. The
+// own, made first when missing. Each of also the file does not hold (added
+// since the backup) is given its live data by keep, so a restore never
+// empties it (#733 review); with no keep the load fails rather than leave
+// it empty. keep reports false when it made one empty, as there was no
+// live part to keep (a restore test): that one is not counted. kept names
+// those given live data. The
 // tables keep their owners as a single dump's do (#808): the roles every
 // database's schema names are made first, and a database that will not
 // load with them loads again without. It gives each table's rows, those of
 // the other databases named database/table.
-func pgLoadBundle(ctx context.Context, into DBExec, user, db string, also []string, open func(io.Writer) error, source DBExec, sourceUser string) (ownersNote, []proto.Count, error) {
+func pgLoadBundle(ctx context.Context, into DBExec, user, db string, also []string, open func(io.Writer) error, source DBExec, sourceUser string,
+	keep func(name string) (bool, error)) (owners ownersNote, counts []proto.Count, kept []string, err error) {
 	for _, name := range also {
 		if err := pgMakeDatabase(ctx, into, user, db, name); err != nil {
-			return ownersNote{}, nil, fmt.Errorf("could not make the database %s in the copy: %w", name, err)
+			return ownersNote{}, nil, nil, fmt.Errorf("could not make the database %s in the copy: %w", name, err)
 		}
 	}
 	// read runs each over the file once; the file's own error, when each
@@ -330,11 +335,11 @@ func pgLoadBundle(ctx context.Context, into DBExec, user, db string, also []stri
 		}
 		return nil
 	}); err != nil {
-		return ownersNote{}, nil, err
+		return ownersNote{}, nil, nil, err
 	}
 	flags, owners := pgKeepOwners(ctx, into, user, db, schema.Bytes(), schemaErr, source, sourceUser)
 	load := func(name string, dump io.Reader, flags []string) (string, error) {
-		return into(ctx, append([]string{"pg_restore", "-U", user, "-d", name, "--clean", "--if-exists", "--exit-on-error"}, flags...), dump, io.Discard)
+		return into(ctx, append([]string{"pg_restore", "-U", user, "-d", name, "--clean", "--if-exists", "--exit-on-error", "--single-transaction"}, flags...), dump, io.Discard)
 	}
 	again := map[string]bool{}
 	if err := read(func(name string, dump io.Reader) error {
@@ -353,7 +358,7 @@ func pgLoadBundle(ctx context.Context, into DBExec, user, db string, also []stri
 		}
 		return fmt.Errorf("the dump of %s did not load: %s", name, strings.TrimSpace(se+" "+err.Error()))
 	}); err != nil {
-		return owners, nil, err
+		return owners, nil, nil, err
 	}
 	if len(again) > 0 {
 		if err := read(func(name string, dump io.Reader) error {
@@ -365,20 +370,29 @@ func pgLoadBundle(ctx context.Context, into DBExec, user, db string, also []stri
 			}
 			return nil
 		}); err != nil {
-			return owners, nil, err
+			return owners, nil, nil, err
 		}
 	}
-	var counts []proto.Count
 	all := slices.Clone(names)
 	for _, name := range also {
-		if !slices.Contains(all, name) {
-			all = append(all, name)
+		if slices.Contains(all, name) {
+			continue
+		}
+		if keep == nil {
+			return owners, nil, nil, fmt.Errorf("%s is not in this backup, and its live data could not be read to keep it, so nothing was restored", name)
+		}
+		ok, err := keep(name)
+		if err != nil {
+			return owners, nil, nil, fmt.Errorf("%s is not in this backup, and its live data could not be kept: %w", name, err)
+		}
+		if ok {
+			all, kept = append(all, name), append(kept, name)
 		}
 	}
 	for _, name := range all {
 		var out bytes.Buffer
 		if se, err := into(ctx, []string{"psql", "-X", "-U", user, "-d", name, "-tA", "-F", "|", "-c", countRows}, nil, &out); err != nil {
-			return owners, nil, fmt.Errorf("the database %s loaded, but its tables could not be counted: %s", name, strings.TrimSpace(se+" "+err.Error()))
+			return owners, nil, nil, fmt.Errorf("the database %s loaded, but its tables could not be counted: %s", name, strings.TrimSpace(se+" "+err.Error()))
 		}
 		for _, line := range strings.Split(out.String(), "\n") {
 			t, n, ok := strings.Cut(line, "|")
@@ -392,5 +406,52 @@ func pgLoadBundle(ctx context.Context, into DBExec, user, db string, also []stri
 			counts = append(counts, proto.Count{Name: t, N: v})
 		}
 	}
-	return owners, counts, nil
+	return owners, counts, kept, nil
+}
+
+// pgCarry copies the database name, as it is now in the live part (from),
+// into the copy (into), whose main database is db: a restore point that
+// does not hold a database the part has now keeps its live data instead
+// of emptying it (#733 review). It loads in one transaction, with the
+// tables' owners when they can be made, else as the copy's own user, and
+// hands what it loaded to the data role as every database of the part.
+func pgCarry(ctx context.Context, from DBExec, fromUser string, into DBExec, user, db, name string) error {
+	if err := pgMakeDatabase(ctx, into, user, db, name); err != nil {
+		return fmt.Errorf("could not make it in the copy: %w", err)
+	}
+	var schema bytes.Buffer
+	var schemaErr error
+	if se, err := from(ctx, []string{"pg_dump", "-U", fromUser, "-d", name, "--schema-only"}, nil, &schema); err != nil {
+		schemaErr = errors.New(strings.TrimSpace(lastLines(se, 3) + " " + err.Error()))
+	}
+	flags, _ := pgKeepOwners(ctx, into, user, db, schema.Bytes(), schemaErr, from, fromUser)
+	load := func(flags []string) (stderr string, dumpErr, err error) {
+		pr, pw := io.Pipe()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			var se string
+			se, dumpErr = from(ctx, []string{"pg_dump", "-U", fromUser, "-d", name, "--format=custom"}, nil, pw)
+			if dumpErr != nil {
+				dumpErr = errors.New(strings.TrimSpace(lastLines(se, 3) + " " + dumpErr.Error()))
+			}
+			_ = pw.CloseWithError(dumpErr)
+		}()
+		stderr, err = into(ctx, append([]string{"pg_restore", "-U", user, "-d", name, "--clean", "--if-exists", "--exit-on-error", "--single-transaction"}, flags...), pr, io.Discard)
+		_ = pr.CloseWithError(io.ErrClosedPipe)
+		<-done
+		return stderr, dumpErr, err
+	}
+	se, dumpErr, err := load(flags)
+	if flags == nil && ownersError(se, err) {
+		se, dumpErr, err = load(noOwnerFlags)
+	}
+	switch {
+	case dumpErr != nil && (err == nil || !pipeClosed(dumpErr.Error())):
+		return fmt.Errorf("could not read it from the live database: %w", dumpErr)
+	case err != nil:
+		return fmt.Errorf("it did not load: %s", strings.TrimSpace(lastLines(se, 3)+" "+err.Error()))
+	}
+	// What loaded as the copy's own user goes to the data role.
+	return pgMakeDatabase(ctx, into, user, db, name)
 }

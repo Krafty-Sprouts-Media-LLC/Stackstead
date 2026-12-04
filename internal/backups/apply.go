@@ -378,6 +378,19 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 		back(sentence(err) + " Nothing live changed; apply again when ready.")
 		return
 	}
+	// Databases the restore point does not hold keep their data: their
+	// newest live data goes into the copy, just before it is switched in
+	// (#733 review). What is written in the seconds until the switch is not.
+	for _, m := range x.detail.Members {
+		if len(m.Kept) == 0 || slices.Contains(x.detail.Skip, m.Live) {
+			continue
+		}
+		if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Carry: m.Kept,
+			Database: m.liveRef(), Into: &proto.RestoreTarget{Database: m.ref()}}); err != nil {
+			back("Could not bring the live data of " + strings.Join(m.Kept, ", ") + " into " + m.Name + "'s copy, so nothing live changed: " + sentence(err))
+			return
+		}
+	}
 	// 3. The copies stop first.
 	var copies []uuid.UUID
 	for _, m := range x.detail.Members {

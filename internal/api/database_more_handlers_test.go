@@ -3,6 +3,7 @@ package api_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -18,12 +20,16 @@ type fakeMake struct {
 	mu   sync.Mutex
 	jobs []proto.Job
 	fail string
+	err  error // the job's answer never came
 }
 
 func (f *fakeMake) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.jobs = append(f.jobs, j)
+	if f.err != nil {
+		return proto.JobResult{}, f.err
+	}
 	return proto.JobResult{ID: j.ID, OK: f.fail == "", Message: f.fail, Step: string(j.Kind)}, nil
 }
 
@@ -66,6 +72,22 @@ func TestAddADatabaseToAPart(t *testing.T) {
 	if names != `["shop", "blog"]` {
 		t.Fatalf("databases = %s", names)
 	}
+	// Never sent (the server is not connected): taken back too.
+	jobs.fail, jobs.err = "", fleet.ErrNotConnected
+	if code, _ := e.do(c, "POST", add, map[string]any{"name": "blog3"}); code != 422 {
+		t.Fatalf("add with the server away = %d", code)
+	}
+	// Sent, but no answer came (#733 review): it may have been made, so the
+	// name stays; the server makes it at the part's next backup if not.
+	jobs.err = context.DeadlineExceeded
+	if code, out := e.do(c, "POST", add, map[string]any{"name": "blog4"}); code != 200 || out["started"] != true || !strings.Contains(fmt.Sprint(out["waiting"]), "did not answer") {
+		t.Fatalf("add with no answer = %d %v", code, out)
+	}
+	jobs.err = nil
+	_ = e.deps.Pool.QueryRow(ctx, `select settings->'database'->>'databases' from services where id = $1`, db).Scan(&names)
+	if names != `["shop", "blog", "blog4"]` {
+		t.Fatalf("databases = %s, want blog4 kept and blog3 taken back", names)
+	}
 	dev, _ := e.join(c, ws, "dev@example.com", "developer")
 	if code, _ := e.do(dev, "POST", add, map[string]any{"name": "x"}); code != 403 {
 		t.Fatalf("developer = %d", code)
@@ -77,7 +99,7 @@ func TestAddADatabaseToAPart(t *testing.T) {
 	}
 	code, out := e.do(dev, "GET", add, nil)
 	list, _ := out["databases"].([]any)
-	if code != 200 || out["main"] != "app" || len(list) != 2 {
+	if code != 200 || out["main"] != "app" || len(list) != 3 {
 		t.Fatalf("list = %d %v", code, out)
 	}
 	blog := list[1].(map[string]any)

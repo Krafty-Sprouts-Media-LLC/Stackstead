@@ -7,13 +7,16 @@ package agent
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/testcontainers/testcontainers-go/wait"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -70,7 +73,8 @@ func TestSecondDatabaseIsTheDataRoles(t *testing.T) {
 }
 
 // A backup of a part with two databases restores both, and a database
-// added after the backup is there too, empty.
+// added after the backup keeps its live rows: a restore never empties a
+// database its point does not hold (#733 review).
 func TestEveryDatabaseOfThePartRestores(t *testing.T) {
 	src, runSrc := realRoles(t)
 	into, _ := realRoles(t)
@@ -91,9 +95,25 @@ func TestEveryDatabaseOfThePartRestores(t *testing.T) {
 		_, err := io.Copy(w, bytes.NewReader(file.Bytes()))
 		return err
 	}
-	owners, counts, err := pgLoadBundle(ctx, into, "app", "app", []string{"shop", "later"}, open, src, "app")
+	// After the backup: "later" is added, and takes rows.
+	if err := pgMakeDatabase(ctx, src, "app", "app", "later"); err != nil {
+		t.Fatal(err)
+	}
+	if se, err := src(ctx, []string{"psql", "-X", "-U", "app", "-d", "later", "-v", "ON_ERROR_STOP=1", "-c",
+		"create table orders (id int); insert into orders values (1), (2), (3), (4)"}, nil, io.Discard); err != nil {
+		t.Fatal(se, err)
+	}
+	// With no way to read the live data, nothing is restored.
+	if _, _, _, err := pgLoadBundle(ctx, into, "app", "app", []string{"shop", "later"}, open, src, "app", nil); err == nil || !strings.Contains(err.Error(), "later is not in this backup") {
+		t.Fatalf("a load that would empty later = %v", err)
+	}
+	keep := func(name string) (bool, error) { return true, pgCarry(ctx, src, "app", into, "app", "app", name) }
+	owners, counts, kept, err := pgLoadBundle(ctx, into, "app", "app", []string{"shop", "later"}, open, src, "app", keep)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(kept) != 1 || kept[0] != "later" {
+		t.Fatalf("kept = %v, want later", kept)
 	}
 	if owners.none != "" {
 		t.Fatalf("owners not kept: %s", owners.none)
@@ -102,7 +122,7 @@ func TestEveryDatabaseOfThePartRestores(t *testing.T) {
 	for _, c := range counts {
 		got[c.Name] = c.N
 	}
-	if got["items"] != 2 || got["shop/carts"] != 3 || len(got) != 2 {
+	if got["items"] != 2 || got["shop/carts"] != 3 || got["later/orders"] != 4 || len(got) != 3 {
 		t.Fatalf("counts = %v", counts)
 	}
 	var out bytes.Buffer
@@ -174,5 +194,112 @@ func TestSnapshotCoversEveryDatabase(t *testing.T) {
 	}
 	if got := inShop(`select count(*) from carts`); got != "2" {
 		t.Fatalf("carts = %s; shop was not put back", got)
+	}
+}
+
+// A restore point from before a database was added (one database.dump)
+// keeps that database's live rows, owned by the data role as before.
+func TestCarryKeepsTheLiveRows(t *testing.T) {
+	src, _ := realRoles(t)
+	into, _ := realRoles(t)
+	ctx := context.Background()
+	if err := pgMakeDatabase(ctx, src, "app", "app", "shop"); err != nil {
+		t.Fatal(err)
+	}
+	if se, err := src(ctx, []string{"psql", "-X", "-U", "app", "-d", "shop", "-v", "ON_ERROR_STOP=1", "-c",
+		"create table carts (id int); insert into carts values (7), (8)"}, nil, io.Discard); err != nil {
+		t.Fatal(se, err)
+	}
+	// Twice: the second load replaces the first, as just before Apply.
+	for range 2 {
+		if err := pgCarry(ctx, src, "app", into, "app", "app", "shop"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if _, err := into(ctx, []string{"psql", "-X", "-tA", "-U", "app", "-d", "shop", "-c", "select count(*) || '|' || (select tableowner from pg_tables where tablename = 'carts') from carts"}, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(out.String()); got != "2|app_data" {
+		t.Fatalf("carts in the copy = %q, want 2 rows owned by app_data", got)
+	}
+}
+
+// Going back puts every database back or none (#733 review): when the
+// second one does not load, the first is as it was too, and nothing of the
+// attempt is left behind.
+func TestSnapshotGoesBackAllOrNone(t *testing.T) {
+	exec, run := realRoles(t)
+	ctx := context.Background()
+	if err := pgMakeDatabase(ctx, exec, "app", "app", "shop"); err != nil {
+		t.Fatal(err)
+	}
+	inShop := func(sql string) string {
+		var out bytes.Buffer
+		if se, err := exec(ctx, []string{"psql", "-X", "-tA", "-U", "app", "-d", "shop", "-v", "ON_ERROR_STOP=1", "-c", sql}, nil, &out); err != nil {
+			t.Fatal(se, err)
+		}
+		return strings.TrimSpace(out.String())
+	}
+	run(`create table items (id int); insert into items values (1)`)
+	inShop(`create table carts (id int); insert into carts values (1), (2)`)
+	s := &Snapshots{Root: t.TempDir(), Exec: exec, Also: []string{"shop"}}
+	snap, err := s.Take(ctx, "db1", "dep1", "", 3, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(`insert into items values (2)`)
+	inShop(`insert into carts values (3)`)
+	// The second database's load fails.
+	s.Exec = func(ctx context.Context, cmd []string, in io.Reader, out io.Writer) (string, error) {
+		if cmd[0] == "pg_restore" && slices.Contains(cmd, "stackstead_back_1") {
+			return "pg_restore: error: disk full", errors.New("exit status 1")
+		}
+		return exec(ctx, cmd, in, out)
+	}
+	if _, err := s.Restore(ctx, "db1", snap.Path, snap.SHA256); err == nil || !strings.Contains(err.Error(), "nothing changed") {
+		t.Fatalf("going back with shop failing = %v", err)
+	}
+	if got := run(`select count(*) from items`); got != "2" {
+		t.Fatalf("items = %s, want 2: the main database changed though shop failed", got)
+	}
+	if got := inShop(`select count(*) from carts`); got != "3" {
+		t.Fatalf("carts = %s, want 3", got)
+	}
+	if got := run(`select count(*) from pg_database where datname like 'stackstead\_%'`); got != "0" {
+		t.Fatalf("%s databases of the attempt were left", got)
+	}
+	// Then it works, and the grants of each database come along.
+	run(`create role reader nologin; grant connect on database shop to reader`)
+	s.Exec = exec
+	if _, err := s.Restore(ctx, "db1", snap.Path, snap.SHA256); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(`select count(*) from items`); got != "1" {
+		t.Fatalf("items = %s, want 1", got)
+	}
+	if got := inShop(`select count(*) from carts`); got != "2" {
+		t.Fatalf("carts = %s, want 2", got)
+	}
+	if got := run(`select has_database_privilege('reader', 'shop', 'connect') || '|' || pg_get_userbyid(datdba) from pg_database where datname = 'shop'`); got != "true|app_data" {
+		t.Fatalf("shop after going back = %q, want reader's grant and app_data as owner", got)
+	}
+}
+
+// A part's first start makes its other databases the data role's, so a
+// part's own user works in them at once (#733 review).
+func TestFirstStartMakesDatabasesTheDataRoles(t *testing.T) {
+	exec, _ := realRoles(t)
+	ctx := context.Background()
+	if se, err := exec(ctx, []string{"psql", "-X", "-q", "-U", "app", "-d", "app", "-v", "ON_ERROR_STOP=1", "-f", "-"},
+		strings.NewReader(databases.InitDBScript("app", []string{"shop"})), io.Discard); err != nil {
+		t.Fatal(se, err)
+	}
+	if se, err := exec(ctx, []string{"psql", "-X", "-q", "-U", "app", "-d", "app", "-v", "ON_ERROR_STOP=1", "-f", "-"},
+		strings.NewReader(userSQL("make", "app_web", "app", "app", "SCRAM-SHA-256$4096:c2FsdA==$a2V5:a2V5")), io.Discard); err != nil {
+		t.Fatal(se, err)
+	}
+	if se, err := exec(ctx, []string{"psql", "-X", "-U", "app_web", "-d", "shop", "-v", "ON_ERROR_STOP=1", "-c", "create table carts (id int)"}, nil, io.Discard); err != nil {
+		t.Fatalf("the part's own user could not make a table in shop after the first start: %s %v", se, err)
 	}
 }

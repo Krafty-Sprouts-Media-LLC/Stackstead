@@ -43,11 +43,21 @@ const InitDBFile = "/docker-entrypoint-initdb.d/stackstead-databases.sql"
 // initDBVariable holds InitDBFile's script (never in the environment).
 const initDBVariable = "STACKSTEAD_DATABASES_SQL"
 
-// initDBScript makes each of names, as the image's first start does.
-func initDBScript(names []string) string {
+// InitDBScript makes each of names, as the image's first start does, run
+// as owner (the image's user) in its main database. Each is the data
+// role's, as the helper makes them later (pgMakeDatabase), so each part's
+// own user works in it from the first start (#740, #733 review).
+func InitDBScript(owner string, names []string) string {
+	data := owner + "_data" // agent.DataRole
 	var b strings.Builder
+	b.WriteString(`do $ss$ begin
+  if not exists (select 1 from pg_roles where rolname = '` + data + `') then
+    create role "` + data + `" nologin nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
+  end if;
+end $ss$;
+`)
 	for _, n := range names {
-		b.WriteString(`create database "` + n + `";` + "\n")
+		b.WriteString(`create database "` + n + `" owner "` + data + `";` + "\n")
 	}
 	return b.String()
 }
@@ -60,7 +70,7 @@ func setInitDB(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID, envID, id
 	if len(d.Databases) == 0 {
 		return nil
 	}
-	return variables.Insert(ctx, tx, box, wsID, envID, &id, initDBVariable, initDBScript(d.Databases), variables.Meta{AsFile: InitDBFile, Version: 1})
+	return variables.Insert(ctx, tx, box, wsID, envID, &id, initDBVariable, InitDBScript(PostgresUser(d), d.Databases), variables.Meta{AsFile: InitDBFile, Version: 1})
 }
 
 // ExtraVariable is the address variable a part linked to name gets.

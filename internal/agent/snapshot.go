@@ -333,6 +333,10 @@ func (s *Snapshots) Restore(ctx context.Context, databaseID, path, sum string) (
 			slices.Sort(others)
 		}
 	}
+	if len(others) > 0 {
+		// Every database comes back, or none (#733 review).
+		return s.restoreTogether(ctx, path, others)
+	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
@@ -373,30 +377,156 @@ func (s *Snapshots) Restore(ctx context.Context, databaseID, path, sum string) (
 	if err != nil {
 		return "", snapshotError("The restore failed, so nothing changed: " + strings.TrimSpace(lastLines(stderr, 5)))
 	}
-	// Then each other database, each in its own transaction: one that fails
-	// is left as it was, and says so.
-	for i, n := range others {
-		file := strings.TrimSuffix(path, ".dump") + "." + n + ".dump"
-		_, _ = s.Exec(ctx, append(append([]string{"psql"}, who...), "-v", "ON_ERROR_STOP=1", "-Atc",
-			"select count(pg_terminate_backend(pid)) from pg_stat_activity where datname = '"+n+"' and pid <> pg_backend_pid()"), nil, io.Discard)
-		loadOther := func(flags []string) (string, error) {
-			of, err := os.Open(file)
-			if err != nil {
-				return "", err
-			}
-			defer func() { _ = of.Close() }()
-			return s.Exec(ctx, append([]string{"pg_restore", "-U", who[1], "-d", n, "--single-transaction", "--clean", "--if-exists", "--exit-on-error"}, flags...), of, io.Discard)
-		}
-		se, err := loadOther(flags)
-		if flags == nil && ownersError(se, err) {
-			se, err = loadOther(noOwnerFlags)
-		}
+	return owners.words(), nil
+}
+
+// restoreTogether puts a part's databases back from a snapshot all
+// together (#733 review): each dump loads into a new database of its own
+// first, and only when every one has loaded do they take the live ones'
+// places, in one transaction of renames. A dump that does not load, or a
+// switch that cannot happen, leaves every live database as it was.
+func (s *Snapshots) restoreTogether(ctx context.Context, path string, others []string) (string, error) {
+	who := s.who()
+	user, main := who[1], who[3]
+	if !pgIdentRe.MatchString(user) || !pgIdentRe.MatchString(main) {
+		return "", snapshotError("The database's user or name has characters Stackstead does not write into commands, so nothing changed.")
+	}
+	live := append([]string{main}, others...)
+	files := []string{path}
+	for _, n := range others {
+		files = append(files, strings.TrimSuffix(path, ".dump")+"."+n+".dump")
+	}
+	back := func(i int) string { return fmt.Sprintf("stackstead_back_%d", i) }
+	old := func(i int) string { return fmt.Sprintf("stackstead_old_%d", i) }
+	// Run in the maintenance database, so every one of the part's may be
+	// renamed; several statements in one -c run as one transaction.
+	maint := func(ctx context.Context, sql string) (string, error) {
+		var out strings.Builder
+		se, err := s.Exec(ctx, []string{"psql", "-X", "-U", user, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-Atc", sql}, nil, &out)
 		if err != nil {
-			done := append([]string{who[3]}, others[:i]...)
-			return "", snapshotError("Put back " + strings.Join(done, ", ") + ", but " + n + " did not load, so it is as it was: " + strings.TrimSpace(lastLines(se, 5)))
+			return "", fmt.Errorf("%s", strings.TrimSpace(lastLines(se, 3)+" "+err.Error()))
+		}
+		return strings.TrimSpace(out.String()), nil
+	}
+	drop := func(names func(int) string) {
+		for i := range live {
+			_, _ = maint(context.WithoutCancel(ctx), `/* stackstead */ drop database if exists "`+names(i)+`" with (force)`)
 		}
 	}
+	// What a run cut short left.
+	drop(back)
+	drop(old)
+	// The roles every dump's tables were owned by are made first (#808).
+	var schema bytes.Buffer
+	var schemaErr error
+	for _, file := range files {
+		f, err := os.Open(file)
+		if err != nil {
+			return "", err
+		}
+		se, err := s.Exec(ctx, []string{"pg_restore", "--schema-only", "-f", "-"}, f, &schema)
+		_ = f.Close()
+		if err != nil && schemaErr == nil {
+			schemaErr = errors.New(strings.TrimSpace(lastLines(se, 3) + " " + err.Error()))
+		}
+	}
+	flags, owners := pgKeepOwners(ctx, s.Exec, user, main, schema.Bytes(), schemaErr, nil, "")
+	giveUp := func(msg string) (string, error) {
+		drop(back)
+		pgDropRoles(context.WithoutCancel(ctx), s.Exec, user, main, owners.noLogin)
+		return "", snapshotError(msg)
+	}
+	loadAll := func(flags []string) (missedRole bool, msg string) {
+		for i, d := range live {
+			if _, err := maint(ctx, `/* stackstead */ create database "`+back(i)+`"`); err != nil {
+				return false, "Could not make a database to put " + d + " back into, so nothing changed: " + err.Error()
+			}
+			f, err := os.Open(files[i])
+			if err != nil {
+				return false, "The snapshot of " + d + " is no longer on the server, so nothing changed."
+			}
+			se, err := s.Exec(ctx, append([]string{"pg_restore", "-U", user, "-d", back(i), "--single-transaction", "--exit-on-error"}, flags...), f, io.Discard)
+			_ = f.Close()
+			if flags == nil && ownersError(se, err) {
+				return true, ownersFailed(se, err)
+			}
+			if err != nil {
+				return false, d + " did not load, so nothing changed: " + strings.TrimSpace(lastLines(se, 5))
+			}
+			if _, err := maint(ctx, dbPropsSQL(d, back(i))); err != nil {
+				return false, "Could not give the restored " + d + " its owner and grants, so nothing changed: " + err.Error()
+			}
+		}
+		return false, ""
+	}
+	again, msg := loadAll(flags)
+	if again {
+		// A role the schema names that was missed: as before #808, without
+		// the owners, every database again.
+		drop(back)
+		owners.none = msg
+		_, msg = loadAll(noOwnerFlags)
+	}
+	if msg != "" {
+		return giveUp(msg)
+	}
+	// The switch: nobody can connect to the live databases, those
+	// connected are closed, then every rename happens at once.
+	list := "'" + strings.Join(live, "', '") + "'"
+	var stmts, reopen []string
+	for i, d := range live {
+		stmts = append(stmts, `alter database "`+d+`" rename to "`+old(i)+`"`, `alter database "`+back(i)+`" rename to "`+d+`"`)
+		reopen = append(reopen, `alter database "`+d+`" allow_connections true`)
+	}
+	var closeAll []string
+	for _, d := range live {
+		closeAll = append(closeAll, `alter database "`+d+`" allow_connections false`)
+	}
+	if _, err := maint(ctx, "/* stackstead */ "+strings.Join(closeAll, "; ")); err != nil {
+		_, _ = maint(context.WithoutCancel(ctx), "/* stackstead */ "+strings.Join(reopen, "; "))
+		return giveUp("Could not close the databases for the switch, so nothing changed: " + err.Error())
+	}
+	var err error
+	for try := 0; try < 20; try++ {
+		_, _ = maint(ctx, "/* stackstead */ select count(pg_terminate_backend(pid)) from pg_stat_activity where datname in ("+list+") and pid <> pg_backend_pid()")
+		if _, err = maint(ctx, "/* stackstead */ "+strings.Join(stmts, "; ")); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+	if err != nil {
+		_, _ = maint(context.WithoutCancel(ctx), "/* stackstead */ "+strings.Join(reopen, "; "))
+		return giveUp("Could not switch to the restored databases, so nothing changed: " + err.Error())
+	}
+	drop(old)
 	return owners.words(), nil
+}
+
+// dbPropsSQL gives the database dst what src has beside its data: its
+// owner, its grants and its settings, so the switch changes only the data.
+func dbPropsSQL(src, dst string) string {
+	return `/* stackstead */ do $ss$ declare r record; begin
+  execute format('alter database %I owner to %I', '` + dst + `', (select pg_get_userbyid(datdba) from pg_database where datname = '` + src + `'));
+  if (select datacl from pg_database where datname = '` + src + `') is not null then
+    execute format('revoke all on database %I from public', '` + dst + `');
+    for r in select a.grantee, a.privilege_type, a.is_grantable from pg_database d, aclexplode(d.datacl) a where d.datname = '` + src + `' loop
+      execute format('grant %s on database %I to %s%s', r.privilege_type, '` + dst + `',
+        case when r.grantee = 0 then 'public' else quote_ident(pg_get_userbyid(r.grantee)) end,
+        case when r.is_grantable then ' with grant option' else '' end);
+    end loop;
+  end if;
+  for r in select s.setrole, split_part(c, '=', 1) as k, substr(c, strpos(c, '=') + 1) as v
+    from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase, unnest(s.setconfig) c where d.datname = '` + src + `' loop
+    if r.setrole = 0 then
+      execute format('alter database %I set %I = %L', '` + dst + `', r.k, r.v);
+    else
+      execute format('alter role %I in database %I set %I = %L', pg_get_userbyid(r.setrole), '` + dst + `', r.k, r.v);
+    end if;
+  end loop;
+end $ss$`
 }
 
 func isDiskFull(err error) bool { return errors.Is(err, syscall.ENOSPC) }

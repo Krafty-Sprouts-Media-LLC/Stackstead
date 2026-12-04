@@ -41,7 +41,7 @@ func TestASecondDatabaseIsItsOwnAddress(t *testing.T) {
 			initdb = string(x.Content)
 		}
 	}
-	if !strings.Contains(initdb, `create database "shop"`) {
+	if !strings.Contains(initdb, `create database "shop" owner "app_data"`) {
 		t.Fatalf("the first start does not make shop: files %+v", res.Files)
 	}
 	dev := admin

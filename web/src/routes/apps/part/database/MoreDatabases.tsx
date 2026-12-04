@@ -277,16 +277,18 @@ function AddDialog({
 							setBusy(true)
 							setError('')
 							try {
-								const out = await api<{ started: boolean; name: string }>(
+								const out = await api<{ started: boolean; name: string; waiting?: string }>(
 									`/api/v1/workspaces/${c.w.id}/databases/${c.s.id}/databases`,
 									{ method: 'POST', body: { name } },
 								)
 								await onAdded()
-								toast.success(
-									out.started
-										? `Made ${out.name} in ${c.s.name}.`
-										: `Added ${out.name}. It is made when ${c.s.name} first starts.`,
-								)
+								if (out.waiting) toast(out.waiting)
+								else
+									toast.success(
+										out.started
+											? `Made ${out.name} in ${c.s.name}.`
+											: `Added ${out.name}. It is made when ${c.s.name} first starts.`,
+									)
 								close(false)
 							} catch (err) {
 								setError(err instanceof Error ? err.message : 'Could not add it. Try again.')

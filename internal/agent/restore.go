@@ -255,6 +255,42 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 		return fail("The database copy is not running.")
 	}
 	user, db := b.Into.Database.PGUser(), b.Into.Database.PGName()
+	// The live part, which databases a restore point lacks are copied
+	// from, and whose roles the dump's owners are read from (#808).
+	var source DBExec
+	sourceUser := ""
+	if live := b.Database; live != nil && live.Engine == "postgres" && live.ServiceID != "" {
+		if n, err := r.runningContainer(ctx, live.ServiceID); err == nil {
+			source, sourceUser = execIn(ex, n), live.PGUser()
+		}
+	}
+	into := execIn(ex, name)
+	// keep gives a database the restore point lacks its live data. With no
+	// live part (a restore test, or a deleted app's restore) there is no
+	// data to keep: it is made empty, so the parts linked to it work.
+	keep := func(dbName string) (bool, error) {
+		switch {
+		case b.Database == nil:
+			return false, pgMakeDatabase(ctx, into, user, db, dbName)
+		case source == nil:
+			return false, errors.New("the live database is not running")
+		}
+		return true, pgCarry(ctx, source, sourceUser, into, user, db, dbName)
+	}
+	if len(b.Carry) > 0 {
+		// Just before Apply: the newest live data of the databases the
+		// restore point lacks, nothing else.
+		for _, n := range b.Carry {
+			if !slices.Contains(b.Into.Database.Also, n) {
+				return fail("%s is not a database of this part.", n)
+			}
+			if _, err := keep(n); err != nil {
+				return fail("%s is not in this backup, and its live data could not be kept: %v", n, err)
+			}
+		}
+		res.Backup.Kept = b.Carry
+		return res
+	}
 	// A part with more than one database is backed up as one file of them
 	// all (#733): the restore point says which it holds, whatever the part
 	// has now.
@@ -263,16 +299,7 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 		return fail("Could not list what the restore point holds: %s", resticMessage(err))
 	}
 	if bundle {
-		return r.restorePGBundle(ctx, res, b, pw, execIn(ex, name))
-	}
-	if also := b.Into.Database.Also; len(also) > 0 {
-		// A backup from before the others were added: the copy still gets
-		// them, empty, so the parts linked to them keep working.
-		for _, n := range also {
-			if err := pgMakeDatabase(ctx, execIn(ex, name), user, db, n); err != nil {
-				return fail("Could not make the database %s in the copy: %v", n, err)
-			}
-		}
+		return r.restorePGBundle(ctx, res, b, pw, into, source, sourceUser, keep)
 	}
 	// The roles the dump's schema names are made first, so its tables keep
 	// their owners (#808). pg_restore reads only the dump's table of
@@ -293,13 +320,6 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 		}
 		_ = pr.CloseWithError(io.ErrClosedPipe)
 		<-read // restic has ended before the next run reads the repository (#1268)
-	}
-	var source DBExec
-	sourceUser := ""
-	if live := b.Database; live != nil && live.Engine == "postgres" && live.ServiceID != "" {
-		if n, err := r.runningContainer(ctx, live.ServiceID); err == nil {
-			source, sourceUser = execIn(ex, n), live.PGUser()
-		}
 	}
 	flags, owners := pgKeepOwners(ctx, execIn(ex, name), user, db, schema.Bytes(), schemaErr, source, sourceUser)
 	load := func(flags []string) (stderr string, dumpErr, err error) {
@@ -346,6 +366,29 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 		v, _ := strconv.ParseInt(strings.TrimSpace(n), 10, 64)
 		res.Backup.Tables = append(res.Backup.Tables, proto.Count{Name: t, N: v})
 	}
+	// A backup from before the others were added holds only the main
+	// database: the others keep their live data (#733 review), counted
+	// as theirs.
+	for _, n := range b.Into.Database.Also {
+		kept, err := keep(n)
+		if err != nil {
+			return fail("%s is not in this backup, and its live data could not be kept, so nothing was restored: %v", n, err)
+		}
+		if !kept {
+			continue
+		}
+		var out bytes.Buffer
+		if _, err := ex.ExecIn(ctx, name, []string{"psql", "-X", "-U", user, "-d", n, "-tA", "-F", "|", "-c", countRows}, nil, &out); err != nil {
+			return fail("%s was kept, but its tables could not be counted: %v", n, err)
+		}
+		for _, line := range strings.Split(out.String(), "\n") {
+			if t, c, ok := strings.Cut(line, "|"); ok {
+				v, _ := strconv.ParseInt(strings.TrimSpace(c), 10, 64)
+				res.Backup.Tables = append(res.Backup.Tables, proto.Count{Name: n + "/" + t, N: v})
+			}
+		}
+		res.Backup.Kept = append(res.Backup.Kept, n)
+	}
 	res.Backup.Saved = &proto.BackupSaved{Tables: int64(len(res.Backup.Tables))}
 	return res
 }
@@ -369,28 +412,20 @@ func (r *Reconciler) snapshotHolds(ctx context.Context, repo proto.Repo, pw []by
 }
 
 // restorePGBundle loads a databases.tar into the database copy (#733).
-func (r *Reconciler) restorePGBundle(ctx context.Context, res proto.JobResult, b *proto.BackupJob, pw []byte, into DBExec) proto.JobResult {
-	var source DBExec
-	sourceUser := ""
-	if live := b.Database; live != nil && live.Engine == "postgres" && live.ServiceID != "" {
-		if ex, ok := r.Driver.(ContainerExec); ok {
-			if n, err := r.runningContainer(ctx, live.ServiceID); err == nil {
-				source, sourceUser = execIn(ex, n), live.PGUser()
-			}
-		}
-	}
+func (r *Reconciler) restorePGBundle(ctx context.Context, res proto.JobResult, b *proto.BackupJob, pw []byte, into, source DBExec, sourceUser string,
+	keep func(string) (bool, error)) proto.JobResult {
 	open := func(w io.Writer) error {
 		_, err := r.Restic.Run(ctx, b.Repo, pw, []string{"dump", b.SnapshotID, pgBundleFile}, nil, nil, w)
 		return err
 	}
-	owners, counts, err := pgLoadBundle(ctx, into, b.Into.Database.PGUser(), b.Into.Database.PGName(), b.Into.Database.Also, open, source, sourceUser)
+	owners, counts, kept, err := pgLoadBundle(ctx, into, b.Into.Database.PGUser(), b.Into.Database.PGName(), b.Into.Database.Also, open, source, sourceUser, keep)
 	owners.result(res.Backup)
 	res.Detail = owners.words()
 	if err != nil {
 		res.OK, res.Message = false, "The restore failed: "+resticMessage(err)
 		return res
 	}
-	res.Backup.Tables = counts
+	res.Backup.Tables, res.Backup.Kept = counts, kept
 	res.Backup.Saved = &proto.BackupSaved{Tables: int64(len(counts))}
 	return res
 }
