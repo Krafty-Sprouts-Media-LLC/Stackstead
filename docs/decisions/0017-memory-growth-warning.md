@@ -1,6 +1,6 @@
 # 0017: Warn of a memory leak before the first kill (#308)
 
-Date: 2026-12-04. Status: proposed, revised after the owner's review (2026-12-04). This is the design only. It is built in this PR after review.
+Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04, two rounds). This is the design only. It is built in this PR after review.
 
 ## The question
 
@@ -51,8 +51,14 @@ For a copy, every one of these must hold over its window (the last 6 hours of it
 4. **It is big enough.** It grew by at least 10% of where the window started and at least 64 MB.
 5. **It would run out soon.** At the window's pace, it reaches its ceiling within **48 hours**. The pace is a robust line: the median of the slopes between pairs of hours.
    - The ceiling is the copy's own memory limit when it has one.
-   - With no limit, it is the copy's own use now plus **its own server's** memory not in use now: `servers.mem_total_bytes` minus the latest `server_metrics.mem_used_bytes` of the server it runs on. A part spread over several servers has each copy judged against its own server, never a total.
-6. **It is not yesterday's shape again.** The part's memory over the same 6 hours of the clock yesterday (from the 7-day minute rows) must not have risen by half as much or more, in proportion to where it started. A part that climbs every morning and falls back every evening rose yesterday too. A leak does not repeat. With no yesterday (a part under a day old), this rule cannot pass, so a new part waits until it has one.
+   - With no limit, the copy runs out when **its own server** does. Copies with no limit on one server share that server's free memory, so none is given all of it. The server's memory not in use now (`servers.mem_total_bytes` minus the latest `server_metrics.mem_used_bytes`) is divided by the combined pace of every rising copy with no limit on that server, in any part. That is when the server runs out, and it is this copy's time. A part spread over several servers has each copy judged on its own server, never against a total.
+6. **It is not yesterday's shape again.** A daily curve rises and then comes back down. A leak rises and stays up. So the window is a repeat of yesterday only when both of these hold:
+   - over the same 6 hours of the clock yesterday, memory rose by half as much or more, in proportion to where it started; **and**
+   - it came back down since: today's window starts within 10% (and 32 MB) of where yesterday's window started.
+
+   A copy that leaks rose yesterday too, but it starts today's window far above yesterday's start, so it is not a repeat and it fires. A part that climbs every morning and falls back every evening starts each morning near the same level, so it is a repeat.
+
+   Yesterday is read **from the copy's own line** when the copy ran then (per-copy rows are kept 48 hours, which covers yesterday's window). When the copy started since, it is read from the average per copy of the part's copies that ran then on the same server. With no data for yesterday at all (a part under a day old), this rule cannot pass, so a new part waits until it has one.
 7. **It holds twice.** Rules 1 to 6 must pass on two checks an hour apart. The second check has a fresh hour of data, so a rise that ends within the hour does not fire.
 
 ### Why warm-up, a cache and a daily rise do not fire
@@ -60,7 +66,7 @@ For a copy, every one of these must hold over its window (the last 6 hours of it
 - **Warm-up** happens in the first minutes after a start. The first hour of each line is never read.
 - **A cache with a size** fills and then stays flat. Examples: Redis with `maxmemory`, a JVM heap up to `-Xmx`, PostgreSQL's shared buffers, PHP's opcache. Rule 3 catches the levelling off, and rule 2 fails as soon as the hourly medians stop rising.
 - **File cache** is already left out of the figure.
-- **A daily traffic curve**, such as a 6-hour morning rise, can pass rules 1 to 5. It fails rule 6, because it did the same yesterday, and rule 7 holds it for an hour more.
+- **A daily traffic curve**, such as a 6-hour morning rise, can pass rules 1 to 5. It fails rule 6, because it rose the same way yesterday and came back down overnight, and rule 7 holds it for an hour more.
 - **A cache with no size** grows steadily until it is killed. Examples: Redis with no `maxmemory`, or an in-memory map that is never emptied. That is a real problem with the same ending as a leak. So the alert says "keeps growing", not "leak", and its text names both.
 
 ### Tests
@@ -70,9 +76,12 @@ Each case uses a real-shaped curve over 3 days of minute rows:
 - **A daily ramp:** 400 MB at night, a climb to 800 MB from 06:00 to 12:00, back down by 20:00, the same each day, with noise. It must never fire.
 - **A cache:** a fast climb to its size in 2 hours, then flat. It must never fire.
 - **A leak:** a steady 60 MB an hour toward a 1 GB limit. It must fire on the second check after the copy has run 7 hours.
+- **A slow leak over 3 days:** a steady 12 MB an hour toward a 2 GB limit, with no restart. It rises the same way every day but never comes back down. It must fire once the limit is under 48 hours away, on day 2 and on day 3, and never be read as a daily repeat.
+- **A daily ramp on top of a leak:** the morning rise each day, plus a steady leak. It must fire, because each morning starts higher than the one before.
+- **Copies with no limit sharing a server:** three rising copies on one server with 1.5 GB free. Each copy's time is the server's, at their combined pace, not 1.5 GB each.
 - **A restart:** a leak whose copy restarts. The line starts again, and the alert ends.
 - **Two copies:** two copies, one leaking and one flat. The alert names the leaking one.
-- **A server's free memory:** two copies with no limit on two servers. Each copy is judged against its own server.
+- **A server's free memory:** two copies with no limit on two different servers. Each copy is judged on its own server.
 
 ### When it ends
 
