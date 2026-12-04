@@ -181,7 +181,7 @@ Within the preview builder:
 
 **Cleanup:** the preview builder's cache follows the same clean-up rules as the app builder's (size cap, nightly prune), with its own cap of 5 GB.
 
-## Addresses follow the production mark [#1351] (proposal, not built until the owner answers)
+## Addresses follow the production mark [#1351] (approved by the owner 2026-12-04, "Approve as proposed")
 
 ### Today
 A part's Stackstead address follows its copy's *name*:
@@ -408,4 +408,4 @@ None of these is shown on the page until it is built.
 8. **[R3] Preview limits:** 512 MB, 0.5 CPU and 256 processes per part, or the source's lower limit. *Default: those figures.*
 9. **[R5] `COLLABORATOR`:** counted as outside, which also makes collaborators on a personal repository outside. *Default: outside.*
 10. **[R10] Previews need a workspace app domain** (sslip.io's shared Let's Encrypt limit, above). *Default: the switch refuses without one.*
-11. **[#1351] Addresses and the production mark:** the bare address follows the mark. Moving the mark shows a list of the addresses, DNS records, certificates and affected own domains that move, and waits for the owner's "Move production". At the upgrade, a marked copy's old address keeps answering beside the new bare one. *Not built until the owner answers. Until then, addresses follow the copy's name, and previews (never marked) get `<part>-pr-<n>` either way.*
+11. **[#1351] Addresses and the production mark: approved** (owner, 2026-12-04, "Approve as proposed"). The bare address follows the mark. Moving the mark lists the addresses, DNS records, sslip.io certificates and own domains that move, and waits for "Move production" with the list's hash. At the upgrade, a marked copy's old `<part>-<copy>` address is kept answering beside the new bare one. Built in its own PR into release/1.7.0, before previews' routing.
