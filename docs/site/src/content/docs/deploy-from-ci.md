@@ -69,7 +69,7 @@ When the deploy fails, the call answers `422`, so `curl --fail-with-body` fails 
 {"error": {"code": "deploy_failed", "message": "booking-api did not answer on port 8080 within 5 min. It listens on 8000: set the port to 8000.", "detail": "Failed at health. The current version keeps running."}, "deploymentId": "...", "status": "failed", "url": "..."}
 ```
 
-When another deploy of the same service is still under way (from the dashboard, a rollback or an earlier CI run), the call is refused at once with `409`, code `deploy_running`, and nothing is started. `deploymentId` and `url` are the deploy that is running, so a tool can follow that one (`GET /api/v1/deploy/<deploymentId>`) instead of guessing from the words:
+When another deploy of the same service is still under way (from the dashboard, a rollback or an earlier CI run), the call is refused at once with `409`, code `deploy_running`, and nothing is started. `deploymentId` and `url` are the deploy that is running, so a tool can follow that one (`GET /api/v1/deploy/<deploymentId>`) instead of guessing from the words. A deploy token gets them only when it can read that deploy (one made for its own service or deploy group); for another, such as one part's deploy started by hand under a group's token, the answer has no `deploymentId` or `url`:
 
 ```json
 {"error": {"code": "deploy_running", "message": "A deploy of booking-api is already running. Wait for it to finish, then try again. If it is stuck, cancel it from Deployments first.", "deploymentId": "..."}, "deploymentId": "...", "status": "refused", "url": "..."}
@@ -108,7 +108,7 @@ Authorization: Bearer ss_d_...
 ```
 
 - Newest first. `limit` is 1 to 50 (more is read as 50); without it, 20.
-- `startedBy` says only what kind of starter it had, never who: `thisToken`, `anotherToken` (any other API token; CI deploys from before Stackstead 1.7.0 count here too), `person` (the dashboard) or `automatic` (a push or the registry).
+- `startedBy` says only what kind of starter it had, never who: `thisToken`, `anotherToken` (any other API token; CI deploys from before Stackstead 1.7.0 count here too), `person` (the dashboard, a rollback or a promote) or `automatic` (a push, the registry, or a restore).
 - Only the token's own service or deploy group: `?target=` may name it, and any other id answers `404`, the same as an id that doesn't exist.
 
 ## What a CI deploy changes

@@ -399,8 +399,10 @@ type TokenEntry struct {
 	StartedAt  time.Time  `json:"startedAt"`
 	FinishedAt *time.Time `json:"finishedAt"`
 	// StartedBy is thisToken, anotherToken (any other API token, or a CI
-	// deploy made before tokens were recorded), person (the dashboard, or
-	// the assistant for a person) or automatic (a push, the registry).
+	// deploy made before tokens were recorded), person (the dashboard, a
+	// rollback or a promote, or the assistant for a person) or automatic (a
+	// push, the registry, a restore switching to restored data, a restart
+	// with variables read again), grouped as the engine groups them.
 	StartedBy string `json:"startedBy"`
 }
 
@@ -411,7 +413,7 @@ func ForToken(ctx context.Context, q db.Querier, ws, target, token uuid.UUID, li
 	rows, err := q.Query(ctx, `select id, status, tag, created_at, finished_at,
 			case when started_by_token = $3 then 'thisToken'
 				when started_by_token is not null or trigger = 'ci' then 'anotherToken'
-				when trigger in ('git', 'registry', 'refresh') then 'automatic'
+				when trigger in ('git', 'registry', 'restore', 'refresh') then 'automatic'
 				else 'person' end
 		from deployments where workspace_id = $1 and (group_id = $2 or service_id = $2)
 		order by created_at desc, id desc limit $4`, ws, target, token, limit)

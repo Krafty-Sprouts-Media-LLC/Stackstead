@@ -204,7 +204,21 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 	var running *deploys.RunningError
 	if errors.As(err, &running) {
 		// #1341: the running deployment's id and page, beside the error, as
-		// a failed deploy gives them, so the caller can follow that one.
+		// a failed deploy gives them, so the caller can follow that one. A
+		// deploy token gets them only for a deploy it can read (made for its
+		// own target, as GET /api/v1/deploy/{id} checks); for another, such
+		// as one part's deploy under a group's token, only the refusal
+		// (review of #1344).
+		if t.Scope == tokens.ScopeDeploy {
+			d, err := deploys.Get(ctx, s.Pool, t.WorkspaceID, running.DeploymentID)
+			own := err == nil && (d.GroupID != nil && *d.GroupID == *t.TargetID || d.ServiceID != nil && *d.ServiceID == *t.TargetID)
+			if !own {
+				writeJSON(w, http.StatusConflict, map[string]any{
+					"error": map[string]any{"code": "deploy_running", "message": running.Error()}, "status": "refused",
+				})
+				return
+			}
+		}
 		url := strings.TrimRight(s.publicURL(), "/") + links.Named(ctx, s.Pool, "/w/"+t.WorkspaceID.String()+"/deployments/"+running.DeploymentID.String())
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":        map[string]any{"code": "deploy_running", "message": running.Error(), "deploymentId": running.DeploymentID},

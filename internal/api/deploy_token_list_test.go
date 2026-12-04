@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -65,6 +66,22 @@ func TestDeployToken_ListsItsTargetsDeployments(t *testing.T) {
 	_, raw := e.ciGetRaw(t, tok, "/api/v1/deploy")
 	if strings.Contains(raw, "@") || strings.Contains(raw, "github") || strings.Contains(raw, "Token ") {
 		t.Fatalf("the list names who started a deploy: %s", raw)
+	}
+
+	// A restore is Stackstead's own doing; a rollback or promote is a
+	// person's (review of #1345).
+	for _, k := range []struct{ trigger, want string }{{"restore", "automatic"}, {"rollback", "person"}, {"promote", "person"}} {
+		if _, err := e.deps.Pool.Exec(context.Background(), `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, tag, status, created_at)
+			select gen_random_uuid(), workspace_id, environment_id, id, array[id], $2, 'k', 'succeeded', now() + interval '1 hour' from services where id = $1`, svc, k.trigger); err != nil {
+			t.Fatal(err)
+		}
+		_, out := e.ciGet(t, tok, "/api/v1/deploy?limit=1")
+		if got := out["deployments"].([]any)[0].(map[string]any)["startedBy"]; got != k.want {
+			t.Fatalf("%s started by %v, want %s", k.trigger, got, k.want)
+		}
+		if _, err := e.deps.Pool.Exec(context.Background(), `delete from deployments where tag = 'k'`); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// The limit: default 20, capped at 50; nonsense is refused.
