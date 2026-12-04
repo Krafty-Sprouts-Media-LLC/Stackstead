@@ -818,14 +818,13 @@ describe('Add an app', () => {
 		expect(screen.getByRole('button', { name: /test-01/ })).toBeDisabled()
 	})
 
-	it('step 1 offers four ways in: two greyed as Coming soon, Dokploy opens the move', async () => {
+	it('step 1 offers the ways in that are built, none Coming soon, and Dokploy opens the move', async () => {
 		api()
 		const router = renderAt('/w1/new/app')
-		const image = await screen.findByRole('radio', { name: /An image/ })
-		expect(image).toHaveAttribute('aria-disabled', 'true')
-		await userEvent.click(image)
-		expect(image).toHaveAttribute('aria-checked', 'false')
-		expect(screen.getByRole('radio', { name: 'GitHub' })).toBeChecked()
+		expect(await screen.findByRole('radio', { name: 'GitHub' })).toBeChecked()
+		// What is not built is not drawn (owner, 2026-12-04): no image, no Compose file, no Coming soon.
+		expect(screen.queryByRole('radio', { name: /An image|A Compose file/ })).toBeNull()
+		expect(screen.queryByText(/Coming soon/)).toBeNull()
 		await userEvent.click(screen.getByRole('radio', { name: 'From Dokploy' }))
 		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/imports'))
 	})
