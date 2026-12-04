@@ -175,7 +175,7 @@ func Counts(ctx context.Context, q db.Querier) Line {
 			+ (select count(*) from deleted_app_points where snapshot_id <> '')`).
 		Scan(&ws, &apps, &parts, &secret, &vars, &servers, &storages, &policies, &points)
 	if err != nil {
-		return Line{Name: "Counts", Text: "could not be read from the restored database: " + err.Error()}
+		return Line{Name: "Counts", Text: "could not be read from the restored database: " + backups.Quiet(err)}
 	}
 	return Line{Name: "Counts", OK: true, Text: strings.Join([]string{
 		count(ws, "workspace", "workspaces"), count(apps, "app", "apps"), count(parts, "part", "parts"),
@@ -192,14 +192,14 @@ func Secrets(ctx context.Context, q db.Querier, box *secrets.Box) Line {
 	t := &secrets.Tally{}
 	tctx := secrets.WithTally(ctx, t)
 	if _, err := variables.OpenAll(tctx, q, box); err != nil {
-		return Line{Name: name, Text: "the variables could not be read: " + err.Error()}
+		return Line{Name: name, Text: "the variables could not be read: " + backups.Quiet(err)}
 	}
 	if _, err := controlsecrets.All(tctx, q, box); err != nil {
-		return Line{Name: name, Text: "the sealed values could not be read: " + err.Error()}
+		return Line{Name: name, Text: "the sealed values could not be read: " + backups.Quiet(err)}
 	}
 	for _, open := range controlsecrets.Counted {
 		if err := open(tctx, q, box); err != nil {
-			return Line{Name: name, Text: "the sealed values could not be read: " + err.Error()}
+			return Line{Name: name, Text: "the sealed values could not be read: " + backups.Quiet(err)}
 		}
 	}
 	total := t.Opened + len(t.Failed)
@@ -235,7 +235,7 @@ type point struct {
 func Storages(ctx context.Context, q db.Querier, box *secrets.Box, list func(context.Context, proto.Repo) ([]string, error)) []Line {
 	rows, err := q.Query(ctx, `select s.id, s.workspace_id, w.name from backup_storages s join workspaces w on w.id = s.workspace_id order by w.name, s.name, s.id`)
 	if err != nil {
-		return []Line{{Name: "Backup storages", Text: "could not be read from the restored database: " + err.Error()}}
+		return []Line{{Name: "Backup storages", Text: "could not be read from the restored database: " + backups.Quiet(err)}}
 	}
 	type ref struct {
 		id, ws uuid.UUID
@@ -246,7 +246,7 @@ func Storages(ctx context.Context, q db.Querier, box *secrets.Box, list func(con
 		return x, r.Scan(&x.id, &x.ws, &x.wsName)
 	})
 	if err != nil {
-		return []Line{{Name: "Backup storages", Text: "could not be read from the restored database: " + err.Error()}}
+		return []Line{{Name: "Backup storages", Text: "could not be read from the restored database: " + backups.Quiet(err)}}
 	}
 	if len(refs) == 0 {
 		return []Line{{Name: "Backup storages", OK: true, Text: "no workspace has a backup storage"}}
@@ -262,7 +262,7 @@ func storage(ctx context.Context, q db.Querier, box *secrets.Box, list func(cont
 	st, err := backups.GetStorage(ctx, q, ws, id)
 	l := Line{Name: fmt.Sprintf("Backup storage %q of %s", st.Name, wsName)}
 	if err != nil {
-		l.Text = "could not be read from the restored database: " + err.Error()
+		l.Text = "could not be read from the restored database: " + backups.Quiet(err)
 		return l
 	}
 	secret, err := backups.StorageSecret(box, st)
@@ -272,12 +272,12 @@ func storage(ctx context.Context, q db.Querier, box *secrets.Box, list func(cont
 	}
 	points, err := pointsOf(ctx, q, ws, id)
 	if err != nil {
-		l.Text = "its restore points could not be read from the restored database: " + err.Error()
+		l.Text = "its restore points could not be read from the restored database: " + backups.Quiet(err)
 		return l
 	}
 	ids, err := list(ctx, backups.RepoFor(st, ws, secret))
 	if err != nil {
-		l.Text = "the bucket did not answer: " + err.Error()
+		l.Text = "the bucket did not answer: " + backups.Quiet(err)
 		return l
 	}
 	sort.Strings(ids)

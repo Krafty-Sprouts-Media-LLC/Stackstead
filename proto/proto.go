@@ -72,9 +72,22 @@ type Hello struct {
 	// Caps lists what the helper can do beyond its protocol level
 	// (terminals); nil from helpers older than Phase 9.
 	Caps *HelperCaps `json:"caps,omitempty"`
+	// SecurityUpdates says whether the server installs security updates by
+	// itself and when it next does (#863). Nil from helpers older than that,
+	// and from a server where the helper cannot tell (not apt based).
+	SecurityUpdates *SecurityUpdates `json:"securityUpdates,omitempty"`
 	// Link is set only while the helper reaches the control server through
 	// an older address because the new one failed (issue 882).
 	Link *LinkNote `json:"link,omitempty"`
+}
+
+// SecurityUpdates is the state of a server's automatic security updates
+// (unattended-upgrades) when its helper looked.
+type SecurityUpdates struct {
+	// On is whether they are switched on.
+	On bool `json:"on"`
+	// NextAt is when the next run is due, when On and the host could say.
+	NextAt *time.Time `json:"nextAt,omitempty"`
 }
 
 // LinkNote says a helper fell back to an older control address.

@@ -232,7 +232,7 @@ func (a *app) deploy(ctx context.Context, args []string) int {
 	defer func() { _ = res.Body.Close() }()
 	var out struct {
 		Status, Tag, URL, Message string
-		Error                     struct{ Message, Detail string }
+		Error                     struct{ Code, Message, Detail string }
 	}
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	_ = json.Unmarshal(raw, &out)
@@ -247,6 +247,11 @@ func (a *app) deploy(ctx context.Context, args []string) int {
 		}
 		_, _ = fmt.Fprintf(a.stdout, "%s %s\n", msg, out.URL)
 		return 0
+	case out.Error.Code == "deploy_running":
+		// Another deploy is under way (#1341): nothing was started, so it
+		// is not "failed"; the link is the running one. Still exit 1, so
+		// the CI step can be run again.
+		_, _ = fmt.Fprintf(a.stderr, "Not started: %s %s\n", out.Error.Message, out.URL)
 	case out.Error.Message != "":
 		_, _ = fmt.Fprintf(a.stderr, "The deploy failed: %s %s %s\n", out.Error.Message, out.Error.Detail, out.URL)
 	default:
