@@ -83,6 +83,17 @@ If the deploy is still running after 30 minutes, the call answers `202` with `"s
 
 Add `?wait=false` to the address (`$STACKSTEAD_URL/api/v1/deploy?wait=false`) to start the deploy and return at once. The answer is `202` with `"status": "queued"` and the `url`. To learn how it went, read it later with the same deploy token: `GET $STACKSTEAD_URL/api/v1/deploy/<deploymentId>` answers its `status` (queued, running, succeeded, failed), each part with its `tag`, and for a failed deploy an `error` with why and at which step. A token reads only its own target's deploys.
 
+Each part in that answer also says how it is **now**, as its server last told Stackstead:
+
+```json
+{"name": "web", "tag": "v2.3.1", "health": "unhealthy", "reason": "curl: (7) Failed to connect to localhost port 3000", "lastSeenAt": "..."}
+```
+
+- `health` is `healthy`, `starting` (a copy is still being checked), `unhealthy`, `stopped` (no copy runs, or the part is paused), or `unknown` while its server hasn't reported since the control server started. A part without a health check of its own counts as `healthy` while it runs, since it passed Stackstead's check when it was deployed.
+- `reason`, only when `unhealthy`: the first line of the failing health check's output, at most 200 characters, with the part's variable values (secret or not) and its databases' passwords hidden; or a sentence such as *It keeps restarting (last exit code 1).* Never log lines or variable values.
+- `lastSeenAt` is when the server last reported (every 30 seconds while connected, and after each change it applies), so an old time means the helper is offline.
+- Read it again later to check again: it is always the current state, whichever deployment id you read it through.
+
 ### List the recent deploys
 
 A tool that lost the id it started, or wants to see a deploy someone started by hand, lists its target's newest deploys with the same deploy token:

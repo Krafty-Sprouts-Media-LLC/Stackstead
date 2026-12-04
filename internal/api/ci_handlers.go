@@ -24,6 +24,8 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // CIWait is how long the deploy call waits before answering 202.
@@ -319,11 +321,16 @@ func (s *server) ciDeployment(w http.ResponseWriter, r *http.Request) {
 	parts := []map[string]any{}
 	for _, sid := range d.ServiceIDs {
 		var name, tag string
-		if s.Pool.QueryRow(ctx, `select name, coalesce(live_tag, '') from services where id = $1`, sid).Scan(&name, &tag) == nil {
+		var server uuid.UUID
+		var paused bool
+		if s.Pool.QueryRow(ctx, `select s.name, coalesce(s.live_tag, ''), e.server_id, coalesce((s.live_settings ->> 'paused')::boolean, false)
+			from services s join environments e on e.id = s.environment_id where s.id = $1 and s.workspace_id = $2`, sid, t.WorkspaceID).Scan(&name, &tag, &server, &paused) == nil {
 			if b, ok := d.Images[sid]; ok && b.Commit != "" {
 				tag = b.Commit
 			}
-			parts = append(parts, map[string]any{"name": name, "tag": tag})
+			part := map[string]any{"name": name, "tag": tag}
+			s.addHealth(ctx, part, t.WorkspaceID, sid, server, paused)
+			parts = append(parts, part)
 		}
 	}
 	out := map[string]any{"deploymentId": d.ID, "status": d.Status, "tag": d.Tag, "parts": parts,
@@ -332,6 +339,104 @@ func (s *server) ciDeployment(w http.ResponseWriter, r *http.Request) {
 		out["error"] = map[string]any{"message": d.Reason, "failedAt": d.FailedStep}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// addHealth adds a part's health as its server last said it (#1340): health
+// is healthy, starting, unhealthy (with reason), stopped, or unknown while
+// the server hasn't said; lastSeenAt is when it said it. The reason is the
+// failing check's first line (proto.HealthLine) with the part's secret
+// values hidden, or a fixed sentence: never log lines or variable values.
+func (s *server) addHealth(ctx context.Context, part map[string]any, ws, sid, server uuid.UUID, paused bool) {
+	part["health"], part["lastSeenAt"] = "unknown", nil
+	if s.Engine == nil {
+		return
+	}
+	a, at, ok := s.Engine.ActualSeen(server)
+	if !ok {
+		return
+	}
+	part["lastSeenAt"] = at.UTC()
+	var copies []proto.ContainerState
+	for _, sv := range a.Services {
+		if sv.ID == sid.String() {
+			copies = sv.Containers
+		}
+	}
+	health, reason := partHealth(copies, paused)
+	part["health"] = health
+	if health != "unhealthy" {
+		return
+	}
+	// The helper sent only the first line; it is cut again here, in case an
+	// older or broken helper sent more, then the part's secrets are hidden.
+	// When they can't be loaded, the line isn't shown at all.
+	if line := proto.HealthLine(reason); line != "" {
+		if hidden, ok := s.hideValues(ctx, ws, sid, line); ok {
+			part["reason"] = hidden
+			return
+		}
+	}
+	part["reason"] = "Its health check fails."
+	if strings.HasPrefix(reason, "It ") {
+		part["reason"] = reason
+	}
+}
+
+// hideValues hides in a health check's line every value the part has
+// (#1340: never variable values): its secrets, with the start of one cut at
+// the line's end (MaskerFor, #1126); its plain values; and, through the
+// cleaner, its linked databases' secrets, their encoded forms and common
+// secret shapes. Then a cut line's mark is shortened to "…". ok is false
+// when the values can't be loaded: the line is then not shown.
+func (s *server) hideValues(ctx context.Context, ws, sid uuid.UUID, line string) (string, bool) {
+	mask, err := variables.MaskerFor(ctx, s.Pool, s.Box, ws, sid, variables.Live)
+	if err != nil {
+		return "", false
+	}
+	clean, err := variables.CleanerFor(ctx, s.Pool, s.Box, ws, sid)
+	if err != nil {
+		return "", false
+	}
+	res, err := variables.Resolve(ctx, s.Pool, s.Box, ws, sid, nil, variables.Live)
+	if err != nil {
+		return "", false
+	}
+	plain := make([]string, 0, len(res.Env))
+	for _, v := range res.Env {
+		plain = append(plain, v)
+	}
+	line = clean(variables.MaskValues(plain, mask(line)))
+	if body, cut := strings.CutSuffix(line, proto.LineCutMark); cut {
+		line = body + "…"
+	}
+	return line, true
+}
+
+// partHealth is one word for a part's copies (#1340): stopped when none
+// runs (or the part is paused), unhealthy when one fails its check or keeps
+// restarting, starting while one is still being checked, else healthy (a
+// copy without a Docker health check passed Stackstead's at deploy). reason
+// is the failing check's output, or a sentence of ours beginning "It ".
+func partHealth(copies []proto.ContainerState, paused bool) (health, reason string) {
+	if paused {
+		return "stopped", ""
+	}
+	health = "stopped"
+	for _, c := range copies {
+		switch {
+		case c.State == "restarting":
+			return "unhealthy", "It keeps restarting (last exit code " + strconv.Itoa(c.ExitCode) + ")."
+		case c.State != "running":
+			continue
+		case c.Health == "unhealthy":
+			return "unhealthy", c.HealthOutput
+		case c.Health == "starting":
+			health = "starting"
+		case health == "stopped":
+			health = "healthy"
+		}
+	}
+	return health, ""
 }
 
 func mustJSON(v any) json.RawMessage {
