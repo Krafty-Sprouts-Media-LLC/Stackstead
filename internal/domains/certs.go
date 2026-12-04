@@ -288,7 +288,7 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 	}
 	// Kept addresses (#1351) get their records too: each is its label
 	// under the app domain, at the part's server.
-	if krows, err := c.Pool.Query(ctx, `select service_id, label from kept_addresses`); err != nil {
+	if krows, err := c.Pool.Query(ctx, `select service_id, label from address_labels where kept`); err != nil {
 		complete = false
 	} else {
 		kept := map[uuid.UUID][]string{}

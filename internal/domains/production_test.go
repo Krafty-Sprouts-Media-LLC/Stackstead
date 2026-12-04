@@ -100,7 +100,7 @@ func TestAddress_BareFollowsTheMark(t *testing.T) {
 	}
 }
 
-func TestTakenNamesAndClash(t *testing.T) {
+func TestTakenNamesAndClashReadTheMark(t *testing.T) {
 	f := setup(t)
 	c := f.twoCopies(t)
 	ctx := context.Background()
@@ -112,8 +112,8 @@ func TestTakenNamesAndClash(t *testing.T) {
 	}
 	f.must(t, admin, "service.create", map[string]any{"environmentId": c.prodEnv, "name": "api", "image": "nginx", "tag": "1", "settings": map[string]any{"port": 80}})
 	taken, err := apps.TakenNames(ctx, f.pool, f.ws)
-	if err != nil || !slices.Equal(taken, []string{"api", "web"}) {
-		t.Fatalf("taken = %v %v, want every part's name, in any copy", taken, err)
+	if err != nil || !slices.Equal(taken, []string{"api-production", "web"}) {
+		t.Fatalf("taken = %v %v, want the address names the parts hold", taken, err)
 	}
 	// Another app's production copy, whatever its name, shares the bare
 	// address space with Shop's marked copy: its newer web gets the short id.
@@ -230,7 +230,8 @@ func TestUpgrade_MarkedCopysOldAddressKeepsAnswering(t *testing.T) {
 	web := f.must(t, admin, "service.create", map[string]any{"environmentId": env, "name": "blog", "image": "nginx", "tag": "1",
 		"settings": map[string]any{"port": 80}})["id"].(uuid.UUID)
 	_, _ = f.pool.Exec(ctx, `update services set live_settings = settings, live_image = image, live_tag = tag where id = $1`, web)
-	for range 2 { // run twice: it keeps one address and says so once
+	upgrade(t, f)
+	for range 2 { // run again: it keeps one address and says so once
 		if _, err := f.pool.Exec(ctx, `select keep_old_addresses()`); err != nil {
 			t.Fatal(err)
 		}
@@ -250,7 +251,7 @@ func TestUpgrade_MarkedCopysOldAddressKeepsAnswering(t *testing.T) {
 	// The production app the fixture made, its copy named production, keeps
 	// what it had: nothing is kept for it.
 	var kept int
-	_ = f.pool.QueryRow(ctx, `select count(*) from kept_addresses where service_id = $1`, f.web).Scan(&kept)
+	_ = f.pool.QueryRow(ctx, `select count(*) from address_labels where service_id = $1 and kept`, f.web).Scan(&kept)
 	if kept != 0 {
 		t.Fatalf("kept %d for a copy named production", kept)
 	}
@@ -301,8 +302,8 @@ func (f *fixture) app(t *testing.T, name, copyName, part string) (project, env, 
 
 func short(id uuid.UUID) string { s := id.String(); return s[len(s)-6:] }
 
-// Moving one app's mark never changes another app's addresses: a part's
-// short id comes with its app, in every copy (review of #1351).
+// Moving one app's mark never changes another app's addresses: a part
+// keeps the address name it was given (review of #1351).
 func TestAddress_OneAppsMoveLeavesOthersAlone(t *testing.T) {
 	f := setup(t)
 	c := f.twoCopies(t) // Shop: web in production (marked) and live
@@ -313,9 +314,12 @@ func TestAddress_OneAppsMoveLeavesOthersAlone(t *testing.T) {
 	stagingEnv := f.must(t, owner, "environment.create", map[string]any{"projectId": blog, "name": "staging", "serverId": f.srv})["id"].(uuid.UUID)
 	blogStaging := f.must(t, admin, "service.create", map[string]any{"environmentId": stagingEnv, "name": "web", "image": "nginx", "tag": "1",
 		"settings": map[string]any{"port": 80}})["id"].(uuid.UUID)
+	// Shop's parts are shown first: they hold their names.
+	f.temporary(t, f.web)
+	f.temporary(t, c.liveWeb)
 	want := map[uuid.UUID]string{
 		blogMain:    "web-" + short(blog) + ".203-0-113-7.sslip.io",
-		blogStaging: "web-" + short(blog) + "-staging.203-0-113-7.sslip.io",
+		blogStaging: "web-staging.203-0-113-7.sslip.io",
 	}
 	check := func(when string) {
 		t.Helper()
@@ -344,50 +348,86 @@ func TestAddress_OneAppsMoveLeavesOthersAlone(t *testing.T) {
 }
 
 // At the upgrade, every address that changes keeps answering, and no two
-// parts answer at one address (review of #1351): Alpha (older, its copy
-// "main") had blog-main; Beta (newer, its copy "production") had the bare
-// blog, because no other blog was in a copy named production.
+// parts answer at one address (review of #1351).
 func TestUpgrade_KeepsEveryOldAddressWithoutSharing(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
+	owner := admin
+	owner.Role = tenancy.RoleOwner
+	// Alpha (older, its copy "main") had blog-main; Beta (newer, its copy
+	// "production") had the bare blog, as no other blog was in a copy named
+	// production.
 	alpha, _, alphaBlog := f.app(t, "Alpha", "main", "blog")
-	beta, _, betaBlog := f.app(t, "Beta", "production", "blog")
-	// Two more apps with a marked "main" each, and Shop's older web:
-	// before, web-main and web-<gamma>-main.
+	_, _, betaBlog := f.app(t, "Beta", "production", "blog")
+	// Delta and Gamma, a marked "main" each, beside Shop's older web: they
+	// had web-main and web-<gamma>-main.
 	_, _, delta := f.app(t, "Delta", "main", "web")
 	gamma, _, gammaWeb := f.app(t, "Gamma", "main", "web")
-	if _, err := f.pool.Exec(ctx, `select keep_old_addresses()`); err != nil {
-		t.Fatal(err)
-	}
+	// Ant: api in its marked "live", then Bee's api in a marked
+	// "production", then Ant's api in an unmarked "production": they had
+	// api-live, api and api-<ant>.
+	ant, _, antLive := f.app(t, "Ant", "live", "api")
+	_, _, beeAPI := f.app(t, "Bee", "production", "api")
+	antProdEnv := f.must(t, owner, "environment.create", map[string]any{"projectId": ant, "name": "production", "serverId": f.srv})["id"].(uuid.UUID)
+	antProd := f.must(t, admin, "service.create", map[string]any{"environmentId": antProdEnv, "name": "api", "image": "nginx", "tag": "1",
+		"settings": map[string]any{"port": 80}})["id"].(uuid.UUID)
+	_, _ = f.pool.Exec(ctx, `update services set live_settings = settings, live_image = image, live_tag = tag where id = $1`, antProd)
+	upgrade(t, f)
 	ip := ".203-0-113-7.sslip.io"
 	want := map[uuid.UUID][]string{
-		// Alpha's plain blog is Beta's kept address: Alpha takes its short id.
+		// Beta keeps the bare blog; Alpha, marked, takes its short id and
+		// keeps blog-main.
 		alphaBlog: {"blog-" + short(alpha) + ip, "blog-main" + ip},
-		betaBlog:  {"blog-" + short(beta) + ip, "blog" + ip},
+		betaBlog:  {"blog" + ip},
 		delta:     {"web-" + short(deltaProject(t, f, delta)) + ip, "web-main" + ip},
 		gammaWeb:  {"web-" + short(gamma) + ip, "web-" + short(gamma) + "-main" + ip},
+		// Bee keeps api; Ant's marked live takes the short id the app had,
+		// as the bare address follows the mark.
+		antLive: {"api-" + short(ant) + ip, "api-live" + ip},
+		beeAPI:  {"api" + ip},
+		antProd: {"api-production" + ip},
 	}
-	seen := map[string]uuid.UUID{}
-	for _, svc := range []uuid.UUID{f.web, alphaBlog, betaBlog, delta, gammaWeb} {
-		routes := f.routesOf(t, svc)
-		for _, w := range want[svc] {
-			if !slices.Contains(routes, w) {
-				t.Fatalf("routes of %s = %v, want %s", svc, routes, w)
+	all := []uuid.UUID{f.web, alphaBlog, betaBlog, delta, gammaWeb, antLive, beeAPI, antProd}
+	unique := func(when string) {
+		t.Helper()
+		seen := map[string]uuid.UUID{}
+		for _, svc := range all {
+			routes := f.routesOf(t, svc)
+			for _, w := range want[svc] {
+				if !slices.Contains(routes, w) {
+					t.Fatalf("%s: routes of %s = %v, want %s", when, svc, routes, w)
+				}
+			}
+			for _, h := range routes {
+				if other, dup := seen[h]; dup {
+					t.Fatalf("%s: %s answers for two parts (%s, %s)", when, h, other, svc)
+				}
+				seen[h] = svc
 			}
 		}
-		for _, h := range routes {
-			if other, dup := seen[h]; dup {
-				t.Fatalf("%s answers for two parts (%s, %s)", h, other, svc)
-			}
-			seen[h] = svc
-		}
 	}
+	unique("after the upgrade")
+	taken, _ := apps.TakenNames(ctx, f.pool, f.ws)
+	if !slices.Contains(taken, "blog") || !slices.Contains(taken, "web-main") {
+		t.Fatalf("taken = %v, want the kept names too", taken)
+	}
+	// Removing a kept address moves no other part's own.
+	f.must(t, admin, "address.kept.remove", map[string]any{"serviceId": alphaBlog, "host": "blog-main" + ip})
+	want[alphaBlog] = want[alphaBlog][:1]
+	unique("after removing blog-main")
 	if got := f.temporary(t, alphaBlog); got != want[alphaBlog][0] {
 		t.Fatalf("Alpha's blog = %q", got)
 	}
-	taken, _ := apps.TakenNames(ctx, f.pool, f.ws)
-	if !slices.Contains(taken, "blog") || !slices.Contains(taken, "web-main") {
-		t.Fatalf("taken = %v, want the kept labels too", taken)
+}
+
+// upgrade runs the upgrade's step as it runs on a database with no address
+// names yet.
+func upgrade(t *testing.T, f *fixture) {
+	t.Helper()
+	for _, q := range []string{`delete from address_labels`, `select keep_old_addresses()`} {
+		if _, err := f.pool.Exec(context.Background(), q); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -407,7 +447,9 @@ func TestMoveProduction_KeptAddressesStay(t *testing.T) {
 	c := f.twoCopies(t)
 	ctx := context.Background()
 	f.mark(t, c.project, c.liveEnv)
-	if _, err := f.pool.Exec(ctx, `insert into kept_addresses (service_id, workspace_id, label) values ($1, $2, 'web-live')`, c.liveWeb, f.ws); err != nil {
+	// As at the upgrade: live answered at web-live and keeps it.
+	_, _ = f.pool.Exec(ctx, `delete from address_labels`)
+	if _, err := f.pool.Exec(ctx, `insert into address_labels (workspace_id, label, service_id, kept) values ($2, 'web-live', $1, true)`, c.liveWeb, f.ws); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.pool.Exec(ctx, `update workspaces set app_domain = 'shop.app' where id = $1`, f.ws); err != nil {
@@ -430,11 +472,8 @@ func TestMoveProduction_KeptAddressesStay(t *testing.T) {
 // Only an admin removes a kept address.
 func TestKeptAddress_RemoveNeedsAnAdmin(t *testing.T) {
 	f := setup(t)
-	ctx := context.Background()
 	_, _, web := f.app(t, "Blog", "live", "blog")
-	if _, err := f.pool.Exec(ctx, `select keep_old_addresses()`); err != nil {
-		t.Fatal(err)
-	}
+	upgrade(t, f)
 	dev := admin
 	dev.Role = tenancy.RoleDeveloper
 	if _, err := f.exec(dev, "address.kept.remove", map[string]any{"serviceId": web, "host": "blog-live.203-0-113-7.sslip.io"}); err == nil {

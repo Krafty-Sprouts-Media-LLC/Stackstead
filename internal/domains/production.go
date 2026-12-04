@@ -82,45 +82,40 @@ type ProductionMove struct {
 
 // partPlace is one app part of the two copies, with its addresses.
 type partPlace struct {
-	svc           services.Service
-	copyName      string
-	ip            net.IP
-	before, after string
+	svc                   services.Service
+	copyName              string
+	ip                    net.IP
+	beforeSlot, afterSlot string
+	afterLabel            string
+	before, after         string
 }
 
 // PlanProductionMove works out what moving app project's production mark to
 // copy to changes. r may also be a CNAMEResolver, for own domains.
 func PlanProductionMove(ctx context.Context, q db.Querier, r Resolver, ws, project, to uuid.UUID) (ProductionMove, error) {
+	plan, _, err := planMove(ctx, q, r, ws, project, to)
+	return plan, err
+}
+
+func planMove(ctx context.Context, q db.Querier, r Resolver, ws, project, to uuid.UUID) (ProductionMove, []partPlace, error) {
 	var plan ProductionMove
 	var from *uuid.UUID
 	err := q.QueryRow(ctx, `select p.production_env_id, e.id, e.name from projects p join environments e on e.project_id = p.id
 		where p.workspace_id = $1 and p.id = $2 and e.id = $3`, ws, project, to).Scan(&from, &plan.To.ID, &plan.To.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return plan, projects.ErrNotFound
+		return plan, nil, projects.ErrNotFound
 	}
 	if err != nil {
-		return plan, err
+		return plan, nil, err
 	}
 	if from != nil {
 		if *from == to {
-			return plan, actions.Invalid(plan.To.Name + " is already production.")
+			return plan, nil, actions.Invalid(plan.To.Name + " is already production.")
 		}
 		plan.From.ID = *from
 		_ = q.QueryRow(ctx, `select name from environments where id = $1`, *from).Scan(&plan.From.Name)
 	}
-	var appDomain *string
-	_ = q.QueryRow(ctx, `select app_domain from workspaces where id = $1`, ws).Scan(&appDomain)
-	domain := ""
-	if appDomain != nil {
-		domain = *appDomain
-	}
-	host := func(s services.Service, slot string, ip net.IP) string {
-		label := temporaryLabel(ctx, q, s, slot)
-		if domain != "" {
-			return appHost(label, slot, domain)
-		}
-		return TemporaryHost(label, slot, ip)
-	}
+	domain := appDomainOf(ctx, q, ws)
 	var places []partPlace
 	servers := map[string]bool{}
 	for _, c := range []struct {
@@ -141,18 +136,39 @@ func PlanProductionMove(ctx context.Context, q db.Querier, r Resolver, ws, proje
 		}
 		parts, err := services.InEnvironment(ctx, q, ws, c.env)
 		if err != nil {
-			return plan, err
+			return plan, nil, err
 		}
 		for _, s := range parts {
 			if s.Kind != services.KindApp || s.Settings.Port == 0 || s.Settings.Schedule != "" {
 				continue
 			}
-			p := partPlace{svc: s, copyName: c.name, ip: addr, before: host(s, c.before, addr), after: host(s, c.after, addr)}
-			if p.before == "" && p.after == "" {
-				continue
-			}
-			places = append(places, p)
-			plan.Addresses = append(plan.Addresses, AddressMove{Part: s.Name, Copy: c.name, From: p.before, To: p.after})
+			places = append(places, partPlace{svc: s, copyName: c.name, ip: addr, beforeSlot: c.before, afterSlot: c.after})
+		}
+	}
+	// The parts' own labels are given up and given again, in this order,
+	// so the move gives exactly what the list shows.
+	slices.SortFunc(places, func(a, b partPlace) int {
+		return strings.Compare(a.copyName+"\x00"+a.svc.Name, b.copyName+"\x00"+b.svc.Name)
+	})
+	release := make([]uuid.UUID, 0, len(places))
+	for _, p := range places {
+		release = append(release, p.svc.ID)
+	}
+	claimed := map[string]bool{}
+	host := func(label string, ip net.IP) string {
+		if ip == nil && domain == "" {
+			return ""
+		}
+		return keptHost(label, domain, ip)
+	}
+	for i := range places {
+		p := &places[i]
+		p.afterLabel = planLabel(ctx, q, p.svc, p.afterSlot, release, claimed)
+		claimed[p.afterLabel] = true
+		p.before = host(planLabel(ctx, q, p.svc, p.beforeSlot, nil, nil), p.ip)
+		p.after = host(p.afterLabel, p.ip)
+		if p.before != "" || p.after != "" {
+			plan.Addresses = append(plan.Addresses, AddressMove{Part: p.svc.Name, Copy: p.copyName, From: p.before, To: p.after})
 		}
 	}
 	plan.SameServer = len(servers) <= 1
@@ -203,7 +219,7 @@ func PlanProductionMove(ctx context.Context, q db.Querier, r Resolver, ws, proje
 		for _, p := range places {
 			own, err := OfService(ctx, q, p.svc.ID)
 			if err != nil {
-				return plan, err
+				return plan, nil, err
 			}
 			for _, d := range own {
 				lctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -235,7 +251,7 @@ func PlanProductionMove(ctx context.Context, q db.Querier, r Resolver, ws, proje
 	}{plan.To.ID, plan.Addresses, plan.Records, plan.Certificates})
 	sum := sha256.Sum256(raw)
 	plan.Hash = hex.EncodeToString(sum[:])
-	return plan, nil
+	return plan, places, nil
 }
 
 func sortPlan(p *ProductionMove) {
@@ -261,7 +277,7 @@ func sortPlan(p *ProductionMove) {
 
 // keptLabels are s's kept address labels (#1351).
 func keptLabels(ctx context.Context, q db.Querier, s services.Service) []string {
-	rows, err := q.Query(ctx, `select label from kept_addresses where workspace_id = $1 and service_id = $2 order by created_at, label`, s.WorkspaceID, s.ID)
+	rows, err := q.Query(ctx, `select label from address_labels where workspace_id = $1 and service_id = $2 and kept order by created_at, label`, s.WorkspaceID, s.ID)
 	if err != nil {
 		return nil
 	}
@@ -334,7 +350,7 @@ func registerProduction(reg *actions.Registry, d *Deps, push func(context.Contex
 			if _, err := tx.Exec(ctx, `select 1 from projects where workspace_id = $1 and id = $2 for update`, c.WorkspaceID, in.ProjectID); err != nil {
 				return actions.Result{}, err
 			}
-			plan, err := PlanProductionMove(ctx, tx, nil, c.WorkspaceID, in.ProjectID, in.EnvironmentID)
+			plan, places, err := planMove(ctx, tx, nil, c.WorkspaceID, in.ProjectID, in.EnvironmentID)
 			if err != nil {
 				return actions.Result{}, err
 			}
@@ -344,6 +360,19 @@ func registerProduction(reg *actions.Registry, d *Deps, push func(context.Contex
 			if _, err := tx.Exec(ctx, `update projects set production_env_id = $3 where workspace_id = $1 and id = $2`,
 				c.WorkspaceID, in.ProjectID, in.EnvironmentID); err != nil {
 				return actions.Result{}, err
+			}
+			// The two copies' parts take the labels the list showed.
+			ids := make([]uuid.UUID, 0, len(places))
+			for _, p := range places {
+				ids = append(ids, p.svc.ID)
+			}
+			if _, err := tx.Exec(ctx, `delete from address_labels where workspace_id = $1 and service_id = any($2) and not kept`, c.WorkspaceID, ids); err != nil {
+				return actions.Result{}, err
+			}
+			for _, p := range places {
+				if !giveLabel(ctx, tx, p.svc, p.afterLabel) {
+					return actions.Result{}, actions.Invalid("What would move has changed. Check the list again.")
+				}
 			}
 			var moved []string
 			for _, a := range plan.Addresses {
@@ -398,35 +427,22 @@ func registerProduction(reg *actions.Registry, d *Deps, push func(context.Contex
 				return actions.Result{}, err
 			}
 			host := strings.ToLower(strings.TrimSpace(in.Host))
-			_, ip, _ := where(ctx, tx, s)
+			_, ip, server := where(ctx, tx, s)
 			app := appDomainOf(ctx, tx, s.WorkspaceID)
 			for _, l := range keptLabels(ctx, tx, s) {
 				h := keptHost(l, app, ip)
 				if !strings.EqualFold(h, host) {
 					continue
 				}
-				if _, err := tx.Exec(ctx, `delete from kept_addresses where workspace_id = $1 and service_id = $2 and label = $3`, c.WorkspaceID, s.ID, l); err != nil {
+				if _, err := tx.Exec(ctx, `delete from address_labels where workspace_id = $1 and service_id = $2 and label = $3 and kept`, c.WorkspaceID, s.ID, l); err != nil {
 					return actions.Result{}, err
 				}
-				// A part of another app that had the short id because of
-				// this address may take the plain one now: push every server
-				// running a part of that name.
-				rows, err := tx.Query(ctx, `select distinct e.server_id from services o join environments e on e.id = o.environment_id
-					where o.workspace_id = $1 and o.name = $2`, c.WorkspaceID, s.Name)
-				if err != nil {
-					return actions.Result{}, err
-				}
-				servers, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-				if err != nil {
-					return actions.Result{}, err
-				}
+				// The name stays free: no part's own address changes for it.
 				return actions.Result{
 					Output:   map[string]any{"host": h},
 					Activity: activity.Entry{Summary: "Removed the kept address " + h + " from " + s.Name + ": visitors to it get nothing any more.", TargetKind: "service", TargetID: s.ID.String()},
 					AfterCommit: func() {
-						for _, sv := range servers {
-							push(context.Background(), sv)
-						}
+						push(context.Background(), server)
 						if certs := d.Certs; certs != nil {
 							go certs.SyncRecords(context.Background())
 						}

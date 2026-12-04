@@ -98,25 +98,10 @@ func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]Server
 	return out, rows.Err()
 }
 
-// TakenNames are the names a new app's part would share an address with:
-// every part name in the workspace, in any copy, and every kept address's
-// label (#1351). A new app's part with one of them gets its project's short
-// id in its Stackstead address (domains.temporaryLabel), so the page cannot
-// say it before the app exists (#1005).
+// TakenNames are the Stackstead address names the workspace's parts hold
+// (#1351, domains.TakenLabels): a new app's part whose name is one of them
+// gets its project's short id in its address, so the page cannot say it
+// before the app exists (#1005).
 func TakenNames(ctx context.Context, q db.Querier, ws uuid.UUID) ([]string, error) {
-	rows, err := q.Query(ctx, `select name from services where workspace_id = $1
-		union select label from kept_addresses where workspace_id = $1 order by 1`, ws)
-	if err != nil {
-		return nil, err
-	}
-	out := []string{}
-	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		out = append(out, n)
-	}
-	return out, rows.Err()
+	return domains.TakenLabels(ctx, q, ws)
 }
