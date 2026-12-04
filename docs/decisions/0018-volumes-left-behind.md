@@ -101,7 +101,7 @@ Docker removes only that container's **anonymous** volumes this way. Named volum
 1. **No container on the server mounts it**, running or stopped.
 2. **It does not carry Stackstead's label** (`stackstead.managed=true`). This covers every volume Stackstead made, whether or not anything records an owner:
    - the web proxy's `-data`, `-config` and `-admin` volumes (`proxy.go:145`), which hold its TLS certificates and ACME account and are unmounted whenever the proxy is removed because a port is held (`proxy.go:134-143`);
-   - `stackstead-restic-cache` (`restic.go:32`). Today it has **no** label: Docker makes it from the job's mount (`restic.go:104`, `oneshot.go:112`), and it is unmounted between backups. This PR makes it with `EnsureVolume` before each job, so new ones carry the label. A cache that already exists without the label is excluded **by name**, together with the other names Stackstead uses (`stackstead-buildkit`, the proxy's volumes), so a missing label never makes one of them unused;
+   - `stackstead-restic-cache` (`restic.go:32`). Today it has **no** label: Docker makes it from the job's mount (`restic.go:104`, `oneshot.go:112`), and it is unmounted between backups. This PR makes it with `EnsureVolume` before each job, so new ones carry the label. `EnsureVolume` refuses an existing volume without the label, so for this one name it uses the existing unlabelled cache as it is. A cache that already exists without the label is excluded **by name**, together with the other names Stackstead uses (`stackstead-buildkit`, the proxy's volumes), so a missing label never makes one of them unused;
    - wal-g's `-wal` volumes and restore volumes (`restore.go:82, :105`);
    - `stackstead-buildkit`;
    - every part and database volume.
