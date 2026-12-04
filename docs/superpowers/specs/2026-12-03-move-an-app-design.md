@@ -1,9 +1,12 @@
 # Move an app to another server (#546): design
 
-Status: design, third round. The owner answered the five questions on
+Status: design, fourth round. The owner answered the five questions on
 2026-12-04. The main session's reviews asked for seven changes, then three
 more (A's quiet time as a lease, A kept running until visitors move,
-writes revoked, A's forward routes); all are written in below. Nothing in it is built yet. The drawing is the V7 one
+writes revoked, A's forward routes), then three more (short Redis pauses
+renewed under the lease, the lease kept on disk, and the one exception
+named for the owner: after the disarm A has no time limit of its own); all
+are written in below. Nothing in it is built yet. The drawing is the V7 one
 (redesign/v7/views/apps.js, the app header's More menu, and
 redesign/v7/views/servers7.js, a server's rows), so nothing is redrawn.
 
@@ -190,9 +193,14 @@ load, so the quiet time grows with the database's size.
   `set role` is no longer allowed still connects is checked by a test when
   this is built; if it does not, those parts' reads fail during the quiet
   time instead, and the confirm says so.
-- **Valkey / Redis**: `CLIENT PAUSE <ms> WRITE`, with the time set to the
-  hard limit, so reads go on and writes wait. Putting back: `CLIENT
-  UNPAUSE`.
+- **Valkey / Redis**: `CLIENT PAUSE <ms> WRITE`, so reads go on and writes
+  wait. A pause ends inside Redis at its own time, which nothing outside can
+  stop, so each pause is short (30 seconds) and A's helper pauses again
+  every 10 seconds while the lease holds. Once disarmed (below) it keeps
+  pausing until the control server says 7b's switch is committed, then
+  stops; the part is removed with the rest at 7b. When the lease ends the
+  quiet time, the helper stops pausing and sends `CLIENT UNPAUSE`, so writes
+  come back at once rather than when the last pause runs out.
 - **Parts with a volume**: stopped, as the table says.
 - **Hard time limit, held as a lease.** A's helper holds the quiet time
   as a lease: the control server renews it every 30 seconds while the move
@@ -209,6 +217,36 @@ load, so the quiet time grows with the database's size.
   takes visitors. A lease that already ran out answers "not quiet", and 7b
   does not start: writes may have reached A after the last backup, so A
   stays live and B's copies are removed.
+- **The lease survives a helper restart.** Before it makes A quiet, the
+  helper writes the lease to its state directory (as it keeps other state
+  there): the move's id, its end time, whether it is disarmed, and the undo
+  steps: the `ALTER SYSTEM` setting to reset, the memberships and `SELECT`
+  grants to give back or take away, the Redis parts to unpause, and the
+  stopped parts to start. Each step is struck off as it is done. A helper
+  that starts with a lease on disk keeps A quiet and asks the control server
+  about the move:
+  - the move was abandoned or ended, or the lease ran out before it was
+    disarmed: the helper runs the undo steps left, and A is live again;
+  - the move goes on, before 7b: the lease goes on from its end time as
+    written (a lease that ran out while the helper was down counts as run
+    out);
+  - the lease is disarmed: A stays quiet, and the helper waits for the
+    control server, as below;
+  - the control server can't be reached: A stays quiet until the lease's end
+    time as written, then undoes if it was not disarmed.
+- **The one exception, for the owner: after the disarm, A has no time
+  limit of its own.** Once disarmed, A stays read-only until the control
+  server ends the quiet time (7b's switch, or a put back after a 7b that
+  failed before any visitor reached B). A time limit that ends by itself
+  there could make A writable while visitors already write on B, and the
+  writes on A would then be lost. So instead:
+  - **an alert** when A has been disarmed and still quiet for over 10
+    minutes: "A move of Shop to B has been waiting for 10 minutes; Shop is
+    read-only on A until it goes on.";
+  - **"End the quiet time on A"**, owners only, on the move's progress
+    line and in the alert, with a warning: "Shop becomes writable on A
+    again. If visitors already reached Shop on B, what they write on A is
+    lost." It runs the helper's undo steps and ends the move as failed.
 
 ### If the control server stops part way
 
@@ -289,6 +327,7 @@ view measures volumes. Nothing is removed by itself.
   - "Remove the old copy" goes in the app's Settings, Danger zone, next to
     Stop or delete, only while an old copy is kept;
   - the 30-day reminder, as a problem strip on the app page;
+  - "End the quiet time on A", on the move's progress line, owners only;
   - the address note above.
 - **The drawing's toast says the old parts were removed.** The brief says
   to keep them until the person removes them, so the toast says they are
