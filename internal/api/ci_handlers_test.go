@@ -80,8 +80,10 @@ func TestDeployEndpoint_FailureIs422WithReason(t *testing.T) {
 	if code, out := e.ci(t, tok, "/api/v1/deploy?wait=false", `{"tag":"v3"}`); code != 202 || out["deploymentId"] == nil {
 		t.Fatalf("no wait = %d %v", code, out)
 	}
-	if code, _ := e.ci(t, tok, "/api/v1/deploy", `{}`); code != 422 {
-		t.Fatalf("no tag = %d, want 422", code)
+	// The v3 deploy above is still queued (no helper), so the next one is
+	// refused as running: 409 deploy_running since #1341 (it was this 422).
+	if code, out := e.ci(t, tok, "/api/v1/deploy", `{}`); code != 409 || out["error"].(map[string]any)["code"] != "deploy_running" {
+		t.Fatalf("deploy while v3 is queued = %d %v, want 409 deploy_running", code, out)
 	}
 }
 
