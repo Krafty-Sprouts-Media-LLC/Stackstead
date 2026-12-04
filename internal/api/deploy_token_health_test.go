@@ -102,6 +102,19 @@ func TestDeployToken_ReadsEachPartsHealth(t *testing.T) {
 	if p := part(); p["health"] != "stopped" {
 		t.Fatalf("no copies: %v, want stopped", p)
 	}
+	// Review of #1346: when the part's values can't be loaded, an app's line
+	// that happens to start like our own sentences is not shown either.
+	if _, err := e.deps.Pool.Exec(context.Background(), `update variables set live_value_sealed = '\x00'::bytea where name = 'DB_PASSWORD' and environment_id = $1`, env); err != nil {
+		t.Fatal(err)
+	}
+	report(proto.ContainerState{Name: "web-1", ServiceID: svc, State: "running", Health: "unhealthy", HealthOutput: "It failed: password=hunter2"})
+	if p := part(); p["reason"] != "Its health check fails." {
+		t.Fatalf("app line while values can't be hidden: %v, want the fixed sentence", p)
+	}
+	report(proto.ContainerState{Name: "web-1", ServiceID: svc, State: "restarting", ExitCode: 3})
+	if p := part(); p["health"] != "unhealthy" || p["reason"] != "It keeps restarting (last exit code 3)." {
+		t.Fatalf("restarting while values can't be hidden: %v, want our own sentence", p)
+	}
 }
 
 func TestHealthLine_FirstLineCapped(t *testing.T) {

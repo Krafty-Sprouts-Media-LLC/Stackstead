@@ -376,9 +376,14 @@ func (s *server) addHealth(ctx context.Context, part map[string]any, ws, sid, se
 			copies = sv.Containers
 		}
 	}
-	health, reason := partHealth(copies, paused)
+	health, reason, ours := partHealth(copies, paused)
 	part["health"] = health
 	if health != "unhealthy" {
+		return
+	}
+	if ours {
+		// Stackstead's own sentence: no app output in it.
+		part["reason"] = reason
 		return
 	}
 	// The helper sent only the first line; it is cut again here, in case an
@@ -390,10 +395,8 @@ func (s *server) addHealth(ctx context.Context, part map[string]any, ws, sid, se
 			return
 		}
 	}
+	// Review of #1346: whatever the app's line says, it is not shown unhidden.
 	part["reason"] = "Its health check fails."
-	if strings.HasPrefix(reason, "It ") {
-		part["reason"] = reason
-	}
 }
 
 // hideValues hides in a health check's line every value the part has
@@ -430,27 +433,28 @@ func (s *server) hideValues(ctx context.Context, ws, sid uuid.UUID, line string)
 // runs (or the part is paused), unhealthy when one fails its check or keeps
 // restarting, starting while one is still being checked, else healthy (a
 // copy without a Docker health check passed Stackstead's at deploy). reason
-// is the failing check's output, or a sentence of ours beginning "It ".
-func partHealth(copies []proto.ContainerState, paused bool) (health, reason string) {
+// is the failing check's output, or, when ours is true, a sentence of
+// Stackstead's own with no app output in it.
+func partHealth(copies []proto.ContainerState, paused bool) (health, reason string, ours bool) {
 	if paused {
-		return "stopped", ""
+		return "stopped", "", false
 	}
 	health = "stopped"
 	for _, c := range copies {
 		switch {
 		case c.State == "restarting":
-			return "unhealthy", "It keeps restarting (last exit code " + strconv.Itoa(c.ExitCode) + ")."
+			return "unhealthy", "It keeps restarting (last exit code " + strconv.Itoa(c.ExitCode) + ").", true
 		case c.State != "running":
 			continue
 		case c.Health == "unhealthy":
-			return "unhealthy", c.HealthOutput
+			return "unhealthy", c.HealthOutput, false
 		case c.Health == "starting":
 			health = "starting"
 		case health == "stopped":
 			health = "healthy"
 		}
 	}
-	return health, ""
+	return health, "", false
 }
 
 func mustJSON(v any) json.RawMessage {
