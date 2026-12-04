@@ -6,6 +6,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -259,23 +260,41 @@ func TestCI_GitBuiltServiceRefusedWith409(t *testing.T) {
 }
 
 // A deploy from CI while another deploy of the same service is under way is
-// refused with the usual refusal (#977): 422, code invalid, and the step
-// fails, so it can be run again once the other has finished.
+// refused (#977) with its own answer (#1341): 409, code deploy_running, and
+// the running deployment's id, so a caller can follow that one instead. The
+// webhook answers the same. A malformed request keeps 422 invalid.
 func TestCI_RefusedWhileADeployRuns(t *testing.T) {
 	e := newServerEnv(t)
 	owner, ws := e.admin()
 	_, _, svc, _ := e.project(t, owner, ws)
 	_, tok := e.deployToken(t, owner, ws, svc)
 	ctx := context.Background()
+	running := uuid.New()
 	if _, err := e.deps.Pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_ids, trigger, tag, status, started_at)
-		select gen_random_uuid(), workspace_id, environment_id, array[id], 'dashboard', 'v1', 'running', now() from services where id = $1`, svc); err != nil {
+		select $2, workspace_id, environment_id, array[id], 'dashboard', 'v1', 'running', now() from services where id = $1`, svc, running); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/api/v1/deploy", "/api/v1/deploy?wait=false"} {
+	for _, path := range []string{"/api/v1/deploy", "/api/v1/deploy?wait=false", "/hooks/deploy/" + svc} {
 		code, out := e.ci(t, tok, path, `{"tag":"v2"}`)
-		if er, _ := out["error"].(map[string]any); code != 422 || er["code"] != "invalid" || !strings.Contains(errMessage(out), "already running") {
+		er, _ := out["error"].(map[string]any)
+		if code != 409 || er["code"] != "deploy_running" || !strings.Contains(errMessage(out), "already running") ||
+			er["deploymentId"] != running.String() || out["deploymentId"] != running.String() ||
+			!strings.HasSuffix(fmt.Sprint(out["url"]), "/deployments/"+running.String()) {
 			t.Fatalf("%s = %d %v", path, code, out)
 		}
+	}
+	// Malformed requests keep 422 invalid while the deploy runs: a body that
+	// is not JSON, and a personal token that does not say what to deploy.
+	if code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":`); code != 422 || out["error"].(map[string]any)["code"] != "invalid" {
+		t.Fatalf("broken body while a deploy runs = %d %v, want 422 invalid", code, out)
+	}
+	_, made := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/tokens", map[string]any{"name": "laptop", "scope": "personal"})
+	if code, out := e.ci(t, made["token"].(string), "/api/v1/deploy", `{"tag":"v2"}`); code != 422 || out["error"].(map[string]any)["code"] != "invalid" {
+		t.Fatalf("no target while a deploy runs = %d %v, want 422 invalid", code, out)
+	}
+	// A personal token that names the target is refused the same way (409).
+	if code, out := e.ci(t, made["token"].(string), "/api/v1/deploy", `{"target":"`+svc+`","tag":"v2"}`); code != 409 || out["deploymentId"] != running.String() {
+		t.Fatalf("personal token while a deploy runs = %d %v, want 409", code, out)
 	}
 	var n int
 	_ = e.deps.Pool.QueryRow(ctx, `select count(*) from deployments`).Scan(&n)

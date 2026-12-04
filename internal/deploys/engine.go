@@ -2592,16 +2592,35 @@ func refuseActive(ctx context.Context, q db.Querier, ws uuid.UUID, ids []uuid.UU
 		return nil
 	}
 	var name string
-	err := q.QueryRow(ctx, `select s.name from deployments d join services s on s.id = any(d.service_ids)
-		where d.workspace_id = $1 and d.status in ('queued', 'running', 'waiting') and s.id = any($2) order by s.name limit 1`, ws, ids).Scan(&name)
+	var id uuid.UUID
+	err := q.QueryRow(ctx, `select s.name, d.id from deployments d join services s on s.id = any(d.service_ids)
+		where d.workspace_id = $1 and d.status in ('queued', 'running', 'waiting') and s.id = any($2)
+		order by s.name, d.created_at desc, d.id limit 1`, ws, ids).Scan(&name, &id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return actions.Invalid("A deploy of " + name + " is already running. Wait for it to finish, then try again. If it is stuck, cancel it from Deployments first.")
+	return &RunningError{DeploymentID: id, refusal: actions.InvalidError{
+		Message: "A deploy of " + name + " is already running. Wait for it to finish, then try again. If it is stuck, cancel it from Deployments first."}}
 }
+
+// RunningError refuses a deploy because another deploy of the same parts is
+// queued, running or waiting (#977). The API answers it with 409 and code
+// deploy_running, with the running deployment's id, so a caller can tell
+// "try again shortly" from "your request is wrong" (#1341). It unwraps to
+// the actions.InvalidError it always was, so every place that shows an
+// invalid action's words (the assistant, MCP, a failed step) still does.
+type RunningError struct {
+	DeploymentID uuid.UUID
+	refusal      actions.InvalidError
+}
+
+func (e *RunningError) Error() string { return e.refusal.Message }
+
+// Unwrap gives the refusal as an actions.InvalidError.
+func (e *RunningError) Unwrap() error { return &e.refusal }
 
 // lockParts locks each part (in one fixed order, so two deploys cannot wait on
 // each other) until this transaction ends. A check and the write that follows
