@@ -1,6 +1,13 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { failNote, PartsMap, type ShownPart } from '@/routes/apps/parts-map'
+import {
+	failNote,
+	laneCenters,
+	MAP_MIN_WIDTH,
+	mapMinWidth,
+	PartsMap,
+	type ShownPart,
+} from '@/routes/apps/parts-map'
 
 const part = (over: Partial<ShownPart>): ShownPart => ({
 	id: 'p',
@@ -207,5 +214,19 @@ describe('PartsMap lines and list (#974)', () => {
 		expect(screen.getByText('web does not answer on /health')).toBeTruthy()
 		expect(screen.queryByText('Its last start failed')).toBeNull()
 		localStorage.clear()
+	})
+})
+
+describe('the map’s lanes sit where the drawing puts them (#1090)', () => {
+	it('centres Visitors, the code and the data as drawn', () => {
+		expect(laneCenters(2, true)).toEqual([9, 40, 77])
+		expect(laneCenters(2, false)).toEqual([40, 77])
+		expect(laneCenters(1, true)).toEqual([10, 55])
+	})
+	it('shows a list rather than boxes that overlap or leave the map', () => {
+		// Visitors' 60 px half at 9% needs 667 px; the usual app's map is wider at 1536.
+		expect(mapMinWidth(2, true)).toBe(667)
+		expect(mapMinWidth(1, false)).toBe(MAP_MIN_WIDTH)
+		expect(mapMinWidth(3, true)).toBe(750)
 	})
 })
