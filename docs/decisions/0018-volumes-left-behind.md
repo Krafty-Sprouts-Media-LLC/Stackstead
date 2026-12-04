@@ -1,6 +1,6 @@
 # 0018: Volumes left behind by deploys (#227)
 
-Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04, two rounds). This is the design only. It is built in this PR after review.
+Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04, three rounds). This is the design only. It is built in this PR after review.
 
 ## The question
 
@@ -48,7 +48,7 @@ At every deploy, the helper reads the image's `Config.Volumes`.
 
 1. **A copy of the part, running or stopped**, that has an anonymous volume mounted at that folder.
 2. **This part's own record** (`part_volumes_seen`) for that folder, on this server, whose volume still exists. This covers a stopped part whose copy was already removed.
-3. **Neither, but the part ran on this server before, and the server has unmounted anonymous volumes.** The deploy stops before it creates anything and asks the person, whatever the volumes hold. A "Files" folder can be the data just as much as a database folder can. The question lists every unmounted anonymous volume made since the part first ran on this server (Docker's `CreatedAt`), with its size, guess and last change. Those whose guess fits the folder come first: "postgres keeps `/var/lib/postgresql/data`. This server has 3 unused volumes made since postgres first ran here: `3f9c…` (PostgreSQL data, 1.8 GB, last changed 3 Oct), `a71e…` (Files, 40 MB, 28 Nov), `b02d…` (Empty). Use one, or start empty?" Nothing is made until they answer.
+3. **Neither, but the part ran on this server before, and the server has unmounted anonymous volumes.** The deploy stops before it creates anything and asks the person, whatever the volumes hold. A "Files" folder can be the data just as much as a database folder can. The question lists every unmounted anonymous volume made since the part first ran on this server (Docker's `CreatedAt`), with its size, guess and last change. A volume held back as maybe **another** stopped part's data (part 3) is left out of the question; a volume held back for this part itself is shown first, named as such. Those whose guess fits the folder come first: "postgres keeps `/var/lib/postgresql/data`. This server has 3 unused volumes made since postgres first ran here: `3f9c…` (PostgreSQL data, 1.8 GB, last changed 3 Oct), `a71e…` (Files, 40 MB, 28 Nov), `b02d…` (Empty). Use one, or start empty?" Nothing is made until they answer.
 4. **The part never ran on this server, or no unmounted anonymous volume exists.** A new named volume, empty.
 
 **Adopting.** In cases 1 to 3, the found volume is **adopted**:
@@ -77,6 +77,12 @@ When Stackstead removes an old copy of a part, it removes the copy's anonymous v
 - none of them is recorded as adopted.
 
 Docker removes only that container's **anonymous** volumes this way. Named volumes are never removed by it. It happens only where the old copy is removed today: after the new copy is healthy, or when a failed start is cleaned up.
+
+**One-off containers too.** One-offs are made and removed far more often than copies, so they would flood a server with anonymous volumes. A minutely scheduled run on an image that keeps a folder leaves about 1,440 a day, and each would then show in the deploy question (case 3). So every one-off is removed with its anonymous volumes as well:
+
+- **Release steps and scheduled runs** (`Exec`, `driver.go:768-772`) run with their part's own mounts, as today. A kept folder is mounted from the part's named volume, so it gets no anonymous volume. Every anonymous volume such a one-off has is for a folder that is covered or set to Don't keep, and its remove passes `RemoveVolumes: true`.
+- **Stackstead's own jobs** (`RunOnce`, `oneshot.go:121-123`: restic, wal-g base backups and restores, file jobs) keep their data only in the named volumes they mount. Their remove passes `RemoveVolumes: true` too.
+- **Named volumes stay.** Named volumes, the part's and the jobs' alike, are never touched by it.
 
 ### 3. The unused list on the server's page
 
@@ -138,7 +144,7 @@ If any lookup fails, nothing is offered: an unknown answer is never read as "unu
 
 This is placed by the #1039 rules, since the screen already answers "what fills this server's disk". It is a drawn screen, so this PR waits for your "merge" after you have seen it live.
 
-**Removing.** The person picks "Remove 3 volumes, 2.1 GB". A confirm names each volume and its size: "Remove these volumes for good? 3f9c… (PostgreSQL data, 1.8 GB), …". There is no select-all-and-go, and nothing is ever removed on a schedule, even an empty volume.
+**Removing.** The person picks "Remove 3 volumes, 2.1 GB". A confirm names each volume and its size: "Remove these volumes for good? 3f9c… (PostgreSQL data, 1.8 GB), …". A volume that belongs to another tool's app (a Dokploy or Compose project label) also names that app and says it is stopped and its data goes with the volume. There is no select-all-and-go, and nothing is ever removed on a schedule, even an empty volume.
 
 Then:
 
@@ -169,7 +175,7 @@ Numbers 00120 and 00121 are #306's and #308's. Before the PR is ready I will che
   - If the list fails, the panel says the volumes could not be listed and offers nothing.
 - **The volume's folder on disk.** The helper reads the volume's `Mountpoint` as Docker reports it, so a moved Docker root is handled. The helper runs as root.
   - If the folder cannot be read, the guess is "Unknown" and the time it last changed is left blank. The volume is still listed, but it cannot be removed, because its size cannot be checked again.
-- **Dokploy and Compose volumes.** They carry their own labels and Stackstead names none of them, so they show as unused when no container mounts them. Today's disk note says "What Dokploy left is not Stackstead's to delete". This design lists them and lets the person remove them after the confirm. It never removes them on its own. See question 1.
+- **Dokploy and Compose volumes, including named volumes of their stopped apps.** They carry their own labels, and Stackstead names none of them, so they show as unused when no container mounts them. Today's disk note says "What Dokploy left is not Stackstead's to delete". **The owner's answer (2026-12-04, "Remove, with confirm"):** they are listed with Remove. The confirm names each volume, its app (from its Dokploy or Compose project label), and its size, and says that the app is stopped and its data goes with it: "`shop_db-data` (Compose project shop, 2.3 GB): the app shop is stopped, and its data goes with this volume." Stackstead never removes them on its own. The disk note changes to match.
 
 ## Is it Stackstead's job
 
@@ -179,7 +185,7 @@ Numbers 00120 and 00121 are #306's and #308's. Before the PR is ready I will che
 
 ## Questions for review
 
-1. **Dokploy's leftovers.** The default built lists them, and they can be removed after the confirm. The other choice keeps them out of the list, as today's disk note says.
+1. Answered (2026-12-04): Dokploy's and Compose's leftovers, named volumes of stopped apps included, are listed with Remove and a confirm that names the volume, its app and size, and says the app is stopped and its data goes with it.
 2. **"Keep" is the default for every image's folder.** The other choice is "Keep" only for database images, and "Don't keep" for the rest.
 3. **2 or more copies with a kept folder.** The default built refuses the deploy. The other choice is a warning, like today's shared-volume warning (#789).
 4. **"Attach to a part"** (#227's third choice) is left out. Restoring from a backup already covers moving data in, and it can follow later.
