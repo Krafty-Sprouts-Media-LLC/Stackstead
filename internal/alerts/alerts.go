@@ -64,6 +64,9 @@ const (
 	// KindUnreachable is a server visitors cannot reach on ports 80 and 443
 	// (internal/reach).
 	KindUnreachable = "unreachable"
+	// KindSitesDown is every address checked on one server failing at once
+	// (#298): one alert about the server, each site's own waiting under it.
+	KindSitesDown = "sites-down"
 	// KindWrongPort is an app part that listens on none of the port
 	// visitors are sent to (issue 454).
 	KindWrongPort = "wrong-port"

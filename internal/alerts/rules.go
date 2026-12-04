@@ -162,8 +162,9 @@ func logsAt(ctx context.Context, q db.Querier, ws, svc uuid.UUID, at time.Time) 
 
 // sweep ends, without a message, the open alerts whose subject is gone: a
 // deleted service, a removed server, a check whose address went, a check-in
-// or storage removed, and a part-errors alert for a part no longer watched
-// (stopped, scheduled). They would otherwise stay open for good.
+// or storage removed, a part-errors alert for a part no longer watched
+// (stopped, scheduled), and a sites-down alert for a server with fewer than
+// two addresses left. They would otherwise stay open for good.
 func (r *Rules) sweep(ctx context.Context, now time.Time) error {
 	_, err := r.pool().Exec(ctx, `update alerts set state = 'resolved', resolved_at = $1 where state = 'open' and (
 		(subject_kind = 'service' and not exists (select 1 from services where id = alerts.subject_id)) or
@@ -174,7 +175,16 @@ func (r *Rules) sweep(ctx context.Context, now time.Time) error {
 		(subject_kind = 'backup-storage' and not exists (select 1 from backup_storages where id = alerts.subject_id)) or
 		(kind = $2 and not exists (select 1 from services s join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
 			where s.id = alerts.subject_id and s.status = 'running' and s.live_settings is not null and v.removed_at is null
-			and s.kind = 'app' and coalesce(s.live_settings ->> 'schedule', '') = '')))`, now, KindPartErrors)
+			and s.kind = 'app' and coalesce(s.live_settings ->> 'schedule', '') = '')) or
+		(kind = $3 and (select count(*) from uptime_checks k join services s on s.id = k.service_id join environments e on e.id = s.environment_id
+			where e.server_id = alerts.subject_id and k.workspace_id = alerts.workspace_id) < 2))`, now, KindPartErrors, KindSitesDown)
+	if err != nil {
+		return err
+	}
+	// Alerts held under one that was swept are let go, so a site still down
+	// is sent at its next raise.
+	_, err = r.pool().Exec(ctx, `update alerts set caused_by = null where state = 'open' and caused_by is not null
+		and exists (select 1 from alerts c where c.id = alerts.caused_by and c.state = 'resolved')`)
 	return err
 }
 

@@ -206,3 +206,40 @@ func TestRunFailedNotBlamedOnOldSilence(t *testing.T) {
 		t.Fatalf("cause %+v", c)
 	}
 }
+
+// A site's alert waits under its server's Unreachable or Sites down alert
+// (#298); Crashing and Stopped do not, since the server still runs them.
+func TestSiteCauseHeldByServerOutage(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	for _, k := range []string{alerts.KindUnreachable, alerts.KindSitesDown} {
+		_ = w.r.E.Raise(ctx, alerts.Alert{WorkspaceID: &w.ws, Kind: k, SubjectKind: "server", SubjectID: w.server, Name: "edge-01",
+			Severity: alerts.Outage, Title: "x: edge-01", What: "x"})
+		id, _ := alerts.OpenID(ctx, w.pool, &w.ws, k, w.server)
+		c := w.r.SiteCause(ctx, w.ws, w.svc, w.server, alerts.KindErrors, w.now, "")
+		if c == nil || c.Strength != alerts.Known || c.CausedBy == nil || *c.CausedBy != id || !strings.Contains(c.Text, "edge-01") {
+			t.Fatalf("%s: cause %+v", k, c)
+		}
+		if err := w.r.E.Clear(ctx, &w.ws, k, w.server); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c := w.r.SiteCause(ctx, w.ws, w.svc, w.server, alerts.KindErrors, w.now, ""); c == nil || c.CausedBy != nil {
+		t.Fatalf("after both ended: %+v", c)
+	}
+}
+
+// A sites-down alert for a server left with fewer than two checked
+// addresses is swept, so it cannot hold visitors-stopped for good.
+func TestSitesDownSweptWithoutChecks(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	_ = w.r.E.Raise(ctx, alerts.Alert{WorkspaceID: &w.ws, Kind: alerts.KindSitesDown, SubjectKind: "server", SubjectID: w.server, Name: "edge-01",
+		Severity: alerts.Outage, Title: "x", What: "x"})
+	if err := w.r.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := alerts.OpenID(ctx, w.pool, &w.ws, alerts.KindSitesDown, w.server); ok {
+		t.Fatal("sites-down stays open for a server with no checks")
+	}
+}
