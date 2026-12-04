@@ -599,11 +599,17 @@ func TestApplyKeepsDatabasesThePointLacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	answer := a.f.answer
-	var carried []string
+	var carried, reopened []string
+	frozen := false
 	a.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupRestore && len(j.Backup.Reopen) > 0 {
+			reopened = append(reopened, j.Backup.Reopen...)
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{}}, true
+		}
 		if j.Kind == proto.JobBackupRestore && j.Backup.Into != nil && j.Backup.Into.Database != nil {
 			if len(j.Backup.Carry) > 0 {
 				carried = append(carried, j.Backup.Carry...)
+				frozen = frozen || j.Backup.Freeze
 			}
 			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Tables: []proto.Count{{Name: "notes", N: 3}}, Kept: []string{"shop"}}}, true
 		}
@@ -620,7 +626,54 @@ func TestApplyKeepsDatabasesThePointLacks(t *testing.T) {
 	if got := a.apply(t, id); got.State != "applied" {
 		t.Fatalf("apply = %+v", got)
 	}
-	if len(carried) != 1 || carried[0] != "shop" {
-		t.Fatalf("carried before the switch = %v, want shop", carried)
+	if len(carried) != 1 || carried[0] != "shop" || !frozen {
+		t.Fatalf("carried before the switch = %v (closed first: %v), want shop, closed", carried, frozen)
+	}
+	if len(reopened) != 0 {
+		t.Fatalf("opened again after a good switch: %v", reopened)
+	}
+	// Undo puts the old data back, whose shop the last copy closed: open again.
+	if _, err := a.exec(t, admin, "backup.undo", map[string]any{"id": id}); err != nil {
+		t.Fatal(err)
+	}
+	a.d.WaitRestores()
+	if len(reopened) != 1 || reopened[0] != "shop" {
+		t.Fatalf("opened again after Undo = %v, want shop", reopened)
+	}
+
+	// An Apply that fails after the last copy leaves shop open again.
+	reopened, carried = nil, nil
+	id = a.ready(t, []string{"volumes"})
+	a.d.Push = func(context.Context, uuid.UUID) error { return errors.New("the server went away") }
+	if got := a.apply(t, id); got.State != "failed" {
+		t.Fatalf("apply with the server gone = %+v", got)
+	}
+	if len(carried) != 1 || len(reopened) != 1 || reopened[0] != "shop" {
+		t.Fatalf("after a failed Apply: carried %v, opened again %v; want shop open again", carried, reopened)
+	}
+}
+
+// #733 review: a restore of a stopped part whose point lacks a database
+// says to start the part first, by its name.
+func TestRestoreOfAStoppedPartSaysStartItFirst(t *testing.T) {
+	a := newApplyWorld(t)
+	ctx := context.Background()
+	if _, err := a.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{database,databases}', '["shop"]') where id = $1`, a.db); err != nil {
+		t.Fatal(err)
+	}
+	answer := a.f.answer
+	a.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupRestore && j.Backup.Into != nil && j.Backup.Into.Database != nil {
+			return proto.JobResult{ID: j.ID, Message: "shop is not in this backup, and its live data could not be kept, so nothing was restored: the live database is not running; start it first"}, true
+		}
+		return answer(s, j)
+	}
+	out := a.start(t, map[string]any{"parts": []string{"volumes"}})
+	var checks string
+	if err := a.pool.QueryRow(ctx, `select checks::text from restores where id = $1`, out["id"]).Scan(&checks); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(checks, "notes-db is stopped, so shop cannot keep its live data. Start notes-db first, then restore again.") {
+		t.Fatalf("checks = %s", checks)
 	}
 }

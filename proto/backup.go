@@ -71,6 +71,13 @@ type BackupJob struct {
 	// else: just before Apply, those a restore point does not hold get
 	// their newest live data (#733 review).
 	Carry []string `json:"carry,omitempty"`
+	// Freeze, with Carry, closes each live database first (no one can
+	// connect) and leaves it closed, so a write after the last copy is
+	// refused rather than lost; Apply's switch replaces it (#733 review).
+	Freeze bool `json:"freeze,omitempty"`
+	// Reopen names live databases of Database to let connections into
+	// again, after a frozen Carry, when Apply failed or Undo ran.
+	Reopen []string `json:"reopen,omitempty"`
 }
 
 // Repo is a restic repository in an S3-compatible bucket. The secret key is

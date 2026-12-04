@@ -413,9 +413,13 @@ func (s *Snapshots) restoreTogether(ctx context.Context, path string, others []s
 			_, _ = maint(context.WithoutCancel(ctx), `/* stackstead */ drop database if exists "`+names(i)+`" with (force)`)
 		}
 	}
-	// What a run cut short left.
+	// What a run cut short left: its databases, and the live ones it had
+	// closed for the switch (#733 review).
 	drop(back)
 	drop(old)
+	for _, d := range live {
+		_, _ = maint(ctx, `/* stackstead */ alter database "`+d+`" allow_connections true`)
+	}
 	// The roles every dump's tables were owned by are made first (#808).
 	var schema bytes.Buffer
 	var schemaErr error

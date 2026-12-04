@@ -378,18 +378,29 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 		back(sentence(err) + " Nothing live changed; apply again when ready.")
 		return
 	}
-	// Databases the restore point does not hold keep their data: their
-	// newest live data goes into the copy, just before it is switched in
-	// (#733 review). What is written in the seconds until the switch is not.
+	// Databases the restore point does not hold keep their data: each is
+	// closed on the live part (a write after this is refused, not lost),
+	// and its data goes into the copy just before it is switched in (#733
+	// review). Every way out before the switch opens them again.
+	frozen := false
 	for _, m := range x.detail.Members {
 		if len(m.Kept) == 0 || slices.Contains(x.detail.Skip, m.Live) {
 			continue
 		}
-		if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Carry: m.Kept,
+		frozen = true
+		if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Carry: m.Kept, Freeze: true,
 			Database: m.liveRef(), Into: &proto.RestoreTarget{Database: m.ref()}}); err != nil {
+			d.reopenKept(ctx, x)
 			back("Could not bring the live data of " + strings.Join(m.Kept, ", ") + " into " + m.Name + "'s copy, so nothing live changed: " + sentence(err))
 			return
 		}
+	}
+	// failed ends the apply before the switch, opening those again.
+	failed := func(state, msg string) {
+		if frozen {
+			d.reopenKept(ctx, x)
+		}
+		d.setState(ctx, id, state, msg)
 	}
 	// 3. The copies stop first.
 	var copies []uuid.UUID
@@ -397,17 +408,17 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 		copies = append(copies, m.Copy)
 	}
 	if _, err := d.Pool.Exec(ctx, `delete from services where id = any($1) and restore_of is not null`, copies); err != nil {
-		back(sentence(err))
+		failed(RestoreReady, sentence(err))
 		return
 	}
 	if d.Push != nil {
 		if err := d.Push(ctx, x.detail.Server); err != nil {
-			d.setState(ctx, id, RestoreFailed, "Could not tell the server to stop the copies: "+sentence(err))
+			failed(RestoreFailed, "Could not tell the server to stop the copies: "+sentence(err))
 			return
 		}
 	}
 	if !d.waitGone(ctx, x.detail.Server, copies) {
-		d.setState(ctx, id, RestoreFailed, "The copies did not stop, so the live services were left as they were. Discard this restore and try again.")
+		failed(RestoreFailed, "The copies did not stop, so the live services were left as they were. Discard this restore and try again.")
 		return
 	}
 	// 4. The live services switch volumes through a deploy.
@@ -423,7 +434,7 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 	slices.Sort(x.detail.Replaced)
 	// All or nothing: the switch and what Undo needs are saved together.
 	if err := d.switchSettings(ctx, id, x.detail, ps); err != nil {
-		d.setState(ctx, id, RestoreFailed, "Could not switch the services, so nothing live changed: "+sentence(err))
+		failed(RestoreFailed, "Could not switch the services, so nothing live changed: "+sentence(err))
 		return
 	}
 	if len(ids) > 0 && d.Deploy != nil {
@@ -478,6 +489,27 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 			x.PointAt.UTC().Format("2 Jan 15:04 UTC"))})
 }
 
+// reopenKept lets connections into the live databases a restore's last
+// copy closed (#733 review): an Apply that failed before its switch, or an
+// Undo that put the old data back. A failure is logged and said in
+// Activity: the database stays closed until opened by hand.
+func (d *Deps) reopenKept(ctx context.Context, x Restore) {
+	ctx = context.WithoutCancel(ctx)
+	for _, m := range x.detail.Members {
+		if len(m.Kept) == 0 || slices.Contains(x.detail.Skip, m.Live) {
+			continue
+		}
+		if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Reopen: m.Kept, Database: m.liveRef()}); err != nil {
+			d.logf("backups: restore %s: could not open %v again: %v", x.ID, m.Kept, err)
+			ws := x.WorkspaceID
+			_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Backups",
+				Action: "backup.restore.reopen", TargetKind: "service", TargetID: m.Live.String(),
+				Summary: "Could not let the parts connect to " + strings.Join(m.Kept, ", ") + " in " + m.Name + " again: " + sentence(err) +
+					" Run ALTER DATABASE … ALLOW_CONNECTIONS true for each in its terminal."})
+		}
+	}
+}
+
 func memberNames(x Restore) []string {
 	var out []string
 	for _, m := range x.putBack() {
@@ -523,6 +555,9 @@ func (d *Deps) undo(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 			return
 		}
 	}
+	// The old data's databases a restore kept were closed for its last
+	// copy: open again (#733 review).
+	d.reopenKept(ctx, x)
 	// The restored volumes are the ones left over now.
 	var restored []string
 	for _, to := range x.renames() {

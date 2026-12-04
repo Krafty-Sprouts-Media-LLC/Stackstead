@@ -303,3 +303,98 @@ func TestFirstStartMakesDatabasesTheDataRoles(t *testing.T) {
 		t.Fatalf("the part's own user could not make a table in shop after the first start: %s %v", se, err)
 	}
 }
+
+// Apply's last copy closes the live database first (#733 review): a write
+// after it is refused, not lost; opening it again lets writes in. A last
+// copy that fails leaves the live database open.
+func TestFrozenCarryRefusesLaterWrites(t *testing.T) {
+	src, _ := realRoles(t)
+	into, _ := realRoles(t)
+	ctx := context.Background()
+	if err := pgMakeDatabase(ctx, src, "app", "app", "shop"); err != nil {
+		t.Fatal(err)
+	}
+	write := func(sql string) error {
+		se, err := src(ctx, []string{"psql", "-X", "-U", "app", "-d", "shop", "-v", "ON_ERROR_STOP=1", "-c", sql}, nil, io.Discard)
+		if err != nil {
+			return errors.New(se)
+		}
+		return nil
+	}
+	if err := write("create table carts (id int); insert into carts values (1), (2)"); err != nil {
+		t.Fatal(err)
+	}
+	// A last copy that fails: shop stays open.
+	failing := func(ctx context.Context, cmd []string, in io.Reader, out io.Writer) (string, error) {
+		if cmd[0] == "pg_restore" && !slices.Contains(cmd, "--schema-only") {
+			return "pg_restore: error: disk full", errors.New("exit status 1")
+		}
+		return into(ctx, cmd, in, out)
+	}
+	if err := pgCarryFrozen(ctx, src, "app", failing, "app", "app", "shop"); err == nil {
+		t.Fatal("a failing last copy said it worked")
+	}
+	if err := write("insert into carts values (3)"); err != nil {
+		t.Fatalf("shop is closed after a failed last copy: %v", err)
+	}
+	if err := pgCarryFrozen(ctx, src, "app", into, "app", "app", "shop"); err != nil {
+		t.Fatal(err)
+	}
+	if err := write("insert into carts values (4)"); err == nil || !strings.Contains(err.Error(), "not currently accepting connections") {
+		t.Fatalf("a write after the last copy = %v, want refused", err)
+	}
+	var out bytes.Buffer
+	if _, err := into(ctx, []string{"psql", "-X", "-tA", "-U", "app", "-d", "shop", "-c", "select count(*) from carts"}, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(out.String()); got != "3" {
+		t.Fatalf("carts in the copy = %s, want 3", got)
+	}
+	if err := pgReopen(ctx, src, "app", []string{"shop"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := write("insert into carts values (4)"); err != nil {
+		t.Fatalf("shop after opening again: %v", err)
+	}
+}
+
+// Going back after a run cut short between closing the live databases and
+// switching (a helper that crashed) opens them again and goes on (#733
+// review).
+func TestSnapshotGoBackAfterACutShortRun(t *testing.T) {
+	exec, run := realRoles(t)
+	ctx := context.Background()
+	if err := pgMakeDatabase(ctx, exec, "app", "app", "shop"); err != nil {
+		t.Fatal(err)
+	}
+	run(`create table items (id int); insert into items values (1)`)
+	s := &Snapshots{Root: t.TempDir(), Exec: exec, Also: []string{"shop"}}
+	snap, err := s.Take(ctx, "db1", "dep1", "", 3, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(`insert into items values (2)`)
+	// What the cut-short run left: shop closed, and one of its databases.
+	run(`alter database shop allow_connections false`)
+	run(`create database stackstead_back_0`)
+	// The next Go back fails on purpose after its clean-up: shop is open.
+	s.Exec = func(ctx context.Context, cmd []string, in io.Reader, out io.Writer) (string, error) {
+		if cmd[0] == "pg_restore" && slices.Contains(cmd, "stackstead_back_1") {
+			return "pg_restore: error: disk full", errors.New("exit status 1")
+		}
+		return exec(ctx, cmd, in, out)
+	}
+	if _, err := s.Restore(ctx, "db1", snap.Path, snap.SHA256); err == nil {
+		t.Fatal("the failing Go back said it worked")
+	}
+	if got := run(`select string_agg(datname || '=' || datallowconn, ',' order by datname) from pg_database where datname in ('app', 'shop') or datname like 'stackstead\_%'`); got != "app=true,shop=true" {
+		t.Fatalf("databases after = %q, want both open and nothing left", got)
+	}
+	s.Exec = exec
+	if _, err := s.Restore(ctx, "db1", snap.Path, snap.SHA256); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(`select count(*) from items`); got != "1" {
+		t.Fatalf("items = %s", got)
+	}
+}

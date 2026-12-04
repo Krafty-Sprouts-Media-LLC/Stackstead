@@ -1307,3 +1307,63 @@ func TestRestoreOfAPartWithTwoDatabases(t *testing.T) {
 		}
 	}
 }
+
+// #733 review: a restore point from before a database was added (one
+// database.dump) gives that database its live data from the live part,
+// and says so; with the live part stopped it restores nothing and says to
+// start it first.
+func TestRestoreOfAnOldDumpKeepsTheLiveDatabase(t *testing.T) {
+	for _, running := range []bool{true, false} {
+		h := restoreWorld(t, 100<<30, 1<<30)
+		state := "running"
+		if !running {
+			state = "exited"
+		}
+		h.d.containers["ss-live-1"] = &proto.ContainerState{Name: "ss-live-1", ServiceID: "live1", State: state}
+		h.f.answer = func(args []string, _ []byte) (string, error) {
+			switch args[0] {
+			case "stats":
+				return `{"total_size":1024}`, nil
+			case "ls":
+				return `{"struct_type":"node","name":"database.dump","type":"file","path":"/database.dump"}` + "\n", nil
+			case "dump":
+				return "PGDMP-restored", nil
+			}
+			return "", nil
+		}
+		h.d.execOut = func(cmd []string) (string, bool) {
+			if cmd[0] == "psql" && strings.Contains(strings.Join(cmd, " "), "query_to_xml") {
+				return "items|2\n", true
+			}
+			return "", cmd[0] == "psql"
+		}
+		res := h.job(proto.JobBackupRestore, proto.BackupJob{SnapshotID: "abcd1234",
+			Database: &proto.DBRef{ServiceID: "live1", Engine: "postgres", Also: []string{"shop"}},
+			Into:     &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres", Also: []string{"shop"}}}})
+		if !running {
+			if res.OK || !strings.Contains(res.Message, "start it first") {
+				t.Fatalf("with the live part stopped = %+v", res)
+			}
+			if h.d.findExec("-d app --clean") != nil && h.d.findExec("-d shop") != nil {
+				t.Fatalf("shop was touched though its live data could not be read: %v", h.d.execs)
+			}
+			continue
+		}
+		if !res.OK {
+			t.Fatalf("restore failed: %s", res.Message)
+		}
+		if h.d.findExec("pg_dump -U app -d shop --format=custom") == nil || h.d.findExec("-d shop --clean --if-exists --exit-on-error --single-transaction") == nil {
+			t.Fatalf("shop's live data was not carried: %v", h.d.execs)
+		}
+		if len(res.Backup.Kept) != 1 || res.Backup.Kept[0] != "shop" {
+			t.Fatalf("kept = %v", res.Backup.Kept)
+		}
+		names := map[string]bool{}
+		for _, c := range res.Backup.Tables {
+			names[c.Name] = true
+		}
+		if !names["items"] || !names["shop/items"] {
+			t.Fatalf("tables = %+v", res.Backup.Tables)
+		}
+	}
+}

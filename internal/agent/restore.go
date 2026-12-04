@@ -42,6 +42,9 @@ func (r *Reconciler) restoreJob(ctx context.Context, res proto.JobResult, b *pro
 	if !snapshotName.MatchString(b.SnapshotID) {
 		return fail("The job did not say which restore point to restore.")
 	}
+	if len(b.Reopen) > 0 {
+		return r.reopenLive(ctx, res, b)
+	}
 	if b.Into == nil {
 		if !slices.Contains(b.Parts, "settings") {
 			return fail("The job did not say where to restore.")
@@ -273,7 +276,7 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 		case b.Database == nil:
 			return false, pgMakeDatabase(ctx, into, user, db, dbName)
 		case source == nil:
-			return false, errors.New("the live database is not running")
+			return false, errors.New("the live database is not running; start it first")
 		}
 		return true, pgCarry(ctx, source, sourceUser, into, user, db, dbName)
 	}
@@ -284,7 +287,18 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 			if !slices.Contains(b.Into.Database.Also, n) {
 				return fail("%s is not a database of this part.", n)
 			}
-			if _, err := keep(n); err != nil {
+			var err error
+			switch {
+			case !b.Freeze:
+				_, err = keep(n)
+			case source == nil:
+				err = errors.New("the live database is not running; start it first")
+			default:
+				// The last copy before the switch: the live database is
+				// closed first, so a later write is refused, not lost.
+				err = pgCarryFrozen(ctx, source, sourceUser, into, user, db, n)
+			}
+			if err != nil {
 				return fail("%s is not in this backup, and its live data could not be kept: %v", n, err)
 			}
 		}
@@ -390,6 +404,27 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 		res.Backup.Kept = append(res.Backup.Kept, n)
 	}
 	res.Backup.Saved = &proto.BackupSaved{Tables: int64(len(res.Backup.Tables))}
+	return res
+}
+
+// reopenLive lets connections into the live databases a frozen carry
+// closed again: Apply failed after it, or Undo put the old data back.
+func (r *Reconciler) reopenLive(ctx context.Context, res proto.JobResult, b *proto.BackupJob) proto.JobResult {
+	fail := func(format string, args ...any) proto.JobResult {
+		res.OK, res.Message = false, fmt.Sprintf(format, args...)
+		return res
+	}
+	ex, ok := r.Driver.(ContainerExec)
+	if !ok || b.Database == nil || b.Database.Engine != "postgres" {
+		return fail("The job did not say which database to open again.")
+	}
+	name, err := r.runningContainer(ctx, b.Database.ServiceID)
+	if err != nil {
+		return fail("The database is not running, so %s could not be opened again now.", strings.Join(b.Reopen, ", "))
+	}
+	if err := pgReopen(ctx, execIn(ex, name), b.Database.PGUser(), b.Reopen); err != nil {
+		return fail("Could not open %s again: %v", strings.Join(b.Reopen, ", "), err)
+	}
 	return res
 }
 

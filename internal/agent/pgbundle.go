@@ -416,12 +416,17 @@ func pgLoadBundle(ctx context.Context, into DBExec, user, db string, also []stri
 // tables' owners when they can be made, else as the copy's own user, and
 // hands what it loaded to the data role as every database of the part.
 func pgCarry(ctx context.Context, from DBExec, fromUser string, into DBExec, user, db, name string) error {
+	return pgCarryFrom(ctx, from, fromUser, name, into, user, db, name)
+}
+
+// pgCarryFrom is pgCarry reading the live database fromDB.
+func pgCarryFrom(ctx context.Context, from DBExec, fromUser, fromDB string, into DBExec, user, db, name string) error {
 	if err := pgMakeDatabase(ctx, into, user, db, name); err != nil {
 		return fmt.Errorf("could not make it in the copy: %w", err)
 	}
 	var schema bytes.Buffer
 	var schemaErr error
-	if se, err := from(ctx, []string{"pg_dump", "-U", fromUser, "-d", name, "--schema-only"}, nil, &schema); err != nil {
+	if se, err := from(ctx, []string{"pg_dump", "-U", fromUser, "-d", fromDB, "--schema-only"}, nil, &schema); err != nil {
 		schemaErr = errors.New(strings.TrimSpace(lastLines(se, 3) + " " + err.Error()))
 	}
 	flags, _ := pgKeepOwners(ctx, into, user, db, schema.Bytes(), schemaErr, from, fromUser)
@@ -431,7 +436,7 @@ func pgCarry(ctx context.Context, from DBExec, fromUser string, into DBExec, use
 		go func() {
 			defer close(done)
 			var se string
-			se, dumpErr = from(ctx, []string{"pg_dump", "-U", fromUser, "-d", name, "--format=custom"}, nil, pw)
+			se, dumpErr = from(ctx, []string{"pg_dump", "-U", fromUser, "-d", fromDB, "--format=custom"}, nil, pw)
 			if dumpErr != nil {
 				dumpErr = errors.New(strings.TrimSpace(lastLines(se, 3) + " " + dumpErr.Error()))
 			}
@@ -454,4 +459,69 @@ func pgCarry(ctx context.Context, from DBExec, fromUser string, into DBExec, use
 	}
 	// What loaded as the copy's own user goes to the data role.
 	return pgMakeDatabase(ctx, into, user, db, name)
+}
+
+// carryFrozen is the database a frozen carry reads: a copy of the live one
+// made while nobody can connect to it.
+const carryFrozen = "stackstead_carry"
+
+// pgCarryFrozen is pgCarry just before Apply switches the copy in (#733
+// review): the live database is closed first (no one can connect, those
+// connected are ended), so a write after this is refused rather than lost,
+// then copied whole inside PostgreSQL (create database ... template) and
+// the copy carried. It stays closed: the switch replaces it, and a failed
+// Apply opens it again (pgReopen). Any error here opens it again at once.
+func pgCarryFrozen(ctx context.Context, from DBExec, fromUser string, into DBExec, user, db, name string) (err error) {
+	if !userNameRe.MatchString(name) || !pgIdentRe.MatchString(fromUser) {
+		return fmt.Errorf("%q is not a database Stackstead carries", name)
+	}
+	maint := func(ctx context.Context, sql string) error {
+		se, err := from(ctx, []string{"psql", "-X", "-q", "-U", fromUser, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", "/* stackstead */ " + sql}, nil, io.Discard)
+		if err != nil {
+			return errors.New(pgError(se, err))
+		}
+		return nil
+	}
+	_ = maint(ctx, `drop database if exists "`+carryFrozen+`" with (force)`)
+	defer func() {
+		_ = maint(context.WithoutCancel(ctx), `drop database if exists "`+carryFrozen+`" with (force)`)
+		if err != nil {
+			_ = pgReopen(context.WithoutCancel(ctx), from, fromUser, []string{name})
+		}
+	}()
+	if err := maint(ctx, `alter database "`+name+`" allow_connections false`); err != nil {
+		return fmt.Errorf("could not close it for the last copy: %w", err)
+	}
+	for try := 0; ; try++ {
+		_ = maint(ctx, `select count(pg_terminate_backend(pid)) from pg_stat_activity where datname = '`+name+`' and pid <> pg_backend_pid()`)
+		err := maint(ctx, `create database "`+carryFrozen+`" template "`+name+`"`)
+		if err == nil {
+			break
+		}
+		if try >= 20 || ctx.Err() != nil {
+			return fmt.Errorf("could not copy it while closed: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+	return pgCarryFrom(ctx, from, fromUser, carryFrozen, into, user, db, name)
+}
+
+// pgReopen lets connections into each of names again: a failed Apply, or
+// an Undo, after pgCarryFrozen closed them.
+func pgReopen(ctx context.Context, exec DBExec, user string, names []string) error {
+	var errs []error
+	for _, n := range names {
+		if !userNameRe.MatchString(n) {
+			errs = append(errs, fmt.Errorf("%q is not a database Stackstead opens", n))
+			continue
+		}
+		if se, err := exec(ctx, []string{"psql", "-X", "-q", "-U", user, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c",
+			`/* stackstead */ alter database "` + n + `" allow_connections true`}, nil, io.Discard); err != nil && !strings.Contains(se, "does not exist") {
+			errs = append(errs, errors.New(pgError(se, err)))
+		}
+	}
+	return errors.Join(errs...)
 }

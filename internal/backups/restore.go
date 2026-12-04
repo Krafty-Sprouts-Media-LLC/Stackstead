@@ -663,9 +663,17 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 		case m.Engine == "postgres" && m.Points[PartDatabase] != "":
 			res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
 				Database: m.liveRef(), Into: &proto.RestoreTarget{Database: m.ref()}})
-			if err != nil {
+			switch {
+			case err != nil && strings.Contains(err.Error(), "start it first"):
+				// A database this point lacks keeps its live data, which a
+				// stopped part cannot give (#733 review).
+				names := missingFrom(err.Error(), m.Also)
+				its := map[bool]string{true: "its", false: "their"}[len(names) == 1]
+				c.Detail = m.Name + " is stopped, so " + strings.Join(names, ", ") + " cannot keep " + its +
+					" live data. Start " + m.Name + " first, then restore again."
+			case err != nil:
 				c.Detail = sentence(err)
-			} else {
+			default:
 				c.OK, c.Detail = true, counts(res.Backup.Tables)
 				if len(res.Backup.Kept) > 0 {
 					c.Detail += " " + KeptWords(res.Backup.Kept)
@@ -722,6 +730,16 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 		id, raw, strings.TrimPrefix(address, "https://"), d.now()); err != nil {
 		d.logf("backups: restore %s: %v", id, err)
 	}
+}
+
+// missingFrom names those of also a helper's message names first, or all.
+func missingFrom(msg string, also []string) []string {
+	for _, n := range also {
+		if strings.HasPrefix(msg, n+" ") {
+			return []string{n}
+		}
+	}
+	return also
 }
 
 // KeptWords says which databases of a PostgreSQL part a restore point does
