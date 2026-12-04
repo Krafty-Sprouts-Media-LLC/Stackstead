@@ -28,6 +28,10 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
+// workflowsFor bounds reading a repository's workflows, as readFor bounds
+// reading the repository.
+var workflowsFor = readFor
+
 // PushedImage is one image a workflow pushes.
 type PushedImage struct {
 	// Image is its name without a tag: ghcr.io/org/app.
@@ -63,12 +67,29 @@ type workflowStep struct {
 	With map[string]string `yaml:"with"`
 }
 
+// workflowEnv is an env: block. One written as a single expression
+// (env: ${{ fromJSON(...) }}) cannot be read: unread, so only what it is
+// on is skipped, not the whole file (#887 review).
+type workflowEnv struct {
+	vars   map[string]string
+	unread bool
+}
+
+// UnmarshalYAML reads a mapping of names to values, and anything else as
+// unread.
+func (e *workflowEnv) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.MappingNode || n.Decode(&e.vars) != nil {
+		e.vars, e.unread = nil, true
+	}
+	return nil
+}
+
 type workflowFile struct {
-	Name string            `yaml:"name"`
-	Env  map[string]string `yaml:"env"`
+	Name string      `yaml:"name"`
+	Env  workflowEnv `yaml:"env"`
 	Jobs map[string]struct {
-		Env   map[string]string `yaml:"env"`
-		Steps []workflowStep    `yaml:"steps"`
+		Env   workflowEnv    `yaml:"env"`
+		Steps []workflowStep `yaml:"steps"`
 	} `yaml:"jobs"`
 }
 
@@ -98,13 +119,12 @@ func PushedImages(files map[string][]byte, repo string) []PushedImage {
 		sort.Strings(jobs)
 		for _, j := range jobs {
 			job := wf.Jobs[j]
+			if wf.Env.unread || job.Env.unread {
+				continue
+			}
 			env := map[string]string{}
-			for k, v := range wf.Env {
-				env[k] = v
-			}
-			for k, v := range job.Env {
-				env[k] = v
-			}
+			maps.Copy(env, wf.Env.vars)
+			maps.Copy(env, job.Env.vars)
 			// An env value made of others (IMAGE_NAME: ${{ github.repository }},
 			// as GitHub's own starter has it) is filled once, so it cannot loop.
 			filled := map[string]string{}
@@ -309,6 +329,9 @@ func PartImages(ctx context.Context, q db.Querier, r Reader, a actions.Actor, ws
 		return nil, "", err
 	}
 	ref := cmpOr(env.GitBranch, repo.DefaultBranch)
+	// Bounded as reading a repository is (#887 review).
+	ctx, cancel := context.WithTimeout(ctx, workflowsFor)
+	defer cancel()
 	paths, _, err := r.Tree(ctx, repo.InstallationID, repo.FullName, ref)
 	if err != nil {
 		return nil, repo.FullName, err

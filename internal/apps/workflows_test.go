@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -208,5 +209,84 @@ func TestPartImagesSkipsAnUnreadableWorkflow(t *testing.T) {
 	got, _, err := PartImages(context.Background(), w.pool, failingFile{r}, owner, w.ws, id)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+// #887 review: a job whose env is one expression (env: ${{ fromJSON(...) }})
+// cannot be read; only that job is skipped, not the whole file.
+func TestPushedImagesSkipsOnlyAJobWithAnExpressionEnv(t *testing.T) {
+	wf := `name: Publish
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    env: ${{ fromJSON(needs.setup.outputs.env) }}
+    steps:
+      - uses: docker/build-push-action@v6
+        with:
+          push: true
+          tags: ghcr.io/acme/other:latest
+  web:
+    runs-on: ubuntu-latest
+    env:
+      REGISTRY: ghcr.io
+      RETRIES: 3
+    steps:
+      - uses: docker/build-push-action@v6
+        with:
+          push: true
+          tags: ${{ env.REGISTRY }}/acme/web:latest
+`
+	got := PushedImages(map[string][]byte{".github/workflows/publish.yml": []byte(wf)}, "acme/shop")
+	if len(got) != 1 || got[0].Image != "ghcr.io/acme/web" {
+		t.Fatalf("got %+v, want only the web job's image", got)
+	}
+}
+
+// hangingFile is GitHub that never answers for a file, until the read is
+// given up.
+type hangingFile struct{ Reader }
+
+func (hangingFile) File(ctx context.Context, _ int64, _, _, _ string) ([]byte, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// #887 review: reading the workflows is bounded, as reading a repository
+// is, so a GitHub that hangs does not hold the page.
+func TestPartImagesGivesUpOnAHangingGitHub(t *testing.T) {
+	files := map[string]string{
+		"compose.yaml":                 "services:\n  app:\n    build: ./app\n    ports: ['3000:3000']\n",
+		"app/Dockerfile":               "FROM node:22\nEXPOSE 3000\n",
+		".github/workflows/docker.yml": siseWorkflow,
+	}
+	r := repoOf(t, files)
+	w := newCWorld(t, r)
+	p, err := Read(context.Background(), r, Repo{InstallationID: 1, ID: 2, FullName: "iamkingsleyf/happy", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server, Parts: p.Parts}); err != nil {
+		t.Fatal(err)
+	}
+	var id uuid.UUID
+	if err := w.pool.QueryRow(context.Background(), `select id from services where name = 'app'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	was := workflowsFor
+	workflowsFor = 50 * time.Millisecond
+	t.Cleanup(func() { workflowsFor = was })
+	owner := actions.Actor{Kind: actions.ActorPerson, Role: tenancy.RoleOwner, UserID: uuid.New()}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := PartImages(context.Background(), w.pool, hangingFile{r}, owner, w.ws, id)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a hanging read gave no error")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("PartImages waited on GitHub with no bound")
 	}
 }
