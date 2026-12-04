@@ -211,7 +211,8 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		// (review of #1344).
 		if t.Scope == tokens.ScopeDeploy {
 			d, err := deploys.Get(ctx, s.Pool, t.WorkspaceID, running.DeploymentID)
-			if err != nil || !(d.GroupID != nil && *d.GroupID == *t.TargetID || d.ServiceID != nil && *d.ServiceID == *t.TargetID) {
+			own := err == nil && (d.GroupID != nil && *d.GroupID == *t.TargetID || d.ServiceID != nil && *d.ServiceID == *t.TargetID)
+			if !own {
 				writeJSON(w, http.StatusConflict, map[string]any{
 					"error": map[string]any{"code": "deploy_running", "message": running.Error()}, "status": "refused",
 				})
