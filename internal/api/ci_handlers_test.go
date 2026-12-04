@@ -272,8 +272,8 @@ func TestCI_RefusedWhileADeployRuns(t *testing.T) {
 	_, tok := e.deployToken(t, owner, ws, svc)
 	ctx := context.Background()
 	running := uuid.New()
-	if _, err := e.deps.Pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_ids, trigger, tag, status, started_at)
-		select $2, workspace_id, environment_id, array[id], 'dashboard', 'v1', 'running', now() from services where id = $1`, svc, running); err != nil {
+	if _, err := e.deps.Pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, tag, status, started_at)
+		select $2, workspace_id, environment_id, id, array[id], 'dashboard', 'v1', 'running', now() from services where id = $1`, svc, running); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"/api/v1/deploy", "/api/v1/deploy?wait=false", "/hooks/deploy/" + svc} {
@@ -287,6 +287,10 @@ func TestCI_RefusedWhileADeployRuns(t *testing.T) {
 	}
 	// Malformed requests keep 422 invalid while the deploy runs: a body that
 	// is not JSON, and a personal token that does not say what to deploy.
+	// The id given can be read back with the same token (review of #1344).
+	if code, got := e.ciGet(t, tok, "/api/v1/deploy/"+running.String()); code != 200 || got["status"] != "running" {
+		t.Fatalf("reading the running deploy back = %d %v", code, got)
+	}
 	if code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":`); code != 422 || out["error"].(map[string]any)["code"] != "invalid" {
 		t.Fatalf("broken body while a deploy runs = %d %v, want 422 invalid", code, out)
 	}
@@ -367,5 +371,45 @@ func TestWebhook_HeaderFirst(t *testing.T) {
 	}
 	if code, _ := e.ci(t, "ss_d_wrong", "/hooks/deploy/"+svc+"?t="+tok, `{"tag":"v9"}`); code != 401 {
 		t.Fatalf("a bad header with a good address token = %d, want 401", code)
+	}
+}
+
+// A running deploy the token can't read (one part's deploy, for a token made
+// for the part's deploy group) is still 409 deploy_running, but without its
+// id or page; one the token can read gives them (review of #1344).
+func TestCI_RunningIDOnlyWhenTheTokenCanReadIt(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, g := e.project(t, owner, ws)
+	if code, out := e.do(owner, "PUT", "/api/v1/workspaces/"+ws+"/services/"+svc+"/group", map[string]any{"groupId": g}); code != 200 {
+		t.Fatalf("set group = %d %v", code, out)
+	}
+	_, tok := e.deployToken(t, owner, ws, g)
+	ctx := context.Background()
+	insert := func(groupID, serviceID any) uuid.UUID {
+		t.Helper()
+		id := uuid.New()
+		if _, err := e.deps.Pool.Exec(ctx, `delete from deployments`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.deps.Pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, status, started_at)
+			select $1, workspace_id, environment_id, $2, $3, array[id], 'dashboard', 'v1', 'running', now() from services where id = $4`, id, groupID, serviceID, svc); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	insert(nil, svc) // the part alone, from the dashboard
+	code, out := e.ci(t, tok, "/api/v1/deploy?wait=false", `{"tag":"v2"}`)
+	er, _ := out["error"].(map[string]any)
+	if code != 409 || er["code"] != "deploy_running" || er["deploymentId"] != nil || out["deploymentId"] != nil || out["url"] != nil {
+		t.Fatalf("a deploy the token can't read = %d %v, want 409 without its id", code, out)
+	}
+	whole := insert(g, nil) // the whole group
+	code, out = e.ci(t, tok, "/api/v1/deploy?wait=false", `{"tag":"v2"}`)
+	if code != 409 || out["deploymentId"] != whole.String() {
+		t.Fatalf("the group's own deploy = %d %v, want its id", code, out)
+	}
+	if code, got := e.ciGet(t, tok, "/api/v1/deploy/"+whole.String()); code != 200 {
+		t.Fatalf("reading it back = %d %v", code, got)
 	}
 }
