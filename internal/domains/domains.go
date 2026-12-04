@@ -122,7 +122,12 @@ func TemporaryRecord(ctx context.Context, q db.Querier, s services.Service) (hos
 		return "", "", ""
 	}
 	slot, ip, _ := where(ctx, q, s)
-	label := temporaryLabel(ctx, q, s, slot)
+	label, ok := temporaryLabel(ctx, q, s, slot)
+	if !ok {
+		// Every name it could have is another part's, or it could not be
+		// stored just now: it has no address rather than another's.
+		return "", "No address yet: every name " + s.Name + " could have is another app's. Rename the part to give it one.", ""
+	}
 	var app *string
 	_ = q.QueryRow(ctx, `select app_domain from workspaces where id = $1`, s.WorkspaceID).Scan(&app)
 	if app != nil && *app != "" {

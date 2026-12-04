@@ -255,8 +255,8 @@ func TestUpgrade_MarkedCopysOldAddressKeepsAnswering(t *testing.T) {
 	if kept != 0 {
 		t.Fatalf("kept %d for a copy named production", kept)
 	}
-	// An admin removes it; then it answers no more.
-	if _, err := f.exec(admin, "address.kept.remove", map[string]any{"serviceId": web, "host": "blog-live.203-0-113-7.sslip.io"}); err != nil {
+	// The owner removes it; then it answers no more.
+	if _, err := f.exec(owner, "address.kept.remove", map[string]any{"serviceId": web, "host": "blog-live.203-0-113-7.sslip.io"}); err != nil {
 		t.Fatal(err)
 	}
 	if routes := f.routesOf(t, web); slices.Contains(routes, "blog-live.203-0-113-7.sslip.io") {
@@ -412,7 +412,7 @@ func TestUpgrade_KeepsEveryOldAddressWithoutSharing(t *testing.T) {
 		t.Fatalf("taken = %v, want the kept names too", taken)
 	}
 	// Removing a kept address moves no other part's own.
-	f.must(t, admin, "address.kept.remove", map[string]any{"serviceId": alphaBlog, "host": "blog-main" + ip})
+	f.must(t, owner, "address.kept.remove", map[string]any{"serviceId": alphaBlog, "host": "blog-main" + ip})
 	want[alphaBlog] = want[alphaBlog][:1]
 	unique("after removing blog-main")
 	if got := f.temporary(t, alphaBlog); got != want[alphaBlog][0] {
@@ -469,7 +469,7 @@ func TestMoveProduction_KeptAddressesStay(t *testing.T) {
 	}
 }
 
-// Only an admin removes a kept address.
+// A developer never removes a kept address.
 func TestKeptAddress_RemoveNeedsAnAdmin(t *testing.T) {
 	f := setup(t)
 	_, _, web := f.app(t, "Blog", "live", "blog")
@@ -545,7 +545,8 @@ func TestUpgrade_BareGoesToTheMarkedPart(t *testing.T) {
 		labels[l] = who
 	}
 	rows.Close()
-	if labels["site"] != liveSite.String() || labels["site-live"] != liveSite.String()+" kept" || len(labels) != 2 {
+	// production's site takes its new name at once (owner's review of #1370).
+	if labels["site"] != liveSite.String() || labels["site-live"] != liveSite.String()+" kept" || labels["site-production"] != prodSite.String() || len(labels) != 3 {
 		t.Fatalf("labels = %v", labels)
 	}
 }

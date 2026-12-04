@@ -256,11 +256,12 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 	// One run at a time: the loop and an address change may both ask.
 	c.lockSync()
 	defer c.unlockSync()
-	rows, err := c.Pool.Query(ctx, `select w.id, w.app_domain, s.id, s.name, e.project_id, s.created_at, `+copyKey+`, sv.public_ip from workspaces w
+	rows, err := c.Pool.Query(ctx, `select w.id, w.app_domain, s.id, s.name, e.project_id, s.created_at, `+copyKey+`, sv.public_ip, sv.id from workspaces w
 		join environments e on e.workspace_id = w.id join projects p on p.id = e.project_id join servers sv on sv.id = e.server_id
 		join services s on s.environment_id = e.id
 		where w.app_domain is not null and s.kind = 'app' and sv.public_ip is not null and sv.removed_at is null and (s.settings->>'port')::int > 0
-		  and coalesce(s.settings->>'schedule', '') = ''`)
+		  and coalesce(s.settings->>'schedule', '') = ''
+		order by p.created_at, p.id, s.created_at, s.id`)
 	if err != nil {
 		if c.Logf != nil {
 			c.Logf("app-domain DNS records: %v", err)
@@ -271,12 +272,13 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 		svc             services.Service
 		domain, env, ip string
 		kept            string // a kept address's label (#1351)
+		server          uuid.UUID
 	}
 	var list []rec
 	complete := true
 	for rows.Next() {
 		var r rec
-		if err := rows.Scan(&r.svc.WorkspaceID, &r.domain, &r.svc.ID, &r.svc.Name, &r.svc.ProjectID, &r.svc.CreatedAt, &r.env, &r.ip); err != nil {
+		if err := rows.Scan(&r.svc.WorkspaceID, &r.domain, &r.svc.ID, &r.svc.Name, &r.svc.ProjectID, &r.svc.CreatedAt, &r.env, &r.ip, &r.server); err != nil {
 			complete = false
 			continue
 		}
@@ -312,12 +314,30 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 		}
 	}
 	wanted := map[string]bool{}
+	// A server is sent its routes before a record is pointed at it, so a
+	// name that moved there (the mark moving when the marked copy is
+	// deleted, owner's review of #1370) answers when visitors arrive.
+	pushed := map[uuid.UUID]bool{}
+	pushFirst := func(r rec) {
+		if pushed[r.server] || c.Push == nil {
+			return
+		}
+		pushed[r.server] = true
+		c.Push(ctx, r.server)
+	}
 	for _, r := range list {
 		// The same name the dashboard shows (temporaryLabel), so the record
 		// made is the address shown.
-		host := appHost(temporaryLabel(ctx, c.Pool, r.svc, r.env), r.env, r.domain)
+		var host string
 		if r.kept != "" {
 			host = r.kept + "." + r.domain
+		} else if label, ok := temporaryLabel(ctx, c.Pool, r.svc, r.env); ok {
+			host = appHost(label, r.env, r.domain)
+		} else {
+			// No name it may answer at (every form held, or not stored
+			// yet): no record, and nothing else is removed this run.
+			complete = false
+			continue
 		}
 		wanted[host] = true
 		cf, zone, ok, err := integrations.CloudflareFor(ctx, c.Pool, c.Box, r.svc.WorkspaceID, host, c.CloudflareURL)
@@ -335,10 +355,18 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 			continue // the owner removed it: not managed until added back (#1249)
 		case errors.Is(qerr, pgx.ErrNoRows) || qerr == nil && from == "" && len(moving) == 0:
 			// Nothing tracked: a record of Stackstead's is made or fixed.
+			// (One left as not Stackstead's, or failed, is tried again
+			// without sending the server anything.)
+			if errors.Is(qerr, pgx.ErrNoRows) {
+				pushFirst(r)
+			}
 			_, err = cf.Ensure(ctx, zone, host, r.ip, false)
 		case qerr != nil:
 			continue // without what it tracks, nothing is moved; tried again next run
 		default:
+			if from != r.ip {
+				pushFirst(r)
+			}
 			markMoving(ctx, c.Pool, recordApp, host, r.ip)
 			// An app record is made without the proxy, and only while
 			// Stackstead has never made it: gone after that, the owner
