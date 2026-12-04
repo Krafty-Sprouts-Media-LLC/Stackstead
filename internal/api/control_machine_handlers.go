@@ -11,9 +11,9 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 )
 
-// ControlMachine is the control server's own machine: its facts, read again
-// on each request (a disk grown while it runs shows at once), and the samples
-// it keeps of itself.
+// ControlMachine is the control server's own machine: its facts (kept for
+// ten seconds, so a disk grown while it runs shows soon), and the samples it
+// keeps of itself.
 type ControlMachine struct {
 	Facts   func() machine.Facts
 	Samples *metrics.Control

@@ -115,6 +115,19 @@ describe('one server', () => {
 		expect(within(figs).getByText('In and out')).toBeInTheDocument()
 	})
 
+	it('gives the network in megabytes a second: the helper sends bits a second (#827)', async () => {
+		api(server(), {
+			[`GET ${W}/servers/s1/metrics?range=24h`]: {
+				body: { ...metrics('24h'), netRxBps: [null, 12e6], netTxBps: [null, 4e6] },
+			},
+		})
+		renderAt('/w1/servers/s1')
+		const figs = await screen.findByRole('region', { name: 'How it is doing' })
+		// 16 million bits a second in and out is 2 MB/s, not 16.
+		expect(await within(figs).findByLabelText('Network')).toHaveTextContent('2.0')
+		expect(within(figs).getByLabelText('Network')).not.toHaveTextContent('16.0')
+	})
+
 	it('shows its address with a Copy, and Firewall on only when its helper found one', async () => {
 		api({ ...server(), ip: '203.0.113.7', firewall: { kind: 'ufw', closed: false } } as ReturnType<
 			typeof server

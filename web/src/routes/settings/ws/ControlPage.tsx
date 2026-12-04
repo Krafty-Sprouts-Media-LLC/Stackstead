@@ -264,8 +264,9 @@ function Overview({
 					{
 						id: 'machine',
 						label: 'Machine',
+						// The drawing's provider, plan and region are not known to the
+						// control server, so they are left out (what is not built is not drawn).
 						value: `${mc.cpuCount} vCPU, ${gb(mc.memTotalBytes)}`,
-						note: `${gb(mc.diskTotalBytes)} disk${mc.arch ? `, ${mc.arch}` : ''}`,
 					},
 				]
 			: []),

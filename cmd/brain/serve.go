@@ -529,7 +529,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	})
 	// The control server measures its own machine like a helper measures a server (#827).
 	ownMachine := machine.NewSampler("")
-	controlMachine := &api.ControlMachine{Facts: ownMachine.Facts, Samples: &metrics.Control{}}
+	// Facts are read at most once in 10 s, however many pages ask.
+	controlMachine := &api.ControlMachine{Facts: machine.CachedFacts(ownMachine.Facts, 10*time.Second, time.Now), Samples: &metrics.Control{}}
 	mux := api.NewRouter(api.Deps{
 		ControlMachine: controlMachine,
 		DBUsers:        dbUsers, DBUpgrades: dbUpgrades, Automatic: automatic,

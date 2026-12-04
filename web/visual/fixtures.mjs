@@ -1203,6 +1203,41 @@ const ROUTES = [
 		}),
 	],
 	['GET', '/api/v1/instance/backup', () => ({ body: { coverage: { lastOk: ago(60 * 10) }, storage: null } })],
+	// The control server's own machine and charts (#827), measured by itself: no provider, plan or region.
+	[
+		'GET',
+		'/api/v1/admin/control/machine',
+		() => ({
+			body: {
+				hostname: 'control-01',
+				os: 'linux',
+				osVersion: 'ubuntu 24.04',
+				arch: 'amd64',
+				cpuCount: 2,
+				memTotalBytes: 4 * GB,
+				diskTotalBytes: 80 * GB,
+				latest: { at: ago(0), cpuPct: 8, memUsedBytes: 1.4 * GB, diskUsedBytes: 18 * GB, load1: 0.2 },
+			},
+		}),
+	],
+	[
+		'GET',
+		/^\/api\/v1\/admin\/control\/metrics/,
+		() => {
+			const m = serverMetrics()
+			return {
+				body: {
+					...m,
+					cpuPct: m.cpuPct.map((v) => v / 4),
+					memUsedBytes: m.times.map((_, i) => (1.4 + 0.05 * Math.sin(i / 6)) * GB),
+					diskUsedBytes: m.times.map(() => 18 * GB),
+					memTotalBytes: 4 * GB,
+					diskTotalBytes: 80 * GB,
+					fullInDays: null,
+				},
+			}
+		},
+	],
 	// The control server's Settings (its address, people, workspaces, AI clients and channels).
 	[
 		'GET',
