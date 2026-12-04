@@ -24,6 +24,11 @@ import (
 // changesSnapshotWait is the longest a snapshot before changes may take.
 const changesSnapshotWait = 30 * time.Minute
 
+// snapshotHold is how long Stop waits for a snapshot whose answer never
+// came: the job's time limit, plus a margin, since the helper's clock
+// starts only when it receives the job (#1034).
+var snapshotHold = changesSnapshotWait + 30*time.Second
+
 // changeWait is how long a try or run may take on the server, with room.
 const changeWait = 3 * time.Minute
 
@@ -108,7 +113,7 @@ func (s *server) changesStart(w http.ResponseWriter, r *http.Request) {
 		// No answer (the page closed, or the connection dropped): the
 		// helper may still be dumping, until the job's own time limit
 		// stops it. Stop waits that long (#1034 re-review).
-		time.AfterFunc(time.Until(sentAt.Add(changesSnapshotWait)), done)
+		time.AfterFunc(time.Until(sentAt.Add(snapshotHold)), done)
 	} else {
 		done()
 	}

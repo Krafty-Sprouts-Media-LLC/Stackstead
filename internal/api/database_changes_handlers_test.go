@@ -187,6 +187,7 @@ func TestChangesTooLargeAsksFirst(t *testing.T) {
 // #1034 re-review: a snapshot whose answer never came may still be running
 // on the server, so Stop keeps waiting for it; one never sent does not.
 func TestChangesSnapshotWithNoAnswerKeepsStopWaiting(t *testing.T) {
+	t.Cleanup(api.SetSnapshotHold(300 * time.Millisecond))
 	jobs := &fakeChanges{lost: fleet.ErrNotConnected}
 	e := newServerEnvChange(t, nil, func(d *api.Deps) { d.LogJobs = jobs })
 	owner, ws := e.admin()
@@ -209,5 +210,13 @@ func TestChangesSnapshotWithNoAnswerKeepsStopWaiting(t *testing.T) {
 	}
 	if !databases.IsSnapshotting(db) {
 		t.Fatal("a snapshot with no answer no longer holds Stop, though the server may still be taking it")
+	}
+	// And the hold ends: the job's limit plus its margin.
+	deadline := time.Now().Add(5 * time.Second)
+	for databases.IsSnapshotting(db) {
+		if time.Now().After(deadline) {
+			t.Fatal("the hold never ended")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
