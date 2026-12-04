@@ -96,6 +96,11 @@ func changes(ctx context.Context, q db.Querier, ws, svc uuid.UUID, from, to time
 	}
 	defer rows.Close()
 	var out []Change
+	// The page a change links to is looked up after the rows are read and
+	// closed: asking the pool for a second connection while this one is held
+	// open can wait for ever when several callers do it at once (every
+	// connection held by a caller waiting for another, #1352).
+	var pageOf []string // "" none, else the tab of the service page
 	for rows.Next() {
 		var c Change
 		var trigger, tag, sha, msg, kind, target string
@@ -117,14 +122,26 @@ func changes(ctx context.Context, q db.Querier, ws, svc uuid.UUID, from, to time
 			c.Link = "/w/" + ws.String() + "/deployments/" + target
 		case "domain":
 			c.What = msg
-			c.Link = servicePage(ctx, q, ws, svc, "domains")
+			pageOf = append(pageOf, "domains")
 		default:
 			c.What = msg
-			c.Link = servicePage(ctx, q, ws, svc, "")
+			pageOf = append(pageOf, "")
+		}
+		if kind == "deployment" {
+			pageOf = append(pageOf, "-")
 		}
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	for i, tab := range pageOf {
+		if tab != "-" {
+			out[i].Link = servicePage(ctx, q, ws, svc, tab)
+		}
+	}
+	return out, nil
 }
 
 // RecentChange is the newest change in the 30 minutes before a problem
