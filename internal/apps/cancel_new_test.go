@@ -42,10 +42,10 @@ func TestCancelNewApp(t *testing.T) {
 		removed bool
 	}{
 		{name: "nothing ran", removed: true},
-		{name: "cancelled while it built", deps: []dep{{"cancelled", []string{"build:app", "pull"}}}, removed: true},
+		{name: "cancelled while it built", deps: []dep{{"cancelled", []string{"build:app", "checks", "pull"}}}, removed: true},
 		{name: "failed, then cancelled", deps: []dep{{"failed", nil}, {"cancelled", nil}}, removed: true},
 		{name: "a part started", deps: []dep{{"cancelled", []string{"build:app", "start:app"}}}},
-		{name: "a database started", deps: []dep{{"failed", []string{"db"}}}},
+		{name: "a database started", deps: []dep{{"failed", []string{"start:" + uuid.NewString()}}}},
 		{name: "the release step ran", deps: []dep{{"cancelled", []string{"release"}}}},
 		{name: "a part deployed", deps: []dep{{"succeeded", nil}}},
 		{name: "one still running", deps: []dep{{"running", nil}}},

@@ -58,9 +58,9 @@ func registerCancelNew(reg *actions.Registry) {
 // cannotTakeBack says an app is not one to take back: it was not made by
 // this person through Add an app within the hour, a part was added to it
 // since, a deploy of it succeeded or has not ended, or a step other than a
-// build ran (a database started holds data, a release step may have
-// written to one). Its backups, if any, are kept as project.delete keeps
-// them.
+// build, a pull or the wait for GitHub's checks ran (a database started
+// holds data, a release step may have written to one). Its backups, if
+// any, are kept as project.delete keeps them.
 func cannotTakeBack(ctx context.Context, tx pgx.Tx, c actions.Call, project uuid.UUID) (bool, error) {
 	var ran bool
 	err := tx.QueryRow(ctx, `select not exists (select 1 from activity a where a.workspace_id = $1 and a.action = 'app.create'
@@ -71,7 +71,7 @@ func cannotTakeBack(ctx context.Context, tx pgx.Tx, c actions.Call, project uuid
 			where d.workspace_id = $1 and e.project_id = $2 and d.status in ('succeeded', 'queued', 'running', 'waiting'))
 		or exists (select 1 from deployment_steps st join deployments d on d.id = st.deployment_id join environments e on e.id = d.environment_id
 			where d.workspace_id = $1 and e.project_id = $2 and st.run_at is not null
-			and st.key <> 'build' and st.key not like 'build:%' and st.key <> 'pull' and st.key not like 'pull:%')`,
+			and st.key <> 'build' and st.key not like 'build:%' and st.key <> 'pull' and st.key not like 'pull:%' and st.key <> 'checks')`,
 		c.WorkspaceID, project, c.Actor.UserID, newAppWindow, project.String()).Scan(&ran)
 	return ran, err
 }
