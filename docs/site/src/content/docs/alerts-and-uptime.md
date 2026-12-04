@@ -36,7 +36,7 @@ Until an app has a usual for an hour (below), Errors and Slow use fixed numbers:
 
 A rule ends at a lower point than it starts, so a value that hovers near the line does not open and close an alert again and again.
 
-**When a whole server is down**, you get one alert about the server instead of one per app. While a server is unreachable (ports 80 and 443 fail from outside) or every site on it is down, each app's own Site down, Errors and Slow alerts wait under the server's alert. They are sent if they are still open when the server's alert ends. Uptime checks run from the control server, so they see a server go down only when the control server runs on another machine.
+**When a whole server is down**, you get one alert about the server instead of one per app. While a server is unreachable (ports 80 and 443 fail from outside) or every site on it is down, each app's own Site down, Errors and Slow alerts wait under the server's alert. They are sent if they are still open when the server's alert ends. A site that had already been down for more than 15 minutes does not count as stopping with the others. The server's alert wakes you if any app on the server would; otherwise it goes at the highest level among them. Uptime checks run from the control server, so they see a server go down only when the control server runs on another machine.
 
 **During a deploy**, an app's Errors, Stopped and Crashing wait until it ends: a deploy stops copies on purpose.
 

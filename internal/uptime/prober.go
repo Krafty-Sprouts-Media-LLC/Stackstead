@@ -292,6 +292,13 @@ func (p *Prober) one(ctx context.Context, c check, now time.Time) error {
 // server must be to count it as failing with this one: two rounds of checks.
 const sitesDownRecent = 2*CheckEvery + RecheckAfter
 
+// sitesDownStarted is how recently each address must last have answered to
+// count as stopping "at once" with the others: a site dead for days and a
+// blip on another are two problems, not a server down (#1365 review).
+// Once the server's alert is open, the sites stay held under it however
+// long it lasts (SiteCause).
+const sitesDownStarted = 15 * time.Minute
+
 // serverDown raises, or keeps, the "all sites on a server stopped
 // answering" alert when every address checked on c's server failed at its
 // last check (at least two addresses), and returns the cause that holds c's
@@ -306,16 +313,17 @@ func (p *Prober) serverDown(ctx context.Context, c check, now time.Time, why str
 	var total, failing, unknown int
 	var covered bool
 	err := p.Pool.QueryRow(ctx, `select e.server_id, v.name, count(*),
-			count(*) filter (where r.up = false and r.at > $3),
+			count(*) filter (where r.up = false and r.at > $3 and u.at is not null),
 			count(*) filter (where k.id <> $5 and (r.at is null or r.at < $4) and coalesce(r.up, true)),
 			exists (select 1 from alerts a where a.state = 'open' and a.subject_id = e.server_id and a.kind = any($6))
 		from uptime_checks k join services s on s.id = k.service_id
 		join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
 		left join lateral (select up, at from uptime_results where check_id = k.id and up is not null order by at desc limit 1) r on true
+		left join lateral (select at from uptime_results where check_id = k.id and up and at > $7 order by at desc limit 1) u on true
 		where e.server_id = (select e2.server_id from services s2 join environments e2 on e2.id = s2.environment_id where s2.id = $1)
 		  and k.workspace_id = $2
 		group by e.server_id, v.name`, c.svc, c.ws, now.Add(-sitesDownRecent), now.Add(-RecheckAfter), c.id,
-		[]string{alerts.KindServerSilent, alerts.KindUnreachable}).Scan(&server, &name, &total, &failing, &unknown, &covered)
+		[]string{alerts.KindServerSilent, alerts.KindUnreachable}, now.Add(-sitesDownStarted)).Scan(&server, &name, &total, &failing, &unknown, &covered)
 	if err != nil || total < 2 || covered {
 		return nil, false
 	}

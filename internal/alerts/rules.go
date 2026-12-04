@@ -181,11 +181,42 @@ func (r *Rules) sweep(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	// Alerts held under one that was swept are let go, so a site still down
-	// is sent at its next raise.
-	_, err = r.pool().Exec(ctx, `update alerts set caused_by = null where state = 'open' and caused_by is not null
-		and exists (select 1 from alerts c where c.id = alerts.caused_by and c.state = 'resolved')`)
-	return err
+	if r.E == nil {
+		return nil
+	}
+	// Alerts held under one that was swept are let go the way Clear lets
+	// them go: a site still down is sent at its next raise, and a waiting
+	// one-off (a failed deploy, a failed run), which nothing raises again,
+	// is sent now.
+	tx, err := r.pool().Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	rows, err := tx.Query(ctx, `select distinct c.id from alerts a join alerts c on c.id = a.caused_by
+		where a.state = 'open' and c.state = 'resolved'`)
+	if err != nil {
+		return err
+	}
+	var ended []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ended = append(ended, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range ended {
+		if err := r.E.release(ctx, tx, id, now); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 // since is where a service's window starts: window ago, or when its last
