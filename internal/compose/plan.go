@@ -80,9 +80,12 @@ type PlannedService struct {
 
 // PlannedBuild is how a service is built from its repository: paths inside it.
 type PlannedBuild struct {
-	Dockerfile string            `json:"dockerfile"`
-	Context    string            `json:"context"`
-	Args       map[string]string `json:"args,omitempty"`
+	Dockerfile string `json:"dockerfile"`
+	Context    string `json:"context"`
+	// Target is the Dockerfile stage it builds (build: target:), lowercased
+	// as BuildKit compares it; "" builds the last stage (#1296).
+	Target string            `json:"target,omitempty"`
+	Args   map[string]string `json:"args,omitempty"`
 }
 
 // PlannedDatabase is a database image that can become a managed database.
@@ -216,7 +219,7 @@ func repoBuild(dir string, b *types.BuildConfig) (*PlannedBuild, bool) {
 	if len(args) == 0 {
 		args = nil
 	}
-	return &PlannedBuild{Dockerfile: df, Context: c, Args: args}, true
+	return &PlannedBuild{Dockerfile: df, Context: c, Target: strings.ToLower(strings.TrimSpace(b.Target)), Args: args}, true
 }
 
 // Plan reads a Compose file (and the small files it mounts, by name) and
@@ -430,9 +433,6 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		if sc.Image == "" {
 			p.note(Unsupported, "%s: has no image.", n)
 			continue
-		}
-		if build != nil && sc.Build.Target != "" {
-			p.note(Warn, "%s: builds the %s stage of its Dockerfile; Stackstead builds the last stage, so check it is the one you want.", n, sc.Build.Target)
 		}
 		ps, db := planService(&p, dir, files, n, sc, binds, typedVars[n])
 		if build != nil {

@@ -491,6 +491,15 @@ func TestPush_OneDeploymentPerEnvironmentAndGroupTogether(t *testing.T) {
 	if n := g.h.count(proto.JobBuild); n != 3 {
 		t.Fatalf("%d builds, want 3", n)
 	}
+	// Each build is given its own stage (#1296).
+	var targets []string
+	for _, j := range g.h.jobsOf(proto.JobBuild) {
+		targets = append(targets, j.Build.Target)
+	}
+	slices.Sort(targets)
+	if strings.Join(targets, ",") != ",,worker" {
+		t.Fatalf("build targets %q", targets)
+	}
 	if prod.Images[g.web].Image != prod.Images[api].Image || prod.Images[worker].Image == prod.Images[g.web].Image {
 		t.Fatalf("images: web %s, api %s, worker %s", prod.Images[g.web].Image, prod.Images[api].Image, prod.Images[worker].Image)
 	}
