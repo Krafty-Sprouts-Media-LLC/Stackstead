@@ -824,6 +824,54 @@ func TestLostFreezeAnswerStillOpensTheKeptDatabases(t *testing.T) {
 	}
 }
 
+// #733 review 6: once the settings have switched, nothing opens the closed
+// databases by itself; a deploy that failed, or a restart during it, says
+// how they open again.
+func TestClosedDatabasesAfterTheSwitchSayHowTheyOpen(t *testing.T) {
+	a := newApplyWorld(t)
+	ctx := context.Background()
+	if _, err := a.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{database,databases}', '["shop"]'),
+		live_settings = jsonb_set(live_settings, '{database,databases}', '["shop"]') where id = $1`, a.db); err != nil {
+		t.Fatal(err)
+	}
+	answer := a.f.answer
+	a.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupRestore && len(j.Backup.Reopen) > 0 {
+			t.Errorf("opened after the switch: %v", j.Backup.Reopen)
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{}}, true
+		}
+		if j.Kind == proto.JobBackupRestore && j.Backup.Into != nil && j.Backup.Into.Database != nil {
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Tables: []proto.Count{{Name: "notes", N: 3}}, Kept: []string{"shop"}}}, true
+		}
+		return answer(s, j)
+	}
+	const words = "shop stays closed until you Undo or deploy again."
+	// The deploy that switches fails.
+	id := a.ready(t, []string{"volumes"})
+	deploy := a.d.Deploy
+	a.d.Deploy = func(context.Context, uuid.UUID, actions.Actor, []uuid.UUID) error {
+		return errors.New("the server went away")
+	}
+	got := a.apply(t, id)
+	if got.State != "failed" || !strings.Contains(got.Error, "Undo puts the services back. "+words) {
+		t.Fatalf("a failed deploy after the switch = %+v", got)
+	}
+	a.d.Deploy = deploy
+	// A restart during that deploy: settings switched, shop closed.
+	id2 := a.ready(t, []string{"volumes"})
+	if _, err := a.pool.Exec(ctx, `update restores set state = 'applying',
+		detail = jsonb_set(jsonb_set(detail, '{closed}', 'true'), '{previous}', '{"x":"e30="}') where id = $1`, id2); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.s.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got = a.restore(t, id2)
+	if got.State != "failed" || !strings.Contains(got.Error, "use Undo if it had started switching. "+words) || strings.Contains(got.Error, "as soon as the server answers") {
+		t.Fatalf("a restart after the switch = %+v", got)
+	}
+}
+
 // #733 review: a restore of a stopped part whose point lacks a database
 // says to start the part first, by its name.
 func TestRestoreOfAStoppedPartSaysStartItFirst(t *testing.T) {

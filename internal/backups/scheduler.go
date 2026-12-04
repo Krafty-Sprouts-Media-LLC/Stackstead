@@ -139,11 +139,23 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	if err := s.d.recoverRevives(ctx); err != nil {
 		return err
 	}
-	_, err := s.d.Pool.Exec(ctx, `update restores set state = 'failed', updated_at = $1,
-		error = 'The control server restarted while this restore was ' || state || ', so it stopped there. Discard it, or use Undo if it had started switching.'
-			|| case when (detail->>'closed')::boolean then ' The live databases it closed for its last copy open again as soon as the server answers.' else '' end
-		where state in ('preparing', 'checking', 'applying') and not test`, s.d.now())
-	return err
+	rows, err := s.d.Pool.Query(ctx, `select `+restoreCols+` from restores
+		where state in ('preparing', 'checking', 'applying') and not test`)
+	if err != nil {
+		return err
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Restore, error) { return scanRestore(r) })
+	if err != nil {
+		return err
+	}
+	for _, x := range list {
+		msg := "The control server restarted while this restore was " + x.State + ", so it stopped there. Discard it, or use Undo if it had started switching." + closedWords(x)
+		if _, err := s.d.Pool.Exec(ctx, `update restores set state = 'failed', updated_at = $2, error = $3
+			where id = $1 and state in ('preparing', 'checking', 'applying')`, x.ID, s.d.now(), msg); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Tick does one round.
