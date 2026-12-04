@@ -58,6 +58,13 @@ func TestPreviews_ListedForAllAllowedByAdmins(t *testing.T) {
 	pid, _, _, _ := e.project(t, owner, ws)
 	dev, _ := e.join(owner, ws, "dev@example.com", "developer")
 	id := "0193a5c0-0000-7000-8000-000000000061"
+	// Previews are on, under an app domain (set as switching on would).
+	if _, err := e.deps.Pool.Exec(context.Background(), `update workspaces set app_domain = 'shop.app' where id = $1`, ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.deps.Pool.Exec(context.Background(), `insert into preview_rules (project_id, workspace_id, enabled) values ($1, $2, true)`, pid, ws); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.deps.Pool.Exec(context.Background(), `insert into previews (id, workspace_id, project_id, installation_id, repo_id, repo, number, title, head_sha, outside, outside_reason, state, asked_at)
 		values ($1, $2, $3, 42, 7, 'acme/shop', 61, 'Fix typo', 'bbbbbbb1', true, 'from a fork', 'waiting_approval', now())`, id, ws, pid); err != nil {
 		t.Fatal(err)
