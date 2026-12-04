@@ -474,6 +474,7 @@ function overview() {
 			p50Ms: times.map((_, i) => wave(86, 6, i)),
 		},
 		lastMinute: { requests: 1935, failedPct: 0.21, p50Ms: 86 },
+		certificates: { count: 6, notValid: 0, nextRenewAt: new Date(Date.now() + 41 * 86_400_000).toISOString() },
 		// The same hours yesterday (the dashboard asks with compare=day).
 		before: {
 			requests: times.map((_, i) => wave(1820, 60, i + 3)),
@@ -510,13 +511,21 @@ function overview() {
 
 /** Home's Now: the latest lines of Activity, as v6 draws them. */
 const ACTIVITY = [
-	[4, 'github', 'GitHub', 'deploy.start', 'started a deploy of Teme', 'push to main, f3a90c1'],
-	[21, 'system', 'Stackstead', 'service.restart', "restarted Teme's web", 'out of memory, the 3rd time'],
-	[30, 'github', 'GitHub', 'deploy.start', 'started a deploy of Teme'],
-	[41, 'user', 'You', 'server.add', 'added the server apps-01'],
-	[135, 'user', 'You', 'deploy.start', 'deployed Teme'],
-	[190, 'system', 'Stackstead', 'alert.raise', 'raised an alert on apps-01'],
-].map(([min, actorKind, actorLabel, action, summary, tag = ''], i) => ({
+	[4, 'github', 'GitHub', 'deploy.start', 'started a deploy of Teme', 'push to main, f3a90c1', 'Teme'],
+	[
+		21,
+		'system',
+		'Stackstead',
+		'service.restart',
+		"restarted Teme's web",
+		'out of memory, the 3rd time',
+		"Teme's web",
+	],
+	[30, 'github', 'GitHub', 'deploy.start', 'started a deploy of Teme', '', 'Teme'],
+	[41, 'user', 'You', 'server.add', 'added the server apps-01', '', 'apps-01'],
+	[135, 'user', 'You', 'deploy.start', 'deployed Teme', '', 'Teme'],
+	[190, 'system', 'Stackstead', 'alert.raise', 'raised an alert on apps-01', '', 'apps-01'],
+].map(([min, actorKind, actorLabel, action, summary, tag = '', thing = ''], i) => ({
 	id: i + 1,
 	at: ago(min),
 	actorKind,
@@ -525,6 +534,7 @@ const ACTIVITY = [
 	targetKind: 'project',
 	targetId: 'p-teme',
 	summary,
+	thing,
 	tag,
 	detail: null,
 }))

@@ -10,6 +10,7 @@ import { frame } from './frame.mjs'
 import { logs } from './logs.mjs'
 import { metrics7 } from './metrics.mjs'
 import { overview } from './overview.mjs'
+import { restore7 } from './restore.mjs'
 import { settings7 } from './settings.mjs'
 import { appsFind7, controlSettings7, serverSettings7, wsSettings7 } from './settings-shared.mjs'
 import { terminal7 } from './terminal.mjs'
@@ -31,4 +32,5 @@ export const PAGES = [
 	serverSettings7,
 	controlSettings7,
 	appsFind7,
+	restore7,
 ]

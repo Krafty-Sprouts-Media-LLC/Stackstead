@@ -528,8 +528,6 @@ SCREENS.home7 = {
 		['fact value', 'dl[aria-label="And the rest"] dd', '.v7c-facts dd'],
 	],
 	// Kept on purpose, each needing the owner's OK:
-	//  - the facts strip has 4 cells, not 5 (no Certificates: nothing reports them yet), so its column
-	//    widths differ; every other property of the strip and its cells is identical;
 	//  - the time column of Now follows the sample times the drawing and the fixtures each hold.
 	allow: [
 		// The drawing's sample problem is the memory fix with a size picker; the fixtures' is another
@@ -539,9 +537,6 @@ SCREENS.home7 = {
 		'strip cause.width',
 		'strip cause.height',
 		'strip fix.width',
-		'facts strip.gridTemplateColumns',
-		'fact name.width',
-		'fact value.width',
 		'moment.gridTemplateColumns',
 		// The drawing's h2 holds the count and the hint; the page's Section puts them beside the h2.
 		// The row (next pair) matches it in size and layout, the h2 in type.
@@ -861,6 +856,18 @@ SCREENS.activity7 = {
 		['who', 'main tbody tr:nth-child(2) td:first-child > span > *', '.tb7-r .logo'],
 		['what', 'main tbody tr:first-child td:nth-child(2) > span', '.tb7-r:first-child .ac7'],
 		['when', 'main tbody tr:first-child td:last-child', '.tb7-r:first-child > span:last-child'],
+		// The person and the thing acted on, both in bold ("Stackstead restarted Telema's worker").
+		[
+			'bold names',
+			'main tbody tr:nth-child(2) td:nth-child(2) b',
+			'.tb7-r:nth-child(2) .ac7 b',
+			{
+				each: true,
+				same: [{ live: "Teme's web", drawing: "Telema's worker", why: 'the sample data names another part' }],
+			},
+		],
+		// GitHub's mark, on the rows GitHub did.
+		['GitHub mark', 'main tbody tr:first-child td:first-child svg', '.tb7-r:first-child svg'],
 	],
 	// Kept on purpose: the sample workspaces differ (how many lines, who did the newest),
 	// so the table's height and the first row's mark follow the data.
