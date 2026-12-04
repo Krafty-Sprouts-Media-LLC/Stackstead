@@ -1,8 +1,14 @@
+// Tests for variables every app part sets the same, made one value (#1088).
 package apps
 
 import (
 	"context"
+	"slices"
 	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
 // #1088 (owner, Telema): a Compose file lists the environment under each
@@ -62,5 +68,38 @@ func TestSelfReferenceIsNotShared(t *testing.T) {
 	}
 	if p := readRepo(t, repoOf(t, files)); len(p.Shared) != 0 {
 		t.Fatalf("shared %+v", p.Shared)
+	}
+}
+
+// #1088 review: a shared value that reads a per-part value (${PORT}) is
+// one value for the app, filled in for each part with that part's own.
+func TestSharedValueReadsEachPartsOwn(t *testing.T) {
+	files := map[string]string{
+		"compose.yaml": "services:\n" +
+			"  web:\n    build: .\n    ports: ['3000:3000']\n    environment:\n      PORT: '3000'\n      SELF_URL: http://localhost:${PORT}\n" +
+			"  worker:\n    build: .\n    command: node worker.js\n    environment:\n      PORT: '4000'\n      SELF_URL: http://localhost:${PORT}\n",
+		"Dockerfile": "FROM node:22\nEXPOSE 3000\n",
+	}
+	p := readRepo(t, repoOf(t, files))
+	if !slices.ContainsFunc(p.Shared, func(v SharedVar) bool { return v.Name == "SELF_URL" }) {
+		t.Fatalf("shared %+v, want SELF_URL offered", p.Shared)
+	}
+	w := newCWorld(t, repoOf(t, files))
+	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server, Parts: p.Parts, Share: []string{"SELF_URL"}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for part, want := range map[string]string{"web": "http://localhost:3000", "worker": "http://localhost:4000"} {
+		var id uuid.UUID
+		if err := w.pool.QueryRow(ctx, `select id from services where name = $1`, part).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		r, err := variables.Resolve(ctx, w.pool, w.box, w.ws, id, nil, variables.Next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Env["SELF_URL"] != want || r.Sources["SELF_URL"] != variables.FromEnvironment {
+			t.Errorf("%s: SELF_URL = %q from %v, want %q, the app's one value", part, r.Env["SELF_URL"], r.Sources["SELF_URL"], want)
+		}
 	}
 }
