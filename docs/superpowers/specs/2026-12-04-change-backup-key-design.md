@@ -25,6 +25,14 @@ that learns generations; no offline-server wait (owner: "Drop it").
    - **Each key generation has its own WAL-G prefix**
      (`…/wal/<service>/<timeline>/g<n>`). A WAL file is read with the key of the generation
      whose prefix holds it, so one restore can use both keys, one for each prefix.
+   - **Generation 1 is today's prefix**, `stackstead/wal/<db>/<timeline>` (`walg.go:107`), with no
+     `g<n>` part. Nothing is moved or renamed; only generation 2 and later get `g<n>`.
+   - **The generation number is learned from storage**, not the database: before making n+1, the
+     helper lists the `g<n>` prefixes in each storage and reads the bucket map README, and takes
+     one more than the highest it finds anywhere. A control server rebuilt from nothing therefore
+     never reuses a number that already holds WAL under another key.
+   - **Old prefixes are pruned by time, not count:** a prefix is deleted once its newest WAL file
+     is older than the point-in-time window, however many generations came after it.
    - **The switch, WAL first.** For each database:
      1. WAL is switched to the new key and the new prefix first, at a segment boundary
         (`pg_switch_wal()`). The last old-key segment is finished in the old prefix, and the
@@ -90,7 +98,7 @@ The steps are recorded in a new table, `backup_key_changes`. It holds the worksp
 | 2 | `saved` | The owner **uploads the downloaded kit file again**. The browser opens it, sends the new key wrapped to the helper's public key, and a helper checks it is the generation n+1 key; the control server still never sees it. Typing characters shown on screen would prove nothing (owner, Q3). Until then nothing changes in any storage, and Cancel just forgets the new key. | "Saved" |
 | 3 | `adding` | Each storage in turn: `restic key add`, authenticated with the current key. Restic gives the new key its id only when it is added, so the id cannot be recorded first. After a restart, the helper **first tries to open the repository with the new password**. If that works, the key is already there and is not added again; the id is then read from `restic key list` while opened with the new password, where restic marks the key in use, and recorded. New backups keep using the current key throughout. | "Adding the new key: 1 of 2 storages" |
 | 4 | `proving` | Each storage: open it with **only the new key**, list its points, and run the existing restore test on the newest point of each part. A failure stops here (see below). | "Proving: restore test of pg … passed" |
-| 5 | `switching` | Backups pause **only here** (owner, Q2): running backups finish, and new runs wait. The current generation becomes n+1 for restic. Each database's WAL switches to the new key **after** its new-key base backup has finished (above). Backups then resume. | "Switching" |
+| 5 | `switching` | Backups pause **only here** (owner, Q2): running backups finish, and new runs wait. The current generation becomes n+1 for restic. For each database, **WAL switches first**, to the new key and prefix at a segment boundary, **then** the new-key base backup is taken (above). A server offline at this step keeps archiving under the old key; when it returns, the helper does the same for it, switch first and then its base, before its backups resume, and the earlier key's "until" date is counted from **its** switch, so it waits for the last server. Backups then resume. | "Switching" |
 | 5b | `platform` | A **control server backup runs and must succeed**: its database dump holds `backup_key_wraps` with generation n+1. Until one does, step 6 waits (below). | "Backing up the control server with the new key" |
 | 6 | `removing` | Each storage: opened **with the new password** (restic will not remove the key in use, so the old one is never the one in use here), then `restic key remove` of the old key's id, read from `key list`. This is retried until it is done on every storage. | "Removing the old key: 2 of 2" |
 | 7 | `done` | The old key's wrap becomes "earlier key, kept for point-in-time until <date>". The bucket map README is written again. | "Changed. Your old kit no longer opens these backups." |
@@ -116,8 +124,19 @@ Which wraps a server gets:
   for backups until step 5, and n+1 for everything after.
 
 The code that has to learn generations:
-- `WrappedFor` (`keys.go:192-199`): it takes the generation it wants. Restic jobs ask for
-  `backup_key_generation`; a WAL fetch asks for the generation of its prefix.
+- `WrappedFor` (`keys.go:192-199`): its signature **takes the generation** as a required
+  argument, so any caller that is missed fails to build instead of picking a key. (After the
+  primary-key change, its `QueryRow` would otherwise return any one row.) Restic jobs ask for
+  `backup_key_generation`; a WAL fetch asks for the generation of its prefix. Every caller
+  changes:
+  - `pitrrestore.go:219` (the generation of each prefix it fetches);
+  - `kit.go:92` (the current generation);
+  - `deleted.go:772` (the generation the deleted app's backups were made with, and the earlier
+    one while kept);
+  - `generations.go:456` and `:531`;
+  - `keys.go:248`, `ShareKey`'s wrap of the holder (each generation it is sharing);
+  - `backup_handlers.go:255`;
+  - and the callers listed below.
 - `ShareKey` (`keys.go:204-276`): today it skips any server that has **any** wrap
   (`not exists … backup_key_wraps`). It must check **each generation in use** (the current one,
   n+1 during a change, and the earlier one while kept) and wrap whichever is missing.
@@ -186,8 +205,9 @@ unreadable. Two guards:
 - **restic:** by `RESTIC_PASSWORD_FILE`, a file only root can read, removed after the job, as
   `localrestic.go` does today. For `key add`, the new password goes in `--new-password-file`,
   also a file. Never a command-line argument.
-- **WAL-G:** the derived key goes in `WALG_LIBSODIUM_KEY`, in the environment of that one
-  process.
+- **WAL-G:** the derived key goes in WAL-G's **config file**, written for that one run, only
+  root can read it, and removed after, as `walgrestore.go:335-343` does today. Not the
+  environment, not a command-line argument.
 - Neither key is ever written to a log, an Activity line, an error message or a job's
   output. Errors name the storage and the step, never the key.
 
@@ -216,8 +236,11 @@ It goes on the workspace's Settings, Backups, on the existing recovery kit line,
 - Refusals: a non-owner, the assistant, a wrong password, a wrong code, a second change, adding a storage during a change.
 - Step 6 waits until a control server backup with the n+1 wraps has succeeded.
 - Start is refused while the control server backup is off.
-- A server offline for the whole change gets the n+1 wrap in step 1 and backs up with it when
-  it returns.
+- A server offline for the whole change gets the n+1 wrap in step 1; when it returns it switches
+  WAL first, then takes its base, and the earlier key's date waits for it.
+- Generation 1 reads from today's prefix with nothing moved; a control server rebuilt from
+  nothing finds the highest `g<n>` in storage and does not reuse it.
+- An old prefix is pruned only when its newest file is past the window.
 - After "Use a key from a recovery kit", WAL from before it still restores with the kept
   earlier generation.
 - "Use a key from a recovery kit" on a control server restored from before the change opens
