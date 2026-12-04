@@ -36,6 +36,7 @@ func (s *server) mountCI(h, hook func(string, http.HandlerFunc)) {
 		raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		s.ciDeploy(w, r, strings.TrimSpace(raw), uuid.Nil, false)
 	})
+	h("GET /api/v1/deploy", s.ciDeployments)     // #1339: and lists its target's newest ones
 	h("GET /api/v1/deploy/{id}", s.ciDeployment) // #735: a deploy token reads its own deploys
 	hook("POST /hooks/deploy/{target}", func(w http.ResponseWriter, r *http.Request) {
 		target, err := uuid.Parse(r.PathValue("target"))
@@ -177,6 +178,7 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		WriteError(w, errBadToken, s.Logf)
 		return
 	}
+	actor.TokenID = t.ID // #1339: the deploy token's own list tells its deploys from others'
 	in := map[string]any{"tag": body.Tag, "source": r.Header.Get("X-Stackstead-CI-Run")}
 	var targets []services.Service
 	if _, err := services.GetGroup(ctx, s.Pool, actor, t.WorkspaceID, target); err == nil {
@@ -199,6 +201,17 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		return
 	}
 	out, err := s.Actions.Execute(ctx, "deploy.request", actions.Call{Actor: actor, WorkspaceID: t.WorkspaceID, Input: mustJSON(in)})
+	var running *deploys.RunningError
+	if errors.As(err, &running) {
+		// #1341: the running deployment's id and page, beside the error, as
+		// a failed deploy gives them, so the caller can follow that one.
+		url := strings.TrimRight(s.publicURL(), "/") + links.Named(ctx, s.Pool, "/w/"+t.WorkspaceID.String()+"/deployments/"+running.DeploymentID.String())
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":        map[string]any{"code": "deploy_running", "message": running.Error(), "deploymentId": running.DeploymentID},
+			"deploymentId": running.DeploymentID, "status": "refused", "url": url,
+		})
+		return
+	}
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -229,6 +242,60 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 	}
 }
 
+// ciDeployments answers GET /api/v1/deploy for a deploy token (#1339): its
+// own target's newest deployments, newest first, so a self-updater that lost
+// the id it started (or wants one started by hand) finds it. Each says what
+// kind of starter it had (this token, another token, a person, automatic),
+// never a name or email: a token is a machine credential. ?limit= is 1 to
+// 50, 20 when absent. ?target= may name the token's own target; any other id
+// is 404, the same as a deployment of another target, so ids can't be probed.
+func (s *server) ciDeployments(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	t, ok := s.deployTokenReading(w, r)
+	if !ok {
+		return
+	}
+	if q := r.URL.Query().Get("target"); q != "" {
+		if id, err := uuid.Parse(q); err != nil || id != *t.TargetID {
+			WriteError(w, errNotFound, s.Logf)
+			return
+		}
+	}
+	limit := 20
+	if q := r.URL.Query().Get("limit"); q != "" {
+		n, err := strconv.Atoi(q)
+		if err != nil || n < 1 {
+			WriteError(w, invalid("limit is how many deployments to list: a whole number from 1 to 50."), s.Logf)
+			return
+		}
+		limit = min(n, 50)
+	}
+	list, err := deploys.ForToken(ctx, s.Pool, t.WorkspaceID, *t.TargetID, t.ID, limit)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deployments": list})
+}
+
+// deployTokenReading checks the deploy token of a read (#735, #1339): a
+// deploy token with a target, whose maker can still deploy here. It answers
+// the refusal itself.
+func (s *server) deployTokenReading(w http.ResponseWriter, r *http.Request) (tokens.Token, bool) {
+	raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	t, err := tokens.Lookup(r.Context(), s.Pool, strings.TrimSpace(raw))
+	if err != nil || t.Scope != tokens.ScopeDeploy || t.TargetID == nil {
+		WriteError(w, errBadToken, s.Logf)
+		return tokens.Token{}, false
+	}
+	// As for deploying: only while the token's maker can still deploy here.
+	if m, err := s.Store.Membership(r.Context(), t.WorkspaceID, t.UserID); err != nil || !m.Role.AtLeast(tenancy.RoleDeveloper) {
+		WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "The person who made this deploy token can no longer deploy here. Ask a developer to make a new one."}, s.Logf)
+		return tokens.Token{}, false
+	}
+	return t, true
+}
+
 // ciDeployment answers GET /api/v1/deploy/{id} for a deploy token (#735): a
 // self-updater that started a deploy with ?wait=false reads how it went.
 // The token reads only deployments of its own target (its deploy group or
@@ -236,15 +303,8 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 // part's tag.
 func (s *server) ciDeployment(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	t, err := tokens.Lookup(ctx, s.Pool, strings.TrimSpace(raw))
-	if err != nil || t.Scope != tokens.ScopeDeploy || t.TargetID == nil {
-		WriteError(w, errBadToken, s.Logf)
-		return
-	}
-	// As for deploying: only while the token's maker can still deploy here.
-	if m, err := s.Store.Membership(ctx, t.WorkspaceID, t.UserID); err != nil || !m.Role.AtLeast(tenancy.RoleDeveloper) {
-		WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "The person who made this deploy token can no longer deploy here. Ask a developer to make a new one."}, s.Logf)
+	t, ok := s.deployTokenReading(w, r)
+	if !ok {
 		return
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
