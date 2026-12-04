@@ -109,6 +109,7 @@ func TestProduction_NoRuleReadsTheName(t *testing.T) {
 		"internal/devseed/seed.go":    "sample data",
 		"internal/domains/domains.go": "the address scheme: the bare address is the copy named production",
 		"internal/domains/check.go":   "the address scheme",
+		"internal/apps/fit.go":        "the address scheme: TakenNames mirrors domains.temporaryLabel (#1005)",
 	}
 	byName := regexp.MustCompile(`(?i)(name\)?\s*(=|<>|!=)\s*'production')|((==|!=)\s*"production")|(=\s*"production"\s*$)`)
 	// The dashboard too (review of step 1).
