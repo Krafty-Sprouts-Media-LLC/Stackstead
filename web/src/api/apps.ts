@@ -135,6 +135,27 @@ export const repositoriesQuery = (ws: string) =>
 			(await api<{ repositories: Repository[] }>(`${base(ws)}/github/repositories`)).repositories,
 	})
 
+/** An image a GitHub workflow of the part's repository pushes (internal/apps PushedImage, #887). */
+export type PushedImage = {
+	image: string
+	tags?: string[]
+	otherTags?: boolean
+	workflow: string
+	context?: string
+	likely?: boolean
+}
+
+/** GET services/{id}/pushed-images: the images its repository's workflows push, the part's own first. */
+export const pushedImagesQuery = (ws: string, service: string) =>
+	queryOptions({
+		queryKey: ['services', ws, service, 'pushed-images'],
+		queryFn: () =>
+			api<{ images: PushedImage[]; repo?: string; note?: string }>(
+				`${base(ws)}/services/${service}/pushed-images`,
+			),
+		staleTime: 60_000,
+	})
+
 /** One change waiting for a deploy (internal/deploys StagedChange). */
 export type StagedChange = {
 	id: string
