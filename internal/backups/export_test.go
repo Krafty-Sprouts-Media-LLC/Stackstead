@@ -47,3 +47,6 @@ func SetListBatch(n int) {
 
 // EngineWord is how the bucket map names an engine.
 func EngineWord(engine string) string { return engineWord(engine) }
+
+// ErrorFirst is errorFirst, for the tests.
+var ErrorFirst = errorFirst

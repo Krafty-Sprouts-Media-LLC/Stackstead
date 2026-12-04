@@ -11,6 +11,8 @@ export type Part = {
 	builder?: string
 	dockerfile?: string
 	context?: string
+	/** The Dockerfile stage it builds (Compose build target); none builds the last (#1296). */
+	target?: string
 	image?: string
 	tag?: string
 	engine?: string
@@ -47,7 +49,16 @@ export type Var = {
 
 /** What Stackstead would make from a repository (internal/apps Proposal). */
 export type Proposal = {
-	repo: { installationId: number; repoId: number; fullName: string; defaultBranch: string }
+	repo: {
+		installationId: number
+		repoId: number
+		fullName: string
+		defaultBranch: string
+		composeFile?: string
+	}
+	/** The Compose file read, and every one the repository has, to read another (#1127). */
+	composeFile?: string
+	composeFiles?: string[]
 	/** Variables every app part sets the same, offered as one value (#1088). */
 	shared?: { name: string; parts: string[] }[]
 	name: string
@@ -78,6 +89,8 @@ export type ServerFit = {
 	why: string
 	/** Builds are turned off on this server, so an app built from its repository cannot go there (#780). */
 	buildsOff?: boolean
+	/** What follows the part's name in its Stackstead address on this server (#1005). */
+	addressDomain?: string
 }
 
 /** Reads a list the control server sent as null as an empty one (#897). */
@@ -95,14 +108,19 @@ export function withLists(p: Proposal): Proposal {
 }
 
 /** GET /workspaces/{ws}/apps/proposal */
-export const proposalQuery = (ws: string, installationId: number, repoId: number) =>
+export const proposalQuery = (ws: string, installationId: number, repoId: number, composeFile = '') =>
 	queryOptions({
-		queryKey: ['apps', ws, 'proposal', installationId, repoId],
+		queryKey: ['apps', ws, 'proposal', installationId, repoId, composeFile],
 		queryFn: async () => {
-			const r = await api<{ proposal: Proposal; servers: ServerFit[] }>(
-				`/api/v1/workspaces/${ws}/apps/proposal?installationId=${installationId}&repoId=${repoId}`,
+			const r = await api<{ proposal: Proposal; servers: ServerFit[]; takenNames?: string[] }>(
+				`/api/v1/workspaces/${ws}/apps/proposal?installationId=${installationId}&repoId=${repoId}${composeFile ? `&composeFile=${encodeURIComponent(composeFile)}` : ''}`,
 			)
-			return { ...r, proposal: withLists(r.proposal), servers: r.servers ?? [] }
+			return {
+				...r,
+				proposal: withLists(r.proposal),
+				servers: r.servers ?? [],
+				takenNames: r.takenNames ?? [],
+			}
 		},
 		// Read once per visit: coming back to the tab must not read the
 		// repository again, or a failed read would take the page away (#804).

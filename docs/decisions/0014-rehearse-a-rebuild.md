@@ -41,9 +41,12 @@ Stackstead is installed (the settings file or the service exists), and writes th
 4. **Checks and reports.** The checks are listed below. The report is printed and kept in
    `/var/lib/stackstead-rehearsal/report-<time>.txt`, outside the data folder, so it outlives
    the removal.
-5. **Removes itself**, whether the checks passed or not: it drops the database and its user,
+5. **Removes itself**, however it ends (passed, failed, Ctrl-C, a dropped connection: a trap
+   on EXIT, INT, TERM and HUP, #1316), and shreds the kit on the machine, then says to delete
+   the spare machine. restic's password and credentials files are kept inside the data folder,
+   so they go with it even if restic was killed. Removal: it drops the database and its user,
    and removes the data folder, the settings file and the control server program. PostgreSQL
-   stays installed. A rehearsal that was stopped part way (Ctrl-C, a reboot) is removed with
+   stays installed. A rehearsal cut off by a reboot or power loss is removed with
    `install-control.sh --remove-rehearsal`, which refuses on a machine without the marker or
    with the control server's service, so it can never remove a real control server. A
    rehearsal machine never gets a systemd unit, so nothing starts again after a reboot.
@@ -69,6 +72,13 @@ binary from GitHub, checked against its pinned checksum, as the rebuild does; th
 package repository; the platform backup bucket through restic (`snapshots`, `restore`, `dump`,
 all `--no-lock`); and each workspace storage through one S3 list of its `snapshots/` folder.
 When one of these fails, the rehearsal stops (or that check fails) and nothing else is touched.
+
+**Never on the live server (#1316):** `rehearse start` checks before it writes the marker
+that the machine has no control server service, that its settings carry the rehearsal's
+address (`https://rehearsal.invalid`, which no control server has), that the data folder holds
+no master key and that the database has no tables. Run by mistake on the live server, it
+refuses and changes nothing. A normal install, a rebuild, `--upgrade` and `--enable-apps` all
+refuse on a machine that holds the marker.
 
 **Defence in depth:**
 - `rehearse start` writes a marker, `rehearsal.json`, in the data folder before anything else.

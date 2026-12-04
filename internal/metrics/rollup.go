@@ -29,6 +29,7 @@ const (
 	KindContainer = "container" // subject: a service id, its copies on every server summed
 	KindSite      = "site"      // subject: a service id, its addresses summed
 	KindDatabase  = "database"  // subject: a database service id, numbers from its engine
+	// KindControl (control.go): the control server's own machine, written as minute rows.
 )
 
 // Names lists the series each kind keeps.
@@ -108,6 +109,12 @@ func rawMinutes(kind, from, to, subject string) string {
 		from database_samples
 		where at >= %s and at < %s%s
 		group by 1, 2, 3`, from, to, f)
+	case KindControl:
+		// It keeps no raw samples: its minute rows are written as the samples come
+		// (control.go). The bounds stay in the query so their types are known.
+		return fmt.Sprintf(`select null::text as subject, null::text as name, null::timestamptz as at,
+			null::float8 as avg, null::float8 as peak, null::float8 as sum
+		where false and %s::timestamptz < %s::timestamptz`, from, to)
 	}
 	panic("metrics: unknown kind " + kind)
 }
@@ -184,6 +191,10 @@ func Points(ctx context.Context, q db.Querier, kind, subject string, names []str
 	hcut := first
 	if r.Step >= time.Hour {
 		hcut = cut.Truncate(time.Hour)
+	}
+	if kind == KindControl {
+		// Its minute rows are written as the samples come (control.go), up to now.
+		cut = last.Add(r.Step)
 	}
 	rows, err := q.Query(ctx, `
 		with src as (
