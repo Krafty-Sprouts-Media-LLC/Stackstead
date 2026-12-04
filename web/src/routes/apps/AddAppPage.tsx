@@ -292,8 +292,10 @@ function Proposed({
 	useEffect(() => {
 		if (q.data) setReadFile(composeFile)
 	}, [q.data, composeFile])
-	const kept = q.isError && composeFile !== readFile ? last.data : undefined
-	const data = q.data ?? kept
+	// While a picked file is read, or when it cannot be, the file read
+	// before stays on the page with all the person changed (#1127 review).
+	const pending = composeFile !== readFile && !q.data
+	const data = q.data ?? (pending ? last.data : undefined)
 	// A proposal already read stays, even if a later read fails (#804).
 	if (!data)
 		return (
@@ -308,13 +310,15 @@ function Proposed({
 				)}
 			</Page>
 		)
+	// Picking again the file that could not be read reads it again.
+	const pick = (f: string) => (f === composeFile && q.isError ? void q.refetch() : setComposeFile(f))
 	return (
 		<Choose
-			key={q.data ? composeFile : readFile}
 			proposal={data.proposal}
 			servers={data.servers}
-			onComposeFile={setComposeFile}
-			readError={kept && (q.error as Error).message}
+			onComposeFile={pick}
+			reading={pending && q.isFetching ? composeFile : undefined}
+			readError={pending && q.isError ? (q.error as Error).message : undefined}
 			prefer={prefer}
 			code={code}
 			onAnother={onAnother}
@@ -355,6 +359,7 @@ function Choose({
 	proposal,
 	servers,
 	onComposeFile,
+	reading,
 	readError,
 	prefer,
 	code,
@@ -364,6 +369,8 @@ function Choose({
 	servers: ServerFit[]
 	/** Reads the repository again with another of its Compose files (#1127). */
 	onComposeFile?: (file: string) => void
+	/** The Compose file being read instead, while it is. */
+	reading?: string
 	/** Why the Compose file last picked could not be read. */
 	readError?: string
 	prefer?: string
@@ -377,6 +384,14 @@ function Choose({
 	const [domain, setDomain] = useState('')
 	// The release step, as proposed; the person can change or clear it (#1195).
 	const [release, setRelease] = useState(joinCommand(proposal.releaseStep ?? []))
+	// Another Compose file read: its parts and release step are the new
+	// file's; the name, the server and the values typed stay (#1127 review).
+	const [readFrom, setReadFrom] = useState(proposal)
+	if (readFrom !== proposal) {
+		setReadFrom(proposal)
+		setParts(proposal.parts)
+		setRelease(joinCommand(proposal.releaseStep ?? []))
+	}
 	// Its address: Stackstead's own, the person's, or none (kept private).
 	const [address, setAddress] = useState<'stackstead' | 'own' | 'none'>('stackstead')
 	const ownDomain = address === 'own'
@@ -657,16 +672,22 @@ function Choose({
 						</li>
 					))}
 				</ul>
-				{onComposeFile && proposal.composeFile && (proposal.composeFiles?.length ?? 0) > 1 && (
+				{onComposeFile && (proposal.composeFiles?.length ?? 0) > 0 && (
 					<p className="mt-3 flex flex-wrap items-center gap-2 text-ui">
 						<span className="text-ink-2">The Compose file it reads</span>
 						<Pick
 							label="Compose file it reads"
-							value={proposal.composeFile}
+							value={proposal.composeFile ?? ''}
 							options={(proposal.composeFiles ?? []).map((f) => [f, f])}
 							onChange={onComposeFile}
+							disabled={!!reading}
 							className="font-mono"
 						/>
+						{reading && (
+							<span className="flex items-center gap-2 text-ink-2">
+								<Spinner /> Reading {reading}…
+							</span>
+						)}
 					</p>
 				)}
 				{readError && <FormError>{readError}</FormError>}
