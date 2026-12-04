@@ -125,6 +125,10 @@ func (s *Scheduler) Run(ctx context.Context) {
 // can no longer arrive. Leftover restore-test copies are removed and recorded
 // as skipped (Phase 8 rest).
 func (s *Scheduler) Recover(ctx context.Context) error {
+	// Only what the previous control server left: a restore claimed since
+	// this one started (the web server comes up while this runs) is its own
+	// (review of #1369).
+	started := s.d.now()
 	if _, err := s.d.Pool.Exec(ctx, `update backup_runs set status = 'failed', finished_at = $1,
 		reason = 'The control server restarted during this backup, so its result was lost. The next run backs it up again.'
 		where status = 'running'`, s.d.now()); err != nil {
@@ -139,9 +143,6 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	if err := s.d.recoverRevives(ctx); err != nil {
 		return err
 	}
-	// Only what the previous control server left: a restore claimed since
-	// this one started is its own (review of #1369).
-	started := s.d.now()
 	rows, err := s.d.Pool.Query(ctx, `select `+restoreCols+` from restores
 		where state in ('preparing', 'checking', 'applying') and not test and updated_at <= $1`, started)
 	if err != nil {
