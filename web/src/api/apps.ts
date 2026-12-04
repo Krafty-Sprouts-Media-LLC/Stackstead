@@ -81,6 +81,10 @@ export type ServiceGroup = {
 	afterDeploy?: string[] | null
 	watchPattern: string
 	watchEvery: string
+	/** The part whose image the release step runs in; empty for the first part built from the repository (#947). */
+	releasePart?: string
+	/** When registry watching last asked the registry; null before its first check (#947). */
+	watchChecked?: string | null
 }
 
 /** One service, as GET /services/{id} returns it. */
@@ -139,6 +143,27 @@ export const repositoriesQuery = (ws: string) =>
 		queryKey: ['github', ws, 'repositories'],
 		queryFn: async () =>
 			(await api<{ repositories: Repository[] }>(`${base(ws)}/github/repositories`)).repositories,
+	})
+
+/** An image a GitHub workflow of the part's repository pushes (internal/apps PushedImage, #887). */
+export type PushedImage = {
+	image: string
+	tags?: string[]
+	otherTags?: boolean
+	workflow: string
+	context?: string
+	likely?: boolean
+}
+
+/** GET services/{id}/pushed-images: the images its repository's workflows push, the part's own first. */
+export const pushedImagesQuery = (ws: string, service: string) =>
+	queryOptions({
+		queryKey: ['services', ws, service, 'pushed-images'],
+		queryFn: () =>
+			api<{ images: PushedImage[]; repo?: string; note?: string }>(
+				`${base(ws)}/services/${service}/pushed-images`,
+			),
+		staleTime: 60_000,
 	})
 
 /** One change waiting for a deploy (internal/deploys StagedChange). */

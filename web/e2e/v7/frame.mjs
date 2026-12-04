@@ -10,6 +10,9 @@ export const frame = {
 	name: 'frame',
 	draw: '#/app/telema/deployments',
 	live: '/apps/telema/deployments',
+	// The sidebar marks the open app (s7i-on) only once the app's name and id are known, a moment
+	// after the page itself is up (side-lists.tsx): wait for it, so the check never measures before it.
+	prepareLive: (page) => page.waitForSelector('[data-v7="s7i-on"]', { timeout: 15_000 }),
 	elements: [
 		{ name: 'side', data: SEED, draw: '.side' },
 		{ name: 's7ws', draw: '.s7ws' },

@@ -1,7 +1,7 @@
 // Tests for Add an app (docs/superpowers/plans/2026-11-21-add-an-app.md,
 // Task 5): the searchable repository list, what Stackstead found, the parts,
 // where it fits, what it needs, and the deploy.
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -818,14 +818,55 @@ describe('Add an app', () => {
 		expect(screen.getByRole('button', { name: /test-01/ })).toBeDisabled()
 	})
 
-	it('step 1 offers four ways in: two greyed as Coming soon, Dokploy opens the move', async () => {
+	it('says which server it came from, and which is chosen when that one cannot fit', async () => {
+		const big = { ...test01, id: 's2', name: 'apps-01', spec: '4 vCPU, 8 GB', freeMb: 6000 }
+		api(
+			{
+				'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+					body: {
+						proposal: { ...happy, parts: [{ ...happy.parts[0], memoryMb: 2048 }] },
+						servers: [big, { ...test01, fits: false }],
+					},
+				},
+			},
+			{
+				servers: [
+					{ id: 's1', name: 'test-01', status: 'online', cpuCount: 1, memTotalBytes: 2 ** 30 },
+					{ id: 's2', name: 'apps-01', status: 'online', cpuCount: 4, memTotalBytes: 8 * 2 ** 30 },
+				],
+			},
+		)
+		renderAt('/w1/new/app?server=s1')
+		expect(await screen.findByText(/1 vCPU, 1 GB\./)).toHaveTextContent('For test-01: 1 vCPU, 1 GB.')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		expect(
+			await screen.findByText(
+				'test-01 was chosen, but Happy needs about 2 GB and it has 824 MB. apps-01 is chosen instead.',
+			),
+		).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /apps-01/ })).toHaveAttribute('aria-pressed', 'true')
+	})
+
+	it('lists the repositories, and offers to share more on GitHub when none is called that', async () => {
+		api()
+		renderAt('/w1/new/app')
+		const list = await screen.findByRole('list', { name: 'Repositories' })
+		expect(within(list).getAllByRole('listitem').length).toBe(repos.length)
+		await userEvent.type(screen.getByLabelText('Repository'), 'zzz')
+		expect(screen.getByText(/No repository called “zzz”/)).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Share more on GitHub' })).toHaveAttribute(
+			'href',
+			'/w1/settings/github',
+		)
+	})
+
+	it('step 1 offers the ways in that are built, none Coming soon, and Dokploy opens the move', async () => {
 		api()
 		const router = renderAt('/w1/new/app')
-		const image = await screen.findByRole('radio', { name: /An image/ })
-		expect(image).toHaveAttribute('aria-disabled', 'true')
-		await userEvent.click(image)
-		expect(image).toHaveAttribute('aria-checked', 'false')
-		expect(screen.getByRole('radio', { name: 'GitHub' })).toBeChecked()
+		expect(await screen.findByRole('radio', { name: 'GitHub' })).toBeChecked()
+		// What is not built is not drawn (owner, 2026-12-04): no image, no Compose file, no Coming soon.
+		expect(screen.queryByRole('radio', { name: /An image|A Compose file/ })).toBeNull()
+		expect(screen.queryByText(/Coming soon/)).toBeNull()
 		await userEvent.click(screen.getByRole('radio', { name: 'From Dokploy' }))
 		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/imports'))
 	})
