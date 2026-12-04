@@ -248,6 +248,13 @@ func (r *Reconciler) dbUser(ctx context.Context, j proto.Job) proto.JobResult {
 			return fail("Could not prepare the password: " + err.Error())
 		}
 	}
+	// The part's other databases (#733): what the user owns there goes
+	// first, as a role that owns anything anywhere cannot be removed.
+	if u.Op == proto.DBUserDrop {
+		if err := pgUserExtras(ctx, execIn(ex, name), u.Op, u.User, owner, db, u.Database.Also); err != nil {
+			return fail(err.Error())
+		}
+	}
 	se, err := ex.ExecIn(ctx, name, []string{"psql", "-X", "-q", "-U", owner, "-d", db, "-v", "ON_ERROR_STOP=1", "-f", "-"},
 		strings.NewReader(userSQL(u.Op, u.User, owner, db, verifier)), io.Discard)
 	if err != nil {
@@ -258,6 +265,42 @@ func (r *Reconciler) dbUser(ctx context.Context, j proto.Job) proto.JobResult {
 			return res
 		}
 		return fail(strings.ReplaceAll(words, verifier, "…"))
+	}
+	// And in the other databases, what the owner made there goes to the
+	// data role, as in the main one.
+	if u.Op != proto.DBUserDrop {
+		if err := pgUserExtras(ctx, execIn(ex, name), u.Op, u.User, owner, db, u.Database.Also); err != nil {
+			return fail(err.Error())
+		}
+	}
+	return res
+}
+
+// dbMake runs a JobDBMake: another database in a running PostgreSQL part.
+func (r *Reconciler) dbMake(ctx context.Context, j proto.Job) proto.JobResult {
+	res := proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true}
+	fail := func(msg string) proto.JobResult {
+		res.OK, res.Message = false, msg
+		return res
+	}
+	m := j.DBMake
+	if m == nil || m.Database.Engine != "postgres" {
+		return fail("Only a PostgreSQL part holds more than one database.")
+	}
+	ex, ok := r.Driver.(ContainerExec)
+	if !ok {
+		return fail("This helper cannot reach into containers.")
+	}
+	name, err := r.runningContainer(ctx, m.Database.ServiceID)
+	if err != nil {
+		return fail("The database is not running, so nothing could be made in it now.")
+	}
+	owner, db := m.Database.PGUser(), m.Database.PGName()
+	if !waitPostgres(ctx, ex, name, owner, db) {
+		return fail(StartingUpWords)
+	}
+	if err := pgMakeDatabase(ctx, execIn(ex, name), owner, db, m.Name); err != nil {
+		return fail("The database " + m.Name + " could not be made: " + err.Error())
 	}
 	return res
 }

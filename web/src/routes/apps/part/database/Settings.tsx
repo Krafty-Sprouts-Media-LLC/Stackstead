@@ -37,6 +37,7 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { type DatabaseCtx, databaseOf, useDatabase } from '@/routes/apps/part/database/Connect'
+import { PartDatabases } from '@/routes/apps/part/database/MoreDatabases'
 import { Choices } from '@/routes/apps/part/database/NewDatabaseDialog'
 import {
 	baseVariable,
@@ -64,6 +65,8 @@ const PERSISTENCE: Record<string, string> = {
 export type DatabaseLines = {
 	/** Its lines in Parts & resources: engine, version and its own settings. */
 	parts: Line[]
+	/** A PostgreSQL part's databases, each its own address (#733); null otherwise. */
+	databases: ReactNode
 	/** The app's parts that get its address. */
 	links: ReactNode
 	/** Each linked part's own user. */
@@ -172,6 +175,7 @@ export function databaseLines(x: {
 
 	return {
 		parts,
+		databases: redis ? null : <WithDatabase s={s}>{(c) => <PartDatabases c={c} />}</WithDatabase>,
 		links: <WithDatabase s={s}>{(c) => <LinkedApps c={c} />}</WithDatabase>,
 		users: <WithDatabase s={s}>{(c) => <DatabaseUsers c={c} />}</WithDatabase>,
 		connect: [

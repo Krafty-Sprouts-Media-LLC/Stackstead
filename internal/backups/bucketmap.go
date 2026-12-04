@@ -419,6 +419,8 @@ func workspaceReadme(wsName string, ws uuid.UUID, st Storage, repo string, parts
 					fmt.Fprintf(&b, "  # replacing what is there, then start it (%s).\n", runs)
 				} else {
 					fmt.Fprintf(&b, "  restic dump %s database.dump > database.dump   # load it with pg_restore\n", sel)
+					fmt.Fprintf(&b, "  # A part with more than one database keeps them all in databases.tar (#733):\n")
+					fmt.Fprintf(&b, "  restic dump %s databases.tar | tar x   # then README.txt says how to join each database's parts\n", sel)
 				}
 			case PartVolumes:
 				fmt.Fprintf(&b, "  restic restore %s --target ./restored   # its volumes, in restored/data/<volume>\n", sel)

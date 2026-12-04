@@ -141,6 +141,7 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	}
 	_, err := s.d.Pool.Exec(ctx, `update restores set state = 'failed', updated_at = $1,
 		error = 'The control server restarted while this restore was ' || state || ', so it stopped there. Discard it, or use Undo if it had started switching.'
+			|| case when (detail->>'closed')::boolean then ' The live databases it closed for its last copy open again as soon as the server answers.' else '' end
 		where state in ('preparing', 'checking', 'applying') and not test`, s.d.now())
 	return err
 }
@@ -150,6 +151,11 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 	now := s.d.now()
 	if err := s.d.ShareKey(ctx); err != nil {
 		s.d.logf("backups: sharing the key: %v", err)
+	}
+	// Databases a stopped restore closed refuse writes until opened: this
+	// runs whatever the other steps do (#733 review 5).
+	if err := s.d.reopenClosed(ctx, now); err != nil {
+		s.d.logf("backups: opening databases a stopped restore closed: %v", err)
 	}
 	for _, step := range []struct {
 		name string
@@ -513,6 +519,11 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 		fail("The server did not say which restore point it made.")
 		return
 	}
+	if missed := missedDatabases(j.Backup, res.Backup); len(missed) > 0 {
+		// A helper from before #733 dumps the main database only.
+		fail("The server's helper backed up only the main database, not " + strings.Join(missed, ", ") + ". Update the helper on that server.")
+		return
+	}
 	var vols []string
 	if r.Part == PartVolumes && j.Backup != nil {
 		vols = j.Backup.Volumes
@@ -857,4 +868,19 @@ func (d *Deps) nearlyFull(ctx context.Context, ws, storage uuid.UUID, name strin
 	if d.Notify != nil {
 		d.Notify.StorageNearlyFull(ctx, ws, storage, name, used, limit)
 	}
+}
+
+// missedDatabases are the databases a backup job asked for that its result
+// does not hold (#733).
+func missedDatabases(b *proto.BackupJob, res *proto.BackupResult) []string {
+	if b == nil || b.Database == nil || len(b.Database.Also) == 0 {
+		return nil
+	}
+	var out []string
+	for _, n := range b.Database.Also {
+		if !slices.Contains(res.Databases, n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
