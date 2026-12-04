@@ -1,12 +1,13 @@
 # Move an app to another server (#546): design
 
-Status: design, fourth round. The owner answered the five questions on
+Status: design, fifth round. The owner answered the five questions on
 2026-12-04. The main session's reviews asked for seven changes, then three
 more (A's quiet time as a lease, A kept running until visitors move,
 writes revoked, A's forward routes), then three more (short Redis pauses
 renewed under the lease, the lease kept on disk, and the one exception
-named for the owner: after the disarm A has no time limit of its own); all
-are written in below. Nothing in it is built yet. The drawing is the V7 one
+named for the owner: after the disarm A has no time limit of its own), then
+one more (a Redis pause that lapsed answers "not quiet"); all are written
+in below. Nothing in it is built yet. The drawing is the V7 one
 (redesign/v7/views/apps.js, the app header's More menu, and
 redesign/v7/views/servers7.js, a server's rows), so nothing is redrawn.
 
@@ -201,6 +202,20 @@ load, so the quiet time grows with the database's size.
   stops; the part is removed with the rest at 7b. When the lease ends the
   quiet time, the helper stops pausing and sends `CLIENT UNPAUSE`, so writes
   come back at once rather than when the last pause runs out.
+- **A pause that lapsed is caught, not trusted.** A pause can run out with
+  nobody noticing: the helper was down for over 30 seconds, or Redis
+  restarted (a restart forgets the pause). Writes could then reach A after
+  step 5's final copy, while a restarted helper still says "still quiet".
+  So the helper records each renewal on disk with the lease (the time, and
+  Redis's `run_id` from `INFO server`, which changes on a restart). At each
+  renewal, and when asked "still quiet", it checks that every renewal since
+  step 5 came within 30 seconds of the one before and that Redis did not
+  restart since step 5. If a pause lapsed, or Redis restarted, or a renewal
+  failed, "confirm still quiet" answers **"not quiet"** with the reason,
+  and 7b goes back to A (A stays live, B's copies are removed), as for a
+  lease that ran out. A helper that restarts with a lease on disk counts
+  its own downtime: a gap over 30 seconds since the last recorded renewal
+  is a lapse.
 - **Parts with a volume**: stopped, as the table says.
 - **Hard time limit, held as a lease.** A's helper holds the quiet time
   as a lease: the control server renews it every 30 seconds while the move
@@ -214,13 +229,17 @@ load, so the quiet time grows with the database's size.
 - **Disarm before visitors move.** Step 7b first asks A's helper to confirm
   it is still quiet and to disarm the lease, in one step. From then A stays
   quiet until 7b removes its parts; it can never become writable after B
-  takes visitors. A lease that already ran out answers "not quiet", and 7b
-  does not start: writes may have reached A after the last backup, so A
-  stays live and B's copies are removed.
+  takes visitors. A lease that already ran out, or a Redis pause that
+  lapsed (above), answers "not quiet", and 7b does not start: writes may
+  have reached A after the last backup, so A stays live and B's copies are
+  removed. 7b's commit itself checks once more: the disarm's answer carries
+  the time of the last Redis renewal, and the transaction is written only
+  if that renewal was within 30 seconds of the commit; otherwise it asks
+  A's helper again, and goes back to A on "not quiet".
 - **The lease survives a helper restart.** Before it makes A quiet, the
   helper writes the lease to its state directory (as it keeps other state
-  there): the move's id, its end time, whether it is disarmed, and the undo
-  steps: the `ALTER SYSTEM` setting to reset, the memberships and `SELECT`
+  there): the move's id, its end time, whether it is disarmed, each Redis
+  renewal (above), and the undo steps: the `ALTER SYSTEM` setting to reset, the memberships and `SELECT`
   grants to give back or take away, the Redis parts to unpause, and the
   stopped parts to start. Each step is struck off as it is done. A helper
   that starts with a lease on disk keeps A quiet and asks the control server
@@ -261,8 +280,9 @@ load, so the quiet time grows with the database's size.
 - 7b's switch (`server_id`, the settings, the copies becoming the parts) is
   one transaction, written only after A's helper disarmed. If it was
   written, a restarted control server finishes the switch on B (fix
-  forward); if not, it asks A's helper again: still quiet and disarmed, it
-  goes on with 7b; otherwise it puts back.
+  forward); if not, it asks A's helper again: still quiet and disarmed,
+  with no Redis pause lapsed since step 5, it goes on with 7b; otherwise it
+  puts back.
 - A 7b whose transaction fails after the disarm (before any visitor reached
   B) puts back: the control server tells A's helper to end the quiet time,
   which a disarmed lease then does only on that explicit word.
