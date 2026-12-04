@@ -2,7 +2,7 @@
 
 Date: 2026-12-03. Issue: #1306. Drawing: `redesign/v7/views/envs7.js` and `environments.js` (Copies & previews).
 
-Status: proposed, revision 3. The owner's review of revision 1 (twelve points) is folded in below; each change is marked with its point number, such as **[R1]**. The secrets rule (**[R6]**) was decided by the owner on 2026-12-04 ("as proposed"). Nothing is built until this revision is reviewed. The back end is then built first, in its own pull request; the page waits for the owner's review.
+Status: approved by the owner on 2026-12-04 (revision 3 plus two additions: the preview builder's network, and IPv4-only preview networks). Revision 3. The owner's review of revision 1 (twelve points) is folded in below; each change is marked with its point number, such as **[R1]**. The secrets rule (**[R6]**) was decided by the owner on 2026-12-04 ("as proposed"). Nothing is built until this revision is reviewed. The back end is then built first, in its own pull request; the page waits for the owner's review.
 
 ## Context
 
@@ -175,6 +175,13 @@ Within the preview builder:
 
 **Order:** production deploys go before preview builds. The preview builder takes one build at a time, and the deploy queue hands a server's next slot to a waiting deploy of a copy that is not a preview before any preview build. The preview builder has its own memory limit (1 GB), so a preview build can't starve the app builder.
 
+**The preview builder is closed off like a preview (addition 1, owner's approval of revision 3).** A build of an outside pull request runs that pull request's code (its Dockerfile's `RUN` steps), so the builder gets the same walls as a running preview:
+- The `stackstead-buildkit-previews` container is attached only to its own preview-labelled bridge network, `stackstead-previews-build`. It is never started with Docker's `--network host`, and never joins an app's network.
+- BuildKit runs every build step in the builder container's own network namespace (its OCI worker, with no `network.host` entitlement granted), so the steps are behind the same rules.
+- The helper adds the same `DOCKER-USER` and `INPUT` rules to that network's bridge as to a preview's (see "Previews can't reach the server"): no `169.254.0.0/16`, no host, no published ports, no other networks. Outbound internet stays open for fetching packages.
+- The builder starts only once the rules are in place. If they can't be set, no preview builds on that server, as for a running preview.
+- A test asserts the builder's container settings (its network, no host network mode, no `network.host` entitlement) and that its network gets the rules.
+
 **Cleanup:** the preview builder's cache follows the same clean-up rules as the app builder's (size cap, nightly prune), with its own cap of 5 GB.
 
 ## The address [R10]
@@ -220,6 +227,7 @@ A preview runs code that nobody at the workspace has necessarily read. Its netwo
 - **In `INPUT`** (traffic to the server itself), new connections coming in on the preview's bridge are dropped. That covers the bridge's gateway address, the server's other addresses, and the helper's own ports. Replies to connections the proxy opened are allowed, so the proxy can still reach the preview.
 - Outbound internet stays open, so builds and apps can fetch what they need.
 - The rules are written with `iptables` (or `iptables-nft`, whichever Docker uses), named by the network's id, and checked again on every helper start.
+- **IPv4 only (addition 2, owner's approval of revision 3).** The rules above are `iptables` rules, so preview networks (and the preview builder's network) are made **IPv4-only**: created with IPv6 off, whatever the Docker daemon's defaults say. After creating one, the helper inspects it; if it has an IPv6 subnet or gateway anyway, it is removed and the preview fails as below, rather than running with an IPv6 path the rules don't cover. A container on an IPv4-only network has no IPv6 address or route, so it can't reach the server, its metadata service or other networks over IPv6. (`ip6tables` rules were the other choice; IPv4-only needs no second set of rules to keep in step.) A test asserts a preview network is made with IPv6 off and that one reporting IPv6 is refused.
 
 **If the rules can't be set** (the server has no iptables, or Docker manages its firewall in a way the helper doesn't recognise), the preview **doesn't start**: it shows "Failed: the server's firewall can't close previews off, so none run here". Nothing runs unprotected.
 
