@@ -4,6 +4,12 @@
 /** An app's tile takes its hue from its name in the dashboard; the drawing's sample apps carry a hue of their own. */
 const HUE = "The hue follows the app (from its name); the drawing's sample app has its own."
 
+// When the open app sits behind "All N apps" the check opens the list (prepareLive), so the rows
+// after the first come in another place and the button reads "Fewer"; the order is left to the other elements.
+const OPENED = true
+const OPENED_WHY =
+	'the open app was behind "All N apps" on this seed, so the check opened the list: the button then reads Fewer'
+
 const SEED = "the dev seed's own apps, servers, counts and person, not the drawing's sample"
 
 export const frame = {
@@ -45,7 +51,7 @@ export const frame = {
 		},
 		{ name: 's7h', draw: '.s7nav .s7h' },
 		{ name: 's7i', data: SEED, draw: '.s7nav a.s7i:not(.on)' },
-		{ name: 's7i-on', data: SEED, draw: '.s7nav a.s7i.on' },
+		{ name: 's7i-on', data: SEED, draw: '.s7nav a.s7i.on', noOrder: OPENED },
 		{ name: 'tile-xs', data: SEED, draw: '.s7i .mono-tile.xs' },
 		{
 			name: 'count-err',
@@ -60,7 +66,7 @@ export const frame = {
 			draw: '.s7i .s7m:not(.live)',
 			optional: 'every app on the dev seed needs you, so none shows its state dot',
 		},
-		{ name: 's7more', draw: '.s7more' },
+		{ name: 's7more', draw: '.s7more', noOrder: OPENED },
 		{ name: 's7foot', data: SEED, draw: '.s7foot' },
 		{ name: 'top', data: SEED, draw: '.top' },
 		{ name: 'crumbs', draw: '.crumbs' },
@@ -83,6 +89,7 @@ export const frame = {
 		{ name: 'tab-on', draw: '.tabs a.on' },
 	],
 	deliberate: {
+		's7more @text': OPENED_WHY,
 		'tile-lg background-color': HUE,
 		'tile-lg color': HUE,
 		'tile-xs background-color': HUE,
