@@ -31,10 +31,12 @@ The request is `{ "password": "…", "code": "123456" }`, sent from a full sessi
 
 The server checks, in order:
 
-1. **The limit first.** One attempt is taken from the **same `Limiter` key that signing in uses**
-   for this person (`email|ip`, `auth_handlers.go`). When it is used up, the request is refused
-   with `errRateLimited`, so this cannot be used to guess a password. A success resets it,
-   as signing in does.
+1. **The limits first.** The request takes one attempt from **both** keys that signing in uses:
+   - the password step's key, `email|ip`;
+   - the code step's key, `2fa|<user>` (`auth_handlers.go:215`).
+
+   When either key is used up, the request is refused with `errRateLimited`, so this cannot be
+   used to guess the password or the code. A success resets both, as signing in does.
 2. **The password, then the code.** Both are required. The issue says either one is enough, but
    the brief asks for both, and a stolen open session knows neither.
    - The password is checked first, with `VerifyPassword`. If it is wrong, the request stops
@@ -73,12 +75,34 @@ The server checks, in order:
 who hear that level (`people.go:155`), so an owner who muted it would not.
 
 The action therefore uses a new, **owner-only route**: `notify.ToOwners(ctx, tx, ws, msg)`.
-- It runs in the same transaction, once for each workspace the person belongs to.
-- It adds one **email** row to the outbox for each **owner** of that workspace, the person too
-  if they are an owner, addressed to the owner's own email.
-- It adds **no chat-channel rows**.
-- It uses a new level, `security`, that no person's level setting or mute applies to. Nobody can
-  turn it off: it is only for changes to the security of someone's account.
+It works the way invitations do (`invite.go:41-56`), not through channels:
+
+- **Which mail.** It picks mail the way `SendInvite` does: the workspace's own mail first, then
+  the installation's own mail. With neither set up, it queues nothing and Activity notes "no
+  mail set up", as invitations do. Stackstead's own mail is used **only for this notice**, which
+  is the case its rules allow: a notice about the installation's own accounts, sent to the
+  account's owners. Apps never get that mail.
+- **The queue.** `notification_outbox.channel_id` is `not null` (`00019_backups.sql:127`), and
+  `enqueueEmail` sends nothing without an email channel (`outbox.go:144-148`). So the migration
+  (1.8.0 numbering, 00120 or later) does two things:
+  - it makes `channel_id` **nullable**;
+  - it adds `recipient` and `mail_scope` (the workspace, or null for the installation's own
+    mail).
+
+  Each row without a channel is one email to one owner, through the chosen mail, on the
+  outbox's own retry path. It retries the same way, but is sent by a new branch that does not
+  look up a channel.
+- **Who.** One row for each **owner** of the workspace (the person too, if they are an owner),
+  to their own sign-in email. It runs in the same transaction, once for each workspace the
+  person belongs to.
+- **No chat channels.** It adds no chat-channel rows.
+- **The level.** It uses a new level, `security`:
+  - the outbox's level check (`00039_alert_routing_apps.sql:26-27`) is widened to allow it;
+  - no person's level setting or mute applies to it;
+  - `d.hold` (`outbox.go` about line 105) skips **quiet hours and the morning digest** for it,
+    so it goes out at once.
+
+  Nobody can turn it off: it is only for changes to the security of someone's account.
 
 The message:
 > **Two-step sign-in turned off**
@@ -116,10 +140,13 @@ It does not raise an alert, because nothing needs fixing.
   the caller's session and deploy tokens stay; there is one Activity line; one outbox
   message goes to each workspace's owners.
 - **Races:** two requests at once lead to one change and one Activity line.
-- **Limits:** wrong answers use the same limiter key as sign-in; after the limit, sign-in is
-  refused too.
+- **Limits:** wrong answers use both sign-in limiter keys (`email|ip` and `2fa|<user>`); after
+  the limit, sign-in's password and code steps are refused too.
 - **Owners:** only owners' email gets the message, a shared chat channel gets nothing, and an
-  owner who muted everything still gets it.
+  owner who muted everything still gets it, during quiet hours too, and not in a digest.
+- **Mail:** the message goes through the workspace's mail when it has its own, otherwise the
+  installation's. It is retried after a failure. With no mail set up, nothing is queued and
+  Activity says so.
 - **Web:** the panel shows Turn off only while two-step sign-in is on; the dialog needs both
   fields; an error keeps the dialog open; success shows "Off".
 
