@@ -227,7 +227,9 @@ func (s *server) sumTraffic(ctx context.Context, svcs []overviewService, rng met
 // own addresses of the sites the person sees (Home's Certificates, #862): how
 // many there are, how many are not valid (the proxy reported an error, or the
 // certificate has ended), and when the next one is renewed, which is
-// domains.RenewBefore before it ends. A failed read gives no certificates, so
+// domains.RenewBefore before it ends. It counts the `domains` rows, which
+// never hold a wildcard host (the workspace's app-domain wildcard is kept in
+// `certificates`), so Stackstead's own addresses are not counted. A failed read gives no certificates, so
 // Home leaves the line out rather than say they are fine.
 func (s *server) certSummary(ctx context.Context, svcs []overviewService, now time.Time) map[string]any {
 	ids := make([]uuid.UUID, 0, len(svcs))
