@@ -28,7 +28,8 @@ that learns generations; no offline-server wait (owner: "Drop it").
    - **Generation 1 is today's prefix**, `stackstead/wal/<db>/<timeline>` (`walg.go:107`), with no
      `g<n>` part. Nothing is moved or renamed; only generation 2 and later get `g<n>`.
    - **The generation number is learned from storage**, not the database: before making n+1, the
-     helper lists the `g<n>` prefixes in each storage and reads the bucket map README, and takes
+     helper lists the `g<n>` prefixes in **every** storage, and waits until every storage has
+     answered (a storage that is down holds step 1). It also reads the bucket map README, then takes
      one more than the highest it finds anywhere. A control server rebuilt from nothing therefore
      never reuses a number that already holds WAL under another key.
    - **Old prefixes are pruned by time, not count:** a prefix is deleted once its newest WAL file
@@ -90,7 +91,7 @@ in the dialog:
 
 ## The steps
 
-The steps are recorded in a new table, `backup_key_changes`. It holds the workspace, the state, one status for each storage, the earlier key's id, and the new key's id in each repository. Each step can be run again safely, so a control server restart resumes from the recorded state.
+The steps are recorded in a new table, `backup_key_changes`. It holds the workspace, the state, one status for each storage, the earlier key's id, and the new key's id in each repository. It also holds **one row for each database**: when its WAL switched, and when its new base finished. A restart never switches a database twice, and the earlier key's "until" date is counted from the latest recorded switch, never from the wrong server. Each step can be run again safely, so a control server restart resumes from the recorded state.
 
 | # | State | What happens | What the person sees |
 |---|---|---|---|
@@ -137,6 +138,18 @@ The code that has to learn generations:
   - `keys.go:248`, `ShareKey`'s wrap of the holder (each generation it is sharing);
   - `backup_handlers.go:255`;
   - and the callers listed below.
+
+  **Every read of `backup_key_wraps` goes through one function that takes the generation.**
+  Code that reads the table directly today changes to call it:
+  - `storages.go:366`, which feeds the storage check that runs `restic init` on a missing
+    repository (`agent/backup.go:311-314`): it asks for the **current** generation, so a storage
+    added after a change is never set up with the retired key;
+  - `restore.go:523` (the generation the points were made with);
+  - `scheduler.go:467` and `:728` (the current generation).
+
+  The existence checks ("does this server have a wrap") ask: `scheduler.go:309`, `:392`, `:409`
+  and `keys.go:113` for the **current** generation; `keys.go:211-212` (`ShareKey`) for **each
+  generation in use**, as below.
 - `ShareKey` (`keys.go:204-276`): today it skips any server that has **any** wrap
   (`not exists … backup_key_wraps`). It must check **each generation in use** (the current one,
   n+1 during a change, and the earlier one while kept) and wrap whichever is missing.
@@ -205,9 +218,11 @@ unreadable. Two guards:
 - **restic:** by `RESTIC_PASSWORD_FILE`, a file only root can read, removed after the job, as
   `localrestic.go` does today. For `key add`, the new password goes in `--new-password-file`,
   also a file. Never a command-line argument.
-- **WAL-G:** the derived key goes in WAL-G's **config file**, written for that one run, only
-  root can read it, and removed after, as `walgrestore.go:335-343` does today. Not the
-  environment, not a command-line argument.
+- **WAL-G:** today only base backups and restore pass the key in a config file
+  (`walgrestore.go:335-343`); archiving (wal-push) and `WALG.Run` pass `WALG_LIBSODIUM_KEY` in
+  the process environment (`walg.go:90`, `:603`, `:621`). This change **moves them to a config
+  file** too, written for that one run, only root can read it, removed after. No WAL-G run gets
+  the key from the environment or a command-line argument.
 - Neither key is ever written to a log, an Activity line, an error message or a job's
   output. Errors name the storage and the step, never the key.
 
