@@ -56,7 +56,14 @@ const projects = {
 				name: 'Telema',
 				createdAt: '2026-11-01T10:00:00Z',
 				environments: [
-					{ id: 'e1', name: 'production', serverId: 'sv1', serverName: 'apps-01', services: [WEB] },
+					{
+						id: 'e1',
+						name: 'production',
+						production: true,
+						serverId: 'sv1',
+						serverName: 'apps-01',
+						services: [WEB],
+					},
 				],
 			},
 		],

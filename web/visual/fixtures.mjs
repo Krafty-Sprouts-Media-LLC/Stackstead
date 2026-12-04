@@ -18,6 +18,7 @@ const TEME = {
 		{
 			id: 'e-teme',
 			name: 'production',
+			production: true,
 			serverId: 'srv-apps-01',
 			serverName: 'apps-01',
 			gitBranch: 'main',
@@ -222,6 +223,7 @@ const DEPLOYS = [
 		projectName: 'Teme',
 		environmentId: 'e-teme',
 		environmentName: 'production',
+		environmentProduction: true,
 		trigger: 'git',
 		tag: '91ab77e',
 		commit: '91ab77e' + '0'.repeat(33),

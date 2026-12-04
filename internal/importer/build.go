@@ -246,6 +246,12 @@ func build(ctx context.Context, tx pgx.Tx, d Deps, c actions.Call, m Move, rep R
 			return uuid.Nil, err
 		}
 		envs[e.DokployEnvID] = env
+		if e.Default {
+			// The first copy made took the mark; Dokploy's default is production (#1306).
+			if _, err := tx.Exec(ctx, `update projects set production_env_id = $2 where id = $1`, projectID, id); err != nil {
+				return uuid.Nil, err
+			}
+		}
 	}
 	envOf := itemEnvs(rep.Items)
 	made := map[string]uuid.UUID{} // Dokploy id -> service

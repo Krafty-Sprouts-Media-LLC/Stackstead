@@ -92,8 +92,9 @@ func (s *server) appMap(w http.ResponseWriter, r *http.Request) {
 	// Production first, then the oldest: the environment shown unless one is asked for.
 	rows, err := s.Pool.Query(ctx, `
 		select e.id, e.name, e.server_id, sv.name from environments e join servers sv on sv.id = e.server_id
+		join projects p on p.id = e.project_id
 		where e.project_id = $1 and e.workspace_id = $2
-		order by (lower(e.name) = 'production') desc, e.created_at, e.name`, id, ws)
+		order by (e.id is not distinct from p.production_env_id) desc, e.created_at, e.name`, id, ws)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return

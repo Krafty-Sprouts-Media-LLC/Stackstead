@@ -33,6 +33,7 @@ func (s *server) mountSearch(h func(string, http.HandlerFunc)) {
 type envPlace struct {
 	projectID      uuid.UUID
 	project, envNm string
+	production     bool // the app's production copy, by its stored mark
 }
 
 // visibleEnvironments returns the environments of the projects the actor may
@@ -51,8 +52,9 @@ func (s *server) visibleEnvironments(ctx context.Context, actor actions.Actor, w
 		pids = append(pids, p.ID)
 	}
 	// One query for every visible project's environments.
-	rows, err := s.Pool.Query(ctx, `select id, project_id, name from environments
-		where workspace_id = $1 and project_id = any($2) order by created_at`, ws, pids)
+	rows, err := s.Pool.Query(ctx, `select e.id, e.project_id, e.name, e.id is not distinct from p.production_env_id
+		from environments e join projects p on p.id = e.project_id
+		where e.workspace_id = $1 and e.project_id = any($2) order by e.created_at`, ws, pids)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -60,10 +62,11 @@ func (s *server) visibleEnvironments(ctx context.Context, actor actions.Actor, w
 	for rows.Next() {
 		var id, pid uuid.UUID
 		var name string
-		if err := rows.Scan(&id, &pid, &name); err != nil {
+		var prod bool
+		if err := rows.Scan(&id, &pid, &name, &prod); err != nil {
 			return nil, nil, nil, err
 		}
-		where[id] = envPlace{pid, names[pid], name}
+		where[id] = envPlace{pid, names[pid], name, prod}
 		ids = append(ids, id)
 	}
 	return where, ids, list, rows.Err()
