@@ -472,7 +472,7 @@ func imageVersion(inImage, inTag, image, tag string) (string, string, bool, erro
 		if image, err = checkImage(inImage); err != nil {
 			return "", "", false, err
 		}
-		image, pasted = splitPastedTag(image)
+		image, pasted = SplitPastedTag(image)
 	}
 	t := strings.TrimSpace(inTag)
 	if t != "" && strings.ContainsAny(t, " \t\n/") {
@@ -489,10 +489,10 @@ func imageVersion(inImage, inTag, image, tag string) (string, string, bool, erro
 	return image, tag, pasted != "", nil
 }
 
-// splitPastedTag takes the tag (or digest) off an image typed with it:
+// SplitPastedTag takes the tag (or digest) off an image typed with it:
 // ghcr.io/org/app:v2 is ghcr.io/org/app and v2; app@sha256:… is app and
 // latest@sha256:…, as Stackstead writes a pinned tag. "" when it has none.
-func splitPastedTag(ref string) (string, string) {
+func SplitPastedTag(ref string) (string, string) {
 	ref, digest, pinned := strings.Cut(ref, "@")
 	image, tag := ref, ""
 	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {

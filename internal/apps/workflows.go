@@ -210,7 +210,7 @@ func PushedImages(files map[string][]byte, repo string) []PushedImage {
 						continue
 					}
 					full, _ := fill(t)
-					image, tag := splitTag(full)
+					image, tag := services.SplitPastedTag(strings.TrimSpace(full))
 					if image == "" || strings.Contains(image, "${{") {
 						continue
 					}
@@ -256,16 +256,6 @@ func splitList(s string) []string {
 		}
 	}
 	return out
-}
-
-// splitTag splits image:tag; the tag is "" when none is written.
-func splitTag(s string) (string, string) {
-	s = strings.TrimSpace(s)
-	slash := strings.LastIndex(s, "/")
-	if i := strings.LastIndex(s, ":"); i > slash && i > 0 {
-		return s[:i], s[i+1:]
-	}
-	return s, ""
 }
 
 // rawTag is the fixed tag of a metadata rule (type=raw,value=latest).

@@ -290,3 +290,22 @@ func TestPartImagesGivesUpOnAHangingGitHub(t *testing.T) {
 		t.Fatal("PartImages waited on GitHub with no bound")
 	}
 }
+
+// #887 re-review: a tag written with a digest is split as a pasted image
+// is, so the image is not cut at the digest's colon.
+func TestPushedImagesWithADigest(t *testing.T) {
+	wf := `name: Publish
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/build-push-action@v6
+        with:
+          push: true
+          tags: ghcr.io/acme/web:v2@sha256:0123abcd
+`
+	got := PushedImages(map[string][]byte{".github/workflows/publish.yml": []byte(wf)}, "acme/shop")
+	if len(got) != 1 || got[0].Image != "ghcr.io/acme/web" || !slices.Equal(got[0].Tags, []string{"v2@sha256:0123abcd"}) {
+		t.Fatalf("got %+v", got)
+	}
+}
