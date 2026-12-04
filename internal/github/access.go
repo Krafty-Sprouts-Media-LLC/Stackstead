@@ -136,3 +136,13 @@ func (a *Access) refused(app *App, installationID int64, err error) error {
 	}
 	return err
 }
+
+// PreviewsMissing says what installation id still lacks for previews
+// (#1306, MissingForPreviews), asking GitHub as the app.
+func (a *Access) PreviewsMissing(ctx context.Context, id int64) (string, error) {
+	app, err := a.App(ctx)
+	if err != nil {
+		return "", err
+	}
+	return app.PreviewsMissing(ctx, id)
+}
