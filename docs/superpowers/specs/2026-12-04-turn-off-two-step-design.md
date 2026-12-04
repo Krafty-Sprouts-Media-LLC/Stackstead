@@ -125,10 +125,8 @@ It does not raise an alert, because nothing needs fixing.
 
 ## Questions for review
 
-1. The rule that requires two-step sign-in (Everyone / Owners / Nobody) is drawn but not built.
-   Should #36 also build it (a control-server setting, enforced at sign-in and here), or wait
-   for its own issue? Default: wait. This design leaves room for one check.
-2. Both password and code, or either one (as the issue says)? Default: both, as the brief asks.
-3. Should the person's own other sessions be signed out, or every session including the one
-   making the request? Default: keep the current one, through the new "all except this one"
-   helper.
+Answered by the owner on 2026-12-04, "All as recommended":
+1. There is no rule requiring two-step sign-in here; it gets its own issue. The check in step 3
+   waits for it.
+2. Both the password and a current code are required.
+3. The session making the request is kept, and every other one is signed out.
