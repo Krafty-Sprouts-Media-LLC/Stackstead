@@ -158,6 +158,29 @@ func temporaryLabel(ctx context.Context, q db.Querier, s services.Service, env s
 	return s.Name + "-" + pid[len(pid)-6:]
 }
 
+// TakenLabels are the names parts of the workspace already have in the copy
+// named production, the copy a new app's first part is made in: a new part
+// with one of them gets its project's short id in its address
+// (temporaryLabel), so Add an app cannot say the address before the app
+// exists (#1005). The name is the address scheme here, not the mark.
+func TakenLabels(ctx context.Context, q db.Querier, ws uuid.UUID) ([]string, error) {
+	rows, err := q.Query(ctx, `select distinct s.name from services s join environments e on e.id = s.environment_id
+		where s.workspace_id = $1 and e.name = 'production' order by 1`, ws)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
 // appHost is an app's address under the workspace's app domain.
 func appHost(service, env, domain string) string {
 	label := service

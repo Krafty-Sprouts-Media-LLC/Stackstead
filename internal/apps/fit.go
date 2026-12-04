@@ -98,24 +98,8 @@ func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]Server
 	return out, rows.Err()
 }
 
-// TakenNames are the names production parts of the workspace already have:
-// a new app's part with one of them gets its project's short id in its
-// Stackstead address (domains.temporaryLabel), so the page cannot say it
-// before the app exists (#1005).
+// TakenNames are the names a new app's part cannot have plainly in its
+// Stackstead address (#1005): see domains.TakenLabels.
 func TakenNames(ctx context.Context, q db.Querier, ws uuid.UUID) ([]string, error) {
-	rows, err := q.Query(ctx, `select distinct s.name from services s join environments e on e.id = s.environment_id
-		where s.workspace_id = $1 and e.name = 'production' order by 1`, ws)
-	if err != nil {
-		return nil, err
-	}
-	out := []string{}
-	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		out = append(out, n)
-	}
-	return out, rows.Err()
+	return domains.TakenLabels(ctx, q, ws)
 }
