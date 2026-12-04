@@ -262,6 +262,14 @@ export function searchOwnLog(of: OwnLogOf, s: LogSearch): Promise<LogPage> {
 	}))
 }
 
+/**
+ * Tells the control server that lines of Stackstead's own log were saved from
+ * the page, so Activity says who downloaded them and when (#880). The file is
+ * made in the browser; the download goes ahead even if this is not recorded.
+ */
+export const ownLogDownloaded = (of: OwnLogOf, format: 'log' | 'csv', lines: number) =>
+	api(`${ownLogBase(of)}/downloaded`, { method: 'POST', body: { format, lines } })
+
 /** The lines just before and after one line of Stackstead's own log. */
 export const ownLogAround = (of: OwnLogOf, cursor: string) =>
 	api<LogPage>(`${ownLogBase(of)}/around?cursor=${encodeURIComponent(cursor)}`)
