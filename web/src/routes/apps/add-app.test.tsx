@@ -3,12 +3,19 @@
 // where it fits, what it needs, and the deploy.
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Repository } from '@/api/apps'
 import { matchRepos } from '@/components/RepoPicker'
 import { type Proposal, proposalQuery, type ServerFit } from '@/routes/apps/add-app-queries'
 import { joinCommand, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+// Toasts are checked by what they say (#1005: Cancel).
+vi.mock('sonner', async (real) => {
+	const m = await real<typeof import('sonner')>()
+	return { ...m, toast: Object.assign(vi.fn(), m.toast) }
+})
 
 afterEach(() => localStorage.clear())
 
@@ -1063,5 +1070,181 @@ describe('Add an app, the Compose file it reads (#1127)', () => {
 		await userEvent.click(await screen.findByRole('option', { name: 'compose.yaml' }))
 		expect(await screen.findByText('Read compose.yaml, as asked')).toBeInTheDocument()
 		expect(tries).toBe(2)
+	})
+})
+
+describe('Add an app, the rest of the drawing (#1005)', () => {
+	const made = {
+		'POST /api/v1/workspaces/w1/apps': {
+			body: {
+				projectId: 'p1',
+				environmentId: 'e1',
+				groupId: 'g1',
+				serviceIds: ['v1'],
+				databaseIds: [],
+				services: { app: 'v1' },
+			},
+		},
+		'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+	}
+	const at = { ...test01, addressDomain: '203-0-113-7.sslip.io' }
+	const deployment = (status: string) => ({
+		'GET /api/v1/workspaces/w1/deployments/d1': {
+			body: { id: 'd1', status, log: 'Building app', groupId: 'g1', serviceId: null, serviceIds: ['v1'] },
+		},
+	})
+	async function open() {
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await screen.findByText(/not at the top/)
+	}
+
+	it('says the real Stackstead address, in the summary and under Its address', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: happy, servers: [at], takenNames: [] },
+			},
+		})
+		await open()
+		expect(screen.getByText('app.203-0-113-7.sslip.io')).toBeInTheDocument()
+		expect(screen.getByText('https://app.203-0-113-7.sslip.io')).toBeInTheDocument()
+	})
+
+	it('a name another app has gets another address, so it is not said', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: happy, servers: [at], takenNames: ['app'] },
+			},
+		})
+		await open()
+		expect(screen.queryByText(/sslip\.io/)).not.toBeInTheDocument()
+		expect(screen.getByText('Its Stackstead address')).toBeInTheDocument()
+	})
+
+	it('while it deploys there is Cancel and no Open; it cancels the deploy', async () => {
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: { ...happy, variables: [] }, servers: [at], takenNames: [] },
+			},
+			...made,
+			...deployment('running'),
+			'POST /api/v1/workspaces/w1/deploys/d1/cancel': { body: {} },
+		})
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		expect(await screen.findByText('Deploying Happy')).toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: 'Open Happy' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: 'The whole deploy, step by step' })).not.toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+		await waitFor(() =>
+			expect(
+				calls.some((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/deploys/d1/cancel'),
+			).toBe(true),
+		)
+	})
+
+	// Cancel before anything of it ran takes the app back, as the drawing
+	// says (owner, 2026-12-04); one that ran stays and does not go live.
+	for (const [removed, words] of [
+		[true, 'takes back an app that never ran: Stopped, and the form again'],
+		[false, 'leaves an app that ran: it does not go live'],
+	] as const) {
+		it(`Cancel ${words}`, async () => {
+			vi.mocked(toast).mockClear()
+			let cancelled = false
+			const calls = api({
+				'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+					body: { proposal: { ...happy, variables: [] }, servers: [at], takenNames: [] },
+				},
+				...made,
+				'GET /api/v1/workspaces/w1/deployments/d1': () => ({
+					body: {
+						id: 'd1',
+						status: cancelled ? 'cancelled' : 'running',
+						log: 'Building app',
+						groupId: 'g1',
+						serviceId: null,
+						serviceIds: ['v1'],
+					},
+				}),
+				'POST /api/v1/workspaces/w1/deploys/d1/cancel': () => {
+					cancelled = true
+					return { body: {} }
+				},
+				'POST /api/v1/workspaces/w1/apps/p1/cancel': { body: { removed } },
+			})
+			await open()
+			await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+			await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+			await waitFor(() =>
+				expect(
+					calls.some((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps/p1/cancel'),
+				).toBe(true),
+			)
+			if (removed) {
+				await waitFor(() =>
+					expect(toast).toHaveBeenCalledWith('Stopped', { description: 'Nothing was created.' }),
+				)
+				expect(await screen.findByRole('button', { name: 'Deploy Happy' })).toBeInTheDocument()
+			} else {
+				await waitFor(() => expect(toast).toHaveBeenCalledWith('Cancelling. Happy does not go live.'))
+				expect(screen.queryByRole('button', { name: 'Deploy Happy' })).not.toBeInTheDocument()
+			}
+		})
+	}
+
+	it('a deploy that went live as Cancel was pressed is left alone', async () => {
+		vi.mocked(toast).mockClear()
+		let live = false
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: { ...happy, variables: [] }, servers: [at], takenNames: [] },
+			},
+			...made,
+			'GET /api/v1/workspaces/w1/deployments/d1': () => ({
+				body: {
+					id: 'd1',
+					status: live ? 'succeeded' : 'running',
+					log: '',
+					groupId: 'g1',
+					serviceId: null,
+					serviceIds: ['v1'],
+				},
+			}),
+			'POST /api/v1/workspaces/w1/deploys/d1/cancel': () => {
+				live = true
+				return {
+					status: 422,
+					body: { error: { code: 'invalid', message: 'This deploy has already finished.' } },
+				}
+			},
+		})
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+		expect(await screen.findByText('Happy is live')).toBeInTheDocument()
+		expect(calls.some((c) => c.path === '/api/v1/workspaces/w1/apps/p1/cancel')).toBe(false)
+		expect(toast).not.toHaveBeenCalled()
+	})
+
+	it('live, it offers Open, its address and Add another app, and no Cancel', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: { ...happy, variables: [] }, servers: [at], takenNames: [] },
+			},
+			...made,
+			...deployment('succeeded'),
+		})
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		expect(await screen.findByText('Happy is live')).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Open Happy' })).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'app.203-0-113-7.sslip.io' })).toHaveAttribute(
+			'href',
+			'https://app.203-0-113-7.sslip.io',
+		)
+		expect(screen.getByRole('button', { name: 'Add another app' })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
 	})
 })

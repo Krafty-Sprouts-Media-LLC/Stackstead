@@ -500,6 +500,10 @@ func (d *Driver) List(ctx context.Context, serviceID string) ([]proto.ContainerS
 				cs.StartedAt, _ = time.Parse(time.RFC3339Nano, st.StartedAt)
 				if st.Health != nil {
 					cs.Health = string(st.Health.Status)
+					// The failing check's first line only (#1340).
+					if st.Health.Status == container.Unhealthy && len(st.Health.Log) > 0 && st.Health.Log[len(st.Health.Log)-1] != nil {
+						cs.HealthOutput = proto.HealthLine(st.Health.Log[len(st.Health.Log)-1].Output)
+					}
 				}
 			}
 		}

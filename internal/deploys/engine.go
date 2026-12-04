@@ -151,19 +151,20 @@ type Request struct {
 type Engine struct {
 	d EngineDeps
 
-	mu      sync.Mutex
-	jobs    map[string]chan proto.JobResult
-	locks   map[uuid.UUID]chan struct{} // one deploy per service at a time
-	active  map[uuid.UUID]bool          // deployments with a run going: one never runs twice at once (#988)
-	reqs    map[uuid.UUID]Request
-	done    map[uuid.UUID]chan struct{}
-	actuals map[uuid.UUID]proto.Actual
-	steps   *Steps
-	builds  map[string]stepID             // running build jobs, to the step their output belongs to
-	follow  map[string]func([]string)     // running build jobs, to who follows their lines (#925)
-	logs    map[string]func(proto.JobLog) // RunJob callers that take a job's output
-	runs    map[uuid.UUID]*runState
-	streams atomic.Uint32 // image copy stream ids handed out
+	mu       sync.Mutex
+	jobs     map[string]chan proto.JobResult
+	locks    map[uuid.UUID]chan struct{} // one deploy per service at a time
+	active   map[uuid.UUID]bool          // deployments with a run going: one never runs twice at once (#988)
+	reqs     map[uuid.UUID]Request
+	done     map[uuid.UUID]chan struct{}
+	actuals  map[uuid.UUID]proto.Actual
+	actualAt map[uuid.UUID]time.Time // when each server last said it (#1340)
+	steps    *Steps
+	builds   map[string]stepID             // running build jobs, to the step their output belongs to
+	follow   map[string]func([]string)     // running build jobs, to who follows their lines (#925)
+	logs     map[string]func(proto.JobLog) // RunJob callers that take a job's output
+	runs     map[uuid.UUID]*runState
+	streams  atomic.Uint32 // image copy stream ids handed out
 
 	pushMu sync.Mutex        // one push queued at a time
 	reg    *actions.Registry // for what the engine does on a person's behalf later (a rollback after a restore)
@@ -203,7 +204,7 @@ func NewEngine(ctx context.Context, d EngineDeps) (*Engine, error) {
 		return nil, err
 	}
 	return &Engine{d: d, jobs: map[string]chan proto.JobResult{}, locks: map[uuid.UUID]chan struct{}{},
-		active: map[uuid.UUID]bool{}, reqs: map[uuid.UUID]Request{}, done: map[uuid.UUID]chan struct{}{}, actuals: map[uuid.UUID]proto.Actual{},
+		active: map[uuid.UUID]bool{}, reqs: map[uuid.UUID]Request{}, done: map[uuid.UUID]chan struct{}{}, actuals: map[uuid.UUID]proto.Actual{}, actualAt: map[uuid.UUID]time.Time{},
 		steps: NewSteps(d.Pool, d.Box), builds: map[string]stepID{}, follow: map[string]func([]string){}, runs: map[uuid.UUID]*runState{},
 		logs: map[string]func(proto.JobLog){}}, nil
 }
@@ -279,6 +280,7 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 		}
 		e.mu.Lock()
 		e.actuals[serverID] = a
+		e.actualAt[serverID] = time.Now()
 		e.mu.Unlock()
 		if e.d.OnActual != nil {
 			go e.d.OnActual(context.WithoutCancel(ctx), serverID, a)
@@ -295,6 +297,14 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 			e.d.OnMessage(ctx, serverID, env)
 		}
 	}
+}
+
+// ActualSeen is Actual with when the server said it (#1340).
+func (e *Engine) ActualSeen(serverID uuid.UUID) (proto.Actual, time.Time, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	a, ok := e.actuals[serverID]
+	return a, e.actualAt[serverID], ok
 }
 
 // Actual returns what a server last said it runs.
@@ -583,7 +593,7 @@ func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID,
 		shown, source = short(req.Commit), services.SourceGit
 	}
 	id, err := Create(ctx, q, Deployment{WorkspaceID: req.WorkspaceID, EnvironmentID: envID, GroupID: req.GroupID, ServiceID: req.ServiceID,
-		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage,
+		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), StartedByToken: tokenBehind(req.Actor), Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage,
 		Images: req.images, Delivery: req.Delivery, Label: req.label, BatchID: req.batch, RollbackOf: req.rollbackOf})
 	if err != nil {
 		return uuid.Nil, req, nil, err
@@ -1086,7 +1096,19 @@ func (e *Engine) Check(ctx context.Context, req Request) ([]Problem, error) {
 	if err != nil {
 		return nil, err
 	}
-	return e.problems(ctx, plans), nil
+	out := e.problems(ctx, plans)
+	// A release step that runs in another part's image than the one it
+	// names is said before the deploy, not only in its log (#1195 low).
+	g := withGroup(ctx, e.d.Pool, req)
+	if len(plans) > 0 {
+		for _, rel := range releasesOf(ctx, e.d.Pool, req.WorkspaceID, g.GroupID, g.ServiceID, plans) {
+			if rel.note != "" {
+				what, todo, _ := strings.Cut(rel.note, ". ")
+				out = append(out, Problem{What: strings.ToUpper(what[:1]) + what[1:], ToDo: todo + ".", Warning: true})
+			}
+		}
+	}
+	return out, nil
 }
 
 // Along names the databases a dashboard deploy of the request takes along,
@@ -1127,17 +1149,21 @@ func (e *Engine) problems(ctx context.Context, plans []Plan) []Problem {
 func (e *Engine) waitWarnings(ctx context.Context, plans []Plan) []Problem {
 	var out []Problem
 	health := map[uuid.UUID]map[string]string{} // environment: part name to its health check kind
+	unread := map[uuid.UUID]bool{}              // environments whose parts could not be read
 	for _, p := range plans {
-		if len(p.Snapshot.Settings.WaitFor) == 0 {
+		env := p.Service.EnvironmentID
+		if len(p.Snapshot.Settings.WaitFor) == 0 || unread[env] {
 			continue
 		}
-		env := p.Service.EnvironmentID
 		if health[env] == nil {
-			health[env] = map[string]string{}
 			svcs, err := services.InEnvironment(ctx, e.d.Pool, p.Service.WorkspaceID, env)
 			if err != nil {
+				// Not known is not missing: no part's Start after is
+				// said to name nothing (#1195 low items).
+				unread[env] = true
 				continue
 			}
+			health[env] = map[string]string{}
 			for _, s := range svcs {
 				health[env][s.Name] = s.Settings.Health.Kind
 			}
@@ -1154,7 +1180,8 @@ func (e *Engine) waitWarnings(ctx context.Context, plans []Plan) []Problem {
 			case !ok:
 				out = append(out, Problem{What: p.Service.Name + "'s Start after names " + n + ", which is no part of this environment, so it does not wait for it",
 					ToDo: "Correct the name in " + p.Service.Name + "'s Settings, Health & restarts.", Warning: true})
-			case kind == "stays-up":
+			case kind == "stays-up" || kind == "":
+				// No kind saved is stays-up, as Settings.Check makes it.
 				out = append(out, Problem{What: p.Service.Name + " waits for " + n + ", which has no health check, so healthy only means it kept running for 10 seconds",
 					ToDo: "Give " + n + " a health check in its Settings, Health & restarts, so " + p.Service.Name + " starts once it is ready.", Warning: true})
 			}
@@ -1913,11 +1940,18 @@ func (r *deployRun) runHook(ctx context.Context, job hookJob, rels []release, wh
 // deploy of a group, each group's for a deploy of several, none for one
 // service on its own (a rollback of one service of a group).
 func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
+	return releasesOf(ctx, r.e.d.Pool, r.d.WorkspaceID, r.d.GroupID, r.d.ServiceID, plans)
+}
+
+// releasesOf are the release steps of a deploy of group, of service, or of
+// the plans' groups when neither is given. The deploy dialog's checks say
+// their notes too (#1195 low items).
+func releasesOf(ctx context.Context, q db.Querier, ws uuid.UUID, group, service *uuid.UUID, plans []Plan) []release {
 	var groups []uuid.UUID
 	switch {
-	case r.d.GroupID != nil:
-		groups = []uuid.UUID{*r.d.GroupID}
-	case r.d.ServiceID == nil:
+	case group != nil:
+		groups = []uuid.UUID{*group}
+	case service == nil:
 		for _, p := range plans {
 			if g := p.Service.GroupID; g != nil && !slices.Contains(groups, *g) {
 				groups = append(groups, *g)
@@ -1926,7 +1960,7 @@ func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
 	}
 	var out []release
 	for _, gid := range groups {
-		g, err := services.GetGroup(ctx, r.e.d.Pool, actions.Actor{Kind: actions.ActorSystem}, r.d.WorkspaceID, gid)
+		g, err := services.GetGroup(ctx, q, actions.Actor{Kind: actions.ActorSystem}, ws, gid)
 		if err != nil || len(g.ReleaseCommand)+len(g.BeforeRelease)+len(g.AfterDeploy) == 0 {
 			continue
 		}
@@ -2417,6 +2451,15 @@ func (e *Engine) buildImage(ctx context.Context, server, dep uuid.UUID, b proto.
 // personBehind is the person a deploy is theirs for: one acting from the
 // dashboard or with their own token (or through the assistant). A deploy
 // token, GitHub or the registry acts as the system and names nobody.
+// tokenBehind is the API token that started a deploy, when one did (#1339).
+func tokenBehind(a actions.Actor) *uuid.UUID {
+	if a.TokenID == uuid.Nil {
+		return nil
+	}
+	id := a.TokenID
+	return &id
+}
+
 func personBehind(a actions.Actor) *uuid.UUID {
 	if a.UserID == uuid.Nil || a.Kind != actions.ActorPerson && a.Kind != actions.ActorAssistant {
 		return nil
@@ -2568,16 +2611,35 @@ func refuseActive(ctx context.Context, q db.Querier, ws uuid.UUID, ids []uuid.UU
 		return nil
 	}
 	var name string
-	err := q.QueryRow(ctx, `select s.name from deployments d join services s on s.id = any(d.service_ids)
-		where d.workspace_id = $1 and d.status in ('queued', 'running', 'waiting') and s.id = any($2) order by s.name limit 1`, ws, ids).Scan(&name)
+	var id uuid.UUID
+	err := q.QueryRow(ctx, `select s.name, d.id from deployments d join services s on s.id = any(d.service_ids)
+		where d.workspace_id = $1 and d.status in ('queued', 'running', 'waiting') and s.id = any($2)
+		order by s.name, d.created_at desc, d.id limit 1`, ws, ids).Scan(&name, &id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return actions.Invalid("A deploy of " + name + " is already running. Wait for it to finish, then try again. If it is stuck, cancel it from Deployments first.")
+	return &RunningError{DeploymentID: id, refusal: actions.InvalidError{
+		Message: "A deploy of " + name + " is already running. Wait for it to finish, then try again. If it is stuck, cancel it from Deployments first."}}
 }
+
+// RunningError refuses a deploy because another deploy of the same parts is
+// queued, running or waiting (#977). The API answers it with 409 and code
+// deploy_running, with the running deployment's id, so a caller can tell
+// "try again shortly" from "your request is wrong" (#1341). It unwraps to
+// the actions.InvalidError it always was, so every place that shows an
+// invalid action's words (the assistant, MCP, a failed step) still does.
+type RunningError struct {
+	DeploymentID uuid.UUID
+	refusal      actions.InvalidError
+}
+
+func (e *RunningError) Error() string { return e.refusal.Message }
+
+// Unwrap gives the refusal as an actions.InvalidError.
+func (e *RunningError) Unwrap() error { return &e.refusal }
 
 // lockParts locks each part (in one fixed order, so two deploys cannot wait on
 // each other) until this transaction ends. A check and the write that follows

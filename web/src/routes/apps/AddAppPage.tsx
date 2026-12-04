@@ -316,6 +316,7 @@ function Proposed({
 		<Choose
 			proposal={data.proposal}
 			servers={data.servers}
+			takenNames={data.takenNames}
 			onComposeFile={pick}
 			reading={pending && q.isFetching ? composeFile : undefined}
 			readError={pending && q.isError ? (q.error as Error).message : undefined}
@@ -358,6 +359,7 @@ export function pickFirstFit<T extends { id: string; fits: boolean; buildsOff?: 
 function Choose({
 	proposal,
 	servers,
+	takenNames = [],
 	onComposeFile,
 	reading,
 	readError,
@@ -367,6 +369,8 @@ function Choose({
 }: {
 	proposal: Proposal
 	servers: ServerFit[]
+	/** Names other apps' parts have, whose address this app's part cannot have (#1005). */
+	takenNames?: string[]
 	/** Reads the repository again with another of its Compose files (#1127). */
 	onComposeFile?: (file: string) => void
 	/** The Compose file being read instead, while it is. */
@@ -515,6 +519,14 @@ function Choose({
 		})
 	const todo = stillOut.length ? (proposal.todo ?? []) : []
 	const chosen = fits.find((s) => s.id === server)
+	// Its Stackstead address on the chosen server, as it will be (#1005);
+	// a name another app has gets another, so none is said then.
+	const host =
+		// A part on the web with no port gets no address (create makes it private).
+		web?.port && chosen?.addressDomain && !takenNames.includes(web.name)
+			? `${web.name}.${chosen.addressDomain}`
+			: ''
+	const liveAt = !web ? '' : ownDomain ? domain.trim() : host
 	const progress = useFirstDeploy(deploymentId ?? '')
 	if (deploymentId)
 		return (
@@ -534,7 +546,14 @@ function Choose({
 					projectId={projectId}
 					progress={progress}
 					todo={todo}
+					address={liveAt}
 					onAnother={onAnother}
+					onStopped={() => {
+						// Nothing of it is left: deploying again makes it anew.
+						setDeploymentId(null)
+						setMade(null)
+						setDomainDone(false)
+					}}
 				/>
 			</Page>
 		)
@@ -594,7 +613,7 @@ function Choose({
 							web
 								? ownDomain
 									? domain.trim() || 'Your domain'
-									: 'Its Stackstead address'
+									: host || 'Its Stackstead address'
 								: 'None, kept private',
 						],
 						[
@@ -814,9 +833,16 @@ function Choose({
 					) : (
 						<p className="mt-3 flex items-center gap-2 text-ui">
 							<LockIcon className="size-4 text-ok-ink" aria-hidden="true" />
-							<span className="text-ink-2">
-								Its Stackstead address, ready the moment it is live, with HTTPS
-							</span>
+							{host ? (
+								<>
+									<span className="font-mono">https://{host}</span>
+									<span className="text-note text-ink-3">ready the moment it is live, with HTTPS</span>
+								</>
+							) : (
+								<span className="text-ink-2">
+									Its Stackstead address, ready the moment it is live, with HTTPS
+								</span>
+							)}
 						</p>
 					)}
 				</Section>

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -379,3 +380,47 @@ esac
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A restore that fails quoting rows (#1316) says only its first line, with
+// the quoted values hidden: no row reaches the terminal or the journal.
+func TestRehearseFailureQuotesNoRow(t *testing.T) {
+	t.Setenv("STACKSTEAD_RESTORE_ACCESS_KEY_ID", "id")
+	t.Setenv("STACKSTEAD_RESTORE_SECRET_KEY", "secret")
+	w := newRehearsalWorld(t)
+	d := w.deps()
+	d.LoadDump = func(context.Context, io.Reader) error {
+		return errors.New("pg_restore: error: COPY failed for table \"people\": invalid input syntax: \"alice@example.com\"\nCONTEXT: COPY people, line 3: \"3\talice@example.com\tsecret-value\"")
+	}
+	// Reading the dump stops too, with pg_restore's words: they reach the
+	// progress lines, which must not quote the row either.
+	restic := d.Restic
+	d.Restic = func(ctx context.Context, repo proto.Repo, pw []byte, args []string, in io.Reader, out io.Writer) (string, error) {
+		if slices.Contains(args, "dump") {
+			return "", errors.New("pg_restore: error: COPY failed for table \"people\": \"alice@example.com\"\nCONTEXT: \"secret-value\"")
+		}
+		return restic(ctx, repo, pw, args, in, out)
+	}
+	var stdout strings.Builder
+	err := rehearse(context.Background(), w.cfg, []string{"start", "--kit", w.kit(), "--report", filepath.Join(t.TempDir(), "r.txt")}, &stdout, d)
+	if err == nil {
+		t.Fatal("a failed restore passed")
+	}
+	if s := stdout.String(); strings.Contains(s, "alice@example.com") || strings.Contains(s, "secret-value") || !strings.Contains(s, "also stopped") {
+		t.Fatalf("the progress lines quote a row: %q", s)
+	}
+	if s := err.Error(); strings.Contains(s, "alice@example.com") || strings.Contains(s, "secret-value") || strings.Contains(s, "\n") {
+		t.Fatalf("the error quotes a row: %q", s)
+	}
+	if !strings.Contains(err.Error(), "COPY failed") || !strings.Contains(err.Error(), "--remove-rehearsal") {
+		t.Fatalf("the error no longer says what failed or what to do: %q", err)
+	}
+}
+
+// The rebuild's progress lines (restore-platform) quiet every error too.
+func TestQuietLogfHidesRows(t *testing.T) {
+	var b strings.Builder
+	quietLogf(&b)("stopped: %v (%s)", errors.New("ERROR: \"alice@example.com\"\nCONTEXT: \"secret-value\""), "plain")
+	if s := b.String(); strings.Contains(s, "alice") || strings.Contains(s, "secret-value") || s != "stopped: ERROR: \"…\" (plain)\n" {
+		t.Fatalf("got %q", s)
+	}
+}

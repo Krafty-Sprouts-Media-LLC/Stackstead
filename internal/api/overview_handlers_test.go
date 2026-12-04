@@ -4,9 +4,12 @@ package api_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // overviewSetup makes a project with one service on main-01 and returns the
@@ -222,5 +225,39 @@ func TestOverviewCompareDay(t *testing.T) {
 	}
 	if code, _ := e.do(c, "GET", base+"/overview?range=24h&compare=year", nil); code != 422 {
 		t.Fatalf("bad compare = %d", code)
+	}
+}
+
+// Home's Certificates (#862): how many certificates the proxies report for the
+// person's addresses, how many are not valid, and when the next renews.
+func TestOverviewCertificates(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	base, svc, _ := overviewSetup(t, e, c, ws)
+	ctx := context.Background()
+	_, out := e.do(c, "GET", base+"/overview?range=1h", nil)
+	if got, _ := out["certificates"].(map[string]any); got["count"] != 0.0 || got["nextRenewAt"] != nil {
+		t.Fatalf("no addresses, certificates = %v", out["certificates"])
+	}
+	in := func(host string, ends time.Time, lastErr string) {
+		t.Helper()
+		cert := fmt.Sprintf(`{"host":%q,"notAfter":%q,"lastError":%q}`, host, ends.Format(time.RFC3339), lastErr)
+		if _, err := e.deps.Pool.Exec(ctx, `insert into domains (id, workspace_id, service_id, host, cert) values ($1, $2, $3, $4, $5::jsonb)`,
+			uuid.NewString(), ws, svc, host, cert); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	in("a.example.com", now.Add(71*24*time.Hour), "")
+	in("b.example.com", now.Add(100*24*time.Hour), "")
+	in("c.example.com", now.Add(90*24*time.Hour), "the challenge failed")
+	_, out = e.do(c, "GET", base+"/overview?range=1h", nil)
+	got, _ := out["certificates"].(map[string]any)
+	if got["count"] != 3.0 || got["notValid"] != 1.0 {
+		t.Fatalf("certificates = %v, want 3 with 1 not valid", got)
+	}
+	at, err := time.Parse(time.RFC3339, got["nextRenewAt"].(string))
+	if err != nil || at.Before(now.Add(40*24*time.Hour)) || at.After(now.Add(42*24*time.Hour)) {
+		t.Fatalf("nextRenewAt = %v (%v), want about 41 days from now", got["nextRenewAt"], err)
 	}
 }
