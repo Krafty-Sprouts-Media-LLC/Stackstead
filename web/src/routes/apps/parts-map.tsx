@@ -129,9 +129,9 @@ type Line = { id: string; d: string; bad: boolean; label: string }
  * (owner, 2026-12-04, #1361).
  */
 export function laneCenters(partLanes: number, visitors: boolean): number[] {
-	const X = ({ 1: [10, 55], 2: [9, 40, 77], 3: [8.5, 30.5, 56.5, 82.5] } as Record<number, number[]>)[partLanes] ?? [
-		9, 40, 77,
-	]
+	const X = ({ 1: [10, 55], 2: [9, 40, 77], 3: [8.5, 30.5, 56.5, 82.5] } as Record<number, number[]>)[
+		partLanes
+	] ?? [9, 40, 77]
 	return visitors ? X : X.slice(1)
 }
 
