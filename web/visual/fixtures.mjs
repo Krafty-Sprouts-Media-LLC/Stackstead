@@ -180,7 +180,17 @@ const SERVERS = [
 		cpuCount: 8,
 		lastSeenAt: ago(0),
 		agentVersion: '1.3.3',
-		latest: { cpuPct: 23, memUsedBytes: 6.6 * GB, diskUsedBytes: 129 * GB },
+		latest: {
+			cpuPct: 23,
+			memUsedBytes: 6.6 * GB,
+			diskUsedBytes: 129 * GB,
+			// What Stackstead itself uses here (#781): the memory sentence names it apart.
+			own: [
+				{ name: 'helper', memBytes: 60 * MB },
+				{ name: 'proxy', memBytes: 40 * MB },
+				{ name: 'docker', memBytes: 180 * MB },
+			],
+		},
 		statusSentence: 'Online',
 	},
 	{

@@ -282,6 +282,7 @@ func Run(ctx context.Context, o RunOptions) error {
 					}
 					m.LogCounts = logs.Counts()
 					m.Databases = rec.DatabaseStats(ctx)
+					m.Own = rec.OwnUse(ctx)
 				}
 				buf.push(m)
 				select {
