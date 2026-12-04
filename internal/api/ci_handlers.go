@@ -311,9 +311,8 @@ func (s *server) addHealth(ctx context.Context, part map[string]any, ws, sid, se
 	// older or broken helper sent more, then the part's secrets are hidden.
 	// When they can't be loaded, the line isn't shown at all.
 	if line := proto.HealthLine(reason); line != "" {
-		mask, err := variables.MaskerFor(ctx, s.Pool, s.Box, ws, sid, variables.Live)
-		if err == nil {
-			part["reason"] = proto.HealthLine(mask(line))
+		if hidden, ok := s.hideValues(ctx, ws, sid, line); ok {
+			part["reason"] = hidden
 			return
 		}
 	}
@@ -321,6 +320,36 @@ func (s *server) addHealth(ctx context.Context, part map[string]any, ws, sid, se
 	if strings.HasPrefix(reason, "It ") {
 		part["reason"] = reason
 	}
+}
+
+// hideValues hides in a health check's line every value the part has
+// (#1340: never variable values): its secrets, with the start of one cut at
+// the line's end (MaskerFor, #1126); its plain values; and, through the
+// cleaner, its linked databases' secrets, their encoded forms and common
+// secret shapes. Then a cut line's mark is shortened to "…". ok is false
+// when the values can't be loaded: the line is then not shown.
+func (s *server) hideValues(ctx context.Context, ws, sid uuid.UUID, line string) (string, bool) {
+	mask, err := variables.MaskerFor(ctx, s.Pool, s.Box, ws, sid, variables.Live)
+	if err != nil {
+		return "", false
+	}
+	clean, err := variables.CleanerFor(ctx, s.Pool, s.Box, ws, sid)
+	if err != nil {
+		return "", false
+	}
+	res, err := variables.Resolve(ctx, s.Pool, s.Box, ws, sid, nil, variables.Live)
+	if err != nil {
+		return "", false
+	}
+	plain := make([]string, 0, len(res.Env))
+	for _, v := range res.Env {
+		plain = append(plain, v)
+	}
+	line = clean(variables.MaskValues(plain, mask(line)))
+	if body, cut := strings.CutSuffix(line, proto.LineCutMark); cut {
+		line = body + "…"
+	}
+	return line, true
 }
 
 // partHealth is one word for a part's copies (#1340): stopped when none

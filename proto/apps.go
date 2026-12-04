@@ -577,15 +577,21 @@ func DecodeFrame(b []byte) (uint32, []byte, error) {
 
 // HealthLine is what a health check's output may say about it (#1340): its
 // first line that is not blank, trimmed, at most 200 characters. Never the
-// rest, which can be log lines.
+// rest, which can be log lines. A line cut short ends with LineCutMark, so
+// a secret cut in two still has its start hidden (variables.MaskValues,
+// #1126); a line that already ends so is not cut again.
 func HealthLine(out string) string {
 	for line := range strings.Lines(out) {
-		if line = strings.TrimSpace(line); line != "" {
-			if r := []rune(line); len(r) > 200 {
-				line = string(r[:200])
-			}
-			return line
+		if line = strings.TrimSpace(line); line == "" {
+			continue
 		}
+		if body, ok := strings.CutSuffix(line, strings.TrimSpace(LineCutMark)); ok && len([]rune(strings.TrimSpace(body))) <= 200 {
+			return strings.TrimSpace(body) + LineCutMark
+		}
+		if r := []rune(line); len(r) > 200 {
+			line = string(r[:200]) + LineCutMark
+		}
+		return line
 	}
 	return ""
 }

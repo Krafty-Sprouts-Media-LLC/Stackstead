@@ -90,7 +90,7 @@ Each part in that answer also says how it is **now**, as its server last told St
 ```
 
 - `health` is `healthy`, `starting` (a copy is still being checked), `unhealthy`, `stopped` (no copy runs, or the part is paused), or `unknown` while its server hasn't reported since the control server started. A part without a health check of its own counts as `healthy` while it runs, since it passed Stackstead's check when it was deployed.
-- `reason`, only when `unhealthy`: the first line of the failing health check's output, at most 200 characters, with the part's secret values hidden; or a sentence such as *It keeps restarting (last exit code 1).* Never log lines or variable values.
+- `reason`, only when `unhealthy`: the first line of the failing health check's output, at most 200 characters, with the part's variable values (secret or not) and its databases' passwords hidden; or a sentence such as *It keeps restarting (last exit code 1).* Never log lines or variable values.
 - `lastSeenAt` is when the server last reported (every 30 seconds while connected, and after each change it applies), so an old time means the helper is offline.
 - Read it again later to check again: it is always the current state, whichever deployment id you read it through.
 

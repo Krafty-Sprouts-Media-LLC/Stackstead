@@ -24,6 +24,10 @@ func TestDeployToken_ReadsEachPartsHealth(t *testing.T) {
 		map[string]any{"name": "DB_PASSWORD", "value": "hunter2-very-secret", "secret": true}); code != 200 {
 		t.Fatalf("set secret = %d %v", code, out)
 	}
+	if code, out := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/environments/"+env+"/variables",
+		map[string]any{"name": "DB_HOST", "value": "inner-db-host-77"}); code != 200 {
+		t.Fatalf("set plain value = %d %v", code, out)
+	}
 	code, byHand := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/services/"+svc+"/deploy", map[string]any{"tag": "v1"})
 	if code != 200 {
 		t.Fatalf("deploy = %d %v", code, byHand)
@@ -71,13 +75,19 @@ func TestDeployToken_ReadsEachPartsHealth(t *testing.T) {
 	if p := part(); p["health"] != "starting" {
 		t.Fatalf("starting: %v", p)
 	}
-	long := "connection refused for postgres://app:hunter2-very-secret@db:5432 " + strings.Repeat("x", 400) + "\nsecond line of the check"
+	long := "connection refused for postgres://app:hunter2-very-secret@inner-db-host-77:5432 " + strings.Repeat("x", 400) + "\nsecond line of the check"
 	report(proto.ContainerState{Name: "web-1", ServiceID: svc, State: "running", Health: "unhealthy", HealthOutput: long})
 	p := part()
 	reason, _ := p["reason"].(string)
-	if p["health"] != "unhealthy" || !strings.HasPrefix(reason, "connection refused") || strings.Contains(reason, "hunter2") ||
-		strings.Contains(reason, "second line") || len([]rune(reason)) > 200 {
+	if p["health"] != "unhealthy" || !strings.HasPrefix(reason, "connection refused") || strings.Contains(reason, "hunter2") || strings.Contains(reason, "inner-db-host") ||
+		strings.Contains(reason, "second line") || len([]rune(reason)) > 201 {
 		t.Fatalf("unhealthy: %v", p)
+	}
+	// A secret cut in two at 200 characters keeps no visible start (#1126).
+	cut := strings.Repeat("y", 190) + " hunter2-very-secret and more"
+	report(proto.ContainerState{Name: "web-1", ServiceID: svc, State: "running", Health: "unhealthy", HealthOutput: proto.HealthLine(cut)})
+	if p := part(); strings.Contains(p["reason"].(string), "hunter") || !strings.HasSuffix(p["reason"].(string), "…") {
+		t.Fatalf("cut secret: %v", p)
 	}
 	// An older helper sends no output: the reason still says what is wrong.
 	report(proto.ContainerState{Name: "web-1", ServiceID: svc, State: "running", Health: "unhealthy"})
@@ -98,7 +108,11 @@ func TestHealthLine_FirstLineCapped(t *testing.T) {
 	if got := proto.HealthLine("  \n  curl: (7) refused \nmore"); got != "curl: (7) refused" {
 		t.Fatalf("got %q", got)
 	}
-	if got := proto.HealthLine(strings.Repeat("é", 300)); len([]rune(got)) != 200 {
-		t.Fatalf("len = %d", len([]rune(got)))
+	got := proto.HealthLine(strings.Repeat("é", 300))
+	if body, ok := strings.CutSuffix(got, proto.LineCutMark); !ok || len([]rune(body)) != 200 {
+		t.Fatalf("cut line = %q", got)
+	}
+	if again := proto.HealthLine(got); again != got {
+		t.Fatalf("a cut line was cut again: %q", again)
 	}
 }
