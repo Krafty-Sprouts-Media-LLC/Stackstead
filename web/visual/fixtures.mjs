@@ -517,7 +517,7 @@ function overview() {
 
 /** Home's Now: the latest lines of Activity, as v6 draws them. */
 const ACTIVITY = [
-	[4, 'github', 'GitHub', 'deploy.start', 'started a deploy of Teme', 'push to main, f3a90c1', 'Teme'],
+	[4, 'github', 'GitHub', 'deploy.start', 'started a deploy of biobele', 'push to main, f3a90c1', 'biobele'],
 	[
 		21,
 		'system',
@@ -527,7 +527,7 @@ const ACTIVITY = [
 		'out of memory, the 3rd time',
 		"Teme's web",
 	],
-	[30, 'github', 'GitHub', 'deploy.start', 'started a deploy of Teme', '', 'Teme'],
+	[30, 'github', 'GitHub', 'deploy.start', 'started a deploy of Beleteye', '', 'Beleteye'],
 	[41, 'user', 'You', 'server.add', 'added the server apps-01', '', 'apps-01'],
 	[135, 'user', 'You', 'deploy.start', 'deployed Teme', '', 'Teme'],
 	[190, 'system', 'Stackstead', 'alert.raise', 'raised an alert on apps-01', '', 'apps-01'],

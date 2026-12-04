@@ -610,7 +610,12 @@ SCREENS.server7 = {
 		['facts strip', 'dl[aria-label^="What apps-01 is"]', '.v7c-facts'],
 		['fact name', 'dl[aria-label^="What apps-01 is"] dt', '.v7c-facts dt', { text: true }],
 		// Under System: when security updates install (#863), as servers7.js writes it.
-		['system note', 'dl[aria-label^="What apps-01 is"] [data-v7="v7c-fact-n"] @1', '.v7c-facts dd.n @2', { text: true }],
+		[
+			'system note',
+			'dl[aria-label^="What apps-01 is"] [data-v7="v7c-fact-n"] @1',
+			'.v7c-facts dd.n @2',
+			{ text: true },
+		],
 	],
 	// Kept on purpose (each needs the owner's OK):
 	//  - the tile holds an icon and no text, so its font properties cannot show;
@@ -861,18 +866,21 @@ SCREENS.activity7 = {
 		['who', 'main tbody tr:nth-child(2) td:first-child > span > *', '.tb7-r .logo'],
 		['what', 'main tbody tr:first-child td:nth-child(2) > span', '.tb7-r:first-child .ac7'],
 		['when', 'main tbody tr:first-child td:last-child', '.tb7-r:first-child > span:last-child'],
-		// The person and the thing acted on, both in bold ("Stackstead restarted Telema's worker").
+		// The drawing logs new lines at its top as it runs, so which row is first varies: the rows
+		// GitHub did are found by GitHub's mark, in both pages.
+		// The person and the thing acted on, both in bold ("GitHub started a deploy of biobele").
 		[
 			'bold names',
-			'main tbody tr:nth-child(2) td:nth-child(2) b',
-			'.tb7-r:nth-child(2) .ac7 b',
-			{
-				each: true,
-				same: [{ live: "Teme's web", drawing: "Telema's worker", why: 'the sample data names another part' }],
-			},
+			'main tbody tr:has(svg[data-glyph="github"]) td:nth-child(2) b',
+			'.tb7-r:has(svg path[d^="M15 22v-4"]) .ac7 b',
+			{ each: true },
 		],
 		// GitHub's mark, on the rows GitHub did.
-		['GitHub mark', 'main tbody tr:first-child td:first-child svg', '.tb7-r:first-child svg'],
+		[
+			'GitHub mark',
+			'main tbody tr td:first-child svg[data-glyph="github"]',
+			'.tb7-r svg:has(path[d^="M15 22v-4"])',
+		],
 	],
 	// Kept on purpose: the sample workspaces differ (how many lines, who did the newest),
 	// so the table's height and the first row's mark follow the data.
