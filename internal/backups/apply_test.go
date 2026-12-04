@@ -818,7 +818,7 @@ func TestLostFreezeAnswerStillOpensTheKeptDatabases(t *testing.T) {
 		a.d.WaitRestores()
 	}
 	var said int
-	_ = a.pool.QueryRow(ctx, `select count(*) from activity where summary like '%was deleted, so shop no longer need opening again%'`).Scan(&said)
+	_ = a.pool.QueryRow(ctx, `select count(*) from activity where summary like '%was deleted, so shop no longer needs opening again%'`).Scan(&said)
 	if len(reopened) != 0 || closed(id) || said != 1 {
 		t.Fatalf("with the live part deleted: opened %v, still closed %v, said %d times; want done, said once", reopened, closed(id), said)
 	}

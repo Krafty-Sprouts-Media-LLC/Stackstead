@@ -536,7 +536,8 @@ func (d *Deps) reopenKeptSay(ctx context.Context, x Restore, say bool) bool {
 			ws := x.WorkspaceID
 			_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Backups",
 				Action: "backup.restore.reopen", TargetKind: "service", TargetID: m.Live.String(),
-				Summary: m.Name + " was deleted, so " + strings.Join(m.Kept, ", ") + " no longer need opening again after its restore."})
+				Summary: m.Name + " was deleted, so " + strings.Join(m.Kept, ", ") + map[bool]string{true: " no longer needs", false: " no longer need"}[len(m.Kept) == 1] +
+					" opening again after its restore."})
 			continue
 		}
 		if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Reopen: m.Kept, Database: m.liveRef()}); err != nil {
