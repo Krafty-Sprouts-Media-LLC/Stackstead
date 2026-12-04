@@ -100,7 +100,7 @@ OOMKill{ServiceID (empty: not a part), Job ("backup", "base-backup", "restore", 
 
 **`server-oom`, on the server.** Severity: Outage.
 
-- **Fires** when the whole server ran out of memory in the last 5 minutes: a server-wide kill in a part or a job, or a rise in `/proc/vmstat` that no tracked container explains (steps 1 to 4 above). A kill at any cap, a part's or a job's, never fires it.
+- **Fires** when the whole server ran out of memory in the last 5 minutes: a server-wide kill in a part or a job, or a kill outside every tracked container that is server-wide by its kernel line or, without one, while the server was near full (steps 1 to 4 above). A kill at any cap, a part's, a job's, the builder's or another program's, never fires it.
 - **Stays quiet** when every kill in those 5 minutes is explained by parts whose Crashing alert is open: Crashing already says it.
 - **Clears** after 30 minutes with none.
 - **Words**: "edge-01 ran out of memory: the kernel killed 3 processes in 5 minutes: shop-web's node ×2 (no memory limit), redis-server ×1 outside Stackstead's apps." With no kernel log, the list is left out and the count stays.
