@@ -49,7 +49,16 @@ export type Var = {
 
 /** What Stackstead would make from a repository (internal/apps Proposal). */
 export type Proposal = {
-	repo: { installationId: number; repoId: number; fullName: string; defaultBranch: string }
+	repo: {
+		installationId: number
+		repoId: number
+		fullName: string
+		defaultBranch: string
+		composeFile?: string
+	}
+	/** The Compose file read, and every one the repository has, to read another (#1127). */
+	composeFile?: string
+	composeFiles?: string[]
 	name: string
 	found: string[]
 	parts: Part[]
@@ -97,12 +106,12 @@ export function withLists(p: Proposal): Proposal {
 }
 
 /** GET /workspaces/{ws}/apps/proposal */
-export const proposalQuery = (ws: string, installationId: number, repoId: number) =>
+export const proposalQuery = (ws: string, installationId: number, repoId: number, composeFile = '') =>
 	queryOptions({
-		queryKey: ['apps', ws, 'proposal', installationId, repoId],
+		queryKey: ['apps', ws, 'proposal', installationId, repoId, composeFile],
 		queryFn: async () => {
 			const r = await api<{ proposal: Proposal; servers: ServerFit[]; takenNames?: string[] }>(
-				`/api/v1/workspaces/${ws}/apps/proposal?installationId=${installationId}&repoId=${repoId}`,
+				`/api/v1/workspaces/${ws}/apps/proposal?installationId=${installationId}&repoId=${repoId}${composeFile ? `&composeFile=${encodeURIComponent(composeFile)}` : ''}`,
 			)
 			return {
 				...r,

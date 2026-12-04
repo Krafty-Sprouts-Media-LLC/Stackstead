@@ -919,6 +919,160 @@ describe('Add an app', () => {
 	})
 })
 
+describe('Add an app, the Compose file it reads (#1127)', () => {
+	it('says the file it read and reads another when one is picked', async () => {
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						composeFile: 'compose.prod.yaml',
+						composeFiles: ['compose.prod.yaml', 'compose.yaml'],
+					},
+					servers: [test01],
+				},
+			},
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2&composeFile=compose.yaml': {
+				body: {
+					proposal: {
+						...happy,
+						found: ['Read the repository', 'Read compose.yaml, as asked'],
+						composeFile: 'compose.yaml',
+						composeFiles: ['compose.yaml', 'compose.prod.yaml'],
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		const pick = await screen.findByRole('combobox', { name: 'Compose file it reads' })
+		expect(pick).toHaveTextContent('compose.prod.yaml')
+		await userEvent.click(pick)
+		await userEvent.click(await screen.findByRole('option', { name: 'compose.yaml' }))
+		expect(await screen.findByText('Read compose.yaml, as asked')).toBeInTheDocument()
+		expect(calls.some((c) => c.path.endsWith('&composeFile=compose.yaml'))).toBe(true)
+	})
+
+	it('keeps the file it read when another cannot be read', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						composeFile: 'compose.prod.yaml',
+						composeFiles: ['compose.prod.yaml', 'compose.yaml'],
+					},
+					servers: [test01],
+				},
+			},
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2&composeFile=compose.yaml': {
+				status: 502,
+				body: { error: { code: 'github', message: 'GitHub did not answer.' } },
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('combobox', { name: 'Compose file it reads' }))
+		await userEvent.click(await screen.findByRole('option', { name: 'compose.yaml' }))
+		expect(await screen.findByText(/GitHub did not answer/)).toBeInTheDocument()
+		expect(screen.getByRole('combobox', { name: 'Compose file it reads' })).toHaveTextContent(
+			'compose.prod.yaml',
+		)
+	})
+
+	it('offers the files even when none could be read', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: { ...happy, composeFile: '', composeFiles: ['compose.yaml'] },
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		expect(await screen.findByRole('combobox', { name: 'Compose file it reads' })).toBeInTheDocument()
+	})
+
+	it('keeps the name, the server and the values typed when another file is read', async () => {
+		const prod = {
+			...happy,
+			composeFile: 'compose.prod.yaml',
+			composeFiles: ['compose.prod.yaml', 'compose.yaml'],
+		}
+		const test02 = { ...test01, id: 's2', name: 'test-02' }
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: prod, servers: [test01, test02] },
+			},
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2&composeFile=compose.yaml': {
+				body: {
+					proposal: { ...prod, found: ['Read compose.yaml, as asked'], composeFile: 'compose.yaml' },
+					servers: [test01, test02],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		const name = await screen.findByLabelText('Its name')
+		await userEvent.clear(name)
+		await userEvent.type(name, 'Shop')
+		await userEvent.type(screen.getByLabelText(/FAL_KEY/), 'fal-123')
+		await userEvent.click(screen.getByRole('button', { name: /test-02/ }))
+		await userEvent.click(screen.getByRole('combobox', { name: 'Compose file it reads' }))
+		await userEvent.click(await screen.findByRole('option', { name: 'compose.yaml' }))
+		expect(await screen.findByText('Read compose.yaml, as asked')).toBeInTheDocument()
+		expect(screen.getByLabelText('Its name')).toHaveValue('Shop')
+		expect(screen.getByLabelText(/FAL_KEY/)).toHaveValue('fal-123')
+		expect(screen.getByRole('button', { name: /test-02/ })).toHaveAttribute('aria-pressed', 'true')
+	})
+
+	it('picking again the file that could not be read reads it again', async () => {
+		let tries = 0
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						composeFile: 'compose.prod.yaml',
+						composeFiles: ['compose.prod.yaml', 'compose.yaml'],
+					},
+					servers: [test01],
+				},
+			},
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2&composeFile=compose.yaml': () =>
+				++tries === 1
+					? { status: 502, body: { error: { code: 'github', message: 'GitHub did not answer.' } } }
+					: {
+							body: {
+								proposal: {
+									...happy,
+									found: ['Read compose.yaml, as asked'],
+									composeFile: 'compose.yaml',
+									composeFiles: ['compose.yaml', 'compose.prod.yaml'],
+								},
+								servers: [test01],
+							},
+						},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('combobox', { name: 'Compose file it reads' }))
+		await userEvent.click(await screen.findByRole('option', { name: 'compose.yaml' }))
+		expect(await screen.findByText(/GitHub did not answer/)).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('combobox', { name: 'Compose file it reads' }))
+		await userEvent.click(await screen.findByRole('option', { name: 'compose.yaml' }))
+		expect(await screen.findByText('Read compose.yaml, as asked')).toBeInTheDocument()
+		expect(tries).toBe(2)
+	})
+})
+
 describe('Add an app, the rest of the drawing (#1005)', () => {
 	const made = {
 		'POST /api/v1/workspaces/w1/apps': {

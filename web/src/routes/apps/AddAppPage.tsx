@@ -20,6 +20,7 @@ import { useEffect, useState } from 'react'
 import { type Repository, repositoriesQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
+import { Pick } from '@/components/confirm'
 import { Empty } from '@/components/empty'
 import { Go } from '@/components/link'
 import { matchRepos } from '@/components/RepoPicker'
@@ -279,9 +280,24 @@ function Proposed({
 	onAnother: () => void
 }) {
 	const w = useCurrentWorkspace()
-	const q = useQuery(proposalQuery(w.id, repo.installationId, repo.repoId))
+	// A Compose file the person picked to read instead (#1127).
+	const [composeFile, setComposeFile] = useState('')
+	// The file last read fine: a pick that cannot be read keeps it (#804).
+	const [readFile, setReadFile] = useState('')
+	const q = useQuery(proposalQuery(w.id, repo.installationId, repo.repoId, composeFile))
+	const last = useQuery({
+		...proposalQuery(w.id, repo.installationId, repo.repoId, readFile),
+		enabled: false,
+	})
+	useEffect(() => {
+		if (q.data) setReadFile(composeFile)
+	}, [q.data, composeFile])
+	// While a picked file is read, or when it cannot be, the file read
+	// before stays on the page with all the person changed (#1127 review).
+	const pending = composeFile !== readFile && !q.data
+	const data = q.data ?? (pending ? last.data : undefined)
 	// A proposal already read stays, even if a later read fails (#804).
-	if (!q.data)
+	if (!data)
 		return (
 			<Page lead="Reading the repository.">
 				{code}
@@ -294,11 +310,16 @@ function Proposed({
 				)}
 			</Page>
 		)
+	// Picking again the file that could not be read reads it again.
+	const pick = (f: string) => (f === composeFile && q.isError ? void q.refetch() : setComposeFile(f))
 	return (
 		<Choose
-			proposal={q.data.proposal}
-			servers={q.data.servers}
-			takenNames={q.data.takenNames}
+			proposal={data.proposal}
+			servers={data.servers}
+			takenNames={data.takenNames}
+			onComposeFile={pick}
+			reading={pending && q.isFetching ? composeFile : undefined}
+			readError={pending && q.isError ? (q.error as Error).message : undefined}
 			prefer={prefer}
 			code={code}
 			onAnother={onAnother}
@@ -339,6 +360,9 @@ function Choose({
 	proposal,
 	servers,
 	takenNames = [],
+	onComposeFile,
+	reading,
+	readError,
 	prefer,
 	code,
 	onAnother,
@@ -347,6 +371,12 @@ function Choose({
 	servers: ServerFit[]
 	/** Names other apps' parts have, whose address this app's part cannot have (#1005). */
 	takenNames?: string[]
+	/** Reads the repository again with another of its Compose files (#1127). */
+	onComposeFile?: (file: string) => void
+	/** The Compose file being read instead, while it is. */
+	reading?: string
+	/** Why the Compose file last picked could not be read. */
+	readError?: string
 	prefer?: string
 	code: React.ReactNode
 	onAnother: () => void
@@ -358,6 +388,14 @@ function Choose({
 	const [domain, setDomain] = useState('')
 	// The release step, as proposed; the person can change or clear it (#1195).
 	const [release, setRelease] = useState(joinCommand(proposal.releaseStep ?? []))
+	// Another Compose file read: its parts and release step are the new
+	// file's; the name, the server and the values typed stay (#1127 review).
+	const [readFrom, setReadFrom] = useState(proposal)
+	if (readFrom !== proposal) {
+		setReadFrom(proposal)
+		setParts(proposal.parts)
+		setRelease(joinCommand(proposal.releaseStep ?? []))
+	}
 	// Its address: Stackstead's own, the person's, or none (kept private).
 	const [address, setAddress] = useState<'stackstead' | 'own' | 'none'>('stackstead')
 	const ownDomain = address === 'own'
@@ -653,6 +691,25 @@ function Choose({
 						</li>
 					))}
 				</ul>
+				{onComposeFile && (proposal.composeFiles?.length ?? 0) > 0 && (
+					<p className="mt-3 flex flex-wrap items-center gap-2 text-ui">
+						<span className="text-ink-2">The Compose file it reads</span>
+						<Pick
+							label="Compose file it reads"
+							value={proposal.composeFile ?? ''}
+							options={(proposal.composeFiles ?? []).map((f) => [f, f])}
+							onChange={onComposeFile}
+							disabled={!!reading}
+							className="font-mono"
+						/>
+						{reading && (
+							<span className="flex items-center gap-2 text-ink-2">
+								<Spinner /> Reading {reading}…
+							</span>
+						)}
+					</p>
+				)}
+				{readError && <FormError>{readError}</FormError>}
 			</Section>
 
 			<Section title="What it is" count={`${kept.length} ${kept.length === 1 ? 'part' : 'parts'}`}>

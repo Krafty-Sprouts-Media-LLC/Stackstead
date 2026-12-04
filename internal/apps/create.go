@@ -229,6 +229,8 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	if err != nil {
 		return actions.Result{}, err
 	}
+	// The Compose file the person chose is read again (#1127).
+	repo.ComposeFile = in.Repo.ComposeFile
 	in.Repo = repo
 	p, err := Read(ctx, r, in.Repo)
 	if err != nil {
