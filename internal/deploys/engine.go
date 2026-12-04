@@ -583,7 +583,7 @@ func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID,
 		shown, source = short(req.Commit), services.SourceGit
 	}
 	id, err := Create(ctx, q, Deployment{WorkspaceID: req.WorkspaceID, EnvironmentID: envID, GroupID: req.GroupID, ServiceID: req.ServiceID,
-		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage,
+		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), StartedByToken: tokenBehind(req.Actor), Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage,
 		Images: req.images, Delivery: req.Delivery, Label: req.label, BatchID: req.batch, RollbackOf: req.rollbackOf})
 	if err != nil {
 		return uuid.Nil, req, nil, err
@@ -2441,6 +2441,15 @@ func (e *Engine) buildImage(ctx context.Context, server, dep uuid.UUID, b proto.
 // personBehind is the person a deploy is theirs for: one acting from the
 // dashboard or with their own token (or through the assistant). A deploy
 // token, GitHub or the registry acts as the system and names nobody.
+// tokenBehind is the API token that started a deploy, when one did (#1339).
+func tokenBehind(a actions.Actor) *uuid.UUID {
+	if a.TokenID == uuid.Nil {
+		return nil
+	}
+	id := a.TokenID
+	return &id
+}
+
 func personBehind(a actions.Actor) *uuid.UUID {
 	if a.UserID == uuid.Nil || a.Kind != actions.ActorPerson && a.Kind != actions.ActorAssistant {
 		return nil
