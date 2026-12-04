@@ -1,6 +1,6 @@
 # 0016: Alerts on out-of-memory kills (#306)
 
-Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04, two rounds). This is the design only. It is built in this PR after review.
+Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04, three rounds). This is the design only. It is built in this PR after review.
 
 ## The question
 
@@ -30,14 +30,15 @@ The helper runs as root on the server, so it can read these three sources direct
 | `/proc/vmstat` `oom_kill` | every out-of-memory kill on the server, whatever the process | kernel 4.13 |
 | The kernel log, `/dev/kmsg`, lines starting `oom-kill:` | for each kill: `constraint` (`CONSTRAINT_MEMCG` = a limit, `CONSTRAINT_NONE` = the whole server), `task_memcg` (whose cgroup) and `task` (the process name) | kernel 4.19 |
 
-**For each copy and each of Stackstead's own jobs**, the helper finds the container's cgroup once, from `/proc/<pid>/cgroup` of its main process (Docker's `State.Pid`). It keeps that path until the container changes, so the same code works for both the systemd and the cgroupfs driver. Stackstead's own jobs are the one-off containers (`stackstead.oneoff`) it starts with a memory cap and no part. A release step or a scheduled run is also a one-off, but it carries its part's label, so its kills are that part's.
+**For each copy, each of Stackstead's own jobs and its builder**, the helper finds the container's cgroup once, from `/proc/<pid>/cgroup` of its main process (Docker's `State.Pid`). It keeps that path until the container changes, so the same code works for both the systemd and the cgroupfs driver. Stackstead's own jobs are the one-off containers (`stackstead.oneoff`) it starts with a memory cap and no part, plus the image builder, which runs all the time under its own cap. A release step or a scheduled run is also a one-off, but it carries its part's label, so its kills are that part's.
 
 | Job | Where | Cap |
 |---|---|---|
 | backup (restic) | `restic.go:106` | 512 MB |
 | database archive base backup (wal-g) | `walgbase.go:177` | 1 GB |
-| database restore (wal-g) | `walgrestore.go:347` | 2 GB |
-| file jobs | `files.go:155` | 256 MB |
+| database restore (wal-g) | `walgrestore.go:347`, `:363` | 2 GB |
+| file jobs | `files.go:155`, `:208` | 256 MB |
+| the image builder (BuildKit) | `docker/builder.go:61`, `OOMKilled` read at `:324` | its set memory |
 
 With every sample (each 15 s) the helper reads two counters from each tracked cgroup's `memory.events`. It sends how much each rose since the last sample:
 
@@ -46,7 +47,9 @@ With every sample (each 15 s) the helper reads two counters from each tracked cg
 
 On cgroup v1 the same counters are in `memory.oom_control`, read the same way. A counter that went down means the cgroup was made again (Docker restarted the copy), and the new value counts as the rise.
 
-**How a cap kill is told from a server-wide kill, without the kernel log.** A kill in a container whose `oom` rose in the same read is a kill at its cap. A kill where only `oom_kill` rose is a server-wide kill that landed in it. The kernel log, when readable, confirms it per kill (`CONSTRAINT_MEMCG` or `CONSTRAINT_NONE`), but the counters decide alone when it is not. **A kill at a cap is never counted as server-wide**, whoever's cap it is.
+**How a cap kill is told from a server-wide kill, without the kernel log.** A kill in a container whose `oom` rose in the same read is a kill at its cap. A kill where only `oom_kill` rose is a server-wide kill that landed in it. The kernel log, when readable, confirms it per kill (`CONSTRAINT_MEMCG` or `CONSTRAINT_NONE`), but the counters decide alone when it is not. **A kill at a cap is never counted as server-wide**, whoever's cap it is. That includes caps Stackstead does not track: another program's container with a memory limit, or a systemd service with `MemoryMax`. A kernel line with `CONSTRAINT_MEMCG` is never server-wide, whichever cgroup it names.
+
+**The server's own memory in each sample.** With every sample the helper also reads `MemAvailable` and `MemTotal` from `/proc/meminfo`. The server counts as **near full** in a sample when `MemAvailable` is under 5% of `MemTotal` in that sample or the one before. The kernel's server-wide killer runs only when memory is that short, so this is the test used wherever the kernel log is missing.
 
 **Kills in Stackstead's own jobs** never raise a part's alert. At its cap, the job fails as today. Its failure, such as the backup failing alert or the file job's error, now says why: "The backup ran out of memory at its 512 MB cap." It raises no server alert.
 
@@ -58,10 +61,14 @@ How the job's failure knows it was memory: a one-off is removed as soon as it en
 2. **The kernel log.** When the cgroup is already gone, the kernel log line for that kill decides, if it was read: `CONSTRAINT_MEMCG` for that container's cgroup (its `task_memcg`, and `oom_memcg` where the kernel prints it) is a kill at its cap, and `CONSTRAINT_NONE` is server-wide.
 3. **The paired events, and a guess only without the log.** With neither the counters nor the log line, the `oom` and `die` pair that `exits.go` already makes places the kill:
    - **In one of Stackstead's own jobs:** always at its cap. A job is a short task under a tight cap, removed at once, so its kill must never be left over to fire the server alert.
-   - **In a part:** at its cap when the part has a cap and its last sample was at 90% of it or more; otherwise a server-wide kill in that part. This is the only place a guess is made.
+   - **In a part:** server-wide when the server was near full in that sample; otherwise at its cap if it has one. A part with no cap can only be killed server-wide. This is the only place a guess is made.
 
    Either way the kill is that part's or that job's. A part's is told by Crashing, as today, and not again.
-4. **What is left over.** The server's own count is `/proc/vmstat`'s `oom_kill`. A rise there that steps 1 to 3 do not explain is a kill outside every tracked container (outside the apps). Only that leftover, plus the server-wide kills found in steps 2 and 3, feeds the server alert. The server count of each 15-second sample is settled one sample late, so the events of that sample have arrived before it is compared.
+4. **What is left over.** The server's own count is `/proc/vmstat`'s `oom_kill`. A rise there that steps 1 to 3 do not explain is a kill outside every tracked container. Its kernel line decides it when there is one: `CONSTRAINT_NONE` is server-wide, and `CONSTRAINT_MEMCG` is another program at its own cap, recorded but never alerted. With no kernel line, the leftover counts as server-wide **only when the server was near full** in that sample; otherwise it was another program at its own cap. Only server-wide kills, from steps 2 to 4, feed the server alert.
+
+**Timing.** Attribution waits for the kernel log:
+- The helper reads `/dev/kmsg` as soon as Docker's `oom` event arrives, as well as with each sample.
+- Each kill, and each sample's server count, is settled one sample (15 s) late. By then the kill's kernel line and its paired events have arrived before steps 2 to 4 look for them.
 
 **The kernel log.** With every sample the helper also reads the new `oom-kill:` lines in `/dev/kmsg`:
 
@@ -140,6 +147,9 @@ One PR, this one, after review:
    - a copy gone before the read, attributed through its paired events, with no server alert;
    - a job at its cap, with its container still there (`OOMKilled`) and already gone (paired events): the job's failure names memory, and no alert is raised;
    - a part's kill told apart by the kernel log line before any guess;
+   - the builder killed at its cap: no server alert;
+   - another program's capped container, or a systemd `MemoryMax` service, killed at its cap, with and without the kernel log: no server alert while the server has memory;
+   - a part with no kernel line, decided by whether the server was near full in that sample;
    - `EPIPE` from the kernel log;
    - both alerts firing, clearing and staying quiet during a deploy;
    - Crashing taking precedence.
