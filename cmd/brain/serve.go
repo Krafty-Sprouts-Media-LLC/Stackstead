@@ -48,6 +48,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/previews"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/reach"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/rehearsal"
@@ -372,6 +373,9 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	}
 	dnsRecords = certs
 	go certs.Loop(runCtx)
+	// Previews follow their pull requests (#1306): each nudged one is read
+	// from GitHub, and waiting ones move on when there is room.
+	go (&previews.Engine{Pool: pool, Pull: ghAccess.Pull, Logf: logf}).Run(runCtx)
 	watcher := &registry.Watcher{Pool: pool, Box: box, Deploy: engine.Deploy, Logf: logf}
 	go watcher.Run(runCtx)
 	// Newer database versions within their major, once a day (#710).

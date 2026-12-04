@@ -49,3 +49,32 @@ func TestPreviewRules_ReadByAllChangedByAdmins(t *testing.T) {
 		t.Fatal("marked")
 	}
 }
+
+// #1306 step 3: everyone in the workspace sees the app's previews; only
+// admins allow or decline an outside pull request's commit.
+func TestPreviews_ListedForAllAllowedByAdmins(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	pid, _, _, _ := e.project(t, owner, ws)
+	dev, _ := e.join(owner, ws, "dev@example.com", "developer")
+	id := "0193a5c0-0000-7000-8000-000000000061"
+	if _, err := e.deps.Pool.Exec(context.Background(), `insert into previews (id, workspace_id, project_id, installation_id, repo_id, repo, number, title, head_sha, outside, outside_reason, state, asked_at)
+		values ($1, $2, $3, 42, 7, 'acme/shop', 61, 'Fix typo', 'bbbbbbb1', true, 'from a fork', 'waiting_approval', now())`, id, ws, pid); err != nil {
+		t.Fatal(err)
+	}
+	code, r := e.do(dev, "GET", "/api/v1/workspaces/"+ws+"/projects/"+pid+"/previews/list", nil)
+	list, _ := r["previews"].([]any)
+	if code != 200 || len(list) != 1 || list[0].(map[string]any)["state"] != "waiting_approval" {
+		t.Fatalf("list = %d %v", code, r)
+	}
+	allow := "/api/v1/workspaces/" + ws + "/previews/" + id + "/allow"
+	if code, _ := e.do(dev, "POST", allow, map[string]any{"sha": "bbbbbbb1"}); code != 403 {
+		t.Fatalf("developer allow = %d, want 403", code)
+	}
+	if code, out := e.do(owner, "POST", allow, map[string]any{"sha": "bbbbbbb0"}); code != 422 {
+		t.Fatalf("allow of another commit = %d %v, want 422", code, out)
+	}
+	if code, out := e.do(owner, "POST", allow, map[string]any{"sha": "bbbbbbb1"}); code != 200 || out["state"] != "ready" {
+		t.Fatalf("allow = %d %v", code, out)
+	}
+}

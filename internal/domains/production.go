@@ -100,16 +100,15 @@ func PlanProductionMove(ctx context.Context, q db.Querier, r Resolver, ws, proje
 func planMove(ctx context.Context, q db.Querier, r Resolver, ws, project, to uuid.UUID) (ProductionMove, []partPlace, error) {
 	var plan ProductionMove
 	var from *uuid.UUID
-	err := q.QueryRow(ctx, `select p.production_env_id, e.id, e.name from projects p join environments e on e.project_id = p.id
-		where p.workspace_id = $1 and p.id = $2 and e.id = $3`, ws, project, to).Scan(&from, &plan.To.ID, &plan.To.Name)
+	var preview bool
+	err := q.QueryRow(ctx, `select p.production_env_id, e.id, e.name, e.pull_request is not null from projects p join environments e on e.project_id = p.id
+		where p.workspace_id = $1 and p.id = $2 and e.id = $3`, ws, project, to).Scan(&from, &plan.To.ID, &plan.To.Name, &preview)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return plan, nil, projects.ErrNotFound
 	}
 	if err != nil {
 		return plan, nil, err
 	}
-	var preview bool
-	_ = q.QueryRow(ctx, `select pull_request is not null from environments where id = $1`, to).Scan(&preview)
 	if preview {
 		return plan, nil, actions.Invalid(plan.To.Name + " is a preview of a pull request, and a preview is never production.")
 	}
