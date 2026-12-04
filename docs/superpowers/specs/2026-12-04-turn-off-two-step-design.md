@@ -85,8 +85,8 @@ It works the way invitations do (`invite.go:41-56`), not through channels:
   `enqueueEmail` sends nothing without an email channel (`outbox.go:144-148`). So the migration
   (1.8.0 numbering, 00120 or later) does two things:
   - it makes `channel_id` **nullable**;
-  - it adds `recipient` and `mail_scope` (the workspace, or null for the installation's own
-    mail).
+  - it adds `mail_scope` (the workspace, or null for the installation's own mail).
+    `recipient` already exists (since 00041) and is used as it is.
 
   Each row without a channel is one email to one owner, through the chosen mail. Today
   `Deliver` would never send it, so the delivery code changes in three places:
