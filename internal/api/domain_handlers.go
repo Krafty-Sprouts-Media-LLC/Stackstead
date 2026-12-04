@@ -26,7 +26,7 @@ func (s *server) mountDomains(h func(string, http.HandlerFunc)) {
 	// its hash, then the move, which carries the hash back (owner only).
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/production-move", ws(s.productionMovePlan))
 	h("POST /api/v1/workspaces/{ws}/projects/{id}/production-move", act("project.production.move", 200, map[string]string{"id": "projectId"}))
-	// A kept address (#1351), removed by an admin, body {"host": name}.
+	// A kept address (#1351), removed by the owner, body {"host": name}.
 	h("POST /api/v1/workspaces/{ws}/services/{id}/kept-addresses/remove", act("address.kept.remove", 200, map[string]string{"id": "serviceId"}))
 	h("POST /api/v1/workspaces/{ws}/services/{id}/domains", act("domain.add", 201, map[string]string{"id": "serviceId"}))
 	h("DELETE /api/v1/workspaces/{ws}/domains/{id}", act("domain.remove", 200, map[string]string{"id": "id"}))

@@ -42,7 +42,9 @@ begin
         from services s
         join environments e on e.id = s.environment_id
         join projects p on p.id = e.project_id
-        where s.kind = 'app'
+        -- Only parts with an address: workers and scheduled parts take no
+        -- name (owner's review of #1370).
+        where s.kind = 'app' and coalesce((s.settings->>'port')::int, 0) > 0 and coalesce(s.settings->>'schedule', '') = ''
     ), old as (
         select v.*,
             v.name || case when exists (
@@ -64,6 +66,43 @@ begin
     join svc m on m.project_id = o.project_id and m.marked and m.name = o.name
     where o.moved and not o.marked
     on conflict do nothing;
+
+    -- The unmarked copy's part whose bare name went to the marked copy
+    -- takes its new name now, oldest app first, so the Activity line below
+    -- says where it is (owner's review of #1370).
+    insert into address_labels (workspace_id, label, service_id)
+    select s.workspace_id, s.name || '-' || e.name, s.id
+    from services s join environments e on e.id = s.environment_id join projects p on p.id = e.project_id
+    where e.name = 'production' and p.production_env_id is distinct from e.id
+      and s.kind = 'app' and coalesce((s.settings->>'port')::int, 0) > 0 and coalesce(s.settings->>'schedule', '') = ''
+      and not exists (select 1 from address_labels a where a.service_id = s.id)
+      and exists (select 1 from address_labels a join services m on m.id = a.service_id
+          where m.environment_id = p.production_env_id and m.name = s.name and a.label = s.name and not a.kept)
+    order by p.created_at, p.id, s.created_at, s.id
+    on conflict do nothing;
+
+    -- Each bare address that moved to the marked copy, once per app.
+    for app in
+        select p.id, p.workspace_id, me.name as marked, string_agg(
+            m.name || coalesce('.' || w.app_domain, '') || ' now answers for ' || me.name || '''s ' || m.name || '; production''s ' || s.name ||
+            coalesce(' is at ' || n.label || coalesce('.' || w.app_domain, ''), ' gets its own address when next shown'),
+            '. ' order by m.name) as said
+        from projects p join workspaces w on w.id = p.workspace_id
+        join environments me on me.id = p.production_env_id
+        join environments e on e.project_id = p.id and e.name = 'production' and e.id <> p.production_env_id
+        join services s on s.environment_id = e.id
+        join services m on m.environment_id = me.id and m.name = s.name
+        join address_labels b on b.service_id = m.id and b.label = m.name and not b.kept
+        left join address_labels n on n.service_id = s.id and not n.kept
+        where s.kind = 'app' and coalesce((s.settings->>'port')::int, 0) > 0 and coalesce(s.settings->>'schedule', '') = ''
+          and not exists (
+            select 1 from activity x where x.action = 'address.moved' and x.target_kind = 'project' and x.target_id = p.id::text)
+        group by p.id, p.workspace_id, me.name
+    loop
+        insert into activity (workspace_id, actor_kind, actor_label, action, target_kind, target_id, summary)
+        values (app.workspace_id, 'system', 'Stackstead', 'address.moved', 'project', app.id::text,
+            'Bare addresses now follow the copy marked production, ' || app.marked || ': ' || app.said || '.');
+    end loop;
 
     for app in
         select p.id, p.workspace_id, p.name, string_agg(a.label, ', ' order by a.label) as labels

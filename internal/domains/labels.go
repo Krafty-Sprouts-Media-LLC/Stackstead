@@ -52,14 +52,28 @@ func labelForms(s services.Service, slot string) []string {
 // environment e and project p, is true while a's label is one h may have
 // as its own now: a label that no longer fits (its copy changed place out
 // of band) holds nothing.
-const holderFits = `(a.label = h.name || ` + copySuffix + ` or a.label = h.name || '-' || right(p.id::text, 6) || ` + copySuffix +
-	` or a.label = h.name || '-' || right(h.id::text, 8) || ` + copySuffix + `)`
+// A part with no port, or a scheduled job, has no address, so it holds no
+// name (owner's review of #1370).
+const holderFits = `(` + addressedSQL + ` and (a.label = h.name || ` + copySuffix + ` or a.label = h.name || '-' || right(p.id::text, 6) || ` + copySuffix +
+	` or a.label = h.name || '-' || right(h.id::text, 8) || ` + copySuffix + `))`
+
+// addressedSQL, in SQL over a part h, is true when h has a Stackstead address:
+// an app part with a port that is not a scheduled job (as Temporary).
+const addressedSQL = `(h.kind = 'app' and coalesce((h.settings->>'port')::int, 0) > 0 and coalesce(h.settings->>'schedule', '') = '')`
+
+// Addressed is the same in Go.
+func Addressed(s services.Service) bool {
+	return s.Kind == services.KindApp && s.Settings.Port != 0 && s.Settings.Schedule == ""
+}
 
 const copySuffix = `(case when e.id is not distinct from p.production_env_id then '' else '-' || e.name end)`
 
 // labelTaken tells whether label is held by a part other than s: a kept
 // label always, an own one while it still fits. release are parts whose own
-// labels are about to be given up (a move), so they hold nothing.
+// labels are about to be given up (a move), so they hold nothing. A plain
+// name is also taken while an older app's part, with an address and no name
+// yet, would have it: names go oldest app first, however the parts happen
+// to be shown (owner's review of #1370).
 func labelTaken(ctx context.Context, q db.Querier, s services.Service, label string, release []uuid.UUID) bool {
 	if release == nil {
 		release = []uuid.UUID{}
@@ -69,8 +83,13 @@ func labelTaken(ctx context.Context, q db.Querier, s services.Service, label str
 		select 1 from address_labels a join services h on h.id = a.service_id
 		join environments e on e.id = h.environment_id join projects p on p.id = e.project_id
 		where a.workspace_id = $1 and a.label = $2 and a.service_id <> $3
-		  and (a.kept or (`+holderFits+` and not a.service_id = any($4))))`,
-		s.WorkspaceID, label, s.ID, release).Scan(&taken)
+		  and (a.kept or (`+holderFits+` and not a.service_id = any($4)))
+	) or exists (
+		select 1 from services h join environments e on e.id = h.environment_id join projects p on p.id = e.project_id
+		where h.workspace_id = $1 and h.id <> $3 and `+addressedSQL+` and h.name || `+copySuffix+` = $2
+		  and (p.created_at, p.id) < (select created_at, id from projects where id = $5)
+		  and not exists (select 1 from address_labels a where a.service_id = h.id and not a.kept and `+holderFits+`))`,
+		s.WorkspaceID, label, s.ID, release, s.ProjectID).Scan(&taken)
 	return taken
 }
 
@@ -85,6 +104,8 @@ func ownLabel(ctx context.Context, q db.Querier, s services.Service) string {
 // giving it: its stored one while it fits, else the first of its forms
 // (labelForms) no other part holds. claimed are labels already given in the
 // same plan.
+// It is "" when every form is held: s then has no address, and never one
+// another part holds (owner's review of #1370).
 func planLabel(ctx context.Context, q db.Querier, s services.Service, slot string, release []uuid.UUID, claimed map[string]bool) string {
 	forms := labelForms(s, slot)
 	if own := ownLabel(ctx, q, s); own != "" && !uuidIn(s.ID, release) && slices.Contains(forms, own) {
@@ -95,7 +116,7 @@ func planLabel(ctx context.Context, q db.Querier, s services.Service, slot strin
 			return l
 		}
 	}
-	return forms[len(forms)-1]
+	return ""
 }
 
 func uuidIn(id uuid.UUID, ids []uuid.UUID) bool {
@@ -143,24 +164,32 @@ func giveLabel(ctx context.Context, q db.Querier, s services.Service, label stri
 // with its project's (or its own) short id when another part holds the
 // plain one. It gives s that label if s has none that fits yet; when that
 // cannot be stored now, the address shown is the one it would be given.
-func temporaryLabel(ctx context.Context, q db.Querier, s services.Service, slot string) string {
+// ok is false when s has no name to answer at: every form is held, or it
+// could not be stored (it is then tried again the next time it is shown).
+func temporaryLabel(ctx context.Context, q db.Querier, s services.Service, slot string) (base string, ok bool) {
 	label := planLabel(ctx, q, s, slot, nil, nil)
+	if label == "" {
+		return "", false
+	}
 	if ownLabel(ctx, q, s) != label && !giveLabel(ctx, q, s, label) {
 		// Another part may have taken it meanwhile: once more, from what
 		// is held now.
-		if again := planLabel(ctx, q, s, slot, nil, nil); again != label && giveLabel(ctx, q, s, again) {
-			label = again
+		again := planLabel(ctx, q, s, slot, nil, nil)
+		if again == "" || !giveLabel(ctx, q, s, again) {
+			return "", false
 		}
+		label = again
 	}
-	return strings.TrimSuffix(label, suffix(slot))
+	return strings.TrimSuffix(label, suffix(slot)), true
 }
 
 // TakenLabels are every address label of the workspace, each app part's
 // given first, so a new app's page can say which of its parts' names are
 // taken (#1005).
 func TakenLabels(ctx context.Context, q db.Querier, ws uuid.UUID) ([]string, error) {
-	rows, err := q.Query(ctx, `select s.id from services s where s.workspace_id = $1 and s.kind = 'app'
-		and not exists (select 1 from address_labels a where a.service_id = s.id and not a.kept) order by s.created_at, s.id`, ws)
+	rows, err := q.Query(ctx, `select h.id from services h join environments e on e.id = h.environment_id join projects p on p.id = e.project_id
+		where h.workspace_id = $1 and `+addressedSQL+`
+		and not exists (select 1 from address_labels a where a.service_id = h.id and not a.kept) order by p.created_at, p.id, h.created_at, h.id`, ws)
 	if err != nil {
 		return nil, err
 	}
