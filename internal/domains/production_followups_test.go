@@ -204,3 +204,29 @@ func TestKeptAddress_RemoveIsTheOwners(t *testing.T) {
 		t.Fatalf("routes = %v", routes)
 	}
 }
+
+// Item 4: when the marked copy is deleted and the mark moves on by itself,
+// Activity says so, and the new copy's server is due its routes at once
+// (its helper is sent them at its next report, before the records move).
+func TestDeletedMarkedCopy_SaysWhereProductionWent(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	c := f.twoCopies(t)
+	var rev0 int64
+	_ = f.pool.QueryRow(ctx, `select desired_revision from servers where id = $1`, c.liveSrv).Scan(&rev0)
+	for _, q := range []string{`delete from services where environment_id = $1`, `delete from environments where id = $1`} {
+		if _, err := f.pool.Exec(ctx, q, c.prodEnv); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var said string
+	_ = f.pool.QueryRow(ctx, `select summary from activity where action = 'project.production.moved' and target_id = $1`, c.project.String()).Scan(&said)
+	if !strings.Contains(said, "Production of Shop is now live") || !strings.Contains(said, "web.203-0-113-8.sslip.io") {
+		t.Fatalf("activity = %q", said)
+	}
+	var rev int64
+	_ = f.pool.QueryRow(ctx, `select desired_revision from servers where id = $1`, c.liveSrv).Scan(&rev)
+	if rev <= rev0 {
+		t.Fatalf("live's server revision %d, was %d: its routes are not due", rev, rev0)
+	}
+}
