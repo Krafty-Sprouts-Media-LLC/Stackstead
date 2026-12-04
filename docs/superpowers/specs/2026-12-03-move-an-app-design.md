@@ -1,6 +1,6 @@
 # Move an app to another server (#546): design
 
-Status: design, eighth round. The owner answered the five questions on
+Status: design, ninth round. The owner answered the five questions on
 2026-12-04. The main session's reviews asked for seven changes, then three
 more (A's quiet time as a lease, A kept running until visitors move,
 writes revoked, A's forward routes), then three more (short Redis pauses
@@ -16,7 +16,10 @@ certificates in Outside systems), then six more (the helper's own alert and
 `move end` when the control server is gone after the disarm, End and the
 commit on one locked row, `stackstead_changer`, `SECURITY DEFINER`
 functions, ownership from `pg_shdepend` after the revoke, and the same
-limits for hosts whose DNS isn't Stackstead's); all are written in below. Nothing in it is built yet. The drawing is the V7 one
+limits for hosts whose DNS isn't Stackstead's), then four more (one rule
+for `move end` after the switch, user proofs and Ensure/Make held during
+the move, Telegram for the helper's alert, and the full undo list); all are
+written in below. Nothing in it is built yet. The drawing is the V7 one
 (redesign/v7/views/apps.js, the app header's More menu, and
 redesign/v7/views/servers7.js, a server's rows), so nothing is redrawn.
 
@@ -182,6 +185,15 @@ environment is locked, as a restore locks it today:
 - no deploys, including deploys from a push (they wait and run after the
   move, on whichever server is live);
 - no restores, upgrades, Memory & CPU changes, Stop or Start;
+- **no proofs of the parts' database users, and no making or ensuring
+  them.** The proof loop (`proveDue`, internal/databases/users.go) runs for
+  every user whose database and app are running, and a failed proof sends
+  `DBUserEnsure`, whose SQL grants the data role to the user again
+  (agent/dbuser.go): it would undo step 5's revoke. So `proveDue` skips the
+  environment while it is locked, no `DBUserEnsure` or `DBUserMake` job is
+  sent for its parts, and A's helper refuses both for a database under a
+  lease ("Shop is moving; its database users are left as they are until
+  the move ends."), whoever sends them;
 - **no Database changes and no database terminal** for its parts. The
   database terminal runs as the database's main user (`psql -U`, or a
   shell in its container), which the quiet time cannot stop. Database
@@ -331,9 +343,11 @@ load, so the quiet time grows with the database's size.
   helper writes the lease to its state directory (as it keeps other state
   there): the move's id, its end time, whether it is disarmed, whether the
   commit came and the parts are still to be removed, each Redis renewal
-  and `run_id` (above), and the undo steps: the `ALTER SYSTEM` setting to reset, the memberships and `SELECT`
-  grants to give back or take away, the Redis parts to unpause, and the
-  stopped parts to start. Each step is struck off as it is done. A helper
+  and `run_id` (above), and the undo steps: the `ALTER SYSTEM` setting to
+  reset, the memberships and `SELECT` grants to give back or take away,
+  `stackstead_changer`'s `pg_write_all_data` to give back, the `EXECUTE`
+  grants on `SECURITY DEFINER` functions to give back exactly as read from
+  `proacl`, the Redis parts to unpause, and the stopped parts to start. Each step is struck off as it is done. A helper
   that starts with a lease on disk keeps A quiet and asks the control server
   about the move. **Undo is only for a move that never committed**:
   - the move was put back, or it ended before 7b's commit, or the lease
@@ -391,29 +405,51 @@ load, so the quiet time grows with the database's size.
   button above both come from the control server, so a control server
   that stays down after the disarm would leave A read-only with nobody
   told. A's helper therefore has its own way out:
-  - **its own alert.** The helper keeps no mail login and is not given one
-    (the installation's mail login stays on the control server). With the
-    lease, the control server gives the helper the owners' **webhook**
-    alert channels, if any (#426), kept with the lease on disk, readable
-    by root only. When the control server has not answered for 10 minutes
-    after the disarm, the helper posts to each, then once an hour: "Shop
+  - **its own alert.** Alert channels are email or Telegram
+    (`notify/channels.go`). The helper keeps no mail login and is not given
+    one (the installation's mail login stays on the control server). With
+    the lease, the control server gives the helper the owners' **Telegram**
+    channels, if any: the bot token and the chat, kept with the lease on
+    disk, readable by root only, and removed with the lease. When the
+    control server has not answered for 10 minutes after the disarm, the
+    helper sends to each, then once an hour: "Shop
     is read-only on A: a move to B is waiting for Stackstead, which A
     cannot reach. Run `stackstead-helper move end` on A as root to end it.
     If visitors already reached Shop on B, what they write on A is lost."
     It also writes the same words to the system journal and to
     `/etc/motd.d/stackstead-move`, so whoever logs in to A sees them. With
-    no webhook channel, those two are all there is; the confirm says so
-    ("Stackstead alerts by email only. If it is down during the move, A
-    tells you only on A itself."), and the Questions for review ask
+    no Telegram channel, those two are all there is; the confirm says so
+    ("Your alerts go by email, which only Stackstead sends. If Stackstead
+    is down during the move, A tells you only on A itself. Add a Telegram
+    channel to hear from A directly."), and the Questions for review ask
     whether that is enough;
   - **`stackstead-helper move end`**, run on A as root (the helper's
     binary, like `join` and `run`). It shows the move, the time since the
     disarm, and the warning above, and asks for the app's name typed.
     Then it runs the lease's undo steps and records "ended on A by hand"
-    in the lease, which the control server reads when it is back and ends
-    the move as failed with that reason. It refuses once the helper has
+    with the time in the lease. It refuses once the helper has
     acknowledged a commit ("Shop has moved to B. A's parts are removed when
-    Stackstead is back."), as End does;
+    Stackstead is back."), as End does. But the switch can be written
+    while A's helper has not yet heard of it (the control server went down
+    in between), so `move end` can run after the switch. **One rule** then
+    decides, when the control server is back and reads "ended on A by
+    hand":
+    - **B has served no visitor yet** (B's helper counts requests for the
+      environment's hosts from the moment its routes are in, and reports
+      the first one's time): the move is put back. In one transaction
+      `server_id` goes back to A and the parts' settings back to A's
+      volumes; B's copies are removed; DNS records Stackstead moved go back
+      to A. A is the app, with every write it took since `move end`. The
+      move ends as "Put back: ended on A by hand at 14:02".
+    - **B has served a visitor**: both sides took writes, and nothing
+      merges them. B stays live (it is what visitors reach), A's volumes
+      stay as the old copy, and the owners are told plainly: "Shop was
+      ended by hand on A at 14:02, while Stackstead was down. Visitors had
+      reached Shop on B since 14:00. Writes made on A after 14:02 are only
+      in A's old copy; B does not have them. Keep the old copy until you
+      have looked." The move ends as "Moved, with writes on A after it".
+    - the switch was not written: the move is put back as for any End
+      before the commit.
   - **how this meets the hard limit:** before the disarm the lease's hard
     limit still ends the quiet time by itself, as above. After the disarm
     there is no limit that ends by itself (the named exception); the
@@ -436,6 +472,8 @@ load, so the quiet time grows with the database's size.
   forward); if not, it asks A's helper again: still quiet and disarmed,
   with no Redis pause lapsed since step 5, it goes on with 7b; otherwise it
   puts back.
+- A helper that ran `move end` while the control server was down: the
+  one rule under `move end` above decides, before anything else.
 - A 7b whose transaction fails after the disarm (before any visitor reached
   B) puts back: the control server tells A's helper to end the quiet time,
   which a disarmed lease then does only on that explicit word.
@@ -539,9 +577,17 @@ view measures volumes. Nothing is removed by itself.
   every way out.
 - `stackstead_changer` cannot write during the quiet time; an open change
   window refuses the move.
-- The control server stopped after the disarm: the helper's webhook alert
+- The control server stopped after the disarm: the helper's Telegram alert
   at 10 minutes, the motd line, and `move end` (refused after a commit
   acknowledgement).
+- `move end` after the switch was written but before A's helper heard it:
+  with no request served on B, the control server puts the move back to A
+  (`server_id`, settings, DNS) and A keeps its writes; with a request
+  served on B, B stays live and the owners get the message naming both
+  times.
+- A user proof due during the quiet time: none runs for the environment,
+  no `DBUserEnsure`/`DBUserMake` is sent, and A's helper refuses one sent
+  by hand under a lease; the part user stays out of the data role.
 
 ## Outside systems
 
@@ -558,5 +604,6 @@ view measures volumes. Nothing is removed by itself.
 | PostgreSQL ownership | parts' own users own nothing, so revoking the data role stops their writes | checked from `pg_shdepend` in every database of the part before the start and again at step 5, after the revoke | the move is refused, naming the objects, with "Give them to the data role" |
 | Clients logging in as a database's main user | none outside Stackstead | checked in `pg_stat_activity` at the start | a warning: their writes in the quiet time are lost |
 | `SECURITY DEFINER` functions | none owned by the data role or the main user write during the quiet time | not true in general | `EXECUTE` is taken away for the quiet time and given back exactly |
-| The owners' webhook alert channels | one exists, for the helper's own alert when the control server is gone | not always | the helper's journal and motd lines only; the confirm says so |
+| The owners' Telegram alert channels | one exists, for the helper's own alert when the control server is gone (channels are email or Telegram) | not always | the helper's journal and motd lines only; the confirm says so |
+| Telegram's API from A | A can reach api.telegram.org | not checked before the move | the send fails and is logged; journal and motd still hold the words |
 | DNS caches of A's address | visitors and resolvers keep A's address after the commit until their cache runs out | true; Cloudflare records Stackstead keeps have a short TTL, other DNS whatever the person set | A forwards them to B (see "Addresses"); A's Redis stays paused until its helper removes it, so nothing they do is written on A |
