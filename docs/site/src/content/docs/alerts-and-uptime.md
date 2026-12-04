@@ -119,7 +119,7 @@ Not every alert is worth waking someone. Each one has a **level**:
 
 - **This app matters less**: its outages wait for the morning like Tell me today. Data at risk still wakes. For a side project whose downtime can wait.
 - **Also tell**: people for whom this app's alerts are theirs.
-- **Production is**: the copy whose outages wake people. Every other copy (staging, a preview) is **quiet** by default and waits for the morning; you can make one **as loud as production**.
+- **Production is**: the copy whose outages wake people. It is a stored mark, not a name: only an owner moves it, and renaming a copy never does (see [Copies of an app](/run-an-app/#which-copy-is-production)). Every other copy (staging, a preview) is **quiet** by default and waits for the morning; you can make one **as loud as production**.
 
 **Where an outage goes now** is said in one sentence at the top of **Where alerts go** and of each app's Notifications. When an outage would reach nobody, it says so in the warning colour, and Home lists it under what needs you.
 

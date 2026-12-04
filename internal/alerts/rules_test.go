@@ -258,6 +258,27 @@ func TestStoppedAfter3Minutes(t *testing.T) {
 	}
 }
 
+// A part held stopped (a database stopped on purpose, #1034) has no running
+// copy because it should have none: no Stopped alert.
+func TestNoStoppedForAPartHeldStopped(t *testing.T) {
+	w := newRWorld(t)
+	w.running(false)
+	w.tick(t, 0)
+	w.tick(t, 3*time.Minute)
+	if w.open(t, alerts.KindStopped) != 1 {
+		t.Fatal("no Stopped after 3 minutes")
+	}
+	// Then held stopped: the open alert clears, and none opens again.
+	if _, err := w.pool.Exec(context.Background(), `update services set live_settings = live_settings || '{"paused": true}' where id = $1`, w.svc); err != nil {
+		t.Fatal(err)
+	}
+	w.tick(t, time.Minute)
+	w.tick(t, 10*time.Minute)
+	if w.open(t, alerts.KindStopped) != 0 {
+		t.Fatal("Stopped open for a part held stopped")
+	}
+}
+
 func TestNoStoppedCrashingErrorsDuringDeploy(t *testing.T) {
 	w := newRWorld(t)
 	w.deploying = true

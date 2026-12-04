@@ -41,6 +41,9 @@ func registerRunActions(reg *actions.Registry, d *Deps) {
 			if len(list) == 0 {
 				return actions.Result{}, actions.Invalid(name + " follows no backup policy. Choose one first.")
 			}
+			if list[0].stopped {
+				return actions.Result{}, actions.Invalid(name + " is stopped, so there is nothing running to copy, and its data cannot change until it starts. Start it again on its Settings to back it up.")
+			}
 			// One Back up now at a time (#1095): while any part of the service
 			// is queued or being copied, a second press starts nothing, even
 			// for the parts that already finished.
