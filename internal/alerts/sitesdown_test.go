@@ -52,6 +52,47 @@ func TestSitesDownFollowsItsMostImportantApp(t *testing.T) {
 	if l := level(); l != notify.Wake {
 		t.Fatalf("one app that wakes: %s, want wake", l)
 	}
+	// Its Site down muted: that app wakes no one, so the server alert does not either.
+	var blogCheck uuid.UUID
+	_ = w.pool.QueryRow(ctx, `select id from uptime_checks where service_id = $1`, svc2).Scan(&blogCheck)
+	exec(`insert into alert_mutes (workspace_id, kind, subject_id) values ($1, 'site-down', $2)`, w.ws, blogCheck)
+	if l := level(); l != notify.Today {
+		t.Fatalf("the app that would wake is muted: %s, want today", l)
+	}
+	// Every address muted: still told, today, never a wake.
+	var shopCheck uuid.UUID
+	_ = w.pool.QueryRow(ctx, `select id from uptime_checks where service_id = $1`, w.svc).Scan(&shopCheck)
+	exec(`insert into alert_mutes (workspace_id, kind, subject_id) values ($1, 'site-down', $2)`, w.ws, shopCheck)
+	if l := level(); l != notify.Today {
+		t.Fatalf("every address muted: %s, want today", l)
+	}
+}
+
+// A server whose apps run only non-production copies tells today.
+func TestSitesDownOnlyNonProductionIsToday(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	var env, proj uuid.UUID
+	_ = w.pool.QueryRow(ctx, `select e.id, e.project_id from services s join environments e on e.id = s.environment_id where s.id = $1`, w.svc).Scan(&env, &proj)
+	other := uuid.New()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`update environments set name = 'staging' where id = $1`, []any{env}},
+		{`insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'production', $4)`, []any{other, w.ws, proj, w.server}},
+		{`update projects set production_env_id = $2 where id = $1`, []any{proj, other}},
+		{`insert into uptime_checks (id, workspace_id, service_id, address) values ($1, $2, $3, 'staging.shop.example')`, []any{uuid.New(), w.ws, w.svc}},
+	} {
+		if _, err := w.pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := w.e.RouteOf(ctx, w.pool, alerts.Alert{WorkspaceID: &w.ws, Kind: alerts.KindSitesDown, SubjectKind: "server",
+		SubjectID: w.server, Severity: alerts.Outage}).Level
+	if l != notify.Today {
+		t.Fatalf("only a staging copy on it: %s, want today", l)
+	}
 }
 
 // Sites down can be muted for one server, like any rule.
