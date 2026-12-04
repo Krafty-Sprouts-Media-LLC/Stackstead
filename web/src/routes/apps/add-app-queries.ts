@@ -78,6 +78,8 @@ export type ServerFit = {
 	why: string
 	/** Builds are turned off on this server, so an app built from its repository cannot go there (#780). */
 	buildsOff?: boolean
+	/** What follows the part's name in its Stackstead address on this server (#1005). */
+	addressDomain?: string
 }
 
 /** Reads a list the control server sent as null as an empty one (#897). */
@@ -99,10 +101,15 @@ export const proposalQuery = (ws: string, installationId: number, repoId: number
 	queryOptions({
 		queryKey: ['apps', ws, 'proposal', installationId, repoId],
 		queryFn: async () => {
-			const r = await api<{ proposal: Proposal; servers: ServerFit[] }>(
+			const r = await api<{ proposal: Proposal; servers: ServerFit[]; takenNames?: string[] }>(
 				`/api/v1/workspaces/${ws}/apps/proposal?installationId=${installationId}&repoId=${repoId}`,
 			)
-			return { ...r, proposal: withLists(r.proposal), servers: r.servers ?? [] }
+			return {
+				...r,
+				proposal: withLists(r.proposal),
+				servers: r.servers ?? [],
+				takenNames: r.takenNames ?? [],
+			}
 		},
 		// Read once per visit: coming back to the tab must not read the
 		// repository again, or a failed read would take the page away (#804).
