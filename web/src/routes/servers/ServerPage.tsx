@@ -22,7 +22,7 @@ import { Meter } from '@/components/meter'
 import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { buttonVariants } from '@/components/ui/button'
-import { ago, clock, gb } from '@/lib/format'
+import { ago, clock, gb, mem } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
 import { useAppKey } from '@/routes/apps/PartChoice'
@@ -78,8 +78,10 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	// Memory still free to set aside: what is left once every part's limit (its use when it has
 	// none) and the system's share are taken, as the drawing's paragraph under the table says.
 	const setAside = apps.reduce((t, a) => t + a.parts.reduce((v, p) => v + (p.limitBytes || p.memBytes), 0), 0)
-	const system = Math.max(0, used - appsBytes)
-	const free = Math.max(0, s.memTotalBytes - setAside - system)
+	// What Stackstead itself uses (#781) comes out of the system's share; an older helper does not say.
+	const own = s.latest?.own ? s.latest.own.reduce((t, p) => t + p.memBytes, 0) : null
+	const system = Math.max(0, used - appsBytes - (own ?? 0))
+	const free = Math.max(0, s.memTotalBytes - setAside - (own ?? 0) - system)
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
 	const last = (vals: (number | null)[] | undefined) => [...(vals ?? [])].reverse().find((x) => x != null)
 	// The rates are in bits a second (as the helper sends them); the card says megabytes.
@@ -379,8 +381,9 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 								{gb(
 									apps.reduce((t, a) => t + a.parts.reduce((v, p) => v + (p.limitBytes || p.memBytes), 0), 0),
 								)}{' '}
-								set aside for apps, {gb(Math.max(0, used - appsBytes))} for the system, {gb(free)} free. Every
-								part has a limit, so one app cannot starve the rest.
+								set aside for apps, {own != null && `${mem(own)} for Stackstead itself, `}
+								{gb(system)} for the system, {gb(free)} free. Every part has a limit, so one app cannot starve
+								the rest.
 							</p>
 						)}
 

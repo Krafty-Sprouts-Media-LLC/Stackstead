@@ -46,7 +46,9 @@ func (s *server) mountServers(h func(string, http.HandlerFunc)) {
 }
 
 func latestJSON(m proto.Metrics) map[string]any {
-	return map[string]any{"at": m.At, "cpuPct": m.CPUPct, "memUsedBytes": m.MemUsedBytes, "diskUsedBytes": m.DiskUsedBytes, "load1": m.Load1}
+	// own is what Stackstead itself uses on the server (#781); null when its
+	// helper is older than 1.7.0 and does not say.
+	return map[string]any{"at": m.At, "cpuPct": m.CPUPct, "memUsedBytes": m.MemUsedBytes, "diskUsedBytes": m.DiskUsedBytes, "load1": m.Load1, "own": m.Own}
 }
 
 // serverJSON is a server as the API shows it; ctx is the request's, so a
