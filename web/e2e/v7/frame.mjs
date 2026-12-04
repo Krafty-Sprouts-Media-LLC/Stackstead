@@ -10,9 +10,22 @@ export const frame = {
 	name: 'frame',
 	draw: '#/app/telema/deployments',
 	live: '/apps/telema/deployments',
-	// The sidebar marks the open app (s7i-on) only once the app's name and id are known, a moment
-	// after the page itself is up (side-lists.tsx): wait for it, so the check never measures before it.
-	prepareLive: (page) => page.waitForSelector('[data-v7="s7i-on"]', { timeout: 15_000 }),
+	// The sidebar lists only its first few apps (side-lists.tsx APPS_SHOWN, those needing you first),
+	// so on a seed where several apps need you the open one can sit behind "All N apps": open the
+	// full list when the open app's row is not there, then wait for it. The sidebar also marks the
+	// open app (s7i-on) only once its name and id are known, a moment after the page is up.
+	prepareLive: async (page) => {
+		const on = page.locator('[data-v7="s7i-on"]')
+		const more = page.locator('[data-v7="s7more"]')
+		await Promise.race([
+			on.waitFor({ timeout: 15_000 }),
+			more.waitFor({ timeout: 15_000 }),
+		])
+		if (!(await on.count())) {
+			await more.click()
+			await on.waitFor({ timeout: 15_000 })
+		}
+	},
 	elements: [
 		{ name: 'side', data: SEED, draw: '.side' },
 		{ name: 's7ws', draw: '.s7ws' },
