@@ -99,6 +99,11 @@ type restoreDetail struct {
 	// named moment's name.
 	Point  string `json:"point,omitempty"`
 	Moment string `json:"moment,omitempty"`
+	// BackupSettings are the main member's settings in the backup, read
+	// while the copies are made so the page can show them against today's
+	// before Apply (#1098). Empty when settings are not restored or could
+	// not be read.
+	BackupSettings json.RawMessage `json:"backupSettings,omitempty"`
 }
 
 // Restore is one restore as people see it. The password is never here.
@@ -127,7 +132,10 @@ type Restore struct {
 	// Point is backup, second or moment; Moment is the named moment's name.
 	Point  string `json:"point"`
 	Moment string `json:"moment,omitempty"`
-	detail restoreDetail
+	// Settings are the settings Apply would change, the backup's against
+	// today's, one per setting (#1098); null when they are not known.
+	Settings []deploys.StagedChange `json:"settings"`
+	detail   restoreDetail
 }
 
 const restoreCols = `id, workspace_id, service_id, storage_id, point_at, parts, state, copies, checks, detail, address, username, error, created_at, updated_at`
@@ -173,11 +181,74 @@ func GetRestore(ctx context.Context, q db.Querier, ws, id uuid.UUID) (Restore, e
 	if err := q.QueryRow(ctx, `select environment_id from services where workspace_id = $1 and id = $2`, ws, x.ServiceID).Scan(&x.EnvironmentID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return x, err
 	}
+	if len(x.detail.BackupSettings) > 0 && len(x.detail.Members) > 0 {
+		var today json.RawMessage
+		if err := q.QueryRow(ctx, `select settings from services where id = $1`, x.detail.Members[0].Live).Scan(&today); err == nil {
+			x.Settings = settingsChanges(today, x.detail.BackupSettings)
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return x, err
+		}
+	}
 	ps, err := plan(ctx, q, x)
 	for _, p := range ps {
 		x.Deploys = append(x.Deploys, p.id)
 	}
 	return x, err
+}
+
+// settingsChanges lists where a backup's settings differ from today's, as
+// Apply would put them back. A database's own settings count one by one
+// (database.version), without its timeline, which names its history and
+// never a setting people chose.
+func settingsChanges(today, backup json.RawMessage) []deploys.StagedChange {
+	// Both read over the defaults, as a deploy reads them: a setting left
+	// out is its default, not a change.
+	now, then := services.Defaults(), services.Defaults()
+	if json.Unmarshal(today, &now) != nil || json.Unmarshal(backup, &then) != nil {
+		return nil
+	}
+	nowDB, thenDB := now.Database, then.Database
+	now.Database, then.Database = nil, nil
+	out := deploys.SettingChanges(now, then)
+	if out == nil {
+		out = []deploys.StagedChange{}
+	}
+	var a, b map[string]json.RawMessage
+	_ = json.Unmarshal(nowDB, &a)
+	_ = json.Unmarshal(thenDB, &b)
+	delete(a, "timeline")
+	delete(b, "timeline")
+	var keys []string
+	for k := range a {
+		keys = append(keys, k)
+	}
+	for k := range b {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range slices.Compact(keys) {
+		if string(a[k]) == string(b[k]) {
+			continue
+		}
+		c := deploys.StagedChange{Kind: deploys.KindSettings, Target: "database." + k, Change: "changed", Before: plain(a[k]), After: plain(b[k])}
+		switch {
+		case a[k] == nil:
+			c.Change = "added"
+		case b[k] == nil:
+			c.Change = "deleted"
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// plain shows a JSON value as words: strings without quotes.
+func plain(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	return string(raw)
 }
 
 func (d *Deps) setState(ctx context.Context, id uuid.UUID, state, errMsg string) {
@@ -517,6 +588,29 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 				fail(fmt.Errorf("restoring the data of %s: %w", m.Name, err))
 				return
 			}
+		}
+	}
+	// The backup's settings, read now so the page shows what Apply would
+	// change (#1098). A failed read only leaves them unshown: Apply reads
+	// them again and stops there if it still cannot.
+	if main := x.detail.Members[0]; main.Points[PartSettings] != "" {
+		if res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: main.Points[PartSettings], Parts: []string{PartSettings}}); err == nil {
+			var part struct {
+				Settings json.RawMessage `json:"settings"`
+			}
+			if json.Unmarshal(res.Backup.Settings, &part) == nil && len(part.Settings) > 0 {
+				x.detail.BackupSettings = part.Settings
+				// Written only while it is still preparing, as every step here is.
+				if raw, err := json.Marshal(x.detail); err == nil {
+					if _, err := d.Pool.Exec(ctx, `update restores set detail = $2, updated_at = $3 where id = $1 and state = 'preparing'`, id, raw, d.now()); err != nil {
+						d.logf("backups: restore %s: %v", id, err)
+					}
+				}
+			}
+		} else if ctx.Err() != nil {
+			return // stopped: Stop cleans up
+		} else {
+			d.logf("backups: restore %s: could not read the backup's settings: %v", id, err)
 		}
 	}
 	// The copies start, as the live services run, on the restore's network.

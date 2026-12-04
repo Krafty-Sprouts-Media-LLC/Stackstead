@@ -36,7 +36,7 @@ The key is written once and kept sealed on the control server. It never reaches 
 1. Choose **Assistant** in the top bar, or press **Ctrl J** (**⌘J** on a Mac), on any page.
 2. Type your question and choose **Ask**.
 
-On a service's or a server's page, the dock says what it is about (for example *About booking-api*) and the question is about that.
+On a service's or a server's page, the dock says what it is about (for example *About booking-api*) and the question is about that. The assistant knows the page you are on (which app, server, environment or alert) without you saying so.
 
 **What you should see:** a line for each thing it looks at (*Looked at 3 things, read only*), then the answer as it is written. Choose **Stop** to end an answer; what came before is kept.
 

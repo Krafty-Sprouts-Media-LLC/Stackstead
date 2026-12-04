@@ -20,6 +20,7 @@ import { useEffect, useState } from 'react'
 import { type Repository, repositoriesQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
+import { Pick } from '@/components/confirm'
 import { Empty } from '@/components/empty'
 import { Go } from '@/components/link'
 import { matchRepos } from '@/components/RepoPicker'
@@ -29,6 +30,7 @@ import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { Deploying, useFirstDeploy } from '@/routes/apps/AddAppDeploy'
 import { isException, LeftOutCard, PartRow, ProfiledCard, plain } from '@/routes/apps/AddAppParts'
@@ -279,9 +281,24 @@ function Proposed({
 	onAnother: () => void
 }) {
 	const w = useCurrentWorkspace()
-	const q = useQuery(proposalQuery(w.id, repo.installationId, repo.repoId))
+	// A Compose file the person picked to read instead (#1127).
+	const [composeFile, setComposeFile] = useState('')
+	// The file last read fine: a pick that cannot be read keeps it (#804).
+	const [readFile, setReadFile] = useState('')
+	const q = useQuery(proposalQuery(w.id, repo.installationId, repo.repoId, composeFile))
+	const last = useQuery({
+		...proposalQuery(w.id, repo.installationId, repo.repoId, readFile),
+		enabled: false,
+	})
+	useEffect(() => {
+		if (q.data) setReadFile(composeFile)
+	}, [q.data, composeFile])
+	// While a picked file is read, or when it cannot be, the file read
+	// before stays on the page with all the person changed (#1127 review).
+	const pending = composeFile !== readFile && !q.data
+	const data = q.data ?? (pending ? last.data : undefined)
 	// A proposal already read stays, even if a later read fails (#804).
-	if (!q.data)
+	if (!data)
 		return (
 			<Page lead="Reading the repository.">
 				{code}
@@ -294,10 +311,16 @@ function Proposed({
 				)}
 			</Page>
 		)
+	// Picking again the file that could not be read reads it again.
+	const pick = (f: string) => (f === composeFile && q.isError ? void q.refetch() : setComposeFile(f))
 	return (
 		<Choose
-			proposal={q.data.proposal}
-			servers={q.data.servers}
+			proposal={data.proposal}
+			servers={data.servers}
+			takenNames={data.takenNames}
+			onComposeFile={pick}
+			reading={pending && q.isFetching ? composeFile : undefined}
+			readError={pending && q.isError ? (q.error as Error).message : undefined}
 			prefer={prefer}
 			code={code}
 			onAnother={onAnother}
@@ -337,12 +360,24 @@ export function pickFirstFit<T extends { id: string; fits: boolean; buildsOff?: 
 function Choose({
 	proposal,
 	servers,
+	takenNames = [],
+	onComposeFile,
+	reading,
+	readError,
 	prefer,
 	code,
 	onAnother,
 }: {
 	proposal: Proposal
 	servers: ServerFit[]
+	/** Names other apps' parts have, whose address this app's part cannot have (#1005). */
+	takenNames?: string[]
+	/** Reads the repository again with another of its Compose files (#1127). */
+	onComposeFile?: (file: string) => void
+	/** The Compose file being read instead, while it is. */
+	reading?: string
+	/** Why the Compose file last picked could not be read. */
+	readError?: string
 	prefer?: string
 	code: React.ReactNode
 	onAnother: () => void
@@ -354,10 +389,20 @@ function Choose({
 	const [domain, setDomain] = useState('')
 	// The release step, as proposed; the person can change or clear it (#1195).
 	const [release, setRelease] = useState(joinCommand(proposal.releaseStep ?? []))
+	// Another Compose file read: its parts and release step are the new
+	// file's; the name, the server and the values typed stay (#1127 review).
+	const [readFrom, setReadFrom] = useState(proposal)
+	if (readFrom !== proposal) {
+		setReadFrom(proposal)
+		setParts(proposal.parts)
+		setRelease(joinCommand(proposal.releaseStep ?? []))
+	}
 	// Its address: Stackstead's own, the person's, or none (kept private).
 	const [address, setAddress] = useState<'stackstead' | 'own' | 'none'>('stackstead')
 	const ownDomain = address === 'own'
 	const [showAll, setShowAll] = useState(false)
+	// Variables every part sets the same are shared unless the person keeps them apart (#1088).
+	const [unshared, setUnshared] = useState<Set<string>>(new Set())
 	const need = needMb(parts)
 	const fits = servers.map((s) => ({ ...s, fits: need <= s.freeMb }))
 	// An app built from Git needs a server that builds (#1014), so it comes first (#1032).
@@ -390,6 +435,12 @@ function Choose({
 	// A part left out, or made a database, is not on the web, whatever it was found as (#1014).
 	const onWeb = (p: Part) => p.public && p.kind !== 'left-out' && p.kind !== 'database'
 	const web = sent.find(onWeb)
+	// Offered while the app parts are the ones that set it, as read: the
+	// server shares it only then (#1088 review).
+	const appParts = parts.filter((p) => p.kind === 'build' || p.kind === 'image').map((p) => p.name)
+	const shareable = (proposal.shared ?? []).filter(
+		(v) => v.parts.length === appParts.length && v.parts.every((n) => appParts.includes(n)),
+	)
 	// Whether the app still has a web part, as the person has edited the parts, to offer an address.
 	const hasWeb = parts.some(onWeb)
 	// A part on the web must say its port before anything is made.
@@ -414,6 +465,7 @@ function Choose({
 						parts: sent,
 						values,
 						empty: emptied.map((v) => v.name),
+						share: shareable.filter((v) => !unshared.has(v.name)).map((v) => v.name),
 						releaseStep: splitCommand(release),
 					},
 				})
@@ -477,6 +529,14 @@ function Choose({
 		})
 	const todo = stillOut.length ? (proposal.todo ?? []) : []
 	const chosen = fits.find((s) => s.id === server)
+	// Its Stackstead address on the chosen server, as it will be (#1005);
+	// a name another app has gets another, so none is said then.
+	const host =
+		// A part on the web with no port gets no address (create makes it private).
+		web?.port && chosen?.addressDomain && !takenNames.includes(web.name)
+			? `${web.name}.${chosen.addressDomain}`
+			: ''
+	const liveAt = !web ? '' : ownDomain ? domain.trim() : host
 	const progress = useFirstDeploy(deploymentId ?? '')
 	if (deploymentId)
 		return (
@@ -496,7 +556,14 @@ function Choose({
 					projectId={projectId}
 					progress={progress}
 					todo={todo}
+					address={liveAt}
 					onAnother={onAnother}
+					onStopped={() => {
+						// Nothing of it is left: deploying again makes it anew.
+						setDeploymentId(null)
+						setMade(null)
+						setDomainDone(false)
+					}}
 				/>
 			</Page>
 		)
@@ -556,7 +623,7 @@ function Choose({
 							web
 								? ownDomain
 									? domain.trim() || 'Your domain'
-									: 'Its Stackstead address'
+									: host || 'Its Stackstead address'
 								: 'None, kept private',
 						],
 						[
@@ -634,6 +701,25 @@ function Choose({
 						</li>
 					))}
 				</ul>
+				{onComposeFile && (proposal.composeFiles?.length ?? 0) > 0 && (
+					<p className="mt-3 flex flex-wrap items-center gap-2 text-ui">
+						<span className="text-ink-2">The Compose file it reads</span>
+						<Pick
+							label="Compose file it reads"
+							value={proposal.composeFile ?? ''}
+							options={(proposal.composeFiles ?? []).map((f) => [f, f])}
+							onChange={onComposeFile}
+							disabled={!!reading}
+							className="font-mono"
+						/>
+						{reading && (
+							<span className="flex items-center gap-2 text-ink-2">
+								<Spinner /> Reading {reading}…
+							</span>
+						)}
+					</p>
+				)}
+				{readError && <FormError>{readError}</FormError>}
 			</Section>
 
 			<Section title="What it is" count={`${kept.length} ${kept.length === 1 ? 'part' : 'parts'}`}>
@@ -757,9 +843,16 @@ function Choose({
 					) : (
 						<p className="mt-3 flex items-center gap-2 text-ui">
 							<LockIcon className="size-4 text-ok-ink" aria-hidden="true" />
-							<span className="text-ink-2">
-								Its Stackstead address, ready the moment it is live, with HTTPS
-							</span>
+							{host ? (
+								<>
+									<span className="font-mono">https://{host}</span>
+									<span className="text-note text-ink-3">ready the moment it is live, with HTTPS</span>
+								</>
+							) : (
+								<span className="text-ink-2">
+									Its Stackstead address, ready the moment it is live, with HTTPS
+								</span>
+							)}
 						</p>
 					)}
 				</Section>
@@ -866,6 +959,32 @@ function Choose({
 									</span>
 								</li>
 							))}
+					</ul>
+				)}
+				{shareable.length > 0 && (
+					<ul className="mt-3.5 divide-y divide-line" aria-label="Set the same by every part">
+						{shareable.map((v) => (
+							<li key={v.name} className="flex items-center justify-between gap-4 py-2">
+								<span className="min-w-0 flex-1">
+									<span className="font-mono font-medium break-all">{v.name}</span>
+									<span className="block text-note text-ink-3">
+										{v.parts.join(' and ')} set it the same. Shared, it is one value they all read.
+									</span>
+								</span>
+								<Switch
+									aria-label={`Share ${v.name}`}
+									checked={!unshared.has(v.name)}
+									onCheckedChange={(on) =>
+										setUnshared((s) => {
+											const next = new Set(s)
+											if (on) next.delete(v.name)
+											else next.add(v.name)
+											return next
+										})
+									}
+								/>
+							</li>
+						))}
 					</ul>
 				)}
 				<p className="mt-2.5">

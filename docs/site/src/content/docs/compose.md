@@ -51,7 +51,7 @@ If everything maps as it is, the report says *Everything in the file maps to Sta
 | Info | `booking-api: port 8000 is served at its web address (HTTPS) instead of a raw port 8000.` |
 | Info | `booking-api: depends_on (cache, db) does not order starts here; all services start together and apps should retry their connections.` |
 | Info | `web: starts once installer is healthy, when they deploy together.` (a `depends_on` with `condition: service_healthy`: set as the part's **Start after**) |
-| Info | `booking-api: traefik labels were dropped; set its web address in Domains.` |
+| Info | `booking-api: traefik labels were dropped; set its web address in Domains.` (Domains is the app's **Addresses** tab) |
 | Info | `db: imported as an app; managed MariaDB comes later. Its data stays on its volume.` (for a `mariadb` or `mysql` image) |
 
 ### What carries over
@@ -143,7 +143,7 @@ Info  dokploy-network: dropped. Every environment has its own private network, w
 Info  booking-api: APP_KEY comes from a variable you set in Stackstead.
 Info  booking-api: port 8000 is served at its web address (HTTPS) instead of a raw port 8000.
 Info  booking-api: depends_on (cache, db) does not order starts here; all services start together and apps should retry their connections.
-Info  booking-api: traefik labels were dropped; set its web address in Domains.
+Info  booking-api: traefik labels were dropped; set its web address in Domains.   (the app's Addresses tab)
 Info  db: POSTGRES_PASSWORD comes from a variable you set in Stackstead.
 ```
 

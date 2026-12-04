@@ -6,13 +6,16 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"net/http"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 func (s *server) mountOverview(h func(string, http.HandlerFunc)) {
@@ -119,6 +122,7 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{
 		"range": rng.Name, "stepSeconds": int(rng.Step.Seconds()), "times": times,
 		"traffic": traffic, "lastMinute": lm, "appRequests": appReq, "servers": groupByServer(svcs),
+		"certificates": s.certSummary(ctx, svcs, now),
 	}
 	if shift > 0 {
 		// The same hours a day (or on a week chart, a week) earlier, point for point.
@@ -217,6 +221,51 @@ func (s *server) sumTraffic(ctx context.Context, svcs []overviewService, rng met
 		}
 	}
 	return t, times, nil
+}
+
+// certSummary is the state of the certificates the proxies report for the
+// own addresses of the sites the person sees (Home's Certificates, #862): how
+// many there are, how many are not valid (the proxy reported an error, or the
+// certificate has ended), and when the next one is renewed, which is
+// domains.RenewBefore before it ends. A failed read gives no certificates, so
+// Home leaves the line out rather than say they are fine.
+func (s *server) certSummary(ctx context.Context, svcs []overviewService, now time.Time) map[string]any {
+	ids := make([]uuid.UUID, 0, len(svcs))
+	for _, x := range svcs {
+		ids = append(ids, x.id)
+	}
+	out := map[string]any{"count": 0, "notValid": 0, "nextRenewAt": nil}
+	rows, err := s.Pool.Query(ctx, `select cert from domains where service_id = any($1) and cert is not null`, ids)
+	if err != nil {
+		s.Logf("overview: reading the certificates: %v", err)
+		return out
+	}
+	defer rows.Close()
+	count, bad := 0, 0
+	var next time.Time
+	for rows.Next() {
+		var raw []byte
+		var c proto.CertState
+		if rows.Scan(&raw) != nil || json.Unmarshal(raw, &c) != nil || c.NotAfter.IsZero() && c.LastError == "" {
+			continue
+		}
+		count++
+		if c.LastError != "" || !c.NotAfter.After(now) {
+			bad++
+			continue
+		}
+		if at := c.NotAfter.Add(-domains.RenewBefore); next.IsZero() || at.Before(next) {
+			next = at
+		}
+	}
+	if rows.Err() != nil {
+		return map[string]any{"count": 0, "notValid": 0, "nextRenewAt": nil}
+	}
+	out["count"], out["notValid"] = count, bad
+	if !next.IsZero() {
+		out["nextRenewAt"] = next
+	}
+	return out
 }
 
 // appRequests is each app's requests in the newest complete minute, by project
