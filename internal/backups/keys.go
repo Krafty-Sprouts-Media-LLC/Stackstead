@@ -62,7 +62,10 @@ type Deps struct {
 	Deploy func(ctx context.Context, ws uuid.UUID, actor actions.Actor, services []uuid.UUID) error
 
 	restoring sync.WaitGroup // restore work running in the background
-	unmatched sync.Map       // disk guard drops no generation matched, logged once
+	// reopening holds the restores whose closed databases are being
+	// opened again (#733 review 4).
+	reopening sync.Map
+	unmatched sync.Map // disk guard drops no generation matched, logged once
 
 	prepMu sync.Mutex
 	preps  map[uuid.UUID]*prepRun // restores preparing or checking now, so Stop can end them (#866)

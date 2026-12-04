@@ -620,8 +620,9 @@ function Choose({
 		})
 	const todo = stillOut.length ? (proposal.todo ?? []) : []
 	const chosen = fits.find((s) => s.id === server)
-	// The server the person came with cannot fit the app: say so, and which is chosen instead (fromSrv).
-	const passed = prefer ? fits.find((s) => s.id === prefer && !s.fits) : undefined
+	// The server the person came with cannot fit the app, and another is chosen: say so (fromSrv).
+	// When none fits, "No server fits" below says it all.
+	const passed = prefer && chosen ? fits.find((s) => s.id === prefer && !s.fits) : undefined
 	// Its Stackstead address on the chosen server, as it will be (#1005);
 	// a name another app has gets another, so none is said then.
 	const host =
@@ -879,7 +880,7 @@ function Choose({
 				{passed && (
 					<p data-v7="passed" className="mt-1.5 text-note text-warn-ink">
 						{passed.name} was chosen, but {proposal.name} needs about {size(need)} and it has{' '}
-						{size(passed.freeMb)}. {chosen && `${chosen.name} is chosen instead.`}
+						{size(passed.freeMb)}. {chosen?.name} is chosen instead.
 					</p>
 				)}
 				<div className="mt-2.5 grid grid-cols-srv gap-2.5">

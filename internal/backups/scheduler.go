@@ -141,6 +141,7 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	}
 	_, err := s.d.Pool.Exec(ctx, `update restores set state = 'failed', updated_at = $1,
 		error = 'The control server restarted while this restore was ' || state || ', so it stopped there. Discard it, or use Undo if it had started switching.'
+			|| case when (detail->>'closed')::boolean then ' The live databases it closed for its last copy open again as soon as the server answers.' else '' end
 		where state in ('preparing', 'checking', 'applying') and not test`, s.d.now())
 	return err
 }
@@ -150,6 +151,11 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 	now := s.d.now()
 	if err := s.d.ShareKey(ctx); err != nil {
 		s.d.logf("backups: sharing the key: %v", err)
+	}
+	// Databases a stopped restore closed refuse writes until opened: this
+	// runs whatever the other steps do (#733 review 5).
+	if err := s.d.reopenClosed(ctx, now); err != nil {
+		s.d.logf("backups: opening databases a stopped restore closed: %v", err)
 	}
 	for _, step := range []struct {
 		name string
@@ -194,11 +200,14 @@ type attached struct {
 	volumes                  int
 	parts                    []string
 	policy                   Policy
+	// stopped is a database held stopped (#1034): nothing runs to copy,
+	// and its data cannot change until it starts again.
+	stopped bool
 }
 
 func (s *Scheduler) attachments(ctx context.Context, ws *uuid.UUID, service *uuid.UUID) ([]attached, error) {
 	rows, err := s.d.Pool.Query(ctx, `select b.service_id, s.workspace_id, s.environment_id, coalesce(e.server_id, '00000000-0000-0000-0000-000000000000'),
-			s.name, s.kind, coalesce(jsonb_array_length(s.settings->'volumes'), 0), b.parts, `+policyCols+`
+			s.name, s.kind, coalesce(jsonb_array_length(s.settings->'volumes'), 0), b.parts, (s.kind = 'database' and coalesce((s.settings->>'paused')::boolean, false)), `+policyCols+`
 		from service_backup b join services s on s.id = b.service_id join environments e on e.id = s.environment_id
 		join backup_policies p on p.id = b.policy_id
 		where s.restore_of is null and ($1::uuid is null or s.workspace_id = $1) and ($2::uuid is null or s.id = $2)
@@ -209,7 +218,7 @@ func (s *Scheduler) attachments(ctx context.Context, ws *uuid.UUID, service *uui
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (attached, error) {
 		var a attached
 		p := &a.policy
-		err := r.Scan(&a.service, &a.ws, &a.env, &a.server, &a.name, &a.kind, &a.volumes, &a.parts,
+		err := r.Scan(&a.service, &a.ws, &a.env, &a.server, &a.name, &a.kind, &a.volumes, &a.parts, &a.stopped,
 			&p.ID, &p.WorkspaceID, &p.Name, &p.Every, &p.Hours, &p.At, &p.At2, &p.Days, &p.MonthDay, &p.KeepHourly, &p.KeepDaily, &p.KeepWeekly, &p.KeepMonthly, &p.IsDefault, &p.StorageIDs)
 		return a, err
 	})
@@ -223,7 +232,7 @@ func (a attached) wanted() []string {
 		if p == PartVolumes && (a.kind == "database" || a.volumes == 0) {
 			continue
 		}
-		if p == PartDatabase && a.kind != "database" {
+		if p == PartDatabase && (a.kind != "database" || a.stopped) {
 			continue
 		}
 		out = append(out, p)
@@ -508,6 +517,11 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 	snap := res.Backup.SnapshotIDs[r.Part]
 	if !snapshotName.MatchString(snap) {
 		fail("The server did not say which restore point it made.")
+		return
+	}
+	if missed := missedDatabases(j.Backup, res.Backup); len(missed) > 0 {
+		// A helper from before #733 dumps the main database only.
+		fail("The server's helper backed up only the main database, not " + strings.Join(missed, ", ") + ". Update the helper on that server.")
 		return
 	}
 	var vols []string
@@ -854,4 +868,19 @@ func (d *Deps) nearlyFull(ctx context.Context, ws, storage uuid.UUID, name strin
 	if d.Notify != nil {
 		d.Notify.StorageNearlyFull(ctx, ws, storage, name, used, limit)
 	}
+}
+
+// missedDatabases are the databases a backup job asked for that its result
+// does not hold (#733).
+func missedDatabases(b *proto.BackupJob, res *proto.BackupResult) []string {
+	if b == nil || b.Database == nil || len(b.Database.Also) == 0 {
+		return nil
+	}
+	var out []string
+	for _, n := range b.Database.Also {
+		if !slices.Contains(res.Databases, n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }

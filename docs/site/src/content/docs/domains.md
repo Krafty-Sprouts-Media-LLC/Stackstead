@@ -81,6 +81,15 @@ Certificates are free, public ones, issued and renewed by themselves:
 
 While a domain's DNS is wrong, a deploy shows a **Warning**: *shop.example.com does not point to this server yet*. It does not stop the deploy, because DNS is often pointed after the app is up.
 
+## Certificates on Home
+
+When Stackstead holds a certificate for one of your apps' addresses, **Home** shows a **Certificates** fact:
+
+- **All valid**, with "Next renews in 12 days, by itself" (or "today"): every certificate is good. A certificate is renewed 30 days before it ends, without you doing anything.
+- **2 of 9 not valid**, with a link to **Addresses**: a certificate has ended, or the web proxy reported an error getting it. Open **Addresses** to see which address and why.
+
+It counts the addresses of the apps you can see. When Stackstead cannot read the certificates, or none exists yet, the fact is left out rather than say they are fine. See [How certificates are made](#how-certificates-are-made).
+
 ## Other options
 
 - **Password**: when the app has a password, an address answers only to visitors who give it, and a password on the app protects its temporary address too, or the site would be open there. In an address's menu, **No password on this address** opens that one address on purpose; it then says *No password, on purpose*, and is recorded in Activity.
