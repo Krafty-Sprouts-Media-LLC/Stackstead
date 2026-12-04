@@ -27,8 +27,8 @@ create unique index address_labels_own on address_labels (service_id) where not 
 -- not named production, or an unmarked one named production) keeps its old
 -- label as a kept one, and gets a new own label when first shown. Not kept:
 -- the old bare label of an unmarked copy named production whose app's
--- marked copy has a part of that name, since the bare address moves there,
--- as approved. It says so once per app in Activity. Running it again adds
+-- marked copy has a part of that name: that part takes it as its own, since
+-- the bare address moves there, as approved. It says so once per app in Activity. Running it again adds
 -- nothing.
 -- +goose StatementBegin
 create function keep_old_addresses() returns void language plpgsql as $$
@@ -57,6 +57,12 @@ begin
     select o.workspace_id, o.label, o.id, o.moved from old o
     where not (o.moved and not o.marked and exists (
         select 1 from svc m where m.project_id = o.project_id and m.marked and m.name = o.name))
+    union all
+    -- The bare address moving to the marked copy: its part of that name
+    -- takes it as its own, so it never reaches another app.
+    select o.workspace_id, o.label, m.id, false from old o
+    join svc m on m.project_id = o.project_id and m.marked and m.name = o.name
+    where o.moved and not o.marked
     on conflict do nothing;
 
     for app in
@@ -78,6 +84,38 @@ $$;
 
 select keep_old_addresses();
 
+-- When the marked copy is deleted, the mark moves to the oldest copy left
+-- (00106): its parts' own addresses then change, so their old names stay
+-- as kept ones, as at the upgrade.
+-- +goose StatementBegin
+create or replace function production_copy_gone() returns trigger language plpgsql as $$
+declare
+    moved int;
+begin
+    update projects p set production_env_id = (
+        select e.id from environments e where e.project_id = old.project_id order by e.created_at, e.id limit 1)
+    where p.id = old.project_id and p.production_env_id is null;
+    get diagnostics moved = row_count;
+    if moved > 0 then
+        update address_labels set kept = true
+        where not kept and service_id in (
+            select s.id from services s join projects p on p.production_env_id = s.environment_id where p.id = old.project_id);
+    end if;
+    return null;
+end
+$$;
+-- +goose StatementEnd
+
 -- +goose Down
+-- +goose StatementBegin
+create or replace function production_copy_gone() returns trigger language plpgsql as $$
+begin
+    update projects p set production_env_id = (
+        select e.id from environments e where e.project_id = old.project_id order by e.created_at, e.id limit 1)
+    where p.id = old.project_id and p.production_env_id is null;
+    return null;
+end
+$$;
+-- +goose StatementEnd
 drop function if exists keep_old_addresses();
 drop table if exists address_labels;

@@ -483,3 +483,91 @@ func TestKeptAddress_RemoveNeedsAnAdmin(t *testing.T) {
 		t.Fatalf("routes = %v", routes)
 	}
 }
+
+// A part whose plain name and its app's short-id name are both held takes
+// its own short id: Blog's production web kept web-<blog> at the upgrade,
+// and a web added later to Blog's marked live never shares it (review of
+// #1351).
+func TestAddress_EveryFormIsChecked(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	owner := admin
+	owner.Role = tenancy.RoleOwner
+	f.temporary(t, f.web) // Shop's web holds web
+	blog, prodEnv, _ := f.app(t, "Blog", "production", "api")
+	blogProd := f.must(t, admin, "service.create", map[string]any{"environmentId": prodEnv, "name": "web", "image": "nginx", "tag": "1",
+		"settings": map[string]any{"port": 80}})["id"].(uuid.UUID)
+	_, _ = f.pool.Exec(ctx, `update services set live_settings = settings, live_image = image, live_tag = tag where id = $1`, blogProd)
+	liveEnv := f.must(t, owner, "environment.create", map[string]any{"projectId": blog, "name": "live", "serverId": f.srv})["id"].(uuid.UUID)
+	f.mark(t, blog, liveEnv)
+	upgrade(t, f)
+	blogLive := f.must(t, admin, "service.create", map[string]any{"environmentId": liveEnv, "name": "web", "image": "nginx", "tag": "1",
+		"settings": map[string]any{"port": 80}})["id"].(uuid.UUID)
+	_, _ = f.pool.Exec(ctx, `update services set live_settings = settings, live_image = image, live_tag = tag where id = $1`, blogLive)
+	id := blogLive.String()
+	if got := f.temporary(t, blogLive); got != "web-"+id[len(id)-8:]+".203-0-113-7.sslip.io" {
+		t.Fatalf("Blog's new live web = %q, want its own short id", got)
+	}
+	seen := map[string]bool{}
+	for _, svc := range []uuid.UUID{f.web, blogProd, blogLive} {
+		for _, h := range f.routesOf(t, svc) {
+			if seen[h] {
+				t.Fatalf("%s answers for two parts", h)
+			}
+			seen[h] = true
+		}
+	}
+	if !seen["web-"+short(blog)+".203-0-113-7.sslip.io"] {
+		t.Fatalf("Blog's production web lost its kept address: %v", seen)
+	}
+}
+
+// At the upgrade, the bare address an unmarked copy named production had
+// goes to the marked copy's part of that name straight away, so no other
+// app's part can take it first (review of #1351).
+func TestUpgrade_BareGoesToTheMarkedPart(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	owner := admin
+	owner.Role = tenancy.RoleOwner
+	cat, _, prodSite := f.app(t, "Cat", "production", "site")
+	liveEnv := f.must(t, owner, "environment.create", map[string]any{"projectId": cat, "name": "live", "serverId": f.srv})["id"].(uuid.UUID)
+	liveSite := f.must(t, admin, "service.create", map[string]any{"environmentId": liveEnv, "name": "site", "image": "nginx", "tag": "1",
+		"settings": map[string]any{"port": 80}})["id"].(uuid.UUID)
+	f.mark(t, cat, liveEnv)
+	upgrade(t, f)
+	labels := map[string]string{}
+	rows, _ := f.pool.Query(ctx, `select label, service_id::text || case when kept then ' kept' else '' end from address_labels where service_id = any($1)`,
+		[]uuid.UUID{prodSite, liveSite})
+	for rows.Next() {
+		var l, who string
+		_ = rows.Scan(&l, &who)
+		labels[l] = who
+	}
+	rows.Close()
+	if labels["site"] != liveSite.String() || labels["site-live"] != liveSite.String()+" kept" || len(labels) != 2 {
+		t.Fatalf("labels = %v", labels)
+	}
+}
+
+// Deleting the marked copy moves the mark to the oldest copy left (00106):
+// its parts take the bare addresses and keep their old ones answering.
+func TestDeletedMarkedCopy_KeepsTheNextCopysAddresses(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	c := f.twoCopies(t)
+	_, _ = f.pool.Exec(ctx, `update services set live_settings = settings, live_image = image, live_tag = tag where id = $1`, c.liveWeb)
+	if got := f.temporary(t, c.liveWeb); got != "web-live.203-0-113-8.sslip.io" {
+		t.Fatalf("live's web = %q", got)
+	}
+	if _, err := f.pool.Exec(ctx, `delete from services where environment_id = $1`, c.prodEnv); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `delete from environments where id = $1`, c.prodEnv); err != nil {
+		t.Fatal(err)
+	}
+	routes := f.routesOf(t, c.liveWeb)
+	if !slices.Contains(routes, "web.203-0-113-8.sslip.io") || !slices.Contains(routes, "web-live.203-0-113-8.sslip.io") {
+		t.Fatalf("routes = %v, want the bare address and the kept web-live", routes)
+	}
+}

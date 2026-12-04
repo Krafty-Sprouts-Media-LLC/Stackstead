@@ -9,6 +9,8 @@ package domains
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -32,11 +34,26 @@ func withID(s services.Service) string {
 	return s.Name + "-" + pid[len(pid)-6:]
 }
 
+// withPartID is s's name with its own short id (web-1a2b3c4d), for when
+// the project's is held too (a kept address of another copy).
+func withPartID(s services.Service) string {
+	id := s.ID.String()
+	return s.Name + "-" + id[len(id)-8:]
+}
+
+// labelForms are the labels s may have in the copy place slot, in the
+// order they are given.
+func labelForms(s services.Service, slot string) []string {
+	sfx := suffix(slot)
+	return []string{s.Name + sfx, withID(s) + sfx, withPartID(s) + sfx}
+}
+
 // holderFits, in SQL over a (address_labels) joined to its part h, h's
 // environment e and project p, is true while a's label is one h may have
 // as its own now: a label that no longer fits (its copy changed place out
 // of band) holds nothing.
-const holderFits = `(a.label = h.name || ` + copySuffix + ` or a.label = h.name || '-' || right(p.id::text, 6) || ` + copySuffix + `)`
+const holderFits = `(a.label = h.name || ` + copySuffix + ` or a.label = h.name || '-' || right(p.id::text, 6) || ` + copySuffix +
+	` or a.label = h.name || '-' || right(h.id::text, 8) || ` + copySuffix + `)`
 
 const copySuffix = `(case when e.id is not distinct from p.production_env_id then '' else '-' || e.name end)`
 
@@ -65,17 +82,20 @@ func ownLabel(ctx context.Context, q db.Querier, s services.Service) string {
 }
 
 // planLabel is the label s would have in the copy place slot, without
-// giving it: its stored one while it fits, else its name if free, else its
-// name and short id. claimed are labels already given in the same plan.
+// giving it: its stored one while it fits, else the first of its forms
+// (labelForms) no other part holds. claimed are labels already given in the
+// same plan.
 func planLabel(ctx context.Context, q db.Querier, s services.Service, slot string, release []uuid.UUID, claimed map[string]bool) string {
-	sfx := suffix(slot)
-	if own := ownLabel(ctx, q, s); own != "" && !uuidIn(s.ID, release) && (own == s.Name+sfx || own == withID(s)+sfx) {
+	forms := labelForms(s, slot)
+	if own := ownLabel(ctx, q, s); own != "" && !uuidIn(s.ID, release) && slices.Contains(forms, own) {
 		return own
 	}
-	if plain := s.Name + sfx; !claimed[plain] && !labelTaken(ctx, q, s, plain, release) {
-		return plain
+	for _, l := range forms {
+		if !claimed[l] && !labelTaken(ctx, q, s, l, release) {
+			return l
+		}
 	}
-	return withID(s) + sfx
+	return forms[len(forms)-1]
 }
 
 func uuidIn(id uuid.UUID, ids []uuid.UUID) bool {
@@ -89,34 +109,50 @@ func uuidIn(id uuid.UUID, ids []uuid.UUID) bool {
 
 // giveLabel stores label as s's own: its old own label goes, a kept label
 // of its own with that name becomes its own, and a holder whose label no
-// longer fits gives it up. It says whether s holds it now.
+// longer fits gives it up. It says whether s holds it now. It runs in its
+// own (sub)transaction, so a failure never aborts a caller's transaction.
 func giveLabel(ctx context.Context, q db.Querier, s services.Service, label string) bool {
-	_, _ = q.Exec(ctx, `delete from address_labels where workspace_id = $1 and service_id = $2 and (not kept or label = $3)`, s.WorkspaceID, s.ID, label)
-	_, _ = q.Exec(ctx, `delete from address_labels a using services h, environments e, projects p
+	b, ok := q.(interface {
+		Begin(context.Context) (pgx.Tx, error)
+	})
+	if !ok {
+		return false
+	}
+	tx, err := b.Begin(ctx)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `delete from address_labels where workspace_id = $1 and service_id = $2 and (not kept or label = $3)`, s.WorkspaceID, s.ID, label); err != nil {
+		return false
+	}
+	if _, err := tx.Exec(ctx, `delete from address_labels a using services h, environments e, projects p
 		where a.workspace_id = $1 and a.label = $2 and not a.kept and h.id = a.service_id and e.id = h.environment_id and p.id = e.project_id
-		  and not `+holderFits, s.WorkspaceID, label)
-	_, _ = q.Exec(ctx, `insert into address_labels (workspace_id, label, service_id) values ($1, $2, $3) on conflict do nothing`, s.WorkspaceID, label, s.ID)
-	var holder uuid.UUID
-	_ = q.QueryRow(ctx, `select service_id from address_labels where workspace_id = $1 and label = $2`, s.WorkspaceID, label).Scan(&holder)
-	return holder == s.ID
+		  and not `+holderFits, s.WorkspaceID, label); err != nil {
+		return false
+	}
+	tag, err := tx.Exec(ctx, `insert into address_labels (workspace_id, label, service_id) values ($1, $2, $3) on conflict do nothing`, s.WorkspaceID, label, s.ID)
+	if err != nil || tag.RowsAffected() != 1 {
+		return false
+	}
+	return tx.Commit(ctx) == nil
 }
 
 // temporaryLabel is the name part of s's temporary address in the copy
 // place slot (copyKey, s's own now), less the copy: its name, or its name
-// and project short id when another part holds the plain one. It gives s
-// that label if s has none that fits yet.
+// with its project's (or its own) short id when another part holds the
+// plain one. It gives s that label if s has none that fits yet; when that
+// cannot be stored now, the address shown is the one it would be given.
 func temporaryLabel(ctx context.Context, q db.Querier, s services.Service, slot string) string {
-	sfx := suffix(slot)
 	label := planLabel(ctx, q, s, slot, nil, nil)
-	if ownLabel(ctx, q, s) != label && !giveLabel(ctx, q, s, label) && label == s.Name+sfx {
-		// Another part took the plain one meanwhile.
-		label = withID(s) + sfx
-		giveLabel(ctx, q, s, label)
+	if ownLabel(ctx, q, s) != label && !giveLabel(ctx, q, s, label) {
+		// Another part may have taken it meanwhile: once more, from what
+		// is held now.
+		if again := planLabel(ctx, q, s, slot, nil, nil); again != label && giveLabel(ctx, q, s, again) {
+			label = again
+		}
 	}
-	if label == s.Name+sfx {
-		return s.Name
-	}
-	return withID(s)
+	return strings.TrimSuffix(label, suffix(slot))
 }
 
 // TakenLabels are every address label of the workspace, each app part's
