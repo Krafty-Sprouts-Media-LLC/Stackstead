@@ -30,7 +30,7 @@ import { partTrouble } from '@/routes/apps/trouble'
 import { DiskFill } from '@/routes/servers/disk'
 import { ServerHead } from '@/routes/servers/head'
 import { HelperLinkProblem } from '@/routes/servers/helperlink'
-import { type Software, usage } from '@/routes/servers/parts'
+import { fullIn, type Software, steady, usage } from '@/routes/servers/parts'
 import { metricsQuery, serverQuery } from '@/routes/servers/queries'
 import { ReachProblem } from '@/routes/servers/reach'
 import type { ServerBuilds } from '@/routes/servers/ServerSettings'
@@ -82,16 +82,17 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const free = Math.max(0, s.memTotalBytes - setAside - system)
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
 	const last = (vals: (number | null)[] | undefined) => [...(vals ?? [])].reverse().find((x) => x != null)
+	// The rates are in bits a second (as the helper sends them); the card says megabytes.
 	const mbps = (rx: (number | null)[] | undefined, tx: (number | null)[] | undefined) => {
 		const a = last(rx)
 		const b = last(tx)
-		return a == null && b == null ? '—' : (((a ?? 0) + (b ?? 0)) / 1e6).toFixed(1)
+		return a == null && b == null ? '—' : (((a ?? 0) + (b ?? 0)) / 8e6).toFixed(1)
 	}
 	const diskBad = !!u && u.disk >= 80
 	const series = (v: (number | null)[] | undefined) => (v ?? []).map((x) => x)
 	const netLine = (d?.netRxBps ?? []).map((x, i) => {
 		const t = d?.netTxBps?.[i]
-		return x == null && t == null ? null : ((x ?? 0) + (t ?? 0)) / 1e6
+		return x == null && t == null ? null : ((x ?? 0) + (t ?? 0)) / 8e6
 	})
 	const needs = (a: (typeof apps)[number]) => a.parts.filter((p) => trouble.has(p.serviceId)).length
 	const listed = [...apps]
@@ -410,25 +411,6 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 			</div>
 		</div>
 	)
-}
-
-/** When the disk will be full, as the figure's note ends: ", full in about 21 days", ", not filling", or nothing before the numbers come. */
-function fullIn(days: number | null | undefined): string {
-	if (days === undefined) return ''
-	if (days === null) return ', not filling'
-	if (days < 1) return ', full in less than a day'
-	const n = Math.round(days)
-	return `, full in about ${n} ${n === 1 ? 'day' : 'days'}`
-}
-
-/** The CPU line's word: Steady, Rising or Falling, from the last quarter of the period against the rest. */
-function steady(vals: (number | null)[] | undefined): string {
-	const known = (vals ?? []).filter((v): v is number => v != null)
-	if (known.length < 8) return 'Steady'
-	const cut = Math.floor(known.length * 0.75)
-	const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
-	const d = mean(known.slice(cut)) - mean(known.slice(0, cut))
-	return d > 10 ? 'Rising' : d < -10 ? 'Falling' : 'Steady'
 }
 
 /** Under System (redesign/v7 servers.js): when security updates install, or that they are off; nothing when the helper could not tell. */

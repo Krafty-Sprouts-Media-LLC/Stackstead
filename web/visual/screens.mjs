@@ -677,6 +677,28 @@ SCREENS.control7 = {
 			'.v7c > section:not(.sv7-upd):not(.v7c-how):not(.v7c-made) .sec-h .h2',
 			{ text: true },
 		],
+		['chart heading', 'main section[aria-label="How it is doing"] h2', '.v7c-how .h2', { text: true }],
+		['range switch', 'main section[aria-label="How it is doing"] [role="radiogroup"]', '.v7c-how .seg'],
+		['chart card', 'main figure', '.v7c-card'],
+		['card name', 'main figure > p:nth-child(1)', '.v7c-card .k', { text: true }],
+		['card number', 'main figure > p:nth-child(2)', '.v7c-card .v', { text: true }],
+		['card words', 'main figure > p:nth-child(3)', '.v7c-card .v7c-d', { text: true }],
+		['every card name', 'main figure > p:nth-child(1)', '.v7c-card .k', { each: true }],
+		[
+			'every card words',
+			'main figure > p:nth-child(3)',
+			'.v7c-card .v7c-d',
+			{
+				each: true,
+				same: [
+					{
+						live: 'Not filling',
+						drawing: 'Full in months',
+						why: "the Disk card's words follow the sample's fill rate: the fixture's disk is not filling",
+					},
+				],
+			},
+		],
 		['servers table', 'main div.overflow-x-auto', '.tb7'],
 		['servers header', 'main thead tr', '.tb7-h', { text: true }],
 		['servers row', 'main tbody tr', '.tb7-r'],
@@ -690,8 +712,10 @@ SCREENS.control7 = {
 	//    note), so the words and the widths that follow them differ;
 	//  - the control server reports no provider, region, address, Docker or firewall, and has no Terminal
 	//    and no database size or machine: left out, not built, so the status line, tabs, rows and facts strip
-	//    have fewer parts than drawn.
+	//    have fewer parts than drawn;
+	//  - the drawing's CPU figure moves on a timer, so the first card's number differs at each look (#827).
 	allow: [
+		'card number.text',
 		'tile.fontSize',
 		'tile.fontWeight',
 		'tile.lineHeight',

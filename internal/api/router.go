@@ -92,6 +92,9 @@ type Deps struct {
 	// Gate says when the rules that judge from the control server wait
 	// (it is cut off); nil means they never do.
 	Gate *alerts.Gate
+	// ControlMachine is the control server's own machine and its samples
+	// (#827); nil turns its figures off.
+	ControlMachine *ControlMachine
 	// Platform backs up the control server itself; nil turns its API off.
 	Platform *backups.Platform
 	// Tunnels relays database tunnels; it enables the tunnel endpoint.
@@ -444,6 +447,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	s.mountOwnLogs(h)
 	if d.Control != nil {
 		s.mountControl(h)
+	}
+	if d.ControlMachine != nil {
+		s.mountControlMachine(h)
 	}
 	if d.HelperUpdates != nil {
 		s.mountHelperUpdates(h)
