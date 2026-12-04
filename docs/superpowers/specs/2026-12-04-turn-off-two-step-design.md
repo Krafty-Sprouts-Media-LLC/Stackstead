@@ -31,40 +31,63 @@ The request is `{ "password": "…", "code": "123456" }`, sent from a full sessi
 
 The server checks, in order:
 
-1. **Both a password and a current code are required.** The issue says either one is
-   enough. The brief asks for both, and both is safer: a stolen open session knows
-   neither. The password is checked with `VerifyPassword`. The code is checked with
-   `TOTP.check`, which accepts each step once, so a code seen over a shoulder cannot be used again.
-2. **The same limits as signing in.** Wrong answers count against the person's sign-in rate
-   limit (`errRateLimited`), so this cannot be used to guess a password.
+1. **The limit first.** One attempt is taken from the **same `Limiter` key that signing in uses**
+   for this person (`email|ip`, `auth_handlers.go`). When it is used up, the request is refused
+   with `errRateLimited`, so this cannot be used to guess a password. A success resets it,
+   as signing in does.
+2. **The password, then the code.** Both are required. The issue says either one is enough, but
+   the brief asks for both, and a stolen open session knows neither.
+   - The password is checked first, with `VerifyPassword`. If it is wrong, the request stops
+     there and **the code is never checked**, so a valid code is not used up by a wrong password.
+   - The code is checked only after the password passes, with `TOTP.check`, which accepts each
+     step once. A code seen over someone's shoulder cannot be used again.
 3. **What the rule requires.** There is no rule yet, so today nothing refuses here.
    When the rule is built, turning off is refused for the people it covers, with:
    "Two-step sign-in is required for owners on this installation. An instance admin can
-   change that in Control server settings, Address & signing in." The check sits in the same
-   action, so the rule only adds one condition. (Question 1.)
+   change that in Control server settings, Address & signing in." (Question 1.)
+   - The rule is read **inside the action's transaction** with `for share`, so an admin
+     cannot change it between the check and the change.
 4. **One transaction** (`internal/actions`, new action `user.disable_2fa`, `RiskNeverAI`)
    does the following:
    - clears `totp_secret_sealed`, `totp_enabled` and `totp_last_step`, using
      `update … where id = $1 and totp_enabled`, so two presses cannot both run;
-   - ends **every other session** of the person and their personal and AI-client tokens.
-     This is the same reach as an admin reset: a person turning it off may be doing so
-     because the phone is gone. The session making the request stays, so they are not
-     thrown out mid-step. Deploy tokens stay, as with a reset, because they each deploy
-     one app and ending them would stop CI;
+   - ends **every other session** of the person, and their personal and AI-client tokens.
+     This is the same reach as an admin reset: turning it off weakens the account, so anything
+     that may have been signed in elsewhere has to sign in again.
+     - The session making the request stays, so the person is not thrown out mid-step. This
+       needs a new helper, `EndAccessForUserExceptIn(ctx, q, userID, keepTokenHash)`.
+       `EndAccessForUserIn` (`sessions.go:106`) deletes every session, so it can't be used as is.
+       The new helper deletes `sessions where user_id = $1 and token_hash <> $2`, then ends
+       password links and tokens exactly as `EndAccessForUserIn` does. Both share that second
+       half.
+     - Deploy tokens stay, as with a reset, because each one deploys a single app and ending
+       them would stop CI;
    - writes Activity: "Turned off their own two-step sign-in. Their other sessions were
      signed out and N keys ended." The target is the person;
    - tells the owners (next section).
 
 ## Telling an owner
 
-After the transaction commits, the action enqueues one message for each workspace the person
-belongs to. It goes to that workspace's **owners** (the person too, if they are an owner) through
-the existing outbox (`internal/notify/outbox.go`).
+`notify.Enqueue` can't be used as it is. It posts to **every chat channel** that takes the level
+(`outbox.go:100-104`), so a shared Slack channel would hear it. It also emails only the people
+who hear that level (`people.go:155`), so an owner who muted it would not.
 
-- The message: "Two-step sign-in turned off: <email> turned off their own two-step sign-in at
-  <time>. If this was not them, reset their password in Settings, People."
-- It goes through the channels owners already get security mail on. It does not raise an
-  alert, because nothing needs fixing.
+The action therefore uses a new, **owner-only route**: `notify.ToOwners(ctx, tx, ws, msg)`.
+- It runs in the same transaction, once for each workspace the person belongs to.
+- It adds one **email** row to the outbox for each **owner** of that workspace, the person too
+  if they are an owner, addressed to the owner's own email.
+- It adds **no chat-channel rows**.
+- It uses a new level, `security`, that no person's level setting or mute applies to. Nobody can
+  turn it off: it is only for changes to the security of someone's account.
+
+The message:
+> **Two-step sign-in turned off**
+> <email> turned off their own two-step sign-in at <time>. Their other sessions were signed out.
+> If this was not them: an instance admin can reset their password and two-step sign-in in
+> Control server, People; a workspace owner can remove them from this workspace in
+> Settings, People.
+
+It does not raise an alert, because nothing needs fixing.
 
 **What it assumes and whether that is true**
 - It assumes the workspace has a working mail route: its own, or Stackstead's own. That is true
@@ -79,18 +102,24 @@ the existing outbox (`internal/notify/outbox.go`).
 ## What is not changed
 
 - `Begin` and `Confirm` stay as they are. Turning it on again later is the normal setup.
-- The admin reset stays. This is the path for someone who still has their phone.
+- The admin reset stays. It is **the only path for someone who has lost their phone**: this
+  flow needs a current code, so it cannot help them. A sole instance admin who loses their
+  phone is locked out; that is filed as #1367 and is not part of this design.
 - Recovery codes do not exist today, and this does not add them.
 
 ## Tests (when built)
 
 - **Refusals:** a wrong password, a wrong code, a reused code, and a session that has not
   passed MFA are each refused, and nothing changes.
+- **Order:** a wrong password with a valid code leaves that code usable afterwards.
 - **Success:** the secret is gone; other sessions, personal tokens and MCP tokens are ended;
   the caller's session and deploy tokens stay; there is one Activity line; one outbox
   message goes to each workspace's owners.
 - **Races:** two requests at once lead to one change and one Activity line.
-- **Limits:** wrong answers count toward the sign-in rate limit.
+- **Limits:** wrong answers use the same limiter key as sign-in; after the limit, sign-in is
+  refused too.
+- **Owners:** only owners' email gets the message, a shared chat channel gets nothing, and an
+  owner who muted everything still gets it.
 - **Web:** the panel shows Turn off only while two-step sign-in is on; the dialog needs both
   fields; an error keeps the dialog open; success shows "Off".
 
@@ -101,4 +130,5 @@ the existing outbox (`internal/notify/outbox.go`).
    for its own issue? Default: wait. This design leaves room for one check.
 2. Both password and code, or either one (as the issue says)? Default: both, as the brief asks.
 3. Should the person's own other sessions be signed out, or every session including the one
-   making the request? Default: keep the current one.
+   making the request? Default: keep the current one, through the new "all except this one"
+   helper.
