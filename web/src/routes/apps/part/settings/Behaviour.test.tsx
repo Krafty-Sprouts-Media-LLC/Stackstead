@@ -144,14 +144,25 @@ describe('Deploy group panel', () => {
 		)
 	})
 
-	it('says when registry watching last checked', async () => {
-		const checked = new Date(Date.now() - 5 * 60_000).toISOString()
+	// #1337 for later: importing the Compose file again matches groups by name.
+	it('says a renamed group is not the one an import matches', async () => {
+		api(true)
+		const panel = await openPanel()
+		expect(
+			within(panel).getByText(/Importing its Compose file again matches groups by name/),
+		).toBeInTheDocument()
+	})
+
+	it('says when registry watching last checked, as a clock time', async () => {
+		const at = new Date()
+		at.setHours(21, 24, 0, 0)
+		const checked = at.toISOString()
 		api(true, {
 			[`GET ${W}/services/s1`]: { body: { ...service(true), group: { ...group, watchChecked: checked } } },
 		})
 		const panel = await openPanel()
 		expect(
-			within(panel).getByText('Watching latest, every 1 minute. Last checked 5 min ago.'),
+			within(panel).getByText('Watching latest, every 1 minute. Last checked 9:24 PM.'),
 		).toBeInTheDocument()
 	})
 

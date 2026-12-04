@@ -13,7 +13,7 @@ import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
-import { ago } from '@/lib/format'
+import { clockWhen } from '@/lib/format'
 import { couldWords, type GroupValues, readsWords, shareWith, stopsWords } from '@/routes/apps/app-values'
 import { Labelled } from '@/routes/apps/part/settings/words'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
@@ -198,7 +198,11 @@ export function DeployBehaviour({ s }: { s: Service }) {
 			>
 				{s.groupId ? (
 					<div className="grid gap-4">
-						<Labelled label="Name" htmlFor="group-name" help="The group's name. Its parts are listed below.">
+						<Labelled
+							label="Name"
+							htmlFor="group-name"
+							help="The group's name. Its parts are listed below. Importing its Compose file again matches groups by name, so a renamed group is not the one it updates."
+						>
 							<Input
 								id="group-name"
 								data-testid="group-name"
@@ -478,7 +482,9 @@ export function DeployBehaviour({ s }: { s: Service }) {
 							{s.group?.watchPattern ? (
 								<p className="text-ui" role="status">
 									Watching {s.group.watchPattern}, every {everyWords.toLowerCase()}.{' '}
-									{s.group.watchChecked ? `Last checked ${ago(s.group.watchChecked)}.` : 'Not checked yet.'}
+									{s.group.watchChecked
+										? `Last checked ${clockWhen(s.group.watchChecked)}.`
+										: 'Not checked yet.'}
 								</p>
 							) : (
 								<p className="text-ui text-ink-3">Not watching the registry.</p>
