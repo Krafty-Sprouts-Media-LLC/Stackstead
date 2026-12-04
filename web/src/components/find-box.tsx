@@ -9,8 +9,13 @@ export function FindBox({
 	value,
 	onChange,
 	className,
+	placeholder,
+	id,
 }: {
 	label: string
+	/** Its hint, when it says more than its name (Add an app's "Type to find a repository (try hap)"). */
+	placeholder?: string
+	id?: string
 	/** Its width: 280px at most by default (redesign/v7 width:min(280px,100%)); the settings rail's fills its column. */
 	className?: string
 	value: string
@@ -25,8 +30,9 @@ export function FindBox({
 			/>
 			<input
 				type="search"
+				id={id}
 				aria-label={label}
-				placeholder={label}
+				placeholder={placeholder ?? label}
 				value={value}
 				onChange={(e) => onChange(e.target.value)}
 				className="h-9 w-full rounded-lg bg-bg pr-2.75 pl-8.5 text-ink shadow-edge transition-edge outline-none placeholder:text-ink-3 focus:shadow-focus"

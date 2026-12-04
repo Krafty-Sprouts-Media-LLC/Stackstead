@@ -275,72 +275,189 @@ function whatFailed(err) {
 	return waited && !first.includes(waited) ? `${first} (waiting for ${waited})` : first
 }
 
+/**
+ * What is still waiting when a page stalls (issue 1352): the requests the page has sent and not had
+ * an answer to, how long each has waited, and the last one sent. Every page of a screen is tracked.
+ */
+function track(page, label) {
+	const pending = new Map()
+	const t = { label, pending, last: null }
+	page.on('request', (r) => {
+		pending.set(r, Date.now())
+		t.last = `${r.method()} ${r.url()}`
+	})
+	for (const ev of ['requestfinished', 'requestfailed']) page.on(ev, (r) => pending.delete(r))
+	return t
+}
+
+/** How long a server takes to answer a plain request now, or why it did not. */
+async function probe(url) {
+	const t0 = Date.now()
+	try {
+		const res = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+		await res.arrayBuffer()
+		return `${url} answered ${res.status} in ${Date.now() - t0} ms`
+	} catch (err) {
+		return `${url} did not answer in ${Date.now() - t0} ms (${err?.name ?? err})`
+	}
+}
+
+/** The reason a stalled screen is reported with: both servers' response times and what each page waited for. */
+async function stallReport(trackers) {
+	const lines = [await probe(`${LIVE}/`), await probe(`${DRAW}/v7/index.html`)]
+	for (const t of trackers) {
+		const waiting = [...t.pending].map(([r, at]) => `${Math.round((Date.now() - at) / 1000)} s ${r.url()}`)
+		lines.push(
+			`${t.label}: last request ${t.last ?? 'none'}; ${waiting.length ? `still waiting ${waiting.join(', ')}` : 'nothing pending'}`,
+		)
+	}
+	return lines.map((l) => `    ${l}`).join('\n')
+}
+
+const isTimeout = (err) =>
+	err?.name === 'TimeoutError' || /Timeout \d+ms exceeded|timed out/i.test(String(err?.message ?? err))
+const SCREEN_LIMIT_MS = 150_000
+
+/** Loads a page as far as its own markup: a request to another site that hangs (a font) is not waited for. */
+async function open(page, url) {
+	await page.goto(url, { waitUntil: 'domcontentloaded' })
+	await Promise.race([page.evaluate(() => document.fonts.ready), new Promise((go) => setTimeout(go, 8000))])
+}
+
+/**
+ * One screen, once. Returns the step it stopped at and the error, or null when it went through.
+ * Differences found by the compare are counted in `failures`, not thrown.
+ */
+async function runScreen(pg, state, width, screen, trackers) {
+	const ctx = await browser.newContext({
+		storageState: session,
+		viewport: { width, height: 1000 },
+		colorScheme: theme,
+		locale: 'en-US',
+		timezoneId: pg.timezone ?? 'America/New_York',
+	})
+	let step = 'start'
+	let failed = null
+	const body = (async () => {
+		const live = await ctx.newPage()
+		trackers.push(track(live, 'live page'))
+		if (pg.now) await live.clock.setFixedTime(pg.now())
+		if (pg.routes) await pg.routes(live)
+		// A state may answer differently (Playwright tries the last route first).
+		if (state.routes) await state.routes(live)
+		step = 'open the live page'
+		await open(live, `${LIVE}/${ws}${pg.live}`)
+		await live.waitForTimeout(3000)
+		step = 'prepareLive of the page'
+		if (pg.prepareLive) await pg.prepareLive(live)
+		step = 'prepareLive of the state'
+		if (state.prepareLive) await state.prepareLive(live)
+		const draw = await ctx.newPage()
+		trackers.push(track(draw, 'drawing'))
+		step = 'open the drawing'
+		await open(draw, `${DRAW}/v7/index.html${pg.draw}`)
+		await draw.waitForTimeout(1500)
+		step = 'prepareDraw of the page'
+		if (pg.prepareDraw) await pg.prepareDraw(draw)
+		step = 'prepareDraw of the state'
+		if (state.prepareDraw) await state.prepareDraw(draw)
+		await live.waitForTimeout(400)
+		await draw.waitForTimeout(400)
+		step = 'compare'
+		await compare(pg, state, width, draw, live)
+		// Whole-page pictures: both pages scroll inside the frame, so the frame is let grow first.
+		const shot = `${pg.name}${state.name ? `-${state.name}` : ''}-${width}`
+		step = 'the pictures'
+		await unroll(draw, ['body', '.frame', '.main', '.scroll'])
+		await unroll(live, ['body', '#root', '#root > div', 'main', 'main > div'])
+		await draw.screenshot({ path: `${OUT}${shot}-drawing.png`, fullPage: true })
+		await live.screenshot({ path: `${OUT}${shot}-live.png`, fullPage: true })
+	})()
+	// A step that never answers (a route held open, a wait without its own limit) must not hold the
+	// whole run until the job's time limit: a screen gets SCREEN_LIMIT_MS and is then given up.
+	let timer
+	const limit = new Promise((_, no) => {
+		timer = setTimeout(
+			() =>
+				no(
+					Object.assign(new Error(`the screen took over ${SCREEN_LIMIT_MS / 1000} s`), {
+						name: 'TimeoutError',
+					}),
+				),
+			SCREEN_LIMIT_MS,
+		)
+	})
+	try {
+		await Promise.race([body, limit])
+	} catch (err) {
+		failed = { step, err }
+		body.catch(() => {})
+		for (const [i, p] of ctx.pages().entries())
+			await p
+				.screenshot({
+					path: `${OUT}${pg.name}${state.name ? `-${state.name}` : ''}-${width}-failed-${i ? 'drawing' : 'live'}.png`,
+					timeout: 5000,
+				})
+				.catch(() => {})
+	}
+	clearTimeout(timer)
+	// A route still waiting on an answer that never ends (a log stream passed on with
+	// route.fetch) would hold the close for ever: those are let go first.
+	await ctx.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {})
+	for (const p of ctx.pages()) await p.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {})
+	const stuck = new Promise((go) => setTimeout(go, 20_000, 'stuck'))
+	if ((await Promise.race([ctx.close().catch(() => {}), stuck])) === 'stuck')
+		console.log(`· ${screen}: the page took over 20 s to close; left open`)
+	return failed
+}
+
+// Warm-up: the dev server turns each page's modules into files on first request, and may reload a
+// page once when it finds a library it had not seen. Opening every live page once, before anything
+// is compared, makes that happen here and not in the middle of a screen.
+{
+	const warm = await browser.newContext({ storageState: session })
+	const p = await warm.newPage()
+	for (const url of new Set(
+		PAGES.filter((x) => only.length === 0 || only.includes(x.name)).map((x) => x.live),
+	)) {
+		const t0 = Date.now()
+		await open(p, `${LIVE}/${ws}${url}`).catch((err) =>
+			console.log(`· warm-up of ${url}: ${whatFailed(err)}`),
+		)
+		await p.waitForTimeout(800)
+		if (Date.now() - t0 > 10_000)
+			console.log(`· warm-up of ${url} took ${Math.round((Date.now() - t0) / 1000)} s`)
+	}
+	await warm.close()
+}
+
 for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))) {
 	const states = [{ name: '', elements: pg.elements, widths: WIDTHS }, ...(pg.states ?? [])]
 	// STATE=name compares only that state (while working on it); CI compares every one.
 	const pick = process.env.STATE
 	for (const state of states.filter((x) => pick === undefined || x.name === pick)) {
 		for (const width of state.widths ?? WIDTHS) {
-			const ctx = await browser.newContext({
-				storageState: session,
-				viewport: { width, height: 1000 },
-				colorScheme: theme,
-				locale: 'en-US',
-				timezoneId: pg.timezone ?? 'America/New_York',
-			})
 			const screen = `${pg.name}${state.name ? ` [${state.name}]` : ''} @${width}`
-			let step = 'start'
-			try {
-				const live = await ctx.newPage()
-				if (pg.now) await live.clock.setFixedTime(pg.now())
-				if (pg.routes) await pg.routes(live)
-				// A state may answer differently (Playwright tries the last route first).
-				if (state.routes) await state.routes(live)
-				step = 'open the live page'
-				await live.goto(`${LIVE}/${ws}${pg.live}`)
-				await live.waitForTimeout(3000)
-				step = 'prepareLive of the page'
-				if (pg.prepareLive) await pg.prepareLive(live)
-				step = 'prepareLive of the state'
-				if (state.prepareLive) await state.prepareLive(live)
-				const draw = await ctx.newPage()
-				step = 'open the drawing'
-				await draw.goto(`${DRAW}/v7/index.html${pg.draw}`)
-				await draw.waitForTimeout(1500)
-				step = 'prepareDraw of the page'
-				if (pg.prepareDraw) await pg.prepareDraw(draw)
-				step = 'prepareDraw of the state'
-				if (state.prepareDraw) await state.prepareDraw(draw)
-				await live.waitForTimeout(400)
-				await draw.waitForTimeout(400)
-				step = 'compare'
-				await compare(pg, state, width, draw, live)
-				// Whole-page pictures: both pages scroll inside the frame, so the frame is let grow first.
-				const shot = `${pg.name}${state.name ? `-${state.name}` : ''}-${width}`
-				step = 'the pictures'
-				await unroll(draw, ['body', '.frame', '.main', '.scroll'])
-				await unroll(live, ['body', '#root', '#root > div', 'main', 'main > div'])
-				await draw.screenshot({ path: `${OUT}${shot}-drawing.png`, fullPage: true })
-				await live.screenshot({ path: `${OUT}${shot}-live.png`, fullPage: true })
-			} catch (err) {
+			const before = failures
+			let trackers = []
+			let failed = await runScreen(pg, state, width, screen, trackers)
+			// A screen that timed out while it was being prepared is tried once more, with the reason
+			// printed; one that differs from the drawing, or fails any other way, is not retried.
+			if (failed && isTimeout(failed.err) && !['compare', 'the pictures'].includes(failed.step)) {
+				console.log(
+					`· ${screen}: ${failed.step} timed out (${whatFailed(failed.err)}); trying once more. Why:\n${await stallReport(trackers)}`,
+				)
+				failures = before
+				trackers = []
+				failed = await runScreen(pg, state, width, screen, trackers)
+			}
+			if (failed) {
 				// A screen that cannot be prepared is one failure, named with its step and
 				// what it waited for; the other screens are still compared.
 				failures++
-				console.log(`✗ ${screen}: ${step} failed: ${whatFailed(err)}`)
-				for (const [i, p] of ctx.pages().entries())
-					await p
-						.screenshot({
-							path: `${OUT}${pg.name}${state.name ? `-${state.name}` : ''}-${width}-failed-${i ? 'drawing' : 'live'}.png`,
-						})
-						.catch(() => {})
+				console.log(`✗ ${screen}: ${failed.step} failed: ${whatFailed(failed.err)}`)
+				if (isTimeout(failed.err)) console.log(await stallReport(trackers))
 			}
-			// A route still waiting on an answer that never ends (a log stream passed on with
-			// route.fetch) would hold the close for ever: those are let go first.
-			await ctx.unrouteAll({ behavior: 'ignoreErrors' })
-			for (const p of ctx.pages()) await p.unrouteAll({ behavior: 'ignoreErrors' })
-			const stuck = new Promise((go) => setTimeout(go, 20_000, 'stuck'))
-			if ((await Promise.race([ctx.close(), stuck])) === 'stuck')
-				console.log(`· ${pg.name} ${state.name} @${width}: the page took over 20 s to close; left open`)
 		}
 	}
 }

@@ -111,6 +111,36 @@ Authorization: Bearer ss_d_...
 - `startedBy` says only what kind of starter it had, never who: `thisToken`, `anotherToken` (any other API token; CI deploys from before Stackstead 1.7.0 count here too), `person` (the dashboard, a rollback or a promote) or `automatic` (a push, the registry, or a restore).
 - Only the token's own service or deploy group: `?target=` may name it, and any other id answers `404`, the same as an id that doesn't exist.
 
+### What a deploy token can read, and what it cannot
+
+A deploy token has two reads, both with the same `Authorization: Bearer ss_d_...` header, and both only for the service or deploy group it was made for:
+
+```sh
+# the newest deploys of its target (newest first, 20 unless ?limit=1..50)
+curl -sS -H "Authorization: Bearer $STACKSTEAD_TOKEN" "$STACKSTEAD_URL/api/v1/deploy?limit=5"
+
+# one deploy: its status, each part's tag and how the part is now
+curl -sS -H "Authorization: Bearer $STACKSTEAD_TOKEN" "$STACKSTEAD_URL/api/v1/deploy/$DEPLOYMENT_ID"
+```
+
+The second answers:
+
+```json
+{"deploymentId": "...", "status": "failed", "tag": "v2.3.1",
+ "parts": [{"name": "web", "tag": "v2.3.1", "health": "unhealthy", "reason": "curl: (7) Failed to connect to localhost port 3000", "lastSeenAt": "2026-12-04T09:41:12Z"}],
+ "startedAt": "...", "finishedAt": "...",
+ "error": {"message": "web did not answer on port 3000 within 5 min.", "failedAt": "health"}}
+```
+
+`error` is there only when the deploy failed. While a part's server has not reported since the control server started, the part's `health` is `unknown` and its `lastSeenAt` is `null`. If a health reason cannot be shown safely (the part's values could not be loaded to hide them), it says only "Its health check fails."
+
+What it cannot read or do:
+
+- **Anything of another service, group or app.** An id that is not its own target's, in the address or as `?target=`, answers `404`, the same as an id that does not exist, so ids cannot be probed.
+- **Log lines, variables, settings, backups, people.** A health reason is one line of the health check's output, at most 200 characters, with the part's variable values hidden; never log lines. `startedBy` is a kind, never a name or an email.
+- **Anything at all once its maker can no longer deploy there.** If the person who made the token is no longer a developer or above, every call answers `401`; ask a developer to make a new token.
+- A `limit` that is not a whole number from 1 up answers `422`.
+
 ## What a CI deploy changes
 
 A deploy from CI changes only the image tag. Settings and variables staged in the dashboard stay staged and wait for a deploy from the dashboard. The trigger log says how many were left out, for example *deployed v2.3.1; 1 staged change was not included*. The tag deployed from CI becomes the tag later dashboard deploys use.

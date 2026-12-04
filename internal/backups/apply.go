@@ -751,6 +751,9 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			if err := refuseStopped(ctx, tx, c.WorkspaceID, restoreServices(x)); err != nil {
+				return actions.Result{}, err
+			}
 			if x.State != RestoreReady {
 				return actions.Result{}, actions.Invalid("This restore can't be applied now: it is " + x.State + ".")
 			}
@@ -824,6 +827,9 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			if err := refuseStopped(ctx, tx, c.WorkspaceID, restoreServices(x)); err != nil {
+				return actions.Result{}, err
+			}
 			if (x.State != RestoreApplied && x.State != RestoreFailed) || len(x.detail.Previous) == 0 {
 				return actions.Result{}, actions.Invalid("This restore can't be undone: the data from before it is gone, or it was never applied.")
 			}
@@ -846,6 +852,13 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			}
 			name, _, err := serviceOf(ctx, tx, c, in.ServiceID)
 			if err != nil {
+				return actions.Result{}, err
+			}
+			linked, err := linkedDatabases(ctx, tx, in.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if err := refuseStopped(ctx, tx, c.WorkspaceID, append(linked, in.ServiceID)); err != nil {
 				return actions.Result{}, err
 			}
 			if strings.TrimSpace(in.ConfirmName) != name {
@@ -889,6 +902,34 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 				}}, nil
 		},
 	})
+}
+
+// refuseStopped refuses to put data into a database held stopped (#1034):
+// a restore loads it into the running database, and checks it there. ids
+// are every service the restore changes (an app's restore takes its linked
+// databases along).
+func refuseStopped(ctx context.Context, q db.Querier, ws uuid.UUID, ids []uuid.UUID) error {
+	var names []string
+	if err := q.QueryRow(ctx, `select coalesce(array_agg(name order by name), '{}') from services
+		where workspace_id = $1 and id = any($2) and kind = 'database' and coalesce((settings->>'paused')::boolean, false)`, ws, ids).Scan(&names); err != nil {
+		return err
+	}
+	switch len(names) {
+	case 0:
+		return nil
+	case 1:
+		return actions.Invalid(names[0] + " is stopped. Start it again on its Settings first: a restore puts its data into the running database.")
+	}
+	return actions.Invalid(strings.Join(names, ", ") + " are stopped. Start them again on their Settings first: a restore puts their data into the running databases.")
+}
+
+// restoreServices are the live services a restore changes.
+func restoreServices(x Restore) []uuid.UUID {
+	ids := []uuid.UUID{x.ServiceID}
+	for _, m := range x.detail.Members {
+		ids = append(ids, m.Live)
+	}
+	return ids
 }
 
 // keepDatabases adds to settings' list of a PostgreSQL part's other
