@@ -98,7 +98,12 @@ func TestFitsSayTheAddress(t *testing.T) {
 	}
 	_, _ = pool.Exec(ctx, `insert into projects (id, workspace_id, name) values ($1, $2, 'p')`, proj, ws.ID)
 	_, _ = pool.Exec(ctx, `insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'production', $4)`, env, ws.ID, proj, id)
-	if _, err := pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, settings, status) values ($1, $2, $3, 'app', 'web', 'x', '{}', 'running')`, uuid.New(), ws.ID, env); err != nil {
+	// web has a port, so it has an address and its name is taken; worker
+	// has none and takes no name (owner's review of #1370).
+	if _, err := pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, settings, status) values ($1, $2, $3, 'app', 'web', 'x', '{"port":80}', 'running')`, uuid.New(), ws.ID, env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, settings, status) values ($1, $2, $3, 'app', 'worker', 'x', '{}', 'running')`, uuid.New(), ws.ID, env); err != nil {
 		t.Fatal(err)
 	}
 	p := Proposal{Name: "Happy", Parts: []Part{{MemoryMB: 256}}}
