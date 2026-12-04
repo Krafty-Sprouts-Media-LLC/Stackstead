@@ -103,7 +103,12 @@ function api(inGroup: boolean, extra: Record<string, Reply | ((b: unknown) => Re
 /** Opens the deploy group panel from Settings, Deploy behaviour. */
 async function openPanel() {
 	renderAt('/w1/apps/p1/settings?sec=deploys')
-	await userEvent.click(await screen.findByRole('button', { name: 'In sisetest' }))
+	await userEvent.click(
+		within((await screen.findAllByText('In sisetest'))[0].closest('[data-line]') as HTMLElement).getByRole(
+			'button',
+			{ name: 'Change' },
+		),
+	)
 	return screen.findByRole('dialog')
 }
 
@@ -186,7 +191,11 @@ describe('Joining a deploy group', () => {
 		const spy = vi.spyOn(toast, 'success')
 		const asked = vi.spyOn(toast, 'message')
 		renderAt('/w1/apps/p1/settings?sec=deploys')
-		await userEvent.click((await screen.findAllByRole('button', { name: 'Not in a group' }))[0])
+		await userEvent.click(
+			within(
+				(await screen.findAllByText('Not in a group'))[0].closest('[data-line]') as HTMLElement,
+			).getByRole('button', { name: 'Change' }),
+		)
 		const panel = await screen.findByRole('dialog')
 		await userEvent.click(within(panel).getByRole('button', { name: 'Join' }))
 		await waitFor(() =>
@@ -208,6 +217,24 @@ describe('Joining a deploy group', () => {
 			expect(calls.find((c) => c.path.endsWith('/services/s1/shared-variables'))?.body).toEqual({
 				names: ['STRIPE_KEY'],
 			}),
+		)
+	})
+
+	it('leaving says which values it still reads as the only part listed (#1249)', async () => {
+		api(true, {
+			[`PUT ${W}/services/s1/group`]: {
+				body: { ok: true, reads: [], could: [], noLonger: [], stillReads: ['MAIL_FROM'] },
+			},
+		})
+		const spy = vi.spyOn(toast, 'success')
+		const panel = await openPanel()
+		await userEvent.click(within(panel).getByRole('button', { name: 'Leave the group' }))
+		const dialog = await screen.findByRole('alertdialog')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Leave the group' }))
+		await waitFor(() =>
+			expect(spy.mock.calls.at(-1)?.[0]).toBe(
+				'sise left sisetest. Its release step no longer runs for it. It still reads MAIL_FROM: it is the only part listed, and taking it off would give it to every part. Change it in Variables.',
+			),
 		)
 	})
 

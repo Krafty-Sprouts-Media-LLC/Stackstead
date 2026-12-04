@@ -179,3 +179,63 @@ func TestTryLeftoverCopiesRemoved(t *testing.T) {
 		t.Fatalf("%d copies left", n)
 	}
 }
+
+// #1268: a try whose copy came back without the app's own owners passes on
+// its counts, and says so.
+func TestTrySaysWhenTheOwnersWereNotKept(t *testing.T) {
+	tw := newTryWorld(t)
+	restore := tw.f.answer
+	tw.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		res, ok := restore(s, j)
+		if j.Kind == proto.JobBackupRestore && res.Backup != nil {
+			res.Backup.Owners, res.Backup.OwnersWhy = proto.OwnersNone, "the dump's table owners could not be read (it was empty)"
+		}
+		return res, ok
+	}
+	res := tw.try()
+	if res.State != databases.RunPassed || !strings.Contains(res.Reason, "Restored without the app's own owners: the dump's table owners could not be read") {
+		t.Fatalf("result = %+v", res)
+	}
+	if s := databases.RehearsalSummary("notes-db", "18", res); !strings.Contains(s, "Restored without the app's own owners") {
+		t.Fatalf("summary = %s", s)
+	}
+	// The real upgrade would refuse to switch for this: the try says so (#1290).
+	if !strings.Contains(res.Reason, "stops before the switch if that copy loses them too") {
+		t.Fatalf("reason = %q", res.Reason)
+	}
+}
+
+// #1290: a try that did not match keeps the owners words in Activity.
+func TestTryThatFailsKeepsTheOwnersWords(t *testing.T) {
+	tw := newTryWorld(t)
+	tw.after = func(c *proto.DBCheck) { c.Tables[0].Rows = 2999 }
+	restore := tw.f.answer
+	tw.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		res, ok := restore(s, j)
+		if j.Kind == proto.JobBackupRestore && res.Backup != nil {
+			res.Backup.Owners, res.Backup.OwnersWhy = proto.OwnersNone, "the dump's table owners could not be read (it was empty)"
+		}
+		return res, ok
+	}
+	res := tw.try()
+	if s := databases.RehearsalSummary("notes-db", "18", res); res.State != databases.RunFailed || !strings.Contains(s, "did not match") || !strings.Contains(s, "Restored without the app's own owners") {
+		t.Fatalf("summary = %s", s)
+	}
+}
+
+// #1290: a try whose copy made roles without a login says so.
+func TestTrySaysRolesMadeWithoutALogin(t *testing.T) {
+	tw := newTryWorld(t)
+	restore := tw.f.answer
+	tw.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		res, ok := restore(s, j)
+		if j.Kind == proto.JobBackupRestore && res.Backup != nil {
+			res.Backup.Owners, res.Backup.NoLogin = proto.OwnersKept, []string{"reporter"}
+		}
+		return res, ok
+	}
+	res := tw.try()
+	if res.State != databases.RunPassed || !strings.Contains(res.Reason, "Made without a login") || !strings.Contains(res.Reason, "reporter") {
+		t.Fatalf("result = %+v", res)
+	}
+}

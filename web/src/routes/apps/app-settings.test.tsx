@@ -125,30 +125,32 @@ function api(
 	})
 }
 
-describe("an app's Settings with the part picker", () => {
+/** The rail's things, by name: The app, then each part. */
+const things = async () =>
+	within(await screen.findByRole('navigation', { name: 'The app and its parts' }))
+		.getAllByRole('link')
+		.map((a) => a.querySelector('.truncate')?.textContent)
+
+describe("an app's Settings with the app and its parts on the rail", () => {
 	it('opens on The app: its own groups, and not a part’s', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings')
-		const nav = await screen.findByRole('navigation', { name: 'Sections' })
+		const nav = await screen.findByRole('group', { name: 'Groups' })
 		const names = within(nav)
-			.getAllByRole('link')
+			.getAllByRole('button')
 			.map((a) => a.textContent)
 		expect(names).toEqual([
 			'General',
 			'Code & build',
+			'Copies',
 			'Deploy behaviour',
 			'Backups',
 			'Notifications',
 			'Its parts',
 			'Danger zone',
 		])
-		// The picker has The app first, then each part.
-		const picker = screen.getByRole('radiogroup', { name: 'Part' })
-		expect(
-			within(picker)
-				.getAllByRole('radio')
-				.map((r) => r.textContent),
-		).toEqual(['The app', 'Web', 'PostgreSQL'])
+		// The rail has The app first, then each part.
+		expect(await things()).toEqual(['The app', 'Web', 'PostgreSQL'])
 		// A part's own lines are not the app's.
 		expect(screen.queryByText('Start command')).not.toBeInTheDocument()
 		expect(screen.queryByText('Health check')).not.toBeInTheDocument()
@@ -160,12 +162,7 @@ describe("an app's Settings with the part picker", () => {
 		const redis = { ...db, id: 'v4', name: 'Redis' }
 		api([redis, worker, db, web])
 		renderAt('/w1/apps/telema/settings')
-		const picker = await screen.findByRole('radiogroup', { name: 'Part' })
-		expect(
-			within(picker)
-				.getAllByRole('radio')
-				.map((r) => r.textContent),
-		).toEqual(['The app', 'Web', 'Worker', 'PostgreSQL', 'Redis'])
+		expect(await things()).toEqual(['The app', 'Web', 'Worker', 'PostgreSQL', 'Redis'])
 	})
 
 	it('Code & build is one build for every part; the branch is a link to Environments', async () => {
@@ -187,14 +184,14 @@ describe("an app's Settings with the part picker", () => {
 			await within(bk).findByText(/Nightly: Every day at 03:00 UTC, keeps 7 daily, 4 weekly/),
 		).toBeInTheDocument()
 		expect(within(bk).getByText('PostgreSQL')).toBeInTheDocument()
-		expect(within(bk).getByRole('button', { name: 'Change on Backups: Follows' })).toBeInTheDocument()
+		expect(within(bk).getByRole('button', { name: 'Change on Backups' })).toBeInTheDocument()
 	})
 
-	it('Its parts lists each part with a link to its own settings', async () => {
+	it('Its parts lists each part, code first, each a link to its own settings', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?sec=parts')
 		const parts = await screen.findByRole('region', { name: 'Its parts' })
-		const links = within(parts).getAllByRole('link', { name: 'Settings' })
+		const links = within(parts).getAllByRole('link')
 		expect(links.map((a) => a.getAttribute('href'))).toEqual([
 			'/w1/apps/telema/settings?part=Web',
 			'/w1/apps/telema/settings?part=PostgreSQL',
@@ -204,30 +201,30 @@ describe("an app's Settings with the part picker", () => {
 	it('a part that runs code has How it runs, Health & restarts, Memory, CPU & copies, Visitors and its own Danger zone', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?part=Web')
-		const nav = await screen.findByRole('navigation', { name: 'Sections' })
+		const nav = await screen.findByRole('group', { name: 'Groups' })
 		expect(
 			within(nav)
-				.getAllByRole('link')
+				.getAllByRole('button')
 				.map((a) => a.textContent),
 		).toEqual(['How it runs', 'Health & restarts', 'Memory, CPU & copies', 'Visitors', 'Danger zone'])
 		const run = await screen.findByRole('region', { name: 'How it runs' })
 		expect(within(run).getByText('Start command')).toBeInTheDocument()
 		expect(within(run).getByText('Listens on')).toBeInTheDocument()
 		// It listens, so it has visitors, and its addresses are on Domains.
-		await userEvent.click(within(nav).getByRole('link', { name: 'Visitors' }))
+		await userEvent.click(within(nav).getByRole('button', { name: 'Visitors' }))
 		expect(await screen.findByRole('button', { name: 'Open Addresses' })).toBeInTheDocument()
 	})
 
 	it('a database has Engine & version, Who reaches it, Backups and Danger zone, and no Memory it cannot keep', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?part=PostgreSQL')
-		const nav = await screen.findByRole('navigation', { name: 'Sections' })
+		const nav = await screen.findByRole('group', { name: 'Groups' })
 		expect(
 			within(nav)
-				.getAllByRole('link')
+				.getAllByRole('button')
 				.map((a) => a.textContent),
 		).toEqual(['Engine & version', 'Who reaches it', 'Backups', 'Danger zone'])
-		await userEvent.click(within(nav).getByRole('link', { name: 'Backups' }))
+		await userEvent.click(within(nav).getByRole('button', { name: 'Backups' }))
 		const bk = await screen.findByRole('region', { name: 'Backups' })
 		expect(await within(bk).findByText(/In Telema’s plan\. Nightly/)).toBeInTheDocument()
 	})
@@ -235,18 +232,18 @@ describe("an app's Settings with the part picker", () => {
 	it('a database-only app opens on sensible settings: no Code & build, no Deploy behaviour', async () => {
 		api([db])
 		renderAt('/w1/apps/telema/settings')
-		const nav = await screen.findByRole('navigation', { name: 'Sections' })
+		const nav = await screen.findByRole('group', { name: 'Groups' })
 		expect(
 			within(nav)
-				.getAllByRole('link')
+				.getAllByRole('button')
 				.map((a) => a.textContent),
-		).toEqual(['General', 'Backups', 'Notifications', 'Its parts', 'Danger zone'])
+		).toEqual(['General', 'Copies', 'Backups', 'Notifications', 'Its parts', 'Danger zone'])
 	})
 
 	it('Find a setting looks at the app and every part, each hit named for its part', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings')
-		await userEvent.type(await screen.findByRole('textbox', { name: 'Find a setting' }), 'memory')
+		await userEvent.type(await screen.findByRole('searchbox', { name: 'Find a setting' }), 'memory')
 		expect(await screen.findByRole('region', { name: 'Web · Memory, CPU & copies' })).toBeInTheDocument()
 		expect(screen.queryByRole('region', { name: 'General' })).not.toBeInTheDocument()
 	})
@@ -268,6 +265,23 @@ describe("an app's Settings with the part picker", () => {
 		)
 	})
 
+	it('Start after sets the parts this one waits to be healthy for (#881)', async () => {
+		let sent: unknown
+		api([web, db], {
+			[`PATCH ${W}/services/v1/settings`]: (b: unknown) => {
+				sent = b
+				return { body: { ok: true } }
+			},
+		})
+		renderAt('/w1/apps/telema/settings?part=Web')
+		await userEvent.click(await screen.findByRole('button', { name: 'Health & restarts' }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Change Start after' }))
+		const box = await screen.findByRole('textbox', { name: 'Start after' })
+		await userEvent.type(box, 'installer, migrate')
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+		await waitFor(() => expect(sent).toMatchObject({ settings: { waitFor: ['installer', 'migrate'] } }))
+	})
+
 	it('an old address that names a part’s code opens the app’s Code & build', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?part=v1&sec=code')
@@ -279,13 +293,13 @@ describe("an app's Settings with the part picker", () => {
 		renderAt('/w1/apps/telema/settings?sec=danger')
 		const danger = await screen.findByRole('region', { name: 'Danger zone' })
 		expect(within(danger).getAllByRole('button', { name: 'Delete' })).toHaveLength(1)
-		expect(danger.textContent).toContain('Delete Telema')
+		expect(danger.textContent).toContain('Delete the app and its parts')
 		cleanup()
 		renderAt('/w1/apps/telema/settings?part=Web&sec=danger')
 		const own = await screen.findByRole('region', { name: 'Danger zone' })
 		expect(own.textContent).toContain('Delete Web')
 		expect(within(own).getAllByRole('button', { name: 'Delete' })).toHaveLength(1)
-		expect(own.textContent).not.toContain('Delete Telema')
+		expect(own.textContent).not.toContain('Delete the app and its parts')
 	})
 
 	// #1028 review: deleting a database alone would delete its backup records and
@@ -319,13 +333,13 @@ describe("an app's Settings with the part picker", () => {
 	it('a part built from another repository has its own Code & build', async () => {
 		api([web, worker, db], own)
 		renderAt('/w1/apps/telema/settings?part=Worker')
-		const nav = await screen.findByRole('navigation', { name: 'Sections' })
+		const nav = await screen.findByRole('group', { name: 'Groups' })
 		expect(
 			within(nav)
-				.getAllByRole('link')
+				.getAllByRole('button')
 				.map((a) => a.textContent),
 		).toContain('Code & build')
-		await userEvent.click(within(nav).getByRole('link', { name: 'Code & build' }))
+		await userEvent.click(within(nav).getByRole('button', { name: 'Code & build' }))
 		const code = await screen.findByRole('region', { name: 'Code & build' })
 		expect(within(code).getByText('acme/jobs')).toBeInTheDocument()
 		expect(within(code).queryByText('acme/telema')).not.toBeInTheDocument()
@@ -354,10 +368,10 @@ describe("an app's Settings with the part picker", () => {
 			},
 		})
 		renderAt('/w1/apps/telema/settings?part=Worker')
-		const nav = await screen.findByRole('navigation', { name: 'Sections' })
+		const nav = await screen.findByRole('group', { name: 'Groups' })
 		expect(
 			within(nav)
-				.getAllByRole('link')
+				.getAllByRole('button')
 				.map((a) => a.textContent),
 		).not.toContain('Code & build')
 	})
@@ -368,5 +382,142 @@ describe("an app's Settings with the part picker", () => {
 		const code = await screen.findByRole('region', { name: 'Code & build' })
 		expect(within(code).getByText('acme/jobs')).toBeInTheDocument()
 		expect(within(code).queryByText('acme/telema')).not.toBeInTheDocument()
+	})
+})
+
+// #1096: an app's backups inside the app, with Back up now and Restore there.
+describe('backups inside the app', () => {
+	const RUNS = {
+		runs: [
+			{
+				id: 'r1',
+				serviceId: 'v2',
+				service: 'PostgreSQL',
+				storageId: 'st1',
+				storage: 'Cloudflare R2',
+				part: 'database',
+				status: 'succeeded',
+				reason: '',
+				snapshotId: 'sn1',
+				bytes: 120 * 1024 ** 2,
+				kept: false,
+				trigger: 'manual',
+				queuedAt: '2026-12-02T03:00:00Z',
+				startedAt: '2026-12-02T03:00:01Z',
+				finishedAt: '2026-12-02T03:00:09Z',
+			},
+			{
+				id: 'r2',
+				serviceId: 'v2',
+				service: 'PostgreSQL',
+				storageId: 'st1',
+				storage: 'Cloudflare R2',
+				part: 'database',
+				status: 'failed',
+				reason: 'The bucket refused the upload.',
+				snapshotId: '',
+				bytes: 0,
+				kept: false,
+				trigger: 'schedule',
+				queuedAt: '2026-12-01T03:00:00Z',
+				startedAt: null,
+				finishedAt: '2026-12-01T03:00:05Z',
+			},
+		],
+	}
+	const runs = {
+		[`GET ${W}/backups/runs?service=v2&limit=1`]: { body: { runs: RUNS.runs.slice(0, 1) } },
+		[`GET ${W}/backups/runs?service=v2&limit=5`]: { body: RUNS },
+	}
+
+	const run = (o: Partial<(typeof RUNS.runs)[0]>) => ({ ...RUNS.runs[0], ...o })
+	const only = (r: unknown[]) => ({
+		[`GET ${W}/backups/runs?service=v2&limit=1`]: { body: { runs: r.slice(0, 1) } },
+		[`GET ${W}/backups/runs?service=v2&limit=5`]: { body: { runs: r } },
+	})
+	const viewer = {
+		'GET /api/v1/me': {
+			body: { user: ME.user, workspaces: [{ id: 'w1', name: 'Harbour & Pine', role: 'viewer' }] },
+		},
+	}
+
+	it('a viewer is not offered Restore or Back up now: Settings is for developers and up', async () => {
+		api([web, db], { ...runs, ...viewer })
+		renderAt('/w1/apps/telema/settings?sec=backups')
+		// A viewer's Settings address is not found, so nothing on it can restore or back up.
+		expect(await screen.findByText('Page not found', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: 'Restore' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Back up now' })).not.toBeInTheDocument()
+	})
+
+	it('a part with no backup yet says so, on the app and on the part', async () => {
+		api([web, db], only([]))
+		renderAt('/w1/apps/telema/settings?sec=backups')
+		const bk = await screen.findByRole('region', { name: 'Backups' })
+		expect(await within(bk).findByText('No backup yet')).toBeInTheDocument()
+		expect(within(bk).queryByRole('link', { name: 'Restore' })).not.toBeInTheDocument()
+		cleanup()
+		api([web, db], only([]))
+		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=backups')
+		expect(
+			await screen.findByText('No backup yet. Back up now makes the first.', {}, { timeout: 5000 }),
+		).toBeInTheDocument()
+	})
+
+	it('a running or failed last backup is said as it is, with no Restore toward it', async () => {
+		for (const [o, word] of [
+			[{ status: 'running', snapshotId: '', finishedAt: null }, 'Running'],
+			[{ status: 'failed', snapshotId: '', reason: 'The bucket refused the upload.' }, 'Failed'],
+		] as const) {
+			api([web, db], only([run(o as Partial<(typeof RUNS.runs)[0]>)]))
+			renderAt('/w1/apps/telema/settings?sec=backups')
+			const bk = await screen.findByRole('region', { name: 'Backups' })
+			expect(await within(bk).findByText(word)).toBeInTheDocument()
+			expect(within(bk).queryByRole('link', { name: 'Restore' })).not.toBeInTheDocument()
+			cleanup()
+		}
+	})
+
+	it('a point that is gone from its storage is not offered for Restore', async () => {
+		// The reconcile moves a missing snapshot aside: the run keeps succeeded with no snapshot.
+		const gone = run({ id: 'r3', snapshotId: '' })
+		api([web, db], only([gone]))
+		renderAt('/w1/apps/telema/settings?sec=backups')
+		const bk = await screen.findByRole('region', { name: 'Backups' })
+		expect(await within(bk).findByText(/120 MB on Cloudflare R2/)).toBeInTheDocument()
+		expect(within(bk).queryByRole('link', { name: 'Restore' })).not.toBeInTheDocument()
+		cleanup()
+		api([web, db], only([gone]))
+		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=backups')
+		const list = await screen.findByRole('list', { name: 'PostgreSQL’s backups' }, { timeout: 5000 })
+		expect(within(list).queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument()
+	})
+
+	it('the app says each part’s last backup, with Back up now and Restore at the part', async () => {
+		api([web, db], runs)
+		renderAt('/w1/apps/telema/settings?sec=backups')
+		const bk = await screen.findByRole('region', { name: 'Backups' })
+		expect(await within(bk).findByText(/120 MB on Cloudflare R2/)).toBeInTheDocument()
+		expect(within(bk).getByRole('button', { name: 'Back up now' })).toBeInTheDocument()
+		expect(within(bk).getByRole('link', { name: 'Restore' })).toHaveAttribute(
+			'href',
+			'/w1/apps/telema/settings?part=PostgreSQL&sec=backups',
+		)
+	})
+
+	it('a database lists its moments, newest first, each with its state, and Restore on a kept point', async () => {
+		api([web, db], runs)
+		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=backups')
+		const list = await screen.findByRole('list', { name: 'PostgreSQL’s backups' }, { timeout: 5000 })
+		const items = within(list).getAllByRole('listitem')
+		expect(items[0]).toHaveTextContent('120 MB on Cloudflare R2 · by hand')
+		expect(items[0]).toHaveTextContent('Done')
+		expect(within(items[0]).getByRole('button', { name: 'Restore' })).toBeInTheDocument()
+		expect(items[1]).toHaveTextContent('The bucket refused the upload.')
+		expect(items[1]).toHaveTextContent('Failed')
+		expect(within(items[1]).queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument()
+		await userEvent.click(within(items[0]).getByRole('button', { name: 'Restore' }))
+		expect(await screen.findByRole('dialog')).toBeInTheDocument()
 	})
 })

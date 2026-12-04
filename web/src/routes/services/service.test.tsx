@@ -288,11 +288,31 @@ describe('service page', () => {
 	})
 
 	it('adding a domain makes it the main address unless asked not to', async () => {
+		const temporary = { kind: 'temporary', host: 'web.sslip.io', note: 'for testing', role: 'main' }
+		let added = false
 		const calls = api('admin', {
-			[`POST ${W}/services/s1/domains`]: { body: { host: 'shop.example.com' } },
-			[`GET ${W}/services/s1/addresses`]: {
-				body: { addresses: [{ kind: 'temporary', host: 'web.sslip.io', note: 'for testing', role: 'main' }] },
+			[`POST ${W}/services/s1/domains`]: () => {
+				added = true
+				return { body: { host: 'shop.example.com' } }
 			},
+			// Once added, the server lists the domain with the record it needs (#858).
+			[`GET ${W}/services/s1/addresses`]: () => ({
+				body: {
+					addresses: added
+						? [
+								{ ...temporary, role: 'other' },
+								{
+									kind: 'own',
+									id: 'd1',
+									host: 'shop.example.com',
+									role: 'main',
+									dns: { state: 'missing', records: [] },
+									record: { type: 'CNAME', value: 'web.sslip.io' },
+								},
+							]
+						: [temporary],
+				},
+			}),
 			[`GET ${W}/projects/p1/map?env=e1`]: {
 				body: {
 					environment: { id: 'e1', name: 'production', serverId: 'srv1', serverName: 'apps-01' },
@@ -328,8 +348,9 @@ describe('service page', () => {
 				role: 'main',
 			}),
 		)
-		// Its DNS record to add shows until the domain points here.
+		// Its DNS record to add, said by the server, shows until the domain points here.
 		expect(await screen.findByText(/Add this record where/)).toBeInTheDocument()
+		expect(screen.getByText(/^shop\.example\.com CNAME web\.sslip\.io$/)).toBeInTheDocument()
 	})
 
 	it('an address of an app with a password can be made public on purpose', async () => {
@@ -437,7 +458,12 @@ describe('service page', () => {
 			},
 		})
 		renderAt('/w1/apps/p1/settings?sec=deploys')
-		await userEvent.click(await screen.findByRole('button', { name: 'In booking' }))
+		await userEvent.click(
+			within((await screen.findAllByText('In booking'))[0].closest('[data-line]') as HTMLElement).getByRole(
+				'button',
+				{ name: 'Change' },
+			),
+		)
 		expect(await screen.findByDisplayValue('php artisan migrate --force')).toBeInTheDocument()
 		expect(screen.getByDisplayValue('v2.*')).toBeInTheDocument()
 	})
@@ -445,7 +471,10 @@ describe('service page', () => {
 		api('owner')
 		renderAt('/w1/apps/p1/settings?sec=deploys')
 		const deploys = await screen.findByRole('region', { name: 'Deploy behaviour' })
-		expect(within(deploys).getByText('Deploy group, release step, registry watching')).toBeInTheDocument()
+		expect(within(deploys).getByText('Deploy group')).toBeInTheDocument()
+		// Its lines are on the page, as drawn: the release command and No downtime.
+		expect(within(deploys).getByText('Release command')).toBeInTheDocument()
+		expect(within(deploys).getByRole('switch', { name: 'No downtime' })).toBeInTheDocument()
 		expect(screen.queryByText('A newer push replaces an older one')).not.toBeInTheDocument()
 		expect(document.body.textContent).not.toContain('Coming soon')
 		cleanup()
@@ -463,12 +492,13 @@ describe('service page', () => {
 		expect(screen.queryByRole('region', { name: 'Parts & resources' })).not.toBeInTheDocument()
 	})
 
-	it('each Setup address shows its own section', async () => {
+	it('each Setup address opens on its own group, with every group of the part on the page', async () => {
 		api('developer')
 		renderAt('/w1/apps/p1/settings?part=s1&sec=size')
 		const parts = await screen.findByRole('region', { name: 'Memory, CPU & copies' })
 		expect(within(parts).getByText('Copies')).toBeInTheDocument()
-		expect(screen.queryByRole('region', { name: 'Health & restarts' })).not.toBeInTheDocument()
+		// V7 keeps every group of the open part on one page (redesign/v7 settings7.js).
+		expect(screen.getByRole('region', { name: 'Health & restarts' })).toBeInTheDocument()
 	})
 
 	it('a service never deployed does not connect to its output', async () => {

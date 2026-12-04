@@ -1,0 +1,86 @@
+// What fills a server's disk, and clearing what nothing uses (#845). Every
+// member sees the groups; admins and owners also see the images Clear would
+// remove and can clear them. The helper measures, and it looks at each image
+// again before removing it.
+package api
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+
+	"github.com/google/uuid"
+)
+
+var (
+	errDiskAway   = &Error{Status: 503, Code: "unavailable", Message: "This server's helper is not connected, so it cannot say what fills the disk right now."}
+	errDiskOld    = invalid("This server's helper is older than Stackstead 1.6.1, so it cannot say what fills the disk. Update the helper on the server's Settings, Updates.")
+	errDiskNoJobs = &Error{Status: 503, Code: "unavailable", Message: "This control server cannot reach helpers, so it cannot say what fills the disk."}
+)
+
+func (s *server) mountDisk(h func(string, http.HandlerFunc)) {
+	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireAuth(s.requireWorkspace(fn)) }
+	h("GET /api/v1/workspaces/{ws}/servers/{id}/disk", ws(s.serverDisk))
+	// 202: the helper removes the images in the background, and Activity
+	// says what it removed and what it kept.
+	h("POST /api/v1/workspaces/{ws}/servers/{id}/disk/clear", ws(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Images []string }
+		if err := decode(r, &body); err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		s.execWithServerStatus(w, r, "server.clear_unused_images", map[string]any{"images": body.Images}, http.StatusAccepted)
+	}))
+}
+
+// serverDisk asks the server's helper what fills its disk.
+func (s *server) serverDisk(w http.ResponseWriter, r *http.Request) {
+	x, ok := s.pathServer(w, r)
+	if !ok {
+		return
+	}
+	if s.LogJobs == nil {
+		WriteError(w, errDiskNoJobs, s.Logf)
+		return
+	}
+	res, err := s.LogJobs.RunJob(r.Context(), x.ID, proto.Job{ID: uuid.NewString(), Kind: proto.JobDiskReport, Timeout: proto.DiskJobTimeout}, nil)
+	switch {
+	case err != nil:
+		WriteError(w, errDiskAway, s.Logf)
+		return
+	case !res.OK && strings.Contains(res.Message, "does not know the step"):
+		WriteError(w, errDiskOld, s.Logf)
+		return
+	case !res.OK || res.Disk == nil:
+		msg := res.Message
+		if msg == "" {
+			msg = "The helper could not say what fills the disk."
+		}
+		WriteError(w, invalid(msg), s.Logf)
+		return
+	}
+	rep := *res.Disk
+	canClear := actorFrom(r).Role.AtLeast(tenancy.RoleAdmin)
+	if !canClear {
+		rep.Clearable = nil // what is on the server, by name, is for those who may clear it
+	}
+	out := map[string]any{
+		"at": rep.At, "appsData": rep.AppsData, "kept": rep.Kept, "logs": rep.Logs, "unused": rep.Unused,
+		"other": rep.Other, "buildCache": rep.BuildCache, "backups": rep.Backups, "canClear": canClear,
+	}
+	if rep.OtherName != "" {
+		out["otherName"] = rep.OtherName
+	}
+	if rep.Partial != "" {
+		out["partial"] = rep.Partial
+	}
+	if rep.Nameless > 0 {
+		out["nameless"] = rep.Nameless
+	}
+	if rep.Clearable != nil {
+		out["clearable"] = rep.Clearable
+	}
+	writeJSON(w, 200, out)
+}

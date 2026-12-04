@@ -507,13 +507,13 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 				return
 			}
 		}
-		if snap := m.Points[PartDatabase]; snap != "" && m.Engine == "redis" {
+		if snap := m.Points[PartDatabase]; snap != "" && proto.RedisLike(m.Engine) {
 			var data string
 			for _, v := range m.Volumes {
 				data = v
 			}
 			if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: snap, Into: &proto.RestoreTarget{
-				Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: "redis"}, Volumes: map[string]string{"data": data}}}); err != nil {
+				Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}, Volumes: map[string]string{"data": data}}}); err != nil {
 				fail(fmt.Errorf("restoring the data of %s: %w", m.Name, err))
 				return
 			}
@@ -562,15 +562,30 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 			c = d.pitrCheck(ctx, x, m)
 		case m.Engine == "postgres" && m.Points[PartDatabase] != "":
 			res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
-				Into: &proto.RestoreTarget{Database: m.ref()}})
+				Database: m.liveRef(), Into: &proto.RestoreTarget{Database: m.ref()}})
 			if err != nil {
 				c.Detail = sentence(err)
 			} else {
 				c.OK, c.Detail = true, counts(res.Backup.Tables)
+				// How the tables' owners came back, said before Apply (#1268).
+				if o, ok := ownersCheck(m.Name, res.Backup); ok {
+					checks = append(checks, c)
+					c = o
+					// In Activity too, also roles made without a login: that
+					// check passes, and a replace-with-backup goes on (#1290).
+					if note := OwnersNote(res.Backup); note != "" {
+						ws := x.WorkspaceID
+						if err := activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Backups",
+							Action: "backup.restore.owners", TargetKind: "service", TargetID: m.Live.String(),
+							Summary: m.Name + ", in the test copy: " + note}); err != nil {
+							d.logf("backups: restore %s: %v", id, err)
+						}
+					}
+				}
 			}
-		case m.Engine == "redis":
+		case proto.RedisLike(m.Engine):
 			res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
-				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: "redis"}}})
+				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}}})
 			if err != nil {
 				c.Detail = sentence(err)
 			} else {
@@ -608,6 +623,48 @@ func savedKeysOf(ctx context.Context, q db.Querier, snapshot string) int64 {
 		return -1
 	}
 	return *n
+}
+
+// OwnersNoneWords is the sentence for a PostgreSQL restore whose tables came
+// back owned by the database's main user (#1268).
+func OwnersNoneWords(why string) string {
+	return "Restored without the app's own owners: " + strings.TrimSuffix(why, ".") + ". Its own database user may not reach these tables."
+}
+
+// NoLoginWords is the sentence for roles a restore made without a login.
+func NoLoginWords(names []string) string {
+	return "Made without a login, as none was found to copy: " + strings.Join(names, ", ") + ". If the app logs in as one of them, set its password again."
+}
+
+// OwnersNote is what a PostgreSQL restore's result says about its tables'
+// owners, in words: lost, or roles made without a login; "" otherwise.
+func OwnersNote(b *proto.BackupResult) string {
+	switch {
+	case b == nil:
+		return ""
+	case b.Owners == proto.OwnersNone:
+		return OwnersNoneWords(b.OwnersWhy)
+	case len(b.NoLogin) > 0:
+		return NoLoginWords(b.NoLogin)
+	}
+	return ""
+}
+
+// ownersCheck is the check that says how a PostgreSQL restore's tables'
+// owners came back; ok is false when the helper did not say (before 1.6.1).
+func ownersCheck(name string, b *proto.BackupResult) (Check, bool) {
+	c := Check{Name: name + " keeps its tables' owners"}
+	switch {
+	case b == nil || b.Owners == "":
+		return c, false
+	case b.Owners == proto.OwnersNone:
+		c.Detail = OwnersNoneWords(b.OwnersWhy)
+	case len(b.NoLogin) > 0:
+		c.OK, c.Detail = true, "Yes. "+NoLoginWords(b.NoLogin)
+	default:
+		c.OK, c.Detail = true, "Yes."
+	}
+	return c, true
 }
 
 // RedisCountOK checks a restored Redis copy's keys against its backup's
@@ -876,6 +933,16 @@ func (d *Deps) startRestore(ctx context.Context, tx pgx.Tx, c actions.Call, in *
 // user and database (the copy runs with the same settings).
 func (m member) ref() *proto.DBRef {
 	return databases.Ref(m.Copy.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName})
+}
+
+// liveRef is the live database a copy is restored beside: the helper reads
+// the roles the dump names from it, with their passwords, so the app logs in
+// as before once the copy is applied (#808). nil when there is none.
+func (m member) liveRef() *proto.DBRef {
+	if m.Live == uuid.Nil {
+		return nil
+	}
+	return databases.Ref(m.Live.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName})
 }
 
 // databaseSettings reads a database service's own settings, which sit

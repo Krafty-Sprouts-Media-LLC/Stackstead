@@ -757,7 +757,7 @@ func TestSet_WorksOutReferencesTheDashboardTypes(t *testing.T) {
 // The names a typed reference may point at include every mail name a mail
 // service fills, so the two lists never drift apart (#1197).
 func TestStacksteadSetsEveryMailName(t *testing.T) {
-	for _, n := range notify.AllMailNames() {
+	for _, n := range notify.FilledMailNames() {
 		if !variables.StacksteadSets(n, nil) {
 			t.Errorf("%s is filled by a mail service but not known as a name Stackstead sets", n)
 		}
@@ -885,5 +885,16 @@ func TestSet_KeepsALimitUnlessSaid(t *testing.T) {
 	f.set(t, map[string]any{"name": "DB_URL", "value": "postgres://d", "secret": true, "limitedTo": []uuid.UUID{}, "limitedToWas": []uuid.UUID{f.worker}})
 	if got := f.resolve(t, f.web, variables.Next, nil).Env["DB_URL"]; got != "postgres://d" {
 		t.Fatalf("after choosing every part web reads DB_URL=%q, want postgres://d", got)
+	}
+}
+
+// A Valkey part's address is REDIS_URL_<NAME>, as a Redis's (#864).
+func TestStacksteadSetsValkeyAddress(t *testing.T) {
+	parts := []variables.Part{{Name: "cache", Database: true, Engine: "valkey"}}
+	if !variables.StacksteadSets("REDIS_URL_CACHE", parts) {
+		t.Fatal("REDIS_URL_CACHE of a Valkey part is not known")
+	}
+	if variables.StacksteadSets("DATABASE_URL_CACHE", parts) {
+		t.Fatal("DATABASE_URL_CACHE of a Valkey part is known")
 	}
 }

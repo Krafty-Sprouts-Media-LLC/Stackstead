@@ -166,6 +166,9 @@ type dbDocker struct {
 	stdins  [][]byte
 	execOut func(cmd []string) (string, bool) // answers a command instead of the dump
 	execErr func(cmd []string) error          // fails a command (nil: none fail)
+	// readsPart says a command stops reading its input early, as pg_restore
+	// does when it fails in the schema.
+	readsPart func(cmd []string) bool
 }
 
 // findExec returns the first recorded exec whose joined args contain word.
@@ -182,7 +185,7 @@ func (d *dbDocker) findExec(word string) []string {
 
 func (d *dbDocker) ExecIn(_ context.Context, name string, cmd []string, stdin io.Reader, stdout io.Writer) (string, error) {
 	var in []byte
-	if stdin != nil {
+	if stdin != nil && (d.readsPart == nil || !d.readsPart(cmd)) {
 		in, _ = io.ReadAll(stdin)
 	}
 	d.mu.Lock()

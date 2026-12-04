@@ -185,8 +185,8 @@ describe('project sections (backups, shared variables, settings)', () => {
 		expect(screen.getByRole('button', { name: 'Change Name' })).toBeInTheDocument()
 		cleanup()
 		renderAt('/w1/apps/p1/settings?sec=danger')
-		await screen.findByRole('region', { name: 'Danger zone' })
-		expect(screen.queryByRole('button', { name: 'Change Name' })).not.toBeInTheDocument()
+		const danger = await screen.findByRole('region', { name: 'Danger zone' })
+		expect(within(danger).queryByRole('button', { name: 'Change Name' })).not.toBeInTheDocument()
 		const line = document.getElementById('set-deleteApp') as HTMLElement
 		expect(within(line).getByRole('button', { name: 'Delete' })).toBeDisabled()
 	})
@@ -221,7 +221,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 		// One delete, the app's; nothing in the section names a part.
 		expect(within(danger).getAllByRole('button', { name: 'Delete' })).toHaveLength(1)
 		expect(danger.querySelector('#set-deleteApp')).not.toBeNull()
-		expect(danger.textContent).toContain('Delete Booking')
+		expect(danger.textContent).toContain('Delete the app and its parts')
 		expect(danger.textContent).not.toMatch(/Delete app|Delete the part|app: name/)
 		cleanup()
 		// The part has its own Settings, picked beside The app: its own Name and its own Delete.

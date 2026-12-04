@@ -98,6 +98,24 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 			return fail("%v", err)
 		}
 		res.Logs = &page
+	case proto.JobDiskReport:
+		rep, err := r.DiskReport(ctx)
+		if err != nil {
+			return fail("Could not see what fills the disk: %v", err)
+		}
+		res.Disk = &rep
+	case proto.JobDiskClear:
+		if j.DiskClear == nil {
+			return fail("No images were chosen to clear.")
+		}
+		out, err := r.DiskClear(ctx, j.DiskClear.Images)
+		if err != nil {
+			return fail("Could not clear what nothing uses: %v", err)
+		}
+		for _, x := range out.Removed {
+			res.FreedBytes += x.Bytes
+		}
+		res.Cleared = &out
 	case proto.JobDBQuery:
 		return r.dbQuery(ctx, j)
 	case proto.JobDBUser:

@@ -116,6 +116,9 @@ func (d *Deps) RunTest(ctx context.Context, part PartRef) (TestResult, error) {
 func testActivity(name, part string, res TestResult) string {
 	switch res.State {
 	case TestPassed:
+		if res.Reason != "" {
+			return fmt.Sprintf("Restore test of %s's %s passed. %s", name, part, res.Reason)
+		}
 		return fmt.Sprintf("Restore test of %s's %s passed", name, part)
 	case TestFailed:
 		return fmt.Sprintf("Restore test of %s's %s failed: %s", name, part, res.Reason)
@@ -202,7 +205,8 @@ func (d *Deps) runTestCopy(ctx context.Context, part PartRef, run Run, server uu
 	if run.FinishedAt != nil {
 		backupAt = *run.FinishedAt
 	}
-	found, reason, skip, err := d.checkTestCopy(ctx, x, m, part.Part, expected, backupAt)
+	var note string
+	found, reason, skip, err := d.checkTestCopy(ctx, x, m, part.Part, expected, backupAt, &note)
 	out.Found = found
 	if err != nil {
 		out.State, out.Reason = TestFailed, sentence(err)
@@ -216,14 +220,15 @@ func (d *Deps) runTestCopy(ctx context.Context, part PartRef, run Run, server uu
 		out.State, out.Reason = TestFailed, reason
 		return out, nil
 	}
-	out.State = TestPassed
+	out.State, out.Reason = TestPassed, note
 	_ = name
 	return out, nil
 }
 
 // checkTestCopy restores into the copy and compares counts. skip is true when
-// there was not enough disk.
-func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part string, expected *proto.BackupSaved, backupAt time.Time) (found proto.BackupSaved, reason string, skip bool, err error) {
+// there was not enough disk. note says what a test that passes should say
+// too: a database whose tables came back without their owners (#1268).
+func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part string, expected *proto.BackupSaved, backupAt time.Time, note *string) (found proto.BackupSaved, reason string, skip bool, err error) {
 	switch part {
 	case PartVolumes:
 		if snap := m.Points[PartVolumes]; snap != "" && len(m.Volumes) > 0 {
@@ -283,11 +288,12 @@ func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part stri
 				} else {
 					found.Tables = int64(len(res.Backup.Tables))
 				}
+				*note = OwnersNote(res.Backup) // lost owners, or roles without a login (#1290)
 			}
 			return compareSaved(found, expected, "tables", found.Tables, expectedTables(expected))
-		case "redis":
+		case proto.EngineRedis, proto.EngineValkey:
 			res, rerr := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
-				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: "redis"}}})
+				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}}})
 			if rerr != nil {
 				return found, "", false, rerr
 			}

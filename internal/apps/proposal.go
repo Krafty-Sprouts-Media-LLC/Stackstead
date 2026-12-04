@@ -77,8 +77,23 @@ type Part struct {
 	DependsOn  []string         `json:"dependsOn,omitempty"`
 	// Did is what a left-out proxy did, and where each thing goes now.
 	Did []string `json:"did,omitempty"`
+	// Profiles are the Compose profiles a service left out only for them is
+	// in; KeepAs and KeepWhat are what it is made as when kept (#1278).
+	Profiles []string `json:"profiles,omitempty"`
+	KeepAs   string   `json:"keepAs,omitempty"`
+	KeepWhat string   `json:"keepWhat,omitempty"`
+	// Needs are the services a profiled part needs to run: kept with it.
+	Needs []string `json:"needs,omitempty"`
 	// Planned is the Compose planner's service, kept for making the app.
 	Planned *compose.PlannedService `json:"-"`
+}
+
+// madeAs is what a part is made as: a profiled part counts as kept.
+func (x Part) madeAs() string {
+	if x.Kind == KindLeftOut && x.KeepAs != "" {
+		return x.KeepAs
+	}
+	return x.Kind
 }
 
 // Var is one variable the app reads, and who fills it.
@@ -92,6 +107,12 @@ type Var struct {
 	// not be left empty; Reason is the file's own message when it has one (#895).
 	Required bool   `json:"required"`
 	Reason   string `json:"reason,omitempty"`
+	// RequiredFor are the parts in a profile that call it required: it is
+	// required once one of them is kept (#1278).
+	RequiredFor []string `json:"requiredFor,omitempty"`
+	// emptyUnlessKept is a value that was left empty, asked for only because
+	// a profiled part requires it: empty again while none is kept.
+	emptyUnlessKept bool
 	// Value is the repository's example value, kept for VarDefault; never
 	// a secret's.
 	Value string `json:"-"`
@@ -115,6 +136,24 @@ type Proposal struct {
 	// Todo is what only the app can change to run the Stackstead way
 	// (the app standard), kept on the app once it is made.
 	Todo []string `json:"todo"`
+	// ReleaseStep is the command proposed to run once per deploy, after the
+	// databases start and before the app's parts (#1195), and ReleaseWhy
+	// says where it came from. Empty proposes none.
+	ReleaseStep []string `json:"releaseStep"`
+	ReleaseWhy  string   `json:"releaseWhy,omitempty"`
+	// ReleaseIn is the part whose image the release step runs in: the one
+	// whose folder proposed it (#1267). Saved on the app's deploy group.
+	ReleaseIn string `json:"releaseIn,omitempty"`
+	// declared is a step the repository names itself (x-stackstead), as
+	// opposed to one Stackstead suggests from what it found.
+	declared bool
+	// groups are the Compose file's deploy groups, with their steps.
+	groups []compose.PlannedGroup
+	// releasePart is the Compose service left out because its command is
+	// the proposed release step.
+	releasePart string
+	// migrationsAt is where fromFiles found the migrations.
+	migrationsAt string
 }
 
 // NeedMB is the memory the kept parts need together.

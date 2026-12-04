@@ -31,7 +31,7 @@ func TestMoveToANewVersion(t *testing.T) {
 	m := &proto.DBMoveJob{From: ref, Into: ref}
 
 	small := &Reconciler{DiskFree: func() (int64, error) { return 1000, nil }}
-	if msg := small.move(ctx, d, old, fresh, m); !strings.Contains(msg, "Not enough room") {
+	if msg := small.move(ctx, d, old, fresh, m, new(ownersNote)); !strings.Contains(msg, "Not enough room") {
 		t.Fatalf("no room = %q", msg)
 	}
 	// A move that fails part way: the new database already has a table by
@@ -40,7 +40,7 @@ func TestMoveToANewVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &Reconciler{DiskFree: func() (int64, error) { return 1 << 40, nil }}
-	if msg := r.move(ctx, d, old, fresh, m); !strings.Contains(msg, "did not take the dump") {
+	if msg := r.move(ctx, d, old, fresh, m, new(ownersNote)); !strings.Contains(msg, "did not take the dump") {
 		t.Fatalf("failed move = %q", msg)
 	}
 	if n := count(t, d, fresh, "true"); n != "0" {
@@ -52,10 +52,37 @@ func TestMoveToANewVersion(t *testing.T) {
 	if _, err := d.ExecIn(ctx, fresh, []string{"psql", "-U", "shop", "-d", "orders", "-c", "drop table tasks"}, nil, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
-	if msg := r.move(ctx, d, old, fresh, m); msg != "" {
+	if msg := r.move(ctx, d, old, fresh, m, new(ownersNote)); msg != "" {
 		t.Fatal(msg)
 	}
 	if a, b := checkOf(t, d, old), checkOf(t, d, fresh); !reflect.DeepEqual(a, b) || a.Tables[0].Rows != 500 {
 		t.Fatalf("17 = %+v\n18 = %+v", a, b)
+	}
+}
+
+// #808: a major upgrade keeps the app's own roles, with their passwords,
+// and the owners of their tables.
+func TestMoveKeepsTheAppsOwnRoles(t *testing.T) {
+	env := map[string]string{"POSTGRES_USER": "shop", "POSTGRES_DB": "orders", "POSTGRES_PASSWORD": "pw"}
+	ready := wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(3 * time.Minute)
+	d, old := realDatabase(t, "postgres:17", env, nil, ready)
+	_, fresh := realDatabase(t, "postgres:18", env, nil, ready)
+	ctx := context.Background()
+	if _, err := d.ExecIn(ctx, old, []string{"psql", "-v", "ON_ERROR_STOP=1", "-U", "shop", "-d", "orders", "-c",
+		`create role migrator login password 'pw2'; create table tasks (id int); alter table tasks owner to migrator;`}, nil, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	ref := proto.DBRef{Engine: "postgres", User: "shop", Name: "orders"}
+	r := &Reconciler{DiskFree: func() (int64, error) { return 1 << 40, nil }}
+	if msg := r.move(ctx, d, old, fresh, &proto.DBMoveJob{From: ref, Into: ref}, new(ownersNote)); msg != "" {
+		t.Fatal(msg)
+	}
+	var out bytes.Buffer
+	if _, err := d.ExecIn(ctx, fresh, []string{"psql", "-U", "shop", "-d", "orders", "-tAc",
+		`select tableowner || '|' || (select rolcanlogin || '|' || (rolpassword is not null) from pg_authid where rolname = 'migrator') from pg_tables where tablename = 'tasks'`}, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(out.String()); got != "migrator|true|true" {
+		t.Fatalf("after the move: %q, want migrator owning tasks and logging in with its password", got)
 	}
 }

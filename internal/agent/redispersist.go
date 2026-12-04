@@ -38,7 +38,7 @@ func (r *Reconciler) redisPersist(ctx context.Context, j proto.Job) proto.JobRes
 	}
 	cli := func(args string) (string, error) {
 		var out bytes.Buffer
-		_, err := ex.ExecIn(ctx, name, []string{"sh", "-c", redisAuth + "redis-cli " + args}, nil, &out)
+		_, err := ex.ExecIn(ctx, name, []string{"sh", "-c", redisAuth + proto.RedisCLIShell + " " + args}, nil, &out)
 		return strings.TrimSpace(out.String()), err
 	}
 	switch j.RedisPersist.Persistence {

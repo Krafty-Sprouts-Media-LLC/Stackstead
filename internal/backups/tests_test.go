@@ -296,3 +296,44 @@ func TestLeftoverTestCopyRemovedOnStart(t *testing.T) {
 		t.Fatal("leftover test copy was not removed")
 	}
 }
+
+// #1268: a restore test whose copy came back without the app's own owners
+// passes on its counts and says so, in its reason and in Activity.
+func TestTestSaysWhenTheOwnersWereNotKept(t *testing.T) {
+	tw := newTestWorld(t)
+	answer := tw.f.answer
+	tw.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		res, ok := answer(s, j)
+		if j.Kind == proto.JobBackupRestore && res.Backup != nil && j.Backup.Into.Database != nil {
+			res.Backup.Owners, res.Backup.OwnersWhy = proto.OwnersNone, "the dump's table owners could not be read (it was empty)"
+		}
+		return res, ok
+	}
+	res := tw.runDB(t)
+	want := "Restored without the app's own owners: the dump's table owners could not be read (it was empty). Its own database user may not reach these tables."
+	if res.State != backups.TestPassed || res.Reason != want {
+		t.Fatalf("result = %+v", res)
+	}
+	var n int
+	_ = tw.pool.QueryRow(context.Background(), `select count(*) from activity where workspace_id = $1 and action = 'backup.test' and summary like '%' || $2`, tw.ws, want).Scan(&n)
+	if n != 1 {
+		t.Fatalf("activity entries = %d", n)
+	}
+}
+
+// #1290: a restore test whose copy made roles without a login says so.
+func TestTestSaysRolesMadeWithoutALogin(t *testing.T) {
+	tw := newTestWorld(t)
+	answer := tw.f.answer
+	tw.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		res, ok := answer(s, j)
+		if j.Kind == proto.JobBackupRestore && res.Backup != nil && j.Backup.Into.Database != nil {
+			res.Backup.Owners, res.Backup.NoLogin = proto.OwnersKept, []string{"reporter"}
+		}
+		return res, ok
+	}
+	res := tw.runDB(t)
+	if res.State != backups.TestPassed || !strings.Contains(res.Reason, "Made without a login") || !strings.Contains(res.Reason, "reporter") {
+		t.Fatalf("result = %+v", res)
+	}
+}

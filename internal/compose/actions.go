@@ -156,6 +156,16 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			if len(managed) > 0 && !c.Actor.Role.AtLeast(tenancy.RoleAdmin) {
 				return actions.Result{}, actions.ErrForbidden // managed databases are an admin's choice
 			}
+			// A database kept as a plain part is not healthy before the parts
+			// start: what waited for it waits for it again (#881 review).
+			for i := range p.Services {
+				ps := &p.Services[i]
+				for _, n := range ps.WaitsForDatabases {
+					if _, ok := managed[n]; !ok && !slices.Contains(ps.Settings.WaitFor, n) {
+						ps.Settings.WaitFor = append(ps.Settings.WaitFor, n)
+					}
+				}
+			}
 			groups, err := makeGroups(ctx, tx, c.WorkspaceID, env.ID, p.Groups)
 			if err != nil {
 				return actions.Result{}, err
@@ -232,6 +242,20 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			byName := map[string]services.Service{}
 			for _, s := range current {
 				byName[s.Name] = s
+			}
+			// A database that is, or is made, a plain part is not healthy
+			// before the parts start: what waits for it keeps waiting (#881,
+			// Opus review). Only a managed one is.
+			for i := range p.Services {
+				ps := &p.Services[i]
+				for _, n := range ps.WaitsForDatabases {
+					if d, ok := byName[n]; ok && d.Kind != services.KindApp {
+						continue
+					}
+					if !slices.Contains(ps.Settings.WaitFor, n) {
+						ps.Settings.WaitFor = append(ps.Settings.WaitFor, n)
+					}
+				}
 			}
 			groups, err := makeGroups(ctx, tx, c.WorkspaceID, env.ID, p.Groups)
 			if err != nil {
@@ -348,7 +372,7 @@ func joinAll(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, joins []join
 	reads, could, ids = map[string][]string{}, map[string][]string{}, map[string]uuid.UUID{}
 	for _, j := range joins {
 		to := j.to
-		r, c, d, err := variables.MoveGroup(ctx, tx, wsID, envID, j.id, j.from, &to)
+		r, c, d, _, err := variables.MoveGroup(ctx, tx, wsID, envID, j.id, j.from, &to)
 		if err != nil {
 			return nil, nil, nil, "", err
 		}

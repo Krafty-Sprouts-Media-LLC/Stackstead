@@ -26,6 +26,7 @@ const (
 	MaxHealthTimeout     = 60 * time.Minute
 	MaxReplicas          = 20
 	MaxShmBytes          = 16 << 30 // the most /dev/shm a part may have (#761)
+	MaxMemoryBytes       = 4 << 40  // the most memory a part may be limited to (#1238)
 )
 
 // Duration is a time.Duration written as "30s" or "5m" in JSON. A plain
@@ -117,6 +118,10 @@ type Settings struct {
 	// the variable can be changed; the settings above hold their value with
 	// none set (#1236).
 	FromVars map[string]string `json:"fromVars,omitempty"`
+	// WaitFor names the parts whose new copies must be healthy before this
+	// part's start, when they deploy together (depends_on with condition:
+	// service_healthy, #881).
+	WaitFor []string `json:"waitFor,omitempty"`
 }
 
 // Defaults are the settings of a new app before anything is chosen.
@@ -138,6 +143,7 @@ func ParseSettings(raw json.RawMessage) (Settings, error) {
 var (
 	varName    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	volumeName = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
+	maxWaitFor = 20
 	aliasName  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	userName   = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,31})?$`)
 )
@@ -160,6 +166,14 @@ func (s *Settings) Check() error {
 	for _, a := range s.Aliases {
 		if !aliasName.MatchString(a) || strings.HasPrefix(a, "ss-") {
 			return actions.Invalid("An extra network name uses lowercase letters, digits and dashes, at most 63 characters, and cannot start with ss-.")
+		}
+	}
+	if len(s.WaitFor) > maxWaitFor {
+		return actions.Invalid(fmt.Sprintf("A part can wait for at most %d other parts.", maxWaitFor))
+	}
+	for i, n := range s.WaitFor {
+		if !aliasName.MatchString(n) || slices.Contains(s.WaitFor[:i], n) {
+			return actions.Invalid("Name each part it waits for once, as it is called (lowercase letters, digits and dashes).")
 		}
 	}
 	if s.Port != 0 && !validPort(s.Port) {
@@ -214,8 +228,8 @@ func (s *Settings) Check() error {
 	if s.CPU < 0 || s.CPU > 256 {
 		return actions.Invalid("The CPU limit must be between 0 (no limit) and 256 cores.")
 	}
-	if s.MemoryBytes != 0 && s.MemoryBytes < 6<<20 {
-		return actions.Invalid("The memory limit must be at least 6 MB, or 0 for no limit.")
+	if s.MemoryBytes != 0 && (s.MemoryBytes < 6<<20 || s.MemoryBytes > MaxMemoryBytes) {
+		return actions.Invalid("The memory limit must be at least 6 MB and at most 4 TB, or 0 for no limit.")
 	}
 	if s.ShmBytes < 0 || s.ShmBytes > MaxShmBytes {
 		return actions.Invalid("Shared memory must be between 0 (Docker's 64 MB) and 16 GB.")

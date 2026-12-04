@@ -9,14 +9,17 @@ package variables
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 )
 
@@ -75,6 +78,83 @@ func CleanerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, servi
 		}
 		values = append(values, v...)
 	}
+	return CleanerOf(values), nil
+}
+
+// WorkspaceCleaner hides the secrets of every service in a workspace,
+// databases included, for a helper's own log (#880): its log may quote any
+// service that runs or ever ran on its server, and the workspace's admins,
+// who read it, may open all of them anyway. Like CleanerFor, it errors when
+// the values cannot be loaded.
+func WorkspaceCleaner(ctx context.Context, q db.Querier, box *secrets.Box, wsID uuid.UUID) (func(string) string, error) {
+	return cleanerOfServices(ctx, q, box, `select workspace_id, id from services where workspace_id = $1`, []any{wsID}, 0, nil)
+}
+
+// InstanceCleaner hides the secrets of every service in every workspace, and
+// extra (the control server's own, such as its database password), for the
+// control server's own log, which instance admins read (#880). Of the
+// services' secrets and extra, which workspaces set, it ignores those shorter
+// than InstanceMinSecret characters: a workspace admin could otherwise set one
+// that blurs a common word in the instance's log (#1273 review). own, the
+// control server's own (its database password, say), are hidden however
+// short.
+func InstanceCleaner(ctx context.Context, q db.Querier, box *secrets.Box, own []string, extra ...string) (func(string) string, error) {
+	return cleanerOfServices(ctx, q, box, `select workspace_id, id from services`, nil, InstanceMinSecret, own, extra...)
+}
+
+// InstanceMinSecret is the shortest secret the control server's log hides.
+const InstanceMinSecret = 8
+
+// cleanerOfServices loads the secret values of the services the query finds
+// (workspace_id, id), plus extra, leaving out values shorter than minLen,
+// plus always, whatever their length. A service removed while they load is
+// skipped: its values are gone with it.
+func cleanerOfServices(ctx context.Context, q db.Querier, box *secrets.Box, query string, args []any, minLen int, always []string, extra ...string) (func(string) string, error) {
+	rows, err := q.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	type ref struct{ ws, id uuid.UUID }
+	var refs []ref
+	for rows.Next() {
+		var r ref
+		if err := rows.Scan(&r.ws, &r.id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		refs = append(refs, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	values := append([]string(nil), extra...)
+	for _, r := range refs {
+		v, err := secretValues(ctx, q, box, r.ws, r.id)
+		if errors.Is(err, projects.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		values = append(values, v...)
+	}
+	if minLen > 0 {
+		values = longEnough(values, minLen)
+	}
+	// The Redis passwords inside values keep the same minimum (#1259 review):
+	// "requirepass the" must not blur every "the". The control server's own
+	// secrets hold no Redis config.
+	return cleanerOf(append(values, always...), minLen), nil
+}
+
+// CleanerOf hides values, in the forms an app may print them, and common
+// secret shapes.
+func CleanerOf(values []string) func(string) string { return cleanerOf(values, 0) }
+
+// cleanerOf is CleanerOf leaving out Redis passwords, found inside values,
+// shorter than minPass characters.
+func cleanerOf(values []string, minPass int) func(string) string {
 	var long, short []string
 	seen := map[string]bool{}
 	add := func(v string) {
@@ -90,7 +170,9 @@ func CleanerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, servi
 	}
 	for _, v := range values {
 		for _, m := range requirePass.FindAllStringSubmatch(v, -1) {
-			add(m[1])
+			if utf8.RuneCountInString(m[1]) >= minPass {
+				add(m[1])
+			}
 		}
 		// url.UserPassword is how a database URL carries it (spaces as %20).
 		userinfo := strings.TrimPrefix(url.UserPassword("x", v).String(), "x:")
@@ -124,5 +206,10 @@ func CleanerFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, servi
 			text = s.re.ReplaceAllString(text, s.with)
 		}
 		return text
-	}, nil
+	}
+}
+
+// longEnough leaves out values shorter than minLen.
+func longEnough(values []string, minLen int) []string {
+	return slices.DeleteFunc(values, func(v string) bool { return utf8.RuneCountInString(v) < minLen })
 }

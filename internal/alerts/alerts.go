@@ -80,13 +80,18 @@ const (
 	// KindPartErrors: a part with no health check, which only runs, writes
 	// errors minute after minute (#905).
 	KindPartErrors = "part-errors"
+
+	// KindMailStopped: a part with the workspace's mail switched on whose
+	// last deploy no longer filled it, because it sets a mail variable
+	// itself (#1286 review).
+	KindMailStopped = notify.KindMailStopped
 )
 
 // Kinds lists every kind, for checking input.
 var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopped, KindServerSilent, KindDiskFilling, KindDiskFull,
 	KindDeployFailed, KindRunFailed, KindRunMissed, KindCheckinMissed, KindCertExpiring, KindBackupFailing, KindBackupLate,
 	KindStorageFull, KindPlatformBackup, KindControlOffline, KindControlUnreached, KindChecksOverCap, KindAssistantCap, KindChannelFailing, KindUnreachable, KindWrongPort,
-	KindRestoreTestFailed, KindRestoreTestSkipped, KindRestoreTestNone, KindLimit, KindDatabaseSignIn, KindVisitorsStopped, KindWALStopped, KindPartErrors}
+	KindRestoreTestFailed, KindRestoreTestSkipped, KindRestoreTestNone, KindLimit, KindDatabaseSignIn, KindVisitorsStopped, KindWALStopped, KindPartErrors, KindMailStopped}
 
 // RemindAfter is how often an open alert is said again.
 const RemindAfter = 24 * time.Hour

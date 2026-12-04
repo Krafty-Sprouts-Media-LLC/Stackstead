@@ -471,7 +471,7 @@ func (r *Reconciler) countDatabase(ctx context.Context, db *proto.DBRef) (proto.
 	case "postgres":
 		n, err := r.postgresTables(ctx, db)
 		return proto.BackupSaved{Tables: n}, err
-	case "redis":
+	case proto.EngineRedis, proto.EngineValkey:
 		n, err := r.redisKeys(ctx, db.ServiceID)
 		return proto.BackupSaved{Keys: n}, err
 	default:
@@ -516,9 +516,9 @@ func (r *Reconciler) backupDatabase(ctx context.Context, b *proto.BackupJob, pw 
 	switch b.Database.Engine {
 	case "postgres":
 		cmd = []string{"pg_dump", "-U", b.Database.PGUser(), "-d", b.Database.PGName(), "--format=custom"}
-	case "redis":
+	case proto.EngineRedis, proto.EngineValkey:
 		// The password stays inside the container: read from its own config.
-		cmd = []string{"sh", "-c", `REDISCLI_AUTH="$(sed -n 's/^requirepass //p' /usr/local/etc/redis/stackstead.conf)" redis-cli --rdb -`}
+		cmd = []string{"sh", "-c", redisAuth + proto.RedisCLIShell + " --rdb -"}
 		file = "database.rdb"
 	default:
 		return fmt.Errorf("backing up %s databases is not supported yet", b.Database.Engine)

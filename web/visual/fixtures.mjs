@@ -615,6 +615,53 @@ const ALERTS = [
 		todo: 'Give it more memory, or find what grows.',
 		detail: '',
 		link: '/w1/apps/teme',
+		// The fix drawn in place (#850): the sizes apps-01 has room for, as the drawing's strip shows.
+		fix: {
+			kind: 'memory',
+			serviceId: 's-web',
+			service: 'web',
+			serverId: 'srv-apps-01',
+			server: 'apps-01',
+			currentMb: 512,
+			sizes: [{ mb: 512, current: true }, { mb: 768 }, { mb: 1024, suggested: true }, { mb: 2048 }],
+		},
+	},
+	{
+		id: 'al4',
+		kind: 'deploy-failed',
+		subjectKind: 'service',
+		subjectId: 's-web',
+		serviceId: 's-web',
+		name: 'web',
+		severity: 'outage',
+		state: 'open',
+		openedAt: ago(100),
+		resolvedAt: null,
+		snoozedUntil: null,
+		snoozedTillResolved: false,
+		title: "Teme's deploy stopped at Build",
+		what: 'The build ran out of memory.',
+		matters: 'The version before it keeps running.',
+		todo: 'Give builds more memory, then retry.',
+		detail: '',
+		link: '/w1/apps/teme/deployments',
+		cause: {
+			strength: 'likely',
+			text: 'The build ran out of memory.',
+			short: 'the build ran out of memory',
+			facts: [],
+			held: false,
+		},
+		// The fix drawn in place (#850): builds on apps-01 raised to 2 GB, then the deploy again.
+		fix: {
+			kind: 'build-memory',
+			serviceId: 's-web',
+			service: 'web',
+			serverId: 'srv-apps-01',
+			server: 'apps-01',
+			currentMb: 1024,
+			toMb: 2048,
+		},
 	},
 	{
 		id: 'al3',
@@ -892,6 +939,26 @@ const ROUTES = [
 		() => ({ body: serverMetrics() }),
 	],
 	['GET', /^\/api\/v1\/workspaces\/w1\/servers\/(apps-01|srv-apps-01)$/, () => ({ body: SERVER })],
+	// What fills apps-01's disk, as the drawing's sample has it (#845).
+	[
+		'GET',
+		/^\/api\/v1\/workspaces\/w1\/servers\/(apps-01|srv-apps-01)\/disk$/,
+		() => ({
+			body: {
+				at: ago(0),
+				appsData: 61 * GB,
+				kept: 22 * GB,
+				logs: 6 * GB,
+				unused: 9.4 * GB,
+				other: 11.6 * GB,
+				otherName: 'Dokploy',
+				buildCache: 0,
+				backups: 0,
+				canClear: true,
+				clearable: [{ id: `sha256:${'a'.repeat(64)}`, name: 'ghcr.io/krafty/teme:v41', bytes: 9.4 * GB }],
+			},
+		}),
+	],
 	['GET', /^\/api\/v1\/workspaces\/w1\/overview/, () => ({ body: overview() })],
 	['GET', /^\/api\/v1\/workspaces\/w1\/activity/, () => ({ body: { items: ACTIVITY } })],
 	['GET', `/api/v1/workspaces/${WS}/uptime`, () => ({ body: { checks: UPTIME } })],
@@ -1065,7 +1132,15 @@ const ROUTES = [
 	['GET', `/api/v1/workspaces/${WS}/services/s-cron/deployments`, () => ({ body: { deployments: [] } })],
 	['GET', `/api/v1/workspaces/${WS}/services/s-cron/triggers`, () => ({ body: { triggers: [] } })],
 	['GET', `/api/v1/workspaces/${WS}/services/s-web/variables`, () => ({ body: { variables: VARS } })],
-	['GET', /^\/api\/v1\/workspaces\/w1\/alerts(\?.*)?$/, () => ({ body: { alerts: ALERTS } })],
+	[
+		'GET',
+		/^\/api\/v1\/workspaces\/w1\/alerts(\?.*)?$/,
+		(path) => {
+			// Open and ended apart, as the API lists them: the open ones are what needs the person.
+			const ended = path.includes('state=resolved')
+			return { body: { alerts: ALERTS.filter((a) => (a.state === 'resolved') === ended) } }
+		},
+	],
 	['GET', `/api/v1/workspaces/${WS}/alerts/count`, () => ({ body: { open: 2 } })],
 	['GET', /^\/api\/v1\/workspaces\/w1\/environments\/[^/]+\/staged/, () => ({ body: { changes: [] } })],
 	[

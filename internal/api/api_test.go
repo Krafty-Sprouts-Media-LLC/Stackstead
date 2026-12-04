@@ -41,6 +41,7 @@ func newEnv(t *testing.T) *env {
 // newEnvWith is newEnv with a change to the dependencies before the server starts.
 func newEnvWith(t *testing.T, change func(*api.Deps)) *env {
 	t.Helper()
+	api.ForgetCleaners() // a database at the same address must not reuse one
 	pool := dbtest.New(t)
 	box, err := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "master.key"))
 	if err != nil {

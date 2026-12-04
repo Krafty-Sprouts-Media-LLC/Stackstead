@@ -328,11 +328,18 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 	]
 
 	const sections: SettingsSection[] = [
-		{ id: 'disk', name: 'Disk & clean-up', icon: BrushCleaningIcon, lines: disk },
-		{ id: 'proxy', name: 'Proxy & certificates', icon: LockIcon, lines: proxy },
-		{ id: 'security', name: 'Security', icon: ShieldIcon, lines: security },
-		{ id: 'builds', name: 'Builds', icon: HammerIcon, lines: builds },
-		{ id: 'danger', name: 'Danger zone', icon: TriangleAlertIcon, lines: danger, danger: true },
+		{ id: 'disk', name: 'Disk & clean-up', icon: BrushCleaningIcon, glyph: 'broom', lines: disk },
+		{ id: 'proxy', name: 'Proxy & certificates', icon: LockIcon, glyph: 'lock', lines: proxy },
+		{ id: 'security', name: 'Security', icon: ShieldIcon, glyph: 'shield', lines: security },
+		{ id: 'builds', name: 'Builds', icon: HammerIcon, glyph: 'hammer', lines: builds },
+		{
+			id: 'danger',
+			name: 'Danger zone',
+			icon: TriangleAlertIcon,
+			glyph: 'warn',
+			lines: danger,
+			danger: true,
+		},
 	]
 
 	return (

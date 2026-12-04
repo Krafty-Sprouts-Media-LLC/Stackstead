@@ -30,7 +30,10 @@ permissions:
   pull-requests: read
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push to a pull request cancels the run it replaces; a push to main
+  # or a release branch waits instead, so every merge gets one full run (a
+  # later merge queued behind it replaces only a waiting run, never a running one).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
     runs-on: ubuntu-latest
@@ -75,7 +78,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

@@ -7,15 +7,18 @@ import { api } from '@/api/client'
 import { wsPath } from '@/routes/services/queries'
 
 /** The server's answer to Add a part, joining or leaving a group. */
-export type GroupValues = { reads?: string[]; could?: string[]; noLonger?: string[] }
+export type GroupValues = { reads?: string[]; could?: string[]; noLonger?: string[]; stillReads?: string[] }
 
 /** " It reads A, B from its next deploy." or "". */
 export const readsWords = (g?: GroupValues) =>
 	g?.reads?.length ? ` It reads ${g.reads.join(', ')} from its next deploy.` : ''
 
-/** " It stops reading A from its next deploy." or "". */
+/** " It stops reading A from its next deploy." or "", and the values it still reads as the only part listed (#1249). */
 export const stopsWords = (g?: GroupValues) =>
-	g?.noLonger?.length ? ` It stops reading ${g.noLonger.join(', ')} from its next deploy.` : ''
+	(g?.noLonger?.length ? ` It stops reading ${g.noLonger.join(', ')} from its next deploy.` : '') +
+	(g?.stillReads?.length
+		? ` It still reads ${g.stillReads.join(', ')}: it is the only part listed, and taking it off would give ${g.stillReads.length === 1 ? 'it' : 'them'} to every part. Change ${g.stillReads.length === 1 ? 'it' : 'them'} in Variables.`
+		: '')
 
 /** Names the values a part could also read, limited to other parts by hand. */
 export const couldWords = (part: string, could: string[]) =>

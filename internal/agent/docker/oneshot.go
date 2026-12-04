@@ -16,6 +16,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/pkg/stdcopy"
@@ -97,7 +98,11 @@ func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout
 	if len(o.Entrypoint) > 0 {
 		cfg.Entrypoint = o.Entrypoint
 	}
-	hc := &container.HostConfig{}
+	// Nothing kept in Docker's log: a restore's restic dump prints the whole
+	// database, which would otherwise sit under /var/lib/docker (twice the
+	// disk, and a plain copy of the data) until the container goes (#1290).
+	// The output is streamed through the attach below, never read back.
+	hc := &container.HostConfig{LogConfig: container.LogConfig{Type: "none"}}
 	hc.NanoCPUs = o.NanoCPUs
 	hc.Memory = o.Memory
 	hc.BlkioWeight = o.BlkioWeight
@@ -127,6 +132,10 @@ func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout
 		return "", fmt.Errorf("could not attach to the container: %w", err)
 	}
 	defer att.Close()
+	// When its time runs out, the stream is closed, so a one-off that prints
+	// nothing more (a restic stalled on its storage) still ends then (#1290).
+	stop := context.AfterFunc(ctx, att.Close)
+	defer stop()
 	w := d.c.ContainerWait(ctx, id, client.ContainerWaitOptions{Condition: container.WaitConditionNextExit})
 	if _, err := d.c.ContainerStart(ctx, id, client.ContainerStartOptions{}); err != nil {
 		return "", errNotStarted{err}
@@ -150,6 +159,20 @@ func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout
 		stdout = io.Discard
 	}
 	_, copyErr := stdcopy.StdCopy(stdout, stderr, att.Reader)
+	if err := ctx.Err(); err != nil {
+		return stderr.String(), err // the deferred remove stops it
+	}
+	if copyErr != nil {
+		// Whoever reads the output stopped (pg_restore reading only a dump's
+		// table of contents): nothing reads the container's output any more,
+		// so it would block on it until the job's time ran out (#1268).
+		// The attach stream is closed first: while the daemon is blocked
+		// writing to it, a kill can wait on it too.
+		att.Close()
+		kctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		_, _ = d.c.ContainerKill(kctx, id, client.ContainerKillOptions{Signal: "KILL"})
+		cancel()
+	}
 	code := -1
 	select {
 	case r := <-w.Result:
@@ -162,11 +185,11 @@ func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout
 	if err := <-stdinErr; err != nil {
 		return stderr.String(), fmt.Errorf("the input stopped: %w", err)
 	}
-	if code != 0 {
-		return stderr.String(), &ExitError{Code: code, Stderr: stderr.String()}
-	}
 	if copyErr != nil {
 		return stderr.String(), copyErr
+	}
+	if code != 0 {
+		return stderr.String(), &ExitError{Code: code, Stderr: stderr.String()}
 	}
 	return stderr.String(), nil
 }

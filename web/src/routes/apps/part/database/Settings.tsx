@@ -44,6 +44,7 @@ import {
 	engineOf,
 	linkVariable,
 	POSTGRES_VERSIONS,
+	redisLike,
 	serviceVariablesQuery,
 } from '@/routes/apps/part/database/queries'
 import { VersionLine } from '@/routes/apps/part/database/Update'
@@ -88,7 +89,7 @@ export function databaseLines(x: {
 	const d = databaseOf(s)
 	if (!d) return null
 	const admin = atLeast(w.role, 'admin')
-	const redis = d.engine === 'redis'
+	const redis = redisLike(d.engine)
 	const r = d.redis ?? {}
 	const mb = r.maxmemoryBytes ? Math.round(r.maxmemoryBytes / 1024 / 1024) : 0
 	const c = { w, s }
@@ -99,9 +100,12 @@ export function databaseLines(x: {
 			label: `${s.name}: engine`,
 			type: 'info',
 			text: engineLabel(d),
-			tip: redis
-				? 'Redis 8 is the version offered. A newer 8 is looked for once a day and suggested on its part panel; it never updates by itself.'
-				: 'PostgreSQL 16, 17 or 18. A newer minor version is looked for once a day and suggested on its part panel; it never updates by itself. A major version stays until you change it.',
+			tip:
+				d.engine === 'valkey'
+					? 'Valkey 9 or 8. A newer minor version of the same major is looked for once a day and suggested on its part panel; it never updates by itself.'
+					: redis
+						? 'Redis 8 is the version offered. A newer 8 is looked for once a day and suggested on its part panel; it never updates by itself.'
+						: 'PostgreSQL 16, 17 or 18. A newer minor version is looked for once a day and suggested on its part panel; it never updates by itself. A major version stays until you change it.',
 		},
 		{
 			k: 'exact-version',
@@ -228,9 +232,11 @@ export function runWords(r: UpgradeRun): string {
 				return `Upgrading its database to PostgreSQL ${r.to}: back in about ${Math.max(1, Math.round(r.took / 60_000))} minutes.`
 			case 'passed':
 				if (r.wentBackAt) return `Went back to PostgreSQL ${r.from} on ${when(r.wentBackAt)}.`
-				return r.keptUntil && r.canGoBack
-					? `Upgraded from PostgreSQL ${r.from}. The old data is kept until ${when(r.keptUntil)}.`
-					: `Upgraded from PostgreSQL ${r.from}.`
+				return `${
+					r.keptUntil && r.canGoBack
+						? `Upgraded from PostgreSQL ${r.from}. The old data is kept until ${when(r.keptUntil)}.`
+						: `Upgraded from PostgreSQL ${r.from}.`
+				}${r.reason ? ` ${r.reason}` : ''}`
 			case 'failed':
 				return `The upgrade to PostgreSQL ${r.to} did not finish and was undone: ${(r.differences.length ? r.differences.join('; ') : r.reason).replace(/\.$/, '')}.`
 			default:
@@ -241,10 +247,10 @@ export function runWords(r: UpgradeRun): string {
 		case 'running':
 			return `Trying PostgreSQL ${r.to} on a copy…`
 		case 'passed':
-			return `PostgreSQL ${r.to} tried on a copy: the same rows in all ${r.tables} tables and the same answers. The move took ${tookWords(r.took)}.`
+			return `PostgreSQL ${r.to} tried on a copy: the same rows in all ${r.tables} tables and the same answers. The move took ${tookWords(r.took)}.${r.reason ? ` ${r.reason}` : ''}`
 		case 'failed':
 			return r.differences.length
-				? `PostgreSQL ${r.to} tried on a copy did not match: ${r.differences.join('; ')}. Nothing live changed.`
+				? `PostgreSQL ${r.to} tried on a copy did not match: ${r.differences.join('; ')}. Nothing live changed.${r.reason ? ` ${r.reason}` : ''}`
 				: `Trying PostgreSQL ${r.to} on a copy failed: ${r.reason.replace(/\.$/, '')}. Nothing live changed.`
 		default:
 			return `Could not try PostgreSQL ${r.to} on a copy: ${r.reason}`
@@ -447,7 +453,8 @@ function LinkedApps({ c }: { c: DatabaseCtx }) {
 	const [unlinking, setUnlinking] = useState<ServiceSummary | null>(null)
 	const last = useLast(unlinking)
 	const canLink = atLeast(c.w.role, 'developer')
-	const redis = c.d.engine === 'redis'
+	const redis = redisLike(c.d.engine)
+	const engineName = c.d.engine === 'valkey' ? 'Valkey' : 'Redis'
 	const post = (serviceIds: string[], unlink?: boolean) =>
 		api(`/api/v1/workspaces/${c.w.id}/databases/${c.s.id}/link`, {
 			method: 'POST',
@@ -539,7 +546,7 @@ function LinkedApps({ c }: { c: DatabaseCtx }) {
 					<h2 className="text-sm font-semibold tracking-tight">Linked parts</h2>
 					<p className="mt-1 max-w-170 text-note text-ink-3">
 						{redis
-							? 'Each linked part gets REDIS_URL. A second linked Redis gets its own name.'
+							? `Each linked part gets REDIS_URL. A second linked ${engineName} gets its own name.`
 							: 'Each linked part gets DATABASE_URL. A second linked PostgreSQL gets its own name, for example DATABASE_URL_ANALYTICS_DB for analytics-db.'}
 					</p>
 				</div>

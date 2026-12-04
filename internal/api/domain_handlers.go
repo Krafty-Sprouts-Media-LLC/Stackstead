@@ -26,6 +26,9 @@ func (s *server) mountDomains(h func(string, http.HandlerFunc)) {
 	h("PUT /api/v1/workspaces/{ws}/services/{id}/stackstead-address/role", act("domain.set_role", 200, map[string]string{"id": "serviceId"}))
 	// The switch "No password on this address" (#1181), body {"on": bool}.
 	h("PUT /api/v1/workspaces/{ws}/domains/{id}/no-password", act("domain.no_password", 200, map[string]string{"id": "id"}))
+	// A DNS record the owner removed at Cloudflare, managed and made again
+	// (#1249), body {"host": name}.
+	h("POST /api/v1/workspaces/{ws}/dns-records/add-back", act("dns.add_back", 200, nil))
 }
 
 func (s *server) serviceAddresses(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +49,7 @@ func (s *server) serviceAddresses(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	t, problem := domains.TemporaryWithNote(ctx, s.Pool, x)
+	t, problem, addBack := domains.TemporaryRecord(ctx, s.Pool, x)
 	// Where the other addresses send visitors now: the main address once it
 	// works over HTTPS; until then they serve the app.
 	target := domains.Target(t, own)
@@ -66,6 +69,10 @@ func (s *server) serviceAddresses(w http.ResponseWriter, r *http.Request) {
 			role = domains.TemporaryRole(ctx, s.Pool, x.ID)
 		}
 		item := map[string]any{"host": t, "kind": "temporary", "note": note, "role": role, "removable": false}
+		if addBack != "" {
+			// The owner removed its app-domain record at Cloudflare (#1249).
+			item["addBack"] = addBack
+		}
 		if role == domains.RoleRedirect {
 			addRedirect(item, target, main)
 		}
@@ -74,6 +81,12 @@ func (s *server) serviceAddresses(w http.ResponseWriter, r *http.Request) {
 	// Which password each address asks for, from the same source as its
 	// route, a restore copy's included (#1185).
 	kinds, appHas, err := domains.Passwords(ctx, s.Pool, x.ID, own)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	// Whether Stackstead makes each domain's record, read once (#858).
+	managed, err := domains.ManagedHosts(ctx, s.Pool, x.WorkspaceID)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -93,10 +106,26 @@ func (s *server) serviceAddresses(w http.ResponseWriter, r *http.Request) {
 		if d.Role == domains.RoleRedirect && d.Host != target {
 			addRedirect(item, target, main)
 		}
+		// The record it needs, for the dashboard to show after Add, and
+		// whether Stackstead makes it in Cloudflare instead (#858).
+		var at net.IP
+		if len(ours) > 0 {
+			at = ours[0]
+		}
+		if typ, value, wait := domains.RecordToAdd(d.Host, t, at); wait == "" {
+			item["record"] = map[string]string{"type": typ, "value": value}
+		} else {
+			item["recordWait"] = wait
+		}
+		item["managed"] = managed(d.Host)
 		// Why its record in Cloudflare is not Stackstead's, such as one the
 		// owner changed there (#1245).
 		if note := domains.RecordNote(ctx, s.Pool, x.WorkspaceID, d.Host); note != "" {
 			item["note"] = note
+			// One the owner removed there can be added back (#1249).
+			if domains.RecordRemoved(ctx, s.Pool, x.WorkspaceID, d.Host) {
+				item["addBack"] = d.Host
+			}
 		}
 		items = append(items, item)
 	}

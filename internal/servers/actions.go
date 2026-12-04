@@ -13,6 +13,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -42,6 +43,10 @@ type ActionDeps struct {
 	// ClearBuildCache has a server's helper clear its build cache and says
 	// how many bytes that freed. It waits for running builds to finish.
 	ClearBuildCache func(ctx context.Context, serverID uuid.UUID) (freed int64, err error)
+	// ClearDisk has a server's helper remove the given images, each only if
+	// nothing uses it when the helper looks again, and says what it removed
+	// and kept (#845). It never removes a volume.
+	ClearDisk func(ctx context.Context, serverID uuid.UUID, images []string) (proto.DiskCleared, error)
 	// RestartProxy has a server's helper restart its web proxy and load its
 	// routes again (issue 455).
 	RestartProxy func(ctx context.Context, serverID uuid.UUID) error
@@ -147,6 +152,7 @@ func RegisterActions(reg *actions.Registry, d ActionDeps) {
 
 	registerBuildActions(reg, d)
 	registerClearCache(reg, d)
+	registerClearDisk(reg, d)
 	registerTerminals(reg, d)
 	registerRestartProxy(reg, d)
 

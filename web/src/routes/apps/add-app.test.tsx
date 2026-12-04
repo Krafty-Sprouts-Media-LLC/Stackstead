@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Repository } from '@/api/apps'
 import { matchRepos } from '@/components/RepoPicker'
 import { type Proposal, proposalQuery, type ServerFit } from '@/routes/apps/add-app-queries'
+import { joinCommand, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -94,6 +95,20 @@ describe('matchRepos', () => {
 			'Krafty-Sprouts-Media-LLC/Telema',
 		])
 		expect(matchRepos(repos, 'krafty').map((r) => r.fullName)).toEqual(['Krafty-Sprouts-Media-LLC/Telema'])
+	})
+})
+
+describe('joinCommand', () => {
+	it('reads back the same words through splitCommand, quotes and all (#1195)', () => {
+		for (const words of [
+			['npx', 'prisma', 'migrate', 'deploy'],
+			['sh', '-c', 'php artisan migrate --force && php artisan config:cache'],
+			['sh', '-c', `echo "it's done"`],
+			['node', '-e', "console.log('x')"],
+			['sh', '-c', `printf '%s\\n' "a b"`],
+			['echo', ''],
+		])
+			expect(splitCommand(joinCommand(words))).toEqual(words)
 	})
 })
 
@@ -215,6 +230,132 @@ describe('Add an app', () => {
 			expect(
 				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')?.body,
 			).toMatchObject({ values: { FAL_KEY: 'fal-123' }, empty: [] }),
+		)
+	})
+
+	it('proposes the release step it found, says why, and sends it; cleared, it sends none (#1195)', async () => {
+		const made = {
+			projectId: 'p1',
+			environmentId: 'e1',
+			groupId: 'g1',
+			serviceIds: ['v1'],
+			databaseIds: [],
+			services: { app: 'v1' },
+		}
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						variables: [],
+						releaseStep: ['npx', 'prisma', 'migrate', 'deploy'],
+						releaseWhy: "Found `prisma/migrations`: Prisma's migrations.",
+					},
+					servers: [test01],
+				},
+			},
+			'POST /api/v1/workspaces/w1/apps': { body: made },
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		const input = await screen.findByLabelText('Release step command')
+		expect(input).toHaveValue('npx prisma migrate deploy')
+		expect(screen.getByText('prisma/migrations')).toBeInTheDocument()
+		expect(screen.getAllByText('npx prisma migrate deploy').length).toBeGreaterThan(0)
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await waitFor(() =>
+			expect(
+				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')?.body,
+			).toMatchObject({ releaseStep: ['npx', 'prisma', 'migrate', 'deploy'] }),
+		)
+	})
+
+	it('says which part the release step runs in when several are built (#1267)', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						parts: [
+							{ ...happy.parts[0], name: 'admin', dockerfile: 'admin/Dockerfile', context: 'admin' },
+							{ ...happy.parts[0], name: 'api', dockerfile: 'api/Dockerfile', context: 'api' },
+						],
+						variables: [],
+						releaseStep: ['npx', 'prisma', 'migrate', 'deploy'],
+						releaseIn: 'api',
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await screen.findByLabelText('Release step command')
+		expect(screen.getByText(/It runs in the image of/)).toHaveTextContent('It runs in the image of api.')
+	})
+
+	it('says the release step runs elsewhere when its part is left out (#1276 review)', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						parts: [
+							{ ...happy.parts[0], name: 'admin', dockerfile: 'admin/Dockerfile', context: 'admin' },
+							{
+								...happy.parts[0],
+								name: 'api',
+								kind: 'left-out',
+								dockerfile: 'api/Dockerfile',
+								context: 'api',
+							},
+						],
+						variables: [],
+						releaseStep: ['npx', 'prisma', 'migrate', 'deploy'],
+						releaseIn: 'api',
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await screen.findByLabelText('Release step command')
+		expect(screen.getByText(/is left out, so it runs in/)).toHaveTextContent(
+			'api is left out, so it runs in the image of admin, the first part built from the repository: check that image can run it.',
+		)
+	})
+
+	it('a release step cleared on the page is sent as none (#1195)', async () => {
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: { ...happy, variables: [], releaseStep: ['npm', 'run', 'migrate'] },
+					servers: [test01],
+				},
+			},
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					environmentId: 'e1',
+					groupId: 'g1',
+					serviceIds: ['v1'],
+					databaseIds: [],
+					services: { app: 'v1' },
+				},
+			},
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await userEvent.clear(await screen.findByLabelText('Release step command'))
+		expect(screen.getByText('None')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await waitFor(() =>
+			expect(
+				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')?.body,
+			).toMatchObject({ releaseStep: [] }),
 		)
 	})
 
@@ -701,6 +842,51 @@ describe('Add an app', () => {
 		await userEvent.click(screen.getByRole('switch', { name: 'Keep nginx anyway' }))
 		expect(await screen.findByText('Exception')).toBeInTheDocument()
 		expect(screen.queryByText('1 item for Happy')).not.toBeInTheDocument()
+	})
+
+	it('keeps a service only in a profile with what it needs, and asks for its required values (#1278)', async () => {
+		const worker = {
+			name: 'worker',
+			kind: 'left-out' as const,
+			what: 'Left out: only in the `prod` profile.',
+			memoryMb: 256,
+			public: false,
+			profiles: ['prod'],
+			keepAs: 'build' as const,
+			keepWhat: 'Built from `Dockerfile`, with no address',
+			dockerfile: 'Dockerfile',
+			needs: ['queue'],
+		}
+		const queue = {
+			...worker,
+			name: 'queue',
+			keepAs: 'image' as const,
+			keepWhat: '`rabbitmq:4` as it comes',
+			needs: [],
+		}
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						parts: [happy.parts[0], worker, queue],
+						variables: [{ name: 'FOO', state: 'need', note: '', requiredFor: ['worker'] }],
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText('Only in a profile')).toBeInTheDocument()
+		expect(screen.getByText('Optional')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('switch', { name: 'Keep worker' }))
+		expect(screen.getByRole('switch', { name: 'Keep queue' })).toBeChecked()
+		expect(screen.getByText('Needed')).toBeInTheDocument()
+		expect(screen.queryByText('Exception')).not.toBeInTheDocument()
+		// Letting queue go lets worker go, which needs it.
+		await userEvent.click(screen.getByRole('switch', { name: 'Keep queue' }))
+		expect(screen.getByRole('switch', { name: 'Keep worker' })).not.toBeChecked()
 	})
 
 	it('asks for a server, then for GitHub, first', async () => {

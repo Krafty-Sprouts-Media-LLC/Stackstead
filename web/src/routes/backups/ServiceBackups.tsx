@@ -22,7 +22,7 @@ import {
 } from '@/api/backups'
 import { dayTime, momentsQuery, pitrQuery, refuseSecond, utcEcho, windowSentence } from '@/api/pitr'
 import { FormError } from '@/auth/layout'
-import { Confirm } from '@/components/confirm'
+import { Confirm, useLast } from '@/components/confirm'
 import { Choice } from '@/components/form'
 import { Section } from '@/components/section'
 import { Table } from '@/components/table'
@@ -41,7 +41,7 @@ import { SnapshotsSection } from '@/routes/apps/part/database/Snapshots'
 import { ToneWord } from '@/routes/apps/part/tone'
 import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { RunsTable } from '@/routes/backups/Runs'
-import { STATE_DOT as STATE_TONE } from '@/routes/backups/shared'
+import { askedToConfirm, removesIn, STATE_DOT as STATE_TONE } from '@/routes/backups/shared'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /**
@@ -83,7 +83,7 @@ export function BucketPlaces({ places }: { places: BucketPlace[] }) {
 const partsOf = (kind: string) => (kind === 'database' ? ['database', 'settings'] : ['volumes', 'settings'])
 
 /** Restore a point: into a test copy, or straight over the live data. */
-function RestoreDialog({
+export function RestoreDialog({
 	run,
 	service,
 	kind,
@@ -311,18 +311,35 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 	const admin = atLeast(w.role, 'admin')
 	const c = coverage.data?.find((x) => x.serviceId === id)
 	const [restoring, setRestoring] = useState<BackupRun | null>(null)
+	// A policy that keeps fewer points removes some of the part's points at
+	// its next backup: the server says how many, and it is asked first (#1271).
+	const [moving, setMoving] = useState<{ policyId: string; words: string } | null>(null)
+	const lastMoving = useLast(moving)
+	const attachTo = (policyId: string, confirmedWords?: string) =>
+		post(
+			`/api/v1/workspaces/${w.id}/services/${id}/backup`,
+			policyId
+				? {
+						policyId,
+						parts: partsOf(kind),
+						confirmLower: confirmedWords !== undefined,
+						confirmedRemoves: confirmedWords === undefined ? undefined : removesIn(confirmedWords),
+					}
+				: { policyId: null },
+			'PUT',
+		)
+	const attached = () => {
+		toast.success('Saved.')
+		qc.invalidateQueries({ queryKey: ['backups', w.id] })
+	}
 	const attach = useMutation({
-		mutationFn: (policyId: string) =>
-			post(
-				`/api/v1/workspaces/${w.id}/services/${id}/backup`,
-				policyId ? { policyId, parts: partsOf(kind) } : { policyId: null },
-				'PUT',
-			),
-		onSuccess: () => {
-			toast.success('Saved.')
-			qc.invalidateQueries({ queryKey: ['backups', w.id] })
+		mutationFn: (policyId: string) => attachTo(policyId),
+		onSuccess: attached,
+		onError: (e, policyId) => {
+			const words = askedToConfirm(e)
+			if (words) setMoving({ policyId, words })
+			else toast.error(e.message)
 		},
-		onError: (e) => toast.error(e.message),
 	})
 
 	return (
@@ -411,6 +428,27 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 				kind={kind}
 				postgres={postgres}
 				onOpenChange={(o) => !o && setRestoring(null)}
+			/>
+			<Confirm
+				open={!!moving}
+				onOpenChange={(o) => !o && setMoving(null)}
+				title="Keep fewer restore points?"
+				desc={lastMoving?.words ?? ''}
+				action="Change policy"
+				onConfirm={async () => {
+					if (!moving) return
+					try {
+						await attachTo(moving.policyId, moving.words)
+					} catch (e) {
+						// More points would go than when asked: say the new count, ask again (#1290).
+						const words = askedToConfirm(e)
+						if (!words) throw e
+						setMoving({ policyId: moving.policyId, words })
+						throw new Error('')
+					}
+					attached()
+					setMoving(null)
+				}}
 			/>
 		</div>
 	)

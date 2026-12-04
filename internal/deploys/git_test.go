@@ -725,3 +725,86 @@ func TestCheck_GitPartIsNotCheckedInARegistry(t *testing.T) {
 		t.Fatalf("problems %+v, built seen %v: a part built from Git was checked as a registry image", probs, saw)
 	}
 }
+
+// The release step runs in the image built from the repository, not in a
+// ready-made one of the same group (#1195): Add an app puts an app's MinIO
+// in its group, and its image has no `npx`.
+func TestPush_ReleaseStepRunsInTheBuiltImage(t *testing.T) {
+	g := setupGit(t)
+	files := g.service(t, g.env, "aaa-files")
+	g.group(t, []string{"npx", "prisma", "migrate", "deploy"}, files, g.web)
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	if len(ids) != 1 {
+		t.Fatalf("queued %d deployments", len(ids))
+	}
+	d := g.wait(t, ids[0])
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deployment = %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+	var ran []string
+	g.h.mu.Lock()
+	for _, j := range g.h.jobs {
+		if j.Kind == proto.JobRelease {
+			ran = append(ran, j.Service.Image)
+		}
+	}
+	g.h.mu.Unlock()
+	if len(ran) != 1 || ran[0] != d.Images[g.web].Image {
+		t.Fatalf("release step ran in %v, want once in the built image %s", ran, d.Images[g.web].Image)
+	}
+}
+
+// Review of #1267: the release step runs in the image of the part the deploy
+// group names, not the first part built from the repository.
+func TestPush_ReleaseStepRunsInTheNamedPart(t *testing.T) {
+	g := setupGit(t)
+	admin := g.service(t, g.env, "aaa-admin")
+	g.fromGit(t, admin, nil)
+	gid := g.group(t, []string{"npx", "prisma", "migrate", "deploy"}, admin, g.web)
+	if _, err := g.pool.Exec(context.Background(), `update deploy_groups set release_part = (select name from services where id = $2) where id = $1`, gid, g.web); err != nil {
+		t.Fatal(err)
+	}
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	if len(ids) != 1 {
+		t.Fatalf("queued %d deployments", len(ids))
+	}
+	d := g.wait(t, ids[0])
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deployment = %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+	var ran []string
+	g.h.mu.Lock()
+	for _, j := range g.h.jobs {
+		if j.Kind == proto.JobRelease {
+			ran = append(ran, j.Service.ID)
+		}
+	}
+	g.h.mu.Unlock()
+	if len(ran) != 1 || ran[0] != g.web.String() {
+		t.Fatalf("release step ran in %v, want once in web %s", ran, g.web)
+	}
+}
+
+// Review of #1276: a release step whose named part was left out on Add an
+// app, or deleted later, runs in the first part built from the repository,
+// and the deploy log says so rather than staying silent.
+func TestPush_ReleaseStepNamedPartGoneIsSaid(t *testing.T) {
+	g := setupGit(t)
+	gid := g.group(t, []string{"npx", "prisma", "migrate", "deploy"}, g.web)
+	if _, err := g.pool.Exec(context.Background(), `update deploy_groups set release_part = 'migrate' where id = $1`, gid); err != nil {
+		t.Fatal(err)
+	}
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	if len(ids) != 1 {
+		t.Fatalf("queued %d deployments", len(ids))
+	}
+	d := g.wait(t, ids[0])
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deployment = %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+	var log string
+	_ = g.pool.QueryRow(context.Background(), `select log from deployments where id = $1`, ids[0]).Scan(&log)
+	if !strings.Contains(log, "Warning: the release step names migrate, which is not a part built from the repository in this deploy, so it runs in web's image") {
+		t.Fatalf("log = %s", log)
+	}
+}

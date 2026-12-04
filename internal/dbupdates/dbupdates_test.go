@@ -40,8 +40,11 @@ type fakeRegistry struct {
 
 func (f *fakeRegistry) Tags(_ context.Context, repo string, _ *proto.RegistryAuth) ([]string, error) {
 	f.listed = append(f.listed, repo)
-	if repo == "redis" {
+	switch repo {
+	case "redis":
 		return []string{"8.2.3", "8.2.1"}, nil
+	case "valkey/valkey":
+		return []string{"9.0.0", "9.0.2", "9.1.0-alpine", "8.1.4"}, nil
 	}
 	return []string{"18.1", "18.2", "17.7"}, nil
 }
@@ -58,7 +61,7 @@ func TestCheckKeepsTheNewestAndThePinnedImage(t *testing.T) {
 	pool := dbtest.New(t)
 	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
 	proj, env, srv := uuid.New(), uuid.New(), uuid.New()
-	pg, pgv, rd := uuid.New(), uuid.New(), uuid.New()
+	pg, pgv, rd, vk := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	for _, q := range []struct {
 		sql  string
 		args []any
@@ -69,18 +72,19 @@ func TestCheckKeepsTheNewestAndThePinnedImage(t *testing.T) {
 		{`insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'database', 'db', 'postgres', '18', '{"database":{"engine":"postgres","version":"18"}}')`, []any{pg, ws.ID, env}},
 		{`insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'database', 'vec', 'pgvector/pgvector', 'pg18@sha256:old', '{"database":{"engine":"postgres","version":"18"}}')`, []any{pgv, ws.ID, env}},
 		{`insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'database', 'cache', 'redis', '8', '{"database":{"engine":"redis","version":"8"}}')`, []any{rd, ws.ID, env}},
+		{`insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'database', 'vcache', 'valkey/valkey', '9', '{"database":{"engine":"valkey","version":"9"}}')`, []any{vk, ws.ID, env}},
 	} {
 		if _, err := pool.Exec(ctx, q.sql, q.args...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	reg := &fakeRegistry{digests: map[string]string{"postgres:18": "sha256:aa", "pgvector/pgvector:pg18": "sha256:bb", "redis:8": "sha256:cc"}}
+	reg := &fakeRegistry{digests: map[string]string{"postgres:18": "sha256:aa", "pgvector/pgvector:pg18": "sha256:bb", "redis:8": "sha256:cc", "valkey/valkey:9": "sha256:ee"}}
 	now := time.Date(2026, 11, 27, 6, 0, 0, 0, time.UTC)
 	c := &dbupdates.Checker{Pool: pool, Registry: reg, Now: func() time.Time { return now }, Logf: t.Logf}
 	if err := c.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
-	want := map[uuid.UUID][2]string{pg: {"18.2", "18@sha256:aa"}, pgv: {"18.2", "pg18@sha256:bb"}, rd: {"8.2.3", "8@sha256:cc"}}
+	want := map[uuid.UUID][2]string{pg: {"18.2", "18@sha256:aa"}, pgv: {"18.2", "pg18@sha256:bb"}, rd: {"8.2.3", "8@sha256:cc"}, vk: {"9.0.2", "9@sha256:ee"}}
 	for id, w := range want {
 		var newest, ref string
 		if err := pool.QueryRow(ctx, `select newest, newest_ref from database_versions where service_id = $1`, id).Scan(&newest, &ref); err != nil {
@@ -90,14 +94,14 @@ func TestCheckKeepsTheNewestAndThePinnedImage(t *testing.T) {
 			t.Fatalf("%s: newest %q ref %q, want %v", id, newest, ref, w)
 		}
 	}
-	if len(reg.listed) != 2 {
-		t.Fatalf("repositories listed %v, want postgres and redis once each", reg.listed)
+	if len(reg.listed) != 3 {
+		t.Fatalf("repositories listed %v, want postgres, redis and valkey once each", reg.listed)
 	}
 	// The next day, the same images: the long lists are not read again.
 	if err := c.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(reg.listed) != 2 {
+	if len(reg.listed) != 3 {
 		t.Fatalf("lists read again with nothing new: %v", reg.listed)
 	}
 	// A new image behind postgres:18: PostgreSQL's list is read again.
@@ -105,7 +109,7 @@ func TestCheckKeepsTheNewestAndThePinnedImage(t *testing.T) {
 	if err := c.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(reg.listed) != 3 || reg.listed[2] != "postgres" {
+	if len(reg.listed) != 4 || reg.listed[3] != "postgres" {
 		t.Fatalf("lists = %v, want postgres read again", reg.listed)
 	}
 }

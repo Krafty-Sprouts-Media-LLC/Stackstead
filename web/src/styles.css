@@ -27,6 +27,8 @@
 	--shadow-term: 0 1px 2px rgb(18 21 28 / 0.08);
 	/* V7's dimmed page under a question box (redesign/v7 .veil); the same in both themes. */
 	--veil: rgb(10 12 16 / 0.28);
+	/* V7's images kept for rolling back in What fills the disk (redesign/v7 servers7.js); the same in both themes. */
+	--disk-kept: hsl(222 50% 70%);
 	/* V7's rail above the work below 1100px: its choices' column (redesign/v7 .l7-rail). */
 	--rail-choices: 200px;
 	--sunken: #f3f4f7;
@@ -126,6 +128,7 @@
 	--shadow-term: 0 1px 2px rgb(18 21 28 / 0.08);
 	/* V7's dimmed page under a question box (redesign/v7 .veil); the same in both themes. */
 	--veil: rgb(10 12 16 / 0.28);
+	--disk-kept: hsl(222 50% 70%);
 	/* V7's rail above the work below 1100px: its choices' column (redesign/v7 .l7-rail). */
 	--rail-choices: 200px;
 	--sunken: #161922;
@@ -228,6 +231,7 @@
 	--color-surface: var(--surface);
 	--color-side: var(--side);
 	--color-veil: var(--veil);
+	--color-disk-kept: var(--disk-kept);
 	--color-fill: var(--sunken);
 	--color-fill-2: var(--fill-2);
 	--color-part: var(--part);
@@ -572,15 +576,34 @@
 	grid-template-columns: minmax(0, 1.75fr) minmax(330px, 1fr);
 }
 
+/* V7's What fills the disk legend (redesign/v7 .sv7-legend li): a swatch, the group, its size. */
+@utility grid-cols-legend {
+	grid-template-columns: 10px minmax(0, 1fr) auto;
+}
+
 /* V7's Deployments (redesign/v7 .d7-grid): the list, and the chosen deploy beside it. */
 @utility grid-cols-split {
 	grid-template-columns: minmax(0, 1fr) minmax(400px, 460px);
 }
 
 /* V7's hover tint (redesign/v7 .d7-row): only the background moves, in .14s. */
+/* A rail's line under the pointer: its background and words fade (.14s, as drawn). */
+@utility transition-tint {
+	transition-property: background, color;
+	transition-duration: 0.14s, 0.14s;
+}
 @utility transition-bg {
 	transition-property: background;
 	transition-duration: 0.14s;
+}
+/* V7's find box (redesign/v7 .searchbox, width:min(280px,100%)). */
+@utility w-find {
+	width: min(280px, 100%);
+}
+/* V7's switch (redesign/v7 .sw): its background moves in .18s. */
+@utility transition-sw {
+	transition-property: background;
+	transition-duration: 0.18s;
 }
 
 /* V7's buttons (redesign/v7 .btn): background and outline .14s, the press .12s on V7's ease, colour .14s. */
@@ -619,6 +642,14 @@
 }
 
 /* V7's segmented switch (redesign/v7 .seg button): background, colour and shadow move in .14s. */
+/* A choice on a strip tinted by its state (redesign/v7 .v7c-alert .seg): the page's ground at 70%. */
+/* The small brand tag inside a choice (redesign/v7 home.js "suggested": 17px high, 10.5px type). */
+@utility h-tag-mini {
+	height: 17px;
+}
+@utility seg-tint {
+	background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
 @utility transition-seg {
 	transition:
 		background 0.14s,
@@ -887,6 +918,9 @@
 	--text-log: 12.5px;
 	--text-log--line-height: 1.65;
 	--text-log-note: 12px;
+	/* The mark on a choice that is suggested (redesign/v7 home.js fix choices): 10.5px at the page's own 1.5. */
+	--text-pick-tag: 10.5px;
+	--text-pick-tag--line-height: 1.5;
 	--text-log-tag: 10.5px;
 	--text-log-tag--line-height: 16px;
 	--leading-log-note: 1.5;
@@ -1057,4 +1091,13 @@
 /* The .env editor while typing in it. */
 @utility shadow-env-focus {
 	box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--color-brand) 35%, transparent);
+}
+
+/* ---------------------------------------------------------------- V7 app settings (redesign/v7 .s7-title) */
+@theme {
+	/* The open thing's name over its groups: 20px on the page's line. */
+	--text-s7: 20px;
+	--text-s7--line-height: 1.5;
+	/* The line under a setting's name (.sline .sh). */
+	--leading-sh: 1.35;
 }

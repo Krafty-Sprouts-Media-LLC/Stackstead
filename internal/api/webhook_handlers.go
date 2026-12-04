@@ -17,6 +17,8 @@
 package api
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -33,9 +35,146 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
 )
 
-// maxHookBody bounds a delivery: GitHub's cap is 25 MB, but the events that
-// deploy (a tag, a release, a package) are a few kilobytes (#1247).
+// maxHookBody bounds a delivery: the events that deploy (a tag, a release, a
+// package) are usually a few kilobytes (#1247).
 const maxHookBody = 1 << 20
+
+// maxSignedHookBody bounds a signed GitHub delivery, read only once its
+// signature has its form and the target has a secret to check it with:
+// GitHub's own cap, since a release with many assets passes 1 MB (each asset
+// is about 1.7 KB, measured on a real release; GitHub allows 1,000 of them),
+// and a package's README can be large too (#1249).
+const maxSignedHookBody = 25 << 20
+
+// bigHooks lets one delivery per target, and four in all, read a body past
+// maxHookBody and check it, so senders that know a target's id cannot make
+// the server hold many large bodies at once (#1249), nor keep other apps'
+// large deliveries out (#1249 review of #1264). A delivery waits bigHookWait
+// for a place, then is answered "busy"; and every delivery's body must
+// arrive within hookReadWait, so no sender holds a place for long.
+var bigHooks = &hookPlaces{perTarget: 1, total: 4, held: map[uuid.UUID]int{}, changed: make(chan struct{})}
+
+// hookPlaces are the places large webhook deliveries are read in.
+type hookPlaces struct {
+	mu               sync.Mutex
+	perTarget, total int
+	held             map[uuid.UUID]int
+	inUse            int
+	changed          chan struct{} // closed, and replaced, when a place frees
+}
+
+// take waits until target has a place, at most wait; it returns the
+// function that gives the place back.
+func (p *hookPlaces) take(ctx context.Context, target uuid.UUID, wait time.Duration) (func(), error) {
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	for {
+		p.mu.Lock()
+		if p.held[target] < p.perTarget && p.inUse < p.total {
+			p.held[target]++
+			p.inUse++
+			p.mu.Unlock()
+			return sync.OnceFunc(func() { p.give(target) }), nil
+		}
+		changed := p.changed
+		p.mu.Unlock()
+		select {
+		case <-changed:
+		case <-t.C:
+			return nil, errHookBusy
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+func (p *hookPlaces) give(target uuid.UUID) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.held[target]--; p.held[target] <= 0 {
+		delete(p.held, target)
+	}
+	p.inUse--
+	close(p.changed)
+	p.changed = make(chan struct{})
+}
+
+// hookFirstRead is the size of the first buffer for a body of length (-1
+// when not given): its length, but at most 64 KB until a place is held, so
+// senders that never send what they announce pin little memory (#1249
+// review of #1264).
+func hookFirstRead(length int64, held bool) int64 {
+	switch {
+	case length <= 0:
+		return 512
+	case held:
+		return length
+	}
+	return min(length, 64<<10)
+}
+
+var (
+	bigHookWait  = 5 * time.Second
+	hookReadWait = 15 * time.Second // GitHub gives up after 10 seconds
+)
+
+// errHookBusy: two large deliveries are being read; nothing was deployed.
+var errHookBusy = &Error{Status: http.StatusServiceUnavailable, Code: "busy", Message: "Stackstead is reading other large webhook deliveries. Nothing was deployed: redeliver this one from the webhook's Recent deliveries in GitHub."}
+
+// errHookUnread: the body did not arrive whole in time; nothing was deployed.
+var errHookUnread = &Error{Status: http.StatusBadRequest, Code: "unread", Message: "This webhook delivery did not arrive whole in time, so nothing was deployed. Redeliver it from the webhook's Recent deliveries in GitHub."}
+
+// readHookBody reads the body of r, up to limit bytes. A body past
+// maxHookBody (by its Content-Length, or once that much was read) first
+// takes one of target's bigHooks places, held until release is called,
+// once the body was checked and read. tooLarge reports a body over limit,
+// refused unread when its Content-Length says so.
+func readHookBody(r *http.Request, target uuid.UUID, limit int64) (body []byte, release func(), tooLarge bool, err error) {
+	release = func() {}
+	if r.ContentLength > limit {
+		return nil, release, true, nil
+	}
+	take := func() error {
+		give, err := bigHooks.take(r.Context(), target, bigHookWait)
+		if err == nil {
+			release = give
+		}
+		return err
+	}
+	held := false
+	if r.ContentLength > maxHookBody {
+		if err := take(); err != nil {
+			return nil, release, false, err
+		}
+		held = true
+	}
+	buf := bytes.NewBuffer(make([]byte, 0, hookFirstRead(r.ContentLength, held)+1))
+	if _, err := io.Copy(buf, io.LimitReader(r.Body, maxHookBody+1)); err != nil {
+		release()
+		return nil, func() {}, false, err
+	}
+	if int64(buf.Len()) <= maxHookBody {
+		return buf.Bytes(), release, false, nil
+	}
+	if limit <= maxHookBody {
+		release()
+		return nil, func() {}, true, nil
+	}
+	if r.ContentLength <= maxHookBody { // no length given, or a wrong one
+		if err := take(); err != nil {
+			return nil, release, false, err
+		}
+	}
+	if _, err := io.Copy(buf, io.LimitReader(r.Body, limit-int64(buf.Len())+1)); err != nil {
+		release()
+		return nil, func() {}, false, err
+	}
+	if int64(buf.Len()) > limit {
+		release()
+		return nil, func() {}, true, nil
+	}
+	return buf.Bytes(), release, false, nil
+}
 
 // gitHubSignature is the form of X-Hub-Signature-256: sha256= and 64 hex
 // characters. Anything else is refused before the body is read (#1247).
@@ -138,13 +277,27 @@ func (s *server) signedWebhook(w http.ResponseWriter, r *http.Request, target uu
 			return
 		}
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxHookBody+1))
-	if err != nil {
-		WriteError(w, errHookRefused, s.Logf)
-		return
+	limit, words := int64(maxHookBody), "1 MB"
+	if github {
+		limit, words = maxSignedHookBody, "25 MB"
 	}
-	if len(body) > maxHookBody {
-		WriteError(w, &Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", Message: "This webhook delivery is larger than 1 MB, so it was not read. Send only tag, release or package events."}, s.Logf)
+	// The whole body arrives in time, or the delivery is given up (#1249).
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(hookReadWait))
+	body, release, tooLarge, err := readHookBody(r, target, limit)
+	defer release()
+	switch {
+	case errors.Is(err, errHookBusy):
+		w.Header().Set("Retry-After", "30")
+		WriteError(w, errHookBusy, s.Logf)
+		return
+	case err != nil:
+		if s.Logf != nil {
+			s.Logf("deploy webhook: reading the delivery: %v", err)
+		}
+		WriteError(w, errHookUnread, s.Logf)
+		return
+	case tooLarge:
+		WriteError(w, &Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", Message: "This webhook delivery is larger than " + words + ", so it was not read and nothing was deployed. A tag push, a release or a published package deploys."}, s.Logf)
 		return
 	}
 	if github {
@@ -154,6 +307,9 @@ func (s *server) signedWebhook(w http.ResponseWriter, r *http.Request, target uu
 		}
 	}
 	tag, ping, why := hookTag(r.Header, body)
+	// The body is not needed any more: its place goes to the next delivery
+	// before the deploy is started (#1249 review of #1264).
+	release()
 	switch {
 	case ping:
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "message": "Stackstead got the ping. A published release, a pushed tag or a published package deploys its tag."})

@@ -27,6 +27,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // Report levels.
@@ -66,6 +67,15 @@ type PlannedService struct {
 	Build *PlannedBuild `json:"build,omitempty"`
 	// Group is the deploy group the service deploys with (x-stackstead).
 	Group string `json:"group,omitempty"`
+	// Profiles are set on a service only in profiles that are not started
+	// (Options.KeepProfiled): `docker compose up` does not start it.
+	Profiles []string `json:"profiles,omitempty"`
+	// Needs are the services a profiled one needs to run, kept with it.
+	Needs []string `json:"needs,omitempty"`
+	// WaitsForDatabases are the databases Stackstead runs it waits to be
+	// healthy for: dropped from WaitFor, since those are healthy first, and
+	// waited for again if one is made a plain part (#881 review).
+	WaitsForDatabases []string `json:"waitsForDatabases,omitempty"`
 }
 
 // PlannedBuild is how a service is built from its repository: paths inside it.
@@ -84,6 +94,9 @@ type PlannedDatabase struct {
 
 // ImportPlan is what an import would make.
 type ImportPlan struct {
+	// unread are each service's fields written with a variable whose
+	// default cannot be read, while it is planned (#1238).
+	unread    map[string][]string
 	Services  []PlannedService  `json:"services"`
 	Databases []PlannedDatabase `json:"databases"` // offered; also listed as services until chosen
 	Report    []ReportLine      `json:"report"`
@@ -113,6 +126,12 @@ type Options struct {
 	// StripDokploy removes Dokploy's own network (dokploy-network) and its
 	// proxy labels (traefik.*) before planning.
 	StripDokploy bool
+	// Profiles are the profiles started, as COMPOSE_PROFILES says ("*"
+	// starts every one); a service only in another profile is left out.
+	Profiles []string
+	// KeepProfiled plans a service only in a profile that is not started
+	// as well, with its Profiles set, so it can be chosen (Add an app).
+	KeepProfiled bool
 }
 
 func (p *ImportPlan) note(level, format string, args ...any) {
@@ -222,6 +241,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 	}
 	var typedNotes []ReportLine
 	var typedVars map[string]map[string]string
+	var unreadTyped map[string][]string // fields whose default cannot be read, by service (#1238)
 	var tErr error
 	written := file
 	if file, typedNotes, typedVars, tErr = settleTyped(file); tErr != nil {
@@ -276,16 +296,23 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		if err == nil {
 			break
 		}
-		less, notes, left, ok := leaveOut(file, written, err)
+		less, notes, left, unread, ok := leaveOut(file, written, err, typedVars)
 		if !ok {
 			return ImportPlan{}, fmt.Errorf("this Compose file could not be read: %w", err)
 		}
 		file, typedNotes = less, append(typedNotes, notes...)
+		for _, u := range unread {
+			if unreadTyped == nil {
+				unreadTyped = map[string][]string{}
+			}
+			unreadTyped[u[0]] = append(unreadTyped[u[0]], u[1])
+		}
 		for _, l := range left {
 			delete(typedVars[l[0]], l[1])
 		}
 	}
 	var p ImportPlan
+	p.unread = unreadTyped
 	p.Report = append(p.Report, typedNotes...)
 	for _, n := range envFiles {
 		p.note(Info, "%s: its env_file is not read; its variables are set in Stackstead.", n)
@@ -301,11 +328,89 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		}
 		p.note(Info, "%s: dropped. Every environment has its own private network, where services reach each other by name.", nw.Name)
 	}
-	profiles := map[string][]string{}
-	for _, n := range names {
+	// `docker compose up` starts the services with no profile; a service
+	// only in a profile (tests, tools) is left out, and said (#1270). One
+	// that a started service depends on is kept, so the file still works.
+	active := map[string]bool{}
+	// What a service needs: depends_on, links and network_mode or
+	// volumes_from a service (#1278).
+	needsOf := func(n string) []string {
 		sc := proj.Services[n]
-		for _, pr := range sc.Profiles {
-			profiles[pr] = append(profiles[pr], n)
+		needs := make([]string, 0, len(sc.DependsOn)+len(sc.Links)+2)
+		for dep := range sc.DependsOn {
+			needs = append(needs, dep)
+		}
+		for _, l := range sc.Links {
+			dep, _, _ := strings.Cut(l, ":")
+			needs = append(needs, dep)
+		}
+		if dep, ok := strings.CutPrefix(sc.NetworkMode, "service:"); ok {
+			needs = append(needs, dep)
+		}
+		for _, v := range sc.VolumesFrom {
+			if !strings.HasPrefix(v, "container:") {
+				dep, _, _ := strings.Cut(strings.TrimPrefix(v, "service:"), ":")
+				needs = append(needs, dep)
+			}
+		}
+		out := needs[:0]
+		for _, dep := range needs {
+			if _, ok := proj.Services[dep]; ok && !slices.Contains(out, dep) {
+				out = append(out, dep)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	var activate func(n string)
+	activate = func(n string) {
+		if active[n] {
+			return
+		}
+		active[n] = true
+		for _, dep := range needsOf(n) {
+			activate(dep)
+		}
+	}
+	started := func(prs []string) bool {
+		if len(prs) == 0 {
+			return true
+		}
+		for _, pr := range prs {
+			if slices.Contains(opt.Profiles, pr) || slices.Contains(opt.Profiles, "*") {
+				return true
+			}
+		}
+		return false
+	}
+	for _, n := range names {
+		if started(proj.Services[n].Profiles) {
+			activate(n)
+		}
+	}
+	var profiled []string
+	// What the plan says of a profiled service holds only if it is kept
+	// (#1278): its lines are said so once its turn is over.
+	ifKept, from := "", 0
+	sayIfKept := func() {
+		if ifKept == "" {
+			return
+		}
+		for i := from; i < len(p.Report); i++ {
+			p.Report[i].Text = "If " + ifKept + " is kept: " + p.Report[i].Text
+		}
+		ifKept = ""
+	}
+	for _, n := range names {
+		sayIfKept()
+		sc := proj.Services[n]
+		said := n + " (" + strings.Join(sc.Profiles, ", ") + ")"
+		if !active[n] && !opt.KeepProfiled {
+			profiled = append(profiled, said)
+			continue
+		}
+		if !active[n] {
+			ifKept, from = n, len(p.Report)
 		}
 		var build *PlannedBuild
 		if opt.FromRepo && sc.Build != nil {
@@ -326,20 +431,70 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 			p.note(Unsupported, "%s: has no image.", n)
 			continue
 		}
+		if build != nil && sc.Build.Target != "" {
+			p.note(Warn, "%s: builds the %s stage of its Dockerfile; Stackstead builds the last stage, so check it is the one you want.", n, sc.Build.Target)
+		}
 		ps, db := planService(&p, dir, files, n, sc, binds, typedVars[n])
 		if build != nil {
 			ps.Image, ps.Tag, ps.Build, db = "", "", build, nil
+		}
+		if !active[n] {
+			// Offered left out, to keep: what it needs is named, and what
+			// the plan says of it holds only if it is kept (#1278).
+			ps.Profiles, ps.Needs = sc.Profiles, needsOf(n)
+			profiled = append(profiled, said)
 		}
 		if db != nil {
 			p.Databases = append(p.Databases, *db)
 		}
 		p.Services = append(p.Services, ps)
 	}
+	sayIfKept()
+	waitsFor(&p)
 	applyBlocks(&p, file)
-	for pr, svcs := range profiles {
-		p.note(Info, "Profile %s (%s) was imported too; delete what you do not need.", pr, strings.Join(svcs, ", "))
+	if len(profiled) > 0 {
+		todo := "Add one as its own service if you need it."
+		if opt.KeepProfiled {
+			todo = "Keep one below to add it."
+		}
+		p.note(Warn, "Left out %s: only in a profile, which `docker compose up` does not start. %s", strings.Join(profiled, ", "), todo)
 	}
 	return p, nil
+}
+
+// waitsFor keeps, of the services each one waits to be healthy for, those
+// planned as parts: a database Stackstead runs is healthy before any part
+// starts anyway, and a service left out is not there to wait for (#881).
+func waitsFor(p *ImportPlan) {
+	// By name in any letters: parts are named in lowercase.
+	parts := map[string]bool{}
+	for _, s := range p.Services {
+		parts[strings.ToLower(s.Name)] = true
+	}
+	for _, d := range p.Databases {
+		parts[strings.ToLower(d.Name)] = false
+	}
+	for i := range p.Services {
+		s := &p.Services[i]
+		var keep []string
+		for _, n := range s.Settings.WaitFor {
+			n = strings.ToLower(n)
+			isPart, known := parts[n]
+			switch {
+			case isPart:
+				keep = append(keep, n)
+			case known:
+				s.WaitsForDatabases = append(s.WaitsForDatabases, n)
+				p.note(Info, "%s: waits for %s, a database Stackstead runs, which is healthy before any part starts.", s.Name, n)
+			default:
+				p.note(Warn, "%s: waits for %s to be healthy, which is not made as a part, so it does not wait for it.", s.Name, n)
+			}
+		}
+		s.Settings.WaitFor = keep
+		if len(keep) > 0 {
+			p.note(Info, "%s: starts once %s %s healthy, when they deploy together.", s.Name, strings.Join(keep, " and "), map[bool]string{true: "is", false: "are"}[len(keep) == 1])
+		}
+	}
 }
 
 // notApplied says each Compose setting Stackstead accepts but does not apply,
@@ -563,12 +718,21 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 		st.CPU = cores(sc.CPUS)
 	}
 	fromVars(p, n, sc, st, typed)
-	for dep := range sc.DependsOn {
+	var unordered []string
+	for dep, c := range sc.DependsOn {
 		ps.DependsOn = append(ps.DependsOn, dep)
+		// condition: service_healthy starts it once dep is healthy (#881).
+		if c.Condition == types.ServiceConditionHealthy {
+			st.WaitFor = append(st.WaitFor, strings.ToLower(dep)) // part names are lowercase
+		} else {
+			unordered = append(unordered, dep)
+		}
 	}
 	sort.Strings(ps.DependsOn)
-	if len(ps.DependsOn) > 0 {
-		p.note(Info, "%s: depends_on (%s) does not order starts here; all services start together and apps should retry their connections.", n, strings.Join(ps.DependsOn, ", "))
+	sort.Strings(st.WaitFor)
+	sort.Strings(unordered)
+	if len(unordered) > 0 {
+		p.note(Info, "%s: depends_on (%s) does not order starts here; all services start together and apps should retry their connections.", n, strings.Join(unordered, ", "))
 	}
 	if len(sc.Labels) > 0 {
 		kinds := "labels"
@@ -592,6 +756,13 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 		db = &PlannedDatabase{Name: n, Engine: "postgres", Version: strings.SplitN(v, "-", 2)[0]}
 	case "redis":
 		db = &PlannedDatabase{Name: n, Engine: "redis", Version: strings.SplitN(strings.SplitN(tag, ".", 2)[0], "-", 2)[0]}
+	case "valkey/valkey": // Valkey, Redis's open fork (#864)
+		// The Valkey Stackstead runs that reads this image's data, so a
+		// managed choice never fails on a version it does not run.
+		db = &PlannedDatabase{Name: n, Engine: "valkey", Version: proto.ValkeyVersion(tag)}
+		if was := strings.SplitN(strings.SplitN(tag, ".", 2)[0], "-", 2)[0]; was != db.Version {
+			p.note(Info, "%s: valkey/valkey:%s becomes Valkey %s if Stackstead runs it.", n, tag, db.Version)
+		}
 	case "mariadb", "mysql":
 		p.note(Info, "%s: imported as an app; managed MariaDB comes later. Its data stays on its volume.", n)
 	}
@@ -940,10 +1111,21 @@ func fromVars(p *ImportPlan, n string, sc types.ServiceConfig, st *services.Sett
 			}
 		}
 	}
+	// A field whose default cannot be read is read from its variable at
+	// each deploy when a setting takes it; otherwise it is left out.
+	for _, path := range p.unread[n] {
+		e := typed[path]
+		if applied[path] {
+			p.note(Warn, "%s: %s is written as %s, whose default cannot be used; it is read from %s at each deploy, which waits until that is a value it can use.",
+				n, path, quoted(e), strings.Join(varNames(e), " or "))
+		} else {
+			p.note(Warn, "%s: %s is written as %s, which could not be read; it was left out.", n, path, quoted(e))
+		}
+	}
 	// Say which variable each one reads, with its value until it is set.
 	for _, path := range paths {
 		r := services.Interpolate(typed[path], unset)
-		if !applied[path] || len(r.Needs) > 0 || strings.TrimSpace(r.Value) == "" || len(r.Uses) == 0 {
+		if !applied[path] || len(r.Needs) > 0 || strings.TrimSpace(r.Value) == "" || len(r.Uses) == 0 || slices.Contains(p.unread[n], path) {
 			continue
 		}
 		p.note(Info, "%s: %s takes its value from %s when you set it in Stackstead; until then it is %s.", n, path, strings.Join(r.Uses, " or "), strings.TrimSpace(r.Value))

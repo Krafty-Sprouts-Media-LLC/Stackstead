@@ -558,3 +558,26 @@ func callAs(a actions.Actor, ws uuid.UUID, in any) actions.Call {
 	raw, _ := json.Marshal(in)
 	return actions.Call{Actor: a, WorkspaceID: ws, Input: raw}
 }
+
+func TestContextNamesTheApp(t *testing.T) {
+	w := newRunWorld(t, func(int, assistant.TurnRequest) (assistant.Message, assistant.Usage, error) {
+		return textTurn("ok"), spent(), nil
+	})
+	var proj, other uuid.UUID
+	var env uuid.UUID
+	if err := w.pool.QueryRow(context.Background(), `select e.project_id, e.id from services s join environments e on e.id = s.environment_id where s.id = $1`, w.web).Scan(&proj, &env); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.pool.QueryRow(context.Background(), `select e.project_id from services s join environments e on e.id = s.environment_id where s.id = $1`, w.other).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := w.ask(context.Background(), nil, "How is it?", assistant.PageContext{Kind: "dock", ProjectID: &proj, EnvironmentID: &env}); err != nil {
+		t.Fatal(err)
+	}
+	if c := w.prov.turns()[0].Messages[0].Context; !strings.Contains(c, "the app A") || !strings.Contains(c, "production environment") {
+		t.Fatalf("context %q", c)
+	}
+	if _, _, err := w.ask(context.Background(), nil, "How is it?", assistant.PageContext{Kind: "dock", ProjectID: &other}); !errors.Is(err, projects.ErrNotFound) {
+		t.Fatalf("an app the person may not see = %v", err)
+	}
+}

@@ -67,6 +67,9 @@ type Plan struct {
 	// Compose file's shm_size: ${SHM:-1g}) whose value at this deploy cannot
 	// be read; the deploy is held on them (#1236).
 	Unreadable []string
+	// Reads is the variable set the deploy reads: staged (Next) or what
+	// runs now (Live).
+	Reads variables.Which
 }
 
 // EngineDeps are what the engine needs. Every hook is optional.
@@ -987,7 +990,7 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 				snap.Tag += "@" + d
 			}
 		}
-		auto, err := e.automatic(ctx, q, s)
+		auto, err := e.automatic(variables.ForDeploy(ctx, which), q, s)
 		if err != nil {
 			return nil, err
 		}
@@ -1001,6 +1004,7 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		if err != nil {
 			return nil, err
 		}
+		snap.Automatic = filledBy(res)
 		image := snap.Image + ":" + snap.Tag
 		var auth *proto.RegistryAuth
 		if !isBuilt {
@@ -1015,9 +1019,22 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		for i, u := range unreadable {
 			unreadable[i] = variables.Mask(res, u) // a secret's value is never shown
 		}
-		out = append(out, Plan{Service: s, Desired: toDesired(s, image, st, res, auth), Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, Unreadable: unreadable})
+		out = append(out, Plan{Service: s, Desired: toDesired(s, image, st, res, auth), Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, Unreadable: unreadable, Reads: which})
 	}
 	return out, nil
+}
+
+// filledBy names the variables Stackstead filled, sorted; never nil, so a
+// deploy that filled none still records that it filled none.
+func filledBy(res variables.Resolved) []string {
+	out := []string{}
+	for n, src := range res.Sources {
+		if src == variables.FromAutomatic {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Version is what STACKSTEAD_VERSION says a part runs (#728): the commit
@@ -1095,7 +1112,96 @@ func (e *Engine) problems(ctx context.Context, plans []Plan) []Problem {
 			out = append(out, c(ctx, e.d.Pool, p)...)
 		}
 	}
+	out = append(out, e.waitWarnings(ctx, plans)...)
+	return append(out, waitLoops(plans)...)
+}
+
+// waitWarnings say what a part's Start after does not do (#881 review): a
+// part waited for with no health check is healthy once it kept running 10
+// seconds, and a name that is no part of the environment is not waited for.
+func (e *Engine) waitWarnings(ctx context.Context, plans []Plan) []Problem {
+	var out []Problem
+	health := map[uuid.UUID]map[string]string{} // environment: part name to its health check kind
+	for _, p := range plans {
+		if len(p.Snapshot.Settings.WaitFor) == 0 {
+			continue
+		}
+		env := p.Service.EnvironmentID
+		if health[env] == nil {
+			health[env] = map[string]string{}
+			svcs, err := services.InEnvironment(ctx, e.d.Pool, p.Service.WorkspaceID, env)
+			if err != nil {
+				continue
+			}
+			for _, s := range svcs {
+				health[env][s.Name] = s.Settings.Health.Kind
+			}
+			// What this deploy runs, as it will run.
+			for _, q := range plans {
+				if q.Service.EnvironmentID == env {
+					health[env][q.Service.Name] = q.Snapshot.Settings.Health.Kind
+				}
+			}
+		}
+		for _, n := range p.Snapshot.Settings.WaitFor {
+			kind, ok := health[env][n]
+			switch {
+			case !ok:
+				out = append(out, Problem{What: p.Service.Name + "'s Start after names " + n + ", which is no part of this environment, so it does not wait for it",
+					ToDo: "Correct the name in " + p.Service.Name + "'s Settings, Health & restarts.", Warning: true})
+			case kind == "stays-up":
+				out = append(out, Problem{What: p.Service.Name + " waits for " + n + ", which has no health check, so healthy only means it kept running for 10 seconds",
+					ToDo: "Give " + n + " a health check in its Settings, Health & restarts, so " + p.Service.Name + " starts once it is ready.", Warning: true})
+			}
+		}
+	}
 	return out
+}
+
+// waitLoops: parts of one deploy that wait for each other to be healthy
+// can never start (#881).
+func waitLoops(plans []Plan) []Problem {
+	waits := map[string][]string{}
+	for _, p := range plans {
+		waits[p.Service.Name] = p.Snapshot.Settings.WaitFor
+	}
+	if loop := WaitLoop(waits); len(loop) > 0 {
+		return []Problem{{What: "Its parts wait for each other to be healthy (" + strings.Join(loop, " waits for ") + ")", Matters: "None of them could ever start.",
+			ToDo: "In Settings, Deploy behaviour, take one of them off another's Start after."}}
+	}
+	return nil
+}
+
+// WaitLoop is a loop of parts that wait for each other, by name, as "a, b,
+// a"; nil when there is none.
+func WaitLoop(waits map[string][]string) []string {
+	state := map[string]int{} // 1 on the path, 2 done
+	var loop []string
+	var visit func(n string, path []string) bool
+	visit = func(n string, path []string) bool {
+		switch state[n] {
+		case 1:
+			loop = append(path[slices.Index(path, n):], n)
+			return true
+		case 2:
+			return false
+		}
+		state[n] = 1
+		for _, m := range waits[n] {
+			if _, ok := waits[m]; ok && visit(m, append(path, n)) {
+				return true
+			}
+		}
+		state[n] = 2
+		return false
+	}
+	names := slices.Sorted(maps.Keys(waits))
+	for _, n := range names {
+		if visit(n, nil) {
+			return loop
+		}
+	}
+	return nil
 }
 
 // requiredVars: variables the service needs that are not set, and variables
@@ -1118,7 +1224,7 @@ func requiredVars(p Plan) []Problem {
 	}
 	if len(p.Unreadable) > 0 {
 		out = append(out, Problem{
-			What:    p.Service.Name + "'s settings can't be read from its variables: " + strings.Join(p.Unreadable, " "),
+			What:    p.Service.Name + "'s settings can't be read from its variables: " + strings.TrimSuffix(strings.Join(p.Unreadable, " "), "."),
 			Matters: "Its file sets these from variables, and Compose would not start it with these values.",
 			ToDo:    "Change the variables to a value that can be read, then deploy again.",
 		})
@@ -1306,6 +1412,9 @@ func (r *deployRun) steps(ctx context.Context) error {
 	if len(blocking) > 0 {
 		return r.failStep(ctx, "checks", strings.Join(blocking, " "))
 	}
+	if err := r.waitedAcross(ctx, plans); err != nil {
+		return err
+	}
 	job := func(kind proto.JobKind, ds proto.DesiredService, old []string, timeout time.Duration) (proto.JobResult, error) {
 		res, err := e.job(ctx, server, proto.Job{ID: uuid.NewString(), Kind: kind, Service: ds, Auth: ds.Auth, Old: old, Timeout: timeout})
 		if err != nil {
@@ -1379,9 +1488,79 @@ func (r *deployRun) steps(ctx context.Context) error {
 		}
 	}
 
+	// The new copies started so far, and how to stop them when the deploy
+	// does not go on.
+	started := map[uuid.UUID][]string{}
+	stopNew := func() {
+		for _, p := range plans {
+			if names := started[p.Service.ID]; len(names) > 0 {
+				r.log("Stopping the new copies of %s; the current version keeps running", p.Service.Name)
+				_, _ = e.job(bg, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobStop, Service: p.Desired, Old: names, Timeout: p.Desired.StopGrace + time.Minute})
+			}
+		}
+	}
+	// Each service is a step of its own, start:<serviceID>: its new copies
+	// start, then they are checked.
+	sub := func(p Plan, fn func() error) error {
+		key := "start:" + p.Service.ID.String()
+		_ = e.steps.Begin(bg, d.ID, key)
+		_ = e.steps.Running(bg, d.ID, key)
+		err := fn()
+		state, msg := StepSucceeded, ""
+		var se stepError
+		switch {
+		case err == nil:
+		case errors.As(err, &se):
+			state, msg = StepFailed, variables.MaskValues(r.secret, se.msg)
+		default:
+			state = StepCancelled
+		}
+		if err != nil || p.Desired.Schedule != "" {
+			_ = e.steps.Finish(bg, d.ID, key, state, msg)
+		}
+		return err
+	}
+	checked := map[uuid.UUID]bool{}
+	check := func(p Plan) error {
+		key := "start:" + p.Service.ID.String()
+		r.log("Checking %s is healthy (%s)", p.Service.Name, p.Desired.Health.Kind)
+		if _, err := job(proto.JobHealth, p.Desired, started[p.Service.ID], p.Desired.Health.Timeout+30*time.Second); err != nil {
+			msg := ""
+			var se stepError
+			if errors.As(err, &se) {
+				msg = variables.MaskValues(r.secret, se.msg)
+			}
+			if lines := r.tailLines(); len(lines) > 0 {
+				_ = e.steps.Append(bg, d.ID, key, append([]string{"The last lines " + p.Service.Name + " wrote:"}, lines...))
+			}
+			_ = e.steps.Finish(bg, d.ID, key, StepFailed, msg)
+			return err
+		}
+		checked[p.Service.ID] = true
+		_ = e.steps.Finish(bg, d.ID, key, StepSucceeded, "")
+		return nil
+	}
+	startOne := func(p Plan) error {
+		return sub(p, func() error {
+			if p.Desired.Schedule != "" {
+				r.log("%s runs on its schedule, so no copy starts now", p.Service.Name)
+				return nil // scheduled jobs run on their schedule, not all the time
+			}
+			r.log("Starting %d new cop%s of %s", p.Desired.Replicas, plural(p.Desired.Replicas, "y", "ies"), p.Service.Name)
+			res, err := job(proto.JobStart, p.Desired, nil, 5*time.Minute)
+			started[p.Service.ID] = res.Containers
+			return err
+		})
+	}
+
 	// 4. A snapshot of each linked PostgreSQL database, then the release
 	// step, once per deploy group, while the old version keeps serving.
 	rels := r.releases(bg, plans)
+	for _, rel := range rels {
+		if rel.note != "" {
+			r.log("Warning: %s", rel.note)
+		}
+	}
 	// A database's own update has no release step, and its snapshot is
 	// taken all the same, before anything stops (#710).
 	if len(rels) == 0 && r.req.snapshotSelf {
@@ -1399,6 +1578,24 @@ func (r *deployRun) steps(ctx context.Context) error {
 		if err := r.snapshots(ctx, server); err != nil {
 			return err
 		}
+		// A new database the deploy takes along (an app's first deploy)
+		// starts, and is healthy, just before the release step, which needs
+		// it: its tables are what the step makes (#1195). It has no version
+		// before it to keep serving, so starting it early changes nothing
+		// anyone uses; it has no data, so it has no snapshot either.
+		for _, p := range plans {
+			if p.Service.Kind != services.KindDatabase || p.Service.LiveSettings != nil || p.Desired.Schedule != "" {
+				continue
+			}
+			if err := startOne(p); err != nil {
+				stopNew()
+				return err
+			}
+			if err := check(p); err != nil {
+				stopNew()
+				return err
+			}
+		}
 		if r.req.retry && r.prior["release"] == StepSucceeded {
 			r.log("The release step succeeded in the earlier attempt, so it does not run again")
 		} else if err := r.stage(ctx, "release", func() error {
@@ -1415,73 +1612,61 @@ func (r *deployRun) steps(ctx context.Context) error {
 			}
 			return nil
 		}); err != nil {
+			stopNew() // a new database started for it goes no further
 			return err
 		}
 	}
 
-	// 5 and 6. Start the new copies next to the old ones, then check them.
-	started := map[uuid.UUID][]string{}
-	stopNew := func() {
-		for _, p := range plans {
-			if names := started[p.Service.ID]; len(names) > 0 {
-				r.log("Stopping the new copies of %s; the current version keeps running", p.Service.Name)
-				_, _ = e.job(bg, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobStop, Service: p.Desired, Old: names, Timeout: p.Desired.StopGrace + time.Minute})
-			}
-		}
+	// A part that waits for others (depends_on: condition: service_healthy,
+	// or set by hand) starts once their new copies are healthy; when one
+	// never is, it does not start, and its step says why (#881).
+	byName := map[string]Plan{}
+	for _, p := range plans {
+		byName[p.Service.Name] = p
 	}
-	if err := r.stage(ctx, "start", func() error {
-		// Each service is a step of its own, start:<serviceID>: its new
-		// copies start, then they are checked.
-		sub := func(p Plan, fn func() error) error {
-			key := "start:" + p.Service.ID.String()
-			_ = e.steps.Begin(bg, d.ID, key)
-			_ = e.steps.Running(bg, d.ID, key)
-			err := fn()
-			state, msg := StepSucceeded, ""
-			var se stepError
-			switch {
-			case err == nil:
-			case errors.As(err, &se):
-				state, msg = StepFailed, variables.MaskValues(r.secret, se.msg)
-			default:
-				state = StepCancelled
-			}
-			if err != nil || p.Desired.Schedule != "" {
-				_ = e.steps.Finish(bg, d.ID, key, state, msg)
-			}
-			return err
-		}
-		checked := map[uuid.UUID]bool{}
-		check := func(p Plan) error {
-			key := "start:" + p.Service.ID.String()
-			r.log("Checking %s is healthy (%s)", p.Service.Name, p.Desired.Health.Kind)
-			if _, err := job(proto.JobHealth, p.Desired, started[p.Service.ID], p.Desired.Health.Timeout+30*time.Second); err != nil {
-				msg := ""
-				var se stepError
-				if errors.As(err, &se) {
-					msg = variables.MaskValues(r.secret, se.msg)
-				}
-				if lines := r.tailLines(); len(lines) > 0 {
-					_ = e.steps.Append(bg, d.ID, key, append([]string{"The last lines " + p.Service.Name + " wrote:"}, lines...))
-				}
-				_ = e.steps.Finish(bg, d.ID, key, StepFailed, msg)
-				return err
-			}
-			checked[p.Service.ID] = true
-			_ = e.steps.Finish(bg, d.ID, key, StepSucceeded, "")
+	begun := map[uuid.UUID]bool{}
+	var startAfter func(p Plan) error
+	startAfter = func(p Plan) error {
+		if begun[p.Service.ID] {
 			return nil
 		}
-		for _, p := range plans {
-			if err := sub(p, func() error {
-				if p.Desired.Schedule != "" {
-					r.log("%s runs on its schedule, so no copy starts now", p.Service.Name)
-					return nil // scheduled jobs run on their schedule, not all the time
+		begun[p.Service.ID] = true
+		for _, n := range p.Snapshot.Settings.WaitFor {
+			q, ok := byName[n]
+			if !ok || q.Service.ID == p.Service.ID || q.Desired.Schedule != "" {
+				continue // not in this deploy (it runs already), or runs only on its schedule
+			}
+			r.log("%s waits for %s to be healthy", p.Service.Name, n)
+			err := startAfter(q)
+			if err == nil && !checked[q.Service.ID] {
+				err = check(q)
+			}
+			if err != nil {
+				var se stepError
+				if !errors.As(err, &se) {
+					return err
 				}
-				r.log("Starting %d new cop%s of %s", p.Desired.Replicas, plural(p.Desired.Replicas, "y", "ies"), p.Service.Name)
-				res, err := job(proto.JobStart, p.Desired, nil, 5*time.Minute)
-				started[p.Service.ID] = res.Containers
-				return err
-			}); err != nil {
+				why := p.Service.Name + " waits for " + n + ", which did not become healthy, so it did not start."
+				key := "start:" + p.Service.ID.String()
+				_ = e.steps.Begin(bg, d.ID, key)
+				_ = e.steps.Finish(bg, d.ID, key, StepFailed, why)
+				return stepError{se.step, strings.TrimSuffix(se.msg, ".") + ". " + why}
+			}
+			r.log("%s is healthy, so %s starts", n, p.Service.Name)
+		}
+		if checked[p.Service.ID] {
+			return nil // a new database, started before the release step
+		}
+		return startOne(p)
+	}
+
+	// 5 and 6. Start the new copies next to the old ones, then check them.
+	if err := r.stage(ctx, "start", func() error {
+		for _, p := range plans {
+			if checked[p.Service.ID] {
+				continue // a new database, started before the release step
+			}
+			if err := startAfter(p); err != nil {
 				return err
 			}
 			// A database is waited for until healthy before the next part starts (#902).
@@ -1681,6 +1866,9 @@ type release struct {
 	cmd           []string
 	before, after []string // the group's commands around it (#732)
 	plan          Plan
+	// note says the part the group names was not found, so it runs in
+	// another's image (#1276 review).
+	note string
 }
 
 // hookJob runs one job on the deploy's server (the release step's way).
@@ -1737,11 +1925,34 @@ func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
 		if err != nil || len(g.ReleaseCommand)+len(g.BeforeRelease)+len(g.AfterDeploy) == 0 {
 			continue
 		}
-		i := slices.IndexFunc(plans, func(p Plan) bool { return p.Service.GroupID != nil && *p.Service.GroupID == gid })
+		inGroup := func(p Plan) bool { return p.Service.GroupID != nil && *p.Service.GroupID == gid }
+		// It runs in the app's own image: a part built from the repository
+		// first, never a ready-made one of the group (an app's MinIO has no
+		// npx) unless the group has nothing else (#1195).
+		// The part the group names comes first: the one whose folder
+		// holds the migrations (#1267).
+		i := -1
+		if g.ReleasePart != "" {
+			i = slices.IndexFunc(plans, func(p Plan) bool {
+				return inGroup(p) && p.Service.Name == g.ReleasePart && p.Service.Source.Active == services.SourceGit
+			})
+		}
+		named := i >= 0
+		if i < 0 {
+			i = slices.IndexFunc(plans, func(p Plan) bool { return inGroup(p) && p.Service.Source.Active == services.SourceGit })
+		}
+		if i < 0 {
+			i = slices.IndexFunc(plans, inGroup)
+		}
 		if i < 0 {
 			i = 0
 		}
-		out = append(out, release{cmd: g.ReleaseCommand, before: g.BeforeRelease, after: g.AfterDeploy, plan: plans[i]})
+		var note string
+		if g.ReleasePart != "" && !named && len(g.ReleaseCommand) > 0 {
+			note = "the release step names " + g.ReleasePart + ", which is not a part built from the repository in this deploy, so it runs in " +
+				plans[i].Service.Name + "'s image. If that image cannot run it, change the step in the app's Settings, Deploy behaviour"
+		}
+		out = append(out, release{cmd: g.ReleaseCommand, before: g.BeforeRelease, after: g.AfterDeploy, plan: plans[i], note: note})
 	}
 	return out
 }
@@ -1951,11 +2162,13 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			units := map[uuid.UUID]*unit{} // by destination group, or by part when it has none
 			var order []uuid.UUID
 			var parts []string
+			var dests []services.Service
 			for _, s := range from {
 				t, ok := byName[s.Name]
 				if !ok {
 					return actions.Result{}, actions.Invalid(to.Name + " has no service called " + s.Name + ".")
 				}
+				dests = append(dests, t)
 				if s.LiveTag == "" {
 					return actions.Result{}, actions.Invalid(s.Name + " in " + src.Name + " has not been deployed yet, so there is nothing to promote.")
 				}
@@ -2004,6 +2217,8 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			// release step runs once, and one for each part on its own.
 			var reqs []Request
 			batch := uuid.Must(uuid.NewV7()) // one deploy of the app, in the Deployments tab (#901)
+			// A part waited for deploys before the part waiting (#881).
+			order = keysInWaitOrder(order, dests)
 			for _, key := range order {
 				u := units[key]
 				req := Request{WorkspaceID: c.WorkspaceID, Trigger: TriggerPromote, Actor: c.Actor, Source: "from " + src.Name, Commit: u.commit, tags: u.tags, batch: &batch}
@@ -2119,6 +2334,20 @@ func (e *Engine) RestartProxy(ctx context.Context, serverID uuid.UUID) error {
 		return errors.New(res.Message) // the helper's own sentence
 	}
 	return nil
+}
+
+// DiskClear has a server's helper remove the given images, each only if it
+// is still one nothing uses when the helper looks again, and says what it
+// removed and what it kept (#845).
+func (e *Engine) DiskClear(ctx context.Context, serverID uuid.UUID, images []string) (proto.DiskCleared, error) {
+	res, err := e.job(ctx, serverID, proto.Job{ID: uuid.NewString(), Kind: proto.JobDiskClear, Timeout: proto.DiskJobTimeout, DiskClear: &proto.DiskClear{Images: images}})
+	if err != nil {
+		return proto.DiskCleared{}, err
+	}
+	if !res.OK || res.Cleared == nil {
+		return proto.DiskCleared{}, errors.New(res.Message) // the helper's own sentence
+	}
+	return *res.Cleared, nil
 }
 
 // clearCacheTimeout is how long a helper may take to clear its build cache,
@@ -2273,6 +2502,45 @@ func (r *deployRun) alongStarted(ctx context.Context, svcs []services.Service) e
 	db := strings.Join(names, ", ")
 	return r.failStep(ctx, "checks", "The new database "+db+" never started, because the deploy before this one, which was starting it, did not finish. "+
 		serviceNames(svcs)+" was not started against a database that is not there, and nothing about it changed. Fix what stopped the deploy before, then deploy again.")
+}
+
+// waitedAcross stops a later deployment of an app's deploy when a part it
+// waits for was in an earlier one that did not end healthy: that part never
+// became healthy, so this one does not start (#881). Nothing changes for it.
+func (r *deployRun) waitedAcross(ctx context.Context, plans []Plan) error {
+	if r.d.BatchID == nil {
+		return nil
+	}
+	here := map[string]bool{}
+	for _, p := range plans {
+		here[p.Service.Name] = true
+	}
+	waits := map[string][]string{}
+	for _, p := range plans {
+		for _, n := range p.Snapshot.Settings.WaitFor {
+			if !here[n] {
+				waits[n] = append(waits[n], p.Service.Name)
+			}
+		}
+	}
+	if len(waits) == 0 {
+		return nil
+	}
+	rows, err := r.e.d.Pool.Query(ctx, `select s.name from deployments d join services s on s.id = any(d.service_ids)
+		where d.workspace_id = $1 and d.batch_id = $2 and d.id <> $3 and d.status <> 'succeeded' and s.name = any($4)
+		  and not exists (select 1 from deployments l where l.workspace_id = $1 and s.id = any(l.service_ids) and l.status = 'succeeded'
+		    and l.created_at > d.created_at)`,
+		r.d.WorkspaceID, *r.d.BatchID, r.d.ID, slices.Collect(maps.Keys(waits)))
+	if err != nil {
+		return err
+	}
+	failed, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(failed) == 0 {
+		return err
+	}
+	slices.Sort(failed)
+	n := failed[0]
+	return r.failStep(ctx, "checks", strings.Join(waits[n], " and ")+" waits for "+n+", whose deploy in this deploy of the app has not succeeded, so it did not start. Nothing about it changed. Deploy "+n+" first.")
 }
 
 // refuseActive refuses when a deploy of any of the parts is queued, running

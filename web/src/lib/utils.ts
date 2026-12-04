@@ -12,6 +12,7 @@ export const cn = createCn({
 					text: [
 						'title',
 						'title-s',
+						's7',
 						'say',
 						'head',
 						'h2',
@@ -34,6 +35,7 @@ export const cn = createCn({
 						'avatar',
 						'log',
 						'log-tag',
+						'pick-tag',
 						'log-note',
 						'fine',
 						'h3',
@@ -45,7 +47,20 @@ export const cn = createCn({
 			'font-weight': [{ font: ['row', 'tile'] }],
 			leading: [
 				{
-					leading: ['term', 'ws', 'side', 'name', 'bar', 'log-note', 'log-ctx', 'cmd', 'env', 'row', 'say-s'],
+					leading: [
+						'term',
+						'ws',
+						'side',
+						'name',
+						'bar',
+						'log-note',
+						'log-ctx',
+						'cmd',
+						'env',
+						'row',
+						'say-s',
+						'sh',
+					],
 				},
 			],
 			rounded: [{ rounded: ['chip', 'night', 'avatar', 'panel', 'warn', 'try', 'tick', 'dot'] }],

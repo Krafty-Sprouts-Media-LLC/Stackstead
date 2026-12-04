@@ -86,8 +86,9 @@ func (w *appWorld) own(t *testing.T, name string, shared bool, limitedTo ...uuid
 	if len(limitedTo) > 0 {
 		meta["limitedTo"] = limitedTo
 	}
-	if _, err := w.pool.Exec(context.Background(), `insert into variables (id, workspace_id, environment_id, service_id, name, next, next_value_sealed)
-		values ($1, $2, $3, $4, $5, $6, 'x')`, uuid.New(), w.ws, w.env, svc, name, meta); err != nil {
+	// Set now and staged alike, as after a deploy.
+	if _, err := w.pool.Exec(context.Background(), `insert into variables (id, workspace_id, environment_id, service_id, name, next, next_value_sealed, live, live_value_sealed)
+		values ($1, $2, $3, $4, $5, $6, 'x', $6, 'x')`, uuid.New(), w.ws, w.env, svc, name, meta); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -138,15 +139,20 @@ func TestAppMailNodeAndUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := w.fill(t)
-	if len(out) != 5 || out["SMTP_HOST"].Value != "smtp.zeptomail.com" || out["SMTP_USER"].Value != "apps-key" ||
+	if len(out) != 8 || out["SMTP_HOST"].Value != "smtp.zeptomail.com" || out["SMTP_USER"].Value != "apps-key" ||
 		out["SMTP_PASS"].Value != "apps-password" || !out["SMTP_PASS"].Secret || out["SMTP_FROM"].Value != "Telema <noreply@telema.example>" {
 		t.Fatalf("node = %v", out)
+	}
+	// The names many Node apps read instead (#716).
+	if out["SMTP_PASSWORD"].Value != "apps-password" || !out["SMTP_PASSWORD"].Secret ||
+		out["EMAIL_FROM"].Value != out["SMTP_FROM"].Value || out["MAIL_FROM"].Value != out["SMTP_FROM"].Value {
+		t.Fatalf("node aliases = %v", out)
 	}
 	// An image that says nothing: both sets.
 	if _, err := w.pool.Exec(context.Background(), `update services set image = 'ghcr.io/acme/telema' where id = $1`, w.svc); err != nil {
 		t.Fatal(err)
 	}
-	if out := w.fill(t); len(out) != 14 {
+	if out := w.fill(t); len(out) != 17 {
 		t.Fatalf("unknown = %d names", len(out))
 	}
 }
@@ -175,7 +181,7 @@ func TestAppMailSharedVariable(t *testing.T) {
 	}
 	// Shared by the environment but limited to another part: not its own.
 	w.own(t, "SMTP_HOST", true, uuid.New())
-	if out := w.fill(t); len(out) != 5 {
+	if out := w.fill(t); len(out) != 8 {
 		t.Fatalf("limited elsewhere = %v", out)
 	}
 	// Shared with every part: its own, so nothing is filled.
@@ -239,5 +245,57 @@ func TestAppMailWordsAndList(t *testing.T) {
 	}
 	if list, _ := notify.AppsUsingMail(ctx, w.pool, w.ws); list[0].Redeployed {
 		t.Fatalf("after a change = %+v", list)
+	}
+}
+
+// An app's own SMTP_PASSWORD is its own mail login: nothing is filled, so it
+// is never overwritten nor paired with the workspace's host. Its own sender
+// (EMAIL_FROM, MAIL_FROM) is only its sender: it keeps it, and the rest is
+// filled (#716).
+func TestAppMailAliasesAndTheAppsOwn(t *testing.T) {
+	w := newAppWorld(t, "node")
+	if err := w.switchOn(t, true); err != nil {
+		t.Fatal(err)
+	}
+	w.own(t, "EMAIL_FROM", false)
+	w.own(t, "MAIL_FROM", true)
+	if out := w.fill(t); out["SMTP_PASSWORD"].Value != "apps-password" || out["SMTP_HOST"].Value == "" {
+		t.Fatalf("own sender = %v, want the rest filled", out)
+	}
+	m, err := notify.GetAppMail(context.Background(), w.pool, admin, w.ws, w.svc)
+	if err != nil || len(m.Own) != 0 {
+		t.Fatalf("own = %+v %v, want a sender of its own not to count", m, err)
+	}
+	w.own(t, "SMTP_PASSWORD", false)
+	if out := w.fill(t); len(out) != 0 {
+		t.Fatalf("own SMTP_PASSWORD = %v, want nothing filled", out)
+	}
+}
+
+// A mail server or login under a name Stackstead does not fill is the app's
+// own too: nothing is filled beside it (#716 review).
+func TestAppMailOtherServerNamesFillNone(t *testing.T) {
+	for _, n := range []string{"SMTP_SERVER", "EMAIL_HOST", "MAIL_SERVER", "MAILER_DSN"} {
+		w := newAppWorld(t, "node")
+		if err := w.switchOn(t, true); err != nil {
+			t.Fatal(err)
+		}
+		w.own(t, n, false)
+		if out := w.fill(t); len(out) != 0 {
+			t.Fatalf("own %s = %v, want nothing filled", n, out)
+		}
+	}
+}
+
+// With a sender of its own, the switch says the app sends from it.
+func TestAppMailOwnSenderSaid(t *testing.T) {
+	w := newAppWorld(t, "node")
+	if err := w.switchOn(t, true); err != nil {
+		t.Fatal(err)
+	}
+	w.own(t, "EMAIL_FROM", false)
+	m, err := notify.GetAppMail(context.Background(), w.pool, admin, w.ws, w.svc)
+	if err != nil || !strings.Contains(m.Line, "from its own EMAIL_FROM") {
+		t.Fatalf("line = %q %v", m.Line, err)
 	}
 }

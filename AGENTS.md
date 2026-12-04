@@ -69,6 +69,7 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 - `internal/install`: serves the install script, the internal CA certificate and the helper binaries.
 - `internal/backups`: backups of services: where they go, when they run, what they keep; the helpers run restic.
 - `internal/logs`: searches a service's kept output on its helper, with every line cleaned first.
+- `internal/logkeep`: keeps lines on disk, a day file each, and searches them: services' output on a helper, and the control server's and each helper's own log.
 - `internal/loglevel`: works out how serious a line of app output is.
 - `internal/metrics`: stores the samples helpers send and answers range queries for the charts.
 - `internal/alerts`: one row per problem, said through the notification outbox.
@@ -163,6 +164,7 @@ The task runner is cross-platform Go, so it works on Windows without make: `go r
 | `web-check` | Dashboard checks: Biome (format and lint), the TypeScript type check, and the Vitest tests. |
 | `docs` | Builds the docs site (`docs/site`, Astro Starlight) into `docs/site/dist`. The build fails on any broken internal link. Edit pages in `docs/site/src/content/docs`. |
 | `release` | Builds a complete release into `dist/release`: `stackstead-brain-linux-{amd64,arm64}` (dashboard built in), `stackstead-agent-linux-{amd64,arm64}`, `install-control.sh` and `SHA256SUMS`. Pushing a `v*` tag runs the same build in CI and publishes a private GitHub release (`-` in the tag marks a pre-release). |
+| `prune` | Prunes the release bucket: keeps the channel indexes, the newest 3 final releases, the newest pre-release and what those need first; removes every other `releases/<version>/` folder and its index entries (indexes re-signed first). Dry run unless `DRY_RUN=false`. Needs `STACKSTEAD_SIGNING_KEY`, `RELEASE_BUCKET`, `RELEASE_ENDPOINT`, `RELEASE_KEY_ID` and `RELEASE_KEY_SECRET`. Publishing a release runs it too; by hand: Actions, release, Run workflow. Never touches GitHub releases. |
 | `deploy` | Installs or upgrades a control server over SSH: `make deploy HOST=<address> VERSION=<tag or local> [SSH_KEY=<key>] [SSH_USER=root] [ARGS="--domain ..."]`. Checks `SHA256SUMS`, copies only what the server needs, runs the installer (`--upgrade` when already installed) and cleans up on both ends. |
 | `dev-db` | Starts PostgreSQL 18 for development (`deploy/dev/compose.yml`) on host port 5440, or `STACKSTEAD_DEV_PG_PORT`. |
 | `dev` | Runs the control server on http://localhost:8080 (dev database, data in `.dev/brain`) and the dashboard's Vite dev server on http://localhost:5173 together. Stopping one stops the other. On an empty dev database it also loads the sample workspace from `redesign/v6/data.js` (`internal/devseed`) and signs you in without a password; `STACKSTEAD_DEV_SEED=0` keeps it empty. To start over, `docker compose -f deploy/dev/compose.yml down -v` and delete `.dev`. |

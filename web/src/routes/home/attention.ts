@@ -23,6 +23,8 @@ export interface AttentionItem {
 	action: string
 	/** What "Ask why" gives the assistant: ids only, never screen text. */
 	about?: PageContext
+	/** The open alert behind it, when it is one: its fix is drawn in place (#850). */
+	alert?: Alert
 }
 
 /** An environment with changes saved but not live. */
@@ -101,6 +103,7 @@ export function attention(
 			href: a.link.replace(/^\/w\/[^/]+/, '') || '/',
 			action: 'Open it',
 			about: { kind: 'explain', alertId: a.id },
+			alert: a,
 		})
 	}
 	const alerted = (kind: string, id: string) => told.has(`${kind}:${id}`)

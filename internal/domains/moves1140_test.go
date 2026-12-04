@@ -94,7 +94,7 @@ func TestRemovalDuringAMoveRemovesTheMovedRecord(t *testing.T) {
 		t.Fatal("the move never reached Cloudflare")
 	}
 	// The removal's own sweep is run below, so its finish can be waited for.
-	f.deps.Certs = nil
+	f.setCerts(nil)
 	f.must(t, admin, "domain.remove", map[string]any{"id": made["id"]})
 	swept := make(chan struct{})
 	go func() { certs.SweepAfterRemove(ctx); close(swept) }()
@@ -151,7 +151,7 @@ func TestMoveRecordMovesOnlyTrackedRecords(t *testing.T) {
 	if _, err := f.pool.Exec(ctx, `update servers set public_ip = '198.51.100.9' where id = $1`, f.srv); err != nil {
 		t.Fatal(err)
 	}
-	f.deps.Certs = nil // the removal's sweep is run below, not in the background
+	f.setCerts(nil) // the removal's sweep is run below, not in the background
 	f.must(t, admin, "domain.remove", map[string]any{"id": made["id"]})
 	certs.SweepAfterRemove(ctx)
 	if recs := z.find("shop.example.com"); len(recs) != 0 {
@@ -307,7 +307,7 @@ func TestTwoMovesCutShortThenRemovalLeavesNoRecord(t *testing.T) {
 	z.failPatches = 1
 	z.mu.Unlock()
 	certs.SyncAppRecords(ctx) // moving ::7 to ::8 refused
-	f.deps.Certs = nil
+	f.setCerts(nil)
 	f.must(t, admin, "domain.remove", map[string]any{"id": made["id"]})
 	certs.SweepAfterRemove(ctx)
 	if recs := z.find("shop.example.com"); len(recs) != 0 {

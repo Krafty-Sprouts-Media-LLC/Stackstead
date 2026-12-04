@@ -313,6 +313,15 @@ const (
 	JobLogAround JobKind = "logAround"
 )
 
+// Searching the helper's own log (#880), kept on its server beside the apps'
+// output; Logs.ServiceID is not read. The helper answers these even when
+// Docker is not available, which is when its log matters most. Older
+// helpers answer that they do not know the step.
+const (
+	JobOwnLogSearch JobKind = "ownLogSearch"
+	JobOwnLogAround JobKind = "ownLogAround"
+)
+
 // Job is one deploy step for one service. Brain -> helper.
 type Job struct {
 	ID      string         `json:"id"`
@@ -353,6 +362,8 @@ type Job struct {
 	DBUser *DBUserJob `json:"dbUser,omitempty"`
 	// Files is one operation on a volume (proto/files.go).
 	Files *FilesJob `json:"files,omitempty"`
+	// DiskClear is the images a JobDiskClear removes (proto/disk.go).
+	DiskClear *DiskClear `json:"diskClear,omitempty"`
 }
 
 // JobResult is a step's outcome. Helper -> brain.
@@ -387,6 +398,9 @@ type JobResult struct {
 	DBQuery *DBQueryResult `json:"dbQuery,omitempty"`
 	// DBUser is a JobDBUser's answer.
 	DBUser *DBUserResult `json:"dbUser,omitempty"`
+	// Disk is what a JobDiskReport found; Cleared is what a JobDiskClear did.
+	Disk    *DiskReport  `json:"disk,omitempty"`
+	Cleared *DiskCleared `json:"cleared,omitempty"`
 }
 
 // JobRun is one finished run of a scheduled job. Helper -> brain.
@@ -489,6 +503,11 @@ type LogPage struct {
 	// Buckets is filled when Buckets > 0; Counts when Buckets > 0 or CountParts.
 	Buckets []LogBucket      `json:"buckets,omitempty"`
 	Counts  []LogCountByPart `json:"counts,omitempty"`
+	// Writer names whose own log a page is from ("helper", "control"); a
+	// page of app output leaves it empty, and so does a helper of 1.6.1's
+	// first builds, which kept its own log where the control server's was
+	// (#1259).
+	Writer string `json:"writer,omitempty"`
 }
 
 // TunnelOpen asks the helper to connect a stream to a database's port. Brain -> helper.

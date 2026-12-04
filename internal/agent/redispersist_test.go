@@ -18,7 +18,7 @@ func TestRedisReadiedForNewPersistence(t *testing.T) {
 		j := strings.Join(cmd, " ")
 		ran = append(ran, j)
 		switch {
-		case strings.Contains(j, "CONFIG SET appendonly yes"), strings.Contains(j, "redis-cli SAVE"):
+		case strings.Contains(j, "CONFIG SET appendonly yes"), strings.Contains(j, "redis-cli)\" SAVE"):
 			return "OK\n", true
 		case strings.Contains(j, "INFO persistence"):
 			infos++
@@ -36,7 +36,7 @@ func TestRedisReadiedForNewPersistence(t *testing.T) {
 	if res := job("aof"); !res.OK || infos < 2 {
 		t.Fatalf("aof: %+v after %d reads", res, infos)
 	}
-	if res := job("rdb"); !res.OK || !strings.Contains(strings.Join(ran, "|"), "redis-cli SAVE") {
+	if res := job("rdb"); !res.OK || !strings.Contains(strings.Join(ran, "|"), "redis-cli)\" SAVE") {
 		t.Fatalf("rdb: %+v ran %v", res, ran)
 	}
 	if res := job("none"); res.OK {

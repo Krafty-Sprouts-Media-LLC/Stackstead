@@ -41,8 +41,8 @@ func copyEnvironment(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions
 		if len(g.ReleaseCommand) > 0 {
 			cmd = g.ReleaseCommand
 		}
-		if _, err := tx.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name, image_repo, release_command) values ($1, $2, $3, $4, $5, $6)`,
-			id, c.WorkspaceID, env, g.Name, g.ImageRepo, cmd); err != nil {
+		if _, err := tx.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name, image_repo, release_command, release_part) values ($1, $2, $3, $4, $5, $6, nullif($7, ''))`,
+			id, c.WorkspaceID, env, g.Name, g.ImageRepo, cmd, g.ReleasePart); err != nil {
 			return actions.Result{}, err
 		}
 		newGroup[g.ID] = id
@@ -89,11 +89,12 @@ func copyEnvironment(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions
 		}
 		copied = append(copied, s.Name)
 	}
-	// Links between the copied apps and databases.
+	// Links between the copied apps and databases, each made when the
+	// original was: the first linked keeps DATABASE_URL (#1257).
 	olds, news := pairs(newSvc)
 	for old, id := range newSvc {
-		if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id)
-			select $2, n.new from database_links l join unnest($3::uuid[], $4::uuid[]) as n(old, new) on n.old = l.service_id
+		if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at)
+			select $2, n.new, l.created_at from database_links l join unnest($3::uuid[], $4::uuid[]) as n(old, new) on n.old = l.service_id
 			where l.database_id = $1 on conflict do nothing`, old, id, olds, news); err != nil {
 			return actions.Result{}, err
 		}
@@ -119,7 +120,7 @@ func copyEnvironment(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions
 			}
 			svc = &id
 		}
-		if v.Secret {
+		if v.Secret && !v.Linked {
 			toSet = append(toSet, v.Name)
 			for old, id := range newSvc {
 				// Only the parts that read it need it (review of #1224).
@@ -138,7 +139,10 @@ func copyEnvironment(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions
 				limited = append(limited, id)
 			}
 		}
-		if err := variables.Insert(ctx, tx, box, c.WorkspaceID, env, svc, v.Name, v.Value, variables.Meta{AsFile: v.AsFile, LimitedTo: limited, Version: 1}); err != nil {
+		if len(v.LimitedTo) > 0 && len(limited) == 0 {
+			continue // its parts are gone: no part reads it, and an empty list would mean every part
+		}
+		if err := variables.Insert(ctx, tx, box, c.WorkspaceID, env, svc, v.Name, v.Value, v.Meta(limited)); err != nil {
 			return actions.Result{}, err
 		}
 	}

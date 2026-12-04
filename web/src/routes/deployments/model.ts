@@ -1,7 +1,7 @@
 // What the pipeline screen draws from: a deployment, its steps, and the rows
 // of its timeline in the plan's step-key order (queued, clone, build,
 // build:<service>, checks, checks:<name>, snapshot, snapshot:<database>,
-// release, start, start:<service>, switch, stop), parents above their parts.
+// moment:<database>, release, start, start:<service>, switch, stop), parents above their parts.
 import { queryOptions } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import type { DeploymentDetail } from '../services/queries'
@@ -102,6 +102,7 @@ const ORDER = [
 	'checks',
 	'before',
 	'snapshot',
+	'moment',
 	'pull',
 	'release',
 	'start',
@@ -113,6 +114,7 @@ const PARTS: Record<string, string> = {
 	build: 'build',
 	checks: 'checks',
 	snapshot: 'snapshot',
+	moment: 'moment',
 	start: 'start',
 }
 
@@ -123,6 +125,8 @@ export const STEP_LABEL: Record<string, string> = {
 	build: 'Build',
 	checks: 'Checks',
 	snapshot: 'Snapshot',
+	// A restore point named on a database that keeps every change (#1201).
+	moment: 'Name a restore point',
 	pull: 'Download the image',
 	release: 'Release step',
 	before: 'Before the release',
@@ -157,15 +161,19 @@ export type Row = {
 
 function merge(key: string, parts: Step[]): Omit<Row, 'label' | 'sub'> {
 	const has = (s: StepState) => parts.some((p) => p.state === s)
-	const state: StepState = has('failed')
-		? 'failed'
-		: has('running')
-			? 'running'
-			: has('waiting')
-				? 'waiting'
-				: has('cancelled')
-					? 'cancelled'
-					: 'succeeded'
+	// Every part skipped: the step was, too (#1201), rather than done.
+	const state: StepState =
+		parts.length > 0 && parts.every((p) => p.state === 'skipped')
+			? 'skipped'
+			: has('failed')
+				? 'failed'
+				: has('running')
+					? 'running'
+					: has('waiting')
+						? 'waiting'
+						: has('cancelled')
+							? 'cancelled'
+							: 'succeeded'
 	const times = (f: (p: Step) => string | null) =>
 		parts
 			.map(f)
@@ -218,7 +226,7 @@ export function rows(d: Pipeline, steps: Step[]): Row[] {
 			out.push({
 				...p,
 				parent: t,
-				label: svc ?? (t === 'snapshot' ? 'Database' : name),
+				label: svc ?? (t === 'snapshot' || t === 'moment' ? 'Database' : name),
 				sub:
 					t === 'build'
 						? (d.images[name]?.image.split(':')[1] ?? '')
@@ -254,7 +262,8 @@ export function chosen(list: Row[]): Row | undefined {
 		const started = list.filter((r) => !r.synthetic && (r.state === 'succeeded' || r.state === 'cancelled'))
 		return started.at(-1) ?? waiting.at(-1)
 	}
-	return list.at(-1)
+	// A skipped step has nothing to show: the last that ran (#1201).
+	return list.filter((r) => r.state !== 'skipped').at(-1) ?? list.at(-1)
 }
 
 /** Seconds as "1 m 37 s". */

@@ -52,8 +52,12 @@ type upWorld struct {
 	users  *fakeUsers
 	fail   map[string]string // a job kind (or "check-new") that fails, with its message
 	differ bool
-	oldVol string
-	done   []int // the steps reported done
+	// noOwners has the move bring the tables over without their owners (#1268).
+	noOwners bool
+	// noLogin are roles the move made without a login (#1290).
+	noLogin []string
+	oldVol  string
+	done    []int // the steps reported done
 }
 
 func newUpWorld(t *testing.T) *upWorld {
@@ -110,6 +114,10 @@ func newUpWorld(t *testing.T) *upWorld {
 				step = "room"
 			} else if j.DBMove.From.ServiceID != r.db.String() || j.DBMove.Into.ServiceID == r.db.String() {
 				t.Errorf("move %+v", j.DBMove)
+			} else if u.noOwners {
+				ok.Backup = &proto.BackupResult{Owners: proto.OwnersNone, OwnersWhy: "the app's own roles could not be made (permission denied to create role)"}
+			} else if u.noLogin != nil {
+				ok.Backup = &proto.BackupResult{Owners: proto.OwnersKept, NoLogin: u.noLogin}
 			}
 		case proto.JobSnapshot:
 			ok.Snapshot = &proto.Snapshot{Path: "/var/lib/stackstead/snapshots/x.dump", Size: 10, SHA256: "ab", PGVersion: "17"}
@@ -215,6 +223,9 @@ func TestUpgradeFailureGoesBack(t *testing.T) {
 		{"the move", func(u *upWorld) {
 			u.fail["dbMove"] = "The new version did not take the dump, so nothing was restored: ERROR: x."
 		}, 3, "did not take the dump"},
+		// #1268: an upgrade that would leave the app's tables without their
+		// own owners stops before the switch, saying so.
+		{"the owners", func(u *upWorld) { u.noOwners = true }, 3, "the tables would lose their own owners (the app's own roles could not be made"},
 		{"the checks", func(u *upWorld) { u.differ = true }, 4, ""},
 		{"the new check", func(u *upWorld) { u.fail["check-new"] = "the server is busy" }, 4, "could not check it on PostgreSQL 18"},
 		{"the users", func(u *upWorld) { u.users.remakeErr = errors.New("notes_web could not be made again: refused") }, 5, "notes_web could not be made again"},
@@ -320,5 +331,19 @@ func TestUpgradeSwitchGivesANewTimeline(t *testing.T) {
 	_ = u.pool.QueryRow(ctx, `select live_settings->'database'->>'version' from services where id = $1`, u.db).Scan(&version)
 	if version != "17" {
 		t.Fatalf("version = %s", version)
+	}
+}
+
+// #1290: an upgrade whose move made roles without a login says so in its
+// result and Activity's words.
+func TestUpgradeSaysRolesMadeWithoutALogin(t *testing.T) {
+	u := newUpWorld(t)
+	u.noLogin = []string{"reporter"}
+	res := u.upgrade(t)
+	if res.State != databases.RunPassed || !strings.Contains(res.Reason, "Made without a login") || !strings.Contains(res.Reason, "reporter") {
+		t.Fatalf("result = %+v", res)
+	}
+	if s := databases.UpgradeSummary("notes-db", "17", "18", res); !strings.Contains(s, "Made without a login") {
+		t.Fatalf("summary = %s", s)
 	}
 }

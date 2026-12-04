@@ -117,7 +117,7 @@ func TestSnapshot_PartialThenRenameKeepsLastThree(t *testing.T) {
 
 	// A restore brings the data back.
 	sql(t, exec, "delete from bookings where id > 10")
-	if err := s.Restore(ctx, "db1", filepath.Join(s.Root, "db1", "d4.dump"), last.SHA256); err != nil {
+	if _, err := s.Restore(ctx, "db1", filepath.Join(s.Root, "db1", "d4.dump"), last.SHA256); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 	if n := sql(t, exec, "select count(*) from bookings"); n != "2000" {
@@ -147,7 +147,7 @@ func TestRestore_SingleTransactionFailureChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := sha256.Sum256(b)
-	err = s.Restore(ctx, "db1", damaged, hex.EncodeToString(h[:]))
+	_, err = s.Restore(ctx, "db1", damaged, hex.EncodeToString(h[:]))
 	if err == nil || !strings.Contains(err.Error(), "nothing changed") {
 		t.Fatalf("a restore that fails: %v", err)
 	}
@@ -155,11 +155,11 @@ func TestRestore_SingleTransactionFailureChangesNothing(t *testing.T) {
 		t.Fatal("the failed restore changed the database")
 	}
 	// A snapshot whose file changed since it was taken is not restored.
-	if err := s.Restore(ctx, "db1", snap.Path, strings.Repeat("0", 64)); err == nil || !strings.Contains(err.Error(), "changed") {
+	if _, err := s.Restore(ctx, "db1", snap.Path, strings.Repeat("0", 64)); err == nil || !strings.Contains(err.Error(), "changed") {
 		t.Fatalf("a changed file: %v", err)
 	}
 	// Only files of that database's snapshots are restored.
-	if err := s.Restore(ctx, "db1", "/etc/passwd", ""); err == nil {
+	if _, err := s.Restore(ctx, "db1", "/etc/passwd", ""); err == nil {
 		t.Fatal("restored a file outside the snapshots")
 	}
 }

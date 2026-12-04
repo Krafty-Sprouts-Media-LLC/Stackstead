@@ -52,6 +52,16 @@ func newDeletedWorld(t *testing.T) *deletedWorld {
 	if err := variables.Insert(ctx, r.pool, r.d.Box, r.ws, r.env, &r.notes, "MODE", "busy", variables.Meta{Version: 1}); err != nil {
 		t.Fatal(err)
 	}
+	// #1225: one filled in at deploy, one the app's own (Add an app's mark).
+	if err := variables.Insert(ctx, r.pool, r.d.Box, r.ws, r.env, &r.notes, "MODE_URL", "${MODE}/x", variables.Meta{Version: 1, Expand: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := variables.Insert(ctx, r.pool, r.d.Box, r.ws, r.env, nil, "APP_NAME", "shop", variables.Meta{Version: 1, ForApp: true, LimitedTo: []uuid.UUID{r.notes}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := variables.Insert(ctx, r.pool, r.d.Box, r.ws, r.env, &r.notes, "LINKED_URL", "${MODE}", variables.Meta{Version: 1, Secret: true, Expand: true}); err != nil {
+		t.Fatal(err)
+	}
 	if err := variables.Insert(ctx, r.pool, r.d.Box, r.ws, r.env, &r.notes, "API_TOKEN", "tok-secret-value", variables.Meta{Secret: true, Version: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -271,6 +281,24 @@ func TestRestoreDeletedAppIntoNewApp(t *testing.T) {
 	// as a variable the first deploy asks for.
 	if v, _ := variables.ValueOf(ctx, x.pool, x.d.Box, x.ws, ids["notes"], "MODE"); v != "busy" {
 		t.Fatalf("MODE = %q", v)
+	}
+	// #1225: a value filled in at deploy still is; the app's mark stays.
+	r, err := variables.Resolve(ctx, x.pool, x.d.Box, x.ws, ids["notes"], nil, variables.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Env["MODE_URL"] != "busy/x" {
+		t.Fatalf("MODE_URL = %q, want it filled in (busy/x)", r.Env["MODE_URL"])
+	}
+	if r.Env["LINKED_URL"] != "busy" {
+		t.Fatalf("LINKED_URL = %q, want the link kept (busy)", r.Env["LINKED_URL"])
+	}
+	var forApp bool
+	if err := x.pool.QueryRow(ctx, `select coalesce((next->>'forApp')::boolean, false) from variables where environment_id = $1 and name = 'APP_NAME'`, env).Scan(&forApp); err != nil {
+		t.Fatal(err)
+	}
+	if !forApp {
+		t.Fatalf("the restored app lost the Add an app mark on APP_NAME")
 	}
 	if v, _ := variables.ValueOf(ctx, x.pool, x.d.Box, x.ws, ids["notes"], "API_TOKEN"); v != "" {
 		t.Fatalf("the secret's value came back: %q", v)
@@ -966,5 +994,68 @@ func TestDeleteNowKeepsRemovingAfterAnotherFailure(t *testing.T) {
 	_ = x.pool.QueryRow(ctx, `select count(*) from deleted_app_points where snapshot_id = $1`, pinned).Scan(&left)
 	if left != 1 {
 		t.Fatalf("the pinned point's record was dropped after a failed forget")
+	}
+}
+
+// #1257: a revived app keeps which database each link is: the first linked
+// keeps DATABASE_URL, though all are linked again at once.
+func TestRestoreDeletedAppKeepsTheOrderOfLinks(t *testing.T) {
+	x := newDeletedWorld(t)
+	ctx := context.Background()
+	// analytics-db sorts first by name, but is linked after notes-db.
+	analytics := uuid.Must(uuid.NewV7())
+	if _, err := x.pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings)
+		values ($1, $2, $3, 'database', 'analytics-db', 'postgres', '18', '{"database":{"engine":"postgres","version":"18","user":"a","dbName":"a"}}')`, analytics, x.ws, x.env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(ctx, `insert into database_links (database_id, service_id, created_at) values ($1, $2, now() + interval '1 second')`, analytics, x.notes); err != nil {
+		t.Fatal(err)
+	}
+	x.deleteShop(t, false)
+	d := x.deleted(t)
+	out, err := x.exec(t, admin, "backup.deleted.restore", map[string]any{"id": d.ID, "name": "Shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.d.WaitRestores()
+	var first string
+	if err := x.pool.QueryRow(ctx, `select d.name from database_links l join services d on d.id = l.database_id join services a on a.id = l.service_id
+		join environments e on e.id = a.environment_id where e.project_id = $1 and a.name = 'notes' order by l.created_at, d.name limit 1`, out["projectId"]).Scan(&first); err != nil {
+		t.Fatal(err)
+	}
+	if first != "notes-db" {
+		t.Fatalf("first link = %s, want notes-db, as in the deleted app", first)
+	}
+}
+
+// Review of #1276: an app brought back keeps the part its release step runs
+// in.
+func TestRestoreDeletedAppKeepsTheReleasePart(t *testing.T) {
+	x := newDeletedWorld(t)
+	ctx := context.Background()
+	var env uuid.UUID
+	_ = x.pool.QueryRow(ctx, `select environment_id from services where id = $1`, x.notes).Scan(&env)
+	gid := uuid.New()
+	if _, err := x.pool.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name, release_command, release_part) values ($1, $2, $3, 'shop', '{npm,run,migrate}', 'notes')`,
+		gid, x.ws, env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(ctx, `update services set group_id = $1 where id = $2`, gid, x.notes); err != nil {
+		t.Fatal(err)
+	}
+	x.deleteShop(t, false)
+	d := x.deleted(t)
+	out, err := x.exec(t, admin, "backup.deleted.restore", map[string]any{"id": d.ID, "name": "Shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.d.WaitRestores()
+	var part string
+	if err := x.pool.QueryRow(ctx, `select coalesce(g.release_part, '') from deploy_groups g join environments e on e.id = g.environment_id where e.project_id = $1`,
+		out["projectId"].(uuid.UUID)).Scan(&part); err != nil {
+		t.Fatal(err)
+	}
+	if part != "notes" {
+		t.Fatalf("release part = %q, want notes", part)
 	}
 }

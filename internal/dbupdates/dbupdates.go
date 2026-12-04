@@ -167,6 +167,8 @@ func engineRepo(engine string) string {
 		return "postgres"
 	case databases.Redis:
 		return "redis"
+	case databases.Valkey:
+		return "valkey/valkey"
 	}
 	return ""
 }
@@ -184,11 +186,11 @@ var (
 )
 
 // Newest is the newest version of major among an engine's tags: "18.2"
-// for PostgreSQL 18, "8.2.3" for Redis 8. Other tags (18-alpine, 18rc1,
+// for PostgreSQL 18, "8.2.3" for Redis 8 (and Valkey's, numbered alike). Other tags (18-alpine, 18rc1,
 // latest) are not versions and are left out.
 func Newest(engine, major string, tags []string) string {
 	re := pgMinor
-	if engine == databases.Redis {
+	if databases.RedisLike(engine) {
 		re = redisPatch
 	}
 	best := ""

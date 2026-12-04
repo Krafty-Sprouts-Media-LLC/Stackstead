@@ -40,8 +40,22 @@ const (
 var (
 	laravelNames = []string{"MAIL_MAILER", "MAIL_HOST", "MAIL_PORT", "MAIL_USERNAME", "MAIL_PASSWORD", "MAIL_ENCRYPTION",
 		"MAIL_SCHEME", "MAIL_FROM_ADDRESS", "MAIL_FROM_NAME"}
-	nodeNames = []string{"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM"}
+	// SMTP_PASSWORD is the name many Node apps read for the password (#716).
+	nodeNames = []string{"SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_PASSWORD", "SMTP_FROM"}
+	// senderNames are other names apps read for the sender, filled with
+	// SMTP_FROM's value (#716). Only a sender, not a login: an app that sets
+	// one itself keeps its own, and the rest is still filled.
+	senderNames = []string{"EMAIL_FROM", "MAIL_FROM"}
 )
+
+// SenderNames are the sender names filled beside a framework's own, when it
+// is not Laravel's (which reads MAIL_FROM_ADDRESS).
+func SenderNames(framework string) []string {
+	if framework == FrameworkLaravel {
+		return nil
+	}
+	return slices.Clone(senderNames)
+}
 
 // MailNames are the variables filled for a framework: Laravel's, Node's, or
 // both when it is not known (WordPress reads neither without a plugin).
@@ -55,9 +69,19 @@ func MailNames(framework string) []string {
 	return append(slices.Clone(laravelNames), nodeNames...)
 }
 
-// AllMailNames are every name Stackstead may fill: an app that sets any of
-// them itself gets none.
-func AllMailNames() []string { return MailNames(FrameworkUnknown) }
+// serverNames are names apps commonly read for a mail server or login of
+// their own that Stackstead never fills: an app that sets one has its own
+// mail, so the apps' password is never filled beside it (#716).
+var serverNames = []string{"SMTP_SERVER", "SMTP_HOSTNAME", "SMTP_USERNAME", "SMTP_LOGIN", "SMTP_URL",
+	"EMAIL_HOST", "EMAIL_HOST_USER", "EMAIL_HOST_PASSWORD", "EMAIL_SERVER", "EMAIL_SERVER_HOST", "EMAIL_SERVER_USER", "EMAIL_SERVER_PASSWORD",
+	"MAIL_SERVER", "MAIL_USER", "MAIL_PASS", "MAILER_DSN", "MAIL_URL"}
+
+// FilledMailNames are every name Stackstead may fill, for any framework.
+func FilledMailNames() []string { return append(MailNames(FrameworkUnknown), senderNames...) }
+
+// AllMailNames are every name Stackstead may fill, and the other names of a
+// mail server or login: an app that sets any of them itself gets none.
+func AllMailNames() []string { return append(MailNames(FrameworkUnknown), serverNames...) }
 
 // FrameworkOf is a part's framework as far as its image says; unknown when
 // it does not, and then both sets are filled.
@@ -75,13 +99,51 @@ func FrameworkOf(s services.Service) string {
 }
 
 // OwnMailVariables are the mail names the part or its environment sets
-// itself (now, or staged for the next deploy), sorted.
+// itself (now, or staged for the next deploy; at a deploy, in the set it
+// reads), sorted.
 func OwnMailVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID) ([]string, error) {
+	return ownVariables(ctx, q, wsID, serviceID, AllMailNames())
+}
+
+// OwnSenderVariables are the sender names (EMAIL_FROM, MAIL_FROM) the part
+// or its environment sets itself: its own sender, which it keeps (#716).
+func OwnSenderVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID) ([]string, error) {
+	return ownVariables(ctx, q, wsID, serviceID, senderNames)
+}
+
+func ownVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, names []string) ([]string, error) {
+	set, err := setVariables(ctx, q, wsID, serviceID, names)
+	return set.own, err
+}
+
+// MailSet is where a part's own mail names (and senders) are set.
+type MailSet struct {
+	// Part: set on the part itself; Use removes these.
+	Part []string
+	// Shared: set by its environment for it; Use does not remove these. A
+	// name can be in both.
+	Shared []string
+}
+
+// MailVariablesSet says where the part's own mail names and senders are set.
+func MailVariablesSet(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID) (MailSet, error) {
+	set, err := setVariables(ctx, q, wsID, serviceID, append(AllMailNames(), senderNames...))
+	return MailSet{Part: set.part, Shared: set.shared}, err
+}
+
+// varSet are the names the part or its environment sets itself (own), the
+// others it has only as values copied from .env.example, and of the first,
+// those set on the part and those its environment shares, each sorted.
+type varSet struct {
+	own, example, part, shared []string
+}
+
+func setVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, names []string) (varSet, error) {
 	rows, err := q.Query(ctx, `select v.name, v.service_id, v.next, v.live from variables v join services s on s.environment_id = v.environment_id
 		where v.workspace_id = $1 and s.id = $2 and s.workspace_id = $1 and (v.service_id is null or v.service_id = $2) and v.name = any($3)`,
-		wsID, serviceID, AllMailNames())
+		wsID, serviceID, names)
 	if err != nil {
-		return nil, err
+		return varSet{}, err
 	}
 	type r struct {
 		name       string
@@ -93,27 +155,48 @@ func OwnMailVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UU
 		return x, row.Scan(&x.name, &x.service, &x.next, &x.live)
 	})
 	if err != nil {
-		return nil, err
+		return varSet{}, err
 	}
-	var out []string
+	// A value counts when a person set it: not one Add an app copied from
+	// the repository's .env.example (#1286 review), which what Stackstead
+	// fills replaces anyway, and, when shared by the environment, not one
+	// limited to other parts.
+	reaches := func(m *variables.Meta, shared bool) bool {
+		return m != nil && (!shared || len(m.LimitedTo) == 0 || slices.Contains(m.LimitedTo, serviceID))
+	}
+	// A deploy looks at the set it reads: a dashboard deploy at what is
+	// staged (a variable Use removed is gone), any other at what runs now.
+	// Anything else looks at both.
+	which, deploy := variables.DeployReads(ctx)
+	var out varSet
+	add := func(l *[]string, n string) {
+		if !slices.Contains(*l, n) {
+			*l = append(*l, n)
+		}
+	}
 	for _, x := range list {
-		if x.next == nil && x.live == nil {
-			continue
+		if deploy && which == variables.Next {
+			x.live = x.next
+		} else if deploy {
+			x.next = x.live
 		}
-		if x.service == nil {
-			// Shared by the environment: only when not limited to other parts.
-			limited := func(m *variables.Meta) bool {
-				return m != nil && len(m.LimitedTo) > 0 && !slices.Contains(m.LimitedTo, serviceID)
+		shared := x.service == nil
+		switch {
+		case reaches(x.next, shared) && !x.next.FromExample, reaches(x.live, shared) && !x.live.FromExample:
+			add(&out.own, x.name)
+			if shared {
+				add(&out.shared, x.name)
+			} else {
+				add(&out.part, x.name)
 			}
-			if (x.next == nil || limited(x.next)) && (x.live == nil || limited(x.live)) {
-				continue
-			}
-		}
-		if !slices.Contains(out, x.name) {
-			out = append(out, x.name)
+		case reaches(x.next, shared), reaches(x.live, shared):
+			add(&out.example, x.name)
 		}
 	}
-	slices.Sort(out)
+	out.example = slices.DeleteFunc(out.example, func(n string) bool { return slices.Contains(out.own, n) })
+	for _, l := range []*[]string{&out.own, &out.example, &out.part, &out.shared} {
+		slices.Sort(*l)
+	}
 	return out, nil
 }
 
@@ -126,8 +209,8 @@ func AppMailAutomatic(box *secrets.Box) func(ctx context.Context, q db.Querier, 
 		if err != nil || !on {
 			return nil, err
 		}
-		own, err := OwnMailVariables(ctx, q, s.WorkspaceID, s.ID)
-		if err != nil || len(own) > 0 {
+		set, err := setVariables(ctx, q, s.WorkspaceID, s.ID, AllMailNames())
+		if err != nil || len(set.own) > 0 {
 			return nil, err
 		}
 		l, ok, err := GetAppsLogin(ctx, q, box, s.WorkspaceID)
@@ -136,7 +219,16 @@ func AppMailAutomatic(box *secrets.Box) func(ctx context.Context, q db.Querier, 
 		}
 		var appName string
 		_ = q.QueryRow(ctx, `select p.name from projects p join environments e on e.project_id = p.id where e.id = $1`, s.EnvironmentID).Scan(&appName)
-		return mailVariables(l, FrameworkOf(s), appName), nil
+		out := mailVariables(l, FrameworkOf(s), appName)
+		// A mail server or login copied from .env.example (MAIL_SERVER,
+		// EMAIL_HOST_USER) is left empty, so the apps' password never goes
+		// to the example's server (#1286 review).
+		for _, n := range set.example {
+			if _, ok := out[n]; !ok {
+				out[n] = variables.Automatic{}
+			}
+		}
+		return out, nil
 	}
 }
 
@@ -173,10 +265,13 @@ func mailVariables(l AppsLogin, framework, appName string) map[string]variables.
 		"SMTP_PORT":         {Value: port},
 		"SMTP_USER":         {Value: l.Username},
 		"SMTP_PASS":         {Value: l.Password, Secret: true},
+		"SMTP_PASSWORD":     {Value: l.Password, Secret: true},
 		"SMTP_FROM":         {Value: l.From},
+		"EMAIL_FROM":        {Value: l.From},
+		"MAIL_FROM":         {Value: l.From},
 	}
 	out := map[string]variables.Automatic{}
-	for _, n := range MailNames(framework) {
+	for _, n := range append(MailNames(framework), SenderNames(framework)...) {
 		out[n] = all[n]
 	}
 	return out
@@ -236,11 +331,22 @@ func GetAppMail(ctx context.Context, q db.Querier, a actions.Actor, wsID, servic
 	}
 	var appName string
 	_ = q.QueryRow(ctx, `select p.name from projects p where p.id = $1`, s.ProjectID).Scan(&appName)
+	// Laravel sends from MAIL_FROM_ADDRESS, which is filled: an EMAIL_FROM
+	// or MAIL_FROM of its own is not what it sends from (#1286 review).
+	var senders []string
+	if names := SenderNames(out.Framework); len(names) > 0 {
+		if senders, err = ownVariables(ctx, q, wsID, serviceID, names); err != nil {
+			return out, err
+		}
+	}
 	switch {
 	case !out.Ready:
 		out.Line = "Add a key for apps in Settings, Mail"
 	case len(own) > 0:
 		out.Line = appName + " sets its own mail settings; the workspace's are not used."
+	case len(senders) > 0:
+		// Its own sender wins over the workspace's (#716).
+		out.Line = out.Provider + ", from its own " + strings.Join(senders, " and ") + ", which " + out.Provider + " must accept. Takes effect at its next deploy."
 	default:
 		out.Line = out.Provider + ", from " + out.From + ". Takes effect at its next deploy."
 	}
@@ -311,6 +417,9 @@ func registerAppMail(reg *actions.Registry, now func() time.Time) {
 			words := "Turned on the workspace's mail for " + label + ". It takes effect at its next deploy."
 			if !in.On {
 				words = "Turned off the workspace's mail for " + label + ". Its mail variables go at its next deploy."
+				if err := CloseMailStopped(ctx, tx, c.WorkspaceID, s.ID, "Mail stopped closed: the workspace's mail was turned off for "+label+"."); err != nil {
+					return actions.Result{}, err
+				}
 			}
 			return actions.Result{Output: map[string]any{"ok": true, "on": in.On},
 				Activity: activity.Entry{Summary: words, TargetKind: "service", TargetID: s.ID.String()}}, nil

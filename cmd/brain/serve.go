@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,6 +42,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/install"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/mcp"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
@@ -78,6 +80,9 @@ type serveOptions struct {
 	Ready func(httpAddr, helperAddr string)
 	// MetricsInterval overrides how often helpers report (tests); zero means the default.
 	MetricsInterval time.Duration
+	// OwnLog is the control server's own log, which instance admins read
+	// in the dashboard (#880); nil shows that none is kept.
+	OwnLog *logkeep.Own
 }
 
 // serve runs the control server until ctx ends.
@@ -139,7 +144,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 
 	reg := actions.NewRegistry(pool)
 	srvStore := servers.NewStore(pool)
-	fd := fleet.Deps{Pool: pool, Servers: srvStore, CA: ca, HelperPublicURL: cfg.HelperPublicURL, HelperURL: address.HelperURL, HelperOlderURLs: address.HelperOlderURLs, Now: time.Now, MetricsInterval: o.MetricsInterval, Logf: logf}
+	fd := fleet.Deps{Pool: pool, Servers: srvStore, CA: ca, HelperPublicURL: cfg.HelperPublicURL, HelperURL: address.HelperURL, HelperOlderURLs: address.HelperLastResortURLs, Now: time.Now, MetricsInterval: o.MetricsInterval, Logf: logf}
 	// The last lines of a stopped copy are masked with the part's secrets as
 	// they are stored, so a secret rotated later is not left in clear (#1014).
 	fd.StoppedCleaner = func(ctx context.Context, svc uuid.UUID) (func(string) string, error) {
@@ -298,7 +303,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			_, err := bd.NameMoment(ctx, bd.Pool, actions.Actor{Kind: actions.ActorSystem, Label: "Stackstead"}, ws, db.ID, name, true)
 			return err
 		},
-		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box), domains.DNSWarnings(net.DefaultResolver)},
+		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box), domains.DNSWarnings(net.DefaultResolver), mailStoppedCheck},
 		Automatic: automatic,
 		Routes:    domains.Routes,
 		Certs: func(ctx context.Context, q db.Querier, id uuid.UUID) ([]proto.CertBundle, error) {
@@ -399,7 +404,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Store: srvStore, CA: ca, PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL,
 		HelperPublicURL: cfg.HelperPublicURL, HelperURLFunc: address.HelperURL, OnRemove: hub.Disconnect,
 		Connected: hub.Connected, ClearBuildCache: engine.ClearBuildCache,
-		RestartProxy: engine.RestartProxy,
+		RestartProxy: engine.RestartProxy, ClearDisk: engine.DiskClear,
 		OnProxyRestarted: func(id uuid.UUID) {
 			if reacher != nil {
 				reacher.Kick(id)
@@ -517,7 +522,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, HelperLink: helperLink(hub), HelperAnswersIn: hub.AnswersIn, HelperRefused: helperRefused(pool, helperRefusals), TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
-		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, FilesUploadMax: cfg.FilesUploadMax, HelperUpdates: rollout,
+		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, OwnLog: o.OwnLog, OwnSecrets: ownSecrets(cfg), Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, FilesUploadMax: cfg.FilesUploadMax, HelperUpdates: rollout,
 		Updates: updates, Updater: updater, UpdateBackupSet: platform.Configured,
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,
@@ -774,4 +779,33 @@ func agentSums(dataDir string) map[string]string {
 		out[arch] = hex.EncodeToString(h[:])
 	}
 	return out
+}
+
+// ownSecrets are the secrets the control server is started with that its
+// log could quote (#880, #1259): its database password and master key. The
+// ones it keeps in its database are added when the log is read.
+func ownSecrets(cfg config.Config) []string {
+	var out []string
+	if u, err := url.Parse(cfg.DatabaseURL); err == nil && u.User != nil {
+		if p, ok := u.User.Password(); ok && p != "" {
+			out = append(out, p)
+		}
+	}
+	// The master key itself (#1259); the dashboard masks its hex too.
+	if key, err := os.ReadFile(filepath.Join(cfg.DataDir, "master.key")); err == nil && len(key) > 0 {
+		out = append(out, string(key))
+	}
+	return out
+}
+
+// mailStoppedCheck warns, in the deploy dialog and the deploy log, when a
+// part with the workspace's mail switched on would get none of what its last
+// deploy filled, naming the variable of its own that blocks it (#1286
+// review). It never stops the deploy.
+func mailStoppedCheck(ctx context.Context, q db.Querier, p deploys.Plan) []deploys.Problem {
+	stop, err := notify.MailWarning(variables.ForDeploy(ctx, p.Reads), q, p.Service, p.Resolved)
+	if err != nil || stop == nil {
+		return nil
+	}
+	return []deploys.Problem{{What: stop.What(p.Service.Name), Matters: "Mail it sends through those settings stops working.", ToDo: stop.Todo() + ".", Warning: true}}
 }

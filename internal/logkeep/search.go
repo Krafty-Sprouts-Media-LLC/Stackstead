@@ -1,8 +1,8 @@
-// Searching the output a helper keeps (logstore.go). The search text is
+// Searching the output a helper keeps (store.go). The search text is
 // matched as plain text, ignoring case: never a pattern, never a command.
 // Results come newest first in pages of at most 500 lines; a search stops
 // after SearchTimeout and says how far back it got.
-package agent
+package logkeep
 
 import (
 	"bufio"
@@ -59,7 +59,7 @@ func parseCursor(s string) (cursor, bool) {
 // readDay calls fn with each line kept for service on day, in order, until fn
 // returns false. A missing day is empty; a file still being written ends at
 // its last whole line.
-func (s *LogStore) readDay(service, day string, fn func(n int, l storedLine) bool) error {
+func (s *Store) readDay(service, day string, fn func(n int, l storedLine) bool) error {
 	f, err := os.Open(filepath.Join(s.dir(service), day+".log.gz"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -132,7 +132,7 @@ func bucketIndex(from, to time.Time, n int, t time.Time) int {
 // q.Text and have q.Level, newest first, starting below q.Cursor. When
 // q.Buckets > 0 it fills Buckets and Counts; when q.CountParts it fills
 // Counts (and NewestAt) without buckets (Phase 8 rest).
-func (s *LogStore) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage, error) {
+func (s *Store) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage, error) {
 	p, err := s.search(ctx, q)
 	if err == nil {
 		fitPage(&p, true, "")
@@ -140,7 +140,7 @@ func (s *LogStore) Search(ctx context.Context, q proto.LogQuery) (proto.LogPage,
 	return p, err
 }
 
-func (s *LogStore) search(ctx context.Context, q proto.LogQuery) (proto.LogPage, error) {
+func (s *Store) search(ctx context.Context, q proto.LogQuery) (proto.LogPage, error) {
 	if q.ServiceID == "" || strings.ContainsAny(q.ServiceID, `/\.`) {
 		return proto.LogPage{}, errors.New("not a service id")
 	}
@@ -207,7 +207,7 @@ func (s *LogStore) search(ctx context.Context, q proto.LogQuery) (proto.LogPage,
 			if !loglevel.AtLeast(full, q.MinLevel) {
 				return true
 			}
-			lvl := Level(l.X)
+			lvl := level(l.X)
 			if wantStats {
 				if wantBuckets {
 					if i := bucketIndex(from, to, q.Buckets, l.T); i >= 0 {
@@ -269,7 +269,7 @@ func (s *LogStore) search(ctx context.Context, q proto.LogQuery) (proto.LogPage,
 
 // Around returns the lines kept just before and after the line at at (a
 // cursor), AroundLines each side, oldest first, from that line's day.
-func (s *LogStore) Around(ctx context.Context, service, at string) (proto.LogPage, error) {
+func (s *Store) Around(ctx context.Context, service, at string) (proto.LogPage, error) {
 	p, err := s.around(ctx, service, at)
 	if err == nil {
 		keep := at
@@ -281,7 +281,7 @@ func (s *LogStore) Around(ctx context.Context, service, at string) (proto.LogPag
 	return p, err
 }
 
-func (s *LogStore) around(ctx context.Context, service, at string) (proto.LogPage, error) {
+func (s *Store) around(ctx context.Context, service, at string) (proto.LogPage, error) {
 	if service == "" || strings.ContainsAny(service, `/\.`) {
 		return proto.LogPage{}, errors.New("not a service id")
 	}
