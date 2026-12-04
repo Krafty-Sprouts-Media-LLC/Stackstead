@@ -125,9 +125,11 @@ type Line = { id: string; d: string; bad: boolean; label: string }
 /**
  * Where each lane's middle sits, as a share of the map's width: the drawing's X for its
  * number of lanes of parts (redesign/v7 partsMap), Visitors first when anything is public.
+ * Four lanes (an app with its own proxy) sit closer than drawn, so the map fits at 1536
+ * (owner, 2026-12-04, #1361).
  */
 export function laneCenters(partLanes: number, visitors: boolean): number[] {
-	const X = ({ 1: [10, 55], 2: [9, 40, 77], 3: [8, 32, 58, 85] } as Record<number, number[]>)[partLanes] ?? [
+	const X = ({ 1: [10, 55], 2: [9, 40, 77], 3: [8.5, 30.5, 56.5, 82.5] } as Record<number, number[]>)[partLanes] ?? [
 		9, 40, 77,
 	]
 	return visitors ? X : X.slice(1)
@@ -135,7 +137,7 @@ export function laneCenters(partLanes: number, visitors: boolean): number[] {
 
 /**
  * The narrowest map whose boxes neither overlap nor leave the map, with each lane centred where
- * the drawing centres it (Visitors 120 px wide, a part 176 px), and never under MAP_MIN_WIDTH.
+ * the drawing centres it (Visitors 120 px wide, a part 176 px, 8 px between boxes), and never under MAP_MIN_WIDTH.
  * Narrower, the parts show as a list.
  */
 export function mapMinWidth(partLanes: number, visitors: boolean): number {
@@ -144,7 +146,7 @@ export function mapMinWidth(partLanes: number, visitors: boolean): number {
 	let need = MAP_MIN_WIDTH
 	xs.forEach((x, i) => {
 		need = Math.max(need, (half[i] * 100) / x, (half[i] * 100) / (100 - x))
-		if (i > 0) need = Math.max(need, ((half[i - 1] + half[i] + 12) * 100) / (x - xs[i - 1]))
+		if (i > 0) need = Math.max(need, ((half[i - 1] + half[i] + 8) * 100) / (x - xs[i - 1]))
 	})
 	return Math.ceil(need)
 }
@@ -191,7 +193,7 @@ function layout(parts: ShownPart[]) {
 				})
 	const lanes: { key: string; title: string; parts: ShownPart[] }[] = [
 		...(pub ? [{ key: 'visitors', title: 'Internet', parts: [] as ShownPart[] }] : []),
-		...(proxies.length ? [{ key: 'proxy', title: 'In front of the app', parts: proxies }] : []),
+		...(proxies.length ? [{ key: 'proxy', title: 'Its own proxy', parts: proxies }] : []),
 		...(code.length ? [{ key: 'code', title: 'Runs its code', parts: code }] : []),
 		...(data.length ? [{ key: 'data', title: 'Keeps its data', parts: data }] : []),
 	]
@@ -324,7 +326,7 @@ export function PartsMap({
 					'relative z-10 block min-h-0 w-full rounded-12 bg-bg px-2.75 py-2.25 text-left shadow-xs ring-1 ring-line-strong transition-node hover:ring-ink-3 aria-pressed:ring-2 aria-pressed:ring-brand',
 					st.tone === 'err' && 'ring-err',
 					p.outside && 'bg-transparent shadow-none ring-0 border border-dashed border-line-strong',
-					dim(p.id) && 'opacity-35',
+					dim(p.id) && 'opacity-45',
 				)}
 			>
 				<span className="flex items-center gap-1.75 text-more font-semibold">
@@ -466,7 +468,7 @@ export function PartsMap({
 										l.bad ? 'stroke-err' : 'stroke-line-strong',
 										selected &&
 											!(near.has(l.id.split('>')[0]) && near.has(l.id.split('>')[1])) &&
-											'opacity-20',
+											'opacity-18',
 									)}
 									strokeWidth={1.6}
 									strokeDasharray={l.bad ? '5 5' : undefined}
@@ -484,7 +486,7 @@ export function PartsMap({
 										<div
 											className={cn(
 												'relative z-10 rounded-12 px-2.75 py-2.25',
-												dim('visitors') && 'opacity-35',
+												dim('visitors') && 'opacity-45',
 											)}
 											data-part="visitors"
 											ref={(el) => {

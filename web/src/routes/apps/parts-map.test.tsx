@@ -53,7 +53,7 @@ describe('PartsMap', () => {
 			part({ id: 'w', name: 'web', public: false }),
 		]
 		render(<PartsMap parts={parts} selected={null} onSelect={() => {}} />)
-		expect(screen.getAllByText('In front of the app').length).toBeGreaterThan(0)
+		expect(screen.getAllByText('Its own proxy').length).toBeGreaterThan(0)
 		expect(screen.getAllByRole('button', { name: 'proxy, Running' }).length).toBeGreaterThan(0)
 	})
 
@@ -64,7 +64,7 @@ describe('PartsMap', () => {
 			part({ id: 'db', name: 'PostgreSQL', role: 'database', kind: 'database' }),
 		]
 		const { container } = render(<PartsMap parts={parts} selected={null} onSelect={() => {}} appId="app1" />)
-		const lanes = ['Internet', 'In front of the app', 'Runs its code', 'Keeps its data']
+		const lanes = ['Internet', 'Its own proxy', 'Runs its code', 'Keeps its data']
 		for (const t of lanes.slice(1)) expect(screen.getAllByText(t).length).toBeGreaterThan(0)
 		const group = screen.getByRole('group', { name: "The app's parts and what reaches what" })
 		expect(within(group).getByRole('button', { name: 'web, Running' })).toBeTruthy()
@@ -227,6 +227,7 @@ describe('the map’s lanes sit where the drawing puts them (#1090)', () => {
 		// Visitors' 60 px half at 9% needs 667 px; the usual app's map is wider at 1536.
 		expect(mapMinWidth(2, true)).toBe(667)
 		expect(mapMinWidth(1, false)).toBe(MAP_MIN_WIDTH)
-		expect(mapMinWidth(3, true)).toBe(750)
+		// Four lanes sit closer than drawn, so a proxy app's map fits at 1536 (owner, #1361).
+		expect(mapMinWidth(3, true)).toBe(710)
 	})
 })
