@@ -1,6 +1,8 @@
 # Changing the backups' recovery key (#251): design
 
 Status: **design for review and the owner's approval. Nothing is built until both.**
+Round 2 (2026-12-04): the review's eight points and the owner's answers are folded in. The
+owner's answers: "All as recommended".
 
 ## What the key is today (checked in the code)
 
@@ -14,7 +16,18 @@ Status: **design for review and the owner's approval. Nothing is built until bot
 ## What "no backup ever becomes unreadable" means here
 
 1. **Restic points.** They are never re-encrypted. The new password is added beside the old one, and both open the same master key. Every existing point is readable with the new password the moment it is added. The old password is removed only after the new one has been **proven** on every repository.
-2. **WAL archives.** They cannot be re-keyed. The old key is **kept**, still wrapped only to helpers and never in plain form, as the "earlier key". It stays until the last WAL file written with it is past the point-in-time window and pruned. Each database starts a new base backup and timeline under the new key, so nothing written after the change needs the earlier key. A restore to a second before the change uses the earlier key, automatically. The new kit says so, and includes the earlier key while it is still needed.
+2. **WAL archives.** They cannot be re-keyed, so the old key is **kept** as the "earlier key".
+   - It stays wrapped only to helpers, never in plain form, until the last WAL file written with
+     it is past the point-in-time window and pruned.
+   - **No gap at the switch.** Each database first makes a **new base backup under the new key**
+     while it goes on archiving WAL under the old key. Its WAL switches to the new key only once
+     that base backup has finished. Every second stays covered: before the switch by the old
+     base and WAL (earlier key), after it by the new base and WAL (new key).
+   - A restore to a second before the switch picks the earlier key by itself.
+   - The new kit says this and gives the date the earlier key stops being needed. It does
+     **not** show the earlier key: a retired key is never shown again. While it is still needed,
+     it exists only wrapped to helpers, so restoring by hand to a second before the change needs
+     the old kit until that date. The new kit says so.
 
 ## What changing the key protects against, said plainly
 
@@ -23,7 +36,18 @@ This changes the password, **not the master key**. Two cases:
 - **It protects** when a kit was lost or shown to someone who never had the storage's keys. After the change, that kit opens nothing: the old password is gone from every repository.
 - **It does not fully protect** when someone had **both** the old kit **and** read access to the storage while the old password was valid. They could have copied the master key, and the master key does not change.
 
-For that second case only a **new repository** helps. New points would go to a new path with a new master key, and the old repository would be kept read-only until its points age out. This design builds only the password change. A "Start new backups under a new key" would be its own design. (Question 1.)
+For that second case only a **new repository** helps: a new path with a new master key. That is
+its own design, later (owner, Q1). What this design adds for that case (owner, Q1) is a choice
+in the dialog:
+
+- **"Someone may also have read the storage."** The person is asked to **rotate each storage's
+  access keys at the same time**.
+  - Before step 3, the dialog asks for each storage's new access key ID and secret.
+  - The storage is saved with them, sealed as storages are today.
+  - A list is run with the new access keys before anything else, to check they work.
+  - The page says plainly: rotating the access keys stops anyone using the old ones from now
+    on. Anything they already copied stays readable to them, and only a new repository fixes
+    that.
 
 ## Who may do it
 
@@ -37,15 +61,44 @@ The steps are recorded in a new table, `backup_key_changes`. It holds the worksp
 
 | # | State | What happens | What the person sees |
 |---|---|---|---|
-| 1 | `making` | A helper that holds the key makes a new one. It is wrapped to every helper, as a second copy beside the current wrap, and to the owner's browser through a one-time key pair, as the kit does. | The **new kit** to save (below). |
-| 2 | `saved` | The owner confirms they saved it by typing the new key's last 6 characters. Until then nothing changes in any storage, and Cancel just forgets the new key. | "Saved" |
-| 3 | `adding` | Each storage in turn: `restic key add`, authenticated with the current key. The new key's id in that repository is recorded first, so a rerun checks `key list` instead of adding twice. New backups keep using the current key throughout. | "Adding the new key: 1 of 2 storages" |
+| 1 | `making` | A helper that holds the key makes a new one. It is wrapped to every helper as **generation n+1**, beside generation n (below), and to the owner's browser through a one-time key pair, as the kit does. | The **new kit**, as a file to download (below). |
+| 2 | `saved` | The owner **uploads the downloaded kit file again**. The browser opens it, sends the new key wrapped to the helper's public key, and a helper checks it is the generation n+1 key; the control server still never sees it. Typing characters shown on screen would prove nothing (owner, Q3). Until then nothing changes in any storage, and Cancel just forgets the new key. | "Saved" |
+| 3 | `adding` | Each storage in turn: `restic key add`, authenticated with the current key. Restic gives the new key its id only when it is added, so the id cannot be recorded first. After a restart, the helper **first tries to open the repository with the new password**. If that works, the key is already there and is not added again; the id is then read from `restic key list` while opened with the new password, where restic marks the key in use, and recorded. New backups keep using the current key throughout. | "Adding the new key: 1 of 2 storages" |
 | 4 | `proving` | Each storage: open it with **only the new key**, list its points, and run the existing restore test on the newest point of each part. A failure stops here (see below). | "Proving: restore test of pg … passed" |
-| 5 | `switching` | Backups start using the new key. Running backups finish first, and new runs wait while the wraps switch. Then each database starts a new WAL-G base backup under its new derived key. | "Switching" |
-| 6 | `removing` | Each storage: `restic key remove` of the old password's id. This is retried until it is done on every storage. | "Removing the old key: 2 of 2" |
+| 5 | `switching` | Backups pause **only here** (owner, Q2): running backups finish, and new runs wait. The current generation becomes n+1 for restic. Each database's WAL switches to the new key **after** its new-key base backup has finished (above). Backups then resume. | "Switching" |
+| 5b | `platform` | A **control server backup runs and must succeed**: its database dump holds `backup_key_wraps` with generation n+1. Until one does, step 6 waits (below). | "Backing up the control server with the new key" |
+| 6 | `removing` | Each storage: opened **with the new password** (restic will not remove the key in use, so the old one is never the one in use here), then `restic key remove` of the old key's id, read from `key list`. This is retried until it is done on every storage. | "Removing the old key: 2 of 2" |
 | 7 | `done` | The old key's wrap becomes "earlier key, kept for point-in-time until <date>". The bucket map README is written again. | "Changed. Your old kit no longer opens these backups." |
 
-Step 6 runs only when **every** storage has passed step 4 and **every** active server holds the new wrap. A server that is offline gets the new wrap through `ShareKey` when it returns. Until it has the new wrap, step 6 waits, because removing the old password before then would stop that server's backups.
+Step 6 runs only when all of these hold:
+- **every** storage has passed step 4;
+- **every** active server holds the generation n+1 wrap;
+- a control server backup containing the n+1 wraps has succeeded (step 5b).
+
+**A server that is offline.** It gets the n+1 wrap through `ShareKey` when it returns. Until it
+does, step 6 waits, because removing the old password would stop that server's backups.
+- After **24 hours** of waiting on a server, the page says so and offers two ways on:
+  - **"Wait for <server>"**;
+  - **"Go on without <server>"**: that server's backups stop until it returns and gets the new
+    wrap through `ShareKey`. The page says which apps that leaves unbacked.
+- Owners are told when the 24 hours pass. Nothing goes on by itself.
+
+## Key generations (`backup_key_wraps`)
+
+Today the primary key is `(workspace_id, server_id)`, so a server can hold one wrap. A migration
+(1.8.0 numbering, 00120 or later) changes this:
+- It adds `generation int not null default 1`, and the key becomes
+  `(workspace_id, server_id, generation)`.
+- It adds `workspaces.backup_key_generation`, the generation backups use, and
+  `workspaces.backup_key_earlier`, the generation kept only for point-in-time, and until when.
+
+Which wraps a server gets:
+- **During a change**, `ShareKey` gives a server that joins **both** generations: the current one
+  for backups until step 5, and n+1 for everything after.
+- After step 7, a joining server gets the current generation, plus the earlier one while
+  point-in-time still needs it.
+- A job is sent the wrap of the generation it needs: restic jobs get the current generation; a
+  WAL restore gets the generation its archive was written with.
 
 ## If it stops halfway
 
@@ -53,13 +106,50 @@ Step 6 runs only when **every** storage has passed step 4 and **every** active s
 - **A storage is down.** Its step is retried, and the page names the storage: "Waiting for Backblaze B2: it did not answer at 14:02. Trying again every 10 minutes." Its backups go on with the current key, which still works everywhere.
 - **The restore test fails in step 4.** The change stops and is reported. The new key is removed from every storage it was added to, and the current key stays as it was. Nothing was ever removed, so every point stays readable.
 - **Cancel.** It is possible in steps 1 to 4 and undoes as above. After step 5 it is not offered. Steps 5 to 7 only finish what has been proven.
+- **Cancel while a storage is down.** The new key may already be in a storage that cannot be
+  reached right now. The n+1 wraps are **kept** until `restic key remove` of the new key is
+  confirmed on **every** storage it was added to. The page shows "Cancelling: waiting for
+  <storage>", and the same 24-hour rule applies. The wraps are never dropped while a repository
+  might still hold a key only they open.
 - **During a change**, adding or removing a storage is refused with "Finish or cancel the key change first", and so is starting a second change.
+
+## A control server restored from before the change
+
+This is the serious case. The control server's own backup holds `backup_key_wraps`. If the
+control server were restored from a backup made **before** step 6, it would hold only the old
+key's wraps, and after step 6 only the new key opens the repositories, so every backup would be
+unreadable. Two guards:
+
+1. **Step 5b.** Step 6 never starts until a control server backup made **after** the n+1 wraps
+   exist has succeeded. Any restore of the control server made after the old key was removed
+   therefore has the new wraps.
+2. **Entering a key from the kit on a rebuilt control server.** This is for an older restore, or
+   a control server rebuilt from nothing. Settings, Backups gets an owner action,
+   **"Use a key from a recovery kit"**:
+   - The owner uploads the kit file. The browser opens it and sends the key **wrapped to a
+     helper's public key**, never in plain form, as step 2 does.
+   - The helper checks the key opens **each** storage's repository (`restic snapshots`).
+   - Only then is it wrapped to every helper as the current generation, and the wraps it
+     replaces are dropped.
+   - The action is recorded in Activity, and the owners are told.
+   - When the key opens no storage, it is refused with "This kit's key does not open
+     <storage>", and nothing changes.
 
 ## What the person must save, and when
 
-- **When.** The new kit is shown in step 1, once. It is not shown again until step 7 is done. After that the normal "Show the recovery kit" shows it, with Activity.
-- **What.** The new key and where each storage is, as today. While WAL archives still need it, the kit also includes the **earlier key**, labelled "Needed only to go back to a second before <date>, until <date>".
+- **When.** The new kit is a **file to download** in step 1. It is proven saved by uploading it again in step 2. It is not shown again until step 7 is done; after that the normal "Show the recovery kit" shows it, with Activity.
+- **What.** The new key and where each storage is, as today. It does **not** contain the earlier key. It says instead: "To go back by hand to a second before <date>, use your previous kit, until <date>."
 - **The warning.** The page says, before Start: "Your current kit keeps working until the change finishes. After that it opens nothing. Keep the new one somewhere other than Stackstead and its servers."
+
+## How the key reaches restic and WAL-G
+
+- **restic:** by `RESTIC_PASSWORD_FILE`, a file only root can read, removed after the job, as
+  `localrestic.go` does today. For `key add`, the new password goes in `--new-password-file`,
+  also a file. Never a command-line argument.
+- **WAL-G:** the derived key goes in `WALG_LIBSODIUM_KEY`, in the environment of that one
+  process.
+- Neither key is ever written to a log, an Activity line, an error message or a job's
+  output. Errors name the storage and the step, never the key.
 
 ## Outside systems
 
@@ -84,10 +174,25 @@ It goes on the workspace's Settings, Backups, on the existing recovery kit line,
 - A storage down in steps 3 and 6 waits and retries, and backups keep running under the current key.
 - A WAL file from before the change restores with the earlier key, and one from after with the new key.
 - Refusals: a non-owner, the assistant, a wrong password, a wrong code, a second change, adding a storage during a change.
+- Step 6 waits until a control server backup with the n+1 wraps has succeeded.
+- "Use a key from a recovery kit" on a control server restored from before the change opens
+  every storage. A wrong kit is refused.
+- A server joining mid-change gets both generations.
+- At the switch, WAL keeps the old key until the new base backup finishes, and a restore to every
+  second across the switch works.
+- After a restart in step 3, the new password is tried before a second `key add`.
+- Cancelling while a storage is down keeps the n+1 wraps until removal is confirmed there.
+- A process listing during each job shows no key; logs and errors contain none.
 
 ## Questions for the review and the owner
 
-1. Also build "Start new backups under a new key" (a new master key and repository), for the case where the storage itself may have been read? Default: no, its own design if wanted.
-2. Should backups wait during step 5 only (as designed), or for the whole change? Default: step 5 only.
-3. Is confirming the kit by typing its last 6 characters enough proof it was saved? Default: yes.
-4. The control server's own backup key: change it the same way, in its own action? Default: later, its own issue.
+Answered by the owner on 2026-12-04, "All as recommended":
+1. A new repository is its own design, later. This design adds rotating each storage's access
+   keys when someone may also have read the storage.
+2. Backups pause only during the switch.
+3. Not the last 6 characters: the downloaded kit file is uploaded again.
+4. The control server's own key is later, in its own issue.
+
+New, for review:
+5. Is 24 hours the right wait for an offline server, or for a storage while cancelling, before
+   offering to go on without it? Default: 24 hours.
