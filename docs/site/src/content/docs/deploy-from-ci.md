@@ -69,13 +69,13 @@ When the deploy fails, the call answers `422`, so `curl --fail-with-body` fails 
 {"error": {"code": "deploy_failed", "message": "booking-api did not answer on port 8080 within 5 min. It listens on 8000: set the port to 8000.", "detail": "Failed at health. The current version keeps running."}, "deploymentId": "...", "status": "failed", "url": "..."}
 ```
 
-When another deploy of the same service is still under way (from the dashboard, a rollback or an earlier CI run), the call is refused at once with `422`, and nothing is started:
+When another deploy of the same service is still under way (from the dashboard, a rollback or an earlier CI run), the call is refused at once with `409`, code `deploy_running`, and nothing is started. `deploymentId` and `url` are the deploy that is running, so a tool can follow that one (`GET /api/v1/deploy/<deploymentId>`) instead of guessing from the words:
 
 ```json
-{"error": {"code": "invalid", "message": "A deploy of booking-api is already running. Wait for it to finish, then try again. If it is stuck, cancel it from Deployments first."}}
+{"error": {"code": "deploy_running", "message": "A deploy of booking-api is already running. Wait for it to finish, then try again. If it is stuck, cancel it from Deployments first.", "deploymentId": "..."}, "deploymentId": "...", "status": "refused", "url": "..."}
 ```
 
-Run the step again once that deploy has finished. A deploy watched from the registry, or one from a push, waits its turn instead.
+A request that is wrong in itself (a body that is not JSON, or a personal token that doesn't say what to deploy) is still refused with `422`, code `invalid`. Run the step again once the running deploy has finished. A deploy watched from the registry, or one from a push, waits its turn instead.
 
 If the deploy is still running after 30 minutes, the call answers `202` with `"status": "running"` and the message *The deploy is still running after 30 minutes. Follow it at the address given.*
 
@@ -104,7 +104,7 @@ The control server hands out a small command-line tool at `/downloads/cli/<os>/<
     ./stackstead deploy --tag "${{ github.ref_name }}"
 ```
 
-It prints `Deploying v2.3.1...`, then `Deployed v2.3.1.` and the link, and exits with 0. When the deploy fails it prints `The deploy failed:` with the reason and exits with 1, which fails the step. `--no-wait` starts the deploy and returns. With a personal token instead of a deploy token, add `--target` with the deploy group or service id.
+It prints `Deploying v2.3.1...`, then `Deployed v2.3.1.` and the link, and exits with 0. When the deploy fails it prints `The deploy failed:` with the reason and exits with 1, which fails the step. When another deploy is still running it prints `Not started:` with why and the running deploy's link, and also exits with 1. `--no-wait` starts the deploy and returns. With a personal token instead of a deploy token, add `--target` with the deploy group or service id.
 
 ### The webhook form
 
@@ -115,7 +115,7 @@ POST https://panel.example.com/hooks/deploy/<target>
 Authorization: Bearer ss_d_...
 ```
 
-`<target>` is the id of the token's service or deploy group (a service's id is the last part of its page address in the dashboard). Send the same JSON body, `{"tag": "v2.3.1"}`, with `Content-Type: application/json`.
+`<target>` is the id of the token's service or deploy group (a service's id is the last part of its page address in the dashboard). Send the same JSON body, `{"tag": "v2.3.1"}`, with `Content-Type: application/json`. It answers the same way, `409` `deploy_running` included.
 
 ### GitHub and GitLab webhooks
 

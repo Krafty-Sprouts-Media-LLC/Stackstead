@@ -196,6 +196,17 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		return
 	}
 	out, err := s.Actions.Execute(ctx, "deploy.request", actions.Call{Actor: actor, WorkspaceID: t.WorkspaceID, Input: mustJSON(in)})
+	var running *deploys.RunningError
+	if errors.As(err, &running) {
+		// #1341: the running deployment's id and page, beside the error, as
+		// a failed deploy gives them, so the caller can follow that one.
+		url := strings.TrimRight(s.publicURL(), "/") + links.Named(ctx, s.Pool, "/w/"+t.WorkspaceID.String()+"/deployments/"+running.DeploymentID.String())
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":        map[string]any{"code": "deploy_running", "message": running.Error(), "deploymentId": running.DeploymentID},
+			"deploymentId": running.DeploymentID, "status": "refused", "url": url,
+		})
+		return
+	}
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
