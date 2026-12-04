@@ -108,6 +108,11 @@ func planMove(ctx context.Context, q db.Querier, r Resolver, ws, project, to uui
 	if err != nil {
 		return plan, nil, err
 	}
+	var preview bool
+	_ = q.QueryRow(ctx, `select pull_request is not null from environments where id = $1`, to).Scan(&preview)
+	if preview {
+		return plan, nil, actions.Invalid(plan.To.Name + " is a preview of a pull request, and a preview is never production.")
+	}
 	if from != nil {
 		if *from == to {
 			return plan, nil, actions.Invalid(plan.To.Name + " is already production.")
@@ -359,6 +364,12 @@ func registerProduction(reg *actions.Registry, d *Deps, push func(context.Contex
 			}
 			if _, err := tx.Exec(ctx, `update projects set production_env_id = $3 where workspace_id = $1 and id = $2`,
 				c.WorkspaceID, in.ProjectID, in.EnvironmentID); err != nil {
+				return actions.Result{}, err
+			}
+			// Production's secrets never reach a preview (#1306 [R6]): the new
+			// production copy's secrets leave previews.
+			if _, err := tx.Exec(ctx, `update variables set in_previews = false where workspace_id = $1 and environment_id = $2 and in_previews`,
+				c.WorkspaceID, in.EnvironmentID); err != nil {
 				return actions.Result{}, err
 			}
 			// The two copies' parts take the labels the list showed.

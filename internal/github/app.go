@@ -31,9 +31,39 @@ import (
 // without asking, and refuses them in a manifest (#359); the webhook still
 // handles them.
 var (
-	Permissions = map[string]string{"contents": "read", "metadata": "read", "statuses": "read", "checks": "write", "deployments": "write"}
-	Events      = []string{"push", "check_suite", "check_run"}
+	Permissions = map[string]string{"contents": "read", "metadata": "read", "statuses": "read", "checks": "write", "deployments": "write",
+		"pull_requests": "write"} // previews (#1306): read pull requests, write their one comment
+	Events = []string{"push", "check_suite", "check_run", "pull_request"}
 )
+
+// MissingForPreviews says what an installation has not granted that
+// previews need (#1306), or "". GitHub never adds a permission to an app
+// made before by itself: the owner adds it on the app's settings page and
+// accepts it on each installation.
+func MissingForPreviews(inst Installation) string {
+	var lack []string
+	if inst.Permissions["pull_requests"] != "write" {
+		lack = append(lack, "pull_requests: write")
+	}
+	if !slices.Contains(inst.Events, "pull_request") {
+		lack = append(lack, "the pull_request event")
+	}
+	return strings.Join(lack, " and ")
+}
+
+// PreviewsMissing asks GitHub what installation id still lacks for
+// previews (MissingForPreviews).
+func (a *App) PreviewsMissing(ctx context.Context, id int64) (string, error) {
+	jwt, err := a.JWT()
+	if err != nil {
+		return "", err
+	}
+	inst, err := a.Client.Installation(ctx, jwt, id)
+	if err != nil {
+		return "", err
+	}
+	return MissingForPreviews(inst), nil
+}
 
 // Manifest is GitHub's app manifest (docs: "Registering a GitHub App from a manifest").
 type Manifest struct {
