@@ -17,8 +17,11 @@ import {
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
-/** True for the copy visitors see; it is the only one drawn with a globe. */
-export const isProduction = (e: { name: string }) => e.name.toLowerCase() === 'production'
+/**
+ * True for the copy visitors see; it is the only one drawn with a globe. It is
+ * the app's stored mark, never the copy's name (#1306).
+ */
+export const isProduction = (e: { production?: boolean }) => e.production === true
 
 function EnvIcon({ e, className }: { e: Environment; className?: string }) {
 	return <Glyph name={isProduction(e) ? 'globe' : 'branch'} size="sm" className={className} />

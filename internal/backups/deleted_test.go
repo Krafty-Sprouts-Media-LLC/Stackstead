@@ -1059,3 +1059,33 @@ func TestRestoreDeletedAppKeepsTheReleasePart(t *testing.T) {
 		t.Fatalf("release part = %q, want notes", part)
 	}
 }
+
+// #1306 step 1: an app brought back keeps which copy was production, even
+// when that is not its oldest copy.
+func TestRestoreDeletedAppKeepsWhichCopyIsProduction(t *testing.T) {
+	x := newDeletedWorld(t)
+	ctx := context.Background()
+	staging := uuid.Must(uuid.NewV7())
+	if _, err := x.pool.Exec(ctx, `insert into environments (id, workspace_id, project_id, name, server_id, created_at)
+		values ($1, $2, $3, 'live', $4, now() + interval '1 hour')`, staging, x.ws, x.project, x.server); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(ctx, `update projects set production_env_id = $2 where id = $1`, x.project, staging); err != nil {
+		t.Fatal(err)
+	}
+	x.deleteShop(t, false)
+	d := x.deleted(t)
+	out, err := x.exec(t, admin, "backup.deleted.restore", map[string]any{"id": d.ID, "name": "Shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.d.WaitRestores()
+	var name string
+	if err := x.pool.QueryRow(ctx, `select e.name from projects p join environments e on e.id = p.production_env_id
+		where p.id = $1`, out["projectId"]).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	if name != "live" {
+		t.Fatalf("production after the restore = %q, want live, as in the deleted app", name)
+	}
+}

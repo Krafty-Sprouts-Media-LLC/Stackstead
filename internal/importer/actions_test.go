@@ -37,7 +37,7 @@ func fakeDokploy(t *testing.T) *httptest.Server {
 	t.Helper()
 	answers := map[string]string{
 		"settings.getDokployVersion": `"v0.25.6"`,
-		"project.all": `[{"projectId":"p1","name":"Shop","env":"STRIPE=sk_live_1\nSHARED=s","environments":[{"environmentId":"e1","name":"production",
+		"project.all": `[{"projectId":"p1","name":"Shop","env":"STRIPE=sk_live_1\nSHARED=s","environments":[` + dokployEarlierEnvs + `{"environmentId":"e1","name":"production","isDefault":true,
 			"applications":[{"applicationId":"a1","name":"web","appName":"web-x1","serverId":null},
 			                {"applicationId":"a2","name":"api","appName":"api-x1","serverId":"s2"}],
 			"postgres":[{"postgresId":"pg1","name":"db","appName":"db-z9","serverId":null}],
@@ -87,6 +87,10 @@ func fakeDokploy(t *testing.T) *httptest.Server {
 	t.Cleanup(srv.Close)
 	return srv
 }
+
+// dokployEarlierEnvs are environments Dokploy lists before Shop's
+// production one, for a test to set (with a trailing comma).
+var dokployEarlierEnvs = ""
 
 // dokployCalled records a change asked of the fake Dokploy ("application.stop a1").
 var dokployCalled = func(string) {}

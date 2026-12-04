@@ -274,7 +274,14 @@ func TestAppSettingsAction(t *testing.T) {
 		t.Fatal("a viewer changed what an app hears")
 	}
 	if _, err := w.as(t, "dev", "project.notify.set", map[string]any{"projectId": project, "mattersLess": true,
-		"people": []uuid.UUID{w.users["viewer"]}, "productionEnvId": staging, "loudEnvIds": []uuid.UUID{prod}}); err != nil {
+		"people": []uuid.UUID{w.users["viewer"]}, "productionEnvId": prod, "loudEnvIds": []uuid.UUID{prod}}); err != nil {
+		t.Fatal(err)
+	}
+	// Moving production is an owner's call (#1306); resending it, as above, is not a move.
+	if _, err := w.as(t, "dev", "project.notify.set", map[string]any{"projectId": project, "productionEnvId": staging}); err == nil {
+		t.Fatal("a developer moved production")
+	}
+	if _, err := w.as(t, "owner", "project.notify.set", map[string]any{"projectId": project, "productionEnvId": staging}); err != nil {
 		t.Fatal(err)
 	}
 	var less, loud bool

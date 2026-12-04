@@ -269,9 +269,7 @@ func (m *Manager) resolve(ctx context.Context, q db.Querier, a actions.Actor, ws
 		var server *uuid.UUID
 		var serverName *string
 		err = q.QueryRow(ctx, `select p.name, e.name, e.server_id, srv.name,
-				e.id = coalesce(p.production_env_id,
-					(select e2.id from environments e2 where e2.project_id = p.id
-					 order by lower(e2.name) = 'production' desc, e2.created_at, e2.id limit 1))
+				e.id is not distinct from p.production_env_id
 			from environments e join projects p on p.id = e.project_id
 			left join servers srv on srv.id = e.server_id and srv.removed_at is null
 			where e.id = $1`, s.EnvironmentID).Scan(&info.App, &info.Environment, &server, &serverName, &info.Production)
