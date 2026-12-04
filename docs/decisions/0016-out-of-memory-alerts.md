@@ -1,6 +1,6 @@
 # 0016: Alerts on out-of-memory kills (#306)
 
-Date: 2026-12-04. Status: proposed. This is the design only. It is built in this PR after review.
+Date: 2026-12-04. Status: proposed, revised after the owner's review (2026-12-04). This is the design only. It is built in this PR after review.
 
 ## The question
 
@@ -30,27 +30,45 @@ The helper runs as root on the server, so it can read these three sources direct
 | `/proc/vmstat` `oom_kill` | every out-of-memory kill on the server, whatever the process | kernel 4.13 |
 | The kernel log, `/dev/kmsg`, lines starting `oom-kill:` | for each kill: `constraint` (`CONSTRAINT_MEMCG` = a limit, `CONSTRAINT_NONE` = the whole server), `task_memcg` (whose cgroup) and `task` (the process name) | kernel 4.19 |
 
-**For each copy**, the helper finds the copy's cgroup once, from `/proc/<pid>/cgroup` of the copy's main process (Docker's `State.Pid`). It keeps that path until the copy changes, so the same code works for both the systemd and the cgroupfs driver. With every sample (each 15 s) it reads `memory.events` and sends the rise in `oom_kill` since the last sample.
+**For each copy and each of Stackstead's own jobs**, the helper finds the container's cgroup once, from `/proc/<pid>/cgroup` of its main process (Docker's `State.Pid`). It keeps that path until the container changes, so the same code works for both the systemd and the cgroupfs driver. Stackstead's own jobs are the one-off containers (`stackstead.oneoff`) it starts with a memory cap and no part. A release step or a scheduled run is also a one-off, but it carries its part's label, so its kills are that part's.
 
-- On cgroup v1 the same counter is in `memory.oom_control` (`oom_kill`), read the same way.
-- A counter that went down means the cgroup was made again (Docker restarted the copy). The new value counts as the rise.
+| Job | Where | Cap |
+|---|---|---|
+| backup (restic) | `restic.go:106` | 512 MB |
+| database archive base backup (wal-g) | `walgbase.go:177` | 1 GB |
+| database restore (wal-g) | `walgrestore.go:347` | 2 GB |
+| file jobs | `files.go:155` | 256 MB |
 
-**For the whole server**, the helper reads `/proc/vmstat`'s `oom_kill` with every sample. It also reads the new `oom-kill:` lines in the kernel log since the last sample:
+With every sample (each 15 s) the helper reads two counters from each tracked cgroup's `memory.events`. It sends how much each rose since the last sample:
 
-- It opens `/dev/kmsg` once and seeks to its end, so old lines are not read again.
-- From each line it keeps the process name and whose it was: a copy, found by matching `task_memcg` to a copy's cgroup, or outside the apps.
-- It never keeps the rest of the line.
+- `oom`: the container reached **its own cap** and the killer ran.
+- `oom_kill`: processes in it were killed, by **any** out-of-memory kill, its own cap's or the whole server's.
 
-What the helper sends with each sample is a list of kills, one entry for each part, plus one for "outside the apps":
+On cgroup v1 the same counters are in `memory.oom_control`, read the same way. A counter that went down means the cgroup was made again (Docker restarted the copy), and the new value counts as the rise.
+
+**How a cap kill is told from a server-wide kill, without the kernel log.** A kill in a container whose `oom` rose in the same read is a kill at its cap. A kill where only `oom_kill` rose is a server-wide kill that landed in it. The kernel log, when readable, confirms it per kill (`CONSTRAINT_MEMCG` or `CONSTRAINT_NONE`), but the counters decide alone when it is not. **A kill at a cap is never counted as server-wide**, whoever's cap it is.
+
+**Kills in Stackstead's own jobs** never raise a part's alert. At its cap, the job fails as today. Its failure, such as the backup failing alert or the file job's error, now says why: "The backup ran out of memory at its 512 MB cap." It raises no server alert. A server-wide kill that lands in a job is counted in the server alert below, named as Stackstead's own: "Stackstead's backup job".
+
+**A copy that is gone before the next read.** A copy killed at its own cap usually dies. The reconciler then removes it at once (`reconcile.go:430-439`), and its cgroup is gone before the next 15-second read. Docker's `oom` event does not say whether the kill was at its cap or server-wide. So kills are attributed in this order before the server count is looked at:
+
+1. **The counters at the moment of the event.** On Docker's `oom` event, the helper reads that container's `memory.events` at once, before handling the `die` that follows. When the cgroup is still there, the counters decide as above.
+2. **The paired events.** When the cgroup is already gone, the `oom` and `die` pair that `exits.go` already makes counts as one kill in that part. It counts as at its cap when the part has a cap and its last sample was at 90% of it or more. Otherwise it counts as a server-wide kill in that part. Either way, the kill is that part's. It is told by Crashing, as today, and not again.
+3. **What is left over.** The server's own count is `/proc/vmstat`'s `oom_kill`. A rise there that steps 1 and 2 do not explain is a kill outside every tracked container (outside the apps). Only that leftover, plus the server-wide kills in step 2, feeds the server alert. The server count of each 15-second sample is settled one sample late, so the events of that sample have arrived before it is compared.
+
+**The kernel log.** With every sample the helper also reads the new `oom-kill:` lines in `/dev/kmsg`:
+
+- It opens it once and seeks to its end, so old lines are not read again.
+- From each line it keeps only the process name and whose it was: a copy, a job (matching `task_memcg` to a tracked cgroup), or outside the apps.
+- **Overruns.** When the ring wrapped before the helper read it, the read returns `EPIPE`. The helper takes that as "some lines were lost", carries on with the next line, and leaves those kills unnamed. The counts still come from the counters.
+
+What the helper sends with each sample is a list of kills, one entry for each part or job, plus one for "outside the apps":
 
 ```
-OOMKill{ServiceID (empty: outside the apps), Process, Kills, AtLimit bool}
+OOMKill{ServiceID (empty: not a part), Job ("backup", "base-backup", "restore", "files", or empty), Process, Kills, AtLimit bool}
 ```
 
-- **AtLimit** is true when the part's own `oom` counter rose too, or the log line says `CONSTRAINT_MEMCG`. That means the part hit its own limit.
-- **Otherwise** the whole server ran out of memory.
-
-**Storage.** The control server stores each entry as a row in a new `oom_kills` table: server, part (or null), when, process, count, at limit. The table needs migration 00120. Rows exist only when something was killed, which is rare, and they are kept 30 days like `service_deaths` (`HourRetention`).
+**Storage.** The control server stores each entry as a row in a new `oom_kills` table: server, part (or null), job (or null), when, process, count, at limit. The table needs migration 00120. Rows exist only when something was killed, which is rare, and they are kept 30 days like `service_deaths` (`HourRetention`).
 
 ### The alerts
 
@@ -68,7 +86,8 @@ OOMKill{ServiceID (empty: outside the apps), Process, Kills, AtLimit bool}
 
 **`server-oom`, on the server.** Severity: Outage.
 
-- **Fires** when the whole server ran out of memory in the last 5 minutes. That covers any kill not at a part's own limit, plus any rise in `/proc/vmstat` that the parts' own kills do not explain.
+- **Fires** when the whole server ran out of memory in the last 5 minutes: a server-wide kill in a part or a job, or a rise in `/proc/vmstat` that no tracked container explains (steps 1 to 3 above). A kill at any cap, a part's or a job's, never fires it.
+- **Stays quiet** when every kill in those 5 minutes is explained by parts whose Crashing alert is open: Crashing already says it.
 - **Clears** after 30 minutes with none.
 - **Words**: "edge-01 ran out of memory: the kernel killed 3 processes in 5 minutes: shop-web's node ×2 (no memory limit), redis-server ×1 outside Stackstead's apps." With no kernel log, the list is left out and the count stays.
 - **Why Outage:** when the whole server runs out, every app on it slows or stops, as on 2026-11-18. A part at its own limit is contained, so it is Action.
@@ -88,11 +107,9 @@ OOMKill{ServiceID (empty: outside the apps), Process, Kills, AtLimit bool}
   - *On failure:* if a host locks down `/dev/kmsg` (`kernel.dmesg_restrict` does not stop root, but a container runtime might), the process names are left out and the counts still come.
 - **Is it Stackstead's job?** Yes for its parts: it set their limits and runs them. For processes outside the apps, it only says that the server ran out and names the process. It never acts on processes it doesn't run.
 - **What is missed, and when:**
-  - **A copy removed within the same 15 s as its kill:** its cgroup is gone before the next read.
-    - Docker's `oom` event for that copy, which the helper already follows, is then counted as at least one kill.
-    - The server's `/proc/vmstat` count still includes the kill, so the server alert sees it.
+  - **A copy removed within the same 15 s as its kill:** its cgroup is gone before the next read. Its paired `oom` and `die` events place the kill in that part (step 2), so the server count does not turn it into a server alert.
   - **The helper restarting:** each source's first reading after a start is only a baseline, so kills while the helper was down are not counted. The server count is missed too. A copy that died of memory meanwhile is still marked by Docker's `die` event, as today.
-  - **The kernel log ring overflowing:** lines are lost, and so are names, but the counts come from the counters, not the log.
+  - **The kernel log ring overflowing:** the read returns `EPIPE`, and the helper carries on from the next line. Names are lost, but the counts come from the counters, not the log.
   - **The control server down:** samples wait in the helper's buffer, as today, and the alert is raised when they arrive.
 
 ## Not chosen
@@ -113,6 +130,8 @@ One PR, this one, after review:
 4. tests:
    - the counters, with a fake `/sys/fs/cgroup`, `/proc/vmstat` and kernel log;
    - a counter reset;
-   - a copy gone before the read;
+   - a copy gone before the read, attributed through its paired events, with no server alert;
+   - a job at its cap: the job's failure names it, and no alert is raised;
+   - `EPIPE` from the kernel log;
    - both alerts firing, clearing and staying quiet during a deploy;
    - Crashing taking precedence.
