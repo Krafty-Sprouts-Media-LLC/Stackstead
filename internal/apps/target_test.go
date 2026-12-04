@@ -97,6 +97,20 @@ func TestRunsInReadsTheTargetStage(t *testing.T) {
 	}
 }
 
+// A stage built FROM another works where that one left it: its WORKDIR and
+// what it copied carry down, as Docker carries them (#1296 review).
+func TestRunsInFollowsTheStageItIsBuiltFrom(t *testing.T) {
+	df := "FROM node:22 AS base\nWORKDIR /app\nCOPY web/ .\nRUN npm ci\nEXPOSE 3000\nFROM base AS migrate\nCMD [\"npx\",\"prisma\",\"migrate\",\"deploy\"]\nFROM base AS app\nCMD [\"node\",\"server.js\"]\n"
+	for _, target := range []string{"migrate", "app", ""} {
+		if !runsIn(df, target, "web") {
+			t.Errorf("%q: base put web's contents in /app", target)
+		}
+	}
+	if runsIn("FROM node:22 AS base\nWORKDIR /app\nCOPY web/ .\nFROM base AS app\nCOPY . .\n", "app", "web") {
+		t.Error("app copies the whole context over it")
+	}
+}
+
 // Web names the last stage, migrate none: the same image, so the release
 // step runs in web, and no warning says otherwise.
 func TestTargetThatIsTheLastStageIsTheSameImage(t *testing.T) {

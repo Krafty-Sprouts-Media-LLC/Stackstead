@@ -111,8 +111,31 @@ func proposeRelease(p *Proposal, all map[string]bool, readFile func(string) []by
 }
 
 // stageOf is the lines of the stage named target (#1296), or of the last
-// stage when target is "" or not found.
+// stage when target is "" or not found, after those of the stage it is
+// built FROM: Docker carries that stage's WORKDIR and files down.
 func stageOf(lines []string, target string) []string {
+	own, start := ownStage(lines, target)
+	if start < 0 {
+		return own
+	}
+	f := strings.Fields(lines[start])[1:]
+	for len(f) > 0 && strings.HasPrefix(f[0], "--") {
+		f = f[1:]
+	}
+	if len(f) == 0 {
+		return own
+	}
+	for _, l := range lines[:start] {
+		if isStage(l, f[0]) {
+			return slices.Concat(stageOf(lines[:start], f[0]), own)
+		}
+	}
+	return own
+}
+
+// ownStage is the lines of a stage alone, and where its FROM line is (-1
+// when the Dockerfile has none).
+func ownStage(lines []string, target string) ([]string, int) {
 	start, end := -1, len(lines)
 	for i, l := range lines {
 		f := strings.Fields(l)
@@ -129,11 +152,11 @@ func stageOf(lines []string, target string) []string {
 	}
 	switch {
 	case start < 0 && target != "":
-		return stageOf(lines, "")
+		return ownStage(lines, "")
 	case start < 0:
-		return lines
+		return lines, -1
 	}
-	return lines[start+1 : end]
+	return lines[start+1 : end], start
 }
 
 // isStage says a FROM line starts the stage named target.
