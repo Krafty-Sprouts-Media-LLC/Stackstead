@@ -181,8 +181,8 @@ describe('one server', () => {
 					diskUsedBytes: 10 * GB,
 					load1: 0.4,
 					own: [
-						{ name: 'helper', memBytes: 100 * MB, cpuPct: 0.4 },
-						{ name: 'proxy', memBytes: 200 * MB, cpuPct: 0.1 },
+						{ name: 'helper', memBytes: 100 * MB },
+						{ name: 'proxy', memBytes: 200 * MB },
 					],
 				},
 			}),

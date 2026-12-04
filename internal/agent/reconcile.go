@@ -155,8 +155,9 @@ type Reconciler struct {
 	exits         map[string]exitInfo                // copies: how each last ended, from Docker's events
 	ownStops      map[string]bool                    // copies Stackstead stopped on purpose, not yet removed (#1052)
 	io            map[string]ioMark                  // running copies: byte totals at the last sample
-	ownMark       ownMark                            // own pieces' CPU ticks at the last sample (#781)
 	ownContainers []proto.OwnPart                    // the proxy's and the builder's use at the last Containers reading (#781)
+	copies        int                                // copies running at the last Containers reading
+	dockerFound   dockerFound                        // Docker's processes, found once and kept (#781)
 	dbRead        time.Time                          // when databases' own numbers were last read
 	dbMarks       map[string]dbMark                  // database service id -> its counters at the last read
 

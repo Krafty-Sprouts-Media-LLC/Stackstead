@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -34,9 +33,8 @@ func (ownDocker) Stats(_ context.Context, name string) (proto.ContainerStats, er
 	return proto.ContainerStats{CPUPct: 50, MemBytes: 900 << 20}, nil
 }
 
-// fakeProc writes /proc entries: pid's comm, its resident memory in kB and
-// its CPU ticks (utime, stime).
-func fakeProc(t *testing.T, root, pid, comm string, rssKB, utime, stime int) {
+// fakeProc writes /proc entries: pid's comm and its resident memory in kB.
+func fakeProc(t *testing.T, root, pid, comm string, rssKB int) {
 	t.Helper()
 	dir := filepath.Join(root, pid)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -44,80 +42,104 @@ func fakeProc(t *testing.T, root, pid, comm string, rssKB, utime, stime int) {
 	}
 	_ = os.WriteFile(filepath.Join(dir, "comm"), []byte(comm+"\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "status"), []byte("Name:\t"+comm+"\nVmRSS:\t   "+strconv.Itoa(rssKB)+" kB\n"), 0o644)
-	// pid (comm) state ppid ... utime is field 14, stime 15.
-	stat := pid + " (" + comm + ") S 1 1 1 0 -1 0 0 0 0 0 " + strconv.Itoa(utime) + " " + strconv.Itoa(stime) + " 0 0 20 0 1 0 0 0 0\n"
-	_ = os.WriteFile(filepath.Join(dir, "stat"), []byte(stat), 0o644)
 }
 
 func TestOwnUseCountsStackstead(t *testing.T) {
 	root := t.TempDir()
-	procRoot, procSelf, cpus = root, "7", 2
-	t.Cleanup(func() { procRoot, procSelf, cpus = "/proc", "self", 0 })
-	fakeProc(t, root, "7", "stackstead-agen", 30*1024, 100, 0)
-	fakeProc(t, root, "20", "dockerd", 80*1024, 200, 0)
-	fakeProc(t, root, "21", "containerd", 40*1024, 100, 0)
-	fakeProc(t, root, "22", "containerd-shim", 10*1024, 0, 0) // one per running app
-	fakeProc(t, root, "30", "node", 500*1024, 0, 0)           // an app's process: not Stackstead's
+	procRoot, procSelf = root, "7"
+	t.Cleanup(func() { procRoot, procSelf = "/proc", "self" })
+	fakeProc(t, root, "7", "stackstead-agen", 30*1024)
+	fakeProc(t, root, "20", "dockerd", 80*1024)
+	fakeProc(t, root, "21", "containerd", 40*1024)
+	fakeProc(t, root, "22", "containerd-shim", 10*1024) // one per running app
+	fakeProc(t, root, "30", "node", 500*1024)           // an app's process: not Stackstead's
 
 	r, err := NewReconciler(ownDocker{&fakeDockerLite{}}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now()
-	r.Now = func() time.Time { return now }
 	// The proxy and the builder are measured with the apps, in one list of
 	// Docker's: OwnUse asks Docker nothing more.
 	if apps := r.Containers(context.Background()); len(apps) != 1 {
 		t.Fatalf("apps = %+v", apps)
 	}
-	first := r.OwnUse(context.Background())
+	parts := r.OwnUse(context.Background())
 	want := map[string]uint64{"helper": 30 << 20, "proxy": 40 << 20, "builder": 60 << 20, "docker": 130 << 20}
 	got := map[string]uint64{}
-	for _, p := range first {
+	for _, p := range parts {
 		got[p.Name] = p.MemBytes
-		// No earlier reading of the processes: their CPU is not known yet,
-		// so it is not sent (never as zero).
-		if (p.Name == "helper" || p.Name == "docker") && p.CPUPct != nil {
-			t.Fatalf("%s CPU on the first sample = %v", p.Name, *p.CPUPct)
-		}
 	}
 	if len(got) != len(want) {
-		t.Fatalf("parts = %+v", first)
+		t.Fatalf("parts = %+v", parts)
 	}
 	for k, v := range want {
 		if got[k] != v {
-			t.Fatalf("%s = %d MB, want %d MB (%+v)", k, got[k]>>20, v>>20, first)
+			t.Fatalf("%s = %d MB, want %d MB (%+v)", k, got[k]>>20, v>>20, parts)
 		}
 	}
-	// CPU: the containers' as Docker says; the processes' from their ticks
-	// since the last sample, as a share of the whole server.
-	now = now.Add(10 * time.Second)
-	fakeProc(t, root, "7", "stackstead-agen", 30*1024, 200, 0) // 100 ticks = 1 s in 10 s on 2 CPUs: 5%
-	fakeProc(t, root, "20", "dockerd", 80*1024, 300, 100)      // 200 ticks: 10%
-	fakeProc(t, root, "21", "containerd", 40*1024, 100, 0)     // none
-	read := func() map[string]float64 {
-		r.Containers(context.Background())
-		cpu := map[string]float64{}
+}
+
+// Docker's processes are found once and kept: /proc is listed again only
+// when one of them is gone (or its number now names another process), or
+// when the number of running copies changed (a copy has a shim of its own).
+func TestOwnUseFindsDockerOnce(t *testing.T) {
+	root := t.TempDir()
+	procRoot, procSelf = root, "7"
+	t.Cleanup(func() { procRoot, procSelf = "/proc", "self" })
+	fakeProc(t, root, "7", "stackstead-agen", 10*1024)
+	fakeProc(t, root, "20", "dockerd", 80*1024)
+	r, err := NewReconciler(ownDocker{&fakeDockerLite{}}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	scans := 0
+	listProcs = func() []os.DirEntry { scans++; return readProcDir() }
+	t.Cleanup(func() { listProcs = readProcDir })
+	docker := func() uint64 {
 		for _, p := range r.OwnUse(context.Background()) {
-			if p.CPUPct != nil {
-				cpu[p.Name] = *p.CPUPct
+			if p.Name == "docker" {
+				return p.MemBytes >> 20
 			}
 		}
-		return cpu
+		return 0
 	}
-	cpu := read()
-	if cpu["helper"] != 5 || cpu["docker"] != 10 || cpu["proxy"] != 1.5 || cpu["builder"] != 0.5 {
-		t.Fatalf("cpu = %v", cpu)
+	r.Containers(context.Background())
+	if got := docker(); got != 80 || scans != 1 {
+		t.Fatalf("first: docker %d MB, %d scans", got, scans)
 	}
-	// dockerd restarted (a new process, its count from zero): its CPU since
-	// the last sample is not known, so Docker's share is not sent, never a
-	// drop to zero.
-	now = now.Add(10 * time.Second)
-	_ = os.RemoveAll(filepath.Join(root, "20"))
-	fakeProc(t, root, "25", "dockerd", 80*1024, 5, 0)
-	fakeProc(t, root, "21", "containerd", 40*1024, 300, 0) // 200 ticks: 10%
-	cpu = read()
-	if cpu["docker"] != 10 {
-		t.Fatalf("after a restart, docker cpu = %v (only containerd's ticks count)", cpu)
+	// Nothing changed: the kept numbers are read, /proc is not listed.
+	if got := docker(); got != 80 || scans != 1 {
+		t.Fatalf("again: docker %d MB, %d scans", got, scans)
 	}
+	// containerd started, but no kept process is gone: not looked for yet.
+	fakeProc(t, root, "21", "containerd", 40*1024)
+	if docker(); scans != 1 {
+		t.Fatalf("%d scans with nothing gone", scans)
+	}
+	// dockerd's number now names another process: looked for again.
+	fakeProc(t, root, "20", "node", 500*1024)
+	fakeProc(t, root, "25", "dockerd", 70*1024)
+	if got := docker(); got != 110 || scans != 2 {
+		t.Fatalf("after dockerd moved: docker %d MB, %d scans", got, scans)
+	}
+	// A kept process is gone: looked for again.
+	_ = os.RemoveAll(filepath.Join(root, "21"))
+	if got := docker(); got != 70 || scans != 3 {
+		t.Fatalf("after containerd stopped: docker %d MB, %d scans", got, scans)
+	}
+	// A copy started (its shim is new): looked for again.
+	fakeProc(t, root, "30", "containerd-shim", 10*1024)
+	r.Driver = moreDocker{ownDocker{&fakeDockerLite{}}}
+	r.Containers(context.Background())
+	if got := docker(); got != 80 || scans != 4 {
+		t.Fatalf("after a copy started: docker %d MB, %d scans", got, scans)
+	}
+}
+
+// moreDocker has one more running copy than ownDocker.
+type moreDocker struct{ ownDocker }
+
+func (d moreDocker) List(ctx context.Context, p string) ([]proto.ContainerState, error) {
+	l, err := d.ownDocker.List(ctx, p)
+	return append(l, proto.ContainerState{Name: "ss-acme-worker-1", ServiceID: "worker", State: "running"}), err
 }

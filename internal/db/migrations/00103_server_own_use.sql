@@ -1,5 +1,5 @@
 -- #781: what Stackstead itself uses on a server (its helper, the web proxy,
--- builds, Docker), each sample's [{name, memBytes, cpuPct}]. Null: the
+-- builds, Docker), each sample's [{name, memBytes}]. Null: the
 -- helper did not say (one older than 1.7.0).
 
 -- +goose Up

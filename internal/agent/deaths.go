@@ -143,8 +143,12 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 	byService := map[string]*proto.ContainerSample{}
 	var order []string
 	marks := map[string]ioMark{}
+	running := 0
 	var own []proto.OwnPart // the proxy's and the builder's, for OwnUse (#781)
 	for _, c := range all {
+		if c.State == "running" {
+			running++
+		}
 		if c.State != "running" || c.ServiceID == "" {
 			continue
 		}
@@ -158,8 +162,7 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 				name = "builder"
 			}
 			if st.MemBytes >= 0 {
-				cpu := st.CPUPct
-				own = append(own, proto.OwnPart{Name: name, MemBytes: uint64(st.MemBytes), CPUPct: &cpu})
+				own = append(own, proto.OwnPart{Name: name, MemBytes: uint64(st.MemBytes)})
 			}
 			continue
 		}
@@ -187,6 +190,7 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 	r.mu.Lock()
 	r.io = marks
 	r.ownContainers = own
+	r.copies = running
 	r.mu.Unlock()
 	slices.Sort(order)
 	out := make([]proto.ContainerSample, 0, len(order))
