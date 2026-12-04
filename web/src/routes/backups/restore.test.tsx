@@ -167,6 +167,10 @@ describe('Backups on a service', () => {
 		renderAt('/w1/backups?app=p1')
 		expect(await screen.findByText(/What a backup of shop-web holds/)).toBeInTheDocument()
 		expect(await screen.findByText(/SQLite/)).toBeInTheDocument()
+		// #1098: the policy sits with its schedule, before what a backup holds, away from restoring.
+		const when = (await screen.findByText('When it is backed up')).closest('section') as HTMLElement
+		expect(await within(when).findByText(/Every day at 03:00 UTC/)).toBeInTheDocument()
+		expect(within(when).getByRole('combobox', { name: 'Policy' })).toBeInTheDocument()
 		await userEvent.click(await screen.findByRole('button', { name: 'Keep for good' }))
 		await waitFor(() => expect(kept).toEqual([{ keep: true }]))
 	})
@@ -221,6 +225,39 @@ describe('Backups on a service', () => {
 		await userEvent.type(within(confirm).getByRole('textbox'), 'shop-web')
 		await userEvent.click(go)
 		await waitFor(() => expect(replaced[0]).toMatchObject({ serviceId: 'a1', confirmName: 'shop-web' }))
+	})
+
+	it('says what its settings are, and each one the backup would change (#1098)', async () => {
+		const settings = [
+			{ kind: 'settings', target: 'memoryBytes', change: 'changed', before: '536870912', after: '402653184' },
+		]
+		api('admin', {
+			[`GET ${W}/backups/restores/r1`]: { body: { ...RESTORE, parts: ['volumes', 'settings'], settings } },
+		})
+		renderAt('/w1/backups/restores/r1')
+		const back = await screen.findByRole('region', { name: 'What to put back' })
+		expect(await within(back).findByText(/differ from today’s in one place/)).toBeInTheDocument()
+		expect(within(back).getByRole('list', { name: 'Settings that change' })).toHaveTextContent(
+			'Memory 512 MB → 384 MB',
+		)
+		const apply = screen.getByRole('region', { name: 'What Apply changes' })
+		expect(within(apply).getByText('Its code, variables and addresses')).toBeInTheDocument()
+	})
+
+	it('names what its settings are while they are not known', async () => {
+		api('admin', {
+			[`GET ${W}/backups/restores/r1`]: { body: { ...RESTORE, parts: ['settings'], settings: null } },
+		})
+		renderAt('/w1/backups/restores/r1')
+		expect(await screen.findByText(/Memory, copies, start command, health check/)).toBeInTheDocument()
+	})
+
+	it('says when the backup’s settings are today’s', async () => {
+		api('admin', {
+			[`GET ${W}/backups/restores/r1`]: { body: { ...RESTORE, parts: ['settings'], settings: [] } },
+		})
+		renderAt('/w1/backups/restores/r1')
+		expect(await screen.findByText(/same as today’s, so nothing changes/)).toBeInTheDocument()
 	})
 
 	it('apply lists the other services a shared volume affects', async () => {

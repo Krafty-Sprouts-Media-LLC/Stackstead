@@ -349,13 +349,13 @@ func TestControlScript_RehearseFromKit(t *testing.T) {
 		}
 		return i
 	}
-	refuse := at(`[ ! -f "$UNIT" ] && [ ! -f "$ENV_FILE" ] || fail`)
+	refuse := at(`if [ -f "$UNIT" ] || [ -f "$ENV_FILE" ]; then`)
 	marker := at(`>"$MARKER"`)
 	pg := at("install_postgres")
 	version := at(`rehearse version --kit "$REHEARSE_FROM"`)
 	fetchAgain := at(`VERSION=$WANT`)
 	run := at(`rehearse start --kit "$REHEARSE_FROM" --report "$REPORT"`)
-	remove := strings.LastIndex(body, "remove_rehearsal")
+	remove := strings.LastIndex(body, "end_rehearsal")
 	if refuse >= marker || marker >= pg || pg >= version || version >= fetchAgain || fetchAgain >= run || run >= remove {
 		t.Fatalf("order: refuse %d, marker %d, postgres %d, version %d, fetch %d, run %d, remove %d", refuse, marker, pg, version, fetchAgain, run, remove)
 	}
@@ -399,5 +399,152 @@ func TestControlScript_RehearsalOptionsRefused(t *testing.T) {
 		if !failed || !strings.Contains(out, c.say) {
 			t.Errorf("%q: failed=%v output=%q, want %q", c.args, failed, out, c.say)
 		}
+	}
+}
+
+// funcBody is a shell function's text in the installer, from its name to its
+// closing brace.
+func funcBody(t *testing.T, name string) string {
+	t.Helper()
+	s := install.ControlScript
+	i := strings.Index(s, "\n"+name+"() {")
+	if i < 0 {
+		t.Fatalf("install-control.sh has no %s function", name)
+	}
+	j := strings.Index(s[i+1:], "\n}\n")
+	return s[i+1 : i+1+j+2]
+}
+
+// However a rehearsal ends (done, failed, Ctrl-C, the terminal closed), it
+// removes what it set up and shreds the kit (#1316). This runs the
+// installer's own functions with a rehearsal stopped by a signal.
+func TestControlScript_InterruptedRehearsalRemovesItself(t *testing.T) {
+	if _, err := exec.LookPath("shred"); err != nil {
+		t.Skip("no shred here")
+	}
+	for _, c := range []struct {
+		name, before string
+		signal       string
+	}{
+		{"Ctrl-C", "", "INT"},
+		{"stopped", "", "TERM"},
+		// A dropped connection: every write to the terminal fails, and the
+		// removal must still happen.
+		{"connection dropped", "exec >/dev/full 2>&1\n", "HUP"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			data, env, bin, kit := filepath.Join(dir, "data"), filepath.Join(dir, "etc", "brain.env"), filepath.Join(dir, "brain"), filepath.Join(dir, "kit.txt")
+			for _, f := range []string{filepath.Join(data, "rehearsal.json"), filepath.Join(data, "master.key"), env, bin, kit} {
+				if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out, err := exec.Command("sh", "-c", rehearsalScript(t, dir, data, env, bin, kit)+c.before+"kill -"+c.signal+" $$\nsleep 5\necho not-stopped\n").CombinedOutput()
+			if err == nil || strings.Contains(string(out), "not-stopped") {
+				t.Fatalf("the rehearsal went on after the signal: %v\n%s", err, out)
+			}
+			for _, f := range []string{data, env, bin, kit} {
+				if _, err := os.Stat(f); !os.IsNotExist(err) {
+					t.Errorf("%s is still there after an interrupted rehearsal:\n%s", f, out)
+				}
+			}
+			if c.before == "" && !strings.Contains(string(out), "Delete this spare machine") {
+				t.Errorf("no word to delete the spare machine:\n%s", out)
+			}
+		})
+	}
+}
+
+// A kit reached through a link, or on another machine's disk, is the
+// operator's own copy: it is never shredded, only named.
+func TestControlScript_RehearsalNeverShredsALinkedKit(t *testing.T) {
+	if _, err := exec.LookPath("shred"); err != nil {
+		t.Skip("no shred here")
+	}
+	dir := t.TempDir()
+	data, env, bin := filepath.Join(dir, "data"), filepath.Join(dir, "etc", "brain.env"), filepath.Join(dir, "brain")
+	own := filepath.Join(dir, "safe", "kit.txt")
+	for _, f := range []string{filepath.Join(data, "rehearsal.json"), own} {
+		if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte("kit"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link, hard := filepath.Join(dir, "kit-link.txt"), filepath.Join(dir, "kit-hard.txt")
+	if err := os.Symlink(own, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(own, hard); err != nil {
+		t.Fatal(err)
+	}
+	for _, kit := range []string{link, hard} {
+		out, _ := exec.Command("sh", "-c", rehearsalScript(t, dir, data, env, bin, kit)+"end_rehearsal\n").CombinedOutput()
+		if b, err := os.ReadFile(own); err != nil || string(b) != "kit" {
+			t.Fatalf("the operator's kit was destroyed through %s: %v\n%s", kit, err, out)
+		}
+		if !strings.Contains(string(out), "was not shredded") {
+			t.Fatalf("no word that the kit was left:\n%s", out)
+		}
+		if err := os.MkdirAll(data, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(data, "rehearsal.json"), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// rehearsalScript is the installer's removal functions and the traps
+// rehearse() sets, with a rehearsal's paths under dir and no PostgreSQL.
+func rehearsalScript(t *testing.T, dir, data, env, bin, kit string) string {
+	t.Helper()
+	return "set -eu\n" +
+		"fail() { printf '%s\\n' \"$*\" >&2; exit 1; }\n" +
+		"DATA_DIR=" + data + "\nMARKER=$DATA_DIR/rehearsal.json\nENV_FILE=" + env + "\nENV_DIR=" + filepath.Dir(env) +
+		"\nBIN=" + bin + "\nUNIT=" + filepath.Join(dir, "no.service") + "\nREHEARSE_FROM=" + kit + "\nPATH=/usr/bin:/bin\n" +
+		"runuser() { :; }\n" + // never this machine's own PostgreSQL
+		funcBody(t, "remove_rehearsal") + "\n" + funcBody(t, "say") + "\n" + funcBody(t, "shred_kit") + "\n" +
+		funcBody(t, "end_rehearsal") + "\n" + rehearsalTraps(t) + "\n"
+}
+
+// rehearsalTraps is the trap lines rehearse() sets.
+func rehearsalTraps(t *testing.T) string {
+	t.Helper()
+	var lines []string
+	for line := range strings.SplitSeq(funcBody(t, "rehearse"), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "trap ") {
+			lines = append(lines, strings.TrimSpace(line))
+		}
+	}
+	if len(lines) == 0 {
+		t.Fatal("rehearse() sets no trap")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// The traps are set as soon as the marker is written, before anything is
+// installed; the marker refusal comes before --upgrade and --enable-apps.
+func TestControlScript_RehearsalGuardsComeFirst(t *testing.T) {
+	body := funcBody(t, "rehearse")
+	marker, trap, pg := strings.Index(body, `>"$MARKER"`), strings.Index(body, "trap end_rehearsal EXIT"), strings.Index(body, "install_postgres")
+	if marker < 0 || trap < marker || pg < trap {
+		t.Fatalf("marker %d, trap %d, postgres %d", marker, trap, pg)
+	}
+	s := install.ControlScript
+	refuse := strings.Index(s, `fail "This machine holds a rehearsal of a rebuild ($MARKER)`)
+	apps := strings.Index(s, `if [ -n "$ENABLE_APPS" ] && [ -z "$UPGRADE" ]; then`)
+	upgrade := strings.Index(s, `if [ -n "$UPGRADE" ]; then`)
+	if refuse < 0 || refuse > apps || refuse > upgrade {
+		t.Fatalf("marker refusal %d, --enable-apps %d, --upgrade %d", refuse, apps, upgrade)
+	}
+	end := funcBody(t, "end_rehearsal")
+	if !strings.Contains(end, "shred_kit") || !strings.Contains(end, "trap - EXIT INT TERM HUP") || !strings.Contains(funcBody(t, "shred_kit"), `shred -u -- "$k"`) {
+		t.Fatalf("end_rehearsal = %s", end)
 	}
 }
