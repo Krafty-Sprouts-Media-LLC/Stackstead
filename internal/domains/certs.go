@@ -318,8 +318,8 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 	// name that moved there (the mark moving when the marked copy is
 	// deleted, owner's review of #1370) answers when visitors arrive.
 	pushed := map[uuid.UUID]bool{}
-	pushFirst := func(r rec, from string) {
-		if from == r.ip || pushed[r.server] || c.Push == nil {
+	pushFirst := func(r rec) {
+		if pushed[r.server] || c.Push == nil {
 			return
 		}
 		pushed[r.server] = true
@@ -355,12 +355,18 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 			continue // the owner removed it: not managed until added back (#1249)
 		case errors.Is(qerr, pgx.ErrNoRows) || qerr == nil && from == "" && len(moving) == 0:
 			// Nothing tracked: a record of Stackstead's is made or fixed.
-			pushFirst(r, from)
+			// (One left as not Stackstead's, or failed, is tried again
+			// without sending the server anything.)
+			if errors.Is(qerr, pgx.ErrNoRows) {
+				pushFirst(r)
+			}
 			_, err = cf.Ensure(ctx, zone, host, r.ip, false)
 		case qerr != nil:
 			continue // without what it tracks, nothing is moved; tried again next run
 		default:
-			pushFirst(r, from)
+			if from != r.ip {
+				pushFirst(r)
+			}
 			markMoving(ctx, c.Pool, recordApp, host, r.ip)
 			// An app record is made without the proxy, and only while
 			// Stackstead has never made it: gone after that, the owner

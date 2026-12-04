@@ -61,11 +61,6 @@ const holderFits = `(` + addressedSQL + ` and (a.label = h.name || ` + copySuffi
 // an app part with a port that is not a scheduled job (as Temporary).
 const addressedSQL = `(h.kind = 'app' and coalesce((h.settings->>'port')::int, 0) > 0 and coalesce(h.settings->>'schedule', '') = '')`
 
-// Addressed is the same in Go.
-func Addressed(s services.Service) bool {
-	return s.Kind == services.KindApp && s.Settings.Port != 0 && s.Settings.Schedule == ""
-}
-
 const copySuffix = `(case when e.id is not distinct from p.production_env_id then '' else '-' || e.name end)`
 
 // labelTaken tells whether label is held by a part other than s: a kept
@@ -164,8 +159,9 @@ func giveLabel(ctx context.Context, q db.Querier, s services.Service, label stri
 // with its project's (or its own) short id when another part holds the
 // plain one. It gives s that label if s has none that fits yet; when that
 // cannot be stored now, the address shown is the one it would be given.
-// ok is false when s has no name to answer at: every form is held, or it
-// could not be stored (it is then tried again the next time it is shown).
+// ok is false only when every form is held: s then has no name of its
+// own. A label that could not be stored just now is still the one shown,
+// and is tried again the next time.
 func temporaryLabel(ctx context.Context, q db.Querier, s services.Service, slot string) (base string, ok bool) {
 	label := planLabel(ctx, q, s, slot, nil, nil)
 	if label == "" {
@@ -175,9 +171,10 @@ func temporaryLabel(ctx context.Context, q db.Querier, s services.Service, slot 
 		// Another part may have taken it meanwhile: once more, from what
 		// is held now.
 		again := planLabel(ctx, q, s, slot, nil, nil)
-		if again == "" || !giveLabel(ctx, q, s, again) {
+		if again == "" {
 			return "", false
 		}
+		giveLabel(ctx, q, s, again)
 		label = again
 	}
 	return strings.TrimSuffix(label, suffix(slot)), true

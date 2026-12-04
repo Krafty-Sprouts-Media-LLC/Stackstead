@@ -7,7 +7,7 @@ package domains
 // domains that reach the app through a moving address), and waits for the
 // owner's "Move production" with the list's hash. Kept addresses are the
 // <part>-<copy> addresses a marked copy answered at before the upgrade:
-// they keep answering beside the bare one until an admin removes them.
+// they keep answering beside the bare one until the owner removes them.
 
 import (
 	"context"
@@ -174,7 +174,9 @@ func planMove(ctx context.Context, q db.Querier, r Resolver, ws, project, to uui
 			return plan, nil, actions.Invalid("Every name " + p.copyName + "'s " + p.svc.Name + " could have is another app's. Rename the part first.")
 		}
 		claimed[p.afterLabel] = true
-		p.before = host(planLabel(ctx, q, p.svc, p.beforeSlot, nil, nil), p.ip)
+		if l := planLabel(ctx, q, p.svc, p.beforeSlot, nil, nil); l != "" {
+			p.before = host(l, p.ip)
+		}
 		p.after = host(p.afterLabel, p.ip)
 		if p.before != "" || p.after != "" {
 			plan.Addresses = append(plan.Addresses, AddressMove{Part: p.svc.Name, Copy: p.copyName, From: p.before, To: p.after})
@@ -266,10 +268,16 @@ func planMove(ctx context.Context, q db.Querier, r Resolver, ws, project, to uui
 				lctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 				res := Check(lctx, r, d.Host, ours)
 				cancel()
-				if res.State == ProxiedCloudflare || res.State == Elsewhere && len(res.Elsewhere) == len(res.Records) {
+				then := " If it points to " + p.before + ", point it to " + p.after + " first: " + p.before + " moves to " + plan.To.Name + "'s server."
+				switch {
+				case res.State == ProxiedCloudflare || res.State == Elsewhere && len(res.Elsewhere) == len(res.Records):
 					plan.OwnDomains = append(plan.OwnDomains, OwnDomainWarning{Host: d.Host, Via: p.before,
-						Fix: "Can't tell: " + d.Host + " is behind a proxy; check where it points. If it points to " + p.before + ", point it to " + p.after + " first: " +
-							p.before + " moves to " + plan.To.Name + "'s server."})
+						Fix: "Can't tell: " + d.Host + " is behind a proxy; check where it points." + then})
+				case res.State == PointsHere && apex(d.Host):
+					// A bare domain's alias is flattened to an address, so it
+					// looks the same as a record pointed straight here.
+					plan.OwnDomains = append(plan.OwnDomains, OwnDomainWarning{Host: d.Host, Via: p.before,
+						Fix: "Can't tell: " + d.Host + " may be a flattened alias; check where it points." + then})
 				}
 			}
 		}

@@ -9,7 +9,7 @@
 -- else -<copy>): another app's move, a new app or a removed address never
 -- changes it. A kept label (kept) is an address a part answered at before
 -- this upgrade and no longer would: it keeps answering beside the part's
--- own until an admin removes it, so the upgrade stops no address.
+-- own until the owner removes it, so the upgrade stops no address.
 create table address_labels (
     workspace_id uuid not null references workspaces (id) on delete cascade,
     label        text not null,
@@ -77,14 +77,15 @@ begin
       and s.kind = 'app' and coalesce((s.settings->>'port')::int, 0) > 0 and coalesce(s.settings->>'schedule', '') = ''
       and not exists (select 1 from address_labels a where a.service_id = s.id)
       and exists (select 1 from address_labels a join services m on m.id = a.service_id
-          where m.environment_id = p.production_env_id and m.name = s.name and a.label = s.name and not a.kept)
+          where m.environment_id = p.production_env_id and m.name = s.name and not a.kept
+            and a.label in (s.name, s.name || '-' || right(p.id::text, 6)))
     order by p.created_at, p.id, s.created_at, s.id
     on conflict do nothing;
 
     -- Each bare address that moved to the marked copy, once per app.
     for app in
         select p.id, p.workspace_id, me.name as marked, string_agg(
-            m.name || coalesce('.' || w.app_domain, '') || ' now answers for ' || me.name || '''s ' || m.name || '; production''s ' || s.name ||
+            b.label || coalesce('.' || w.app_domain, '') || ' now answers for ' || me.name || '''s ' || m.name || '; production''s ' || s.name ||
             coalesce(' is at ' || n.label || coalesce('.' || w.app_domain, ''), ' gets its own address when next shown'),
             '. ' order by m.name) as said
         from projects p join workspaces w on w.id = p.workspace_id
@@ -92,7 +93,9 @@ begin
         join environments e on e.project_id = p.id and e.name = 'production' and e.id <> p.production_env_id
         join services s on s.environment_id = e.id
         join services m on m.environment_id = me.id and m.name = s.name
-        join address_labels b on b.service_id = m.id and b.label = m.name and not b.kept
+        -- The bare address it had, with its app's short id when an older app
+        -- had the name.
+        join address_labels b on b.service_id = m.id and not b.kept and b.label in (m.name, m.name || '-' || right(p.id::text, 6))
         left join address_labels n on n.service_id = s.id and not n.kept
         where s.kind = 'app' and coalesce((s.settings->>'port')::int, 0) > 0 and coalesce(s.settings->>'schedule', '') = ''
           and not exists (
@@ -115,7 +118,7 @@ begin
         insert into activity (workspace_id, actor_kind, actor_label, action, target_kind, target_id, summary)
         values (app.workspace_id, 'system', 'Stackstead', 'address.kept', 'project', app.id::text,
             'Addresses now follow the production copy, so some of ' || app.name || '''s Stackstead addresses changed. ' ||
-            'Its old ones (' || app.labels || ') keep working until an admin removes them on Addresses.');
+            'Its old ones (' || app.labels || ') keep working until the owner removes them on Addresses.');
     end loop;
 end
 $$;

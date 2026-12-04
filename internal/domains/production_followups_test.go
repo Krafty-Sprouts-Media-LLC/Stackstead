@@ -175,9 +175,15 @@ func TestMoveProduction_ProxiedOwnDomainCantTell(t *testing.T) {
 	if len(plan.OwnDomains) != 1 || !strings.HasPrefix(plan.OwnDomains[0].Fix, "Can't tell: shop.example.com is behind a proxy; check where it points.") {
 		t.Fatalf("own domains = %+v", plan.OwnDomains)
 	}
-	// One pointed straight at the server (no proxy) gets no warning.
+	// One pointed straight at the server (no proxy) gets no warning...
 	plan, _ = domains.PlanProductionMove(ctx, f.pool, direct{}, f.ws, c.project, c.liveEnv)
 	if len(plan.OwnDomains) != 0 {
+		t.Fatalf("own domains = %+v", plan.OwnDomains)
+	}
+	// ...unless it is a bare domain, whose alias may be flattened.
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "example.org"})
+	plan, _ = domains.PlanProductionMove(ctx, f.pool, direct{}, f.ws, c.project, c.liveEnv)
+	if len(plan.OwnDomains) != 1 || !strings.HasPrefix(plan.OwnDomains[0].Fix, "Can't tell: example.org may be a flattened alias") {
 		t.Fatalf("own domains = %+v", plan.OwnDomains)
 	}
 }
@@ -228,5 +234,52 @@ func TestDeletedMarkedCopy_SaysWhereProductionWent(t *testing.T) {
 	_ = f.pool.QueryRow(ctx, `select desired_revision from servers where id = $1`, c.liveSrv).Scan(&rev)
 	if rev <= rev0 {
 		t.Fatalf("live's server revision %d, was %d: its routes are not due", rev, rev0)
+	}
+}
+
+// Item 1 again: an old bare address with the app's short id (an older app
+// had the name) is said too (review of the follow-ups).
+func TestUpgrade_SaysWhereTheShortIDAddressWent(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	owner := admin
+	owner.Role = tenancy.RoleOwner
+	f.temporary(t, f.web) // the older Shop has web in production
+	blog, _, _ := f.app(t, "Blog", "production", "web")
+	stg := f.must(t, owner, "environment.create", map[string]any{"projectId": blog, "name": "staging", "serverId": f.srv})["id"].(uuid.UUID)
+	stgWeb := f.must(t, admin, "service.create", map[string]any{"environmentId": stg, "name": "web", "image": "nginx", "tag": "1",
+		"settings": map[string]any{"port": 80}})["id"].(uuid.UUID)
+	f.mark(t, blog, stg)
+	upgrade(t, f)
+	if l := f.labelOf(t, stgWeb); l != "web-"+short(blog) {
+		t.Fatalf("staging's web = %q, want the short-id address production had", l)
+	}
+	var said string
+	_ = f.pool.QueryRow(ctx, `select summary from activity where action = 'address.moved' and target_id = $1`, blog.String()).Scan(&said)
+	if !strings.Contains(said, "web-"+short(blog)+" now answers for staging's web; production's web is at web-production") {
+		t.Fatalf("activity = %q", said)
+	}
+}
+
+// Item 5 again: with every form held, a part's kept addresses still answer.
+func TestAddress_NoNameKeepsKeptAddresses(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	c := f.twoCopies(t)
+	_, _ = f.pool.Exec(ctx, `update services set live_settings = settings, live_image = image, live_tag = tag where id = $1`, c.liveWeb)
+	_, _, other := f.app(t, "Blog", "main", "api")
+	id := c.liveWeb.String()
+	_, _ = f.pool.Exec(ctx, `delete from address_labels`)
+	for _, l := range []string{"web", "web-" + short(c.project), "web-" + id[len(id)-8:]} {
+		if _, err := f.pool.Exec(ctx, `insert into address_labels (workspace_id, label, service_id, kept) values ($1, $2, $3, true)`, f.ws, l, other); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.pool.Exec(ctx, `insert into address_labels (workspace_id, label, service_id, kept) values ($1, 'web-live', $2, true)`, f.ws, c.liveWeb); err != nil {
+		t.Fatal(err)
+	}
+	f.mark(t, c.project, c.liveEnv)
+	if routes := f.routesOf(t, c.liveWeb); !slices.Contains(routes, "web-live.203-0-113-8.sslip.io") {
+		t.Fatalf("routes = %v, want the kept address", routes)
 	}
 }
