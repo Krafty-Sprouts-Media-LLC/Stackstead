@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -49,6 +50,9 @@ func TestDatabaseMemoryAndCPU(t *testing.T) {
 	}
 	if _, err := f.call(admin, "database.size", map[string]any{"databaseId": db, "memoryBytes": 16 << 20}); err == nil || !strings.Contains(err.Error(), "at least") {
 		t.Fatalf("16 MB = %v, want refused", err)
+	}
+	if _, err := f.call(admin, "database.size", map[string]any{"databaseId": db, "memoryBytes": 128 << 20}); err == nil || !strings.Contains(err.Error(), "256 MB") {
+		t.Fatalf("128 MB for PostgreSQL = %v, want refused", err)
 	}
 	out, err := f.call(admin, "database.size", map[string]any{"databaseId": db, "memoryBytes": 512 << 20, "cpu": 1})
 	if err != nil {
@@ -169,5 +173,113 @@ func TestDatabaseStopAndStart(t *testing.T) {
 	_ = f.pool.QueryRow(ctx, `select count(*) from activity where workspace_id = $1 and (summary like 'Stopped db.%' or summary like 'Started db again.%')`, f.ws).Scan(&n)
 	if n != 2 {
 		t.Fatalf("Activity entries = %d, want 2", n)
+	}
+}
+
+// #1034 review: Memory & CPU and Start deploy what runs with only the new
+// limits; a change staged for the database stays staged, unseen changes do
+// not go live.
+func TestDatabaseLimitsLeaveStagedChanges(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	ctx := context.Background()
+	db := oldDatabase(t, f, "db", "postgres")
+	admin := dev
+	admin.Role = tenancy.RoleAdmin
+	if d := f.deploy(t, e, deploys.Request{ServiceID: &db, Tag: "18", Trigger: deploys.TriggerDashboard}); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("first deploy = %+v", d)
+	}
+	stage := func() {
+		t.Helper()
+		if _, err := f.pool.Exec(ctx, `update services set settings = settings || '{"command": ["postgres", "-c", "max_connections=7"]}' where id = $1`, db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runs := func(want int64) {
+		t.Helper()
+		s, ok := desiredHas(h.lastDesired(), db)
+		if !ok || s.MemoryBytes != want || len(s.Command) != 0 {
+			t.Fatalf("the server runs %+v (found %v), want %d bytes and no staged command", s, ok, want)
+		}
+		set, live := f.settingsOf(t, db)
+		if set["command"] == nil || live["command"] != nil || live["memoryBytes"] != float64(want) {
+			t.Fatalf("staged command %v, live command %v, live memory %v: want the command still staged and the memory live", set["command"], live["command"], live["memoryBytes"])
+		}
+	}
+	stage()
+	out, err := f.call(admin, "database.size", map[string]any{"databaseId": db, "memoryBytes": 512 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if d, err := e.Wait(wctx, out["deploymentId"].(uuid.UUID)); err != nil || d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deploy = %+v %v", d, err)
+	}
+	runs(512 << 20)
+	// Stopped, a new size, then Start: the same.
+	if _, err := f.call(admin, "database.stop", map[string]any{"databaseId": db}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.call(admin, "database.size", map[string]any{"databaseId": db, "memoryBytes": 1024 << 20}); err != nil {
+		t.Fatal(err)
+	}
+	out, err = f.call(admin, "database.start", map[string]any{"databaseId": db})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, err := e.Wait(wctx, out["deploymentId"].(uuid.UUID)); err != nil || d.Status != deploys.StatusSucceeded {
+		t.Fatalf("start = %+v %v", d, err)
+	}
+	runs(1024 << 20)
+}
+
+// #1034 review: Stop waits for a backup or a point-in-time base backup of
+// the database, so neither is cut off half way.
+func TestDatabaseStopWaitsForBackups(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	ctx := context.Background()
+	db := oldDatabase(t, f, "db", "postgres")
+	admin := dev
+	admin.Role = tenancy.RoleAdmin
+	if d := f.deploy(t, e, deploys.Request{ServiceID: &db, Tag: "18", Trigger: deploys.TriggerDashboard}); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("first deploy = %+v", d)
+	}
+	st := uuid.Must(uuid.NewV7())
+	if _, err := f.pool.Exec(ctx, `insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed) values ($1, $2, 'b', 'https://s3.example.com', 'b', 'k', '\x00')`, st, f.ws); err != nil {
+		t.Fatal(err)
+	}
+	run := uuid.Must(uuid.NewV7())
+	if _, err := f.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, part, status) values ($1, $2, $3, $4, 'database', 'running')`, run, f.ws, db, st); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.call(admin, "database.stop", map[string]any{"databaseId": db}); err == nil || !strings.Contains(err.Error(), "being backed up") {
+		t.Fatalf("Stop during a backup = %v", err)
+	}
+	if _, err := f.pool.Exec(ctx, `update backup_runs set status = 'succeeded' where id = $1`, run); err != nil {
+		t.Fatal(err)
+	}
+	gen := uuid.Must(uuid.NewV7())
+	if _, err := f.pool.Exec(ctx, `insert into pitr_generations (id, workspace_id, service_id, storage_id, timeline, prefix, start_reason, started_at) values ($1, $2, $3, $4, '1', 'p', 'on', now())`, gen, f.ws, db, st); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `insert into pitr_base_backups (id, workspace_id, service_id, generation_id, trigger, status, queued_at) values ($1, $2, $3, $4, 'now', 'running', now())`,
+		uuid.Must(uuid.NewV7()), f.ws, db, gen); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.call(admin, "database.stop", map[string]any{"databaseId": db}); err == nil || !strings.Contains(err.Error(), "base backup") {
+		t.Fatalf("Stop during a base backup = %v", err)
+	}
+	if _, err := f.pool.Exec(ctx, `update pitr_base_backups set status = 'failed'`); err != nil {
+		t.Fatal(err)
+	}
+	done := databases.Snapshotting(db)
+	if _, err := f.call(admin, "database.stop", map[string]any{"databaseId": db}); err == nil || !strings.Contains(err.Error(), "snapshot") {
+		t.Fatalf("Stop during a snapshot = %v", err)
+	}
+	done()
+	if _, err := f.call(admin, "database.stop", map[string]any{"databaseId": db}); err != nil {
+		t.Fatal(err)
 	}
 }

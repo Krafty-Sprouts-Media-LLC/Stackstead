@@ -97,10 +97,12 @@ func (s *server) changesStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ref := in.Ref
+	done := databases.Snapshotting(in.Service.ID) // Stop waits for it (#1034 review)
 	res, err := s.LogJobs.RunJob(r.Context(), in.ServerID, proto.Job{ID: uuid.NewString(), Kind: proto.JobSnapshot,
 		Service: proto.DesiredService{ID: in.Service.ID.String(), Name: in.Service.Name},
 		Snapshot: &proto.SnapshotJob{DeploymentID: "changes-" + uuid.NewString(), Keep: databases.KeepSnapshots,
 			MaxBytes: databases.SnapshotMaxBytes, Database: &ref}, Timeout: changesSnapshotWait}, nil)
+	done()
 	input := map[string]any{"databaseId": id}
 	switch {
 	case err != nil:

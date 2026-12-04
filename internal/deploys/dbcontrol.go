@@ -24,8 +24,13 @@ import (
 )
 
 // minDatabaseMemory is the least memory limit a database may be given:
-// below it PostgreSQL and Redis do not start.
-const minDatabaseMemory = 64 << 20
+// below it Redis does not start. PostgreSQL needs minPostgresMemory: its
+// shared buffers, a backup's pg_dump and a few connections do not fit in
+// less (#1034 review).
+const (
+	minDatabaseMemory = 64 << 20
+	minPostgresMemory = 256 << 20
+)
 
 // redisRoom is the room a Redis needs above its own memory limit
 // (maxmemory) for its connections and its copy-on-write while it saves.
@@ -89,6 +94,8 @@ func (e *Engine) registerDatabaseControlActions(reg *actions.Registry) {
 			switch {
 			case mem < 0 || cpu < 0 || cpu > 64:
 				return actions.Result{}, actions.Invalid("Give a memory limit of 0 or more, and a CPU limit from 0 to 64.")
+			case mem > 0 && !databases.RedisLike(d.Engine) && mem < minPostgresMemory:
+				return actions.Result{}, actions.Invalid(s.Name + " needs at least 256 MB of memory to start and back up. Give it 256 MB or more, or no limit.")
 			case mem > 0 && mem < minDatabaseMemory:
 				return actions.Result{}, actions.Invalid(s.Name + " needs at least 64 MB of memory to start. Give it 64 MB or more, or no limit.")
 			case mem > 0 && databases.RedisLike(d.Engine) && d.Redis.MaxmemoryBytes > 0 && mem < d.Redis.MaxmemoryBytes+redisRoom:
@@ -109,8 +116,10 @@ func (e *Engine) registerDatabaseControlActions(reg *actions.Registry) {
 				return actions.Result{Output: map[string]any{"ok": true}, Activity: activityEntry(summary+" It is stopped; they apply when it starts again.", "service", s.ID)}, nil
 			}
 			id := s.ID
+			// What runs, with only the new limits: other staged changes stay
+			// staged for the next deploy (#1034 review).
 			dep, err := e.Create(ctx, tx, Request{WorkspaceID: c.WorkspaceID, ServiceID: &id, Tag: s.LiveTag, Trigger: TriggerDashboard, Actor: c.Actor,
-				IncludeStaged: true, label: "Changed its memory and CPU"})
+				limits: &limits{mem, cpu}, label: labelLimits})
 			if err != nil {
 				return actions.Result{}, err
 			}
@@ -177,10 +186,11 @@ func (e *Engine) registerDatabaseControlActions(reg *actions.Registry) {
 				where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID); err != nil {
 				return actions.Result{}, err
 			}
-			// A deploy of what it ran, with any limits changed while stopped.
+			// A deploy of what it ran, with any limits changed while stopped;
+			// other staged changes stay staged (#1034 review).
 			id := s.ID
 			dep, err := e.Create(ctx, tx, Request{WorkspaceID: c.WorkspaceID, ServiceID: &id, Tag: s.LiveTag, Trigger: TriggerDashboard, Actor: c.Actor,
-				IncludeStaged: true, label: "Started again"})
+				limits: &limits{s.Settings.MemoryBytes, s.Settings.CPU}, label: labelStarted})
 			if err != nil {
 				return actions.Result{}, err
 			}
@@ -194,17 +204,19 @@ func (e *Engine) registerDatabaseControlActions(reg *actions.Registry) {
 }
 
 // busy refuses to stop a database while it is being deployed, data is put
-// back into it (a restore applying, its own or its app's), or it moves to a
-// new version: each needs it running, and a deploy that ends would run it
-// again. A restore test only reads a backup into a copy, so it does not
-// count.
+// back into it (a restore applying, its own or its app's), it moves to a
+// new version, or a backup, a point-in-time base backup or a snapshot of it
+// runs: each needs it running, and a deploy that ends would run it again.
+// A restore test only reads a backup into a copy, so it does not count.
 func busy(ctx context.Context, tx pgx.Tx, ws uuid.UUID, s services.Service) error {
-	var deploying, restoring, upgrading bool
+	var deploying, restoring, upgrading, backingUp, baseBackup bool
 	if err := tx.QueryRow(ctx, `select
 			exists (select 1 from deployments where workspace_id = $1 and status in ('queued', 'running') and (service_id = $2 or $2 = any(service_ids))),
 			exists (select 1 from restores where workspace_id = $1 and not test and state = 'applying'
 				and (service_id = $2 or detail->'members' @> jsonb_build_array(jsonb_build_object('live', $2::text)))),
-			exists (select 1 from database_upgrade_runs where workspace_id = $1 and database_id = $2 and state = 'running')`, ws, s.ID).Scan(&deploying, &restoring, &upgrading); err != nil {
+			exists (select 1 from database_upgrade_runs where workspace_id = $1 and database_id = $2 and state = 'running'),
+			exists (select 1 from backup_runs where workspace_id = $1 and service_id = $2 and status = 'running'),
+			exists (select 1 from pitr_base_backups where workspace_id = $1 and service_id = $2 and status = 'running')`, ws, s.ID).Scan(&deploying, &restoring, &upgrading, &backingUp, &baseBackup); err != nil {
 		return err
 	}
 	switch {
@@ -214,6 +226,12 @@ func busy(ctx context.Context, tx pgx.Tx, ws uuid.UUID, s services.Service) erro
 		return actions.Invalid(s.Name + " is being restored. Stop it once the restore has ended.")
 	case upgrading:
 		return actions.Invalid(s.Name + " is moving to a new version. Stop it once that has ended.")
+	case backingUp:
+		return actions.Invalid(s.Name + " is being backed up. Stop it once the backup has ended, so the backup is whole.")
+	case baseBackup:
+		return actions.Invalid(s.Name + " is taking its point-in-time base backup. Stop it once that has ended.")
+	case databases.IsSnapshotting(s.ID):
+		return actions.Invalid("A snapshot of " + s.Name + " is being taken. Stop it once that has ended.")
 	}
 	return nil
 }
@@ -243,3 +261,10 @@ func cpuWords(c float64) string {
 	}
 	return strconv.FormatFloat(c, 'f', -1, 64) + " CPUs"
 }
+
+// The labels of the deploys a database's own controls make. A retry of one
+// deploys what it planned and nothing staged, as the first attempt did.
+const (
+	labelLimits  = "Changed its memory and CPU"
+	labelStarted = "Started again"
+)

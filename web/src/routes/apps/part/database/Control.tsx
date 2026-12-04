@@ -7,10 +7,13 @@ import { toast } from 'sonner'
 import type { Service } from '@/api/apps'
 import { api } from '@/api/client'
 import { Confirm } from '@/components/confirm'
+import { engineOf } from '@/routes/apps/part/database/queries'
 import type { Line } from '@/routes/settings/engine'
 
 const MB = 1024 ** 2
 const SIZES = [0, 128, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096]
+/** PostgreSQL needs 256 MB to start and back up; Redis and Valkey 64 MB (the server refuses less). */
+const floorMb = (s: Service) => (engineOf(s).engine === 'postgres' ? 256 : 64)
 const CPUS = [0, 0.5, 1, 2, 4]
 
 export function fmtMb(m: number) {
@@ -56,7 +59,9 @@ export function sizeLines(s: Service, d: ControlDeps): Line[] {
 			value: mem,
 			def: 0,
 			readonly,
-			opts: [...new Set([...SIZES, mem])].sort((a, b) => a - b).map((m) => [m, m ? fmtMb(m) : 'No limit']),
+			opts: [...new Set([...SIZES.filter((m) => m === 0 || m >= floorMb(s)), mem])]
+				.sort((a, b) => a - b)
+				.map((m) => [m, m ? fmtMb(m) : 'No limit']),
 			tip: `The most memory ${s.name} may use; above it, it is restarted. A change restarts it once (or applies when it starts again, while stopped); its data stays.`,
 			save: (v) => save({ memoryBytes: Number(v) * MB }),
 		},

@@ -15,6 +15,7 @@ package backups
 import (
 	"cmp"
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -363,8 +364,14 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 			c.State, c.Reason = StateFailing, reason
 		}
 		// A database held stopped (#1034) is not copied, and its data cannot
-		// change, so it is not late: it says so instead.
-		if x.stopped {
+		// change, so it is not late: it says so instead. A backup that failed
+		// or reached only some storages before it stopped keeps saying so
+		// (#1034 review): stopping it does not make that copy whole.
+		switch {
+		case !x.stopped:
+		case c.State == StateFailing || c.State == StateOnePlace:
+			c.Reason = strings.TrimSpace(c.Reason + " It is stopped now, so nothing is copied until it starts again.")
+		default:
 			c.State, c.Reason = StateNone, "It is stopped, so nothing is copied until it starts again; its newest copy is from before it stopped."
 			if c.LastOK == nil {
 				c.Reason = "It is stopped and was not backed up before; nothing is copied until it starts again."

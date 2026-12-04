@@ -1017,3 +1017,30 @@ func TestStoppedDatabaseWaitsForItsStart(t *testing.T) {
 		}
 	}
 }
+
+// #1034 review: a database whose last backup before it stopped failed keeps
+// saying so: stopping it must not turn a failure into "nothing to copy".
+func TestStoppedDatabaseKeepsItsFailure(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	db := x.database(t, "orders-db")
+	attachDB(t, x.world, db)
+	failedAt := x.now.Add(-time.Hour)
+	if _, err := x.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status, reason,
+		trigger, queued_at, started_at, finished_at) values ($1, $2, $3, $4, $5, 'database', 'failed', 'The storage refused the upload.', 'schedule', $6, $6, $6)`,
+		uuid.Must(uuid.NewV7()), x.ws, db, x.st, x.server, failedAt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(ctx, `update services set settings = settings || '{"paused": true}', live_settings = settings || '{"paused": true}' where id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
+	cov, err := backups.Coverage(ctx, x.pool, x.ws, owner, x.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cov {
+		if c.ServiceID == db && (c.State != backups.StateFailing || !strings.Contains(c.Reason, "refused") || !strings.Contains(c.Reason, "stopped")) {
+			t.Fatalf("coverage of a stopped database whose last backup failed = %s %q, want failing, naming the failure and the stop", c.State, c.Reason)
+		}
+	}
+}

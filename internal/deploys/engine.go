@@ -145,6 +145,15 @@ type Request struct {
 	batch         *uuid.UUID           // the deploy of an app this deployment is one of (#901)
 	rollbackOf    *uuid.UUID           // the deployment a rollback brings back
 	takenAlong    map[uuid.UUID]bool   // new databases an earlier deployment of the same batch takes along
+	// limits deploys what runs with only a database's memory and CPU
+	// changed: its staged changes stay staged (#1034 review).
+	limits *limits
+}
+
+// limits is a database's memory and CPU, put on what it runs.
+type limits struct {
+	memoryBytes int64
+	cpu         float64
 }
 
 // Engine runs deploys.
@@ -991,6 +1000,9 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 			which = variables.Next
 		default:
 			snap = ServiceSnapshot{Image: s.LiveImage, Tag: s.LiveTag, Settings: *s.LiveSettings}
+			if req.limits != nil && !req.retry {
+				snap.Settings.MemoryBytes, snap.Settings.CPU = req.limits.memoryBytes, req.limits.cpu
+			}
 		}
 		if tag != "" && !req.along[s.ID] {
 			snap.Tag = tag
@@ -1868,6 +1880,13 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 	default:
 		// CI, registry and Git deploys change only the image; a first deploy of a service takes all of it.
 		for _, p := range plans {
+			if r.req.limits != nil && p.Service.LiveSettings != nil {
+				// A database's new memory and CPU go live; nothing else staged does.
+				if _, err := tx.Exec(ctx, `update services set live_settings = live_settings || jsonb_build_object('memoryBytes', $3::bigint, 'cpu', $4::float8)
+					where workspace_id = $1 and id = $2`, d.WorkspaceID, p.Service.ID, p.Snapshot.Settings.MemoryBytes, p.Snapshot.Settings.CPU); err != nil {
+					return err
+				}
+			}
 			if p.Service.LiveSettings == nil {
 				if err := ApplyStaged(ctx, tx, d.WorkspaceID, d.EnvironmentID, map[uuid.UUID]ServiceSnapshot{p.Service.ID: p.Snapshot}); err != nil {
 					return err

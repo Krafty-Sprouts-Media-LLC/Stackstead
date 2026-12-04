@@ -7,6 +7,8 @@ const db = (over: Partial<Service> = {}, settings: Partial<Service['settings']> 
 	({
 		id: 'd1',
 		name: 'orders-db',
+		image: 'postgres',
+		tag: '18',
 		kind: 'database',
 		settings: { replicas: 1, health: { kind: 'stays-up', timeout: '5s' }, ...settings },
 		liveSettings: { replicas: 1, health: { kind: 'stays-up', timeout: '5s' } },
@@ -39,6 +41,13 @@ describe('sizeLines', () => {
 			memoryBytes: 1024 * 1024 ** 2,
 		})
 		expect(d.refresh).toHaveBeenCalled()
+	})
+	it('offers PostgreSQL nothing under 256 MB, Redis down to 128 MB', () => {
+		const [pg] = sizeLines(db({ image: 'postgres', tag: '18' }), deps())
+		expect(pg.opts?.map(([v]) => v)).not.toContain(128)
+		expect(pg.opts?.map(([v]) => v)).toContain(256)
+		const [rd] = sizeLines(db({ image: 'redis', tag: '8' }), deps())
+		expect(rd.opts?.map(([v]) => v)).toContain(128)
 	})
 	it('is read-only below admins', () => {
 		const [mem] = sizeLines(db(), deps({ admin: false, owner: false }))
