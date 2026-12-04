@@ -22,6 +22,10 @@ func (s *server) mountApps(h func(string, http.HandlerFunc), reader apps.Reader)
 	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireAuth(s.requireWorkspace(fn)) }
 	h("GET /api/v1/workspaces/{ws}/apps/proposal", ws(func(w http.ResponseWriter, r *http.Request) { s.appProposal(w, r, reader) }))
 	h("POST /api/v1/workspaces/{ws}/apps", ws(func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, "app.create", 200, nil) }))
+	// Cancel on the first deploy takes back an app that never ran (#1005).
+	h("POST /api/v1/workspaces/{ws}/apps/{id}/cancel", ws(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "app.cancel_new", 200, map[string]string{"id": "projectId"})
+	}))
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/notes", ws(s.appNotes))
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/mail-offers", ws(s.mailOffers))
 	h("GET /api/v1/workspaces/{ws}/images/port", ws(s.imagePort))

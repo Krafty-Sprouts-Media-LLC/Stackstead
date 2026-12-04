@@ -3,12 +3,19 @@
 // where it fits, what it needs, and the deploy.
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Repository } from '@/api/apps'
 import { matchRepos } from '@/components/RepoPicker'
 import { type Proposal, proposalQuery, type ServerFit } from '@/routes/apps/add-app-queries'
 import { joinCommand, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+// Toasts are checked by what they say (#1005: Cancel).
+vi.mock('sonner', async (real) => {
+	const m = await real<typeof import('sonner')>()
+	return { ...m, toast: Object.assign(vi.fn(), m.toast) }
+})
 
 afterEach(() => localStorage.clear())
 
@@ -982,6 +989,56 @@ describe('Add an app, the rest of the drawing (#1005)', () => {
 			).toBe(true),
 		)
 	})
+
+	// Cancel before anything of it ran takes the app back, as the drawing
+	// says (owner, 2026-12-04); one that ran stays and does not go live.
+	for (const [removed, words] of [
+		[true, 'takes back an app that never ran: Stopped, and the form again'],
+		[false, 'leaves an app that ran: it does not go live'],
+	] as const) {
+		it(`Cancel ${words}`, async () => {
+			vi.mocked(toast).mockClear()
+			let cancelled = false
+			const calls = api({
+				'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+					body: { proposal: { ...happy, variables: [] }, servers: [at], takenNames: [] },
+				},
+				...made,
+				'GET /api/v1/workspaces/w1/deployments/d1': () => ({
+					body: {
+						id: 'd1',
+						status: cancelled ? 'cancelled' : 'running',
+						log: 'Building app',
+						groupId: 'g1',
+						serviceId: null,
+						serviceIds: ['v1'],
+					},
+				}),
+				'POST /api/v1/workspaces/w1/deploys/d1/cancel': () => {
+					cancelled = true
+					return { body: {} }
+				},
+				'POST /api/v1/workspaces/w1/apps/p1/cancel': { body: { removed } },
+			})
+			await open()
+			await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+			await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+			await waitFor(() =>
+				expect(
+					calls.some((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps/p1/cancel'),
+				).toBe(true),
+			)
+			if (removed) {
+				await waitFor(() =>
+					expect(toast).toHaveBeenCalledWith('Stopped', { description: 'Nothing was created.' }),
+				)
+				expect(await screen.findByRole('button', { name: 'Deploy Happy' })).toBeInTheDocument()
+			} else {
+				await waitFor(() => expect(toast).toHaveBeenCalledWith('Cancelling. Happy does not go live.'))
+				expect(screen.queryByRole('button', { name: 'Deploy Happy' })).not.toBeInTheDocument()
+			}
+		})
+	}
 
 	it('live, it offers Open, its address and Add another app, and no Cancel', async () => {
 		api({

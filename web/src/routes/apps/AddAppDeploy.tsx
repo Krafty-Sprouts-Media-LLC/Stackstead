@@ -1,7 +1,7 @@
 // Add an app, the first deploy (redesign/v6/views/add-app.js, "deploying, on
 // the same page"): the page's own heading says Deploying or is live, each step
 // of the deploy with its time, the last lines of the log, and then Open it.
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
@@ -45,6 +45,7 @@ export function Deploying({
 	todo,
 	address,
 	onAnother,
+	onStopped,
 }: {
 	id: string
 	name: string
@@ -55,6 +56,8 @@ export function Deploying({
 	/** Where it answers once live (its Stackstead address or own domain); none when private or not known. */
 	address?: string
 	onAnother: () => void
+	/** Cancel took the app back, as nothing of it ran: the form again. */
+	onStopped: () => void
 }) {
 	const { w, d, steps, done, failed } = progress
 	// The log is the running step's own (as Deployments shows it), not only the deploy's own
@@ -81,12 +84,36 @@ export function Deploying({
 		setCancelError('')
 		try {
 			await api(`/api/v1/workspaces/${w.id}/deploys/${id}/cancel`, { method: 'POST', body: {} })
-			toast(`Cancelling. ${name} does not go live.`)
 		} catch (err) {
 			setCancelError(err instanceof Error ? err.message : 'The deploy was not cancelled. Try again.')
 			setCancelling(false)
 		}
 	}
+	// Once the cancelled deploy has ended, an app none of which ran, and so
+	// holds no data, is taken back: "Stopped. Nothing was created." as drawn.
+	// One that ran stays, and does not go live (owner, 2026-12-04).
+	const qc = useQueryClient()
+	const [takenBack, setTakenBack] = useState(false)
+	useEffect(() => {
+		if (!cancelling || running || takenBack) return
+		setTakenBack(true)
+		const keep = () => toast(`Cancelling. ${name} does not go live.`)
+		if (!projectId) {
+			keep()
+			return
+		}
+		api<{ removed: boolean }>(`/api/v1/workspaces/${w.id}/apps/${projectId}/cancel`, {
+			method: 'POST',
+			body: {},
+		})
+			.then((r) => {
+				if (!r.removed) return keep()
+				void qc.invalidateQueries({ queryKey: ['projects', w.id] })
+				toast('Stopped', { description: 'Nothing was created.' })
+				onStopped()
+			})
+			.catch(keep)
+	}, [cancelling, running, takenBack, projectId, name, w.id, qc, onStopped])
 	// The deploy replaces the form, which was scrolled to its end: bring its
 	// progress into view.
 	useEffect(() => {

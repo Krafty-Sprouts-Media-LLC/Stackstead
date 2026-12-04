@@ -126,3 +126,25 @@ func TestImagePort_FromTheImage(t *testing.T) {
 		t.Fatalf("no image: %d", code)
 	}
 }
+
+// Cancel on Add an app's first deploy takes back an app that never ran
+// (#1005); a viewer cannot.
+func TestAppsAPI_CancelNew(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	proj, _, _, _ := e.project(t, owner, ws)
+	base := "/api/v1/workspaces/" + ws
+	viewer, _ := e.join(owner, ws, "viewer@example.com", "viewer")
+	if code, _ := e.do(viewer, "POST", base+"/apps/"+proj+"/cancel", map[string]any{}); code != 403 {
+		t.Fatalf("viewer cancelling = %d, want 403", code)
+	}
+	code, out := e.do(owner, "POST", base+"/apps/"+proj+"/cancel", map[string]any{})
+	if code != 200 || out["removed"] != true {
+		t.Fatalf("cancel = %d %v", code, out)
+	}
+	var n int
+	_ = e.deps.Pool.QueryRow(context.Background(), `select count(*) from projects where id = $1`, proj).Scan(&n)
+	if n != 0 {
+		t.Fatal("the app was kept")
+	}
+}

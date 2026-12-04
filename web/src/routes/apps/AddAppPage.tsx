@@ -510,6 +510,12 @@ function Choose({
 					todo={todo}
 					address={liveAt}
 					onAnother={onAnother}
+					onStopped={() => {
+						// Nothing of it is left: deploying again makes it anew.
+						setDeploymentId(null)
+						setMade(null)
+						setDomainDone(false)
+					}}
 				/>
 			</Page>
 		)
