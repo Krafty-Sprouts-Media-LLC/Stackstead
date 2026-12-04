@@ -10,6 +10,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { type Repository, repositoriesQuery } from '@/api/apps'
 import { api } from '@/api/client'
+import type { Server } from '@/api/types'
 import { FormError } from '@/auth/layout'
 import { Pick } from '@/components/confirm'
 import { Empty } from '@/components/empty'
@@ -113,6 +114,8 @@ export function AddAppPage({ server }: { server?: string }) {
 				/>
 			</Page>
 		)
+	// Came from a server (?server=): step 1 says which, as drawn (fromSrv).
+	const from = server ? servers.data?.find((s) => s.id === server) : undefined
 	return (
 		<Code
 			repos={repos.data ?? []}
@@ -128,7 +131,7 @@ export function AddAppPage({ server }: { server?: string }) {
 						onAnother={() => setRepo(null)}
 					/>
 				) : (
-					<Page>{code}</Page>
+					<Page from={from && <FromServer s={from} />}>{code}</Page>
 				)
 			}
 		/>
@@ -203,35 +206,58 @@ function Code({
 						value={q}
 						onChange={setQ}
 					/>
-					<div className="mt-3 flex flex-col">
+					<ul aria-label="Repositories" className="mt-3 flex flex-col">
 						{shown.map((r) => {
 							const [owner, name] = r.fullName.split('/')
 							return (
-								<button
-									key={`${r.installationId}:${r.repoId}`}
-									type="button"
-									data-v7="repo"
-									onClick={() => onPick(r)}
-									className="-mx-3 flex min-h-13 items-center gap-3 rounded-11 border-t border-line px-3 py-2.5 text-left transition-line first:border-t-0 hover:bg-fill"
-								>
-									<Glyph name="github" className="text-ink-3" />
-									<span className="min-w-0 flex-1">
-										<b className="font-bold">{name}</b>{' '}
-										<span className="font-mono text-note text-ink-3">
-											{owner}/{name}
+								<li key={`${r.installationId}:${r.repoId}`} className="group flex flex-col">
+									<button
+										type="button"
+										data-v7="repo"
+										onClick={() => onPick(r)}
+										className="-mx-3 flex min-h-13 items-center gap-3 rounded-11 border-t border-line px-3 py-2.5 text-left transition-line group-first:border-t-0 hover:bg-fill"
+									>
+										<Glyph name="github" className="text-ink-3" />
+										<span className="min-w-0 flex-1">
+											<b className="font-bold">{name}</b>{' '}
+											<span className="font-mono text-note text-ink-3">
+												{owner}/{name}
+											</span>
 										</span>
-									</span>
-									{r.private && <Tag>Private</Tag>}
-									<span className="text-note text-ink-3 max-page:hidden">{r.defaultBranch}</span>
-									<Glyph name="right" className="text-ink-3" />
-								</button>
+										{r.private && <Tag>Private</Tag>}
+										<span className="text-note text-ink-3 max-page:hidden">{r.defaultBranch}</span>
+										<Glyph name="right" className="text-ink-3" />
+									</button>
+								</li>
 							)
 						})}
-					</div>
-					{shown.length === 0 && <p className="py-9 text-center text-ink-3">No repository called “{q}”.</p>}
+					</ul>
+					{shown.length === 0 && (
+						<p data-v7="repo-empty" className="py-9 text-center text-ink-3">
+							No repository called “{q}”.{' '}
+							<a href={`/${w.id}/settings/github`} target="_blank" rel="noreferrer" className={ULINK}>
+								Share more on GitHub
+							</a>
+						</p>
+					)}
 				</>
 			)}
 		</section>,
+	)
+}
+
+/**
+ * The server the person came from, under step 1's lead (redesign/v7 fromSrv):
+ * its vCPU and memory. Its free memory, as Where it runs counts it, comes with
+ * the proposal once a repository is read, so it is said there.
+ */
+function FromServer({ s }: { s: Server }) {
+	return (
+		<p data-v7="from" className="mt-2 text-note">
+			<Glyph name="server" size="sm" className="inline text-brand" /> For{' '}
+			<b className="font-semibold">{s.name}</b>: {s.cpuCount} vCPU,{' '}
+			{size(Math.round(s.memTotalBytes / 2 ** 20))}.
+		</p>
 	)
 }
 
@@ -285,10 +311,13 @@ function Page({
 	lead = 'Say where its code is. Stackstead reads it and fills in the rest; you change only what you want different.',
 	aside,
 	body = 'mt-7 max-w-190',
+	from,
 	children,
 }: {
 	title?: React.ReactNode
 	lead?: string
+	/** The server the person came from, under the lead (step 1). */
+	from?: React.ReactNode
 	/** Step 2's Summary, beside the sections. */
 	aside?: React.ReactNode
 	/** Where the body sits without a Summary: step 1's 760px, or the first deploy's 720px (26px down). */
@@ -310,6 +339,7 @@ function Page({
 				<p data-v7="lead" className="mt-1.5 text-ink-2">
 					{lead}
 				</p>
+				{from}
 			</header>
 			{aside ? (
 				<div className="mt-7 grid grid-cols-1 items-start gap-12 side:grid-cols-add">
@@ -590,6 +620,8 @@ function Choose({
 		})
 	const todo = stillOut.length ? (proposal.todo ?? []) : []
 	const chosen = fits.find((s) => s.id === server)
+	// The server the person came with cannot fit the app: say so, and which is chosen instead (fromSrv).
+	const passed = prefer ? fits.find((s) => s.id === prefer && !s.fits) : undefined
 	// Its Stackstead address on the chosen server, as it will be (#1005);
 	// a name another app has gets another, so none is said then.
 	const host =
@@ -844,6 +876,12 @@ function Choose({
 			)}
 
 			<Sec title="Where it runs" v7="runs">
+				{passed && (
+					<p data-v7="passed" className="mt-1.5 text-note text-warn-ink">
+						{passed.name} was chosen, but {proposal.name} needs about {size(need)} and it has{' '}
+						{size(passed.freeMb)}. {chosen && `${chosen.name} is chosen instead.`}
+					</p>
+				)}
 				<div className="mt-2.5 grid grid-cols-srv gap-2.5">
 					{fits.map((s) => (
 						<button
@@ -909,8 +947,8 @@ function Choose({
 								placeholder={`${proposal.name.toLowerCase()}.example.com`}
 							/>
 							<p className="mt-1.5 text-note text-ink-3">
-								After Deploy you get the one DNS record to add; the certificate follows by itself. Until then{' '}
-								{proposal.name} answers on its Stackstead address.
+								After Deploy its DNS record shows in the app's Addresses; HTTPS is issued once it points at
+								the server.
 							</p>
 						</div>
 					) : address === 'none' ? (

@@ -75,7 +75,33 @@ const SERVERS = [
 	{ id: 'test-01', name: 'test-01', spec: '1 vCPU, 1 GB', freeMb: 644 },
 ].map((s) => ({ ...s, needMb: 256, fits: true, why: '', addressDomain: 'kraftysprouts.app' }))
 
+/** The servers as the control server lists them: the drawing's, by id, as Home sends one (?server=test-01). */
+const LISTED = [
+	['apps-01', 8, 16],
+	['apps-02', 4, 8],
+	['test-01', 1, 1],
+].map(([id, cpuCount, gb]) => ({
+	id,
+	name: id,
+	hostname: id,
+	os: 'Ubuntu 24.04',
+	osVersion: '24.04',
+	arch: 'amd64',
+	agentVersion: '1.7.0',
+	cpuCount,
+	memTotalBytes: gb * 2 ** 30,
+	diskTotalBytes: 25 * 2 ** 30,
+	lastSeenAt: null,
+	createdAt: '2026-11-01T00:00:00Z',
+	status: 'online',
+	statusSentence: 'Online.',
+	latest: null,
+}))
+
 async function routes(p) {
+	await p.route(/\/api\/v1\/workspaces\/[^/]+\/servers$/, (r) =>
+		r.request().method() === 'GET' ? r.fulfill({ json: { servers: LISTED } }) : r.fallback(),
+	)
 	await p.route(/\/api\/v1\/workspaces\/[^/]+\/github\/repositories$/, (r) =>
 		r.fulfill({
 			json: {
@@ -117,6 +143,7 @@ const REPO_DATA =
 const step1 = [
 	{ name: 'h1', draw: 'header .h1' },
 	{ name: 'lead', draw: 'header .lead' },
+	{ name: 'from', draw: 'header p.small' },
 	{ name: 'code h2', draw: 'section > .h2', live: '[data-v7="code"] > h2' },
 	{ name: 'code seg', draw: 'section .seg', live: '[data-v7="code"] [data-v7="seg"]' },
 	{ name: 'code seg-on', draw: 'section .seg button.on', live: '[data-v7="code"] [data-v7="seg-on"]' },
@@ -126,7 +153,7 @@ const step1 = [
 	{
 		name: 'repo 2',
 		draw: '.repo-list .line:nth-child(2)',
-		live: '[data-v7="repo"]:nth-child(2)',
+		live: 'li:nth-child(2) > [data-v7="repo"]',
 		data: REPO_DATA,
 	},
 	{ name: 'repo name', draw: '.repo-list .line b', live: '[data-v7="repo"] b' },
@@ -180,6 +207,7 @@ const step2 = [
 		draw: `${P}:nth-child(2) .a-part`,
 		live: '[data-v7="out"]',
 		without: { draw: '.out-box', live: '[data-v7="out-box"]' },
+		// Its height is the box of what nginx did below it, whose lines are the server's own (DID): compared as out-box.
 		skip: ['height'],
 	},
 	{ name: 'out-box', draw: '.out-box', data: DID },
@@ -359,15 +387,45 @@ const live = [
 	{ name: 'sugg-open', draw: '.sugg .btn' },
 ]
 
+/** test-01, chosen from Home, has 200 MB free: too little for Happy's 256 MB. */
+const SMALL = SERVERS.map((s) => (s.id === 'test-01' ? { ...s, freeMb: 200, fits: false } : s))
+const smallRoutes = (p) =>
+	p.route(/\/api\/v1\/workspaces\/[^/]+\/apps\/proposal\?/, (r) =>
+		r.fulfill({ json: { proposal: HAPPY, servers: SMALL, takenNames: [] } }),
+	)
+const tooSmall = [
+	{ name: 'runs h2', draw: `${P}:has(.srv-pick) > .h2`, live: '[data-v7="runs"] > h2' },
+	{ name: 'srv', draw: '.srv', all: true, data: 'what each server has free follows the apps on it' },
+	{
+		name: 'srv-on',
+		draw: '.srv.on',
+		live: '[data-v7="srv"][aria-pressed="true"]',
+		data: 'what the server has free',
+	},
+	{ name: 'passed', draw: `${P}:has(.srv-pick) p.warn-t` },
+	{ name: 'kv Server', draw: '.a-sum .kv:nth-child(2)', live: '[data-v7="kv"]:nth-child(2)' },
+]
+
 export const addApp7 = {
 	name: 'add-app',
 	draw: '#/new/app',
 	live: '/new/app?server=test-01',
 	routes,
 	prepareLive: (p) => p.waitForSelector('#repo-search'),
-	prepareDraw: (p) => p.waitForSelector('#addq'),
+	// As Home's "Add its first app" on test-01 opens it (ACT.addTo), which the live page has as ?server=test-01.
+	prepareDraw: async (p) => {
+		await p.waitForSelector('#addq')
+		await p.evaluate(() => ACT.addTo('test-01'))
+		await p.waitForSelector('header p.small')
+	},
 	elements: step1,
 	deliberate: {
+		// The free memory Where it runs counts (what the apps on it are set to) comes with the proposal,
+		// once a repository is read; step 1 has only the server's list, so it says vCPU and memory.
+		'from @text':
+			'its vCPU and memory; what it has free is said under Where it runs, once the repository is read',
+		// No page sends ?server= from Home yet, so it does not say where it was chosen.
+		'passed @text': '“was chosen”, not “from Home”: no page links here with a server yet',
 		// What is not built is not drawn (owner, 2026-12-04): Add an app reads a GitHub repository; an image
 		// and a Compose file are added on an app's Settings, not here.
 		'code seg @text':
@@ -397,6 +455,19 @@ export const addApp7 = {
 			elements: step2,
 			prepareLive: openHappyLive,
 			prepareDraw: openHappyDraw,
+		},
+		{
+			name: 'too small',
+			elements: tooSmall,
+			routes: smallRoutes,
+			prepareLive: openHappyLive,
+			// Room for the system only: 200 MB free on test-01, as the live proposal says.
+			prepareDraw: async (p) => {
+				await p.evaluate(() => {
+					srvOf('test-01').sysMb = 824
+				})
+				await openHappyDraw(p)
+			},
 		},
 		{
 			name: 'deploying',
