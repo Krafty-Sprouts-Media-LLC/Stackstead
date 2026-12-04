@@ -1,6 +1,6 @@
 # 0015: Managed ClickHouse (#715)
 
-Date: 2026-12-03. Status: proposed, placed in 1.8.0 by the owner (2026-12-04). This is the design only: nothing for it is built in 1.7.0. It is built in 1.8.0, in the PRs listed under "Order of work".
+Date: 2026-12-03. Status: approved for 1.8.0 by the owner (2026-12-04). This is the design only: nothing for it is built in 1.7.0. It is built in 1.8.0, in the PRs listed under "Order of work".
 
 ## The question
 
@@ -56,7 +56,7 @@ These are run by the helper through `clickhouse-client` inside the part, with th
 
 The app is given these automatic variables (base name `CLICKHOUSE`, with a second part suffixed `_<NAME>` as for `DATABASE_URL`):
 
-- `CLICKHOUSE_URL=http://app_<name>:<password>@<part>:8123/app_<name>`, with the password URL-encoded (as `DATABASE_URL`'s is), so any character in it is safe
+- `CLICKHOUSE_URL=http://app_<name>:<password>@<part>:8123/?database=app_<name>`, with the password URL-encoded (as `DATABASE_URL`'s is), so any character in it is safe. The database is in the `database` query parameter, which is the form ClickHouse's HTTP interface reads; it does not read a database from the path. An app whose own variable wants the database in the path (some drivers parse it that way) gets that form from the importer step (section 7), under the app's own variable name.
 - `CLICKHOUSE_USER`
 - `CLICKHOUSE_PASSWORD`
 - `CLICKHOUSE_DATABASE`
@@ -89,10 +89,12 @@ PostgreSQL is backed up with `pg_dump` piped into restic. ClickHouse has no dump
 
 **The restore test** (the scheduled one in `backups/tests.go`) checks rows, not files:
 
-1. It needs 1 GB free on the server for the throwaway part (its memory floor, and room for the data). If there isn't, the test is skipped with that reason, and the existing test-skipped alert says so. It is never run on a server that would run out.
-2. It restores into a throwaway part.
-3. It runs `SYSTEM STOP MERGES` on that part before counting, so merges started by the restore cannot move rows between parts while they are counted.
-4. It counts every table's rows and compares them with the counts saved at backup time. It passes only if every table is there with the same number of rows.
+1. **Room first.** It needs 1 GB of free memory (the throwaway part's memory floor) and free disk of at least twice the backup's size (the backup's folder plus the restored tables). If either is short, the test is skipped with that reason, and the existing test-skipped alert says so. It is never run on a server that would run out.
+2. **Merges stopped before the restore.** The throwaway part starts empty, and the helper runs `SYSTEM STOP MERGES` and `SYSTEM STOP TTL MERGES` on it before `RESTORE`. A merge that ran during or after the restore could drop rows: a ReplacingMergeTree or CollapsingMergeTree table folds rows, and a TTL merge deletes old ones. Either would fail the test falsely.
+   - ClickHouse does not document whether a server-wide stop also covers tables that `RESTORE` creates afterwards. The first PR tests this on the pinned LTS lines.
+   - If it does not, the restore is done in two steps: `RESTORE … SETTINGS structure_only = true` creates the empty tables, `SYSTEM STOP MERGES` and `SYSTEM STOP TTL MERGES` run on each of them, then `RESTORE … SETTINGS allow_non_empty_tables = true` loads the data.
+3. **Restore** into the throwaway part.
+4. **Count** every table's rows as `sum(rows)` over its active parts in `system.parts`, not `count()`. Compare with the counts saved at backup time. The test passes only if every table is there with the same number of rows.
 
 This is the issue's "row counts, not file counts".
 
@@ -134,7 +136,8 @@ This is the issue's "row counts, not file counts".
 - **Docker Hub serves the pinned tag.** A pull that fails leaves the part on its current version (the existing deploy rule). A new part says the image could not be fetched.
 - **The volume has room for the backup copy.** Checked first (section 4). If there is no room, the backup fails with a message and the last good one stays.
 - **Each part in a backup carries its row count in `count.txt`.** True for MergeTree parts, which is what `BACKUP` copies. If a part had none, the backup's count for that table is marked unknown and the restore test fails it with that reason rather than passing it.
-- **The server has 1 GB free for the restore test.** Checked before each run. If not, the test is skipped with the reason and the test-skipped alert fires; the backups themselves go on.
+- **The server has room for the restore test: 1 GB of free memory, and free disk of twice the backup's size.** Checked before each run. If not, the test is skipped with the reason and the test-skipped alert fires; the backups themselves go on.
+- **Merges stay stopped on the throwaway part for the tables `RESTORE` creates.** Not documented. The first PR's test settles it, and if it does not hold, the two-step restore in section 4 is used.
 - **Access entities might not be in a backup.** The design does not depend on it: the users are re-created from Stackstead's list after every restore.
 
 ## Order of work (one PR each, into release/1.8.0)
