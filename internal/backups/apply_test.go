@@ -845,7 +845,7 @@ func TestClosedDatabasesAfterTheSwitchSayHowTheyOpen(t *testing.T) {
 		}
 		return answer(s, j)
 	}
-	const words = "shop stays closed until you Undo or deploy again."
+	const words = "shop in notes-db stays closed until you Undo or deploy again."
 	// The deploy that switches fails.
 	id := a.ready(t, []string{"volumes"})
 	deploy := a.d.Deploy

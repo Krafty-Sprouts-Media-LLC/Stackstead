@@ -529,18 +529,20 @@ func closedWords(x Restore) string {
 		return " The live databases it closed for its last copy open again as soon as the server answers."
 	}
 	var names []string
+	n := 0
 	for _, m := range x.detail.Members {
 		if len(m.Kept) > 0 && !slices.Contains(x.detail.Skip, m.Live) {
-			names = append(names, m.Kept...)
+			names = append(names, strings.Join(m.Kept, ", ")+" in "+m.Name)
+			n += len(m.Kept)
 		}
 	}
-	if len(names) == 0 {
+	switch n {
+	case 0:
 		return ""
-	}
-	if len(names) == 1 {
+	case 1:
 		return " " + names[0] + " stays closed until you Undo or deploy again."
 	}
-	return " " + strings.Join(names, ", ") + " stay closed until you Undo or deploy again."
+	return " " + strings.Join(names, "; ") + " stay closed until you Undo or deploy again."
 }
 
 // stillClosed ends the message of an Apply whose kept databases could not
