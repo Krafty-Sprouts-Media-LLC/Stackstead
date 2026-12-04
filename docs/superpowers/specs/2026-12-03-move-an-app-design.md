@@ -1,6 +1,6 @@
 # Move an app to another server (#546): design
 
-Status: design, sixth round. The owner answered the five questions on
+Status: design, seventh round. The owner answered the five questions on
 2026-12-04. The main session's reviews asked for seven changes, then three
 more (A's quiet time as a lease, A kept running until visitors move,
 writes revoked, A's forward routes), then three more (short Redis pauses
@@ -9,7 +9,10 @@ named for the owner: after the disarm A has no time limit of its own), then
 one more (a Redis pause that lapsed answers "not quiet"), then five more
 (Redis stays paused until A removes it, `run_id` and the helper's own clock
 at the commit, a margin under the pause length, and three rows in Outside
-systems); all are written in below. Nothing in it is built yet. The drawing is the V7 one
+systems), then six more (part users that own objects, a committed move
+never undone, Stackstead's own superuser tools blocked, "End the quiet time
+on A" only before the commit, how the gap is measured, and proxies and
+certificates in Outside systems); all are written in below. Nothing in it is built yet. The drawing is the V7 one
 (redesign/v7/views/apps.js, the app header's More menu, and
 redesign/v7/views/servers7.js, a server's rows), so nothing is redrawn.
 
@@ -125,6 +128,29 @@ The move is refused, before anything happens, when:
 - a Redis-like part's engine has no `CLIENT PAUSE … WRITE` (Redis before
   6.2): its writes could not be held. The menu says "cache runs a Redis
   too old to pause writes. Upgrade it first.".
+- **a part's own user owns something** in any database of the part (its
+  main database and every second database, #733): a table, sequence,
+  view, function, type or schema. An owner keeps every right whatever is
+  revoked, and any session can turn `default_transaction_read_only` off,
+  so the quiet time could not stop its writes. This happens when a part
+  made tables under `SET ROLE NONE`, or after a pooler's `RESET ALL`: they
+  belong to `app_web`, not to the data role, and the ownership move that
+  gives the main user's objects to the data role (`dataRoleSQL`) does not
+  touch them. The menu names them, at most five and then "and N more":
+  "web owns shop.orders, shop.orders_id_seq. Give them to the data role
+  first." beside a **"Give them to the data role"** action (owners, high
+  risk, confirmed), which runs the same `ALTER … OWNER TO` as
+  `dataRoleSQL`, one database at a time, in a transaction each. The check
+  runs again at step 5, just before the writes are taken away, and a part
+  user that owns something then (made in between) stops the move there,
+  put back as step 5 fails, with the same words.
+
+The confirm also **warns**, without refusing, when sessions outside
+Stackstead log in as a database's main user (seen in `pg_stat_activity`:
+not Stackstead's helper, backups or tools): "Something at 10.0.0.7 logs in
+to db as its main user. Its writes during the quiet time are not stopped,
+and are lost when visitors move to B." The main user is the image's
+superuser; nothing Stackstead does can stop it writing.
 
 **Who can:** owners only, high risk, confirmed (not typed). A move restarts
 every part and changes where visitors go.
@@ -137,7 +163,14 @@ environment is locked, as a restore locks it today:
 - no scheduled backups, retention runs or restore tests of its parts;
 - no deploys, including deploys from a push (they wait and run after the
   move, on whichever server is live);
-- no restores, upgrades, Memory & CPU changes, Stop or Start.
+- no restores, upgrades, Memory & CPU changes, Stop or Start;
+- **no Database changes and no database terminal** for its parts. Both
+  run as the database's main user (Database changes runs `psql -U` the
+  owner, `dbchange.go`), which the quiet time cannot stop, so a change
+  made there during the move would be written on A after the last copy
+  and lost. Each says "Shop is moving to B. Database changes open again
+  when the move ends." The Files and app terminals stay open: they reach
+  the parts, whose writes the quiet time already holds.
 
 The move's own backups are tagged `move` and **kept out of retention** until
 the move ends; then they are ordinary restore points and retention treats
@@ -236,7 +269,8 @@ load, so the quiet time grows with the database's size.
   its own monotonic clock, and Redis's `run_id` from `INFO server`, which
   changes on a restart). At each renewal, and when asked "still quiet", it
   checks that every renewal since step 5 came within **25 seconds** of the
-  one before (5 seconds short of the 30-second pause, so a renewal that is
+  one before, measured from the moment the helper sent the previous
+  `CLIENT PAUSE` to the moment Redis acknowledged the next one (5 seconds short of the 30-second pause, so a renewal that is
   late but inside the pause still counts as a lapse) and that `run_id` is
   the one it recorded at step 5. If a pause lapsed, or Redis restarted, or
   a renewal failed, "confirm still quiet" answers **"not quiet"** with the
@@ -277,16 +311,26 @@ load, so the quiet time grows with the database's size.
   grants to give back or take away, the Redis parts to unpause, and the
   stopped parts to start. Each step is struck off as it is done. A helper
   that starts with a lease on disk keeps A quiet and asks the control server
-  about the move:
-  - the move was abandoned or ended, or the lease ran out before it was
-    disarmed: the helper runs the undo steps left, and A is live again;
+  about the move. **Undo is only for a move that never committed**:
+  - the move was put back, or it ended before 7b's commit, or the lease
+    ran out before it was disarmed: the helper runs the undo steps left,
+    and A is live again;
+  - the move **committed** (7b's switch is written): the helper never
+    undoes. It keeps A quiet, removes the environment's parts as A's new
+    desired state says, then drops the lease. Its undo steps are thrown
+    away, not run: running them would make A writable while visitors write
+    on B;
   - the move goes on, before 7b: the lease goes on from its end time as
     written (a lease that ran out while the helper was down counts as run
     out);
-  - the lease is disarmed: A stays quiet, and the helper waits for the
-    control server, as below;
-  - the control server can't be reached: A stays quiet until the lease's end
-    time as written, then undoes if it was not disarmed.
+  - the lease is disarmed and the helper recorded no commit: it does not
+    know whether the commit happened while it was away, so it keeps A
+    quiet and waits for the control server's answer, which says either
+    committed (as above) or put back (undo). It never decides this on its
+    own;
+  - the control server can't be reached: a lease not yet disarmed keeps A
+    quiet until its end time as written, then undoes; a disarmed one keeps
+    A quiet and goes on asking, with the 10-minute alert below.
 - **The one exception, for the owner: after the disarm, A has no time
   limit of its own.** Once disarmed, A stays read-only until the control
   server ends the quiet time (7b's switch, or a put back after a 7b that
@@ -300,9 +344,15 @@ load, so the quiet time grows with the database's size.
     A has not yet removed its old parts; writes there are held until it
     does.";
   - **"End the quiet time on A"**, owners only, on the move's progress
-    line and in the alert, with a warning: "Shop becomes writable on A
-    again. If visitors already reached Shop on B, what they write on A is
+    line and in the first alert, with a warning: "Shop becomes writable on
+    A again. If visitors already reached Shop on B, what they write on A is
     lost." It runs the helper's undo steps and ends the move as failed.
+    It is offered **only between the disarm and the commit**. The control
+    server refuses it once 7b's switch is written ("Shop has moved to B;
+    its quiet time on A ends when A removes the old parts."), and a helper
+    that recorded the commit refuses it too. The second alert, after the
+    commit, offers nothing to press: A's parts go as soon as its helper
+    answers.
 
 ### If the control server stops part way
 
@@ -362,6 +412,22 @@ helper is older (as for B).
   address says "Points at A; change its DNS to B (IP). A forwards it until
   then."
 
+- **Hosts behind a proxy Stackstead doesn't manage** (Cloudflare proxied
+  in an account Stackstead doesn't keep, a CDN): a lookup shows the proxy's
+  address, never B's, so the rule above would forward for ever. A forwards
+  such a host (one whose lookup shows neither A nor B) for **at most 14
+  days**, and never past 3 days before A's certificate for it runs out
+  (below). The address says "Behind a proxy (the lookup shows 104.16.0.1,
+  not B). Point the proxy's origin at B (IP). A forwards until 18 Dec, then
+  stops." The owners get an alert 3 days before that date, and when it
+  stops: "A stopped forwarding shop.example.com. If its proxy still points
+  at A, visitors get an error."
+- **A's own certificates for forwarded hosts** are not renewed: port 80's
+  challenge goes to B, so A's renewal would fail. A Let's Encrypt
+  certificate is renewed with 30 days left, so A holds one with about 30
+  days or more when forwarding starts; every limit above ends forwarding
+  before it runs out.
+
 The old copy can't be removed while A still forwards an address. The button
 says which addresses still point at A.
 
@@ -400,4 +466,8 @@ view measures volumes. Nothing is removed by itself.
 | Let's Encrypt | can reach B for the challenge | via A's forward of port 80 | B keeps trying; visitors still reach B through A, which serves its own certificate for the host |
 | Redis / Valkey on A | `CLIENT PAUSE <ms> WRITE` holds writes and keeps reads; `INFO server` gives a `run_id` that changes on every restart | both in Redis 6.2+ and every Valkey; Stackstead's Redis-like engines are newer | an engine without `WRITE` pauses refuses the move at "Before it starts"; a changed `run_id` answers "not quiet" before the commit, and after it is the named gap (seconds) above |
 | Clocks of A and the control server | none: every age is measured on one machine (A's monotonic clock for renewals, the control server's for the round trip) | by design | a wall-clock jump on A only matters across a helper restart, and a jump forward makes a lapse, which goes back to A |
+| Let's Encrypt, A's renewals | A's certificate for a forwarded host stays valid while A forwards | A does not renew forwarded hosts (the challenge goes to B); forwarding always ends at least 3 days before its certificate does | if a certificate had already failed to renew, forwarding ends 3 days before it runs out, with the owners told |
+| Proxies Stackstead doesn't manage (Cloudflare proxied elsewhere, a CDN) | someone points the proxy's origin at B | not checkable: the lookup shows the proxy | A forwards at most 14 days, with an alert 3 days before and when it stops |
+| PostgreSQL ownership | parts' own users own nothing, so revoking the data role stops their writes | checked in every database of the part before the start and again at step 5 | the move is refused, naming the objects, with "Give them to the data role" |
+| Clients logging in as a database's main user | none outside Stackstead | checked in `pg_stat_activity` at the start | a warning: their writes in the quiet time are lost |
 | DNS caches of A's address | visitors and resolvers keep A's address after the commit until their cache runs out | true; Cloudflare records Stackstead keeps have a short TTL, other DNS whatever the person set | A forwards them to B (see "Addresses"); A's Redis stays paused until its helper removes it, so nothing they do is written on A |
