@@ -379,3 +379,25 @@ esac
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A restore that fails quoting rows (#1316) says only its first line, with
+// the quoted values hidden: no row reaches the terminal or the journal.
+func TestRehearseFailureQuotesNoRow(t *testing.T) {
+	t.Setenv("STACKSTEAD_RESTORE_ACCESS_KEY_ID", "id")
+	t.Setenv("STACKSTEAD_RESTORE_SECRET_KEY", "secret")
+	w := newRehearsalWorld(t)
+	d := w.deps()
+	d.LoadDump = func(context.Context, io.Reader) error {
+		return errors.New("pg_restore: error: COPY failed for table \"people\": invalid input syntax: \"alice@example.com\"\nCONTEXT: COPY people, line 3: \"3\talice@example.com\tsecret-value\"")
+	}
+	err := rehearse(context.Background(), w.cfg, []string{"start", "--kit", w.kit(), "--report", filepath.Join(t.TempDir(), "r.txt")}, io.Discard, d)
+	if err == nil {
+		t.Fatal("a failed restore passed")
+	}
+	if s := err.Error(); strings.Contains(s, "alice@example.com") || strings.Contains(s, "secret-value") || strings.Contains(s, "\n") {
+		t.Fatalf("the error quotes a row: %q", s)
+	}
+	if !strings.Contains(err.Error(), "COPY failed") || !strings.Contains(err.Error(), "--remove-rehearsal") {
+		t.Fatalf("the error no longer says what failed or what to do: %q", err)
+	}
+}

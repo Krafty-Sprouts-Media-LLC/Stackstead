@@ -239,3 +239,24 @@ func TestMarkerIsSeen(t *testing.T) {
 		t.Fatal("not marked after Mark")
 	}
 }
+
+// Errors from pg_restore or the bucket can quote a row (#1316): only their
+// first line is kept, and quoted values are hidden.
+func TestQuietKeepsNoRowData(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"pg_restore: error: COPY failed for table \"people\": ERROR:  invalid input syntax for type integer: \"alice@example.com\"\nCONTEXT:  COPY people, line 3: \"3\talice@example.com\tsecret\"",
+			`pg_restore: error: COPY failed for table "…": ERROR:  invalid input syntax for type integer: "…"`},
+		{"ERROR: duplicate key value violates unique constraint \"people_email_key\" (SQLSTATE 23505)\nDETAIL: Key (email)=(bob@example.com) already exists.",
+			`ERROR: duplicate key value violates unique constraint "…" (SQLSTATE 23505)`},
+		{"Key (email)=(bob@example.com) already exists", "Key (…)=(…) already exists"},
+		{"The specified key 'stackstead/w/people.csv' does not exist", "The specified key '…' does not exist"},
+		{"plain error", "plain error"},
+	} {
+		if got := Quiet(errors.New(c.in)); got != c.want {
+			t.Errorf("Quiet(%q)\n got %q\nwant %q", c.in, got, c.want)
+		}
+	}
+	if Quiet(nil) != "" {
+		t.Error("nil")
+	}
+}

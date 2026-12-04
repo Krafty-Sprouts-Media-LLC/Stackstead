@@ -109,7 +109,8 @@ func rehearse(ctx context.Context, cfg config.Config, args []string, stdout io.W
 	_, _ = fmt.Fprintln(stdout, "Reading the backups, without a lock: nothing is written to the bucket...")
 	got, err := p.Run(ctx, kit, repo, at)
 	if err != nil {
-		return fmt.Errorf("%w. Remove what was restored with: install-control.sh --remove-rehearsal", err)
+		// pg_restore's and the bucket's words can quote a row: never said in full (#1316).
+		return fmt.Errorf("%s. Remove what was restored with: install-control.sh --remove-rehearsal", rehearsal.Quiet(err))
 	}
 	report.Timed("restore", time.Since(started))
 	made := "a version from before backups were tagged"
@@ -131,21 +132,21 @@ func rehearse(ctx context.Context, cfg config.Config, args []string, stdout io.W
 	restored := rehearsal.Line{Name: "Restored", OK: true,
 		Text: "the database loaded, this version brought it up to date, and the restored master key is the kit's"}
 	if err := db.Migrate(ctx, pool); err != nil {
-		restored = rehearsal.Line{Name: "Restored", Text: "the database loaded, but this version could not bring it up to date: " + err.Error()}
+		restored = rehearsal.Line{Name: "Restored", Text: "the database loaded, but this version could not bring it up to date: " + rehearsal.Quiet(err)}
 	}
 	report.Timed("database changes", time.Since(t))
 	// The copy's own backup goes off, as after a rebuild: it could never
 	// write to the live bucket here (serve never starts), and stays off if
 	// this machine is later made a control server by hand.
 	if _, err := control.AfterRebuild(ctx, pool, cfg.PublicURL); err != nil && restored.OK {
-		restored = rehearsal.Line{Name: "Restored", Text: "the database loaded and was brought up to date, but the copy's own backup could not be turned off: " + err.Error()}
+		restored = rehearsal.Line{Name: "Restored", Text: "the database loaded and was brought up to date, but the copy's own backup could not be turned off: " + rehearsal.Quiet(err)}
 	}
 	report.Add(restored)
 
 	t = time.Now()
 	box, err := secrets.LoadOrCreateKey(filepath.Join(cfg.DataDir, "master.key"))
 	if err != nil {
-		report.Add(rehearsal.Line{Name: "The recovery key opens the secrets", Text: "the restored master key could not be read: " + err.Error()})
+		report.Add(rehearsal.Line{Name: "The recovery key opens the secrets", Text: "the restored master key could not be read: " + rehearsal.Quiet(err)})
 	} else {
 		report.Add(rehearsal.Counts(ctx, pool), rehearsal.Secrets(ctx, pool, box))
 		report.Add(rehearsal.Storages(ctx, pool, box, d.List)...)
