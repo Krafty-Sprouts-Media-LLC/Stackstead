@@ -125,6 +125,10 @@ func (s *Scheduler) Run(ctx context.Context) {
 // can no longer arrive. Leftover restore-test copies are removed and recorded
 // as skipped (Phase 8 rest).
 func (s *Scheduler) Recover(ctx context.Context) error {
+	// Only what the previous control server left: a restore claimed since
+	// this one started (the web server comes up while this runs) is its own
+	// (review of #1369).
+	started := s.d.now()
 	if _, err := s.d.Pool.Exec(ctx, `update backup_runs set status = 'failed', finished_at = $1,
 		reason = 'The control server restarted during this backup, so its result was lost. The next run backs it up again.'
 		where status = 'running'`, s.d.now()); err != nil {
@@ -139,11 +143,25 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	if err := s.d.recoverRevives(ctx); err != nil {
 		return err
 	}
-	_, err := s.d.Pool.Exec(ctx, `update restores set state = 'failed', updated_at = $1,
-		error = 'The control server restarted while this restore was ' || state || ', so it stopped there. Discard it, or use Undo if it had started switching.'
-			|| case when (detail->>'closed')::boolean then ' The live databases it closed for its last copy open again as soon as the server answers.' else '' end
-		where state in ('preparing', 'checking', 'applying') and not test`, s.d.now())
-	return err
+	rows, err := s.d.Pool.Query(ctx, `select `+restoreCols+` from restores
+		where state in ('preparing', 'checking', 'applying') and not test and updated_at <= $1`, started)
+	if err != nil {
+		return err
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Restore, error) { return scanRestore(r) })
+	if err != nil {
+		return err
+	}
+	for _, x := range list {
+		msg := "The control server restarted while this restore was " + x.State + ", so it stopped there. Discard it, or use Undo if it had started switching." + closedWords(x)
+		// One that fails is logged and the rest go on: nothing runs this
+		// again until the next start.
+		if _, err := s.d.Pool.Exec(ctx, `update restores set state = 'failed', updated_at = $2, error = $3
+			where id = $1 and state in ('preparing', 'checking', 'applying') and updated_at <= $4`, x.ID, s.d.now(), msg, started); err != nil {
+			s.d.logf("backups: restore %s: could not close it after the restart: %v", x.ID, err)
+		}
+	}
+	return nil
 }
 
 // Tick does one round.
