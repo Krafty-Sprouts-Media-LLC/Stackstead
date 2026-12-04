@@ -71,7 +71,7 @@ func Quiet(err error) string {
 }
 
 // otherQuotes are the quote marks translated messages use.
-var otherQuotes = []string{"»", "«", "“", "”", "„", "‘", "’", "‹", "›"}
+var otherQuotes = []string{"»", "«", "“", "”", "„", "‚", "‘", "’", "‹", "›", "「", "」"}
 
 func otherQuote(s string) bool {
 	for _, q := range otherQuotes {
@@ -82,13 +82,14 @@ func otherQuote(s string) bool {
 	return false
 }
 
-// errorFirst puts the line that says what failed first: pg_restore first
+// errorFirst puts pg_restore's own error line first (never a server's
+// NOTICE that happens to say "error:"): pg_restore first
 // says where it was ("while PROCESSING TOC", "from TOC entry"), and only
 // then "error: COPY failed for table ...". Quiet keeps the first line.
 func errorFirst(msg string) string {
 	lines := strings.Split(msg, "\n")
 	for i, l := range lines {
-		if strings.Contains(l, "error:") {
+		if strings.HasPrefix(l, "pg_restore: error:") {
 			return strings.Join(append(append([]string{l}, lines[:i]...), lines[i+1:]...), "\n")
 		}
 	}

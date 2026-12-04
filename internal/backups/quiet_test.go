@@ -35,6 +35,7 @@ func TestQuietKeepsNoRowData(t *testing.T) {
 		{"ERROR:  ungültige Eingabesyntax für Typ integer: »alice@example.com«", "ERROR:  ungültige Eingabesyntax für Typ integer: «…»"},
 		{"ERREUR:  syntaxe en entrée invalide pour le type integer : « alice@example.com »", "ERREUR:  syntaxe en entrée invalide pour le type integer : «…»"},
 		{"ERROR: for type integer: “alice”", "ERROR: for type integer: «…»"},
+		{"für Typ integer: ‚alice‘", "für Typ integer: «…»"},
 		{"plain error", "plain error"},
 	} {
 		if got := backups.Quiet(errors.New(c.in)); got != c.want {
@@ -53,6 +54,10 @@ func TestErrorFirstNamesTheTable(t *testing.T) {
 	got := backups.Quiet(errors.New(backups.ErrorFirst(out)))
 	if want := `pg_restore: error: COPY failed for table "people": ERROR:  invalid input syntax for type integer: "…"`; got != want {
 		t.Fatalf("got %q\nwant %q", got, want)
+	}
+	// A server's notice saying "error:" is not moved up.
+	if got := backups.ErrorFirst("NOTICE:  error: alice@example.com\npg_restore: error: could not execute query"); got != "pg_restore: error: could not execute query\nNOTICE:  error: alice@example.com" {
+		t.Fatalf("got %q", got)
 	}
 	if backups.ErrorFirst("no error line") != "no error line" {
 		t.Fatal("changed a message with no error line")
