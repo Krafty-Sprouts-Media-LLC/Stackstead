@@ -5,17 +5,27 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-func TestSecurityUpdatesOn(t *testing.T) {
-	for conf, want := range map[string]bool{
-		"APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n": true,
-		"APT::Periodic::Unattended-Upgrade \"0\";":                                               false,
-		"APT::Periodic::Update-Package-Lists \"1\";":                                             false,
-		"// APT::Periodic::Unattended-Upgrade \"1\";":                                            false,
+func TestSecurityUpdatesSetting(t *testing.T) {
+	on := `APT::Periodic::Unattended-Upgrade "1";`
+	off := `APT::Periodic::Unattended-Upgrade "0";`
+	for name, c := range map[string]struct {
+		confs []string
+		want  bool
+	}{
+		"one file on":               {[]string{"APT::Periodic::Update-Package-Lists \"1\";\n" + on}, true},
+		"off":                       {[]string{off}, false},
+		"never set":                 {[]string{`APT::Periodic::Update-Package-Lists "1";`}, false},
+		"commented out":             {[]string{"// " + on}, false},
+		"in another file":           {[]string{`APT::Periodic::Update-Package-Lists "1";`, on}, true},
+		"the later file wins (off)": {[]string{on, off}, false},
+		"the later file wins (on)":  {[]string{off, on}, true},
 	} {
-		if on, ok := securityUpdatesOn(conf); !ok || on != want {
-			t.Errorf("%q: on = %v, want %v", conf, on, want)
+		if got := securityUpdatesSetting(c.confs); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
 	}
 }
@@ -32,25 +42,89 @@ func TestNextRun(t *testing.T) {
 	}
 }
 
+// aptMachine answers for a machine: its apt.conf.d files, whether the program is
+// installed, what systemctl says of the timer, and the next run.
+func aptMachine(files map[string]string, installed bool, timer string, next string) secHost {
+	return secHost{
+		listDir: func(string) ([]string, error) {
+			if files == nil {
+				return nil, errors.New("no such directory")
+			}
+			var out []string
+			for n := range files {
+				out = append(out, n)
+			}
+			return out, nil
+		},
+		read: func(p string) ([]byte, error) {
+			for n, c := range files {
+				if p == aptConfDir+"/"+n {
+					return []byte(c), nil
+				}
+			}
+			return nil, errors.New("no file")
+		},
+		exists: func(string) bool { return installed },
+		run: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if args[0] == "is-enabled" {
+				if timer == "" {
+					return nil, errors.New("no systemd")
+				}
+				return []byte(timer + "\n"), errors.New("exit status 1") // a non-zero exit still prints the word
+			}
+			if next == "" {
+				return nil, errors.New("no systemd")
+			}
+			return []byte(next), nil
+		},
+		now: func() time.Time { return time.Unix(1796300000, 0) },
+	}
+}
+
 func TestReadSecurityUpdates(t *testing.T) {
-	file := func(s string, err error) func(string) ([]byte, error) {
-		return func(string) ([]byte, error) { return []byte(s), err }
-	}
-	run := func(out string, err error) func(context.Context, string, ...string) ([]byte, error) {
-		return func(context.Context, string, ...string) ([]byte, error) { return []byte(out), err }
-	}
+	on := map[string]string{"20auto-upgrades": `APT::Periodic::Unattended-Upgrade "1";`}
 	ctx := context.Background()
-	if got := readSecurityUpdates(ctx, file("", errors.New("no file")), run("", nil)); got != nil {
+	if got := readSecurityUpdates(ctx, aptMachine(nil, true, "enabled", "")); got != nil {
 		t.Fatalf("not apt based: %+v, want nil (cannot tell)", got)
 	}
-	got := readSecurityUpdates(ctx, file(`APT::Periodic::Unattended-Upgrade "1";`, nil), run("NextElapseUSecRealtime=@1796363652", nil))
-	if got == nil || !got.On || got.NextAt == nil {
+	if got := readSecurityUpdates(ctx, aptMachine(on, true, "", "")); got != nil {
+		t.Fatalf("no systemd: %+v, want nil (cannot tell)", got)
+	}
+	got := readSecurityUpdates(ctx, aptMachine(on, true, "enabled", "NextElapseUSecRealtime=@1796363652"))
+	if got == nil || !got.On || got.NextAt == nil || !got.NextAt.Equal(time.Unix(1796363652, 0)) {
 		t.Fatalf("on: %+v", got)
 	}
-	if got := readSecurityUpdates(ctx, file(`APT::Periodic::Unattended-Upgrade "1";`, nil), run("", errors.New("no systemd"))); got == nil || !got.On || got.NextAt != nil {
+	if got := readSecurityUpdates(ctx, aptMachine(on, true, "enabled", "")); got == nil || !got.On || got.NextAt != nil {
 		t.Fatalf("on without a time: %+v", got)
 	}
-	if got := readSecurityUpdates(ctx, file(`APT::Periodic::Unattended-Upgrade "0";`, nil), run("never called", nil)); got == nil || got.On || got.NextAt != nil {
-		t.Fatalf("off: %+v", got)
+	if got := readSecurityUpdates(ctx, aptMachine(on, true, "enabled", "NextElapseUSecRealtime=@1796200000")); got == nil || !got.On || got.NextAt != nil {
+		t.Fatalf("a next run in the past is left out: %+v", got)
+	}
+	// The setting in another file than 20auto-upgrades counts.
+	if got := readSecurityUpdates(ctx, aptMachine(map[string]string{"02periodic": `APT::Periodic::Unattended-Upgrade "1";`}, true, "enabled", "")); got == nil || !got.On {
+		t.Fatalf("setting in 02periodic: %+v", got)
+	}
+	// Not claimed when any of the three is missing.
+	for name, h := range map[string]secHost{
+		"timer disabled":    aptMachine(on, true, "disabled", "NextElapseUSecRealtime=@1796363652"),
+		"timer masked":      aptMachine(on, true, "masked", "NextElapseUSecRealtime=@1796363652"),
+		"setting off":       aptMachine(map[string]string{"20auto-upgrades": `APT::Periodic::Unattended-Upgrade "0";`}, true, "enabled", ""),
+		"program not there": aptMachine(on, false, "enabled", ""),
+	} {
+		if got := readSecurityUpdates(ctx, h); got == nil || got.On || got.NextAt != nil {
+			t.Errorf("%s: %+v, want off", name, got)
+		}
+	}
+}
+
+// The hello carries what the helper found about security updates.
+func TestHelloCarriesSecurityUpdates(t *testing.T) {
+	was := lookSecurityUpdates
+	defer func() { lookSecurityUpdates = was }()
+	at := time.Unix(1796363652, 0).UTC()
+	lookSecurityUpdates = func(context.Context) *proto.SecurityUpdates { return &proto.SecurityUpdates{On: true, NextAt: &at} }
+	h, err := NewSystemCollector("").Hello()
+	if err != nil || h.SecurityUpdates == nil || !h.SecurityUpdates.On || !h.SecurityUpdates.NextAt.Equal(at) {
+		t.Fatalf("hello = %+v (%v)", h.SecurityUpdates, err)
 	}
 }

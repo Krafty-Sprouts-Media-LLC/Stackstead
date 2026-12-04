@@ -126,12 +126,18 @@ describe('one server', () => {
 	})
 
 	it('says when security updates install, that they are off, or nothing when it cannot tell (#863)', async () => {
-		const nextAt = '2026-12-04T06:34:12Z'
+		const nextAt = new Date(Date.now() + 5 * 3_600_000).toISOString()
 		api({ ...server(), securityUpdates: { on: true, nextAt } } as ReturnType<typeof server>)
 		renderAt('/w1/servers/s1')
-		expect(
-			await screen.findByText(`Security updates install by themselves at ${clock(nextAt)} your time`),
-		).toBeInTheDocument()
+		expect(await screen.findByText(`Security updates at ${clock(nextAt)} your time`)).toBeInTheDocument()
+	})
+
+	it('says they run, with no time, when the reported next run is already past (#863)', async () => {
+		const past = new Date(Date.now() - 3_600_000).toISOString()
+		api({ ...server(), securityUpdates: { on: true, nextAt: past } } as ReturnType<typeof server>)
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText('Security updates run by themselves')).toBeInTheDocument()
+		expect(screen.queryByText(/your time/)).not.toBeInTheDocument()
 	})
 
 	it('says security updates are off (#863)', async () => {

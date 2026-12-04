@@ -435,7 +435,8 @@ function steady(vals: (number | null)[] | undefined): string {
 function securityNote(u: { on: boolean; nextAt?: string } | undefined): string | undefined {
 	if (!u) return undefined
 	if (!u.on) return 'Security updates are off on this server'
-	return u.nextAt
-		? `Security updates install by themselves at ${clock(u.nextAt)} your time`
-		: 'Security updates install by themselves'
+	// Said when the helper connected, so a time already past says nothing rather than a stale one.
+	return u.nextAt && new Date(u.nextAt).getTime() > Date.now()
+		? `Security updates at ${clock(u.nextAt)} your time`
+		: 'Security updates run by themselves'
 }

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -17,16 +18,19 @@ import (
 
 var unattendedRE = regexp.MustCompile(`(?m)^\s*APT::Periodic::Unattended-Upgrade\s+"(\d+)"`)
 
-// securityUpdatesOn reads /etc/apt/apt.conf.d/20auto-upgrades: on when
-// Unattended-Upgrade is set to a number above 0. It reports ok false when the
-// file is not there (not an apt-based server, or the package is not set up).
-func securityUpdatesOn(conf string) (on, ok bool) {
-	m := unattendedRE.FindStringSubmatch(conf)
-	if m == nil {
-		return false, true
+// securityUpdatesSetting is apt's Unattended-Upgrade setting as its
+// configuration files give it: apt reads /etc/apt/apt.conf.d in name order and
+// the last one to set it wins (02periodic, 20auto-upgrades, 50unattended-...).
+// Never set means off.
+func securityUpdatesSetting(confs []string) bool {
+	on := false
+	for _, conf := range confs {
+		for _, m := range unattendedRE.FindAllStringSubmatch(conf, -1) {
+			n, _ := strconv.Atoi(m[1])
+			on = n > 0
+		}
 	}
-	n, _ := strconv.Atoi(m[1])
-	return n > 0, true
+	return on
 }
 
 // nextRun reads the unix time `systemctl show --timestamp=unix` gives for a
@@ -42,34 +46,79 @@ func nextRun(show string) *time.Time {
 	return &t
 }
 
-// readSecurityUpdates looks at this server; nil when it cannot tell. run
-// runs a command and returns its output.
-func readSecurityUpdates(ctx context.Context, read func(string) ([]byte, error), run func(context.Context, string, ...string) ([]byte, error)) *proto.SecurityUpdates {
-	raw, err := read("/etc/apt/apt.conf.d/20auto-upgrades")
+// secHost is what readSecurityUpdates asks of the machine, so a test can
+// answer for it.
+type secHost struct {
+	listDir func(dir string) ([]string, error)
+	read    func(path string) ([]byte, error)
+	exists  func(path string) bool
+	run     func(ctx context.Context, name string, args ...string) ([]byte, error)
+	now     func() time.Time
+}
+
+const aptConfDir = "/etc/apt/apt.conf.d"
+
+// readSecurityUpdates looks at this server; nil when it cannot tell (not apt
+// based, or no systemd). "On" is claimed only when all three are true: the
+// unattended-upgrade program is installed, apt's setting turns it on (read
+// from every apt.conf.d file), and the systemd timer that runs it is enabled
+// (not disabled, not masked). A next run already past is left out.
+func readSecurityUpdates(ctx context.Context, h secHost) *proto.SecurityUpdates {
+	names, err := h.listDir(aptConfDir)
 	if err != nil {
 		return nil
 	}
-	on, ok := securityUpdatesOn(string(raw))
-	if !ok {
-		return nil
+	sort.Strings(names)
+	var confs []string
+	for _, n := range names {
+		if b, err := h.read(aptConfDir + "/" + n); err == nil {
+			confs = append(confs, string(b))
+		}
 	}
-	out := &proto.SecurityUpdates{On: on}
-	if on {
-		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		defer cancel()
-		if b, err := run(ctx, "systemctl", "show", "--timestamp=unix", "-p", "NextElapseUSecRealtime", "apt-daily-upgrade.timer"); err == nil {
-			out.NextAt = nextRun(string(b))
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	state, _ := h.run(ctx, "systemctl", "is-enabled", "apt-daily-upgrade.timer")
+	word := strings.TrimSpace(string(state))
+	if word == "" {
+		return nil // no systemd, or it did not answer: cannot tell
+	}
+	out := &proto.SecurityUpdates{On: h.exists("/usr/bin/unattended-upgrade") && securityUpdatesSetting(confs) && word == "enabled"}
+	if out.On {
+		if b, err := h.run(ctx, "systemctl", "show", "--timestamp=unix", "-p", "NextElapseUSecRealtime", "apt-daily-upgrade.timer"); err == nil {
+			if at := nextRun(string(b)); at != nil && at.After(h.now()) {
+				out.NextAt = at
+			}
 		}
 	}
 	return out
 }
+
+// lookSecurityUpdates is what a hello asks; a test swaps it.
+var lookSecurityUpdates = securityUpdates
 
 // securityUpdates is readSecurityUpdates on this machine; nil off Linux.
 func securityUpdates(ctx context.Context) *proto.SecurityUpdates {
 	if runtime.GOOS != "linux" {
 		return nil
 	}
-	return readSecurityUpdates(ctx, os.ReadFile, func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		return exec.CommandContext(ctx, name, args...).Output()
+	return readSecurityUpdates(ctx, secHost{
+		listDir: func(dir string) ([]string, error) {
+			es, err := os.ReadDir(dir)
+			var out []string
+			for _, e := range es {
+				if !e.IsDir() {
+					out = append(out, e.Name())
+				}
+			}
+			return out, err
+		},
+		read:   os.ReadFile,
+		exists: func(p string) bool { _, err := os.Stat(p); return err == nil },
+		run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			// Output keeps what the command printed when it exits non-zero:
+			// "disabled" and "masked" come with a failing exit.
+			return exec.CommandContext(ctx, name, args...).Output()
+		},
+		now: time.Now,
 	})
 }
