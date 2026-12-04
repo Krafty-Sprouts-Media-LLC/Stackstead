@@ -21,6 +21,7 @@ description: Hear about a broken app before a visitor does, once when it starts 
 | **Crashing** | copies of an app stop 3 times in 15 minutes | 15 minutes without one |
 | **Stopped** | an app that should run has no running copy for 3 minutes | it runs |
 | **Not reporting** | a server sends nothing for 5 minutes | it reports |
+| **Every site on a server down** | every address checked on one server, at least 2, fails at the same time | one of them answers for 5 minutes |
 | **A disk will be full soon** | at its pace over the last 7 days, a server's disk will be full within 14 days (wakes within 3 days) | more than 21 days away, and under 90% |
 | **Disk nearly full** | over 95% | under 90% |
 | **Deploy failed** | a deploy does not finish | the next one succeeds |
@@ -34,6 +35,8 @@ description: Hear about a broken app before a visitor does, once when it starts 
 Until an app has a usual for an hour (below), Errors and Slow use fixed numbers: over 5% failing, and over 3 seconds (ending under 1.5 seconds). Visitors stop coming waits for a usual.
 
 A rule ends at a lower point than it starts, so a value that hovers near the line does not open and close an alert again and again.
+
+**When a whole server is down**, you get one alert about the server instead of one per app. While a server is unreachable (ports 80 and 443 fail from outside) or every site on it is down, each app's own Site down, Errors and Slow alerts wait under the server's alert. They are sent if they are still open when the server's alert ends. Uptime checks run from the control server, so they see a server go down only when the control server runs on another machine.
 
 **During a deploy**, an app's Errors, Stopped and Crashing wait until it ends: a deploy stops copies on purpose.
 
@@ -49,7 +52,7 @@ So a report page that always takes 2 seconds is not slow at 2.5, a quiet night i
 
 **Nothing got quieter.** Usual levels only add alerts or keep the old line. Over 5% failing is still an outage, at once, and an alert already open about failing requests that crosses 5% is sent again straight away as an outage. Without a usual, Slow is still over 3 seconds.
 
-**Visitors stop coming** waits while something else already explains it: the app is being deployed or ended a deploy in the last 15 minutes, it has no running copy, it is stopped or crashing, its site is down, its server is not reporting or unreachable. It also waits while the server's own samples do not cover the whole 15 minutes, since missing numbers are unknown, not zero. One cause wakes you once.
+**Visitors stop coming** waits while something else already explains it: the app is being deployed or ended a deploy in the last 15 minutes, it has no running copy, it is stopped or crashing, its site is down, its server is not reporting or unreachable, or every site on it is down. It also waits while the server's own samples do not cover the whole 15 minutes, since missing numbers are unknown, not zero. One cause wakes you once.
 
 **A disk will be full soon** looks at the disk's daily use over the last 7 days, leaving out days it shrank, and needs 3 days of history with 2 that grew. The server's **Disk** figure says it too: "130 of 160 GB, full in about 21 days", or "not filling". **Disk nearly full** at 95% is unchanged.
 

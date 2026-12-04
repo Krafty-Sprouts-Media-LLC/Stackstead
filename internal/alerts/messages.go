@@ -60,6 +60,11 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			"Visitors reach " + name + " on ports 80 and 443 again, back after " + after + ".",
 			"Its apps' addresses open, and https certificates can be issued.",
 			"Nothing to do."
+	case KindSitesDown:
+		return "Sites answer again: " + name,
+			"The sites on " + name + " answer again, back after " + after + ".",
+			"Visitors can use its apps again; each site's own alert closes as it answers.",
+			"Nothing to do."
 	case KindLimit:
 		return "Back under your limit: " + name,
 			name + " is back under your limit, after " + after + ".",
