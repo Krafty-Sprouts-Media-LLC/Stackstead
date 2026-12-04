@@ -63,6 +63,7 @@ func (c *SystemCollector) Hello() (proto.Hello, error) {
 	if du, err := disk.Usage(c.diskPath); err == nil {
 		h.DiskTotalBytes = du.Total
 	}
+	h.SecurityUpdates = lookSecurityUpdates(context.Background())
 	return h, nil
 }
 
