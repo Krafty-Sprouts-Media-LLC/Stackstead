@@ -102,8 +102,16 @@ func registerApprovals(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			state, reason, err := room(ctx, tx, p, r.MaxOpen, p.server)
+			// The rules as they are now: off, no app domain or "never" since
+			// it asked means no preview, approved or not.
+			state, reason, err := gate(ctx, tx, p, r)
 			if err != nil {
+				return actions.Result{}, err
+			}
+			if state != "" {
+				return actions.Result{}, actions.Invalid(reason)
+			}
+			if state, reason, err = room(ctx, tx, p, r.MaxOpen, p.server); err != nil {
 				return actions.Result{}, err
 			}
 			if _, err := tx.Exec(ctx, `update previews set state = $2, reason = $3, approved_sha = head_sha, approved_at = now(), updated_at = now() where id = $1`,

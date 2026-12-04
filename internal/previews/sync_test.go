@@ -73,6 +73,11 @@ func following(t *testing.T) *follow {
 	f := setup(t)
 	f.appDomain(t)
 	f.fromGitHub(t)
+	// Installation 42 is the workspace's.
+	if _, err := f.pool.Exec(context.Background(), `insert into github_installations (id, workspace_id, installation_id, account_login, account_type)
+		values ($1, $2, 42, 'acme', 'Organization')`, uuid.Must(uuid.NewV7()), f.ws); err != nil {
+		t.Fatal(err)
+	}
 	f.must(t, as(tenancy.RoleAdmin), "previews.set", map[string]any{"projectId": f.project, "on": true})
 	g := &gh{prs: map[int]github.PullRequest{}}
 	fl := &follow{fixture: f, gh: g, now: time.Now()}
@@ -396,5 +401,146 @@ func TestFollow_NothingChangesWhenGitHubFails(t *testing.T) {
 	fl.deliver(t, 12)
 	if s, _ := fl.preview(t, 12); s != previews.StateReady {
 		t.Fatalf("state %q after GitHub failed", s)
+	}
+}
+
+// Review of step 3, 1: a rule changed while a preview waits is the rule
+// it is made under: "never" since it was allowed means no preview.
+func TestFollow_RulesNowGateWaitingAndAllowed(t *testing.T) {
+	fl := following(t)
+	ctx := context.Background()
+	admin := as(tenancy.RoleAdmin)
+	fl.must(t, admin, "previews.set", map[string]any{"projectId": fl.project, "maxOpen": 1})
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12)
+	fl.gh.prs[61] = fork(open(61, "bbbbbbb1"))
+	fl.gh.prs[62] = fork(open(62, "bbbbbbb2"))
+	fl.deliver(t, 61)
+	fl.deliver(t, 62)
+	fl.must(t, admin, "preview.allow", map[string]any{"previewId": fl.id(t, 61), "sha": "bbbbbbb1"})
+	if s, _ := fl.preview(t, 61); s != previews.StateWaiting {
+		t.Fatalf("#61 %q", s)
+	}
+	// Forks become "never"; #12 closes, so there is room.
+	fl.must(t, admin, "previews.set", map[string]any{"projectId": fl.project, "outside": "never"})
+	if _, err := fl.exec(admin, "preview.allow", map[string]any{"previewId": fl.id(t, 62), "sha": "bbbbbbb2"}); err == nil {
+		t.Fatal("allowed a fork's commit under never")
+	}
+	fl.gh.err = errors.New("GitHub is down") // nothing re-read: the tick alone must hold
+	if _, err := fl.pool.Exec(ctx, `update previews set state = 'closed' where number = 12`); err != nil {
+		t.Fatal(err)
+	}
+	if err := fl.eng.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := fl.preview(t, 61); s != previews.StateNever {
+		t.Fatalf("#61 after never: %q", s)
+	}
+}
+
+// Review of step 3, 2: a long title is cut by characters, never mid-way
+// through one.
+func TestFollow_LongTitleIsCutCleanly(t *testing.T) {
+	fl := following(t)
+	p := open(12, "aaaaaaa1")
+	p.Title = strings.Repeat("a", 299) + "日本語"
+	fl.gh.prs[12] = p
+	fl.deliver(t, 12)
+	var title string
+	_ = fl.pool.QueryRow(context.Background(), `select title from previews where number = 12`).Scan(&title)
+	if title != strings.Repeat("a", 299)+"日" {
+		t.Fatalf("title %q", title)
+	}
+}
+
+// Review of step 3, 3: a read that fails is tried again; what the delivery
+// said is never lost.
+func TestFollow_AFailedReadIsTriedAgain(t *testing.T) {
+	fl := following(t)
+	ctx := context.Background()
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12)
+	fl.gh.err = errors.New("GitHub is down")
+	p := fl.gh.prs[12]
+	p.State = "closed"
+	fl.gh.prs[12] = p
+	fl.deliver(t, 12)
+	var due bool
+	_ = fl.pool.QueryRow(ctx, `select sync_due from previews where number = 12`).Scan(&due)
+	if !due {
+		t.Fatal("the failed read was dropped")
+	}
+	fl.gh.err = nil
+	if _, err := fl.pool.Exec(ctx, `update previews set retry_at = now() - interval '1 second'`); err != nil {
+		t.Fatal(err)
+	}
+	fl.eng.SyncDue(ctx)
+	if s, _ := fl.preview(t, 12); s != previews.StateClosed {
+		t.Fatalf("after GitHub came back: %q", s)
+	}
+}
+
+// Review of step 3, 4: one app's queue never holds a server's places from
+// another app.
+func TestFollow_OneAppsQueueDoesNotBlockAnother(t *testing.T) {
+	fl := following(t)
+	ctx := context.Background()
+	owner, admin := as(tenancy.RoleOwner), as(tenancy.RoleAdmin)
+	fl.must(t, admin, "previews.set", map[string]any{"projectId": fl.project, "maxOpen": 1})
+	// Shop: #1 runs, #2 and #3 wait for Shop's one place.
+	for n := 1; n <= 3; n++ {
+		fl.gh.prs[n] = open(n, "eeeeeee"+string(rune('0'+n)))
+		fl.deliver(t, n)
+	}
+	// Blog, on the same server, previews the same repository.
+	blog := fl.must(t, owner, "project.create", map[string]any{"name": "Blog"})["id"].(uuid.UUID)
+	env := fl.must(t, owner, "environment.create", map[string]any{"projectId": blog, "name": "main", "serverId": fl.srv})["id"].(uuid.UUID)
+	stg := fl.must(t, owner, "environment.create", map[string]any{"projectId": blog, "name": "staging", "serverId": fl.srv})["id"].(uuid.UUID)
+	_ = env
+	web := fl.must(t, owner, "service.create", map[string]any{"environmentId": stg, "name": "web", "image": "app"})["id"].(uuid.UUID)
+	if _, err := fl.pool.Exec(ctx, `update services set source = '{"active":"git","git":{"installationId":42,"repoId":7,"fullName":"acme/shop","branch":"main"}}' where id = $1`, web); err != nil {
+		t.Fatal(err)
+	}
+	fl.must(t, admin, "previews.set", map[string]any{"projectId": blog, "on": true})
+	fl.gh.prs[9] = open(9, "fffffff9")
+	fl.deliver(t, 9)
+	var s string
+	_ = fl.pool.QueryRow(ctx, `select state from previews where project_id = $1 and number = 9`, blog).Scan(&s)
+	if s != previews.StateReady {
+		t.Fatalf("Blog's #9 = %q: Shop's waiting queue held the server", s)
+	}
+}
+
+// Review of step 3, 8: a preview already being made at this commit is not
+// reset by a delivery that changes nothing (a title edit).
+func TestFollow_StartedIsKept(t *testing.T) {
+	fl := following(t)
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12)
+	if _, err := fl.pool.Exec(context.Background(), `update previews set state = 'making' where number = 12`); err != nil {
+		t.Fatal(err)
+	}
+	p := fl.gh.prs[12]
+	p.Title = "A better title"
+	fl.gh.prs[12] = p
+	fl.deliver(t, 12)
+	if s, _ := fl.preview(t, 12); s != "making" {
+		t.Fatalf("state %q", s)
+	}
+}
+
+// Review of step 3, 9: a part from a second repository added after
+// previews were switched on stops new previews.
+func TestFollow_SecondRepositoryAddedLater(t *testing.T) {
+	fl := following(t)
+	ctx := context.Background()
+	api := fl.must(t, as(tenancy.RoleOwner), "service.create", map[string]any{"environmentId": fl.stg, "name": "api", "image": "app"})["id"].(uuid.UUID)
+	if _, err := fl.pool.Exec(ctx, `update services set source = '{"active":"git","git":{"installationId":42,"repoId":8,"fullName":"acme/api","branch":"main"}}' where id = $1`, api); err != nil {
+		t.Fatal(err)
+	}
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12)
+	if s, why := fl.preview(t, 12); s != previews.StateOff || !strings.Contains(why, "more than one repository") {
+		t.Fatalf("state %q %q", s, why)
 	}
 }

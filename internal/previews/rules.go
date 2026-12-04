@@ -193,6 +193,13 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, missing Missing) {
 				p.ID, c.WorkspaceID, r.On, r.From, r.KeepDays, r.Password, r.MaxOpen, r.Outside, hash, sealed); err != nil {
 				return actions.Result{}, err
 			}
+			// Every open preview of the app is read again under the new
+			// rules (review of step 3): one waiting is never made after
+			// previews were switched off or forks set to "never".
+			if _, err := tx.Exec(ctx, `update previews set sync_due = true, retry_at = null where workspace_id = $1 and project_id = $2 and state <> 'closed'`,
+				c.WorkspaceID, p.ID); err != nil {
+				return actions.Result{}, err
+			}
 			words := "Changed the preview rules of " + p.Name + "."
 			switch {
 			case turningOn:
