@@ -33,6 +33,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/mcp"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/previews"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
@@ -341,6 +342,8 @@ func NewRouter(d Deps) *http.ServeMux {
 		ghAccess := &github.Access{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient}
 		services.RegisterSourceActions(d.Actions, ghAccess)
 		apps.RegisterActions(d.Actions, d.Box, ghAccess)
+		previews.RegisterActions(d.Actions, d.Box, ghAccess.PreviewsMissing)
+		s.mountPreviews(h)
 		s.mountApps(h, ghAccess)
 		s.mountGitHub(h)
 		s.mountSources(h)

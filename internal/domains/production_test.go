@@ -572,3 +572,55 @@ func TestDeletedMarkedCopy_KeepsTheNextCopysAddresses(t *testing.T) {
 		t.Fatalf("routes = %v, want the bare address and the kept web-live", routes)
 	}
 }
+
+// Moving production onto a copy takes its secrets out of previews: they are
+// production's now, and production's secrets never reach a preview (#1306).
+func TestMoveProduction_SecretsLeavePreviews(t *testing.T) {
+	f := setup(t)
+	c := f.twoCopies(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `insert into variables (id, workspace_id, environment_id, name, next, in_previews) values ($1, $2, $3, 'STRIPE_KEY', '{"secret":true,"version":1}', true)`,
+		uuid.New(), f.ws, c.liveEnv); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := domains.PlanProductionMove(ctx, f.pool, nil, f.ws, c.project, c.liveEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := admin
+	owner.Role = tenancy.RoleOwner
+	f.must(t, owner, "project.production.move", map[string]any{"projectId": c.project, "environmentId": c.liveEnv, "hash": plan.Hash})
+	var still bool
+	_ = f.pool.QueryRow(ctx, `select in_previews from variables where environment_id = $1 and name = 'STRIPE_KEY'`, c.liveEnv).Scan(&still)
+	if still {
+		t.Fatal("production's secret is still in previews")
+	}
+}
+
+// A preview is never production (#1306).
+func TestMoveProduction_NeverOntoAPreview(t *testing.T) {
+	f := setup(t)
+	c := f.twoCopies(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `update environments set pull_request = 12 where id = $1`, c.liveEnv); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := domains.PlanProductionMove(ctx, f.pool, nil, f.ws, c.project, c.liveEnv); err == nil || !strings.Contains(err.Error(), "never production") {
+		t.Fatalf("plan onto a preview: %v", err)
+	}
+	if _, err := f.pool.Exec(ctx, `update projects set production_env_id = $2 where id = $1`, c.project, c.liveEnv); err == nil {
+		t.Fatal("the database let a preview be production")
+	}
+	// Deleting the marked copy never moves the mark onto a preview.
+	if _, err := f.pool.Exec(ctx, `delete from services where environment_id = $1`, c.prodEnv); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `delete from environments where id = $1`, c.prodEnv); err != nil {
+		t.Fatalf("deleting production beside a preview: %v", err)
+	}
+	var marked *uuid.UUID
+	_ = f.pool.QueryRow(ctx, `select production_env_id from projects where id = $1`, c.project).Scan(&marked)
+	if marked != nil {
+		t.Fatalf("the mark moved to %v, a preview", *marked)
+	}
+}
