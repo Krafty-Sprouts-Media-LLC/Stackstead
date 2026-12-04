@@ -532,4 +532,37 @@ describe('Home, review fixes', () => {
 		const rest = await screen.findByLabelText('And the rest')
 		expect(await within(rest).findByText('Every night finished')).toBeInTheDocument()
 	})
+
+	it('Certificates says all valid and when the next one renews (#862)', async () => {
+		const next = new Date(Date.now() + 41 * 86_400_000 - 3_600_000).toISOString()
+		api({
+			[`GET ${W}/overview?range=1h&compare=day`]: {
+				body: overview({ certificates: { count: 3, notValid: 0, nextRenewAt: next } }),
+			},
+		})
+		renderAt('/w1')
+		const rest = await screen.findByLabelText('And the rest')
+		expect(await within(rest).findByText('All valid')).toBeInTheDocument()
+		expect(within(rest).getByText('Next renews in 41 days, by itself')).toBeInTheDocument()
+	})
+
+	it('Certificates names how many are not valid and points to Addresses', async () => {
+		api({
+			[`GET ${W}/overview?range=1h&compare=day`]: {
+				body: overview({ certificates: { count: 3, notValid: 1, nextRenewAt: null } }),
+			},
+		})
+		renderAt('/w1')
+		const rest = await screen.findByLabelText('And the rest')
+		expect(await within(rest).findByText('1 of 3 not valid')).toBeInTheDocument()
+		expect(within(rest).getByRole('link', { name: 'Addresses' })).toHaveAttribute('href', '/w1/addresses')
+	})
+
+	it('with no certificate known, leaves Certificates out', async () => {
+		api()
+		renderAt('/w1')
+		const rest = await screen.findByLabelText('And the rest')
+		await within(rest).findByText(/No backups are set up yet/)
+		expect(within(rest).queryByText('Certificates')).not.toBeInTheDocument()
+	})
 })

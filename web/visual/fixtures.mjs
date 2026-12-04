@@ -429,6 +429,8 @@ const SERVER = {
 	os: 'Ubuntu',
 	osVersion: '24.04',
 	arch: 'x86_64',
+	// The drawing's "03:00 your time": the next 03:00 on this machine's clock.
+	securityUpdates: { on: true, nextAt: new Date(new Date().setHours(27, 0, 0, 0)).toISOString() },
 	createdAt: ago(60 * 24 * 17),
 	terminalsOn: true,
 	builds: {
@@ -474,6 +476,11 @@ function overview() {
 			p50Ms: times.map((_, i) => wave(86, 6, i)),
 		},
 		lastMinute: { requests: 1935, failedPct: 0.21, p50Ms: 86 },
+		certificates: {
+			count: 6,
+			notValid: 0,
+			nextRenewAt: new Date(Date.now() + 41 * 86_400_000).toISOString(),
+		},
 		// The same hours yesterday (the dashboard asks with compare=day).
 		before: {
 			requests: times.map((_, i) => wave(1820, 60, i + 3)),

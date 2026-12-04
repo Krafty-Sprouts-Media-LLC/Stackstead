@@ -22,7 +22,7 @@ import { Meter } from '@/components/meter'
 import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { buttonVariants } from '@/components/ui/button'
-import { ago, gb } from '@/lib/format'
+import { ago, clock, gb } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
 import { useAppKey } from '@/routes/apps/PartChoice'
@@ -108,7 +108,16 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 			value: `${s.cpuCount} vCPU, ${gb(s.memTotalBytes)}`,
 			note: `${gb(s.diskTotalBytes)} disk${s.arch ? `, ${s.arch}` : ''}`,
 		},
-		...(s.os ? [{ id: 'system', label: 'System', value: `${s.os} ${s.osVersion}, ${s.arch}` }] : []),
+		...(s.os
+			? [
+					{
+						id: 'system',
+						label: 'System',
+						value: `${s.os} ${s.osVersion}, ${s.arch}`,
+						note: securityNote(s.securityUpdates),
+					},
+				]
+			: []),
 		// Only what its helper found: SSH sign-in is not reported, so only the firewall is said.
 		...(s.firewall?.kind
 			? [
@@ -420,4 +429,14 @@ function steady(vals: (number | null)[] | undefined): string {
 	const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
 	const d = mean(known.slice(cut)) - mean(known.slice(0, cut))
 	return d > 10 ? 'Rising' : d < -10 ? 'Falling' : 'Steady'
+}
+
+/** Under System (redesign/v7 servers.js): when security updates install, or that they are off; nothing when the helper could not tell. */
+function securityNote(u: { on: boolean; nextAt?: string } | undefined): string | undefined {
+	if (!u) return undefined
+	if (!u.on) return 'Security updates are off on this server'
+	// Said when the helper connected, so a time already past says nothing rather than a stale one.
+	return u.nextAt && new Date(u.nextAt).getTime() > Date.now()
+		? `Security updates at ${clock(u.nextAt)} your time`
+		: 'Security updates run by themselves'
 }
