@@ -79,11 +79,14 @@ export function Deploying({
 	// Once asked, Cancel stays off: the deploy's status says the rest.
 	const [cancelling, setCancelling] = useState(false)
 	const [cancelError, setCancelError] = useState('')
+	// The cancel went through: only then is the app's fate asked.
+	const [cancelled, setCancelled] = useState(false)
 	const cancel = async () => {
 		setCancelling(true)
 		setCancelError('')
 		try {
 			await api(`/api/v1/workspaces/${w.id}/deploys/${id}/cancel`, { method: 'POST', body: {} })
+			setCancelled(true)
 		} catch (err) {
 			setCancelError(err instanceof Error ? err.message : 'The deploy was not cancelled. Try again.')
 			setCancelling(false)
@@ -95,9 +98,12 @@ export function Deploying({
 	const qc = useQueryClient()
 	const [takenBack, setTakenBack] = useState(false)
 	useEffect(() => {
-		if (!cancelling || running || takenBack) return
+		if (!cancelled || running || takenBack) return
 		setTakenBack(true)
 		const keep = () => toast(`Cancelling. ${name} does not go live.`)
+		// Ended some other way in the meantime (it switched and went live):
+		// its status says so, and nothing is taken back.
+		if (d?.status !== 'cancelled') return
 		if (!projectId) {
 			keep()
 			return
@@ -113,7 +119,7 @@ export function Deploying({
 				onStopped()
 			})
 			.catch(keep)
-	}, [cancelling, running, takenBack, projectId, name, w.id, qc, onStopped])
+	}, [cancelled, running, takenBack, d?.status, projectId, name, w.id, qc, onStopped])
 	// The deploy replaces the form, which was scrolled to its end: bring its
 	// progress into view.
 	useEffect(() => {

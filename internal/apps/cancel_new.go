@@ -37,16 +37,14 @@ func registerCancelNew(reg *actions.Registry) {
 			if _, err := tx.Exec(ctx, `select id from environments where workspace_id = $1 and project_id = $2 for update`, c.WorkspaceID, p.ID); err != nil {
 				return actions.Result{}, err
 			}
-			ran, err := cannotTakeBack(ctx, tx, c.WorkspaceID, p.ID)
+			ran, err := cannotTakeBack(ctx, tx, c, p.ID)
 			if err != nil {
 				return actions.Result{}, err
 			}
 			if ran {
-				// A part deployed (a database holds data from its first
-				// start) or one is still on its way: it stays.
 				return actions.Result{Output: map[string]any{"removed": false}}, nil
 			}
-			res, err := projects.Delete(ctx, tx, reg, c, p, true, true)
+			res, err := projects.Delete(ctx, tx, reg, c, p, true, false)
 			if err != nil {
 				return actions.Result{}, err
 			}
@@ -57,13 +55,23 @@ func registerCancelNew(reg *actions.Registry) {
 	})
 }
 
-// cannotTakeBack says an app has run, may still, or is not new: one of its
-// parts deployed, a deploy of it has not ended, or it was made long ago.
-func cannotTakeBack(ctx context.Context, tx pgx.Tx, ws, project uuid.UUID) (bool, error) {
+// cannotTakeBack says an app is not one to take back: it was not made by
+// this person through Add an app within the hour, a part was added to it
+// since, a deploy of it succeeded or has not ended, or a step other than a
+// build ran (a database started holds data, a release step may have
+// written to one). Its backups, if any, are kept as project.delete keeps
+// them.
+func cannotTakeBack(ctx context.Context, tx pgx.Tx, c actions.Call, project uuid.UUID) (bool, error) {
 	var ran bool
-	err := tx.QueryRow(ctx, `select exists (select 1 from projects where id = $2 and created_at < now() - $3::interval)
+	err := tx.QueryRow(ctx, `select not exists (select 1 from activity a where a.workspace_id = $1 and a.action = 'app.create'
+			and a.target_kind = 'project' and a.target_id = $5 and a.actor_id = $3 and a.at > now() - $4::interval)
+		or exists (select 1 from projects p join environments e on e.project_id = p.id join services s on s.environment_id = e.id
+			where p.workspace_id = $1 and p.id = $2 and s.created_at <> p.created_at)
 		or exists (select 1 from deployments d join environments e on e.id = d.environment_id
-			where d.workspace_id = $1 and e.project_id = $2 and d.status in ('succeeded', 'queued', 'running'))`,
-		ws, project, newAppWindow).Scan(&ran)
+			where d.workspace_id = $1 and e.project_id = $2 and d.status in ('succeeded', 'queued', 'running', 'waiting'))
+		or exists (select 1 from deployment_steps st join deployments d on d.id = st.deployment_id join environments e on e.id = d.environment_id
+			where d.workspace_id = $1 and e.project_id = $2 and st.run_at is not null
+			and st.key <> 'build' and st.key not like 'build:%' and st.key <> 'pull' and st.key not like 'pull:%')`,
+		c.WorkspaceID, project, c.Actor.UserID, newAppWindow, project.String()).Scan(&ran)
 	return ran, err
 }

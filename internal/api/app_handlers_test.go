@@ -127,8 +127,9 @@ func TestImagePort_FromTheImage(t *testing.T) {
 	}
 }
 
-// Cancel on Add an app's first deploy takes back an app that never ran
-// (#1005); a viewer cannot.
+// Cancel on Add an app's first deploy takes back only an app made there by
+// the same person that never ran (#1005): a project made otherwise stays,
+// and a viewer cannot ask.
 func TestAppsAPI_CancelNew(t *testing.T) {
 	e := newServerEnv(t)
 	owner, ws := e.admin()
@@ -139,12 +140,12 @@ func TestAppsAPI_CancelNew(t *testing.T) {
 		t.Fatalf("viewer cancelling = %d, want 403", code)
 	}
 	code, out := e.do(owner, "POST", base+"/apps/"+proj+"/cancel", map[string]any{})
-	if code != 200 || out["removed"] != true {
+	if code != 200 || out["removed"] != false {
 		t.Fatalf("cancel = %d %v", code, out)
 	}
 	var n int
 	_ = e.deps.Pool.QueryRow(context.Background(), `select count(*) from projects where id = $1`, proj).Scan(&n)
-	if n != 0 {
-		t.Fatal("the app was kept")
+	if n != 1 {
+		t.Fatal("a project not made on Add an app was removed")
 	}
 }

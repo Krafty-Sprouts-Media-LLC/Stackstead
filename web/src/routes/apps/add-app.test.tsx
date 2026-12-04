@@ -1040,6 +1040,40 @@ describe('Add an app, the rest of the drawing (#1005)', () => {
 		})
 	}
 
+	it('a deploy that went live as Cancel was pressed is left alone', async () => {
+		vi.mocked(toast).mockClear()
+		let live = false
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: { ...happy, variables: [] }, servers: [at], takenNames: [] },
+			},
+			...made,
+			'GET /api/v1/workspaces/w1/deployments/d1': () => ({
+				body: {
+					id: 'd1',
+					status: live ? 'succeeded' : 'running',
+					log: '',
+					groupId: 'g1',
+					serviceId: null,
+					serviceIds: ['v1'],
+				},
+			}),
+			'POST /api/v1/workspaces/w1/deploys/d1/cancel': () => {
+				live = true
+				return {
+					status: 422,
+					body: { error: { code: 'invalid', message: 'This deploy has already finished.' } },
+				}
+			},
+		})
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+		expect(await screen.findByText('Happy is live')).toBeInTheDocument()
+		expect(calls.some((c) => c.path === '/api/v1/workspaces/w1/apps/p1/cancel')).toBe(false)
+		expect(toast).not.toHaveBeenCalled()
+	})
+
 	it('live, it offers Open, its address and Add another app, and no Cancel', async () => {
 		api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
