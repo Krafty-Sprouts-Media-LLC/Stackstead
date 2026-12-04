@@ -179,7 +179,17 @@ const SERVERS = [
 		cpuCount: 8,
 		lastSeenAt: ago(0),
 		agentVersion: '1.3.3',
-		latest: { cpuPct: 23, memUsedBytes: 6.6 * GB, diskUsedBytes: 129 * GB },
+		latest: {
+			cpuPct: 23,
+			memUsedBytes: 6.6 * GB,
+			diskUsedBytes: 129 * GB,
+			// What Stackstead itself uses here (#781): the memory sentence names it apart.
+			own: [
+				{ name: 'helper', memBytes: 60 * MB },
+				{ name: 'proxy', memBytes: 40 * MB },
+				{ name: 'docker', memBytes: 180 * MB },
+			],
+		},
 		statusSentence: 'Online',
 	},
 	{
@@ -474,7 +484,11 @@ function overview() {
 			p50Ms: times.map((_, i) => wave(86, 6, i)),
 		},
 		lastMinute: { requests: 1935, failedPct: 0.21, p50Ms: 86 },
-		certificates: { count: 6, notValid: 0, nextRenewAt: new Date(Date.now() + 41 * 86_400_000).toISOString() },
+		certificates: {
+			count: 6,
+			notValid: 0,
+			nextRenewAt: new Date(Date.now() + 41 * 86_400_000).toISOString(),
+		},
 		// The same hours yesterday (the dashboard asks with compare=day).
 		before: {
 			requests: times.map((_, i) => wave(1820, 60, i + 3)),
