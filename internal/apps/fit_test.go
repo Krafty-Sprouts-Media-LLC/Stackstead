@@ -85,3 +85,34 @@ func TestFitsSaysWhenBuildsAreOff(t *testing.T) {
 		}
 	}
 }
+
+// #1005: each server says what follows the part's name in its address, so
+// Add an app shows the real address; and the names already taken.
+func TestFitsSayTheAddress(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
+	id, proj, env := uuid.New(), uuid.New(), uuid.New()
+	if _, err := pool.Exec(ctx, `insert into servers (id, workspace_id, name, cpu_count, mem_total_bytes, public_ip) values ($1, $2, 'apps-01', 2, $3, '203.0.113.7')`, id, ws.ID, int64(4096)*mb); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = pool.Exec(ctx, `insert into projects (id, workspace_id, name) values ($1, $2, 'p')`, proj, ws.ID)
+	_, _ = pool.Exec(ctx, `insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'production', $4)`, env, ws.ID, proj, id)
+	if _, err := pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, settings, status) values ($1, $2, $3, 'app', 'web', 'x', '{}', 'running')`, uuid.New(), ws.ID, env); err != nil {
+		t.Fatal(err)
+	}
+	p := Proposal{Name: "Happy", Parts: []Part{{MemoryMB: 256}}}
+	fs, err := Fits(ctx, pool, ws.ID, p)
+	if err != nil || len(fs) != 1 || fs[0].AddressDomain != "203-0-113-7.sslip.io" {
+		t.Fatalf("fits %+v, %v", fs, err)
+	}
+	if _, err := pool.Exec(ctx, `update workspaces set app_domain = 'apps.example.com' where id = $1`, ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	if fs, _ := Fits(ctx, pool, ws.ID, p); fs[0].AddressDomain != "apps.example.com" {
+		t.Fatalf("with an app domain: %q", fs[0].AddressDomain)
+	}
+	if taken, err := TakenNames(ctx, pool, ws.ID); err != nil || len(taken) != 1 || taken[0] != "web" {
+		t.Fatalf("taken %v, %v", taken, err)
+	}
+}

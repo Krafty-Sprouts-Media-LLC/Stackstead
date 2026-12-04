@@ -177,7 +177,7 @@ func (s *server) workspaceDeployments(w http.ResponseWriter, r *http.Request) {
 			svcEngines = append(svcEngines, engines[id])
 		}
 		items = append(items, map[string]any{"id": d.ID, "serviceIds": d.ServiceIDs, "serviceNames": svcNames, "serviceEngines": svcEngines,
-			"projectId": at.projectID, "projectName": at.project, "environmentId": d.EnvironmentID, "environmentName": at.envNm,
+			"projectId": at.projectID, "projectName": at.project, "environmentId": d.EnvironmentID, "environmentName": at.envNm, "environmentProduction": at.production,
 			"trigger": d.Trigger, "tag": d.Tag, "status": d.Status, "failedStep": d.FailedStep, "reason": d.Reason,
 			"startedBy": d.StartedBy, "createdAt": d.CreatedAt, "startedAt": d.StartedAt, "finishedAt": d.FinishedAt,
 			"source": d.Source, "commit": d.CommitSHA, "commitMessage": d.CommitMessage, "label": d.Label,

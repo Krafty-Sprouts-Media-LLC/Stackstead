@@ -25,6 +25,8 @@ export type Environment = {
 	serverName: string
 	/** The branch whose pushes deploy its Git-built services. */
 	gitBranch?: string
+	/** The app's production copy: its stored mark, not its name. */
+	production?: boolean
 	services: ServiceSummary[]
 }
 
@@ -137,6 +139,27 @@ export const repositoriesQuery = (ws: string) =>
 			(await api<{ repositories: Repository[] }>(`${base(ws)}/github/repositories`)).repositories,
 	})
 
+/** An image a GitHub workflow of the part's repository pushes (internal/apps PushedImage, #887). */
+export type PushedImage = {
+	image: string
+	tags?: string[]
+	otherTags?: boolean
+	workflow: string
+	context?: string
+	likely?: boolean
+}
+
+/** GET services/{id}/pushed-images: the images its repository's workflows push, the part's own first. */
+export const pushedImagesQuery = (ws: string, service: string) =>
+	queryOptions({
+		queryKey: ['services', ws, service, 'pushed-images'],
+		queryFn: () =>
+			api<{ images: PushedImage[]; repo?: string; note?: string }>(
+				`${base(ws)}/services/${service}/pushed-images`,
+			),
+		staleTime: 60_000,
+	})
+
 /** One change waiting for a deploy (internal/deploys StagedChange). */
 export type StagedChange = {
 	id: string
@@ -176,6 +199,8 @@ export interface WorkspaceDeployment {
 	projectName: string
 	environmentId: string
 	environmentName: string
+	/** The deploy was of the app's production copy (its stored mark). */
+	environmentProduction?: boolean
 	trigger: string
 	tag: string
 	status: 'queued' | 'running' | 'waiting' | 'succeeded' | 'failed' | 'cancelled'

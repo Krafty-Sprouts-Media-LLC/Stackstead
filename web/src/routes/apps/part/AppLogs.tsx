@@ -196,7 +196,7 @@ export function AppLogs({
 
 	// The last lines of copies that stopped, kept by the control server for 7 days (#960).
 	const stoppedQ = useQuery({
-		...stoppedCopiesQuery(w.id, project.id, env?.name ?? 'production'),
+		...stoppedCopiesQuery(w.id, project.id, env?.name ?? ''),
 		enabled: !!env,
 	})
 	const from0 = page.data?.from

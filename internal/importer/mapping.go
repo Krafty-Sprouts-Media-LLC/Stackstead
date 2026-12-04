@@ -128,6 +128,9 @@ type EnvPlan struct {
 	DokployEnvID string
 	Name         string
 	Branch       string
+	// Default is Dokploy's default environment, which becomes the app's
+	// production copy (#1306).
+	Default bool
 }
 
 // Report is the whole mapping of one project.
@@ -144,7 +147,7 @@ func Map(p dokploy.Project, d Details) (Report, error) {
 	dbHosts := databaseHosts(p, d)
 	for _, env := range p.Environments {
 		branch := majorityBranch(env, d.Apps)
-		r.Environments = append(r.Environments, EnvPlan{DokployEnvID: env.EnvironmentID, Name: env.Name, Branch: branch})
+		r.Environments = append(r.Environments, EnvPlan{DokployEnvID: env.EnvironmentID, Name: env.Name, Branch: branch, Default: env.IsDefault})
 		for _, ref := range env.Applications {
 			a, ok := d.Apps[ref.ID]
 			if !ok {

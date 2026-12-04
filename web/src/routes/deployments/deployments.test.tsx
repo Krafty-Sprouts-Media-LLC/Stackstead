@@ -19,6 +19,7 @@ const row = (id: string, status: string, msg: string, createdAt: string) => ({
 	projectName: 'Customer Portal',
 	environmentId: 'e1',
 	environmentName: 'production',
+	environmentProduction: true,
 	trigger: 'git',
 	tag: 'v1',
 	status,

@@ -175,7 +175,8 @@ export function useAppNotify(p: Project): Line[] {
 			value: a.productionEnvId ?? '',
 			opts: a.environments.map((e) => [e.id, e.name]),
 			apply: 'now',
-			readonly: notDev,
+			// Production decides which secrets previews may get (#1306): owners only.
+			readonly: atLeast(w.role, 'owner') ? undefined : 'Only an owner changes it.',
 			tip: 'The copy whose outages wake people. Other copies are quiet unless you make them as loud.',
 			save: (v) => set({ productionEnvId: String(v) }),
 		})

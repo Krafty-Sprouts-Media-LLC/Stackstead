@@ -12,6 +12,7 @@ import { Choice } from '@/components/form'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { isProduction } from '@/routes/apps/env-switch'
 import { useCurrentWorkspace } from '@/workspace'
 
 /** What the form starts with. */
@@ -61,7 +62,7 @@ function LimitForm({ p, draft, onDone }: { p: Project; draft: LimitDraft; onDone
 	const needsPart = PART_MEASURES.includes(f.measure)
 	const part = env?.services.find((s) => s.id === f.serviceId) ?? env?.services[0]
 	const m = MEASURES[f.measure]
-	const where = env && env.name.toLowerCase() !== 'production' ? ` on ${env.name}` : ''
+	const where = env && !isProduction(env) ? ` on ${env.name}` : ''
 	const subject = `${p.name}'s ${needsPart && part ? `${part.name} ` : ''}${m.noun}${where}`
 	const set = <K extends keyof LimitDraft>(k: K, v: LimitDraft[K]) => setF((x) => ({ ...x, [k]: v }))
 

@@ -232,45 +232,7 @@ func RegisterActions(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			parts := 0
-			var gone PartsGone
-			if fn, ok := going.Load(reg); ok && in.WithParts {
-				if gone, err = fn.(PartsGoing)(ctx, tx, c, p, in.DeleteBackups); err != nil {
-					return actions.Result{}, err
-				}
-			}
-			if in.WithParts {
-				tag, err := tx.Exec(ctx, `delete from services where workspace_id = $1 and environment_id in (
-					select id from environments where workspace_id = $1 and project_id = $2)`, c.WorkspaceID, p.ID)
-				if err != nil {
-					return actions.Result{}, err
-				}
-				parts = int(tag.RowsAffected())
-			}
-			var n int
-			if err := tx.QueryRow(ctx, `select count(*) from services s join environments e on e.id = s.environment_id
-				where e.workspace_id = $1 and e.project_id = $2`, c.WorkspaceID, p.ID).Scan(&n); err != nil {
-				return actions.Result{}, err
-			}
-			if n > 0 {
-				noun := "services"
-				if n == 1 {
-					noun = "service"
-				}
-				return actions.Result{}, actions.Invalid(fmt.Sprintf("This project still has %d %s. Delete them first.", n, noun))
-			}
-			if _, err := tx.Exec(ctx, `delete from projects where workspace_id = $1 and id = $2`, c.WorkspaceID, p.ID); err != nil {
-				return actions.Result{}, err
-			}
-			out := map[string]any{"ok": true}
-			for k, v := range gone.Output {
-				out[k] = v
-			}
-			return actions.Result{
-				Output:      out,
-				Activity:    activity.Entry{Summary: deletedWords(p.Name, parts) + gone.Words, TargetKind: "project", TargetID: p.ID.String()},
-				AfterCommit: gone.AfterCommit,
-			}, nil
+			return Delete(ctx, tx, reg, c, p, in.WithParts, in.DeleteBackups)
 		},
 	})
 
@@ -429,4 +391,51 @@ func deletedWords(name string, parts int) string {
 		return "Deleted project " + name + " and its 1 part. Its copies stop on the server; its volumes are kept."
 	}
 	return fmt.Sprintf("Deleted project %s and its %d parts. Their copies stop on the server; their volumes are kept.", name, parts)
+}
+
+// Delete deletes app p in tx, with its parts when withParts (else it must
+// have none), as project.delete does. Callers have checked who may and that
+// p may go: project.delete for its owner, app.cancel_new for an app that
+// never ran (#1005).
+func Delete(ctx context.Context, tx pgx.Tx, reg *actions.Registry, c actions.Call, p Project, withParts, deleteBackups bool) (actions.Result, error) {
+	var err error
+	parts := 0
+	var gone PartsGone
+	if fn, ok := going.Load(reg); ok && withParts {
+		if gone, err = fn.(PartsGoing)(ctx, tx, c, p, deleteBackups); err != nil {
+			return actions.Result{}, err
+		}
+	}
+	if withParts {
+		tag, err := tx.Exec(ctx, `delete from services where workspace_id = $1 and environment_id in (
+				select id from environments where workspace_id = $1 and project_id = $2)`, c.WorkspaceID, p.ID)
+		if err != nil {
+			return actions.Result{}, err
+		}
+		parts = int(tag.RowsAffected())
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `select count(*) from services s join environments e on e.id = s.environment_id
+			where e.workspace_id = $1 and e.project_id = $2`, c.WorkspaceID, p.ID).Scan(&n); err != nil {
+		return actions.Result{}, err
+	}
+	if n > 0 {
+		noun := "services"
+		if n == 1 {
+			noun = "service"
+		}
+		return actions.Result{}, actions.Invalid(fmt.Sprintf("This project still has %d %s. Delete them first.", n, noun))
+	}
+	if _, err := tx.Exec(ctx, `delete from projects where workspace_id = $1 and id = $2`, c.WorkspaceID, p.ID); err != nil {
+		return actions.Result{}, err
+	}
+	out := map[string]any{"ok": true}
+	for k, v := range gone.Output {
+		out[k] = v
+	}
+	return actions.Result{
+		Output:      out,
+		Activity:    activity.Entry{Summary: deletedWords(p.Name, parts) + gone.Words, TargetKind: "project", TargetID: p.ID.String()},
+		AfterCommit: gone.AfterCommit,
+	}, nil
 }

@@ -3,11 +3,14 @@ package apps
 import (
 	"context"
 	"fmt"
+	"net"
 	"sort"
+	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 )
 
 // unlimitedMB is what a running part with no memory limit is counted as.
@@ -25,6 +28,10 @@ type ServerFit struct {
 	// BuildsOff is set when builds are turned off on the server, so an app
 	// built from its repository cannot be deployed there (#780).
 	BuildsOff bool `json:"buildsOff"`
+	// AddressDomain is what follows the part's name in its Stackstead
+	// address on this server: the workspace's app domain, or the server's
+	// IP through sslip.io; "" while the server has no address (#1005).
+	AddressDomain string `json:"addressDomain,omitempty"`
 }
 
 // gb is a size in MB as people say it: "1.9 GB", "16 GB".
@@ -40,8 +47,12 @@ func gb(mb int) string {
 // memory its running parts' limits leave free; those it fits on first,
 // the roomiest first.
 func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]ServerFit, error) {
+	var appDomain *string
+	if err := q.QueryRow(ctx, `select app_domain from workspaces where id = $1`, ws).Scan(&appDomain); err != nil {
+		return nil, err
+	}
 	rows, err := q.Query(ctx, `select v.id, v.name, coalesce(v.cpu_count, 0), coalesce(v.mem_total_bytes, 0),
-			coalesce((v.build_limits ->> 'off')::boolean, false),
+			coalesce((v.build_limits ->> 'off')::boolean, false), coalesce(v.public_ip, ''),
 			coalesce((select sum(coalesce(nullif((s.live_settings ->> 'memoryBytes')::bigint, 0), $2::bigint))
 				from services s join environments e on e.id = s.environment_id
 				where e.server_id = v.id and s.live_settings is not null and coalesce((s.live_settings ->> 'paused')::boolean, false) = false), 0)
@@ -56,8 +67,16 @@ func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]Server
 		var f ServerFit
 		var cpus int
 		var total, used int64
-		if err := rows.Scan(&f.ID, &f.Name, &cpus, &total, &f.BuildsOff, &used); err != nil {
+		var ip string
+		if err := rows.Scan(&f.ID, &f.Name, &cpus, &total, &f.BuildsOff, &ip, &used); err != nil {
 			return nil, err
+		}
+		switch {
+		case appDomain != nil && *appDomain != "":
+			f.AddressDomain = *appDomain
+		case net.ParseIP(ip) != nil:
+			// domains.TemporaryHost, less the name.
+			f.AddressDomain = strings.TrimPrefix(domains.TemporaryHost("x", "production", net.ParseIP(ip)), "x.")
 		}
 		f.FreeMB = max(int((total-used)>>20), 0)
 		f.NeedMB = need
@@ -76,5 +95,27 @@ func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]Server
 		}
 		return out[i].FreeMB > out[j].FreeMB
 	})
+	return out, rows.Err()
+}
+
+// TakenNames are the names production parts of the workspace already have:
+// a new app's part with one of them gets its project's short id in its
+// Stackstead address (domains.temporaryLabel), so the page cannot say it
+// before the app exists (#1005).
+func TakenNames(ctx context.Context, q db.Querier, ws uuid.UUID) ([]string, error) {
+	rows, err := q.Query(ctx, `select distinct s.name from services s join environments e on e.id = s.environment_id
+		where s.workspace_id = $1 and e.name = 'production' order by 1`, ws)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, n)
+	}
 	return out, rows.Err()
 }

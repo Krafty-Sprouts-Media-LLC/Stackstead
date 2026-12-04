@@ -235,14 +235,9 @@ func RegisterActions(reg *actions.Registry) {
 			if err := NamesFree(ctx, tx, s.EnvironmentID, s.ID, append([]string{s.Name}, s.Settings.Aliases...)); err != nil {
 				return actions.Result{}, err
 			}
-			image, tag := s.Image, s.Tag
-			if strings.TrimSpace(in.Image) != "" {
-				if image, err = checkImage(in.Image); err != nil {
-					return actions.Result{}, err
-				}
-			}
-			if t := strings.TrimSpace(in.Tag); t != "" {
-				tag = t
+			image, tag, _, err := imageVersion(in.Image, in.Tag, s.Image, s.Tag)
+			if err != nil {
+				return actions.Result{}, err
 			}
 			b, _ := json.Marshal(s.Settings)
 			if _, err := tx.Exec(ctx, `update services set settings = $3, image = $4, tag = $5 where workspace_id = $1 and id = $2`,

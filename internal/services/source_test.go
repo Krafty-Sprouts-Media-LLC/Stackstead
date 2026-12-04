@@ -542,3 +542,50 @@ func TestSwitchToImageGivesTheGroupItsRepository(t *testing.T) {
 		t.Fatalf("activity = %q", a)
 	}
 }
+
+// #887 (owner, 2026-11-28): an image pasted with its tag (or digest) has
+// the tag moved to Version, and says so, instead of failing at deploy.
+func TestSetSource_PastedTagMovesToVersion(t *testing.T) {
+	f := sourceSetup(t)
+	dev := as(tenancy.RoleDeveloper)
+	set := func(image, tag string) error {
+		_, err := f.exec(dev, "service.set_source", map[string]any{"serviceId": f.svc, "registry": map[string]any{"image": image, "tag": tag}})
+		return err
+	}
+	for _, c := range []struct{ image, tag, wantImage, wantTag string }{
+		{"ghcr.io/org/sise-app:latest", "latest", "ghcr.io/org/sise-app", "latest"},
+		{"ghcr.io/org/sise-app:v2.1", "", "ghcr.io/org/sise-app", "v2.1"},
+		{"localhost:5000/app:v3", "", "localhost:5000/app", "v3"},
+		{"ghcr.io/org/sise-app@sha256:" + strings.Repeat("a", 64), "", "ghcr.io/org/sise-app", "latest@sha256:" + strings.Repeat("a", 64)},
+	} {
+		if err := set(c.image, c.tag); err != nil {
+			t.Fatalf("%s: %v", c.image, err)
+		}
+		if s := f.get(f.svc); s.Image != c.wantImage || s.Tag != c.wantTag {
+			t.Fatalf("%s: image %q tag %q", c.image, s.Image, s.Tag)
+		}
+	}
+	if a := f.lastActivity(); !strings.Contains(a, "the tag in the image was moved to its version") {
+		t.Fatalf("activity = %q", a)
+	}
+	// Two different tags: which one is meant is asked, nothing saved.
+	if err := set("ghcr.io/org/sise-app:v2", "latest"); err == nil || !strings.Contains(err.Error(), "The image says v2 and Version says latest") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// #887: the dashboard's Image field saves through the settings, so a pasted
+// tag is moved there too.
+func TestUpdateSettings_PastedTagMovesToVersion(t *testing.T) {
+	f := sourceSetup(t)
+	dev := as(tenancy.RoleDeveloper)
+	if _, err := f.exec(dev, "service.update_settings", map[string]any{"serviceId": f.svc, "image": "ghcr.io/org/sise-app:v4", "tag": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if s := f.get(f.svc); s.Image != "ghcr.io/org/sise-app" || s.Tag != "v4" {
+		t.Fatalf("image %q tag %q", s.Image, s.Tag)
+	}
+	if _, err := f.exec(dev, "service.update_settings", map[string]any{"serviceId": f.svc, "image": "ghcr.io/org/sise-app:v4", "tag": "v5"}); err == nil {
+		t.Fatal("two different tags were saved")
+	}
+}

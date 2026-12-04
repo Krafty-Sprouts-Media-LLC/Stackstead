@@ -52,6 +52,10 @@ type Actor struct {
 	Label         string
 	Role          tenancy.Role
 	InstanceAdmin bool
+	// TokenID is the API token acting, set only by the API when a token
+	// started the call (#1339), so a deploy token can tell its own deploys
+	// from others'. Never taken from an action's input.
+	TokenID uuid.UUID
 }
 
 // Call is one invocation of an action.
