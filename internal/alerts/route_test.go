@@ -60,12 +60,15 @@ func (w *world) app(t *testing.T) app {
 	}{
 		{`insert into servers (id, workspace_id, name) values ($1, $2, 'edge-01')`, []any{server, w.ws}},
 		{`insert into projects (id, workspace_id, name) values ($1, $2, 'Shop')`, []any{a.project, w.ws}},
-		// Staging is made first: production is found by name, not by age.
+		// Staging is made first: production is the mark, not the oldest copy.
 		{`insert into environments (id, workspace_id, project_id, name, server_id, created_at) values ($1, $2, $3, 'staging', $4, now() - interval '1 day')`, []any{a.staging, w.ws, a.project, server}},
 		{`insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'Production', $4)`, []any{a.prod, w.ws, a.project, server}},
 		{`insert into services (id, workspace_id, environment_id, kind, name, image) values ($1, $2, $3, 'app', 'shop-web', 'nginx')`, []any{a.prodSvc, w.ws, a.prod}},
 		{`insert into services (id, workspace_id, environment_id, kind, name, image) values ($1, $2, $3, 'app', 'shop-web', 'nginx')`, []any{a.stagingSvc, w.ws, a.staging}},
 		{`insert into services (id, workspace_id, environment_id, kind, name, image) values ($1, $2, $3, 'database', 'shop-db', 'postgres')`, []any{a.db, w.ws, a.staging}},
+		// Production is the stored mark (#1306): the first copy made took
+		// it, so the owner's choice is set here, as it is by an owner.
+		{`update projects set production_env_id = $2 where id = $1`, []any{a.project, a.prod}},
 	} {
 		if _, err := w.pool.Exec(ctx, q.sql, q.args...); err != nil {
 			t.Fatal(err)
