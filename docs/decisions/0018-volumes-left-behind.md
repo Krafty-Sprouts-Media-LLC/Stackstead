@@ -1,67 +1,89 @@
 # 0018: Volumes left behind by deploys (#227)
 
-Date: 2026-12-04. Status: proposed. This is the design only. It is built in this PR after review.
+Date: 2026-12-04. Status: proposed, revised after the owner's review (2026-12-04). This is the design only. It is built in this PR after review.
 
 ## The question
 
-Many images say "keep this folder" with a `VOLUME` line: PostgreSQL, MySQL, Redis, and plenty of app images. When nobody gives that folder a name, Docker makes an anonymous volume, a random name with no owner. Removing the container leaves the volume behind. A Dokploy server we looked at had 982 of them.
+Many images say "keep this folder" with a `VOLUME` line: PostgreSQL, MySQL, Redis, and plenty of app images. When nobody gives that folder a name, Docker makes an anonymous volume, with a random name and no owner. Removing the container leaves the volume behind. A Dokploy server we looked at had 982 of them.
 
 Stackstead does the same today:
 
 - It never reads an image's `VOLUME` lines (`ImageInspect` is used only for digests).
 - Every `ContainerRemove` is `{Force: true}`, without removing volumes (`agent/docker/driver.go:310, :372, :416, :773`, `oneshot.go:123`, `builder.go:69`).
+- The copy of a stopped part is removed too (`reconcile.go:479-485`). Its anonymous volume, which may hold a database's only data, is then mounted by nothing, and nothing records whose it was.
 
 So each deploy of such an image leaves one more volume behind. Nothing lists them. The disk report puts them under "Other", and its clean-up never touches volumes.
 
-Three parts, as the brief asks:
+Three parts, as the brief asks: keep-this-folder lines; cleaning up behind itself; the unused list on the server's page.
 
-1. Keep-this-folder lines.
-2. Cleaning up behind itself.
-3. The unused list on the server's page.
-
-Removing data is permanent. So nothing is removed without the person's confirm naming each volume and its size, and a volume that any app or backup still names is never offered.
+Removing data is permanent. Nothing is removed without the person's confirm naming each volume and its size. A volume that any part, backup, restore, move or Stackstead itself still names is never offered.
 
 ## Decision
 
+### 0. Remember whose anonymous volumes are, from now on
+
+This comes before anything else in this PR.
+
+- The helper already lists each copy's mounts (`Beside`). With each copy's state it now sends the copy's anonymous volumes and the folder each is mounted at.
+- The control server keeps them in a new table, `part_volumes_seen (service_id, server_id, folder, volume, first_seen, last_seen)`.
+- The rows stay after the copy is removed, so a stopped part's data keeps its owner. They go only when the part is deleted and its deleted-app backups are gone.
+
 ### 1. Keep-this-folder lines: stop making new ones
 
-At every deploy, the helper reads the image's `Config.Volumes`. For each folder that no part volume already covers, the part gets a line in its settings, in the **Storage** group: "The image keeps `/var/lib/postgresql/data`".
+At every deploy, the helper reads the image's `Config.Volumes`.
 
-The line has one choice:
+**What counts as covered.** A folder is covered when a part volume is mounted at the same folder, at a parent of it, or at a folder inside it.
 
-- **Keep it (the default).** The folder gets a named volume, reused by every deploy, so there is one per folder and not one per deploy.
+- PostgreSQL 18 declares `VOLUME /var/lib/postgresql` while its data lives in `/var/lib/postgresql/18/docker`, so a managed database's volume covers it.
+- When the part volume is inside the declared folder, Docker still makes an anonymous volume for the declared folder itself. That volume holds only the mount point of the real one. Part 2 removes it with its copy, and that never touches the named volume inside it.
+
+**The line.** Each folder no part volume covers gets a line in the part's settings, in the **Storage** group: "The image keeps `/data`". It has one choice:
+
+- **Keep it** (the default). The folder gets a named volume, reused by every deploy: one per folder, not one per deploy.
   - Its name is `ss-vol-<env>-<part>-<folder>`, made the usual way (`deploys.VolumeName`) and labelled as Stackstead's.
   - It is backed up like any other part volume.
-  - "Keep" is the default for every image, not only databases. Keeping data the image asked to keep is never a loss. The cost is disk, and the list below shows it.
 - **Don't keep it.** The folder starts empty in each new copy, and its volume is removed with the old copy (part 2).
 
-**A part that already runs** has its data in today's anonymous volume. Switching that part to a new empty volume would lose the data. So on the first deploy after this change, Stackstead adopts the anonymous volume:
+**Before anything is made: finding the data that is already there.** A part that already ran has its data in an anonymous volume. Making a new empty volume would hide that data, and then offer it for removal. So before making anything, the deploy looks for that data in this order:
 
-- The volume mounted at that folder in the running copy is recorded as the part's volume, under its existing name.
-- It is reused from then on. Nothing is copied and nothing moves.
-- Docker cannot add labels to a volume that already exists. So an adopted volume is marked `adopted` in the part's settings, and `EnsureVolume` accepts it unlabelled when the settings name it.
+1. **A copy of the part, running or stopped**, that has an anonymous volume mounted at that folder.
+2. **This part's own record** (`part_volumes_seen`) for that folder, on this server, whose volume still exists. This covers a stopped part whose copy was already removed.
+3. **Neither, but the server has unmounted anonymous volumes whose contents fit the folder.** Example: `PG_VERSION` for a PostgreSQL folder (the guess in part 3). The deploy stops before it creates anything and asks the person, on the deploy: "postgres keeps `/var/lib/postgresql/data`. This server has 2 unused volumes that look like PostgreSQL data: `3f9c…` (1.8 GB, last changed 3 Oct), `a71e…` (12 MB, 28 Nov). Use one, or start empty?" Nothing is made until they answer.
+4. **Nothing fits.** A new named volume, empty.
+
+**Adopting.** In cases 1 to 3, the found volume is **adopted**:
+
+- It is recorded in the part's settings under its existing name and marked `adopted`, and it is reused from then on. Nothing is copied, nothing moves.
+- Docker cannot add labels to a volume that already exists, so `EnsureVolume` accepts an unlabelled volume when the settings name it as adopted.
+
+**Copies.** A kept folder is one folder shared by every copy. Two database processes on one folder corrupt it.
+
+- **A part with one copy:** a kept folder turns on **One copy at a time** for that part, so a deploy stops the old copy before it starts the new one. The line says so.
+- **A part with 2 or more copies:** a deploy with a kept image folder is refused, in plain words: "web runs 3 copies, and the image keeps `/data`: every copy would write the same folder. Run 1 copy, or choose Don't keep for it."
 
 **What it assumes:**
 
 | Assumption | Is it true | When it fails |
 |---|---|---|
-| The image's `Config.Volumes` is readable at deploy | Yes, from the image the deploy just pulled or built | The deploy goes on as today, and the copy says the folders could not be read |
-| The running copy's mount at that folder is the data to keep | Yes, it is the volume the app writes to now | No running copy (stopped part): a new named volume is made, and the old anonymous one shows in the unused list (part 3), where the person can see it |
+| The image's `Config.Volumes` is readable at deploy | Yes, from the image the deploy just pulled or built | The deploy goes on as today, and says the folders could not be read |
+| A copy's anonymous mount at the folder is the data to keep | Yes, it is what the app writes to | Not found (an old stopped part from before this change): case 3 asks the person |
+| A guess from marker files fits the folder | Only a hint | It is never used without the person's answer |
 
 ### 2. Clean up behind itself
 
-When Stackstead removes an old copy of a part that has a "Don't keep" folder, it removes the copy's anonymous volumes with it (`RemoveVolumes: true`, the same as `docker rm -v`).
+When Stackstead removes an old copy of a part, it removes the copy's anonymous volumes with it (`RemoveVolumes: true`, the same as `docker rm -v`), but only when:
 
-- Docker removes only that container's **anonymous** volumes this way. Named volumes are never removed by it, so part volumes, databases and adopted volumes are safe.
-- This happens only where the old copy is removed today: after the new copy is healthy, or when a failed start is cleaned up.
-- Parts set to "Keep" have no anonymous volumes left, so for them nothing changes.
+- every anonymous volume of that copy is for a "Don't keep" folder, or a folder covered by a part volume inside it (part 1), **and**
+- none of them is recorded as adopted.
+
+Docker removes only that container's **anonymous** volumes this way. Named volumes are never removed by it. It happens only where the old copy is removed today: after the new copy is healthy, or when a failed start is cleaned up.
 
 ### 3. The unused list on the server's page
 
 **What the helper reports.** A new helper job, `volumeList`, returns every volume on the server:
 
 - its name, labels, size and creation time;
-- which containers mount it, running or not;
+- which containers mount it, running or stopped;
 - when its folder last changed (the modification time of its `Mountpoint`'s top folder);
 - a guess at what it holds, from marker files:
 
@@ -74,67 +96,81 @@ When Stackstead removes an old copy of a part that has a "Don't keep" folder, it
 | nothing in it | Empty |
 | anything else | Files |
 
-Sizes come from Docker's disk usage, which the helper already caches for 15 minutes.
-
 **What counts as unused.** The control server offers a volume only when every one of these holds:
 
 1. **No container on the server mounts it**, running or stopped.
-2. **Nothing Stackstead keeps names it:**
+2. **It does not carry Stackstead's label** (`stackstead.managed=true`). This covers every volume Stackstead made, whether or not anything records an owner:
+   - the web proxy's `-data`, `-config` and `-admin` volumes (`proxy.go:145`), which hold its TLS certificates and ACME account and are unmounted whenever the proxy is removed because a port is held (`proxy.go:134-143`);
+   - `stackstead-restic-cache` (`restic.go:32`);
+   - wal-g's `-wal` volumes and restore volumes (`restore.go:82, :105`);
+   - `stackstead-buildkit`;
+   - every part and database volume.
+3. **Nothing Stackstead keeps names it**:
    - any part's `settings` or `live_settings` volumes, mapped to their Docker names, in every workspace with an environment on the server;
+   - adopted volumes;
+   - `part_volumes_seen` rows of parts that still exist;
    - managed databases;
    - `backup_runs.volumes`;
    - `deleted_app_points.volumes`, and deleted apps' sealed plans while their backups are kept;
    - restore copies (`restores.detail` volumes and stored volumes);
    - database upgrades not yet cleaned (`OldOnServer`, `NewOnServer`);
-   - adopted volumes;
-   - the builder's `stackstead-buildkit`.
-3. **It is not marked "Keep"** on this list (below).
+   - **moves**: after an app moves to another server, its volumes on the old server are kept as the fallback until the move's 30-day reminder ends (#1336), and they are named by the move until then.
+4. **It is not marked "Keep"** on this list (below).
 
-If any lookup in step 2 fails, nothing is offered. An unknown answer is never read as "unused".
+If any lookup fails, nothing is offered: an unknown answer is never read as "unused".
 
 **Where it shows.** The server's Overview has the "What fills the disk" panel.
 
-- Unused volumes become their own group in the bar, **Volumes nothing uses**, taken out of "Other".
-- Under the bar is one line: "12 volumes nothing uses, 4.3 GB. Review". Review opens a panel that lists them largest first.
-- Each row shows the name, size, the guess, when it was made and when it last changed, and Docker's labels when it has any (Dokploy and Compose labels name their project).
-- Each row has two choices:
-  - **Keep:** it leaves the list for good, recorded per server. Keep can be undone from a "Kept" filter.
-  - **Remove:** tick it for removal.
+- Unused volumes get their own group in its bar, **Volumes nothing uses**, taken out of "Other".
+- Under the bar is one line: "12 volumes nothing uses, 4.3 GB. Review". Review opens a panel listing them largest first.
+- Each row shows the volume's name, size, guess, when it was made and when it last changed, plus Docker's labels when it has any (Dokploy and Compose labels name their project).
+- On each row the person can choose:
+  - **Keep:** it leaves the list for good, recorded per server, and can be undone from a "Kept" filter.
+  - **Remove:** ticks it for removal.
 
-This is placed by the #1039 rules: the screen already answers "what fills this server's disk". It is a drawn screen, so this PR waits for your "merge" after you see it live.
+This is placed by the #1039 rules, since the screen already answers "what fills this server's disk". It is a drawn screen, so this PR waits for your "merge" after you have seen it live.
 
-**Removing.** "Remove 3 volumes, 2.1 GB" opens a confirm that names each volume and its size: "Remove these volumes for good? 3f9c… (PostgreSQL data, 1.8 GB), …". There is no select-all-and-go, and nothing is removed on a schedule, even an empty volume. When the person confirms:
+**Removing.** The person picks "Remove 3 volumes, 2.1 GB". A confirm names each volume and its size: "Remove these volumes for good? 3f9c… (PostgreSQL data, 1.8 GB), …". There is no select-all-and-go, and nothing is ever removed on a schedule, even an empty volume.
 
-- The remove goes through `internal/actions` as `server.volumes.remove`, with one activity line per volume, naming it and its size.
-- Just before sending, the control server runs the unused test again, fresh. Any volume that is no longer unused is dropped and named in the result.
-- The helper gets a new job kind, `volumeRemoveUnused`. It is separate from today's `volumeRemove`, which refuses unlabelled volumes and stays as it is. For each name the helper:
-  1. checks again that no container mounts it;
-  2. checks the size is within 10% of the size the person saw, so a volume that filled up since is not removed;
-  3. removes it without force. Docker itself refuses a volume in use.
-- Each volume's result is said on its own line: removed, or not removed and why. One failure does not stop the others.
+Then:
+
+1. **The helper must be online.** If the server's helper is not connected now, the action is refused with "edge-01's helper is offline; try again when it is back". The job is never queued for later.
+2. **The control server checks again.** It goes through `internal/actions` as `server.volumes.remove`, with one activity line per volume, naming it and its size. Just before sending, the control server runs the unused test again, fresh. Any volume no longer unused is dropped and named in the result.
+3. **The helper checks again, right before each removal.** It gets a new job kind, `volumeRemoveUnused`. Today's `volumeRemove`, which refuses unlabelled volumes, stays as it is. For each volume, the helper checks all of these just before removing it:
+   - It does not carry Stackstead's label.
+   - No container mounts it, from a fresh container list.
+   - No part, backup, restore or move names it. The helper checks the newest desired state it holds (every part volume and adopted volume on the server, sent with each reconcile) and the volumes its own running jobs mount (backups, restores, upgrades).
+   - Its size, measured now from its `Mountpoint` and not taken from the 15-minute cache, is no larger than the size the person saw.
+4. **The helper removes it without force.** Docker itself refuses a volume in use.
+
+Each volume's result is said on its own line: removed, or not removed and why. One failure does not stop the others.
 
 ### Storage
 
-Migration 00122 adds `kept_volumes (server_id, name, kept_by, kept_at)`. Numbers 00120 and 00121 are #306's and #308's. I will check the number is still free on release/1.8.0 before the PR is ready.
+- `part_volumes_seen`, in migration 00122.
+- `kept_volumes (server_id, name, kept_by, kept_at)`, in migration 00123.
+
+Numbers 00120 and 00121 are #306's and #308's. Before the PR is ready I will check that both numbers are still free on release/1.8.0.
 
 ## Outside systems
 
-- **Docker's volume API** (list, inspect, disk usage, remove):
-  - Disk usage can take long on a server with hundreds of volumes. It is cached for 15 minutes, and the job has a time limit.
+- **Docker's volume API** (list, inspect, disk usage, remove).
+  - Disk usage can take long on a server with hundreds of volumes. It is cached for the list, and the job has a time limit.
+  - The removal check measures the one volume afresh.
   - If the list fails, the panel says the volumes could not be listed and offers nothing.
-- **The volume's folder on disk.** The helper reads its `Mountpoint`, which Docker reports, so a moved Docker root is handled. The helper runs as root, so it can read it.
-  - If the folder cannot be read, the guess is "Unknown" and the last-changed time is left blank. The volume is still listed.
-- **Dokploy and Compose volumes.** Their volumes carry their own labels and are not named by Stackstead, so they show as unused when no container mounts them. Today's disk note says "What Dokploy left is not Stackstead's to delete". This design lists them and lets the person remove them after a confirm; it never removes them on its own. See question 1.
+- **The volume's folder on disk.** The helper reads the volume's `Mountpoint` as Docker reports it, so a moved Docker root is handled. The helper runs as root.
+  - If the folder cannot be read, the guess is "Unknown" and the time it last changed is left blank. The volume is still listed, but it cannot be removed, because its size cannot be checked again.
+- **Dokploy and Compose volumes.** They carry their own labels and Stackstead names none of them, so they show as unused when no container mounts them. Today's disk note says "What Dokploy left is not Stackstead's to delete". This design lists them and lets the person remove them after the confirm. It never removes them on its own. See question 1.
 
 ## Is it Stackstead's job
 
-- Not making new orphans, and cleaning up behind itself: yes. Its own deploys make them.
-- Listing what is unused on a server it manages: yes. It already reports the disk.
-- Removing volumes it did not make: only on the person's confirm, one named volume at a time.
+- **Not making new orphans, and cleaning up after itself:** yes. Its own deploys make them.
+- **Listing what is unused on a server it manages:** yes. It already reports the disk.
+- **Removing volumes it did not make:** only on the person's confirm, one named volume at a time, and only while its helper is there to check again.
 
 ## Questions for review
 
-1. **Dokploy's leftovers.** Default built: they are listed and can be removed after the confirm, like any unused volume. The other choice keeps them out of the list, as today's disk note says.
+1. **Dokploy's leftovers.** The default built lists them, and they can be removed after the confirm. The other choice keeps them out of the list, as today's disk note says.
 2. **"Keep" is the default for every image's folder.** The other choice is "Keep" only for database images, and "Don't keep" for the rest.
-3. **"Attach to a part"** (#227's third choice) is left out. Restoring a part from a backup already covers moving data in. It can follow later.
-4. **Size check.** A volume whose size changed more than 10% since the person saw it is not removed. That number is a guess.
+3. **2 or more copies with a kept folder.** The default built refuses the deploy. The other choice is a warning, like today's shared-volume warning (#789).
+4. **"Attach to a part"** (#227's third choice) is left out. Restoring from a backup already covers moving data in, and it can follow later.
