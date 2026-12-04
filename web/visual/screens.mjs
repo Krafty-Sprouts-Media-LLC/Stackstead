@@ -609,6 +609,13 @@ SCREENS.server7 = {
 		['disk note', '[data-v7="sv7-legend"] + p', '.v7-side .sec-h ~ p.small', { text: true }],
 		['facts strip', 'dl[aria-label^="What apps-01 is"]', '.v7c-facts'],
 		['fact name', 'dl[aria-label^="What apps-01 is"] dt', '.v7c-facts dt', { text: true }],
+		// Under System: when security updates install (#863), as servers7.js writes it.
+		[
+			'system note',
+			'dl[aria-label^="What apps-01 is"] [data-v7="v7c-fact-n"] @1',
+			'.v7c-facts dd.n @2',
+			{ text: true },
+		],
 	],
 	// Kept on purpose (each needs the owner's OK):
 	//  - the tile holds an icon and no text, so its font properties cannot show;
@@ -640,6 +647,9 @@ SCREENS.server7 = {
 		'facts strip.gridTemplateColumns',
 		'fact name.width',
 		'fact name.text',
+		// The note's width and height follow its cell, whose width differs with the strip (above); the words are the same.
+		'system note.width',
+		'system note.height',
 	],
 }
 

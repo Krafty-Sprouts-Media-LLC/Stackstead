@@ -6,6 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Server } from '@/api/types'
+import { clock } from '@/lib/format'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -135,6 +136,34 @@ describe('one server', () => {
 		renderAt('/w1/servers/s1')
 		expect(await screen.findByRole('button', { name: 'Copy the address 203.0.113.7' })).toBeInTheDocument()
 		expect(await screen.findByText('Firewall on')).toBeInTheDocument()
+	})
+
+	it('says when security updates install, that they are off, or nothing when it cannot tell (#863)', async () => {
+		const nextAt = new Date(Date.now() + 5 * 3_600_000).toISOString()
+		api({ ...server(), securityUpdates: { on: true, nextAt } } as ReturnType<typeof server>)
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText(`Security updates at ${clock(nextAt)} your time`)).toBeInTheDocument()
+	})
+
+	it('says they run, with no time, when the reported next run is already past (#863)', async () => {
+		const past = new Date(Date.now() - 3_600_000).toISOString()
+		api({ ...server(), securityUpdates: { on: true, nextAt: past } } as ReturnType<typeof server>)
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText('Security updates run by themselves')).toBeInTheDocument()
+		expect(screen.queryByText(/your time/)).not.toBeInTheDocument()
+	})
+
+	it('says security updates are off (#863)', async () => {
+		api({ ...server(), securityUpdates: { on: false } } as ReturnType<typeof server>)
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText('Security updates are off on this server')).toBeInTheDocument()
+	})
+
+	it('says nothing about security updates when its helper cannot tell (#863)', async () => {
+		api(server())
+		renderAt('/w1/servers/s1')
+		await screen.findByText('System')
+		expect(screen.queryByText(/Security updates/)).not.toBeInTheDocument()
 	})
 
 	it('shows what fills the disk beside what runs here, and no Coming soon', async () => {

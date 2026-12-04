@@ -42,6 +42,8 @@ export type Software = {
 	dockerUpgrade?: string
 	/** The server's own firewall, as its helper found it when it started (#456). */
 	firewall?: Firewall
+	/** Whether it installs security updates by itself, and when next, as its helper last said; absent when it cannot tell (#863). */
+	securityUpdates?: { on: boolean; nextAt?: string }
 	/** Whether visitors reach it on ports 80 and 443, from outside (#455). */
 	reach?: Reach
 	/** Set while the helper reaches the control server through an old address because the new one failed (#882). */

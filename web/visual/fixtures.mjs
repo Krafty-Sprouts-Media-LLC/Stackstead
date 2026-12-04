@@ -429,6 +429,8 @@ const SERVER = {
 	os: 'Ubuntu',
 	osVersion: '24.04',
 	arch: 'x86_64',
+	// The drawing's "03:00 your time": the next 03:00 on this machine's clock.
+	securityUpdates: { on: true, nextAt: new Date(new Date().setHours(27, 0, 0, 0)).toISOString() },
 	createdAt: ago(60 * 24 * 17),
 	terminalsOn: true,
 	builds: {

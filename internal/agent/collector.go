@@ -30,8 +30,10 @@ func NewSystemCollector(diskPath string) *SystemCollector {
 // Hello describes the machine.
 func (c *SystemCollector) Hello() (proto.Hello, error) {
 	f := c.m.Facts()
-	return proto.Hello{AgentVersion: Version, Hostname: f.Hostname, OS: f.OS, OSVersion: f.OSVersion, Arch: f.Arch,
-		CPUCount: f.CPUCount, MemTotalBytes: f.MemTotalBytes, DiskTotalBytes: f.DiskTotalBytes}, nil
+	h := proto.Hello{AgentVersion: Version, Hostname: f.Hostname, OS: f.OS, OSVersion: f.OSVersion, Arch: f.Arch,
+		CPUCount: f.CPUCount, MemTotalBytes: f.MemTotalBytes, DiskTotalBytes: f.DiskTotalBytes}
+	h.SecurityUpdates = lookSecurityUpdates(context.Background())
+	return h, nil
 }
 
 // Sample measures CPU (over one second), memory, disk, load and network rate.

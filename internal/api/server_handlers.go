@@ -71,6 +71,9 @@ func (s *server) serverJSON(ctx context.Context, x servers.Server, latest *proto
 	if latest != nil {
 		out["latest"] = latestJSON(*latest)
 	}
+	if x.SecurityUpdates != nil {
+		out["securityUpdates"] = x.SecurityUpdates
+	}
 	if x.Firewall != nil {
 		out["firewall"] = x.Firewall
 	}
