@@ -228,3 +228,18 @@ func TestSiteCauseHeldByServerOutage(t *testing.T) {
 		t.Fatalf("after both ended: %+v", c)
 	}
 }
+
+// A sites-down alert for a server left with fewer than two checked
+// addresses is swept, so it cannot hold visitors-stopped for good.
+func TestSitesDownSweptWithoutChecks(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	_ = w.r.E.Raise(ctx, alerts.Alert{WorkspaceID: &w.ws, Kind: alerts.KindSitesDown, SubjectKind: "server", SubjectID: w.server, Name: "edge-01",
+		Severity: alerts.Outage, Title: "x", What: "x"})
+	if err := w.r.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := alerts.OpenID(ctx, w.pool, &w.ws, alerts.KindSitesDown, w.server); ok {
+		t.Fatal("sites-down stays open for a server with no checks")
+	}
+}

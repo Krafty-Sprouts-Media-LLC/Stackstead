@@ -463,6 +463,61 @@ func TestAllSitesOnAServerDownIsOneAlert(t *testing.T) {
 	}
 }
 
+// Sites checked at different moments, 20 seconds apart, still give one
+// alert: the first to fail has the others checked at once (#298).
+func TestServerDownSeenAsOneWhenChecksAreApart(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	var mu sync.Mutex
+	code := 200
+	h := http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { mu.Lock(); defer mu.Unlock(); rw.WriteHeader(code) })
+	a, b := httptest.NewServer(h), httptest.NewServer(h)
+	defer a.Close()
+	defer b.Close()
+	w.check(t, host(a), "/", "")
+	w.tick(t, 0)
+	w.check(t, host(b), "/", "")
+	w.tick(t, 20*time.Second)
+	mu.Lock()
+	code = 503
+	mu.Unlock()
+	for range 12 { // two minutes, a tick every 10 seconds
+		w.tick(t, 10*time.Second)
+	}
+	var server, sent int
+	_ = w.pool.QueryRow(ctx, `select count(*) filter (where kind = 'sites-down'), count(*) filter (where kind = 'site-down' and not held)
+		from alerts where state = 'open'`).Scan(&server, &sent)
+	if server != 1 || sent != 0 {
+		t.Fatalf("server alerts %d, sites' own sent %d: want one server alert and every site's own held", server, sent)
+	}
+}
+
+// While the server's Unreachable alert is open, no second server alert is
+// raised: the sites wait under the one already there.
+func TestSitesDownNotRaisedUnderUnreachable(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	h := http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(503) })
+	a, b := httptest.NewServer(h), httptest.NewServer(h)
+	defer a.Close()
+	defer b.Close()
+	var server uuid.UUID
+	_ = w.pool.QueryRow(ctx, `select id from servers where name = 'edge-01'`).Scan(&server)
+	if err := w.p.Alerts.Raise(ctx, alerts.Alert{WorkspaceID: &w.ws, Kind: alerts.KindUnreachable, SubjectKind: "server", SubjectID: server, Name: "edge-01",
+		Severity: alerts.Outage, Title: "x", What: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	w.check(t, host(a), "/", "")
+	w.check(t, host(b), "/", "")
+	w.tick(t, 0)
+	w.tick(t, 30*time.Second)
+	var n int
+	_ = w.pool.QueryRow(ctx, `select count(*) from alerts where kind = 'sites-down'`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d sites-down alerts under an open Unreachable, want none", n)
+	}
+}
+
 // One site down among several, or a server with one address, is that
 // site's own alert, sent at once.
 func TestOneSiteDownIsItsOwnAlert(t *testing.T) {
