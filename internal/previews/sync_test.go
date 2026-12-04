@@ -544,3 +544,45 @@ func TestFollow_SecondRepositoryAddedLater(t *testing.T) {
 		t.Fatalf("state %q %q", s, why)
 	}
 }
+
+// Re-review of step 3, 1: a preview with a copy counts against the limits
+// in any state, waiting for a new approval too.
+func TestFollow_ACopyAlwaysCounts(t *testing.T) {
+	fl := following(t)
+	ctx := context.Background()
+	fl.must(t, as(tenancy.RoleAdmin), "previews.set", map[string]any{"projectId": fl.project, "maxOpen": 1})
+	fl.gh.prs[61] = fork(open(61, "bbbbbbb1"))
+	fl.deliver(t, 61)
+	copyEnv := fl.must(t, as(tenancy.RoleOwner), "environment.create", map[string]any{"projectId": fl.project, "name": "pr-61", "serverId": fl.srv})["id"].(uuid.UUID)
+	if _, err := fl.pool.Exec(ctx, `update previews set environment_id = $1 where number = 61`, copyEnv); err != nil {
+		t.Fatal(err)
+	}
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12)
+	if s, _ := fl.preview(t, 12); s != previews.StateWaiting {
+		t.Fatalf("#12 = %q: #61's copy, waiting for approval, holds the one place", s)
+	}
+}
+
+// Re-review of step 3, 3: previews held back for want of an app domain
+// are read again once the workspace has one.
+func TestFollow_AppDomainBack(t *testing.T) {
+	fl := following(t)
+	ctx := context.Background()
+	if _, err := fl.pool.Exec(ctx, `update workspaces set app_domain = null where id = $1`, fl.ws); err != nil {
+		t.Fatal(err)
+	}
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12)
+	if s, _ := fl.preview(t, 12); s != previews.StateOff {
+		t.Fatalf("state %q", s)
+	}
+	fl.appDomain(t)
+	if err := fl.eng.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fl.eng.SyncDue(ctx)
+	if s, _ := fl.preview(t, 12); s != previews.StateReady {
+		t.Fatalf("after the app domain came back: %q", s)
+	}
+}

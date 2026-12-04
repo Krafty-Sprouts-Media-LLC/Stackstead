@@ -40,9 +40,9 @@ const (
 )
 
 // holding is true of a preview that counts against the limits: one that
-// is ready, or has a copy that is not being deleted (a closed one kept for
-// 3 days too).
-const holding = `(state in ('ready', 'making', 'building', 'running', 'failed') or state = 'closed' and environment_id is not null)`
+// is ready, or has a copy in any state (one waiting for a new approval,
+// or closed and kept for 3 days, too).
+const holding = `(state in ('ready', 'making', 'building', 'running', 'failed') or environment_id is not null)`
 
 // started are the states in which a copy was made: an approval is used up.
 var started = map[string]bool{"making": true, "building": true, "running": true, "failed": true}
@@ -177,9 +177,13 @@ func (e *Engine) SyncDue(ctx context.Context) {
 	for _, id := range ids {
 		if err := e.Sync(ctx, id); err != nil {
 			e.logf("preview %s: %v", id, err)
-			// Read again in a minute: a failed read never loses what a
-			// delivery said (a close, a new commit).
-			if _, rerr := e.Pool.Exec(ctx, `update previews set sync_due = true, retry_at = now() + interval '1 minute' where id = $1`, id); rerr != nil {
+			// Read again later: a failed read never loses what a delivery
+			// said (a close, a new commit), also when it failed because the
+			// control server is stopping. The wait doubles from a minute
+			// to at most an hour.
+			if _, rerr := e.Pool.Exec(context.WithoutCancel(ctx), `update previews set sync_due = true, sync_failures = sync_failures + 1,
+					retry_at = now() + least(interval '1 minute' * power(2, least(sync_failures, 6)), interval '1 hour')
+				where id = $1`, id); rerr != nil {
 				e.logf("preview %s: %v", id, rerr)
 			}
 		}
@@ -187,12 +191,12 @@ func (e *Engine) SyncDue(ctx context.Context) {
 }
 
 // Sync reads one preview's pull request from GitHub and acts on what it
-// is now. When GitHub can't be read nothing changes: it is read again on
-// the next delivery (and by the daily check, with the next step).
+// is now. When GitHub can't be read nothing changes: SyncDue reads it
+// again later, and so does the next delivery.
 func (e *Engine) Sync(ctx context.Context, id uuid.UUID) error {
 	var inst, repo int64
 	var number int
-	err := e.Pool.QueryRow(ctx, `update previews set sync_due = false, retry_at = null where id = $1 and sync_due returning installation_id, repo_id, number`, id).
+	err := e.Pool.QueryRow(ctx, `update previews set sync_due = false where id = $1 and sync_due returning installation_id, repo_id, number`, id).
 		Scan(&inst, &repo, &number)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -252,7 +256,7 @@ func (e *Engine) Sync(ctx context.Context, id uuid.UUID) error {
 	outside, why := pr.Outside()
 	if _, err := tx.Exec(ctx, `update previews set repo = $2, title = $3, author = $4, head_sha = $5, outside = $6, outside_reason = $7,
 			private = $8, base_ref = $9, state = $10, reason = $11, asked_at = $12, approved_sha = $13, approved_at = $14,
-			closed_at = $15, remove_at = $16, server_id = case when environment_id is null then $17 else server_id end, updated_at = now()
+			closed_at = $15, remove_at = $16, retry_at = null, sync_failures = 0, server_id = case when environment_id is null then $17 else server_id end, updated_at = now()
 		where id = $1`, id, pr.Base.Repo.FullName, clipText(pr.Title, 300), clipText(pr.User.Login, 100), pr.Head.SHA, outside, why,
 		pr.Base.Repo.Private, clipText(pr.Base.Ref, 255), out.state, out.reason, out.askedAt, out.approvedSHA, out.approvedAt,
 		out.closedAt, out.removeAt, in.server); err != nil {
@@ -493,6 +497,12 @@ func (e *Engine) Tick(ctx context.Context) error {
 			reason = '#' || number || ' ' || outside_reason || ' waits for an owner or admin to allow commit ' || left(head_sha, 7) || ' (the approval lapsed: it did not start in 24 hours).',
 			updated_at = now()
 		where outside and state in ('waiting', 'ready') and approved_at < $2`, now, now.Add(-approvalLasts)); err != nil {
+		return err
+	}
+	// Previews held back only for want of an app domain are read again
+	// once the workspace has one.
+	if _, err := e.Pool.Exec(ctx, `update previews p set sync_due = true from workspaces w
+		where w.id = p.workspace_id and w.app_domain is not null and p.state = 'off' and p.reason = $1 and not p.sync_due`, NeedsAppDomain); err != nil {
 		return err
 	}
 	// A request nobody answers lapses after 7 days.
