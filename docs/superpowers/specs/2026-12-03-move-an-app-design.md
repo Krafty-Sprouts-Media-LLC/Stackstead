@@ -1,6 +1,6 @@
 # Move an app to another server (#546): design
 
-Status: design, ninth round. The owner answered the five questions on
+Status: design, tenth round. The owner answered the five questions on
 2026-12-04. The main session's reviews asked for seven changes, then three
 more (A's quiet time as a lease, A kept running until visitors move,
 writes revoked, A's forward routes), then three more (short Redis pauses
@@ -18,7 +18,9 @@ commit on one locked row, `stackstead_changer`, `SECURITY DEFINER`
 functions, ownership from `pg_shdepend` after the revoke, and the same
 limits for hosts whose DNS isn't Stackstead's), then four more (one rule
 for `move end` after the switch, user proofs and Ensure/Make held during
-the move, Telegram for the helper's alert, and the full undo list); all are
+the move, Telegram for the helper's alert, and the full undo list), then
+three more (part users made and proved on B at step 6, B stopped before it
+is looked at, and writes rather than visitors deciding a put back); all are
 written in below. Nothing in it is built yet. The drawing is the V7 one
 (redesign/v7/views/apps.js, the app header's More menu, and
 redesign/v7/views/servers7.js, a server's rows), so nothing is redrawn.
@@ -189,11 +191,13 @@ environment is locked, as a restore locks it today:
   them.** The proof loop (`proveDue`, internal/databases/users.go) runs for
   every user whose database and app are running, and a failed proof sends
   `DBUserEnsure`, whose SQL grants the data role to the user again
-  (agent/dbuser.go): it would undo step 5's revoke. So `proveDue` skips the
-  environment while it is locked, no `DBUserEnsure` or `DBUserMake` job is
-  sent for its parts, and A's helper refuses both for a database under a
-  lease ("Shop is moving; its database users are left as they are until
-  the move ends."), whoever sends them;
+  (agent/dbuser.go): it would undo step 5's revoke on A. So `proveDue`
+  skips the environment while it is locked, no `DBUserEnsure` or
+  `DBUserMake` job is sent **to A** for its parts, and A's helper refuses
+  both for a database under a lease ("Shop is moving; its database users
+  are left as they are until the move ends."), whoever sends them. The
+  hold is for A only: the move itself sends `DBUserEnsure` and a proof for
+  every part user to **B's** copy at step 6 (see the table);
 - **no Database changes and no database terminal** for its parts. The
   database terminal runs as the database's main user (`psql -U`, or a
   shell in its container), which the quiet time cannot stop. Database
@@ -226,8 +230,8 @@ raises its own alert.
 | 3 | **Restore on B**: each volume into a new volume and each database into a copy on B, from step 1's points. The copies are hidden parts (`restore_of`) of the environment. | The copies on B are removed. A is untouched. The move ends as failed. |
 | 4 | **Check on B**: the restore tests' checks (tables and rows of every database, files of every volume, a Redis's keys) against what step 1 counted. | As 3. The move says which check differed. |
 | 5 | **Quiet** (the drawing's "read-only for the last few seconds"): databases on A go read-only, every part with a volume stops, then a **last backup** of every data part on A. See "Quiet time" for how. | A's databases go back to read-write and its parts start again. B's copies are removed. Nothing changed for visitors except the quiet seconds. |
-| 6 | **Last restore on B**: the last backup over the copies (databases: a fresh copy from the last point; volumes: restic restore over the step-3 volume with `--delete`, which writes only what changed and removes what was removed). Then step 4's checks again, against the last backup's counts. | As 5. |
-| 7a | **Start on B, no visitors yet**: the copies on B start as the environment's parts would run (the same images and settings, with B's volumes), one copy at a time, health-checked. `server_id` is still A: A keeps every part in its quiet state and every route, and B's proxy has no routes for the environment's addresses. | **Put back to A**: A's databases go read-write and its stopped parts start again (nothing on A was removed). B's copies are removed. |
+| 6 | **Last restore on B**: the last backup over the copies (databases: a fresh copy from the last point; volumes: restic restore over the step-3 volume with `--delete`, which writes only what changed and removes what was removed). Then step 4's checks again, against the last backup's counts. Then **the parts' own database users are made on B's copy**: a dump holds no roles' logins (restored roles cannot log in, `pgroles.go`), and a moved database's users are remade by `DBUserEnsure` (`RemakeUsers`, users.go), so the control server sends `DBUserEnsure` for each part user to B's helper, with the password it keeps, then a proof (a login as the user and a write through the data role, rolled back). A user that cannot log in or write on B fails the step. Last, B's write counters are read as the start line for the rule under `move end`: each database's `tup_inserted + tup_updated + tup_deleted` from `pg_stat_database`, and each Redis part's `rdb_changes_since_last_save` and `run_id`. | As 5. |
+| 7a | **Start on B, no visitors yet**: the copies on B start as the environment's parts would run (the same images and settings, with B's volumes), one copy at a time, health-checked. `server_id` is still A: A keeps every part in its quiet state and every route, and B's proxy has no routes for the environment's addresses. | **Put back to A**: A's databases go read-write and its stopped parts start again (nothing on A was removed). B's copies are removed. B's workers may have run jobs from B's copy of Redis since 7a; A still holds those jobs and runs them again, and the put-back message says so. |
 | 7b | **Visitors to B**, only after 7a's health checks pass and **A's helper confirms it is still quiet and disarms its quiet-time lease** (see "Quiet time"); if the lease had already run out, A is writable again, 7b never starts and the move puts back. Then, in one transaction: `environments.server_id = B`, each part's settings name its volume on B, and B's copies become the parts. B's proxy takes the addresses; A's desired state swaps the environment's parts for forward routes to B (see "Addresses"); the DNS records Stackstead keeps at Cloudflare move to B's address. From the first request B serves, **nothing puts back to A by itself**. | **Fix forward on B**: the move stays "switched, needs attention", says what failed (a route, a DNS record, a certificate), retries it, and alerts the owners. A's volumes still hold the data as it was at step 5. Going back to A after this is a separate, explicit move from B to A, which backs up B first, so writes B took are not lost. |
 | 8 | **Done**. A's volumes are kept ("the old copy"). Activity and the app page say: "Moved to B. The old copy on A is kept until you remove it." **Remove the old copy** (owners, high risk, typed name) removes A's volumes and lets A's clean-up drop the images. Nothing removes them by itself. | — |
 
@@ -434,20 +438,38 @@ load, so the quiet time grows with the database's size.
     in between), so `move end` can run after the switch. **One rule** then
     decides, when the control server is back and reads "ended on A by
     hand":
-    - **B has served no visitor yet** (B's helper counts requests for the
-      environment's hosts from the moment its routes are in, and reports
-      the first one's time): the move is put back. In one transaction
-      `server_id` goes back to A and the parts' settings back to A's
-      volumes; B's copies are removed; DNS records Stackstead moved go back
-      to A. A is the app, with every write it took since `move end`. The
-      move ends as "Put back: ended on A by hand at 14:02".
-    - **B has served a visitor**: both sides took writes, and nothing
-      merges them. B stays live (it is what visitors reach), A's volumes
-      stay as the old copy, and the owners are told plainly: "Shop was
-      ended by hand on A at 14:02, while Stackstead was down. Visitors had
-      reached Shop on B since 14:00. Writes made on A after 14:02 are only
-      in A's old copy; B does not have them. Keep the old copy until you
-      have looked." The move ends as "Moved, with writes on A after it".
+    - **First, B is stopped from writing, then it is looked at.** The
+      control server takes B's routes for the environment out and stops
+      B's parts (workers, cron and queue consumers too), waits for B's
+      helper to confirm both, and only then reads B's write counters. So
+      nothing can write on B between the look and the decision.
+    - **B took no write** since step 6's start line: no database's
+      `tup_inserted + tup_updated + tup_deleted` grew, and each Redis
+      part's `run_id` is the same and its `rdb_changes_since_last_save`
+      did not grow. Visitors are not the measure: B's workers, cron jobs
+      and queue consumers write from 7a on, with no visitor at all. Then
+      the move is put back: in one transaction `server_id` goes back to A
+      and the parts' settings back to A's volumes; B's copies are removed;
+      DNS records Stackstead moved go back to A. A is the app, with every
+      write it took since `move end`. The move ends as "Put back: ended on
+      A by hand at 14:02".
+    - **B took writes** (or a counter cannot be read, or a Redis `run_id`
+      changed, or `rdb_changes_since_last_save` went down, which a save on
+      B does, so it cannot tell): both sides took writes, and nothing merges them. B's parts
+      start again and its routes go back in, since B is what the switch
+      made live; A's volumes stay as the old copy, and the owners are told
+      plainly: "Shop was ended by hand on A at 14:02, while Stackstead was
+      down. Shop on B had already taken writes. Writes made on A after
+      14:02 are only in A's old copy; B does not have them. Keep the old
+      copy until you have looked." The move ends as "Moved, with writes on
+      A after it".
+    - **Jobs taken from B's Redis**: a queue consumer on B that took a job
+      took it from B's copy; A's Redis still holds it. When the move is
+      put back to A (here, and in every put back after 7a), such a job
+      runs again on A. The put-back message says so: "Jobs your workers
+      took on B since 14:00 may run again on A." A taken job removes it
+      from the list, which is a Redis write, so a put back under the rule
+      above only happens when no job was taken on B.
     - the switch was not written: the move is put back as for any End
       before the commit.
   - **how this meets the hard limit:** before the disarm the lease's hard
@@ -581,10 +603,14 @@ view measures volumes. Nothing is removed by itself.
   at 10 minutes, the motd line, and `move end` (refused after a commit
   acknowledgement).
 - `move end` after the switch was written but before A's helper heard it:
-  with no request served on B, the control server puts the move back to A
-  (`server_id`, settings, DNS) and A keeps its writes; with a request
-  served on B, B stays live and the owners get the message naming both
-  times.
+  B's routes come out and B's parts stop before its counters are read;
+  with no write on B (a worker that ran nothing), the control server puts
+  the move back to A (`server_id`, settings, DNS) and A keeps its writes;
+  with a write on B (a worker or cron job that wrote, no visitor at all),
+  B starts again and stays live, and the owners get the message.
+- A move where B's app logs in as its own part user and writes: step 6
+  makes and proves every part user on B's copy, B's app starts at 7a and
+  writes as that user, and A's users are untouched under the lease.
 - A user proof due during the quiet time: none runs for the environment,
   no `DBUserEnsure`/`DBUserMake` is sent, and A's helper refuses one sent
   by hand under a lease; the part user stays out of the data role.
