@@ -158,6 +158,10 @@ type Installation struct {
 		Type  string `json:"type"`
 	} `json:"account"`
 	SuspendedAt *time.Time `json:"suspended_at"`
+	// What the installation has granted (#1306: previews need
+	// pull_requests write and the pull_request event).
+	Permissions map[string]string `json:"permissions"`
+	Events      []string          `json:"events"`
 }
 
 // Installation reads one installation (app JWT).
