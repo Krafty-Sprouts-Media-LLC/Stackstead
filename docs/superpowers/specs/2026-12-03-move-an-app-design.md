@@ -1,8 +1,9 @@
 # Move an app to another server (#546): design
 
-Status: design, second round. The owner answered the five questions on
-2026-12-04, and the main session's review asked for seven changes; both are
-written in below. Nothing in it is built yet. The drawing is the V7 one
+Status: design, third round. The owner answered the five questions on
+2026-12-04. The main session's reviews asked for seven changes, then three
+more (A's quiet time as a lease, A kept running until visitors move,
+writes revoked, A's forward routes); all are written in below. Nothing in it is built yet. The drawing is the V7 one
 (redesign/v7/views/apps.js, the app header's More menu, and
 redesign/v7/views/servers7.js, a server's rows), so nothing is redrawn.
 
@@ -69,8 +70,14 @@ it got, so a control server that restarts goes on or puts things back.
 
 ## What "the old copy" is
 
-Once `server_id` points at B, A's helper is no longer told to run the
-environment's parts, and its reconciler removes their containers
+Until visitors move (step 7b), **A keeps the environment exactly as it
+is**: `environments.server_id` stays A, so A's desired state still lists
+every part, in its quiet state (databases read-only, parts with a volume
+stopped), and A's proxy keeps every route. Nothing on A is removed while a
+visitor can still reach it.
+
+At 7b `server_id` becomes B. From then A's helper is no longer told to run
+the environment's parts, and its reconciler removes their containers
 (`internal/agent/reconcile.go`, the loop over services that are no longer
 wanted). Containers hold no data, so the design does not fight that:
 
@@ -80,9 +87,9 @@ wanted). Containers hold no data, so the design does not fight that:
   "Remove the old copy" sends.
 - The images stay on A while the old copy is kept (they are named in the
   helper's keep list), so putting back needs no download.
-- **Putting back** (before visitors reach B, see step 7) is a normal deploy
-  on A from those volumes: `server_id = A` and the old volume names, then
-  every part starts again on A, health-checked.
+- **Putting back** before 7b needs no deploy on A: `server_id` never left
+  A, so A's databases go read-write and its stopped parts start again, as
+  they were. After 7b nothing puts back by itself (see step 7b).
 
 ## Before it starts (the menu)
 
@@ -104,6 +111,10 @@ The move is refused, before anything happens, when:
   "The backup storage is on A. Use storage that is not on this server.";
 - another move, restore, upgrade or deploy of this environment is under way;
 - a part is stopped by hand (#1034), so its data can't be checked live;
+- a part still connects to a PostgreSQL database as the database's main
+  user (a superuser, from before each part had its own user, #740): the
+  quiet time could not stop its writes. The menu says "web connects as the
+  database's main user. Give it its own user first.";
 - the quiet time estimate is past the limit (see "Quiet time").
 
 **Who can:** owners only, high risk, confirmed (not typed). A move restarts
@@ -138,13 +149,13 @@ raises its own alert.
 | 4 | **Check on B**: the restore tests' checks (tables and rows of every database, files of every volume, a Redis's keys) against what step 1 counted. | As 3. The move says which check differed. |
 | 5 | **Quiet** (the drawing's "read-only for the last few seconds"): databases on A go read-only, every part with a volume stops, then a **last backup** of every data part on A. See "Quiet time" for how. | A's databases go back to read-write and its parts start again. B's copies are removed. Nothing changed for visitors except the quiet seconds. |
 | 6 | **Last restore on B**: the last backup over the copies (databases: a fresh copy from the last point; volumes: restic restore over the step-3 volume with `--delete`, which writes only what changed and removes what was removed). Then step 4's checks again, against the last backup's counts. | As 5. |
-| 7a | **Deploy on B, no visitors yet**: in one transaction, `environments.server_id = B`, and each part's settings name its volume on B. Then a normal deploy on B (every part, one copy at a time, health-checked). B's proxy has no routes for the environment's addresses yet, and DNS still points at A. | **Put back to A** in one transaction (`server_id = A`, the old volume names), then a deploy on A from its kept volumes; A's databases go read-write. B's copies are removed. |
-| 7b | **Visitors to B**, only after 7a's health checks pass: B's proxy takes the addresses; A's proxy forwards every host of the environment to B (see "Addresses"); the DNS records Stackstead keeps at Cloudflare move to B's address. From the first request B serves, **nothing puts back to A by itself**. | **Fix forward on B**: the move stays "switched, needs attention", says what failed (a route, a DNS record, a certificate), retries it, and alerts the owners. A's volumes still hold the data as it was at step 5. Going back to A after this is a separate, explicit move from B to A, which backs up B first, so writes B took are not lost. |
+| 7a | **Start on B, no visitors yet**: the copies on B start as the environment's parts would run (the same images and settings, with B's volumes), one copy at a time, health-checked. `server_id` is still A: A keeps every part in its quiet state and every route, and B's proxy has no routes for the environment's addresses. | **Put back to A**: A's databases go read-write and its stopped parts start again (nothing on A was removed). B's copies are removed. |
+| 7b | **Visitors to B**, only after 7a's health checks pass and **A's helper confirms it is still quiet and disarms its quiet-time lease** (see "Quiet time"); if the lease had already run out, A is writable again, 7b never starts and the move puts back. Then, in one transaction: `environments.server_id = B`, each part's settings name its volume on B, and B's copies become the parts. B's proxy takes the addresses; A's desired state swaps the environment's parts for forward routes to B (see "Addresses"); the DNS records Stackstead keeps at Cloudflare move to B's address. From the first request B serves, **nothing puts back to A by itself**. | **Fix forward on B**: the move stays "switched, needs attention", says what failed (a route, a DNS record, a certificate), retries it, and alerts the owners. A's volumes still hold the data as it was at step 5. Going back to A after this is a separate, explicit move from B to A, which backs up B first, so writes B took are not lost. |
 | 8 | **Done**. A's volumes are kept ("the old copy"). Activity and the app page say: "Moved to B. The old copy on A is kept until you remove it." **Remove the old copy** (owners, high risk, typed name) removes A's volumes and lets A's clean-up drop the images. Nothing removes them by itself. | — |
 
 ### Quiet time
 
-The quiet time is steps 5 to 7a. For volumes it is short: restic sends only
+The quiet time is steps 5 to 7b. For volumes it is short: restic sends only
 what changed since step 1. **For databases it is not**: a database's
 backup is a full `pg_dump` (or a full Redis dump) and its restore a full
 load, so the quiet time grows with the database's size.
@@ -163,21 +174,41 @@ load, so the quiet time grows with the database's size.
 
 **How read-only is enforced:**
 
-- **PostgreSQL**: `ALTER SYSTEM SET default_transaction_read_only = on`, a
-  reload, then `pg_terminate_backend` for every session of the app's users,
-  so no transaction that started before stays writable. New sessions are
-  read-only. Putting back: `ALTER SYSTEM RESET default_transaction_read_only`
-  and a reload. (The backup's `pg_dump` reads only, so it is unaffected.)
+- **PostgreSQL**: any session can turn `default_transaction_read_only`
+  off, so the setting alone is not enough. Each part's own user writes only
+  through the data role (#740): during the quiet time that membership is
+  taken away (`revoke app_data from app_web`) and the user gets `SELECT` on
+  the tables instead, so it reads but cannot write, whatever it sets. Then
+  `default_transaction_read_only = on` (`ALTER SYSTEM` and a reload) and
+  `pg_terminate_backend` for every session of the parts' users, so no
+  transaction that started before stays writable. The only role left that
+  could write is the image's main user, which no part uses (the move is
+  refused otherwise, see the menu) and which the backup's `pg_dump` uses to
+  read. **Every way out** (put back after step 5, 6 or 7a, the lease running
+  out, a control server restart before 7b) gives the membership back,
+  removes the extra `SELECT`, and resets the setting. Whether a login whose
+  `set role` is no longer allowed still connects is checked by a test when
+  this is built; if it does not, those parts' reads fail during the quiet
+  time instead, and the confirm says so.
 - **Valkey / Redis**: `CLIENT PAUSE <ms> WRITE`, with the time set to the
   hard limit, so reads go on and writes wait. Putting back: `CLIENT
   UNPAUSE`.
 - **Parts with a volume**: stopped, as the table says.
-- **Hard time limit.** Quiet time ends by itself at the estimate times two,
-  and never later than 30 minutes, even if the control server is gone: the
-  helper on A holds the limit, and when it passes it resets read-only,
-  unpauses, and starts the stopped parts again. The move then ends as failed
+- **Hard time limit, held as a lease.** A's helper holds the quiet time
+  as a lease: the control server renews it every 30 seconds while the move
+  goes on, and the helper ends the quiet time by itself when a renewal is
+  2 minutes late, or at the hard limit (the estimate times two, never past
+  30 minutes), whichever comes first. Ending it gives the writes back (as
+  above), unpauses Redis, and starts the stopped parts again, so a control
+  server that is gone never leaves A read-only. The move then ends as failed
   ("The quiet time ran past its limit, so A was put back."), and B's copies
   are removed.
+- **Disarm before visitors move.** Step 7b first asks A's helper to confirm
+  it is still quiet and to disarm the lease, in one step. From then A stays
+  quiet until 7b removes its parts; it can never become writable after B
+  takes visitors. A lease that already ran out answers "not quiet", and 7b
+  does not start: writes may have reached A after the last backup, so A
+  stays live and B's copies are removed.
 
 ### If the control server stops part way
 
@@ -187,10 +218,16 @@ load, so the quiet time grows with the database's size.
   table, the same way a restore that was cut short is put back. If it is
   down longer than the hard limit, A's helper has already ended the quiet
   time by itself.
-- During step 7a, `server_id` and the settings were written in one
-  transaction, so the database says which side is live. A restarted control
-  server puts back to A (no visitor has reached B yet).
-- From step 7b on, it finishes the switch on B (fix forward).
+- During step 7a `server_id` is still A, so A is live. A restarted control
+  server puts back to A; the lease ends A's quiet time even before that.
+- 7b's switch (`server_id`, the settings, the copies becoming the parts) is
+  one transaction, written only after A's helper disarmed. If it was
+  written, a restarted control server finishes the switch on B (fix
+  forward); if not, it asks A's helper again: still quiet and disarmed, it
+  goes on with 7b; otherwise it puts back.
+- A 7b whose transaction fails after the disarm (before any visitor reached
+  B) puts back: the control server tells A's helper to end the quiet time,
+  which a disarmed lease then does only on that explicit word.
 
 ### Point-in-time and backups after the move
 
@@ -203,7 +240,17 @@ load, so the quiet time grows with the database's size.
 ## Addresses
 
 From step 7b, **A's proxy forwards every host of the environment to B**,
-whoever keeps its DNS:
+whoever keeps its DNS.
+
+**How A keeps these routes once it runs nothing of the environment:** A's
+desired state gets a forward entry of its own, beside its services: the
+host, B's address, and the paths (all, plus `/.well-known/acme-challenge/`
+on port 80). The helper's proxy builds a route from each entry as it builds
+a part's route today, and keeps it while the entry is in the desired state.
+The control server takes an entry out when its time is up (below), and
+"Remove the old copy" waits for that. A helper older than this feature
+cannot hold such an entry, so the move is refused before it starts when A's
+helper is older (as for B).
 
 - A's proxy ends the visitor's HTTPS with the certificate it already holds
   for the host, and forwards over HTTPS to B's address. That leg is checked
