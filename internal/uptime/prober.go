@@ -292,11 +292,13 @@ func (p *Prober) one(ctx context.Context, c check, now time.Time) error {
 // server must be to count it as failing with this one: two rounds of checks.
 const sitesDownRecent = 2*CheckEvery + RecheckAfter
 
-// sitesDownStarted is how recently each address must last have answered to
-// count as stopping "at once" with the others: a site dead for days and a
-// blip on another are two problems, not a server down (#1365 review).
-// Once the server's alert is open, the sites stay held under it however
-// long it lasts (SiteCause).
+// sitesDownStarted is how recently each address's current failure must have
+// begun (its first failed result since it last answered) to count as
+// stopping "at once" with the others: a site dead for days and a blip on
+// another are two problems, not a server down (#1365 review). A gap in
+// checking (the control server cut off or stopped) does not age a failure.
+// It applies only to opening the server's alert: once open, it is raised
+// again while every site still fails, so it is repeated like any alert.
 const sitesDownStarted = 15 * time.Minute
 
 // serverDown raises, or keeps, the "all sites on a server stopped
@@ -313,17 +315,19 @@ func (p *Prober) serverDown(ctx context.Context, c check, now time.Time, why str
 	var total, failing, unknown int
 	var covered bool
 	err := p.Pool.QueryRow(ctx, `select e.server_id, v.name, count(*),
-			count(*) filter (where r.up = false and r.at > $3 and u.at is not null),
+			count(*) filter (where r.up = false and r.at > $3 and (so.id is not null or not exists (select 1 from uptime_results x
+				where x.check_id = k.id and x.up = false and x.at > coalesce(u.at, '-infinity') and x.at <= $7))),
 			count(*) filter (where k.id <> $5 and (r.at is null or r.at < $4) and coalesce(r.up, true)),
 			exists (select 1 from alerts a where a.state = 'open' and a.subject_id = e.server_id and a.kind = any($6))
 		from uptime_checks k join services s on s.id = k.service_id
 		join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
 		left join lateral (select up, at from uptime_results where check_id = k.id and up is not null order by at desc limit 1) r on true
-		left join lateral (select at from uptime_results where check_id = k.id and up and at > $7 order by at desc limit 1) u on true
+		left join lateral (select at from uptime_results where check_id = k.id and up order by at desc limit 1) u on true
+		left join lateral (select id from alerts where state = 'open' and kind = $8 and subject_id = e.server_id and workspace_id = $2 limit 1) so on true
 		where e.server_id = (select e2.server_id from services s2 join environments e2 on e2.id = s2.environment_id where s2.id = $1)
 		  and k.workspace_id = $2
 		group by e.server_id, v.name`, c.svc, c.ws, now.Add(-sitesDownRecent), now.Add(-RecheckAfter), c.id,
-		[]string{alerts.KindServerSilent, alerts.KindUnreachable}, now.Add(-sitesDownStarted)).Scan(&server, &name, &total, &failing, &unknown, &covered)
+		[]string{alerts.KindServerSilent, alerts.KindUnreachable}, now.Add(-sitesDownStarted), alerts.KindSitesDown).Scan(&server, &name, &total, &failing, &unknown, &covered)
 	if err != nil || total < 2 || covered {
 		return nil, false
 	}

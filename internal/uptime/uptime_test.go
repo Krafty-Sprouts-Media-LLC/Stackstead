@@ -558,6 +558,70 @@ func TestLongDeadSiteAndABlipIsNotServerDown(t *testing.T) {
 	}
 }
 
+// A gap in checking (here, 20 minutes with no checks) does not age a
+// failure: a server that died during it is still one alert (#1365 review).
+func TestServerDownAfterAGapInChecking(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	var mu sync.Mutex
+	code := 200
+	h := http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { mu.Lock(); defer mu.Unlock(); rw.WriteHeader(code) })
+	a, b := httptest.NewServer(h), httptest.NewServer(h)
+	defer a.Close()
+	defer b.Close()
+	w.check(t, host(a), "/", "")
+	w.check(t, host(b), "/", "")
+	w.tick(t, 0)
+	mu.Lock()
+	code = 503
+	mu.Unlock()
+	w.tick(t, 20*time.Minute)
+	w.tick(t, 30*time.Second)
+	var n int
+	_ = w.pool.QueryRow(ctx, `select count(*) from alerts where kind = 'sites-down' and state = 'open'`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("%d server alerts after a gap in checking, want one", n)
+	}
+}
+
+// A whole server down for hours keeps its alert raised, so it is repeated
+// like any alert, and the sites stay held under it (#1365 review).
+func TestLongServerOutageIsRepeated(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	rules := &alerts.Rules{E: w.p.Alerts, Pool: w.pool, Now: func() time.Time { return w.now }}
+	w.p.Cause = rules.SiteCause
+	var mu sync.Mutex
+	code := 200
+	h := http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { mu.Lock(); defer mu.Unlock(); rw.WriteHeader(code) })
+	a, b := httptest.NewServer(h), httptest.NewServer(h)
+	defer a.Close()
+	defer b.Close()
+	w.check(t, host(a), "/", "")
+	w.check(t, host(b), "/", "")
+	w.tick(t, 0)
+	mu.Lock()
+	code = 503
+	mu.Unlock()
+	w.tick(t, time.Minute)
+	w.tick(t, 30*time.Second)
+	var first time.Time
+	_ = w.pool.QueryRow(ctx, `select last_sent_at from alerts where kind = 'sites-down' and state = 'open'`).Scan(&first)
+	if first.IsZero() {
+		t.Fatal("no server alert sent")
+	}
+	for range 75 {
+		w.tick(t, time.Minute)
+	}
+	var last time.Time
+	var sent int
+	_ = w.pool.QueryRow(ctx, `select last_sent_at from alerts where kind = 'sites-down' and state = 'open'`).Scan(&last)
+	_ = w.pool.QueryRow(ctx, `select count(*) from alerts where kind = 'site-down' and state = 'open' and not held`).Scan(&sent)
+	if !last.After(first) || sent != 0 {
+		t.Fatalf("after 75 minutes: repeated %v (last sent %v), sites' own sent %d; want repeated and none sent", last.After(first), last, sent)
+	}
+}
+
 // One site down among several, or a server with one address, is that
 // site's own alert, sent at once.
 func TestOneSiteDownIsItsOwnAlert(t *testing.T) {

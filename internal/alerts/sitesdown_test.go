@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -93,5 +94,18 @@ func TestSweepSendsAHeldOneOff(t *testing.T) {
 	_ = w.pool.QueryRow(ctx, `select held, caused_by from alerts where kind = 'deploy-failed' and state = 'open'`).Scan(&held, &causedBy)
 	if held || causedBy != nil {
 		t.Fatalf("held %v caused_by %v after the sweep, want sent", held, causedBy)
+	}
+	var sent, again *time.Time
+	_ = w.pool.QueryRow(ctx, `select last_sent_at from alerts where kind = 'deploy-failed' and state = 'open'`).Scan(&sent)
+	if sent == nil {
+		t.Fatal("the deploy failure was let go but never sent")
+	}
+	w.now = w.now.Add(time.Minute)
+	if err := w.r.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.pool.QueryRow(ctx, `select last_sent_at from alerts where kind = 'deploy-failed' and state = 'open'`).Scan(&again)
+	if again == nil || !again.Equal(*sent) {
+		t.Fatalf("a second sweep sent it again: %v then %v", sent, again)
 	}
 }

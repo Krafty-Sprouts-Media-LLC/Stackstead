@@ -164,7 +164,7 @@ export const RULES: Record<string, string> = {
 	unreachable:
 		'A server does not answer from outside: ports 80 and 443 fail from the control server twice, 30 seconds apart, checked every 5 minutes. It ends when both answer.',
 	'sites-down':
-		'Every site on a server down. Every address checked on one server, at least 2, fails at the same time, each having answered in the last 15 minutes. Each site’s own alert waits under it. It ends when one of them has answered for 5 minutes; sites still down then alert on their own.',
+		'Every site on a server down. Every address checked on one server, at least 2, fails at the same time, each failure having begun in the last 15 minutes. Each site’s own alert waits under it. It ends when one of them has answered for 5 minutes; sites still down then alert on their own.',
 	'part-errors':
 		'Running, but writing errors. An app part with no health check writes errors in at least 10 of the last 15 minutes. It ends when 2 minutes or fewer have errors.',
 	'mail-stopped':
