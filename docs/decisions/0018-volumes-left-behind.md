@@ -1,6 +1,6 @@
 # 0018: Volumes left behind by deploys (#227)
 
-Date: 2026-12-04. Status: proposed, revised after the owner's review (2026-12-04). This is the design only. It is built in this PR after review.
+Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04, two rounds). This is the design only. It is built in this PR after review.
 
 ## The question
 
@@ -48,8 +48,8 @@ At every deploy, the helper reads the image's `Config.Volumes`.
 
 1. **A copy of the part, running or stopped**, that has an anonymous volume mounted at that folder.
 2. **This part's own record** (`part_volumes_seen`) for that folder, on this server, whose volume still exists. This covers a stopped part whose copy was already removed.
-3. **Neither, but the server has unmounted anonymous volumes whose contents fit the folder.** Example: `PG_VERSION` for a PostgreSQL folder (the guess in part 3). The deploy stops before it creates anything and asks the person, on the deploy: "postgres keeps `/var/lib/postgresql/data`. This server has 2 unused volumes that look like PostgreSQL data: `3f9c…` (1.8 GB, last changed 3 Oct), `a71e…` (12 MB, 28 Nov). Use one, or start empty?" Nothing is made until they answer.
-4. **Nothing fits.** A new named volume, empty.
+3. **Neither, but the part ran on this server before, and the server has unmounted anonymous volumes.** The deploy stops before it creates anything and asks the person, whatever the volumes hold. A "Files" folder can be the data just as much as a database folder can. The question lists every unmounted anonymous volume made since the part first ran on this server (Docker's `CreatedAt`), with its size, guess and last change. Those whose guess fits the folder come first: "postgres keeps `/var/lib/postgresql/data`. This server has 3 unused volumes made since postgres first ran here: `3f9c…` (PostgreSQL data, 1.8 GB, last changed 3 Oct), `a71e…` (Files, 40 MB, 28 Nov), `b02d…` (Empty). Use one, or start empty?" Nothing is made until they answer.
+4. **The part never ran on this server, or no unmounted anonymous volume exists.** A new named volume, empty.
 
 **Adopting.** In cases 1 to 3, the found volume is **adopted**:
 
@@ -59,7 +59,7 @@ At every deploy, the helper reads the image's `Config.Volumes`.
 **Copies.** A kept folder is one folder shared by every copy. Two database processes on one folder corrupt it.
 
 - **A part with one copy:** a kept folder turns on **One copy at a time** for that part, so a deploy stops the old copy before it starts the new one. The line says so.
-- **A part with 2 or more copies:** a deploy with a kept image folder is refused, in plain words: "web runs 3 copies, and the image keeps `/data`: every copy would write the same folder. Run 1 copy, or choose Don't keep for it."
+- **A part with 2 or more copies:** a deploy with a kept image folder is refused, in plain words: "web runs 3 copies, and the image keeps `/data`: every copy would write the same folder. Run 1 copy, or choose Don't keep for it." The same refusal applies when copies are raised later without a deploy: saving 2 or more copies, from the part's settings or a scale action, is refused while a kept image folder is on.
 
 **What it assumes:**
 
@@ -101,7 +101,7 @@ Docker removes only that container's **anonymous** volumes this way. Named volum
 1. **No container on the server mounts it**, running or stopped.
 2. **It does not carry Stackstead's label** (`stackstead.managed=true`). This covers every volume Stackstead made, whether or not anything records an owner:
    - the web proxy's `-data`, `-config` and `-admin` volumes (`proxy.go:145`), which hold its TLS certificates and ACME account and are unmounted whenever the proxy is removed because a port is held (`proxy.go:134-143`);
-   - `stackstead-restic-cache` (`restic.go:32`);
+   - `stackstead-restic-cache` (`restic.go:32`). Today it has **no** label: Docker makes it from the job's mount (`restic.go:104`, `oneshot.go:112`), and it is unmounted between backups. This PR makes it with `EnsureVolume` before each job, so new ones carry the label. A cache that already exists without the label is excluded **by name**, together with the other names Stackstead uses (`stackstead-buildkit`, the proxy's volumes), so a missing label never makes one of them unused;
    - wal-g's `-wal` volumes and restore volumes (`restore.go:82, :105`);
    - `stackstead-buildkit`;
    - every part and database volume.
@@ -115,9 +115,17 @@ Docker removes only that container's **anonymous** volumes this way. Named volum
    - restore copies (`restores.detail` volumes and stored volumes);
    - database upgrades not yet cleaned (`OldOnServer`, `NewOnServer`);
    - **moves**: after an app moves to another server, its volumes on the old server are kept as the fallback until the move's 30-day reminder ends (#1336), and they are named by the move until then.
-4. **It is not marked "Keep"** on this list (below).
+4. **It is not held back as maybe a stopped part's data** (below).
+5. **It is not marked "Keep"** on this list (below).
 
 If any lookup fails, nothing is offered: an unknown answer is never read as "unused".
+
+**Stopped parts' data from before this change.** `part_volumes_seen` starts with this PR. A part stopped before then already had its copy removed (`reconcile.go:479-485`), so its anonymous volume has no owner on record, and Stackstead cannot know for sure whose it is. So it holds back rather than guess:
+
+- **Held back.** An unmounted anonymous volume is held back when it was made (Docker's `CreatedAt`) while a part on this server existed whose image keeps a folder, that part is now stopped or was deleted with backups still kept, and it has no recorded or adopted volume for that folder. It shows in the list under **May be a stopped part's data**, naming the parts ("may be shop-db's data, stopped since 2 Oct"), with **no Remove** on it.
+- **Freed for the list.** It leaves that group only when every such part is deployed again (its adoption question settles it) or deleted for good.
+- **Before Stackstead ran parts here.** Volumes made before Stackstead first ran any part on this server, such as Dokploy's, are not held back by this rule.
+- **When Stackstead cannot tell what a part's image keeps** (its image is gone from the server and the registry), every unmounted anonymous volume made while that part existed is held back the same way.
 
 **Where it shows.** The server's Overview has the "What fills the disk" panel.
 
@@ -141,6 +149,7 @@ Then:
    - No container mounts it, from a fresh container list.
    - No part, backup, restore or move names it. The helper checks the newest desired state it holds (every part volume and adopted volume on the server, sent with each reconcile) and the volumes its own running jobs mount (backups, restores, upgrades).
    - Its size, measured now from its `Mountpoint` and not taken from the 15-minute cache, is no larger than the size the person saw.
+   - It is not one of the names Stackstead uses (the restic cache, buildkit, the proxy's volumes).
 4. **The helper removes it without force.** Docker itself refuses a volume in use.
 
 Each volume's result is said on its own line: removed, or not removed and why. One failure does not stop the others.
