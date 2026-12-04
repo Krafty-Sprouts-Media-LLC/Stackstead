@@ -847,6 +847,24 @@ describe('Add an app', () => {
 		expect(screen.getByRole('button', { name: /apps-01/ })).toHaveAttribute('aria-pressed', 'true')
 	})
 
+	it('says only that no server fits when the one it came from cannot fit either', async () => {
+		api(
+			{
+				'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+					body: {
+						proposal: { ...happy, parts: [{ ...happy.parts[0], memoryMb: 2048 }] },
+						servers: [{ ...test01, fits: false }],
+					},
+				},
+			},
+			{ servers: [{ id: 's1', name: 'test-01', status: 'online', cpuCount: 1, memTotalBytes: 2 ** 30 }] },
+		)
+		renderAt('/w1/new/app?server=s1')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText(/No server has that much free/)).toBeInTheDocument()
+		expect(screen.queryByText(/was chosen, but/)).toBeNull()
+	})
+
 	it('lists the repositories, and offers to share more on GitHub when none is called that', async () => {
 		api()
 		renderAt('/w1/new/app')
