@@ -87,21 +87,29 @@ func OfService(ctx context.Context, q db.Querier, serviceID uuid.UUID) ([]Domain
 	})
 }
 
-// where tells a service's temporary address: its environment's name and the
-// server's IP.
-func where(ctx context.Context, q db.Querier, s services.Service) (env string, ip net.IP, server uuid.UUID) {
+// where tells a service's temporary address: its address copy (copyKey:
+// "" for the copy marked production, else the copy's name) and the server's
+// IP (#1351).
+func where(ctx context.Context, q db.Querier, s services.Service) (slot string, ip net.IP, server uuid.UUID) {
 	var addr *string
-	_ = q.QueryRow(ctx, `select e.name, e.server_id, sv.public_ip from environments e join servers sv on sv.id = e.server_id where e.id = $1`,
-		s.EnvironmentID).Scan(&env, &server, &addr)
+	_ = q.QueryRow(ctx, `select `+copyKey+`, e.server_id, sv.public_ip from environments e join projects p on p.id = e.project_id
+		join servers sv on sv.id = e.server_id where e.id = $1`,
+		s.EnvironmentID).Scan(&slot, &server, &addr)
 	if addr != nil {
 		ip = net.ParseIP(*addr)
 	}
-	return env, ip, server
+	return slot, ip, server
 }
+
+// copyKey is an environment e's place in the address scheme, in SQL (e and
+// its project p joined): "" for the copy marked production, whose parts get
+// the bare <part>.<domain>, else its name, for <part>-<copy>.<domain>. The
+// bare address follows the mark, never the name (#1351, owner 2026-12-04).
+const copyKey = `(case when e.id is not distinct from p.production_env_id then '' else e.name end)`
 
 // Temporary is a service's temporary address, or "" if it has none (no
 // port, or the server has not connected yet). With a workspace app domain,
-// it is <service>[-env].<app domain>.
+// it is <service>[-copy].<app domain>, the copy left out for production.
 func Temporary(ctx context.Context, q db.Querier, s services.Service) string {
 	host, _ := TemporaryWithNote(ctx, q, s)
 	return host
@@ -113,12 +121,12 @@ func TemporaryRecord(ctx context.Context, q db.Querier, s services.Service) (hos
 	if s.Kind != services.KindApp || s.Settings.Port == 0 || s.Settings.Schedule != "" {
 		return "", "", ""
 	}
-	env, ip, _ := where(ctx, q, s)
-	label := temporaryLabel(ctx, q, s, env)
+	slot, ip, _ := where(ctx, q, s)
+	label := temporaryLabel(ctx, q, s, slot)
 	var app *string
 	_ = q.QueryRow(ctx, `select app_domain from workspaces where id = $1`, s.WorkspaceID).Scan(&app)
 	if app != nil && *app != "" {
-		h := appHost(label, env, *app)
+		h := appHost(label, slot, *app)
 		problem := recordProblem(ctx, q, s.WorkspaceID, recordApp, h)
 		if problem == "" || ip == nil {
 			return h, "", ""
@@ -126,9 +134,9 @@ func TemporaryRecord(ctx context.Context, q db.Querier, s services.Service) (hos
 		if recordRemoved(ctx, q, s.WorkspaceID, recordApp, h) {
 			addBack = h
 		}
-		return TemporaryHost(label, env, ip), problem + " So the app answers at this address instead of " + h + ".", addBack
+		return TemporaryHost(label, slot, ip), problem + " So the app answers at this address instead of " + h + ".", addBack
 	}
-	return TemporaryHost(label, env, ip), "", ""
+	return TemporaryHost(label, slot, ip), "", ""
 }
 
 // TemporaryWithNote is Temporary, and why the app-domain address is not
@@ -139,18 +147,18 @@ func TemporaryWithNote(ctx context.Context, q db.Querier, s services.Service) (h
 	return host, note
 }
 
-// temporaryLabel is the name part of a service's temporary address: its own
-// name, or, when an older service of another project in the workspace has
-// the same name and environment, its name and its project's short id
-// (web-4d728f), so two projects never share an address. The first keeps the
-// plain one.
-func temporaryLabel(ctx context.Context, q db.Querier, s services.Service, env string) string {
+// temporaryLabel is the name part of a service's temporary address in the
+// address copy given (copyKey): its own name, or, when an older service of
+// another project in the workspace has the same name and the same address
+// copy, its name and its project's short id (web-4d728f), so two projects
+// never share an address. The first keeps the plain one.
+func temporaryLabel(ctx context.Context, q db.Querier, s services.Service, slot string) string {
 	var clash bool
 	_ = q.QueryRow(ctx, `select exists (
-		select 1 from services o join environments oe on oe.id = o.environment_id
-		where o.workspace_id = $1 and o.name = $2 and o.id <> $3 and oe.name = $4 and oe.project_id <> $5
+		select 1 from services o join environments e on e.id = o.environment_id join projects p on p.id = e.project_id
+		where o.workspace_id = $1 and o.name = $2 and o.id <> $3 and `+copyKey+` = $4 and e.project_id <> $5
 		  and (o.created_at, o.id) < ($6, $3))`,
-		s.WorkspaceID, s.Name, s.ID, env, s.ProjectID, s.CreatedAt).Scan(&clash)
+		s.WorkspaceID, s.Name, s.ID, slot, s.ProjectID, s.CreatedAt).Scan(&clash)
 	if !clash {
 		return s.Name
 	}
@@ -158,11 +166,12 @@ func temporaryLabel(ctx context.Context, q db.Querier, s services.Service, env s
 	return s.Name + "-" + pid[len(pid)-6:]
 }
 
-// appHost is an app's address under the workspace's app domain.
-func appHost(service, env, domain string) string {
+// appHost is an app's address under the workspace's app domain: copy is
+// "" for the copy marked production (copyKey).
+func appHost(service, slot, domain string) string {
 	label := service
-	if env != "production" {
-		label += "-" + env
+	if slot != "" {
+		label += "-" + slot
 	}
 	return label + "." + domain
 }
@@ -418,6 +427,9 @@ type Deps struct {
 	Box           *secrets.Box
 	Certs         *Certs
 	CloudflareURL string
+	// Resolver is the DNS moving production checks own domains with
+	// (net.DefaultResolver when nil, #1351).
+	Resolver Resolver
 }
 
 // addLockWait is how long domain.add waits for a DNS record sync running
@@ -444,13 +456,15 @@ func (d *Deps) syncLockBefore(ctx context.Context, _ actions.Call) (func(), erro
 }
 
 // RegisterActions adds domain.add, domain.remove, domain.set_role,
-// domain.upload_limit, workspace.set_app_domain and dns.add_back.
+// domain.upload_limit, workspace.set_app_domain, dns.add_back,
+// project.production.move and address.kept.remove.
 func RegisterActions(reg *actions.Registry, d *Deps) {
 	push := func(ctx context.Context, id uuid.UUID) {
 		if d.Push != nil {
 			d.Push(ctx, id)
 		}
 	}
+	registerProduction(reg, d, push)
 	reg.Register(actions.Definition{
 		Name: "domain.add", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
 		// The DNS record sync's lock, taken before the transaction begins and

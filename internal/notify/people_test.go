@@ -281,7 +281,12 @@ func TestAppSettingsAction(t *testing.T) {
 	if _, err := w.as(t, "dev", "project.notify.set", map[string]any{"projectId": project, "productionEnvId": staging}); err == nil {
 		t.Fatal("a developer moved production")
 	}
-	if _, err := w.as(t, "owner", "project.notify.set", map[string]any{"projectId": project, "productionEnvId": staging}); err != nil {
+	// An owner moves it only through Move production, which lists what moves (#1351).
+	if _, err := w.as(t, "owner", "project.notify.set", map[string]any{"projectId": project, "productionEnvId": staging}); err == nil ||
+		!strings.Contains(err.Error(), "Move production") {
+		t.Fatalf("an owner moved production without the list: %v", err)
+	}
+	if _, err := w.pool.Exec(ctx, `update projects set production_env_id = $2 where id = $1`, project, staging); err != nil {
 		t.Fatal(err)
 	}
 	var less, loud bool

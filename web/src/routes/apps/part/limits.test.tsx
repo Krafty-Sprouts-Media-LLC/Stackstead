@@ -295,3 +295,73 @@ describe("An app's limits in Notifications", () => {
 		)
 	})
 })
+
+// #1351: the bare address follows production, so moving it shows what moves
+// first and carries the list's hash back.
+describe('Move production', () => {
+	const two = {
+		[`GET ${W}/projects/p1/notifications`]: {
+			body: {
+				mattersLess: false,
+				people: [],
+				productionEnvId: 'e1',
+				environments: [
+					{ id: 'e1', name: 'production', loud: false, quiet: false },
+					{ id: 'e2', name: 'live', loud: false, quiet: true },
+				],
+				outageSentence: 'An outage of Telema reaches nobody yet.',
+			},
+		},
+		[`GET ${W}/projects/p1/production-move?to=e2`]: {
+			body: {
+				from: { id: 'e1', name: 'production' },
+				to: { id: 'e2', name: 'live' },
+				addresses: [
+					{ part: 'web', copy: 'live', from: 'web-live.shop.app', to: 'web.shop.app' },
+					{ part: 'web', copy: 'production', from: 'web.shop.app', to: 'web-production.shop.app' },
+				],
+				records: [{ change: 'make', host: 'web.shop.app', ip: '203.0.113.8' }],
+				certificates: [],
+				ownDomains: [
+					{
+						host: 'shop.example.com',
+						via: 'web.shop.app',
+						fix: 'shop.example.com points to web.shop.app, which moves to live’s server: it will stop reaching production’s web. Point it to web-production.shop.app first.',
+					},
+				],
+				sameServer: false,
+				hash: 'h1',
+			},
+		},
+	}
+
+	it('an owner sees what moves, and Move production sends the hash', async () => {
+		let posted: unknown
+		api('owner', {
+			...two,
+			[`POST ${W}/projects/p1/production-move`]: (b) => {
+				posted = b
+				return { body: {} }
+			},
+		})
+		renderAt('/w1/apps/telema/settings?sec=notify')
+		const sec = await screen.findByRole('region', { name: 'Notifications' })
+		await userEvent.click(await within(sec).findByRole('button', { name: 'Move production' }))
+		const dialog = await screen.findByRole('dialog')
+		expect(await within(dialog).findByText(/Point it to web-production.shop.app first/)).toBeInTheDocument()
+		expect(within(dialog).getByText('web-production.shop.app')).toBeInTheDocument()
+		expect(within(dialog).getByRole('region', { name: 'DNS records' })).toHaveTextContent(
+			'Stackstead points web.shop.app at 203.0.113.8',
+		)
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Move production' }))
+		await waitFor(() => expect(posted).toEqual({ environmentId: 'e2', hash: 'h1' }))
+	})
+
+	it('below owner, production is shown and not moved', async () => {
+		api('admin', two)
+		renderAt('/w1/apps/telema/settings?sec=notify')
+		const sec = await screen.findByRole('region', { name: 'Notifications' })
+		expect(await within(sec).findByText('production')).toBeInTheDocument()
+		expect(within(sec).queryByRole('button', { name: 'Move production' })).not.toBeInTheDocument()
+	})
+})

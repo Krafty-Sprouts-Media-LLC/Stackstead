@@ -1,0 +1,413 @@
+package domains
+
+// #1351 (owner, 2026-12-04, "Approve as proposed"): a part's bare
+// Stackstead address follows the copy marked production. Moving the mark
+// first lists what moves (addresses, the DNS records Stackstead makes under
+// the app domain, the sslip.io certificates new addresses need, and own
+// domains that reach the app through a moving address), and waits for the
+// owner's "Move production" with the list's hash. Kept addresses are the
+// <part>-<copy> addresses a marked copy answered at before the upgrade:
+// they keep answering beside the bare one until an admin removes them.
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+)
+
+// CNAMEResolver looks up the name a host is an alias of (net.DefaultResolver).
+type CNAMEResolver interface {
+	LookupCNAME(ctx context.Context, host string) (string, error)
+}
+
+// CopyRef names one copy of an app.
+type CopyRef struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// AddressMove is one part's Stackstead address before and after the move.
+type AddressMove struct {
+	Part string `json:"part"`
+	Copy string `json:"copy"`
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// RecordChange is a DNS record Stackstead makes (pointing at IP) or removes
+// under the workspace's app domain.
+type RecordChange struct {
+	Change string `json:"change"` // make or remove
+	Host   string `json:"host"`
+	IP     string `json:"ip,omitempty"`
+}
+
+// OwnDomainWarning is an own domain that reaches its part through a
+// Stackstead address that moves to another server, and what to do first.
+type OwnDomainWarning struct {
+	Host string `json:"host"`
+	Via  string `json:"via"`
+	Fix  string `json:"fix"`
+}
+
+// ProductionMove is what moving production to another copy changes.
+type ProductionMove struct {
+	From         CopyRef            `json:"from"`
+	To           CopyRef            `json:"to"`
+	Addresses    []AddressMove      `json:"addresses"`
+	Records      []RecordChange     `json:"records"`
+	Certificates []string           `json:"certificates"`
+	OwnDomains   []OwnDomainWarning `json:"ownDomains"`
+	// SameServer: both copies run on the same server, so no record moves.
+	SameServer bool `json:"sameServer"`
+	// Hash is what the owner confirms: the list above, as shown.
+	Hash string `json:"hash"`
+}
+
+// partPlace is one app part of the two copies, with its addresses.
+type partPlace struct {
+	svc           services.Service
+	copyName      string
+	ip            net.IP
+	before, after string
+}
+
+// PlanProductionMove works out what moving app project's production mark to
+// copy to changes. r may also be a CNAMEResolver, for own domains.
+func PlanProductionMove(ctx context.Context, q db.Querier, r Resolver, ws, project, to uuid.UUID) (ProductionMove, error) {
+	var plan ProductionMove
+	var from *uuid.UUID
+	err := q.QueryRow(ctx, `select p.production_env_id, e.id, e.name from projects p join environments e on e.project_id = p.id
+		where p.workspace_id = $1 and p.id = $2 and e.id = $3`, ws, project, to).Scan(&from, &plan.To.ID, &plan.To.Name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return plan, projects.ErrNotFound
+	}
+	if err != nil {
+		return plan, err
+	}
+	if from != nil {
+		if *from == to {
+			return plan, actions.Invalid(plan.To.Name + " is already production.")
+		}
+		plan.From.ID = *from
+		_ = q.QueryRow(ctx, `select name from environments where id = $1`, *from).Scan(&plan.From.Name)
+	}
+	var appDomain *string
+	_ = q.QueryRow(ctx, `select app_domain from workspaces where id = $1`, ws).Scan(&appDomain)
+	domain := ""
+	if appDomain != nil {
+		domain = *appDomain
+	}
+	host := func(s services.Service, slot string, ip net.IP) string {
+		label := temporaryLabel(ctx, q, s, slot)
+		if domain != "" {
+			return appHost(label, slot, domain)
+		}
+		return TemporaryHost(label, slot, ip)
+	}
+	var places []partPlace
+	servers := map[string]bool{}
+	for _, c := range []struct {
+		env    uuid.UUID
+		name   string
+		before string // its address copy now
+		after  string // and after the move
+	}{{plan.From.ID, plan.From.Name, "", plan.From.Name}, {plan.To.ID, plan.To.Name, plan.To.Name, ""}} {
+		if c.env == uuid.Nil {
+			continue
+		}
+		var ip *string
+		_ = q.QueryRow(ctx, `select sv.public_ip from environments e join servers sv on sv.id = e.server_id where e.id = $1`, c.env).Scan(&ip)
+		var addr net.IP
+		if ip != nil {
+			addr = net.ParseIP(*ip)
+			servers[*ip] = true
+		}
+		parts, err := services.InEnvironment(ctx, q, ws, c.env)
+		if err != nil {
+			return plan, err
+		}
+		for _, s := range parts {
+			if s.Kind != services.KindApp || s.Settings.Port == 0 || s.Settings.Schedule != "" {
+				continue
+			}
+			p := partPlace{svc: s, copyName: c.name, ip: addr, before: host(s, c.before, addr), after: host(s, c.after, addr)}
+			if p.before == "" && p.after == "" {
+				continue
+			}
+			places = append(places, p)
+			plan.Addresses = append(plan.Addresses, AddressMove{Part: s.Name, Copy: c.name, From: p.before, To: p.after})
+		}
+	}
+	plan.SameServer = len(servers) <= 1
+	ipOf := func(p partPlace) string {
+		if p.ip == nil {
+			return ""
+		}
+		return p.ip.String()
+	}
+	before, after := map[string]string{}, map[string]string{}
+	for _, p := range places {
+		if p.before != "" {
+			before[p.before] = ipOf(p)
+		}
+		if p.after != "" {
+			after[p.after] = ipOf(p)
+		}
+	}
+	for _, p := range places {
+		if p.after == "" || before[p.after] == after[p.after] {
+			continue // the same name at the same server: nothing new
+		}
+		if domain != "" {
+			plan.Records = append(plan.Records, RecordChange{Change: "make", Host: p.after, IP: after[p.after]})
+		} else {
+			plan.Certificates = append(plan.Certificates, p.after)
+		}
+	}
+	if domain != "" {
+		for _, p := range places {
+			if _, still := after[p.before]; p.before != "" && !still {
+				plan.Records = append(plan.Records, RecordChange{Change: "remove", Host: p.before})
+			}
+		}
+	}
+	// Own domains whose name is an alias of a moving address now reach the
+	// other copy's server, which doesn't serve them.
+	if cr, ok := r.(CNAMEResolver); ok {
+		for _, p := range places {
+			own, err := OfService(ctx, q, p.svc.ID)
+			if err != nil {
+				return plan, err
+			}
+			for _, d := range own {
+				lctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+				target, err := cr.LookupCNAME(lctx, d.Host)
+				cancel()
+				target = strings.ToLower(strings.TrimSuffix(target, "."))
+				if err != nil || target == "" || target == d.Host || target != p.before {
+					continue
+				}
+				if was, now := before[target], after[target]; now != "" && now == was {
+					continue // it still reaches the same server
+				}
+				fix := p.after
+				plan.OwnDomains = append(plan.OwnDomains, OwnDomainWarning{Host: d.Host, Via: target,
+					Fix: d.Host + " points to " + target + ", which moves to " + plan.To.Name + "'s server: it will stop reaching " + p.copyName + "'s " + p.svc.Name +
+						". Point it to " + fix + " first."})
+			}
+		}
+	}
+	sortPlan(&plan)
+	raw, _ := json.Marshal(struct {
+		To           uuid.UUID
+		Addresses    []AddressMove
+		Records      []RecordChange
+		Certificates []string
+		OwnDomains   []OwnDomainWarning
+	}{plan.To.ID, plan.Addresses, plan.Records, plan.Certificates, plan.OwnDomains})
+	sum := sha256.Sum256(raw)
+	plan.Hash = hex.EncodeToString(sum[:])
+	return plan, nil
+}
+
+func sortPlan(p *ProductionMove) {
+	slices.SortFunc(p.Addresses, func(a, b AddressMove) int {
+		return strings.Compare(a.Copy+"\x00"+a.Part+"\x00"+a.From, b.Copy+"\x00"+b.Part+"\x00"+b.From)
+	})
+	slices.SortFunc(p.Records, func(a, b RecordChange) int { return strings.Compare(a.Change+a.Host, b.Change+b.Host) })
+	slices.Sort(p.Certificates)
+	slices.SortFunc(p.OwnDomains, func(a, b OwnDomainWarning) int { return strings.Compare(a.Host, b.Host) })
+	if p.Addresses == nil {
+		p.Addresses = []AddressMove{}
+	}
+	if p.Records == nil {
+		p.Records = []RecordChange{}
+	}
+	if p.Certificates == nil {
+		p.Certificates = []string{}
+	}
+	if p.OwnDomains == nil {
+		p.OwnDomains = []OwnDomainWarning{}
+	}
+}
+
+// keptHosts are the kept addresses s answers at beside its own (#1351).
+func keptHosts(ctx context.Context, q db.Querier, s services.Service) []string {
+	if s.Kind != services.KindApp || s.Settings.Port == 0 || s.Settings.Schedule != "" {
+		return nil
+	}
+	rows, err := q.Query(ctx, `select as_copy from kept_addresses where service_id = $1 order by created_at, as_copy`, s.ID)
+	if err != nil {
+		return nil
+	}
+	slots, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(slots) == 0 {
+		return nil
+	}
+	_, ip, _ := where(ctx, q, s)
+	var app *string
+	_ = q.QueryRow(ctx, `select app_domain from workspaces where id = $1`, s.WorkspaceID).Scan(&app)
+	own := Temporary(ctx, q, s)
+	var out []string
+	for _, slot := range slots {
+		label := temporaryLabel(ctx, q, s, slot)
+		h := TemporaryHost(label, slot, ip)
+		if app != nil && *app != "" {
+			h = appHost(label, slot, *app)
+		}
+		if h != "" && h != own && !slices.Contains(out, h) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// KeptHosts is keptHosts for the API.
+func KeptHosts(ctx context.Context, q db.Querier, s services.Service) []string {
+	return keptHosts(ctx, q, s)
+}
+
+// registerProduction adds project.production.move and address.kept.remove.
+func registerProduction(reg *actions.Registry, d *Deps, push func(context.Context, uuid.UUID)) {
+	reg.Register(actions.Definition{
+		Name: "project.production.move", Risk: actions.RiskHigh, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ProjectID     uuid.UUID
+				EnvironmentID uuid.UUID
+				Hash          string
+			}
+			if err := json.Unmarshal(c.Input, &in); err != nil {
+				return actions.Result{}, actions.Invalid("Send the copy to make production and the list's hash.")
+			}
+			// One move at a time per app: the list is worked out under the lock.
+			if _, err := tx.Exec(ctx, `select 1 from projects where workspace_id = $1 and id = $2 for update`, c.WorkspaceID, in.ProjectID); err != nil {
+				return actions.Result{}, err
+			}
+			plan, err := PlanProductionMove(ctx, tx, d.resolver(), c.WorkspaceID, in.ProjectID, in.EnvironmentID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if in.Hash == "" || in.Hash != plan.Hash {
+				return actions.Result{}, actions.Invalid("What would move has changed. Check the list again.")
+			}
+			if _, err := tx.Exec(ctx, `update projects set production_env_id = $3 where workspace_id = $1 and id = $2`,
+				c.WorkspaceID, in.ProjectID, in.EnvironmentID); err != nil {
+				return actions.Result{}, err
+			}
+			var moved []string
+			for _, a := range plan.Addresses {
+				if a.To != "" {
+					moved = append(moved, a.To+" now answers for "+a.Copy+"'s "+a.Part)
+				}
+			}
+			summary := "Production is now " + plan.To.Name
+			if plan.From.Name != "" {
+				summary += " (was " + plan.From.Name + ")"
+			}
+			summary += "."
+			if len(moved) > 0 {
+				summary += " " + strings.Join(moved, "; ") + "."
+			}
+			var servers []uuid.UUID
+			rows, err := tx.Query(ctx, `select distinct server_id from environments where id = any($1)`, []uuid.UUID{plan.From.ID, plan.To.ID})
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if servers, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID]); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{
+				Output: plan,
+				Activity: activity.Entry{Summary: summary, TargetKind: "project", TargetID: in.ProjectID.String(),
+					Detail: map[string]any{"moved": plan}},
+				AfterCommit: func() {
+					for _, s := range servers {
+						push(context.Background(), s)
+					}
+					if certs := d.Certs; certs != nil {
+						go certs.SyncRecords(context.Background())
+					}
+				},
+			}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
+		Name: "address.kept.remove", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ServiceID uuid.UUID
+				Host      string
+			}
+			if err := json.Unmarshal(c.Input, &in); err != nil {
+				return actions.Result{}, actions.Invalid("Send the part and the kept address.")
+			}
+			s, err := services.Get(ctx, tx, c.Actor, c.WorkspaceID, in.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			host := strings.ToLower(strings.TrimSpace(in.Host))
+			rows, err := tx.Query(ctx, `select as_copy from kept_addresses where service_id = $1`, s.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			slots, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				return actions.Result{}, err
+			}
+			_, ip, server := where(ctx, tx, s)
+			var app *string
+			_ = tx.QueryRow(ctx, `select app_domain from workspaces where id = $1`, s.WorkspaceID).Scan(&app)
+			for _, slot := range slots {
+				label := temporaryLabel(ctx, tx, s, slot)
+				h := TemporaryHost(label, slot, ip)
+				if app != nil && *app != "" {
+					h = appHost(label, slot, *app)
+				}
+				if !strings.EqualFold(h, host) {
+					continue
+				}
+				if _, err := tx.Exec(ctx, `delete from kept_addresses where service_id = $1 and as_copy = $2`, s.ID, slot); err != nil {
+					return actions.Result{}, err
+				}
+				return actions.Result{
+					Output:   map[string]any{"host": h},
+					Activity: activity.Entry{Summary: "Removed the kept address " + h + " from " + s.Name + ": visitors to it get nothing any more.", TargetKind: "service", TargetID: s.ID.String()},
+					AfterCommit: func() {
+						push(context.Background(), server)
+						if certs := d.Certs; certs != nil {
+							go certs.SyncRecords(context.Background())
+						}
+					},
+				}, nil
+			}
+			return actions.Result{}, projects.ErrNotFound
+		},
+	})
+}
+
+// resolver is the DNS the move's own-domain check uses.
+func (d *Deps) resolver() Resolver {
+	if d.Resolver != nil {
+		return d.Resolver
+	}
+	return net.DefaultResolver
+}
