@@ -48,6 +48,17 @@ const (
 // RedisLike says whether engine is Redis or Valkey.
 func RedisLike(engine string) bool { return proto.RedisLike(engine) }
 
+// MinMemoryBytes is the least memory limit a database of engine may be
+// given: Redis and Valkey start in 64 MB; PostgreSQL's shared buffers, a
+// backup's pg_dump and a few connections need 256 MB (#1034 review). The
+// dashboard's picker reads it from the server, so the two never differ.
+func MinMemoryBytes(engine string) int64 {
+	if RedisLike(engine) {
+		return 64 << 20
+	}
+	return 256 << 20
+}
+
 var (
 	postgresVersions = []string{"16", "17", "18"}
 	redisVersions    = []string{"8"}

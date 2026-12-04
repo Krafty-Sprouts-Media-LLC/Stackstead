@@ -1025,7 +1025,8 @@ func TestStoppedDatabaseKeepsItsFailure(t *testing.T) {
 	ctx := context.Background()
 	db := x.database(t, "orders-db")
 	attachDB(t, x.world, db)
-	failedAt := x.now.Add(-time.Hour)
+	// Older than the late window, as a database stopped for days is.
+	failedAt := x.now.Add(-3 * 24 * time.Hour)
 	if _, err := x.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status, reason,
 		trigger, queued_at, started_at, finished_at) values ($1, $2, $3, $4, $5, 'database', 'failed', 'The storage refused the upload.', 'schedule', $6, $6, $6)`,
 		uuid.Must(uuid.NewV7()), x.ws, db, x.st, x.server, failedAt); err != nil {

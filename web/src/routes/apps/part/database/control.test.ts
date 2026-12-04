@@ -42,12 +42,14 @@ describe('sizeLines', () => {
 		})
 		expect(d.refresh).toHaveBeenCalled()
 	})
-	it('offers PostgreSQL nothing under 256 MB, Redis down to 128 MB', () => {
-		const [pg] = sizeLines(db({ image: 'postgres', tag: '18' }), deps())
+	it('offers nothing under the floor the server gives, and 256 MB until it does', () => {
+		const [pg] = sizeLines(db({ minMemoryBytes: 256 * 1024 ** 2 }), deps())
 		expect(pg.opts?.map(([v]) => v)).not.toContain(128)
 		expect(pg.opts?.map(([v]) => v)).toContain(256)
-		const [rd] = sizeLines(db({ image: 'redis', tag: '8' }), deps())
+		const [rd] = sizeLines(db({ minMemoryBytes: 64 * 1024 ** 2 }), deps())
 		expect(rd.opts?.map(([v]) => v)).toContain(128)
+		const [other] = sizeLines(db({ image: 'mysql', tag: '8' }), deps())
+		expect(other.opts?.map(([v]) => v)).not.toContain(128)
 	})
 	it('is read-only below admins', () => {
 		const [mem] = sizeLines(db(), deps({ admin: false, owner: false }))

@@ -369,6 +369,10 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 		// (#1034 review): stopping it does not make that copy whole.
 		switch {
 		case !x.stopped:
+		case reason != "" && c.State != StateOnePlace:
+			// The last try failed: still failing, however long ago, and
+			// never turned into "late" then "nothing to copy".
+			c.State, c.Reason = StateFailing, strings.TrimSpace(reason+" It is stopped now, so nothing is copied until it starts again.")
 		case c.State == StateFailing || c.State == StateOnePlace:
 			c.Reason = strings.TrimSpace(c.Reason + " It is stopped now, so nothing is copied until it starts again.")
 		default:

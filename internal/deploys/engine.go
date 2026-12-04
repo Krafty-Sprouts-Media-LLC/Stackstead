@@ -1893,9 +1893,10 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 				}
 			}
 			q := `update services set tag = $3, live_tag = $3, live_image = $4 where workspace_id = $1 and id = $2`
-			if p.Built || r.req.Trigger == TriggerGit {
+			if p.Built || r.req.Trigger == TriggerGit || r.req.limits != nil {
 				// The registry image and tag stay as they are, for when the
-				// service goes back to its registry.
+				// service goes back to its registry; after a database's own
+				// limits deploy, a tag staged for it stays staged (#1034).
 				q = `update services set live_tag = $3, live_image = $4 where workspace_id = $1 and id = $2`
 			}
 			if _, err := tx.Exec(ctx, q, d.WorkspaceID, p.Service.ID, p.Snapshot.Tag, p.Snapshot.Image); err != nil {

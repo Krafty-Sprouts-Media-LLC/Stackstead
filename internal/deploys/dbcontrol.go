@@ -23,15 +23,6 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
-// minDatabaseMemory is the least memory limit a database may be given:
-// below it Redis does not start. PostgreSQL needs minPostgresMemory: its
-// shared buffers, a backup's pg_dump and a few connections do not fit in
-// less (#1034 review).
-const (
-	minDatabaseMemory = 64 << 20
-	minPostgresMemory = 256 << 20
-)
-
 // redisRoom is the room a Redis needs above its own memory limit
 // (maxmemory) for its connections and its copy-on-write while it saves.
 const redisRoom = 64 << 20
@@ -94,10 +85,9 @@ func (e *Engine) registerDatabaseControlActions(reg *actions.Registry) {
 			switch {
 			case mem < 0 || cpu < 0 || cpu > 64:
 				return actions.Result{}, actions.Invalid("Give a memory limit of 0 or more, and a CPU limit from 0 to 64.")
-			case mem > 0 && !databases.RedisLike(d.Engine) && mem < minPostgresMemory:
-				return actions.Result{}, actions.Invalid(s.Name + " needs at least 256 MB of memory to start and back up. Give it 256 MB or more, or no limit.")
-			case mem > 0 && mem < minDatabaseMemory:
-				return actions.Result{}, actions.Invalid(s.Name + " needs at least 64 MB of memory to start. Give it 64 MB or more, or no limit.")
+			case mem > 0 && mem < databases.MinMemoryBytes(d.Engine):
+				return actions.Result{}, actions.Invalid(fmt.Sprintf("%s needs at least %s of memory to start and back up. Give it %s or more, or no limit.",
+					s.Name, sizeWords(databases.MinMemoryBytes(d.Engine)), sizeWords(databases.MinMemoryBytes(d.Engine))))
 			case mem > 0 && databases.RedisLike(d.Engine) && d.Redis.MaxmemoryBytes > 0 && mem < d.Redis.MaxmemoryBytes+redisRoom:
 				return actions.Result{}, actions.Invalid(fmt.Sprintf("%s's Redis memory limit lets it keep up to %s, so it needs at least %s. Give it more, or lower the Redis memory limit first.",
 					s.Name, sizeWords(d.Redis.MaxmemoryBytes), sizeWords(d.Redis.MaxmemoryBytes+redisRoom)))

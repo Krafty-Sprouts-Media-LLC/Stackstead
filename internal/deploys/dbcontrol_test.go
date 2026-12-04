@@ -207,6 +207,20 @@ func TestDatabaseLimitsLeaveStagedChanges(t *testing.T) {
 		}
 	}
 	stage()
+	// A new version staged too: it stays staged (#1034 re-review).
+	if _, err := f.pool.Exec(ctx, `update services set tag = '17' where id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
+	stagedTag := func() {
+		t.Helper()
+		var tag, live string
+		if err := f.pool.QueryRow(ctx, `select tag, live_tag from services where id = $1`, db).Scan(&tag, &live); err != nil {
+			t.Fatal(err)
+		}
+		if tag != "17" || strings.HasPrefix(live, "17") {
+			t.Fatalf("tag %q, live tag %q: want 17 still staged and not live", tag, live)
+		}
+	}
 	out, err := f.call(admin, "database.size", map[string]any{"databaseId": db, "memoryBytes": 512 << 20})
 	if err != nil {
 		t.Fatal(err)
@@ -217,6 +231,7 @@ func TestDatabaseLimitsLeaveStagedChanges(t *testing.T) {
 		t.Fatalf("deploy = %+v %v", d, err)
 	}
 	runs(512 << 20)
+	stagedTag()
 	// Stopped, a new size, then Start: the same.
 	if _, err := f.call(admin, "database.stop", map[string]any{"databaseId": db}); err != nil {
 		t.Fatal(err)
@@ -232,6 +247,7 @@ func TestDatabaseLimitsLeaveStagedChanges(t *testing.T) {
 		t.Fatalf("start = %+v %v", d, err)
 	}
 	runs(1024 << 20)
+	stagedTag()
 }
 
 // #1034 review: Stop waits for a backup or a point-in-time base backup of

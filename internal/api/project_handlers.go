@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
@@ -131,6 +132,12 @@ func (s *server) getService(w http.ResponseWriter, r *http.Request) {
 	out := serviceSummary(x)
 	maps.Copy(out, map[string]any{"environmentId": x.EnvironmentID, "projectId": x.ProjectID, "settings": x.Settings, "liveSettings": x.LiveSettings, "protected": x.Protected, "createdAt": x.CreatedAt,
 		"source": x.Source, "sourceAccessLost": x.SourceAccessLostAt != nil})
+	if x.Kind == services.KindDatabase {
+		// The least memory limit the server takes, for the picker (#1034).
+		if d, err := databases.Of(x); err == nil {
+			out["minMemoryBytes"] = databases.MinMemoryBytes(d.Engine)
+		}
+	}
 	if x.GroupID != nil {
 		g, err := services.GetGroup(r.Context(), s.Pool, actorFrom(r), workspaceFrom(r), *x.GroupID)
 		if err != nil {

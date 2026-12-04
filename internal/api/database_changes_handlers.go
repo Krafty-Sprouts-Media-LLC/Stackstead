@@ -17,6 +17,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -98,11 +99,19 @@ func (s *server) changesStart(w http.ResponseWriter, r *http.Request) {
 	}
 	ref := in.Ref
 	done := databases.Snapshotting(in.Service.ID) // Stop waits for it (#1034 review)
+	sentAt := time.Now()
 	res, err := s.LogJobs.RunJob(r.Context(), in.ServerID, proto.Job{ID: uuid.NewString(), Kind: proto.JobSnapshot,
 		Service: proto.DesiredService{ID: in.Service.ID.String(), Name: in.Service.Name},
 		Snapshot: &proto.SnapshotJob{DeploymentID: "changes-" + uuid.NewString(), Keep: databases.KeepSnapshots,
 			MaxBytes: databases.SnapshotMaxBytes, Database: &ref}, Timeout: changesSnapshotWait}, nil)
-	done()
+	if err != nil && !errors.Is(err, fleet.ErrNotConnected) {
+		// No answer (the page closed, or the connection dropped): the
+		// helper may still be dumping, until the job's own time limit
+		// stops it. Stop waits that long (#1034 re-review).
+		time.AfterFunc(time.Until(sentAt.Add(changesSnapshotWait)), done)
+	} else {
+		done()
+	}
 	input := map[string]any{"databaseId": id}
 	switch {
 	case err != nil:

@@ -99,6 +99,8 @@ export type Service = ServiceSummary & {
 	sourceAccessLost?: boolean
 	/** Its app cannot be deleted while this is on; a database starts protected (#1034). */
 	protected?: boolean
+	/** A database's least memory limit, as the server takes it (#1034). */
+	minMemoryBytes?: number
 }
 
 /** A repository to build (internal/services GitSource). */
