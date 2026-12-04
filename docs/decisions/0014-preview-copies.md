@@ -26,24 +26,21 @@ Today an app can be copied by hand (`environment.copy`). A copy gets:
 
 A copy can't be deleted yet. Pushes deploy through the GitHub App's `push` webhook.
 
-## Production is a stored fact [R1]
+## Production is a stored fact [R1] (built: #1348)
 
 Today "production" is a name: several rules pick the copy named `production`, or else the first made. Previews lean on "not production" in several places, so production becomes a stored fact first.
 
-- **The marker:** `environments.production`, true on exactly one copy of each app (a unique index on the app where it is true).
-- **New apps:** the first copy made is marked.
-- **Existing apps:** the migration marks the copy today's rule picks (named `production`, else the first made), so nothing changes for anyone.
-- **Changing it:** a new action, `environment.set_production`, owner only, recorded in Activity. It moves the marker in one transaction. A preview can never be marked.
-- **Every rule that says "production" or "not production" reads the marker**, not the name. The places found today:
-  - alert routing (`internal/alerts/limits.go`, `route.go`, migration 00039's picker);
-  - notifications (`internal/api/notify_handlers.go`);
-  - terminals (`internal/terminals/terminals.go`);
-  - addresses (`internal/domains/domains.go`, `check.go`: the bare `<part>.<domain>` address goes to production);
-  - the app map, stopped copies and log search screens' fallbacks;
-  - and every preview rule below.
-
-  A test lists every query that compares an environment's name with `production` and fails if one is left.
-- **Where the owner changes it on the page:** not drawn. The action and API ship with the back end; the control waits for the owner's placement under the V7 rules (#1039) (question 7).
+**As built in #1348:**
+- **The marker** is `projects.production_env_id`. It existed already for Notify settings, and holds exactly one copy per app.
+- **Migration 00106:**
+  - it fills the marker for every app (the copy named `production`, else the first made), so nothing changed for anyone;
+  - it marks an app's first copy;
+  - when the production copy is deleted, it moves the marker to the oldest copy left.
+- **Changing it:** only an owner can move it, through the existing "Production is" line in the app's Notify settings (read-only below owner). The move is recorded in Activity. A preview will never be marked (refused when previews are built).
+- **Every rule reads the marker, not the name:** alerts and limits, notifications, terminals, the app map, search, Deployments, stopped copies and log search.
+- **Kept on moves:** a deleted app that is restored keeps its marked copy, and a Dokploy move marks Dokploy's default environment.
+- **The test** `TestProduction_NoRuleReadsTheName` fails on any new rule that compares a copy's name with `production`.
+- **The one exception left is addresses.** They still follow the copy's name. See "Addresses follow the production mark" below (#1351, proposed, not built).
 
 ## What a preview is
 
@@ -183,6 +180,64 @@ Within the preview builder:
 - A test asserts the builder's container settings (its network, no host network mode, no `network.host` entitlement) and that its network gets the rules.
 
 **Cleanup:** the preview builder's cache follows the same clean-up rules as the app builder's (size cap, nightly prune), with its own cap of 5 GB.
+
+## Addresses follow the production mark [#1351] (proposal, not built until the owner answers)
+
+### Today
+A part's Stackstead address follows its copy's *name*:
+- the copy named `production` gets the bare `<part>.<app domain>` (or `<part>.<ip>.sslip.io`);
+- every other copy gets `<part>-<copy>.<…>`.
+
+Three places do this: `domains.appHost`, `domains.TemporaryHost` and `apps.TakenNames`, plus the name check in `temporaryLabel`. Since #1348 the marked copy and the copy named `production` can differ. The bare address could then go to a copy that isn't production, and the production copy would answer only at `<part>-<copy>`.
+
+### Proposal (the owner's recommendation)
+**The bare address follows the mark.**
+- The marked copy's parts get `<part>.<…>`.
+- Every other copy keeps `<part>-<copy>.<…>`, including a copy that is named `production` but isn't marked.
+- Previews are never marked, so they always get `<part>-pr-<n>`.
+- `appHost`, `TemporaryHost`, `TakenNames` and the clash check in `temporaryLabel` all read `projects.production_env_id`. The name test above then allows only the default name of a new app's first copy.
+
+**Moving the mark shows what moves, and waits for the owner.** The owner picks another copy in "Production is". Before anything changes, a sheet lists what will move, worked out from the live state:
+1. **Addresses.** One line per part with a port, such as:
+   - `web.shop.app` → now answers for *live* (was *production*);
+   - *production*'s web is now at `web-production.shop.app`.
+
+   Parts with no port, and scheduled parts, have no address and are not listed.
+2. **DNS records (with an app domain).** The records Stackstead will make and remove in Cloudflare.
+   - Under an app domain every host is one label, so the wildcard certificate covers it.
+   - When both copies are on the same server, the records already point there. The sheet says "No DNS change: both copies are on the same server".
+3. **Certificates (sslip.io only).** Each new `sslip.io` host needs its own Let's Encrypt certificate. The sheet says "Certificate pending for up to a few minutes, longer if sslip.io's shared limit is used up", because sslip.io is not on the Public Suffix List (see Certificates below).
+4. **Own domains.** These stay on the part they belong to. Some point to the Stackstead address with a CNAME (`domains.RecordToAdd` advises a CNAME for names that aren't apex). If the two copies are on different servers, such a domain would land on a server that doesn't serve it.
+   - The sheet runs the existing DNS check (`domains.Check`) on each own domain of the old production copy.
+   - Each one that resolves through a moving address is named: "shop.example.com points to web.shop.app, which moves to live's server: it will stop reaching production's web. Point it to web-production.shop.app first."
+   - Moving is still allowed. The sheet only warns.
+
+The owner confirms with "Move production". The confirm carries a hash of the list.
+- If anything changed in between (a deploy, a new part, a domain), the server works the list out again. When it differs, the confirm is refused with "What would move has changed. Check the list again."
+- One transaction moves the mark and records the full list in Activity.
+- The routes are sent to the servers, and the DNS records are made and removed after the commit, as for any address change today. A record Cloudflare refuses shows on the address as today (#562): the app answers at its `sslip.io` address until the record is there.
+
+**At the upgrade, nothing stops answering.** Some apps' marked copy isn't named `production`: migration 00106 marked the oldest copy where no copy has that name.
+- For those apps, the upgrade keeps the marked copy's current `<part>-<copy>` address as a **kept address** answering beside the new bare one.
+- Activity says so once per app: "web now also answers at web.shop.app (production). web-live.shop.app keeps working."
+- The owner can remove a kept address from the part's Addresses page. A kept address is never given to another copy while it is kept.
+- So the upgrade changes no address that was answering.
+
+**What fails:**
+- Cloudflare refuses a record: the old address is removed only if Stackstead's record is still there and still points where Stackstead set it (#559). The new address shows its record problem as today.
+- A server is offline: its routes arrive when its helper reconnects, as today.
+- The list can't be worked out (the database errors): nothing moves, and the sheet says "Couldn't work out what would move. Nothing changed."
+
+**Tests (when built):**
+- the bare address goes to the marked copy, whatever the copy is named;
+- a copy named `production` that isn't marked gets `<part>-production`;
+- moving lists each address, record and affected own domain;
+- a stale confirm is refused;
+- after the upgrade, the old address keeps answering;
+- `TakenNames` and the clash check read the mark.
+
+### The other way (not recommended)
+Keep addresses by name, as today. Moving the mark then never moves an address. But the bare address can belong to a copy that isn't production, and the dashboard calls the bare address "production's".
 
 ## The address [R10]
 
@@ -349,7 +404,8 @@ None of these is shown on the page until it is built.
 4. **Which parts:** only "Every part" for now (new, empty databases). *Default: "Every part"; the "Only its code" line is not shown.*
 5. **Sleep:** not built, so not shown. *Default: previews run until deleted.*
 6. **[R3] Per-server limit:** 4 previews per server across all apps, fixed, with no setting shown (it isn't drawn). *Default: fixed at 4.*
-7. **[R1] Changing which copy is production:** the action and API are built; where the control goes on the page is not drawn. *Default: no control on the page until the owner places it.*
+7. **[R1] Changing which copy is production:** built in #1348 as the existing "Production is" line in Notify settings, owner only. *As built.*
 8. **[R3] Preview limits:** 512 MB, 0.5 CPU and 256 processes per part, or the source's lower limit. *Default: those figures.*
 9. **[R5] `COLLABORATOR`:** counted as outside, which also makes collaborators on a personal repository outside. *Default: outside.*
 10. **[R10] Previews need a workspace app domain** (sslip.io's shared Let's Encrypt limit, above). *Default: the switch refuses without one.*
+11. **[#1351] Addresses and the production mark:** the bare address follows the mark. Moving the mark shows a list of the addresses, DNS records, certificates and affected own domains that move, and waits for the owner's "Move production". At the upgrade, a marked copy's old address keeps answering beside the new bare one. *Not built until the owner answers. Until then, addresses follow the copy's name, and previews (never marked) get `<part>-pr-<n>` either way.*
