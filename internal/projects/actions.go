@@ -232,8 +232,11 @@ func RegisterActions(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			// A part protected from deletion keeps its app (#1034). Its row is
-			// locked, so Protect turned on meanwhile waits for this delete.
+			// A part protected from deletion keeps its app (#1034). Protected
+			// rows are locked, so Protect turned off meanwhile waits for this
+			// delete; Protect turned on meanwhile for a part not yet protected
+			// is not waited for: it finds the part gone and says so
+			// (database.protect).
 			rows, err := tx.Query(ctx, `select s.name, e.name from services s join environments e on e.id = s.environment_id
 				where e.workspace_id = $1 and e.project_id = $2 and s.restore_of is null and s.protected
 				order by s.name, e.name for update of s`, c.WorkspaceID, p.ID)

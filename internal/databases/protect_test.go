@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -55,6 +56,57 @@ func TestDatabaseProtectedFromDeletion(t *testing.T) {
 		t.Fatalf("Activity entries = %d, want 2", n)
 	}
 	f.must(t, owner, "project.delete", map[string]any{"projectId": project, "withParts": true})
+}
+
+// #1034 review 5: Protect turned on while its app is being deleted finds
+// the database gone and says so, rather than "Turned on".
+func TestProtectOfADatabaseDeletedMeanwhile(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	db := f.db(t, "db", "postgres", "18", nil)
+	owner := admin
+	owner.Role = tenancy.RoleOwner
+	f.must(t, owner, "database.protect", map[string]any{"databaseId": db, "on": false})
+	// The delete holds the row until it commits; Protect reads it first.
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `delete from services where id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.exec(owner, "database.protect", map[string]any{"databaseId": db, "on": true})
+		done <- err
+	}()
+	// Wait until Protect's update waits on the delete's lock.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var n int
+		if err := f.pool.QueryRow(ctx, `select count(*) from pg_stat_activity where wait_event_type = 'Lock' and query like '%update services set protected%'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Protect never reached its update")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "This database no longer exists.") {
+		t.Fatalf("Protect of a database deleted meanwhile = %v", err)
+	}
+	var n int
+	_ = f.pool.QueryRow(ctx, `select count(*) from activity where workspace_id = $1 and summary like 'Turned on Protect%'`, f.ws).Scan(&n)
+	if n != 0 {
+		t.Fatalf("Activity says Turned on for a database that is gone: %d", n)
+	}
 }
 
 // #1034: a version upgrade copies the running database: a stopped one is

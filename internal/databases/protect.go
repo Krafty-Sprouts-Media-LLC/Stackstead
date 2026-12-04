@@ -36,8 +36,14 @@ func registerProtectAction(reg *actions.Registry) {
 				}
 				return actions.Result{}, actions.Invalid(s.Name + " is not protected.")
 			}
-			if _, err := tx.Exec(ctx, `update services set protected = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID, in.On); err != nil {
+			tag, err := tx.Exec(ctx, `update services set protected = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID, in.On)
+			if err != nil {
 				return actions.Result{}, err
+			}
+			// Its app was deleted meanwhile: the read above saw it, the
+			// update found it gone (#1034 review 5).
+			if tag.RowsAffected() == 0 {
+				return actions.Result{}, actions.Invalid("This database no longer exists.")
 			}
 			summary := "Turned on Protect from deletion for " + s.Name + ". Its app cannot be deleted until it is off."
 			if !in.On {
