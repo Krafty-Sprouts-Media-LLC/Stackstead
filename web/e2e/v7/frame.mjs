@@ -16,13 +16,13 @@ export const frame = {
 	// open app (s7i-on) only once its name and id are known, a moment after the page is up.
 	prepareLive: async (page) => {
 		const on = page.locator('[data-v7="s7i-on"]')
-		const more = page.locator('[data-v7="s7more"]')
-		await Promise.race([
-			on.waitFor({ timeout: 15_000 }),
-			more.waitFor({ timeout: 15_000 }),
-		])
-		if (!(await on.count())) {
-			await more.click()
+		// Give the row a moment to appear on its own: the open app's name may still be loading.
+		const there = await on.waitFor({ timeout: 8_000 }).then(
+			() => true,
+			() => false,
+		)
+		if (!there) {
+			await page.locator('[data-v7="s7more"]').click({ timeout: 15_000 })
 			await on.waitFor({ timeout: 15_000 })
 		}
 	},
