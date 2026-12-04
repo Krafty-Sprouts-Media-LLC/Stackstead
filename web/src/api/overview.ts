@@ -27,6 +27,8 @@ export interface Overview {
 	lastMinute: { requests: number; failedPct: number; p50Ms: number | null }
 	/** Each app's requests in the newest complete minute, by project id; an app with none reported is left out. */
 	appRequests?: Record<string, number>
+	/** The proxies' certificates for the addresses the person sees (Home's Certificates). Absent from an older server. */
+	certificates?: { count: number; notValid: number; nextRenewAt: string | null }
 	servers: { id: string; apps: { projectId: string; name: string; parts: OverviewPart[] }[] }[]
 }
 

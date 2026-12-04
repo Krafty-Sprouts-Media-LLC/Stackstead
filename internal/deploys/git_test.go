@@ -491,6 +491,15 @@ func TestPush_OneDeploymentPerEnvironmentAndGroupTogether(t *testing.T) {
 	if n := g.h.count(proto.JobBuild); n != 3 {
 		t.Fatalf("%d builds, want 3", n)
 	}
+	// Each build is given its own stage (#1296).
+	var targets []string
+	for _, j := range g.h.jobsOf(proto.JobBuild) {
+		targets = append(targets, j.Build.Target)
+	}
+	slices.Sort(targets)
+	if strings.Join(targets, ",") != ",,worker" {
+		t.Fatalf("build targets %q", targets)
+	}
 	if prod.Images[g.web].Image != prod.Images[api].Image || prod.Images[worker].Image == prod.Images[g.web].Image {
 		t.Fatalf("images: web %s, api %s, worker %s", prod.Images[g.web].Image, prod.Images[api].Image, prod.Images[worker].Image)
 	}
@@ -843,4 +852,25 @@ func TestPush_DeployLogFollowsTheBuildSteps(t *testing.T) {
 	if strings.Contains(log, "added 812 packages") || strings.Contains(log, "load build definition") {
 		t.Fatalf("the build's own output is in the deploy log:\n%s", log)
 	}
+}
+
+// #1195 low items: the deploy dialog's checks say it too, before the
+// deploy, not only its log.
+func TestCheck_ReleaseStepNamedPartGoneIsSaid(t *testing.T) {
+	g := setupGit(t)
+	gid := g.group(t, []string{"npx", "prisma", "migrate", "deploy"}, g.web)
+	if _, err := g.pool.Exec(context.Background(), `update deploy_groups set release_part = 'migrate' where id = $1`, gid); err != nil {
+		t.Fatal(err)
+	}
+	ps, err := g.e.Check(context.Background(), deploys.Request{WorkspaceID: g.ws, GroupID: &gid, IncludeStaged: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range ps {
+		if p.Warning && strings.HasPrefix(p.What, "The release step names migrate, which is not a part built from the repository in this deploy, so it runs in web's image") &&
+			p.ToDo == "If that image cannot run it, change the step in the app's Settings, Deploy behaviour." {
+			return
+		}
+	}
+	t.Fatalf("problems %+v", ps)
 }

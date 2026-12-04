@@ -45,10 +45,12 @@ func (s *server) mountOwnLogs(h func(string, http.HandlerFunc)) {
 	admin := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireSession(false, s.requireInstanceAdmin(fn)) }
 	h("GET /api/v1/admin/control/logs", admin(s.searchControlLog))
 	h("GET /api/v1/admin/control/logs/around", admin(s.controlLogAround))
+	h("POST /api/v1/admin/control/logs/downloaded", admin(s.controlLogDownloaded))
 	if s.LogJobs != nil && s.Servers != nil {
 		ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireAuth(s.requireWorkspace(fn)) }
 		h("GET /api/v1/workspaces/{ws}/servers/{id}/logs", ws(s.searchHelperLog))
 		h("GET /api/v1/workspaces/{ws}/servers/{id}/logs/around", ws(s.helperLogAround))
+		h("POST /api/v1/workspaces/{ws}/servers/{id}/logs/downloaded", ws(s.helperLogDownloaded))
 	}
 }
 
@@ -190,6 +192,7 @@ func (s *server) answerControlLog(w http.ResponseWriter, r *http.Request, read f
 		return
 	}
 	writeJSON(w, 200, cleanPage(page, clean))
+	s.recordLogRead(r.Context(), ownLogEntry(r, nil, "log.control.read", "control", "control", "Read the control server's log"))
 }
 
 // helperLog checks the role and the server, then runs kind on its helper
@@ -233,6 +236,8 @@ func (s *server) helperLog(w http.ResponseWriter, r *http.Request, kind proto.Jo
 		return
 	}
 	writeJSON(w, 200, cleanPage(page, func(t string) string { return t }))
+	ws := x.WorkspaceID
+	s.recordLogRead(r.Context(), ownLogEntry(r, &ws, "log.helper.read", "server", x.ID.String(), "Read "+x.Name+"'s helper log"))
 }
 
 func (s *server) searchHelperLog(w http.ResponseWriter, r *http.Request) {
