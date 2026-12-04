@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -77,13 +78,39 @@ func TestDeployEndpoint_FailureIs422WithReason(t *testing.T) {
 	if code != 422 || er["code"] != "deploy_failed" || !strings.Contains(er["message"].(string), "not connected") || out["deploymentId"] == nil {
 		t.Fatalf("failed deploy = %d %v", code, out)
 	}
-	if code, out := e.ci(t, tok, "/api/v1/deploy?wait=false", `{"tag":"v3"}`); code != 202 || out["deploymentId"] == nil {
+	code, out = e.ci(t, tok, "/api/v1/deploy?wait=false", `{"tag":"v3"}`)
+	if code != 202 || out["deploymentId"] == nil {
 		t.Fatalf("no wait = %d %v", code, out)
 	}
-	// The v3 deploy above is still queued (no helper), so the next one is
-	// refused as running: 409 deploy_running since #1341 (it was this 422).
+	// The v3 deploy fails as soon as it runs (no helper), so it may already
+	// be over: wait for that, rather than race it (it flaked on CI).
+	v3 := out["deploymentId"].(string)
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		_, got := e.ciGet(t, tok, "/api/v1/deploy/"+v3)
+		if got["status"] == "failed" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("v3 never failed: %v", got)
+		}
+	}
+	// With a deploy running, a caller hears 409 deploy_running whatever
+	// else is wrong with its request (#1341): here, no tag, which alone is
+	// the 422 "Give the image tag".
+	ctx := context.Background()
+	running := uuid.New()
+	if _, err := e.deps.Pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, tag, status, started_at)
+		select $2, workspace_id, environment_id, id, array[id], 'dashboard', 'v4', 'running', now() from services where id = $1`, svc, running); err != nil {
+		t.Fatal(err)
+	}
 	if code, out := e.ci(t, tok, "/api/v1/deploy", `{}`); code != 409 || out["error"].(map[string]any)["code"] != "deploy_running" {
-		t.Fatalf("deploy while v3 is queued = %d %v, want 409 deploy_running", code, out)
+		t.Fatalf("deploy without a tag while v4 runs = %d %v, want 409 deploy_running", code, out)
+	}
+	if _, err := e.deps.Pool.Exec(ctx, `update deployments set status = 'failed', finished_at = now() where id = $1`, running); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := e.ci(t, tok, "/api/v1/deploy", `{}`); code != 422 || out["error"].(map[string]any)["code"] != "invalid" {
+		t.Fatalf("deploy without a tag, nothing running = %d %v, want 422 invalid", code, out)
 	}
 }
 
