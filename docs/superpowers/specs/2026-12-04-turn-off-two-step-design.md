@@ -31,12 +31,11 @@ The request is `{ "password": "…", "code": "123456" }`, sent from a full sessi
 
 The server checks, in order:
 
-1. **The limits first.** The request takes one attempt from **both** keys that signing in uses:
-   - the password step's key, `email|ip`;
-   - the code step's key, `2fa|<user>` (`auth_handlers.go:215`).
-
-   When either key is used up, the request is refused with `errRateLimited`, so this cannot be
-   used to guess the password or the code. A success resets both, as signing in does.
+1. **The limits first.** The request takes one attempt from its **own** key, `2fa-off|<user>`
+   (five tries in fifteen minutes, like sign-in). It does not use sign-in's keys: someone holding
+   a stolen session could otherwise spend `2fa|<user>` with wrong answers and lock the real owner
+   out of the sign-in code step. When the key is used up the request is refused with
+   `errRateLimited`, so it cannot be used to guess the password or the code. A success resets it.
 2. **The password, then the code.** Both are required. The issue says either one is enough, but
    the brief asks for both, and a stolen open session knows neither.
    - The password is checked first, with `VerifyPassword`. If it is wrong, the request stops
@@ -89,18 +88,32 @@ It works the way invitations do (`invite.go:41-56`), not through channels:
   - it adds `recipient` and `mail_scope` (the workspace, or null for the installation's own
     mail).
 
-  Each row without a channel is one email to one owner, through the chosen mail, on the
-  outbox's own retry path. It retries the same way, but is sent by a new branch that does not
-  look up a channel.
+  Each row without a channel is one email to one owner, through the chosen mail. Today
+  `Deliver` would never send it, so the delivery code changes in three places:
+  - **Claim and load.** `Deliver` claims and loads rows with an inner join on
+    `notification_channels` (`outbox.go:219`, `:245`). A second claim/load query takes rows
+    where `channel_id is null`, with no join, and sends each to `recipient` through
+    `mail_scope`'s mail.
+  - **No `stillHears`.** `stillHears` (`outbox.go:287`) drops a row when the person's choice
+    does not take its level. It is skipped for level `security`.
+  - **Failure bookkeeping on the row.** Failures are recorded today on the channel, by
+    `it.ch.ID` (`outbox.go:388`). For a channel-less row, tries, the last error and the next
+    try time are kept on the outbox row itself.
+
+  When a security notice gives up after `maxTries`, it is not pruned silently: it writes an
+  Activity line ("Could not tell <owner> that two-step sign-in was turned off") and raises an
+  alert for the workspace, so someone sees the notice never arrived.
 - **Who.** One row for each **owner** of the workspace (the person too, if they are an owner),
   to their own sign-in email. It runs in the same transaction, once for each workspace the
-  person belongs to.
+  person belongs to. A person in **no workspace** (an instance admin, for example) still gets a
+  notice: then it goes to every **instance admin** other than them, through the installation's
+  own mail.
 - **No chat channels.** It adds no chat-channel rows.
 - **The level.** It uses a new level, `security`:
   - the outbox's level check (`00039_alert_routing_apps.sql:26-27`) is widened to allow it;
   - no person's level setting or mute applies to it;
-  - `d.hold` (`outbox.go` about line 105) skips **quiet hours and the morning digest** for it,
-    so it goes out at once.
+  - it goes out at once, past quiet hours and the morning digest. This needs **no change** to
+    `d.hold`: it already sends at once every level but Today (`outbox.go:124`).
 
   Nobody can turn it off: it is only for changes to the security of someone's account.
 
@@ -140,8 +153,11 @@ It does not raise an alert, because nothing needs fixing.
   the caller's session and deploy tokens stay; there is one Activity line; one outbox
   message goes to each workspace's owners.
 - **Races:** two requests at once lead to one change and one Activity line.
-- **Limits:** wrong answers use both sign-in limiter keys (`email|ip` and `2fa|<user>`); after
-  the limit, sign-in's password and code steps are refused too.
+- **Limits:** wrong answers use `2fa-off|<user>` only; after the limit this action is refused,
+  and sign-in's password and code steps still work.
+- **Delivery:** a channel-less row is claimed, sent and retried with its failures kept on the
+  row; a person who muted everything still gets it; after `maxTries` there is an Activity line
+  and an alert. A person in no workspace leads to a notice to the other instance admins.
 - **Owners:** only owners' email gets the message, a shared chat channel gets nothing, and an
   owner who muted everything still gets it, during quiet hours too, and not in a digest.
 - **Mail:** the message goes through the workspace's mail when it has its own, otherwise the
