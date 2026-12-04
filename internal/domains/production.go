@@ -164,6 +164,15 @@ func PlanProductionMove(ctx context.Context, q db.Querier, r Resolver, ws, proje
 	}
 	before, after := map[string]string{}, map[string]string{}
 	for _, p := range places {
+		// Kept addresses answer before and after alike: no record or
+		// certificate is new for them, and none of theirs goes.
+		for _, l := range keptLabels(ctx, q, p.svc) {
+			if h := keptHost(l, domain, p.ip); h != "" {
+				before[h], after[h] = ipOf(p), ipOf(p)
+			}
+		}
+	}
+	for _, p := range places {
 		if p.before != "" {
 			before[p.before] = ipOf(p)
 		}
@@ -215,13 +224,15 @@ func PlanProductionMove(ctx context.Context, q db.Querier, r Resolver, ws, proje
 		}
 	}
 	sortPlan(&plan)
+	// Own domains are warnings from a DNS lookup, not what Stackstead
+	// changes: they stay out of the hash, so a flaky lookup never refuses
+	// the move, and the move looks nothing up while it holds the lock.
 	raw, _ := json.Marshal(struct {
 		To           uuid.UUID
 		Addresses    []AddressMove
 		Records      []RecordChange
 		Certificates []string
-		OwnDomains   []OwnDomainWarning
-	}{plan.To.ID, plan.Addresses, plan.Records, plan.Certificates, plan.OwnDomains})
+	}{plan.To.ID, plan.Addresses, plan.Records, plan.Certificates})
 	sum := sha256.Sum256(raw)
 	plan.Hash = hex.EncodeToString(sum[:])
 	return plan, nil
@@ -248,35 +259,57 @@ func sortPlan(p *ProductionMove) {
 	}
 }
 
+// keptLabels are s's kept address labels (#1351).
+func keptLabels(ctx context.Context, q db.Querier, s services.Service) []string {
+	rows, err := q.Query(ctx, `select label from kept_addresses where workspace_id = $1 and service_id = $2 order by created_at, label`, s.WorkspaceID, s.ID)
+	if err != nil {
+		return nil
+	}
+	labels, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil
+	}
+	return labels
+}
+
+// keptHost is a kept label as an address: under the workspace's app domain,
+// else on the server's IP through sslip.io.
+func keptHost(label, appDomain string, ip net.IP) string {
+	if appDomain != "" {
+		return label + "." + appDomain
+	}
+	return TemporaryHost(label, "", ip)
+}
+
 // keptHosts are the kept addresses s answers at beside its own (#1351).
 func keptHosts(ctx context.Context, q db.Querier, s services.Service) []string {
 	if s.Kind != services.KindApp || s.Settings.Port == 0 || s.Settings.Schedule != "" {
 		return nil
 	}
-	rows, err := q.Query(ctx, `select as_copy from kept_addresses where service_id = $1 order by created_at, as_copy`, s.ID)
-	if err != nil {
-		return nil
-	}
-	slots, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil || len(slots) == 0 {
+	labels := keptLabels(ctx, q, s)
+	if len(labels) == 0 {
 		return nil
 	}
 	_, ip, _ := where(ctx, q, s)
-	var app *string
-	_ = q.QueryRow(ctx, `select app_domain from workspaces where id = $1`, s.WorkspaceID).Scan(&app)
 	own := Temporary(ctx, q, s)
 	var out []string
-	for _, slot := range slots {
-		label := temporaryLabel(ctx, q, s, slot)
-		h := TemporaryHost(label, slot, ip)
-		if app != nil && *app != "" {
-			h = appHost(label, slot, *app)
-		}
+	for _, l := range labels {
+		h := keptHost(l, appDomainOf(ctx, q, s.WorkspaceID), ip)
 		if h != "" && h != own && !slices.Contains(out, h) {
 			out = append(out, h)
 		}
 	}
 	return out
+}
+
+// appDomainOf is the workspace's app domain, or "".
+func appDomainOf(ctx context.Context, q db.Querier, ws uuid.UUID) string {
+	var app *string
+	_ = q.QueryRow(ctx, `select app_domain from workspaces where id = $1`, ws).Scan(&app)
+	if app == nil {
+		return ""
+	}
+	return *app
 }
 
 // KeptHosts is keptHosts for the API.
@@ -301,7 +334,7 @@ func registerProduction(reg *actions.Registry, d *Deps, push func(context.Contex
 			if _, err := tx.Exec(ctx, `select 1 from projects where workspace_id = $1 and id = $2 for update`, c.WorkspaceID, in.ProjectID); err != nil {
 				return actions.Result{}, err
 			}
-			plan, err := PlanProductionMove(ctx, tx, d.resolver(), c.WorkspaceID, in.ProjectID, in.EnvironmentID)
+			plan, err := PlanProductionMove(ctx, tx, nil, c.WorkspaceID, in.ProjectID, in.EnvironmentID)
 			if err != nil {
 				return actions.Result{}, err
 			}
@@ -365,34 +398,35 @@ func registerProduction(reg *actions.Registry, d *Deps, push func(context.Contex
 				return actions.Result{}, err
 			}
 			host := strings.ToLower(strings.TrimSpace(in.Host))
-			rows, err := tx.Query(ctx, `select as_copy from kept_addresses where service_id = $1`, s.ID)
-			if err != nil {
-				return actions.Result{}, err
-			}
-			slots, err := pgx.CollectRows(rows, pgx.RowTo[string])
-			if err != nil {
-				return actions.Result{}, err
-			}
-			_, ip, server := where(ctx, tx, s)
-			var app *string
-			_ = tx.QueryRow(ctx, `select app_domain from workspaces where id = $1`, s.WorkspaceID).Scan(&app)
-			for _, slot := range slots {
-				label := temporaryLabel(ctx, tx, s, slot)
-				h := TemporaryHost(label, slot, ip)
-				if app != nil && *app != "" {
-					h = appHost(label, slot, *app)
-				}
+			_, ip, _ := where(ctx, tx, s)
+			app := appDomainOf(ctx, tx, s.WorkspaceID)
+			for _, l := range keptLabels(ctx, tx, s) {
+				h := keptHost(l, app, ip)
 				if !strings.EqualFold(h, host) {
 					continue
 				}
-				if _, err := tx.Exec(ctx, `delete from kept_addresses where service_id = $1 and as_copy = $2`, s.ID, slot); err != nil {
+				if _, err := tx.Exec(ctx, `delete from kept_addresses where workspace_id = $1 and service_id = $2 and label = $3`, c.WorkspaceID, s.ID, l); err != nil {
+					return actions.Result{}, err
+				}
+				// A part of another app that had the short id because of
+				// this address may take the plain one now: push every server
+				// running a part of that name.
+				rows, err := tx.Query(ctx, `select distinct e.server_id from services o join environments e on e.id = o.environment_id
+					where o.workspace_id = $1 and o.name = $2`, c.WorkspaceID, s.Name)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				servers, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+				if err != nil {
 					return actions.Result{}, err
 				}
 				return actions.Result{
 					Output:   map[string]any{"host": h},
 					Activity: activity.Entry{Summary: "Removed the kept address " + h + " from " + s.Name + ": visitors to it get nothing any more.", TargetKind: "service", TargetID: s.ID.String()},
 					AfterCommit: func() {
-						push(context.Background(), server)
+						for _, sv := range servers {
+							push(context.Background(), sv)
+						}
 						if certs := d.Certs; certs != nil {
 							go certs.SyncRecords(context.Background())
 						}
@@ -402,12 +436,4 @@ func registerProduction(reg *actions.Registry, d *Deps, push func(context.Contex
 			return actions.Result{}, projects.ErrNotFound
 		},
 	})
-}
-
-// resolver is the DNS the move's own-domain check uses.
-func (d *Deps) resolver() Resolver {
-	if d.Resolver != nil {
-		return d.Resolver
-	}
-	return net.DefaultResolver
 }

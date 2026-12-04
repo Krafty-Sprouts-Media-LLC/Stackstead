@@ -270,6 +270,7 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 	type rec struct {
 		svc             services.Service
 		domain, env, ip string
+		kept            string // a kept address's label (#1351)
 	}
 	var list []rec
 	complete := true
@@ -285,17 +286,17 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 	if rows.Err() != nil {
 		complete = false
 	}
-	// Kept addresses (#1351) get their records too: each is the part under
-	// the copy name it had.
-	if krows, err := c.Pool.Query(ctx, `select service_id, as_copy from kept_addresses`); err != nil {
+	// Kept addresses (#1351) get their records too: each is its label
+	// under the app domain, at the part's server.
+	if krows, err := c.Pool.Query(ctx, `select service_id, label from kept_addresses`); err != nil {
 		complete = false
 	} else {
 		kept := map[uuid.UUID][]string{}
 		for krows.Next() {
 			var id uuid.UUID
-			var slot string
-			if krows.Scan(&id, &slot) == nil {
-				kept[id] = append(kept[id], slot)
+			var label string
+			if krows.Scan(&id, &label) == nil {
+				kept[id] = append(kept[id], label)
 			}
 		}
 		krows.Close()
@@ -303,9 +304,9 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 			complete = false
 		}
 		for _, r := range list {
-			for _, slot := range kept[r.svc.ID] {
+			for _, label := range kept[r.svc.ID] {
 				k := r
-				k.env = slot
+				k.kept = label
 				list = append(list, k)
 			}
 		}
@@ -315,6 +316,9 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 		// The same name the dashboard shows (temporaryLabel), so the record
 		// made is the address shown.
 		host := appHost(temporaryLabel(ctx, c.Pool, r.svc, r.env), r.env, r.domain)
+		if r.kept != "" {
+			host = r.kept + "." + r.domain
+		}
 		wanted[host] = true
 		cf, zone, ok, err := integrations.CloudflareFor(ctx, c.Pool, c.Box, r.svc.WorkspaceID, host, c.CloudflareURL)
 		if err != nil || !ok {

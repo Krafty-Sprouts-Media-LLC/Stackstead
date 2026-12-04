@@ -364,4 +364,23 @@ describe('Move production', () => {
 		expect(await within(sec).findByText('production')).toBeInTheDocument()
 		expect(within(sec).queryByRole('button', { name: 'Move production' })).not.toBeInTheDocument()
 	})
+
+	it('an app with one copy and nothing marked can still be given production', async () => {
+		const one = {
+			[`GET ${W}/projects/p1/notifications`]: {
+				body: {
+					mattersLess: false,
+					people: [],
+					productionEnvId: null,
+					environments: [{ id: 'e2', name: 'live', loud: false, quiet: true }],
+					outageSentence: 'An outage of Telema reaches nobody yet.',
+				},
+			},
+		}
+		api('owner', one)
+		renderAt('/w1/apps/telema/settings?sec=notify')
+		const sec = await screen.findByRole('region', { name: 'Notifications' })
+		expect(await within(sec).findByText('None')).toBeInTheDocument()
+		expect(within(sec).getByRole('button', { name: 'Move production' })).toBeInTheDocument()
+	})
 })

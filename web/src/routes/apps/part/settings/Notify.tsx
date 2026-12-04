@@ -182,7 +182,7 @@ export function useAppNotify(p: Project): Line[] {
 			render: () => (
 				<span className="flex items-center gap-3">
 					<span className="font-medium">{prod?.name ?? 'None'}</span>
-					{owner && a.environments.length > 1 && (
+					{owner && (a.environments.length > 1 || !prod) && (
 						<Button variant="outline" size="sm" onClick={() => setMoving(true)}>
 							Move production
 						</Button>

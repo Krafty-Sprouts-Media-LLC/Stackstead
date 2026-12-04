@@ -148,17 +148,25 @@ func TemporaryWithNote(ctx context.Context, q db.Querier, s services.Service) (h
 }
 
 // temporaryLabel is the name part of a service's temporary address in the
-// address copy given (copyKey): its own name, or, when an older service of
-// another project in the workspace has the same name and the same address
-// copy, its name and its project's short id (web-4d728f), so two projects
-// never share an address. The first keeps the plain one.
+// address copy given (copyKey), less the copy: its own name, or its name
+// and its project's short id (web-4d728f) when an older service of another
+// project in the workspace has the same name, in any copy, so two projects
+// never share an address and moving one app's mark never changes another
+// app's (#1351). It also takes the short id when the plain address is
+// another part's kept address (kept_addresses), which keeps answering.
 func temporaryLabel(ctx context.Context, q db.Querier, s services.Service, slot string) string {
+	plain := s.Name
+	if slot != "" {
+		plain += "-" + slot
+	}
 	var clash bool
 	_ = q.QueryRow(ctx, `select exists (
-		select 1 from services o join environments e on e.id = o.environment_id join projects p on p.id = e.project_id
-		where o.workspace_id = $1 and o.name = $2 and o.id <> $3 and `+copyKey+` = $4 and e.project_id <> $5
-		  and (o.created_at, o.id) < ($6, $3))`,
-		s.WorkspaceID, s.Name, s.ID, slot, s.ProjectID, s.CreatedAt).Scan(&clash)
+		select 1 from services o join environments e on e.id = o.environment_id
+		where o.workspace_id = $1 and o.name = $2 and o.id <> $3 and e.project_id <> $4
+		  and (o.created_at, o.id) < ($5, $3)
+	) or exists (
+		select 1 from kept_addresses k where k.workspace_id = $1 and k.label = $6 and k.service_id <> $3)`,
+		s.WorkspaceID, s.Name, s.ID, s.ProjectID, s.CreatedAt, plain).Scan(&clash)
 	if !clash {
 		return s.Name
 	}
@@ -427,9 +435,6 @@ type Deps struct {
 	Box           *secrets.Box
 	Certs         *Certs
 	CloudflareURL string
-	// Resolver is the DNS moving production checks own domains with
-	// (net.DefaultResolver when nil, #1351).
-	Resolver Resolver
 }
 
 // addLockWait is how long domain.add waits for a DNS record sync running
