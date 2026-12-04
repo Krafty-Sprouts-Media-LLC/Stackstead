@@ -53,6 +53,7 @@ func KitText(storages []Storage, ws uuid.UUID) string {
 	fmt.Fprintf(&b, "  restic -r %s snapshots --tag part:database      (only database dumps)\n", repo)
 	fmt.Fprintf(&b, "  restic -r %s restore SNAPSHOT --target ./restored   (a service's files: its volumes)\n", repo)
 	fmt.Fprintf(&b, "  restic -r %s dump SNAPSHOT database.dump > database.dump   (PostgreSQL; load it with pg_restore)\n", repo)
+	fmt.Fprintf(&b, "  restic -r %s dump SNAPSHOT databases.tar | tar x   (PostgreSQL with more than one database; README.txt inside says how)\n", repo)
 	fmt.Fprintf(&b, "  restic -r %s dump SNAPSHOT database.rdb > dump.rdb   (Redis or Valkey; put it in its data folder)\n", repo)
 	fmt.Fprintf(&b, "  restic -r %s dump SNAPSHOT settings.json > settings.json   (a service's settings and variables)\n", repo)
 	b.WriteString("\nEach restore point is tagged service:ID and part:database, part:volumes or part:settings. Points kept for good are tagged keep.\n")

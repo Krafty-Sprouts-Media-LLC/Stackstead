@@ -12,6 +12,7 @@ package deploys
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -57,6 +58,11 @@ func (e *Engine) registerRedisSettingsAction(reg *actions.Registry) {
 			}
 			if now == was {
 				return actions.Result{}, actions.Invalid("Those are the settings " + s.Name + " has already.")
+			}
+			// What Redis keeps must fit in its memory limit, with room (#1034).
+			if lim := s.Settings.MemoryBytes; lim > 0 && now.MaxmemoryBytes > 0 && now.MaxmemoryBytes+redisRoom > lim {
+				return actions.Result{}, actions.Invalid(fmt.Sprintf("%s may use %s of memory, so Redis may keep up to %s. Raise its memory under Memory & CPU first, or keep less.",
+					s.Name, sizeWords(lim), sizeWords(lim-redisRoom)))
 			}
 			deployed := s.LiveSettings != nil && s.LiveTag != ""
 			// Ready the running Redis before anything is saved.

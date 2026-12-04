@@ -3,6 +3,7 @@
 package agent_test
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -1181,5 +1182,188 @@ func TestForgetOfAMissingNameIsDone(t *testing.T) {
 	res := h.job(proto.JobBackupForget, proto.BackupJob{ForgetIDs: []string{"deadbeef"}})
 	if !res.OK {
 		t.Fatalf("forget of a missing name = %+v", res)
+	}
+}
+
+// pgTar is a databases.tar holding each name's dump (#733).
+func pgTar(t *testing.T, dumps ...string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	tw := tar.NewWriter(&b)
+	_ = tw.WriteHeader(&tar.Header{Name: "README.txt", Mode: 0o600, Size: 2})
+	_, _ = tw.Write([]byte("hi"))
+	for i := 0; i+1 < len(dumps); i += 2 {
+		_ = tw.WriteHeader(&tar.Header{Name: dumps[i] + "/000000.part", Mode: 0o600, Size: int64(len(dumps[i+1]))})
+		_, _ = tw.Write([]byte(dumps[i+1]))
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// #733: a part with a second database is backed up as one file holding
+// both dumps, and counted across both.
+func TestBackupOfAPartWithTwoDatabases(t *testing.T) {
+	h := newHelperWorld(t)
+	h.d.execOut = func(cmd []string) (string, bool) {
+		if cmd[0] == "psql" {
+			return "2\n", true
+		}
+		return "", false
+	}
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"database"},
+		Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres", Also: []string{"shop"}}, Tags: []string{"service:db1"}})
+	if !res.OK {
+		t.Fatalf("backup failed: %s", res.Message)
+	}
+	c := h.f.find("backup")[0]
+	if !strings.Contains(strings.Join(c.o.Cmd, " "), "--stdin --stdin-filename databases.tar") {
+		t.Fatalf("args = %v", c.o.Cmd)
+	}
+	got := map[string]string{}
+	tr := tar.NewReader(bytes.NewReader(c.stdin))
+	for {
+		hd, err := tr.Next()
+		if err != nil {
+			break
+		}
+		b, _ := io.ReadAll(tr)
+		got[hd.Name] = string(b)
+	}
+	if got["app/000000.part"] != "PGDMP-the-whole-dump" || got["shop/000000.part"] != "PGDMP-the-whole-dump" || got["README.txt"] == "" {
+		t.Fatalf("file = %v", got)
+	}
+	if h.d.findExec("-d shop --format=custom") == nil {
+		t.Fatalf("shop was not dumped: %v", h.d.execs)
+	}
+	if res.Backup.Saved == nil || res.Backup.Saved.Tables != 4 {
+		t.Fatalf("Saved = %+v; want the tables of both databases", res.Backup.Saved)
+	}
+	if strings.Join(res.Backup.Databases, ",") != "app,shop" {
+		t.Fatalf("databases = %v", res.Backup.Databases)
+	}
+}
+
+// #733: restoring a part with two databases loads each into its own, and
+// makes the one added since the backup; an older backup of one dump still
+// restores, with the other databases made empty.
+func TestRestoreOfAPartWithTwoDatabases(t *testing.T) {
+	for _, bundle := range []bool{true, false} {
+		h := restoreWorld(t, 100<<30, 1<<30)
+		file := pgTar(t, "app", "PGDMP-app", "shop", "PGDMP-shop")
+		h.f.answer = func(args []string, _ []byte) (string, error) {
+			switch args[0] {
+			case "stats":
+				return `{"total_size":1024}`, nil
+			case "ls":
+				if bundle {
+					return `{"struct_type":"node","name":"databases.tar","type":"file","path":"/databases.tar"}` + "\n", nil
+				}
+				return `{"struct_type":"node","name":"database.dump","type":"file","path":"/database.dump"}` + "\n", nil
+			case "dump":
+				if args[len(args)-1] == "databases.tar" {
+					return string(file), nil
+				}
+				return "PGDMP-restored", nil
+			}
+			return "", nil
+		}
+		h.d.execOut = func(cmd []string) (string, bool) {
+			if cmd[0] == "psql" && strings.Contains(strings.Join(cmd, " "), "query_to_xml") {
+				return "items|2\n", true
+			}
+			return "", cmd[0] == "psql"
+		}
+		res := h.job(proto.JobBackupRestore, proto.BackupJob{SnapshotID: "abcd1234",
+			Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres", Also: []string{"shop", "later"}}}})
+		if !res.OK {
+			t.Fatalf("bundle %v: restore failed: %s", bundle, res.Message)
+		}
+		for _, want := range []string{`create database "later"`, `create database "shop"`} {
+			if h.d.findExec(want) == nil {
+				t.Fatalf("bundle %v: %s did not run: %v", bundle, want, h.d.execs)
+			}
+		}
+		load := h.d.findExec("-d shop --clean")
+		if bundle != (load != nil) {
+			t.Fatalf("bundle %v: shop loaded = %v", bundle, load)
+		}
+		if bundle {
+			if dump := strings.Join(h.f.find("dump")[0].o.Cmd, " "); !strings.HasSuffix(dump, "abcd1234 databases.tar") {
+				t.Fatalf("dump = %q", dump)
+			}
+			names := map[string]bool{}
+			for _, c := range res.Backup.Tables {
+				names[c.Name] = true
+			}
+			// With no live part (a restore test), later is made empty and
+			// not counted: the backup's own tables are what is checked.
+			if !names["items"] || !names["shop/items"] || names["later/items"] || len(res.Backup.Kept) != 0 {
+				t.Fatalf("tables = %+v, kept = %v", res.Backup.Tables, res.Backup.Kept)
+			}
+		} else if h.d.findExec("-d app --clean") == nil {
+			t.Fatalf("the one dump was not loaded: %v", h.d.execs)
+		}
+	}
+}
+
+// #733 review: a restore point from before a database was added (one
+// database.dump) gives that database its live data from the live part,
+// and says so; with the live part stopped it restores nothing and says to
+// start it first.
+func TestRestoreOfAnOldDumpKeepsTheLiveDatabase(t *testing.T) {
+	for _, running := range []bool{true, false} {
+		h := restoreWorld(t, 100<<30, 1<<30)
+		state := "running"
+		if !running {
+			state = "exited"
+		}
+		h.d.containers["ss-live-1"] = &proto.ContainerState{Name: "ss-live-1", ServiceID: "live1", State: state}
+		h.f.answer = func(args []string, _ []byte) (string, error) {
+			switch args[0] {
+			case "stats":
+				return `{"total_size":1024}`, nil
+			case "ls":
+				return `{"struct_type":"node","name":"database.dump","type":"file","path":"/database.dump"}` + "\n", nil
+			case "dump":
+				return "PGDMP-restored", nil
+			}
+			return "", nil
+		}
+		h.d.execOut = func(cmd []string) (string, bool) {
+			if cmd[0] == "psql" && strings.Contains(strings.Join(cmd, " "), "query_to_xml") {
+				return "items|2\n", true
+			}
+			return "", cmd[0] == "psql"
+		}
+		res := h.job(proto.JobBackupRestore, proto.BackupJob{SnapshotID: "abcd1234",
+			Database: &proto.DBRef{ServiceID: "live1", Engine: "postgres", Also: []string{"shop"}},
+			Into:     &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres", Also: []string{"shop"}}}})
+		if !running {
+			if res.OK || !strings.Contains(res.Message, "start it first") || res.Backup == nil || !slices.Equal(res.Backup.Stopped, []string{"shop"}) {
+				t.Fatalf("with the live part stopped = %+v", res)
+			}
+			if h.d.findExec("-d app --clean") != nil && h.d.findExec("-d shop") != nil {
+				t.Fatalf("shop was touched though its live data could not be read: %v", h.d.execs)
+			}
+			continue
+		}
+		if !res.OK {
+			t.Fatalf("restore failed: %s", res.Message)
+		}
+		if h.d.findExec("pg_dump -U app -d shop --format=custom") == nil || h.d.findExec("-d shop --clean --if-exists --exit-on-error --single-transaction") == nil {
+			t.Fatalf("shop's live data was not carried: %v", h.d.execs)
+		}
+		if len(res.Backup.Kept) != 1 || res.Backup.Kept[0] != "shop" {
+			t.Fatalf("kept = %v", res.Backup.Kept)
+		}
+		names := map[string]bool{}
+		for _, c := range res.Backup.Tables {
+			names[c.Name] = true
+		}
+		if !names["items"] || !names["shop/items"] {
+			t.Fatalf("tables = %+v", res.Backup.Tables)
+		}
 	}
 }

@@ -66,6 +66,18 @@ type BackupJob struct {
 	// bucket says by itself what each folder holds (#1097, bucketmap.go).
 	// An older helper ignores it.
 	Map []BucketFile `json:"map,omitempty"`
+	// Carry, on a restore into a PostgreSQL copy, names databases of the
+	// part to copy from the live part (Database) into the copy, and nothing
+	// else: just before Apply, those a restore point does not hold get
+	// their newest live data (#733 review).
+	Carry []string `json:"carry,omitempty"`
+	// Freeze, with Carry, closes each live database first (no one can
+	// connect) and leaves it closed, so a write after the last copy is
+	// refused rather than lost; Apply's switch replaces it (#733 review).
+	Freeze bool `json:"freeze,omitempty"`
+	// Reopen names live databases of Database to let connections into
+	// again, after a frozen Carry, when Apply failed or Undo ran.
+	Reopen []string `json:"reopen,omitempty"`
 }
 
 // Repo is a restic repository in an S3-compatible bucket. The secret key is
@@ -85,6 +97,18 @@ type DBRef struct {
 	Engine    string `json:"engine"`
 	User      string `json:"user,omitempty"`
 	Name      string `json:"name,omitempty"`
+	// Also are a PostgreSQL part's other databases, beside Name (#733):
+	// each is backed up, restored, moved and given its users with it. An
+	// older helper ignores them.
+	Also []string `json:"also,omitempty"`
+}
+
+// PGAll is every database of a PostgreSQL part: its main one, then Also.
+func (d *DBRef) PGAll() []string {
+	if d == nil {
+		return []string{"app"}
+	}
+	return append([]string{d.PGName()}, d.Also...)
 }
 
 // PGUser is the Postgres user to run as.
@@ -121,10 +145,21 @@ type RestoreTarget struct {
 // BackupResult is what a backup job reports.
 type BackupResult struct {
 	SnapshotIDs map[string]string `json:"snapshotIds,omitempty"` // by part
-	Bytes       int64             `json:"bytes,omitempty"`       // added to the repository
-	RepoBytes   int64             `json:"repoBytes,omitempty"`   // the repository's size
-	Wraps       [][]byte          `json:"wraps,omitempty"`       // in WrapTo's order
-	Tables      []Count           `json:"tables,omitempty"`
+	// Databases are the PostgreSQL databases a database backup holds
+	// (#733); empty from a helper older than that.
+	Databases []string `json:"databases,omitempty"`
+	// Kept, on a PostgreSQL restore, are the databases of the part the
+	// restore point does not hold: the copy got their live data, so a
+	// restore keeps it (#733 review).
+	Kept []string `json:"kept,omitempty"`
+	// Stopped, on a failed PostgreSQL restore, are the databases whose live
+	// data could not be kept because the live part is not running: start it
+	// first (#733 review 4).
+	Stopped   []string `json:"stopped,omitempty"`
+	Bytes     int64    `json:"bytes,omitempty"`     // added to the repository
+	RepoBytes int64    `json:"repoBytes,omitempty"` // the repository's size
+	Wraps     [][]byte `json:"wraps,omitempty"`     // in WrapTo's order
+	Tables    []Count  `json:"tables,omitempty"`
 	// Owners says how a PostgreSQL restore's tables came back (#1268):
 	// OwnersKept, or OwnersNone (owned by the database's main user, as
 	// before 1.6.1; OwnersWhy says why). "" from an older helper.
