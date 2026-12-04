@@ -350,7 +350,9 @@ func NewRouter(d Deps) *http.ServeMux {
 		// GitHub's deliveries carry no session and are let in by their
 		// signature alone, so this address is not behind jsonOnly.
 		hook := &github.Webhook{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient, Handler: d.GitHubHandler,
-			AccessLost: services.SourceAccessLost, AccessRestored: services.SourceAccessRestored, Logf: d.Logf}
+			AccessLost: services.SourceAccessLost, AccessRestored: services.SourceAccessRestored, Logf: d.Logf,
+			// A pull request delivery only marks it to be read (#1306).
+			PullRequest: previews.Nudge}
 		// A push whose commit asks not to deploy goes in the trigger log.
 		if sk, ok := d.GitHubHandler.(interface {
 			OnSkipped(context.Context, db.Querier, github.Push) error

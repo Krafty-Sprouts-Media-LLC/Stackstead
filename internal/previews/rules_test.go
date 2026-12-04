@@ -156,8 +156,17 @@ func TestRules_RefusesWhatTheyCannotBe(t *testing.T) {
 	}
 }
 
+// appDomain gives the workspace an app domain, which previews need.
+func (f *fixture) appDomain(t *testing.T) {
+	t.Helper()
+	if _, err := f.pool.Exec(context.Background(), `update workspaces set app_domain = 'shop.app' where id = $1`, f.ws); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRules_SwitchOnNeedsGitHubAndItsPermissions(t *testing.T) {
 	f := setup(t)
+	f.appDomain(t)
 	admin := as(tenancy.RoleAdmin)
 	on := map[string]any{"projectId": f.project, "on": true}
 	if _, err := f.exec(admin, "previews.set", on); err == nil || !strings.Contains(err.Error(), "GitHub repository") {
@@ -189,5 +198,81 @@ func TestRules_SwitchOnNeedsGitHubAndItsPermissions(t *testing.T) {
 	}
 	if got := f.must(t, admin, "previews.reveal_password", map[string]any{"projectId": f.project}); got["password"] != pw {
 		t.Fatalf("revealed %v, want the one made", got["password"])
+	}
+}
+
+// Owner's review of #1374, 1: without a workspace app domain each preview
+// would need its own sslip.io certificate, from a limit shared worldwide.
+func TestRules_SwitchOnNeedsAnAppDomain(t *testing.T) {
+	f := setup(t)
+	f.fromGitHub(t)
+	if _, err := f.exec(as(tenancy.RoleAdmin), "previews.set", map[string]any{"projectId": f.project, "on": true}); err == nil ||
+		!strings.Contains(err.Error(), "Previews need an app domain") {
+		t.Fatalf("on without an app domain: %v", err)
+	}
+	if f.rules(t).On {
+		t.Fatal("on")
+	}
+}
+
+// Owner's review of #1374, 3: a preview is named for its pull request's
+// number, so an app whose parts build from two repositories can't tell
+// whose #12 it is.
+func TestRules_OneRepositoryOnly(t *testing.T) {
+	f := setup(t)
+	f.appDomain(t)
+	f.fromGitHub(t)
+	ctx := context.Background()
+	api := f.must(t, as(tenancy.RoleOwner), "service.create", map[string]any{"environmentId": f.stg, "name": "api", "image": "app"})["id"].(uuid.UUID)
+	if _, err := f.pool.Exec(ctx, `update services set source = '{"active":"git","git":{"installationId":42,"repoId":8,"fullName":"acme/api","branch":"main"}}' where id = $1`, api); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(as(tenancy.RoleAdmin), "previews.set", map[string]any{"projectId": f.project, "on": true}); err == nil ||
+		!strings.Contains(err.Error(), "more than one repository") {
+		t.Fatalf("on with two repositories: %v", err)
+	}
+}
+
+// Owner's review of #1374, 4: changing "Copied from" while previews are on
+// checks the new copy as switching on does.
+func TestRules_CopiedFromIsCheckedWhileOn(t *testing.T) {
+	f := setup(t)
+	f.appDomain(t)
+	f.fromGitHub(t)
+	admin := as(tenancy.RoleAdmin)
+	f.must(t, admin, "previews.set", map[string]any{"projectId": f.project, "on": true})
+	// production's web is not built from GitHub.
+	if _, err := f.exec(admin, "previews.set", map[string]any{"projectId": f.project, "fromEnvironmentId": f.prod}); err == nil ||
+		!strings.Contains(err.Error(), "GitHub repository") {
+		t.Fatalf("copied from a copy not built from GitHub while on: %v", err)
+	}
+	// Nor one whose installation now lacks the permission.
+	f.missing = "pull_requests: write"
+	if _, err := f.exec(admin, "previews.set", map[string]any{"projectId": f.project, "fromEnvironmentId": f.stg}); err != nil {
+		t.Fatalf("the same copy again needs no check: %v", err)
+	}
+	other := f.must(t, as(tenancy.RoleOwner), "environment.create", map[string]any{"projectId": f.project, "name": "qa", "serverId": f.srv})["id"].(uuid.UUID)
+	qaWeb := f.must(t, as(tenancy.RoleOwner), "service.create", map[string]any{"environmentId": other, "name": "web", "image": "app"})["id"].(uuid.UUID)
+	if _, err := f.pool.Exec(context.Background(), `update services set source = '{"active":"git","git":{"installationId":43,"repoId":7,"fullName":"acme/shop","branch":"qa"}}' where id = $1`, qaWeb); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(admin, "previews.set", map[string]any{"projectId": f.project, "fromEnvironmentId": other}); err == nil ||
+		!strings.Contains(err.Error(), "pull_requests: write") || f.askedInstallation != 43 {
+		t.Fatalf("copied from a copy whose installation lacks the permission: %v (asked %d)", err, f.askedInstallation)
+	}
+	if r := f.rules(t); r.From == nil || *r.From != f.stg {
+		t.Fatalf("copied from %v, want staging still", r.From)
+	}
+}
+
+// Owner's review of #1374, 5: the production copy is never marked as a
+// preview, whichever is set first.
+func TestProductionIsNeverAPreview(t *testing.T) {
+	f := setup(t)
+	if _, err := f.pool.Exec(context.Background(), `update environments set pull_request = 12 where id = $1`, f.prod); err == nil {
+		t.Fatal("the production copy was marked as a preview")
+	}
+	if _, err := f.pool.Exec(context.Background(), `update environments set pull_request = 12 where id = $1`, f.stg); err != nil {
+		t.Fatalf("staging: %v", err)
 	}
 }

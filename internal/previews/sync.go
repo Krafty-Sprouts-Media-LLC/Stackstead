@@ -1,0 +1,557 @@
+// Previews follow their pull requests (#1306 step 3, decision 0014, "What
+// starts one", "Who is trusted", "Limits", "Outside pull requests"). A
+// delivery only marks a pull request to be read again (Nudge); the engine
+// reads it from GitHub by the repository's id and acts on what it is now,
+// so deliveries out of order, redelivered or missed change nothing.
+//
+// This step decides what each pull request gets: no preview, waiting for
+// an owner or admin, waiting for room, or ready to be made. Making,
+// deploying and deleting the copy come with the next step, with the
+// server's walls around a preview; until then a preview stays "ready".
+package previews
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
+)
+
+// A preview's states. Those from "making" on are the next step's.
+const (
+	StateNew             = "new"              // nudged, not read yet
+	StateOff             = "off"              // no preview: previews are off, or need an app domain
+	StateWaitingApproval = "waiting_approval" // outside: waits for an owner or admin to allow its commit
+	StateNotApproved     = "not_approved"     // nobody answered in 7 days
+	StateDeclined        = "declined"         // an owner or admin declined this commit
+	StateNever           = "never"            // outside, and the app's rule is never
+	StateWaiting         = "waiting"          // waits for room: the app's or the server's limit
+	StateReady           = "ready"            // may be made (or deploy its new commit)
+	StateClosed          = "closed"           // closed or retargeted: deleted at remove_at
+)
+
+// holding is true of a preview that counts against the limits: one that
+// is ready, or has a copy in any state (one waiting for a new approval,
+// or closed and kept for 3 days, too).
+const holding = `(state in ('ready', 'making', 'building', 'running', 'failed') or environment_id is not null)`
+
+// started are the states in which a copy was made: an approval is used up.
+var started = map[string]bool{"making": true, "building": true, "running": true, "failed": true}
+
+// PerServer is the most previews one server runs, across apps (decision
+// 0014, question 6).
+const PerServer = 4
+
+const (
+	approvalLasts = 24 * time.Hour     // an approval whose build hasn't started lapses
+	requestLasts  = 7 * 24 * time.Hour // a request nobody answers lapses
+)
+
+// Engine follows pull requests.
+type Engine struct {
+	Pool *pgxpool.Pool
+	// Pull reads a pull request as an installation (github.Access.Pull).
+	Pull func(ctx context.Context, installationID, repoID int64, number int) (github.PullRequest, error)
+	Now  func() time.Time
+	Logf func(string, ...any)
+}
+
+func (e *Engine) now() time.Time {
+	if e.Now != nil {
+		return e.Now()
+	}
+	return time.Now()
+}
+
+func (e *Engine) logf(format string, args ...any) {
+	if e.Logf != nil {
+		e.Logf(format, args...)
+	}
+}
+
+// Nudge marks pull request number of repository repoID to be read again,
+// for each app that previews it: one whose previews are on and whose
+// copied-from copy builds from that repository, or one that already has a
+// preview of it (so a close is never missed when previews were switched
+// off). It runs in the delivery's transaction.
+func Nudge(ctx context.Context, q db.Querier, installationID, repoID int64, number int) (string, error) {
+	rows, err := q.Query(ctx, `select distinct e.workspace_id, e.project_id from services s join environments e on e.id = s.environment_id
+		join github_installations i on i.installation_id = $1 and i.workspace_id = e.workspace_id and i.removed_at is null
+		where s.source->>'active' = 'git' and (s.source->'git'->>'installationId')::bigint = $1 and (s.source->'git'->>'repoId')::bigint = $2
+		  and e.pull_request is null
+		union
+		select workspace_id, project_id from previews where installation_id = $1 and repo_id = $2 and number = $3`, installationID, repoID, number)
+	if err != nil {
+		return "", err
+	}
+	type app struct{ ws, project uuid.UUID }
+	apps, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (app, error) {
+		var a app
+		return a, r.Scan(&a.ws, &a.project)
+	})
+	if err != nil {
+		return "", err
+	}
+	n := 0
+	for _, a := range apps {
+		tag, err := q.Exec(ctx, `update previews set sync_due = true where project_id = $1 and repo_id = $2 and number = $3`, a.project, repoID, number)
+		if err != nil {
+			return "", err
+		}
+		if tag.RowsAffected() > 0 {
+			n++
+			continue
+		}
+		r, err := Get(ctx, q, a.ws, a.project)
+		if err != nil {
+			return "", err
+		}
+		if !r.On || r.From == nil {
+			continue
+		}
+		var builds bool
+		if err := q.QueryRow(ctx, `select exists (select 1 from services s where s.environment_id = $1 and s.source->>'active' = 'git'
+			and (s.source->'git'->>'repoId')::bigint = $2)`, *r.From, repoID).Scan(&builds); err != nil {
+			return "", err
+		}
+		if !builds {
+			continue
+		}
+		tag, err = q.Exec(ctx, `insert into previews (id, workspace_id, project_id, installation_id, repo_id, repo, number, head_sha, state, sync_due)
+			values ($1, $2, $3, $4, $5, '', $6, '', $7, true) on conflict (project_id, number) do nothing`,
+			uuid.Must(uuid.NewV7()), a.ws, a.project, installationID, repoID, number, StateNew)
+		if err != nil {
+			return "", err
+		}
+		n += int(tag.RowsAffected())
+	}
+	if n == 0 {
+		return "ignored: no app previews this repository's pull requests", nil
+	}
+	return "previews will read pull request #" + strconv.Itoa(number), nil
+}
+
+// Run follows pull requests until ctx ends: the nudged ones every few
+// seconds, and the waiting ones and lapses every 15 seconds.
+func (e *Engine) Run(ctx context.Context) {
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	last := time.Time{}
+	for {
+		e.SyncDue(ctx)
+		if time.Since(last) >= 15*time.Second {
+			if err := e.Tick(ctx); err != nil {
+				e.logf("previews: %v", err)
+			}
+			last = time.Now()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// SyncDue reads every nudged pull request.
+func (e *Engine) SyncDue(ctx context.Context) {
+	rows, err := e.Pool.Query(ctx, `select id from previews where sync_due and (retry_at is null or retry_at <= now()) order by updated_at limit 100`)
+	if err != nil {
+		e.logf("previews: %v", err)
+		return
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		e.logf("previews: %v", err)
+		return
+	}
+	for _, id := range ids {
+		if err := e.Sync(ctx, id); err != nil {
+			e.logf("preview %s: %v", id, err)
+			// Read again later: a failed read never loses what a delivery
+			// said (a close, a new commit), also when it failed because the
+			// control server is stopping. The wait doubles from a minute
+			// to at most an hour.
+			if _, rerr := e.Pool.Exec(context.WithoutCancel(ctx), `update previews set sync_due = true, sync_failures = sync_failures + 1,
+					retry_at = now() + least(interval '1 minute' * power(2, least(sync_failures, 6)), interval '1 hour')
+				where id = $1`, id); rerr != nil {
+				e.logf("preview %s: %v", id, rerr)
+			}
+		}
+	}
+}
+
+// Sync reads one preview's pull request from GitHub and acts on what it
+// is now. When GitHub can't be read nothing changes: SyncDue reads it
+// again later, and so does the next delivery.
+func (e *Engine) Sync(ctx context.Context, id uuid.UUID) error {
+	var inst, repo int64
+	var number int
+	err := e.Pool.QueryRow(ctx, `update previews set sync_due = false where id = $1 and sync_due returning installation_id, repo_id, number`, id).
+		Scan(&inst, &repo, &number)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	pr, err := e.Pull(ctx, inst, repo, number)
+	if err != nil {
+		return fmt.Errorf("could not read pull request #%d from GitHub: %w", number, err)
+	}
+	if pr.Base.Repo.ID != repo || pr.Number != number {
+		return fmt.Errorf("GitHub answered for another pull request (%d #%d)", pr.Base.Repo.ID, pr.Number)
+	}
+	tx, err := e.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	row, err := lockRow(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	r, err := Get(ctx, tx, row.ws, row.project)
+	if err != nil {
+		return err
+	}
+	in := input{rules: r, pr: pr, row: row, now: e.now()}
+	if r.From != nil {
+		if in.branch, in.server, err = fromOf(ctx, tx, *r.From, repo); err != nil {
+			return err
+		}
+		// What switching on checks can change later (a part added, the
+		// copy deleted): checked again on every read.
+		_, repos, err := sourceOf(ctx, tx, row.ws, *r.From)
+		if err != nil {
+			return err
+		}
+		if repos > 1 {
+			in.problem = "The copy previews come from builds parts from more than one repository, so a pull request's number doesn't say which one."
+		}
+	}
+	if in.branch == "" && in.problem == "" {
+		in.problem = "The copy previews come from is not built from this repository."
+	}
+	domain, err := appDomainOf(ctx, tx, row.ws)
+	if err != nil {
+		return err
+	}
+	in.appDomain = domain != ""
+	out := decide(in)
+	if out.state == StateWaiting {
+		if out.state, out.reason, err = room(ctx, tx, row, r.MaxOpen, in.server); err != nil {
+			return err
+		}
+	}
+	outside, why := pr.Outside()
+	if _, err := tx.Exec(ctx, `update previews set repo = $2, title = $3, author = $4, head_sha = $5, outside = $6, outside_reason = $7,
+			private = $8, base_ref = $9, state = $10, reason = $11, asked_at = $12, approved_sha = $13, approved_at = $14,
+			closed_at = $15, remove_at = $16, retry_at = null, sync_failures = 0, server_id = case when environment_id is null then $17 else server_id end, updated_at = now()
+		where id = $1`, id, pr.Base.Repo.FullName, clipText(pr.Title, 300), clipText(pr.User.Login, 100), pr.Head.SHA, outside, why,
+		pr.Base.Repo.Private, clipText(pr.Base.Ref, 255), out.state, out.reason, out.askedAt, out.approvedSHA, out.approvedAt,
+		out.closedAt, out.removeAt, in.server); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// clipText keeps at most n characters, never splitting one.
+func clipText(s string, n int) string {
+	s = strings.ToValidUTF8(s, "")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
+// row is a preview as stored, for deciding.
+type row struct {
+	id, ws, project uuid.UUID
+	number          int
+	state, headSHA  string
+	approvedSHA     string
+	approvedAt      *time.Time
+	askedAt         *time.Time
+	closedAt        *time.Time
+	removeAt        *time.Time
+	openedAt        time.Time
+	hasCopy         bool
+	server          *uuid.UUID
+	outside         bool
+}
+
+func lockRow(ctx context.Context, tx pgx.Tx, id uuid.UUID) (row, error) {
+	var r row
+	err := tx.QueryRow(ctx, `select id, workspace_id, project_id, number, state, head_sha, approved_sha, approved_at, asked_at, closed_at, remove_at,
+			opened_at, environment_id is not null, server_id, outside
+		from previews where id = $1 for update`, id).Scan(&r.id, &r.ws, &r.project, &r.number, &r.state, &r.headSHA, &r.approvedSHA,
+		&r.approvedAt, &r.askedAt, &r.closedAt, &r.removeAt, &r.openedAt, &r.hasCopy, &r.server, &r.outside)
+	return r, err
+}
+
+// fromOf is the branch the copied-from copy builds repo from, and its
+// server.
+func fromOf(ctx context.Context, q db.Querier, env uuid.UUID, repo int64) (string, *uuid.UUID, error) {
+	var branch string
+	var server *uuid.UUID
+	err := q.QueryRow(ctx, `select coalesce((select s.source->'git'->>'branch' from services s where s.environment_id = e.id and s.source->>'active' = 'git'
+			and (s.source->'git'->>'repoId')::bigint = $2 order by s.created_at, s.id limit 1), ''), e.server_id
+		from environments e where e.id = $1`, env, repo).Scan(&branch, &server)
+	return branch, server, err
+}
+
+type input struct {
+	rules     Rules
+	branch    string // the copied-from copy's branch
+	server    *uuid.UUID
+	appDomain bool
+	problem   string // why the copied-from copy can't have previews of this repository
+	pr        github.PullRequest
+	row       row
+	now       time.Time
+}
+
+type outcome struct {
+	state, reason string
+	askedAt       *time.Time
+	approvedSHA   string
+	approvedAt    *time.Time
+	closedAt      *time.Time
+	removeAt      *time.Time
+}
+
+// decide is what a pull request as read now leads to (decision 0014's
+// table under "What starts one", and "Outside pull requests"). StateWaiting
+// means "ready, if there is room": the caller counts the limits.
+func decide(in input) outcome {
+	r, pr, row, now := in.rules, in.pr, in.row, in.now
+	out := outcome{askedAt: row.askedAt, approvedSHA: row.approvedSHA, approvedAt: row.approvedAt}
+	at := func(t time.Time) *time.Time { return &t }
+	closeAt := func(reason string, after time.Duration) outcome {
+		out.state, out.reason = StateClosed, reason
+		if row.state == StateClosed && row.closedAt != nil {
+			out.closedAt, out.removeAt = row.closedAt, row.removeAt
+		} else {
+			out.closedAt, out.removeAt = at(now), at(now.Add(after))
+		}
+		return out
+	}
+	switch {
+	case pr.State != "open":
+		return closeAt("The pull request is closed.", time.Duration(r.KeepDays)*24*time.Hour)
+	case in.problem != "" && row.hasCopy:
+		return closeAt(in.problem, 0)
+	case in.problem != "":
+		out.state, out.reason = StateOff, in.problem
+		return out
+	case pr.Base.Ref != in.branch:
+		return closeAt("The pull request no longer targets "+in.branch+", the branch previews are made from.", 0)
+	}
+	if !row.hasCopy {
+		switch {
+		case !r.On:
+			out.state, out.reason = StateOff, "Previews are off for this app."
+			return out
+		case !in.appDomain:
+			out.state, out.reason = StateOff, NeedsAppDomain
+			return out
+		}
+	}
+	outside, why := pr.Outside()
+	if !outside {
+		out.askedAt, out.approvedSHA, out.approvedAt = nil, "", nil
+		if pr.Head.SHA == row.headSHA && started[row.state] {
+			out.state = row.state // already being made or run at this commit
+			return out
+		}
+		if row.hasCopy {
+			out.state = StateReady // a new commit deploys to the copy it has
+			return out
+		}
+		out.state = StateWaiting
+		return out
+	}
+	if r.Outside == OutsideNever {
+		out.state, out.reason = StateNever, "Previews are not made for pull requests "+why+" here."
+		return out
+	}
+	head := pr.Head.SHA
+	newHead := head != row.headSHA
+	switch {
+	case !newHead && row.state == StateDeclined:
+		out.state, out.reason = StateDeclined, "An owner or admin declined this commit."
+		return out
+	case !newHead && started[row.state] && row.approvedSHA == head:
+		out.state = row.state // approved, and its build started: the approval is used
+		return out
+	case row.approvedSHA == head && row.approvedAt != nil && now.Sub(*row.approvedAt) < approvalLasts:
+		out.state = StateWaiting
+		if row.hasCopy {
+			out.state = StateReady
+		}
+		return out
+	}
+	// It asks (again): a new commit, or an approval that lapsed.
+	if newHead || row.askedAt == nil || row.approvedSHA != "" {
+		out.askedAt, out.approvedSHA, out.approvedAt = at(now), "", nil
+	} else if now.Sub(*row.askedAt) >= requestLasts {
+		out.state, out.reason = StateNotApproved, "Not approved in 7 days. The next push asks again."
+		return out
+	}
+	out.state, out.reason = StateWaitingApproval, "#"+strconv.Itoa(pr.Number)+" "+why+" waits for an owner or admin to allow commit "+short(head)+"."
+	return out
+}
+
+func short(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
+}
+
+// gate is what the app's rules say before room is counted: a preview with
+// no copy is never made while previews are off or there is no app domain,
+// and an outside one never under "never". It is checked wherever a
+// preview may become ready (owner's review of #1374, 1; review of step 3).
+func gate(ctx context.Context, q db.Querier, p row, r Rules) (state, reason string, err error) {
+	if !p.hasCopy {
+		if !r.On {
+			return StateOff, "Previews are off for this app.", nil
+		}
+		domain, err := appDomainOf(ctx, q, p.ws)
+		if err != nil {
+			return "", "", err
+		}
+		if domain == "" {
+			return StateOff, NeedsAppDomain, nil
+		}
+	}
+	if p.outside && r.Outside == OutsideNever {
+		var why string
+		if err := q.QueryRow(ctx, `select outside_reason from previews where id = $1`, p.id).Scan(&why); err != nil {
+			return "", "", err
+		}
+		return StateNever, "Previews are not made for pull requests " + why + " here.", nil
+	}
+	return "", "", nil
+}
+
+// room says whether a preview that may be made fits the limits now: the
+// app's "At most at once" and PerServer, oldest waiting first. The server
+// is locked for the count, so two apps never both take its last place.
+func room(ctx context.Context, tx pgx.Tx, p row, maxOpen int, server *uuid.UUID) (string, string, error) {
+	if p.hasCopy {
+		return StateReady, "", nil
+	}
+	if server != nil {
+		if _, err := tx.Exec(ctx, `select 1 from servers where id = $1 for update`, *server); err != nil {
+			return "", "", err
+		}
+	}
+	var app, older int
+	if err := tx.QueryRow(ctx, `select count(*) filter (where `+holding+`),
+			count(*) filter (where state = 'waiting' and (opened_at, id) < ($3, $2))
+		from previews where project_id = $1 and id <> $2`, p.project, p.id, p.openedAt).Scan(&app, &older); err != nil {
+		return "", "", err
+	}
+	if app >= maxOpen {
+		return StateWaiting, "Waiting: " + strconv.Itoa(app) + " previews are running, the most this app allows. It starts when one closes.", nil
+	}
+	if older > 0 && app+older >= maxOpen {
+		return StateWaiting, "Waiting: older pull requests wait for this app's places first.", nil
+	}
+	if server != nil {
+		var on, waiting int
+		// Older waiting ones count only when their own app has a place:
+		// one app's queue never holds the server's places from others.
+		if err := tx.QueryRow(ctx, `select count(*) filter (where `+holding+`),
+				count(*) filter (where w.state = 'waiting' and (w.opened_at, w.id) < ($3, $2)
+					and (select count(*) from previews o where o.project_id = w.project_id and `+holding+`)
+						< coalesce((select max_open from preview_rules where project_id = w.project_id), 3))
+			from previews w where w.server_id = $1 and w.id <> $2`, *server, p.id, p.openedAt).Scan(&on, &waiting); err != nil {
+			return "", "", err
+		}
+		if on >= PerServer || waiting > 0 && on+waiting >= PerServer {
+			return StateWaiting, "Waiting: this server already runs " + strconv.Itoa(PerServer) + " previews.", nil
+		}
+	}
+	return StateReady, "", nil
+}
+
+// Tick moves waiting previews on when there is room, oldest first, and
+// lets approvals and requests lapse. It reads nothing from GitHub.
+func (e *Engine) Tick(ctx context.Context) error {
+	now := e.now()
+	// An approval whose build hasn't started in 24 hours lapses: it asks again.
+	if _, err := e.Pool.Exec(ctx, `update previews set state = 'waiting_approval', approved_sha = '', approved_at = null, asked_at = $1,
+			reason = '#' || number || ' ' || outside_reason || ' waits for an owner or admin to allow commit ' || left(head_sha, 7) || ' (the approval lapsed: it did not start in 24 hours).',
+			updated_at = now()
+		where outside and state in ('waiting', 'ready') and approved_at < $2`, now, now.Add(-approvalLasts)); err != nil {
+		return err
+	}
+	// Previews held back only for want of an app domain are read again
+	// once the workspace has one.
+	if _, err := e.Pool.Exec(ctx, `update previews p set sync_due = true from workspaces w
+		where w.id = p.workspace_id and w.app_domain is not null and p.state = 'off' and p.reason = $1 and not p.sync_due`, NeedsAppDomain); err != nil {
+		return err
+	}
+	// A request nobody answers lapses after 7 days.
+	if _, err := e.Pool.Exec(ctx, `update previews set state = 'not_approved', reason = 'Not approved in 7 days. The next push asks again.', updated_at = now()
+		where state = 'waiting_approval' and asked_at < $1`, now.Add(-requestLasts)); err != nil {
+		return err
+	}
+	rows, err := e.Pool.Query(ctx, `select id from previews where state = 'waiting' order by opened_at, id`)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := e.promote(ctx, id); err != nil {
+			e.logf("preview %s: %v", id, err)
+		}
+	}
+	return nil
+}
+
+func (e *Engine) promote(ctx context.Context, id uuid.UUID) error {
+	tx, err := e.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	p, err := lockRow(ctx, tx, id)
+	if err != nil || p.state != StateWaiting {
+		return err
+	}
+	r, err := Get(ctx, tx, p.ws, p.project)
+	if err != nil {
+		return err
+	}
+	state, reason, err := gate(ctx, tx, p, r)
+	if err != nil {
+		return err
+	}
+	if state == "" {
+		if state, reason, err = room(ctx, tx, p, r.MaxOpen, p.server); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `update previews set state = $2, reason = $3, updated_at = now() where id = $1 and (state, reason) is distinct from ($2, $3)`,
+		id, state, reason); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}

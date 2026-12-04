@@ -69,6 +69,7 @@ type Missing func(ctx context.Context, installationID int64) (string, error)
 // RegisterActions adds the rules' actions to reg. missing asks GitHub; turning
 // previews on is refused until it says nothing is missing.
 func RegisterActions(reg *actions.Registry, box *secrets.Box, missing Missing) {
+	registerApprovals(reg)
 	reg.Register(actions.Definition{
 		Name: "previews.set", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -96,6 +97,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, missing Missing) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			fromChanged := false
 			if in.FromEnvironmentID != nil {
 				var ok bool
 				if err := tx.QueryRow(ctx, `select exists (select 1 from environments where workspace_id = $1 and project_id = $2 and id = $3 and pull_request is null)`,
@@ -105,6 +107,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, missing Missing) {
 				if !ok {
 					return actions.Result{}, actions.Invalid("Previews are copied from one of " + p.Name + "'s own copies, never from a preview. Choose one of them.")
 				}
+				fromChanged = r.From == nil || *r.From != *in.FromEnvironmentID
 				r.From = in.FromEnvironmentID
 			}
 			if in.KeepDays != nil {
@@ -135,13 +138,24 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, missing Missing) {
 			if r.On && r.From == nil {
 				return actions.Result{}, actions.Invalid(p.Name + " has no copy to make previews from.")
 			}
-			if turningOn {
-				inst, err := installationOf(ctx, tx, c.WorkspaceID, *r.From)
+			// Switching on, or changing the copy previews come from while
+			// they are on, checks what previews need (owner's review of
+			// #1374, 1, 3 and 4).
+			if turningOn || r.On && fromChanged {
+				if domain, err := appDomainOf(ctx, tx, c.WorkspaceID); err != nil {
+					return actions.Result{}, err
+				} else if domain == "" {
+					return actions.Result{}, actions.Invalid(NeedsAppDomain)
+				}
+				inst, repos, err := sourceOf(ctx, tx, c.WorkspaceID, *r.From)
 				if err != nil {
 					return actions.Result{}, err
 				}
 				if inst == 0 {
 					return actions.Result{}, actions.Invalid(p.Name + "'s copy previews come from is not built from a GitHub repository, so it has no pull requests to preview.")
+				}
+				if repos > 1 {
+					return actions.Result{}, actions.Invalid(p.Name + "'s copy previews come from builds parts from more than one repository, so a pull request's number doesn't say which one. Previews work for an app built from one repository.")
 				}
 				if missing == nil {
 					return actions.Result{}, actions.Invalid("Stackstead can't ask GitHub what it may do here, so previews stay off.")
@@ -177,6 +191,13 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, missing Missing) {
 					max_open = $7, outside = $8, password_hash = case when $9 = '' then preview_rules.password_hash else $9 end,
 					password_sealed = case when $9 = '' then preview_rules.password_sealed else $10 end, updated_at = now()`,
 				p.ID, c.WorkspaceID, r.On, r.From, r.KeepDays, r.Password, r.MaxOpen, r.Outside, hash, sealed); err != nil {
+				return actions.Result{}, err
+			}
+			// Every open preview of the app is read again under the new
+			// rules (review of step 3): one waiting is never made after
+			// previews were switched off or forks set to "never".
+			if _, err := tx.Exec(ctx, `update previews set sync_due = true, retry_at = null where workspace_id = $1 and project_id = $2 and state <> 'closed'`,
+				c.WorkspaceID, p.ID); err != nil {
 				return actions.Result{}, err
 			}
 			words := "Changed the preview rules of " + p.Name + "."
@@ -246,13 +267,27 @@ func defaultFrom(ctx context.Context, q db.Querier, ws, project uuid.UUID) (*uui
 	return &id, nil
 }
 
-// installationOf is the GitHub installation the copy's parts build from, or 0.
-func installationOf(ctx context.Context, q db.Querier, ws, env uuid.UUID) (int64, error) {
-	var inst int64
-	err := q.QueryRow(ctx, `select coalesce((s.source->'git'->>'installationId')::bigint, 0) from services s
-		where s.workspace_id = $1 and s.environment_id = $2 and s.source->>'active' = 'git' order by s.created_at, s.id limit 1`, ws, env).Scan(&inst)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, nil
+// NeedsAppDomain is why previews can't be on without a workspace app
+// domain (decision 0014, question 10).
+const NeedsAppDomain = "Previews need an app domain (Settings, Domains), so each preview is covered by its wildcard certificate."
+
+// appDomainOf is the workspace's app domain, or "".
+func appDomainOf(ctx context.Context, q db.Querier, ws uuid.UUID) (string, error) {
+	var d *string
+	if err := q.QueryRow(ctx, `select app_domain from workspaces where id = $1`, ws).Scan(&d); err != nil {
+		return "", err
 	}
-	return inst, err
+	if d == nil {
+		return "", nil
+	}
+	return *d, nil
+}
+
+// sourceOf is the GitHub installation the copy's parts build from (0 when
+// none does), and how many repositories they build from.
+func sourceOf(ctx context.Context, q db.Querier, ws, env uuid.UUID) (inst int64, repos int, err error) {
+	err = q.QueryRow(ctx, `select coalesce((array_agg((s.source->'git'->>'installationId')::bigint order by s.created_at, s.id))[1], 0),
+			count(distinct s.source->'git'->>'repoId')
+		from services s where s.workspace_id = $1 and s.environment_id = $2 and s.source->>'active' = 'git'`, ws, env).Scan(&inst, &repos)
+	return inst, repos, err
 }
