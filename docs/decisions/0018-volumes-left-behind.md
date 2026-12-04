@@ -1,6 +1,6 @@
 # 0018: Volumes left behind by deploys (#227)
 
-Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04, three rounds). This is the design only. It is built in this PR after review.
+Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04, four rounds). This is the design only. It is built in this PR after review.
 
 ## The question
 
@@ -104,7 +104,9 @@ Docker removes only that container's **anonymous** volumes this way. Named volum
 
 **What counts as unused.** The control server offers a volume only when every one of these holds:
 
-1. **No container on the server mounts it**, running or stopped.
+1. **No container on the server mounts it**, running or stopped, **and no Swarm service names it.** A Dokploy app runs as a Swarm service. When that service is scaled to 0, or is between tasks, it has no container, but its spec still names the volume.
+   - The helper reads every service spec (`ServiceList`, the mounts in each task template), and a volume any service names is left out of the list.
+   - Reading the specs needs a Swarm manager. When the server is in a Swarm but is not a manager, or the service list cannot be read, no volume carrying a stack or Swarm label (`com.docker.stack.namespace`) is offered.
 2. **It does not carry Stackstead's label** (`stackstead.managed=true`). This covers every volume Stackstead made, whether or not anything records an owner:
    - the web proxy's `-data`, `-config` and `-admin` volumes (`proxy.go:145`), which hold its TLS certificates and ACME account and are unmounted whenever the proxy is removed because a port is held (`proxy.go:134-143`);
    - `stackstead-restic-cache` (`restic.go:32`). Today it has **no** label: Docker makes it from the job's mount (`restic.go:104`, `oneshot.go:112`), and it is unmounted between backups. This PR makes it with `EnsureVolume` before each job, so new ones carry the label. `EnsureVolume` refuses an existing volume without the label, so for this one name it uses the existing unlabelled cache as it is. A cache that already exists without the label is excluded **by name**, together with the other names Stackstead uses (`stackstead-buildkit`, the proxy's volumes), so a missing label never makes one of them unused;
@@ -144,7 +146,7 @@ If any lookup fails, nothing is offered: an unknown answer is never read as "unu
 
 This is placed by the #1039 rules, since the screen already answers "what fills this server's disk". It is a drawn screen, so this PR waits for your "merge" after you have seen it live.
 
-**Removing.** The person picks "Remove 3 volumes, 2.1 GB". A confirm names each volume and its size: "Remove these volumes for good? 3f9c… (PostgreSQL data, 1.8 GB), …". A volume that belongs to another tool's app (a Dokploy or Compose project label) also names that app and says it is stopped and its data goes with the volume. There is no select-all-and-go, and nothing is ever removed on a schedule, even an empty volume.
+**Removing.** The person picks "Remove 3 volumes, 2.1 GB". A confirm names each volume and its size: "Remove these volumes for good? 3f9c… (PostgreSQL data, 1.8 GB), …". A volume that belongs to another tool's app (a Dokploy or Compose project label) also names that app, and says its data goes with the volume. It says the app is **stopped** only when Stackstead knows that: no container and no Swarm service on the server carries that app's project label. Otherwise it says "nothing on this server uses it now". There is no select-all-and-go, and nothing is ever removed on a schedule, even an empty volume.
 
 Then:
 
@@ -152,7 +154,7 @@ Then:
 2. **The control server checks again.** It goes through `internal/actions` as `server.volumes.remove`, with one activity line per volume, naming it and its size. Just before sending, the control server runs the unused test again, fresh. Any volume no longer unused is dropped and named in the result.
 3. **The helper checks again, right before each removal.** It gets a new job kind, `volumeRemoveUnused`. Today's `volumeRemove`, which refuses unlabelled volumes, stays as it is. For each volume, the helper checks all of these just before removing it:
    - It does not carry Stackstead's label.
-   - No container mounts it, from a fresh container list.
+   - No container mounts it, from a fresh container list, and no Swarm service names it, from a fresh service list. When the server is in a Swarm and its services cannot be read, no volume with a stack or Swarm label is removed.
    - No part, backup, restore or move names it. The helper checks the newest desired state it holds (every part volume and adopted volume on the server, sent with each reconcile) and the volumes its own running jobs mount (backups, restores, upgrades).
    - Its size, measured now from its `Mountpoint` and not taken from the 15-minute cache, is no larger than the size the person saw.
    - It is not one of the names Stackstead uses (the restic cache, buildkit, the proxy's volumes).
@@ -175,7 +177,7 @@ Numbers 00120 and 00121 are #306's and #308's. Before the PR is ready I will che
   - If the list fails, the panel says the volumes could not be listed and offers nothing.
 - **The volume's folder on disk.** The helper reads the volume's `Mountpoint` as Docker reports it, so a moved Docker root is handled. The helper runs as root.
   - If the folder cannot be read, the guess is "Unknown" and the time it last changed is left blank. The volume is still listed, but it cannot be removed, because its size cannot be checked again.
-- **Dokploy and Compose volumes, including named volumes of their stopped apps.** They carry their own labels, and Stackstead names none of them, so they show as unused when no container mounts them. Today's disk note says "What Dokploy left is not Stackstead's to delete". **The owner's answer (2026-12-04, "Remove, with confirm"):** they are listed with Remove. The confirm names each volume, its app (from its Dokploy or Compose project label), and its size, and says that the app is stopped and its data goes with it: "`shop_db-data` (Compose project shop, 2.3 GB): the app shop is stopped, and its data goes with this volume." Stackstead never removes them on its own. The disk note changes to match.
+- **Dokploy and Compose volumes, including named volumes of their stopped apps.** They carry their own labels, and Stackstead names none of them, so they show as unused when no container mounts them. Today's disk note says "What Dokploy left is not Stackstead's to delete". **The owner's answer (2026-12-04, "Remove, with confirm"):** they are listed with Remove. The confirm names each volume, its app (from its Dokploy or Compose project label), and its size, and says that the app is stopped and its data goes with it: "`shop_db-data` (Compose project shop, 2.3 GB): the app shop is stopped, and its data goes with this volume." "Stopped" is said only when Stackstead knows it: no container and no Swarm service carries that project's label. A volume that a Swarm service still names, even one scaled to 0, is never listed. Stackstead never removes them on its own. The disk note changes to match.
 
 ## Is it Stackstead's job
 
