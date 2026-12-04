@@ -124,6 +124,8 @@ export type ActivityItem = {
 	targetKind: string
 	targetId: string
 	summary: string
+	/** The name of the thing acted on, when it still exists; written in bold inside the summary. */
+	thing?: string
 	tag: string
 	detail: Record<string, unknown> | null
 }

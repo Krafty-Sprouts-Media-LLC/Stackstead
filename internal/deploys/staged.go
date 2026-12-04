@@ -58,6 +58,36 @@ func fields(s services.Settings) map[string]json.RawMessage {
 	return m
 }
 
+// SettingChanges lists, one per setting in key order, where after differs
+// from before: a restore shows the backup's settings against today's with it.
+func SettingChanges(before, after services.Settings) []StagedChange {
+	next, live := fields(after), fields(before)
+	keys := make([]string, 0, len(next)+len(live))
+	for k := range next {
+		keys = append(keys, k)
+	}
+	for k := range live {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	var out []StagedChange
+	for _, k := range slices.Compact(keys) {
+		n, l := next[k], live[k]
+		if string(n) == string(l) {
+			continue
+		}
+		c := StagedChange{Kind: KindSettings, Target: k, Change: "changed", Before: text(l), After: text(n)}
+		switch {
+		case l == nil:
+			c.Change = "added"
+		case n == nil:
+			c.Change = "deleted"
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
 // Pending lists an environment's staged changes: new services, image
 // changes, changed settings (one per setting) and variable changes.
 func Pending(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uuid.UUID) ([]StagedChange, error) {
@@ -95,27 +125,8 @@ func Pending(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uu
 			}
 			out = append(out, c)
 		}
-		next, live := fields(s.Settings), fields(*s.LiveSettings)
-		keys := make([]string, 0, len(next)+len(live))
-		for k := range next {
-			keys = append(keys, k)
-		}
-		for k := range live {
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
-		for _, k := range slices.Compact(keys) {
-			n, l := next[k], live[k]
-			if string(n) == string(l) {
-				continue
-			}
-			c := StagedChange{ID: "settings:" + id.String() + ":" + k, Kind: KindSettings, ServiceID: &id, ServiceName: s.Name, Target: k, Change: "changed", Before: text(l), After: text(n)}
-			switch {
-			case l == nil:
-				c.Change = "added"
-			case n == nil:
-				c.Change = "deleted"
-			}
+		for _, c := range SettingChanges(*s.LiveSettings, s.Settings) {
+			c.ID, c.ServiceID, c.ServiceName = "settings:"+id.String()+":"+c.Target, &id, s.Name
 			out = append(out, c)
 		}
 	}

@@ -123,7 +123,9 @@ func runsIn(dockerfile, rel string) bool {
 			break
 		}
 	}
-	workdir, here := "", false
+	// whole: the whole context is where it works, so a file of rel
+	// copied there does not bring the rest of rel with it.
+	workdir, here, whole := "", false, false
 	for _, l := range lines {
 		f := strings.Fields(l)
 		if len(f) < 2 {
@@ -133,6 +135,7 @@ func runsIn(dockerfile, rel string) bool {
 		case "WORKDIR":
 			workdir = strings.TrimSuffix(f[1], "/")
 			here = workdir == rel || strings.HasSuffix(workdir, "/"+rel)
+			whole = false
 		case "COPY", "ADD":
 			from, args := false, f[1:]
 			for len(args) > 0 && strings.HasPrefix(args[0], "--") {
@@ -150,13 +153,32 @@ func runsIn(dockerfile, rel string) bool {
 				case !from && (src == "" || src == "."):
 					// The whole context: rel stays a folder of it.
 					here = false
+					whole = whole || into
 				case into && (src == rel || from && strings.HasSuffix(src, "/"+rel)):
+					here = true
+				case !from && src == rel:
+					// Into a folder of its own (COPY web ./web).
+					here = false
+				case !from && !whole && strings.HasPrefix(src, rel+"/") && (into || inWorkdir(dest, workdir) && path.Base(dest) == path.Base(src)):
+					// Its files one by one, where it works or into
+					// folders of it named as in it (COPY web/src ./src):
+					// its contents are here, not a folder of it (#1195 low).
 					here = true
 				}
 			}
 		}
 	}
 	return here
+}
+
+// inWorkdir says dest is a direct child of the folder the stage works in:
+// ./src, or /app/src under WORKDIR /app.
+func inWorkdir(dest, workdir string) bool {
+	if !strings.HasPrefix(dest, "/") {
+		dest = strings.TrimPrefix(path.Clean(dest), "./")
+		return dest != "." && !strings.Contains(dest, "/")
+	}
+	return workdir != "" && path.Dir(path.Clean(dest)) == path.Clean(workdir)
 }
 
 // firstBuilt is the first part built from the repository, where the engine
