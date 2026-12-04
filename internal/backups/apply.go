@@ -456,7 +456,7 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 	}
 	if len(ids) > 0 && d.Deploy != nil {
 		if err := d.Deploy(ctx, x.WorkspaceID, actor, ids); err != nil {
-			d.setState(ctx, id, RestoreFailed, "The deploy that switches to the restored data did not finish: "+sentence(err)+" Undo puts the services back.")
+			d.setState(ctx, id, RestoreFailed, "The deploy that switches to the restored data did not finish: "+sentence(err)+" Undo puts the services back."+closedWords(x))
 			return
 		}
 	}
@@ -513,6 +513,36 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 // the scheduler tries again each round while the restore is marked closed.
 func (d *Deps) reopenKept(ctx context.Context, x Restore) bool {
 	return d.reopenKeptSay(ctx, x, true)
+}
+
+// closedWords says what happens to the live databases a restore's last copy
+// closed, for a restore that stopped (#733 review 6). Before the switch
+// the scheduler opens them; after it (settings switched, the deploy cut
+// short or failed) nothing opens them by itself: Undo puts the old data
+// back and opens them, and a deploy that finishes runs on the copy, where
+// they are open.
+func closedWords(x Restore) string {
+	if !x.detail.Closed {
+		return ""
+	}
+	if len(x.detail.Previous) == 0 {
+		return " The live databases it closed for its last copy open again as soon as the server answers."
+	}
+	var names []string
+	n := 0
+	for _, m := range x.detail.Members {
+		if len(m.Kept) > 0 && !slices.Contains(x.detail.Skip, m.Live) {
+			names = append(names, strings.Join(m.Kept, ", ")+" in "+m.Name)
+			n += len(m.Kept)
+		}
+	}
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return " " + names[0] + " stays closed until you Undo or deploy again."
+	}
+	return " " + strings.Join(names, "; ") + " stay closed until you Undo or deploy again."
 }
 
 // stillClosed ends the message of an Apply whose kept databases could not
