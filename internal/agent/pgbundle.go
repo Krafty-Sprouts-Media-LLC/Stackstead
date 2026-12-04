@@ -489,6 +489,12 @@ func pgCarryFrozen(ctx context.Context, from DBExec, fromUser string, into DBExe
 			_ = pgReopen(context.WithoutCancel(ctx), from, fromUser, []string{name})
 		}
 	}()
+	// The copy made while closed is a second full copy of the database on
+	// the live part's disk: look first, before anything is closed (#733
+	// review 4).
+	if err := carryRoom(ctx, from, fromUser, name); err != nil {
+		return err
+	}
 	if err := maint(ctx, `alter database "`+name+`" allow_connections false`); err != nil {
 		return fmt.Errorf("could not close it for the last copy: %w", err)
 	}
@@ -499,7 +505,7 @@ func pgCarryFrozen(ctx context.Context, from DBExec, fromUser string, into DBExe
 			break
 		}
 		if try >= 20 || ctx.Err() != nil {
-			return fmt.Errorf("could not copy it while closed: %w", err)
+			return fmt.Errorf("could not copy it while closed (the copy needs free disk as large as the database): %w", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -507,6 +513,51 @@ func pgCarryFrozen(ctx context.Context, from DBExec, fromUser string, into DBExe
 		}
 	}
 	return pgCarryFrom(ctx, from, fromUser, carryFrozen, into, user, db, name)
+}
+
+// carryRoom says when the live part's disk cannot hold a second copy of
+// name, with a tenth to spare. When the sizes cannot be read it lets the
+// copy try: its failure then says what it needs.
+func carryRoom(ctx context.Context, from DBExec, user, name string) error {
+	var size bytes.Buffer
+	if _, err := from(ctx, []string{"psql", "-X", "-q", "-U", user, "-d", "postgres", "-tA", "-c",
+		"/* stackstead */ select pg_database_size('" + name + "')"}, nil, &size); err != nil {
+		return nil
+	}
+	need, err := strconv.ParseInt(strings.TrimSpace(size.String()), 10, 64)
+	if err != nil {
+		return nil
+	}
+	var df bytes.Buffer
+	if _, err := from(ctx, []string{"sh", "-c", `df -Pk "${PGDATA:-/var/lib/postgresql/data}"`}, nil, &df); err != nil {
+		return nil
+	}
+	free, ok := dfFree(df.String())
+	if !ok {
+		return nil
+	}
+	if want := need + need/10; free < want {
+		return fmt.Errorf("its last copy needs about %s free on the live part's disk for a second copy while it is closed, and %s is free; free some space, then apply again",
+			sizeWords(want), sizeWords(free))
+	}
+	return nil
+}
+
+// dfFree reads the free bytes from `df -Pk`'s second line.
+func dfFree(out string) (int64, bool) {
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) < 2 {
+		return 0, false
+	}
+	f := strings.Fields(lines[len(lines)-1])
+	if len(f) < 4 {
+		return 0, false
+	}
+	kb, err := strconv.ParseInt(f[3], 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return kb << 10, true
 }
 
 // pgReopen lets connections into each of names again: a failed Apply, or

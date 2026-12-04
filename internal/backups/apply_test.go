@@ -610,6 +610,11 @@ func TestApplyKeepsDatabasesThePointLacks(t *testing.T) {
 			if len(j.Backup.Carry) > 0 {
 				carried = append(carried, j.Backup.Carry...)
 				frozen = frozen || j.Backup.Freeze
+				// A restart from here on must still open shop: marked first.
+				var closed bool
+				if err := a.pool.QueryRow(ctx, `select coalesce((detail->>'closed')::boolean, false) from restores where state = 'applying'`).Scan(&closed); err != nil || !closed {
+					t.Errorf("closing shop before it is marked closed (%v)", err)
+				}
 			}
 			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Tables: []proto.Count{{Name: "notes", N: 3}}, Kept: []string{"shop"}}}, true
 		}
@@ -653,6 +658,85 @@ func TestApplyKeepsDatabasesThePointLacks(t *testing.T) {
 	}
 }
 
+// #733 review 4: a control server that restarts between Apply's last copy
+// (which closed shop) and the switch opens shop again once the server
+// answers; so does Discard of a restore left closed.
+func TestRestartMidApplyOpensTheKeptDatabases(t *testing.T) {
+	a := newApplyWorld(t)
+	ctx := context.Background()
+	if _, err := a.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{database,databases}', '["shop"]'),
+		live_settings = jsonb_set(live_settings, '{database,databases}', '["shop"]') where id = $1`, a.db); err != nil {
+		t.Fatal(err)
+	}
+	answer := a.f.answer
+	var reopened []string
+	a.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupRestore && len(j.Backup.Reopen) > 0 {
+			reopened = append(reopened, j.Backup.Reopen...)
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{}}, true
+		}
+		if j.Kind == proto.JobBackupRestore && j.Backup.Into != nil && j.Backup.Into.Database != nil {
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{Tables: []proto.Count{{Name: "notes", N: 3}}, Kept: []string{"shop"}}}, true
+		}
+		return answer(s, j)
+	}
+	online := func(on bool) {
+		a.f.mu.Lock()
+		a.f.online[a.server] = on
+		a.f.mu.Unlock()
+	}
+	closed := func(id uuid.UUID) bool {
+		var c bool
+		if err := a.pool.QueryRow(ctx, `select coalesce((detail->>'closed')::boolean, false) from restores where id = $1`, id).Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	// The state a restart leaves: applying, shop marked closed, then the
+	// control server starts again before its helper is back.
+	id := a.ready(t, []string{"volumes"})
+	if _, err := a.pool.Exec(ctx, `update restores set state = 'applying', detail = jsonb_set(detail, '{closed}', 'true') where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	online(false)
+	if err := a.s.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := a.restore(t, id)
+	if got.State != "failed" || !strings.Contains(got.Error, "open again as soon as the server answers") {
+		t.Fatalf("restore after a restart = %+v", got)
+	}
+	_ = a.s.Tick(ctx)
+	a.d.WaitRestores()
+	if len(reopened) != 0 || !closed(id) {
+		t.Fatalf("with the helper away: opened %v, still marked closed %v", reopened, closed(id))
+	}
+	online(true)
+	_ = a.s.Tick(ctx)
+	a.d.WaitRestores()
+	if len(reopened) != 1 || reopened[0] != "shop" || closed(id) {
+		t.Fatalf("with the helper back: opened %v, still marked closed %v; want shop open", reopened, closed(id))
+	}
+	_ = a.s.Tick(ctx)
+	a.d.WaitRestores()
+	if len(reopened) != 1 {
+		t.Fatalf("opened again once open: %v", reopened)
+	}
+
+	// Discard of a failed restore still marked closed opens shop too.
+	reopened = nil
+	if _, err := a.pool.Exec(ctx, `update restores set detail = jsonb_set(detail, '{closed}', 'true') where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.exec(t, admin, "backup.restore.discard", map[string]any{"id": id}); err != nil {
+		t.Fatal(err)
+	}
+	a.d.WaitRestores()
+	if len(reopened) != 1 || reopened[0] != "shop" || closed(id) {
+		t.Fatalf("after Discard: opened %v, still marked closed %v", reopened, closed(id))
+	}
+}
+
 // #733 review: a restore of a stopped part whose point lacks a database
 // says to start the part first, by its name.
 func TestRestoreOfAStoppedPartSaysStartItFirst(t *testing.T) {
@@ -664,7 +748,8 @@ func TestRestoreOfAStoppedPartSaysStartItFirst(t *testing.T) {
 	answer := a.f.answer
 	a.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
 		if j.Kind == proto.JobBackupRestore && j.Backup.Into != nil && j.Backup.Into.Database != nil {
-			return proto.JobResult{ID: j.ID, Message: "shop is not in this backup, and its live data could not be kept, so nothing was restored: the live database is not running; start it first"}, true
+			return proto.JobResult{ID: j.ID, Message: "shop is not in this backup, and its live data could not be kept, so nothing was restored: the live database is not running",
+				Backup: &proto.BackupResult{Stopped: []string{"shop"}}}, true
 		}
 		return answer(s, j)
 	}

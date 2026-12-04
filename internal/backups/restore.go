@@ -109,6 +109,11 @@ type restoreDetail struct {
 	// before Apply (#1098). Empty when settings are not restored or could
 	// not be read.
 	BackupSettings json.RawMessage `json:"backupSettings,omitempty"`
+	// Closed is set just before Apply's last copy closes the live databases
+	// a restore point lacks, and cleared once they are open again, so a
+	// control server that restarts in between still opens them (#733
+	// review 4).
+	Closed bool `json:"closed,omitempty"`
 }
 
 // Restore is one restore as people see it. The password is never here.
@@ -664,10 +669,10 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 			res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
 				Database: m.liveRef(), Into: &proto.RestoreTarget{Database: m.ref()}})
 			switch {
-			case err != nil && strings.Contains(err.Error(), "start it first"):
+			case err != nil && res.Backup != nil && len(res.Backup.Stopped) > 0:
 				// A database this point lacks keeps its live data, which a
 				// stopped part cannot give (#733 review).
-				names := missingFrom(err.Error(), m.Also)
+				names := res.Backup.Stopped
 				its := map[bool]string{true: "its", false: "their"}[len(names) == 1]
 				c.Detail = m.Name + " is stopped, so " + strings.Join(names, ", ") + " cannot keep " + its +
 					" live data. Start " + m.Name + " first, then restore again."
@@ -730,16 +735,6 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 		id, raw, strings.TrimPrefix(address, "https://"), d.now()); err != nil {
 		d.logf("backups: restore %s: %v", id, err)
 	}
-}
-
-// missingFrom names those of also a helper's message names first, or all.
-func missingFrom(msg string, also []string) []string {
-	for _, n := range also {
-		if strings.HasPrefix(msg, n+" ") {
-			return []string{n}
-		}
-	}
-	return also
 }
 
 // KeptWords says which databases of a PostgreSQL part a restore point does
@@ -881,6 +876,10 @@ func (d *Deps) discard(ctx context.Context, id uuid.UUID) {
 	slices.Sort(vols)
 	if len(x.detail.Previous) > 0 {
 		return // live services use these volumes now
+	}
+	// A failed Apply's last copy may have left the kept databases closed.
+	if x.detail.Closed {
+		d.reopenKept(ctx, x)
 	}
 	if _, err := d.Pool.Exec(ctx, `delete from services where id = any($1) and restore_of is not null`, ids); err != nil {
 		d.logf("backups: restore %s: could not remove its copies: %v", id, err)

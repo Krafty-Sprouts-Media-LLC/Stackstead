@@ -151,7 +151,11 @@ type BackupResult struct {
 	// Kept, on a PostgreSQL restore, are the databases of the part the
 	// restore point does not hold: the copy got their live data, so a
 	// restore keeps it (#733 review).
-	Kept      []string `json:"kept,omitempty"`
+	Kept []string `json:"kept,omitempty"`
+	// Stopped, on a failed PostgreSQL restore, are the databases whose live
+	// data could not be kept because the live part is not running: start it
+	// first (#733 review 4).
+	Stopped   []string `json:"stopped,omitempty"`
 	Bytes     int64    `json:"bytes,omitempty"`     // added to the repository
 	RepoBytes int64    `json:"repoBytes,omitempty"` // the repository's size
 	Wraps     [][]byte `json:"wraps,omitempty"`     // in WrapTo's order

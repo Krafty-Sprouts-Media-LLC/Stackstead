@@ -1341,7 +1341,7 @@ func TestRestoreOfAnOldDumpKeepsTheLiveDatabase(t *testing.T) {
 			Database: &proto.DBRef{ServiceID: "live1", Engine: "postgres", Also: []string{"shop"}},
 			Into:     &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres", Also: []string{"shop"}}}})
 		if !running {
-			if res.OK || !strings.Contains(res.Message, "start it first") {
+			if res.OK || !strings.Contains(res.Message, "start it first") || res.Backup == nil || !slices.Equal(res.Backup.Stopped, []string{"shop"}) {
 				t.Fatalf("with the live part stopped = %+v", res)
 			}
 			if h.d.findExec("-d app --clean") != nil && h.d.findExec("-d shop") != nil {

@@ -242,6 +242,11 @@ const redisAOFBase = ` && mkdir -p /out/appendonlydir` +
 file appendonly.aof.1.incr.aof seq 1 type i
 ' > /out/appendonlydir/appendonly.aof.manifest`
 
+// errLiveStopped is why a database a restore point lacks cannot keep its
+// live data: the live part is not running. The result names those
+// databases in Backup.Stopped (#733 review 4).
+var errLiveStopped = errors.New("the live database is not running; start it first")
+
 // restorePostgres streams the dump into the database copy and counts its
 // tables' rows.
 func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b *proto.BackupJob, pw []byte) proto.JobResult {
@@ -276,7 +281,8 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 		case b.Database == nil:
 			return false, pgMakeDatabase(ctx, into, user, db, dbName)
 		case source == nil:
-			return false, errors.New("the live database is not running; start it first")
+			res.Backup.Stopped = append(res.Backup.Stopped, dbName)
+			return false, errLiveStopped
 		}
 		return true, pgCarry(ctx, source, sourceUser, into, user, db, dbName)
 	}
@@ -292,7 +298,8 @@ func (r *Reconciler) restorePostgres(ctx context.Context, res proto.JobResult, b
 			case !b.Freeze:
 				_, err = keep(n)
 			case source == nil:
-				err = errors.New("the live database is not running; start it first")
+				res.Backup.Stopped = append(res.Backup.Stopped, n)
+				err = errLiveStopped
 			default:
 				// The last copy before the switch: the live database is
 				// closed first, so a later write is refused, not lost.

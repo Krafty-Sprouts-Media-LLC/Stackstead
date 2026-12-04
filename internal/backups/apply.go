@@ -387,6 +387,15 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 		if len(m.Kept) == 0 || slices.Contains(x.detail.Skip, m.Live) {
 			continue
 		}
+		if !frozen {
+			// Written before anything closes: a restart from here on opens
+			// them again at start-up (#733 review 4).
+			if _, err := d.Pool.Exec(ctx, `update restores set detail = jsonb_set(detail, '{closed}', 'true') where id = $1`, id); err != nil {
+				back(sentence(err))
+				return
+			}
+			x.detail.Closed = true
+		}
 		frozen = true
 		if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Carry: m.Kept, Freeze: true,
 			Database: m.liveRef(), Into: &proto.RestoreTarget{Database: m.ref()}}); err != nil {
@@ -490,24 +499,72 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 }
 
 // reopenKept lets connections into the live databases a restore's last
-// copy closed (#733 review): an Apply that failed before its switch, or an
-// Undo that put the old data back. A failure is logged and said in
-// Activity: the database stays closed until opened by hand.
-func (d *Deps) reopenKept(ctx context.Context, x Restore) {
+// copy closed (#733 review): an Apply that failed before its switch, an
+// Undo that put the old data back, a Discard, or a restore a restarted
+// control server found applying. A failure is logged and said in Activity:
+// the scheduler tries again each round while the restore is marked closed.
+func (d *Deps) reopenKept(ctx context.Context, x Restore) bool {
+	return d.reopenKeptSay(ctx, x, true)
+}
+
+func (d *Deps) reopenKeptSay(ctx context.Context, x Restore, say bool) bool {
 	ctx = context.WithoutCancel(ctx)
+	ok := true
 	for _, m := range x.detail.Members {
 		if len(m.Kept) == 0 || slices.Contains(x.detail.Skip, m.Live) {
 			continue
 		}
 		if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Reopen: m.Kept, Database: m.liveRef()}); err != nil {
+			ok = false
 			d.logf("backups: restore %s: could not open %v again: %v", x.ID, m.Kept, err)
+			if !say {
+				continue
+			}
 			ws := x.WorkspaceID
 			_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Backups",
 				Action: "backup.restore.reopen", TargetKind: "service", TargetID: m.Live.String(),
 				Summary: "Could not let the parts connect to " + strings.Join(m.Kept, ", ") + " in " + m.Name + " again: " + sentence(err) +
-					" Run ALTER DATABASE … ALLOW_CONNECTIONS true for each in its terminal."})
+					" Stackstead tries again every few minutes; ALTER DATABASE … ALLOW_CONNECTIONS true in its terminal opens it now."})
 		}
 	}
+	if ok {
+		if _, err := d.Pool.Exec(ctx, `update restores set detail = detail - 'closed' where id = $1`, x.ID); err != nil {
+			d.logf("backups: restore %s: %v", x.ID, err)
+		}
+	}
+	return ok
+}
+
+// reopenClosed opens again the kept databases of restores that stopped
+// between Apply's last copy and its switch: a control server restart there
+// marks the restore failed with them still closed (#733 review 4), and an
+// Undo or Discard whose opening failed. Restores that switched and were not
+// undone leave them to Undo.
+func (d *Deps) reopenClosed(ctx context.Context, _ time.Time) error {
+	rows, err := d.Pool.Query(ctx, `select `+restoreCols+` from restores
+		where (detail->>'closed')::boolean and (state = 'undone' or (state in ('failed', 'discarded')
+		and coalesce(detail->'previous', 'null'::jsonb) in ('null'::jsonb, '{}'::jsonb)))`)
+	if err != nil {
+		return err
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Restore, error) { return scanRestore(r) })
+	if err != nil {
+		return err
+	}
+	for _, x := range list {
+		if d.Online != nil && !d.Online(x.detail.Server) {
+			continue // tried again once its helper is back
+		}
+		// One try at a time per restore; a slow helper does not hold the round.
+		if _, busy := d.reopening.LoadOrStore(x.ID, true); busy {
+			continue
+		}
+		d.goRestore(func(ctx context.Context) {
+			defer d.reopening.Delete(x.ID)
+			d.reopenKeptSay(ctx, x, false)
+		})
+	}
+	return nil
 }
 
 func memberNames(x Restore) []string {
@@ -556,8 +613,8 @@ func (d *Deps) undo(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 		}
 	}
 	// The old data's databases a restore kept were closed for its last
-	// copy: open again (#733 review).
-	d.reopenKept(ctx, x)
+	// copy: open again (#733 review). Still closed, the scheduler tries again.
+	x.detail.Closed = !d.reopenKept(ctx, x)
 	// The restored volumes are the ones left over now.
 	var restored []string
 	for _, to := range x.renames() {
