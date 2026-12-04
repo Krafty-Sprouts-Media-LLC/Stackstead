@@ -111,8 +111,8 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 					x.MemoryMB = 512
 				}
 			}
-			fw := frameworkOf(base, ps.Build.Context, readFile)
-			x.What = builtLine(fw, ps.Build.Dockerfile)
+			fw := frameworkOf(base, ps.Build.Context, f.label)
+			x.What = builtLine(fw, "`"+ps.Build.Dockerfile+"`")
 			// A proxy built here (FROM nginx and the like) in front of a part
 			// built here is left out like a ready-made one (the app standard).
 			if isProxyBase(base) && frontsBuilt(ps.DependsOn, built) {

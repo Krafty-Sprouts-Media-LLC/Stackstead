@@ -17,18 +17,33 @@ var frameworks = []struct{ dep, name string }{
 }
 
 // pyFrameworks and others are read from the files their ecosystems keep.
-var pyFrameworks = []struct{ dep, name string }{{"django", "Django"}, {"fastapi", "FastAPI"}, {"flask", "Flask"}}
+var pyFrameworks = []struct {
+	name string
+	re   *regexp.Regexp
+}{
+	{"Django", pyDep("django")}, {"FastAPI", pyDep("fastapi")}, {"Flask", pyDep("flask")},
+}
+
+// pyDep matches a Python dependency named at a line's start or quoted.
+func pyDep(dep string) *regexp.Regexp { return regexp.MustCompile(`(?m)(^|["'\s])` + dep + `\b`) }
 
 var (
 	majorRe   = regexp.MustCompile(`(\d+)`)
+	railsRe   = regexp.MustCompile(`(?m)^\s*gem\s+["']rails["']`)
 	runtimeRe = regexp.MustCompile(`^(?:[\w.:-]+/)*(node|python|ruby|php|golang|go)(?::(\d+(?:\.\d+)?)?[^/]*|@.*)?$`)
 )
 
 // frameworkOf says what a part built from context with a Dockerfile FROM
 // base is: "Next.js 16 on Node 22", "Express on Node 20", "Django on
-// Python 3.12", "Node 22", or "" when nothing says. Only files are read.
+// Python 3.12", "Node 22", or "" when nothing says. readFile may be nil
+// (only the base image is read) and gives nil for a file it cannot read.
 func frameworkOf(base, context string, readFile func(string) []byte) string {
-	at := func(name string) []byte { return readFile(path.Join(context, name)) }
+	at := func(name string) []byte {
+		if readFile == nil {
+			return nil
+		}
+		return readFile(path.Join(context, name))
+	}
 	fw := ""
 	var pkg struct {
 		Dependencies map[string]string `json:"dependencies"`
@@ -50,13 +65,13 @@ func frameworkOf(base, context string, readFile func(string) []byte) string {
 	if fw == "" {
 		py := strings.ToLower(string(at("requirements.txt")) + "\n" + string(at("pyproject.toml")))
 		for _, f := range pyFrameworks {
-			if regexp.MustCompile(`(?m)(^|["'\s])` + f.dep + `\b`).MatchString(py) {
+			if f.re.MatchString(py) {
 				fw = f.name
 				break
 			}
 		}
 	}
-	if fw == "" && regexp.MustCompile(`(?m)^\s*gem\s+["']rails["']`).Match(at("Gemfile")) {
+	if fw == "" && railsRe.Match(at("Gemfile")) {
 		fw = "Rails"
 	}
 	if fw == "" && json.Unmarshal(at("composer.json"), &pkg) == nil {
@@ -86,11 +101,12 @@ func frameworkOf(base, context string, readFile func(string) []byte) string {
 
 // builtLine is what a built part is, as the drawing says it: "Express on
 // Node 20, built from `app/Dockerfile`", or "Built from `Dockerfile`".
-func builtLine(fw, dockerfile string) string {
+// from is said as it is, backticks and all.
+func builtLine(fw, from string) string {
 	if fw == "" {
-		return "Built from `" + dockerfile + "`"
+		return "Built from " + from
 	}
-	return fw + ", built from `" + dockerfile + "`"
+	return fw + ", built from " + from
 }
 
 // answering is what Read just now says of the port: "Express on Node 20,

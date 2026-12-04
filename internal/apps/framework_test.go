@@ -1,6 +1,9 @@
+// Tests for what Add an app says a built part is (#1005).
 package apps
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -52,5 +55,43 @@ func TestReadSaysTheFramework(t *testing.T) {
 	}
 	if f := strings.Join(p.Found, "\n"); !strings.Contains(f, "Express on Node 20, answering on port 3000") {
 		t.Fatalf("found = %q", f)
+	}
+}
+
+// failOn is a repository whose named files GitHub fails to give, and which
+// counts every file asked for.
+type failOn struct {
+	Reader
+	fail  map[string]bool
+	asked map[string]int
+}
+
+func (r failOn) File(ctx context.Context, inst int64, repo, ref, path string) ([]byte, error) {
+	r.asked[path]++
+	if r.fail[path] {
+		return nil, errors.New("GitHub is busy")
+	}
+	return r.Reader.File(ctx, inst, repo, ref, path)
+}
+
+// What a part is, is only a label: a file it would be read from that fails
+// does not fail the proposal, and files the tree does not hold are never
+// asked for (#1005 review).
+func TestFrameworkReadsNeverFailTheProposal(t *testing.T) {
+	r := failOn{Reader: repoOf(t, map[string]string{
+		"requirements.txt": "django\n",
+		"Dockerfile":       "FROM python:3.12\nEXPOSE 3000\n",
+	}), fail: map[string]bool{"requirements.txt": true}, asked: map[string]int{}}
+	p, err := Read(context.Background(), r, Repo{FullName: "acme/shop", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatalf("the proposal failed on a label: %v", err)
+	}
+	if len(p.Parts) != 1 || p.Parts[0].Port != 3000 {
+		t.Fatalf("parts %+v", p.Parts)
+	}
+	for _, absent := range []string{"pyproject.toml", "Gemfile", "composer.json"} {
+		if r.asked[absent] > 0 {
+			t.Errorf("asked GitHub for %s, which the tree does not hold", absent)
+		}
 	}
 }
