@@ -15,12 +15,12 @@ import {
 	GlobeIcon,
 	NetworkIcon,
 	SearchIcon,
-	UsersIcon,
 	ZapIcon,
 } from 'lucide-react'
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DATA_ROLES, type MapPart } from '@/api/app-map'
 import { Dot, type DotTone } from '@/components/dot'
+import { Glyph } from '@/components/glyph'
 import { appHue, hueStyle } from '@/components/lane'
 import { Seg } from '@/components/seg'
 import { cn } from '@/lib/utils'
@@ -122,6 +122,35 @@ export function PartIcon({ role, className }: { role: MapPart['role']; className
 type Wire = { id: string; from: string; to: string; bad: boolean; label: string }
 type Line = { id: string; d: string; bad: boolean; label: string }
 
+/**
+ * Where each lane's middle sits, as a share of the map's width: the drawing's X for its
+ * number of lanes of parts (redesign/v7 partsMap), Visitors first when anything is public.
+ * Four lanes (an app with its own proxy) sit closer than drawn, so the map fits at 1536
+ * (owner, 2026-12-04, #1361).
+ */
+export function laneCenters(partLanes: number, visitors: boolean): number[] {
+	const X = ({ 1: [10, 55], 2: [9, 40, 77], 3: [8.5, 30.5, 56.5, 82.5] } as Record<number, number[]>)[partLanes] ?? [
+		9, 40, 77,
+	]
+	return visitors ? X : X.slice(1)
+}
+
+/**
+ * The narrowest map whose boxes neither overlap nor leave the map, with each lane centred where
+ * the drawing centres it (Visitors 120 px wide, a part 176 px, 8 px between boxes), and never under MAP_MIN_WIDTH.
+ * Narrower, the parts show as a list.
+ */
+export function mapMinWidth(partLanes: number, visitors: boolean): number {
+	const xs = laneCenters(partLanes, visitors)
+	const half = xs.map((_, i) => (visitors && i === 0 ? 60 : 88))
+	let need = MAP_MIN_WIDTH
+	xs.forEach((x, i) => {
+		need = Math.max(need, (half[i] * 100) / x, (half[i] * 100) / (100 - x))
+		if (i > 0) need = Math.max(need, ((half[i - 1] + half[i] + 8) * 100) / (x - xs[i - 1]))
+	})
+	return Math.ceil(need)
+}
+
 /** The parts a map shows in each lane, and the wires between them. */
 function layout(parts: ShownPart[]) {
 	const proxies = parts.filter((p) => p.role === 'proxy')
@@ -164,7 +193,7 @@ function layout(parts: ShownPart[]) {
 				})
 	const lanes: { key: string; title: string; parts: ShownPart[] }[] = [
 		...(pub ? [{ key: 'visitors', title: 'Internet', parts: [] as ShownPart[] }] : []),
-		...(proxies.length ? [{ key: 'proxy', title: 'In front of the app', parts: proxies }] : []),
+		...(proxies.length ? [{ key: 'proxy', title: 'Its own proxy', parts: proxies }] : []),
 		...(code.length ? [{ key: 'code', title: 'Runs its code', parts: code }] : []),
 		...(data.length ? [{ key: 'data', title: 'Keeps its data', parts: data }] : []),
 	]
@@ -232,7 +261,7 @@ export function PartsMap({
 		setWidth(el.getBoundingClientRect().width)
 		return () => ro.disconnect()
 	}, [])
-	const narrow = width > 0 && width < MAP_MIN_WIDTH
+	const narrow = width > 0 && width < mapMinWidth(lanes.length - (pub ? 1 : 0), pub)
 	const asList = view === 'list' || narrow
 
 	// Lines are drawn once the boxes are placed, and again whenever the map's size changes.
@@ -288,15 +317,16 @@ export function PartsMap({
 				}}
 				type="button"
 				data-part={p.id}
+				data-v7="node"
 				aria-pressed={selected === p.id}
 				aria-label={`${p.name}, ${st.word}`}
 				title={`${st.word}. ${p.outside ? `${p.where ?? 'Off the server'}.` : p.public ? 'Reached from the internet.' : 'Private, found by name.'}${p.exception ? ` Exception: ${p.exception}` : ''}`}
 				onClick={() => onSelect(p.id)}
 				className={cn(
-					'relative z-10 block w-full max-w-52 rounded-xl bg-bg px-2.75 py-2.25 text-left shadow-xs ring-1 ring-line-strong transition hover:ring-ink-3 aria-pressed:ring-2 aria-pressed:ring-brand',
+					'relative z-10 block min-h-0 w-full rounded-12 bg-bg px-2.75 py-2.25 text-left shadow-xs ring-1 ring-line-strong transition-node hover:ring-ink-3 aria-pressed:ring-2 aria-pressed:ring-brand',
 					st.tone === 'err' && 'ring-err',
 					p.outside && 'bg-transparent shadow-none ring-0 border border-dashed border-line-strong',
-					dim(p.id) && 'opacity-35',
+					dim(p.id) && 'opacity-45',
 				)}
 			>
 				<span className="flex items-center gap-1.75 text-more font-semibold">
@@ -342,9 +372,23 @@ export function PartsMap({
 		)
 	}
 
-	const lane = (key: string, title: string, items: ReactNode) => (
-		<div key={key} className="relative z-10 grid min-w-0 content-center gap-3">
-			<span className="absolute -top-6 left-0 text-tag font-medium whitespace-nowrap text-ink-3">
+	// Each lane is centred where the drawing centres it (redesign/v7 partsMap X), so the space
+	// between Visitors and the code is the drawing's, not a whole column's (#1090).
+	const xs = laneCenters(lanes.length - (pub ? 1 : 0), pub)
+	const lane = (key: string, title: string, items: ReactNode, i: number) => (
+		<div
+			key={key}
+			data-v7="lane"
+			className={cn(
+				'relative z-10 col-start-1 row-start-1 grid -translate-x-1/2 content-center gap-3',
+				key === 'visitors' ? 'w-30' : 'w-44',
+			)}
+			style={{ left: `${xs[i]}%` }}
+		>
+			<span
+				data-v7="zone"
+				className="absolute -top-7 left-1/2 -translate-x-1/2 text-tag font-medium whitespace-nowrap text-ink-3"
+			>
 				{title}
 			</span>
 			{items}
@@ -396,8 +440,8 @@ export function PartsMap({
 						ref={mapRef}
 						role="group"
 						aria-label="The app's parts and what reaches what"
-						className="relative grid gap-x-11 gap-y-3.5 overflow-visible rounded-2xl bg-part px-5.5 pt-10 pb-5.5 map-dots"
-						style={{ gridTemplateColumns: `repeat(${lanes.length}, minmax(0, 1fr))` }}
+						data-v7="pmap"
+						className="relative grid overflow-visible rounded-16 bg-part pt-10 pb-5.5 map-dots"
 					>
 						{/* biome-ignore lint/a11y/useSemanticElements: a drawing of lines, not a form; a fieldset would bring a form's meaning. */}
 						<svg
@@ -424,7 +468,7 @@ export function PartsMap({
 										l.bad ? 'stroke-err' : 'stroke-line-strong',
 										selected &&
 											!(near.has(l.id.split('>')[0]) && near.has(l.id.split('>')[1])) &&
-											'opacity-20',
+											'opacity-18',
 									)}
 									strokeWidth={1.6}
 									strokeDasharray={l.bad ? '5 5' : undefined}
@@ -434,15 +478,15 @@ export function PartsMap({
 								</path>
 							))}
 						</svg>
-						{lanes.map((ln) =>
+						{lanes.map((ln, i) =>
 							ln.key === 'visitors'
 								? lane(
 										ln.key,
 										ln.title,
 										<div
 											className={cn(
-												'relative z-10 flex items-center gap-1.5 text-ui font-medium text-ink-2',
-												dim('visitors') && 'opacity-30',
+												'relative z-10 rounded-12 px-2.75 py-2.25',
+												dim('visitors') && 'opacity-45',
 											)}
 											data-part="visitors"
 											ref={(el) => {
@@ -450,11 +494,17 @@ export function PartsMap({
 												else nodeRefs.current.delete('visitors')
 											}}
 										>
-											<UsersIcon className="size-4 text-ink-3" aria-hidden="true" />
-											Visitors
+											<span
+												data-v7="visitors"
+												className="flex items-center gap-1.75 text-more font-semibold text-ink-3"
+											>
+												<Glyph name="visitors" className="size-4 text-ink-3" />
+												Visitors
+											</span>
 										</div>,
+										i,
 									)
-								: lane(ln.key, ln.title, ln.parts.map(node)),
+								: lane(ln.key, ln.title, ln.parts.map(node), i),
 						)}
 					</div>
 					<p className="mt-2.5 text-note text-ink-3" aria-live="polite">
