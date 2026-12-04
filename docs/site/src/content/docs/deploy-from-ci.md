@@ -83,6 +83,23 @@ If the deploy is still running after 30 minutes, the call answers `202` with `"s
 
 Add `?wait=false` to the address (`$STACKSTEAD_URL/api/v1/deploy?wait=false`) to start the deploy and return at once. The answer is `202` with `"status": "queued"` and the `url`. To learn how it went, read it later with the same deploy token: `GET $STACKSTEAD_URL/api/v1/deploy/<deploymentId>` answers its `status` (queued, running, succeeded, failed), each part with its `tag`, and for a failed deploy an `error` with why and at which step. A token reads only its own target's deploys.
 
+### List the recent deploys
+
+A tool that lost the id it started, or wants to see a deploy someone started by hand, lists its target's newest deploys with the same deploy token:
+
+```text
+GET https://panel.example.com/api/v1/deploy?limit=20
+Authorization: Bearer ss_d_...
+```
+
+```json
+{"deployments": [{"deploymentId": "...", "status": "succeeded", "tag": "v2.3.1", "startedAt": "...", "finishedAt": "...", "startedBy": "thisToken"}]}
+```
+
+- Newest first. `limit` is 1 to 50 (more is read as 50); without it, 20.
+- `startedBy` says only what kind of starter it had, never who: `thisToken`, `anotherToken` (any other API token; CI deploys from before Stackstead 1.7.0 count here too), `person` (the dashboard) or `automatic` (a push or the registry).
+- Only the token's own service or deploy group: `?target=` may name it, and any other id answers `404`, the same as an id that doesn't exist.
+
 ## What a CI deploy changes
 
 A deploy from CI changes only the image tag. Settings and variables staged in the dashboard stay staged and wait for a deploy from the dashboard. The trigger log says how many were left out, for example *deployed v2.3.1; 1 staged change was not included*. The tag deployed from CI becomes the tag later dashboard deploys use.
