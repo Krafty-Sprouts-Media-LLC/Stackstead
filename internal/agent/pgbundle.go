@@ -500,7 +500,10 @@ func pgCarryFrozen(ctx context.Context, from DBExec, fromUser string, into DBExe
 	}
 	for try := 0; ; try++ {
 		_ = maint(ctx, `select count(pg_terminate_backend(pid)) from pg_stat_activity where datname = '`+name+`' and pid <> pg_backend_pid()`)
-		err := maint(ctx, `create database "`+carryFrozen+`" template "`+name+`"`)
+		// FILE_COPY copies the files without writing each page to WAL as
+		// well (the WAL_LOG default since PostgreSQL 15), so the room looked
+		// at above is enough (#733 review 5).
+		err := maint(ctx, `create database "`+carryFrozen+`" template "`+name+`" strategy file_copy`)
 		if err == nil {
 			break
 		}

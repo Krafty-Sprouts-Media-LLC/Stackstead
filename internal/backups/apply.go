@@ -399,15 +399,23 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 		frozen = true
 		if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Carry: m.Kept, Freeze: true,
 			Database: m.liveRef(), Into: &proto.RestoreTarget{Database: m.ref()}}); err != nil {
-			d.reopenKept(ctx, x)
-			back("Could not bring the live data of " + strings.Join(m.Kept, ", ") + " into " + m.Name + "'s copy, so nothing live changed: " + sentence(err))
+			// The helper may have closed them though its answer was lost.
+			// Still closed, the restore fails rather than going back to
+			// ready, so the scheduler opens them once the helper answers
+			// (#733 review 5).
+			msg := "Could not bring the live data of " + strings.Join(m.Kept, ", ") + " into " + m.Name + "'s copy, so nothing live changed: " + sentence(err)
+			if !d.reopenKept(ctx, x) {
+				d.setState(ctx, id, RestoreFailed, msg+stillClosed)
+				return
+			}
+			back(msg)
 			return
 		}
 	}
 	// failed ends the apply before the switch, opening those again.
 	failed := func(state, msg string) {
-		if frozen {
-			d.reopenKept(ctx, x)
+		if frozen && !d.reopenKept(ctx, x) {
+			state, msg = RestoreFailed, msg+stillClosed
 		}
 		d.setState(ctx, id, state, msg)
 	}
@@ -507,11 +515,28 @@ func (d *Deps) reopenKept(ctx context.Context, x Restore) bool {
 	return d.reopenKeptSay(ctx, x, true)
 }
 
+// stillClosed ends the message of an Apply whose kept databases could not
+// be opened again.
+const stillClosed = " Its databases closed for the last copy could not be opened yet; Stackstead opens them as soon as the server answers."
+
 func (d *Deps) reopenKeptSay(ctx context.Context, x Restore, say bool) bool {
 	ctx = context.WithoutCancel(ctx)
 	ok := true
 	for _, m := range x.detail.Members {
 		if len(m.Kept) == 0 || slices.Contains(x.detail.Skip, m.Live) {
+			continue
+		}
+		// A live part deleted since has nothing left to open (#733 review 5).
+		var there bool
+		if err := d.Pool.QueryRow(ctx, `select exists(select 1 from services where id = $1)`, m.Live).Scan(&there); err != nil {
+			ok = false
+			continue
+		}
+		if !there {
+			ws := x.WorkspaceID
+			_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Backups",
+				Action: "backup.restore.reopen", TargetKind: "service", TargetID: m.Live.String(),
+				Summary: m.Name + " was deleted, so " + strings.Join(m.Kept, ", ") + " no longer need opening again after its restore."})
 			continue
 		}
 		if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Reopen: m.Kept, Database: m.liveRef()}); err != nil {
@@ -535,6 +560,22 @@ func (d *Deps) reopenKeptSay(ctx context.Context, x Restore, say bool) bool {
 	return ok
 }
 
+// liveThere says whether any live part a restore closed databases in is
+// still there; when none is, there is nothing to wait for.
+func (d *Deps) liveThere(ctx context.Context, x Restore) bool {
+	var ids []uuid.UUID
+	for _, m := range x.detail.Members {
+		if len(m.Kept) > 0 && !slices.Contains(x.detail.Skip, m.Live) {
+			ids = append(ids, m.Live)
+		}
+	}
+	var there bool
+	if err := d.Pool.QueryRow(ctx, `select exists(select 1 from services where id = any($1))`, ids).Scan(&there); err != nil {
+		return true
+	}
+	return there
+}
+
 // reopenClosed opens again the kept databases of restores that stopped
 // between Apply's last copy and its switch: a control server restart there
 // marks the restore failed with them still closed (#733 review 4), and an
@@ -552,7 +593,7 @@ func (d *Deps) reopenClosed(ctx context.Context, _ time.Time) error {
 		return err
 	}
 	for _, x := range list {
-		if d.Online != nil && !d.Online(x.detail.Server) {
+		if d.Online != nil && !d.Online(x.detail.Server) && d.liveThere(ctx, x) {
 			continue // tried again once its helper is back
 		}
 		// One try at a time per restore; a slow helper does not hold the round.

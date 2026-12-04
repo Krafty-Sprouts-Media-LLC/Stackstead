@@ -152,6 +152,11 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 	if err := s.d.ShareKey(ctx); err != nil {
 		s.d.logf("backups: sharing the key: %v", err)
 	}
+	// Databases a stopped restore closed refuse writes until opened: this
+	// runs whatever the other steps do (#733 review 5).
+	if err := s.d.reopenClosed(ctx, now); err != nil {
+		s.d.logf("backups: opening databases a stopped restore closed: %v", err)
+	}
 	for _, step := range []struct {
 		name string
 		fn   func(context.Context, time.Time) error
@@ -175,7 +180,6 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		{"handing off restore tests", s.startRestoreTests},
 		{"removing old test copies", s.d.cleanCopies},
 		{"removing data replaced over 7 days ago", s.d.removeReplaced},
-		{"opening databases a stopped restore closed", s.d.reopenClosed},
 	} {
 		if err := step.fn(ctx, now); err != nil {
 			return fmt.Errorf("%s: %w", step.name, err)
