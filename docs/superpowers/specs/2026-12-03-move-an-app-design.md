@@ -1,13 +1,15 @@
 # Move an app to another server (#546): design
 
-Status: design, fifth round. The owner answered the five questions on
+Status: design, sixth round. The owner answered the five questions on
 2026-12-04. The main session's reviews asked for seven changes, then three
 more (A's quiet time as a lease, A kept running until visitors move,
 writes revoked, A's forward routes), then three more (short Redis pauses
 renewed under the lease, the lease kept on disk, and the one exception
 named for the owner: after the disarm A has no time limit of its own), then
-one more (a Redis pause that lapsed answers "not quiet"); all are written
-in below. Nothing in it is built yet. The drawing is the V7 one
+one more (a Redis pause that lapsed answers "not quiet"), then five more
+(Redis stays paused until A removes it, `run_id` and the helper's own clock
+at the commit, a margin under the pause length, and three rows in Outside
+systems); all are written in below. Nothing in it is built yet. The drawing is the V7 one
 (redesign/v7/views/apps.js, the app header's More menu, and
 redesign/v7/views/servers7.js, a server's rows), so nothing is redrawn.
 
@@ -119,7 +121,10 @@ The move is refused, before anything happens, when:
   user (a superuser, from before each part had its own user, #740): the
   quiet time could not stop its writes. The menu says "web connects as the
   database's main user. Give it its own user first.";
-- the quiet time estimate is past the limit (see "Quiet time").
+- the quiet time estimate is past the limit (see "Quiet time");
+- a Redis-like part's engine has no `CLIENT PAUSE … WRITE` (Redis before
+  6.2): its writes could not be held. The menu says "cache runs a Redis
+  too old to pause writes. Upgrade it first.".
 
 **Who can:** owners only, high risk, confirmed (not typed). A move restarts
 every part and changes where visitors go.
@@ -197,25 +202,49 @@ load, so the quiet time grows with the database's size.
 - **Valkey / Redis**: `CLIENT PAUSE <ms> WRITE`, so reads go on and writes
   wait. A pause ends inside Redis at its own time, which nothing outside can
   stop, so each pause is short (30 seconds) and A's helper pauses again
-  every 10 seconds while the lease holds. Once disarmed (below) it keeps
-  pausing until the control server says 7b's switch is committed, then
-  stops; the part is removed with the rest at 7b. When the lease ends the
-  quiet time, the helper stops pausing and sends `CLIENT UNPAUSE`, so writes
-  come back at once rather than when the last pause runs out.
+  every 10 seconds while the lease holds. When the lease ends the quiet
+  time, the helper stops pausing and sends `CLIENT UNPAUSE`, so writes come
+  back at once rather than when the last pause runs out.
+- **After the disarm, Redis stays paused until A's helper removes it.** The
+  commit does not end A's pause: A's parts, its workers, and visitors whose
+  DNS still points at A keep running until A's desired state changes, and
+  any write they make to A's Redis after the commit would be lost. So:
+  - from the disarm on, each pause is 10 minutes, still renewed every 10
+    seconds. A short pause was only there so a helper that is gone never
+    leaves A paused; after the disarm A is meant to stay quiet until the
+    control server ends it, and a 10-minute pause keeps it so while A's
+    helper is away for up to 10 minutes;
+  - A's helper stops pausing only when it has removed the Redis part
+    itself, as it applies A's new desired state (the forward routes in, the
+    parts out). It writes "committed, parts not yet removed" to the lease on
+    disk, so a helper that restarts in between pauses again first, then
+    applies the desired state;
+  - a put back after the disarm (a 7b that failed before any visitor
+    reached B, or the owner's "End the quiet time on A") sends
+    `CLIENT UNPAUSE` as one of the undo steps, so the long pause never
+    outlasts the quiet time while A's helper is there;
+  - what stays open, named: if Redis on A restarts after the commit, its
+    pause is gone until the helper's next renewal (10 seconds at most), and
+    a write in that time lands on A and is lost; and if A's helper is away
+    for over 10 minutes after the commit, the pause runs out with A's parts
+    still running. The 10-minute alert (below) fires in both cases.
 - **A pause that lapsed is caught, not trusted.** A pause can run out with
   nobody noticing: the helper was down for over 30 seconds, or Redis
   restarted (a restart forgets the pause). Writes could then reach A after
   step 5's final copy, while a restarted helper still says "still quiet".
-  So the helper records each renewal on disk with the lease (the time, and
-  Redis's `run_id` from `INFO server`, which changes on a restart). At each
-  renewal, and when asked "still quiet", it checks that every renewal since
-  step 5 came within 30 seconds of the one before and that Redis did not
-  restart since step 5. If a pause lapsed, or Redis restarted, or a renewal
-  failed, "confirm still quiet" answers **"not quiet"** with the reason,
-  and 7b goes back to A (A stays live, B's copies are removed), as for a
-  lease that ran out. A helper that restarts with a lease on disk counts
-  its own downtime: a gap over 30 seconds since the last recorded renewal
-  is a lapse.
+  So the helper records each renewal on disk with the lease (the time by
+  its own monotonic clock, and Redis's `run_id` from `INFO server`, which
+  changes on a restart). At each renewal, and when asked "still quiet", it
+  checks that every renewal since step 5 came within **25 seconds** of the
+  one before (5 seconds short of the 30-second pause, so a renewal that is
+  late but inside the pause still counts as a lapse) and that `run_id` is
+  the one it recorded at step 5. If a pause lapsed, or Redis restarted, or
+  a renewal failed, "confirm still quiet" answers **"not quiet"** with the
+  reason, and 7b goes back to A (A stays live, B's copies are removed), as
+  for a lease that ran out. A helper that restarts with a lease on disk
+  counts its own downtime: a gap over 25 seconds since the last recorded
+  renewal (by the wall clock it wrote with it, the only clock that survives
+  a restart) is a lapse.
 - **Parts with a volume**: stopped, as the table says.
 - **Hard time limit, held as a lease.** A's helper holds the quiet time
   as a lease: the control server renews it every 30 seconds while the move
@@ -232,14 +261,19 @@ load, so the quiet time grows with the database's size.
   takes visitors. A lease that already ran out, or a Redis pause that
   lapsed (above), answers "not quiet", and 7b does not start: writes may
   have reached A after the last backup, so A stays live and B's copies are
-  removed. 7b's commit itself checks once more: the disarm's answer carries
-  the time of the last Redis renewal, and the transaction is written only
-  if that renewal was within 30 seconds of the commit; otherwise it asks
-  A's helper again, and goes back to A on "not quiet".
+  removed. 7b's commit itself checks once more, just before its
+  transaction: it asks A's helper "still paused?", and the helper reads
+  `INFO server` again and answers with Redis's `run_id` now and the age of
+  its last renewal **by its own clock**. The control server adds the round
+  trip it measured to that age (so the two servers' clocks never meet),
+  and writes the transaction only if `run_id` is the one from step 5 and
+  the age plus the round trip is 25 seconds or less. Otherwise it goes back
+  to A, as for "not quiet".
 - **The lease survives a helper restart.** Before it makes A quiet, the
   helper writes the lease to its state directory (as it keeps other state
-  there): the move's id, its end time, whether it is disarmed, each Redis
-  renewal (above), and the undo steps: the `ALTER SYSTEM` setting to reset, the memberships and `SELECT`
+  there): the move's id, its end time, whether it is disarmed, whether the
+  commit came and the parts are still to be removed, each Redis renewal
+  and `run_id` (above), and the undo steps: the `ALTER SYSTEM` setting to reset, the memberships and `SELECT`
   grants to give back or take away, the Redis parts to unpause, and the
   stopped parts to start. Each step is struck off as it is done. A helper
   that starts with a lease on disk keeps A quiet and asks the control server
@@ -261,7 +295,10 @@ load, so the quiet time grows with the database's size.
   writes on A would then be lost. So instead:
   - **an alert** when A has been disarmed and still quiet for over 10
     minutes: "A move of Shop to B has been waiting for 10 minutes; Shop is
-    read-only on A until it goes on.";
+    read-only on A until it goes on."; and when, 10 minutes after the
+    commit, A's helper has not yet removed A's parts: "Shop moved to B, but
+    A has not yet removed its old parts; writes there are held until it
+    does.";
   - **"End the quiet time on A"**, owners only, on the move's progress
     line and in the alert, with a warning: "Shop becomes writable on A
     again. If visitors already reached Shop on B, what they write on A is
@@ -361,3 +398,6 @@ view measures volumes. Nothing is removed by itself.
 | Cloudflare DNS | the API token can edit the records | already used by `moveDomainRecords` | 7b fixes forward and retries; A keeps forwarding |
 | Other DNS | the person changes it | shown on the address | A forwards until it does |
 | Let's Encrypt | can reach B for the challenge | via A's forward of port 80 | B keeps trying; visitors still reach B through A, which serves its own certificate for the host |
+| Redis / Valkey on A | `CLIENT PAUSE <ms> WRITE` holds writes and keeps reads; `INFO server` gives a `run_id` that changes on every restart | both in Redis 6.2+ and every Valkey; Stackstead's Redis-like engines are newer | an engine without `WRITE` pauses refuses the move at "Before it starts"; a changed `run_id` answers "not quiet" before the commit, and after it is the named gap (seconds) above |
+| Clocks of A and the control server | none: every age is measured on one machine (A's monotonic clock for renewals, the control server's for the round trip) | by design | a wall-clock jump on A only matters across a helper restart, and a jump forward makes a lapse, which goes back to A |
+| DNS caches of A's address | visitors and resolvers keep A's address after the commit until their cache runs out | true; Cloudflare records Stackstead keeps have a short TTL, other DNS whatever the person set | A forwards them to B (see "Addresses"); A's Redis stays paused until its helper removes it, so nothing they do is written on A |
