@@ -42,6 +42,8 @@ export type Software = {
 	dockerUpgrade?: string
 	/** The server's own firewall, as its helper found it when it started (#456). */
 	firewall?: Firewall
+	/** Whether it installs security updates by itself, and when next, as its helper last said; absent when it cannot tell (#863). */
+	securityUpdates?: { on: boolean; nextAt?: string }
 	/** Whether visitors reach it on ports 80 and 443, from outside (#455). */
 	reach?: Reach
 	/** Set while the helper reaches the control server through an old address because the new one failed (#882). */
@@ -102,4 +104,23 @@ export function closedPorts(r: Reach): string {
 /** A load average with two decimals. */
 export function load(v: number): string {
 	return v.toFixed(2)
+}
+
+/** When the disk will be full, as the figure's note ends: ", full in about 21 days", ", not filling", or nothing before the numbers come. */
+export function fullIn(days: number | null | undefined): string {
+	if (days === undefined) return ''
+	if (days === null) return ', not filling'
+	if (days < 1) return ', full in less than a day'
+	const n = Math.round(days)
+	return `, full in about ${n} ${n === 1 ? 'day' : 'days'}`
+}
+
+/** The CPU line's word: Steady, Rising or Falling, from the last quarter of the period against the rest. */
+export function steady(vals: (number | null)[] | undefined): string {
+	const known = (vals ?? []).filter((v): v is number => v != null)
+	if (known.length < 8) return 'Steady'
+	const cut = Math.floor(known.length * 0.75)
+	const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
+	const d = mean(known.slice(cut)) - mean(known.slice(0, cut))
+	return d > 10 ? 'Rising' : d < -10 ? 'Falling' : 'Steady'
 }

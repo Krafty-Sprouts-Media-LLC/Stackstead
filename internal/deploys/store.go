@@ -76,9 +76,12 @@ type Deployment struct {
 	// dashboard or with their own token. GitHub, CI and the registry name
 	// nobody.
 	StartedByUser *uuid.UUID
-	CreatedAt     time.Time
-	StartedAt     *time.Time
-	FinishedAt    *time.Time
+	// StartedByToken is the API token that started it, when one did
+	// (#1339). Written only; deploy tokens read it in their own list.
+	StartedByToken *uuid.UUID
+	CreatedAt      time.Time
+	StartedAt      *time.Time
+	FinishedAt     *time.Time
 	// Source is where the deployed image came from: services.SourceRegistry
 	// or services.SourceGit. Empty is saved as the registry.
 	Source string
@@ -141,10 +144,10 @@ func Create(ctx context.Context, q db.Querier, d Deployment) (uuid.UUID, error) 
 			return uuid.Nil, err
 		}
 	}
-	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by, source, commit_sha, image_digests, delivery, label, commit_message, started_by_user, batch_id, rollback_of)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), $13, nullif($14, ''), nullif($15, ''), $16, $17, $18, $19)`,
+	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by, source, commit_sha, image_digests, delivery, label, commit_message, started_by_user, batch_id, rollback_of, started_by_token)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), $13, nullif($14, ''), nullif($15, ''), $16, $17, $18, $19, $20)`,
 		id, d.WorkspaceID, d.EnvironmentID, d.GroupID, d.ServiceID, d.ServiceIDs, d.Trigger, d.Tag, d.Snapshot, d.StartedBy, d.Source, d.CommitSHA, images, d.Delivery, d.Label, FirstLine(d.CommitMessage), d.StartedByUser,
-		d.BatchID, d.RollbackOf)
+		d.BatchID, d.RollbackOf, d.StartedByToken)
 	return id, err
 }
 
@@ -385,4 +388,41 @@ func Runs(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, limit in
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Run])
+}
+
+// TokenEntry is one deployment as a deploy token lists it (#1339): what it
+// is and how it went, and what kind of starter it had, never who.
+type TokenEntry struct {
+	ID         uuid.UUID  `json:"deploymentId"`
+	Status     Status     `json:"status"`
+	Tag        string     `json:"tag"`
+	StartedAt  time.Time  `json:"startedAt"`
+	FinishedAt *time.Time `json:"finishedAt"`
+	// StartedBy is thisToken, anotherToken (any other API token, or a CI
+	// deploy made before tokens were recorded), person (the dashboard, a
+	// rollback or a promote, or the assistant for a person) or automatic (a
+	// push, the registry, a restore switching to restored data, a restart
+	// with variables read again), grouped as the engine groups them.
+	StartedBy string `json:"startedBy"`
+}
+
+// ForToken lists target's newest deployments for a deploy token, newest
+// first: those made for the target itself (its deploy group or service),
+// the same ones the token reads one by one.
+func ForToken(ctx context.Context, q db.Querier, ws, target, token uuid.UUID, limit int) ([]TokenEntry, error) {
+	rows, err := q.Query(ctx, `select id, status, tag, created_at, finished_at,
+			case when started_by_token = $3 then 'thisToken'
+				when started_by_token is not null or trigger = 'ci' then 'anotherToken'
+				when trigger in ('git', 'registry', 'restore', 'refresh') then 'automatic'
+				else 'person' end
+		from deployments where workspace_id = $1 and (group_id = $2 or service_id = $2)
+		order by created_at desc, id desc limit $4`, ws, target, token, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (TokenEntry, error) {
+		var e TokenEntry
+		err := r.Scan(&e.ID, &e.Status, &e.Tag, &e.StartedAt, &e.FinishedAt, &e.StartedBy)
+		return e, err
+	})
 }

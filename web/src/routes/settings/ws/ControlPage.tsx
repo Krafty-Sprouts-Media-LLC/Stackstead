@@ -1,8 +1,8 @@
 // The control server's page (redesign/v6 views/servers.js, ctlOverview; the
 // owner's ruling, 2026-11-23): the server Stackstead itself runs on, with the
 // tabs Overview, Logs (its own log, #880) and Settings (no Terminal until one exists), like any server. Overview: Stackstead
-// (its version, an update on offer, its address, its own backup) and the
-// servers it talks to. Settings: its updates, address, what it keeps, its own
+// (its version, an update on offer, its address, its own backup), how its own
+// machine is doing (#827, ControlCharts.tsx) and the servers it talks to. Settings: its updates, address, what it keeps, its own
 // backup, everyone on the installation and every workspace. Instance admins.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -17,7 +17,9 @@ import {
 import { useState } from 'react'
 import type { ServiceCoverage } from '@/api/backups'
 import { api } from '@/api/client'
+import { controlMachineQuery } from '@/api/control'
 import { overviewQuery } from '@/api/overview'
+import type { MetricsRange } from '@/api/types'
 import { controlInfoQuery, updatesQuery } from '@/api/updates'
 import { AskButton } from '@/assistant/Dock'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
@@ -32,13 +34,14 @@ import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
 import { Tabs } from '@/components/tabs'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { ago, whenDay } from '@/lib/format'
+import { ago, gb, whenDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { serverState } from '@/routes/servers/head'
 import { OwnLogs } from '@/routes/servers/OwnLogs'
 import { version } from '@/routes/servers/parts'
 import { serversQuery } from '@/routes/servers/queries'
 import { controlQuery } from '@/routes/settings/ControlSettings'
+import { ControlCharts } from '@/routes/settings/ws/ControlCharts'
 import { type ControlSection, ControlSettingsPane } from '@/routes/settings/ws/ControlServerSettings'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -71,8 +74,16 @@ function useUpdateNow(offered: string | undefined, backupSet: boolean | undefine
 	}
 }
 
-/** The control server's page, at one tab; sec is the Settings section open. */
-export function ControlPage({ tab, sec }: { tab: ControlTab; sec?: ControlSection }) {
+/** The control server's page, at one tab; sec is the Settings section open, range the Overview's charts' (24h when not given). */
+export function ControlPage({
+	tab,
+	sec,
+	range,
+}: {
+	tab: ControlTab
+	sec?: ControlSection
+	range?: MetricsRange
+}) {
 	const w = useCurrentWorkspace()
 	const updates = useQuery({
 		...updatesQuery,
@@ -144,7 +155,12 @@ export function ControlPage({ tab, sec }: { tab: ControlTab; sec?: ControlSectio
 			/>
 			<div className="mt-7">
 				{tab === 'overview' && (
-					<Overview onUpdate={update.start} applying={update.applying} error={update.error} />
+					<Overview
+						onUpdate={update.start}
+						applying={update.applying}
+						error={update.error}
+						range={range ?? '24h'}
+					/>
 				)}
 				{tab === 'logs' && <OwnLogs of={{ kind: 'control' }} who="control server" file="control-server" />}
 				{tab === 'settings' && <ControlSettingsPane section={sec ?? 'updates'} />}
@@ -172,10 +188,12 @@ function Overview({
 	onUpdate,
 	applying,
 	error,
+	range,
 }: {
 	onUpdate: () => void
 	applying: boolean
 	error?: string
+	range: MetricsRange
 }) {
 	const w = useCurrentWorkspace()
 	const assistant = useOptionalAssistant()
@@ -192,6 +210,9 @@ function Overview({
 	})
 	const servers = useQuery(serversQuery(w.id))
 	const ov = useQuery(overviewQuery(w.id, '1h'))
+	// What its own machine is and how busy it is (#827), measured by the control server itself.
+	const machine = useQuery(controlMachineQuery)
+	const mc = machine.data
 	const u = updates.data
 	const offer = u?.offer
 	const progress = u?.progress
@@ -238,6 +259,17 @@ function Overview({
 				</>
 			),
 		},
+		...(mc?.cpuCount
+			? [
+					{
+						id: 'machine',
+						label: 'Machine',
+						// The drawing's provider, plan and region are not known to the
+						// control server, so they are left out (what is not built is not drawn).
+						value: `${mc.cpuCount} vCPU, ${gb(mc.memTotalBytes)}`,
+					},
+				]
+			: []),
 		{
 			id: 'only',
 			label: 'Runs only Stackstead',
@@ -352,6 +384,8 @@ function Overview({
 					</span>
 				</p>
 			)}
+
+			<ControlCharts machine={mc} range={range} />
 
 			<Section
 				title="Servers it looks after"

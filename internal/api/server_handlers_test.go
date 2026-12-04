@@ -530,3 +530,24 @@ func TestServerAPI_LatestSaysWhatStacksteadUses(t *testing.T) {
 		t.Fatalf("latest = %v", latest)
 	}
 }
+
+// A server says whether it installs security updates by itself, from what
+// its helper reported; one whose helper could not tell says nothing (#863).
+func TestServerAPI_ShowsSecurityUpdates(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	id := e.addServer(t, ws, "main-01", nil)
+	url := "/api/v1/workspaces/" + ws + "/servers/" + id.String()
+	_, out := e.do(owner, "GET", url, nil)
+	if _, ok := out["securityUpdates"]; ok {
+		t.Fatalf("a helper that could not tell shows %v", out["securityUpdates"])
+	}
+	if _, err := e.deps.Pool.Exec(context.Background(), `update servers set security_updates = '{"on": true, "nextAt": "2026-12-04T06:34:12Z"}' where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	_, out = e.do(owner, "GET", url, nil)
+	su, _ := out["securityUpdates"].(map[string]any)
+	if su["on"] != true || su["nextAt"] != "2026-12-04T06:34:12Z" {
+		t.Fatalf("securityUpdates = %v", out["securityUpdates"])
+	}
+}

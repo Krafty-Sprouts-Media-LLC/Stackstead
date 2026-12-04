@@ -73,6 +73,9 @@ func (s *server) serverJSON(ctx context.Context, x servers.Server, latest *proto
 	if latest != nil {
 		out["latest"] = latestJSON(*latest)
 	}
+	if x.SecurityUpdates != nil {
+		out["securityUpdates"] = x.SecurityUpdates
+	}
 	if x.Firewall != nil {
 		out["firewall"] = x.Firewall
 	}
@@ -181,6 +184,9 @@ func buildsJSON(x servers.Server) map[string]any {
 	}
 }
 
+// metricKeys names each kept series of a machine in the charts' answer.
+var metricKeys = map[string]string{"cpu": "cpuPct", "mem": "memUsedBytes", "disk": "diskUsedBytes", "load1": "load1", "net_rx": "netRxBps", "net_tx": "netTxBps"}
+
 func (s *server) serverMetrics(w http.ResponseWriter, r *http.Request) {
 	x, ok := s.pathServer(w, r)
 	if !ok {
@@ -196,13 +202,12 @@ func (s *server) serverMetrics(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	keys := map[string]string{"cpu": "cpuPct", "mem": "memUsedBytes", "disk": "diskUsedBytes", "load1": "load1", "net_rx": "netRxBps", "net_tx": "netTxBps"}
 	out := map[string]any{
 		"range": rng.Name, "stepSeconds": int(rng.Step.Seconds()), "times": c.Times,
 		"memTotalBytes": x.MemTotalBytes, "diskTotalBytes": x.DiskTotalBytes,
 	}
 	peak := map[string]any{}
-	for name, key := range keys {
+	for name, key := range metricKeys {
 		out[key] = c.Avg[name]
 		peak[key] = c.Peak[name]
 	}
