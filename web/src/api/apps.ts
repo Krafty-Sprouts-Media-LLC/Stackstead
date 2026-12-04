@@ -79,6 +79,10 @@ export type ServiceGroup = {
 	afterDeploy?: string[] | null
 	watchPattern: string
 	watchEvery: string
+	/** The part whose image the release step runs in; empty for the first part built from the repository (#947). */
+	releasePart?: string
+	/** When registry watching last asked the registry; null before its first check (#947). */
+	watchChecked?: string | null
 }
 
 /** One service, as GET /services/{id} returns it. */

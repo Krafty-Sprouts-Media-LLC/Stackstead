@@ -813,8 +813,38 @@ func TestPush_ReleaseStepNamedPartGoneIsSaid(t *testing.T) {
 	}
 	var log string
 	_ = g.pool.QueryRow(context.Background(), `select log from deployments where id = $1`, ids[0]).Scan(&log)
-	if !strings.Contains(log, "Warning: the release step names migrate, which is not a part built from the repository in this deploy, so it runs in web's image") {
+	if !strings.Contains(log, "Warning: the release step names migrate, which is not a part in this deploy, so it runs in web's image") {
 		t.Fatalf("log = %s", log)
+	}
+}
+
+// #947: a part chosen for the release step runs it, also one that runs an
+// image (the app's own, built by its CI), not the first part built here.
+func TestPush_ReleaseStepRunsInAChosenImagePart(t *testing.T) {
+	g := setupGit(t)
+	worker := g.service(t, g.env, "worker")
+	gid := g.group(t, []string{"npx", "prisma", "migrate", "deploy"}, g.web, worker)
+	if _, err := g.pool.Exec(context.Background(), `update deploy_groups set release_part = 'worker' where id = $1`, gid); err != nil {
+		t.Fatal(err)
+	}
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	if len(ids) != 1 {
+		t.Fatalf("queued %d deployments", len(ids))
+	}
+	d := g.wait(t, ids[0])
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deployment = %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+	var ran []string
+	g.h.mu.Lock()
+	for _, j := range g.h.jobs {
+		if j.Kind == proto.JobRelease {
+			ran = append(ran, j.Service.ID)
+		}
+	}
+	g.h.mu.Unlock()
+	if len(ran) != 1 || ran[0] != worker.String() {
+		t.Fatalf("release step ran in %v, want once in worker %s", ran, worker)
 	}
 }
 
@@ -867,7 +897,7 @@ func TestCheck_ReleaseStepNamedPartGoneIsSaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range ps {
-		if p.Warning && strings.HasPrefix(p.What, "The release step names migrate, which is not a part built from the repository in this deploy, so it runs in web's image") &&
+		if p.Warning && strings.HasPrefix(p.What, "The release step names migrate, which is not a part in this deploy, so it runs in web's image") &&
 			p.ToDo == "If that image cannot run it, change the step in the app's Settings, Deploy behaviour." {
 			return
 		}
