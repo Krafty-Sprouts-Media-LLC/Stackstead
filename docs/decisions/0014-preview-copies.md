@@ -2,7 +2,7 @@
 
 Date: 2026-12-03. Issue: #1306. Drawing: `redesign/v7/views/envs7.js` and `environments.js` (Copies & previews).
 
-Status: proposed, revision 2. The owner's review of revision 1 (twelve points) is folded in below; each change is marked with its point number, such as **[R1]**. Nothing is built until the owner confirms the secrets rule (**[R6]**, question 1). The back end is then built first, in its own pull request; the page waits for the owner's review.
+Status: proposed, revision 3. The owner's review of revision 1 (twelve points) is folded in below; each change is marked with its point number, such as **[R1]**. The secrets rule (**[R6]**) was decided by the owner on 2026-12-04 ("as proposed"). Nothing is built until this revision is reviewed. The back end is then built first, in its own pull request; the page waits for the owner's review.
 
 ## Context
 
@@ -146,7 +146,7 @@ When a pull request opens, Stackstead makes copy `pr-<n>` of the "Copied from" c
 
 **Databases:** each starts **new and empty**, with its own password. Data is never copied.
 
-**Variables [R6, proposed, the owner confirms in the PR]:**
+**Variables [R6, decided by the owner on 2026-12-04, "as proposed"]:**
 
 | Kind | Inside pull request | Outside pull request (fork, bot, outside author) |
 |---|---|---|
@@ -155,10 +155,11 @@ When a pull request opens, Stackstead makes copy `pr-<n>` of the "Copied from" c
 | Stackstead's own values (the preview's empty databases' addresses and passwords, its own address) | yes | yes |
 
 - **"In previews"** is a new switch per secret, **off by default** (opt-in). Turning it on lets that secret's value be copied into inside previews made from that copy. Turning it on widens who can read the value, so it needs the role that can reveal the secret (admin or owner) and is recorded in Activity. Turning it off is open to developers.
-- **Production's secrets:** revision 1 said they never reach a preview. With the opt-in switch, the question is whether a production secret can be marked at all. Proposed: **no**, the switch is only offered on copies that are not production, so production's secret values never reach a preview (question 1b).
+- **Production's secrets** can't be marked: the switch is only offered on copies that are not production (by the marker, [R1]), so production's secret values never reach a preview.
+- **Plain variables reach inside (same-repository) pull requests only.** A fork, a bot or an outside author gets no variables at all, only Stackstead's own values, and its preview waits for an owner's or admin's approval bound to that commit (see "Outside pull requests").
 - A part that needs a value the preview doesn't have doesn't start. The preview shows "Needs a value for X", and admins can set it on the preview's Variables like any copy's.
 
-This replaces revision 1's "copied unless marked Not in previews".
+This replaces revision 1's "copied unless marked Not in previews". The existing "Production's secret values never reach a preview" line in the drawing stays true.
 
 **Deploy:** the copy deploys the pull request's **head commit** at once. It builds from the base repository with the installation's token, fetching that commit by its SHA, which GitHub serves for pull requests (`refs/pull/<n>/head`), forks included. No branch is followed. Each new head deploys through the same queue as pushes: a newer commit replaces a queued older one.
 
@@ -333,9 +334,7 @@ None of these is shown on the page until it is built.
 
 ## Questions for review (each with the default that will be built)
 
-1. **[R6] Secrets (the owner confirms before building):**
-   - a. Secrets reach no preview unless marked "In previews", per secret, off by default; plain variables reach inside previews but not outside ones. *Default: exactly that.*
-   - b. Can a production secret be marked "In previews"? *Default: no, the switch is only on copies that are not production.*
+1. **[R6] Secrets: decided** (owner, 2026-12-04, "as proposed"): secrets opt in per secret ("In previews", off by default, not offered on production); plain variables reach same-repository previews only; fork and bot pull requests get no variables and wait for an approval bound to that commit.
 2. **Address:** `<part>-pr-<n>.<app domain>` (the existing copy scheme), not `pr-<n>-<app>.<domain>` as drawn. *Default: the existing scheme.*
 3. **Over the limit:** a new pull request waits until one closes (the drawing), instead of the oldest being removed (the issue). *Default: it waits.*
 4. **Which parts:** only "Every part" for now (new, empty databases). *Default: "Every part"; the "Only its code" line is not shown.*
