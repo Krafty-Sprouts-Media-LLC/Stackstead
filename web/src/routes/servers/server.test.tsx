@@ -124,8 +124,8 @@ describe('one server', () => {
 		renderAt('/w1/servers/s1')
 		const figs = await screen.findByRole('region', { name: 'How it is doing' })
 		// 16 million bits a second in and out is 2 MB/s, not 16.
-		expect(await within(figs).findByLabelText('Network')).toHaveTextContent('2.0')
-		expect(within(figs).getByLabelText('Network')).not.toHaveTextContent('16.0')
+		const net = await within(figs).findByLabelText('Network')
+		expect(net.querySelector('p:nth-child(2)')).toHaveTextContent(/^2\.0\s*MB\/s$/)
 	})
 
 	it('shows its address with a Copy, and Firewall on only when its helper found one', async () => {

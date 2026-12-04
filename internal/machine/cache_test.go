@@ -1,3 +1,4 @@
+// The machine's facts are read at most once in ten seconds (#827).
 package machine
 
 import (
@@ -24,13 +25,14 @@ func TestCachedFactsReadsOnceInTenSeconds(t *testing.T) {
 	if got := f().CPUCount; got != 2 || reads != 2 {
 		t.Fatalf("after ten seconds: %d, %d reads", got, reads)
 	}
-	// Many pages at once read it once.
+	// Many pages at once, the facts gone stale: read once.
+	now = now.Add(time.Minute)
 	var wg sync.WaitGroup
 	for range 20 {
 		wg.Go(func() { f() })
 	}
 	wg.Wait()
-	if reads != 2 {
+	if reads != 3 {
 		t.Fatalf("reads = %d", reads)
 	}
 }

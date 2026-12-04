@@ -1,3 +1,5 @@
+// The machine's facts kept for a while (#827): the control server's pages ask
+// for them on every load, and reading them touches the disk and host files.
 package machine
 
 import (

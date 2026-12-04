@@ -673,6 +673,22 @@ SCREENS.control7 = {
 		['card name', 'main figure > p:nth-child(1)', '.v7c-card .k', { text: true }],
 		['card number', 'main figure > p:nth-child(2)', '.v7c-card .v', { text: true }],
 		['card words', 'main figure > p:nth-child(3)', '.v7c-card .v7c-d', { text: true }],
+		['every card name', 'main figure > p:nth-child(1)', '.v7c-card .k', { each: true }],
+		[
+			'every card words',
+			'main figure > p:nth-child(3)',
+			'.v7c-card .v7c-d',
+			{
+				each: true,
+				same: [
+					{
+						live: 'Not filling',
+						drawing: 'Full in months',
+						why: "the Disk card's words follow the sample's fill rate: the fixture's disk is not filling",
+					},
+				],
+			},
+		],
 		['servers table', 'main div.overflow-x-auto', '.tb7'],
 		['servers header', 'main thead tr', '.tb7-h', { text: true }],
 		['servers row', 'main tbody tr', '.tb7-r'],

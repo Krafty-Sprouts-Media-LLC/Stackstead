@@ -474,7 +474,11 @@ function overview() {
 			p50Ms: times.map((_, i) => wave(86, 6, i)),
 		},
 		lastMinute: { requests: 1935, failedPct: 0.21, p50Ms: 86 },
-		certificates: { count: 6, notValid: 0, nextRenewAt: new Date(Date.now() + 41 * 86_400_000).toISOString() },
+		certificates: {
+			count: 6,
+			notValid: 0,
+			nextRenewAt: new Date(Date.now() + 41 * 86_400_000).toISOString(),
+		},
 		// The same hours yesterday (the dashboard asks with compare=day).
 		before: {
 			requests: times.map((_, i) => wave(1820, 60, i + 3)),
@@ -1217,7 +1221,7 @@ const ROUTES = [
 				cpuCount: 2,
 				memTotalBytes: 4 * GB,
 				diskTotalBytes: 80 * GB,
-				latest: { at: ago(0), cpuPct: 8, memUsedBytes: 1.4 * GB, diskUsedBytes: 18 * GB, load1: 0.2 },
+				latest: { at: ago(0), cpuPct: 8, memUsedBytes: 1.2 * GB, diskUsedBytes: 18 * GB, load1: 0.2 },
 			},
 		}),
 	],
