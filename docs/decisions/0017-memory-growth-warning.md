@@ -1,6 +1,6 @@
 # 0017: Warn of a memory leak before the first kill (#308)
 
-Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04, three rounds). This is the design only. It is built in this PR after review.
+Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04, four rounds). This is the design only. It is built in this PR after review.
 
 ## The question
 
@@ -55,7 +55,7 @@ For a copy, every one of these must hold over its window (the last 6 hours of it
 
    It must also grow by at least 16 MB, so noise on a part with plenty of room does not count. The test is measured against the room left, not the level, so a slow leak close to its limit still counts.
 
-   On paper, for the 3-day slow leak below: when it fires, the window starts at about 1.45 GB of a 2 GB limit, so the room left is about 600 MB at the window's start. 10% of that is 60 MB. Six hours at 12 MB an hour add 72 MB, which passes.
+   On paper, for the 3-day slow leak below: when it first passes, its window starts at about 1,529 MB of a 2 GB limit, so the room left is about 519 MB. 10% of that is 52 MB. Six hours at 12 MB an hour add 72 MB, which passes.
 
 5. **It would run out soon.** At the window's pace, it reaches its ceiling within **48 hours**. The pace is a robust line: the median of the slopes between pairs of hours.
    - The ceiling is the copy's own memory limit when it has one.
@@ -67,7 +67,11 @@ For a copy, every one of these must hold over its window (the last 6 hours of it
 
    The window is a repeat of one of those days when both of these hold for that day:
    - over those 6 hours, memory rose by half as much or more, in proportion to where it started; **and**
-   - it came back down since: today's window starts within 10% (and 32 MB) of where that day's window started.
+   - it came back down since: today's window starts within **a quarter of that day's rise** of where that day's window started.
+
+   The tolerance follows that day's own rise, so it works at any size:
+   - **A daily curve that rose 320 MB** starts today within 80 MB of yesterday's start, even with some drift, so it is a repeat.
+   - **A leak of 12 MB an hour** rose 72 MB in yesterday's window, which gives a tolerance of 18 MB. It starts today 288 MB higher, so it is not a repeat, at 1.5 GB of 2 GB or at 3.5 GB of 4 GB alike.
 
    If it repeats any of the three, it does not fire. A copy that leaks rose on those days too, but it starts today far above where it started then, so it is not a repeat, and it fires. A part that climbs every morning, every Monday or every month-end, and falls back after, starts each time near the same level, so it is a repeat.
 
@@ -88,15 +92,18 @@ For a copy, every one of these must hold over its window (the last 6 hours of it
 
 ### Tests
 
-Each case uses a real-shaped curve over 3 days of minute rows:
+Each case uses a real-shaped curve. The daily cases use per-copy minute rows over 3 days. The weekly and month-end cases use per-copy hour rows over 5 weeks, the rows rule 6 reads for them:
 
 - **A daily ramp:** 400 MB at night, a climb to 800 MB from 06:00 to 12:00, back down by 20:00, the same each day, with noise. It must never fire.
 - **A cache:** a fast climb to its size in 2 hours, then flat. It must never fire.
-- **A leak:** a steady 60 MB an hour toward a 1 GB limit. It must fire on the second check after the copy has run 7 hours.
-- **A slow leak over 3 days:** a steady 12 MB an hour (noise under 5 MB) from 1.2 GB toward a 2 GB limit, with no restart. It rises the same way every day but never comes back down. The limit comes under 48 hours away after about 20 hours, and the copy has a yesterday after 24 hours (rule 6). So it must fire on day 2, just after hour 25 (at about 1.5 GB, some 43 hours from the limit), and stay open through day 3. It must never be read as a daily repeat. On paper, at that point it passes every rule:
-  - rule 4: 72 MB against about 60 MB (10% of the room left);
-  - rule 5: about 43 hours to the limit;
-  - rule 6: today starts about 290 MB above yesterday's start.
+- **A leak after a deploy:** the part ran flat at 300 MB the day before. A new copy then leaks a steady 60 MB an hour toward a 1 GB limit. Rule 6 reads yesterday from the earlier copy, which stayed flat, so it is not a repeat. It must fire on the second check after the copy has run 7 hours, at about 780 MB, some 4 hours from the limit.
+- **A slow leak over 3 days:** a steady 12 MB an hour (noise under 5 MB) from 1.2 GB toward a 2 GB limit, with no restart, on a part with no earlier copy. It rises the same way every day but never comes back down. It must never be read as a daily repeat.
+  - **When it can first pass.** The limit comes under 48 hours away after about 20 hours. Rule 6 needs a full yesterday for the window's hours, and the copy started at hour 0, so the first window with one is hours 25 to 31, compared with yesterday's hours 1 to 7.
+  - **When it fires.** It passes first at hour 31 and fires on the second check, at hour 32 (rule 7). It stays open through day 3.
+  - **On paper, at hour 31:** the window runs from about 1,529 MB to 1,601 MB.
+    - Rule 4: it grew 72 MB. The room left at the window's start is about 519 MB, and 10% of that is 52 MB.
+    - Rule 5: about 37 hours to the limit.
+    - Rule 6: yesterday's window rose 72 MB, which gives a tolerance of 18 MB. Today starts about 288 MB above yesterday's start.
 - **A weekly shape:** flat on Sunday, then a ramp on Monday that falls back by Tuesday. It must not fire on the second Monday, because it repeats the Monday a week earlier.
 - **A month-end batch:** a rise on the last day of each month that falls back the next day. It must not fire on the second month-end, because it repeats the month before.
 - **A daily ramp on top of a leak:** the morning rise each day, plus a steady leak. It must fire, because each morning starts higher than the one before.
