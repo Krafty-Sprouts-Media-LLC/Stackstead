@@ -18,6 +18,7 @@ const TEME = {
 		{
 			id: 'e-teme',
 			name: 'production',
+			production: true,
 			serverId: 'srv-apps-01',
 			serverName: 'apps-01',
 			gitBranch: 'main',
@@ -179,7 +180,17 @@ const SERVERS = [
 		cpuCount: 8,
 		lastSeenAt: ago(0),
 		agentVersion: '1.3.3',
-		latest: { cpuPct: 23, memUsedBytes: 6.6 * GB, diskUsedBytes: 129 * GB },
+		latest: {
+			cpuPct: 23,
+			memUsedBytes: 6.6 * GB,
+			diskUsedBytes: 129 * GB,
+			// What Stackstead itself uses here (#781): the memory sentence names it apart.
+			own: [
+				{ name: 'helper', memBytes: 60 * MB },
+				{ name: 'proxy', memBytes: 40 * MB },
+				{ name: 'docker', memBytes: 180 * MB },
+			],
+		},
 		statusSentence: 'Online',
 	},
 	{
@@ -222,6 +233,7 @@ const DEPLOYS = [
 		projectName: 'Teme',
 		environmentId: 'e-teme',
 		environmentName: 'production',
+		environmentProduction: true,
 		trigger: 'git',
 		tag: '91ab77e',
 		commit: '91ab77e' + '0'.repeat(33),

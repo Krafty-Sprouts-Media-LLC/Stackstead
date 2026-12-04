@@ -25,6 +25,8 @@ export type Environment = {
 	serverName: string
 	/** The branch whose pushes deploy its Git-built services. */
 	gitBranch?: string
+	/** The app's production copy: its stored mark, not its name. */
+	production?: boolean
 	services: ServiceSummary[]
 }
 
@@ -193,6 +195,8 @@ export interface WorkspaceDeployment {
 	projectName: string
 	environmentId: string
 	environmentName: string
+	/** The deploy was of the app's production copy (its stored mark). */
+	environmentProduction?: boolean
 	trigger: string
 	tag: string
 	status: 'queued' | 'running' | 'waiting' | 'succeeded' | 'failed' | 'cancelled'

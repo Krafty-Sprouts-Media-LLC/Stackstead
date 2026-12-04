@@ -244,3 +244,31 @@ func TestAttachTargetsTheAppsServer(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// #1306 step 1: an import into an app fills its production copy, not its
+// oldest one, and copies to that copy's server.
+func TestAttachFillsTheProductionCopy(t *testing.T) {
+	w := newAWorld(t)
+	ctx := context.Background()
+	other, env, web := uuid.New(), uuid.New(), uuid.New()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into servers (id, workspace_id, name, public_ip) values ($1, $2, 'live-01', '198.51.100.21')`, []any{other, w.ws}},
+		{`insert into environments (id, workspace_id, project_id, name, server_id, created_at) values ($1, $2, $3, 'live', $4, now() + interval '1 hour')`, []any{env, w.ws, w.project, other}},
+		{`insert into services (id, workspace_id, environment_id, kind, name, image, settings) values ($1, $2, $3, 'app', 'site', '', '{}')`, []any{web, w.ws, env}},
+		{`update projects set production_env_id = $2 where id = $1`, []any{w.project, env}},
+	} {
+		if _, err := w.pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	parts, err := AppParts(ctx, w.pool, w.ws, w.project)
+	if err != nil || len(parts) != 1 || parts[0].ServiceID != web {
+		t.Fatalf("parts %+v %v, want the live copy's site", parts, err)
+	}
+	if got, err := intoTarget(ctx, w.pool, w.ws, w.project, uuid.Nil); err != nil || got != other {
+		t.Fatalf("target %v %v, want live-01", got, err)
+	}
+}

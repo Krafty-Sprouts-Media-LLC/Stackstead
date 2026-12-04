@@ -603,6 +603,14 @@ SCREENS.server7 = {
 			'.v7-side .sec-h .btn',
 			{ text: true },
 		],
+		// The memory sentence under the table: placed by the V7 rules (#1039), it adds what Stackstead
+		// itself uses (#781), so its words differ from the drawing's on purpose (allowed below).
+		[
+			'memory sentence',
+			'main section[aria-label="What runs here"] p.text-note',
+			'.v7c-grid .small.muted',
+			{ text: true },
+		],
 		['disk bar', '[data-v7="sv7-disk"]', '.sv7-disk'],
 		['disk legend', '[data-v7="sv7-legend"]', '.sv7-legend'],
 		['disk legend row', '[data-v7="sv7-legend"] li', '.sv7-legend li', { text: true }],
@@ -623,7 +631,11 @@ SCREENS.server7 = {
 	//    version), so the words and the widths and heights that follow them differ;
 	//  - the Move to menu and a provider and region are left out, not built: the header and facts strip
 	//    have fewer parts than drawn. What fills the disk is built (#845) beside What runs here.
+	//  - the memory sentence adds "N MB for Stackstead itself" (#781), placed by the V7 rules (#1039): its
+	//    words differ, and at 1536 it runs to a second line.
 	allow: [
+		'memory sentence.text',
+		'1536:memory sentence.height',
 		'name.width',
 		'meta.width',
 		'meta.text',

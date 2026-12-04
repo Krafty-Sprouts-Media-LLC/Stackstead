@@ -90,13 +90,9 @@ func (e *Engine) route(ctx context.Context, q db.Querier, a Alert) notify.Route 
 	}
 	var project uuid.UUID
 	var isDatabase, mattersLess, quietCopy bool
-	// Production is the project's mark; a project without one (made after
-	// the mark arrived, or whose production was removed) falls back to the
-	// environment named production, else the first made.
+	// Production is the project's stored mark, always set (00106).
 	err := q.QueryRow(ctx, `select p.id, s.kind = 'database', p.matters_less,
-			not en.loud and en.id is distinct from coalesce(p.production_env_id,
-				(select e2.id from environments e2 where e2.project_id = p.id
-				 order by lower(e2.name) = 'production' desc, e2.created_at, e2.id limit 1))
+			not en.loud and en.id is distinct from p.production_env_id
 		from services s join environments en on en.id = s.environment_id join projects p on p.id = en.project_id
 		where s.id = $1`, *svc).Scan(&project, &isDatabase, &mattersLess, &quietCopy)
 	if err != nil {

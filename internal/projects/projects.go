@@ -45,6 +45,9 @@ type Environment struct {
 	CreatedAt   time.Time
 	// GitBranch is the branch this environment's Git-built services follow.
 	GitBranch string
+	// Production is whether this is its app's production copy: the app's
+	// stored mark (projects.production_env_id), never the name (#1306, R1).
+	Production bool
 }
 
 // Visible returns the projects a person may see: all of them (all is true),
@@ -144,11 +147,12 @@ func List(ctx context.Context, q db.Querier, a actions.Actor, wsID uuid.UUID) ([
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Project, error) { return scanProject(r) })
 }
 
-const envCols = `id, workspace_id, project_id, name, server_id, created_at, git_branch`
+const envCols = `id, workspace_id, project_id, name, server_id, created_at, git_branch,
+	coalesce((select p.production_env_id = environments.id from projects p where p.id = environments.project_id), false)`
 
 func scanEnv(r pgx.Row) (Environment, error) {
 	var e Environment
-	err := r.Scan(&e.ID, &e.WorkspaceID, &e.ProjectID, &e.Name, &e.ServerID, &e.CreatedAt, &e.GitBranch)
+	err := r.Scan(&e.ID, &e.WorkspaceID, &e.ProjectID, &e.Name, &e.ServerID, &e.CreatedAt, &e.GitBranch, &e.Production)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Environment{}, ErrNotFound
 	}

@@ -367,3 +367,28 @@ func TestInsertStoppedCopiesLogsADroppedCopy(t *testing.T) {
 		t.Fatalf("stored %d, logged %q: want nothing stored and one warning naming the copy and the cause", n, logged)
 	}
 }
+
+// What Stackstead itself uses on a server (#781) is kept with each sample and
+// read back with the newest one; an older helper that sends none reads as none.
+func TestLatestKeepsWhatStacksteadUses(t *testing.T) {
+	ctx := context.Background()
+	pool, id := newServer(t)
+	now := time.Now()
+	own := []proto.OwnPart{{Name: "helper", MemBytes: 40 << 20}, {Name: "proxy", MemBytes: 30 << 20}}
+	if err := metrics.Insert(ctx, pool, id, proto.Metrics{At: now.Add(-time.Minute), CPUPct: 10}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := metrics.Latest(ctx, pool, []uuid.UUID{id})
+	if err != nil || got[id].Own != nil {
+		t.Fatalf("no own use = %+v, %v", got[id].Own, err)
+	}
+	if err := metrics.Insert(ctx, pool, id, proto.Metrics{At: now, CPUPct: 33, Own: own}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = metrics.Latest(ctx, pool, []uuid.UUID{id})
+	g := got[id].Own
+	if err != nil || len(g) != 2 || g[0].Name != "helper" || g[0].MemBytes != 40<<20 ||
+		g[1].Name != "proxy" || g[1].MemBytes != 30<<20 {
+		t.Fatalf("own use = %+v, %v", got[id].Own, err)
+	}
+}

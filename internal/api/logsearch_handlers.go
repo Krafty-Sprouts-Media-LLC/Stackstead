@@ -290,13 +290,13 @@ func (s *server) searchProjectLogs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// The copy asked for by name, else the app's production copy (its
+	// stored mark, never a name).
 	envName := strings.TrimSpace(v.Get("env"))
-	if envName == "" {
-		envName = "production"
-	}
 	var envID, serverID uuid.UUID
-	err = s.Pool.QueryRow(ctx, `select id, server_id from environments
-		where workspace_id = $1 and project_id = $2 and lower(name) = lower($3)`, ws, pid, envName).Scan(&envID, &serverID)
+	err = s.Pool.QueryRow(ctx, `select e.id, e.server_id from environments e join projects p on p.id = e.project_id
+		where e.workspace_id = $1 and e.project_id = $2 and ($3 = '' and e.id = p.production_env_id or $3 <> '' and lower(e.name) = lower($3))`,
+		ws, pid, envName).Scan(&envID, &serverID)
 	if err != nil {
 		WriteError(w, errNotFound, s.Logf)
 		return
