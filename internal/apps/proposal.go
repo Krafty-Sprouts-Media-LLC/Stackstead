@@ -65,6 +65,7 @@ type Part struct {
 	Builder    string           `json:"builder,omitempty"` // "" with the Dockerfile, or "railpack"
 	Dockerfile string           `json:"dockerfile,omitempty"`
 	Context    string           `json:"context,omitempty"`
+	Target     string           `json:"target,omitempty"` // the Dockerfile stage it builds; "" the last (#1296)
 	Image      string           `json:"image,omitempty"`
 	Tag        string           `json:"tag,omitempty"`
 	Engine     string           `json:"engine,omitempty"`
@@ -144,6 +145,9 @@ type Proposal struct {
 	// ReleaseIn is the part whose image the release step runs in: the one
 	// whose folder proposed it (#1267). Saved on the app's deploy group.
 	ReleaseIn string `json:"releaseIn,omitempty"`
+	// Shared are the variables every app part sets the same, offered as
+	// one value for the app (#1088).
+	Shared []SharedVar `json:"shared"`
 	// declared is a step the repository names itself (x-stackstead), as
 	// opposed to one Stackstead suggests from what it found.
 	declared bool

@@ -251,7 +251,7 @@ func (p PlatformRestore) Run(ctx context.Context, kit Kit, repo proto.Repo, at t
 	if err := p.LoadDump(ctx, pr); err != nil {
 		_ = pr.CloseWithError(err)
 		if derr := <-dumpErr; derr != nil {
-			p.logf("reading the database backup also stopped: %v", derr)
+			p.logf("reading the database backup also stopped: %s", Quiet(derr))
 		}
 		return PlatformRestored{}, fmt.Errorf("could not load the database backup: %w", err)
 	}
@@ -279,13 +279,17 @@ func PgRestore(dsn string) func(ctx context.Context, dump io.Reader) error {
 			target = u.String()
 		}
 		cmd := exec.CommandContext(ctx, "pg_restore", "--no-owner", "--no-privileges", "--exit-on-error", "--single-transaction", "--dbname", target)
-		cmd.Env = append(os.Environ(), "PGPASSWORD="+password)
+		// Its own words in English, which Quiet knows how to read (#1316).
+		cmd.Env = append(os.Environ(), "PGPASSWORD="+password, "LC_ALL=C")
 		cmd.Stdin = dump
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		if err := cmd.Run(); err != nil {
-			if msg := strings.TrimSpace(stderr.String()); msg != "" {
-				return fmt.Errorf("pg_restore: %s", msg)
+			if msg := errorFirst(strings.TrimSpace(stderr.String())); msg != "" {
+				if !strings.HasPrefix(msg, "pg_restore:") {
+					msg = "pg_restore: " + msg
+				}
+				return errors.New(msg)
 			}
 			return fmt.Errorf("pg_restore: %w", err)
 		}

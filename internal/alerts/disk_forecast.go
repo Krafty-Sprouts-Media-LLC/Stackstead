@@ -39,10 +39,23 @@ func DiskFullIn(ctx context.Context, q db.Querier, server uuid.UUID, now time.Ti
 		from servers v where v.id = $1`, server).Scan(&total, &used); err != nil {
 		return 0, false, err
 	}
+	return fullIn(ctx, q, "server", server.String(), total, used, now)
+}
+
+// ControlDiskFullIn is DiskFullIn for the control server's own disk (#827),
+// from its own rows: total is its size and used what it holds now.
+func ControlDiskFullIn(ctx context.Context, q db.Querier, total, used uint64, now time.Time) (days float64, growing bool, err error) {
+	u := float64(used)
+	return fullIn(ctx, q, "control", "control", int64(total), &u, now)
+}
+
+// fullIn is how many days until a disk of total bytes, used bytes full now (nil: its
+// last daily average), is full at the pace of one subject's daily disk averages.
+func fullIn(ctx context.Context, q db.Querier, kind, subject string, total int64, used *float64, now time.Time) (days float64, growing bool, err error) {
 	rows, err := q.Query(ctx, `select avg(avg) from metric_rollups
-		where step = 3600 and kind = 'server' and subject = $1 and name = 'disk' and at >= $2 and at < $3 and avg is not null
+		where step = 3600 and kind = $1 and subject = $2 and name = 'disk' and at >= $3 and at < $4 and avg is not null
 		group by date_trunc('day', at) order by date_trunc('day', at)`,
-		server.String(), now.UTC().Truncate(24*time.Hour).Add(-diskPaceDays*24*time.Hour), now)
+		kind, subject, now.UTC().Truncate(24*time.Hour).Add(-diskPaceDays*24*time.Hour), now)
 	if err != nil {
 		return 0, false, err
 	}

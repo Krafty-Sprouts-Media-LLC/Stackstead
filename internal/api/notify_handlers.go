@@ -220,9 +220,7 @@ func (s *server) appNotifications(w http.ResponseWriter, r *http.Request) {
 	}
 	var less bool
 	var prod *uuid.UUID
-	if err := s.Pool.QueryRow(ctx, `select matters_less, coalesce(production_env_id,
-			(select e.id from environments e where e.project_id = p.id order by lower(e.name) = 'production' desc, e.created_at, e.id limit 1))
-		from projects p where p.id = $1`, p.ID).Scan(&less, &prod); err != nil {
+	if err := s.Pool.QueryRow(ctx, `select matters_less, production_env_id from projects p where p.id = $1`, p.ID).Scan(&less, &prod); err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}

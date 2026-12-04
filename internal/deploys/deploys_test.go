@@ -5,8 +5,10 @@ package deploys_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -306,5 +308,29 @@ func TestStaged_UndoNewPartVariableRemovesIt(t *testing.T) {
 	_ = f.pool.QueryRow(ctx, `select count(*) from variables where service_id = $1`, db).Scan(&n)
 	if n != 1 {
 		t.Fatalf("Undo all dropped a new part's own variables: %d left", n)
+	}
+}
+
+// #925: lines said at once, as a build's steps while the deploy says other
+// things, are all kept.
+func TestDeploymentLog_AppendsAtOnceKeepEveryLine(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	id, err := deploys.Create(ctx, f.pool, deploys.Deployment{WorkspaceID: f.ws, EnvironmentID: f.env, ServiceID: &f.web, Trigger: deploys.TriggerDashboard, Tag: "v1", StartedBy: "dev@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := range 40 {
+		wg.Go(func() {
+			if err := deploys.AppendLog(ctx, f.pool, f.ws, id, fmt.Sprintf("line %d\n", i)); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	d, _ := deploys.Get(ctx, f.pool, f.ws, id)
+	if n := strings.Count(d.Log, "\n"); n != 40 {
+		t.Fatalf("kept %d of 40 lines", n)
 	}
 }

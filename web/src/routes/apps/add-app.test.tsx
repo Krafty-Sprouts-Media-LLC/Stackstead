@@ -3,12 +3,19 @@
 // where it fits, what it needs, and the deploy.
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Repository } from '@/api/apps'
 import { matchRepos } from '@/components/RepoPicker'
 import { type Proposal, proposalQuery, type ServerFit } from '@/routes/apps/add-app-queries'
 import { joinCommand, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+// Toasts are checked by what they say (#1005: Cancel).
+vi.mock('sonner', async (real) => {
+	const m = await real<typeof import('sonner')>()
+	return { ...m, toast: Object.assign(vi.fn(), m.toast) }
+})
 
 afterEach(() => localStorage.clear())
 
@@ -909,5 +916,375 @@ describe('Add an app', () => {
 		const router = renderAt('/w1/apps')
 		await userEvent.click(await screen.findByRole('link', { name: 'Add an app' }))
 		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/new/app'))
+	})
+})
+
+describe('Add an app, the Compose file it reads (#1127)', () => {
+	it('says the file it read and reads another when one is picked', async () => {
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						composeFile: 'compose.prod.yaml',
+						composeFiles: ['compose.prod.yaml', 'compose.yaml'],
+					},
+					servers: [test01],
+				},
+			},
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2&composeFile=compose.yaml': {
+				body: {
+					proposal: {
+						...happy,
+						found: ['Read the repository', 'Read compose.yaml, as asked'],
+						composeFile: 'compose.yaml',
+						composeFiles: ['compose.yaml', 'compose.prod.yaml'],
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		const pick = await screen.findByRole('combobox', { name: 'Compose file it reads' })
+		expect(pick).toHaveTextContent('compose.prod.yaml')
+		await userEvent.click(pick)
+		await userEvent.click(await screen.findByRole('option', { name: 'compose.yaml' }))
+		expect(await screen.findByText('Read compose.yaml, as asked')).toBeInTheDocument()
+		expect(calls.some((c) => c.path.endsWith('&composeFile=compose.yaml'))).toBe(true)
+	})
+
+	it('keeps the file it read when another cannot be read', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						composeFile: 'compose.prod.yaml',
+						composeFiles: ['compose.prod.yaml', 'compose.yaml'],
+					},
+					servers: [test01],
+				},
+			},
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2&composeFile=compose.yaml': {
+				status: 502,
+				body: { error: { code: 'github', message: 'GitHub did not answer.' } },
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('combobox', { name: 'Compose file it reads' }))
+		await userEvent.click(await screen.findByRole('option', { name: 'compose.yaml' }))
+		expect(await screen.findByText(/GitHub did not answer/)).toBeInTheDocument()
+		expect(screen.getByRole('combobox', { name: 'Compose file it reads' })).toHaveTextContent(
+			'compose.prod.yaml',
+		)
+	})
+
+	it('offers the files even when none could be read', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: { ...happy, composeFile: '', composeFiles: ['compose.yaml'] },
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		expect(await screen.findByRole('combobox', { name: 'Compose file it reads' })).toBeInTheDocument()
+	})
+
+	it('keeps the name, the server and the values typed when another file is read', async () => {
+		const prod = {
+			...happy,
+			composeFile: 'compose.prod.yaml',
+			composeFiles: ['compose.prod.yaml', 'compose.yaml'],
+		}
+		const test02 = { ...test01, id: 's2', name: 'test-02' }
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: prod, servers: [test01, test02] },
+			},
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2&composeFile=compose.yaml': {
+				body: {
+					proposal: { ...prod, found: ['Read compose.yaml, as asked'], composeFile: 'compose.yaml' },
+					servers: [test01, test02],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		const name = await screen.findByLabelText('Its name')
+		await userEvent.clear(name)
+		await userEvent.type(name, 'Shop')
+		await userEvent.type(screen.getByLabelText(/FAL_KEY/), 'fal-123')
+		await userEvent.click(screen.getByRole('button', { name: /test-02/ }))
+		await userEvent.click(screen.getByRole('combobox', { name: 'Compose file it reads' }))
+		await userEvent.click(await screen.findByRole('option', { name: 'compose.yaml' }))
+		expect(await screen.findByText('Read compose.yaml, as asked')).toBeInTheDocument()
+		expect(screen.getByLabelText('Its name')).toHaveValue('Shop')
+		expect(screen.getByLabelText(/FAL_KEY/)).toHaveValue('fal-123')
+		expect(screen.getByRole('button', { name: /test-02/ })).toHaveAttribute('aria-pressed', 'true')
+	})
+
+	it('picking again the file that could not be read reads it again', async () => {
+		let tries = 0
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						composeFile: 'compose.prod.yaml',
+						composeFiles: ['compose.prod.yaml', 'compose.yaml'],
+					},
+					servers: [test01],
+				},
+			},
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2&composeFile=compose.yaml': () =>
+				++tries === 1
+					? { status: 502, body: { error: { code: 'github', message: 'GitHub did not answer.' } } }
+					: {
+							body: {
+								proposal: {
+									...happy,
+									found: ['Read compose.yaml, as asked'],
+									composeFile: 'compose.yaml',
+									composeFiles: ['compose.yaml', 'compose.prod.yaml'],
+								},
+								servers: [test01],
+							},
+						},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('combobox', { name: 'Compose file it reads' }))
+		await userEvent.click(await screen.findByRole('option', { name: 'compose.yaml' }))
+		expect(await screen.findByText(/GitHub did not answer/)).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('combobox', { name: 'Compose file it reads' }))
+		await userEvent.click(await screen.findByRole('option', { name: 'compose.yaml' }))
+		expect(await screen.findByText('Read compose.yaml, as asked')).toBeInTheDocument()
+		expect(tries).toBe(2)
+	})
+})
+
+describe('Add an app, the rest of the drawing (#1005)', () => {
+	const made = {
+		'POST /api/v1/workspaces/w1/apps': {
+			body: {
+				projectId: 'p1',
+				environmentId: 'e1',
+				groupId: 'g1',
+				serviceIds: ['v1'],
+				databaseIds: [],
+				services: { app: 'v1' },
+			},
+		},
+		'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+	}
+	const at = { ...test01, addressDomain: '203-0-113-7.sslip.io' }
+	const deployment = (status: string) => ({
+		'GET /api/v1/workspaces/w1/deployments/d1': {
+			body: { id: 'd1', status, log: 'Building app', groupId: 'g1', serviceId: null, serviceIds: ['v1'] },
+		},
+	})
+	async function open() {
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await screen.findByText(/not at the top/)
+	}
+
+	it('says the real Stackstead address, in the summary and under Its address', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: happy, servers: [at], takenNames: [] },
+			},
+		})
+		await open()
+		expect(screen.getByText('app.203-0-113-7.sslip.io')).toBeInTheDocument()
+		expect(screen.getByText('https://app.203-0-113-7.sslip.io')).toBeInTheDocument()
+	})
+
+	it('a name another app has gets another address, so it is not said', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: happy, servers: [at], takenNames: ['app'] },
+			},
+		})
+		await open()
+		expect(screen.queryByText(/sslip\.io/)).not.toBeInTheDocument()
+		expect(screen.getByText('Its Stackstead address')).toBeInTheDocument()
+	})
+
+	it('while it deploys there is Cancel and no Open; it cancels the deploy', async () => {
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: { ...happy, variables: [] }, servers: [at], takenNames: [] },
+			},
+			...made,
+			...deployment('running'),
+			'POST /api/v1/workspaces/w1/deploys/d1/cancel': { body: {} },
+		})
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		expect(await screen.findByText('Deploying Happy')).toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: 'Open Happy' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: 'The whole deploy, step by step' })).not.toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+		await waitFor(() =>
+			expect(
+				calls.some((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/deploys/d1/cancel'),
+			).toBe(true),
+		)
+	})
+
+	// Cancel before anything of it ran takes the app back, as the drawing
+	// says (owner, 2026-12-04); one that ran stays and does not go live.
+	for (const [removed, words] of [
+		[true, 'takes back an app that never ran: Stopped, and the form again'],
+		[false, 'leaves an app that ran: it does not go live'],
+	] as const) {
+		it(`Cancel ${words}`, async () => {
+			vi.mocked(toast).mockClear()
+			let cancelled = false
+			const calls = api({
+				'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+					body: { proposal: { ...happy, variables: [] }, servers: [at], takenNames: [] },
+				},
+				...made,
+				'GET /api/v1/workspaces/w1/deployments/d1': () => ({
+					body: {
+						id: 'd1',
+						status: cancelled ? 'cancelled' : 'running',
+						log: 'Building app',
+						groupId: 'g1',
+						serviceId: null,
+						serviceIds: ['v1'],
+					},
+				}),
+				'POST /api/v1/workspaces/w1/deploys/d1/cancel': () => {
+					cancelled = true
+					return { body: {} }
+				},
+				'POST /api/v1/workspaces/w1/apps/p1/cancel': { body: { removed } },
+			})
+			await open()
+			await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+			await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+			await waitFor(() =>
+				expect(
+					calls.some((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps/p1/cancel'),
+				).toBe(true),
+			)
+			if (removed) {
+				await waitFor(() =>
+					expect(toast).toHaveBeenCalledWith('Stopped', { description: 'Nothing was created.' }),
+				)
+				expect(await screen.findByRole('button', { name: 'Deploy Happy' })).toBeInTheDocument()
+			} else {
+				await waitFor(() => expect(toast).toHaveBeenCalledWith('Cancelling. Happy does not go live.'))
+				expect(screen.queryByRole('button', { name: 'Deploy Happy' })).not.toBeInTheDocument()
+			}
+		})
+	}
+
+	it('a deploy that went live as Cancel was pressed is left alone', async () => {
+		vi.mocked(toast).mockClear()
+		let live = false
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: { ...happy, variables: [] }, servers: [at], takenNames: [] },
+			},
+			...made,
+			'GET /api/v1/workspaces/w1/deployments/d1': () => ({
+				body: {
+					id: 'd1',
+					status: live ? 'succeeded' : 'running',
+					log: '',
+					groupId: 'g1',
+					serviceId: null,
+					serviceIds: ['v1'],
+				},
+			}),
+			'POST /api/v1/workspaces/w1/deploys/d1/cancel': () => {
+				live = true
+				return {
+					status: 422,
+					body: { error: { code: 'invalid', message: 'This deploy has already finished.' } },
+				}
+			},
+		})
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+		expect(await screen.findByText('Happy is live')).toBeInTheDocument()
+		expect(calls.some((c) => c.path === '/api/v1/workspaces/w1/apps/p1/cancel')).toBe(false)
+		expect(toast).not.toHaveBeenCalled()
+	})
+
+	it('live, it offers Open, its address and Add another app, and no Cancel', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: { ...happy, variables: [] }, servers: [at], takenNames: [] },
+			},
+			...made,
+			...deployment('succeeded'),
+		})
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		expect(await screen.findByText('Happy is live')).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Open Happy' })).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'app.203-0-113-7.sslip.io' })).toHaveAttribute(
+			'href',
+			'https://app.203-0-113-7.sslip.io',
+		)
+		expect(screen.getByRole('button', { name: 'Add another app' })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+	})
+})
+
+describe('Add an app, a variable every part sets the same (#1088)', () => {
+	const twoParts: Proposal = {
+		...happy,
+		parts: [
+			{ ...happy.parts[0], name: 'web' },
+			{ name: 'worker', kind: 'build', what: 'Built from `Dockerfile`', memoryMb: 256, public: false },
+		],
+		variables: [],
+		shared: [
+			{ name: 'BETTER_AUTH_URL', parts: ['web', 'worker'] },
+			{ name: 'LOG_LEVEL', parts: ['web', 'worker'] },
+		],
+	}
+	it('offers to share it, on by default, and sends the names left on', async () => {
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: twoParts, servers: [test01] },
+			},
+			'POST /api/v1/workspaces/w1/apps': { status: 422, body: { error: { message: 'stop here' } } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		const share = await screen.findByRole('switch', { name: 'Share LOG_LEVEL' })
+		expect(share).toBeChecked()
+		expect(
+			screen.getAllByText('web and worker set it the same. Shared, it is one value they all read.'),
+		).toHaveLength(2)
+		await userEvent.click(share)
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await waitFor(() =>
+			expect(
+				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')?.body,
+			).toMatchObject({
+				share: ['BETTER_AUTH_URL'],
+			}),
+		)
 	})
 })

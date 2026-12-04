@@ -106,7 +106,7 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 			for _, x := range svcs {
 				svcItems = append(svcItems, serviceSummary(x))
 			}
-			envItems = append(envItems, map[string]any{"id": e.ID, "name": e.Name, "serverId": e.ServerID, "serverName": serverNames[e.ServerID], "gitBranch": e.GitBranch, "services": svcItems})
+			envItems = append(envItems, map[string]any{"id": e.ID, "name": e.Name, "serverId": e.ServerID, "serverName": serverNames[e.ServerID], "gitBranch": e.GitBranch, "production": e.Production, "services": svcItems})
 		}
 		items = append(items, map[string]any{"id": p.ID, "name": p.Name, "slug": p.Slug, "description": p.Description, "createdAt": p.CreatedAt, "environments": envItems})
 	}

@@ -22,6 +22,7 @@ const booking: Project = {
 		{
 			id: 'e1',
 			name: 'production',
+			production: true,
 			serverId: 's1',
 			serverName: 'main-01',
 			gitBranch: 'main',

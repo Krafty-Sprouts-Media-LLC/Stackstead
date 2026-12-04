@@ -18,6 +18,7 @@ const TEME = {
 		{
 			id: 'e-teme',
 			name: 'production',
+			production: true,
 			serverId: 'srv-apps-01',
 			serverName: 'apps-01',
 			gitBranch: 'main',
@@ -179,7 +180,17 @@ const SERVERS = [
 		cpuCount: 8,
 		lastSeenAt: ago(0),
 		agentVersion: '1.3.3',
-		latest: { cpuPct: 23, memUsedBytes: 6.6 * GB, diskUsedBytes: 129 * GB },
+		latest: {
+			cpuPct: 23,
+			memUsedBytes: 6.6 * GB,
+			diskUsedBytes: 129 * GB,
+			// What Stackstead itself uses here (#781): the memory sentence names it apart.
+			own: [
+				{ name: 'helper', memBytes: 60 * MB },
+				{ name: 'proxy', memBytes: 40 * MB },
+				{ name: 'docker', memBytes: 180 * MB },
+			],
+		},
 		statusSentence: 'Online',
 	},
 	{
@@ -222,6 +233,7 @@ const DEPLOYS = [
 		projectName: 'Teme',
 		environmentId: 'e-teme',
 		environmentName: 'production',
+		environmentProduction: true,
 		trigger: 'git',
 		tag: '91ab77e',
 		commit: '91ab77e' + '0'.repeat(33),
@@ -429,6 +441,8 @@ const SERVER = {
 	os: 'Ubuntu',
 	osVersion: '24.04',
 	arch: 'x86_64',
+	// The drawing's "03:00 your time": the next 03:00 on this machine's clock.
+	securityUpdates: { on: true, nextAt: new Date(new Date().setHours(27, 0, 0, 0)).toISOString() },
 	createdAt: ago(60 * 24 * 17),
 	terminalsOn: true,
 	builds: {
@@ -474,6 +488,11 @@ function overview() {
 			p50Ms: times.map((_, i) => wave(86, 6, i)),
 		},
 		lastMinute: { requests: 1935, failedPct: 0.21, p50Ms: 86 },
+		certificates: {
+			count: 6,
+			notValid: 0,
+			nextRenewAt: new Date(Date.now() + 41 * 86_400_000).toISOString(),
+		},
 		// The same hours yesterday (the dashboard asks with compare=day).
 		before: {
 			requests: times.map((_, i) => wave(1820, 60, i + 3)),
@@ -510,7 +529,7 @@ function overview() {
 
 /** Home's Now: the latest lines of Activity, as v6 draws them. */
 const ACTIVITY = [
-	[4, 'github', 'GitHub', 'deploy.start', 'started a deploy of Teme', 'push to main, f3a90c1', 'Teme'],
+	[4, 'github', 'GitHub', 'deploy.start', 'started a deploy of biobele', 'push to main, f3a90c1', 'biobele'],
 	[
 		21,
 		'system',
@@ -520,7 +539,7 @@ const ACTIVITY = [
 		'out of memory, the 3rd time',
 		"Teme's web",
 	],
-	[30, 'github', 'GitHub', 'deploy.start', 'started a deploy of Teme', '', 'Teme'],
+	[30, 'github', 'GitHub', 'deploy.start', 'started a deploy of Beleteye', '', 'Beleteye'],
 	[41, 'user', 'You', 'server.add', 'added the server apps-01', '', 'apps-01'],
 	[135, 'user', 'You', 'deploy.start', 'deployed Teme', '', 'Teme'],
 	[190, 'system', 'Stackstead', 'alert.raise', 'raised an alert on apps-01', '', 'apps-01'],
@@ -1203,6 +1222,41 @@ const ROUTES = [
 		}),
 	],
 	['GET', '/api/v1/instance/backup', () => ({ body: { coverage: { lastOk: ago(60 * 10) }, storage: null } })],
+	// The control server's own machine and charts (#827), measured by itself: no provider, plan or region.
+	[
+		'GET',
+		'/api/v1/admin/control/machine',
+		() => ({
+			body: {
+				hostname: 'control-01',
+				os: 'linux',
+				osVersion: 'ubuntu 24.04',
+				arch: 'amd64',
+				cpuCount: 2,
+				memTotalBytes: 4 * GB,
+				diskTotalBytes: 80 * GB,
+				latest: { at: ago(0), cpuPct: 8, memUsedBytes: 1.2 * GB, diskUsedBytes: 18 * GB, load1: 0.2 },
+			},
+		}),
+	],
+	[
+		'GET',
+		/^\/api\/v1\/admin\/control\/metrics/,
+		() => {
+			const m = serverMetrics()
+			return {
+				body: {
+					...m,
+					cpuPct: m.cpuPct.map((v) => v / 4),
+					memUsedBytes: m.times.map((_, i) => (1.4 + 0.05 * Math.sin(i / 6)) * GB),
+					diskUsedBytes: m.times.map(() => 18 * GB),
+					memTotalBytes: 4 * GB,
+					diskTotalBytes: 80 * GB,
+					fullInDays: null,
+				},
+			}
+		},
+	],
 	// The control server's Settings (its address, people, workspaces, AI clients and channels).
 	[
 		'GET',

@@ -76,6 +76,9 @@ type files struct {
 	dockerfiles []string
 	env         string
 	all         map[string]bool
+	// label reads a file the tree holds for what is only said, never
+	// made: one that fails is nil and fails nothing (#1005 review).
+	label func(string) []byte
 }
 
 func scan(paths []string) files {
@@ -153,6 +156,9 @@ func Read(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	if p.Todo == nil {
 		p.Todo = []string{}
 	}
+	if p.Shared, _ = sharedVars(p); p.Shared == nil {
+		p.Shared = []SharedVar{}
+	}
 	return p, err
 }
 
@@ -183,6 +189,16 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		if err != nil && !errors.Is(err, ErrNoFile) && !github.IsNotFound(err) {
 			readErr = err
 		}
+		if err != nil {
+			return nil
+		}
+		return b
+	}
+	f.label = func(p string) []byte {
+		if !f.all[p] || ctx.Err() != nil {
+			return nil
+		}
+		b, err := r.File(ctx, repo.InstallationID, repo.FullName, repo.DefaultBranch, p)
 		if err != nil {
 			return nil
 		}
@@ -381,7 +397,8 @@ func appImage(image string) bool {
 // localhost, is a host.
 func registryHost(image string) (string, string) {
 	first, rest, ok := strings.Cut(strings.ToLower(image), "/")
-	if ok && (strings.ContainsAny(first, ".:") || first == "localhost") {
+	// A registry given by a variable (${REGISTRY:-ghcr.io}) is a host too.
+	if ok && (strings.ContainsAny(first, ".:") || first == "localhost" || strings.HasPrefix(first, "${")) {
 		return first, rest
 	}
 	return "", strings.ToLower(image)
@@ -417,8 +434,10 @@ func ownImage(image, repo string) bool {
 	if label, rest, _ := strings.Cut(host, "."); label == owner && tenantRegistries[rest] && !publicRegistries[host] {
 		return true
 	}
+	// The first namespace is whose it is; a later one (ghcr.io/someone/
+	// acme/web) is the other owner's folder (#1294 low items).
 	segs := strings.Split(rest, "/")
-	return slices.Contains(segs[:len(segs)-1], owner)
+	return len(segs) > 1 && segs[0] == owner
 }
 
 // imagesOnly is what Add an app says when no part is built here and some
@@ -602,10 +621,11 @@ func fromDockerfile(p *Proposal, f files, readFile func(string) []byte) Part {
 	if nextJS(base, readFile(path.Join(x.Context, "package.json"))) {
 		x.MemoryMB = 512
 	}
-	x.What = "Built from `" + df + "`"
+	fw := frameworkOf(base, x.Context, f.label)
+	x.What = builtLine(fw, "`"+df+"`")
 	if port > 0 {
 		x.What += fmt.Sprintf(", answers on port %d", port)
-		p.Found = append(p.Found, fmt.Sprintf("Its Dockerfile has it answering on port %d", port))
+		p.Found = append(p.Found, answering(fw, port))
 	} else {
 		p.Found = append(p.Found, "Its Dockerfile names no port. Say which port it answers on.")
 	}

@@ -528,8 +528,6 @@ SCREENS.home7 = {
 		['fact value', 'dl[aria-label="And the rest"] dd', '.v7c-facts dd'],
 	],
 	// Kept on purpose, each needing the owner's OK:
-	//  - the facts strip has 4 cells, not 5 (no Certificates: nothing reports them yet), so its column
-	//    widths differ; every other property of the strip and its cells is identical;
 	//  - the time column of Now follows the sample times the drawing and the fixtures each hold.
 	allow: [
 		// The drawing's sample problem is the memory fix with a size picker; the fixtures' is another
@@ -539,9 +537,6 @@ SCREENS.home7 = {
 		'strip cause.width',
 		'strip cause.height',
 		'strip fix.width',
-		'facts strip.gridTemplateColumns',
-		'fact name.width',
-		'fact value.width',
 		'moment.gridTemplateColumns',
 		// The drawing's h2 holds the count and the hint; the page's Section puts them beside the h2.
 		// The row (next pair) matches it in size and layout, the h2 in type.
@@ -608,12 +603,27 @@ SCREENS.server7 = {
 			'.v7-side .sec-h .btn',
 			{ text: true },
 		],
+		// The memory sentence under the table: placed by the V7 rules (#1039), it adds what Stackstead
+		// itself uses (#781), so its words differ from the drawing's on purpose (allowed below).
+		[
+			'memory sentence',
+			'main section[aria-label="What runs here"] p.text-note',
+			'.v7c-grid .small.muted',
+			{ text: true },
+		],
 		['disk bar', '[data-v7="sv7-disk"]', '.sv7-disk'],
 		['disk legend', '[data-v7="sv7-legend"]', '.sv7-legend'],
 		['disk legend row', '[data-v7="sv7-legend"] li', '.sv7-legend li', { text: true }],
 		['disk note', '[data-v7="sv7-legend"] + p', '.v7-side .sec-h ~ p.small', { text: true }],
 		['facts strip', 'dl[aria-label^="What apps-01 is"]', '.v7c-facts'],
 		['fact name', 'dl[aria-label^="What apps-01 is"] dt', '.v7c-facts dt', { text: true }],
+		// Under System: when security updates install (#863), as servers7.js writes it.
+		[
+			'system note',
+			'dl[aria-label^="What apps-01 is"] [data-v7="v7c-fact-n"] @1',
+			'.v7c-facts dd.n @2',
+			{ text: true },
+		],
 	],
 	// Kept on purpose (each needs the owner's OK):
 	//  - the tile holds an icon and no text, so its font properties cannot show;
@@ -621,7 +631,11 @@ SCREENS.server7 = {
 	//    version), so the words and the widths and heights that follow them differ;
 	//  - the Move to menu and a provider and region are left out, not built: the header and facts strip
 	//    have fewer parts than drawn. What fills the disk is built (#845) beside What runs here.
+	//  - the memory sentence adds "N MB for Stackstead itself" (#781), placed by the V7 rules (#1039): its
+	//    words differ, and at 1536 it runs to a second line.
 	allow: [
+		'memory sentence.text',
+		'1536:memory sentence.height',
 		'name.width',
 		'meta.width',
 		'meta.text',
@@ -645,6 +659,9 @@ SCREENS.server7 = {
 		'facts strip.gridTemplateColumns',
 		'fact name.width',
 		'fact name.text',
+		// The note's width and height follow its cell, whose width differs with the strip (above); the words are the same.
+		'system note.width',
+		'system note.height',
 	],
 }
 
@@ -672,6 +689,28 @@ SCREENS.control7 = {
 			'.v7c > section:not(.sv7-upd):not(.v7c-how):not(.v7c-made) .sec-h .h2',
 			{ text: true },
 		],
+		['chart heading', 'main section[aria-label="How it is doing"] h2', '.v7c-how .h2', { text: true }],
+		['range switch', 'main section[aria-label="How it is doing"] [role="radiogroup"]', '.v7c-how .seg'],
+		['chart card', 'main figure', '.v7c-card'],
+		['card name', 'main figure > p:nth-child(1)', '.v7c-card .k', { text: true }],
+		['card number', 'main figure > p:nth-child(2)', '.v7c-card .v', { text: true }],
+		['card words', 'main figure > p:nth-child(3)', '.v7c-card .v7c-d', { text: true }],
+		['every card name', 'main figure > p:nth-child(1)', '.v7c-card .k', { each: true }],
+		[
+			'every card words',
+			'main figure > p:nth-child(3)',
+			'.v7c-card .v7c-d',
+			{
+				each: true,
+				same: [
+					{
+						live: 'Not filling',
+						drawing: 'Full in months',
+						why: "the Disk card's words follow the sample's fill rate: the fixture's disk is not filling",
+					},
+				],
+			},
+		],
 		['servers table', 'main div.overflow-x-auto', '.tb7'],
 		['servers header', 'main thead tr', '.tb7-h', { text: true }],
 		['servers row', 'main tbody tr', '.tb7-r'],
@@ -685,8 +724,10 @@ SCREENS.control7 = {
 	//    note), so the words and the widths that follow them differ;
 	//  - the control server reports no provider, region, address, Docker or firewall, and has no Terminal
 	//    and no database size or machine: left out, not built, so the status line, tabs, rows and facts strip
-	//    have fewer parts than drawn.
+	//    have fewer parts than drawn;
+	//  - the drawing's CPU figure moves on a timer, so the first card's number differs at each look (#827).
 	allow: [
+		'card number.text',
 		'tile.fontSize',
 		'tile.fontWeight',
 		'tile.lineHeight',
@@ -861,18 +902,21 @@ SCREENS.activity7 = {
 		['who', 'main tbody tr:nth-child(2) td:first-child > span > *', '.tb7-r .logo'],
 		['what', 'main tbody tr:first-child td:nth-child(2) > span', '.tb7-r:first-child .ac7'],
 		['when', 'main tbody tr:first-child td:last-child', '.tb7-r:first-child > span:last-child'],
-		// The person and the thing acted on, both in bold ("Stackstead restarted Telema's worker").
+		// The drawing logs new lines at its top as it runs, so which row is first varies: the rows
+		// GitHub did are found by GitHub's mark, in both pages.
+		// The person and the thing acted on, both in bold ("GitHub started a deploy of biobele").
 		[
 			'bold names',
-			'main tbody tr:nth-child(2) td:nth-child(2) b',
-			'.tb7-r:nth-child(2) .ac7 b',
-			{
-				each: true,
-				same: [{ live: "Teme's web", drawing: "Telema's worker", why: 'the sample data names another part' }],
-			},
+			'main tbody tr:has(svg[data-glyph="github"]) td:nth-child(2) b',
+			'.tb7-r:has(svg path[d^="M15 22v-4"]) .ac7 b',
+			{ each: true },
 		],
 		// GitHub's mark, on the rows GitHub did.
-		['GitHub mark', 'main tbody tr:first-child td:first-child svg', '.tb7-r:first-child svg'],
+		[
+			'GitHub mark',
+			'main tbody tr td:first-child svg[data-glyph="github"]',
+			'.tb7-r svg:has(path[d^="M15 22v-4"])',
+		],
 	],
 	// Kept on purpose: the sample workspaces differ (how many lines, who did the newest),
 	// so the table's height and the first row's mark follow the data.

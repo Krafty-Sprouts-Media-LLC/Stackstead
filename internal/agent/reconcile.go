@@ -143,20 +143,23 @@ type Reconciler struct {
 	// ownDigests are digest references seen on images under names
 	// Stackstead tracks: once such an image loses its name, it is still
 	// known to be Stackstead's (#845).
-	ownDigests map[string]bool
-	cancels    map[string]context.CancelCauseFunc // running jobs a JobCancel can stop
-	runs       []proto.JobRun                     // scheduled runs not yet reported
-	running    map[string]bool                    // scheduled jobs running now
-	checked    map[string]time.Time               // scheduled jobs: last time due runs were looked for
-	runsOut    chan struct{}                      // a new run is waiting to be reported
-	deaths     []proto.Death                      // copies that died, not yet reported
-	stopped    []proto.StoppedCopy                // last lines of copies that stopped, not yet reported (#960)
-	restarts   map[string]int                     // running copies: Docker's restart count at the last look
-	exits      map[string]exitInfo                // copies: how each last ended, from Docker's events
-	ownStops   map[string]bool                    // copies Stackstead stopped on purpose, not yet removed (#1052)
-	io         map[string]ioMark                  // running copies: byte totals at the last sample
-	dbRead     time.Time                          // when databases' own numbers were last read
-	dbMarks    map[string]dbMark                  // database service id -> its counters at the last read
+	ownDigests    map[string]bool
+	cancels       map[string]context.CancelCauseFunc // running jobs a JobCancel can stop
+	runs          []proto.JobRun                     // scheduled runs not yet reported
+	running       map[string]bool                    // scheduled jobs running now
+	checked       map[string]time.Time               // scheduled jobs: last time due runs were looked for
+	runsOut       chan struct{}                      // a new run is waiting to be reported
+	deaths        []proto.Death                      // copies that died, not yet reported
+	stopped       []proto.StoppedCopy                // last lines of copies that stopped, not yet reported (#960)
+	restarts      map[string]int                     // running copies: Docker's restart count at the last look
+	exits         map[string]exitInfo                // copies: how each last ended, from Docker's events
+	ownStops      map[string]bool                    // copies Stackstead stopped on purpose, not yet removed (#1052)
+	io            map[string]ioMark                  // running copies: byte totals at the last sample
+	ownContainers []proto.OwnPart                    // the proxy's and the builder's use at the last Containers reading (#781)
+	copies        int                                // copies running at the last Containers reading
+	dockerFound   dockerFound                        // Docker's processes, found once and kept (#781)
+	dbRead        time.Time                          // when databases' own numbers were last read
+	dbMarks       map[string]dbMark                  // database service id -> its counters at the last read
 
 	backupSlot  chan struct{} // one backup, forget, restore or removal at a time
 	restoreSlot chan struct{} // one restore to a second at a time, beside the backups
