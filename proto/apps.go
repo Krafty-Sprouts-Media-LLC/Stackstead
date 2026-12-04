@@ -254,17 +254,20 @@ type ActualService struct {
 
 // ContainerState is one running (or stopped) copy.
 type ContainerState struct {
-	Name        string    `json:"name"`
-	ServiceID   string    `json:"serviceId,omitempty"`
-	Image       string    `json:"image"`
-	State       string    `json:"state"`            // running, exited, restarting...
-	Health      string    `json:"health,omitempty"` // healthy, unhealthy, starting
-	StartedAt   time.Time `json:"startedAt"`
-	Restarts    int       `json:"restarts"`
-	ExitCode    int       `json:"exitCode,omitempty"` // the last exit's code
-	CPUPercent  float64   `json:"cpuPercent"`
-	MemoryBytes int64     `json:"memoryBytes"`
-	ListensOn   []int     `json:"listensOn,omitempty"` // TCP ports the process opened
+	Name      string `json:"name"`
+	ServiceID string `json:"serviceId,omitempty"`
+	Image     string `json:"image"`
+	State     string `json:"state"`            // running, exited, restarting...
+	Health    string `json:"health,omitempty"` // healthy, unhealthy, starting
+	// HealthOutput is the last failing health check's first line, at most
+	// 200 characters (HealthLine), sent only while unhealthy (#1340).
+	HealthOutput string    `json:"healthOutput,omitempty"`
+	StartedAt    time.Time `json:"startedAt"`
+	Restarts     int       `json:"restarts"`
+	ExitCode     int       `json:"exitCode,omitempty"` // the last exit's code
+	CPUPercent   float64   `json:"cpuPercent"`
+	MemoryBytes  int64     `json:"memoryBytes"`
+	ListensOn    []int     `json:"listensOn,omitempty"` // TCP ports the process opened
 }
 
 // ContainerStats is one reading of a copy's use: CPU as a share of the whole
@@ -570,4 +573,19 @@ func DecodeFrame(b []byte) (uint32, []byte, error) {
 		return 0, nil, ErrShortFrame
 	}
 	return binary.BigEndian.Uint32(b), b[4:], nil
+}
+
+// HealthLine is what a health check's output may say about it (#1340): its
+// first line that is not blank, trimmed, at most 200 characters. Never the
+// rest, which can be log lines.
+func HealthLine(out string) string {
+	for line := range strings.Lines(out) {
+		if line = strings.TrimSpace(line); line != "" {
+			if r := []rune(line); len(r) > 200 {
+				line = string(r[:200])
+			}
+			return line
+		}
+	}
+	return ""
 }

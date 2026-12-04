@@ -151,19 +151,20 @@ type Request struct {
 type Engine struct {
 	d EngineDeps
 
-	mu      sync.Mutex
-	jobs    map[string]chan proto.JobResult
-	locks   map[uuid.UUID]chan struct{} // one deploy per service at a time
-	active  map[uuid.UUID]bool          // deployments with a run going: one never runs twice at once (#988)
-	reqs    map[uuid.UUID]Request
-	done    map[uuid.UUID]chan struct{}
-	actuals map[uuid.UUID]proto.Actual
-	steps   *Steps
-	builds  map[string]stepID             // running build jobs, to the step their output belongs to
-	follow  map[string]func([]string)     // running build jobs, to who follows their lines (#925)
-	logs    map[string]func(proto.JobLog) // RunJob callers that take a job's output
-	runs    map[uuid.UUID]*runState
-	streams atomic.Uint32 // image copy stream ids handed out
+	mu       sync.Mutex
+	jobs     map[string]chan proto.JobResult
+	locks    map[uuid.UUID]chan struct{} // one deploy per service at a time
+	active   map[uuid.UUID]bool          // deployments with a run going: one never runs twice at once (#988)
+	reqs     map[uuid.UUID]Request
+	done     map[uuid.UUID]chan struct{}
+	actuals  map[uuid.UUID]proto.Actual
+	actualAt map[uuid.UUID]time.Time // when each server last said it (#1340)
+	steps    *Steps
+	builds   map[string]stepID             // running build jobs, to the step their output belongs to
+	follow   map[string]func([]string)     // running build jobs, to who follows their lines (#925)
+	logs     map[string]func(proto.JobLog) // RunJob callers that take a job's output
+	runs     map[uuid.UUID]*runState
+	streams  atomic.Uint32 // image copy stream ids handed out
 
 	pushMu sync.Mutex        // one push queued at a time
 	reg    *actions.Registry // for what the engine does on a person's behalf later (a rollback after a restore)
@@ -203,7 +204,7 @@ func NewEngine(ctx context.Context, d EngineDeps) (*Engine, error) {
 		return nil, err
 	}
 	return &Engine{d: d, jobs: map[string]chan proto.JobResult{}, locks: map[uuid.UUID]chan struct{}{},
-		active: map[uuid.UUID]bool{}, reqs: map[uuid.UUID]Request{}, done: map[uuid.UUID]chan struct{}{}, actuals: map[uuid.UUID]proto.Actual{},
+		active: map[uuid.UUID]bool{}, reqs: map[uuid.UUID]Request{}, done: map[uuid.UUID]chan struct{}{}, actuals: map[uuid.UUID]proto.Actual{}, actualAt: map[uuid.UUID]time.Time{},
 		steps: NewSteps(d.Pool, d.Box), builds: map[string]stepID{}, follow: map[string]func([]string){}, runs: map[uuid.UUID]*runState{},
 		logs: map[string]func(proto.JobLog){}}, nil
 }
@@ -279,6 +280,7 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 		}
 		e.mu.Lock()
 		e.actuals[serverID] = a
+		e.actualAt[serverID] = time.Now()
 		e.mu.Unlock()
 		if e.d.OnActual != nil {
 			go e.d.OnActual(context.WithoutCancel(ctx), serverID, a)
@@ -295,6 +297,14 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 			e.d.OnMessage(ctx, serverID, env)
 		}
 	}
+}
+
+// ActualSeen is Actual with when the server said it (#1340).
+func (e *Engine) ActualSeen(serverID uuid.UUID) (proto.Actual, time.Time, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	a, ok := e.actuals[serverID]
+	return a, e.actualAt[serverID], ok
 }
 
 // Actual returns what a server last said it runs.
