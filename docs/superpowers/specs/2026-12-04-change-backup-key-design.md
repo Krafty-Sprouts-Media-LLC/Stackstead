@@ -3,6 +3,9 @@
 Status: **design for review and the owner's approval. Nothing is built until both.**
 Round 2 (2026-12-04): the review's eight points and the owner's answers are folded in. The
 owner's answers: "All as recommended".
+Round 3 (2026-12-04): WAL generations with their own prefix; Start refused until the control
+server backup is on (owner: "Refuse to start"); kit keys keep the earlier generation; the code
+that learns generations; no offline-server wait (owner: "Drop it").
 
 ## What the key is today (checked in the code)
 
@@ -19,10 +22,26 @@ owner's answers: "All as recommended".
 2. **WAL archives.** They cannot be re-keyed, so the old key is **kept** as the "earlier key".
    - It stays wrapped only to helpers, never in plain form, until the last WAL file written with
      it is past the point-in-time window and pruned.
-   - **No gap at the switch.** Each database first makes a **new base backup under the new key**
-     while it goes on archiving WAL under the old key. Its WAL switches to the new key only once
-     that base backup has finished. Every second stays covered: before the switch by the old
-     base and WAL (earlier key), after it by the new base and WAL (new key).
+   - **Each key generation has its own WAL-G prefix**
+     (`…/wal/<service>/<timeline>/g<n>`). A WAL file is read with the key of the generation
+     whose prefix holds it, so one restore can use both keys, one for each prefix.
+   - **The switch, WAL first.** For each database:
+     1. WAL is switched to the new key and the new prefix first, at a segment boundary
+        (`pg_switch_wal()`). The last old-key segment is finished in the old prefix, and the
+        next segment goes to the new prefix under the new key.
+     2. Then a **new base backup** is taken under the new key, in the new prefix.
+
+     The new base needs only WAL from its own start onward, and all of that is under the new key.
+   - **How every second stays covered.**
+     - **Before the switch:** the old base, plus old-prefix WAL, read with the earlier key.
+     - **Between the switch and the end of the new base:** the old base, plus old-prefix WAL up to
+       the switch with the earlier key, then new-prefix WAL from the switch on with the new key.
+     - **After the new base:** the new base, plus new-prefix WAL, with the new key only.
+   - **Restore picks the key per WAL file, by generation.** `walgrestore.go`'s fetch step, which
+     runs WAL-G alone with no PostgreSQL, runs **once per generation** it needs. Each run is a
+     separate one-off with that generation's derived key and prefix, and all of them fetch into
+     the one fetch volume. The replay step is unchanged: it only copies files from that volume.
+     `walg.go:90` today sets one key per WAL-G run, and stays that way: one run, one generation.
    - A restore to a second before the switch picks the earlier key by itself.
    - The new kit says this and gives the date the earlier key stops being needed. It does
      **not** show the earlier key: a retired key is never shown again. While it is still needed,
@@ -52,6 +71,12 @@ in the dialog:
 ## Who may do it
 
 - **Owners only.** It is a new action, `backup.key.change`, with `RiskNeverAI`, so the assistant can never propose it.
+- **The control server backup must be on.** It is optional (`instance_backup.enabled`,
+  `platform.go:93-98`), and only an instance admin can turn it on. Start is **refused** while it
+  is off (owner, 2026-12-04, "Refuse to start"), with: "Changing the key needs the control
+  server's own backup, so a restore of the control server has the new key. An instance admin
+  turns it on in Control server settings, Backup." The check is made again at step 5b; if it was
+  turned off meanwhile, step 6 waits and the page says why.
 - **Re-authentication.** Before starting, the owner gives their password, plus a current code if two-step sign-in is on. These are the same checks as #36.
 - **Records.** Activity records each step. Every owner of the workspace is told when it starts and when it ends or stops.
 
@@ -61,7 +86,7 @@ The steps are recorded in a new table, `backup_key_changes`. It holds the worksp
 
 | # | State | What happens | What the person sees |
 |---|---|---|---|
-| 1 | `making` | A helper that holds the key makes a new one. It is wrapped to every helper as **generation n+1**, beside generation n (below), and to the owner's browser through a one-time key pair, as the kit does. | The **new kit**, as a file to download (below). |
+| 1 | `making` | A helper that holds the key makes a new one. It is wrapped as **generation n+1**, beside generation n, to **every server at once**, offline ones too: the helper wraps to each server's public key in `helper_backup_keys`, as `ShareKey` already does (`keys.go:207-276`), so nobody has to be online. It is also wrapped to the owner's browser through a one-time key pair, as the kit does. | The **new kit**, as a file to download (below). |
 | 2 | `saved` | The owner **uploads the downloaded kit file again**. The browser opens it, sends the new key wrapped to the helper's public key, and a helper checks it is the generation n+1 key; the control server still never sees it. Typing characters shown on screen would prove nothing (owner, Q3). Until then nothing changes in any storage, and Cancel just forgets the new key. | "Saved" |
 | 3 | `adding` | Each storage in turn: `restic key add`, authenticated with the current key. Restic gives the new key its id only when it is added, so the id cannot be recorded first. After a restart, the helper **first tries to open the repository with the new password**. If that works, the key is already there and is not added again; the id is then read from `restic key list` while opened with the new password, where restic marks the key in use, and recorded. New backups keep using the current key throughout. | "Adding the new key: 1 of 2 storages" |
 | 4 | `proving` | Each storage: open it with **only the new key**, list its points, and run the existing restore test on the newest point of each part. A failure stops here (see below). | "Proving: restore test of pg … passed" |
@@ -70,18 +95,12 @@ The steps are recorded in a new table, `backup_key_changes`. It holds the worksp
 | 6 | `removing` | Each storage: opened **with the new password** (restic will not remove the key in use, so the old one is never the one in use here), then `restic key remove` of the old key's id, read from `key list`. This is retried until it is done on every storage. | "Removing the old key: 2 of 2" |
 | 7 | `done` | The old key's wrap becomes "earlier key, kept for point-in-time until <date>". The bucket map README is written again. | "Changed. Your old kit no longer opens these backups." |
 
-Step 6 runs only when all of these hold:
+Step 6 runs only when both of these hold:
 - **every** storage has passed step 4;
-- **every** active server holds the generation n+1 wrap;
 - a control server backup containing the n+1 wraps has succeeded (step 5b).
 
-**A server that is offline.** It gets the n+1 wrap through `ShareKey` when it returns. Until it
-does, step 6 waits, because removing the old password would stop that server's backups.
-- After **24 hours** of waiting on a server, the page says so and offers two ways on:
-  - **"Wait for <server>"**;
-  - **"Go on without <server>"**: that server's backups stop until it returns and gets the new
-    wrap through `ShareKey`. The page says which apps that leaves unbacked.
-- Owners are told when the 24 hours pass. Nothing goes on by itself.
+Every server already holds the n+1 wrap from step 1, so no server, online or not, holds step 6
+back.
 
 ## Key generations (`backup_key_wraps`)
 
@@ -95,6 +114,19 @@ Today the primary key is `(workspace_id, server_id)`, so a server can hold one w
 Which wraps a server gets:
 - **During a change**, `ShareKey` gives a server that joins **both** generations: the current one
   for backups until step 5, and n+1 for everything after.
+
+The code that has to learn generations:
+- `WrappedFor` (`keys.go:192-199`): it takes the generation it wants. Restic jobs ask for
+  `backup_key_generation`; a WAL fetch asks for the generation of its prefix.
+- `ShareKey` (`keys.go:204-276`): today it skips any server that has **any** wrap
+  (`not exists … backup_key_wraps`). It must check **each generation in use** (the current one,
+  n+1 during a change, and the earlier one while kept) and wrap whichever is missing.
+- The wrap lookup in `pitr.go:100`: it takes the generation of the archive it reads or writes.
+- The queries in `generations.go:400` and `:419` that ask whether a server has a wrap: they ask
+  for the current generation.
+- The key-making job in `keys.go` (`insert into backup_key_wraps`, about line 137): it writes the
+  generation.
+- `bucketmap.go`: the README names the generation and the WAL prefix of each.
 - After step 7, a joining server gets the current generation, plus the earlier one while
   point-in-time still needs it.
 - A job is sent the wrap of the generation it needs: restic jobs get the current generation; a
@@ -104,13 +136,19 @@ Which wraps a server gets:
 
 - **Control server restart.** It resumes from the recorded state. Steps 3 and 6 check `key list` before acting.
 - **A storage is down.** Its step is retried, and the page names the storage: "Waiting for Backblaze B2: it did not answer at 14:02. Trying again every 10 minutes." Its backups go on with the current key, which still works everywhere.
+  - The owners are told when a storage has been down for **24 hours** during a change. That is
+    a notice only; nothing goes on by itself, and nothing is skipped.
+  - While a removal is still pending on a storage, the **old kit** (during step 6), or the
+    cancelled new kit (while cancelling), still opens that storage. The page says which kit, so
+    nobody throws it away early.
 - **The restore test fails in step 4.** The change stops and is reported. The new key is removed from every storage it was added to, and the current key stays as it was. Nothing was ever removed, so every point stays readable.
 - **Cancel.** It is possible in steps 1 to 4 and undoes as above. After step 5 it is not offered. Steps 5 to 7 only finish what has been proven.
 - **Cancel while a storage is down.** The new key may already be in a storage that cannot be
   reached right now. The n+1 wraps are **kept** until `restic key remove` of the new key is
-  confirmed on **every** storage it was added to. The page shows "Cancelling: waiting for
-  <storage>", and the same 24-hour rule applies. The wraps are never dropped while a repository
-  might still hold a key only they open.
+  confirmed on **every** storage it was added to. The removal opens each repository with the
+  **old** password, which is still the one in use, and removes the unused new one. The page
+  shows "Cancelling: waiting for <storage>", and owners are told after 24 hours. The wraps are
+  never dropped while a repository might still hold a key only they open.
 - **During a change**, adding or removing a storage is refused with "Finish or cancel the key change first", and so is starting a second change.
 
 ## A control server restored from before the change
@@ -129,8 +167,10 @@ unreadable. Two guards:
    - The owner uploads the kit file. The browser opens it and sends the key **wrapped to a
      helper's public key**, never in plain form, as step 2 does.
    - The helper checks the key opens **each** storage's repository (`restic snapshots`).
-   - Only then is it wrapped to every helper as the current generation, and the wraps it
-     replaces are dropped.
+   - Only then is it wrapped to every server as a **new current generation**.
+   - The wraps it replaces are **kept as the earlier generation**, because older WAL archives may
+     still need them, with the same until-date rule as after a change. They are dropped only
+     once no WAL archive needs them.
    - The action is recorded in Activity, and the owners are told.
    - When the key opens no storage, it is refused with "This kit's key does not open
      <storage>", and nothing changes.
@@ -175,11 +215,17 @@ It goes on the workspace's Settings, Backups, on the existing recovery kit line,
 - A WAL file from before the change restores with the earlier key, and one from after with the new key.
 - Refusals: a non-owner, the assistant, a wrong password, a wrong code, a second change, adding a storage during a change.
 - Step 6 waits until a control server backup with the n+1 wraps has succeeded.
+- Start is refused while the control server backup is off.
+- A server offline for the whole change gets the n+1 wrap in step 1 and backs up with it when
+  it returns.
+- After "Use a key from a recovery kit", WAL from before it still restores with the kept
+  earlier generation.
 - "Use a key from a recovery kit" on a control server restored from before the change opens
   every storage. A wrong kit is refused.
 - A server joining mid-change gets both generations.
-- At the switch, WAL keeps the old key until the new base backup finishes, and a restore to every
-  second across the switch works.
+- At the switch, WAL moves to the new prefix and key first, then the new base is taken. A restore
+  to a second before the switch, to one between the switch and the end of the new base, and to
+  one after it all work, the middle one fetching from both prefixes with both keys.
 - After a restart in step 3, the new password is tried before a second `key add`.
 - Cancelling while a storage is down keeps the n+1 wraps until removal is confirmed there.
 - A process listing during each job shows no key; logs and errors contain none.
@@ -192,7 +238,6 @@ Answered by the owner on 2026-12-04, "All as recommended":
 2. Backups pause only during the switch.
 3. Not the last 6 characters: the downloaded kit file is uploaded again.
 4. The control server's own key is later, in its own issue.
-
-New, for review:
-5. Is 24 hours the right wait for an offline server, or for a storage while cancelling, before
-   offering to go on without it? Default: 24 hours.
+5. (Round 3, owner: "Drop it") No offline-server wait and no "go on without" choice: step 1
+   wraps the new key to every server at once.
+6. (Round 3, owner: "Refuse to start") Start is refused until the control server backup is on.
