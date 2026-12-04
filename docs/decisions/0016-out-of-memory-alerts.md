@@ -1,6 +1,6 @@
 # 0016: Alerts on out-of-memory kills (#306)
 
-Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04, three rounds). This is the design only. It is built in this PR after review.
+Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04, four rounds). This is the design only. It is built in this PR after review.
 
 ## The question
 
@@ -38,16 +38,23 @@ The helper runs as root on the server, so it can read these three sources direct
 | database archive base backup (wal-g) | `walgbase.go:177` | 1 GB |
 | database restore (wal-g) | `walgrestore.go:347`, `:363` | 2 GB |
 | file jobs | `files.go:155`, `:208` | 256 MB |
-| the image builder (BuildKit) | `docker/builder.go:61`, `OOMKilled` read at `:324` | its set memory |
+| the image builder (BuildKit) | `docker/builder.go:61`, `OOMKilled` read at `:88` | its set memory |
 
 With every sample (each 15 s) the helper reads two counters from each tracked cgroup's `memory.events`. It sends how much each rose since the last sample:
 
 - `oom`: the container reached **its own cap** and the killer ran.
 - `oom_kill`: processes in it were killed, by **any** out-of-memory kill, its own cap's or the whole server's.
 
-On cgroup v1 the same counters are in `memory.oom_control`, read the same way. A counter that went down means the cgroup was made again (Docker restarted the copy), and the new value counts as the rise.
+A counter that went down means the cgroup was made again (Docker restarted the copy), and the new value counts as the rise.
 
-**How a cap kill is told from a server-wide kill, without the kernel log.** A kill in a container whose `oom` rose in the same read is a kill at its cap. A kill where only `oom_kill` rose is a server-wide kill that landed in it. The kernel log, when readable, confirms it per kill (`CONSTRAINT_MEMCG` or `CONSTRAINT_NONE`), but the counters decide alone when it is not. **A kill at a cap is never counted as server-wide**, whoever's cap it is. That includes caps Stackstead does not track: another program's container with a memory limit, or a systemd service with `MemoryMax`. A kernel line with `CONSTRAINT_MEMCG` is never server-wide, whichever cgroup it names.
+**On cgroup v1** there is no `oom` counter. `memory.oom_control` has only `oom_kill`, `under_oom` and `oom_kill_disable`, so on v1 the counters tell that a container lost processes, but not whether to its own cap or to the whole server. On v1, each kill is placed the way step 2 and step 3 below place a kill whose cgroup is gone:
+- **The kernel log line decides when there is one.**
+- **Otherwise the near-full test decides.** A kill counts as server-wide only when the server was near full in that sample. Otherwise it is at the container's cap, or, for a part with no cap, server-wide.
+- **Stackstead's own jobs and the builder** are always at their cap.
+
+Ubuntu 22.04 and later and Debian 12 use cgroup v2 by default, so v1 is the uncommon case.
+
+**How a cap kill is told from a server-wide kill, without the kernel log (cgroup v2).** A kill in a container whose `oom` rose in the same read is a kill at its cap. A kill where only `oom_kill` rose is a server-wide kill that landed in it. The kernel log, when readable, confirms it per kill (`CONSTRAINT_MEMCG` or `CONSTRAINT_NONE`), but the counters decide alone when it is not. **A kill at a cap is never counted as server-wide**, whoever's cap it is. That includes caps Stackstead does not track: another program's container with a memory limit, or a systemd service with `MemoryMax`. A kernel line with `CONSTRAINT_MEMCG` is never server-wide, whichever cgroup it names.
 
 **The server's own memory in each sample.** With every sample the helper also reads `MemAvailable` and `MemTotal` from `/proc/meminfo`. The server counts as **near full** in a sample when `MemAvailable` is under 5% of `MemTotal` in that sample or the one before. The kernel's server-wide killer runs only when memory is that short, so this is the test used wherever the kernel log is missing.
 
@@ -57,7 +64,7 @@ How the job's failure knows it was memory: a one-off is removed as soon as it en
 
 **A copy that is gone before the next read.** A copy killed at its own cap usually dies. The reconciler then removes it at once (`reconcile.go:430-439`), and its cgroup is gone before the next 15-second read. Docker's `oom` event does not say whether the kill was at its cap or server-wide. So kills are attributed in this order before the server count is looked at:
 
-1. **The counters at the moment of the event.** On Docker's `oom` event, the helper reads that container's `memory.events` at once, before handling the `die` that follows. When the cgroup is still there, the counters decide as above.
+1. **The counters at the moment of the event.** On Docker's `oom` event, the helper reads that container's `memory.events` at once, before handling the `die` that follows. When the cgroup is still there, the counters decide as above on cgroup v2 (on v1, see above).
 2. **The kernel log.** When the cgroup is already gone, the kernel log line for that kill decides, if it was read: `CONSTRAINT_MEMCG` for that container's cgroup (its `task_memcg`, and `oom_memcg` where the kernel prints it) is a kill at its cap, and `CONSTRAINT_NONE` is server-wide.
 3. **The paired events, and a guess only without the log.** With neither the counters nor the log line, the `oom` and `die` pair that `exits.go` already makes places the kill:
    - **In one of Stackstead's own jobs:** always at its cap. A job is a short task under a tight cap, removed at once, so its kill must never be left over to fire the server alert.
@@ -144,6 +151,7 @@ One PR, this one, after review:
 4. tests:
    - the counters, with a fake `/sys/fs/cgroup`, `/proc/vmstat` and kernel log;
    - a counter reset;
+   - cgroup v1: a kill decided by the kernel log line, and without it by the near-full test;
    - a copy gone before the read, attributed through its paired events, with no server alert;
    - a job at its cap, with its container still there (`OOMKilled`) and already gone (paired events): the job's failure names memory, and no alert is raised;
    - a part's kill told apart by the kernel log line before any guess;
