@@ -1,6 +1,6 @@
 # 0015: Managed ClickHouse (#715)
 
-Date: 2026-12-03. Status: proposed. This is the design only; it is built in the PRs listed under "Order of work".
+Date: 2026-12-03. Status: proposed, placed in 1.8.0 by the owner (2026-12-04). This is the design only: nothing for it is built in 1.7.0. It is built in 1.8.0, in the PRs listed under "Order of work".
 
 ## The question
 
@@ -28,7 +28,7 @@ Yes. ClickHouse becomes a database part like PostgreSQL's. Each item below follo
 
 ### 2. Configuration Stackstead writes
 
-Two files are mounted read-only, written the way Redis's `stackstead.conf` is (`databases.redisConfig`). Neither carries a password in the environment or in a command line:
+Two files are mounted read-only, written the way Redis's `stackstead.conf` is (`redisConfig` in `internal/databases/databases.go`). Neither carries a password in the environment or in a command line:
 
 - **`config.d/stackstead.xml`**:
   - `max_server_memory_usage_to_ram_ratio` is `0.8`. ClickHouse reads its cgroup's limit, so the ratio is of the part's memory limit, not of the server.
@@ -56,10 +56,12 @@ These are run by the helper through `clickhouse-client` inside the part, with th
 
 The app is given these automatic variables (base name `CLICKHOUSE`, with a second part suffixed `_<NAME>` as for `DATABASE_URL`):
 
-- `CLICKHOUSE_URL=http://app_<name>:<password>@<part>:8123/app_<name>`
+- `CLICKHOUSE_URL=http://app_<name>:<password>@<part>:8123/app_<name>`, with the password URL-encoded (as `DATABASE_URL`'s is), so any character in it is safe
 - `CLICKHOUSE_USER`
 - `CLICKHOUSE_PASSWORD`
 - `CLICKHOUSE_DATABASE`
+
+These are Stackstead's own names. Each analytics app reads its own names (one wants a URL, another a host, a user and a password apart), and which app reads which is settled per app in the importer step (section 7), not here. Until then a linked app gets the four above and the person maps them in Variables.
 
 The users live in ClickHouse's own access storage, inside the part's volume. Stackstead keeps the list (which app, which database, which user) as it does for PostgreSQL. After any restore it runs the list again, so a restored part never depends on whether a backup carried the users (section 4).
 
@@ -72,8 +74,11 @@ PostgreSQL is backed up with `pg_dump` piped into restic. ClickHouse has no dump
 1. **Check space.** The helper checks there is room on the part's volume for a copy of the data (`system.parts`, active bytes). If there isn't, the backup fails before it starts. The message says how much is needed and what is not lost: the last good backup stays.
 2. **Back up.** It runs `BACKUP ALL EXCEPT DATABASES system, INFORMATION_SCHEMA, information_schema TO Disk('stackstead_backups', '<id>')`.
    - The disk is a folder in a second volume that Stackstead owns (`db-<name>-backups`), allowed in `config.d`.
+   - The folder is owned by uid 101, the `clickhouse` user the image runs as, so the server can write there.
+   - This volume is left out of the part's volume backups: what is in it is sent to restic in step 4, and a copy of a half-written backup would be worth nothing.
+   - A backup that was interrupted (the helper or the server restarted) leaves its folder behind. The next run deletes every folder there before it starts, so a lost run never fills the disk.
    - ClickHouse takes each table as one consistent set of parts. Tables are not consistent with each other at one moment: an insert landing during the backup may be in one table and not another. Analytics apps write events, not linked records, so this is fine. The restore page says it.
-3. **Count.** In the same run, the helper counts every table's rows (`system.tables.total_rows` for MergeTree tables, `count()` for the rest) and the number of tables. The counts are saved with the backup, where PostgreSQL saves its table count.
+3. **Count.** The counts come from the backup itself, not from the running tables, which go on taking inserts and merging while the backup runs. In each table's folder in the backup, every part carries a `count.txt` with its rows; the helper sums them per table and counts the tables. The counts are saved with the backup, where PostgreSQL saves its table count. A table that is not MergeTree has no parts and no `count.txt`: it is listed as present, its rows not counted. The analytics apps keep their events in MergeTree tables.
 4. **Send to restic.** The folder goes to restic like a volume backup, through the same repository and keys. It is then deleted, whatever the result.
 
 **Restore.** Restore always goes into a fresh part or a copy, never over a running one:
@@ -82,7 +87,14 @@ PostgreSQL is backed up with `pg_dump` piped into restic. ClickHouse has no dump
 2. `restic restore` fills its backups folder.
 3. The helper runs `RESTORE ALL FROM Disk('stackstead_backups', '<id>')`, then the users from section 3.
 
-**The restore test** (the scheduled one in `backups/tests.go`) checks rows, not files. It restores into a throwaway part, counts every table's rows, and compares them with the counts saved at backup time. It passes only if every table is there with the same number of rows. This is the issue's "row counts, not file counts".
+**The restore test** (the scheduled one in `backups/tests.go`) checks rows, not files:
+
+1. It needs 1 GB free on the server for the throwaway part (its memory floor, and room for the data). If there isn't, the test is skipped with that reason, and the existing test-skipped alert says so. It is never run on a server that would run out.
+2. It restores into a throwaway part.
+3. It runs `SYSTEM STOP MERGES` on that part before counting, so merges started by the restore cannot move rows between parts while they are counted.
+4. It counts every table's rows and compares them with the counts saved at backup time. It passes only if every table is there with the same number of rows.
+
+This is the issue's "row counts, not file counts".
 
 **Point in time.** Not offered. ClickHouse has no write-ahead log to replay. The dashboard shows only the backups list for it, not the point-in-time picker.
 
@@ -121,9 +133,11 @@ PostgreSQL is backed up with `pg_dump` piped into restic. ClickHouse has no dump
 - **`BACKUP … TO Disk` and `RESTORE` work on the pinned LTS lines.** They do. The restore test proves it on every scheduled run, for every part.
 - **Docker Hub serves the pinned tag.** A pull that fails leaves the part on its current version (the existing deploy rule). A new part says the image could not be fetched.
 - **The volume has room for the backup copy.** Checked first (section 4). If there is no room, the backup fails with a message and the last good one stays.
+- **Each part in a backup carries its row count in `count.txt`.** True for MergeTree parts, which is what `BACKUP` copies. If a part had none, the backup's count for that table is marked unknown and the restore test fails it with that reason rather than passing it.
+- **The server has 1 GB free for the restore test.** Checked before each run. If not, the test is skipped with the reason and the test-skipped alert fires; the backups themselves go on.
 - **Access entities might not be in a backup.** The design does not depend on it: the users are re-created from Stackstead's list after every restore.
 
-## Order of work (one PR each, into the release branch they are planned for)
+## Order of work (one PR each, into release/1.8.0)
 
 1. **Engine and part.** Covers sections 1, 2, 3 and 5's terminal and danger checks.
    - `proto`, `databases.plan`, the config files and the memory floor.
