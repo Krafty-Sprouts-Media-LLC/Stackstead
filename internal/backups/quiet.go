@@ -41,6 +41,11 @@ func Quiet(err error) string {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		c := s[i]
+		if q := otherQuote(s[i:]); q {
+			// A translated message quotes with other marks: hide the rest.
+			b.WriteString("«…»")
+			return strings.TrimSpace(b.String())
+		}
 		switch {
 		case c == '"' && schemaWords[lastWord(s[:i])]:
 			end := strings.IndexByte(s[i+1:], '"')
@@ -63,6 +68,31 @@ func Quiet(err error) string {
 		}
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// otherQuotes are the quote marks translated messages use.
+var otherQuotes = []string{"»", "«", "“", "”", "„", "‘", "’", "‹", "›"}
+
+func otherQuote(s string) bool {
+	for _, q := range otherQuotes {
+		if strings.HasPrefix(s, q) {
+			return true
+		}
+	}
+	return false
+}
+
+// errorFirst puts the line that says what failed first: pg_restore first
+// says where it was ("while PROCESSING TOC", "from TOC entry"), and only
+// then "error: COPY failed for table ...". Quiet keeps the first line.
+func errorFirst(msg string) string {
+	lines := strings.Split(msg, "\n")
+	for i, l := range lines {
+		if strings.Contains(l, "error:") {
+			return strings.Join(append(append([]string{l}, lines[:i]...), lines[i+1:]...), "\n")
+		}
+	}
+	return msg
 }
 
 // lastWord is the word just before the end of s, lower case.

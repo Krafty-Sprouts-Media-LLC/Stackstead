@@ -31,6 +31,10 @@ func TestQuietKeepsNoRowData(t *testing.T) {
 		{"could not list the backups (check the storage's access keys and the kit): Fatal: unable to open 'alice@example.com'",
 			"could not list the backups (check the storage's access keys and the kit): Fatal: unable to open '…'"},
 		{"The specified key 'stackstead/w/people.csv' does not exist", "The specified key '…'"},
+		// Translated messages quote with other marks (the server's locale).
+		{"ERROR:  ungültige Eingabesyntax für Typ integer: »alice@example.com«", "ERROR:  ungültige Eingabesyntax für Typ integer: «…»"},
+		{"ERREUR:  syntaxe en entrée invalide pour le type integer : « alice@example.com »", "ERREUR:  syntaxe en entrée invalide pour le type integer : «…»"},
+		{"ERROR: for type integer: “alice”", "ERROR: for type integer: «…»"},
 		{"plain error", "plain error"},
 	} {
 		if got := backups.Quiet(errors.New(c.in)); got != c.want {
@@ -39,5 +43,18 @@ func TestQuietKeepsNoRowData(t *testing.T) {
 	}
 	if backups.Quiet(nil) != "" {
 		t.Error("nil")
+	}
+}
+
+// pg_restore says where it was before what failed: the error comes first,
+// so the first line Quiet keeps names the table (#1316).
+func TestErrorFirstNamesTheTable(t *testing.T) {
+	out := "pg_restore: while PROCESSING TOC:\npg_restore: from TOC entry 3401; 0 16390 TABLE DATA people stackstead\npg_restore: error: COPY failed for table \"people\": ERROR:  invalid input syntax for type integer: \"alice@example.com\"\nCONTEXT:  COPY people, line 1"
+	got := backups.Quiet(errors.New(backups.ErrorFirst(out)))
+	if want := `pg_restore: error: COPY failed for table "people": ERROR:  invalid input syntax for type integer: "…"`; got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+	if backups.ErrorFirst("no error line") != "no error line" {
+		t.Fatal("changed a message with no error line")
 	}
 }
