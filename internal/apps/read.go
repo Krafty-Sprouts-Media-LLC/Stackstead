@@ -156,6 +156,9 @@ func Read(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	if p.Todo == nil {
 		p.Todo = []string{}
 	}
+	if p.Shared, _ = sharedVars(p); p.Shared == nil {
+		p.Shared = []SharedVar{}
+	}
 	return p, err
 }
 

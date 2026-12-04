@@ -59,6 +59,8 @@ export type Proposal = {
 	/** The Compose file read, and every one the repository has, to read another (#1127). */
 	composeFile?: string
 	composeFiles?: string[]
+	/** Variables every app part sets the same, offered as one value (#1088). */
+	shared?: { name: string; parts: string[] }[]
 	name: string
 	found: string[]
 	parts: Part[]

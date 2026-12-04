@@ -43,6 +43,10 @@ type CreateInput struct {
 	// into words; empty runs none. Not sent, only a step the repository
 	// declares itself is saved, never one Stackstead guessed.
 	ReleaseStep *[]string `json:"releaseStep,omitempty"`
+	// Share names variables every app part sets the same that the person
+	// chose to make one value for the app (#1088). Only names the parts, as
+	// made, still all set the same are shared.
+	Share []string `json:"share,omitempty"`
 }
 
 // SharedRepo is a repository GitHub shares with the workspace, by its ids.
@@ -355,6 +359,13 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		return actions.Result{}, err
 	}
 	ids := map[string]uuid.UUID{}
+	_, same := sharedVars(p)
+	shared := map[string]compose.PlannedVar{}
+	for _, n := range in.Share {
+		if v, ok := same[n]; ok {
+			shared[n] = v
+		}
+	}
 	var made []string
 	dbIDs := []uuid.UUID{}
 	for _, x := range p.Parts {
@@ -370,6 +381,7 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 			}
 		default:
 			ps := partService(x, p)
+			ps.Vars = slices.DeleteFunc(ps.Vars, func(v compose.PlannedVar) bool { _, ok := shared[v.Name]; return ok })
 			id, err = compose.CreateApp(ctx, tx, box, c.WorkspaceID, envID, ps)
 			if err == nil && x.Kind == KindBuild {
 				err = useGit(ctx, tx, id, in.Repo, x)
@@ -415,7 +427,7 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	// deploys overlapped and the app's was refused ("A deploy of postgres is
 	// already running"). Only a database no part reaches is started alone.
 	dbIDs = slices.DeleteFunc(dbIDs, func(id uuid.UUID) bool { return linked[id] })
-	if err := setVars(ctx, tx, box, c.WorkspaceID, envID, p, in.Values, ids); err != nil {
+	if err := setVars(ctx, tx, box, c.WorkspaceID, envID, p, in.Values, ids, shared); err != nil {
 		return actions.Result{}, err
 	}
 	// The app standard: the app's To do, and what it keeps that is not the
@@ -545,7 +557,7 @@ func useGit(ctx context.Context, tx pgx.Tx, id uuid.UUID, repo Repo, x Part) err
 
 // setVars sets the variables the proposal says Stackstead or the person
 // fills, for the app parts it made.
-func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID, p Proposal, values map[string]string, ids map[string]uuid.UUID) error {
+func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID, p Proposal, values map[string]string, ids map[string]uuid.UUID, shared map[string]compose.PlannedVar) error {
 	port := 0
 	for _, x := range p.Parts {
 		if x.Kind == KindBuild && x.Public && port == 0 && ids[x.Name] != uuid.Nil {
@@ -561,7 +573,24 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 			own = append(own, ids[x.Name])
 		}
 	}
+	// A variable every part set the same, made one value for the app
+	// (#1088): what the parts set, in place of the example's.
+	for _, name := range slices.Sorted(maps.Keys(shared)) {
+		v := shared[name]
+		meta := variables.Meta{Version: 1, Secret: v.Secret || secretName(name), Expand: v.Expand, LimitedTo: own, ForApp: len(own) > 0}
+		value := v.Value
+		if typed := strings.TrimSpace(values[name]); typed != "" {
+			// What the person typed on the page, sealed as any typed value.
+			value, meta.Secret, meta.Expand = typed, true, false
+		}
+		if err := variables.Insert(ctx, tx, box, ws, env, nil, name, value, meta); err != nil {
+			return err
+		}
+	}
 	for _, v := range p.Vars {
+		if _, ok := shared[v.Name]; ok {
+			continue
+		}
 		var value string
 		meta := variables.Meta{Version: 1, Secret: secretName(v.Name), LimitedTo: own, ForApp: len(own) > 0}
 		alias, isAlias := dbAlias(v.Name, "postgres")
