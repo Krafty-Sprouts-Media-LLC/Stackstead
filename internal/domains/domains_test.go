@@ -13,15 +13,17 @@ import (
 
 func TestTemporaryAddress_Format(t *testing.T) {
 	for _, tc := range []struct{ svc, env, ip, want string }{
-		{"booking-api", "production", "203.0.113.7", "booking-api.203-0-113-7.sslip.io"},
+		{"booking-api", "", "203.0.113.7", "booking-api.203-0-113-7.sslip.io"},
 		{"booking-api", "staging", "203.0.113.7", "booking-api-staging.203-0-113-7.sslip.io"},
-		{"web", "production", "2a01:4f8::1", "web.2a01-4f8--1.sslip.io"},
+		// A copy named production that isn't marked is a copy like any other (#1351).
+		{"booking-api", "production", "203.0.113.7", "booking-api-production.203-0-113-7.sslip.io"},
+		{"web", "", "2a01:4f8::1", "web.2a01-4f8--1.sslip.io"},
 	} {
 		if got := domains.TemporaryHost(tc.svc, tc.env, net.ParseIP(tc.ip)); got != tc.want {
 			t.Errorf("TemporaryHost(%s, %s, %s) = %q, want %q", tc.svc, tc.env, tc.ip, got, tc.want)
 		}
 	}
-	if domains.TemporaryHost("web", "production", nil) != "" {
+	if domains.TemporaryHost("web", "", nil) != "" {
 		t.Fatal("an address was made without the server's IP")
 	}
 }
