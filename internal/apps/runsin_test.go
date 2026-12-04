@@ -24,7 +24,7 @@ func TestRunsIn(t *testing.T) {
 		{"only it over the whole context", "FROM node:22\nWORKDIR /app\nCOPY . .\nCOPY web/ .\n", true},
 		{"piecemeal by full path", "FROM node:22\nWORKDIR /app\nCOPY web/src /app/src\n", true},
 	} {
-		if got := runsIn(c.dockerfile, "web"); got != c.want {
+		if got := runsIn(c.dockerfile, "", "web"); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}

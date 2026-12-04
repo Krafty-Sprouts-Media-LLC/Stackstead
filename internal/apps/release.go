@@ -103,26 +103,75 @@ func proposeRelease(p *Proposal, all map[string]bool, readFile func(string) []by
 			continue
 		}
 		p.ReleaseIn = x.Name
-		if !runsIn(string(readFile(b[0])), rel) {
+		if !runsIn(string(readFile(b[0])), b[2], rel) {
 			p.ReleaseStep = []string{"sh", "-c", "cd " + rel + " && " + strings.Join(p.ReleaseStep, " ")}
 		}
 		return
 	}
 }
 
-// runsIn says a Dockerfile's final stage, where the release step runs, puts
+// stageOf is the lines of the stage named target (#1296), or of the last
+// stage when target is "" or not found, after those of the stage it is
+// built FROM: Docker carries that stage's WORKDIR and files down.
+func stageOf(lines []string, target string) []string {
+	own, start := ownStage(lines, target)
+	if start < 0 {
+		return own
+	}
+	f := strings.Fields(lines[start])[1:]
+	for len(f) > 0 && strings.HasPrefix(f[0], "--") {
+		f = f[1:]
+	}
+	if len(f) == 0 {
+		return own
+	}
+	for _, l := range lines[:start] {
+		if isStage(l, f[0]) {
+			return slices.Concat(stageOf(lines[:start], f[0]), own)
+		}
+	}
+	return own
+}
+
+// ownStage is the lines of a stage alone, and where its FROM line is (-1
+// when the Dockerfile has none).
+func ownStage(lines []string, target string) ([]string, int) {
+	start, end := -1, len(lines)
+	for i, l := range lines {
+		f := strings.Fields(l)
+		if len(f) == 0 || !strings.EqualFold(f[0], "FROM") {
+			continue
+		}
+		if start >= 0 && target != "" {
+			end = i
+			break
+		}
+		if target == "" || isStage(l, target) {
+			start = i
+		}
+	}
+	switch {
+	case start < 0 && target != "":
+		return ownStage(lines, "")
+	case start < 0:
+		return lines, -1
+	}
+	return lines[start+1 : end], start
+}
+
+// isStage says a FROM line starts the stage named target.
+func isStage(from, target string) bool {
+	f := strings.Fields(from)
+	return len(f) >= 3 && strings.EqualFold(f[len(f)-2], "AS") && strings.EqualFold(f[len(f)-1], target)
+}
+
+// runsIn says a Dockerfile's stage target (the final one when ""), where the release step runs, puts
 // folder rel of its build context where its commands run: it works in it
 // (WORKDIR …/rel) or copies only it there (COPY rel/ ., or another stage's
 // …/rel). Copied into a folder of its own (COPY rel ./rel), it is not.
-func runsIn(dockerfile, rel string) bool {
+func runsIn(dockerfile, target, rel string) bool {
 	rel = strings.Trim(strings.TrimPrefix(rel, "./"), "/")
-	lines := strings.Split(dockerfile, "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if f := strings.Fields(lines[i]); len(f) > 0 && strings.EqualFold(f[0], "FROM") {
-			lines = lines[i+1:]
-			break
-		}
-	}
+	lines := stageOf(strings.Split(dockerfile, "\n"), target)
 	// whole: the whole context is where it works, so a file of rel
 	// copied there does not bring the rest of rel with it.
 	workdir, here, whole := "", false, false
@@ -192,12 +241,21 @@ func firstBuilt(parts []Part) string {
 	return ""
 }
 
-// builtFrom is the Dockerfile and folder a part is built from.
-func builtFrom(x Part) [2]string {
+// builtFrom is the Dockerfile, folder and stage a part is built from.
+func builtFrom(x Part) [3]string {
 	if x.Planned != nil && x.Planned.Build != nil {
-		return [2]string{x.Planned.Build.Dockerfile, x.Planned.Build.Context}
+		return [3]string{x.Planned.Build.Dockerfile, x.Planned.Build.Context, x.Planned.Build.Target}
 	}
-	return [2]string{x.Dockerfile, x.Context}
+	return [3]string{x.Dockerfile, x.Context, x.Target}
+}
+
+// builtWhat says what a part is built from: "`Dockerfile`", or "the
+// `worker` stage of `Dockerfile`" when it builds a stage (#1296).
+func builtWhat(x Part) string {
+	if x.Target != "" {
+		return "the `" + x.Target + "` stage of `" + x.Dockerfile + "`"
+	}
+	return "`" + x.Dockerfile + "`"
 }
 
 // fromGroups takes the release step the Compose file declares. Add an app
@@ -287,7 +345,7 @@ func fromCommands(p *Proposal) bool {
 			if p.ReleaseIn == "" {
 				p.ReleaseIn = firstBuilt(p.Parts)
 				if p.ReleaseIn != "" {
-					p.Warnings = append(p.Warnings, "`"+x.Name+"` is built from `"+builtFrom(*x)[0]+"`, which no part that runs is, so its release step runs in `"+p.ReleaseIn+
+					p.Warnings = append(p.Warnings, "`"+x.Name+"` is built from "+builtWhat(*x)+", which no part that runs is, so its release step runs in `"+p.ReleaseIn+
 						"`'s image. If that image cannot run it, clear the step: `"+x.Name+"` is then made as a part.")
 				}
 			}
@@ -517,8 +575,8 @@ func keepReleasePart(p *Proposal, saved []string) bool {
 	for i := range p.Parts {
 		x := &p.Parts[i]
 		if x.Name == p.releasePart && x.Kind == KindLeftOut && x.Planned != nil && x.Planned.Build != nil {
-			x.Kind, x.Dockerfile, x.Context = KindBuild, x.Planned.Build.Dockerfile, x.Planned.Build.Context
-			x.What = "Built from `" + x.Dockerfile + "`, started as `" + strings.Join(x.Command, " ") + "`, with no address"
+			x.Kind, x.Dockerfile, x.Context, x.Target = KindBuild, x.Planned.Build.Dockerfile, x.Planned.Build.Context, x.Planned.Build.Target
+			x.What = "Built from " + builtWhat(*x) + ", started as `" + strings.Join(x.Command, " ") + "`, with no address"
 			return true
 		}
 	}

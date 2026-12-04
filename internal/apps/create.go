@@ -98,7 +98,7 @@ func apply(p *Proposal, edits []Part) error {
 			}
 		case x.Kind == KindLeftOut && e.Kind != KindLeftOut && x.Planned != nil && x.Planned.Build != nil:
 			// A proxy built from the repository, kept: built again.
-			x.Kind, x.Dockerfile, x.Context = KindBuild, x.Planned.Build.Dockerfile, x.Planned.Build.Context
+			x.Kind, x.Dockerfile, x.Context, x.Target = KindBuild, x.Planned.Build.Dockerfile, x.Planned.Build.Context, x.Planned.Build.Target
 		case x.Kind == KindLeftOut && e.Kind != KindLeftOut && x.Planned != nil:
 			x.Kind, x.Image, x.Tag = KindImage, x.Planned.Image, x.Planned.Tag
 		case x.Kind != KindLeftOut && e.Kind == KindLeftOut:
@@ -531,7 +531,7 @@ func partService(x Part, p Proposal) compose.PlannedService {
 // useGit makes the repository the source in use for a part built from it.
 func useGit(ctx context.Context, tx pgx.Tx, id uuid.UUID, repo Repo, x Part) error {
 	src := services.Source{Active: services.SourceGit, Git: services.GitSource{InstallationID: repo.InstallationID, RepoID: repo.ID, FullName: repo.FullName,
-		Builder: x.Builder, Dockerfile: x.Dockerfile, Context: x.Context}}
+		Builder: x.Builder, Dockerfile: x.Dockerfile, Context: x.Context, Target: x.Target}}
 	b, err := json.Marshal(src)
 	if err != nil {
 		return err
