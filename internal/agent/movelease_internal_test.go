@@ -148,16 +148,24 @@ func (d *leaseDocker) running(id string) bool {
 }
 
 type leaseWorld struct {
-	t   *testing.T
-	d   *leaseDocker
-	r   *Reconciler
-	now time.Time
-	dir string
+	t     *testing.T
+	d     *leaseDocker
+	r     *Reconciler
+	now   time.Time
+	dir   string
+	tgURL string
+	tg    []proto.MoveTelegram
 }
 
 func newLeaseWorld(t *testing.T) *leaseWorld {
 	t.Helper()
-	w := &leaseWorld{t: t, d: newLeaseDocker(), now: time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC), dir: t.TempDir()}
+	// A short folder: the "move end" socket lives in it.
+	dir, err := os.MkdirTemp("", "ssl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	w := &leaseWorld{t: t, d: newLeaseDocker(), now: time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC), dir: dir}
 	w.restart()
 	des := proto.Desired{Revision: 1, Services: []proto.DesiredService{
 		{ID: "cache", Name: "cache", Image: "redis:8", Replicas: 1},
@@ -184,6 +192,8 @@ func (w *leaseWorld) restart() {
 		w.t.Fatal(err)
 	}
 	r.Now = func() time.Time { return w.now }
+	r.MotdPath = filepath.Join(w.dir, "motd.d", "stackstead-move")
+	r.TelegramURL = w.tgURL
 	w.r = r
 }
 
@@ -195,7 +205,7 @@ func (w *leaseWorld) job(op string, q proto.MoveQuietJob) proto.JobResult {
 
 func (w *leaseWorld) arm() {
 	w.t.Helper()
-	res := w.job(proto.MoveQuietArm, proto.MoveQuietJob{App: "Shop", To: "B", ForMs: (10 * time.Minute).Milliseconds(),
+	res := w.job(proto.MoveQuietArm, proto.MoveQuietJob{App: "Shop", To: "B", From: "A", Telegram: w.tg, ForMs: (10 * time.Minute).Milliseconds(),
 		Redis: []proto.DBRef{{ServiceID: "cache", Engine: "redis"}}, Stop: []string{"files"}, Services: []string{"cache", "files", "web"}})
 	if !res.OK || !res.MoveQuiet.Quiet {
 		w.t.Fatalf("arm: %+v %+v", res, res.MoveQuiet)
