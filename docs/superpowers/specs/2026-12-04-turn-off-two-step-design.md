@@ -1,6 +1,6 @@
 # Turning off your own two-step sign-in (#36): design
 
-Status: design for review. Nothing is built until it is reviewed.
+Status: **approved by the owner (2026-12-05, "approved both").** Built in #1380.
 
 ## What exists today
 
