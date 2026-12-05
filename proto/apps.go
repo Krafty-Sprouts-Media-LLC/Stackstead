@@ -365,6 +365,8 @@ type Job struct {
 	DBUser *DBUserJob `json:"dbUser,omitempty"`
 	// DBMake is another database made in a PostgreSQL part (proto/dbuser.go).
 	DBMake *DBMakeJob `json:"dbMake,omitempty"`
+	// MoveCheck is the look inside before a move (proto/move.go).
+	MoveCheck *MoveCheckJob `json:"moveCheck,omitempty"`
 	// Files is one operation on a volume (proto/files.go).
 	Files *FilesJob `json:"files,omitempty"`
 	// DiskClear is the images a JobDiskClear removes (proto/disk.go).
@@ -403,6 +405,8 @@ type JobResult struct {
 	DBQuery *DBQueryResult `json:"dbQuery,omitempty"`
 	// DBUser is a JobDBUser's answer.
 	DBUser *DBUserResult `json:"dbUser,omitempty"`
+	// MoveCheck is what a JobMoveCheck found (proto/move.go).
+	MoveCheck *MoveCheckResult `json:"moveCheck,omitempty"`
 	// Disk is what a JobDiskReport found; Cleared is what a JobDiskClear did.
 	Disk    *DiskReport  `json:"disk,omitempty"`
 	Cleared *DiskCleared `json:"cleared,omitempty"`

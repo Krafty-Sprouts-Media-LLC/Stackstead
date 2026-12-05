@@ -220,13 +220,13 @@ func (r *Reconciler) dbUser(ctx context.Context, j proto.Job) proto.JobResult {
 		return fail("The user's name is not one Stackstead makes.")
 	case !pgIdentRe.MatchString(owner) || !pgIdentRe.MatchString(db):
 		return fail("The database's owner user or name has characters Stackstead does not write into commands.")
-	case u.Op != proto.DBUserDrop && !passwordRe.MatchString(u.Password):
+	case u.Op != proto.DBUserDrop && u.Op != proto.DBUserGive && !passwordRe.MatchString(u.Password):
 		return fail("The password is not one Stackstead makes.")
 	}
 	switch u.Op {
 	case proto.DBUserProve:
 		return r.proveUser(ctx, j, res, fail)
-	case proto.DBUserMake, proto.DBUserEnsure, proto.DBUserDrop:
+	case proto.DBUserMake, proto.DBUserEnsure, proto.DBUserDrop, proto.DBUserGive:
 	default:
 		return fail("Unknown user job: " + u.Op + ".")
 	}
@@ -241,6 +241,12 @@ func (r *Reconciler) dbUser(ctx context.Context, j proto.Job) proto.JobResult {
 	if !waitPostgres(ctx, ex, name, owner, db) {
 		res.DBUser.Starting = true
 		return fail(StartingUpWords)
+	}
+	if u.Op == proto.DBUserGive {
+		if err := giveToDataRole(ctx, execIn(ex, name), u.User, owner, u.Database.PGAll()); err != nil {
+			return fail("What " + u.User + " owns could not be given to the data role " + err.Error())
+		}
+		return res
 	}
 	var verifier string
 	if u.Op != proto.DBUserDrop {

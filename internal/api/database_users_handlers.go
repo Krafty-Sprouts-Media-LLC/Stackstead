@@ -22,6 +22,8 @@ type DBUsers interface {
 	ChangePassword(ctx context.Context, pc databases.PasswordChange)
 	// Retry puts an app's own user back and signs in with it now (Try again).
 	Retry(ctx context.Context, ws, databaseID, appID uuid.UUID) error
+	// Give gives what an app's own user owns to the data role (#546).
+	Give(ctx context.Context, ws, databaseID, appID uuid.UUID) error
 }
 
 func (s *server) mountDatabaseUsers(h func(string, http.HandlerFunc)) {
@@ -29,6 +31,36 @@ func (s *server) mountDatabaseUsers(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/databases/{id}/users", s.requireAuth(s.requireWorkspace(s.databaseUsers)))
 	h("POST /api/v1/workspaces/{ws}/databases/{id}/users/{app}/password", sess(s.databasePassword))
 	h("POST /api/v1/workspaces/{ws}/databases/{id}/users/{app}/retry", sess(s.databaseUserRetry))
+	h("POST /api/v1/workspaces/{ws}/databases/{id}/users/{app}/give", sess(s.databaseUserGive))
+}
+
+// databaseUserGive is "Give them to the data role" before a move (#546):
+// what the app's own user owns goes to the data role. It answers when it
+// is done: ok, or why it failed.
+func (s *server) databaseUserGive(w http.ResponseWriter, r *http.Request) {
+	id, err1 := uuid.Parse(r.PathValue("id"))
+	app, err2 := uuid.Parse(r.PathValue("app"))
+	if err1 != nil || err2 != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	if s.DBUsers == nil {
+		WriteError(w, invalid("Giving to the data role is not available on this control server."), s.Logf)
+		return
+	}
+	out, err := s.Actions.Execute(r.Context(), "database.user.give", callFor(r, mustJSON(map[string]any{"databaseId": id, "serviceId": app})))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	ug := out.(databases.UserGive)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
+	defer cancel()
+	if err := s.DBUsers.Give(ctx, workspaceFrom(r), ug.DatabaseID, ug.ServiceID); err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
 func (s *server) databaseUsers(w http.ResponseWriter, r *http.Request) {
