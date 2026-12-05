@@ -574,7 +574,9 @@ func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch
 		return r.failStep(ctx, key, err.Error())
 	}
 	job.Push = target
-	if job.Preview, job.NoCache, err = r.e.previewBuild(ctx, r.d.EnvironmentID); err != nil {
+	if job.Preview, job.NoCache, err = r.e.previewBuild(ctx, r.d.EnvironmentID, server); errors.Is(err, ErrNoPreviewBuilder) {
+		return r.failStep(ctx, key, noPreviewBuilder)
+	} else if err != nil {
 		return r.failStep(ctx, key, err.Error())
 	}
 	// The deploy log says a build is under way and keeps saying so: a build can
@@ -1191,10 +1193,21 @@ func (e *Engine) buildPush(ctx context.Context, ws, env uuid.UUID, image string)
 // previewBuild says whether env's builds are a pull request's preview's,
 // built only in the server's preview builder, and whether without the
 // build cache: an outside pull request's, or one whose preview row is
-// missing (#1306, decision 0019 "Builds").
-func (e *Engine) previewBuild(ctx context.Context, env uuid.UUID) (preview, noCache bool, err error) {
+// missing (#1306, decision 0019 "Builds"). A preview is refused on a
+// server whose helper has no preview builder: it would ignore the mark and
+// build with production's cache (owner's review of #1403, 1).
+func (e *Engine) previewBuild(ctx context.Context, env, server uuid.UUID) (preview, noCache bool, err error) {
 	err = e.d.Pool.QueryRow(ctx, `select e.pull_request is not null,
 			e.pull_request is not null and coalesce((select p.copy_outside from previews p where p.environment_id = e.id), true)
 		from environments e where e.id = $1`, env).Scan(&preview, &noCache)
+	if err == nil && preview && (e.d.PreviewBuilder == nil || !e.d.PreviewBuilder(server)) {
+		return preview, noCache, ErrNoPreviewBuilder
+	}
 	return preview, noCache, err
 }
+
+// ErrNoPreviewBuilder is why a preview isn't built on a server whose helper
+// has no preview builder; the deploy says noPreviewBuilder.
+var ErrNoPreviewBuilder = errors.New("the server's helper has no preview builder")
+
+const noPreviewBuilder = "This server's helper can't build previews apart from the apps, so the preview was not built. Update the helper on this server (Servers, then the server, then Update)."

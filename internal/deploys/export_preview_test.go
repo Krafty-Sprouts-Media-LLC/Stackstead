@@ -14,6 +14,6 @@ func BuildPushFor(ctx context.Context, e *Engine, ws, env uuid.UUID, image strin
 }
 
 // PreviewBuildOf is how env's builds run, for a test.
-func PreviewBuildOf(ctx context.Context, e *Engine, env uuid.UUID) (preview, noCache bool, err error) {
-	return e.previewBuild(ctx, env)
+func PreviewBuildOf(ctx context.Context, e *Engine, env, server uuid.UUID) (preview, noCache bool, err error) {
+	return e.previewBuild(ctx, env, server)
 }

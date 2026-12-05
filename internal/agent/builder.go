@@ -474,7 +474,8 @@ func (b *Builder) wall(ctx context.Context) error {
 }
 
 // Rewall is Heal's check of the preview builder (owner's review of #1401,
-// 2): once its network has been walled, every heal (and so every lost wall,
+// 2): once its network has been walled, or its container is there from an
+// earlier run of the helper, every heal (and so every lost wall,
 // such as a firewalld reload) puts the walls back. When they can't be, the
 // builder container is stopped and removed, with any build in it: it never
 // keeps running unwalled. The next preview build makes it again, walls
@@ -483,8 +484,20 @@ func (b *Builder) Rewall(ctx context.Context) error {
 	b.mu.Lock()
 	walled := b.walled
 	b.mu.Unlock()
-	if b.Network == "" || !walled {
+	if b.Network == "" {
 		return nil
+	}
+	if !walled {
+		// A builder container left by an earlier run of the helper is
+		// walled now, at the first heal, not at the next preview build
+		// (owner's review of #1403, 4).
+		st, err := b.Driver.BuilderState(ctx, b.name())
+		if err != nil {
+			return fmt.Errorf("could not check the preview builder: %w", err)
+		}
+		if !st.Exists {
+			return nil
+		}
 	}
 	err := b.wall(ctx)
 	if err == nil {

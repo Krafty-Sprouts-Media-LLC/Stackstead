@@ -228,7 +228,8 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 	if d != nil {
 		d.WALSpoolRoot = agent.DefaultWALSpoolRoot
 		// Previews' walls (#1306): iptables, as Docker writes its own.
-		walls = &agent.Walls{Run: agent.ExecCommand, Restore: agent.IptablesRestore}
+		walls = &agent.Walls{Run: agent.ExecCommand, Restore: agent.IptablesRestore,
+			IPv6: agent.HostHasIPv6, DisableIPv6: agent.DisableBridgeIPv6}
 		d.Walls = walls
 	}
 	if err != nil {

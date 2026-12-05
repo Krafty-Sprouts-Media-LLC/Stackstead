@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -142,8 +143,11 @@ func Clone(ctx context.Context, dst string, j proto.BuildJob, log func(string)) 
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return err
 	}
-	st := filesystem.NewStorage(osfs.New(gitDir), cache.NewObjectLRUDefault())
-	repo, err := git.Init(st, osfs.New(dst))
+	// Both are bound to their folder: a symlink in the repository can't make
+	// the checkout read or write anywhere else on the server (owner's review
+	// of #1403, 2).
+	st := filesystem.NewStorage(osfs.New(gitDir, osfs.WithBoundOS()), cache.NewObjectLRUDefault())
+	repo, err := git.Init(st, osfs.New(dst, osfs.WithBoundOS()))
 	if err != nil {
 		return err
 	}
@@ -185,10 +189,42 @@ func Clone(ctx context.Context, dst string, j proto.BuildJob, log func(string)) 
 		return err
 	}
 	log(fmt.Sprintf("Checked out commit %s in %.1f s.", short, time.Since(start).Seconds()))
+	if j.Preview {
+		// A pull request's files are read on the server before they reach
+		// the walled builder (Railpack's plan, the checks below): none may
+		// lead outside the checkout.
+		if err := linksInside(dst); err != nil {
+			return err
+		}
+	}
 	if err := checkUnfetched(dst, j.Context, log); err != nil {
 		return err
 	}
 	return nil
+}
+
+// linksInside refuses a checkout with a symlink that leads outside it, or
+// to nothing (which a later write could follow out), as the kernel would
+// follow it now.
+func linksInside(dst string) error {
+	root, err := filepath.EvalSymlinks(dst)
+	if err != nil {
+		return err
+	}
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.Type()&fs.ModeSymlink == 0 {
+			return err
+		}
+		rel, _ := filepath.Rel(root, path)
+		real, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return sentence("The link " + filepath.ToSlash(rel) + " in this pull request leads to nothing, so its preview was not built. Remove it, or point it at a file in the repository.")
+		}
+		if in, rerr := filepath.Rel(root, real); rerr != nil || in == ".." || strings.HasPrefix(in, ".."+string(filepath.Separator)) {
+			return sentence("The link " + filepath.ToSlash(rel) + " in this pull request leads outside the repository, so its preview was not built. Remove it, or point it at a file in the repository.")
+		}
+		return nil
+	})
 }
 
 // cloneError says in plain words why a fetch failed, without the token or
