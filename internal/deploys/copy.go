@@ -126,6 +126,9 @@ func copyEnv(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions.Call, f
 			}
 			settings = PreviewSettings(settings)
 		}
+		// Never the source's adopted volume: on the same server the copy
+		// would mount, and write, the source's own data (#1399).
+		settings = OwnVolumes(settings)
 		id := uuid.Must(uuid.NewV7())
 		newSvc[s.ID] = id
 		var group any

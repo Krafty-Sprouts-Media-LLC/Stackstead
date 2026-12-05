@@ -58,9 +58,15 @@ func PreviewSettings(s services.Settings) services.Settings {
 		delete(s.FromVars, services.FromCPU)
 		delete(s.FromVars, services.FromReplicas)
 	}
-	// A volume the source adopted (#227) is that part's own Docker volume,
-	// by its name: a preview gets a new, empty one of its own instead,
-	// named as a revived part's is (data-<first 12 characters>).
+	return OwnVolumes(s)
+}
+
+// OwnVolumes is a copy's settings with volumes of its own (#227, #1399):
+// a volume the source adopted is that part's own Docker volume, by its
+// name, so a copy (preview or not) gets a new, empty one of its own
+// instead, named as a revived part's is (data-<first 12 characters>).
+// Its image folders' answers name the source's volumes: none of them.
+func OwnVolumes(s services.Settings) services.Settings {
 	if len(s.Volumes) > 0 {
 		s.Volumes = slices.Clone(s.Volumes)
 		for i := range s.Volumes {
@@ -72,7 +78,6 @@ func PreviewSettings(s services.Settings) services.Settings {
 			}
 		}
 	}
-	// Its image folders' answers name the source's volumes: none of them.
 	if len(s.ImageFolders) > 0 {
 		s.ImageFolders = slices.Clone(s.ImageFolders)
 		for i := range s.ImageFolders {

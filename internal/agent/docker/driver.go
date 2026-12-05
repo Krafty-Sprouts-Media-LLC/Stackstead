@@ -338,6 +338,9 @@ func (d *Driver) createWith(ctx context.Context, s proto.DesiredService, name st
 	if preview {
 		labels[proto.LabelPreview] = "true"
 	}
+	if err := d.ownAdopted(ctx, s); err != nil {
+		return "", err
+	}
 	cfg := &container.Config{Image: s.Image, Env: envList(s.Env), Labels: labels, User: s.User}
 	if len(cmd) > 0 {
 		cfg.Cmd = cmd
@@ -459,6 +462,45 @@ func (d *Driver) isPreview(ctx context.Context, s proto.DesiredService) (bool, e
 		}
 	}
 	return true, nil
+}
+
+// ownAdopted refuses a volume s mounts as adopted (#227) that a container
+// of another environment, or of software other than Stackstead, holds:
+// a copy of the environment on the same server never mounts it while its
+// source's containers hold it (#1399). Docker records nothing on an
+// anonymous volume, so this goes by who holds it, not who adopted it.
+func (d *Driver) ownAdopted(ctx context.Context, s proto.DesiredService) error {
+	for _, m := range s.Volumes {
+		if !m.Adopted {
+			continue
+		}
+		res, err := d.c.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: client.Filters{}.Add("volume", m.Volume)})
+		if err != nil {
+			return fmt.Errorf("could not check who holds volume %s: %w", m.Volume, err)
+		}
+		holders := make([]map[string]string, 0, len(res.Items))
+		for _, c := range res.Items {
+			holders = append(holders, c.Labels)
+		}
+		if err := adoptedHeldElsewhere(m.Volume, s.Labels[proto.LabelEnvironment], holders); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// adoptedHeldElsewhere says why a part of environment env may not mount
+// adopted volume name, given the labels of every container that holds
+// it: one is another environment's, or not Stackstead's. The helper's own
+// short-lived containers (a backup, the Files browser, a restore) carry no
+// environment and mount the part's volume for it, so they never refuse it.
+func adoptedHeldElsewhere(name, env string, holders []map[string]string) error {
+	for _, l := range holders {
+		if e := l[proto.LabelEnvironment]; l[LabelManaged] != "true" || (e != "" && e != env) {
+			return fmt.Errorf("volume %s belongs to another environment or other software, so this part doesn't mount it", name)
+		}
+	}
+	return nil
 }
 
 // otherRanges are the IPv4 ranges of Docker's networks other than name,
