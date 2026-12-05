@@ -401,6 +401,11 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	}
 
 	var errs []error
+	if r.PreviewBuilder != nil {
+		if err := r.PreviewBuilder.Rewall(ctx); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	// A preview network whose walls can't be put in place: its previews
 	// stop, and none starts, until they are (owner's review of #1401, 2).
 	unwalled := map[string]bool{}

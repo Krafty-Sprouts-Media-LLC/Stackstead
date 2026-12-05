@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -192,5 +193,72 @@ func TestPreviewDocker(t *testing.T) {
 		if why := agent.NoPreviewsWhy(v); (why == "") != want || !want && !strings.Contains(why, "26") {
 			t.Errorf("NoPreviewsWhy(%q) = %q", v, why)
 		}
+	}
+}
+
+// wallFailDocker fails to wall the preview builder's network when fail is set.
+type wallFailDocker struct {
+	*fakeBuilderDocker
+	fail atomic.Bool
+}
+
+func (w *wallFailDocker) EnsureNetwork(ctx context.Context, name string, labels map[string]string) error {
+	if name == agent.PreviewBuilderNetwork && w.fail.Load() {
+		return errors.New("iptables: the walls can't be made")
+	}
+	return w.fakeBuilderDocker.EnsureNetwork(ctx, name, labels)
+}
+
+// Owner's review of #1401, 2, for the preview builder: once it has run,
+// every heal puts its walls back (so a firewalld reload is undone at once),
+// and when they can't be, the builder is stopped, never left unwalled.
+func TestPreviewBuilder_HealKeepsItWalledOrStopsIt(t *testing.T) {
+	srv := newGitServer(t, testToken, map[string]string{"Dockerfile": "FROM busybox:1.37\n"})
+	r, _, pv, _, d := previewSetup(t)
+	w := &wallFailDocker{fakeBuilderDocker: d}
+	pv.Driver = w
+	pv.Solve = func(_ context.Context, req agent.ImageBuild, _ func(string)) error {
+		d.addImage(req.Tag, "sha256:feed")
+		return nil
+	}
+	ctx := context.Background()
+
+	// A helper that never built a preview makes no preview network.
+	want := desired(1)
+	want.Builds, want.ServerName = &ownersLimits, "edge-01"
+	if err := r.Apply(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	if n := d.countCalls("network " + agent.PreviewBuilderNetwork); n != 0 {
+		t.Fatalf("heal made the preview builder's network with no preview build: %d", n)
+	}
+
+	if res := r.RunJobWith(ctx, previewJob(srv, false), (&logSink{}).send); !res.OK {
+		t.Fatalf("preview build: %+v", res)
+	}
+	if st, _ := d.BuilderState(ctx, agent.PreviewBuilderName); !st.Exists {
+		t.Fatal("the preview builder was not made")
+	}
+	before := d.countCalls("network " + agent.PreviewBuilderNetwork)
+	_ = r.Heal(ctx)
+	if d.countCalls("network "+agent.PreviewBuilderNetwork) != before+1 {
+		t.Fatal("heal did not put the preview builder's walls back")
+	}
+
+	w.fail.Store(true)
+	err := r.Heal(ctx)
+	if err == nil || !strings.Contains(err.Error(), "preview builder") {
+		t.Fatalf("heal with the builder's walls failing: %v", err)
+	}
+	if st, _ := d.BuilderState(ctx, agent.PreviewBuilderName); st.Exists {
+		t.Fatal("the preview builder keeps running without its walls")
+	}
+	// And no preview builds until the walls are back.
+	if res := r.RunJobWith(ctx, previewJob(srv, false), (&logSink{}).send); res.OK {
+		t.Fatal("a preview built without the builder's walls")
+	}
+	w.fail.Store(false)
+	if res := r.RunJobWith(ctx, previewJob(srv, false), (&logSink{}).send); !res.OK {
+		t.Fatalf("preview build once walled again: %+v", res)
 	}
 }
