@@ -144,7 +144,7 @@ type Builder struct {
 	gen          int           // counts builds and clean-ups that changed the cache; a measurement started before one is out of date (#957)
 	retryAt      time.Time     // no new measurement before this, after one failed
 	lastPruneDay string        // the day of the last nightly clean-up
-	dirty        bool          // an outside build's cache could not be emptied: emptied before the next build
+	dirty        bool          // the cache may hold an outside build's (or a helper before this one's): emptied before the next preview build
 }
 
 // sentence is an error that is already a plain sentence for the person
@@ -286,7 +286,10 @@ const (
 // container and cache, never shared with the app builder, on its own
 // walled network. Its limits follow the app builder's (PreviewLimits).
 func NewPreviewBuilder(d BuilderDriver, logf func(string, ...any)) *Builder {
-	return &Builder{Driver: d, Logf: logf, Name: PreviewBuilderName, Volume: PreviewBuilderName, Network: PreviewBuilderNetwork}
+	// Dirty from the start: the cache outlives the helper, and a helper
+	// that stopped during or after an outside build can't know it was
+	// emptied, so the first preview build empties it.
+	return &Builder{Driver: d, Logf: logf, Name: PreviewBuilderName, Volume: PreviewBuilderName, Network: PreviewBuilderNetwork, dirty: true}
 }
 
 // PreviewLimits are the preview builder's limits on a server whose app
@@ -369,7 +372,14 @@ func (b *Builder) current(ctx context.Context, spec proto.DesiredService) (bool,
 // removes it on a server that does not build. Anything that replaces the
 // container waits until no build runs.
 func (b *Builder) Ensure(ctx context.Context) error {
-	limits, _ := b.settings()
+	limits, server := b.settings()
+	if b.Network != "" && buildsOn(limits) {
+		// The preview builder's walls are checked again before each build,
+		// and put back if something removed them.
+		if err := b.Driver.EnsureNetwork(ctx, b.Network, map[string]string{proto.LabelPreview: "true"}); err != nil {
+			return fmt.Errorf("the preview builder on %s can't be closed off: %w", server, err)
+		}
+	}
 	if buildsOn(limits) {
 		if ok, _, err := b.current(ctx, b.spec(limits)); err != nil || ok {
 			return err
@@ -659,8 +669,16 @@ func (b *Builder) dropCache(ctx context.Context, line func(string)) {
 	}
 }
 
-// clean empties the cache an outside build could not leave empty, before
-// the next build reads it. The caller holds the one slot.
+// markDirty makes the next clean empty the cache.
+func (b *Builder) markDirty() {
+	b.mu.Lock()
+	b.dirty = true
+	b.mu.Unlock()
+}
+
+// clean empties the cache when it may hold what another build must not
+// read (an outside build's, or anything from before the helper started),
+// before the next build. The caller holds the one slot.
 func (b *Builder) clean(ctx context.Context) error {
 	b.mu.Lock()
 	dirty := b.dirty

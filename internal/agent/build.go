@@ -554,6 +554,11 @@ func (r *Reconciler) build(ctx context.Context, j proto.Job, logs func(proto.Job
 	}
 	defer release()
 	if bj.Preview {
+		if bj.NoCache {
+			// BuildKit's no-cache leaves cache mounts (RUN --mount=type=cache)
+			// readable: an outside build starts from an empty cache.
+			b.markDirty()
+		}
 		if err := b.clean(ctx); err != nil {
 			return fail(err)
 		}

@@ -84,13 +84,18 @@ func TestPreviewBuild_OutsideLeavesNoCache(t *testing.T) {
 		d.addImage(req.Tag, "sha256:feed")
 		return nil
 	}
-	before := len(k.pruned())
+	var prunedBefore int
+	inner := pv.Solve
+	pv.Solve = func(ctx context.Context, req agent.ImageBuild, line func(string)) error {
+		prunedBefore = len(k.pruned())
+		return inner(ctx, req, line)
+	}
 	if res := r.RunJobWith(context.Background(), previewJob(srv, true), (&logSink{}).send); !res.OK {
 		t.Fatalf("outside build: %+v", res)
 	}
-	p := k.pruned()
-	if len(p) != before+1 || p[len(p)-1] != 0 {
-		t.Fatalf("the cache was not emptied after the outside build: %v", p)
+	// Emptied before (cache mounts survive BuildKit's no-cache) and after.
+	if p := k.pruned(); prunedBefore != 1 || len(p) != 2 || p[0] != 0 || p[1] != 0 {
+		t.Fatalf("prunes before the build %d, all %v", prunedBefore, p)
 	}
 }
 
@@ -126,11 +131,16 @@ func (k *flakyKit) Prune(ctx context.Context, olderThan time.Duration) (int64, e
 func TestPreviewBuild_DirtyCacheEmptiedFirst(t *testing.T) {
 	srv := newGitServer(t, testToken, map[string]string{"Dockerfile": "FROM busybox:1.37\n"})
 	r, _, pv, _, d := previewSetup(t)
-	k := &flakyKit{fakeKit: fakeKit{used: 1 << 30}, fails: 2}
+	k := &flakyKit{fakeKit: fakeKit{used: 1 << 30}}
 	pv.Kit = func(context.Context) (agent.Kit, error) { return k, nil }
 	built := 0
 	pv.Solve = func(_ context.Context, req agent.ImageBuild, _ func(string)) error {
 		built++
+		if built == 1 {
+			k.mu.Lock()
+			k.fails = 2 // the emptying after this build fails, and the next try
+			k.mu.Unlock()
+		}
 		d.addImage(req.Tag, "sha256:feed")
 		return nil
 	}
@@ -146,7 +156,29 @@ func TestPreviewBuild_DirtyCacheEmptiedFirst(t *testing.T) {
 	if res := r.RunJobWith(context.Background(), previewJob(srv, false), (&logSink{}).send); !res.OK || built != 2 {
 		t.Fatalf("after emptying: %+v (built %d)", res, built)
 	}
-	if p := k.pruned(); len(p) != 1 || p[0] != 0 {
+	if p := k.pruned(); len(p) != 2 {
 		t.Fatalf("prunes %v", p)
+	}
+}
+
+// The cache outlives the helper: a new helper empties it before its first
+// preview build, whatever ran before it.
+func TestPreviewBuild_NewHelperEmptiesFirst(t *testing.T) {
+	srv := newGitServer(t, testToken, map[string]string{"Dockerfile": "FROM busybox:1.37\n"})
+	r, _, old, k, d := previewSetup(t)
+	pv := agent.NewPreviewBuilder(d, t.Logf)
+	pv.Limits, pv.Disk, pv.Kit, pv.WorkDir = old.Limits, old.Disk, old.Kit, old.WorkDir
+	r.PreviewBuilder = pv
+	pruned := -1
+	pv.Solve = func(_ context.Context, req agent.ImageBuild, _ func(string)) error {
+		pruned = len(k.pruned())
+		d.addImage(req.Tag, "sha256:feed")
+		return nil
+	}
+	if res := r.RunJobWith(context.Background(), previewJob(srv, false), (&logSink{}).send); !res.OK || pruned != 1 {
+		t.Fatalf("first build after a start: %+v, emptied before it: %d", res, pruned)
+	}
+	if res := r.RunJobWith(context.Background(), previewJob(srv, false), (&logSink{}).send); !res.OK || len(k.pruned()) != 1 {
+		t.Fatalf("an inside build after an inside build emptied the cache again: %v", k.pruned())
 	}
 }
