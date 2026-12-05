@@ -59,6 +59,11 @@ type Desired struct {
 	BuildsOff bool `json:"buildsOff,omitempty"`
 	// Archives are where databases that send their changes send them (walg.go).
 	Archives []Archive `json:"archives,omitempty"`
+	// Previews says this state lists every pull request preview this server
+	// runs (#1306): a preview network or volume the helper has and this
+	// does not list belongs to a preview that was deleted, so it goes, with
+	// the network's firewall rules. Without it the helper removes none.
+	Previews bool `json:"previews,omitempty"`
 }
 
 // Network is a private Docker network, one per environment.
@@ -66,6 +71,31 @@ type Network struct {
 	Name   string            `json:"name"`
 	Labels map[string]string `json:"labels,omitempty"`
 }
+
+// LabelPreview set to "true" on a network makes it a preview's (#1306): IPv4
+// only and closed off from the server by the helper's firewall rules.
+// Every container on it runs as a preview.
+const LabelPreview = "stackstead.preview"
+
+// PreviewBridge is the bridge interface name of preview network name: at
+// most 15 characters, as Linux allows.
+func PreviewBridge(network string) string {
+	sum := sha256.Sum256([]byte(network))
+	return "ss-pv-" + hex.EncodeToString(sum[:4])
+}
+
+// A preview's limits on the server (#1306, decision 0014): the most
+// processes one container runs, the most memory and CPU, and the public
+// resolvers it uses (the server's own often sit in ranges previews can't
+// reach).
+const (
+	PreviewPids        = 256
+	PreviewMemoryBytes = 512 << 20
+	PreviewCPU         = 0.5
+)
+
+// PreviewResolvers are the resolvers a preview's containers use.
+var PreviewResolvers = []string{"1.1.1.1", "8.8.8.8"}
 
 // Volume is a named Docker volume that keeps a service's data.
 type Volume struct {
@@ -110,6 +140,11 @@ type DesiredService struct {
 	Labels         map[string]string `json:"labels,omitempty"`
 	OneCopyAtATime bool              `json:"oneCopyAtATime,omitempty"`
 	Schedule       string            `json:"schedule,omitempty"` // 5-field cron; set means a scheduled job
+	// Preview: a pull request's preview (#1306). It runs only on its
+	// preview network behind the helper's walls, with PreviewPids
+	// processes, PreviewResolvers and no published port; the helper
+	// refuses to run it otherwise.
+	Preview bool `json:"preview,omitempty"`
 	// Auth lets the helper download the image again while healing, with the
 	// brain unreachable. It is not part of the spec hash.
 	Auth *RegistryAuth `json:"auth,omitempty"`

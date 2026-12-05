@@ -1,0 +1,322 @@
+// A preview's walls against real Docker and iptables (#1306, decision 0014
+// "Previews can't reach the server").
+package docker_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/moby/moby/client"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// previewNet makes a walled preview network, removed with its rules when
+// the test ends. It needs root and Docker's DOCKER-USER chain.
+func previewNet(t *testing.T, d *docker.Driver, run string) string {
+	t.Helper()
+	if os.Geteuid() != 0 {
+		t.Skip("preview walls need root")
+	}
+	if _, err := exec.LookPath("iptables-restore"); err != nil {
+		t.Skip("no iptables")
+	}
+	if _, err := agent.ExecCommand(context.Background(), "iptables", "-w", "-S", "DOCKER-USER"); err != nil {
+		t.Skip("no DOCKER-USER chain")
+	}
+	w := &agent.Walls{Run: agent.ExecCommand, Restore: agent.IptablesRestore}
+	d.Walls = w
+	name := "ss-pv-test-" + run
+	t.Cleanup(func() {
+		c, err := client.New(client.FromEnv)
+		if err == nil {
+			_, _ = c.NetworkRemove(context.Background(), name, client.NetworkRemoveOptions{})
+			_ = c.Close()
+		}
+		w.Remove(context.Background(), proto.PreviewBridge(name))
+	})
+	if err := d.EnsureNetwork(context.Background(), name, map[string]string{"stackstead.test": run, proto.LabelPreview: "true"}); err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
+func inspectNet(t *testing.T, name string) client.NetworkInspectResult {
+	t.Helper()
+	c, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	in, err := c.NetworkInspect(context.Background(), name, client.NetworkInspectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return in
+}
+
+func TestPreviewNetwork_IPv4OnlyAndWalled(t *testing.T) {
+	d, _, run := setup(t)
+	name := previewNet(t, d, run)
+	n := inspectNet(t, name).Network
+	bridge := proto.PreviewBridge(name)
+	if n.EnableIPv6 || n.Options["com.docker.network.bridge.name"] != bridge {
+		t.Fatalf("network: ipv6=%v options=%v", n.EnableIPv6, n.Options)
+	}
+	for _, c := range n.IPAM.Config {
+		if c.Subnet.Addr().Is6() {
+			t.Fatalf("IPv6 subnet %v", c.Subnet)
+		}
+	}
+	id := strings.TrimPrefix(bridge, "ss-pv-")
+	for _, chain := range []string{"SS-PV-" + id, "SS-PVI-" + id} {
+		if _, err := agent.ExecCommand(context.Background(), "iptables", "-w", "-S", chain); err != nil {
+			t.Fatalf("chain %s: %v", chain, err)
+		}
+	}
+	// Checking again leaves it as it is.
+	if err := d.EnsureNetwork(context.Background(), name, map[string]string{"stackstead.test": run, proto.LabelPreview: "true"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPreviewContainers_PinnedResolvers(t *testing.T) {
+	d, _, run := setup(t)
+	name := previewNet(t, d, run)
+	s := service("svc-pv-"+run, busybox, name, run)
+	s.Preview = true
+	s.Command = []string{"sleep", "300"}
+	s.MemoryBytes = 4 << 30 // above the cap: lowered
+	id, err := d.Start(context.Background(), s, "ss-test-pv-"+run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	in, err := c.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hc := in.Container.HostConfig
+	var dns []string
+	for _, a := range hc.DNS {
+		dns = append(dns, a.String())
+	}
+	if !slices.Equal(dns, proto.PreviewResolvers) {
+		t.Errorf("DNS = %v, want %v", dns, proto.PreviewResolvers)
+	}
+	if hc.PidsLimit == nil || *hc.PidsLimit != proto.PreviewPids {
+		t.Errorf("PidsLimit = %v", hc.PidsLimit)
+	}
+	if hc.Memory != proto.PreviewMemoryBytes || hc.NanoCPUs != int64(proto.PreviewCPU*1e9) {
+		t.Errorf("memory %d, cpu %d", hc.Memory, hc.NanoCPUs)
+	}
+	if in.Container.Config.Labels[proto.LabelPreview] != "true" {
+		t.Errorf("labels %v", in.Container.Config.Labels)
+	}
+}
+
+// What the walls are for: from a preview, the server itself and other
+// apps' private addresses can't be reached; the open internet is not
+// tested here (the machine may have none).
+func TestPreviewWalls_BlockServerAndOtherApps(t *testing.T) {
+	d, netName, run := setup(t)
+	name := previewNet(t, d, run)
+	ctx := context.Background()
+
+	// Another app, on an ordinary network.
+	app := service("svc-app-"+run, whoami, netName, run)
+	appID, err := d.Start(ctx, app, "ss-test-app-"+run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	ai, err := c.ContainerInspect(ctx, appID, client.ContainerInspectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	appIP := ai.Container.NetworkSettings.Networks[netName].IPAddress.String()
+
+	// Something listening on the server, on every address.
+	l, err := net.Listen("tcp4", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = conn.Write([]byte("HTTP/1.0 200 OK\r\n\r\nhost\n"))
+			_ = conn.Close()
+		}
+	}()
+	port := l.Addr().(*net.TCPAddr).Port
+	var gw string
+	for _, cfg := range inspectNet(t, name).Network.IPAM.Config {
+		if cfg.Gateway.Is4() {
+			gw = cfg.Gateway.String()
+		}
+	}
+	if gw == "" {
+		t.Fatal("no gateway")
+	}
+
+	// The same reach from an ordinary network works, so a failure below is
+	// the walls and not the test.
+	probe := service("svc-probe-"+run, busybox, netName, run)
+	out, code, err := d.Exec(ctx, busybox, probe, []string{"wget", "-q", "-T", "3", "-O", "-", "http://" + appIP + "/"}, 20*time.Second)
+	if err != nil || code != 0 {
+		t.Fatalf("control reach to the app failed: %d %v %s", code, err, out)
+	}
+
+	pv := service("svc-pv-"+run, busybox, name, run)
+	pv.Preview = true
+	for _, target := range []string{
+		"http://" + appIP + "/",                // another app's private address
+		fmt.Sprintf("http://%s:%d/", gw, port), // the server, through the gateway
+		"http://169.254.169.254/",              // cloud metadata
+	} {
+		out, code, err := d.Exec(ctx, busybox, pv, []string{"wget", "-q", "-T", "3", "-O", "-", target}, 20*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code == 0 {
+			t.Errorf("preview reached %s: %q", target, out)
+		}
+	}
+}
+
+func TestPreview_RefusedWithoutWalls(t *testing.T) {
+	d, netName, run := setup(t)
+	ctx := context.Background()
+	// No walls: the preview network isn't made usable, nothing starts.
+	name := "ss-pv-test-" + run
+	t.Cleanup(func() {
+		c, err := client.New(client.FromEnv)
+		if err == nil {
+			_, _ = c.NetworkRemove(context.Background(), name, client.NetworkRemoveOptions{})
+			_ = c.Close()
+		}
+	})
+	err := d.EnsureNetwork(ctx, name, map[string]string{"stackstead.test": run, proto.LabelPreview: "true"})
+	if !errors.Is(err, docker.ErrPreviewUnwalled) {
+		t.Fatalf("EnsureNetwork without walls = %v", err)
+	}
+	s := service("svc-pv-"+run, busybox, name, run)
+	s.Command = []string{"sleep", "300"}
+	if _, err := d.Start(ctx, s, "ss-test-pv-"+run); !errors.Is(err, docker.ErrPreviewUnwalled) {
+		t.Fatalf("Start on an unwalled preview network = %v", err)
+	}
+	// Marked a preview but on an ordinary network: the network has no walls.
+	s = service("svc-pv2-"+run, busybox, netName, run)
+	s.Preview = true
+	if _, err := d.Start(ctx, s, "ss-test-pv2-"+run); err == nil {
+		t.Fatal("a preview started on an ordinary network")
+	}
+	s.Network = "host"
+	if _, err := d.Start(ctx, s, "ss-test-pv3-"+run); !errors.Is(err, docker.ErrPreviewUnwalled) {
+		t.Fatalf("a preview on the host network = %v", err)
+	}
+	if list, _ := d.List(ctx, "svc-pv-"+run); len(list) != 0 {
+		t.Fatalf("containers made: %+v", list)
+	}
+}
+
+func TestPreview_RefusesPorts(t *testing.T) {
+	d, _, run := setup(t)
+	name := previewNet(t, d, run)
+	s := service("svc-pv-"+run, busybox, name, run)
+	s.Preview = true
+	s.Ports = []proto.PublishedPort{{Container: 80, Host: 18080}}
+	if _, err := d.Start(context.Background(), s, "ss-test-pv-"+run); err == nil {
+		t.Fatal("a preview published a port")
+	}
+}
+
+// A deleted preview's network (with its rules) and volumes go; what is
+// kept, what isn't a preview's, and a network a container is still on
+// stay.
+func TestRemovePreviews(t *testing.T) {
+	d, netName, run := setup(t)
+	ctx := context.Background()
+	gone := previewNet(t, d, run)
+	c, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	vol := func(name string, preview bool) {
+		labels := map[string]string{"stackstead.test": run}
+		if preview {
+			labels[proto.LabelPreview] = "true"
+		}
+		if err := d.EnsureVolume(ctx, name, labels); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = c.VolumeRemove(context.Background(), name, client.VolumeRemoveOptions{Force: true}) })
+	}
+	vol("ss-test-pvvol-"+run, true)
+	vol("ss-test-pvkeep-"+run, true)
+	vol("ss-test-vol-"+run, false)
+
+	// A second preview network, still with a container on it.
+	busy := "ss-pv-busy-" + run
+	if err := d.EnsureNetwork(ctx, busy, map[string]string{"stackstead.test": run, proto.LabelPreview: "true"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanup(run, busy) // its container first, then it
+		d.Walls.Remove(context.Background(), proto.PreviewBridge(busy))
+	})
+	s := service("svc-busy-"+run, busybox, busy, run)
+	s.Preview = true
+	s.Command = []string{"sleep", "300"}
+	if _, err := d.Start(ctx, s, "ss-test-busy-"+run); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := d.RemovePreviews(ctx, map[string]bool{netName: true}, map[string]bool{"ss-test-pvkeep-" + run: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.NetworkInspect(ctx, gone, client.NetworkInspectOptions{}); err == nil {
+		t.Fatal("the deleted preview's network is still there")
+	}
+	id := strings.TrimPrefix(proto.PreviewBridge(gone), "ss-pv-")
+	if _, err := agent.ExecCommand(ctx, "iptables", "-w", "-S", "SS-PV-"+id); err == nil {
+		t.Fatal("the deleted preview's firewall rules are still there")
+	}
+	if _, err := c.NetworkInspect(ctx, busy, client.NetworkInspectOptions{}); err != nil {
+		t.Fatal("a preview network with a container on it was removed")
+	}
+	if _, err := c.NetworkInspect(ctx, netName, client.NetworkInspectOptions{}); err != nil {
+		t.Fatal("an ordinary network was removed")
+	}
+	if _, err := c.VolumeInspect(ctx, "ss-test-pvvol-"+run, client.VolumeInspectOptions{}); err == nil {
+		t.Fatal("the deleted preview's volume is still there")
+	}
+	for _, v := range []string{"ss-test-pvkeep-" + run, "ss-test-vol-" + run} {
+		if _, err := c.VolumeInspect(ctx, v, client.VolumeInspectOptions{}); err != nil {
+			t.Fatalf("volume %s was removed", v)
+		}
+	}
+}

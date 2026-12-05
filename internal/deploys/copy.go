@@ -61,8 +61,15 @@ func copyEnv(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions.Call, f
 		if len(g.ReleaseCommand) > 0 {
 			cmd = g.ReleaseCommand
 		}
+		repo := g.ImageRepo
+		if preview {
+			// A preview's group has no image repository: nothing of the
+			// pull request goes to, or is watched for in, the app's own
+			// (review of #1393). Its parts run the commit they are built from.
+			repo = ""
+		}
 		if _, err := tx.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name, image_repo, release_command, release_part) values ($1, $2, $3, $4, $5, $6, nullif($7, ''))`,
-			id, c.WorkspaceID, env, g.Name, g.ImageRepo, cmd, g.ReleasePart); err != nil {
+			id, c.WorkspaceID, env, g.Name, repo, cmd, g.ReleasePart); err != nil {
 			return actions.Result{}, nil, err
 		}
 		newGroup[g.ID] = id

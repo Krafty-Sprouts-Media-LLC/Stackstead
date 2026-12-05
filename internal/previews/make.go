@@ -19,20 +19,23 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 )
 
-// StateMaking is a preview whose copy is made, waiting for its first deploy.
+// StateMaking is a preview whose copy is made, waiting to deploy
+// build_sha: its first commit, or a newer one pushed since.
 const StateMaking = "making"
 
 // Room on a server a preview needs besides its parts' memory.
 const minFreeDisk = 2 << 30
 
-// CopiesDue makes the copies of ready previews and deletes those of closed
-// ones whose time has come.
+// CopiesDue makes the copies of ready previews, moves those that have one
+// to the commit they are at now, and deletes those of closed ones whose
+// time has come.
 func (e *Engine) CopiesDue(ctx context.Context) {
 	for _, q := range []struct {
 		sql string
 		fn  func(context.Context, uuid.UUID) error
 	}{
-		{`select id from previews where state = 'ready' and environment_id is null order by opened_at, id limit 20`, e.make},
+		// Ready: a copy to make, or a new commit for the copy it has.
+		{`select id from previews where state = 'ready' order by opened_at, id limit 20`, e.make},
 		{`select id from previews where state = 'closed' and environment_id is not null and remove_at <= now() order by remove_at limit 20`, e.remove},
 	} {
 		rows, err := e.Pool.Query(ctx, q.sql)
@@ -63,10 +66,13 @@ func (e *Engine) make(ctx context.Context, id uuid.UUID) error {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	p, err := lockRow(ctx, tx, id)
-	if err != nil || p.state != StateReady || p.hasCopy {
+	if err != nil || p.state != StateReady {
 		return err
 	}
 	set := func(state, reason string) error {
+		if p.hasCopy && state == StateOff {
+			state = StateClosed // a copy is never left on an off row
+		}
 		if _, err := tx.Exec(ctx, `update previews set state = $2, reason = $3, updated_at = now(),
 				closed_at = case when $2 = 'closed' then coalesce(closed_at, now()) else closed_at end,
 				remove_at = case when $2 = 'closed' then now() else remove_at end
@@ -107,6 +113,19 @@ func (e *Engine) make(ctx context.Context, id uuid.UUID) error {
 	} else if branch == "" || repos > 1 {
 		return set(StateOff, "The copy previews come from is not built from this repository alone.")
 	}
+	sha := p.headSHA
+	if p.outside {
+		sha = p.approvedSHA
+	}
+	if p.hasCopy {
+		// A new commit of a pull request that has its copy (review of
+		// #1393): the copy builds that commit next, not the one it was
+		// made at. An outside one's is the commit just approved.
+		if _, err := tx.Exec(ctx, `update previews set build_sha = $2, state = $3, reason = '', updated_at = now() where id = $1`, id, sha, StateMaking); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
 	if state, reason, err := room(ctx, tx, p, r.MaxOpen, server, r.From); err != nil || state != StateReady {
 		if err != nil {
 			return err
@@ -116,10 +135,6 @@ func (e *Engine) make(ctx context.Context, id uuid.UUID) error {
 	from, err := projects.GetEnvironment(ctx, tx, actions.Actor{Kind: actions.ActorSystem}, p.ws, *r.From)
 	if err != nil {
 		return err
-	}
-	sha := p.headSHA
-	if p.outside {
-		sha = p.approvedSHA
 	}
 	// A copy that can't be made leaves nothing behind: "Failed", tried
 	// again on the next push.

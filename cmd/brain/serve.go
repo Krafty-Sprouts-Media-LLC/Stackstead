@@ -287,6 +287,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		return out, nil
 	}
 	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Connected: hub.Connected, Dashboard: behind.route,
+		PreviewWalls: func(server uuid.UUID) bool { h, ok := hub.Hello(server); return ok && h.HasPreviewWalls() },
 		// Builds are also pushed to the registry set to take them, if any.
 		BuildPush: integrations.PushTarget(box),
 		GitHub: &deploys.GitHub{Client: ghClient, Tokens: ghAccess,
@@ -376,7 +377,14 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	go certs.Loop(runCtx)
 	// Previews follow their pull requests (#1306): each nudged one is read
 	// from GitHub, and waiting ones move on when there is room.
-	go (&previews.Engine{Pool: pool, Pull: ghAccess.Pull, Box: box, Gone: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) }, Logf: logf}).Run(runCtx)
+	go (&previews.Engine{Pool: pool, Pull: ghAccess.Pull, Box: box, Gone: func(ctx context.Context, server uuid.UUID) error {
+		// Its app-domain DNS records go too: the record sync removes those
+		// of parts that are gone.
+		if dnsRecords != nil {
+			go dnsRecords.SyncRecords(context.WithoutCancel(ctx))
+		}
+		return engine.PushDesired(ctx, server, nil)
+	}, Logf: logf}).Run(runCtx)
 	watcher := &registry.Watcher{Pool: pool, Box: box, Deploy: engine.Deploy, Logf: logf}
 	go watcher.Run(runCtx)
 	// Newer database versions within their major, once a day (#710).

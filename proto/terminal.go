@@ -152,7 +152,17 @@ type HelperCaps struct {
 	// MoveCheck: the helper answers JobMoveCheck and DBUserGive (#546). A
 	// move needs it on both servers; the quiet time's lease comes later.
 	MoveCheck bool `json:"moveCheck,omitempty"`
+	// PreviewWalls: the helper closes a pull request's preview off from
+	// the server (#1306, decision 0014 "Previews can't reach the server"):
+	// an IPv4-only network with firewall rules, pinned resolvers and a
+	// process limit. The control server runs no preview on a helper
+	// without it.
+	PreviewWalls bool `json:"previewWalls,omitempty"`
 }
+
+// HasPreviewWalls reports whether the helper closes previews off
+// (HelperCaps.PreviewWalls).
+func (h Hello) HasPreviewWalls() bool { return h.Caps != nil && h.Caps.PreviewWalls }
 
 // TakesWindowedStreams reports whether the helper queues and acknowledges
 // the streams sent to it (HelperCaps.InWindow). For an older helper the

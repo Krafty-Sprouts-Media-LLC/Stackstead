@@ -14,14 +14,32 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // A preview part's limits, or its source's when lower (question 8).
 const (
-	PreviewMemoryBytes = 512 << 20
-	PreviewCPU         = 0.5
-	PreviewPids        = 256
+	PreviewMemoryBytes = proto.PreviewMemoryBytes
+	PreviewCPU         = proto.PreviewCPU
 )
+
+// AsPreview is ds as a preview runs it, whatever its settings say (an
+// admin can change a preview copy's): one replica, no published port,
+// the preview limits or lower ones, on its preview network. The helper
+// holds the same limits, and runs it only behind its walls.
+func AsPreview(ds proto.DesiredService) proto.DesiredService {
+	ds.Preview = true
+	ds.Replicas = 1
+	ds.Ports = nil
+	ds.MemoryBytes, ds.CPU = previewMemory(ds.MemoryBytes), previewCPU(ds.CPU)
+	labels := make(map[string]string, len(ds.Labels)+1)
+	for k, v := range ds.Labels {
+		labels[k] = v
+	}
+	labels[proto.LabelPreview] = "true"
+	ds.Labels = labels
+	return ds
+}
 
 // PreviewSettings are a part's settings as a preview runs it: one replica,
 // no published host ports, and the preview limits or the source's lower
