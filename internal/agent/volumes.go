@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
@@ -320,11 +319,11 @@ func volumeSize(dir string) (int64, bool) {
 			ok = false
 			return nil //nolint:nilerr // recorded: the measure is incomplete
 		}
-		if st, isSys := fi.Sys().(*syscall.Stat_t); isSys && st.Nlink > 1 {
-			if seen[st.Ino] {
+		if ino, linked := hardLink(fi); linked {
+			if seen[ino] {
 				return nil
 			}
-			seen[st.Ino] = true
+			seen[ino] = true
 		}
 		n += fi.Size()
 		return nil
