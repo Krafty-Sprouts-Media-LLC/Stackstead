@@ -13,6 +13,14 @@
 //     dropped: its gateway address, its other addresses, the helper.
 //     Replies to connections the proxy opened still pass.
 //
+// IPv6 is walled whole (owner's review of #1403, 3): the networks are
+// IPv4-only, but the preview builder is privileged, and code that escaped
+// BuildKit's sandbox could turn IPv6 on inside its own network namespace.
+// So every preview bridge also has IPv6 turned off on the server's side
+// (which nothing in the namespace can turn back on), and ip6tables drops
+// everything it forwards to or from the bridge and everything it sends to
+// the server.
+//
 // Outbound internet stays open. There is no exception for the server's
 // own resolvers: previews use PreviewResolvers. The rules live in two
 // chains per bridge, written in one iptables-restore transaction, so they
@@ -25,6 +33,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -108,8 +117,92 @@ type Walls struct {
 	// Restore runs iptables-restore with input on standard input.
 	Restore func(ctx context.Context, input string) error
 
-	mu   sync.Mutex
-	kept map[string][]string // each walled bridge's rules and jumps, as `iptables -S` prints them
+	// IPv6 says whether the server's kernel has IPv6 (HostHasIPv6). When it
+	// does, a bridge's IPv6 walls must be in place and IPv6 off on it, or
+	// no preview runs there. When it doesn't, nothing can use IPv6, and the
+	// IPv6 walls are written only where ip6tables works.
+	IPv6 func() bool
+	// DisableIPv6 turns IPv6 off on a bridge (DisableBridgeIPv6).
+	DisableIPv6 func(bridge string) error
+
+	mu    sync.Mutex
+	kept  map[string][]string // each walled bridge's rules and jumps, as `iptables -S` prints them
+	kept6 map[string][]string // the same for ip6tables
+}
+
+// HostHasIPv6 reports whether the server's kernel has IPv6.
+func HostHasIPv6() bool {
+	_, err := os.Stat("/proc/sys/net/ipv6")
+	return err == nil
+}
+
+// DisableBridgeIPv6 turns IPv6 off on a bridge, from the server's side.
+func DisableBridgeIPv6(bridge string) error {
+	if !strings.HasPrefix(bridge, "ss-pv-") || strings.ContainsAny(bridge, "/.") {
+		return fmt.Errorf("%q is not a preview bridge", bridge)
+	}
+	return os.WriteFile("/proc/sys/net/ipv6/conf/"+bridge+"/disable_ipv6", []byte("1"), 0o644)
+}
+
+// previewChain6 is a preview bridge's ip6tables chain, and its jumps.
+func previewChain6(bridge string) (chain string, jumps [][]string) {
+	c := "SS-PV6-" + strings.TrimPrefix(bridge, "ss-pv-")
+	return c, [][]string{{"FORWARD", "-i", bridge, "-j", c}, {"FORWARD", "-o", bridge, "-j", c}, {"INPUT", "-i", bridge, "-j", c}}
+}
+
+// ensure6 puts bridge's IPv6 walls in place and turns IPv6 off on it.
+func (w *Walls) ensure6(ctx context.Context, bridge string) error {
+	need := w.IPv6 != nil && w.IPv6()
+	c, jumps := previewChain6(bridge)
+	want := []string{"-N " + c, "-A " + c + " -j DROP"}
+	err := func() error {
+		if !w.has(ctx, "ip6tables", c, want) {
+			_, _ = w.Run(ctx, "ip6tables", "-w", "-N", c)
+			if _, err := w.Run(ctx, "ip6tables", "-w", "-F", c); err != nil {
+				return err
+			}
+			if _, err := w.Run(ctx, "ip6tables", "-w", "-A", c, "-j", "DROP"); err != nil {
+				return err
+			}
+		}
+		for _, j := range jumps {
+			if _, err := w.Run(ctx, "ip6tables", append([]string{"-w", "-C"}, j...)...); err == nil {
+				continue
+			}
+			if _, err := w.Run(ctx, "ip6tables", append([]string{"-w", "-I", j[0], "1"}, j[1:]...)...); err != nil {
+				return err
+			}
+		}
+		if !w.has(ctx, "ip6tables", c, want) {
+			return errors.New("the rules did not stay as written")
+		}
+		return nil
+	}()
+	if err != nil {
+		if !need {
+			return nil // no IPv6 on this server: nothing to wall
+		}
+		return fmt.Errorf("%w (IPv6: %v)", ErrNoWalls, err)
+	}
+	if need {
+		if w.DisableIPv6 == nil {
+			return fmt.Errorf("%w: IPv6 can't be turned off on the preview network", ErrNoWalls)
+		}
+		if err := w.DisableIPv6(bridge); err != nil {
+			return fmt.Errorf("%w: IPv6 can't be turned off on the preview network: %v", ErrNoWalls, err)
+		}
+	}
+	lines := []string{want[1]}
+	for _, j := range jumps {
+		lines = append(lines, "-A "+strings.Join(j, " "))
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.kept6 == nil {
+		w.kept6 = map[string][]string{}
+	}
+	w.kept6[bridge] = lines
+	return nil
 }
 
 // IptablesRestore adds input's rules to the server's firewall without
@@ -140,9 +233,8 @@ func (w *Walls) Ensure(ctx context.Context, bridge, subnet string, others []stri
 		return fmt.Errorf("%w (Docker's DOCKER-USER chain: %v)", ErrNoWalls, err)
 	}
 	f, i := previewChains(bridge)
-	if w.has(ctx, f, fwd) && w.has(ctx, i, in) && w.jumps(ctx, bridge) {
-		w.keep(bridge, fwd, in)
-		return nil
+	if w.has(ctx, "iptables", f, fwd) && w.has(ctx, "iptables", i, in) && w.jumps(ctx, bridge) {
+		return w.keep(ctx, bridge, fwd, in)
 	}
 	var b strings.Builder
 	b.WriteString("*filter\n:" + f + " - [0:0]\n:" + i + " - [0:0]\n")
@@ -161,14 +253,18 @@ func (w *Walls) Ensure(ctx context.Context, bridge, subnet string, others []stri
 			return fmt.Errorf("%w: %v", ErrNoWalls, err)
 		}
 	}
-	if !w.has(ctx, f, fwd) || !w.has(ctx, i, in) || !w.jumps(ctx, bridge) {
+	if !w.has(ctx, "iptables", f, fwd) || !w.has(ctx, "iptables", i, in) || !w.jumps(ctx, bridge) {
 		return fmt.Errorf("%w: the rules did not stay as written", ErrNoWalls)
 	}
-	w.keep(bridge, fwd, in)
-	return nil
+	return w.keep(ctx, bridge, fwd, in)
 }
 
-func (w *Walls) keep(bridge string, fwd, in []string) {
+// keep puts the IPv6 walls in place too, then remembers the bridge's rules
+// for Lost.
+func (w *Walls) keep(ctx context.Context, bridge string, fwd, in []string) error {
+	if err := w.ensure6(ctx, bridge); err != nil {
+		return err
+	}
 	f, i := previewChains(bridge)
 	all := append(append(slices.Clone(fwd[1:]), in[1:]...),
 		"-A DOCKER-USER -i "+bridge+" -j "+f, "-A INPUT -i "+bridge+" -j "+i)
@@ -178,12 +274,14 @@ func (w *Walls) keep(bridge string, fwd, in []string) {
 		w.kept = map[string][]string{}
 	}
 	w.kept[bridge] = all
+	return nil
 }
 
 func (w *Walls) forget(bridge string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	delete(w.kept, bridge)
+	delete(w.kept6, bridge)
 }
 
 // Lost reports whether any rule of a bridge walled here is gone: a
@@ -193,15 +291,22 @@ func (w *Walls) forget(bridge string) {
 // #1401, 2).
 func (w *Walls) Lost(ctx context.Context) bool {
 	w.mu.Lock()
-	var want []string
+	var want, want6 []string
 	for _, rules := range w.kept {
 		want = append(want, rules...)
 	}
+	for _, rules := range w.kept6 {
+		want6 = append(want6, rules...)
+	}
 	w.mu.Unlock()
+	return w.lost(ctx, "iptables", want) || w.lost(ctx, "ip6tables", want6)
+}
+
+func (w *Walls) lost(ctx context.Context, bin string, want []string) bool {
 	if len(want) == 0 {
 		return false
 	}
-	out, err := w.Run(ctx, "iptables", "-w", "-S")
+	out, err := w.Run(ctx, bin, "-w", "-S")
 	if err != nil {
 		return true
 	}
@@ -217,8 +322,8 @@ func (w *Walls) Lost(ctx context.Context) bool {
 	return false
 }
 
-func (w *Walls) has(ctx context.Context, chain string, want []string) bool {
-	out, err := w.Run(ctx, "iptables", "-w", "-S", chain)
+func (w *Walls) has(ctx context.Context, bin, chain string, want []string) bool {
+	out, err := w.Run(ctx, bin, "-w", "-S", chain)
 	if err != nil {
 		return false
 	}
@@ -253,4 +358,14 @@ func (w *Walls) Remove(ctx context.Context, bridge string) {
 		_, _ = w.Run(ctx, "iptables", "-w", "-F", c)
 		_, _ = w.Run(ctx, "iptables", "-w", "-X", c)
 	}
+	c6, jumps := previewChain6(bridge)
+	for _, j := range jumps {
+		for n := 0; n < 10; n++ {
+			if _, err := w.Run(ctx, "ip6tables", append([]string{"-w", "-D"}, j...)...); err != nil {
+				break
+			}
+		}
+	}
+	_, _ = w.Run(ctx, "ip6tables", "-w", "-F", c6)
+	_, _ = w.Run(ctx, "ip6tables", "-w", "-X", c6)
 }

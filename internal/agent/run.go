@@ -217,8 +217,7 @@ func Run(ctx context.Context, o RunOptions) error {
 		return err
 	}
 	hello.Firewall = o.Firewall
-	hello.Caps = &proto.HelperCaps{Terminals: true, InWindow: true, FilesGuard: true, MoveCheck: true, MoveLease: true,
-		PreviewWalls: o.Reconciler != nil && PreviewDocker(o.DockerVersion)}
+	hello.Caps = helperCaps(o.Reconciler, o.DockerVersion)
 	// Helpers that joined before backups existed make their key pair here.
 	if bk, err := LoadOrCreateBackupKey(o.StateDir); err == nil {
 		hello.BackupKey = bk.PublicKey().Bytes()
@@ -826,4 +825,14 @@ func httpClient(tlsCfg *tls.Config) *http.Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.TLSClientConfig = tlsCfg
 	return &http.Client{Transport: t}
+}
+
+// helperCaps is what this helper tells the control server it can do.
+// Previews need Docker 26 or newer; preview builds also need the preview
+// builder (owner's review of #1403, 1).
+func helperCaps(rec *Reconciler, dockerVersion string) *proto.HelperCaps {
+	previews := rec != nil && PreviewDocker(dockerVersion)
+	return &proto.HelperCaps{Terminals: true, InWindow: true, FilesGuard: true, MoveCheck: true, MoveLease: true,
+		PreviewWalls:   previews,
+		PreviewBuilder: previews && rec.PreviewBuilder != nil}
 }
