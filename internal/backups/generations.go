@@ -30,6 +30,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -301,7 +302,8 @@ func (s *Scheduler) queueBases(ctx context.Context, now time.Time) error {
 		from pitr_generations g join services s on s.id = g.service_id join environments e on e.id = s.environment_id
 		join service_backup sb on sb.service_id = g.service_id join backup_policies p on p.id = sb.policy_id
 		where g.ended_at is null and e.server_id is not null
-			and not coalesce((s.live_settings->>'paused')::boolean, false)`) // a paused database runs nowhere to back up (#1002)
+			and not coalesce((s.live_settings->>'paused')::boolean, false) -- a paused database runs nowhere to back up (#1002)
+			and `+moves.NotMovingSQL("s.environment_id")) // nor one a move has locked (#546)
 	if err != nil {
 		return err
 	}

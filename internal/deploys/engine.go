@@ -25,6 +25,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -704,6 +705,46 @@ func (e *Engine) lock(ctx context.Context, ids []uuid.UUID, queued func()) (func
 	return release, nil
 }
 
+// moveWaitEvery is how often a deploy held by a move looks again, in
+// nanoseconds (atomic: a test changes it while other runs may read it).
+var moveWaitEvery atomic.Int64
+
+func init() { moveWaitEvery.Store(int64(15 * time.Second)) }
+
+// waitForMove holds a deploy while a move has locked the environment of any
+// of its parts (#546): it waits, and runs after the move on whichever server
+// is live then. It holds no part locks while it waits, so the move's own
+// work on the parts is never stuck behind it. said is told once, when it
+// starts waiting. It ends early only when ctx does.
+func (e *Engine) waitForMove(ctx context.Context, ids []uuid.UUID, said func(moves.Lock)) error {
+	told := false
+	for {
+		l, err := moves.OfServices(ctx, e.d.Pool, ids...)
+		switch {
+		case err != nil:
+			// Not known: it waits and looks again, rather than run into a move.
+			e.d.Logf("deploy of %v: could not check for a move, looking again: %v", ids, err)
+		case l == nil:
+			return nil
+		case !told:
+			told = true
+			if said != nil {
+				said(*l)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(moveWaitEvery.Load())):
+		}
+	}
+}
+
+// waitWords is what a deploy held by a move says while it waits.
+func waitWords(l moves.Lock) string {
+	return l.Say("This deploy waits until the move ends.")
+}
+
 // deployRun is one deployment in progress.
 type deployRun struct {
 	e      *Engine
@@ -857,6 +898,13 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 	// A part of an app's deploy runs under the locks its app deploy took for
 	// every part up front (startInOrder, #988); anything else takes its own.
 	if !holding {
+		// An app's deploy waited for a move before taking its locks
+		// (startInOrder); anything else waits here, before its own.
+		if err := e.waitForMove(ctx, d.ServiceIDs, func(l moves.Lock) { r.trigger(OutcomeQueued, waitWords(l)) }); err != nil {
+			reason, _ := stopReason(ctx, err)
+			r.reportCancel(bg, reason)
+			return
+		}
 		release, err := e.lock(ctx, d.ServiceIDs, func() { r.trigger(OutcomeQueued, "waiting for the deploy that is running to finish") })
 		if err != nil {
 			reason, _ := stopReason(ctx, err)
