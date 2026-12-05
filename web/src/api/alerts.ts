@@ -169,6 +169,8 @@ export const RULES: Record<string, string> = {
 		'Running, but writing errors. An app part with no health check writes errors in at least 10 of the last 15 minutes. It ends when 2 minutes or fewer have errors.',
 	'mail-stopped':
 		'Mail stopped. A part with the workspace’s mail switched on was deployed without it, because it now sets a mail variable of its own. It ends at the next deploy that fills it; turning the switch off or Keep closes it.',
+	'security-notice':
+		'Security notice not delivered. An email telling an owner about a change to the security of an account, such as two-step sign-in turned off, could not be sent after 8 tries. Recorded once, already over.',
 	'wal-stopped':
 		'Changes not sent. A database that keeps every change has changes waiting over 5 minutes, or its last send failed. It ends when a send succeeds and nothing waits.',
 }

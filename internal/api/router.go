@@ -244,6 +244,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	registerWorkspaceSettingsActions(d.Actions)
 	registerMemberActions(d.Actions, d.Store)
 	registerPeopleActions(d.Actions, d.Store, publicURL)
+	registerTwoStepOffAction(d.Actions, d.Store, d.Notify, d.Now)
 	projects.RegisterActions(d.Actions)
 	services.RegisterActions(d.Actions)
 	if d.LogJobs != nil {
@@ -304,6 +305,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	h("GET /api/v1/me", s.requireSession(false, s.me))
 	h("POST /api/v1/me/2fa/begin", s.requireSession(false, s.begin2FA))
 	h("POST /api/v1/me/2fa/confirm", s.requireSession(false, s.confirm2FA))
+	h("POST /api/v1/me/2fa/disable", s.requireSession(false, s.disable2FA))
 	h("GET /api/v1/invites/{token}", s.inviteInfo)
 	h("POST /api/v1/invites/accept", s.acceptInvite)
 	h("GET /api/v1/admin/workspaces", s.requireSession(false, s.requireInstanceAdmin(s.listWorkspaces)))
