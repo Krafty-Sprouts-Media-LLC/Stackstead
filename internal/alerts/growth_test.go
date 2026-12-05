@@ -374,3 +374,40 @@ func TestGrowthHeldWhileTheHelperIsAway(t *testing.T) {
 		t.Fatal("a helper away for 45 minutes ended the alert")
 	}
 }
+
+// It ends a day after it last grew once the copy levels off (0017 "When it
+// ends").
+func TestGrowthEndsWhenItLevelsOff(t *testing.T) {
+	w := newRWorld(t)
+	t0 := day0.Add(24 * time.Hour)
+	leakAfterDeploy(t, w, t0, t0.Add(9*time.Hour))
+	w.copyRows(t, copyRun{container: copy1, started: t0, from: t0.Add(9 * time.Hour), to: t0.Add(44 * time.Hour), mb: flat(840)})
+	if at := w.checks(t, t0, t0.Add(8*time.Hour), nil); at.IsZero() {
+		t.Fatal("did not fire")
+	}
+	w.checks(t, t0.Add(hours(8+1.0/6)), t0.Add(30*time.Hour), nil)
+	if w.open(t, alerts.KindMemoryGrowing) != 1 {
+		t.Fatal("ended within a day of its last pass")
+	}
+	w.checks(t, t0.Add(hours(30+1.0/6)), t0.Add(36*time.Hour), nil)
+	if w.open(t, alerts.KindMemoryGrowing) != 0 {
+		t.Fatal("still open a day after it levelled off")
+	}
+}
+
+// A copy that slows so much its ceiling is more than 48 hours away ends it
+// too, though every hour is still a little higher than the last.
+func TestGrowthEndsWhenItSlowsPastTwoDays(t *testing.T) {
+	w := newRWorld(t)
+	t0 := day0.Add(24 * time.Hour)
+	leakAfterDeploy(t, w, t0, t0.Add(9*time.Hour))
+	w.copyRows(t, copyRun{container: copy1, started: t0, from: t0.Add(9 * time.Hour), to: t0.Add(44 * time.Hour),
+		mb: func(at time.Time) float64 { return 840 + 2*since(at, t0.Add(9*time.Hour)) }})
+	if at := w.checks(t, t0, t0.Add(8*time.Hour), nil); at.IsZero() {
+		t.Fatal("did not fire")
+	}
+	w.checks(t, t0.Add(hours(8+1.0/6)), t0.Add(36*time.Hour), nil)
+	if w.open(t, alerts.KindMemoryGrowing) != 0 {
+		t.Fatal("a copy about 90 hours from its ceiling kept the alert open")
+	}
+}
