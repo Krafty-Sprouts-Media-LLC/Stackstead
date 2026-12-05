@@ -203,7 +203,8 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 		r.cancelJob(j.Target)
 	case proto.JobKeyMake, proto.JobKeyWrap, proto.JobStorageCheck, proto.JobBackup,
 		proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove, proto.JobBackupTag, proto.JobBackupList,
-		proto.JobPITRBase, proto.JobPITRDrop, proto.JobPITRRestore:
+		proto.JobPITRBase, proto.JobPITRDrop, proto.JobPITRRestore,
+		proto.JobKeySame, proto.JobKeyAdd, proto.JobKeyProve, proto.JobKeyRemove:
 		return r.backupJob(ctx, j, nil)
 	case proto.JobSnapshot, proto.JobRestore:
 		cctx, cancel := context.WithTimeout(ctx, timeout)

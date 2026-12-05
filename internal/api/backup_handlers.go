@@ -38,6 +38,7 @@ func (s *server) mountBackups(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/backups/runs", ws(s.backupRuns))
 	h("POST /api/v1/workspaces/{ws}/backups/runs/{id}/keep", act("backup.keep", 200, map[string]string{"id": "runId"}))
 	h("POST /api/v1/workspaces/{ws}/backups/key/show", act("backup.key.show", 200, nil))
+	s.mountBackupKeyChange(h)
 	h("GET /api/v1/workspaces/{ws}/backups/tests", ws(s.backupTests))
 	h("PUT /api/v1/workspaces/{ws}/backups/tests", act("backups.tests.set", 200, nil))
 	h("POST /api/v1/workspaces/{ws}/backups/restores", act("backup.restore.start", 200, nil))

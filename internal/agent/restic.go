@@ -36,6 +36,8 @@ const resticCache = "stackstead-restic-cache"
 const (
 	resticPasswordFile = "/run/stackstead/password"
 	resticCredsFile    = "/run/stackstead/credentials"
+	// resticNewPasswordFile is the key a "key add" adds (#251).
+	resticNewPasswordFile = "/run/stackstead/new-password"
 )
 
 // lockWait is how long restic waits for another server's lock on a shared
@@ -44,7 +46,7 @@ const lockWait = "30m"
 
 // locking are the commands that take a repository lock.
 var locking = map[string]bool{"backup": true, "forget": true, "prune": true, "tag": true, "restore": true,
-	"dump": true, "stats": true, "ls": true, "snapshots": true, "check": true}
+	"dump": true, "stats": true, "ls": true, "snapshots": true, "check": true, "key": true}
 
 // WithLockWait adds --retry-lock to a command that takes a lock: every server
 // of a workspace writes to the same repository.
@@ -76,10 +78,17 @@ type Restic struct {
 // stdout, and gives the last of what it wrote to stderr. The image is pulled
 // the first time.
 func (r *Restic) Run(ctx context.Context, repo proto.Repo, password []byte, args []string, mounts []docker.Mount, stdin io.Reader, stdout io.Writer) (string, error) {
-	return r.run(ctx, repo, password, nil, args, mounts, stdin, stdout)
+	return r.run(ctx, repo, password, nil, nil, args, mounts, stdin, stdout)
 }
 
-func (r *Restic) run(ctx context.Context, repo proto.Repo, password []byte, entrypoint, args []string, mounts []docker.Mount, stdin io.Reader, stdout io.Writer) (string, error) {
+// AddKey runs "restic key add" with password opening repo and newPassword
+// as the key it adds, each in a file, never an argument (#251).
+func (r *Restic) AddKey(ctx context.Context, repo proto.Repo, password, newPassword []byte, stdout io.Writer) (string, error) {
+	return r.run(ctx, repo, password, map[string][]byte{resticNewPasswordFile: newPassword}, nil,
+		[]string{"key", "add", "--new-password-file", resticNewPasswordFile}, nil, nil, stdout)
+}
+
+func (r *Restic) run(ctx context.Context, repo proto.Repo, password []byte, extra map[string][]byte, entrypoint, args []string, mounts []docker.Mount, stdin io.Reader, stdout io.Writer) (string, error) {
 	if !r.Driver.HasImage(ctx, ResticImage) {
 		if err := r.Driver.Pull(ctx, ResticImage, nil); err != nil {
 			return "", fmt.Errorf("could not download restic (%s): %w", ResticImage, err)
@@ -104,12 +113,16 @@ func (r *Restic) run(ctx context.Context, repo proto.Repo, password []byte, entr
 	}
 	creds := fmt.Sprintf("[default]\naws_access_key_id = %s\naws_secret_access_key = %s\n", repo.AccessKeyID, repo.SecretKey)
 	args = WithLockWait(args)
+	files := map[string][]byte{resticPasswordFile: password, resticCredsFile: []byte(creds)}
+	for k, v := range extra {
+		files[k] = v
+	}
 	o := docker.OneShot{
 		Image:       ResticImage,
 		Entrypoint:  entrypoint,
 		Cmd:         args,
 		Env:         env,
-		Files:       map[string][]byte{resticPasswordFile: password, resticCredsFile: []byte(creds)},
+		Files:       files,
 		Mounts:      append([]docker.Mount{{Volume: resticCache, Target: "/cache"}}, mounts...),
 		NanoCPUs:    resticCPU,
 		Memory:      resticMemory,
@@ -133,5 +146,5 @@ func resticJob(args []string) string {
 // RunShell is Run for a shell script in the restic image, for writing what
 // restic dumps into a mounted volume ("restic dump ... > /out/file").
 func (r *Restic) RunShell(ctx context.Context, repo proto.Repo, password []byte, script string, mounts []docker.Mount) (string, error) {
-	return r.run(ctx, repo, password, []string{"/bin/sh", "-c"}, []string{script}, mounts, nil, io.Discard)
+	return r.run(ctx, repo, password, nil, []string{"/bin/sh", "-c"}, []string{script}, mounts, nil, io.Discard)
 }

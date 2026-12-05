@@ -405,13 +405,23 @@ func (d *Deps) recoverBases(ctx context.Context) error {
 // baseBusy is SQL true when server r.server_id runs a base backup now.
 const baseBusy = `exists (select 1 from pitr_base_backups pb where pb.server_id = r.server_id and pb.status = 'running')`
 
+// baseReady is SQL true when queued base backup b can start: its server
+// holds the key its generation is written with; no key change is
+// switching its workspace (backups pause then); and, for a generation
+// started by a key change, its server has said it sends there, so every
+// change the base backup needs is in the new place, under the new key
+// (#251: WAL first, then the base).
+const baseReady = `exists (select 1 from backup_key_wraps w join pitr_generations pg on pg.id = b.generation_id
+		where w.workspace_id = b.workspace_id and w.server_id = b.server_id and w.generation = coalesce((substring(pg.prefix from '/g([0-9]+)$'))::int, 1)
+			and (pg.start_reason <> 'key' or pg.reported_at is not null))
+	and not exists (select 1 from backup_key_changes kc where kc.workspace_id = b.workspace_id and kc.state = 'switching')`
+
 // startBases starts the oldest queued base backup on each online server
 // that runs neither a backup nor a base backup, and has no backup that was
 // queued before it: base backups take the same one slot as backups.
 func (s *Scheduler) startBases(ctx context.Context, now time.Time) error {
 	rows, err := s.d.Pool.Query(ctx, `select distinct b.server_id from pitr_base_backups b where b.status = 'queued' and b.server_id is not null
-		and exists (select 1 from backup_key_wraps w join pitr_generations pg on pg.id = b.generation_id
-			where w.workspace_id = b.workspace_id and w.server_id = b.server_id and w.generation = `+prefixKeyGen("pg.prefix")+`)
+		and `+baseReady+`
 		and not exists (select 1 from pitr_base_backups y where y.server_id = b.server_id and y.status = 'running')
 		and not exists (select 1 from backup_runs x where x.server_id = b.server_id
 			and (x.status = 'running' or (x.status = 'queued' and x.queued_at <= b.queued_at)))`)
@@ -430,8 +440,7 @@ func (s *Scheduler) startBases(ctx context.Context, now time.Time) error {
 		var ws, svc uuid.UUID
 		err := s.d.Pool.QueryRow(ctx, `update pitr_base_backups set status = 'running', started_at = $2
 			where id = (select id from pitr_base_backups b where server_id = $1 and status = 'queued'
-				and exists (select 1 from backup_key_wraps w join pitr_generations pg on pg.id = b.generation_id
-					where w.workspace_id = b.workspace_id and w.server_id = b.server_id and w.generation = `+prefixKeyGen("pg.prefix")+`)
+				and `+baseReady+`
 				and not exists (select 1 from backup_runs x where x.server_id = b.server_id
 					and (x.status = 'running' or (x.status = 'queued' and x.queued_at <= b.queued_at)))
 				order by queued_at, id limit 1 for update skip locked)
@@ -520,8 +529,16 @@ func (s *Scheduler) runBase(ctx context.Context, ws, svc, server uuid.UUID, b Ba
 func (s *Scheduler) dropOldGenerations(ctx context.Context, now time.Time) error {
 	// A deleted app's database whose backups were deleted now (#1031): its
 	// changes go an hour after it went, once its last ones are sent.
-	rows, err := s.d.Pool.Query(ctx, `select `+genCols+` from pitr_generations where removed_at is null
-		and (ended_at < $1 or (drop_now and ended_at < $2))
+	// One a key change ended (#251) is needed until the window passes
+	// the first base backup of a later generation of the same timeline:
+	// until then, a restore to a second after the switch starts from its
+	// base and reads its changes, then the new place's.
+	rows, err := s.d.Pool.Query(ctx, `select `+genCols+` from pitr_generations g where removed_at is null
+		and ((ended_at < $1 and end_reason is distinct from 'key')
+			or (end_reason = 'key' and ended_at < $1 and exists (select 1 from pitr_generations n join pitr_base_backups b on b.generation_id = n.id
+				where n.service_id = g.service_id and n.timeline = g.timeline and n.started_at >= g.ended_at
+					and b.status = 'succeeded' and b.finished_at < $1))
+			or (drop_now and ended_at < $2))
 		order by ended_at, id limit 20`, now.Add(-PITRWindow), now.Add(-time.Hour))
 	if err != nil {
 		return err

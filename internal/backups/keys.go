@@ -19,6 +19,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -71,6 +72,17 @@ type Deps struct {
 	preps  map[uuid.UUID]*prepRun // restores preparing or checking now, so Stop can end them (#866)
 
 	kick func() // the scheduler's, once it exists
+
+	// HighestKeyGen reads a storage's highest key generation
+	// (bucketrules.HighestKeyGeneration when nil), before a key change.
+	HighestKeyGen func(ctx context.Context, repo proto.Repo) (int, error)
+	// PlatformBackUp backs the control server up now (Platform.BackUp), for
+	// a key change's step 5b; nil waits for the hourly one.
+	PlatformBackUp func(ctx context.Context) error
+	// TellOwners queues a notice to a workspace's owners
+	// (notify.Deps.TellWorkspaceOwners); nil tells nobody.
+	TellOwners func(ctx context.Context, q db.Querier, ws uuid.UUID, m notify.Message) error
+	keyBusy    sync.Map // key changes whose step runs now
 }
 
 func (d *Deps) now() time.Time {
@@ -249,11 +261,13 @@ func hasCurrentWrap(ws, server string) string {
 
 // generationsInUse is the SQL of the generations a workspace (ws, an
 // expression) still needs wrapped to every server: the current one, and
-// the earlier one while point-in-time archives need it.
+// the earlier one while point-in-time archives need it, and the new one
+// of a key change going on.
 func generationsInUse(ws string) string {
 	return `select x.backup_key_generation from workspaces x where x.id = ` + ws + `
 		union select x.backup_key_earlier from workspaces x where x.id = ` + ws + ` and x.backup_key_earlier is not null
-		  and (x.backup_key_earlier_until is null or x.backup_key_earlier_until > now())`
+		  and (x.backup_key_earlier_until is null or x.backup_key_earlier_until > now())
+		union ` + keyChangeGenerations(ws)
 }
 
 // ShareKey gives the backup key to every server that has a backup key pair

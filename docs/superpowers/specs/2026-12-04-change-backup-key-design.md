@@ -285,3 +285,56 @@ Answered by the owner on 2026-12-04, "All as recommended":
 5. (Round 3, owner: "Drop it") No offline-server wait and no "go on without" choice: step 1
    wraps the new key to every server at once.
 6. (Round 3, owner: "Refuse to start") Start is refused until the control server backup is on.
+
+## What the build found (part 2, steps 1 to 5b)
+
+Built in `internal/backups/keychange.go`, `internal/agent/keychange.go`,
+`internal/bucketrules/keygen.go` and migration 00131. Where the build is
+more exact than the text above:
+
+- **States.** `saved` is not a state of its own: uploading the kit again
+  moves the change from `making` straight to `adding`. A failed step 4 goes
+  through `cancelling` (the new key is taken out of each storage) and ends
+  `failed`, with the reason kept.
+- **Step 1 and a storage that does not answer.** The new generation's
+  number is read from every storage's point-in-time folders (the `g<n>`
+  folders) before the key is made. A storage that does not answer stops the
+  start with "Waiting for <storage>: it did not answer … start again when it
+  answers": the start is one request from the dialog, so it does not wait
+  in the background. The bucket's README is not read for the number: it is
+  written from the same records, and the folders themselves are what a
+  rebuilt control server cannot fake.
+- **Step 2.** The browser wraps the key it read from the uploaded kit to
+  the server that made the key, and that server compares it with its own
+  wrap (`keySame`, constant time).
+- **Step 4.** The "restore test" is restic reading back every file of the
+  newest restore point of each part (database, volumes, settings) with the
+  new key alone (`restic dump … /`): restic checks each piece it reads
+  against its hash, so a point that reads back whole is one the new key
+  restores. A failure on the key or the data stops the change; a storage
+  that does not answer is only tried again.
+- **Step 5, the switch.** Each database's generation of changes ends
+  (reason `key`) and the next starts on the same timeline, under
+  `…/<generation>/g<n+1>`. The helper sends whole WAL files, so the
+  segment boundary is each file: every file is whole in exactly one place.
+  The new place's base backup starts only once its server has reported
+  sending there, so every change the new base needs is under the new key
+  (WAL first, then the base). A server that is offline at the switch keeps
+  spooling; when it returns, its files go to the new place, and its base
+  backup is taken then.
+- **Restores across the switch.** A generation that a key change ended
+  reaches as far as the generations after it on its timeline. A second
+  between the switch and the new base is built from the old base, reading
+  the old place with the earlier key and then the new place with the new
+  key; a second after the new base, from the new place alone.
+- **Keeping the old place.** A generation a key change ended is removed
+  only once the 7-day window has passed the first base backup of a later
+  generation of its timeline, not 7 days after the switch, so a late base
+  (a server offline for days) never leaves a gap.
+- **Step 5b.** It waits for a succeeded control server database backup
+  queued after the switch, and asks for one at most once an hour.
+- **One earlier key at a time.** A next change is refused while the last
+  change's earlier key is still kept for going back, so a kept key is never
+  pushed out of the generations shared with new servers.
+- **Step 6 and 7** (removing the old key, the earlier key's date) and
+  "Use a key from a recovery kit" come in part 3, with the screens.
