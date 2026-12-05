@@ -35,19 +35,22 @@ type Preview struct {
 	EnvironmentID *uuid.UUID `json:"environmentId"`
 	OpenedAt      time.Time  `json:"openedAt"`
 	RemoveAt      *time.Time `json:"removeAt"`
+	// Note says why a same-numbered pull request of the repository
+	// previews now come from has no preview yet.
+	Note string `json:"note,omitempty"`
 }
 
 // List is an app's previews, newest pull request first. Rows that never
 // became a preview (previews off) are left out.
 func List(ctx context.Context, q db.Querier, ws, project uuid.UUID) ([]Preview, error) {
-	rows, err := q.Query(ctx, `select id, number, title, author, head_sha, outside, outside_reason, state, reason, environment_id, opened_at, remove_at
+	rows, err := q.Query(ctx, `select id, number, title, author, head_sha, outside, outside_reason, state, reason, environment_id, opened_at, remove_at, note
 		from previews where workspace_id = $1 and project_id = $2 and state not in ('new', 'off') order by number desc`, ws, project)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Preview, error) {
 		var p Preview
-		return p, r.Scan(&p.ID, &p.Number, &p.Title, &p.Author, &p.HeadSHA, &p.Outside, &p.OutsideReason, &p.State, &p.Reason, &p.EnvironmentID, &p.OpenedAt, &p.RemoveAt)
+		return p, r.Scan(&p.ID, &p.Number, &p.Title, &p.Author, &p.HeadSHA, &p.Outside, &p.OutsideReason, &p.State, &p.Reason, &p.EnvironmentID, &p.OpenedAt, &p.RemoveAt, &p.Note)
 	})
 }
 
@@ -77,17 +80,23 @@ func registerApprovals(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			var outside bool
-			var why string
-			if err := tx.QueryRow(ctx, `select outside, outside_reason from previews where id = $1`, p.id).Scan(&outside, &why); err != nil {
+			var reading bool
+			if err := tx.QueryRow(ctx, `select sync_due or retry_at is not null from previews where id = $1`, p.id).Scan(&reading); err != nil {
 				return actions.Result{}, err
 			}
+			outside, why := p.outside, p.outsideReason
 			n := "#" + strconv.Itoa(p.number)
 			if !outside || p.state != StateWaitingApproval && p.state != StateNotApproved && p.state != StateDeclined {
 				return actions.Result{}, actions.Invalid(n + " is not waiting for an owner or admin.")
 			}
 			if in.SHA != p.headSHA {
 				return actions.Result{}, actions.Invalid(n + " has a newer commit; look at it first.")
+			}
+			// GitHub said something changed that is not read yet (maybe a
+			// newer commit): an approval waits for it (owner's review of
+			// #1378, 4).
+			if allow && reading {
+				return actions.Result{}, actions.Invalid("Checking " + n + " for new commits; try again in a moment.")
 			}
 			if !allow {
 				if _, err := tx.Exec(ctx, `update previews set state = $2, reason = 'An owner or admin declined this commit.', approved_sha = '', approved_at = null, updated_at = now()
