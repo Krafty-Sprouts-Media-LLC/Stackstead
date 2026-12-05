@@ -85,6 +85,14 @@ func (r *Restic) run(ctx context.Context, repo proto.Repo, password []byte, entr
 			return "", fmt.Errorf("could not download restic (%s): %w", ResticImage, err)
 		}
 	}
+	// The cache is made with Stackstead's label, so the list of volumes
+	// nothing uses never offers it (#227). One made before, without the
+	// label, is used as it is: it is left out of that list by its name.
+	if ve, ok := r.Driver.(interface {
+		EnsureVolume(ctx context.Context, name string, labels map[string]string) error
+	}); ok {
+		_ = ve.EnsureVolume(ctx, resticCache, nil)
+	}
 	env := []string{
 		"RESTIC_REPOSITORY=" + repo.URL,
 		"RESTIC_PASSWORD_FILE=" + resticPasswordFile,

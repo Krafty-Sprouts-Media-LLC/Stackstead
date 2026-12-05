@@ -84,6 +84,12 @@ type DesiredService struct {
 	Env            map[string]string `json:"env,omitempty"`
 	Files          []File            `json:"files,omitempty"`
 	Volumes        []Mount           `json:"volumes,omitempty"`
+	// DropFolders are the image's kept folders whose anonymous volume goes
+	// with an old copy: those set to Don't keep, and those covered by a
+	// part volume inside them (#227). An old copy whose every anonymous
+	// volume is at one of these, and adopted by no part, is removed with
+	// them.
+	DropFolders []string `json:"dropFolders,omitempty"`
 	Ports          []PublishedPort   `json:"ports,omitempty"`
 	Network        string            `json:"network"`
 	Aliases        []string          `json:"aliases,omitempty"`
@@ -268,6 +274,30 @@ type ContainerState struct {
 	CPUPercent   float64   `json:"cpuPercent"`
 	MemoryBytes  int64     `json:"memoryBytes"`
 	ListensOn    []int     `json:"listensOn,omitempty"` // TCP ports the process opened
+	// AnonVolumes are the copy's anonymous volumes and where each is
+	// mounted, so its data keeps its owner after the copy is removed (#227).
+	AnonVolumes []AnonMount `json:"anonVolumes,omitempty"`
+}
+
+// AnonMount is an anonymous volume (Docker's random 64-character name) and
+// the folder a container mounts it at (#227).
+type AnonMount struct {
+	Folder string `json:"folder"`
+	Volume string `json:"volume"`
+}
+
+// IsAnonVolume reports whether a volume name is one Docker made up for a
+// folder nobody named: 64 lowercase hexadecimal characters.
+func IsAnonVolume(name string) bool {
+	if len(name) != 64 {
+		return false
+	}
+	for _, c := range name {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // ContainerStats is one reading of a copy's use: CPU as a share of the whole
@@ -369,6 +399,10 @@ type Job struct {
 	Files *FilesJob `json:"files,omitempty"`
 	// DiskClear is the images a JobDiskClear removes (proto/disk.go).
 	DiskClear *DiskClear `json:"diskClear,omitempty"`
+	// VolumeImages are images whose kept folders a JobVolumeList reads;
+	// VolumeRemove is what a JobVolumeRemoveUnused removes (proto/volumes.go).
+	VolumeImages []string     `json:"volumeImages,omitempty"`
+	VolumeRemove []VolumeSeen `json:"volumeRemove,omitempty"`
 }
 
 // JobResult is a step's outcome. Helper -> brain.
@@ -406,6 +440,11 @@ type JobResult struct {
 	// Disk is what a JobDiskReport found; Cleared is what a JobDiskClear did.
 	Disk    *DiskReport  `json:"disk,omitempty"`
 	Cleared *DiskCleared `json:"cleared,omitempty"`
+	// ImageFolders, VolumeList and VolumesRemoved answer the volume jobs
+	// (proto/volumes.go).
+	ImageFolders   *ImageFolders   `json:"imageFolders,omitempty"`
+	VolumeList     *VolumeList     `json:"volumeList,omitempty"`
+	VolumesRemoved []VolumeRemoved `json:"volumesRemoved,omitempty"`
 }
 
 // JobRun is one finished run of a scheduled job. Helper -> brain.
