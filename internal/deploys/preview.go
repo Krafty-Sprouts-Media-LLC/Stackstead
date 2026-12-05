@@ -5,6 +5,7 @@ package deploys
 import (
 	"context"
 	"maps"
+	"slices"
 	"strconv"
 
 	"github.com/google/uuid"
@@ -32,6 +33,8 @@ func AsPreview(ds proto.DesiredService) proto.DesiredService {
 	ds.Replicas = 1
 	ds.Ports = nil
 	ds.MemoryBytes, ds.CPU = previewMemory(ds.MemoryBytes), previewCPU(ds.CPU)
+	// Never another part's adopted volume (#227), whatever its settings say.
+	ds.Volumes = slices.DeleteFunc(slices.Clone(ds.Volumes), func(m proto.Mount) bool { return m.Adopted })
 	labels := make(map[string]string, len(ds.Labels)+1)
 	for k, v := range ds.Labels {
 		labels[k] = v
@@ -54,6 +57,14 @@ func PreviewSettings(s services.Settings) services.Settings {
 		delete(s.FromVars, services.FromMemory)
 		delete(s.FromVars, services.FromCPU)
 		delete(s.FromVars, services.FromReplicas)
+	}
+	// A volume the source adopted (#227) is that part's own Docker volume,
+	// by its name: a preview gets a new, empty one of its own instead.
+	if len(s.Volumes) > 0 {
+		s.Volumes = slices.Clone(s.Volumes)
+		for i := range s.Volumes {
+			s.Volumes[i].Adopted = false
+		}
 	}
 	return s
 }

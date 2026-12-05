@@ -426,6 +426,20 @@ func (d *Driver) isPreview(ctx context.Context, s proto.DesiredService) (bool, e
 	if err := d.previewWalls(ctx, s.Network); err != nil {
 		return true, err
 	}
+	// Only its own volumes: none of another part's (an adopted one, #227),
+	// no folder of the server's.
+	if len(ArchiveMounts(s, d.WALSpoolRoot)) > 0 {
+		return true, errors.New("a preview mounts no folder of the server")
+	}
+	for _, m := range s.Volumes {
+		in, err := d.c.VolumeInspect(ctx, m.Volume, client.VolumeInspectOptions{})
+		if err != nil {
+			return true, fmt.Errorf("a preview's volume %s: %w", m.Volume, err)
+		}
+		if in.Volume.Labels[LabelManaged] != "true" || in.Volume.Labels[proto.LabelPreview] != "true" {
+			return true, fmt.Errorf("volume %s is not a preview's, so a preview doesn't mount it", m.Volume)
+		}
+	}
 	return true, nil
 }
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -126,5 +127,18 @@ func TestBuildPush_NeverFromAPreview(t *testing.T) {
 	}
 	if p, err := deploys.BuildPushFor(ctx, e, f.ws, f.env, "stackstead/web:v2"); err != nil || p != nil || pushed != 1 {
 		t.Fatalf("a preview's build is pushed to %v (%v), asked %d times", p, err, pushed)
+	}
+}
+
+// A preview never gets the source's adopted volume (#227): a new one of
+// its own when copied, and none if an admin adopts one later.
+func TestPreview_NoAdoptedVolume(t *testing.T) {
+	st := deploys.PreviewSettings(services.Settings{Volumes: []services.Volume{{Name: "3f2a9c", Path: "/data", Adopted: true}}})
+	if st.Volumes[0].Adopted {
+		t.Fatal("a preview copy keeps the source's adopted volume")
+	}
+	ds := deploys.AsPreview(proto.DesiredService{Volumes: []proto.Mount{{Volume: "3f2a9c", Path: "/data", Adopted: true}, {Volume: "ss-vol-x-data", Path: "/x"}}})
+	if len(ds.Volumes) != 1 || ds.Volumes[0].Volume != "ss-vol-x-data" {
+		t.Fatalf("mounts %+v", ds.Volumes)
 	}
 }

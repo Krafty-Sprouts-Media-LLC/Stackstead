@@ -338,3 +338,40 @@ func TestRemovePreviews(t *testing.T) {
 		}
 	}
 }
+
+// A preview mounts only volumes made for a preview: never another part's
+// (an adopted one, #227, or an ordinary copy's).
+func TestPreview_MountsOnlyPreviewVolumes(t *testing.T) {
+	d, _, run := setup(t)
+	name := previewNet(t, d, run)
+	ctx := context.Background()
+	c, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	other := "ss-test-other-" + run
+	if _, err := c.VolumeCreate(ctx, client.VolumeCreateOptions{Name: other, Labels: map[string]string{"stackstead.test": run}}); err != nil {
+		t.Fatal(err)
+	}
+	own := "ss-test-own-" + run
+	if err := d.EnsureVolume(ctx, own, map[string]string{"stackstead.test": run, proto.LabelPreview: "true"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for _, v := range []string{other, own} {
+			_, _ = c.VolumeRemove(context.Background(), v, client.VolumeRemoveOptions{Force: true})
+		}
+	})
+	s := service("svc-pv-"+run, busybox, name, run)
+	s.Preview = true
+	s.Command = []string{"sleep", "300"}
+	s.Volumes = []proto.Mount{{Volume: other, Path: "/data"}}
+	if _, err := d.Start(ctx, s, "ss-test-pv-"+run); err == nil {
+		t.Fatal("a preview mounted a volume that is not a preview's")
+	}
+	s.Volumes = []proto.Mount{{Volume: own, Path: "/data"}}
+	if _, err := d.Start(ctx, s, "ss-test-pv2-"+run); err != nil {
+		t.Fatal(err)
+	}
+}
