@@ -301,6 +301,16 @@ func (r *deployRun) prepareBuilds(ctx context.Context, svcs []services.Service) 
 	bg := context.WithoutCancel(ctx)
 	for _, s := range svcs {
 		b, ok := r.image(s.ID)
+		if r.d.Trigger == TriggerPreview {
+			// A preview builds exactly the commit its deployment is for, never
+			// a branch's head (owner's review of #1409, 2).
+			if s.Source.Active != services.SourceGit {
+				continue
+			}
+			if !ok || b.Commit == "" || b.Commit != r.d.CommitSHA {
+				return r.failStep(ctx, "build:"+s.ID.String(), "This preview builds only commit "+short(r.d.CommitSHA)+", so nothing was built.")
+			}
+		}
 		if !ok {
 			if r.req.rollback != nil || s.Source.Active != services.SourceGit {
 				continue
@@ -569,15 +579,21 @@ func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch
 	}
 	job := proto.BuildJob{RepoURL: strings.TrimRight(gh.Client.Web, "/") + "/" + b.Repo + ".git", Commit: b.Commit, Token: tok, Builder: g.Builder,
 		Dockerfile: g.Dockerfile, Target: g.Target, Context: g.Context, Tag: b.Image, Args: BuildArgs(g.BuildArgs, b.Commit), Secrets: secrets, Platform: platform, StepKey: key}
-	target, err := r.e.buildPush(ctx, r.d.WorkspaceID, r.d.EnvironmentID, b.Image)
-	if err != nil {
-		return r.failStep(ctx, key, err.Error())
-	}
-	job.Push = target
+	// Whether it is a preview's build is settled first: a preview's is
+	// built only in the preview builder and never pushed anywhere (owner's
+	// review of #1409, 1).
 	if job.Preview, job.NoCache, err = r.e.previewBuild(ctx, r.d.EnvironmentID, server); errors.Is(err, ErrNoPreviewBuilder) {
 		return r.failStep(ctx, key, noPreviewBuilder)
 	} else if err != nil {
 		return r.failStep(ctx, key, err.Error())
+	}
+	if job.Preview && b.Commit != r.d.CommitSHA {
+		return r.failStep(ctx, key, "This preview builds only commit "+short(r.d.CommitSHA)+", so nothing was built.")
+	}
+	if !job.Preview {
+		if job.Push, err = r.e.buildPush(ctx, r.d.WorkspaceID, r.d.EnvironmentID, b.Image); err != nil {
+			return r.failStep(ctx, key, err.Error())
+		}
 	}
 	// The deploy log says a build is under way and keeps saying so: a build can
 	// take minutes, and its own lines are in the Build step (#896).
@@ -839,8 +855,8 @@ func (r *deployRun) reporter() *github.Reporter {
 // serviceChecks are the checks on GitHub of the services built, by service.
 func (r *deployRun) serviceChecks(ctx context.Context) map[uuid.UUID]github.ServiceCheck {
 	ids := r.builtIDs()
-	if len(ids) == 0 {
-		return nil
+	if len(ids) == 0 || r.d.Trigger == TriggerPreview {
+		return nil // a preview says how it went in its own comment (step 4e), not as checks with a re-run button
 	}
 	if r.names == nil {
 		r.names = map[uuid.UUID]string{}

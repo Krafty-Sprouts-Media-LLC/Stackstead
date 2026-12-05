@@ -1,7 +1,6 @@
 // #1306 step 4a: a ready preview's copy is made, and a closed one's is
 // deleted (decision 0019, "The copy", "Limits" and "Cleanup when the pull
-// request closes"). Nothing deploys a preview copy yet: deploying exactly
-// build_sha, behind the server's walls for previews, comes next.
+// request closes"). The copy then deploys exactly build_sha (deploy.go).
 package previews
 
 import (
@@ -36,6 +35,9 @@ func (e *Engine) CopiesDue(ctx context.Context) {
 	}{
 		// Ready: a copy to make, or a new commit for the copy it has.
 		{`select id from previews where state = 'ready' order by opened_at, id limit 20`, e.make},
+		// Made: deploy the commit it is at; deploying: follow the deploy.
+		{`select id from previews where state = 'making' and environment_id is not null order by updated_at, id limit 20`, e.deploy},
+		{`select id from previews where state = 'building' order by updated_at, id limit 50`, e.follow},
 		{`select id from previews where state = 'closed' and environment_id is not null and remove_at <= now() order by remove_at limit 20`, e.remove},
 	} {
 		rows, err := e.Pool.Query(ctx, q.sql)

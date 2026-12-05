@@ -525,7 +525,7 @@ func (e *Engine) within(ctx context.Context, q db.Querier) (tx pgx.Tx, own bool,
 // deploy Stackstead starts itself (moving apps over from Dokploy).
 func refuses(req Request) bool {
 	switch req.Trigger {
-	case TriggerGit, TriggerRegistry, TriggerRestore, TriggerRefresh:
+	case TriggerGit, TriggerRegistry, TriggerRestore, TriggerRefresh, TriggerPreview:
 		return false
 	case TriggerDashboard:
 		return req.Actor.Kind != actions.ActorSystem
@@ -1098,6 +1098,11 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		res, err := variables.Resolve(ctx, q, e.d.Box, s.WorkspaceID, s.ID, auto, which)
 		if err != nil {
 			return nil, err
+		}
+		if outside, err := previewOutside(ctx, q, s.EnvironmentID); err != nil {
+			return nil, err
+		} else if outside {
+			res = stackOwnOnly(res)
 		}
 		snap.Automatic = filledBy(res)
 		image := snap.Image + ":" + snap.Tag

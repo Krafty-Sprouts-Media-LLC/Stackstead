@@ -180,7 +180,9 @@ func volShort(name string) string {
 func (f folderFacts) candidates(path string) []services.AskVolume {
 	var out []services.AskVolume
 	for _, v := range f.found.Unmounted {
-		if f.others[v.Name] || v.CreatedAt.Before(f.since) {
+		// A preview's volume holds a pull request's data: never offered as
+		// a part's (#1400, 7).
+		if f.others[v.Name] || v.CreatedAt.Before(f.since) || v.Labels[proto.LabelPreview] == "true" {
 			continue
 		}
 		out = append(out, services.AskVolume{Name: v.Name, Size: v.Size, Guess: v.Guess, Changed: v.Changed, Own: f.own[v.Name]})

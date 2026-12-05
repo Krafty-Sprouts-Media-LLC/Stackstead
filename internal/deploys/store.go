@@ -42,6 +42,7 @@ const (
 	TriggerGit       Trigger = "git"     // a push to GitHub, or Re-run on GitHub
 	TriggerRestore   Trigger = "restore" // a restore switching to restored data
 	TriggerRefresh   Trigger = "refresh" // started again with its variables read again (a database password change)
+	TriggerPreview   Trigger = "preview" // a pull request's preview at its commit (#1306), only through the previews engine
 )
 
 // Status is where a deployment is.
@@ -132,14 +133,17 @@ type BuiltImage struct {
 // Create records a new (queued) deployment.
 func Create(ctx context.Context, q db.Querier, d Deployment) (uuid.UUID, error) {
 	// A preview deploys only its pull request's commit, through the previews
-	// engine (#1306); until that lands, nothing deploys one (00130 holds it
-	// in the database too).
+	// engine (#1306): never by hand, a push or anything else. 00131 holds it
+	// in the database too, with the exact commit.
 	var preview *int
 	if err := q.QueryRow(ctx, `select pull_request from environments where id = $1`, d.EnvironmentID).Scan(&preview); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, err
 	}
-	if preview != nil {
+	if preview != nil && d.Trigger != TriggerPreview {
 		return uuid.Nil, actions.Invalid("This copy is the preview of pull request #" + strconv.Itoa(*preview) + ": it deploys only that pull request's commits, never by hand.")
+	}
+	if preview == nil && d.Trigger == TriggerPreview {
+		return uuid.Nil, errors.New("only a preview copy deploys a pull request's commit")
 	}
 	id := uuid.Must(uuid.NewV7())
 	if d.ServiceIDs == nil {
@@ -424,7 +428,7 @@ func ForToken(ctx context.Context, q db.Querier, ws, target, token uuid.UUID, li
 	rows, err := q.Query(ctx, `select id, status, tag, created_at, finished_at,
 			case when started_by_token = $3 then 'thisToken'
 				when started_by_token is not null or trigger = 'ci' then 'anotherToken'
-				when trigger in ('git', 'registry', 'restore', 'refresh') then 'automatic'
+				when trigger in ('git', 'registry', 'restore', 'refresh', 'preview') then 'automatic'
 				else 'person' end
 		from deployments where workspace_id = $1 and (group_id = $2 or service_id = $2)
 		order by created_at desc, id desc limit $4`, ws, target, token, limit)

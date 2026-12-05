@@ -388,7 +388,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			go dnsRecords.SyncRecords(context.WithoutCancel(ctx))
 		}
 		return engine.PushDesired(ctx, server, nil)
-	}, Logf: logf}).Run(runCtx)
+	}, Deploy: engine.DeployPreview, Logf: logf}).Run(runCtx)
 	watcher := &registry.Watcher{Pool: pool, Box: box, Deploy: engine.Deploy, Logf: logf}
 	go watcher.Run(runCtx)
 	// Newer database versions within their major, once a day (#710).

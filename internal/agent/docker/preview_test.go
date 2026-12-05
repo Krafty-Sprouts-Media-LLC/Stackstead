@@ -505,3 +505,69 @@ func TestPreview_RefusedOnOldDocker(t *testing.T) {
 		t.Fatalf("on Docker 25: %v", err)
 	}
 }
+
+// A folder a preview's image keeps (VOLUME) gets a volume labelled as the
+// preview's, not an unlabelled anonymous one: it goes with the preview
+// (#1400, 7), and a folder a mount covers gets none.
+func TestPreview_ImageVolumesAreThePreviews(t *testing.T) {
+	d, _, run := setup(t)
+	name := previewNet(t, d, run)
+	ctx := context.Background()
+	c, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	// An image with two VOLUME folders, made here (nothing is pulled).
+	base, err := c.ContainerCreate(ctx, client.ContainerCreateOptions{Name: "ss-test-volimg-" + run, Config: &container.Config{Image: busybox}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := "ss-test-volimg:" + run
+	_, err = c.ContainerCommit(ctx, base.ID, client.ContainerCommitOptions{Reference: image, Changes: []string{"VOLUME /data /cache"}})
+	_, _ = c.ContainerRemove(ctx, base.ID, client.ContainerRemoveOptions{Force: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = c.ImageRemove(context.Background(), image, client.ImageRemoveOptions{Force: true}) })
+	own := "ss-test-pvdata-" + run
+	if err := d.EnsureVolume(ctx, own, map[string]string{"stackstead.test": run, proto.LabelPreview: "true"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = c.VolumeRemove(context.Background(), own, client.VolumeRemoveOptions{Force: true}) })
+
+	s := service("svc-pvimg-"+run, image, name, run)
+	s.Preview = true
+	s.Command = []string{"sleep", "300"}
+	s.Volumes = []proto.Mount{{Volume: own, Path: "/data"}}
+	id, err := d.Start(ctx, s, "ss-test-pvimg-"+run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := c.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cache string
+	for _, m := range in.Container.Mounts {
+		switch m.Destination {
+		case "/data":
+			if m.Name != own {
+				t.Fatalf("/data got %q, not the preview's volume", m.Name)
+			}
+		case "/cache":
+			cache = m.Name
+		}
+	}
+	if cache == "" {
+		t.Fatalf("no volume for /cache: %+v", in.Container.Mounts)
+	}
+	t.Cleanup(func() { _, _ = c.VolumeRemove(context.Background(), cache, client.VolumeRemoveOptions{Force: true}) })
+	v, err := c.VolumeInspect(ctx, cache, client.VolumeInspectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Volume.Labels[proto.LabelPreview] != "true" || v.Volume.Labels[docker.LabelManaged] != "true" {
+		t.Fatalf("the image's /cache volume is not labelled the preview's: %v", v.Volume.Labels)
+	}
+}
