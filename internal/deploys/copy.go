@@ -23,7 +23,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
-// copyOptions changes a copy into a preview's (#1306, decision 0014 "The
+// copyOptions changes a copy into a preview's (#1306, decision 0019 "The
 // copy"); the zero value is an ordinary copy.
 type copyOptions struct {
 	pullRequest int  // > 0: the copy is this pull request's preview

@@ -1,5 +1,5 @@
 // An owner or admin allows or declines an outside pull request's commit
-// (decision 0014, "Outside pull requests" [R9]). The approval names the
+// (decision 0019, "Outside pull requests" [R9]). The approval names the
 // commit the admin saw: a newer one is refused, so nobody approves code
 // they did not look at.
 package previews

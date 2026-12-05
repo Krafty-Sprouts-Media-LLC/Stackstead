@@ -1,4 +1,4 @@
-// An app's preview rules over the API (#1306, decision 0014): anyone in the
+// An app's preview rules over the API (#1306, decision 0019): anyone in the
 // workspace reads them; only admins change them or read the password.
 package api_test
 

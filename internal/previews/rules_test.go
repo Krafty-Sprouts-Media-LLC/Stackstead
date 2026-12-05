@@ -1,4 +1,4 @@
-// #1306 (decision 0014): an app's preview rules, as Copies & previews shows
+// #1306 (decision 0019): an app's preview rules, as Copies & previews shows
 // them, and who may change them.
 package previews_test
 

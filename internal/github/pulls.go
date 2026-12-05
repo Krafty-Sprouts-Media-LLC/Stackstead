@@ -1,4 +1,4 @@
-// Pull requests, for previews (#1306, decision 0014). A delivery only says
+// Pull requests, for previews (#1306, decision 0019). A delivery only says
 // that something changed: the pull request is read from GitHub by its
 // repository's id, never its name, so a renamed or transferred repository
 // is still the same one, and what is read now wins over the delivery's
@@ -37,7 +37,7 @@ type PullRequest struct {
 }
 
 // Outside says whether a pull request is treated as a fork's (decision
-// 0014, "Who is trusted"), and why: its head repository is not the base
+// 0019, "Who is trusted"), and why: its head repository is not the base
 // repository or is gone, its author is a bot, or its author is not the
 // repository's owner or a member of its organisation.
 func (p PullRequest) Outside() (bool, string) {

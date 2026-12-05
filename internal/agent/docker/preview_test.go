@@ -1,4 +1,4 @@
-// A preview's walls against real Docker and iptables (#1306, decision 0014
+// A preview's walls against real Docker and iptables (#1306, decision 0019
 // "Previews can't reach the server").
 package docker_test
 
@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
@@ -373,5 +375,133 @@ func TestPreview_MountsOnlyPreviewVolumes(t *testing.T) {
 	s.Volumes = []proto.Mount{{Volume: own, Path: "/data"}}
 	if _, err := d.Start(ctx, s, "ss-test-pv2-"+run); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The preview builder (decision 0019, "Builds", addition 1): its own
+// BuildKit container and cache, only on its own walled, IPv4-only
+// network, with the pinned resolvers, and never restarted by Docker.
+func TestPreviewBuilder_ClosedOffLikeAPreview(t *testing.T) {
+	d, _, run := setup(t)
+	ctx := context.Background()
+	previewNet(t, d, run) // the walls are available here (or the test is skipped)
+	b := agent.NewPreviewBuilder(d, t.Logf)
+	b.Name, b.Volume, b.Network = "ss-test-pvb-"+run, "ss-test-pvb-"+run, "ss-pv-test-build-"+run
+	c, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = c.ContainerRemove(context.Background(), b.Name, client.ContainerRemoveOptions{Force: true})
+		_, _ = c.VolumeRemove(context.Background(), b.Volume, client.VolumeRemoveOptions{Force: true})
+		_, _ = c.NetworkRemove(context.Background(), b.Network, client.NetworkRemoveOptions{})
+		(&agent.Walls{Run: agent.ExecCommand, Restore: agent.IptablesRestore}).Remove(context.Background(), proto.PreviewBridge(b.Network))
+		_ = c.Close()
+	})
+	b.Set(agent.PreviewLimits(&proto.BuildLimits{CPU: 4, MemoryBytes: 8 << 30, CacheBytes: 40 << 30, Slots: 3}), "test")
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	in, err := c.ContainerInspect(ctx, b.Name, client.ContainerInspectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hc := in.Container.HostConfig
+	if string(hc.NetworkMode) != b.Network || len(in.Container.NetworkSettings.Networks) != 1 {
+		t.Fatalf("network mode %q, networks %v", hc.NetworkMode, in.Container.NetworkSettings.Networks)
+	}
+	var dns []string
+	for _, a := range hc.DNS {
+		dns = append(dns, a.String())
+	}
+	if !slices.Equal(dns, proto.PreviewResolvers) || hc.RestartPolicy.Name != container.RestartPolicyDisabled ||
+		hc.Memory != proto.PreviewBuilderMemoryBytes || hc.MemorySwap != hc.Memory || len(hc.PortBindings) != 0 {
+		t.Fatalf("dns %v restart %q memory %d swap %d ports %v", dns, hc.RestartPolicy.Name, hc.Memory, hc.MemorySwap, hc.PortBindings)
+	}
+	id := strings.TrimPrefix(proto.PreviewBridge(b.Network), "ss-pv-")
+	for _, chain := range []string{"SS-PV-" + id, "SS-PVI-" + id} {
+		if _, err := agent.ExecCommand(ctx, "iptables", "-w", "-S", chain); err != nil {
+			t.Fatalf("the builder's network has no %s: %v", chain, err)
+		}
+	}
+	v, err := c.VolumeInspect(ctx, b.Volume, client.VolumeInspectOptions{})
+	if err != nil || v.Volume.Labels[proto.LabelPreview] != "true" {
+		t.Fatalf("cache volume %+v %v", v.Volume.Labels, err)
+	}
+	// BuildKit is granted no entitlement: no step gets the host's network.
+	for _, f := range agent.BuilderSpec(*agent.PreviewLimits(&proto.BuildLimits{CPU: 1, MemoryBytes: 1 << 30, CacheBytes: 1 << 30})).Files {
+		if strings.Contains(string(f.Content), "entitlement") {
+			t.Fatalf("the builder's settings grant an entitlement: %s", f.Content)
+		}
+	}
+}
+
+// Without walls the preview builder doesn't start.
+func TestPreviewBuilder_RefusedWithoutWalls(t *testing.T) {
+	d, _, run := setup(t)
+	ctx := context.Background()
+	b := agent.NewPreviewBuilder(d, t.Logf)
+	b.Name, b.Volume, b.Network = "ss-test-pvb-"+run, "ss-test-pvb-"+run, "ss-pv-test-build-"+run
+	c, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = c.ContainerRemove(context.Background(), b.Name, client.ContainerRemoveOptions{Force: true})
+		_, _ = c.VolumeRemove(context.Background(), b.Volume, client.VolumeRemoveOptions{Force: true})
+		_, _ = c.NetworkRemove(context.Background(), b.Network, client.NetworkRemoveOptions{})
+		_ = c.Close()
+	})
+	b.Set(agent.PreviewLimits(&proto.BuildLimits{CPU: 1, MemoryBytes: 2 << 30, CacheBytes: 10 << 30, Slots: 1}), "test")
+	if err := b.Ensure(ctx); err == nil {
+		t.Fatal("the preview builder started without walls")
+	}
+	if _, err := c.ContainerInspect(ctx, b.Name, client.ContainerInspectOptions{}); err == nil {
+		t.Fatal("a preview builder container was made")
+	}
+}
+
+// Owner's review of #1401, 3: Docker's networks outside the private
+// ranges are dropped from a preview too.
+func TestPreviewWalls_DockerNetworksOutsidePrivateRanges(t *testing.T) {
+	d, _, run := setup(t)
+	ctx := context.Background()
+	c, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	public := "ss-test-public-" + run
+	sub := netip.MustParsePrefix("203.0.113.0/24")
+	if _, err := c.NetworkCreate(ctx, public, client.NetworkCreateOptions{Driver: "bridge", Labels: map[string]string{"stackstead.test": run},
+		IPAM: &network.IPAM{Config: []network.IPAMConfig{{Subnet: sub}}}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = c.NetworkRemove(context.Background(), public, client.NetworkRemoveOptions{}) })
+	name := previewNet(t, d, run)
+	id := strings.TrimPrefix(proto.PreviewBridge(name), "ss-pv-")
+	out, err := agent.ExecCommand(ctx, "iptables", "-w", "-S", "SS-PV-"+id)
+	if err != nil || !strings.Contains(out, "-d 203.0.113.0/24 -j DROP") {
+		t.Fatalf("the preview can reach a Docker network outside the private ranges:\n%s %v", out, err)
+	}
+}
+
+// Owner's review of #1401, 4: a server whose Docker is too old says why
+// and runs no preview.
+func TestPreview_RefusedOnOldDocker(t *testing.T) {
+	d, _, run := setup(t)
+	d.Walls = &agent.Walls{Run: agent.ExecCommand, Restore: agent.IptablesRestore}
+	d.NoPreviews = agent.NoPreviewsWhy("25.0.5")
+	name := "ss-pv-test-" + run
+	t.Cleanup(func() {
+		c, err := client.New(client.FromEnv)
+		if err == nil {
+			_, _ = c.NetworkRemove(context.Background(), name, client.NetworkRemoveOptions{})
+			_ = c.Close()
+		}
+	})
+	err := d.EnsureNetwork(context.Background(), name, map[string]string{"stackstead.test": run, proto.LabelPreview: "true"})
+	if !errors.Is(err, docker.ErrPreviewUnwalled) || !strings.Contains(err.Error(), "older than 26") {
+		t.Fatalf("on Docker 25: %v", err)
 	}
 }

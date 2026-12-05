@@ -270,7 +270,7 @@ func Copyable(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID u
 }
 
 // CopyableForPreview is Copyable for an inside pull request's preview
-// (#1306, decision 0014 "Variables"): the same, plus the value of each
+// (#1306, decision 0019 "Variables"): the same, plus the value of each
 // secret an admin let into previews ("In previews"). Every other secret
 // is listed without its value, as Copyable lists it. The caller never
 // uses it for a copy that is production, nor for an outside pull request,
