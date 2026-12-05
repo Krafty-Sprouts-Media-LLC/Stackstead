@@ -71,4 +71,29 @@ func TestVolumeOwnersInDB(t *testing.T) {
 	if _, ok := named[loose]; ok {
 		t.Fatalf("a volume nothing names is named: %v", named)
 	}
+
+	// Moved to another server: its volumes here are the way back for 30
+	// days after the move ended.
+	other, move := uuid.New(), uuid.New()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into servers (id, workspace_id, name) values ($1, $2, 'edge-02')`, []any{other, ws.ID}},
+		{`update environments set server_id = $2 where id = $1`, []any{env, other}},
+		{`insert into moves (id, workspace_id, environment_id, from_server, to_server, state, ended_at) values ($1, $2, $3, $4, $5, 'done', now() - interval '29 days')`, []any{move, ws.ID, env, server, other}},
+	} {
+		if _, err := pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if o, err := loadOwners(ctx, pool, server); err != nil || len(o.parts) != 1 {
+		t.Fatalf("moved away 29 days ago: %d parts, %v", len(o.parts), err)
+	}
+	if _, err := pool.Exec(ctx, `update moves set ended_at = now() - interval '31 days' where id = $1`, move); err != nil {
+		t.Fatal(err)
+	}
+	if o, err := loadOwners(ctx, pool, server); err != nil || len(o.parts) != 0 {
+		t.Fatalf("moved away 31 days ago: %d parts, %v", len(o.parts), err)
+	}
 }
