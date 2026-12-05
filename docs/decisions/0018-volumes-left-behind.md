@@ -188,6 +188,14 @@ Numbers 00120 and 00121 are #306's and #308's. Before the PR is ready I will che
 - **Listing what is unused on a server it manages:** yes. It already reports the disk.
 - **Removing volumes it did not make:** only on the person's confirm, one named volume at a time, and only while its helper is there to check again.
 
+## What the build found
+
+- **A part volume at a parent folder does not cover the image's folder.** Docker still mounts an anonymous volume at the exact folder, over the parent's. So such a folder gets its own line, like one nothing covers.
+- **The part settings have no Storage group.** The image-folder lines sit beside the Volumes line, in **Memory, CPU & copies**.
+- **Moves (#1336) are not built yet,** so nothing a move names is checked. The check joins the list when moves land.
+- **The deleted-app rule is broad.** A deleted app whose backups are kept holds back every unmounted anonymous volume made before it was deleted, on any server of a workspace it had an environment in. It cannot say which server it ran on once its environments are gone.
+- **The deploy's question is a step of its own,** "Image folders", after the image is downloaded.
+
 ## Questions for review
 
 1. Answered (2026-12-04): Dokploy's and Compose's leftovers, named volumes of stopped apps included, are listed with Remove and a confirm that names the volume, its app and size, and says the app is stopped and its data goes with it.

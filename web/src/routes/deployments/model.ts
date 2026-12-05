@@ -104,6 +104,7 @@ const ORDER = [
 	'snapshot',
 	'moment',
 	'pull',
+	'folders',
 	'release',
 	'start',
 	'switch',
@@ -128,6 +129,8 @@ export const STEP_LABEL: Record<string, string> = {
 	// A restore point named on a database that keeps every change (#1201).
 	moment: 'Name a restore point',
 	pull: 'Download the image',
+	// What the image keeps, before any copy starts (#227).
+	folders: 'Image folders',
 	release: 'Release step',
 	before: 'Before the release',
 	after: 'After the deploy',

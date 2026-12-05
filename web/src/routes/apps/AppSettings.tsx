@@ -76,6 +76,7 @@ import { databaseOf } from '@/routes/apps/part/database/Connect'
 import { dangerLines, sizeLines, useStopDatabase } from '@/routes/apps/part/database/Control'
 import { type DatabaseLines, databaseLines } from '@/routes/apps/part/database/Settings'
 import { DeployBehaviour, splitCommand } from '@/routes/apps/part/settings/Behaviour'
+import { imageFolderLines } from '@/routes/apps/part/settings/ImageFolders'
 import { useAppNotify } from '@/routes/apps/part/settings/Notify'
 import { SourceSection } from '@/routes/apps/part/settings/Source'
 import { partState } from '@/routes/apps/parts-map'
@@ -603,19 +604,22 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 			tip: 'The size of /dev/shm. Headless Chrome (Puppeteer, Playwright) needs more than 64 MB. It counts toward the memory limit.',
 			save: (x) => stage({ settings: { shmBytes: Number(x) * MB } }),
 		}),
-		...((v.volumes ?? []).length
+		// A volume made or found for a folder the image keeps is said on that folder's line.
+		...((v.volumes ?? []).some((x) => !x.image)
 			? [
 					{
 						k: 'volumes',
 						label: 'Volumes',
 						type: 'info' as const,
 						text: (v.volumes ?? [])
+							.filter((x) => !x.image)
 							.map((x) => `${x.name} at ${x.path}${x.readOnly ? ' (read-only)' : ''}`)
 							.join(', '),
 						tip: 'Kept across deploys. Parts of one environment that name the same volume share it; a read-only mount lets this part only read it.',
 					},
 				]
 			: []),
+		...imageFolderLines(s.name, v, live, staged, stage),
 	]
 
 	// Only the part that listens has visitors; addresses are added and checked on Addresses.

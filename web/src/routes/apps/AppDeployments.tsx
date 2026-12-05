@@ -119,7 +119,7 @@ export function rollbackWord(p: PartResult): string {
 /** An engine step's place among the drawn steps. */
 function stepGroup(key: string): string {
 	const k = key.split(':')[0]
-	if (k === 'checks' || k === 'clone' || k === 'build' || k === 'pull') return 'get'
+	if (k === 'checks' || k === 'clone' || k === 'build' || k === 'pull' || k === 'folders') return 'get'
 	if (k === 'snapshot' || k === 'moment') return 'backup'
 	if (k === 'before' || k === 'release') return 'release'
 	if (k === 'start' || k === 'health') return 'start'

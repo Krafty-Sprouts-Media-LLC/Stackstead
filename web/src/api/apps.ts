@@ -63,11 +63,23 @@ export type ServiceSettings = {
 	oneCopyAtATime?: boolean
 	/** The parts whose new copies must be healthy before this one starts (#881). */
 	waitFor?: string[]
-	volumes?: { name: string; path: string; readOnly?: boolean }[]
+	/** image: made for a folder the image keeps; adopted: an existing volume that held its data (#227). */
+	volumes?: { name: string; path: string; readOnly?: boolean; image?: boolean; adopted?: boolean }[]
+	/** The folders the image keeps that no part volume covers, as the last deploy found them (#227). */
+	imageFolders?: ImageFolder[]
 	ports?: { host: number; container: number; proto?: string }[]
 	schedule?: string
 	requiredVars?: string[]
 	database?: unknown
+}
+
+/** A folder the image keeps (a VOLUME line). use answers the deploy's question: a volume's name, or "empty". */
+export type ImageFolder = {
+	path: string
+	inside?: boolean
+	keep: boolean
+	ask?: { name: string; size: number; guess: string; changed?: string; own?: boolean }[]
+	use?: string
 }
 
 /** A deploy group, as a grouped service's page sees it. watchEvery is a Go duration ("5m0s"); empty when not watching. */
