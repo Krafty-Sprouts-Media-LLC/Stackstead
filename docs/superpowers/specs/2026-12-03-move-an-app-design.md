@@ -1,31 +1,12 @@
 # Move an app to another server (#546): design
 
-Status: design, eleventh round. The owner answered the five questions on
-2026-12-04. The main session's reviews asked for seven changes, then three
-more (A's quiet time as a lease, A kept running until visitors move,
-writes revoked, A's forward routes), then three more (short Redis pauses
-renewed under the lease, the lease kept on disk, and the one exception
-named for the owner: after the disarm A has no time limit of its own), then
-one more (a Redis pause that lapsed answers "not quiet"), then five more
-(Redis stays paused until A removes it, `run_id` and the helper's own clock
-at the commit, a margin under the pause length, and three rows in Outside
-systems), then six more (part users that own objects, a committed move
-never undone, Stackstead's own superuser tools blocked, "End the quiet time
-on A" only before the commit, how the gap is measured, and proxies and
-certificates in Outside systems), then six more (the helper's own alert and
-`move end` when the control server is gone after the disarm, End and the
-commit on one locked row, `stackstead_changer`, `SECURITY DEFINER`
-functions, ownership from `pg_shdepend` after the revoke, and the same
-limits for hosts whose DNS isn't Stackstead's), then four more (one rule
-for `move end` after the switch, user proofs and Ensure/Make held during
-the move, Telegram for the helper's alert, and the full undo list), then
-three more (part users made and proved on B at step 6, B stopped before it
-is looked at, and writes rather than visitors deciding a put back), then
-two more (after the switch the owner chooses which copy to keep, nothing
-automatic; the new pieces for part users on B named); all are written in
-below. Nothing in it is built yet. The drawing is the V7 one
-(redesign/v7/views/apps.js, the app header's More menu, and
-redesign/v7/views/servers7.js, a server's rows), so nothing is redrawn.
+Status: **approved** by the owner on 2026-12-05 ("Approve with the fixes"),
+after eleven rounds of review; the two fixes of that approval (a new backup
+timeline on "Keep A", and the other copy kept with no end date) are written
+in below. It is built into release/1.8.0 in pieces, each its own PR. The
+drawing is the V7 one (redesign/v7/views/apps.js, the app header's More
+menu, and redesign/v7/views/servers7.js, a server's rows), so nothing is
+redrawn.
 
 ## What the person asked for
 
@@ -451,16 +432,19 @@ load, so the quiet time grows with the database's size.
       "temporarily unavailable" page;
     - the owners are told, by alert and on the app page: "Shop may have
       writes on both servers since 14:00: on A (ended by hand at 14:02) and
-      on B. Choose which copy to keep; the other is kept, not deleted, for
-      30 days.";
+      on B. Choose which copy to keep; the other is kept, not deleted; you're
+      reminded after 30 days.";
     - **"Keep A"** or **"Keep B"**, owners only, typed name. Keep B starts
       B's parts and routes again and leaves A's volumes as the old copy.
       Keep A writes, in one transaction, `server_id` back to A and the
-      parts' settings back to A's volumes, sends DNS records Stackstead
+      parts' settings back to A's volumes, each database's settings with a
+      **new backup timeline** (as Undo does, `databases.NewTimelineIn`,
+      internal/backups/apply.go), so point-in-time history after the choice
+      has no gap and never mixes with B's; sends DNS records Stackstead
       moved back to A, and keeps B's volumes as a kept copy on B (B's
-      containers go). Either way the other copy is kept for 30 days, then
-      its removal is offered as for any old copy; nothing removes it by
-      itself;
+      containers go). Either way the other copy is kept with no end date,
+      with the reminder after 30 days and the removal offered as for any
+      old copy; nothing removes it by itself;
     - jobs a queue consumer took from B's Redis are still in A's: on Keep
       A they may run again, and the choice says so ("Jobs your workers took
       on B since 14:00 may run again on A.");
