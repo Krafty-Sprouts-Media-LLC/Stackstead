@@ -490,7 +490,13 @@ func (r *Reconciler) armLease(ctx context.Context, ex ContainerExec, q *proto.Mo
 }
 
 // stopForQuiet stops a part's running copies; the lease keeps it stopped.
+// The lease already names the part (noteLease), and the stop holds the
+// heal lock, as a restart does: a heal that copied the quiet parts before
+// the lease named this one would otherwise find the stopped copy and start
+// a new one, which every later heal leaves running as quiet.
 func (r *Reconciler) stopForQuiet(ctx context.Context, id string) error {
+	r.heal.Lock()
+	defer r.heal.Unlock()
 	grace := 30 * time.Second
 	r.mu.Lock()
 	for _, s := range r.desired.Services {

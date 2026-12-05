@@ -29,6 +29,10 @@ type leaseDocker struct {
 	unpause int
 	failSQL bool
 	sql     []string
+	// listGate, when set, holds the next List of every container until a
+	// copy stops or 300 ms pass; listed says that List began.
+	listGate chan struct{}
+	listed   chan struct{}
 }
 
 func newLeaseDocker() *leaseDocker {
@@ -50,6 +54,10 @@ func (d *leaseDocker) Stop(_ context.Context, name string, _ time.Duration) erro
 	if c, ok := d.cs[name]; ok {
 		c.State = "exited"
 	}
+	if d.listGate != nil {
+		close(d.listGate)
+		d.listGate = nil
+	}
 	return nil
 }
 func (d *leaseDocker) Restart(context.Context, string, time.Duration) error { return nil }
@@ -61,6 +69,16 @@ func (d *leaseDocker) Remove(_ context.Context, name string) error {
 }
 func (d *leaseDocker) List(_ context.Context, id string) ([]proto.ContainerState, error) {
 	d.mu.Lock()
+	if gate := d.listGate; gate != nil && id == "" {
+		close(d.listed)
+		d.mu.Unlock()
+		select {
+		case <-gate:
+		case <-time.After(300 * time.Millisecond):
+		}
+		d.mu.Lock()
+		d.listGate = nil
+	}
 	defer d.mu.Unlock()
 	var out []proto.ContainerState
 	for _, c := range d.cs {
@@ -397,5 +415,30 @@ func TestLeaseRefusesUserJobsAndChanges(t *testing.T) {
 	res = w.r.RunJob(context.Background(), proto.Job{ID: "a", Kind: proto.JobMoveQuiet, MoveQuiet: &proto.MoveQuietJob{MoveID: "m2", Op: proto.MoveQuietArm, ForMs: 1000}})
 	if res.OK {
 		t.Fatal("a second move armed over the first")
+	}
+}
+
+// A heal that began before the arm named a part, and lists the copies
+// after the arm stopped it, must not start it again (#1396 review).
+func TestQuietStopDoesNotRaceAHeal(t *testing.T) {
+	w := newLeaseWorld(t)
+	w.d.mu.Lock()
+	w.d.listGate, w.d.listed = make(chan struct{}), make(chan struct{})
+	listed := w.d.listed
+	w.d.mu.Unlock()
+	healed := make(chan error, 1)
+	go func() { healed <- w.r.Heal(context.Background()) }()
+	<-listed // the heal copied the quiet parts (none yet) and is listing
+	w.arm()
+	if err := <-healed; err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if err := w.r.Heal(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.d.running("files") {
+		t.Fatal("a heal running during the arm started the part the quiet time stopped")
 	}
 }
