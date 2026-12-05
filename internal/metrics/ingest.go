@@ -54,6 +54,28 @@ func InsertContainers(ctx context.Context, q db.Querier, serverID uuid.UUID, at 
 			int64(c.NetRxBps), int64(c.NetTxBps), int64(c.DiskReadBps), int64(c.DiskWriteBps)); err != nil {
 			return err
 		}
+		if err := insertCopies(ctx, q, svc, serverID, at, c.Copies); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// insertCopies folds each copy's memory into its minute row (#308).
+func insertCopies(ctx context.Context, q db.Querier, svc, serverID uuid.UUID, at time.Time, cs []proto.CopyMem) error {
+	for _, c := range cs {
+		if c.Name == "" || c.StartedAt.IsZero() || c.MemBytes < 0 || len(c.Name) > 255 {
+			continue
+		}
+		if _, err := q.Exec(ctx, `insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, limit_bytes, samples)
+			values ($1, $2, $3, $4, 60, date_trunc('minute', $5::timestamptz), $6, $6, $7, 1)
+			on conflict (service_id, container, started_at, step, at) do update set
+				avg_bytes = (copy_memory.avg_bytes * copy_memory.samples + excluded.avg_bytes) / (copy_memory.samples + 1),
+				peak_bytes = greatest(copy_memory.peak_bytes, excluded.peak_bytes),
+				limit_bytes = excluded.limit_bytes, samples = copy_memory.samples + 1`,
+			svc, serverID, c.Name, c.StartedAt, at, c.MemBytes, max(c.MemLimitBytes, 0)); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -269,6 +269,18 @@ type ContainerSample struct {
 	NetTxBps      uint64  `json:"netTxBps"`
 	DiskReadBps   uint64  `json:"diskReadBps"`
 	DiskWriteBps  uint64  `json:"diskWriteBps"`
+	// Copies is each copy's own memory (#308): a sum cannot show one copy
+	// growing. An older helper sends none.
+	Copies []CopyMem `json:"copies,omitempty"`
+}
+
+// CopyMem is one copy's memory at a sample, with when its process started
+// (Docker's State.StartedAt): a new start is a new line.
+type CopyMem struct {
+	Name          string    `json:"name"`
+	StartedAt     time.Time `json:"startedAt"`
+	MemBytes      int64     `json:"memBytes"`
+	MemLimitBytes int64     `json:"memLimitBytes"`
 }
 
 // SiteSample is one address's requests since the previous sample, read from

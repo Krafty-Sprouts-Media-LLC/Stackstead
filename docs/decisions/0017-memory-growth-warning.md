@@ -1,6 +1,6 @@
 # 0017: Warn of a memory leak before the first kill (#308)
 
-Date: 2026-12-04. Status: approved by the owner (2026-12-05, "Approve with the fixes"), after six rounds of review. It is built in a separate PR into release/1.8.0.
+Date: 2026-12-04. Status: approved by the owner (2026-12-05, "Approve with the fixes"), after six rounds of review. It is built in this PR, into release/1.8.0.
 
 ## The question
 
@@ -67,7 +67,7 @@ For a copy, every one of these must hold over its window (the last 6 hours of it
 
    The window is a repeat only when both of these hold:
    - **The shape matches one day.** On at least one of those days, memory rose over those 6 hours by half as much as today or more, in proportion to where it started. Call that day the match, and a quarter of the match's rise the tolerance.
-   - **The start matches every day.** Today's window starts within the tolerance (at most that far, either way) of where the window started on **every** one of those days that has data, not only the match.
+   - **The start matches every matching day.** Today's window starts within the tolerance (at most that far, either way) of where the window started on **every** day whose shape matches, not only the one with the largest rise. A day that did not rise like this, such as the flat Sunday before a Monday ramp, says nothing about where a climb starts, so it is left out. (Changed in the build: comparing with every day that has data made a Monday ramp or month-end batch fire once its window started part way up the climb, because the flat days between started lower. Its own tests showed it.)
 
    The tolerance follows the match's own rise, so it works at any size:
    - **A daily curve that rose 320 MB** gives a tolerance of 80 MB. A curve that comes back down each night starts within 80 MB of every earlier day, even with some drift, so it is a repeat.
@@ -77,9 +77,9 @@ For a copy, every one of these must hold over its window (the last 6 hours of it
    If it is a repeat, it does not fire. A part that climbs every morning, every Monday or every month-end, and falls back after, starts each time near the same level, so it is a repeat.
 
    **Where each day comes from:**
-   - Yesterday is read from the copy's own minute rows when the copy ran then.
+   - Yesterday is read from the copy's own minute rows when the copy ran then, past its first hour (warm-up is never read, rule 1).
    - The days before yesterday, last week and last month are read from the copy's own hour rows when it ran then. The rule compares only where each window started and how much it rose, so hourly figures are enough.
-   - When the copy started since, the figures come from the average per copy of the part's copies that ran then on the same server.
+   - When the copy started since, the figures come from the average per copy of the part's other copies that ran then on the same server, and only when their hour rows cover the window from its start.
    - A day with no data is skipped. With no yesterday at all (a part under a day old), this rule cannot pass, so a new part waits until it has one. Any other day with no data is left out of both conditions.
 7. **It holds twice.** Rules 1 to 6 must pass on two checks an hour apart. The second check has a fresh hour of data, so a rise that ends within the hour does not fire.
 
