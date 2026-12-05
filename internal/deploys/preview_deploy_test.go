@@ -17,6 +17,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -167,7 +168,7 @@ func TestDeployPreview_OutsideGetsNoVariablesOrSecrets(t *testing.T) {
 	pf.must(t, owner, "variable.set", map[string]any{"environmentId": pf.env, "serviceId": pf.web, "name": "NPM_TOKEN", "value": "npm_s3cret", "secret": true})
 	pf.must(t, owner, "variable.set", map[string]any{"environmentId": pf.env, "name": "SHARED", "value": "shared-value"})
 	src, _ := json.Marshal(map[string]any{"active": "git", "git": map[string]any{"installationId": 42, "repoId": 7, "fullName": "harbourpine/booking",
-		"dockerfile": "Dockerfile", "context": ".", "secretBuildArgs": []string{"NPM_TOKEN"}}})
+		"dockerfile": "Dockerfile", "context": ".", "secretBuildArgs": []string{"NPM_TOKEN"}, "buildArgs": map[string]string{"API_BASE": "https://api.example"}}})
 	if _, err := pf.pool.Exec(ctx, `update services set source = $2 where id = $1`, pf.web, src); err != nil {
 		t.Fatal(err)
 	}
@@ -180,8 +181,8 @@ func TestDeployPreview_OutsideGetsNoVariablesOrSecrets(t *testing.T) {
 	if web.Env["API_KEY"] != "plain-value" || web.Env["NPM_TOKEN"] != "npm_s3cret" || web.Env["SHARED"] != "shared-value" {
 		t.Fatalf("an inside preview lost its copy's values: %v", keys(web.Env))
 	}
-	if b := pf.h.jobsOf(proto.JobBuild); b[len(b)-1].Build.Secrets["NPM_TOKEN"] != "npm_s3cret" {
-		t.Fatal("an inside preview's build lost its build secret")
+	if b := pf.h.jobsOf(proto.JobBuild); b[len(b)-1].Build.Secrets["NPM_TOKEN"] != "npm_s3cret" || b[len(b)-1].Build.Args["API_BASE"] != "https://api.example" {
+		t.Fatal("an inside preview's build lost its build secret or argument")
 	}
 
 	check := func(when string) {
@@ -230,8 +231,8 @@ func TestDeployPreview_OutsideGetsNoVariablesOrSecrets(t *testing.T) {
 	if len(b) == 0 {
 		t.Fatal("not built")
 	}
-	if len(b[len(b)-1].Build.Secrets) != 0 || !b[len(b)-1].Build.NoCache {
-		t.Fatalf("an outside preview's build: secrets %v, no cache %v", keys(b[len(b)-1].Build.Secrets), b[len(b)-1].Build.NoCache)
+	if bj := b[len(b)-1].Build; len(bj.Secrets) != 0 || !bj.NoCache || len(bj.Args) != 1 || bj.Args["STACKSTEAD_COMMIT"] != commit('b') {
+		t.Fatalf("an outside preview's build: secrets %v, args %v, no cache %v", keys(bj.Secrets), keys(bj.Args), bj.NoCache)
 	}
 	check("deploy")
 	if err := pf.e.PushDesired(ctx, pf.serverID(t), nil); err != nil {
@@ -295,3 +296,20 @@ func TestDeployPreview_NewerCommitReplacesOlder(t *testing.T) {
 }
 
 func keys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }
+
+// A preview's code is never promoted into another copy (Opus review): its
+// image was built from a pull request, apart and walled.
+func TestDeployPreview_NeverPromoted(t *testing.T) {
+	pf := setupPreview(t)
+	ctx := context.Background()
+	if d := pf.deploy(t, commit('b')); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("%s %s", d.Status, d.Reason)
+	}
+	cur, _ := projects.GetEnvironment(ctx, pf.pool, owner, pf.ws, pf.env)
+	prod := pf.must(t, owner, "environment.create", map[string]any{"projectId": cur.ProjectID, "name": "live", "serverId": pf.serverID(t)})["id"].(uuid.UUID)
+	pf.service(t, prod, "web")
+	if err := pf.try(dev, "deploy.promote", map[string]any{"fromServiceId": pf.web, "toEnvironmentId": prod}); err == nil ||
+		!strings.Contains(err.Error(), "never promoted") {
+		t.Fatalf("promoted a preview: %v", err)
+	}
+}

@@ -590,6 +590,17 @@ func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch
 	if job.Preview && b.Commit != r.d.CommitSHA {
 		return r.failStep(ctx, key, "This preview builds only commit "+short(r.d.CommitSHA)+", so nothing was built.")
 	}
+	if job.Preview {
+		// An outside pull request's build gets none of the app's build
+		// arguments either, only the commit's own (owner's review of #1409, 2).
+		outside, err := previewOutside(ctx, r.e.d.Pool, r.d.EnvironmentID)
+		if err != nil {
+			return r.failStep(ctx, key, err.Error())
+		}
+		if outside {
+			job.Args = BuildArgs(nil, b.Commit)
+		}
+	}
 	if !job.Preview {
 		if job.Push, err = r.e.buildPush(ctx, r.d.WorkspaceID, r.d.EnvironmentID, b.Image); err != nil {
 			return r.failStep(ctx, key, err.Error())
