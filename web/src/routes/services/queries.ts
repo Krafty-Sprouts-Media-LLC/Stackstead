@@ -140,7 +140,7 @@ export type Address =
 			addBack?: string
 	  } & Roled)
 	| ({
-			/** The part's address before its bare one followed production, kept answering until an admin removes it (#1351). */
+			/** The part's address before its bare one followed production, kept answering until the owner removes it (#1351). */
 			kind: 'kept'
 			host: string
 			note?: undefined

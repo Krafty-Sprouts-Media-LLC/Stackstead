@@ -57,13 +57,52 @@ type OneShot struct {
 type ExitError struct {
 	Code   int
 	Stderr string
+	// OutOfMemory is set when its main process was killed for memory
+	// (#306): Docker's OOMKilled, or its oom event when the container was
+	// already gone. Memory is its cap then, 0 for none.
+	OutOfMemory bool
+	Memory      int64
 }
 
 func (e *ExitError) Error() string {
+	if e.OutOfMemory {
+		return e.memoryWords()
+	}
 	if e.Stderr != "" {
 		return fmt.Sprintf("ended with exit code %d: %s", e.Code, e.Stderr)
 	}
 	return fmt.Sprintf("ended with exit code %d", e.Code)
+}
+
+// Memory_ says the container ran out of memory, at its cap when it had one:
+// "ran out of memory at its 512 MB cap".
+func (e *ExitError) memoryWords() string {
+	if e.Memory > 0 {
+		return "ran out of memory at its " + capWords(e.Memory) + " cap"
+	}
+	return "ran out of memory"
+}
+
+// OutOfMemoryAs is the sentence for a job that ran out of memory: what
+// ("The backup") and its cap, or "" when err is not that.
+func OutOfMemoryAs(err error, what string) string {
+	var ee *ExitError
+	if errors.As(err, &ee) && ee.OutOfMemory {
+		return what + " " + ee.memoryWords() + "."
+	}
+	return ""
+}
+
+// capWords is a cap as people say it: "512 MB", "1 GB", "1.5 GB".
+func capWords(b int64) string {
+	if b >= 1<<30 {
+		g := float64(b) / (1 << 30)
+		if g == float64(int64(g)) {
+			return fmt.Sprintf("%.0f GB", g)
+		}
+		return fmt.Sprintf("%.1f GB", g)
+	}
+	return fmt.Sprintf("%d MB", (b+(1<<19))>>20)
 }
 
 // errNotStarted marks a one-off container that could not start: nothing was
@@ -189,9 +228,26 @@ func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout
 		return stderr.String(), copyErr
 	}
 	if code != 0 {
-		return stderr.String(), &ExitError{Code: code, Stderr: stderr.String()}
+		return stderr.String(), &ExitError{Code: code, Stderr: stderr.String(), OutOfMemory: d.killedForMemory(ctx, id), Memory: o.Memory}
 	}
 	return stderr.String(), nil
+}
+
+// killedForMemory reports whether a one-off that ended was killed for
+// memory: Docker's OOMKilled while the container is still there, otherwise
+// its oom event, which may come just after the exit (#306).
+func (d *Driver) killedForMemory(ctx context.Context, id string) bool {
+	in, err := d.c.ContainerInspect(context.WithoutCancel(ctx), id, client.ContainerInspectOptions{})
+	if err == nil && in.Container.State != nil {
+		return in.Container.State.OOMKilled
+	}
+	for range 10 {
+		if d.oomSaid(id) {
+			return true
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return false
 }
 
 // copySecretFiles puts files into a created container, read-only for root.

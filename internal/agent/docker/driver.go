@@ -40,6 +40,9 @@ const (
 	LabelManaged = "stackstead.managed"
 	LabelService = "stackstead.service"
 	LabelOneOff  = "stackstead.oneoff" // release steps and scheduled runs
+	// LabelJob names which of Stackstead's own jobs a one-off is (#306):
+	// "backup", "base-backup", "restore" or "files".
+	LabelJob = "stackstead.job"
 )
 
 // StaysUpFor is how long a copy must keep running when no health check is set.
@@ -56,6 +59,11 @@ type Driver struct {
 	// (one per database, by id). A database that sends its changes gets its
 	// own, and nothing else of the helper's.
 	WALSpoolRoot string
+
+	// ooms is when Docker last said each container ran out of memory, so a
+	// one-off already gone can still say why it failed (#306).
+	oomMu sync.Mutex
+	ooms  map[string]time.Time
 }
 
 // New connects to Docker using the usual environment (DOCKER_HOST, or the

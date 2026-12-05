@@ -85,6 +85,10 @@ func TestSampleCarriesContainers(t *testing.T) {
 	if len(got) != 1 || got[0].ServiceID != web.ID || got[0].NetRxBps != 300 {
 		t.Fatalf("second sample = %+v, want 300 bytes a second received (3000 over 10 s)", got)
 	}
+	// Each copy's own memory, with its start, for the growth warning (#308).
+	if cs := got[0].Copies; len(cs) != 2 || cs[0].Name != a || cs[0].MemBytes != 100 || cs[1].MemBytes != 200 || cs[0].StartedAt.IsZero() {
+		t.Fatalf("copies = %+v", cs)
+	}
 }
 
 func TestDyingCopyOutputKept(t *testing.T) {

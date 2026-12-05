@@ -40,6 +40,7 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 
 **Projects, services and variables**
 - `internal/projects`: projects, environments, and who may see them.
+- `internal/previews`: a preview copy of an app for each pull request (#1306, decision 0014): an app's preview rules, and the previews.
 - `internal/services`: apps and databases, deploy groups, and required variables.
 - `internal/variables`: environment variables and secrets in three layers, sealed at rest and masked in any text.
 - `internal/databases`: managed PostgreSQL and Redis, and the owner's timed change windows.

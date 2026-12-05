@@ -67,6 +67,7 @@ type Rules struct {
 	mu           sync.Mutex
 	stoppedSince map[uuid.UUID]time.Time
 	portSince    map[uuid.UUID]time.Time
+	growth       growthState
 }
 
 func (r *Rules) now() time.Time {
@@ -240,27 +241,8 @@ func (r *Rules) Tick(ctx context.Context) error {
 	if err := r.sweep(ctx, now); err != nil {
 		return err
 	}
-	rows, err := r.pool().Query(ctx, `select s.id, s.workspace_id, e.server_id, s.name, s.kind,
-			coalesce((s.live_settings ->> 'replicas')::int, 0), coalesce((s.live_settings ->> 'port')::int, 0),
-			coalesce(s.live_settings ->> 'schedule', ''),
-			coalesce(s.live_settings -> 'health' ->> 'kind', 'stays-up') in ('', 'stays-up'),
-			coalesce((s.live_settings ->> 'paused')::boolean, false)
-		from services s join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
-		where s.status = 'running' and s.live_settings is not null and v.removed_at is null`)
+	svcs, err := r.watchedServices(ctx)
 	if err != nil {
-		return err
-	}
-	var svcs []watched
-	for rows.Next() {
-		var w watched
-		if err := rows.Scan(&w.id, &w.ws, &w.server, &w.name, &w.kind, &w.replicas, &w.port, &w.schedule, &w.noCheck, &w.paused); err != nil {
-			rows.Close()
-			return err
-		}
-		svcs = append(svcs, w)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	var errs []error
@@ -286,6 +268,9 @@ func (r *Rules) Tick(ctx context.Context) error {
 		if open && !deploying {
 			errs = append(errs, r.crashingRule(ctx, s, now))
 		}
+		if !deploying {
+			errs = append(errs, r.oomKillRule(ctx, s, now))
+		}
 		if s.kind == "app" && s.schedule == "" && !deploying {
 			errs = append(errs, r.partErrorsRule(ctx, s, now))
 		}
@@ -301,8 +286,36 @@ func (r *Rules) Tick(ctx context.Context) error {
 			errs = append(errs, r.stoppedRule(ctx, s, now))
 		}
 	}
-	errs = append(errs, r.serverRules(ctx, now), r.limitsRule(ctx, now))
+	errs = append(errs, r.serverRules(ctx, now), r.limitsRule(ctx, now), r.growthRule(ctx, svcs, now))
 	return errors.Join(errs...)
+}
+
+// watchedServices are the services that should be running.
+func (r *Rules) watchedServices(ctx context.Context) ([]watched, error) {
+	rows, err := r.pool().Query(ctx, `select s.id, s.workspace_id, e.server_id, s.name, s.kind,
+			coalesce((s.live_settings ->> 'replicas')::int, 0), coalesce((s.live_settings ->> 'port')::int, 0),
+			coalesce(s.live_settings ->> 'schedule', ''),
+			coalesce(s.live_settings -> 'health' ->> 'kind', 'stays-up') in ('', 'stays-up'),
+			coalesce((s.live_settings ->> 'paused')::boolean, false)
+		from services s join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
+		where s.status = 'running' and s.live_settings is not null and v.removed_at is null`)
+	if err != nil {
+		return nil, err
+	}
+	var svcs []watched
+	for rows.Next() {
+		var w watched
+		if err := rows.Scan(&w.id, &w.ws, &w.server, &w.name, &w.kind, &w.replicas, &w.port, &w.schedule, &w.noCheck, &w.paused); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		svcs = append(svcs, w)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return svcs, nil
 }
 
 func (r *Rules) errorsRule(ctx context.Context, s watched, now time.Time) error {
@@ -543,7 +556,8 @@ func (r *Rules) missedRule(ctx context.Context, s watched, now time.Time) error 
 	})
 }
 
-// serverRules are Server not reporting and the two disk rules.
+// serverRules are Server not reporting, Server out of memory and the two
+// disk rules.
 func (r *Rules) serverRules(ctx context.Context, now time.Time) error {
 	type server struct {
 		id, ws   uuid.UUID
@@ -566,6 +580,8 @@ func (r *Rules) serverRules(ctx context.Context, now time.Time) error {
 	rows.Close()
 	var errs []error
 	for _, s := range list {
+		// Kills are counted on the server itself, so the gate does not hold them.
+		errs = append(errs, r.serverOOMRule(ctx, s.ws, s.id, s.name, now))
 		if !r.Gate.Open(s.ws) {
 			continue
 		}

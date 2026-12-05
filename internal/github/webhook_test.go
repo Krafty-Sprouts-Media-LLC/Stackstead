@@ -419,3 +419,36 @@ func TestWebhook_UninstallIsAllOrNothing(t *testing.T) {
 		t.Fatalf("after the redelivery: installation gone %v, repository gone %v, told %v", gone, repoGone, e.lost)
 	}
 }
+
+// #1306 step 3: a pull_request delivery is only a nudge: the pull request's
+// repository id and number go to previews, once per delivery, and nothing
+// from the delivery's action or body is trusted beyond that.
+func TestWebhook_PullRequestNudgesPreviews(t *testing.T) {
+	e := newHookEnv(t)
+	type nudge struct {
+		inst, repo int64
+		n          int
+	}
+	var got []nudge
+	e.hook.PullRequest = func(_ context.Context, _ db.Querier, inst, repo int64, n int) (string, error) {
+		got = append(got, nudge{inst, repo, n})
+		return "preview checks pull request", nil
+	}
+	body := map[string]any{"action": "closed", "number": 12,
+		"repository": map[string]any{"id": 7, "full_name": "harbourpine/booking"}, "installation": map[string]any{"id": 42},
+		"pull_request": map[string]any{"number": 12, "state": "open"}}
+	for range 2 {
+		if w := e.deliver("pull_request", "d-pr-1", body); w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	if len(got) != 1 || got[0] != (nudge{42, 7, 12}) {
+		t.Fatalf("nudges = %+v, want one for 42/7 #12", got)
+	}
+	// A repository nobody connected is recorded and left alone.
+	body["repository"] = map[string]any{"id": 999, "full_name": "someone/else"}
+	e.deliver("pull_request", "d-pr-2", body)
+	if outcome, _, _ := e.row("d-pr-2"); !strings.Contains(outcome, "not connected") || len(got) != 1 {
+		t.Fatalf("outcome %q, nudges %+v", outcome, got)
+	}
+}

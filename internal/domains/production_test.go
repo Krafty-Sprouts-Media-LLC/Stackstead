@@ -255,8 +255,8 @@ func TestUpgrade_MarkedCopysOldAddressKeepsAnswering(t *testing.T) {
 	if kept != 0 {
 		t.Fatalf("kept %d for a copy named production", kept)
 	}
-	// An admin removes it; then it answers no more.
-	if _, err := f.exec(admin, "address.kept.remove", map[string]any{"serviceId": web, "host": "blog-live.203-0-113-7.sslip.io"}); err != nil {
+	// The owner removes it; then it answers no more.
+	if _, err := f.exec(owner, "address.kept.remove", map[string]any{"serviceId": web, "host": "blog-live.203-0-113-7.sslip.io"}); err != nil {
 		t.Fatal(err)
 	}
 	if routes := f.routesOf(t, web); slices.Contains(routes, "blog-live.203-0-113-7.sslip.io") {
@@ -412,7 +412,7 @@ func TestUpgrade_KeepsEveryOldAddressWithoutSharing(t *testing.T) {
 		t.Fatalf("taken = %v, want the kept names too", taken)
 	}
 	// Removing a kept address moves no other part's own.
-	f.must(t, admin, "address.kept.remove", map[string]any{"serviceId": alphaBlog, "host": "blog-main" + ip})
+	f.must(t, owner, "address.kept.remove", map[string]any{"serviceId": alphaBlog, "host": "blog-main" + ip})
 	want[alphaBlog] = want[alphaBlog][:1]
 	unique("after removing blog-main")
 	if got := f.temporary(t, alphaBlog); got != want[alphaBlog][0] {
@@ -469,7 +469,7 @@ func TestMoveProduction_KeptAddressesStay(t *testing.T) {
 	}
 }
 
-// Only an admin removes a kept address.
+// A developer never removes a kept address.
 func TestKeptAddress_RemoveNeedsAnAdmin(t *testing.T) {
 	f := setup(t)
 	_, _, web := f.app(t, "Blog", "live", "blog")
@@ -545,7 +545,8 @@ func TestUpgrade_BareGoesToTheMarkedPart(t *testing.T) {
 		labels[l] = who
 	}
 	rows.Close()
-	if labels["site"] != liveSite.String() || labels["site-live"] != liveSite.String()+" kept" || len(labels) != 2 {
+	// production's site takes its new name at once (owner's review of #1370).
+	if labels["site"] != liveSite.String() || labels["site-live"] != liveSite.String()+" kept" || labels["site-production"] != prodSite.String() || len(labels) != 3 {
 		t.Fatalf("labels = %v", labels)
 	}
 }
@@ -569,5 +570,57 @@ func TestDeletedMarkedCopy_KeepsTheNextCopysAddresses(t *testing.T) {
 	routes := f.routesOf(t, c.liveWeb)
 	if !slices.Contains(routes, "web.203-0-113-8.sslip.io") || !slices.Contains(routes, "web-live.203-0-113-8.sslip.io") {
 		t.Fatalf("routes = %v, want the bare address and the kept web-live", routes)
+	}
+}
+
+// Moving production onto a copy takes its secrets out of previews: they are
+// production's now, and production's secrets never reach a preview (#1306).
+func TestMoveProduction_SecretsLeavePreviews(t *testing.T) {
+	f := setup(t)
+	c := f.twoCopies(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `insert into variables (id, workspace_id, environment_id, name, next, in_previews) values ($1, $2, $3, 'STRIPE_KEY', '{"secret":true,"version":1}', true)`,
+		uuid.New(), f.ws, c.liveEnv); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := domains.PlanProductionMove(ctx, f.pool, nil, f.ws, c.project, c.liveEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := admin
+	owner.Role = tenancy.RoleOwner
+	f.must(t, owner, "project.production.move", map[string]any{"projectId": c.project, "environmentId": c.liveEnv, "hash": plan.Hash})
+	var still bool
+	_ = f.pool.QueryRow(ctx, `select in_previews from variables where environment_id = $1 and name = 'STRIPE_KEY'`, c.liveEnv).Scan(&still)
+	if still {
+		t.Fatal("production's secret is still in previews")
+	}
+}
+
+// A preview is never production (#1306).
+func TestMoveProduction_NeverOntoAPreview(t *testing.T) {
+	f := setup(t)
+	c := f.twoCopies(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `update environments set pull_request = 12 where id = $1`, c.liveEnv); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := domains.PlanProductionMove(ctx, f.pool, nil, f.ws, c.project, c.liveEnv); err == nil || !strings.Contains(err.Error(), "never production") {
+		t.Fatalf("plan onto a preview: %v", err)
+	}
+	if _, err := f.pool.Exec(ctx, `update projects set production_env_id = $2 where id = $1`, c.project, c.liveEnv); err == nil {
+		t.Fatal("the database let a preview be production")
+	}
+	// Deleting the marked copy never moves the mark onto a preview.
+	if _, err := f.pool.Exec(ctx, `delete from services where environment_id = $1`, c.prodEnv); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `delete from environments where id = $1`, c.prodEnv); err != nil {
+		t.Fatalf("deleting production beside a preview: %v", err)
+	}
+	var marked *uuid.UUID
+	_ = f.pool.QueryRow(ctx, `select production_env_id from projects where id = $1`, c.project).Scan(&marked)
+	if marked != nil {
+		t.Fatalf("the mark moved to %v, a preview", *marked)
 	}
 }

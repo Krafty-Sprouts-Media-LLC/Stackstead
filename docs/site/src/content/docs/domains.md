@@ -16,6 +16,8 @@ description: Every app gets a temporary address at once; add your own domains, w
 
 Every app with a port gets a temporary address from its server's IP, through sslip.io, as soon as it is deployed: `booking-api.203-0-113-7.sslip.io` in production, and `booking-api-staging.203-0-113-7.sslip.io` in an environment called `staging`. It has HTTPS and needs no DNS. The dashboard lists it as *Temporary, for testing*; use your own domain for real visitors.
 
+The bare name (`booking-api`, with no copy after it) belongs to the copy marked production, whatever that copy is called, and only if no other app's part already has it. Names go to the oldest app first: a newer app whose part has the same name gets its short id in the name, for example `booking-api-4d728f.203-0-113-7.sslip.io`. A part keeps the name it was given; it changes only when production moves to another copy. A part with no port (a worker or a scheduled task) gets no address and takes no name.
+
 ## Steps
 
 1. Open the app, then its **Addresses** tab. Under **From the internet** is the table of the web part's addresses, with the row **Add a domain** on top.

@@ -370,9 +370,12 @@ func (r *Reconciler) pitrRestore(ctx context.Context, db *proto.DBRef, p *proto.
 			docker.Mount{Volume: fetchVol, Target: walFetchDir},
 			docker.Mount{Bind: r.WALG.Bin(), Target: walgInBeside, ReadOnly: true}),
 		NanoCPUs: 2e9, Memory: 2 << 30, BlkioWeight: 100,
-		Labels: map[string]string{"stackstead.walg": "restore-fetch"},
+		Labels: map[string]string{"stackstead.walg": "restore-fetch", docker.LabelJob: "restore"},
 	}
 	if stderr, err := run.RunOnce(ctx, fetch, nil, &bytes.Buffer{}); err != nil {
+		if m := docker.OutOfMemoryAs(err, "The restore"); m != "" {
+			return nil, errors.New(m)
+		}
 		var ee *docker.ExitError
 		if errors.As(err, &ee) {
 			return nil, errors.New(lastLine(stderr))
@@ -386,12 +389,15 @@ func (r *Reconciler) pitrRestore(ctx context.Context, db *proto.DBRef, p *proto.
 			"LAST=" + p.LastFile, "NEXT=" + next},
 		Mounts:   append(slices.Clone(mounts), docker.Mount{Volume: fetchVol, Target: walFetchDir, ReadOnly: true}),
 		NanoCPUs: 2e9, Memory: 2 << 30, BlkioWeight: 100,
-		Labels:  map[string]string{"stackstead.walg": "restore"},
+		Labels:  map[string]string{"stackstead.walg": "restore", docker.LabelJob: "restore"},
 		Network: "none",
 	}
 	var out bytes.Buffer
 	stderr, err := run.RunOnce(ctx, replay, nil, &out)
 	if err != nil {
+		if m := docker.OutOfMemoryAs(err, "The restore"); m != "" {
+			return nil, errors.New(m)
+		}
 		var ee *docker.ExitError
 		if errors.As(err, &ee) {
 			return nil, errors.New(lastLine(stderr))

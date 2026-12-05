@@ -184,10 +184,13 @@ func (r *Reconciler) basePush(ctx context.Context, db *proto.DBRef, env []string
 		NanoCPUs:    1e9,
 		Memory:      1 << 30,
 		BlkioWeight: 100,
-		Labels:      map[string]string{"stackstead.walg": "base"},
+		Labels:      map[string]string{"stackstead.walg": "base", docker.LabelJob: "base-backup"},
 	}
 	stderr, err := run.RunOnce(ctx, o, nil, io.Discard)
 	if err != nil {
+		if m := docker.OutOfMemoryAs(err, "The base backup"); m != "" {
+			return errors.New(m)
+		}
 		var ee *docker.ExitError
 		if errors.As(err, &ee) {
 			return errors.New(lastLine(stderr))
