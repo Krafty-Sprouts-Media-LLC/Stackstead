@@ -157,21 +157,24 @@ func Nudge(ctx context.Context, q db.Querier, installationID, repoID int64, numb
 }
 
 // takeOver gives the app's preview #number, of a repository previews are no
-// longer copied from, to repository repoID's pull request. One with a copy
-// is deleted first: until then the page says why the new one has none
+// longer copied from, to repository repoID's pull request. One with a copy,
+// or one whose copy may be being made, is deleted first: until then the
+// page says why the new one has none, and Tick hands the row over after
 // (owner's review of #1378, 6).
 func takeOver(ctx context.Context, q db.Querier, project uuid.UUID, installationID, repoID int64, number int) (pgconn.CommandTag, error) {
 	tag, err := q.Exec(ctx, `update previews set installation_id = $3, repo_id = $4, repo = '', title = '', author = '', head_sha = '', head_message = '',
 			outside = false, outside_reason = '', approved_sha = '', approved_at = null, asked_at = null, state = $5, reason = '', closed_at = null,
 			remove_at = null, remake = false, access_lost_at = null, note = '', sync_due = true, retry_at = null, sync_failures = 0, server_id = null,
 			opened_at = now(), updated_at = now()
-		where project_id = $1 and number = $2 and repo_id <> $4 and environment_id is null`, project, number, installationID, repoID, StateNew)
+			, next_repo_id = null, next_installation_id = null
+		where project_id = $1 and number = $2 and repo_id <> $4 and environment_id is null and state not in ('ready', 'making', 'building', 'running', 'failed')`,
+		project, number, installationID, repoID, StateNew)
 	if err != nil || tag.RowsAffected() > 0 {
 		return tag, err
 	}
-	_, err = q.Exec(ctx, `update previews set sync_due = true,
+	_, err = q.Exec(ctx, `update previews set sync_due = true, next_repo_id = $3, next_installation_id = $4,
 			note = 'Pull request #' || number || ' of the repository previews now come from gets its preview once this one is deleted.'
-		where project_id = $1 and number = $2 and repo_id <> $3 and environment_id is not null`, project, number, repoID)
+		where project_id = $1 and number = $2 and repo_id <> $3`, project, number, repoID, installationID)
 	return pgconn.CommandTag{}, err
 }
 
@@ -380,11 +383,22 @@ type outcome struct {
 // means "ready, if there is room": the caller counts the limits.
 func decide(in input) outcome {
 	r, pr, row, now := in.rules, in.pr, in.row, in.now
-	// remake lasts while the copy made for a trusted pull request exists.
-	out := outcome{askedAt: row.askedAt, approvedSHA: row.approvedSHA, approvedAt: row.approvedAt, remake: row.remake && row.hasCopy}
+	outside, why := pr.Outside()
+	n := "#" + strconv.Itoa(pr.Number)
+	// Owner's review of #1378, 2: a copy made while the pull request was
+	// trusted has the app's variables and opted-in secrets. Once it is from
+	// outside, whatever else it is now (closed and kept, retargeted, inside
+	// again), that copy is deleted and never deployed to again; a new one,
+	// with none of them, is made once allowed. Every read records outside,
+	// so the turn is never missed.
+	out := outcome{askedAt: row.askedAt, approvedSHA: row.approvedSHA, approvedAt: row.approvedAt,
+		remake: row.hasCopy && (row.remake || outside && !row.outside)}
 	at := func(t time.Time) *time.Time { return &t }
 	closeAt := func(reason string, after time.Duration) outcome {
 		out.state, out.reason = StateClosed, reason
+		if out.remake {
+			after = 0
+		}
 		if row.state == StateClosed && row.closedAt != nil {
 			out.closedAt, out.removeAt = row.closedAt, row.removeAt
 			if after == 0 && (out.removeAt == nil || out.removeAt.After(now)) {
@@ -406,14 +420,10 @@ func decide(in input) outcome {
 	case pr.Base.Ref != in.branch:
 		return closeAt("The pull request no longer targets "+in.branch+", the branch previews are made from.", 0)
 	}
-	outside, why := pr.Outside()
-	n := "#" + strconv.Itoa(pr.Number)
-	// Owner's review of #1378, 2: a copy made while the pull request was
-	// trusted has the app's variables and opted-in secrets. Once it is from
-	// outside, that copy is deleted, never deployed to again; a new one,
-	// with none of them, is made once allowed.
-	if row.hasCopy && outside && (!row.outside || row.remake) {
-		out.remake = true
+	if out.remake {
+		if !outside {
+			return closeAt(n+"'s preview had the app's variables when it came from outside, so it is deleted first.", 0)
+		}
 		return closeAt(n+" is now "+why+": its preview had the app's variables, so it is deleted. A new one, without them, is made once an owner or admin allows it.", 0)
 	}
 	// Owner's review of #1378, 1: switching previews off, or "never", ends
@@ -579,7 +589,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 	if _, err := e.Pool.Exec(ctx, `update previews p set state = 'closed', closed_at = coalesce(p.closed_at, now()), remove_at = least(coalesce(p.remove_at, now()), now()),
 			reason = case when not r.enabled then 'Previews were switched off for this app.'
 				else 'Previews are not made for pull requests ' || p.outside_reason || ' here.' end, updated_at = now()
-		from preview_rules r where r.project_id = p.project_id and p.environment_id is not null and p.state <> 'closed'
+		from preview_rules r where r.project_id = p.project_id and p.environment_id is not null and (p.state <> 'closed' or p.remove_at > now())
 		  and (not r.enabled or p.outside and r.outside = 'never')`); err != nil {
 		return err
 	}
@@ -592,9 +602,16 @@ func (e *Engine) Tick(ctx context.Context) error {
 		return err
 	}
 	// Each pull request is read at least daily, so a missed delivery
-	// catches up (owner's review of #1378, 5).
+	// catches up (owner's review of #1378, 5); one whose old copy was just
+	// deleted to be remade is read at once, to ask for its approval.
 	if _, err := e.Pool.Exec(ctx, `update previews set sync_due = true
-		where not sync_due and read_at < $1 and (state <> 'closed' or environment_id is not null)`, now.Add(-24*time.Hour)); err != nil {
+		where not sync_due and (read_at < $1 and (state <> 'closed' or environment_id is not null) or remake and environment_id is null)`,
+		now.Add(-24*time.Hour)); err != nil {
+		return err
+	}
+	// A same-numbered pull request of the repository previews now come
+	// from takes the row once its copy is gone.
+	if err := e.handOver(ctx); err != nil {
 		return err
 	}
 	// A request nobody answers lapses after 7 days.
@@ -613,6 +630,32 @@ func (e *Engine) Tick(ctx context.Context) error {
 	for _, id := range ids {
 		if err := e.promote(ctx, id); err != nil {
 			e.logf("preview %s: %v", id, err)
+		}
+	}
+	return nil
+}
+
+func (e *Engine) handOver(ctx context.Context) error {
+	rows, err := e.Pool.Query(ctx, `select project_id, number, next_installation_id, next_repo_id from previews
+		where next_repo_id is not null and environment_id is null and state not in ('ready', 'making', 'building', 'running', 'failed')`)
+	if err != nil {
+		return err
+	}
+	type next struct {
+		project    uuid.UUID
+		number     int
+		inst, repo int64
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (next, error) {
+		var x next
+		return x, r.Scan(&x.project, &x.number, &x.inst, &x.repo)
+	})
+	if err != nil {
+		return err
+	}
+	for _, x := range list {
+		if _, err := takeOver(ctx, e.Pool, x.project, x.inst, x.repo, x.number); err != nil {
+			return err
 		}
 	}
 	return nil

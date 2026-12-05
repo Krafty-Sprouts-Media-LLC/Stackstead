@@ -283,7 +283,7 @@ func TestReview1378_ReadDaily(t *testing.T) {
 func TestReview1378_SameNumberOfAnotherRepository(t *testing.T) {
 	fl := following(t)
 	ctx := context.Background()
-	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.gh.prs[12] = fork(open(12, "aaaaaaa1")) // waits for an approval: no copy is being made
 	fl.deliver(t, 12)
 	fl.gh.prs[13] = open(13, "aaaaaaa3")
 	fl.deliver(t, 13)
@@ -318,5 +318,108 @@ func TestReview1378_SameNumberOfAnotherRepository(t *testing.T) {
 	}
 	if !strings.Contains(note, "Pull request #13 of the repository previews now come from gets its preview once this one is deleted.") {
 		t.Fatalf("note %q", note)
+	}
+}
+
+// Re-review: the turn is caught while the pull request is closed and its
+// copy kept, and holds if it turns inside again; once the copy is gone it
+// asks for an approval without waiting for a push.
+func TestReview1378_RemakeSurvivesCloseAndReopen(t *testing.T) {
+	fl := following(t)
+	ctx := context.Background()
+	admin := as(tenancy.RoleAdmin)
+	fl.must(t, admin, "previews.set", map[string]any{"projectId": fl.project, "keepDays": 3})
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12)
+	env := fl.withCopy(t, 12)
+	closed := open(12, "aaaaaaa1")
+	closed.State = "closed"
+	fl.gh.prs[12] = closed
+	fl.deliver(t, 12)
+	// The author leaves while it is closed and kept.
+	closed.AuthorAssociation = "CONTRIBUTOR"
+	fl.gh.prs[12] = closed
+	fl.deliver(t, 12)
+	fl.removedNow(t, 12)
+	// Reopened: it stays closed, nothing to allow.
+	reopened := open(12, "aaaaaaa1")
+	reopened.AuthorAssociation = "CONTRIBUTOR"
+	fl.gh.prs[12] = reopened
+	fl.deliver(t, 12)
+	if s, why := fl.preview(t, 12); s != previews.StateClosed || !strings.Contains(why, "#12 is now from outside") {
+		t.Fatalf("reopened: %q %q", s, why)
+	}
+	if _, err := fl.exec(admin, "preview.allow", map[string]any{"previewId": fl.id(t, 12), "sha": "aaaaaaa1"}); err == nil {
+		t.Fatal("allowed into the copy with the app's variables")
+	}
+	// Inside again while the copy is still there: still closed.
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12)
+	if s, why := fl.preview(t, 12); s != previews.StateClosed || !strings.Contains(why, "deleted first") {
+		t.Fatalf("inside again before the copy went: %q %q", s, why)
+	}
+	// Outside, the copy goes; the tick reads it at once.
+	fl.gh.prs[12] = reopened
+	fl.deliver(t, 12)
+	if _, err := fl.pool.Exec(ctx, `delete from environments where id = $1`, env); err != nil {
+		t.Fatal(err)
+	}
+	if err := fl.eng.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fl.eng.SyncDue(ctx)
+	if s, _ := fl.preview(t, 12); s != previews.StateWaitingApproval {
+		t.Fatalf("after the copy went: %q", s)
+	}
+}
+
+// Re-review: switching off also ends a closed preview's kept copy now.
+func TestReview1378_OffEndsAKeptCopy(t *testing.T) {
+	fl := following(t)
+	ctx := context.Background()
+	admin := as(tenancy.RoleAdmin)
+	fl.must(t, admin, "previews.set", map[string]any{"projectId": fl.project, "keepDays": 3})
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12)
+	fl.withCopy(t, 12)
+	closed := open(12, "aaaaaaa1")
+	closed.State = "closed"
+	fl.gh.prs[12] = closed
+	fl.deliver(t, 12)
+	fl.must(t, admin, "previews.set", map[string]any{"projectId": fl.project, "on": false})
+	if err := fl.eng.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fl.removedNow(t, 12)
+}
+
+// Re-review: a row whose copy may be being made is never handed to
+// another repository's pull request; once it is gone, the tick hands it
+// over.
+func TestReview1378_HandOverWaitsForTheCopy(t *testing.T) {
+	fl := following(t)
+	ctx := context.Background()
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12) // ready: step 4 may be making its copy
+	if _, err := fl.pool.Exec(ctx, `update services set source = jsonb_set(source, '{git,repoId}', '8') where environment_id = $1`, fl.stg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := previews.Nudge(ctx, fl.pool, 42, 8, 12); err != nil {
+		t.Fatal(err)
+	}
+	var repo int64
+	_ = fl.pool.QueryRow(ctx, `select repo_id from previews where number = 12`).Scan(&repo)
+	if repo != 7 {
+		t.Fatalf("a ready row was taken over: repo %d", repo)
+	}
+	// Read: it is no longer built from here, so it is off; then handed over.
+	fl.eng.SyncDue(ctx)
+	if err := fl.eng.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	_ = fl.pool.QueryRow(ctx, `select repo_id, state from previews where number = 12`).Scan(&repo, &state)
+	if repo != 8 || state != previews.StateNew {
+		t.Fatalf("after: repo %d state %q", repo, state)
 	}
 }
