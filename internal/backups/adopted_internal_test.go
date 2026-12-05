@@ -48,3 +48,24 @@ func TestStoredAdoptedVolumeAfterApply(t *testing.T) {
 		t.Fatalf("%v %v", got, err)
 	}
 }
+
+// A revived part restores an adopted volume's files into a volume of its own.
+func TestReviveAdoptedVolume(t *testing.T) {
+	anon := strings.Repeat("b", 64)
+	st := services.Defaults()
+	st.Volumes = []services.Volume{{Name: anon, Path: "/data", Image: true, Adopted: true}}
+	raw, ok := unadopt(st)
+	if !ok {
+		t.Fatal("nothing changed")
+	}
+	var got services.Settings
+	_ = json.Unmarshal(raw, &got)
+	if err := got.Check(); err != nil || got.Volumes[0].Name != "data-"+anon[:12] || got.Volumes[0].Adopted {
+		t.Fatalf("%v %+v", err, got.Volumes)
+	}
+	oldEnv, newEnv := uuid.New(), uuid.New()
+	into, err := storedVolumes(oldEnv, []string{anon}, map[string]string{deploys.PartVolume(oldEnv, got.Volumes[0]): deploys.PartVolume(newEnv, got.Volumes[0])})
+	if err != nil || into[anon] != deploys.VolumeName(newEnv, "data-"+anon[:12]) {
+		t.Fatalf("%v %v", into, err)
+	}
+}
