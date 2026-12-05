@@ -12,3 +12,12 @@ import (
 func (e *Engine) RouteOf(ctx context.Context, q db.Querier, a Alert) notify.Route {
 	return e.route(ctx, q, a)
 }
+
+// GrowthCheck runs only Memory keeps growing, for tests.
+func (r *Rules) GrowthCheck(ctx context.Context) error {
+	svcs, err := r.watchedServices(ctx)
+	if err != nil {
+		return err
+	}
+	return r.growthRule(ctx, svcs, r.now())
+}

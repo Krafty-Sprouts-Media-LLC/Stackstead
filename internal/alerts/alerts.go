@@ -95,7 +95,7 @@ var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopp
 	KindDeployFailed, KindRunFailed, KindRunMissed, KindCheckinMissed, KindCertExpiring, KindBackupFailing, KindBackupLate,
 	KindStorageFull, KindPlatformBackup, KindControlOffline, KindControlUnreached, KindChecksOverCap, KindAssistantCap, KindChannelFailing, KindUnreachable, KindWrongPort,
 	KindRestoreTestFailed, KindRestoreTestSkipped, KindRestoreTestNone, KindLimit, KindDatabaseSignIn, KindVisitorsStopped, KindWALStopped, KindPartErrors, KindMailStopped, KindSitesDown,
-	KindOOMKill, KindServerOOM}
+	KindOOMKill, KindServerOOM, KindMemoryGrowing}
 
 // RemindAfter is how often an open alert is said again.
 const RemindAfter = 24 * time.Hour
