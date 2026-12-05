@@ -1,10 +1,11 @@
-// Add an app, the first deploy (redesign/v6/views/add-app.js, "deploying, on
+// Add an app, the first deploy (redesign/v7/views/add-app.js addDeployView, "deploying, on
 // the same page"): the page's own heading says Deploying or is live, each step
 // of the deploy with its time, the last lines of the log, and then Open it.
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
+import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -17,7 +18,6 @@ import {
 	stepLog,
 	stepsQuery,
 } from '@/routes/deployments/model'
-import { StepIcon } from '@/routes/deployments/StepIcon'
 import { useCurrentWorkspace } from '@/workspace'
 
 /** How the first deploy is going: the heading's words, and the body below it. */
@@ -126,89 +126,128 @@ export function Deploying({
 		window.scrollTo({ top: 0, behavior: 'smooth' })
 	}, [])
 	return (
-		<div className="max-w-180">
+		<>
 			{list.length > 0 && (
-				<ul className="grid gap-0.5" aria-label="Steps of the first deploy">
+				<ul className="mt-3 grid gap-0.5" aria-label="Steps of the first deploy" data-v7="dsteps">
 					{list
 						.filter((r) => !r.parent)
 						.map((r) => {
 							const began = r.runAt ? new Date(r.runAt).getTime() : Number.NaN
 							const ended = r.finishedAt ? new Date(r.finishedAt).getTime() : Date.now()
+							const at = r.state === 'running'
+							const done = r.state === 'succeeded' || r.state === 'skipped'
 							return (
 								<li
 									key={r.key}
+									data-v7="dstep"
 									className={cn(
-										'flex items-center gap-2.5 py-1 text-ui',
-										r.state === 'running'
+										'grid grid-cols-dstep items-center gap-2.5 py-0.75 text-ui',
+										at
 											? 'font-medium text-ink'
-											: r.state === 'idle' || r.state === 'waiting'
-												? 'text-ink-3'
-												: 'text-ink-2',
+											: r.state === 'failed'
+												? 'font-medium text-err'
+												: done
+													? 'text-ink-2'
+													: 'text-ink-3',
 									)}
 								>
-									<StepIcon state={r.state} />
-									<span className="flex-1">{r.label}</span>
-									{!Number.isNaN(began) && (
-										<time className="font-mono text-note text-ink-3">{secs((ended - began) / 1000)}</time>
-									)}
+									<StepGlyph state={r.state} />
+									<span>{r.label}</span>
+									<time className="font-mono text-fine text-ink-3">
+										{Number.isNaN(began) ? '' : secs((ended - began) / 1000)}
+									</time>
 								</li>
 							)
 						})}
 				</ul>
 			)}
 			{failed && <p className="mt-3 text-err-ink">{d?.reason}</p>}
-			<pre className="mt-3.5 max-h-56 overflow-auto rounded-2xl bg-term p-3.5 font-mono text-note leading-6 break-words whitespace-pre-wrap text-term-ink">
-				{lines.join('\n')}
-			</pre>
+			<div
+				data-v7="term"
+				className="mt-3.5 max-h-55 overflow-auto rounded-13 bg-term px-4 py-3 font-mono text-log leading-add-term text-term-ink"
+			>
+				{lines.map((l, i) => (
+					// biome-ignore lint/suspicious/noArrayIndexKey: the last lines of a log, in order; the same line can come twice.
+					<div key={i} className="-mx-1.5 flex gap-2.5 rounded-5 px-1.5 break-words whitespace-pre-wrap">
+						<span>{l}</span>
+					</div>
+				))}
+			</div>
 			{running ? (
 				// While it deploys the drawing has Cancel and no Open (#1005).
-				<div className="mt-4">
-					<Button variant="outline" disabled={cancelling} onClick={cancel}>
+				<>
+					<Button variant="outline" className="mt-4" data-v7="cancel" disabled={cancelling} onClick={cancel}>
 						Cancel
 					</Button>
 					{cancelError && <p className="mt-2 text-ui text-err-ink">{cancelError}</p>}
-				</div>
+				</>
 			) : (
-				<div className="mt-7 flex flex-wrap items-center gap-2.5">
-					{projectId && (
-						<Go href={`/${w.id}/apps/${projectId}`} className={buttonVariants()}>
-							Open {name}
-						</Go>
-					)}
-					{done && address && (
-						<a
-							href={`https://${address}`}
-							target="_blank"
-							rel="noreferrer"
-							className={buttonVariants({ variant: 'outline' })}
-						>
-							{address}
-						</a>
-					)}
-					{failed && (
-						// Not drawn: a deploy that failed is read on its own page.
-						<Go href={`/${w.id}/deployments/${id}`} className="px-3 py-1.5 text-ui text-ink-2 underline">
-							The whole deploy, step by step
-						</Go>
-					)}
-					<Button variant="ghost" size="sm" onClick={onAnother}>
-						Add another app
-					</Button>
-				</div>
-			)}
-			{done && projectId && todo.length > 0 && (
-				<div className="mt-5 flex flex-wrap items-center gap-3 rounded-xl bg-brand-soft px-3.5 py-3">
-					<div className="min-w-55 flex-1">
-						<b className="block font-semibold">
-							{name}'s To do: {todo.length}
-						</b>
-						<span className="text-ui text-ink-2">{todo[0]}</span>
+				<div className="mt-7.5">
+					<div className="flex flex-wrap items-center gap-2.5">
+						{projectId && (
+							<Go href={`/${w.id}/apps/${projectId}`} data-v7="open" className={buttonVariants()}>
+								<Glyph name="arrow" />
+								Open {name}
+							</Go>
+						)}
+						{done && address && (
+							<a
+								href={`https://${address}`}
+								target="_blank"
+								rel="noreferrer"
+								data-v7="site"
+								className={cn(buttonVariants({ variant: 'outline' }), 'text-center')}
+							>
+								<Glyph name="external" />
+								{address}
+							</a>
+						)}
+						{failed && (
+							// Not drawn: a deploy that failed is read on its own page.
+							<Go href={`/${w.id}/deployments/${id}`} className={buttonVariants({ variant: 'ghost' })}>
+								The whole deploy, step by step
+							</Go>
+						)}
+						<Button variant="ghost" data-v7="another" onClick={onAnother}>
+							Add another app
+						</Button>
 					</div>
-					<Go href={`/${w.id}/apps/${projectId}/way`} className={buttonVariants({ variant: 'outline' })}>
-						Open
-					</Go>
+					{done && projectId && todo.length > 0 && (
+						<div
+							data-v7="sugg"
+							className="mt-5.5 flex flex-wrap items-center gap-3 rounded-12 bg-brand-soft px-3.5 py-3"
+						>
+							<Glyph name="list" className="text-brand" />
+							<div className="min-w-55 flex-1">
+								<b className="block font-semibold">
+									{name}’s To do: {todo.length}
+								</b>
+								<span className="text-more text-ink-2">{todo[0]}</span>
+							</div>
+							<Go
+								href={`/${w.id}/apps/${projectId}/way`}
+								data-v7="sugg-open"
+								className={buttonVariants({ variant: 'outline', size: 'sm' })}
+							>
+								Open
+							</Go>
+						</div>
+					)}
 				</div>
 			)}
-		</div>
+		</>
 	)
+}
+
+/** A step's state as the drawing's icon (redesign/v7 addDeployView): done, running, failed, or not yet. */
+function StepGlyph({ state }: { state: Row['state'] }) {
+	if (state === 'succeeded' || state === 'skipped') return <Glyph name="okc" className="size-4 text-ok-ink" />
+	if (state === 'running')
+		return (
+			<span className="inline-flex motion-safe:animate-spin text-brand">
+				<Glyph name="spin" className="size-4" />
+			</span>
+		)
+	if (state === 'failed') return <Glyph name="badc" className="size-4 text-err-ink" />
+	return <Glyph name="minus" className="size-4 text-ink-3" />
 }

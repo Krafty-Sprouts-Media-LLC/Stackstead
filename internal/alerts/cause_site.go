@@ -23,6 +23,11 @@ func (r *Rules) SiteCause(ctx context.Context, ws, svc, server uuid.UUID, kind s
 	if c := r.serverCauseFirst(ctx, ws, server); c != nil {
 		return c
 	}
+	// 1b. Visitors cannot reach its server, or every site on it failed at
+	// once (#298): the server's alert speaks for it.
+	if c := r.serverOutage(ctx, ws, server); c != nil {
+		return c
+	}
 	// 2. The service itself is not running.
 	var name string
 	_ = q.QueryRow(ctx, `select name from services where id = $1`, svc).Scan(&name)
@@ -87,6 +92,29 @@ func (r *Rules) SiteCause(ctx context.Context, ws, svc, server uuid.UUID, kind s
 	}
 	return &Cause{Strength: NoClear, Text: "Nothing Stackstead checks explains it.", Short: "no clear cause", Facts: facts,
 		Action: &CauseAction{Label: "See its logs from then", Link: logsAt(ctx, r.pool(), ws, svc, began)}}
+}
+
+// serverOutage is the open Unreachable or Sites down alert of the server,
+// as the known cause of a site's own alert, which then waits under it.
+func (r *Rules) serverOutage(ctx context.Context, ws, server uuid.UUID) *Cause {
+	if server == uuid.Nil {
+		return nil
+	}
+	var name string
+	_ = r.pool().QueryRow(ctx, `select name from servers where id = $1`, server).Scan(&name)
+	for _, k := range []string{KindUnreachable, KindSitesDown} {
+		id, ok := OpenID(ctx, r.pool(), &ws, k, server)
+		if !ok {
+			continue
+		}
+		text, short := "Visitors cannot reach its server, "+name+", on ports 80 and 443.", name+" is unreachable"
+		if k == KindSitesDown {
+			text, short = "Every site on its server, "+name+", stopped answering at once.", "every site on "+name+" is down"
+		}
+		return &Cause{Strength: Known, Text: text, Short: short, CausedBy: &id,
+			Todo: "Open " + name + "'s alert.", Action: &CauseAction{Label: "Open " + name + "'s alert", Link: alertLink(ws, id)}}
+	}
+	return nil
 }
 
 // ServerCause is why a server stopped reporting: a helper update just

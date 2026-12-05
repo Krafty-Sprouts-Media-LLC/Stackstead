@@ -242,6 +242,9 @@ func (p *Prober) one(ctx context.Context, c check, now time.Time) error {
 		if now.Sub(since) < StableFor {
 			return nil // back, but not for long enough to call it over
 		}
+		if err := p.serverBack(ctx, c); err != nil {
+			return err
+		}
 		return p.Alerts.Clear(ctx, &c.ws, alerts.KindSiteDown, c.id)
 	}
 	p.mu.Lock()
@@ -251,6 +254,9 @@ func (p *Prober) one(ctx context.Context, c check, now time.Time) error {
 	p.mu.Unlock()
 	if n < 2 {
 		p.setNext(c.id, now.Add(RecheckAfter))
+		// Check the server's other addresses at the next tick, before this
+		// recheck, so a whole server going down is seen as one (#298).
+		p.nudgeServer(ctx, c, now)
 		return nil
 	}
 	p.setNext(c.id, now.Add(CheckEvery))
@@ -259,6 +265,18 @@ func (p *Prober) one(ctx context.Context, c check, now time.Time) error {
 		uuid.Must(uuid.NewV7()), c.id, now.Add(-RecheckAfter), r.err); err != nil {
 		return err
 	}
+	// Every address on its server failing at once is one alert about the
+	// server (#298), and this site's own waits under it.
+	cause, wait := p.serverDown(ctx, c, now, r.err)
+	if wait && n == 2 {
+		// Another address on its server has not been checked since this one
+		// began failing: wait one recheck for it before deciding.
+		p.setNext(c.id, now.Add(RecheckAfter))
+		return nil
+	}
+	if cause == nil {
+		cause = p.cause(ctx, c, alerts.Began(ctx, p.Pool, &c.ws, alerts.KindSiteDown, c.id, RecheckAfter, now.Add(-RecheckAfter)))
+	}
 	return p.Alerts.Raise(ctx, alerts.Alert{WorkspaceID: &c.ws, Kind: alerts.KindSiteDown, SubjectKind: "check", SubjectID: c.id, Name: c.address,
 		Severity: alerts.Outage,
 		Title:    "Site down: " + c.address,
@@ -266,8 +284,117 @@ func (p *Prober) one(ctx context.Context, c check, now time.Time) error {
 		Matters:  "Visitors cannot use it.",
 		Todo:     "Open the check to see since when, then the app's logs.",
 		Link:     "/w/" + c.ws.String() + "/addresses?open=" + c.id.String(),
-		Cause:    p.cause(ctx, c, alerts.Began(ctx, p.Pool, &c.ws, alerts.KindSiteDown, c.id, RecheckAfter, now.Add(-RecheckAfter))),
+		Cause:    cause,
 	})
+}
+
+// sitesDownRecent is how new the last result of every other address on the
+// server must be to count it as failing with this one: two rounds of checks.
+const sitesDownRecent = 2*CheckEvery + RecheckAfter
+
+// sitesDownStarted is how recently each address's current failure must have
+// begun (its first failed result since it last answered) to count as
+// stopping "at once" with the others: a site dead for days and a blip on
+// another are two problems, not a server down (#1365 review). A gap in
+// checking (the control server cut off or stopped) does not age a failure.
+// It applies only to opening the server's alert: once open, it is raised
+// again while every site still fails, so it is repeated like any alert.
+const sitesDownStarted = 15 * time.Minute
+
+// serverDown raises, or keeps, the "all sites on a server stopped
+// answering" alert when every address checked on c's server failed at its
+// last check (at least two addresses), and returns the cause that holds c's
+// own alert under it; nil when the server's other sites answer. wait is true
+// when another address on the server, counted as answering, has not been
+// checked since c began failing, so its answer is not known yet. Nothing is
+// raised while the server's Not reporting or Unreachable alert is open: that
+// one already speaks for its sites (SiteCause holds them under it).
+func (p *Prober) serverDown(ctx context.Context, c check, now time.Time, why string) (cause *alerts.Cause, wait bool) {
+	var server uuid.UUID
+	var name string
+	var total, failing, unknown int
+	var covered bool
+	err := p.Pool.QueryRow(ctx, `select e.server_id, v.name, count(*),
+			count(*) filter (where r.up = false and r.at > $3 and (so.id is not null or not exists (select 1 from uptime_results x
+				where x.check_id = k.id and x.up = false and x.at > coalesce(u.at, '-infinity') and x.at <= $7))),
+			count(*) filter (where k.id <> $5 and (r.at is null or r.at < $4) and coalesce(r.up, true)),
+			exists (select 1 from alerts a where a.state = 'open' and a.subject_id = e.server_id and a.kind = any($6))
+		from uptime_checks k join services s on s.id = k.service_id
+		join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
+		left join lateral (select up, at from uptime_results where check_id = k.id and up is not null order by at desc limit 1) r on true
+		left join lateral (select at from uptime_results where check_id = k.id and up order by at desc limit 1) u on true
+		left join lateral (select id from alerts where state = 'open' and kind = $8 and subject_id = e.server_id and workspace_id = $2 limit 1) so on true
+		where e.server_id = (select e2.server_id from services s2 join environments e2 on e2.id = s2.environment_id where s2.id = $1)
+		  and k.workspace_id = $2
+		group by e.server_id, v.name`, c.svc, c.ws, now.Add(-sitesDownRecent), now.Add(-RecheckAfter), c.id,
+		[]string{alerts.KindServerSilent, alerts.KindUnreachable}, now.Add(-sitesDownStarted), alerts.KindSitesDown).Scan(&server, &name, &total, &failing, &unknown, &covered)
+	if err != nil || total < 2 || covered {
+		return nil, false
+	}
+	if failing < total {
+		return nil, unknown > 0 && failing+unknown == total
+	}
+	page := "/w/" + c.ws.String() + "/servers/" + server.String()
+	if err := p.Alerts.Raise(ctx, alerts.Alert{WorkspaceID: &c.ws, Kind: alerts.KindSitesDown, SubjectKind: "server", SubjectID: server, Name: name,
+		Severity: alerts.Outage,
+		Title:    fmt.Sprintf("All %d sites on %s stopped answering", total, name),
+		What: fmt.Sprintf("Every address Stackstead checks on %s (%d) failed at once. The last one: %s. Each site's own alert waits under this one.",
+			name, total, why),
+		Matters: "Visitors cannot use any app on " + name + ".",
+		Todo: "Open " + name + "'s page. If it still reports, its web proxy or its network is the likely cause; if it stopped reporting, check it in your provider's console. " +
+			"Uptime checks run from the control server, so they see an outage only when the control server runs on another machine.",
+		Link: page,
+	}); err != nil {
+		return nil, false
+	}
+	id, ok := alerts.OpenID(ctx, p.Pool, &c.ws, alerts.KindSitesDown, server)
+	if !ok {
+		return nil, false
+	}
+	return &alerts.Cause{Strength: alerts.Known, Short: "every site on " + name + " is down",
+		Text:     "Every address on its server, " + name + ", stopped answering at once.",
+		Todo:     "Open " + name + "'s alert.",
+		Action:   &alerts.CauseAction{Label: "Open " + name + "'s alert", Link: "/w/" + c.ws.String() + "/alerts?alert=" + id.String()},
+		CausedBy: &id}, false
+}
+
+// nudgeServer makes the other addresses on c's server due at the next tick.
+func (p *Prober) nudgeServer(ctx context.Context, c check, now time.Time) {
+	rows, err := p.Pool.Query(ctx, `select k.id from uptime_checks k join services s on s.id = k.service_id
+		join environments e on e.id = s.environment_id
+		where k.workspace_id = $2 and k.id <> $3 and e.server_id = (select e2.server_id from services s2
+			join environments e2 on e2.id = s2.environment_id where s2.id = $1)`, c.svc, c.ws, c.id)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, id := range ids {
+		// Ones already failing keep their 30-second recheck.
+		if p.fails[id] == 0 && p.next[id].After(now) {
+			p.next[id] = now
+		}
+	}
+}
+
+// serverBack ends the server's "all sites stopped answering" alert once one
+// of its addresses has answered for StableFor: the sites still down are
+// then sent on their own.
+func (p *Prober) serverBack(ctx context.Context, c check) error {
+	var server uuid.UUID
+	if err := p.Pool.QueryRow(ctx, `select e.server_id from services s join environments e on e.id = s.environment_id where s.id = $1`,
+		c.svc).Scan(&server); err != nil {
+		return nil //nolint:nilerr // a check with no server has no server alert
+	}
+	return p.Alerts.Clear(ctx, &c.ws, alerts.KindSitesDown, server)
 }
 
 func (p *Prober) setNext(id uuid.UUID, at time.Time) {

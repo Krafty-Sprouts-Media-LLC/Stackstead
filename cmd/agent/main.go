@@ -222,9 +222,13 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 		// Databases' spooled changes go to their storage from here, outside
 		// their containers.
 		go rec.RunSender(ctx, 10*time.Second)
+		// Out-of-memory kills inside parts and across the server (#306): the
+		// containers' cgroup counters, the kernel log and the server's count.
+		oom := &agent.OOMWatch{Targets: d.Running, Kmsg: agent.OpenKmsg(logger.Printf), Capped: rec.PartCapped, Logf: logger.Printf}
+		rec.OOM = oom
 		// How each copy ended comes from Docker's own events (exit code and
 		// the out-of-memory flag); restart counts are the fallback.
-		go d.FollowExits(ctx, rec.Exited, logger.Printf)
+		go d.FollowExits(ctx, func(e docker.Exit) { rec.Exited(e); oom.Exited(e) }, oom.OnOOM, logger.Printf)
 	}
 	if err != nil {
 		logger.Printf("Could not load what this server should run: %v", err)

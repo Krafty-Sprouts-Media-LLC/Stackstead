@@ -46,3 +46,13 @@ func TestExitTrackerOOMOnlyJustBefore(t *testing.T) {
 		t.Fatalf("exit = %+v, flagged by an oom an hour before", e)
 	}
 }
+
+// A job's exit says which job and its id, for the out-of-memory watch (#306).
+func TestExitTrackerNamesTheJob(t *testing.T) {
+	var tr docker.ExitTracker
+	tr.Event(ev(events.ActionOOM, "j1", map[string]string{}))
+	e, ok := tr.Event(ev(events.ActionDie, "j1", map[string]string{"exitCode": "137", "stackstead.job": "backup", "stackstead.oneoff": "true"}))
+	if !ok || e.ID != "j1" || e.Job != "backup" || !e.OneOff || !e.OOMKilled {
+		t.Fatalf("exit = %+v", e)
+	}
+}

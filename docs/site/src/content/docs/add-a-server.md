@@ -47,6 +47,12 @@ Each server shows one of three states:
 - **Waiting for helper**: the server is known but its helper has not called in yet.
 - **Offline**: the helper has stopped reporting. The page says since when, for example *Not reporting since 14:05 (12 minutes). Apps on it may still be running. Check that the server is on and can reach the control server.* While a server is offline the dashboard shows no numbers rather than zeros, and its charts leave a gap.
 
+## Read a server's page
+
+- **System** says which system the server runs, and under it when security updates install: **Security updates at 04:10 your time** (the time of the next nightly run, in your time zone), **Security updates run by themselves** (on, but the time is not known or has passed), or **Security updates are off on this server**. Stackstead only looks: it never changes the server's settings. "On" is said only when `unattended-upgrade` is installed, apt's setting turns it on, and the systemd timer that runs it is enabled. Nothing is said when the helper cannot tell (a system that is not apt-based, or has no systemd), or when the helper is older than 1.7.0.
+- The sentence under the apps' memory splits the server's memory into what is **set aside for apps**, **what Stackstead itself uses**, what the system uses and what is free: for example "6 GB set aside for apps, 300 MB for Stackstead itself, 1.4 GB for the system, 5.8 GB free." Stackstead's own share is its helper, its web proxy, its builds and Docker. It is memory only. A helper older than 1.7.0 does not say, and the sentence leaves that part out.
+- To see what fills the disk, see [A server's disk](/server-disk/).
+
 ## Rename or remove a server
 
 On the server page, open **Settings**:

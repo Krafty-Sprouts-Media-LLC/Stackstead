@@ -21,6 +21,10 @@ Lines in the order they were written. New lines appear as they are written; choo
 
 You can pick a time range, switch to **Live**, and download the lines on screen as plain text or as a CSV file.
 
+## Who read it is recorded
+
+Reading the control server's log, or a helper's, is recorded in Activity once it is answered, once an hour for each person and log (Live asks every few seconds). Each download of the lines, as a `.log` or a `.csv` file, is recorded every time, with how many lines. A refused read or download records nothing.
+
 ## Secrets are hidden
 
 Passwords, tokens and keys that Stackstead knows are masked before a line reaches your browser, the same way an app's kept output is. The log is served the same way too, so reading it never touches an app's data.

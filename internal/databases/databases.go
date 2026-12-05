@@ -48,6 +48,17 @@ const (
 // RedisLike says whether engine is Redis or Valkey.
 func RedisLike(engine string) bool { return proto.RedisLike(engine) }
 
+// MinMemoryBytes is the least memory limit a database of engine may be
+// given: Redis and Valkey start in 64 MB; PostgreSQL's shared buffers, a
+// backup's pg_dump and a few connections need 256 MB (#1034 review). The
+// dashboard's picker reads it from the server, so the two never differ.
+func MinMemoryBytes(engine string) int64 {
+	if RedisLike(engine) {
+		return 64 << 20
+	}
+	return 256 << 20
+}
+
 var (
 	postgresVersions = []string{"16", "17", "18"}
 	redisVersions    = []string{"8"}
@@ -105,6 +116,10 @@ type Settings struct {
 	// means app. Only an imported database has others: it keeps its own.
 	User   string `json:"user,omitempty"`
 	DBName string `json:"dbName,omitempty"`
+	// Databases are a PostgreSQL part's other databases, beside DBName
+	// (#733), in the order they were added: each its own address, backed up
+	// and restored with the part.
+	Databases []string `json:"databases,omitempty"`
 }
 
 // PostgresUser is the user a Postgres database's commands and address use.
@@ -118,6 +133,7 @@ func Ref(serviceID string, d Settings) *proto.DBRef {
 	r := &proto.DBRef{ServiceID: serviceID, Engine: d.Engine}
 	if d.Engine == Postgres {
 		r.User, r.Name = PostgresUser(d), PostgresDB(d)
+		r.Also = slices.Clone(d.Databases)
 	}
 	return r
 }
@@ -242,6 +258,11 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 		if d.User != "" && !pgName.MatchString(d.User) || d.DBName != "" && !pgName.MatchString(d.DBName) {
 			return "", "", st, actions.Invalid("A database user or name may use letters, digits, _ . and -, at most 63 characters.")
 		}
+		for i, n := range d.Databases {
+			if !extraName.MatchString(n) || n == PostgresDB(*d) || slices.Contains(d.Databases[:i], n) {
+				return "", "", st, actions.Invalid("The database name " + n + " cannot be used.")
+			}
+		}
 		st.Health = services.Health{Kind: "exec", Command: []string{"pg_isready", "-U", PostgresUser(*d), "-d", PostgresDB(*d)}}
 	case Redis:
 		if !slices.Contains(redisVersions, d.Version) {
@@ -254,7 +275,7 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 		st.Port = 6379
 		st.Command = []string{proto.RedisServer(Redis), RedisConfigFile}
 		st.Volumes = []services.Volume{{Name: "db-" + name, Path: "/data"}}
-		d.User, d.DBName = "", ""
+		d.User, d.DBName, d.Databases = "", "", nil
 		st.Health = redisHealth()
 	case Valkey:
 		if !slices.Contains(valkeyVersions, d.Version) {
@@ -267,7 +288,7 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 		st.Port = 6379
 		st.Command = []string{proto.RedisServer(Valkey), RedisConfigFile}
 		st.Volumes = []services.Volume{{Name: "db-" + name, Path: "/data"}}
-		d.User, d.DBName = "", ""
+		d.User, d.DBName, d.Databases = "", "", nil
 		st.Health = redisHealth()
 	default:
 		return "", "", st, actions.Invalid("Choose postgres, redis or valkey.")
@@ -328,7 +349,7 @@ func CreateWith(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID uuid.UUID
 	}
 	id := uuid.Must(uuid.NewV7())
 	b, _ := json.Marshal(st)
-	if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings) values ($1, $2, $3, 'database', $4, $5, $6, $7)`,
+	if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings, protected) values ($1, $2, $3, 'database', $4, $5, $6, $7, true)`,
 		id, wsID, env.ID, name, image, tag, b); err != nil {
 		return uuid.Nil, err
 	}
@@ -344,6 +365,10 @@ func CreateWith(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID uuid.UUID
 			set("POSTGRES_USER", PostgresUser(d), variables.Meta{Version: 1}),
 			set("POSTGRES_DB", PostgresDB(d), variables.Meta{Version: 1}),
 		)
+		// A copy of a part with more databases makes them at its first start.
+		if err == nil {
+			err = setInitDB(ctx, tx, box, wsID, env.ID, id, d)
+		}
 	case Redis, Valkey:
 		// The password lives only in the config file; REDIS_URL reads it from there.
 		err = set("REDIS_CONFIG", redisConfig(pw, d.Redis), variables.Meta{Secret: true, AsFile: RedisConfigFile, Version: 1})
@@ -356,18 +381,29 @@ func CreateWith(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID uuid.UUID
 // and the others get the database's name as a suffix (DATABASE_URL_ANALYTICS).
 func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
 	return func(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
-		rows, err := q.Query(ctx, `select d.id from database_links l join services d on d.id = l.database_id
+		rows, err := q.Query(ctx, `select d.id, l.names from database_links l join services d on d.id = l.database_id
 			where l.service_id = $1 and d.workspace_id = $2 order by l.created_at, d.name`, s.ID, s.WorkspaceID)
 		if err != nil {
 			return nil, err
 		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		type link struct {
+			id    uuid.UUID
+			names []string
+		}
+		links, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (link, error) {
+			var l link
+			return l, r.Scan(&l.id, &l.names)
+		})
 		if err != nil {
 			return nil, err
 		}
 		out := map[string]variables.Automatic{}
 		seen := map[string]bool{}
-		for _, id := range ids {
+		// The part's other databases' addresses, after every main one, so a
+		// main one keeps the name it had (#733).
+		var others []func()
+		for _, l := range links {
+			id := l.id
 			d, err := services.Get(ctx, q, actions.Actor{Kind: actions.ActorSystem}, s.WorkspaceID, id)
 			if err != nil {
 				continue
@@ -392,6 +428,22 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 				}
 				u := neturl.URL{Scheme: "postgresql", User: neturl.UserPassword(user, pw), Host: d.Name + ":5432", Path: "/" + PostgresDB(ds)}
 				base, url = "DATABASE_URL", u.String()
+				for _, n := range l.names {
+					if !slices.Contains(ds.Databases, n) {
+						continue
+					}
+					x := u
+					x.Path = "/" + n
+					part := d.Name
+					others = append(others, func() {
+						key := ExtraVariable(n)
+						if seen[key] {
+							key = "DATABASE_URL_" + strings.ToUpper(strings.ReplaceAll(part, "-", "_")) + "_" + strings.ToUpper(n)
+						}
+						seen[key] = true
+						out[key] = variables.Automatic{Value: x.String(), Secret: true}
+					})
+				}
 			case Redis, Valkey:
 				conf, err := variables.ValueOf(ctx, q, box, s.WorkspaceID, d.ID, "REDIS_CONFIG")
 				if err != nil {
@@ -408,7 +460,11 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 				key += "_" + strings.ToUpper(strings.ReplaceAll(d.Name, "-", "_"))
 			}
 			seen[base] = true
+			seen[key] = true
 			out[key] = variables.Automatic{Value: url, Secret: true}
+		}
+		for _, f := range others {
+			f()
 		}
 		return out, nil
 	}
@@ -433,7 +489,9 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 	registerUserActions(reg)
 	registerPasswordAction(reg)
 	registerRetryAction(reg)
+	registerProtectAction(reg)
 	registerUpgradeActions(reg)
+	registerMoreActions(reg, box)
 	reg.Register(actions.Definition{
 		Name: "database.create", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -474,13 +532,20 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				DatabaseID uuid.UUID
 				ServiceIDs []uuid.UUID
 				Unlink     bool
+				// Database is one of the part's other databases (#733):
+				// linking adds its own address, unlinking takes only that
+				// away.
+				Database string
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
 			}
-			d, _, err := getDatabase(ctx, tx, c, in.DatabaseID)
+			d, ds, err := getDatabase(ctx, tx, c, in.DatabaseID)
 			if err != nil {
 				return actions.Result{}, err
+			}
+			if in.Database != "" && !slices.Contains(ds.Databases, in.Database) {
+				return actions.Result{}, actions.Invalid(d.Name + " has no database called " + in.Database + ".")
 			}
 			var names []string
 			for _, sid := range in.ServiceIDs {
@@ -491,9 +556,15 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				if s.EnvironmentID != d.EnvironmentID || s.Kind != services.KindApp {
 					return actions.Result{}, actions.Invalid("A database can be linked to apps in its own environment.")
 				}
-				if in.Unlink {
+				switch {
+				case in.Unlink && in.Database != "":
+					_, err = tx.Exec(ctx, `update database_links set names = array_remove(names, $3) where database_id = $1 and service_id = $2`, d.ID, s.ID, in.Database)
+				case in.Unlink:
 					_, err = tx.Exec(ctx, `delete from database_links where database_id = $1 and service_id = $2`, d.ID, s.ID)
-				} else {
+				case in.Database != "":
+					_, err = tx.Exec(ctx, `insert into database_links (database_id, service_id, names) values ($1, $2, array[$3::text])
+						on conflict (database_id, service_id) do update set names = case when $3 = any(database_links.names) then database_links.names else database_links.names || $3::text end`, d.ID, s.ID, in.Database)
+				default:
 					_, err = tx.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2) on conflict do nothing`, d.ID, s.ID)
 				}
 				if err != nil {
@@ -501,9 +572,13 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				}
 				names = append(names, s.Name)
 			}
-			verb := "Linked " + d.Name + " to "
+			what := d.Name
+			if in.Database != "" {
+				what = d.Name + "'s database " + in.Database
+			}
+			verb := "Linked " + what + " to "
 			if in.Unlink {
-				verb = "Unlinked " + d.Name + " from "
+				verb = "Unlinked " + what + " from "
 			}
 			return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{
 				Summary: verb + strings.Join(names, ", ") + ". Their connection address changes with their next deploy.", TargetKind: "service", TargetID: d.ID.String()}}, nil
