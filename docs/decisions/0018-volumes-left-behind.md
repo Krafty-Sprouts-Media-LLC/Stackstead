@@ -1,6 +1,6 @@
 # 0018: Volumes left behind by deploys (#227)
 
-Date: 2026-12-04. Status: approved by the owner (2026-12-05, "Approve with the fixes"), after six rounds of review. It is built in a separate PR into release/1.8.0, which waits for the owner's review before it merges.
+Date: 2026-12-04. Status: approved by the owner (2026-12-05, "Approve with the fixes"), after six rounds of review. It is built in this PR, into release/1.8.0, which waits for the owner's review before it merges.
 
 ## The question
 
