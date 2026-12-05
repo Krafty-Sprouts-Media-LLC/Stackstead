@@ -1,6 +1,6 @@
 # 0017: Warn of a memory leak before the first kill (#308)
 
-Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04, four rounds). This is the design only. It is built in this PR after review.
+Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04 and 2026-12-05, five rounds). This is the design only. It is built in this PR after review.
 
 ## The question
 
@@ -60,26 +60,27 @@ For a copy, every one of these must hold over its window (the last 6 hours of it
 5. **It would run out soon.** At the window's pace, it reaches its ceiling within **48 hours**. The pace is a robust line: the median of the slopes between pairs of hours.
    - The ceiling is the copy's own memory limit when it has one.
    - With no limit, the copy runs out when **its own server** does. Copies with no limit on one server share that server's free memory, so none is given all of it. The server's memory not in use now (`servers.mem_total_bytes` minus the latest `server_metrics.mem_used_bytes`) is divided by the combined pace of every rising copy with no limit on that server, in any part. That is when the server runs out, and it is this copy's time. A part spread over several servers has each copy judged on its own server, never against a total.
-6. **It is not a repeat of an earlier day.** A daily, weekly or monthly curve rises and then comes back down. A leak rises and stays up. The window is compared with the same 6 hours on three earlier days:
-   - **yesterday**;
-   - **the same weekday a week earlier**, for a Monday ramp after a flat Sunday;
+6. **It is not a repeat of an earlier day.** A daily, weekly or monthly curve rises and then comes back down. A leak rises and stays up. The window is compared with the same 6 hours on earlier days:
+   - **each of the last 7 days**, yesterday among them;
+   - **the same weekday a week earlier** (the 7th day back), for a Monday ramp after a flat Sunday;
    - **the same day a month earlier**, counted from the month's end, for a month-end batch. For example, the last day of the month is compared with the last day of the month before.
 
-   The window is a repeat of one of those days when both of these hold for that day:
-   - over those 6 hours, memory rose by half as much or more, in proportion to where it started; **and**
-   - it came back down since: today's window starts within **a quarter of that day's rise** of where that day's window started.
+   The window is a repeat only when both of these hold:
+   - **The shape matches one day.** On at least one of those days, memory rose over those 6 hours by half as much as today or more, in proportion to where it started. Call that day the match, and a quarter of the match's rise the tolerance.
+   - **The start matches every day.** Today's window starts within the tolerance (at most that far, either way) of where the window started on **every** one of those days that has data, not only the match.
 
-   The tolerance follows that day's own rise, so it works at any size:
-   - **A daily curve that rose 320 MB** starts today within 80 MB of yesterday's start, even with some drift, so it is a repeat.
-   - **A leak of 12 MB an hour** rose 72 MB in yesterday's window, which gives a tolerance of 18 MB. It starts today 288 MB higher, so it is not a repeat, at 1.5 GB of 2 GB or at 3.5 GB of 4 GB alike.
+   The tolerance follows the match's own rise, so it works at any size:
+   - **A daily curve that rose 320 MB** gives a tolerance of 80 MB. A curve that comes back down each night starts within 80 MB of every earlier day, even with some drift, so it is a repeat.
+   - **A leak of 12 MB an hour** rose 72 MB in yesterday's window, which gives a tolerance of 18 MB. It starts today 288 MB above yesterday, so it is not a repeat, at 1.5 GB of 2 GB or at 3.5 GB of 4 GB alike.
+   - **A slow leak under a daily curve** is caught by the older days. Take a 50 MB-a-day leak under a 400 MB daily curve. The tolerance is 100 MB, so its start is within it of yesterday's (50 MB) and of two days before (100 MB). It is not within it of three days before (150 MB). So it stops being a repeat once the copy has three days behind it, however slow the leak is next to the curve. The slower the leak, the more days that takes, up to the month.
 
-   If it repeats any of the three, it does not fire. A copy that leaks rose on those days too, but it starts today far above where it started then, so it is not a repeat, and it fires. A part that climbs every morning, every Monday or every month-end, and falls back after, starts each time near the same level, so it is a repeat.
+   If it is a repeat, it does not fire. A part that climbs every morning, every Monday or every month-end, and falls back after, starts each time near the same level, so it is a repeat.
 
    **Where each day comes from:**
    - Yesterday is read from the copy's own minute rows when the copy ran then.
-   - Last week and last month are read from the copy's own hour rows when it ran then. The rule compares only where each window started and how much it rose, so hourly figures are enough.
+   - The days before yesterday, last week and last month are read from the copy's own hour rows when it ran then. The rule compares only where each window started and how much it rose, so hourly figures are enough.
    - When the copy started since, the figures come from the average per copy of the part's copies that ran then on the same server.
-   - A day with no data is skipped. With no yesterday at all (a part under a day old), this rule cannot pass, so a new part waits until it has one. With no last week or last month, only the days there are get compared.
+   - A day with no data is skipped. With no yesterday at all (a part under a day old), this rule cannot pass, so a new part waits until it has one. Any other day with no data is left out of both conditions.
 7. **It holds twice.** Rules 1 to 6 must pass on two checks an hour apart. The second check has a fresh hour of data, so a rise that ends within the hour does not fire.
 
 ### Why warm-up, a cache and a daily rise do not fire
@@ -107,6 +108,12 @@ Each case uses a real-shaped curve. The daily cases use per-copy minute rows ove
 - **A weekly shape:** flat on Sunday, then a ramp on Monday that falls back by Tuesday. It must not fire on the second Monday, because it repeats the Monday a week earlier.
 - **A month-end batch:** a rise on the last day of each month that falls back the next day. It must not fire on the second month-end, because it repeats the month before.
 - **A daily ramp on top of a leak:** the morning rise each day, plus a steady leak. It must fire, because each morning starts higher than the one before.
+- **A slow leak under a daily curve.** These are hour rows over 5 days, for a copy started at 00:00 on day 0, with a 2 GB limit.
+  - **The memory:** 600 MB at night, and a climb of 400 MB from 06:00 to 12:00 that is back down by 20:00. Under that, a steady leak of 50 MB a day, an eighth of the daily rise.
+  - **Rules 1 to 5** pass every morning. Rule 6 alone decides.
+  - **Days 1 and 2:** yesterday is the match, with a tolerance of 100 MB. Today starts within it of every earlier day: 50 MB above yesterday, and 100 MB above day 0 on day 2. So it is a repeat and does not fire.
+  - **Day 3:** today starts 150 MB above day 0, outside the tolerance, so it is not a repeat. The checks at 11:00 (window 05:00 to 11:00) and 12:00 (window 06:00 to 12:00) both pass. It must fire at **12:00 on day 3**, on the second of those checks (rule 7).
+  - **The evening of day 3:** the curve is back down, but the check at 12:00 passed less than 24 hours before, so the alert stays open. Day 4 morning passes again, so it stays open until the copy restarts.
 - **Copies with no limit sharing a server:** three rising copies on one server with 1.5 GB free. Each copy's time is the server's, at their combined pace, not 1.5 GB each.
 - **A restart:** a leak whose copy restarts. The line starts again, and the alert ends.
 - **Two copies:** two copies, one leaking and one flat. The alert names the leaking one.
@@ -114,11 +121,13 @@ Each case uses a real-shaped curve. The daily cases use per-copy minute rows ove
 
 ### When it ends
 
-It ends when the copy that raised it restarts (a new `StartedAt`), or when the last 3 hours no longer meet one of these:
-- **Rule 2 for 3 hours.** The 3 hours are cut into one-hour pieces, and each hour's median must be higher than the hour before in both steps.
-- **Rule 5.** At the pace of those 3 hours, it still reaches its ceiling within 48 hours.
+It ends when the copy that raised it restarts (a new `StartedAt`). It also ends when both of these hold:
+- **The last 3 hours no longer meet one of these:**
+  - **Rule 2 for 3 hours.** The 3 hours are cut into one-hour pieces, and each hour's median must be higher than the hour before in both steps.
+  - **Rule 5.** At the pace of those 3 hours, it still reaches its ceiling within 48 hours.
+- **No check in the last 24 hours passed rules 1 to 6.**
 
-So a copy that levels off for an hour, or slows enough that its ceiling is more than 48 hours away, ends the alert.
+So a copy that levels off, or slows enough that its ceiling is more than 48 hours away, ends the alert a day after it last grew. A slow leak under a daily curve passes every morning, so its alert stays open through the evenings when the curve comes back down. It is not closed and opened again each day.
 
 It is not raised during a deploy. It stays quiet while the part's Crashing or `oom-kill` alert is open, because those already say it.
 
