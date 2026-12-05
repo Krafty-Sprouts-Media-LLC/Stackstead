@@ -71,6 +71,9 @@ type Network struct {
 type Volume struct {
 	Name   string            `json:"name"`
 	Labels map[string]string `json:"labels,omitempty"`
+	// Adopted is an anonymous volume a part took over as its own (#227):
+	// it has no Stackstead label, and Docker cannot add one.
+	Adopted bool `json:"adopted,omitempty"`
 }
 
 // DesiredService is one service as it should run. Brain -> helper.
@@ -170,6 +173,7 @@ type Mount struct {
 	Volume   string `json:"volume"`
 	Path     string `json:"path"`
 	ReadOnly bool   `json:"readOnly,omitempty"` // #730
+	Adopted  bool   `json:"adopted,omitempty"`  // #227: see Volume.Adopted
 }
 
 // PublishedPort opens a raw port on the server (for example SFTP on 2222).

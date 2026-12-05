@@ -19,6 +19,7 @@ import (
 
 	"github.com/robfig/cron/v3"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -381,7 +382,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		}
 	}
 	for _, v := range d.Volumes {
-		if err := r.Driver.EnsureVolume(ctx, v.Name, v.Labels); err != nil {
+		if err := r.ensureVolume(ctx, v.Name, v.Labels, v.Adopted); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -516,6 +517,16 @@ func (r *Reconciler) retire(ctx context.Context, s proto.DesiredService, c proto
 	}
 	r.noteStopped(ctx, c, true)
 	return r.Driver.Remove(ctx, c.Name)
+}
+
+// ensureVolume is EnsureVolume, except that an adopted volume, which has
+// no Stackstead label, is used as it is (#227).
+func (r *Reconciler) ensureVolume(ctx context.Context, name string, labels map[string]string, adopted bool) error {
+	err := r.Driver.EnsureVolume(ctx, name, labels)
+	if adopted && errors.Is(err, docker.ErrNotManaged) {
+		return nil
+	}
+	return err
 }
 
 // copyVolumeRemover is a driver that can remove a copy with its anonymous

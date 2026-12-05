@@ -232,7 +232,7 @@ func (r *Reconciler) startCopies(ctx context.Context, s proto.DesiredService) ([
 		}
 	}
 	for _, m := range s.Volumes {
-		if err := r.Driver.EnsureVolume(ctx, m.Volume, s.Labels); err != nil {
+		if err := r.ensureVolume(ctx, m.Volume, s.Labels, m.Adopted); err != nil {
 			return nil, err
 		}
 	}

@@ -294,6 +294,11 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 		if e.d.OnActual != nil {
 			go e.d.OnActual(context.WithoutCancel(ctx), serverID, a)
 		}
+		go func() {
+			if err := NoteVolumes(context.WithoutCancel(ctx), e.d.Pool, serverID, a, time.Now()); err != nil {
+				e.d.Logf("could not record the anonymous volumes of %s: %v", serverID, err)
+			}
+		}()
 		go e.resend(context.WithoutCancel(ctx), serverID, a.Revision)
 	case proto.TypeJobRun:
 		var r proto.JobRun

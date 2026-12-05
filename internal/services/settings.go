@@ -71,6 +71,62 @@ type Volume struct {
 	// ReadOnly mounts it read-only in this part: parts sharing a volume can
 	// let one write and the rest only read (#730).
 	ReadOnly bool `json:"readOnly,omitempty"`
+	// Image says a deploy made or found it for a folder the image keeps
+	// (ImageFolders, #227). Adopted says Name is an existing anonymous
+	// volume the part took over as its own: Docker's name, used as it is.
+	Image   bool `json:"image,omitempty"`
+	Adopted bool `json:"adopted,omitempty"`
+}
+
+// ImageFolder is a folder the part's image keeps (a VOLUME line), as the
+// last deploy found it (#227).
+type ImageFolder struct {
+	Path string `json:"path"`
+	// Inside: a part volume is mounted inside it, so its anonymous volume
+	// holds only that mount point, and goes with each old copy.
+	Inside bool `json:"inside,omitempty"`
+	// Keep gives the folder a volume of its own, reused by every deploy
+	// (in Volumes, with Image set); false starts it empty in each copy.
+	Keep bool `json:"keep"`
+	// Ask is the deploy's question when the part ran here before and data
+	// for the folder may be in one of these volumes; Use is the answer: a
+	// volume's name, or "empty".
+	Ask []AskVolume `json:"ask,omitempty"`
+	Use string      `json:"use,omitempty"`
+}
+
+// AskVolume is one volume a deploy's question offers.
+type AskVolume struct {
+	Name    string    `json:"name"`
+	Size    int64     `json:"size"`
+	Guess   string    `json:"guess"`
+	Changed time.Time `json:"changed,omitempty"`
+	// Own: held back before as maybe this part's own data.
+	Own bool `json:"own,omitempty"`
+}
+
+// KeptImageFolders are the image's folders that keep their data: each has
+// a volume of its own.
+func (s Settings) KeptImageFolders() []string {
+	var out []string
+	for _, f := range s.ImageFolders {
+		if f.Keep && !f.Inside {
+			out = append(out, f.Path)
+		}
+	}
+	return out
+}
+
+// DropFolders are the image's folders whose anonymous volume goes with an
+// old copy: Don't keep, and those a part volume is mounted inside.
+func (s Settings) DropFolders() []string {
+	var out []string
+	for _, f := range s.ImageFolders {
+		if f.Inside || !f.Keep {
+			out = append(out, f.Path)
+		}
+	}
+	return out
 }
 
 // Port is a raw port published on the server.
@@ -101,6 +157,9 @@ type Settings struct {
 	StopGrace      Duration `json:"stopGrace"`
 	OneCopyAtATime bool     `json:"oneCopyAtATime,omitempty"`
 	Volumes        []Volume `json:"volumes,omitempty"`
+	// ImageFolders are the folders the image keeps that no part volume
+	// covers, and what to do with each (#227).
+	ImageFolders []ImageFolder `json:"imageFolders,omitempty"`
 	Ports          []Port   `json:"ports,omitempty"`
 	Schedule       string   `json:"schedule,omitempty"` // 5-field cron
 	RequiredVars   []string `json:"requiredVars,omitempty"`
@@ -174,6 +233,15 @@ func (s *Settings) Check() error {
 	for i, n := range s.WaitFor {
 		if !aliasName.MatchString(n) || slices.Contains(s.WaitFor[:i], n) {
 			return actions.Invalid("Name each part it waits for once, as it is called (lowercase letters, digits and dashes).")
+		}
+	}
+	if kept := s.KeptImageFolders(); len(kept) > 0 && s.Replicas >= 2 {
+		return actions.Invalid(fmt.Sprintf("It runs %d copies, and the image keeps %s: every copy would write the same folder. Run 1 copy, or choose Don't keep for it.",
+			s.Replicas, strings.Join(kept, ", ")))
+	}
+	for _, f := range s.ImageFolders {
+		if f.Use != "" && f.Use != "empty" && !slices.ContainsFunc(f.Ask, func(a AskVolume) bool { return a.Name == f.Use }) {
+			return actions.Invalid("Choose one of the volumes offered for " + f.Path + ", or start empty.")
 		}
 	}
 	if s.Port != 0 && !validPort(s.Port) {

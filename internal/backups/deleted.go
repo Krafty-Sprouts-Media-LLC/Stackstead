@@ -836,7 +836,7 @@ func (d *Deps) reviveData(ctx context.Context, ws uuid.UUID, e reviveEnv) ([]str
 		if pt, ok := m.Points[PartVolumes]; ok && len(s.Settings.Volumes) > 0 {
 			current := map[string]string{}
 			for _, v := range s.Settings.Volumes {
-				current[deploys.VolumeName(e.Old, v.Name)] = deploys.VolumeName(e.New, v.Name)
+				current[deploys.PartVolume(e.Old, v)] = deploys.PartVolume(e.New, v)
 			}
 			into, err := storedVolumes(e.Old, pt.Volumes, current)
 			if err != nil {

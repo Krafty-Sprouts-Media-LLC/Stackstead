@@ -33,6 +33,15 @@ func VolumeName(envID uuid.UUID, name string) string {
 	return "ss-vol-" + proto.ShortID(envID.String(), 12) + "-" + name
 }
 
+// PartVolume is the Docker name of a part's volume: VolumeName, or an
+// adopted volume's own name (#227).
+func PartVolume(envID uuid.UUID, v services.Volume) string {
+	if v.Adopted {
+		return v.Name
+	}
+	return VolumeName(envID, v.Name)
+}
+
 func labels(s services.Service) map[string]string {
 	return map[string]string{
 		"stackstead.workspace":   s.WorkspaceID.String(),
@@ -61,8 +70,14 @@ func toDesired(s services.Service, image string, st services.Settings, res varia
 		d.OneCopyAtATime, d.Replicas = true, 1
 	}
 	for _, v := range st.Volumes {
-		d.Volumes = append(d.Volumes, proto.Mount{Volume: VolumeName(s.EnvironmentID, v.Name), Path: v.Path, ReadOnly: v.ReadOnly})
+		d.Volumes = append(d.Volumes, proto.Mount{Volume: PartVolume(s.EnvironmentID, v), Path: v.Path, ReadOnly: v.ReadOnly, Adopted: v.Adopted})
 	}
+	// A kept image folder is one folder for every copy: never two at once
+	// (#227; two or more copies are refused in Settings.Check).
+	if len(st.KeptImageFolders()) > 0 {
+		d.OneCopyAtATime = true
+	}
+	d.DropFolders = st.DropFolders()
 	for _, p := range st.Ports {
 		d.Ports = append(d.Ports, proto.PublishedPort{Host: p.Host, Container: p.Container, Proto: p.Proto})
 	}
@@ -167,7 +182,7 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 			for _, m := range ds.Volumes {
 				if !volumes[m.Volume] {
 					volumes[m.Volume] = true
-					d.Volumes = append(d.Volumes, proto.Volume{Name: m.Volume, Labels: map[string]string{"stackstead.workspace": en.ws.String(), "stackstead.environment": en.id.String()}})
+					d.Volumes = append(d.Volumes, proto.Volume{Name: m.Volume, Adopted: m.Adopted, Labels: map[string]string{"stackstead.workspace": en.ws.String(), "stackstead.environment": en.id.String()}})
 				}
 			}
 		}
