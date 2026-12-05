@@ -78,10 +78,17 @@ func planFolders(st services.Settings, f folderFacts) folderPlan {
 			switch {
 			case !x.Keep:
 				// Don't keep: the folder starts empty in each new copy. A volume
-				// made or adopted for it before is no longer mounted; it is not
-				// removed (an adopted one stays on record as the part's).
-				p.st.Volumes = slices.DeleteFunc(p.st.Volumes, func(v services.Volume) bool { return v.Image && v.Path == path })
-				folders = append(folders, services.ImageFolder{Path: path})
+				// made or adopted for it before is no longer mounted. It is not
+				// removed: an adopted one stays on record as the part's, and an
+				// old copy that holds it keeps it (Was, KeepVolumes).
+				was := x.Was
+				p.st.Volumes = slices.DeleteFunc(p.st.Volumes, func(v services.Volume) bool {
+					if v.Image && v.Path == path && v.Adopted {
+						was = v.Name // an old copy may still hold it as its own
+					}
+					return v.Image && v.Path == path
+				})
+				folders = append(folders, services.ImageFolder{Path: path, Was: was})
 				continue
 			case has:
 				folders = append(folders, services.ImageFolder{Path: path, Keep: true})
@@ -126,7 +133,7 @@ func planFolders(st services.Settings, f folderFacts) folderPlan {
 }
 
 func sameFolder(a, b services.ImageFolder) bool {
-	return a.Path == b.Path && a.Inside == b.Inside && a.Keep == b.Keep && a.Use == b.Use && len(a.Ask) == len(b.Ask)
+	return a.Path == b.Path && a.Inside == b.Inside && a.Keep == b.Keep && a.Use == b.Use && a.Was == b.Was && len(a.Ask) == len(b.Ask)
 }
 
 // adopt takes an existing anonymous volume as the folder's own.
@@ -366,7 +373,7 @@ func applyFolders(d *proto.DesiredService, s services.Service, st services.Setti
 	if len(st.KeptImageFolders()) > 0 {
 		d.OneCopyAtATime, d.Replicas = true, min(d.Replicas, 1)
 	}
-	d.DropFolders = st.DropFolders()
+	d.DropFolders, d.KeepVolumes = st.DropFolders(), st.KeepVolumes()
 }
 
 // saveFolders writes a deploy's image folders and their volumes into the

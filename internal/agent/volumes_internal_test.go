@@ -118,7 +118,7 @@ func TestGuessFromMarkers(t *testing.T) {
 }
 
 func TestReplacedCopyDropsOnlyItsDroppedFolders(t *testing.T) {
-	s := proto.DesiredService{ID: "s", DropFolders: []string{"/tmp/cache"}, Volumes: []proto.Mount{{Volume: anon("k"), Path: "/data"}}}
+	s := proto.DesiredService{ID: "s", DropFolders: []string{"/tmp/cache"}, Volumes: []proto.Mount{{Volume: anon("k"), Path: "/data"}}, KeepVolumes: []string{anon("w")}}
 	r := &Reconciler{}
 	for _, c := range []struct {
 		vols []proto.AnonMount
@@ -128,6 +128,7 @@ func TestReplacedCopyDropsOnlyItsDroppedFolders(t *testing.T) {
 		{[]proto.AnonMount{{Folder: "/tmp/cache", Volume: anon("a")}}, true},
 		{[]proto.AnonMount{{Folder: "/tmp/cache", Volume: anon("a")}, {Folder: "/data", Volume: anon("b")}}, false},
 		{[]proto.AnonMount{{Folder: "/tmp/cache", Volume: anon("k")}}, false}, // adopted
+		{[]proto.AnonMount{{Folder: "/tmp/cache", Volume: anon("w")}}, false}, // adopted before Don't keep
 	} {
 		if got := r.dropsVolumes(s, proto.ContainerState{AnonVolumes: c.vols}); got != c.want {
 			t.Errorf("%v: %v", c.vols, got)

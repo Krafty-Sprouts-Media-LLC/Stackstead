@@ -196,7 +196,8 @@ Numbers 00120 and 00121 are #306's and #308's. Before the PR is ready I will che
 - **The deleted-app rule is broad.** A deleted app whose backups are kept holds back every unmounted anonymous volume made before it was deleted, on any server of a workspace it had an environment in, including volumes made before Stackstead first ran a part there. It cannot say which server it ran on, or when it first deployed, once its environments are gone.
 - **Only a deploy marks a volume adopted.** Settings saved by a person, a new part or an import keep the marks only as the last deploy left them, so nobody can mount a volume of their choosing by calling it adopted. Only a volume Docker named itself can be adopted; the helper refuses any other.
 - **Copies are checked on every deploy** of a part whose image keeps a folder, copies read from a variable included, before anything is saved.
-- **Don't keep** stops mounting the volume made or adopted for that folder. That volume is not removed: an adopted one stays on record as the part's, so it is never offered either.
+- **Don't keep** stops mounting the volume made or adopted for that folder. That volume is not removed: an adopted one stays on record as the part's, so it is never offered either, and an old copy that still holds it is never removed with its anonymous volumes.
+- **A restore of an adopted volume** makes a copy with a short name of the environment's (`data-<first 12 characters>-r<suffix>`), so the part's setting can hold it once applied.
 - **The deploy's question is a step of its own,** "Image folders", after the image is downloaded.
 
 ## Questions for review

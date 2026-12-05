@@ -92,7 +92,11 @@ type DesiredService struct {
 	// part volume inside them (#227). An old copy whose every anonymous
 	// volume is at one of these, and adopted by no part, is removed with
 	// them.
-	DropFolders    []string          `json:"dropFolders,omitempty"`
+	DropFolders []string `json:"dropFolders,omitempty"`
+	// KeepVolumes are anonymous volumes this part adopted before and no
+	// longer mounts (Don't keep, #227): a copy holding one is never removed
+	// with its anonymous volumes.
+	KeepVolumes    []string          `json:"keepVolumes,omitempty"`
 	Ports          []PublishedPort   `json:"ports,omitempty"`
 	Network        string            `json:"network"`
 	Aliases        []string          `json:"aliases,omitempty"`

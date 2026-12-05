@@ -161,6 +161,14 @@ func TestAdoptedFoldersCheckAndDontKeep(t *testing.T) {
 	if len(d.st.Volumes) != 0 || !d.changed || len(d.st.KeptImageFolders()) != 0 || d.st.DropFolders()[0] != folder {
 		t.Fatalf("don't keep: %+v", d.st)
 	}
+	// An old copy may still hold the adopted volume as its own: it is
+	// never removed with that copy, on this deploy or the next.
+	if ds := toDesired(services.Service{}, "img", d.st, variables.Resolved{}, nil); len(ds.KeepVolumes) != 1 || ds.KeepVolumes[0] != anonName("c") {
+		t.Fatalf("keep volumes: %+v", ds.KeepVolumes)
+	}
+	if again := planFolders(d.st, f); again.changed || again.st.KeepVolumes()[0] != anonName("c") {
+		t.Fatalf("next deploy: %+v", again.st)
+	}
 	// A named volume called adopted is refused: only Docker's own names.
 	bad := services.Defaults()
 	bad.Volumes = []services.Volume{{Name: "stackstead-proxy-data", Path: "/x", Image: true, Adopted: true}}

@@ -94,6 +94,9 @@ type ImageFolder struct {
 	// volume's name, or "empty".
 	Ask []AskVolume `json:"ask,omitempty"`
 	Use string      `json:"use,omitempty"`
+	// Was is the volume adopted for it before Don't keep: no longer
+	// mounted, and never removed with an old copy.
+	Was string `json:"was,omitempty"`
 }
 
 // AskVolume is one volume a deploy's question offers.
@@ -143,6 +146,17 @@ func (s Settings) KeptImageFolders() []string {
 	for _, f := range s.ImageFolders {
 		if f.Keep && !f.Inside {
 			out = append(out, f.Path)
+		}
+	}
+	return out
+}
+
+// KeepVolumes are the volumes adopted for folders now set to Don't keep.
+func (s Settings) KeepVolumes() []string {
+	var out []string
+	for _, f := range s.ImageFolders {
+		if f.Was != "" {
+			out = append(out, f.Was)
 		}
 	}
 	return out

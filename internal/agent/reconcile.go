@@ -551,7 +551,8 @@ func (r *Reconciler) replaced(ctx context.Context, s proto.DesiredService, c pro
 }
 
 // dropsVolumes reports whether every anonymous volume of c is at a folder s
-// drops, and none is a volume any part mounts by name (adopted).
+// drops, and none is a volume any part mounts by name (adopted) or adopted
+// before (KeepVolumes).
 func (r *Reconciler) dropsVolumes(s proto.DesiredService, c proto.ContainerState) bool {
 	if len(c.AnonVolumes) == 0 {
 		return false
@@ -561,6 +562,9 @@ func (r *Reconciler) dropsVolumes(s proto.DesiredService, c proto.ContainerState
 	for _, d := range append(slices.Clone(r.desired.Services), s) {
 		for _, m := range d.Volumes {
 			named[m.Volume] = true
+		}
+		for _, v := range d.KeepVolumes {
+			named[v] = true
 		}
 	}
 	r.mu.Unlock()

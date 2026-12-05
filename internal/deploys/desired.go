@@ -79,7 +79,7 @@ func toDesired(s services.Service, image string, st services.Settings, res varia
 	if len(st.KeptImageFolders()) > 0 {
 		d.OneCopyAtATime, d.Replicas = true, min(d.Replicas, 1)
 	}
-	d.DropFolders = st.DropFolders()
+	d.DropFolders, d.KeepVolumes = st.DropFolders(), st.KeepVolumes()
 	for _, p := range st.Ports {
 		d.Ports = append(d.Ports, proto.PublishedPort{Host: p.Host, Container: p.Container, Proto: p.Proto})
 	}
