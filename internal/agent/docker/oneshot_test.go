@@ -211,3 +211,24 @@ func TestRunOnceEndsWhenItsTimeRunsOut(t *testing.T) {
 		t.Fatalf("%d containers left behind", n)
 	}
 }
+
+// A job killed for memory at its cap says so (#306), from Docker's
+// OOMKilled while the container is still there.
+func TestRunOnceOutOfMemorySaysItsCap(t *testing.T) {
+	d, _, run := setup(t)
+	o := oneShot(run, "awk", `BEGIN { s = "x"; while (1) s = s s }`)
+	o.Memory = 32 << 20
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	_, err := d.RunOnce(ctx, o, nil, nil)
+	var ee *docker.ExitError
+	if !errors.As(err, &ee) || !ee.OutOfMemory {
+		t.Fatalf("err = %v, want out of memory", err)
+	}
+	if got := docker.OutOfMemoryAs(err, "The backup"); got != "The backup ran out of memory at its 32 MB cap." {
+		t.Fatalf("words = %q", got)
+	}
+	if n := leftOver(t, run); n != 0 {
+		t.Fatalf("%d containers left behind", n)
+	}
+}

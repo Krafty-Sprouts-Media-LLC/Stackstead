@@ -17,10 +17,24 @@ import (
 // Exit is one copy that stopped, as Docker reported it.
 type Exit struct {
 	Container string // the container's name
+	ID        string // the container's id
 	ServiceID string
+	// Job is which of Stackstead's own jobs it was (LabelJob), "" for none.
+	Job       string
+	OneOff    bool
 	At        time.Time
 	ExitCode  int
 	OOMKilled bool
+}
+
+// OOM is Docker saying a process in a Stackstead container was killed for
+// memory (its "oom" event). The container may carry on.
+type OOM struct {
+	ID        string
+	Container string
+	ServiceID string
+	Job       string
+	At        time.Time
 }
 
 // ExitTracker turns Docker's events into exits. Its zero value is ready.
@@ -43,7 +57,8 @@ func (t *ExitTracker) Event(m events.Message) (Exit, bool) {
 		return Exit{}, false
 	case events.ActionDie:
 		code, _ := strconv.Atoi(m.Actor.Attributes["exitCode"])
-		e := Exit{Container: m.Actor.Attributes["name"], ServiceID: m.Actor.Attributes[LabelService],
+		e := Exit{Container: m.Actor.Attributes["name"], ID: m.Actor.ID, ServiceID: m.Actor.Attributes[LabelService],
+			Job: m.Actor.Attributes[LabelJob], OneOff: m.Actor.Attributes[LabelOneOff] == "true",
 			At: eventTime(m), ExitCode: code}
 		// The kernel kills one process for memory; only an oom just before
 		// this die explains it (a child killed days ago does not).
@@ -56,9 +71,11 @@ func (t *ExitTracker) Event(m events.Message) (Exit, bool) {
 	return Exit{}, false
 }
 
-// FollowExits calls onExit for every Stackstead copy that stops, until ctx
-// ends; after an error it waits 5 seconds and follows again.
-func (d *Driver) FollowExits(ctx context.Context, onExit func(Exit), logf func(string, ...any)) {
+// FollowExits calls onExit for every Stackstead container that stops, and
+// onOOM (when set) for every out-of-memory kill in one, before the exit it
+// may cause, until ctx ends; after an error it waits 5 seconds and follows
+// again.
+func (d *Driver) FollowExits(ctx context.Context, onExit func(Exit), onOOM func(OOM), logf func(string, ...any)) {
 	for ctx.Err() == nil {
 		var t ExitTracker
 		res := d.c.Events(ctx, client.EventsListOptions{Filters: make(client.Filters).
@@ -71,6 +88,13 @@ func (d *Driver) FollowExits(ctx context.Context, onExit func(Exit), logf func(s
 			case <-ctx.Done():
 				return
 			case m := <-res.Messages:
+				if m.Type == events.ContainerEventType && m.Action == events.ActionOOM {
+					d.noteOOM(m.Actor.ID, eventTime(m))
+					if onOOM != nil {
+						onOOM(OOM{ID: m.Actor.ID, Container: m.Actor.Attributes["name"], ServiceID: m.Actor.Attributes[LabelService],
+							Job: m.Actor.Attributes[LabelJob], At: eventTime(m)})
+					}
+				}
 				if e, ok := t.Event(m); ok {
 					onExit(e)
 				}

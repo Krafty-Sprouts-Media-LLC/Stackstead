@@ -60,6 +60,21 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			"Visitors reach " + name + " on ports 80 and 443 again, back after " + after + ".",
 			"Its apps' addresses open, and https certificates can be issued.",
 			"Nothing to do."
+	case KindOOMKill:
+		return "Memory enough again: " + name,
+			name + " has lost no process to the out-of-memory killer for 30 minutes, back after " + after + ".",
+			"Its processes finish what they start.",
+			"Nothing to do."
+	case KindMemoryGrowing:
+		return "Memory steady again: " + name,
+			"The copy of " + name + " that kept growing has stopped growing, or was restarted, after " + after + ".",
+			"It is no longer heading for its limit.",
+			"Nothing to do."
+	case KindServerOOM:
+		return "Memory enough again: " + name,
+			name + " has not run out of memory for 30 minutes, back after " + after + ".",
+			"Its apps have the memory they need again.",
+			"Nothing to do."
 	case KindSitesDown:
 		return "Sites answer again: " + name,
 			"The sites on " + name + " answer again, back after " + after + ".",

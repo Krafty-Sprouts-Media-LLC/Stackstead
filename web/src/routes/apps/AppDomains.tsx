@@ -176,6 +176,8 @@ export function AppDomains({
 }) {
 	const w = useCurrentWorkspace()
 	const admin = atLeast(w.role, 'admin')
+	// Removing a kept address stops links to it: the owner's call (#1370 review).
+	const owner = atLeast(w.role, 'owner')
 	const web = parts.filter((p) => p.kind === 'app' && p.public)
 	const results = useQueries({ queries: web.map((p) => addressListQuery(w.id, p.id)) })
 	const [host, setHost] = useState('')
@@ -546,11 +548,11 @@ export function AppDomains({
 											<Glyph name="copy" size="sm" />
 										</button>
 									</>
-								) : admin && a.kind === 'kept' ? (
+								) : owner && a.kind === 'kept' ? (
 									<Button size="sm" variant="ghost" onClick={() => setRemoving(l)}>
 										Remove
 									</Button>
-								) : admin ? (
+								) : admin && a.kind !== 'kept' ? (
 									<>
 										<Button size="sm" variant="ghost" onClick={() => void setRole(l, 'main')}>
 											Make main

@@ -31,7 +31,8 @@ import (
 
 func TestManifest_PermissionsAndEventsExactly(t *testing.T) {
 	m := github.ManifestFor("https://panel.example.com/", "harbourpine")
-	want := map[string]string{"contents": "read", "metadata": "read", "statuses": "read", "checks": "write", "deployments": "write"}
+	// pull_requests write and the pull_request event: previews (#1306).
+	want := map[string]string{"contents": "read", "metadata": "read", "statuses": "read", "checks": "write", "deployments": "write", "pull_requests": "write"}
 	if len(m.DefaultPermissions) != len(want) {
 		t.Fatalf("permissions = %v, want exactly %v", m.DefaultPermissions, want)
 	}
@@ -44,7 +45,7 @@ func TestManifest_PermissionsAndEventsExactly(t *testing.T) {
 	slices.Sort(events)
 	// GitHub sends installation and installation_repositories to every app
 	// and refuses them in a manifest's default events (#359).
-	if !slices.Equal(events, []string{"check_run", "check_suite", "push"}) {
+	if !slices.Equal(events, []string{"check_run", "check_suite", "pull_request", "push"}) {
 		t.Fatalf("events = %v", events)
 	}
 	if m.Public || m.RedirectURL != "https://panel.example.com/api/v1/github/manifest" || m.HookAttributes.URL != "https://panel.example.com/hooks/github" {
@@ -363,5 +364,23 @@ func TestClient_EnterpriseBaseURL(t *testing.T) {
 	c := &github.Client{API: gh.srv.URL + "/api/v3", HTTP: gh.srv.Client()}
 	if _, err := c.ConvertManifest(context.Background(), "code"); err != nil {
 		t.Fatalf("enterprise conversion = %v", err)
+	}
+}
+
+// Apps made before previews have neither: GitHub never adds a permission by
+// itself, so previews say what the installation still lacks (#1306).
+func TestMissingForPreviews(t *testing.T) {
+	var inst github.Installation
+	if got := github.MissingForPreviews(inst); got != "pull_requests: write and the pull_request event" {
+		t.Fatalf("an old installation lacks %q", got)
+	}
+	inst.Permissions = map[string]string{"pull_requests": "read"}
+	inst.Events = []string{"push", "pull_request"}
+	if got := github.MissingForPreviews(inst); got != "pull_requests: write" {
+		t.Fatalf("read only lacks %q", got)
+	}
+	inst.Permissions["pull_requests"] = "write"
+	if got := github.MissingForPreviews(inst); got != "" {
+		t.Fatalf("a full installation lacks %q", got)
 	}
 }

@@ -1,5 +1,5 @@
 // #1351: a part's old address, from before its bare address followed the
-// production mark, is kept answering; it says so, and an admin removes it.
+// production mark, is kept answering; it says so, and the owner removes it.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -77,9 +77,9 @@ function api(role: string, extra: Record<string, Reply | ((b: unknown) => Reply)
 }
 
 describe('a kept address', () => {
-	it('says it is kept, and an admin removes it', async () => {
+	it('says it is kept, and the owner removes it', async () => {
 		let removed: unknown
-		api('admin', {
+		api('owner', {
 			[`POST ${W}/services/v1/kept-addresses/remove`]: (b) => {
 				removed = b
 				return { body: { host: 'web-live.203-0-113-7.sslip.io' } }
@@ -95,10 +95,11 @@ describe('a kept address', () => {
 		await waitFor(() => expect(removed).toEqual({ host: 'web-live.203-0-113-7.sslip.io' }))
 	})
 
-	it('a developer sees it and cannot remove it', async () => {
-		api('developer')
+	it.each(['admin', 'developer'])('as %s, it shows and cannot be removed', async (role) => {
+		api(role)
 		renderAt('/w1/apps/p1/domains')
 		const row = (await screen.findByText(/^Kept address/)).closest('[data-v7="dm7-row"]') as HTMLElement
 		expect(within(row).queryByRole('button', { name: 'Remove' })).toBeNull()
+		expect(within(row).queryByRole('button', { name: /more|actions/i })).toBeNull()
 	})
 })
