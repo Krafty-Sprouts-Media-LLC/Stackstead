@@ -19,6 +19,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
@@ -73,6 +74,9 @@ func (e *Engine) registerDatabaseControlActions(reg *actions.Registry) {
 			}
 			s, d, err := databaseFor(ctx, tx, c, in.DatabaseID)
 			if err != nil {
+				return actions.Result{}, err
+			}
+			if err := refuseMoving(ctx, tx, s); err != nil {
 				return actions.Result{}, err
 			}
 			mem, cpu := s.Settings.MemoryBytes, s.Settings.CPU
@@ -132,6 +136,9 @@ func (e *Engine) registerDatabaseControlActions(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			if err := refuseMoving(ctx, tx, s); err != nil {
+				return actions.Result{}, err
+			}
 			switch {
 			case Stopped(s):
 				return actions.Result{}, actions.Invalid(s.Name + " is stopped already.")
@@ -168,6 +175,9 @@ func (e *Engine) registerDatabaseControlActions(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			if err := refuseMoving(ctx, tx, s); err != nil {
+				return actions.Result{}, err
+			}
 			if !Stopped(s) {
 				return actions.Result{}, actions.Invalid(s.Name + " is not stopped.")
 			}
@@ -191,6 +201,13 @@ func (e *Engine) registerDatabaseControlActions(reg *actions.Registry) {
 			}, nil
 		},
 	})
+}
+
+// refuseMoving refuses Memory & CPU, Stop and Start of a database a move
+// has locked: the move copies it as it is, so nothing restarts or resizes
+// it until the move ends (#546).
+func refuseMoving(ctx context.Context, tx pgx.Tx, s services.Service) error {
+	return moves.Refuse(ctx, tx, "Memory & CPU, Stop and Start wait until the move ends.", s.ID)
 }
 
 // busy refuses to stop a database while it is being deployed, data is put

@@ -44,24 +44,35 @@ const (
 	walFetchFiles = "/run/stackstead/wal-files"
 )
 
-// fetchScript runs in the first one-off: WAL-G alone. $BASE and $TL come
-// from its environment (neither is a secret); WAL-G's settings and the list
-// of files come from its secret files.
+// fetchScript runs in the first one-off: WAL-G alone. $BASE, $TL and $N
+// come from its environment (none is a secret); WAL-G's settings, one file
+// for each key generation's place (walg.json, walg-1.json, …), and the list
+// of files come from its secret files. The base is in the first place; each
+// change file is in exactly one place, so each is fetched from the first
+// place that holds it, with that place's key alone (#251).
 const fetchScript = `set -eu
 D="${PGDATA:-/var/lib/postgresql/data}"
-C=/run/stackstead/walg.json
 G=/stackstead/wal-g
 W=` + walFetchDir + `
+cfg() { if [ "$1" = 0 ]; then echo /run/stackstead/walg.json; else echo "/run/stackstead/walg-$1.json"; fi; }
 if [ -e "$D/PG_VERSION" ]; then echo "The copy's volume already holds a database." >&2; exit 3; fi
 mkdir -p "$D"
-if ! "$G" --config "$C" backup-fetch "$D" "$BASE" >/dev/null 2>/tmp/e; then
+if ! "$G" --config "$(cfg 0)" backup-fetch "$D" "$BASE" >/dev/null 2>/tmp/e; then
   echo "Could not fetch the base backup: $(tail -n 1 /tmp/e)" >&2; exit 8
 fi
 find "$W" -mindepth 1 -delete
-if [ "$TL" != 00000001 ]; then "$G" --config "$C" wal-fetch "$TL.history" "$W/$TL.history" >/dev/null 2>&1 || true; fi
+fetch() {
+  i=0
+  while [ "$i" -lt "$N" ]; do
+    if "$G" --config "$(cfg "$i")" wal-fetch "$1" "$2" >/dev/null 2>/tmp/e; then return 0; fi
+    i=$((i + 1))
+  done
+  return 1
+}
+if [ "$TL" != 00000001 ]; then fetch "$TL.history" "$W/$TL.history" || true; fi
 while read -r f; do
   [ -n "$f" ] || continue
-  if ! "$G" --config "$C" wal-fetch "$f" "$W/$f" >/dev/null 2>/tmp/e; then
+  if ! fetch "$f" "$W/$f"; then
     echo "Could not fetch the change file $f: $(tail -n 1 /tmp/e)" >&2; exit 8
   fi
 done < ` + walFetchFiles + `
@@ -245,7 +256,13 @@ func (r *Reconciler) restoreDisk(ctx context.Context, volume string) (uint64, ui
 }
 
 // pitrRestore builds the copy's data for live database db.
-func (r *Reconciler) pitrRestore(ctx context.Context, db *proto.DBRef, p *proto.PITRJob, env []string) (*proto.PITRRestored, error) {
+// envs holds WAL-G's environment for each key generation's place, the
+// base's place first.
+func (r *Reconciler) pitrRestore(ctx context.Context, db *proto.DBRef, p *proto.PITRJob, envs [][]string) (*proto.PITRRestored, error) {
+	if len(envs) == 0 {
+		return nil, errors.New("the job named no place to fetch from")
+	}
+	env := envs[0]
 	target, kind, err := restoreTarget(p)
 	if err != nil {
 		return nil, err
@@ -331,16 +348,24 @@ func (r *Reconciler) pitrRestore(ctx context.Context, db *proto.DBRef, p *proto.
 	if vr, ok := run.(volumeRemover); ok {
 		defer func() { _ = vr.RemoveVolume(context.WithoutCancel(ctx), fetchVol) }()
 	}
-	cfg, err := walgConfig(env, db, "")
-	if err != nil {
-		return nil, err
+	secretFiles := map[string][]byte{walFetchFiles: []byte(strings.Join(files, "\n") + "\n")}
+	for i, e := range envs {
+		cfg, err := walgConfig(e, db, "")
+		if err != nil {
+			return nil, err
+		}
+		defer clear(cfg)
+		name := walgConfigBeside
+		if i > 0 {
+			name = fmt.Sprintf("/run/stackstead/walg-%d.json", i)
+		}
+		secretFiles[name] = cfg
 	}
-	defer clear(cfg)
 	fetch := docker.OneShot{
 		Image:      info.Image,
 		Entrypoint: []string{"sh", "-c", fetchScript},
-		Env:        []string{"HOME=/tmp", "BASE=" + p.Base, "TL=" + p.LastFile[:8]},
-		Files:      map[string][]byte{walgConfigBeside: cfg, walFetchFiles: []byte(strings.Join(files, "\n") + "\n")},
+		Env:        []string{"HOME=/tmp", "BASE=" + p.Base, "TL=" + p.LastFile[:8], "N=" + strconv.Itoa(len(envs))},
+		Files:      secretFiles,
 		Mounts: append(slices.Clone(mounts),
 			docker.Mount{Volume: fetchVol, Target: walFetchDir},
 			docker.Mount{Bind: r.WALG.Bin(), Target: walgInBeside, ReadOnly: true}),

@@ -106,6 +106,11 @@ type Definition struct {
 	Risk          Risk
 	MinRole       tenancy.Role
 	InstanceLevel bool
+	// Self is an action a person takes on their own account, outside any
+	// workspace (turning off their own two-step sign-in, #36): only a person
+	// signed in with a session may run it, whatever their role, and its
+	// Activity belongs to no workspace unless the action names one.
+	Self bool
 	// Before, if set, runs before the transaction begins, so a wait in it
 	// holds no database connection; what it holds is let go by release once
 	// the transaction has ended, saved or not, before AfterCommit runs. It
@@ -149,7 +154,11 @@ func (r *Registry) Execute(ctx context.Context, name string, c Call) (any, error
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrUnknownAction, name)
 	}
-	if d.InstanceLevel {
+	if d.Self {
+		if c.Actor.Kind != ActorPerson || c.Actor.UserID == uuid.Nil || c.Actor.TokenID != uuid.Nil {
+			return nil, ErrForbidden
+		}
+	} else if d.InstanceLevel {
 		if !c.Actor.InstanceAdmin {
 			return nil, ErrForbidden
 		}
@@ -187,7 +196,7 @@ func (r *Registry) Execute(ctx context.Context, name string, c Call) (any, error
 		id := c.Actor.UserID
 		e.ActorID = &id
 	}
-	if !d.InstanceLevel && e.WorkspaceID == nil {
+	if !d.InstanceLevel && !d.Self && e.WorkspaceID == nil {
 		ws := c.WorkspaceID
 		e.WorkspaceID = &ws
 	}

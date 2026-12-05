@@ -85,11 +85,15 @@ func registerKitActions(reg *actions.Registry, d *Deps) {
 			} else if !ok {
 				return actions.Result{}, actions.Invalid("There is no backup key yet: it is made when the first storage passes its test.")
 			}
-			server, err := d.onlineHolder(ctx, tx, c.WorkspaceID)
+			gen, err := KeyGeneration(ctx, tx, c.WorkspaceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			server, err := d.onlineHolder(ctx, tx, c.WorkspaceID, gen)
 			if err != nil {
 				return actions.Result{}, actions.Invalid(err.Error())
 			}
-			wrapped, err := d.WrappedFor(ctx, c.WorkspaceID, server)
+			wrapped, err := d.WrappedFor(ctx, c.WorkspaceID, server, gen)
 			if err != nil {
 				return actions.Result{}, err
 			}

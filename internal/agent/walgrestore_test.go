@@ -11,6 +11,7 @@
 package agent_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,7 +20,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/keywrap"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -272,5 +275,60 @@ func TestRestoreDoesNotHoldTheBackupSlot(t *testing.T) {
 	close(h.f.gate)
 	if res := <-done; !res.OK {
 		t.Fatalf("restore = %+v", res)
+	}
+}
+
+// A restore across a key change (#251): one place for each backup key
+// generation, each fetched with its own key from its own secret file, and
+// a file is taken from the first place that holds it.
+func TestRestoreFetchesEachKeyGenerationWithItsOwnKey(t *testing.T) {
+	h := newRestoreWorld(t, "stackstead-restored end=1 last=2026-11-26T14:29:58Z\n")
+	priv, err := agent.LoadOrCreateBackupKey(h.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer, _ := keywrap.Wrap(priv.PublicKey(), bytes.Repeat([]byte{0x43}, 32))
+	later := pitrPrefix + "/g2"
+	j := restoreJob(proto.PITRJob{TargetTime: time.Date(2026, 11, 26, 14, 30, 0, 0, time.UTC),
+		Parts: []proto.PITRPart{{Prefix: pitrPrefix, Wrapped: h.wrapped}, {Prefix: later, Wrapped: newer}}})
+	res := h.job(proto.JobPITRRestore, j)
+	if !res.OK {
+		t.Fatalf("restore failed: %s", res.Message)
+	}
+	fetch := h.f.calls[0].o
+	if !slices.Contains(fetch.Env, "N=2") {
+		t.Fatalf("fetch env = %v", fetch.Env)
+	}
+	var first, second map[string]string
+	if err := json.Unmarshal(fetch.Files["/run/stackstead/walg.json"], &first); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(fetch.Files["/run/stackstead/walg-1.json"], &second); err != nil {
+		t.Fatal(err)
+	}
+	if first["WALG_S3_PREFIX"] != "s3://b/"+pitrPrefix || second["WALG_S3_PREFIX"] != "s3://b/"+later {
+		t.Fatalf("places = %q, %q", first["WALG_S3_PREFIX"], second["WALG_S3_PREFIX"])
+	}
+	if first["WALG_LIBSODIUM_KEY"] == second["WALG_LIBSODIUM_KEY"] || len(second["WALG_LIBSODIUM_KEY"]) != 64 {
+		t.Fatal("the two places were not given their own generation's key")
+	}
+	everywhere := strings.Join(append(slices.Clone(fetch.Env), fetch.Entrypoint...), " ")
+	for _, k := range []string{first["WALG_LIBSODIUM_KEY"], second["WALG_LIBSODIUM_KEY"]} {
+		if strings.Contains(everywhere, k) {
+			t.Fatal("a key reached the one-off's command or environment")
+		}
+	}
+	if !strings.Contains(fetch.Entrypoint[2], `walg-$1.json`) {
+		t.Fatal("the fetch script does not read each place's settings")
+	}
+}
+
+// A place that is not this database's is refused before anything runs.
+func TestRestoreRefusesAPartOfAnotherDatabase(t *testing.T) {
+	h := newRestoreWorld(t, "")
+	j := restoreJob(proto.PITRJob{TargetTime: time.Now(),
+		Parts: []proto.PITRPart{{Prefix: pitrPrefix, Wrapped: h.wrapped}, {Prefix: "stackstead/wal/db2/0a1b/g2", Wrapped: h.wrapped}}})
+	if res := h.job(proto.JobPITRRestore, j); res.OK || len(h.f.calls) != 0 {
+		t.Fatalf("restore = %+v, one-offs = %d", res, len(h.f.calls))
 	}
 }

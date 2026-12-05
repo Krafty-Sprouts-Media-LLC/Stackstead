@@ -107,6 +107,23 @@ func EndAccessForUserIn(ctx context.Context, q db.Querier, userID uuid.UUID) (in
 	if err := DeleteAllForUserIn(ctx, q, userID); err != nil {
 		return 0, err
 	}
+	return endKeysIn(ctx, q, userID)
+}
+
+// EndAccessForUserExceptIn is EndAccessForUserIn but keeps one session, the
+// one whose token is keepToken: the person turning off their own two-step
+// sign-in stays signed in where they did it, and everything else that may
+// be signed in as them ends (#36).
+func EndAccessForUserExceptIn(ctx context.Context, q db.Querier, userID uuid.UUID, keepToken string) (int64, error) {
+	if _, err := q.Exec(ctx, `delete from sessions where user_id = $1 and token_hash <> $2`, userID, tenancy.HashToken(keepToken)); err != nil {
+		return 0, err
+	}
+	return endKeysIn(ctx, q, userID)
+}
+
+// endKeysIn is the second half of ending someone's access: unused password
+// links, and personal and AI-client keys. It returns how many keys ended.
+func endKeysIn(ctx context.Context, q db.Querier, userID uuid.UUID) (int64, error) {
 	// Other password links not yet used go too: one made before the reset
 	// must not set a password after it (#1072 review).
 	if _, err := q.Exec(ctx, `delete from password_resets where user_id = $1 and used_at is null`, userID); err != nil {

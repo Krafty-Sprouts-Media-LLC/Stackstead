@@ -169,6 +169,8 @@ export const RULES: Record<string, string> = {
 		'Running, but writing errors. An app part with no health check writes errors in at least 10 of the last 15 minutes. It ends when 2 minutes or fewer have errors.',
 	'mail-stopped':
 		'Mail stopped. A part with the workspace’s mail switched on was deployed without it, because it now sets a mail variable of its own. It ends at the next deploy that fills it; turning the switch off or Keep closes it.',
+	'security-notice':
+		'Security notice not delivered. An email telling an owner about a change to the security of an account, such as two-step sign-in turned off, could not be sent after 8 tries. Recorded once, already over.',
 	'oom-kill':
 		'Out of memory. An app part loses at least one process to the out-of-memory killer in 5 minutes, at its own memory limit or when its server ran out. It waits during a deploy and while Crashing is open, and ends after 30 minutes without one.',
 	'server-oom':

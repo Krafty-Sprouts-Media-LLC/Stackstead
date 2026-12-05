@@ -267,7 +267,7 @@ func (s *server) begin2FA(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
 	if u.TOTPEnabled {
 		// Starting a new enrolment would switch the current one off; turning
-		// two-step sign-in off goes through an instance admin reset instead.
+		// it off needs the password and a code (disable2FA, #36).
 		WriteError(w, invalid("Two-step sign-in is already on."), s.Logf)
 		return
 	}

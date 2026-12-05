@@ -7,7 +7,7 @@ package domains
 // domains that reach the app through a moving address), and waits for the
 // owner's "Move production" with the list's hash. Kept addresses are the
 // <part>-<copy> addresses a marked copy answered at before the upgrade:
-// they keep answering beside the bare one until an admin removes them.
+// they keep answering beside the bare one until the owner removes them.
 
 import (
 	"context"
@@ -100,13 +100,17 @@ func PlanProductionMove(ctx context.Context, q db.Querier, r Resolver, ws, proje
 func planMove(ctx context.Context, q db.Querier, r Resolver, ws, project, to uuid.UUID) (ProductionMove, []partPlace, error) {
 	var plan ProductionMove
 	var from *uuid.UUID
-	err := q.QueryRow(ctx, `select p.production_env_id, e.id, e.name from projects p join environments e on e.project_id = p.id
-		where p.workspace_id = $1 and p.id = $2 and e.id = $3`, ws, project, to).Scan(&from, &plan.To.ID, &plan.To.Name)
+	var preview bool
+	err := q.QueryRow(ctx, `select p.production_env_id, e.id, e.name, e.pull_request is not null from projects p join environments e on e.project_id = p.id
+		where p.workspace_id = $1 and p.id = $2 and e.id = $3`, ws, project, to).Scan(&from, &plan.To.ID, &plan.To.Name, &preview)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return plan, nil, projects.ErrNotFound
 	}
 	if err != nil {
 		return plan, nil, err
+	}
+	if preview {
+		return plan, nil, actions.Invalid(plan.To.Name + " is a preview of a pull request, and a preview is never production.")
 	}
 	if from != nil {
 		if *from == to {
@@ -164,8 +168,14 @@ func planMove(ctx context.Context, q db.Querier, r Resolver, ws, project, to uui
 	for i := range places {
 		p := &places[i]
 		p.afterLabel = planLabel(ctx, q, p.svc, p.afterSlot, release, claimed)
+		if p.afterLabel == "" {
+			// Never a name another part holds (owner's review of #1370).
+			return plan, nil, actions.Invalid("Every name " + p.copyName + "'s " + p.svc.Name + " could have is another app's. Rename the part first.")
+		}
 		claimed[p.afterLabel] = true
-		p.before = host(planLabel(ctx, q, p.svc, p.beforeSlot, nil, nil), p.ip)
+		if l := planLabel(ctx, q, p.svc, p.beforeSlot, nil, nil); l != "" {
+			p.before = host(l, p.ip)
+		}
 		p.after = host(p.afterLabel, p.ip)
 		if p.before != "" || p.after != "" {
 			plan.Addresses = append(plan.Addresses, AddressMove{Part: p.svc.Name, Copy: p.copyName, From: p.before, To: p.after})
@@ -214,28 +224,60 @@ func planMove(ctx context.Context, q db.Querier, r Resolver, ws, project, to uui
 		}
 	}
 	// Own domains whose name is an alias of a moving address now reach the
-	// other copy's server, which doesn't serve them.
-	if cr, ok := r.(CNAMEResolver); ok {
+	// other copy's server, which doesn't serve them. Behind a proxy (or a
+	// flattened alias) the alias can't be seen: say so rather than nothing
+	// (owner's review of #1370).
+	if r != nil {
+		cr, _ := r.(CNAMEResolver)
 		for _, p := range places {
+			if p.before == "" {
+				continue
+			}
+			if was, now := before[p.before], after[p.before]; now != "" && now == was {
+				continue // its address still reaches the same server
+			}
 			own, err := OfService(ctx, q, p.svc.ID)
 			if err != nil {
 				return plan, nil, err
 			}
 			for _, d := range own {
-				lctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-				target, err := cr.LookupCNAME(lctx, d.Host)
-				cancel()
-				target = strings.ToLower(strings.TrimSuffix(target, "."))
-				if err != nil || target == "" || target == d.Host || target != p.before {
+				target := ""
+				if cr != nil {
+					lctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+					t, err := cr.LookupCNAME(lctx, d.Host)
+					cancel()
+					if err == nil {
+						target = strings.ToLower(strings.TrimSuffix(t, "."))
+					}
+				}
+				if target != "" && target != d.Host {
+					if target == p.before {
+						plan.OwnDomains = append(plan.OwnDomains, OwnDomainWarning{Host: d.Host, Via: target,
+							Fix: d.Host + " points to " + target + ", which moves to " + plan.To.Name + "'s server: it will stop reaching " + p.copyName + "'s " + p.svc.Name +
+								". Point it to " + p.after + " first."})
+					}
 					continue
 				}
-				if was, now := before[target], after[target]; now != "" && now == was {
-					continue // it still reaches the same server
+				// No alias seen: a plain record at this server is fine; a
+				// proxy hides what is behind it.
+				var ours []net.IP
+				if p.ip != nil {
+					ours = []net.IP{p.ip}
 				}
-				fix := p.after
-				plan.OwnDomains = append(plan.OwnDomains, OwnDomainWarning{Host: d.Host, Via: target,
-					Fix: d.Host + " points to " + target + ", which moves to " + plan.To.Name + "'s server: it will stop reaching " + p.copyName + "'s " + p.svc.Name +
-						". Point it to " + fix + " first."})
+				lctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+				res := Check(lctx, r, d.Host, ours)
+				cancel()
+				then := " If it points to " + p.before + ", point it to " + p.after + " first: " + p.before + " moves to " + plan.To.Name + "'s server."
+				switch {
+				case res.State == ProxiedCloudflare || res.State == Elsewhere && len(res.Elsewhere) == len(res.Records):
+					plan.OwnDomains = append(plan.OwnDomains, OwnDomainWarning{Host: d.Host, Via: p.before,
+						Fix: "Can't tell: " + d.Host + " is behind a proxy; check where it points." + then})
+				case res.State == PointsHere && apex(d.Host):
+					// A bare domain's alias is flattened to an address, so it
+					// looks the same as a record pointed straight here.
+					plan.OwnDomains = append(plan.OwnDomains, OwnDomainWarning{Host: d.Host, Via: p.before,
+						Fix: "Can't tell: " + d.Host + " may be a flattened alias; check where it points." + then})
+				}
 			}
 		}
 	}
@@ -361,12 +403,18 @@ func registerProduction(reg *actions.Registry, d *Deps, push func(context.Contex
 				c.WorkspaceID, in.ProjectID, in.EnvironmentID); err != nil {
 				return actions.Result{}, err
 			}
-			// The two copies' parts take the labels the list showed.
-			ids := make([]uuid.UUID, 0, len(places))
-			for _, p := range places {
-				ids = append(ids, p.svc.ID)
+			// Production's secrets never reach a preview (#1306 [R6]): the new
+			// production copy's secrets leave previews.
+			if _, err := tx.Exec(ctx, `update variables set in_previews = false where workspace_id = $1 and environment_id = $2 and in_previews`,
+				c.WorkspaceID, in.EnvironmentID); err != nil {
+				return actions.Result{}, err
 			}
-			if _, err := tx.Exec(ctx, `delete from address_labels where workspace_id = $1 and service_id = any($2) and not kept`, c.WorkspaceID, ids); err != nil {
+			// The two copies' parts take the labels the list showed. Every
+			// part of both copies gives up its own name, those with no
+			// address too, so none keeps a name it no longer fits.
+			if _, err := tx.Exec(ctx, `delete from address_labels a using services h
+				where a.workspace_id = $1 and not a.kept and h.id = a.service_id and h.environment_id = any($2)`,
+				c.WorkspaceID, []uuid.UUID{plan.From.ID, plan.To.ID}); err != nil {
 				return actions.Result{}, err
 			}
 			for _, p := range places {
@@ -413,7 +461,7 @@ func registerProduction(reg *actions.Registry, d *Deps, push func(context.Contex
 	})
 
 	reg.Register(actions.Definition{
-		Name: "address.kept.remove", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
+		Name: "address.kept.remove", Risk: actions.RiskMedium, MinRole: tenancy.RoleOwner,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			var in struct {
 				ServiceID uuid.UUID
