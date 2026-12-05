@@ -328,6 +328,9 @@ func (d *Driver) createWith(ctx context.Context, s proto.DesiredService, name st
 	if preview {
 		labels[proto.LabelPreview] = "true"
 	}
+	if err := d.ownAdopted(ctx, s); err != nil {
+		return "", err
+	}
 	cfg := &container.Config{Image: s.Image, Env: envList(s.Env), Labels: labels, User: s.User}
 	if len(cmd) > 0 {
 		cfg.Cmd = cmd
@@ -441,6 +444,42 @@ func (d *Driver) isPreview(ctx context.Context, s proto.DesiredService) (bool, e
 		}
 	}
 	return true, nil
+}
+
+// ownAdopted refuses a volume s mounts as adopted (#227) that a container
+// of another environment, or of software other than Stackstead, holds:
+// only the environment that adopted it mounts it, never a copy of it on
+// the same server (#1399).
+func (d *Driver) ownAdopted(ctx context.Context, s proto.DesiredService) error {
+	for _, m := range s.Volumes {
+		if !m.Adopted {
+			continue
+		}
+		res, err := d.c.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: client.Filters{}.Add("volume", m.Volume)})
+		if err != nil {
+			return fmt.Errorf("could not check who holds volume %s: %w", m.Volume, err)
+		}
+		holders := make([]map[string]string, 0, len(res.Items))
+		for _, c := range res.Items {
+			holders = append(holders, c.Labels)
+		}
+		if err := adoptedHeldElsewhere(m.Volume, s.Labels[proto.LabelEnvironment], holders); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// adoptedHeldElsewhere says why a part of environment env may not mount
+// adopted volume name, given the labels of every container that holds
+// it: one is another environment's, or not Stackstead's.
+func adoptedHeldElsewhere(name, env string, holders []map[string]string) error {
+	for _, l := range holders {
+		if env == "" || l[LabelManaged] != "true" || l[proto.LabelEnvironment] != env {
+			return fmt.Errorf("volume %s belongs to another environment or other software, so this part doesn't mount it", name)
+		}
+	}
+	return nil
 }
 
 // previewHost caps a preview container's host settings: its processes,
