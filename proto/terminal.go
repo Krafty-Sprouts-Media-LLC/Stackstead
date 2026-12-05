@@ -150,8 +150,11 @@ type HelperCaps struct {
 	// Files change to a helper without it.
 	FilesGuard bool `json:"filesGuard,omitempty"`
 	// MoveCheck: the helper answers JobMoveCheck and DBUserGive (#546). A
-	// move needs it on both servers; the quiet time's lease comes later.
+	// move needs it on both servers.
 	MoveCheck bool `json:"moveCheck,omitempty"`
+	// MoveLease: the helper holds a move's quiet time as a lease
+	// (JobMoveQuiet, #546). A move needs it on the server it leaves.
+	MoveLease bool `json:"moveLease,omitempty"`
 	// PreviewWalls: the helper closes a pull request's preview off from
 	// the server (#1306, decision 0014 "Previews can't reach the server"):
 	// an IPv4-only network with firewall rules, pinned resolvers and a

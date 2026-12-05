@@ -79,6 +79,10 @@ type Hello struct {
 	// Link is set only while the helper reaches the control server through
 	// an older address because the new one failed (issue 882).
 	Link *LinkNote `json:"link,omitempty"`
+	// MoveLease is the move quiet time the helper holds, kept on its disk
+	// (#546): a helper that starts with one says so here, so the control
+	// server tells it whether the move committed or was put back.
+	MoveLease *MoveLeaseState `json:"moveLease,omitempty"`
 }
 
 // SecurityUpdates is the state of a server's automatic security updates
