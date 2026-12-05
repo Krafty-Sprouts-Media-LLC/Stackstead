@@ -24,6 +24,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
@@ -118,6 +119,9 @@ func registerMoreActions(reg *actions.Registry, box *secrets.Box) {
 			}
 			// One add at a time per part.
 			if _, err := tx.Exec(ctx, `select 1 from services where id = $1 for update`, s.ID); err != nil {
+				return actions.Result{}, err
+			}
+			if err := moves.Refuse(ctx, tx, "Databases can be added once the move ends.", s.ID); err != nil {
 				return actions.Result{}, err
 			}
 			if s, d, err = getDatabase(ctx, tx, c, in.DatabaseID); err != nil {

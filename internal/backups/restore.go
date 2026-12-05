@@ -31,6 +31,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -950,6 +951,9 @@ func (d *Deps) cleanCopies(ctx context.Context, now time.Time) error {
 func (d *Deps) startRestore(ctx context.Context, tx pgx.Tx, c actions.Call, in *restoreInput) (uuid.UUID, string, error) {
 	name, kind, err := serviceOf(ctx, tx, c, in.ServiceID)
 	if err != nil {
+		return uuid.Nil, "", err
+	}
+	if err := moves.Refuse(ctx, tx, "Restores wait until the move ends.", in.ServiceID); err != nil {
 		return uuid.Nil, "", err
 	}
 	switch in.Point {

@@ -14,6 +14,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -31,6 +32,9 @@ func registerRunActions(reg *actions.Registry, d *Deps) {
 			}
 			name, _, err := serviceOf(ctx, tx, c, in.ServiceID)
 			if err != nil {
+				return actions.Result{}, err
+			}
+			if err := moves.Refuse(ctx, tx, "Backups wait until the move ends.", in.ServiceID); err != nil {
 				return actions.Result{}, err
 			}
 			s := &Scheduler{d: d}

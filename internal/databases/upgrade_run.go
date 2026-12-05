@@ -34,6 +34,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
@@ -135,6 +136,9 @@ func registerUpgradeRunActions(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			if err := moves.Refuse(ctx, tx, "Upgrades wait until the move ends.", s.ID); err != nil {
+				return actions.Result{}, err
+			}
 			if d.Engine != Postgres || s.LiveSettings == nil {
 				return actions.Result{}, actions.Invalid(s.Name + " has nothing to upgrade.")
 			}
@@ -186,6 +190,9 @@ func registerUpgradeRunActions(reg *actions.Registry) {
 			}
 			s, _, err := getDatabase(ctx, tx, c, in.DatabaseID)
 			if err != nil {
+				return actions.Result{}, err
+			}
+			if err := moves.Refuse(ctx, tx, "Upgrades wait until the move ends.", s.ID); err != nil {
 				return actions.Result{}, err
 			}
 			if s.Settings.Paused {

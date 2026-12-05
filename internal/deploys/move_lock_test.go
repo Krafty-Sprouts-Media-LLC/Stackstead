@@ -1,0 +1,96 @@
+// #546: while a move of an environment is open, its databases' Memory &
+// CPU, Stop and Start are refused, and its deploys wait and run once the
+// move ends.
+package deploys_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+)
+
+// openMove opens a move of the fixture's environment to a new server.
+func (f *fixture) openMove(t *testing.T) uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+	to, id := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	if _, err := f.pool.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'apps-02')`, to, f.ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `insert into moves (id, workspace_id, environment_id, from_server, to_server, state)
+		select $1, $2, e.id, e.server_id, $3, 'running' from environments e where e.id = $4`, id, f.ws, to, f.env); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestMoveRefusesDatabaseControls(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	db := oldDatabase(t, f, "db", "postgres")
+	if d := f.deploy(t, e, deploys.Request{ServiceID: &db, Tag: "18", Trigger: deploys.TriggerDashboard}); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("first deploy = %+v", d)
+	}
+	admin := dev
+	admin.Role = tenancy.RoleAdmin
+	move := f.openMove(t)
+	const want = "Booking is moving to apps-02. Memory & CPU, Stop and Start wait until the move ends."
+	for name, in := range map[string]map[string]any{
+		"database.size": {"databaseId": db, "memoryBytes": 512 << 20},
+		"database.stop": {"databaseId": db},
+	} {
+		if _, err := f.call(admin, name, in); err == nil || err.Error() != want {
+			t.Fatalf("%s during a move = %v, want %q", name, err, want)
+		}
+	}
+	// Start: stopped before the move began.
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `update services set settings = settings || '{"paused": true}', live_settings = live_settings || '{"paused": true}' where id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.call(admin, "database.start", map[string]any{"databaseId": db}); err == nil || err.Error() != want {
+		t.Fatalf("database.start during a move = %v, want %q", err, want)
+	}
+	// Once it ends, they open again.
+	if _, err := f.pool.Exec(ctx, `update moves set state = 'done', ended_at = now() where id = $1`, move); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.call(admin, "database.start", map[string]any{"databaseId": db}); err != nil {
+		t.Fatalf("database.start after the move = %v", err)
+	}
+}
+
+func TestMoveHoldsDeploys(t *testing.T) {
+	defer deploys.SetMoveWaitEvery(20 * time.Millisecond)()
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	ctx := context.Background()
+	move := f.openMove(t)
+	id, err := e.Deploy(ctx, deploys.Request{WorkspaceID: f.ws, ServiceID: &f.web, Tag: "v2", Actor: dev, Trigger: deploys.TriggerDashboard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if d, err := deploys.Get(ctx, f.pool, f.ws, id); err != nil || d.Status != deploys.StatusQueued {
+		t.Fatalf("a deploy during a move = %+v %v, want it to wait queued", d, err)
+	}
+	var said string
+	_ = f.pool.QueryRow(ctx, `select coalesce(string_agg(reason, ' | '), '') from trigger_events where deployment_id = $1`, id).Scan(&said)
+	if !strings.Contains(said, "Booking is moving to apps-02. This deploy waits until the move ends.") {
+		t.Fatalf("its trigger log = %q, want the move's words", said)
+	}
+	if _, err := f.pool.Exec(ctx, `update moves set state = 'put_back', ended_at = now() where id = $1`, move); err != nil {
+		t.Fatal(err)
+	}
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if d, err := e.Wait(wctx, id); err != nil || d.Status != deploys.StatusSucceeded {
+		t.Fatalf("the deploy after the move = %+v %v, want it to run", d, err)
+	}
+}

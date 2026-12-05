@@ -15,6 +15,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -59,6 +60,10 @@ func (e *Engine) startInOrder(ids []uuid.UUID) {
 		}
 		slices.SortFunc(parts, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
 		parts = slices.Compact(parts)
+		// A move holds the whole app's deploy before any lock is taken (#546).
+		_ = e.waitForMove(bg, parts, func(l moves.Lock) {
+			e.d.Logf("app deploy %v: %s", ids, waitWords(l))
+		})
 		release, err := e.lock(bg, parts, func() {})
 		if err != nil { // only when bg ends, which it doesn't; kept for safety
 			for _, id := range ids {
