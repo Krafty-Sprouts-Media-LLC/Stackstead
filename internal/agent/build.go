@@ -528,7 +528,7 @@ func (r *Reconciler) build(ctx context.Context, j proto.Job, logs func(proto.Job
 	b := r.Builder
 	if bj.Preview {
 		// A preview builds only in the preview builder, never in the app
-		// builder (#1306, decision 0014 "Builds").
+		// builder (#1306, decision 0019 "Builds").
 		b = r.PreviewBuilder
 		if b == nil {
 			return fail(sentence("This server can't build previews: its helper has no preview builder. Update the helper."))
@@ -589,7 +589,7 @@ func (r *Reconciler) build(ctx context.Context, j proto.Job, logs func(proto.Job
 	if bj.NoCache {
 		// An outside pull request's build leaves nothing in the cache for
 		// another preview to read: the builder has one slot, so all of it
-		// is this build's or older and goes (decision 0014, "Builds").
+		// is this build's or older and goes (decision 0019, "Builds").
 		defer b.dropCache(context.WithoutCancel(ctx), out.line)
 	}
 	if bj.Builder == "railpack" {

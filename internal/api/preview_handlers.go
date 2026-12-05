@@ -1,4 +1,4 @@
-// Handlers for an app's preview rules (#1306, decision 0014). Changing them
+// Handlers for an app's preview rules (#1306, decision 0019). Changing them
 // and reading the preview password are actions, so they are logged.
 package api
 

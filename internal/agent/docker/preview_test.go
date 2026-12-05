@@ -1,4 +1,4 @@
-// A preview's walls against real Docker and iptables (#1306, decision 0014
+// A preview's walls against real Docker and iptables (#1306, decision 0019
 // "Previews can't reach the server").
 package docker_test
 
@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
@@ -376,7 +378,7 @@ func TestPreview_MountsOnlyPreviewVolumes(t *testing.T) {
 	}
 }
 
-// The preview builder (decision 0014, "Builds", addition 1): its own
+// The preview builder (decision 0019, "Builds", addition 1): its own
 // BuildKit container and cache, only on its own walled, IPv4-only
 // network, with the pinned resolvers, and never restarted by Docker.
 func TestPreviewBuilder_ClosedOffLikeAPreview(t *testing.T) {
@@ -456,5 +458,50 @@ func TestPreviewBuilder_RefusedWithoutWalls(t *testing.T) {
 	}
 	if _, err := c.ContainerInspect(ctx, b.Name, client.ContainerInspectOptions{}); err == nil {
 		t.Fatal("a preview builder container was made")
+	}
+}
+
+// Owner's review of #1401, 3: Docker's networks outside the private
+// ranges are dropped from a preview too.
+func TestPreviewWalls_DockerNetworksOutsidePrivateRanges(t *testing.T) {
+	d, _, run := setup(t)
+	ctx := context.Background()
+	c, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	public := "ss-test-public-" + run
+	sub := netip.MustParsePrefix("203.0.113.0/24")
+	if _, err := c.NetworkCreate(ctx, public, client.NetworkCreateOptions{Driver: "bridge", Labels: map[string]string{"stackstead.test": run},
+		IPAM: &network.IPAM{Config: []network.IPAMConfig{{Subnet: sub}}}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = c.NetworkRemove(context.Background(), public, client.NetworkRemoveOptions{}) })
+	name := previewNet(t, d, run)
+	id := strings.TrimPrefix(proto.PreviewBridge(name), "ss-pv-")
+	out, err := agent.ExecCommand(ctx, "iptables", "-w", "-S", "SS-PV-"+id)
+	if err != nil || !strings.Contains(out, "-d 203.0.113.0/24 -j DROP") {
+		t.Fatalf("the preview can reach a Docker network outside the private ranges:\n%s %v", out, err)
+	}
+}
+
+// Owner's review of #1401, 4: a server whose Docker is too old says why
+// and runs no preview.
+func TestPreview_RefusedOnOldDocker(t *testing.T) {
+	d, _, run := setup(t)
+	d.Walls = &agent.Walls{Run: agent.ExecCommand, Restore: agent.IptablesRestore}
+	d.NoPreviews = agent.NoPreviewsWhy("25.0.5")
+	name := "ss-pv-test-" + run
+	t.Cleanup(func() {
+		c, err := client.New(client.FromEnv)
+		if err == nil {
+			_, _ = c.NetworkRemove(context.Background(), name, client.NetworkRemoveOptions{})
+			_ = c.Close()
+		}
+	})
+	err := d.EnsureNetwork(context.Background(), name, map[string]string{"stackstead.test": run, proto.LabelPreview: "true"})
+	if !errors.Is(err, docker.ErrPreviewUnwalled) || !strings.Contains(err.Error(), "older than 26") {
+		t.Fatalf("on Docker 25: %v", err)
 	}
 }

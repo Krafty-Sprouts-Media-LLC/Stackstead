@@ -1,4 +1,4 @@
-// Previews follow their pull requests (#1306 step 3, decision 0014, "What
+// Previews follow their pull requests (#1306 step 3, decision 0019, "What
 // starts one", "Who is trusted", "Limits", "Outside pull requests"). A
 // delivery only marks a pull request to be read again (Nudge); the engine
 // reads it from GitHub by the repository's id and acts on what it is now,
@@ -51,7 +51,7 @@ const holding = `(state in ('ready', 'making', 'building', 'running') or environ
 var started = map[string]bool{"making": true, "building": true, "running": true, "failed": true}
 
 // PerServer is the most previews one server runs, across apps (decision
-// 0014, question 6).
+// 0019, question 6).
 const PerServer = 4
 
 const (
@@ -397,7 +397,7 @@ type outcome struct {
 	remake        bool
 }
 
-// decide is what a pull request as read now leads to (decision 0014's
+// decide is what a pull request as read now leads to (decision 0019's
 // table under "What starts one", and "Outside pull requests"). StateWaiting
 // means "ready, if there is room": the caller counts the limits.
 func decide(in input) outcome {

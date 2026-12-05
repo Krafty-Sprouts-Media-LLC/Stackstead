@@ -389,7 +389,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, opts ...Options) {
 		},
 	})
 
-	// "In previews" (#1306, decision 0014 [R6], the owner's ruling of
+	// "In previews" (#1306, decision 0019 [R6], the owner's ruling of
 	// 2026-12-04): a secret of a copy that is not production may be copied
 	// into inside previews made from that copy. Turning it on widens who can
 	// read the value, so it needs the role that reveals it; turning it off

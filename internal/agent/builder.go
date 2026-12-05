@@ -119,7 +119,7 @@ type Builder struct {
 	// so they leave a real builder alone.
 	Name, Volume string
 	// Network, when set, makes this the preview builder (#1306, decision
-	// 0014 "Builds"): its container is only on this preview network, made
+	// 0019 "Builds"): its container is only on this preview network, made
 	// IPv4-only and walled off like a preview's before it starts, with the
 	// pinned resolvers; its cache volume is a preview's. NewPreviewBuilder
 	// sets it.
@@ -858,6 +858,25 @@ func (k buildkit) Prune(ctx context.Context, olderThan time.Duration) (int64, er
 }
 
 func (k buildkit) Close() error { return k.c.Close() }
+
+// PreviewDocker reports whether Docker version runs previews: 26 or newer
+// (owner's review of #1401, 4). Before 26 a container gets an IPv6
+// link-local address even on an IPv4-only network, a path the walls don't
+// cover.
+func PreviewDocker(version string) bool {
+	major, _, _ := strings.Cut(version, ".")
+	n, err := strconv.Atoi(major)
+	return err == nil && n >= 26
+}
+
+// NoPreviewsWhy is why a server with Docker version runs no preview, or ""
+// when it does.
+func NoPreviewsWhy(version string) string {
+	if PreviewDocker(version) {
+		return ""
+	}
+	return "This server's Docker (" + cmp.Or(version, "version unknown") + ") is older than 26, which gives containers an IPv6 link-local address the walls don't cover, so no preview runs here. Update Docker to 26 or newer"
+}
 
 // OldDocker reports whether a Docker version is 27 or older, where the helper
 // also removes old build cache every night. A version it cannot read counts

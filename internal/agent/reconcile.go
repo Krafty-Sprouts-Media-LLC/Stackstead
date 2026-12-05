@@ -83,6 +83,9 @@ type Reconciler struct {
 	// PreviewBuilder, optional, builds pull requests' previews (#1306),
 	// and nothing else: a preview build never runs in Builder.
 	PreviewBuilder *Builder
+	// WallsLost, optional, reports that a preview's firewall rules are gone
+	// (agent.Walls.Lost); Loop heals at once when they are.
+	WallsLost func(ctx context.Context) bool
 	// SendFrame sends binary frames to the control server and Streams takes
 	// the ones it sends: images copied between servers ride on them.
 	SendFrame func(id uint32, p []byte) error
@@ -398,11 +401,18 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	}
 
 	var errs []error
+	// A preview network whose walls can't be put in place: its previews
+	// stop, and none starts, until they are (owner's review of #1401, 2).
+	unwalled := map[string]bool{}
 	for _, n := range d.Networks {
 		if err := r.Driver.EnsureNetwork(ctx, n.Name, n.Labels); err != nil {
 			errs = append(errs, err)
+			if n.Labels[proto.LabelPreview] == "true" {
+				unwalled[n.Name] = true
+			}
 		}
 	}
+	stopped := map[string]bool{} // services that must not run now
 	for _, v := range d.Volumes {
 		if err := r.ensureVolume(ctx, v.Name, v.Labels, v.Adopted); err != nil {
 			errs = append(errs, err)
@@ -438,6 +448,10 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	var retiring []retire
 	wanted := map[string]bool{}
 	for _, s := range d.Services {
+		if s.Preview && unwalled[s.Network] {
+			stopped[s.ID] = true
+			continue
+		}
 		wanted[s.ID] = true
 		if s.Schedule != "" {
 			continue // scheduled jobs run on their schedule, not all the time
@@ -506,7 +520,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		}
 	}
 	for id, cs := range byService {
-		if wanted[id] || r.held(id) {
+		if (wanted[id] || r.held(id)) && !stopped[id] {
 			continue
 		}
 		for _, c := range cs {
@@ -844,6 +858,11 @@ func (r *Reconciler) Loop(ctx context.Context, every time.Duration) {
 	var lastHeal, lastImages time.Time
 	for {
 		now := r.Now()
+		// A firewall reload took a preview's walls: heal now, not in up to
+		// `every`, which puts them back or stops the previews.
+		if r.WallsLost != nil && r.WallsLost(ctx) {
+			lastHeal = time.Time{}
+		}
 		if now.Sub(lastHeal) >= every {
 			if err := r.Heal(ctx); err != nil && ctx.Err() == nil {
 				r.Logf("Could not bring every service to its desired state: %v", err)

@@ -91,13 +91,13 @@ func PreviewBridge(network string) string {
 	return "ss-pv-" + hex.EncodeToString(sum[:4])
 }
 
-// A preview's limits on the server (#1306, decision 0014): the most
+// A preview's limits on the server (#1306, decision 0019): the most
 // processes one container runs, the most memory and CPU, and the public
 // resolvers it uses (the server's own often sit in ranges previews can't
 // reach).
 const (
 	PreviewPids = 256
-	// The preview builder's limits (decision 0014, "Builds"): 1 GB, one
+	// The preview builder's limits (decision 0019, "Builds"): 1 GB, one
 	// build at a time, a 5 GB cache.
 	PreviewBuilderMemoryBytes = 1 << 30
 	PreviewBuilderCacheBytes  = 5 << 30

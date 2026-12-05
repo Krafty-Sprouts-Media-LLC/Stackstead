@@ -1,5 +1,5 @@
 // Package previews makes a preview copy for each pull request (#1306,
-// decision 0014): an ordinary copy of the app named pr-<n>, deployed at the
+// decision 0019): an ordinary copy of the app named pr-<n>, deployed at the
 // pull request's head commit, told to the pull request in one comment, and
 // deleted when it closes. This file: an app's rules and the actions on them.
 package previews
@@ -23,7 +23,7 @@ import (
 )
 
 // What happens to an outside pull request (a fork, a bot, or an author who
-// is not an owner or member: decision 0014, "Who is trusted").
+// is not an owner or member: decision 0019, "Who is trusted").
 const (
 	OutsideAsk   = "ask"   // it waits for an owner or admin to allow its commit
 	OutsideNever = "never" // it never gets a preview
@@ -268,7 +268,7 @@ func defaultFrom(ctx context.Context, q db.Querier, ws, project uuid.UUID) (*uui
 }
 
 // NeedsAppDomain is why previews can't be on without a workspace app
-// domain (decision 0014, question 10).
+// domain (decision 0019, question 10).
 const NeedsAppDomain = "Previews need an app domain (Settings, Domains), so each preview is covered by its wildcard certificate."
 
 // appDomainOf is the workspace's app domain, or "".

@@ -1,4 +1,4 @@
-// A pull request's preview copy (#1306, decision 0014 "The copy"): made by
+// A pull request's preview copy (#1306, decision 0019 "The copy"): made by
 // the same code as environment.copy, with what a preview drops or caps.
 package deploys
 

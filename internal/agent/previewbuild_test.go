@@ -182,3 +182,15 @@ func TestPreviewBuild_NewHelperEmptiesFirst(t *testing.T) {
 		t.Fatalf("an inside build after an inside build emptied the cache again: %v", k.pruned())
 	}
 }
+
+// Owner's review of #1401, 4: previews need Docker 26 or newer.
+func TestPreviewDocker(t *testing.T) {
+	for v, want := range map[string]bool{"26.0.0": true, "27.5.1": true, "29.1.0": true, "25.0.5": false, "24.0.7": false, "": false, "x": false} {
+		if got := agent.PreviewDocker(v); got != want {
+			t.Errorf("PreviewDocker(%q) = %v", v, got)
+		}
+		if why := agent.NoPreviewsWhy(v); (why == "") != want || !want && !strings.Contains(why, "26") {
+			t.Errorf("NoPreviewsWhy(%q) = %q", v, why)
+		}
+	}
+}

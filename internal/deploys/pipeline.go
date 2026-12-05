@@ -1191,7 +1191,7 @@ func (e *Engine) buildPush(ctx context.Context, ws, env uuid.UUID, image string)
 // previewBuild says whether env's builds are a pull request's preview's,
 // built only in the server's preview builder, and whether without the
 // build cache: an outside pull request's, or one whose preview row is
-// missing (#1306, decision 0014 "Builds").
+// missing (#1306, decision 0019 "Builds").
 func (e *Engine) previewBuild(ctx context.Context, env uuid.UUID) (preview, noCache bool, err error) {
 	err = e.d.Pool.QueryRow(ctx, `select e.pull_request is not null,
 			e.pull_request is not null and coalesce((select p.copy_outside from previews p where p.environment_id = e.id), true)

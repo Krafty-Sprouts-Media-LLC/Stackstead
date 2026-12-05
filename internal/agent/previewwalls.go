@@ -1,4 +1,4 @@
-// A preview's walls (#1306, decision 0014 "Previews can't reach the
+// A preview's walls (#1306, decision 0019 "Previews can't reach the
 // server"). A preview runs code nobody at the workspace has necessarily
 // read, so the bridge of its network gets firewall rules before anything
 // runs on it:
@@ -28,6 +28,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // previewChains are the forward and input chains of a preview bridge.
@@ -37,12 +38,17 @@ func previewChains(bridge string) (fwd, in string) {
 }
 
 // blockedRanges are dropped from a preview whatever its own network is
-// (besides its own subnet, which is returned to first).
-var blockedRanges = []string{"169.254.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.0/8"}
+// (besides its own subnet, which is returned to first): link-local and
+// metadata, the private and shared ranges, loopback, "this network",
+// benchmarking, multicast and the reserved range (owner's review of #1401).
+var blockedRanges = []string{"169.254.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.0/8",
+	"0.0.0.0/8", "198.18.0.0/15", "224.0.0.0/4", "240.0.0.0/4"}
 
 // previewRules are the rules of a preview bridge's two chains, as
-// `iptables -S chain` prints them.
-func previewRules(bridge, subnet string) (fwd, in []string, err error) {
+// `iptables -S chain` prints them. others are Docker's other networks and
+// address pools: those outside blockedRanges are dropped too (Docker's
+// pools can be set to any range).
+func previewRules(bridge, subnet string, others []string) (fwd, in []string, err error) {
 	p, err := netip.ParsePrefix(subnet)
 	if err != nil || !p.Addr().Is4() {
 		return nil, nil, fmt.Errorf("a preview network needs an IPv4 subnet, not %q", subnet)
@@ -56,8 +62,44 @@ func previewRules(bridge, subnet string) (fwd, in []string, err error) {
 	for _, r := range blockedRanges[1:] {
 		fwd = append(fwd, "-A "+f+" -d "+r+" -j DROP")
 	}
+	for _, r := range extraRanges(p.Masked(), others) {
+		fwd = append(fwd, "-A "+f+" -d "+r+" -j DROP")
+	}
 	in = []string{"-N " + i, "-A " + i + " -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN", "-A " + i + " -j DROP"}
 	return fwd, in, nil
+}
+
+// extraRanges are others' IPv4 ranges that blockedRanges leave open, other
+// than own, sorted and without repeats, so the rules don't change with the
+// order Docker lists them in.
+func extraRanges(own netip.Prefix, others []string) []string {
+	var blocked []netip.Prefix
+	for _, r := range blockedRanges {
+		blocked = append(blocked, netip.MustParsePrefix(r))
+	}
+	var out []string
+	for _, o := range others {
+		q, err := netip.ParsePrefix(o)
+		if err != nil || !q.Addr().Is4() {
+			continue
+		}
+		q = q.Masked()
+		if q == own {
+			continue
+		}
+		covered := false
+		for _, b := range blocked {
+			if b.Bits() <= q.Bits() && b.Contains(q.Addr()) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			out = append(out, q.String())
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // Walls writes and checks preview bridges' rules.
@@ -65,6 +107,9 @@ type Walls struct {
 	Run RunCommand
 	// Restore runs iptables-restore with input on standard input.
 	Restore func(ctx context.Context, input string) error
+
+	mu   sync.Mutex
+	kept map[string][]string // each walled bridge's rules and jumps, as `iptables -S` prints them
 }
 
 // IptablesRestore adds input's rules to the server's firewall without
@@ -83,9 +128,11 @@ func IptablesRestore(ctx context.Context, input string) error {
 var ErrNoWalls = errors.New("the server's firewall can't close previews off, so none run here")
 
 // Ensure puts bridge's rules in place, or checks they are. subnet is the
-// preview network's IPv4 subnet.
-func (w *Walls) Ensure(ctx context.Context, bridge, subnet string) error {
-	fwd, in, err := previewRules(bridge, subnet)
+// preview network's IPv4 subnet; others are Docker's other networks and
+// address pools.
+func (w *Walls) Ensure(ctx context.Context, bridge, subnet string, others []string) error {
+	w.forget(bridge) // until they are checked again
+	fwd, in, err := previewRules(bridge, subnet, others)
 	if err != nil {
 		return err
 	}
@@ -94,6 +141,7 @@ func (w *Walls) Ensure(ctx context.Context, bridge, subnet string) error {
 	}
 	f, i := previewChains(bridge)
 	if w.has(ctx, f, fwd) && w.has(ctx, i, in) && w.jumps(ctx, bridge) {
+		w.keep(bridge, fwd, in)
 		return nil
 	}
 	var b strings.Builder
@@ -116,7 +164,57 @@ func (w *Walls) Ensure(ctx context.Context, bridge, subnet string) error {
 	if !w.has(ctx, f, fwd) || !w.has(ctx, i, in) || !w.jumps(ctx, bridge) {
 		return fmt.Errorf("%w: the rules did not stay as written", ErrNoWalls)
 	}
+	w.keep(bridge, fwd, in)
 	return nil
+}
+
+func (w *Walls) keep(bridge string, fwd, in []string) {
+	f, i := previewChains(bridge)
+	all := append(append(slices.Clone(fwd[1:]), in[1:]...),
+		"-A DOCKER-USER -i "+bridge+" -j "+f, "-A INPUT -i "+bridge+" -j "+i)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.kept == nil {
+		w.kept = map[string][]string{}
+	}
+	w.kept[bridge] = all
+}
+
+func (w *Walls) forget(bridge string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.kept, bridge)
+}
+
+// Lost reports whether any rule of a bridge walled here is gone: a
+// firewall reload (firewalld, ufw) or a flush took it. It reads the whole
+// filter table once, so it can run every second; the heal it starts puts
+// the rules back, or stops the previews if it can't (owner's review of
+// #1401, 2).
+func (w *Walls) Lost(ctx context.Context) bool {
+	w.mu.Lock()
+	var want []string
+	for _, rules := range w.kept {
+		want = append(want, rules...)
+	}
+	w.mu.Unlock()
+	if len(want) == 0 {
+		return false
+	}
+	out, err := w.Run(ctx, "iptables", "-w", "-S")
+	if err != nil {
+		return true
+	}
+	have := map[string]bool{}
+	for _, l := range strings.Split(out, "\n") {
+		have[strings.TrimSpace(l)] = true
+	}
+	for _, r := range want {
+		if !have[r] {
+			return true
+		}
+	}
+	return false
 }
 
 func (w *Walls) has(ctx context.Context, chain string, want []string) bool {
@@ -142,6 +240,7 @@ func (w *Walls) jumps(ctx context.Context, bridge string) bool {
 
 // Remove takes bridge's rules away, once its network is gone.
 func (w *Walls) Remove(ctx context.Context, bridge string) {
+	w.forget(bridge)
 	f, i := previewChains(bridge)
 	for _, j := range [][]string{{"DOCKER-USER", f}, {"INPUT", i}} {
 		for n := 0; n < 10; n++ {
