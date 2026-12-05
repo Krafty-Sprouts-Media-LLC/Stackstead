@@ -64,9 +64,12 @@ type Driver struct {
 	// Walls closes a preview network's bridge off from the server
 	// (agent.Walls). Without it no preview runs here (#1306).
 	Walls interface {
-		Ensure(ctx context.Context, bridge, subnet string) error
+		Ensure(ctx context.Context, bridge, subnet string, others []string) error
 		Remove(ctx context.Context, bridge string)
 	}
+	// NoPreviews, when set, is why no preview runs on this server (its
+	// Docker is too old, say); it is said instead of building any walls.
+	NoPreviews string
 
 	// ooms is when Docker last said each container ran out of memory, so a
 	// one-off already gone can still say why it failed (#306).
@@ -179,7 +182,7 @@ func (d *Driver) EnsureNetwork(ctx context.Context, name string, labels map[stri
 	opts := client.NetworkCreateOptions{Driver: "bridge", Labels: managedLabels(labels)}
 	if preview {
 		// IPv4 only, whatever the daemon's defaults: the walls are IPv4
-		// rules (decision 0014, addition 2). Its bridge has a name the
+		// rules (decision 0019, addition 2). Its bridge has a name the
 		// rules can match.
 		no := false
 		opts.EnableIPv6 = &no
@@ -227,10 +230,17 @@ func (d *Driver) previewWalls(ctx context.Context, name string) error {
 		_, _ = d.c.NetworkRemove(ctx, name, client.NetworkRemoveOptions{})
 		return fmt.Errorf("network %s has IPv6, which the walls don't cover; it was removed: %w", name, ErrPreviewUnwalled)
 	}
+	if d.NoPreviews != "" {
+		return fmt.Errorf("%s: %w", d.NoPreviews, ErrPreviewUnwalled)
+	}
 	if subnet == "" || d.Walls == nil {
 		return fmt.Errorf("network %s: %w", name, ErrPreviewUnwalled)
 	}
-	if err := d.Walls.Ensure(ctx, bridge, subnet); err != nil {
+	others, err := d.otherRanges(ctx, name)
+	if err != nil {
+		return fmt.Errorf("%w: Docker's other networks could not be read: %v", ErrPreviewUnwalled, err)
+	}
+	if err := d.Walls.Ensure(ctx, bridge, subnet, others); err != nil {
 		return fmt.Errorf("%w: %v", ErrPreviewUnwalled, err)
 	}
 	return nil
@@ -384,8 +394,16 @@ func (d *Driver) createWith(ctx context.Context, s proto.DesiredService, name st
 	if tune != nil {
 		tune(hc)
 	}
-	if preview {
-		// Last, so nothing above or a tune lifts them (decision 0014).
+	switch {
+	case s.PreviewBuilder:
+		// The preview builder (decision 0019, addition 1): privileged as
+		// the app builder is, but only on its walled network.
+		if !preview {
+			return "", fmt.Errorf("the preview builder runs only on a walled preview network: %w", ErrPreviewUnwalled)
+		}
+		previewBuilderHost(hc)
+	case preview:
+		// Last, so nothing above or a tune lifts them (decision 0019).
 		previewHost(hc)
 	}
 	res, err := d.c.ContainerCreate(ctx, client.ContainerCreateOptions{Name: name, Config: cfg, HostConfig: hc, NetworkingConfig: nc})
@@ -443,6 +461,37 @@ func (d *Driver) isPreview(ctx context.Context, s proto.DesiredService) (bool, e
 	return true, nil
 }
 
+// otherRanges are the IPv4 ranges of Docker's networks other than name,
+// and of its address pools (which can be set outside the private ranges):
+// a preview is closed off from all of them (owner's review of #1401, 3).
+func (d *Driver) otherRanges(ctx context.Context, name string) ([]string, error) {
+	info, err := d.c.Info(ctx, client.InfoOptions{})
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, p := range info.Info.DefaultAddressPools {
+		if p.Base.IsValid() {
+			out = append(out, p.Base.String())
+		}
+	}
+	nets, err := d.c.NetworkList(ctx, client.NetworkListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range nets.Items {
+		if n.Name == name {
+			continue
+		}
+		for _, c := range n.IPAM.Config {
+			if c.Subnet.IsValid() && c.Subnet.Addr().Is4() {
+				out = append(out, c.Subnet.String())
+			}
+		}
+	}
+	return out, nil
+}
+
 // previewHost caps a preview container's host settings: its processes,
 // memory and CPU (or lower ones it has), the pinned public resolvers, no
 // published port, no added privilege.
@@ -468,6 +517,30 @@ func previewHost(hc *container.HostConfig) {
 	hc.PortBindings = nil
 	hc.PublishAllPorts = false
 	hc.Privileged = false
+	hc.CapAdd = nil
+	hc.Devices = nil
+}
+
+// previewBuilderHost is previewHost for the preview builder: the pinned
+// resolvers, no published port, no added capability or device, no
+// restart by Docker. It keeps its privilege (BuildKit needs it, as the app
+// builder does; build steps get no entitlement) and its own memory limit.
+func previewBuilderHost(hc *container.HostConfig) {
+	pids := int64(proto.PreviewBuilderPids)
+	if hc.PidsLimit == nil || *hc.PidsLimit <= 0 || *hc.PidsLimit > pids {
+		hc.PidsLimit = &pids
+	}
+	if hc.Memory <= 0 || hc.Memory > proto.PreviewBuilderMemoryBytes {
+		hc.Memory = proto.PreviewBuilderMemoryBytes
+	}
+	hc.MemorySwap = hc.Memory
+	hc.RestartPolicy = container.RestartPolicy{Name: container.RestartPolicyDisabled}
+	hc.DNS = nil
+	for _, r := range proto.PreviewResolvers {
+		hc.DNS = append(hc.DNS, netip.MustParseAddr(r))
+	}
+	hc.PortBindings = nil
+	hc.PublishAllPorts = false
 	hc.CapAdd = nil
 	hc.Devices = nil
 }

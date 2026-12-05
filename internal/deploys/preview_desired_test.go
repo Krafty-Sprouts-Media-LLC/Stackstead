@@ -120,6 +120,9 @@ func TestBuildPush_NeverFromAPreview(t *testing.T) {
 	if p, err := deploys.BuildPushFor(ctx, e, f.ws, f.env, "stackstead/web:v1"); err != nil || p == nil {
 		t.Fatalf("an ordinary copy's build: %v %v", p, err)
 	}
+	if pv, nc, err := deploys.PreviewBuildOf(ctx, e, f.env); err != nil || pv || nc {
+		t.Fatalf("an ordinary copy builds as a preview: %v %v %v", pv, nc, err)
+	}
 	if _, err := f.pool.Exec(ctx, `update projects set production_env_id = null where production_env_id = $1`, f.env); err != nil {
 		t.Fatal(err)
 	}
@@ -128,6 +131,20 @@ func TestBuildPush_NeverFromAPreview(t *testing.T) {
 	}
 	if p, err := deploys.BuildPushFor(ctx, e, f.ws, f.env, "stackstead/web:v2"); err != nil || p != nil || pushed != 1 {
 		t.Fatalf("a preview's build is pushed to %v (%v), asked %d times", p, err, pushed)
+	}
+	// It builds in the preview builder, without the cache when no preview
+	// row says it is an inside pull request's.
+	if pv, nc, err := deploys.PreviewBuildOf(ctx, e, f.env); err != nil || !pv || !nc {
+		t.Fatalf("preview %v, no cache %v, %v", pv, nc, err)
+	}
+	var project uuid.UUID
+	_ = f.pool.QueryRow(ctx, `select project_id from environments where id = $1`, f.env).Scan(&project)
+	if _, err := f.pool.Exec(ctx, `insert into previews (id, workspace_id, project_id, installation_id, repo_id, repo, number, head_sha, state, environment_id, copy_outside)
+		values ($1, $2, $3, 1, 1, 'o/r', 7, 'aaaaaaa1', 'making', $4, false)`, uuid.Must(uuid.NewV7()), f.ws, project, f.env); err != nil {
+		t.Fatal(err)
+	}
+	if pv, nc, err := deploys.PreviewBuildOf(ctx, e, f.env); err != nil || !pv || nc {
+		t.Fatalf("inside: preview %v, no cache %v, %v", pv, nc, err)
 	}
 }
 

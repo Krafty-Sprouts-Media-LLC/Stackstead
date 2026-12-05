@@ -1,5 +1,5 @@
 // #1306 step 4a: a ready preview's copy is made, and a closed one's is
-// deleted (decision 0014, "The copy", "Limits" and "Cleanup when the pull
+// deleted (decision 0019, "The copy", "Limits" and "Cleanup when the pull
 // request closes"). Nothing deploys a preview copy yet: deploying exactly
 // build_sha, behind the server's walls for previews, comes next.
 package previews

@@ -201,16 +201,19 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 		err = d.Ping(ctx)
 	}
 	walg := &agent.WALG{Dir: filepath.Join(state, "walg")}
+	var walls *agent.Walls
 	if d != nil {
 		d.WALSpoolRoot = agent.DefaultWALSpoolRoot
 		// Previews' walls (#1306): iptables, as Docker writes its own.
-		d.Walls = &agent.Walls{Run: agent.ExecCommand, Restore: agent.IptablesRestore}
+		walls = &agent.Walls{Run: agent.ExecCommand, Restore: agent.IptablesRestore}
+		d.Walls = walls
 	}
 	if err != nil {
 		logger.Printf("Docker is not available (%v), so this server cannot run apps. Install it with the Add server command.", err)
 		return nil, ""
 	}
 	version, _ := d.Version(ctx)
+	d.NoPreviews = agent.NoPreviewsWhy(version) // Docker 26 or newer runs previews
 	rec, err := agent.NewReconciler(d, state)
 	if err == nil {
 		proxy := &agent.Proxy{Driver: d, Resolve: d.Resolve}
@@ -219,6 +222,8 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 		// Builds wait for the control server's limits; until they arrive the
 		// builder refuses, and it starts its container when they do.
 		rec.Builder = &agent.Builder{Driver: d, Logf: logger.Printf, OldDocker: agent.OldDocker(version)}
+		rec.PreviewBuilder = agent.NewPreviewBuilder(d, logger.Printf)
+		rec.WallsLost = walls.Lost
 		rec.Restic = &agent.Restic{Driver: d}
 		rec.WALG, rec.WALSpoolRoot = walg, agent.DefaultWALSpoolRoot
 		// Databases' spooled changes go to their storage from here, outside

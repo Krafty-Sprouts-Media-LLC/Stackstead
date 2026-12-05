@@ -12,3 +12,8 @@ import (
 func BuildPushFor(ctx context.Context, e *Engine, ws, env uuid.UUID, image string) (*proto.RegistryPush, error) {
 	return e.buildPush(ctx, ws, env, image)
 }
+
+// PreviewBuildOf is how env's builds run, for a test.
+func PreviewBuildOf(ctx context.Context, e *Engine, env uuid.UUID) (preview, noCache bool, err error) {
+	return e.previewBuild(ctx, env)
+}

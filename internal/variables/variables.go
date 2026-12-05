@@ -594,7 +594,7 @@ type Entry struct {
 	// is never hidden in logs, #1173), "short" when under WeakUnder.
 	Weak string `json:"weak,omitempty"`
 	// InPreviews: this secret is copied into inside previews made from its
-	// copy (#1306, decision 0014 [R6]). Off by default.
+	// copy (#1306, decision 0019 [R6]). Off by default.
 	InPreviews bool `json:"inPreviews,omitempty"`
 }
 

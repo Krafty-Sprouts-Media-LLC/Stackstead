@@ -156,7 +156,7 @@ type HelperCaps struct {
 	// (JobMoveQuiet, #546). A move needs it on the server it leaves.
 	MoveLease bool `json:"moveLease,omitempty"`
 	// PreviewWalls: the helper closes a pull request's preview off from
-	// the server (#1306, decision 0014 "Previews can't reach the server"):
+	// the server (#1306, decision 0019 "Previews can't reach the server"):
 	// an IPv4-only network with firewall rules, pinned resolvers and a
 	// process limit. The control server runs no preview on a helper
 	// without it.

@@ -217,7 +217,8 @@ func Run(ctx context.Context, o RunOptions) error {
 		return err
 	}
 	hello.Firewall = o.Firewall
-	hello.Caps = &proto.HelperCaps{Terminals: true, InWindow: true, FilesGuard: true, MoveCheck: true, MoveLease: true, PreviewWalls: true}
+	hello.Caps = &proto.HelperCaps{Terminals: true, InWindow: true, FilesGuard: true, MoveCheck: true, MoveLease: true,
+		PreviewWalls: o.Reconciler != nil && PreviewDocker(o.DockerVersion)}
 	// Helpers that joined before backups existed make their key pair here.
 	if bk, err := LoadOrCreateBackupKey(o.StateDir); err == nil {
 		hello.BackupKey = bk.PublicKey().Bytes()

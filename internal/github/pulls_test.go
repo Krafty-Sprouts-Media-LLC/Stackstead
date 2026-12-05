@@ -20,7 +20,7 @@ func pr(head *int64, base int64, userType, assoc string) PullRequest {
 	return p
 }
 
-// Decision 0014, "Who is trusted" [R5]: only an owner's or member's pull
+// Decision 0019, "Who is trusted" [R5]: only an owner's or member's pull
 // request from the repository itself is inside.
 func TestPullRequest_Outside(t *testing.T) {
 	same, fork := int64(7), int64(9)

@@ -24,6 +24,13 @@ func newFakeTables() *fakeTables {
 
 func (t *fakeTables) run(_ context.Context, name string, args ...string) (string, error) {
 	t.calls = append(t.calls, name+" "+strings.Join(args, " "))
+	if name == "iptables" && len(args) == 2 && args[0] == "-w" && args[1] == "-S" {
+		var all []string
+		for _, rules := range t.chains {
+			all = append(all, rules...)
+		}
+		return strings.Join(all, "\n") + "\n", nil
+	}
 	if name != "iptables" || len(args) < 3 || args[0] != "-w" {
 		return "", errors.New("unexpected command")
 	}
@@ -81,7 +88,7 @@ func (t *fakeTables) restore(_ context.Context, input string) error {
 }
 
 func TestPreviewRules(t *testing.T) {
-	fwd, in, err := previewRules("ss-pv-0a1b2c3d", "172.30.4.0/24")
+	fwd, in, err := previewRules("ss-pv-0a1b2c3d", "172.30.4.0/24", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,6 +102,10 @@ func TestPreviewRules(t *testing.T) {
 		"-A SS-PV-0a1b2c3d -d 192.168.0.0/16 -j DROP",
 		"-A SS-PV-0a1b2c3d -d 100.64.0.0/10 -j DROP",
 		"-A SS-PV-0a1b2c3d -d 127.0.0.0/8 -j DROP",
+		"-A SS-PV-0a1b2c3d -d 0.0.0.0/8 -j DROP",
+		"-A SS-PV-0a1b2c3d -d 198.18.0.0/15 -j DROP",
+		"-A SS-PV-0a1b2c3d -d 224.0.0.0/4 -j DROP",
+		"-A SS-PV-0a1b2c3d -d 240.0.0.0/4 -j DROP",
 	}
 	if !slices.Equal(fwd, wantFwd) {
 		t.Fatalf("forward rules:\n%s", strings.Join(fwd, "\n"))
@@ -104,7 +115,7 @@ func TestPreviewRules(t *testing.T) {
 		t.Fatalf("input rules:\n%s", strings.Join(in, "\n"))
 	}
 	for _, bad := range []string{"", "fd00::/64", "not a subnet"} {
-		if _, _, err := previewRules("ss-pv-0a1b2c3d", bad); err == nil {
+		if _, _, err := previewRules("ss-pv-0a1b2c3d", bad, nil); err == nil {
 			t.Errorf("subnet %q: want refused", bad)
 		}
 	}
@@ -114,7 +125,7 @@ func TestPreviewRules(t *testing.T) {
 // the gateway, or a private address such as 10.0.0.2 or 127.0.0.53), not
 // metadata's. Previews resolve through the public ones they are given.
 func TestPreviewFirewall_NoResolverHole(t *testing.T) {
-	fwd, in, err := previewRules("ss-pv-0a1b2c3d", "172.30.4.0/24")
+	fwd, in, err := previewRules("ss-pv-0a1b2c3d", "172.30.4.0/24", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +146,7 @@ func TestWalls_EnsureWritesThenChecks(t *testing.T) {
 	ft := newFakeTables()
 	w := &Walls{Run: ft.run, Restore: ft.restore}
 	ctx := context.Background()
-	if err := w.Ensure(ctx, "ss-pv-0a1b2c3d", "172.30.4.0/24"); err != nil {
+	if err := w.Ensure(ctx, "ss-pv-0a1b2c3d", "172.30.4.0/24", nil); err != nil {
 		t.Fatal(err)
 	}
 	if ft.restores != 1 {
@@ -146,7 +157,7 @@ func TestWalls_EnsureWritesThenChecks(t *testing.T) {
 		t.Fatalf("jumps missing: %v", ft.chains)
 	}
 	// In place: nothing written again.
-	if err := w.Ensure(ctx, "ss-pv-0a1b2c3d", "172.30.4.0/24"); err != nil {
+	if err := w.Ensure(ctx, "ss-pv-0a1b2c3d", "172.30.4.0/24", nil); err != nil {
 		t.Fatal(err)
 	}
 	if ft.restores != 1 {
@@ -154,10 +165,10 @@ func TestWalls_EnsureWritesThenChecks(t *testing.T) {
 	}
 	// Someone removes a rule: written again whole.
 	ft.chains["SS-PV-0a1b2c3d"] = ft.chains["SS-PV-0a1b2c3d"][:3]
-	if err := w.Ensure(ctx, "ss-pv-0a1b2c3d", "172.30.4.0/24"); err != nil {
+	if err := w.Ensure(ctx, "ss-pv-0a1b2c3d", "172.30.4.0/24", nil); err != nil {
 		t.Fatal(err)
 	}
-	want, _, _ := previewRules("ss-pv-0a1b2c3d", "172.30.4.0/24")
+	want, _, _ := previewRules("ss-pv-0a1b2c3d", "172.30.4.0/24", nil)
 	if ft.restores != 2 || !slices.Equal(ft.chains["SS-PV-0a1b2c3d"], want) {
 		t.Fatalf("changed rules not rewritten: %v", ft.chains["SS-PV-0a1b2c3d"])
 	}
@@ -177,7 +188,7 @@ func TestWalls_NoDockerUserChain(t *testing.T) {
 	ft := newFakeTables()
 	delete(ft.chains, "DOCKER-USER")
 	w := &Walls{Run: ft.run, Restore: ft.restore}
-	err := w.Ensure(context.Background(), "ss-pv-0a1b2c3d", "172.30.4.0/24")
+	err := w.Ensure(context.Background(), "ss-pv-0a1b2c3d", "172.30.4.0/24", nil)
 	if !errors.Is(err, ErrNoWalls) || ft.restores != 0 {
 		t.Fatalf("err = %v, restores = %d; want ErrNoWalls before writing", err, ft.restores)
 	}
@@ -187,7 +198,7 @@ func TestWalls_JumpRefused(t *testing.T) {
 	ft := newFakeTables()
 	ft.failIns = true
 	w := &Walls{Run: ft.run, Restore: ft.restore}
-	if err := w.Ensure(context.Background(), "ss-pv-0a1b2c3d", "172.30.4.0/24"); !errors.Is(err, ErrNoWalls) {
+	if err := w.Ensure(context.Background(), "ss-pv-0a1b2c3d", "172.30.4.0/24", nil); !errors.Is(err, ErrNoWalls) {
 		t.Fatalf("err = %v, want ErrNoWalls", err)
 	}
 }
@@ -207,15 +218,15 @@ func TestWalls_RealIptables(t *testing.T) {
 	w := &Walls{Run: ExecCommand, Restore: IptablesRestore}
 	bridge := "ss-pv-7e570000"
 	t.Cleanup(func() { w.Remove(context.Background(), bridge) })
-	if err := w.Ensure(ctx, bridge, "172.31.250.0/24"); err != nil {
+	if err := w.Ensure(ctx, bridge, "172.31.250.0/24", nil); err != nil {
 		t.Fatal(err)
 	}
 	// Written as iptables prints them, so a second check changes nothing.
-	if !w.has(ctx, "SS-PV-7e570000", fwdOf(previewRules(bridge, "172.31.250.0/24"))) {
+	if !w.has(ctx, "SS-PV-7e570000", fwdOf(previewRules(bridge, "172.31.250.0/24", nil))) {
 		out, _ := ExecCommand(ctx, "iptables", "-w", "-S", "SS-PV-7e570000")
 		t.Fatalf("rules differ from what iptables prints:\n%s", out)
 	}
-	if err := w.Ensure(ctx, bridge, "172.31.250.0/24"); err != nil {
+	if err := w.Ensure(ctx, bridge, "172.31.250.0/24", nil); err != nil {
 		t.Fatal(err)
 	}
 	w.Remove(ctx, bridge)
@@ -229,4 +240,50 @@ func fwdOf(fwd, _ []string, err error) []string {
 		panic(err)
 	}
 	return fwd
+}
+
+// Docker's other networks and pools outside the ranges already dropped
+// are dropped too (owner's review of #1401, 3), in a fixed order.
+func TestPreviewRules_DockerPoolsOutsidePrivateRanges(t *testing.T) {
+	fwd, _, err := previewRules("ss-pv-0a1b2c3d", "172.30.4.0/24", []string{"8.10.0.0/16", "172.17.0.0/16", "fd00::/64", "172.30.4.0/24", "8.10.0.0/16", "5.5.0.0/24", "not a range"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tail := fwd[len(fwd)-2:]
+	if !slices.Equal(tail, []string{"-A SS-PV-0a1b2c3d -d 5.5.0.0/24 -j DROP", "-A SS-PV-0a1b2c3d -d 8.10.0.0/16 -j DROP"}) {
+		t.Fatalf("rules end with %v", fwd[len(fwd)-3:])
+	}
+	if len(fwd) != 2+len(blockedRanges)+1+2 {
+		t.Fatalf("%d rules: %v", len(fwd), fwd)
+	}
+}
+
+// A flush or a firewall reload is noticed at once (owner's review of
+// #1401, 2).
+func TestWalls_LostAfterAFlush(t *testing.T) {
+	ft := newFakeTables()
+	w := &Walls{Run: ft.run, Restore: ft.restore}
+	ctx := context.Background()
+	if w.Lost(ctx) {
+		t.Fatal("lost with nothing walled")
+	}
+	if err := w.Ensure(ctx, "ss-pv-0a1b2c3d", "172.30.4.0/24", nil); err != nil {
+		t.Fatal(err)
+	}
+	if w.Lost(ctx) {
+		t.Fatal("lost right after Ensure")
+	}
+	// firewalld reload: Docker's chains come back, ours don't.
+	delete(ft.chains, "SS-PV-0a1b2c3d")
+	ft.chains["DOCKER-USER"] = []string{"-N DOCKER-USER"}
+	if !w.Lost(ctx) {
+		t.Fatal("a flushed wall was not noticed")
+	}
+	if err := w.Ensure(ctx, "ss-pv-0a1b2c3d", "172.30.4.0/24", nil); err != nil || w.Lost(ctx) {
+		t.Fatalf("after Ensure again: %v, lost %v", err, w.Lost(ctx))
+	}
+	w.Remove(ctx, "ss-pv-0a1b2c3d")
+	if w.Lost(ctx) {
+		t.Fatal("a removed bridge's rules are still watched")
+	}
 }
