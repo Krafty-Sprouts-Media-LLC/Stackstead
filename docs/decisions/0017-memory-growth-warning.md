@@ -1,6 +1,6 @@
 # 0017: Warn of a memory leak before the first kill (#308)
 
-Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04 and 2026-12-05, five rounds). This is the design only. It is built in this PR after review.
+Date: 2026-12-04. Status: approved by the owner (2026-12-05, "Approve with the fixes"), after six rounds of review. It is built in a separate PR into release/1.8.0.
 
 ## The question
 
@@ -72,7 +72,7 @@ For a copy, every one of these must hold over its window (the last 6 hours of it
    The tolerance follows the match's own rise, so it works at any size:
    - **A daily curve that rose 320 MB** gives a tolerance of 80 MB. A curve that comes back down each night starts within 80 MB of every earlier day, even with some drift, so it is a repeat.
    - **A leak of 12 MB an hour** rose 72 MB in yesterday's window, which gives a tolerance of 18 MB. It starts today 288 MB above yesterday, so it is not a repeat, at 1.5 GB of 2 GB or at 3.5 GB of 4 GB alike.
-   - **A slow leak under a daily curve** is caught by the older days. Take a 50 MB-a-day leak under a 400 MB daily curve. The tolerance is 100 MB, so its start is within it of yesterday's (50 MB) and of two days before (100 MB). It is not within it of three days before (150 MB). So it stops being a repeat once the copy has three days behind it, however slow the leak is next to the curve. The slower the leak, the more days that takes, up to the month.
+   - **A slow leak under a daily curve** is caught by the older days. Take a 50 MB-a-day leak under a 400 MB daily curve. The check runs every 10 minutes on a sliding window, so the window that first passes is part way up the morning climb, not the whole of it. The 03:00 to 09:00 window rises about 212 MB (200 MB of curve and 12 MB of leak), which gives a tolerance of about 53 MB. On day 2 its start is within that of yesterday's (50 MB) but not of day 0's (100 MB), so it stops being a repeat once the copy has two days behind it, however slow the leak is next to the curve. The slower the leak, the more days that takes, up to the month.
 
    If it is a repeat, it does not fire. A part that climbs every morning, every Monday or every month-end, and falls back after, starts each time near the same level, so it is a repeat.
 
@@ -108,12 +108,12 @@ Each case uses a real-shaped curve. The daily cases use per-copy minute rows ove
 - **A weekly shape:** flat on Sunday, then a ramp on Monday that falls back by Tuesday. It must not fire on the second Monday, because it repeats the Monday a week earlier.
 - **A month-end batch:** a rise on the last day of each month that falls back the next day. It must not fire on the second month-end, because it repeats the month before.
 - **A daily ramp on top of a leak:** the morning rise each day, plus a steady leak. It must fire, because each morning starts higher than the one before.
-- **A slow leak under a daily curve.** These are hour rows over 5 days, for a copy started at 00:00 on day 0, with a 2 GB limit.
+- **A slow leak under a daily curve.** These are hour rows for the older days and minute rows for the last two, over 5 days, for a copy started at 00:00 on day 0, with a 2 GB limit, checked every 10 minutes.
   - **The memory:** 600 MB at night, and a climb of 400 MB from 06:00 to 12:00 that is back down by 20:00. Under that, a steady leak of 50 MB a day, an eighth of the daily rise.
-  - **Rules 1 to 5** pass every morning. Rule 6 alone decides.
-  - **Days 1 and 2:** yesterday is the match, with a tolerance of 100 MB. Today starts within it of every earlier day: 50 MB above yesterday, and 100 MB above day 0 on day 2. So it is a repeat and does not fire.
-  - **Day 3:** today starts 150 MB above day 0, outside the tolerance, so it is not a repeat. The checks at 11:00 (window 05:00 to 11:00) and 12:00 (window 06:00 to 12:00) both pass. It must fire at **12:00 on day 3**, on the second of those checks (rule 7).
-  - **The evening of day 3:** the curve is back down, but the check at 12:00 passed less than 24 hours before, so the alert stays open. Day 4 morning passes again, so it stays open until the copy restarts.
+  - **Rules 1 to 5** pass on the morning checks whose window has enough of the climb in it: from about 09:00, when rule 5's pace puts the limit some 32 hours away. Rule 6 then decides.
+  - **Day 1:** day 0 is the only earlier day. The windows that pass rules 1 to 5 for an hour rise more than 200 MB, so their tolerance is over 50 MB and today's start is within it: a repeat, and it does not fire.
+  - **Day 2:** the 03:00 to 09:00 window rises about 212 MB, a tolerance of about 53 MB. Today starts 50 MB above yesterday but 100 MB above day 0, outside it, so it is not a repeat. It first passes at about 09:00 and passes again on the check an hour later, so it must fire on **day 2, at about 09:30 to 10:00** (rule 7), and never on day 0 or day 1. The test asserts that window, with the exact minute the 10-minute checks give.
+  - **The evening of day 2:** the curve is back down, but a check passed less than 24 hours before, so the alert stays open. Each later morning passes again, so it stays open until the copy restarts.
 - **Copies with no limit sharing a server:** three rising copies on one server with 1.5 GB free. Each copy's time is the server's, at their combined pace, not 1.5 GB each.
 - **A restart:** a leak whose copy restarts. The line starts again, and the alert ends.
 - **Two copies:** two copies, one leaking and one flat. The alert names the leaking one.
