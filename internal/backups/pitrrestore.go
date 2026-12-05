@@ -45,6 +45,27 @@ type memberPITR struct {
 	// What the helper said after building it.
 	ReachedEnd bool       `json:"reachedEnd,omitempty"`
 	LastChange *time.Time `json:"lastChange,omitempty"`
+	// Later is the places the database's changes went on to after a key
+	// change, each written with a later key generation, oldest first
+	// (#251). The base and the changes before the switch are in Prefix.
+	Later []string `json:"later,omitempty"`
+}
+
+// Prefixes is every place the restore reads, oldest first.
+func (p *memberPITR) Prefixes() []string { return append([]string{p.Prefix}, p.Later...) }
+
+// restoreParts is each place with the workspace key of the generation it
+// was written with, wrapped to server: one PITRPart per key generation.
+func (d *Deps) restoreParts(ctx context.Context, ws, server uuid.UUID, prefixes []string) ([]proto.PITRPart, error) {
+	parts := make([]proto.PITRPart, 0, len(prefixes))
+	for _, prefix := range prefixes {
+		w, err := d.WrappedFor(ctx, ws, server, proto.KeyGenOf(prefix))
+		if err != nil {
+			return nil, err
+		}
+		parts = append(parts, proto.PITRPart{Prefix: prefix, Wrapped: w})
+	}
+	return parts, nil
 }
 
 // dayAndTime is how a second outside the window is named ("Thu 19 Nov 02:00 UTC").
@@ -216,11 +237,13 @@ func (d *Deps) pitrRestoreJob(ctx context.Context, x Restore, m *member) error {
 	if err != nil {
 		return err
 	}
-	wrapped, err := d.WrappedFor(ctx, x.WorkspaceID, x.detail.Server)
+	// Each place is read with the key generation it was written with (#251).
+	parts, err := d.restoreParts(ctx, x.WorkspaceID, x.detail.Server, p.Prefixes())
 	if err != nil {
 		return err
 	}
-	job := &proto.PITRJob{ServiceID: m.Live.String(), Prefix: p.Prefix, Base: p.Base, Into: m.Volumes, LastFile: p.LastFile}
+	wrapped := parts[0].Wrapped
+	job := &proto.PITRJob{ServiceID: m.Live.String(), Prefix: p.Prefix, Base: p.Base, Into: m.Volumes, LastFile: p.LastFile, Parts: parts}
 	if p.Point != "" {
 		job.TargetName = p.Point
 	} else {

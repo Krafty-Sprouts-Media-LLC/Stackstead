@@ -13,7 +13,6 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
@@ -85,23 +84,14 @@ func (d *Deps) archiveTo(ctx context.Context, q db.Querier, server uuid.UUID, s 
 		return a
 	}
 	a.Repo = RepoFor(st, s.WorkspaceID, secret)
-	if a.Wrapped, err = d.wrappedWith(ctx, q, s.WorkspaceID, server); err != nil {
+	// The key generation the generation's prefix was written with (#251).
+	if a.Wrapped, err = wrapAt(ctx, q, s.WorkspaceID, server, proto.KeyGenOf(g.Prefix)); err != nil {
 		d.logf("%s cannot send its changes yet: %v", s.Name, err)
 		if !errors.Is(err, ErrNoWrap) {
 			a.Keep, a.Repo = true, proto.Repo{}
 		}
 	}
 	return a
-}
-
-// wrappedWith is WrappedFor through q.
-func (d *Deps) wrappedWith(ctx context.Context, q db.Querier, ws, server uuid.UUID) ([]byte, error) {
-	var w []byte
-	err := q.QueryRow(ctx, `select wrapped from backup_key_wraps where workspace_id = $1 and server_id = $2`, ws, server).Scan(&w)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNoWrap
-	}
-	return w, err
 }
 
 // newTimeline gives database id a new timeline when it keeps every change:

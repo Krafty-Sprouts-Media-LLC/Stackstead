@@ -306,7 +306,7 @@ func (s *Scheduler) skipStale(ctx context.Context, now time.Time) error {
 	const busy = "Skipped: the server was busy or offline for over 2 hours, so this backup did not start."
 	const noKey = "Skipped: this server has not been given the backup key yet. Waiting for another server to share the backup key: a server that holds it must be online."
 	rows, err := s.d.Pool.Query(ctx, `update backup_runs r set status = 'skipped', finished_at = $1,
-			reason = case when exists (select 1 from backup_key_wraps w where w.workspace_id = r.workspace_id and w.server_id = r.server_id)
+			reason = case when `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
 				then $2 else $4 end
 		from services s where s.id = r.service_id and r.status = 'queued' and r.queued_at < $3
 			and r.id in (select id from backup_runs where status = 'queued' and queued_at < $3 order by id for update)
@@ -389,7 +389,7 @@ func (s *Scheduler) freeDropped(ctx context.Context, now time.Time) error {
 func (s *Scheduler) startRuns(ctx context.Context, now time.Time) error {
 	rows, err := s.d.Pool.Query(ctx, `select distinct server_id from backup_runs r where status = 'queued' and server_id is not null
 		and service_id is not null
-		and exists (select 1 from backup_key_wraps w where w.workspace_id = r.workspace_id and w.server_id = r.server_id)
+		and `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
 		and not exists (select 1 from backup_runs x where x.server_id = r.server_id and x.status = 'running')
 		and not `+baseBusy)
 	if err != nil {
@@ -406,7 +406,7 @@ func (s *Scheduler) startRuns(ctx context.Context, now time.Time) error {
 		var r Run
 		err := s.d.Pool.QueryRow(ctx, `update backup_runs set status = 'running', started_at = $2
 			where id = (select id from backup_runs r where server_id = $1 and status = 'queued' and service_id is not null
-				and exists (select 1 from backup_key_wraps w where w.workspace_id = r.workspace_id and w.server_id = r.server_id)
+				and `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
 				order by queued_at, id limit 1 for update skip locked)
 			returning `+runCols, server, now).Scan(&r.ID, &r.WorkspaceID, &r.ServiceID, &r.StorageID, &r.ServerID, &r.Part, &r.Status,
 			&r.Reason, &r.SnapshotID, &r.Bytes, &r.Kept, &r.Trigger, &r.SQLite, &r.QueuedAt, &r.StartedAt, &r.FinishedAt)
@@ -464,7 +464,7 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 	if err != nil {
 		return proto.Job{}, a.name, err
 	}
-	wrapped, err := s.d.WrappedFor(ctx, r.WorkspaceID, r.ServerID)
+	wrapped, err := s.d.CurrentWrap(ctx, r.WorkspaceID, r.ServerID)
 	if err != nil {
 		return proto.Job{}, a.name, err
 	}
@@ -713,7 +713,11 @@ func (d *Deps) forgotten(ctx context.Context, ws, storage uuid.UUID, names []str
 // storageJob is a forget job for a storage, on an online server that holds
 // the key.
 func (s *Scheduler) storageJob(ctx context.Context, ws, storage uuid.UUID, b *proto.BackupJob) (proto.Job, uuid.UUID, error) {
-	server, err := s.d.onlineHolder(ctx, s.d.Pool, ws)
+	gen, err := KeyGeneration(ctx, s.d.Pool, ws)
+	if err != nil {
+		return proto.Job{}, uuid.Nil, err
+	}
+	server, err := s.d.onlineHolder(ctx, s.d.Pool, ws, gen)
 	if err != nil {
 		return proto.Job{}, uuid.Nil, err
 	}
@@ -725,7 +729,7 @@ func (s *Scheduler) storageJob(ctx context.Context, ws, storage uuid.UUID, b *pr
 	if err != nil {
 		return proto.Job{}, uuid.Nil, err
 	}
-	wrapped, err := s.d.WrappedFor(ctx, ws, server)
+	wrapped, err := s.d.WrappedFor(ctx, ws, server, gen)
 	if err != nil {
 		return proto.Job{}, uuid.Nil, err
 	}

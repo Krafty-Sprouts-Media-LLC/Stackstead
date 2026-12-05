@@ -769,7 +769,8 @@ func (d *Deps) storageRestore(ctx context.Context, ws, storage, server uuid.UUID
 	if err != nil {
 		return proto.JobResult{}, err
 	}
-	wrapped, err := d.WrappedFor(ctx, ws, server)
+	// The current generation: restic opens every point, old or new, with it.
+	wrapped, err := d.CurrentWrap(ctx, ws, server)
 	if err != nil {
 		return proto.JobResult{}, err
 	}

@@ -520,7 +520,8 @@ func (d *Deps) restoreJob(ctx context.Context, x Restore, b *proto.BackupJob) (p
 	if err != nil {
 		return proto.JobResult{}, err
 	}
-	wrapped, err := d.WrappedFor(ctx, x.WorkspaceID, x.detail.Server)
+	// The current generation: restic opens every point, old or new, with it.
+	wrapped, err := d.CurrentWrap(ctx, x.WorkspaceID, x.detail.Server)
 	if err != nil {
 		return proto.JobResult{}, err
 	}

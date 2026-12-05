@@ -88,7 +88,7 @@ func TestArchiveForPolicyPrimary(t *testing.T) {
 	if a.Repo.URL != "s3:https://s3.eu-central-003.backblazeb2.com/shop-backups/stackstead/"+x.ws.String() || a.Repo.SecretKey != "K003-very-secret" {
 		t.Fatalf("repo = %+v", a.Repo)
 	}
-	wrap, err := d.WrappedFor(ctx, x.ws, x.server)
+	wrap, err := d.WrappedFor(ctx, x.ws, x.server, 1)
 	if err != nil || !bytes.Equal(a.Wrapped, wrap) {
 		t.Fatalf("wrapped = %x, want %x (%v)", a.Wrapped, wrap, err)
 	}

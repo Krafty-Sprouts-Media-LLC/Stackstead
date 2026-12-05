@@ -99,8 +99,16 @@ func (r *Reconciler) pitrJob(ctx context.Context, res proto.JobResult, kind prot
 		return fail("The job did not name the database.")
 	}
 	if kind == proto.JobPITRRestore {
+		envs := [][]string{env}
+		if len(p.Parts) > 0 {
+			// One place for each key generation, each read with its own key
+			// (#251).
+			if envs, err = r.partEnvs(b.Repo, p, home); err != nil {
+				return fail("%s.", sentenceOf(err))
+			}
+		}
 		say("Building the copy's database from its changes…")
-		done, err := r.pitrRestore(ctx, b.Database, p, env)
+		done, err := r.pitrRestore(ctx, b.Database, p, envs)
 		if err != nil {
 			return fail("The copy's database could not be built: %s", sentenceOf(err))
 		}
@@ -187,6 +195,34 @@ func (r *Reconciler) basePush(ctx context.Context, db *proto.DBRef, env []string
 		return err
 	}
 	return nil
+}
+
+// partEnvs is WAL-G's environment for each place of a restore, each with
+// the key of the generation it names: the workspace key of that
+// generation is opened here and the database's key derived from it.
+func (r *Reconciler) partEnvs(repo proto.Repo, p *proto.PITRJob, home string) ([][]string, error) {
+	envs := make([][]string, 0, len(p.Parts))
+	for _, part := range p.Parts {
+		if !proto.ValidWALPrefix(part.Prefix, p.ServiceID) {
+			return nil, errors.New("the job named a place that is not this database's")
+		}
+		wk, err := r.openBackupKey(part.Wrapped)
+		if err != nil {
+			return nil, fmt.Errorf("could not open the backup key of %s: %w", part.Prefix, err)
+		}
+		key, err := WALGKey(wk, p.ServiceID)
+		clear(wk)
+		if err != nil {
+			return nil, err
+		}
+		env, err := WALGEnv(key, repo, part.Prefix, home)
+		clear(key)
+		if err != nil {
+			return nil, err
+		}
+		envs = append(envs, env)
+	}
+	return envs, nil
 }
 
 // walgConfig is WAL-G's settings for a one-off: the storage and key from

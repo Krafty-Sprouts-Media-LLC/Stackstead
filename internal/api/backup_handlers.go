@@ -252,7 +252,8 @@ func (s *server) backupKeyState(w http.ResponseWriter, r *http.Request) {
 
 func keyServers(ctx context.Context, s *server, ws uuid.UUID, holding bool) ([]keyServer, error) {
 	rows, err := s.Pool.Query(ctx, `select s.id, s.name from servers s where s.workspace_id = $1 and s.removed_at is null
-		and exists (select 1 from backup_key_wraps w where w.workspace_id = s.workspace_id and w.server_id = s.id) = $2
+		and exists (select 1 from backup_key_wraps w join workspaces kx on kx.id = w.workspace_id
+			where w.workspace_id = s.workspace_id and w.server_id = s.id and w.generation = kx.backup_key_generation) = $2
 		order by lower(s.name)`, ws, holding)
 	if err != nil {
 		return nil, err
