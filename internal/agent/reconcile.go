@@ -80,6 +80,9 @@ type Reconciler struct {
 	StateDir string
 	Proxy    ProxyApplier // optional
 	Builder  *Builder     // optional: the builder container image builds run in
+	// PreviewBuilder, optional, builds pull requests' previews (#1306),
+	// and nothing else: a preview build never runs in Builder.
+	PreviewBuilder *Builder
 	// SendFrame sends binary frames to the control server and Streams takes
 	// the ones it sends: images copied between servers ride on them.
 	SendFrame func(id uint32, p []byte) error
@@ -388,6 +391,11 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		r.Builder.SetOff(d.BuildsOff)
 		r.Builder.Kick(ctx)
 	}
+	if r.PreviewBuilder != nil {
+		// Made at its first build; its limits follow the app builder's.
+		r.PreviewBuilder.Set(PreviewLimits(d.Builds), d.ServerName)
+		r.PreviewBuilder.SetOff(d.BuildsOff)
+	}
 
 	var errs []error
 	for _, n := range d.Networks {
@@ -515,6 +523,10 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		}
 		for _, v := range d.Volumes {
 			vols[v.Name] = true
+		}
+		if r.PreviewBuilder != nil {
+			// The preview builder's own network and cache are no preview's.
+			nets[r.PreviewBuilder.Network], vols[r.PreviewBuilder.volume()] = true, true
 		}
 		envs := map[string]bool{}
 		for _, e := range d.PreviewEnvironments {

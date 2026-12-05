@@ -375,3 +375,86 @@ func TestPreview_MountsOnlyPreviewVolumes(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The preview builder (decision 0014, "Builds", addition 1): its own
+// BuildKit container and cache, only on its own walled, IPv4-only
+// network, with the pinned resolvers, and never restarted by Docker.
+func TestPreviewBuilder_ClosedOffLikeAPreview(t *testing.T) {
+	d, _, run := setup(t)
+	ctx := context.Background()
+	previewNet(t, d, run) // the walls are available here (or the test is skipped)
+	b := agent.NewPreviewBuilder(d, t.Logf)
+	b.Name, b.Volume, b.Network = "ss-test-pvb-"+run, "ss-test-pvb-"+run, "ss-pv-test-build-"+run
+	c, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = c.ContainerRemove(context.Background(), b.Name, client.ContainerRemoveOptions{Force: true})
+		_, _ = c.VolumeRemove(context.Background(), b.Volume, client.VolumeRemoveOptions{Force: true})
+		_, _ = c.NetworkRemove(context.Background(), b.Network, client.NetworkRemoveOptions{})
+		(&agent.Walls{Run: agent.ExecCommand, Restore: agent.IptablesRestore}).Remove(context.Background(), proto.PreviewBridge(b.Network))
+		_ = c.Close()
+	})
+	b.Set(agent.PreviewLimits(&proto.BuildLimits{CPU: 4, MemoryBytes: 8 << 30, CacheBytes: 40 << 30, Slots: 3}), "test")
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	in, err := c.ContainerInspect(ctx, b.Name, client.ContainerInspectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hc := in.Container.HostConfig
+	if string(hc.NetworkMode) != b.Network || len(in.Container.NetworkSettings.Networks) != 1 {
+		t.Fatalf("network mode %q, networks %v", hc.NetworkMode, in.Container.NetworkSettings.Networks)
+	}
+	var dns []string
+	for _, a := range hc.DNS {
+		dns = append(dns, a.String())
+	}
+	if !slices.Equal(dns, proto.PreviewResolvers) || hc.RestartPolicy.Name != container.RestartPolicyDisabled ||
+		hc.Memory != proto.PreviewBuilderMemoryBytes || hc.MemorySwap != hc.Memory || len(hc.PortBindings) != 0 {
+		t.Fatalf("dns %v restart %q memory %d swap %d ports %v", dns, hc.RestartPolicy.Name, hc.Memory, hc.MemorySwap, hc.PortBindings)
+	}
+	id := strings.TrimPrefix(proto.PreviewBridge(b.Network), "ss-pv-")
+	for _, chain := range []string{"SS-PV-" + id, "SS-PVI-" + id} {
+		if _, err := agent.ExecCommand(ctx, "iptables", "-w", "-S", chain); err != nil {
+			t.Fatalf("the builder's network has no %s: %v", chain, err)
+		}
+	}
+	v, err := c.VolumeInspect(ctx, b.Volume, client.VolumeInspectOptions{})
+	if err != nil || v.Volume.Labels[proto.LabelPreview] != "true" {
+		t.Fatalf("cache volume %+v %v", v.Volume.Labels, err)
+	}
+	// BuildKit is granted no entitlement: no step gets the host's network.
+	for _, f := range agent.BuilderSpec(*agent.PreviewLimits(&proto.BuildLimits{CPU: 1, MemoryBytes: 1 << 30, CacheBytes: 1 << 30})).Files {
+		if strings.Contains(string(f.Content), "entitlement") {
+			t.Fatalf("the builder's settings grant an entitlement: %s", f.Content)
+		}
+	}
+}
+
+// Without walls the preview builder doesn't start.
+func TestPreviewBuilder_RefusedWithoutWalls(t *testing.T) {
+	d, _, run := setup(t)
+	ctx := context.Background()
+	b := agent.NewPreviewBuilder(d, t.Logf)
+	b.Name, b.Volume, b.Network = "ss-test-pvb-"+run, "ss-test-pvb-"+run, "ss-pv-test-build-"+run
+	c, err := client.New(client.FromEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = c.ContainerRemove(context.Background(), b.Name, client.ContainerRemoveOptions{Force: true})
+		_, _ = c.VolumeRemove(context.Background(), b.Volume, client.VolumeRemoveOptions{Force: true})
+		_, _ = c.NetworkRemove(context.Background(), b.Network, client.NetworkRemoveOptions{})
+		_ = c.Close()
+	})
+	b.Set(agent.PreviewLimits(&proto.BuildLimits{CPU: 1, MemoryBytes: 2 << 30, CacheBytes: 10 << 30, Slots: 1}), "test")
+	if err := b.Ensure(ctx); err == nil {
+		t.Fatal("the preview builder started without walls")
+	}
+	if _, err := c.ContainerInspect(ctx, b.Name, client.ContainerInspectOptions{}); err == nil {
+		t.Fatal("a preview builder container was made")
+	}
+}

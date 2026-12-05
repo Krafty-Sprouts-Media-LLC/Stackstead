@@ -384,7 +384,15 @@ func (d *Driver) createWith(ctx context.Context, s proto.DesiredService, name st
 	if tune != nil {
 		tune(hc)
 	}
-	if preview {
+	switch {
+	case s.PreviewBuilder:
+		// The preview builder (decision 0014, addition 1): privileged as
+		// the app builder is, but only on its walled network.
+		if !preview {
+			return "", fmt.Errorf("the preview builder runs only on a walled preview network: %w", ErrPreviewUnwalled)
+		}
+		previewBuilderHost(hc)
+	case preview:
 		// Last, so nothing above or a tune lifts them (decision 0014).
 		previewHost(hc)
 	}
@@ -468,6 +476,30 @@ func previewHost(hc *container.HostConfig) {
 	hc.PortBindings = nil
 	hc.PublishAllPorts = false
 	hc.Privileged = false
+	hc.CapAdd = nil
+	hc.Devices = nil
+}
+
+// previewBuilderHost is previewHost for the preview builder: the pinned
+// resolvers, no published port, no added capability or device, no
+// restart by Docker. It keeps its privilege (BuildKit needs it, as the app
+// builder does; build steps get no entitlement) and its own memory limit.
+func previewBuilderHost(hc *container.HostConfig) {
+	pids := int64(proto.PreviewBuilderPids)
+	if hc.PidsLimit == nil || *hc.PidsLimit <= 0 || *hc.PidsLimit > pids {
+		hc.PidsLimit = &pids
+	}
+	if hc.Memory <= 0 || hc.Memory > proto.PreviewBuilderMemoryBytes {
+		hc.Memory = proto.PreviewBuilderMemoryBytes
+	}
+	hc.MemorySwap = hc.Memory
+	hc.RestartPolicy = container.RestartPolicy{Name: container.RestartPolicyDisabled}
+	hc.DNS = nil
+	for _, r := range proto.PreviewResolvers {
+		hc.DNS = append(hc.DNS, netip.MustParseAddr(r))
+	}
+	hc.PortBindings = nil
+	hc.PublishAllPorts = false
 	hc.CapAdd = nil
 	hc.Devices = nil
 }

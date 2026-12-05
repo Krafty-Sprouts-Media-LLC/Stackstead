@@ -574,6 +574,9 @@ func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch
 		return r.failStep(ctx, key, err.Error())
 	}
 	job.Push = target
+	if job.Preview, job.NoCache, err = r.e.previewBuild(ctx, r.d.EnvironmentID); err != nil {
+		return r.failStep(ctx, key, err.Error())
+	}
 	// The deploy log says a build is under way and keeps saying so: a build can
 	// take minutes, and its own lines are in the Build step (#896).
 	began := r.e.d.Now()
@@ -1183,4 +1186,15 @@ func (e *Engine) buildPush(ctx context.Context, ws, env uuid.UUID, image string)
 		return nil, nil
 	}
 	return e.d.BuildPush(ctx, e.d.Pool, ws, image)
+}
+
+// previewBuild says whether env's builds are a pull request's preview's,
+// built only in the server's preview builder, and whether without the
+// build cache: an outside pull request's, or one whose preview row is
+// missing (#1306, decision 0014 "Builds").
+func (e *Engine) previewBuild(ctx context.Context, env uuid.UUID) (preview, noCache bool, err error) {
+	err = e.d.Pool.QueryRow(ctx, `select e.pull_request is not null,
+			e.pull_request is not null and coalesce((select p.copy_outside from previews p where p.environment_id = e.id), true)
+		from environments e where e.id = $1`, env).Scan(&preview, &noCache)
+	return preview, noCache, err
 }

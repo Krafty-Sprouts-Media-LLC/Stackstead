@@ -219,6 +219,7 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 		// Builds wait for the control server's limits; until they arrive the
 		// builder refuses, and it starts its container when they do.
 		rec.Builder = &agent.Builder{Driver: d, Logf: logger.Printf, OldDocker: agent.OldDocker(version)}
+		rec.PreviewBuilder = agent.NewPreviewBuilder(d, logger.Printf)
 		rec.Restic = &agent.Restic{Driver: d}
 		rec.WALG, rec.WALSpoolRoot = walg, agent.DefaultWALSpoolRoot
 		// Databases' spooled changes go to their storage from here, outside

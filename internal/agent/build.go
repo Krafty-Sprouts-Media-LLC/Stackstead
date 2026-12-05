@@ -70,6 +70,9 @@ type ImageBuild struct {
 	// Plan is a Railpack build plan; set, the image is built from it with
 	// Railpack's frontend instead of from the Dockerfile.
 	Plan string
+	// NoCache: no step reads the build cache (an outside pull request's
+	// preview, #1306).
+	NoCache bool
 }
 
 // paths returns the build folder and the Dockerfile as real paths, refusing
@@ -170,6 +173,11 @@ func Clone(ctx context.Context, dst string, j proto.BuildJob, log func(string)) 
 	if err := wt.Checkout(&git.CheckoutOptions{Hash: plumbing.NewHash(j.Commit), Force: true}); err != nil {
 		return sentence("Could not check out commit " + short + ": " + scrub(err.Error(), j) + ".")
 	}
+	// What is checked out is exactly the commit asked for (#1306 review of
+	// #1378, 4): never a branch or a ref that moved.
+	if head, err := repo.Head(); err != nil || head.Hash().String() != strings.ToLower(j.Commit) {
+		return sentence("The checkout is not commit " + short + ", so nothing was built.")
+	}
 	// Git keeps a pointer to its data in the checkout; the data goes away,
 	// and the build folder holds the commit's files only. (Git never tracks
 	// a .git of its own, so this is never one of them.)
@@ -267,6 +275,9 @@ func (b *Builder) buildkitSolve(ctx context.Context, req ImageBuild, line func(s
 	}
 	if req.Platform != "" {
 		attrs["platform"] = req.Platform
+	}
+	if req.NoCache {
+		attrs["no-cache"] = "" // no step reads the cache
 	}
 	if req.Target != "" && req.Plan == "" {
 		attrs["target"] = req.Target // one Dockerfile, a stage per part (#714)
@@ -515,6 +526,19 @@ func (r *Reconciler) build(ctx context.Context, j proto.Job, logs func(proto.Job
 		return fail(sentence("The build job did not say what to build. Update the control server."))
 	}
 	b := r.Builder
+	if bj.Preview {
+		// A preview builds only in the preview builder, never in the app
+		// builder (#1306, decision 0014 "Builds").
+		b = r.PreviewBuilder
+		if b == nil {
+			return fail(sentence("This server can't build previews: its helper has no preview builder. Update the helper."))
+		}
+		if bj.Push != nil {
+			return fail(sentence("A preview's image is never pushed to a registry. Update the control server."))
+		}
+	} else if bj.NoCache {
+		return fail(sentence("Only a preview builds without the build cache. Update the control server."))
+	}
 	if b == nil {
 		return fail(sentence("This server is not set up for builds: its helper could not reach Docker when it started."))
 	}
@@ -529,6 +553,11 @@ func (r *Reconciler) build(ctx context.Context, j proto.Job, logs func(proto.Job
 		return fail(err)
 	}
 	defer release()
+	if bj.Preview {
+		if err := b.clean(ctx); err != nil {
+			return fail(err)
+		}
+	}
 	secrets := []string{bj.Token}
 	for _, v := range bj.Secrets {
 		secrets = append(secrets, v)
@@ -550,7 +579,13 @@ func (r *Reconciler) build(ctx context.Context, j proto.Job, logs func(proto.Job
 	}
 	ib := ImageBuild{
 		Dir: src, Dockerfile: bj.Dockerfile, Target: bj.Target, Context: bj.Context, Tag: bj.Tag,
-		Args: bj.Args, Secrets: bj.Secrets, Platform: bj.Platform,
+		Args: bj.Args, Secrets: bj.Secrets, Platform: bj.Platform, NoCache: bj.NoCache,
+	}
+	if bj.NoCache {
+		// An outside pull request's build leaves nothing in the cache for
+		// another preview to read: the builder has one slot, so all of it
+		// is this build's or older and goes (decision 0014, "Builds").
+		defer b.dropCache(context.WithoutCancel(ctx), out.line)
 	}
 	if bj.Builder == "railpack" {
 		plan, err := b.RailpackPlan(ctx, ib, out.line)
