@@ -461,8 +461,6 @@ func (b *Builder) settle(ctx context.Context) error {
 	}
 }
 
-// discard stops and removes the builder container. Its cache stays in the
-// volume.
 // wall makes the preview builder's network and its walls, or puts the walls
 // back.
 func (b *Builder) wall(ctx context.Context) error {
@@ -500,6 +498,8 @@ func (b *Builder) Rewall(ctx context.Context) error {
 	return fmt.Errorf("the preview builder's walls can't be put back, so it was stopped: %w", err)
 }
 
+// discard stops and removes the builder container. Its cache stays in the
+// volume.
 func (b *Builder) discard(ctx context.Context) error {
 	_ = b.Driver.Stop(ctx, b.name(), builderStopGrace)
 	return b.Driver.Remove(ctx, b.name())
