@@ -5,6 +5,7 @@ package deploys
 import (
 	"context"
 	"maps"
+	"slices"
 	"strconv"
 
 	"github.com/google/uuid"
@@ -14,14 +15,34 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // A preview part's limits, or its source's when lower (question 8).
 const (
-	PreviewMemoryBytes = 512 << 20
-	PreviewCPU         = 0.5
-	PreviewPids        = 256
+	PreviewMemoryBytes = proto.PreviewMemoryBytes
+	PreviewCPU         = proto.PreviewCPU
 )
+
+// AsPreview is ds as a preview runs it, whatever its settings say (an
+// admin can change a preview copy's): one replica, no published port,
+// the preview limits or lower ones, on its preview network. The helper
+// holds the same limits, and runs it only behind its walls.
+func AsPreview(ds proto.DesiredService) proto.DesiredService {
+	ds.Preview = true
+	ds.Replicas = 1
+	ds.Ports = nil
+	ds.MemoryBytes, ds.CPU = previewMemory(ds.MemoryBytes), previewCPU(ds.CPU)
+	// Never another part's adopted volume (#227), whatever its settings say.
+	ds.Volumes = slices.DeleteFunc(slices.Clone(ds.Volumes), func(m proto.Mount) bool { return m.Adopted })
+	labels := make(map[string]string, len(ds.Labels)+1)
+	for k, v := range ds.Labels {
+		labels[k] = v
+	}
+	labels[proto.LabelPreview] = "true"
+	ds.Labels = labels
+	return ds
+}
 
 // PreviewSettings are a part's settings as a preview runs it: one replica,
 // no published host ports, and the preview limits or the source's lower
@@ -36,6 +57,28 @@ func PreviewSettings(s services.Settings) services.Settings {
 		delete(s.FromVars, services.FromMemory)
 		delete(s.FromVars, services.FromCPU)
 		delete(s.FromVars, services.FromReplicas)
+	}
+	// A volume the source adopted (#227) is that part's own Docker volume,
+	// by its name: a preview gets a new, empty one of its own instead,
+	// named as a revived part's is (data-<first 12 characters>).
+	if len(s.Volumes) > 0 {
+		s.Volumes = slices.Clone(s.Volumes)
+		for i := range s.Volumes {
+			if v := &s.Volumes[i]; v.Adopted {
+				if proto.IsAnonVolume(v.Name) {
+					v.Name = "data-" + v.Name[:12]
+				}
+				v.Adopted = false
+			}
+		}
+	}
+	// Its image folders' answers name the source's volumes: none of them.
+	if len(s.ImageFolders) > 0 {
+		s.ImageFolders = slices.Clone(s.ImageFolders)
+		for i := range s.ImageFolders {
+			f := &s.ImageFolders[i]
+			f.Ask, f.Use, f.Was = nil, "", ""
+		}
 	}
 	return s
 }

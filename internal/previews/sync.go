@@ -68,7 +68,9 @@ type Engine struct {
 	// Box seals the copies' variables.
 	Box *secrets.Box
 	// Gone tells a server what it runs now, once a preview's copy is
-	// deleted (deploys.Engine.PushDesired).
+	// deleted (deploys.Engine.PushDesired): its containers stop, and the
+	// helper removes the preview's network, firewall rules and volumes. Its
+	// app-domain DNS records are removed then too (the record sync).
 	Gone func(ctx context.Context, server uuid.UUID) error
 	Now  func() time.Time
 	Logf func(string, ...any)

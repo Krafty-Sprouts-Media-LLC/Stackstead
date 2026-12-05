@@ -569,13 +569,11 @@ func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch
 	}
 	job := proto.BuildJob{RepoURL: strings.TrimRight(gh.Client.Web, "/") + "/" + b.Repo + ".git", Commit: b.Commit, Token: tok, Builder: g.Builder,
 		Dockerfile: g.Dockerfile, Target: g.Target, Context: g.Context, Tag: b.Image, Args: BuildArgs(g.BuildArgs, b.Commit), Secrets: secrets, Platform: platform, StepKey: key}
-	if push := r.e.d.BuildPush; push != nil {
-		target, err := push(ctx, r.e.d.Pool, r.d.WorkspaceID, b.Image)
-		if err != nil {
-			return r.failStep(ctx, key, err.Error())
-		}
-		job.Push = target
+	target, err := r.e.buildPush(ctx, r.d.WorkspaceID, r.d.EnvironmentID, b.Image)
+	if err != nil {
+		return r.failStep(ctx, key, err.Error())
 	}
+	job.Push = target
 	// The deploy log says a build is under way and keeps saying so: a build can
 	// take minutes, and its own lines are in the Build step (#896).
 	began := r.e.d.Now()
@@ -1167,4 +1165,22 @@ func buildStep(line string) (string, string, bool) {
 		where = m[2] + " " + m[3]
 	}
 	return m[1], where + ", " + m[4], true
+}
+
+// buildPush says where a build is also pushed: the workspace's registry
+// set to take builds, never from a pull request's preview (#1306 review of
+// #1393): its code is unreviewed and must not land beside the app's own
+// images.
+func (e *Engine) buildPush(ctx context.Context, ws, env uuid.UUID, image string) (*proto.RegistryPush, error) {
+	if e.d.BuildPush == nil {
+		return nil, nil
+	}
+	var preview bool
+	if err := e.d.Pool.QueryRow(ctx, `select pull_request is not null from environments where id = $1`, env).Scan(&preview); err != nil {
+		return nil, err
+	}
+	if preview {
+		return nil, nil
+	}
+	return e.d.BuildPush(ctx, e.d.Pool, ws, image)
 }

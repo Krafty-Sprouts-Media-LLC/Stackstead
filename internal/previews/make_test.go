@@ -129,6 +129,20 @@ func TestMake_InsidePullRequestsCopy(t *testing.T) {
 	if copies != 1 {
 		t.Fatalf("%d copies", copies)
 	}
+	// Review of #1393: it builds the new commit, not the one it was made at.
+	var state string
+	_ = fl.pool.QueryRow(ctx, `select build_sha, state from previews where number = 12`).Scan(&buildSHA, &state)
+	if buildSHA != "aaaaaaa2" || state != previews.StateMaking {
+		t.Fatalf("after a push: build %q, state %q", buildSHA, state)
+	}
+	// And again.
+	fl.gh.prs[12] = open(12, "aaaaaaa3")
+	fl.deliver(t, 12)
+	fl.eng.CopiesDue(ctx)
+	_ = fl.pool.QueryRow(ctx, `select build_sha from previews where number = 12`).Scan(&buildSHA)
+	if buildSHA != "aaaaaaa3" {
+		t.Fatalf("after a second push: build %q", buildSHA)
+	}
 }
 
 func TestMake_OutsidePullRequestGetsNoVariables(t *testing.T) {
@@ -398,4 +412,51 @@ func TestMake_DatabasesCappedAndNoBackups(t *testing.T) {
 		return
 	}
 	t.Fatal("the preview has no database")
+}
+
+// Review of #1393: a preview's deploy group has no image repository, so
+// nothing of the pull request goes to, or is watched for in, the app's own.
+func TestMake_GroupHasNoImageRepository(t *testing.T) {
+	fl := following(t)
+	ctx := context.Background()
+	g := fl.must(t, as(tenancy.RoleOwner), "group.create", map[string]any{"environmentId": fl.stg, "name": "booking", "imageRepo": "ghcr.io/org/web"})["id"].(uuid.UUID)
+	fl.must(t, as(tenancy.RoleOwner), "service.set_group", map[string]any{"serviceId": fl.web, "groupId": g})
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12)
+	fl.eng.CopiesDue(ctx)
+	env, web := fl.copyOf(t, 12)
+	var repo string
+	var name string
+	if err := fl.pool.QueryRow(ctx, `select name, image_repo from deploy_groups where environment_id = $1`, env).Scan(&name, &repo); err != nil {
+		t.Fatal(err)
+	}
+	if name != "booking" || repo != "" || web.GroupID == nil {
+		t.Fatalf("the copy's group %q takes images from %q (web in a group: %v)", name, repo, web.GroupID != nil)
+	}
+	_ = fl.pool.QueryRow(ctx, `select image_repo from deploy_groups where id = $1`, g).Scan(&repo)
+	if repo != "ghcr.io/org/web" {
+		t.Fatalf("the source's group changed: %q", repo)
+	}
+}
+
+// A copy whose source stops being this repository's is closed, never left
+// on an off row.
+func TestMake_CopyNeverLeftOff(t *testing.T) {
+	fl := following(t)
+	ctx := context.Background()
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12)
+	fl.eng.CopiesDue(ctx)
+	fl.copyOf(t, 12)
+	// A new commit makes it ready; then the rules lose their source.
+	if _, err := fl.pool.Exec(ctx, `update previews set state = 'ready', head_sha = 'aaaaaaa2' where number = 12`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fl.pool.Exec(ctx, `update services set source = jsonb_set(source, '{active}', '"image"') where id = $1`, fl.web); err != nil {
+		t.Fatal(err)
+	}
+	fl.eng.CopiesDue(ctx)
+	if s, why := fl.preview(t, 12); s != previews.StateClosed {
+		t.Fatalf("state %q %q", s, why)
+	}
 }

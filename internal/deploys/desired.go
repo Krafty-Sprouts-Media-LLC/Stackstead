@@ -123,15 +123,18 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 	if d.ServerName, d.Builds, d.BuildsOff, err = servers.HelperBuilds(ctx, q, serverID); err != nil {
 		return d, err
 	}
-	rows, err := q.Query(ctx, `select id, workspace_id from environments where server_id = $1 order by created_at`, serverID)
+	rows, err := q.Query(ctx, `select id, workspace_id, pull_request is not null from environments where server_id = $1 order by created_at`, serverID)
 	if err != nil {
 		return d, err
 	}
-	type env struct{ id, ws uuid.UUID }
+	type env struct {
+		id, ws  uuid.UUID
+		preview bool
+	}
 	var envs []env
 	for rows.Next() {
 		var x env
-		if err := rows.Scan(&x.id, &x.ws); err != nil {
+		if err := rows.Scan(&x.id, &x.ws, &x.preview); err != nil {
 			rows.Close()
 			return d, err
 		}
@@ -139,7 +142,17 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 	}
 	rows.Close()
 	volumes := map[string]bool{}
+	// A preview runs only on a helper that closes it off (#1306); to such a
+	// helper the state lists every preview, so what it has of one not
+	// listed is a deleted preview's.
+	d.Previews = e.d.PreviewWalls != nil && e.d.PreviewWalls(serverID)
 	for _, en := range envs {
+		if en.preview && !d.Previews {
+			continue
+		}
+		if en.preview {
+			d.PreviewEnvironments = append(d.PreviewEnvironments, en.id.String())
+		}
 		svcs, err := services.InEnvironment(ctx, q, en.ws, en.id)
 		if err != nil {
 			return d, err
@@ -172,6 +185,12 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 					return d, fmt.Errorf("%s: %w", s.Name, err)
 				}
 			}
+			if en.preview {
+				if ds.Schedule != "" {
+					continue // previews run no scheduled jobs
+				}
+				ds = AsPreview(ds)
+			}
 			any = true
 			d.Services = append(d.Services, ds)
 			// Where a database that keeps every change sends it: beside
@@ -184,12 +203,20 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 			for _, m := range ds.Volumes {
 				if !volumes[m.Volume] {
 					volumes[m.Volume] = true
-					d.Volumes = append(d.Volumes, proto.Volume{Name: m.Volume, Adopted: m.Adopted, Labels: map[string]string{"stackstead.workspace": en.ws.String(), "stackstead.environment": en.id.String()}})
+					labels := map[string]string{"stackstead.workspace": en.ws.String(), "stackstead.environment": en.id.String()}
+					if en.preview {
+						labels[proto.LabelPreview] = "true" // removed by the helper once the preview is gone
+					}
+					d.Volumes = append(d.Volumes, proto.Volume{Name: m.Volume, Adopted: m.Adopted, Labels: labels})
 				}
 			}
 		}
 		if any {
-			d.Networks = append(d.Networks, proto.Network{Name: NetworkName(en.id), Labels: map[string]string{"stackstead.workspace": en.ws.String(), "stackstead.environment": en.id.String()}})
+			labels := map[string]string{"stackstead.workspace": en.ws.String(), "stackstead.environment": en.id.String()}
+			if en.preview {
+				labels[proto.LabelPreview] = "true"
+			}
+			d.Networks = append(d.Networks, proto.Network{Name: NetworkName(en.id), Labels: labels})
 		}
 		// A restore's test copies, on their own network.
 		copies, err := e.testCopies(ctx, q, en.id)

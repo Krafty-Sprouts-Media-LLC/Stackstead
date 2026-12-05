@@ -203,6 +203,8 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 	walg := &agent.WALG{Dir: filepath.Join(state, "walg")}
 	if d != nil {
 		d.WALSpoolRoot = agent.DefaultWALSpoolRoot
+		// Previews' walls (#1306): iptables, as Docker writes its own.
+		d.Walls = &agent.Walls{Run: agent.ExecCommand, Restore: agent.IptablesRestore}
 	}
 	if err != nil {
 		logger.Printf("Docker is not available (%v), so this server cannot run apps. Install it with the Add server command.", err)

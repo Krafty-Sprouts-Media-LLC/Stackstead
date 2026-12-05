@@ -15,6 +15,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path"
@@ -59,6 +60,13 @@ type Driver struct {
 	// (one per database, by id). A database that sends its changes gets its
 	// own, and nothing else of the helper's.
 	WALSpoolRoot string
+
+	// Walls closes a preview network's bridge off from the server
+	// (agent.Walls). Without it no preview runs here (#1306).
+	Walls interface {
+		Ensure(ctx context.Context, bridge, subnet string) error
+		Remove(ctx context.Context, bridge string)
+	}
 
 	// ooms is when Docker last said each container ran out of memory, so a
 	// one-off already gone can still say why it failed (#306).
@@ -154,18 +162,78 @@ func managedLabels(extra map[string]string) map[string]string {
 // EnsureNetwork creates a private network unless it exists. An existing
 // network of that name that Stackstead did not create is refused.
 func (d *Driver) EnsureNetwork(ctx context.Context, name string, labels map[string]string) error {
+	preview := labels[proto.LabelPreview] == "true"
 	in, err := d.c.NetworkInspect(ctx, name, client.NetworkInspectOptions{})
 	if err == nil {
 		if in.Network.Labels[LabelManaged] != "true" {
 			return fmt.Errorf("network %s: %w", name, ErrNotManaged)
+		}
+		if preview || in.Network.Labels[proto.LabelPreview] == "true" {
+			return d.previewWalls(ctx, name)
 		}
 		return nil
 	}
 	if !cerrdefs.IsNotFound(err) {
 		return err
 	}
-	_, err = d.c.NetworkCreate(ctx, name, client.NetworkCreateOptions{Driver: "bridge", Labels: managedLabels(labels)})
-	return err
+	opts := client.NetworkCreateOptions{Driver: "bridge", Labels: managedLabels(labels)}
+	if preview {
+		// IPv4 only, whatever the daemon's defaults: the walls are IPv4
+		// rules (decision 0014, addition 2). Its bridge has a name the
+		// rules can match.
+		no := false
+		opts.EnableIPv6 = &no
+		opts.Options = map[string]string{"com.docker.network.bridge.name": proto.PreviewBridge(name), "com.docker.network.enable_ipv6": "false"}
+	}
+	if _, err = d.c.NetworkCreate(ctx, name, opts); err != nil {
+		return err
+	}
+	if preview {
+		return d.previewWalls(ctx, name)
+	}
+	return nil
+}
+
+// ErrPreviewUnwalled says a preview would run without its walls, so it doesn't.
+var ErrPreviewUnwalled = errors.New("the server's firewall can't close previews off, so none run here")
+
+// previewWalls checks that preview network name is IPv4 only, on its own
+// bridge, and closed off; a network with IPv6 is removed. Nothing of a
+// preview starts unless it passes.
+func (d *Driver) previewWalls(ctx context.Context, name string) error {
+	in, err := d.c.NetworkInspect(ctx, name, client.NetworkInspectOptions{})
+	if err != nil {
+		return err
+	}
+	n := in.Network
+	if n.Labels[LabelManaged] != "true" || n.Labels[proto.LabelPreview] != "true" {
+		return fmt.Errorf("network %s is not a preview's: %w", name, ErrPreviewUnwalled)
+	}
+	bridge := proto.PreviewBridge(name)
+	if n.Driver != "bridge" || n.Options["com.docker.network.bridge.name"] != bridge {
+		return fmt.Errorf("network %s is not on its own bridge: %w", name, ErrPreviewUnwalled)
+	}
+	var subnet string
+	for _, c := range n.IPAM.Config {
+		if c.Subnet.Addr().Is6() || c.Gateway.Is6() {
+			_, _ = d.c.NetworkRemove(ctx, name, client.NetworkRemoveOptions{})
+			return fmt.Errorf("network %s has IPv6, which the walls don't cover; it was removed: %w", name, ErrPreviewUnwalled)
+		}
+		if c.Subnet.IsValid() && subnet == "" {
+			subnet = c.Subnet.String()
+		}
+	}
+	if n.EnableIPv6 {
+		_, _ = d.c.NetworkRemove(ctx, name, client.NetworkRemoveOptions{})
+		return fmt.Errorf("network %s has IPv6, which the walls don't cover; it was removed: %w", name, ErrPreviewUnwalled)
+	}
+	if subnet == "" || d.Walls == nil {
+		return fmt.Errorf("network %s: %w", name, ErrPreviewUnwalled)
+	}
+	if err := d.Walls.Ensure(ctx, bridge, subnet); err != nil {
+		return fmt.Errorf("%w: %v", ErrPreviewUnwalled, err)
+	}
+	return nil
 }
 
 // EnsureVolume creates a named volume unless it exists. An existing volume of
@@ -253,6 +321,13 @@ func (d *Driver) createWith(ctx context.Context, s proto.DesiredService, name st
 	for k, v := range extraLabels {
 		labels[k] = v
 	}
+	preview, err := d.isPreview(ctx, s)
+	if err != nil {
+		return "", err
+	}
+	if preview {
+		labels[proto.LabelPreview] = "true"
+	}
 	cfg := &container.Config{Image: s.Image, Env: envList(s.Env), Labels: labels, User: s.User}
 	if len(cmd) > 0 {
 		cfg.Cmd = cmd
@@ -309,6 +384,10 @@ func (d *Driver) createWith(ctx context.Context, s proto.DesiredService, name st
 	if tune != nil {
 		tune(hc)
 	}
+	if preview {
+		// Last, so nothing above or a tune lifts them (decision 0014).
+		previewHost(hc)
+	}
 	res, err := d.c.ContainerCreate(ctx, client.ContainerCreateOptions{Name: name, Config: cfg, HostConfig: hc, NetworkingConfig: nc})
 	if err != nil {
 		return "", fmt.Errorf("could not create %s: %w", name, err)
@@ -321,6 +400,76 @@ func (d *Driver) createWith(ctx context.Context, s proto.DesiredService, name st
 		}
 	}
 	return res.ID, nil
+}
+
+// isPreview says whether s runs as a preview: it says so, or its network
+// is a preview's. A preview runs only on its own walled network, with no
+// published port; anything else is refused before a container is made.
+func (d *Driver) isPreview(ctx context.Context, s proto.DesiredService) (bool, error) {
+	onPreview := false
+	if s.Network != "" && s.Network != "host" {
+		in, err := d.c.NetworkInspect(ctx, s.Network, client.NetworkInspectOptions{})
+		if err != nil && !cerrdefs.IsNotFound(err) {
+			return false, err
+		}
+		onPreview = err == nil && in.Network.Labels[proto.LabelPreview] == "true"
+	}
+	if !s.Preview && !onPreview {
+		return false, nil
+	}
+	switch {
+	case s.Network == "" || s.Network == "host":
+		return true, fmt.Errorf("a preview runs only on its own network: %w", ErrPreviewUnwalled)
+	case len(s.Ports) > 0:
+		return true, errors.New("a preview publishes no port on the server")
+	}
+	if err := d.previewWalls(ctx, s.Network); err != nil {
+		return true, err
+	}
+	// Only its own volumes: none of another part's (an adopted one, #227),
+	// no folder of the server's.
+	if len(ArchiveMounts(s, d.WALSpoolRoot)) > 0 {
+		return true, errors.New("a preview mounts no folder of the server")
+	}
+	for _, m := range s.Volumes {
+		in, err := d.c.VolumeInspect(ctx, m.Volume, client.VolumeInspectOptions{})
+		if err != nil {
+			return true, fmt.Errorf("a preview's volume %s: %w", m.Volume, err)
+		}
+		if in.Volume.Labels[LabelManaged] != "true" || in.Volume.Labels[proto.LabelPreview] != "true" {
+			return true, fmt.Errorf("volume %s is not a preview's, so a preview doesn't mount it", m.Volume)
+		}
+	}
+	return true, nil
+}
+
+// previewHost caps a preview container's host settings: its processes,
+// memory and CPU (or lower ones it has), the pinned public resolvers, no
+// published port, no added privilege.
+func previewHost(hc *container.HostConfig) {
+	// Docker never starts a preview by itself (after a reboot, before the
+	// helper has put the walls back): the helper makes a new one, through
+	// the checks above.
+	hc.RestartPolicy = container.RestartPolicy{Name: container.RestartPolicyDisabled}
+	pids := int64(proto.PreviewPids)
+	if hc.PidsLimit == nil || *hc.PidsLimit <= 0 || *hc.PidsLimit > pids {
+		hc.PidsLimit = &pids
+	}
+	if hc.Memory <= 0 || hc.Memory > proto.PreviewMemoryBytes {
+		hc.Memory = proto.PreviewMemoryBytes
+	}
+	if cpu := int64(proto.PreviewCPU * 1e9); hc.NanoCPUs <= 0 || hc.NanoCPUs > cpu {
+		hc.NanoCPUs = cpu
+	}
+	hc.DNS = nil
+	for _, r := range proto.PreviewResolvers {
+		hc.DNS = append(hc.DNS, netip.MustParseAddr(r))
+	}
+	hc.PortBindings = nil
+	hc.PublishAllPorts = false
+	hc.Privileged = false
+	hc.CapAdd = nil
+	hc.Devices = nil
 }
 
 // copyFiles puts variables mounted as files into the container before it
@@ -409,11 +558,25 @@ func (d *Driver) Stop(ctx context.Context, id string, grace time.Duration) error
 // Restart stops the copy (stop signal, up to grace, then kill) and starts the
 // same container again, so its files are kept.
 func (d *Driver) Restart(ctx context.Context, id string, grace time.Duration) error {
-	if _, err := d.inspectManaged(ctx, id); err != nil {
+	in, err := d.inspectManaged(ctx, id)
+	if err != nil {
 		return err
 	}
+	if in.Config.Labels[proto.LabelPreview] == "true" {
+		// A preview starts again only behind its walls, checked now.
+		net := ""
+		if in.HostConfig != nil {
+			net = string(in.HostConfig.NetworkMode)
+		}
+		if net == "" || net == "host" || net == "default" || net == "bridge" {
+			return fmt.Errorf("a preview runs only on its own network: %w", ErrPreviewUnwalled)
+		}
+		if err := d.previewWalls(ctx, net); err != nil {
+			return err
+		}
+	}
 	secs := int((grace + time.Second - 1) / time.Second)
-	_, err := d.c.ContainerRestart(ctx, id, client.ContainerRestartOptions{Timeout: &secs})
+	_, err = d.c.ContainerRestart(ctx, id, client.ContainerRestartOptions{Timeout: &secs})
 	return err
 }
 
@@ -456,6 +619,56 @@ func (d *Driver) RemoveNetwork(ctx context.Context, name string) error {
 	}
 	_, err = d.c.NetworkRemove(ctx, name, client.NetworkRemoveOptions{})
 	return err
+}
+
+// RemovePreviews removes what deleted previews left on the server (#1306):
+// each preview network not in keepNetworks that no container is on, with
+// its firewall rules, and each preview volume not in keepVolumes (Docker
+// refuses one a container still uses). Nothing of a preview environment in
+// keepEnvironments goes, even unlisted (a stopped database's volume). Only what Stackstead made for a
+// preview is ever touched: both labels are checked.
+func (d *Driver) RemovePreviews(ctx context.Context, keepNetworks, keepVolumes, keepEnvironments map[string]bool) error {
+	f := client.Filters{}.Add("label", LabelManaged+"=true").Add("label", proto.LabelPreview+"=true")
+	var errs []error
+	nets, err := d.c.NetworkList(ctx, client.NetworkListOptions{Filters: f})
+	if err != nil {
+		return err
+	}
+	for _, n := range nets.Items {
+		if keepNetworks[n.Name] || keepEnvironments[n.Labels[proto.LabelEnvironment]] || n.Labels[LabelManaged] != "true" || n.Labels[proto.LabelPreview] != "true" {
+			continue
+		}
+		in, err := d.c.NetworkInspect(ctx, n.Name, client.NetworkInspectOptions{})
+		if err != nil {
+			if !cerrdefs.IsNotFound(err) {
+				errs = append(errs, err)
+			}
+			continue
+		}
+		if len(in.Network.Containers) > 0 {
+			continue // its containers go first; the next heal takes it
+		}
+		if _, err := d.c.NetworkRemove(ctx, n.Name, client.NetworkRemoveOptions{}); err != nil && !cerrdefs.IsNotFound(err) {
+			errs = append(errs, fmt.Errorf("could not remove preview network %s: %w", n.Name, err))
+			continue
+		}
+		if d.Walls != nil {
+			d.Walls.Remove(ctx, proto.PreviewBridge(n.Name))
+		}
+	}
+	vols, err := d.c.VolumeList(ctx, client.VolumeListOptions{Filters: f})
+	if err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+	for _, v := range vols.Items {
+		if keepVolumes[v.Name] || keepEnvironments[v.Labels[proto.LabelEnvironment]] || v.Labels[LabelManaged] != "true" || v.Labels[proto.LabelPreview] != "true" {
+			continue
+		}
+		if _, err := d.c.VolumeRemove(ctx, v.Name, client.VolumeRemoveOptions{}); err != nil && !cerrdefs.IsNotFound(err) && !cerrdefs.IsConflict(err) {
+			errs = append(errs, fmt.Errorf("could not remove preview volume %s: %w", v.Name, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Resolve returns the addresses of the running copies of one version (an

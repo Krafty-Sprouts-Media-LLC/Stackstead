@@ -78,8 +78,12 @@ type EngineDeps struct {
 	Pool *pgxpool.Pool
 	Box  *secrets.Box
 	Hub  Sender
-	Now  func() time.Time
-	Logf func(string, ...any)
+	// PreviewWalls says whether a server's helper closes previews off
+	// (proto.HelperCaps.PreviewWalls); a preview runs nowhere else. Nil:
+	// no server does.
+	PreviewWalls func(server uuid.UUID) bool
+	Now          func() time.Time
+	Logf         func(string, ...any)
 	// Checks are more pre-deploy checks (image, platform, domains...).
 	Checks []Check
 	// Automatic gives a service's automatic variables (database URLs, PUBLIC_URL).
