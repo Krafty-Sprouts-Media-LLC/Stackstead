@@ -65,6 +65,11 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			name + " has lost no process to the out-of-memory killer for 30 minutes, back after " + after + ".",
 			"Its processes finish what they start.",
 			"Nothing to do."
+	case KindMemoryGrowing:
+		return "Memory steady again: " + name,
+			"The copy of " + name + " that kept growing has stopped growing, or was restarted, after " + after + ".",
+			"It is no longer heading for its limit.",
+			"Nothing to do."
 	case KindServerOOM:
 		return "Memory enough again: " + name,
 			name + " has not run out of memory for 30 minutes, back after " + after + ".",
