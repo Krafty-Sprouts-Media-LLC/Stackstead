@@ -72,8 +72,11 @@ type Engine struct {
 	// helper removes the preview's network, firewall rules and volumes. Its
 	// app-domain DNS records are removed then too (the record sync).
 	Gone func(ctx context.Context, server uuid.UUID) error
-	Now  func() time.Time
-	Logf func(string, ...any)
+	// Deploy deploys a preview's copy at its commit
+	// (deploys.Engine.DeployPreview). Nil: copies are made but not deployed.
+	Deploy func(ctx context.Context, ws, env uuid.UUID, sha string) (uuid.UUID, error)
+	Now    func() time.Time
+	Logf   func(string, ...any)
 }
 
 func (e *Engine) now() time.Time {

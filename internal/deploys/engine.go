@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -525,7 +526,7 @@ func (e *Engine) within(ctx context.Context, q db.Querier) (tx pgx.Tx, own bool,
 // deploy Stackstead starts itself (moving apps over from Dokploy).
 func refuses(req Request) bool {
 	switch req.Trigger {
-	case TriggerGit, TriggerRegistry, TriggerRestore, TriggerRefresh:
+	case TriggerGit, TriggerRegistry, TriggerRestore, TriggerRefresh, TriggerPreview:
 		return false
 	case TriggerDashboard:
 		return req.Actor.Kind != actions.ActorSystem
@@ -1098,6 +1099,11 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		res, err := variables.Resolve(ctx, q, e.d.Box, s.WorkspaceID, s.ID, auto, which)
 		if err != nil {
 			return nil, err
+		}
+		if outside, err := previewOutside(ctx, q, s.EnvironmentID); err != nil {
+			return nil, err
+		} else if outside {
+			res = stackOwnOnly(res)
 		}
 		snap.Automatic = filledBy(res)
 		image := snap.Image + ":" + snap.Tag
@@ -2263,6 +2269,15 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			}
 			if src.ProjectID != to.ProjectID || src.ID == to.ID {
 				return actions.Result{}, actions.Invalid("Promote to another environment of the same project.")
+			}
+			// A preview runs a pull request's code, built apart and walled: it
+			// is never taken into another copy (#1306, Opus review of 4c-2b).
+			var preview *int
+			if err := tx.QueryRow(ctx, `select pull_request from environments where id = $1`, src.ID).Scan(&preview); err != nil {
+				return actions.Result{}, err
+			}
+			if preview != nil {
+				return actions.Result{}, actions.Invalid("This copy is the preview of pull request #" + strconv.Itoa(*preview) + ": its code is never promoted. Merge the pull request and deploy that.")
 			}
 			dest, err := services.InEnvironment(ctx, tx, c.WorkspaceID, to.ID)
 			if err != nil {

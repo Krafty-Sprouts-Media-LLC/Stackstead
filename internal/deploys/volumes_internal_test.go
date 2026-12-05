@@ -206,3 +206,17 @@ func TestDeletedAppHeldWithoutParts(t *testing.T) {
 		t.Fatalf("made after it was deleted: %+v", hs)
 	}
 }
+
+// A preview's volume holds a pull request's data: it is never offered as
+// a part's (#1400, 7).
+func TestPreviewVolumesNeverOffered(t *testing.T) {
+	f := folderFacts{part: "postgres", seen: map[string][]string{}, others: map[string]bool{}, own: map[string]bool{}, since: t0}
+	f.found = proto.ImageFolders{Unmounted: []proto.VolumeInfo{
+		{Name: anonName("a"), CreatedAt: t0.Add(time.Hour), Labels: map[string]string{proto.LabelPreview: "true"}},
+		{Name: anonName("b"), CreatedAt: t0.Add(time.Hour)},
+	}}
+	got := f.candidates("/var/lib/postgresql/data")
+	if len(got) != 1 || got[0].Name != anonName("b") {
+		t.Fatalf("offered %+v", got)
+	}
+}

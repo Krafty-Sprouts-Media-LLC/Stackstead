@@ -99,6 +99,11 @@ func (e *Engine) liveService(ctx context.Context, q db.Querier, s services.Servi
 	if err != nil {
 		return proto.DesiredService{}, variables.Resolved{}, err
 	}
+	if outside, err := previewOutside(ctx, q, s.EnvironmentID); err != nil {
+		return proto.DesiredService{}, variables.Resolved{}, err
+	} else if outside {
+		res = stackOwnOnly(res) // an outside pull request's preview: Stackstead's own values only
+	}
 	image := s.LiveImage + ":" + s.LiveTag
 	auth, err := e.auth(ctx, q, s.WorkspaceID, image)
 	if err != nil {
@@ -161,6 +166,12 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 		if err != nil {
 			return d, err
 		}
+		outside := false
+		if en.preview {
+			if outside, err = previewOutside(ctx, q, en.id); err != nil {
+				return d, err
+			}
+		}
 		any := false
 		for _, s := range svcs {
 			ds, ok := overrides[s.ID]
@@ -181,7 +192,14 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 					continue
 				}
 				// What its last deploy sent, never values that changed since (#133).
-				if ds, err = e.runningService(ctx, q, s, rec); err != nil {
+				// An outside pull request's preview gets Stackstead's own values
+				// only, read now, even if its pull request turned outside after
+				// a deploy with the app's (owner's review of #1409, 2).
+				if outside {
+					if ds, _, err = e.liveService(ctx, q, s); err != nil {
+						return d, fmt.Errorf("%s: %w", s.Name, err)
+					}
+				} else if ds, err = e.runningService(ctx, q, s, rec); err != nil {
 					return d, fmt.Errorf("%s: %w", s.Name, err)
 				}
 			}

@@ -253,7 +253,8 @@ func TestMake_FailedLeavesNothing(t *testing.T) {
 	}
 }
 
-// Nothing deploys a preview copy yet: by hand or any other way.
+// Nothing but the previews engine deploys a preview copy: not by hand, not
+// any other trigger.
 func TestMake_NothingDeploysACopy(t *testing.T) {
 	fl := following(t)
 	ctx := context.Background()

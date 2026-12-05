@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -408,6 +409,9 @@ func (d *Driver) createWith(ctx context.Context, s proto.DesiredService, name st
 	case preview:
 		// Last, so nothing above or a tune lifts them (decision 0019).
 		previewHost(hc)
+		if err := d.previewImageVolumes(ctx, s.Image, labels, hc); err != nil {
+			return "", err
+		}
 	}
 	res, err := d.c.ContainerCreate(ctx, client.ContainerCreateOptions{Name: name, Config: cfg, HostConfig: hc, NetworkingConfig: nc})
 	if err != nil {
@@ -693,6 +697,37 @@ func (d *Driver) Restart(ctx context.Context, id string, grace time.Duration) er
 	secs := int((grace + time.Second - 1) / time.Second)
 	_, err = d.c.ContainerRestart(ctx, id, client.ContainerRestartOptions{Timeout: &secs})
 	return err
+}
+
+// previewImageVolumes gives each folder a preview's image keeps (its
+// VOLUME lines) that no mount covers a volume labelled as the preview's,
+// rather than the unlabelled one Docker would make: it goes when the
+// preview is deleted, and is never offered as another part's data (#1400,
+// 7).
+func (d *Driver) previewImageVolumes(ctx context.Context, image string, labels map[string]string, hc *container.HostConfig) error {
+	in, err := d.c.ImageInspect(ctx, image)
+	if err != nil {
+		return fmt.Errorf("could not read the preview's image %s: %w", image, err)
+	}
+	if in.Config == nil {
+		return nil
+	}
+	folders := make([]string, 0, len(in.Config.Volumes))
+	for f := range in.Config.Volumes {
+		folders = append(folders, f)
+	}
+	slices.Sort(folders)
+	vl := map[string]string{LabelManaged: "true", proto.LabelPreview: "true"}
+	if env := labels[proto.LabelEnvironment]; env != "" {
+		vl[proto.LabelEnvironment] = env
+	}
+	for _, f := range folders {
+		if slices.ContainsFunc(hc.Mounts, func(m mount.Mount) bool { return path.Clean(m.Target) == path.Clean(f) }) {
+			continue
+		}
+		hc.Mounts = append(hc.Mounts, mount.Mount{Type: mount.TypeVolume, Target: f, VolumeOptions: &mount.VolumeOptions{Labels: maps.Clone(vl)}})
+	}
+	return nil
 }
 
 // RemoveWithVolumes deletes a copy and its anonymous volumes (docker rm
