@@ -193,7 +193,10 @@ Numbers 00120 and 00121 are #306's and #308's. Before the PR is ready I will che
 - **A part volume at a parent folder does not cover the image's folder.** Docker still mounts an anonymous volume at the exact folder, over the parent's. So such a folder gets its own line, like one nothing covers.
 - **The part settings have no Storage group.** The image-folder lines sit beside the Volumes line, in **Memory, CPU & copies**.
 - **Moves (#1336) are not built yet,** so nothing a move names is checked. The check joins the list when moves land.
-- **The deleted-app rule is broad.** A deleted app whose backups are kept holds back every unmounted anonymous volume made before it was deleted, on any server of a workspace it had an environment in. It cannot say which server it ran on once its environments are gone.
+- **The deleted-app rule is broad.** A deleted app whose backups are kept holds back every unmounted anonymous volume made before it was deleted, on any server of a workspace it had an environment in, including volumes made before Stackstead first ran a part there. It cannot say which server it ran on, or when it first deployed, once its environments are gone.
+- **Only a deploy marks a volume adopted.** Settings saved by a person, a new part or an import keep the marks only as the last deploy left them, so nobody can mount a volume of their choosing by calling it adopted. Only a volume Docker named itself can be adopted; the helper refuses any other.
+- **Copies are checked on every deploy** of a part whose image keeps a folder, copies read from a variable included, before anything is saved.
+- **Don't keep** stops mounting the volume made or adopted for that folder. That volume is not removed: an adopted one stays on record as the part's, so it is never offered either.
 - **The deploy's question is a step of its own,** "Image folders", after the image is downloaded.
 
 ## Questions for review

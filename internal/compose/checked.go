@@ -27,6 +27,7 @@ func checkPlanned(ps PlannedService) (string, services.Settings, error) {
 		}
 	}
 	st := ps.Settings
+	st.KeepDeployFacts(services.Settings{}) // only a deploy says which volumes were adopted (#227)
 	if err := st.Check(); err != nil {
 		return "", ps.Settings, actions.Invalid(ps.Name + ": " + err.Error())
 	}

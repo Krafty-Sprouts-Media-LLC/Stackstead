@@ -16,6 +16,7 @@ import (
 	"github.com/robfig/cron/v3"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // Limits and defaults (design section 9).
@@ -103,6 +104,36 @@ type AskVolume struct {
 	Changed time.Time `json:"changed,omitempty"`
 	// Own: held back before as maybe this part's own data.
 	Own bool `json:"own,omitempty"`
+}
+
+// KeepDeployFacts undoes what a person's settings say that only a deploy
+// may say (#227): which volumes were made or adopted for a folder the image
+// keeps (Image, Adopted), and which folders the image keeps and what a
+// deploy asked about them (Path, Inside, Ask). A volume keeps its marks only
+// when before has the same volume, at the same path, with the same marks; a
+// folder keeps only the person's choices, Keep and Use. So nobody can mount
+// a volume of their choosing by calling it adopted.
+func (s *Settings) KeepDeployFacts(before Settings) {
+	for i := range s.Volumes {
+		v := &s.Volumes[i]
+		if !v.Image && !v.Adopted {
+			continue
+		}
+		if !slices.ContainsFunc(before.Volumes, func(b Volume) bool {
+			return b.Name == v.Name && b.Path == v.Path && b.Image == v.Image && b.Adopted == v.Adopted
+		}) {
+			v.Image, v.Adopted = false, false
+		}
+	}
+	var folders []ImageFolder
+	for _, b := range before.ImageFolders {
+		f := b
+		if i := slices.IndexFunc(s.ImageFolders, func(x ImageFolder) bool { return x.Path == b.Path }); i >= 0 {
+			f.Keep, f.Use = s.ImageFolders[i].Keep, s.ImageFolders[i].Use
+		}
+		folders = append(folders, f)
+	}
+	s.ImageFolders = folders
 }
 
 // KeptImageFolders are the image's folders that keep their data: each has
@@ -196,6 +227,7 @@ func ParseSettings(raw json.RawMessage) (Settings, error) {
 			return Settings{}, actions.Invalid("Some settings are not in the expected format: " + err.Error())
 		}
 	}
+	s.KeepDeployFacts(Settings{}) // a new part has no deploy yet
 	return s, s.Check()
 }
 
@@ -310,7 +342,12 @@ func (s *Settings) Check() error {
 	}
 	for i := range s.Volumes {
 		v := &s.Volumes[i]
-		if !volumeName.MatchString(v.Name) {
+		switch {
+		case v.Adopted && !v.Image:
+			return actions.Invalid("Only a folder the image keeps can use a volume that was already there.")
+		case v.Adopted && !proto.IsAnonVolume(v.Name):
+			return actions.Invalid("A volume that was already there is one Docker named itself (64 letters and digits).")
+		case !v.Adopted && !volumeName.MatchString(v.Name):
 			return actions.Invalid("Volume names use lowercase letters, digits, dots, dashes and underscores.")
 		}
 		if !strings.HasPrefix(v.Path, "/") {

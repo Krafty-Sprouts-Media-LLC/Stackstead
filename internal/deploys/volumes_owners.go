@@ -181,15 +181,25 @@ func (h holder) words() string {
 // unmounted anonymous volume may be the data of: it was made while the part
 // existed, the part's image keeps a folder it has no recorded or adopted
 // volume for, or what its image keeps is unknown. Volumes made before
-// Stackstead first ran a part on the server are never held.
+// Stackstead first ran a part on the server are held only for a deleted app.
 func (o volumeOwners) heldBy(v proto.VolumeInfo, images map[string]proto.ImageKeeps) []holder {
-	if !proto.IsAnonVolume(v.Name) || len(v.MountedBy) > 0 || o.serverFirst.IsZero() || v.CreatedAt.Before(o.serverFirst) {
+	if !proto.IsAnonVolume(v.Name) || len(v.MountedBy) > 0 {
 		return nil
 	}
 	if _, ok := o.recorded[v.Name]; ok {
 		return nil // its owner is on record
 	}
 	var out []holder
+	// A deleted app's parts and deploys are gone, so the first-deploy cutoff
+	// below knows nothing of it: its rule comes first.
+	for _, d := range o.deletedKept {
+		if !v.CreatedAt.After(d.at) {
+			out = append(out, holder{name: d.name})
+		}
+	}
+	if o.serverFirst.IsZero() || v.CreatedAt.Before(o.serverFirst) {
+		return out
+	}
 	for _, s := range o.parts {
 		if !heldStopped(s) {
 			continue
@@ -202,11 +212,6 @@ func (o volumeOwners) heldBy(v proto.VolumeInfo, images map[string]proto.ImageKe
 			continue
 		}
 		out = append(out, holder{id: s.ID, name: s.Name, since: o.stoppedSince[s.ID]})
-	}
-	for _, d := range o.deletedKept {
-		if !v.CreatedAt.After(d.at) {
-			out = append(out, holder{name: d.name})
-		}
 	}
 	return out
 }

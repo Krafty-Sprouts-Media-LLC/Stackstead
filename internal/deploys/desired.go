@@ -74,8 +74,10 @@ func toDesired(s services.Service, image string, st services.Settings, res varia
 	}
 	// A kept image folder is one folder for every copy: never two at once
 	// (#227; two or more copies are refused in Settings.Check).
+	// A deploy with more copies is refused at its image-folders step; this
+	// holds even when that step could not read the image.
 	if len(st.KeptImageFolders()) > 0 {
-		d.OneCopyAtATime = true
+		d.OneCopyAtATime, d.Replicas = true, min(d.Replicas, 1)
 	}
 	d.DropFolders = st.DropFolders()
 	for _, p := range st.Ports {

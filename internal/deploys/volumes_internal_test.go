@@ -92,10 +92,9 @@ func TestKeptFolderRefusesCopies(t *testing.T) {
 	if err := st.Check(); err == nil || !strings.Contains(err.Error(), "It runs 3 copies, and the image keeps /data: every copy would write the same folder.") {
 		t.Fatalf("3 copies: %v", err)
 	}
-	st.Replicas = 1
 	d := toDesired(services.Service{}, "img", st, variables.Resolved{}, nil)
-	if !d.OneCopyAtATime {
-		t.Fatal("a kept folder runs one copy at a time")
+	if !d.OneCopyAtATime || d.Replicas != 1 {
+		t.Fatalf("a kept folder runs one copy at a time: %+v", d)
 	}
 }
 
@@ -143,5 +142,59 @@ func TestSortVolumes(t *testing.T) {
 	l.Worker, l.Swarm = false, "locked"
 	if v := sortVolumes("edge-01", l, o, nil, nil); !strings.HasPrefix(v.Blocked, "edge-01 is in a Swarm that is locked") {
 		t.Fatalf("locked: %s", v.Blocked)
+	}
+}
+
+// An adopted volume passes Check (its name is Docker's 64 characters), and
+// Don't keep stops mounting a folder's volume, so copies are allowed again.
+func TestAdoptedFoldersCheckAndDontKeep(t *testing.T) {
+	folder := "/var/lib/postgresql/data"
+	f := folderFacts{part: "postgres", seen: map[string][]string{}, others: map[string]bool{}, own: map[string]bool{}, since: t0,
+		found: proto.ImageFolders{Folders: []string{folder}, Copies: []proto.AnonMount{{Folder: folder, Volume: anonName("c")}}}}
+	p := planFolders(services.Defaults(), f)
+	if err := p.st.Check(); err != nil || !p.st.Volumes[0].Adopted {
+		t.Fatalf("adopted: %v %+v", err, p.st.Volumes)
+	}
+	st := p.st
+	st.ImageFolders[0].Keep = false
+	d := planFolders(st, f)
+	if len(d.st.Volumes) != 0 || !d.changed || len(d.st.KeptImageFolders()) != 0 || d.st.DropFolders()[0] != folder {
+		t.Fatalf("don't keep: %+v", d.st)
+	}
+	// A named volume called adopted is refused: only Docker's own names.
+	bad := services.Defaults()
+	bad.Volumes = []services.Volume{{Name: "stackstead-proxy-data", Path: "/x", Image: true, Adopted: true}}
+	if err := bad.Check(); err == nil {
+		t.Fatal("a named volume passed as adopted")
+	}
+}
+
+// A person's settings cannot say a volume was adopted, nor add a folder or
+// a question; they keep only Keep and Use.
+func TestKeepDeployFacts(t *testing.T) {
+	before := services.Defaults()
+	before.Volumes = []services.Volume{{Name: anonName("a"), Path: "/data", Image: true, Adopted: true}}
+	before.ImageFolders = []services.ImageFolder{{Path: "/data", Keep: true, Ask: []services.AskVolume{{Name: anonName("b")}}}}
+	in := before
+	in.Volumes = []services.Volume{{Name: anonName("a"), Path: "/data", Image: true, Adopted: true}, {Name: "stackstead-proxy-data", Path: "/x", Image: true, Adopted: true}}
+	in.ImageFolders = []services.ImageFolder{{Path: "/data", Keep: false, Use: "empty", Ask: []services.AskVolume{{Name: anonName("c")}}}, {Path: "/other", Keep: true}}
+	in.KeepDeployFacts(before)
+	if !in.Volumes[0].Adopted || in.Volumes[1].Adopted || in.Volumes[1].Image {
+		t.Fatalf("volumes: %+v", in.Volumes)
+	}
+	if len(in.ImageFolders) != 1 || in.ImageFolders[0].Keep || in.ImageFolders[0].Use != "empty" || in.ImageFolders[0].Ask[0].Name != anonName("b") {
+		t.Fatalf("folders: %+v", in.ImageFolders)
+	}
+}
+
+// A kept deleted app holds back its anonymous volumes even when no part on
+// the server ever deployed (its own parts and deploys went with it).
+func TestDeletedAppHeldWithoutParts(t *testing.T) {
+	o := volumeOwners{recorded: map[string]uuid.UUID{}, deletedKept: []deletedApp{{name: "shop", at: t0.Add(24 * time.Hour)}}}
+	if hs := o.heldBy(proto.VolumeInfo{Name: anonName("a"), CreatedAt: t0}, nil); len(hs) != 1 || hs[0].words() != "may be the deleted app shop's data" {
+		t.Fatalf("held: %+v", hs)
+	}
+	if hs := o.heldBy(proto.VolumeInfo{Name: anonName("a"), CreatedAt: t0.Add(48 * time.Hour)}, nil); len(hs) != 0 {
+		t.Fatalf("made after it was deleted: %+v", hs)
 	}
 }

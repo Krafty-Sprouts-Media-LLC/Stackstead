@@ -76,8 +76,15 @@ func planFolders(st services.Settings, f folderFacts) folderPlan {
 			x := st.ImageFolders[prev]
 			has := slices.ContainsFunc(p.st.Volumes, func(v services.Volume) bool { return v.Image && v.Path == path })
 			switch {
-			case !x.Keep || has:
-				folders = append(folders, services.ImageFolder{Path: path, Keep: x.Keep})
+			case !x.Keep:
+				// Don't keep: the folder starts empty in each new copy. A volume
+				// made or adopted for it before is no longer mounted; it is not
+				// removed (an adopted one stays on record as the part's).
+				p.st.Volumes = slices.DeleteFunc(p.st.Volumes, func(v services.Volume) bool { return v.Image && v.Path == path })
+				folders = append(folders, services.ImageFolder{Path: path})
+				continue
+			case has:
+				folders = append(folders, services.ImageFolder{Path: path, Keep: true})
 				continue
 			case x.Use == "empty":
 				p.newVolume(f.part, path)
@@ -312,6 +319,15 @@ func (r *deployRun) imageFolders(ctx context.Context, plans []Plan, server uuid.
 			}
 		}
 		plan := planFolders(p.Snapshot.Settings, f)
+		// Checked on every deploy, before anything is saved: settings that
+		// cannot run (2 or more copies on a kept folder) are never stored,
+		// and a part saved that way earlier is refused here too.
+		// Copies read from a variable (#1236) count too.
+		check := plan.st
+		check.Replicas = max(check.Replicas, p.Desired.Replicas)
+		if err := check.Check(); err != nil {
+			return stepError{"folders", p.Service.Name + ": " + err.Error()}
+		}
 		for _, n := range plan.notes {
 			r.log("%s: %s", p.Service.Name, n)
 		}
@@ -326,9 +342,6 @@ func (r *deployRun) imageFolders(ctx context.Context, plans []Plan, server uuid.
 		}
 		if !plan.changed {
 			continue
-		}
-		if err := plan.st.Check(); err != nil {
-			return stepError{"folders", p.Service.Name + ": " + err.Error()}
 		}
 		p.Snapshot.Settings = plan.st
 		if sn, ok := snaps[p.Service.ID]; ok {
@@ -351,7 +364,7 @@ func applyFolders(d *proto.DesiredService, s services.Service, st services.Setti
 		d.Volumes = append(d.Volumes, proto.Mount{Volume: PartVolume(s.EnvironmentID, v), Path: v.Path, ReadOnly: v.ReadOnly, Adopted: v.Adopted})
 	}
 	if len(st.KeptImageFolders()) > 0 {
-		d.OneCopyAtATime = true
+		d.OneCopyAtATime, d.Replicas = true, min(d.Replicas, 1)
 	}
 	d.DropFolders = st.DropFolders()
 }

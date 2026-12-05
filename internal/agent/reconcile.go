@@ -522,6 +522,11 @@ func (r *Reconciler) retire(ctx context.Context, s proto.DesiredService, c proto
 // ensureVolume is EnsureVolume, except that an adopted volume, which has
 // no Stackstead label, is used as it is (#227).
 func (r *Reconciler) ensureVolume(ctx context.Context, name string, labels map[string]string, adopted bool) error {
+	if adopted && !proto.IsAnonVolume(name) {
+		// Only a volume Docker named itself is ever adopted: never the web
+		// proxy's, another environment's or other software's named volume.
+		return fmt.Errorf("the volume %s cannot be adopted: only a volume Docker named itself can", name)
+	}
 	err := r.Driver.EnsureVolume(ctx, name, labels)
 	if adopted && errors.Is(err, docker.ErrNotManaged) {
 		return nil
