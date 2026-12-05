@@ -75,6 +75,8 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 - `internal/loglevel`: works out how serious a line of app output is.
 - `internal/metrics`: stores the samples helpers send, and the control server's samples of its own machine, and answers range queries for the charts.
 - `internal/machine`: reads the machine it runs on (CPU, memory, disk, network); the helper and the control server both use it.
+- `internal/moves`: the record of moving an environment to another server (#546) and the lock that holds its backups, deploys, restores and database work while it moves.
+- `internal/movecheck`: the check before a move starts: room on the new server, storage, what is under way, the quiet time's estimate, and a look inside the databases on the old one.
 - `internal/alerts`: one row per problem, said through the notification outbox.
 - `internal/notify`: email and Telegram messages in the four-field style.
 
