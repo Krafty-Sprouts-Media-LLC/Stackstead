@@ -5,6 +5,7 @@ package deploys_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -133,9 +134,22 @@ func TestBuildPush_NeverFromAPreview(t *testing.T) {
 // A preview never gets the source's adopted volume (#227): a new one of
 // its own when copied, and none if an admin adopts one later.
 func TestPreview_NoAdoptedVolume(t *testing.T) {
-	st := deploys.PreviewSettings(services.Settings{Volumes: []services.Volume{{Name: "3f2a9c", Path: "/data", Adopted: true}}})
-	if st.Volumes[0].Adopted {
-		t.Fatal("a preview copy keeps the source's adopted volume")
+	anon := strings.Repeat("3f2a9c0d", 8) // Docker's 64 hex characters
+	src := services.Defaults()
+	src.Volumes = []services.Volume{{Name: anon, Path: "/data", Image: true, Adopted: true}}
+	src.ImageFolders = []services.ImageFolder{{Path: "/data", Keep: true, Use: anon, Was: anon, Ask: []services.AskVolume{{}}}}
+	st := deploys.PreviewSettings(src)
+	if v := st.Volumes[0]; v.Adopted || v.Name != "data-3f2a9c0d3f2a" {
+		t.Fatalf("a preview copy's volume: %+v", v)
+	}
+	if f := st.ImageFolders[0]; f.Use != "" || f.Was != "" || len(f.Ask) != 0 {
+		t.Fatalf("image folder still names the source's volumes: %+v", f)
+	}
+	if err := st.Check(); err != nil {
+		t.Fatalf("a preview copy's settings don't pass the deploy's check: %v", err)
+	}
+	if !src.Volumes[0].Adopted || src.ImageFolders[0].Use != anon {
+		t.Fatal("PreviewSettings changed the source's settings")
 	}
 	ds := deploys.AsPreview(proto.DesiredService{Volumes: []proto.Mount{{Volume: "3f2a9c", Path: "/data", Adopted: true}, {Volume: "ss-vol-x-data", Path: "/x"}}})
 	if len(ds.Volumes) != 1 || ds.Volumes[0].Volume != "ss-vol-x-data" {

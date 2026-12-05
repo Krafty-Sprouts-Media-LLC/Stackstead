@@ -59,11 +59,25 @@ func PreviewSettings(s services.Settings) services.Settings {
 		delete(s.FromVars, services.FromReplicas)
 	}
 	// A volume the source adopted (#227) is that part's own Docker volume,
-	// by its name: a preview gets a new, empty one of its own instead.
+	// by its name: a preview gets a new, empty one of its own instead,
+	// named as a revived part's is (data-<first 12 characters>).
 	if len(s.Volumes) > 0 {
 		s.Volumes = slices.Clone(s.Volumes)
 		for i := range s.Volumes {
-			s.Volumes[i].Adopted = false
+			if v := &s.Volumes[i]; v.Adopted {
+				if proto.IsAnonVolume(v.Name) {
+					v.Name = "data-" + v.Name[:12]
+				}
+				v.Adopted = false
+			}
+		}
+	}
+	// Its image folders' answers name the source's volumes: none of them.
+	if len(s.ImageFolders) > 0 {
+		s.ImageFolders = slices.Clone(s.ImageFolders)
+		for i := range s.ImageFolders {
+			f := &s.ImageFolders[i]
+			f.Ask, f.Use, f.Was = nil, "", ""
 		}
 	}
 	return s
