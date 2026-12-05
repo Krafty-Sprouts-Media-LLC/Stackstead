@@ -1,0 +1,82 @@
+// A pull request's preview copy (#1306, decision 0014 "The copy"): made by
+// the same code as environment.copy, with what a preview drops or caps.
+package deploys
+
+import (
+	"context"
+	"maps"
+	"strconv"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+)
+
+// A preview part's limits, or its source's when lower (question 8).
+const (
+	PreviewMemoryBytes = 512 << 20
+	PreviewCPU         = 0.5
+	PreviewPids        = 256
+)
+
+// PreviewSettings are a part's settings as a preview runs it: one replica,
+// no published host ports, and the preview limits or the source's lower
+// ones. Settings a Compose file wrote with a variable for these are
+// dropped, so a variable can't lift them.
+func PreviewSettings(s services.Settings) services.Settings {
+	s.Replicas = 1
+	s.Ports = nil
+	s.MemoryBytes, s.CPU = previewMemory(s.MemoryBytes), previewCPU(s.CPU)
+	if s.FromVars != nil {
+		s.FromVars = maps.Clone(s.FromVars)
+		delete(s.FromVars, services.FromMemory)
+		delete(s.FromVars, services.FromCPU)
+		delete(s.FromVars, services.FromReplicas)
+	}
+	return s
+}
+
+func previewMemory(b int64) int64 {
+	if b <= 0 || b > PreviewMemoryBytes {
+		return PreviewMemoryBytes
+	}
+	return b
+}
+
+func previewCPU(c float64) float64 {
+	if c <= 0 || c > PreviewCPU {
+		return PreviewCPU
+	}
+	return c
+}
+
+// PreviewCopy is a made preview copy.
+type PreviewCopy struct {
+	EnvironmentID uuid.UUID
+	NotRun        []string // parts left out: scheduled jobs
+	Summary       string   // for Activity
+}
+
+// CopyForPreview makes pull request number's preview copy, pr-<number>, of
+// from on its server, in tx. An outside pull request's copy gets none of
+// the app's variables; an inside one's gets them, with only the secrets
+// let into previews, and none at all when from is production.
+func CopyForPreview(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws uuid.UUID, from projects.Environment, number int, outside bool) (PreviewCopy, error) {
+	var production bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from projects where id = $1 and production_env_id = $2)`, from.ProjectID, from.ID).Scan(&production); err != nil {
+		return PreviewCopy{}, err
+	}
+	c := actions.Call{Actor: actions.Actor{Kind: actions.ActorSystem}, WorkspaceID: ws}
+	// Production's secret values never reach a preview: from production,
+	// an inside pull request gets the plain variables only.
+	res, notRun, err := copyEnv(ctx, tx, box, c, from, "pr-"+strconv.Itoa(number), from.ServerID,
+		copyOptions{pullRequest: number, outside: outside, noSecrets: production})
+	if err != nil {
+		return PreviewCopy{}, err
+	}
+	return PreviewCopy{EnvironmentID: res.Output.(map[string]any)["id"].(uuid.UUID), NotRun: notRun, Summary: res.Activity.Summary}, nil
+}

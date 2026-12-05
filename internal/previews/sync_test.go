@@ -88,7 +88,7 @@ func following(t *testing.T) *follow {
 	f.must(t, as(tenancy.RoleAdmin), "previews.set", map[string]any{"projectId": f.project, "on": true})
 	g := &gh{prs: map[int]github.PullRequest{}}
 	fl := &follow{fixture: f, gh: g, now: time.Now()}
-	fl.eng = &previews.Engine{Pool: f.pool, Pull: g.pull, Now: func() time.Time { return fl.now }}
+	fl.eng = &previews.Engine{Pool: f.pool, Pull: g.pull, Box: f.box, Now: func() time.Time { return fl.now }}
 	return fl
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -130,6 +131,16 @@ type BuiltImage struct {
 
 // Create records a new (queued) deployment.
 func Create(ctx context.Context, q db.Querier, d Deployment) (uuid.UUID, error) {
+	// A preview deploys only its pull request's commit, through the previews
+	// engine (#1306); until that lands, nothing deploys one (00130 holds it
+	// in the database too).
+	var preview *int
+	if err := q.QueryRow(ctx, `select pull_request from environments where id = $1`, d.EnvironmentID).Scan(&preview); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, err
+	}
+	if preview != nil {
+		return uuid.Nil, actions.Invalid("This copy is the preview of pull request #" + strconv.Itoa(*preview) + ": it deploys only that pull request's commits, never by hand.")
+	}
 	id := uuid.Must(uuid.NewV7())
 	if d.ServiceIDs == nil {
 		d.ServiceIDs = []uuid.UUID{}
