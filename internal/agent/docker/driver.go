@@ -315,7 +315,8 @@ func (d *Driver) createWith(ctx context.Context, s proto.DesiredService, name st
 	}
 	if len(s.Files) > 0 {
 		if err := d.copyFiles(ctx, res.ID, s.Files); err != nil {
-			_, _ = d.c.ContainerRemove(ctx, res.ID, client.ContainerRemoveOptions{Force: true})
+			// A copy that never ran: its anonymous volumes are new and empty (#227).
+			_, _ = d.c.ContainerRemove(ctx, res.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 			return "", err
 		}
 	}
@@ -377,7 +378,7 @@ func (d *Driver) Start(ctx context.Context, s proto.DesiredService, name string)
 		return "", err
 	}
 	if _, err := d.c.ContainerStart(ctx, id, client.ContainerStartOptions{}); err != nil {
-		_, _ = d.c.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
+		_, _ = d.c.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 		return "", fmt.Errorf("could not start %s: %w", name, err)
 	}
 	return id, nil
@@ -413,6 +414,19 @@ func (d *Driver) Restart(ctx context.Context, id string, grace time.Duration) er
 	}
 	secs := int((grace + time.Second - 1) / time.Second)
 	_, err := d.c.ContainerRestart(ctx, id, client.ContainerRestartOptions{Timeout: &secs})
+	return err
+}
+
+// RemoveWithVolumes deletes a copy and its anonymous volumes (docker rm
+// -v). Named volumes are never removed by it (#227).
+func (d *Driver) RemoveWithVolumes(ctx context.Context, id string) error {
+	if _, err := d.inspectManaged(ctx, id); err != nil {
+		return err
+	}
+	_, err := d.c.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+	if cerrdefs.IsNotFound(err) {
+		return nil
+	}
 	return err
 }
 
@@ -503,6 +517,7 @@ func (d *Driver) List(ctx context.Context, serviceID string) ([]proto.ContainerS
 		}
 		if in, err := d.c.ContainerInspect(ctx, s.ID, client.ContainerInspectOptions{}); err == nil {
 			cs.Restarts = in.Container.RestartCount
+			cs.AnonVolumes = anonMounts(in.Container.Mounts)
 			if st := in.Container.State; st != nil {
 				cs.ExitCode = st.ExitCode
 				cs.StartedAt, _ = time.Parse(time.RFC3339Nano, st.StartedAt)
@@ -519,6 +534,17 @@ func (d *Driver) List(ctx context.Context, serviceID string) ([]proto.ContainerS
 	}
 	slices.SortFunc(out, func(a, b proto.ContainerState) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
+}
+
+// anonMounts are a container's anonymous volumes, by folder.
+func anonMounts(ms []container.MountPoint) []proto.AnonMount {
+	var out []proto.AnonMount
+	for _, m := range ms {
+		if m.Type == mount.TypeVolume && proto.IsAnonVolume(m.Name) {
+			out = append(out, proto.AnonMount{Folder: m.Destination, Volume: m.Name})
+		}
+	}
+	return out
 }
 
 // Usage returns a copy's CPU use (percent of one core) and memory in bytes,
@@ -778,7 +804,8 @@ func (d *Driver) Exec(ctx context.Context, image string, s proto.DesiredService,
 		return "", -1, err
 	}
 	defer func() {
-		_, _ = d.c.ContainerRemove(context.WithoutCancel(ctx), id, client.ContainerRemoveOptions{Force: true})
+		// Its anonymous volumes go with it (#227); named volumes stay.
+		_, _ = d.c.ContainerRemove(context.WithoutCancel(ctx), id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	}()
 
 	wctx, cancel := context.WithTimeout(ctx, timeout)

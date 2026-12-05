@@ -299,6 +299,9 @@ var restoredSuffix = regexp.MustCompile(`-r[a-z]{6}$`)
 // prefix or the suffixes earlier applies added.
 func volumeBase(env uuid.UUID, name string) string {
 	b := strings.TrimPrefix(name, deploys.VolumeName(env, ""))
+	if proto.IsAnonVolume(b) {
+		b = "data-" + b[:12] // an adopted volume, named as its restored copies are (#227)
+	}
 	for restoredSuffix.MatchString(b) {
 		b = restoredSuffix.ReplaceAllString(b, "")
 	}
@@ -362,12 +365,18 @@ func (d *Deps) newMember(ctx context.Context, q db.Querier, c actions.Call, live
 	if ds == nil {
 		return member{}, actions.Invalid(name + " has not been deployed yet, so there is nothing to make a copy of.")
 	}
-	for _, v := range ds.Volumes {
-		m.Volumes[v.Volume] = v.Volume + "-r" + suffix
-	}
 	var env uuid.UUID
 	if err := q.QueryRow(ctx, `select environment_id from services where id = $1`, live).Scan(&env); err != nil {
 		return member{}, err
+	}
+	for _, v := range ds.Volumes {
+		m.Volumes[v.Volume] = v.Volume + "-r" + suffix
+		if v.Adopted && proto.IsAnonVolume(v.Volume) {
+			// An adopted volume has Docker's own 64-character name: its copy
+			// gets a short name of the environment's, which the part's
+			// setting can hold once it is applied (#227).
+			m.Volumes[v.Volume] = deploys.VolumeName(env, "data-"+v.Volume[:12]+"-r"+suffix)
+		}
 	}
 	slack := pointWindow
 	if in.pitr() {

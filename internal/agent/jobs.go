@@ -116,6 +116,23 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 			res.FreedBytes += x.Bytes
 		}
 		res.Cleared = &out
+	case proto.JobImageFolders:
+		f, err := r.ImageFolders(ctx, j.Service)
+		if err != nil {
+			return fail("Could not read the folders the image keeps: %v", err)
+		}
+		res.ImageFolders = &f
+	case proto.JobVolumeList:
+		l, err := r.VolumeList(ctx, j.VolumeImages)
+		if err != nil {
+			return fail("Could not list the server's volumes: %v", err)
+		}
+		res.VolumeList = &l
+	case proto.JobVolumeRemoveUnused:
+		if len(j.VolumeRemove) == 0 {
+			return fail("No volumes were chosen to remove.")
+		}
+		res.VolumesRemoved = r.VolumeRemoveUnused(ctx, j.VolumeRemove)
 	case proto.JobDBQuery:
 		return r.dbQuery(ctx, j)
 	case proto.JobDBUser:
@@ -217,7 +234,7 @@ func (r *Reconciler) startCopies(ctx context.Context, s proto.DesiredService) ([
 		}
 	}
 	for _, m := range s.Volumes {
-		if err := r.Driver.EnsureVolume(ctx, m.Volume, s.Labels); err != nil {
+		if err := r.ensureVolume(ctx, m.Volume, s.Labels, m.Adopted); err != nil {
 			return nil, err
 		}
 	}
@@ -233,13 +250,13 @@ func (r *Reconciler) startCopies(ctx context.Context, s proto.DesiredService) ([
 		case ok && h == hash && c.State == "running":
 			running[c.Name] = true
 		case ok && h == hash:
-			_ = r.Driver.Remove(ctx, c.Name) // a stopped copy of this version from an earlier try
+			_ = r.replaced(ctx, s, c) // a stopped copy of this version from an earlier try
 		case s.OneCopyAtATime:
 			// Never two copies: the old one stops first (the UI warned of the short downtime).
 			if c.State == "running" {
 				_ = r.stopOnPurpose(ctx, c.Name, s.StopGrace)
 			}
-			_ = r.Driver.Remove(ctx, c.Name)
+			_ = r.replaced(ctx, s, c)
 		}
 	}
 	var names []string
@@ -265,6 +282,10 @@ func (r *Reconciler) stopCopies(ctx context.Context, s proto.DesiredService, old
 	cleanup := slices.ContainsFunc(old, func(n string) bool { h, _, ok := proto.ParseContainerName(n); return ok && h == hash })
 	targets := slices.Clone(old)
 	list, _ := r.Driver.List(ctx, s.ID)
+	byName := map[string]proto.ContainerState{}
+	for _, c := range list {
+		byName[c.Name] = c
+	}
 	if !cleanup {
 		for _, c := range list {
 			if h, _, ok := proto.ParseContainerName(c.Name); ok && h != hash && !slices.Contains(targets, c.Name) {
@@ -274,7 +295,11 @@ func (r *Reconciler) stopCopies(ctx context.Context, s proto.DesiredService, old
 	}
 	for _, name := range targets {
 		_ = r.stopOnPurpose(ctx, name, s.StopGrace)
-		_ = r.Driver.Remove(ctx, name)
+		c, ok := byName[name]
+		if !ok {
+			c = proto.ContainerState{Name: name}
+		}
+		_ = r.replaced(ctx, s, c)
 	}
 	if cleanup {
 		r.Release(s.ID)

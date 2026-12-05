@@ -217,7 +217,7 @@ func TestDeploy_OrderOfSteps(t *testing.T) {
 	if d.Status != deploys.StatusSucceeded {
 		t.Fatalf("status = %s (%s: %s)", d.Status, d.FailedStep, d.Reason)
 	}
-	want := []string{"pull", "release", "start", "health", "desired", "stop"}
+	want := []string{"pull", "imageFolders", "release", "start", "health", "desired", "stop"}
 	if got := h.kinds(); !slices.Equal(got, want) {
 		t.Fatalf("steps = %v, want %v", got, want)
 	}

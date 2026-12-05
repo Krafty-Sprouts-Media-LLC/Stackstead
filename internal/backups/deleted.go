@@ -655,8 +655,12 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 			if len(source) == 0 {
 				source = json.RawMessage(`{"active":"registry"}`)
 			}
+			settings := p.Settings
+			if raw, ok := unadopt(st); ok {
+				settings = raw
+			}
 			if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, group_id, image, tag, settings, source)
-				values ($1, $2, $3, 'app', $4, $5, $6, $7, $8, $9)`, m.New, c.WorkspaceID, env, p.Name, group, p.Image, p.Tag, p.Settings, source); err != nil {
+				values ($1, $2, $3, 'app', $4, $5, $6, $7, $8, $9)`, m.New, c.WorkspaceID, env, p.Name, group, p.Image, p.Tag, settings, source); err != nil {
 				return reviveEnv{}, err
 			}
 		default:
@@ -837,7 +841,7 @@ func (d *Deps) reviveData(ctx context.Context, ws uuid.UUID, e reviveEnv) ([]str
 		if pt, ok := m.Points[PartVolumes]; ok && len(s.Settings.Volumes) > 0 {
 			current := map[string]string{}
 			for _, v := range s.Settings.Volumes {
-				current[deploys.VolumeName(e.Old, v.Name)] = deploys.VolumeName(e.New, v.Name)
+				current[deploys.PartVolume(e.Old, v)] = deploys.PartVolume(e.New, v)
 			}
 			into, err := storedVolumes(e.Old, pt.Volumes, current)
 			if err != nil {
@@ -1183,4 +1187,25 @@ func (d *Deps) recoverRevives(ctx context.Context) error {
 		error = 'The control server restarted while this restore was putting the data back. Delete the new app and restore it again.'
 		where state = 'preparing'`, d.now())
 	return err
+}
+
+// unadopt gives a revived part a volume of its own where the deleted one
+// had adopted Docker's anonymous volume (#227): data-<first 12 characters>,
+// which its files backup restores into (storedVolumes matches the names).
+// ok is false when nothing was adopted.
+func unadopt(st services.Settings) (json.RawMessage, bool) {
+	changed := false
+	for i := range st.Volumes {
+		if v := &st.Volumes[i]; v.Adopted && proto.IsAnonVolume(v.Name) {
+			v.Name, v.Adopted, changed = "data-"+v.Name[:12], false, true
+		}
+	}
+	for i := range st.ImageFolders {
+		st.ImageFolders[i].Was = "" // the old part's volume, not this one's
+	}
+	if !changed {
+		return nil, false
+	}
+	raw, err := json.Marshal(st)
+	return raw, err == nil
 }

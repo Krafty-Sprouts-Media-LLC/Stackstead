@@ -221,10 +221,16 @@ func RegisterActions(reg *actions.Registry) {
 			// no longer read from a variable (#1236).
 			if len(in.Settings) > 0 && string(in.Settings) != "null" {
 				before := s.Settings
+				// Unmarshal reuses a slice's backing array: before keeps its own.
+				before.Volumes, before.ImageFolders = slices.Clone(before.Volumes), slices.Clone(before.ImageFolders)
+				for i := range before.ImageFolders {
+					before.ImageFolders[i].Ask = slices.Clone(before.ImageFolders[i].Ask)
+				}
 				if err := json.Unmarshal(in.Settings, &s.Settings); err != nil {
 					return actions.Result{}, actions.Invalid("Some settings are not in the expected format: " + err.Error())
 				}
 				s.Settings.KeepFromVars(before)
+				s.Settings.KeepDeployFacts(before)
 			}
 			if err := s.Settings.Check(); err != nil {
 				return actions.Result{}, err

@@ -159,7 +159,8 @@ func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout
 	}
 	id := res.ID
 	defer func() {
-		_, _ = d.c.ContainerRemove(context.WithoutCancel(ctx), id, client.ContainerRemoveOptions{Force: true})
+		// Its anonymous volumes go with it (#227); named volumes stay.
+		_, _ = d.c.ContainerRemove(context.WithoutCancel(ctx), id, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	}()
 	if len(o.Files) > 0 {
 		if err := d.copySecretFiles(ctx, id, o.Files); err != nil {

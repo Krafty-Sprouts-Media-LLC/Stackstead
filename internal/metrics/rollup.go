@@ -272,6 +272,10 @@ func Prune(ctx context.Context, q db.Querier, now time.Time) (int64, error) {
 		{`delete from statement_samples where at < $1`, HourRetention},
 		{`delete from log_counts where minute < $1`, LogCountRetention},
 		{`delete from stopped_copies where stopped_at < $1`, StoppedCopyKeep},
+		// Whose a volume was (#227): kept while the part exists or its
+		// deleted-app backups are kept.
+		{`delete from part_volumes_seen p where last_seen < $1 and not exists (select 1 from services s where s.id = p.service_id)
+			and not exists (select 1 from deleted_app_points d where d.service_id = p.service_id)`, time.Hour},
 	} {
 		tag, err := q.Exec(ctx, s.sql, now.Add(-s.age))
 		if err != nil {

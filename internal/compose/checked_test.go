@@ -30,20 +30,20 @@ func TestPlan_CPULimitIsCores(t *testing.T) {
 func TestCheckPlanned_RefusesWhatServiceCreateRefuses(t *testing.T) {
 	bad := PlannedService{Name: "web", Image: "nginx", Settings: services.Defaults()}
 	bad.Settings.Health = services.Health{Kind: "http", Port: 80, Path: "health"}
-	_, _, err := checkPlanned(bad)
+	_, _, err := checkPlanned(bad, services.Settings{})
 	if err == nil || !strings.Contains(err.Error(), "web: ") || !strings.Contains(err.Error(), "must start with /") {
 		t.Fatalf("bad health path: %v", err)
 	}
 	bad = PlannedService{Name: "web", Image: "ng inx", Settings: services.Defaults()}
-	if _, _, err := checkPlanned(bad); err == nil || !strings.Contains(err.Error(), "web: ") {
+	if _, _, err := checkPlanned(bad, services.Settings{}); err == nil || !strings.Contains(err.Error(), "web: ") {
 		t.Fatalf("bad image: %v", err)
 	}
 	// An app built from its repository has no image yet.
-	if _, _, err := checkPlanned(PlannedService{Name: "web", Settings: services.Defaults()}); err != nil {
+	if _, _, err := checkPlanned(PlannedService{Name: "web", Settings: services.Defaults()}, services.Settings{}); err != nil {
 		t.Fatalf("no image yet: %v", err)
 	}
 	good := PlannedService{Name: "web", Image: " nginx ", Settings: services.Defaults()}
-	img, _, err := checkPlanned(good)
+	img, _, err := checkPlanned(good, services.Settings{})
 	if err != nil || img != "nginx" {
 		t.Fatalf("good = %q, %v", img, err)
 	}
@@ -82,5 +82,19 @@ func TestMergeSettings_FileSaysWhatFollowsAVariable(t *testing.T) {
 	got := mergeSettings(have, file)
 	if got.MemoryBytes != 4<<30 || len(got.FromVars) != 0 {
 		t.Fatalf("memory %d, from %v; want 4 GiB and no variable", got.MemoryBytes, got.FromVars)
+	}
+}
+
+// Importing the file again keeps the volumes a deploy adopted (#227).
+func TestCheckPlannedKeepsAdopted(t *testing.T) {
+	have := services.Defaults()
+	have.Volumes = []services.Volume{{Name: strings.Repeat("a", 64), Path: "/data", Image: true, Adopted: true}}
+	have.ImageFolders = []services.ImageFolder{{Path: "/data", Keep: true}}
+	_, st, err := checkPlanned(PlannedService{Name: "web", Image: "nginx", Settings: mergeSettings(have, services.Settings{})}, have)
+	if err != nil || !st.Volumes[0].Adopted || len(st.ImageFolders) != 1 {
+		t.Fatalf("%v %+v", err, st)
+	}
+	if _, _, err := checkPlanned(PlannedService{Name: "web", Image: "nginx", Settings: have}, services.Settings{}); err == nil {
+		t.Fatal("a new part called a named volume adopted")
 	}
 }

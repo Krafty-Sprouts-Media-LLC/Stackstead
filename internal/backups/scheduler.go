@@ -28,6 +28,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -488,16 +489,14 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 	}
 	switch r.Part {
 	case PartVolumes:
-		var vols []struct {
-			Name string `json:"name"`
-		}
+		var vols []services.Volume
 		var raw []byte
 		if err := s.d.Pool.QueryRow(ctx, `select coalesce(settings->'volumes', '[]') from services where id = $1`, r.ServiceID).Scan(&raw); err != nil {
 			return proto.Job{}, a.name, err
 		}
 		_ = json.Unmarshal(raw, &vols)
 		for _, v := range vols {
-			b.Volumes = append(b.Volumes, deploys.VolumeName(a.env, v.Name))
+			b.Volumes = append(b.Volumes, deploys.PartVolume(a.env, v))
 		}
 	case PartDatabase:
 		ds, err := databaseSettings(ctx, s.d.Pool, r.ServiceID)

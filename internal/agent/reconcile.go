@@ -19,6 +19,7 @@ import (
 
 	"github.com/robfig/cron/v3"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -381,7 +382,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		}
 	}
 	for _, v := range d.Volumes {
-		if err := r.Driver.EnsureVolume(ctx, v.Name, v.Labels); err != nil {
+		if err := r.ensureVolume(ctx, v.Name, v.Labels, v.Adopted); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -449,7 +450,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		if missing > 0 && s.OneCopyAtATime && !held {
 			// Never two copies: the old one stops before the new one starts.
 			for _, c := range olds {
-				errs = append(errs, r.retire(ctx, s, c))
+				errs = append(errs, r.retireReplaced(ctx, s, c))
 			}
 			olds = nil
 		}
@@ -476,7 +477,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	}
 	for _, rt := range retiring {
 		for _, c := range rt.olds {
-			errs = append(errs, r.retire(ctx, rt.s, c))
+			errs = append(errs, r.retireReplaced(ctx, rt.s, c))
 		}
 	}
 	for id, cs := range byService {
@@ -516,6 +517,74 @@ func (r *Reconciler) retire(ctx context.Context, s proto.DesiredService, c proto
 	}
 	r.noteStopped(ctx, c, true)
 	return r.Driver.Remove(ctx, c.Name)
+}
+
+// ensureVolume is EnsureVolume, except that an adopted volume, which has
+// no Stackstead label, is used as it is (#227).
+func (r *Reconciler) ensureVolume(ctx context.Context, name string, labels map[string]string, adopted bool) error {
+	if adopted && !proto.IsAnonVolume(name) {
+		// Only a volume Docker named itself is ever adopted: never the web
+		// proxy's, another environment's or other software's named volume.
+		return fmt.Errorf("the volume %s cannot be adopted: only a volume Docker named itself can", name)
+	}
+	err := r.Driver.EnsureVolume(ctx, name, labels)
+	if adopted && errors.Is(err, docker.ErrNotManaged) {
+		return nil
+	}
+	return err
+}
+
+// copyVolumeRemover is a driver that can remove a copy with its anonymous
+// volumes (#227).
+type copyVolumeRemover interface {
+	RemoveWithVolumes(ctx context.Context, id string) error
+}
+
+// replaced removes an old copy of s that a newer version replaced, or a new
+// copy a failed start leaves: with its anonymous volumes when each is for a
+// folder s drops and no part adopted it (#227), else keeping them.
+func (r *Reconciler) replaced(ctx context.Context, s proto.DesiredService, c proto.ContainerState) error {
+	if vr, ok := r.Driver.(copyVolumeRemover); ok && r.dropsVolumes(s, c) {
+		return vr.RemoveWithVolumes(ctx, c.Name)
+	}
+	return r.Driver.Remove(ctx, c.Name)
+}
+
+// dropsVolumes reports whether every anonymous volume of c is at a folder s
+// drops, and none is a volume any part mounts by name (adopted) or adopted
+// before (KeepVolumes).
+func (r *Reconciler) dropsVolumes(s proto.DesiredService, c proto.ContainerState) bool {
+	if len(c.AnonVolumes) == 0 {
+		return false
+	}
+	r.mu.Lock()
+	named := map[string]bool{}
+	for _, d := range append(slices.Clone(r.desired.Services), s) {
+		for _, m := range d.Volumes {
+			named[m.Volume] = true
+		}
+		for _, v := range d.KeepVolumes {
+			named[v] = true
+		}
+	}
+	r.mu.Unlock()
+	for _, a := range c.AnonVolumes {
+		if !slices.Contains(s.DropFolders, a.Folder) || named[a.Volume] {
+			return false
+		}
+	}
+	return true
+}
+
+// retireReplaced is retire for an old copy a newer version replaced.
+func (r *Reconciler) retireReplaced(ctx context.Context, s proto.DesiredService, c proto.ContainerState) error {
+	if c.State == "running" || c.State == "restarting" {
+		if err := r.stopOnPurpose(ctx, c.Name, s.StopGrace); err != nil {
+			return err
+		}
+	}
+	r.noteStopped(ctx, c, true)
+	return r.replaced(ctx, s, c)
 }
 
 // CollectImages removes images that no current service uses and that are

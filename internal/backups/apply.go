@@ -35,6 +35,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -105,9 +106,12 @@ func renameVolumes(raw []byte, env uuid.UUID, renames map[string]string) (out []
 			continue
 		}
 		name, _ := m["name"].(string)
-		if to, ok := renames[deploys.VolumeName(env, name)]; ok {
-			// The setting names the volume without the environment's prefix.
+		adopted, _ := m["adopted"].(bool)
+		if to, ok := renames[deploys.PartVolume(env, services.Volume{Name: name, Adopted: adopted})]; ok {
+			// The setting names the volume without the environment's prefix;
+			// a restored volume is Stackstead's own, no longer adopted (#227).
 			m["name"] = strings.TrimPrefix(to, deploys.VolumeName(env, ""))
+			delete(m, "adopted")
 			changed = true
 		}
 	}

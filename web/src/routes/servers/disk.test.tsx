@@ -92,7 +92,11 @@ describe('What fills the disk', () => {
 			'System20 GB',
 			'Free30 GB',
 		])
-		expect(within(sec).getByText(/What Dokploy left is not Stackstead’s to delete/)).toBeInTheDocument()
+		expect(
+			within(sec).getByText(
+				/What Dokploy left is removed only when an admin or owner picks it under Review and confirms/,
+			),
+		).toBeInTheDocument()
 		expect(within(sec).queryByRole('button', { name: /Clear/ })).not.toBeInTheDocument()
 	})
 
