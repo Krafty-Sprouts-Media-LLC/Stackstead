@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/previews"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
@@ -421,5 +422,35 @@ func TestReview1378_HandOverWaitsForTheCopy(t *testing.T) {
 	_ = fl.pool.QueryRow(ctx, `select repo_id, state from previews where number = 12`).Scan(&repo, &state)
 	if repo != 8 || state != previews.StateNew {
 		t.Fatalf("after: repo %d state %q", repo, state)
+	}
+}
+
+// Re-review: a read that finds the row handed to another repository's
+// pull request meanwhile writes nothing onto it.
+func TestReview1378_ReadDuringHandOverWritesNothing(t *testing.T) {
+	fl := following(t)
+	ctx := context.Background()
+	fl.gh.prs[12] = fork(open(12, "aaaaaaa1"))
+	fl.deliver(t, 12)
+	id := fl.id(t, 12)
+	if _, err := previews.Nudge(ctx, fl.pool, 42, 7, 12); err != nil {
+		t.Fatal(err)
+	}
+	pull := fl.eng.Pull
+	fl.eng.Pull = func(ctx context.Context, inst, repo int64, n int) (github.PullRequest, error) {
+		p, err := pull(ctx, inst, repo, n)
+		// The takeover commits while GitHub answers.
+		if _, xerr := fl.pool.Exec(ctx, `update previews set repo_id = 8, head_sha = '', state = 'new', sync_due = true where id = $1`, id); xerr != nil {
+			t.Fatal(xerr)
+		}
+		return p, err
+	}
+	if err := fl.eng.Sync(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	var head, state string
+	_ = fl.pool.QueryRow(ctx, `select head_sha, state from previews where id = $1`, id).Scan(&head, &state)
+	if head != "" || state != previews.StateNew {
+		t.Fatalf("the old repository's read was written: head %q state %q", head, state)
 	}
 }

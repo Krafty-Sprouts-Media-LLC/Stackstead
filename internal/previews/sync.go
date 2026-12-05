@@ -264,6 +264,15 @@ func (e *Engine) Sync(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
+	// Handed to another repository's pull request while GitHub was read:
+	// what was read is not this row's any more (it is due to be read).
+	var nowRepo int64
+	if err := tx.QueryRow(ctx, `select repo_id from previews where id = $1`, id).Scan(&nowRepo); err != nil {
+		return err
+	}
+	if nowRepo != repo {
+		return nil
+	}
 	r, err := Get(ctx, tx, row.ws, row.project)
 	if err != nil {
 		return err
