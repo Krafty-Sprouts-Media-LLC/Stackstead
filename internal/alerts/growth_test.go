@@ -358,3 +358,19 @@ func TestGrowthEndsWhenTheCopyRestarts(t *testing.T) {
 		t.Fatal("still open after the copy restarted")
 	}
 }
+
+func TestGrowthHeldWhileTheHelperIsAway(t *testing.T) {
+	w := newRWorld(t)
+	t0 := day0.Add(24 * time.Hour)
+	away := t0.Add(hours(8.25))
+	leakAfterDeploy(t, w, t0, away)
+	w.copyRows(t, copyRun{container: copy1, started: t0, from: t0.Add(9 * time.Hour), to: t0.Add(11 * time.Hour),
+		mb: func(at time.Time) float64 { return 300 + 60*since(at, t0) }})
+	if at := w.checks(t, t0, t0.Add(8*time.Hour), nil); at.IsZero() {
+		t.Fatal("did not fire")
+	}
+	w.checks(t, t0.Add(hours(8+1.0/6)), t0.Add(10*time.Hour), nil)
+	if w.open(t, alerts.KindMemoryGrowing) != 1 || w.ever(t, alerts.KindMemoryGrowing) != 1 {
+		t.Fatal("a helper away for 45 minutes ended the alert")
+	}
+}

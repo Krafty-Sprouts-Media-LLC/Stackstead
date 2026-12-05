@@ -38,10 +38,10 @@ type growthCopy struct {
 	hours   float64 // rule 5: hours until it runs out, when it passed
 }
 
-// growthLine is the line an open alert names.
+// growthLine is the copy an open alert names, and its server.
 type growthLine struct {
-	key  copyKey
-	from time.Time
+	key    copyKey
+	server uuid.UUID
 }
 
 // growthState is what the rule keeps between checks, in memory: after the
@@ -332,7 +332,7 @@ func (r *Rules) raiseGrowth(ctx context.Context, s watched, c *growthCopy, limit
 		}
 	}
 	r.mu.Lock()
-	r.growth.raised[s.id] = growthLine{key: c.key, from: c.from}
+	r.growth.raised[s.id] = growthLine{key: c.key, server: c.server}
 	r.mu.Unlock()
 	name := "A copy"
 	if _, n, ok := proto.ParseContainerName(c.key.container); ok {
@@ -341,7 +341,7 @@ func (r *Rules) raiseGrowth(ctx context.Context, s watched, c *growthCopy, limit
 	server := r.serverName(ctx, c.server)
 	tz := WorkspaceZone(ctx, r.pool(), s.ws)
 	what := fmt.Sprintf("%s of %s, on %s, grew from %s to %s over the last 6 hours, a little every hour, since it started at %s.",
-		name, s.name, server, sizeWords(int64(c.sh.start)), sizeWords(int64(c.sh.end)), c.from.In(tz).Format("15:04"))
+		name, s.name, server, sizeWords(int64(c.sh.start)), sizeWords(int64(c.sh.end)), c.key.started.In(tz).Format("15:04"))
 	hours := c.hours
 	if limit > 0 {
 		what += fmt.Sprintf(" At this pace it reaches its %s limit in about %s.", sizeWords(limit), hoursWords(hours))
@@ -395,14 +395,17 @@ func (r *Rules) endGrowth(ctx context.Context, s watched, copies []growthCopy, l
 		r.growth.last[s.id] = now
 	}
 	r.mu.Unlock()
-	alive := false
+	alive, others := false, false
 	growing := false
 	for _, c := range copies {
 		if c.key.svc != s.id {
 			continue
 		}
-		if c.key == raised.key && c.from.Equal(raised.from) {
+		switch {
+		case c.key == raised.key:
 			alive = true
+		case c.server == raised.server:
+			others = true // the part's other copies there still report
 		}
 		room := free
 		if limit > 0 && len(c.points) > 0 {
@@ -412,8 +415,10 @@ func (r *Rules) endGrowth(ctx context.Context, s watched, copies []growthCopy, l
 			growing = true
 		}
 	}
-	if known && !alive {
-		return r.E.Clear(ctx, &s.ws, KindMemoryGrowing, s.id) // the copy restarted
+	// The copy restarted: it no longer reports while the part's copies on
+	// its server do. A helper that is away is not a restart.
+	if known && !alive && others {
+		return r.E.Clear(ctx, &s.ws, KindMemoryGrowing, s.id)
 	}
 	if !growing && now.Sub(last) > growthHold {
 		return r.E.Clear(ctx, &s.ws, KindMemoryGrowing, s.id)
