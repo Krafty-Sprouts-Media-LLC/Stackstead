@@ -448,8 +448,9 @@ func (d *Driver) isPreview(ctx context.Context, s proto.DesiredService) (bool, e
 
 // ownAdopted refuses a volume s mounts as adopted (#227) that a container
 // of another environment, or of software other than Stackstead, holds:
-// only the environment that adopted it mounts it, never a copy of it on
-// the same server (#1399).
+// a copy of the environment on the same server never mounts it while its
+// source's containers hold it (#1399). Docker records nothing on an
+// anonymous volume, so this goes by who holds it, not who adopted it.
 func (d *Driver) ownAdopted(ctx context.Context, s proto.DesiredService) error {
 	for _, m := range s.Volumes {
 		if !m.Adopted {
@@ -472,10 +473,12 @@ func (d *Driver) ownAdopted(ctx context.Context, s proto.DesiredService) error {
 
 // adoptedHeldElsewhere says why a part of environment env may not mount
 // adopted volume name, given the labels of every container that holds
-// it: one is another environment's, or not Stackstead's.
+// it: one is another environment's, or not Stackstead's. The helper's own
+// short-lived containers (a backup, the Files browser, a restore) carry no
+// environment and mount the part's volume for it, so they never refuse it.
 func adoptedHeldElsewhere(name, env string, holders []map[string]string) error {
 	for _, l := range holders {
-		if env == "" || l[LabelManaged] != "true" || l[proto.LabelEnvironment] != env {
+		if e := l[proto.LabelEnvironment]; l[LabelManaged] != "true" || (e != "" && e != env) {
 			return fmt.Errorf("volume %s belongs to another environment or other software, so this part doesn't mount it", name)
 		}
 	}
