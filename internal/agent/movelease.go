@@ -23,7 +23,12 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-const leaseFile = "move-lease.json"
+const (
+	leaseFile = "move-lease.json"
+	// endedFile keeps how the last lease ended, across restarts, for the
+	// control server's next question.
+	endedFile = "move-ended.json"
+)
 
 // LeaseTick is how often the helper renews the Redis pauses and looks at
 // the lease (the design's 10 seconds).
@@ -48,6 +53,7 @@ type moveLease struct {
 	MoveID string    `json:"moveId"`
 	App    string    `json:"app,omitempty"`
 	To     string    `json:"to,omitempty"`
+	From   string    `json:"from,omitempty"`
 	Armed  time.Time `json:"armed"`
 	// Until is the hard limit; Renewed the control server's last renewal.
 	Until   time.Time `json:"until"`
@@ -59,6 +65,12 @@ type moveLease struct {
 	// Ending is why the undo started; the undo goes on until every step is
 	// done.
 	Ending string `json:"ending,omitempty"`
+	// ByHand is when someone ran "move end" on this server.
+	ByHand time.Time `json:"byHand,omitempty"`
+	// Telegram are the owners' channels for the helper's own alert, and
+	// Alone when it last sent it (movealone.go).
+	Telegram []proto.MoveTelegram `json:"telegram,omitempty"`
+	Alone    time.Time            `json:"alone,omitempty"`
 	// Lapse is the first reason A stopped being quiet (a pause that ran
 	// out, Redis restarted, a renewal that failed).
 	Lapse    string       `json:"lapse,omitempty"`
@@ -90,6 +102,13 @@ type undoStep struct {
 	Done      bool   `json:"done,omitempty"`
 }
 
+// leaseEnded is how the last lease ended.
+type leaseEnded struct {
+	MoveID string    `json:"moveId"`
+	Why    string    `json:"why"`
+	ByHand time.Time `json:"byHand,omitempty"`
+}
+
 // leaseView is what others read of the lease without waiting for it.
 type leaseView struct {
 	state    proto.MoveLeaseState
@@ -107,7 +126,11 @@ func (r *Reconciler) loadLease() error {
 	if err := loadJSON(filepath.Join(r.StateDir, leaseFile), &l); err != nil {
 		return err
 	}
+	if err := loadJSON(filepath.Join(r.StateDir, endedFile), &r.ended); err != nil {
+		return err
+	}
 	if l.MoveID == "" {
+		r.noteLease()
 		return nil
 	}
 	r.lease = &l
@@ -130,9 +153,13 @@ func (r *Reconciler) dropLease(why string) {
 	if err := os.Remove(filepath.Join(r.StateDir, leaseFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		r.Logf("could not remove the ended quiet time from disk: %v", err)
 	}
-	r.ended = struct{ moveID, why string }{r.lease.MoveID, why}
+	r.ended = leaseEnded{MoveID: r.lease.MoveID, Why: why, ByHand: r.lease.ByHand}
+	if err := saveJSON(r.StateDir, endedFile, r.ended); err != nil {
+		r.Logf("could not keep how the quiet time ended: %v", err)
+	}
 	r.lease = nil
 	r.noteLease()
+	r.clearMotd()
 }
 
 // noteLease refreshes what others read: the state for the hello, the
@@ -144,10 +171,14 @@ func (r *Reconciler) noteLease() {
 	l := r.lease
 	if l == nil {
 		r.leaseView = nil
+		if e := r.ended; e.MoveID != "" {
+			r.leaseView = &leaseView{state: proto.MoveLeaseState{MoveID: e.MoveID, Ended: true, Why: e.Why, ByHand: timePtr(e.ByHand)}}
+		}
 		return
 	}
 	v := &leaseView{app: l.App, to: l.To, services: map[string]bool{}, state: proto.MoveLeaseState{
-		MoveID: l.MoveID, Disarmed: l.disarmed(), Committed: l.committed(), Ending: l.Ending != "", Why: l.Ending, Lapse: l.Lapse}}
+		MoveID: l.MoveID, Disarmed: l.disarmed(), Committed: l.committed(), Ending: l.Ending != "", Why: l.Ending, Lapse: l.Lapse,
+		ByHand: timePtr(l.ByHand)}}
 	for _, id := range l.Services {
 		v.services[id] = true
 	}
@@ -165,7 +196,15 @@ func (r *Reconciler) noteLease() {
 	}
 }
 
-// LeaseState is the lease the helper holds, for its hello; nil when none.
+func timePtr(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
+
+// LeaseState is the lease the helper holds, or how the last one ended,
+// for its hello; nil when it never held one.
 func (r *Reconciler) LeaseState() *proto.MoveLeaseState {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -222,6 +261,7 @@ func (r *Reconciler) leaseTick(ctx context.Context) {
 		}
 	case l.disarmed():
 		r.renewPauses(ctx, ex, pauseLong)
+		r.alone(ctx, l)
 	default:
 		if why := r.runOut(l); why != "" {
 			l.Ending = why
@@ -310,15 +350,15 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 			return fail("This server holds the quiet time of another move.")
 		}
 		why := "This server holds no quiet time for this move, so writes may have reached it."
-		if r.ended.moveID == q.MoveID && r.ended.why != "" {
-			why = r.ended.why
+		if r.ended.MoveID == q.MoveID && r.ended.Why != "" {
+			why = r.ended.Why
 		}
 		switch q.Op {
 		case proto.MoveQuietUndo:
 			res.MoveQuiet.Undone = true
 			return res
 		case proto.MoveQuietCommit:
-			if r.ended.moveID == q.MoveID && r.ended.why == "committed" {
+			if r.ended.MoveID == q.MoveID && r.ended.Why == "committed" {
 				res.MoveQuiet.Committed = true
 				return res
 			}
@@ -417,7 +457,12 @@ func (r *Reconciler) armLease(ctx context.Context, ex ContainerExec, q *proto.Mo
 		}
 	}
 	now := r.Now()
-	l := &moveLease{MoveID: q.MoveID, App: q.App, To: q.To, Armed: now, Until: now.Add(limit), Renewed: now}
+	for _, tg := range q.Telegram {
+		if !telegramTokenRe.MatchString(tg.Token) || !telegramChatRe.MatchString(tg.ChatID) {
+			return fail("A Telegram channel's bot token or chat is not one Telegram gives.")
+		}
+	}
+	l := &moveLease{MoveID: q.MoveID, App: q.App, To: q.To, From: q.From, Telegram: q.Telegram, Armed: now, Until: now.Add(limit), Renewed: now}
 	add := func(id string) {
 		if id != "" && !slices.Contains(l.Services, id) {
 			l.Services = append(l.Services, id)

@@ -402,7 +402,7 @@ load, so the quiet time grows with the database's size.
     control server has not answered for 10 minutes after the disarm, the
     helper sends to each, then once an hour: "Shop
     is read-only on A: a move to B is waiting for Stackstead, which A
-    cannot reach. Run `stackstead-helper move end` on A as root to end it.
+    cannot reach. Run `stackstead-agent move end` on A as root to end it.
     If visitors already reached Shop on B, what they write on A is lost."
     It also writes the same words to the system journal and to
     `/etc/motd.d/stackstead-move`, so whoever logs in to A sees them. With
@@ -411,7 +411,7 @@ load, so the quiet time grows with the database's size.
     is down during the move, A tells you only on A itself. Add a Telegram
     channel to hear from A directly."), and the Questions for review ask
     whether that is enough;
-  - **`stackstead-helper move end`**, run on A as root (the helper's
+  - **`stackstead-agent move end`**, run on A as root (the helper's
     binary, like `join` and `run`). It shows the move, the time since the
     disarm, and the warning above, and asks for the app's name typed.
     Then it runs the lease's undo steps and records "ended on A by hand"

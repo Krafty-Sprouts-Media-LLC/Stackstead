@@ -123,8 +123,14 @@ type MoveQuietJob struct {
 	Op     string `json:"op"`
 	// App and To name the app and the server it moves to, for the words
 	// the helper says by itself.
-	App string `json:"app,omitempty"`
-	To  string `json:"to,omitempty"`
+	App  string `json:"app,omitempty"`
+	To   string `json:"to,omitempty"`
+	From string `json:"from,omitempty"` // this server's name
+	// Telegram are the owners' Telegram channels, sent with arm: the helper
+	// tells them itself when Stackstead has not been heard for 10 minutes
+	// after the disarm. Kept with the lease, readable by root only, and
+	// removed with it.
+	Telegram []MoveTelegram `json:"telegram,omitempty"`
 	// ForMs is arm's hard limit: the estimate times two, at most
 	// MoveLeaseMax.
 	ForMs int64 `json:"forMs,omitempty"`
@@ -174,11 +180,32 @@ type MoveQuietRedis struct {
 	AgeMs int64 `json:"ageMs"`
 }
 
-// MoveLeaseState is the lease a helper holds (Hello.MoveLease).
+// MoveTelegram is one Telegram channel: its bot token and chat.
+type MoveTelegram struct {
+	Token  string `json:"token"`
+	ChatID string `json:"chatId"`
+}
+
+// MoveAloneAfter is how long a disarmed lease waits without a word from
+// the control server before the helper tells the owners itself, and
+// MoveAloneEvery how often it tells them again.
+const (
+	MoveAloneAfter = 10 * time.Minute
+	MoveAloneEvery = time.Hour
+)
+
+// MoveLeaseState is the lease a helper holds (Hello.MoveLease), or the one
+// it held last, once ended.
 type MoveLeaseState struct {
-	MoveID    string `json:"moveId"`
-	Disarmed  bool   `json:"disarmed,omitempty"`
-	Committed bool   `json:"committed,omitempty"`
+	MoveID string `json:"moveId"`
+	// Ended: the lease is over (Why says how: "committed", or why the
+	// writes were given back).
+	Ended bool `json:"ended,omitempty"`
+	// ByHand is when someone ran "move end" on the server (the design's
+	// "ended on A by hand").
+	ByHand    *time.Time `json:"byHand,omitempty"`
+	Disarmed  bool       `json:"disarmed,omitempty"`
+	Committed bool       `json:"committed,omitempty"`
 	// Ending: the quiet time is being undone (Why says why).
 	Ending bool   `json:"ending,omitempty"`
 	Why    string `json:"why,omitempty"`

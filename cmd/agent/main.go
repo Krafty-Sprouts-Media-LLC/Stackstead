@@ -34,6 +34,7 @@ commands:
   run       stay connected to the control server [--state DIR]
   names     answer app names for the web proxy (the stackstead-names service) [--table PATH]
   files     file operation inside a volume (run by the helper's Files container only)
+  move end  end a move's quiet time on this server, when Stackstead cannot (as root) [--state DIR]
   version   print the version
 `
 
@@ -58,6 +59,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runLoop(args[1:], stderr)
 	case "names":
 		return serveNames(args[1:], stderr)
+	case "move":
+		return moveCmd(args[1:], os.Stdin, stdout, stderr)
 	case "files":
 		// Runs inside the helper's short-lived Files container, not on the host.
 		return agent.RunFilesCommand(args[1:], os.Stdin, stdout, stderr)
@@ -65,6 +68,26 @@ func run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], usage)
 		return 2
 	}
+}
+
+// moveCmd runs "move end": the way out of a move's quiet time on this
+// server while Stackstead cannot be reached (#546).
+func moveCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != "end" {
+		_, _ = fmt.Fprint(stderr, "usage: agent move end [--state DIR]\n")
+		return 2
+	}
+	fs := flag.NewFlagSet("move end", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	state := fs.String("state", agent.DefaultStateDir, "where the helper keeps its identity")
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		_, _ = fmt.Fprintln(stderr, "Run this as root.")
+		return 1
+	}
+	return agent.MoveEnd(context.Background(), *state, stdin, stdout, time.Now())
 }
 
 func join(args []string, stdout, stderr io.Writer) int {

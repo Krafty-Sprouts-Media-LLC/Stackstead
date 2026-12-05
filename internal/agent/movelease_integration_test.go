@@ -153,7 +153,7 @@ create function shop.add_order() returns int language sql security definer as 'i
 	if after := asOwner(grantsNow); after != before {
 		t.Fatalf("a failed arm did not give back exactly:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
-	if r.LeaseState() != nil {
-		t.Fatal("a failed arm left its lease")
+	if s := r.LeaseState(); s == nil || !s.Ended || !strings.Contains(s.Why, "could not begin") {
+		t.Fatalf("a failed arm left its lease, or did not say how it ended: %+v", s)
 	}
 }
