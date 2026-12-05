@@ -210,9 +210,10 @@ func repeats(today shape, days []dayWindow) bool {
 	return true
 }
 
-// stillGrowing is the test that keeps an open alert: over the last 3 hours,
-// each hour's median is above the one before, or at their pace it still
-// reaches its ceiling (room bytes away) within 48 hours.
+// stillGrowing is the test that keeps an open alert (0017 "When it ends"):
+// over the last 3 hours, each hour's median is above the one before, and at
+// their pace it still reaches its ceiling (room bytes away) within 48
+// hours. A copy that levels off, or slows past 48 hours, no longer grows.
 func stillGrowing(points []memPoint, now time.Time, room float64) bool {
 	from := now.Add(-3 * time.Hour)
 	var hours [3][]float64
@@ -230,8 +231,8 @@ func stillGrowing(points []memPoint, now time.Time, room float64) bool {
 		}
 		m[i] = median(hours[i])
 	}
-	if m[1] > m[0] && m[2] > m[1] {
-		return true
+	if m[1] <= m[0] || m[2] <= m[1] {
+		return false
 	}
 	pace := pairSlope(m[:])
 	return pace > 0 && room/pace <= growthHorizon.Hours()
