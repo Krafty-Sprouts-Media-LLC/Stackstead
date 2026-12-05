@@ -47,10 +47,11 @@ that learns generations; no offline-server wait (owner: "Drop it").
        the switch with the earlier key, then new-prefix WAL from the switch on with the new key.
      - **After the new base:** the new base, plus new-prefix WAL, with the new key only.
    - **Restore picks the key per WAL file, by generation.** `walgrestore.go`'s fetch step, which
-     runs WAL-G alone with no PostgreSQL, runs **once per generation** it needs. Each run is a
-     separate one-off with that generation's derived key and prefix, and all of them fetch into
-     the one fetch volume. The replay step is unchanged: it only copies files from that volume.
-     `walg.go:90` today sets one key per WAL-G run, and stays that way: one run, one generation.
+     runs WAL-G alone with no PostgreSQL, fetches every generation it needs in **one** one-off
+     (as built in #1382): it gets **one settings file per generation**, each with that
+     generation's derived key and prefix, and takes each file from the generation that holds it,
+     all into the one fetch volume. The replay step is unchanged: it only copies files from that volume.
+     Each WAL-G call still uses one settings file, so one key: one call, one generation.
    - A restore to a second before the switch picks the earlier key by itself.
    - The new kit says this and gives the date the earlier key stops being needed. It does
      **not** show the earlier key: a retired key is never shown again. While it is still needed,
