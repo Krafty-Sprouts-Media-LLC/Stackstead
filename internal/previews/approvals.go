@@ -120,7 +120,7 @@ func registerApprovals(reg *actions.Registry) {
 			if state != "" {
 				return actions.Result{}, actions.Invalid(reason)
 			}
-			if state, reason, err = room(ctx, tx, p, r.MaxOpen, p.server); err != nil {
+			if state, reason, err = room(ctx, tx, p, r.MaxOpen, p.server, r.From); err != nil {
 				return actions.Result{}, err
 			}
 			if _, err := tx.Exec(ctx, `update previews set state = $2, reason = $3, approved_sha = head_sha, approved_at = now(), updated_at = now() where id = $1`,

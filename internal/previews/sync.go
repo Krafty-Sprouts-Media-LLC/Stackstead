@@ -25,6 +25,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 )
 
 // A preview's states. Those from "making" on are the next step's.
@@ -42,8 +43,9 @@ const (
 
 // holding is true of a preview that counts against the limits: one that
 // is ready, or has a copy in any state (one waiting for a new approval,
-// or closed and kept for 3 days, too).
-const holding = `(state in ('ready', 'making', 'building', 'running', 'failed') or environment_id is not null)`
+// or closed and kept for 3 days, too). One whose copy could not be made
+// ("failed" with none) holds no place.
+const holding = `(state in ('ready', 'making', 'building', 'running') or environment_id is not null)`
 
 // started are the states in which a copy was made: an approval is used up.
 var started = map[string]bool{"making": true, "building": true, "running": true, "failed": true}
@@ -63,6 +65,11 @@ type Engine struct {
 	Pool *pgxpool.Pool
 	// Pull reads a pull request as an installation (github.Access.Pull).
 	Pull func(ctx context.Context, installationID, repoID int64, number int) (github.PullRequest, error)
+	// Box seals the copies' variables.
+	Box *secrets.Box
+	// Gone tells a server what it runs now, once a preview's copy is
+	// deleted (deploys.Engine.PushDesired).
+	Gone func(ctx context.Context, server uuid.UUID) error
 	Now  func() time.Time
 	Logf func(string, ...any)
 }
@@ -186,6 +193,7 @@ func (e *Engine) Run(ctx context.Context) {
 	last := time.Time{}
 	for {
 		e.SyncDue(ctx)
+		e.CopiesDue(ctx)
 		if time.Since(last) >= 15*time.Second {
 			if err := e.Tick(ctx); err != nil {
 				e.logf("previews: %v", err)
@@ -302,7 +310,7 @@ func (e *Engine) Sync(ctx context.Context, id uuid.UUID) error {
 	in.appDomain = domain != ""
 	out := decide(in)
 	if out.state == StateWaiting {
-		if out.state, out.reason, err = room(ctx, tx, row, r.MaxOpen, in.server); err != nil {
+		if out.state, out.reason, err = room(ctx, tx, row, r.MaxOpen, in.server, r.From); err != nil {
 			return err
 		}
 	}
@@ -536,7 +544,7 @@ func gate(ctx context.Context, q db.Querier, p row, r Rules) (state, reason stri
 // room says whether a preview that may be made fits the limits now: the
 // app's "At most at once" and PerServer, oldest waiting first. The server
 // is locked for the count, so two apps never both take its last place.
-func room(ctx context.Context, tx pgx.Tx, p row, maxOpen int, server *uuid.UUID) (string, string, error) {
+func room(ctx context.Context, tx pgx.Tx, p row, maxOpen int, server, from *uuid.UUID) (string, string, error) {
 	if p.hasCopy {
 		return StateReady, "", nil
 	}
@@ -570,6 +578,12 @@ func room(ctx context.Context, tx pgx.Tx, p row, maxOpen int, server *uuid.UUID)
 		}
 		if on >= PerServer || waiting > 0 && on+waiting >= PerServer {
 			return StateWaiting, "Waiting: this server already runs " + strconv.Itoa(PerServer) + " previews.", nil
+		}
+		if from != nil {
+			why, err := serverRoom(ctx, tx, *server, *from)
+			if err != nil || why != "" {
+				return StateWaiting, why, err
+			}
 		}
 	}
 	return StateReady, "", nil
@@ -699,7 +713,7 @@ func (e *Engine) promote(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 	if state == "" {
-		if state, reason, err = room(ctx, tx, p, r.MaxOpen, p.server); err != nil {
+		if state, reason, err = room(ctx, tx, p, r.MaxOpen, p.server, r.From); err != nil {
 			return err
 		}
 	}

@@ -375,7 +375,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	go certs.Loop(runCtx)
 	// Previews follow their pull requests (#1306): each nudged one is read
 	// from GitHub, and waiting ones move on when there is room.
-	go (&previews.Engine{Pool: pool, Pull: ghAccess.Pull, Logf: logf}).Run(runCtx)
+	go (&previews.Engine{Pool: pool, Pull: ghAccess.Pull, Box: box, Gone: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) }, Logf: logf}).Run(runCtx)
 	watcher := &registry.Watcher{Pool: pool, Box: box, Deploy: engine.Deploy, Logf: logf}
 	go watcher.Run(runCtx)
 	// Newer database versions within their major, once a day (#710).
