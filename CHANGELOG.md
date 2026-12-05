@@ -5,6 +5,59 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
+## [1.7.0] - 2026-12-05
+
+A second database in a PostgreSQL part, a database's Memory & CPU, Stop and Protect, production as a mark only an owner moves, what Stackstead itself uses on a server, more for deploy tokens, Add an app in its V7 shape, and a way to rehearse a control-server rebuild. Update with the **Update** button; helpers update themselves. Read **Before you update** first.
+
+### Before you update
+- **Update every server's helper.** A database's Stop and Start, a second database, what Stackstead uses on a server, and when security updates install need 1.7.0 helpers; an older helper says so where it is needed.
+- **Production is now a stored mark, not a name.** Every app keeps the copy it has today as production (the copy named `production`, else its first copy), so nothing changes for anyone at the update. Moving it is owners only, with **Move production**, which lists what moves first.
+- **No address that answers today stops answering.** Where an app's production copy is not named `production`, its current address is kept beside the plain one, and Activity says so once per app.
+- **New databases are protected from deletion by default,** and existing ones are protected by the update. Turn Protect off in the database's Settings before deleting it with its app.
+
+### Databases
+- **A database's Memory & CPU, Stop and Start, and Protect from deletion** in its Settings ([#1034](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1034)).
+- **A second database in a PostgreSQL part,** with its own address, backed up and restored with the part ([#733](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/733)). A restore that stops after its switch says which databases stay closed until you Undo or deploy again.
+
+### Production and addresses
+- **Production is a mark only an owner moves,** and every rule (alerts, notifications, terminals, the map, search, Deployments) reads the mark, not the copy's name ([#1348](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/pull/1348)).
+- **The plain address follows production** ([#1351](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1351)). **Move production** lists the addresses, DNS records, certificates and own domains that move (including ones behind a proxy it cannot see through) and waits for your confirm. Address names stay with their part: production gets the plain name when it is free, else `<part>-<id>`, oldest app first.
+
+### Servers and the control server
+- **What Stackstead itself uses on a server** (the helper, Docker, the proxy, builds) on the server's page ([#781](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/781)).
+- **The control server measures its own machine** like any server ([#827](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/827)).
+- **The System block says when security updates install** ([#863](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/863)).
+- **Rehearse a control-server rebuild on a spare machine** with `install-control.sh --rehearse-from`: it restores the newest backup there, checks it, and never starts the dashboard, the helper port or any loop, so nothing live is touched ([#1307](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1307), [#1316](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1316)).
+
+### Deploy tokens (CI)
+- **A deploy already running answers 409 `deploy_running`** with its id ([#1341](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1341)).
+- **A token lists its target's recent deployments** ([#1339](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1339)) **and reads each part's health,** with secrets hidden ([#1340](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1340)).
+
+### Add an app and deploys
+- **Add an app in its V7 shape,** both steps and the first deploy; it offers only what is built.
+- **Its address, what each part runs, and Cancel while it deploys** (Cancel removes an app that holds nothing yet) ([#1005](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1005)); **pick the Compose file it reads** ([#1127](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1127)); **share a variable every part sets the same** ([#1088](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1088)).
+- **A Compose build `target:` is built:** each part builds its own stage ([#1296](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1296)).
+- **The deploy log follows the build's own steps** ([#925](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/925)); deploy log lines written at the same moment are no longer lost.
+- **Switching a part to an image offers the images your workflows push** ([#887](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/887)).
+- **A deploy group's name and repository can be edited,** with its last check and the release step's part ([#947](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/947)).
+
+### Dashboard
+- **Certificates on Home,** and when the next one renews ([#862](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/862)).
+- **Activity: the thing acted on in bold, and GitHub's mark** ([#860](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/860)); reading or downloading Stackstead's own logs is recorded.
+- **The Restore page says what its settings are and what changes** ([#1098](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1098), [#1101](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1101)).
+- **The app map's line from Visitors,** and lanes placed as drawn; an app with its own proxy shows the map at 1536 px ([#1090](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1090)).
+
+### Fixed
+- **Widening a secret to more parts needs an admin;** held webhook buffers grow as bytes arrive ([#1301](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1301)).
+- **Restore errors never quote a row of the backup** ([#1316](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1316)).
+- **A release step's warning shows in the deploy checks;** an image counts as the app's own only by its first namespace.
+
+### Known
+- **Previews for pull requests** ([#1306](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1306)): the groundwork is in this release, but previews cannot be turned on from the dashboard yet; they come in 1.8.0.
+- Drawn times, the branch on a deploy line, and Logs' live stream come after 1.8.0.
+
+Migrations 00100 to 00111.
+
 ## [1.6.1] - 2026-12-03
 
 The last V7 pages, safer backups and restores, Add an app that reads real projects right, and Stackstead's own logs, disk use and Valkey. Update with the **Update** button; helpers update themselves. Read **Before you update** first.
