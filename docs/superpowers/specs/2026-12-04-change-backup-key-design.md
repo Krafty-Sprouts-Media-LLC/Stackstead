@@ -1,6 +1,6 @@
 # Changing the backups' recovery key (#251): design
 
-Status: **design for review and the owner's approval. Nothing is built until both.**
+Status: **approved by the owner (2026-12-05, "approved") after six review rounds.** Built in its own PR(s) into release/1.8.0.
 Round 2 (2026-12-04): the review's eight points and the owner's answers are folded in. The
 owner's answers: "All as recommended".
 Round 3 (2026-12-04): WAL generations with their own prefix; Start refused until the control
