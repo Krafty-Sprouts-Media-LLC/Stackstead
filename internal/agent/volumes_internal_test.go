@@ -24,7 +24,9 @@ func (f *volFake) VolumeFacts(context.Context) (docker.VolumeFacts, error) { ret
 func (f *volFake) SwarmState(context.Context) (string, bool, error) {
 	return f.swarm, f.manager, nil
 }
-func (f *volFake) ServiceVolumes(context.Context) (map[string]bool, error) { return f.svcVols, nil }
+func (f *volFake) ServiceVolumes(context.Context) (map[string]bool, map[string]bool, error) {
+	return f.svcVols, map[string]bool{}, nil
+}
 func (f *volFake) ImageVolumes(context.Context, string) ([]string, bool, error) {
 	return nil, false, nil
 }

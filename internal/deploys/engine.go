@@ -1544,6 +1544,14 @@ func (r *deployRun) steps(ctx context.Context) error {
 		}
 	}
 
+	// 3b. The folders each image keeps get their volumes before anything
+	// starts (#227). A refresh runs what runs now, as it is.
+	if !r.req.refresh {
+		if err := r.imageFolders(ctx, plans, server, snaps); err != nil {
+			return err
+		}
+	}
+
 	// The new copies started so far, and how to stop them when the deploy
 	// does not go on.
 	started := map[uuid.UUID][]string{}

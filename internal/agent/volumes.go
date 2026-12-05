@@ -25,7 +25,7 @@ import (
 type volumeDriver interface {
 	VolumeFacts(ctx context.Context) (docker.VolumeFacts, error)
 	SwarmState(ctx context.Context) (state string, manager bool, err error)
-	ServiceVolumes(ctx context.Context) (map[string]bool, error)
+	ServiceVolumes(ctx context.Context) (vols, projects map[string]bool, err error)
 	ImageVolumes(ctx context.Context, ref string) ([]string, bool, error)
 	VolumeMountpoint(ctx context.Context, name string) (string, map[string]string, error)
 	RemoveUnusedVolume(ctx context.Context, name string) error
@@ -85,7 +85,7 @@ func (r *Reconciler) VolumeList(ctx context.Context, images []string) (proto.Vol
 		return proto.VolumeList{}, errNoVolumes
 	}
 	out := proto.VolumeList{At: r.Now().UTC(), Volumes: []proto.VolumeInfo{}}
-	inService, err := r.swarmVolumes(ctx, d, &out)
+	inService, stacks, err := r.swarmVolumes(ctx, d, &out)
 	if err != nil {
 		return out, err
 	}
@@ -93,6 +93,13 @@ func (r *Reconciler) VolumeList(ctx context.Context, images []string) (proto.Vol
 	if err != nil {
 		return out, err
 	}
+	for p := range facts.Projects {
+		stacks[p] = true
+	}
+	for p := range stacks {
+		out.Projects = append(out.Projects, p)
+	}
+	slices.Sort(out.Projects)
 	sizes := r.volumeSizes(ctx)
 	for _, v := range facts.Volumes {
 		info := describe(v, sizes)
@@ -112,33 +119,33 @@ func (r *Reconciler) VolumeList(ctx context.Context, images []string) (proto.Vol
 // swarmVolumes reads the node's Swarm state into out and, on a manager, the
 // volumes its services name. Anywhere else in a Swarm, ServicesUnread says
 // why they could not be read.
-func (r *Reconciler) swarmVolumes(ctx context.Context, d volumeDriver, out *proto.VolumeList) (map[string]bool, error) {
+func (r *Reconciler) swarmVolumes(ctx context.Context, d volumeDriver, out *proto.VolumeList) (vols, stacks map[string]bool, err error) {
 	state, manager, err := d.SwarmState(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out.Swarm = cmp.Or(state, proto.SwarmInactive)
 	if out.Swarm == proto.SwarmInactive {
-		return map[string]bool{}, nil
+		return map[string]bool{}, map[string]bool{}, nil
 	}
 	if out.Swarm != "active" {
 		out.ServicesUnread = "its Swarm is " + out.Swarm
-		return map[string]bool{}, nil
+		return map[string]bool{}, map[string]bool{}, nil
 	}
 	if !manager {
 		out.Worker = true
 		out.ServicesUnread = "it is a Swarm worker"
-		return map[string]bool{}, nil
+		return map[string]bool{}, map[string]bool{}, nil
 	}
 	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	vols, err := d.ServiceVolumes(sctx)
+	vols, stacks, err = d.ServiceVolumes(sctx)
 	if err != nil {
 		out.ServicesUnread = "could not read its Swarm services: " + err.Error()
-		return map[string]bool{}, nil
+		return map[string]bool{}, map[string]bool{}, nil
 	}
 	out.ServicesRead = true
-	return vols, nil
+	return vols, stacks, nil
 }
 
 // describe is one volume with its size (the last measure), when its folder
@@ -211,7 +218,7 @@ func (r *Reconciler) VolumeRemoveUnused(ctx context.Context, seen []proto.Volume
 		return out
 	}
 	var list proto.VolumeList
-	inService, err := r.swarmVolumes(ctx, d, &list)
+	inService, _, err := r.swarmVolumes(ctx, d, &list)
 	swarmWhy := ""
 	switch {
 	case err != nil:

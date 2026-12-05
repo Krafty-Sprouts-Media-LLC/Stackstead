@@ -37,6 +37,23 @@ type ContainerMount struct {
 type VolumeFacts struct {
 	Volumes []VolumeFact
 	Mounts  []ContainerMount
+	// Projects are the Compose projects and Swarm stacks any container,
+	// running or stopped, carries the label of.
+	Projects map[string]bool
+}
+
+// ProjectLabels name the app another tool made a container, service or
+// volume for: a Compose project, or a Swarm stack (Dokploy's).
+var ProjectLabels = []string{"com.docker.compose.project", "com.docker.stack.namespace"}
+
+// ProjectOf is the app labels name, or "".
+func ProjectOf(labels map[string]string) string {
+	for _, k := range ProjectLabels {
+		if v := labels[k]; v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // VolumeFacts lists the server's volumes and every container's volume
@@ -50,9 +67,12 @@ func (d *Driver) VolumeFacts(ctx context.Context) (VolumeFacts, error) {
 	if err != nil {
 		return VolumeFacts{}, err
 	}
-	var out VolumeFacts
+	out := VolumeFacts{Projects: map[string]bool{}}
 	by := map[string][]string{}
 	for _, c := range cl.Items {
+		if p := ProjectOf(c.Labels); p != "" {
+			out.Projects[p] = true
+		}
 		name := c.ID
 		if len(c.Names) > 0 {
 			name = strings.TrimPrefix(c.Names[0], "/")
@@ -81,15 +101,19 @@ func (d *Driver) SwarmState(ctx context.Context) (state string, manager bool, er
 	return string(in.Info.Swarm.LocalNodeState), in.Info.Swarm.ControlAvailable, nil
 }
 
-// ServiceVolumes are the volumes every Swarm service's spec names. It
-// needs a manager; elsewhere Docker refuses.
-func (d *Driver) ServiceVolumes(ctx context.Context) (map[string]bool, error) {
+// ServiceVolumes are the volumes every Swarm service's spec names, and the
+// stacks the services carry the label of. It needs a manager; elsewhere
+// Docker refuses.
+func (d *Driver) ServiceVolumes(ctx context.Context) (map[string]bool, map[string]bool, error) {
 	sl, err := d.c.ServiceList(ctx, client.ServiceListOptions{})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := map[string]bool{}
+	out, projects := map[string]bool{}, map[string]bool{}
 	for _, s := range sl.Items {
+		if p := ProjectOf(s.Spec.Labels); p != "" {
+			projects[p] = true
+		}
 		if s.Spec.TaskTemplate.ContainerSpec == nil {
 			continue
 		}
@@ -99,7 +123,7 @@ func (d *Driver) ServiceVolumes(ctx context.Context) (map[string]bool, error) {
 			}
 		}
 	}
-	return out, nil
+	return out, projects, nil
 }
 
 // ImageVolumes are the folders an image keeps (its VOLUME lines), sorted.

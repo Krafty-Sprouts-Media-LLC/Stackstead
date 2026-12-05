@@ -160,9 +160,9 @@ type Settings struct {
 	// ImageFolders are the folders the image keeps that no part volume
 	// covers, and what to do with each (#227).
 	ImageFolders []ImageFolder `json:"imageFolders,omitempty"`
-	Ports          []Port   `json:"ports,omitempty"`
-	Schedule       string   `json:"schedule,omitempty"` // 5-field cron
-	RequiredVars   []string `json:"requiredVars,omitempty"`
+	Ports        []Port        `json:"ports,omitempty"`
+	Schedule     string        `json:"schedule,omitempty"` // 5-field cron
+	RequiredVars []string      `json:"requiredVars,omitempty"`
 	// Aliases are extra names the service answers to on its environment's
 	// network, besides its own: an imported service keeps its Dokploy name.
 	Aliases []string `json:"aliases,omitempty"`

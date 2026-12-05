@@ -47,7 +47,8 @@ type VolumeInfo struct {
 	Guess string `json:"guess"`
 }
 
-// Swarm states a helper reports (Docker's Info.Swarm.LocalNodeState).
+// SwarmInactive is the Swarm state (Docker's Info.Swarm.LocalNodeState) of a
+// server in no Swarm.
 const SwarmInactive = "inactive"
 
 // VolumeList is what a JobVolumeList found. Helper -> brain.
@@ -62,6 +63,10 @@ type VolumeList struct {
 	// read, nothing may be offered.
 	ServicesUnread string `json:"servicesUnread,omitempty"`
 	ServicesRead   bool   `json:"servicesRead,omitempty"`
+	// Projects are the Compose projects and Swarm stacks that some
+	// container, running or stopped, or Swarm service still carries the
+	// label of: an app of another tool not in it is stopped.
+	Projects []string `json:"projects,omitempty"`
 	// Images are the folders each image in Job.VolumeImages keeps; an image
 	// the server does not have is listed with Unknown.
 	Images []ImageKeeps `json:"images,omitempty"`

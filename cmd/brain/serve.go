@@ -416,6 +416,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		HelperPublicURL: cfg.HelperPublicURL, HelperURLFunc: address.HelperURL, OnRemove: hub.Disconnect,
 		Connected: hub.Connected, ClearBuildCache: engine.ClearBuildCache,
 		RestartProxy: engine.RestartProxy, ClearDisk: engine.DiskClear,
+		UnusedVolumes: engine.UnusedVolumes, RemoveVolumes: engine.RemoveVolumes,
 		OnProxyRestarted: func(id uuid.UUID) {
 			if reacher != nil {
 				reacher.Kick(id)
