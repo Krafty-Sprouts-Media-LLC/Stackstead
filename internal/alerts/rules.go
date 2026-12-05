@@ -286,6 +286,9 @@ func (r *Rules) Tick(ctx context.Context) error {
 		if open && !deploying {
 			errs = append(errs, r.crashingRule(ctx, s, now))
 		}
+		if !deploying {
+			errs = append(errs, r.oomKillRule(ctx, s, now))
+		}
 		if s.kind == "app" && s.schedule == "" && !deploying {
 			errs = append(errs, r.partErrorsRule(ctx, s, now))
 		}
@@ -543,7 +546,8 @@ func (r *Rules) missedRule(ctx context.Context, s watched, now time.Time) error 
 	})
 }
 
-// serverRules are Server not reporting and the two disk rules.
+// serverRules are Server not reporting, Server out of memory and the two
+// disk rules.
 func (r *Rules) serverRules(ctx context.Context, now time.Time) error {
 	type server struct {
 		id, ws   uuid.UUID
@@ -566,6 +570,8 @@ func (r *Rules) serverRules(ctx context.Context, now time.Time) error {
 	rows.Close()
 	var errs []error
 	for _, s := range list {
+		// Kills are counted on the server itself, so the gate does not hold them.
+		errs = append(errs, r.serverOOMRule(ctx, s.ws, s.id, s.name, now))
 		if !r.Gate.Open(s.ws) {
 			continue
 		}
