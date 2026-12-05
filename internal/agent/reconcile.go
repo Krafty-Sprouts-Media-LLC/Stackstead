@@ -167,6 +167,15 @@ type Reconciler struct {
 	backupSlot  chan struct{} // one backup, forget, restore or removal at a time
 	restoreSlot chan struct{} // one restore to a second at a time, beside the backups
 
+	// The quiet time of a move this server is leaving (movelease.go).
+	// leaseMu is held through each of its steps; quiet (parts kept
+	// stopped), leaseView and ended are under mu.
+	leaseMu   sync.Mutex
+	lease     *moveLease
+	quiet     map[string]bool
+	leaseView *leaseView
+	ended     struct{ moveID, why string }
+
 	// RestoreDisk, when set, gives the free and total bytes of the disk a
 	// volume is on (tests); otherwise the volume's folder is measured.
 	RestoreDisk func(ctx context.Context, volume string) (free, total uint64, err error)
@@ -202,6 +211,10 @@ func NewReconciler(d Driver, stateDir string) (*Reconciler, error) {
 	}
 	for i := range r.made {
 		r.images[i] = true
+	}
+	// A move's quiet time kept on disk holds from the first heal on.
+	if err := r.loadLease(); err != nil {
+		return nil, err
 	}
 	// The saved state is what the helper runs; it heals to it as it starts.
 	r.applied = r.desired.Revision
@@ -365,6 +378,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	defer r.heal.Unlock()
 	r.mu.Lock()
 	d := r.desired
+	quiet := maps.Clone(r.quiet)
 	r.mu.Unlock()
 
 	if r.Builder != nil {
@@ -419,6 +433,9 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		wanted[s.ID] = true
 		if s.Schedule != "" {
 			continue // scheduled jobs run on their schedule, not all the time
+		}
+		if quiet[s.ID] {
+			continue // stopped for a move's quiet time until it ends
 		}
 		hash := proto.SpecHash(s)
 		var current, olds []proto.ContainerState
@@ -663,6 +680,11 @@ func (r *Reconciler) RunDue(ctx context.Context) {
 		if r.running[s.ID] {
 			r.addRun(proto.JobRun{ServiceID: s.ID, StartedAt: now, FinishedAt: now, ExitCode: -1,
 				Outcome: proto.RunSkipped, Output: "skipped: the previous run is still going"})
+			continue
+		}
+		if r.quiet[s.ID] {
+			r.addRun(proto.JobRun{ServiceID: s.ID, StartedAt: now, FinishedAt: now, ExitCode: -1,
+				Outcome: proto.RunSkipped, Output: "skipped: the app is moving to another server"})
 			continue
 		}
 		r.running[s.ID] = true

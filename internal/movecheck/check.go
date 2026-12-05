@@ -160,7 +160,8 @@ func (c *Checker) Check(ctx context.Context, ws, env, to uuid.UUID) (Report, err
 	switch {
 	case !fromOK:
 		refuse(r.FromName + " is not connected, so its data can't be copied now.")
-	case !fromHello.ChecksMoves():
+	case !fromHello.ChecksMoves() || !fromHello.HoldsMoveLeases():
+		// A's helper holds the quiet time as a lease (#546).
 		refuse("Update " + r.FromName + "'s helper first: it is older than moving apps.")
 	}
 

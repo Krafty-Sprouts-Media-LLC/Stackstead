@@ -116,6 +116,12 @@ func (r *Reconciler) dbQuery(ctx context.Context, j proto.Job) proto.JobResult {
 		res.DBQuery = r.readQuery(ctx, ex, name, owner, db, j.ID, q)
 		return res
 	case proto.DBQueryTry, proto.DBQueryRun:
+		// Preparing the changer gives it pg_write_all_data again, which a
+		// move's quiet time took away.
+		if app, to, held := r.underLease(q.Database.ServiceID); held {
+			res.DBQuery = &proto.DBQueryResult{Error: app + " is moving to " + to + ". Database changes open again when the move ends."}
+			return res
+		}
 		res.DBQuery = changeQuery(ctx, ex, name, owner, db, j.ID, q.SQL, q.Mode == proto.DBQueryTry, changeTimeout(q.TimeoutMs))
 		return res
 	case proto.DBQueryCheck:

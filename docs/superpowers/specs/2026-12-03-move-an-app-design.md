@@ -251,10 +251,11 @@ load, so the quiet time grows with the database's size.
   refused otherwise, see the menu) and which the backup's `pg_dump` uses to
   read. **Every way out** (put back after step 5, 6 or 7a, the lease running
   out, a control server restart before 7b) gives the membership back,
-  removes the extra `SELECT`, and resets the setting. Whether a login whose
-  `set role` is no longer allowed still connects is checked by a test when
-  this is built; if it does not, those parts' reads fail during the quiet
-  time instead, and the confirm says so.
+  removes the extra `SELECT`, and resets the setting. A login whose
+  `set role` is no longer allowed still connects on PostgreSQL 18 and
+  reads with the extra `SELECT`: the build's
+  test `TestQuietTimeOnRealDatabases` (internal/agent) checks it, with the
+  writes, the function, the changer and Valkey's pause.
 - **Valkey / Redis**: `CLIENT PAUSE <ms> WRITE`, so reads go on and writes
   wait. A pause ends inside Redis at its own time, which nothing outside can
   stop, so each pause is short (30 seconds) and A's helper pauses again

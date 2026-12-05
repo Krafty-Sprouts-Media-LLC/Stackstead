@@ -77,6 +77,8 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 - `internal/moves`: the move of an app's environment to another server; while a move is open, its environment is locked so nothing changes the data it copies (#546).
 - `internal/movecheck`: the check before a move starts: whether it fits on the new server, the quiet time, and every reason it is refused or warned about; it changes nothing.
 - `internal/machine`: reads the machine it runs on (CPU, memory, disk, network); the helper and the control server both use it.
+- `internal/moves`: the record of moving an environment to another server (#546) and the lock that holds its backups, deploys, restores and database work while it moves.
+- `internal/movecheck`: the check before a move starts: room on the new server, storage, what is under way, the quiet time's estimate, and a look inside the databases on the old one.
 - `internal/alerts`: one row per problem, said through the notification outbox.
 - `internal/notify`: email and Telegram messages in the four-field style.
 
