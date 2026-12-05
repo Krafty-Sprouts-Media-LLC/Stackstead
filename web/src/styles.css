@@ -621,6 +621,11 @@
 	transition-property: background, box-shadow;
 	transition-duration: 0.16s, 0.16s;
 }
+/* A part's box on the parts map (redesign/v7 .node). */
+@utility transition-node {
+	transition-property: box-shadow, transform, opacity;
+	transition-duration: 0.16s, 0.2s, 0.2s;
+}
 @utility transition-card {
 	transition-property: box-shadow;
 	transition-duration: 0.16s;
