@@ -36,3 +36,15 @@ func TestRenameAdoptedVolume(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A backup of the adopted volume, taken before a restore was applied,
+// still finds the volume the part uses now.
+func TestStoredAdoptedVolumeAfterApply(t *testing.T) {
+	env := uuid.New()
+	anon := strings.Repeat("a", 64)
+	now := deploys.VolumeName(env, "data-"+anon[:12]+"-rabcdef")
+	got, err := storedVolumes(env, []string{anon}, map[string]string{now: now + "-rghijkl"})
+	if err != nil || got[anon] != now+"-rghijkl" {
+		t.Fatalf("%v %v", got, err)
+	}
+}

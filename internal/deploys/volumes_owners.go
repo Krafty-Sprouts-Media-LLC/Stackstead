@@ -272,6 +272,18 @@ func (o volumeOwners) namedBy(ctx context.Context, q db.Querier, vols []proto.Vo
 			}
 		}
 	}
+	// A volume adopted before Don't keep: an old copy may still hold it,
+	// and it may be on no record yet.
+	for _, s := range o.parts {
+		for _, st := range []*services.Settings{&s.Settings, s.LiveSettings} {
+			if st == nil {
+				continue
+			}
+			for _, v := range st.KeepVolumes() {
+				out[v] = s.Name + "'s data"
+			}
+		}
+	}
 	for v, id := range o.recorded {
 		if i := slices.IndexFunc(o.parts, func(s services.Service) bool { return s.ID == id }); i >= 0 {
 			out[v] = o.parts[i].Name + "'s data"

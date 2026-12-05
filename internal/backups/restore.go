@@ -298,6 +298,9 @@ var restoredSuffix = regexp.MustCompile(`-r[a-z]{6}$`)
 // prefix or the suffixes earlier applies added.
 func volumeBase(env uuid.UUID, name string) string {
 	b := strings.TrimPrefix(name, deploys.VolumeName(env, ""))
+	if proto.IsAnonVolume(b) {
+		b = "data-" + b[:12] // an adopted volume, named as its restored copies are (#227)
+	}
 	for restoredSuffix.MatchString(b) {
 		b = restoredSuffix.ReplaceAllString(b, "")
 	}
