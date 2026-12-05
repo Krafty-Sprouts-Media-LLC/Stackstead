@@ -29,14 +29,16 @@ const (
 	oomQuiet  = 30 * time.Minute // none in this long clears
 )
 
-// oomKillRule is the part's alert. It waits while the part deploys (the
+// oomKillRule is the part's alert. A kill counts from when it happened or,
+// for a sample held while the control server was away, when it arrived. It
+// waits while the part deploys (the
 // caller does not call it then) and while its Crashing alert is open.
 func (r *Rules) oomKillRule(ctx context.Context, s watched, now time.Time) error {
 	var atCap, wide int64
 	var last *time.Time
-	if err := r.pool().QueryRow(ctx, `select coalesce(sum(kills) filter (where at_limit and at > $2), 0),
-			coalesce(sum(kills) filter (where not at_limit and at > $2), 0), max(at)
-		from oom_kills where service_id = $1 and at > $3 and at <= $4`,
+	if err := r.pool().QueryRow(ctx, `select coalesce(sum(kills) filter (where at_limit and greatest(at, received_at) > $2), 0),
+			coalesce(sum(kills) filter (where not at_limit and greatest(at, received_at) > $2), 0), max(greatest(at, received_at))
+		from oom_kills where service_id = $1 and greatest(at, received_at) > $3 and greatest(at, received_at) <= $4`,
 		s.id, r.since(ctx, s.id, now, oomWindow), now.Add(-oomQuiet), now).Scan(&atCap, &wide, &last); err != nil {
 		return err
 	}
@@ -101,7 +103,7 @@ func processes(n int64) string {
 // oomNames lists the named processes killed in the last 5 minutes where
 // cond holds ($1 is its subject): "php-fpm ×23, php ×1".
 func (r *Rules) oomNames(ctx context.Context, cond string, subject uuid.UUID, now time.Time) string {
-	rows, err := r.pool().Query(ctx, `select process, sum(kills) from oom_kills where `+cond+` and process <> '' and at > $2 and at <= $3
+	rows, err := r.pool().Query(ctx, `select process, sum(kills) from oom_kills where `+cond+` and process <> '' and greatest(at, received_at) > $2 and greatest(at, received_at) <= $3
 		group by process order by sum(kills) desc, process limit 5`, subject, now.Add(-oomWindow), now)
 	if err != nil {
 		return ""
@@ -149,7 +151,7 @@ func (r *Rules) serverOOMRule(ctx context.Context, ws, server uuid.UUID, name st
 		kills   int64
 	}
 	var any30 bool
-	if err := r.pool().QueryRow(ctx, `select exists (select 1 from oom_kills where server_id = $1 and not at_limit and at > $2 and at <= $3)`,
+	if err := r.pool().QueryRow(ctx, `select exists (select 1 from oom_kills where server_id = $1 and not at_limit and greatest(at, received_at) > $2 and greatest(at, received_at) <= $3)`,
 		server, now.Add(-oomQuiet), now).Scan(&any30); err != nil {
 		return err
 	}
@@ -160,7 +162,7 @@ func (r *Rules) serverOOMRule(ctx context.Context, ws, server uuid.UUID, name st
 	rows, err := r.pool().Query(ctx, `select k.service_id, coalesce(s.name, ''), coalesce((s.live_settings ->> 'memoryBytes')::bigint, 0) = 0,
 			coalesce(k.job, ''), k.process, sum(k.kills)
 		from oom_kills k left join services s on s.id = k.service_id
-		where k.server_id = $1 and not k.at_limit and k.at > $2 and k.at <= $3
+		where k.server_id = $1 and not k.at_limit and greatest(k.at, k.received_at) > $2 and greatest(k.at, k.received_at) <= $3
 		group by 1, 2, 3, 4, 5 order by sum(k.kills) desc, 2, 4, 5`, server, now.Add(-oomWindow), now)
 	if err != nil {
 		return err

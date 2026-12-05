@@ -396,3 +396,87 @@ func TestOOM_MissingSourcesSendNothing(t *testing.T) {
 		}
 	}
 }
+
+// A copy started since the last sample counts from 0: kills before its
+// first read are its own, never left over as outside (review of #1357).
+func TestOOM_NewCopyKilledBeforeItsFirstRead(t *testing.T) {
+	h := newOOMHost(t)
+	h.avail = 10_000 // near full: a leftover would be called server-wide
+	h.sample()
+	c := web(150, 1<<30)
+	c.StartedAt = h.now.Add(2 * time.Second)
+	path := h.add(c, false)
+	h.counters(c.ID, false, 2, 2)
+	h.vm += 2
+	h.kmsg = []string{line("CONSTRAINT_MEMCG", path, "php-fpm"), line("CONSTRAINT_MEMCG", path, "php-fpm")}
+	want(t, h.settled(), proto.OOMKill{ServiceID: svcWeb, Process: "php-fpm", Kills: 2, AtLimit: true})
+}
+
+// A copy restarted in place keeps its id; its new cgroup counts from 0.
+func TestOOM_RestartInPlaceCountsFromZero(t *testing.T) {
+	h := newOOMHost(t)
+	c := web(151, 1<<30)
+	h.add(c, false)
+	h.counters(c.ID, false, 1, 3)
+	h.sample()
+	h.running[0].Pid, h.running[0].StartedAt = 152, h.now.Add(3*time.Second)
+	h.file(filepath.Join(h.pr, "152", "cgroup"), "0::/system.slice/docker-"+c.ID+".scope\n")
+	h.counters(c.ID, false, 3, 3) // the new cgroup reached the old values
+	h.vm += 3
+	want(t, h.settled(), proto.OOMKill{ServiceID: svcWeb, Kills: 3, AtLimit: true})
+}
+
+// A copy that lost several processes at its cap, then went: every one of its
+// kernel lines is its own, none left over as outside.
+func TestOOM_GoneCopyTakesAllItsLines(t *testing.T) {
+	h := newOOMHost(t)
+	c := web(153, 1<<30)
+	path := h.add(c, false)
+	h.sample()
+	h.remove(c.ID)
+	h.w.Exited(docker.Exit{ID: c.ID, ServiceID: svcWeb, At: h.now.Add(5 * time.Second), ExitCode: 137, OOMKilled: true})
+	h.vm += 3
+	h.avail = 10_000
+	h.kmsg = []string{line("CONSTRAINT_MEMCG", path, "php-fpm"), line("CONSTRAINT_MEMCG", path, "php-fpm"), line("CONSTRAINT_MEMCG", path, "php-fpm")}
+	want(t, h.settled(), proto.OOMKill{ServiceID: svcWeb, Process: "php-fpm", Kills: 3, AtLimit: true})
+}
+
+// The web proxy has no cap: on cgroup v1 with no kernel line, near full is
+// server-wide, unlike a job.
+func TestOOM_ProxyIsNotAlwaysAtACap(t *testing.T) {
+	h := newOOMHost(t)
+	c := docker.Running{ID: strings.Repeat("f", 64), ServiceID: "stackstead-proxy", Pid: 160}
+	h.add(c, true)
+	h.sample()
+	h.counters(c.ID, true, 0, 1)
+	h.vm++
+	h.avail = 10_000
+	want(t, h.settled(), proto.OOMKill{Job: "proxy", Kills: 1})
+}
+
+// A kill between the server's count and the counters' read shows in the
+// counters first: the next sample's count does not make it a second kill.
+func TestOOM_KillBetweenTheReadsCountsOnce(t *testing.T) {
+	h := newOOMHost(t)
+	c := web(161, 1<<30)
+	h.add(c, false)
+	h.sample()
+	h.counters(c.ID, false, 1, 1) // read with this sample; the count is not
+	want(t, h.sample())
+	h.vm++ // the count rises a sample later
+	got := h.sample()
+	want(t, got, proto.OOMKill{ServiceID: svcWeb, Kills: 1, AtLimit: true})
+	want(t, h.sample())
+}
+
+// A main process in a child cgroup counts as its container.
+func TestOOM_ChildCgroupCountsAsTheContainer(t *testing.T) {
+	h := newOOMHost(t)
+	c := docker.Running{ID: strings.Repeat("9", 64), Name: agent.BuilderName, ServiceID: agent.BuilderName, Pid: 170, Memory: 2 << 30}
+	h.add(c, false)
+	h.file(filepath.Join(h.pr, "170", "cgroup"), "0::/system.slice/docker-"+c.ID+".scope/init\n")
+	h.sample()
+	h.counters(c.ID, false, 1, 1)
+	h.vm++
+	want(t, h.settled(), proto.OOMKill{Job: "builder", Kills: 1, AtLimit: true})
+}

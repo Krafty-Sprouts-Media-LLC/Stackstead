@@ -646,7 +646,7 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 			_ = metrics.Insert(ctx, h.d.Pool, id, m)
 			_ = metrics.InsertContainers(ctx, h.d.Pool, id, m.At, m.Containers)
 			_ = metrics.InsertDeaths(ctx, h.d.Pool, id, m.Deaths)
-			_ = metrics.InsertOOMKills(ctx, h.d.Pool, id, m.At, m.OOMKills)
+			_ = metrics.InsertOOMKills(ctx, h.d.Pool, id, m.At, time.Now(), m.OOMKills)
 			_ = metrics.InsertStoppedCopiesLogged(ctx, h.d.Pool, id, m.StoppedCopies, h.d.StoppedCleaner, h.d.Logf)
 			_ = metrics.InsertSites(ctx, h.d.Pool, id, m.At, m.Sites)
 			_ = metrics.InsertLogCounts(ctx, h.d.Pool, m.LogCounts)

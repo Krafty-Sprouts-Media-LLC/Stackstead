@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -105,9 +106,20 @@ func (r *Restic) run(ctx context.Context, repo proto.Repo, password []byte, entr
 		NanoCPUs:    resticCPU,
 		Memory:      resticMemory,
 		BlkioWeight: resticBlkio,
-		Labels:      map[string]string{docker.LabelJob: "backup"},
+		Labels:      map[string]string{docker.LabelJob: resticJob(args)},
 	}
 	return r.Driver.RunOnce(ctx, o, stdin, stdout)
+}
+
+// resticJob names a restic one-off for the out-of-memory alerts (#306): a
+// restore when it restores or dumps, else a backup.
+func resticJob(args []string) string {
+	for _, a := range args {
+		if a == "restore" || a == "dump" || strings.Contains(a, "restic restore") || strings.Contains(a, "restic dump") {
+			return "restore"
+		}
+	}
+	return "backup"
 }
 
 // RunShell is Run for a shell script in the restic image, for writing what

@@ -6,6 +6,7 @@
 -- job's or another program's own), not because the whole server ran out.
 -- process is the name from the kernel log, '' when it gave none. Rows exist
 -- only when something was killed, and are kept 30 days like service_deaths.
+-- The rules count a kill from the later of at and received_at.
 create table oom_kills (
     id         bigserial primary key,
     server_id  uuid not null references servers (id) on delete cascade,
@@ -14,7 +15,10 @@ create table oom_kills (
     at         timestamptz not null,
     process    text not null default '',
     kills      int not null check (kills > 0),
-    at_limit   boolean not null
+    at_limit   boolean not null,
+    -- When the control server got it: samples a helper held while the
+    -- control server was away still raise their alert when they arrive.
+    received_at timestamptz not null default now()
 );
 -- A sample resent after a reconnect is stored once.
 create unique index oom_kills_once on oom_kills (server_id, at,

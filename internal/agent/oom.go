@@ -77,7 +77,13 @@ type OOMWatch struct {
 	lines   []kmsgLine            // kernel lines not yet placed
 	vm      int64                 // the server's count at the last read
 	vmRead  bool
-	low     bool // the last sample's memory was under nearFullPct
+	low     bool      // the last sample's memory was under nearFullPct
+	last    time.Time // when the last sample was taken
+	// surplus is kills the counters explained beyond the server's count:
+	// a kill between the server's count and the counters' read shows in
+	// the counters one sample before the count, so it is taken off the
+	// next sample's leftover.
+	surplus int64
 	said    map[string]bool
 }
 
@@ -207,6 +213,16 @@ func (r *Reconciler) PartCapped(serviceID string) bool {
 	return false
 }
 
+// alwaysAtCap: Stackstead's own jobs and the builder run under tight caps,
+// so a kill in one not placed otherwise is at its cap. The web proxy has no
+// cap, and is placed like a part.
+func (t *oomTarget) alwaysAtCap() bool { return t.job != "" && t.job != oomJobProxy }
+
+// guess places a kill with no counter or kernel line to say: at its cap
+// for a job, else server-wide when the server was near full, else at its
+// cap if it has one (a part with no cap can only be killed server-wide).
+func (t *oomTarget) guess(nearFull bool) bool { return t.alwaysAtCap() || !nearFull && t.capped }
+
 // oomJob is which of Stackstead's own pieces a container is, "" for a part.
 func oomJob(serviceID, job string) string {
 	switch {
@@ -236,12 +252,8 @@ func (w *OOMWatch) Sample(ctx context.Context) []proto.OOMKill {
 	nearFull := lowKnown && (low || w.low)
 	w.low = lowKnown && low
 	w.readKmsg()
-	if listed {
-		w.follow(running, now)
-	}
-	for _, t := range w.tracked {
-		w.readCounters(t, now)
-	}
+	// The server's count is read before the counters: a kill between the
+	// two shows in the counters first, and settle carries it over.
 	if v, ok := w.readVMStat(); ok {
 		if w.vmRead {
 			w.open.vmKnown = true
@@ -250,6 +262,12 @@ func (w *OOMWatch) Sample(ctx context.Context) []proto.OOMKill {
 			}
 		}
 		w.vm, w.vmRead = v, true
+	}
+	if listed {
+		w.follow(running, now)
+	}
+	for _, t := range w.tracked {
+		w.readCounters(t, now)
 	}
 	w.open.nearFull = nearFull
 	closed := w.open
@@ -270,6 +288,7 @@ func (w *OOMWatch) Sample(ctx context.Context) []proto.OOMKill {
 		out = w.settle(w.prev)
 	}
 	w.prev = &closed
+	w.last = now
 	// Lines no round took by now are dropped.
 	w.lines = slices.DeleteFunc(w.lines, func(l kmsgLine) bool { return l.n < closed.n })
 	return out
@@ -289,14 +308,19 @@ func (w *OOMWatch) follow(running []docker.Running, now time.Time) {
 		if t != nil && t.pid == r.Pid {
 			continue
 		}
-		path, v1, err := w.cgroupOf(r.Pid)
+		path, v1, err := w.cgroupOf(r.Pid, r.ID)
 		if err != nil {
 			w.sayOnce("cgroup", "Out-of-memory watch: could not find a container's cgroup (%v); its kills are counted from Docker's events and the server's count.", err)
 			continue
 		}
 		nt := &oomTarget{id: r.ID, service: r.ServiceID, job: oomJob(r.ServiceID, r.Job), capped: r.Memory > 0, pid: r.Pid, path: path, v1: v1}
-		if t != nil && t.path == path {
-			// The same cgroup: keep its counters, so a restart's kill counts.
+		if !w.last.IsZero() && r.StartedAt.After(w.last) {
+			// Started (or restarted in place, with a new cgroup) since the
+			// last sample: its counters began at 0, so a kill before this
+			// first read still counts.
+			nt.read = true
+		} else if t != nil && t.path == path {
+			// Running since before the last sample: keep what was read.
 			nt.oom, nt.kill, nt.read, nt.lastKill = t.oom, t.kill, t.read, t.lastKill
 		}
 		w.tracked[r.ID] = nt
@@ -314,7 +338,11 @@ func (w *OOMWatch) follow(running []docker.Running, now time.Time) {
 
 // cgroupOf is a process's memory cgroup, from /proc/<pid>/cgroup: the
 // memory controller's line on cgroup v1, else the unified "0::" one.
-func (w *OOMWatch) cgroupOf(pid int) (string, bool, error) {
+//
+// A main process that moved itself into a child cgroup (BuildKit, docker in
+// docker: ".../docker-<id>.scope/init") is taken up to the container's own,
+// where its limit is and where the oom counter rises.
+func (w *OOMWatch) cgroupOf(pid int, id string) (string, bool, error) {
 	b, err := os.ReadFile(filepath.Join(w.procRoot(), strconv.Itoa(pid), "cgroup"))
 	if err != nil {
 		return "", false, err
@@ -330,13 +358,28 @@ func (w *OOMWatch) cgroupOf(pid int) (string, bool, error) {
 			continue
 		}
 		if slices.Contains(strings.Split(parts[1], ","), "memory") {
-			return parts[2], true, nil
+			return containerCgroup(parts[2], id), true, nil
 		}
 	}
 	if unified == "" {
 		return "", false, os.ErrNotExist
 	}
-	return unified, false, nil
+	return containerCgroup(unified, id), false, nil
+}
+
+// containerCgroup cuts a cgroup path after the part that names container
+// id (docker-<id>.scope, or <id>), so a child cgroup counts as its container.
+func containerCgroup(path, id string) string {
+	if len(id) < 12 {
+		return path
+	}
+	segs := strings.Split(path, "/")
+	for i, seg := range segs {
+		if strings.Contains(seg, id) {
+			return strings.Join(segs[:i+1], "/")
+		}
+	}
+	return path
 }
 
 // readCounters reads a container's counters and adds what rose to the
@@ -483,20 +526,20 @@ func (t *oomTarget) owns(memcg string) bool {
 	return len(t.id) >= 12 && strings.Contains(memcg, t.id)
 }
 
-// known reports whether a kernel line belongs to any container the watch
-// knows, tracked or removed in the last minute.
-func (w *OOMWatch) known(memcg string) bool {
+// owner is the container a kernel line's process was in, tracked or
+// removed in the last minute; nil for one outside them.
+func (w *OOMWatch) owner(memcg string) *oomTarget {
 	for _, t := range w.tracked {
 		if t.owns(memcg) {
-			return true
+			return t
 		}
 	}
 	for _, t := range w.recent {
 		if t.owns(memcg) {
-			return true
+			return t
 		}
 	}
-	return false
+	return nil
 }
 
 // take removes and returns up to n kernel lines of t's container, read in
@@ -543,7 +586,7 @@ func (w *OOMWatch) settle(r *oomRound) []proto.OOMKill {
 		if rest := c.kills - int64(len(lines)); rest > 0 {
 			atCap := c.atCap
 			if c.t.v1 {
-				atCap = c.t.job != "" || !r.nearFull && c.t.capped
+				atCap = c.t.guess(r.nearFull)
 			}
 			add(c.t, "", atCap, rest)
 		}
@@ -554,23 +597,38 @@ func (w *OOMWatch) settle(r *oomRound) []proto.OOMKill {
 	// the server was near full, else at its cap if it has one).
 	for _, g := range r.gone {
 		t := g.t
-		if lines := w.take(t, 1, upTo); len(lines) > 0 {
-			add(t, lines[0].task, lines[0].atCap(), 1)
+		// Every line of its own is its kill: a copy at its cap often loses
+		// several processes before it dies.
+		if lines := w.take(t, 1<<30, upTo); len(lines) > 0 {
+			for _, l := range lines {
+				add(t, l.task, l.atCap(), 1)
+			}
+			explained += int64(len(lines))
 		} else {
-			add(t, "", t.job != "" || !r.nearFull && t.capped, 1)
+			add(t, "", t.guess(r.nearFull), 1)
+			explained++
 		}
-		explained++
 	}
 	// 4. What is left of the server's count: outside every known container.
-	if left := r.vm - explained; r.vmKnown && left > 0 {
-		w.lines = slices.DeleteFunc(w.lines, func(l kmsgLine) bool {
-			if left == 0 || l.n > upTo || w.known(l.memcg) {
-				return false
-			}
-			add(nil, l.task, l.atCap(), 1)
-			left--
-			return true
-		})
+	if !r.vmKnown {
+		w.surplus = 0
+	} else if left := r.vm - explained - w.surplus; left <= 0 {
+		w.surplus = -left
+	} else {
+		w.surplus = 0
+		// Lines read with this sample first, then the next one's. A line of
+		// a known container is that container's (its first read was only a
+		// baseline, or it was gone), with its own constraint.
+		for _, until := range []int{r.n, upTo} {
+			w.lines = slices.DeleteFunc(w.lines, func(l kmsgLine) bool {
+				if left == 0 || l.n > until {
+					return false
+				}
+				add(w.owner(l.memcg), l.task, l.atCap(), 1)
+				left--
+				return true
+			})
+		}
 		if left > 0 {
 			// No kernel line: server-wide only when the server was near full.
 			add(nil, "", !r.nearFull, left)

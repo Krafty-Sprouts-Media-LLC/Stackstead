@@ -22,8 +22,8 @@ func (w *rworld) kill(t *testing.T, svc *uuid.UUID, job, process string, n int, 
 	if job != "" {
 		j = &job
 	}
-	if _, err := w.pool.Exec(context.Background(), `insert into oom_kills (server_id, service_id, job, at, process, kills, at_limit)
-		values ($1, $2, $3, $4, $5, $6, $7)`, w.server, svc, j, w.now, process, n, atLimit); err != nil {
+	if _, err := w.pool.Exec(context.Background(), `insert into oom_kills (server_id, service_id, job, at, process, kills, at_limit, received_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $4)`, w.server, svc, j, w.now, process, n, atLimit); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -177,5 +177,20 @@ func TestCrashingTakesPrecedence(t *testing.T) {
 	w.tick(t, 30*time.Second)
 	if w.open(t, alerts.KindServerOOM) != 1 {
 		t.Fatal("a kill outside the apps did not open Server out of memory")
+	}
+}
+
+// Kills a helper held while the control server was away raise the alert
+// when they arrive, though they happened over 5 minutes ago.
+func TestOOMKillFromAHeldSample(t *testing.T) {
+	w := newRWorld(t)
+	w.tick(t, time.Minute)
+	if _, err := w.pool.Exec(context.Background(), `insert into oom_kills (server_id, service_id, at, process, kills, at_limit, received_at)
+		values ($1, $2, $3, 'php-fpm', 4, true, $4)`, w.server, w.svc, w.now.Add(-12*time.Minute), w.now); err != nil {
+		t.Fatal(err)
+	}
+	w.tick(t, 30*time.Second)
+	if w.open(t, alerts.KindOOMKill) != 1 {
+		t.Fatal("held kills raised nothing when they arrived")
 	}
 }

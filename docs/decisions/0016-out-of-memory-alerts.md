@@ -45,7 +45,7 @@ With every sample (each 15 s) the helper reads two counters from each tracked cg
 - `oom`: the container reached **its own cap** and the killer ran.
 - `oom_kill`: processes in it were killed, by **any** out-of-memory kill, its own cap's or the whole server's.
 
-A counter that went down means the cgroup was made again (Docker restarted the copy), and the new value counts as the rise.
+A counter that went down means the cgroup was made again (Docker restarted the copy), and the new value counts as the rise. A container that started since the last sample (a new copy, or one Docker restarted in place) counts from 0, so a kill before its first read is still its own. A main process in a child cgroup (`.../docker-<id>.scope/init`, as BuildKit does) is counted at the container's own cgroup, where its cap is. The server's count is read before the containers' counters, and a kill the counters show a sample before the count is taken off the next sample's leftover, so it is never counted twice.
 
 **On cgroup v1** there is no `oom` counter. `memory.oom_control` has only `oom_kill`, `under_oom` and `oom_kill_disable`, so on v1 the counters tell that a container lost processes, but not whether to its own cap or to the whole server. On v1, each kill is placed the way step 2 and step 3 below place a kill whose cgroup is gone:
 - **The kernel log line decides when there is one.**
@@ -67,11 +67,12 @@ How the job's failure knows it was memory: a one-off is removed as soon as it en
 1. **The counters at the moment of the event.** On Docker's `oom` event, the helper reads that container's `memory.events` at once, before handling the `die` that follows. When the cgroup is still there, the counters decide as above on cgroup v2 (on v1, see above).
 2. **The kernel log.** When the cgroup is already gone, the kernel log line for that kill decides, if it was read: `CONSTRAINT_MEMCG` for that container's cgroup (its `task_memcg`, and `oom_memcg` where the kernel prints it) is a kill at its cap, and `CONSTRAINT_NONE` is server-wide.
 3. **The paired events, and a guess only without the log.** With neither the counters nor the log line, the `oom` and `die` pair that `exits.go` already makes places the kill:
-   - **In one of Stackstead's own jobs:** always at its cap. A job is a short task under a tight cap, removed at once, so its kill must never be left over to fire the server alert.
+   - **In one of Stackstead's own jobs or the builder:** always at its cap. (The web proxy has no cap, and is placed like a part.) A job is a short task under a tight cap, removed at once, so its kill must never be left over to fire the server alert.
    - **In a part:** server-wide when the server was near full in that sample; otherwise at its cap if it has one. A part with no cap can only be killed server-wide. This is the only place a guess is made.
 
    Either way the kill is that part's or that job's. A part's is told by Crashing, as today, and not again.
-4. **What is left over.** The server's own count is `/proc/vmstat`'s `oom_kill`. A rise there that steps 1 to 3 do not explain is a kill outside every tracked container. Its kernel line decides it when there is one: `CONSTRAINT_NONE` is server-wide, and `CONSTRAINT_MEMCG` is another program at its own cap, recorded but never alerted. With no kernel line, the leftover counts as server-wide **only when the server was near full** in that sample; otherwise it was another program at its own cap. Only server-wide kills, from steps 2 to 4, feed the server alert.
+   A container that is gone takes every kernel line of its own, so a copy that lost several processes before it died leaves none over.
+4. **What is left over.** A kernel line of a tracked container that nothing took (its first read was only a baseline) is that container's, with its own constraint. The server's own count is `/proc/vmstat`'s `oom_kill`. A rise there that steps 1 to 3 do not explain is a kill outside every tracked container. Its kernel line decides it when there is one: `CONSTRAINT_NONE` is server-wide, and `CONSTRAINT_MEMCG` is another program at its own cap, recorded but never alerted. With no kernel line, the leftover counts as server-wide **only when the server was near full** in that sample; otherwise it was another program at its own cap. Only server-wide kills, from steps 2 to 4, feed the server alert.
 
 **Timing.** Attribution waits for the kernel log:
 - The helper reads `/dev/kmsg` as soon as Docker's `oom` event arrives, as well as with each sample.
@@ -131,7 +132,7 @@ OOMKill{ServiceID (empty: not a part), Job ("backup", "base-backup", "restore", 
   - **A copy removed within the same 15 s as its kill:** its cgroup is gone before the next read. Its paired `oom` and `die` events place the kill in that part (step 3), after the kernel log line if one was read (step 2), so the server count does not turn it into a server alert.
   - **The helper restarting:** each source's first reading after a start is only a baseline, so kills while the helper was down are not counted. The server count is missed too. A copy that died of memory meanwhile is still marked by Docker's `die` event, as today.
   - **The kernel log ring overflowing:** the read returns `EPIPE`, and the helper carries on from the next line. Names are lost, but the counts come from the counters, not the log.
-  - **The control server down:** samples wait in the helper's buffer, as today, and the alert is raised when they arrive.
+  - **The control server down:** samples wait in the helper's buffer, as today, and the alert is raised when they arrive: a kill counts from the later of when it happened and when it arrived (`received_at`).
 
 ## Not chosen
 

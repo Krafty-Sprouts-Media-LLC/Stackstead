@@ -416,7 +416,7 @@ func TestInsertOOMKills(t *testing.T) {
 		{ServiceID: mine.String(), Kills: 0},
 	}
 	for range 2 {
-		if err := metrics.InsertOOMKills(ctx, pool, server, at, ks); err != nil {
+		if err := metrics.InsertOOMKills(ctx, pool, server, at, at, ks); err != nil {
 			t.Fatal(err)
 		}
 	}

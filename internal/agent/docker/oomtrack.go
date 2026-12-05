@@ -25,6 +25,9 @@ type Running struct {
 	Pid int
 	// Memory is its memory cap in bytes, 0 for none.
 	Memory int64
+	// StartedAt is when it last started (a restart in place makes a new
+	// cgroup, its counters from 0).
+	StartedAt time.Time
 }
 
 // Running lists every running Stackstead container, one-offs included.
@@ -44,6 +47,7 @@ func (d *Driver) Running(ctx context.Context) ([]Running, error) {
 			continue
 		}
 		r.Pid = in.Container.State.Pid
+		r.StartedAt, _ = time.Parse(time.RFC3339Nano, in.Container.State.StartedAt)
 		if in.Container.HostConfig != nil {
 			r.Memory = in.Container.HostConfig.Memory
 		}
