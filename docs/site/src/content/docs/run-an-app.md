@@ -38,7 +38,7 @@ An app can have more parts than the ones Add an app made: a worker, a small serv
    - **Tag**: `v2.3.1`. It starts as `latest`.
    - **Name**: `booking-worker`. The app's other parts reach it by this name.
    - **Port (optional)**: the port it listens on, for example `8000`. Leave it empty for a worker with no address. Stackstead reads the image's own port from its registry and proposes it.
-4. Under **Registry login**, the dialog says which login it will use. A login is picked by the registry the image comes from: with a login saved for `ghcr.io` it says *Signs in to ghcr.io as your-github-user, with the login saved in Settings, Integrations.* Without one it says the image is pulled as public.
+4. Under **Registry login**, the dialog says which login it will use. A login is picked by the registry the image comes from: with a login saved for `ghcr.io` it says *Signs in to ghcr.io as your-github-user, with the login saved in Settings, General.* Without one it says the image is pulled as public.
 5. Choose **Add service**.
 
 The dialog says *Added booking-worker* and *Not deployed yet*. Choose **Open booking-worker** to set its variables and health check before the first deploy, or **Done**. The part joins the app's deploy group, and reads the app's shared variables that reach it.
@@ -141,6 +141,16 @@ A new part starts with **Stays up 10 seconds (weak)**: a version that starts but
 
 **Wait for a new version at most** is how long a new version may take to pass before the deploy fails: 5 min by default.
 
+## Start after other parts
+
+A part can wait for others to be healthy before it starts. In the part's **Settings**, under **Health & restarts**, **Start after** lists the parts it waits for.
+
+- When they deploy together, the part's new copies start only once those parts' new copies pass their health check. In an app's deploy, the parts it waits for deploy first.
+- If one never gets healthy, the part does not start, and the deploy says which part it waited for.
+- Parts that wait for each other are refused at the checks.
+- A Compose file's `depends_on` with `condition: service_healthy` is read as **Start after** when you import it ([Compose](/compose/)). A plain `depends_on`, and one on a database Stackstead runs (which is healthy before any part starts), orders nothing.
+- The waited-for part needs a real health check (not **Stays up 10 seconds (weak)**) for "healthy" to mean something.
+
 ## Copies and graceful stop
 
 Pick the part in **Settings**, then open **Memory, CPU & copies**:
@@ -216,6 +226,16 @@ Owners and admins add one with **Add a copy** at the foot of that list (**Add a 
 
 Promoting a whole copy to production, shown as **Promote** with **Coming soon**, is not built yet. To send a version you tested on staging to production, open production's **Deploy** dialog, choose **Deploy a tag**, and type the same tag.
 
+### Which copy is production
+
+Production is a **stored mark** on the app, not a name. The copy with the globe in the copy switch is production, whatever it is called; renaming a copy never moves it.
+
+- **A new app's first copy** is production. Apps that existed before kept the copy that was named `production`, or else their oldest copy, so nothing changed for them.
+- **If the production copy is deleted**, the mark moves to the app's oldest remaining copy.
+- **Only an owner moves it:** **Settings, Notifications, Production is**, choose the copy. Admins and developers see it and the words "Only an owner changes it." Choosing the copy that already is production changes nothing. Activity records the change.
+
+What the mark decides: whose outages wake people (every other copy is quiet unless you make it **as loud as production**, see [Alerts](/alerts-and-uptime/)), which copy **Run it anyway** treats as production in a terminal ([Terminals](/terminals/)), which copy Logs and a deleted app's restore open first, and which copy the copy switch puts first.
+
 ## Scheduled jobs
 
 A part with a schedule is not kept running: it starts for each run and stops when the command exits.
@@ -231,8 +251,8 @@ The part's **Runs** list shows each run with when it started, how long it took, 
 | What you see | Does it matter | What to do |
 |---|---|---|
 | `booking-api is missing APP_KEY` with **Blocks the deploy** | The app reads these when it starts; without them it usually fails to start or misbehaves. | Give it a value on the **Variables** tab, under **Needs a value**, then deploy again. |
-| `The image ghcr.io/your-org/booking-api:v2.4.1 cannot be found. Check its name and tag.` | The server cannot download it, so the deploy would stop at its first step. | Check the image name and tag (is the new version pushed yet?). For a private image, add a registry login in **Settings, Integrations**. |
-| `ghcr.io refused to let Stackstead read ghcr.io/your-org/booking-api:v2.4.1. Add or fix the registry login in Settings, Integrations.` | The server would not be able to download it either. | Add or fix the login for ghcr.io in **Settings, Integrations**. For GitHub, the token needs the `read:packages` scope. |
+| `The image ghcr.io/your-org/booking-api:v2.4.1 cannot be found. Check its name and tag.` | The server cannot download it, so the deploy would stop at its first step. | Check the image name and tag (is the new version pushed yet?). For a private image, add a registry login in **Settings, General**. |
+| `ghcr.io refused to let Stackstead read ghcr.io/your-org/booking-api:v2.4.1. Add or fix the registry login in Settings, General.` | The server would not be able to download it either. | Add or fix the login for ghcr.io in **Settings, General**, under **Registry logins**. For GitHub, the token needs the `read:packages` scope. |
 | `The image ghcr.io/your-org/booking-api:v2.4.1 is built for amd64 only; this server is arm64.` | It cannot run on this server's processor. | Build the image for both (`docker buildx build --platform linux/amd64,linux/arm64`), or deploy to a server with the image's processor. |
 | `shop.example.com does not point to this server yet` with **Warning** | People visiting shop.example.com will not reach this app, and its HTTPS certificate cannot be issued. The deploy still goes ahead. | Fix the DNS record as the warning says. See [Domains and HTTPS](/domains/). |
 | `booking-api did not answer on port 8080 within 5 min. It listens on 8000: set the port to 8000.` | The deploy failed at the health check; the current version keeps running. | Set the port in the part's **Settings** (and the health check's port), then deploy again. |

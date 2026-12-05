@@ -11,13 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/config"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // restorePlatform rebuilds this new control server from Stackstead's own
@@ -34,27 +32,9 @@ func restorePlatform(ctx context.Context, cfg config.Config, args []string, stdo
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *kitPath == "" {
-		return errors.New("say which recovery kit: restore-platform --kit FILE")
-	}
-	raw, err := os.ReadFile(*kitPath)
-	if err != nil {
-		return fmt.Errorf("could not read the recovery kit: %w", err)
-	}
-	kit, err := backups.ParseKit(string(raw))
+	kit, repo, at, err := restoreInput(*kitPath, *atText, "restore-platform")
 	if err != nil {
 		return err
-	}
-	var at time.Time
-	if *atText != "" {
-		if at, err = time.Parse("2006-01-02 15:04", *atText); err != nil {
-			return fmt.Errorf("--at: write the time as 2026-11-29 14:00 (UTC): %w", err)
-		}
-	}
-	repo := proto.Repo{AccessKeyID: os.Getenv("STACKSTEAD_RESTORE_ACCESS_KEY_ID"), SecretKey: os.Getenv("STACKSTEAD_RESTORE_SECRET_KEY"),
-		Region: os.Getenv("STACKSTEAD_RESTORE_REGION")}
-	if repo.AccessKeyID == "" || repo.SecretKey == "" {
-		return errors.New("give the storage's access key ID and secret key in STACKSTEAD_RESTORE_ACCESS_KEY_ID and STACKSTEAD_RESTORE_SECRET_KEY")
 	}
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -70,12 +50,13 @@ func restorePlatform(ctx context.Context, cfg config.Config, args []string, stdo
 		},
 		LoadDump: backups.PgRestore(cfg.DatabaseURL),
 		DataDir:  cfg.DataDir,
-		Logf:     func(format string, args ...any) { _, _ = fmt.Fprintf(stdout, format+"\n", args...) },
+		Logf:     quietLogf(stdout),
 	}
 	_, _ = fmt.Fprintln(stdout, "Reading the backups (this can wait while a lock the lost server left times out)...")
 	got, err := p.Run(ctx, kit, repo, at)
 	if err != nil {
-		return err
+		// pg_restore's and the bucket's words can quote a row: never said in full (#1316).
+		return errors.New(backups.Quiet(err))
 	}
 	// The lost server's address, never this one's, would send browsers and
 	// helpers back to it; its own backup stays off until turned on here.
@@ -115,4 +96,17 @@ func hostOf(address string) string {
 func ipBasedHost(host string) bool {
 	h := strings.ToLower(strings.Trim(host, "[]"))
 	return net.ParseIP(h) != nil || strings.HasSuffix(h, ".sslip.io") || strings.HasSuffix(h, ".nip.io")
+}
+
+// quietLogf writes a restore's progress lines to w, every error in them
+// quieted (#1316): pg_restore's and restic's words can quote a row.
+func quietLogf(w io.Writer) func(string, ...any) {
+	return func(format string, args ...any) {
+		for i, a := range args {
+			if err, ok := a.(error); ok {
+				args[i] = backups.Quiet(err)
+			}
+		}
+		_, _ = fmt.Fprintf(w, format+"\n", args...)
+	}
 }

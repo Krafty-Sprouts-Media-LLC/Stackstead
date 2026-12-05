@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +24,8 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // CIWait is how long the deploy call waits before answering 202.
@@ -33,6 +36,7 @@ func (s *server) mountCI(h, hook func(string, http.HandlerFunc)) {
 		raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		s.ciDeploy(w, r, strings.TrimSpace(raw), uuid.Nil, false)
 	})
+	h("GET /api/v1/deploy", s.ciDeployments)     // #1339: and lists its target's newest ones
 	h("GET /api/v1/deploy/{id}", s.ciDeployment) // #735: a deploy token reads its own deploys
 	hook("POST /hooks/deploy/{target}", func(w http.ResponseWriter, r *http.Request) {
 		target, err := uuid.Parse(r.PathValue("target"))
@@ -174,6 +178,7 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		WriteError(w, errBadToken, s.Logf)
 		return
 	}
+	actor.TokenID = t.ID // #1339: the deploy token's own list tells its deploys from others'
 	in := map[string]any{"tag": body.Tag, "source": r.Header.Get("X-Stackstead-CI-Run")}
 	var targets []services.Service
 	if _, err := services.GetGroup(ctx, s.Pool, actor, t.WorkspaceID, target); err == nil {
@@ -196,6 +201,31 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		return
 	}
 	out, err := s.Actions.Execute(ctx, "deploy.request", actions.Call{Actor: actor, WorkspaceID: t.WorkspaceID, Input: mustJSON(in)})
+	var running *deploys.RunningError
+	if errors.As(err, &running) {
+		// #1341: the running deployment's id and page, beside the error, as
+		// a failed deploy gives them, so the caller can follow that one. A
+		// deploy token gets them only for a deploy it can read (made for its
+		// own target, as GET /api/v1/deploy/{id} checks); for another, such
+		// as one part's deploy under a group's token, only the refusal
+		// (review of #1344).
+		if t.Scope == tokens.ScopeDeploy {
+			d, err := deploys.Get(ctx, s.Pool, t.WorkspaceID, running.DeploymentID)
+			own := err == nil && (d.GroupID != nil && *d.GroupID == *t.TargetID || d.ServiceID != nil && *d.ServiceID == *t.TargetID)
+			if !own {
+				writeJSON(w, http.StatusConflict, map[string]any{
+					"error": map[string]any{"code": "deploy_running", "message": running.Error()}, "status": "refused",
+				})
+				return
+			}
+		}
+		url := strings.TrimRight(s.publicURL(), "/") + links.Named(ctx, s.Pool, "/w/"+t.WorkspaceID.String()+"/deployments/"+running.DeploymentID.String())
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":        map[string]any{"code": "deploy_running", "message": running.Error(), "deploymentId": running.DeploymentID},
+			"deploymentId": running.DeploymentID, "status": "refused", "url": url,
+		})
+		return
+	}
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -226,6 +256,60 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 	}
 }
 
+// ciDeployments answers GET /api/v1/deploy for a deploy token (#1339): its
+// own target's newest deployments, newest first, so a self-updater that lost
+// the id it started (or wants one started by hand) finds it. Each says what
+// kind of starter it had (this token, another token, a person, automatic),
+// never a name or email: a token is a machine credential. ?limit= is 1 to
+// 50, 20 when absent. ?target= may name the token's own target; any other id
+// is 404, the same as a deployment of another target, so ids can't be probed.
+func (s *server) ciDeployments(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	t, ok := s.deployTokenReading(w, r)
+	if !ok {
+		return
+	}
+	if q := r.URL.Query().Get("target"); q != "" {
+		if id, err := uuid.Parse(q); err != nil || id != *t.TargetID {
+			WriteError(w, errNotFound, s.Logf)
+			return
+		}
+	}
+	limit := 20
+	if q := r.URL.Query().Get("limit"); q != "" {
+		n, err := strconv.Atoi(q)
+		if err != nil || n < 1 {
+			WriteError(w, invalid("limit is how many deployments to list: a whole number from 1 to 50."), s.Logf)
+			return
+		}
+		limit = min(n, 50)
+	}
+	list, err := deploys.ForToken(ctx, s.Pool, t.WorkspaceID, *t.TargetID, t.ID, limit)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deployments": list})
+}
+
+// deployTokenReading checks the deploy token of a read (#735, #1339): a
+// deploy token with a target, whose maker can still deploy here. It answers
+// the refusal itself.
+func (s *server) deployTokenReading(w http.ResponseWriter, r *http.Request) (tokens.Token, bool) {
+	raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	t, err := tokens.Lookup(r.Context(), s.Pool, strings.TrimSpace(raw))
+	if err != nil || t.Scope != tokens.ScopeDeploy || t.TargetID == nil {
+		WriteError(w, errBadToken, s.Logf)
+		return tokens.Token{}, false
+	}
+	// As for deploying: only while the token's maker can still deploy here.
+	if m, err := s.Store.Membership(r.Context(), t.WorkspaceID, t.UserID); err != nil || !m.Role.AtLeast(tenancy.RoleDeveloper) {
+		WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "The person who made this deploy token can no longer deploy here. Ask a developer to make a new one."}, s.Logf)
+		return tokens.Token{}, false
+	}
+	return t, true
+}
+
 // ciDeployment answers GET /api/v1/deploy/{id} for a deploy token (#735): a
 // self-updater that started a deploy with ?wait=false reads how it went.
 // The token reads only deployments of its own target (its deploy group or
@@ -233,15 +317,8 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 // part's tag.
 func (s *server) ciDeployment(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	t, err := tokens.Lookup(ctx, s.Pool, strings.TrimSpace(raw))
-	if err != nil || t.Scope != tokens.ScopeDeploy || t.TargetID == nil {
-		WriteError(w, errBadToken, s.Logf)
-		return
-	}
-	// As for deploying: only while the token's maker can still deploy here.
-	if m, err := s.Store.Membership(ctx, t.WorkspaceID, t.UserID); err != nil || !m.Role.AtLeast(tenancy.RoleDeveloper) {
-		WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "The person who made this deploy token can no longer deploy here. Ask a developer to make a new one."}, s.Logf)
+	t, ok := s.deployTokenReading(w, r)
+	if !ok {
 		return
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
@@ -258,11 +335,16 @@ func (s *server) ciDeployment(w http.ResponseWriter, r *http.Request) {
 	parts := []map[string]any{}
 	for _, sid := range d.ServiceIDs {
 		var name, tag string
-		if s.Pool.QueryRow(ctx, `select name, coalesce(live_tag, '') from services where id = $1`, sid).Scan(&name, &tag) == nil {
+		var server uuid.UUID
+		var paused bool
+		if s.Pool.QueryRow(ctx, `select s.name, coalesce(s.live_tag, ''), e.server_id, coalesce((s.live_settings ->> 'paused')::boolean, false)
+			from services s join environments e on e.id = s.environment_id where s.id = $1 and s.workspace_id = $2`, sid, t.WorkspaceID).Scan(&name, &tag, &server, &paused) == nil {
 			if b, ok := d.Images[sid]; ok && b.Commit != "" {
 				tag = b.Commit
 			}
-			parts = append(parts, map[string]any{"name": name, "tag": tag})
+			part := map[string]any{"name": name, "tag": tag}
+			s.addHealth(ctx, part, t.WorkspaceID, sid, server, paused)
+			parts = append(parts, part)
 		}
 	}
 	out := map[string]any{"deploymentId": d.ID, "status": d.Status, "tag": d.Tag, "parts": parts,
@@ -271,6 +353,108 @@ func (s *server) ciDeployment(w http.ResponseWriter, r *http.Request) {
 		out["error"] = map[string]any{"message": d.Reason, "failedAt": d.FailedStep}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// addHealth adds a part's health as its server last said it (#1340): health
+// is healthy, starting, unhealthy (with reason), stopped, or unknown while
+// the server hasn't said; lastSeenAt is when it said it. The reason is the
+// failing check's first line (proto.HealthLine) with the part's secret
+// values hidden, or a fixed sentence: never log lines or variable values.
+func (s *server) addHealth(ctx context.Context, part map[string]any, ws, sid, server uuid.UUID, paused bool) {
+	part["health"], part["lastSeenAt"] = "unknown", nil
+	if s.Engine == nil {
+		return
+	}
+	a, at, ok := s.Engine.ActualSeen(server)
+	if !ok {
+		return
+	}
+	part["lastSeenAt"] = at.UTC()
+	var copies []proto.ContainerState
+	for _, sv := range a.Services {
+		if sv.ID == sid.String() {
+			copies = sv.Containers
+		}
+	}
+	health, reason, ours := partHealth(copies, paused)
+	part["health"] = health
+	if health != "unhealthy" {
+		return
+	}
+	if ours {
+		// Stackstead's own sentence: no app output in it.
+		part["reason"] = reason
+		return
+	}
+	// The helper sent only the first line; it is cut again here, in case an
+	// older or broken helper sent more, then the part's secrets are hidden.
+	// When they can't be loaded, the line isn't shown at all.
+	if line := proto.HealthLine(reason); line != "" {
+		if hidden, ok := s.hideValues(ctx, ws, sid, line); ok {
+			part["reason"] = hidden
+			return
+		}
+	}
+	// Review of #1346: whatever the app's line says, it is not shown unhidden.
+	part["reason"] = "Its health check fails."
+}
+
+// hideValues hides in a health check's line every value the part has
+// (#1340: never variable values): its secrets, with the start of one cut at
+// the line's end (MaskerFor, #1126); its plain values; and, through the
+// cleaner, its linked databases' secrets, their encoded forms and common
+// secret shapes. Then a cut line's mark is shortened to "…". ok is false
+// when the values can't be loaded: the line is then not shown.
+func (s *server) hideValues(ctx context.Context, ws, sid uuid.UUID, line string) (string, bool) {
+	mask, err := variables.MaskerFor(ctx, s.Pool, s.Box, ws, sid, variables.Live)
+	if err != nil {
+		return "", false
+	}
+	clean, err := variables.CleanerFor(ctx, s.Pool, s.Box, ws, sid)
+	if err != nil {
+		return "", false
+	}
+	res, err := variables.Resolve(ctx, s.Pool, s.Box, ws, sid, nil, variables.Live)
+	if err != nil {
+		return "", false
+	}
+	plain := make([]string, 0, len(res.Env))
+	for _, v := range res.Env {
+		plain = append(plain, v)
+	}
+	line = clean(variables.MaskValues(plain, mask(line)))
+	if body, cut := strings.CutSuffix(line, proto.LineCutMark); cut {
+		line = body + "…"
+	}
+	return line, true
+}
+
+// partHealth is one word for a part's copies (#1340): stopped when none
+// runs (or the part is paused), unhealthy when one fails its check or keeps
+// restarting, starting while one is still being checked, else healthy (a
+// copy without a Docker health check passed Stackstead's at deploy). reason
+// is the failing check's output, or, when ours is true, a sentence of
+// Stackstead's own with no app output in it.
+func partHealth(copies []proto.ContainerState, paused bool) (health, reason string, ours bool) {
+	if paused {
+		return "stopped", "", false
+	}
+	health = "stopped"
+	for _, c := range copies {
+		switch {
+		case c.State == "restarting":
+			return "unhealthy", "It keeps restarting (last exit code " + strconv.Itoa(c.ExitCode) + ").", true
+		case c.State != "running":
+			continue
+		case c.Health == "unhealthy":
+			return "unhealthy", c.HealthOutput, false
+		case c.Health == "starting":
+			health = "starting"
+		case health == "stopped":
+			health = "healthy"
+		}
+	}
+	return health, "", false
 }
 
 func mustJSON(v any) json.RawMessage {

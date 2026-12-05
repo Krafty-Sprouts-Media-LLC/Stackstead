@@ -29,7 +29,7 @@ You need to be an owner or admin.
 1. Open **Settings**, then **People**. Type an address in the invite field, or choose **Invite**.
 2. Enter one or more email addresses, separated by commas.
 3. Choose a role. Each role shows what it can do. Admins are not offered the owner role.
-4. Choose **Create invite link**.
+4. Choose **Create invite link** (it reads **Create invite links** for more than one address).
 
 **What you should see:** one link per person. When Stackstead has a mail service (the workspace's own, else the installation's), each person also gets their link by email and the dialog says **Sent to** their address. Without one, or if the email could not be sent, send each person their link yourself. A link works once, for 7 days, and is not shown again: links are stored scrambled. The invite is listed under **Pending invites** until it is used; **Revoke** stops it working.
 

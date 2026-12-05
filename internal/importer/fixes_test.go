@@ -254,3 +254,24 @@ func TestDatabaseDoesNotSwitchAheadOfItsApps(t *testing.T) {
 		}
 	}
 }
+
+// #1306 step 1: the moved app's production copy is Dokploy's default
+// environment, whichever Dokploy lists first.
+func TestBuildMarksDokploysDefaultAsProduction(t *testing.T) {
+	dokployEarlierEnvs = `{"environmentId":"e0","name":"preview","isDefault":false,"applications":[]},`
+	t.Cleanup(func() { dokployEarlierEnvs = "" })
+	w := newWorld(t)
+	id := w.connect(t)
+	w.choose(t, id)
+	w.must(t, "import.plan", map[string]any{"id": id})
+	w.must(t, "import.build", map[string]any{"id": id})
+	var n int
+	var name string
+	if err := w.pool.QueryRow(context.Background(), `select (select count(*) from environments where project_id = p.id), e.name
+		from projects p join environments e on e.id = p.production_env_id where p.workspace_id = $1 and p.name = 'shop'`, w.ws).Scan(&n, &name); err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 || name != "production" {
+		t.Fatalf("%d copies, production is %q; want 2, Dokploy's default", n, name)
+	}
+}

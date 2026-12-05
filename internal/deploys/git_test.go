@@ -491,6 +491,15 @@ func TestPush_OneDeploymentPerEnvironmentAndGroupTogether(t *testing.T) {
 	if n := g.h.count(proto.JobBuild); n != 3 {
 		t.Fatalf("%d builds, want 3", n)
 	}
+	// Each build is given its own stage (#1296).
+	var targets []string
+	for _, j := range g.h.jobsOf(proto.JobBuild) {
+		targets = append(targets, j.Build.Target)
+	}
+	slices.Sort(targets)
+	if strings.Join(targets, ",") != ",,worker" {
+		t.Fatalf("build targets %q", targets)
+	}
 	if prod.Images[g.web].Image != prod.Images[api].Image || prod.Images[worker].Image == prod.Images[g.web].Image {
 		t.Fatalf("images: web %s, api %s, worker %s", prod.Images[g.web].Image, prod.Images[api].Image, prod.Images[worker].Image)
 	}
@@ -548,6 +557,23 @@ func TestPush_SameCommitNotQueuedTwice(t *testing.T) {
 	// A redelivery after the deploy finished (the brain restarted) is still the same push.
 	if again, _ := g.onPush(t, "d-1", push(commit('a'))); !slices.Equal(again, first) {
 		t.Fatalf("a late redelivery queued %v", again)
+	}
+}
+
+// Owner's review of #1378: a preview copy deploys its pull request's
+// commit, never a push to the branch it was copied from.
+func TestPush_PreviewCopyIsNotDeployed(t *testing.T) {
+	g := setupGit(t)
+	ctx := context.Background()
+	if _, err := g.pool.Exec(ctx, `update projects set production_env_id = null`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.pool.Exec(ctx, `update environments set pull_request = 3 where id = (select environment_id from services where id = $1)`, g.web); err != nil {
+		t.Fatal(err)
+	}
+	ids, outcome := g.onPush(t, "d-preview", push(commit('a')))
+	if len(ids) != 0 {
+		t.Fatalf("a push deployed a preview copy: %v (%q)", ids, outcome)
 	}
 }
 
@@ -804,7 +830,94 @@ func TestPush_ReleaseStepNamedPartGoneIsSaid(t *testing.T) {
 	}
 	var log string
 	_ = g.pool.QueryRow(context.Background(), `select log from deployments where id = $1`, ids[0]).Scan(&log)
-	if !strings.Contains(log, "Warning: the release step names migrate, which is not a part built from the repository in this deploy, so it runs in web's image") {
+	if !strings.Contains(log, "Warning: the release step names migrate, which is not a part in this deploy, so it runs in web's image") {
 		t.Fatalf("log = %s", log)
 	}
+}
+
+// #947: a part chosen for the release step runs it, also one that runs an
+// image (the app's own, built by its CI), not the first part built here.
+func TestPush_ReleaseStepRunsInAChosenImagePart(t *testing.T) {
+	g := setupGit(t)
+	worker := g.service(t, g.env, "worker")
+	gid := g.group(t, []string{"npx", "prisma", "migrate", "deploy"}, g.web, worker)
+	if _, err := g.pool.Exec(context.Background(), `update deploy_groups set release_part = 'worker' where id = $1`, gid); err != nil {
+		t.Fatal(err)
+	}
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	if len(ids) != 1 {
+		t.Fatalf("queued %d deployments", len(ids))
+	}
+	d := g.wait(t, ids[0])
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deployment = %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+	var ran []string
+	g.h.mu.Lock()
+	for _, j := range g.h.jobs {
+		if j.Kind == proto.JobRelease {
+			ran = append(ran, j.Service.ID)
+		}
+	}
+	g.h.mu.Unlock()
+	if len(ran) != 1 || ran[0] != worker.String() {
+		t.Fatalf("release step ran in %v, want once in worker %s", ran, worker)
+	}
+}
+
+// #925: the deploy log follows the build's own steps as they start, once
+// each, not only "Still building" each minute.
+func TestPush_DeployLogFollowsTheBuildSteps(t *testing.T) {
+	g := setupGit(t)
+	g.h.mu.Lock()
+	g.h.buildLines = []string{
+		"#1 [internal] load build definition from Dockerfile",
+		"#1 DONE 0.0s",
+		"#5 [build 2/4] RUN npm ci",
+		"#5 12.31 added 812 packages",
+		"#5 [build 2/4] RUN npm ci",
+		"#5 DONE 14.2s",
+		"#6 [build 3/4] RUN npm run build",
+		"#6 CACHED",
+		"#8 [stage-1 2/2] COPY --from=build /app/dist /srv",
+	}
+	g.h.mu.Unlock()
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	if len(ids) != 1 {
+		t.Fatalf("queued %d deployments", len(ids))
+	}
+	if d := g.wait(t, ids[0]); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deployment = %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+	var log string
+	_ = g.pool.QueryRow(context.Background(), `select log from deployments where id = $1`, ids[0]).Scan(&log)
+	for _, want := range []string{"Building web: build 2/4, RUN npm ci", "Building web: build 3/4, RUN npm run build", "Building web: stage-1 2/2, COPY --from=build /app/dist /srv"} {
+		if strings.Count(log, want) != 1 {
+			t.Fatalf("log has %q %d times:\n%s", want, strings.Count(log, want), log)
+		}
+	}
+	if strings.Contains(log, "added 812 packages") || strings.Contains(log, "load build definition") {
+		t.Fatalf("the build's own output is in the deploy log:\n%s", log)
+	}
+}
+
+// #1195 low items: the deploy dialog's checks say it too, before the
+// deploy, not only its log.
+func TestCheck_ReleaseStepNamedPartGoneIsSaid(t *testing.T) {
+	g := setupGit(t)
+	gid := g.group(t, []string{"npx", "prisma", "migrate", "deploy"}, g.web)
+	if _, err := g.pool.Exec(context.Background(), `update deploy_groups set release_part = 'migrate' where id = $1`, gid); err != nil {
+		t.Fatal(err)
+	}
+	ps, err := g.e.Check(context.Background(), deploys.Request{WorkspaceID: g.ws, GroupID: &gid, IncludeStaged: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range ps {
+		if p.Warning && strings.HasPrefix(p.What, "The release step names migrate, which is not a part in this deploy, so it runs in web's image") &&
+			p.ToDo == "If that image cannot run it, change the step in the app's Settings, Deploy behaviour." {
+			return
+		}
+	}
+	t.Fatalf("problems %+v", ps)
 }

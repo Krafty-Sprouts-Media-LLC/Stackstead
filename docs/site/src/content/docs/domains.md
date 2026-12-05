@@ -16,6 +16,8 @@ description: Every app gets a temporary address at once; add your own domains, w
 
 Every app with a port gets a temporary address from its server's IP, through sslip.io, as soon as it is deployed: `booking-api.203-0-113-7.sslip.io` in production, and `booking-api-staging.203-0-113-7.sslip.io` in an environment called `staging`. It has HTTPS and needs no DNS. The dashboard lists it as *Temporary, for testing*; use your own domain for real visitors.
 
+The bare name (`booking-api`, with no copy after it) belongs to the copy marked production, whatever that copy is called, and only if no other app's part already has it. Names go to the oldest app first: a newer app whose part has the same name gets its short id in the name, for example `booking-api-4d728f.203-0-113-7.sslip.io`. A part keeps the name it was given; it changes only when production moves to another copy. A part with no port (a worker or a scheduled task) gets no address and takes no name.
+
 ## Steps
 
 1. Open the app, then its **Addresses** tab. Under **From the internet** is the table of the web part's addresses, with the row **Add a domain** on top.
@@ -81,6 +83,15 @@ Certificates are free, public ones, issued and renewed by themselves:
 
 While a domain's DNS is wrong, a deploy shows a **Warning**: *shop.example.com does not point to this server yet*. It does not stop the deploy, because DNS is often pointed after the app is up.
 
+## Certificates on Home
+
+When Stackstead holds a certificate for one of your apps' addresses, **Home** shows a **Certificates** fact:
+
+- **All valid**, with "Next renews in 12 days, by itself" (or "today"): every certificate is good. A certificate is renewed 30 days before it ends, without you doing anything.
+- **2 of 9 not valid**, with a link to **Addresses**: a certificate has ended, or the web proxy reported an error getting it. Open **Addresses** to see which address and why.
+
+It counts the addresses of the apps you can see. When Stackstead cannot read the certificates, or none exists yet, the fact is left out rather than say they are fine. See [How certificates are made](#how-certificates-are-made).
+
 ## Other options
 
 - **Password**: when the app has a password, an address answers only to visitors who give it, and a password on the app protects its temporary address too, or the site would be open there. In an address's menu, **No password on this address** opens that one address on purpose; it then says *No password, on purpose*, and is recorded in Activity.
@@ -92,7 +103,7 @@ While a domain's DNS is wrong, a deploy shows a **Warning**: *shop.example.com d
 With Cloudflare connected, Stackstead creates or fixes the DNS record when you add a domain, and gets certificates through DNS.
 
 1. In Cloudflare, open **My Profile, API Tokens** and create a token with **Zone, Zone, Read** and **Zone, DNS, Edit**, for the zones you want Stackstead to use.
-2. In Stackstead, open **Settings, Integrations** and choose **Connect Cloudflare** (owners and admins).
+2. In Stackstead, open **Settings, General** and choose **Connect Cloudflare** (owners and admins).
 3. Paste the token and choose **Test and connect**. Stackstead tests it with Cloudflare before saving it, by adding and removing a test record.
 
 You see *Cloudflare is connected. It covers 2 domains.* and the list of domains, each with **Can edit**. The token is stored encrypted on the control server and never shown again.
@@ -107,7 +118,7 @@ If you change a record Stackstead made, it leaves it alone and says so on the ad
 
 Instead of sslip.io, apps can get addresses under one domain of yours, for example `booking-api.apps.example.com`, with one wildcard certificate. This needs Cloudflare connected, because the wildcard certificate is checked through its DNS.
 
-1. In **Settings, Integrations**, under **App domain**, enter a domain in a zone Cloudflare covers, for example `apps.example.com`.
+1. In **Settings, General**, under **App domain**, enter a domain in a zone Cloudflare covers, for example `apps.example.com`.
 2. Choose **Use this domain**.
 
 It says *Apps now get addresses under apps.example.com, for example web.apps.example.com. The wildcard certificate is on its way.* Existing apps move to it with their next deploy; an app in `staging` becomes `booking-api-staging.apps.example.com`. **Use temporary addresses** goes back to sslip.io. Your own domains on single apps are not changed either way.
@@ -125,7 +136,7 @@ It says *Apps now get addresses under apps.example.com, for example web.apps.exa
 | `Cloudflare does not accept this token. Check that it was copied whole and has not expired.` | Nothing was saved. | Copy the token again, or create a new one. |
 | `This token cannot see any domains. Create one with Zone, Zone, Read and Zone, DNS, Edit.` | The token has no zones. | Create a token with those permissions for your zones. |
 | `This token cannot edit DNS for example.com. Create one with Zone, DNS, Edit.` | Stackstead could not make records. | Add **Zone, DNS, Edit** to the token. |
-| `An app domain needs the Cloudflare connector (Settings, Integrations), for its wildcard certificate.` | The app domain was not set. | Connect Cloudflare first. |
-| `apps.example.com is not in a domain connected to Cloudflare. Connect its zone in Settings, Integrations first.` | The token does not cover that zone. | Use a token that covers it, then try again. |
+| `An app domain needs the Cloudflare connector (Settings, General), for its wildcard certificate.` | The app domain was not set. | Connect Cloudflare first. |
+| `apps.example.com is not in a domain connected to Cloudflare. Connect its zone in Settings, General first.` | The token does not cover that zone. | Use a token that covers it, then try again. |
 
 More in [Troubleshooting](/troubleshooting/).

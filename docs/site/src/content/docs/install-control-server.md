@@ -48,6 +48,8 @@ Add any of these to the installer command:
 | `--upgrade` | Update an existing install; see [Update a control server](#update-a-control-server). |
 | `--staging` | Use Let's Encrypt's test service. Browsers do not trust these certificates; use it only for trying things out. |
 | `--restore-from KIT` | Rebuild a lost control server on this new one from Stackstead's own backup; see [Rebuild the control server](/rebuild-control-server/). |
+| `--rehearse-from KIT` | Rehearse that rebuild on a spare server, changing nothing outside it, and keep a report; see [Rehearse it](/rebuild-control-server/#rehearse-it). |
+| `--remove-rehearsal` | Remove a rehearsal that was stopped part way. |
 
 ## What you should see
 
@@ -70,6 +72,10 @@ Open ports 80 and 443 to the internet; Stackstead keeps trying on its own.
 ```
 
 The dashboard works in the meantime; your browser shows a warning once. As soon as port 80 is open, the free certificate arrives by itself.
+
+## How the control server itself is doing
+
+Stackstead measures the machine it runs on. Instance admins open the control server (first in the sidebar's list of servers) and see, under **What the control server is**, a **Machine** fact with its vCPU and memory, and **How it is doing**: charts of **CPU**, **Memory in use**, **Disk** and **Network** over a range you choose, the same as any server's. It measures every 15 seconds with the code a server's helper uses, keeps a reading for each minute, and shows no number rather than a zero while it has no fresh reading. Only instance admins can read these. Its logs are in [Stackstead's own logs](/own-logs/).
 
 ## Update a control server
 

@@ -100,3 +100,21 @@ func TestDiskForecastRule(t *testing.T) {
 		t.Fatal("still open when not filling")
 	}
 }
+
+// The control server's own disk (#827) is forecast from its own rows, not a server's.
+func TestControlDiskFullIn(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	w.diskDays(t, 750, 760, 770, 780, 790, 800, 810)
+	// The server's rows say nothing about the control server.
+	if _, growing, err := alerts.ControlDiskFullIn(ctx, w.pool, 1000, 810, w.now); err != nil || growing {
+		t.Fatalf("from a server's rows: growing %v, %v", growing, err)
+	}
+	if _, err := w.pool.Exec(ctx, `update metric_rollups set kind = 'control', subject = 'control'`); err != nil {
+		t.Fatal(err)
+	}
+	days, growing, err := alerts.ControlDiskFullIn(ctx, w.pool, 1000, 810, w.now)
+	if err != nil || !growing || days < 18.99 || days > 19.01 {
+		t.Fatalf("control disk: %.2f days, growing %v, %v", days, growing, err)
+	}
+}

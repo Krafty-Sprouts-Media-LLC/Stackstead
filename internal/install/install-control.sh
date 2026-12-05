@@ -21,6 +21,12 @@
 #                   storage's keys come in STACKSTEAD_RESTORE_ACCESS_KEY_ID and
 #                   STACKSTEAD_RESTORE_SECRET_KEY (asked for when not set). Give
 #                   --domain the old domain, then move its DNS record here.
+#   --rehearse-from KIT  rehearse that rebuild on a spare machine, changing
+#                   nothing outside it (#1307): the backup's version is
+#                   installed, the backup restored and checked, a report kept
+#                   in /var/lib/stackstead-rehearsal, then the copy removed.
+#                   The storage's keys come as for --restore-from.
+#   --remove-rehearsal  remove a rehearsal that was stopped part way
 # It adds a swap file on small servers without one, installs PostgreSQL 18, the
 # control server and its service, then prints a
 # one-time link to create the first account. Every file is checked against the
@@ -52,6 +58,8 @@ NO_SWAP=
 NO_AUTO_UPDATES=
 ENABLE_APPS=
 RESTORE_FROM=
+REHEARSE_FROM=
+REMOVE_REHEARSAL=
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--domain) DOMAIN=${2:-} && shift 2 ;;
@@ -65,7 +73,9 @@ while [ $# -gt 0 ]; do
 	--no-auto-updates) NO_AUTO_UPDATES=1 && shift ;;
 	--enable-apps) ENABLE_APPS=1 && shift ;;
 	--restore-from) RESTORE_FROM=${2:-} && shift 2 ;;
-	*) fail "Unknown option $1. Options: --domain, --ip, --email, --version, --from, --staging, --upgrade, --no-swap, --no-auto-updates, --enable-apps, --restore-from." ;;
+	--rehearse-from) REHEARSE_FROM=${2:-} && shift 2 ;;
+	--remove-rehearsal) REMOVE_REHEARSAL=1 && shift ;;
+	*) fail "Unknown option $1. Options: --domain, --ip, --email, --version, --from, --staging, --upgrade, --no-swap, --no-auto-updates, --enable-apps, --restore-from, --rehearse-from, --remove-rehearsal." ;;
 	esac
 done
 
@@ -81,12 +91,22 @@ case "$EMAIL" in
 *) fail "--email \"$EMAIL\" is not an email address. Use one like you@example.com, or leave --email out." ;;
 esac
 
-# A rebuild from Stackstead's own backup (#782): checked before anything is
-# installed, so a wrong kit or missing keys change nothing on this server.
-if [ -n "$RESTORE_FROM" ]; then
-	[ -z "$UPGRADE" ] && [ -z "$ENABLE_APPS" ] || fail "--restore-from rebuilds a new control server; it can't be used with --upgrade or --enable-apps."
-	[ -r "$RESTORE_FROM" ] || fail "Could not read the recovery kit $RESTORE_FROM."
-	grep -q "Stackstead platform recovery kit" "$RESTORE_FROM" || fail "$RESTORE_FROM is not a Stackstead recovery kit (Settings, Stackstead's own backup, Show the recovery kit)."
+# A rebuild from Stackstead's own backup (#782), or a rehearsal of one
+# (#1307): checked before anything is installed, so a wrong kit or missing
+# keys change nothing on this server.
+if [ -n "$RESTORE_FROM" ] && [ -n "$REHEARSE_FROM" ]; then
+	fail "Use --restore-from to rebuild, or --rehearse-from to rehearse on a spare machine, not both."
+fi
+if [ -n "$REMOVE_REHEARSAL" ] && [ -n "$RESTORE_FROM$REHEARSE_FROM$UPGRADE$ENABLE_APPS" ]; then
+	fail "--remove-rehearsal only removes a rehearsal; run it on its own."
+fi
+KIT=$RESTORE_FROM$REHEARSE_FROM
+if [ -n "$KIT" ]; then
+	if [ -n "$UPGRADE" ] || [ -n "$ENABLE_APPS" ]; then
+		fail "--restore-from and --rehearse-from need a new server; they can't be used with --upgrade or --enable-apps."
+	fi
+	[ -r "$KIT" ] || fail "Could not read the recovery kit $KIT."
+	grep -q "Stackstead platform recovery kit" "$KIT" || fail "$KIT is not a Stackstead recovery kit (Settings, Stackstead's own backup, Show the recovery kit)."
 	if [ -z "${STACKSTEAD_RESTORE_ACCESS_KEY_ID:-}" ] || [ -z "${STACKSTEAD_RESTORE_SECRET_KEY:-}" ]; then
 		( : >/dev/tty ) 2>/dev/null || fail "Run this in a terminal on the server, or give the backup storage's keys in STACKSTEAD_RESTORE_ACCESS_KEY_ID and STACKSTEAD_RESTORE_SECRET_KEY (with sudo -E so they reach the installer)."
 		printf "The backup storage's access key ID: " >/dev/tty
@@ -104,7 +124,9 @@ if [ -n "$RESTORE_FROM" ]; then
 			read -r STACKSTEAD_RESTORE_REGION </dev/tty || STACKSTEAD_RESTORE_REGION=
 		fi
 	fi
-	[ -n "$STACKSTEAD_RESTORE_ACCESS_KEY_ID" ] && [ -n "$STACKSTEAD_RESTORE_SECRET_KEY" ] || fail "The backup storage's keys are needed to rebuild from its backup."
+	if [ -z "$STACKSTEAD_RESTORE_ACCESS_KEY_ID" ] || [ -z "$STACKSTEAD_RESTORE_SECRET_KEY" ]; then
+		fail "The backup storage's keys are needed to read its backup."
+	fi
 	STACKSTEAD_RESTORE_REGION=${STACKSTEAD_RESTORE_REGION:-}
 	export STACKSTEAD_RESTORE_ACCESS_KEY_ID STACKSTEAD_RESTORE_SECRET_KEY STACKSTEAD_RESTORE_REGION
 fi
@@ -404,6 +426,188 @@ put_cli() {
 	rm -rf "$stage"
 }
 
+# install_postgres installs PostgreSQL 18 from its own repository.
+install_postgres() {
+	echo "Installing PostgreSQL 18..."
+	export DEBIAN_FRONTEND=noninteractive
+	apt-get update -qq
+	apt-get install -y -qq curl ca-certificates >/dev/null
+	install -d /usr/share/postgresql-common/pgdg
+	curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+	echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" >/etc/apt/sources.list.d/pgdg.list
+	apt-get update -qq
+	apt-get install -y -qq postgresql-18 >/dev/null
+}
+
+# make_database makes the stackstead role and database, with a new password
+# in DB_PASS.
+make_database() {
+	DB_PASS=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)
+	# Safe to run again after a part-done install: the role and database are made
+	# only if missing, and the password is set to the new one, because
+	# brain.env, which would hold the old one, is not written yet (#49).
+	runuser -u postgres -- psql -v ON_ERROR_STOP=1 -q <<SQL
+select 'create role stackstead login' where not exists (select from pg_roles where rolname = 'stackstead') \\gexec
+alter role stackstead login password '$DB_PASS';
+select 'create database stackstead owner stackstead' where not exists (select from pg_database where datname = 'stackstead') \\gexec
+SQL
+	# A database that already has tables belongs to an earlier install; reusing it
+	# would quietly bring its data back.
+	TABLES=$(runuser -u postgres -- psql -tA -d stackstead -c "select count(*) from pg_tables where schemaname = 'public'" 2>/dev/null || echo 0)
+	if [ "${TABLES:-0}" != 0 ]; then
+		fail "A stackstead database with data in it is already on this server, left by an earlier install. To start over, remove it: sudo -u postgres dropdb stackstead; sudo -u postgres dropuser stackstead. Then run the installer again."
+	fi
+}
+
+# The rehearsal of a rebuild (#1307, docs/decisions/0014-rehearse-a-rebuild.md)
+# runs as root on a spare machine. It never makes a systemd unit or starts
+# the control server: stackstead-brain rehearse restores, checks and reports.
+REHEARSAL_DIR=/var/lib/stackstead-rehearsal
+MARKER=$DATA_DIR/rehearsal.json
+
+# remove_rehearsal removes what a rehearsal set up: its database and database
+# user, the data folder, the settings file and the control server program.
+# It refuses on a machine without the marker, or with a control server.
+remove_rehearsal() {
+	[ -f "$MARKER" ] || fail "This machine holds no rehearsal ($MARKER is missing), so nothing was removed. A control server is never removed this way."
+	[ ! -f "$UNIT" ] || fail "This machine runs a control server ($UNIT exists), so nothing was removed."
+	dropped=yes
+	if command -v psql >/dev/null 2>&1 && id postgres >/dev/null 2>&1; then
+		runuser -u postgres -- psql -q -c 'drop database if exists stackstead' >/dev/null 2>&1 || dropped=
+		runuser -u postgres -- psql -q -c 'drop role if exists stackstead' >/dev/null 2>&1 || dropped=
+	fi
+	# The files go even when the database could not be dropped: the master
+	# key and the settings are the secrets.
+	rm -rf "$DATA_DIR" "$ENV_FILE" "$BIN"
+	rmdir "$ENV_DIR" 2>/dev/null || true
+	if [ -n "$dropped" ]; then
+		say "The rehearsal was removed: its database and database user, $DATA_DIR, $ENV_FILE and $BIN. PostgreSQL itself stays installed."
+	else
+		say "The rehearsal's files were removed ($DATA_DIR, $ENV_FILE, $BIN), but not its database. Remove it with: sudo -u postgres dropdb stackstead; sudo -u postgres dropuser stackstead"
+		return 1
+	fi
+}
+
+# say prints a line, never stopping the script when the terminal is gone.
+say() {
+	printf '%s\n' "$*" 2>/dev/null || true
+}
+
+# shred_kit shreds the kit, only when it is a plain file on the same
+# filesystem as / : through a link, or on a USB stick, another disk or a
+# network share, it may be the operator's only copy, and is left.
+shred_kit() {
+	k=$REHEARSE_FROM
+	if [ -f "$k" ] && [ ! -L "$k" ] && [ "$(stat -c %h -- "$k" 2>/dev/null)" = 1 ] &&
+		[ "$(stat -c %d -- "$k" 2>/dev/null)" = "$(stat -c %d / 2>/dev/null)" ]; then
+		shred -u -- "$k" 2>/dev/null || rm -f -- "$k"
+		say "The recovery kit $k was shredded on this machine. To rehearse again, copy it back from your own copy."
+	elif [ -e "$k" ]; then
+		say "The recovery kit $k was not shredded: it is a link, or on another disk or a USB stick, so it may be your own copy. Delete it yourself if it is not."
+	fi
+}
+
+# end_rehearsal runs however a rehearsal ends: done, failed, Ctrl-C or the
+# connection dropped (#1316). It removes what was set up first, then shreds
+# the kit, so no secret of the live installation is left on this machine,
+# even when the terminal is gone.
+end_rehearsal() {
+	trap - EXIT INT TERM HUP
+	trap '' PIPE
+	set +e
+	if [ -f "$MARKER" ]; then
+		remove_rehearsal
+	fi
+	shred_kit
+	say "Delete this spare machine now (or wipe its disk): the restored backup was on it."
+}
+
+rehearse() {
+	if [ -f "$UNIT" ] || [ -f "$ENV_FILE" ]; then
+		fail "Stackstead is installed on this server. Rehearse a rebuild on a spare machine, never on a control server."
+	fi
+	[ ! -e "$DATA_DIR" ] || fail "$DATA_DIR already exists. If a rehearsal was stopped part way, remove it first with --remove-rehearsal."
+	# A stackstead database left by an earlier install is never the
+	# rehearsal's to change or drop.
+	if command -v psql >/dev/null 2>&1 && id postgres >/dev/null 2>&1; then
+		FOUND=$(runuser -u postgres -- psql -tA -c "select 1 from pg_database where datname = 'stackstead'" 2>/dev/null) ||
+			fail "PostgreSQL is installed here but does not answer, so it can't be checked for an earlier install's database. Start it, or rehearse on a spare machine without it."
+		[ -z "$FOUND" ] || fail "A stackstead database is already on this server, left by an earlier install. Rehearse on a spare machine without one."
+	fi
+	# The marker first, then the traps: whatever happens next is removed.
+	install -d -m 0750 "$DATA_DIR"
+	printf '{"rehearsal": true}\n' >"$MARKER"
+	trap end_rehearsal EXIT
+	trap 'end_rehearsal; exit 130' INT
+	trap 'end_rehearsal; exit 143' TERM
+	trap 'end_rehearsal; exit 129' HUP
+	install -d -m 0700 "$REHEARSAL_DIR"
+	echo "Rehearsing a rebuild of the control server on this machine. Nothing outside it is changed:"
+	echo "the backups are only read, and no dashboard, helper port or background work is started."
+	echo "However it ends, what it sets up is removed and the kit shredded."
+	load_sums
+	install_postgres
+	make_database
+	echo "Installing the control server program (it is not started)..."
+	fetch "stackstead-brain-linux-$ARCH" "$BIN"
+	chmod 0755 "$BIN"
+	install -d -m 0755 "$ENV_DIR"
+	umask 077
+	cat >"$ENV_FILE" <<ENV
+STACKSTEAD_DATABASE_URL=postgres://stackstead:$DB_PASS@127.0.0.1:5432/stackstead?sslmode=disable
+STACKSTEAD_PUBLIC_URL=https://rehearsal.invalid
+STACKSTEAD_DATA_DIR=$DATA_DIR
+STACKSTEAD_TLS=off
+ENV
+	umask 022
+	# The version that made the backup, unless --version says otherwise.
+	if [ -z "$VERSION" ]; then
+		WANT=$(run_brain "$BIN" rehearse version --kit "$REHEARSE_FROM") ||
+			fail "Could not read the backups; the rehearsal is removed. See the message above."
+		HAVE=$("$BIN" version)
+		case "$WANT" in
+		"$HAVE") ;;
+		v[0-9]*.[0-9]*.[0-9]*)
+			if [ -n "$FROM" ]; then
+				fail "The backup was made by $WANT, but $FROM holds $HAVE. Copy release $WANT to this machine and run again, or add --version $HAVE to rehearse with $HAVE anyway."
+			fi
+			echo "The backup was made by $WANT: rehearsing with that version."
+			VERSION=$WANT
+			load_sums
+			fetch "stackstead-brain-linux-$ARCH" "$BIN"
+			chmod 0755 "$BIN"
+			;;
+		'') echo "The backup does not say which version made it (it was made before 1.7.0): rehearsing with $HAVE." ;;
+		*) echo "The backup was made by $WANT, which is not a release: rehearsing with $HAVE." ;;
+		esac
+	fi
+	REPORT=$REHEARSAL_DIR/report-$(date -u +%Y%m%d-%H%M%S).txt
+	RESULT=0
+	run_brain "$BIN" rehearse start --kit "$REHEARSE_FROM" --report "$REPORT" || RESULT=1
+	end_rehearsal
+	if [ ! -f "$REPORT" ]; then
+		fail "The rehearsal stopped before its checks; everything it set up was removed. See the message above."
+	fi
+	if [ "$RESULT" != 0 ]; then
+		fail "The rehearsal failed: see the report above, kept in $REPORT."
+	fi
+	echo "The rehearsal passed. The report is kept in $REPORT."
+}
+
+if [ -n "$REMOVE_REHEARSAL" ]; then
+	remove_rehearsal || exit 1
+	exit 0
+fi
+if [ -n "$REHEARSE_FROM" ]; then
+	rehearse
+	exit 0
+fi
+# Nothing else runs on a machine that holds a rehearsal: the control server
+# would refuse to start there.
+if [ -f "$MARKER" ]; then
+	fail "This machine holds a rehearsal of a rebuild ($MARKER). Remove it first with: install-control.sh --remove-rehearsal"
+fi
+
 if [ -n "$ENABLE_APPS" ] && [ -z "$UPGRADE" ]; then
 	allow_overcommit
 	enable_apps
@@ -477,31 +681,8 @@ load_sums
 
 add_swap
 update_system
-echo "Installing PostgreSQL 18..."
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq curl ca-certificates >/dev/null
-install -d /usr/share/postgresql-common/pgdg
-curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
-echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" >/etc/apt/sources.list.d/pgdg.list
-apt-get update -qq
-apt-get install -y -qq postgresql-18 >/dev/null
-
-DB_PASS=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)
-# Safe to run again after a part-done install: the role and database are made
-# only if missing, and the password is set to the new one, because
-# brain.env, which would hold the old one, is not written yet (#49).
-runuser -u postgres -- psql -v ON_ERROR_STOP=1 -q <<SQL
-select 'create role stackstead login' where not exists (select from pg_roles where rolname = 'stackstead') \\gexec
-alter role stackstead login password '$DB_PASS';
-select 'create database stackstead owner stackstead' where not exists (select from pg_database where datname = 'stackstead') \\gexec
-SQL
-# A database that already has tables belongs to an earlier install; reusing it
-# would quietly bring its data back.
-TABLES=$(runuser -u postgres -- psql -tA -d stackstead -c "select count(*) from pg_tables where schemaname = 'public'" 2>/dev/null || echo 0)
-if [ "${TABLES:-0}" != 0 ]; then
-	fail "A stackstead database with data in it is already on this server, left by an earlier install. To start over, remove it: sudo -u postgres dropdb stackstead; sudo -u postgres dropuser stackstead. Then run the installer again."
-fi
+install_postgres
+make_database
 
 echo "Installing the control server..."
 id stackstead >/dev/null 2>&1 || useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin stackstead

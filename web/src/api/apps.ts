@@ -25,6 +25,8 @@ export type Environment = {
 	serverName: string
 	/** The branch whose pushes deploy its Git-built services. */
 	gitBranch?: string
+	/** The app's production copy: its stored mark, not its name. */
+	production?: boolean
 	services: ServiceSummary[]
 }
 
@@ -51,6 +53,8 @@ export type ServiceSettings = {
 	replicas: number
 	cpu?: number
 	memoryBytes?: number
+	/** Held stopped: a database stopped on its Settings (#1034); its server runs none of it. */
+	paused?: boolean
 	// /dev/shm in bytes; absent is Docker's 64 MB (#761).
 	shmBytes?: number
 	// Runs as this user (name or uid, with :group), not the image's (#731).
@@ -77,6 +81,10 @@ export type ServiceGroup = {
 	afterDeploy?: string[] | null
 	watchPattern: string
 	watchEvery: string
+	/** The part whose image the release step runs in; empty for the first part built from the repository (#947). */
+	releasePart?: string
+	/** When registry watching last asked the registry; null before its first check (#947). */
+	watchChecked?: string | null
 }
 
 /** One service, as GET /services/{id} returns it. */
@@ -93,6 +101,10 @@ export type Service = ServiceSummary & {
 	source?: ServiceSource
 	/** GitHub no longer lets Stackstead read the service's repository. */
 	sourceAccessLost?: boolean
+	/** Its app cannot be deleted while this is on; a database starts protected (#1034). */
+	protected?: boolean
+	/** A database's least memory limit, as the server takes it (#1034). */
+	minMemoryBytes?: number
 }
 
 /** A repository to build (internal/services GitSource). */
@@ -131,6 +143,27 @@ export const repositoriesQuery = (ws: string) =>
 		queryKey: ['github', ws, 'repositories'],
 		queryFn: async () =>
 			(await api<{ repositories: Repository[] }>(`${base(ws)}/github/repositories`)).repositories,
+	})
+
+/** An image a GitHub workflow of the part's repository pushes (internal/apps PushedImage, #887). */
+export type PushedImage = {
+	image: string
+	tags?: string[]
+	otherTags?: boolean
+	workflow: string
+	context?: string
+	likely?: boolean
+}
+
+/** GET services/{id}/pushed-images: the images its repository's workflows push, the part's own first. */
+export const pushedImagesQuery = (ws: string, service: string) =>
+	queryOptions({
+		queryKey: ['services', ws, service, 'pushed-images'],
+		queryFn: () =>
+			api<{ images: PushedImage[]; repo?: string; note?: string }>(
+				`${base(ws)}/services/${service}/pushed-images`,
+			),
+		staleTime: 60_000,
 	})
 
 /** One change waiting for a deploy (internal/deploys StagedChange). */
@@ -172,6 +205,8 @@ export interface WorkspaceDeployment {
 	projectName: string
 	environmentId: string
 	environmentName: string
+	/** The deploy was of the app's production copy (its stored mark). */
+	environmentProduction?: boolean
 	trigger: string
 	tag: string
 	status: 'queued' | 'running' | 'waiting' | 'succeeded' | 'failed' | 'cancelled'

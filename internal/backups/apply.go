@@ -378,23 +378,64 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 		back(sentence(err) + " Nothing live changed; apply again when ready.")
 		return
 	}
+	// Databases the restore point does not hold keep their data: each is
+	// closed on the live part (a write after this is refused, not lost),
+	// and its data goes into the copy just before it is switched in (#733
+	// review). Every way out before the switch opens them again.
+	frozen := false
+	for _, m := range x.detail.Members {
+		if len(m.Kept) == 0 || slices.Contains(x.detail.Skip, m.Live) {
+			continue
+		}
+		if !frozen {
+			// Written before anything closes: a restart from here on opens
+			// them again at start-up (#733 review 4).
+			if _, err := d.Pool.Exec(ctx, `update restores set detail = jsonb_set(detail, '{closed}', 'true') where id = $1`, id); err != nil {
+				back(sentence(err))
+				return
+			}
+			x.detail.Closed = true
+		}
+		frozen = true
+		if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Carry: m.Kept, Freeze: true,
+			Database: m.liveRef(), Into: &proto.RestoreTarget{Database: m.ref()}}); err != nil {
+			// The helper may have closed them though its answer was lost.
+			// Still closed, the restore fails rather than going back to
+			// ready, so the scheduler opens them once the helper answers
+			// (#733 review 5).
+			msg := "Could not bring the live data of " + strings.Join(m.Kept, ", ") + " into " + m.Name + "'s copy, so nothing live changed: " + sentence(err)
+			if !d.reopenKept(ctx, x) {
+				d.setState(ctx, id, RestoreFailed, msg+stillClosed)
+				return
+			}
+			back(msg)
+			return
+		}
+	}
+	// failed ends the apply before the switch, opening those again.
+	failed := func(state, msg string) {
+		if frozen && !d.reopenKept(ctx, x) {
+			state, msg = RestoreFailed, msg+stillClosed
+		}
+		d.setState(ctx, id, state, msg)
+	}
 	// 3. The copies stop first.
 	var copies []uuid.UUID
 	for _, m := range x.detail.Members {
 		copies = append(copies, m.Copy)
 	}
 	if _, err := d.Pool.Exec(ctx, `delete from services where id = any($1) and restore_of is not null`, copies); err != nil {
-		back(sentence(err))
+		failed(RestoreReady, sentence(err))
 		return
 	}
 	if d.Push != nil {
 		if err := d.Push(ctx, x.detail.Server); err != nil {
-			d.setState(ctx, id, RestoreFailed, "Could not tell the server to stop the copies: "+sentence(err))
+			failed(RestoreFailed, "Could not tell the server to stop the copies: "+sentence(err))
 			return
 		}
 	}
 	if !d.waitGone(ctx, x.detail.Server, copies) {
-		d.setState(ctx, id, RestoreFailed, "The copies did not stop, so the live services were left as they were. Discard this restore and try again.")
+		failed(RestoreFailed, "The copies did not stop, so the live services were left as they were. Discard this restore and try again.")
 		return
 	}
 	// 4. The live services switch volumes through a deploy.
@@ -410,12 +451,12 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 	slices.Sort(x.detail.Replaced)
 	// All or nothing: the switch and what Undo needs are saved together.
 	if err := d.switchSettings(ctx, id, x.detail, ps); err != nil {
-		d.setState(ctx, id, RestoreFailed, "Could not switch the services, so nothing live changed: "+sentence(err))
+		failed(RestoreFailed, "Could not switch the services, so nothing live changed: "+sentence(err))
 		return
 	}
 	if len(ids) > 0 && d.Deploy != nil {
 		if err := d.Deploy(ctx, x.WorkspaceID, actor, ids); err != nil {
-			d.setState(ctx, id, RestoreFailed, "The deploy that switches to the restored data did not finish: "+sentence(err)+" Undo puts the services back.")
+			d.setState(ctx, id, RestoreFailed, "The deploy that switches to the restored data did not finish: "+sentence(err)+" Undo puts the services back."+closedWords(x))
 			return
 		}
 	}
@@ -446,6 +487,12 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 			renamed, _, err = renameVolumes(restored, env, x.renames())
 		}
 		if err == nil {
+			// The data volume holds every database the part has now (the
+			// restore made those missing from the backup), so its list never
+			// shrinks with settings from before one was added (#733).
+			var now []string
+			_ = d.Pool.QueryRow(ctx, `select coalesce(array(select jsonb_array_elements_text(settings->'database'->'databases')), '{}') from services where id = $1`, main.Live).Scan(&now)
+			renamed = keepDatabases(renamed, now)
 			_, err = d.Pool.Exec(ctx, `update services set settings = $2 where id = $1`, main.Live, renamed)
 		}
 		if err != nil {
@@ -457,6 +504,139 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 		ActorLabel: actor.Label, Action: "backup.restore.apply", TargetKind: "service", TargetID: x.ServiceID.String(),
 		Summary: fmt.Sprintf("Restored %s from %s. The data it replaced is kept 7 days for Undo.", strings.Join(memberNames(x), " and "),
 			x.PointAt.UTC().Format("2 Jan 15:04 UTC"))})
+}
+
+// reopenKept lets connections into the live databases a restore's last
+// copy closed (#733 review): an Apply that failed before its switch, an
+// Undo that put the old data back, a Discard, or a restore a restarted
+// control server found applying. A failure is logged and said in Activity:
+// the scheduler tries again each round while the restore is marked closed.
+func (d *Deps) reopenKept(ctx context.Context, x Restore) bool {
+	return d.reopenKeptSay(ctx, x, true)
+}
+
+// closedWords says what happens to the live databases a restore's last copy
+// closed, for a restore that stopped (#733 review 6). Before the switch
+// the scheduler opens them; after it (settings switched, the deploy cut
+// short or failed) nothing opens them by itself: Undo puts the old data
+// back and opens them, and a deploy that finishes runs on the copy, where
+// they are open.
+func closedWords(x Restore) string {
+	if !x.detail.Closed {
+		return ""
+	}
+	if len(x.detail.Previous) == 0 {
+		return " The live databases it closed for its last copy open again as soon as the server answers."
+	}
+	var names []string
+	n := 0
+	for _, m := range x.detail.Members {
+		if len(m.Kept) > 0 && !slices.Contains(x.detail.Skip, m.Live) {
+			names = append(names, strings.Join(m.Kept, ", ")+" in "+m.Name)
+			n += len(m.Kept)
+		}
+	}
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return " " + names[0] + " stays closed until you Undo or deploy again."
+	}
+	return " " + strings.Join(names, "; ") + " stay closed until you Undo or deploy again."
+}
+
+// stillClosed ends the message of an Apply whose kept databases could not
+// be opened again.
+const stillClosed = " Its databases closed for the last copy could not be opened yet; Stackstead opens them as soon as the server answers."
+
+func (d *Deps) reopenKeptSay(ctx context.Context, x Restore, say bool) bool {
+	ctx = context.WithoutCancel(ctx)
+	ok := true
+	for _, m := range x.detail.Members {
+		if len(m.Kept) == 0 || slices.Contains(x.detail.Skip, m.Live) {
+			continue
+		}
+		// A live part deleted since has nothing left to open (#733 review 5).
+		var there bool
+		if err := d.Pool.QueryRow(ctx, `select exists(select 1 from services where id = $1)`, m.Live).Scan(&there); err != nil {
+			ok = false
+			continue
+		}
+		if !there {
+			ws := x.WorkspaceID
+			_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Backups",
+				Action: "backup.restore.reopen", TargetKind: "service", TargetID: m.Live.String(),
+				Summary: m.Name + " was deleted, so " + strings.Join(m.Kept, ", ") + map[bool]string{true: " no longer needs", false: " no longer need"}[len(m.Kept) == 1] +
+					" opening again after its restore."})
+			continue
+		}
+		if _, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase], Reopen: m.Kept, Database: m.liveRef()}); err != nil {
+			ok = false
+			d.logf("backups: restore %s: could not open %v again: %v", x.ID, m.Kept, err)
+			if !say {
+				continue
+			}
+			ws := x.WorkspaceID
+			_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Backups",
+				Action: "backup.restore.reopen", TargetKind: "service", TargetID: m.Live.String(),
+				Summary: "Could not let the parts connect to " + strings.Join(m.Kept, ", ") + " in " + m.Name + " again: " + sentence(err) +
+					" Stackstead tries again every few minutes; ALTER DATABASE … ALLOW_CONNECTIONS true in its terminal opens it now."})
+		}
+	}
+	if ok {
+		if _, err := d.Pool.Exec(ctx, `update restores set detail = detail - 'closed' where id = $1`, x.ID); err != nil {
+			d.logf("backups: restore %s: %v", x.ID, err)
+		}
+	}
+	return ok
+}
+
+// liveThere says whether any live part a restore closed databases in is
+// still there; when none is, there is nothing to wait for.
+func (d *Deps) liveThere(ctx context.Context, x Restore) bool {
+	var ids []uuid.UUID
+	for _, m := range x.detail.Members {
+		if len(m.Kept) > 0 && !slices.Contains(x.detail.Skip, m.Live) {
+			ids = append(ids, m.Live)
+		}
+	}
+	var there bool
+	if err := d.Pool.QueryRow(ctx, `select exists(select 1 from services where id = any($1))`, ids).Scan(&there); err != nil {
+		return true
+	}
+	return there
+}
+
+// reopenClosed opens again the kept databases of restores that stopped
+// between Apply's last copy and its switch: a control server restart there
+// marks the restore failed with them still closed (#733 review 4), and an
+// Undo or Discard whose opening failed. Restores that switched and were not
+// undone leave them to Undo.
+func (d *Deps) reopenClosed(ctx context.Context, _ time.Time) error {
+	rows, err := d.Pool.Query(ctx, `select `+restoreCols+` from restores
+		where (detail->>'closed')::boolean and (state = 'undone' or (state in ('failed', 'discarded')
+		and coalesce(detail->'previous', 'null'::jsonb) in ('null'::jsonb, '{}'::jsonb)))`)
+	if err != nil {
+		return err
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Restore, error) { return scanRestore(r) })
+	if err != nil {
+		return err
+	}
+	for _, x := range list {
+		if d.Online != nil && !d.Online(x.detail.Server) && d.liveThere(ctx, x) {
+			continue // tried again once its helper is back
+		}
+		// One try at a time per restore; a slow helper does not hold the round.
+		if _, busy := d.reopening.LoadOrStore(x.ID, true); busy {
+			continue
+		}
+		d.goRestore(func(ctx context.Context) {
+			defer d.reopening.Delete(x.ID)
+			d.reopenKeptSay(ctx, x, false)
+		})
+	}
+	return nil
 }
 
 func memberNames(x Restore) []string {
@@ -504,6 +684,9 @@ func (d *Deps) undo(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 			return
 		}
 	}
+	// The old data's databases a restore kept were closed for its last
+	// copy: open again (#733 review). Still closed, the scheduler tries again.
+	x.detail.Closed = !d.reopenKept(ctx, x)
 	// The restored volumes are the ones left over now.
 	var restored []string
 	for _, to := range x.renames() {
@@ -598,6 +781,9 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			if err := refuseStopped(ctx, tx, c.WorkspaceID, restoreServices(x)); err != nil {
+				return actions.Result{}, err
+			}
 			if x.State != RestoreReady {
 				return actions.Result{}, actions.Invalid("This restore can't be applied now: it is " + x.State + ".")
 			}
@@ -671,6 +857,9 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			if err := refuseStopped(ctx, tx, c.WorkspaceID, restoreServices(x)); err != nil {
+				return actions.Result{}, err
+			}
 			if (x.State != RestoreApplied && x.State != RestoreFailed) || len(x.detail.Previous) == 0 {
 				return actions.Result{}, actions.Invalid("This restore can't be undone: the data from before it is gone, or it was never applied.")
 			}
@@ -693,6 +882,13 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			}
 			name, _, err := serviceOf(ctx, tx, c, in.ServiceID)
 			if err != nil {
+				return actions.Result{}, err
+			}
+			linked, err := linkedDatabases(ctx, tx, in.ServiceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if err := refuseStopped(ctx, tx, c.WorkspaceID, append(linked, in.ServiceID)); err != nil {
 				return actions.Result{}, err
 			}
 			if strings.TrimSpace(in.ConfirmName) != name {
@@ -736,4 +932,62 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 				}}, nil
 		},
 	})
+}
+
+// refuseStopped refuses to put data into a database held stopped (#1034):
+// a restore loads it into the running database, and checks it there. ids
+// are every service the restore changes (an app's restore takes its linked
+// databases along).
+func refuseStopped(ctx context.Context, q db.Querier, ws uuid.UUID, ids []uuid.UUID) error {
+	var names []string
+	if err := q.QueryRow(ctx, `select coalesce(array_agg(name order by name), '{}') from services
+		where workspace_id = $1 and id = any($2) and kind = 'database' and coalesce((settings->>'paused')::boolean, false)`, ws, ids).Scan(&names); err != nil {
+		return err
+	}
+	switch len(names) {
+	case 0:
+		return nil
+	case 1:
+		return actions.Invalid(names[0] + " is stopped. Start it again on its Settings first: a restore puts its data into the running database.")
+	}
+	return actions.Invalid(strings.Join(names, ", ") + " are stopped. Start them again on their Settings first: a restore puts their data into the running databases.")
+}
+
+// restoreServices are the live services a restore changes.
+func restoreServices(x Restore) []uuid.UUID {
+	ids := []uuid.UUID{x.ServiceID}
+	for _, m := range x.detail.Members {
+		ids = append(ids, m.Live)
+	}
+	return ids
+}
+
+// keepDatabases adds to settings' list of a PostgreSQL part's other
+// databases each of now it lacks (#733); other settings are as they are.
+func keepDatabases(settings []byte, now []string) []byte {
+	if len(now) == 0 {
+		return settings
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(settings, &top) != nil || len(top["database"]) == 0 {
+		return settings
+	}
+	var dbs map[string]json.RawMessage
+	if json.Unmarshal(top["database"], &dbs) != nil {
+		return settings
+	}
+	var list []string
+	_ = json.Unmarshal(dbs["databases"], &list)
+	for _, n := range now {
+		if !slices.Contains(list, n) {
+			list = append(list, n)
+		}
+	}
+	dbs["databases"], _ = json.Marshal(list)
+	top["database"], _ = json.Marshal(dbs)
+	out, err := json.Marshal(top)
+	if err != nil {
+		return settings
+	}
+	return out
 }

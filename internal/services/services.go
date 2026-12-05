@@ -46,6 +46,9 @@ type Service struct {
 	// SourceAccessLostAt is set while GitHub no longer lets the app read
 	// the Git source's repository.
 	SourceAccessLostAt *time.Time
+	// Protected keeps its app from being deleted until it is turned off
+	// (#1034); a database starts protected.
+	Protected bool
 }
 
 // Group is services that deploy together, at one version.
@@ -66,16 +69,18 @@ type Group struct {
 	WatchPattern string
 	WatchEvery   time.Duration
 	WatchLast    string // the digest a watched fixed tag last pointed at
+	// WatchChecked is when registry watching last asked the registry (#947).
+	WatchChecked *time.Time
 	CreatedAt    time.Time
 }
 
-const cols = `s.id, s.workspace_id, s.environment_id, e.project_id, s.kind, s.name, s.group_id, s.image, s.tag, s.settings, s.live_settings, s.status, s.created_at, coalesce(s.live_image, ''), coalesce(s.live_tag, ''), s.source, s.source_access_lost_at`
+const cols = `s.id, s.workspace_id, s.environment_id, e.project_id, s.kind, s.name, s.group_id, s.image, s.tag, s.settings, s.live_settings, s.status, s.created_at, coalesce(s.live_image, ''), coalesce(s.live_tag, ''), s.source, s.source_access_lost_at, s.protected`
 
 func scan(r pgx.Row) (Service, error) {
 	var s Service
 	var settings []byte
 	var live, source []byte
-	err := r.Scan(&s.ID, &s.WorkspaceID, &s.EnvironmentID, &s.ProjectID, &s.Kind, &s.Name, &s.GroupID, &s.Image, &s.Tag, &settings, &live, &s.Status, &s.CreatedAt, &s.LiveImage, &s.LiveTag, &source, &s.SourceAccessLostAt)
+	err := r.Scan(&s.ID, &s.WorkspaceID, &s.EnvironmentID, &s.ProjectID, &s.Kind, &s.Name, &s.GroupID, &s.Image, &s.Tag, &settings, &live, &s.Status, &s.CreatedAt, &s.LiveImage, &s.LiveTag, &source, &s.SourceAccessLostAt, &s.Protected)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Service{}, projects.ErrNotFound
 	}
@@ -135,11 +140,11 @@ func InGroup(ctx context.Context, q db.Querier, wsID, groupID uuid.UUID) ([]Serv
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Service, error) { return scan(r) })
 }
 
-const groupCols = `id, workspace_id, environment_id, name, image_repo, coalesce(release_command, '{}'), coalesce(before_release, '{}'), coalesce(after_deploy, '{}'), coalesce(release_part, ''), coalesce(watch_pattern, ''), watch_every, coalesce(watch_last, ''), created_at`
+const groupCols = `id, workspace_id, environment_id, name, image_repo, coalesce(release_command, '{}'), coalesce(before_release, '{}'), coalesce(after_deploy, '{}'), coalesce(release_part, ''), coalesce(watch_pattern, ''), watch_every, coalesce(watch_last, ''), watch_checked_at, created_at`
 
 func scanGroup(r pgx.Row) (Group, error) {
 	var g Group
-	err := r.Scan(&g.ID, &g.WorkspaceID, &g.EnvironmentID, &g.Name, &g.ImageRepo, &g.ReleaseCommand, &g.BeforeRelease, &g.AfterDeploy, &g.ReleasePart, &g.WatchPattern, &g.WatchEvery, &g.WatchLast, &g.CreatedAt)
+	err := r.Scan(&g.ID, &g.WorkspaceID, &g.EnvironmentID, &g.Name, &g.ImageRepo, &g.ReleaseCommand, &g.BeforeRelease, &g.AfterDeploy, &g.ReleasePart, &g.WatchPattern, &g.WatchEvery, &g.WatchLast, &g.WatchChecked, &g.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Group{}, projects.ErrNotFound
 	}

@@ -3,13 +3,16 @@
 // selector and the name its live twin carries in `data-v7`. `skip` leaves out
 // properties that follow the content (the seed's data is not the drawing's),
 // and `deliberate` names a difference kept on purpose, with its reason.
+import { addApp7 } from './add-app.mjs'
 import { addresses7 } from './addresses.mjs'
 import { deployments } from './deployments.mjs'
 import { files7, filesNone7 } from './files.mjs'
 import { frame } from './frame.mjs'
 import { logs } from './logs.mjs'
+import { map7, mapProxy7 } from './map.mjs'
 import { metrics7 } from './metrics.mjs'
 import { overview } from './overview.mjs'
+import { restore7 } from './restore.mjs'
 import { settings7 } from './settings.mjs'
 import { appsFind7, controlSettings7, serverSettings7, wsSettings7 } from './settings-shared.mjs'
 import { terminal7 } from './terminal.mjs'
@@ -31,4 +34,8 @@ export const PAGES = [
 	serverSettings7,
 	controlSettings7,
 	appsFind7,
+	map7,
+	mapProxy7,
+	restore7,
+	addApp7,
 ]

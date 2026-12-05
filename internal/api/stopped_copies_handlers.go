@@ -62,13 +62,13 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
+	// The copy asked for by name, else the app's production copy (its
+	// stored mark, never a name).
 	envName := strings.TrimSpace(r.URL.Query().Get("env"))
-	if envName == "" {
-		envName = "production"
-	}
 	var envID uuid.UUID
-	if err := s.Pool.QueryRow(ctx, `select id from environments
-		where workspace_id = $1 and project_id = $2 and lower(name) = lower($3)`, ws, pid, envName).Scan(&envID); err != nil {
+	if err := s.Pool.QueryRow(ctx, `select e.id from environments e join projects p on p.id = e.project_id
+		where e.workspace_id = $1 and e.project_id = $2 and ($3 = '' and e.id = p.production_env_id or $3 <> '' and lower(e.name) = lower($3))`,
+		ws, pid, envName).Scan(&envID); err != nil {
 		WriteError(w, errNotFound, s.Logf)
 		return
 	}

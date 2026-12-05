@@ -246,3 +246,28 @@ func TestCreateKeepsTodoAndExceptions(t *testing.T) {
 		t.Fatalf("kept nginx made %d, exception %q about part %q", made, exc, part)
 	}
 }
+
+// The Compose file the person picked is the one the app is made from, not
+// the one Stackstead would have read on its own (#1127).
+func TestCreateReadsThePickedComposeFile(t *testing.T) {
+	w := newCWorld(t, repoOf(t, map[string]string{
+		"compose.prod.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n",
+		"compose.yaml":      "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  worker:\n    build: .\n    command: node worker.js\n",
+		"Dockerfile":        "FROM node:22\nEXPOSE 3000\n",
+	}))
+	in := CreateInput{Repo: Repo{InstallationID: 1, ID: 2, ComposeFile: "compose.yaml"}, ServerID: w.server,
+		Parts: []Part{{Name: "web", Kind: KindBuild, Public: true, Port: 3000, MemoryMB: 256}, {Name: "worker", Kind: KindBuild, MemoryMB: 256}}}
+	if _, err := w.create(in); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	rows, _ := w.pool.Query(context.Background(), `select name from services order by name`)
+	for rows.Next() {
+		var n string
+		_ = rows.Scan(&n)
+		names = append(names, n)
+	}
+	if strings.Join(names, ",") != "web,worker" {
+		t.Fatalf("services %v, want web and worker from compose.yaml", names)
+	}
+}

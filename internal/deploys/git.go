@@ -91,6 +91,7 @@ func (e *Engine) candidates(ctx context.Context, q db.Querier, p github.Push) (u
 	branch, isBranch := strings.CutPrefix(p.Ref, "refs/heads/")
 	rows, err := q.Query(ctx, `select s.id, s.workspace_id, s.environment_id, e.git_branch from services s join environments e on e.id = s.environment_id
 		where s.source->>'active' = 'git' and s.source_access_lost_at is null
+		and e.pull_request is null -- a preview deploys its pull request's commit, never a push (#1306)
 		and (s.source->'git'->>'installationId')::bigint = $1 and (s.source->'git'->>'repoId')::bigint = $2
 		order by s.created_at`, p.InstallationID, p.RepoID)
 	if err != nil {

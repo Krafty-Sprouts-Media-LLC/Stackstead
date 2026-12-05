@@ -43,13 +43,12 @@ type Pairing struct {
 	Part      string     `json:"part"`
 }
 
-// AppParts lists the parts of a project's production environment (its
-// first, for an app Add an app made).
+// AppParts lists the parts of a project's production copy (#1306).
 func AppParts(ctx context.Context, q dbq.Querier, ws, project uuid.UUID) ([]AppPart, error) {
 	rows, err := q.Query(ctx, `select s.id, s.name, s.kind, coalesce(s.settings -> 'database' ->> 'engine', ''), coalesce(s.settings -> 'volumes', '[]')
 		from services s join environments e on e.id = s.environment_id
 		where s.workspace_id = $1 and e.project_id = $2
-		  and e.id = (select id from environments where project_id = $2 order by created_at limit 1)
+		  and e.id = (select production_env_id from projects where id = $2 and workspace_id = $1)
 		order by s.created_at, s.name`, ws, project)
 	if err != nil {
 		return nil, err
@@ -149,7 +148,8 @@ func intoTarget(ctx context.Context, q dbq.Querier, ws, project, given uuid.UUID
 	var server uuid.UUID
 	var name string
 	err := q.QueryRow(ctx, `select v.id, v.name from environments e join servers v on v.id = e.server_id
-		where e.workspace_id = $1 and e.project_id = $2 order by e.created_at limit 1`, ws, project).Scan(&server, &name)
+		join projects p on p.id = e.project_id and p.production_env_id = e.id
+		where e.workspace_id = $1 and e.project_id = $2`, ws, project).Scan(&server, &name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, actions.Invalid("That app has no environment to fill.")
 	}

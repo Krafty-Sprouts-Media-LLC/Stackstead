@@ -101,13 +101,16 @@ type deletedPlan struct {
 }
 
 type planEnv struct {
-	ID        uuid.UUID   `json:"id"`
-	Name      string      `json:"name"`
-	ServerID  uuid.UUID   `json:"serverId"`
-	Branch    string      `json:"branch"`
-	Groups    []planGroup `json:"groups"`
-	Parts     []planPart  `json:"parts"`
-	Variables []planVar   `json:"variables"`
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	ServerID uuid.UUID `json:"serverId"`
+	Branch   string    `json:"branch"`
+	// Production is the copy the app marked as production (#1306). Plans
+	// sealed before it was kept have none, and the oldest copy is used.
+	Production bool        `json:"production,omitempty"`
+	Groups     []planGroup `json:"groups"`
+	Parts      []planPart  `json:"parts"`
+	Variables  []planVar   `json:"variables"`
 }
 
 type planGroup struct {
@@ -129,6 +132,9 @@ type planPart struct {
 	Source   json.RawMessage `json:"source,omitempty"`
 	// Databases are the databases it is linked to, by their old ids.
 	Databases []uuid.UUID `json:"databases,omitempty"`
+	// Names are, by the old database's id, the other databases of that
+	// PostgreSQL part it is linked to as well (#733).
+	Names map[string][]string `json:"names,omitempty"`
 }
 
 // planVar is a variable: a secret by its name only, never its value.
@@ -185,14 +191,15 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 	if points == 0 {
 		return projects.PartsGone{}, nil // nothing to keep
 	}
-	rows, err := tx.Query(ctx, `select e.id, e.name, e.server_id, e.git_branch from environments e
+	rows, err := tx.Query(ctx, `select e.id, e.name, e.server_id, e.git_branch, e.id is not distinct from p.production_env_id
+		from environments e join projects p on p.id = e.project_id
 		where e.workspace_id = $1 and e.project_id = $2 order by e.created_at, e.id`, c.WorkspaceID, p.ID)
 	if err != nil {
 		return projects.PartsGone{}, err
 	}
 	envs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (planEnv, error) {
 		var e planEnv
-		return e, r.Scan(&e.ID, &e.Name, &e.ServerID, &e.Branch)
+		return e, r.Scan(&e.ID, &e.Name, &e.ServerID, &e.Branch, &e.Production)
 	})
 	if err != nil {
 		return projects.PartsGone{}, err
@@ -210,7 +217,9 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 		}
 		rows, err := tx.Query(ctx, `select s.id, s.name, s.kind, s.image, s.tag, s.group_id, s.settings, s.source,
 				coalesce((select array_agg(l.database_id order by l.created_at, ld.name) from database_links l join services ld on ld.id = l.database_id
-					where l.service_id = s.id and ld.workspace_id = $1), '{}')
+					where l.service_id = s.id and ld.workspace_id = $1), '{}'),
+				(select jsonb_object_agg(l.database_id::text, to_jsonb(l.names)) from database_links l
+					where l.service_id = s.id and cardinality(l.names) > 0)
 			from services s where s.workspace_id = $1 and s.environment_id = $2 and s.restore_of is null order by lower(s.name), s.id`,
 			c.WorkspaceID, e.ID)
 		if err != nil {
@@ -218,7 +227,7 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 		}
 		e.Parts, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (planPart, error) {
 			var x planPart
-			return x, r.Scan(&x.ID, &x.Name, &x.Kind, &x.Image, &x.Tag, &x.Group, &x.Settings, &x.Source, &x.Databases)
+			return x, r.Scan(&x.ID, &x.Name, &x.Kind, &x.Image, &x.Tag, &x.Group, &x.Settings, &x.Source, &x.Databases, &x.Names)
 		})
 		if err != nil {
 			return projects.PartsGone{}, err
@@ -542,6 +551,14 @@ func (d *Deps) startRevive(ctx context.Context, tx pgx.Tx, c actions.Call, id uu
 			made = append(made, m.Name)
 		}
 		detail.Environments = append(detail.Environments, re)
+		if e.Production {
+			// The first copy made took the mark; give it back to the one
+			// the deleted app had (#1306).
+			if _, err := tx.Exec(ctx, `update projects set production_env_id = $3 where workspace_id = $1 and id = $2`,
+				c.WorkspaceID, project, re.New); err != nil {
+				return actions.Result{}, err
+			}
+		}
 	}
 	rid := uuid.Must(uuid.NewV7())
 	b, _ := json.Marshal(detail)
@@ -677,7 +694,11 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 		// DATABASE_URL (#1257).
 		for i, db := range p.Databases {
 			if to, ok := ids[db]; ok {
-				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at) values ($1, $2, now() + $3::int * interval '1 millisecond') on conflict do nothing`, to, app, i); err != nil {
+				names := p.Names[db.String()]
+				if names == nil {
+					names = []string{}
+				}
+				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at, names) values ($1, $2, now() + $3::int * interval '1 millisecond', $4) on conflict do nothing`, to, app, i, names); err != nil {
 					return reviveEnv{}, err
 				}
 			}

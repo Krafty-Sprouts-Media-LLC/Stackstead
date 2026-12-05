@@ -63,6 +63,14 @@ func toAPIError(err error) *Error {
 		errors.As(err, &me)
 		return &Error{Status: http.StatusConflict, Code: "image_missing", Message: me.Error(),
 			Fields: map[string]any{"choices": me.Choices, "copyFrom": me.CopyFrom}}
+	case errors.As(err, new(*deploys.RunningError)):
+		// Another deploy of the same parts is under way (#1341): not a
+		// malformed request, so not 422. Checked before InvalidError, which
+		// it unwraps to.
+		var re *deploys.RunningError
+		errors.As(err, &re)
+		return &Error{Status: http.StatusConflict, Code: "deploy_running", Message: re.Error(),
+			Fields: map[string]any{"deploymentId": re.DeploymentID}}
 	case errors.As(err, new(*filesvc.RefusedError)):
 		// A Files step the helper would not take (#1234): the tab asks
 		// Replace, offers Reload, or says there is no room.

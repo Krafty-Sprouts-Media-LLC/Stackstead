@@ -125,15 +125,15 @@ export const NOT_BUILT = {
 	db: {
 		engine: 'version and upgrade: built as Engine, Exact version, Major version and Pgvector',
 		users: 'by, pw: not built; tunnel is built as Allow developers to connect',
-		size: 'the whole group: a database keeps no Memory group (#1032 ruling)',
-		danger: 'protect, stop: not built; the drawing has no delete line, a database goes with the app',
+		size: 'copies: a database has no copies (its group is Memory & CPU, #1034)',
+		danger: 'the drawing has no delete line, a database goes with the app (Protect and Stop are built)',
 	},
 }
 /** Built lines the drawing does not have. */
 export const EXTRA = {
 	app: 'code: image, tag, login (an image’s); deploys: group; backups: now, last-<part> (#1096, backups inside the app); notify: nAddLimit, nPeople, nProd',
 	web: 'run: partName, user, schedule; health: check; size: shm; visitors: ports',
-	db: 'engine: engine, exact-version, version, pgvector; users: tunnel; danger: deletePart',
+	db: 'engine: engine, exact-version, version, pgvector; users: tunnel; size: Memory & CPU (#1034); danger: deletePart',
 }
 
 /** Every line both share: its name and ⓘ (value hidden), then its value on its own. */
@@ -262,6 +262,10 @@ const top = (at = '', part = false) => [
 		: [{ name: `${at}s7-sub`, draw: '.s7-sub', live: '[data-v7="s7-sub"]' }]),
 ]
 
+// The Memory group of the Web part. A database's or cache's own Memory & CPU (#1034) matches "memory" too,
+// is not drawn, and comes first on the seed; it is left out so the drawn Web group is the one compared.
+const WEB_SIZE = '[data-v7="s7-sec"][id$=":size"]:not([aria-label*="Memory & CPU"])'
+
 const COPIES =
 	'previews for pull requests are not built, so the group keeps its first name, Copies, and its line says only copies (item 3 of the review)'
 const PARTS_WHY = DATA.parts
@@ -384,12 +388,12 @@ export const settings7 = {
 			],
 		},
 		{
-			// A database, opened from the rail: it has no Memory group (#1032 ruling), so its rail has one group fewer.
+			// A database, opened from the rail: its Memory & CPU group (#1034) is on the rail like the drawing's.
 			name: 'database',
 			prepareDraw: (p) => p.click('.s7-t[href$="/settings/pg"]'),
 			prepareLive: (p) => p.click('[data-v7="s7-t"][href*="part=PostgreSQL"]'),
 			elements: [
-				...rail('db ', 'size'),
+				...rail('db '),
 				...top('db ', true),
 				...['engine', 'users', 'backups', 'danger'].flatMap((g) => group(g, g, 'db ')),
 				...lines(DB, 'db '),
@@ -501,12 +505,12 @@ export const settings7 = {
 				{ name: 'find s7-things', draw: '.s7-things', live: '[data-v7="s7-things"]', without: TILE },
 				...top('find '),
 				// Web's Memory, CPU & copies, named for it, and its Memory line.
-				{ name: 'find sec', draw: '#s7-Web-size', live: '[data-v7="s7-sec"][id$=":size"]', hide: ROWS },
-				{ name: 'find h2', draw: '#s7-Web-size .h2', live: '[data-v7="s7-sec"][id$=":size"] h2' },
+				{ name: 'find sec', draw: '#s7-Web-size', live: WEB_SIZE, hide: ROWS },
+				{ name: 'find h2', draw: '#s7-Web-size .h2', live: `${WEB_SIZE} h2` },
 				{
 					name: 'find L memory',
 					draw: '#s7-Web-size #set-size-mem',
-					live: '[data-v7="s7-sec"][id$=":size"] #set-memory',
+					live: `${WEB_SIZE} #set-memory`,
 					hide: { draw: '.sv', live: ':scope > span:nth-child(2)' },
 					without: { draw: '.sh', live: '[data-v7="s7-sh"]' },
 				},

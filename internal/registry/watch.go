@@ -233,6 +233,12 @@ func (w *Watcher) CheckGroup(ctx context.Context, groupID uuid.UUID) {
 	// trigger log and the deploy keep the caller's context.
 	rctx, cancel := context.WithTimeout(ctx, w.checkTimeout())
 	defer cancel()
+	// Whatever the check finds, it is when the registry was last asked
+	// (#947); not if the group's repository changed meanwhile, and the
+	// same for what a fixed tag points at.
+	defer func() {
+		_, _ = w.Pool.Exec(ctx, `update deploy_groups set watch_checked_at = now() where id = $1 and image_repo = $2`, g.ID, g.ImageRepo)
+	}()
 	auth, err := AuthFor(rctx, w.Pool, w.Box, g.WorkspaceID, g.ImageRepo)
 	if err != nil {
 		log(deploys.OutcomeFailed, "registry check failed: could not read the registry login", nil)
@@ -273,7 +279,7 @@ func (w *Watcher) CheckGroup(ctx context.Context, groupID uuid.UUID) {
 			return
 		}
 		if g.WatchLast == "" {
-			_, _ = w.Pool.Exec(ctx, `update deploy_groups set watch_last = $2 where id = $1`, g.ID, digest)
+			_, _ = w.Pool.Exec(ctx, `update deploy_groups set watch_last = $2 where id = $1 and image_repo = $3`, g.ID, digest, g.ImageRepo)
 			log(deploys.OutcomeNothingNew, "now following "+g.WatchPattern+" ("+short(digest)+")", nil)
 			return
 		}
@@ -286,7 +292,7 @@ func (w *Watcher) CheckGroup(ctx context.Context, groupID uuid.UUID) {
 			log(deploys.OutcomeFailed, "could not start a deploy: "+err.Error(), nil)
 			return
 		}
-		_, _ = w.Pool.Exec(ctx, `update deploy_groups set watch_last = $2 where id = $1`, g.ID, digest)
+		_, _ = w.Pool.Exec(ctx, `update deploy_groups set watch_last = $2 where id = $1 and image_repo = $3`, g.ID, digest, g.ImageRepo)
 		log(deploys.OutcomeDeployed, fmt.Sprintf("deploying %s, which now points at a new image (%s)", g.WatchPattern, short(digest)), dep)
 		return
 	}

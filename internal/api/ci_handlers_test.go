@@ -6,10 +6,12 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -76,11 +78,39 @@ func TestDeployEndpoint_FailureIs422WithReason(t *testing.T) {
 	if code != 422 || er["code"] != "deploy_failed" || !strings.Contains(er["message"].(string), "not connected") || out["deploymentId"] == nil {
 		t.Fatalf("failed deploy = %d %v", code, out)
 	}
-	if code, out := e.ci(t, tok, "/api/v1/deploy?wait=false", `{"tag":"v3"}`); code != 202 || out["deploymentId"] == nil {
+	code, out = e.ci(t, tok, "/api/v1/deploy?wait=false", `{"tag":"v3"}`)
+	if code != 202 || out["deploymentId"] == nil {
 		t.Fatalf("no wait = %d %v", code, out)
 	}
-	if code, _ := e.ci(t, tok, "/api/v1/deploy", `{}`); code != 422 {
-		t.Fatalf("no tag = %d, want 422", code)
+	// The v3 deploy fails as soon as it runs (no helper), so it may already
+	// be over: wait for that, rather than race it (it flaked on CI).
+	v3 := out["deploymentId"].(string)
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		_, got := e.ciGet(t, tok, "/api/v1/deploy/"+v3)
+		if got["status"] == "failed" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("v3 never failed: %v", got)
+		}
+	}
+	// With a deploy running, a caller hears 409 deploy_running whatever
+	// else is wrong with its request (#1341): here, no tag, which alone is
+	// the 422 "Give the image tag".
+	ctx := context.Background()
+	running := uuid.New()
+	if _, err := e.deps.Pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, tag, status, started_at)
+		select $2, workspace_id, environment_id, id, array[id], 'dashboard', 'v4', 'running', now() from services where id = $1`, svc, running); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := e.ci(t, tok, "/api/v1/deploy", `{}`); code != 409 || out["error"].(map[string]any)["code"] != "deploy_running" {
+		t.Fatalf("deploy without a tag while v4 runs = %d %v, want 409 deploy_running", code, out)
+	}
+	if _, err := e.deps.Pool.Exec(ctx, `update deployments set status = 'failed', finished_at = now() where id = $1`, running); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := e.ci(t, tok, "/api/v1/deploy", `{}`); code != 422 || out["error"].(map[string]any)["code"] != "invalid" {
+		t.Fatalf("deploy without a tag, nothing running = %d %v, want 422 invalid", code, out)
 	}
 }
 
@@ -259,23 +289,45 @@ func TestCI_GitBuiltServiceRefusedWith409(t *testing.T) {
 }
 
 // A deploy from CI while another deploy of the same service is under way is
-// refused with the usual refusal (#977): 422, code invalid, and the step
-// fails, so it can be run again once the other has finished.
+// refused (#977) with its own answer (#1341): 409, code deploy_running, and
+// the running deployment's id, so a caller can follow that one instead. The
+// webhook answers the same. A malformed request keeps 422 invalid.
 func TestCI_RefusedWhileADeployRuns(t *testing.T) {
 	e := newServerEnv(t)
 	owner, ws := e.admin()
 	_, _, svc, _ := e.project(t, owner, ws)
 	_, tok := e.deployToken(t, owner, ws, svc)
 	ctx := context.Background()
-	if _, err := e.deps.Pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_ids, trigger, tag, status, started_at)
-		select gen_random_uuid(), workspace_id, environment_id, array[id], 'dashboard', 'v1', 'running', now() from services where id = $1`, svc); err != nil {
+	running := uuid.New()
+	if _, err := e.deps.Pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, tag, status, started_at)
+		select $2, workspace_id, environment_id, id, array[id], 'dashboard', 'v1', 'running', now() from services where id = $1`, svc, running); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/api/v1/deploy", "/api/v1/deploy?wait=false"} {
+	for _, path := range []string{"/api/v1/deploy", "/api/v1/deploy?wait=false", "/hooks/deploy/" + svc} {
 		code, out := e.ci(t, tok, path, `{"tag":"v2"}`)
-		if er, _ := out["error"].(map[string]any); code != 422 || er["code"] != "invalid" || !strings.Contains(errMessage(out), "already running") {
+		er, _ := out["error"].(map[string]any)
+		if code != 409 || er["code"] != "deploy_running" || !strings.Contains(errMessage(out), "already running") ||
+			er["deploymentId"] != running.String() || out["deploymentId"] != running.String() ||
+			!strings.HasSuffix(fmt.Sprint(out["url"]), "/deployments/"+running.String()) {
 			t.Fatalf("%s = %d %v", path, code, out)
 		}
+	}
+	// Malformed requests keep 422 invalid while the deploy runs: a body that
+	// is not JSON, and a personal token that does not say what to deploy.
+	// The id given can be read back with the same token (review of #1344).
+	if code, got := e.ciGet(t, tok, "/api/v1/deploy/"+running.String()); code != 200 || got["status"] != "running" {
+		t.Fatalf("reading the running deploy back = %d %v", code, got)
+	}
+	if code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":`); code != 422 || out["error"].(map[string]any)["code"] != "invalid" {
+		t.Fatalf("broken body while a deploy runs = %d %v, want 422 invalid", code, out)
+	}
+	_, made := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/tokens", map[string]any{"name": "laptop", "scope": "personal"})
+	if code, out := e.ci(t, made["token"].(string), "/api/v1/deploy", `{"tag":"v2"}`); code != 422 || out["error"].(map[string]any)["code"] != "invalid" {
+		t.Fatalf("no target while a deploy runs = %d %v, want 422 invalid", code, out)
+	}
+	// A personal token that names the target is refused the same way (409).
+	if code, out := e.ci(t, made["token"].(string), "/api/v1/deploy", `{"target":"`+svc+`","tag":"v2"}`); code != 409 || out["deploymentId"] != running.String() {
+		t.Fatalf("personal token while a deploy runs = %d %v, want 409", code, out)
 	}
 	var n int
 	_ = e.deps.Pool.QueryRow(ctx, `select count(*) from deployments`).Scan(&n)
@@ -346,5 +398,45 @@ func TestWebhook_HeaderFirst(t *testing.T) {
 	}
 	if code, _ := e.ci(t, "ss_d_wrong", "/hooks/deploy/"+svc+"?t="+tok, `{"tag":"v9"}`); code != 401 {
 		t.Fatalf("a bad header with a good address token = %d, want 401", code)
+	}
+}
+
+// A running deploy the token can't read (one part's deploy, for a token made
+// for the part's deploy group) is still 409 deploy_running, but without its
+// id or page; one the token can read gives them (review of #1344).
+func TestCI_RunningIDOnlyWhenTheTokenCanReadIt(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, g := e.project(t, owner, ws)
+	if code, out := e.do(owner, "PUT", "/api/v1/workspaces/"+ws+"/services/"+svc+"/group", map[string]any{"groupId": g}); code != 200 {
+		t.Fatalf("set group = %d %v", code, out)
+	}
+	_, tok := e.deployToken(t, owner, ws, g)
+	ctx := context.Background()
+	insert := func(groupID, serviceID any) uuid.UUID {
+		t.Helper()
+		id := uuid.New()
+		if _, err := e.deps.Pool.Exec(ctx, `delete from deployments`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.deps.Pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, status, started_at)
+			select $1, workspace_id, environment_id, $2, $3, array[id], 'dashboard', 'v1', 'running', now() from services where id = $4`, id, groupID, serviceID, svc); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	insert(nil, svc) // the part alone, from the dashboard
+	code, out := e.ci(t, tok, "/api/v1/deploy?wait=false", `{"tag":"v2"}`)
+	er, _ := out["error"].(map[string]any)
+	if code != 409 || er["code"] != "deploy_running" || er["deploymentId"] != nil || out["deploymentId"] != nil || out["url"] != nil {
+		t.Fatalf("a deploy the token can't read = %d %v, want 409 without its id", code, out)
+	}
+	whole := insert(g, nil) // the whole group
+	code, out = e.ci(t, tok, "/api/v1/deploy?wait=false", `{"tag":"v2"}`)
+	if code != 409 || out["deploymentId"] != whole.String() {
+		t.Fatalf("the group's own deploy = %d %v, want its id", code, out)
+	}
+	if code, got := e.ciGet(t, tok, "/api/v1/deploy/"+whole.String()); code != 200 {
+		t.Fatalf("reading it back = %d %v", code, got)
 	}
 }

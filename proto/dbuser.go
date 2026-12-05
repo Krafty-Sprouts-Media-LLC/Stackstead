@@ -37,3 +37,14 @@ type DBUserResult struct {
 	// or a restart), so nothing was tried: not a failure of the user (#909).
 	Starting bool `json:"starting,omitempty"`
 }
+
+// JobDBMake makes another database in a running PostgreSQL part (#733),
+// owned by its data role like the main one, so each part's own user works
+// in it. Making one that is there already does nothing.
+const JobDBMake JobKind = "dbMake"
+
+// DBMakeJob is a JobDBMake's work: Name, beside Database's own.
+type DBMakeJob struct {
+	Database DBRef  `json:"database"`
+	Name     string `json:"name"`
+}

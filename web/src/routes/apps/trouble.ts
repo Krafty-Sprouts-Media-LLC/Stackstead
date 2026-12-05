@@ -60,5 +60,5 @@ export function unreachableServers(alerts: Alert[]): Set<string> {
 
 /** The environment an app is shown in by default: production, else the first. */
 export function mainEnv(p: Project) {
-	return p.environments.find((e) => e.name.toLowerCase() === 'production') ?? p.environments[0]
+	return p.environments.find((e) => e.production) ?? p.environments[0]
 }

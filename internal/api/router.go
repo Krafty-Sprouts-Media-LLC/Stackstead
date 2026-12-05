@@ -33,6 +33,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/mcp"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/previews"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
@@ -92,6 +93,9 @@ type Deps struct {
 	// Gate says when the rules that judge from the control server wait
 	// (it is cut off); nil means they never do.
 	Gate *alerts.Gate
+	// ControlMachine is the control server's own machine and its samples
+	// (#827); nil turns its figures off.
+	ControlMachine *ControlMachine
 	// Platform backs up the control server itself; nil turns its API off.
 	Platform *backups.Platform
 	// Tunnels relays database tunnels; it enables the tunnel endpoint.
@@ -338,13 +342,17 @@ func NewRouter(d Deps) *http.ServeMux {
 		ghAccess := &github.Access{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient}
 		services.RegisterSourceActions(d.Actions, ghAccess)
 		apps.RegisterActions(d.Actions, d.Box, ghAccess)
+		previews.RegisterActions(d.Actions, d.Box, ghAccess.PreviewsMissing)
+		s.mountPreviews(h)
 		s.mountApps(h, ghAccess)
 		s.mountGitHub(h)
 		s.mountSources(h)
 		// GitHub's deliveries carry no session and are let in by their
 		// signature alone, so this address is not behind jsonOnly.
 		hook := &github.Webhook{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient, Handler: d.GitHubHandler,
-			AccessLost: services.SourceAccessLost, AccessRestored: services.SourceAccessRestored, Logf: d.Logf}
+			AccessLost: services.SourceAccessLost, AccessRestored: services.SourceAccessRestored, Logf: d.Logf,
+			// A pull request delivery only marks it to be read (#1306).
+			PullRequest: previews.Nudge}
 		// A push whose commit asks not to deploy goes in the trigger log.
 		if sk, ok := d.GitHubHandler.(interface {
 			OnSkipped(context.Context, db.Querier, github.Push) error
@@ -425,6 +433,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	s.mountServiceMetrics(h)
 	s.mountDatabaseTools(h)
+	s.mountDatabaseMore(h)
 	s.mountPITR(h)
 	s.mountDatabaseUsers(h)
 	s.mountDatabaseUpgrades(h)
@@ -444,6 +453,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	s.mountOwnLogs(h)
 	if d.Control != nil {
 		s.mountControl(h)
+	}
+	if d.ControlMachine != nil {
+		s.mountControlMachine(h)
 	}
 	if d.HelperUpdates != nil {
 		s.mountHelperUpdates(h)
