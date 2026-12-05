@@ -1,6 +1,6 @@
 # 0018: Volumes left behind by deploys (#227)
 
-Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04, four rounds). This is the design only. It is built in this PR after review.
+Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04 and 2026-12-05, five rounds). This is the design only. It is built in this PR after review.
 
 ## The question
 
@@ -106,7 +106,10 @@ Docker removes only that container's **anonymous** volumes this way. Named volum
 
 1. **No container on the server mounts it**, running or stopped, **and no Swarm service names it.** A Dokploy app runs as a Swarm service. When that service is scaled to 0, or is between tasks, it has no container, but its spec still names the volume.
    - The helper reads every service spec (`ServiceList`, the mounts in each task template), and a volume any service names is left out of the list.
-   - Reading the specs needs a Swarm manager. When the server is in a Swarm but is not a manager, or the service list cannot be read, no volume carrying a stack or Swarm label (`com.docker.stack.namespace`) is offered.
+   - Reading the specs needs a Swarm manager. A labels-only hold-back would not be enough: volumes mounted by `docker service create`, as Dokploy's Applications are, carry no stack label.
+   - So when the server is in a Swarm (Docker's `Info.Swarm.LocalNodeState` is `active`) and its services cannot be read, **no volume at all** is offered or removed on that server. That covers a worker node, and a `ServiceList` that fails or times out.
+   - The panel says why, in place of the list: "edge-01 is a Swarm worker, so Stackstead cannot see which volumes its services use. Nothing is offered for removal here." When the read failed, it says "could not read its Swarm services" instead of "is a Swarm worker".
+   - The bar's group still shows their size as **Volumes nothing mounts**, without Review.
 2. **It does not carry Stackstead's label** (`stackstead.managed=true`). This covers every volume Stackstead made, whether or not anything records an owner:
    - the web proxy's `-data`, `-config` and `-admin` volumes (`proxy.go:145`), which hold its TLS certificates and ACME account and are unmounted whenever the proxy is removed because a port is held (`proxy.go:134-143`);
    - `stackstead-restic-cache` (`restic.go:32`). Today it has **no** label: Docker makes it from the job's mount (`restic.go:104`, `oneshot.go:112`), and it is unmounted between backups. This PR makes it with `EnsureVolume` before each job, so new ones carry the label. `EnsureVolume` refuses an existing volume without the label, so for this one name it uses the existing unlabelled cache as it is. A cache that already exists without the label is excluded **by name**, together with the other names Stackstead uses (`stackstead-buildkit`, the proxy's volumes), so a missing label never makes one of them unused;
@@ -154,7 +157,7 @@ Then:
 2. **The control server checks again.** It goes through `internal/actions` as `server.volumes.remove`, with one activity line per volume, naming it and its size. Just before sending, the control server runs the unused test again, fresh. Any volume no longer unused is dropped and named in the result.
 3. **The helper checks again, right before each removal.** It gets a new job kind, `volumeRemoveUnused`. Today's `volumeRemove`, which refuses unlabelled volumes, stays as it is. For each volume, the helper checks all of these just before removing it:
    - It does not carry Stackstead's label.
-   - No container mounts it, from a fresh container list, and no Swarm service names it, from a fresh service list. When the server is in a Swarm and its services cannot be read, no volume with a stack or Swarm label is removed.
+   - No container mounts it, from a fresh container list, and no Swarm service names it, from a fresh service list. When the server is in a Swarm and its services cannot be read, the helper removes nothing and answers why for each volume.
    - No part, backup, restore or move names it. The helper checks the newest desired state it holds (every part volume and adopted volume on the server, sent with each reconcile) and the volumes its own running jobs mount (backups, restores, upgrades).
    - Its size, measured now from its `Mountpoint` and not taken from the 15-minute cache, is no larger than the size the person saw.
    - It is not one of the names Stackstead uses (the restic cache, buildkit, the proxy's volumes).
