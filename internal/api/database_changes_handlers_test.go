@@ -14,6 +14,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -22,6 +24,7 @@ import (
 type fakeChanges struct {
 	mu     sync.Mutex
 	tooBig bool
+	lost   error // the snapshot's answer never came
 	jobs   []proto.Job
 }
 
@@ -29,6 +32,9 @@ func (f *fakeChanges) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.jobs = append(f.jobs, j)
+	if j.Kind == proto.JobSnapshot && f.lost != nil {
+		return proto.JobResult{}, f.lost
+	}
 	res := proto.JobResult{ID: j.ID, OK: true, Step: string(j.Kind)}
 	switch {
 	case j.Kind == proto.JobSnapshot && f.tooBig:
@@ -175,5 +181,42 @@ func TestChangesTooLargeAsksFirst(t *testing.T) {
 	}
 	if _, st := e.do(owner, "GET", changes, nil); st["window"].(map[string]any)["tooLargeBytes"] != float64(12<<30) {
 		t.Fatalf("state = %v", st)
+	}
+}
+
+// #1034 re-review: a snapshot whose answer never came may still be running
+// on the server, so Stop keeps waiting for it; one never sent does not.
+func TestChangesSnapshotWithNoAnswerKeepsStopWaiting(t *testing.T) {
+	t.Cleanup(api.SetSnapshotHold(1500 * time.Millisecond))
+	jobs := &fakeChanges{lost: fleet.ErrNotConnected}
+	e := newServerEnvChange(t, nil, func(d *api.Deps) { d.LogJobs = jobs })
+	owner, ws := e.admin()
+	_, env, _, _ := e.project(t, owner, ws)
+	base := "/api/v1/workspaces/" + ws
+	_, d := e.do(owner, "POST", base+"/environments/"+env+"/databases", map[string]any{"name": "app-db", "engine": "postgres", "version": "18"})
+	db := uuid.MustParse(d["id"].(string))
+	changes := base + "/services/" + db.String() + "/inside/changes"
+	if code, _ := e.do(owner, "POST", changes, nil); code != 503 {
+		t.Fatalf("start with the server away = %d", code)
+	}
+	if databases.IsSnapshotting(db) {
+		t.Fatal("a snapshot never sent still holds Stop")
+	}
+	jobs.mu.Lock()
+	jobs.lost = context.DeadlineExceeded
+	jobs.mu.Unlock()
+	if code, _ := e.do(owner, "POST", changes, nil); code != 503 {
+		t.Fatalf("start with no answer = %d", code)
+	}
+	if !databases.IsSnapshotting(db) {
+		t.Fatal("a snapshot with no answer no longer holds Stop, though the server may still be taking it")
+	}
+	// And the hold ends: the job's limit plus its margin.
+	deadline := time.Now().Add(30 * time.Second)
+	for databases.IsSnapshotting(db) {
+		if time.Now().After(deadline) {
+			t.Fatal("the hold never ended")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

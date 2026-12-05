@@ -64,13 +64,18 @@ type Check struct {
 
 // member is one service a restore copies.
 type member struct {
-	Live    uuid.UUID         `json:"live"`
-	Copy    uuid.UUID         `json:"copy"`
-	Name    string            `json:"name"`
-	Kind    string            `json:"kind"`
-	Engine  string            `json:"engine,omitempty"`
-	User    string            `json:"user,omitempty"`   // a Postgres database's user and
-	DBName  string            `json:"dbName,omitempty"` // database; empty means app
+	Live   uuid.UUID `json:"live"`
+	Copy   uuid.UUID `json:"copy"`
+	Name   string    `json:"name"`
+	Kind   string    `json:"kind"`
+	Engine string    `json:"engine,omitempty"`
+	User   string    `json:"user,omitempty"`   // a Postgres database's user and
+	DBName string    `json:"dbName,omitempty"` // database; empty means app
+	// Also are a PostgreSQL part's other databases (#733), restored with it.
+	Also []string `json:"also,omitempty"`
+	// Kept are those of Also the restore point does not hold: the copy got
+	// their live data, again just before Apply (#733 review).
+	Kept    []string          `json:"kept,omitempty"`
 	Parts   []string          `json:"parts"`
 	Points  map[string]string `json:"points"`  // part -> snapshot
 	Volumes map[string]string `json:"volumes"` // live volume -> the copy's new one
@@ -104,6 +109,11 @@ type restoreDetail struct {
 	// before Apply (#1098). Empty when settings are not restored or could
 	// not be read.
 	BackupSettings json.RawMessage `json:"backupSettings,omitempty"`
+	// Closed is set just before Apply's last copy closes the live databases
+	// a restore point lacks, and cleared once they are open again, so a
+	// control server that restarts in between still opens them (#733
+	// review 4).
+	Closed bool `json:"closed,omitempty"`
 }
 
 // Restore is one restore as people see it. The password is never here.
@@ -342,7 +352,7 @@ func (d *Deps) newMember(ctx context.Context, q db.Querier, c actions.Call, live
 	m := member{Live: live, Copy: uuid.Must(uuid.NewV7()), Name: name, Kind: kind, Parts: parts, Points: map[string]string{}, Volumes: map[string]string{}}
 	if kind == "database" {
 		ds, _ := databaseSettings(ctx, q, live)
-		m.Engine, m.User, m.DBName = ds.Engine, ds.User, ds.DBName
+		m.Engine, m.User, m.DBName, m.Also = ds.Engine, ds.User, ds.DBName, ds.Databases
 	}
 	ds, err := deploys.RunningOf(ctx, q, d.Box, live)
 	if err != nil {
@@ -637,7 +647,8 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 		return // stopped meanwhile: Stop cleans up
 	}
 	var checks []Check
-	for _, m := range x.detail.Members {
+	keptAny := false
+	for i, m := range x.detail.Members {
 		up := d.waitRunning(ctx, x.detail.Server, m.Copy)
 		if m.Kind == "app" {
 			c := Check{Name: m.Name + " starts and passes its health check", OK: up == ""}
@@ -657,10 +668,22 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 		case m.Engine == "postgres" && m.Points[PartDatabase] != "":
 			res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
 				Database: m.liveRef(), Into: &proto.RestoreTarget{Database: m.ref()}})
-			if err != nil {
+			switch {
+			case err != nil && res.Backup != nil && len(res.Backup.Stopped) > 0:
+				// A database this point lacks keeps its live data, which a
+				// stopped part cannot give (#733 review).
+				names := res.Backup.Stopped
+				its := map[bool]string{true: "its", false: "their"}[len(names) == 1]
+				c.Detail = m.Name + " is stopped, so " + strings.Join(names, ", ") + " cannot keep " + its +
+					" live data. Start " + m.Name + " first, then restore again."
+			case err != nil:
 				c.Detail = sentence(err)
-			} else {
+			default:
 				c.OK, c.Detail = true, counts(res.Backup.Tables)
+				if len(res.Backup.Kept) > 0 {
+					c.Detail += " " + KeptWords(res.Backup.Kept)
+					x.detail.Members[i].Kept, keptAny = res.Backup.Kept, true
+				}
 				// How the tables' owners came back, said before Apply (#1268).
 				if o, ok := ownersCheck(m.Name, res.Backup); ok {
 					checks = append(checks, c)
@@ -690,6 +713,12 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 		}
 		checks = append(checks, c)
 	}
+	if keptAny {
+		// Apply brings their newest live data into the copy again.
+		if _, err := d.Pool.Exec(ctx, `update restores set detail = $2, updated_at = $3 where id = $1 and state = 'checking'`, id, mustJSON(x.detail), d.now()); err != nil {
+			d.logf("backups: restore %s: %v", id, err)
+		}
+	}
 	address := ""
 	var isTest bool
 	_ = d.Pool.QueryRow(ctx, `select test from restores where id = $1`, id).Scan(&isTest)
@@ -706,6 +735,15 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 		id, raw, strings.TrimPrefix(address, "https://"), d.now()); err != nil {
 		d.logf("backups: restore %s: %v", id, err)
 	}
+}
+
+// KeptWords says which databases of a PostgreSQL part a restore point does
+// not hold, so they keep their data (#733 review).
+func KeptWords(names []string) string {
+	if len(names) == 1 {
+		return names[0] + " is not in this backup; it keeps its data."
+	}
+	return strings.Join(names, ", ") + " are not in this backup; they keep their data."
 }
 
 // savedKeysOf is how many keys the backup at snapshot held, or -1 when it
@@ -838,6 +876,10 @@ func (d *Deps) discard(ctx context.Context, id uuid.UUID) {
 	slices.Sort(vols)
 	if len(x.detail.Previous) > 0 {
 		return // live services use these volumes now
+	}
+	// A failed Apply's last copy may have left the kept databases closed.
+	if x.detail.Closed {
+		d.reopenKept(ctx, x)
 	}
 	if _, err := d.Pool.Exec(ctx, `delete from services where id = any($1) and restore_of is not null`, ids); err != nil {
 		d.logf("backups: restore %s: could not remove its copies: %v", id, err)
@@ -1026,7 +1068,7 @@ func (d *Deps) startRestore(ctx context.Context, tx pgx.Tx, c actions.Call, in *
 // ref names the member's copy for a helper job, with the live database's
 // user and database (the copy runs with the same settings).
 func (m member) ref() *proto.DBRef {
-	return databases.Ref(m.Copy.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName})
+	return databases.Ref(m.Copy.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName, Databases: m.Also})
 }
 
 // liveRef is the live database a copy is restored beside: the helper reads
@@ -1036,7 +1078,7 @@ func (m member) liveRef() *proto.DBRef {
 	if m.Live == uuid.Nil {
 		return nil
 	}
-	return databases.Ref(m.Live.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName})
+	return databases.Ref(m.Live.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName, Databases: m.Also})
 }
 
 // databaseSettings reads a database service's own settings, which sit

@@ -145,6 +145,15 @@ type Request struct {
 	batch         *uuid.UUID           // the deploy of an app this deployment is one of (#901)
 	rollbackOf    *uuid.UUID           // the deployment a rollback brings back
 	takenAlong    map[uuid.UUID]bool   // new databases an earlier deployment of the same batch takes along
+	// limits deploys what runs with only a database's memory and CPU
+	// changed: its staged changes stay staged (#1034 review).
+	limits *limits
+}
+
+// limits is a database's memory and CPU, put on what it runs.
+type limits struct {
+	memoryBytes int64
+	cpu         float64
 }
 
 // Engine runs deploys.
@@ -559,6 +568,13 @@ func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID,
 			req.along[m.ID] = true
 		}
 		svcs = append(more, svcs...)
+	}
+	// A database held stopped stays stopped: a deploy would wait for it
+	// to answer (#1034).
+	for _, s := range svcs {
+		if Stopped(s) {
+			return uuid.Nil, req, nil, actions.Invalid(s.Name + " is stopped. Start it again on its Settings first.")
+		}
 	}
 	tag := strings.TrimSpace(req.Tag)
 	if tag == "" && !req.IncludeStaged && req.rollback == nil && req.Trigger != TriggerGit && len(req.images) == 0 && len(req.tags) == 0 {
@@ -984,6 +1000,9 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 			which = variables.Next
 		default:
 			snap = ServiceSnapshot{Image: s.LiveImage, Tag: s.LiveTag, Settings: *s.LiveSettings}
+			if req.limits != nil && !req.retry {
+				snap.Settings.MemoryBytes, snap.Settings.CPU = req.limits.memoryBytes, req.limits.cpu
+			}
 		}
 		if tag != "" && !req.along[s.ID] {
 			snap.Tag = tag
@@ -1861,15 +1880,23 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 	default:
 		// CI, registry and Git deploys change only the image; a first deploy of a service takes all of it.
 		for _, p := range plans {
+			if r.req.limits != nil && p.Service.LiveSettings != nil {
+				// A database's new memory and CPU go live; nothing else staged does.
+				if _, err := tx.Exec(ctx, `update services set live_settings = live_settings || jsonb_build_object('memoryBytes', $3::bigint, 'cpu', $4::float8)
+					where workspace_id = $1 and id = $2`, d.WorkspaceID, p.Service.ID, p.Snapshot.Settings.MemoryBytes, p.Snapshot.Settings.CPU); err != nil {
+					return err
+				}
+			}
 			if p.Service.LiveSettings == nil {
 				if err := ApplyStaged(ctx, tx, d.WorkspaceID, d.EnvironmentID, map[uuid.UUID]ServiceSnapshot{p.Service.ID: p.Snapshot}); err != nil {
 					return err
 				}
 			}
 			q := `update services set tag = $3, live_tag = $3, live_image = $4 where workspace_id = $1 and id = $2`
-			if p.Built || r.req.Trigger == TriggerGit {
+			if p.Built || r.req.Trigger == TriggerGit || r.req.limits != nil {
 				// The registry image and tag stay as they are, for when the
-				// service goes back to its registry.
+				// service goes back to its registry; after a database's own
+				// limits deploy, a tag staged for it stays staged (#1034).
 				q = `update services set live_tag = $3, live_image = $4 where workspace_id = $1 and id = $2`
 			}
 			if _, err := tx.Exec(ctx, q, d.WorkspaceID, p.Service.ID, p.Snapshot.Tag, p.Snapshot.Image); err != nil {
@@ -2329,6 +2356,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 	e.registerStatementsAction(reg)
 	e.registerDBUpdateActions(reg)
 	e.registerRedisSettingsAction(reg)
+	e.registerDatabaseControlActions(reg)
 	e.registerArchiveAction(reg)
 	e.reg = reg
 }

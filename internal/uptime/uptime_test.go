@@ -409,3 +409,236 @@ func TestSiteDownNotRaisedWhenCutBeginsBetweenGateTicks(t *testing.T) {
 		t.Fatal("Site down raised while the control server was cut off")
 	}
 }
+
+// #298: when every address on one server fails at once, one alert about the
+// server is sent, and each site's own alert waits under it. When the server
+// is back, the alert ends, and a site still down is then sent on its own.
+func TestAllSitesOnAServerDownIsOneAlert(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	var mu sync.Mutex
+	codes := map[string]int{}
+	site := func(name string) *httptest.Server {
+		codes[name] = 200
+		return httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			rw.WriteHeader(codes[name])
+		}))
+	}
+	a, b := site("a"), site("b")
+	defer a.Close()
+	defer b.Close()
+	set := func(name string, c int) { mu.Lock(); codes[name] = c; mu.Unlock() }
+	ca, cb := w.check(t, host(a), "/", ""), w.check(t, host(b), "/", "")
+	w.tick(t, 0)
+	set("a", 503)
+	set("b", 503)
+	w.tick(t, 60*time.Second)
+	w.tick(t, 30*time.Second)
+	var serverAlerts int
+	var title string
+	_ = w.pool.QueryRow(ctx, `select count(*), coalesce(max(title), '') from alerts where kind = 'sites-down' and state = 'open'`).Scan(&serverAlerts, &title)
+	if serverAlerts != 1 || title != "All 2 sites on edge-01 stopped answering" {
+		t.Fatalf("server alerts %d %q, want one about edge-01", serverAlerts, title)
+	}
+	held := func(id uuid.UUID) (open, isHeld bool) {
+		_ = w.pool.QueryRow(ctx, `select true, held from alerts where kind = 'site-down' and subject_id = $1 and state = 'open'`, id).Scan(&open, &isHeld)
+		return open, isHeld
+	}
+	for _, id := range []uuid.UUID{ca, cb} {
+		if open, h := held(id); !open || !h {
+			t.Fatalf("a site's own alert is open %v held %v, want open and held under the server's", open, h)
+		}
+	}
+	// a answers again and stays up: the server's alert ends, and b, still
+	// down, is sent on its own.
+	set("a", 200)
+	for range 6 {
+		w.tick(t, 60*time.Second)
+	}
+	_ = w.pool.QueryRow(ctx, `select count(*) from alerts where kind = 'sites-down' and state = 'open'`).Scan(&serverAlerts)
+	if serverAlerts != 0 {
+		t.Fatal("the server's alert stays open while one of its sites has answered for 5 minutes")
+	}
+	if open, h := held(cb); !open || h {
+		t.Fatalf("the site still down is open %v held %v, want sent once the server's alert ended", open, h)
+	}
+}
+
+// Sites checked at different moments, 20 seconds apart, still give one
+// alert: the first to fail has the others checked at once (#298).
+func TestServerDownSeenAsOneWhenChecksAreApart(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	var mu sync.Mutex
+	code := 200
+	h := http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { mu.Lock(); defer mu.Unlock(); rw.WriteHeader(code) })
+	a, b := httptest.NewServer(h), httptest.NewServer(h)
+	defer a.Close()
+	defer b.Close()
+	w.check(t, host(a), "/", "")
+	w.tick(t, 0)
+	w.check(t, host(b), "/", "")
+	w.tick(t, 20*time.Second)
+	mu.Lock()
+	code = 503
+	mu.Unlock()
+	for range 12 { // two minutes, a tick every 10 seconds
+		w.tick(t, 10*time.Second)
+	}
+	var server, sent int
+	_ = w.pool.QueryRow(ctx, `select count(*) filter (where kind = 'sites-down'), count(*) filter (where kind = 'site-down' and not held)
+		from alerts where state = 'open'`).Scan(&server, &sent)
+	if server != 1 || sent != 0 {
+		t.Fatalf("server alerts %d, sites' own sent %d: want one server alert and every site's own held", server, sent)
+	}
+}
+
+// While the server's Unreachable alert is open, no second server alert is
+// raised: the sites wait under the one already there.
+func TestSitesDownNotRaisedUnderUnreachable(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	h := http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(503) })
+	a, b := httptest.NewServer(h), httptest.NewServer(h)
+	defer a.Close()
+	defer b.Close()
+	var server uuid.UUID
+	_ = w.pool.QueryRow(ctx, `select id from servers where name = 'edge-01'`).Scan(&server)
+	if err := w.p.Alerts.Raise(ctx, alerts.Alert{WorkspaceID: &w.ws, Kind: alerts.KindUnreachable, SubjectKind: "server", SubjectID: server, Name: "edge-01",
+		Severity: alerts.Outage, Title: "x", What: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	w.check(t, host(a), "/", "")
+	w.check(t, host(b), "/", "")
+	w.tick(t, 0)
+	w.tick(t, 30*time.Second)
+	var n int
+	_ = w.pool.QueryRow(ctx, `select count(*) from alerts where kind = 'sites-down'`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d sites-down alerts under an open Unreachable, want none", n)
+	}
+}
+
+// A site dead for long and a blip on the other are two problems, not a
+// server that stopped at once (#1365 review).
+func TestLongDeadSiteAndABlipIsNotServerDown(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	var mu sync.Mutex
+	codes := map[string]int{"a": 200, "b": 200}
+	site := func(name string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			rw.WriteHeader(codes[name])
+		}))
+	}
+	a, b := site("a"), site("b")
+	defer a.Close()
+	defer b.Close()
+	set := func(name string, c int) { mu.Lock(); codes[name] = c; mu.Unlock() }
+	w.check(t, host(a), "/", "")
+	w.check(t, host(b), "/", "")
+	w.tick(t, 0)
+	set("a", 503)
+	for range 21 * 6 { // a is down for 21 minutes, a tick every 10 seconds
+		w.tick(t, 10*time.Second)
+	}
+	set("b", 503)
+	for range 12 {
+		w.tick(t, 10*time.Second)
+	}
+	var server, sent int
+	_ = w.pool.QueryRow(ctx, `select count(*) filter (where kind = 'sites-down'), count(*) filter (where kind = 'site-down' and not held)
+		from alerts where state = 'open'`).Scan(&server, &sent)
+	if server != 0 || sent != 2 {
+		t.Fatalf("server alerts %d, sites' own sent %d: want none and both sent", server, sent)
+	}
+}
+
+// A gap in checking (here, 20 minutes with no checks) does not age a
+// failure: a server that died during it is still one alert (#1365 review).
+func TestServerDownAfterAGapInChecking(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	var mu sync.Mutex
+	code := 200
+	h := http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { mu.Lock(); defer mu.Unlock(); rw.WriteHeader(code) })
+	a, b := httptest.NewServer(h), httptest.NewServer(h)
+	defer a.Close()
+	defer b.Close()
+	w.check(t, host(a), "/", "")
+	w.check(t, host(b), "/", "")
+	w.tick(t, 0)
+	mu.Lock()
+	code = 503
+	mu.Unlock()
+	w.tick(t, 20*time.Minute)
+	w.tick(t, 30*time.Second)
+	var n int
+	_ = w.pool.QueryRow(ctx, `select count(*) from alerts where kind = 'sites-down' and state = 'open'`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("%d server alerts after a gap in checking, want one", n)
+	}
+}
+
+// A whole server down for hours keeps its alert raised, so it is repeated
+// like any alert, and the sites stay held under it (#1365 review).
+func TestLongServerOutageIsRepeated(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	rules := &alerts.Rules{E: w.p.Alerts, Pool: w.pool, Now: func() time.Time { return w.now }}
+	w.p.Cause = rules.SiteCause
+	var mu sync.Mutex
+	code := 200
+	h := http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { mu.Lock(); defer mu.Unlock(); rw.WriteHeader(code) })
+	a, b := httptest.NewServer(h), httptest.NewServer(h)
+	defer a.Close()
+	defer b.Close()
+	w.check(t, host(a), "/", "")
+	w.check(t, host(b), "/", "")
+	w.tick(t, 0)
+	mu.Lock()
+	code = 503
+	mu.Unlock()
+	w.tick(t, time.Minute)
+	w.tick(t, 30*time.Second)
+	var first time.Time
+	_ = w.pool.QueryRow(ctx, `select last_sent_at from alerts where kind = 'sites-down' and state = 'open'`).Scan(&first)
+	if first.IsZero() {
+		t.Fatal("no server alert sent")
+	}
+	for range 75 {
+		w.tick(t, time.Minute)
+	}
+	var last time.Time
+	var sent int
+	_ = w.pool.QueryRow(ctx, `select last_sent_at from alerts where kind = 'sites-down' and state = 'open'`).Scan(&last)
+	_ = w.pool.QueryRow(ctx, `select count(*) from alerts where kind = 'site-down' and state = 'open' and not held`).Scan(&sent)
+	if !last.After(first) || sent != 0 {
+		t.Fatalf("after 75 minutes: repeated %v (last sent %v), sites' own sent %d; want repeated and none sent", last.After(first), last, sent)
+	}
+}
+
+// One site down among several, or a server with one address, is that
+// site's own alert, sent at once.
+func TestOneSiteDownIsItsOwnAlert(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	down := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(503) }))
+	up := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {}))
+	defer down.Close()
+	defer up.Close()
+	w.check(t, host(down), "/", "")
+	w.check(t, host(up), "/", "")
+	w.tick(t, 0)
+	w.tick(t, 30*time.Second)
+	var serverAlerts, sent int
+	_ = w.pool.QueryRow(ctx, `select count(*) filter (where kind = 'sites-down'), count(*) filter (where kind = 'site-down' and not held)
+		from alerts where state = 'open'`).Scan(&serverAlerts, &sent)
+	if serverAlerts != 0 || sent != 1 {
+		t.Fatalf("server alerts %d, sites sent %d: want none and one", serverAlerts, sent)
+	}
+}

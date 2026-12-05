@@ -99,7 +99,12 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 		return nil, err
 	}
 	if t != "" {
-		temp := proto.Route{ServiceID: s.ID.String(), Hosts: []string{t}, Upstreams: up, ForceHTTPS: true, BasicAuth: app}
+		// Kept addresses (#1351) answer as the Stackstead address does.
+		hosts := append([]string{t}, keptHosts(ctx, q, s)...)
+		for _, h := range hosts[1:] {
+			taken[h] = true
+		}
+		temp := proto.Route{ServiceID: s.ID.String(), Hosts: hosts, Upstreams: up, ForceHTTPS: true, BasicAuth: app}
 		// A redirect keeps the password while it still carries the
 		// upstreams: a helper that knows RedirectTo skips it, and one that
 		// does not (an older helper during a rollout) asks for it before

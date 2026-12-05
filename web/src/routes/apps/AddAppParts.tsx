@@ -1,23 +1,13 @@
-// The parts of Add an app, step 2 (redesign/v6/views/add-app.js): "What it is",
+// The parts of Add an app, step 2 (redesign/v7/views/add-app.js .a-part, .out-box): "What it is",
 // one row per part with its memory, and "Left out, the Stackstead way", one
 // card per part Stackstead already does the job of, with each thing it did and
 // where that goes now.
-import {
-	ArrowRightIcon,
-	BanIcon,
-	BoxIcon,
-	CheckIcon,
-	DatabaseIcon,
-	GlobeIcon,
-	ListChecksIcon,
-	ShieldCheckIcon,
-} from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Glyph, type GlyphName } from '@/components/glyph'
 import { Seg } from '@/components/seg'
 import { Tag } from '@/components/tag'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { cn } from '@/lib/utils'
 import { type Part, size } from '@/routes/apps/add-app-queries'
 
 /** The memory choices a part offers, as the drawing does. */
@@ -27,7 +17,7 @@ const MEMORY = [128, 256, 384, 512, 768, 1024, 2048]
 export function plain(s: string): ReactNode[] {
 	return s.split('`').map((x, i) =>
 		i % 2 ? (
-			<code key={x} className="rounded-sm bg-fill px-1 text-note">
+			<code key={x} className="rounded-5 bg-fill px-1.25 py-px font-mono text-mono">
 				{x}
 			</code>
 		) : (
@@ -39,11 +29,18 @@ export function plain(s: string): ReactNode[] {
 /** A part that was left out and is kept anyway: the app's exception. */
 export const isException = (p: Part) => p.kind !== 'left-out' && p.what.startsWith('Left out')
 
+/** A part's icon, as the drawing gives each kind (partIcon). */
 function PartIcon({ part }: { part: Part }) {
-	const Icon = part.public ? GlobeIcon : part.kind === 'database' ? DatabaseIcon : BoxIcon
+	const name: GlyphName = part.public
+		? 'globe'
+		: part.kind === 'database'
+			? part.engine === 'redis' || part.engine === 'valkey'
+				? 'zap'
+				: 'database'
+			: 'box'
 	return (
-		<span className="grid size-7.5 shrink-0 place-items-center rounded-full bg-fill text-ink-3">
-			<Icon className="size-4" aria-hidden="true" />
+		<span className="grid size-7.5 flex-none place-items-center rounded-9 bg-fill text-ink-2">
+			<Glyph name={name} className="size-4" />
 		</span>
 	)
 }
@@ -78,38 +75,38 @@ export function PartRow({
 	if (!sizes.includes(p.memoryMb)) sizes.push(p.memoryMb)
 	sizes.sort((a, b) => a - b)
 	return (
-		<li className="flex items-start gap-3.5 py-3.5">
+		<li data-v7="part" className="flex items-start gap-3.5 border-t border-line py-3.5 first:border-t-0">
 			<PartIcon part={p} />
 			<div className="min-w-0 flex-1">
-				<p className="flex flex-wrap items-center gap-2">
-					<b className="font-semibold">{p.kind === 'database' ? engineName(p) : p.name}</b>
+				<p>
+					<b className="font-bold">{p.kind === 'database' ? engineName(p) : p.name}</b>{' '}
 					<Tag
 						className={
-							exception
-								? 'bg-warn-soft text-warn-ink'
-								: p.kind === 'database'
-									? 'bg-ok-soft text-ok'
-									: undefined
+							exception ? 'bg-warn-soft text-warn' : p.kind === 'database' ? 'bg-ok-soft text-ok' : undefined
 						}
 					>
 						{mark}
 					</Tag>
 				</p>
-				<p className="mt-0.5 text-note text-ink-3">{plain(p.what)}</p>
-				<div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-note">
-					<span className="flex items-center gap-2">
-						<span className="text-ink-3">Memory</span>
-						<Seg
-							small
-							label={`Memory for ${p.name}`}
-							value={String(p.memoryMb)}
-							options={sizes.map((m) => [String(m), size(m)])}
-							onChange={(v) => onChange({ memoryMb: Number(v) })}
-						/>
-						{p.memoryMb === suggested && <Tag className="bg-brand-soft text-brand">suggested</Tag>}
-					</span>
+				<p data-v7="part-line" className="mt-0.5 text-note text-ink-3">
+					{plain(p.what)}
+				</p>
+				<div className="mt-2 flex flex-wrap items-center gap-2 text-note">
+					<span className="text-ink-3">Memory</span>
+					<Seg
+						small
+						label={`Memory for ${p.name}`}
+						value={String(p.memoryMb)}
+						options={sizes.map((m) => [String(m), size(m)])}
+						onChange={(v) => onChange({ memoryMb: Number(v) })}
+					/>
+					{p.memoryMb === suggested && (
+						<Tag brand className="h-4.5">
+							suggested
+						</Tag>
+					)}
 					{p.kind === 'build' && askPort && (
-						<label htmlFor={`port-${p.name}`} className="flex items-center gap-2">
+						<label htmlFor={`port-${p.name}`} className="ml-2 flex items-center gap-2">
 							Port
 							<Input
 								id={`port-${p.name}`}
@@ -163,14 +160,12 @@ function Choice({
 	)
 }
 
-/** Where a thing a left-out part did goes now, as the icon the drawing gives that place. */
+/** Where a thing a left-out part did goes now, as the icon the drawing gives that place (goesIcon). */
 function goes(where: string): ReactNode {
-	const cls = 'size-4 shrink-0'
-	if (/to do/i.test(where)) return <ListChecksIcon className={cn(cls, 'text-brand')} aria-hidden="true" />
-	if (/address/i.test(where)) return <GlobeIcon className={cn(cls, 'text-ok-ink')} aria-hidden="true" />
-	if (/stackstead/i.test(where))
-		return <ShieldCheckIcon className={cn(cls, 'text-ok-ink')} aria-hidden="true" />
-	return <CheckIcon className={cn(cls, 'text-ink-3')} aria-hidden="true" />
+	if (/to do/i.test(where)) return <Glyph name="list" size="sm" className="text-brand" />
+	if (/address/i.test(where)) return <Glyph name="globe" size="sm" className="text-ok-ink" />
+	if (/stackstead/i.test(where)) return <Glyph name="shield" size="sm" className="text-ok-ink" />
+	return <Glyph name="check" size="sm" className="text-ink-3" />
 }
 
 /**
@@ -186,39 +181,46 @@ export function LeftOutCard({ part, onKeep }: { part: Part; onKeep: (keep: boole
 		return i < 0 ? { job: d, where: '' } : { job: d.slice(0, i), where: d.slice(i + 2) }
 	})
 	return (
-		<div className="flex items-start gap-3.5 py-2">
-			<span className="grid size-7.5 shrink-0 place-items-center rounded-lg bg-warn-soft text-warn">
-				<BanIcon className="size-4" aria-hidden="true" />
+		<div data-v7="out" className="flex items-start gap-3.5 pt-3.5 pb-1">
+			<span className="grid size-7.5 flex-none place-items-center rounded-9 bg-warn-soft text-warn">
+				<Glyph name="ban" className="size-4" />
 			</span>
 			<div className="min-w-0 flex-1">
-				<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+				<div className="flex flex-wrap items-center justify-between gap-2.5">
 					<p>
-						<b className="font-semibold">{part.name}</b>{' '}
+						<b className="font-bold">{part.name}</b>{' '}
 						<span className="text-ink-3">{kept ? 'kept anyway, as an exception' : 'left out'}</span>
 					</p>
-					<span className="flex items-center gap-2 text-note">
+					<span className="flex flex-wrap items-center gap-2 text-note">
 						Keep it anyway
 						<Switch aria-label={`Keep ${part.name} anyway`} checked={kept} onCheckedChange={onKeep} />
 					</span>
 				</div>
 				<p className="text-note text-ink-3">{why}</p>
 				{!kept && lines.length > 0 && (
-					<ul className="mt-3 rounded-2xl bg-fill px-4 py-2" aria-label={`What ${part.name} did`}>
+					<ul
+						data-v7="out-box"
+						className="mt-3 rounded-14 bg-fill px-4 py-3.5"
+						aria-label={`What ${part.name} did`}
+					>
 						{lines.map(({ job, where }) => (
 							<li
 								key={job}
-								className="flex items-center gap-2.5 border-t border-line py-2 text-ui first:border-t-0"
+								data-v7="out-row"
+								className="grid grid-cols-1 items-center gap-0.5 border-t border-line py-1.75 text-more first:border-t-0 page:grid-cols-out page:gap-2.5"
 							>
-								<span className="min-w-0 basis-2/5">{job}</span>
-								{where && (
+								<span>
+									<span className="mt-0.5 block text-note text-ink-3">{job}</span>
+								</span>
+								{where ? (
 									<>
-										<ArrowRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
-										<span className="flex min-w-0 flex-1 items-center gap-2">
+										<Glyph name="arrow" className="text-ink-3 max-page:hidden" />
+										<span className="flex flex-nowrap items-center gap-1.75">
 											{goes(where)}
-											{where}
+											<span>{where}</span>
 										</span>
 									</>
-								)}
+								) : null}
 							</li>
 						))}
 					</ul>
@@ -249,19 +251,19 @@ function engineName(p: Part): string {
 export function ProfiledCard({ part, onKeep }: { part: Part; onKeep: (keep: boolean) => void }) {
 	const kept = part.kind !== 'left-out'
 	return (
-		<div className="flex items-start gap-3.5 py-2">
-			<span className="grid size-7.5 shrink-0 place-items-center rounded-lg bg-fill text-ink-3">
-				<BoxIcon className="size-4" aria-hidden="true" />
+		<div className="flex items-start gap-3.5 pt-3.5 pb-1">
+			<span className="grid size-7.5 flex-none place-items-center rounded-9 bg-fill text-ink-2">
+				<Glyph name="box" className="size-4" />
 			</span>
 			<div className="min-w-0 flex-1">
-				<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+				<div className="flex flex-wrap items-center justify-between gap-2.5">
 					<p>
-						<b className="font-semibold">{part.name}</b>{' '}
+						<b className="font-bold">{part.name}</b>{' '}
 						<span className="text-ink-3">
 							{kept ? 'kept' : 'left out'}, in the {(part.profiles ?? []).join(', ')} profile
 						</span>
 					</p>
-					<span className="flex items-center gap-2 text-note">
+					<span className="flex flex-wrap items-center gap-2 text-note">
 						Keep it
 						<Switch aria-label={`Keep ${part.name}`} checked={kept} onCheckedChange={onKeep} />
 					</span>

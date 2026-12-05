@@ -226,6 +226,16 @@ Owners and admins add one with **Add a copy** at the foot of that list (**Add a 
 
 Promoting a whole copy to production, shown as **Promote** with **Coming soon**, is not built yet. To send a version you tested on staging to production, open production's **Deploy** dialog, choose **Deploy a tag**, and type the same tag.
 
+### Which copy is production
+
+Production is a **stored mark** on the app, not a name. The copy with the globe in the copy switch is production, whatever it is called; renaming a copy never moves it.
+
+- **A new app's first copy** is production. Apps that existed before kept the copy that was named `production`, or else their oldest copy, so nothing changed for them.
+- **If the production copy is deleted**, the mark moves to the app's oldest remaining copy.
+- **Only an owner moves it:** **Settings, Notifications, Production is**, choose the copy. Admins and developers see it and the words "Only an owner changes it." Choosing the copy that already is production changes nothing. Activity records the change.
+
+What the mark decides: whose outages wake people (every other copy is quiet unless you make it **as loud as production**, see [Alerts](/alerts-and-uptime/)), which copy **Run it anyway** treats as production in a terminal ([Terminals](/terminals/)), which copy Logs and a deleted app's restore open first, and which copy the copy switch puts first.
+
 ## Scheduled jobs
 
 A part with a schedule is not kept running: it starts for each run and stops when the command exits.

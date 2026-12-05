@@ -138,6 +138,9 @@ func registerUpgradeRunActions(reg *actions.Registry) {
 			if d.Engine != Postgres || s.LiveSettings == nil {
 				return actions.Result{}, actions.Invalid(s.Name + " has nothing to upgrade.")
 			}
+			if s.Settings.Paused {
+				return actions.Result{}, actions.Invalid(s.Name + " is stopped. Start it again on its Settings first: the upgrade copies its data while it runs.")
+			}
 			// Only after a passed try of this version, from the version it runs.
 			var tookMs int64
 			err = tx.QueryRow(ctx, `select took_ms from database_upgrade_runs where database_id = $1 and kind = 'rehearsal'
@@ -184,6 +187,9 @@ func registerUpgradeRunActions(reg *actions.Registry) {
 			s, _, err := getDatabase(ctx, tx, c, in.DatabaseID)
 			if err != nil {
 				return actions.Result{}, err
+			}
+			if s.Settings.Paused {
+				return actions.Result{}, actions.Invalid(s.Name + " is stopped. Start it again on its Settings first: going back starts the old version and waits for it to answer.")
 			}
 			var st GoBackStart
 			var raw []byte

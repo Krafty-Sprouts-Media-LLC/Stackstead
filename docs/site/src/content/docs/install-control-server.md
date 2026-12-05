@@ -73,6 +73,10 @@ Open ports 80 and 443 to the internet; Stackstead keeps trying on its own.
 
 The dashboard works in the meantime; your browser shows a warning once. As soon as port 80 is open, the free certificate arrives by itself.
 
+## How the control server itself is doing
+
+Stackstead measures the machine it runs on. Instance admins open the control server (first in the sidebar's list of servers) and see, under **What the control server is**, a **Machine** fact with its vCPU and memory, and **How it is doing**: charts of **CPU**, **Memory in use**, **Disk** and **Network** over a range you choose, the same as any server's. It measures every 15 seconds with the code a server's helper uses, keeps a reading for each minute, and shows no number rather than a zero while it has no fresh reading. Only instance admins can read these. Its logs are in [Stackstead's own logs](/own-logs/).
+
 ## Update a control server
 
 A control server updates itself from the dashboard: **Settings**, **Control server**, **Updates**. The command below stays for the first install, and as a fallback when the dashboard cannot be reached.

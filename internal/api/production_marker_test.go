@@ -59,7 +59,26 @@ func TestProduction_IsAStoredMarkOnlyAnOwnerMoves(t *testing.T) {
 	if got := prod(); !got["production"] {
 		t.Fatalf("production moved after refusals: %v", got)
 	}
-	if code, out := e.do(owner, "PUT", base+"/projects/"+pid+"/notifications", map[string]any{"productionEnvId": staging["id"]}); code != 200 {
+	// An owner moves it with Move production (#1351): the list of what moves
+	// first, then the move carrying the list's hash.
+	if code, out := e.do(owner, "PUT", base+"/projects/"+pid+"/notifications", map[string]any{"productionEnvId": staging["id"]}); code != 422 ||
+		!strings.Contains(errMessage(out), "Move production") {
+		t.Fatalf("owner moving production without the list = %d %v, want 422", code, out)
+	}
+	sid, _ := staging["id"].(string)
+	adm, _ := e.join(owner, ws, "admin2@example.com", "admin")
+	if code, _ := e.do(adm, "GET", base+"/projects/"+pid+"/production-move?to="+sid, nil); code != 403 {
+		t.Fatalf("an admin reading the move list = %d, want 403", code)
+	}
+	code, plan := e.do(owner, "GET", base+"/projects/"+pid+"/production-move?to="+sid, nil)
+	if code != 200 || plan["hash"] == "" || plan["to"].(map[string]any)["name"] != "staging" {
+		t.Fatalf("move list = %d %v", code, plan)
+	}
+	if code, out := e.do(owner, "POST", base+"/projects/"+pid+"/production-move", map[string]any{"environmentId": sid, "hash": "stale"}); code != 422 ||
+		!strings.Contains(errMessage(out), "What would move has changed") {
+		t.Fatalf("move with a stale hash = %d %v", code, out)
+	}
+	if code, out := e.do(owner, "POST", base+"/projects/"+pid+"/production-move", map[string]any{"environmentId": sid, "hash": plan["hash"]}); code != 200 {
 		t.Fatalf("owner moving production = %d %v", code, out)
 	}
 	// Now the copy named "production" is not production; the name means nothing.
@@ -100,16 +119,12 @@ func TestProduction_FirstCopyMarkedWhateverItsName(t *testing.T) {
 	}
 }
 
-// No rule decides production by a copy's name. The only names left are the
-// default name of an app's first copy and the address scheme, where the
-// name is the address (moving the mark must never move live addresses).
+// No rule decides production by a copy's name. The only name left is the
+// default name of an app's first copy; addresses follow the mark too (#1351).
 func TestProduction_NoRuleReadsTheName(t *testing.T) {
 	allowed := map[string]string{
-		"internal/apps/create.go":     "the first copy's default name",
-		"internal/devseed/seed.go":    "sample data",
-		"internal/domains/domains.go": "the address scheme: the bare address is the copy named production",
-		"internal/domains/check.go":   "the address scheme",
-		"internal/apps/fit.go":        "the address scheme: TakenNames mirrors domains.temporaryLabel (#1005)",
+		"internal/apps/create.go":  "the first copy's default name",
+		"internal/devseed/seed.go": "sample data",
 	}
 	byName := regexp.MustCompile(`(?i)(name\)?\s*(=|<>|!=)\s*'production')|((==|!=)\s*"production")|(=\s*"production"\s*$)`)
 	// The dashboard too (review of step 1).
