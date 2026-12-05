@@ -223,6 +223,11 @@ func (r *Reconciler) dbUser(ctx context.Context, j proto.Job) proto.JobResult {
 	case u.Op != proto.DBUserDrop && u.Op != proto.DBUserGive && !passwordRe.MatchString(u.Password):
 		return fail("The password is not one Stackstead makes.")
 	}
+	// Under a move's quiet time the part users stay out of the data role:
+	// an ensure would put them back in, whoever sends it.
+	if app, _, held := r.underLease(u.Database.ServiceID); held && (u.Op == proto.DBUserMake || u.Op == proto.DBUserEnsure) {
+		return fail(app + " is moving; its database users are left as they are until the move ends.")
+	}
 	switch u.Op {
 	case proto.DBUserProve:
 		return r.proveUser(ctx, j, res, fail)

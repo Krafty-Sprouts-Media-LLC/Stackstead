@@ -367,6 +367,8 @@ type Job struct {
 	DBMake *DBMakeJob `json:"dbMake,omitempty"`
 	// MoveCheck is the look inside before a move (proto/move.go).
 	MoveCheck *MoveCheckJob `json:"moveCheck,omitempty"`
+	// MoveQuiet is a move's quiet time on the server it leaves (proto/move.go).
+	MoveQuiet *MoveQuietJob `json:"moveQuiet,omitempty"`
 	// Files is one operation on a volume (proto/files.go).
 	Files *FilesJob `json:"files,omitempty"`
 	// DiskClear is the images a JobDiskClear removes (proto/disk.go).
@@ -407,6 +409,8 @@ type JobResult struct {
 	DBUser *DBUserResult `json:"dbUser,omitempty"`
 	// MoveCheck is what a JobMoveCheck found (proto/move.go).
 	MoveCheck *MoveCheckResult `json:"moveCheck,omitempty"`
+	// MoveQuiet is a JobMoveQuiet's answer (proto/move.go).
+	MoveQuiet *MoveQuietResult `json:"moveQuiet,omitempty"`
 	// Disk is what a JobDiskReport found; Cleared is what a JobDiskClear did.
 	Disk    *DiskReport  `json:"disk,omitempty"`
 	Cleared *DiskCleared `json:"cleared,omitempty"`

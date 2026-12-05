@@ -150,8 +150,11 @@ type HelperCaps struct {
 	// Files change to a helper without it.
 	FilesGuard bool `json:"filesGuard,omitempty"`
 	// MoveCheck: the helper answers JobMoveCheck and DBUserGive (#546). A
-	// move needs it on both servers; the quiet time's lease comes later.
+	// move needs it on both servers.
 	MoveCheck bool `json:"moveCheck,omitempty"`
+	// MoveLease: the helper holds a move's quiet time as a lease
+	// (JobMoveQuiet, #546). A move needs it on the server it leaves.
+	MoveLease bool `json:"moveLease,omitempty"`
 }
 
 // TakesWindowedStreams reports whether the helper queues and acknowledges

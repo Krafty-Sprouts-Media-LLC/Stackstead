@@ -1,0 +1,401 @@
+// A move's quiet time held as a lease (#546), against a fake Docker and a
+// fake Redis: it ends by itself when not renewed, never once disarmed,
+// never undoes after a commit, catches a lapsed pause, and survives a
+// helper restart.
+package agent
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// leaseDocker is a fake Docker and a fake Redis that answers CLIENT PAUSE,
+// CLIENT UNPAUSE and INFO server.
+type leaseDocker struct {
+	mu      sync.Mutex
+	cs      map[string]*proto.ContainerState // by name
+	runID   string
+	paused  bool
+	pauses  []string
+	unpause int
+	failSQL bool
+	sql     []string
+}
+
+func newLeaseDocker() *leaseDocker {
+	return &leaseDocker{cs: map[string]*proto.ContainerState{}, runID: "run-1"}
+}
+
+func (d *leaseDocker) Pull(context.Context, string, *proto.RegistryAuth) error        { return nil }
+func (d *leaseDocker) EnsureNetwork(context.Context, string, map[string]string) error { return nil }
+func (d *leaseDocker) EnsureVolume(context.Context, string, map[string]string) error  { return nil }
+func (d *leaseDocker) Start(_ context.Context, s proto.DesiredService, name string) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.cs[name] = &proto.ContainerState{Name: name, ServiceID: s.ID, State: "running"}
+	return name, nil
+}
+func (d *leaseDocker) Stop(_ context.Context, name string, _ time.Duration) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c, ok := d.cs[name]; ok {
+		c.State = "exited"
+	}
+	return nil
+}
+func (d *leaseDocker) Restart(context.Context, string, time.Duration) error { return nil }
+func (d *leaseDocker) Remove(_ context.Context, name string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.cs, name)
+	return nil
+}
+func (d *leaseDocker) List(_ context.Context, id string) ([]proto.ContainerState, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []proto.ContainerState
+	for _, c := range d.cs {
+		if id == "" || id == c.ServiceID {
+			out = append(out, *c)
+		}
+	}
+	return out, nil
+}
+func (d *leaseDocker) Exec(context.Context, string, proto.DesiredService, []string, time.Duration) (string, int, error) {
+	return "", 0, nil
+}
+func (d *leaseDocker) RemoveImage(context.Context, string) error { return nil }
+func (d *leaseDocker) Usage(context.Context, string) (float64, int64, error) {
+	return 0, 0, nil
+}
+func (d *leaseDocker) Stats(context.Context, string) (proto.ContainerStats, error) {
+	return proto.ContainerStats{}, nil
+}
+func (d *leaseDocker) Health(context.Context, string, proto.HealthCheck, time.Duration) error {
+	return nil
+}
+func (d *leaseDocker) Listening(context.Context, string) ([]int, error) { return nil, nil }
+func (d *leaseDocker) Address(context.Context, string) (string, error)  { return "", nil }
+func (d *leaseDocker) Logs(context.Context, string, time.Time, bool) (<-chan proto.LogLine, error) {
+	ch := make(chan proto.LogLine)
+	close(ch)
+	return ch, nil
+}
+
+func (d *leaseDocker) ExecIn(_ context.Context, _ string, cmd []string, stdin io.Reader, stdout io.Writer) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	line := strings.Join(cmd, " ")
+	switch {
+	case strings.Contains(line, "CLIENT PAUSE"):
+		d.paused = true
+		d.pauses = append(d.pauses, line[strings.Index(line, "CLIENT PAUSE"):])
+		_, _ = io.WriteString(stdout, "OK\n")
+	case strings.Contains(line, "CLIENT UNPAUSE"):
+		d.paused = false
+		d.unpause++
+		_, _ = io.WriteString(stdout, "OK\n")
+	case strings.Contains(line, "INFO server"):
+		_, _ = io.WriteString(stdout, "# Server\r\nredis_version:8.0.0\r\nrun_id:"+d.runID+"\r\n")
+	case cmd[0] == "psql":
+		if stdin != nil {
+			b, _ := io.ReadAll(stdin)
+			d.sql = append(d.sql, string(b))
+		}
+		if d.failSQL {
+			return "ERROR:  no", errors.New("exit 3")
+		}
+	}
+	return "", nil
+}
+
+func (d *leaseDocker) running(id string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, c := range d.cs {
+		if c.ServiceID == id && c.State == "running" {
+			return true
+		}
+	}
+	return false
+}
+
+type leaseWorld struct {
+	t   *testing.T
+	d   *leaseDocker
+	r   *Reconciler
+	now time.Time
+	dir string
+}
+
+func newLeaseWorld(t *testing.T) *leaseWorld {
+	t.Helper()
+	w := &leaseWorld{t: t, d: newLeaseDocker(), now: time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC), dir: t.TempDir()}
+	w.restart()
+	des := proto.Desired{Revision: 1, Services: []proto.DesiredService{
+		{ID: "cache", Name: "cache", Image: "redis:8", Replicas: 1},
+		{ID: "files", Name: "files", Image: "app", Replicas: 1},
+		{ID: "web", Name: "web", Image: "app", Replicas: 1},
+	}}
+	w.r.mu.Lock()
+	w.r.desired = des
+	w.r.mu.Unlock()
+	if err := saveJSON(w.dir, desiredFile, des); err != nil {
+		t.Fatal(err)
+	}
+	for _, sv := range des.Services {
+		_, _ = w.d.Start(context.Background(), sv, proto.ContainerName(sv, 1))
+	}
+	return w
+}
+
+// restart is a helper that starts again on the same state folder.
+func (w *leaseWorld) restart() {
+	w.t.Helper()
+	r, err := NewReconciler(w.d, w.dir)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	r.Now = func() time.Time { return w.now }
+	w.r = r
+}
+
+func (w *leaseWorld) job(op string, q proto.MoveQuietJob) proto.JobResult {
+	w.t.Helper()
+	q.MoveID, q.Op = "m1", op
+	return w.r.RunJob(context.Background(), proto.Job{ID: "j", Kind: proto.JobMoveQuiet, MoveQuiet: &q})
+}
+
+func (w *leaseWorld) arm() {
+	w.t.Helper()
+	res := w.job(proto.MoveQuietArm, proto.MoveQuietJob{App: "Shop", To: "B", ForMs: (10 * time.Minute).Milliseconds(),
+		Redis: []proto.DBRef{{ServiceID: "cache", Engine: "redis"}}, Stop: []string{"files"}, Services: []string{"cache", "files", "web"}})
+	if !res.OK || !res.MoveQuiet.Quiet {
+		w.t.Fatalf("arm: %+v %+v", res, res.MoveQuiet)
+	}
+}
+
+func (w *leaseWorld) tick(d time.Duration) {
+	w.now = w.now.Add(d)
+	w.r.leaseTick(context.Background())
+}
+
+func (w *leaseWorld) leaseOnDisk() bool {
+	_, err := os.Stat(filepath.Join(w.dir, leaseFile))
+	return err == nil
+}
+
+func TestLeaseEndsByItselfWhenNotRenewed(t *testing.T) {
+	w := newLeaseWorld(t)
+	w.arm()
+	if !w.d.paused || w.d.running("files") || !w.d.running("web") {
+		t.Fatalf("after arm: paused %v files %v web %v", w.d.paused, w.d.running("files"), w.d.running("web"))
+	}
+	// Healing leaves the stopped part stopped.
+	if err := w.r.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if w.d.running("files") {
+		t.Fatal("a heal started a part the quiet time stopped")
+	}
+	for range 11 {
+		w.tick(10 * time.Second) // renewals inside the 25 seconds
+	}
+	if res := w.job(proto.MoveQuietRenew, proto.MoveQuietJob{}); !res.MoveQuiet.Quiet {
+		t.Fatalf("renew: %+v", res.MoveQuiet)
+	}
+	for range 12 {
+		w.tick(10 * time.Second)
+	}
+	if !w.d.paused || !w.leaseOnDisk() {
+		t.Fatal("the lease ended before two minutes without a renewal")
+	}
+	w.tick(10 * time.Second)
+	if w.d.paused || !w.d.running("files") || w.leaseOnDisk() {
+		t.Fatalf("after two minutes without a renewal: paused %v files %v lease %v", w.d.paused, w.d.running("files"), w.leaseOnDisk())
+	}
+	res := w.job(proto.MoveQuietDisarm, proto.MoveQuietJob{})
+	if res.MoveQuiet.Quiet || !strings.Contains(res.MoveQuiet.NotQuiet, "stopped renewing") {
+		t.Fatalf("disarm after the lease ran out: %+v", res.MoveQuiet)
+	}
+	if res := w.job(proto.MoveQuietCommit, proto.MoveQuietJob{}); res.OK {
+		t.Fatal("a commit after the lease ran out was taken")
+	}
+}
+
+func TestLeaseHardLimit(t *testing.T) {
+	w := newLeaseWorld(t)
+	w.arm()
+	for range 59 {
+		w.tick(10 * time.Second)
+		w.job(proto.MoveQuietRenew, proto.MoveQuietJob{})
+	}
+	if !w.leaseOnDisk() {
+		t.Fatal("the lease ended before its hard limit")
+	}
+	w.tick(11 * time.Second)
+	if w.leaseOnDisk() {
+		t.Fatal("the lease outlived its hard limit")
+	}
+}
+
+func TestDisarmedLeaseWaitsAndCommitNeverUndoes(t *testing.T) {
+	w := newLeaseWorld(t)
+	w.arm()
+	w.tick(10 * time.Second)
+	res := w.job(proto.MoveQuietDisarm, proto.MoveQuietJob{})
+	if !res.MoveQuiet.Quiet || !res.MoveQuiet.Disarmed || len(res.MoveQuiet.Redis) != 1 || res.MoveQuiet.Redis[0].ArmRunID != "run-1" {
+		t.Fatalf("disarm: %+v", res.MoveQuiet)
+	}
+	if last := w.d.pauses[len(w.d.pauses)-1]; !strings.Contains(last, "CLIENT PAUSE 600000 WRITE") {
+		t.Fatalf("a disarmed pause is %q", last)
+	}
+	// No renewals, far past the hard limit: still quiet.
+	for range 6 * 60 {
+		w.tick(10 * time.Second)
+	}
+	if !w.d.paused || w.d.running("files") || !w.leaseOnDisk() {
+		t.Fatal("a disarmed lease ended by itself")
+	}
+	// The helper restarts after the commit was written, before it answered.
+	if res := w.job(proto.MoveQuietCommit, proto.MoveQuietJob{}); !res.OK || !res.MoveQuiet.Committed {
+		t.Fatalf("commit: %+v", res)
+	}
+	w.restart()
+	if s := w.r.LeaseState(); s == nil || !s.Committed {
+		t.Fatalf("after a restart the lease is %+v", s)
+	}
+	if err := w.r.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if w.d.running("files") {
+		t.Fatal("a restarted helper started a part the committed move stopped")
+	}
+	res = w.job(proto.MoveQuietUndo, proto.MoveQuietJob{Why: "End the quiet time on A"})
+	if res.OK || !strings.Contains(res.Message, "Shop has moved to B") {
+		t.Fatalf("undo after a commit: %+v", res)
+	}
+	if !w.d.paused || w.d.unpause != 0 {
+		t.Fatal("an undo after a commit gave the writes back")
+	}
+	// A's new desired state drops the parts; once they are gone the lease ends.
+	w.r.mu.Lock()
+	w.r.desired = proto.Desired{Revision: 2}
+	w.r.mu.Unlock()
+	w.tick(10 * time.Second)
+	if !w.leaseOnDisk() {
+		t.Fatal("the lease ended while the parts were still on the server")
+	}
+	if err := w.r.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	w.tick(10 * time.Second)
+	if w.leaseOnDisk() || w.d.unpause != 0 {
+		t.Fatalf("after the parts left: lease %v unpauses %d", w.leaseOnDisk(), w.d.unpause)
+	}
+}
+
+func TestLapsedPauseAnswersNotQuiet(t *testing.T) {
+	w := newLeaseWorld(t)
+	w.arm()
+	w.tick(26 * time.Second) // the helper was away past the pause
+	res := w.job(proto.MoveQuietDisarm, proto.MoveQuietJob{})
+	if res.MoveQuiet.Quiet || res.MoveQuiet.Disarmed || !strings.Contains(res.MoveQuiet.NotQuiet, "lapsed") {
+		t.Fatalf("disarm after a lapse: %+v", res.MoveQuiet)
+	}
+
+	w = newLeaseWorld(t)
+	w.arm()
+	w.d.runID = "run-2" // Redis restarted
+	w.tick(10 * time.Second)
+	res = w.job(proto.MoveQuietStill, proto.MoveQuietJob{})
+	if res.MoveQuiet.Quiet || !strings.Contains(res.MoveQuiet.NotQuiet, "restarted") ||
+		res.MoveQuiet.Redis[0].RunID != "run-2" || res.MoveQuiet.Redis[0].ArmRunID != "run-1" {
+		t.Fatalf("still after a Redis restart: %+v", res.MoveQuiet)
+	}
+}
+
+func TestLeaseSurvivesAHelperRestart(t *testing.T) {
+	w := newLeaseWorld(t)
+	w.arm()
+	w.tick(10 * time.Second)
+	w.restart()
+	if err := w.r.Heal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if w.d.running("files") {
+		t.Fatal("a restarted helper started a part the quiet time stopped")
+	}
+	// Back within the pause: still quiet, and renewals go on.
+	w.tick(10 * time.Second)
+	if res := w.job(proto.MoveQuietRenew, proto.MoveQuietJob{}); !res.MoveQuiet.Quiet {
+		t.Fatalf("renew after a short restart: %+v", res.MoveQuiet)
+	}
+	// Away longer than a pause: a lapse, by the wall clock it wrote.
+	w.restart()
+	w.tick(40 * time.Second)
+	if res := w.job(proto.MoveQuietRenew, proto.MoveQuietJob{}); res.MoveQuiet.Quiet || !strings.Contains(res.MoveQuiet.NotQuiet, "lapsed") {
+		t.Fatalf("renew after a long restart: %+v", res.MoveQuiet)
+	}
+	// The control server puts back: everything is given back.
+	res := w.job(proto.MoveQuietUndo, proto.MoveQuietJob{Why: "Put back to A."})
+	if !res.OK || !res.MoveQuiet.Undone || w.d.paused || !w.d.running("files") || w.leaseOnDisk() {
+		t.Fatalf("undo: %+v paused %v files %v", res.MoveQuiet, w.d.paused, w.d.running("files"))
+	}
+}
+
+func TestUndoGoesOnUntilEveryStepIsDone(t *testing.T) {
+	w := newLeaseWorld(t)
+	w.arm()
+	w.r.lease.Undo = append([]undoStep{{Kind: undoSQL, ServiceID: "web", Owner: "shop", DB: "orders", SQL: "grant x to y;"}}, w.r.lease.Undo...)
+	w.d.failSQL = true
+	res := w.job(proto.MoveQuietUndo, proto.MoveQuietJob{Why: "Put back to A."})
+	if !res.OK || res.MoveQuiet.Undone || !w.leaseOnDisk() {
+		t.Fatalf("undo with a step failing: %+v", res.MoveQuiet)
+	}
+	if w.d.paused || !w.d.running("files") {
+		t.Fatal("the other steps waited for the one that failed")
+	}
+	if s := w.r.LeaseState(); s == nil || !s.Ending {
+		t.Fatalf("lease state %+v", s)
+	}
+	w.d.failSQL = false
+	w.tick(10 * time.Second)
+	if w.leaseOnDisk() {
+		t.Fatal("the undo was not finished by the helper itself")
+	}
+}
+
+func TestLeaseRefusesUserJobsAndChanges(t *testing.T) {
+	w := newLeaseWorld(t)
+	w.arm()
+	db := proto.DBRef{ServiceID: "web", Engine: "postgres", User: "shop", Name: "orders"}
+	res := w.r.RunJob(context.Background(), proto.Job{ID: "u", Kind: proto.JobDBUser, DBUser: &proto.DBUserJob{Op: proto.DBUserEnsure, Database: db,
+		User: "shop_web", Password: strings.Repeat("Ab3d", 8)}})
+	if res.OK || !strings.Contains(res.Message, "Shop is moving; its database users are left as they are") {
+		t.Fatalf("ensure under a lease: %+v", res)
+	}
+	res = w.r.RunJob(context.Background(), proto.Job{ID: "q", Kind: proto.JobDBQuery, DBQuery: &proto.DBQueryJob{Database: db, Mode: proto.DBQueryRun, SQL: "delete from t"}})
+	if res.DBQuery == nil || !strings.Contains(res.DBQuery.Error, "Shop is moving to B. Database changes open again") {
+		t.Fatalf("change under a lease: %+v", res)
+	}
+	if s := w.r.LeaseState(); s == nil || s.MoveID != "m1" {
+		t.Fatalf("hello's lease = %+v", s)
+	}
+	if res := w.job(proto.MoveQuietArm, proto.MoveQuietJob{ForMs: 1000}); !res.OK {
+		t.Fatalf("arming the same move again: %+v", res)
+	}
+	res = w.r.RunJob(context.Background(), proto.Job{ID: "a", Kind: proto.JobMoveQuiet, MoveQuiet: &proto.MoveQuietJob{MoveID: "m2", Op: proto.MoveQuietArm, ForMs: 1000}})
+	if res.OK {
+		t.Fatal("a second move armed over the first")
+	}
+}
