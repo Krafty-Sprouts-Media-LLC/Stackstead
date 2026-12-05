@@ -510,12 +510,19 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			return fmt.Errorf("the deploy did not finish within 30 minutes")
 		}}
 	walDeps.Store(backupDeps)
-	go backups.NewScheduler(backupDeps).Run(runCtx)
 	// The control server's own hourly backup, with restic run on this machine.
 	platform := &backups.Platform{Pool: pool, Box: box, DataDir: cfg.DataDir, MasterKeyPath: filepath.Join(cfg.DataDir, "master.key"),
 		Restic: (&backups.LocalRestic{Dir: filepath.Join(cfg.DataDir, "tools")}).Run, Dump: backups.PgDump(cfg.DatabaseURL),
 		Now: time.Now, Logf: logf, Notify: &alerts.Backups{E: alertEngine}, Expiry: bucketrules.Check,
 		PutMap: bucketrules.PutFiles, Version: Version}
+	// A backup key change waits for a control server backup taken after its
+	// switch, and tells the workspace's owners as it goes (#251).
+	backupDeps.PlatformBackUp = func(ctx context.Context) error { return platform.BackUp(ctx, "key-change") }
+	backupDeps.TellOwners = func(ctx context.Context, q db.Querier, ws uuid.UUID, m notify.Message) error {
+		_, err := notifyDeps.TellWorkspaceOwners(ctx, q, ws, m)
+		return err
+	}
+	go backups.NewScheduler(backupDeps).Run(runCtx)
 	go platform.Run(runCtx)
 	// Changes to a database that ran out (15 minutes, or the page closed) end.
 	go databases.EndRunOut(runCtx, pool, reg, databases.StopChangesWith(engine), logf)

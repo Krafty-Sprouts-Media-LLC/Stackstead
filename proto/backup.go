@@ -19,6 +19,13 @@ const (
 	JobVolumeRemove  JobKind = "volumeRemove"  // remove volumes no container uses
 	JobBackupTag     JobKind = "backupTag"     // add or remove tags (keep) on a snapshot
 	JobBackupList    JobKind = "backupList"    // list every snapshot in the repository (the reconcile, #1217)
+
+	// Changing the backup key (#251, docs/superpowers/specs/2026-12-04-change-backup-key-design.md).
+	// Both keys travel only wrapped to this helper.
+	JobKeySame   JobKind = "keySame"   // say whether Candidate holds the same key as Wrapped
+	JobKeyAdd    JobKind = "keyAdd"    // add NewWrapped's key to the repository, opened with Wrapped's
+	JobKeyProve  JobKind = "keyProve"  // open the repository with Wrapped's key alone and read the newest point of each part
+	JobKeyRemove JobKind = "keyRemove" // remove the key KeyID, opened with Wrapped's
 )
 
 // BackupJob is what a backup job needs. Fields a kind does not use are empty.
@@ -78,6 +85,16 @@ type BackupJob struct {
 	// Reopen names live databases of Database to let connections into
 	// again, after a frozen Carry, when Apply failed or Undo ran.
 	Reopen []string `json:"reopen,omitempty"`
+	// NewWrapped is the key a JobKeyAdd adds, wrapped to this helper
+	// (#251). The repository is opened with Wrapped's key.
+	NewWrapped []byte `json:"newWrapped,omitempty"`
+	// Candidate is a key a JobKeySame compares with Wrapped's: the one the
+	// owner's browser read from the downloaded kit, wrapped to this helper.
+	Candidate []byte `json:"candidate,omitempty"`
+	// KeyID is the restic key a JobKeyRemove removes. Without it, the job
+	// removes the key NewWrapped's key opens, if any (a cancel, which may
+	// not know the id when an add's answer was lost).
+	KeyID string `json:"keyId,omitempty"`
 }
 
 // Repo is a restic repository in an S3-compatible bucket. The secret key is
@@ -205,6 +222,44 @@ type BackupResult struct {
 	Total   int               `json:"total,omitempty"`
 	Missing []string          `json:"missing,omitempty"`
 	Renamed map[string]string `json:"renamed,omitempty"`
+	// Key is what a key job found (#251).
+	Key *KeyResult `json:"key,omitempty"`
+}
+
+// KeyResult is what a key job found (#251).
+type KeyResult struct {
+	// Same answers a JobKeySame.
+	Same bool `json:"same,omitempty"`
+	// NewID is the restic id of the key a JobKeyAdd added (or found added
+	// already), and OldID the id of the key it opened with.
+	NewID string `json:"newId,omitempty"`
+	OldID string `json:"oldId,omitempty"`
+	// Already says the new key was in the repository before this job, so
+	// it was not added a second time.
+	Already bool `json:"already,omitempty"`
+	// Read are the restore points a JobKeyProve read back, one line each.
+	Read []string `json:"read,omitempty"`
+	// Gone says the key a JobKeyRemove names was not in the repository
+	// (removed before, or never added).
+	Gone bool `json:"gone,omitempty"`
+	// Refused says a JobKeyProve failed on the key or the data, not on
+	// reaching the storage: the change stops, where a storage that did not
+	// answer is only tried again.
+	Refused bool `json:"refused,omitempty"`
+}
+
+// ValidResticKeyID reports whether id can be a restic key's id: it reaches
+// restic as an argument, so nothing else passes.
+func ValidResticKeyID(id string) bool {
+	if len(id) < 8 || len(id) > 64 {
+		return false
+	}
+	for _, c := range id {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // How a PostgreSQL restore's tables came back (BackupResult.Owners).

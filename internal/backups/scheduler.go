@@ -184,6 +184,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		{"queueing due backups", s.queueDue},
 		{"skipping stale runs", s.skipStale},
 		{"freeing servers that dropped mid-run", s.freeDropped},
+		{"changing backup keys", s.keyChanges},
 		{"matching generations of changes", s.syncGenerations},
 		{"queueing base backups", s.queueBases},
 		{"skipping stale base backups", s.skipStaleBases},
@@ -399,6 +400,7 @@ func (s *Scheduler) startRuns(ctx context.Context, now time.Time) error {
 	rows, err := s.d.Pool.Query(ctx, `select distinct server_id from backup_runs r where status = 'queued' and server_id is not null
 		and service_id is not null
 		and `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
+		and not `+keySwitching("r.workspace_id")+`
 		and not exists (select 1 from backup_runs x where x.server_id = r.server_id and x.status = 'running')
 		and not `+baseBusy)
 	if err != nil {
@@ -416,6 +418,7 @@ func (s *Scheduler) startRuns(ctx context.Context, now time.Time) error {
 		err := s.d.Pool.QueryRow(ctx, `update backup_runs set status = 'running', started_at = $2
 			where id = (select id from backup_runs r where server_id = $1 and status = 'queued' and service_id is not null
 				and `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
+				and not `+keySwitching("r.workspace_id")+`
 				order by queued_at, id limit 1 for update skip locked)
 			returning `+runCols, server, now).Scan(&r.ID, &r.WorkspaceID, &r.ServiceID, &r.StorageID, &r.ServerID, &r.Part, &r.Status,
 			&r.Reason, &r.SnapshotID, &r.Bytes, &r.Kept, &r.Trigger, &r.SQLite, &r.QueuedAt, &r.StartedAt, &r.FinishedAt)

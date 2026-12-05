@@ -132,7 +132,9 @@ func (d *Deps) pitrPoint(ctx context.Context, q db.Querier, ws, svc uuid.UUID, n
 			continue
 		}
 		to := *g.To
-		if g.EndedAt != nil && g.EndedAt.Before(to) {
+		// A key change's end is no end of its changes: they go on in the
+		// next place (#251).
+		if g.EndedAt != nil && g.EndedAt.Before(to) && g.EndReason != GenEndKey {
 			to = *g.EndedAt
 		}
 		switch {
@@ -164,14 +166,24 @@ func (d *Deps) pitrPoint(ctx context.Context, q db.Querier, ws, svc uuid.UUID, n
 		}
 		return nil, actions.Invalid(msg)
 	}
-	if moment != nil && moment.GenerationID != found.ID {
-		return nil, actions.Invalid(fmt.Sprintf("The moment “%s” can no longer be reached: its changes were replaced.", moment.Name))
-	}
 	g, err := scanGen(q.QueryRow(ctx, `select `+genCols+` from pitr_generations where id = $1`, found.ID))
 	if err != nil {
 		return nil, err
 	}
+	// Past its own last send, a generation a key change ended goes on in
+	// the places that followed it (#251): the base is its own, the changes
+	// are read from each place with that place's key.
+	later, last, err := keyChainTo(ctx, q, g, at)
+	if err != nil {
+		return nil, err
+	}
+	if moment != nil && moment.GenerationID != found.ID && moment.GenerationID != last.ID {
+		return nil, actions.Invalid(fmt.Sprintf("The moment “%s” can no longer be reached: its changes were replaced.", moment.Name))
+	}
 	p := &memberPITR{Generation: g.ID, Storage: g.StorageID, Prefix: g.Prefix, At: at}
+	for _, l := range later {
+		p.Later = append(p.Later, l.Prefix)
+	}
 	if err := q.QueryRow(ctx, `select name from pitr_base_backups where generation_id = $1 and status = 'succeeded' and name <> ''
 		and finished_at <= $2 order by finished_at desc limit 1`, g.ID, at).Scan(&p.Base); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -182,10 +194,40 @@ func (d *Deps) pitrPoint(ctx context.Context, q db.Querier, ws, svc uuid.UUID, n
 	if moment != nil {
 		p.Point, p.Moment = "stackstead-"+moment.ID.String(), moment.Name
 	}
-	if p.LastFile, err = pitrLastFile(ctx, q, g.ID, at, moment); err != nil {
+	if p.LastFile, err = pitrLastFile(ctx, q, last.ID, at, moment); err != nil {
 		return nil, err
 	}
 	return p, nil
+}
+
+// keyChainTo is what a restore of generation g to second at reads after
+// g's own place: when a key change ended g before at was sent, the
+// generations that followed it on its timeline, each started by a key
+// change, up to the first whose sends reach at. last is the generation
+// the restore's last change is in (g itself when later is empty).
+func keyChainTo(ctx context.Context, q db.Querier, g Generation, at time.Time) (later []Generation, last Generation, err error) {
+	last = g
+	for last.EndReason == GenEndKey && last.EndedAt != nil {
+		var sent *time.Time
+		if err := q.QueryRow(ctx, `select last_sent_at from pitr_generations where id = $1`, last.ID).Scan(&sent); err != nil {
+			return nil, last, err
+		}
+		if sent != nil && !sent.Before(at) {
+			break
+		}
+		next, err := scanGen(q.QueryRow(ctx, `select `+genCols+` from pitr_generations where service_id = $1 and timeline = $2
+			and start_reason = $3 and started_at >= $4 and id <> $5 order by started_at, id limit 1`,
+			last.ServiceID, last.Timeline, GenStartKey, *last.EndedAt, last.ID))
+		if errors.Is(err, pgx.ErrNoRows) {
+			break
+		}
+		if err != nil {
+			return nil, last, err
+		}
+		later = append(later, next)
+		last = next
+	}
+	return later, last, nil
 }
 
 // pitrLastFile is the last WAL file a restore replays, fixed before it

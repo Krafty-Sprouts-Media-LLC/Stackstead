@@ -83,33 +83,53 @@ func (d *Deps) TellOwners(ctx context.Context, q db.Querier, person uuid.UUID, m
 		return append(told, t), nil
 	}
 	for _, p := range places {
-		ws := p.id
-		t := Told{WorkspaceID: &ws, Name: p.name}
-		owners, err := securityPeople(ctx, q, `select u.id, u.email from memberships m join users u on u.id = m.user_id
-			where m.workspace_id = $1 and m.role = 'owner' order by u.email`, ws)
+		t, err := d.tellWorkspace(ctx, q, p.id, p.name, msg(&p.id))
 		if err != nil {
-			return nil, err
-		}
-		// The workspace's own mail first, then the installation's.
-		scope := &ws
-		ms, err := GetMail(ctx, q, scope)
-		if err != nil {
-			return nil, err
-		}
-		if ms == nil {
-			scope = nil
-			if ms, err = GetMail(ctx, q, nil); err != nil {
-				return nil, err
-			}
-		}
-		if ms == nil {
-			t.NoMail = true
-		} else if t.Queued, err = d.queueSecurity(ctx, q, &ws, scope, owners, msg(&ws)); err != nil {
 			return nil, err
 		}
 		told = append(told, t)
 	}
 	return told, nil
+}
+
+// TellWorkspaceOwners queues a security notice to each owner of workspace
+// ws, inside q's transaction, as TellOwners does for each workspace: such
+// as a change of the workspace's backup key (#251).
+func (d *Deps) TellWorkspaceOwners(ctx context.Context, q db.Querier, ws uuid.UUID, m Message) (Told, error) {
+	var name string
+	if err := q.QueryRow(ctx, `select name from workspaces where id = $1`, ws).Scan(&name); err != nil {
+		return Told{}, err
+	}
+	return d.tellWorkspace(ctx, q, ws, name, m)
+}
+
+// tellWorkspace queues m to each owner of ws, through its mail or else the
+// installation's.
+func (d *Deps) tellWorkspace(ctx context.Context, q db.Querier, ws uuid.UUID, name string, m Message) (Told, error) {
+	t := Told{WorkspaceID: &ws, Name: name}
+	owners, err := securityPeople(ctx, q, `select u.id, u.email from memberships m join users u on u.id = m.user_id
+		where m.workspace_id = $1 and m.role = 'owner' order by u.email`, ws)
+	if err != nil {
+		return t, err
+	}
+	// The workspace's own mail first, then the installation's.
+	scope := &ws
+	ms, err := GetMail(ctx, q, scope)
+	if err != nil {
+		return t, err
+	}
+	if ms == nil {
+		scope = nil
+		if ms, err = GetMail(ctx, q, nil); err != nil {
+			return t, err
+		}
+	}
+	if ms == nil {
+		t.NoMail = true
+	} else if t.Queued, err = d.queueSecurity(ctx, q, &ws, scope, owners, m); err != nil {
+		return t, err
+	}
+	return t, nil
 }
 
 func securityPeople(ctx context.Context, q db.Querier, sql string, arg uuid.UUID) ([]recipient, error) {

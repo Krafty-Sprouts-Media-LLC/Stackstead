@@ -175,6 +175,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 	registerTestActions(reg)
 	registerMomentActions(reg, d)
 	registerDeletedActions(reg, d)
+	registerKeyChangeActions(reg, d)
 	reg.Register(actions.Definition{
 		Name: "backup.storage.save", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -184,6 +185,15 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			}
 			if err := in.check(); err != nil {
 				return actions.Result{}, err
+			}
+			// During a key change the new key must reach every storage
+			// there is, and only those (#251).
+			changing, err := keyChanging(ctx, tx, c.WorkspaceID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if changing && in.ID == nil {
+				return actions.Result{}, ErrKeyChanging
 			}
 			s := Storage{WorkspaceID: c.WorkspaceID}
 			if in.ID != nil {
@@ -199,6 +209,9 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 				}
 			}
 			changed := s.Endpoint != in.Endpoint || s.Bucket != in.Bucket || s.Prefix != in.Prefix || s.AccessKeyID != in.AccessKeyID || in.SecretKey != ""
+			if changing && (s.Endpoint != in.Endpoint || s.Bucket != in.Bucket || s.Prefix != in.Prefix) {
+				return actions.Result{}, ErrKeyChanging
+			}
 			// Its restore points so far stay where they were: the reconcile
 			// never judges them by a listing of the new place (#1217). New
 			// keys count too: a bucket of the same name may be another
@@ -294,6 +307,11 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
+			}
+			if changing, err := keyChanging(ctx, tx, c.WorkspaceID); err != nil {
+				return actions.Result{}, err
+			} else if changing {
+				return actions.Result{}, ErrKeyChanging
 			}
 			s, err := GetStorage(ctx, tx, c.WorkspaceID, in.ID)
 			if err != nil {

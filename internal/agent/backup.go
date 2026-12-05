@@ -46,7 +46,8 @@ func isBackupKind(k proto.JobKind) bool {
 	switch k {
 	case proto.JobKeyMake, proto.JobKeyWrap, proto.JobStorageCheck, proto.JobBackup,
 		proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove, proto.JobBackupTag, proto.JobBackupList,
-		proto.JobPITRBase, proto.JobPITRDrop, proto.JobPITRRestore:
+		proto.JobPITRBase, proto.JobPITRDrop, proto.JobPITRRestore,
+		proto.JobKeySame, proto.JobKeyAdd, proto.JobKeyProve, proto.JobKeyRemove:
 		return true
 	}
 	return false
@@ -59,7 +60,7 @@ func isBackupKind(k proto.JobKind) bool {
 func queued(k proto.JobKind) bool {
 	switch k {
 	case proto.JobBackup, proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove,
-		proto.JobPITRBase, proto.JobPITRDrop:
+		proto.JobPITRBase, proto.JobPITRDrop, proto.JobKeyProve:
 		return true
 	}
 	return false
@@ -143,6 +144,9 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 	defer clear(key)
 	if j.Kind == proto.JobKeyWrap {
 		return r.wrapTo(res, key, b.WrapTo)
+	}
+	if j.Kind == proto.JobKeySame {
+		return r.keySame(res, key, b.Candidate)
 	}
 	if j.Kind == proto.JobPITRBase || j.Kind == proto.JobPITRDrop || j.Kind == proto.JobPITRRestore {
 		return r.pitrJob(ctx, res, j.Kind, b, key, say)
@@ -242,6 +246,12 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 		return res
 	case proto.JobBackupRestore:
 		return r.restoreJob(ctx, res, b, pw, say)
+	case proto.JobKeyAdd:
+		return r.keyAdd(ctx, res, b, pw, say)
+	case proto.JobKeyProve:
+		return r.keyProve(ctx, res, b, pw, say)
+	case proto.JobKeyRemove:
+		return r.keyRemove(ctx, res, b, pw, say)
 	}
 	return fail("This helper does not know the backup step %q.", j.Kind)
 }
