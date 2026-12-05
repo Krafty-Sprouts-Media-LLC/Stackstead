@@ -45,7 +45,7 @@ A volume is listed only when no container mounts it, no Swarm service names it, 
 
 1. Choose **Review**. The panel lists them largest first, with each one's size, what it seems to hold, when it was made and when it last changed, and its labels.
 2. For each, choose **Keep** to take it off the list for good (undo it from **Kept**), or tick it to remove it.
-3. Choose **Remove N volumes**. A dialog names each volume and its size. For a volume of another tool's app (a Compose project or a Swarm stack) it names the app too, and says that the app is stopped and its data goes with the volume, or that nothing on this server uses it now.
+3. Choose **Remove**. The button says how many volumes and how much space, for example "Remove 3 volumes, 2.1 GB". A dialog names each volume and its size. For a volume of another tool's app (a Compose project or a Swarm stack) it names the app too, and says that the app is stopped and its data goes with the volume, or that nothing on this server uses it now.
 4. Confirm. Right before each volume goes, the control server and then the server's helper check again that nothing uses it and that it has not grown. Activity says what was removed, and why any was kept.
 
 Removing a volume deletes its data for good. Nothing is removed on a schedule, and removing needs the server's helper to be connected.
