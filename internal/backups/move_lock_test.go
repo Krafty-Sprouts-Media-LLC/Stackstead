@@ -38,6 +38,7 @@ func (w *world) endMove(t *testing.T, id uuid.UUID) {
 func TestMoveHoldsBackups(t *testing.T) {
 	x := newSched(t)
 	move := x.openMove(t)
+	x.d.HoldMove(move) // its copy runs in this process: no put back
 	x.tick(t, at(2, 0))
 	if n := len(x.runs(t, x.app)); n != 0 {
 		t.Fatalf("runs queued during a move = %d, want 0", n)

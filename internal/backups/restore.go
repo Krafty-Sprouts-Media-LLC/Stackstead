@@ -115,6 +115,9 @@ type restoreDetail struct {
 	// control server that restarts in between still opens them (#733
 	// review 4).
 	Closed bool `json:"closed,omitempty"`
+	// Move is the move these copies are for (#546): they run on the server
+	// it moves to, and only the move removes them.
+	Move *uuid.UUID `json:"move,omitempty"`
 }
 
 // Restore is one restore as people see it. The password is never here.
@@ -923,7 +926,8 @@ func (d *Deps) removeVolumes(ctx context.Context, ws, server uuid.UUID, vols []s
 
 // cleanCopies discards copies left ready or failed for over 24 hours.
 func (d *Deps) cleanCopies(ctx context.Context, now time.Time) error {
-	rows, err := d.Pool.Query(ctx, `select id, workspace_id, service_id from restores where state in ('ready', 'failed') and created_at < $1`, now.Add(-copyTTL))
+	rows, err := d.Pool.Query(ctx, `select id, workspace_id, service_id from restores where state in ('ready', 'failed') and created_at < $1
+		and detail->>'move' is null`, now.Add(-copyTTL))
 	if err != nil {
 		return err
 	}

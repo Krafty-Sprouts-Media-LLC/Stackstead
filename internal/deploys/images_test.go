@@ -315,3 +315,34 @@ func TestPromote_ACopyTheReceiverFailedSaysWhy(t *testing.T) {
 		t.Fatalf("reason = %q, want the receiving server's", d.Reason)
 	}
 }
+
+// A move's step 2 (#546): the image a server runs is copied, by the digest
+// that server names, to the server the app moves to.
+func TestCopyRunning_CopiesTheDigestTheServerRuns(t *testing.T) {
+	g := setupGit(t)
+	ctx := context.Background()
+	main := g.serverID(t)
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	b := g.wait(t, ids[0]).Images[g.web]
+	edge := uuid.Must(uuid.NewV7())
+	if _, err := g.pool.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'edge-02')`, edge, g.ws); err != nil {
+		t.Fatal(err)
+	}
+	g.h.mu.Lock()
+	g.h.lacking[edge] = true
+	g.h.mu.Unlock()
+	if err := g.e.CopyRunning(ctx, b.Image, main, edge); err != nil {
+		t.Fatal(err)
+	}
+	imports := g.h.jobsTo(edge, proto.JobImageImport)
+	if len(imports) != 1 || imports[0].Copy.Digest != b.Digest || imports[0].Copy.Tag != b.Image {
+		t.Fatalf("imports to edge-02: %+v", imports)
+	}
+	// A server that no longer has the image says so.
+	g.h.mu.Lock()
+	g.h.lacking[main] = true
+	g.h.mu.Unlock()
+	if err := g.e.CopyRunning(ctx, b.Image, main, edge); err == nil || !strings.Contains(err.Error(), "no longer has") {
+		t.Fatalf("copy of an image the server lacks: %v", err)
+	}
+}

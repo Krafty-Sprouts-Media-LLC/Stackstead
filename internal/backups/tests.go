@@ -422,7 +422,8 @@ func (d *Deps) cleanLeftoverTests(ctx context.Context) error {
 			o.id, TestSkipped, "Stopped before it finished", now); err != nil {
 			return err
 		}
-		rrows, err := d.Pool.Query(ctx, `select id from restores where test and service_id = $1 and state in ('preparing', 'checking')`, o.svc)
+		rrows, err := d.Pool.Query(ctx, `select id from restores where test and service_id = $1 and state in ('preparing', 'checking')
+			and detail->>'move' is null`, o.svc)
 		if err != nil {
 			return err
 		}
