@@ -169,6 +169,10 @@ export const RULES: Record<string, string> = {
 		'Running, but writing errors. An app part with no health check writes errors in at least 10 of the last 15 minutes. It ends when 2 minutes or fewer have errors.',
 	'mail-stopped':
 		'Mail stopped. A part with the workspace’s mail switched on was deployed without it, because it now sets a mail variable of its own. It ends at the next deploy that fills it; turning the switch off or Keep closes it.',
+	'oom-kill':
+		'Out of memory. An app part loses at least one process to the out-of-memory killer in 5 minutes, at its own memory limit or when its server ran out. It waits during a deploy and while Crashing is open, and ends after 30 minutes without one.',
+	'server-oom':
+		'Server out of memory. The kernel kills a process because a whole server ran out of memory, in 5 minutes; a kill at any memory limit does not count. It ends after 30 minutes without one.',
 	'wal-stopped':
 		'Changes not sent. A database that keeps every change has changes waiting over 5 minutes, or its last send failed. It ends when a send succeeds and nothing waits.',
 }

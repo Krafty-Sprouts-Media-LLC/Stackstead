@@ -1,6 +1,6 @@
 # 0016: Alerts on out-of-memory kills (#306)
 
-Date: 2026-12-04. Status: proposed, revised after the owner's reviews (2026-12-04, four rounds). This is the design only. It is built in this PR after review.
+Date: 2026-12-04. Status: approved by the owner (2026-12-05), after four rounds of review, and built in this PR.
 
 ## The question
 
@@ -103,7 +103,7 @@ OOMKill{ServiceID (empty: not a part), Job ("backup", "base-backup", "restore", 
   - with no limit: "shop-web lost 2 processes when edge-01 ran out of memory. It has no memory limit."
   - The process names follow when the log gave them: "(php-fpm ×23)".
 - **Fix:** the alert links to the part's memory limit. It suggests nothing automatic.
-- **A copy that died of memory** still raises Crashing, as today. While Crashing is open for that part, the oom-kill alert stays quiet, so the same kill is not told twice.
+- **A copy that died of memory** still raises Crashing, as today. While Crashing is open for that part, the oom-kill alert stays quiet, so the same kill is not told twice. Before Crashing opens, a kill that ended a copy (a death marked out of memory in the same 5 minutes) is not counted here either: it is Crashing's, as step 3 says.
 
 **`server-oom`, on the server.** Severity: Outage.
 

@@ -286,6 +286,9 @@ func (r *Reconciler) wrapTo(res proto.JobResult, key []byte, to [][]byte) proto.
 // resticMessage is restic's own reason, for people: the last line it wrote
 // to stderr, without "Fatal: ".
 func resticMessage(err error) string {
+	if m := docker.OutOfMemoryAs(err, "The backup"); m != "" {
+		return m
+	}
 	var ee *docker.ExitError
 	if errors.As(err, &ee) {
 		lines := strings.Split(strings.TrimSpace(ee.Stderr), "\n")

@@ -192,6 +192,25 @@ type Metrics struct {
 	// Own is what Stackstead itself uses on the server (#781): the helper,
 	// its web proxy and builder, and Docker. An older helper sends none.
 	Own []OwnPart `json:"own,omitempty"`
+	// OOMKills are the out-of-memory kills of the sample before this one
+	// (#306): the helper settles each sample's kills one sample late, when
+	// their kernel lines have arrived. An older helper sends none.
+	OOMKills []OOMKill `json:"oomKills,omitempty"`
+}
+
+// OOMKill is processes killed for memory in one part, one of Stackstead's
+// own jobs, or outside both (ServiceID and Job empty), with one process
+// name (empty when the kernel log did not give it).
+type OOMKill struct {
+	ServiceID string `json:"serviceId,omitempty"`
+	// Job is "backup", "base-backup", "restore", "files", "builder" or
+	// "proxy" for Stackstead's own; empty for a part or outside.
+	Job     string `json:"job,omitempty"`
+	Process string `json:"process,omitempty"`
+	Kills   int64  `json:"kills"`
+	// AtLimit is set when they were killed at a cap (the part's, the job's,
+	// or another program's own); unset when the whole server ran out.
+	AtLimit bool `json:"atLimit,omitempty"`
 }
 
 // OwnPart is one of Stackstead's own pieces on a server: "helper", "proxy",

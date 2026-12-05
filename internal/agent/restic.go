@@ -105,6 +105,7 @@ func (r *Restic) run(ctx context.Context, repo proto.Repo, password []byte, entr
 		NanoCPUs:    resticCPU,
 		Memory:      resticMemory,
 		BlkioWeight: resticBlkio,
+		Labels:      map[string]string{docker.LabelJob: "backup"},
 	}
 	return r.Driver.RunOnce(ctx, o, stdin, stdout)
 }

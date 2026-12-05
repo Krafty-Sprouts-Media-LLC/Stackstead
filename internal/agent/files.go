@@ -152,7 +152,7 @@ func (r *Reconciler) files(ctx context.Context, j proto.Job) proto.JobResult {
 	o := docker.OneShot{
 		Image: RsyncImage, Entrypoint: []string{filesProgram}, Cmd: []string{"files", f.Op, path, to, jobFlags(f)},
 		Mounts: mounts, User: f.User, Network: "none",
-		NanoCPUs: 500_000_000, Memory: 256 << 20,
+		NanoCPUs: 500_000_000, Memory: 256 << 20, Labels: map[string]string{docker.LabelJob: "files"},
 	}
 	var stdin io.Reader
 	if f.Op == proto.FilesWrite {
@@ -206,6 +206,7 @@ func (r *Reconciler) filesStreamed(ctx context.Context, j proto.Job, f *proto.Fi
 		Image: RsyncImage, Entrypoint: []string{filesProgram}, Cmd: []string{"files", f.Op, path},
 		Mounts: []docker.Mount{{Volume: f.Volume, Target: filesVolumeDir, ReadOnly: f.ReadOnly}, {Bind: exe, Target: filesProgram, ReadOnly: true}},
 		User:   f.User, Network: "none", NanoCPUs: 500_000_000, Memory: 256 << 20,
+		Labels: map[string]string{docker.LabelJob: "files"},
 	}
 	if f.Op == proto.FilesTar && f.IncludeSecret {
 		o.Cmd = append(o.Cmd, "1")

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
@@ -51,6 +52,48 @@ func InsertContainers(ctx context.Context, q db.Querier, serverID uuid.UUID, at 
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict do nothing`,
 			svc, serverID, at, c.CPUPct, c.MemBytes, c.MemLimitBytes,
 			int64(c.NetRxBps), int64(c.NetTxBps), int64(c.DiskReadBps), int64(c.DiskWriteBps)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// oomJobs are the job names a helper may send with an out-of-memory kill.
+var oomJobs = map[string]bool{"backup": true, "base-backup": true, "restore": true, "files": true, "builder": true, "proxy": true}
+
+// InsertOOMKills stores a sample's out-of-memory kills (#306). A kill naming
+// a part this server does not run is dropped (never another's); one naming
+// no valid part or job counts as outside Stackstead's apps. A sample sent
+// twice is stored once.
+func InsertOOMKills(ctx context.Context, q db.Querier, serverID uuid.UUID, at time.Time, ks []proto.OOMKill) error {
+	for _, k := range ks {
+		if k.Kills <= 0 {
+			continue
+		}
+		var svc *uuid.UUID
+		var job *string
+		switch {
+		case oomJobs[k.Job]:
+			job = &k.Job
+		case k.ServiceID != "":
+			id, err := uuid.Parse(k.ServiceID)
+			if err != nil {
+				continue
+			}
+			if ok, err := onServer(ctx, q, id, serverID); err != nil {
+				return err
+			} else if !ok {
+				continue
+			}
+			svc = &id
+		}
+		process := k.Process
+		if len(process) > 64 {
+			process = process[:64]
+		}
+		if _, err := q.Exec(ctx, `insert into oom_kills (server_id, service_id, job, at, process, kills, at_limit)
+			values ($1, $2, $3, $4, $5, $6, $7) on conflict do nothing`,
+			serverID, svc, job, at, strings.ReplaceAll(strings.ToValidUTF8(process, ""), "\x00", ""), min(k.Kills, 1_000_000), k.AtLimit); err != nil {
 			return err
 		}
 	}

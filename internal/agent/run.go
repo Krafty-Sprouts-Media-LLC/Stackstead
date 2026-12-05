@@ -283,6 +283,9 @@ func Run(ctx context.Context, o RunOptions) error {
 					m.LogCounts = logs.Counts()
 					m.Databases = rec.DatabaseStats(ctx)
 					m.Own = rec.OwnUse(ctx)
+					if rec.OOM != nil {
+						m.OOMKills = rec.OOM.Sample(ctx)
+					}
 				}
 				buf.push(m)
 				select {
