@@ -174,7 +174,12 @@ type Reconciler struct {
 	lease     *moveLease
 	quiet     map[string]bool
 	leaseView *leaseView
-	ended     struct{ moveID, why string }
+	ended     leaseEnded
+	// MotdPath is where the helper's own words about a waiting move go,
+	// for whoever logs in (DefaultMotdPath when empty).
+	MotdPath string
+	// TelegramURL is Telegram's API (https://api.telegram.org when empty).
+	TelegramURL string
 
 	// RestoreDisk, when set, gives the free and total bytes of the disk a
 	// volume is on (tests); otherwise the volume's folder is measured.

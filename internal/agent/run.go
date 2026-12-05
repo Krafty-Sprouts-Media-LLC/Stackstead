@@ -255,6 +255,7 @@ func Run(ctx context.Context, o RunOptions) error {
 		rec.Logf = o.Logf
 		go rec.Loop(ctx, HealEvery)
 		go rec.KeepLease(ctx)
+		go rec.ServeMoveEnd(ctx)
 	}
 
 	buf := &ring{}
