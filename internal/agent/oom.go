@@ -628,8 +628,9 @@ func (w *OOMWatch) settle(r *oomRound) []proto.OOMKill {
 	// beyond its count is taken off the next sample's leftover only.
 	carry := w.surplus
 	w.surplus = 0
-	if r.vmKnown && explained > r.vm {
-		w.surplus = explained - r.vm
+	if r.vmKnown {
+		// Bounded by this sample's own kills, so it never builds up.
+		w.surplus = min(explained, max(0, explained+carry-r.vm))
 	}
 	if left := r.vm - explained - carry; r.vmKnown && left > 0 {
 		// Lines read with this sample first, then the next one's. A line of

@@ -539,3 +539,19 @@ func TestOOM_DiedThenRestartedInPlace(t *testing.T) {
 	want(t, h.sample(), proto.OOMKill{ServiceID: svcWeb, Process: "php-fpm", Kills: 1, AtLimit: true})
 	want(t, h.sample(), proto.OOMKill{ServiceID: svcWeb, Process: "php-fpm", Kills: 2, AtLimit: true})
 }
+
+// Kills between the two reads in two samples in a row are each counted once.
+func TestOOM_KillsBetweenTheReadsTwiceInARow(t *testing.T) {
+	h := newOOMHost(t)
+	c := web(190, 1<<30)
+	h.add(c, false)
+	h.sample()
+	h.counters(c.ID, false, 1, 1)
+	want(t, h.sample())
+	h.vm++
+	h.counters(c.ID, false, 2, 2)
+	want(t, h.sample(), proto.OOMKill{ServiceID: svcWeb, Kills: 1, AtLimit: true})
+	h.vm++
+	want(t, h.sample(), proto.OOMKill{ServiceID: svcWeb, Kills: 1, AtLimit: true})
+	want(t, h.sample())
+}

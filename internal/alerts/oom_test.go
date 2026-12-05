@@ -214,3 +214,20 @@ func TestOOMKillHeldDeathIsCrashings(t *testing.T) {
 		t.Fatal("a held kill that ended a copy opened Out of memory")
 	}
 }
+
+// A copy that died of memory during a deploy does not hide a kill after it.
+func TestOOMKillAfterADeployIsNotHiddenByItsDeaths(t *testing.T) {
+	w := newRWorld(t)
+	w.tick(t, time.Minute)
+	w.deploying = true
+	w.oomDeath(t) // the old copy, during the deploy
+	w.tick(t, 30*time.Second)
+	w.deploying = false
+	w.deployed(t)
+	w.tick(t, 20*time.Second)
+	w.kill(t, &w.svc, "", "php-fpm", 1, true)
+	w.tick(t, 30*time.Second)
+	if w.open(t, alerts.KindOOMKill) != 1 {
+		t.Fatal("a kill after a deploy was hidden by a death during it")
+	}
+}
