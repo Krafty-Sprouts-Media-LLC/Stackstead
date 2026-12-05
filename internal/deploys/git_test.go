@@ -560,6 +560,23 @@ func TestPush_SameCommitNotQueuedTwice(t *testing.T) {
 	}
 }
 
+// Owner's review of #1378: a preview copy deploys its pull request's
+// commit, never a push to the branch it was copied from.
+func TestPush_PreviewCopyIsNotDeployed(t *testing.T) {
+	g := setupGit(t)
+	ctx := context.Background()
+	if _, err := g.pool.Exec(ctx, `update projects set production_env_id = null`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.pool.Exec(ctx, `update environments set pull_request = 3 where id = (select environment_id from services where id = $1)`, g.web); err != nil {
+		t.Fatal(err)
+	}
+	ids, outcome := g.onPush(t, "d-preview", push(commit('a')))
+	if len(ids) != 0 {
+		t.Fatalf("a push deployed a preview copy: %v (%q)", ids, outcome)
+	}
+}
+
 // #588: a push that arrives after a newer one (or is redelivered days
 // later) deploys nothing.
 func TestPush_OlderThanTheBranchDeploysNothing(t *testing.T) {

@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
@@ -54,6 +55,7 @@ const PerServer = 4
 const (
 	approvalLasts = 24 * time.Hour     // an approval whose build hasn't started lapses
 	requestLasts  = 7 * 24 * time.Hour // a request nobody answers lapses
+	accessLasts   = 3 * 24 * time.Hour // a pull request GitHub won't show is deleted after
 )
 
 // Engine follows pull requests.
@@ -83,13 +85,19 @@ func (e *Engine) logf(format string, args ...any) {
 // copied-from copy builds from that repository, or one that already has a
 // preview of it (so a close is never missed when previews were switched
 // off). It runs in the delivery's transaction.
+//
+// Repositories are matched by id, whichever of the workspace's
+// installations delivered: a repository moved to another account is read
+// from then on through the installation that now sends its deliveries
+// (owner's review of #1378, 3).
 func Nudge(ctx context.Context, q db.Querier, installationID, repoID int64, number int) (string, error) {
 	rows, err := q.Query(ctx, `select distinct e.workspace_id, e.project_id from services s join environments e on e.id = s.environment_id
 		join github_installations i on i.installation_id = $1 and i.workspace_id = e.workspace_id and i.removed_at is null
-		where s.source->>'active' = 'git' and (s.source->'git'->>'installationId')::bigint = $1 and (s.source->'git'->>'repoId')::bigint = $2
-		  and e.pull_request is null
+		where s.source->>'active' = 'git' and (s.source->'git'->>'repoId')::bigint = $2 and e.pull_request is null
 		union
-		select workspace_id, project_id from previews where installation_id = $1 and repo_id = $2 and number = $3`, installationID, repoID, number)
+		select p.workspace_id, p.project_id from previews p where p.repo_id = $2 and p.number = $3
+		  and (p.installation_id = $1 or exists (select 1 from github_installations i
+			where i.installation_id = $1 and i.workspace_id = p.workspace_id and i.removed_at is null))`, installationID, repoID, number)
 	if err != nil {
 		return "", err
 	}
@@ -103,7 +111,8 @@ func Nudge(ctx context.Context, q db.Querier, installationID, repoID int64, numb
 	}
 	n := 0
 	for _, a := range apps {
-		tag, err := q.Exec(ctx, `update previews set sync_due = true where project_id = $1 and repo_id = $2 and number = $3`, a.project, repoID, number)
+		tag, err := q.Exec(ctx, `update previews set sync_due = true, installation_id = $4 where project_id = $1 and repo_id = $2 and number = $3`,
+			a.project, repoID, number, installationID)
 		if err != nil {
 			return "", err
 		}
@@ -132,12 +141,38 @@ func Nudge(ctx context.Context, q db.Querier, installationID, repoID int64, numb
 		if err != nil {
 			return "", err
 		}
+		if tag.RowsAffected() == 0 {
+			// The app's preview #number is of another repository: previews
+			// were copied from a copy that built it.
+			if tag, err = takeOver(ctx, q, a.project, installationID, repoID, number); err != nil {
+				return "", err
+			}
+		}
 		n += int(tag.RowsAffected())
 	}
 	if n == 0 {
 		return "ignored: no app previews this repository's pull requests", nil
 	}
 	return "previews will read pull request #" + strconv.Itoa(number), nil
+}
+
+// takeOver gives the app's preview #number, of a repository previews are no
+// longer copied from, to repository repoID's pull request. One with a copy
+// is deleted first: until then the page says why the new one has none
+// (owner's review of #1378, 6).
+func takeOver(ctx context.Context, q db.Querier, project uuid.UUID, installationID, repoID int64, number int) (pgconn.CommandTag, error) {
+	tag, err := q.Exec(ctx, `update previews set installation_id = $3, repo_id = $4, repo = '', title = '', author = '', head_sha = '', head_message = '',
+			outside = false, outside_reason = '', approved_sha = '', approved_at = null, asked_at = null, state = $5, reason = '', closed_at = null,
+			remove_at = null, remake = false, access_lost_at = null, note = '', sync_due = true, retry_at = null, sync_failures = 0, server_id = null,
+			opened_at = now(), updated_at = now()
+		where project_id = $1 and number = $2 and repo_id <> $4 and environment_id is null`, project, number, installationID, repoID, StateNew)
+	if err != nil || tag.RowsAffected() > 0 {
+		return tag, err
+	}
+	_, err = q.Exec(ctx, `update previews set sync_due = true,
+			note = 'Pull request #' || number || ' of the repository previews now come from gets its preview once this one is deleted.'
+		where project_id = $1 and number = $2 and repo_id <> $3 and environment_id is not null`, project, number, repoID)
+	return pgconn.CommandTag{}, err
 }
 
 // Run follows pull requests until ctx ends: the nudged ones every few
@@ -206,6 +241,12 @@ func (e *Engine) Sync(ctx context.Context, id uuid.UUID) error {
 	}
 	pr, err := e.Pull(ctx, inst, repo, number)
 	if err != nil {
+		if errors.Is(err, github.ErrAccessRemoved) || github.IsNotFound(err) {
+			// Tick deletes the preview when this lasts 3 days.
+			if _, lerr := e.Pool.Exec(context.WithoutCancel(ctx), `update previews set access_lost_at = coalesce(access_lost_at, now()) where id = $1`, id); lerr != nil {
+				e.logf("preview %s: %v", id, lerr)
+			}
+		}
 		return fmt.Errorf("could not read pull request #%d from GitHub: %w", number, err)
 	}
 	if pr.Base.Repo.ID != repo || pr.Number != number {
@@ -256,10 +297,11 @@ func (e *Engine) Sync(ctx context.Context, id uuid.UUID) error {
 	outside, why := pr.Outside()
 	if _, err := tx.Exec(ctx, `update previews set repo = $2, title = $3, author = $4, head_sha = $5, outside = $6, outside_reason = $7,
 			private = $8, base_ref = $9, state = $10, reason = $11, asked_at = $12, approved_sha = $13, approved_at = $14,
-			closed_at = $15, remove_at = $16, retry_at = null, sync_failures = 0, server_id = case when environment_id is null then $17 else server_id end, updated_at = now()
+			closed_at = $15, remove_at = $16, retry_at = null, sync_failures = 0, server_id = case when environment_id is null then $17 else server_id end,
+			remake = $18, read_at = now(), access_lost_at = null, updated_at = now()
 		where id = $1`, id, pr.Base.Repo.FullName, clipText(pr.Title, 300), clipText(pr.User.Login, 100), pr.Head.SHA, outside, why,
 		pr.Base.Repo.Private, clipText(pr.Base.Ref, 255), out.state, out.reason, out.askedAt, out.approvedSHA, out.approvedAt,
-		out.closedAt, out.removeAt, in.server); err != nil {
+		out.closedAt, out.removeAt, in.server, out.remake); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -288,14 +330,16 @@ type row struct {
 	hasCopy         bool
 	server          *uuid.UUID
 	outside         bool
+	remake          bool // its copy was made while trusted, and it is now from outside
+	outsideReason   string
 }
 
 func lockRow(ctx context.Context, tx pgx.Tx, id uuid.UUID) (row, error) {
 	var r row
 	err := tx.QueryRow(ctx, `select id, workspace_id, project_id, number, state, head_sha, approved_sha, approved_at, asked_at, closed_at, remove_at,
-			opened_at, environment_id is not null, server_id, outside
+			opened_at, environment_id is not null, server_id, outside, remake, outside_reason
 		from previews where id = $1 for update`, id).Scan(&r.id, &r.ws, &r.project, &r.number, &r.state, &r.headSHA, &r.approvedSHA,
-		&r.approvedAt, &r.askedAt, &r.closedAt, &r.removeAt, &r.openedAt, &r.hasCopy, &r.server, &r.outside)
+		&r.approvedAt, &r.askedAt, &r.closedAt, &r.removeAt, &r.openedAt, &r.hasCopy, &r.server, &r.outside, &r.remake, &r.outsideReason)
 	return r, err
 }
 
@@ -328,6 +372,7 @@ type outcome struct {
 	approvedAt    *time.Time
 	closedAt      *time.Time
 	removeAt      *time.Time
+	remake        bool
 }
 
 // decide is what a pull request as read now leads to (decision 0014's
@@ -335,12 +380,16 @@ type outcome struct {
 // means "ready, if there is room": the caller counts the limits.
 func decide(in input) outcome {
 	r, pr, row, now := in.rules, in.pr, in.row, in.now
-	out := outcome{askedAt: row.askedAt, approvedSHA: row.approvedSHA, approvedAt: row.approvedAt}
+	// remake lasts while the copy made for a trusted pull request exists.
+	out := outcome{askedAt: row.askedAt, approvedSHA: row.approvedSHA, approvedAt: row.approvedAt, remake: row.remake && row.hasCopy}
 	at := func(t time.Time) *time.Time { return &t }
 	closeAt := func(reason string, after time.Duration) outcome {
 		out.state, out.reason = StateClosed, reason
 		if row.state == StateClosed && row.closedAt != nil {
 			out.closedAt, out.removeAt = row.closedAt, row.removeAt
+			if after == 0 && (out.removeAt == nil || out.removeAt.After(now)) {
+				out.removeAt = at(now) // a kept one goes now
+			}
 		} else {
 			out.closedAt, out.removeAt = at(now), at(now.Add(after))
 		}
@@ -357,17 +406,30 @@ func decide(in input) outcome {
 	case pr.Base.Ref != in.branch:
 		return closeAt("The pull request no longer targets "+in.branch+", the branch previews are made from.", 0)
 	}
-	if !row.hasCopy {
-		switch {
-		case !r.On:
-			out.state, out.reason = StateOff, "Previews are off for this app."
-			return out
-		case !in.appDomain:
-			out.state, out.reason = StateOff, NeedsAppDomain
-			return out
-		}
-	}
 	outside, why := pr.Outside()
+	n := "#" + strconv.Itoa(pr.Number)
+	// Owner's review of #1378, 2: a copy made while the pull request was
+	// trusted has the app's variables and opted-in secrets. Once it is from
+	// outside, that copy is deleted, never deployed to again; a new one,
+	// with none of them, is made once allowed.
+	if row.hasCopy && outside && (!row.outside || row.remake) {
+		out.remake = true
+		return closeAt(n+" is now "+why+": its preview had the app's variables, so it is deleted. A new one, without them, is made once an owner or admin allows it.", 0)
+	}
+	// Owner's review of #1378, 1: switching previews off, or "never", ends
+	// a preview that has a copy too.
+	switch {
+	case !r.On && row.hasCopy:
+		return closeAt("Previews were switched off for this app.", 0)
+	case !r.On:
+		out.state, out.reason = StateOff, "Previews are off for this app."
+		return out
+	case !in.appDomain && !row.hasCopy:
+		out.state, out.reason = StateOff, NeedsAppDomain
+		return out
+	case outside && r.Outside == OutsideNever && row.hasCopy:
+		return closeAt("Previews are not made for pull requests "+why+" here.", 0)
+	}
 	if !outside {
 		out.askedAt, out.approvedSHA, out.approvedAt = nil, "", nil
 		if pr.Head.SHA == row.headSHA && started[row.state] {
@@ -408,7 +470,7 @@ func decide(in input) outcome {
 		out.state, out.reason = StateNotApproved, "Not approved in 7 days. The next push asks again."
 		return out
 	}
-	out.state, out.reason = StateWaitingApproval, "#"+strconv.Itoa(pr.Number)+" "+why+" waits for an owner or admin to allow commit "+short(head)+"."
+	out.state, out.reason = StateWaitingApproval, n+" "+why+" waits for an owner or admin to allow commit "+short(head)+"."
 	return out
 }
 
@@ -424,6 +486,12 @@ func short(sha string) string {
 // and an outside one never under "never". It is checked wherever a
 // preview may become ready (owner's review of #1374, 1; review of step 3).
 func gate(ctx context.Context, q db.Querier, p row, r Rules) (state, reason string, err error) {
+	if p.hasCopy && p.remake {
+		return StateClosed, "#" + strconv.Itoa(p.number) + " is now " + p.outsideReason + ": its preview had the app's variables, so it is deleted first.", nil
+	}
+	if p.hasCopy && !r.On {
+		return StateClosed, "Previews were switched off for this app.", nil
+	}
 	if !p.hasCopy {
 		if !r.On {
 			return StateOff, "Previews are off for this app.", nil
@@ -437,11 +505,11 @@ func gate(ctx context.Context, q db.Querier, p row, r Rules) (state, reason stri
 		}
 	}
 	if p.outside && r.Outside == OutsideNever {
-		var why string
-		if err := q.QueryRow(ctx, `select outside_reason from previews where id = $1`, p.id).Scan(&why); err != nil {
-			return "", "", err
+		state = StateNever
+		if p.hasCopy {
+			state = StateClosed
 		}
-		return StateNever, "Previews are not made for pull requests " + why + " here.", nil
+		return state, "Previews are not made for pull requests " + p.outsideReason + " here.", nil
 	}
 	return "", "", nil
 }
@@ -505,6 +573,30 @@ func (e *Engine) Tick(ctx context.Context) error {
 		where w.id = p.workspace_id and w.app_domain is not null and p.state = 'off' and p.reason = $1 and not p.sync_due`, NeedsAppDomain); err != nil {
 		return err
 	}
+	// Switching previews off, or "never" for outside pull requests, ends
+	// the previews that have a copy at once, without waiting for GitHub
+	// (owner's review of #1378, 1).
+	if _, err := e.Pool.Exec(ctx, `update previews p set state = 'closed', closed_at = coalesce(p.closed_at, now()), remove_at = least(coalesce(p.remove_at, now()), now()),
+			reason = case when not r.enabled then 'Previews were switched off for this app.'
+				else 'Previews are not made for pull requests ' || p.outside_reason || ' here.' end, updated_at = now()
+		from preview_rules r where r.project_id = p.project_id and p.environment_id is not null and p.state <> 'closed'
+		  and (not r.enabled or p.outside and r.outside = 'never')`); err != nil {
+		return err
+	}
+	// GitHub no longer lets Stackstead read the pull request (the
+	// repository moved, or access was removed): after 3 days the preview
+	// is deleted (owner's review of #1378, 3).
+	if _, err := e.Pool.Exec(ctx, `update previews set state = 'closed', closed_at = coalesce(closed_at, now()), remove_at = least(coalesce(remove_at, now()), now()),
+			reason = 'Stackstead could not read #' || number || ' for 3 days (the repository moved, or its access was removed).', updated_at = now()
+		where access_lost_at < $1 and (state <> 'closed' or remove_at > now())`, now.Add(-accessLasts)); err != nil {
+		return err
+	}
+	// Each pull request is read at least daily, so a missed delivery
+	// catches up (owner's review of #1378, 5).
+	if _, err := e.Pool.Exec(ctx, `update previews set sync_due = true
+		where not sync_due and read_at < $1 and (state <> 'closed' or environment_id is not null)`, now.Add(-24*time.Hour)); err != nil {
+		return err
+	}
 	// A request nobody answers lapses after 7 days.
 	if _, err := e.Pool.Exec(ctx, `update previews set state = 'not_approved', reason = 'Not approved in 7 days. The next push asks again.', updated_at = now()
 		where state = 'waiting_approval' and asked_at < $1`, now.Add(-requestLasts)); err != nil {
@@ -536,6 +628,16 @@ func (e *Engine) promote(ctx context.Context, id uuid.UUID) error {
 	if err != nil || p.state != StateWaiting {
 		return err
 	}
+	// An outside one goes on only with a live approval of the commit it is
+	// at: it asks again otherwise (owner's review of #1378, 4).
+	if p.outside && (p.approvedSHA != p.headSHA || p.approvedAt == nil || e.now().Sub(*p.approvedAt) >= approvalLasts) {
+		if _, err := tx.Exec(ctx, `update previews set state = 'waiting_approval', approved_sha = '', approved_at = null, asked_at = $2,
+				reason = '#' || number || ' ' || outside_reason || ' waits for an owner or admin to allow commit ' || left(head_sha, 7) || '.', updated_at = now()
+			where id = $1`, id, e.now()); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
 	r, err := Get(ctx, tx, p.ws, p.project)
 	if err != nil {
 		return err
@@ -549,8 +651,10 @@ func (e *Engine) promote(ctx context.Context, id uuid.UUID) error {
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `update previews set state = $2, reason = $3, updated_at = now() where id = $1 and (state, reason) is distinct from ($2, $3)`,
-		id, state, reason); err != nil {
+	if _, err := tx.Exec(ctx, `update previews set state = $2, reason = $3, updated_at = now(),
+			closed_at = case when $2 = 'closed' then coalesce(closed_at, now()) else closed_at end,
+			remove_at = case when $2 = 'closed' then now() else remove_at end
+		where id = $1 and (state, reason) is distinct from ($2, $3)`, id, state, reason); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

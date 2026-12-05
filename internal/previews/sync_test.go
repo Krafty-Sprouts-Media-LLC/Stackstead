@@ -19,18 +19,25 @@ import (
 
 // gh is a fake GitHub: the pull requests of repository 7 as they are now.
 type gh struct {
-	prs  map[int]github.PullRequest
-	err  error
-	read []int64 // repository ids asked for
+	prs   map[int]github.PullRequest
+	err   error
+	read  []int64 // repository ids asked for
+	insts []int64 // installations asked as
+	inst  int64   // the installation that can read it (0: 42)
 }
 
 func (g *gh) pull(_ context.Context, inst, repo int64, n int) (github.PullRequest, error) {
 	g.read = append(g.read, repo)
+	g.insts = append(g.insts, inst)
 	if g.err != nil {
 		return github.PullRequest{}, g.err
 	}
+	can := g.inst
+	if can == 0 {
+		can = 42
+	}
 	p, ok := g.prs[n]
-	if !ok || inst != 42 || repo != 7 {
+	if !ok || inst != can || repo != 7 {
 		return github.PullRequest{}, &github.Error{Status: 404, Message: "Not Found"}
 	}
 	return p, nil
