@@ -12,6 +12,9 @@
 -- deployment of a preview copy whose trigger is not 'preview', and no
 -- deployment has that trigger yet.
 
+-- Previews take no backups: the default backup policy is not attached to
+-- a preview copy's parts (00020 attaches it to every new part).
+
 -- +goose Up
 alter table previews
     add column build_sha text not null default '',
@@ -31,7 +34,36 @@ $$;
 create trigger deployments_preview_only before insert on deployments
     for each row execute function deployments_preview_only();
 
+-- +goose StatementBegin
+create or replace function backup_attach_default() returns trigger language plpgsql as $$
+begin
+	if new.restore_of is null and not exists (select 1 from environments where id = new.environment_id and pull_request is not null) then
+		insert into service_backup (service_id, policy_id, parts)
+		select new.id, p.id,
+			case when new.kind = 'database' then array['database', 'settings'] else array['volumes', 'settings'] end
+		from backup_policies p where p.workspace_id = new.workspace_id and p.is_default
+		on conflict (service_id) do nothing;
+	end if;
+	return new;
+end;
+$$;
+-- +goose StatementEnd
+
 -- +goose Down
+-- +goose StatementBegin
+create or replace function backup_attach_default() returns trigger language plpgsql as $$
+begin
+	if new.restore_of is null then
+		insert into service_backup (service_id, policy_id, parts)
+		select new.id, p.id,
+			case when new.kind = 'database' then array['database', 'settings'] else array['volumes', 'settings'] end
+		from backup_policies p where p.workspace_id = new.workspace_id and p.is_default
+		on conflict (service_id) do nothing;
+	end if;
+	return new;
+end;
+$$;
+-- +goose StatementEnd
 drop trigger deployments_preview_only on deployments;
 drop function deployments_preview_only();
 alter table previews drop column build_sha, drop column copy_outside, drop column not_run;

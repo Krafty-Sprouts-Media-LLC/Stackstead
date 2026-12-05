@@ -30,12 +30,7 @@ const (
 func PreviewSettings(s services.Settings) services.Settings {
 	s.Replicas = 1
 	s.Ports = nil
-	if s.MemoryBytes <= 0 || s.MemoryBytes > PreviewMemoryBytes {
-		s.MemoryBytes = PreviewMemoryBytes
-	}
-	if s.CPU <= 0 || s.CPU > PreviewCPU {
-		s.CPU = PreviewCPU
-	}
+	s.MemoryBytes, s.CPU = previewMemory(s.MemoryBytes), previewCPU(s.CPU)
 	if s.FromVars != nil {
 		s.FromVars = maps.Clone(s.FromVars)
 		delete(s.FromVars, services.FromMemory)
@@ -43,6 +38,20 @@ func PreviewSettings(s services.Settings) services.Settings {
 		delete(s.FromVars, services.FromReplicas)
 	}
 	return s
+}
+
+func previewMemory(b int64) int64 {
+	if b <= 0 || b > PreviewMemoryBytes {
+		return PreviewMemoryBytes
+	}
+	return b
+}
+
+func previewCPU(c float64) float64 {
+	if c <= 0 || c > PreviewCPU {
+		return PreviewCPU
+	}
+	return c
 }
 
 // PreviewCopy is a made preview copy.

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/previews"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
@@ -344,4 +345,57 @@ func TestMake_NoSecretFromProduction(t *testing.T) {
 		}
 	}
 	t.Fatal("no web in the copy")
+}
+
+// Review of step 4a: previews take no backups, and their databases are
+// capped like every part.
+func TestMake_DatabasesCappedAndNoBackups(t *testing.T) {
+	fl := following(t)
+	ctx := context.Background()
+	if _, err := fl.pool.Exec(ctx, `insert into backup_policies (id, workspace_id, name, every, keep_daily, is_default) values ($1, $2, 'Daily', 'day', 7, true)`,
+		uuid.Must(uuid.NewV7()), fl.ws); err != nil {
+		t.Fatal(err)
+	}
+	stg, err := projects.GetEnvironment(ctx, fl.pool, actions.Actor{Kind: actions.ActorSystem}, fl.ws, fl.stg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := fl.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := databases.Create(ctx, tx, fl.box, fl.ws, stg, "db", databases.Settings{Engine: "postgres", Version: "18", Archive: true, Timeline: "t1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `update services set settings = jsonb_set(settings, '{memoryBytes}', to_jsonb(4::bigint << 30)) where id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12)
+	fl.eng.CopiesDue(ctx)
+	env, _ := fl.copyOf(t, 12)
+	var backups int
+	_ = fl.pool.QueryRow(ctx, `select count(*) from service_backup b join services s on s.id = b.service_id where s.environment_id = $1`, env).Scan(&backups)
+	if backups != 0 {
+		t.Fatalf("%d of the preview's parts are backed up", backups)
+	}
+	list, _ := services.InEnvironment(ctx, fl.pool, fl.ws, env)
+	for _, s := range list {
+		if s.Kind != services.KindDatabase {
+			continue
+		}
+		ds, err := databases.Of(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Settings.MemoryBytes != deploys.PreviewMemoryBytes || s.Settings.CPU != deploys.PreviewCPU || ds.Archive || ds.Timeline != "" {
+			t.Fatalf("preview database: memory %d cpu %v archive %v %q", s.Settings.MemoryBytes, s.Settings.CPU, ds.Archive, ds.Timeline)
+		}
+		return
+	}
+	t.Fatal("the preview has no database")
 }

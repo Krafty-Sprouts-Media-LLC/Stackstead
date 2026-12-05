@@ -89,6 +89,21 @@ func copyEnv(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions.Call, f
 			if err != nil {
 				return actions.Result{}, nil, err
 			}
+			if preview {
+				// The preview limits, as for every part (the source's when lower).
+				if _, err := tx.Exec(ctx, `update services set settings = jsonb_set(jsonb_set(settings, '{memoryBytes}', to_jsonb($2::bigint)), '{cpu}', to_jsonb($3::float8))
+					where id = $1`, id, previewMemory(s.Settings.MemoryBytes), previewCPU(s.Settings.CPU)); err != nil {
+					return actions.Result{}, nil, err
+				}
+				// Previews take no backups: a new PostgreSQL database sends
+				// each change off the server from its first start, so a
+				// preview's is made without that.
+				cmd, _ := json.Marshal(databases.StatementsCommand)
+				if _, err := tx.Exec(ctx, `update services set settings = jsonb_set(jsonb_set(settings #- '{database,timeline}', '{database,archive}', 'false'), '{command}', $2::jsonb)
+					where id = $1 and settings -> 'database' ->> 'archive' = 'true'`, id, cmd); err != nil {
+					return actions.Result{}, nil, err
+				}
+			}
 			newSvc[s.ID] = id
 			copied = append(copied, s.Name+" (new and empty)")
 			continue
@@ -116,6 +131,13 @@ func copyEnv(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions.Call, f
 			return actions.Result{}, nil, err
 		}
 		copied = append(copied, s.Name)
+	}
+	if preview {
+		// Previews take no backups (00130 keeps the default policy off
+		// them; this holds whatever attached one).
+		if _, err := tx.Exec(ctx, `delete from service_backup where service_id in (select id from services where environment_id = $1)`, env); err != nil {
+			return actions.Result{}, nil, err
+		}
 	}
 	// Links between the copied apps and databases, each made when the
 	// original was: the first linked keeps DATABASE_URL (#1257).
