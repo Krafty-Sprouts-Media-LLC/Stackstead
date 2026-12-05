@@ -37,6 +37,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -244,6 +245,14 @@ func (u *Users) targetOf(ctx context.Context, ws, databaseID, appID uuid.UUID) (
 
 // job runs one user job and gives its answer, or the reason it failed.
 func (u *Users) job(ctx context.Context, t target, j proto.DBUserJob) (proto.DBUserResult, error) {
+	// No user job reaches a database a move has locked (#546), whoever
+	// asks: a make or an ensure would give a part back the writes the
+	// quiet time took. The move sends its own to the new server.
+	if l, err := moves.OfServices(ctx, u.Pool, t.dbID); err != nil {
+		return proto.DBUserResult{}, err
+	} else if l != nil {
+		return proto.DBUserResult{}, heldError(l.Say(HeldWords))
+	}
 	j.Database = t.ref
 	jctx, cancel := context.WithTimeout(ctx, userJobWait+30*time.Second)
 	defer cancel()
@@ -264,6 +273,17 @@ func (u *Users) job(ctx context.Context, t target, j proto.DBUserJob) (proto.DBU
 	}
 	return out, nil
 }
+
+// HeldWords say why a moving database's users are left alone.
+const HeldWords = "Its database users are left as they are until the move ends."
+
+// heldError is a user job not sent because a move has locked the database's
+// environment. Like errStarting nothing was tried, so the loops try again
+// later; its words say why.
+type heldError string
+
+func (e heldError) Error() string        { return string(e) }
+func (e heldError) Is(target error) bool { return target == errStarting }
 
 // errStarting is a job that found PostgreSQL not taking connections yet (a
 // first start or a restart). Nothing was tried, so it is not a failure of
@@ -303,6 +323,7 @@ func (u *Users) makeMissing(ctx context.Context) error {
 		where d.settings->'database'->>'engine' = 'postgres' and d.status = 'running'
 		and not exists (select 1 from database_users x where x.database_id = l.database_id and x.service_id = l.service_id
 			and x.active and (x.made_at is not null or x.proof_at > $1))
+		and `+moves.NotMovingSQL("d.environment_id")+` -- held until the move ends (#546)
 		order by l.created_at`, u.now().Add(-proveAgainAfter))
 	if err != nil {
 		return err
@@ -463,7 +484,10 @@ func (u *Users) proveDue(ctx context.Context) error {
 	rows, err := u.Pool.Query(ctx, `select x.workspace_id, x.database_id, x.service_id, x.id, x.name from database_users x
 		join services d on d.id = x.database_id join services s on s.id = x.service_id
 		where x.active and x.made_at is not null and x.unlinked_at is null and d.status = 'running' and s.status = 'running'
-		and (x.proof_at is null or x.proof_at < $1 or (x.proof_error <> '' and x.proof_at < $2))`,
+		and (x.proof_at is null or x.proof_at < $1 or (x.proof_error <> '' and x.proof_at < $2))
+		-- A failed proof sends DBUserEnsure, which would give a part back the
+		-- writes a move's quiet time took (#546): none while it is open.
+		and `+moves.NotMovingSQL("d.environment_id"),
 		now.Add(-ProveEvery), now.Add(-proveAgainAfter))
 	if err != nil {
 		return err
@@ -585,7 +609,7 @@ func (u *Users) removeUnused(ctx context.Context) error {
 	// (its new copies have the new address).
 	rows, err := u.Pool.Query(ctx, `select x.workspace_id, x.database_id, coalesce(x.service_id, '00000000-0000-0000-0000-000000000000'), x.id, x.name
 		from database_users x join services d on d.id = x.database_id left join services s on s.id = x.service_id
-		where d.status = 'running' and (
+		where d.status = 'running' and `+moves.NotMovingSQL("d.environment_id")+` and (
 			(x.unlinked_at is not null and (s.id is null or s.status <> 'running' or exists (
 				select 1 from deployments p where x.service_id = any(p.service_ids) and p.status = 'succeeded' and p.started_at > x.unlinked_at)))
 			-- A user a password change left behind, once nothing runs with it.
@@ -766,6 +790,9 @@ func registerRetryAction(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			if err := moves.Refuse(ctx, tx, HeldWords, db.ID); err != nil {
+				return actions.Result{}, err
+			}
 			var app string
 			err = tx.QueryRow(ctx, `select s.name from database_links l join services s on s.id = l.service_id
 				where l.database_id = $1 and l.service_id = $2 and s.workspace_id = $3`, db.ID, in.ServiceID, c.WorkspaceID).Scan(&app)
@@ -814,6 +841,10 @@ func (u *Users) Retry(ctx context.Context, ws, databaseID, appID uuid.UUID) erro
 		return err
 	}
 	if _, err := u.job(ctx, t, proto.DBUserJob{Op: proto.DBUserEnsure, User: name, Password: pw}); err != nil {
+		var held heldError
+		if errors.As(err, &held) {
+			return held
+		}
 		if errors.Is(err, errStarting) {
 			return errors.New(StartingWords(t.dbName))
 		}

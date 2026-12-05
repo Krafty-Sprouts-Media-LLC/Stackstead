@@ -27,6 +27,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -221,11 +222,15 @@ type attached struct {
 	// stopped is a database held stopped (#1034): nothing runs to copy,
 	// and its data cannot change until it starts again.
 	stopped bool
+	// moving is a part of an environment a move has locked (#546): no
+	// scheduled backups until the move ends.
+	moving bool
 }
 
 func (s *Scheduler) attachments(ctx context.Context, ws *uuid.UUID, service *uuid.UUID) ([]attached, error) {
 	rows, err := s.d.Pool.Query(ctx, `select b.service_id, s.workspace_id, s.environment_id, coalesce(e.server_id, '00000000-0000-0000-0000-000000000000'),
-			s.name, s.kind, coalesce(jsonb_array_length(s.settings->'volumes'), 0), b.parts, (s.kind = 'database' and coalesce((s.settings->>'paused')::boolean, false)), `+policyCols+`
+			s.name, s.kind, coalesce(jsonb_array_length(s.settings->'volumes'), 0), b.parts, (s.kind = 'database' and coalesce((s.settings->>'paused')::boolean, false)),
+			not `+moves.NotMovingSQL("s.environment_id")+`, `+policyCols+`
 		from service_backup b join services s on s.id = b.service_id join environments e on e.id = s.environment_id
 		join backup_policies p on p.id = b.policy_id
 		where s.restore_of is null and ($1::uuid is null or s.workspace_id = $1) and ($2::uuid is null or s.id = $2)
@@ -236,7 +241,7 @@ func (s *Scheduler) attachments(ctx context.Context, ws *uuid.UUID, service *uui
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (attached, error) {
 		var a attached
 		p := &a.policy
-		err := r.Scan(&a.service, &a.ws, &a.env, &a.server, &a.name, &a.kind, &a.volumes, &a.parts, &a.stopped,
+		err := r.Scan(&a.service, &a.ws, &a.env, &a.server, &a.name, &a.kind, &a.volumes, &a.parts, &a.stopped, &a.moving,
 			&p.ID, &p.WorkspaceID, &p.Name, &p.Every, &p.Hours, &p.At, &p.At2, &p.Days, &p.MonthDay, &p.KeepHourly, &p.KeepDaily, &p.KeepWeekly, &p.KeepMonthly, &p.IsDefault, &p.StorageIDs)
 		return a, err
 	})
@@ -282,6 +287,9 @@ func (s *Scheduler) queueDue(ctx context.Context, now time.Time) error {
 		return err
 	}
 	for _, a := range list {
+		if a.moving {
+			continue // the move ends first (#546)
+		}
 		slot := a.policy.lastSlot(a.service, now)
 		var done bool
 		if err := s.d.Pool.QueryRow(ctx, `select exists (select 1 from backup_runs where service_id = $1 and trigger = 'schedule'
