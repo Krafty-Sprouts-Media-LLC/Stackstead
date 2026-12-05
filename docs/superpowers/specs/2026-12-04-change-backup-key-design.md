@@ -132,8 +132,8 @@ The code that has to learn generations:
   changes:
   - `pitrrestore.go:219` (the generation of each prefix it fetches);
   - `kit.go:92` (the current generation);
-  - `deleted.go:772` (the generation the deleted app's backups were made with, and the earlier
-    one while kept);
+  - `deleted.go:772` (the **current** generation: restic always opens with the current
+    password, which opens every point, old or new)
   - `generations.go:456` and `:531`;
   - `keys.go:248`, `ShareKey`'s wrap of the holder (each generation it is sharing);
   - `backup_handlers.go:255`;
@@ -144,7 +144,10 @@ The code that has to learn generations:
   - `storages.go:366`, which feeds the storage check that runs `restic init` on a missing
     repository (`agent/backup.go:311-314`): it asks for the **current** generation, so a storage
     added after a change is never set up with the retired key;
-  - `restore.go:523` (the generation the points were made with);
+  - `restore.go:523` (the **current** generation; restic restores, `JobBackupRestore` included,
+    always use `backup_key_generation`, because step 6 removes the old password and the current
+    one opens every point. Only WAL fetches, `pitrrestore.go:219` and the `pitr.go` lookups, use
+    the generation of the prefix they read);
   - `scheduler.go:467` and `:728` (the current generation).
 
   The existence checks ("does this server have a wrap") ask: `scheduler.go:309`, `:392`, `:409`
@@ -261,6 +264,8 @@ It goes on the workspace's Settings, Backups, on the existing recovery kit line,
 - "Use a key from a recovery kit" on a control server restored from before the change opens
   every storage. A wrong kit is refused.
 - A server joining mid-change gets both generations.
+- After a change and step 6, a point made before the change restores, from the app and from a
+  deleted app, with the current generation.
 - At the switch, WAL moves to the new prefix and key first, then the new base is taken. A restore
   to a second before the switch, to one between the switch and the end of the new base, and to
   one after it all work, the middle one fetching from both prefixes with both keys.
