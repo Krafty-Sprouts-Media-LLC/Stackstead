@@ -480,3 +480,62 @@ func TestOOM_ChildCgroupCountsAsTheContainer(t *testing.T) {
 	h.vm++
 	want(t, h.settled(), proto.OOMKill{Job: "builder", Kills: 1, AtLimit: true})
 }
+
+// What the counters explained beyond the count is carried one sample only:
+// a later kill outside the apps is still told (second review of #1357).
+func TestOOM_SurplusLastsOneSample(t *testing.T) {
+	h := newOOMHost(t)
+	c := web(180, 1<<30)
+	h.add(c, false)
+	h.sample()
+	h.counters(c.ID, false, 1, 1) // the count does not rise: a surplus of 1
+	h.sample()
+	for range 3 {
+		h.sample()
+	}
+	h.vm++
+	h.avail = 10_000
+	want(t, h.settled(), proto.OOMKill{Kills: 1})
+}
+
+// A copy restarted in place whose new cgroup Docker's oom event already read
+// is not counted again from 0.
+func TestOOM_RestartReadByTheEventCountsOnce(t *testing.T) {
+	h := newOOMHost(t)
+	c := web(181, 1<<30)
+	h.add(c, false)
+	h.counters(c.ID, false, 3, 3)
+	h.sample()
+	started := h.now.Add(2 * time.Second)
+	h.running[0].Pid, h.running[0].StartedAt = 182, started
+	h.file(filepath.Join(h.pr, "182", "cgroup"), "0::/system.slice/docker-"+c.ID+".scope\n")
+	h.counters(c.ID, false, 1, 1)
+	h.w.OnOOM(docker.OOM{ID: c.ID, ServiceID: svcWeb, At: started.Add(3 * time.Second)})
+	h.vm++
+	want(t, h.settled(), proto.OOMKill{ServiceID: svcWeb, Kills: 1, AtLimit: true})
+}
+
+// A copy that died, restarted in place and lost more next sample: each
+// sample's kills are counted once, with their own names.
+func TestOOM_DiedThenRestartedInPlace(t *testing.T) {
+	h := newOOMHost(t)
+	c := web(183, 1<<30)
+	path := h.add(c, false)
+	h.sample()
+	// Killed and gone before any read.
+	_ = os.RemoveAll(filepath.Join(h.cg, "system.slice", "docker-"+c.ID+".scope"))
+	h.w.Exited(docker.Exit{ID: c.ID, ServiceID: svcWeb, At: h.now.Add(4 * time.Second), ExitCode: 137, OOMKilled: true})
+	h.vm++
+	h.kmsg = []string{line("CONSTRAINT_MEMCG", path, "php-fpm")}
+	// Restarted in place before the read.
+	h.running[0].Pid, h.running[0].StartedAt = 184, h.now.Add(6*time.Second)
+	h.file(filepath.Join(h.pr, "184", "cgroup"), "0::"+path+"\n")
+	h.counters(c.ID, false, 0, 0)
+	want(t, h.sample())
+	// The next sample: two workers of the new copy at its cap.
+	h.counters(c.ID, false, 1, 2)
+	h.vm += 2
+	h.kmsg = []string{line("CONSTRAINT_MEMCG", path, "php-fpm"), line("CONSTRAINT_MEMCG", path, "php-fpm")}
+	want(t, h.sample(), proto.OOMKill{ServiceID: svcWeb, Process: "php-fpm", Kills: 1, AtLimit: true})
+	want(t, h.sample(), proto.OOMKill{ServiceID: svcWeb, Process: "php-fpm", Kills: 2, AtLimit: true})
+}

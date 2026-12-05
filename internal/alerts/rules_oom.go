@@ -35,21 +35,29 @@ const (
 // caller does not call it then) and while its Crashing alert is open.
 func (r *Rules) oomKillRule(ctx context.Context, s watched, now time.Time) error {
 	var atCap, wide int64
-	var last *time.Time
+	var last, first *time.Time
+	since := r.since(ctx, s.id, now, oomWindow)
 	if err := r.pool().QueryRow(ctx, `select coalesce(sum(kills) filter (where at_limit and greatest(at, received_at) > $2), 0),
-			coalesce(sum(kills) filter (where not at_limit and greatest(at, received_at) > $2), 0), max(greatest(at, received_at))
+			coalesce(sum(kills) filter (where not at_limit and greatest(at, received_at) > $2), 0), max(greatest(at, received_at)),
+			min(at) filter (where greatest(at, received_at) > $2)
 		from oom_kills where service_id = $1 and greatest(at, received_at) > $3 and greatest(at, received_at) <= $4`,
-		s.id, r.since(ctx, s.id, now, oomWindow), now.Add(-oomQuiet), now).Scan(&atCap, &wide, &last); err != nil {
+		s.id, since, now.Add(-oomQuiet), now).Scan(&atCap, &wide, &last, &first); err != nil {
 		return err
 	}
 	if last == nil {
 		return r.E.Clear(ctx, &s.ws, KindOOMKill, s.id)
 	}
 	// A copy that died of memory is Crashing's to tell, as it always was:
-	// its kill is not told again here.
+	// its kill is not told again here. Deaths are looked for back to the
+	// first kill counted, less a minute, so a sample held while the control
+	// server was away brings its deaths with its kills.
+	from := since
+	if first != nil && first.Add(-time.Minute).Before(from) {
+		from = first.Add(-time.Minute)
+	}
 	var died int64
 	if err := r.pool().QueryRow(ctx, `select count(*) from service_deaths where service_id = $1 and oom_killed and at > $2 and at <= $3`,
-		s.id, r.since(ctx, s.id, now, oomWindow), now).Scan(&died); err != nil {
+		s.id, from, now).Scan(&died); err != nil {
 		return err
 	}
 	if atCap+wide <= died {

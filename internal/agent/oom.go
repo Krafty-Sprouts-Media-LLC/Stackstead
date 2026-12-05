@@ -97,6 +97,7 @@ type oomTarget struct {
 	oom, kill        int64  // its counters at the last read
 	read             bool   // the counters were read once (the baseline)
 	lastKill         time.Time
+	readAt           time.Time // when its counters were last read
 	gone             time.Time
 }
 
@@ -240,6 +241,9 @@ func oomJob(serviceID, job string) string {
 func (w *OOMWatch) Sample(ctx context.Context) []proto.OOMKill {
 	var running []docker.Running
 	var listed bool
+	// Taken before the list, so a container that starts while Docker is
+	// asked counts from 0 at its first read in the next sample.
+	listedAt := w.now()
 	if w.Targets != nil {
 		var err error
 		running, err = w.Targets(ctx)
@@ -288,7 +292,7 @@ func (w *OOMWatch) Sample(ctx context.Context) []proto.OOMKill {
 		out = w.settle(w.prev)
 	}
 	w.prev = &closed
-	w.last = now
+	w.last = listedAt
 	// Lines no round took by now are dropped.
 	w.lines = slices.DeleteFunc(w.lines, func(l kmsgLine) bool { return l.n < closed.n })
 	return out
@@ -314,14 +318,18 @@ func (w *OOMWatch) follow(running []docker.Running, now time.Time) {
 			continue
 		}
 		nt := &oomTarget{id: r.ID, service: r.ServiceID, job: oomJob(r.ServiceID, r.Job), capped: r.Memory > 0, pid: r.Pid, path: path, v1: v1}
-		if !w.last.IsZero() && r.StartedAt.After(w.last) {
+		if t != nil && t.path == path && !r.StartedAt.IsZero() && t.readAt.After(r.StartedAt) {
+			// Docker's events already read the new cgroup since it started:
+			// keep what they read, or those kills count twice.
+			nt.oom, nt.kill, nt.read, nt.lastKill, nt.readAt = t.oom, t.kill, t.read, t.lastKill, t.readAt
+		} else if !w.last.IsZero() && r.StartedAt.After(w.last) {
 			// Started (or restarted in place, with a new cgroup) since the
 			// last sample: its counters began at 0, so a kill before this
 			// first read still counts.
 			nt.read = true
 		} else if t != nil && t.path == path {
 			// Running since before the last sample: keep what was read.
-			nt.oom, nt.kill, nt.read, nt.lastKill = t.oom, t.kill, t.read, t.lastKill
+			nt.oom, nt.kill, nt.read, nt.lastKill, nt.readAt = t.oom, t.kill, t.read, t.lastKill, t.readAt
 		}
 		w.tracked[r.ID] = nt
 	}
@@ -403,7 +411,7 @@ func (w *OOMWatch) readCounters(t *oomTarget, at time.Time) {
 	}
 	oom := vals["oom"]
 	if !t.read {
-		t.oom, t.kill, t.read = oom, kill, true
+		t.oom, t.kill, t.read, t.readAt = oom, kill, true, at
 		return
 	}
 	dk, do := kill-t.kill, oom-t.oom
@@ -413,7 +421,7 @@ func (w *OOMWatch) readCounters(t *oomTarget, at time.Time) {
 	if oom < t.oom {
 		do = oom
 	}
-	t.oom, t.kill = oom, kill
+	t.oom, t.kill, t.readAt = oom, kill, at
 	if dk <= 0 {
 		return
 	}
@@ -599,7 +607,13 @@ func (w *OOMWatch) settle(r *oomRound) []proto.OOMKill {
 		t := g.t
 		// Every line of its own is its kill: a copy at its cap often loses
 		// several processes before it dies.
-		if lines := w.take(t, 1<<30, upTo); len(lines) > 0 {
+		// Lines read after this sample may be a restarted copy's own (the
+		// same id): at most one of them is taken, for a line read late.
+		lines := w.take(t, 1<<30, r.n)
+		if len(lines) == 0 {
+			lines = w.take(t, 1, upTo)
+		}
+		if len(lines) > 0 {
 			for _, l := range lines {
 				add(t, l.task, l.atCap(), 1)
 			}
@@ -610,21 +624,28 @@ func (w *OOMWatch) settle(r *oomRound) []proto.OOMKill {
 		}
 	}
 	// 4. What is left of the server's count: outside every known container.
-	if !r.vmKnown {
-		w.surplus = 0
-	} else if left := r.vm - explained - w.surplus; left <= 0 {
-		w.surplus = -left
-	} else {
-		w.surplus = 0
+	// The surplus lives one sample: what this sample's counters explained
+	// beyond its count is taken off the next sample's leftover only.
+	carry := w.surplus
+	w.surplus = 0
+	if r.vmKnown && explained > r.vm {
+		w.surplus = explained - r.vm
+	}
+	if left := r.vm - explained - carry; r.vmKnown && left > 0 {
 		// Lines read with this sample first, then the next one's. A line of
-		// a known container is that container's (its first read was only a
-		// baseline, or it was gone), with its own constraint.
+		// a known container read with this sample is that container's (its
+		// first read was only a baseline, or it was gone), with its own
+		// constraint; one read later may be its next kill, counted then.
 		for _, until := range []int{r.n, upTo} {
 			w.lines = slices.DeleteFunc(w.lines, func(l kmsgLine) bool {
 				if left == 0 || l.n > until {
 					return false
 				}
-				add(w.owner(l.memcg), l.task, l.atCap(), 1)
+				owner := w.owner(l.memcg)
+				if owner != nil && l.n > r.n {
+					return false
+				}
+				add(owner, l.task, l.atCap(), 1)
 				left--
 				return true
 			})

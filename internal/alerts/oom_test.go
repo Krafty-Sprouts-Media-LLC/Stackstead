@@ -194,3 +194,23 @@ func TestOOMKillFromAHeldSample(t *testing.T) {
 		t.Fatal("held kills raised nothing when they arrived")
 	}
 }
+
+// A held sample's kill that ended a copy is Crashing's, though the death
+// happened over 5 minutes before it arrived.
+func TestOOMKillHeldDeathIsCrashings(t *testing.T) {
+	w := newRWorld(t)
+	w.tick(t, time.Minute)
+	held := w.now.Add(-12 * time.Minute)
+	if _, err := w.pool.Exec(context.Background(), `insert into service_deaths (service_id, server_id, at, exit_code, container, oom_killed)
+		values ($1, $2, $3, 137, 'c-held', true)`, w.svc, w.server, held); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pool.Exec(context.Background(), `insert into oom_kills (server_id, service_id, at, process, kills, at_limit, received_at)
+		values ($1, $2, $3, 'node', 1, true, $4)`, w.server, w.svc, held, w.now); err != nil {
+		t.Fatal(err)
+	}
+	w.tick(t, 30*time.Second)
+	if w.ever(t, alerts.KindOOMKill) != 0 {
+		t.Fatal("a held kill that ended a copy opened Out of memory")
+	}
+}
