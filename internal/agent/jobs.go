@@ -122,6 +122,8 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 		return r.dbUser(ctx, j)
 	case proto.JobDBMake:
 		return r.dbMake(ctx, j)
+	case proto.JobMoveCheck:
+		return r.moveCheck(ctx, j)
 	case proto.JobFiles:
 		// A Files job ends at its own time limit, even if the control
 		// server's word to stop never arrives (#1139).

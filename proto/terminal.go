@@ -149,6 +149,9 @@ type HelperCaps struct {
 	// secret are refused, and it answers stat. The control server sends no
 	// Files change to a helper without it.
 	FilesGuard bool `json:"filesGuard,omitempty"`
+	// MoveCheck: the helper answers JobMoveCheck and DBUserGive (#546). A
+	// move needs it on both servers; the quiet time's lease comes later.
+	MoveCheck bool `json:"moveCheck,omitempty"`
 }
 
 // TakesWindowedStreams reports whether the helper queues and acknowledges

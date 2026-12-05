@@ -32,6 +32,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/investigate"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/mcp"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/movecheck"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/previews"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
@@ -118,6 +119,9 @@ type Deps struct {
 	// LogJobs runs log search jobs on helpers (the deploy engine); it
 	// enables searching kept output.
 	LogJobs LogJobs
+	// Moves checks a move of an app to another server (#546); nil turns
+	// the check off.
+	Moves *movecheck.Checker
 	// OwnLog is the control server's own log (#880); nil answers that none
 	// is kept. OwnSecrets are the secrets the control server is started
 	// with (its database password, its master key), hidden in it as well as
@@ -434,6 +438,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	s.mountServiceMetrics(h)
 	s.mountDatabaseTools(h)
 	s.mountDatabaseMore(h)
+	s.mountMoves(h)
 	s.mountPITR(h)
 	s.mountDatabaseUsers(h)
 	s.mountDatabaseUpgrades(h)

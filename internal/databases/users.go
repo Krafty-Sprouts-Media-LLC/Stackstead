@@ -122,6 +122,17 @@ func SetsOwnAddress(ctx context.Context, q db.Querier, wsID, appID uuid.UUID, ke
 	return own, err
 }
 
+// OwnAddress says whether app sets its own address for the database (the
+// variable Stackstead would fill): Stackstead then leaves its user alone
+// and cannot tell which user it signs in as.
+func OwnAddress(ctx context.Context, q db.Querier, wsID, databaseID, appID uuid.UUID) (bool, error) {
+	key, err := addressKey(ctx, q, wsID, databaseID, appID)
+	if err != nil {
+		return false, err
+	}
+	return SetsOwnAddress(ctx, q, wsID, appID, key)
+}
+
 // addressKey is the variable a database's address goes in for an app: the
 // first linked PostgreSQL gets DATABASE_URL, the others DATABASE_URL_<NAME>
 // (as Automatic fills them in).
