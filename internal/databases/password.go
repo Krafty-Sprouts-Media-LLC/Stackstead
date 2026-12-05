@@ -30,6 +30,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -66,6 +67,9 @@ func registerPasswordAction(reg *actions.Registry) {
 			}
 			db, _, err := getDatabase(ctx, tx, c, in.DatabaseID)
 			if err != nil {
+				return actions.Result{}, err
+			}
+			if err := moves.Refuse(ctx, tx, HeldWords, db.ID); err != nil {
 				return actions.Result{}, err
 			}
 			var x AppUser

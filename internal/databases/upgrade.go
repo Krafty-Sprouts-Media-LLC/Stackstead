@@ -27,6 +27,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -153,6 +154,9 @@ func versionNumber(v string) int {
 // try as running. Both database.upgrade (a new major version) and
 // database.upgrade.rehearse come here.
 func startRehearsal(ctx context.Context, tx pgx.Tx, c actions.Call, s services.Service, d Settings, version string) (actions.Result, error) {
+	if err := moves.Refuse(ctx, tx, "Upgrades wait until the move ends.", s.ID); err != nil {
+		return actions.Result{}, err
+	}
 	if d.Engine != Postgres {
 		return actions.Result{}, actions.Invalid(s.Name + " is not PostgreSQL; only PostgreSQL has major versions to move between.")
 	}

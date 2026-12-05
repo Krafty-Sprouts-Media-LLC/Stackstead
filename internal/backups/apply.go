@@ -34,6 +34,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -784,6 +785,9 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			if err := refuseStopped(ctx, tx, c.WorkspaceID, restoreServices(x)); err != nil {
 				return actions.Result{}, err
 			}
+			if err := moves.Refuse(ctx, tx, "Restores wait until the move ends.", restoreServices(x)...); err != nil {
+				return actions.Result{}, err
+			}
 			if x.State != RestoreReady {
 				return actions.Result{}, actions.Invalid("This restore can't be applied now: it is " + x.State + ".")
 			}
@@ -858,6 +862,9 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 				return actions.Result{}, err
 			}
 			if err := refuseStopped(ctx, tx, c.WorkspaceID, restoreServices(x)); err != nil {
+				return actions.Result{}, err
+			}
+			if err := moves.Refuse(ctx, tx, "Undo waits until the move ends.", restoreServices(x)...); err != nil {
 				return actions.Result{}, err
 			}
 			if (x.State != RestoreApplied && x.State != RestoreFailed) || len(x.detail.Previous) == 0 {

@@ -30,6 +30,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -62,6 +63,7 @@ const (
 	EndOldHelper = "old-helper" // the server's helper is older than terminals
 	EndTooMany   = "too-many"   // 3 open already
 	EndPage      = "page"       // the page closed
+	EndMoving    = "moving"     // a move locked the database's app (#546)
 )
 
 // Hub carries messages and frames to helpers (fleet.Hub).
@@ -297,6 +299,18 @@ func (m *Manager) refuse(ctx context.Context, q db.Querier, a actions.Actor, inf
 	}
 	if !a.Role.AtLeast(tenancy.RoleDeveloper) {
 		return &Refusal{Reason: EndAccess, Words: "Opening a terminal in an app needs the developer role or higher. Your role is " + string(a.Role) + "."}
+	}
+	// A database terminal runs as the database's main user, which a move's
+	// quiet time cannot stop: what it wrote would be lost (#546). The
+	// recheck ends one that is open when the move starts.
+	if info.Kind == proto.TermPart && info.Engine != "" {
+		l, err := moves.OfServices(ctx, q, info.ServiceID)
+		if err != nil {
+			return &Refusal{Reason: EndFailed, Words: "Could not check " + info.Part + " just now. Try again in a moment."}
+		}
+		if l != nil {
+			return &Refusal{Reason: EndMoving, Words: l.Say("The database terminal opens again when the move ends.")}
+		}
 	}
 	var on bool
 	var by *string
@@ -608,6 +622,8 @@ func endPhrase(reason string) string {
 		return "nothing was running"
 	case EndPage:
 		return "the page closed"
+	case EndMoving:
+		return "the app started moving"
 	}
 	return "it could not start"
 }
@@ -635,6 +651,8 @@ func (m *Manager) wordsFor(i Info, reason, detail string) string {
 		return "Nothing is running, so there is nothing to open a shell in."
 	case EndPage:
 		return pageWords
+	case EndMoving:
+		return detail
 	}
 	w := "The terminal could not start on " + i.ServerName + "."
 	if detail != "" {
@@ -808,7 +826,11 @@ func (m *Manager) CheckNow(ctx context.Context) {
 			continue
 		}
 		if r := m.stillAllowed(ctx, s); r != nil {
-			s.end(r.Reason, m.wordsFor(s.Info, r.Reason, ""), true)
+			detail := ""
+			if r.Reason == EndMoving {
+				detail = r.Words // the move's own words
+			}
+			s.end(r.Reason, m.wordsFor(s.Info, r.Reason, detail), true)
 		}
 	}
 }
