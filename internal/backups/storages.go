@@ -358,12 +358,18 @@ func (d *Deps) check(ctx context.Context, q db.Querier, ws uuid.UUID, s Storage)
 	if err := d.EnsureKey(ctx, q, ws); err != nil {
 		return 0, nil, err.Error()
 	}
-	server, err := d.onlineHolder(ctx, q, ws)
+	// The current generation: a storage added after a key change is set up
+	// (restic init) with the key in use, never a retired one (#251).
+	gen, err := KeyGeneration(ctx, q, ws)
 	if err != nil {
 		return 0, nil, err.Error()
 	}
-	var wrapped []byte
-	if err := q.QueryRow(ctx, `select wrapped from backup_key_wraps where workspace_id = $1 and server_id = $2`, ws, server).Scan(&wrapped); err != nil {
+	server, err := d.onlineHolder(ctx, q, ws, gen)
+	if err != nil {
+		return 0, nil, err.Error()
+	}
+	wrapped, err := wrapAt(ctx, q, ws, server, gen)
+	if err != nil {
 		return 0, nil, ErrNoWrap.Error()
 	}
 	secret, err := d.secretOf(s)

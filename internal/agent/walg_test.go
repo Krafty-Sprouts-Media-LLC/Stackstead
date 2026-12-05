@@ -567,3 +567,37 @@ func TestOldTimelineKeptWhileItHoldsUnsentChanges(t *testing.T) {
 		t.Fatal("an old timeline with nothing left to send kept its folder")
 	}
 }
+
+// WAL-G gets the key in a settings file only root can read, for that one
+// run, never in its environment, where a process listing shows it (#251).
+func TestWALGKeyOnlyInASettingsFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "wal-g"), []byte("#!/bin/sh\nenv\necho \"ARGS $*\"\necho \"MODE $(stat -c %a \"$2\")\"\ncat \"$2\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := &agent.WALG{Dir: dir}
+	key := bytes.Repeat([]byte{7}, agent.WALGKeySize)
+	env, err := agent.WALGEnv(key, walgRepo, "stackstead/wal/db1/0a1", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := w.Run(context.Background(), env, "backup-list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(out)
+	envPart, rest, _ := strings.Cut(text, "ARGS ")
+	if strings.Contains(envPart, hex.EncodeToString(key)) || strings.Contains(envPart, walgRepo.SecretKey) {
+		t.Fatalf("a secret reached WAL-G's environment:\n%s", envPart)
+	}
+	if !strings.HasPrefix(rest, "--config ") || !strings.Contains(rest, " backup-list") || !strings.Contains(rest, "MODE 600") {
+		t.Fatalf("WAL-G was run as %q", rest)
+	}
+	if !strings.Contains(rest, hex.EncodeToString(key)) {
+		t.Fatal("the settings file lacks the key")
+	}
+	left, _ := filepath.Glob(filepath.Join(dir, ".walg-*.json"))
+	if len(left) != 0 {
+		t.Fatalf("settings files left behind: %v", left)
+	}
+}
