@@ -194,6 +194,23 @@ func (s *Store) ResetTOTP(ctx context.Context, q db.Querier, userID uuid.UUID) (
 	return email, err
 }
 
+// DisableTOTP turns off the person's own two-step sign-in: the secret is
+// forgotten. It changes nothing and returns ErrTOTPOff when it was already
+// off, so two presses at once change it once (#36).
+func (s *Store) DisableTOTP(ctx context.Context, q db.Querier, userID uuid.UUID) (string, error) {
+	var email string
+	err := s.q(q).QueryRow(ctx,
+		`update users set totp_secret_sealed = null, totp_enabled = false, totp_last_step = null
+		 where id = $1 and totp_enabled returning email`, userID).Scan(&email)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrTOTPOff
+	}
+	return email, err
+}
+
+// ErrTOTPOff means two-step sign-in is already off.
+var ErrTOTPOff = errors.New("Two-step sign-in is already off.") //nolint:staticcheck // user-facing sentence
+
 // CreatePasswordLink stores a single-use password token for a person and
 // returns the token (kept only as a hash) and the person's email. The
 // person's other open links, from an admin or from "Forgot your password?",

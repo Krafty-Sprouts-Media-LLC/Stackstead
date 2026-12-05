@@ -446,6 +446,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	alertEngine := &alerts.Engine{Pool: pool, Notify: notifyDeps, Now: time.Now, Logf: logf}
 	// A channel that cannot deliver opens its own alert (notify never imports alerts).
 	notifyDeps.Trouble, notifyDeps.Fine = alertEngine.ChannelTrouble, alertEngine.ChannelFine
+	notifyDeps.SecurityUndelivered = alertEngine.SecurityUndelivered
 	// "Assistant paused" ends when the month turns, asked or not.
 	go func() {
 		t := time.NewTicker(time.Hour)

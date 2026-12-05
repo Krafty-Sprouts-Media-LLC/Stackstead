@@ -98,6 +98,10 @@ type Deps struct {
 	// Fine, when set, is told that a channel that had trouble delivers
 	// again (or was removed), to clear that alert.
 	Fine func(ctx context.Context, ch Channel)
+	// SecurityUndelivered, when set, is told that a security notice gave
+	// up after maxTries: the brain records an alert and an Activity line,
+	// so a notice that never arrived is seen (#36).
+	SecurityUndelivered func(ctx context.Context, u Undelivered)
 	// Probe, when set, is the port test a mail test runs first (ProbePorts).
 	Probe func(ctx context.Context, host string) (port int, tls string, err error)
 	// Resolver, when set, looks up the sending domain's records when the

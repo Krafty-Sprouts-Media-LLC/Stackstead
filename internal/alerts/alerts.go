@@ -88,6 +88,10 @@ const (
 	// last deploy no longer filled it, because it sets a mail variable
 	// itself (#1286 review).
 	KindMailStopped = notify.KindMailStopped
+
+	// KindSecurityNotice is a security notice (#36) that gave up without
+	// arriving: recorded once, already over, so someone sees it.
+	KindSecurityNotice = "security-notice"
 )
 
 // Kinds lists every kind, for checking input.
@@ -95,7 +99,7 @@ var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopp
 	KindDeployFailed, KindRunFailed, KindRunMissed, KindCheckinMissed, KindCertExpiring, KindBackupFailing, KindBackupLate,
 	KindStorageFull, KindPlatformBackup, KindControlOffline, KindControlUnreached, KindChecksOverCap, KindAssistantCap, KindChannelFailing, KindUnreachable, KindWrongPort,
 	KindRestoreTestFailed, KindRestoreTestSkipped, KindRestoreTestNone, KindLimit, KindDatabaseSignIn, KindVisitorsStopped, KindWALStopped, KindPartErrors, KindMailStopped, KindSitesDown,
-	KindOOMKill, KindServerOOM, KindMemoryGrowing}
+	KindOOMKill, KindServerOOM, KindMemoryGrowing, KindSecurityNotice}
 
 // RemindAfter is how often an open alert is said again.
 const RemindAfter = 24 * time.Hour
