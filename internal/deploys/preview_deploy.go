@@ -18,6 +18,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
@@ -140,11 +141,15 @@ func previewOutside(ctx context.Context, q db.Querier, env uuid.UUID) (bool, err
 }
 
 // stackOwnOnly keeps of res only Stackstead's own values (the preview's
-// databases' addresses and passwords, its own address): an outside pull
+// databases' addresses and passwords, its own address; never the
+// workspace's mail login): an outside pull
 // request's preview gets no variable, secret or file of the app's, whatever
 // its copy holds (owner's review of #1409, 2).
 func stackOwnOnly(res variables.Resolved) variables.Resolved {
-	own := func(n string) bool { return res.Sources[n] == variables.FromAutomatic }
+	// The workspace's mail login is Stackstead's value but not the
+	// preview's: an outside pull request never gets it.
+	mail := notify.FilledMailNames()
+	own := func(n string) bool { return res.Sources[n] == variables.FromAutomatic && !slices.Contains(mail, n) }
 	out := res
 	out.Env, out.Sources, out.Secret = map[string]string{}, map[string]variables.Source{}, map[string]bool{}
 	for n, v := range res.Env {

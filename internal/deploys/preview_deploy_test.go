@@ -10,6 +10,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -277,6 +278,19 @@ func TestDeployPreview_NewerCommitReplacesOlder(t *testing.T) {
 	}
 	if d := pf.wait(t, second); d.Status != deploys.StatusSucceeded {
 		t.Fatalf("the newer commit: %s %s", d.Status, d.Reason)
+	}
+	// The older commit is never run again by hand (Opus review): not by
+	// Retry, and not by queueing its row again in the database.
+	if err := pf.try(dev, "deploy.retry", map[string]any{"deploymentId": first}); err == nil ||
+		!strings.Contains(err.Error(), "deployed again on its next push") {
+		t.Fatalf("retried an older preview deploy: %v", err)
+	}
+	if _, err := pf.pool.Exec(ctx, `update deployments set status = 'queued', finished_at = null where id = $1`, first); err == nil ||
+		!strings.Contains(err.Error(), "only the commit its preview is at") {
+		t.Fatalf("the database queued an older preview deploy again: %v", err)
+	}
+	if _, err := pf.pool.Exec(ctx, `update deployments set commit_sha = $2 where id = $1`, second, commit('c')); err == nil {
+		t.Fatal("the database let a preview deploy's commit change")
 	}
 }
 

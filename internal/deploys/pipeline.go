@@ -987,6 +987,11 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 			if old.Status != StatusFailed && old.Status != StatusCancelled {
 				return actions.Result{}, actions.Invalid("Only a deploy that failed or was cancelled can be retried.")
 			}
+			// A preview deploys only the commit its preview is at, through the
+			// previews engine: an older one is never run again by hand (#1306).
+			if old.Trigger == TriggerPreview {
+				return actions.Result{}, actions.Invalid("A pull request's preview is deployed again on its next push, never by retrying an older deploy.")
+			}
 			if e.runOf(old.ID) != nil {
 				return actions.Result{}, actions.Invalid("This deploy is still running.")
 			}
