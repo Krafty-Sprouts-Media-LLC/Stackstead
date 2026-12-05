@@ -161,7 +161,17 @@ type HelperCaps struct {
 	// process limit. The control server runs no preview on a helper
 	// without it.
 	PreviewWalls bool `json:"previewWalls,omitempty"`
+	// PreviewBuilder: the helper builds a job marked BuildJob.Preview only
+	// in its walled preview builder (#1306, owner's review of #1403, 1).
+	// A helper without it ignores the mark and would build in the app
+	// builder, with production's cache: the control server builds no
+	// preview there.
+	PreviewBuilder bool `json:"previewBuilder,omitempty"`
 }
+
+// HasPreviewBuilder reports whether the helper builds previews only in its
+// preview builder (HelperCaps.PreviewBuilder).
+func (h Hello) HasPreviewBuilder() bool { return h.Caps != nil && h.Caps.PreviewBuilder }
 
 // HasPreviewWalls reports whether the helper closes previews off
 // (HelperCaps.PreviewWalls).

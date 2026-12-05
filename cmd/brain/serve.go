@@ -288,6 +288,10 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	}
 	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Connected: hub.Connected, Dashboard: behind.route,
 		PreviewWalls: func(server uuid.UUID) bool { h, ok := hub.Hello(server); return ok && h.HasPreviewWalls() },
+		PreviewBuilder: func(server uuid.UUID) bool {
+			h, ok := hub.Hello(server)
+			return ok && h.HasPreviewBuilder()
+		},
 		// Builds are also pushed to the registry set to take them, if any.
 		BuildPush: integrations.PushTarget(box),
 		GitHub: &deploys.GitHub{Client: ghClient, Tokens: ghAccess,

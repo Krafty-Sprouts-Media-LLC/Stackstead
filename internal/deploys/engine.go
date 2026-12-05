@@ -82,8 +82,12 @@ type EngineDeps struct {
 	// (proto.HelperCaps.PreviewWalls); a preview runs nowhere else. Nil:
 	// no server does.
 	PreviewWalls func(server uuid.UUID) bool
-	Now          func() time.Time
-	Logf         func(string, ...any)
+	// PreviewBuilder says whether a server's helper builds previews only in
+	// its preview builder (proto.HelperCaps.PreviewBuilder); a preview is
+	// built nowhere else. Nil: no server does.
+	PreviewBuilder func(server uuid.UUID) bool
+	Now            func() time.Time
+	Logf           func(string, ...any)
 	// Checks are more pre-deploy checks (image, platform, domains...).
 	Checks []Check
 	// Automatic gives a service's automatic variables (database URLs, PUBLIC_URL).

@@ -16,6 +16,7 @@ type fakeTables struct {
 	restores int
 	calls    []string
 	failIns  bool
+	v6       *fakeTables // ip6tables, when the server has it
 }
 
 func newFakeTables() *fakeTables {
@@ -24,6 +25,12 @@ func newFakeTables() *fakeTables {
 
 func (t *fakeTables) run(_ context.Context, name string, args ...string) (string, error) {
 	t.calls = append(t.calls, name+" "+strings.Join(args, " "))
+	if name == "ip6tables" {
+		if t.v6 == nil {
+			return "", errors.New("ip6tables: not found")
+		}
+		return t.v6.run(context.Background(), "iptables", args...)
+	}
 	if name == "iptables" && len(args) == 2 && args[0] == "-w" && args[1] == "-S" {
 		var all []string
 		for _, rules := range t.chains {
@@ -60,6 +67,18 @@ func (t *fakeTables) run(_ context.Context, name string, args ...string) (string
 			return "", nil
 		}
 		return "", errors.New("no rule")
+	case "-N":
+		if ok {
+			return "", errors.New("chain exists")
+		}
+		t.chains[chain] = []string{"-N " + chain}
+		return "", nil
+	case "-A":
+		if !ok {
+			return "", errors.New("no chain")
+		}
+		t.chains[chain] = append(rules, "-A "+chain+" "+strings.Join(rest, " "))
+		return "", nil
 	case "-F":
 		if ok {
 			t.chains[chain] = rules[:1]
@@ -222,16 +241,33 @@ func TestWalls_RealIptables(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Written as iptables prints them, so a second check changes nothing.
-	if !w.has(ctx, "SS-PV-7e570000", fwdOf(previewRules(bridge, "172.31.250.0/24", nil))) {
+	if !w.has(ctx, "iptables", "SS-PV-7e570000", fwdOf(previewRules(bridge, "172.31.250.0/24", nil))) {
 		out, _ := ExecCommand(ctx, "iptables", "-w", "-S", "SS-PV-7e570000")
 		t.Fatalf("rules differ from what iptables prints:\n%s", out)
 	}
 	if err := w.Ensure(ctx, bridge, "172.31.250.0/24", nil); err != nil {
 		t.Fatal(err)
 	}
+	// IPv6 too, where the server has ip6tables (owner's review of #1403, 3).
+	v6 := false
+	if _, err := ExecCommand(ctx, "ip6tables", "-w", "-S", "FORWARD"); err == nil {
+		v6 = true
+		if out, err := ExecCommand(ctx, "ip6tables", "-w", "-S", "SS-PV6-7e570000"); err != nil || !strings.Contains(out, "-A SS-PV6-7e570000 -j DROP") {
+			t.Fatalf("no IPv6 wall: %v\n%s", err, out)
+		}
+		for _, j := range []string{"FORWARD -i", "FORWARD -o", "INPUT -i"} {
+			c := strings.Fields(j)
+			if _, err := ExecCommand(ctx, "ip6tables", "-w", "-C", c[0], c[1], bridge, "-j", "SS-PV6-7e570000"); err != nil {
+				t.Fatalf("no IPv6 jump %s: %v", j, err)
+			}
+		}
+	}
 	w.Remove(ctx, bridge)
 	if _, err := ExecCommand(ctx, "iptables", "-w", "-S", "SS-PV-7e570000"); err == nil {
 		t.Fatal("chain left after Remove")
+	}
+	if _, err := ExecCommand(ctx, "ip6tables", "-w", "-S", "SS-PV6-7e570000"); v6 && err == nil {
+		t.Fatal("IPv6 chain left after Remove")
 	}
 }
 
@@ -285,5 +321,93 @@ func TestWalls_LostAfterAFlush(t *testing.T) {
 	w.Remove(ctx, "ss-pv-0a1b2c3d")
 	if w.Lost(ctx) {
 		t.Fatal("a removed bridge's rules are still watched")
+	}
+}
+
+// Owner's review of #1403, 1: the helper says it has the preview builder
+// only when it does, so the control server builds no preview elsewhere.
+func TestHelperCaps_PreviewBuilder(t *testing.T) {
+	rec := &Reconciler{}
+	if c := helperCaps(rec, "29.1.0"); !c.PreviewWalls || c.PreviewBuilder {
+		t.Fatalf("no preview builder: %+v", c)
+	}
+	rec.PreviewBuilder = &Builder{}
+	if c := helperCaps(rec, "29.1.0"); !c.PreviewWalls || !c.PreviewBuilder {
+		t.Fatalf("with the preview builder: %+v", c)
+	}
+	if c := helperCaps(rec, "25.0.3"); c.PreviewWalls || c.PreviewBuilder {
+		t.Fatalf("Docker 25: %+v", c)
+	}
+	if c := helperCaps(nil, "29.1.0"); c.PreviewWalls || c.PreviewBuilder {
+		t.Fatalf("no reconciler: %+v", c)
+	}
+}
+
+// Owner's review of #1403, 3: every preview bridge is walled for IPv6 too,
+// and has IPv6 turned off on the server's side; on a server with IPv6, a
+// bridge whose IPv6 can't be walled runs no preview.
+func TestWalls_IPv6(t *testing.T) {
+	ctx := context.Background()
+	const bridge = "ss-pv-0a1b2c3d"
+	newV6 := func() *fakeTables {
+		return &fakeTables{chains: map[string][]string{"FORWARD": {"-P FORWARD ACCEPT"}, "INPUT": {"-P INPUT ACCEPT"}}}
+	}
+
+	ft := newFakeTables()
+	ft.v6 = newV6()
+	var off []string
+	w := &Walls{Run: ft.run, Restore: ft.restore, IPv6: func() bool { return true },
+		DisableIPv6: func(b string) error { off = append(off, b); return nil }}
+	if err := w.Ensure(ctx, bridge, "172.30.4.0/24", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := ft.v6.chains["SS-PV6-0a1b2c3d"]; !slices.Equal(got, []string{"-N SS-PV6-0a1b2c3d", "-A SS-PV6-0a1b2c3d -j DROP"}) {
+		t.Fatalf("IPv6 chain: %v", got)
+	}
+	for _, j := range []string{"-A FORWARD -i " + bridge, "-A FORWARD -o " + bridge, "-A INPUT -i " + bridge} {
+		c := strings.Fields(j)[1]
+		if !slices.Contains(ft.v6.chains[c], j+" -j SS-PV6-0a1b2c3d") {
+			t.Fatalf("no IPv6 jump %q: %v", j, ft.v6.chains[c])
+		}
+	}
+	if !slices.Equal(off, []string{bridge}) {
+		t.Fatalf("IPv6 turned off on %v", off)
+	}
+	// An IPv6 flush is noticed like an IPv4 one.
+	if w.Lost(ctx) {
+		t.Fatal("lost right after Ensure")
+	}
+	ft.v6.chains["FORWARD"] = ft.v6.chains["FORWARD"][:1]
+	if !w.Lost(ctx) {
+		t.Fatal("an IPv6 flush went unnoticed")
+	}
+	if err := w.Ensure(ctx, bridge, "172.30.4.0/24", nil); err != nil || w.Lost(ctx) {
+		t.Fatalf("walls not put back: %v", err)
+	}
+	w.Remove(ctx, bridge)
+	if _, ok := ft.v6.chains["SS-PV6-0a1b2c3d"]; ok || len(ft.v6.chains["FORWARD"]) != 1 || len(ft.v6.chains["INPUT"]) != 1 {
+		t.Fatalf("IPv6 rules left after Remove: %v", ft.v6.chains)
+	}
+
+	// With IPv6 on the server, no ip6tables means no preview.
+	ft = newFakeTables()
+	w = &Walls{Run: ft.run, Restore: ft.restore, IPv6: func() bool { return true }, DisableIPv6: func(string) error { return nil }}
+	if err := w.Ensure(ctx, bridge, "172.30.4.0/24", nil); !errors.Is(err, ErrNoWalls) {
+		t.Fatalf("IPv6 unwalled: %v", err)
+	}
+	if w.Lost(ctx) {
+		t.Fatal("a bridge that failed is watched")
+	}
+	// Nor if IPv6 can't be turned off on the bridge.
+	ft.v6 = newV6()
+	w.DisableIPv6 = func(string) error { return errors.New("read-only file system") }
+	if err := w.Ensure(ctx, bridge, "172.30.4.0/24", nil); !errors.Is(err, ErrNoWalls) {
+		t.Fatalf("IPv6 left on: %v", err)
+	}
+	// Without IPv6 in the kernel, nothing can use it: IPv4 walls do.
+	ft = newFakeTables()
+	w = &Walls{Run: ft.run, Restore: ft.restore, IPv6: func() bool { return false }}
+	if err := w.Ensure(ctx, bridge, "172.30.4.0/24", nil); err != nil {
+		t.Fatalf("no IPv6 on the server: %v", err)
 	}
 }

@@ -262,3 +262,42 @@ func TestPreviewBuilder_HealKeepsItWalledOrStopsIt(t *testing.T) {
 		t.Fatalf("preview build once walled again: %+v", res)
 	}
 }
+
+// Owner's review of #1403, 4: a preview builder left by an earlier run of
+// the helper is walled at the first heal, or stopped, not left until the
+// next preview build.
+func TestPreviewBuilder_LeftoverCheckedAtStart(t *testing.T) {
+	srv := newGitServer(t, testToken, map[string]string{"Dockerfile": "FROM busybox:1.37\n"})
+	for _, fail := range []bool{false, true} {
+		// An earlier run of the helper built a preview, so its builder
+		// container is there.
+		r, _, pv, _, d := previewSetup(t)
+		pv.Solve = func(_ context.Context, req agent.ImageBuild, _ func(string)) error {
+			d.addImage(req.Tag, "sha256:feed")
+			return nil
+		}
+		if res := r.RunJobWith(context.Background(), previewJob(srv, false), (&logSink{}).send); !res.OK {
+			t.Fatalf("preview build: %+v", res)
+		}
+		// This run: a new helper, a new preview builder.
+		w := &wallFailDocker{fakeBuilderDocker: d}
+		w.fail.Store(fail)
+		again, _, _ := newBuilder(*agent.PreviewLimits(&ownersLimits))
+		again.Driver = w
+		again.Name, again.Volume, again.Network = agent.PreviewBuilderName, agent.PreviewBuilderName, agent.PreviewBuilderNetwork
+		r.PreviewBuilder = again
+		before := d.countCalls("network " + agent.PreviewBuilderNetwork)
+		want := desired(1)
+		want.Builds, want.ServerName = &ownersLimits, "edge-01"
+		_ = r.Apply(context.Background(), want)
+		st, _ := d.BuilderState(context.Background(), agent.PreviewBuilderName)
+		switch {
+		case !fail && d.countCalls("network "+agent.PreviewBuilderNetwork) != before+1:
+			t.Fatal("the leftover preview builder's walls were not checked at the first heal")
+		case !fail && !st.Exists:
+			t.Fatal("a walled leftover builder was removed")
+		case fail && st.Exists:
+			t.Fatal("a leftover preview builder runs without its walls")
+		}
+	}
+}
