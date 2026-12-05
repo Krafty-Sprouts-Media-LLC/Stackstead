@@ -64,7 +64,14 @@ type Desired struct {
 	// does not list belongs to a preview that was deleted, so it goes, with
 	// the network's firewall rules. Without it the helper removes none.
 	Previews bool `json:"previews,omitempty"`
+	// PreviewEnvironments are the ids of every preview environment on this
+	// server, whatever runs in it: nothing labelled with one of them is
+	// removed, even when this state doesn't list it (a stopped part's volume).
+	PreviewEnvironments []string `json:"previewEnvironments,omitempty"`
 }
+
+// LabelEnvironment names the environment a network or volume is for.
+const LabelEnvironment = "stackstead.environment"
 
 // Network is a private Docker network, one per environment.
 type Network struct {

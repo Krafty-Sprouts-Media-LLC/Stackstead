@@ -150,6 +150,9 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 		if en.preview && !d.Previews {
 			continue
 		}
+		if en.preview {
+			d.PreviewEnvironments = append(d.PreviewEnvironments, en.id.String())
+		}
 		svcs, err := services.InEnvironment(ctx, q, en.ws, en.id)
 		if err != nil {
 			return d, err

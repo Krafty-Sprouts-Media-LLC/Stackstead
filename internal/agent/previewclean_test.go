@@ -14,16 +14,16 @@ import (
 // cleaningDocker is fakeDocker that also removes previews' leftovers.
 type cleaningDocker struct {
 	*fakeDocker
-	keptNets, keptVols map[string]bool
-	cleans             int
-	containersLeft     int
+	keptNets, keptVols, keptEnvs map[string]bool
+	cleans                       int
+	containersLeft               int
 }
 
-func (c *cleaningDocker) RemovePreviews(_ context.Context, nets, vols map[string]bool) error {
+func (c *cleaningDocker) RemovePreviews(_ context.Context, nets, vols, envs map[string]bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.cleans++
-	c.keptNets, c.keptVols = nets, vols
+	c.keptNets, c.keptVols, c.keptEnvs = nets, vols, envs
 	c.containersLeft = len(c.containers)
 	return nil
 }
@@ -45,11 +45,11 @@ func TestHeal_RemovesDeletedPreviewsAfterTheirContainers(t *testing.T) {
 	if f.cleans != 0 {
 		t.Fatal("previews were cleared by a state that does not list them all")
 	}
-	d.Revision, d.Previews = 2, true
+	d.Revision, d.Previews, d.PreviewEnvironments = 2, true, []string{"env-pr-7"}
 	if err := r.Apply(context.Background(), d); err != nil {
 		t.Fatal(err)
 	}
-	if f.cleans == 0 || f.containersLeft != 0 || !f.keptVols["ss-vol-keep"] {
+	if f.cleans == 0 || f.containersLeft != 0 || !f.keptVols["ss-vol-keep"] || !f.keptEnvs["env-pr-7"] {
 		t.Fatalf("cleans %d, containers left then %d, kept volumes %v", f.cleans, f.containersLeft, f.keptVols)
 	}
 	for _, n := range d.Networks {

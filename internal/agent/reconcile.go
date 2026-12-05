@@ -499,7 +499,11 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		for _, v := range d.Volumes {
 			vols[v.Name] = true
 		}
-		if err := pc.RemovePreviews(ctx, nets, vols); err != nil {
+		envs := map[string]bool{}
+		for _, e := range d.PreviewEnvironments {
+			envs[e] = true
+		}
+		if err := pc.RemovePreviews(ctx, nets, vols, envs); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -509,7 +513,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 // PreviewCleaner removes deleted previews' networks (with their firewall
 // rules) and volumes: those not listed to keep (docker.Driver).
 type PreviewCleaner interface {
-	RemovePreviews(ctx context.Context, keepNetworks, keepVolumes map[string]bool) error
+	RemovePreviews(ctx context.Context, keepNetworks, keepVolumes, keepEnvironments map[string]bool) error
 }
 
 // isProxy reports whether a container belongs to the web proxy, which the

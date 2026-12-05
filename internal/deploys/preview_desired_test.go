@@ -4,6 +4,7 @@ package deploys_test
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -68,8 +69,8 @@ func TestDesired_PreviewOnlyBehindWalls(t *testing.T) {
 		s.MemoryBytes <= 0 || s.MemoryBytes > proto.PreviewMemoryBytes || s.CPU <= 0 || s.CPU > proto.PreviewCPU {
 		t.Fatalf("sent as %+v", s)
 	}
-	if !d.Previews {
-		t.Fatal("the state to a walled helper does not say it lists every preview")
+	if !d.Previews || !slices.Contains(d.PreviewEnvironments, f.env.String()) {
+		t.Fatalf("the state to a walled helper does not list every preview (%v)", d.PreviewEnvironments)
 	}
 	marked := false
 	for _, n := range d.Networks {

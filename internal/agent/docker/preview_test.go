@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
@@ -126,6 +127,15 @@ func TestPreviewContainers_PinnedResolvers(t *testing.T) {
 	}
 	if in.Container.Config.Labels[proto.LabelPreview] != "true" {
 		t.Errorf("labels %v", in.Container.Config.Labels)
+	}
+	// Docker never starts it by itself (a reboot, before the walls are back).
+	if hc.RestartPolicy.Name != container.RestartPolicyDisabled {
+		t.Errorf("restart policy %q", hc.RestartPolicy.Name)
+	}
+	// Restarted only behind its walls.
+	d.Walls = nil
+	if err := d.Restart(context.Background(), id, time.Second); !errors.Is(err, docker.ErrPreviewUnwalled) {
+		t.Errorf("restart without walls = %v", err)
 	}
 }
 
@@ -278,6 +288,14 @@ func TestRemovePreviews(t *testing.T) {
 	vol("ss-test-pvvol-"+run, true)
 	vol("ss-test-pvkeep-"+run, true)
 	vol("ss-test-vol-"+run, false)
+	// A live preview's volume this state doesn't list (its database is
+	// stopped): kept by its environment.
+	if err := d.EnsureVolume(ctx, "ss-test-pvstopped-"+run, map[string]string{"stackstead.test": run, proto.LabelPreview: "true", proto.LabelEnvironment: "env-" + run}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = c.VolumeRemove(context.Background(), "ss-test-pvstopped-"+run, client.VolumeRemoveOptions{Force: true})
+	})
 
 	// A second preview network, still with a container on it.
 	busy := "ss-pv-busy-" + run
@@ -295,7 +313,7 @@ func TestRemovePreviews(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := d.RemovePreviews(ctx, map[string]bool{netName: true}, map[string]bool{"ss-test-pvkeep-" + run: true}); err != nil {
+	if err := d.RemovePreviews(ctx, map[string]bool{netName: true}, map[string]bool{"ss-test-pvkeep-" + run: true}, map[string]bool{"env-" + run: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.NetworkInspect(ctx, gone, client.NetworkInspectOptions{}); err == nil {
@@ -314,7 +332,7 @@ func TestRemovePreviews(t *testing.T) {
 	if _, err := c.VolumeInspect(ctx, "ss-test-pvvol-"+run, client.VolumeInspectOptions{}); err == nil {
 		t.Fatal("the deleted preview's volume is still there")
 	}
-	for _, v := range []string{"ss-test-pvkeep-" + run, "ss-test-vol-" + run} {
+	for _, v := range []string{"ss-test-pvkeep-" + run, "ss-test-vol-" + run, "ss-test-pvstopped-" + run} {
 		if _, err := c.VolumeInspect(ctx, v, client.VolumeInspectOptions{}); err != nil {
 			t.Fatalf("volume %s was removed", v)
 		}
