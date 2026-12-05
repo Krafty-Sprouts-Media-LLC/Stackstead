@@ -75,21 +75,21 @@ type Volume struct {
 
 // DesiredService is one service as it should run. Brain -> helper.
 type DesiredService struct {
-	ID             string            `json:"id"`
-	Name           string            `json:"name"`
-	Image          string            `json:"image"`
-	Command        []string          `json:"command,omitempty"`
-	Entrypoint     []string          `json:"entrypoint,omitempty"`   // replaces the image's (#589)
-	NoEntrypoint   bool              `json:"noEntrypoint,omitempty"` // clears the image's
-	Env            map[string]string `json:"env,omitempty"`
-	Files          []File            `json:"files,omitempty"`
-	Volumes        []Mount           `json:"volumes,omitempty"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Image        string            `json:"image"`
+	Command      []string          `json:"command,omitempty"`
+	Entrypoint   []string          `json:"entrypoint,omitempty"`   // replaces the image's (#589)
+	NoEntrypoint bool              `json:"noEntrypoint,omitempty"` // clears the image's
+	Env          map[string]string `json:"env,omitempty"`
+	Files        []File            `json:"files,omitempty"`
+	Volumes      []Mount           `json:"volumes,omitempty"`
 	// DropFolders are the image's kept folders whose anonymous volume goes
 	// with an old copy: those set to Don't keep, and those covered by a
 	// part volume inside them (#227). An old copy whose every anonymous
 	// volume is at one of these, and adopted by no part, is removed with
 	// them.
-	DropFolders []string `json:"dropFolders,omitempty"`
+	DropFolders    []string          `json:"dropFolders,omitempty"`
 	Ports          []PublishedPort   `json:"ports,omitempty"`
 	Network        string            `json:"network"`
 	Aliases        []string          `json:"aliases,omitempty"`
