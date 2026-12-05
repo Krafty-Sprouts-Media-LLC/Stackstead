@@ -447,7 +447,11 @@ export function AppDomains({
 								<span className="min-w-0">
 									<b className="block font-semibold break-all">{a.host}</b>
 									<span className="block text-fine text-ink-3">
-										{a.kind === 'own' ? 'Your domain' : 'Stackstead address'}
+										{a.kind === 'own'
+											? 'Your domain'
+											: a.kind === 'kept'
+												? 'Kept address · before the bare address followed production'
+												: 'Stackstead address'}
 										{own?.wwwRedirect ? ` · www.${a.host} sends here` : ''}
 										{own?.noPassword ? ' · No password, on purpose' : ''}
 									</span>
@@ -542,6 +546,10 @@ export function AppDomains({
 											<Glyph name="copy" size="sm" />
 										</button>
 									</>
+								) : admin && a.kind === 'kept' ? (
+									<Button size="sm" variant="ghost" onClick={() => setRemoving(l)}>
+										Remove
+									</Button>
 								) : admin ? (
 									<>
 										<Button size="sm" variant="ghost" onClick={() => void setRole(l, 'main')}>
@@ -770,9 +778,22 @@ export function AppDomains({
 				open={!!removing}
 				onOpenChange={(o) => !o && setRemoving(null)}
 				title={`Remove ${removing?.a.host ?? 'the domain'}?`}
-				desc={`Visitors to it get nothing from ${app} any more. Its DNS record is left as it is; remove it where the domain’s DNS is kept.`}
+				desc={
+					removing?.a.kind === 'kept'
+						? `Visitors to it get nothing from ${app} any more. Links to it stop working; the part keeps its own address.`
+						: `Visitors to it get nothing from ${app} any more. Its DNS record is left as it is; remove it where the domain’s DNS is kept.`
+				}
 				action="Remove"
 				onConfirm={async () => {
+					if (removing?.a.kind === 'kept') {
+						await api(`${wsPath(w.id)}/services/${removing.part.id}/kept-addresses/remove`, {
+							method: 'POST',
+							body: { host: removing.a.host },
+						})
+						say(`${removing.a.host} removed`, 'Links to it stop working.')
+						await refresh()
+						return
+					}
 					if (removing?.a.kind !== 'own') return
 					await api(`${wsPath(w.id)}/domains/${removing.a.id}`, { method: 'DELETE' })
 					say(`${removing.a.host} removed`, 'Its certificate is no longer renewed.')

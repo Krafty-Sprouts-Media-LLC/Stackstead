@@ -71,7 +71,7 @@ Who may choose **Run it anyway**:
 
 | Where | Who |
 |---|---|
-| A production environment | Owners and admins. A developer sees "Only an owner or admin can run this on production." and can only leave it. |
+| A production environment (the copy marked production, whatever its name) | Owners and admins. A developer sees "Only an owner or admin can run this on production." and can only leave it. |
 | Any other environment | The person who opened the terminal. |
 | A server's own terminal | Its owner (the only role that opens one). |
 

@@ -7,24 +7,18 @@
 // follows on the same page (AddAppDeploy.tsx).
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import {
-	CheckIcon,
-	ChevronRightIcon,
-	GitBranchIcon,
-	LockIcon,
-	RocketIcon,
-	SearchIcon,
-	TriangleAlertIcon,
-} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { type Repository, repositoriesQuery } from '@/api/apps'
 import { api } from '@/api/client'
+import type { Server } from '@/api/types'
 import { FormError } from '@/auth/layout'
 import { Pick } from '@/components/confirm'
 import { Empty } from '@/components/empty'
+import { FindBox } from '@/components/find-box'
+import { Glyph } from '@/components/glyph'
+import { InfoHint } from '@/components/hint'
 import { Go } from '@/components/link'
 import { matchRepos } from '@/components/RepoPicker'
-import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
@@ -44,6 +38,7 @@ import {
 	type Var,
 } from '@/routes/apps/add-app-queries'
 import { joinCommand, splitCommand } from '@/routes/apps/part/settings/Behaviour'
+import { secs } from '@/routes/deployments/model'
 import { serversQuery } from '@/routes/servers/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -61,7 +56,14 @@ const LINK_BUTTON =
 
 /** A text button, underlined like the drawing's .ulink. */
 const ULINK =
-	'text-note text-ink-2 underline decoration-line-strong underline-offset-3 hover:text-ink hover:decoration-current'
+	'text-ink-2 underline decoration-line-strong underline-offset-3 hover:text-ink hover:decoration-current'
+
+/** A field as the drawing draws it (redesign/v7 .input): 36px, an inset outline, 9px corners. */
+const FIELD =
+	'h-9 w-full min-w-0 rounded-9 bg-bg px-2.75 text-ink shadow-edge transition-input outline-none placeholder:text-ink-3 focus:shadow-focus'
+
+/** Code inside a line (redesign/v7 code). */
+export const CODE = 'rounded-5 bg-fill px-1.25 py-px font-mono text-mono'
 
 /** The page. server is the server to prefer, when the person came from one. */
 export function AddAppPage({ server }: { server?: string }) {
@@ -112,6 +114,8 @@ export function AddAppPage({ server }: { server?: string }) {
 				/>
 			</Page>
 		)
+	// Came from a server (?server=): step 1 says which, as drawn (fromSrv).
+	const from = server ? servers.data?.find((s) => s.id === server) : undefined
 	return (
 		<Code
 			repos={repos.data ?? []}
@@ -127,7 +131,7 @@ export function AddAppPage({ server }: { server?: string }) {
 						onAnother={() => setRepo(null)}
 					/>
 				) : (
-					<Page>{code}</Page>
+					<Page from={from && <FromServer s={from} />}>{code}</Page>
 				)
 			}
 		/>
@@ -135,9 +139,10 @@ export function AddAppPage({ server }: { server?: string }) {
 }
 
 /**
- * Step 1, "Where its code is": the four ways in as a switch, then the list of
- * repositories to search, or the one chosen. The Coming soon ways are greyed;
- * Dokploy leads to the move.
+ * Step 1, "Where its code is": the ways in that are built as a switch (GitHub,
+ * and Dokploy, which leads to the move), then the list of repositories to
+ * search, or the one chosen. An image and a Compose file are not built here,
+ * so they are not drawn.
  */
 function Code({
 	repos,
@@ -154,121 +159,202 @@ function Code({
 	const navigate = useNavigate()
 	const [q, setQ] = useState('')
 	const shown = matchRepos(repos, q).slice(0, 50)
-	const soon = <Tag>Coming soon</Tag>
 	return render(
-		<Section title="Where its code is">
-			<Seg
-				small
-				label="Where its code is"
-				value="github"
-				options={[
-					[
-						'github',
-						<>
-							<GitBranchIcon className="size-3.5" aria-hidden="true" />
-							GitHub
-						</>,
-					],
-					['image', <>An image {soon}</>],
-					['compose', <>A Compose file {soon}</>],
-					['dokploy', 'From Dokploy'],
-				]}
-				disabled={['image', 'compose']}
-				onChange={(v) => v === 'dokploy' && navigate({ href: `/${w.id}/imports` })}
-			/>
+		<section aria-label="Where its code is" data-v7="code">
+			<H2>Where its code is</H2>
+			<div className="mt-2.5">
+				<Seg
+					small
+					label="Where its code is"
+					value="github"
+					options={[
+						[
+							'github',
+							<>
+								<Glyph name="github" size="sm" />
+								GitHub
+							</>,
+						],
+						['dokploy', 'From Dokploy'],
+					]}
+					onChange={(v) => v === 'dokploy' && navigate({ href: `/${w.id}/imports` })}
+				/>
+			</div>
 			{repo ? (
-				<p className="mt-3 flex items-center gap-2.5 rounded-xl bg-fill px-3.5 py-2.5 text-ui">
-					<GitBranchIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
+				<p
+					data-v7="repo-chosen"
+					className="mt-3 flex min-h-13 items-center gap-3.5 rounded-12 bg-fill px-3.5 py-2.5"
+				>
+					<Glyph name="github" />
 					<span className="min-w-0 flex-1">
-						<b className="font-semibold">{repo.fullName.split('/').pop()}</b>{' '}
+						<b className="font-bold">{repo.fullName.split('/').pop()}</b>{' '}
 						<span className="font-mono text-note text-ink-3">
 							{repo.fullName}, {repo.defaultBranch}
 						</span>
 					</span>
-					<button type="button" className={ULINK} onClick={() => onPick(null)}>
+					<button type="button" className={cn(ULINK, 'text-note')} onClick={() => onPick(null)}>
 						Choose another
 					</button>
 				</p>
 			) : (
 				<>
-					<div className="relative mt-3.5 max-w-105">
-						<SearchIcon
-							className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-ink-3"
-							aria-hidden="true"
-						/>
-						<Input
-							id="repo-search"
-							aria-label="Repository"
-							className="h-9 pl-8"
-							placeholder="Type to find a repository (try hap)"
-							value={q}
-							autoComplete="off"
-							onChange={(e) => setQ(e.target.value)}
-						/>
-					</div>
-					<ul className="mt-3 divide-y divide-line" aria-label="Repositories">
+					<FindBox
+						id="repo-search"
+						label="Repository"
+						placeholder="Type to find a repository (try hap)"
+						className="mt-3.5 max-w-105"
+						value={q}
+						onChange={setQ}
+					/>
+					<ul aria-label="Repositories" className="mt-3 flex flex-col">
 						{shown.map((r) => {
 							const [owner, name] = r.fullName.split('/')
 							return (
-								<li key={`${r.installationId}:${r.repoId}`}>
+								<li key={`${r.installationId}:${r.repoId}`} className="group flex flex-col">
 									<button
 										type="button"
+										data-v7="repo"
 										onClick={() => onPick(r)}
-										className="flex w-full items-center gap-3 rounded-lg px-1 py-3 text-left hover:bg-fill"
+										className="-mx-3 flex min-h-13 items-center gap-3 rounded-11 border-t border-line px-3 py-2.5 text-left transition-line group-first:border-t-0 hover:bg-fill"
 									>
-										<GitBranchIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
+										<Glyph name="github" className="text-ink-3" />
 										<span className="min-w-0 flex-1">
-											<b className="font-semibold">{name}</b>{' '}
+											<b className="font-bold">{name}</b>{' '}
 											<span className="font-mono text-note text-ink-3">
 												{owner}/{name}
 											</span>
 										</span>
 										{r.private && <Tag>Private</Tag>}
-										<span className="text-note text-ink-3">{r.defaultBranch}</span>
-										<ChevronRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
+										<span className="text-note text-ink-3 max-page:hidden">{r.defaultBranch}</span>
+										<Glyph name="right" className="text-ink-3" />
 									</button>
 								</li>
 							)
 						})}
 					</ul>
-					{shown.length === 0 && <p className="mt-3 text-ui text-ink-3">No repository called “{q}”.</p>}
+					{shown.length === 0 && (
+						<p data-v7="repo-empty" className="py-9 text-center text-ink-3">
+							No repository called “{q}”.{' '}
+							<a href={`/${w.id}/settings/github`} target="_blank" rel="noreferrer" className={ULINK}>
+								Share more on GitHub
+							</a>
+						</p>
+					)}
 				</>
 			)}
-		</Section>,
+		</section>,
 	)
 }
 
+/**
+ * The server the person came from, under step 1's lead (redesign/v7 fromSrv):
+ * its vCPU and memory. Its free memory, as Where it runs counts it, comes with
+ * the proposal once a repository is read, so it is said there.
+ */
+function FromServer({ s }: { s: Server }) {
+	return (
+		<p data-v7="from" className="mt-2 text-note">
+			<Glyph name="server" size="sm" className="inline text-brand" /> For{' '}
+			<b className="font-semibold">{s.name}</b>: {s.cpuCount} vCPU,{' '}
+			{size(Math.round(s.memTotalBytes / 2 ** 20))}.
+		</p>
+	)
+}
+
+/** A section's heading (redesign/v7 .h2), with a muted count after it (.sub). */
+function H2({ children, sub, hint }: { children: React.ReactNode; sub?: React.ReactNode; hint?: string }) {
+	return (
+		<h2 className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">
+			{children}
+			{sub != null && <span className="font-medium text-ink-3 tabular-nums">{sub}</span>}
+			{hint && <InfoHint text={hint} />}
+		</h2>
+	)
+}
+
+/** A section of step 2 (redesign/v7 .sec): 44px under the one before. */
+function Sec({
+	title,
+	sub,
+	hint,
+	v7,
+	className,
+	children,
+}: {
+	title: React.ReactNode
+	sub?: React.ReactNode
+	hint?: string
+	v7?: string
+	className?: string
+	children: React.ReactNode
+}) {
+	return (
+		<section
+			aria-label={typeof title === 'string' ? title : undefined}
+			data-v7={v7}
+			className={cn('mt-11', className)}
+		>
+			<H2 sub={sub} hint={hint}>
+				{title}
+			</H2>
+			{children}
+		</section>
+	)
+}
+
+/**
+ * The page: its heading and lead, then step 1 alone (760px at most), or step 2's
+ * sections beside its Summary (redesign/v7 .a-grid, .a-sum).
+ */
 function Page({
 	title = 'Add an app',
 	lead = 'Say where its code is. Stackstead reads it and fills in the rest; you change only what you want different.',
 	aside,
+	body = 'mt-7 max-w-190',
+	from,
 	children,
 }: {
-	title?: string
+	title?: React.ReactNode
 	lead?: string
+	/** The server the person came from, under the lead (step 1). */
+	from?: React.ReactNode
 	/** Step 2's Summary, beside the sections. */
 	aside?: React.ReactNode
+	/** Where the body sits without a Summary: step 1's 760px, or the first deploy's 720px (26px down). */
+	body?: string
 	children: React.ReactNode
 }) {
 	return (
-		<div className={cn('mx-auto pt-3 pb-24', aside ? 'max-w-270' : 'max-w-200')}>
+		<>
 			<header>
-				<h1 className="text-title font-semibold tracking-tight max-md:text-title-s">{title}</h1>
-				<p className="mt-1.5 text-ink-2 max-md:text-ui">{lead}</p>
+				<h1
+					data-v7="h1"
+					className={cn(
+						'text-title font-semibold tracking-tight max-page:text-title-s',
+						typeof title !== 'string' && 'flex flex-wrap items-center gap-3',
+					)}
+				>
+					{title}
+				</h1>
+				<p data-v7="lead" className="mt-1.5 text-ink-2">
+					{lead}
+				</p>
+				{from}
 			</header>
-			<div className="mt-7 flex flex-col gap-10 lg:flex-row lg:items-start lg:gap-12">
-				<div className="grid min-w-0 flex-1 grid-cols-1 gap-8">{children}</div>
-				{aside && (
-					<aside aria-label="Summary" className="lg:sticky lg:top-4 lg:w-70 lg:shrink-0">
+			{aside ? (
+				<div className="mt-7 grid grid-cols-1 items-start gap-12 side:grid-cols-add">
+					<div className="min-w-0">{children}</div>
+					<aside aria-label="Summary" data-v7="sum" className="side:sticky side:top-3">
 						{aside}
 					</aside>
-				)}
-			</div>
-		</div>
+				</div>
+			) : (
+				<div className={body}>{children}</div>
+			)}
+		</>
 	)
 }
 
-/** Everything after the repository: read it, then let each default change. */
 function Proposed({
 	repo,
 	prefer,
@@ -302,13 +388,18 @@ function Proposed({
 		return (
 			<Page lead="Reading the repository.">
 				{code}
-				{q.isError ? (
-					<FormError>{(q.error as Error).message}</FormError>
-				) : (
-					<p className="flex items-center gap-2 text-ink-2">
-						<Spinner /> Reading {repo.fullName}…
-					</p>
-				)}
+				<section aria-label="Reading" className="mt-7.5">
+					{q.isError ? (
+						<FormError>{(q.error as Error).message}</FormError>
+					) : (
+						<H2>
+							<span className="inline-flex animate-spin text-brand">
+								<Glyph name="spin" />
+							</span>
+							Reading {repo.fullName.split('/').pop()}
+						</H2>
+					)}
+				</section>
 			</Page>
 		)
 	// Picking again the file that could not be read reads it again.
@@ -529,6 +620,9 @@ function Choose({
 		})
 	const todo = stillOut.length ? (proposal.todo ?? []) : []
 	const chosen = fits.find((s) => s.id === server)
+	// The server the person came with cannot fit the app, and another is chosen: say so (fromSrv).
+	// When none fits, "No server fits" below says it all.
+	const passed = prefer && chosen ? fits.find((s) => s.id === prefer && !s.fits) : undefined
 	// Its Stackstead address on the chosen server, as it will be (#1005);
 	// a name another app has gets another, so none is said then.
 	const host =
@@ -541,12 +635,22 @@ function Choose({
 	if (deploymentId)
 		return (
 			<Page
+				body="mt-6.5 max-w-180"
 				title={
-					progress.done ? `${name} is live` : progress.failed ? `${name} did not deploy` : `Deploying ${name}`
+					progress.done ? (
+						<>
+							<Glyph name="okc" size="lg" className="text-ok-ink" />
+							{name} is live
+						</>
+					) : progress.failed ? (
+						<>{name} did not deploy</>
+					) : (
+						<>Deploying {name}</>
+					)
 				}
 				lead={
 					progress.done
-						? `On ${chosen?.name ?? 'its server'}.`
+						? `${took(progress.d) ? `In ${took(progress.d)}, on` : 'On'} ${chosen?.name ?? 'its server'}.`
 						: `On ${chosen?.name ?? 'its server'}. You can leave this page; it carries on.`
 				}
 			>
@@ -571,11 +675,13 @@ function Choose({
 	const room = (p: Part) => (chosen ? chosen.freeMb - (need - p.memoryMb) : null)
 	// What the button does while something is missing: take the person to it.
 	const focus = (id: string) => document.getElementById(id)?.focus()
+	const ready = !missing && !noPort && !!server
 	const deploy = (
 		<Button
+			data-v7="go"
 			// A long variable name wraps inside the button, never past it (#803).
-			className="h-auto min-h-9 w-full py-2 text-center break-words whitespace-normal"
-			variant={missing || noPort || !server ? 'outline' : 'default'}
+			className="mt-4 h-11 w-full rounded-11 py-0 text-center text-go break-words whitespace-normal"
+			variant={ready ? 'default' : 'outline'}
 			disabled={!server || go.isPending}
 			onClick={() => {
 				if (noPort) return focus(`port-${noPort.name}`)
@@ -598,58 +704,56 @@ function Choose({
 				)
 			) : (
 				<>
-					<RocketIcon className="size-4" aria-hidden="true" />
+					<Glyph name="rocket" />
 					Deploy {name}
 				</>
 			)}
 		</Button>
 	)
+	const rows: [string, string][] = [
+		[
+			'Parts',
+			// "2, 1 run by Stackstead, nginx left out".
+			`${kept.length}${dbs ? `, ${dbs} run by Stackstead` : ''}${stillOut.length ? `, ${stillOut.map((p) => p.name).join(', ')} left out` : ''}`,
+		],
+		['Server', chosen ? chosen.name : 'None fits'],
+		['Memory', size(need)],
+		['Release step', release.trim() || 'None'],
+		[
+			'Address',
+			web
+				? ownDomain
+					? domain.trim() || 'Your domain'
+					: host || 'Its Stackstead address'
+				: 'None, kept private',
+		],
+		[
+			'Variables',
+			missing
+				? `${left} still ${left === 1 ? 'needs' : 'need'} you`
+				: emptied.length
+					? `All set, ${emptied.length} left empty`
+					: 'All set',
+		],
+		...(todo.length
+			? [['To do', `${todo.length} ${todo.length === 1 ? 'item' : 'items'} for ${name}`] as [string, string]]
+			: []),
+		...(out.length - stillOut.length
+			? [['Exceptions', String(out.length - stillOut.length)] as [string, string]]
+			: []),
+	]
 	const summary = (
-		<div>
-			<h2 className="text-h2 font-semibold tracking-h2">Summary</h2>
-			<dl className="mt-2 divide-y divide-line border-y border-line text-ui">
-				{(
-					[
-						[
-							'Parts',
-							// v6: "2, 1 run by Stackstead, nginx left out".
-							`${kept.length}${dbs ? `, ${dbs} run by Stackstead` : ''}${stillOut.length ? `, ${stillOut.map((p) => p.name).join(', ')} left out` : ''}`,
-						],
-						['Server', chosen ? chosen.name : 'None fits'],
-						['Memory', size(need)],
-						['Release step', release.trim() || 'None'],
-						[
-							'Address',
-							web
-								? ownDomain
-									? domain.trim() || 'Your domain'
-									: host || 'Its Stackstead address'
-								: 'None, kept private',
-						],
-						[
-							'Variables',
-							missing
-								? `${left} still ${left === 1 ? 'needs' : 'need'} you`
-								: emptied.length
-									? `All set, ${emptied.length} left empty`
-									: 'All set',
-						],
-						...(todo.length
-							? [
-									['To do', `${todo.length} ${todo.length === 1 ? 'item' : 'items'} for ${name}`] as [
-										string,
-										string,
-									],
-								]
-							: []),
-						...(out.length - stillOut.length
-							? [['Exceptions', String(out.length - stillOut.length)] as [string, string]]
-							: []),
-					] as [string, string][]
-				).map(([k, v]) => (
-					<div key={k} className="flex min-h-10 items-center justify-between gap-4 py-2">
-						<dt className="text-ink-3">{k}</dt>
-						<dd className="text-right">{v}</dd>
+		<>
+			<H2>Summary</H2>
+			<dl className="mt-1.5">
+				{rows.map(([k, v]) => (
+					<div
+						key={k}
+						data-v7="kv"
+						className="flex items-baseline justify-between gap-4 border-t border-line py-2.25"
+					>
+						<dt className="flex-none text-ink-3">{k}</dt>
+						<dd className="min-w-0 text-right font-medium wrap-anywhere">{v}</dd>
 					</div>
 				))}
 			</dl>
@@ -657,7 +761,7 @@ function Choose({
 				Its name
 				<Input id="app-name" className="h-8" value={name} onChange={(e) => setName(e.target.value)} />
 			</label>
-			<div className="mt-4">{deploy}</div>
+			{deploy}
 			{go.isError ? (
 				<div className="mt-2">
 					<FormError>
@@ -667,7 +771,7 @@ function Choose({
 				</div>
 			) : (
 				// Said once, and true: never "ready" while a value is still missing (#803).
-				<p className="mt-2 text-center text-note text-ink-3">
+				<p data-v7="go-note" className="mt-2 text-center text-note text-ink-3">
 					{!server
 						? 'Add a server, or make its parts smaller.'
 						: noPort
@@ -677,8 +781,9 @@ function Choose({
 								: 'Everything else is ready.'}
 				</p>
 			)}
-		</div>
+		</>
 	)
+	const counts = tally(proposal)
 	return (
 		<Page
 			title={`Add ${name}`}
@@ -686,17 +791,17 @@ function Choose({
 			aside={summary}
 		>
 			{code}
-			<Section title="Read just now">
-				<ul className="grid gap-1.5 text-ui">
+			<Sec title="Read just now" v7="found" className="mt-7.5">
+				<ul className="mt-3.5 grid gap-1.5">
 					{proposal.found.map((f) => (
-						<li key={f} className="flex items-start gap-2.5">
-							<CheckIcon className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden="true" />
+						<li key={f} data-v7="found-line" className="flex items-start gap-2.5 text-ui">
+							<Glyph name="check" className="mt-px text-ok" />
 							<span>{plain(f)}</span>
 						</li>
 					))}
 					{(proposal.warnings ?? []).map((w) => (
-						<li key={w} className="flex items-start gap-2.5 text-warn-ink">
-							<TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden="true" />
+						<li key={w} className="flex items-start gap-2.5 text-ui text-warn-ink">
+							<Glyph name="warn" className="mt-px text-warn" />
 							<span className="whitespace-pre-line">{w}</span>
 						</li>
 					))}
@@ -720,10 +825,10 @@ function Choose({
 					</p>
 				)}
 				{readError && <FormError>{readError}</FormError>}
-			</Section>
+			</Sec>
 
-			<Section title="What it is" count={`${kept.length} ${kept.length === 1 ? 'part' : 'parts'}`}>
-				<ul className="divide-y divide-line">
+			<Sec title="What it is" sub={`${kept.length} ${kept.length === 1 ? 'part' : 'parts'}`} v7="parts">
+				<ul>
 					{kept.map((p) => (
 						<PartRow
 							key={p.name}
@@ -737,11 +842,12 @@ function Choose({
 						/>
 					))}
 				</ul>
-			</Section>
+			</Sec>
 
 			{out.length > 0 && (
-				<Section
+				<Sec
 					title="Left out, the Stackstead way"
+					v7="left-out"
 					hint="A part whose only job Stackstead already does, once, for every app, is left out. Each thing it did is shown with where it goes now. Keeping it is allowed; it is then an exception, marked on the app and counted on Home."
 				>
 					{out.map((p) => (
@@ -756,32 +862,43 @@ function Choose({
 							}
 						/>
 					))}
-				</Section>
+				</Sec>
 			)}
 
 			{profiled.length > 0 && (
-				<Section
+				<Sec
 					title="Only in a profile"
 					hint="docker compose up does not start these. Keep one to make it part of the app."
 				>
 					{profiled.map((p) => (
 						<ProfiledCard key={p.name} part={p} onKeep={(keep) => keepProfiled(p.name, keep)} />
 					))}
-				</Section>
+				</Sec>
 			)}
 
-			<Section title="Where it runs" note={`It needs about ${size(need)}`}>
-				<div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+			<Sec title="Where it runs" v7="runs">
+				{passed && (
+					<p data-v7="passed" className="mt-1.5 text-note text-warn-ink">
+						{passed.name} was chosen, but {proposal.name} needs about {size(need)} and it has{' '}
+						{size(passed.freeMb)}. {chosen?.name} is chosen instead.
+					</p>
+				)}
+				<div className="mt-2.5 grid grid-cols-srv gap-2.5">
 					{fits.map((s) => (
 						<button
 							key={s.id}
 							type="button"
+							data-v7="srv"
 							disabled={!s.fits}
 							aria-pressed={server === s.id}
 							onClick={() => setServer(s.id)}
 							className={cn(
-								'rounded-xl px-3.5 py-3 text-left ring-1 ring-line-strong hover:bg-fill disabled:cursor-not-allowed disabled:opacity-75 disabled:hover:bg-transparent',
-								server === s.id && 'bg-brand-soft ring-2 ring-brand hover:bg-brand-soft',
+								'rounded-12 px-3.5 py-3 text-left transition-srv',
+								!s.fits
+									? 'cursor-not-allowed bg-transparent opacity-75 shadow-line'
+									: server === s.id
+										? 'bg-brand-soft shadow-srv-on'
+										: 'shadow-edge hover:bg-fill',
 							)}
 						>
 							<b className="font-semibold">{s.name}</b>
@@ -793,59 +910,56 @@ function Choose({
 					))}
 				</div>
 				{noBuilds && (
-					<p className="mt-2 flex items-start gap-2 text-ui text-warn-ink">
-						<TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden="true" />
-						<span>
-							{noBuilds.name} does not build images: builds are turned off there, so {proposal.name} would
-							fail at its build. Choose another server, or turn builds on in {noBuilds.name}'s Settings.
-							Nothing is lost either way.
-						</span>
+					<p className="mt-2 text-note text-warn-ink">
+						{noBuilds.name} does not build images: builds are turned off there, so {proposal.name} would fail
+						at its build. Choose another server, or turn builds on in {noBuilds.name}'s Settings. Nothing is
+						lost either way.
 					</p>
 				)}
 				{!firstFit && (
-					<p className="mt-2 text-ui text-err-ink">
+					<p className="mt-2 text-note text-warn-ink">
 						{proposal.name} needs about {size(need)}. No server has that much free. Make parts smaller above,
 						or add a bigger server.
 					</p>
 				)}
-			</Section>
+			</Sec>
 
 			{hasWeb && (
-				<Section title="Its address">
-					<Seg
-						small
-						label="Its address"
-						value={address}
-						options={[
-							['stackstead', 'A Stackstead address'],
-							['own', 'My own domain'],
-							['none', 'None, keep it private'],
-						]}
-						onChange={(v) => setAddress(v as 'stackstead' | 'own' | 'none')}
-					/>
+				<Sec title="Its address" v7="address">
+					<div className="mt-2.5">
+						<Seg
+							small
+							label="Its address"
+							value={address}
+							options={[
+								['stackstead', 'A Stackstead address'],
+								['own', 'My own domain'],
+								['none', 'None, keep it private'],
+							]}
+							onChange={(v) => setAddress(v as 'stackstead' | 'own' | 'none')}
+						/>
+					</div>
 					{ownDomain ? (
-						<div className="mt-3 grid max-w-115 gap-1.5">
+						<div className="mt-3 max-w-115">
 							<Input
 								aria-label="Your own domain"
 								value={domain}
 								onChange={(e) => setDomain(e.target.value)}
 								placeholder={`${proposal.name.toLowerCase()}.example.com`}
 							/>
-							<p className="text-note text-ink-3">
-								Point an A record for it at the server's address where the domain is managed. HTTPS is issued
-								once it points here; until then {proposal.name} answers on its Stackstead address.
+							<p className="mt-1.5 text-note text-ink-3">
+								After Deploy its DNS record shows in the app's Addresses; HTTPS is issued once it points at
+								the server.
 							</p>
 						</div>
 					) : address === 'none' ? (
-						<p className="mt-3 text-note text-ink-3">
-							No address: {proposal.name} is reached only by its own parts. You can give it one later.
-						</p>
+						<p className="mt-3 text-note text-ink-3">No address: it is reached only by its own parts.</p>
 					) : (
-						<p className="mt-3 flex items-center gap-2 text-ui">
-							<LockIcon className="size-4 text-ok-ink" aria-hidden="true" />
+						<p data-v7="addr-line" className="mt-3 flex flex-wrap items-center gap-2">
+							<Glyph name="lock" className="text-ok-ink" />
 							{host ? (
 								<>
-									<span className="font-mono">https://{host}</span>
+									<span className="font-mono text-mono">https://{host}</span>
 									<span className="text-note text-ink-3">ready the moment it is live, with HTTPS</span>
 								</>
 							) : (
@@ -855,21 +969,23 @@ function Choose({
 							)}
 						</p>
 					)}
-				</Section>
+				</Sec>
 			)}
 
 			{hasData && (
-				<Section title="Its data">
-					<Seg
-						small
-						label="Its data"
-						value={fromDokploy ? 'dokploy' : 'empty'}
-						options={[
-							['empty', 'Start empty'],
-							['dokploy', 'Bring it from Dokploy'],
-						]}
-						onChange={(v) => setFromDokploy(v === 'dokploy')}
-					/>
+				<Sec title="Its data">
+					<div className="mt-2.5">
+						<Seg
+							small
+							label="Its data"
+							value={fromDokploy ? 'dokploy' : 'empty'}
+							options={[
+								['empty', 'Start empty'],
+								['dokploy', 'Bring it from Dokploy'],
+							]}
+							onChange={(v) => setFromDokploy(v === 'dokploy')}
+						/>
+					</div>
 					{fromDokploy && (
 						<p className="mt-3 text-note text-ink-3">
 							Nothing starts yet. Next, you connect Dokploy and pair its databases with these parts; the data
@@ -877,20 +993,22 @@ function Choose({
 							switch.
 						</p>
 					)}
-				</Section>
+				</Sec>
 			)}
 
-			<Section
+			<Sec
 				title="Release step"
 				hint="Runs once on each deploy, after its databases start and before its parts do, while the old version keeps serving, so a change must keep that version working: add first, remove later."
 			>
-				<Input
-					aria-label="Release step command"
-					className="h-8 max-w-115 font-mono text-note"
-					placeholder="for example: npm run migrate"
-					value={release}
-					onChange={(e) => setRelease(e.target.value)}
-				/>
+				<div className="mt-3 max-w-115">
+					<input
+						aria-label="Release step command"
+						className={cn(FIELD, 'font-mono text-more')}
+						placeholder="for example: npm run migrate"
+						value={release}
+						onChange={(e) => setRelease(e.target.value)}
+					/>
+				</div>
 				<p className="mt-1.5 text-note text-ink-3">
 					{proposal.releaseWhy && <>{plain(proposal.releaseWhy)} </>}
 					{proposal.releaseIn &&
@@ -903,71 +1021,80 @@ function Choose({
 					)}
 					Leave it empty for none; change it later in Settings, Deploy behaviour.
 				</p>
-			</Section>
+			</Sec>
 
-			<Section title="What it needs" count={`${proposal.variables.length} variables in .env.example`}>
-				<p className="flex flex-wrap gap-x-4 gap-y-1 text-note">{tally(proposal)}</p>
-				<div className="mt-3.5 grid gap-1">
+			<Sec title="What it needs" sub={`${proposal.variables.length} variables in .env.example`} v7="needs">
+				<p data-v7="tally" className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-note">
+					{counts}
+				</p>
+				<div className="mt-3.5 divide-y divide-line">
 					{needs.map((v) => (
-						<div key={v.name} className="grid items-center gap-x-3.5 gap-y-1 py-2 sm:grid-cols-5">
-							<label htmlFor={`var-${v.name}`} className="min-w-0 sm:col-span-2">
-								<span className="font-mono font-medium break-all">{v.name}</span>
+						<div key={v.name} data-v7="vrow" className="grid items-center gap-3.5 py-2 page:grid-cols-vrow">
+							<label htmlFor={`var-${v.name}`} className="min-w-0">
+								<span className="font-mono text-mono font-medium break-all">{v.name}</span>
 								{required(v) ? (
 									<Tag className="ml-2 bg-warn-soft text-warn-ink">Needed</Tag>
 								) : (
 									<Tag className="ml-2">Optional</Tag>
 								)}
 								{required(v) && (
-									<span className="block text-note text-ink-3">
+									<span className="block text-fine text-ink-3">
 										{v.reason ?? `${name} cannot start without it.`}
 									</span>
 								)}
-								{v.note && <span className="block text-note text-ink-3">{v.note}</span>}
+								{v.note && <span className="block text-fine text-ink-3">{v.note}</span>}
 							</label>
-							<div className="sm:col-span-3">
-								<Input
-									id={`var-${v.name}`}
-									type="password"
-									className={cn(
-										'min-w-0 font-mono',
-										required(v) && !values[v.name]?.trim() && 'ring-1 ring-warn/55',
-									)}
-									autoComplete="off"
-									placeholder={required(v) ? 'Paste it here' : 'Leave it empty, or paste it'}
-									value={values[v.name] ?? ''}
-									onChange={(e) => setValues((x) => ({ ...x, [v.name]: e.target.value }))}
-								/>
-							</div>
+							<input
+								id={`var-${v.name}`}
+								type="password"
+								className={cn(
+									FIELD,
+									'font-mono text-more',
+									required(v) && !values[v.name]?.trim() && 'shadow-need',
+								)}
+								autoComplete="off"
+								placeholder={required(v) ? 'Paste it here' : 'Leave it empty, or paste it'}
+								value={values[v.name] ?? ''}
+								onChange={(e) => setValues((x) => ({ ...x, [v.name]: e.target.value }))}
+							/>
 						</div>
 					))}
 					{needs.length === 0 && (
-						<p className="text-ui text-ink-2">Nothing: Stackstead fills in everything.</p>
+						<p className="py-2 text-ui text-ink-2">Nothing: Stackstead fills in everything.</p>
 					)}
 				</div>
 				{showAll && (
-					<ul className="mt-2 grid gap-1">
+					<div className="mt-3.5 divide-y divide-line">
 						{proposal.variables
 							.filter((v) => v.state !== 'need')
 							.map((v) => (
-								<li key={v.name} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-1 text-ui">
-									<span className="font-mono text-note">{v.name}</span>
+								<div key={v.name} className="grid items-center gap-3.5 py-2 page:grid-cols-vrow">
+									<span className="font-mono text-mono text-note">{v.name}</span>
 									<span className="text-note">
-										<Tag className={v.state === 'out' ? 'bg-warn-soft text-warn-ink' : undefined}>
+										<Tag
+											className={
+												v.state === 'set'
+													? 'bg-ok-soft text-ok'
+													: v.state === 'out'
+														? 'bg-warn-soft text-warn'
+														: undefined
+											}
+										>
 											{WORD[v.state]}
 										</Tag>{' '}
 										<span className="text-ink-3">{v.note}</span>
 									</span>
-								</li>
+								</div>
 							))}
-					</ul>
+					</div>
 				)}
 				{shareable.length > 0 && (
 					<ul className="mt-3.5 divide-y divide-line" aria-label="Set the same by every part">
 						{shareable.map((v) => (
-							<li key={v.name} className="flex items-center justify-between gap-4 py-2">
+							<li key={v.name} className="flex min-h-13 items-center justify-between gap-4.5 py-2">
 								<span className="min-w-0 flex-1">
-									<span className="font-mono font-medium break-all">{v.name}</span>
-									<span className="block text-note text-ink-3">
+									<span className="font-mono text-mono font-medium break-all">{v.name}</span>
+									<span className="block text-note leading-sh text-ink-3">
 										{v.parts.join(' and ')} set it the same. Shared, it is one value they all read.
 									</span>
 								</span>
@@ -988,21 +1115,23 @@ function Choose({
 					</ul>
 				)}
 				<p className="mt-2.5">
-					<button type="button" className={ULINK} onClick={() => setShowAll((x) => !x)}>
+					<button
+						type="button"
+						data-v7="show-all"
+						className={cn(ULINK, 'text-note')}
+						onClick={() => setShowAll((x) => !x)}
+					>
 						{showAll ? 'Show only what needs you' : `Show all ${proposal.variables.length}`}
 					</button>
 				</p>
-			</Section>
+			</Sec>
 
-			<Section title="Decided for you">
-				<ul className="divide-y divide-line text-ui">
+			<Sec title="Decided for you" v7="decided">
+				<ul className="mt-1">
 					<Decided
 						title={
 							<>
-								Deploys again on every push to{' '}
-								<code className="rounded-sm bg-fill px-1 font-mono text-note">
-									{proposal.repo.defaultBranch}
-								</code>
+								Deploys again on every push to <code className={CODE}>{proposal.repo.defaultBranch}</code>
 							</>
 						}
 						note="Change it later in the app's Settings, Code & build."
@@ -1023,9 +1152,16 @@ function Choose({
 						on={hasData}
 					/>
 				</ul>
-			</Section>
+			</Sec>
 		</Page>
 	)
+}
+
+/** How long the first deploy took, as the drawing says it once live ("In 9 s, on test-01."); '' while not known. */
+function took(d?: { createdAt?: string; finishedAt?: string | null }): string {
+	const from = d?.createdAt ? new Date(d.createdAt).getTime() : Number.NaN
+	const to = d?.finishedAt ? new Date(d.finishedAt).getTime() : Number.NaN
+	return Number.isNaN(from) || Number.isNaN(to) ? '' : secs((to - from) / 1000)
 }
 
 /** Who fills a variable, in the words the drawing uses. */
@@ -1037,14 +1173,20 @@ const WORD: Record<string, string> = {
 	out: 'left out',
 }
 
-/** One line of "Decided for you": what is decided, and its switch, which cannot be changed here yet. */
+/**
+ * One line of "Decided for you" (redesign/v7 .sline): what is decided and its
+ * line under it, and On or Off in words where the drawing has a switch: it
+ * cannot be changed here, only later in the app's Settings (#803).
+ */
 function Decided({ title, note, on }: { title: React.ReactNode; note: string; on: boolean }) {
-	// Decided, not chosen here: the setting says On or Off in words, and the note where it changes (#803).
 	return (
-		<li className="flex min-h-13 items-center justify-between gap-4 py-2">
+		<li
+			data-v7="sline"
+			className="flex min-h-13 items-center justify-between gap-4.5 border-t border-line py-2 first:border-t-0"
+		>
 			<span className="min-w-0 flex-1">
-				{title}
-				<span className="block text-note text-ink-3">{note}</span>
+				<span className="inline-flex items-center gap-1.5">{title}</span>
+				<span className="block text-note leading-sh text-ink-3">{note}</span>
 			</span>
 			<Tag className={on ? 'bg-ok-soft text-ok' : undefined}>{on ? 'On' : 'Off'}</Tag>
 		</li>
@@ -1073,7 +1215,7 @@ function tally(p: Proposal) {
 		.filter(([, n]) => n > 0)
 		.map(([k, n]) => (
 			<span key={k}>
-				<b className={cn('font-semibold', k === 'need' && 'text-warn-ink')}>{n}</b> {word[k]}
+				<b className={cn('font-bold', k === 'need' && 'text-warn-ink')}>{n}</b> {word[k]}
 			</span>
 		))
 }

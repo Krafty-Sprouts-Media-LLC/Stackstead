@@ -124,6 +124,7 @@ function api(role: string, extra: Record<string, Reply | ((b: unknown) => Reply)
 		[`GET ${W}/projects/p1/notes`]: { body: { notes: [] } },
 		[`GET ${W}/alerts?state=open`]: { body: { alerts: [] } },
 		[`GET ${W}/databases/d1/users`]: { body: { users: [linked] } },
+		[`GET ${W}/databases/d1/databases`]: { body: { main: 'app', most: 20, databases: [] } },
 		...extra,
 	})
 }

@@ -227,7 +227,7 @@ func (d *Deps) pitrRestoreJob(ctx context.Context, x Restore, m *member) error {
 		job.TargetTime = p.At
 	}
 	b := &proto.BackupJob{Repo: RepoFor(st, x.WorkspaceID, secret), Wrapped: wrapped, PITR: job,
-		Database: databases.Ref(m.Live.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName})}
+		Database: databases.Ref(m.Live.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName, Databases: m.Also})}
 	jid := uuid.NewString()
 	defer d.trackJob(x.ID, jid)()
 	if err := ctx.Err(); err != nil {

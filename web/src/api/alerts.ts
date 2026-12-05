@@ -163,10 +163,16 @@ export const RULES: Record<string, string> = {
 		'Cannot sign in to its database. An app cannot sign in to its database as its own user from its private network, checked every hour and 5 minutes after a failure. It ends when it signs in.',
 	unreachable:
 		'A server does not answer from outside: ports 80 and 443 fail from the control server twice, 30 seconds apart, checked every 5 minutes. It ends when both answer.',
+	'sites-down':
+		'Every site on a server down. Every address checked on one server, at least 2, fails at the same time, each failure having begun in the last 15 minutes. Each site’s own alert waits under it. It ends when one of them has answered for 5 minutes; sites still down then alert on their own.',
 	'part-errors':
 		'Running, but writing errors. An app part with no health check writes errors in at least 10 of the last 15 minutes. It ends when 2 minutes or fewer have errors.',
 	'mail-stopped':
 		'Mail stopped. A part with the workspace’s mail switched on was deployed without it, because it now sets a mail variable of its own. It ends at the next deploy that fills it; turning the switch off or Keep closes it.',
+	'oom-kill':
+		'Out of memory. An app part loses at least one process to the out-of-memory killer in 5 minutes, at its own memory limit or when its server ran out. It waits during a deploy and while Crashing is open, and ends after 30 minutes without one.',
+	'server-oom':
+		'Server out of memory. The kernel kills a process because a whole server ran out of memory, in 5 minutes; a kill at any memory limit does not count. It ends after 30 minutes without one.',
 	'wal-stopped':
 		'Changes not sent. A database that keeps every change has changes waiting over 5 minutes, or its last send failed. It ends when a send succeeds and nothing waits.',
 }

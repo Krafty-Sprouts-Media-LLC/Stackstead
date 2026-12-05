@@ -54,21 +54,14 @@ func registerApp(reg *actions.Registry) {
 				return actions.Result{}, err
 			}
 			if in.ProductionEnvID != nil && (current == nil || *current != *in.ProductionEnvID) {
-				// Which copy is production decides which secrets previews may
-				// get and which copies are quiet (#1306, R1): owners only. Sending
-				// the copy that is already production changes nothing.
+				// Which copy is production decides its parts' bare addresses
+				// (#1351), so it moves only through project.production.move,
+				// which shows what moves first. Sending the copy that is already
+				// production changes nothing.
 				if !c.Actor.Role.AtLeast(tenancy.RoleOwner) {
 					return actions.Result{}, actions.Invalid("Only an owner can change which copy is production.")
 				}
-				tag, err := tx.Exec(ctx, `update projects set production_env_id = $2 where id = $1
-					and exists (select 1 from environments where id = $2 and project_id = $1)`, p.ID, *in.ProductionEnvID)
-				if err != nil {
-					return actions.Result{}, err
-				}
-				if tag.RowsAffected() == 0 {
-					return actions.Result{}, actions.Invalid("Production must be one of this app's environments.")
-				}
-				said = append(said, "production is now another copy")
+				return actions.Result{}, actions.Invalid("Moving production moves addresses: use Move production, which shows what moves first.")
 			}
 			if in.LoudEnvIDs != nil {
 				if _, err := tx.Exec(ctx, `update environments set loud = (id = any($2)) where project_id = $1`, p.ID, *in.LoudEnvIDs); err != nil {

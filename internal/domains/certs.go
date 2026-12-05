@@ -256,8 +256,8 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 	// One run at a time: the loop and an address change may both ask.
 	c.lockSync()
 	defer c.unlockSync()
-	rows, err := c.Pool.Query(ctx, `select w.id, w.app_domain, s.id, s.name, e.project_id, s.created_at, e.name, sv.public_ip from workspaces w
-		join environments e on e.workspace_id = w.id join servers sv on sv.id = e.server_id
+	rows, err := c.Pool.Query(ctx, `select w.id, w.app_domain, s.id, s.name, e.project_id, s.created_at, `+copyKey+`, sv.public_ip from workspaces w
+		join environments e on e.workspace_id = w.id join projects p on p.id = e.project_id join servers sv on sv.id = e.server_id
 		join services s on s.environment_id = e.id
 		where w.app_domain is not null and s.kind = 'app' and sv.public_ip is not null and sv.removed_at is null and (s.settings->>'port')::int > 0
 		  and coalesce(s.settings->>'schedule', '') = ''`)
@@ -270,6 +270,7 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 	type rec struct {
 		svc             services.Service
 		domain, env, ip string
+		kept            string // a kept address's label (#1351)
 	}
 	var list []rec
 	complete := true
@@ -285,11 +286,39 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 	if rows.Err() != nil {
 		complete = false
 	}
+	// Kept addresses (#1351) get their records too: each is its label
+	// under the app domain, at the part's server.
+	if krows, err := c.Pool.Query(ctx, `select service_id, label from address_labels where kept`); err != nil {
+		complete = false
+	} else {
+		kept := map[uuid.UUID][]string{}
+		for krows.Next() {
+			var id uuid.UUID
+			var label string
+			if krows.Scan(&id, &label) == nil {
+				kept[id] = append(kept[id], label)
+			}
+		}
+		krows.Close()
+		if krows.Err() != nil {
+			complete = false
+		}
+		for _, r := range list {
+			for _, label := range kept[r.svc.ID] {
+				k := r
+				k.kept = label
+				list = append(list, k)
+			}
+		}
+	}
 	wanted := map[string]bool{}
 	for _, r := range list {
 		// The same name the dashboard shows (temporaryLabel), so the record
 		// made is the address shown.
 		host := appHost(temporaryLabel(ctx, c.Pool, r.svc, r.env), r.env, r.domain)
+		if r.kept != "" {
+			host = r.kept + "." + r.domain
+		}
 		wanted[host] = true
 		cf, zone, ok, err := integrations.CloudflareFor(ctx, c.Pool, c.Box, r.svc.WorkspaceID, host, c.CloudflareURL)
 		if err != nil || !ok {

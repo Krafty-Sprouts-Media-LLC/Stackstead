@@ -64,6 +64,9 @@ const (
 	// KindUnreachable is a server visitors cannot reach on ports 80 and 443
 	// (internal/reach).
 	KindUnreachable = "unreachable"
+	// KindSitesDown is every address checked on one server failing at once
+	// (#298): one alert about the server, each site's own waiting under it.
+	KindSitesDown = "sites-down"
 	// KindWrongPort is an app part that listens on none of the port
 	// visitors are sent to (issue 454).
 	KindWrongPort = "wrong-port"
@@ -91,7 +94,8 @@ const (
 var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopped, KindServerSilent, KindDiskFilling, KindDiskFull,
 	KindDeployFailed, KindRunFailed, KindRunMissed, KindCheckinMissed, KindCertExpiring, KindBackupFailing, KindBackupLate,
 	KindStorageFull, KindPlatformBackup, KindControlOffline, KindControlUnreached, KindChecksOverCap, KindAssistantCap, KindChannelFailing, KindUnreachable, KindWrongPort,
-	KindRestoreTestFailed, KindRestoreTestSkipped, KindRestoreTestNone, KindLimit, KindDatabaseSignIn, KindVisitorsStopped, KindWALStopped, KindPartErrors, KindMailStopped}
+	KindRestoreTestFailed, KindRestoreTestSkipped, KindRestoreTestNone, KindLimit, KindDatabaseSignIn, KindVisitorsStopped, KindWALStopped, KindPartErrors, KindMailStopped, KindSitesDown,
+	KindOOMKill, KindServerOOM}
 
 // RemindAfter is how often an open alert is said again.
 const RemindAfter = 24 * time.Hour
