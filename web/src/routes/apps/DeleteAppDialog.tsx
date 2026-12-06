@@ -8,6 +8,7 @@ import { useId, useRef, useState } from 'react'
 import type { Project } from '@/api/apps'
 import { type BackupsOnDelete, backupsOnDeleteQuery } from '@/api/backups'
 import { Confirm } from '@/components/confirm'
+import { Go } from '@/components/link'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { day } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -30,6 +31,25 @@ export function backupsGoWords(b: BackupsOnDelete): string {
 	const points = `${b.points} restore point${b.points === 1 ? '' : 's'}`
 	const where = b.storages.length ? ` in ${b.storages.join(', ')}` : ''
 	return `${points}${b.bytes ? `, ${size(b.bytes)}` : ''}${where}: ${parts}.`
+}
+
+/**
+ * The protected parts the server named when it refused the delete (internal/projects:
+ * "db (staging), cache are protected from deletion, ..."), found in the app's copies, each
+ * with the place its Protect switch is: its Settings, Danger zone (#1425).
+ */
+export function protectedParts(ws: string, p: Project, message: string): { label: string; href: string }[] {
+	const named = /^(.*?) (?:is|are) protected from deletion/.exec(message)?.[1]
+	if (!named) return []
+	return named.split(', ').flatMap((n) => {
+		const m = /^(.*?)(?: \((.*)\))?$/.exec(n)
+		const name = m?.[1] ?? n
+		const env = m?.[2]
+		const e = p.environments.find((x) => (env ? x.name === env : x.services.some((s) => s.name === name)))
+		if (!e?.services.some((s) => s.name === name)) return []
+		const q = `part=${encodeURIComponent(name)}&sec=danger${p.environments.length > 1 ? `&env=${encodeURIComponent(e.name)}` : ''}`
+		return [{ label: env ? `${name} (${env})` : name, href: `/${ws}/apps/${p.slug ?? p.id}/settings?${q}` }]
+	})
 }
 
 /** The choice for its backups, as radio cards. */
@@ -114,31 +134,61 @@ export function DeleteAppDialog({
 	const handing = useRef(false)
 	const b = q.data
 	const has = !!b && b.points > 0
+	// The parts the server refused to delete because they are protected, with the way to each switch.
+	const [kept, setKept] = useState<{ label: string; href: string }[]>([])
+	const run = async (deleteBackups: boolean) => {
+		try {
+			await onDelete(deleteBackups)
+		} catch (e) {
+			setKept(protectedParts(ws, p, e instanceof Error ? e.message : ''))
+			throw e
+		}
+	}
 	return (
 		<>
 			<Confirm
 				open={open}
 				onOpenChange={(o) => {
 					if (!o && !handing.current) setChoice('keep')
+					if (!o) setKept([])
 					handing.current = false
 					onOpenChange(o)
 				}}
 				title={`Delete ${p.name}?`}
 				desc={desc}
 				body={
-					q.isPending ? (
-						<p role="status" className="mt-4 text-ui text-ink-2">
-							Looking at its backups…
-						</p>
-					) : q.isError ? (
-						<p className="mt-4 text-ui text-ink-2">
-							Its backups could not be read just now. If it has any, they are kept for 30 days.
-						</p>
-					) : has ? (
-						<BackupsChoice b={b} value={choice} onChange={setChoice} />
-					) : (
-						<p className="mt-4 text-ui text-ink-2">It has no backups, so none are kept.</p>
-					)
+					<>
+						{q.isPending ? (
+							<p role="status" className="mt-4 text-ui text-ink-2">
+								Looking at its backups…
+							</p>
+						) : q.isError ? (
+							<p className="mt-4 text-ui text-ink-2">
+								Its backups could not be read just now. If it has any, they are kept for 30 days.
+							</p>
+						) : has ? (
+							<BackupsChoice b={b} value={choice} onChange={setChoice} />
+						) : (
+							<p className="mt-4 text-ui text-ink-2">It has no backups, so none are kept.</p>
+						)}
+						{kept.length > 0 && (
+							<p className="mt-4 text-ui text-ink-2">
+								Turn Protect off in:{' '}
+								{kept.map((k, i) => (
+									<span key={k.href}>
+										{i > 0 && ', '}
+										<Go
+											href={k.href}
+											onClick={() => onOpenChange(false)}
+											className="font-medium text-brand-ink underline"
+										>
+											Settings → {k.label} → Danger zone
+										</Go>
+									</span>
+								))}
+							</p>
+						)}
+					</>
 				}
 				action={has && choice === 'now' ? 'Next' : `Delete ${p.name}`}
 				typed={p.name}
@@ -149,7 +199,7 @@ export function DeleteAppDialog({
 						setSecond(true)
 						return
 					}
-					await onDelete(false)
+					await run(false)
 				}}
 			/>
 			{b && (
@@ -162,7 +212,7 @@ export function DeleteAppDialog({
 					title={`Also delete the backups of ${p.name}?`}
 					desc={`These are deleted now, with ${p.name}, and nothing can bring them back: ${backupsGoWords(b)}`}
 					action={`Delete ${p.name} and its backups`}
-					onConfirm={() => onDelete(true)}
+					onConfirm={() => run(true)}
 				/>
 			)}
 		</>
