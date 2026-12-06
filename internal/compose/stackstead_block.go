@@ -27,6 +27,7 @@ type stacksteadBlock struct {
 	OneCopy     bool
 	Group       string
 	ReleaseStep string
+	Schedule    string // five-field cron, read in UTC, as the Schedule setting (#1426)
 }
 
 // readBlocks reads every service's x-stackstead block from the file. A key
@@ -67,6 +68,20 @@ func readBlocks(p *ImportPlan, file []byte) map[string]stacksteadBlock {
 					continue
 				}
 				b.ReleaseStep = s
+			case "schedule":
+				// Read as the Schedule setting is: five-field cron in UTC, or
+				// "every day at 03:00". A bad one is said, never dropped quietly.
+				s, ok := v.(string)
+				if !ok {
+					p.note(Warn, "%s: x-stackstead: schedule must be a cron expression, as a string, such as \"*/5 * * * *\"; it was not applied, so %s is kept running.", name, name)
+					continue
+				}
+				c, err := services.ParseSchedule(s)
+				if err != nil {
+					p.note(Warn, "%s: x-stackstead: schedule %q is not a schedule. %s It was not applied, so %s is kept running.", name, s, err.Error(), name)
+					continue
+				}
+				b.Schedule = c
 			default:
 				p.note(Warn, "%s: x-stackstead: %s is not known; it was not applied.", name, k)
 			}
@@ -89,6 +104,10 @@ func applyBlocks(p *ImportPlan, file []byte) {
 			continue
 		}
 		ps.Settings.OneCopyAtATime = b.OneCopy
+		if b.Schedule != "" {
+			ps.Settings.Schedule = b.Schedule
+			p.note(Info, "%s: runs on a schedule (%s, UTC), from its x-stackstead block: it starts for each run, and is not kept running.", ps.Name, b.Schedule)
+		}
 		if b.Group == "" {
 			if b.ReleaseStep != "" {
 				p.note(Unsupported, "%s: release-step needs a deploy-group; it is not applied. Add a deploy-group, or set the release step in the group's settings.", ps.Name)

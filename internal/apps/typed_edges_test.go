@@ -105,3 +105,25 @@ func TestCommandVariablesAreOffered(t *testing.T) {
 		t.Errorf("cache command %q, filled in %v", st.Command, st.FillCommand)
 	}
 }
+
+// #1426: Add an app says a part its x-stackstead block schedules runs on a
+// schedule, makes it scheduled, and says a schedule it cannot read.
+func TestScheduleFromTheBlockIsShown(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  cron:\n    build: .\n    command: [node, cron.js]\n    x-stackstead:\n      schedule: '*/5 * * * *'\n  nightly:\n    build: .\n    command: [node, nightly.js]\n    x-stackstead:\n      schedule: 'every fortnight'\n",
+		"Dockerfile":   dockerfileApp,
+	}))
+	c := part(t, p, "cron")
+	if !strings.Contains(c.What, "run on a schedule (`*/5 * * * *`, UTC), not kept running") {
+		t.Errorf("cron says %q, want its schedule", c.What)
+	}
+	if st := partService(c, p).Settings; st.Schedule != "*/5 * * * *" {
+		t.Errorf("cron is made with schedule %q", st.Schedule)
+	}
+	if n := part(t, p, "nightly"); strings.Contains(n.What, "schedule") || partService(n, p).Settings.Schedule != "" {
+		t.Errorf("nightly = %q, scheduled %q; want kept running", n.What, partService(n, p).Settings.Schedule)
+	}
+	if w := strings.Join(p.Warnings, "\n"); !strings.Contains(w, `nightly: x-stackstead: schedule "every fortnight" is not a schedule`) {
+		t.Errorf("warnings = %q, want the bad schedule said", w)
+	}
+}
