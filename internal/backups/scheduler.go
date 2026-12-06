@@ -621,6 +621,11 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 				s.d.logf("backups: could not record saved counts for run %s: %v", r.ID, err)
 			}
 		}
+		if res.Backup.Saved.Objects != nil {
+			if err := SetSavedObjects(ctx, s.d.Pool, r.ID, res.Backup.Saved.Objects); err != nil {
+				s.d.logf("backups: could not record saved objects for run %s: %v", r.ID, err)
+			}
+		}
 	}
 	// Retention ran with the backup: keep its failure on the storage, or clear it (#600).
 	if j.Backup != nil && j.Backup.Keep != nil {

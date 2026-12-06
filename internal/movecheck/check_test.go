@@ -248,3 +248,13 @@ func (w *world) cacheIDs() []string {
 	}
 	return []string{id.String()}
 }
+
+// A move does not copy a MariaDB or MySQL part yet: it would arrive empty,
+// so the move is refused, naming it (#96).
+func TestCheckRefusesAMySQLLikePart(t *testing.T) {
+	w := setup(t)
+	w.exec(`update services set settings = jsonb_set(settings, '{database,engine}', '"mariadb"') where id = $1`, w.db)
+	if r := w.check(); !has(r, "db is a MariaDB or MySQL database, which a move does not copy yet") {
+		t.Fatalf("refusals = %q", r.Refusals)
+	}
+}

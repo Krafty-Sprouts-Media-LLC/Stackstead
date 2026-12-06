@@ -153,7 +153,9 @@ func (u *Users) changePassword(ctx context.Context, pc PasswordChange, dbID, app
 	if fresh {
 		op = proto.DBUserMake
 	}
-	if res, err := u.job(ctx, t, proto.DBUserJob{Op: op, User: next, Password: pw}); err != nil {
+	// The second user is granted on the app's own databases, which exist
+	// and hold its data: they are kept, not a new link's (#96 review).
+	if res, err := u.job(ctx, t, proto.DBUserJob{Op: op, User: next, Password: pw, KeptDatabases: true}); err != nil {
 		if res.Taken {
 			_, _ = u.Pool.Exec(ctx, `delete from database_users where id = $1`, nid)
 			return "Could not change the password of " + pc.Name + ": " + t.dbName + " already has a user named " + next + " that Stackstead did not make, so it was left alone." + kept
