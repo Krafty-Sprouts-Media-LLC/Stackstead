@@ -427,6 +427,24 @@ func TestKeyChangeStepsOneToFiveB(t *testing.T) {
 	if c := k.change(t); c.PlatformAt == nil {
 		t.Fatalf("step 5b did not pass: %+v", c)
 	}
+	// Step 6 and the end: the old key leaves the storage, opened with the
+	// new key alone, and the owners are told.
+	k.run(t, at.Add(3*time.Minute), backups.KeyDone)
+	k.r.mu.Lock()
+	if k.r.has(url, k.gen1) >= 0 || k.r.has(url, newKey) < 0 {
+		t.Fatal("after the change the repository does not hold the new key alone")
+	}
+	k.r.mu.Unlock()
+	if c := k.change(t); c.Storages[0].Status != "removed" || c.FinishedAt == nil || !strings.Contains(c.Message, "old kit no longer opens") {
+		t.Fatalf("done: %+v", c)
+	}
+	if k.told[len(k.told)-1].Subject != "Backup key changed" {
+		t.Fatalf("told = %+v", k.told[len(k.told)-1])
+	}
+	var until *time.Time
+	if err := k.pool.QueryRow(ctx, `select backup_key_earlier_until from workspaces where id = $1`, k.ws).Scan(&until); err != nil || until == nil {
+		t.Fatalf("the earlier key has no end: %v", err)
+	}
 	// Restic jobs now use the new key: a storage check opens with it.
 	if _, err := k.exec(t, admin, "backup.storage.test", map[string]any{"id": k.st}); err != nil {
 		t.Fatal(err)
@@ -785,4 +803,49 @@ func TestKeyChangeBackupsPauseOnlyDuringTheSwitch(t *testing.T) {
 	if k.f.backups.Load() == before {
 		t.Fatal("backups did not resume after the switch")
 	}
+}
+
+// Step 6 waits for the control server backup with the new wraps: before
+// it, the old key stays in every storage. A storage that does not answer
+// is tried again, shown, and the owners are told after 24 hours; the old
+// key leaves once it answers.
+func TestKeyChangeRemovesOldKeyOnlyAfterControlServerBackup(t *testing.T) {
+	k := newKeyWorld(t)
+	url := k.repoURL(t)
+	out, newKey := k.start(t)
+	if err := k.confirm(t, out, newKey); err != nil {
+		t.Fatal(err)
+	}
+	k.platformOn(t, false)
+	at := k.run(t, day(17, 3, 0), backups.KeyPlatform)
+	for i := range 3 {
+		k.tick(t, at.Add(time.Duration(i+1)*time.Minute))
+	}
+	k.r.mu.Lock()
+	if k.r.has(url, k.gen1) < 0 {
+		t.Fatal("the old key was removed before the control server was backed up")
+	}
+	k.r.down[url] = true
+	k.r.mu.Unlock()
+	k.platformOn(t, true)
+	at = k.run(t, at.Add(5*time.Minute), backups.KeyRemoving)
+	k.tick(t, at.Add(time.Minute))
+	c := k.change(t)
+	if c.State != backups.KeyRemoving || c.Storages[0].Waiting == "" {
+		t.Fatalf("a storage down in step 6: %+v", c)
+	}
+	k.tick(t, at.Add(25*time.Hour))
+	if s := k.told[len(k.told)-1].Subject; !strings.Contains(s, "waiting for") {
+		t.Fatalf("not told after 24 hours: %q", s)
+	}
+	k.r.mu.Lock()
+	k.r.down[url] = false
+	k.r.mu.Unlock()
+	k.run(t, at.Add(26*time.Hour), backups.KeyDone)
+	k.r.mu.Lock()
+	defer k.r.mu.Unlock()
+	if k.r.has(url, k.gen1) >= 0 || k.r.has(url, newKey) < 0 {
+		t.Fatal("the old key is still there")
+	}
+	k.noKeyLeaked(t)
 }

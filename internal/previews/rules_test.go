@@ -29,6 +29,7 @@ type fixture struct {
 	prod, stg, web    uuid.UUID
 	missing           string // what GitHub has not granted, for the fake
 	askedInstallation int64
+	pushed            []uuid.UUID // servers told what they run again
 }
 
 func as(role tenancy.Role) actions.Actor {
@@ -53,7 +54,7 @@ func setup(t *testing.T) *fixture {
 	previews.RegisterActions(f.reg, box, func(_ context.Context, inst int64) (string, error) {
 		f.askedInstallation = inst
 		return f.missing, nil
-	})
+	}, func(_ context.Context, server uuid.UUID) { f.pushed = append(f.pushed, server) })
 	owner := as(tenancy.RoleOwner)
 	f.project = f.must(t, owner, "project.create", map[string]any{"name": "Shop"})["id"].(uuid.UUID)
 	f.prod = f.must(t, owner, "environment.create", map[string]any{"projectId": f.project, "name": "production", "serverId": f.srv})["id"].(uuid.UUID)

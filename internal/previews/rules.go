@@ -66,9 +66,15 @@ func Get(ctx context.Context, q db.Querier, ws, project uuid.UUID) (Rules, error
 // need ("" when nothing): pull_requests write and the pull_request event.
 type Missing func(ctx context.Context, installationID int64) (string, error)
 
+// Push sends a server what it runs again (deploys.Engine.PushDesired), so
+// its previews' addresses ask for the password the rules say.
+type Push func(ctx context.Context, server uuid.UUID)
+
 // RegisterActions adds the rules' actions to reg. missing asks GitHub; turning
-// previews on is refused until it says nothing is missing.
-func RegisterActions(reg *actions.Registry, box *secrets.Box, missing Missing) {
+// previews on is refused until it says nothing is missing. push, optional,
+// is told each server running a preview of the app when its password or
+// the password rule changes.
+func RegisterActions(reg *actions.Registry, box *secrets.Box, missing Missing, push Push) {
 	registerApprovals(reg)
 	reg.Register(actions.Definition{
 		Name: "previews.set", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
@@ -200,6 +206,19 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, missing Missing) {
 				c.WorkspaceID, p.ID); err != nil {
 				return actions.Result{}, err
 			}
+			// The preview password changed, or whether it is asked: the
+			// servers running the app's previews are told at once (#1306 4d).
+			var servers []uuid.UUID
+			if push != nil && (in.NewPassword || in.Password != nil) {
+				rows, err := tx.Query(ctx, `select distinct server_id from environments where workspace_id = $1 and project_id = $2 and pull_request is not null and server_id is not null`,
+					c.WorkspaceID, p.ID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if servers, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID]); err != nil {
+					return actions.Result{}, err
+				}
+			}
 			words := "Changed the preview rules of " + p.Name + "."
 			switch {
 			case turningOn:
@@ -213,6 +232,11 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, missing Missing) {
 			return actions.Result{
 				Output:   out,
 				Activity: activity.Entry{Summary: words, TargetKind: "project", TargetID: p.ID.String()},
+				AfterCommit: func() {
+					for _, server := range servers {
+						push(context.WithoutCancel(ctx), server)
+					}
+				},
 			}, nil
 		},
 	})

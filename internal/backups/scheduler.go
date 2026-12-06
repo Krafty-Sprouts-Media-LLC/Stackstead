@@ -186,6 +186,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		{"skipping stale runs", s.skipStale},
 		{"freeing servers that dropped mid-run", s.freeDropped},
 		{"changing backup keys", s.keyChanges},
+		{"keeping the earlier backup key", s.keyEarlier},
 		{"matching generations of changes", s.syncGenerations},
 		{"queueing base backups", s.queueBases},
 		{"skipping stale base backups", s.skipStaleBases},

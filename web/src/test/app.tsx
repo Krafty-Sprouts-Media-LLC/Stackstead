@@ -33,7 +33,7 @@ export const apiError = (status: number, code: string, message: string): Reply =
  * Routes "METHOD /path" to a reply (or a function of the request body).
  * Unlisted calls fail the test loudly with a 599.
  */
-export function mockApi(routes: Record<string, Reply | ((body: unknown) => Reply)>) {
+export function mockApi(routes: Record<string, Reply | ((body: unknown) => Reply | Promise<Reply>)>) {
 	const calls: { method: string; path: string; body: unknown }[] = []
 	const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 		const path = typeof input === 'string' ? input : input.toString()
@@ -42,7 +42,9 @@ export function mockApi(routes: Record<string, Reply | ((body: unknown) => Reply
 		calls.push({ method, path, body })
 		const r = routes[`${method} ${path}`]
 		const reply =
-			typeof r === 'function' ? r(body) : (r ?? apiError(599, 'unmocked', `No mock for ${method} ${path}`))
+			typeof r === 'function'
+				? await r(body)
+				: (r ?? apiError(599, 'unmocked', `No mock for ${method} ${path}`))
 		if (init?.signal?.aborted) throw new DOMException('The request was stopped.', 'AbortError')
 		// A stream stops when the request is stopped, as a real fetch does.
 		const sig = init?.signal
