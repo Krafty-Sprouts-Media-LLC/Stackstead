@@ -147,6 +147,28 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 	}
 	rows.Close()
 	volumes := map[string]bool{}
+	nets := map[string]bool{}
+	addCopies := func(env, ws uuid.UUID) error {
+		copies, err := e.testCopies(ctx, q, env, serverID)
+		if err != nil {
+			return err
+		}
+		for _, ds := range copies {
+			d.Services = append(d.Services, ds)
+			labels := map[string]string{"stackstead.workspace": ws.String(), "stackstead.environment": env.String(), "stackstead.restore": ds.Labels["stackstead.restore"]}
+			if !nets[ds.Network] {
+				nets[ds.Network] = true
+				d.Networks = append(d.Networks, proto.Network{Name: ds.Network, Labels: labels})
+			}
+			for _, m := range ds.Volumes {
+				if !volumes[m.Volume] {
+					volumes[m.Volume] = true
+					d.Volumes = append(d.Volumes, proto.Volume{Name: m.Volume, Labels: labels})
+				}
+			}
+		}
+		return nil
+	}
 	// A preview runs only on a helper that closes it off (#1306); to such a
 	// helper the state lists every preview, so what it has of one not
 	// listed is a deleted preview's.
@@ -237,24 +259,18 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 			d.Networks = append(d.Networks, proto.Network{Name: NetworkName(en.id), Labels: labels})
 		}
 		// A restore's test copies, on their own network.
-		copies, err := e.testCopies(ctx, q, en.id)
-		if err != nil {
+		if err := addCopies(en.id, en.ws); err != nil {
 			return d, err
 		}
-		nets := map[string]bool{}
-		for _, ds := range copies {
-			d.Services = append(d.Services, ds)
-			labels := map[string]string{"stackstead.workspace": en.ws.String(), "stackstead.environment": en.id.String(), "stackstead.restore": ds.Labels["stackstead.restore"]}
-			if !nets[ds.Network] {
-				nets[ds.Network] = true
-				d.Networks = append(d.Networks, proto.Network{Name: ds.Network, Labels: labels})
-			}
-			for _, m := range ds.Volumes {
-				if !volumes[m.Volume] {
-					volumes[m.Volume] = true
-					d.Volumes = append(d.Volumes, proto.Volume{Name: m.Volume, Labels: labels})
-				}
-			}
+	}
+	// A move's copies of an environment that runs elsewhere (#546).
+	here, err := copiesHere(ctx, q, serverID)
+	if err != nil {
+		return d, err
+	}
+	for _, x := range here {
+		if err := addCopies(x[0], x[1]); err != nil {
+			return d, err
 		}
 	}
 	if e.d.Routes != nil {

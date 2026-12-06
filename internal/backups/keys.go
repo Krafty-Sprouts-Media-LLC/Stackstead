@@ -61,6 +61,9 @@ type Deps struct {
 	// Deploy deploys services with their changes waiting (a restore's volume
 	// switch) and returns once the deploy has finished.
 	Deploy func(ctx context.Context, ws uuid.UUID, actor actions.Actor, services []uuid.UUID) error
+	// CopyImage copies the image a server runs as tag to another server
+	// (deploys.Engine.CopyRunning), for a move's step 2 (#546).
+	CopyImage func(ctx context.Context, tag string, from, to uuid.UUID) error
 
 	restoring sync.WaitGroup // restore work running in the background
 	// reopening holds the restores whose closed databases are being
@@ -70,6 +73,9 @@ type Deps struct {
 
 	prepMu sync.Mutex
 	preps  map[uuid.UUID]*prepRun // restores preparing or checking now, so Stop can end them (#866)
+
+	// moving holds the moves whose copy runs in this process (#546).
+	moving sync.Map
 
 	kick func() // the scheduler's, once it exists
 

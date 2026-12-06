@@ -644,3 +644,16 @@ view measures volumes. Nothing is removed by itself.
 | The owners' Telegram alert channels | one exists, for the helper's own alert when the control server is gone (channels are email or Telegram) | not always | the helper's journal and motd lines only; the confirm says so |
 | Telegram's API from A | A can reach api.telegram.org | not checked before the move | the send fails and is logged; journal and motd still hold the words |
 | DNS caches of A's address | visitors and resolvers keep A's address after the commit until their cache runs out | true; Cloudflare records Stackstead keeps have a short TTL, other DNS whatever the person set | A forwards them to B (see "Addresses"); A's Redis stays paused until its helper removes it, so nothing they do is written on A |
+
+## What the build found
+
+- Piece 4a (the copy, steps 1 to 4): step 1's backups are runs with trigger
+  `move`. They follow no policy (every part with data is backed up, policy
+  or not) and run no retention, which the move's lock holds back. Steps 3
+  and 4 run together, part by part, through the restore tests' own restore
+  and check, on B: a database copy runs there with the restore tests'
+  limits (512 MB, one CPU) until step 7a starts it as the part would run.
+  A move is held by the control server process that runs it; a running
+  move no process holds (the control server restarted) is put back at the
+  next scheduler tick. The copies of an open move are never removed by the
+  24-hour clean-up of test copies.

@@ -181,6 +181,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		name string
 		fn   func(context.Context, time.Time) error
 	}{
+		{"putting back moves a restart cut short", s.d.putBackCutShort},
 		{"queueing due backups", s.queueDue},
 		{"skipping stale runs", s.skipStale},
 		{"freeing servers that dropped mid-run", s.freeDropped},
@@ -464,10 +465,18 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 	if err != nil {
 		return proto.Job{}, "", err
 	}
-	if len(list) == 0 {
+	var a attached
+	switch {
+	case len(list) > 0:
+		a = list[0]
+	case r.Trigger == TriggerMove:
+		// A move backs up every part with data, policy or not (#546).
+		if err := s.d.Pool.QueryRow(ctx, `select name, environment_id from services where id = $1`, r.ServiceID).Scan(&a.name, &a.env); err != nil {
+			return proto.Job{}, "", err
+		}
+	default:
 		return proto.Job{}, "", errors.New("This service no longer follows a backup policy.") //nolint:staticcheck // a sentence for people
 	}
-	a := list[0]
 	st, err := GetStorage(ctx, s.d.Pool, r.WorkspaceID, r.StorageID)
 	if err != nil {
 		return proto.Job{}, "", err
@@ -481,8 +490,12 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 		return proto.Job{}, a.name, err
 	}
 	b := &proto.BackupJob{Repo: RepoFor(st, r.WorkspaceID, secret), Wrapped: wrapped, Parts: []string{r.Part},
-		Tags: []string{"service:" + r.ServiceID.String(), "run:" + r.ID.String()},
-		Keep: &proto.Retention{Hourly: a.policy.KeepHourly, Daily: a.policy.KeepDaily, Weekly: a.policy.KeepWeekly, Monthly: a.policy.KeepMonthly}}
+		Tags: []string{"service:" + r.ServiceID.String(), "run:" + r.ID.String()}}
+	// A move's backup runs no retention: the move's lock holds it back
+	// until the move ends (#546).
+	if r.Trigger != TriggerMove {
+		b.Keep = &proto.Retention{Hourly: a.policy.KeepHourly, Daily: a.policy.KeepDaily, Weekly: a.policy.KeepWeekly, Monthly: a.policy.KeepMonthly}
+	}
 	// The bucket's map, written beside the backup so a person can find it
 	// by hand (#1097). Without it the backup still runs.
 	if files, err := MapFiles(ctx, s.d.Pool, r.WorkspaceID, st, s.d.now()); err != nil {

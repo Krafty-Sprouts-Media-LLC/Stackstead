@@ -79,3 +79,59 @@ func TestDesiredCarriesTestCopies(t *testing.T) {
 		t.Fatalf("desired = services %d, networks %v, volumes %v", len(d.Services), nets, vols)
 	}
 }
+
+// A move's copies run on the server the environment moves to, never on the
+// one it runs on (#546).
+func TestDesiredCarriesAMovesCopiesWhereItMoves(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	e, h := newEngine(t, f)
+	from := f.serverID(t)
+	to, st := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	restore, cp := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into servers (id, workspace_id, name) values ($1, $2, 'apps-02')`, []any{to, f.ws}},
+		{`insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed) values ($1, $2, 's', 'https://s3.example.com', 'b', 'k', '\x00')`, []any{st, f.ws}},
+		{`insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings, restore_of)
+			values ($1, $2, $3, 'app', 'web-restore-abcdef', 'x', 'y', '{}', $4)`, []any{cp, f.ws, f.env, f.web}},
+		{`insert into restores (id, workspace_id, service_id, storage_id, point_at, parts, state, copies, detail)
+			values ($1::uuid, $2, $3::uuid, $4, now(), '{volumes}', 'ready', jsonb_build_object($3::text, $5::text), jsonb_build_object('server', $6::text, 'move', $1::text))`,
+			[]any{restore, f.ws, f.web, st, cp, to}},
+	} {
+		if _, err := f.pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ds := deploys.TestCopy(proto.DesiredService{ID: f.web.String(), Name: "web", Image: "img:1", Network: "n", Aliases: []string{"web"},
+		Volumes: []proto.Mount{{Volume: "ss-vol-x-up", Path: "/up"}}}, cp.String(), "web-restore-abcdef", restore, map[string]string{"ss-vol-x-up": "ss-vol-x-up-rabcdef"})
+	if err := deploys.SaveRunning(ctx, f.pool, f.box, f.ws, cp, ds); err != nil {
+		t.Fatal(err)
+	}
+	has := func(d proto.Desired) (svc, net, vol bool) {
+		for _, s := range d.Services {
+			svc = svc || s.ID == cp.String()
+		}
+		for _, n := range d.Networks {
+			net = net || n.Name == deploys.RestoreNetwork(restore)
+		}
+		for _, v := range d.Volumes {
+			vol = vol || v.Name == "ss-vol-x-up-rabcdef"
+		}
+		return
+	}
+	if err := e.PushDesired(ctx, from, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s, n, v := has(h.lastDesired()); s || n || v {
+		t.Fatalf("the server it moves from runs the copy: service %v network %v volume %v", s, n, v)
+	}
+	if err := e.PushDesired(ctx, to, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s, n, v := has(h.lastDesired()); !s || !n || !v {
+		t.Fatalf("the server it moves to lacks the copy: service %v network %v volume %v", s, n, v)
+	}
+}
