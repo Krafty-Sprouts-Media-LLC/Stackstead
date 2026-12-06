@@ -33,6 +33,15 @@ func VolumeName(envID uuid.UUID, name string) string {
 	return "ss-vol-" + proto.ShortID(envID.String(), 12) + "-" + name
 }
 
+// PartVolume is the Docker name of a part's volume: VolumeName, or an
+// adopted volume's own name (#227).
+func PartVolume(envID uuid.UUID, v services.Volume) string {
+	if v.Adopted {
+		return v.Name
+	}
+	return VolumeName(envID, v.Name)
+}
+
 func labels(s services.Service) map[string]string {
 	return map[string]string{
 		"stackstead.workspace":   s.WorkspaceID.String(),
@@ -61,8 +70,16 @@ func toDesired(s services.Service, image string, st services.Settings, res varia
 		d.OneCopyAtATime, d.Replicas = true, 1
 	}
 	for _, v := range st.Volumes {
-		d.Volumes = append(d.Volumes, proto.Mount{Volume: VolumeName(s.EnvironmentID, v.Name), Path: v.Path, ReadOnly: v.ReadOnly})
+		d.Volumes = append(d.Volumes, proto.Mount{Volume: PartVolume(s.EnvironmentID, v), Path: v.Path, ReadOnly: v.ReadOnly, Adopted: v.Adopted})
 	}
+	// A kept image folder is one folder for every copy: never two at once
+	// (#227; two or more copies are refused in Settings.Check).
+	// A deploy with more copies is refused at its image-folders step; this
+	// holds even when that step could not read the image.
+	if len(st.KeptImageFolders()) > 0 {
+		d.OneCopyAtATime, d.Replicas = true, min(d.Replicas, 1)
+	}
+	d.DropFolders, d.KeepVolumes = st.DropFolders(), st.KeepVolumes()
 	for _, p := range st.Ports {
 		d.Ports = append(d.Ports, proto.PublishedPort{Host: p.Host, Container: p.Container, Proto: p.Proto})
 	}
@@ -81,6 +98,11 @@ func (e *Engine) liveService(ctx context.Context, q db.Querier, s services.Servi
 	res, err := variables.Resolve(ctx, q, e.d.Box, s.WorkspaceID, s.ID, auto, variables.Live)
 	if err != nil {
 		return proto.DesiredService{}, variables.Resolved{}, err
+	}
+	if outside, err := previewOutside(ctx, q, s.EnvironmentID); err != nil {
+		return proto.DesiredService{}, variables.Resolved{}, err
+	} else if outside {
+		res = stackOwnOnly(res) // an outside pull request's preview: Stackstead's own values only
 	}
 	image := s.LiveImage + ":" + s.LiveTag
 	auth, err := e.auth(ctx, q, s.WorkspaceID, image)
@@ -106,15 +128,18 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 	if d.ServerName, d.Builds, d.BuildsOff, err = servers.HelperBuilds(ctx, q, serverID); err != nil {
 		return d, err
 	}
-	rows, err := q.Query(ctx, `select id, workspace_id from environments where server_id = $1 order by created_at`, serverID)
+	rows, err := q.Query(ctx, `select id, workspace_id, pull_request is not null from environments where server_id = $1 order by created_at`, serverID)
 	if err != nil {
 		return d, err
 	}
-	type env struct{ id, ws uuid.UUID }
+	type env struct {
+		id, ws  uuid.UUID
+		preview bool
+	}
 	var envs []env
 	for rows.Next() {
 		var x env
-		if err := rows.Scan(&x.id, &x.ws); err != nil {
+		if err := rows.Scan(&x.id, &x.ws, &x.preview); err != nil {
 			rows.Close()
 			return d, err
 		}
@@ -122,7 +147,39 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 	}
 	rows.Close()
 	volumes := map[string]bool{}
+	nets := map[string]bool{}
+	addCopies := func(env, ws uuid.UUID) error {
+		copies, err := e.testCopies(ctx, q, env, serverID)
+		if err != nil {
+			return err
+		}
+		for _, ds := range copies {
+			d.Services = append(d.Services, ds)
+			labels := map[string]string{"stackstead.workspace": ws.String(), "stackstead.environment": env.String(), "stackstead.restore": ds.Labels["stackstead.restore"]}
+			if !nets[ds.Network] {
+				nets[ds.Network] = true
+				d.Networks = append(d.Networks, proto.Network{Name: ds.Network, Labels: labels})
+			}
+			for _, m := range ds.Volumes {
+				if !volumes[m.Volume] {
+					volumes[m.Volume] = true
+					d.Volumes = append(d.Volumes, proto.Volume{Name: m.Volume, Labels: labels})
+				}
+			}
+		}
+		return nil
+	}
+	// A preview runs only on a helper that closes it off (#1306); to such a
+	// helper the state lists every preview, so what it has of one not
+	// listed is a deleted preview's.
+	d.Previews = e.d.PreviewWalls != nil && e.d.PreviewWalls(serverID)
 	for _, en := range envs {
+		if en.preview && !d.Previews {
+			continue
+		}
+		if en.preview {
+			d.PreviewEnvironments = append(d.PreviewEnvironments, en.id.String())
+		}
 		svcs, err := services.InEnvironment(ctx, q, en.ws, en.id)
 		if err != nil {
 			return d, err
@@ -130,6 +187,12 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 		rec, err := e.running(ctx, q, en.id)
 		if err != nil {
 			return d, err
+		}
+		outside := false
+		if en.preview {
+			if outside, err = previewOutside(ctx, q, en.id); err != nil {
+				return d, err
+			}
 		}
 		any := false
 		for _, s := range svcs {
@@ -151,9 +214,22 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 					continue
 				}
 				// What its last deploy sent, never values that changed since (#133).
-				if ds, err = e.runningService(ctx, q, s, rec); err != nil {
+				// An outside pull request's preview gets Stackstead's own values
+				// only, read now, even if its pull request turned outside after
+				// a deploy with the app's (owner's review of #1409, 2).
+				if outside {
+					if ds, _, err = e.liveService(ctx, q, s); err != nil {
+						return d, fmt.Errorf("%s: %w", s.Name, err)
+					}
+				} else if ds, err = e.runningService(ctx, q, s, rec); err != nil {
 					return d, fmt.Errorf("%s: %w", s.Name, err)
 				}
+			}
+			if en.preview {
+				if ds.Schedule != "" {
+					continue // previews run no scheduled jobs
+				}
+				ds = AsPreview(ds)
 			}
 			any = true
 			d.Services = append(d.Services, ds)
@@ -167,32 +243,34 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 			for _, m := range ds.Volumes {
 				if !volumes[m.Volume] {
 					volumes[m.Volume] = true
-					d.Volumes = append(d.Volumes, proto.Volume{Name: m.Volume, Labels: map[string]string{"stackstead.workspace": en.ws.String(), "stackstead.environment": en.id.String()}})
+					labels := map[string]string{"stackstead.workspace": en.ws.String(), "stackstead.environment": en.id.String()}
+					if en.preview {
+						labels[proto.LabelPreview] = "true" // removed by the helper once the preview is gone
+					}
+					d.Volumes = append(d.Volumes, proto.Volume{Name: m.Volume, Adopted: m.Adopted, Labels: labels})
 				}
 			}
 		}
 		if any {
-			d.Networks = append(d.Networks, proto.Network{Name: NetworkName(en.id), Labels: map[string]string{"stackstead.workspace": en.ws.String(), "stackstead.environment": en.id.String()}})
+			labels := map[string]string{"stackstead.workspace": en.ws.String(), "stackstead.environment": en.id.String()}
+			if en.preview {
+				labels[proto.LabelPreview] = "true"
+			}
+			d.Networks = append(d.Networks, proto.Network{Name: NetworkName(en.id), Labels: labels})
 		}
 		// A restore's test copies, on their own network.
-		copies, err := e.testCopies(ctx, q, en.id)
-		if err != nil {
+		if err := addCopies(en.id, en.ws); err != nil {
 			return d, err
 		}
-		nets := map[string]bool{}
-		for _, ds := range copies {
-			d.Services = append(d.Services, ds)
-			labels := map[string]string{"stackstead.workspace": en.ws.String(), "stackstead.environment": en.id.String(), "stackstead.restore": ds.Labels["stackstead.restore"]}
-			if !nets[ds.Network] {
-				nets[ds.Network] = true
-				d.Networks = append(d.Networks, proto.Network{Name: ds.Network, Labels: labels})
-			}
-			for _, m := range ds.Volumes {
-				if !volumes[m.Volume] {
-					volumes[m.Volume] = true
-					d.Volumes = append(d.Volumes, proto.Volume{Name: m.Volume, Labels: labels})
-				}
-			}
+	}
+	// A move's copies of an environment that runs elsewhere (#546).
+	here, err := copiesHere(ctx, q, serverID)
+	if err != nil {
+		return d, err
+	}
+	for _, x := range here {
+		if err := addCopies(x[0], x[1]); err != nil {
+			return d, err
 		}
 	}
 	if e.d.Routes != nil {

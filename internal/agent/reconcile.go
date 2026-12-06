@@ -19,6 +19,7 @@ import (
 
 	"github.com/robfig/cron/v3"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -79,6 +80,12 @@ type Reconciler struct {
 	StateDir string
 	Proxy    ProxyApplier // optional
 	Builder  *Builder     // optional: the builder container image builds run in
+	// PreviewBuilder, optional, builds pull requests' previews (#1306),
+	// and nothing else: a preview build never runs in Builder.
+	PreviewBuilder *Builder
+	// WallsLost, optional, reports that a preview's firewall rules are gone
+	// (agent.Walls.Lost); Loop heals at once when they are.
+	WallsLost func(ctx context.Context) bool
 	// SendFrame sends binary frames to the control server and Streams takes
 	// the ones it sends: images copied between servers ride on them.
 	SendFrame func(id uint32, p []byte) error
@@ -121,6 +128,8 @@ type Reconciler struct {
 	// spoolsSet: the spools were set by a desired state since this helper
 	// started; until then a missing spool says nothing (#1024 review).
 	spoolsSet bool
+	// OOM finds out-of-memory kills for each sample (#306); nil: none.
+	OOM *OOMWatch
 	// DiskFree is the free space where Docker keeps volumes; nil measures
 	// the system disk.
 	DiskFree func() (int64, error)
@@ -164,6 +173,20 @@ type Reconciler struct {
 	backupSlot  chan struct{} // one backup, forget, restore or removal at a time
 	restoreSlot chan struct{} // one restore to a second at a time, beside the backups
 
+	// The quiet time of a move this server is leaving (movelease.go).
+	// leaseMu is held through each of its steps; quiet (parts kept
+	// stopped), leaseView and ended are under mu.
+	leaseMu   sync.Mutex
+	lease     *moveLease
+	quiet     map[string]bool
+	leaseView *leaseView
+	ended     leaseEnded
+	// MotdPath is where the helper's own words about a waiting move go,
+	// for whoever logs in (DefaultMotdPath when empty).
+	MotdPath string
+	// TelegramURL is Telegram's API (https://api.telegram.org when empty).
+	TelegramURL string
+
 	// RestoreDisk, when set, gives the free and total bytes of the disk a
 	// volume is on (tests); otherwise the volume's folder is measured.
 	RestoreDisk func(ctx context.Context, volume string) (free, total uint64, err error)
@@ -199,6 +222,10 @@ func NewReconciler(d Driver, stateDir string) (*Reconciler, error) {
 	}
 	for i := range r.made {
 		r.images[i] = true
+	}
+	// A move's quiet time kept on disk holds from the first heal on.
+	if err := r.loadLease(); err != nil {
+		return nil, err
 	}
 	// The saved state is what the helper runs; it heals to it as it starts.
 	r.applied = r.desired.Revision
@@ -362,6 +389,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	defer r.heal.Unlock()
 	r.mu.Lock()
 	d := r.desired
+	quiet := maps.Clone(r.quiet)
 	r.mu.Unlock()
 
 	if r.Builder != nil {
@@ -371,15 +399,32 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		r.Builder.SetOff(d.BuildsOff)
 		r.Builder.Kick(ctx)
 	}
+	if r.PreviewBuilder != nil {
+		// Made at its first build; its limits follow the app builder's.
+		r.PreviewBuilder.Set(PreviewLimits(d.Builds), d.ServerName)
+		r.PreviewBuilder.SetOff(d.BuildsOff)
+	}
 
 	var errs []error
-	for _, n := range d.Networks {
-		if err := r.Driver.EnsureNetwork(ctx, n.Name, n.Labels); err != nil {
+	if r.PreviewBuilder != nil {
+		if err := r.PreviewBuilder.Rewall(ctx); err != nil {
 			errs = append(errs, err)
 		}
 	}
+	// A preview network whose walls can't be put in place: its previews
+	// stop, and none starts, until they are (owner's review of #1401, 2).
+	unwalled := map[string]bool{}
+	for _, n := range d.Networks {
+		if err := r.Driver.EnsureNetwork(ctx, n.Name, n.Labels); err != nil {
+			errs = append(errs, err)
+			if n.Labels[proto.LabelPreview] == "true" {
+				unwalled[n.Name] = true
+			}
+		}
+	}
+	stopped := map[string]bool{} // services that must not run now
 	for _, v := range d.Volumes {
-		if err := r.Driver.EnsureVolume(ctx, v.Name, v.Labels); err != nil {
+		if err := r.ensureVolume(ctx, v.Name, v.Labels, v.Adopted); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -413,9 +458,16 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	var retiring []retire
 	wanted := map[string]bool{}
 	for _, s := range d.Services {
+		if s.Preview && unwalled[s.Network] {
+			stopped[s.ID] = true
+			continue
+		}
 		wanted[s.ID] = true
 		if s.Schedule != "" {
 			continue // scheduled jobs run on their schedule, not all the time
+		}
+		if quiet[s.ID] {
+			continue // stopped for a move's quiet time until it ends
 		}
 		hash := proto.SpecHash(s)
 		var current, olds []proto.ContainerState
@@ -447,7 +499,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		if missing > 0 && s.OneCopyAtATime && !held {
 			// Never two copies: the old one stops before the new one starts.
 			for _, c := range olds {
-				errs = append(errs, r.retire(ctx, s, c))
+				errs = append(errs, r.retireReplaced(ctx, s, c))
 			}
 			olds = nil
 		}
@@ -474,18 +526,47 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	}
 	for _, rt := range retiring {
 		for _, c := range rt.olds {
-			errs = append(errs, r.retire(ctx, rt.s, c))
+			errs = append(errs, r.retireReplaced(ctx, rt.s, c))
 		}
 	}
 	for id, cs := range byService {
-		if wanted[id] || r.held(id) {
+		if (wanted[id] || r.held(id)) && !stopped[id] {
 			continue
 		}
 		for _, c := range cs {
 			errs = append(errs, r.retire(ctx, proto.DesiredService{StopGrace: 30 * time.Second}, c))
 		}
 	}
+	// Deleted previews' networks, firewall rules and volumes (#1306), once
+	// their containers are gone, and only when the state lists every
+	// preview here.
+	if pc, ok := r.Driver.(PreviewCleaner); ok && d.Previews {
+		nets, vols := map[string]bool{}, map[string]bool{}
+		for _, n := range d.Networks {
+			nets[n.Name] = true
+		}
+		for _, v := range d.Volumes {
+			vols[v.Name] = true
+		}
+		if r.PreviewBuilder != nil {
+			// The preview builder's own network and cache are no preview's.
+			nets[r.PreviewBuilder.Network], vols[r.PreviewBuilder.volume()] = true, true
+		}
+		envs := map[string]bool{}
+		for _, e := range d.PreviewEnvironments {
+			envs[e] = true
+		}
+		if err := pc.RemovePreviews(ctx, nets, vols, envs); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	return errors.Join(errs...)
+}
+
+// PreviewCleaner removes deleted previews' networks (with their firewall
+// rules) and volumes: those not listed to keep (docker.Driver).
+type PreviewCleaner interface {
+	RemovePreviews(ctx context.Context, keepNetworks, keepVolumes, keepEnvironments map[string]bool) error
 }
 
 // isProxy reports whether a container belongs to the web proxy, which the
@@ -514,6 +595,74 @@ func (r *Reconciler) retire(ctx context.Context, s proto.DesiredService, c proto
 	}
 	r.noteStopped(ctx, c, true)
 	return r.Driver.Remove(ctx, c.Name)
+}
+
+// ensureVolume is EnsureVolume, except that an adopted volume, which has
+// no Stackstead label, is used as it is (#227).
+func (r *Reconciler) ensureVolume(ctx context.Context, name string, labels map[string]string, adopted bool) error {
+	if adopted && !proto.IsAnonVolume(name) {
+		// Only a volume Docker named itself is ever adopted: never the web
+		// proxy's, another environment's or other software's named volume.
+		return fmt.Errorf("the volume %s cannot be adopted: only a volume Docker named itself can", name)
+	}
+	err := r.Driver.EnsureVolume(ctx, name, labels)
+	if adopted && errors.Is(err, docker.ErrNotManaged) {
+		return nil
+	}
+	return err
+}
+
+// copyVolumeRemover is a driver that can remove a copy with its anonymous
+// volumes (#227).
+type copyVolumeRemover interface {
+	RemoveWithVolumes(ctx context.Context, id string) error
+}
+
+// replaced removes an old copy of s that a newer version replaced, or a new
+// copy a failed start leaves: with its anonymous volumes when each is for a
+// folder s drops and no part adopted it (#227), else keeping them.
+func (r *Reconciler) replaced(ctx context.Context, s proto.DesiredService, c proto.ContainerState) error {
+	if vr, ok := r.Driver.(copyVolumeRemover); ok && r.dropsVolumes(s, c) {
+		return vr.RemoveWithVolumes(ctx, c.Name)
+	}
+	return r.Driver.Remove(ctx, c.Name)
+}
+
+// dropsVolumes reports whether every anonymous volume of c is at a folder s
+// drops, and none is a volume any part mounts by name (adopted) or adopted
+// before (KeepVolumes).
+func (r *Reconciler) dropsVolumes(s proto.DesiredService, c proto.ContainerState) bool {
+	if len(c.AnonVolumes) == 0 {
+		return false
+	}
+	r.mu.Lock()
+	named := map[string]bool{}
+	for _, d := range append(slices.Clone(r.desired.Services), s) {
+		for _, m := range d.Volumes {
+			named[m.Volume] = true
+		}
+		for _, v := range d.KeepVolumes {
+			named[v] = true
+		}
+	}
+	r.mu.Unlock()
+	for _, a := range c.AnonVolumes {
+		if !slices.Contains(s.DropFolders, a.Folder) || named[a.Volume] {
+			return false
+		}
+	}
+	return true
+}
+
+// retireReplaced is retire for an old copy a newer version replaced.
+func (r *Reconciler) retireReplaced(ctx context.Context, s proto.DesiredService, c proto.ContainerState) error {
+	if c.State == "running" || c.State == "restarting" {
+		if err := r.stopOnPurpose(ctx, c.Name, s.StopGrace); err != nil {
+			return err
+		}
+	}
+	r.noteStopped(ctx, c, true)
+	return r.replaced(ctx, s, c)
 }
 
 // CollectImages removes images that no current service uses and that are
@@ -592,6 +741,11 @@ func (r *Reconciler) RunDue(ctx context.Context) {
 		if r.running[s.ID] {
 			r.addRun(proto.JobRun{ServiceID: s.ID, StartedAt: now, FinishedAt: now, ExitCode: -1,
 				Outcome: proto.RunSkipped, Output: "skipped: the previous run is still going"})
+			continue
+		}
+		if r.quiet[s.ID] {
+			r.addRun(proto.JobRun{ServiceID: s.ID, StartedAt: now, FinishedAt: now, ExitCode: -1,
+				Outcome: proto.RunSkipped, Output: "skipped: the app is moving to another server"})
 			continue
 		}
 		r.running[s.ID] = true
@@ -714,6 +868,11 @@ func (r *Reconciler) Loop(ctx context.Context, every time.Duration) {
 	var lastHeal, lastImages time.Time
 	for {
 		now := r.Now()
+		// A firewall reload took a preview's walls: heal now, not in up to
+		// `every`, which puts them back or stops the previews.
+		if r.WallsLost != nil && r.WallsLost(ctx) {
+			lastHeal = time.Time{}
+		}
 		if now.Sub(lastHeal) >= every {
 			if err := r.Heal(ctx); err != nil && ctx.Err() == nil {
 				r.Logf("Could not bring every service to its desired state: %v", err)

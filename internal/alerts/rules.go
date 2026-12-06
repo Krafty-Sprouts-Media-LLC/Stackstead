@@ -67,6 +67,7 @@ type Rules struct {
 	mu           sync.Mutex
 	stoppedSince map[uuid.UUID]time.Time
 	portSince    map[uuid.UUID]time.Time
+	growth       growthState
 }
 
 func (r *Rules) now() time.Time {
@@ -163,8 +164,9 @@ func logsAt(ctx context.Context, q db.Querier, ws, svc uuid.UUID, at time.Time) 
 
 // sweep ends, without a message, the open alerts whose subject is gone: a
 // deleted service, a removed server, a check whose address went, a check-in
-// or storage removed, and a part-errors alert for a part no longer watched
-// (stopped, scheduled). They would otherwise stay open for good.
+// or storage removed, a part-errors alert for a part no longer watched
+// (stopped, scheduled), and a sites-down alert for a server with fewer than
+// two addresses left. They would otherwise stay open for good.
 func (r *Rules) sweep(ctx context.Context, now time.Time) error {
 	_, err := r.pool().Exec(ctx, `update alerts set state = 'resolved', resolved_at = $1 where state = 'open' and (
 		(subject_kind = 'service' and not exists (select 1 from services where id = alerts.subject_id)) or
@@ -175,8 +177,48 @@ func (r *Rules) sweep(ctx context.Context, now time.Time) error {
 		(subject_kind = 'backup-storage' and not exists (select 1 from backup_storages where id = alerts.subject_id)) or
 		(kind = $2 and not exists (select 1 from services s join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
 			where s.id = alerts.subject_id and s.status = 'running' and s.live_settings is not null and v.removed_at is null
-			and s.kind = 'app' and coalesce(s.live_settings ->> 'schedule', '') = '')))`, now, KindPartErrors)
-	return err
+			and s.kind = 'app' and coalesce(s.live_settings ->> 'schedule', '') = '')) or
+		(kind = $3 and (select count(*) from uptime_checks k join services s on s.id = k.service_id join environments e on e.id = s.environment_id
+			where e.server_id = alerts.subject_id and k.workspace_id = alerts.workspace_id) < 2))`, now, KindPartErrors, KindSitesDown)
+	if err != nil {
+		return err
+	}
+	if r.E == nil {
+		return nil
+	}
+	// Alerts held under one that was swept are let go the way Clear lets
+	// them go: a site still down is sent at its next raise, and a waiting
+	// one-off (a failed deploy, a failed run), which nothing raises again,
+	// is sent now.
+	tx, err := r.pool().Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	rows, err := tx.Query(ctx, `select distinct c.id from alerts a join alerts c on c.id = a.caused_by
+		where a.state = 'open' and c.state = 'resolved'`)
+	if err != nil {
+		return err
+	}
+	var ended []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ended = append(ended, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range ended {
+		if err := r.E.release(ctx, tx, id, now); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 // since is where a service's window starts: window ago, or when its last
@@ -199,27 +241,8 @@ func (r *Rules) Tick(ctx context.Context) error {
 	if err := r.sweep(ctx, now); err != nil {
 		return err
 	}
-	rows, err := r.pool().Query(ctx, `select s.id, s.workspace_id, e.server_id, s.name, s.kind,
-			coalesce((s.live_settings ->> 'replicas')::int, 0), coalesce((s.live_settings ->> 'port')::int, 0),
-			coalesce(s.live_settings ->> 'schedule', ''),
-			coalesce(s.live_settings -> 'health' ->> 'kind', 'stays-up') in ('', 'stays-up'),
-			coalesce((s.live_settings ->> 'paused')::boolean, false)
-		from services s join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
-		where s.status = 'running' and s.live_settings is not null and v.removed_at is null`)
+	svcs, err := r.watchedServices(ctx)
 	if err != nil {
-		return err
-	}
-	var svcs []watched
-	for rows.Next() {
-		var w watched
-		if err := rows.Scan(&w.id, &w.ws, &w.server, &w.name, &w.kind, &w.replicas, &w.port, &w.schedule, &w.noCheck, &w.paused); err != nil {
-			rows.Close()
-			return err
-		}
-		svcs = append(svcs, w)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	var errs []error
@@ -245,6 +268,9 @@ func (r *Rules) Tick(ctx context.Context) error {
 		if open && !deploying {
 			errs = append(errs, r.crashingRule(ctx, s, now))
 		}
+		if !deploying {
+			errs = append(errs, r.oomKillRule(ctx, s, now))
+		}
 		if s.kind == "app" && s.schedule == "" && !deploying {
 			errs = append(errs, r.partErrorsRule(ctx, s, now))
 		}
@@ -260,8 +286,36 @@ func (r *Rules) Tick(ctx context.Context) error {
 			errs = append(errs, r.stoppedRule(ctx, s, now))
 		}
 	}
-	errs = append(errs, r.serverRules(ctx, now), r.limitsRule(ctx, now))
+	errs = append(errs, r.serverRules(ctx, now), r.limitsRule(ctx, now), r.growthRule(ctx, svcs, now))
 	return errors.Join(errs...)
+}
+
+// watchedServices are the services that should be running.
+func (r *Rules) watchedServices(ctx context.Context) ([]watched, error) {
+	rows, err := r.pool().Query(ctx, `select s.id, s.workspace_id, e.server_id, s.name, s.kind,
+			coalesce((s.live_settings ->> 'replicas')::int, 0), coalesce((s.live_settings ->> 'port')::int, 0),
+			coalesce(s.live_settings ->> 'schedule', ''),
+			coalesce(s.live_settings -> 'health' ->> 'kind', 'stays-up') in ('', 'stays-up'),
+			coalesce((s.live_settings ->> 'paused')::boolean, false)
+		from services s join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
+		where s.status = 'running' and s.live_settings is not null and v.removed_at is null`)
+	if err != nil {
+		return nil, err
+	}
+	var svcs []watched
+	for rows.Next() {
+		var w watched
+		if err := rows.Scan(&w.id, &w.ws, &w.server, &w.name, &w.kind, &w.replicas, &w.port, &w.schedule, &w.noCheck, &w.paused); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		svcs = append(svcs, w)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return svcs, nil
 }
 
 func (r *Rules) errorsRule(ctx context.Context, s watched, now time.Time) error {
@@ -502,7 +556,8 @@ func (r *Rules) missedRule(ctx context.Context, s watched, now time.Time) error 
 	})
 }
 
-// serverRules are Server not reporting and the two disk rules.
+// serverRules are Server not reporting, Server out of memory and the two
+// disk rules.
 func (r *Rules) serverRules(ctx context.Context, now time.Time) error {
 	type server struct {
 		id, ws   uuid.UUID
@@ -525,6 +580,8 @@ func (r *Rules) serverRules(ctx context.Context, now time.Time) error {
 	rows.Close()
 	var errs []error
 	for _, s := range list {
+		// Kills are counted on the server itself, so the gate does not hold them.
+		errs = append(errs, r.serverOOMRule(ctx, s.ws, s.id, s.name, now))
 		if !r.Gate.Open(s.ws) {
 			continue
 		}

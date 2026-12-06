@@ -130,6 +130,21 @@ func InEnvironment(ctx context.Context, q db.Querier, wsID, envID uuid.UUID) ([]
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Service, error) { return scan(r) })
 }
 
+// OnServer returns every service of every workspace with an environment on
+// a server, test copies included (#227: what names a volume there). An
+// environment moved away from the server counts until 30 days after its
+// move ended, as its volumes there are the way back (design 0018).
+func OnServer(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]Service, error) {
+	rows, err := q.Query(ctx, `select `+cols+` from services s join environments e on e.id = s.environment_id
+		where e.server_id = $1 or e.id in (select m.environment_id from moves m where m.from_server = $1
+			and (m.ended_at is null or m.ended_at > now() - interval '30 days'))
+		order by s.created_at`, serverID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Service, error) { return scan(r) })
+}
+
 // InGroup returns a deploy group's services, by name.
 func InGroup(ctx context.Context, q db.Querier, wsID, groupID uuid.UUID) ([]Service, error) {
 	rows, err := q.Query(ctx, `select `+cols+` from services s join environments e on e.id = s.environment_id

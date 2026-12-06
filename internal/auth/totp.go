@@ -23,8 +23,8 @@ const Issuer = "Stackstead"
 var ErrBadCode = errors.New("That code didn't match. Check the time on your phone and try the newest code.") //nolint:staticcheck // user-facing sentence
 
 // ErrTOTPOn means two-step sign-in is already on, so a new enrolment would
-// replace a working authenticator. Turning it off goes through an instance
-// admin reset.
+// replace a working authenticator. Turning it off needs the password and a
+// current code (POST /me/2fa/disable, #36), or an instance admin's reset.
 var ErrTOTPOn = errors.New("Two-step sign-in is already on.") //nolint:staticcheck // user-facing sentence
 
 // TOTP enrols and checks authenticator-app codes.

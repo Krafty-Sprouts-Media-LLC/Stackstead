@@ -47,6 +47,38 @@ export async function unwrap(
 	return new Uint8Array(out)
 }
 
+/**
+ * Wraps secret to a helper's public key (to, 65 raw bytes), in the format
+ * unwrap and Go's keywrap.Unwrap open: so a helper can check a key from a kit
+ * without the control server ever reading it.
+ */
+export async function wrap(
+	to: Uint8Array<ArrayBuffer>,
+	secret: Uint8Array<ArrayBuffer>,
+): Promise<Uint8Array<ArrayBuffer>> {
+	const recipient = await crypto.subtle.importKey('raw', to, { name: 'ECDH', namedCurve: 'P-256' }, false, [])
+	const eph = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits'])
+	const ephRaw = new Uint8Array(await crypto.subtle.exportKey('raw', eph.publicKey))
+	const shared = await crypto.subtle.deriveBits({ name: 'ECDH', public: recipient }, eph.privateKey, 256)
+	const hkdf = await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey'])
+	const aes = await crypto.subtle.deriveKey(
+		{ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info: INFO },
+		hkdf,
+		{ name: 'AES-GCM', length: 256 },
+		false,
+		['encrypt'],
+	)
+	const nonce = crypto.getRandomValues(new Uint8Array(12))
+	const sealed = new Uint8Array(
+		await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: to }, aes, secret),
+	)
+	const out = new Uint8Array(ephRaw.length + nonce.length + sealed.length)
+	out.set(ephRaw)
+	out.set(nonce, ephRaw.length)
+	out.set(sealed, ephRaw.length + nonce.length)
+	return out
+}
+
 /** base64url without padding, as the API and the Go vector use. */
 export function toB64(b: Uint8Array): string {
 	let s = ''

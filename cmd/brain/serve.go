@@ -46,6 +46,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/machine"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/mcp"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/movecheck"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/pki"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/previews"
@@ -286,6 +287,11 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		return out, nil
 	}
 	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Connected: hub.Connected, Dashboard: behind.route,
+		PreviewWalls: func(server uuid.UUID) bool { h, ok := hub.Hello(server); return ok && h.HasPreviewWalls() },
+		PreviewBuilder: func(server uuid.UUID) bool {
+			h, ok := hub.Hello(server)
+			return ok && h.HasPreviewBuilder()
+		},
 		// Builds are also pushed to the registry set to take them, if any.
 		BuildPush: integrations.PushTarget(box),
 		GitHub: &deploys.GitHub{Client: ghClient, Tokens: ghAccess,
@@ -375,7 +381,21 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	go certs.Loop(runCtx)
 	// Previews follow their pull requests (#1306): each nudged one is read
 	// from GitHub, and waiting ones move on when there is room.
-	go (&previews.Engine{Pool: pool, Pull: ghAccess.Pull, Logf: logf}).Run(runCtx)
+	go (&previews.Engine{Pool: pool, Pull: ghAccess.Pull, Box: box, Gone: func(ctx context.Context, server uuid.UUID) error {
+		// Its app-domain DNS records go too: the record sync removes those
+		// of parts that are gone.
+		if dnsRecords != nil {
+			go dnsRecords.SyncRecords(context.WithoutCancel(ctx))
+		}
+		return engine.PushDesired(ctx, server, nil)
+	}, Deploy: engine.DeployPreview,
+		// Each pull request is told how its preview goes in one comment, and
+		// each repository's open pull requests are listed once a day.
+		Comment: ghAccess.PreviewComment, Open: ghAccess.OpenPulls,
+		DetailsURL: func(ws, dep uuid.UUID) string {
+			return strings.TrimRight(address.PublicURL(), "/") + "/w/" + ws.String() + "/deployments/" + dep.String()
+		},
+		Logf: logf}).Run(runCtx)
 	watcher := &registry.Watcher{Pool: pool, Box: box, Deploy: engine.Deploy, Logf: logf}
 	go watcher.Run(runCtx)
 	// Newer database versions within their major, once a day (#710).
@@ -420,6 +440,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		HelperPublicURL: cfg.HelperPublicURL, HelperURLFunc: address.HelperURL, OnRemove: hub.Disconnect,
 		Connected: hub.Connected, ClearBuildCache: engine.ClearBuildCache,
 		RestartProxy: engine.RestartProxy, ClearDisk: engine.DiskClear,
+		UnusedVolumes: engine.UnusedVolumes, RemoveVolumes: engine.RemoveVolumes,
 		OnProxyRestarted: func(id uuid.UUID) {
 			if reacher != nil {
 				reacher.Kick(id)
@@ -446,6 +467,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	alertEngine := &alerts.Engine{Pool: pool, Notify: notifyDeps, Now: time.Now, Logf: logf}
 	// A channel that cannot deliver opens its own alert (notify never imports alerts).
 	notifyDeps.Trouble, notifyDeps.Fine = alertEngine.ChannelTrouble, alertEngine.ChannelFine
+	notifyDeps.SecurityUndelivered = alertEngine.SecurityUndelivered
 	// "Assistant paused" ends when the month turns, asked or not.
 	go func() {
 		t := time.NewTicker(time.Hour)
@@ -470,7 +492,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	go reacher.Run(runCtx)
 	go uptime.Run(runCtx, pool, &uptime.Prober{Pool: pool, Alerts: alertEngine, Gate: gate, Cause: rules.SiteCause}, logf)
 	backupDeps := &backups.Deps{Pool: pool, Box: box, Jobs: engine, Online: hub.Connected, Now: time.Now, Logf: logf,
-		Notify: &alerts.Backups{E: alertEngine}, Actual: engine.Actual,
+		Notify: &alerts.Backups{E: alertEngine}, Actual: engine.Actual, CopyImage: engine.CopyRunning,
 		Push: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) },
 		Deploy: func(ctx context.Context, ws uuid.UUID, actor actions.Actor, ids []uuid.UUID) error {
 			// A restore's volume switch, deployed like any change; it waits
@@ -495,12 +517,19 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			return fmt.Errorf("the deploy did not finish within 30 minutes")
 		}}
 	walDeps.Store(backupDeps)
-	go backups.NewScheduler(backupDeps).Run(runCtx)
 	// The control server's own hourly backup, with restic run on this machine.
 	platform := &backups.Platform{Pool: pool, Box: box, DataDir: cfg.DataDir, MasterKeyPath: filepath.Join(cfg.DataDir, "master.key"),
 		Restic: (&backups.LocalRestic{Dir: filepath.Join(cfg.DataDir, "tools")}).Run, Dump: backups.PgDump(cfg.DatabaseURL),
 		Now: time.Now, Logf: logf, Notify: &alerts.Backups{E: alertEngine}, Expiry: bucketrules.Check,
 		PutMap: bucketrules.PutFiles, Version: Version}
+	// A backup key change waits for a control server backup taken after its
+	// switch, and tells the workspace's owners as it goes (#251).
+	backupDeps.PlatformBackUp = func(ctx context.Context) error { return platform.BackUp(ctx, "key-change") }
+	backupDeps.TellOwners = func(ctx context.Context, q db.Querier, ws uuid.UUID, m notify.Message) error {
+		_, err := notifyDeps.TellWorkspaceOwners(ctx, q, ws, m)
+		return err
+	}
+	go backups.NewScheduler(backupDeps).Run(runCtx)
 	go platform.Run(runCtx)
 	// Changes to a database that ran out (15 minutes, or the page closed) end.
 	go databases.EndRunOut(runCtx, pool, reg, databases.StopChangesWith(engine), logf)
@@ -542,7 +571,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, HelperLink: helperLink(hub), HelperAnswersIn: hub.AnswersIn, HelperRefused: helperRefused(pool, helperRefusals), TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
-		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, OwnLog: o.OwnLog, OwnSecrets: ownSecrets(cfg), Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, FilesUploadMax: cfg.FilesUploadMax, HelperUpdates: rollout,
+		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Moves: &movecheck.Checker{Pool: pool, Jobs: engine, Hello: hub.Hello}, OwnLog: o.OwnLog, OwnSecrets: ownSecrets(cfg), Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, FilesUploadMax: cfg.FilesUploadMax, HelperUpdates: rollout,
 		Updates: updates, Updater: updater, UpdateBackupSet: platform.Configured,
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,

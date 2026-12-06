@@ -86,6 +86,11 @@ func Target(temporary string, own []Domain) string {
 func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []string, own []Domain) ([]proto.Route, error) {
 	var out []proto.Route
 	t := Temporary(ctx, q, s)
+	if preview, serve, auth, err := previewAccess(ctx, q, s.EnvironmentID); err != nil {
+		return nil, err
+	} else if preview {
+		return previewRoutes(s.ID, t, up, serve, auth), nil
+	}
 	target := Target(t, own)
 	taken := map[string]bool{t: true}
 	for _, d := range own {

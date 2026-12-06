@@ -142,7 +142,7 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 		expect(names).toEqual([
 			'General',
 			'Code & build',
-			'Copies',
+			'Copies & previews',
 			'Deploy behaviour',
 			'Backups',
 			'Notifications',
@@ -237,7 +237,7 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 			within(nav)
 				.getAllByRole('button')
 				.map((a) => a.textContent),
-		).toEqual(['General', 'Copies', 'Backups', 'Notifications', 'Its parts', 'Danger zone'])
+		).toEqual(['General', 'Copies & previews', 'Backups', 'Notifications', 'Its parts', 'Danger zone'])
 	})
 
 	it('Find a setting looks at the app and every part, each hit named for its part', async () => {
@@ -537,5 +537,46 @@ describe('backups inside the app', () => {
 		expect(within(items[1]).queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument()
 		await userEvent.click(within(items[0]).getByRole('button', { name: 'Restore' }))
 		expect(await screen.findByRole('dialog')).toBeInTheDocument()
+	})
+})
+
+// #1306: the preview rules are lines of Copies & previews (redesign/v7
+// envs7.js previewsInSettings); off, only the switch shows.
+describe("an app's preview rules", () => {
+	const RULES = {
+		projectId: 'p1',
+		on: false,
+		fromEnvironmentId: 'e1',
+		keepDays: 0,
+		password: true,
+		hasPassword: false,
+		maxOpen: 3,
+		outside: 'ask',
+	}
+	it('off shows only the switch; switching on saves and shows the new password once', async () => {
+		let rules = { ...RULES }
+		const calls = api([web], {
+			[`GET ${W}/projects/p1/previews`]: () => ({ body: rules }),
+			[`PUT ${W}/projects/p1/previews`]: (b) => {
+				rules = { ...rules, ...(b as object), hasPassword: true }
+				return { body: { ok: true, username: 'preview', password: 'pw-shown-once-123' } }
+			},
+		})
+		renderAt('/w1/apps/telema/settings?sec=copies')
+		const sec = await screen.findByRole('region', { name: 'Copies & previews' })
+		const sw = await within(sec).findByRole('switch', { name: 'A preview for each pull request' })
+		expect(within(sec).queryByText('Password on every preview')).toBeNull()
+		await userEvent.click(sw)
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'PUT' && c.path === `${W}/projects/p1/previews`)).toBe(true),
+		)
+		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ on: true })
+		expect(await screen.findByText('pw-shown-once-123')).toBeInTheDocument()
+		expect(await within(sec).findByText('Password on every preview')).toBeInTheDocument()
+		expect(within(sec).getByText('At most at once')).toBeInTheDocument()
+		expect(within(sec).getByText('From outside')).toBeInTheDocument()
+		// Not built, so not drawn.
+		expect(within(sec).queryByText('Which parts')).toBeNull()
+		expect(within(sec).queryByText(/Sleep/)).toBeNull()
 	})
 })

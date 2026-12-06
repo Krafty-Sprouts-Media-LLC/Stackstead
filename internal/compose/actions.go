@@ -50,7 +50,7 @@ func CreateApp(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID, envID uui
 		return uuid.Nil, err
 	}
 	// The same checks service.create makes: the plan only warned (#108).
-	image, settings, err := checkPlanned(ps)
+	image, settings, err := checkPlanned(ps, services.Settings{})
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -294,7 +294,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				// Only what the file says changes; a port or health check set
 				// in Stackstead stays (#127). The result is checked like a
 				// new app's (#108).
-				image, merged, err := checkPlanned(PlannedService{Name: ps.Name, Image: ps.Image, Settings: mergeSettings(s.Settings, ps.Settings)})
+				image, merged, err := checkPlanned(PlannedService{Name: ps.Name, Image: ps.Image, Settings: mergeSettings(s.Settings, ps.Settings)}, s.Settings)
 				if err != nil {
 					return actions.Result{}, err
 				}

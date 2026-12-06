@@ -1,4 +1,4 @@
-// Previews follow their pull requests (#1306 step 3, decision 0014, "What
+// Previews follow their pull requests (#1306 step 3, decision 0019, "What
 // starts one", "Who is trusted", "Limits", "Outside pull requests"). A
 // delivery only marks a pull request to be read again (Nudge); the engine
 // reads it from GitHub by the repository's id and acts on what it is now,
@@ -25,6 +25,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 )
 
 // A preview's states. Those from "making" on are the next step's.
@@ -42,14 +43,15 @@ const (
 
 // holding is true of a preview that counts against the limits: one that
 // is ready, or has a copy in any state (one waiting for a new approval,
-// or closed and kept for 3 days, too).
-const holding = `(state in ('ready', 'making', 'building', 'running', 'failed') or environment_id is not null)`
+// or closed and kept for 3 days, too). One whose copy could not be made
+// ("failed" with none) holds no place.
+const holding = `(state in ('ready', 'making', 'building', 'running') or environment_id is not null)`
 
 // started are the states in which a copy was made: an approval is used up.
 var started = map[string]bool{"making": true, "building": true, "running": true, "failed": true}
 
 // PerServer is the most previews one server runs, across apps (decision
-// 0014, question 6).
+// 0019, question 6).
 const PerServer = 4
 
 const (
@@ -63,6 +65,26 @@ type Engine struct {
 	Pool *pgxpool.Pool
 	// Pull reads a pull request as an installation (github.Access.Pull).
 	Pull func(ctx context.Context, installationID, repoID int64, number int) (github.PullRequest, error)
+	// Box seals the copies' variables.
+	Box *secrets.Box
+	// Gone tells a server what it runs now, once a preview's copy is
+	// deleted (deploys.Engine.PushDesired): its containers stop, and the
+	// helper removes the preview's network, firewall rules and volumes. Its
+	// app-domain DNS records are removed then too (the record sync).
+	Gone func(ctx context.Context, server uuid.UUID) error
+	// Deploy deploys a preview's copy at its commit
+	// (deploys.Engine.DeployPreview). Nil: copies are made but not deployed.
+	Deploy func(ctx context.Context, ws, env uuid.UUID, sha string) (uuid.UUID, error)
+	// Comment writes a pull request's one preview comment
+	// (github.Access.PreviewComment). Nil: pull requests are told nothing.
+	Comment func(ctx context.Context, installationID, repoID int64, number int, id int64, body string) (int64, error)
+	// DetailsURL is a deployment's page in the dashboard, linked from the
+	// comment on a private repository.
+	DetailsURL func(ws, dep uuid.UUID) string
+	// Open lists a repository's open pull requests for the daily check
+	// (github.Access.OpenPulls). Nil: each pull request is read on its own
+	// once a day instead.
+	Open func(ctx context.Context, installationID, repoID int64, etag string) ([]github.PullRequest, string, bool, error)
 	Now  func() time.Time
 	Logf func(string, ...any)
 }
@@ -186,9 +208,14 @@ func (e *Engine) Run(ctx context.Context) {
 	last := time.Time{}
 	for {
 		e.SyncDue(ctx)
+		e.CopiesDue(ctx)
+		e.Comments(ctx)
 		if time.Since(last) >= 15*time.Second {
 			if err := e.Tick(ctx); err != nil {
 				e.logf("previews: %v", err)
+			}
+			if err := e.DailyCheck(ctx); err != nil {
+				e.logf("previews: the daily check: %v", err)
 			}
 			last = time.Now()
 		}
@@ -302,7 +329,7 @@ func (e *Engine) Sync(ctx context.Context, id uuid.UUID) error {
 	in.appDomain = domain != ""
 	out := decide(in)
 	if out.state == StateWaiting {
-		if out.state, out.reason, err = room(ctx, tx, row, r.MaxOpen, in.server); err != nil {
+		if out.state, out.reason, err = room(ctx, tx, row, r.MaxOpen, in.server, r.From); err != nil {
 			return err
 		}
 	}
@@ -387,7 +414,7 @@ type outcome struct {
 	remake        bool
 }
 
-// decide is what a pull request as read now leads to (decision 0014's
+// decide is what a pull request as read now leads to (decision 0019's
 // table under "What starts one", and "Outside pull requests"). StateWaiting
 // means "ready, if there is room": the caller counts the limits.
 func decide(in input) outcome {
@@ -536,7 +563,7 @@ func gate(ctx context.Context, q db.Querier, p row, r Rules) (state, reason stri
 // room says whether a preview that may be made fits the limits now: the
 // app's "At most at once" and PerServer, oldest waiting first. The server
 // is locked for the count, so two apps never both take its last place.
-func room(ctx context.Context, tx pgx.Tx, p row, maxOpen int, server *uuid.UUID) (string, string, error) {
+func room(ctx context.Context, tx pgx.Tx, p row, maxOpen int, server, from *uuid.UUID) (string, string, error) {
 	if p.hasCopy {
 		return StateReady, "", nil
 	}
@@ -570,6 +597,12 @@ func room(ctx context.Context, tx pgx.Tx, p row, maxOpen int, server *uuid.UUID)
 		}
 		if on >= PerServer || waiting > 0 && on+waiting >= PerServer {
 			return StateWaiting, "Waiting: this server already runs " + strconv.Itoa(PerServer) + " previews.", nil
+		}
+		if from != nil {
+			why, err := serverRoom(ctx, tx, *server, *from)
+			if err != nil || why != "" {
+				return StateWaiting, why, err
+			}
 		}
 	}
 	return StateReady, "", nil
@@ -613,9 +646,15 @@ func (e *Engine) Tick(ctx context.Context) error {
 	// Each pull request is read at least daily, so a missed delivery
 	// catches up (owner's review of #1378, 5); one whose old copy was just
 	// deleted to be remade is read at once, to ask for its approval.
+	// With the daily check (DailyCheck), one call per repository covers
+	// them, and a pull request is read on its own only when it has not.
+	every := 24 * time.Hour
+	if e.Open != nil {
+		every = readEvery
+	}
 	if _, err := e.Pool.Exec(ctx, `update previews set sync_due = true
 		where not sync_due and (read_at < $1 and (state <> 'closed' or environment_id is not null) or remake and environment_id is null)`,
-		now.Add(-24*time.Hour)); err != nil {
+		now.Add(-every)); err != nil {
 		return err
 	}
 	// A same-numbered pull request of the repository previews now come
@@ -699,7 +738,7 @@ func (e *Engine) promote(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 	if state == "" {
-		if state, reason, err = room(ctx, tx, p, r.MaxOpen, p.server); err != nil {
+		if state, reason, err = room(ctx, tx, p, r.MaxOpen, p.server, r.From); err != nil {
 			return err
 		}
 	}

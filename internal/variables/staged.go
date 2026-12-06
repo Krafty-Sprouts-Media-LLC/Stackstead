@@ -224,6 +224,9 @@ type CopyVar struct {
 	// copy keeps it (with Value) and it follows the copy's own values,
 	// instead of asking for it and inviting the original's address (#1225).
 	Linked bool
+	// InPreviews: a secret let into previews, with its Value
+	// (CopyableForPreview only).
+	InPreviews bool
 }
 
 // bareRefs is a value made only of ${NAME} references, with no default or
@@ -264,6 +267,48 @@ func Copyable(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID u
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+// CopyableForPreview is Copyable for an inside pull request's preview
+// (#1306, decision 0019 "Variables"): the same, plus the value of each
+// secret an admin let into previews ("In previews"). Every other secret
+// is listed without its value, as Copyable lists it. The caller never
+// uses it for a copy that is production, nor for an outside pull request,
+// which gets no variables at all.
+func CopyableForPreview(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uuid.UUID) ([]CopyVar, error) {
+	rows, err := load(ctx, q, wsID, envID)
+	if err != nil {
+		return nil, err
+	}
+	vars, err := Copyable(ctx, q, box, wsID, envID)
+	if err != nil {
+		return nil, err
+	}
+	in := map[string]row{}
+	for _, x := range rows {
+		if x.Next != nil && x.Next.Secret && x.InPreviews {
+			in[key(x.Name, x.ServiceID)] = x
+		}
+	}
+	for i, v := range vars {
+		x, ok := in[key(v.Name, v.ServiceID)]
+		if !ok || !v.Secret || v.Linked {
+			continue
+		}
+		b, err := box.Open(x.NextSealed, aad(x.ID))
+		if err != nil {
+			return nil, err
+		}
+		vars[i].Value, vars[i].InPreviews = string(b), true
+	}
+	return vars, nil
+}
+
+func key(name string, svc *uuid.UUID) string {
+	if svc == nil {
+		return name
+	}
+	return name + "\x00" + svc.String()
 }
 
 // Insert adds a new (staged) variable.

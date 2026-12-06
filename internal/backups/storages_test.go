@@ -155,14 +155,14 @@ func TestNewServerWaitsThenGetsWrap(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.join(t, w, second)
-	_, err := d.WrappedFor(ctx, w.ws, second)
+	_, err := d.WrappedFor(ctx, w.ws, second, 1)
 	if !errors.Is(err, backups.ErrNoWrap) || !strings.Contains(err.Error(), "Waiting for another server to share the backup key") {
 		t.Fatalf("WrappedFor before sharing = %v", err)
 	}
 	if err := d.ShareKey(ctx); err != nil {
 		t.Fatal(err)
 	}
-	wrapped, err := d.WrappedFor(ctx, w.ws, second)
+	wrapped, err := d.WrappedFor(ctx, w.ws, second, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

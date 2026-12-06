@@ -7,6 +7,7 @@
 package backups_test
 
 import (
+	"bytes"
 	"context"
 	"slices"
 	"strings"
@@ -391,5 +392,29 @@ func TestRestoreHoldingALaterChangeFails(t *testing.T) {
 	defer p.restoreWorld.mu.Unlock()
 	if len(p.restoreWorld.pushed) != 0 {
 		t.Fatal("copies started")
+	}
+}
+
+// The restore job carries one place and one wrap for each key generation
+// its changes were written with (#251); before any key change that is the
+// generation's own prefix with the generation 1 key.
+func TestRestoreFromChangesSendsOnePartPerKeyGeneration(t *testing.T) {
+	p := newPITRWorld(t)
+	plain := p.f.answer
+	var sent *proto.PITRJob
+	var wrapped []byte
+	p.f.answer = func(server uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobPITRRestore {
+			sent, wrapped = j.Backup.PITR, j.Backup.Wrapped
+		}
+		return plain(server, j)
+	}
+	id, err := p.startPITR(t, map[string]any{"point": "second", "at": at(10, 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.restore(t, id)
+	if sent == nil || len(sent.Parts) != 1 || sent.Parts[0].Prefix != sent.Prefix || !bytes.Equal(sent.Parts[0].Wrapped, wrapped) || proto.KeyGenOf(sent.Prefix) != 1 {
+		t.Fatalf("restore job = %+v", sent)
 	}
 }

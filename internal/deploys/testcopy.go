@@ -14,6 +14,7 @@ import (
 	"slices"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
@@ -61,14 +62,18 @@ func SaveRunning(ctx context.Context, q db.Querier, box *secrets.Box, ws, id uui
 	return e.saveRunning(ctx, q, ws, id, ds)
 }
 
-// testCopies is what an environment's test copies run.
-func (e *Engine) testCopies(ctx context.Context, q db.Querier, envID uuid.UUID) ([]proto.DesiredService, error) {
+// testCopies is what an environment's test copies run on serverID. A
+// restore's copies run where the restore says (detail.server): a move's
+// copies run on the server the environment moves to (#546).
+func (e *Engine) testCopies(ctx context.Context, q db.Querier, envID, serverID uuid.UUID) ([]proto.DesiredService, error) {
 	var out []proto.DesiredService
 	if e.d.Box == nil {
 		return out, nil
 	}
-	rows, err := q.Query(ctx, `select id from services where environment_id = $1 and restore_of is not null and running_spec is not null
-		order by created_at, id`, envID)
+	rows, err := q.Query(ctx, `select s.id from services s where s.environment_id = $1 and s.restore_of is not null and s.running_spec is not null
+		and coalesce((select (r.detail->>'server')::uuid from restores r
+			where r.workspace_id = s.workspace_id and r.copies ->> s.restore_of::text = s.id::text limit 1), $2) = $2
+		order by s.created_at, s.id`, envID, serverID)
 	if err != nil {
 		return nil, err
 	}
@@ -92,4 +97,23 @@ func (e *Engine) testCopies(ctx context.Context, q db.Querier, envID uuid.UUID) 
 		}
 	}
 	return out, nil
+}
+
+// copiesHere lists the environments on other servers whose restores run
+// copies on serverID (a move's, #546).
+func copiesHere(ctx context.Context, q db.Querier, serverID uuid.UUID) ([][2]uuid.UUID, error) {
+	rows, err := q.Query(ctx, `select distinct e.id, e.workspace_id from services s
+		join restores r on r.workspace_id = s.workspace_id and r.copies ->> s.restore_of::text = s.id::text
+		join environments e on e.id = s.environment_id
+		where s.restore_of is not null and s.running_spec is not null
+			and (r.detail->>'server')::uuid = $1 and e.server_id is distinct from $1
+		order by e.id`, serverID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) ([2]uuid.UUID, error) {
+		var x [2]uuid.UUID
+		err := r.Scan(&x[0], &x[1])
+		return x, err
+	})
 }

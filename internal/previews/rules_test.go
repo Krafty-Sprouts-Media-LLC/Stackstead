@@ -1,4 +1,4 @@
-// #1306 (decision 0014): an app's preview rules, as Copies & previews shows
+// #1306 (decision 0019): an app's preview rules, as Copies & previews shows
 // them, and who may change them.
 package previews_test
 
@@ -24,10 +24,12 @@ import (
 type fixture struct {
 	pool              *pgxpool.Pool
 	reg               *actions.Registry
+	box               *secrets.Box
 	ws, srv, project  uuid.UUID
 	prod, stg, web    uuid.UUID
 	missing           string // what GitHub has not granted, for the fake
 	askedInstallation int64
+	pushed            []uuid.UUID // servers told what they run again
 }
 
 func as(role tenancy.Role) actions.Actor {
@@ -43,13 +45,16 @@ func setup(t *testing.T) *fixture {
 	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k"))
 	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
 	f := &fixture{pool: pool, reg: actions.NewRegistry(pool), ws: ws.ID, srv: uuid.Must(uuid.NewV7())}
-	_, _ = pool.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'main-01')`, f.srv, f.ws)
+	// 8 GB of memory and 40 GB of disk, 10 GB of it used: room for previews.
+	_, _ = pool.Exec(ctx, `insert into servers (id, workspace_id, name, mem_total_bytes, disk_total_bytes) values ($1, $2, 'main-01', 8::bigint << 30, 40::bigint << 30)`, f.srv, f.ws)
+	_, _ = pool.Exec(ctx, `insert into server_metrics (server_id, at, disk_used_bytes) values ($1, now(), 10::bigint << 30)`, f.srv)
+	f.box = box
 	projects.RegisterActions(f.reg)
 	services.RegisterActions(f.reg)
 	previews.RegisterActions(f.reg, box, func(_ context.Context, inst int64) (string, error) {
 		f.askedInstallation = inst
 		return f.missing, nil
-	})
+	}, func(_ context.Context, server uuid.UUID) { f.pushed = append(f.pushed, server) })
 	owner := as(tenancy.RoleOwner)
 	f.project = f.must(t, owner, "project.create", map[string]any{"name": "Shop"})["id"].(uuid.UUID)
 	f.prod = f.must(t, owner, "environment.create", map[string]any{"projectId": f.project, "name": "production", "serverId": f.srv})["id"].(uuid.UUID)

@@ -157,6 +157,7 @@ func WindowOf(ctx context.Context, q db.Querier, ws, svc uuid.UUID, now time.Tim
 		return w, err
 	}
 	keepFrom := now.Add(-PITRWindow)
+	chained := keyChainSent(gens)
 	for _, g := range gens {
 		gw := GenerationWindow{ID: g.ID, Timeline: g.Timeline, StartReason: g.StartReason, EndReason: g.EndReason, StartedAt: g.StartedAt, EndedAt: g.EndedAt}
 		// It starts where a base backup it still keeps finished: the newest
@@ -167,8 +168,15 @@ func WindowOf(ctx context.Context, q db.Querier, ws, svc uuid.UUID, now time.Tim
 				(select min(finished_at) from pitr_base_backups where generation_id = $1 and status = 'succeeded'))`, g.ID, keepFrom).Scan(&from); err != nil {
 			return w, err
 		}
-		if from != nil && g.lastSentAt != nil && !g.lastSentAt.Before(*from) {
-			f, t := *from, *g.lastSentAt
+		// A generation a key change ended reaches as far as the
+		// generations after it send (#251): its base and its changes,
+		// then theirs, read with their own keys.
+		sent := g.lastSentAt
+		if g.EndReason == GenEndKey {
+			sent = chained[g.ID]
+		}
+		if from != nil && sent != nil && !sent.Before(*from) {
+			f, t := *from, *sent
 			if f.Before(keepFrom) {
 				f = keepFrom
 			}
@@ -211,6 +219,48 @@ func WindowOf(ctx context.Context, q db.Querier, ws, svc uuid.UUID, now time.Tim
 		}
 	}
 	return w, nil
+}
+
+// keyChainSent is, for each generation a key change ended, the newest
+// second sent by it or the generations that followed it on the same
+// timeline, each started by a key change (#251).
+func keyChainSent(gens []sendState) map[uuid.UUID]*time.Time {
+	out := map[uuid.UUID]*time.Time{}
+	var reach func(g sendState) *time.Time
+	reach = func(g sendState) *time.Time {
+		best := g.lastSentAt
+		if g.EndReason != GenEndKey || g.EndedAt == nil {
+			return best
+		}
+		if n := nextByKey(gens, g); n != nil {
+			if t := reach(*n); t != nil && (best == nil || t.After(*best)) {
+				best = t
+			}
+		}
+		return best
+	}
+	for _, g := range gens {
+		if g.EndReason == GenEndKey {
+			out[g.ID] = reach(g)
+		}
+	}
+	return out
+}
+
+// nextByKey is the generation a key change started after g ended, on g's
+// timeline, or nil.
+func nextByKey(gens []sendState, g sendState) *sendState {
+	var next *sendState
+	for i := range gens {
+		n := &gens[i]
+		if n.ID == g.ID || n.Timeline != g.Timeline || n.StartReason != GenStartKey || n.StartedAt.Before(*g.EndedAt) {
+			continue
+		}
+		if next == nil || n.StartedAt.Before(next.StartedAt) {
+			next = n
+		}
+	}
+	return next
 }
 
 // WALReport keeps what a server's helper says about each database's

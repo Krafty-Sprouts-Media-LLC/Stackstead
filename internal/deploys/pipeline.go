@@ -301,6 +301,16 @@ func (r *deployRun) prepareBuilds(ctx context.Context, svcs []services.Service) 
 	bg := context.WithoutCancel(ctx)
 	for _, s := range svcs {
 		b, ok := r.image(s.ID)
+		if r.d.Trigger == TriggerPreview {
+			// A preview builds exactly the commit its deployment is for, never
+			// a branch's head (owner's review of #1409, 2).
+			if s.Source.Active != services.SourceGit {
+				continue
+			}
+			if !ok || b.Commit == "" || b.Commit != r.d.CommitSHA {
+				return r.failStep(ctx, "build:"+s.ID.String(), "This preview builds only commit "+short(r.d.CommitSHA)+", so nothing was built.")
+			}
+		}
 		if !ok {
 			if r.req.rollback != nil || s.Source.Active != services.SourceGit {
 				continue
@@ -569,12 +579,32 @@ func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch
 	}
 	job := proto.BuildJob{RepoURL: strings.TrimRight(gh.Client.Web, "/") + "/" + b.Repo + ".git", Commit: b.Commit, Token: tok, Builder: g.Builder,
 		Dockerfile: g.Dockerfile, Target: g.Target, Context: g.Context, Tag: b.Image, Args: BuildArgs(g.BuildArgs, b.Commit), Secrets: secrets, Platform: platform, StepKey: key}
-	if push := r.e.d.BuildPush; push != nil {
-		target, err := push(ctx, r.e.d.Pool, r.d.WorkspaceID, b.Image)
+	// Whether it is a preview's build is settled first: a preview's is
+	// built only in the preview builder and never pushed anywhere (owner's
+	// review of #1409, 1).
+	if job.Preview, job.NoCache, err = r.e.previewBuild(ctx, r.d.EnvironmentID, server); errors.Is(err, ErrNoPreviewBuilder) {
+		return r.failStep(ctx, key, noPreviewBuilder)
+	} else if err != nil {
+		return r.failStep(ctx, key, err.Error())
+	}
+	if job.Preview && b.Commit != r.d.CommitSHA {
+		return r.failStep(ctx, key, "This preview builds only commit "+short(r.d.CommitSHA)+", so nothing was built.")
+	}
+	if job.Preview {
+		// An outside pull request's build gets none of the app's build
+		// arguments either, only the commit's own (owner's review of #1409, 2).
+		outside, err := previewOutside(ctx, r.e.d.Pool, r.d.EnvironmentID)
 		if err != nil {
 			return r.failStep(ctx, key, err.Error())
 		}
-		job.Push = target
+		if outside {
+			job.Args = BuildArgs(nil, b.Commit)
+		}
+	}
+	if !job.Preview {
+		if job.Push, err = r.e.buildPush(ctx, r.d.WorkspaceID, r.d.EnvironmentID, b.Image); err != nil {
+			return r.failStep(ctx, key, err.Error())
+		}
 	}
 	// The deploy log says a build is under way and keeps saying so: a build can
 	// take minutes, and its own lines are in the Build step (#896).
@@ -836,8 +866,8 @@ func (r *deployRun) reporter() *github.Reporter {
 // serviceChecks are the checks on GitHub of the services built, by service.
 func (r *deployRun) serviceChecks(ctx context.Context) map[uuid.UUID]github.ServiceCheck {
 	ids := r.builtIDs()
-	if len(ids) == 0 {
-		return nil
+	if len(ids) == 0 || r.d.Trigger == TriggerPreview {
+		return nil // a preview says how it went in its own comment (step 4e), not as checks with a re-run button
 	}
 	if r.names == nil {
 		r.names = map[uuid.UUID]string{}
@@ -967,6 +997,11 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 			}
 			if old.Status != StatusFailed && old.Status != StatusCancelled {
 				return actions.Result{}, actions.Invalid("Only a deploy that failed or was cancelled can be retried.")
+			}
+			// A preview deploys only the commit its preview is at, through the
+			// previews engine: an older one is never run again by hand (#1306).
+			if old.Trigger == TriggerPreview {
+				return actions.Result{}, actions.Invalid("A pull request's preview is deployed again on its next push, never by retrying an older deploy.")
 			}
 			if e.runOf(old.ID) != nil {
 				return actions.Result{}, actions.Invalid("This deploy is still running.")
@@ -1168,3 +1203,43 @@ func buildStep(line string) (string, string, bool) {
 	}
 	return m[1], where + ", " + m[4], true
 }
+
+// buildPush says where a build is also pushed: the workspace's registry
+// set to take builds, never from a pull request's preview (#1306 review of
+// #1393): its code is unreviewed and must not land beside the app's own
+// images.
+func (e *Engine) buildPush(ctx context.Context, ws, env uuid.UUID, image string) (*proto.RegistryPush, error) {
+	if e.d.BuildPush == nil {
+		return nil, nil
+	}
+	var preview bool
+	if err := e.d.Pool.QueryRow(ctx, `select pull_request is not null from environments where id = $1`, env).Scan(&preview); err != nil {
+		return nil, err
+	}
+	if preview {
+		return nil, nil
+	}
+	return e.d.BuildPush(ctx, e.d.Pool, ws, image)
+}
+
+// previewBuild says whether env's builds are a pull request's preview's,
+// built only in the server's preview builder, and whether without the
+// build cache: an outside pull request's, or one whose preview row is
+// missing (#1306, decision 0019 "Builds"). A preview is refused on a
+// server whose helper has no preview builder: it would ignore the mark and
+// build with production's cache (owner's review of #1403, 1).
+func (e *Engine) previewBuild(ctx context.Context, env, server uuid.UUID) (preview, noCache bool, err error) {
+	err = e.d.Pool.QueryRow(ctx, `select e.pull_request is not null,
+			e.pull_request is not null and coalesce((select p.copy_outside from previews p where p.environment_id = e.id), true)
+		from environments e where e.id = $1`, env).Scan(&preview, &noCache)
+	if err == nil && preview && (e.d.PreviewBuilder == nil || !e.d.PreviewBuilder(server)) {
+		return preview, noCache, ErrNoPreviewBuilder
+	}
+	return preview, noCache, err
+}
+
+// ErrNoPreviewBuilder is why a preview isn't built on a server whose helper
+// has no preview builder; the deploy says noPreviewBuilder.
+var ErrNoPreviewBuilder = errors.New("the server's helper has no preview builder")
+
+const noPreviewBuilder = "This server's helper can't build previews apart from the apps, so the preview was not built. Update the helper on this server (Servers, then the server, then Update)."

@@ -19,6 +19,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -60,6 +61,9 @@ type Deps struct {
 	// Deploy deploys services with their changes waiting (a restore's volume
 	// switch) and returns once the deploy has finished.
 	Deploy func(ctx context.Context, ws uuid.UUID, actor actions.Actor, services []uuid.UUID) error
+	// CopyImage copies the image a server runs as tag to another server
+	// (deploys.Engine.CopyRunning), for a move's step 2 (#546).
+	CopyImage func(ctx context.Context, tag string, from, to uuid.UUID) error
 
 	restoring sync.WaitGroup // restore work running in the background
 	// reopening holds the restores whose closed databases are being
@@ -70,7 +74,23 @@ type Deps struct {
 	prepMu sync.Mutex
 	preps  map[uuid.UUID]*prepRun // restores preparing or checking now, so Stop can end them (#866)
 
+	// moving holds the moves whose copy runs in this process (#546).
+	moving sync.Map
+	// keepers renew the leases of moves in their quiet time (#546).
+	keepers sync.Map
+
 	kick func() // the scheduler's, once it exists
+
+	// HighestKeyGen reads a storage's highest key generation
+	// (bucketrules.HighestKeyGeneration when nil), before a key change.
+	HighestKeyGen func(ctx context.Context, repo proto.Repo) (int, error)
+	// PlatformBackUp backs the control server up now (Platform.BackUp), for
+	// a key change's step 5b; nil waits for the hourly one.
+	PlatformBackUp func(ctx context.Context) error
+	// TellOwners queues a notice to a workspace's owners
+	// (notify.Deps.TellWorkspaceOwners); nil tells nobody.
+	TellOwners func(ctx context.Context, q db.Querier, ws uuid.UUID, m notify.Message) error
+	keyBusy    sync.Map // key changes whose step runs now
 }
 
 func (d *Deps) now() time.Time {
@@ -108,19 +128,21 @@ func helperKeys(ctx context.Context, q db.Querier, ws uuid.UUID) ([]helperKey, e
 	})
 }
 
-// holders lists a workspace's servers that hold a wrap, oldest first.
-func holders(ctx context.Context, q db.Querier, ws uuid.UUID) ([]uuid.UUID, error) {
+// holders lists a workspace's servers that hold a wrap of generation gen,
+// oldest first.
+func holders(ctx context.Context, q db.Querier, ws uuid.UUID, gen int) ([]uuid.UUID, error) {
 	rows, err := q.Query(ctx, `select s.id from backup_key_wraps w join servers s on s.id = w.server_id
-		where w.workspace_id = $1 and s.removed_at is null order by s.created_at, s.id`, ws)
+		where w.workspace_id = $1 and w.generation = $2 and s.removed_at is null order by s.created_at, s.id`, ws, gen)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
 
-// onlineHolder is a server of the workspace that holds a wrap and is online.
-func (d *Deps) onlineHolder(ctx context.Context, q db.Querier, ws uuid.UUID) (uuid.UUID, error) {
-	hs, err := holders(ctx, q, ws)
+// onlineHolder is a server of the workspace that holds a wrap of
+// generation gen and is online.
+func (d *Deps) onlineHolder(ctx context.Context, q db.Querier, ws uuid.UUID, gen int) (uuid.UUID, error) {
+	hs, err := holders(ctx, q, ws, gen)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -132,13 +154,13 @@ func (d *Deps) onlineHolder(ctx context.Context, q db.Querier, ws uuid.UUID) (uu
 	return uuid.Nil, errNoHolder
 }
 
-func saveWraps(ctx context.Context, q db.Querier, ws uuid.UUID, to []helperKey, wraps [][]byte) error {
+func saveWraps(ctx context.Context, q db.Querier, ws uuid.UUID, gen int, to []helperKey, wraps [][]byte) error {
 	if len(wraps) != len(to) {
 		return fmt.Errorf("the helper wrapped the key %d times, for %d servers", len(wraps), len(to))
 	}
 	for i, h := range to {
-		if _, err := q.Exec(ctx, `insert into backup_key_wraps (workspace_id, server_id, wrapped) values ($1, $2, $3)
-			on conflict (workspace_id, server_id) do nothing`, ws, h.server, wraps[i]); err != nil {
+		if _, err := q.Exec(ctx, `insert into backup_key_wraps (workspace_id, server_id, generation, wrapped) values ($1, $2, $3, $4)
+			on conflict (workspace_id, server_id, generation) do nothing`, ws, h.server, gen, wraps[i]); err != nil {
 			return err
 		}
 	}
@@ -188,64 +210,125 @@ func (d *Deps) EnsureKey(ctx context.Context, q db.Querier, ws uuid.UUID) error 
 	if !res.OK || res.Backup == nil {
 		return fmt.Errorf("the server could not make the backup key: %s", res.Message)
 	}
-	return saveWraps(ctx, q, ws, hs, res.Backup.Wraps)
+	gen, err := KeyGeneration(ctx, q, ws)
+	if err != nil {
+		return err
+	}
+	return saveWraps(ctx, q, ws, gen, hs, res.Backup.Wraps)
 }
 
-// WrappedFor is the workspace key wrapped to one server, or ErrNoWrap.
-func (d *Deps) WrappedFor(ctx context.Context, ws, server uuid.UUID) ([]byte, error) {
+// KeyGeneration is the generation of the workspace's backup key that
+// backups use now: restic opens every storage with it, and new
+// point-in-time archives are written with it (#251).
+func KeyGeneration(ctx context.Context, q db.Querier, ws uuid.UUID) (int, error) {
+	var gen int
+	err := q.QueryRow(ctx, `select backup_key_generation from workspaces where id = $1`, ws).Scan(&gen)
+	return gen, err
+}
+
+// wrapAt is the one read of backup_key_wraps: the workspace key of
+// generation gen, wrapped to one server, or ErrNoWrap. Every wrap the
+// control server sends goes through it, so none is ever picked without
+// saying which generation (#251).
+func wrapAt(ctx context.Context, q db.Querier, ws, server uuid.UUID, gen int) ([]byte, error) {
 	var w []byte
-	err := d.Pool.QueryRow(ctx, `select wrapped from backup_key_wraps where workspace_id = $1 and server_id = $2`, ws, server).Scan(&w)
+	err := q.QueryRow(ctx, `select wrapped from backup_key_wraps where workspace_id = $1 and server_id = $2 and generation = $3`, ws, server, gen).Scan(&w)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNoWrap
 	}
 	return w, err
 }
 
+// WrappedFor is the workspace key of generation gen wrapped to one server,
+// or ErrNoWrap. Restic jobs ask for KeyGeneration; a point-in-time archive
+// asks for the generation of its prefix (proto.KeyGenOf).
+func (d *Deps) WrappedFor(ctx context.Context, ws, server uuid.UUID, gen int) ([]byte, error) {
+	return wrapAt(ctx, d.Pool, ws, server, gen)
+}
+
+// currentWrap is the wrap of the generation backups use now, through q.
+func currentWrap(ctx context.Context, q db.Querier, ws, server uuid.UUID) ([]byte, error) {
+	gen, err := KeyGeneration(ctx, q, ws)
+	if err != nil {
+		return nil, err
+	}
+	return wrapAt(ctx, q, ws, server, gen)
+}
+
+// CurrentWrap is the wrap of the generation backups use now.
+func (d *Deps) CurrentWrap(ctx context.Context, ws, server uuid.UUID) ([]byte, error) {
+	return currentWrap(ctx, d.Pool, ws, server)
+}
+
+// hasCurrentWrap is the SQL test that server (an expression) holds the
+// workspace's (another expression) current generation.
+func hasCurrentWrap(ws, server string) string {
+	return `exists (select 1 from backup_key_wraps w join workspaces kx on kx.id = w.workspace_id
+		where w.workspace_id = ` + ws + ` and w.server_id = ` + server + ` and w.generation = kx.backup_key_generation)`
+}
+
+// generationsInUse is the SQL of the generations a workspace (ws, an
+// expression) still needs wrapped to every server: the current one, and
+// the earlier one while point-in-time archives need it, and the new one
+// of a key change going on.
+func generationsInUse(ws string) string {
+	return `select x.backup_key_generation from workspaces x where x.id = ` + ws + `
+		union select x.backup_key_earlier from workspaces x where x.id = ` + ws + ` and x.backup_key_earlier is not null
+		  and (x.backup_key_earlier_until is null or x.backup_key_earlier_until > now())
+		union ` + keyChangeGenerations(ws)
+}
+
 // ShareKey gives the backup key to every server that has a backup key pair
-// but no wrap yet, in every workspace that has a key, through a helper that
-// holds one. A workspace with no holder online waits for the next call.
+// but no wrap of a generation in use yet, in every workspace that has a key
+// of that generation, through a helper that holds one. A workspace with no
+// holder online waits for the next call.
 func (d *Deps) ShareKey(ctx context.Context) error {
-	rows, err := d.Pool.Query(ctx, `select s.workspace_id, s.id, k.public_key from servers s
+	rows, err := d.Pool.Query(ctx, `select s.workspace_id, g.gen, s.id, k.public_key from servers s
 		join helper_backup_keys k on k.server_id = s.id
+		cross join lateral (`+generationsInUse("s.workspace_id")+`) as g(gen)
 		where s.removed_at is null
-		and not exists (select 1 from backup_key_wraps w where w.workspace_id = s.workspace_id and w.server_id = s.id)
-		and exists (select 1 from backup_key_wraps w where w.workspace_id = s.workspace_id)
-		order by s.workspace_id, s.created_at`)
+		and not exists (select 1 from backup_key_wraps w where w.workspace_id = s.workspace_id and w.server_id = s.id and w.generation = g.gen)
+		and exists (select 1 from backup_key_wraps w where w.workspace_id = s.workspace_id and w.generation = g.gen)
+		order by s.workspace_id, g.gen, s.created_at`)
 	if err != nil {
 		return err
 	}
-	waiting := map[uuid.UUID][]helperKey{}
-	var order []uuid.UUID
+	type place struct {
+		ws  uuid.UUID
+		gen int
+	}
+	waiting := map[place][]helperKey{}
+	var order []place
 	for rows.Next() {
-		var ws uuid.UUID
+		var p place
 		var h helperKey
-		if err := rows.Scan(&ws, &h.server, &h.public); err != nil {
+		if err := rows.Scan(&p.ws, &p.gen, &h.server, &h.public); err != nil {
 			rows.Close()
 			return err
 		}
-		if _, ok := waiting[ws]; !ok {
-			order = append(order, ws)
+		if _, ok := waiting[p]; !ok {
+			order = append(order, p)
 		}
-		waiting[ws] = append(waiting[ws], h)
+		waiting[p] = append(waiting[p], h)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	for _, ws := range order {
-		if err := d.share(ctx, ws, waiting[ws]); err != nil {
-			d.logf("workspace %s: could not share the backup key with new servers yet: %v", ws, err)
+	for _, p := range order {
+		if err := d.share(ctx, p.ws, p.gen, waiting[p]); err != nil {
+			d.logf("workspace %s: could not share the backup key (generation %d) with new servers yet: %v", p.ws, p.gen, err)
 		}
 	}
 	return nil
 }
 
-func (d *Deps) share(ctx context.Context, ws uuid.UUID, to []helperKey) error {
-	holder, err := d.onlineHolder(ctx, d.Pool, ws)
+func (d *Deps) share(ctx context.Context, ws uuid.UUID, gen int, to []helperKey) error {
+	holder, err := d.onlineHolder(ctx, d.Pool, ws, gen)
 	if err != nil {
 		return err
 	}
-	wrapped, err := d.WrappedFor(ctx, ws, holder)
+	wrapped, err := d.WrappedFor(ctx, ws, holder, gen)
 	if err != nil {
 		return err
 	}
@@ -257,5 +340,5 @@ func (d *Deps) share(ctx context.Context, ws uuid.UUID, to []helperKey) error {
 	if !res.OK || res.Backup == nil {
 		return errors.New(res.Message)
 	}
-	return saveWraps(ctx, d.Pool, ws, to, res.Backup.Wraps)
+	return saveWraps(ctx, d.Pool, ws, gen, to, res.Backup.Wraps)
 }

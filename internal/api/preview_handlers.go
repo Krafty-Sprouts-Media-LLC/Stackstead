@@ -1,4 +1,4 @@
-// Handlers for an app's preview rules (#1306, decision 0014). Changing them
+// Handlers for an app's preview rules (#1306, decision 0019). Changing them
 // and reading the preview password are actions, so they are logged.
 package api
 
@@ -7,8 +7,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/previews"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
 func (s *server) mountPreviews(h func(string, http.HandlerFunc)) {
@@ -65,6 +67,21 @@ func (s *server) previewList(w http.ResponseWriter, r *http.Request) {
 	}
 	if list == nil {
 		list = []previews.Preview{}
+	}
+	for i, pv := range list {
+		if pv.EnvironmentID == nil {
+			continue
+		}
+		parts, err := services.InEnvironment(r.Context(), s.Pool, workspaceFrom(r), *pv.EnvironmentID)
+		if err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		for _, x := range parts {
+			if h := domains.Temporary(r.Context(), s.Pool, x); h != "" && (list[i].Address == "" || x.Name == "web") {
+				list[i].Address = h
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"previews": list})
 }

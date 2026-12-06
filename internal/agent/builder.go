@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -118,6 +119,12 @@ type Builder struct {
 	// cache: BuilderName and stackstead-buildkit when empty. Tests set them
 	// so they leave a real builder alone.
 	Name, Volume string
+	// Network, when set, makes this the preview builder (#1306, decision
+	// 0019 "Builds"): its container is only on this preview network, made
+	// IPv4-only and walled off like a preview's before it starts, with the
+	// pinned resolvers; its cache volume is a preview's. NewPreviewBuilder
+	// sets it.
+	Network string
 	// MeasureBackoff is how long the cache measurement waits after one that
 	// failed (the builder not running, BuildKit not answering): five minutes
 	// when zero. Without it every metrics tick opens BuildKit again (#957).
@@ -138,6 +145,8 @@ type Builder struct {
 	gen          int           // counts builds and clean-ups that changed the cache; a measurement started before one is out of date (#957)
 	retryAt      time.Time     // no new measurement before this, after one failed
 	lastPruneDay string        // the day of the last nightly clean-up
+	dirty        bool          // the cache may hold an outside build's (or a helper before this one's): emptied before the next preview build
+	walled       bool          // the preview builder's network was walled since this helper started: Heal keeps it so
 }
 
 // sentence is an error that is already a plain sentence for the person
@@ -258,11 +267,42 @@ func (b *Builder) name() string { return cmp.Or(b.Name, BuilderName) }
 // volume is the volume the build cache lives in.
 func (b *Builder) volume() string { return cmp.Or(b.Volume, builderVolume) }
 
-// spec is BuilderSpec with this builder's volume.
+// spec is BuilderSpec with this builder's volume (and, for the preview
+// builder, its network).
 func (b *Builder) spec(l proto.BuildLimits) proto.DesiredService {
 	s := BuilderSpec(l)
 	s.Volumes[0].Volume = b.volume()
+	if b.Network != "" {
+		s.Network, s.PreviewBuilder = b.Network, true
+	}
 	return s
+}
+
+// The preview builder's container, cache volume and network (#1306).
+const (
+	PreviewBuilderName    = "stackstead-buildkit-previews"
+	PreviewBuilderNetwork = "stackstead-previews-build"
+)
+
+// NewPreviewBuilder is the server's preview builder: its own BuildKit
+// container and cache, never shared with the app builder, on its own
+// walled network. Its limits follow the app builder's (PreviewLimits).
+func NewPreviewBuilder(d BuilderDriver, logf func(string, ...any)) *Builder {
+	// Dirty from the start: the cache outlives the helper, and a helper
+	// that stopped during or after an outside build can't know it was
+	// emptied, so the first preview build empties it.
+	return &Builder{Driver: d, Logf: logf, Name: PreviewBuilderName, Volume: PreviewBuilderName, Network: PreviewBuilderNetwork, dirty: true}
+}
+
+// PreviewLimits are the preview builder's limits on a server whose app
+// builder has l: one build at a time, at most 1 GB and one CPU, a 5 GB
+// cache. A server that doesn't build builds no preview either.
+func PreviewLimits(l *proto.BuildLimits) *proto.BuildLimits {
+	if l == nil || !buildsOn(*l) {
+		return nil
+	}
+	return &proto.BuildLimits{CPU: min(cmp.Or(l.CPU, 1), 1), MemoryBytes: min(l.MemoryBytes, proto.PreviewBuilderMemoryBytes),
+		CacheBytes: min(l.CacheBytes, proto.PreviewBuilderCacheBytes), Slots: 1}
 }
 
 // signal wakes everyone waiting for a build or a clean-up to end. The caller
@@ -334,7 +374,14 @@ func (b *Builder) current(ctx context.Context, spec proto.DesiredService) (bool,
 // removes it on a server that does not build. Anything that replaces the
 // container waits until no build runs.
 func (b *Builder) Ensure(ctx context.Context) error {
-	limits, _ := b.settings()
+	limits, server := b.settings()
+	if b.Network != "" && buildsOn(limits) {
+		// The preview builder's walls are checked again before each build,
+		// and put back if something removed them.
+		if err := b.wall(ctx); err != nil {
+			return fmt.Errorf("the preview builder on %s can't be closed off: %w", server, err)
+		}
+	}
 	if buildsOn(limits) {
 		if ok, _, err := b.current(ctx, b.spec(limits)); err != nil || ok {
 			return err
@@ -370,7 +417,15 @@ func (b *Builder) settle(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := b.Driver.EnsureVolume(ctx, b.volume(), nil); err != nil {
+	var labels map[string]string
+	if b.Network != "" {
+		// Walls first: the preview builder never starts without them.
+		labels = map[string]string{proto.LabelPreview: "true"}
+		if err := b.wall(ctx); err != nil {
+			return fmt.Errorf("the preview builder on %s can't be closed off: %w", server, err)
+		}
+	}
+	if err := b.Driver.EnsureVolume(ctx, b.volume(), labels); err != nil {
 		return err
 	}
 	if _, err := b.Driver.StartBuilder(ctx, spec, b.name()); err != nil {
@@ -404,6 +459,56 @@ func (b *Builder) settle(ctx context.Context) error {
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
+}
+
+// wall makes the preview builder's network and its walls, or puts the walls
+// back.
+func (b *Builder) wall(ctx context.Context) error {
+	if err := b.Driver.EnsureNetwork(ctx, b.Network, map[string]string{proto.LabelPreview: "true"}); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	b.walled = true
+	b.mu.Unlock()
+	return nil
+}
+
+// Rewall is Heal's check of the preview builder (owner's review of #1401,
+// 2): once its network has been walled, or its container is there from an
+// earlier run of the helper, every heal (and so every lost wall,
+// such as a firewalld reload) puts the walls back. When they can't be, the
+// builder container is stopped and removed, with any build in it: it never
+// keeps running unwalled. The next preview build makes it again, walls
+// first, or is refused.
+func (b *Builder) Rewall(ctx context.Context) error {
+	b.mu.Lock()
+	walled := b.walled
+	b.mu.Unlock()
+	if b.Network == "" {
+		return nil
+	}
+	if !walled {
+		// A builder container left by an earlier run of the helper is
+		// walled now, at the first heal, not at the next preview build
+		// (owner's review of #1403, 4).
+		st, err := b.Driver.BuilderState(ctx, b.name())
+		if err != nil {
+			return fmt.Errorf("could not check the preview builder: %w", err)
+		}
+		if !st.Exists {
+			return nil
+		}
+	}
+	err := b.wall(ctx)
+	if err == nil {
+		return nil
+	}
+	if st, serr := b.Driver.BuilderState(ctx, b.name()); serr != nil || st.Exists {
+		if derr := b.discard(ctx); derr != nil {
+			err = errors.Join(err, derr)
+		}
+	}
+	return fmt.Errorf("the preview builder's walls can't be put back, so it was stopped: %w", err)
 }
 
 // discard stops and removes the builder container. Its cache stays in the
@@ -603,6 +708,45 @@ func (b *Builder) Clear(ctx context.Context) (int64, error) {
 	return b.prune(ctx, 0)
 }
 
+// dropCache empties the build cache after an outside pull request's build
+// (#1306), so nothing it wrote is read by another. The caller holds the
+// preview builder's one slot, so no other build is using the cache.
+func (b *Builder) dropCache(ctx context.Context, line func(string)) {
+	if _, err := b.prune(ctx, 0); err != nil {
+		b.logf("Could not empty the preview builder's cache: %v", err)
+		line("Warning: the preview builder's cache could not be emptied; it is emptied before the next preview build.")
+		b.mu.Lock()
+		b.dirty = true
+		b.mu.Unlock()
+	}
+}
+
+// markDirty makes the next clean empty the cache.
+func (b *Builder) markDirty() {
+	b.mu.Lock()
+	b.dirty = true
+	b.mu.Unlock()
+}
+
+// clean empties the cache when it may hold what another build must not
+// read (an outside build's, or anything from before the helper started),
+// before the next build. The caller holds the one slot.
+func (b *Builder) clean(ctx context.Context) error {
+	b.mu.Lock()
+	dirty := b.dirty
+	b.mu.Unlock()
+	if !dirty {
+		return nil
+	}
+	if _, err := b.prune(ctx, 0); err != nil {
+		return sentence("The preview builder's cache holds an outside pull request's build and could not be emptied, so nothing builds from it: " + err.Error())
+	}
+	b.mu.Lock()
+	b.dirty = false
+	b.mu.Unlock()
+	return nil
+}
+
 // prune removes build cache older than olderThan and measures what is left.
 // The caller has the builder to itself.
 func (b *Builder) prune(ctx context.Context, olderThan time.Duration) (int64, error) {
@@ -766,6 +910,25 @@ func (k buildkit) Prune(ctx context.Context, olderThan time.Duration) (int64, er
 }
 
 func (k buildkit) Close() error { return k.c.Close() }
+
+// PreviewDocker reports whether Docker version runs previews: 26 or newer
+// (owner's review of #1401, 4). Before 26 a container gets an IPv6
+// link-local address even on an IPv4-only network, a path the walls don't
+// cover.
+func PreviewDocker(version string) bool {
+	major, _, _ := strings.Cut(version, ".")
+	n, err := strconv.Atoi(major)
+	return err == nil && n >= 26
+}
+
+// NoPreviewsWhy is why a server with Docker version runs no preview, or ""
+// when it does.
+func NoPreviewsWhy(version string) string {
+	if PreviewDocker(version) {
+		return ""
+	}
+	return "This server's Docker (" + cmp.Or(version, "version unknown") + ") is older than 26, which gives containers an IPv6 link-local address the walls don't cover, so no preview runs here. Update Docker to 26 or newer"
+}
 
 // OldDocker reports whether a Docker version is 27 or older, where the helper
 // also removes old build cache every night. A version it cannot read counts

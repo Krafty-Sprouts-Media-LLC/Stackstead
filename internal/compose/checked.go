@@ -17,7 +17,9 @@ import (
 // it would make an app that cannot deploy, so the import stops here and says
 // which service and what to change (#108). It returns the image and the
 // settings with their defaults filled in.
-func checkPlanned(ps PlannedService) (string, services.Settings, error) {
+// before is the part's stored settings (empty for a new part): only a
+// deploy says which volumes were adopted (#227).
+func checkPlanned(ps PlannedService, before services.Settings) (string, services.Settings, error) {
 	// An app built from its repository has no image until its first build.
 	image := ps.Image
 	if image != "" {
@@ -27,6 +29,7 @@ func checkPlanned(ps PlannedService) (string, services.Settings, error) {
 		}
 	}
 	st := ps.Settings
+	st.KeepDeployFacts(before)
 	if err := st.Check(); err != nil {
 		return "", ps.Settings, actions.Invalid(ps.Name + ": " + err.Error())
 	}

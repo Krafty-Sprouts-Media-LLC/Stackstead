@@ -27,6 +27,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -444,6 +445,11 @@ func registerChangesActions(reg *actions.Registry) {
 			}
 			in, err := ChangesTarget(ctx, tx, c, i.DatabaseID)
 			if err != nil {
+				return actions.Result{}, err
+			}
+			// A change made during a move would be written on the old
+			// server after the last copy and lost (#546).
+			if err := moves.Refuse(ctx, tx, "Database changes open again when the move ends.", in.Service.ID); err != nil {
 				return actions.Result{}, err
 			}
 			now := time.Now()

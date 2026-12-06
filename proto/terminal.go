@@ -149,7 +149,38 @@ type HelperCaps struct {
 	// secret are refused, and it answers stat. The control server sends no
 	// Files change to a helper without it.
 	FilesGuard bool `json:"filesGuard,omitempty"`
+	// MoveCheck: the helper answers JobMoveCheck and DBUserGive (#546). A
+	// move needs it on both servers.
+	MoveCheck bool `json:"moveCheck,omitempty"`
+	// MoveLease: the helper holds a move's quiet time as a lease
+	// (JobMoveQuiet, #546). A move needs it on the server it leaves.
+	MoveLease bool `json:"moveLease,omitempty"`
+	// MoveRestore: the helper restores files over a copy's volumes,
+	// removing what the point lacks (RestoreTarget.Over), and proves a part
+	// user on a copy (DBUserProveCopy) (#546). A move needs it on the
+	// server it moves to.
+	MoveRestore bool `json:"moveRestore,omitempty"`
+	// PreviewWalls: the helper closes a pull request's preview off from
+	// the server (#1306, decision 0019 "Previews can't reach the server"):
+	// an IPv4-only network with firewall rules, pinned resolvers and a
+	// process limit. The control server runs no preview on a helper
+	// without it.
+	PreviewWalls bool `json:"previewWalls,omitempty"`
+	// PreviewBuilder: the helper builds a job marked BuildJob.Preview only
+	// in its walled preview builder (#1306, owner's review of #1403, 1).
+	// A helper without it ignores the mark and would build in the app
+	// builder, with production's cache: the control server builds no
+	// preview there.
+	PreviewBuilder bool `json:"previewBuilder,omitempty"`
 }
+
+// HasPreviewBuilder reports whether the helper builds previews only in its
+// preview builder (HelperCaps.PreviewBuilder).
+func (h Hello) HasPreviewBuilder() bool { return h.Caps != nil && h.Caps.PreviewBuilder }
+
+// HasPreviewWalls reports whether the helper closes previews off
+// (HelperCaps.PreviewWalls).
+func (h Hello) HasPreviewWalls() bool { return h.Caps != nil && h.Caps.PreviewWalls }
 
 // TakesWindowedStreams reports whether the helper queues and acknowledges
 // the streams sent to it (HelperCaps.InWindow). For an older helper the

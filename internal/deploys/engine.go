@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,6 +26,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -77,8 +79,16 @@ type EngineDeps struct {
 	Pool *pgxpool.Pool
 	Box  *secrets.Box
 	Hub  Sender
-	Now  func() time.Time
-	Logf func(string, ...any)
+	// PreviewWalls says whether a server's helper closes previews off
+	// (proto.HelperCaps.PreviewWalls); a preview runs nowhere else. Nil:
+	// no server does.
+	PreviewWalls func(server uuid.UUID) bool
+	// PreviewBuilder says whether a server's helper builds previews only in
+	// its preview builder (proto.HelperCaps.PreviewBuilder); a preview is
+	// built nowhere else. Nil: no server does.
+	PreviewBuilder func(server uuid.UUID) bool
+	Now            func() time.Time
+	Logf           func(string, ...any)
 	// Checks are more pre-deploy checks (image, platform, domains...).
 	Checks []Check
 	// Automatic gives a service's automatic variables (database URLs, PUBLIC_URL).
@@ -294,6 +304,11 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 		if e.d.OnActual != nil {
 			go e.d.OnActual(context.WithoutCancel(ctx), serverID, a)
 		}
+		go func() {
+			if err := NoteVolumes(context.WithoutCancel(ctx), e.d.Pool, serverID, a, time.Now()); err != nil {
+				e.d.Logf("could not record the anonymous volumes of %s: %v", serverID, err)
+			}
+		}()
 		go e.resend(context.WithoutCancel(ctx), serverID, a.Revision)
 	case proto.TypeJobRun:
 		var r proto.JobRun
@@ -511,7 +526,7 @@ func (e *Engine) within(ctx context.Context, q db.Querier) (tx pgx.Tx, own bool,
 // deploy Stackstead starts itself (moving apps over from Dokploy).
 func refuses(req Request) bool {
 	switch req.Trigger {
-	case TriggerGit, TriggerRegistry, TriggerRestore, TriggerRefresh:
+	case TriggerGit, TriggerRegistry, TriggerRestore, TriggerRefresh, TriggerPreview:
 		return false
 	case TriggerDashboard:
 		return req.Actor.Kind != actions.ActorSystem
@@ -704,6 +719,46 @@ func (e *Engine) lock(ctx context.Context, ids []uuid.UUID, queued func()) (func
 	return release, nil
 }
 
+// moveWaitEvery is how often a deploy held by a move looks again, in
+// nanoseconds (atomic: a test changes it while other runs may read it).
+var moveWaitEvery atomic.Int64
+
+func init() { moveWaitEvery.Store(int64(15 * time.Second)) }
+
+// waitForMove holds a deploy while a move has locked the environment of any
+// of its parts (#546): it waits, and runs after the move on whichever server
+// is live then. It holds no part locks while it waits, so the move's own
+// work on the parts is never stuck behind it. said is told once, when it
+// starts waiting. It ends early only when ctx does.
+func (e *Engine) waitForMove(ctx context.Context, ids []uuid.UUID, said func(moves.Lock)) error {
+	told := false
+	for {
+		l, err := moves.OfServices(ctx, e.d.Pool, ids...)
+		switch {
+		case err != nil:
+			// Not known: it waits and looks again, rather than run into a move.
+			e.d.Logf("deploy of %v: could not check for a move, looking again: %v", ids, err)
+		case l == nil:
+			return nil
+		case !told:
+			told = true
+			if said != nil {
+				said(*l)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(moveWaitEvery.Load())):
+		}
+	}
+}
+
+// waitWords is what a deploy held by a move says while it waits.
+func waitWords(l moves.Lock) string {
+	return l.Say("This deploy waits until the move ends.")
+}
+
 // deployRun is one deployment in progress.
 type deployRun struct {
 	e      *Engine
@@ -857,6 +912,13 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 	// A part of an app's deploy runs under the locks its app deploy took for
 	// every part up front (startInOrder, #988); anything else takes its own.
 	if !holding {
+		// An app's deploy waited for a move before taking its locks
+		// (startInOrder); anything else waits here, before its own.
+		if err := e.waitForMove(ctx, d.ServiceIDs, func(l moves.Lock) { r.trigger(OutcomeQueued, waitWords(l)) }); err != nil {
+			reason, _ := stopReason(ctx, err)
+			r.reportCancel(bg, reason)
+			return
+		}
 		release, err := e.lock(ctx, d.ServiceIDs, func() { r.trigger(OutcomeQueued, "waiting for the deploy that is running to finish") })
 		if err != nil {
 			reason, _ := stopReason(ctx, err)
@@ -973,7 +1035,8 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 	var out []Plan
 	for _, s := range svcs {
 		var serverID uuid.UUID
-		if err := q.QueryRow(ctx, `select server_id from environments where id = $1`, s.EnvironmentID).Scan(&serverID); err != nil {
+		var preview bool
+		if err := q.QueryRow(ctx, `select server_id, pull_request is not null from environments where id = $1`, s.EnvironmentID).Scan(&serverID, &preview); err != nil {
 			return nil, err
 		}
 		var snap ServiceSnapshot
@@ -1038,6 +1101,11 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		if err != nil {
 			return nil, err
 		}
+		if outside, err := previewOutside(ctx, q, s.EnvironmentID); err != nil {
+			return nil, err
+		} else if outside {
+			res = stackOwnOnly(res)
+		}
 		snap.Automatic = filledBy(res)
 		image := snap.Image + ":" + snap.Tag
 		var auth *proto.RegistryAuth
@@ -1053,7 +1121,15 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		for i, u := range unreadable {
 			unreadable[i] = variables.Mask(res, u) // a secret's value is never shown
 		}
-		out = append(out, Plan{Service: s, Desired: toDesired(s, image, st, res, auth), Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, Unreadable: unreadable, Reads: which})
+		ds := toDesired(s, image, st, res, auth)
+		if preview {
+			// Every job of a preview's deploy (the release step, the early
+			// database start, the start of its copies) carries it as a preview
+			// runs, so the helper puts it behind its walls from the first
+			// container, before any desired state has named its network.
+			ds = AsPreview(ds)
+		}
+		out = append(out, Plan{Service: s, Desired: ds, Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, Unreadable: unreadable, Reads: which})
 	}
 	return out, nil
 }
@@ -1535,6 +1611,14 @@ func (r *deployRun) steps(ctx context.Context) error {
 			}
 			return nil
 		}); err != nil {
+			return err
+		}
+	}
+
+	// 3b. The folders each image keeps get their volumes before anything
+	// starts (#227). A refresh runs what runs now, as it is.
+	if !r.req.refresh {
+		if err := r.imageFolders(ctx, plans, server, snaps); err != nil {
 			return err
 		}
 	}
@@ -2194,6 +2278,15 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			}
 			if src.ProjectID != to.ProjectID || src.ID == to.ID {
 				return actions.Result{}, actions.Invalid("Promote to another environment of the same project.")
+			}
+			// A preview runs a pull request's code, built apart and walled: it
+			// is never taken into another copy (#1306, Opus review of 4c-2b).
+			var preview *int
+			if err := tx.QueryRow(ctx, `select pull_request from environments where id = $1`, src.ID).Scan(&preview); err != nil {
+				return actions.Result{}, err
+			}
+			if preview != nil {
+				return actions.Result{}, actions.Invalid("This copy is the preview of pull request #" + strconv.Itoa(*preview) + ": its code is never promoted. Merge the pull request and deploy that.")
 			}
 			dest, err := services.InEnvironment(ctx, tx, c.WorkspaceID, to.ID)
 			if err != nil {

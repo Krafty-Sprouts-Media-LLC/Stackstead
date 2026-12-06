@@ -34,6 +34,8 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -104,9 +106,12 @@ func renameVolumes(raw []byte, env uuid.UUID, renames map[string]string) (out []
 			continue
 		}
 		name, _ := m["name"].(string)
-		if to, ok := renames[deploys.VolumeName(env, name)]; ok {
-			// The setting names the volume without the environment's prefix.
+		adopted, _ := m["adopted"].(bool)
+		if to, ok := renames[deploys.PartVolume(env, services.Volume{Name: name, Adopted: adopted})]; ok {
+			// The setting names the volume without the environment's prefix;
+			// a restored volume is Stackstead's own, no longer adopted (#227).
 			m["name"] = strings.TrimPrefix(to, deploys.VolumeName(env, ""))
+			delete(m, "adopted")
 			changed = true
 		}
 	}
@@ -784,6 +789,9 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			if err := refuseStopped(ctx, tx, c.WorkspaceID, restoreServices(x)); err != nil {
 				return actions.Result{}, err
 			}
+			if err := moves.Refuse(ctx, tx, "Restores wait until the move ends.", restoreServices(x)...); err != nil {
+				return actions.Result{}, err
+			}
 			if x.State != RestoreReady {
 				return actions.Result{}, actions.Invalid("This restore can't be applied now: it is " + x.State + ".")
 			}
@@ -858,6 +866,9 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 				return actions.Result{}, err
 			}
 			if err := refuseStopped(ctx, tx, c.WorkspaceID, restoreServices(x)); err != nil {
+				return actions.Result{}, err
+			}
+			if err := moves.Refuse(ctx, tx, "Undo waits until the move ends.", restoreServices(x)...); err != nil {
 				return actions.Result{}, err
 			}
 			if (x.State != RestoreApplied && x.State != RestoreFailed) || len(x.detail.Previous) == 0 {

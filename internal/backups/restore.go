@@ -31,6 +31,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -114,6 +115,9 @@ type restoreDetail struct {
 	// control server that restarts in between still opens them (#733
 	// review 4).
 	Closed bool `json:"closed,omitempty"`
+	// Move is the move these copies are for (#546): they run on the server
+	// it moves to, and only the move removes them.
+	Move *uuid.UUID `json:"move,omitempty"`
 }
 
 // Restore is one restore as people see it. The password is never here.
@@ -146,6 +150,8 @@ type Restore struct {
 	// today's, one per setting (#1098); null when they are not known.
 	Settings []deploys.StagedChange `json:"settings"`
 	detail   restoreDetail
+	// over restores files over the copy's volumes (a move's last copy).
+	over bool
 }
 
 const restoreCols = `id, workspace_id, service_id, storage_id, point_at, parts, state, copies, checks, detail, address, username, error, created_at, updated_at`
@@ -298,6 +304,9 @@ var restoredSuffix = regexp.MustCompile(`-r[a-z]{6}$`)
 // prefix or the suffixes earlier applies added.
 func volumeBase(env uuid.UUID, name string) string {
 	b := strings.TrimPrefix(name, deploys.VolumeName(env, ""))
+	if proto.IsAnonVolume(b) {
+		b = "data-" + b[:12] // an adopted volume, named as its restored copies are (#227)
+	}
 	for restoredSuffix.MatchString(b) {
 		b = restoredSuffix.ReplaceAllString(b, "")
 	}
@@ -361,12 +370,18 @@ func (d *Deps) newMember(ctx context.Context, q db.Querier, c actions.Call, live
 	if ds == nil {
 		return member{}, actions.Invalid(name + " has not been deployed yet, so there is nothing to make a copy of.")
 	}
-	for _, v := range ds.Volumes {
-		m.Volumes[v.Volume] = v.Volume + "-r" + suffix
-	}
 	var env uuid.UUID
 	if err := q.QueryRow(ctx, `select environment_id from services where id = $1`, live).Scan(&env); err != nil {
 		return member{}, err
+	}
+	for _, v := range ds.Volumes {
+		m.Volumes[v.Volume] = v.Volume + "-r" + suffix
+		if v.Adopted && proto.IsAnonVolume(v.Volume) {
+			// An adopted volume has Docker's own 64-character name: its copy
+			// gets a short name of the environment's, which the part's
+			// setting can hold once it is applied (#227).
+			m.Volumes[v.Volume] = deploys.VolumeName(env, "data-"+v.Volume[:12]+"-r"+suffix)
+		}
 	}
 	slack := pointWindow
 	if in.pitr() {
@@ -520,7 +535,8 @@ func (d *Deps) restoreJob(ctx context.Context, x Restore, b *proto.BackupJob) (p
 	if err != nil {
 		return proto.JobResult{}, err
 	}
-	wrapped, err := d.WrappedFor(ctx, x.WorkspaceID, x.detail.Server)
+	// The current generation: restic opens every point, old or new, with it.
+	wrapped, err := d.CurrentWrap(ctx, x.WorkspaceID, x.detail.Server)
 	if err != nil {
 		return proto.JobResult{}, err
 	}
@@ -912,7 +928,8 @@ func (d *Deps) removeVolumes(ctx context.Context, ws, server uuid.UUID, vols []s
 
 // cleanCopies discards copies left ready or failed for over 24 hours.
 func (d *Deps) cleanCopies(ctx context.Context, now time.Time) error {
-	rows, err := d.Pool.Query(ctx, `select id, workspace_id, service_id from restores where state in ('ready', 'failed') and created_at < $1`, now.Add(-copyTTL))
+	rows, err := d.Pool.Query(ctx, `select id, workspace_id, service_id from restores where state in ('ready', 'failed') and created_at < $1
+		and detail->>'move' is null`, now.Add(-copyTTL))
 	if err != nil {
 		return err
 	}
@@ -949,6 +966,9 @@ func (d *Deps) cleanCopies(ctx context.Context, now time.Time) error {
 func (d *Deps) startRestore(ctx context.Context, tx pgx.Tx, c actions.Call, in *restoreInput) (uuid.UUID, string, error) {
 	name, kind, err := serviceOf(ctx, tx, c, in.ServiceID)
 	if err != nil {
+		return uuid.Nil, "", err
+	}
+	if err := moves.Refuse(ctx, tx, "Restores wait until the move ends.", in.ServiceID); err != nil {
 		return uuid.Nil, "", err
 	}
 	switch in.Point {

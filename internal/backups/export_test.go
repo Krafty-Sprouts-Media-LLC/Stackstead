@@ -3,6 +3,8 @@ package backups
 // Test hooks: the restore-test run is swapped for a slow fake.
 
 import (
+	"github.com/google/uuid"
+
 	"context"
 	"time"
 )
@@ -50,3 +52,12 @@ func EngineWord(engine string) string { return engineWord(engine) }
 
 // ErrorFirst is errorFirst, for the tests.
 var ErrorFirst = errorFirst
+
+// SetMovePoll sets how often a move looks at its backups.
+func SetMovePoll(d time.Duration) { movePoll = d }
+
+// HoldMove marks a move as one whose copy runs in this process.
+func (d *Deps) HoldMove(id uuid.UUID) { d.moving.Store(id, true) }
+
+// SetMoveRenew sets how often a move's lease is renewed.
+func SetMoveRenew(d time.Duration) { moveRenewEvery = d }

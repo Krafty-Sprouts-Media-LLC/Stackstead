@@ -174,6 +174,9 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 		}
 		s.CPUPct += st.CPUPct
 		s.MemBytes += st.MemBytes
+		if st.MemBytes >= 0 && !c.StartedAt.IsZero() {
+			s.Copies = append(s.Copies, proto.CopyMem{Name: c.Name, StartedAt: c.StartedAt, MemBytes: st.MemBytes, MemLimitBytes: st.MemLimitBytes})
+		}
 		s.MemLimitBytes += st.MemLimitBytes
 		m := ioMark{at: now, rx: st.NetRxBytes, tx: st.NetTxBytes, read: st.DiskReadBytes, write: st.DiskWriteBytes}
 		marks[c.Name] = m

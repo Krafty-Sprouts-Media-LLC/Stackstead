@@ -217,7 +217,7 @@ func Run(ctx context.Context, o RunOptions) error {
 		return err
 	}
 	hello.Firewall = o.Firewall
-	hello.Caps = &proto.HelperCaps{Terminals: true, InWindow: true, FilesGuard: true}
+	hello.Caps = helperCaps(o.Reconciler, o.DockerVersion)
 	// Helpers that joined before backups existed make their key pair here.
 	if bk, err := LoadOrCreateBackupKey(o.StateDir); err == nil {
 		hello.BackupKey = bk.PublicKey().Bytes()
@@ -254,6 +254,8 @@ func Run(ctx context.Context, o RunOptions) error {
 		hello.DockerVersion = o.DockerVersion
 		rec.Logf = o.Logf
 		go rec.Loop(ctx, HealEvery)
+		go rec.KeepLease(ctx)
+		go rec.ServeMoveEnd(ctx)
 	}
 
 	buf := &ring{}
@@ -283,6 +285,9 @@ func Run(ctx context.Context, o RunOptions) error {
 					m.LogCounts = logs.Counts()
 					m.Databases = rec.DatabaseStats(ctx)
 					m.Own = rec.OwnUse(ctx)
+					if rec.OOM != nil {
+						m.OOMKills = rec.OOM.Sample(ctx)
+					}
 				}
 				buf.push(m)
 				select {
@@ -311,6 +316,9 @@ func Run(ctx context.Context, o RunOptions) error {
 				var cfg *tls.Config
 				if cfg, herr = clientTLS(o.StateDir, host); herr == nil {
 					h := hello
+					if rec != nil {
+						h.MoveLease = rec.LeaseState()
+					}
 					if i > 0 {
 						h.Link = &proto.LinkNote{Using: cu, Wanted: cands[0], Why: err.Error(), LastResort: ls.lastResort(cu)}
 					}
@@ -818,4 +826,14 @@ func httpClient(tlsCfg *tls.Config) *http.Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.TLSClientConfig = tlsCfg
 	return &http.Client{Transport: t}
+}
+
+// helperCaps is what this helper tells the control server it can do.
+// Previews need Docker 26 or newer; preview builds also need the preview
+// builder (owner's review of #1403, 1).
+func helperCaps(rec *Reconciler, dockerVersion string) *proto.HelperCaps {
+	previews := rec != nil && PreviewDocker(dockerVersion)
+	return &proto.HelperCaps{Terminals: true, InWindow: true, FilesGuard: true, MoveCheck: true, MoveLease: true, MoveRestore: true,
+		PreviewWalls:   previews,
+		PreviewBuilder: previews && rec.PreviewBuilder != nil}
 }

@@ -5,6 +5,44 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
+## [1.8.0] - 2026-12-06
+
+Previews for pull requests, moving an app to another server, changing the backups' recovery key, turning off your own two-step sign-in, clearer alerts about memory and whole servers, and cleaning up volumes deploys leave behind. Update with the **Update** button; helpers update themselves. Read **Before you update** first.
+
+### Before you update
+- **Update every server's helper.** Previews, moving an app, the out-of-memory alerts and the volume clean-up need 1.8.0 helpers; an older helper says so where it is needed.
+- **Previews need Docker 26 or newer** on the server that runs them, and your workspace's own app domain (not sslip.io). A server without them refuses previews and says why.
+- **Changing the recovery key needs the control server's own backup turned on** (Settings, This installation). Save the new kit when you are shown it: you upload it again before anything changes.
+
+### Previews for pull requests
+- **Every pull request gets its own copy of the app**, at `<part>-pr-<n>.<your app domain>`, behind a password and hidden from search engines ([#1306](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1306)). Turn them on per app in Settings, **Copies & previews**; the list is on Environments.
+- **Pull requests from forks, bots and anyone outside your organisation** get none of the app's variables or secrets, and each new commit waits for an admin to **Allow** that exact commit.
+- **A preview's code runs walled off** from the control server, your other apps and their databases, the cloud metadata address and Docker; it is built in its own builder, never in production's, and never pushed to your registry. A preview is never production and never gets a plain address.
+- **Secrets reach previews only when you mark them** "In previews"; production's own secrets never can.
+- **The pull request gets one comment** with its preview's state, edited in place; on a public repository it never names the app, the server or the password.
+
+### Moving an app to another server
+- **The groundwork for moving an app's copy to another server** ([#546](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/546)): the check before a move, the read-only quiet time on the old server, the copy and last copy, and the old server's own way out (`move end`). Nothing can start a move yet: the switch and the button come in the next release.
+
+### Backups
+- **Change the backups' recovery key** ([#251](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/251)), owners only, beside **Show recovery key**: every backup and restore point stays readable; the old key goes only after the control server's backup holds the new one.
+- **Volumes deploys leave behind** ([#227](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/227)): an image's data folders are kept as named volumes, and a server's **Disk** lists volumes nothing uses, with Remove after a confirm that names each one and its size. Stackstead's own volumes, Swarm services' and a stopped part's data are never offered.
+- **A staging copy never mounts production's volume** ([#1399](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1399)).
+
+### Alerts
+- **One alert when a whole server is down,** instead of one per app; it wakes you only if one of its apps would ([#298](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/298)).
+- **Out-of-memory kills** name the app and part; a part or job hitting its own limit is never called a server outage ([#306](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/306)).
+- **A copy whose memory keeps growing** is warned of before it is killed; daily and weekly curves don't count ([#308](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/308)).
+
+### People
+- **Turn off your own two-step sign-in** with your password and a current code; your other devices are signed out and the owners are told ([#36](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/36)).
+
+### Known
+- Moving an app has no button yet; it comes in the next release.
+- A MariaDB or MySQL app part is backed up by copying its files while it runs (#1428); use a dump until managed MariaDB/MySQL comes.
+
+Migrations 00120 to 00133.
+
 ## [1.7.0] - 2026-12-05
 
 A second database in a PostgreSQL part, a database's Memory & CPU, Stop and Protect, production as a mark only an owner moves, what Stackstead itself uses on a server, more for deploy tokens, Add an app in its V7 shape, and a way to rehearse a control-server rebuild. Update with the **Update** button; helpers update themselves. Read **Before you update** first.

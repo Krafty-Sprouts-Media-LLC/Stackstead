@@ -987,6 +987,12 @@ const ROUTES = [
 			},
 		}),
 	],
+	// Volumes nothing uses (#227): none, as the drawing has no such line.
+	[
+		'GET',
+		/^\/api\/v1\/workspaces\/w1\/servers\/(apps-01|srv-apps-01)\/volumes$/,
+		() => ({ body: { at: ago(0), unused: [], held: [], kept: [] } }),
+	],
 	['GET', /^\/api\/v1\/workspaces\/w1\/overview/, () => ({ body: overview() })],
 	['GET', /^\/api\/v1\/workspaces\/w1\/activity/, () => ({ body: { items: ACTIVITY } })],
 	['GET', `/api/v1/workspaces/${WS}/uptime`, () => ({ body: { checks: UPTIME } })],

@@ -154,3 +154,13 @@ export function localLogLines(lines: string[], createdAt: string): string[] {
 
 /** The first line of a log taken out of the page: it says whose clock the times are on. */
 export const LOCAL_TIMES_NOTE = () => `# Times are in your local time (${zoneName()}).`
+
+/** A volume's name as people read it: an anonymous one's first 12 characters (#227). */
+export function shortVolume(name: string): string {
+	return /^[0-9a-f]{64}$/.test(name) ? `${name.slice(0, 12)}…` : name
+}
+
+/** A day as lists say it: "3 Oct". */
+export function day(iso: string): string {
+	return new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' })
+}

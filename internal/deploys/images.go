@@ -269,3 +269,17 @@ func builtImageOf(ctx context.Context, q db.Querier, ws, svc uuid.UUID, image st
 	}
 	return b, true
 }
+
+// CopyRunning copies the image a server runs as tag to another server
+// (#546, a move's step 2): the server that has it names its digest, and
+// only the layers the other lacks travel.
+func (e *Engine) CopyRunning(ctx context.Context, tag string, from, to uuid.UUID) error {
+	res, err := e.job(ctx, from, proto.Job{ID: uuid.NewString(), Kind: proto.JobImage, Service: proto.DesiredService{Image: tag}, Timeout: imageCheckTimeout})
+	if err != nil {
+		return errors.New("the server it runs on is not connected")
+	}
+	if !res.OK || res.Digest == "" {
+		return fmt.Errorf("the server it runs on no longer has %s", tag)
+	}
+	return e.CopyImage(ctx, res.Digest, tag, from, to)
+}
