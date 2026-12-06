@@ -72,14 +72,15 @@ MySQL runs the same command as `mysqldump`, and adds `--set-gtid-purged=OFF`.
 **Restore.** A restore always goes into a fresh hidden copy, never over the running part. This is the existing `restore_of` machine (`backups/restore.go`).
 - The copy starts empty, on the same line as the backup or a newer one, never an older one.
 - `restic dump database.sql | mariadb` runs inside it, as the owner.
-- Then the users from section 3 are made, and the copy takes the part's place as every restore does.
+- Then the users from section 3 are made, and each imported database's owner (section 7, "Definers"), and the copy takes the part's place as every restore does.
 
 **The restore test** is the scheduled one in `backups/tests.go`. It checks what was restored, not files:
 1. **Room first.** It needs the part's memory floor free, and free disk of at least three times the dump's size (the dump, then the tables and their indexes). Without it the test is skipped with the reason, as today.
 2. Restore the newest backup into a throwaway copy.
 3. Read `information_schema` in the copy: tables, views, routines, triggers and events per database. Compare with the counts saved at backup time.
 4. Run `SELECT COUNT(*)` on every table, so each one is read end to end.
-5. It passes only if every count matches and every table reads.
+5. Check definers: every view reads (`SELECT … LIMIT 0`), and every routine's, trigger's and event's definer is a user of the copy (section 7).
+6. It passes only if every count matches, every table reads and every definer exists.
 
 This is the same proof PostgreSQL's test gives (tables), plus each table being read.
 
@@ -223,7 +224,7 @@ A size change rewrites the file and restarts the part, as Redis's `maxmemory` do
 - and a tenth of the disk, or 2 GB if that is more, left over.
 
 **Definers.** Views, triggers, routines and events in a dump carry `DEFINER=` clauses naming the old installation's users. Those users are not made in the new part, so a trigger would fail the app's writes with error 1449.
-- **One owner per database.** For each imported database Stackstead makes a user that owns its objects and can never sign in (`<database>_owner`, `ACCOUNT LOCK`, no password, granted on that database only). Every definer in that database becomes that owner. It does not depend on any app: unlinking an app drops the app's user, never the owner, so another app sharing the database keeps its triggers.
+- **One owner per database.** For each imported database Stackstead makes a user that owns its objects and can never sign in (`<database>_owner`, `ACCOUNT LOCK`, no password, granted on that database only). Every definer in that database becomes that owner. It does not depend on any app: unlinking an app drops the app's user, never the owner, so another app sharing the database keeps its triggers. The owners are kept in Stackstead's own list with the part's other users (section 3), so **every restore, restore test and upgrade rehearsal makes them again**, locked, with their grants, before anything reads the copy. Without that, a restored trigger would name a user that is not there.
 - **Where the rewrite happens.** Only at the start of a statement: a line that begins with `CREATE` or with a versioned comment (`/*!50003`, `/*!50013`, `/*!50017`, `/*!50106`). A line of row data (`INSERT`) is never changed, so the same text inside a stored value stays as it was.
 - **The check** then reads every view (`SELECT … LIMIT 0`) and lists the routines, triggers and events with their definers; any definer that is not that database's owner stops the import and names the object.
 
@@ -231,7 +232,7 @@ A size change rewrites the file and restarts the part, as Redis's `maxmemory` do
 1. **Before anything:** the old part's root password must be known (its `MARIADB_ROOT_PASSWORD`/`MYSQL_ROOT_PASSWORD`, or the file they name) and must sign in. Without root, the databases cannot be listed nor their routines and events dumped, so the conversion is refused and says why. Room is checked (above).
 2. The confirm sheet names the databases found and assigns each (section 3), names **the apps that will be stopped**, and gives the dump's estimated size and the downtime. The apps are every part of the environment whose variables name the old part's host (its name, or an address of it), and the admin can add others. An app part has no links of its own, so this list is what "its apps" means.
 3. Those apps are stopped.
-4. **The old database is made read-only** for the copy: `SET GLOBAL super_read_only=ON` on MySQL, `read_only=ON` on MariaDB, after its open sessions are ended. A writer the sheet did not list (a cron job, another app, the developer tunnel) is then refused instead of losing its writes at the switch; its refused writes are counted and said on the result.
+4. **The old database is made read-only** for the copy, after its open sessions are ended. On MySQL: `SET GLOBAL super_read_only=ON`, which stops root too. On MariaDB, `read_only` does not stop root (and many stacks, cron jobs and tools write as root), so the helper holds `FLUSH TABLES WITH READ LOCK` in a session of its own for the whole copy; the `--single-transaction` dump reads under it. The lock is released when the conversion ends, either way; if the helper's session dies, the server releases it, and the conversion is undone rather than carried on. A writer the sheet did not list (a cron job, another app, the developer tunnel) is then refused instead of losing its writes at the switch; its refused writes are counted and said on the result.
 5. The dump is taken from the running old part with section 2's own command (`--single-transaction`, the system databases left out, routines, events and triggers), as root, and **streamed** into the new managed part. Nothing is written into the old part's data folder; this is not the backup's dump-to-a-file of #1428, which includes the system database and would overwrite the new part's users.
 6. Links, owners and definers, and the checks run as in the import above (the counts, then each app's user signs in and reads a table in every database assigned to it).
 7. **Only then** are the apps' variables switched to the new part (section 3). Their old variables (for example `WORDPRESS_DB_*`) are replaced only where they pointed at the old part.
@@ -299,3 +300,10 @@ Smaller points for the build are in issue #1442.
 2. "Its apps" is defined (the parts whose variables name the old part), the old database is read-only during the copy, and the old part is stopped before the apps start on the new one.
 3. Each imported database has one locked owner as definer; a link holds a list of databases and every database found is assigned; definers are rewritten only at the start of a statement, never in row data.
 4. Room is checked for the copy and the restored data, with a margin, before either path starts.
+
+## Review, round 3 (2026-12-06), the last, and what changed
+
+1. MariaDB's `read_only` does not stop root: the conversion holds a global read lock for the copy on MariaDB (`super_read_only` on MySQL).
+2. Each database's owner is kept in Stackstead's list and made again after every restore, restore test and rehearsal; the restore test checks definers.
+
+Left for the build (issue #1442): naming an app that reaches the old part some other way; how the old root password reaches the dump (a file, never an argument); where "refused writes" are counted from.
