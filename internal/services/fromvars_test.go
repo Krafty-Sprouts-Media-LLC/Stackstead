@@ -137,3 +137,73 @@ func TestSettings_EmptyOnlyWhenItMatters(t *testing.T) {
 		t.Errorf("M empty under -: problems = %v", problems)
 	}
 }
+
+// #1427: a Compose file's command and entrypoint are filled in at each
+// deploy as Compose does, $$ becoming $; the settings keep them as written.
+// A required variable with no value is refused with Compose's own words.
+func TestSettings_FilledCommand(t *testing.T) {
+	st := services.Defaults()
+	st.Entrypoint = []string{"/bin/sh", "-c", "exec $$0 \"$$@\" --tag ${TAG-latest}"}
+	st.Command = []string{"redis-server", "--maxmemory", "${REDIS_MAXMEMORY:-512mb}", "--requirepass", "${REDIS_PASSWORD:?set a password}", "${EXTRA:+--extra}", "${NOT_SET}"}
+	st.FillEntrypoint, st.FillCommand = true, true
+	got, problems := st.Filled(map[string]string{"REDIS_PASSWORD": "pw", "EXTRA": "yes"})
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	want := []string{"redis-server", "--maxmemory", "512mb", "--requirepass", "pw", "--extra", ""}
+	if !slices.Equal(got.Command, want) {
+		t.Errorf("command = %q, want %q", got.Command, want)
+	}
+	if e := got.Entrypoint[2]; e != `exec $0 "$@" --tag latest` {
+		t.Errorf("entrypoint = %q, want $$ as $ and the default", e)
+	}
+	got, _ = st.Filled(map[string]string{"REDIS_MAXMEMORY": "1gb", "REDIS_PASSWORD": "pw", "TAG": ""})
+	if got.Command[2] != "1gb" || got.Command[5] != "" || got.Entrypoint[2] != `exec $0 "$@" --tag ` {
+		t.Errorf("with values set: command %q, entrypoint %q", got.Command, got.Entrypoint)
+	}
+	if st.Command[2] != "${REDIS_MAXMEMORY:-512mb}" || st.Entrypoint[2] != "exec $$0 \"$$@\" --tag ${TAG-latest}" {
+		t.Errorf("the settings themselves changed: %q %q", st.Command, st.Entrypoint)
+	}
+	_, problems = st.Filled(map[string]string{})
+	if len(problems) != 1 || problems[0] != "its command says: required variable REDIS_PASSWORD is missing a value: set a password." {
+		t.Errorf("problems = %q", problems)
+	}
+	// Not imported to be filled in: run as written.
+	st.FillCommand, st.FillEntrypoint = false, false
+	if got, _ := st.Filled(map[string]string{}); got.Command[2] != "${REDIS_MAXMEMORY:-512mb}" || !strings.Contains(got.Entrypoint[2], "$$0") {
+		t.Errorf("filled in without being asked: %q %q", got.Command, got.Entrypoint)
+	}
+}
+
+// #1427: a command changed by hand runs as written.
+func TestSettings_KeepFromVarsCommand(t *testing.T) {
+	before := services.Defaults()
+	before.Command, before.Entrypoint = []string{"run", "${X:-1}"}, []string{"sh", "-c", "$$0"}
+	before.FillCommand, before.FillEntrypoint = true, true
+	after := before
+	after.Command = []string{"run", "${X:-2}"}
+	after.KeepFromVars(before)
+	if after.FillCommand || !after.FillEntrypoint {
+		t.Errorf("fill command %v, entrypoint %v; want the command changed by hand run as written, the entrypoint still filled", after.FillCommand, after.FillEntrypoint)
+	}
+}
+
+// #1427: a command written on one line is filled in whole and then split
+// into words, as Compose does: a reference holding spaces is not cut, and
+// a quoted value stays one word.
+func TestSettings_FilledCommandLine(t *testing.T) {
+	st := services.Defaults()
+	st.Command = []string{"echo", "${A:?set", "a", "password}", "${MSG:-hi there}"}
+	st.CommandLine = `echo ${A:?set a password} "${MSG:-hi there}" $$HOME`
+	st.FillCommand = true
+	got, problems := st.Filled(map[string]string{"A": "x"})
+	if want := []string{"echo", "x", "hi there", "$HOME"}; len(problems) > 0 || !slices.Equal(got.Command, want) {
+		t.Errorf("command = %q, problems %v; want %q", got.Command, problems, want)
+	}
+	if _, problems = st.Filled(map[string]string{}); len(problems) != 1 || !strings.Contains(problems[0], "required variable A is missing a value: set a password") {
+		t.Errorf("problems = %q", problems)
+	}
+	if w := st.CommandWords(); !slices.Equal(w, []string{st.CommandLine}) {
+		t.Errorf("command words = %q, want the line", w)
+	}
+}

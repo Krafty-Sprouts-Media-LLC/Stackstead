@@ -84,3 +84,24 @@ func TestExampleWithoutValueOffersTheFileDefault(t *testing.T) {
 		t.Fatalf("APP_MEMORY_LIMIT = %+v", v)
 	}
 }
+
+// #1427: a command written with variables offers them on Add an app: one
+// with a default shows it, ${NAME:?message} is required with the file's
+// reason, and the part keeps the command to fill in at each deploy.
+func TestCommandVariablesAreOffered(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  cache:\n    image: ghcr.io/acme/cache:1\n    command: cache-server --maxmemory ${REDIS_MAXMEMORY:-512mb} --requirepass ${REDIS_PASSWORD:?set a password}\n",
+		"Dockerfile":   dockerfileApp,
+	}))
+	v := vars(p)
+	if m := v["REDIS_MAXMEMORY"]; m.State != VarDefault || m.Value != "512mb" {
+		t.Errorf("REDIS_MAXMEMORY = %+v, want offered with its default", m)
+	}
+	if pw := v["REDIS_PASSWORD"]; pw.State != VarNeed || !pw.Required || pw.Reason != "set a password" {
+		t.Errorf("REDIS_PASSWORD = %+v, want required, with the file's reason", pw)
+	}
+	st := partService(part(t, p, "cache"), p).Settings
+	if !st.FillCommand || !strings.Contains(strings.Join(st.Command, " "), "${REDIS_MAXMEMORY:-512mb}") {
+		t.Errorf("cache command %q, filled in %v", st.Command, st.FillCommand)
+	}
+}
