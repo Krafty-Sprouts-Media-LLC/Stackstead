@@ -515,6 +515,16 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 			x.PointAt.UTC().Format("2 Jan 15:04 UTC"))})
 }
 
+// mayDeploy refuses an apply or an undo whose deploy would be refused out
+// of hand, before anything live is closed or replaced (#1448): refused
+// halfway, the databases it had closed would stay closed.
+func (d *Deps) mayDeploy(ctx context.Context, q db.Querier, x Restore) error {
+	if d.MayDeploy == nil || x.EnvironmentID == uuid.Nil {
+		return nil
+	}
+	return d.MayDeploy(ctx, q, x.EnvironmentID)
+}
+
 // reopenKept lets connections into the live databases a restore's last
 // copy closed (#733 review): an Apply that failed before its switch, an
 // Undo that put the old data back, a Discard, or a restore a restarted
@@ -838,6 +848,9 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			if err := d.waiting(ctx, tx, x, ps); err != nil {
 				return actions.Result{}, err
 			}
+			if err := d.mayDeploy(ctx, tx, x); err != nil {
+				return actions.Result{}, err
+			}
 			ok, err := claim(ctx, tx, x.ID, RestoreApplying, d.now(), RestoreReady)
 			if err != nil {
 				return actions.Result{}, err
@@ -873,6 +886,9 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 				return actions.Result{}, err
 			}
 			if err := moves.Refuse(ctx, tx, "Undo waits until the move ends.", restoreServices(x)...); err != nil {
+				return actions.Result{}, err
+			}
+			if err := d.mayDeploy(ctx, tx, x); err != nil {
 				return actions.Result{}, err
 			}
 			if (x.State != RestoreApplied && x.State != RestoreFailed) || len(x.detail.Previous) == 0 {
@@ -934,6 +950,9 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 						ps, err := plan(ctx, d.Pool, x)
 						if err == nil {
 							err = d.waiting(ctx, d.Pool, x, ps)
+						}
+						if err == nil {
+							err = d.mayDeploy(ctx, d.Pool, x)
 						}
 						if err != nil {
 							d.setStateIf(ctx, id, RestoreReady, sentence(err), RestoreReady)

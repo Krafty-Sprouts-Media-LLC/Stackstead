@@ -20,6 +20,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -895,5 +896,39 @@ func TestRestoreOfAStoppedPartSaysStartItFirst(t *testing.T) {
 	}
 	if !strings.Contains(checks, "notes-db is stopped, so shop cannot keep its live data. Start notes-db first, then restore again.") {
 		t.Fatalf("checks = %s", checks)
+	}
+}
+
+// #1448: an apply or an undo whose deploy would be refused out of hand is
+// refused before anything live is closed or replaced.
+func TestApplyAndUndoRefusedBeforeAnythingChangesWhenTheDeployWouldBe(t *testing.T) {
+	a := newApplyWorld(t)
+	id := a.ready(t, []string{"volumes"})
+	why := actions.Invalid("main-01 is the machine the control server itself runs on.")
+	refuse := true
+	var asked []uuid.UUID
+	a.d.MayDeploy = func(_ context.Context, _ db.Querier, env uuid.UUID) error {
+		asked = append(asked, env)
+		if refuse {
+			return why
+		}
+		return nil
+	}
+	if _, err := a.exec(t, admin, "backup.restore.apply", map[string]any{"id": id}); !errors.Is(err, why) {
+		t.Fatalf("apply = %v", err)
+	}
+	if x := a.restore(t, id); x.State != backups.RestoreReady || len(a.deployed) != 0 || len(a.order) != 0 {
+		t.Fatalf("a refused apply changed something: state %s, deployed %v, order %v", x.State, a.deployed, a.order)
+	}
+	if len(asked) != 1 || asked[0] == uuid.Nil {
+		t.Fatalf("asked about %v", asked)
+	}
+	if _, err := a.exec(t, admin, "backup.restore.undo", map[string]any{"id": id}); !errors.Is(err, why) {
+		t.Fatalf("undo = %v", err)
+	}
+	// Allowed, it applies as before.
+	refuse = false
+	if _, err := a.exec(t, admin, "backup.restore.apply", map[string]any{"id": id}); err != nil {
+		t.Fatal(err)
 	}
 }

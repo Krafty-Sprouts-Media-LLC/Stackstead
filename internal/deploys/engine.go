@@ -664,6 +664,14 @@ func (e *Engine) controlApps(ctx context.Context, q db.Querier, env uuid.UUID) e
 	return actions.Invalid(name + " is the machine the control server itself runs on. An app deployed there runs beside the control server and everything it keeps, so an instance admin must allow it first: Servers, " + name + ", Settings, Apps on this machine.")
 }
 
+// MayDeploy is the refusal a deploy to env would get before anything else
+// is looked at, for a flow that changes things before it deploys (a
+// restore closes live databases first): nil, or why not, in words for the
+// person.
+func (e *Engine) MayDeploy(ctx context.Context, q db.Querier, env uuid.UUID) error {
+	return e.controlApps(ctx, q, env)
+}
+
 // Start runs a created deployment in the background.
 func (e *Engine) Start(id uuid.UUID) { go e.run(id) }
 
