@@ -260,6 +260,10 @@ func (d *Deps) undoPoints(ctx context.Context, x Restore) ([]uuid.UUID, error) {
 			j, _, err := s.job(ctx, r)
 			if err == nil {
 				j.Backup.Keep = nil // undo points are not part of retention
+				// An undo point is whatever is there now, and never stops a
+				// restore: a database too damaged to dump, or whose password
+				// changed, is exactly what a restore is for (#1428 review).
+				j.Backup.Dump = nil
 				j.Backup.Tags = append(j.Backup.Tags, "undo")
 				res, rerr := d.Jobs.RunJob(ctx, r.ServerID, j, nil)
 				switch {

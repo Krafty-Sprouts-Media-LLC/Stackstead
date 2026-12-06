@@ -425,6 +425,15 @@ func (r *Reconciler) backupParts(ctx context.Context, res proto.JobResult, b *pr
 			if len(b.Volumes) == 0 {
 				continue
 			}
+			if b.Dump != nil {
+				say("Dumping its database first…")
+				how, derr := r.dumpBeforeCopy(ctx, b)
+				if derr != nil {
+					res.OK, res.Message = false, fmt.Sprintf("The database could not be dumped before its files were copied, so no restore point was made: %v", derr)
+					return res
+				}
+				res.Backup.Dumped = how
+			}
 			say("Copying the volumes…")
 			var mounts []docker.Mount
 			for _, v := range b.Volumes {

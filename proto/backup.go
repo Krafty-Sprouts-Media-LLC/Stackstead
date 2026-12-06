@@ -95,6 +95,48 @@ type BackupJob struct {
 	// removes the key NewWrapped's key opens, if any (a cancel, which may
 	// not know the id when an add's answer was lost).
 	KeyID string `json:"keyId,omitempty"`
+	// Dump, with the volumes part of a MySQL or MariaDB app part, has the
+	// helper dump its databases into its data folder before the files are
+	// copied (#1428): files copied while the server runs may not start
+	// again, a dump always loads. An older helper ignores it, and its
+	// result has no Dumped.
+	Dump *VolumeDump `json:"dump,omitempty"`
+}
+
+// VolumeDump is the dump a volumes backup takes first. Path is where the
+// part's data volume is mounted in its container; the dump is written
+// there as DumpFile, so it travels and is restored with the volume.
+type VolumeDump struct {
+	Engine string `json:"engine"` // "mysql": MySQL or MariaDB
+	Path   string `json:"path"`
+}
+
+// DumpFile is the dump's name in the data folder. The server ignores a
+// plain file there.
+const DumpFile = "stackstead-dump.sql"
+
+// What BackupResult.Dumped says of a volumes backup that was asked to dump.
+const (
+	DumpedDump    = "dump"    // dumped while it ran
+	DumpedStopped = "stopped" // not running: its files are whole as they are
+)
+
+// SQLImage reports whether image is MySQL or MariaDB (the official images
+// and those named like them: mariadb, mysql, bitnami/mariadb,
+// mysql/mysql-server, percona), by its last path segment without tag.
+func SQLImage(image string) bool {
+	name := image
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	if i := strings.IndexAny(name, ":@"); i >= 0 {
+		name = name[:i]
+	}
+	switch strings.ToLower(name) {
+	case "mariadb", "mysql", "mysql-server", "percona", "percona-server":
+		return true
+	}
+	return false
 }
 
 // Repo is a restic repository in an S3-compatible bucket. The secret key is
@@ -194,7 +236,11 @@ type BackupResult struct {
 	// LiveDB names the database engine whose files a backed-up volume holds
 	// ("SQLite", "MySQL", "MongoDB", "PostgreSQL"), or "" (#599). Copied while
 	// the app runs, such files may not start again.
-	LiveDB   string `json:"liveDb,omitempty"`
+	LiveDB string `json:"liveDb,omitempty"`
+	// Dumped says how a volumes backup asked to Dump made the database
+	// safe to restore: DumpedDump or DumpedStopped. "" when not asked, or
+	// from an older helper (#1428).
+	Dumped   string `json:"dumped,omitempty"`
 	Settings []byte `json:"settings,omitempty"`
 	// Damage is what a Verify found wrong with the repository, or "".
 	Damage string `json:"damage,omitempty"`
