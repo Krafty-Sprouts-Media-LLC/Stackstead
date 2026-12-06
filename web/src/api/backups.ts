@@ -137,6 +137,53 @@ export interface KeyState {
 	waiting: { id: string; name: string }[]
 }
 
+// A change of the workspace's backup key (#251).
+export interface KeyChange {
+	id: string
+	state:
+		| 'making'
+		| 'adding'
+		| 'proving'
+		| 'switching'
+		| 'platform'
+		| 'removing'
+		| 'done'
+		| 'cancelling'
+		| 'cancelled'
+		| 'failed'
+	fromGeneration: number
+	toGeneration: number
+	startedBy: string
+	rotateAccess: boolean
+	startedAt: string
+	savedAt: string | null
+	switchedAt: string | null
+	platformAt: string | null
+	finishedAt: string | null
+	message: string
+	failedReason?: string
+	cancellable: boolean
+	storages: {
+		id: string
+		name: string
+		status: 'waiting' | 'added' | 'proven' | 'removed'
+		proof?: string
+		newRemoved: boolean
+		lastError?: string
+		waiting?: string
+	}[]
+	databases: { serviceId: string; name: string; switchedAt: string; baseAt: string | null }[]
+}
+
+export interface KeyChangeStart {
+	id: string
+	generation: number
+	wrapped: string
+	kit: string
+	checkServer: string
+	checkPublicKey: string
+}
+
 export interface Restore {
 	id: string
 	serviceId: string
@@ -224,6 +271,17 @@ export interface RestoreTests {
 
 export const keyQuery = (ws: string) =>
 	queryOptions({ queryKey: ['backups', ws, 'key'], queryFn: () => api<KeyState>(`${base(ws)}/key`) })
+
+export const keyChangeQuery = (ws: string) =>
+	queryOptions({
+		queryKey: ['backups', ws, 'key', 'change'],
+		queryFn: () => api<{ change: KeyChange | null }>(`${base(ws)}/key/change`).then((r) => r.change),
+		// Every 10 s while a change goes on, so each storage's step shows.
+		refetchInterval: (q) => {
+			const s = q.state.data?.state
+			return s && !['done', 'cancelled', 'failed'].includes(s) ? 10_000 : false
+		},
+	})
 
 export const testsQuery = (ws: string) =>
 	queryOptions({

@@ -5,7 +5,7 @@
 // and dropped when it closes.
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { backupsPath, keyQuery, post } from '@/api/backups'
+import { backupsPath, keyChangeQuery, keyQuery, post } from '@/api/backups'
 import { FormError } from '@/auth/layout'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/dialog'
 import { fromB64, newPair, unwrap } from '@/lib/keywrap'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { KeyChangeDialog, keyChangeOpen } from './KeyChange'
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 
@@ -112,6 +113,9 @@ export function Key() {
 	const key = useQuery(keyQuery(w.id))
 	const owner = atLeast(w.role, 'owner')
 	const [open, setOpen] = useState(false)
+	const [changing, setChanging] = useState(false)
+	const change = useQuery({ ...keyChangeQuery(w.id), enabled: owner })
+	const going = keyChangeOpen(change.data)
 	if (key.isError) return <p className="text-ink-2">The key's state could not be read. {key.error.message}</p>
 	const k = key.data
 	return (
@@ -120,9 +124,14 @@ export function Key() {
 				title="Where the key lives"
 				action={
 					owner && k?.made ? (
-						<Button size="sm" onClick={() => setOpen(true)}>
-							Show recovery key
-						</Button>
+						<span className="flex gap-2">
+							<Button size="sm" variant="outline" onClick={() => setChanging(true)}>
+								{going ? 'Key change going on' : 'Change the key'}
+							</Button>
+							<Button size="sm" onClick={() => setOpen(true)}>
+								Show recovery key
+							</Button>
+						</span>
 					) : undefined
 				}
 			>
@@ -153,6 +162,12 @@ export function Key() {
 								</span>
 							</p>
 						)}
+						{going && change.data && (
+							<p className="flex flex-wrap items-center gap-2">
+								<StateWord tone="run">Changing the key</StateWord>
+								{change.data.message}
+							</p>
+						)}
 						<p className="text-ink-2">
 							If every server that holds the key were lost, only the recovery kit could open the backups.
 							{owner ? '' : ' An owner can show the kit.'}
@@ -161,6 +176,7 @@ export function Key() {
 				)}
 			</Section>
 			<KitDialog open={open} onOpenChange={setOpen} />
+			{owner && <KeyChangeDialog open={changing} onOpenChange={setChanging} />}
 		</>
 	)
 }
