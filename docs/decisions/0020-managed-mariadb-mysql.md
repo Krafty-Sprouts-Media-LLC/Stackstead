@@ -39,9 +39,11 @@ Every choice below copies what PostgreSQL already does, unless the text says why
 | 11.4 | 2029 |
 | 10.11 | February 2028 |
 
-10.6 ended in July 2026 and is not offered. The rolling releases (13.x) are not LTS and are not offered. 10.11 and 11.4 stay because imports bring them; a new part never gets them by default.
+10.6 ended in July 2026 and is not offered. The rolling releases (13.x) are not LTS and are not offered.
 
-**MySQL 8.x.** Stackstead offers the 8.4 LTS line only, as the brief says. 8.0 ended in April 2026. 9.7 LTS is out (Question 1).
+**A new part picks 12.3 or 11.8** (owner, 2026-12-06), and gets 12.3 unless told otherwise. 11.4 and 10.11 are kept only for imports and for parts that already run them, so an import never forces a line move; the add-a-database dialog does not list them.
+
+**MySQL 8.x.** Stackstead offers the 8.4 LTS line only (owner, 2026-12-06: "8.4 only"). 8.0 ended in April 2026. 9.7 LTS can be added later with the LTS-to-LTS move of section 5.
 
 **Images and pinning.**
 - The images are `mariadb:<line>` and `mysql:<line>`, for example `mariadb:12.3` and `mysql:8.4`. These are Docker's official images.
@@ -92,10 +94,13 @@ This is the same proof PostgreSQL's test gives (tables), plus each table being r
 - Root is limited to the container itself: `MARIADB_ROOT_HOST=127.0.0.1` (MySQL: `MYSQL_ROOT_HOST`). The images also make `root@localhost` for the socket. Root can never sign in from the network, so it is never given to an app.
 - The helper, the terminal and the health check sign in as root with `--defaults-extra-file`, pointing at a mounted `[client]` file. The password is never in an argument or in the environment of a process.
 
-**One user and one database per linked app.** This works as PostgreSQL's does (`databases/users.go`, `username.go`):
-- `CREATE DATABASE <app>` with the part's character set and collation (section 6).
+**One user per linked app, on its own database.** The user is made as PostgreSQL's is (`databases/users.go`, `username.go`). Unlike PostgreSQL, where the per-app users share the part's database, here each app also has a database of its own, because MySQL grants are per database:
+- **A new link:** `CREATE DATABASE <app>` with the part's character set and collation (section 6).
+- **A link made by an import or a conversion (section 7):** the app is linked to the database it already used (for example `wordpress`), kept under its own name with its data. No empty `<app>` database is made. Which database an app used is read from its own variables (`WORDPRESS_DB_NAME`, `MYSQL_DATABASE`, `MARIADB_DATABASE`, `DB_DATABASE`, or the path of `DATABASE_URL`). When they do not say, the confirm sheet asks the admin to pick it from the databases found, and nothing moves until they have.
+- The link records the database's name (a new column on `database_links`, migration 00141 or later; `names` there is PostgreSQL's list of extra databases, #733, and is not reused), so every later step (grants, variables, the proof, password changes) uses that database, never one guessed from the app's name.
 - `CREATE USER '<app>'@'%' IDENTIFIED BY …`
-- `GRANT ALL ON <app>.* TO '<app>'@'%'`, so no app can see another's data.
+- `GRANT ALL ON <that database>.* TO '<app>'@'%'`, so no app can see another's data.
+- The split names and `*_DB_NAME` (below) are set to that database.
 - The hourly proof signs in as the app from a short-lived copy of the image on the app's network, and so does the sign-in alert. The existing loop learns the engine; its SQL now filters `engine = 'postgres'` (`users.go:141`, `:334`).
 - MySQL 8.4 makes users with `caching_sha2_password`, its default. PHP's mysqlnd (PHP 7.4 and later), WordPress, Laravel and the common drivers sign in with it. MariaDB uses its own default.
 
@@ -181,7 +186,7 @@ A size change rewrites the file and restarts the part, as Redis's `maxmemory` do
 
 ### 7. Adding a part, and imports, never leaving data behind
 
-**Adding a part.** The add-a-database dialog lists MariaDB and MySQL, with their lines. It is placed by the V7 rules (#1039): the engine choice the dialog already has, and nothing redrawn. The part panel picks its tabs by engine: Users, Backups, Numbers, Terminal, Memory & CPU and Settings, but none of the PostgreSQL-only ones (section 3).
+**Adding a part.** The add-a-database dialog lists MariaDB (12.3 and 11.8) and MySQL (8.4). It is placed by the V7 rules (#1039): the engine choice the dialog already has. The new menu's words change from "PostgreSQL or Redis" to "A database", in the V7 drawing and live (owner, 2026-12-06). The part panel picks its tabs by engine: Users, Backups, Numbers, Terminal, Memory & CPU and Settings, but none of the PostgreSQL-only ones (section 3).
 
 **Numbers.** These are read by `agent/dbstats.go`. The part is recognised by its mounted `stackstead.cnf`, not by its image. The figures:
 - connections and the most allowed, from `Threads_connected` and `max_connections`;
@@ -192,26 +197,42 @@ A size change rewrites the file and restarts the part, as Redis's `maxmemory` do
 
 `metrics` gains these names where they are new.
 
-**Compose import.** A `mariadb` or `mysql` service is offered as **Managed database**, as `postgres` is (`compose/plan.go`, `apps/compose.go`). Its line comes from the tag: an unsupported or missing tag becomes the newest line of that engine, and the plan says so. The app's variables are filled from section 3.
-- **The data is never left behind.** If the Compose service names a data volume that already exists on the target server and holds data (a stack that ran there before), the import does not start an empty part. It imports by dump:
-  1. The helper refuses while any container still holds that volume, and says to stop the old stack first.
-  2. It starts a one-off container of the service's own image on that volume, with `--skip-grant-tables --skip-networking`. That needs no password, and nothing can reach it.
-  3. It dumps every database but the system ones, as in section 2.
-  4. It restores the dump into the new managed part and checks the counts.
-  5. Only then does the part take the place in the app.
-- If the counts differ, the import stops and says which database differs. The new part is removed, and the old volume is untouched.
+**Compose import.** A `mariadb` or `mysql` service is offered as **Managed database**, as `postgres` is (`compose/plan.go`, `apps/compose.go`). The app's variables are filled from section 3.
+
+**Which line an import gets. It never moves a database down.**
+- A tag on an offered line (`mariadb:11.4`, `mysql:8.4.3`) keeps that line.
+- A tag older than every offered line (`mariadb:10.6`, `mysql:8.0`, `mysql:5.7`) is imported by dump into the oldest offered line at or above it (10.11, 8.4), and the plan says so. A dump loads into a newer line; the count check and the app's sign-in proof (below) decide whether it did.
+- A tag newer than the newest offered line (`mysql:9.x`, `mariadb:13.x`), or a moving tag whose real version is not known (`latest`, `lts`, none) while existing data must be kept, **stays an app part**, and the plan says why: "Runs MySQL 9.1, newer than Stackstead offers (8.4). It stays an app; its files are backed up with a dump first (#1428)." With no existing data, a moving tag gets the newest line a new part may pick.
+
+**The data is never left behind, and the old data is never changed.** If the Compose service names a data volume that already exists on the target server and holds data (a stack that ran there before), the import does not start an empty part. It imports by dump:
+1. The helper refuses while any running container holds that volume, and says to stop the old stack first.
+2. **The exact image the data last ran on.** It reads the image ID of the container that last held the volume (`docker inspect` of the stopped container; Docker keeps it until the container is removed). If that container is gone, or the image is no longer on the server and cannot be pulled by that ID, the import does not guess a version: the service stays an app part on its volume, and the plan says why. A newer server started on an older data folder upgrades it in place (MySQL 8.0.16 and later rewrite the data dictionary on start; MariaDB rewrites its redo log), after which the old stack may never start again.
+3. **A copy, not the volume.** It copies the volume into a throwaway volume (room is checked first: free disk of at least the volume's size) and starts the one-off container of that exact image on the copy, with `--skip-grant-tables --skip-networking`, and on MySQL `--upgrade=NONE`. Crash recovery and anything else the server writes lands on the copy. The old volume is mounted read-only for the copy and is never written.
+4. It dumps every database but the system ones, as in section 2, and removes the throwaway volume.
+5. It restores the dump into the new managed part, links each app to the database it used (section 3), and rewrites definers (below).
+6. **The checks:** the counts match (section 2), and each linked app's user signs in and reads one of its own tables. Only then does the part take the place in the app.
+- If any step fails, the import stops and says which. The new part and the throwaway volume are removed, and the old volume is untouched.
 - The old volume is never adopted. It is other software's named volume, which #227 never adopts, and its users and passwords are unknown. It stays, and the disk panel's Review lists it for removal.
 - With no existing volume, or an empty one, the part starts new and empty, and the plan says so.
 
-**An existing MariaDB/MySQL app part** is how StacksteadPress runs today. It gets **Make it a managed database**, admins only. This is the import above with Stackstead's own volume:
-1. The apps linked to the part are stopped, so nothing writes.
-2. The app part is stopped. The one-off dump, restore and count check run.
-3. The apps are linked to the new part through the variables of section 3. Their old variables (for example `WORDPRESS_DB_*`) are replaced only where they pointed at the old part.
-4. The apps start.
+**Definers.** Views, triggers, routines and events in a dump carry `DEFINER=` clauses naming the old installation's users. Those users are not made in the new part, so a trigger would fail the app's writes with error 1449.
+- As the dump streams into the new part, each `DEFINER=` clause is rewritten to the user of the app linked to that object's database.
+- An object in a database no app is linked to gets the part's `root@localhost` as definer.
+- The check then reads every view (`SELECT … LIMIT 0`) and lists the routines, triggers and events with their definers; any definer that is not a user of the new part stops the import and names the object.
 
-The old part is kept, stopped, with its volume, for 30 days, then removed with a notice. Activity says so. The downtime is the dump and the restore, and the confirm sheet gives the dump's estimated size.
+**An existing MariaDB/MySQL app part** is how StacksteadPress runs today. It gets **Make it a managed database**, admins only. The old part is running and Stackstead knows it, so nothing is started on its data folder at all:
+1. The confirm sheet names the databases found, which app is linked to which (section 3; it asks where the variables do not say), the dump's estimated size and the downtime.
+2. The apps linked to the part are stopped, so nothing writes.
+3. The dump is taken from the running old part, in its own container, exactly as its backups already take it (#1428, `agent/sqldump.go`), and streamed into the new managed part. The old part's data folder is not touched.
+4. Links, definers and the checks run as in the import above (counts, then each app's user signs in and reads its own table).
+5. **Only then** are the apps' variables switched to the new part (section 3). Their old variables (for example `WORDPRESS_DB_*`) are replaced only where they pointed at the old part.
+6. The apps start.
 
-**Dokploy importer.** MariaDB and MySQL move from "Data needs a step" to managed, "Copied by a dump, then checked", as PostgreSQL does (`importer/mapping.go`, `agent/importcopy.go`). The dump is `mariadb-dump`/`mysqldump` over the move's SSH login into the new part, and the counts are compared. The Dokploy password is kept for root (`CreateWith`). The apps get Stackstead's own per-app users.
+**If any step fails** (the dump, the restore, the counts, a definer, an app's sign-in): the new part is removed, the apps' variables are left exactly as they were, the old part keeps running, the apps are started again, and Activity says what failed and that nothing changed. The apps never point at an empty or half-filled database, because the variables switch only after every check has passed.
+
+The old part is kept, stopped, with its volume, for 30 days, then removed with a notice. Activity says so. The downtime is the dump and the restore.
+
+**Dokploy importer.** MariaDB and MySQL move from "Data needs a step" to managed, "Copied by a dump, then checked", as PostgreSQL does (`importer/mapping.go`, `agent/importcopy.go`). The dump is `mariadb-dump`/`mysqldump` over the move's SSH login into the new part, and the counts are compared. The Dokploy password is kept for root (`CreateWith`). The apps get Stackstead's own per-app users. Each app is linked to the database it used, definers are rewritten, and the same checks run (counts, then each app's user reads its own table), as in the Compose import above. A Dokploy database newer than Stackstead offers stays an app, as today.
 
 ## What it assumes, is it true, what happens when it fails
 
@@ -219,7 +240,10 @@ The old part is kept, stopped, with its volume, for 30 days, then removed with a
 - **`--single-transaction` gives one consistent moment for InnoDB tables.** True. Other tables are counted and named on the backup (section 2).
 - **The dump restores into the same line or a newer one.** True for both engines. The restore test proves it on every run, for every part. Restoring into an older line is refused.
 - **The client tools are in the images** (`mariadb`, `mariadb-dump`, `mysql`, `mysqldump`). True for the pinned lines. The first PR's test runs each one.
-- **`--skip-grant-tables --skip-networking` starts an old data folder for an import.** True for both engines. If the old folder is from a newer version than the image named in the Compose file, the start fails, and the import stops and says so. The old volume is untouched.
+- **`--skip-grant-tables --skip-networking` starts an old data folder for an import.** True for both engines, when the image is the one the data last ran on. It is not safe with a newer image, which upgrades the folder in place; so the import uses the exact image ID from the old container, on a copy of the volume, and stays an app part when that image is not known (section 7).
+- **Docker keeps a stopped container's image ID.** True until the container is removed (`docker compose down` removes it). Then the import does not guess: the service stays an app part.
+- **A dump's `DEFINER=` clauses can be rewritten as it streams.** They appear in fixed forms (`CREATE DEFINER=`, and inside `/*!50013 … */`, `/*!50017 … */`, `/*!50106 … */` comments). The check after the restore lists every definer left, so one missed form stops the import instead of breaking the app later.
+- **An app's variables say which database it uses.** Often, not always. When they do not, the admin picks it on the confirm sheet; nothing is guessed from the app's name.
 - **MySQL 8.4's `caching_sha2_password` works with the apps.** True for current PHP, Node, Python and Go drivers. An app with an old driver fails to sign in, and the existing sign-in alert names it. The fix is a newer driver; Stackstead does not turn the old method back on.
 - **The server has room for the restore test.** It is checked first. If there is no room, the test is skipped with the reason and the test-skipped alert fires; the backups themselves go on.
 
@@ -231,11 +255,11 @@ The old part is kept, stopped, with its volume, for 30 days, then removed with a
    - Tests: back up, restore into a copy, compare counts and read every table; a crash during the dump keeps no snapshot; the restore test on both engines.
    - Steps 1 and 2 merge together or not at all. Without 2 the part is no safer than today's app part.
 3. **Imports:** section 7's Compose import, Make it a managed database, and Dokploy.
-   - Tests: a stack's existing volume is dumped and restored with the same counts, and is never adopted.
+   - Tests: a stack's existing volume is dumped and restored with the same counts, and is never adopted. The old volume's files are byte-for-byte unchanged after an import. An import whose old container is gone stays an app part. A converted WordPress signs in as its own user and sees its tables, not an installer. A trigger with an old definer works after the import. A conversion that fails at each step leaves the apps running on the old part with their variables unchanged. A `mysql:9` service stays an app part.
 4. **Dashboard and numbers:** the dialog, tabs by engine, Numbers, and the backups page text. Placed by V7 rules.
 5. **Versions and Database changes:** minor updates, MariaDB line moves with the rehearsal, and Database changes (section 3).
 
-No migration is expected. If one is needed, it is numbered 00140 or later and checked free before the push.
+One migration: the link's database name (section 3), numbered 00141 or later (00140 is taken by #1428) and checked free before the push.
 
 ## Not chosen
 
@@ -244,10 +268,18 @@ No migration is expected. If one is needed, it is numbered 00140 or later and ch
 - **Binlog point in time.** Out for 1.9.0 (section 2). It can come later on the same parts, with the binary log turned on.
 - **One user for every app.** One app could read another's data. PostgreSQL already gives each app its own.
 
-## Questions for review
+## Questions, answered by the owner (2026-12-06)
 
-Each one is numbered, and gives the default this design is written with.
+1. **MySQL 9.7 LTS.** "8.4 only" in 1.9.0. 9.7 can be added later with the LTS-to-LTS move of section 5.
+2. **MariaDB lines.** A new part picks 12.3 or 11.8. 11.4 and 10.11 are kept only for imports and existing data, so an import never forces a line move.
+3. **The new menu's words.** Changed to "A database", in the V7 drawing (`redesign/v7`) and live (`shell/new-menu.tsx`, `NewServiceDialog.tsx`). The dialog lists every engine.
 
-1. **MySQL 9.7 LTS.** The brief says MySQL 8.x, and 9.7 LTS is out (April 2026). Default: 8.4 only in 1.9.0. 9.7 can be added later with the LTS-to-LTS move of section 5.
-2. **MariaDB 10.11 and 11.4.** Default: both are offered (they are still supported, and imports bring them), and a new part defaults to 12.3. The alternative is offering 11.8 and 12.3 only, and moving imports up a line.
-3. **The new menu's words.** It says "PostgreSQL or Redis" (`shell/new-menu.tsx`, `NewServiceDialog.tsx`), and those words are drawn in V7. Default: left as drawn. The dialog lists every engine.
+## Review, round 1 (2026-12-06), and what changed
+
+Four points, all in imports and conversion (section 7 and section 3's links):
+1. An imported or converted app is linked to the database it already used, not to a new empty one; definers are rewritten and checked; the check signs in as the app's user and reads its own table.
+2. An import never starts a server on the old volume itself: a copy, with the exact image the data last ran on, or the service stays an app part. A conversion dumps from the running old part and starts nothing on its data.
+3. A conversion that fails at any step removes the new part and leaves the apps on the old one, unchanged; variables switch only after every check has passed.
+4. An import never moves a database down a version: a source newer than Stackstead offers stays an app part.
+
+Smaller points for the build are in issue #1442.
