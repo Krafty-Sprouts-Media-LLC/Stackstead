@@ -1,22 +1,18 @@
-// #546, after the switch: "move end" ran on A, so the owner chooses which
-// copy to keep (Keep A or Keep B); and the old copy a move keeps, removed
-// only by an owner, never while A still forwards.
+// #546, after the switch: A's quiet time ended ("move end", none held, a
+// Redis pause that lapsed), so the move waits for an owner to keep the
+// copy on B. Keep A is not offered yet (#1470).
 package backups_test
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -64,163 +60,91 @@ func (m *moveWorld) endedByHand(byHand time.Time) {
 	})
 }
 
-// archiving makes the world's database send each change off the server,
-// on a timeline of its own.
-func (m *moveWorld) archiving(t *testing.T) {
+// keepRefusedChangesNothing asks for Keep A, which is refused with the
+// reason before anything changes: the move still waits, the environment
+// stays on B, and A is told nothing.
+func (m *moveWorld) keepRefusedChangesNothing(t *testing.T, id uuid.UUID) {
 	t.Helper()
-	ctx := context.Background()
-	tl := databases.NewTimeline()
-	cmd, _ := json.Marshal(databases.ArchiveCommand(tl))
-	for _, col := range []string{"settings", "live_settings"} {
-		if _, err := m.pool.Exec(ctx, `update services set `+col+` = jsonb_set(jsonb_set(jsonb_set(coalesce(`+col+`, settings), '{database,archive}', 'true'),
-			'{database,timeline}', to_jsonb($2::text)), '{command}', $3::jsonb) where id = $1`, m.db, tl, string(cmd)); err != nil {
-			t.Fatal(err)
+	undos := func() int {
+		n := 0
+		for _, op := range m.quietOps() {
+			if op == proto.MoveQuietUndo || op == proto.MoveQuietCommit {
+				n++
+			}
 		}
+		return n
 	}
-	ds, err := deploys.RunningOf(ctx, m.pool, m.d.Box, m.db)
-	if err != nil || ds == nil {
-		t.Fatalf("running = %v %v", ds, err)
+	ops := undos()
+	_, err := m.exec(t, owner, "move.keep", map[string]any{"moveId": id, "server": m.server, "name": m.app(t)})
+	if err == nil || !strings.Contains(err.Error(), "Keep the copy on apps-02. main-01's database was read-only during the move") ||
+		!strings.Contains(err.Error(), "Staying on main-01 after an interrupted switch is not offered yet.") {
+		t.Fatalf("Keep A: %v", err)
 	}
-	ds.Command = databases.ArchiveCommand(tl)
-	if err := deploys.SaveRunning(ctx, m.pool, m.d.Box, m.ws, m.db, *ds); err != nil {
-		t.Fatal(err)
+	m.d.WaitRestores()
+	if r := m.row(t, id); r.state != "choose" {
+		t.Fatalf("move after Keep A = %+v", r)
 	}
-}
-
-type moveVolumes struct {
-	notes, db []string // running volumes
-	setting   string   // notes' settings volume name
-	timeline  string   // the database's timeline
-	dbCmd     []string // the database's running command
-}
-
-func (m *moveWorld) volumes(t *testing.T) moveVolumes {
-	t.Helper()
-	ctx := context.Background()
-	var v moveVolumes
-	for _, x := range []struct {
-		id  uuid.UUID
-		out *[]string
-	}{{m.notes, &v.notes}, {m.db, &v.db}} {
-		ds, err := deploys.RunningOf(ctx, m.pool, m.d.Box, x.id)
-		if err != nil || ds == nil {
-			t.Fatalf("running = %v %v", ds, err)
-		}
-		for _, vol := range ds.Volumes {
-			*x.out = append(*x.out, vol.Volume)
-		}
-		if x.id == m.db {
-			v.dbCmd = ds.Command
-		}
+	if s := m.serverOf(t); s != m.to {
+		t.Fatal("Keep A moved the environment")
 	}
-	_ = m.pool.QueryRow(ctx, `select coalesce(settings->'volumes'->0->>'name', '') from services where id = $1`, m.notes).Scan(&v.setting)
-	_ = m.pool.QueryRow(ctx, `select coalesce(live_settings->'database'->>'timeline', '') from services where id = $1`, m.db).Scan(&v.timeline)
-	return v
+	if undos() != ops {
+		t.Fatalf("Keep A told A to undo or commit: %v", m.quietOps())
+	}
 }
 
 // "move end" on A after the switch: nothing puts back by itself, both
-// servers stop the app, and the move waits for an owner to choose. Keep B
-// leaves A's volumes as the old copy; Keep A names A's volumes again with
-// a new backup timeline, stops the forward, and keeps B's volumes.
+// servers stop the app, and the move waits for an owner to keep the copy
+// on B. A hears that the move waits (its own alert then says so). Keep A
+// is refused; Keep B keeps A's volumes as the old copy and ends A's lease.
 func TestMoveEndedByHandAfterTheSwitchWaitsForAChoice(t *testing.T) {
-	for _, keepA := range []bool{false, true} {
-		t.Run(map[bool]string{false: "keep B", true: "keep A"}[keepA], func(t *testing.T) {
-			m := newMoveWorld(t)
-			ctx := context.Background()
-			m.archiving(t)
-			before := m.volumes(t)
-			byHand := at(3, 5)
-			m.endedByHand(byHand)
-			id := m.start(t)
-			m.letSwitch()
-			got := m.waitState(t, id, "choose")
-			app := m.app(t)
-			if !strings.Contains(got.err, app+" may have writes on both servers since") || !strings.Contains(got.err, "ended by hand at 03:05 UTC") ||
-				!strings.Contains(got.err, "Choose which copy to keep") {
-				t.Fatalf("move = %+v", got)
-			}
-			if s := m.serverOf(t); s != m.to {
-				t.Fatal("the switch was undone by itself")
-			}
-			if ops := m.quietOps(); slices.Contains(ops, proto.MoveQuietUndo) {
-				t.Fatalf("A was told to undo after the switch: %v", ops)
-			}
-			// Still locked, and nothing chooses by itself.
-			for range 3 {
-				m.tick(t, m.getNow())
-			}
-			if r := m.row(t, id); r.state != "choose" {
-				t.Fatalf("move = %+v", r)
-			}
-			onB := m.volumes(t)
-			// Owners only, the name typed, one of the two servers.
-			if _, err := m.exec(t, admin, "move.keep", map[string]any{"moveId": id, "server": m.to, "name": app}); err == nil {
-				t.Fatal("an admin chose a copy")
-			}
-			if _, err := m.exec(t, owner, "move.keep", map[string]any{"moveId": id, "server": m.to, "name": "wrong"}); err == nil {
-				t.Fatal("a copy was chosen with the wrong name")
-			}
-			if _, err := m.exec(t, owner, "move.keep", map[string]any{"moveId": id, "server": uuid.New(), "name": app}); err == nil {
-				t.Fatal("a third server was chosen")
-			}
-			keep := m.to
-			if keepA {
-				keep = m.server
-			}
-			m.mu.Lock()
-			m.pushed = nil
-			m.mu.Unlock()
-			if _, err := m.exec(t, owner, "move.keep", map[string]any{"moveId": id, "server": keep, "name": app}); err != nil {
-				t.Fatal(err)
-			}
-			m.d.WaitRestores()
-			if r := m.row(t, id); r.state != "done" {
-				t.Fatalf("move = %+v", r)
-			}
-			var v struct {
-				kept, oldOn string
-				fwdEnded    bool
-			}
-			if err := m.pool.QueryRow(ctx, `select detail->>'kept', detail->>'oldOn', coalesce((detail->>'forwardEnded')::boolean, false)
-				from moves where id = $1`, id).Scan(&v.kept, &v.oldOn, &v.fwdEnded); err != nil {
-				t.Fatal(err)
-			}
-			now := m.volumes(t)
-			if !keepA {
-				if s := m.serverOf(t); s != m.to || v.kept != "B" || v.oldOn != m.server.String() || !slices.Equal(now.notes, onB.notes) {
-					t.Fatalf("keep B: server %s, move %+v", s, v)
-				}
-				return
-			}
-			if s := m.serverOf(t); s != m.server || v.kept != "A" || v.oldOn != m.to.String() || !v.fwdEnded {
-				t.Fatalf("keep A: server %s, move %+v", s, v)
-			}
-			if !slices.Equal(now.notes, before.notes) || !slices.Equal(now.db, before.db) || now.setting != before.setting {
-				t.Fatalf("keep A runs %+v, before the move %+v", now, before)
-			}
-			if before.timeline == "" || onB.timeline == before.timeline || now.timeline == before.timeline || now.timeline == onB.timeline || !strings.Contains(strings.Join(now.dbCmd, " "), now.timeline) {
-				// Point-in-time history after the choice never mixes with B's.
-				t.Fatalf("timelines: before %s, on B %s, after Keep A %s", before.timeline, onB.timeline, now.timeline)
-			}
-			var old []string
-			_ = m.pool.QueryRow(ctx, `select array(select jsonb_array_elements_text(detail->'oldVolumes')) from moves where id = $1`, id).Scan(&old)
-			for _, b := range append(slices.Clone(onB.notes), onB.db...) {
-				if !slices.Contains(old, b) {
-					t.Fatalf("B's volume %s is not the kept copy %v", b, old)
-				}
-			}
-			m.mu.Lock()
-			pushed := slices.Clone(m.pushed)
-			m.mu.Unlock()
-			if !slices.Contains(pushed, m.server) || !slices.Contains(pushed, m.to) {
-				t.Fatalf("pushed = %v", pushed)
-			}
-			var n int
-			_ = m.pool.QueryRow(ctx, `select count(*) from activity where summary like 'Kept % on main-01.%Jobs your workers took on apps-02%'`).Scan(&n)
-			if n != 1 {
-				t.Fatal("the activity does not say what Keep A means for jobs")
-			}
-		})
+	m := newMoveWorld(t)
+	byHand := at(3, 5)
+	m.endedByHand(byHand)
+	id := m.start(t)
+	m.letSwitch()
+	got := m.waitState(t, id, "choose")
+	app := m.app(t)
+	if !strings.Contains(got.err, app+" may have writes on both servers since") || !strings.Contains(got.err, "ended by hand at 03:05 UTC") ||
+		!strings.Contains(got.err, "It runs on neither until an owner keeps the copy on apps-02; the copy on main-01 is kept, not deleted.") {
+		t.Fatalf("move = %+v", got)
+	}
+	if s := m.serverOf(t); s != m.to {
+		t.Fatal("the switch was undone by itself")
+	}
+	if ops := m.quietOps(); slices.Contains(ops, proto.MoveQuietUndo) || !slices.Contains(ops, proto.MoveQuietChoose) {
+		t.Fatalf("quiet ops while the owner chooses: %v", ops)
+	}
+	// Still locked, and nothing chooses by itself.
+	for range 3 {
+		m.tick(t, m.getNow())
+	}
+	if r := m.row(t, id); r.state != "choose" || !m.detailFlag(t, id, "chooseTold") {
+		t.Fatalf("move = %+v", r)
+	}
+	// Owners only, the name typed, the new server's copy.
+	if _, err := m.exec(t, admin, "move.keep", map[string]any{"moveId": id, "server": m.to, "name": app}); err == nil {
+		t.Fatal("an admin kept a copy")
+	}
+	if _, err := m.exec(t, owner, "move.keep", map[string]any{"moveId": id, "server": m.to, "name": "wrong"}); err == nil {
+		t.Fatal("a copy was kept with the wrong name")
+	}
+	if _, err := m.exec(t, owner, "move.keep", map[string]any{"moveId": id, "server": uuid.New(), "name": app}); err == nil {
+		t.Fatal("a third server was chosen")
+	}
+	m.keepRefusedChangesNothing(t, id)
+	if _, err := m.exec(t, owner, "move.keep", map[string]any{"moveId": id, "server": m.to, "name": app}); err != nil {
+		t.Fatal(err)
+	}
+	m.d.WaitRestores()
+	var kept, oldOn string
+	if err := m.pool.QueryRow(context.Background(), `select detail->>'kept', detail->>'oldOn' from moves where id = $1`, id).Scan(&kept, &oldOn); err != nil {
+		t.Fatal(err)
+	}
+	if r := m.row(t, id); r.state != "done" || kept != "B" || oldOn != m.server.String() || !m.detailFlag(t, id, "undone") {
+		t.Fatalf("Keep B: move %+v, kept %s on %s", r, kept, oldOn)
+	}
+	if s := m.serverOf(t); s != m.to {
+		t.Fatal("Keep B left B")
 	}
 }
 
@@ -269,101 +193,58 @@ func (m *moveWorld) detailFlag(t *testing.T, id uuid.UUID, key string) bool {
 	return v
 }
 
-// #1433 review 2: a Redis pause on A lapsed between "still" and the commit,
-// so A refuses the commit. The move waits for a choice, A's lease is left
-// alone meanwhile (no undo while A's parts are gone), and the choice ends
-// it: Keep A asks A to give the writes back once its parts are back on A,
-// and says so until A has; Keep B asks too, so A holds no lease and another
-// move from A starts.
+// #1433 review 2 and 3: a Redis pause on A lapsed between "still" and the
+// commit, so A refuses the commit. The move waits for a choice, A's lease
+// is left alone meanwhile (no undo while A's parts are gone), Keep A is
+// refused and changes nothing, and Keep B ends A's lease, so another move
+// from A starts.
 func TestMoveLapseBeforeTheCommitEndsWithAChoice(t *testing.T) {
-	for _, keepA := range []bool{false, true} {
-		t.Run(map[bool]string{false: "keep B", true: "keep A"}[keepA], func(t *testing.T) {
-			m := newMoveWorld(t)
-			ctx := context.Background()
-			lapse := "A Redis part restarted during the quiet time, so writes may have reached it."
-			var mu sync.Mutex
-			aBack := false // A's database runs again (after Keep A)
-			var undoOnA []bool
-			m.answer(func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
-				if j.MoveQuiet == nil {
-					return proto.JobResult{}, false
-				}
-				switch j.MoveQuiet.Op {
-				case proto.MoveQuietCommit:
-					return proto.JobResult{ID: j.ID, OK: false, Message: lapse, MoveQuiet: &proto.MoveQuietResult{NotQuiet: lapse, Disarmed: true}}, true
-				case proto.MoveQuietUndo:
-					var onA bool
-					_ = m.pool.QueryRow(ctx, `select server_id = $2 from environments where id = $1`, m.env, m.server).Scan(&onA)
-					mu.Lock()
-					defer mu.Unlock()
-					undoOnA = append(undoOnA, onA)
-					if keepA && !aBack {
-						// The database is not running yet: A goes on by itself.
-						return proto.JobResult{ID: j.ID, OK: true, MoveQuiet: &proto.MoveQuietResult{}}, true
-					}
-				}
-				return proto.JobResult{}, false
-			})
-			id := m.start(t)
-			m.letSwitch()
-			got := m.waitState(t, id, "choose")
-			if !strings.Contains(got.err, "restarted during the quiet time") || m.detailFlag(t, id, "committed") {
-				t.Fatalf("move = %+v", got)
-			}
-			for range 3 {
-				m.tick(t, m.getNow())
-				time.Sleep(10 * time.Millisecond)
-			}
-			mu.Lock()
-			early := len(undoOnA)
-			mu.Unlock()
-			if early != 0 {
-				t.Fatal("A was told to undo while its parts are gone, so its database would stay read-only")
-			}
-			keep := m.to
-			if keepA {
-				keep = m.server
-			}
-			if _, err := m.exec(t, owner, "move.keep", map[string]any{"moveId": id, "server": keep, "name": m.app(t)}); err != nil {
-				t.Fatal(err)
-			}
-			m.d.WaitRestores()
-			if keepA {
-				mu.Lock()
-				if len(undoOnA) == 0 || !undoOnA[0] {
-					mu.Unlock()
-					t.Fatalf("Keep A did not ask A to undo once the app is back on A: %v", undoOnA)
-				}
-				mu.Unlock()
-				if r := m.row(t, id); r.state != "done" || !strings.Contains(r.err, "can write on main-01 once main-01 gives the writes back") || m.detailFlag(t, id, "undone") {
-					t.Fatalf("Keep A before A gave the writes back: %+v", r)
-				}
-				mu.Lock()
-				aBack = true
-				mu.Unlock()
-				m.tick(t, m.getNow())
-				m.d.WaitRestores()
-			}
-			if r := m.row(t, id); r.state != "done" || r.err != "" || !m.detailFlag(t, id, "undone") {
-				t.Fatalf("after the choice: %+v, undone %v", r, m.detailFlag(t, id, "undone"))
-			}
-			if keepA {
-				return
-			}
-			// A holds no lease: another move from A starts.
-			if _, err := m.pool.Exec(ctx, `update environments set server_id = $2 where id = $1`, m.env, m.server); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := m.d.StartMove(ctx, backups.MoveInput{WorkspaceID: m.ws, EnvID: m.env, To: m.to, StorageID: m.st}); err != nil {
-				t.Fatalf("a second move from A: %v", err)
-			}
-		})
+	m := newMoveWorld(t)
+	ctx := context.Background()
+	lapse := "A Redis part restarted during the quiet time, so writes may have reached it."
+	m.answer(func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.MoveQuiet != nil && j.MoveQuiet.Op == proto.MoveQuietCommit {
+			return proto.JobResult{ID: j.ID, OK: false, Message: lapse, MoveQuiet: &proto.MoveQuietResult{NotQuiet: lapse, Disarmed: true}}, true
+		}
+		return proto.JobResult{}, false
+	})
+	id := m.start(t)
+	m.letSwitch()
+	got := m.waitState(t, id, "choose")
+	if !strings.Contains(got.err, "restarted during the quiet time") || m.detailFlag(t, id, "committed") {
+		t.Fatalf("move = %+v", got)
+	}
+	for range 3 {
+		m.tick(t, m.getNow())
+		time.Sleep(10 * time.Millisecond)
+	}
+	m.d.WaitRestores()
+	if ops := m.quietOps(); slices.Contains(ops, proto.MoveQuietUndo) {
+		t.Fatalf("A was told to undo while its parts are gone, so its database would stay read-only: %v", ops)
+	}
+	m.keepRefusedChangesNothing(t, id)
+	if _, err := m.exec(t, owner, "move.keep", map[string]any{"moveId": id, "server": m.to, "name": m.app(t)}); err != nil {
+		t.Fatal(err)
+	}
+	m.d.WaitRestores()
+	if ops := m.quietOps(); ops[len(ops)-1] != proto.MoveQuietUndo {
+		t.Fatalf("Keep B did not end A's lease: %v", ops)
+	}
+	if r := m.row(t, id); r.state != "done" || r.err != "" || !m.detailFlag(t, id, "undone") {
+		t.Fatalf("after Keep B: %+v, undone %v", r, m.detailFlag(t, id, "undone"))
+	}
+	// A holds no lease: another move from A starts.
+	if _, err := m.pool.Exec(ctx, `update environments set server_id = $2 where id = $1`, m.env, m.server); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.d.StartMove(ctx, backups.MoveInput{WorkspaceID: m.ws, EnvID: m.env, To: m.to, StorageID: m.st}); err != nil {
+		t.Fatalf("a second move from A: %v", err)
 	}
 }
 
 // #1433 review 2: a commit answer that comes after the move began waiting
 // for a choice changes nothing: the move still waits, what chooseMove saved
-// stays, and Keep A is refused with the reason, since A took the switch.
+// stays, and Keep A stays refused.
 func TestMoveLateCommitAfterTheChoiceChangesNothing(t *testing.T) {
 	m := newMoveWorld(t)
 	ctx := context.Background()
@@ -404,10 +285,7 @@ func TestMoveLateCommitAfterTheChoiceChangesNothing(t *testing.T) {
 	if s := m.serverOf(t); s != m.to {
 		t.Fatal("the environment moved")
 	}
-	_, err := m.exec(t, owner, "move.keep", map[string]any{"moveId": id, "server": m.server, "name": m.app(t)})
-	if err == nil || !strings.Contains(err.Error(), "main-01 took the switch before the choice") {
-		t.Fatalf("Keep A after A committed: %v", err)
-	}
+	m.keepRefusedChangesNothing(t, id)
 	if _, err := m.exec(t, owner, "move.keep", map[string]any{"moveId": id, "server": m.to, "name": m.app(t)}); err != nil {
 		t.Fatal(err)
 	}

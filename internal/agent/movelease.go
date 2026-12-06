@@ -71,6 +71,9 @@ type moveLease struct {
 	// Alone when it last sent it (movealone.go).
 	Telegram []proto.MoveTelegram `json:"telegram,omitempty"`
 	Alone    time.Time            `json:"alone,omitempty"`
+	// Choosing is when the control server said the move waits for an
+	// owner's choice in the dashboard (MoveQuietChoose).
+	Choosing time.Time `json:"choosing,omitempty"`
 	// Lapse is the first reason A stopped being quiet (a pause that ran
 	// out, Redis restarted, a renewal that failed).
 	Lapse    string       `json:"lapse,omitempty"`
@@ -382,6 +385,8 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 			}
 			res.MoveQuiet.Undone = true
 			return res
+		case proto.MoveQuietChoose:
+			return res // nothing held here, so nothing to tell
 		case proto.MoveQuietCommit:
 			if r.ended.MoveID == q.MoveID && r.ended.Why == "committed" {
 				res.MoveQuiet.Committed = true
@@ -452,6 +457,15 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 			}
 		}
 		out.Committed, out.Quiet = true, true
+	case proto.MoveQuietChoose:
+		if l.Choosing.IsZero() {
+			l.Choosing = r.Now()
+			l.Alone = time.Time{} // its next alert has the new words
+			if err := r.saveLease(); err != nil {
+				l.Choosing = time.Time{}
+				return fail(err.Error())
+			}
+		}
 	case proto.MoveQuietUndo:
 		if l.committed() {
 			return fail(cmpOr(l.App, "The app") + " has moved to " + cmpOr(l.To, "another server") +

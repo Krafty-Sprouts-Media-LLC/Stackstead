@@ -61,7 +61,7 @@ func (e *events) TestNone(_ context.Context, _, _ uuid.UUID, name string) {
 	e.add("test-none " + name)
 }
 func (e *events) TestNoneClear(context.Context, uuid.UUID, uuid.UUID) {}
-func (e *events) MoveChoose(_ context.Context, _, _ uuid.UUID, app, _, _ string) {
+func (e *events) MoveChoose(_ context.Context, _, _ uuid.UUID, app, _, _ string, _ uuid.UUID, _ string) {
 	e.add("move-choose " + app)
 }
 func (e *events) MoveChosen(context.Context, uuid.UUID, uuid.UUID) { e.add("move-chosen") }
@@ -1049,3 +1049,5 @@ func TestStoppedDatabaseKeepsItsFailure(t *testing.T) {
 		}
 	}
 }
+
+var _ backups.MoveNotifier = (*events)(nil)

@@ -1242,11 +1242,17 @@ func TestMoveCommitRefusedAfterTheSwitchWaitsForAChoice(t *testing.T) {
 	got := m.waitState(t, id, "choose")
 	app := m.app(t)
 	if !strings.Contains(got.err, app+" may have writes on both servers since") || !strings.Contains(got.err, `on main-01, which said: "`+strings.TrimSuffix(why, ".")+`"`) ||
-		!strings.Contains(got.err, "Choose which copy to keep") {
+		!strings.Contains(got.err, "It runs on neither until an owner keeps the copy on apps-02") {
 		t.Fatalf("move = %+v", got)
 	}
 	if s := m.serverOf(t); s != m.to {
 		t.Fatal("the switch was undone")
+	}
+	for range 100 {
+		if m.ev.count("move-choose "+app) > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	if n := m.ev.count("move-choose " + app); n != 1 {
 		t.Fatalf("the owners were alerted %d times", n)

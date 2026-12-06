@@ -69,6 +69,9 @@ type moveDetail struct {
 	// after the move ended: until then Stackstead keeps asking (#1433
 	// review).
 	Undone bool `json:"undone,omitempty"`
+	// ChooseTold is set once A's helper heard the move waits for a choice
+	// (proto.MoveQuietChoose), so its own alert says so.
+	ChooseTold bool `json:"chooseTold,omitempty"`
 	// LastRuns are step 5's last backups, as Runs.
 	LastRuns map[string]uuid.UUID `json:"lastRuns,omitempty"`
 	// Disarmed is set before 7b asks A's helper to disarm its lease;
@@ -82,11 +85,11 @@ type moveDetail struct {
 	// Committed is set once A's helper acknowledged the switch.
 	Committed bool `json:"committed,omitempty"`
 	// Renames are the switch's volume names, A's -> B's, and Adopted the
-	// ones of A's that were adopted: "Keep A" names A's volumes again.
+	// ones of A's that were adopted: kept for Keep A (#1470).
 	Renames map[string]string `json:"renames,omitempty"`
 	Adopted []string          `json:"adopted,omitempty"`
 	// ByHand is when "move end" ran on A after the switch: the owner then
-	// chooses which copy to keep (Kept, "A" or "B").
+	// keeps the copy on B (Kept is "B"; Keep A is not offered yet, #1470).
 	ByHand   *time.Time `json:"byHand,omitempty"`
 	Kept     string     `json:"kept,omitempty"`
 	ChosenAt *time.Time `json:"chosenAt,omitempty"`
@@ -101,7 +104,7 @@ type moveDetail struct {
 	OldRemoving bool       `json:"oldRemoving,omitempty"`
 	OldRemoved  *time.Time `json:"oldRemoved,omitempty"`
 	OldError    string     `json:"oldError,omitempty"`
-	// ForwardEnded: A no longer forwards (endForwards, or Keep A).
+	// ForwardEnded: A no longer forwards (endForwards).
 	ForwardEnded bool `json:"forwardEnded,omitempty"`
 }
 

@@ -913,3 +913,6 @@ func mailStoppedCheck(ctx context.Context, q db.Querier, p deploys.Plan) []deplo
 	}
 	return []deploys.Problem{{What: stop.What(p.Service.Name), Matters: "Mail it sends through those settings stops working.", ToDo: stop.Todo() + ".", Warning: true}}
 }
+
+// The alerts engine hears moves that wait for an owner (#546).
+var _ backups.MoveNotifier = (*alerts.Backups)(nil)

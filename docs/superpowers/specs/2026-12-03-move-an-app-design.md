@@ -704,29 +704,31 @@ view measures volumes. Nothing is removed by itself.
   the old copy's piece, every address is forwarded for 14 days. Visitors'
   own addresses reach B's app as A's, while the forward is used.
 - After the switch, A's quiet time may be over: "move end" ran there (A's
-  helper says when, with a renewal's or a commit's answer), or it holds
-  none for the move and refuses the commit (#1433 review). The move then
-  waits for the owner's choice: B's desired state leaves the environment
-  out (its containers go, its volumes stay), A's never had it since the
-  switch, and A still forwards to B, which answers the addresses with
-  nothing. The owners get an alert ("Choose which copy to keep", an
-  outage), resolved when a copy is chosen. Keep B ends the move with A's
-  volumes kept. Keep A names A's volumes in the parts' settings and
-  running state again, with a new timeline for a database that sends its
-  changes, moves the DNS records back, ends the forward, and keeps B's
-  volumes (on B). The switch records A's volume names (and which were
-  adopted) for this. Nothing is deleted either way. A commit refused for
-  a reason that says nothing of the quiet time (A could not keep it on
-  disk) is tried again on the next round. A Redis pause that lapsed after
-  the disarm refuses the commit the same way (#1433 review 2), and the
-  commit is read against the move's state just before it is sent; a
-  commit answer that comes after the move began waiting changes nothing
-  but marks that A took the switch, and Keep A is then refused with that
-  reason. While the move waits, A's lease is left as it is: A's parts are
-  gone, so an undo then could not give the database its writes back. The
-  choice ends it: after Keep A, A's parts run again and A is asked to give
-  the writes back until it says it did (the move says so meanwhile); after
-  Keep B the undo ends the lease, so A can take another move.
+  helper says when, with a renewal's or a commit's answer), it holds none
+  for the move and refuses the commit, or a Redis pause lapsed after the
+  disarm (#1433 reviews). The move then waits for an owner: B's desired
+  state leaves the environment out (its containers go, its volumes stay),
+  A's never had it since the switch, and A still forwards to B, which
+  answers the addresses with nothing. The owners get an alert ("Keep the
+  copy on B", an outage), resolved when the copy is kept. A's helper is
+  told the move waits (`choose`), so its own alert says so and never asks
+  for "move end". The commit is read against the move's state just before
+  it is sent; a commit answer that comes after the move began waiting
+  changes nothing but marks that A took the switch. A commit refused for a
+  reason that says nothing of the quiet time (A could not keep it on disk)
+  is tried again on the next round.
+- **One choice in 1.8.1: Keep B** (owner, 2026-12-06, after #1433's third
+  review). It keeps the copy on B and A's volumes as the old copy, and
+  ends A's lease with an undo, asked until A answers (A's parts are gone
+  for good there, so nothing is left to give back). Keep A is refused
+  before anything changes: A's database was read-only during the move, so
+  B's copy has its data (at most a cache's or a session store's last
+  writes are not in it), and staying on A after an interrupted switch is
+  not offered yet (#1470: an undo while A has no parts strikes the
+  database's steps without running them, and a commit whose answer was
+  lost can't be undone). The code only Keep A used was removed (the
+  `keepCopy` branch and `keepASettings`); the switch still records A's
+  volume names (`renames`, `adopted`) for #1470.
 - After a move ends with A armed, Stackstead asks A's helper to give the
   writes back until it says it did: three tries at once, then every round
   and whenever A's helper connects, also after a control server restart

@@ -501,7 +501,7 @@ func TestArmAfterTheMoveEndedIsRefused(t *testing.T) {
 // ends the lease with the parts gone, and the next move can arm.
 func TestLapseAfterTheDisarmRefusesTheCommit(t *testing.T) {
 	for _, keepA := range []bool{false, true} {
-		t.Run(map[bool]string{false: "keep B", true: "keep A"}[keepA], func(t *testing.T) {
+		t.Run(map[bool]string{false: "parts gone (keep B)", true: "parts back on A (for #1470)"}[keepA], func(t *testing.T) {
 			w := newLeaseWorld(t)
 			w.arm()
 			w.r.lease.Undo = append([]undoStep{{Kind: undoSQL, ServiceID: "web", Owner: "shop", DB: "orders", SQL: "grant shop_data to shop; alter role shop reset default_transaction_read_only;"}},

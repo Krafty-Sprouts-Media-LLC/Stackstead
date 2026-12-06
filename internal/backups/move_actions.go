@@ -115,14 +115,15 @@ func registerMoveActions(reg *actions.Registry, d *Deps) {
 			}, nil
 		},
 	})
-	// Keep A or Keep B: after "move end" ran on A past the switch, an owner
-	// chooses which copy the app runs from; the other is kept.
+	// Keep the copy on B: after A's quiet time ended past the switch, an
+	// owner keeps the copy on the new server; A's copy is kept, not
+	// deleted. Staying on A (Keep A) is not offered yet (#1470).
 	reg.Register(actions.Definition{
 		Name: "move.keep", Risk: actions.RiskHigh, MinRole: tenancy.RoleOwner,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			var in struct {
 				MoveID uuid.UUID `json:"moveId"`
-				// Server is the server whose copy is kept.
+				// Server is the server whose copy is kept: the new one.
 				Server uuid.UUID `json:"server"`
 				Name   string    `json:"name"`
 			}
@@ -136,19 +137,17 @@ func registerMoveActions(reg *actions.Registry, d *Deps) {
 			if state != moves.StateChoose {
 				return actions.Result{}, actions.Invalid("This move is not waiting for a choice.")
 			}
-			if in.Server != m.from && in.Server != m.to {
-				return actions.Result{}, actions.Invalid("Choose " + m.fromName + " or " + m.toName + ".")
+			if in.Server == m.from {
+				// Refused before anything changes (#1433 review 3).
+				return actions.Result{}, actions.Invalid(keepAWords(m))
+			}
+			if in.Server != m.to {
+				return actions.Result{}, actions.Invalid("Keep the copy on " + m.toName + ".")
 			}
 			if !strings.EqualFold(strings.TrimSpace(in.Name), m.app) {
-				return actions.Result{}, actions.Invalid("Type " + m.app + " to choose its copy.")
+				return actions.Result{}, actions.Invalid("Type " + m.app + " to keep its copy on " + m.toName + ".")
 			}
-			if in.Server == m.from && m.detail.Committed {
-				// A took the switch: its quiet time there is never given
-				// back, so its copy would run read-only (#1433 review 2).
-				return actions.Result{}, actions.Invalid(m.fromName + " took the switch before the choice, so its quiet time there is never given back and " +
-					m.app + " could not write there. Keep the copy on " + m.toName + ".")
-			}
-			summary, err := d.keepCopy(ctx, tx, &m, in.Server == m.from)
+			summary, err := d.keepCopy(ctx, tx, &m)
 			if err != nil {
 				return actions.Result{}, err
 			}
@@ -169,12 +168,19 @@ func registerMoveActions(reg *actions.Registry, d *Deps) {
 						if n, ok := d.Notify.(MoveNotifier); ok {
 							n.MoveChosen(ctx, ws, env)
 						}
-						// A's quiet time ends now (after Keep A, once its
-						// database runs again); undoLeft asks until A says so.
+						// A's quiet time ends now: its parts are gone for
+						// good there. undoLeft asks until A says so.
 						d.undoAgain(ctx, id)
 					})
 				},
 			}, nil
 		},
 	})
+}
+
+// keepAWords says why the copy on the old server can't be kept.
+func keepAWords(m move) string {
+	return "Keep the copy on " + m.toName + ". " + m.fromName + "'s database was read-only during the move, so the copy on " + m.toName +
+		" has its data; at most a cache's or a session store's last writes are not in it. Staying on " + m.fromName +
+		" after an interrupted switch is not offered yet."
 }

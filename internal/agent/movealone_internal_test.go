@@ -198,3 +198,44 @@ func TestMoveEndRefusedAfterACommit(t *testing.T) {
 		t.Fatalf("move end with no helper: %d %q", code, out.String())
 	}
 }
+
+// #1433 review 3: while the move waits for an owner to keep the copy on B
+// in the dashboard, the helper's own alert says so and never names "move
+// end": ending the quiet time by hand there would leave A's database
+// read-only.
+func TestHelperAlertWhileTheMoveWaitsForAChoice(t *testing.T) {
+	sink, url := newTelegramSink(t)
+	w := newLeaseWorld(t)
+	w.tgURL, w.tg = url, []proto.MoveTelegram{{Token: testBotToken, ChatID: "-1001234"}}
+	w.restart()
+	w.arm()
+	if res := w.job(proto.MoveQuietDisarm, proto.MoveQuietJob{}); !res.MoveQuiet.Disarmed {
+		t.Fatalf("disarm: %+v", res.MoveQuiet)
+	}
+	if res := w.job(proto.MoveQuietChoose, proto.MoveQuietJob{}); !res.OK {
+		t.Fatalf("choose: %+v", res)
+	}
+	for range 61 {
+		w.tick(10 * time.Second)
+	}
+	if sink.count() != 1 {
+		t.Fatalf("after 10 minutes, %d alerts", sink.count())
+	}
+	want := "Shop is stopped on A and on B: the move waits for an owner to keep the copy on B in Stackstead's dashboard. The quiet time on A ends once it is kept. Nothing needs doing on this server."
+	if got := sink.sent[0]; got != "/bot"+testBotToken+"/sendMessage -1001234 "+want || strings.Contains(got, "move end") {
+		t.Fatalf("sent %q", got)
+	}
+	if b, err := os.ReadFile(w.r.MotdPath); err != nil || strings.Contains(string(b), "move end") || !strings.Contains(string(b), want) {
+		t.Fatalf("login message %q %v", b, err)
+	}
+	// Kept across a helper restart, and still the lease (nothing undone).
+	w.restart()
+	if !w.leaseOnDisk() || w.r.lease == nil || w.r.lease.Choosing.IsZero() {
+		t.Fatal("the choice was not kept on disk")
+	}
+	// No lease held: the step answers, with nothing to tell.
+	w2 := newLeaseWorld(t)
+	if res := w2.job(proto.MoveQuietChoose, proto.MoveQuietJob{}); !res.OK {
+		t.Fatalf("choose with no lease: %+v", res)
+	}
+}

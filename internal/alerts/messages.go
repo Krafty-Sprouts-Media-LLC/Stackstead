@@ -101,9 +101,9 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			"Mail it sends goes through the workspace's mail service.",
 			"Nothing to do."
 	case KindMoveChoose:
-		return "Copy chosen: " + name,
-			"A copy of " + name + " was chosen, after " + after + ".",
-			name + " runs again from the copy kept; the other copy is kept until you remove it.",
+		return "Copy kept: " + name,
+			"The copy of " + name + " on the new server was kept, after " + after + ".",
+			name + " runs again from it; the copy on the old server is kept until you remove it.",
 			"Nothing to do."
 	case KindCertExpiring:
 		return "Certificate renewed: " + name,

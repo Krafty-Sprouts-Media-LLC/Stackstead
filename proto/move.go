@@ -101,6 +101,10 @@ const (
 	// MoveQuietUndo ends the quiet time: every undo step is run and A is
 	// writable again. Refused once a commit was acknowledged.
 	MoveQuietUndo = "undo"
+	// MoveQuietChoose tells the helper the move waits for an owner to keep
+	// the copy on the new server, in the dashboard: its own alert then
+	// says so, and never asks for "move end" (#1433 review 3).
+	MoveQuietChoose = "choose"
 )
 
 // The lease's times (the design's "Hard time limit, held as a lease").

@@ -95,7 +95,7 @@ const (
 
 	// KindMoveChoose is a move whose quiet time on the old server ended
 	// after the switch: the app runs on neither server until an owner
-	// chooses which copy to keep (#546, #1433 review).
+	// keeps the copy on the new server (#546, #1433 review).
 	KindMoveChoose = "move-choose"
 )
 

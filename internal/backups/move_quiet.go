@@ -243,7 +243,7 @@ func (d *Deps) keepLease(m move) {
 			}
 			if !res.MoveQuiet.Quiet {
 				// A's quiet time is over: before the switch the move is put
-				// back, after it the owner chooses a copy.
+				// back, after it an owner keeps the copy on B.
 				why := res.MoveQuiet.NotQuiet
 				if why == "" {
 					why = "it did not say why"
@@ -327,6 +327,9 @@ func (d *Deps) undoLeft(ctx context.Context, now time.Time, server *uuid.UUID) e
 	if err != nil {
 		return err
 	}
+	if err := d.tellChoose(ctx, server); err != nil {
+		return err
+	}
 	for _, id := range ids {
 		if _, busy := d.undoing.LoadOrStore(id, true); busy {
 			continue
@@ -341,6 +344,47 @@ func (d *Deps) undoLeft(ctx context.Context, now time.Time, server *uuid.UUID) e
 		})
 	}
 	return nil
+}
+
+// tellChoose tells A's helper, for each move that waits for a choice and
+// whose A has not heard it yet, that the move waits for an owner: its own
+// alert then says so instead of asking for "move end" (#1433 review 3).
+func (d *Deps) tellChoose(ctx context.Context, server *uuid.UUID) error {
+	rows, err := d.Pool.Query(ctx, `select m.id from moves m join servers s on s.id = m.from_server and s.removed_at is null
+		where m.state = $1 and coalesce((m.detail->>'armed')::boolean, false) and not coalesce((m.detail->>'chooseTold')::boolean, false)
+		and ($2::uuid is null or m.from_server = $2)`, moves.StateChoose, server)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, busy := d.undoing.LoadOrStore(id, true); busy {
+			continue
+		}
+		d.goRestore(func(ctx context.Context) {
+			defer d.undoing.Delete(id)
+			d.tellChooseOne(ctx, id)
+		})
+	}
+	return nil
+}
+
+// tellChooseOne sends one move's choose to A's helper.
+func (d *Deps) tellChooseOne(ctx context.Context, id uuid.UUID) {
+	m, err := d.loadMove(ctx, id)
+	if err != nil {
+		d.logf("backups: move %s: %v", id, err)
+		return
+	}
+	res, err := d.quietJob(ctx, m.from, proto.MoveQuietJob{MoveID: id.String(), Op: proto.MoveQuietChoose})
+	if err != nil || !res.OK {
+		d.logf("backups: move %s: telling %s the move waits for a choice: %v %s", id, m.fromName, err, res.Message)
+		return
+	}
+	_, _ = d.Pool.Exec(ctx, `update moves set detail = jsonb_set(detail, '{chooseTold}', 'true') where id = $1 and state = $2`, id, moves.StateChoose)
 }
 
 // undoAgain is one more ask for an ended move's quiet time.

@@ -171,7 +171,7 @@ func stillQuiet(from string, res proto.JobResult, err error, runIDs map[string]s
 }
 
 // errChoose is commitOnA's answer when the move now waits for an owner to
-// choose which copy to keep.
+// keep the copy on B.
 var errChoose = errors.New("waiting for a choice")
 
 // errMoveEnded is a switch whose move ended (was stopped) before its
@@ -380,7 +380,7 @@ func (d *Deps) finishMove(ctx context.Context, id uuid.UUID) {
 // The renewals stop once A acknowledges. A helper whose quiet time for the
 // move is over (ended by hand, or none held) may have taken writes since
 // the switch: that is never read as a put back (#1397), and never carried
-// on either; the owner chooses which copy to keep (#1433 review).
+// on either; an owner keeps the copy on B (#1433 review).
 func (d *Deps) commitOnA(ctx context.Context, m *move) string {
 	// Read again just before it is sent: a move that waits for a choice
 	// is never committed (#1433 review 2).
@@ -398,8 +398,8 @@ func (d *Deps) commitOnA(ctx context.Context, m *move) string {
 	case !res.OK && res.MoveQuiet != nil && (res.MoveQuiet.EndedByHand != nil || res.MoveQuiet.NotQuiet != ""):
 		// A's quiet time is over ("move end" ran there, or it holds none
 		// for the move): A may have taken writes while B did too. Nothing
-		// carries on: both servers stop the app and an owner chooses which
-		// copy to keep (#1433 review).
+		// carries on: both servers stop the app and an owner keeps the
+		// copy on B (#1433 review).
 		if d.chooseMove(ctx, m.id, res.MoveQuiet.EndedByHand, cmp.Or(res.MoveQuiet.NotQuiet, res.Message)) {
 			return errChoose.Error()
 		}
@@ -422,7 +422,7 @@ func (d *Deps) commitOnA(ctx context.Context, m *move) string {
 	}
 	if tag.RowsAffected() == 0 {
 		// An answer that came after the move began waiting for a choice:
-		// A committed all the same, so Keep A is refused for it; nothing
+		// A committed all the same, and the mark says so (#1470); nothing
 		// else changes.
 		d.logf("backups: move %s: %s took the commit after the move began waiting for a choice", m.id, m.fromName)
 		_, _ = d.Pool.Exec(ctx, `update moves set detail = jsonb_set(detail, '{committed}', 'true') where id = $1`, m.id)
