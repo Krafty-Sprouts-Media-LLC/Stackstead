@@ -97,7 +97,9 @@ This is the same proof PostgreSQL's test gives (tables), plus each table being r
 **One user per linked app, on its own database.** The user is made as PostgreSQL's is (`databases/users.go`, `username.go`). Unlike PostgreSQL, where the per-app users share the part's database, here each app also has a database of its own, because MySQL grants are per database:
 - **A new link:** `CREATE DATABASE <app>` with the part's character set and collation (section 6).
 - **A link made by an import or a conversion (section 7):** the app is linked to the database it already used (for example `wordpress`), kept under its own name with its data. No empty `<app>` database is made. Which database an app used is read from its own variables (`WORDPRESS_DB_NAME`, `MYSQL_DATABASE`, `MARIADB_DATABASE`, `DB_DATABASE`, or the path of `DATABASE_URL`). When they do not say, the confirm sheet asks the admin to pick it from the databases found, and nothing moves until they have.
-- The link records the database's name (a new column on `database_links`, migration 00141 or later; `names` there is PostgreSQL's list of extra databases, #733, and is not reused), so every later step (grants, variables, the proof, password changes) uses that database, never one guessed from the app's name.
+- **A link holds a list of databases** (a new `databases text[]` column on `database_links`, migration 00141 or later; `names` there is PostgreSQL's list of extra databases, #733, and is not reused). An app that used two databases keeps both: it is granted on each, and the first is the one its variables name. Every later step (grants, variables, the proof, password changes) uses that list, never a name guessed from the app's.
+- **Every database found is assigned.** On an import or a conversion the confirm sheet lists each database with the app (or apps) that use it, read from the variables where they say; the admin assigns the rest, or marks a database "no app uses it". Nothing moves while one is unassigned.
+- **Two apps may share one database.** Each gets its own user, granted on it.
 - `CREATE USER '<app>'@'%' IDENTIFIED BY …`
 - `GRANT ALL ON <that database>.* TO '<app>'@'%'`, so no app can see another's data.
 - The split names and `*_DB_NAME` (below) are set to that database.
@@ -207,30 +209,37 @@ A size change rewrites the file and restarts the part, as Redis's `maxmemory` do
 **The data is never left behind, and the old data is never changed.** If the Compose service names a data volume that already exists on the target server and holds data (a stack that ran there before), the import does not start an empty part. It imports by dump:
 1. The helper refuses while any running container holds that volume, and says to stop the old stack first.
 2. **The exact image the data last ran on.** It reads the image ID of the container that last held the volume (`docker inspect` of the stopped container; Docker keeps it until the container is removed). If that container is gone, or the image is no longer on the server and cannot be pulled by that ID, the import does not guess a version: the service stays an app part on its volume, and the plan says why. A newer server started on an older data folder upgrades it in place (MySQL 8.0.16 and later rewrite the data dictionary on start; MariaDB rewrites its redo log), after which the old stack may never start again.
-3. **A copy, not the volume.** It copies the volume into a throwaway volume (room is checked first: free disk of at least the volume's size) and starts the one-off container of that exact image on the copy, with `--skip-grant-tables --skip-networking`, and on MySQL `--upgrade=NONE`. Crash recovery and anything else the server writes lands on the copy. The old volume is mounted read-only for the copy and is never written.
+3. **A copy, not the volume.** It copies the volume into a throwaway volume (room is checked first, below) and starts the one-off container of that exact image on the copy, with `--skip-grant-tables --skip-networking`, and, on MySQL 8.0.16 and later, `--upgrade=NONE` (older images do not know the option and do not upgrade on start). Crash recovery and anything else the server writes lands on the copy. The old volume is mounted read-only for the copy and is never written.
 4. It dumps every database but the system ones, as in section 2, and removes the throwaway volume.
-5. It restores the dump into the new managed part, links each app to the database it used (section 3), and rewrites definers (below).
-6. **The checks:** the counts match (section 2), and each linked app's user signs in and reads one of its own tables. Only then does the part take the place in the app.
+5. It restores the dump into the new managed part, assigns each database to its apps (section 3), and rewrites definers to each database's owner (below).
+6. **The checks:** the counts match (section 2), and each linked app's user signs in and reads a table in every database assigned to it. Only then does the part take the place in the app.
 - If any step fails, the import stops and says which. The new part and the throwaway volume are removed, and the old volume is untouched.
 - The old volume is never adopted. It is other software's named volume, which #227 never adopts, and its users and passwords are unknown. It stays, and the disk panel's Review lists it for removal.
 - With no existing volume, or an empty one, the part starts new and empty, and the plan says so.
 
+**Room, checked before anything starts** (both the import and the conversion below). A full disk would stop every other part on the server, so the helper refuses, with the numbers, unless the server has free:
+- the volume's size again, for the copy (imports only);
+- the volume's size again, for the dump as it is restored into the new part (the dump streams, so it is not kept on disk, but the restored data is about the size of the old);
+- and a tenth of the disk, or 2 GB if that is more, left over.
+
 **Definers.** Views, triggers, routines and events in a dump carry `DEFINER=` clauses naming the old installation's users. Those users are not made in the new part, so a trigger would fail the app's writes with error 1449.
-- As the dump streams into the new part, each `DEFINER=` clause is rewritten to the user of the app linked to that object's database.
-- An object in a database no app is linked to gets the part's `root@localhost` as definer.
-- The check then reads every view (`SELECT … LIMIT 0`) and lists the routines, triggers and events with their definers; any definer that is not a user of the new part stops the import and names the object.
+- **One owner per database.** For each imported database Stackstead makes a user that owns its objects and can never sign in (`<database>_owner`, `ACCOUNT LOCK`, no password, granted on that database only). Every definer in that database becomes that owner. It does not depend on any app: unlinking an app drops the app's user, never the owner, so another app sharing the database keeps its triggers.
+- **Where the rewrite happens.** Only at the start of a statement: a line that begins with `CREATE` or with a versioned comment (`/*!50003`, `/*!50013`, `/*!50017`, `/*!50106`). A line of row data (`INSERT`) is never changed, so the same text inside a stored value stays as it was.
+- **The check** then reads every view (`SELECT … LIMIT 0`) and lists the routines, triggers and events with their definers; any definer that is not that database's owner stops the import and names the object.
 
-**An existing MariaDB/MySQL app part** is how StacksteadPress runs today. It gets **Make it a managed database**, admins only. The old part is running and Stackstead knows it, so nothing is started on its data folder at all:
-1. The confirm sheet names the databases found, which app is linked to which (section 3; it asks where the variables do not say), the dump's estimated size and the downtime.
-2. The apps linked to the part are stopped, so nothing writes.
-3. The dump is taken from the running old part, in its own container, exactly as its backups already take it (#1428, `agent/sqldump.go`), and streamed into the new managed part. The old part's data folder is not touched.
-4. Links, definers and the checks run as in the import above (counts, then each app's user signs in and reads its own table).
-5. **Only then** are the apps' variables switched to the new part (section 3). Their old variables (for example `WORDPRESS_DB_*`) are replaced only where they pointed at the old part.
-6. The apps start.
+**An existing MariaDB/MySQL app part** is how StacksteadPress runs today. It gets **Make it a managed database**, admins only. The old part is running and Stackstead knows it, so nothing is started on its data folder, and nothing is written to it:
+1. **Before anything:** the old part's root password must be known (its `MARIADB_ROOT_PASSWORD`/`MYSQL_ROOT_PASSWORD`, or the file they name) and must sign in. Without root, the databases cannot be listed nor their routines and events dumped, so the conversion is refused and says why. Room is checked (above).
+2. The confirm sheet names the databases found and assigns each (section 3), names **the apps that will be stopped**, and gives the dump's estimated size and the downtime. The apps are every part of the environment whose variables name the old part's host (its name, or an address of it), and the admin can add others. An app part has no links of its own, so this list is what "its apps" means.
+3. Those apps are stopped.
+4. **The old database is made read-only** for the copy: `SET GLOBAL super_read_only=ON` on MySQL, `read_only=ON` on MariaDB, after its open sessions are ended. A writer the sheet did not list (a cron job, another app, the developer tunnel) is then refused instead of losing its writes at the switch; its refused writes are counted and said on the result.
+5. The dump is taken from the running old part with section 2's own command (`--single-transaction`, the system databases left out, routines, events and triggers), as root, and **streamed** into the new managed part. Nothing is written into the old part's data folder; this is not the backup's dump-to-a-file of #1428, which includes the system database and would overwrite the new part's users.
+6. Links, owners and definers, and the checks run as in the import above (the counts, then each app's user signs in and reads a table in every database assigned to it).
+7. **Only then** are the apps' variables switched to the new part (section 3). Their old variables (for example `WORDPRESS_DB_*`) are replaced only where they pointed at the old part.
+8. **The old part is stopped**, and then the apps start, on the new part.
 
-**If any step fails** (the dump, the restore, the counts, a definer, an app's sign-in): the new part is removed, the apps' variables are left exactly as they were, the old part keeps running, the apps are started again, and Activity says what failed and that nothing changed. The apps never point at an empty or half-filled database, because the variables switch only after every check has passed.
+**If any step fails** (the dump, the restore, the counts, a definer, an app's sign-in): the new part is removed, the apps' variables are left exactly as they were, the old database is made writable again and keeps running, the apps are started again, and Activity says what failed and that nothing changed. The apps never point at an empty or half-filled database, because the variables switch only after every check has passed. If the control server restarts in the middle, the same undo runs when it comes back: a conversion is either finished or undone, never left half done with the old database read-only.
 
-The old part is kept, stopped, with its volume, for 30 days, then removed with a notice. Activity says so. The downtime is the dump and the restore.
+After a conversion that succeeded, the old part is kept, stopped, with its volume, for 30 days, then removed with a notice. Activity says so. The downtime is the dump and the restore.
 
 **Dokploy importer.** MariaDB and MySQL move from "Data needs a step" to managed, "Copied by a dump, then checked", as PostgreSQL does (`importer/mapping.go`, `agent/importcopy.go`). The dump is `mariadb-dump`/`mysqldump` over the move's SSH login into the new part, and the counts are compared. The Dokploy password is kept for root (`CreateWith`). The apps get Stackstead's own per-app users. Each app is linked to the database it used, definers are rewritten, and the same checks run (counts, then each app's user reads its own table), as in the Compose import above. A Dokploy database newer than Stackstead offers stays an app, as today.
 
@@ -283,3 +292,10 @@ Four points, all in imports and conversion (section 7 and section 3's links):
 4. An import never moves a database down a version: a source newer than Stackstead offers stays an app part.
 
 Smaller points for the build are in issue #1442.
+
+## Review, round 2 (2026-12-06), and what changed
+
+1. A conversion dumps with section 2's command, streamed, as root; it is refused when root is not known. It writes nothing into the old data folder.
+2. "Its apps" is defined (the parts whose variables name the old part), the old database is read-only during the copy, and the old part is stopped before the apps start on the new one.
+3. Each imported database has one locked owner as definer; a link holds a list of databases and every database found is assigned; definers are rewritten only at the start of a statement, never in row data.
+4. Room is checked for the copy and the restored data, with a margin, before either path starts.
