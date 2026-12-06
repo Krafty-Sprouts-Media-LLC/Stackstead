@@ -302,7 +302,9 @@ func (d *Deps) undoQuiet(ctx context.Context, m move, why string) string {
 
 // markUndone records that A gave the writes back.
 func (d *Deps) markUndone(ctx context.Context, id uuid.UUID) {
-	if _, err := d.Pool.Exec(ctx, `update moves set detail = jsonb_set(detail, '{undone}', 'true') where id = $1`, id); err != nil {
+	// A move kept on A said it waits for this; nothing else is cleared.
+	if _, err := d.Pool.Exec(ctx, `update moves set detail = jsonb_set(detail, '{undone}', 'true'),
+		error = case when state = $2 then '' else error end where id = $1`, id, moves.StateDone); err != nil {
 		d.logf("backups: move %s: %v", id, err)
 	}
 }
@@ -313,9 +315,11 @@ func (d *Deps) markUndone(ctx context.Context, id uuid.UUID) {
 // ending the move and the undo. A server that is gone is not asked.
 func (d *Deps) undoLeft(ctx context.Context, now time.Time, server *uuid.UUID) error {
 	rows, err := d.Pool.Query(ctx, `select m.id from moves m join servers s on s.id = m.from_server and s.removed_at is null
-		where m.state in ($1, $2) and coalesce((m.detail->>'armed')::boolean, false) and not coalesce((m.detail->>'undone')::boolean, false)
+		where (m.state in ($1, $2) or (m.state = $5 and coalesce(m.detail->>'kept', '') <> ''))
+		and coalesce((m.detail->>'armed')::boolean, false) and not coalesce((m.detail->>'undone')::boolean, false)
+		and not coalesce((m.detail->>'committed')::boolean, false)
 		and ($3::uuid is null or m.from_server = $3) and ($3::uuid is not null or m.updated_at <= $4) order by m.created_at`,
-		moves.StateFailed, moves.StatePutBack, server, now.Add(-moveRetry))
+		moves.StateFailed, moves.StatePutBack, server, now.Add(-moveRetry), moves.StateDone)
 	if err != nil {
 		return err
 	}
@@ -348,6 +352,13 @@ func (d *Deps) undoAgain(ctx context.Context, id uuid.UUID) {
 	}
 	var why string
 	_ = d.Pool.QueryRow(ctx, `select error from moves where id = $1`, id).Scan(&why)
+	if m.detail.Kept != "" {
+		on := m.toName
+		if m.detail.Kept == "A" {
+			on = m.fromName
+		}
+		why = "The copy on " + on + " was kept."
+	}
 	// Why the move ended, without what putBack added about A.
 	for _, left := range []string{" " + m.fromName + " did not answer;", " " + m.fromName + " is giving the writes back;"} {
 		why, _, _ = strings.Cut(why, left)
@@ -358,6 +369,12 @@ func (d *Deps) undoAgain(ctx context.Context, id uuid.UUID) {
 		ws := m.ws
 		_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "move.undone",
 			TargetKind: "environment", TargetID: m.env.String(), Summary: m.app + " is writable on " + m.fromName + " again: its quiet time there ended."})
+		return
+	}
+	if err == nil && !res.OK && res.MoveQuiet != nil && res.MoveQuiet.Committed {
+		// A took the switch: its quiet time ends when its parts are gone,
+		// and is never given back.
+		_, _ = d.Pool.Exec(ctx, `update moves set detail = jsonb_set(detail, '{committed}', 'true') where id = $1`, id)
 		return
 	}
 	d.logf("backups: move %s: asking %s again to end the quiet time: %v %s", id, m.fromName, err, res.Message)

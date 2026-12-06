@@ -367,6 +367,7 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 			if r.ended.MoveID == q.MoveID && r.ended.Why == "committed" {
 				// The move committed and its parts here are gone: there is
 				// nothing to give back, and saying so would be wrong (#1397).
+				res.MoveQuiet.Committed = true
 				return fail("This move was committed: the app runs on the other server now, so nothing here is given back.")
 			}
 			// Nothing to undo, but the move is over here: an arm for it
@@ -435,6 +436,11 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 		case l.Ending != "":
 			out.NotQuiet = "The quiet time here is ending (" + l.Ending + ")."
 			return fail("The quiet time here is ending (" + l.Ending + "), so the move cannot be committed.")
+		case l.Lapse != "":
+			// A Redis pause lapsed (a restart, a pause that failed): writes
+			// got through, so the move must not commit (#1433 review 2).
+			out.NotQuiet = l.Lapse
+			return fail("The quiet time here lapsed (" + strings.TrimSuffix(l.Lapse, ".") + "), so the move cannot be committed.")
 		case !l.disarmed():
 			return fail("The quiet time here was not disarmed, so the move cannot be committed.")
 		default:

@@ -62,7 +62,8 @@ func (d *Deps) chooseMove(ctx context.Context, id uuid.UUID, byHand *time.Time, 
 		"Choose which copy to keep; the other is kept, not deleted.", m.app, hhmm(since), onA, m.toName)
 	raw, _ := json.Marshal(m.detail)
 	now := d.now()
-	tag, err := d.Pool.Exec(ctx, `update moves set state = $2, detail = $3, error = $4, updated_at = $5 where id = $1 and state = $6`,
+	tag, err := d.Pool.Exec(ctx, `update moves set state = $2, detail = $3, error = $4, updated_at = $5 where id = $1 and state = $6
+		and not coalesce((detail->>'committed')::boolean, false)`,
 		id, moves.StateChoose, raw, msg, now, moves.StateSwitched)
 	if err != nil || tag.RowsAffected() == 0 {
 		return false
@@ -167,8 +168,13 @@ func (d *Deps) keepCopy(ctx context.Context, tx pgx.Tx, m *move, keepA bool) (st
 	m.detail.OldBytes, m.detail.OldMeasured = 0, nil
 	m.detail.ForwardUntil, m.detail.ForwardEnded = &now, true
 	raw, _ := json.Marshal(m.detail)
-	if _, err := tx.Exec(ctx, `update moves set state = $2, step = $3, detail = $4, error = '', ended_at = $5, updated_at = $5 where id = $1`,
-		m.id, moves.StateDone, MoveStepDone, raw, now); err != nil {
+	waiting := ""
+	if m.detail.Armed && !m.detail.Undone {
+		// Its database runs again first; then A gives the writes back.
+		waiting = m.app + " can write on " + m.fromName + " once " + m.fromName + " gives the writes back; Stackstead asks until it does."
+	}
+	if _, err := tx.Exec(ctx, `update moves set state = $2, step = $3, detail = $4, error = $6, ended_at = $5, updated_at = $5 where id = $1`,
+		m.id, moves.StateDone, MoveStepDone, raw, now, waiting); err != nil {
 		return "", err
 	}
 	return "Kept " + m.app + " on " + m.fromName + ". The copy on " + m.toName + " is kept until you remove it. " +

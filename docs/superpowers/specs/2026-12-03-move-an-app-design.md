@@ -717,7 +717,16 @@ view measures volumes. Nothing is removed by itself.
   volumes (on B). The switch records A's volume names (and which were
   adopted) for this. Nothing is deleted either way. A commit refused for
   a reason that says nothing of the quiet time (A could not keep it on
-  disk) is tried again on the next round.
+  disk) is tried again on the next round. A Redis pause that lapsed after
+  the disarm refuses the commit the same way (#1433 review 2), and the
+  commit is read against the move's state just before it is sent; a
+  commit answer that comes after the move began waiting changes nothing
+  but marks that A took the switch, and Keep A is then refused with that
+  reason. While the move waits, A's lease is left as it is: A's parts are
+  gone, so an undo then could not give the database its writes back. The
+  choice ends it: after Keep A, A's parts run again and A is asked to give
+  the writes back until it says it did (the move says so meanwhile); after
+  Keep B the undo ends the lease, so A can take another move.
 - After a move ends with A armed, Stackstead asks A's helper to give the
   writes back until it says it did: three tries at once, then every round
   and whenever A's helper connects, also after a control server restart

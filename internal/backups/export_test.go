@@ -73,3 +73,9 @@ func SetBeforeSwitch(fn func(ctx context.Context, id uuid.UUID)) {
 
 // SetMoveRetry sets how long a switched move waits before it is tried again.
 func SetMoveRetry(d time.Duration) { moveRetry = d }
+
+// ChooseMove marks a switched move as waiting for a choice, as A's answer
+// that "move end" ran there at byHand does.
+func (d *Deps) ChooseMove(ctx context.Context, id uuid.UUID, byHand time.Time) bool {
+	return d.chooseMove(ctx, id, &byHand, "")
+}

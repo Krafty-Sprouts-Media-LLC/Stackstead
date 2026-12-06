@@ -492,3 +492,77 @@ func TestArmAfterTheMoveEndedIsRefused(t *testing.T) {
 		t.Fatalf("another move's arm: %+v", res)
 	}
 }
+
+// #1433 review 2: a Redis pause that lapses after the disarm (Redis
+// restarted) refuses the commit, so the control server holds the move for
+// an owner's choice. The lease stays held while both servers stop the app.
+// Keep A brings the parts back first, so the undo gives the writes back for
+// real (the SQL runs, Redis unpaused, the stopped part runs); Keep B's undo
+// ends the lease with the parts gone, and the next move can arm.
+func TestLapseAfterTheDisarmRefusesTheCommit(t *testing.T) {
+	for _, keepA := range []bool{false, true} {
+		t.Run(map[bool]string{false: "keep B", true: "keep A"}[keepA], func(t *testing.T) {
+			w := newLeaseWorld(t)
+			w.arm()
+			w.r.lease.Undo = append([]undoStep{{Kind: undoSQL, ServiceID: "web", Owner: "shop", DB: "orders", SQL: "grant shop_data to shop; alter role shop reset default_transaction_read_only;"}},
+				w.r.lease.Undo...)
+			if res := w.job(proto.MoveQuietDisarm, proto.MoveQuietJob{}); !res.MoveQuiet.Disarmed {
+				t.Fatalf("disarm: %+v", res.MoveQuiet)
+			}
+			w.d.runID = "run-2" // Redis restarted after the disarm
+			w.tick(10 * time.Second)
+			res := w.job(proto.MoveQuietCommit, proto.MoveQuietJob{})
+			if res.OK || res.MoveQuiet.Committed || !strings.Contains(res.MoveQuiet.NotQuiet, "restarted") || w.r.lease.committed() {
+				t.Fatalf("commit after a lapse: %+v %+v", res, res.MoveQuiet)
+			}
+			// Waiting for the choice: neither server runs the app.
+			desired := w.r.desired
+			w.r.mu.Lock()
+			w.r.desired = proto.Desired{Revision: 2}
+			w.r.mu.Unlock()
+			for name := range w.d.cs {
+				_ = w.d.Remove(context.Background(), name)
+			}
+			w.tick(10 * time.Second)
+			if !w.leaseOnDisk() {
+				t.Fatal("the lease ended while the owner chooses")
+			}
+			w.d.mu.Lock()
+			w.d.sql = nil
+			w.d.mu.Unlock()
+			if keepA {
+				desired.Revision = 3
+				w.r.mu.Lock()
+				w.r.desired = desired
+				w.r.mu.Unlock()
+				if err := w.r.Heal(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			res = w.job(proto.MoveQuietUndo, proto.MoveQuietJob{Why: "The copy was kept."})
+			if !res.OK || !res.MoveQuiet.Undone || w.leaseOnDisk() {
+				t.Fatalf("undo after the choice: %+v", res.MoveQuiet)
+			}
+			w.d.mu.Lock()
+			ran := strings.Join(w.d.sql, "\n")
+			w.d.mu.Unlock()
+			if !keepA {
+				if res := w.job(proto.MoveQuietArm, proto.MoveQuietJob{App: "Shop", To: "B", From: "A", ForMs: time.Minute.Milliseconds()}); res.OK {
+					// The same move id is refused once ended; another move arms.
+					t.Fatalf("an arm for the ended move: %+v", res)
+				}
+				q := proto.MoveQuietJob{MoveID: "m2", Op: proto.MoveQuietArm, App: "Shop", To: "B", From: "A", ForMs: time.Minute.Milliseconds()}
+				if res := w.r.RunJob(context.Background(), proto.Job{ID: "j2", Kind: proto.JobMoveQuiet, MoveQuiet: &q}); !res.OK || !res.MoveQuiet.Quiet {
+					t.Fatalf("a second move from A: %+v %+v", res, res.MoveQuiet)
+				}
+				return
+			}
+			if !strings.Contains(ran, "grant shop_data to shop") || !strings.Contains(ran, "reset default_transaction_read_only") {
+				t.Fatalf("the writes were not given back on A: %q", ran)
+			}
+			if w.d.paused || !w.d.running("files") || !w.d.running("web") || !w.d.running("cache") {
+				t.Fatalf("after Keep A: paused %v files %v web %v cache %v", w.d.paused, w.d.running("files"), w.d.running("web"), w.d.running("cache"))
+			}
+		})
+	}
+}

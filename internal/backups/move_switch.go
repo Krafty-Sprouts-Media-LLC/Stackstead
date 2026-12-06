@@ -382,6 +382,15 @@ func (d *Deps) finishMove(ctx context.Context, id uuid.UUID) {
 // the switch: that is never read as a put back (#1397), and never carried
 // on either; the owner chooses which copy to keep (#1433 review).
 func (d *Deps) commitOnA(ctx context.Context, m *move) string {
+	// Read again just before it is sent: a move that waits for a choice
+	// is never committed (#1433 review 2).
+	var state string
+	if err := d.Pool.QueryRow(ctx, `select state from moves where id = $1`, m.id).Scan(&state); err != nil {
+		return sentence(err)
+	}
+	if state != moves.StateSwitched {
+		return errChoose.Error()
+	}
 	res, err := d.quietJob(ctx, m.from, proto.MoveQuietJob{MoveID: m.id.String(), Op: proto.MoveQuietCommit})
 	switch {
 	case err != nil:
@@ -403,12 +412,23 @@ func (d *Deps) commitOnA(ctx context.Context, m *move) string {
 	case res.MoveQuiet == nil || !res.MoveQuiet.Committed:
 		return m.fromName + " did not confirm the switch."
 	}
-	d.stopLease(m.id)
 	m.detail.Committed = true
-	raw, _ := json.Marshal(m.detail)
-	if _, err := d.Pool.Exec(ctx, `update moves set detail = $2, updated_at = $3 where id = $1`, m.id, raw, d.now()); err != nil {
+	// Only the mark is written, and only on a move still switched: what
+	// chooseMove saved is never overwritten.
+	tag, err := d.Pool.Exec(ctx, `update moves set detail = jsonb_set(detail, '{committed}', 'true'), updated_at = $2 where id = $1 and state = $3`,
+		m.id, d.now(), moves.StateSwitched)
+	if err != nil {
 		return sentence(err)
 	}
+	if tag.RowsAffected() == 0 {
+		// An answer that came after the move began waiting for a choice:
+		// A committed all the same, so Keep A is refused for it; nothing
+		// else changes.
+		d.logf("backups: move %s: %s took the commit after the move began waiting for a choice", m.id, m.fromName)
+		_, _ = d.Pool.Exec(ctx, `update moves set detail = jsonb_set(detail, '{committed}', 'true') where id = $1`, m.id)
+		return errChoose.Error()
+	}
+	d.stopLease(m.id)
 	return ""
 }
 

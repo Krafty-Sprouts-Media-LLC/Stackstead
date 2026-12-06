@@ -142,11 +142,17 @@ func registerMoveActions(reg *actions.Registry, d *Deps) {
 			if !strings.EqualFold(strings.TrimSpace(in.Name), m.app) {
 				return actions.Result{}, actions.Invalid("Type " + m.app + " to choose its copy.")
 			}
+			if in.Server == m.from && m.detail.Committed {
+				// A took the switch: its quiet time there is never given
+				// back, so its copy would run read-only (#1433 review 2).
+				return actions.Result{}, actions.Invalid(m.fromName + " took the switch before the choice, so its quiet time there is never given back and " +
+					m.app + " could not write there. Keep the copy on " + m.toName + ".")
+			}
 			summary, err := d.keepCopy(ctx, tx, &m, in.Server == m.from)
 			if err != nil {
 				return actions.Result{}, err
 			}
-			from, to, ws, env := m.from, m.to, m.ws, m.env
+			from, to, ws, env, id := m.from, m.to, m.ws, m.env, m.id
 			return actions.Result{
 				Output:   map[string]any{"kept": in.Server},
 				Activity: activity.Entry{Summary: summary, TargetKind: "environment", TargetID: m.env.String()},
@@ -163,6 +169,9 @@ func registerMoveActions(reg *actions.Registry, d *Deps) {
 						if n, ok := d.Notify.(MoveNotifier); ok {
 							n.MoveChosen(ctx, ws, env)
 						}
+						// A's quiet time ends now (after Keep A, once its
+						// database runs again); undoLeft asks until A says so.
+						d.undoAgain(ctx, id)
 					})
 				},
 			}, nil
