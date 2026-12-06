@@ -19,6 +19,20 @@ var errReadOnly = errors.New("this volume is read-only, so nothing can be change
 // volume's files are the only thing this server shows (decision 0021).
 var errNoLinks = errors.New("links cannot be made over SFTP here")
 
+// MaxPath is the longest path taken, in bytes: longer ones are refused, so
+// every change fits one Activity line (os.Root itself has no such limit).
+const MaxPath = 4096
+
+var errLongPath = errors.New("this path is too long")
+
+// tooLong refuses a request whose path or target is over MaxPath.
+func tooLong(r *sftp.Request) error {
+	if len(r.Filepath) > MaxPath || len(r.Target) > MaxPath {
+		return errLongPath
+	}
+	return nil
+}
+
 // volumeFS answers SFTP requests on one folder, opened as an os.Root:
 // every path is resolved inside it, so neither ".." nor a symlink (one the
 // app made, too) leads out of it.
@@ -46,6 +60,9 @@ func shown(p string) string {
 }
 
 func (v *volumeFS) Fileread(r *sftp.Request) (io.ReaderAt, error) {
+	if err := tooLong(r); err != nil {
+		return nil, err
+	}
 	f, err := v.root.Open(rel(r.Filepath))
 	if err != nil {
 		return nil, err
@@ -74,6 +91,9 @@ func (v *volumeFS) OpenFile(r *sftp.Request) (sftp.WriterAtReaderAt, error) {
 func (v *volumeFS) openWrite(r *sftp.Request) (*written, error) {
 	if v.readOnly {
 		return nil, errReadOnly
+	}
+	if err := tooLong(r); err != nil {
+		return nil, err
 	}
 	fl := r.Pflags()
 	mode := 0
@@ -108,36 +128,34 @@ func (v *volumeFS) openWrite(r *sftp.Request) (*written, error) {
 		_ = f.Close()
 		return nil, errors.New("only files can be written")
 	}
-	return &written{File: f, path: shown(r.Filepath), changed: v.changed, created: fl.Creat || fl.Trunc}, nil
+	w := &written{File: f, path: shown(r.Filepath), changed: v.changed}
+	if fl.Creat || fl.Trunc {
+		w.tell() // made or emptied: told now, before any byte
+	}
+	return w, nil
 }
 
-// written is a file open for writing: it tells changed once, when it is
-// closed, if anything was written (or it was made or emptied).
+// written is a file open for writing: it tells changed once, as soon as it
+// is made or emptied or its first byte is written, so a change is told even
+// when the session is cut before the file is closed.
 type written struct {
 	*os.File
 	path    string
 	changed func(op, path, to string)
-	created bool
-	mu      sync.Mutex
-	wrote   bool
+	once    sync.Once
+}
+
+func (w *written) tell() {
+	w.once.Do(func() {
+		if w.changed != nil {
+			w.changed("write", w.path, "")
+		}
+	})
 }
 
 func (w *written) WriteAt(b []byte, off int64) (int, error) {
-	w.mu.Lock()
-	w.wrote = true
-	w.mu.Unlock()
+	w.tell()
 	return w.File.WriteAt(b, off)
-}
-
-func (w *written) Close() error {
-	err := w.File.Close()
-	w.mu.Lock()
-	tell := w.wrote || w.created
-	w.mu.Unlock()
-	if tell && w.changed != nil {
-		w.changed("write", w.path, "")
-	}
-	return err
 }
 
 func (v *volumeFS) Filecmd(r *sftp.Request) error {
@@ -148,6 +166,9 @@ func (v *volumeFS) Filecmd(r *sftp.Request) error {
 	}
 	if v.readOnly {
 		return errReadOnly
+	}
+	if err := tooLong(r); err != nil {
+		return err
 	}
 	var op, to string
 	switch r.Method {
@@ -242,6 +263,9 @@ func (v *volumeFS) setstat(p string, r *sftp.Request) error {
 }
 
 func (v *volumeFS) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
+	if err := tooLong(r); err != nil {
+		return nil, err
+	}
 	p := rel(r.Filepath)
 	switch r.Method {
 	case "List":
@@ -276,6 +300,9 @@ func (v *volumeFS) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 
 // Lstat answers lstat without following a final link.
 func (v *volumeFS) Lstat(r *sftp.Request) (sftp.ListerAt, error) {
+	if err := tooLong(r); err != nil {
+		return nil, err
+	}
 	st, err := v.root.Lstat(rel(r.Filepath))
 	if err != nil {
 		return nil, err

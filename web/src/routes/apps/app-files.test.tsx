@@ -460,6 +460,22 @@ describe('the SFTP card (#815)', () => {
 		expect(toasts()).toContainEqual(['SFTP off for media', 'Anyone connected was disconnected.'])
 	})
 
+	it('says plainly when the server may still answer after turning off', async () => {
+		const closing =
+			"The server's helper is not connected, so SFTP may still answer there until it connects again. It ends by itself at 13 Dec 12:00 UTC."
+		api('admin', {
+			[`GET ${SFTP}`]: { body: on },
+			[`DELETE ${SFTP}`]: { body: { ok: true, sftp: { ...off, closing } } },
+		})
+		renderAt('/w1/apps/p1/files')
+		await userEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
+		const card = (await screen.findByText(/For FileZilla or a script/)).closest(
+			'[data-v7="f7-sftp"]',
+		) as HTMLElement
+		expect(within(card).getByRole('alert')).toHaveTextContent(closing)
+		expect(toasts()).toContainEqual(['SFTP off for media', closing])
+	})
+
 	it('gives a developer no buttons, and says when the server has not started it', async () => {
 		api('developer', {
 			[`GET ${SFTP}`]: { body: { ...on, canTurn: false, running: false, problem: 'port 2222 is taken' } },

@@ -30,9 +30,16 @@ Drawing: `redesign/v7/views/tools7.js` `tabFiles7` and `redesign/v7/views/files.
 - `web/e2e/v7-match.mjs` (CI job `v7-match`, `web/e2e/v7/files.mjs`) at 1536 and 1920, word by word and property by property: a volume list and a folder, a folder inside it, a text file open, an empty folder, an upload in progress, the question before deleting, an error, and an app with no files on its server. The dev seed's helpers do not run, so the Files API answers with the drawing's own folders, sizes and days, and the backup policy is the drawing's (each night at 02:00, kept 14 days).
 - `go test ./internal/api -run TestFiles`, `tsc -b`, `biome check src`, `vitest run`, `npm run build`.
 
+## SFTP card (#815, 2026-12-06)
+
+- **Built, as drawn** (`web/src/routes/apps/SftpCard.tsx`, design `docs/decisions/0021-sftp-one-volume.md`): "SFTP for {volume}" with Off, or "On until {date}", the drawing's words and Turn on for 7 days; once on, Host, Port, User and Sign in, and Turn off. The toasts are the drawing's ("SFTP on for media", "Until 5 December. Every login and change is in Activity."; "SFTP off for media", "Anyone connected was disconnected.").
+- **Only owners and admins** get the buttons; everyone who sees the tab sees whether it is on.
+- **The sign-in is shown once**, in the drawing's question box (`.dlg`): the private key to download, or the password to copy. The card never shows it again.
+- The check compares the card off (in every state's rail) and on (state `sftp-on`).
+
 ## Left out
 
-- **SFTP** (the drawing's "SFTP for media" card, Turn on for 7 days): the backend has no SFTP, so the card is not drawn.
+Nothing of the drawing.
 
 ## Kept different, for the owner's OK
 
@@ -49,6 +56,10 @@ Drawing: `redesign/v7/views/tools7.js` `tabFiles7` and `redesign/v7/views/files.
 11. A save is not locked against the app itself writing the same file in the moment between the helper's version check and its write. The check and the write use one open file, so the window is tiny, but an app writing at that instant could still lose its change or ours. Taking a lock would not help, as apps do not take Stackstead's locks.
 12. The question box pops in from 2% of its height lower, not 4px. This is the drawing's own `.dlg` motion (`@keyframes dlg-pop { from { transform: translate(-50%, -48%) scale(.98) } }`, `redesign/v7/app.css`: centred at -50%, so it starts 2% lower); the 4px is the drawing's menus and hints (`menu-pop`, `pop`). The live box is placed by flex rather than by translate(-50%), so it starts at `translateY(2%)`, which is the same distance.
 
+13. The SFTP card shows two things the drawing doesn't, which the owner's brief asks for: the server's host key fingerprint (a "Host key" line, so FileZilla's first "unknown host" question can be checked), and a line under the details saying what it runs as and that the port is open only while it is on (a firewall in front of the server must allow it). When the server's helper has not started it, a line says why.
+14. "or with a password", beside Turn on for 7 days: the password sign-in the design offers after the key (decision 0021, question 3). The drawing has the key only.
+15. A server whose helper is too old for SFTP shows "Update this server's helper to use SFTP." in place of the button.
+
 ## For the release notes
 
-An app has a Files tab: the folders it keeps on its server, to browse, upload to, download, rename, delete (it asks first) and edit text files in place.
+An app has a Files tab: the folders it keeps on its server, to browse, upload to, download, rename, delete (it asks first) and edit text files in place. An owner or admin can turn on SFTP for one folder for 7 days, for FileZilla or a script, with a key (or a password) made for it and shown once.

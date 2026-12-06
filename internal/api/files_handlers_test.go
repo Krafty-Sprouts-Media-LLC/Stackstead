@@ -40,10 +40,14 @@ type fakeFiles struct {
 	free    int64 // what stat says is free on the volume's disk
 	old     bool  // a helper from before the Files guards (#1234)
 	noSFTP  bool  // a helper from before SFTP (#815)
+	away    bool  // the helper is not connected
 }
 
 // Hello is the helper's hello: it keeps the Files guards unless old.
 func (f *fakeFiles) Hello(uuid.UUID) (proto.Hello, bool) {
+	if f.away {
+		return proto.Hello{}, false
+	}
 	return proto.Hello{Caps: &proto.HelperCaps{InWindow: true, FilesGuard: !f.old, SFTP: !f.noSFTP}}, true
 }
 

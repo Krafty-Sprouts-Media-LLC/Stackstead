@@ -264,3 +264,47 @@ func TestSFTP_ActivityRecordsWhatTheServerSays(t *testing.T) {
 		t.Fatalf("refused %v", got)
 	}
 }
+
+func TestSFTP_OffSaysWhenTheServerMayStillAnswer(t *testing.T) {
+	e, f, owner, ws, svc := newFilesEnv(t)
+	if code, out := e.do(owner, "POST", filesPath(ws, svc, "/sftp?volume=data"), nil); code != 201 {
+		t.Fatalf("on = %d %v", code, out)
+	}
+	// The helper is away: turning off is recorded, and the card says the
+	// server may still answer until it is back.
+	f.away = true
+	code, out := e.do(owner, "DELETE", filesPath(ws, svc, "/sftp?volume=data"), nil)
+	card, _ := out["sftp"].(map[string]any)
+	if msg, _ := card["closing"].(string); code != 200 || card["on"] != false || !strings.Contains(msg, "not connected") {
+		t.Fatalf("off = %d %v", code, out)
+	}
+	f.away = false
+	if _, out := e.do(owner, "GET", filesPath(ws, svc, "/sftp?volume=data"), nil); out["closing"] != nil {
+		t.Fatalf("closing with the helper back and not running it: %v", out)
+	}
+}
+
+func TestSFTP_AVolumeMadeReadOnlyIsServedReadOnly(t *testing.T) {
+	e, _, owner, ws, svc := newFilesEnv(t)
+	if code, out := e.do(owner, "POST", filesPath(ws, svc, "/sftp?volume=data"), nil); code != 201 {
+		t.Fatalf("on = %d %v", code, out)
+	}
+	server := sftpServer(t, e, svc)
+	if as := forServer(t, e, server); len(as) != 1 || as[0].ReadOnly {
+		t.Fatalf("before %+v", as)
+	}
+	code, out := e.do(owner, "PATCH", "/api/v1/workspaces/"+ws+"/services/"+svc+"/settings", map[string]any{"Settings": map[string]any{"volumes": []map[string]any{
+		{"name": "data", "path": "/data", "readOnly": true}, {"name": "ro", "path": "/ro", "readOnly": true}}}})
+	if code != 200 {
+		t.Fatalf("settings = %d %v", code, out)
+	}
+	if as := forServer(t, e, server); len(as) != 1 || !as[0].ReadOnly {
+		t.Fatalf("a volume made read-only is still served writable: %+v", as)
+	}
+	// A volume taken off the part is no longer served.
+	e.do(owner, "PATCH", "/api/v1/workspaces/"+ws+"/services/"+svc+"/settings", map[string]any{"Settings": map[string]any{"volumes": []map[string]any{
+		{"name": "ro", "path": "/ro", "readOnly": true}}}})
+	if as := forServer(t, e, server); len(as) != 0 {
+		t.Fatalf("a volume taken off is still served: %+v", as)
+	}
+}

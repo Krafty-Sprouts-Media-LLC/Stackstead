@@ -31,6 +31,8 @@ import (
 type SFTPDriver interface {
 	StartSFTP(ctx context.Context, s docker.SFTPSpec) error
 	SFTPContainers(ctx context.Context) ([]docker.SFTPContainer, error)
+	// StopSFTP stops one, ending its sessions; its output can still be read.
+	StopSFTP(ctx context.Context, name string) error
 	RemoveSFTP(ctx context.Context, name string) error
 	VolumeDir(ctx context.Context, name string) (string, error)
 	HasImage(ctx context.Context, ref string) bool
@@ -56,7 +58,7 @@ type sftpKeeper struct {
 	mu        sync.Mutex
 	loaded    bool
 	saved     sftpSaved
-	following map[string]context.CancelFunc // container name -> its follower
+	following map[string]*follower // container name -> its follower
 	out       chan struct{}
 	states    []proto.SFTPState // at the last heal
 }
@@ -78,7 +80,7 @@ func (r *Reconciler) setSFTPStates(st []proto.SFTPState) {
 
 func (r *Reconciler) sftpK() *sftpKeeper {
 	r.sftpOnce.Do(func() {
-		r.sftp = &sftpKeeper{following: map[string]context.CancelFunc{}, out: make(chan struct{}, 1)}
+		r.sftp = &sftpKeeper{following: map[string]*follower{}, out: make(chan struct{}, 1)}
 	})
 	k := r.sftp
 	k.mu.Lock()
@@ -171,34 +173,68 @@ func (r *Reconciler) followSFTP(ctx context.Context, name, accessID string) {
 	}
 	since := k.saved.Seen[accessID]
 	fctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	k.following[name] = cancel
+	f := &follower{cancel: cancel, done: make(chan struct{})}
+	k.following[name] = f
 	k.mu.Unlock()
 	if !since.IsZero() {
 		since = since.Add(time.Nanosecond)
 	}
 	lines, err := r.Driver.Logs(fctx, name, since, true)
 	if err != nil {
-		r.stopFollowing(name)
+		close(f.done)
+		r.forgetFollower(name, f)
 		r.Logf("Could not read what SFTP %s says: %v", accessID, err)
 		return
 	}
 	go func() {
-		defer r.stopFollowing(name)
+		defer r.forgetFollower(name, f)
+		defer close(f.done)
 		for l := range lines {
 			r.sftpLine(accessID, l)
 		}
 	}()
 }
 
-func (r *Reconciler) stopFollowing(name string) {
+// follower reads one SFTP container's output; done closes when it has
+// read all of it.
+type follower struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// forgetFollower drops f, once it has ended, unless another follower took its place.
+func (r *Reconciler) forgetFollower(name string, f *follower) {
 	k := r.sftpK()
 	k.mu.Lock()
-	cancel := k.following[name]
-	delete(k.following, name)
-	k.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	if k.following[name] == f {
+		delete(k.following, name)
 	}
+	k.mu.Unlock()
+	f.cancel()
+}
+
+// sftpDrain is how long the output of an SFTP container that was stopped
+// is read before it is removed: its last changes are told too.
+const sftpDrain = 3 * time.Second
+
+// removeSFTP ends an SFTP container: it is stopped at once (its sessions
+// end), what it said last is read, and it is removed.
+func (r *Reconciler) removeSFTP(ctx context.Context, sd SFTPDriver, name string) error {
+	stopErr := sd.StopSFTP(ctx, name)
+	k := r.sftpK()
+	k.mu.Lock()
+	f := k.following[name]
+	k.mu.Unlock()
+	if f != nil {
+		if stopErr == nil {
+			select {
+			case <-f.done:
+			case <-time.After(sftpDrain):
+			}
+		}
+		r.forgetFollower(name, f)
+	}
+	return sd.RemoveSFTP(ctx, name)
 }
 
 // sftpDir holds the settings files, readable by root only; each file in it
@@ -273,8 +309,7 @@ func (r *Reconciler) healSFTP(ctx context.Context, d proto.Desired) error {
 			byName[c.Name] = c
 			continue
 		}
-		r.stopFollowing(c.Name)
-		if err := sd.RemoveSFTP(ctx, c.Name); err != nil {
+		if err := r.removeSFTP(ctx, sd, c.Name); err != nil {
 			errs = append(errs, fmt.Errorf("could not remove %s: %w", c.Name, err))
 			continue
 		}
@@ -339,8 +374,7 @@ func (r *Reconciler) runSFTP(ctx context.Context, sd SFTPDriver, a proto.SFTPAcc
 	}
 	if have.Name != "" {
 		// Changed or stopped: replaced, which ends its sessions.
-		r.stopFollowing(name)
-		if err := sd.RemoveSFTP(ctx, name); err != nil {
+		if err := r.removeSFTP(ctx, sd, name); err != nil {
 			return fmt.Errorf("could not remove the old SFTP container: %w", err)
 		}
 	}

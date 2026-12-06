@@ -184,6 +184,8 @@ export interface Sftp {
 	lasts: string
 	runsAs: string
 	firewall?: string
+	/** Turned off, but the server may still answer it: why, in words. */
+	closing?: string
 }
 
 const sftpBase = (ws: string, id: string, volume: string) => `${base(ws, id)}/sftp?${q(volume)}`
@@ -204,4 +206,4 @@ export const sftpOn = (ws: string, id: string, volume: string, auth: 'key' | 'pa
 
 /** Turns SFTP off at once, ending every open session. */
 export const sftpOff = (ws: string, id: string, volume: string) =>
-	api(sftpBase(ws, id, volume), { method: 'DELETE' })
+	api<{ sftp?: Sftp }>(sftpBase(ws, id, volume), { method: 'DELETE' })

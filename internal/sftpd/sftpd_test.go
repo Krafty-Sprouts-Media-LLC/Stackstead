@@ -94,7 +94,9 @@ func serve(t *testing.T, cfg func(*Config, ssh.Signer)) *rig {
 	go func() { r.done <- s.Serve(ctx, ln) }()
 	t.Cleanup(func() {
 		cancel()
-		<-r.done
+		if err := <-r.done; err != nil {
+			t.Errorf("Serve: %v", err)
+		}
 	})
 	return r
 }
@@ -430,5 +432,44 @@ func TestSFTP_SettingsNeedOneWayIn(t *testing.T) {
 		if err := s.Prepare(); err == nil {
 			t.Fatalf("%+v was taken", c)
 		}
+	}
+}
+
+// #815 review: a write is told as soon as it starts, so one cut off before
+// its file is closed is still told; and a path too long to tell is refused.
+func TestSFTP_WriteIsToldBeforeClose(t *testing.T) {
+	r := serve(t, nil)
+	c, _ := r.client(t)
+	f, err := c.OpenFile("/early.txt", os.O_WRONLY|os.O_CREATE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	told := false
+	for !told && time.Now().Before(deadline) {
+		for _, e := range r.seen() {
+			told = told || e.Kind == EventChange && e.Op == "write" && e.Path == "/early.txt"
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !told {
+		t.Fatalf("an open write was not told: %+v", r.seen())
+	}
+	_ = f.Close()
+	n := 0
+	for _, e := range r.seen() {
+		if e.Op == "write" && e.Path == "/early.txt" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("told %d times", n)
+	}
+	long := "/" + strings.Repeat("d", MaxPath)
+	if err := c.Mkdir(long); err == nil {
+		t.Fatal("a path over MaxPath was taken")
 	}
 }

@@ -61,9 +61,13 @@ export function SftpCard({ ws, service, volume }: { ws: string; service: string;
 	const turnOff = async () => {
 		setBusy(true)
 		try {
-			await sftpOff(ws, service, volume)
-			refresh()
-			say(`SFTP off for ${volume}`, 'Anyone connected was disconnected.')
+			const out = await sftpOff(ws, service, volume)
+			refresh(out?.sftp)
+			say(
+				`SFTP off for ${volume}`,
+				out?.sftp?.closing ? out.sftp.closing : 'Anyone connected was disconnected.',
+				out?.sftp?.closing ? 'bad' : undefined,
+			)
 		} catch (err) {
 			say(
 				`SFTP is still on for ${volume}`,
@@ -129,6 +133,11 @@ export function SftpCard({ ws, service, volume }: { ws: string; service: string;
 					<p data-v7="f7-sftp-p" className="text-note text-ink-3">
 						For FileZilla or a script. Only this folder, your SSH key, off by itself after 7 days.
 					</p>
+					{s.closing && (
+						<p role="alert" className="text-note text-err-ink">
+							{s.closing}
+						</p>
+					)}
 					{s.canTurn && !s.helper && (
 						<p className="text-note text-ink-3">Update this server’s helper to use SFTP.</p>
 					)}

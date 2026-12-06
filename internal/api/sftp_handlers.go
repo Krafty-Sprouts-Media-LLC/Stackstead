@@ -33,6 +33,9 @@ type sftpView struct {
 	Lasts    string `json:"lasts"`              // how long it stays on
 	RunsAs   string `json:"runsAs"`             // who files are made as
 	Firewall string `json:"firewall,omitempty"` // what the server's firewall does
+	// Closing says SFTP was turned off but the server may still answer it:
+	// its helper has not removed it yet, or is not connected.
+	Closing string `json:"closing,omitempty"`
 }
 
 func (s *server) mountSFTP(h func(string, http.HandlerFunc)) {
@@ -68,7 +71,11 @@ func (s *server) sftpView(r *http.Request, t filesvc.Target) (sftpView, error) {
 		return v, err
 	}
 	a, err := sftpaccess.On(r.Context(), s.Pool, workspaceFrom(r), t.Service.ID, t.Name, now)
-	if err != nil || a == nil {
+	if err != nil {
+		return v, err
+	}
+	if a == nil {
+		v.Closing, err = s.sftpClosing(r, t, now)
 		return v, err
 	}
 	v.On, v.Port, v.User, v.Auth, v.HostKey = true, a.Port, a.User, a.Auth, a.Fingerprint
@@ -84,6 +91,40 @@ func (s *server) sftpView(r *http.Request, t filesvc.Target) (sftpView, error) {
 		}
 	}
 	return v, nil
+}
+
+// sftpClosing says when SFTP turned off may still answer on the server.
+func (s *server) sftpClosing(r *http.Request, t filesvc.Target, now time.Time) (string, error) {
+	last, err := sftpaccess.LastOff(r.Context(), s.Pool, workspaceFrom(r), t.Service.ID, t.Name, now)
+	if err != nil || last == nil {
+		return "", err
+	}
+	until := last.Until.UTC().Format("2 Jan 15:04 UTC")
+	if !s.sftpConnected(t.Server) {
+		return "The server's helper is not connected, so SFTP may still answer there until it connects again. It ends by itself at " + until + ".", nil
+	}
+	if s.Engine != nil {
+		if act, ok := s.Engine.Actual(t.Server); ok {
+			for _, st := range act.SFTP {
+				if st.ID == last.ID.String() && st.Running {
+					return "Turning off on the server.", nil
+				}
+			}
+		}
+	}
+	return "", nil
+}
+
+func (s *server) sftpConnected(server uuid.UUID) bool {
+	if s.Files == nil {
+		return false
+	}
+	hellos, ok := s.Files.Hub.(filesvc.Helloer)
+	if !ok {
+		return false
+	}
+	_, ok = hellos.Hello(server)
+	return ok
 }
 
 // sftpState is the card: SFTP off, or on with its connection details (never
@@ -161,5 +202,12 @@ func (s *server) sftpOff(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
+	out := map[string]any{"ok": true}
+	// The card as it is now: it says so when the server may still answer.
+	if t, err := filesvc.Resolve(r.Context(), s.Pool, x, r.URL.Query().Get("volume")); err == nil {
+		if v, err := s.sftpView(r, t); err == nil {
+			out["sftp"] = v
+		}
+	}
+	writeJSON(w, 200, out)
 }

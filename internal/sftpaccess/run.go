@@ -16,7 +16,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -48,16 +47,12 @@ func Ends(ctx context.Context, pool *pgxpool.Pool, push func(ctx context.Context
 			rows.Close()
 			return nil, err
 		}
-		st := next
-		if live != nil {
-			st = live
-		}
 		switch {
 		case !until.After(now):
 			x.why = "ended by itself after 7 days"
 		case envServer != x.server:
 			x.why = "ended: the app moved to another server"
-		case !hasVolume(env, st, x.volume, dockerVolume):
+		case !hasVolume(env, next, live, x.volume, dockerVolume):
 			x.why = "ended: the volume is no longer the app's"
 		default:
 			continue
@@ -93,16 +88,9 @@ func Ends(ctx context.Context, pool *pgxpool.Pool, push func(ctx context.Context
 	return servers, nil
 }
 
-func hasVolume(env uuid.UUID, st *services.Settings, name, docker string) bool {
-	if st == nil {
-		return false
-	}
-	for _, v := range st.Volumes {
-		if v.Name == name && deploys.PartVolume(env, v) == docker {
-			return true
-		}
-	}
-	return false
+func hasVolume(env uuid.UUID, next, live *services.Settings, name, docker string) bool {
+	_, ok := currentVolume(env, next, live, name, docker)
+	return ok
 }
 
 // Run turns off ended SFTP every minute and records refused sign-ins, until

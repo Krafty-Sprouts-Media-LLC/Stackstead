@@ -147,6 +147,27 @@ func (d *Driver) SFTPContainers(ctx context.Context) ([]SFTPContainer, error) {
 	return out, nil
 }
 
+// StopSFTP stops an SFTP container at once (2 seconds, then killed), which
+// ends its sessions; it stays, so its last output can be read.
+func (d *Driver) StopSFTP(ctx context.Context, name string) error {
+	in, err := d.c.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
+	if cerrdefs.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if in.Container.Config == nil || in.Container.Config.Labels[LabelManaged] != "true" || in.Container.Config.Labels[LabelSFTP] == "" {
+		return fmt.Errorf("container %s: %w", name, ErrNotManaged)
+	}
+	grace := 2
+	_, err = d.c.ContainerStop(ctx, in.Container.ID, client.ContainerStopOptions{Timeout: &grace})
+	if cerrdefs.IsNotFound(err) {
+		return nil
+	}
+	return err
+}
+
 // RemoveSFTP removes an SFTP container at once, ending its sessions. One
 // that is gone already is done; a container that is not an SFTP one is
 // refused.

@@ -75,6 +75,8 @@ Three layers, each enough on its own for the cases tested:
   - when the part or the volume is removed;
   - when the app moves to another server.
 - **A server whose helper is too old** to know SFTP is refused with a sentence asking to update the helper.
+- **The program ends itself** at the end of its 7 days, from its own settings, even if the helper never hears that SFTP was turned off (a control server that is down). Docker doesn't start it again; the helper starts it again only while it is listed and not ended.
+- **The card says when it isn't running:** the helper reports each listed SFTP as running, or why not (a port another program holds), and the card shows it.
 
 ### Activity
 

@@ -25,6 +25,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/filesvc"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -85,13 +86,30 @@ func On(ctx context.Context, q db.Querier, ws, service uuid.UUID, volume string,
 	return &a, nil
 }
 
+// LastOff is the volume's SFTP last turned off, when it would still be in
+// its 7 days: the server may not have ended it yet (its helper away).
+func LastOff(ctx context.Context, q db.Querier, ws, service uuid.UUID, volume string, now time.Time) (*Access, error) {
+	a, err := scanAccess(q.QueryRow(ctx, `select `+accessCols+` from sftp_access
+		where workspace_id = $1 and service_id = $2 and volume = $3 and turned_off_at is not null and expires_at > $4
+		order by turned_off_at desc limit 1`, ws, service, volume, now))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
 // hostAAD binds a sealed host key to its access.
 func hostAAD(id uuid.UUID) string { return "sftp-host-key:" + id.String() }
 
 // ForServer is every volume the server answers SFTP for now: on, not
-// ended, and its part still on that server.
+// ended, and its part still on that server and mounting it. A volume made
+// read-only since SFTP was turned on is served read-only from then on.
 func ForServer(ctx context.Context, q db.Querier, box *secrets.Box, server uuid.UUID, now time.Time) ([]proto.SFTPAccess, error) {
-	rows, err := q.Query(ctx, `select a.id, a.docker_volume, a.read_only, a.port, a.username, a.public_key, a.password_hash, a.host_key_sealed, a.expires_at
+	rows, err := q.Query(ctx, `select a.id, a.docker_volume, a.read_only, a.port, a.username, a.public_key, a.password_hash, a.host_key_sealed, a.expires_at,
+			a.volume, s.environment_id, s.settings, s.live_settings
 		from sftp_access a join services s on s.id = a.service_id join environments e on e.id = s.environment_id
 		where a.server_id = $1 and e.server_id = $1 and a.turned_off_at is null and a.expires_at > $2
 		order by a.id`, server, now)
@@ -108,9 +126,18 @@ func ForServer(ctx context.Context, q db.Querier, box *secrets.Box, server uuid.
 	var rs []row
 	for rows.Next() {
 		var x row
-		if err := rows.Scan(&x.id, &x.a.Volume, &x.a.ReadOnly, &x.a.Port, &x.a.User, &x.a.AuthorizedKey, &x.a.PasswordHash, &x.sealed, &x.until); err != nil {
+		var name string
+		var env uuid.UUID
+		var next, live *services.Settings
+		if err := rows.Scan(&x.id, &x.a.Volume, &x.a.ReadOnly, &x.a.Port, &x.a.User, &x.a.AuthorizedKey, &x.a.PasswordHash, &x.sealed, &x.until,
+			&name, &env, &next, &live); err != nil {
 			return nil, err
 		}
+		v, ok := currentVolume(env, next, live, name, x.a.Volume)
+		if !ok {
+			continue // no longer the part's: Ends turns it off
+		}
+		x.a.ReadOnly = x.a.ReadOnly || v.ReadOnly
 		rs = append(rs, x)
 	}
 	if err := rows.Err(); err != nil {
@@ -126,6 +153,24 @@ func ForServer(ctx context.Context, q db.Querier, box *secrets.Box, server uuid.
 		out = append(out, x.a)
 	}
 	return out, nil
+}
+
+// currentVolume is the part's volume name as its settings say now (live,
+// else the next deploy's), when it is still the Docker volume served.
+func currentVolume(env uuid.UUID, next, live *services.Settings, name, docker string) (services.Volume, bool) {
+	st := next
+	if live != nil {
+		st = live
+	}
+	if st == nil {
+		return services.Volume{}, false
+	}
+	for _, v := range st.Volumes {
+		if v.Name == name && deploys.PartVolume(env, v) == docker {
+			return v, true
+		}
+	}
+	return services.Volume{}, false
 }
 
 // UserName is the SFTP user of a part's volume: <part>-<volume>, in

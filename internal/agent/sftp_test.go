@@ -59,6 +59,19 @@ func (s *sftpDocker) SFTPContainers(context.Context) ([]docker.SFTPContainer, er
 	return out, nil
 }
 
+func (s *sftpDocker) StopSFTP(_ context.Context, name string) error {
+	s.smu.Lock()
+	defer s.smu.Unlock()
+	if c := s.sftp[name]; c != nil {
+		c.Running = false
+	}
+	if ch := s.lines[name]; ch != nil {
+		close(ch) // its output ends with it
+		delete(s.lines, name)
+	}
+	return nil
+}
+
 func (s *sftpDocker) RemoveSFTP(_ context.Context, name string) error {
 	s.smu.Lock()
 	defer s.smu.Unlock()

@@ -238,7 +238,11 @@ const sftpCardOn = [
 	{ name: 'f7-sftp-h', draw: '.f7-sftp .h' },
 	{ name: 'f7-sftp-tag', draw: '.f7-sftp .h .tag', live: '[data-v7="f7-sftp-h"] > span:last-child' },
 	{ name: 'f7-sftp-dl', draw: '.f7-sftp dl' },
-	{ name: 'f7-sftp-row', draw: '.f7-sftp dl > div:first-child', live: '[data-v7="f7-sftp-dl"] > :first-child' },
+	{
+		name: 'f7-sftp-row',
+		draw: '.f7-sftp dl > div:first-child',
+		live: '[data-v7="f7-sftp-dl"] > :first-child',
+	},
 	{ name: 'f7-sftp-dt', draw: '.f7-sftp dl dt', live: '[data-v7="f7-sftp-dl"] dt' },
 	{ name: 'f7-sftp-dd', draw: '.f7-sftp dl dd', live: '[data-v7="f7-sftp-dl"] dd' },
 	{ name: 'f7-sftp-btn', draw: '.f7-sftp > .btn' },

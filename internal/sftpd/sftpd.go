@@ -16,6 +16,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -136,8 +137,29 @@ func (s *Server) refused(c ssh.ConnMetadata) error {
 
 func (s *Server) tell(e Event) {
 	if s.Events != nil {
-		s.Events(e)
+		s.Events(fit(e))
 	}
+}
+
+// eventMax is the longest event line, in bytes: the helper reads lines of
+// up to 16 KiB, and a longer one would be lost, with its Activity entry.
+const eventMax = 12 << 10
+
+// fit shortens a path that would make the event's line too long (each odd
+// byte can take 6 in JSON), keeping its start, so the change is still told.
+func fit(e Event) Event {
+	if b, err := json.Marshal(e); err == nil && len(b) <= eventMax {
+		return e
+	}
+	cut := func(p string) string {
+		if len(p) <= 1000 {
+			return p
+		}
+		p = strings.ToValidUTF8(p[:1000], "")
+		return p + "…"
+	}
+	e.Path, e.To = cut(e.Path), cut(e.To)
+	return e
 }
 
 func hostOf(a net.Addr) string {

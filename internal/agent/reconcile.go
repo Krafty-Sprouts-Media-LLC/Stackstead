@@ -409,6 +409,12 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	}
 
 	var errs []error
+	// SFTP to one volume (#815), first, so one turned off ends at once,
+	// not after the slower steps below: every container listed runs, every
+	// other one goes.
+	if err := r.healSFTP(ctx, d); err != nil {
+		errs = append(errs, err)
+	}
 	if r.PreviewBuilder != nil {
 		if err := r.PreviewBuilder.Rewall(ctx); err != nil {
 			errs = append(errs, err)
@@ -562,11 +568,6 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		if err := pc.RemovePreviews(ctx, nets, vols, envs); err != nil {
 			errs = append(errs, err)
 		}
-	}
-	// SFTP to one volume (#815): every container listed runs, every other
-	// one goes.
-	if err := r.healSFTP(ctx, d); err != nil {
-		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
