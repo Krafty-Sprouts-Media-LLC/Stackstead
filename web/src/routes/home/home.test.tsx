@@ -474,6 +474,37 @@ describe('Home, V7', () => {
 	})
 })
 
+describe('Home, the Stackstead fact (home7)', () => {
+	it('says how far an update has gone, and has no What changes? (the drawing has none on Home)', async () => {
+		api({
+			'GET /api/v1/admin/updates': {
+				body: {
+					running: '0.8.0',
+					channel: 'rc',
+					offer: null,
+					progress: { version: '0.8.1', step: 'backing up', error: '' },
+				},
+			},
+		})
+		renderAt('/w1')
+		const rest = await screen.findByLabelText('And the rest')
+		expect(await within(rest).findByText('Updating, 50%')).toBeInTheDocument()
+		expect(within(rest).queryByText('What changes?')).not.toBeInTheDocument()
+	})
+
+	it('an offer says it is ready, with Update now beside it', async () => {
+		api({
+			'GET /api/v1/admin/updates': {
+				body: { running: '0.8.0', channel: 'rc', offer: { version: '0.8.1' } },
+			},
+		})
+		renderAt('/w1')
+		const rest = await screen.findByLabelText('And the rest')
+		expect(await within(rest).findByText(/0\.8\.1 is ready/)).toBeInTheDocument()
+		expect(within(rest).getByRole('link', { name: 'Update now' })).toBeInTheDocument()
+	})
+})
+
 describe('Home, review fixes', () => {
 	it('says nothing is all clear while it is still looking', () => {
 		expect(headline(0, false, true)).toBe('Looking at everything…')
