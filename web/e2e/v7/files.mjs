@@ -81,11 +81,36 @@ const VOLUMES = {
  * check before an upload finds the name there). Each upload's bytes are counted
  * in `sentBytes`, so a check can prove none went before a refusal.
  */
+/** The SFTP card (#815): off as the drawing starts, and on once turned on. */
+const sftpOn = { on: false }
+const SFTP_OFF = {
+	on: false,
+	canTurn: true,
+	helper: true,
+	host: 'apps-01.kraftysprouts.app',
+	readOnly: false,
+	lasts: '7 days',
+	runsAs: 'the owner of the volume’s top folder, with no other rights',
+	firewall:
+		'Docker opens the port only while SFTP is on. A firewall in front of the server, such as a cloud security group, must allow it too.',
+}
+const SFTP_ON = {
+	...SFTP_OFF,
+	on: true,
+	port: 2222,
+	user: 'teme-media',
+	auth: 'key',
+	until: '2026-12-05T20:00:00Z',
+	hostKey: 'SHA256:3tT9oB2n0q0bQ8yQZbNnX3Cw0vSgk7XwqB5r9cV1aZo',
+	running: true,
+}
+
 /** Bytes the live page sent as uploads, across the check. */
 const sentBytes = { n: 0 }
 
 function filesAPI(how) {
 	return async (page) => {
+		sftpOn.on = false
 		const names = new Map()
 		await page.route(/\/api\/v1\/workspaces\/[^/]+\/services\/[^/]+\/files(\/[a-z-]+)?(\?|$)/, async (r) => {
 			const url = new URL(r.request().url())
@@ -117,6 +142,15 @@ function filesAPI(how) {
 				sentBytes.n += r.request().postDataBuffer()?.length ?? 0
 				if (how === 'hang') return // the bytes are still going
 				return r.fulfill({ status: 204 })
+			}
+			if (sub === 'sftp') {
+				// The drawing's card: off, then on until 5 December on apps-01 (#815).
+				if (r.request().method() === 'POST') sftpOn.on = true
+				if (r.request().method() === 'DELETE') sftpOn.on = false
+				const card = sftpOn.on ? SFTP_ON : SFTP_OFF
+				if (r.request().method() === 'POST')
+					return r.fulfill({ status: 201, json: { sftp: card, privateKey: 'not a real key' } })
+				return r.fulfill({ json: card })
 			}
 			if (sub === 'content')
 				return r.fulfill({ json: { content: path === 'robots.txt' ? ROBOTS : '*\n!.gitignore' } })
@@ -190,8 +224,36 @@ const rail = [
 	{ name: 'l7-nm', draw: '.f7 .l7-f.on .nm', live: '[data-v7="l7-f-on"] [data-v7="l7-nm"]' },
 	{ name: 'l7-n', draw: '.f7 .l7-f.on .n', live: '[data-v7="l7-f-on"] [data-v7="l7-n"]' },
 	{ name: 'l7-f', draw: '.f7 .l7-f:not(.on)', except: SIZE },
+	{ name: 'f7-sftp', draw: '.f7-sftp' },
+	{ name: 'f7-sftp-h', draw: '.f7-sftp .h' },
+	{ name: 'f7-sftp-tag', draw: '.f7-sftp .h .tag', live: '[data-v7="f7-sftp-h"] > span:last-child' },
+	{ name: 'f7-sftp-p', draw: '.f7-sftp > p.small' },
+	{ name: 'f7-sftp-btn', draw: '.f7-sftp > .btn' },
 	{ name: 'l7-note', draw: '.f7 .l7-rail > .l7-note', live: '[data-v7="l7-rail"] > [data-v7="l7-note"]' },
 ]
+
+/** The SFTP card once turned on (the drawing's sftpOn): how to connect, and Turn off. */
+const sftpCardOn = [
+	{ name: 'f7-sftp', draw: '.f7-sftp' },
+	{ name: 'f7-sftp-h', draw: '.f7-sftp .h' },
+	{ name: 'f7-sftp-tag', draw: '.f7-sftp .h .tag', live: '[data-v7="f7-sftp-h"] > span:last-child' },
+	{ name: 'f7-sftp-dl', draw: '.f7-sftp dl' },
+	{ name: 'f7-sftp-row', draw: '.f7-sftp dl > div:first-child', live: '[data-v7="f7-sftp-dl"] > :first-child' },
+	{ name: 'f7-sftp-dt', draw: '.f7-sftp dl dt', live: '[data-v7="f7-sftp-dl"] dt' },
+	{ name: 'f7-sftp-dd', draw: '.f7-sftp dl dd', live: '[data-v7="f7-sftp-dl"] dd' },
+	{ name: 'f7-sftp-btn', draw: '.f7-sftp > .btn' },
+]
+const turnSftpOn = {
+	draw: async (p) => {
+		await p.click('.f7-sftp [data-act="sftpOn"]')
+		await p.waitForTimeout(300)
+	},
+	live: async (p) => {
+		await p.getByRole('button', { name: 'Turn on for 7 days' }).click()
+		await p.getByRole('button', { name: 'Done' }).click()
+		await p.waitForTimeout(600)
+	},
+}
 
 /** The bar over the folder. */
 const bar = [
@@ -473,6 +535,12 @@ export const files7 = {
 					live: '[data-v7="f7-table"] > [data-v7="f7-row"]:nth-child(4)',
 				},
 			],
+		},
+		{
+			name: 'sftp-on',
+			prepareDraw: turnSftpOn.draw,
+			prepareLive: turnSftpOn.live,
+			elements: [...sftpCardOn, ...toast],
 		},
 		{
 			name: 'text-open',
