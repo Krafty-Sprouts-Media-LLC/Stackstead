@@ -530,6 +530,15 @@ func withComposeVars(env []envLine, parts []Part) []envLine {
 				unreadable[n] = d
 			}
 		}
+		// A command or entrypoint written with ${NAME} is filled in at each
+		// deploy (#1427): its variables are offered, with the file's default.
+		for _, w := range commandWords(x) {
+			r := services.Interpolate(w, func(string) (string, bool) { return "", false })
+			names = append(names, r.Uses...)
+			for n, d := range r.Defaults {
+				typedDefaults[n] = append(typedDefaults[n], [2]string{x.Name, strings.TrimSpace(d)})
+			}
+		}
 		for _, n := range names {
 			if !have[n] {
 				have[n] = true
@@ -735,7 +744,18 @@ func markRequired(vars []Var, parts []Part) {
 		if x.Planned == nil || x.madeAs() == KindLeftOut || x.madeAs() == KindDatabase {
 			continue
 		}
-		for _, n := range x.Planned.Settings.RequiredVars {
+		// A command's ${NAME:?message} is required too: Compose refuses to
+		// start without it (#1427).
+		required := slices.Clone(x.Planned.Settings.RequiredVars)
+		for _, w := range commandWords(x) {
+			for _, m := range requiredMessage.FindAllStringSubmatch(w, -1) {
+				required = append(required, m[1])
+				if msg := strings.TrimSpace(m[2]); msg != "" && reason[m[1]] == "" {
+					reason[m[1]] = msg
+				}
+			}
+		}
+		for _, n := range slices.Compact(required) {
 			if x.KeepAs != "" {
 				reqFor[n] = append(reqFor[n], x.Name)
 				continue
@@ -843,6 +863,22 @@ func secretName(name string) bool {
 		}
 	}
 	return false
+}
+
+// commandWords are a part's entrypoint and command when its Compose file
+// writes them to be filled in (#1427).
+func commandWords(x Part) []string {
+	if x.Planned == nil {
+		return nil
+	}
+	var out []string
+	if x.Planned.Settings.FillEntrypoint {
+		out = append(out, x.Planned.Settings.EntrypointWords()...)
+	}
+	if x.Planned.Settings.FillCommand {
+		out = append(out, x.Planned.Settings.CommandWords()...)
+	}
+	return out
 }
 
 // typedVars are the settings a part's Compose file writes with a variable,

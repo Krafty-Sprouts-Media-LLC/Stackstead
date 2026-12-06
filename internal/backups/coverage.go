@@ -26,7 +26,6 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 )
 
-// Coverage states.
 // What backup_runs.dump and ServiceCoverage.Dump say (#1428).
 const (
 	DumpDone    = "dump"    // proto.DumpedDump
@@ -34,6 +33,7 @@ const (
 	DumpMissing = "missing" // asked, and the helper did not: an older helper
 )
 
+// Coverage states.
 const (
 	StateCovered  = "covered"
 	StateOnePlace = "one-place"
