@@ -7,7 +7,12 @@ package github
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
 	"strconv"
+	"strings"
+	"time"
 )
 
 // PullRequest is the part of a pull request previews read.
@@ -69,4 +74,115 @@ func (a *Access) Pull(ctx context.Context, installationID, repoID int64, number 
 	}
 	p, err := app.Client.Pull(ctx, tok, repoID, number)
 	return p, a.refused(app, installationID, err)
+}
+
+// OpenPull is one open pull request, as the daily check reads it.
+type OpenPull struct {
+	Number int `json:"number"`
+	Head   struct {
+		SHA string `json:"sha"`
+	} `json:"head"`
+	Base struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
+}
+
+// maxOpenPages bounds the daily check's paging: 50 pages of 100.
+const maxOpenPages = 50
+
+// OpenPulls lists the open pull requests of the repository with id
+// repoID, every page (decision 0019, "The daily check"). etag is the one
+// a previous read returned: when GitHub answers 304 to it, unchanged is
+// true and nothing else is returned, and the read counts against no rate
+// limit. An etag is only returned when the list fits on one page.
+func (c *Client) OpenPulls(ctx context.Context, tok string, repoID int64, etag string) (list []OpenPull, newETag string, unchanged bool, err error) {
+	base := strings.TrimRight(c.API, "/") + "/repositories/" + strconv.FormatInt(repoID, 10) + "/pulls?state=open&per_page=100&page="
+	for page := 1; page <= maxOpenPages; page++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+strconv.Itoa(page), nil)
+		if err != nil {
+			return nil, "", false, err
+		}
+		req.Header.Set("Accept", "application/vnd.github+json")
+		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+		req.Header.Set("User-Agent", "Stackstead")
+		req.Header.Set("Authorization", token(tok))
+		if page == 1 && etag != "" {
+			req.Header.Set("If-None-Match", etag)
+		}
+		hc := c.HTTP
+		if hc == nil {
+			hc = http.DefaultClient
+		}
+		resp, err := hc.Do(req)
+		if err != nil {
+			return nil, "", false, fmt.Errorf("could not reach GitHub: %w", err)
+		}
+		if page == 1 && resp.StatusCode == http.StatusNotModified {
+			_ = resp.Body.Close()
+			return nil, etag, true, nil
+		}
+		if resp.StatusCode >= 300 {
+			e := errorOf(resp, time.Now())
+			_ = resp.Body.Close()
+			return nil, "", false, e
+		}
+		var got []OpenPull
+		err = json.NewDecoder(resp.Body).Decode(&got)
+		_ = resp.Body.Close()
+		if err != nil {
+			return nil, "", false, fmt.Errorf("GitHub's list of pull requests could not be read: %w", err)
+		}
+		list = append(list, got...)
+		if !strings.Contains(resp.Header.Get("Link"), `rel="next"`) {
+			if page == 1 {
+				newETag = resp.Header.Get("ETag")
+			}
+			return list, newETag, false, nil
+		}
+	}
+	return nil, "", false, fmt.Errorf("the repository has more than %d open pull requests", maxOpenPages*100)
+}
+
+// OpenPulls lists a repository's open pull requests as the installation.
+func (a *Access) OpenPulls(ctx context.Context, installationID, repoID int64, etag string) ([]OpenPull, string, bool, error) {
+	app, tok, err := a.as(ctx, installationID)
+	if err != nil {
+		return nil, "", false, err
+	}
+	list, newETag, unchanged, err := app.Client.OpenPulls(ctx, tok, repoID, etag)
+	return list, newETag, unchanged, a.refused(app, installationID, err)
+}
+
+// PreviewComment writes a pull request's one preview comment (decision
+// 0019, "What the pull request is told"): a new one when id is 0, else it
+// edits comment id; one deleted on GitHub meanwhile is written anew. It
+// returns the comment's id. Pull requests take issue comments, which the
+// app's pull_requests write permission allows.
+func (c *Client) PreviewComment(ctx context.Context, tok string, repoID int64, number int, id int64, body string) (int64, error) {
+	repo := "/repositories/" + strconv.FormatInt(repoID, 10)
+	in := map[string]string{"body": body}
+	var out struct {
+		ID int64 `json:"id"`
+	}
+	if id != 0 {
+		err := c.do(ctx, http.MethodPatch, repo+"/issues/comments/"+strconv.FormatInt(id, 10), token(tok), in, &out)
+		if !IsNotFound(err) {
+			if err == nil && out.ID == 0 {
+				out.ID = id
+			}
+			return out.ID, err
+		}
+	}
+	err := c.do(ctx, http.MethodPost, repo+"/issues/"+strconv.Itoa(number)+"/comments", token(tok), in, &out)
+	return out.ID, err
+}
+
+// PreviewComment writes a preview comment as the installation.
+func (a *Access) PreviewComment(ctx context.Context, installationID, repoID int64, number int, id int64, body string) (int64, error) {
+	app, tok, err := a.as(ctx, installationID)
+	if err != nil {
+		return 0, err
+	}
+	got, err := app.Client.PreviewComment(ctx, tok, repoID, number, id, body)
+	return got, a.refused(app, installationID, err)
 }

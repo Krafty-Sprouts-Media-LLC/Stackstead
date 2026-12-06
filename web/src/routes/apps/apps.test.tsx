@@ -590,7 +590,11 @@ describe('one app', () => {
 				body: {
 					previews: [
 						row(61, 'waiting_approval', { outside: true, outsideReason: 'from a fork' }),
-						row(12, 'running', { environmentId: 'e9', address: 'web-pr-12.booking.app' }),
+						row(12, 'running', {
+							environmentId: 'e9',
+							address: 'web-pr-12.booking.app',
+							commentProblem: 'GitHub answered 403: Resource not accessible by integration',
+						}),
 					],
 				},
 			},
@@ -608,6 +612,11 @@ describe('one app', () => {
 			'href',
 			'https://github.com/acme/booking/pull/61/files',
 		)
+		expect(
+			within(sec).getByText(
+				'Comment not posted: GitHub answered 403: Resource not accessible by integration',
+			),
+		).toBeInTheDocument()
 		expect(screen.queryByText(/does not run previews yet/)).toBeNull()
 		await userEvent.click(within(sec).getByRole('button', { name: 'Allow this commit' }))
 		await userEvent.click(await screen.findByRole('button', { name: 'Allow this commit' }))

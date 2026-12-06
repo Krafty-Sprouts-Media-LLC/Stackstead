@@ -54,6 +54,8 @@ export type Preview = {
 	openedAt: string
 	removeAt: string | null
 	note?: string
+	/** Why GitHub refused the pull request's comment, until it is written. */
+	commentProblem?: string
 	/** Where its copy answers, once it has one. */
 	address?: string
 }

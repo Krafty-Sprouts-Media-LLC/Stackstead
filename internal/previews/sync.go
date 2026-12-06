@@ -75,8 +75,18 @@ type Engine struct {
 	// Deploy deploys a preview's copy at its commit
 	// (deploys.Engine.DeployPreview). Nil: copies are made but not deployed.
 	Deploy func(ctx context.Context, ws, env uuid.UUID, sha string) (uuid.UUID, error)
-	Now    func() time.Time
-	Logf   func(string, ...any)
+	// Comment writes a pull request's one preview comment
+	// (github.Access.PreviewComment). Nil: pull requests are told nothing.
+	Comment func(ctx context.Context, installationID, repoID int64, number int, id int64, body string) (int64, error)
+	// DetailsURL is a deployment's page in the dashboard, linked from the
+	// comment on a private repository.
+	DetailsURL func(ws, dep uuid.UUID) string
+	// Open lists a repository's open pull requests for the daily check
+	// (github.Access.OpenPulls). Nil: each pull request is read on its own
+	// once a day instead.
+	Open func(ctx context.Context, installationID, repoID int64, etag string) ([]github.OpenPull, string, bool, error)
+	Now  func() time.Time
+	Logf func(string, ...any)
 }
 
 func (e *Engine) now() time.Time {
@@ -199,9 +209,13 @@ func (e *Engine) Run(ctx context.Context) {
 	for {
 		e.SyncDue(ctx)
 		e.CopiesDue(ctx)
+		e.Comments(ctx)
 		if time.Since(last) >= 15*time.Second {
 			if err := e.Tick(ctx); err != nil {
 				e.logf("previews: %v", err)
+			}
+			if err := e.DailyCheck(ctx); err != nil {
+				e.logf("previews: the daily check: %v", err)
 			}
 			last = time.Now()
 		}
@@ -632,9 +646,15 @@ func (e *Engine) Tick(ctx context.Context) error {
 	// Each pull request is read at least daily, so a missed delivery
 	// catches up (owner's review of #1378, 5); one whose old copy was just
 	// deleted to be remade is read at once, to ask for its approval.
+	// With the daily check (DailyCheck), one call per repository covers
+	// them, and a pull request is read on its own only when it has not.
+	every := 24 * time.Hour
+	if e.Open != nil {
+		every = readEvery
+	}
 	if _, err := e.Pool.Exec(ctx, `update previews set sync_due = true
 		where not sync_due and (read_at < $1 and (state <> 'closed' or environment_id is not null) or remake and environment_id is null)`,
-		now.Add(-24*time.Hour)); err != nil {
+		now.Add(-every)); err != nil {
 		return err
 	}
 	// A same-numbered pull request of the repository previews now come
