@@ -236,7 +236,7 @@ func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part stri
 			if len(into) == 0 {
 				into = m.Volumes
 			}
-			res, rerr := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: snap, Into: &proto.RestoreTarget{Volumes: into}})
+			res, rerr := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: snap, Into: &proto.RestoreTarget{Volumes: into, Over: x.over}})
 			if rerr != nil {
 				if isNoRoom(rerr.Error()) {
 					return found, noRoomReason(ctx, d, x.detail.Server, rerr.Error()), true, nil
@@ -253,6 +253,21 @@ func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part stri
 		live, err := deploys.RunningOf(ctx, d.Pool, d.Box, m.Live)
 		if err != nil || live == nil {
 			return found, "", false, fmt.Errorf("%s has no running settings to copy", m.Name)
+		}
+		// Redis loads its data when it starts: it goes in place first, as a
+		// restore's copies get it (#546 found restore tests started empty).
+		if snap := m.Points[PartDatabase]; snap != "" && proto.RedisLike(m.Engine) {
+			var data string
+			for _, v := range m.Volumes {
+				data = v
+			}
+			if _, rerr := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: snap, Into: &proto.RestoreTarget{
+				Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}, Volumes: map[string]string{"data": data}}}); rerr != nil {
+				if isNoRoom(rerr.Error()) {
+					return found, noRoomReason(ctx, d, x.detail.Server, rerr.Error()), true, nil
+				}
+				return found, "", false, rerr
+			}
 		}
 		ds := deploys.TestCopy(*live, m.Copy.String(), m.Name+"-restore-"+x.detail.Suffix, x.ID, m.Volumes)
 		if ds.CPU == 0 || ds.CPU > 1 {

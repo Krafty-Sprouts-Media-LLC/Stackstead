@@ -85,7 +85,7 @@ func setup(t *testing.T) *world {
 	w.backup(w.db, "database", 60*time.Second, 1<<30)
 	w.c = &movecheck.Checker{Pool: pool, Jobs: w.h,
 		Hello: func(id uuid.UUID) (proto.Hello, bool) {
-			return proto.Hello{Caps: &proto.HelperCaps{MoveCheck: w.newest[id], MoveLease: w.newest[id]}}, w.connected[id]
+			return proto.Hello{Caps: &proto.HelperCaps{MoveCheck: w.newest[id], MoveLease: w.newest[id], MoveRestore: w.newest[id]}}, w.connected[id]
 		},
 		Resolve: func(_ context.Context, host string) ([]net.IP, error) {
 			if ips, ok := w.names[host]; ok {

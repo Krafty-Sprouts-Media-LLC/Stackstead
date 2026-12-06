@@ -562,3 +562,29 @@ func (d *Deps) testChannel(ctx context.Context, tx pgx.Tx, c actions.Call, ch Ch
 	return actions.Result{Output: map[string]any{"ok": true, "ports": ports},
 		Activity: activity.Entry{Summary: "Sent a test message through " + ch.Name + "; it is on", TargetKind: "notification-channel", TargetID: ch.ID.String()}}, nil
 }
+
+// TelegramChat is one Telegram channel's bot token and chat, opened.
+type TelegramChat struct{ Token, ChatID string }
+
+// TelegramChannels are a workspace's Telegram channels that are on and not
+// paused, with their bot tokens opened: a move gives them to the helper of
+// the server it leaves, which tells the owners itself when Stackstead is
+// gone (#546). A channel whose token can't be opened is left out.
+func TelegramChannels(ctx context.Context, q db.Querier, box *secrets.Box, ws uuid.UUID) ([]TelegramChat, error) {
+	list, err := Channels(ctx, q, &ws)
+	if err != nil {
+		return nil, err
+	}
+	var out []TelegramChat
+	for _, ch := range list {
+		if ch.Kind != KindTelegram || !ch.On || ch.PausedAt != nil || len(ch.SecretSealed) == 0 || ch.Config["chatId"] == "" {
+			continue
+		}
+		b, err := box.Open(ch.SecretSealed, channelAAD(ch.ID))
+		if err != nil {
+			continue
+		}
+		out = append(out, TelegramChat{Token: string(b), ChatID: ch.Config["chatId"]})
+	}
+	return out, nil
+}

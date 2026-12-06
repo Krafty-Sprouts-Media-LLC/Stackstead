@@ -101,6 +101,9 @@ func (r *Reconciler) restoreJob(ctx context.Context, res proto.JobResult, b *pro
 			stored = append(stored, s)
 		}
 		slices.Sort(stored)
+		if b.Into.Over {
+			return r.restoreOver(ctx, res, b, pw, stored, fail)
+		}
 		args := []string{"restore", b.SnapshotID, "--target", "/"}
 		var mounts []docker.Mount
 		for _, s := range stored {
@@ -521,4 +524,26 @@ func keyspaceKeys(info string) (int64, error) {
 		return 0, fmt.Errorf("redis did not list its keys: %q", strings.TrimSpace(info))
 	}
 	return n, nil
+}
+
+// restoreOver restores each volume's files over the volume it names, which
+// holds an earlier copy (a move's last copy, #546): restic writes what
+// changed and, with --delete, removes what the point lacks. Each volume is
+// restored on its own, with the volume as the target, so --delete never
+// reaches past it.
+func (r *Reconciler) restoreOver(ctx context.Context, res proto.JobResult, b *proto.BackupJob, pw []byte, stored []string,
+	fail func(string, ...any) proto.JobResult) proto.JobResult {
+	for _, s := range stored {
+		to := b.Into.Volumes[s]
+		if err := r.Driver.EnsureVolume(ctx, to, map[string]string{"stackstead.restore": "true"}); err != nil {
+			return fail("Could not make the volume %s: %v", to, err)
+		}
+		args := []string{"restore", b.SnapshotID + ":/data/" + s, "--target", "/data/" + s, "--delete"}
+		mounts := []docker.Mount{{Volume: to, Target: "/data/" + s}}
+		if _, err := r.Restic.Run(ctx, b.Repo, pw, args, mounts, nil, io.Discard); err != nil {
+			return fail("Could not restore the files over the copy: %s", resticMessage(err))
+		}
+	}
+	res.Backup.Saved = &proto.BackupSaved{Files: r.countSnapshotFiles(ctx, b.Repo, pw, b.SnapshotID)}
+	return res
 }

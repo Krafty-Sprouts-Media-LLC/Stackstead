@@ -720,6 +720,37 @@ func TestRestoreVolumesIntoNewVolumes(t *testing.T) {
 	}
 }
 
+// #546: a move's last copy restores each volume over the copy it already
+// holds, with the volume as restic's target, so --delete removes only what
+// the point lacks in that volume.
+func TestRestoreOverACopyDeletesWithinEachVolume(t *testing.T) {
+	h := restoreWorld(t, 100<<30, 1<<30)
+	res := h.job(proto.JobBackupRestore, proto.BackupJob{SnapshotID: "abcd1234", Into: &proto.RestoreTarget{Over: true,
+		Volumes: map[string]string{"ss-vol-a-data": "ss-vol-a-data-rqwert", "ss-vol-a-up": "ss-vol-a-up-rqwert"}}})
+	if !res.OK {
+		t.Fatalf("restore failed: %s", res.Message)
+	}
+	rs := h.f.find("restore")
+	if len(rs) != 2 {
+		t.Fatalf("restores = %d, want one per volume", len(rs))
+	}
+	for i, want := range []struct{ stored, to string }{{"ss-vol-a-data", "ss-vol-a-data-rqwert"}, {"ss-vol-a-up", "ss-vol-a-up-rqwert"}} {
+		c := rs[i]
+		if got := strings.Join(c.o.Cmd, " "); got != "restore --retry-lock 30m abcd1234:/data/"+want.stored+" --target /data/"+want.stored+" --delete" {
+			t.Fatalf("args = %q", got)
+		}
+		var data []docker.Mount
+		for _, m := range c.o.Mounts {
+			if strings.HasPrefix(m.Target, "/data") {
+				data = append(data, m)
+			}
+		}
+		if len(data) != 1 || data[0].Volume != want.to || data[0].Target != "/data/"+want.stored || data[0].ReadOnly {
+			t.Fatalf("mounts = %+v", data)
+		}
+	}
+}
+
 func TestRestorePostgresPipesDump(t *testing.T) {
 	h := restoreWorld(t, 100<<30, 1<<30)
 	h.d.execOut = func(cmd []string) (string, bool) {

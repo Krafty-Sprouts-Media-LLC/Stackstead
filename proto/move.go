@@ -213,6 +213,10 @@ type MoveLeaseState struct {
 	Lapse string `json:"lapse,omitempty"`
 }
 
+// RestoresOver reports whether the helper restores files over a copy's
+// volumes (HelperCaps.MoveRestore).
+func (h Hello) RestoresOver() bool { return h.Caps != nil && h.Caps.MoveRestore }
+
 // HoldsMoveLeases reports whether the helper answers JobMoveQuiet
 // (HelperCaps.MoveLease).
 func (h Hello) HoldsMoveLeases() bool { return h.Caps != nil && h.Caps.MoveLease }

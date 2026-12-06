@@ -40,6 +40,11 @@ const (
 	MoveStepImages  = "images"
 	MoveStepRestore = "restore"
 	MoveStepCopied  = "copied"
+	// Steps 5 and 6 (move_quiet.go).
+	MoveStepQuiet       = "quiet"
+	MoveStepLastBackup  = "last-backup"
+	MoveStepLastRestore = "last-restore"
+	MoveStepRestored    = "restored"
 )
 
 // movePoll is how often a move looks at its backups; a test shortens it.
@@ -53,6 +58,14 @@ type moveDetail struct {
 	// Restore holds B's copies (steps 3 and 4); putting back discards it.
 	Restore *uuid.UUID `json:"restore,omitempty"`
 	Checks  []Check    `json:"checks,omitempty"`
+	// QuietMs is the quiet time's estimate the move was started with; the
+	// lease's hard limit is twice it, at most proto.MoveLeaseMax.
+	QuietMs int64 `json:"quietMs,omitempty"`
+	// Armed is set before step 5 asks A's helper for the quiet time, so
+	// every way out from then on asks it to undo.
+	Armed bool `json:"armed,omitempty"`
+	// LastRuns are step 5's last backups, as Runs.
+	LastRuns map[string]uuid.UUID `json:"lastRuns,omitempty"`
 }
 
 // MoveInput starts a move.
@@ -64,6 +77,8 @@ type MoveInput struct {
 	// found not on A.
 	StorageID uuid.UUID
 	By        *uuid.UUID
+	// Quiet is the quiet time's estimate (movecheck's Report.Quiet).
+	Quiet time.Duration
 }
 
 // ErrMoveOpen is a second move of an environment with one open.
@@ -87,7 +102,7 @@ func (d *Deps) StartMove(ctx context.Context, in MoveInput) (uuid.UUID, error) {
 	// Held before the row exists, so the put back of moves a restart cut
 	// short never takes this one for such a move.
 	d.moving.Store(id, true)
-	detail, _ := json.Marshal(moveDetail{Storage: in.StorageID})
+	detail, _ := json.Marshal(moveDetail{Storage: in.StorageID, QuietMs: in.Quiet.Milliseconds()})
 	now := d.now()
 	if _, err := d.Pool.Exec(ctx, `insert into moves (id, workspace_id, environment_id, from_server, to_server, state, step, detail, created_by, created_at, updated_at)
 		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
@@ -108,7 +123,7 @@ func (d *Deps) StartMove(ctx context.Context, in MoveInput) (uuid.UUID, error) {
 // move is one move as the copy reads it.
 type move struct {
 	id, ws, env, from, to uuid.UUID
-	app, toName           string
+	app, toName, fromName string
 	detail                moveDetail
 }
 
@@ -116,10 +131,10 @@ func (d *Deps) loadMove(ctx context.Context, id uuid.UUID) (move, error) {
 	var m move
 	var raw []byte
 	err := d.Pool.QueryRow(ctx, `select mv.id, mv.workspace_id, mv.environment_id, mv.from_server, mv.to_server, mv.detail,
-			p.name, coalesce(sv.name, '')
+			p.name, coalesce(sv.name, ''), coalesce(sf.name, '')
 		from moves mv join environments e on e.id = mv.environment_id join projects p on p.id = e.project_id
-		left join servers sv on sv.id = mv.to_server where mv.id = $1`, id).
-		Scan(&m.id, &m.ws, &m.env, &m.from, &m.to, &raw, &m.app, &m.toName)
+		left join servers sv on sv.id = mv.to_server left join servers sf on sf.id = mv.from_server where mv.id = $1`, id).
+		Scan(&m.id, &m.ws, &m.env, &m.from, &m.to, &raw, &m.app, &m.toName, &m.fromName)
 	if err != nil {
 		return m, err
 	}
@@ -190,10 +205,16 @@ func runKey(svc uuid.UUID, part string) string { return svc.String() + "/" + par
 func (d *Deps) runMove(ctx context.Context, id uuid.UUID) {
 	m, err := d.loadMove(ctx, id)
 	if err != nil {
+		// Let go, so the next tick puts it back (#1416).
 		d.logf("backups: move %s: %v", id, err)
+		d.moving.Delete(id)
 		return
 	}
-	if why := d.copyMove(ctx, &m); why != "" {
+	why := d.copyMove(ctx, &m)
+	if why == "" {
+		why = d.lastCopy(ctx, &m)
+	}
+	if why != "" {
 		d.PutBackMove(ctx, id, why)
 	}
 }
@@ -204,7 +225,7 @@ func (d *Deps) copyMove(ctx context.Context, m *move) string {
 	if err != nil {
 		return sentence(err)
 	}
-	runs, why := d.moveBackups(ctx, m, parts)
+	runs, why := d.moveBackups(ctx, m, parts, false)
 	if why != "" {
 		return why
 	}
@@ -226,28 +247,43 @@ func (d *Deps) copyMove(ctx context.Context, m *move) string {
 	return ""
 }
 
-// moveBackups is step 1: a backup of each part with data, on A, through the
-// move's storage, waited for. A backup of the same part already queued or
-// running is waited for instead of a second one.
-func (d *Deps) moveBackups(ctx context.Context, m *move, parts []movePart) (map[string]Run, string) {
-	m.detail.Runs = map[string]uuid.UUID{}
+// moveBackups is step 1 (and, with last, step 5's last backup): a backup of
+// each part with data, on A, through the move's storage, waited for. A
+// backup of the same part already queued or running is never taken for
+// the move's: it may have begun before now (before the quiet time, for the
+// last one) and it runs retention. The move waits for it to end, then
+// queues its own.
+func (d *Deps) moveBackups(ctx context.Context, m *move, parts []movePart, last bool) (map[string]Run, string) {
+	runs, step := map[string]uuid.UUID{}, MoveStepBackup
+	if last {
+		step = MoveStepLastBackup
+	}
 	for _, p := range parts {
-		r := Run{WorkspaceID: m.ws, ServiceID: p.id, StorageID: m.detail.Storage, ServerID: m.from, Part: p.part,
-			Trigger: TriggerMove, QueuedAt: d.now()}
-		created, err := QueueRun(ctx, d.Pool, &r)
-		if err != nil {
-			return nil, sentence(err)
-		}
-		if !created {
-			if err := d.Pool.QueryRow(ctx, `select id from backup_runs where service_id = $1 and storage_id = $2 and part = $3
-				and status in ('queued', 'running') and trigger <> 'undo' order by queued_at desc limit 1`,
-				p.id, m.detail.Storage, p.part).Scan(&r.ID); err != nil {
+		for {
+			r := Run{WorkspaceID: m.ws, ServiceID: p.id, StorageID: m.detail.Storage, ServerID: m.from, Part: p.part,
+				Trigger: TriggerMove, QueuedAt: d.now()}
+			created, err := QueueRun(ctx, d.Pool, &r)
+			if err != nil {
 				return nil, sentence(err)
 			}
+			if created {
+				runs[runKey(p.id, p.part)] = r.ID
+				break
+			}
+			d.kickScheduler()
+			select {
+			case <-ctx.Done():
+				return nil, sentence(ctx.Err())
+			case <-time.After(movePoll):
+			}
 		}
-		m.detail.Runs[runKey(p.id, p.part)] = r.ID
 	}
-	if err := d.saveMove(ctx, *m, MoveStepBackup); err != nil {
+	if last {
+		m.detail.LastRuns = runs
+	} else {
+		m.detail.Runs = runs
+	}
+	if err := d.saveMove(ctx, *m, step); err != nil {
 		return nil, sentence(err)
 	}
 	d.kickScheduler()
@@ -258,7 +294,7 @@ func (d *Deps) moveBackups(ctx context.Context, m *move, parts []movePart) (map[
 			if _, ok := out[k]; ok {
 				continue
 			}
-			r, err := scanRun(d.Pool.QueryRow(ctx, `select `+runCols+` from backup_runs where id = $1`, m.detail.Runs[k]))
+			r, err := scanRun(d.Pool.QueryRow(ctx, `select `+runCols+` from backup_runs where id = $1`, runs[k]))
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil, fmt.Sprintf("The backup of %s's %s was removed before it finished.", p.name, p.part)
 			}
@@ -439,9 +475,11 @@ func (d *Deps) moveRestore(ctx context.Context, m *move, parts []movePart, runs 
 	return ""
 }
 
-// PutBackMove ends a running move that has not reached the quiet time:
-// B's copies and their volumes are removed; A was never changed. The move
-// is recorded as failed, with why.
+// PutBackMove ends a running move before its switch: A's quiet time, if
+// it began, is undone by A's helper (and ends by itself once renewals stop,
+// if A can't be reached), the move's backups still queued on A are
+// skipped, and B's copies and their volumes are removed. The move is
+// recorded as failed, with why.
 func (d *Deps) PutBackMove(ctx context.Context, id uuid.UUID, why string) {
 	m, err := d.loadMove(ctx, id)
 	if err != nil {
@@ -458,6 +496,14 @@ func (d *Deps) PutBackMove(ctx context.Context, id uuid.UUID, why string) {
 		return // ended meanwhile
 	}
 	defer d.moving.Delete(id)
+	d.stopLease(id)
+	if m.detail.Armed {
+		if left := d.undoQuiet(ctx, m, why); left != "" {
+			why += " " + left
+		}
+	}
+	_, _ = d.Pool.Exec(ctx, `update backup_runs set status = 'skipped', reason = 'Skipped: the move it was for ended.', finished_at = $2
+		where trigger = 'move' and status = 'queued' and service_id in (select id from services where environment_id = $1)`, m.env, d.now())
 	if r := m.detail.Restore; r != nil {
 		_, _ = d.Pool.Exec(ctx, `update restores set state = $2, updated_at = $3 where id = $1`, *r, RestoreDiscarded, d.now())
 		d.discard(ctx, *r)
@@ -489,7 +535,7 @@ func (d *Deps) putBackCutShort(ctx context.Context, _ time.Time) error {
 			continue
 		}
 		d.goRestore(func(ctx context.Context) {
-			d.PutBackMove(ctx, id, "The control server restarted part way, so the copy on the other server was removed.")
+			d.PutBackMove(ctx, id, "The control server restarted part way, so the move was put back.")
 		})
 	}
 	return nil

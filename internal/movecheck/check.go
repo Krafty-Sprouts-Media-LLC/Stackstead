@@ -153,7 +153,8 @@ func (c *Checker) Check(ctx context.Context, ws, env, to uuid.UUID) (Report, err
 	// The servers.
 	if h, ok := c.Hello(to); !ok {
 		refuse(r.ToName + " is not connected. Check it in Servers first.")
-	} else if !h.ChecksMoves() {
+	} else if !h.ChecksMoves() || !h.RestoresOver() {
+		// B's helper restores the last copy over the first (#546).
 		refuse("Update " + r.ToName + "'s helper first: it is older than moving apps.")
 	}
 	fromHello, fromOK := c.Hello(*from)

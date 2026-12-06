@@ -231,6 +231,8 @@ func (r *Reconciler) dbUser(ctx context.Context, j proto.Job) proto.JobResult {
 	switch u.Op {
 	case proto.DBUserProve:
 		return r.proveUser(ctx, j, res, fail)
+	case proto.DBUserProveCopy:
+		return r.proveOnCopy(ctx, j, res, fail)
 	case proto.DBUserMake, proto.DBUserEnsure, proto.DBUserDrop, proto.DBUserGive:
 	default:
 		return fail("Unknown user job: " + u.Op + ".")
@@ -382,4 +384,61 @@ func proofAnswerOK(out, user, owner string) bool {
 		return false
 	}
 	return f[1] == user || f[1] == owner || f[1] == DataRole(owner)
+}
+
+// proveOnCopy signs in with the user to a restore's copy from a short-lived
+// container on the copy's own network, by the address the app will use
+// there, and writes as the data role in a transaction it rolls back (a
+// move's step 6, #546): the network path, the address, pg_hba and the
+// data role's rights are tried as the app will use them, before any app
+// runs there, and nothing is left.
+func (r *Reconciler) proveOnCopy(ctx context.Context, j proto.Job, res proto.JobResult, fail func(string) proto.JobResult) proto.JobResult {
+	u := j.DBUser
+	if !hostRe.MatchString(u.Host) {
+		return fail("The database's name on the copy's network is not one Stackstead makes.")
+	}
+	r.mu.Lock()
+	var dbs *proto.DesiredService
+	for i := range r.desired.Services {
+		if s := r.desired.Services[i]; s.ID == u.Database.ServiceID {
+			dbs = &s
+		}
+	}
+	r.mu.Unlock()
+	switch {
+	case dbs == nil || dbs.Image == "":
+		return fail("The database's copy is not on this server.")
+	case dbs.Network == "":
+		return fail("The database's copy has no network to sign in from.")
+	}
+	owner, db := u.Database.PGUser(), u.Database.PGName()
+	if ex, ok := r.Driver.(ContainerExec); ok {
+		if name, err := r.runningContainer(ctx, u.Database.ServiceID); err != nil || !waitPostgres(ctx, ex, name, owner, db) {
+			res.DBUser.Starting = true
+			return fail(StartingUpWords)
+		}
+	}
+	pgpass := fmt.Sprintf("%s:5432:%s:%s:%s\n", u.Host, db, u.User, u.Password)
+	probe := proto.DesiredService{ID: dbs.ID, Name: dbs.Name + "-signin", Network: dbs.Network, MemoryBytes: 64 << 20,
+		Env:   map[string]string{"PGPASSFILE": "/tmp/stackstead.pgpass", "PGCONNECT_TIMEOUT": "10"},
+		Files: []proto.File{{Path: "/tmp/stackstead.pgpass", Content: []byte(pgpass), Mode: 0o600}}}
+	out, code, err := r.Driver.Exec(ctx, dbs.Image, probe,
+		[]string{"psql", "-X", "-w", "-q", "-tA", "-v", "ON_ERROR_STOP=1", "-h", u.Host, "-p", "5432", "-U", u.User, "-d", db, "-c", copyProofSQL(owner)}, ProofTimeout)
+	out = strings.TrimSpace(strings.ReplaceAll(out, u.Password, "…"))
+	switch {
+	case err != nil:
+		return fail("Could not try signing in: " + strings.ReplaceAll(err.Error(), u.Password, "…"))
+	case code != 0:
+		return fail(signInWords(lastLines(out, 2)))
+	case lastLines(out, 1) != u.User:
+		return fail("It signed in, but as " + out + ".")
+	}
+	return res
+}
+
+// copyProofSQL is the copy proof: as the data role, make a table, write a
+// row, read who signed in, and roll it all back.
+func copyProofSQL(owner string) string {
+	return "/* stackstead */ begin; set local role " + DataRole(owner) + "; create temp table stackstead_proof (x int); " +
+		"insert into stackstead_proof values (1); select session_user; rollback;"
 }

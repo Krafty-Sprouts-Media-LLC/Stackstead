@@ -157,6 +157,11 @@ type Retention struct {
 type RestoreTarget struct {
 	Volumes  map[string]string `json:"volumes,omitempty"`
 	Database *DBRef            `json:"database,omitempty"`
+	// Over restores files over volumes that already hold an earlier copy:
+	// what changed is written and what the point lacks is removed (a
+	// move's last copy, #546). Only a helper with HelperCaps.MoveRestore
+	// does it.
+	Over bool `json:"over,omitempty"`
 }
 
 // BackupResult is what a backup job reports.
