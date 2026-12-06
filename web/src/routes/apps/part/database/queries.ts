@@ -93,6 +93,29 @@ export const serviceVariablesQuery = (ws: string, serviceId: string) =>
 			),
 	})
 
+/** A part a database is linked to (GET /databases/{id}/links, #115). */
+export type DatabaseLink = {
+	serviceId: string
+	name: string
+	/** The variable its address goes in at the part's next deploy. */
+	variable: string
+	/** It is the unsuffixed DATABASE_URL or REDIS_URL. */
+	plain: boolean
+	/** The part has deployed since the link was made. */
+	deployed: boolean
+	/** The part's last deploy gave it this variable. */
+	live: boolean
+	linkedAt: string
+}
+
+/** GET /databases/{id}/links: the parts a database is linked to. */
+export const databaseLinksQuery = (ws: string, databaseId: string) =>
+	queryOptions({
+		queryKey: ['database-links', ws, databaseId],
+		queryFn: () =>
+			api<{ links: DatabaseLink[] }>(`${base(ws)}/databases/${databaseId}/links`).then((r) => r.links),
+	})
+
 /** One linked part's user in a database (GET /databases/{id}/users). No password. */
 export type LinkedUser = {
 	serviceId: string

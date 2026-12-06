@@ -471,10 +471,7 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 				// MYSQL_* beside it and, for the first such part, the names
 				// WordPress and Laravel read.
 				base = "DATABASE_URL"
-				sfx := ""
-				if seen[base] {
-					sfx = "_" + strings.ToUpper(strings.ReplaceAll(d.Name, "-", "_"))
-				}
+				sfx := strings.TrimPrefix(linkKey(seen, base, d.Name), base)
 				if url, err = mysqlAddress(ctx, q, box, s, d, sfx, firstMySQL, out); err != nil {
 					return nil, err
 				}
@@ -482,10 +479,7 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 			default:
 				continue
 			}
-			key := base
-			if seen[base] {
-				key += "_" + strings.ToUpper(strings.ReplaceAll(d.Name, "-", "_"))
-			}
+			key := linkKey(seen, base, d.Name)
 			seen[base] = true
 			seen[key] = true
 			out[key] = variables.Automatic{Value: url, Secret: true}

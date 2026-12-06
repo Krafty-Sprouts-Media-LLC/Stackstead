@@ -80,18 +80,13 @@ function Choices({
 	)
 }
 
-/** What a deploy token may deploy: services by name, groups by their services. */
+/** What a deploy token may deploy: app parts and deploy groups, each by its own name. */
 function deployTargets(projects: Project[] | undefined): [id: string, label: string][] {
 	const out: [string, string][] = []
 	for (const p of projects ?? [])
 		for (const e of p.environments) {
-			const groups = new Map<string, string[]>()
-			for (const s of e.services) {
-				if (s.kind !== 'app') continue
-				out.push([s.id, `${s.name} (${p.name} / ${e.name})`])
-				if (s.groupId) groups.set(s.groupId, [...(groups.get(s.groupId) ?? []), s.name])
-			}
-			for (const [g, names] of groups) out.push([g, `Group: ${names.join(', ')} (${p.name} / ${e.name})`])
+			for (const s of e.services) if (s.kind === 'app') out.push([s.id, `${s.name} (${p.name} / ${e.name})`])
+			for (const g of e.groups ?? []) out.push([g.id, `Group: ${g.name} (${p.name} / ${e.name})`])
 		}
 	return out
 }
@@ -102,8 +97,8 @@ function targetName(projects: Project[] | undefined, id: string | null): string 
 		for (const e of p.environments) {
 			const s = e.services.find((x) => x.id === id)
 			if (s) return s.name
-			const inGroup = e.services.filter((x) => x.groupId === id).map((x) => x.name)
-			if (inGroup.length) return `the deploy group of ${inGroup.join(', ')}`
+			const g = e.groups?.find((x) => x.id === id)
+			if (g) return `the deploy group ${g.name}`
 		}
 	return 'one deploy group or service'
 }
@@ -145,7 +140,12 @@ export function TokensSettings() {
 					{
 						id: 'owner',
 						h: 'Owner',
-						cell: (t: ApiToken) => (t.userId === myId ? 'You' : 'Another member'),
+						cell: (t: ApiToken) =>
+							t.userId === myId ? (
+								'You'
+							) : (
+								<span className="break-all">{t.ownerEmail || 'Another member'}</span>
+							),
 					},
 				]
 			: []),
