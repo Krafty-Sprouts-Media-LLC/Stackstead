@@ -144,7 +144,7 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 		// this domain, or straight to the main address when this one
 		// redirects too. A name that is an address of its own, of this app
 		// or another, is left to it.
-		if w := twin(d.Host); d.WWWRedirect && w != "" && !taken[w] && !domainExists(ctx, q, w) {
+		if w := twin(d.Host); d.WWWRedirect && w != "" && !taken[w] && !domainExists(ctx, q, s.WorkspaceID, w) {
 			taken[w] = true
 			to := d.Host
 			if r.RedirectTo != "" {
@@ -160,10 +160,12 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 	return out, nil
 }
 
-// domainExists reports whether host is any app's own domain.
-func domainExists(ctx context.Context, q db.Querier, host string) bool {
+// domainExists reports whether host is an own domain of any app in workspace
+// ws. Another workspace's domains are on its own servers, and are not asked
+// about (#104).
+func domainExists(ctx context.Context, q db.Querier, ws uuid.UUID, host string) bool {
 	var ok bool
-	_ = q.QueryRow(ctx, `select exists (select 1 from domains where lower(host) = lower($1))`, host).Scan(&ok)
+	_ = q.QueryRow(ctx, `select exists (select 1 from domains where workspace_id = $2 and lower(host) = lower($1))`, host, ws).Scan(&ok)
 	return ok
 }
 
@@ -374,4 +376,14 @@ func promoteNext(ctx context.Context, tx pgx.Tx, service uuid.UUID) (string, err
 		return "", errTwoMains
 	}
 	return host, err
+}
+
+// DashboardHost reports whether host is an address of this Stackstead
+// dashboard, which is no app's domain (#104): an app answering there would
+// take the sign-in page's place.
+func DashboardHost(ctx context.Context, q db.Querier, host string) (bool, error) {
+	var own bool
+	err := q.QueryRow(ctx, `select exists (select 1 from instance where id = 1 and $1 = any(select lower(h) from unnest(public_hosts) h))`,
+		strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")).Scan(&own)
+	return own, err
 }

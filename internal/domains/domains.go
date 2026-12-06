@@ -487,6 +487,13 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			case strings.HasSuffix(host, ".sslip.io") || strings.HasSuffix(host, ".nip.io"):
 				return actions.Result{}, actions.Invalid("That is a temporary address; every app gets one by itself. Add a domain you own.")
 			}
+			// The dashboard's own address is no app's (#104): an app answering
+			// there would take the sign-in page's place.
+			if own, err := DashboardHost(ctx, tx, host); err != nil {
+				return actions.Result{}, err
+			} else if own {
+				return actions.Result{}, actions.Invalid(host + " is the address of this Stackstead dashboard, so it cannot be an app's domain.")
+			}
 			force := in.ForceHTTPS == nil || *in.ForceHTTPS
 			var user, hash any
 			if in.BasicAuth != nil && in.BasicAuth.Username != "" {
@@ -568,7 +575,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			}
 			if err != nil {
 				if strings.Contains(err.Error(), "domains_host") {
-					return actions.Result{}, actions.Invalid(host + " is already in use. A domain can belong to one service.")
+					return actions.Result{}, actions.Invalid(host + " is already on one of your apps. A domain can belong to one service.")
 				}
 				return actions.Result{}, err
 			}
@@ -610,7 +617,17 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 								return actions.Result{}, err
 							}
 						}
-						what, err := cf.Ensure(ctx, zone, host, ip.String(), in.Proxied)
+						// Only a record at an address this workspace set is its own to
+						// point here (#104): one of Stackstead's at any other address
+						// is another workspace's in the same zone, and is left alone.
+						var was string
+						var moving []string
+						if err := q.QueryRow(ctx, `select ip, moving_ips from dns_records where host = $1 and workspace_id = $2 and kind = $3`,
+							host, c.WorkspaceID, recordDomain).Scan(&was, &moving); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+							return actions.Result{}, err
+						}
+						from := append([]string{}, olds(ip.String(), append([]string{was}, moving...)...)...)
+						what, _, err := cf.EnsureFrom(ctx, zone, host, from, ip.String(), &in.Proxied)
 						switch {
 						case errors.Is(err, integrations.ErrNotOurs):
 							noteRecord(ctx, q, c.WorkspaceID, recordDomain, host, ip.String(), err)
