@@ -27,6 +27,13 @@ import (
 )
 
 // Coverage states.
+// What backup_runs.dump and ServiceCoverage.Dump say (#1428).
+const (
+	DumpDone    = "dump"    // proto.DumpedDump
+	DumpStopped = "stopped" // proto.DumpedStopped
+	DumpMissing = "missing" // asked, and the helper did not: an older helper
+)
+
 const (
 	StateCovered  = "covered"
 	StateOnePlace = "one-place"
@@ -62,6 +69,10 @@ type ServiceCoverage struct {
 	SQLite    bool           `json:"sqliteHint"`
 	// LiveDB names the engine whose files a volume holds (#599), or "".
 	LiveDB string `json:"liveDbHint"`
+	// Dump says how the newest volumes backup of a MySQL or MariaDB app
+	// part made its database safe to restore (#1428): DumpDone,
+	// DumpStopped, DumpMissing, or "" for any other part.
+	Dump string `json:"dump"`
 	// Places is where in each storage's bucket its backups are (#1097).
 	Places []Place `json:"places"`
 	// Now is a backup running now, or one started by hand that ended in
@@ -180,6 +191,7 @@ type last struct {
 	firstAt  time.Time
 	sqlite   bool
 	liveDB   string
+	dump     string // of the newest successful volumes run (#1428)
 }
 
 type partKey struct {
@@ -223,8 +235,8 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 	}
 
 	runs := map[partKey]*last{}
-	rows, err = q.Query(ctx, `select service_id, storage_id, part, status, reason, finished_at, sqlite, live_db, last_ok, first_at from (
-			select service_id, storage_id, part, status, reason, finished_at, sqlite, live_db,
+	rows, err = q.Query(ctx, `select service_id, storage_id, part, status, reason, finished_at, sqlite, live_db, dump, last_ok, first_at from (
+			select service_id, storage_id, part, status, reason, finished_at, sqlite, live_db, dump,
 				row_number() over w as n,
 				max(finished_at) filter (where status = 'succeeded') over p as last_ok,
 				min(queued_at) over p as first_at
@@ -242,8 +254,8 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 		var at, firstAt time.Time
 		var lastOK *time.Time
 		var sqlite bool
-		var liveDB string
-		if err := rows.Scan(&k.service, &k.storage, &k.part, &status, &reason, &at, &sqlite, &liveDB, &lastOK, &firstAt); err != nil {
+		var liveDB, dump string
+		if err := rows.Scan(&k.service, &k.storage, &k.part, &status, &reason, &at, &sqlite, &liveDB, &dump, &lastOK, &firstAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -254,7 +266,7 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 		}
 		l.statuses = append(l.statuses, status)
 		if status == RunSucceeded && k.part == PartVolumes && len(l.statuses) > 0 && !l.sqliteSeen() {
-			l.sqlite, l.liveDB = sqlite, liveDB
+			l.sqlite, l.liveDB, l.dump = sqlite, liveDB, dump
 		}
 	}
 	rows.Close()
@@ -323,6 +335,9 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 						}
 					}
 				}
+				if l.dump == DumpMissing || (l.dump != "" && c.Dump != DumpMissing) {
+					c.Dump = l.dump
+				}
 				if l.sqlite {
 					c.SQLite = true
 					if c.LiveDB == "" || c.LiveDB == "SQLite" {
@@ -348,6 +363,12 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 		switch {
 		case allHeld:
 			c.State, c.Reason = StateCovered, "Backed up in every storage."
+			if c.Dump == DumpMissing {
+				// Its files were copied while the server ran, with no dump
+				// first: that copy may not start again, so it is not "Covered"
+				// (#1428).
+				c.State, c.Reason = StateFailing, "Its database files were copied while it ran, without a dump first, so this copy may not restore. Update this server's helper: the next backup dumps it first."
+			}
 		case someLate:
 			c.State, c.Reason = StateLate, "Nothing has been backed up recently."
 			if reason != "" {

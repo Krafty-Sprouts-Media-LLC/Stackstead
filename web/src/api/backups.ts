@@ -32,6 +32,12 @@ export interface ServiceCoverage {
 	// The database engine whose files a volume holds (#599): "SQLite",
 	// "MySQL", "MongoDB", "PostgreSQL", or "". Absent from older servers.
 	liveDbHint?: string
+	/**
+	 * How the newest files backup of a MySQL or MariaDB app part made its
+	 * database safe to restore (#1428): "dump", "stopped", "missing", or "".
+	 * Absent from older servers.
+	 */
+	dump?: string
 	/** A backup running now, or one started by hand that ended lately (#1095). Absent from older servers. */
 	now?: BackupNow | null
 	/** Where in each storage's bucket its backups are (#1097). Absent from older servers. */

@@ -66,6 +66,14 @@ type Interpolated struct {
 	// ${NAME:?message} (or ${NAME?message}) with nothing set, as Compose
 	// refuses to start then.
 	Needs []string
+	// Refused is Compose's own message for each ${NAME:?message} or
+	// ${NAME?message} with nothing set: what docker compose says when it
+	// refuses the file. ${NAME} unset is not refused: Compose fills it in
+	// with nothing.
+	Refused []string
+	// Defaults is what each ${NAME:-default} or ${NAME-default} that was
+	// used gave, by name.
+	Defaults map[string]string
 }
 
 // Interpolate fills in s's references as Compose does: $NAME and ${NAME},
@@ -176,20 +184,26 @@ func reference(body string, lookup func(string) (string, bool), r *Interpolated)
 		if full {
 			return v
 		}
-		return interpolate(rest, lookup, r)
+		d := interpolate(rest, lookup, r)
+		r.fallback(name, d)
+		return d
 	case "-":
 		if set {
 			return v
 		}
-		return interpolate(rest, lookup, r)
+		d := interpolate(rest, lookup, r)
+		r.fallback(name, d)
+		return d
 	case ":?":
 		if !full {
 			r.Needs = append(r.Needs, name)
+			r.refuse(name, rest)
 		}
 		return v
 	case "?":
 		if !set {
 			r.Needs = append(r.Needs, name)
+			r.refuse(name, rest)
 		}
 		return v
 	case ":+":
@@ -205,6 +219,27 @@ func reference(body string, lookup func(string) (string, bool), r *Interpolated)
 	}
 }
 
+// refuse records Compose's message for a required variable with no value
+// (compose-go's MissingRequiredError).
+func (r *Interpolated) refuse(name, message string) {
+	if message == "" {
+		r.Refused = append(r.Refused, "required variable "+name+" is missing a value")
+		return
+	}
+	r.Refused = append(r.Refused, "required variable "+name+" is missing a value: "+message)
+}
+
+// fallback records the default a reference gives with nothing set; the
+// first one written wins.
+func (r *Interpolated) fallback(name, value string) {
+	if r.Defaults == nil {
+		r.Defaults = map[string]string{}
+	}
+	if _, ok := r.Defaults[name]; !ok {
+		r.Defaults[name] = value
+	}
+}
+
 // checkFromVars refuses a setting that is not one a variable can set.
 func (s *Settings) checkFromVars() error {
 	for k, v := range s.FromVars {
@@ -214,6 +249,9 @@ func (s *Settings) checkFromVars() error {
 		if len(v) > 1024 {
 			return actions.Invalid("A setting written with a variable can be at most 1024 characters.")
 		}
+	}
+	if len(s.CommandLine) > 8192 || len(s.EntrypointLine) > 8192 {
+		return actions.Invalid("A command written on one line can be at most 8192 characters.")
 	}
 	return nil
 }
@@ -240,6 +278,36 @@ func (s *Settings) KeepFromVars(before Settings) {
 	if len(s.FromVars) == 0 {
 		s.FromVars = nil
 	}
+	// A command or entrypoint written by hand runs as written (#1427).
+	if !slices.Equal(s.Command, before.Command) {
+		s.FillCommand = false
+	}
+	if !slices.Equal(s.Entrypoint, before.Entrypoint) || s.NoEntrypoint != before.NoEntrypoint {
+		s.FillEntrypoint = false
+	}
+	if !s.FillCommand {
+		s.CommandLine = ""
+	}
+	if !s.FillEntrypoint {
+		s.EntrypointLine = ""
+	}
+}
+
+// CommandWords are the command's words as the file wrote them, the line
+// as one word when it wrote one: what is filled in at each deploy.
+func (s Settings) CommandWords() []string {
+	if s.CommandLine != "" {
+		return []string{s.CommandLine}
+	}
+	return s.Command
+}
+
+// EntrypointWords is CommandWords for the entrypoint.
+func (s Settings) EntrypointWords() []string {
+	if s.EntrypointLine != "" {
+		return []string{s.EntrypointLine}
+	}
+	return s.Entrypoint
 }
 
 // Filled is s with each setting in FromVars read from vars, the variables
@@ -249,10 +317,41 @@ func (s *Settings) KeepFromVars(before Settings) {
 // is out of bounds; a deploy is held on them, as Compose refuses to start.
 func (s Settings) Filled(vars map[string]string) (out Settings, problems []string) {
 	out = s
-	if len(s.FromVars) == 0 {
+	if len(s.FromVars) == 0 && !s.FillCommand && !s.FillEntrypoint {
 		return out, nil
 	}
 	lookup := func(n string) (string, bool) { v, ok := vars[n]; return v, ok }
+	// The command and the entrypoint, as Compose fills them in (#1427): a
+	// list word by word, a line whole and then split into words.
+	fill := func(what string, words []string, line string) []string {
+		if line != "" {
+			r := Interpolate(line, lookup)
+			for _, m := range r.Refused {
+				problems = append(problems, "its "+what+" says: "+m+".")
+			}
+			var split types.ShellCommand
+			if err := split.DecodeMapstructure(r.Value); err != nil {
+				problems = append(problems, "its "+what+" is written as "+line+", which cannot be split into words once filled in.")
+				return words
+			}
+			return []string(split)
+		}
+		filled := make([]string, len(words))
+		for i, w := range words {
+			r := Interpolate(w, lookup)
+			filled[i] = r.Value
+			for _, m := range r.Refused {
+				problems = append(problems, "its "+what+" says: "+m+".")
+			}
+		}
+		return filled
+	}
+	if s.FillEntrypoint {
+		out.Entrypoint = fill("entrypoint", s.Entrypoint, s.EntrypointLine)
+	}
+	if s.FillCommand {
+		out.Command = fill("command", s.Command, s.CommandLine)
+	}
 	keys := make([]string, 0, len(s.FromVars))
 	for k := range s.FromVars {
 		keys = append(keys, k)

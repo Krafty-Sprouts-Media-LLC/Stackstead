@@ -3,6 +3,7 @@
 package compose
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,6 +97,23 @@ func TestCheckPlannedKeepsAdopted(t *testing.T) {
 	}
 	if _, _, err := checkPlanned(PlannedService{Name: "web", Image: "nginx", Settings: have}, services.Settings{}); err == nil {
 		t.Fatal("a new part called a named volume adopted")
+	}
+}
+
+// #1427: Import again follows the file on whether a command is filled in: a
+// command now written plainly is no longer filled in from its old line.
+func TestMergeSettings_CommandFillFollowsTheFile(t *testing.T) {
+	have := services.Defaults()
+	have.Command, have.CommandLine, have.FillCommand = []string{"run", "${X:-1}"}, "run ${X:-1}", true
+	file := services.Defaults()
+	file.Command = []string{"run", "2"}
+	got := mergeSettings(have, file)
+	if got.FillCommand || got.CommandLine != "" || !slices.Equal(got.Command, []string{"run", "2"}) {
+		t.Errorf("merged: command %q, line %q, filled in %v", got.Command, got.CommandLine, got.FillCommand)
+	}
+	file.Command, file.CommandLine, file.FillCommand = []string{"run", "${Y}"}, "run ${Y}", true
+	if got := mergeSettings(have, file); !got.FillCommand || got.CommandLine != "run ${Y}" {
+		t.Errorf("merged: line %q, filled in %v; want the file's", got.CommandLine, got.FillCommand)
 	}
 }
 

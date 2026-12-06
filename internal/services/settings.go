@@ -222,6 +222,18 @@ type Settings struct {
 	// the variable can be changed; the settings above hold their value with
 	// none set (#1236).
 	FromVars map[string]string `json:"fromVars,omitempty"`
+	// FillCommand and FillEntrypoint say the command and the entrypoint are
+	// an imported Compose file's, written with variables or $$: they are
+	// kept as written and filled in from the part's variables at each
+	// deploy, as Compose does, $$ becoming $ (#1427). A command changed by
+	// hand is run as written.
+	FillCommand    bool `json:"fillCommand,omitempty"`
+	FillEntrypoint bool `json:"fillEntrypoint,omitempty"`
+	// CommandLine and EntrypointLine are the command and entrypoint as the
+	// file wrote them, when on one line: Compose fills the line in and then
+	// splits it into words, so a reference holding spaces stays whole.
+	CommandLine    string `json:"commandLine,omitempty"`
+	EntrypointLine string `json:"entrypointLine,omitempty"`
 	// WaitFor names the parts whose new copies must be healthy before this
 	// part's start, when they deploy together (depends_on with condition:
 	// service_healthy, #881).
