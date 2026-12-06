@@ -20,20 +20,47 @@ import (
 // leaves it: not in the job, not on a command line, not in a log. $1 is
 // the data folder. It signs in as root when the image was given a root
 // password (or allows none), else as the image's own user for its one
-// database. The dump is written beside the data under another name and
+// database. A password kept in a file (MARIADB_ROOT_PASSWORD_FILE and the
+// like, Docker secrets) is read from it. Free disk is checked first.
+// The dump is written beside the data under another name and
 // renamed only when the program ended it with its "Dump completed" line,
 // so a half-written dump never replaces a whole one.
 const sqlDumpScript = `set -eu
 d="$1"
 dump=$(command -v mariadb-dump || command -v mysqldump) || { echo "this image has no mariadb-dump or mysqldump" >&2; exit 3; }
-rootpw="${MARIADB_ROOT_PASSWORD:-${MYSQL_ROOT_PASSWORD:-}}"
-user="${MARIADB_USER:-${MYSQL_USER:-}}"
+# val NAME: $NAME, or what the file $NAME_FILE holds (Docker secrets).
+val() {
+  eval "v=\${$1:-}"
+  eval "f=\${$1_FILE:-}"
+  if [ -z "$v" ] && [ -n "$f" ] && [ -r "$f" ]; then v=$(cat "$f"); fi
+  printf %s "$v"
+}
+rootpw=$(val MARIADB_ROOT_PASSWORD)
+[ -n "$rootpw" ] || rootpw=$(val MYSQL_ROOT_PASSWORD)
+user=$(val MARIADB_USER)
+[ -n "$user" ] || user=$(val MYSQL_USER)
 if [ -n "$rootpw" ] || [ -z "$user" ]; then
   export MYSQL_PWD="$rootpw"
   set -- -u root --all-databases
 else
-  export MYSQL_PWD="${MARIADB_PASSWORD:-${MYSQL_PASSWORD:-}}"
-  set -- -u "$user" --databases "${MARIADB_DATABASE:-${MYSQL_DATABASE:-}}"
+  pw=$(val MARIADB_PASSWORD)
+  [ -n "$pw" ] || pw=$(val MYSQL_PASSWORD)
+  db=$(val MARIADB_DATABASE)
+  [ -n "$db" ] || db=$(val MYSQL_DATABASE)
+  [ -n "$db" ] || { echo "no root password is set and the part names no database (MARIADB_DATABASE or MYSQL_DATABASE), so there is nothing its user can dump" >&2; exit 6; }
+  export MYSQL_PWD="$pw"
+  set -- -u "$user" --databases "$db"
+fi
+# Room first: a dump is about as large as the data at most, and a full
+# disk would stop the database itself. The last dump is replaced, so its
+# size is not needed again.
+data=$(du -sk "$d" 2>/dev/null | cut -f1)
+last=$(du -sk "$d/` + proto.DumpFile + `" 2>/dev/null | cut -f1)
+free=$(df -Pk "$d" | tail -n 1 | tr -s ' ' | cut -d' ' -f4)
+need=$(( ${data:-0} - ${last:-0} ))
+if [ "${free:-0}" -lt "$need" ]; then
+  echo "not enough free disk for the dump: it needs about $(( need / 1024 )) MB and $(( ${free:-0} / 1024 )) MB is free in the data folder" >&2
+  exit 5
 fi
 umask 077
 "$dump" "$@" --single-transaction --quick --routines --events --triggers > "$d/.` + proto.DumpFile + `.part"
@@ -70,9 +97,19 @@ func (r *Reconciler) dumpBeforeCopy(ctx context.Context, b *proto.BackupJob) (st
 	stderr, err := ex.ExecIn(ctx, name, []string{"sh", "-c", sqlDumpScript, "sh", d.Path}, nil, io.Discard)
 	if err != nil {
 		if msg := strings.TrimSpace(stderr); msg != "" {
-			return "", errors.New(lastLine(msg))
+			return "", errors.New(dumpWhy(lastLine(msg)))
 		}
 		return "", err
 	}
 	return proto.DumpedDump, nil
+}
+
+// dumpWhy adds what to do to the two failures a person can fix. The images
+// read their password variables only when the data folder is first made,
+// so a password changed since (in phpMyAdmin, say) no longer matches them.
+func dumpWhy(msg string) string {
+	if strings.Contains(msg, "Access denied") {
+		return msg + ". The password in this part's variables no longer opens its database: it was probably changed after the part first started. Set the variable to the current password."
+	}
+	return msg
 }

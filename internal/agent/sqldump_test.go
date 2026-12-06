@@ -113,3 +113,40 @@ func TestSQLImage(t *testing.T) {
 		}
 	}
 }
+
+// #1441: the script reads a password kept in a file, checks room first,
+// and says plainly when its user has no database to dump.
+func TestSQLDumpScriptFollowUps(t *testing.T) {
+	h := newHelperWorld(t)
+	h.d.containers["ss-wp-db-1"] = &proto.ContainerState{Name: "ss-wp-db-1", ServiceID: "svc1", State: "running"}
+	h.d.execOut = func([]string) (string, bool) { return "", true }
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"volumes"}, Volumes: []string{"ss-vol-a-data"},
+		Tags: []string{"service:svc1", "run:r1"}, Dump: &proto.VolumeDump{Engine: "mysql", Path: "/var/lib/mysql"}})
+	if !res.OK {
+		t.Fatalf("backup failed: %s", res.Message)
+	}
+	script := h.d.findExec("mariadb-dump")[2]
+	for _, want := range []string{"_FILE", "not enough free disk", "names no database", "df -Pk"} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("the dump script lacks %q", want)
+		}
+	}
+}
+
+// A password changed since the part first started is the usual reason a
+// dump is refused: the message says what to do.
+func TestBackupVolumesDumpAccessDeniedSaysWhatToDo(t *testing.T) {
+	h := newHelperWorld(t)
+	h.d.containers["ss-wp-db-1"] = &proto.ContainerState{Name: "ss-wp-db-1", ServiceID: "svc1", State: "running"}
+	h.d.execErr = func(cmd []string) error {
+		if strings.Contains(strings.Join(cmd, " "), "mariadb-dump") {
+			return errors.New("mariadb-dump: Got error: 1045: Access denied for user 'root'@'localhost' (using password: YES)")
+		}
+		return nil
+	}
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"volumes"}, Volumes: []string{"ss-vol-a-data"},
+		Tags: []string{"service:svc1", "run:r1"}, Dump: &proto.VolumeDump{Engine: "mysql", Path: "/var/lib/mysql"}})
+	if res.OK || !strings.Contains(res.Message, "changed after the part first started") {
+		t.Fatalf("ok %v: %q", res.OK, res.Message)
+	}
+}
