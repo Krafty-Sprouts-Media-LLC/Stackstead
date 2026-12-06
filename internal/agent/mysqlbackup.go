@@ -74,7 +74,7 @@ func mysqlUserDatabases(ctx context.Context, run DBExec, engine string) ([]strin
 // mysqlDumpCmd is the dump of dbs, as root, in one transaction.
 func mysqlDumpCmd(engine string, dbs []string) []string {
 	cmd := []string{proto.MySQLDump(engine), "--defaults-extra-file=" + proto.MySQLClientFile, "--protocol=TCP",
-		"-h", "127.0.0.1", "-P", strconv.Itoa(proto.MySQLPort),
+		"-h", "127.0.0.1", "-P", strconv.Itoa(proto.MySQLPort), proto.MySQLMaxPacket,
 		"--single-transaction", "--routines", "--events", "--triggers", "--hex-blob", "--default-character-set=utf8mb4"}
 	if engine == proto.EngineMySQL {
 		cmd = append(cmd, "--set-gtid-purged=OFF")
@@ -327,7 +327,7 @@ func (r *Reconciler) restoreMySQL(ctx context.Context, res proto.JobResult, b *p
 	}
 	// The apps' users, as they were: a dump holds no users.
 	for _, u := range b.Into.Users {
-		se, err := run(ctx, mysqlRoot(eng), strings.NewReader(mysqlUserSQL(proto.DBUserEnsure, u.Name, u.Password, proto.MySQLCollation(eng), u.Databases)), io.Discard)
+		se, err := run(ctx, mysqlRoot(eng), strings.NewReader(mysqlUserSQL(proto.DBUserEnsure, u.Name, u.Password, proto.MySQLCollation(eng), u.Databases, true)), io.Discard)
 		if err != nil {
 			return fail("The database loaded, but its user %s could not be made again: %s", u.Name, strings.ReplaceAll(mysqlError(se, err), u.Password, "…"))
 		}

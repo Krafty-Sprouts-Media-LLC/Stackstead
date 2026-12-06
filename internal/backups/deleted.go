@@ -712,7 +712,7 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 				if dbs == nil {
 					dbs = []string{}
 				}
-				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at, names, databases) values ($1, $2, now() + $3::int * interval '1 millisecond', $4, $5) on conflict do nothing`, to, app, i, names, dbs); err != nil {
+				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at, names, databases, databases_kept) values ($1, $2, now() + $3::int * interval '1 millisecond', $4, $5, cardinality($5::text[]) > 0) on conflict do nothing`, to, app, i, names, dbs); err != nil {
 					return reviveEnv{}, err
 				}
 			}

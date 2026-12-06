@@ -110,7 +110,11 @@ func MySQLServerFlags(engine, version string, memoryBytes int64) []string {
 	if engine == EngineMariaDB && !versionBefore(version, "11.2") {
 		out = append(out, "--character-set-collations=utf8mb4="+coll)
 	}
-	out = append(out, "--skip-log-bin")
+	// The largest packet: the most a client (and the dump's load) may send
+	// in one statement. A dump writes a row as one INSERT and --hex-blob
+	// doubles a BLOB, so the defaults (16 MB on MariaDB, 64 MB on MySQL)
+	// would refuse at restore a row the live server took (#96).
+	out = append(out, "--skip-log-bin", MySQLMaxPacket)
 	if memoryBytes > 0 {
 		const mb = 1 << 20
 		pool := memoryBytes / 2 / mb * mb
@@ -123,6 +127,10 @@ func MySQLServerFlags(engine, version string, memoryBytes int64) []string {
 	}
 	return out
 }
+
+// MySQLMaxPacket is the packet limit Stackstead gives the server, its
+// clients and the dump: 1 GB, the most the server allows.
+const MySQLMaxPacket = "--max-allowed-packet=1073741824"
 
 // versionBefore reports whether line a ("10.11") is before b ("11.2"),
 // number by number.

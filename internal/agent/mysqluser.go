@@ -36,7 +36,7 @@ const MySQLStartingWords = "The database is still starting up, so nothing was tr
 // networking off, so this answers only once the real server runs.
 func mysqlRoot(engine string, extra ...string) []string {
 	return append([]string{proto.MySQLClient(engine), "--defaults-extra-file=" + proto.MySQLClientFile, "--protocol=TCP",
-		"-h", "127.0.0.1", "-P", strconv.Itoa(proto.MySQLPort), "-N", "-B"}, extra...)
+		"-h", "127.0.0.1", "-P", strconv.Itoa(proto.MySQLPort), proto.MySQLMaxPacket, "-N", "-B"}, extra...)
 }
 
 // waitMySQL waits until the server in container name takes root's
@@ -68,7 +68,8 @@ func mysqlGrantName(db string) string {
 // mysqlUserSQL is the script for a make or ensure of user on dbs (the
 // first made, the rest made when missing), with collation for new ones.
 // A make's CREATE USER comes first, so a name that is taken makes nothing.
-func mysqlUserSQL(op, user, password, collation string, dbs []string) string {
+// A make's databases are new (plain CREATE DATABASE) unless kept.
+func mysqlUserSQL(op, user, password, collation string, dbs []string, kept bool) string {
 	acct := "'" + user + "'@'%'"
 	var b strings.Builder
 	if op == proto.DBUserMake {
@@ -79,7 +80,11 @@ func mysqlUserSQL(op, user, password, collation string, dbs []string) string {
 	}
 	cs := strings.SplitN(collation, "_", 2)[0]
 	for _, d := range dbs {
-		b.WriteString("CREATE DATABASE IF NOT EXISTS `" + d + "` CHARACTER SET " + cs + " COLLATE " + collation + ";\n")
+		create := "CREATE DATABASE IF NOT EXISTS `"
+		if op == proto.DBUserMake && !kept {
+			create = "CREATE DATABASE `"
+		}
+		b.WriteString(create + d + "` CHARACTER SET " + cs + " COLLATE " + collation + ";\n")
 		b.WriteString("GRANT ALL PRIVILEGES ON " + mysqlGrantName(d) + ".* TO " + acct + ";\n")
 	}
 	return b.String()
@@ -160,14 +165,30 @@ func (r *Reconciler) mysqlUser(ctx context.Context, j proto.Job, res proto.JobRe
 		}
 		return res
 	}
-	se, err := ex.ExecIn(ctx, name, mysqlRoot(eng), strings.NewReader(mysqlUserSQL(u.Op, u.User, u.Password, proto.MySQLCollation(eng), u.Databases)), io.Discard)
+	if u.Op == proto.DBUserMake && !u.KeptDatabases {
+		// A new link's database must be new: one already there may hold
+		// another app's data, or a person's, and is never granted. Its name
+		// is taken, as a user's is, and the app's user and database take
+		// the next (#96 review).
+		there, err := mysqlExisting(ctx, execIn(ex, name), eng, u.Databases)
+		if err != nil {
+			return fail(err.Error())
+		}
+		if len(there) > 0 {
+			res.OK, res.DBUser.Taken = false, true
+			res.Message = "A database named " + there[0] + " already exists."
+			return res
+		}
+	}
+	se, err := ex.ExecIn(ctx, name, mysqlRoot(eng), strings.NewReader(mysqlUserSQL(u.Op, u.User, u.Password, proto.MySQLCollation(eng), u.Databases, u.KeptDatabases)), io.Discard)
 	if err != nil {
 		if u.Op == proto.DBUserMake && mysqlTaken(se) {
 			// One Stackstead locked as a definer, granted on no more than
 			// these databases, is taken back (#96): its triggers keep
 			// running, and the app gets its own data again.
-			if ours, err := mysqlLockedOwn(ctx, execIn(ex, name), eng, u.User, u.Databases); err == nil && ours {
-				se, err = ex.ExecIn(ctx, name, mysqlRoot(eng), strings.NewReader(mysqlUserSQL(proto.DBUserEnsure, u.User, u.Password, proto.MySQLCollation(eng), u.Databases)), io.Discard)
+			// Only for kept databases: a new link takes nothing back.
+			if ours, err := mysqlLockedOwn(ctx, execIn(ex, name), eng, u.User, u.Databases); err == nil && ours && u.KeptDatabases {
+				se, err = ex.ExecIn(ctx, name, mysqlRoot(eng), strings.NewReader(mysqlUserSQL(proto.DBUserEnsure, u.User, u.Password, proto.MySQLCollation(eng), u.Databases, true)), io.Discard)
 				if err != nil {
 					return fail(hide(mysqlError(se, err)))
 				}
@@ -223,6 +244,25 @@ func mysqlDropUser(ctx context.Context, run DBExec, engine, user string) error {
 		return &userErr{"The user could not be removed: " + mysqlError(se, err)}
 	}
 	return nil
+}
+
+// mysqlExisting is those of dbs the server already has.
+func mysqlExisting(ctx context.Context, run DBExec, engine string, dbs []string) ([]string, error) {
+	q := make([]string, len(dbs))
+	for i, d := range dbs {
+		q[i] = "'" + d + "'"
+	}
+	rows, err := mysqlQuery(ctx, run, engine, "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN ("+strings.Join(q, ", ")+") ORDER BY 1")
+	if err != nil {
+		return nil, &userErr{"Its databases could not be listed: " + err.Error()}
+	}
+	var out []string
+	for _, r := range rows {
+		if len(r) == 1 {
+			out = append(out, r[0])
+		}
+	}
+	return out, nil
 }
 
 // mysqlLockedOwn says user is locked and granted nothing but all on some

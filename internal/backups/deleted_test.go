@@ -1106,11 +1106,13 @@ func TestRestoreDeletedAppKeepsTheLinksDatabases(t *testing.T) {
 	}
 	x.d.WaitRestores()
 	var dbs []string
-	if err := x.pool.QueryRow(ctx, `select l.databases from database_links l join services a on a.id = l.service_id
-		join environments e on e.id = a.environment_id where e.project_id = $1 and a.name = 'notes'`, out["projectId"]).Scan(&dbs); err != nil {
+	var kept bool
+	if err := x.pool.QueryRow(ctx, `select l.databases, l.databases_kept from database_links l join services a on a.id = l.service_id
+		join environments e on e.id = a.environment_id where e.project_id = $1 and a.name = 'notes'`, out["projectId"]).Scan(&dbs, &kept); err != nil {
 		t.Fatal(err)
 	}
-	if len(dbs) != 2 || dbs[0] != "shop_web" || dbs[1] != "shop_extra" {
-		t.Fatalf("databases = %v, want [shop_web shop_extra]", dbs)
+	// Kept on purpose: its user is granted on them as they are.
+	if len(dbs) != 2 || dbs[0] != "shop_web" || dbs[1] != "shop_extra" || !kept {
+		t.Fatalf("databases = %v kept %v, want [shop_web shop_extra], kept", dbs, kept)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -240,5 +241,98 @@ func TestMySQLLike_MakeForApp(t *testing.T) {
 	users, err := databases.MySQLRestoreUsers(ctx, w.pool, w.box, shop)
 	if err != nil || len(users) != 1 || users[0].Name != made[0] || len(users[0].Password) < 16 || users[0].Databases[0] != made[0] {
 		t.Fatalf("restore users = %+v, %v", users, err)
+	}
+}
+
+// Review of #96: a deploy and the minute's loop making the same app's user
+// at the same moment end with one user, made once, under its first name,
+// and the link's database unchanged: the second waits for the first, then
+// finds nothing to do, and never renames the user or its database.
+func TestMySQLLike_DeployAndLoopMakeOnce(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	shop := w.db
+	_, _ = w.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{database}', '{"engine":"mariadb","version":"12.3"}') where id = $1`, shop)
+	w.must(t, admin, "database.link", map[string]any{"databaseId": shop, "serviceIds": []uuid.UUID{w.web}})
+	_ = w.url(t)
+	var first string
+	_ = w.pool.QueryRow(ctx, `select name from database_users where database_id = $1 and service_id = $2`, shop, w.web).Scan(&first)
+	w.h.mu.Lock()
+	w.h.made, w.h.slow = map[string]bool{}, 300*time.Millisecond
+	w.h.mu.Unlock()
+	errs := make(chan error, 2)
+	go func() { errs <- w.u.MakeForApp(ctx, w.ws, w.web) }()
+	go func() { errs <- w.u.Tick(ctx) }()
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Fatalf("make: %v", err)
+		}
+	}
+	var names, dbs []string
+	rows, _ := w.pool.Query(ctx, `select name from database_users where database_id = $1 and service_id = $2 and made_at is not null`, shop, w.web)
+	for rows.Next() {
+		var n string
+		_ = rows.Scan(&n)
+		names = append(names, n)
+	}
+	rows.Close()
+	_ = w.pool.QueryRow(ctx, `select databases from database_links where database_id = $1 and service_id = $2`, shop, w.web).Scan(&dbs)
+	if len(names) != 1 || names[0] != first || len(dbs) != 1 || dbs[0] != first {
+		t.Fatalf("users %v, link databases %v; want %s for both (%s)", names, dbs, first, w.h.ops())
+	}
+	makes := 0
+	for _, j := range w.h.jobs {
+		if j.Op == proto.DBUserMake {
+			makes++
+		}
+	}
+	if makes != 1 {
+		t.Fatalf("%d makes: %s", makes, w.h.ops())
+	}
+}
+
+// Review of #96: a new link's make asks for new databases; a link whose
+// databases were kept on purpose (a revive) says so, and a user renamed
+// there keeps them, never moving to a new empty database.
+func TestMySQLLike_KeptDatabasesStay(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	shop := w.db
+	_, _ = w.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{database}', '{"engine":"mariadb","version":"12.3"}') where id = $1`, shop)
+	w.must(t, admin, "database.link", map[string]any{"databaseId": shop, "serviceIds": []uuid.UUID{w.web}})
+	_ = w.url(t)
+	var first string
+	_ = w.pool.QueryRow(ctx, `select name from database_users where database_id = $1 and service_id = $2`, shop, w.web).Scan(&first)
+	if _, err := w.pool.Exec(ctx, `update database_links set databases = '{old_data}', databases_kept = true where database_id = $1 and service_id = $2`, shop, w.web); err != nil {
+		t.Fatal(err)
+	}
+	w.h.taken[first] = true
+	var named *databases.NamedAgainError
+	if err := w.u.MakeForApp(ctx, w.ws, w.web); !errors.As(err, &named) {
+		t.Fatalf("a taken name = %v", err)
+	}
+	var dbs []string
+	_ = w.pool.QueryRow(ctx, `select databases from database_links where database_id = $1 and service_id = $2`, shop, w.web).Scan(&dbs)
+	if len(dbs) != 1 || dbs[0] != "old_data" {
+		t.Fatalf("kept databases became %v", dbs)
+	}
+	for _, j := range w.h.jobs {
+		if j.Op == proto.DBUserMake && (!j.KeptDatabases || len(j.Databases) != 1 || j.Databases[0] != "old_data") {
+			t.Errorf("make %s: kept %v on %v", j.User, j.KeptDatabases, j.Databases)
+		}
+	}
+	// A new link's make asks for new databases.
+	w.h.reset()
+	_, _ = w.pool.Exec(ctx, `delete from database_users where database_id = $1`, shop)
+	_, _ = w.pool.Exec(ctx, `update database_links set databases = '{}', databases_kept = false where database_id = $1`, shop)
+	_ = w.url(t)
+	delete(w.h.taken, first)
+	if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil {
+		t.Fatal(err)
+	}
+	for _, j := range w.h.jobs {
+		if j.Op == proto.DBUserMake && j.KeptDatabases {
+			t.Errorf("a new link's make %s says its databases are kept", j.User)
+		}
 	}
 }

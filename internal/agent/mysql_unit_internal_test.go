@@ -88,10 +88,10 @@ func TestDumpCounter(t *testing.T) {
 }
 
 func TestMySQLUserSQL(t *testing.T) {
-	mk := mysqlUserSQL(proto.DBUserMake, "shop_web", "Pw1234567890abcdef", "utf8mb4_unicode_ci", []string{"shop_web", "my-db"})
+	mk := mysqlUserSQL(proto.DBUserMake, "shop_web", "Pw1234567890abcdef", "utf8mb4_unicode_ci", []string{"shop_web", "my-db"}, false)
 	for _, want := range []string{
 		"CREATE USER 'shop_web'@'%' IDENTIFIED BY 'Pw1234567890abcdef';\n",
-		"CREATE DATABASE IF NOT EXISTS `shop_web` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;",
+		"CREATE DATABASE `shop_web` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;",
 		// "_" is a wildcard in a grant's database name: written \_.
 		"GRANT ALL PRIVILEGES ON `shop\\_web`.* TO 'shop_web'@'%';",
 		"GRANT ALL PRIVILEGES ON `my-db`.* TO 'shop_web'@'%';",
@@ -104,7 +104,11 @@ func TestMySQLUserSQL(t *testing.T) {
 	if strings.Index(mk, "CREATE USER") > strings.Index(mk, "CREATE DATABASE") {
 		t.Errorf("make makes the database before the user:\n%s", mk)
 	}
-	ensure := mysqlUserSQL(proto.DBUserEnsure, "shop_web", "Pw1234567890abcdef", "utf8mb4_0900_ai_ci", []string{"shop_web"})
+	// Kept databases (a revive) are granted as they are.
+	if kept := mysqlUserSQL(proto.DBUserMake, "shop_web", "Pw1234567890abcdef", "utf8mb4_unicode_ci", []string{"shop_web"}, true); !strings.Contains(kept, "CREATE DATABASE IF NOT EXISTS `shop_web`") {
+		t.Errorf("a make on kept databases:\n%s", kept)
+	}
+	ensure := mysqlUserSQL(proto.DBUserEnsure, "shop_web", "Pw1234567890abcdef", "utf8mb4_0900_ai_ci", []string{"shop_web"}, false)
 	if !strings.Contains(ensure, "CREATE USER IF NOT EXISTS 'shop_web'@'%'") || !strings.Contains(ensure, "ALTER USER 'shop_web'@'%' IDENTIFIED BY 'Pw1234567890abcdef' ACCOUNT UNLOCK;") {
 		t.Errorf("ensure:\n%s", ensure)
 	}

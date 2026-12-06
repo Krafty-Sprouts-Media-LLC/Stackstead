@@ -145,6 +145,13 @@ func (p *mysqlPart) userJob(op, user, pw string, dbs ...string) proto.JobResult 
 		AppID: p.app.ID, Host: p.host, Databases: dbs}})
 }
 
+// userJobKept is a user job on databases kept on purpose (a revive).
+func (p *mysqlPart) userJobKept(op, user, pw string, dbs ...string) proto.JobResult {
+	return p.r.dbUser(context.Background(), proto.Job{ID: "j", Kind: proto.JobDBUser, DBUser: &proto.DBUserJob{
+		Database: proto.DBRef{ServiceID: p.part.ID, Engine: p.engine}, Op: op, User: user, Password: pw,
+		AppID: p.app.ID, Host: p.host, Databases: dbs, KeptDatabases: true}})
+}
+
 // TestMySQLPartReal: a part started as Stackstead starts it, on each line.
 // Root cannot sign in from the network; the helper makes an app's user
 // and database, a name used is said as taken, the proof signs in from the
@@ -241,6 +248,33 @@ func mysqlPartReal(t *testing.T, image string) {
 	}
 	if res := p.userJob(proto.DBUserDrop, "shop_web", ""); !res.OK {
 		t.Fatalf("drop again: %s", res.Message)
+	}
+	// A new link of an app whose names work out the same (the old one
+	// unlinked) is never given the old data: its database's name is taken,
+	// nothing is made, and the next name gets an empty database. A
+	// database made from the terminal is taken the same way.
+	if res := p.userJob(proto.DBUserMake, "shop_web", pw, "shop_web"); res.OK || !res.DBUser.Taken || !strings.Contains(res.Message, "database named shop_web") {
+		t.Fatalf("a new link onto the old database = %+v", res)
+	}
+	if out, code := p.from(t, "shop_web", pw, "shop_web", "SELECT 1"); code == 0 {
+		t.Fatalf("the refused make made the user: %s", out)
+	}
+	p.root(t, "CREATE DATABASE byhand; CREATE TABLE byhand.mine (x INT)")
+	if res := p.userJob(proto.DBUserMake, "byhand", pw, "byhand"); res.OK || !res.DBUser.Taken {
+		t.Fatalf("a new link onto a database made by hand = %+v", res)
+	}
+	pw3 := databases.Password()
+	if res := p.userJob(proto.DBUserMake, "shop_web_2", pw3, "shop_web_2"); !res.OK {
+		t.Fatalf("make under the next name: %s", res.Message)
+	}
+	if out, code := p.from(t, "shop_web_2", pw3, "shop_web_2", "SHOW TABLES"); code != 0 || out != "" {
+		t.Fatalf("the new link's database = %q (%d)", out, code)
+	}
+	if out, code := p.from(t, "shop_web_2", pw3, "shop_web_2", "SELECT * FROM shop_web.orders"); code == 0 {
+		t.Fatalf("the new link reads the old data: %s", out)
+	}
+	if n := p.root(t, "SELECT COUNT(*) FROM shop_web.orders"); n != "2" {
+		t.Fatalf("the old data after the new link = %q", n)
 	}
 	// Ensure puts it back, with a new password.
 	pw2 := databases.Password()

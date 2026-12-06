@@ -295,6 +295,10 @@ func (u *Users) job(ctx context.Context, t target, j proto.DBUserJob) (proto.DBU
 			return proto.DBUserResult{}, errors.New("the app's link holds no database")
 		}
 		j.Databases = dbs
+		if err := u.Pool.QueryRow(ctx, `select databases_kept from database_links where database_id = $1 and service_id = $2`,
+			t.dbID, t.appID).Scan(&j.KeptDatabases); err != nil {
+			return proto.DBUserResult{}, err
+		}
 	}
 	jctx, cancel := context.WithTimeout(ctx, userJobWait+30*time.Second)
 	defer cancel()
@@ -404,6 +408,16 @@ const maxNameTries = 5
 // needs a deploy before it can sign in. prove signs in with it after; a
 // deploy, which makes it before the app runs, leaves that to the loop.
 func (u *Users) makeOne(ctx context.Context, ws, dbID, appID uuid.UUID, prove bool) (renamed string, err error) {
+	// One maker at a time for an app in a database: a deploy and the
+	// minute's loop may both come for the same pending user, and the one
+	// that came second would find the name "taken" by the first and rename
+	// the user and its database (#96 review). The second waits, then finds
+	// the user made and has nothing to do.
+	unlock, err := u.lockMaker(ctx, dbID, appID)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	t, err := u.targetOf(ctx, ws, dbID, appID)
 	if err != nil {
 		return "", err
@@ -462,17 +476,11 @@ func (u *Users) makeOne(ctx context.Context, ws, dbID, appID uuid.UUID, prove bo
 		}
 		// The database already has a user by that name: take the next.
 		old := name
-		taken := map[string]bool{name: true}
-		if name, err = u.rename(ctx, t, id, taken); err != nil {
+		var done bool
+		if name, done, err = u.rename(ctx, t, id, map[string]bool{old: true}); err != nil || done {
 			return "", err
 		}
 		if MySQLLike(t.ref.Engine) {
-			// The link's database was named for the user and not made yet
-			// (CREATE USER comes first): it takes the new name too.
-			if _, err := u.Pool.Exec(ctx, `update database_links set databases = array[$3::text]
-				where database_id = $1 and service_id = $2 and databases = array[$4::text]`, dbID, appID, name, old); err != nil {
-				return "", err
-			}
 			renamed = name
 		}
 	}
@@ -575,20 +583,87 @@ func (u *Users) takenIn(ctx context.Context, t target, also map[string]bool) (fu
 	return func(n string) bool { return used[n] || also[n] || used[otherName(n)] }, nil
 }
 
-// rename gives a pending user the next free name.
-func (u *Users) rename(ctx context.Context, t target, id uuid.UUID, also map[string]bool) (string, error) {
+// rename gives a pending user the next free name, and a MariaDB or MySQL
+// link's database named for it the same, in one transaction. done says the
+// user was made meanwhile, so there is nothing to rename.
+func (u *Users) rename(ctx context.Context, t target, id uuid.UUID, also map[string]bool) (name string, done bool, err error) {
+	tx, err := u.Pool.Begin(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
 	var cur string
-	if err := u.Pool.QueryRow(ctx, `select name from database_users where id = $1`, id).Scan(&cur); err != nil {
-		return "", err
+	var made *time.Time
+	if err := tx.QueryRow(ctx, `select name, made_at from database_users where id = $1 for update`, id).Scan(&cur, &made); err != nil {
+		return "", false, err
+	}
+	if made != nil {
+		return "", true, nil
 	}
 	also[cur] = true
 	taken, err := u.takenIn(ctx, t, also)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	name := t.userName(taken)
-	_, err = u.Pool.Exec(ctx, `update database_users set name = $2 where id = $1 and made_at is null`, id, name)
-	return name, err
+	name = t.userName(taken)
+	tag, err := tx.Exec(ctx, `update database_users set name = $2 where id = $1 and made_at is null`, id, name)
+	if err != nil {
+		return "", false, err
+	}
+	if tag.RowsAffected() != 1 {
+		return "", false, fmt.Errorf("the user %s changed while it was being renamed", cur)
+	}
+	if MySQLLike(t.ref.Engine) {
+		// A new link's database was named for the user and is not made
+		// (a make makes nothing when either name is there): it takes the
+		// new name too. Kept databases stay as they are.
+		if _, err := tx.Exec(ctx, `update database_links set databases = array[$3::text]
+			where database_id = $1 and service_id = $2 and databases = array[$4::text] and not databases_kept`, t.dbID, t.appID, name, cur); err != nil {
+			return "", false, err
+		}
+	}
+	return name, false, tx.Commit(ctx)
+}
+
+// lockMaker holds the lock that lets one caller at a time make app's user
+// in a database, until the returned func is called.
+func (u *Users) lockMaker(ctx context.Context, dbID, appID uuid.UUID) (func(), error) {
+	key := "database_user_maker:" + dbID.String() + ":" + appID.String()
+	// A waiter gives its connection back between tries, so callers waiting
+	// here never take the pool the holder needs.
+	var conn *pgxpool.Conn
+	for {
+		c, err := u.Pool.Acquire(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var got bool
+		if err := c.QueryRow(ctx, `select pg_try_advisory_lock(hashtextextended($1, 0))`, key).Scan(&got); err != nil {
+			c.Release()
+			return nil, err
+		}
+		if got {
+			conn = c
+			break
+		}
+		c.Release()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return func() {
+		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(uctx, `select pg_advisory_unlock(hashtextextended($1, 0))`, key); err != nil {
+			// A connection that may still hold the lock is not reused:
+			// closing it lets the lock go.
+			_ = conn.Hijack().Close(uctx)
+			return
+		}
+		conn.Release()
+	}, nil
 }
 
 // proveDue proves each made user whose proof is due, where its database and

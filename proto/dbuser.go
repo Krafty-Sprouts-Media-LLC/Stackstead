@@ -35,6 +35,12 @@ type DBUserJob struct {
 	// (make, ensure), each made when missing; the first is the one it signs
 	// in to (prove). PostgreSQL ignores them (#96).
 	Databases []string `json:"databases,omitempty"`
+	// KeptDatabases says the databases already hold the app's data on
+	// purpose (a deleted app's revive, an import): a make grants on them as
+	// they are, and takes back a user Stackstead locked there. Otherwise a
+	// make's databases must be new: one already there is a taken name,
+	// never granted (#96 review).
+	KeptDatabases bool `json:"keptDatabases,omitempty"`
 }
 
 // DBUserResult is a JobDBUser's answer: Taken when make found the name

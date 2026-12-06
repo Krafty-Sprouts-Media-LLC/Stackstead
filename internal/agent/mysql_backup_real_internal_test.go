@@ -110,6 +110,11 @@ CREATE EVENT nightly ON SCHEDULE EVERY 1 DAY DO DELETE FROM audit WHERE n < 0;`)
 		t.Fatalf("the app's tables: %s", out)
 	}
 	p.root(t, "CREATE DATABASE extra; CREATE TABLE extra.notes (s TEXT); INSERT INTO extra.notes VALUES ('a\nb'), ('CREATE TABLE `x` (');")
+	// A 21 MB binary value: one INSERT of 42 MB in the dump (--hex-blob),
+	// past every default packet limit, so the dump, the load and the copy's
+	// server must all take it.
+	p.root(t, "CREATE TABLE extra.files (id INT PRIMARY KEY, b LONGBLOB) ENGINE=InnoDB; INSERT INTO extra.files VALUES (1, REPEAT(UNHEX('00FF27225C0A3B'), 3000000))")
+	blob := p.root(t, "SELECT MD5(b), LENGTH(b) FROM extra.files")
 
 	if res := repo.job(p.r, proto.JobStorageCheck, proto.BackupJob{}); !res.OK {
 		t.Fatalf("storage check: %s", res.Message)
@@ -121,10 +126,10 @@ CREATE EVENT nightly ON SCHEDULE EVERY 1 DAY DO DELETE FROM audit WHERE n < 0;`)
 	}
 	saved := res.Backup.Saved
 	want := []proto.DBObjects{
-		{Database: "extra", Tables: 1},
+		{Database: "extra", Tables: 2},
 		{Database: "shop_web", Tables: 3, Views: 1, Procedures: 1, Functions: 1, Triggers: 1, Events: 1, NotTransactional: []string{"hits"}},
 	}
-	if saved == nil || saved.Tables != 4 || fmt.Sprint(saved.Objects) != fmt.Sprint(want) {
+	if saved == nil || saved.Tables != 5 || fmt.Sprint(saved.Objects) != fmt.Sprint(want) {
 		t.Fatalf("the backup counted %+v, want %+v", saved, want)
 	}
 	if fmt.Sprint(res.Backup.Databases) != "[extra shop_web]" {
@@ -145,8 +150,11 @@ CREATE EVENT nightly ON SCHEDULE EVERY 1 DAY DO DELETE FROM audit WHERE n < 0;`)
 	if fmt.Sprint(rr.Backup.Saved.Objects) != fmt.Sprint(saved.Objects) || rr.Backup.Saved.Tables != saved.Tables {
 		t.Fatalf("restored %+v, backed up %+v", rr.Backup.Saved, saved)
 	}
-	if fmt.Sprint(rr.Backup.Tables) != "[{extra/notes 2} {shop_web/audit 0} {shop_web/hits 2} {shop_web/orders 3}]" {
+	if fmt.Sprint(rr.Backup.Tables) != "[{extra/files 1} {extra/notes 2} {shop_web/audit 0} {shop_web/hits 2} {shop_web/orders 3}]" {
 		t.Fatalf("rows = %v", rr.Backup.Tables)
+	}
+	if got := c.root(t, "SELECT MD5(b), LENGTH(b) FROM extra.files"); got != blob || !strings.HasSuffix(blob, "\t21000000") {
+		t.Fatalf("the 21 MB value after the restore: %q, backed up %q", got, blob)
 	}
 	// The trigger the app's user defined fires after the restore.
 	if out, code := c.from(t, "shop_web", pw, "shop_web", "INSERT INTO orders VALUES (4, 40); SELECT COUNT(*) FROM audit"); code != 0 || out != "1" {
@@ -175,7 +183,10 @@ CREATE EVENT nightly ON SCHEDULE EVERY 1 DAY DO DELETE FROM audit WHERE n < 0;`)
 	}
 	// The app's user, made again (a deleted app's revive), takes it back.
 	pw3 := "Zz" + strings.Repeat("c", 30)
-	if res := c2.userJob(proto.DBUserMake, "shop_web", pw3, "shop_web"); !res.OK {
+	if res := c2.userJob(proto.DBUserMake, "shop_web", pw3, "shop_web"); res.OK || !res.DBUser.Taken {
+		t.Fatalf("a new link took the locked definer: %+v", res)
+	}
+	if res := c2.userJobKept(proto.DBUserMake, "shop_web", pw3, "shop_web"); !res.OK {
 		t.Fatalf("taking back the locked definer: %+v", res)
 	}
 	if out, code := c2.from(t, "shop_web", pw3, "shop_web", "SELECT COUNT(*) FROM audit"); code != 0 || out != "1" {
@@ -196,11 +207,11 @@ CREATE EVENT nightly ON SCHEDULE EVERY 1 DAY DO DELETE FROM audit WHERE n < 0;`)
 	}
 	// A locked user granted on more than the job's databases is not taken.
 	p.root(t, "GRANT SELECT ON extra.* TO 'shop_web'@'%'")
-	if res := p.userJob(proto.DBUserMake, "shop_web", pw3, "shop_web"); res.OK || !res.DBUser.Taken {
+	if res := p.userJobKept(proto.DBUserMake, "shop_web", pw3, "shop_web"); res.OK || !res.DBUser.Taken {
 		t.Fatalf("a locked user with more grants was taken: %+v", res)
 	}
 	p.root(t, "REVOKE SELECT ON extra.* FROM 'shop_web'@'%'")
-	if res := p.userJob(proto.DBUserMake, "shop_web", pw3, "shop_web"); !res.OK {
+	if res := p.userJobKept(proto.DBUserMake, "shop_web", pw3, "shop_web"); !res.OK {
 		t.Fatalf("taking back the locked definer: %+v", res)
 	}
 
