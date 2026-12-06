@@ -54,3 +54,10 @@ func SFTPContainerName(id string) string { return "stackstead-sftp-" + id }
 // SupportsSFTP reports whether the helper runs SFTP for a volume
 // (HelperCaps.SFTP). The control server turns SFTP on only where it does.
 func (h Hello) SupportsSFTP() bool { return h.Caps != nil && h.Caps.SFTP }
+
+// SFTPState is one listed SFTP access on the server: running, or why not.
+type SFTPState struct {
+	ID      string `json:"id"`
+	Running bool   `json:"running"`
+	Problem string `json:"problem,omitempty"`
+}

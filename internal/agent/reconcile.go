@@ -870,6 +870,7 @@ func (r *Reconciler) Actual(ctx context.Context) proto.Actual {
 		a.CacheUsedBytes = r.Builder.Used(ctx)
 	}
 	a.WAL = r.WALStates()
+	a.SFTP = r.SFTPStates()
 	return a
 }
 

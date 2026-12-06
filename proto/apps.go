@@ -317,6 +317,8 @@ type Actual struct {
 	CacheUsedBytes int64 `json:"cacheUsedBytes,omitempty"`
 	// WAL is how each database that keeps every change sends it.
 	WAL []WALState `json:"wal,omitempty"`
+	// SFTP is how each volume's SFTP the desired state lists is doing (#815).
+	SFTP []SFTPState `json:"sftp,omitempty"`
 }
 
 // ActualService lists one service's containers.

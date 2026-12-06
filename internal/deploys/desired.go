@@ -304,6 +304,23 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 		return d, err
 	}
 	d.KeepImages = keep
+	if e.d.SFTP != nil {
+		all, err := e.d.SFTP(ctx, q, serverID)
+		if err != nil {
+			return d, err
+		}
+		// Only a volume a part here mounts: one whose part stopped running
+		// here (paused, moved, its volume taken off) is not served.
+		have := map[string]bool{}
+		for _, v := range d.Volumes {
+			have[v.Name] = true
+		}
+		for _, a := range all {
+			if have[a.Volume] {
+				d.SFTP = append(d.SFTP, a)
+			}
+		}
+	}
 	return d, nil
 }
 

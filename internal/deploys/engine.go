@@ -114,6 +114,9 @@ type EngineDeps struct {
 	Routes    func(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.DesiredService) ([]proto.Route, error)
 	Certs     func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.CertBundle, error)
 	Dashboard func(serverID uuid.UUID) (upstream string, hosts []string)
+	// SFTP gives the volumes a server answers SFTP for (#815,
+	// sftpaccess.ForServer); nil sends none.
+	SFTP func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.SFTPAccess, error)
 	// OnActual receives what a server reports it runs (certificate state...).
 	OnActual func(ctx context.Context, serverID uuid.UUID, a proto.Actual)
 	// OnMessage receives helper messages the engine does not use itself (logs, tunnels).

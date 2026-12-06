@@ -39,11 +39,12 @@ type fakeFiles struct {
 	bufs    map[uint32][]byte
 	free    int64 // what stat says is free on the volume's disk
 	old     bool  // a helper from before the Files guards (#1234)
+	noSFTP  bool  // a helper from before SFTP (#815)
 }
 
 // Hello is the helper's hello: it keeps the Files guards unless old.
 func (f *fakeFiles) Hello(uuid.UUID) (proto.Hello, bool) {
-	return proto.Hello{Caps: &proto.HelperCaps{InWindow: true, FilesGuard: !f.old}}, true
+	return proto.Hello{Caps: &proto.HelperCaps{InWindow: true, FilesGuard: !f.old, SFTP: !f.noSFTP}}, true
 }
 
 // coded is a helper refusal with its code (#1234).

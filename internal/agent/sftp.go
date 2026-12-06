@@ -58,6 +58,22 @@ type sftpKeeper struct {
 	saved     sftpSaved
 	following map[string]context.CancelFunc // container name -> its follower
 	out       chan struct{}
+	states    []proto.SFTPState // at the last heal
+}
+
+// SFTPStates is how each listed SFTP access was doing at the last heal.
+func (r *Reconciler) SFTPStates() []proto.SFTPState {
+	k := r.sftpK()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.states)
+}
+
+func (r *Reconciler) setSFTPStates(st []proto.SFTPState) {
+	k := r.sftpK()
+	k.mu.Lock()
+	k.states = st
+	k.mu.Unlock()
 }
 
 func (r *Reconciler) sftpK() *sftpKeeper {
@@ -209,7 +225,13 @@ func (r *Reconciler) healSFTP(ctx context.Context, d proto.Desired) error {
 	}
 	have, err := sd.SFTPContainers(ctx)
 	if err != nil {
-		return fmt.Errorf("could not list SFTP containers: %w", err)
+		err = fmt.Errorf("could not list SFTP containers: %w", err)
+		var states []proto.SFTPState
+		for _, a := range d.SFTP {
+			states = append(states, proto.SFTPState{ID: a.ID, Problem: err.Error()})
+		}
+		r.setSFTPStates(states)
+		return err
 	}
 	now := r.Now()
 	volumes := map[string]bool{}
@@ -222,19 +244,26 @@ func (r *Reconciler) healSFTP(ctx context.Context, d proto.Desired) error {
 		}
 	}
 	var errs []error
+	var states []proto.SFTPState
+	defer func() { r.setSFTPStates(states) }()
 	want := map[string]proto.SFTPAccess{}
 	for _, a := range d.SFTP {
+		var bad error
 		switch {
 		case !sftpIDRe.MatchString(a.ID):
-			errs = append(errs, fmt.Errorf("SFTP access %q has a name this helper does not take", a.ID))
+			bad = fmt.Errorf("SFTP access %q has a name this helper does not take", a.ID)
 		case !volumes[a.Volume]:
-			errs = append(errs, fmt.Errorf("SFTP access %s names volume %q, which no part here uses", a.ID, a.Volume))
+			bad = fmt.Errorf("SFTP access %s names volume %q, which no part here uses", a.ID, a.Volume)
 		case a.Until <= now.Unix():
 			// Its time is up: it does not run, whatever the state says.
 		case a.Port < proto.SFTPPortFirst || a.Port > proto.SFTPPortLast:
-			errs = append(errs, fmt.Errorf("SFTP access %s asks for port %d, outside %d to %d", a.ID, a.Port, proto.SFTPPortFirst, proto.SFTPPortLast))
+			bad = fmt.Errorf("SFTP access %s asks for port %d, outside %d to %d", a.ID, a.Port, proto.SFTPPortFirst, proto.SFTPPortLast)
 		default:
 			want[proto.SFTPContainerName(a.ID)] = a
+		}
+		if bad != nil {
+			errs = append(errs, bad)
+			states = append(states, proto.SFTPState{ID: a.ID, Problem: bad.Error()})
 		}
 	}
 	byName := map[string]docker.SFTPContainer{}
@@ -266,9 +295,12 @@ func (r *Reconciler) healSFTP(ctx context.Context, d proto.Desired) error {
 	}
 	slices.Sort(names)
 	for _, name := range names {
+		st := proto.SFTPState{ID: want[name].ID, Running: true}
 		if err := r.runSFTP(ctx, sd, want[name], byName[name]); err != nil {
 			errs = append(errs, fmt.Errorf("SFTP for volume %s: %w", want[name].Volume, err))
+			st.Running, st.Problem = false, err.Error()
 		}
+		states = append(states, st)
 	}
 	return errors.Join(errs...)
 }

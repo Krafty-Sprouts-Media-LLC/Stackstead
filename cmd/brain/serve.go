@@ -56,6 +56,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/sftpaccess"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/terminals"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tlsx"
@@ -180,6 +181,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	}
 	// Files transfers (downloads, uploads) arrive as frames on their own ids.
 	filesStreams := filesvc.NewStreams()
+	// What SFTP containers say, for Activity (#815).
+	sftpRec := &sftpaccess.Recorder{Pool: pool, Logf: logf}
 	fd.OnFrame = func(id uuid.UUID, stream uint32, p []byte) {
 		switch {
 		case stream >= proto.FilesStreamBase:
@@ -308,6 +311,10 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			return dbUsers.MakeForApp(ctx, ws, app)
 		},
 		PreviewWalls: func(server uuid.UUID) bool { h, ok := hub.Hello(server); return ok && h.HasPreviewWalls() },
+		// SFTP to one volume (#815): what each server answers it for.
+		SFTP: func(ctx context.Context, q db.Querier, server uuid.UUID) ([]proto.SFTPAccess, error) {
+			return sftpaccess.ForServer(ctx, q, box, server, time.Now())
+		},
 		PreviewBuilder: func(server uuid.UUID) bool {
 			h, ok := hub.Hello(server)
 			return ok && h.HasPreviewBuilder()
@@ -368,6 +375,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			filesStreams.Handle(ctx, id, env)
 			terms.Handle(ctx, id, env)
 			logs.Handle(ctx, id, env)
+			sftpRec.Handle(ctx, id, env)
 			if env.Type == proto.TypeUpdateResult {
 				var r proto.UpdateResult
 				if json.Unmarshal(env.Body, &r) == nil {
@@ -475,6 +483,15 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		},
 		OnTerminalsOff: terms.ServerOff,
 	})
+	// SFTP to one volume (#815, decision 0021): ended after 7 days; its
+	// sign-ins and changes recorded.
+	sftpPush := func(ctx context.Context, server uuid.UUID) {
+		if err := engine.PushDesired(ctx, server, nil); err != nil {
+			logf("sftp: could not send server %s what it runs: %v", server, err)
+		}
+	}
+	// Its actions are registered with the Files tab's (internal/api).
+	go sftpaccess.Run(runCtx, pool, sftpRec, sftpPush, logf)
 	control.RegisterActions(reg, control.Deps{
 		Address: address, Resolver: net.DefaultResolver, OurIPs: ourIPs(cfg, address), Obtain: obtain,
 		// Connected helpers are told the new helper address (issue 882).

@@ -72,7 +72,7 @@ func (s *sftpDocker) RemoveSFTP(_ context.Context, name string) error {
 }
 
 func (s *sftpDocker) VolumeDir(context.Context, string) (string, error) { return s.volDir, nil }
-func (s *sftpDocker) HasImage(context.Context, string) bool              { return true }
+func (s *sftpDocker) HasImage(context.Context, string) bool             { return true }
 
 func (s *sftpDocker) Logs(ctx context.Context, id string, since time.Time, follow bool) (<-chan proto.LogLine, error) {
 	s.smu.Lock()
