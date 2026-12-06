@@ -6,7 +6,7 @@
 // mark on the line. Output is masked on the control server.
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
-import { type FormEvent, Fragment, useCallback, useMemo, useState } from 'react'
+import { type FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { type Environment, type Project, type ServiceSummary, serviceQuery } from '@/api/apps'
 import {
 	type KeptLine,
@@ -46,12 +46,62 @@ import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { FailedDeployOutput } from '@/routes/apps/part/Logs'
 import { bannerText, withStopped } from '@/routes/apps/part/stopped'
+import { canStream, type LogLine, wsPath } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
 
 type Level = 'all' | 'error' | 'warn'
 
 /** One line as the stream shows it: which part wrote it, and its level. */
 type Row = KeptLine & { part: string; partId: string; copy?: StoppedCopy }
+
+const STREAM_KEEP = 5000
+
+/**
+ * Live (#962): follows each part's output as a stream (its own Server-Sent
+ * Events, one per part for Every part), so a line shows as it is written.
+ * The lines start over when the view changes (key). Off where the browser
+ * cannot stream: Live then reads again every few seconds.
+ */
+export function useLiveLines(ws: string, parts: { id: string; name: string }[], on: boolean, key: string) {
+	const [got, setGot] = useState<{ key: string; rows: Row[] }>({ key, rows: [] })
+	const ids = parts.map((p) => `${p.id}=${p.name}`).join('|')
+	useEffect(() => {
+		setGot({ key, rows: [] })
+		if (!on || !ids || !canStream()) return
+		const sources = ids.split('|').map((pair) => {
+			const [id, name] = pair.split('=')
+			const es = new EventSource(`${wsPath(ws)}/services/${id}/logs/stream`, { withCredentials: true })
+			es.addEventListener('line', (e: MessageEvent) => {
+				let l: LogLine
+				try {
+					l = JSON.parse(e.data)
+				} catch {
+					return
+				}
+				const level = l.level === 'error' || l.level === 'warn' ? l.level : undefined
+				const row: Row = {
+					at: l.at,
+					stream: l.stream,
+					text: l.text,
+					container: l.container,
+					level,
+					part: name,
+					partId: id,
+				}
+				setGot((g) => {
+					if (g.key !== key) return g
+					const next = [...g.rows, row]
+					return { key, rows: next.length > STREAM_KEEP ? next.slice(-STREAM_KEEP) : next }
+				})
+			})
+			return es
+		})
+		return () => {
+			for (const es of sources) es.close()
+		}
+	}, [ws, ids, on, key])
+	return got.key === key ? got.rows : []
+}
 
 /** The address of one line: the app's Logs tab opens at that moment (Link). */
 const AT_PARAM = 'at'
@@ -152,8 +202,9 @@ export function AppLogs({
 		queryKey: ['app-logs', w.id, project.id, env?.name, scopeKey, time, range?.from, range?.to, query, live],
 		// A part that never ran has no output to read.
 		enabled: !!env && !(!every && neverRan),
-		// Live keeps reading while paused, to count the lines that came since ("3 new").
-		refetchInterval: live ? LIVE_EVERY_MS : false,
+		// Live reads the last minutes once and then follows the stream (useLiveLines), which keeps
+		// going while paused, to count the lines that came since ("3 new"). Without streams it reads again.
+		refetchInterval: live && !canStream() ? LIVE_EVERY_MS : false,
 		queryFn: async () => {
 			const r = span()
 			if (every) {
@@ -217,10 +268,26 @@ export function AppLogs({
 				: [],
 		[from0, to0, stoppedQ.data, query, byName],
 	)
-	const all: Row[] = useMemo(
-		() => kept(page.data?.lines ?? [], every ? undefined : chosen?.id).sort(byTime),
-		[page.data, kept, every, chosen?.id],
+	const streamed = useLiveLines(
+		w.id,
+		every ? services : chosen ? [chosen] : [],
+		live && !!env && !(!every && neverRan),
+		`${scopeKey}|${env?.name ?? ''}|${live}`,
 	)
+	const all: Row[] = useMemo(() => {
+		const base = kept(page.data?.lines ?? [], every ? undefined : chosen?.id)
+		if (!live || streamed.length === 0) return base.sort(byTime)
+		// The stream starts with the part's last lines, which the first read may hold already.
+		const seen = new Set(base.map((r) => `${r.partId}|${r.at}|${r.text}`))
+		const q = query.toLowerCase()
+		const more = streamed.filter((r) => {
+			const k = `${r.partId}|${r.at}|${r.text}`
+			if (seen.has(k) || (q && !r.text.toLowerCase().includes(q))) return false
+			seen.add(k)
+			return true
+		})
+		return [...base, ...more].sort(byTime)
+	}, [page.data, kept, every, chosen?.id, live, streamed, query])
 	const source = frozen ?? all
 	const shown = useMemo(() => {
 		const f = source.filter((r) => level === 'all' || r.level === level)

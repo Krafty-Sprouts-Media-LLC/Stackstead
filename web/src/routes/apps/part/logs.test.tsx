@@ -424,3 +424,103 @@ describe('Logs: long lines wrap (#1050)', () => {
 		expect(row.classList.contains('whitespace-pre-wrap')).toBe(false)
 	})
 })
+
+/** A stand-in EventSource: each opened stream, and a way to send it a line. */
+class FakeSource {
+	static open: FakeSource[] = []
+	url: string
+	closed = false
+	readyState = 1
+	onopen: (() => void) | null = null
+	onerror: (() => void) | null = null
+	private fns: ((e: MessageEvent) => void)[] = []
+	constructor(url: string) {
+		this.url = url
+		FakeSource.open.push(this)
+	}
+	addEventListener(_: string, fn: (e: MessageEvent) => void) {
+		this.fns.push(fn)
+	}
+	removeEventListener() {}
+	close() {
+		this.closed = true
+	}
+	send(line: Record<string, unknown>) {
+		for (const fn of this.fns) fn(new MessageEvent('line', { data: JSON.stringify(line) }))
+	}
+}
+const live = (url: string) => FakeSource.open.filter((s) => !s.closed && s.url.endsWith(url))
+
+describe('Logs: Live follows the output as a stream (#962)', () => {
+	afterEach(() => {
+		FakeSource.open = []
+		Reflect.deleteProperty(globalThis, 'EventSource')
+	})
+
+	it('one part: its stream adds lines as they come, with no reading again; Pause holds them and Follow shows them', async () => {
+		Object.assign(globalThis, { EventSource: FakeSource })
+		api()
+		const calls: string[] = []
+		const real = globalThis.fetch
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = typeof input === 'string' ? input : input.toString()
+			if (path.startsWith(`${W}/services/web1/logs?`)) {
+				calls.push(path)
+				return new Response(JSON.stringify(webOnly), { status: 200 })
+			}
+			if (path.startsWith(`${W}/projects/p1/logs?`))
+				return new Response(JSON.stringify(projectPage), { status: 200 })
+			return real(input, init)
+		}) as typeof fetch
+		renderAt('/w1/apps/telema/logs?part=Web')
+		fireEvent.change(await screen.findByLabelText('When'), { target: { value: 'live' } })
+		expect(await screen.findByText('GET /health 200')).toBeTruthy()
+		await waitFor(() => expect(live('/services/web1/logs/stream')).toHaveLength(1))
+		expect(live('/services/worker1/logs/stream')).toHaveLength(0)
+		const reads = calls.length
+		const at = new Date().toISOString()
+		live('/services/web1/logs/stream')[0].send({
+			at,
+			stream: 'stdout',
+			text: 'POST /orders 201',
+			container: 'c2',
+		})
+		expect(await screen.findByText('POST /orders 201')).toBeTruthy()
+		// The stream's own first lines repeat what was read: shown once.
+		live('/services/web1/logs/stream')[0].send({ ...webOnly.lines[0] })
+		expect(screen.getAllByText('GET /health 200')).toHaveLength(1)
+		fireEvent.click(screen.getByRole('button', { name: 'Pause' }))
+		live('/services/web1/logs/stream')[0].send({ at, stream: 'stderr', text: 'late line', container: 'c2' })
+		expect(await screen.findByText('1 new')).toBeTruthy()
+		expect(screen.queryByText('late line')).toBeNull()
+		fireEvent.click(screen.getByRole('button', { name: /Follow/ }))
+		expect(await screen.findByText('late line')).toBeTruthy()
+		expect(calls.length).toBe(reads)
+	})
+
+	it('Every part follows every part, each line naming its part; leaving Live closes the streams', async () => {
+		Object.assign(globalThis, { EventSource: FakeSource })
+		api()
+		mockProjectSearch([])
+		renderAt('/w1/apps/telema/logs?part=all')
+		fireEvent.change(await screen.findByLabelText('When'), { target: { value: 'live' } })
+		await waitFor(() => expect(live('/logs/stream')).toHaveLength(2))
+		const at = new Date().toISOString()
+		live('/services/web1/logs/stream')[0].send({
+			at,
+			stream: 'stdout',
+			text: 'from the web part',
+			container: 'c2',
+		})
+		live('/services/worker1/logs/stream')[0].send({
+			at,
+			stream: 'stdout',
+			text: 'from the worker part',
+			container: 'c1',
+		})
+		expect(await screen.findByText('from the web part')).toBeTruthy()
+		expect(await screen.findByText('from the worker part')).toBeTruthy()
+		fireEvent.change(screen.getByLabelText('When'), { target: { value: '1h' } })
+		await waitFor(() => expect(live('/logs/stream')).toHaveLength(0))
+	})
+})

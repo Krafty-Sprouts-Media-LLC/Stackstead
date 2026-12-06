@@ -1,17 +1,63 @@
 // Tests for the time words lists of events use.
 import { afterEach, describe, expect, it } from 'vitest'
-import { agoShort, LOCAL_TIMES_NOTE, localLogLine, localLogLines, mem, whenDay } from './format'
+import { agoShort, LOCAL_TIMES_NOTE, localLogLine, localLogLines, mem, when, whenExact } from './format'
 
-describe('whenDay', () => {
+describe('when', () => {
 	const now = new Date(2026, 10, 24, 12, 0)
 	it('says today, yesterday, then the date', () => {
-		expect(whenDay(new Date(2026, 10, 24, 11, 37).toISOString(), now)).toBe('today 11:37')
-		expect(whenDay(new Date(2026, 10, 23, 6, 50).toISOString(), now)).toBe('yesterday 06:50')
+		expect(when(new Date(2026, 10, 24, 11, 37).toISOString(), now)).toBe('today 11:37')
+		expect(when(new Date(2026, 10, 23, 6, 50).toISOString(), now)).toBe('yesterday 06:50')
 		// Within the week, the weekday (redesign/v7 when()); older, the date.
-		expect(whenDay(new Date(2026, 10, 20, 9, 5).toISOString(), now)).toBe(
+		expect(when(new Date(2026, 10, 20, 9, 5).toISOString(), now)).toBe(
 			`${new Date(2026, 10, 20).toLocaleDateString([], { weekday: 'short' })} 09:05`,
 		)
-		expect(whenDay(new Date(2026, 10, 10, 9, 5).toISOString(), now)).toMatch(/10.*09:05/)
+		expect(when(new Date(2026, 10, 10, 9, 5).toISOString(), now)).toMatch(/10.*09:05/)
+	})
+	it('writes 24-hour clocks, never AM or PM', () => {
+		expect(when(new Date(2026, 10, 24, 13, 36).toISOString(), now)).toBe('today 13:36')
+	})
+	const L = (y: number, m: number, d: number, h = 12, mi = 0) => new Date(y, m, d, h, mi).toISOString()
+	it('tells 23:59 yesterday from 00:01 today', () => {
+		expect(when(L(2026, 10, 23, 23, 59), now)).toBe('yesterday 23:59')
+		expect(when(L(2026, 10, 24, 0, 1), now)).toBe('today 00:01')
+		expect(when(L(2026, 10, 24, 23, 59), new Date(2026, 10, 24, 0, 1))).toBe('today 23:59')
+	})
+	it('writes the year only when it is not this year, across the year boundary', () => {
+		const jan = new Date(2027, 0, 2, 12, 0)
+		expect(when(L(2026, 11, 31, 23, 50), jan)).toBe('Thu 23:50')
+		expect(when(L(2026, 11, 20, 9, 0), jan)).toBe('Dec 20 2026 09:00')
+		expect(when(L(2026, 10, 28, 10, 35), now)).toBe('Nov 28 10:35')
+		expect(when(L(2025, 10, 28, 10, 35), now)).toBe('Nov 28 2025 10:35')
+	})
+	it('counts days by the calendar over a clock change', () => {
+		const was = process.env.TZ
+		process.env.TZ = 'Europe/London'
+		try {
+			// Clocks went forward on 29 March 2026: the day is 23 hours long.
+			const at = new Date(2026, 2, 30, 12, 0)
+			expect(when(new Date(2026, 2, 29, 12, 0).toISOString(), at)).toBe('yesterday 12:00')
+			expect(when(new Date(2026, 2, 28, 12, 0).toISOString(), at)).toMatch(/^Sat 12:00$/)
+		} finally {
+			if (was === undefined) delete process.env.TZ
+			else process.env.TZ = was
+		}
+	})
+	it('switches from the weekday to the date at exactly seven days', () => {
+		expect(when(L(2026, 10, 18, 9, 0), now)).toMatch(/^Wed 09:00$/)
+		expect(when(L(2026, 10, 17, 9, 0), now)).toBe('Nov 17 09:00')
+	})
+	it('says tomorrow for the next day, then a date, never a weekday', () => {
+		expect(when(L(2026, 10, 25, 3, 0), now)).toBe('tomorrow 03:00')
+		expect(when(L(2026, 10, 26, 3, 0), now)).toBe('Nov 26 03:00')
+		expect(when(L(2026, 11, 2, 3, 0), now)).toBe('Dec 2 03:00')
+		expect(when(L(2027, 0, 5, 3, 0), now)).toBe('Jan 5 2027 03:00')
+	})
+	it('gives nothing for a bad date', () => {
+		expect(when('nonsense', now)).toBe('')
+		expect(when('', now)).toBe('')
+	})
+	it('whenExact has the weekday, date, seconds and zone', () => {
+		expect(whenExact(L(2026, 10, 24, 11, 37))).toMatch(/Tue.*2026.*11:37:00/)
 	})
 })
 
