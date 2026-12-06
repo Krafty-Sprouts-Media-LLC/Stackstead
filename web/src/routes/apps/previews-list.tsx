@@ -177,6 +177,11 @@ export function PreviewsSection({
 									{(pv.reason || pv.note) && (
 										<p className="mt-1 max-w-155 text-note text-ink-2">{pv.reason || pv.note}</p>
 									)}
+									{pv.commentProblem && (
+										<p className="mt-1 max-w-155 text-note text-ink-3">
+											Comment not posted: {pv.commentProblem}
+										</p>
+									)}
 								</div>
 								{pv.environmentId && pv.state !== 'closed' && (
 									<Button
