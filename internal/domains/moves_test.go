@@ -18,7 +18,7 @@ func TestFailedDomainAddLeavesTheRecordAlone(t *testing.T) {
 	if _, err := f.pool.Exec(ctx, `update servers set public_ip = '198.51.100.9' where id = $1`, f.srv); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.exec(admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"}); err == nil || !strings.Contains(err.Error(), "already in use") {
+	if _, err := f.exec(admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"}); err == nil || !strings.Contains(err.Error(), "already on one of your apps") {
 		t.Fatalf("adding a host in use: err = %v", err)
 	}
 	if recs := z.find("shop.example.com"); len(recs) != 1 || recs[0]["content"] != "203.0.113.7" {

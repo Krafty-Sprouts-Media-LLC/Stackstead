@@ -370,7 +370,7 @@ func (h runnerHere) Start(ctx context.Context, wsID uuid.UUID, serviceIDs []uuid
 			// the move (#1089).
 			if _, err := h.r.Pool.Exec(ctx, `insert into domains (id, workspace_id, service_id, host, role) values ($1, $2, $3, lower($4),
 				case when $5 and not exists (select 1 from domains where service_id = $3 and role = 'main') then 'main' else 'serves' end)
-				on conflict (lower(host)) do nothing`, uuid.Must(uuid.NewV7()), wsID, id, host, addresses.ValidHost(strings.ToLower(host))); err != nil {
+				on conflict (workspace_id, lower(host)) do nothing`, uuid.Must(uuid.NewV7()), wsID, id, host, addresses.ValidHost(strings.ToLower(host))); err != nil {
 				return err
 			}
 		}

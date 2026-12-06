@@ -339,7 +339,7 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 			complete = false
 			continue
 		}
-		wanted[host] = true
+		wanted[recordKey(r.svc.WorkspaceID, host)] = true
 		cf, zone, ok, err := integrations.CloudflareFor(ctx, c.Pool, c.Box, r.svc.WorkspaceID, host, c.CloudflareURL)
 		if err != nil || !ok {
 			continue
@@ -367,7 +367,7 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 			if from != r.ip {
 				pushFirst(r)
 			}
-			markMoving(ctx, c.Pool, recordApp, host, r.ip)
+			markMoving(ctx, c.Pool, r.svc.WorkspaceID, recordApp, host, r.ip)
 			// An app record is made without the proxy, and only while
 			// Stackstead has never made it: gone after that, the owner
 			// removed it (#1249).

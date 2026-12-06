@@ -487,6 +487,15 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			case strings.HasSuffix(host, ".sslip.io") || strings.HasSuffix(host, ".nip.io"):
 				return actions.Result{}, actions.Invalid("That is a temporary address; every app gets one by itself. Add a domain you own.")
 			}
+			// The dashboard's own address is no app's (#104): an app answering
+			// there would take the sign-in page's place.
+			var own bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from instance where id = 1 and $1 = any(select lower(h) from unnest(public_hosts) h))`, host).Scan(&own); err != nil {
+				return actions.Result{}, err
+			}
+			if own {
+				return actions.Result{}, actions.Invalid(host + " is the address of this Stackstead dashboard, so it cannot be an app's domain.")
+			}
 			force := in.ForceHTTPS == nil || *in.ForceHTTPS
 			var user, hash any
 			if in.BasicAuth != nil && in.BasicAuth.Username != "" {
@@ -568,7 +577,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			}
 			if err != nil {
 				if strings.Contains(err.Error(), "domains_host") {
-					return actions.Result{}, actions.Invalid(host + " is already in use. A domain can belong to one service.")
+					return actions.Result{}, actions.Invalid(host + " is already on one of your apps. A domain can belong to one service.")
 				}
 				return actions.Result{}, err
 			}
