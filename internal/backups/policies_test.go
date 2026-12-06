@@ -499,8 +499,13 @@ func TestConfirmAsksAgainWhenMorePointsWouldGo(t *testing.T) {
 	if _, err := w.exec(t, admin, "backup.policy.delete", del); err != nil {
 		t.Fatalf("a delete confirmed for %d points = %v", gone, err)
 	}
+	// How many points go depends on today's date, so the count may be one.
+	said := fmt.Sprintf("%%(about %d restore points to be removed)%%", gone)
+	if gone == 1 {
+		said = "%(about 1 restore point to be removed)%"
+	}
 	_ = w.pool.QueryRow(ctx, `select count(*) from activity where workspace_id = $1 and summary like 'Removed the backup policy Long%' and summary like $2`,
-		w.ws, fmt.Sprintf("%%(about %d restore points to be removed)%%", gone)).Scan(&n)
+		w.ws, said).Scan(&n)
 	if n != 1 {
 		t.Fatalf("Activity entries for the delete naming %d points = %d, want 1", gone, n)
 	}
