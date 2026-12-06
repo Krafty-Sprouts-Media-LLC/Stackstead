@@ -11,7 +11,7 @@ import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
 import { Table } from '@/components/table'
 import { Button } from '@/components/ui/button'
-import { when } from '@/lib/format'
+import { when, whenExact } from '@/lib/format'
 import { TRIGGER_WORD, triggersQuery } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -52,7 +52,15 @@ export function TriggerLog({ s, onOpen }: { s: Service; onOpen?: (deploymentId: 
 					rowKey={(t) => t.id}
 					empty={`Nothing has asked to deploy ${s.name} yet. Deploys from the dashboard, CI, registry watching, rollbacks and promotes are listed here.`}
 					cols={[
-						{ id: 'at', h: 'At', cell: (t) => <span className="whitespace-nowrap">{when(t.at)}</span> },
+						{
+							id: 'at',
+							h: 'At',
+							cell: (t) => (
+								<span className="whitespace-nowrap" title={whenExact(t.at)}>
+									{when(t.at)}
+								</span>
+							),
+						},
 						{ id: 'src', h: 'Source', cell: (t) => TRIGGER_WORD[t.source] ?? cap(t.source) },
 						{
 							id: 'out',
