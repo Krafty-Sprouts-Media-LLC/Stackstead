@@ -51,14 +51,21 @@ else
   export MYSQL_PWD="$pw"
   set -- -u "$user" --databases "$db"
 fi
-# Room first: a dump is about as large as the data at most, and a full
-# disk would stop the database itself. The last dump is replaced, so its
-# size is not needed again.
-data=$(du -sk "$d" 2>/dev/null | cut -f1)
-last=$(du -sk "$d/` + proto.DumpFile + `" 2>/dev/null | cut -f1)
-free=$(df -Pk "$d" | tail -n 1 | tr -s ' ' | cut -d' ' -f4)
-need=$(( ${data:-0} - ${last:-0} ))
-if [ "${free:-0}" -lt "$need" ]; then
+# Room first: a full disk would stop the database itself. The size asked
+# for is what the server says its tables and indexes hold, which is more
+# than a dump of them; the data folder's own size is not used, since its
+# binary logs, redo and undo files never go into a dump. When the server
+# or df cannot say, the check is skipped: the dump then fails by itself
+# if it must.
+rm -f "$d/.` + proto.DumpFile + `.part"
+client=$(command -v mariadb || command -v mysql || true)
+need=""
+if [ -n "$client" ]; then
+  need=$("$client" "$1" "$2" -N -B -e "select ceil(coalesce(sum(data_length+index_length),0)/1024) from information_schema.tables where table_schema not in ('information_schema','performance_schema','sys')" 2>/dev/null || true)
+fi
+free=$(df -Pk "$d" 2>/dev/null | tail -n 1 | tr -s ' ' | cut -d' ' -f4)
+case "$need$free" in ''|*[!0-9]*) need="" ;; esac
+if [ -n "$need" ] && [ -n "$free" ] && [ "$free" -lt "$need" ]; then
   echo "not enough free disk for the dump: it needs about $(( need / 1024 )) MB and $(( ${free:-0} / 1024 )) MB is free in the data folder" >&2
   exit 5
 fi
