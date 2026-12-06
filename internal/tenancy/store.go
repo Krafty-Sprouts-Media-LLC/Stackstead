@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -231,12 +232,13 @@ func (s *Store) IsMemberEmail(ctx context.Context, q db.Querier, wsID uuid.UUID,
 // membership commit together.
 func (s *Store) AcceptInvite(ctx context.Context, q db.Querier, token, passwordHash string) (User, Workspace, bool, error) {
 	qq := s.q(q)
+	var emailed *time.Time
 	var wsID uuid.UUID
 	var email, role string
 	err := qq.QueryRow(ctx,
-		`select workspace_id, email, role from invites
+		`select workspace_id, email, role, emailed_at from invites
 		 where token_hash = $1 and accepted_at is null and expires_at > now()
-		 for update`, HashToken(token)).Scan(&wsID, &email, &role)
+		 for update`, HashToken(token)).Scan(&wsID, &email, &role, &emailed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, Workspace{}, false, ErrInviteInvalid
 	}
@@ -256,6 +258,13 @@ func (s *Store) AcceptInvite(ctx context.Context, q db.Querier, token, passwordH
 		}
 		if u, err = s.CreateUser(ctx, qq, email, passwordHash, false); err != nil {
 			return User{}, Workspace{}, false, err
+		}
+		// A link shown to the inviter proves nothing about who opened it
+		// (#11): only one sent to the address itself confirms it.
+		if emailed == nil {
+			if _, err := qq.Exec(ctx, `update users set email_confirmed_at = null where id = $1`, u.ID); err != nil {
+				return User{}, Workspace{}, false, err
+			}
 		}
 		created = true
 	case err != nil:
@@ -285,4 +294,53 @@ func (s *Store) AcceptInvite(ctx context.Context, q db.Querier, token, passwordH
 		return User{}, Workspace{}, false, err
 	}
 	return u, w, created, nil
+}
+
+// MarkInviteEmailed records that the invite's link was sent to the invited
+// address, and so was shown to no one else (#11).
+func (s *Store) MarkInviteEmailed(ctx context.Context, q db.Querier, token string) error {
+	_, err := s.q(q).Exec(ctx, `update invites set emailed_at = now() where token_hash = $1`, HashToken(token))
+	return err
+}
+
+// RenewInvite gives an open invite a new link, good for InviteTTL from now:
+// the old link stops working, and the new one counts as not emailed until
+// MarkInviteEmailed. id is the invite's ID as ListPendingInvites gives it.
+func (s *Store) RenewInvite(ctx context.Context, q db.Querier, wsID uuid.UUID, id string) (token, email string, role Role, err error) {
+	hash, err := hex.DecodeString(id)
+	if err != nil {
+		return "", "", "", ErrNotFound
+	}
+	token = NewToken()
+	var r string
+	err = s.q(q).QueryRow(ctx,
+		`update invites set token_hash = $3, expires_at = $4, emailed_at = null
+		 where workspace_id = $1 and token_hash = $2 and accepted_at is null and expires_at > now()
+		 returning email, role`, wsID, hash, HashToken(token), time.Now().Add(InviteTTL)).Scan(&email, &r)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", "", ErrNotFound
+	}
+	return token, email, Role(r), err
+}
+
+// InviteRole is the role an open invite gives, or ErrNotFound.
+func (s *Store) InviteRole(ctx context.Context, q db.Querier, wsID uuid.UUID, id string) (Role, error) {
+	hash, err := hex.DecodeString(id)
+	if err != nil {
+		return "", ErrNotFound
+	}
+	var r string
+	err = s.q(q).QueryRow(ctx, `select role from invites where workspace_id = $1 and token_hash = $2 and accepted_at is null and expires_at > now() for update`,
+		wsID, hash).Scan(&r)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return Role(r), err
+}
+
+// EmailConfirmed reports whether the person proved their address is theirs.
+func (s *Store) EmailConfirmed(ctx context.Context, userID uuid.UUID) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `select email_confirmed_at is not null from users where id = $1`, userID).Scan(&ok)
+	return ok, err
 }

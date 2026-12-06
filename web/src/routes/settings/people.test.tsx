@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Account, Member, Role } from '@/api/types'
@@ -107,6 +107,43 @@ describe('members', () => {
 			{ email: 'dee@example.com', role: 'developer' },
 			{ email: 'eli@example.com', role: 'developer' },
 		])
+	})
+
+	it('sends a waiting invitation again, and shows a link only when it was not emailed (#11)', async () => {
+		const waiting = {
+			id: 'i1',
+			email: 'dee@example.com',
+			role: 'developer',
+			invitedBy: 'ada@example.com',
+			createdAt: '2026-12-01T10:00:00Z',
+			expiresAt: '2026-12-08T10:00:00Z',
+			emailedAt: null,
+		}
+		let emailed = false
+		const calls = api(
+			'owner',
+			[...team, { ...member('fay@example.com', 'viewer', 'u9'), emailConfirmed: false }],
+			{
+				'GET /api/v1/workspaces/w1/invites': { body: { invites: [waiting] } },
+				'POST /api/v1/workspaces/w1/invites/i1/resend': () => ({
+					body: emailed ? { emailed: true } : { emailed: false, inviteUrl: 'https://ctl.example/invite/new' },
+				}),
+			},
+		)
+		renderAt('/w1/settings/people')
+		expect(await screen.findByText(/by a link you passed on/)).toBeInTheDocument()
+		expect(screen.getByText(/email not confirmed/)).toBeInTheDocument()
+		const again = screen.getByRole('button', { name: 'Send the invitation to dee@example.com again' })
+		await userEvent.click(again)
+		const dialog = await screen.findByRole('dialog')
+		expect(within(dialog).getByText('https://ctl.example/invite/new')).toBeInTheDocument()
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+		emailed = true
+		await userEvent.click(
+			screen.getByRole('button', { name: 'Send the invitation to dee@example.com again' }),
+		)
+		await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/resend')).length).toBe(2))
+		expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 	})
 
 	it('an address typed on the page opens in the invite dialog', async () => {

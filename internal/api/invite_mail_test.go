@@ -66,7 +66,7 @@ func TestInvitationsByEmail(t *testing.T) {
 	invite := func(email string) map[string]any {
 		t.Helper()
 		code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/invites", map[string]any{"email": email, "role": "developer"})
-		if code != 200 || !strings.Contains(asString(out["inviteUrl"]), "/invite/") {
+		if code != 200 {
 			t.Fatalf("invite %s = %d %v", email, code, out)
 		}
 		return out
@@ -82,7 +82,7 @@ func TestInvitationsByEmail(t *testing.T) {
 
 	// Neither mail service: the link only, as before.
 	out := invite("ann@example.com")
-	if out["emailed"] != false || out["emailError"] != nil || len(fake.list()) != 0 {
+	if out["emailed"] != false || out["emailError"] != nil || len(fake.list()) != 0 || !strings.Contains(asString(out["inviteUrl"]), "/invite/") {
 		t.Fatalf("no mail service: %v, sent %v", out, fake.list())
 	}
 	if a := lastActivity(); a != "Invited ann@example.com as Developer" {
@@ -99,7 +99,8 @@ func TestInvitationsByEmail(t *testing.T) {
 	if out["emailed"] != true || len(sent) != 1 || sent[0].host != "smtp.install.example" || sent[0].ws || sent[0].to != "bea@example.com" {
 		t.Fatalf("installation's mail: %v, sent %+v", out, sent)
 	}
-	if !strings.Contains(sent[0].m.Link, asString(out["inviteUrl"])) || !strings.Contains(sent[0].m.Subject, "invited") {
+	// Emailed, the link goes to the address only (#11).
+	if out["inviteUrl"] != nil || !strings.Contains(sent[0].m.Link, "/invite/") || !strings.Contains(sent[0].m.Subject, "invited") {
 		t.Fatalf("message = %+v", sent[0].m)
 	}
 	if a := lastActivity(); a != "Emailed the invitation to bea@example.com" {
@@ -119,7 +120,7 @@ func TestInvitationsByEmail(t *testing.T) {
 
 	// A failed send still makes the invite, and says why.
 	out = invite("refuse@example.com")
-	if out["emailed"] != false || asString(out["emailError"]) != "Could not send the email: the mail server said 550 mailbox unavailable. Pass on the link." {
+	if out["emailed"] != false || asString(out["emailError"]) != "Could not send the email: the mail server said 550 mailbox unavailable. Pass on the link." || !strings.Contains(asString(out["inviteUrl"]), "/invite/") {
 		t.Fatalf("failed send: %v", out)
 	}
 	var pending int
