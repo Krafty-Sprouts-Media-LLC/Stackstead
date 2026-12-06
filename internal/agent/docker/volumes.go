@@ -12,6 +12,7 @@ import (
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
 )
@@ -159,4 +160,33 @@ func (d *Driver) VolumeMountpoint(ctx context.Context, name string) (string, map
 func (d *Driver) RemoveUnusedVolume(ctx context.Context, name string) error {
 	_, err := d.c.VolumeRemove(ctx, name, client.VolumeRemoveOptions{Force: false})
 	return err
+}
+
+// VolumeHolder is a container, running or stopped, that mounts a volume.
+type VolumeHolder struct {
+	Name    string
+	ImageID string // the image it was made from, by ID: Docker keeps it while the container is there
+	Running bool
+	Created int64 // Unix seconds
+	OneOff  bool  // one of the helper's own short-lived containers
+}
+
+// VolumeHolders are the containers, running or stopped, that mount the
+// volume name, newest first.
+func (d *Driver) VolumeHolders(ctx context.Context, name string) ([]VolumeHolder, error) {
+	res, err := d.c.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: client.Filters{}.Add("volume", name)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]VolumeHolder, 0, len(res.Items))
+	for _, c := range res.Items {
+		h := VolumeHolder{ImageID: c.ImageID, Running: c.State == container.StateRunning || c.State == container.StateRestarting || c.State == container.StatePaused,
+			Created: c.Created, OneOff: c.Labels[LabelOneOff] == "true"}
+		if len(c.Names) > 0 {
+			h.Name = strings.TrimPrefix(c.Names[0], "/")
+		}
+		out = append(out, h)
+	}
+	slices.SortFunc(out, func(a, b VolumeHolder) int { return int(b.Created - a.Created) })
+	return out, nil
 }

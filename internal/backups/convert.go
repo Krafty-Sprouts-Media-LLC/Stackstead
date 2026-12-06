@@ -1,0 +1,523 @@
+package backups
+
+// Make it a managed database: the work on the server (#96, decision 0020
+// section 7; the steps are in internal/databases/convert.go). The old part
+// keeps running, read-only, while its data is copied; nothing switches
+// until every check passed, and any failure, here or after a restart of
+// the control server, ends with the apps on the old part as they were.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// convertJobWait is how long the copy may take.
+const convertJobWait = 6 * time.Hour
+
+// ConvertLook is the confirm sheet's look: the plan from Stackstead's own
+// records and what the old database holds.
+type ConvertLook struct {
+	databases.ConvertPlan
+	Version   string             `json:"version"`
+	Line      string             `json:"line"`
+	Databases []proto.MySQLFound `json:"databases"`
+	Bytes     int64              `json:"bytes"`
+	Minutes   int                `json:"minutes"` // the downtime, about
+}
+
+// convertMinutes is the downtime of a copy of n bytes, about: the dump
+// and the load at 20 MB a second, and the checks, stops and starts.
+func convertMinutes(n int64) int {
+	return 2 + int(n/(20<<20)/60)
+}
+
+// ConvertLook looks at part for the confirm sheet (the action checked the
+// caller may).
+func (d *Deps) ConvertLook(ctx context.Context, ws, partID uuid.UUID) (ConvertLook, error) {
+	part, err := services.Get(ctx, d.Pool, actions.Actor{Kind: actions.ActorSystem}, ws, partID)
+	if err != nil {
+		return ConvertLook{}, err
+	}
+	plan, rootPW, err := databases.PlanConvert(ctx, d.Pool, d.Box, ws, part)
+	if err != nil {
+		return ConvertLook{}, err
+	}
+	out := ConvertLook{ConvertPlan: plan, Databases: []proto.MySQLFound{}}
+	if rootPW == "" {
+		return out, nil
+	}
+	_, server, err := d.serviceNameServer(ctx, partID)
+	if err != nil {
+		return out, err
+	}
+	res, msg, err := d.importJob(ctx, server, proto.MySQLImportJob{Part: partID.String(), RootPassword: rootPW, Look: true})
+	if err != nil {
+		return out, err
+	}
+	if msg != "" {
+		out.Refused = append(out.Refused, msg)
+		return out, nil
+	}
+	out.Version, out.Databases, out.Bytes = res.Version, res.Databases, res.Bytes
+	out.Minutes = convertMinutes(res.Bytes)
+	if res.Engine != plan.Engine {
+		out.Engine = res.Engine
+	}
+	line, ok := databases.MySQLLine(out.Engine, res.Version)
+	if !ok {
+		out.Refused = append(out.Refused, fmt.Sprintf("It runs %s %s, newer than Stackstead offers (%s). It stays an app.",
+			engineName(out.Engine), res.Version, proto.MySQLVersionsOf(out.Engine)[0]))
+	}
+	out.Line = line
+	if res.Room != "" {
+		out.Refused = append(out.Refused, res.Room)
+	}
+	return out, nil
+}
+
+func engineName(engine string) string {
+	if engine == databases.MySQL {
+		return "MySQL"
+	}
+	return "MariaDB"
+}
+
+// importJob runs a JobMySQLImport; msg is why it failed on the server.
+func (d *Deps) importJob(ctx context.Context, server uuid.UUID, m proto.MySQLImportJob) (proto.MySQLImportResult, string, error) {
+	timeout := 2 * time.Minute
+	if !m.Look && !m.Writable {
+		timeout = convertJobWait
+	}
+	res, err := d.Jobs.RunJob(ctx, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobMySQLImport, Timeout: timeout, MySQLImport: &m}, nil)
+	if err != nil {
+		return proto.MySQLImportResult{}, "", err
+	}
+	var out proto.MySQLImportResult
+	if res.MySQLImport != nil {
+		out = *res.MySQLImport
+	}
+	if !res.OK {
+		msg := res.Message
+		if msg == "" {
+			msg = "The server did not say why."
+		}
+		return out, msg, nil
+	}
+	return out, "", nil
+}
+
+// convertWork is one conversion under way.
+type convertWork struct {
+	d   *Deps
+	ws  uuid.UUID
+	run uuid.UUID
+	det databases.ConvertDetail
+}
+
+func (w *convertWork) save(ctx context.Context, step int) {
+	if _, err := w.d.Pool.Exec(ctx, `update mysql_conversions set detail = $2, step = $3, database_id = nullif($4, '00000000-0000-0000-0000-000000000000'::uuid) where id = $1`,
+		w.run, w.det, step, w.det.New); err != nil {
+		w.d.logf("backups: could not record a conversion's step: %v", err)
+	}
+}
+
+// RunConvert runs a recorded conversion to its end, and says how it went in
+// Activity.
+func (d *Deps) RunConvert(ctx context.Context, st databases.ConvertStart) {
+	bg := context.WithoutCancel(ctx)
+	w := &convertWork{d: d, ws: st.Call.WorkspaceID, run: st.RunID, det: st.Detail}
+	step, err := w.do(bg)
+	state, reason, kept := "passed", "", any(nil)
+	switch {
+	case err != nil:
+		state = "failed"
+		reason = w.undo(bg, sentence(err), false)
+	default:
+		kept = d.now().Add(databases.KeepConvertedFor)
+	}
+	if _, err := d.Pool.Exec(bg, `update mysql_conversions set state = $2, step = $3, reason = $4, detail = $5, kept_until = $6, ended_at = now(),
+		database_id = case when $2 = 'passed' then database_id else null end where id = $1`,
+		st.RunID, state, step, reason, w.det, kept); err != nil {
+		d.logf("backups: could not record a conversion: %v", err)
+	}
+	summary := fmt.Sprintf("%s is now the managed database %s. Its apps run on it; %s is kept, stopped, with its data for 30 days, then removed.",
+		w.det.PartName, w.det.NewName, w.det.PartName)
+	if state == "failed" {
+		summary = fmt.Sprintf("Making %s a managed database failed at %s: %s Nothing was changed: its apps run on %s as before.",
+			w.det.PartName, databases.ConvertSteps[max(step, 1)], strings.TrimSuffix(reason, ".")+".", w.det.PartName)
+	} else if reason != "" {
+		summary += " " + reason
+	}
+	entry := actions.Followup("database.convert", st.Call, activity.Entry{TargetKind: "service", TargetID: st.PartID.String(), Summary: summary})
+	if err := activity.Insert(bg, d.Pool, entry); err != nil {
+		d.logf("backups: could not record a conversion: %v", err)
+	}
+}
+
+// do runs the steps; it returns the step it reached.
+func (w *convertWork) do(ctx context.Context) (int, error) {
+	d := w.d
+	at := 1
+	fail := func(step int, format string, args ...any) (int, error) {
+		return step, fmt.Errorf(format, args...)
+	}
+	part, err := services.Get(ctx, d.Pool, actions.Actor{Kind: actions.ActorSystem}, w.ws, w.det.Part)
+	if err != nil {
+		return fail(at, "%s could not be read: %v", w.det.PartName, err)
+	}
+	plan, rootPW, err := databases.PlanConvert(ctx, d.Pool, d.Box, w.ws, part)
+	if err != nil {
+		return fail(at, "%v", err)
+	}
+	if len(plan.Refused) > 0 {
+		return fail(at, "%s", plan.Refused[0])
+	}
+	// 1. The look.
+	look, msg, err := d.importJob(ctx, w.det.Server, proto.MySQLImportJob{Part: part.ID.String(), RootPassword: rootPW, Look: true})
+	if err != nil {
+		return fail(at, "the server could not be asked: %v", err)
+	}
+	if msg != "" {
+		return fail(at, "%s", msg)
+	}
+	if look.Room != "" {
+		return fail(at, "%s", look.Room)
+	}
+	line, ok := databases.MySQLLine(look.Engine, look.Version)
+	if !ok {
+		return fail(at, "It runs %s %s, newer than Stackstead offers. It stays an app.", engineName(look.Engine), look.Version)
+	}
+	w.det.Engine, w.det.Version, w.det.Line = look.Engine, look.Version, line
+	found := map[string]bool{}
+	for _, f := range look.Databases {
+		found[f.Name] = true
+	}
+	for db := range w.det.Assign {
+		if !found[db] {
+			return fail(at, "The database %s is not in %s.", db, w.det.PartName)
+		}
+	}
+	if part.LiveSettings != nil {
+		for _, v := range part.LiveSettings.Volumes {
+			w.det.OldVolumes = append(w.det.OldVolumes, deploys.PartVolume(part.EnvironmentID, v))
+		}
+	}
+	w.save(ctx, at)
+
+	// 2. The new part, with each app's link and user.
+	at = 2
+	env, err := projects.GetEnvironment(ctx, d.Pool, actions.Actor{Kind: actions.ActorSystem}, w.ws, part.EnvironmentID)
+	if err != nil {
+		return fail(at, "%v", err)
+	}
+	users, err := w.makePart(ctx, env)
+	if err != nil {
+		return fail(at, "%v", err)
+	}
+	w.save(ctx, at)
+	if d.Deploy == nil {
+		return fail(at, "this control server cannot start services")
+	}
+	if err := d.Deploy(ctx, w.ws, convertActor, []uuid.UUID{w.det.New}); err != nil {
+		return fail(at, "%s did not start: %s", w.det.NewName, sentence(err))
+	}
+	if msg := d.waitRunning(ctx, w.det.Server, w.det.New); msg != "" {
+		return fail(at, "%s did not start: %s", w.det.NewName, msg)
+	}
+
+	// 3. The apps stop.
+	at = 3
+	w.det.Stopped = true
+	w.save(ctx, at)
+	if err := d.setPaused(ctx, w.det.Apps, true); err != nil {
+		return fail(at, "%v", err)
+	}
+	if err := d.push(ctx, w.det.Server); err != nil {
+		return fail(at, "%v", err)
+	}
+	if msg := d.waitStopped(ctx, w.det.Server, w.det.Apps); msg != "" {
+		return fail(at, "the apps did not stop: %s", msg)
+	}
+
+	// 4. The copy and the checks.
+	at = 4
+	w.save(ctx, at)
+	res, msg, err := d.importJob(ctx, w.det.Server, proto.MySQLImportJob{Part: part.ID.String(), RootPassword: rootPW,
+		Into: proto.DBRef{ServiceID: w.det.New.String(), Engine: w.det.Engine}, Users: users})
+	if err != nil {
+		return fail(at, "the server could not be asked: %v", err)
+	}
+	if msg != "" {
+		return fail(at, "%s", strings.ReplaceAll(msg, rootPW, "…"))
+	}
+	_ = res
+
+	// 5. The switch: the apps' variables that named the old part go (the
+	// link fills them), the old part stops, the apps start on the new one.
+	at = 5
+	if err := w.switchApps(ctx); err != nil {
+		return fail(at, "%v", err)
+	}
+	return at, w.finish(ctx)
+}
+
+// convertActor is who deploys a conversion's parts.
+var convertActor = actions.Actor{Kind: actions.ActorSystem, Label: "Make it a managed database"}
+
+// makePart makes the new managed part, links each app to the databases it
+// is given (in the order its own variables name them first), and records
+// its user.
+func (w *convertWork) makePart(ctx context.Context, env projects.Environment) ([]proto.MySQLUser, error) {
+	d := w.d
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	id, err := databases.Create(ctx, tx, d.Box, w.ws, env, w.det.NewName, databases.Settings{Engine: w.det.Engine, Version: w.det.Line})
+	if err != nil {
+		return nil, err
+	}
+	w.det.New = id
+	var vol string
+	if err := tx.QueryRow(ctx, `select settings->'volumes'->0->>'name' from services where id = $1`, id).Scan(&vol); err == nil && vol != "" {
+		w.det.NewVolume = deploys.VolumeName(env.ID, vol)
+	}
+	byApp := map[uuid.UUID][]string{}
+	for db, apps := range w.det.Assign {
+		for _, a := range apps {
+			byApp[a] = append(byApp[a], db)
+		}
+	}
+	var users []proto.MySQLUser
+	for app, dbs := range byApp {
+		named := ""
+		vals := map[string]string{}
+		for _, n := range []string{"WORDPRESS_DB_NAME", "MYSQL_DATABASE", "DB_DATABASE"} {
+			if v, set, err := variables.SetFor(ctx, tx, d.Box, w.ws, app, n); err == nil && set {
+				vals[n] = v
+			}
+		}
+		for _, n := range []string{"WORDPRESS_DB_NAME", "MYSQL_DATABASE", "DB_DATABASE"} {
+			if named == "" && slices.Contains(dbs, vals[n]) {
+				named = vals[n]
+			}
+		}
+		slices.SortFunc(dbs, func(a, b string) int {
+			switch {
+			case a == named:
+				return -1
+			case b == named:
+				return 1
+			}
+			return strings.Compare(a, b)
+		})
+		u, err := databases.LinkKept(ctx, tx, d.Box, w.ws, id, app, dbs)
+		if err != nil {
+			return nil, err
+		}
+		users = append(users, u)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return users, nil
+}
+
+// switchApps replaces the apps' variables that named the old part, holds
+// the old part stopped, and records the switch, in one transaction: a
+// restart after it finishes the conversion, before it undoes it.
+func (w *convertWork) switchApps(ctx context.Context) error {
+	d := w.d
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, app := range w.det.Apps {
+		ids, err := databases.ConvertVariables(ctx, tx, d.Box, w.ws, w.det.Env, app, w.det.PartName)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `update variables set next = null, next_value_sealed = null, updated_at = now() where id = any($1) and workspace_id = $2`, ids, w.ws); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `update services set settings = settings || '{"paused": true}',
+		live_settings = case when live_settings is null then null else live_settings || '{"paused": true}' end where id = $1`, w.det.Part); err != nil {
+		return err
+	}
+	w.det.Switched = true
+	if _, err := tx.Exec(ctx, `update mysql_conversions set detail = $2, step = 5 where id = $1`, w.run, w.det); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// finish stops the old part and starts the apps on the new one.
+func (w *convertWork) finish(ctx context.Context) error {
+	d := w.d
+	if err := d.push(ctx, w.det.Server); err != nil {
+		return nil //nolint:nilerr // switched: the next push stops it
+	}
+	if msg := d.waitStopped(ctx, w.det.Server, []uuid.UUID{w.det.Part}); msg != "" {
+		d.logf("backups: a converted part did not stop yet: %s", msg)
+	}
+	if err := d.setPaused(ctx, w.det.Apps, false); err != nil {
+		return nil //nolint:nilerr // switched; the apps start at their next deploy
+	}
+	if len(w.det.Apps) > 0 && d.Deploy != nil {
+		if err := d.Deploy(ctx, w.ws, convertActor, w.det.Apps); err != nil {
+			d.logf("backups: a conversion's apps did not deploy: %v", err)
+		}
+	}
+	return nil
+}
+
+// undo puts everything back: the new part goes with its volume, the old
+// database is writable again, and the apps start. It returns reason with
+// anything that could not be put back.
+func (w *convertWork) undo(ctx context.Context, reason string, restarted bool) string {
+	d := w.d
+	var notes []string
+	if w.det.Switched {
+		// Past the switch nothing is undone: the apps run on the new part.
+		return reason
+	}
+	if w.det.New != uuid.Nil {
+		if _, err := d.Pool.Exec(ctx, `delete from services where id = $1 and workspace_id = $2`, w.det.New, w.ws); err != nil {
+			notes = append(notes, "the new part could not be removed: "+err.Error())
+		}
+		_ = d.push(ctx, w.det.Server)
+		d.waitStopped(ctx, w.det.Server, []uuid.UUID{w.det.New})
+		if w.det.NewVolume != "" && len(notes) == 0 {
+			d.removeVolumes(ctx, w.ws, w.det.Server, []string{w.det.NewVolume})
+		}
+	}
+	// A helper that ended mid-copy may have left MySQL read-only; its own
+	// undo puts it back otherwise.
+	if restarted && w.det.Engine == databases.MySQL && w.det.Stopped {
+		if plan, pw, err := w.rootPassword(ctx); err == nil && pw != "" {
+			if _, msg, err := d.importJob(ctx, w.det.Server, proto.MySQLImportJob{Part: plan.String(), RootPassword: pw, Writable: true}); err != nil || msg != "" {
+				notes = append(notes, fmt.Sprintf("%s could not be made writable again (restart it): %v%s", w.det.PartName, err, msg))
+			}
+		}
+	}
+	if w.det.Stopped {
+		if err := d.setPaused(ctx, w.det.Apps, false); err != nil {
+			notes = append(notes, "its apps could not be started: "+err.Error())
+		}
+		_ = d.push(ctx, w.det.Server)
+	}
+	if len(notes) > 0 {
+		reason = strings.TrimSuffix(reason, ".") + ". Also, " + strings.Join(notes, "; ")
+	}
+	return reason
+}
+
+func (w *convertWork) rootPassword(ctx context.Context) (uuid.UUID, string, error) {
+	part, err := services.Get(ctx, w.d.Pool, actions.Actor{Kind: actions.ActorSystem}, w.ws, w.det.Part)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	_, pw, err := databases.PlanConvert(ctx, w.d.Pool, w.d.Box, w.ws, part)
+	return part.ID, pw, err
+}
+
+// ConvertLeftovers ends the conversions a stopped control server left
+// running: undone before their switch, finished after it.
+func (d *Deps) ConvertLeftovers(ctx context.Context) {
+	rows, err := d.Pool.Query(ctx, `select id, workspace_id, detail from mysql_conversions where state = 'running' and kind = 'convert'`)
+	if err != nil {
+		d.logf("backups: could not look for leftover conversions: %v", err)
+		return
+	}
+	var all []*convertWork
+	for rows.Next() {
+		w := &convertWork{d: d}
+		var raw []byte
+		if err := rows.Scan(&w.run, &w.ws, &raw); err == nil && json.Unmarshal(raw, &w.det) == nil {
+			all = append(all, w)
+		}
+	}
+	rows.Close()
+	for _, w := range all {
+		state, reason, kept := "failed", "", any(nil)
+		summary := ""
+		if w.det.Switched {
+			_ = w.finish(ctx)
+			state, kept = "passed", d.now().Add(databases.KeepConvertedFor)
+			summary = fmt.Sprintf("%s is now the managed database %s: the control server restarted after the switch, and the conversion was finished. %s is kept, stopped, for 30 days.",
+				w.det.PartName, w.det.NewName, w.det.PartName)
+		} else {
+			reason = w.undo(ctx, "Stopped before it finished: the control server restarted. Try again.", true)
+			summary = fmt.Sprintf("Making %s a managed database was undone: %s Its apps run on %s as before.", w.det.PartName, reason, w.det.PartName)
+		}
+		if _, err := d.Pool.Exec(ctx, `update mysql_conversions set state = $2, reason = $3, kept_until = $4, ended_at = now(),
+			database_id = case when $2 = 'passed' then database_id else null end where id = $1`, w.run, state, reason, kept); err != nil {
+			d.logf("backups: could not end a leftover conversion: %v", err)
+		}
+		ws := w.ws
+		_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.convert",
+			TargetKind: "service", TargetID: w.det.Part.String(), Summary: summary})
+	}
+}
+
+// CleanConverted removes the old parts conversions kept 30 days, with
+// their volumes, and says so in Activity.
+func (d *Deps) CleanConverted(ctx context.Context, now time.Time) error {
+	rows, err := d.Pool.Query(ctx, `select id, workspace_id, detail from mysql_conversions where kind = 'convert' and state = 'passed' and kept_until < $1 and cleaned_at is null`, now)
+	if err != nil {
+		return err
+	}
+	var all []*convertWork
+	for rows.Next() {
+		w := &convertWork{d: d}
+		var raw []byte
+		if err := rows.Scan(&w.run, &w.ws, &raw); err == nil && json.Unmarshal(raw, &w.det) == nil {
+			all = append(all, w)
+		}
+	}
+	rows.Close()
+	var errs []error
+	for _, w := range all {
+		// Only a part still held stopped: one started again since is the
+		// person's, and stays.
+		tag, err := d.Pool.Exec(ctx, `delete from services where id = $1 and workspace_id = $2 and coalesce((settings->>'paused')::boolean, false)`, w.det.Part, w.ws)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		summary := fmt.Sprintf("%s, kept stopped for 30 days after it became the managed database %s, was removed with its data.", w.det.PartName, w.det.NewName)
+		if tag.RowsAffected() == 0 {
+			summary = fmt.Sprintf("%s was kept: it was started again after it became the managed database %s.", w.det.PartName, w.det.NewName)
+		} else {
+			_ = d.push(ctx, w.det.Server)
+			d.waitStopped(ctx, w.det.Server, []uuid.UUID{w.det.Part})
+			d.removeVolumes(ctx, w.ws, w.det.Server, w.det.OldVolumes)
+		}
+		if _, err := d.Pool.Exec(ctx, `update mysql_conversions set cleaned_at = $2 where id = $1`, w.run, now); err != nil {
+			errs = append(errs, err)
+		}
+		ws := w.ws
+		_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.convert",
+			TargetKind: "service", TargetID: w.det.Part.String(), Summary: summary})
+	}
+	return errors.Join(errs...)
+}

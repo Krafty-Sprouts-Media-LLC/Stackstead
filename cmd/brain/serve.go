@@ -563,6 +563,39 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		dbUpgrades.CleanLeftovers(runCtx)
 		dbUpgrades.Run(runCtx)
 	}()
+	// Make it a managed database (#96): a conversion a restart cut short is
+	// undone (or finished, once switched); old parts go after 30 days.
+	go func() {
+		backupDeps.ConvertLeftovers(runCtx)
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			if err := backupDeps.CleanConverted(runCtx, time.Now()); err != nil {
+				logf("managed database conversions: %v", err)
+			}
+			select {
+			case <-runCtx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+	// A Compose import's MariaDB or MySQL database (#96): the look for data
+	// an earlier run of the stack left, and its copy. One a restart cut
+	// short is held stopped; new ones start within seconds.
+	go func() {
+		backupDeps.ImportLeftovers(runCtx)
+		t := time.NewTicker(5 * time.Second)
+		defer t.Stop()
+		for {
+			backupDeps.StartImports(runCtx)
+			select {
+			case <-runCtx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
 	// The control server updating itself (design 2026-11-20): the hourly
 	// check of the release bucket, starting an update (backing Stackstead up
 	// first) and the automatic window. The router registers the actions.

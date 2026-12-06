@@ -1,0 +1,259 @@
+// A Compose import's MariaDB database (#96, decision 0020 section 7): the
+// look for the volume an earlier run of the stack left, and its copy.
+package backups_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+type importWorld struct {
+	*world
+	f       *fleet
+	d       *backups.Deps
+	db      uuid.UUID // shopdb: the managed MariaDB the import made
+	site    uuid.UUID // shop: WordPress on it
+	mu      sync.Mutex
+	volumes []proto.VolumeInfo
+	look    proto.MySQLImportResult
+	moves   []proto.MySQLImportJob
+	moveErr string
+	deploys [][]uuid.UUID
+}
+
+func newImportWorld(t *testing.T, line string, moving bool) *importWorld {
+	t.Helper()
+	ctx := context.Background()
+	w := newWorld(t)
+	f := newFleet()
+	f.join(t, w, w.server)
+	d := w.withBackups(t, f)
+	databases.RegisterActions(w.reg, d.Box)
+	c := &importWorld{world: w, f: f, d: d}
+	s, err := w.exec(t, owner, "service.create", map[string]any{"environmentId": w.env, "kind": "app", "name": "shop", "image": "wordpress", "tag": "6", "settings": map[string]any{"port": 80}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.site = s["id"].(uuid.UUID)
+	tx, err := w.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := projects.GetEnvironment(ctx, tx, actions.Actor{Kind: actions.ActorSystem}, w.ws, w.env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.db, err = databases.Create(ctx, tx, d.Box, w.ws, env, "shopdb", databases.Settings{Engine: "mariadb", Version: line}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2)`, c.db, c.site); err != nil {
+		t.Fatal(err)
+	}
+	src := databases.ImportSource{Engine: "mariadb", Line: line, Moving: moving, DataVolume: "db-data", Project: "shop", Database: "wp"}
+	if err := databases.QueueImport(ctx, tx, w.ws, c.db, src, map[uuid.UUID]string{c.site: "wordpress"}, "o@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	d.Deploy = func(ctx context.Context, ws uuid.UUID, _ actions.Actor, ids []uuid.UUID) error {
+		c.mu.Lock()
+		c.deploys = append(c.deploys, ids)
+		c.mu.Unlock()
+		_, err := w.pool.Exec(ctx, `update services set live_image = image, live_tag = tag, live_settings = settings, status = 'running' where id = any($1)`, ids)
+		return err
+	}
+	d.Push = func(context.Context, uuid.UUID) error { return nil }
+	d.Actual = func(uuid.UUID) (proto.Actual, bool) {
+		var a proto.Actual
+		rows, _ := w.pool.Query(context.Background(), `select id from services where live_settings is not null
+			and not coalesce((live_settings->>'paused')::boolean, false)`)
+		for rows.Next() {
+			var id uuid.UUID
+			_ = rows.Scan(&id)
+			a.Services = append(a.Services, proto.ActualService{ID: id.String(), Containers: []proto.ContainerState{{ServiceID: id.String(), State: "running"}}})
+		}
+		rows.Close()
+		return a, true
+	}
+	f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		switch j.Kind {
+		case proto.JobVolumeList:
+			return proto.JobResult{ID: j.ID, OK: true, VolumeList: &proto.VolumeList{Volumes: c.volumes}}, true
+		case proto.JobMySQLImport:
+			m := *j.MySQLImport
+			if m.Look {
+				look := c.look
+				return proto.JobResult{ID: j.ID, OK: true, MySQLImport: &look}, true
+			}
+			c.moves = append(c.moves, m)
+			if c.moveErr != "" {
+				return proto.JobResult{ID: j.ID, OK: false, Message: c.moveErr}, true
+			}
+			return proto.JobResult{ID: j.ID, OK: true, MySQLImport: &proto.MySQLImportResult{Engine: "mariadb", Version: c.look.Version,
+				Databases: []proto.MySQLFound{{Name: "wordpress"}, {Name: "wp"}}}}, true
+		}
+		return proto.JobResult{}, false
+	}
+	return c
+}
+
+func (c *importWorld) withData(version string) {
+	c.volumes = []proto.VolumeInfo{
+		{Name: "shop_db-data", Labels: map[string]string{"com.docker.compose.project": "shop", "com.docker.compose.volume": "db-data"}},
+		// The same volume name in another stack is someone else's data.
+		{Name: "blog_db-data", Labels: map[string]string{"com.docker.compose.project": "blog", "com.docker.compose.volume": "db-data"}},
+	}
+	c.look = proto.MySQLImportResult{Engine: "mariadb", Version: version, Image: "sha256:" + strings.Repeat("ab", 32), Bytes: 40 << 20}
+}
+
+func (c *importWorld) result(t *testing.T) (state, reason string, det databases.ImportDetail) {
+	t.Helper()
+	if err := c.pool.QueryRow(context.Background(), `select state, reason, detail from mysql_conversions where kind = 'import' and database_id = $1
+		order by started_at desc limit 1`, c.db).Scan(&state, &reason, &det); err != nil {
+		t.Fatal(err)
+	}
+	return state, reason, det
+}
+
+func (c *importWorld) held(t *testing.T, id uuid.UUID) bool {
+	t.Helper()
+	var p bool
+	if err := c.pool.QueryRow(context.Background(), `select coalesce((settings->>'paused')::boolean, false) from services where id = $1`, id).Scan(&p); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func (c *importWorld) version(t *testing.T) string {
+	t.Helper()
+	var v string
+	if err := c.pool.QueryRow(context.Background(), `select settings->'database'->>'version' from services where id = $1`, c.db).Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestImportWithNoDataStartsEmpty(t *testing.T) {
+	c := newImportWorld(t, "11.4", false)
+	c.volumes = []proto.VolumeInfo{{Name: "blog_db-data", Labels: map[string]string{"com.docker.compose.project": "blog", "com.docker.compose.volume": "db-data"}}}
+	if !c.held(t, c.db) || !c.held(t, c.site) {
+		t.Fatal("not held while it waits")
+	}
+	c.d.StartImports(context.Background())
+	state, reason, _ := c.result(t)
+	if state != "passed" || !strings.Contains(reason, "no data on the server") {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	if c.held(t, c.db) || c.held(t, c.site) || len(c.moves) != 0 || len(c.deploys) != 0 {
+		t.Fatalf("held %v %v, moves %d, deploys %v", c.held(t, c.db), c.held(t, c.site), len(c.moves), c.deploys)
+	}
+	var kept bool
+	if err := c.pool.QueryRow(context.Background(), `select databases_kept from database_links where database_id = $1`, c.db).Scan(&kept); err != nil || kept {
+		t.Fatal("an empty import's link keeps databases", err)
+	}
+}
+
+func TestImportCopiesTheStacksVolume(t *testing.T) {
+	// The data ran MariaDB 10.6: it loads into the planned 11.4, never
+	// moved down; data on 11.8 under a file that said 11.4 goes to 11.8.
+	for _, c := range []struct{ data, planned, want string }{{"10.6.21", "11.4", "11.4"}, {"11.8.3", "11.4", "11.8"}} {
+		w := newImportWorld(t, c.planned, false)
+		w.withData(c.data)
+		w.d.StartImports(context.Background())
+		state, reason, det := w.result(t)
+		if state != "passed" || !strings.Contains(reason, "was not changed") {
+			t.Fatalf("%s: %s", state, reason)
+		}
+		if w.version(t) != c.want || det.Line != c.want || det.Volume != "shop_db-data" {
+			t.Fatalf("data %s: version %s, %+v", c.data, w.version(t), det)
+		}
+		if len(w.moves) != 1 || w.moves[0].Volume != "shop_db-data" || w.moves[0].Image != w.look.Image || w.moves[0].Into.ServiceID != w.db.String() ||
+			len(w.moves[0].Users) != 1 || strings.Join(w.moves[0].Users[0].Databases, ",") != "wordpress" {
+			t.Fatalf("the copy: %+v", w.moves)
+		}
+		var dbs []string
+		var kept bool
+		if err := w.pool.QueryRow(context.Background(), `select databases, databases_kept from database_links where database_id = $1 and service_id = $2`, w.db, w.site).Scan(&dbs, &kept); err != nil {
+			t.Fatal(err)
+		}
+		if !kept || strings.Join(dbs, ",") != "wordpress" {
+			t.Fatalf("the link: %v %v", dbs, kept)
+		}
+		// The part started for the copy; the site is let go.
+		if w.held(t, w.db) || w.held(t, w.site) || len(w.deploys) != 1 || w.deploys[0][0] != w.db {
+			t.Fatalf("held %v %v, deploys %v", w.held(t, w.db), w.held(t, w.site), w.deploys)
+		}
+	}
+}
+
+func TestImportThatCannotHoldsItStopped(t *testing.T) {
+	for _, c := range []struct {
+		name, why string
+		set       func(*importWorld)
+	}{
+		{"two volumes", "everal volumes", func(w *importWorld) {
+			w.volumes = append(w.volumes, proto.VolumeInfo{Name: deploys.VolumeName(w.env, "db-data")})
+		}},
+		{"image gone", "can't be read safely: No container", func(w *importWorld) {
+			w.look.Image, w.look.ImageWords = "", "No container that held it is left."
+		}},
+		{"newer", "newer than Stackstead offers", func(w *importWorld) { w.look.Version = "13.1.0" }},
+		{"mysql data", "holds MySQL data", func(w *importWorld) { w.look.Engine = "mysql" }},
+		{"room", "not enough room", func(w *importWorld) { w.look.Room = "There is not enough room on the server." }},
+		{"copy", "does not match", func(w *importWorld) { w.moveErr = "The data moved, but it does not match the old database." }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newImportWorld(t, "11.4", false)
+			w.withData("11.4.5")
+			c.set(w)
+			w.d.StartImports(context.Background())
+			state, reason, _ := w.result(t)
+			if state != "failed" || !strings.Contains(reason, c.why) || !strings.Contains(reason, "held stopped") {
+				t.Fatalf("%s: %s", state, reason)
+			}
+			if !w.held(t, w.db) || !w.held(t, w.site) {
+				t.Fatal("not held")
+			}
+			// Import again: the same run, once the cause is put right.
+			raw, _ := json.Marshal(map[string]any{"databaseId": w.db})
+			if _, err := w.reg.Execute(context.Background(), "database.import.again", actions.Call{Actor: owner, WorkspaceID: w.ws, Input: raw}); err != nil {
+				t.Fatal(err)
+			}
+			w.withData("11.4.5")
+			w.moveErr = ""
+			w.d.StartImports(context.Background())
+			if state, reason, _ := w.result(t); state != "passed" {
+				t.Fatalf("again: %s: %s", state, reason)
+			}
+		})
+	}
+}
+
+func TestImportLeftoverIsHeld(t *testing.T) {
+	c := newImportWorld(t, "11.4", false)
+	ctx := context.Background()
+	// Cut short at the copy; a second, not started, waits for its turn.
+	if _, err := c.pool.Exec(ctx, `update mysql_conversions set step = 3 where database_id = $1`, c.db); err != nil {
+		t.Fatal(err)
+	}
+	c.d.ImportLeftovers(ctx)
+	state, reason, _ := c.result(t)
+	if state != "failed" || !strings.Contains(reason, "control server restarted") || !c.held(t, c.db) {
+		t.Fatalf("%s: %s", state, reason)
+	}
+}

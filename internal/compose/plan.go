@@ -25,6 +25,7 @@ import (
 	"github.com/compose-spec/compose-go/v2/types"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -93,6 +94,15 @@ type PlannedDatabase struct {
 	Name    string `json:"name"`
 	Engine  string `json:"engine"`
 	Version string `json:"version"`
+	// MariaDB and MySQL (decision 0020 section 7): Moving says the tag
+	// names no version (latest, lts, 11), so the version any data on the
+	// server last ran on decides; DataVolume is the volume the file mounts
+	// at the data folder, the one an earlier run of the stack on the
+	// server may have filled; Database is the one the image makes
+	// (MARIADB_DATABASE, MYSQL_DATABASE).
+	Moving     bool   `json:"moving,omitempty"`
+	DataVolume string `json:"dataVolume,omitempty"`
+	Database   string `json:"database,omitempty"`
 }
 
 // ImportPlan is what an import would make.
@@ -108,6 +118,9 @@ type ImportPlan struct {
 	// that folder, as the file wrote it (Options.BindToVolume), so its files
 	// can be copied in.
 	BindSources map[string]string `json:"bindSources,omitempty"`
+	// Project is the stack's name, when the file gives it (name:): Compose
+	// names its volumes after it, so an earlier run's are found by it.
+	Project string `json:"project,omitempty"`
 	// Secrets are the required secrets the file asks for, made on import
 	// (MakeSecret); none has its value in the plan.
 	Secrets []PlannedSecret `json:"secrets,omitempty"`
@@ -317,6 +330,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 	}
 	var p ImportPlan
 	p.unread = unreadTyped
+	p.Project = stackName(file)
 	p.lines = commandLines(written)
 	p.Report = append(p.Report, typedNotes...)
 	for _, n := range envFiles {
@@ -823,12 +837,63 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 			p.note(Info, "%s: valkey/valkey:%s becomes Valkey %s if Stackstead runs it.", n, tag, db.Version)
 		}
 	case "mariadb", "mysql":
-		p.note(Info, "%s: imported as an app; managed MariaDB comes later. Its data stays on its volume.", n)
+		db = plannedMySQL(p, n, image, tag, ps)
 	}
 	if err := st.Check(); err != nil {
 		p.note(Warn, "%s: %s", n, err.Error())
 	}
 	return ps, db
+}
+
+// stackName is the file's top-level name:, read loosely, or "".
+func stackName(file []byte) string {
+	var doc struct {
+		Name string `yaml:"name"`
+	}
+	if yaml.Unmarshal(file, &doc) != nil || strings.Contains(doc.Name, "$") {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(doc.Name))
+}
+
+// plannedMySQL offers a MariaDB or MySQL service as a database Stackstead
+// runs, on the line it is on or the oldest above it: never down a version
+// (decision 0020 section 7). One newer than every line stays an app.
+func plannedMySQL(p *ImportPlan, n, image, tag string, ps PlannedService) *PlannedDatabase {
+	engine := proto.EngineMariaDB
+	if image == "mysql" {
+		engine = proto.EngineMySQL
+	}
+	name := databases.EngineName(engine)
+	db := &PlannedDatabase{Name: n, Engine: engine}
+	for _, v := range ps.Settings.Volumes {
+		if v.Path == "/var/lib/mysql" {
+			db.DataVolume = v.Name
+		}
+	}
+	for _, v := range ps.Vars {
+		if v.Name == "MARIADB_DATABASE" || v.Name == "MYSQL_DATABASE" {
+			db.Database = v.Value
+		}
+	}
+	version := strings.SplitN(tag, "-", 2)[0]
+	line, ok := databases.MySQLLine(engine, version)
+	switch {
+	case ok:
+		db.Version = line
+		if !strings.HasPrefix(version+".", line+".") {
+			p.note(Info, "%s: %s:%s becomes %s %s if Stackstead runs it: its data, if it has any, moves by a dump into the line at or above its own, never down.", n, image, tag, name, line)
+		}
+	case databases.MySQLVersionKnown(version):
+		newest := proto.MySQLVersionsOf(engine)[0]
+		p.note(Info, "%s: runs %s %s, newer than Stackstead offers (%s). It stays an app.", n, name, version, newest)
+		return nil
+	default:
+		db.Moving = true
+		db.Version = databases.MySQLNewest(engine)
+		p.note(Info, "%s: %s:%s names no version. Run by Stackstead it gets %s %s if it has no data on the server yet; if it has, the version its data last ran on decides, and one newer than Stackstead offers stays where it is.", n, image, tag, name, db.Version)
+	}
+	return db
 }
 
 // fileVarName names the variable that holds a mounted file.

@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -26,6 +27,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // CreateInput is what the page sends: the repository, the app's name and
@@ -422,6 +424,40 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 			}
 		}
 	}
+	// A MariaDB or MySQL one: the apps that reach it or whose variables
+	// name it are linked, and it and they wait for the look for data an
+	// earlier run of the stack left on the server (decision 0020 section 7).
+	for _, y := range p.Parts {
+		if y.Kind != KindDatabase || y.MySQL == nil || ids[y.Name] == uuid.Nil {
+			continue
+		}
+		apps := map[uuid.UUID]string{}
+		for _, x := range p.Parts {
+			if x.Kind != KindBuild && x.Kind != KindImage || ids[x.Name] == uuid.Nil {
+				continue
+			}
+			vars := map[string]string{}
+			if x.Planned != nil {
+				for _, v := range x.Planned.Vars {
+					vars[v.Name] = v.Value
+				}
+			}
+			drop, named := databases.MySQLAppVars(vars, y.Name)
+			reaches := contains(x.DependsOn, y.Name) || len(x.DependsOn) == 0 && x.Kind == KindBuild
+			if len(drop) == 0 && !reaches {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2) on conflict do nothing`, ids[y.Name], ids[x.Name]); err != nil {
+				return actions.Result{}, err
+			}
+			linked[ids[y.Name]] = true
+			apps[ids[x.Name]] = cmp.Or(named, y.MySQL.Database)
+		}
+		src := databases.ImportSource{Engine: y.Engine, Line: y.Version, Moving: y.MySQL.Moving, DataVolume: y.MySQL.DataVolume, Project: p.project, Database: y.MySQL.Database}
+		if err := databases.QueueImport(ctx, tx, c.WorkspaceID, ids[y.Name], src, apps, c.Actor.Label); err != nil {
+			return actions.Result{}, err
+		}
+	}
 	// A linked database is started by the app's first deploy, which takes a
 	// new linked database along (#977). Started on its own as well, the two
 	// deploys overlapped and the app's was refused ("A deploy of postgres is
@@ -479,8 +515,24 @@ func partService(x Part, p Proposal) compose.PlannedService {
 			runs[family(y.Engine)] = true
 		}
 	}
+	// A MariaDB or MySQL Stackstead runs: each family of the app's own
+	// names of which one names it goes, and the link fills it.
+	vars := map[string]string{}
+	for _, v := range ps.Vars {
+		vars[v.Name] = v.Value
+	}
+	var mysqlDrop []string
+	for _, y := range p.Parts {
+		if y.Kind == KindDatabase && proto.MySQLLike(y.Engine) {
+			drop, _ := databases.MySQLAppVars(vars, y.Name)
+			mysqlDrop = append(mysqlDrop, drop...)
+		}
+	}
 	var keep []compose.PlannedVar
 	for _, v := range ps.Vars {
+		if slices.Contains(mysqlDrop, v.Name) {
+			continue
+		}
 		if v.Value == "${"+v.Name+"}" || v.Value == "$"+v.Name {
 			continue
 		}

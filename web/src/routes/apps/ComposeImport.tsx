@@ -79,7 +79,12 @@ const LEVELS: [Level, string, string][] = [
 	['info', 'idle', 'Info'],
 ]
 const MAX_FILE = 256 * 1024
-const ENGINE: Record<string, string> = { postgres: 'PostgreSQL', redis: 'Redis' }
+const ENGINE: Record<string, string> = {
+	postgres: 'PostgreSQL',
+	redis: 'Redis',
+	mariadb: 'MariaDB',
+	mysql: 'MySQL',
+}
 
 type Extra = { key: number; name: string; content: string }
 
