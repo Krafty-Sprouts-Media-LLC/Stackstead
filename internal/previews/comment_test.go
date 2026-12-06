@@ -87,7 +87,8 @@ func TestComment_PublicRepositoryIsGeneric(t *testing.T) {
 		t.Fatal(err)
 	}
 	fl.eng.Comments(ctx)
-	if len(c.calls) != 1 || strings.Contains(c.calls[0].body, "edge-1") || !strings.Contains(c.calls[0].body, "An admin can see why in Stackstead.") {
+	if len(c.calls) != 1 || strings.Contains(c.calls[0].body, "edge-1") || strings.Contains(c.calls[0].body, "Shop") ||
+		!strings.Contains(c.calls[0].body, "**Stackstead preview: Failed**") || !strings.Contains(c.calls[0].body, "An admin can see why in Stackstead.") {
 		t.Fatalf("public comment: %+v", c.calls)
 	}
 }
@@ -173,13 +174,13 @@ func TestComment_ClosedNeverToldIsLeftAlone(t *testing.T) {
 
 // lister is a fake GitHub list of repository 7's open pull requests.
 type lister struct {
-	open  []github.OpenPull
+	open  []github.PullRequest
 	err   error
 	asked []string // etags sent
 	etag  string
 }
 
-func (l *lister) list(_ context.Context, inst, repo int64, etag string) ([]github.OpenPull, string, bool, error) {
+func (l *lister) list(_ context.Context, inst, repo int64, etag string) ([]github.PullRequest, string, bool, error) {
 	l.asked = append(l.asked, etag)
 	if l.err != nil {
 		return nil, "", false, l.err
@@ -190,9 +191,9 @@ func (l *lister) list(_ context.Context, inst, repo int64, etag string) ([]githu
 	return l.open, l.etag, false, nil
 }
 
-func listed(n int, sha, base string) github.OpenPull {
-	var p github.OpenPull
-	p.Number, p.Head.SHA, p.Base.Ref = n, sha, base
+func listed(n int, sha, base string) github.PullRequest {
+	p := open(n, sha)
+	p.Base.Ref = base
 	return p
 }
 
@@ -221,7 +222,7 @@ func TestDailyCheck_CatchesAMissedClose(t *testing.T) {
 	p := fl.gh.prs[12]
 	p.State = "closed"
 	fl.gh.prs[12] = p
-	l.open = []github.OpenPull{listed(13, "bbbbbbb1", "main")}
+	l.open = []github.PullRequest{listed(13, "bbbbbbb1", "main")}
 	if err := fl.eng.DailyCheck(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +279,7 @@ func TestDailyCheck_NewCommitBaseOrReopen(t *testing.T) {
 	fl.deliver(t, 14)
 	p.State = "open"
 	fl.gh.prs[14] = p
-	l.open = []github.OpenPull{listed(12, "aaaaaaa2", "main"), listed(13, "aaaaaaa1", "next"), listed(14, "aaaaaaa1", "main")}
+	l.open = []github.PullRequest{listed(12, "aaaaaaa2", "main"), listed(13, "aaaaaaa1", "next"), listed(14, "aaaaaaa1", "main")}
 	if err := fl.eng.DailyCheck(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +322,7 @@ func TestDailyCheck_RateLimitStopsAndNothingCloses(t *testing.T) {
 	}
 	fl.now = fl.now.Add(61 * time.Minute)
 	l.err = nil
-	l.open = []github.OpenPull{listed(12, "aaaaaaa1", "main")}
+	l.open = []github.PullRequest{listed(12, "aaaaaaa1", "main")}
 	if err := fl.eng.DailyCheck(ctx); err != nil || len(l.asked) != 2 || fl.due(t, 12) {
 		t.Fatalf("after the limit: %v %v due %v", l.asked, err, fl.due(t, 12))
 	}
@@ -330,5 +331,55 @@ func TestDailyCheck_RateLimitStopsAndNothingCloses(t *testing.T) {
 	l.err = errors.New("could not reach GitHub")
 	if err := fl.eng.DailyCheck(ctx); err != nil || fl.due(t, 12) {
 		t.Fatalf("failure: %v due %v", err, fl.due(t, 12))
+	}
+}
+
+// A repository turned public, or an author turned outside, without a
+// delivery, is read again: what the comment may say, and whether the
+// copy keeps the app's variables, follow it (owner's review of #1378, 5).
+func TestDailyCheck_PublicOrOutsideIsReadAgain(t *testing.T) {
+	fl := following(t)
+	ctx := context.Background()
+	l := &lister{}
+	fl.eng.Open = l.list
+	for _, n := range []int{12, 13, 14} {
+		fl.gh.prs[n] = open(n, "aaaaaaa1")
+		fl.deliver(t, n)
+	}
+	public := listed(12, "aaaaaaa1", "main")
+	public.Base.Repo.Private = false
+	gone := listed(13, "aaaaaaa1", "main")
+	gone.AuthorAssociation = "CONTRIBUTOR"
+	l.open = []github.PullRequest{public, gone, listed(14, "aaaaaaa1", "main")}
+	if err := fl.eng.DailyCheck(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !fl.due(t, 12) || !fl.due(t, 13) || fl.due(t, 14) {
+		t.Fatalf("due: #12 %v #13 %v #14 %v", fl.due(t, 12), fl.due(t, 13), fl.due(t, 14))
+	}
+}
+
+// GitHub's rate limit holds every repository of that installation, not
+// only the one refused.
+func TestDailyCheck_RateLimitHoldsTheInstallation(t *testing.T) {
+	fl := following(t)
+	ctx := context.Background()
+	l := &lister{err: &github.Error{Status: 429, Message: "slow down", Until: fl.now.Add(time.Hour)}}
+	fl.eng.Open = l.list
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12)
+	// Another repository of the same installation, previewed by a row of its own.
+	if _, err := fl.pool.Exec(ctx, `insert into previews (id, workspace_id, project_id, installation_id, repo_id, repo, number, head_sha, state)
+		values (gen_random_uuid(), $1, $2, 42, 8, 'acme/other', 3, 'ccccccc1', 'ready')`, fl.ws, fl.project); err != nil {
+		t.Fatal(err)
+	}
+	if err := fl.eng.DailyCheck(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := fl.eng.DailyCheck(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.asked) != 1 {
+		t.Fatalf("asked %d times at the rate limit, want 1", len(l.asked))
 	}
 }

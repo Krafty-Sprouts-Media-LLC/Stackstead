@@ -76,26 +76,16 @@ func (a *Access) Pull(ctx context.Context, installationID, repoID int64, number 
 	return p, a.refused(app, installationID, err)
 }
 
-// OpenPull is one open pull request, as the daily check reads it.
-type OpenPull struct {
-	Number int `json:"number"`
-	Head   struct {
-		SHA string `json:"sha"`
-	} `json:"head"`
-	Base struct {
-		Ref string `json:"ref"`
-	} `json:"base"`
-}
-
 // maxOpenPages bounds the daily check's paging: 50 pages of 100.
 const maxOpenPages = 50
 
 // OpenPulls lists the open pull requests of the repository with id
-// repoID, every page (decision 0019, "The daily check"). etag is the one
+// repoID, every page, each with what Pull reads (GitHub's list gives the
+// same fields) (decision 0019, "The daily check"). etag is the one
 // a previous read returned: when GitHub answers 304 to it, unchanged is
 // true and nothing else is returned, and the read counts against no rate
 // limit. An etag is only returned when the list fits on one page.
-func (c *Client) OpenPulls(ctx context.Context, tok string, repoID int64, etag string) (list []OpenPull, newETag string, unchanged bool, err error) {
+func (c *Client) OpenPulls(ctx context.Context, tok string, repoID int64, etag string) (list []PullRequest, newETag string, unchanged bool, err error) {
 	base := strings.TrimRight(c.API, "/") + "/repositories/" + strconv.FormatInt(repoID, 10) + "/pulls?state=open&per_page=100&page="
 	for page := 1; page <= maxOpenPages; page++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+strconv.Itoa(page), nil)
@@ -126,7 +116,7 @@ func (c *Client) OpenPulls(ctx context.Context, tok string, repoID int64, etag s
 			_ = resp.Body.Close()
 			return nil, "", false, e
 		}
-		var got []OpenPull
+		var got []PullRequest
 		err = json.NewDecoder(resp.Body).Decode(&got)
 		_ = resp.Body.Close()
 		if err != nil {
@@ -144,7 +134,7 @@ func (c *Client) OpenPulls(ctx context.Context, tok string, repoID int64, etag s
 }
 
 // OpenPulls lists a repository's open pull requests as the installation.
-func (a *Access) OpenPulls(ctx context.Context, installationID, repoID int64, etag string) ([]OpenPull, string, bool, error) {
+func (a *Access) OpenPulls(ctx context.Context, installationID, repoID int64, etag string) ([]PullRequest, string, bool, error) {
 	app, tok, err := a.as(ctx, installationID)
 	if err != nil {
 		return nil, "", false, err

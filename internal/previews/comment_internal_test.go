@@ -19,10 +19,10 @@ func TestCommentBody_PrivateAndPublic(t *testing.T) {
 	}
 	failed.private = false
 	b = failed.body()
-	if !strings.Contains(b, ": Failed**") || !strings.Contains(b, "An admin can see why in Stackstead.") {
+	if !strings.Contains(b, "**Stackstead preview: Failed**") || !strings.Contains(b, "An admin can see why in Stackstead.") {
 		t.Fatalf("public comment:\n%s", b)
 	}
-	for _, never := range []string{"s-1", "disk", "stackstead.example", "deployments"} {
+	for _, never := range []string{"Shop", "s-1", "disk", "stackstead.example", "deployments"} {
 		if strings.Contains(b, never) {
 			t.Fatalf("public comment says %q:\n%s", never, b)
 		}
@@ -70,7 +70,7 @@ func TestCommentBody_States(t *testing.T) {
 		{told{state: StateOff}, ""},
 		{told{state: StateNew}, ""},
 	} {
-		c.t.app = "Shop"
+		c.t.app, c.t.private = "Shop", true
 		b := c.t.body()
 		if c.word == "" {
 			if b != "" {
@@ -82,7 +82,7 @@ func TestCommentBody_States(t *testing.T) {
 			t.Errorf("%s: %q", c.t.state, b)
 		}
 	}
-	if b := (told{app: "Shop", state: StateNever}).body(); !strings.Contains(b, "Previews are not made for pull requests from outside here.") {
+	if b := (told{app: "Shop", state: StateNever}).body(); !strings.Contains(b, "**Stackstead preview: Not made**") || !strings.Contains(b, "Previews are not made for pull requests from outside here.") {
 		t.Fatalf("never: %q", b)
 	}
 }

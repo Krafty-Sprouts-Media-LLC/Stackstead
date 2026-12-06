@@ -74,7 +74,12 @@ func (t told) body() string {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "**Stackstead preview of %s: %s**\n\n", mdText(t.app), w)
+	if t.private {
+		fmt.Fprintf(&b, "**Stackstead preview of %s: %s**\n\n", mdText(t.app), w)
+	} else {
+		// A public repository is not told the app's name either.
+		fmt.Fprintf(&b, "**Stackstead preview: %s**\n\n", w)
+	}
 	switch {
 	case t.state == StateNever:
 		b.WriteString("Previews are not made for pull requests from outside here.\n\n")
@@ -100,33 +105,39 @@ func (t told) body() string {
 // mdText keeps text from GitHub or a person from making links, mentions or
 // markup in the comment.
 func mdText(s string) string {
-	r := strings.NewReplacer("\\", "\\\\", "*", "\\*", "_", "\\_", "`", "\\`", "[", "\\[", "]", "\\]", "<", "&lt;", ">", "&gt;",
+	r := strings.NewReplacer("&", "&amp;", "\\", "\\\\", "*", "\\*", "_", "\\_", "`", "\\`", "[", "\\[", "]", "\\]", "<", "&lt;", ">", "&gt;",
 		"@", "@\u200b", "#", "\\#", "|", "\\|", "\n", " ", "\r", " ")
 	return r.Replace(s)
 }
 
 // Comments writes the comment of each preview that changed since it was
-// last looked at, and of each that waits for its certificate.
+// last looked at. A running one whose comment gives no address yet (its
+// certificate or its address record is not there) is looked at again
+// once a minute, apart, so those never hold up the changed ones.
 func (e *Engine) Comments(ctx context.Context) {
 	if e.Comment == nil {
 		return
 	}
-	rows, err := e.Pool.Query(ctx, `select id from previews
-		where state not in ('new', 'off') and (comment_at is null or updated_at > comment_at
-			or state = 'running' and comment_said like '%: Certificate pending**%')
-		order by updated_at, id limit 50`)
-	if err != nil {
-		e.logf("previews: %v", err)
-		return
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	if err != nil {
-		e.logf("previews: %v", err)
-		return
-	}
-	for _, id := range ids {
-		if err := e.comment(ctx, id); err != nil {
-			e.logf("preview %s: %v", id, err)
+	for _, q := range []string{
+		`select id from previews where state not in ('new', 'off') and (comment_at is null or updated_at > comment_at)
+			order by updated_at, id limit 50`,
+		`select id from previews where state = 'running' and comment_at <= now() - interval '1 minute' and comment_said not like '%Address: %'
+			order by comment_at, id limit 20`,
+	} {
+		rows, err := e.Pool.Query(ctx, q)
+		if err != nil {
+			e.logf("previews: %v", err)
+			return
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			e.logf("previews: %v", err)
+			return
+		}
+		for _, id := range ids {
+			if err := e.comment(ctx, id); err != nil {
+				e.logf("preview %s: %v", id, err)
+			}
 		}
 	}
 }
@@ -144,13 +155,14 @@ func (e *Engine) comment(ctx context.Context, id uuid.UUID) error {
 	var number int
 	var said string
 	var dep *uuid.UUID
-	err := e.Pool.QueryRow(ctx, `select now(), p.workspace_id, pr.name, p.private, p.state, p.reason, p.environment_id, p.installation_id, p.repo_id, p.number,
+	var appDomain string
+	err := e.Pool.QueryRow(ctx, `select now(), coalesce((select app_domain from workspaces where id = p.workspace_id), ''), p.workspace_id, pr.name, p.private, p.state, p.reason, p.environment_id, p.installation_id, p.repo_id, p.number,
 			coalesce(p.comment_id, 0), p.comment_said, p.deployment_id,
 			coalesce(r.password, true) or p.outside or p.copy_outside,
 			exists (select 1 from certificates c join workspaces w on w.id = c.workspace_id
 				where c.workspace_id = p.workspace_id and c.hosts = array['*.' || w.app_domain] and c.cert_sealed is not null and c.not_after > now())
 		from previews p join projects pr on pr.id = p.project_id left join preview_rules r on r.project_id = p.project_id
-		where p.id = $1`, id).Scan(&looked, &ws, &t.app, &t.private, &t.state, &t.reason, &env, &inst, &repo, &number,
+		where p.id = $1`, id).Scan(&looked, &appDomain, &ws, &t.app, &t.private, &t.state, &t.reason, &env, &inst, &repo, &number,
 		&commentID, &said, &dep, &t.password, &t.certReady)
 	if err != nil {
 		return err
@@ -166,7 +178,11 @@ func (e *Engine) comment(ctx context.Context, id uuid.UUID) error {
 			return err
 		}
 		for _, x := range parts {
-			if h := domains.Temporary(ctx, e.Pool, x); h != "" && (t.address == "" || x.Name == "web") {
+			// Only an address under the app domain, which its wildcard
+			// certificate covers: the stand-in address used while the
+			// app-domain record is not Stackstead's names the server's IP.
+			h := domains.Temporary(ctx, e.Pool, x)
+			if appDomain != "" && strings.HasSuffix(h, "."+appDomain) && (t.address == "" || x.Name == "web") {
 				t.address = "https://" + h
 			}
 		}

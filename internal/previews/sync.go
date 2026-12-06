@@ -84,7 +84,7 @@ type Engine struct {
 	// Open lists a repository's open pull requests for the daily check
 	// (github.Access.OpenPulls). Nil: each pull request is read on its own
 	// once a day instead.
-	Open func(ctx context.Context, installationID, repoID int64, etag string) ([]github.OpenPull, string, bool, error)
+	Open func(ctx context.Context, installationID, repoID int64, etag string) ([]github.PullRequest, string, bool, error)
 	Now  func() time.Time
 	Logf func(string, ...any)
 }
