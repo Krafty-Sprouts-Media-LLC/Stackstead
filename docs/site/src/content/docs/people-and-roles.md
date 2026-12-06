@@ -67,6 +67,20 @@ Open **Settings, People**. It lists every account on the installation with how m
 When the installation has a mail service (**Settings, This installation**), people do not need you for a forgotten password: **Forgot your password?** on Sign in emails them a link that works once, for 30 minutes. Stackstead gives the same answer whether or not the address has an account, and a workspace's own mail service is never used for it. Two-step sign-in is still asked afterwards.
 - **Make instance admin** or **Remove instance admin.** The installation always keeps at least one instance admin.
 
+### If no instance admin can sign in
+
+An instance admin who lost their phone needs another instance admin to reset their two-step sign-in. If there is no other one, or none can sign in, do it on the control server itself. Sign in to that machine over SSH and run:
+
+```
+sudo sh -c 'set -a; . /etc/stackstead/brain.env; stackstead-brain reset-two-step you@example.com'
+```
+
+**What you should see:** `Two-step sign-in is off for you@example.com, and they are signed out everywhere.` Sign in with your password, then set two-step sign-in up again in **Settings, Two-step sign-in**.
+
+- It works for any account, and needs a shell on the control server as root: whoever has that already controls the installation.
+- It does not show or change a password. For a forgotten password, use **Forgot your password?** or a password link.
+- It is written in the installation's Activity, with the system user that ran it.
+
 New workspaces are made in **Settings, Workspaces** with **New workspace**: give it a name and its first owner's email, and you get an invite link for that person.
 
 ## If it doesn't work
