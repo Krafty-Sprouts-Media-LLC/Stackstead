@@ -37,36 +37,39 @@ const InstallationInvitesPerHour = 20
 // SendInvite emails an invitation through the workspace's mail service, or
 // the installation's when the workspace has none. sent is false with a nil
 // error when neither is set up: the link is passed on by hand. A failed send
-// returns the reason; the invite stays good either way.
-func (d *Deps) SendInvite(ctx context.Context, q db.Querier, ws uuid.UUID, in Invite) (sent bool, err error) {
+// returns the reason; the invite stays good either way. own says the
+// installation's mail sent it: only that proves the address to everyone on
+// the installation (#11), as a workspace's mail service is its admins' to
+// choose and read.
+func (d *Deps) SendInvite(ctx context.Context, q db.Querier, ws uuid.UUID, in Invite) (sent, own bool, err error) {
 	s := d.Senders[KindEmail]
 	if s == nil {
-		return false, nil
+		return false, false, nil
 	}
 	// The workspace's own mail first (Review Focus 3).
 	scope := &ws
 	ms, err := GetMail(ctx, q, scope)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if ms == nil {
 		scope = nil
 		if ms, err = GetMail(ctx, q, nil); err != nil || ms == nil {
-			return false, err
+			return false, false, err
 		}
 		var n int
 		if err := q.QueryRow(ctx, `select count(*) from invites where workspace_id = $1 and created_at > now() - interval '1 hour'`, ws).Scan(&n); err != nil {
-			return false, err
+			return false, false, err
 		}
 		if n > InstallationInvitesPerHour {
-			return false, fmt.Errorf("this workspace has sent %d invitations in the last hour, the most Stackstead's own mail sends for one workspace; try again later, or set up the workspace's own mail in Settings, Mail", InstallationInvitesPerHour)
+			return false, false, fmt.Errorf("this workspace has sent %d invitations in the last hour, the most Stackstead's own mail sends for one workspace; try again later, or set up the workspace's own mail in Settings, Mail", InstallationInvitesPerHour)
 		}
 	}
 	secret := ""
 	if len(ms.sealed) > 0 {
 		b, err := d.Box.Open(ms.sealed, ms.aad())
 		if err != nil {
-			return false, errors.New("the mail service's password could not be opened; enter it again in Settings, Mail")
+			return false, false, errors.New("the mail service's password could not be opened; enter it again in Settings, Mail")
 		}
 		secret = string(b)
 	}
@@ -77,9 +80,9 @@ func (d *Deps) SendInvite(ctx context.Context, q db.Querier, ws uuid.UUID, in In
 	ctx, cancel := context.WithTimeout(ctx, inviteSendTimeout)
 	defer cancel()
 	if err := s.Send(ctx, ch, secret, inviteMessage(in)); err != nil {
-		return false, err
+		return false, false, err
 	}
-	return true, nil
+	return true, scope == nil, nil
 }
 
 // inviteText is a name people chose, made safe for one line of an email: no

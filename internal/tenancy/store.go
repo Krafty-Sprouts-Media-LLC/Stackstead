@@ -232,13 +232,13 @@ func (s *Store) IsMemberEmail(ctx context.Context, q db.Querier, wsID uuid.UUID,
 // membership commit together.
 func (s *Store) AcceptInvite(ctx context.Context, q db.Querier, token, passwordHash string) (User, Workspace, bool, error) {
 	qq := s.q(q)
-	var emailed *time.Time
+	var proven bool
 	var wsID uuid.UUID
 	var email, role string
 	err := qq.QueryRow(ctx,
-		`select workspace_id, email, role, emailed_at from invites
+		`select workspace_id, email, role, emailed_at is not null and emailed_proves from invites
 		 where token_hash = $1 and accepted_at is null and expires_at > now()
-		 for update`, HashToken(token)).Scan(&wsID, &email, &role, &emailed)
+		 for update`, HashToken(token)).Scan(&wsID, &email, &role, &proven)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, Workspace{}, false, ErrInviteInvalid
 	}
@@ -260,8 +260,9 @@ func (s *Store) AcceptInvite(ctx context.Context, q db.Querier, token, passwordH
 			return User{}, Workspace{}, false, err
 		}
 		// A link shown to the inviter proves nothing about who opened it
-		// (#11): only one sent to the address itself confirms it.
-		if emailed == nil {
+		// (#11): only one the installation's own mail sent to the address
+		// confirms it.
+		if !proven {
 			if _, err := qq.Exec(ctx, `update users set email_confirmed_at = null where id = $1`, u.ID); err != nil {
 				return User{}, Workspace{}, false, err
 			}
@@ -297,9 +298,11 @@ func (s *Store) AcceptInvite(ctx context.Context, q db.Querier, token, passwordH
 }
 
 // MarkInviteEmailed records that the invite's link was sent to the invited
-// address, and so was shown to no one else (#11).
-func (s *Store) MarkInviteEmailed(ctx context.Context, q db.Querier, token string) error {
-	_, err := s.q(q).Exec(ctx, `update invites set emailed_at = now() where token_hash = $1`, HashToken(token))
+// address and not shown to the inviter (#11). proves: the installation's own
+// mail sent it, so only the mailbox's owner has it; a workspace's mail
+// service is its admins' to choose and read.
+func (s *Store) MarkInviteEmailed(ctx context.Context, q db.Querier, token string, proves bool) error {
+	_, err := s.q(q).Exec(ctx, `update invites set emailed_at = now(), emailed_proves = $2 where token_hash = $1`, HashToken(token), proves)
 	return err
 }
 
@@ -314,7 +317,7 @@ func (s *Store) RenewInvite(ctx context.Context, q db.Querier, wsID uuid.UUID, i
 	token = NewToken()
 	var r string
 	err = s.q(q).QueryRow(ctx,
-		`update invites set token_hash = $3, expires_at = $4, emailed_at = null
+		`update invites set token_hash = $3, expires_at = $4, emailed_at = null, emailed_proves = false
 		 where workspace_id = $1 and token_hash = $2 and accepted_at is null and expires_at > now()
 		 returning email, role`, wsID, hash, HashToken(token), time.Now().Add(InviteTTL)).Scan(&email, &r)
 	if errors.Is(err, pgx.ErrNoRows) {

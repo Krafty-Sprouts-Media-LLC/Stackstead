@@ -35,7 +35,7 @@ func inviteURL(publicURL, token string) string {
 
 // inviteSender emails an invitation (notify.Deps.SendInvite); nil when the
 // installation has no notify set up, and invitations are links only.
-type inviteSender func(ctx context.Context, q db.Querier, ws uuid.UUID, in notify.Invite) (bool, error)
+type inviteSender func(ctx context.Context, q db.Querier, ws uuid.UUID, in notify.Invite) (sent, own bool, err error)
 
 // registerTenancyActions adds workspace.create and member.invite to reg.
 //
@@ -169,7 +169,9 @@ func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, pool db
 // mailInvite is what an action that made an invitation link does once the
 // invite is saved, outside its transaction: a failed or slow send never
 // undoes it. Sent, the link is taken out of the answer (#11): it went to the
-// address and to no one else, so the account made from it is that person's.
+// address. Sent by the installation's own mail it went to no one else, so
+// the account made from it is that person's; a workspace's mail service is
+// its admins' to choose and read, so its sending proves nothing.
 // Not sent (no mail service, or the send failed), the link stays in the
 // answer to pass on, with the reason. nil when there is nothing to send with.
 // Execute returns out after this runs.
@@ -178,11 +180,11 @@ func mailInvite(ctx context.Context, store *tenancy.Store, pool db.Querier, send
 		return nil
 	}
 	return func() {
-		sent, err := send(ctx, pool, ws, inv)
+		sent, own, err := send(ctx, pool, ws, inv)
 		if sent && err == nil {
-			// Without this record the account would count as unproven, so
-			// the link is then shown as well, as one that was not emailed.
-			if store.MarkInviteEmailed(context.WithoutCancel(ctx), pool, token) != nil {
+			// Without this record the invite would read as a link passed on,
+			// so the link is then shown as well.
+			if store.MarkInviteEmailed(context.WithoutCancel(ctx), pool, token, own) != nil {
 				sent = false
 				out["emailError"] = "The email was sent, but Stackstead could not record that, so the link is shown here too."
 			}

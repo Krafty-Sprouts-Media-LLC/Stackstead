@@ -132,4 +132,21 @@ func TestEmailedInvitesProveTheAddress(t *testing.T) {
 	if code != 200 || out["emailed"] != true || out["inviteUrl"] != nil || sent[len(sent)-1].to != "chidi@okafor.example" {
 		t.Fatalf("a new workspace's owner = %d %v, sent %+v", code, out, sent)
 	}
+
+	// The workspace's own mail service is its admins' to choose and read:
+	// what it sends is not shown to the inviter, and proves nothing.
+	if code, out := e.do(owner, "PUT", "/api/v1/workspaces/"+ws+"/notifications/mail", map[string]any{"host": "smtp.zeptomail.com", "port": "587",
+		"tls": "starttls", "username": "emailapikey", "secret": "workspace-password", "from": "alerts@example.com"}); code != 200 {
+		t.Fatalf("workspace mail = %d %v", code, out)
+	}
+	out = invite(owner, "cy@example.com", "developer")
+	sent = fake.list()
+	last := sent[len(sent)-1]
+	if out["emailed"] != true || out["inviteUrl"] != nil || !last.ws || last.to != "cy@example.com" || pending("cy@example.com")["emailedAt"] == nil {
+		t.Fatalf("through the workspace's mail: %v, sent %+v", out, last)
+	}
+	accept(tokenOf(last.m.Link), "cy@example.com")
+	if confirmed("cy@example.com") {
+		t.Fatal("an invitation a workspace's own mail sent confirmed the address")
+	}
 }
