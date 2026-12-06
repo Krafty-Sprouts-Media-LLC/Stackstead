@@ -60,6 +60,7 @@ const ROWS = { draw: '.s7-card > *', live: '[data-v7="s7-card"] > *' }
 
 /** Words that are the seed's own data, not the drawing's sample: waived on the value only. */
 const DATA = {
+	pvOff: 'the seed has previews off; the drawing’s Telema has them on',
 	copies: 'the seed has one copy (production); the drawing’s Telema has two',
 	source: 'the seed runs a ready-made image; the drawing’s Telema builds from GitHub',
 	plan: 'the seed’s plan is its own (Every night, 02:00 UTC, 14 daily)',
@@ -86,6 +87,9 @@ const APP = [
 	['code', 'source', 'code', 'source', 'source'],
 	['code', 'ci', 'code', 'ci'],
 	['previews', 'copies', 'copies', 'copies', 'copies'],
+	// The preview rules (#1306, #1423): built as lines of Copies & previews. The seed has previews off,
+	// so only the switch shows here; the state 'previews on' compares the rest.
+	['previews', 'pv.on', 'copies', 'pv.on', 'pvOff'],
 	['deploys', 'release', 'deploys', 'release'],
 	['deploys', 'zero', 'deploys', 'zero'],
 	['backups', 'plan', 'backups', 'plan', 'plan'],
@@ -94,6 +98,32 @@ const APP = [
 	['notify', 'nwhere', 'notify', 'nWhere', 'nwhere'],
 	['notify', 'less', 'notify', 'nLess'],
 	['danger', 'delete', 'danger', 'deleteApp'],
+]
+/** Where the built preview rules say it otherwise than the drawing (#1306, decision 0019). */
+const PV_WHY = {
+	reset:
+		'the built switch has a default (off), so a rule turned on offers Reset to it; the drawing’s switch has no default',
+	outside:
+		'built as From outside: a pull request from a fork, a bot or someone outside the workspace waits, not only a fork (decision 0019)',
+	secrets:
+		'built as Secret values, Only those you let into previews: secrets marked In previews on Variables reach a preview (decision 0019)',
+}
+const PV_DELIBERATE = {
+	'V pv copies.pv.on @text': PV_WHY.reset,
+	'L pv copies.pv.forks @text': PV_WHY.outside,
+	'L pv copies.pv.secrets @text': PV_WHY.secrets,
+	'V pv copies.pv.secrets @text': PV_WHY.secrets,
+}
+
+/** The preview rules with previews on (the state 'previews on'), as the drawing's Telema has them. */
+const PV = [
+	['previews', 'pv.on', 'copies', 'pv.on'],
+	['previews', 'pv.from', 'copies', 'pv.from', 'copies'],
+	['previews', 'pv.end', 'copies', 'pv.end'],
+	['previews', 'pv.lock', 'copies', 'pv.lock'],
+	['previews', 'pv.max', 'copies', 'pv.max'],
+	['previews', 'pv.forks', 'copies', 'pv.forks'],
+	['previews', 'pv.secrets', 'copies', 'pv.secrets'],
 ]
 const WEB = [
 	['run', 'cmd', 'run', 'command'],
@@ -112,7 +142,7 @@ const DB = [['backups', 'bk', 'backups', 'bk', 'bk']]
 export const NOT_BUILT = {
 	app: {
 		code: 'branch, auto, checks, buildOn, cache: the seed runs an image, and these are a GitHub build’s',
-		previews: 'every pv.* line: previews for pull requests are not built, so the group is Copies',
+		previews: 'pv.parts, pv.sleep: not built (a preview copies every part; it does not sleep)',
 		deploys: 'snap, bad, kept, replace, hold: not built',
 		notify: 'stg: not built (Production is production says which copy wakes people)',
 		danger: 'protect, stop: not built',
@@ -138,10 +168,13 @@ export const EXTRA = {
 
 /** Every line both share: its name and ⓘ (value hidden), then its value on its own. */
 const lines = (pairs, at = '') =>
-	pairs.flatMap(([dg, dk, lg, lk, why]) => {
+	pairs.flatMap(([dg, dk, lg, lk, why, opt]) => {
 		const name = `${at}${lg}.${lk.replace(/-$/, '')}`
 		const draw = `#s7-${dg} #set-${dg}-${dk.replace(/\./g, '\\.')}`
-		const live = lk.endsWith('-') ? `#s7-${lg} [id^="set-${lk}"]` : `#s7-${lg} #set-${lk}`
+		const live = lk.endsWith('-')
+			? `#s7-${lg} [id^="set-${lk}"]`
+			: `#s7-${lg} #set-${lk.replace(/\./g, '\\.')}`
+		const may = opt ? { optional: opt } : {}
 		return [
 			{
 				name: `L ${name}`,
@@ -149,6 +182,7 @@ const lines = (pairs, at = '') =>
 				live,
 				hide: { draw: '.sv', live: ':scope > span:nth-child(2)' },
 				without: { draw: '.sh', live: '[data-v7="s7-sh"]' },
+				...may,
 			},
 			// Its second line, when it has one (where a value comes from, or the value itself).
 			{
@@ -163,6 +197,7 @@ const lines = (pairs, at = '') =>
 				draw: `${draw} .sv`,
 				live: `${live} > span:nth-child(2)`,
 				...(why ? { data: DATA[why] } : {}),
+				...may,
 			},
 		]
 	})
@@ -276,6 +311,7 @@ export const settings7 = {
 	live: '/apps/telema/settings',
 	routes: routesWith(),
 	deliberate: {
+		...PV_DELIBERATE,
 		'h2-copies @text': COPIES,
 		'says-copies @text': COPIES,
 		'says-copies height': COPIES,
@@ -375,6 +411,33 @@ export const settings7 = {
 		{ name: 's7-add', draw: '.s7-add', live: '[data-v7="s7-add"]' },
 	],
 	states: [
+		{
+			// Previews on, as the drawing's Telema has them: every built rule shows. Only the answer is changed.
+			name: 'previews on',
+			routes: async (p) => {
+				await routesWith()(p)
+				await p.route(/\/api\/v1\/workspaces\/[^/]+\/projects\/[^/]+\/previews$/, async (r) => {
+					if (r.request().method() !== 'GET') return r.continue()
+					const res = await r.fetch()
+					const body = await res.json()
+					r.fulfill({
+						response: res,
+						json: {
+							...body,
+							on: true,
+							password: true,
+							hasPassword: true,
+							maxOpen: 3,
+							outside: 'ask',
+							keepDays: 0,
+						},
+					})
+				})
+			},
+			prepareLive: (p) => p.locator('#s7-copies').scrollIntoViewIfNeeded(),
+			prepareDraw: (p) => p.locator('#s7-previews').scrollIntoViewIfNeeded(),
+			elements: lines(PV, 'pv '),
+		},
 		{
 			// A part that runs code, opened from the rail.
 			name: 'web',
