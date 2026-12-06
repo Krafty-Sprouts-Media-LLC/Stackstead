@@ -13,11 +13,7 @@ import { Tag } from '@/components/tag'
 import { say } from '@/components/toast7'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-
-/** "5 Dec", as the tag says it. */
-const short = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-/** "5 December", as the toast says it. */
-const long = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })
+import { day } from '@/lib/format'
 
 /** The sign-in made when SFTP was turned on, shown this once. */
 interface Made {
@@ -46,7 +42,7 @@ export function SftpCard({ ws, service, volume }: { ws: string; service: string;
 			setMade({ volume, user: out.sftp.user ?? '', privateKey: out.privateKey, password: out.password })
 			say(
 				`SFTP on for ${volume}`,
-				`Until ${out.sftp.until ? long(out.sftp.until) : 'in 7 days'}. Every login and change is in Activity.`,
+				`Until ${out.sftp.until ? day(out.sftp.until) : 'in 7 days'}. Every login and change is in Activity.`,
 			)
 		} catch (err) {
 			say(
@@ -82,11 +78,7 @@ export function SftpCard({ ws, service, volume }: { ws: string; service: string;
 		<div data-v7="f7-sftp" className="mx-0.5 grid gap-2 rounded-12 bg-side p-3.5">
 			<p data-v7="f7-sftp-h" className="flex flex-wrap items-center gap-1.5 text-more font-semibold">
 				SFTP for <span className="font-mono text-mono">{volume}</span>{' '}
-				{s.on && s.until ? (
-					<Tag className="bg-ok-soft text-ok">On until {short(s.until)}</Tag>
-				) : (
-					<Tag>Off</Tag>
-				)}
+				{s.on && s.until ? <Tag className="bg-ok-soft text-ok">On until {day(s.until)}</Tag> : <Tag>Off</Tag>}
 			</p>
 			{s.on ? (
 				<>

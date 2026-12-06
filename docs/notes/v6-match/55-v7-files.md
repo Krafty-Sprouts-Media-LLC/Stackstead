@@ -59,6 +59,7 @@ Nothing of the drawing.
 13. The SFTP card shows two things the drawing doesn't, which the owner's brief asks for: the server's host key fingerprint (a "Host key" line, so FileZilla's first "unknown host" question can be checked), and a line under the details saying what it runs as and that the port is open only while it is on (a firewall in front of the server must allow it). When the server's helper has not started it, a line says why.
 14. "or with a password", beside Turn on for 7 days: the password sign-in the design offers after the key (decision 0021, question 3). The drawing has the key only.
 15. A server whose helper is too old for SFTP shows "Update this server's helper to use SFTP." in place of the button.
+16. The "On until" day is written as every date in the dashboard is since #842 ("Dec 5"); the drawing's card has a fixed "5 Dec". After turning off, if the server may still answer (its helper is away, or has not stopped it yet), the card says so in place of nothing.
 
 ## For the release notes
 

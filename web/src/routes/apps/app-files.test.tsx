@@ -421,12 +421,12 @@ describe('the SFTP card (#815)', () => {
 		expect(calls.find((c) => c.method === 'POST' && c.path === SFTP)?.body).toEqual({ auth: 'key' })
 		expect(await screen.findByRole('button', { name: 'Download the key' })).toBeInTheDocument()
 		expect(screen.getByText(/keeps only its public half/)).toBeInTheDocument()
-		expect(within(card).getByText('On until 13 Dec')).toBeInTheDocument()
+		expect(within(card).getByText('On until Dec 13')).toBeInTheDocument()
 		for (const t of ['203.0.113.9', '2222', 'web-media', 'Your SSH key', 'SHA256:abc'])
 			expect(within(card).getByText(t)).toBeInTheDocument()
 		expect(toasts()).toContainEqual([
 			'SFTP on for media',
-			'Until 13 December. Every login and change is in Activity.',
+			'Until Dec 13. Every login and change is in Activity.',
 		])
 	})
 

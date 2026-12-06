@@ -638,6 +638,9 @@ export const files7 = {
 	deliberate: {
 		'f7-sftp @text':
 			'Off: "or with a password" after Turn on, for a client that cannot use a key (the owner asked for a key or a password). On: the host key, so the first connection can be checked, and a line on what it runs as and what the firewall does (the brief asks the card to say both). Noted in docs/notes/v6-match/55-v7-files.md, kept different 13 to 15.',
+		'f7-sftp-tag @text':
+			'The day is written as every date in the dashboard is (lib/format day(), #842): "Dec 5", where the drawing\'s card has a fixed "5 Dec".',
+		'f7-sftp-h @text': 'The same: the day in its tag.',
 		'f7-sftp height':
 			'The same: the password link wraps under Turn on in the rail, and the on card has the host key and the line under it.',
 		'f7-sftp-dl @text': 'The same: the host key row.',
