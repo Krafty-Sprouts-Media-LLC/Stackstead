@@ -2,6 +2,7 @@ package proto
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -61,5 +62,22 @@ func TestMySQLNames(t *testing.T) {
 	}
 	if !versionBefore("10.11", "11.2") || versionBefore("12.3", "11.2") || versionBefore("11.2", "11.2") {
 		t.Fatal("versionBefore")
+	}
+}
+
+// A dump doubles a BLOB (--hex-blob) in one INSERT: the server may hold no
+// value larger than half of what a restore's load takes (#96 review).
+func TestMySQLServerPacketIsHalfTheLoaders(t *testing.T) {
+	if MySQLServerMaxPacketBytes*2 > MySQLMaxPacketBytes ||
+		MySQLServerMaxPacket != "--max-allowed-packet="+strconv.Itoa(MySQLServerMaxPacketBytes) ||
+		MySQLMaxPacket != "--max-allowed-packet="+strconv.Itoa(MySQLMaxPacketBytes) {
+		t.Fatalf("server %s, loader %s", MySQLServerMaxPacket, MySQLMaxPacket)
+	}
+	for _, e := range []string{EngineMariaDB, EngineMySQL} {
+		for _, mem := range []int64{0, 512 << 20, 8 << 30} {
+			if f := MySQLServerFlags(e, "12.3", mem); !slices.Contains(f, MySQLServerMaxPacket) || slices.Contains(f, MySQLMaxPacket) {
+				t.Errorf("%s at %d: server flags %v", e, mem, f)
+			}
+		}
 	}
 }

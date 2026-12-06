@@ -336,3 +336,58 @@ func TestMySQLLike_KeptDatabasesStay(t *testing.T) {
 		}
 	}
 }
+
+// Review of #96: makers wait on the helper holding no database connection,
+// so more of them at once than the pool has connections (one push deploying
+// many apps onto one part) never leave the rest of the control server
+// without one.
+func TestMySQLLike_MoreMakersThanConnections(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	shop := w.db
+	_, _ = w.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{database}', '{"engine":"mariadb","version":"12.3"}') where id = $1`, shop)
+	n := 2*int(w.pool.Config().MaxConns) + 2
+	apps := []uuid.UUID{w.web}
+	for i := 1; i < n; i++ {
+		id := w.must(t, admin, "service.create", map[string]any{"environmentId": w.env, "name": "app" + strings.Repeat("x", i), "image": "app"})["id"].(uuid.UUID)
+		apps = append(apps, id)
+	}
+	w.must(t, admin, "database.link", map[string]any{"databaseId": shop, "serviceIds": apps})
+	// Each app's address names its user, recorded to be made.
+	for _, a := range apps {
+		s, _ := services.Get(ctx, w.pool, admin, w.ws, a)
+		if _, err := databases.Automatic(w.box)(ctx, w.pool, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.h.mu.Lock()
+	w.h.slow = 2 * time.Second
+	w.h.mu.Unlock()
+	errs := make(chan error, n)
+	for _, a := range apps {
+		go func() { errs <- w.u.MakeForApp(ctx, w.ws, a) }()
+	}
+	time.Sleep(500 * time.Millisecond) // the makers are all at the helper now
+	qctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	var one int
+	if err := w.pool.QueryRow(qctx, `select 1`).Scan(&one); err != nil {
+		t.Fatalf("a query while %d makers wait on the helper: %v", n, err)
+	}
+	deadline := time.After(60 * time.Second)
+	for range n {
+		select {
+		case err := <-errs:
+			if err != nil {
+				t.Errorf("make: %v", err)
+			}
+		case <-deadline:
+			t.Fatal("a maker never finished")
+		}
+	}
+	var made int
+	_ = w.pool.QueryRow(ctx, `select count(*) from database_users where database_id = $1 and made_at is not null`, shop).Scan(&made)
+	if made != n {
+		t.Fatalf("%d of %d users made: %s", made, n, w.h.ops())
+	}
+}

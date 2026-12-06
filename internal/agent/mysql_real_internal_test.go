@@ -208,6 +208,18 @@ func mysqlPartReal(t *testing.T, image string) {
 	if c := p.root(t, "SELECT DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = 'shop_web'"); c != proto.MySQLCollation(p.engine) {
 		t.Errorf("the new database's collation = %q", c)
 	}
+	// A password change's second user is made on the app's own database,
+	// which exists and holds its data: kept, so it is granted, not refused.
+	pwB := databases.Password()
+	if res := p.userJobKept(proto.DBUserMake, "shop_web_b", pwB, "shop_web"); !res.OK {
+		t.Fatalf("the second user on the app's database: %s", res.Message)
+	}
+	if out, code := p.from(t, "shop_web_b", pwB, "shop_web", "SELECT COUNT(*) FROM orders"); code != 0 || out != "2" {
+		t.Fatalf("the second user reads %q (%d)", out, code)
+	}
+	if res := p.userJob(proto.DBUserDrop, "shop_web_b", ""); !res.OK {
+		t.Fatalf("drop the second user: %s", res.Message)
+	}
 
 	// Another app's database, and one "shop_web" would match if "_" were a
 	// wildcard in the grant.

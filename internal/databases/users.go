@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -185,6 +186,9 @@ type Users struct {
 	Restart Restarter
 	Now     func() time.Time
 	Logf    func(string, ...any)
+
+	makersMu sync.Mutex
+	makers   map[string]chan struct{} // closed when that maker is done
 }
 
 func (u *Users) now() time.Time {
@@ -295,10 +299,14 @@ func (u *Users) job(ctx context.Context, t target, j proto.DBUserJob) (proto.DBU
 			return proto.DBUserResult{}, errors.New("the app's link holds no database")
 		}
 		j.Databases = dbs
+		// Kept when the link keeps them (a revive), or when the caller
+		// says so (a password change's second user, on the app's own).
+		var kept bool
 		if err := u.Pool.QueryRow(ctx, `select databases_kept from database_links where database_id = $1 and service_id = $2`,
-			t.dbID, t.appID).Scan(&j.KeptDatabases); err != nil {
+			t.dbID, t.appID).Scan(&kept); err != nil {
 			return proto.DBUserResult{}, err
 		}
+		j.KeptDatabases = j.KeptDatabases || kept
 	}
 	jctx, cancel := context.WithTimeout(ctx, userJobWait+30*time.Second)
 	defer cancel()
@@ -626,44 +634,35 @@ func (u *Users) rename(ctx context.Context, t target, id uuid.UUID, also map[str
 }
 
 // lockMaker holds the lock that lets one caller at a time make app's user
-// in a database, until the returned func is called.
+// in a database, until the returned func is called. It is held in this
+// process (the control server is one), so a holder keeps no database
+// connection while the helper works (#96 review).
 func (u *Users) lockMaker(ctx context.Context, dbID, appID uuid.UUID) (func(), error) {
-	key := "database_user_maker:" + dbID.String() + ":" + appID.String()
-	// A waiter gives its connection back between tries, so callers waiting
-	// here never take the pool the holder needs.
-	var conn *pgxpool.Conn
+	key := dbID.String() + ":" + appID.String()
 	for {
-		c, err := u.Pool.Acquire(ctx)
-		if err != nil {
-			return nil, err
+		u.makersMu.Lock()
+		if u.makers == nil {
+			u.makers = map[string]chan struct{}{}
 		}
-		var got bool
-		if err := c.QueryRow(ctx, `select pg_try_advisory_lock(hashtextextended($1, 0))`, key).Scan(&got); err != nil {
-			c.Release()
-			return nil, err
+		held, busy := u.makers[key]
+		if !busy {
+			done := make(chan struct{})
+			u.makers[key] = done
+			u.makersMu.Unlock()
+			return func() {
+				u.makersMu.Lock()
+				delete(u.makers, key)
+				u.makersMu.Unlock()
+				close(done)
+			}, nil
 		}
-		if got {
-			conn = c
-			break
-		}
-		c.Release()
+		u.makersMu.Unlock()
 		select {
+		case <-held:
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	return func() {
-		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer cancel()
-		if _, err := conn.Exec(uctx, `select pg_advisory_unlock(hashtextextended($1, 0))`, key); err != nil {
-			// A connection that may still hold the lock is not reused:
-			// closing it lets the lock go.
-			_ = conn.Hijack().Close(uctx)
-			return
-		}
-		conn.Release()
-	}, nil
 }
 
 // proveDue proves each made user whose proof is due, where its database and
