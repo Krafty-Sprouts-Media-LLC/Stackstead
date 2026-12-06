@@ -254,6 +254,7 @@ const LINE_TONE: Record<string, string> = {
 /** Who started a deploy: "You" for the person looking, else their name or where it came from. */
 function byWho(e: Entry, me: string | undefined): string {
 	if (e.startedByUserId && e.startedByUserId === me) return 'You'
+	if (e.trigger === 'git' && e.branch) return `A push to ${e.branch}`
 	return e.startedBy || FROM[e.trigger] || e.trigger
 }
 
@@ -341,7 +342,11 @@ function Line({
 					)
 				})}
 			</span>
-			<span data-v7="d7-by" className="truncate text-more text-ink-2 @max-fold:hidden">
+			<span
+				data-v7="d7-by"
+				data-tip={byWho(e, me)}
+				className="truncate text-more text-ink-2 @max-fold:hidden"
+			>
 				{byWho(e, me)}
 			</span>
 			<span

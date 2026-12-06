@@ -99,21 +99,23 @@ type RollbackRef struct {
 
 // Entry is one deploy of an app.
 type Entry struct {
-	ID            uuid.UUID    `json:"id"` // the batch, or the one deployment's id
-	DeploymentIDs []uuid.UUID  `json:"deploymentIds"`
-	State         string       `json:"state"` // queued, running, waiting, succeeded, partial, failed, cancelled
-	Trigger       Trigger      `json:"trigger"`
-	StartedBy     string       `json:"startedBy"`
-	StartedByUser *uuid.UUID   `json:"startedByUserId"`
-	CreatedAt     time.Time    `json:"createdAt"`
-	StartedAt     *time.Time   `json:"startedAt"`
-	FinishedAt    *time.Time   `json:"finishedAt"`
-	Tag           string       `json:"tag"`
-	Source        string       `json:"source"` // registry or git
-	Commit        string       `json:"commit"`
-	CommitMessage string       `json:"commitMessage"`
-	Label         string       `json:"label"`
-	RollbackOf    *RollbackRef `json:"rollbackOf"`
+	ID            uuid.UUID   `json:"id"` // the batch, or the one deployment's id
+	DeploymentIDs []uuid.UUID `json:"deploymentIds"`
+	State         string      `json:"state"` // queued, running, waiting, succeeded, partial, failed, cancelled
+	Trigger       Trigger     `json:"trigger"`
+	StartedBy     string      `json:"startedBy"`
+	StartedByUser *uuid.UUID  `json:"startedByUserId"`
+	CreatedAt     time.Time   `json:"createdAt"`
+	StartedAt     *time.Time  `json:"startedAt"`
+	FinishedAt    *time.Time  `json:"finishedAt"`
+	Tag           string      `json:"tag"`
+	Source        string      `json:"source"` // registry or git
+	Commit        string      `json:"commit"`
+	CommitMessage string      `json:"commitMessage"`
+	// Branch is the branch a push came from, as kept when it was made; empty otherwise.
+	Branch     string       `json:"branch"`
+	Label      string       `json:"label"`
+	RollbackOf *RollbackRef `json:"rollbackOf"`
 	// Live is the deploy live now; VersionLive is an older deploy whose
 	// app parts all run its version now ("This version is live").
 	Live        bool         `json:"live"`
@@ -391,7 +393,7 @@ func build(ctx context.Context, q db.Querier, wsID uuid.UUID, keys []uuid.UUID, 
 		var images, raw []byte
 		err := r.Scan(&d.ID, &d.WorkspaceID, &d.EnvironmentID, &d.GroupID, &d.ServiceID, &d.ServiceIDs, &d.Trigger, &d.Tag, &d.Status, &d.FailedStep, &d.Reason,
 			&d.Snapshot, &d.Log, &d.StartedBy, &d.CreatedAt, &d.StartedAt, &d.FinishedAt, &d.Source, &d.CommitSHA, &images, &d.WaitChecks, &d.Delivery, &d.Label, &d.CommitMessage,
-			&d.BatchID, &d.RollbackOf, &d.StartedByUser, &raw)
+			&d.BatchID, &d.RollbackOf, &d.StartedByUser, &d.Branch, &raw)
 		imgs[d.ID] = raw
 		return d, err
 	})
@@ -433,7 +435,7 @@ func build(ctx context.Context, q db.Querier, wsID uuid.UUID, keys []uuid.UUID, 
 		}
 		lead := group[0]
 		e := Entry{ID: k, Trigger: lead.Trigger, StartedBy: lead.StartedBy, StartedByUser: lead.StartedByUser, CreatedAt: lead.CreatedAt,
-			Tag: lead.Tag, Source: lead.Source, Commit: lead.CommitSHA, CommitMessage: lead.CommitMessage, Label: lead.Label, Parts: []PartResult{}}
+			Tag: lead.Tag, Source: lead.Source, Commit: lead.CommitSHA, CommitMessage: lead.CommitMessage, Branch: lead.Branch, Label: lead.Label, Parts: []PartResult{}}
 		going := false
 		for _, d := range group {
 			e.DeploymentIDs = append(e.DeploymentIDs, d.ID)
