@@ -63,7 +63,12 @@ func (c Checkin) cron() (cron.Schedule, bool) {
 		return nil, false
 	}
 	s, err := cron.ParseStandard(c.Schedule)
-	return s, err == nil
+	// A date that never comes (30 February) has no next time, and stepping
+	// through its runs would never end: it is no schedule.
+	if err != nil || s.Next(time.Now()).IsZero() {
+		return nil, false
+	}
+	return s, true
 }
 
 // Grace is how late a call may be: the set grace, or 10% of the rhythm and
@@ -277,8 +282,12 @@ func (in *checkinInput) check() error {
 		return actions.Invalid("Choose one rhythm: every so many minutes, a time each day, or a schedule.")
 	}
 	if in.Schedule != "" {
-		if _, err := cron.ParseStandard(in.Schedule); err != nil || len(strings.Fields(in.Schedule)) != 5 {
+		sched, err := cron.ParseStandard(in.Schedule)
+		if err != nil || len(strings.Fields(in.Schedule)) != 5 {
 			return actions.Invalid("Write the schedule as 5 cron fields, such as 0 6 1 * * for 06:00 on the 1st of each month.")
+		}
+		if sched.Next(time.Now()).IsZero() {
+			return actions.Invalid("That schedule never runs: no such date comes. Check the day and the month.")
 		}
 	}
 	if in.EveryMinutes < 0 || in.EveryMinutes > 7*24*60 {

@@ -616,3 +616,28 @@ func TestJobProxyRestartWithoutRoutesSaysSo(t *testing.T) {
 		t.Fatalf("result %+v", res)
 	}
 }
+
+// A schedule whose date never comes (30 February) is never due: its next
+// time is no time at all, which must not read as "already past".
+func TestSchedule_ADateThatNeverComesNeverRuns(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	now := time.Date(2026, 11, 6, 0, 59, 30, 0, time.UTC)
+	var mu sync.Mutex
+	r.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	ctx := context.Background()
+	job := svc("dddddddd-0000", "app:v1", 1)
+	job.Schedule = "0 0 30 2 *"
+	job.Command = []string{"true"}
+	_ = r.Apply(ctx, desired(1, job))
+	for range 5 {
+		mu.Lock()
+		now = now.Add(time.Second)
+		mu.Unlock()
+		r.RunDue(ctx)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if n := f.countCalls("exec " + job.ID); n != 0 || len(r.PendingRuns()) != 0 {
+		t.Fatalf("a schedule that never comes ran %d times, with %d runs recorded", n, len(r.PendingRuns()))
+	}
+}

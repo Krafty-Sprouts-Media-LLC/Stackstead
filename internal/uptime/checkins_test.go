@@ -246,3 +246,25 @@ func TestCheckinMissedHeldWhileCutOff(t *testing.T) {
 		t.Fatal("a check-in was judged missed while calls could not reach the control server")
 	}
 }
+
+// A schedule whose date never comes is no schedule: nothing is ever missed,
+// and looking for its last run ends.
+func TestCheckinADateThatNeverComes(t *testing.T) {
+	c := uptime.Checkin{Schedule: "0 0 30 2 *", CreatedAt: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)}
+	done := make(chan bool, 1)
+	go func() {
+		_, missed := c.Due(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+		done <- missed
+	}()
+	select {
+	case missed := <-done:
+		if missed {
+			t.Fatal("a schedule that never comes was missed")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("looking for the last run of a schedule that never comes did not end")
+	}
+	if r := c.Rhythm(); r != 24*time.Hour {
+		t.Fatalf("rhythm = %v", r)
+	}
+}
