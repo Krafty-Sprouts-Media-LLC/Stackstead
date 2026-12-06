@@ -1035,7 +1035,8 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 	var out []Plan
 	for _, s := range svcs {
 		var serverID uuid.UUID
-		if err := q.QueryRow(ctx, `select server_id from environments where id = $1`, s.EnvironmentID).Scan(&serverID); err != nil {
+		var preview bool
+		if err := q.QueryRow(ctx, `select server_id, pull_request is not null from environments where id = $1`, s.EnvironmentID).Scan(&serverID, &preview); err != nil {
 			return nil, err
 		}
 		var snap ServiceSnapshot
@@ -1120,7 +1121,15 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		for i, u := range unreadable {
 			unreadable[i] = variables.Mask(res, u) // a secret's value is never shown
 		}
-		out = append(out, Plan{Service: s, Desired: toDesired(s, image, st, res, auth), Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, Unreadable: unreadable, Reads: which})
+		ds := toDesired(s, image, st, res, auth)
+		if preview {
+			// Every job of a preview's deploy (the release step, the early
+			// database start, the start of its copies) carries it as a preview
+			// runs, so the helper puts it behind its walls from the first
+			// container, before any desired state has named its network.
+			ds = AsPreview(ds)
+		}
+		out = append(out, Plan{Service: s, Desired: ds, Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, Unreadable: unreadable, Reads: which})
 	}
 	return out, nil
 }

@@ -45,6 +45,16 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 			return fail("%v", err)
 		}
 	case proto.JobRelease:
+		if err := r.previewGuard(s); err != nil {
+			return fail("%v", err)
+		}
+		if s.Preview && s.Network != "" && s.Network != "host" {
+			// A preview's release step runs on its walled network, made
+			// here if its first deploy reaches this before any start.
+			if err := r.Driver.EnsureNetwork(ctx, s.Network, s.Labels); err != nil {
+				return fail("The release step did not start: %v. Nothing was changed.", err)
+			}
+		}
 		out, code, err := r.Driver.Exec(ctx, s.Image, Prepare(s), s.Command, timeout)
 		res.Output = out
 		if err != nil {
@@ -230,6 +240,9 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 // startCopies starts the new version's copies next to the old ones (or,
 // for one-copy services, after stopping the old one).
 func (r *Reconciler) startCopies(ctx context.Context, s proto.DesiredService) ([]string, error) {
+	if err := r.previewGuard(s); err != nil {
+		return nil, err
+	}
 	r.Hold(s, DeployHold)
 	if s.Network != "" && s.Network != "host" {
 		if err := r.Driver.EnsureNetwork(ctx, s.Network, s.Labels); err != nil {
@@ -578,4 +591,27 @@ func (r *Reconciler) restartCopies(ctx context.Context, id string) string {
 		}
 	}
 	return ""
+}
+
+// previewGuard refuses a service of a preview environment that does not
+// come marked as a preview (#1414 review): whatever sent it, it would run
+// with the app's host settings, outside the walls. The environments are
+// the ones the last desired state names as previews; the control server
+// marks every job of a preview's deploy (deploys.AsPreview), so this only
+// catches a mistake, and it fails closed.
+func (r *Reconciler) previewGuard(s proto.DesiredService) error {
+	if s.Preview {
+		return nil
+	}
+	env := s.Labels[proto.LabelEnvironment]
+	if env == "" {
+		return nil
+	}
+	r.mu.Lock()
+	previews := r.desired.PreviewEnvironments
+	r.mu.Unlock()
+	if slices.Contains(previews, env) {
+		return fmt.Errorf("%s belongs to a pull request preview but was not sent as one; it is not started outside the preview walls", s.Name)
+	}
+	return nil
 }

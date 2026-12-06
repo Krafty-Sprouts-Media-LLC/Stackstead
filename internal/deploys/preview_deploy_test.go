@@ -97,6 +97,22 @@ func TestDeployPreview_BuildsExactlyItsCommitAndPushesNothing(t *testing.T) {
 			t.Fatal("the preview's part is not sent as a preview")
 		}
 	}
+	// And so does every job of the deploy itself (the release step, an early
+	// database start, the start of its copies): the helper walls them from
+	// the first container, before any desired state names the network
+	// (owner's review of #1414).
+	sent := 0
+	for _, k := range []proto.JobKind{proto.JobStart, proto.JobRelease} {
+		for _, j := range pf.h.jobsOf(k) {
+			sent++
+			if s := j.Service; !s.Preview || len(s.Ports) > 0 || s.Replicas > 1 || s.Labels[proto.LabelPreview] != "true" {
+				t.Fatalf("%s sends %s outside the walls: preview %v, ports %v, replicas %d, labels %v", k, s.Name, s.Preview, s.Ports, s.Replicas, s.Labels)
+			}
+		}
+	}
+	if sent == 0 {
+		t.Fatal("the deploy sent no start")
+	}
 }
 
 func TestDeployPreview_OnlyItsCommitOnlyThisWay(t *testing.T) {
