@@ -47,7 +47,10 @@ When the app already runs on Dokploy with real data, choose **Bring it from Dokp
 4. **Use these and copy:** the data is copied while the app keeps running on Dokploy.
 5. **Switch:** the app stops on Dokploy, what changed is copied again and checked, and the app starts here, with its domains. Then point the domain's DNS here.
 
-The app's code, parts and variables stay those Add an app made from the repository; only the data, and the domains, come from Dokploy.
+The app's code, parts and variables stay those Add an app made from the repository; only the data, and the domains, come from Dokploy. Two things the pairing screen names, and the move's report keeps:
+
+- **Variables only Dokploy has.** The names of the variables Dokploy gives the project that the app does not have, set on it or filled in by Stackstead (DATABASE_URL, PORT and the rest). Their values are never copied or shown: set the ones the app needs in its **Variables** before the switch.
+- **Dokploy's schedules stop at the switch.** The move does not make them again. Add each in Stackstead, as a scheduled part, or in the app's own scheduler with a check-in (see [Check-ins for jobs inside apps](/alerts-and-uptime/#check-ins-for-jobs-inside-apps)).
 
 ## What you should see
 

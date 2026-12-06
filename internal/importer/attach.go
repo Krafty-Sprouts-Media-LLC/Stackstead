@@ -165,7 +165,9 @@ func intoTarget(ctx context.Context, q dbq.Querier, ws, project, given uuid.UUID
 // attachTo stores the move's report with each item paired as chosen (item
 // key to service id; "" or absent: it stays behind), and makes the app the
 // move's project, so copy and switch fill its parts.
-func attachTo(ctx context.Context, tx pgx.Tx, box *secrets.Box, m Move, rep Report, choice map[string]string) error {
+// missing names the variables Dokploy has that the app does not
+// (MissingVariables); the report keeps them as one line, names only.
+func attachTo(ctx context.Context, tx pgx.Tx, box *secrets.Box, m Move, rep Report, choice map[string]string, missing []string) error {
 	if m.IntoProjectID == nil {
 		return actions.Invalid("This move makes a project of its own; it does not fill an app.")
 	}
@@ -215,6 +217,9 @@ func attachTo(ctx context.Context, tx pgx.Tx, box *secrets.Box, m Move, rep Repo
 		taken[id] = it.Name
 		pairs[key] = id
 	}
+	if len(missing) > 0 {
+		rep.Items = append(rep.Items, missingItem(missing))
+	}
 	if err := storeReport(ctx, tx, box, m.ID, rep); err != nil {
 		return err
 	}
@@ -222,7 +227,12 @@ func attachTo(ctx context.Context, tx pgx.Tx, box *secrets.Box, m Move, rep Repo
 		id, ok := pairs[it.Key]
 		if !ok {
 			note := "Left behind: the app has its own."
-			if it.Note != "" {
+			switch {
+			case it.Key == missingKey:
+				note = it.Note
+			case it.Kind == "schedule":
+				note = scheduleStops(it)
+			case it.Note != "":
 				note = it.Note + " " + note
 			}
 			if _, err := tx.Exec(ctx, `update import_items set state = 'stays', note = $3 where move_id = $1 and key = $2`,
@@ -287,4 +297,26 @@ func attachTo(ctx context.Context, tx pgx.Tx, box *secrets.Box, m Move, rep Repo
 	}
 	_, err = tx.Exec(ctx, `update import_moves set project_id = $2 where id = $1`, m.ID, *m.IntoProjectID)
 	return err
+}
+
+// missingKey is the report's line for the variables the app does not have.
+const missingKey = "variables:missing"
+
+// missingItem is the report's line naming the variables Dokploy has that the
+// app does not (#440). Their values are never copied or shown.
+func missingItem(names []string) Item {
+	return Item{Key: missingKey, Kind: "variable", Name: "Variables only Dokploy has", Grade: Stays,
+		Note: "Dokploy has " + strings.Join(names, ", ") + ", which the app does not. Their values are not copied: set the ones the app needs in its Variables before the switch."}
+}
+
+// scheduleStops is a Dokploy schedule's line in a move into an app: the
+// move does not make it again, so it stops at the switch (#440).
+func scheduleStops(it Item) string {
+	ran := ""
+	if it.Becomes.Schedule != "" {
+		ran = "It runs " + it.Becomes.Command + " at " + it.Becomes.Schedule + " UTC on Dokploy. "
+	} else if it.Note != "" {
+		ran = it.Note + " "
+	}
+	return ran + "It stops at the switch: add it in Stackstead, as a scheduled part or in the app's own scheduler with a check-in."
 }
