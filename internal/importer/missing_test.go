@@ -141,6 +141,9 @@ func TestAttach_ReportNamesMissingVariablesAndSchedules(t *testing.T) {
 	if n := notes["schedule:s2"]; !strings.HasPrefix(n, "It runs on the Dokploy server itself") || !strings.HasSuffix(n, stops) {
 		t.Fatalf("host schedule line = %q", n)
 	}
+	if n := notes["variable:a1:VAULT_TOKEN"]; n != "VAULT_TOKEN comes from Dokploy's vault. The move does not bring it: set it in the app's Variables if it needs it." {
+		t.Fatalf("vault line = %q", n)
+	}
 	if n := notes["compose:c1"]; !strings.HasSuffix(n, "Left behind: the app has its own.") {
 		t.Fatalf("stack line = %q", n)
 	}

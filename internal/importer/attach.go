@@ -232,6 +232,8 @@ func attachTo(ctx context.Context, tx pgx.Tx, box *secrets.Box, m Move, rep Repo
 				note = it.Note
 			case it.Kind == "schedule":
 				note = scheduleStops(it)
+			case it.Kind == "variable":
+				note = strings.TrimSpace(it.Note + " The move does not bring it: set it in the app's Variables if it needs it.")
 			case it.Note != "":
 				note = it.Note + " " + note
 			}
