@@ -80,7 +80,7 @@ export function SftpCard({ ws, service, volume }: { ws: string; service: string;
 	}
 	return (
 		<div data-v7="f7-sftp" className="mx-0.5 grid gap-2 rounded-12 bg-side p-3.5">
-			<p data-v7="f7-sftp-h" className="flex flex-wrap items-center gap-1.5 text-ui font-semibold">
+			<p data-v7="f7-sftp-h" className="flex flex-wrap items-center gap-1.5 text-more font-semibold">
 				SFTP for <span className="font-mono text-mono">{volume}</span>{' '}
 				{s.on && s.until ? (
 					<Tag className="bg-ok-soft text-ok">On until {short(s.until)}</Tag>
@@ -174,7 +174,7 @@ function Row({ term, mono, children }: { term: string; mono?: boolean; children:
 	return (
 		<div className="grid grid-cols-sftp gap-2">
 			<dt className="text-ink-3">{term}</dt>
-			<dd className={mono ? 'm-0 font-mono wrap-anywhere' : 'm-0 wrap-anywhere'}>{children}</dd>
+			<dd className={mono ? 'm-0 font-mono text-tag wrap-anywhere' : 'm-0 wrap-anywhere'}>{children}</dd>
 		</div>
 	)
 }

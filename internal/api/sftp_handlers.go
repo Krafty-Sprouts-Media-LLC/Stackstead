@@ -88,10 +88,24 @@ func (s *server) sftpView(r *http.Request, t filesvc.Target) (sftpView, error) {
 					v.Running, v.Problem = &running, st.Problem
 				}
 			}
+			// The server said what it runs, a while after this was turned
+			// on, and this is not in it.
+			if v.Running == nil && now.Sub(a.Since) > sftpStartGrace {
+				v.Running, v.Problem = new(bool), "the server has not started it"
+			}
 		}
+	}
+	// A part held stopped has its volume left off the server's list, so
+	// SFTP does not run there however long it stays on.
+	if t.Service.LiveSettings != nil && t.Service.LiveSettings.Paused {
+		v.Running, v.Problem = new(bool), "the part is stopped, so SFTP does not answer until it runs again"
 	}
 	return v, nil
 }
+
+// sftpStartGrace is how long the server is given to say SFTP runs after
+// it was turned on, before the card says it has not started it.
+const sftpStartGrace = 2 * time.Minute
 
 // sftpClosing says when SFTP turned off may still answer on the server.
 func (s *server) sftpClosing(r *http.Request, t filesvc.Target, now time.Time) (string, error) {

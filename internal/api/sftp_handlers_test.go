@@ -308,3 +308,20 @@ func TestSFTP_AVolumeMadeReadOnlyIsServedReadOnly(t *testing.T) {
 		t.Fatalf("a volume taken off is still served: %+v", as)
 	}
 }
+
+// A part held stopped has no SFTP running on its server: the card says so
+// rather than showing it on and ready.
+func TestSFTP_APartHeldStoppedSaysSFTPDoesNotAnswer(t *testing.T) {
+	e, _, owner, ws, svc := newFilesEnv(t)
+	if code, out := e.do(owner, "POST", filesPath(ws, svc, "/sftp?volume=data"), nil); code != 201 {
+		t.Fatalf("on = %d %v", code, out)
+	}
+	if _, err := e.deps.Pool.Exec(context.Background(),
+		`update services set live_settings = jsonb_set(coalesce(live_settings, settings), '{paused}', 'true') where id = $1`, svc); err != nil {
+		t.Fatal(err)
+	}
+	_, out := e.do(owner, "GET", filesPath(ws, svc, "/sftp?volume=data"), nil)
+	if msg, _ := out["problem"].(string); out["on"] != true || out["running"] != false || !strings.Contains(msg, "part is stopped") {
+		t.Fatalf("card %v", out)
+	}
+}

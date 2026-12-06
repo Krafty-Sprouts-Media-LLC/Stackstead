@@ -29,12 +29,13 @@ type sftpDocker struct {
 	removed []string
 	volDir  string
 	lines   map[string]chan proto.LogLine // what each SFTP container says
+	stopped map[string]bool               // its output has ended, but can still be read
 	since   map[string]time.Time
 }
 
 func newSFTPDocker(t *testing.T) *sftpDocker {
 	return &sftpDocker{fakeDocker: newFakeDocker(), sftp: map[string]*docker.SFTPContainer{}, specs: map[string]docker.SFTPSpec{},
-		volDir: t.TempDir(), lines: map[string]chan proto.LogLine{}, since: map[string]time.Time{}}
+		volDir: t.TempDir(), lines: map[string]chan proto.LogLine{}, stopped: map[string]bool{}, since: map[string]time.Time{}}
 }
 
 func (s *sftpDocker) StartSFTP(_ context.Context, sp docker.SFTPSpec) error {
@@ -43,8 +44,9 @@ func (s *sftpDocker) StartSFTP(_ context.Context, sp docker.SFTPSpec) error {
 	s.sftp[sp.Name] = &docker.SFTPContainer{Name: sp.Name, AccessID: sp.AccessID, Hash: sp.Hash, Running: true}
 	s.specs[sp.Name] = sp
 	s.started = append(s.started, sp.Name)
-	if s.lines[sp.Name] == nil {
+	if s.lines[sp.Name] == nil || s.stopped[sp.Name] {
 		s.lines[sp.Name] = make(chan proto.LogLine, 16)
+		delete(s.stopped, sp.Name)
 	}
 	return nil
 }
@@ -65,9 +67,9 @@ func (s *sftpDocker) StopSFTP(_ context.Context, name string) error {
 	if c := s.sftp[name]; c != nil {
 		c.Running = false
 	}
-	if ch := s.lines[name]; ch != nil {
-		close(ch) // its output ends with it
-		delete(s.lines, name)
+	if ch := s.lines[name]; ch != nil && !s.stopped[name] {
+		close(ch) // its output ends with it; what it said can still be read
+		s.stopped[name] = true
 	}
 	return nil
 }
@@ -77,10 +79,11 @@ func (s *sftpDocker) RemoveSFTP(_ context.Context, name string) error {
 	defer s.smu.Unlock()
 	delete(s.sftp, name)
 	s.removed = append(s.removed, name)
-	if ch := s.lines[name]; ch != nil {
+	if ch := s.lines[name]; ch != nil && !s.stopped[name] {
 		close(ch)
-		delete(s.lines, name)
 	}
+	delete(s.lines, name)
+	delete(s.stopped, name)
 	return nil
 }
 
@@ -289,5 +292,34 @@ func TestSFTPEvents_AreKeptUntilSent(t *testing.T) {
 	f.smu.Unlock()
 	if since.IsZero() {
 		t.Fatal("the restarted helper read the container's output from the start again")
+	}
+}
+
+// A container this helper was not following (it started again while the
+// container ran) is read to its end before it is removed: what was done
+// meanwhile still reaches Activity.
+func TestHealSFTP_ReadsAContainerItWasNotFollowingBeforeRemovingIt(t *testing.T) {
+	ctx := context.Background()
+	f := newSFTPDocker(t)
+	r, err := agent.NewReconciler(f, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Left running from before this helper started, and said things since.
+	if err := f.StartSFTP(ctx, docker.SFTPSpec{Name: "stackstead-sftp-old1", AccessID: "old1", Hash: "h"}); err != nil {
+		t.Fatal(err)
+	}
+	f.say("stackstead-sftp-old1", `{"kind":"signin","remote":"203.0.113.9"}`)
+	f.say("stackstead-sftp-old1", `{"kind":"change","op":"remove","path":"/gone.txt"}`)
+	// Turned off meanwhile: not listed any more.
+	if err := r.Apply(ctx, sftpDesired(1)); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.removed) != 1 {
+		t.Fatalf("removed %v", f.removed)
+	}
+	got := r.PendingSFTP()
+	if len(got) != 2 || got[0].AccessID != "old1" || got[1].Op != "remove" || got[1].Path != "/gone.txt" {
+		t.Fatalf("what it said before it was removed was lost: %+v", got)
 	}
 }

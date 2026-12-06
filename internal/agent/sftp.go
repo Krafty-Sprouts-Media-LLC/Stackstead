@@ -218,13 +218,21 @@ func (r *Reconciler) forgetFollower(name string, f *follower) {
 const sftpDrain = 3 * time.Second
 
 // removeSFTP ends an SFTP container: it is stopped at once (its sessions
-// end), what it said last is read, and it is removed.
-func (r *Reconciler) removeSFTP(ctx context.Context, sd SFTPDriver, name string) error {
+// end), what it said last is read, and it is removed. A container this
+// helper was not following (it started again since, or the server did) is
+// read from the last line told, so nothing it said is lost.
+func (r *Reconciler) removeSFTP(ctx context.Context, sd SFTPDriver, name, accessID string) error {
 	stopErr := sd.StopSFTP(ctx, name)
 	k := r.sftpK()
 	k.mu.Lock()
 	f := k.following[name]
 	k.mu.Unlock()
+	if f == nil && stopErr == nil && accessID != "" {
+		r.followSFTP(ctx, name, accessID)
+		k.mu.Lock()
+		f = k.following[name]
+		k.mu.Unlock()
+	}
 	if f != nil {
 		if stopErr == nil {
 			select {
@@ -309,7 +317,7 @@ func (r *Reconciler) healSFTP(ctx context.Context, d proto.Desired) error {
 			byName[c.Name] = c
 			continue
 		}
-		if err := r.removeSFTP(ctx, sd, c.Name); err != nil {
+		if err := r.removeSFTP(ctx, sd, c.Name, c.AccessID); err != nil {
 			errs = append(errs, fmt.Errorf("could not remove %s: %w", c.Name, err))
 			continue
 		}
@@ -374,7 +382,7 @@ func (r *Reconciler) runSFTP(ctx context.Context, sd SFTPDriver, a proto.SFTPAcc
 	}
 	if have.Name != "" {
 		// Changed or stopped: replaced, which ends its sessions.
-		if err := r.removeSFTP(ctx, sd, name); err != nil {
+		if err := r.removeSFTP(ctx, sd, name, a.ID); err != nil {
 			return fmt.Errorf("could not remove the old SFTP container: %w", err)
 		}
 	}

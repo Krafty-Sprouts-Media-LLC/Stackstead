@@ -636,6 +636,12 @@ export const files7 = {
 		},
 	],
 	deliberate: {
+		'f7-sftp @text':
+			'Off: "or with a password" after Turn on, for a client that cannot use a key (the owner asked for a key or a password). On: the host key, so the first connection can be checked, and a line on what it runs as and what the firewall does (the brief asks the card to say both). Noted in docs/notes/v6-match/55-v7-files.md, kept different 13 to 15.',
+		'f7-sftp height':
+			'The same: the password link wraps under Turn on in the rail, and the on card has the host key and the line under it.',
+		'f7-sftp-dl @text': 'The same: the host key row.',
+		'f7-sftp-dl height': 'The same: the host key row.',
 		'l7-n @text':
 			"A folder's size is not shown: the helper lists names, not what a folder holds, and adding up a whole volume on each look would read every file in it.",
 		'l7-n height': 'The same: the place for the size is empty.',
