@@ -388,7 +388,14 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			go dnsRecords.SyncRecords(context.WithoutCancel(ctx))
 		}
 		return engine.PushDesired(ctx, server, nil)
-	}, Deploy: engine.DeployPreview, Logf: logf}).Run(runCtx)
+	}, Deploy: engine.DeployPreview,
+		// Each pull request is told how its preview goes in one comment, and
+		// each repository's open pull requests are listed once a day.
+		Comment: ghAccess.PreviewComment, Open: ghAccess.OpenPulls,
+		DetailsURL: func(ws, dep uuid.UUID) string {
+			return strings.TrimRight(address.PublicURL(), "/") + "/w/" + ws.String() + "/deployments/" + dep.String()
+		},
+		Logf: logf}).Run(runCtx)
 	watcher := &registry.Watcher{Pool: pool, Box: box, Deploy: engine.Deploy, Logf: logf}
 	go watcher.Run(runCtx)
 	// Newer database versions within their major, once a day (#710).
