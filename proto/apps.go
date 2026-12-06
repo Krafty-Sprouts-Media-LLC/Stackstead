@@ -68,6 +68,10 @@ type Desired struct {
 	// server, whatever runs in it: nothing labelled with one of them is
 	// removed, even when this state doesn't list it (a stopped part's volume).
 	PreviewEnvironments []string `json:"previewEnvironments,omitempty"`
+	// SFTP lists every volume this server answers SFTP for (#815). An SFTP
+	// container the helper runs and this does not list is removed, which
+	// ends its sessions.
+	SFTP []SFTPAccess `json:"sftp,omitempty"`
 }
 
 // LabelEnvironment names the environment a network or volume is for.

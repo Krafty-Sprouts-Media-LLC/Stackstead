@@ -138,6 +138,9 @@ type Reconciler struct {
 
 	heal sync.Mutex // one Apply or Heal at a time
 
+	sftpOnce sync.Once
+	sftp     *sftpKeeper // SFTP containers' followers and events (sftp.go)
+
 	disk diskMeasure // the last measure of what fills the disk (#845)
 
 	mu        sync.Mutex
@@ -559,6 +562,11 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		if err := pc.RemovePreviews(ctx, nets, vols, envs); err != nil {
 			errs = append(errs, err)
 		}
+	}
+	// SFTP to one volume (#815): every container listed runs, every other
+	// one goes.
+	if err := r.healSFTP(ctx, d); err != nil {
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }

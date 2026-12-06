@@ -173,6 +173,9 @@ type HelperCaps struct {
 	// builder, with production's cache: the control server builds no
 	// preview there.
 	PreviewBuilder bool `json:"previewBuilder,omitempty"`
+	// SFTP: the helper runs SFTP for one volume when the desired state
+	// lists it (Desired.SFTP, #815, decision 0021).
+	SFTP bool `json:"sftp,omitempty"`
 }
 
 // HasPreviewBuilder reports whether the helper builds previews only in its

@@ -1,0 +1,434 @@
+package sftpd
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/pem"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pkg/sftp"
+	"golang.org/x/crypto/bcrypt"
+	"golang.org/x/crypto/ssh"
+)
+
+type rig struct {
+	dir, outside string
+	addr         string
+	cancel       context.CancelFunc
+	done         chan error
+	mu           sync.Mutex
+	events       []Event
+	key          ssh.Signer
+}
+
+func pemKey(t *testing.T) (string, ssh.Signer) {
+	t.Helper()
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := ssh.MarshalPrivateKey(priv, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(b)), s
+}
+
+// serve runs a server on a volume next to a folder it must never reach:
+// the volume has a.txt, sub/, and symlinks out (to /etc), up (to ..) and
+// esc (to ../outside).
+func serve(t *testing.T, cfg func(*Config, ssh.Signer)) *rig {
+	t.Helper()
+	base := t.TempDir()
+	r := &rig{dir: filepath.Join(base, "vol"), outside: filepath.Join(base, "outside")}
+	for _, d := range []string{r.dir, r.outside, filepath.Join(r.dir, "sub")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.WriteFile(filepath.Join(r.dir, "a.txt"), []byte("hello"), 0o644))
+	must(os.WriteFile(filepath.Join(r.outside, "secret.txt"), []byte("outside"), 0o644))
+	must(os.Symlink("/etc", filepath.Join(r.dir, "out")))
+	must(os.Symlink("..", filepath.Join(r.dir, "up")))
+	must(os.Symlink("../outside", filepath.Join(r.dir, "esc")))
+	must(os.Symlink("a.txt", filepath.Join(r.dir, "inside-link")))
+	hostKey, _ := pemKey(t)
+	_, clientKey := pemKey(t)
+	r.key = clientKey
+	c := Config{User: "web-uploads", HostKey: hostKey, AuthorizedKey: string(ssh.MarshalAuthorizedKey(clientKey.PublicKey()))}
+	if cfg != nil {
+		cfg(&c, clientKey)
+	}
+	s := &Server{Config: c, Dir: r.dir, Events: func(e Event) {
+		r.mu.Lock()
+		r.events = append(r.events, e)
+		r.mu.Unlock()
+	}}
+	if err := s.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.addr = ln.Addr().String()
+	ctx, cancel := context.WithCancel(context.Background())
+	r.cancel, r.done = cancel, make(chan error, 1)
+	go func() { r.done <- s.Serve(ctx, ln) }()
+	t.Cleanup(func() {
+		cancel()
+		<-r.done
+	})
+	return r
+}
+
+func (r *rig) dial(t *testing.T, user string, auth ssh.AuthMethod) (*ssh.Client, error) {
+	t.Helper()
+	return ssh.Dial("tcp", r.addr, &ssh.ClientConfig{User: user, Auth: []ssh.AuthMethod{auth},
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 10 * time.Second}) //nolint:gosec // a test's own server
+}
+
+func (r *rig) client(t *testing.T) (*sftp.Client, *ssh.Client) {
+	t.Helper()
+	sc, err := r.dial(t, "web-uploads", ssh.PublicKeys(r.key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := sftp.NewClient(sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close(); _ = sc.Close() })
+	return c, sc
+}
+
+func (r *rig) seen() []Event {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]Event(nil), r.events...)
+}
+
+func TestSFTP_KeySignInReadsAndWritesTheVolume(t *testing.T) {
+	r := serve(t, nil)
+	c, _ := r.client(t)
+	f, err := c.Open("/a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(f)
+	_ = f.Close()
+	if string(b) != "hello" {
+		t.Fatalf("read %q", b)
+	}
+	w, err := c.Create("/sub/new.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("made")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(r.dir, "sub", "new.txt")); string(got) != "made" {
+		t.Fatalf("written %q", got)
+	}
+	if err := c.Mkdir("/made"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Rename("/made", "/renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RemoveDirectory("/renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Remove("/sub/new.txt"); err != nil {
+		t.Fatal(err)
+	}
+	// A link that stays inside works.
+	if f, err := c.Open("/inside-link"); err != nil {
+		t.Fatalf("a link inside the volume: %v", err)
+	} else {
+		_ = f.Close()
+	}
+	list, err := c.ReadDir("/")
+	if err != nil || len(list) == 0 {
+		t.Fatalf("list: %v %v", list, err)
+	}
+	_ = c.Close()
+	ev := r.seen()
+	var ops []string
+	signins := 0
+	for _, e := range ev {
+		switch e.Kind {
+		case EventSignIn:
+			signins++
+			if e.Remote != "127.0.0.1" {
+				t.Fatalf("sign-in from %q", e.Remote)
+			}
+		case EventChange:
+			ops = append(ops, e.Op+" "+e.Path+" "+e.To)
+		}
+	}
+	want := []string{"write /sub/new.txt ", "mkdir /made ", "rename /made /renamed", "rmdir /renamed ", "delete /sub/new.txt "}
+	if signins != 1 || strings.Join(ops, "|") != strings.Join(want, "|") {
+		t.Fatalf("events: %d sign-ins, changes %q", signins, ops)
+	}
+}
+
+// Nothing outside the volume can be reached: not by "..", an absolute
+// path, or any symlink in the volume, for reading, writing, listing or
+// renaming; and no link can be made.
+func TestSFTP_CannotLeaveTheVolume(t *testing.T) {
+	r := serve(t, nil)
+	c, _ := r.client(t)
+	for _, p := range []string{"/../outside/secret.txt", "../outside/secret.txt", "/etc/passwd", "/out/passwd", "/up/outside/secret.txt",
+		"/esc/secret.txt", "/sub/../../outside/secret.txt", "out/hostname"} {
+		if f, err := c.Open(p); err == nil {
+			b, _ := io.ReadAll(f)
+			_ = f.Close()
+			t.Fatalf("read %s: %q", p, b)
+		}
+	}
+	for _, p := range []string{"/out", "/up", "/esc", "/.."} {
+		if list, err := c.ReadDir(p); err == nil && p != "/.." {
+			t.Fatalf("listed %s: %d entries", p, len(list))
+		} else if p == "/.." && err == nil {
+			// "/.." is the volume's top again: it must list the volume, not its parent.
+			for _, fi := range list {
+				if fi.Name() == "outside" || fi.Name() == "vol" {
+					t.Fatalf("/.. listed the parent: %s", fi.Name())
+				}
+			}
+		}
+	}
+	for _, p := range []string{"/esc/new.txt", "/up/outside/new.txt", "/../outside/new.txt", "/out/stackstead-test"} {
+		if w, err := c.Create(p); err == nil {
+			_, _ = w.Write([]byte("x"))
+			_ = w.Close()
+			if _, err := os.Stat(filepath.Join(r.outside, "new.txt")); err == nil {
+				t.Fatalf("wrote outside through %s", p)
+			}
+		}
+	}
+	if _, err := os.Stat(filepath.Join(r.outside, "new.txt")); err == nil {
+		t.Fatal("a file was made outside the volume")
+	}
+	if err := c.Rename("/a.txt", "/esc/moved.txt"); err == nil {
+		t.Fatal("renamed a file out of the volume")
+	}
+	if err := c.Rename("/esc/secret.txt", "/stolen.txt"); err == nil {
+		t.Fatal("renamed a file into the volume from outside")
+	}
+	if err := c.Mkdir("/esc/made"); err == nil {
+		t.Fatal("made a folder outside")
+	}
+	if err := c.Remove("/esc/secret.txt"); err == nil {
+		t.Fatal("deleted a file outside")
+	}
+	if err := c.Chmod("/esc/secret.txt", 0o777); err == nil {
+		t.Fatal("changed rights outside")
+	}
+	if err := c.Symlink("/etc/passwd", "/link"); err == nil {
+		t.Fatal("made a symlink")
+	}
+	if err := c.Link("/a.txt", "/hard"); err == nil {
+		t.Fatal("made a hard link")
+	}
+	if _, err := c.ReadLink("/out"); err == nil {
+		t.Fatal("read where a link points")
+	}
+	if b, _ := os.ReadFile(filepath.Join(r.outside, "secret.txt")); string(b) != "outside" {
+		t.Fatalf("the outside file changed: %q", b)
+	}
+	st, _ := os.Stat(filepath.Join(r.outside, "secret.txt"))
+	if st.Mode().Perm() != 0o644 {
+		t.Fatalf("outside rights changed: %v", st.Mode())
+	}
+}
+
+// Only SFTP: no shell, no command, no forwarding either way.
+func TestSFTP_NoShellCommandOrForwarding(t *testing.T) {
+	r := serve(t, nil)
+	_, sc := r.client(t)
+	sess, err := sc.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sess.Shell(); err == nil {
+		t.Fatal("a shell was started")
+	}
+	_ = sess.Close()
+	sess, err = sc.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := sess.CombinedOutput("id"); err == nil {
+		t.Fatalf("a command ran: %q", out)
+	}
+	sess, err = sc.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sess.RequestPty("xterm", 24, 80, ssh.TerminalModes{}); err == nil {
+		t.Fatal("a terminal was given")
+	}
+	_ = sess.Close()
+	if conn, err := sc.Dial("tcp", r.addr); err == nil {
+		_ = conn.Close()
+		t.Fatal("forwarded a connection out")
+	}
+	if ln, err := sc.Listen("tcp", "127.0.0.1:0"); err == nil {
+		_ = ln.Close()
+		t.Fatal("forwarded a port in")
+	}
+}
+
+// A read-only volume refuses every change, and stays as it was.
+func TestSFTP_ReadOnlyRefusesWrites(t *testing.T) {
+	r := serve(t, func(c *Config, _ ssh.Signer) { c.ReadOnly = true })
+	c, _ := r.client(t)
+	if f, err := c.Open("/a.txt"); err != nil {
+		t.Fatalf("reading a read-only volume: %v", err)
+	} else {
+		_ = f.Close()
+	}
+	if w, err := c.Create("/new.txt"); err == nil {
+		_ = w.Close()
+		t.Fatal("made a file")
+	}
+	if w, err := c.OpenFile("/a.txt", os.O_WRONLY); err == nil {
+		_, _ = w.Write([]byte("x"))
+		_ = w.Close()
+		t.Fatal("opened a file for writing")
+	}
+	for name, err := range map[string]error{
+		"mkdir":    c.Mkdir("/d"),
+		"rename":   c.Rename("/a.txt", "/b.txt"),
+		"remove":   c.Remove("/a.txt"),
+		"rmdir":    c.RemoveDirectory("/sub"),
+		"chmod":    c.Chmod("/a.txt", 0o600),
+		"truncate": c.Truncate("/a.txt", 0),
+		"chtimes":  c.Chtimes("/a.txt", time.Now(), time.Now()),
+	} {
+		if err == nil {
+			t.Fatalf("%s was allowed", name)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(r.dir, "a.txt")); string(b) != "hello" {
+		t.Fatalf("a.txt is %q", b)
+	}
+	for _, e := range r.seen() {
+		if e.Kind == EventChange {
+			t.Fatalf("a change was recorded: %+v", e)
+		}
+	}
+}
+
+// A wrong key, the right key with another user, or a wrong password is
+// refused, and each refusal is told.
+func TestSFTP_WrongSignInIsRefused(t *testing.T) {
+	r := serve(t, nil)
+	_, other := pemKey(t)
+	if sc, err := r.dial(t, "web-uploads", ssh.PublicKeys(other)); err == nil {
+		_ = sc.Close()
+		t.Fatal("a wrong key signed in")
+	}
+	if sc, err := r.dial(t, "root", ssh.PublicKeys(r.key)); err == nil {
+		_ = sc.Close()
+		t.Fatal("the right key signed in as another user")
+	}
+	if sc, err := r.dial(t, "web-uploads", ssh.Password("guess")); err == nil {
+		_ = sc.Close()
+		t.Fatal("a password signed in where only the key may")
+	}
+	refused := 0
+	for _, e := range r.seen() {
+		switch e.Kind {
+		case EventRefused:
+			refused++
+		case EventSignIn:
+			t.Fatalf("a sign-in was recorded: %+v", e)
+		}
+	}
+	if refused < 2 {
+		t.Fatalf("%d refusals told", refused)
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte("right-password-24-chars!"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := serve(t, func(c *Config, _ ssh.Signer) { c.AuthorizedKey, c.PasswordHash = "", string(hash) })
+	if sc, err := p.dial(t, "web-uploads", ssh.Password("wrong")); err == nil {
+		_ = sc.Close()
+		t.Fatal("a wrong password signed in")
+	}
+	if sc, err := p.dial(t, "web-uploads", ssh.PublicKeys(p.key)); err == nil {
+		_ = sc.Close()
+		t.Fatal("a key signed in where only the password may")
+	}
+	sc, err := p.dial(t, "web-uploads", ssh.Password("right-password-24-chars!"))
+	if err != nil {
+		t.Fatalf("the right password: %v", err)
+	}
+	_ = sc.Close()
+}
+
+// Turning SFTP off (the server stopping) ends an open session at once.
+func TestSFTP_TurningOffEndsSessions(t *testing.T) {
+	r := serve(t, nil)
+	c, _ := r.client(t)
+	if _, err := c.Stat("/a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	r.cancel()
+	select {
+	case err := <-r.done:
+		r.done <- err
+		if err != nil {
+			t.Fatalf("serve: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the server did not stop")
+	}
+	if _, err := c.Stat("/a.txt"); err == nil {
+		t.Fatal("the session went on after SFTP was turned off")
+	}
+	if _, err := r.dial(t, "web-uploads", ssh.PublicKeys(r.key)); err == nil {
+		t.Fatal("a new sign-in was taken after SFTP was turned off")
+	}
+}
+
+func TestSFTP_SettingsNeedOneWayIn(t *testing.T) {
+	host, k := pemKey(t)
+	key := string(ssh.MarshalAuthorizedKey(k.PublicKey()))
+	for _, c := range []Config{
+		{User: "u", HostKey: host},
+		{User: "u", HostKey: host, AuthorizedKey: key, PasswordHash: "$2a$x"},
+		{HostKey: host, AuthorizedKey: key},
+		{User: "u", HostKey: "nope", AuthorizedKey: key},
+	} {
+		s := &Server{Config: c, Dir: t.TempDir()}
+		if err := s.Prepare(); err == nil {
+			t.Fatalf("%+v was taken", c)
+		}
+	}
+}
