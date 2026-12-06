@@ -363,6 +363,33 @@ describe("a database part's Settings", () => {
 		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ allow: true })
 	})
 
+	it('admins turn pgvector on after confirming; developers only read it (#1453)', async () => {
+		const calls = api('admin', PG, { [`POST ${W}/databases/d1/pgvector`]: { body: { deploymentId: 'x1' } } })
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
+		await userEvent.click(await screen.findByRole('button', { name: 'Turn on' }, { timeout: 5000 }))
+		expect(calls.some((c) => c.path.endsWith('/pgvector'))).toBe(false)
+		const dialog = await screen.findByRole('alertdialog')
+		expect(within(dialog).getByText(/It can’t be turned off after/)).toBeInTheDocument()
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Turn on' }))
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/pgvector'))).toBe(true),
+		)
+	})
+
+	it('developers see pgvector Off, without Turn on', async () => {
+		api('developer', PG)
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
+		expect(await screen.findByText('PostgreSQL 17', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument()
+	})
+
+	it('pgvector on shows On, with nothing to turn off', async () => {
+		api('owner', { ...PG, extensions: ['pgvector'] })
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
+		expect(await screen.findByText('PostgreSQL 17 with pgvector', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument()
+	})
+
 	it('developers do not see the version change', async () => {
 		api('developer', PG)
 		renderAt(`${SETTINGS}?part=app-db&sec=engine`)

@@ -308,6 +308,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			return dbUsers.MakeForApp(ctx, ws, app)
 		},
 		PreviewWalls: func(server uuid.UUID) bool { h, ok := hub.Hello(server); return ok && h.HasPreviewWalls() },
+		PGVector:     func(server uuid.UUID) bool { h, ok := hub.Hello(server); return ok && h.MakesPGVector() },
 		PreviewBuilder: func(server uuid.UUID) bool {
 			h, ok := hub.Hello(server)
 			return ok && h.HasPreviewBuilder()

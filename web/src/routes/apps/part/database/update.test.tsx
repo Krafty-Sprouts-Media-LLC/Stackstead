@@ -89,6 +89,9 @@ describe('update steps and labels', () => {
 		expect(engineOf({ image: 'pgvector/pgvector', tag: 'pg18@sha256:abc' }).label).toBe(
 			'PostgreSQL 18 with pgvector',
 		)
+		expect(engineOf({ image: 'pgvector/pgvector', tag: 'pg17-trixie@sha256:abc' }).label).toBe(
+			'PostgreSQL 17 with pgvector',
+		)
 		expect(engineOf({ image: 'redis', tag: '8@sha256:abc' }).label).toBe('Redis 8')
 	})
 })

@@ -84,7 +84,7 @@ func TestDatabaseCreate_PasswordSealedAndOneCopy(t *testing.T) {
 	ctx := context.Background()
 	id := f.db(t, "orders-db", "postgres", "18", map[string]any{"extensions": []string{"pgvector"}})
 	s, err := services.Get(ctx, f.pool, admin, f.ws, id)
-	if err != nil || s.Kind != services.KindDatabase || s.Image != "pgvector/pgvector" || s.Tag != "pg18" || s.Settings.Replicas != 1 || !s.Settings.OneCopyAtATime {
+	if err != nil || s.Kind != services.KindDatabase || s.Image != "pgvector/pgvector" || s.Tag != "pg18-trixie" || s.Settings.Replicas != 1 || !s.Settings.OneCopyAtATime {
 		t.Fatalf("database service = %+v %v", s, err)
 	}
 	if len(s.Settings.Volumes) != 1 || s.Settings.Volumes[0].Path != "/var/lib/postgresql" || s.Settings.Port != 5432 || s.Settings.Health.Kind != "exec" {

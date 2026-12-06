@@ -130,9 +130,13 @@ export function databaseLines(x: {
 					{
 						k: 'pgvector',
 						label: `${s.name}: pgvector`,
-						type: 'info',
-						text: d.extensions?.includes('pgvector') ? 'On' : 'Off',
-						tip: 'Vector search inside PostgreSQL. Chosen when the database was added.',
+						type: 'custom',
+						readonly:
+							d.extensions?.includes('pgvector') || admin
+								? undefined
+								: 'Only owners and admins turn pgvector on.',
+						tip: 'Vector search inside PostgreSQL. Stackstead makes the extension in the app’s database. Once on, it stays on: its vector columns need it.',
+						render: () => <WithDatabase s={s}>{(c) => <PGVectorControl c={c} admin={admin} />}</WithDatabase>,
 					},
 				] satisfies Line[])
 			: ([
@@ -262,6 +266,35 @@ export function runWords(r: UpgradeRun): string {
 }
 
 /** The major version: owners pick one and try it on a copy; others read it. */
+/** pgvector: On, or Off with Turn on for owners and admins (database.pgvector.on, #1453). */
+function PGVectorControl({ c, admin }: { c: DatabaseCtx; admin: boolean }) {
+	const refresh = useRefreshService()
+	const [asking, setAsking] = useState(false)
+	if (c.d.extensions?.includes('pgvector')) return <span>On</span>
+	if (!admin) return <span>Off</span>
+	return (
+		<span className="flex items-center justify-end gap-2">
+			<span>Off</span>
+			<Button size="sm" variant="outline" onClick={() => setAsking(true)}>
+				Turn on
+			</Button>
+			<Confirm
+				open={asking}
+				onOpenChange={setAsking}
+				destructive={false}
+				title={`Turn on pgvector in ${c.s.name}?`}
+				desc={`${c.s.name} restarts once on pgvector’s image of PostgreSQL ${c.d.version}, after a snapshot; its data stays as it is. If it does not start, it runs as it did. It can’t be turned off after.`}
+				action="Turn on"
+				onConfirm={async () => {
+					await api(`/api/v1/workspaces/${c.w.id}/databases/${c.s.id}/pgvector`, { method: 'POST' })
+					toast.success(`Turning on pgvector in ${c.s.name}. How it went is in Activity.`)
+					await refresh(c.w.id, c.s.id)
+				}}
+			/>
+		</span>
+	)
+}
+
 function VersionControl({ c }: { c: DatabaseCtx }) {
 	const owner = c.w.role === 'owner'
 	const qc = useQueryClient()

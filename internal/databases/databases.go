@@ -62,6 +62,13 @@ func MinMemoryBytes(engine string) int64 {
 	return 256 << 20
 }
 
+// PGVectorBase is the Debian release a new database with pgvector runs on:
+// the one the official postgres images run on (#1453).
+const PGVectorBase = "trixie"
+
+// pgvectorBases are the Debian releases pgvector publishes images on.
+var pgvectorBases = []string{"trixie", "bookworm"}
+
 var (
 	postgresVersions = []string{"16", "17", "18"}
 	redisVersions    = []string{"8"}
@@ -96,9 +103,14 @@ type RedisSettings struct {
 
 // Settings is a database's part of its service settings.
 type Settings struct {
-	Engine               string        `json:"engine"`
-	Version              string        `json:"version"`
-	Extensions           []string      `json:"extensions,omitempty"`
+	Engine     string   `json:"engine"`
+	Version    string   `json:"version"`
+	Extensions []string `json:"extensions,omitempty"`
+	// Base is the Debian release under a pgvector image ("trixie",
+	// "bookworm"; #1453): the one the database ran on before, so its text
+	// sorts the same (the C library's collation). Empty is pgvector's own
+	// default tag, as databases made before it have.
+	Base                 string        `json:"base,omitempty"`
 	Redis                RedisSettings `json:"redis,omitzero"`
 	AllowDeveloperTunnel bool          `json:"allowDeveloperTunnel,omitempty"`
 	// Statements is whether PostgreSQL loads pg_stat_statements (where its
@@ -226,6 +238,9 @@ func postgresImage(d Settings) (image, tag, path string) {
 	image, tag = "postgres", d.Version
 	if slices.Contains(d.Extensions, "pgvector") {
 		image, tag = "pgvector/pgvector", "pg"+d.Version
+		if d.Base != "" {
+			tag += "-" + d.Base
+		}
 	}
 	path = "/var/lib/postgresql/data"
 	if d.Version >= "18" {
@@ -248,6 +263,13 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 			if x != "pgvector" {
 				return "", "", st, actions.Invalid("The extension " + x + " needs its own image; pgvector is offered. Others that come with PostgreSQL can be turned on with CREATE EXTENSION.")
 			}
+		}
+		if slices.Contains(d.Extensions, "pgvector") && d.Base == "" {
+			// The Debian release the official image runs on now, so a new
+			// database with pgvector sorts text as one without it (#1453).
+			d.Base = PGVectorBase
+		} else if d.Base != "" && !slices.Contains(pgvectorBases, d.Base) {
+			return "", "", st, actions.Invalid("pgvector's image is offered on Debian " + strings.Join(pgvectorBases, " or ") + ".")
 		}
 		var path string
 		image, tag, path = postgresImage(*d)

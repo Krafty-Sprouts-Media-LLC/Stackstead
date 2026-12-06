@@ -31,6 +31,10 @@ func (s *server) mountDatabaseTools(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/databases/{id}/update/dismiss", sess(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "database.update.dismiss", 200, map[string]string{"id": "databaseId"})
 	}))
+	// pgvector on a database without it (#1453): one-way, admins and owners.
+	h("POST /api/v1/workspaces/{ws}/databases/{id}/pgvector", sess(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "database.pgvector.on", 200, map[string]string{"id": "databaseId"})
+	}))
 	// A database's Memory & CPU, Stop and Start, and Protect from deletion (#1034).
 	h("PUT /api/v1/workspaces/{ws}/databases/{id}/size", sess(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "database.size", 200, map[string]string{"id": "databaseId"})

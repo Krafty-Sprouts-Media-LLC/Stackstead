@@ -88,6 +88,10 @@ type EngineDeps struct {
 	// its preview builder (proto.HelperCaps.PreviewBuilder); a preview is
 	// built nowhere else. Nil: no server does.
 	PreviewBuilder func(server uuid.UUID) bool
+	// PGVector says whether a server's helper makes pgvector's extension
+	// and reads a database's version() (proto.HelperCaps.PGVector, #1453).
+	// Nil: no server does.
+	PGVector func(server uuid.UUID) bool
 	// ControlMachine says whether a server is the machine the control
 	// server itself runs on: a deploy there takes an instance admin's word
 	// first (servers.control_apps, #1448). Nil: no server is.
@@ -162,6 +166,7 @@ type Request struct {
 	copyFrom      uuid.UUID            // a server holding the built images, to copy them from when missing
 	tags          map[uuid.UUID]string // a tag for each service (promote: each part's own exact image, #137)
 	snapshotSelf  bool                 // a PostgreSQL part deployed itself gets a snapshot first, as linked ones do (#710)
+	setImage      bool                 // with rollback: the image becomes the service's own too (pgvector turned on, #1453)
 	batch         *uuid.UUID           // the deploy of an app this deployment is one of (#901)
 	rollbackOf    *uuid.UUID           // the deployment a rollback brings back
 	takenAlong    map[uuid.UUID]bool   // new databases an earlier deployment of the same batch takes along
@@ -2011,6 +2016,9 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 			s := snaps[p.Service.ID]
 			b, _ := json.Marshal(s.Settings)
 			q := `update services set settings = $3, tag = $4, live_settings = $3, live_image = $5, live_tag = $4 where workspace_id = $1 and id = $2`
+			if r.req.setImage && !p.Built {
+				q = `update services set image = $5, settings = $3, tag = $4, live_settings = $3, live_image = $5, live_tag = $4 where workspace_id = $1 and id = $2`
+			}
 			if p.Built {
 				q = `update services set settings = $3, live_settings = $3, live_image = $5, live_tag = $4 where workspace_id = $1 and id = $2`
 			}
@@ -2522,6 +2530,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 	e.registerRestartActions(reg)
 	e.registerStatementsAction(reg)
 	e.registerDBUpdateActions(reg)
+	e.registerPGVectorAction(reg)
 	e.registerRedisSettingsAction(reg)
 	e.registerDatabaseControlActions(reg)
 	e.registerArchiveAction(reg)

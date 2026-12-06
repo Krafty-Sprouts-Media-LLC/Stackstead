@@ -209,3 +209,57 @@ func TestDatabaseStatsCarryTheExactVersion(t *testing.T) {
 		}
 	}
 }
+
+// #1453: in a database on pgvector's image, the helper makes the extension
+// as the database's main user in its own database, once it is seen
+// missing; a database on the official image gets nothing.
+func TestPGVectorExtensionMadeWhereItsImageRuns(t *testing.T) {
+	d := &dbDocker{fakeDocker: newFakeDocker()}
+	r, err := agent.NewReconciler(d, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	r.Now = func() time.Time { return now }
+	des := proto.Desired{Revision: 1, Networks: []proto.Network{{Name: "ss-env"}}, Services: []proto.DesiredService{
+		{ID: "pg1", Name: "db", Image: "postgres:18@sha256:aa", Network: "ss-env", Replicas: 1,
+			Env: map[string]string{"POSTGRES_USER": "shop", "POSTGRES_DB": "orders"}},
+		{ID: "vec1", Name: "search", Image: "pgvector/pgvector:pg18-trixie@sha256:bb", Network: "ss-env", Replicas: 1,
+			Env: map[string]string{"POSTGRES_USER": "tc", "POSTGRES_DB": "temecms"}},
+	}}
+	if err := r.Apply(context.Background(), des); err != nil {
+		t.Fatal(err)
+	}
+	made := "f"
+	d.execOut = func(cmd []string) (string, bool) {
+		if strings.HasPrefix(strings.Join(cmd, " "), "psql") {
+			return "1|100|10|8192|99|18.1|" + made + "\n", true
+		}
+		return "", false
+	}
+	creates := func() []string {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		var out []string
+		for _, c := range d.execs {
+			if j := strings.Join(c, " "); strings.Contains(j, "create extension if not exists vector") {
+				out = append(out, j)
+			}
+		}
+		return out
+	}
+	read := byService(r.DatabaseStats(context.Background()))
+	if _, ok := read["vec1"]; !ok {
+		t.Fatalf("the database on pgvector's image was not read: %v", read)
+	}
+	got := creates()
+	if len(got) != 1 || !strings.Contains(got[0], "-U tc -d temecms") {
+		t.Fatalf("made = %q, want once, in temecms as tc", got)
+	}
+	// A minute later: made, and the read says so, so nothing more.
+	made, now = "t", now.Add(time.Minute)
+	r.DatabaseStats(context.Background())
+	if got := creates(); len(got) != 1 {
+		t.Fatalf("made again: %q", got)
+	}
+}

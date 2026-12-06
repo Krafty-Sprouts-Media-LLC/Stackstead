@@ -140,7 +140,10 @@ export function engineOf(s: Pick<ServiceSummary, 'image' | 'tag'>): {
 	// people see the version it follows.
 	const tag = s.tag.split('@')[0]
 	if (image === 'pgvector/pgvector' || image.endsWith('/pgvector'))
-		return { engine: 'postgres', label: `PostgreSQL ${tag.replace(/^pg/, '')} with pgvector` }
+		return {
+			engine: 'postgres',
+			label: `PostgreSQL ${tag.replace(/^pg/, '').replace(/-.*$/, '')} with pgvector`,
+		}
 	if (image === 'postgres' || image.endsWith('/postgres'))
 		return { engine: 'postgres', label: `PostgreSQL ${tag}` }
 	if (image === 'redis' || image.endsWith('/redis')) return { engine: 'redis', label: `Redis ${tag}` }
