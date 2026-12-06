@@ -32,6 +32,12 @@ func (s *server) mountApps(h func(string, http.HandlerFunc), reader apps.Reader)
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/mail-offers", ws(s.mailOffers))
 	h("GET /api/v1/workspaces/{ws}/images/port", ws(s.imagePort))
 	h("GET /api/v1/workspaces/{ws}/services/{id}/pushed-images", ws(func(w http.ResponseWriter, r *http.Request) { s.pushedImages(w, r, reader) }))
+	h("POST /api/v1/workspaces/{ws}/projects/{id}/notes", ws(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "app.note_add", 200, map[string]string{"id": "projectId"})
+	}))
+	h("POST /api/v1/workspaces/{ws}/notes/{id}/move", ws(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "app.note_move", 200, map[string]string{"id": "id"})
+	}))
 	h("PUT /api/v1/workspaces/{ws}/notes/{id}", ws(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "app.note_done", 200, map[string]string{"id": "id"})
 	}))
