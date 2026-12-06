@@ -263,7 +263,9 @@ func (s *server) me(w http.ResponseWriter, r *http.Request) {
 		wss = append(wss, map[string]any{"id": m.Workspace.ID, "name": m.Workspace.Name, "slug": m.Workspace.Slug, "role": m.Role})
 	}
 	writeJSON(w, 200, map[string]any{
-		"user":       map[string]any{"id": u.ID, "email": u.Email, "instanceAdmin": u.InstanceAdmin, "totpEnabled": u.TOTPEnabled, "emailConfirmed": confirmed},
+		"user": map[string]any{"id": u.ID, "email": u.Email, "instanceAdmin": u.InstanceAdmin, "totpEnabled": u.TOTPEnabled, "emailConfirmed": confirmed,
+			// A code can be sent: there is mail to send it with (#11).
+			"canConfirmEmail": !confirmed && s.forgotOffered(r.Context())},
 		"workspaces": wss,
 	})
 }
