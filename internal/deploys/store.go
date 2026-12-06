@@ -133,7 +133,7 @@ type BuiltImage struct {
 // Create records a new (queued) deployment.
 func Create(ctx context.Context, q db.Querier, d Deployment) (uuid.UUID, error) {
 	// A preview deploys only its pull request's commit, through the previews
-	// engine (#1306): never by hand, a push or anything else. 00131 holds it
+	// engine (#1306): never by hand, a push or anything else. 00132 holds it
 	// in the database too, with the exact commit.
 	var preview *int
 	if err := q.QueryRow(ctx, `select pull_request from environments where id = $1`, d.EnvironmentID).Scan(&preview); err != nil && !errors.Is(err, pgx.ErrNoRows) {
