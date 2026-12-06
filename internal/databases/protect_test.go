@@ -31,6 +31,10 @@ func TestDatabaseProtectedFromDeletion(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "db is protected from deletion") {
 		t.Fatalf("deleting an app with a protected database = %v", err)
 	}
+	// It says where to turn Protect off (#1425).
+	if !strings.Contains(err.Error(), "Turn Protect off first: Settings → db → Danger zone → Protect from deletion.") {
+		t.Fatalf("the message does not say where Protect is: %v", err)
+	}
 	// The same name in another copy says which copy.
 	var srv uuid.UUID
 	if err := f.pool.QueryRow(ctx, `select server_id from environments where id = $1`, f.env).Scan(&srv); err != nil {

@@ -297,6 +297,33 @@ describe('project sections (backups, shared variables, settings)', () => {
 		expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({ withParts: true, deleteBackups: false })
 	})
 
+	it('a protected database refuses the delete, and the dialog links to where Protect is turned off (#1425)', async () => {
+		api('owner', [booking], {
+			'DELETE /api/v1/workspaces/w1/projects/p1': {
+				status: 422,
+				body: {
+					error: {
+						code: 'invalid',
+						message:
+							'db is protected from deletion, so Booking is kept. Turn Protect off first: Settings → db → Danger zone → Protect from deletion.',
+					},
+				},
+			},
+		})
+		renderAt('/w1/apps/p1/settings?sec=danger')
+		await screen.findByRole('region', { name: 'Danger zone' })
+		const line = document.getElementById('set-deleteApp') as HTMLElement
+		await userEvent.click(within(line).getByRole('button', { name: 'Delete' }))
+		const dialog = await screen.findByRole('alertdialog')
+		await userEvent.type(within(dialog).getByLabelText(/Type/), 'Booking')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Delete Booking' }))
+		expect(
+			await within(dialog).findByText(/Settings → db → Danger zone → Protect from deletion\./),
+		).toBeInTheDocument()
+		const link = within(dialog).getByRole('link', { name: 'Settings → db → Danger zone' })
+		expect(link).toHaveAttribute('href', '/w1/apps/p1/settings?part=db&sec=danger&env=production')
+	})
+
 	const ON_DELETE = {
 		points: 9,
 		bytes: 3 * 1024 ** 3,
