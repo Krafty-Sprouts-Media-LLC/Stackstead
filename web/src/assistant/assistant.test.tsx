@@ -119,7 +119,7 @@ describe('The assistant dock', () => {
 		a.end()
 		expect(await within(dock).findByText('It ran out of memory.')).toBeInTheDocument()
 		expect(within(dock).getByText('Looked at 1 thing, read only')).toBeInTheDocument()
-		expect(within(dock).getByText('service_status (service): answered')).toBeInTheDocument()
+		expect(within(dock).getByText('Status: answered')).toBeInTheDocument()
 		const sent = calls.find((c) => c.method === 'POST')
 		expect(sent?.body).toEqual({ question: 'Why did it stop?', context: { kind: 'dock' } })
 	})
@@ -531,7 +531,7 @@ describe('The assistant dock', () => {
 		fireEvent.click(within(dock).getByRole('button', { name: 'Recent conversations' }))
 		fireEvent.click(await screen.findByRole('button', { name: 'Why did it restart?' }))
 		expect(await within(dock).findByText('It ran out of memory.')).toBeInTheDocument()
-		expect(within(dock).getByText('service_status (service): answered')).toBeInTheDocument()
+		expect(within(dock).getByText('Status: answered')).toBeInTheDocument()
 	})
 
 	it('one question at a time', async () => {

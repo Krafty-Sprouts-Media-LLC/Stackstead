@@ -104,6 +104,60 @@ func registerHealth(reg *actions.Registry, d Deps) {
 		},
 	})
 
+	// ServerLine is one server in list_servers.
+	type ServerLine struct {
+		ID            uuid.UUID  `json:"id"`
+		Name          string     `json:"name"`
+		Online        bool       `json:"online"`
+		LastReport    *time.Time `json:"lastReport"`
+		HelperVersion string     `json:"helperVersion"`
+		CPUs          int        `json:"cpus"`
+		MemoryBytes   int64      `json:"memoryBytes"`
+		DiskBytes     int64      `json:"diskBytes"`
+		Services      int        `json:"services"`
+	}
+	reg.RegisterQuery(actions.Query{
+		Name:        "list_servers",
+		Description: "The workspace's servers you can see: each one's name, whether its helper is reporting, its size, and how many of the services you can see run on it. A server running nothing you can see is not listed. Use a name from here with server_status. The control server itself (the machine that runs Stackstead) is listed only if it was also added as a server.",
+		MinRole:     tenancy.RoleViewer, Input: struct{}{},
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (any, error) {
+			list, err := visibleServices(ctx, tx, c)
+			if err != nil {
+				return nil, err
+			}
+			on := map[uuid.UUID]int{}
+			for _, t := range list {
+				on[t.ServerID]++
+			}
+			rows, err := tx.Query(ctx, `select id, name, coalesce(agent_version, ''), coalesce(cpu_count, 0), coalesce(mem_total_bytes, 0), coalesce(disk_total_bytes, 0), last_seen_at
+				from servers where workspace_id = $1 and removed_at is null order by lower(name)`, c.WorkspaceID)
+			if err != nil {
+				return nil, err
+			}
+			defer rows.Close()
+			out := []ServerLine{}
+			now := d.now()
+			for rows.Next() {
+				var s ServerLine
+				if err := rows.Scan(&s.ID, &s.Name, &s.HelperVersion, &s.CPUs, &s.MemoryBytes, &s.DiskBytes, &s.LastReport); err != nil {
+					return nil, err
+				}
+				s.Services = on[s.ID]
+				// As server_status: a server running nothing the caller may see
+				// is not listed.
+				if s.Services == 0 {
+					continue
+				}
+				s.Online = s.LastReport != nil && now.Sub(*s.LastReport) < 2*time.Minute
+				out = append(out, s)
+			}
+			if err := rows.Err(); err != nil {
+				return nil, err
+			}
+			return map[string]any{"servers": out}, nil
+		},
+	})
+
 	type serverInput struct {
 		Server string `json:"server" jsonschema:"the server's id or name"`
 		RangeInput
