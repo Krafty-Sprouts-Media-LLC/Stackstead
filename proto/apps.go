@@ -276,6 +276,10 @@ type Route struct {
 	// them, so that helper asks for the app's password first (#1174). A
 	// helper that knows this field answers the redirect without it.
 	RedirectTo string `json:"redirectTo,omitempty"`
+	// NoIndex asks search engines not to index anything the route answers
+	// (X-Robots-Tag: noindex): a pull request's preview (#1306). An older
+	// helper does not know it; the preview's password still holds there.
+	NoIndex bool `json:"noIndex,omitempty"`
 }
 
 // BasicAuth asks for a username and password before the route.

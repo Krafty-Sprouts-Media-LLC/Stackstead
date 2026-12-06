@@ -593,3 +593,32 @@ func TestProxyConfig_PasswordIsAskedOnlyOverHTTPS(t *testing.T) {
 		}
 	}
 }
+
+// #1306 4d: a preview's route tells search engines to keep out on every
+// answer, before the password prompt; another route sends no such header.
+func TestProxyConfig_PreviewIsNoindex(t *testing.T) {
+	got := caddyJSON(t, proto.ProxyConfig{Routes: []proto.Route{
+		{Hosts: []string{"web-pr-12.example.app"}, Upstreams: []string{"10.0.0.5:80"}, ForceHTTPS: true, NoIndex: true,
+			BasicAuth: &proto.BasicAuth{Username: "preview", PasswordHash: "$2a$14$hash"}},
+		{Hosts: []string{"web.example.app"}, Upstreams: []string{"10.0.0.6:80"}},
+	}})
+	routes, _ := dig(got, "apps", "http", "servers", "https", "routes").([]any)
+	var seen int
+	for _, r := range routes {
+		b, _ := json.Marshal(r)
+		s := string(b)
+		switch {
+		case strings.Contains(s, "web-pr-12.example.app"):
+			seen++
+			robots, auth := strings.Index(s, `"X-Robots-Tag":["noindex"]`), strings.Index(s, "authentication")
+			if robots < 0 || auth < 0 || robots > auth {
+				t.Fatalf("the preview's route is not noindex before its password: %s", s)
+			}
+		case strings.Contains(s, "X-Robots-Tag"):
+			t.Fatalf("another route got noindex: %s", s)
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("preview routes %d", seen)
+	}
+}
