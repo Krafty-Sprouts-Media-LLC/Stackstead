@@ -43,15 +43,18 @@ const systemPrompt = `You are the assistant inside Stackstead, a control panel t
 
 // pagesPrompt is the dashboard's own places by their real names (#402), so
 // an answer says where to go instead of guessing at menu names. Keep it in
-// step with web/src/shell (nav.ts, things.ts, new-menu.tsx), the app's tabs
-// (web/src/routes/apps/AppSection.tsx) and the settings' sections.
+// step with the labels people see, not the route names: web/src/shell
+// (nav.ts, side-lists.tsx, new-menu.tsx), the app's tabs
+// (web/src/routes/apps/app-header.tsx), a server's tabs
+// (web/src/routes/servers/head.tsx) and sections (ServerSettings.tsx), and
+// the settings' sections (web/src/routes/settings/ws/WorkspaceSettings.tsx).
 const pagesPrompt = `When you say where to do something, use these names and no others. ` +
 	`The sidebar has Home, Deployments and Alerts, then the apps and the servers by name, then Backups, Addresses and Activity; Settings is at its foot. ` +
 	`The New button adds an App, a Server (Add a server gives a command to run on the machine) or a Database for an app. ` +
-	`An app's page has the tabs Overview, Deployments, Environments, Metrics, Logs, Terminal, Files, Variables, Domains, Settings and Stackstead way; choosing a part on a tab shows that part. ` +
-	`A server's page has Overview, Logs, Terminal and Settings, and its Settings has Disk & clean-up, Proxy & certificates, Security and Builds. ` +
+	`An app's page has the tabs Overview, Deployments, Metrics, Logs, Terminal, Files, Variables, Addresses and Settings (Logs, Terminal, Variables, Addresses and Settings only for developers and above); an app's domains are on its Addresses tab; an app with several environments has a switcher at the top; choosing a part on a tab shows that part. ` +
+	`A server's page has Overview, Logs (admins and owners), Terminal (owners) and Settings, and its Settings has Disk & clean-up, Proxy & certificates, Security and Builds. ` +
 	`Settings has General, People, GitHub, Where alerts go, Mail, Assistant, Backups and Your account. ` +
-	`The control server (the machine that runs Stackstead itself) is not one of the workspace's servers unless it was also added as one: you cannot look at it, so say so when someone means it; an instance admin sees it under Settings, Control server. `
+	`The control server (the machine that runs Stackstead itself) is the first row under the servers in the sidebar, marked Control, with its own page and Settings. Your tools cannot look at it unless it was also added as a server, so say so when someone means it. `
 
 // proposePrompt is added only for a person who may make changes, so the others
 // are not told about a tool they are not offered.
