@@ -136,6 +136,8 @@ export type Member = {
 	email: string
 	role: Role
 	totpEnabled: boolean
+	/** False for an account made from a link passed on by hand (#11). */
+	emailConfirmed?: boolean
 	lastLoginAt: string | null
 	joinedAt: string
 }
@@ -148,6 +150,8 @@ export type PendingInvite = {
 	invitedBy: string
 	createdAt: string
 	expiresAt: string
+	/** When its link was emailed to the address; null when it was shown to pass on. */
+	emailedAt?: string | null
 }
 
 /** A row of GET /api/v1/admin/users: how many workspaces, never which. */

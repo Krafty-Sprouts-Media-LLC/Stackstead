@@ -93,42 +93,54 @@ function NewWorkspace({ close }: { close: () => void }) {
 	const [email, setEmail] = useState('')
 	const create = useMutation({
 		mutationFn: (body: { name: string; ownerEmail: string }) =>
-			api<{ workspace: { id: string; name: string }; inviteUrl: string }>('/api/v1/admin/workspaces', {
+			api<{
+				workspace: { id: string; name: string }
+				inviteUrl?: string
+				emailed?: boolean
+				emailError?: string
+			}>('/api/v1/admin/workspaces', {
 				method: 'POST',
 				body,
 			}),
 		onSuccess: () => qc.invalidateQueries({ queryKey: workspacesQuery.queryKey }),
 	})
 
-	if (create.data)
+	if (create.data) {
+		// Emailed, the link went to the owner only and is not shown (#11).
+		const link = create.data.inviteUrl
 		return (
 			<>
 				<DialogHeader>
 					<DialogTitle>{create.data.workspace.name} is ready</DialogTitle>
 					<DialogDescription>
-						Send this link to {email}. It makes them the owner. It works once, for 7 days, and is not shown
-						again.
+						{link
+							? `Send this link to ${email}. It makes them the owner. It works once, for 7 days, and is not shown again.`
+							: `${email} got their link by email. It makes them the owner, and works once, for 7 days.`}
 					</DialogDescription>
 				</DialogHeader>
-				<div className="relative min-w-0">
-					<pre className="overflow-x-auto rounded-lg bg-sunken p-3 pr-20 font-mono text-note break-all whitespace-pre-wrap ring-1 ring-line">
-						{create.data.inviteUrl}
-					</pre>
-					<Button
-						size="xs"
-						variant="secondary"
-						className="absolute top-2 right-2"
-						onClick={() => copy(create.data.inviteUrl)}
-					>
-						<CopyIcon data-icon="inline-start" />
-						Copy
-					</Button>
-				</div>
+				{create.data.emailError && <p className="text-note text-warn-ink">{create.data.emailError}</p>}
+				{link && (
+					<div className="relative min-w-0">
+						<pre className="overflow-x-auto rounded-lg bg-sunken p-3 pr-20 font-mono text-note break-all whitespace-pre-wrap ring-1 ring-line">
+							{link}
+						</pre>
+						<Button
+							size="xs"
+							variant="secondary"
+							className="absolute top-2 right-2"
+							onClick={() => copy(link)}
+						>
+							<CopyIcon data-icon="inline-start" />
+							Copy
+						</Button>
+					</div>
+				)}
 				<DialogFooter>
 					<Button onClick={close}>Done</Button>
 				</DialogFooter>
 			</>
 		)
+	}
 
 	const ok = name.trim() !== '' && email.includes('@')
 	return (

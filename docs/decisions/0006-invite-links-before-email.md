@@ -22,3 +22,5 @@
 **Tracking.** Issue #11 (`status: deferred`) holds the three items above as a checklist.
 
 **Consequences.** Until email delivery exists, trust in an invited account rests on the inviter handing the link to the right person.
+
+**Update, 2026-12-06 (#11).** Built: an invitation that is emailed is not shown to the inviter, who can only send it again (a new link each time) or revoke it; one that cannot be emailed is shown as before. An account made from a shown link is marked "email not confirmed"; one made from a link the installation's own mail sent, and any account that uses a password link it asked for by email, is confirmed (a workspace's own mail service is its admins' to choose and read, so what it sends proves nothing). Accounts from before this are counted as confirmed: nothing says how their link travelled. An instance admin could already hand a person a password link (Settings, People). Still to come: a way to confirm an address without changing the password.

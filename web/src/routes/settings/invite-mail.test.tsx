@@ -38,13 +38,16 @@ async function inviteBea() {
 }
 
 describe('invitations by email', () => {
-	it('says it was sent and still shows the link to copy', async () => {
-		api(() => ({ body: { inviteUrl: 'https://ctl.example/invite/t1', emailed: true } }))
+	it('says it was sent and shows no link: it went to the address only (#11)', async () => {
+		api(() => ({ body: { emailed: true } }))
 		await inviteBea()
 		expect(await screen.findByText('Sent to bea@example.com')).toBeInTheDocument()
 		expect(screen.getByRole('heading', { name: 'Invitation sent' })).toBeInTheDocument()
-		expect(screen.getByText('https://ctl.example/invite/t1')).toBeInTheDocument()
-		expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+		expect(
+			screen.getByText('Each person got their link by email. It works once, for 7 days.'),
+		).toBeInTheDocument()
+		expect(screen.queryByText(/ctl.example/)).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument()
 	})
 
 	it('without a mail service, the link only, as before', async () => {

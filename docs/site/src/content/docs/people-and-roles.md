@@ -31,7 +31,7 @@ You need to be an owner or admin.
 3. Choose a role. Each role shows what it can do. Admins are not offered the owner role.
 4. Choose **Create invite link** (it reads **Create invite links** for more than one address).
 
-**What you should see:** one link per person. When Stackstead has a mail service (the workspace's own, else the installation's), each person also gets their link by email and the dialog says **Sent to** their address. Without one, or if the email could not be sent, send each person their link yourself. A link works once, for 7 days, and is not shown again: links are stored scrambled. The invite is listed under **Pending invites** until it is used; **Revoke** stops it working.
+**What you should see:** when Stackstead has a mail service (the workspace's own, else the installation's), each person gets their link by email and the dialog says **Sent to** their address. You are not shown that link: it goes to the address only. Sent by the installation's own mail service, that proves the account made from it is that person's. An account made any other way (a link you passed on, or one the workspace's own mail service sent, which the workspace's admins choose) shows **email not confirmed** under the person's name, until they use **Forgot your password?** once, which the installation emails them. Without a mail service, or if the email could not be sent, you get one link per person to send yourself. A link works once, for 7 days, and is not shown again: links are stored scrambled. The invite waits in the list until it is used. **Send again** makes a new link (the earlier one stops working) and emails it, or shows it when there is no mail; **Revoke** stops it working.
 
 When someone opens their link:
 
@@ -81,7 +81,7 @@ sudo sh -c 'set -a; . /etc/stackstead/brain.env; stackstead-brain reset-two-step
 - It does not show or change a password. For a forgotten password, use **Forgot your password?** or a password link.
 - It is written in the installation's Activity, with the system user that ran it.
 
-New workspaces are made in **Settings, Workspaces** with **New workspace**: give it a name and its first owner's email, and you get an invite link for that person.
+New workspaces are made in **Settings, Workspaces** with **New workspace**: give it a name and its first owner's email. With a mail service they get their invite link by email; without one, you get the link to send them.
 
 ## If it doesn't work
 

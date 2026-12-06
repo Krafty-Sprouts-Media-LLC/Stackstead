@@ -314,13 +314,13 @@ function ManageMembers({ w }: { w: MyWorkspace }) {
 /* ---------- Invite ---------- */
 
 function sentTitle(sent: { emailed?: boolean; link?: string }[]): string {
-	const made = sent.filter((x) => x.link)
+	const made = sent.filter((x) => x.link || x.emailed)
 	if (made.length > 0 && made.every((x) => x.emailed))
 		return made.length === 1 ? 'Invitation sent' : 'Invitations sent'
 	return sent.length === 1 ? 'Send this link' : 'Send these links'
 }
 
-type Sent = { email: string; link?: string; error?: string; emailed?: boolean; emailError?: string }
+export type Sent = { email: string; link?: string; error?: string; emailed?: boolean; emailError?: string }
 
 export function InviteDialog({
 	w,
@@ -371,59 +371,15 @@ function Invite({
 	const valid = list.length > 0 && list.every((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))
 	const roles = ROLES.filter((r) => w.role === 'owner' || r !== 'owner')
 
-	if (sent)
-		return (
-			<>
-				<DialogHeader>
-					<DialogTitle>{sentTitle(sent)}</DialogTitle>
-					<DialogDescription>
-						{sent.every((x) => x.emailed || !x.link)
-							? 'Each link is also here to copy. Each works once, for 7 days, and is not shown again.'
-							: sent.some((x) => x.emailed)
-								? 'Send the links that were not emailed yourself. Each works once, for 7 days, and is not shown again.'
-								: 'Send each person their link yourself. Each works once, for 7 days, and is not shown again.'}
-					</DialogDescription>
-				</DialogHeader>
-				<ul className="min-w-0 space-y-3">
-					{sent.map((x) => (
-						<li key={x.email} className="min-w-0 text-ui">
-							<p className="font-medium break-all">{x.email}</p>
-							{x.emailed && <p className="text-note text-ok-ink">Sent to {x.email}</p>}
-							{x.emailError && <p className="text-note text-warn-ink">{x.emailError}</p>}
-							{x.link ? (
-								<div className="relative mt-1">
-									<pre className="overflow-x-auto rounded-lg bg-sunken p-2.5 pr-20 font-mono text-note break-all whitespace-pre-wrap ring-1 ring-line">
-										{x.link}
-									</pre>
-									<Button
-										size="xs"
-										variant="secondary"
-										className="absolute top-2 right-2"
-										onClick={() => copy(x.link as string)}
-									>
-										<CopyIcon data-icon="inline-start" />
-										Copy
-									</Button>
-								</div>
-							) : (
-								<FormError>{x.error}</FormError>
-							)}
-						</li>
-					))}
-				</ul>
-				<DialogFooter>
-					<Button onClick={close}>Done</Button>
-				</DialogFooter>
-			</>
-		)
+	if (sent) return <SentLinks sent={sent} close={close} />
 
 	return (
 		<>
 			<DialogHeader>
 				<DialogTitle>Invite to {w.name}</DialogTitle>
 				<DialogDescription>
-					Each person gets their link by email when a mail service is set up, and you see the link too. It
-					works once and expires in 7 days.
+					Each person gets their link by email when a mail service is set up; without one, you get the link to
+					pass on. It works once and expires in 7 days.
 				</DialogDescription>
 			</DialogHeader>
 			<form
@@ -435,7 +391,7 @@ function Invite({
 					const out: Sent[] = []
 					for (const email of list) {
 						try {
-							const r = await api<{ inviteUrl: string; emailed?: boolean; emailError?: string }>(
+							const r = await api<{ inviteUrl?: string; emailed?: boolean; emailError?: string }>(
 								`/api/v1/workspaces/${w.id}/invites`,
 								{ method: 'POST', body: { email, role } },
 							)
@@ -543,5 +499,56 @@ export function LeavePanel({ w }: { w: MyWorkspace }) {
 				}}
 			/>
 		</Section>
+	)
+}
+
+/** What inviting, or sending an invitation again, did for each address: sent
+ * by email (the link is then shown to no one, #11), or a link to pass on. */
+export function SentLinks({ sent, close }: { sent: Sent[]; close: () => void }) {
+	return (
+		<>
+			<DialogHeader>
+				<DialogTitle>{sentTitle(sent)}</DialogTitle>
+				<DialogDescription>
+					{sent.every((x) => !x.link)
+						? sent.some((x) => x.emailed)
+							? 'Each person got their link by email. It works once, for 7 days.'
+							: 'No invitation was made.'
+						: sent.some((x) => x.emailed)
+							? 'Send the links that were not emailed yourself. Each works once, for 7 days, and is not shown again.'
+							: 'Send each person their link yourself. Each works once, for 7 days, and is not shown again.'}
+				</DialogDescription>
+			</DialogHeader>
+			<ul className="min-w-0 space-y-3">
+				{sent.map((x) => (
+					<li key={x.email} className="min-w-0 text-ui">
+						<p className="font-medium break-all">{x.email}</p>
+						{x.emailed && <p className="text-note text-ok-ink">Sent to {x.email}</p>}
+						{x.emailError && <p className="text-note text-warn-ink">{x.emailError}</p>}
+						{x.link ? (
+							<div className="relative mt-1">
+								<pre className="overflow-x-auto rounded-lg bg-sunken p-2.5 pr-20 font-mono text-note break-all whitespace-pre-wrap ring-1 ring-line">
+									{x.link}
+								</pre>
+								<Button
+									size="xs"
+									variant="secondary"
+									className="absolute top-2 right-2"
+									onClick={() => copy(x.link as string)}
+								>
+									<CopyIcon data-icon="inline-start" />
+									Copy
+								</Button>
+							</div>
+						) : (
+							x.error && <FormError>{x.error}</FormError>
+						)}
+					</li>
+				))}
+			</ul>
+			<DialogFooter>
+				<Button onClick={close}>Done</Button>
+			</DialogFooter>
+		</>
 	)
 }
