@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +24,7 @@ func TestSQLDumpScriptRestores(t *testing.T) {
 		t.Skip("set STACKSTEAD_SQLDUMP_IMAGES to run against real images")
 	}
 	for _, image := range strings.Split(images, ",") {
-		for _, auth := range []string{"root", "user"} {
+		for _, auth := range []string{"root", "user", "file"} {
 			t.Run(image+"/"+auth, func(t *testing.T) { sqlDumpRoundTrip(t, image, auth) })
 		}
 	}
@@ -47,16 +48,32 @@ func sqlDumpRoundTrip(t *testing.T, image, auth string) {
 	fresh := name + "-fresh"
 	env := []string{"-e", "MARIADB_DATABASE=shop", "-e", "MYSQL_DATABASE=shop"}
 	user, pw := "root", "r00t-pw"
-	if auth == "root" {
+	switch auth {
+	case "root":
 		env = append(env, "-e", "MARIADB_ROOT_PASSWORD="+pw, "-e", "MYSQL_ROOT_PASSWORD="+pw)
-	} else {
+	case "file":
+		// The root password is in a file, as with Docker secrets (#1441).
+		env = append(env, "-e", "MARIADB_ROOT_PASSWORD_FILE=/pw", "-e", "MYSQL_ROOT_PASSWORD_FILE=/pw")
+	default:
 		// No root password the script can read: it signs in as the image's own user.
 		user, pw = "shopper", "sh0p-pw"
 		env = append(env, "-e", "MARIADB_RANDOM_ROOT_PASSWORD=1", "-e", "MYSQL_RANDOM_ROOT_PASSWORD=1",
 			"-e", "MARIADB_USER="+user, "-e", "MYSQL_USER="+user, "-e", "MARIADB_PASSWORD="+pw, "-e", "MYSQL_PASSWORD="+pw)
 	}
 	start := func(n string) {
-		if out, err := dockerCLI(t, nil, append(append([]string{"run", "-d", "--name", n}, env...), image)...); err != nil {
+		if out, err := dockerCLI(t, nil, append(append([]string{"create", "--name", n}, env...), image)...); err != nil {
+			t.Fatalf("create %s: %v: %s", n, err, out)
+		}
+		if auth == "file" {
+			pwFile := filepath.Join(t.TempDir(), "pw")
+			if err := os.WriteFile(pwFile, []byte(pw), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := dockerCLI(t, nil, "cp", pwFile, n+":/pw"); err != nil {
+				t.Fatalf("copy the password file: %v: %s", err, out)
+			}
+		}
+		if out, err := dockerCLI(t, nil, "start", n); err != nil {
 			t.Fatalf("start %s: %v: %s", n, err, out)
 		}
 		t.Cleanup(func() { _, _ = dockerCLI(t, nil, "rm", "-f", "-v", n) })
