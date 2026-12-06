@@ -489,11 +489,9 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			}
 			// The dashboard's own address is no app's (#104): an app answering
 			// there would take the sign-in page's place.
-			var own bool
-			if err := tx.QueryRow(ctx, `select exists (select 1 from instance where id = 1 and $1 = any(select lower(h) from unnest(public_hosts) h))`, host).Scan(&own); err != nil {
+			if own, err := DashboardHost(ctx, tx, host); err != nil {
 				return actions.Result{}, err
-			}
-			if own {
+			} else if own {
 				return actions.Result{}, actions.Invalid(host + " is the address of this Stackstead dashboard, so it cannot be an app's domain.")
 			}
 			force := in.ForceHTTPS == nil || *in.ForceHTTPS
@@ -619,7 +617,17 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 								return actions.Result{}, err
 							}
 						}
-						what, err := cf.Ensure(ctx, zone, host, ip.String(), in.Proxied)
+						// Only a record at an address this workspace set is its own to
+						// point here (#104): one of Stackstead's at any other address
+						// is another workspace's in the same zone, and is left alone.
+						var was string
+						var moving []string
+						if err := q.QueryRow(ctx, `select ip, moving_ips from dns_records where host = $1 and workspace_id = $2 and kind = $3`,
+							host, c.WorkspaceID, recordDomain).Scan(&was, &moving); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+							return actions.Result{}, err
+						}
+						from := append([]string{}, olds(ip.String(), append([]string{was}, moving...)...)...)
+						what, _, err := cf.EnsureFrom(ctx, zone, host, from, ip.String(), &in.Proxied)
 						switch {
 						case errors.Is(err, integrations.ErrNotOurs):
 							noteRecord(ctx, q, c.WorkspaceID, recordDomain, host, ip.String(), err)

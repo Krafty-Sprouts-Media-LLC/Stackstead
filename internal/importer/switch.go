@@ -365,6 +365,12 @@ func (h runnerHere) Start(ctx context.Context, wsID uuid.UUID, serviceIDs []uuid
 			return err
 		}
 		for _, host := range domains[id] {
+			// The dashboard's own address is no app's (#104): it is not moved in.
+			if own, err := addresses.DashboardHost(ctx, h.r.Pool, host); err != nil {
+				return err
+			} else if own {
+				continue
+			}
 			// The first moved domain that is a single domain name is the app's
 			// main address and the others keep serving, as they did before
 			// the move (#1089).

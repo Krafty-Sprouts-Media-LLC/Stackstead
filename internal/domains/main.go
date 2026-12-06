@@ -377,3 +377,13 @@ func promoteNext(ctx context.Context, tx pgx.Tx, service uuid.UUID) (string, err
 	}
 	return host, err
 }
+
+// DashboardHost reports whether host is an address of this Stackstead
+// dashboard, which is no app's domain (#104): an app answering there would
+// take the sign-in page's place.
+func DashboardHost(ctx context.Context, q db.Querier, host string) (bool, error) {
+	var own bool
+	err := q.QueryRow(ctx, `select exists (select 1 from instance where id = 1 and $1 = any(select lower(h) from unnest(public_hosts) h))`,
+		strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")).Scan(&own)
+	return own, err
+}

@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
@@ -122,4 +123,53 @@ func TestTheDashboardAddressIsNoAppsDomain(t *testing.T) {
 		t.Fatalf("the dashboard's address as an app's domain: %v", err)
 	}
 	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+}
+
+// Two workspaces with the same Cloudflare zone: the second one's add leaves
+// the first one's record where it is, and its remove does not delete it.
+func TestTheSameDomainInTwoWorkspacesOfOneZone(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
+	o := otherWorkspace(t, f)
+	o.must(t, "integration.cloudflare.add", map[string]any{"name": "main", "token": "cf-token"})
+	o.must(t, "domain.add", map[string]any{"serviceId": o.web, "host": "shop.example.com"})
+	theirs := func(when string) {
+		t.Helper()
+		if recs := z.find("shop.example.com"); len(recs) != 1 || recs[0]["content"] != "203.0.113.7" {
+			t.Fatalf("%s, the first workspace's record: %v", when, recs)
+		}
+	}
+	theirs("after the other workspace added the name")
+	var state string
+	if err := f.pool.QueryRow(ctx, `select state from dns_records where host = 'shop.example.com' and workspace_id = $1`, o.ws).Scan(&state); err != nil || state != "not-ours" {
+		t.Fatalf("the other workspace's row: %q, %v", state, err)
+	}
+	certs.SyncRecords(ctx)
+	theirs("after a sync")
+	if err := f.pool.QueryRow(ctx, `select state from dns_records where host = 'shop.example.com' and workspace_id = $1`, f.ws).Scan(&state); err != nil || state != "ours" {
+		t.Fatalf("the first workspace's row after a sync: %q, %v", state, err)
+	}
+	var id string
+	if err := f.pool.QueryRow(ctx, `select id::text from domains where host = 'shop.example.com' and workspace_id = $1`, o.ws).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	o.must(t, "domain.remove", map[string]any{"id": id})
+	certs.SweepDomainRecords(ctx)
+	theirs("after the other workspace removed the name")
+}
+
+// The importer's own path: DashboardHost knows the address in any case, and
+// with a trailing dot.
+func TestDashboardHost(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `update instance set public_hosts = '{panel.example.com}' where id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	for host, want := range map[string]bool{"panel.example.com": true, "Panel.Example.com.": true, "shop.example.com": false} {
+		if got, err := domains.DashboardHost(ctx, f.pool, host); err != nil || got != want {
+			t.Errorf("DashboardHost(%q) = %v, %v; want %v", host, got, err, want)
+		}
+	}
 }
