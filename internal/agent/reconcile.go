@@ -735,7 +735,12 @@ func (r *Reconciler) RunDue(ctx context.Context) {
 		}
 		last, ok := r.checked[s.ID]
 		r.checked[s.ID] = now
-		if !ok || sched.Next(last.UTC()).After(now) {
+		if !ok {
+			continue
+		}
+		// A schedule whose date never comes (30 February) has no next time:
+		// it is never due, not always.
+		if next := sched.Next(last.UTC()); next.IsZero() || next.After(now) {
 			continue
 		}
 		if r.running[s.ID] {

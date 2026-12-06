@@ -1089,3 +1089,30 @@ func TestRestoreDeletedAppKeepsWhichCopyIsProduction(t *testing.T) {
 		t.Fatalf("production after the restore = %q, want live, as in the deleted app", name)
 	}
 }
+
+// Review of #96: a MariaDB or MySQL link's databases come back with the
+// app, so its user is granted on its own data, not a new empty database.
+func TestRestoreDeletedAppKeepsTheLinksDatabases(t *testing.T) {
+	x := newDeletedWorld(t)
+	ctx := context.Background()
+	if _, err := x.pool.Exec(ctx, `update database_links set databases = '{shop_web,shop_extra}' where service_id = $1`, x.notes); err != nil {
+		t.Fatal(err)
+	}
+	x.deleteShop(t, false)
+	d := x.deleted(t)
+	out, err := x.exec(t, admin, "backup.deleted.restore", map[string]any{"id": d.ID, "name": "Shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.d.WaitRestores()
+	var dbs []string
+	var kept bool
+	if err := x.pool.QueryRow(ctx, `select l.databases, l.databases_kept from database_links l join services a on a.id = l.service_id
+		join environments e on e.id = a.environment_id where e.project_id = $1 and a.name = 'notes'`, out["projectId"]).Scan(&dbs, &kept); err != nil {
+		t.Fatal(err)
+	}
+	// Kept on purpose: its user is granted on them as they are.
+	if len(dbs) != 2 || dbs[0] != "shop_web" || dbs[1] != "shop_extra" || !kept {
+		t.Fatalf("databases = %v kept %v, want [shop_web shop_extra], kept", dbs, kept)
+	}
+}

@@ -716,6 +716,24 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 					}
 				}
 			}
+		case databases.MySQLLike(m.Engine) && m.Points[PartDatabase] != "":
+			// The apps' users are made again in the copy, so they sign in as
+			// before once it takes the part's place (#96, #1442.5).
+			users, err := databases.MySQLRestoreUsers(ctx, d.Pool, d.Box, m.Live)
+			if err == nil {
+				var res proto.JobResult
+				res, err = d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
+					Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}, Users: users}})
+				if err == nil {
+					c.OK, c.Detail = true, counts(res.Backup.Tables)
+					if why := ObjectsDiffer(objectsOf(res.Backup), savedOf(ctx, d.Pool, m.Points[PartDatabase])); why != "" {
+						c.OK, c.Detail = false, sentence(errors.New(why))
+					}
+				}
+			}
+			if err != nil {
+				c.Detail = sentence(err)
+			}
 		case proto.RedisLike(m.Engine):
 			res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
 				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}}})
@@ -771,6 +789,28 @@ func savedKeysOf(ctx context.Context, q db.Querier, snapshot string) int64 {
 		return -1
 	}
 	return *n
+}
+
+// savedOf is what the backup run that made snapshot recorded it saved, or
+// nil when it recorded nothing.
+func savedOf(ctx context.Context, q db.Querier, snapshot string) *proto.BackupSaved {
+	var id uuid.UUID
+	if err := q.QueryRow(ctx, `select id from backup_runs where snapshot_id = $1 order by queued_at desc limit 1`, snapshot).Scan(&id); err != nil {
+		return nil
+	}
+	s, known, err := SavedOf(ctx, q, id)
+	if err != nil || !known {
+		return nil
+	}
+	return &s
+}
+
+// objectsOf is what a MariaDB or MySQL restore found, per database.
+func objectsOf(b *proto.BackupResult) []proto.DBObjects {
+	if b == nil || b.Saved == nil {
+		return nil
+	}
+	return b.Saved.Objects
 }
 
 // OwnersNoneWords is the sentence for a PostgreSQL restore whose tables came

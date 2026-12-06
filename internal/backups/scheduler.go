@@ -10,6 +10,7 @@ package backups
 // take the same one slot per server.
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -508,13 +509,15 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 	case PartVolumes:
 		var vols []services.Volume
 		var raw []byte
-		if err := s.d.Pool.QueryRow(ctx, `select coalesce(settings->'volumes', '[]') from services where id = $1`, r.ServiceID).Scan(&raw); err != nil {
+		var kind, image string
+		if err := s.d.Pool.QueryRow(ctx, `select coalesce(settings->'volumes', '[]'), kind, image from services where id = $1`, r.ServiceID).Scan(&raw, &kind, &image); err != nil {
 			return proto.Job{}, a.name, err
 		}
 		_ = json.Unmarshal(raw, &vols)
 		for _, v := range vols {
 			b.Volumes = append(b.Volumes, deploys.PartVolume(a.env, v))
 		}
+		b.Dump = dumpFirst(kind, image, vols)
 	case PartDatabase:
 		ds, err := databaseSettings(ctx, s.d.Pool, r.ServiceID)
 		if err != nil {
@@ -592,7 +595,19 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 	if res.Backup.MapError != "" {
 		s.d.logf("backups: run %s: the bucket map was not written: %s", r.ID, res.Backup.MapError)
 	}
-	if res.Backup.SQLite || res.Backup.LiveDB != "" {
+	dumped := ""
+	if j.Backup != nil && j.Backup.Dump != nil {
+		// What the helper did about the dump it was asked for (#1428); an
+		// older helper says nothing, and Coverage then says the copy may
+		// not restore.
+		dumped = cmp.Or(res.Backup.Dumped, DumpMissing)
+		if _, err := s.d.Pool.Exec(ctx, `update backup_runs set dump = $2 where id = $1`, r.ID, dumped); err != nil {
+			s.d.logf("backups: could not record the dump of run %s: %v", r.ID, err)
+		}
+	}
+	// A dumped (or stopped) MySQL or MariaDB part needs no "its files were
+	// copied while it ran" note: the dump is in the same restore point.
+	if safe := dumped == DumpDone || dumped == DumpStopped; (res.Backup.SQLite || res.Backup.LiveDB != "") && (!safe || res.Backup.LiveDB != "MySQL") {
 		engine := res.Backup.LiveDB
 		if engine == "" {
 			engine = "SQLite" // an older helper only says sqlite
@@ -604,6 +619,11 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 		if which != "" {
 			if err := SetSaved(ctx, s.d.Pool, r.ID, which, n); err != nil {
 				s.d.logf("backups: could not record saved counts for run %s: %v", r.ID, err)
+			}
+		}
+		if res.Backup.Saved.Objects != nil {
+			if err := SetSavedObjects(ctx, s.d.Pool, r.ID, res.Backup.Saved.Objects); err != nil {
+				s.d.logf("backups: could not record saved objects for run %s: %v", r.ID, err)
 			}
 		}
 	}
@@ -929,4 +949,24 @@ func missedDatabases(b *proto.BackupJob, res *proto.BackupResult) []string {
 		}
 	}
 	return out
+}
+
+// sqlDataPaths are where the MySQL and MariaDB images keep their data.
+var sqlDataPaths = []string{"/var/lib/mysql", "/bitnami/mariadb", "/bitnami/mysql"}
+
+// dumpFirst is the dump a volumes backup of this part takes before its
+// files are copied (#1428): for a MySQL or MariaDB image run as an app
+// part, with its data folder on one of its volumes. Nil for anything else.
+// A database Stackstead runs is backed up by its own dump (its database
+// part), never as files.
+func dumpFirst(kind, image string, vols []services.Volume) *proto.VolumeDump {
+	if kind != "app" || !proto.SQLImage(image) {
+		return nil
+	}
+	for _, v := range vols {
+		if !v.ReadOnly && slices.Contains(sqlDataPaths, v.Path) {
+			return &proto.VolumeDump{Engine: "mysql", Path: v.Path}
+		}
+	}
+	return nil
 }

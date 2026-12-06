@@ -95,6 +95,48 @@ type BackupJob struct {
 	// removes the key NewWrapped's key opens, if any (a cancel, which may
 	// not know the id when an add's answer was lost).
 	KeyID string `json:"keyId,omitempty"`
+	// Dump, with the volumes part of a MySQL or MariaDB app part, has the
+	// helper dump its databases into its data folder before the files are
+	// copied (#1428): files copied while the server runs may not start
+	// again, a dump always loads. An older helper ignores it, and its
+	// result has no Dumped.
+	Dump *VolumeDump `json:"dump,omitempty"`
+}
+
+// VolumeDump is the dump a volumes backup takes first. Path is where the
+// part's data volume is mounted in its container; the dump is written
+// there as DumpFile, so it travels and is restored with the volume.
+type VolumeDump struct {
+	Engine string `json:"engine"` // "mysql": MySQL or MariaDB
+	Path   string `json:"path"`
+}
+
+// DumpFile is the dump's name in the data folder. The server ignores a
+// plain file there.
+const DumpFile = "stackstead-dump.sql"
+
+// What BackupResult.Dumped says of a volumes backup that was asked to dump.
+const (
+	DumpedDump    = "dump"    // dumped while it ran
+	DumpedStopped = "stopped" // not running: its files are whole as they are
+)
+
+// SQLImage reports whether image is MySQL or MariaDB (the official images
+// and those named like them: mariadb, mysql, bitnami/mariadb,
+// mysql/mysql-server, percona), by its last path segment without tag.
+func SQLImage(image string) bool {
+	name := image
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	if i := strings.IndexAny(name, ":@"); i >= 0 {
+		name = name[:i]
+	}
+	switch strings.ToLower(name) {
+	case "mariadb", "mysql", "mysql-server", "percona", "percona-server":
+		return true
+	}
+	return false
 }
 
 // Repo is a restic repository in an S3-compatible bucket. The secret key is
@@ -162,13 +204,17 @@ type RestoreTarget struct {
 	// move's last copy, #546). Only a helper with HelperCaps.MoveRestore
 	// does it.
 	Over bool `json:"over,omitempty"`
+	// Users are a MariaDB or MySQL part's apps' users, made again in the
+	// copy once the dump is loaded; each signs in and reads its tables.
+	Users []MySQLUser `json:"users,omitempty"`
 }
 
 // BackupResult is what a backup job reports.
 type BackupResult struct {
 	SnapshotIDs map[string]string `json:"snapshotIds,omitempty"` // by part
 	// Databases are the PostgreSQL databases a database backup holds
-	// (#733); empty from a helper older than that.
+	// (#733), or a MariaDB or MySQL one's (#96); empty from a helper older
+	// than that.
 	Databases []string `json:"databases,omitempty"`
 	// Kept, on a PostgreSQL restore, are the databases of the part the
 	// restore point does not hold: the copy got their live data, so a
@@ -194,7 +240,11 @@ type BackupResult struct {
 	// LiveDB names the database engine whose files a backed-up volume holds
 	// ("SQLite", "MySQL", "MongoDB", "PostgreSQL"), or "" (#599). Copied while
 	// the app runs, such files may not start again.
-	LiveDB   string `json:"liveDb,omitempty"`
+	LiveDB string `json:"liveDb,omitempty"`
+	// Dumped says how a volumes backup asked to Dump made the database
+	// safe to restore: DumpedDump or DumpedStopped. "" when not asked, or
+	// from an older helper (#1428).
+	Dumped   string `json:"dumped,omitempty"`
 	Settings []byte `json:"settings,omitempty"`
 	// Damage is what a Verify found wrong with the repository, or "".
 	Damage string `json:"damage,omitempty"`
@@ -298,6 +348,33 @@ type BackupSaved struct {
 	Tables int64 `json:"tables,omitempty"`
 	Keys   int64 `json:"keys,omitempty"`
 	Files  int64 `json:"files,omitempty"`
+	// Objects are a MariaDB or MySQL backup's counts per database, read
+	// from the dump as it streamed (#96, decision 0020 section 2); Tables
+	// is their tables added up.
+	Objects []DBObjects `json:"objects,omitempty"`
+}
+
+// DBObjects are what one MariaDB or MySQL database holds.
+type DBObjects struct {
+	Database   string `json:"database"`
+	Tables     int64  `json:"tables"`
+	Views      int64  `json:"views"`
+	Procedures int64  `json:"procedures"`
+	Functions  int64  `json:"functions"`
+	Triggers   int64  `json:"triggers"`
+	Events     int64  `json:"events"`
+	// NotTransactional are its tables that are not InnoDB (MyISAM, Aria):
+	// a dump reads them outside the moment the others are read at.
+	NotTransactional []string `json:"notTransactional,omitempty"`
+}
+
+// MySQLUser is an app's MariaDB or MySQL user that a restore makes again in
+// the copy, as a dump holds no users (#96, #1442.5): the app signs in as
+// before once the copy takes the part's place.
+type MySQLUser struct {
+	Name      string   `json:"name"`
+	Password  string   `json:"password"`
+	Databases []string `json:"databases"`
 }
 
 // Count is a table's rows, or a Redis database's keys.
