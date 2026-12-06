@@ -528,9 +528,10 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 		}
 		var handle []any
 		if r.NoIndex {
-			// Every answer, the password prompt and errors included, tells
-			// search engines to keep out: a pull request's preview (#1306).
-			handle = append(handle, obj{"handler": "headers", "response": obj{"set": obj{"X-Robots-Tag": []string{"noindex"}}, "deferred": true}})
+			// Set first, not deferred, so it is on the response before the
+			// password check or the app answers: search engines keep out of a
+			// pull request's preview (#1306).
+			handle = append(handle, obj{"handler": "headers", "response": obj{"set": obj{"X-Robots-Tag": []string{"noindex"}}}})
 		}
 		switch {
 		case r.RedirectTo != "":
