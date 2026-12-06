@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -137,6 +138,9 @@ func (d *Deps) lastCopy(ctx context.Context, m *move) string {
 		}
 		return "The quiet time on " + m.fromName + " could not begin: " + why
 	}
+	if ctx.Err() != nil {
+		return "The move ended while the quiet time began." // its put back undoes it
+	}
 	d.keepLease(*m)
 
 	parts, err := d.moveParts(ctx, m.env)
@@ -218,6 +222,13 @@ func (d *Deps) keepLease(m move) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
+			}
+			// Only a move still under way is renewed: one that ended is
+			// put back, and its lease must end (#1429 review).
+			var state string
+			if err := d.Pool.QueryRow(ctx, `select state from moves where id = $1`, m.id).Scan(&state); err == nil &&
+				state != moves.StateRunning && state != moves.StateSwitched {
+				return
 			}
 			res, err := d.quietJob(ctx, m.from, proto.MoveQuietJob{MoveID: m.id.String(), Op: proto.MoveQuietRenew})
 			if ctx.Err() != nil {

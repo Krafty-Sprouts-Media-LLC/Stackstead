@@ -355,6 +355,21 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 		}
 		switch q.Op {
 		case proto.MoveQuietUndo:
+			if r.ended.MoveID == q.MoveID && r.ended.Why == "committed" {
+				// The move committed and its parts here are gone: there is
+				// nothing to give back, and saying so would be wrong (#1397).
+				return fail("This move was committed: the app runs on the other server now, so nothing here is given back.")
+			}
+			// Nothing to undo, but the move is over here: an arm for it
+			// that comes after (sent before the undo, answered after) is
+			// refused, so A is never left quiet for a move that ended
+			// (#1429 review).
+			if r.ended.MoveID != q.MoveID {
+				r.ended = leaseEnded{MoveID: q.MoveID, Why: cmpOr(q.Why, "Stackstead ended the quiet time.")}
+				if err := saveJSON(r.StateDir, endedFile, r.ended); err != nil {
+					return fail("Could not keep that the move ended: " + err.Error())
+				}
+			}
 			res.MoveQuiet.Undone = true
 			return res
 		case proto.MoveQuietCommit:
@@ -439,6 +454,11 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 // armLease writes the lease, then makes the environment quiet. Whatever
 // fails is undone before the answer.
 func (r *Reconciler) armLease(ctx context.Context, ex ContainerExec, q *proto.MoveQuietJob, res proto.JobResult, fail func(string) proto.JobResult) proto.JobResult {
+	if r.lease == nil && r.ended.MoveID == q.MoveID {
+		// This move's quiet time already ended here: it is never begun
+		// again (an arm answered after the undo).
+		return fail("This move's quiet time already ended here: " + cmpOr(r.ended.Why, "it was ended."))
+	}
 	if l := r.lease; l != nil {
 		if l.MoveID != q.MoveID {
 			return fail("Another move's quiet time is under way on this server.")

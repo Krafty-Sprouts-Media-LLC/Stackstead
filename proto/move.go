@@ -217,6 +217,10 @@ type MoveLeaseState struct {
 // volumes (HelperCaps.MoveRestore).
 func (h Hello) RestoresOver() bool { return h.Caps != nil && h.Caps.MoveRestore }
 
+// ForwardsMoves reports whether the helper's proxy forwards a route to
+// another server (HelperCaps.MoveForward).
+func (h Hello) ForwardsMoves() bool { return h.Caps != nil && h.Caps.MoveForward }
+
 // HoldsMoveLeases reports whether the helper answers JobMoveQuiet
 // (HelperCaps.MoveLease).
 func (h Hello) HoldsMoveLeases() bool { return h.Caps != nil && h.Caps.MoveLease }

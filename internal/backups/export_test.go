@@ -61,3 +61,15 @@ func (d *Deps) HoldMove(id uuid.UUID) { d.moving.Store(id, true) }
 
 // SetMoveRenew sets how often a move's lease is renewed.
 func SetMoveRenew(d time.Duration) { moveRenewEvery = d }
+
+// SetBeforeSwitch runs fn before a move's switch begins (nil: nothing).
+func SetBeforeSwitch(fn func(ctx context.Context, id uuid.UUID)) {
+	if fn == nil {
+		beforeSwitch = nil
+		return
+	}
+	beforeSwitch = func(ctx context.Context, _ *Deps, id uuid.UUID) { fn(ctx, id) }
+}
+
+// SetMoveRetry sets how long a switched move waits before it is tried again.
+func SetMoveRetry(d time.Duration) { moveRetry = d }

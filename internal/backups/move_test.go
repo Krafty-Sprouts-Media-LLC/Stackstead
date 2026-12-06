@@ -6,6 +6,8 @@ package backups_test
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -15,6 +17,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/movecheck"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -28,6 +32,20 @@ type moveWorld struct {
 	jobsOn map[string][]proto.JobKind // server -> job kinds
 	quiet  []proto.MoveQuietJob       // A's quiet-time jobs, as sent
 	overs  int                        // restores over a copy's volumes
+	// storageWrong, when set, is why the storage fails its check again.
+	storageWrong string
+	storageAsked []uuid.UUID
+	// release lets moves past the hold before their switch.
+	release   chan struct{}
+	released  sync.Once
+	pushesToB []pushToB // what B ran at each push to it
+}
+
+// pushToB is the world as B was told it, at one push.
+type pushToB struct {
+	onB      bool     // the environment is B's
+	running  []string // kinds of the copies B runs
+	switched bool     // the move's switch is written
 }
 
 func newMoveWorld(t *testing.T) *moveWorld {
@@ -51,10 +69,12 @@ func newMoveWorld(t *testing.T) *moveWorld {
 		m.images = append(m.images, tag+" "+name(from, r.server, m.to)+"->"+name(to, r.server, m.to))
 		return nil
 	}
-	// Only copies with something to run are running.
-	r.d.Actual = func(uuid.UUID) (proto.Actual, bool) {
+	// Only copies with something to run are running, and the parts of an
+	// environment on the server.
+	r.d.Actual = func(server uuid.UUID) (proto.Actual, bool) {
 		var a proto.Actual
-		rows, _ := r.pool.Query(context.Background(), `select id from services where restore_of is not null and running_spec is not null`)
+		rows, _ := r.pool.Query(context.Background(), `select s.id from services s join environments e on e.id = s.environment_id
+			where s.running_spec is not null and (s.restore_of is not null or e.server_id = $1)`, server)
 		for rows.Next() {
 			var id uuid.UUID
 			_ = rows.Scan(&id)
@@ -63,9 +83,73 @@ func newMoveWorld(t *testing.T) *moveWorld {
 		rows.Close()
 		return a, true
 	}
+	r.d.MoveStorageOK = func(_ context.Context, ws, from, storage uuid.UUID) error {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.storageAsked = append(m.storageAsked, storage)
+		if ws != r.ws || from != r.server {
+			return errors.New("asked about the wrong workspace or server")
+		}
+		if m.storageWrong != "" {
+			return errors.New(m.storageWrong)
+		}
+		return nil
+	}
+	m.release = make(chan struct{})
+	backups.SetBeforeSwitch(func(ctx context.Context, id uuid.UUID) {
+		for {
+			select {
+			case <-m.release:
+				return
+			case <-ctx.Done():
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+			var state string
+			if m.pool.QueryRow(ctx, `select state from moves where id = $1`, id).Scan(&state) != nil || state != "running" {
+				return
+			}
+		}
+	})
+	backups.SetMoveRetry(0)
+	t.Cleanup(func() { m.letSwitch(); backups.SetBeforeSwitch(nil); backups.SetMoveRetry(time.Minute) })
+	r.d.Push = func(ctx context.Context, server uuid.UUID) error {
+		r.mu.Lock()
+		r.pushed = append(r.pushed, server)
+		r.mu.Unlock()
+		if server != m.to {
+			return nil
+		}
+		var p pushToB
+		_ = r.pool.QueryRow(ctx, `select server_id = $2 from environments where id = $1`, r.env, m.to).Scan(&p.onB)
+		_ = r.pool.QueryRow(ctx, `select exists (select 1 from moves where environment_id = $1 and state in ('switched', 'done'))`, r.env).Scan(&p.switched)
+		rows, _ := r.pool.Query(ctx, `select kind from services where restore_of is not null and running_spec is not null order by kind`)
+		for rows.Next() {
+			var k string
+			_ = rows.Scan(&k)
+			p.running = append(p.running, k)
+		}
+		rows.Close()
+		m.mu.Lock()
+		m.pushesToB = append(m.pushesToB, p)
+		m.mu.Unlock()
+		return nil
+	}
 	m.answer(nil)
 	r.setNow(at(3, 0))
 	return m
+}
+
+// letSwitch lets moves go on past the hold before their switch.
+func (m *moveWorld) letSwitch() { m.released.Do(func() { close(m.release) }) }
+
+// stop stops a move as an owner, and waits for its put back.
+func (m *moveWorld) stop(t *testing.T, id uuid.UUID) {
+	t.Helper()
+	if _, err := m.exec(t, owner, "move.stop", map[string]any{"moveId": id}); err != nil {
+		t.Fatal(err)
+	}
+	m.d.WaitRestores()
 }
 
 func name(id, a, b uuid.UUID) string {
@@ -99,8 +183,13 @@ func (m *moveWorld) answer(more func(server uuid.UUID, j proto.Job) (proto.JobRe
 		}
 		if j.Kind == proto.JobMoveQuiet {
 			res := proto.JobResult{ID: j.ID, OK: true, MoveQuiet: &proto.MoveQuietResult{Quiet: true}}
-			if j.MoveQuiet.Op == proto.MoveQuietUndo {
+			switch j.MoveQuiet.Op {
+			case proto.MoveQuietUndo:
 				res.MoveQuiet = &proto.MoveQuietResult{Undone: true}
+			case proto.MoveQuietDisarm, proto.MoveQuietStill:
+				res.MoveQuiet.Disarmed = true
+			case proto.MoveQuietCommit:
+				res.MoveQuiet.Disarmed, res.MoveQuiet.Committed = true, true
 			}
 			return res, true
 		}
@@ -636,4 +725,510 @@ func TestMoveStopPutsBack(t *testing.T) {
 	if _, err := m.exec(t, owner, "move.stop", map[string]any{"moveId": id}); err == nil {
 		t.Fatal("an ended move was stopped again")
 	}
+}
+
+// Must 2 (#1416): a move starts only with the storage the check gave, and
+// that storage is checked again as it starts.
+func TestMoveStartsOnlyWithTheStorageCheckedAgain(t *testing.T) {
+	m := newMoveWorld(t)
+	ctx := context.Background()
+	m.storageWrong = "the backup storage it was to use is on apps-01. Use storage that is not on this server"
+	_, err := m.d.StartMove(ctx, backups.MoveInput{WorkspaceID: m.ws, EnvID: m.env, To: m.to, StorageID: m.st})
+	if err == nil || !strings.Contains(err.Error(), "The move did not start: The backup storage it was to use is on apps-01") {
+		t.Fatalf("a storage that fails its check again = %v", err)
+	}
+	if _, err := m.d.StartMove(ctx, backups.MoveInput{WorkspaceID: m.ws, EnvID: m.env, To: m.to}); err == nil || !strings.Contains(err.Error(), "no backup storage") {
+		t.Fatalf("no storage = %v", err)
+	}
+	var n int
+	_ = m.pool.QueryRow(ctx, `select count(*) from moves`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d moves were written", n)
+	}
+
+	// The button: the check runs again; a refusal starts nothing, and a
+	// move that starts travels through the storage the check gave.
+	m.storageWrong = ""
+	var checks int
+	report := movecheck.Report{Refusals: []string{"Shop is being restored. Wait for it to end."}}
+	m.d.CheckMove = func(_ context.Context, ws, env, to uuid.UUID) (movecheck.Report, error) {
+		checks++
+		if ws != m.ws || env != m.env || to != m.to {
+			t.Errorf("checked %s %s %s", ws, env, to)
+		}
+		return report, nil
+	}
+	in := map[string]any{"environmentId": m.env, "to": m.to}
+	if _, err := m.exec(t, developer, "move.start", in); err == nil {
+		t.Fatal("a developer started a move")
+	}
+	if _, err := m.exec(t, owner, "move.start", in); err == nil || !strings.Contains(err.Error(), "being restored") {
+		t.Fatalf("a move the check refuses = %v", err)
+	}
+	report = movecheck.Report{Storage: m.st, ToName: "apps-02", Quiet: 120}
+	out, err := m.exec(t, owner, "move.start", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checks != 2 {
+		t.Fatalf("the check ran %d times, want each press", checks)
+	}
+	id := out["id"].(uuid.UUID)
+	var storage string
+	var quiet int64
+	if err := m.pool.QueryRow(ctx, `select detail->>'storage', (detail->>'quietMs')::bigint from moves where id = $1`, id).Scan(&storage, &quiet); err != nil {
+		t.Fatal(err)
+	}
+	if storage != m.st.String() || quiet != 120000 {
+		t.Fatalf("the move travels through %s with quiet %d ms", storage, quiet)
+	}
+	m.mu.Lock()
+	asked := slices.Clone(m.storageAsked)
+	m.mu.Unlock()
+	if len(asked) != 2 || asked[1] != m.st {
+		t.Fatalf("storage checked again = %v", asked)
+	}
+	if r := m.wait(t, id); r.state != "running" || r.step != backups.MoveStepRestored {
+		t.Fatalf("the started move = %+v", r)
+	}
+	m.stop(t, id)
+}
+
+// waitEnd ticks until the move is done, failed or put back, or has
+// switched and holds still with error set (needs attention).
+func (m *moveWorld) waitEnd(t *testing.T, id uuid.UUID, attention bool) moveRow {
+	t.Helper()
+	for range 1000 {
+		m.tick(t, m.getNow())
+		r := m.row(t, id)
+		if attention && r.state == "switched" && r.err != "" {
+			return r // its lease is still renewed: nothing to wait for
+		}
+		if r.state == "done" || r.state == "failed" || r.state == "put_back" {
+			m.d.WaitRestores()
+			return m.row(t, id)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("the move did not end: %+v", m.row(t, id))
+	return moveRow{}
+}
+
+func (m *moveWorld) serverOf(t *testing.T) uuid.UUID {
+	t.Helper()
+	var s uuid.UUID
+	if err := m.pool.QueryRow(context.Background(), `select server_id from environments where id = $1`, m.env).Scan(&s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// The switch: A is disarmed and asked once more, B's copies become the
+// parts in one transaction, A is told, and the move is done once the parts
+// run on B. Must 1 (#1416): until the switch is written, B runs nothing of
+// the app, only the database copies.
+func TestMoveSwitchesToTheNewServer(t *testing.T) {
+	m := newMoveWorld(t)
+	ctx := context.Background()
+	id := m.start(t)
+	if r := m.wait(t, id); r.step != backups.MoveStepRestored {
+		t.Fatalf("move = %+v", r)
+	}
+	var restore uuid.UUID
+	var vols map[string]string
+	{
+		r := m.row(t, id)
+		restore = *r.restore
+		if err := m.pool.QueryRow(ctx, `select coalesce(jsonb_object_agg(k, v), '{}') from restores r,
+			jsonb_array_elements(r.detail->'members') mb, jsonb_each_text(mb->'volumes') as x(k, v) where r.id = $1`, restore).Scan(&vols); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(vols) != 2 {
+		t.Fatalf("the copy's volumes = %v", vols)
+	}
+	m.letSwitch()
+	got := m.waitEnd(t, id, false)
+	if got.state != "done" || got.step != backups.MoveStepDone || got.err != "" {
+		t.Fatalf("move = %+v", got)
+	}
+	if s := m.serverOf(t); s != m.to {
+		t.Fatal("the environment is not on B")
+	}
+	// Each part runs B's volumes, as its settings name them.
+	for _, svc := range []uuid.UUID{m.notes, m.db} {
+		ds, err := deploys.RunningOf(ctx, m.pool, m.d.Box, svc)
+		if err != nil || ds == nil {
+			t.Fatalf("running %s = %v %v", svc, ds, err)
+		}
+		for _, v := range ds.Volumes {
+			if !slices.Contains(slices.Collect(maps.Values(vols)), v.Volume) {
+				t.Fatalf("%s runs %s, not B's copy %v", ds.Name, v.Volume, vols)
+			}
+		}
+	}
+	var setting string
+	_ = m.pool.QueryRow(ctx, `select settings->'volumes'->0->>'name' from services where id = $1`, m.notes).Scan(&setting)
+	if !slices.Contains(slices.Collect(maps.Values(vols)), deploys.VolumeName(m.env, setting)) {
+		t.Fatalf("notes' settings name %s", setting)
+	}
+	if n := m.copies(t); n != 0 {
+		t.Fatalf("copies = %d", n)
+	}
+	var state string
+	_ = m.pool.QueryRow(ctx, `select state from restores where id = $1`, restore).Scan(&state)
+	if state != backups.RestoreApplied {
+		t.Fatalf("the move's restore = %s", state)
+	}
+	ops := m.quietOps()
+	want := []string{proto.MoveQuietArm, proto.MoveQuietRenew, proto.MoveQuietDisarm, proto.MoveQuietStill, proto.MoveQuietCommit}
+	var seen []string
+	for _, o := range ops {
+		if len(seen) == 0 || seen[len(seen)-1] != o {
+			seen = append(seen, o)
+		}
+	}
+	for _, w := range want {
+		if !slices.Contains(seen, w) {
+			t.Fatalf("quiet ops = %v, want each of %v", ops, want)
+		}
+	}
+	if slices.Contains(ops, proto.MoveQuietUndo) {
+		t.Fatalf("quiet ops = %v", ops)
+	}
+	if slices.Index(ops, proto.MoveQuietStill) > slices.Index(ops, proto.MoveQuietCommit) || slices.Index(ops, proto.MoveQuietDisarm) > slices.Index(ops, proto.MoveQuietStill) {
+		t.Fatalf("quiet ops out of order = %v", ops)
+	}
+	// Must 1: before the switch, B was never told to run a part of the app.
+	m.mu.Lock()
+	pushes := slices.Clone(m.pushesToB)
+	m.mu.Unlock()
+	after := false
+	for _, p := range pushes {
+		if p.switched {
+			after = after || p.onB
+			continue
+		}
+		if p.onB {
+			t.Fatal("the environment was B's before the switch")
+		}
+		for _, k := range p.running {
+			if k != "database" {
+				t.Fatalf("B ran a copy of a %s part before the switch", k)
+			}
+		}
+	}
+	if !after {
+		t.Fatal("B was never told to run the parts after the switch")
+	}
+	var committed bool
+	var switchedAt, until time.Time
+	if err := m.pool.QueryRow(ctx, `select (detail->>'committed')::boolean, (detail->>'switchedAt')::timestamptz, (detail->>'forwardUntil')::timestamptz
+		from moves where id = $1`, id).Scan(&committed, &switchedAt, &until); err != nil {
+		t.Fatal(err)
+	}
+	if !committed || until.Sub(switchedAt) != backups.MoveForwardFor {
+		t.Fatalf("committed %v, forwards %v", committed, until.Sub(switchedAt))
+	}
+	var n int
+	_ = m.pool.QueryRow(ctx, `select count(*) from activity where action = 'move.done' and summary like 'Moved % to apps-02. The old copy on % is kept until you remove it%'`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("activity = %d", n)
+	}
+	// The lock is let go: a deploy or backup of the environment may run.
+	var open int
+	_ = m.pool.QueryRow(ctx, `select count(*) from moves where environment_id = $1 and state in ('running', 'switched', 'choose')`, m.env).Scan(&open)
+	if open != 0 {
+		t.Fatal("the environment is still locked")
+	}
+	// Stop after the switch puts nothing back.
+	if _, err := m.exec(t, owner, "move.stop", map[string]any{"moveId": id}); err == nil {
+		t.Fatal("a move was stopped after its switch")
+	}
+	// The forward ends at its time: A gets its state again, once.
+	m.mu.Lock()
+	m.pushed = nil
+	m.mu.Unlock()
+	m.setNow(until.Add(time.Minute))
+	m.tick(t, m.getNow())
+	m.tick(t, m.getNow())
+	var ended bool
+	_ = m.pool.QueryRow(ctx, `select coalesce((detail->>'forwardEnded')::boolean, false) from moves where id = $1`, id).Scan(&ended)
+	m.mu.Lock()
+	toA := 0
+	for _, s := range m.pushed {
+		if s == m.server {
+			toA++
+		}
+	}
+	m.mu.Unlock()
+	if !ended || toA != 1 {
+		t.Fatalf("forward ended %v, pushes to A %d", ended, toA)
+	}
+}
+
+// A quiet time that ended before the disarm, or a Redis part that
+// restarted or was not paused again in time, never switches: writes may
+// have reached A, so the move puts back.
+func TestMoveSwitchPutsBackWhenANoLongerQuiet(t *testing.T) {
+	redis := uuid.NewString()
+	for _, c := range []struct {
+		name          string
+		disarm, still *proto.MoveQuietResult
+		words         string
+	}{
+		{"lease ran out", &proto.MoveQuietResult{NotQuiet: "the lease ran out at 03:20"}, nil, "ended before the switch, so writes may have reached it: the lease ran out at 03:20"},
+		{"not disarmed", &proto.MoveQuietResult{Quiet: true}, nil, "was not disarmed"},
+		{"redis restarted", nil, &proto.MoveQuietResult{Quiet: true, Disarmed: true, Redis: []proto.MoveQuietRedis{{ServiceID: redis, RunID: "r2", ArmRunID: "r1"}}}, "restarted during the quiet time"},
+		{"redis pause late", nil, &proto.MoveQuietResult{Quiet: true, Disarmed: true, Redis: []proto.MoveQuietRedis{{ServiceID: redis, RunID: "r1", ArmRunID: "r1", AgeMs: 26000}}}, "not paused again in time"},
+		{"redis gone", nil, &proto.MoveQuietResult{Quiet: true, Disarmed: true}, "no longer paused"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMoveWorld(t)
+			m.answer(func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+				if j.MoveQuiet == nil {
+					return proto.JobResult{}, false
+				}
+				switch j.MoveQuiet.Op {
+				case proto.MoveQuietDisarm:
+					if c.disarm != nil {
+						return proto.JobResult{ID: j.ID, OK: true, MoveQuiet: c.disarm}, true
+					}
+					return proto.JobResult{ID: j.ID, OK: true, MoveQuiet: &proto.MoveQuietResult{Quiet: true, Disarmed: true,
+						Redis: []proto.MoveQuietRedis{{ServiceID: redis, RunID: "r1", ArmRunID: "r1", AgeMs: 100}}}}, true
+				case proto.MoveQuietStill:
+					return proto.JobResult{ID: j.ID, OK: true, MoveQuiet: c.still}, true
+				}
+				return proto.JobResult{}, false
+			})
+			id := m.start(t)
+			m.letSwitch()
+			got := m.waitEnd(t, id, false)
+			if got.state != "failed" || !strings.Contains(got.err, c.words) {
+				t.Fatalf("move = %+v", got)
+			}
+			if s := m.serverOf(t); s != m.server {
+				t.Fatal("the environment left A")
+			}
+			if ops := m.quietOps(); slices.Contains(ops, proto.MoveQuietCommit) || ops[len(ops)-1] != proto.MoveQuietUndo {
+				t.Fatalf("quiet ops = %v", ops)
+			}
+			if n := m.copies(t); n != 0 {
+				t.Fatalf("copies = %d", n)
+			}
+		})
+	}
+}
+
+// Stop and the switch never both win: a Stop that takes the move's row
+// first leaves the environment on A.
+func TestMoveStoppedJustBeforeTheSwitchNeverSwitches(t *testing.T) {
+	m := newMoveWorld(t)
+	m.answer(func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.MoveQuiet == nil || j.MoveQuiet.Op != proto.MoveQuietStill {
+			return proto.JobResult{}, false
+		}
+		var id uuid.UUID
+		_ = m.pool.QueryRow(context.Background(), `select id from moves`).Scan(&id)
+		if _, err := m.exec(t, owner, "move.stop", map[string]any{"moveId": id}); err != nil {
+			t.Error(err)
+		}
+		return proto.JobResult{ID: j.ID, OK: true, MoveQuiet: &proto.MoveQuietResult{Quiet: true, Disarmed: true}}, true
+	})
+	id := m.start(t)
+	m.letSwitch()
+	got := m.waitEnd(t, id, false)
+	if got.state != "failed" || !strings.HasPrefix(got.err, "Stopped by ") {
+		t.Fatalf("move = %+v", got)
+	}
+	if s := m.serverOf(t); s != m.server {
+		t.Fatal("the environment left A")
+	}
+	if ops := m.quietOps(); slices.Contains(ops, proto.MoveQuietCommit) || !slices.Contains(ops, proto.MoveQuietUndo) {
+		t.Fatalf("quiet ops = %v", ops)
+	}
+}
+
+// Must 3 (#1397): a commit A refuses after a restart ("writes may have
+// reached it") is never read as a put back. The switch stands, the move
+// says it needs attention and tries again, and ends once A takes it.
+func TestMoveCommitRefusedAfterTheSwitchIsNeverAPutBack(t *testing.T) {
+	m := newMoveWorld(t)
+	var refuse sync.Mutex
+	refusing := true
+	pushFails := true
+	push := m.d.Push
+	m.d.Push = func(ctx context.Context, server uuid.UUID) error {
+		refuse.Lock()
+		fail := pushFails && server == m.server
+		refuse.Unlock()
+		if fail {
+			var switched bool
+			_ = m.pool.QueryRow(ctx, `select exists (select 1 from moves where state = 'switched')`).Scan(&switched)
+			if switched {
+				return errors.New("the server is not connected")
+			}
+		}
+		return push(ctx, server)
+	}
+	m.answer(func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		refuse.Lock()
+		defer refuse.Unlock()
+		if j.MoveQuiet != nil && j.MoveQuiet.Op == proto.MoveQuietCommit && refusing {
+			return proto.JobResult{ID: j.ID, OK: false, Message: "This server holds no quiet time for this move, so writes may have reached it."}, true
+		}
+		return proto.JobResult{}, false
+	})
+	id := m.start(t)
+	m.letSwitch()
+	got := m.waitEnd(t, id, true)
+	if got.state != "switched" || !strings.Contains(got.err, "needs attention") || !strings.Contains(got.err, "writes may have reached it") ||
+		!strings.Contains(got.err, "Could not send main-01 its new state: The server is not connected.") {
+		t.Fatalf("move = %+v", got)
+	}
+	if s := m.serverOf(t); s != m.to {
+		t.Fatal("the switch was undone")
+	}
+	if ops := m.quietOps(); slices.Contains(ops, proto.MoveQuietUndo) {
+		t.Fatalf("A was told to undo after the switch: %v", ops)
+	}
+	// Tried again, round after round, until A takes it.
+	refuse.Lock()
+	refusing, pushFails = false, false
+	refuse.Unlock()
+	got = m.waitEnd(t, id, false)
+	if got.state != "done" || got.err != "" {
+		t.Fatalf("move = %+v", got)
+	}
+	if ops := m.quietOps(); slices.Contains(ops, proto.MoveQuietUndo) {
+		t.Fatalf("A was told to undo after the switch: %v", ops)
+	}
+}
+
+// stopNow stops the open move as an owner, from inside a helper's answer.
+func (m *moveWorld) stopNow(t *testing.T) {
+	var id uuid.UUID
+	_ = m.pool.QueryRow(context.Background(), `select id from moves where state = 'running'`).Scan(&id)
+	if _, err := m.exec(t, owner, "move.stop", map[string]any{"moveId": id}); err != nil {
+		t.Error(err)
+	}
+}
+
+// #1429 review: Stop while A is being armed. The put back waits for the
+// arm's answer, then undoes it; nothing renews the lease after, and the
+// move never goes on.
+func TestMoveStoppedWhileAIsArmedUndoesTheArm(t *testing.T) {
+	m := newMoveWorld(t)
+	var once sync.Once
+	var mu sync.Mutex
+	var seen []string // the order the arm and the undo reached A
+	// The arm is slow on its way to A: Stop comes meanwhile.
+	m.d.Jobs = slowJobs{inner: m.d.Jobs, before: func(j proto.Job) {
+		if j.MoveQuiet != nil && j.MoveQuiet.Op == proto.MoveQuietArm {
+			once.Do(func() {
+				m.stopNow(t)
+				time.Sleep(100 * time.Millisecond)
+			})
+		}
+	}}
+	m.answer(func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.MoveQuiet != nil && (j.MoveQuiet.Op == proto.MoveQuietArm || j.MoveQuiet.Op == proto.MoveQuietUndo) {
+			mu.Lock()
+			seen = append(seen, j.MoveQuiet.Op)
+			mu.Unlock()
+		}
+		return proto.JobResult{}, false
+	})
+	id := m.start(t)
+	got := m.waitEnd(t, id, false)
+	if got.state != "failed" || !strings.HasPrefix(got.err, "Stopped by ") {
+		t.Fatalf("move = %+v", got)
+	}
+	mu.Lock()
+	order := slices.Clone(seen)
+	mu.Unlock()
+	if !slices.Equal(order, []string{proto.MoveQuietArm, proto.MoveQuietUndo}) {
+		t.Fatalf("A saw %v, want the undo after the arm", order)
+	}
+	ops := m.quietOps()
+	if len(ops) < 2 || ops[0] != proto.MoveQuietArm || ops[len(ops)-1] != proto.MoveQuietUndo {
+		t.Fatalf("quiet ops = %v, want the arm undone last", ops)
+	}
+	n := len(m.quietOps())
+	time.Sleep(150 * time.Millisecond) // several renewal periods
+	if after := m.quietOps(); len(after) != n {
+		t.Fatalf("the lease was renewed after the put back: %v", after)
+	}
+	if n := m.copies(t); n != 0 {
+		t.Fatalf("copies = %d", n)
+	}
+	if s := m.serverOf(t); s != m.server {
+		t.Fatal("the environment left A")
+	}
+}
+
+// #1429 review: Stop during the last restore. Nothing makes copies on B
+// again after the put back removed them.
+func TestMoveStoppedDuringTheLastRestoreLeavesNothingOnB(t *testing.T) {
+	m := newMoveWorld(t)
+	var once sync.Once
+	// The last restore of the files over their copy is stopped while it
+	// is on its way to B.
+	m.d.Jobs = slowJobs{inner: m.d.Jobs, server: m.to, before: func(j proto.Job) {
+		if j.Kind == proto.JobBackupRestore && j.Backup.Into != nil && j.Backup.Into.Over {
+			once.Do(func() {
+				m.stopNow(t)
+				time.Sleep(100 * time.Millisecond)
+			})
+		}
+	}}
+	id := m.start(t)
+	got := m.waitEnd(t, id, false)
+	if got.state != "failed" || !strings.HasPrefix(got.err, "Stopped by ") {
+		t.Fatalf("move = %+v", got)
+	}
+	time.Sleep(100 * time.Millisecond)
+	m.d.WaitRestores()
+	if n := m.copies(t); n != 0 {
+		t.Fatalf("copies = %d", n)
+	}
+	var running int
+	_ = m.pool.QueryRow(context.Background(), `select count(*) from services where restore_of is not null and running_spec is not null`).Scan(&running)
+	if running != 0 {
+		t.Fatalf("%d copies run on B", running)
+	}
+	on := m.on("B")
+	last := slices.Index(on, proto.JobVolumeRemove)
+	for i := len(on) - 1; i >= 0; i-- {
+		if on[i] == proto.JobVolumeRemove {
+			last = i
+			break
+		}
+	}
+	if last < 0 {
+		t.Fatalf("B's copies' volumes were not removed: %v", on)
+	}
+	for _, k := range on[last+1:] {
+		if k == proto.JobBackupRestore {
+			t.Fatalf("B restored again after the put back: %v", on)
+		}
+	}
+	if ops := m.quietOps(); ops[len(ops)-1] != proto.MoveQuietUndo {
+		t.Fatalf("quiet ops = %v", ops)
+	}
+}
+
+// slowJobs runs before ahead of each job (to server, when set), outside
+// the fake helper's lock: a job slow on its way.
+type slowJobs struct {
+	inner  backups.Jobs
+	server uuid.UUID
+	before func(proto.Job)
+}
+
+func (s slowJobs) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, logs func(proto.JobLog)) (proto.JobResult, error) {
+	if s.server == uuid.Nil || s.server == server {
+		s.before(j)
+	}
+	return s.inner.RunJob(ctx, server, j, logs)
 }

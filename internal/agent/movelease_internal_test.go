@@ -330,6 +330,17 @@ func TestDisarmedLeaseWaitsAndCommitNeverUndoes(t *testing.T) {
 	if w.leaseOnDisk() || w.d.unpause != 0 {
 		t.Fatalf("after the parts left: lease %v unpauses %d", w.leaseOnDisk(), w.d.unpause)
 	}
+	// #1397 item 1: with the lease gone, an undo is still refused, also
+	// after a restart, and a repeated commit is still taken (item 5).
+	for range 2 {
+		if res := w.job(proto.MoveQuietUndo, proto.MoveQuietJob{}); res.OK || res.MoveQuiet.Undone || !strings.Contains(res.Message, "was committed") {
+			t.Fatalf("undo after the committed lease ended: %+v", res)
+		}
+		if res := w.job(proto.MoveQuietCommit, proto.MoveQuietJob{}); !res.OK || !res.MoveQuiet.Committed {
+			t.Fatalf("a repeated commit: %+v", res)
+		}
+		w.restart()
+	}
 }
 
 func TestLapsedPauseAnswersNotQuiet(t *testing.T) {
@@ -450,5 +461,34 @@ func TestQuietStopDoesNotRaceAHeal(t *testing.T) {
 	}
 	if w.d.running("files") {
 		t.Fatal("a heal running during the arm started the part the quiet time stopped")
+	}
+}
+
+// #1429 review: an undo that reaches the helper before the arm it was sent
+// after (the move was stopped while A was being armed) ends the move here:
+// the arm is then refused and nothing is made quiet, also after a restart.
+func TestArmAfterTheMoveEndedIsRefused(t *testing.T) {
+	w := newLeaseWorld(t)
+	if res := w.job(proto.MoveQuietUndo, proto.MoveQuietJob{Why: "Stopped by o@example.com."}); !res.OK || !res.MoveQuiet.Undone {
+		t.Fatalf("undo with no lease: %+v", res)
+	}
+	armJob := proto.MoveQuietJob{App: "Shop", To: "B", From: "A", ForMs: (10 * time.Minute).Milliseconds(),
+		Redis: []proto.DBRef{{ServiceID: "cache", Engine: "redis"}}, Stop: []string{"files"}, Services: []string{"cache", "files", "web"}}
+	res := w.job(proto.MoveQuietArm, armJob)
+	if res.OK || !strings.Contains(res.Message, "already ended here: Stopped by o@example.com.") {
+		t.Fatalf("arm after the undo: %+v", res)
+	}
+	if w.d.paused || !w.d.running("files") || w.leaseOnDisk() {
+		t.Fatalf("after a refused arm: paused %v files %v lease %v", w.d.paused, w.d.running("files"), w.leaseOnDisk())
+	}
+	w.restart()
+	if res := w.job(proto.MoveQuietArm, armJob); res.OK {
+		t.Fatal("an arm after the undo was taken after a restart")
+	}
+	// Another move arms as before.
+	q := armJob
+	q.MoveID, q.Op = "m2", proto.MoveQuietArm
+	if res := w.r.RunJob(context.Background(), proto.Job{ID: "j", Kind: proto.JobMoveQuiet, MoveQuiet: &q}); !res.OK || !res.MoveQuiet.Quiet {
+		t.Fatalf("another move's arm: %+v", res)
 	}
 }

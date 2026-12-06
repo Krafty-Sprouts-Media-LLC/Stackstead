@@ -182,6 +182,8 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		fn   func(context.Context, time.Time) error
 	}{
 		{"putting back moves a restart cut short", s.d.putBackCutShort},
+		{"carrying on moves that switched", s.d.finishSwitched},
+		{"ending the forwards of moved apps", s.d.endForwards},
 		{"queueing due backups", s.queueDue},
 		{"skipping stale runs", s.skipStale},
 		{"freeing servers that dropped mid-run", s.freeDropped},

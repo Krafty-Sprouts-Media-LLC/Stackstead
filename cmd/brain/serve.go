@@ -117,6 +117,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	if err != nil {
 		return fmt.Errorf("internal certificate authority: %w", err)
 	}
+	moveCerts := &pki.PEMCache{CA: ca} // a moved app's new server's name for the forwarded leg (#546)
 	// The installer checks HTTPS against this file instead of switching checks off.
 	if err := os.WriteFile(filepath.Join(cfg.DataDir, "ca.pem"), ca.CertPEM(), 0o644); err != nil {
 		return fmt.Errorf("write ca.pem: %w", err)
@@ -327,6 +328,29 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Certs: func(ctx context.Context, q db.Querier, id uuid.UUID) ([]proto.CertBundle, error) {
 			return certs.Bundles(ctx, q, id)
 		},
+		// A moved app's addresses, forwarded from the server it left to
+		// the one it moved to, checked against Stackstead's own authority
+		// (#546).
+		Forwards: func(ctx context.Context, q db.Querier, id uuid.UUID) ([]proto.Route, []proto.CertBundle, error) {
+			now := time.Now()
+			routes, err := domains.MoveForwards(ctx, q, id, now)
+			if err != nil {
+				return nil, nil, err
+			}
+			for i := range routes {
+				routes[i].Forward.CAPEM = string(ca.CertPEM())
+			}
+			here, err := domains.MovedTo(ctx, q, id, now)
+			if err != nil || !here {
+				return routes, nil, err
+			}
+			name := domains.MoveServerName(id)
+			cert, key, err := moveCerts.Get(name)
+			if err != nil {
+				return nil, nil, err
+			}
+			return routes, []proto.CertBundle{{Hosts: []string{name}, CertPEM: cert, KeyPEM: key}}, nil
+		},
 		OnActual: func(ctx context.Context, id uuid.UUID, a proto.Actual) {
 			// A main address that started or stopped working over HTTPS
 			// changes where the app's other addresses send visitors (#1089).
@@ -484,8 +508,10 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	reacher = &reach.Checker{Pool: pool, Alerts: alertEngine, Gate: gate, Actual: engine.Actual, Logf: logf}
 	go reacher.Run(runCtx)
 	go uptime.Run(runCtx, pool, &uptime.Prober{Pool: pool, Alerts: alertEngine, Gate: gate, Cause: rules.SiteCause}, logf)
+	moveChecker := &movecheck.Checker{Pool: pool, Jobs: engine, Hello: hub.Hello}
 	backupDeps := &backups.Deps{Pool: pool, Box: box, Jobs: engine, Online: hub.Connected, Now: time.Now, Logf: logf,
 		Notify: &alerts.Backups{E: alertEngine}, Actual: engine.Actual, CopyImage: engine.CopyRunning,
+		CheckMove: moveChecker.Check, MoveStorageOK: moveChecker.StorageOK, SyncDNS: func(context.Context) { certs.SyncSoon() },
 		Push: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) },
 		Deploy: func(ctx context.Context, ws uuid.UUID, actor actions.Actor, ids []uuid.UUID) error {
 			// A restore's volume switch, deployed like any change; it waits
@@ -564,7 +590,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, HelperLink: helperLink(hub), HelperAnswersIn: hub.AnswersIn, HelperRefused: helperRefused(pool, helperRefusals), TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
-		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Moves: &movecheck.Checker{Pool: pool, Jobs: engine, Hello: hub.Hello}, OwnLog: o.OwnLog, OwnSecrets: ownSecrets(cfg), Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, FilesUploadMax: cfg.FilesUploadMax, HelperUpdates: rollout,
+		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Moves: moveChecker, OwnLog: o.OwnLog, OwnSecrets: ownSecrets(cfg), Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, FilesUploadMax: cfg.FilesUploadMax, HelperUpdates: rollout,
 		Updates: updates, Updater: updater, UpdateBackupSet: platform.Configured,
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,

@@ -24,6 +24,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -66,6 +67,16 @@ type moveDetail struct {
 	Armed bool `json:"armed,omitempty"`
 	// LastRuns are step 5's last backups, as Runs.
 	LastRuns map[string]uuid.UUID `json:"lastRuns,omitempty"`
+	// Disarmed is set before 7b asks A's helper to disarm its lease;
+	// RunIDs are the Redis-like parts' run_ids it read then.
+	Disarmed bool              `json:"disarmed,omitempty"`
+	RunIDs   map[string]string `json:"runIds,omitempty"`
+	// SwitchedAt is when 7b's switch was written, and ForwardUntil when A
+	// stops forwarding the environment's addresses to B at the latest.
+	SwitchedAt   *time.Time `json:"switchedAt,omitempty"`
+	ForwardUntil *time.Time `json:"forwardUntil,omitempty"`
+	// Committed is set once A's helper acknowledged the switch.
+	Committed bool `json:"committed,omitempty"`
 }
 
 // MoveInput starts a move.
@@ -85,10 +96,32 @@ type MoveInput struct {
 var ErrMoveOpen = errors.New("this environment is already moving")
 
 // StartMove records a move as running and starts its copy in the
-// background. The checks before it (movecheck) are the caller's.
+// background. The checks before it (movecheck) are the caller's, but the
+// storage is checked again here: the move uses only one the check gave
+// and that still passes (#1416).
 func (d *Deps) StartMove(ctx context.Context, in MoveInput) (uuid.UUID, error) {
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	id, err := d.startMove(ctx, tx, in)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		d.moving.Delete(id)
+		return uuid.Nil, err
+	}
+	d.goRestore(func(ctx context.Context) { d.runMove(ctx, id) })
+	return id, nil
+}
+
+// startMove writes the move's row through q; the caller starts runMove
+// once q commits.
+func (d *Deps) startMove(ctx context.Context, q db.Querier, in MoveInput) (uuid.UUID, error) {
 	var from *uuid.UUID
-	err := d.Pool.QueryRow(ctx, `select server_id from environments where workspace_id = $1 and id = $2`, in.WorkspaceID, in.EnvID).Scan(&from)
+	err := q.QueryRow(ctx, `select server_id from environments where workspace_id = $1 and id = $2`, in.WorkspaceID, in.EnvID).Scan(&from)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, ErrNotFound
 	}
@@ -98,13 +131,22 @@ func (d *Deps) StartMove(ctx context.Context, in MoveInput) (uuid.UUID, error) {
 	if from == nil || *from == in.To {
 		return uuid.Nil, actions.Invalid("It runs there already, or on no server yet.")
 	}
+	if in.StorageID == uuid.Nil {
+		return uuid.Nil, actions.Invalid("The move has no backup storage to travel through. Check the move again.")
+	}
+	if d.MoveStorageOK == nil {
+		return uuid.Nil, errors.New("moves are not set up on this control server")
+	}
+	if err := d.MoveStorageOK(ctx, in.WorkspaceID, *from, in.StorageID); err != nil {
+		return uuid.Nil, actions.Invalid("The move did not start: " + sentence(err))
+	}
 	id := uuid.Must(uuid.NewV7())
 	// Held before the row exists, so the put back of moves a restart cut
 	// short never takes this one for such a move.
 	d.moving.Store(id, true)
 	detail, _ := json.Marshal(moveDetail{Storage: in.StorageID, QuietMs: in.Quiet.Milliseconds()})
 	now := d.now()
-	if _, err := d.Pool.Exec(ctx, `insert into moves (id, workspace_id, environment_id, from_server, to_server, state, step, detail, created_by, created_at, updated_at)
+	if _, err := q.Exec(ctx, `insert into moves (id, workspace_id, environment_id, from_server, to_server, state, step, detail, created_by, created_at, updated_at)
 		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
 		id, in.WorkspaceID, in.EnvID, *from, in.To, moves.StateRunning, MoveStepBackup, detail, in.By, now); err != nil {
 		d.moving.Delete(id)
@@ -114,9 +156,6 @@ func (d *Deps) StartMove(ctx context.Context, in MoveInput) (uuid.UUID, error) {
 		}
 		return uuid.Nil, err
 	}
-	// The move stays held once its copy is done: the steps after it go on
-	// in this process. Putting back lets it go.
-	d.goRestore(func(ctx context.Context) { d.runMove(ctx, id) })
 	return id, nil
 }
 
@@ -201,8 +240,30 @@ func (d *Deps) moveParts(ctx context.Context, env uuid.UUID) ([]movePart, error)
 
 func runKey(svc uuid.UUID, part string) string { return svc.String() + "/" + part }
 
-// runMove runs the copy, steps 1 to 4, and puts back on the first failure.
-func (d *Deps) runMove(ctx context.Context, id uuid.UUID) {
+// moveRun is one move's steps running in this process.
+type moveRun struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// runMove runs the move's steps and puts back on the first failure before
+// the switch. A put back from elsewhere (Stop, the lease ending) cancels
+// it and waits for it to end before it undoes anything, so no step of it
+// runs after: no arm after the undo, no copy made again after the discard.
+func (d *Deps) runMove(parent context.Context, id uuid.UUID) {
+	ctx, cancel := context.WithCancel(parent)
+	run := &moveRun{cancel: cancel, done: make(chan struct{})}
+	d.moveRuns.Store(id, run)
+	finished := false
+	finish := func() {
+		if !finished {
+			finished = true
+			d.moveRuns.CompareAndDelete(id, run)
+			cancel()
+			close(run.done)
+		}
+	}
+	defer finish()
 	m, err := d.loadMove(ctx, id)
 	if err != nil {
 		// Let go, so the next tick puts it back (#1416).
@@ -214,8 +275,29 @@ func (d *Deps) runMove(ctx context.Context, id uuid.UUID) {
 	if why == "" {
 		why = d.lastCopy(ctx, &m)
 	}
-	if why != "" {
-		d.PutBackMove(ctx, id, why)
+	switched := false
+	if why == "" {
+		why, switched = d.switchMove(ctx, &m)
+	}
+	switch {
+	case switched:
+		defer d.letGoSwitched(id)
+		d.finishMove(ctx, id)
+	case why != "":
+		finish()
+		d.PutBackMove(parent, id, why)
+	default:
+		d.moving.Delete(id) // ended meanwhile
+	}
+}
+
+// endRun cancels a move's steps running in this process and waits for
+// them to end. It never runs from the steps themselves.
+func (d *Deps) endRun(id uuid.UUID) {
+	if v, ok := d.moveRuns.Load(id); ok {
+		r := v.(*moveRun)
+		r.cancel()
+		<-r.done
 	}
 }
 
@@ -481,21 +563,47 @@ func (d *Deps) moveRestore(ctx context.Context, m *move, parts []movePart, runs 
 // skipped, and B's copies and their volumes are removed. The move is
 // recorded as failed, with why.
 func (d *Deps) PutBackMove(ctx context.Context, id uuid.UUID, why string) {
+	ended, err := endMove(ctx, d.Pool, id, why, d.now())
+	if err != nil {
+		d.logf("backups: putting back move %s: %v", id, err)
+		return
+	}
+	if !ended {
+		// Ended meanwhile, or switched: nothing puts back by itself then.
+		// A lease a renewer still keeps for an ended move stops (#1429
+		// review); a switched one goes on until A takes the commit.
+		var state string
+		if d.Pool.QueryRow(ctx, `select state from moves where id = $1`, id).Scan(&state) == nil && state != moves.StateRunning && state != moves.StateSwitched {
+			d.stopLease(id)
+		}
+		return
+	}
+	d.putBack(ctx, id, why)
+}
+
+// endMove records a running move as failed, with why, through q; false
+// when it was no longer running (ended, or its switch written). The
+// switch's transaction takes the same row, so the two never both win.
+func endMove(ctx context.Context, q db.Querier, id uuid.UUID, why string, now time.Time) (bool, error) {
+	tag, err := q.Exec(ctx, `update moves set state = $2, error = $3, ended_at = $4, updated_at = $4 where id = $1 and state = $5`,
+		id, moves.StateFailed, why, now, moves.StateRunning)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// putBack is the put back of a move endMove ended.
+func (d *Deps) putBack(ctx context.Context, id uuid.UUID, why string) {
+	defer d.moving.Delete(id)
+	// The steps end first, so the move read below is the last they wrote
+	// and none of them sends anything after this.
+	d.endRun(id)
 	m, err := d.loadMove(ctx, id)
 	if err != nil {
 		d.logf("backups: putting back move %s: %v", id, err)
 		return
 	}
-	tag, err := d.Pool.Exec(ctx, `update moves set state = $2, error = $3, ended_at = $4, updated_at = $4 where id = $1 and state = $5`,
-		id, moves.StateFailed, why, d.now(), moves.StateRunning)
-	if err != nil {
-		d.logf("backups: putting back move %s: %v", id, err)
-		return
-	}
-	if tag.RowsAffected() == 0 {
-		return // ended meanwhile
-	}
-	defer d.moving.Delete(id)
 	d.stopLease(id)
 	if m.detail.Armed {
 		if left := d.undoQuiet(ctx, m, why); left != "" {

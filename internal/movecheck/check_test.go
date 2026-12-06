@@ -85,7 +85,7 @@ func setup(t *testing.T) *world {
 	w.backup(w.db, "database", 60*time.Second, 1<<30)
 	w.c = &movecheck.Checker{Pool: pool, Jobs: w.h,
 		Hello: func(id uuid.UUID) (proto.Hello, bool) {
-			return proto.Hello{Caps: &proto.HelperCaps{MoveCheck: w.newest[id], MoveLease: w.newest[id], MoveRestore: w.newest[id]}}, w.connected[id]
+			return proto.Hello{Caps: &proto.HelperCaps{MoveCheck: w.newest[id], MoveLease: w.newest[id], MoveRestore: w.newest[id], MoveForward: w.newest[id]}}, w.connected[id]
 		},
 		Resolve: func(_ context.Context, host string) ([]net.IP, error) {
 			if ips, ok := w.names[host]; ok {
@@ -247,4 +247,42 @@ func (w *world) cacheIDs() []string {
 		w.t.Fatal(err)
 	}
 	return []string{id.String()}
+}
+
+// The check gives the storage a move uses, and a move that starts checks it
+// again (#1416: StartMove trusted any storage it was given).
+func TestCheckGivesTheStorageAndChecksItAgain(t *testing.T) {
+	w := setup(t)
+	ctx := context.Background()
+	r := w.check()
+	var st uuid.UUID
+	if err := w.pool.QueryRow(ctx, `select id from backup_storages where workspace_id = $1`, w.ws).Scan(&st); err != nil {
+		t.Fatal(err)
+	}
+	if r.Storage != st {
+		t.Fatalf("storage = %s, want %s", r.Storage, st)
+	}
+	if err := w.c.StorageOK(ctx, w.ws, w.a, st); err != nil {
+		t.Fatalf("a storage the check gave = %v", err)
+	}
+	// Since the check: moved onto A, failed its check, gone.
+	w.exec(`update backup_storages set endpoint = 'http://203.0.113.1:9000'`)
+	if err := w.c.StorageOK(ctx, w.ws, w.a, st); err == nil || !strings.Contains(err.Error(), "is on apps-01") {
+		t.Fatalf("storage now on A = %v", err)
+	}
+	w.exec(`update backup_storages set endpoint = 'https://abc.r2.cloudflarestorage.com', check_error = 'denied'`)
+	if err := w.c.StorageOK(ctx, w.ws, w.a, st); err == nil || !strings.Contains(err.Error(), "failed its last check") {
+		t.Fatalf("storage that failed its check = %v", err)
+	}
+	if err := w.c.StorageOK(ctx, w.ws, w.a, uuid.Must(uuid.NewV7())); err == nil || !strings.Contains(err.Error(), "is gone") {
+		t.Fatalf("storage that is gone = %v", err)
+	}
+	// Another workspace's storage is never taken.
+	other, _ := tenancy.NewStore(w.pool).CreateWorkspace(ctx, w.pool, "Other")
+	theirs := uuid.Must(uuid.NewV7())
+	w.exec(`insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed, checked_at)
+		values ($1, $2, 'R2', 'https://abc.r2.cloudflarestorage.com', 'b', 'k', '\x00', now())`, theirs, other.ID)
+	if err := w.c.StorageOK(ctx, w.ws, w.a, theirs); err == nil || !strings.Contains(err.Error(), "is gone") {
+		t.Fatalf("another workspace's storage = %v", err)
+	}
 }

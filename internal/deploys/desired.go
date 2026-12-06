@@ -286,6 +286,14 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 			return d, err
 		}
 	}
+	if e.d.Forwards != nil {
+		routes, certs, err := e.d.Forwards(ctx, q, serverID)
+		if err != nil {
+			return d, err
+		}
+		d.Proxy.Routes = append(d.Proxy.Routes, routes...)
+		d.Proxy.Certs = append(d.Proxy.Certs, certs...)
+	}
 	if e.d.Dashboard != nil {
 		d.Proxy.DashboardUpstream, d.Proxy.DashboardHosts = e.d.Dashboard(serverID)
 	}
