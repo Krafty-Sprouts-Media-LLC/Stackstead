@@ -1,6 +1,8 @@
 package backups_test
 
 import (
+	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -100,5 +102,34 @@ func TestOnlySQLPartsAreAskedToDump(t *testing.T) {
 		if b.Dump != nil {
 			t.Fatalf("%s is asked to dump: %+v", name, b.Dump)
 		}
+	}
+}
+
+// #1428 review: an undo point is whatever is there now. It is never asked
+// to dump, so a database too damaged to dump can still be restored over.
+func TestUndoPointOfASQLPartAsksForNoDump(t *testing.T) {
+	a := newApplyWorld(t)
+	id := a.ready(t, []string{"volumes"})
+	ctx := context.Background()
+	if _, err := a.pool.Exec(ctx, `update services set image = 'mariadb', live_image = 'mariadb', kind = 'app',
+		settings = settings || '{"volumes":[{"name":"data","path":"/var/lib/mysql"}]}',
+		live_settings = live_settings || '{"volumes":[{"name":"data","path":"/var/lib/mysql"}]}' where id = $1`, a.notes); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.apply(t, id); got.State != "applied" {
+		t.Fatalf("restore = %+v", got)
+	}
+	undo := 0
+	for _, j := range a.f.sent {
+		if j.Kind != proto.JobBackup || j.Backup == nil || !slices.Contains(j.Backup.Tags, "undo") {
+			continue
+		}
+		undo++
+		if j.Backup.Dump != nil {
+			t.Fatalf("an undo point asks for a dump: %+v", j.Backup.Dump)
+		}
+	}
+	if undo == 0 {
+		t.Fatal("no undo point was taken")
 	}
 }
