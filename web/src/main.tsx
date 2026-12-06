@@ -9,7 +9,6 @@ import { TipLayer } from '@/components/tip'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { PRODUCT_NAME } from './brand'
-import { PrefsProvider } from './lib/prefs'
 import { applyTheme, savedTheme, ThemeProvider } from './lib/theme'
 import { makeQueryClient, onSignedOutPage } from './query-client'
 import { makeRouter } from './router'
@@ -34,15 +33,13 @@ if (!root) throw new Error('index.html has no #root element')
 createRoot(root).render(
 	<StrictMode>
 		<ThemeProvider>
-			<PrefsProvider>
-				<QueryClientProvider client={queryClient}>
-					<TooltipProvider>
-						<RouterProvider router={router} />
-						<Toaster />
-						<TipLayer />
-					</TooltipProvider>
-				</QueryClientProvider>
-			</PrefsProvider>
+			<QueryClientProvider client={queryClient}>
+				<TooltipProvider>
+					<RouterProvider router={router} />
+					<Toaster />
+					<TipLayer />
+				</TooltipProvider>
+			</QueryClientProvider>
 		</ThemeProvider>
 	</StrictMode>,
 )
