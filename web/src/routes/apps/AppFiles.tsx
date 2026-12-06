@@ -40,6 +40,7 @@ import { Glyph } from '@/components/glyph'
 import { RailGroup, RailItem, RailNote } from '@/components/rail'
 import { say } from '@/components/toast7'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { clock, day, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { envVarsQuery } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -322,15 +323,13 @@ function useBackupWords(service: string | undefined): BackupWords {
 	const at = new Date(last)
 	const days = policy.every === 'hour' ? Math.max(1, Math.ceil(policy.keepHourly / 24)) : policy.keepDaily
 	const end = new Date(at.getTime() + days * 86400000)
-	const hhmm = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+	const hhmm = clock(last)
 	const lastNight = Date.now() - at.getTime() < 30 * 3600000
-	const which = lastNight
-		? `last night's backup (${hhmm})`
-		: `the backup of ${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}, ${hhmm}`
+	const which = lastNight ? `last night's backup (${hhmm})` : `the backup from ${when(last)}`
 	return {
 		kept,
 		still: `It stays in ${which} for ${days} days: restore it from Backups if you need it.`,
-		until: end.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }),
+		until: day(end.toISOString()),
 	}
 }
 

@@ -119,6 +119,26 @@ describe('the dashboard', () => {
 			)
 		expect(hits).toEqual([])
 	})
+
+	// One writer of event times (issue 842): lib/format.ts. Reading the time zone's name is fine.
+	// Named exceptions: log lines and the log search histogram (a log keeps its own clock), chart
+	// axes (a scale, not an event), and dates the server fixes in UTC (billing day, next run).
+	const OWN_CLOCK = new Set([
+		'lib/format.ts',
+		'components/logs7.tsx',
+		'routes/apps/part/Logs.tsx',
+		'routes/apps/part/Search.tsx',
+		'routes/apps/part/stopped.ts',
+		'routes/apps/AppMetrics.tsx',
+		'routes/apps/part/Metrics.tsx',
+		'assistant/Dock.tsx',
+		'routes/backups/shared.ts',
+	])
+	it('writes event times only through lib/format', () => {
+		const find = /toLocale(?:Date|Time)String\(|Intl\.DateTimeFormat\((?!\)\.resolvedOptions)/
+		const hits = files.filter((f) => !OWN_CLOCK.has(f) && find.test(read(f)))
+		expect(hits).toEqual([])
+	})
 })
 
 describe('the parity map', () => {

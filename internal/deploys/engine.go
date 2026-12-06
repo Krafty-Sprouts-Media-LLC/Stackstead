@@ -153,6 +153,7 @@ type Request struct {
 	Actor         actions.Actor
 	Commit        string // the commit a deploy from Git builds
 	CommitMessage string // the pushed commit's message, kept on the deployment
+	Branch        string // the branch a push came from, kept on the deployment (#859)
 	Delivery      string // the GitHub delivery that asked for it
 	rollback      map[uuid.UUID]ServiceSnapshot
 	along         map[uuid.UUID]bool            // databases a dashboard deploy took along; a tag typed for the deploy is not theirs (#902)
@@ -640,7 +641,7 @@ func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID,
 		shown, source = short(req.Commit), services.SourceGit
 	}
 	id, err := Create(ctx, q, Deployment{WorkspaceID: req.WorkspaceID, EnvironmentID: envID, GroupID: req.GroupID, ServiceID: req.ServiceID,
-		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), StartedByToken: tokenBehind(req.Actor), Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage,
+		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), StartedByToken: tokenBehind(req.Actor), Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage, Branch: req.Branch,
 		Images: req.images, Delivery: req.Delivery, Label: req.label, BatchID: req.batch, RollbackOf: req.rollbackOf})
 	if err != nil {
 		return uuid.Nil, req, nil, err
