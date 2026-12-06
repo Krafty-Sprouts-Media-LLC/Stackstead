@@ -618,6 +618,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	inst := install.LiveHandler(address.PublicURL, cfg.DataDir, ca)
 	mux.Handle("GET /install.sh", inst)
 	mux.Handle("GET /install-control.sh", inst)
+	mux.Handle("GET /install-cli.sh", inst)
 	mux.Handle("GET /ca.pem", inst)
 	mux.Handle("GET /downloads/", inst)
 	// Everything else is the dashboard; its handler answers /api paths with a JSON 404.

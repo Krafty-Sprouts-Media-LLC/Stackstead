@@ -20,6 +20,14 @@ var scriptTemplate string
 
 var script = template.Must(template.New("install.sh").Parse(scriptTemplate))
 
+// The stackstead command's installer, for the computers people work on
+// (#116): the Connect from your computer steps run it.
+//
+//go:embed install-cli.sh
+var cliTemplate string
+
+var cliScript = template.Must(template.New("install-cli.sh").Parse(cliTemplate))
+
 // ControlScript installs a control server on a fresh machine. It is not a
 // template: it finds its own address when it runs.
 //
@@ -35,7 +43,7 @@ type CertSource interface{ CertPEM() []byte }
 // shellQuoted makes s safe inside a single-quoted shell string.
 func shellQuoted(s string) string { return strings.ReplaceAll(s, "'", `'\''`) }
 
-// Handler serves GET /install.sh, GET /ca.pem, GET /downloads/agent/linux/{arch}
+// Handler serves GET /install.sh, GET /install-cli.sh, GET /ca.pem, GET /downloads/agent/linux/{arch}
 // and GET /downloads/cli/{os}/{arch}.
 // Helpers are read from <dataDir>/downloads/agent-linux-<arch>.
 func Handler(publicURL, dataDir string, ca CertSource) http.Handler {
@@ -43,9 +51,12 @@ func Handler(publicURL, dataDir string, ca CertSource) http.Handler {
 }
 
 // render fills the helper script template with the dashboard address.
-func render(publicURL string) []byte {
+func render(publicURL string) []byte { return renderWith(script, publicURL) }
+
+// renderWith fills a script template with the dashboard address.
+func renderWith(t *template.Template, publicURL string) []byte {
 	var buf bytes.Buffer
-	if err := script.Execute(&buf, struct{ PublicURL string }{shellQuoted(strings.TrimRight(publicURL, "/"))}); err != nil {
+	if err := t.Execute(&buf, struct{ PublicURL string }{shellQuoted(strings.TrimRight(publicURL, "/"))}); err != nil {
 		panic(err) // the template is embedded and tested; this cannot fail at run time
 	}
 	return buf.Bytes()
@@ -60,6 +71,11 @@ func LiveHandler(publicURL func() string, dataDir string, ca CertSource) http.Ha
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		http.ServeContent(w, r, "install.sh", started, bytes.NewReader(render(publicURL())))
+	})
+	mux.HandleFunc("GET /install-cli.sh", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeContent(w, r, "install-cli.sh", started, bytes.NewReader(renderWith(cliScript, publicURL())))
 	})
 	mux.HandleFunc("GET /install-control.sh", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")

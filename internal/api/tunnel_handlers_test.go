@@ -133,3 +133,85 @@ func TestTunnel_ClosesWhenAccessEnds(t *testing.T) {
 		t.Fatalf("closed with %q, want it to say access ended", why)
 	}
 }
+
+// #116: whether a person may open a tunnel is read without opening one or
+// recording anything, and the open tunnels are listed: all of them for
+// owners and admins, a person's own for anyone else.
+func TestTunnel_CheckAndOpenList(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, env, _, _ := e.project(t, owner, ws)
+	_, d := e.do(owner, "POST", "/api/v1/workspaces/"+ws+"/environments/"+env+"/databases", map[string]any{"name": "orders-db", "engine": "postgres", "version": "18"})
+	db := d["id"].(string)
+	base := "/api/v1/workspaces/" + ws + "/databases/" + db
+	dev, _ := e.join(owner, ws, "dev@example.com", "developer")
+	viewer, _ := e.join(owner, ws, "viewer@example.com", "viewer")
+	activityBefore := e.raw(owner, "/api/v1/workspaces/"+ws+"/activity")
+
+	check := func(c *http.Client) map[string]any {
+		t.Helper()
+		code, out := e.do(c, "GET", base+"/tunnel-check", nil)
+		if code != http.StatusOK {
+			t.Fatalf("check = %d %v", code, out)
+		}
+		return out
+	}
+	if out := check(owner); out["allowed"] != true || out["open"] != float64(0) || out["max"] != float64(4) {
+		t.Fatalf("owner = %v", out)
+	}
+	for who, c := range map[string]*http.Client{"developer": dev, "viewer": viewer} {
+		if out := check(c); out["allowed"] != false || !strings.Contains(out["reason"].(string), "Only owners and admins") {
+			t.Fatalf("%s = %v", who, out)
+		}
+	}
+	if after := e.raw(owner, "/api/v1/workspaces/"+ws+"/activity"); after != activityBefore {
+		t.Fatalf("a check recorded Activity:\n%s", after)
+	}
+
+	list := func(c *http.Client) []any {
+		t.Helper()
+		code, out := e.do(c, "GET", base+"/tunnels", nil)
+		if code != http.StatusOK {
+			t.Fatalf("list = %d %v", code, out)
+		}
+		return out["tunnels"].([]any)
+	}
+	if got := list(owner); len(got) != 0 {
+		t.Fatalf("open before any = %v", got)
+	}
+	oc, _, err := e.dialTunnel(e.personalToken(t, owner, ws), ws, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.do(owner, "PUT", base+"/tunnel-access", map[string]any{"allow": true})
+	if out := check(dev); out["allowed"] != true {
+		t.Fatalf("developer once allowed = %v", out)
+	}
+	if got := list(dev); len(got) != 0 {
+		t.Fatalf("a developer sees another person's tunnel: %v", got)
+	}
+	dc, _, err := e.dialTunnel(e.personalToken(t, dev, ws), ws, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := list(dev)
+	if len(mine) != 1 || !strings.Contains(mine[0].(map[string]any)["by"].(string), "dev@example.com") {
+		t.Fatalf("developer's list = %v", mine)
+	}
+	all := list(owner)
+	if len(all) != 2 || all[0].(map[string]any)["from"] == "" {
+		t.Fatalf("owner's list = %v", all)
+	}
+	if out := check(owner); out["open"] != float64(1) {
+		t.Fatalf("owner's count = %v", out)
+	}
+	_ = oc.Close(websocket.StatusNormalClosure, "")
+	_ = dc.Close(websocket.StatusNormalClosure, "")
+	deadline := time.Now().Add(3 * time.Second)
+	for len(list(owner)) != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("closed tunnels still listed: %v", list(owner))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}

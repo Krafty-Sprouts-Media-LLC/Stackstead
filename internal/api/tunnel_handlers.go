@@ -32,6 +32,71 @@ var errTooManyTunnels = &Error{Status: 409, Code: "too_many_tunnels", Message: "
 
 func (s *server) mountTunnels(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/databases/{id}/tunnel", s.requireAuth(s.requireWorkspace(s.openTunnel)))
+	// Whether this person may open a tunnel now, and the tunnels open to the
+	// database (#116). Both only read: no Activity, nothing opened.
+	h("GET /api/v1/workspaces/{ws}/databases/{id}/tunnel-check", s.requireAuth(s.requireWorkspace(s.tunnelCheck)))
+	h("GET /api/v1/workspaces/{ws}/databases/{id}/tunnels", s.requireAuth(s.requireWorkspace(s.openTunnels)))
+}
+
+// tunnelDatabase reads the database a tunnel read is about, as the person
+// sees it: a project they can't see is not found.
+func (s *server) tunnelDatabase(w http.ResponseWriter, r *http.Request) (services.Service, databases.Settings, bool) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return services.Service{}, databases.Settings{}, false
+	}
+	svc, err := services.Get(r.Context(), s.Pool, actorFrom(r), workspaceFrom(r), id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return svc, databases.Settings{}, false
+	}
+	d, err := databases.Of(svc)
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return svc, d, false
+	}
+	return svc, d, true
+}
+
+// tunnelCheck says whether the person may open a tunnel to the database
+// now, by the rule tunnel.open applies, and how many they have open. It
+// opens nothing and records nothing.
+func (s *server) tunnelCheck(w http.ResponseWriter, r *http.Request) {
+	_, d, ok := s.tunnelDatabase(w, r)
+	if !ok {
+		return
+	}
+	actor := actorFrom(r)
+	open := s.Tunnels.Count(actor.UserID.String())
+	out := map[string]any{"allowed": true, "open": open, "max": fleet.TunnelsPerPerson}
+	switch {
+	case actor.Kind != actions.ActorPerson || actor.UserID == uuid.Nil:
+		out["allowed"], out["reason"] = false, "Only a person can open a tunnel, with their own token."
+	case !databases.CanLookInside(actor.Role, d):
+		out["allowed"], out["reason"] = false, databases.ErrTunnelForbidden.Error()
+	case open >= fleet.TunnelsPerPerson:
+		out["allowed"], out["reason"] = false, errTooManyTunnels.Message
+	}
+	writeJSON(w, 200, out)
+}
+
+// openTunnels lists the tunnels open to the database now: every one for
+// owners and admins, a person's own for anyone else.
+func (s *server) openTunnels(w http.ResponseWriter, r *http.Request) {
+	svc, _, ok := s.tunnelDatabase(w, r)
+	if !ok {
+		return
+	}
+	actor := actorFrom(r)
+	all := actor.Role.AtLeast(tenancy.RoleAdmin)
+	list := []fleet.OpenTunnel{}
+	for _, t := range s.Tunnels.OpenTo(svc.ID.String()) {
+		if all || t.Owner == actor.UserID.String() && actor.UserID != uuid.Nil {
+			list = append(list, t)
+		}
+	}
+	writeJSON(w, 200, map[string]any{"tunnels": list, "all": all})
 }
 
 func (s *server) openTunnel(w http.ResponseWriter, r *http.Request) {
@@ -70,6 +135,7 @@ func (s *server) openTunnel(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, &Error{Status: 503, Code: "server_offline", Message: "The server running " + name + " is not connected. Check it in Servers, then try again."}, s.Logf)
 		return
 	}
+	stream.Describe(actor.Label, clientIP(r))
 	c, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		stream.Close("the connection could not start")
