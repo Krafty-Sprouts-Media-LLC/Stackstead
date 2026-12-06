@@ -1,0 +1,104 @@
+package backups_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// sqlPart makes an app part on image with a volume at path.
+func sqlPart(t *testing.T, x *sched, name, image, path string) uuid.UUID {
+	t.Helper()
+	s, err := x.exec(t, owner, "service.create", map[string]any{"environmentId": x.env, "kind": "app", "name": name,
+		"image": image, "tag": "11.4", "settings": map[string]any{"port": 3306, "volumes": []map[string]any{{"name": "data", "path": path}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s["id"].(uuid.UUID)
+}
+
+// volumesJob is the volumes backup job sent for service id, or nil.
+func volumesJob(x *sched, id uuid.UUID) *proto.BackupJob {
+	for _, j := range x.f.sent {
+		if j.Kind == proto.JobBackup && j.Backup != nil && len(j.Backup.Parts) == 1 && j.Backup.Parts[0] == "volumes" &&
+			strings.Contains(strings.Join(j.Backup.Tags, " "), "service:"+id.String()) {
+			return j.Backup
+		}
+	}
+	return nil
+}
+
+// #1428: a MariaDB app part's volumes backup asks the helper to dump it
+// first; dumped, it is Covered with no "copied while it ran" note.
+func TestMariaDBAppPartIsDumpedBeforeItsFiles(t *testing.T) {
+	x := newSched(t)
+	id := sqlPart(t, x, "wp-db", "mariadb", "/var/lib/mysql")
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup && j.Backup.Parts[0] == "volumes" && j.Backup.Dump != nil {
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{SnapshotIDs: map[string]string{"volumes": "a1b2c3d4"},
+				SQLite: true, LiveDB: "MySQL", Dumped: proto.DumpedDump}}, true
+		}
+		return proto.JobResult{}, false
+	}
+	for i := range 4 {
+		x.tick(t, at(2, i))
+	}
+	b := volumesJob(x, id)
+	if b == nil || b.Dump == nil || b.Dump.Engine != "mysql" || b.Dump.Path != "/var/lib/mysql" {
+		t.Fatalf("the volumes job asks for no dump: %+v", b)
+	}
+	c := x.coverage(t, id)
+	if c.Dump != backups.DumpDone || c.State != backups.StateCovered {
+		t.Fatalf("dump %q, state %q (%s), want dumped and covered", c.Dump, c.State, c.Reason)
+	}
+	if c.LiveDB != "" || c.SQLite {
+		t.Fatalf("a dumped part still carries the copied-while-running note: %q", c.LiveDB)
+	}
+}
+
+// An older helper copies the files and dumps nothing: that copy may not
+// restore, so Coverage does not call it Covered.
+func TestMariaDBAppPartNotDumpedIsNotCovered(t *testing.T) {
+	x := newSched(t)
+	id := sqlPart(t, x, "wp-db", "mariadb", "/var/lib/mysql")
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup && j.Backup.Parts[0] == "volumes" {
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{SnapshotIDs: map[string]string{"volumes": "a1b2c3d4"}, SQLite: true, LiveDB: "MySQL"}}, true
+		}
+		return proto.JobResult{}, false
+	}
+	for i := range 4 {
+		x.tick(t, at(2, i))
+	}
+	c := x.coverage(t, id)
+	if c.Dump != backups.DumpMissing || c.State == backups.StateCovered {
+		t.Fatalf("dump %q, state %q: a copy with no dump is called covered", c.Dump, c.State)
+	}
+	if !strings.Contains(c.Reason, "may not restore") || !strings.Contains(c.Reason, "helper") {
+		t.Fatalf("reason = %q", c.Reason)
+	}
+}
+
+// Only a MySQL or MariaDB image with its data folder on a volume is asked
+// to dump; an ordinary app's files are copied as before.
+func TestOnlySQLPartsAreAskedToDump(t *testing.T) {
+	x := newSched(t)
+	wp := sqlPart(t, x, "wp", "wordpress", "/var/www/html")
+	odd := sqlPart(t, x, "db-no-data-volume", "mysql", "/backups")
+	for i := range 4 {
+		x.tick(t, at(2, i))
+	}
+	for name, id := range map[string]uuid.UUID{"wordpress": wp, "mysql without its data folder": odd} {
+		b := volumesJob(x, id)
+		if b == nil {
+			t.Fatalf("%s: no volumes backup was sent", name)
+		}
+		if b.Dump != nil {
+			t.Fatalf("%s is asked to dump: %+v", name, b.Dump)
+		}
+	}
+}
