@@ -311,6 +311,8 @@ func NewRouter(d Deps) *http.ServeMux {
 	h("POST /api/v1/me/2fa/begin", s.requireSession(false, s.begin2FA))
 	h("POST /api/v1/me/2fa/confirm", s.requireSession(false, s.confirm2FA))
 	h("POST /api/v1/me/2fa/disable", s.requireSession(false, s.disable2FA))
+	h("POST /api/v1/me/email/code", s.requireSession(false, s.sendEmailCode))
+	h("POST /api/v1/me/email/confirm", s.requireSession(false, s.confirmEmail))
 	h("GET /api/v1/invites/{token}", s.inviteInfo)
 	h("POST /api/v1/invites/accept", s.acceptInvite)
 	h("GET /api/v1/admin/workspaces", s.requireSession(false, s.requireInstanceAdmin(s.listWorkspaces)))

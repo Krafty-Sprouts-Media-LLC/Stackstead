@@ -17,6 +17,7 @@ import { CHOICES, myNotifyQuery } from '@/routes/settings/notify'
 import { tokensQuery } from '@/routes/settings/queries'
 import { TokensSettings } from '@/routes/settings/TokensSettings'
 import { TwoStepSettings } from '@/routes/settings/TwoStepSettings'
+import { ConfirmEmail } from '@/routes/settings/ws/ConfirmEmail'
 import { useCurrentWorkspace } from '@/workspace'
 
 type Panel = 'twostep' | 'tokens' | 'ai' | null
@@ -38,6 +39,7 @@ export function useAccount(): { lines: Line[]; dialogs: ReactNode } {
 	const myAlerts = useQuery(myNotifyQuery)
 	const here = myAlerts.data?.find((x) => x.workspaceId === w.id)
 	const twoStep = !!me.data?.user.totpEnabled
+	const user = me.data?.user
 	const mine = (tokens.data ?? []).filter((t) => t.userId === me.data?.user.id && t.scope === 'personal')
 	const manage = (p: Exclude<Panel, null>, word = 'Manage') => (
 		<Button size="sm" variant="outline" aria-label={`${word}: ${TITLE[p]}`} onClick={() => setPanel(p)}>
@@ -75,6 +77,20 @@ export function useAccount(): { lines: Line[]; dialogs: ReactNode } {
 				qc.invalidateQueries({ queryKey: ['notifications'] })
 			},
 		},
+		// Only while the address is not confirmed (#11).
+		...(user && user.emailConfirmed === false
+			? [
+					{
+						k: 'email',
+						label: 'Email',
+						type: 'custom',
+						tip: user.canConfirmEmail
+							? `Your account was made from an invitation link someone passed on, so nothing shows ${user.email} is yours. Send code emails you a code to type here.`
+							: `Your account was made from an invitation link someone passed on, so nothing shows ${user.email} is yours. This Stackstead has no mail service to send a code with yet.`,
+						render: () => <ConfirmEmail email={user.email} canSend={!!user.canConfirmEmail} />,
+					} satisfies Line,
+				]
+			: []),
 		{
 			k: 'twostep',
 			label: 'Two-step sign-in',

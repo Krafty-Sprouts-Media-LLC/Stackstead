@@ -17,7 +17,16 @@ export type LoginResult = { mfaRequired: boolean }
 
 /** GET /api/v1/me */
 export type Me = {
-	user: { id: string; email: string; instanceAdmin: boolean; totpEnabled: boolean }
+	user: {
+		id: string
+		email: string
+		instanceAdmin: boolean
+		totpEnabled: boolean
+		/** False for an account made from an invitation link passed on by hand (#11). */
+		emailConfirmed?: boolean
+		/** A confirmation code can be emailed: the installation has a mail service. */
+		canConfirmEmail?: boolean
+	}
 	/**
 	 * The workspaces the person is in. id is the workspace's short name, which
 	 * the dashboard's addresses carry and the API accepts in place of its id
