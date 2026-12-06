@@ -64,6 +64,10 @@ Files are copied while the app runs. That is fine for uploads and media. If an a
 - The dump takes about as much disk as the data. It is replaced at each backup.
 - A server whose helper is older than 1.9.0 copies the files without a dump; Coverage then says the copy may not restore, until the helper updates.
 
+**MariaDB and MySQL databases Stackstead runs** are backed up by a dump in one transaction, counted as it streams (tables, views, routines, triggers, events), and stored as the restore point. A restore loads it into a fresh copy, makes your apps' users again and reads every table.
+
+- **A single value can be at most 16 MB.** The database refuses a larger one with its own error ("max_allowed_packet") when the app writes it. A backup writes each row as one statement, twice the size of its binary values, so this limit is what lets every backup load again, even into a 512 MB copy.
+
 ## Restore
 
 1. Open the service (or database), then **Backups**. **Moments you can go back to** lists every backup.

@@ -296,7 +296,17 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		maps.Copy(out, standard)
 		return out, nil
 	}
+	// Each linked app's own database user; made below, once the engine is
+	// there to send its jobs. A deploy makes a MariaDB or MySQL app's user
+	// before the app starts (#96).
+	var dbUsers *databases.Users
 	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Connected: hub.Connected, ControlMachine: onControlMachine, Dashboard: behind.route,
+		DBUsers: func(ctx context.Context, ws, app uuid.UUID) error {
+			if dbUsers == nil {
+				return nil
+			}
+			return dbUsers.MakeForApp(ctx, ws, app)
+		},
 		PreviewWalls: func(server uuid.UUID) bool { h, ok := hub.Hello(server); return ok && h.HasPreviewWalls() },
 		PreviewBuilder: func(server uuid.UUID) bool {
 			h, ok := hub.Hello(server)
@@ -544,7 +554,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// Changes to a database that ran out (15 minutes, or the page closed) end.
 	go databases.EndRunOut(runCtx, pool, reg, databases.StopChangesWith(engine), logf)
 	// Each linked app its own database user, proved once an hour.
-	dbUsers := &databases.Users{Pool: pool, Box: box, Reg: reg, Jobs: engine, Alerts: alertEngine, Restart: engine, Logf: logf}
+	dbUsers = &databases.Users{Pool: pool, Box: box, Reg: reg, Jobs: engine, Alerts: alertEngine, Restart: engine, Logf: logf}
 	go dbUsers.Run(runCtx)
 	// Major versions: tried on a copy, upgraded, gone back; leftovers of a
 	// restart undone; old data removed after 7 days.

@@ -67,6 +67,9 @@ func (r *Reconciler) restoreJob(ctx context.Context, res proto.JobResult, b *pro
 	case db != nil && db.Engine == "postgres":
 		say("Loading the database dump…")
 		return r.restorePostgres(ctx, res, b, pw)
+	case db != nil && proto.MySQLLike(db.Engine):
+		say("Loading the database dump…")
+		return r.restoreMySQL(ctx, res, b, pw)
 	case redisCount:
 		n, err := r.redisKeys(ctx, db.ServiceID)
 		if err != nil {
@@ -161,9 +164,15 @@ func (w *fileCountWriter) Write(p []byte) (int, error) {
 // PostgreSQL dump is compressed and holds no indexes, so the loaded database
 // is often several times larger (#597); files and Redis data come out at
 // about their stored size.
-func restoreNeed(stored int64, postgres bool) int64 {
-	if postgres {
+func restoreNeed(stored int64, engine string) int64 {
+	switch {
+	case engine == "postgres":
 		return stored * 4
+	case proto.MySQLLike(engine):
+		// A MariaDB or MySQL dump is plain SQL with no indexes: the tables
+		// and their indexes, and the server's own files, take about three
+		// times its size (#96, section 2).
+		return stored * 3
 	}
 	return stored + stored/5
 }
@@ -216,8 +225,11 @@ func (r *Reconciler) checkRoom(ctx context.Context, b *proto.BackupJob, pw []byt
 		}
 		have, spare = int64(f), int64(restoreSpare(total))
 	}
-	postgres := b.Into != nil && b.Into.Database != nil && b.Into.Database.Engine == "postgres"
-	need := restoreNeed(st.TotalSize, postgres) + spare
+	engine := ""
+	if b.Into != nil && b.Into.Database != nil {
+		engine = b.Into.Database.Engine
+	}
+	need := restoreNeed(st.TotalSize, engine) + spare
 	if have < need {
 		name := r.desiredServerName()
 		if name == "" {

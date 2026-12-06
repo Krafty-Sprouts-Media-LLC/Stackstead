@@ -25,6 +25,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
@@ -126,6 +127,11 @@ type EngineDeps struct {
 	// Connected says whether a server's helper is connected now, so a
 	// restart is refused at once rather than failing later; nil skips it.
 	Connected func(serverID uuid.UUID) bool
+	// DBUsers makes an app's own users in its MariaDB and MySQL databases
+	// that are not made yet (databases.Users.MakeForApp), before the app's
+	// release step and start: the app's address names its user from the
+	// start (#96). Nil makes none.
+	DBUsers func(ctx context.Context, ws, appID uuid.UUID) error
 	// RestartPart replaces Engine.RestartPart in tests.
 	RestartPart func(ctx context.Context, serverID, serviceID uuid.UUID) error
 }
@@ -1715,11 +1721,36 @@ func (r *deployRun) steps(ctx context.Context) error {
 		_ = e.steps.Finish(bg, d.ID, key, StepSucceeded, "")
 		return nil
 	}
+	// An app's own MariaDB and MySQL users are made before it first runs
+	// (its release step or its start), once per deploy (#96). One that had
+	// to take another name than the app's address holds stops the deploy;
+	// any other failure is left to the minute's loop, as a database not
+	// running yet.
+	usersMade := map[uuid.UUID]bool{}
+	makeUsers := func(p Plan) error {
+		if e.d.DBUsers == nil || p.Service.Kind == services.KindDatabase || usersMade[p.Service.ID] {
+			return nil
+		}
+		usersMade[p.Service.ID] = true
+		err := e.d.DBUsers(ctx, d.WorkspaceID, p.Service.ID)
+		var named *databases.NamedAgainError
+		switch {
+		case err == nil:
+		case errors.As(err, &named):
+			return stepError{"start", named.Words}
+		default:
+			r.log("Warning: %s's own database user is not made yet (%v); Stackstead tries again every minute", p.Service.Name, err)
+		}
+		return nil
+	}
 	startOne := func(p Plan) error {
 		return sub(p, func() error {
 			if p.Desired.Schedule != "" {
 				r.log("%s runs on its schedule, so no copy starts now", p.Service.Name)
 				return nil // scheduled jobs run on their schedule, not all the time
+			}
+			if err := makeUsers(p); err != nil {
+				return err
 			}
 			r.log("Starting %d new cop%s of %s", p.Desired.Replicas, plural(p.Desired.Replicas, "y", "ies"), p.Service.Name)
 			res, err := job(proto.JobStart, p.Desired, nil, 5*time.Minute)
@@ -1777,6 +1808,9 @@ func (r *deployRun) steps(ctx context.Context) error {
 			for _, rel := range rels {
 				if len(rel.cmd) == 0 {
 					continue
+				}
+				if err := makeUsers(rel.plan); err != nil {
+					return err
 				}
 				rd := rel.plan.Desired
 				rd.Command = rel.cmd

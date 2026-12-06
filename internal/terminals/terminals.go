@@ -481,6 +481,9 @@ func (s *Session) openMessage(t Target) proto.TermOpen {
 			o.Client = proto.TermPsql
 		case databases.Redis, databases.Valkey:
 			o.Client = proto.TermRedis
+		case databases.MariaDB, databases.MySQL:
+			o.Client = proto.TermMySQL
+			o.Database = &proto.DBRef{ServiceID: o.ServiceID, Engine: s.Info.Engine}
 		default:
 			o.Client = proto.TermShell
 		}

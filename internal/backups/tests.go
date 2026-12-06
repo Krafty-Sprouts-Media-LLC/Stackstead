@@ -17,6 +17,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -276,6 +277,15 @@ func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part stri
 		if ds.MemoryBytes == 0 || ds.MemoryBytes > 512<<20 {
 			ds.MemoryBytes = 512 << 20
 		}
+		if databases.MySQLLike(m.Engine) {
+			// Its server's options follow its memory (#96): the live part's
+			// would ask for more than the copy has.
+			st, err := databaseSettings(ctx, d.Pool, m.Live)
+			if err != nil {
+				return found, "", false, err
+			}
+			ds.Command = databases.MySQLCommand(m.Engine, st.Version, ds.MemoryBytes)
+		}
 		if err := deploys.SaveRunning(ctx, d.Pool, d.Box, x.WorkspaceID, m.Copy, ds); err != nil {
 			return found, "", false, err
 		}
@@ -306,6 +316,26 @@ func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part stri
 				*note = OwnersNote(res.Backup) // lost owners, or roles without a login (#1290)
 			}
 			return compareSaved(found, expected, "tables", found.Tables, expectedTables(expected))
+		case databases.MariaDB, databases.MySQL:
+			users, err := databases.MySQLRestoreUsers(ctx, d.Pool, d.Box, m.Live)
+			if err != nil {
+				return found, "", false, err
+			}
+			res, rerr := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
+				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}, Users: users}})
+			if rerr != nil {
+				if isNoRoom(rerr.Error()) {
+					return found, noRoomReason(ctx, d, x.detail.Server, rerr.Error()), true, nil
+				}
+				return found, "", false, rerr
+			}
+			if res.Backup != nil && res.Backup.Saved != nil {
+				found = *res.Backup.Saved
+			}
+			if why := ObjectsDiffer(found.Objects, expected); why != "" {
+				return found, why, false, nil
+			}
+			return compareSaved(found, expected, "tables", found.Tables, expectedTables(expected))
 		case proto.EngineRedis, proto.EngineValkey:
 			res, rerr := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
 				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}}})
@@ -325,6 +355,38 @@ func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part stri
 		}
 	}
 	return found, "", false, fmt.Errorf("unknown part %q", part)
+}
+
+// ObjectsDiffer compares what a MariaDB or MySQL copy holds with what its
+// backup held, database by database (#96, section 2), and says the first
+// difference, or "". A backup with no counts of its own compares nothing.
+func ObjectsDiffer(found []proto.DBObjects, expected *proto.BackupSaved) string {
+	if expected == nil || expected.Objects == nil {
+		return ""
+	}
+	have := map[string]proto.DBObjects{}
+	for _, o := range found {
+		have[o.Database] = o
+	}
+	for _, want := range expected.Objects {
+		got, ok := have[want.Database]
+		if !ok {
+			return "restored, but the database " + want.Database + " is missing"
+		}
+		for _, k := range []struct {
+			what      string
+			got, want int64
+		}{
+			{"tables", got.Tables, want.Tables}, {"views", got.Views, want.Views},
+			{"procedures", got.Procedures, want.Procedures}, {"functions", got.Functions, want.Functions},
+			{"triggers", got.Triggers, want.Triggers}, {"events", got.Events, want.Events},
+		} {
+			if k.got != k.want {
+				return fmt.Sprintf("restored, but %s has %d %s; its backup had %d", want.Database, k.got, k.what, k.want)
+			}
+		}
+	}
+	return ""
 }
 
 func expectedTables(e *proto.BackupSaved) int64 {

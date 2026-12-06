@@ -442,6 +442,15 @@ func (r *Reconciler) backupParts(ctx context.Context, res proto.JobResult, b *pr
 			_, err = r.Restic.Run(ctx, b.Repo, pw, append(base, "/data"), mounts, nil, &out)
 		case "database":
 			say("Dumping the database…")
+			if b.Database != nil && proto.MySQLLike(b.Database.Engine) {
+				// Counted from the dump itself as it streams (#96).
+				var saved *proto.BackupSaved
+				var dbs []string
+				if saved, dbs, err = r.backupMySQLPart(ctx, b, pw, base, &out); err == nil {
+					res.Backup.Saved, res.Backup.Databases = saved, dbs
+				}
+				break
+			}
 			if saved, cerr := r.countDatabase(ctx, b.Database); cerr != nil {
 				res.OK, res.Message = false, fmt.Sprintf("The database could not be counted before the dump: %v", cerr)
 				return res

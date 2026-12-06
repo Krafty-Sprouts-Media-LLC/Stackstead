@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -68,6 +69,11 @@ func toDesired(s services.Service, image string, st services.Settings, res varia
 	}
 	if s.Kind == services.KindDatabase {
 		d.OneCopyAtATime, d.Replicas = true, 1
+		// MariaDB and MySQL run with options from their line and memory
+		// limit, so a new limit is a new buffer pool (#96, section 4).
+		if cmd, ok := databases.MySQLCommandFor(st); ok {
+			d.Command = cmd
+		}
 	}
 	for _, v := range st.Volumes {
 		d.Volumes = append(d.Volumes, proto.Mount{Volume: PartVolume(s.EnvironmentID, v), Path: v.Path, ReadOnly: v.ReadOnly, Adopted: v.Adopted})
