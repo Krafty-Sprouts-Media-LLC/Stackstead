@@ -627,6 +627,61 @@ describe('one app', () => {
 		)
 	})
 
+	// #1423: Decline answers the outside commit with decline, after its own question.
+	it('declines an outside commit', async () => {
+		const calls = api('owner', [booking], {
+			[`GET ${W}/projects/p1/previews`]: {
+				body: {
+					projectId: 'p1',
+					on: true,
+					fromEnvironmentId: 'e2',
+					keepDays: 0,
+					password: true,
+					hasPassword: true,
+					maxOpen: 3,
+					outside: 'ask',
+				},
+			},
+			[`GET ${W}/projects/p1/previews/list`]: {
+				body: {
+					previews: [
+						{
+							id: 'pv61',
+							number: 61,
+							repo: 'acme/booking',
+							title: 'Change 61',
+							author: 'ada',
+							headSha: 'abcdef61000000',
+							outside: true,
+							outsideReason: 'from a fork',
+							state: 'waiting_approval',
+							environmentId: null,
+							openedAt: '2026-12-05T10:00:00Z',
+							removeAt: null,
+						},
+					],
+				},
+			},
+			[`POST ${W}/previews/pv61/decline`]: { body: { state: 'declined' } },
+		})
+		renderAt('/w1/apps/p1/environments')
+		const sec = await screen.findByRole('region', { name: 'Previews' })
+		await userEvent.click(await within(sec).findByRole('button', { name: 'Decline' }))
+		const ask = await screen.findByRole('alertdialog')
+		expect(ask).toHaveTextContent('Decline #61?')
+		expect(ask).toHaveTextContent('This commit gets no preview. A newer commit asks again.')
+		expect(calls.some((c) => c.path.includes('/previews/pv61/'))).toBe(false)
+		await userEvent.click(within(ask).getByRole('button', { name: 'Decline' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'POST' && c.path === `${W}/previews/pv61/decline`)?.body).toEqual(
+				{
+					sha: 'abcdef61000000',
+				},
+			),
+		)
+		expect(calls.some((c) => c.path.endsWith('/allow'))).toBe(false)
+	})
+
 	it("lists the app's deployments newest first, the newest success pinned as live", async () => {
 		const entry = (id: string, msg: string, live: boolean) => ({
 			id,
