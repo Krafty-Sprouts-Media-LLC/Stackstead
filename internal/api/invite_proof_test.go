@@ -5,7 +5,6 @@ package api_test
 import (
 	"context"
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
