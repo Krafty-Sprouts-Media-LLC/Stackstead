@@ -116,3 +116,15 @@ func TestMergeSettings_CommandFillFollowsTheFile(t *testing.T) {
 		t.Errorf("merged: line %q, filled in %v; want the file's", got.CommandLine, got.FillCommand)
 	}
 }
+
+// #1426: Import again takes a changed schedule from the file's x-stackstead
+// block.
+func TestMergeSettings_ScheduleFollowsTheFile(t *testing.T) {
+	have := services.Defaults()
+	have.Schedule = "*/5 * * * *"
+	file := services.Defaults()
+	file.Schedule = "0 * * * *"
+	if got := mergeSettings(have, file); got.Schedule != "0 * * * *" {
+		t.Errorf("schedule = %q, want the file's new one", got.Schedule)
+	}
+}

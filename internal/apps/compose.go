@@ -237,6 +237,16 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 			}
 			*what += ", with no address"
 		}
+		// A schedule its x-stackstead block gives it (#1426).
+		if x.Planned != nil && x.Planned.Settings.Schedule != "" {
+			*what += ", run on a schedule (`" + x.Planned.Settings.Schedule + "`, UTC), not kept running"
+		}
+	}
+	// A schedule that could not be read is said, as the import says it.
+	for _, n := range plan.Report {
+		if n.Level == compose.Warn && strings.Contains(n.Text, ": x-stackstead: schedule") {
+			p.Warnings = append(p.Warnings, n.Text)
+		}
 	}
 	return true, ""
 }

@@ -424,7 +424,12 @@ func errSchedule() error {
 func ParseSchedule(in string) (string, error) {
 	s := strings.Join(strings.Fields(strings.ToLower(in)), " ")
 	if len(strings.Fields(s)) == 5 {
-		if _, err := cron.ParseStandard(s); err == nil {
+		if sched, err := cron.ParseStandard(s); err == nil {
+			// A date that never comes (30 February) parses, and its next
+			// time is no time at all: a helper would take it as always due.
+			if sched.Next(time.Now()).IsZero() {
+				return "", actions.Invalid("That schedule never runs: no such date comes (" + s + "). Check the day and the month.")
+			}
 			return s, nil
 		}
 	}
