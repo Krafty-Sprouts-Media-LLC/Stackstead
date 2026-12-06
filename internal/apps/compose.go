@@ -331,6 +331,11 @@ func composeOnly(file []byte, parts []Part) map[string]bool {
 				used[n] = true
 			}
 		}
+		for _, w := range commandWords(x) {
+			for _, n := range services.Interpolate(w, func(string) (string, bool) { return "", false }).Uses {
+				used[n] = true
+			}
+		}
 		for _, n := range x.Planned.Settings.RequiredVars {
 			used[n] = true
 		}

@@ -521,6 +521,10 @@ func partService(x Part, p Proposal) compose.PlannedService {
 		ps.Settings.Port = x.Port
 	}
 	if x.Command != nil {
+		// A command chosen here runs as written, not filled in (#1427).
+		if !slices.Equal(x.Command, ps.Settings.Command) {
+			ps.Settings.FillCommand, ps.Settings.CommandLine = false, ""
+		}
 		ps.Settings.Command = x.Command
 	}
 	before := ps.Settings
