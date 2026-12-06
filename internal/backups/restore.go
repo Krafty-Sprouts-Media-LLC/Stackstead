@@ -150,6 +150,8 @@ type Restore struct {
 	// today's, one per setting (#1098); null when they are not known.
 	Settings []deploys.StagedChange `json:"settings"`
 	detail   restoreDetail
+	// over restores files over the copy's volumes (a move's last copy).
+	over bool
 }
 
 const restoreCols = `id, workspace_id, service_id, storage_id, point_at, parts, state, copies, checks, detail, address, username, error, created_at, updated_at`

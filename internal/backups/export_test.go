@@ -58,3 +58,6 @@ func SetMovePoll(d time.Duration) { movePoll = d }
 
 // HoldMove marks a move as one whose copy runs in this process.
 func (d *Deps) HoldMove(id uuid.UUID) { d.moving.Store(id, true) }
+
+// SetMoveRenew sets how often a move's lease is renewed.
+func SetMoveRenew(d time.Duration) { moveRenewEvery = d }

@@ -76,6 +76,8 @@ type Deps struct {
 
 	// moving holds the moves whose copy runs in this process (#546).
 	moving sync.Map
+	// keepers renew the leases of moves in their quiet time (#546).
+	keepers sync.Map
 
 	kick func() // the scheduler's, once it exists
 

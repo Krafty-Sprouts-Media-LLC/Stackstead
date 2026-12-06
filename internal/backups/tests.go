@@ -236,7 +236,7 @@ func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part stri
 			if len(into) == 0 {
 				into = m.Volumes
 			}
-			res, rerr := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: snap, Into: &proto.RestoreTarget{Volumes: into}})
+			res, rerr := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: snap, Into: &proto.RestoreTarget{Volumes: into, Over: x.over}})
 			if rerr != nil {
 				if isNoRoom(rerr.Error()) {
 					return found, noRoomReason(ctx, d, x.detail.Server, rerr.Error()), true, nil
