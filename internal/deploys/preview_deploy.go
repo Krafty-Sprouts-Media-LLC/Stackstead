@@ -129,13 +129,14 @@ func (e *Engine) stopOlderPreviews(ctx context.Context, ws, env uuid.UUID, sha s
 
 // previewOutside says whether env is a preview whose deploy gets none of
 // the app's variables: an outside pull request's, one whose pull request
-// turned outside since its copy was made, or one with no preview row.
+// turned outside since its copy was made, or one with no preview row. An
+// environment that is not found is treated as outside: fail closed.
 func previewOutside(ctx context.Context, q db.Querier, env uuid.UUID) (bool, error) {
 	var outside bool
 	err := q.QueryRow(ctx, `select e.pull_request is not null and coalesce((select p.copy_outside or p.outside from previews p where p.environment_id = e.id), true)
 		from environments e where e.id = $1`, env).Scan(&outside)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+		return true, nil
 	}
 	return outside, err
 }
