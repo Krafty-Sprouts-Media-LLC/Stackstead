@@ -207,9 +207,7 @@ export function PartPanel({
 			{db && (
 				<DatabaseNumbers ws={ws} id={part.id} redis={part.role === 'cache'} statements={pg} admin={admin} />
 			)}
-			{db && !mysqlLike(part.engine) && (
-				<UpdateLine ws={ws} id={part.id} name={part.name} redis={part.role === 'cache'} admin={admin} />
-			)}
+			{db && <UpdateLine ws={ws} id={part.id} name={part.name} redis={part.role === 'cache'} admin={admin} />}
 			{db && part.role === 'database' && <UserLines ws={ws} id={part.id} />}
 			{pg && <GoingBack ws={ws} id={part.id} developer={developer} admin={admin} />}
 			{(address || db) && (
