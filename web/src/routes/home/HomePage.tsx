@@ -45,6 +45,7 @@ import { attention, type Waiting } from '@/routes/home/attention'
 import { FirstRun } from '@/routes/home/FirstRun'
 import { serversQuery } from '@/routes/servers/queries'
 import { notifyQuery } from '@/routes/settings/notify'
+import { updateShare } from '@/shell/side-lists'
 import { useCurrentWorkspace } from '@/workspace'
 
 type Range = Overview['range']
@@ -271,7 +272,13 @@ export function HomePage() {
 	const activity = useQuery(recentActivity(w.id))
 	const uptime = useQuery(uptimeQuery(w.id))
 	const runs = useQuery(runsQuery(w.id, { limit: 300 }))
-	const updates = useQuery({ ...updatesQuery, enabled: admin })
+	const updates = useQuery({
+		...updatesQuery,
+		enabled: admin,
+		// While an update runs the fact follows it, as the sidebar does.
+		refetchInterval: (q) => (q.state.data?.progress?.step ? 3000 : false),
+	})
+	const updatingShare = admin ? updateShare(updates.data?.progress) : undefined
 	const notify = useQuery(notifyQuery(w.id))
 	const list: Project[] = projects.data ?? []
 	const notes = useQueries({
@@ -755,7 +762,9 @@ export function HomePage() {
 							label="Stackstead"
 							value={updates.data.running}
 							note={
-								updates.data.offer ? (
+								updatingShare !== undefined ? (
+									`Updating, ${updatingShare}%`
+								) : updates.data.offer ? (
 									<>
 										{updates.data.offer.version} is ready ·{' '}
 										<Go href={`/${w.id}/control/settings?sec=updates`} className="text-brand">
