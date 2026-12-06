@@ -1,6 +1,6 @@
 # 0020: Managed MariaDB and MySQL (#96)
 
-Date: 2026-12-06. Issue: #96. Status: design, waiting for the owner's review (revision 1). Nothing is built until the owner approves it. Built in 1.9.0, into `release/1.9.0`, in the PRs listed under "Order of work".
+Date: 2026-12-06. Issue: #96. Status: approved by the owner on 2026-12-06 ("Approve"), after three review rounds (recorded at the end). Built in 1.9.0, into `release/1.9.0`, in the PRs listed under "Order of work".
 
 ## The question
 
