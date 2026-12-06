@@ -183,6 +183,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 	}{
 		{"putting back moves a restart cut short", s.d.putBackCutShort},
 		{"carrying on moves that switched", s.d.finishSwitched},
+		{"ending quiet times of moves that ended", func(ctx context.Context, now time.Time) error { return s.d.undoLeft(ctx, now, nil) }},
 		{"ending the forwards of moved apps", s.d.endForwards},
 		{"queueing due backups", s.queueDue},
 		{"skipping stale runs", s.skipStale},

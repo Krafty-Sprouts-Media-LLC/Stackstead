@@ -24,6 +24,8 @@ func (s *server) mountBackups(h func(string, http.HandlerFunc)) {
 	// Stop a move before its switch (#546): it is put back.
 	h("POST /api/v1/workspaces/{ws}/environments/{id}/move", act("move.start", 202, map[string]string{"id": "environmentId"}))
 	h("POST /api/v1/workspaces/{ws}/moves/{id}/stop", act("move.stop", 200, map[string]string{"id": "moveId"}))
+	// After "move end" on A past the switch: keep A's or B's copy.
+	h("POST /api/v1/workspaces/{ws}/moves/{id}/keep", act("move.keep", 200, map[string]string{"id": "moveId"}))
 	h("GET /api/v1/workspaces/{ws}/backups/storages", ws(s.listBackupStorages))
 	h("POST /api/v1/workspaces/{ws}/backups/storages", act("backup.storage.save", 200, nil))
 	h("PUT /api/v1/workspaces/{ws}/backups/storages/{id}", act("backup.storage.save", 200, map[string]string{"id": "id"}))

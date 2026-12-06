@@ -703,3 +703,26 @@ view measures volumes. Nothing is removed by itself.
   the per-host rules (DNS lookups, Cloudflare TTL, certificates) come with
   the old copy's piece, every address is forwarded for 14 days. Visitors'
   own addresses reach B's app as A's, while the forward is used.
+- After the switch, A's quiet time may be over: "move end" ran there (A's
+  helper says when, with a renewal's or a commit's answer), or it holds
+  none for the move and refuses the commit (#1433 review). The move then
+  waits for the owner's choice: B's desired state leaves the environment
+  out (its containers go, its volumes stay), A's never had it since the
+  switch, and A still forwards to B, which answers the addresses with
+  nothing. The owners get an alert ("Choose which copy to keep", an
+  outage), resolved when a copy is chosen. Keep B ends the move with A's
+  volumes kept. Keep A names A's volumes in the parts' settings and
+  running state again, with a new timeline for a database that sends its
+  changes, moves the DNS records back, ends the forward, and keeps B's
+  volumes (on B). The switch records A's volume names (and which were
+  adopted) for this. Nothing is deleted either way. A commit refused for
+  a reason that says nothing of the quiet time (A could not keep it on
+  disk) is tried again on the next round.
+- After a move ends with A armed, Stackstead asks A's helper to give the
+  writes back until it says it did: three tries at once, then every round
+  and whenever A's helper connects, also after a control server restart
+  between ending the move and the undo (#1433 review). A disarmed quiet
+  time never ends by itself, so the move never says it does.
+- "End the quiet time on A" is Stop once A is disarmed: it asks for the
+  app's name, and once the switch is written it is refused with the
+  design's words.

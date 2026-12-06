@@ -1020,6 +1020,122 @@ func TestMoveSwitchPutsBackWhenANoLongerQuiet(t *testing.T) {
 	}
 }
 
+// #1433 review, blocker 2: a move that fails after A disarmed its quiet
+// time (which never ends by itself) while A is away keeps asking A to give
+// the writes back, round after round and when A's helper connects, until A
+// says it did; the move never says A ends it by itself.
+func TestMoveUndoAfterTheDisarmIsAskedUntilAAnswers(t *testing.T) {
+	for _, viaHello := range []bool{false, true} {
+		t.Run(map[bool]string{false: "next round", true: "helper connects"}[viaHello], func(t *testing.T) {
+			m := newMoveWorld(t)
+			ctx := context.Background()
+			var mu sync.Mutex
+			away := true
+			m.answer(func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+				if j.MoveQuiet == nil {
+					return proto.JobResult{}, false
+				}
+				switch j.MoveQuiet.Op {
+				case proto.MoveQuietStill:
+					return proto.JobResult{ID: j.ID, OK: true, MoveQuiet: &proto.MoveQuietResult{Disarmed: true, NotQuiet: "a part restarted"}}, true
+				case proto.MoveQuietUndo:
+					mu.Lock()
+					defer mu.Unlock()
+					if away {
+						return proto.JobResult{ID: j.ID, OK: false, Message: "The server is not connected."}, true
+					}
+				}
+				return proto.JobResult{}, false
+			})
+			id := m.start(t)
+			m.letSwitch()
+			got := m.waitEnd(t, id, false)
+			if got.state != "failed" || !strings.Contains(got.err, "main-01 did not answer; Stackstead keeps asking it to end the quiet time until it does.") ||
+				strings.Contains(got.err, "by itself") {
+				t.Fatalf("move = %+v", got)
+			}
+			undos := func() int {
+				n := 0
+				for _, op := range m.quietOps() {
+					if op == proto.MoveQuietUndo {
+						n++
+					}
+				}
+				return n
+			}
+			undone := func() bool {
+				var u bool
+				_ = m.pool.QueryRow(ctx, `select coalesce((detail->>'undone')::boolean, false) from moves where id = $1`, id).Scan(&u)
+				return u
+			}
+			tried := undos()
+			if tried != 3 || undone() {
+				t.Fatalf("undo asked %d times, undone %v", tried, undone())
+			}
+			// Still away: asked again on the next rounds, never given up.
+			for range 2 {
+				m.tick(t, m.getNow())
+				m.d.WaitRestores()
+			}
+			if n := undos(); n <= tried || undone() {
+				t.Fatalf("undo asked %d times after the rounds, undone %v", n, undone())
+			}
+			mu.Lock()
+			away = false
+			mu.Unlock()
+			if viaHello {
+				m.d.HelperBack(m.server)
+			} else {
+				m.tick(t, m.getNow())
+			}
+			m.d.WaitRestores()
+			if !undone() {
+				t.Fatal("A answered, but the move does not say so")
+			}
+			var n int
+			_ = m.pool.QueryRow(ctx, `select count(*) from activity where action = 'move.undone' and summary like '% is writable on main-01 again%'`).Scan(&n)
+			if n != 1 {
+				t.Fatalf("activity = %d", n)
+			}
+			// Done: never asked again.
+			before := undos()
+			m.tick(t, m.getNow())
+			m.d.HelperBack(m.server)
+			m.d.WaitRestores()
+			if undos() != before {
+				t.Fatal("A was asked again after it answered")
+			}
+		})
+	}
+}
+
+// #1433 review, blocker 2: the control server restarted between ending a
+// move and asking A to give the writes back. The next round asks A.
+func TestMoveEndedByARestartBeforeTheUndoAsksA(t *testing.T) {
+	m := newMoveWorld(t)
+	ctx := context.Background()
+	id := uuid.Must(uuid.NewV7())
+	ended := m.getNow().Add(-time.Minute)
+	if _, err := m.pool.Exec(ctx, `insert into moves (id, workspace_id, environment_id, from_server, to_server, state, step, detail, error, created_at, updated_at, ended_at)
+		values ($1, $2, $3, $4, $5, 'failed', 'switch', '{"armed": true, "disarmed": true}', 'Stopped by o@example.com.', $6, $6, $6)`,
+		id, m.ws, m.env, m.server, m.to, ended); err != nil {
+		t.Fatal(err)
+	}
+	m.tick(t, m.getNow())
+	m.d.WaitRestores()
+	if ops := m.quietOps(); !slices.Equal(ops, []string{proto.MoveQuietUndo}) {
+		t.Fatalf("quiet ops = %v", ops)
+	}
+	m.mu.Lock()
+	why := m.quiet[0].Why
+	m.mu.Unlock()
+	var undone bool
+	_ = m.pool.QueryRow(ctx, `select coalesce((detail->>'undone')::boolean, false) from moves where id = $1`, id).Scan(&undone)
+	if !undone || why != "Stopped by o@example.com." {
+		t.Fatalf("undone %v, why %q", undone, why)
+	}
+}
+
 // Stop and the switch never both win: a Stop that takes the move's row
 // first leaves the environment on A.
 func TestMoveStoppedJustBeforeTheSwitchNeverSwitches(t *testing.T) {
@@ -1030,7 +1146,7 @@ func TestMoveStoppedJustBeforeTheSwitchNeverSwitches(t *testing.T) {
 		}
 		var id uuid.UUID
 		_ = m.pool.QueryRow(context.Background(), `select id from moves`).Scan(&id)
-		if _, err := m.exec(t, owner, "move.stop", map[string]any{"moveId": id}); err != nil {
+		if _, err := m.exec(t, owner, "move.stop", map[string]any{"moveId": id, "name": m.app(t)}); err != nil {
 			t.Error(err)
 		}
 		return proto.JobResult{ID: j.ID, OK: true, MoveQuiet: &proto.MoveQuietResult{Quiet: true, Disarmed: true}}, true
@@ -1038,7 +1154,7 @@ func TestMoveStoppedJustBeforeTheSwitchNeverSwitches(t *testing.T) {
 	id := m.start(t)
 	m.letSwitch()
 	got := m.waitEnd(t, id, false)
-	if got.state != "failed" || !strings.HasPrefix(got.err, "Stopped by ") {
+	if got.state != "failed" || !strings.HasPrefix(got.err, "The quiet time on main-01 was ended by ") {
 		t.Fatalf("move = %+v", got)
 	}
 	if s := m.serverOf(t); s != m.server {
@@ -1049,9 +1165,10 @@ func TestMoveStoppedJustBeforeTheSwitchNeverSwitches(t *testing.T) {
 	}
 }
 
-// Must 3 (#1397): a commit A refuses after a restart ("writes may have
-// reached it") is never read as a put back. The switch stands, the move
-// says it needs attention and tries again, and ends once A takes it.
+// Must 3 (#1397): a commit A refuses for a reason that says nothing of its
+// quiet time (it could not keep it on disk) is never read as a put back.
+// The switch stands, the move says it needs attention and tries again, and
+// ends once A takes it.
 func TestMoveCommitRefusedAfterTheSwitchIsNeverAPutBack(t *testing.T) {
 	m := newMoveWorld(t)
 	var refuse sync.Mutex
@@ -1075,14 +1192,15 @@ func TestMoveCommitRefusedAfterTheSwitchIsNeverAPutBack(t *testing.T) {
 		refuse.Lock()
 		defer refuse.Unlock()
 		if j.MoveQuiet != nil && j.MoveQuiet.Op == proto.MoveQuietCommit && refusing {
-			return proto.JobResult{ID: j.ID, OK: false, Message: "This server holds no quiet time for this move, so writes may have reached it."}, true
+			return proto.JobResult{ID: j.ID, OK: false, Message: "Could not keep the lease: the disk is full.",
+				MoveQuiet: &proto.MoveQuietResult{Quiet: true, Disarmed: true}}, true
 		}
 		return proto.JobResult{}, false
 	})
 	id := m.start(t)
 	m.letSwitch()
 	got := m.waitEnd(t, id, true)
-	if got.state != "switched" || !strings.Contains(got.err, "needs attention") || !strings.Contains(got.err, "writes may have reached it") ||
+	if got.state != "switched" || !strings.Contains(got.err, "needs attention") || !strings.Contains(got.err, "the disk is full") ||
 		!strings.Contains(got.err, "Could not send main-01 its new state: The server is not connected.") {
 		t.Fatalf("move = %+v", got)
 	}
@@ -1105,11 +1223,86 @@ func TestMoveCommitRefusedAfterTheSwitchIsNeverAPutBack(t *testing.T) {
 	}
 }
 
+// #1433 review, blocker 1: A's helper refuses the commit because its quiet
+// time for the move is over ("writes may have reached it"), after a restart
+// or "move end". Nothing carries on: the switch stands, nothing is undone or
+// removed, both servers stop the app, the owners are alerted, and the move
+// waits for Keep A or Keep B.
+func TestMoveCommitRefusedAfterTheSwitchWaitsForAChoice(t *testing.T) {
+	m := newMoveWorld(t)
+	why := "This server holds no quiet time for this move, so writes may have reached it."
+	m.answer(func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.MoveQuiet != nil && j.MoveQuiet.Op == proto.MoveQuietCommit {
+			return proto.JobResult{ID: j.ID, OK: false, Message: why, MoveQuiet: &proto.MoveQuietResult{NotQuiet: why}}, true
+		}
+		return proto.JobResult{}, false
+	})
+	id := m.start(t)
+	m.letSwitch()
+	got := m.waitState(t, id, "choose")
+	app := m.app(t)
+	if !strings.Contains(got.err, app+" may have writes on both servers since") || !strings.Contains(got.err, `on main-01, which said: "`+strings.TrimSuffix(why, ".")+`"`) ||
+		!strings.Contains(got.err, "Choose which copy to keep") {
+		t.Fatalf("move = %+v", got)
+	}
+	if s := m.serverOf(t); s != m.to {
+		t.Fatal("the switch was undone")
+	}
+	if n := m.ev.count("move-choose " + app); n != 1 {
+		t.Fatalf("the owners were alerted %d times", n)
+	}
+	// Rounds go by: nothing carries the move on, puts it back or removes
+	// anything, on either server.
+	removes := func(s string) int {
+		n := 0
+		for _, k := range m.on(s) {
+			if k == proto.JobVolumeRemove {
+				n++
+			}
+		}
+		return n
+	}
+	onA, onB := removes("A"), removes("B") // the move's own, before the switch
+	for range 5 {
+		m.tick(t, m.getNow())
+		time.Sleep(10 * time.Millisecond)
+	}
+	if r := m.row(t, id); r.state != "choose" {
+		t.Fatalf("move = %+v", r)
+	}
+	if removes("A") != onA || removes("B") != onB {
+		t.Fatalf("volumes were removed while the owner chooses: A %v, B %v", m.on("A"), m.on("B"))
+	}
+	if ops := m.quietOps(); slices.Contains(ops, proto.MoveQuietUndo) {
+		t.Fatalf("A was told to undo after the switch: %v", ops)
+	}
+	m.mu.Lock()
+	m.pushesToB = nil
+	m.mu.Unlock()
+	if _, err := m.exec(t, owner, "move.keep", map[string]any{"moveId": id, "server": m.to, "name": app}); err != nil {
+		t.Fatal(err)
+	}
+	m.d.WaitRestores()
+	if r := m.row(t, id); r.state != "done" {
+		t.Fatalf("move = %+v", r)
+	}
+	if m.ev.count("move-chosen") != 1 {
+		t.Fatal("the alert was not resolved")
+	}
+	m.mu.Lock()
+	pushes := len(m.pushesToB)
+	m.mu.Unlock()
+	if pushes == 0 {
+		t.Fatal("B was not told to run the app again")
+	}
+}
+
 // stopNow stops the open move as an owner, from inside a helper's answer.
 func (m *moveWorld) stopNow(t *testing.T) {
 	var id uuid.UUID
 	_ = m.pool.QueryRow(context.Background(), `select id from moves where state = 'running'`).Scan(&id)
-	if _, err := m.exec(t, owner, "move.stop", map[string]any{"moveId": id}); err != nil {
+	// Its name typed: asked once A is disarmed ("End the quiet time on A").
+	if _, err := m.exec(t, owner, "move.stop", map[string]any{"moveId": id, "name": m.app(t)}); err != nil {
 		t.Error(err)
 	}
 }

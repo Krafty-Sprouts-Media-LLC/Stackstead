@@ -65,6 +65,10 @@ type moveDetail struct {
 	// Armed is set before step 5 asks A's helper for the quiet time, so
 	// every way out from then on asks it to undo.
 	Armed bool `json:"armed,omitempty"`
+	// Undone is set once A's helper said the quiet time is given back,
+	// after the move ended: until then Stackstead keeps asking (#1433
+	// review).
+	Undone bool `json:"undone,omitempty"`
 	// LastRuns are step 5's last backups, as Runs.
 	LastRuns map[string]uuid.UUID `json:"lastRuns,omitempty"`
 	// Disarmed is set before 7b asks A's helper to disarm its lease;
@@ -77,6 +81,28 @@ type moveDetail struct {
 	ForwardUntil *time.Time `json:"forwardUntil,omitempty"`
 	// Committed is set once A's helper acknowledged the switch.
 	Committed bool `json:"committed,omitempty"`
+	// Renames are the switch's volume names, A's -> B's, and Adopted the
+	// ones of A's that were adopted: "Keep A" names A's volumes again.
+	Renames map[string]string `json:"renames,omitempty"`
+	Adopted []string          `json:"adopted,omitempty"`
+	// ByHand is when "move end" ran on A after the switch: the owner then
+	// chooses which copy to keep (Kept, "A" or "B").
+	ByHand   *time.Time `json:"byHand,omitempty"`
+	Kept     string     `json:"kept,omitempty"`
+	ChosenAt *time.Time `json:"chosenAt,omitempty"`
+	// The old copy: OldVolumes on server OldOn, kept since OldSince until
+	// an owner removes it (OldRemoved). OldBytes is its size, measured
+	// OldMeasured.
+	OldOn       *uuid.UUID `json:"oldOn,omitempty"`
+	OldVolumes  []string   `json:"oldVolumes,omitempty"`
+	OldSince    *time.Time `json:"oldSince,omitempty"`
+	OldBytes    int64      `json:"oldBytes,omitempty"`
+	OldMeasured *time.Time `json:"oldMeasured,omitempty"`
+	OldRemoving bool       `json:"oldRemoving,omitempty"`
+	OldRemoved  *time.Time `json:"oldRemoved,omitempty"`
+	OldError    string     `json:"oldError,omitempty"`
+	// ForwardEnded: A no longer forwards (endForwards, or Keep A).
+	ForwardEnded bool `json:"forwardEnded,omitempty"`
 }
 
 // MoveInput starts a move.
@@ -167,9 +193,14 @@ type move struct {
 }
 
 func (d *Deps) loadMove(ctx context.Context, id uuid.UUID) (move, error) {
+	return loadMoveIn(ctx, d.Pool, id)
+}
+
+// loadMoveIn reads a move through q.
+func loadMoveIn(ctx context.Context, q db.Querier, id uuid.UUID) (move, error) {
 	var m move
 	var raw []byte
-	err := d.Pool.QueryRow(ctx, `select mv.id, mv.workspace_id, mv.environment_id, mv.from_server, mv.to_server, mv.detail,
+	err := q.QueryRow(ctx, `select mv.id, mv.workspace_id, mv.environment_id, mv.from_server, mv.to_server, mv.detail,
 			p.name, coalesce(sv.name, ''), coalesce(sf.name, '')
 		from moves mv join environments e on e.id = mv.environment_id join projects p on p.id = e.project_id
 		left join servers sv on sv.id = mv.to_server left join servers sf on sf.id = mv.from_server where mv.id = $1`, id).
@@ -608,6 +639,7 @@ func (d *Deps) putBack(ctx context.Context, id uuid.UUID, why string) {
 	if m.detail.Armed {
 		if left := d.undoQuiet(ctx, m, why); left != "" {
 			why += " " + left
+			_, _ = d.Pool.Exec(ctx, `update moves set error = $2 where id = $1`, id, why)
 		}
 	}
 	_, _ = d.Pool.Exec(ctx, `update backup_runs set status = 'skipped', reason = 'Skipped: the move it was for ended.', finished_at = $2

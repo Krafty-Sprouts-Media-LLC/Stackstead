@@ -169,6 +169,8 @@ export const RULES: Record<string, string> = {
 		'Running, but writing errors. An app part with no health check writes errors in at least 10 of the last 15 minutes. It ends when 2 minutes or fewer have errors.',
 	'mail-stopped':
 		'Mail stopped. A part with the workspace’s mail switched on was deployed without it, because it now sets a mail variable of its own. It ends at the next deploy that fills it; turning the switch off or Keep closes it.',
+	'move-choose':
+		'Choose which copy to keep. After a move switched, the quiet time on the server it left ended (by hand, or it holds none), so both servers may have writes. The app runs on neither until an owner keeps one copy; the other is kept, not deleted. It ends when a copy is chosen.',
 	'security-notice':
 		'Security notice not delivered. An email telling an owner about a change to the security of an account, such as two-step sign-in turned off, could not be sent after 8 tries. Recorded once, already over.',
 	'oom-kill':

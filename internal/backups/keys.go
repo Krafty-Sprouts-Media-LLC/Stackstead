@@ -92,6 +92,9 @@ type Deps struct {
 	// put back ends them and waits before it undoes anything (#1429
 	// review).
 	moveRuns sync.Map
+	// undoing holds the ended moves whose quiet time is being asked for
+	// again (undoLeft).
+	undoing sync.Map
 
 	kick func() // the scheduler's, once it exists
 

@@ -75,27 +75,35 @@ func registerMoveActions(reg *actions.Registry, d *Deps) {
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			var in struct {
 				MoveID uuid.UUID `json:"moveId"`
+				// Name is the app's name typed: asked once A's quiet time
+				// is disarmed ("End the quiet time on A").
+				Name string `json:"name"`
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
 			}
-			var env uuid.UUID
-			var state, app string
-			err := tx.QueryRow(ctx, `select mv.environment_id, mv.state, p.name from moves mv join environments e on e.id = mv.environment_id
-				join projects p on p.id = e.project_id where mv.workspace_id = $1 and mv.id = $2 for update of mv`, c.WorkspaceID, in.MoveID).
-				Scan(&env, &state, &app)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return actions.Result{}, ErrNotFound
-			}
+			m, state, err := d.lockMove(ctx, tx, c.WorkspaceID, in.MoveID)
 			if err != nil {
 				return actions.Result{}, err
 			}
-			if state != moves.StateRunning {
-				return actions.Result{}, actions.Invalid("This move has already ended, or switched; stopping it puts nothing back.")
+			env, app := m.env, m.app
+			switch {
+			case state == moves.StateSwitched || (state != moves.StateRunning && m.detail.SwitchedAt != nil):
+				return actions.Result{}, actions.Invalid(app + " has moved to " + m.toName + "; its quiet time on " + m.fromName + " ends when " +
+					m.fromName + " removes the old parts.")
+			case state != moves.StateRunning:
+				return actions.Result{}, actions.Invalid("This move has already ended; stopping it puts nothing back.")
+			case m.detail.Disarmed && !strings.EqualFold(strings.TrimSpace(in.Name), app):
+				return actions.Result{}, actions.Invalid("Type " + app + " to end the quiet time on " + m.fromName + ". " + app +
+					" becomes writable on " + m.fromName + " again. If visitors already reached " + app + " on " + m.toName + ", what they write on " +
+					m.fromName + " is lost.")
 			}
 			// Ended in this transaction, on the row it locked: a switch
 			// that comes after finds it ended and never writes.
 			why := "Stopped by " + c.Actor.Label + "."
+			if m.detail.Disarmed {
+				why = "The quiet time on " + m.fromName + " was ended by " + c.Actor.Label + "."
+			}
 			id := in.MoveID
 			if _, err := endMove(ctx, tx, id, why, d.now()); err != nil {
 				return actions.Result{}, err
@@ -104,6 +112,59 @@ func registerMoveActions(reg *actions.Registry, d *Deps) {
 				Output:      map[string]any{"stopping": true},
 				Activity:    activity.Entry{Summary: "Stopped moving " + app, TargetKind: "environment", TargetID: env.String()},
 				AfterCommit: func() { d.goRestore(func(ctx context.Context) { d.putBack(ctx, id, why) }) },
+			}, nil
+		},
+	})
+	// Keep A or Keep B: after "move end" ran on A past the switch, an owner
+	// chooses which copy the app runs from; the other is kept.
+	reg.Register(actions.Definition{
+		Name: "move.keep", Risk: actions.RiskHigh, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				MoveID uuid.UUID `json:"moveId"`
+				// Server is the server whose copy is kept.
+				Server uuid.UUID `json:"server"`
+				Name   string    `json:"name"`
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			m, state, err := d.lockMove(ctx, tx, c.WorkspaceID, in.MoveID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if state != moves.StateChoose {
+				return actions.Result{}, actions.Invalid("This move is not waiting for a choice.")
+			}
+			if in.Server != m.from && in.Server != m.to {
+				return actions.Result{}, actions.Invalid("Choose " + m.fromName + " or " + m.toName + ".")
+			}
+			if !strings.EqualFold(strings.TrimSpace(in.Name), m.app) {
+				return actions.Result{}, actions.Invalid("Type " + m.app + " to choose its copy.")
+			}
+			summary, err := d.keepCopy(ctx, tx, &m, in.Server == m.from)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			from, to, ws, env := m.from, m.to, m.ws, m.env
+			return actions.Result{
+				Output:   map[string]any{"kept": in.Server},
+				Activity: activity.Entry{Summary: summary, TargetKind: "environment", TargetID: m.env.String()},
+				AfterCommit: func() {
+					d.goRestore(func(ctx context.Context) {
+						for _, s := range []uuid.UUID{to, from} {
+							if d.Push != nil {
+								_ = d.Push(ctx, s)
+							}
+						}
+						if d.SyncDNS != nil {
+							d.SyncDNS(ctx)
+						}
+						if n, ok := d.Notify.(MoveNotifier); ok {
+							n.MoveChosen(ctx, ws, env)
+						}
+					})
+				},
 			}, nil
 		},
 	})

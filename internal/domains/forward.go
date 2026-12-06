@@ -29,11 +29,13 @@ func MoveServerName(server uuid.UUID) string {
 	return "move-" + proto.ShortID(server.String(), 12) + ".stackstead.internal"
 }
 
-// forwardsSQL are the moves whose addresses are still forwarded: switched
-// or done, and not past their forward time.
+// forwardsSQL are the moves whose addresses are still forwarded: switched,
+// waiting for the owner's choice, or done, and not past their forward time
+// or ended (Keep A ends it).
 const forwardsSQL = `select mv.environment_id, mv.workspace_id, mv.to_server, coalesce(sv.public_ip, '')
 	from moves mv join servers sv on sv.id = mv.to_server
-	where mv.state in ('switched', 'done') and (mv.detail->>'forwardUntil')::timestamptz > $2`
+	where mv.state in ('switched', 'choose', 'done') and (mv.detail->>'forwardUntil')::timestamptz > $2
+	and not coalesce((mv.detail->>'forwardEnded')::boolean, false)`
 
 // MoveForwards are the routes serverID forwards for environments that
 // moved off it (Route.Forward, without its authority, which the caller

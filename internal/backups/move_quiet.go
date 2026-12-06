@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
@@ -241,13 +242,21 @@ func (d *Deps) keepLease(m move) {
 				continue
 			}
 			if !res.MoveQuiet.Quiet {
+				// A's quiet time is over: before the switch the move is put
+				// back, after it the owner chooses a copy.
 				why := res.MoveQuiet.NotQuiet
 				if why == "" {
 					why = "it did not say why"
 				}
-				id := m.id
+				id, at := m.id, res.MoveQuiet.EndedByHand
+				put := "The quiet time on " + m.fromName + " ended: " + why
+				if at != nil {
+					put = "The quiet time on " + m.fromName + " was ended by hand at " + hhmm(*at) + "."
+				}
 				d.goRestore(func(ctx context.Context) {
-					d.PutBackMove(ctx, id, "The quiet time on "+m.fromName+" ended: "+why)
+					if !d.chooseMove(ctx, id, at, why) {
+						d.PutBackMove(ctx, id, put)
+					}
 				})
 				return
 			}
@@ -266,15 +275,19 @@ func (d *Deps) stopLease(id uuid.UUID) {
 }
 
 // undoQuiet asks A's helper to end the quiet time, a few times; it says
-// what is left when A could not be reached.
+// what is left when A could not be reached or is not done. Once A says it
+// is done, the move records it; until then undoLeft asks again, round after
+// round, and when A's helper connects (#1433 review): a disarmed quiet
+// time never ends by itself.
 func (d *Deps) undoQuiet(ctx context.Context, m move, why string) string {
 	for try := range 3 {
 		res, err := d.quietJob(ctx, m.from, proto.MoveQuietJob{MoveID: m.id.String(), Op: proto.MoveQuietUndo, Why: why})
 		if err == nil && res.OK && res.MoveQuiet != nil && res.MoveQuiet.Undone {
+			d.markUndone(ctx, m.id)
 			return ""
 		}
 		if err == nil && res.OK {
-			return m.fromName + " is giving the writes back by itself."
+			return m.fromName + " is giving the writes back; Stackstead asks again until it says it is done."
 		}
 		d.logf("backups: move %s: ending the quiet time on %s: %v %s", m.id, m.fromName, err, res.Message)
 		if try < 2 {
@@ -284,7 +297,82 @@ func (d *Deps) undoQuiet(ctx context.Context, m move, why string) string {
 			}
 		}
 	}
-	return m.fromName + " did not answer; it ends the quiet time by itself within " + proto.MoveLeaseLate.String() + " of the last renewal."
+	return m.fromName + " did not answer; Stackstead keeps asking it to end the quiet time until it does."
+}
+
+// markUndone records that A gave the writes back.
+func (d *Deps) markUndone(ctx context.Context, id uuid.UUID) {
+	if _, err := d.Pool.Exec(ctx, `update moves set detail = jsonb_set(detail, '{undone}', 'true') where id = $1`, id); err != nil {
+		d.logf("backups: move %s: %v", id, err)
+	}
+}
+
+// undoLeft asks again, on each server (or only on server, when set), for
+// the quiet time of every move that ended without A saying it gave the
+// writes back: A missed the tries, or the control server restarted between
+// ending the move and the undo. A server that is gone is not asked.
+func (d *Deps) undoLeft(ctx context.Context, now time.Time, server *uuid.UUID) error {
+	rows, err := d.Pool.Query(ctx, `select m.id from moves m join servers s on s.id = m.from_server and s.removed_at is null
+		where m.state in ($1, $2) and coalesce((m.detail->>'armed')::boolean, false) and not coalesce((m.detail->>'undone')::boolean, false)
+		and ($3::uuid is null or m.from_server = $3) and ($3::uuid is not null or m.updated_at <= $4) order by m.created_at`,
+		moves.StateFailed, moves.StatePutBack, server, now.Add(-moveRetry))
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, busy := d.undoing.LoadOrStore(id, true); busy {
+			continue
+		}
+		if _, putting := d.moving.Load(id); putting {
+			d.undoing.Delete(id) // its put back asks A itself
+			continue
+		}
+		d.goRestore(func(ctx context.Context) {
+			defer d.undoing.Delete(id)
+			d.undoAgain(ctx, id)
+		})
+	}
+	return nil
+}
+
+// undoAgain is one more ask for an ended move's quiet time.
+func (d *Deps) undoAgain(ctx context.Context, id uuid.UUID) {
+	m, err := d.loadMove(ctx, id)
+	if err != nil {
+		d.logf("backups: move %s: %v", id, err)
+		return
+	}
+	var why string
+	_ = d.Pool.QueryRow(ctx, `select error from moves where id = $1`, id).Scan(&why)
+	// Why the move ended, without what putBack added about A.
+	for _, left := range []string{" " + m.fromName + " did not answer;", " " + m.fromName + " is giving the writes back;"} {
+		why, _, _ = strings.Cut(why, left)
+	}
+	res, err := d.quietJob(ctx, m.from, proto.MoveQuietJob{MoveID: id.String(), Op: proto.MoveQuietUndo, Why: why})
+	if err == nil && res.OK && res.MoveQuiet != nil && res.MoveQuiet.Undone {
+		d.markUndone(ctx, id)
+		ws := m.ws
+		_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "move.undone",
+			TargetKind: "environment", TargetID: m.env.String(), Summary: m.app + " is writable on " + m.fromName + " again: its quiet time there ended."})
+		return
+	}
+	d.logf("backups: move %s: asking %s again to end the quiet time: %v %s", id, m.fromName, err, res.Message)
+	_, _ = d.Pool.Exec(ctx, `update moves set updated_at = $2 where id = $1`, id, d.now())
+}
+
+// HelperBack is told when a server's helper connects: the quiet times it
+// may still hold for moves that ended are asked for again at once.
+func (d *Deps) HelperBack(server uuid.UUID) {
+	d.goRestore(func(ctx context.Context) {
+		s := server
+		if err := d.undoLeft(ctx, d.now(), &s); err != nil {
+			d.logf("backups: asking %s again to end quiet times: %v", server, err)
+		}
+	})
 }
 
 // lastRestore is step 6: the last backups over B's copies, checked again.

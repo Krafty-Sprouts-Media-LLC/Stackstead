@@ -128,7 +128,10 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 	if d.ServerName, d.Builds, d.BuildsOff, err = servers.HelperBuilds(ctx, q, serverID); err != nil {
 		return d, err
 	}
-	rows, err := q.Query(ctx, `select id, workspace_id, pull_request is not null from environments where server_id = $1 order by created_at`, serverID)
+	// An environment whose move waits for the owner to choose a copy runs
+	// nothing on either server meanwhile (#546): neither takes a write.
+	rows, err := q.Query(ctx, `select id, workspace_id, pull_request is not null from environments e where server_id = $1
+		and not exists (select 1 from moves mv where mv.environment_id = e.id and mv.state = 'choose') order by created_at`, serverID)
 	if err != nil {
 		return d, err
 	}

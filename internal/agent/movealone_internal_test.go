@@ -158,8 +158,13 @@ func TestMoveEndByHand(t *testing.T) {
 	if s == nil || !s.Ended || s.ByHand == nil || !s.ByHand.Equal(w.now) || !strings.Contains(s.Why, "Ended on A by hand at 12:00 UTC.") {
 		t.Fatalf("after a restart the lease is %+v", s)
 	}
-	if res := w.job(proto.MoveQuietCommit, proto.MoveQuietJob{}); res.OK || !strings.Contains(res.Message, "by hand") {
+	if res := w.job(proto.MoveQuietCommit, proto.MoveQuietJob{}); res.OK || !strings.Contains(res.Message, "by hand") ||
+		res.MoveQuiet == nil || res.MoveQuiet.NotQuiet == "" || res.MoveQuiet.EndedByHand == nil || !res.MoveQuiet.EndedByHand.Equal(w.now) {
 		t.Fatalf("a commit after move end: %+v", res)
+	}
+	// A renewal says so too: after the switch the owner then chooses a copy.
+	if res := w.job(proto.MoveQuietRenew, proto.MoveQuietJob{}); !res.OK || res.MoveQuiet.Quiet || res.MoveQuiet.EndedByHand == nil {
+		t.Fatalf("a renewal after move end: %+v", res)
 	}
 	code, out = end("Shop")
 	if code == 0 || !strings.Contains(out, "No move's quiet time is held on this server.") {

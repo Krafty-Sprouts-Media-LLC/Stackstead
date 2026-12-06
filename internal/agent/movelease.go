@@ -347,11 +347,20 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 	}
 	if l == nil || l.MoveID != q.MoveID {
 		if l != nil {
+			if q.Op == proto.MoveQuietUndo {
+				// One quiet time at a time: this move's ended before the
+				// other's began, so nothing of it is left to give back.
+				res.MoveQuiet.Undone = true
+				return res
+			}
 			return fail("This server holds the quiet time of another move.")
 		}
 		why := "This server holds no quiet time for this move, so writes may have reached it."
 		if r.ended.MoveID == q.MoveID && r.ended.Why != "" {
 			why = r.ended.Why
+		}
+		if r.ended.MoveID == q.MoveID && !r.ended.ByHand.IsZero() {
+			res.MoveQuiet.EndedByHand = timePtr(r.ended.ByHand)
 		}
 		switch q.Op {
 		case proto.MoveQuietUndo:
@@ -377,6 +386,9 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 				res.MoveQuiet.Committed = true
 				return res
 			}
+			// Said on the refusal too: the control server reads it as
+			// "writes may have reached this server".
+			res.MoveQuiet.NotQuiet = why
 			return fail(why)
 		}
 		res.MoveQuiet.NotQuiet = why
@@ -421,6 +433,7 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 		switch {
 		case l.committed():
 		case l.Ending != "":
+			out.NotQuiet = "The quiet time here is ending (" + l.Ending + ")."
 			return fail("The quiet time here is ending (" + l.Ending + "), so the move cannot be committed.")
 		case !l.disarmed():
 			return fail("The quiet time here was not disarmed, so the move cannot be committed.")

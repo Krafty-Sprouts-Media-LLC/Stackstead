@@ -208,9 +208,15 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	helperRefusals := fleet.NewRefusals(logf, time.Now)
 	// Visitors' reach is checked right after a helper connects (issue 455).
 	var reacher *reach.Checker
+	// A helper that connects is asked again for the quiet times it may
+	// still hold for moves that ended (#546, #1433 review).
+	var movesBack atomic.Pointer[backups.Deps]
 	fd.OnHello = func(id uuid.UUID) {
 		if reacher != nil {
 			reacher.Kick(id)
+		}
+		if d := movesBack.Load(); d != nil {
+			d.HelperBack(id)
 		}
 	}
 	// A server that connects from a new address takes its DNS records along (#1082).
@@ -543,6 +549,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			return fmt.Errorf("the deploy did not finish within 30 minutes")
 		}}
 	walDeps.Store(backupDeps)
+	movesBack.Store(backupDeps)
 	// The control server's own hourly backup, with restic run on this machine.
 	platform := &backups.Platform{Pool: pool, Box: box, DataDir: cfg.DataDir, MasterKeyPath: filepath.Join(cfg.DataDir, "master.key"),
 		Restic: (&backups.LocalRestic{Dir: filepath.Join(cfg.DataDir, "tools")}).Run, Dump: backups.PgDump(cfg.DatabaseURL),

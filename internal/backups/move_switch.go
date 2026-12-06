@@ -27,10 +27,12 @@ package backups
 // part runs on B.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -168,6 +170,10 @@ func stillQuiet(from string, res proto.JobResult, err error, runIDs map[string]s
 	return ""
 }
 
+// errChoose is commitOnA's answer when the move now waits for an owner to
+// choose which copy to keep.
+var errChoose = errors.New("waiting for a choice")
+
 // errMoveEnded is a switch whose move ended (was stopped) before its
 // transaction took the row.
 var errMoveEnded = errors.New("the move ended")
@@ -242,6 +248,9 @@ func (d *Deps) commitSwitch(ctx context.Context, m *move) error {
 		}
 		for i, v := range ds.Volumes {
 			if to, ok := renames[v.Volume]; ok {
+				if v.Adopted && !slices.Contains(m.detail.Adopted, v.Volume) {
+					m.detail.Adopted = append(m.detail.Adopted, v.Volume)
+				}
 				ds.Volumes[i].Volume, ds.Volumes[i].Adopted = to, false
 			}
 		}
@@ -268,6 +277,12 @@ func (d *Deps) commitSwitch(ctx context.Context, m *move) error {
 	m.detail.SwitchedAt = &now
 	until := now.Add(MoveForwardFor)
 	m.detail.ForwardUntil = &until
+	// A's volumes are the old copy from here, kept until an owner removes
+	// it.
+	m.detail.Renames = renames
+	from := m.from
+	m.detail.OldOn, m.detail.OldSince = &from, &now
+	m.detail.OldVolumes = slices.Sorted(maps.Keys(renames))
 	raw, _ := json.Marshal(m.detail)
 	if _, err := tx.Exec(ctx, `update moves set state = $2, step = $3, detail = $4, updated_at = $5 where id = $1`,
 		m.id, moves.StateSwitched, MoveStepSwitched, raw, now); err != nil {
@@ -314,7 +329,11 @@ func (d *Deps) finishMove(ctx context.Context, id uuid.UUID) {
 	}
 	var problems []string
 	if !m.detail.Committed {
-		if why := d.commitOnA(ctx, &m); why != "" {
+		why := d.commitOnA(ctx, &m)
+		if why == errChoose.Error() {
+			return // waits for an owner to choose a copy
+		}
+		if why != "" {
 			problems = append(problems, why)
 		}
 	}
@@ -357,20 +376,30 @@ func (d *Deps) finishMove(ctx context.Context, id uuid.UUID) {
 }
 
 // commitOnA tells A's helper the switch is written; it says what is left,
-// or "". The renewals stop once A acknowledges. A helper that restarted
-// since the disarm may answer that it holds no quiet time, "so writes may
-// have reached it": after the switch that is never read as a put back
-// (#1397). The switch stands, and A removes the parts as its new state
-// says.
+// or "", or errChoose's words once the move waits for an owner's choice.
+// The renewals stop once A acknowledges. A helper whose quiet time for the
+// move is over (ended by hand, or none held) may have taken writes since
+// the switch: that is never read as a put back (#1397), and never carried
+// on either; the owner chooses which copy to keep (#1433 review).
 func (d *Deps) commitOnA(ctx context.Context, m *move) string {
 	res, err := d.quietJob(ctx, m.from, proto.MoveQuietJob{MoveID: m.id.String(), Op: proto.MoveQuietCommit})
 	switch {
 	case err != nil:
 		return "Could not reach " + m.fromName + " to tell it the switch is written: " + sentence(err) + "."
+	case !res.OK && res.MoveQuiet != nil && (res.MoveQuiet.EndedByHand != nil || res.MoveQuiet.NotQuiet != ""):
+		// A's quiet time is over ("move end" ran there, or it holds none
+		// for the move): A may have taken writes while B did too. Nothing
+		// carries on: both servers stop the app and an owner chooses which
+		// copy to keep (#1433 review).
+		if d.chooseMove(ctx, m.id, res.MoveQuiet.EndedByHand, cmp.Or(res.MoveQuiet.NotQuiet, res.Message)) {
+			return errChoose.Error()
+		}
+		return m.fromName + " did not take the switch: " + strings.TrimSuffix(res.Message, ".") + "."
 	case !res.OK:
+		// A refusal that says nothing of the quiet time (the helper could
+		// not keep it on disk, say): tried again on the next round.
 		d.logf("backups: move %s: %s did not take the commit: %s", m.id, m.fromName, res.Message)
-		return m.fromName + " did not take the switch: " + strings.TrimSuffix(res.Message, ".") + ". " +
-			m.app + " stays on " + m.toName + "; " + m.fromName + " removes its old parts as its new state says."
+		return m.fromName + " did not take the switch: " + strings.TrimSuffix(res.Message, ".") + "."
 	case res.MoveQuiet == nil || !res.MoveQuiet.Committed:
 		return m.fromName + " did not confirm the switch."
 	}

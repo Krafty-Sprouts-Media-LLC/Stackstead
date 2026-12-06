@@ -166,6 +166,10 @@ type MoveQuietResult struct {
 	// Undone is undo's answer: every undo step is done. When false the
 	// helper goes on with the steps left by itself.
 	Undone bool `json:"undone,omitempty"`
+	// EndedByHand is when someone ran "move end" on this server for the
+	// move, once its lease is over: after the switch, the owner then
+	// chooses which copy to keep.
+	EndedByHand *time.Time `json:"endedByHand,omitempty"`
 }
 
 // MoveQuietRedis is one Redis-like part under the lease.
