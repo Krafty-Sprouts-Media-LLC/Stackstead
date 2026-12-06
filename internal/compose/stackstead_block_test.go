@@ -102,3 +102,53 @@ func hasReport(p compose.ImportPlan, name, text string) bool {
 	}
 	return false
 }
+
+// #1426: x-stackstead: schedule makes the part a scheduled part, read as the
+// Schedule setting is (five-field cron in UTC, or "every day at 03:00"); a
+// bad value is reported and not applied, so the part is kept running.
+func TestPlan_StacksteadBlockSchedule(t *testing.T) {
+	p := plan(t, []byte(`services:
+  cron:
+    image: wordpress:6
+    command: ["wp", "cron", "event", "run", "--due-now"]
+    x-stackstead:
+      schedule: "*/5 * * * *"
+  dump:
+    image: postgres:18
+    x-stackstead:
+      schedule: every day at 03:00
+  bad:
+    image: busybox:1
+    x-stackstead:
+      schedule: "every fortnight"
+  wrong:
+    image: busybox:1
+    x-stackstead:
+      schedule: 5
+`), nil)
+	if c := svc(p, "cron"); c == nil || c.Settings.Schedule != "*/5 * * * *" {
+		t.Fatalf("cron = %+v, want scheduled every 5 minutes", c)
+	}
+	if d := svc(p, "dump"); d == nil || d.Settings.Schedule != "0 3 * * *" {
+		t.Fatalf("dump = %+v, want 0 3 * * *", d)
+	}
+	for _, n := range []string{"bad", "wrong"} {
+		if s := svc(p, n); s == nil || s.Settings.Schedule != "" {
+			t.Fatalf("%s = %+v, want imported, not scheduled", n, s)
+		}
+	}
+	report := ""
+	for _, l := range p.Report {
+		report += l.Level + " " + l.Text + "\n"
+	}
+	for _, want := range []string{
+		`warn bad: x-stackstead: schedule "every fortnight" is not a schedule. Use cron`,
+		"so bad is kept running",
+		"warn wrong: x-stackstead: schedule must be a cron expression",
+		"info cron: runs on a schedule (*/5 * * * *, UTC)",
+	} {
+		if !strings.Contains(report, want) {
+			t.Errorf("the report does not say %q:\n%s", want, report)
+		}
+	}
+}

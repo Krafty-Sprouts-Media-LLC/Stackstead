@@ -98,3 +98,15 @@ func TestCheckPlannedKeepsAdopted(t *testing.T) {
 		t.Fatal("a new part called a named volume adopted")
 	}
 }
+
+// #1426: Import again takes a changed schedule from the file's x-stackstead
+// block.
+func TestMergeSettings_ScheduleFollowsTheFile(t *testing.T) {
+	have := services.Defaults()
+	have.Schedule = "*/5 * * * *"
+	file := services.Defaults()
+	file.Schedule = "0 * * * *"
+	if got := mergeSettings(have, file); got.Schedule != "0 * * * *" {
+		t.Errorf("schedule = %q, want the file's new one", got.Schedule)
+	}
+}
