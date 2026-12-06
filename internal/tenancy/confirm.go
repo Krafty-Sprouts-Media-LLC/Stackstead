@@ -25,7 +25,7 @@ const (
 	EmailCodeTries = 5
 )
 
-// ErrEmailCodeInvalid: the code is wrong, used up or expired.
+// ErrEmailCodeInvalid is a code that is wrong, used up or expired.
 var ErrEmailCodeInvalid = errors.New("that code is not right, or it has expired; ask for a new one")
 
 func emailCodeHash(user uuid.UUID, code string) []byte {
