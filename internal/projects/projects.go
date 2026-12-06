@@ -48,6 +48,9 @@ type Environment struct {
 	// Production is whether this is its app's production copy: the app's
 	// stored mark (projects.production_env_id), never the name (#1306, R1).
 	Production bool
+	// PullRequest is the number of the pull request this copy is the
+	// preview of (#1306), or nil for an ordinary copy.
+	PullRequest *int
 }
 
 // Visible returns the projects a person may see: all of them (all is true),
@@ -148,11 +151,11 @@ func List(ctx context.Context, q db.Querier, a actions.Actor, wsID uuid.UUID) ([
 }
 
 const envCols = `id, workspace_id, project_id, name, server_id, created_at, git_branch,
-	coalesce((select p.production_env_id = environments.id from projects p where p.id = environments.project_id), false)`
+	coalesce((select p.production_env_id = environments.id from projects p where p.id = environments.project_id), false), pull_request`
 
 func scanEnv(r pgx.Row) (Environment, error) {
 	var e Environment
-	err := r.Scan(&e.ID, &e.WorkspaceID, &e.ProjectID, &e.Name, &e.ServerID, &e.CreatedAt, &e.GitBranch, &e.Production)
+	err := r.Scan(&e.ID, &e.WorkspaceID, &e.ProjectID, &e.Name, &e.ServerID, &e.CreatedAt, &e.GitBranch, &e.Production, &e.PullRequest)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Environment{}, ErrNotFound
 	}

@@ -85,3 +85,51 @@ func TestPreviews_ListedForAllAllowedByAdmins(t *testing.T) {
 		t.Fatalf("allow = %d %v", code, out)
 	}
 }
+
+// The dashboard's previews (#1306): a preview copy says whose pull request
+// it is in the app's copies, and the list gives its address.
+func TestPreviews_CopyMarkedAndAddressListed(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	pid, env, _, _ := e.project(t, owner, ws)
+	ctx := context.Background()
+	if _, err := e.deps.Pool.Exec(ctx, `update workspaces set app_domain = 'shop.app' where id = $1`, ws); err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/v1/workspaces/" + ws
+	var srv string
+	_ = e.deps.Pool.QueryRow(ctx, `select server_id::text from environments where id = $1`, env).Scan(&srv)
+	_, pv := e.do(owner, "POST", base+"/projects/"+pid+"/environments", map[string]any{"name": "pr-12", "serverId": srv})
+	pvEnv, _ := pv["id"].(string)
+	_, web := e.do(owner, "POST", base+"/environments/"+pvEnv+"/services", map[string]any{"name": "web", "image": "nginx"})
+	if _, err := e.deps.Pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{port}', '80') where id = $1`, web["id"]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.deps.Pool.Exec(ctx, `update environments set pull_request = 12 where id = $1`, pvEnv); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.deps.Pool.Exec(ctx, `insert into previews (id, workspace_id, project_id, installation_id, repo_id, repo, number, title, head_sha, state, environment_id)
+		values ('0193a5c0-0000-7000-8000-000000000012', $1, $2, 42, 7, 'acme/shop', 12, 'New menu', 'aaaaaaa1', 'running', $3)`, ws, pid, pvEnv); err != nil {
+		t.Fatal(err)
+	}
+	_, r := e.do(owner, "GET", base+"/projects/"+pid+"/previews/list", nil)
+	list, _ := r["previews"].([]any)
+	if len(list) != 1 || list[0].(map[string]any)["address"] != "web-pr-12.shop.app" {
+		t.Fatalf("list = %v", r)
+	}
+	_, all := e.do(owner, "GET", base+"/projects", nil)
+	var marked, plain int
+	for _, p := range all["projects"].([]any) {
+		for _, x := range p.(map[string]any)["environments"].([]any) {
+			switch x.(map[string]any)["pullRequest"] {
+			case float64(12):
+				marked++
+			case nil:
+				plain++
+			}
+		}
+	}
+	if marked != 1 || plain != 1 {
+		t.Fatalf("copies: %d marked, %d plain: %v", marked, plain, all)
+	}
+}

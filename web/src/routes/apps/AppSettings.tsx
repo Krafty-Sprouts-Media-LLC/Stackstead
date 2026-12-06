@@ -80,6 +80,7 @@ import { imageFolderLines } from '@/routes/apps/part/settings/ImageFolders'
 import { useAppNotify } from '@/routes/apps/part/settings/Notify'
 import { SourceSection } from '@/routes/apps/part/settings/Source'
 import { partState } from '@/routes/apps/parts-map'
+import { usePreviewLines } from '@/routes/apps/preview-rules'
 import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { keepWords, scheduleWords } from '@/routes/backups/shared'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
@@ -692,7 +693,7 @@ const LEGACY: Record<string, Record<string, string>> = {
 		notifications: 'notify',
 		health: 'parts',
 		addresses: 'parts',
-		previews: 'code',
+		previews: 'copies',
 		jobs: 'parts',
 		links: 'parts',
 		users: 'parts',
@@ -743,7 +744,7 @@ const SAYS: Record<'app' | PartKind, Record<string, string>> = {
 	app: {
 		general: 'What everyone sees, and where it runs.',
 		code: 'Where its code comes from. One build serves every part.',
-		copies: 'Other copies of the app.',
+		copies: 'Other copies of the app, and a preview for each pull request.',
 		deploys: 'What happens each time it deploys, and when it goes back.',
 		backups: 'The plan it follows. Plans are made on Backups.',
 		notify: 'Who hears when it goes down.',
@@ -803,6 +804,7 @@ export function AppSettingsPane({
 	const stopDb = useStopDatabase(w.id, p.name, () => refresh(w.id, undefined, env.id))
 	const [deletingApp, setDeletingApp] = useState(false)
 	const [addingCopy, setAddingCopy] = useState(false)
+	const previews = usePreviewLines(w.id, p, admin)
 	const [addingPart, setAddingPart] = useState(false)
 	const notify = useAppNotify(p)
 	const backups = useBackupFacts(p, env)
@@ -1063,14 +1065,15 @@ export function AppSettingsPane({
 			)}
 		</div>
 	)
-	// Other copies of the app, like staging (redesign/v7 envs7.js "Copies & previews": previews
-	// are not built, so only its Copies line is drawn).
+	// Other copies of the app, like staging, then the preview rules (redesign/v7 envs7.js
+	// "Copies & previews"). A pull request's preview is not counted as a copy.
+	const ownCopies = p.environments.filter((e) => e.pullRequest == null)
 	const copiesLine: Line = {
 		k: 'copies',
 		label: 'Copies',
 		type: 'action',
 		cta: 'Add a copy',
-		hint: `${p.environments.length} ${p.environments.length === 1 ? 'copy' : 'copies'}: ${p.environments.map((e) => e.name).join(', ')}`,
+		hint: `${ownCopies.length} ${ownCopies.length === 1 ? 'copy' : 'copies'}: ${ownCopies.map((e) => e.name).join(', ')}`,
 		tip: 'A copy, like staging, follows its own branch with its own parts, data and address. Switch between them beside the app’s name.',
 		readonly: admin ? undefined : 'Only an owner or admin adds a copy.',
 		run: admin ? () => setAddingCopy(true) : undefined,
@@ -1078,7 +1081,7 @@ export function AppSettingsPane({
 	const appSections: SettingsSection[] = [
 		...group('general', 'General', SettingsIcon, generalLines),
 		...group('code', 'Code & build', GitBranchIcon, buildLines?.code ?? []),
-		...group('copies', 'Copies', CopyIcon, [copiesLine]),
+		...group('copies', 'Copies & previews', CopyIcon, [copiesLine, ...previews.lines]),
 		...group('deploys', 'Deploy behaviour', RocketIcon, buildLines?.deploys ?? []),
 		...group('backups', 'Backups', ShieldIcon, backupLines),
 		...group('notify', 'Notifications', BellIcon, notify),
@@ -1401,6 +1404,7 @@ export function AppSettingsPane({
 			{admin && (
 				<AddEnvironmentDialog ws={w.id} p={p} from={env} open={addingCopy} onOpenChange={setAddingCopy} />
 			)}
+			{previews.dialog}
 			{dev && <NewServiceDialog envId={env.id} open={addingPart} onOpenChange={setAddingPart} />}
 		</>
 	)

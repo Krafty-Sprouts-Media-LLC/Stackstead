@@ -549,6 +549,75 @@ describe('one app', () => {
 		expect(screen.getByRole('button', { name: 'Add a copy' })).toBeInTheDocument()
 	})
 
+	// #1306: the app's previews under its copies; a preview is not a copy,
+	// and one from outside waits for an owner or admin to allow its commit.
+	it('lists the previews on Environments, and allows an outside commit', async () => {
+		const pv = {
+			...booking,
+			environments: [
+				...booking.environments,
+				{ id: 'e9', name: 'pr-12', serverId: 's1', serverName: 'main-01', pullRequest: 12, services: [] },
+			],
+		}
+		const row = (n: number, state: string, more: object = {}) => ({
+			id: `pv${n}`,
+			number: n,
+			repo: 'acme/booking',
+			title: `Change ${n}`,
+			author: 'ada',
+			headSha: `abcdef${n}000000`,
+			outside: false,
+			state,
+			environmentId: null,
+			openedAt: '2026-12-05T10:00:00Z',
+			removeAt: null,
+			...more,
+		})
+		const calls = api('owner', [pv], {
+			[`GET ${W}/projects/p1/previews`]: {
+				body: {
+					projectId: 'p1',
+					on: true,
+					fromEnvironmentId: 'e2',
+					keepDays: 0,
+					password: true,
+					hasPassword: true,
+					maxOpen: 3,
+					outside: 'ask',
+				},
+			},
+			[`GET ${W}/projects/p1/previews/list`]: {
+				body: {
+					previews: [
+						row(61, 'waiting_approval', { outside: true, outsideReason: 'from a fork' }),
+						row(12, 'running', { environmentId: 'e9', address: 'web-pr-12.booking.app' }),
+					],
+				},
+			},
+			[`POST ${W}/previews/pv61/allow`]: { body: { state: 'ready' } },
+		})
+		renderAt('/w1/apps/p1/environments')
+		expect(await screen.findByText(/2 copies of Booking/)).toBeInTheDocument()
+		const sec = await screen.findByRole('region', { name: 'Previews' })
+		expect(await within(sec).findByText('web-pr-12.booking.app')).toHaveAttribute(
+			'href',
+			'https://web-pr-12.booking.app',
+		)
+		expect(within(sec).getByText(/Each pull request gets its own copy of staging/)).toBeInTheDocument()
+		expect(within(sec).getByRole('link', { name: 'See the changes' })).toHaveAttribute(
+			'href',
+			'https://github.com/acme/booking/pull/61/files',
+		)
+		expect(screen.queryByText(/does not run previews yet/)).toBeNull()
+		await userEvent.click(within(sec).getByRole('button', { name: 'Allow this commit' }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Allow this commit' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'POST' && c.path === `${W}/previews/pv61/allow`)?.body).toEqual({
+				sha: 'abcdef61000000',
+			}),
+		)
+	})
+
 	it("lists the app's deployments newest first, the newest success pinned as live", async () => {
 		const entry = (id: string, msg: string, live: boolean) => ({
 			id,

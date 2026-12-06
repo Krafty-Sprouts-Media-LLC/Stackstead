@@ -2,7 +2,7 @@
 // internal/keywrap/testdata/vector.json was made by the Go test, which keeps
 // this copy (testdata/keywrap-vector.json) the same.
 import { describe, expect, it } from 'vitest'
-import { fromB64, newPair, toB64, unwrap } from './keywrap'
+import { fromB64, newPair, toB64, unwrap, wrap } from './keywrap'
 import vectorJSON from './testdata/keywrap-vector.json'
 
 const vector = vectorJSON as {
@@ -13,6 +13,15 @@ const vector = vectorJSON as {
 }
 
 describe('keywrap', () => {
+	it('wrap is opened by unwrap, and by no other key', async () => {
+		const pair = await newPair()
+		const secret = crypto.getRandomValues(new Uint8Array(32))
+		const w = await wrap(pair.publicRaw, secret)
+		expect(toB64(await unwrap(pair.privateKey, pair.publicRaw, w))).toBe(toB64(secret))
+		const other = await newPair()
+		await expect(unwrap(other.privateKey, other.publicRaw, w)).rejects.toThrow()
+	})
+
 	it('unwrap opens the Go vector', async () => {
 		const key = await crypto.subtle.importKey(
 			'jwk',

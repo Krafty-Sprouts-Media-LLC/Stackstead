@@ -25,6 +25,7 @@ import (
 type Preview struct {
 	ID            uuid.UUID  `json:"id"`
 	Number        int        `json:"number"`
+	Repo          string     `json:"repo"` // owner/name on GitHub
 	Title         string     `json:"title"`
 	Author        string     `json:"author"`
 	HeadSHA       string     `json:"headSha"`
@@ -38,19 +39,22 @@ type Preview struct {
 	// Note says why a same-numbered pull request of the repository
 	// previews now come from has no preview yet.
 	Note string `json:"note,omitempty"`
+	// Address is where its copy answers (the API fills it in): its part
+	// named web, else its first part with one.
+	Address string `json:"address,omitempty"`
 }
 
 // List is an app's previews, newest pull request first. Rows that never
 // became a preview (previews off) are left out.
 func List(ctx context.Context, q db.Querier, ws, project uuid.UUID) ([]Preview, error) {
-	rows, err := q.Query(ctx, `select id, number, title, author, head_sha, outside, outside_reason, state, reason, environment_id, opened_at, remove_at, note
+	rows, err := q.Query(ctx, `select id, number, repo, title, author, head_sha, outside, outside_reason, state, reason, environment_id, opened_at, remove_at, note
 		from previews where workspace_id = $1 and project_id = $2 and state not in ('new', 'off') order by number desc`, ws, project)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Preview, error) {
 		var p Preview
-		return p, r.Scan(&p.ID, &p.Number, &p.Title, &p.Author, &p.HeadSHA, &p.Outside, &p.OutsideReason, &p.State, &p.Reason, &p.EnvironmentID, &p.OpenedAt, &p.RemoveAt, &p.Note)
+		return p, r.Scan(&p.ID, &p.Number, &p.Repo, &p.Title, &p.Author, &p.HeadSHA, &p.Outside, &p.OutsideReason, &p.State, &p.Reason, &p.EnvironmentID, &p.OpenedAt, &p.RemoveAt, &p.Note)
 	})
 }
 

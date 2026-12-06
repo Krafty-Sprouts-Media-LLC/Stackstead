@@ -1,8 +1,9 @@
 // An app's Environments tab, v6 (redesign/v6 environments.js tabEnvs): every
 // copy of the app, each with its state, the branch it follows, its server, what
 // it runs and when it was deployed. "Open" shows that copy on every other tab.
-// Promoting is still done on a part's Deployments; previews and comparing are
-// not built yet, so they are not drawn.
+// Promoting is still done on a part's Deployments; comparing is not built yet,
+// so it is not drawn. Under the copies, the app's pull request previews
+// (previews-list.tsx); a preview is not listed as a copy.
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { CopyIcon, GitBranchIcon, GlobeIcon, LockIcon, ServerIcon } from 'lucide-react'
@@ -15,6 +16,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { ago } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { isProduction } from '@/routes/apps/env-switch'
+import { PreviewsSection } from '@/routes/apps/previews-list'
 import { count } from '@/routes/projects/queries'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -39,7 +41,7 @@ export function AppEnvironments({
 	const w = useCurrentWorkspace()
 	const navigate = useNavigate()
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
-	const envs = p.environments
+	const envs = p.environments.filter((e) => e.pullRequest == null)
 	const mine = (deps.data ?? []).filter((d) => d.projectId === p.id)
 	const prod = envs.find((e) => isProduction(e))
 	const prodLive = prod
@@ -162,18 +164,7 @@ export function AppEnvironments({
 					)
 				})}
 			</ul>
-			<section aria-label="Previews" className="mt-7 border-t border-line pt-5">
-				<div className="flex flex-wrap items-center gap-2.5">
-					<h2 className="font-semibold">Previews</h2>
-					<span className="rounded-md bg-sunken px-1.5 text-tag font-medium whitespace-nowrap text-ink-3">
-						Coming soon
-					</span>
-				</div>
-				<p className="mt-1.5 max-w-155 text-note text-ink-3">
-					A preview is a copy for each pull request, at its own address. Stackstead does not run previews yet,
-					so no pull request is listed here, and a fork's pull request has nothing to wait for.
-				</p>
-			</section>
+			<PreviewsSection ws={w.id} p={p} admin={admin} base={base} settings={`${base}/settings?sec=copies`} />
 		</div>
 	)
 }
