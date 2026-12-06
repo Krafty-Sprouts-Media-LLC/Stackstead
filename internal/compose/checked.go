@@ -66,6 +66,14 @@ func mergeSettings(have, file services.Settings) services.Settings {
 	// Which settings follow a variable is the file's to say: one it now
 	// writes as a plain value, or no longer writes, follows none (#1236).
 	out.FromVars = file.FromVars
+	// Whether the command and entrypoint are filled in follows the file
+	// whenever it writes them (#1427); one set in Stackstead stays as it is.
+	if len(file.Command) > 0 {
+		out.FillCommand, out.CommandLine = file.FillCommand, file.CommandLine
+	}
+	if len(file.Entrypoint) > 0 || file.NoEntrypoint {
+		out.FillEntrypoint, out.EntrypointLine = file.FillEntrypoint, file.EntrypointLine
+	}
 	return out
 }
 

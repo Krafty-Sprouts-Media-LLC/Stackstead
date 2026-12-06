@@ -119,7 +119,11 @@ func (e *Engine) liveService(ctx context.Context, q db.Querier, s services.Servi
 	// value with no variable set, rather than stop what runs (#1236).
 	st, unreadable := s.LiveSettings.Filled(res.Env)
 	if len(unreadable) > 0 {
+		// The command and entrypoint stay filled in: as written, a Compose
+		// file's ${X} or $$ would reach the container as text (#1427).
+		command, entrypoint := st.Command, st.Entrypoint
 		st = *s.LiveSettings
+		st.Command, st.Entrypoint = command, entrypoint
 	}
 	return toDesired(s, image, st, res, auth), res, nil
 }
