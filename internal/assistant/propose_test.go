@@ -210,3 +210,50 @@ func TestOnlyChangersAreToldAboutProposals(t *testing.T) {
 		t.Fatal("a developer's prompt does not name propose_change")
 	}
 }
+
+// A roll back names the deploy to go back to, worked out by Stackstead, and
+// applies nothing: with no earlier deploy there is nothing to suggest.
+func TestProposeRollbackNamesTheDeployOrSaysThereIsNone(t *testing.T) {
+	w := newToolWorld(t)
+	ctx := context.Background()
+	in := map[string]any{"kind": "rollback", "serviceId": w.web, "why": "the last deploy broke sign-in"}
+	res, rc := w.run(w.dev, 0, assistant.ProposeTool, in)
+	if rc.Proposal != nil || !res.IsError || !strings.Contains(res.Content, "no earlier deploy") {
+		t.Fatalf("with no deploys: %+v, %+v", res, rc)
+	}
+	var env uuid.UUID
+	if err := w.pool.QueryRow(ctx, `select environment_id from services where id = $1`, w.web).Scan(&env); err != nil {
+		t.Fatal(err)
+	}
+	older, newer := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	for i, d := range []struct {
+		id  uuid.UUID
+		tag string
+	}{{older, "v1"}, {newer, "v2"}} {
+		if _, err := w.pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status, tag, created_at, started_at, finished_at)
+			values ($1, $2, $3, $4, array[$4]::uuid[], 'dashboard', 'succeeded', $5, now() - $6 * interval '1 hour', now() - $6 * interval '1 hour', now() - $6 * interval '1 hour')`,
+			d.id, w.ws, env, w.web, d.tag, 2-i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := w.pool.Exec(ctx, `update services set tag = 'v2', live_tag = 'v2', live_settings = settings, live_image = image where id = $1`, w.web); err != nil {
+		t.Fatal(err)
+	}
+	before := activityCount(t, w)
+	res, rc = w.run(w.dev, 0, assistant.ProposeTool, in)
+	p := rc.Proposal
+	if p == nil || p.Kind != assistant.ProposeRollback || p.DeployID == nil || *p.DeployID != older || p.DeployTag != "v1" || p.DeployAt == nil || p.ProjectID == nil {
+		t.Fatalf("proposal %+v (%s)", p, res.Content)
+	}
+	if !strings.Contains(res.Content, "Nothing has changed") || activityCount(t, w) != before {
+		t.Fatalf("a suggested roll back changed something: %s", res.Content)
+	}
+	var n int
+	if err := w.pool.QueryRow(ctx, `select count(*) from deployments`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("deployments = %d, %v", n, err)
+	}
+	// A viewer is not offered it.
+	if _, rc := w.run(w.viewer, 0, assistant.ProposeTool, in); rc.Proposal != nil {
+		t.Fatal("a viewer was given a roll back card")
+	}
+}

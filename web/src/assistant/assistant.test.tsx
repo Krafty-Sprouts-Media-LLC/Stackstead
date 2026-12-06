@@ -237,6 +237,32 @@ describe('The assistant dock', () => {
 		expect(calls.some((c) => c.method === 'PATCH' || c.method === 'PUT')).toBe(false)
 	})
 
+	it('a roll back card applies nothing: it links to the Deployments tab with the question open', async () => {
+		const { calls, card } = await proposed({
+			callId: 'call_1',
+			kind: 'rollback',
+			serviceId: 's1',
+			service: 'shop-web',
+			project: 'Shop',
+			projectId: 'p1',
+			environment: 'production',
+			deployId: 'd-old',
+			deployTag: 'v1',
+			deployAt: '2026-12-03T10:35:00Z',
+			why: 'The last deploy broke sign-in.',
+		})
+		expect(within(card).getByText(/^Roll Shop back to the deploy of .* \(v1\)$/)).toBeInTheDocument()
+		expect(
+			within(card).getByText('Nothing has changed. You decide on the Deployments tab.'),
+		).toBeInTheDocument()
+		expect(within(card).queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument()
+		expect(within(card).getByRole('link', { name: 'Review the roll back' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/deployments?env=production&roll=d-old',
+		)
+		expect(calls.some((c) => c.method === 'POST' && c.path.includes('rollback'))).toBe(false)
+	})
+
 	it('a part outside the page says so plainly', async () => {
 		const { card } = await proposed({ ...PROP, outside: true, project: 'Blog' })
 		expect(

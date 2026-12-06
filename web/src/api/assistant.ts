@@ -21,7 +21,13 @@ export type Receipt = {
 export type Proposal = {
 	/** The tool call it came from; names it when its state is recorded. */
 	callId: string
-	kind: 'memory' | 'restart'
+	/** rollback applies nothing: its card opens the Deployments tab's own Roll back question. */
+	kind: 'memory' | 'restart' | 'rollback'
+	/** For a roll back: the app, the deploy to go back to, its tag and when it was made. */
+	projectId?: string
+	deployId?: string
+	deployTag?: string
+	deployAt?: string
 	serviceId: string
 	service: string
 	project: string
