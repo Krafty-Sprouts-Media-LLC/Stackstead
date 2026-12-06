@@ -33,6 +33,61 @@ func (s *server) mountDisk(h func(string, http.HandlerFunc)) {
 		}
 		s.execWithServerStatus(w, r, "server.clear_unused_images", map[string]any{"images": body.Images}, http.StatusAccepted)
 	}))
+	// Volumes nothing uses (#227): admins and owners see the list, mark one
+	// Keep, and remove the ones they choose (202: Activity says each result).
+	h("GET /api/v1/workspaces/{ws}/servers/{id}/volumes", ws(s.serverVolumes))
+	h("POST /api/v1/workspaces/{ws}/servers/{id}/volumes/keep", ws(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Name string
+			Keep bool
+		}
+		if err := decode(r, &body); err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		s.execWithServerStatus(w, r, "server.volumes.keep", map[string]any{"name": body.Name, "keep": body.Keep}, http.StatusOK)
+	}))
+	h("POST /api/v1/workspaces/{ws}/servers/{id}/volumes/remove", ws(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Volumes []proto.VolumeSeen }
+		if err := decode(r, &body); err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		s.execWithServerStatus(w, r, "server.volumes.remove", map[string]any{"volumes": body.Volumes}, http.StatusAccepted)
+	}))
+}
+
+var errVolumesRole = &Error{Status: 403, Code: "forbidden", Message: "Only admins and owners see the volumes nothing uses."}
+
+// serverVolumes lists a server's volumes nothing uses, asking its helper.
+func (s *server) serverVolumes(w http.ResponseWriter, r *http.Request) {
+	x, ok := s.pathServer(w, r)
+	if !ok {
+		return
+	}
+	if !actorFrom(r).Role.AtLeast(tenancy.RoleAdmin) {
+		WriteError(w, errVolumesRole, s.Logf)
+		return
+	}
+	if s.Engine == nil {
+		WriteError(w, errDiskNoJobs, s.Logf)
+		return
+	}
+	view, err := s.Engine.UnusedVolumes(r.Context(), x.ID)
+	switch {
+	case err == nil:
+	case strings.Contains(err.Error(), "does not know the step"):
+		WriteError(w, invalid("This server's helper is older than this version of Stackstead, so it cannot list its volumes. Update the helper on the server's Settings, Updates."), s.Logf)
+		return
+	case strings.Contains(err.Error(), "not connected"):
+		WriteError(w, errDiskAway, s.Logf)
+		return
+	default:
+		WriteError(w, invalid("The volumes could not be listed: "+err.Error()), s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"at": view.At, "unused": view.Unused, "held": view.Held, "kept": view.Kept,
+		"blocked": view.Blocked, "nothingMounts": view.NothingMounts, "total": view.Total()})
 }
 
 // serverDisk asks the server's helper what fills its disk.

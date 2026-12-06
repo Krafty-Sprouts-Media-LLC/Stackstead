@@ -511,3 +511,43 @@ func TestServerAPI_RefusalLookupUsesTheRequest(t *testing.T) {
 		t.Fatal("the refusal lookup did not run on the request's context")
 	}
 }
+
+// A server's newest sample says what Stackstead itself uses there (#781).
+func TestServerAPI_LatestSaysWhatStacksteadUses(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	seen := time.Now().Add(-3 * time.Second)
+	id := e.addServer(t, ws, "edge-01", &seen)
+	_ = metrics.Insert(context.Background(), e.deps.Pool, id, proto.Metrics{At: time.Now(), CPUPct: 42,
+		Own: []proto.OwnPart{{Name: "helper", MemBytes: 40 << 20}}})
+	code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/servers", nil)
+	if code != 200 {
+		t.Fatalf("list = %d %v", code, out)
+	}
+	latest := out["servers"].([]any)[0].(map[string]any)["latest"].(map[string]any)
+	own, _ := latest["own"].([]any)
+	if len(own) != 1 || own[0].(map[string]any)["name"] != "helper" || own[0].(map[string]any)["memBytes"] != float64(40<<20) {
+		t.Fatalf("latest = %v", latest)
+	}
+}
+
+// A server says whether it installs security updates by itself, from what
+// its helper reported; one whose helper could not tell says nothing (#863).
+func TestServerAPI_ShowsSecurityUpdates(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	id := e.addServer(t, ws, "main-01", nil)
+	url := "/api/v1/workspaces/" + ws + "/servers/" + id.String()
+	_, out := e.do(owner, "GET", url, nil)
+	if _, ok := out["securityUpdates"]; ok {
+		t.Fatalf("a helper that could not tell shows %v", out["securityUpdates"])
+	}
+	if _, err := e.deps.Pool.Exec(context.Background(), `update servers set security_updates = '{"on": true, "nextAt": "2026-12-04T06:34:12Z"}' where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	_, out = e.do(owner, "GET", url, nil)
+	su, _ := out["securityUpdates"].(map[string]any)
+	if su["on"] != true || su["nextAt"] != "2026-12-04T06:34:12Z" {
+		t.Fatalf("securityUpdates = %v", out["securityUpdates"])
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
@@ -18,11 +19,24 @@ import (
 // example resent after a reconnect) is ignored.
 func Insert(ctx context.Context, q db.Querier, serverID uuid.UUID, m proto.Metrics) error {
 	_, err := q.Exec(ctx,
-		`insert into server_metrics (server_id, at, cpu_pct, mem_used_bytes, disk_used_bytes, load1, load5, load15, net_rx_bps, net_tx_bps)
-		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict (server_id, at) do nothing`,
+		`insert into server_metrics (server_id, at, cpu_pct, mem_used_bytes, disk_used_bytes, load1, load5, load15, net_rx_bps, net_tx_bps, own)
+		 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict (server_id, at) do nothing`,
 		serverID, m.At, m.CPUPct, int64(m.MemUsedBytes), int64(m.DiskUsedBytes), m.Load1, m.Load5, m.Load15,
-		int64(m.NetRxBps), int64(m.NetTxBps))
+		int64(m.NetRxBps), int64(m.NetTxBps), ownJSON(m.Own))
 	return err
+}
+
+// ownJSON is what Stackstead itself uses, as stored; nil when the helper
+// did not say.
+func ownJSON(own []proto.OwnPart) []byte {
+	if own == nil {
+		return nil
+	}
+	b, err := json.Marshal(own)
+	if err != nil {
+		return nil
+	}
+	return b
 }
 
 // InsertContainers stores each service's use on one server at one time.
@@ -38,6 +52,70 @@ func InsertContainers(ctx context.Context, q db.Querier, serverID uuid.UUID, at 
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict do nothing`,
 			svc, serverID, at, c.CPUPct, c.MemBytes, c.MemLimitBytes,
 			int64(c.NetRxBps), int64(c.NetTxBps), int64(c.DiskReadBps), int64(c.DiskWriteBps)); err != nil {
+			return err
+		}
+		if err := insertCopies(ctx, q, svc, serverID, at, c.Copies); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// insertCopies folds each copy's memory into its minute row (#308).
+func insertCopies(ctx context.Context, q db.Querier, svc, serverID uuid.UUID, at time.Time, cs []proto.CopyMem) error {
+	for _, c := range cs {
+		if c.Name == "" || c.StartedAt.IsZero() || c.MemBytes < 0 || len(c.Name) > 255 {
+			continue
+		}
+		if _, err := q.Exec(ctx, `insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, limit_bytes, samples)
+			values ($1, $2, $3, $4, 60, date_trunc('minute', $5::timestamptz), $6, $6, $7, 1)
+			on conflict (service_id, container, started_at, step, at) do update set
+				avg_bytes = (copy_memory.avg_bytes * copy_memory.samples + excluded.avg_bytes) / (copy_memory.samples + 1),
+				peak_bytes = greatest(copy_memory.peak_bytes, excluded.peak_bytes),
+				limit_bytes = excluded.limit_bytes, samples = copy_memory.samples + 1`,
+			svc, serverID, c.Name, c.StartedAt, at, c.MemBytes, max(c.MemLimitBytes, 0)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// oomJobs are the job names a helper may send with an out-of-memory kill.
+var oomJobs = map[string]bool{"backup": true, "base-backup": true, "restore": true, "files": true, "builder": true, "proxy": true}
+
+// InsertOOMKills stores a sample's out-of-memory kills (#306). A kill naming
+// a part this server does not run is dropped (never another's); one naming
+// no valid part or job counts as outside Stackstead's apps. A sample sent
+// twice is stored once. received is when the control server got it.
+func InsertOOMKills(ctx context.Context, q db.Querier, serverID uuid.UUID, at, received time.Time, ks []proto.OOMKill) error {
+	for _, k := range ks {
+		if k.Kills <= 0 {
+			continue
+		}
+		var svc *uuid.UUID
+		var job *string
+		switch {
+		case oomJobs[k.Job]:
+			job = &k.Job
+		case k.ServiceID != "":
+			id, err := uuid.Parse(k.ServiceID)
+			if err != nil {
+				continue
+			}
+			if ok, err := onServer(ctx, q, id, serverID); err != nil {
+				return err
+			} else if !ok {
+				continue
+			}
+			svc = &id
+		}
+		process := k.Process
+		if len(process) > 64 {
+			process = process[:64]
+		}
+		if _, err := q.Exec(ctx, `insert into oom_kills (server_id, service_id, job, at, process, kills, at_limit, received_at)
+			values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict do nothing`,
+			serverID, svc, job, at, strings.ReplaceAll(strings.ToValidUTF8(process, ""), "\x00", ""), min(k.Kills, 1_000_000), k.AtLimit, received); err != nil {
 			return err
 		}
 	}

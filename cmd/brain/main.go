@@ -35,6 +35,9 @@ commands:
               rebuild a new control server from Stackstead's own backup
   rehearse version|start --kit FILE [--at TIME] [--report FILE]
               rehearse that rebuild on a spare machine, changing nothing outside it
+  reset-two-step EMAIL
+              turn two-step sign-in off for an account whose phone is lost, when no
+              instance admin can do it in the dashboard; it is written in Activity
   update-apply carry out a requested update (run as root by systemd)
   version     print the version
 `
@@ -61,7 +64,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			_, _ = fmt.Fprintf(stdout, "Update to %s: %s\n%s\n", r.Version, r.Outcome, r.Output)
 		}
 		return 0
-	case "serve", "migrate", "setup-link", "restore-platform", "rehearse":
+	case "serve", "migrate", "setup-link", "restore-platform", "rehearse", "reset-two-step":
 		cfg, err := config.Load()
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
@@ -79,6 +82,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 			err = restorePlatform(ctx, cfg, args[1:], stdout)
 		case "rehearse":
 			err = rehearse(ctx, cfg, args[1:], stdout, liveRehearseDeps(cfg))
+		case "reset-two-step":
+			err = resetTwoStep(ctx, cfg, args[1:], stdout)
 		case "setup-link":
 			var link string
 			if link, err = setupLink(ctx, cfg); err == nil {

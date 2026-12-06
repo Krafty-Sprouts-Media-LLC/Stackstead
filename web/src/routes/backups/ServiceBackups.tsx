@@ -41,7 +41,13 @@ import { SnapshotsSection } from '@/routes/apps/part/database/Snapshots'
 import { ToneWord } from '@/routes/apps/part/tone'
 import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { RunsTable } from '@/routes/backups/Runs'
-import { askedToConfirm, removesIn, STATE_DOT as STATE_TONE } from '@/routes/backups/shared'
+import {
+	askedToConfirm,
+	nextWords,
+	removesIn,
+	STATE_DOT as STATE_TONE,
+	scheduleWords,
+} from '@/routes/backups/shared'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /**
@@ -299,6 +305,19 @@ export function liveDbNote(engine: string): string {
 	return `A volume holds a running ${engine} database's files. Copied while it runs, they may not start again, and the restore test only counts files, so it cannot tell. Back it up with a dump the app makes on a schedule${engine === 'PostgreSQL' ? ', or move it to a Stackstead database, which backs up safely' : ''}.`
 }
 
+/**
+ * What a MySQL or MariaDB app part's files backup did about its database
+ * (#1428), or "" when there is nothing to say.
+ */
+export function dumpNote(dump: string | undefined): string {
+	if (dump === 'dump')
+		return 'Its database is dumped before its files are copied. Each restore point holds stackstead-dump.sql in the data folder: a whole copy that loads even if the copied files do not start.'
+	if (dump === 'stopped') return 'It was stopped at its last backup, so its files were copied whole.'
+	if (dump === 'missing')
+		return "Its database files were copied while it ran, without a dump first, so this copy may not restore. Update this server's helper: the next backup dumps it first."
+	return ''
+}
+
 /** A part's backups and, for PostgreSQL, its snapshots from before deploys. */
 export function ServiceBackups({ id, name, kind }: { id: string; name: string; kind: string }) {
 	const w = useCurrentWorkspace()
@@ -342,8 +361,37 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 		},
 	})
 
+	const policy = policies.data?.find((p) => p.id === c?.policyId)
 	return (
 		<div className="mt-5 grid gap-5">
+			{/* When it is backed up: its policy, with the schedule, apart from restoring (#1098). */}
+			<Section
+				title="When it is backed up"
+				note={
+					policy
+						? `${scheduleWords(policy)}${nextWords(policy.next) ? `. ${nextWords(policy.next)}` : ''}`
+						: undefined
+				}
+			>
+				<div className="flex flex-wrap items-center gap-3 px-5 py-3 text-ui">
+					{admin ? (
+						<div className="w-64">
+							<Choice
+								label="Policy"
+								value={c?.policyId ?? ''}
+								onChange={(v) => attach.mutate(v)}
+								options={[
+									['', 'No policy: not backed up'],
+									...(policies.data ?? []).map((p): [string, string] => [p.id, p.name]),
+								]}
+							/>
+						</div>
+					) : (
+						<span className="text-ink-2">Policy: {c?.policy || 'none'}</span>
+					)}
+				</div>
+			</Section>
+
 			<Section
 				title={`What a backup of ${name} holds`}
 				note={c ? <ToneWord tone={STATE_TONE[c.state]}>{c.reason || c.state}</ToneWord> : undefined}
@@ -393,29 +441,19 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 						},
 					]}
 				/>
+				{dumpNote(c?.dump) && (
+					<div className="border-t px-5 py-3">
+						<p className={c?.dump === 'missing' ? 'text-note text-warn-ink' : 'text-note text-ink-3'}>
+							{dumpNote(c?.dump)}
+						</p>
+					</div>
+				)}
 				{c?.sqliteHint && (
 					<div className="border-t px-5 py-3">
 						<p className="text-note text-ink-3">{liveDbNote(c.liveDbHint || 'SQLite')}</p>
 					</div>
 				)}
 				{c?.places && c.places.length > 0 && <BucketPlaces places={c.places} />}
-				<div className="flex flex-wrap items-center gap-3 border-t px-5 py-3 text-ui">
-					{admin ? (
-						<div className="w-64">
-							<Choice
-								label="Policy"
-								value={c?.policyId ?? ''}
-								onChange={(v) => attach.mutate(v)}
-								options={[
-									['', 'No policy: not backed up'],
-									...(policies.data ?? []).map((p): [string, string] => [p.id, p.name]),
-								]}
-							/>
-						</div>
-					) : (
-						<span className="text-ink-2">Policy: {c?.policy || 'none'}</span>
-					)}
-				</div>
 			</Section>
 
 			<Section title="Moments you can go back to" note="Every backup of this service, newest first.">

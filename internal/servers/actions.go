@@ -47,6 +47,11 @@ type ActionDeps struct {
 	// nothing uses it when the helper looks again, and says what it removed
 	// and kept (#845). It never removes a volume.
 	ClearDisk func(ctx context.Context, serverID uuid.UUID, images []string) (proto.DiskCleared, error)
+	// UnusedVolumes lists a server's volumes nothing uses, freshly (#227);
+	// RemoveVolumes has its helper remove the given ones, each only if it
+	// finds it unused again right before.
+	UnusedVolumes func(ctx context.Context, serverID uuid.UUID) (VolumesView, error)
+	RemoveVolumes func(ctx context.Context, serverID uuid.UUID, vols []proto.VolumeSeen) ([]proto.VolumeRemoved, error)
 	// RestartProxy has a server's helper restart its web proxy and load its
 	// routes again (issue 455).
 	RestartProxy func(ctx context.Context, serverID uuid.UUID) error
@@ -153,7 +158,9 @@ func RegisterActions(reg *actions.Registry, d ActionDeps) {
 	registerBuildActions(reg, d)
 	registerClearCache(reg, d)
 	registerClearDisk(reg, d)
+	registerVolumes(reg, d)
 	registerTerminals(reg, d)
+	registerControlApps(reg)
 	registerRestartProxy(reg, d)
 
 	reg.Register(actions.Definition{

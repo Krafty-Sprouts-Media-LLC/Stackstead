@@ -568,6 +568,10 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 	case errors.Is(err, servers.ErrNotFound) || err == nil && srv.RemovedAt != nil:
 		h.bye(ctx, c)
 		return
+	case err != nil && ctx.Err() != nil:
+		// The control server is shutting down: the socket is closed at
+		// once (above), with no close handshake to wait for (#47).
+		return
 	case err != nil:
 		h.d.Logf("helper %s: could not re-check the server after connecting: %v", id, err)
 		_ = c.ws.Close(websocket.StatusTryAgainLater, "temporary problem on the control server")
@@ -646,6 +650,7 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 			_ = metrics.Insert(ctx, h.d.Pool, id, m)
 			_ = metrics.InsertContainers(ctx, h.d.Pool, id, m.At, m.Containers)
 			_ = metrics.InsertDeaths(ctx, h.d.Pool, id, m.Deaths)
+			_ = metrics.InsertOOMKills(ctx, h.d.Pool, id, m.At, time.Now(), m.OOMKills)
 			_ = metrics.InsertStoppedCopiesLogged(ctx, h.d.Pool, id, m.StoppedCopies, h.d.StoppedCleaner, h.d.Logf)
 			_ = metrics.InsertSites(ctx, h.d.Pool, id, m.At, m.Sites)
 			_ = metrics.InsertLogCounts(ctx, h.d.Pool, m.LogCounts)

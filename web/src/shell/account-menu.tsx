@@ -1,8 +1,8 @@
 // You, at the foot of the sidebar (v6): who is signed in and their role; it
-// opens guidance hints and Sign out. Light or dark is the top bar's button.
+// opens Sign out. Light or dark is the top bar's button.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { LightbulbIcon, LogOutIcon } from 'lucide-react'
+import { LogOutIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { isSignedOut, useMe } from '@/auth/session'
@@ -15,7 +15,6 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { usePrefs } from '@/lib/prefs'
 import { cn } from '@/lib/utils'
 
 /** The account menu; folded shows only the initial. */
@@ -36,7 +35,6 @@ export function AccountMenu({ folded = false, role }: { folded?: boolean; role?:
 		},
 	})
 	const email = me.data?.user.email ?? ''
-	const { hints, setHints } = usePrefs()
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -68,11 +66,6 @@ export function AccountMenu({ folded = false, role }: { folded?: boolean; role?:
 						{me.data?.user.instanceAdmin && <span className="block text-xs font-normal">Instance admin</span>}
 					</DropdownMenuLabel>
 				</DropdownMenuGroup>
-				<DropdownMenuSeparator />
-				<DropdownMenuItem onClick={() => setHints(!hints)}>
-					<LightbulbIcon />
-					{hints ? 'Hide guidance hints' : 'Show guidance hints'}
-				</DropdownMenuItem>
 				<DropdownMenuSeparator />
 				<DropdownMenuItem disabled={signOut.isPending} onClick={() => signOut.mutate()}>
 					<LogOutIcon />

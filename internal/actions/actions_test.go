@@ -186,3 +186,30 @@ func TestExecute_AfterCommitRunsOnlyOnSuccess(t *testing.T) {
 		t.Fatalf("after-commit hook ran %d, want exactly once (success only)", ran)
 	}
 }
+
+// A Self action (#36) is a person's own, with a session: any role, never
+// the assistant or a key, and its Activity belongs to no workspace.
+func TestExecute_SelfOnlyForAPersonWithASession(t *testing.T) {
+	pool, reg, _ := setup(t)
+	reg.Register(actions.Definition{
+		Name: "test.self", Risk: actions.RiskNeverAI, Self: true,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			return actions.Result{Activity: activity.Entry{Summary: "Changed their own account"}}, nil
+		},
+	})
+	ctx := context.Background()
+	viaKey := person("")
+	viaKey.TokenID = uuid.New()
+	for _, a := range []actions.Actor{{Kind: actions.ActorAssistant, UserID: uuid.New()}, {Kind: actions.ActorSystem, UserID: uuid.New()}, viaKey, {Kind: actions.ActorPerson}} {
+		if _, err := reg.Execute(ctx, "test.self", actions.Call{Actor: a}); !errors.Is(err, actions.ErrForbidden) {
+			t.Fatalf("%+v: err = %v, want ErrForbidden", a, err)
+		}
+	}
+	if _, err := reg.Execute(ctx, "test.self", actions.Call{Actor: person("")}); err != nil {
+		t.Fatalf("a person with no role: %v", err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, "select count(*) from activity where action = 'test.self' and workspace_id is null").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("activity without a workspace = %d, %v", n, err)
+	}
+}

@@ -8,3 +8,6 @@ var HTTPGet = httpGet
 
 // ParsePGArchive reads what PostgreSQL says about copying its changes.
 var ParsePGArchive = parsePGArchive
+
+// ResticJob is resticJob, for the tests.
+var ResticJob = resticJob

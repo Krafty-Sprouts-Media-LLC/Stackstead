@@ -75,7 +75,11 @@ type Webhook struct {
 	// Skipped is told about a push whose commit asks not to deploy, so the
 	// services that would have deployed can say so in their trigger log.
 	Skipped func(ctx context.Context, q db.Querier, p Push) error
-	Logf    func(string, ...any)
+	// PullRequest is told that pull request number of a connected
+	// repository changed (#1306): previews read it from GitHub and act on
+	// what it is now, never on the delivery. nil: recorded and left alone.
+	PullRequest func(ctx context.Context, q db.Querier, installationID, repoID int64, number int) (string, error)
+	Logf        func(string, ...any)
 }
 
 // SkipsDeploy reports whether a commit message asks not to deploy:
@@ -227,6 +231,7 @@ func (h *Webhook) take(ctx context.Context, appID int64, event, delivery string,
 // payload is the part of GitHub's events this server reads.
 type payload struct {
 	Action string `json:"action"`
+	Number int    `json:"number"`
 	Ref    string `json:"ref"`
 	Before string `json:"before"`
 	After  string `json:"after"`
@@ -270,6 +275,9 @@ func (h *Webhook) handle(ctx context.Context, tx pgx.Tx, appID int64, event, del
 		return nil, "ping answered", nil
 	case "push":
 		return h.push(ctx, tx, delivery, p)
+	case "pull_request":
+		outcome, err := h.pullRequest(ctx, tx, p)
+		return nil, outcome, err
 	case "check_suite":
 		return nil, h.check(ctx, p.Action, p.Repository.ID, p.CheckSuite.HeadSHA), nil
 	case "check_run":
@@ -308,14 +316,39 @@ func (h *Webhook) check(ctx context.Context, action string, repoID int64, sha st
 	return "checks changed for " + clip(sha)
 }
 
+// connected reports whether the repository is connected through a live
+// installation.
+func connected(ctx context.Context, tx pgx.Tx, installationID, repoID int64) (bool, error) {
+	var known bool
+	err := tx.QueryRow(ctx, `select exists (select 1 from github_repositories r
+		join github_installations i on i.installation_id = r.installation_id
+		where r.installation_id = $1 and r.repo_id = $2 and r.removed_at is null and i.removed_at is null and i.suspended_at is null)`,
+		installationID, repoID).Scan(&known)
+	return known, err
+}
+
+func (h *Webhook) pullRequest(ctx context.Context, tx pgx.Tx, p payload) (string, error) {
+	known, err := connected(ctx, tx, p.Installation.ID, p.Repository.ID)
+	if err != nil {
+		return "", err
+	}
+	if !known {
+		return "ignored: this repository is not connected to a workspace here", nil
+	}
+	if p.Number <= 0 {
+		return "", errUnreadable
+	}
+	if h.PullRequest == nil {
+		return "ignored: previews are not set up on this server", nil
+	}
+	return h.PullRequest(ctx, tx, p.Installation.ID, p.Repository.ID, p.Number)
+}
+
 func (h *Webhook) push(ctx context.Context, tx pgx.Tx, delivery string, p payload) ([]uuid.UUID, string, error) {
 	push := Push{InstallationID: p.Installation.ID, RepoID: p.Repository.ID, FullName: p.Repository.FullName, Ref: p.Ref,
 		Before: p.Before, After: p.After, HeadMessage: p.HeadCommit.Message, Pusher: p.Pusher.Name, Deleted: p.Deleted, Forced: p.Forced}
-	var known bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from github_repositories r
-		join github_installations i on i.installation_id = r.installation_id
-		where r.installation_id = $1 and r.repo_id = $2 and r.removed_at is null and i.removed_at is null and i.suspended_at is null)`,
-		push.InstallationID, push.RepoID).Scan(&known); err != nil {
+	known, err := connected(ctx, tx, push.InstallationID, push.RepoID)
+	if err != nil {
 		return nil, "", err
 	}
 	if !known {

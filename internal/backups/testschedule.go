@@ -18,6 +18,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -270,7 +271,8 @@ func (d *Deps) PartsToTest(ctx context.Context, ws uuid.UUID, setting string, mo
 		select s.id, s.name, s.kind, coalesce(jsonb_array_length(s.settings->'volumes'), 0), b.parts
 		from service_backup b
 		join services s on s.id = b.service_id
-		where s.workspace_id = $1 and s.restore_of is null`, ws)
+		where s.workspace_id = $1 and s.restore_of is null
+			and `+moves.NotMovingSQL("s.environment_id"), ws) // a move's parts are tested after it ends (#546)
 	if err != nil {
 		return nil, err
 	}

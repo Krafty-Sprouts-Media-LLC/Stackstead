@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
@@ -131,5 +132,35 @@ func TestChangeOlderThan30MinutesIgnored(t *testing.T) {
 	}
 	if changed, _ := alerts.ChangedWithin(ctx, w.pool, w.ws, w.svc, began, time.Hour); !changed {
 		t.Fatal("a deploy 31 minutes before is within the hour")
+	}
+}
+
+// Reading a change must not ask the pool for a second connection while the
+// first is held open: with every connection held by a caller waiting for
+// another, nothing moves again (#1352: the dev server stopped answering while
+// several site-down alerts looked for their cause at once). A pool of one
+// connection shows it with a single caller.
+func TestRecentChangeNeedsOnlyOneConnection(t *testing.T) {
+	w := newRWorld(t)
+	cfg, err := pgxpool.ParseConfig(w.pool.Config().ConnString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MaxConns = 1
+	one, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer one.Close()
+	at := w.now.Add(-2 * time.Minute)
+	w.entry(t, "person", "domain.add", "Adaeze", "Added the address shop.example.com", at)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	c, err := alerts.RecentChange(ctx, one, w.ws, w.svc, w.now)
+	if err != nil || c == nil {
+		t.Fatalf("change = %+v, %v (a wait for a second connection ends only when the time is up)", c, err)
+	}
+	if !strings.Contains(c.Link, "/projects/") {
+		t.Fatalf("link = %q, want the service's page", c.Link)
 	}
 }

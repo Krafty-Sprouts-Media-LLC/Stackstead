@@ -16,6 +16,7 @@ import (
 	"github.com/robfig/cron/v3"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // Limits and defaults (design section 9).
@@ -71,6 +72,106 @@ type Volume struct {
 	// ReadOnly mounts it read-only in this part: parts sharing a volume can
 	// let one write and the rest only read (#730).
 	ReadOnly bool `json:"readOnly,omitempty"`
+	// Image says a deploy made or found it for a folder the image keeps
+	// (ImageFolders, #227). Adopted says Name is an existing anonymous
+	// volume the part took over as its own: Docker's name, used as it is.
+	Image   bool `json:"image,omitempty"`
+	Adopted bool `json:"adopted,omitempty"`
+}
+
+// ImageFolder is a folder the part's image keeps (a VOLUME line), as the
+// last deploy found it (#227).
+type ImageFolder struct {
+	Path string `json:"path"`
+	// Inside: a part volume is mounted inside it, so its anonymous volume
+	// holds only that mount point, and goes with each old copy.
+	Inside bool `json:"inside,omitempty"`
+	// Keep gives the folder a volume of its own, reused by every deploy
+	// (in Volumes, with Image set); false starts it empty in each copy.
+	Keep bool `json:"keep"`
+	// Ask is the deploy's question when the part ran here before and data
+	// for the folder may be in one of these volumes; Use is the answer: a
+	// volume's name, or "empty".
+	Ask []AskVolume `json:"ask,omitempty"`
+	Use string      `json:"use,omitempty"`
+	// Was is the volume adopted for it before Don't keep: no longer
+	// mounted, and never removed with an old copy.
+	Was string `json:"was,omitempty"`
+}
+
+// AskVolume is one volume a deploy's question offers.
+type AskVolume struct {
+	Name    string    `json:"name"`
+	Size    int64     `json:"size"`
+	Guess   string    `json:"guess"`
+	Changed time.Time `json:"changed,omitempty"`
+	// Own: held back before as maybe this part's own data.
+	Own bool `json:"own,omitempty"`
+}
+
+// KeepDeployFacts undoes what a person's settings say that only a deploy
+// may say (#227): which volumes were made or adopted for a folder the image
+// keeps (Image, Adopted), and which folders the image keeps and what a
+// deploy asked about them (Path, Inside, Ask). A volume keeps its marks only
+// when before has the same volume, at the same path, with the same marks; a
+// folder keeps only the person's choices, Keep and Use. So nobody can mount
+// a volume of their choosing by calling it adopted.
+func (s *Settings) KeepDeployFacts(before Settings) {
+	for i := range s.Volumes {
+		v := &s.Volumes[i]
+		if !v.Image && !v.Adopted {
+			continue
+		}
+		if !slices.ContainsFunc(before.Volumes, func(b Volume) bool {
+			return b.Name == v.Name && b.Path == v.Path && b.Image == v.Image && b.Adopted == v.Adopted
+		}) {
+			v.Image, v.Adopted = false, false
+		}
+	}
+	var folders []ImageFolder
+	for _, b := range before.ImageFolders {
+		f := b
+		if i := slices.IndexFunc(s.ImageFolders, func(x ImageFolder) bool { return x.Path == b.Path }); i >= 0 {
+			f.Keep, f.Use = s.ImageFolders[i].Keep, s.ImageFolders[i].Use
+		}
+		folders = append(folders, f)
+	}
+	s.ImageFolders = folders
+}
+
+// KeptImageFolders are the image's folders that keep their data: each has
+// a volume of its own.
+func (s Settings) KeptImageFolders() []string {
+	var out []string
+	for _, f := range s.ImageFolders {
+		if f.Keep && !f.Inside {
+			out = append(out, f.Path)
+		}
+	}
+	return out
+}
+
+// KeepVolumes are the volumes adopted for folders now set to Don't keep.
+func (s Settings) KeepVolumes() []string {
+	var out []string
+	for _, f := range s.ImageFolders {
+		if f.Was != "" {
+			out = append(out, f.Was)
+		}
+	}
+	return out
+}
+
+// DropFolders are the image's folders whose anonymous volume goes with an
+// old copy: Don't keep, and those a part volume is mounted inside.
+func (s Settings) DropFolders() []string {
+	var out []string
+	for _, f := range s.ImageFolders {
+		if f.Inside || !f.Keep {
+			out = append(out, f.Path)
+		}
+	}
+	return out
 }
 
 // Port is a raw port published on the server.
@@ -101,9 +202,12 @@ type Settings struct {
 	StopGrace      Duration `json:"stopGrace"`
 	OneCopyAtATime bool     `json:"oneCopyAtATime,omitempty"`
 	Volumes        []Volume `json:"volumes,omitempty"`
-	Ports          []Port   `json:"ports,omitempty"`
-	Schedule       string   `json:"schedule,omitempty"` // 5-field cron
-	RequiredVars   []string `json:"requiredVars,omitempty"`
+	// ImageFolders are the folders the image keeps that no part volume
+	// covers, and what to do with each (#227).
+	ImageFolders []ImageFolder `json:"imageFolders,omitempty"`
+	Ports        []Port        `json:"ports,omitempty"`
+	Schedule     string        `json:"schedule,omitempty"` // 5-field cron
+	RequiredVars []string      `json:"requiredVars,omitempty"`
 	// Aliases are extra names the service answers to on its environment's
 	// network, besides its own: an imported service keeps its Dokploy name.
 	Aliases []string `json:"aliases,omitempty"`
@@ -118,6 +222,18 @@ type Settings struct {
 	// the variable can be changed; the settings above hold their value with
 	// none set (#1236).
 	FromVars map[string]string `json:"fromVars,omitempty"`
+	// FillCommand and FillEntrypoint say the command and the entrypoint are
+	// an imported Compose file's, written with variables or $$: they are
+	// kept as written and filled in from the part's variables at each
+	// deploy, as Compose does, $$ becoming $ (#1427). A command changed by
+	// hand is run as written.
+	FillCommand    bool `json:"fillCommand,omitempty"`
+	FillEntrypoint bool `json:"fillEntrypoint,omitempty"`
+	// CommandLine and EntrypointLine are the command and entrypoint as the
+	// file wrote them, when on one line: Compose fills the line in and then
+	// splits it into words, so a reference holding spaces stays whole.
+	CommandLine    string `json:"commandLine,omitempty"`
+	EntrypointLine string `json:"entrypointLine,omitempty"`
 	// WaitFor names the parts whose new copies must be healthy before this
 	// part's start, when they deploy together (depends_on with condition:
 	// service_healthy, #881).
@@ -137,6 +253,7 @@ func ParseSettings(raw json.RawMessage) (Settings, error) {
 			return Settings{}, actions.Invalid("Some settings are not in the expected format: " + err.Error())
 		}
 	}
+	s.KeepDeployFacts(Settings{}) // a new part has no deploy yet
 	return s, s.Check()
 }
 
@@ -174,6 +291,15 @@ func (s *Settings) Check() error {
 	for i, n := range s.WaitFor {
 		if !aliasName.MatchString(n) || slices.Contains(s.WaitFor[:i], n) {
 			return actions.Invalid("Name each part it waits for once, as it is called (lowercase letters, digits and dashes).")
+		}
+	}
+	if kept := s.KeptImageFolders(); len(kept) > 0 && s.Replicas >= 2 {
+		return actions.Invalid(fmt.Sprintf("It runs %d copies, and the image keeps %s: every copy would write the same folder. Run 1 copy, or choose Don't keep for it.",
+			s.Replicas, strings.Join(kept, ", ")))
+	}
+	for _, f := range s.ImageFolders {
+		if f.Use != "" && f.Use != "empty" && !slices.ContainsFunc(f.Ask, func(a AskVolume) bool { return a.Name == f.Use }) {
+			return actions.Invalid("Choose one of the volumes offered for " + f.Path + ", or start empty.")
 		}
 	}
 	if s.Port != 0 && !validPort(s.Port) {
@@ -242,7 +368,12 @@ func (s *Settings) Check() error {
 	}
 	for i := range s.Volumes {
 		v := &s.Volumes[i]
-		if !volumeName.MatchString(v.Name) {
+		switch {
+		case v.Adopted && !v.Image:
+			return actions.Invalid("Only a folder the image keeps can use a volume that was already there.")
+		case v.Adopted && !proto.IsAnonVolume(v.Name):
+			return actions.Invalid("A volume that was already there is one Docker named itself (64 letters and digits).")
+		case !v.Adopted && !volumeName.MatchString(v.Name):
 			return actions.Invalid("Volume names use lowercase letters, digits, dots, dashes and underscores.")
 		}
 		if !strings.HasPrefix(v.Path, "/") {
@@ -293,7 +424,12 @@ func errSchedule() error {
 func ParseSchedule(in string) (string, error) {
 	s := strings.Join(strings.Fields(strings.ToLower(in)), " ")
 	if len(strings.Fields(s)) == 5 {
-		if _, err := cron.ParseStandard(s); err == nil {
+		if sched, err := cron.ParseStandard(s); err == nil {
+			// A date that never comes (30 February) parses, and its next
+			// time is no time at all: a helper would take it as always due.
+			if sched.Next(time.Now()).IsZero() {
+				return "", actions.Invalid("That schedule never runs: no such date comes (" + s + "). Check the day and the month.")
+			}
 			return s, nil
 		}
 	}

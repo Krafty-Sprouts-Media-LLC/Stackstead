@@ -17,7 +17,9 @@ import (
 // it would make an app that cannot deploy, so the import stops here and says
 // which service and what to change (#108). It returns the image and the
 // settings with their defaults filled in.
-func checkPlanned(ps PlannedService) (string, services.Settings, error) {
+// before is the part's stored settings (empty for a new part): only a
+// deploy says which volumes were adopted (#227).
+func checkPlanned(ps PlannedService, before services.Settings) (string, services.Settings, error) {
 	// An app built from its repository has no image until its first build.
 	image := ps.Image
 	if image != "" {
@@ -27,6 +29,7 @@ func checkPlanned(ps PlannedService) (string, services.Settings, error) {
 		}
 	}
 	st := ps.Settings
+	st.KeepDeployFacts(before)
 	if err := st.Check(); err != nil {
 		return "", ps.Settings, actions.Invalid(ps.Name + ": " + err.Error())
 	}
@@ -63,6 +66,14 @@ func mergeSettings(have, file services.Settings) services.Settings {
 	// Which settings follow a variable is the file's to say: one it now
 	// writes as a plain value, or no longer writes, follows none (#1236).
 	out.FromVars = file.FromVars
+	// Whether the command and entrypoint are filled in follows the file
+	// whenever it writes them (#1427); one set in Stackstead stays as it is.
+	if len(file.Command) > 0 {
+		out.FillCommand, out.CommandLine = file.FillCommand, file.CommandLine
+	}
+	if len(file.Entrypoint) > 0 || file.NoEntrypoint {
+		out.FillEntrypoint, out.EntrypointLine = file.FillEntrypoint, file.EntrypointLine
+	}
 	return out
 }
 

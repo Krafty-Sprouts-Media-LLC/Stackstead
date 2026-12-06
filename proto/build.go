@@ -143,6 +143,12 @@ type BuildJob struct {
 	StepKey    string            `json:"stepKey"` // the pipeline step its lines belong to
 	// Push, when set, sends the image to a registry once it is built.
 	Push *RegistryPush `json:"push,omitempty"`
+	// Preview builds a pull request's preview (#1306): only in the
+	// server's preview builder, closed off like a preview, never in the
+	// app builder. NoCache (an outside pull request's) reads no build
+	// cache and leaves none behind.
+	Preview bool `json:"preview,omitempty"`
+	NoCache bool `json:"noCache,omitempty"`
 }
 
 // JobLog is output a running job wrote since its last JobLog. Started is set

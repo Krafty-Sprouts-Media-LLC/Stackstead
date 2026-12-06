@@ -10,6 +10,7 @@ package backups
 // take the same one slot per server.
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -27,6 +28,8 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -125,6 +128,10 @@ func (s *Scheduler) Run(ctx context.Context) {
 // can no longer arrive. Leftover restore-test copies are removed and recorded
 // as skipped (Phase 8 rest).
 func (s *Scheduler) Recover(ctx context.Context) error {
+	// Only what the previous control server left: a restore claimed since
+	// this one started (the web server comes up while this runs) is its own
+	// (review of #1369).
+	started := s.d.now()
 	if _, err := s.d.Pool.Exec(ctx, `update backup_runs set status = 'failed', finished_at = $1,
 		reason = 'The control server restarted during this backup, so its result was lost. The next run backs it up again.'
 		where status = 'running'`, s.d.now()); err != nil {
@@ -139,10 +146,25 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	if err := s.d.recoverRevives(ctx); err != nil {
 		return err
 	}
-	_, err := s.d.Pool.Exec(ctx, `update restores set state = 'failed', updated_at = $1,
-		error = 'The control server restarted while this restore was ' || state || ', so it stopped there. Discard it, or use Undo if it had started switching.'
-		where state in ('preparing', 'checking', 'applying') and not test`, s.d.now())
-	return err
+	rows, err := s.d.Pool.Query(ctx, `select `+restoreCols+` from restores
+		where state in ('preparing', 'checking', 'applying') and not test and updated_at <= $1`, started)
+	if err != nil {
+		return err
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Restore, error) { return scanRestore(r) })
+	if err != nil {
+		return err
+	}
+	for _, x := range list {
+		msg := "The control server restarted while this restore was " + x.State + ", so it stopped there. Discard it, or use Undo if it had started switching." + closedWords(x)
+		// One that fails is logged and the rest go on: nothing runs this
+		// again until the next start.
+		if _, err := s.d.Pool.Exec(ctx, `update restores set state = 'failed', updated_at = $2, error = $3
+			where id = $1 and state in ('preparing', 'checking', 'applying') and updated_at <= $4`, x.ID, s.d.now(), msg, started); err != nil {
+			s.d.logf("backups: restore %s: could not close it after the restart: %v", x.ID, err)
+		}
+	}
+	return nil
 }
 
 // Tick does one round.
@@ -151,13 +173,21 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 	if err := s.d.ShareKey(ctx); err != nil {
 		s.d.logf("backups: sharing the key: %v", err)
 	}
+	// Databases a stopped restore closed refuse writes until opened: this
+	// runs whatever the other steps do (#733 review 5).
+	if err := s.d.reopenClosed(ctx, now); err != nil {
+		s.d.logf("backups: opening databases a stopped restore closed: %v", err)
+	}
 	for _, step := range []struct {
 		name string
 		fn   func(context.Context, time.Time) error
 	}{
+		{"putting back moves a restart cut short", s.d.putBackCutShort},
 		{"queueing due backups", s.queueDue},
 		{"skipping stale runs", s.skipStale},
 		{"freeing servers that dropped mid-run", s.freeDropped},
+		{"changing backup keys", s.keyChanges},
+		{"keeping the earlier backup key", s.keyEarlier},
 		{"matching generations of changes", s.syncGenerations},
 		{"queueing base backups", s.queueBases},
 		{"skipping stale base backups", s.skipStaleBases},
@@ -194,11 +224,18 @@ type attached struct {
 	volumes                  int
 	parts                    []string
 	policy                   Policy
+	// stopped is a database held stopped (#1034): nothing runs to copy,
+	// and its data cannot change until it starts again.
+	stopped bool
+	// moving is a part of an environment a move has locked (#546): no
+	// scheduled backups until the move ends.
+	moving bool
 }
 
 func (s *Scheduler) attachments(ctx context.Context, ws *uuid.UUID, service *uuid.UUID) ([]attached, error) {
 	rows, err := s.d.Pool.Query(ctx, `select b.service_id, s.workspace_id, s.environment_id, coalesce(e.server_id, '00000000-0000-0000-0000-000000000000'),
-			s.name, s.kind, coalesce(jsonb_array_length(s.settings->'volumes'), 0), b.parts, `+policyCols+`
+			s.name, s.kind, coalesce(jsonb_array_length(s.settings->'volumes'), 0), b.parts, (s.kind = 'database' and coalesce((s.settings->>'paused')::boolean, false)),
+			not `+moves.NotMovingSQL("s.environment_id")+`, `+policyCols+`
 		from service_backup b join services s on s.id = b.service_id join environments e on e.id = s.environment_id
 		join backup_policies p on p.id = b.policy_id
 		where s.restore_of is null and ($1::uuid is null or s.workspace_id = $1) and ($2::uuid is null or s.id = $2)
@@ -209,7 +246,7 @@ func (s *Scheduler) attachments(ctx context.Context, ws *uuid.UUID, service *uui
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (attached, error) {
 		var a attached
 		p := &a.policy
-		err := r.Scan(&a.service, &a.ws, &a.env, &a.server, &a.name, &a.kind, &a.volumes, &a.parts,
+		err := r.Scan(&a.service, &a.ws, &a.env, &a.server, &a.name, &a.kind, &a.volumes, &a.parts, &a.stopped, &a.moving,
 			&p.ID, &p.WorkspaceID, &p.Name, &p.Every, &p.Hours, &p.At, &p.At2, &p.Days, &p.MonthDay, &p.KeepHourly, &p.KeepDaily, &p.KeepWeekly, &p.KeepMonthly, &p.IsDefault, &p.StorageIDs)
 		return a, err
 	})
@@ -223,7 +260,7 @@ func (a attached) wanted() []string {
 		if p == PartVolumes && (a.kind == "database" || a.volumes == 0) {
 			continue
 		}
-		if p == PartDatabase && a.kind != "database" {
+		if p == PartDatabase && (a.kind != "database" || a.stopped) {
 			continue
 		}
 		out = append(out, p)
@@ -255,6 +292,9 @@ func (s *Scheduler) queueDue(ctx context.Context, now time.Time) error {
 		return err
 	}
 	for _, a := range list {
+		if a.moving {
+			continue // the move ends first (#546)
+		}
 		slot := a.policy.lastSlot(a.service, now)
 		var done bool
 		if err := s.d.Pool.QueryRow(ctx, `select exists (select 1 from backup_runs where service_id = $1 and trigger = 'schedule'
@@ -279,7 +319,7 @@ func (s *Scheduler) skipStale(ctx context.Context, now time.Time) error {
 	const busy = "Skipped: the server was busy or offline for over 2 hours, so this backup did not start."
 	const noKey = "Skipped: this server has not been given the backup key yet. Waiting for another server to share the backup key: a server that holds it must be online."
 	rows, err := s.d.Pool.Query(ctx, `update backup_runs r set status = 'skipped', finished_at = $1,
-			reason = case when exists (select 1 from backup_key_wraps w where w.workspace_id = r.workspace_id and w.server_id = r.server_id)
+			reason = case when `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
 				then $2 else $4 end
 		from services s where s.id = r.service_id and r.status = 'queued' and r.queued_at < $3
 			and r.id in (select id from backup_runs where status = 'queued' and queued_at < $3 order by id for update)
@@ -362,7 +402,8 @@ func (s *Scheduler) freeDropped(ctx context.Context, now time.Time) error {
 func (s *Scheduler) startRuns(ctx context.Context, now time.Time) error {
 	rows, err := s.d.Pool.Query(ctx, `select distinct server_id from backup_runs r where status = 'queued' and server_id is not null
 		and service_id is not null
-		and exists (select 1 from backup_key_wraps w where w.workspace_id = r.workspace_id and w.server_id = r.server_id)
+		and `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
+		and not `+keySwitching("r.workspace_id")+`
 		and not exists (select 1 from backup_runs x where x.server_id = r.server_id and x.status = 'running')
 		and not `+baseBusy)
 	if err != nil {
@@ -379,7 +420,8 @@ func (s *Scheduler) startRuns(ctx context.Context, now time.Time) error {
 		var r Run
 		err := s.d.Pool.QueryRow(ctx, `update backup_runs set status = 'running', started_at = $2
 			where id = (select id from backup_runs r where server_id = $1 and status = 'queued' and service_id is not null
-				and exists (select 1 from backup_key_wraps w where w.workspace_id = r.workspace_id and w.server_id = r.server_id)
+				and `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
+				and not `+keySwitching("r.workspace_id")+`
 				order by queued_at, id limit 1 for update skip locked)
 			returning `+runCols, server, now).Scan(&r.ID, &r.WorkspaceID, &r.ServiceID, &r.StorageID, &r.ServerID, &r.Part, &r.Status,
 			&r.Reason, &r.SnapshotID, &r.Bytes, &r.Kept, &r.Trigger, &r.SQLite, &r.QueuedAt, &r.StartedAt, &r.FinishedAt)
@@ -425,10 +467,18 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 	if err != nil {
 		return proto.Job{}, "", err
 	}
-	if len(list) == 0 {
+	var a attached
+	switch {
+	case len(list) > 0:
+		a = list[0]
+	case r.Trigger == TriggerMove:
+		// A move backs up every part with data, policy or not (#546).
+		if err := s.d.Pool.QueryRow(ctx, `select name, environment_id from services where id = $1`, r.ServiceID).Scan(&a.name, &a.env); err != nil {
+			return proto.Job{}, "", err
+		}
+	default:
 		return proto.Job{}, "", errors.New("This service no longer follows a backup policy.") //nolint:staticcheck // a sentence for people
 	}
-	a := list[0]
 	st, err := GetStorage(ctx, s.d.Pool, r.WorkspaceID, r.StorageID)
 	if err != nil {
 		return proto.Job{}, "", err
@@ -437,13 +487,17 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 	if err != nil {
 		return proto.Job{}, a.name, err
 	}
-	wrapped, err := s.d.WrappedFor(ctx, r.WorkspaceID, r.ServerID)
+	wrapped, err := s.d.CurrentWrap(ctx, r.WorkspaceID, r.ServerID)
 	if err != nil {
 		return proto.Job{}, a.name, err
 	}
 	b := &proto.BackupJob{Repo: RepoFor(st, r.WorkspaceID, secret), Wrapped: wrapped, Parts: []string{r.Part},
-		Tags: []string{"service:" + r.ServiceID.String(), "run:" + r.ID.String()},
-		Keep: &proto.Retention{Hourly: a.policy.KeepHourly, Daily: a.policy.KeepDaily, Weekly: a.policy.KeepWeekly, Monthly: a.policy.KeepMonthly}}
+		Tags: []string{"service:" + r.ServiceID.String(), "run:" + r.ID.String()}}
+	// A move's backup runs no retention: the move's lock holds it back
+	// until the move ends (#546).
+	if r.Trigger != TriggerMove {
+		b.Keep = &proto.Retention{Hourly: a.policy.KeepHourly, Daily: a.policy.KeepDaily, Weekly: a.policy.KeepWeekly, Monthly: a.policy.KeepMonthly}
+	}
 	// The bucket's map, written beside the backup so a person can find it
 	// by hand (#1097). Without it the backup still runs.
 	if files, err := MapFiles(ctx, s.d.Pool, r.WorkspaceID, st, s.d.now()); err != nil {
@@ -453,17 +507,17 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 	}
 	switch r.Part {
 	case PartVolumes:
-		var vols []struct {
-			Name string `json:"name"`
-		}
+		var vols []services.Volume
 		var raw []byte
-		if err := s.d.Pool.QueryRow(ctx, `select coalesce(settings->'volumes', '[]') from services where id = $1`, r.ServiceID).Scan(&raw); err != nil {
+		var kind, image string
+		if err := s.d.Pool.QueryRow(ctx, `select coalesce(settings->'volumes', '[]'), kind, image from services where id = $1`, r.ServiceID).Scan(&raw, &kind, &image); err != nil {
 			return proto.Job{}, a.name, err
 		}
 		_ = json.Unmarshal(raw, &vols)
 		for _, v := range vols {
-			b.Volumes = append(b.Volumes, deploys.VolumeName(a.env, v.Name))
+			b.Volumes = append(b.Volumes, deploys.PartVolume(a.env, v))
 		}
+		b.Dump = dumpFirst(kind, image, vols)
 	case PartDatabase:
 		ds, err := databaseSettings(ctx, s.d.Pool, r.ServiceID)
 		if err != nil {
@@ -510,6 +564,11 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 		fail("The server did not say which restore point it made.")
 		return
 	}
+	if missed := missedDatabases(j.Backup, res.Backup); len(missed) > 0 {
+		// A helper from before #733 dumps the main database only.
+		fail("The server's helper backed up only the main database, not " + strings.Join(missed, ", ") + ". Update the helper on that server.")
+		return
+	}
 	var vols []string
 	if r.Part == PartVolumes && j.Backup != nil {
 		vols = j.Backup.Volumes
@@ -536,7 +595,19 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 	if res.Backup.MapError != "" {
 		s.d.logf("backups: run %s: the bucket map was not written: %s", r.ID, res.Backup.MapError)
 	}
-	if res.Backup.SQLite || res.Backup.LiveDB != "" {
+	dumped := ""
+	if j.Backup != nil && j.Backup.Dump != nil {
+		// What the helper did about the dump it was asked for (#1428); an
+		// older helper says nothing, and Coverage then says the copy may
+		// not restore.
+		dumped = cmp.Or(res.Backup.Dumped, DumpMissing)
+		if _, err := s.d.Pool.Exec(ctx, `update backup_runs set dump = $2 where id = $1`, r.ID, dumped); err != nil {
+			s.d.logf("backups: could not record the dump of run %s: %v", r.ID, err)
+		}
+	}
+	// A dumped (or stopped) MySQL or MariaDB part needs no "its files were
+	// copied while it ran" note: the dump is in the same restore point.
+	if safe := dumped == DumpDone || dumped == DumpStopped; (res.Backup.SQLite || res.Backup.LiveDB != "") && (!safe || res.Backup.LiveDB != "MySQL") {
 		engine := res.Backup.LiveDB
 		if engine == "" {
 			engine = "SQLite" // an older helper only says sqlite
@@ -548,6 +619,11 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 		if which != "" {
 			if err := SetSaved(ctx, s.d.Pool, r.ID, which, n); err != nil {
 				s.d.logf("backups: could not record saved counts for run %s: %v", r.ID, err)
+			}
+		}
+		if res.Backup.Saved.Objects != nil {
+			if err := SetSavedObjects(ctx, s.d.Pool, r.ID, res.Backup.Saved.Objects); err != nil {
+				s.d.logf("backups: could not record saved objects for run %s: %v", r.ID, err)
 			}
 		}
 	}
@@ -681,7 +757,11 @@ func (d *Deps) forgotten(ctx context.Context, ws, storage uuid.UUID, names []str
 // storageJob is a forget job for a storage, on an online server that holds
 // the key.
 func (s *Scheduler) storageJob(ctx context.Context, ws, storage uuid.UUID, b *proto.BackupJob) (proto.Job, uuid.UUID, error) {
-	server, err := s.d.onlineHolder(ctx, s.d.Pool, ws)
+	gen, err := KeyGeneration(ctx, s.d.Pool, ws)
+	if err != nil {
+		return proto.Job{}, uuid.Nil, err
+	}
+	server, err := s.d.onlineHolder(ctx, s.d.Pool, ws, gen)
 	if err != nil {
 		return proto.Job{}, uuid.Nil, err
 	}
@@ -693,7 +773,7 @@ func (s *Scheduler) storageJob(ctx context.Context, ws, storage uuid.UUID, b *pr
 	if err != nil {
 		return proto.Job{}, uuid.Nil, err
 	}
-	wrapped, err := s.d.WrappedFor(ctx, ws, server)
+	wrapped, err := s.d.WrappedFor(ctx, ws, server, gen)
 	if err != nil {
 		return proto.Job{}, uuid.Nil, err
 	}
@@ -854,4 +934,39 @@ func (d *Deps) nearlyFull(ctx context.Context, ws, storage uuid.UUID, name strin
 	if d.Notify != nil {
 		d.Notify.StorageNearlyFull(ctx, ws, storage, name, used, limit)
 	}
+}
+
+// missedDatabases are the databases a backup job asked for that its result
+// does not hold (#733).
+func missedDatabases(b *proto.BackupJob, res *proto.BackupResult) []string {
+	if b == nil || b.Database == nil || len(b.Database.Also) == 0 {
+		return nil
+	}
+	var out []string
+	for _, n := range b.Database.Also {
+		if !slices.Contains(res.Databases, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// sqlDataPaths are where the MySQL and MariaDB images keep their data.
+var sqlDataPaths = []string{"/var/lib/mysql", "/bitnami/mariadb", "/bitnami/mysql"}
+
+// dumpFirst is the dump a volumes backup of this part takes before its
+// files are copied (#1428): for a MySQL or MariaDB image run as an app
+// part, with its data folder on one of its volumes. Nil for anything else.
+// A database Stackstead runs is backed up by its own dump (its database
+// part), never as files.
+func dumpFirst(kind, image string, vols []services.Volume) *proto.VolumeDump {
+	if kind != "app" || !proto.SQLImage(image) {
+		return nil
+	}
+	for _, v := range vols {
+		if !v.ReadOnly && slices.Contains(sqlDataPaths, v.Path) {
+			return &proto.VolumeDump{Engine: "mysql", Path: v.Path}
+		}
+	}
+	return nil
 }

@@ -46,6 +46,7 @@ function api(role: Role, server: Record<string, unknown> = SERVER) {
 		[`DELETE ${W}/servers/sv1/build-limits`]: { body: { ok: true } },
 		[`DELETE ${W}/servers/sv1/build-cache`]: { status: 202, body: { ok: true } },
 		[`PUT ${W}/servers/sv1/terminals`]: { body: { terminalsOn: false } },
+		[`PUT ${W}/servers/sv1/control-apps`]: { body: { controlApps: true } },
 	})
 }
 
@@ -159,6 +160,23 @@ describe("a server's Settings", () => {
 		expect(within(panel).queryByRole('switch', { name: 'Terminals on this server' })).not.toBeInTheDocument()
 		const line = panel.querySelector('#set-term') as HTMLElement
 		expect(within(line).getByText('On')).toBeInTheDocument()
+	})
+
+	it("apps on the control server's own machine: an instance admin allows them (#1448)", async () => {
+		const calls = api('owner', { ...SERVER, controlMachine: true, controlApps: false })
+		renderAt('/w1/servers/sv1/settings?sec=security')
+		const panel = await screen.findByRole('region', { name: 'Security' })
+		const sw = within(panel).getByRole('switch', { name: 'Apps on this machine' })
+		expect(sw).not.toBeChecked()
+		await userEvent.click(sw)
+		expect(calls.find((c) => c.path.endsWith('/control-apps'))?.body).toEqual({ on: true })
+	})
+
+	it('any other server has no such line', async () => {
+		api('owner')
+		renderAt('/w1/servers/sv1/settings?sec=security')
+		const panel = await screen.findByRole('region', { name: 'Security' })
+		expect(within(panel).queryByText('Apps on this machine')).not.toBeInTheDocument()
 	})
 
 	it('the tabs are Overview, Logs, Terminal and Settings; Builds is a section of Settings', async () => {

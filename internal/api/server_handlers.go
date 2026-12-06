@@ -39,6 +39,7 @@ func (s *server) mountServers(h func(string, http.HandlerFunc)) {
 	// Owners switch terminals on or off for a server; off closes every
 	// terminal open on it (Phase 9).
 	h("PUT /api/v1/workspaces/{ws}/servers/{id}/terminals", ws(s.setServerTerminals))
+	h("PUT /api/v1/workspaces/{ws}/servers/{id}/control-apps", ws(s.setServerControlApps))
 	// 202: the helper restarts the web proxy, and Activity says how it went.
 	h("POST /api/v1/workspaces/{ws}/servers/{id}/proxy/restart", ws(func(w http.ResponseWriter, r *http.Request) {
 		s.execWithServerStatus(w, r, "server.proxy.restart", nil, http.StatusAccepted)
@@ -46,7 +47,9 @@ func (s *server) mountServers(h func(string, http.HandlerFunc)) {
 }
 
 func latestJSON(m proto.Metrics) map[string]any {
-	return map[string]any{"at": m.At, "cpuPct": m.CPUPct, "memUsedBytes": m.MemUsedBytes, "diskUsedBytes": m.DiskUsedBytes, "load1": m.Load1}
+	// own is what Stackstead itself uses on the server (#781); null when its
+	// helper is older than 1.7.0 and does not say.
+	return map[string]any{"at": m.At, "cpuPct": m.CPUPct, "memUsedBytes": m.MemUsedBytes, "diskUsedBytes": m.DiskUsedBytes, "load1": m.Load1, "own": m.Own}
 }
 
 // serverJSON is a server as the API shows it; ctx is the request's, so a
@@ -71,6 +74,9 @@ func (s *server) serverJSON(ctx context.Context, x servers.Server, latest *proto
 	if latest != nil {
 		out["latest"] = latestJSON(*latest)
 	}
+	if x.SecurityUpdates != nil {
+		out["securityUpdates"] = x.SecurityUpdates
+	}
 	if x.Firewall != nil {
 		out["firewall"] = x.Firewall
 	}
@@ -92,6 +98,12 @@ func (s *server) serverJSON(ctx context.Context, x servers.Server, latest *proto
 		}
 	}
 	out["terminalsOn"] = x.TerminalsOn
+	// The control server's own machine takes apps only on an instance
+	// admin's word (#1448).
+	if s.ControlMachineServer != nil && s.ControlMachineServer(x.ID) {
+		out["controlMachine"] = true
+		out["controlApps"] = x.ControlApps
+	}
 	if x.TerminalsChangedAt != nil {
 		out["terminalsChangedAt"] = x.TerminalsChangedAt
 		out["terminalsChangedBy"] = x.TerminalsChangedBy
@@ -179,6 +191,9 @@ func buildsJSON(x servers.Server) map[string]any {
 	}
 }
 
+// metricKeys names each kept series of a machine in the charts' answer.
+var metricKeys = map[string]string{"cpu": "cpuPct", "mem": "memUsedBytes", "disk": "diskUsedBytes", "load1": "load1", "net_rx": "netRxBps", "net_tx": "netTxBps"}
+
 func (s *server) serverMetrics(w http.ResponseWriter, r *http.Request) {
 	x, ok := s.pathServer(w, r)
 	if !ok {
@@ -194,13 +209,12 @@ func (s *server) serverMetrics(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	keys := map[string]string{"cpu": "cpuPct", "mem": "memUsedBytes", "disk": "diskUsedBytes", "load1": "load1", "net_rx": "netRxBps", "net_tx": "netTxBps"}
 	out := map[string]any{
 		"range": rng.Name, "stepSeconds": int(rng.Step.Seconds()), "times": c.Times,
 		"memTotalBytes": x.MemTotalBytes, "diskTotalBytes": x.DiskTotalBytes,
 	}
 	peak := map[string]any{}
-	for name, key := range keys {
+	for name, key := range metricKeys {
 		out[key] = c.Avg[name]
 		peak[key] = c.Peak[name]
 	}
@@ -279,6 +293,21 @@ func (s *server) setServerTerminals(w http.ResponseWriter, r *http.Request) {
 		in["on"] = *body.On
 	}
 	s.execWithServer(w, r, "server.terminals.set", in)
+}
+
+func (s *server) setServerControlApps(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		On *bool `json:"on"`
+	}
+	if err := decode(r, &body); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	in := map[string]any{}
+	if body.On != nil {
+		in["on"] = *body.On
+	}
+	s.execWithServer(w, r, "server.control_apps.set", in)
 }
 
 func (s *server) removeServer(w http.ResponseWriter, r *http.Request) {

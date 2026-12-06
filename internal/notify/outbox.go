@@ -214,6 +214,10 @@ const leaseFor = time.Minute
 // Deliver tries every message that is due once. Each is taken with a lease
 // first, so two senders never send the same message.
 func (d *Deps) Deliver(ctx context.Context) error {
+	// Security notices have no channel: they go their own way (#36).
+	if err := d.deliverSecurity(ctx); err != nil {
+		return err
+	}
 	now := d.now()
 	rows, err := d.Pool.Query(ctx, `update notification_outbox o set lease_until = $3
 		where o.id in (select o2.id from notification_outbox o2 join notification_channels c on c.id = o2.channel_id

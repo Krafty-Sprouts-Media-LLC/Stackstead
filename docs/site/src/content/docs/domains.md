@@ -16,6 +16,8 @@ description: Every app gets a temporary address at once; add your own domains, w
 
 Every app with a port gets a temporary address from its server's IP, through sslip.io, as soon as it is deployed: `booking-api.203-0-113-7.sslip.io` in production, and `booking-api-staging.203-0-113-7.sslip.io` in an environment called `staging`. It has HTTPS and needs no DNS. The dashboard lists it as *Temporary, for testing*; use your own domain for real visitors.
 
+The bare name (`booking-api`, with no copy after it) belongs to the copy marked production, whatever that copy is called, and only if no other app's part already has it. Names go to the oldest app first: a newer app whose part has the same name gets its short id in the name, for example `booking-api-4d728f.203-0-113-7.sslip.io`. A part keeps the name it was given; it changes only when production moves to another copy. A part with no port (a worker or a scheduled task) gets no address and takes no name.
+
 ## Steps
 
 1. Open the app, then its **Addresses** tab. Under **From the internet** is the table of the web part's addresses, with the row **Add a domain** on top.
@@ -81,6 +83,15 @@ Certificates are free, public ones, issued and renewed by themselves:
 
 While a domain's DNS is wrong, a deploy shows a **Warning**: *shop.example.com does not point to this server yet*. It does not stop the deploy, because DNS is often pointed after the app is up.
 
+## Certificates on Home
+
+When Stackstead holds a certificate for one of your apps' addresses, **Home** shows a **Certificates** fact:
+
+- **All valid**, with "Next renews in 12 days, by itself" (or "today"): every certificate is good. A certificate is renewed 30 days before it ends, without you doing anything.
+- **2 of 9 not valid**, with a link to **Addresses**: a certificate has ended, or the web proxy reported an error getting it. Open **Addresses** to see which address and why.
+
+It counts the addresses of the apps you can see. When Stackstead cannot read the certificates, or none exists yet, the fact is left out rather than say they are fine. See [How certificates are made](#how-certificates-are-made).
+
 ## Other options
 
 - **Password**: when the app has a password, an address answers only to visitors who give it, and a password on the app protects its temporary address too, or the site would be open there. In an address's menu, **No password on this address** opens that one address on purpose; it then says *No password, on purpose*, and is recorded in Activity.
@@ -119,7 +130,7 @@ It says *Apps now get addresses under apps.example.com, for example web.apps.exa
 | `Set the port booking-api listens on first, in its settings.` | An app without a port has no web address. | Set **Listens on** in the part's **Settings**, deploy, then add the domain. |
 | `shop example.com is not a domain name. Use one like shop.example.com.` | Nothing was added. | Check the spelling. |
 | `That is a temporary address; every app gets one by itself. Add a domain you own.` | sslip.io and nip.io addresses are made by Stackstead. | Add a domain you own. |
-| `shop.example.com is already in use. A domain can belong to one service.` | Nothing was added. | Remove it from the other service first. |
+| `shop.example.com is already on one of your apps. A domain can belong to one service.` | Nothing was added. | Remove it from the other app first. |
 | **Points elsewhere** or **No record yet** | Visitors do not reach this app, and its certificate cannot be issued. | Change or add the A record as the line under the address says. DNS changes can take a while to spread. |
 | **Not issued** with an `HTTPS:` reason | The domain is served without a valid certificate. | Check that port 80 is open on the server and the record points to it. Behind Cloudflare's proxy, set SSL/TLS to **Full (strict)**. |
 | `Cloudflare does not accept this token. Check that it was copied whole and has not expired.` | Nothing was saved. | Copy the token again, or create a new one. |

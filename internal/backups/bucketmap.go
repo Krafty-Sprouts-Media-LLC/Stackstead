@@ -332,8 +332,10 @@ const walReadme = `Every change of Stackstead's PostgreSQL databases, kept by WA
 Each folder here is one database, named by its id. Its README.txt names the
 database, its app and workspace, and says how to restore it by hand. Inside,
 each folder is one generation: a database starts a new one when a restore, an
-Undo or an upgrade replaces its data, or when its storage changes. Everything
-is encrypted with a key made from the workspace's backup key.
+Undo or an upgrade replaces its data, when its storage changes, or when the
+workspace's backup key changes. Everything is encrypted with a key made from
+the workspace's backup key; after a key change, a generation's folder ends in
+g<n>, the key generation it was written with (none means generation 1).
 `
 
 // placeOf is where a key of the storage is in its bucket, for people:
@@ -419,6 +421,8 @@ func workspaceReadme(wsName string, ws uuid.UUID, st Storage, repo string, parts
 					fmt.Fprintf(&b, "  # replacing what is there, then start it (%s).\n", runs)
 				} else {
 					fmt.Fprintf(&b, "  restic dump %s database.dump > database.dump   # load it with pg_restore\n", sel)
+					fmt.Fprintf(&b, "  # A part with more than one database keeps them all in databases.tar (#733):\n")
+					fmt.Fprintf(&b, "  restic dump %s databases.tar | tar x   # then README.txt says how to join each database's parts\n", sel)
 				}
 			case PartVolumes:
 				fmt.Fprintf(&b, "  restic restore %s --target ./restored   # its volumes, in restored/data/<volume>\n", sel)
@@ -447,7 +451,12 @@ func walDatabaseReadme(wsName string, ws uuid.UUID, st Storage, p MapPart) strin
 		if g.EndedAt != nil {
 			end = g.EndedAt.Format("2006-01-02 15:04 UTC")
 		}
-		fmt.Fprintf(&b, "  %s/   %s to %s\n", g.ID, g.StartedAt.Format("2006-01-02 15:04 UTC"), end)
+		folder := strings.TrimPrefix(g.Prefix, "stackstead/wal/"+p.ServiceID.String()+"/")
+		key := "backup key generation 1"
+		if n := proto.KeyGenOf(g.Prefix); n > 1 {
+			key = fmt.Sprintf("backup key generation %d: the kit of that key", n)
+		}
+		fmt.Fprintf(&b, "  %s/   %s to %s (%s)\n", folder, g.StartedAt.Format("2006-01-02 15:04 UTC"), end, key)
 	}
 	last := p.WAL[len(p.WAL)-1]
 	region := st.Region

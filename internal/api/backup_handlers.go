@@ -21,6 +21,8 @@ func (s *server) mountBackups(h func(string, http.HandlerFunc)) {
 	act := func(name string, status int, path map[string]string) http.HandlerFunc {
 		return ws(func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, name, status, path) })
 	}
+	// Stop a move before its switch (#546): it is put back.
+	h("POST /api/v1/workspaces/{ws}/moves/{id}/stop", act("move.stop", 200, map[string]string{"id": "moveId"}))
 	h("GET /api/v1/workspaces/{ws}/backups/storages", ws(s.listBackupStorages))
 	h("POST /api/v1/workspaces/{ws}/backups/storages", act("backup.storage.save", 200, nil))
 	h("PUT /api/v1/workspaces/{ws}/backups/storages/{id}", act("backup.storage.save", 200, map[string]string{"id": "id"}))
@@ -38,6 +40,7 @@ func (s *server) mountBackups(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/backups/runs", ws(s.backupRuns))
 	h("POST /api/v1/workspaces/{ws}/backups/runs/{id}/keep", act("backup.keep", 200, map[string]string{"id": "runId"}))
 	h("POST /api/v1/workspaces/{ws}/backups/key/show", act("backup.key.show", 200, nil))
+	s.mountBackupKeyChange(h)
 	h("GET /api/v1/workspaces/{ws}/backups/tests", ws(s.backupTests))
 	h("PUT /api/v1/workspaces/{ws}/backups/tests", act("backups.tests.set", 200, nil))
 	h("POST /api/v1/workspaces/{ws}/backups/restores", act("backup.restore.start", 200, nil))
@@ -252,7 +255,8 @@ func (s *server) backupKeyState(w http.ResponseWriter, r *http.Request) {
 
 func keyServers(ctx context.Context, s *server, ws uuid.UUID, holding bool) ([]keyServer, error) {
 	rows, err := s.Pool.Query(ctx, `select s.id, s.name from servers s where s.workspace_id = $1 and s.removed_at is null
-		and exists (select 1 from backup_key_wraps w where w.workspace_id = s.workspace_id and w.server_id = s.id) = $2
+		and exists (select 1 from backup_key_wraps w join workspaces kx on kx.id = w.workspace_id
+			where w.workspace_id = s.workspace_id and w.server_id = s.id and w.generation = kx.backup_key_generation) = $2
 		order by lower(s.name)`, ws, holding)
 	if err != nil {
 		return nil, err

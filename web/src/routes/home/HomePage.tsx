@@ -35,7 +35,7 @@ import { ProblemStrip } from '@/components/problem-strip'
 import { MORE, Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { buttonVariants } from '@/components/ui/button'
-import { clock } from '@/lib/format'
+import { clock, day } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
 import { AlertFix, fixOf } from '@/routes/alerts/alert-fix'
@@ -323,6 +323,7 @@ export function HomePage() {
 	const parts = list.reduce((t, p) => t + p.environments.reduce((u, e) => u + e.services.length, 0), 0)
 	const ov = overview.data
 	const lm = ov?.lastMinute
+	const certFact = certificatesFact(ov?.certificates, w.id)
 	const hasTraffic = !!ov && ov.traffic.requests.some((v) => v != null)
 	const noTraffic = overview.isError ? 'Could not be read' : ov ? 'No traffic yet' : 'Looking…'
 
@@ -642,7 +643,7 @@ export function HomePage() {
 								up == null
 									? 'No address is checked yet'
 									: worst
-										? `${worst.c.address}, ${new Date(worst.d.day).toLocaleDateString([], { day: 'numeric', month: 'short' })}`
+										? `${worst.c.address}, ${day(new Date(worst.d.day).toISOString())}`
 										: 'Not once down',
 						}}
 						chart={
@@ -767,6 +768,7 @@ export function HomePage() {
 							}
 						/>
 					)}
+					{certFact && <FactCell label="Certificates" value={certFact.value} note={certFact.note} />}
 					<FactCell
 						label="Apps and parts"
 						value={`${list.length} ${list.length === 1 ? 'app' : 'apps'}, ${parts} ${parts === 1 ? 'part' : 'parts'}`}
@@ -787,4 +789,32 @@ export function HomePage() {
 			</p>
 		</div>
 	)
+}
+
+/**
+ * Home's Certificates cell (redesign/v7 home7): "All valid", and when the next one renews by itself.
+ * Left out when no certificate is known, rather than say they are fine.
+ */
+function certificatesFact(c: Overview['certificates'], ws: string, now = Date.now()) {
+	if (!c || c.count === 0) return null
+	if (c.notValid > 0) {
+		return {
+			value: `${c.notValid} of ${c.count} not valid`,
+			note: (
+				<Go href={`/${ws}/addresses`} className="text-brand">
+					Addresses
+				</Go>
+			),
+		}
+	}
+	const days = c.nextRenewAt
+		? Math.max(0, Math.ceil((new Date(c.nextRenewAt).getTime() - now) / 86_400_000))
+		: null
+	const when =
+		days === null
+			? ''
+			: days === 0
+				? 'Next renews today, by itself'
+				: `Next renews in ${days} ${days === 1 ? 'day' : 'days'}, by itself`
+	return { value: 'All valid', note: when || undefined }
 }

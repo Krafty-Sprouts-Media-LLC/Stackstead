@@ -241,3 +241,42 @@ func TestLeftBehindUserRemovedLater(t *testing.T) {
 		t.Fatalf("users = %+v", us)
 	}
 }
+
+// Review of #96: a MariaDB or MySQL password change makes its second user
+// on the app's own database, which exists and holds its data. That make is
+// on kept databases, so the check that a new link's database is new does
+// not refuse it.
+func TestPasswordChangeMySQLLike(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	r := &restarter{w: w, t: t}
+	w.u.Restart = r
+	_, _ = w.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{database}', '{"engine":"mariadb","version":"12.3"}') where id = $1`, w.db)
+	w.h.mu.Lock()
+	w.h.dbs = map[string]bool{}
+	w.h.mu.Unlock()
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+	_ = w.url(t)
+	if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil {
+		t.Fatal(err)
+	}
+	if !w.h.dbs["shop_web"] {
+		t.Fatalf("the app's database was not made: %v", w.h.dbs)
+	}
+	w.h.reset()
+	if err := w.change(t, admin); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.h.ops(); got != "make shop_web_b, prove shop_web_b, prove shop_web_b, drop shop_web" {
+		t.Fatalf("jobs = %s; activity %s", got, w.activityText(t))
+	}
+	if j := w.h.jobs[0]; !j.KeptDatabases || len(j.Databases) != 1 || j.Databases[0] != "shop_web" {
+		t.Fatalf("the second user's make = %+v", j)
+	}
+	if len(r.urls) != 1 || !strings.HasPrefix(r.urls[0], "mysql://shop_web_b:") || !strings.HasSuffix(r.urls[0], "/shop_web") {
+		t.Fatalf("the app started with %v", r.urls)
+	}
+	if all := w.activityText(t); !strings.Contains(all, "Changed the password: web now signs in as shop_web_b") {
+		t.Fatalf("activity: %s", all)
+	}
+}

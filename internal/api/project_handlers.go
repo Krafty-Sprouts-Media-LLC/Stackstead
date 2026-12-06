@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
@@ -35,6 +36,7 @@ func (s *server) mountProjects(h func(string, http.HandlerFunc)) {
 	h("PUT /api/v1/workspaces/{ws}/services/{id}/group", act("service.set_group", 200, map[string]string{"id": "serviceId"}))
 	h("PUT /api/v1/workspaces/{ws}/services/{id}/required-vars", act("service.set_required_vars", 200, map[string]string{"id": "serviceId"}))
 	h("PUT /api/v1/workspaces/{ws}/groups/{id}/release", act("group.set_release", 200, map[string]string{"id": "groupId"}))
+	h("PATCH /api/v1/workspaces/{ws}/groups/{id}", act("group.update", 200, map[string]string{"id": "groupId"}))
 	h("PUT /api/v1/workspaces/{ws}/members/{id}/projects", act("member.set_projects", 200, map[string]string{"id": "userId"}))
 	h("POST /api/v1/workspaces/{ws}/environments/{id}/copy", act("environment.copy", 201, map[string]string{"id": "fromEnvironmentId"}))
 	h("POST /api/v1/workspaces/{ws}/services/{id}/promote", act("deploy.promote", 200, map[string]string{"id": "fromServiceId"}))
@@ -66,7 +68,11 @@ func (s *server) runWithPath(w http.ResponseWriter, r *http.Request, name string
 }
 
 func serviceSummary(x services.Service) map[string]any {
-	return map[string]any{"id": x.ID, "name": x.Name, "kind": x.Kind, "status": x.Status, "image": x.Image, "tag": x.Tag, "groupId": x.GroupID}
+	status := x.Status
+	if x.Kind == services.KindDatabase && x.Settings.Paused {
+		status = "stopped" // held stopped on its Settings (#1034)
+	}
+	return map[string]any{"id": x.ID, "name": x.Name, "kind": x.Kind, "status": status, "image": x.Image, "tag": x.Tag, "groupId": x.GroupID}
 }
 
 func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +112,7 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 			for _, x := range svcs {
 				svcItems = append(svcItems, serviceSummary(x))
 			}
-			envItems = append(envItems, map[string]any{"id": e.ID, "name": e.Name, "serverId": e.ServerID, "serverName": serverNames[e.ServerID], "gitBranch": e.GitBranch, "services": svcItems})
+			envItems = append(envItems, map[string]any{"id": e.ID, "name": e.Name, "serverId": e.ServerID, "serverName": serverNames[e.ServerID], "gitBranch": e.GitBranch, "production": e.Production, "pullRequest": e.PullRequest, "services": svcItems})
 		}
 		items = append(items, map[string]any{"id": p.ID, "name": p.Name, "slug": p.Slug, "description": p.Description, "createdAt": p.CreatedAt, "environments": envItems})
 	}
@@ -125,8 +131,14 @@ func (s *server) getService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := serviceSummary(x)
-	maps.Copy(out, map[string]any{"environmentId": x.EnvironmentID, "projectId": x.ProjectID, "settings": x.Settings, "liveSettings": x.LiveSettings, "createdAt": x.CreatedAt,
+	maps.Copy(out, map[string]any{"environmentId": x.EnvironmentID, "projectId": x.ProjectID, "settings": x.Settings, "liveSettings": x.LiveSettings, "protected": x.Protected, "createdAt": x.CreatedAt,
 		"source": x.Source, "sourceAccessLost": x.SourceAccessLostAt != nil})
+	if x.Kind == services.KindDatabase {
+		// The least memory limit the server takes, for the picker (#1034).
+		if d, err := databases.Of(x); err == nil {
+			out["minMemoryBytes"] = databases.MinMemoryBytes(d.Engine)
+		}
+	}
 	if x.GroupID != nil {
 		g, err := services.GetGroup(r.Context(), s.Pool, actorFrom(r), workspaceFrom(r), *x.GroupID)
 		if err != nil {
@@ -137,7 +149,8 @@ func (s *server) getService(w http.ResponseWriter, r *http.Request) {
 		if g.WatchEvery > 0 {
 			every = g.WatchEvery.String()
 		}
-		out["group"] = map[string]any{"id": g.ID, "name": g.Name, "imageRepo": g.ImageRepo, "releaseCommand": g.ReleaseCommand, "beforeRelease": g.BeforeRelease, "afterDeploy": g.AfterDeploy, "watchPattern": g.WatchPattern, "watchEvery": every}
+		out["group"] = map[string]any{"id": g.ID, "name": g.Name, "imageRepo": g.ImageRepo, "releaseCommand": g.ReleaseCommand, "beforeRelease": g.BeforeRelease, "afterDeploy": g.AfterDeploy, "watchPattern": g.WatchPattern, "watchEvery": every,
+			"releasePart": g.ReleasePart, "watchChecked": g.WatchChecked}
 	}
 	writeJSON(w, 200, out)
 }

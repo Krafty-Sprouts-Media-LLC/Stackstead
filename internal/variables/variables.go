@@ -146,10 +146,12 @@ type row struct {
 	Next, Live *Meta
 	NextSealed []byte
 	LiveSealed []byte
+	// InPreviews: an admin let this secret into previews (#1306).
+	InPreviews bool
 }
 
 func load(ctx context.Context, q db.Querier, wsID, envID uuid.UUID) ([]row, error) {
-	rows, err := q.Query(ctx, `select id, service_id, name, next, next_value_sealed, live, live_value_sealed
+	rows, err := q.Query(ctx, `select id, service_id, name, next, next_value_sealed, live, live_value_sealed, in_previews
 		from variables where workspace_id = $1 and environment_id = $2 order by name, service_id nulls first`, wsID, envID)
 	if err != nil {
 		return nil, err
@@ -157,7 +159,7 @@ func load(ctx context.Context, q db.Querier, wsID, envID uuid.UUID) ([]row, erro
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
 		var x row
 		var next, live []byte
-		if err := r.Scan(&x.ID, &x.ServiceID, &x.Name, &next, &x.NextSealed, &live, &x.LiveSealed); err != nil {
+		if err := r.Scan(&x.ID, &x.ServiceID, &x.Name, &next, &x.NextSealed, &live, &x.LiveSealed, &x.InPreviews); err != nil {
 			return x, err
 		}
 		for _, p := range []struct {
@@ -591,6 +593,9 @@ type Entry struct {
 	// stay readable, #1158), "unmasked" when under MaskFrom characters (it
 	// is never hidden in logs, #1173), "short" when under WeakUnder.
 	Weak string `json:"weak,omitempty"`
+	// InPreviews: this secret is copied into inside previews made from its
+	// copy (#1306, decision 0019 [R6]). Off by default.
+	InPreviews bool `json:"inPreviews,omitempty"`
 }
 
 // WeakUnder is the length under which a secret is flagged as short.
@@ -627,7 +632,7 @@ func List(ctx context.Context, q db.Querier, box *secrets.Box, a actions.Actor, 
 		if m == nil {
 			m, sealed = x.Live, x.LiveSealed
 		}
-		e := Entry{ID: x.ID, Name: x.Name, ServiceID: x.ServiceID, Scope: ScopeOf(x.ServiceID, m.LimitedTo), Secret: m.Secret, Set: true, AsFile: m.AsFile, LimitedTo: m.LimitedTo, FromExample: m.FromExample, Version: m.Version, Pending: change(x)}
+		e := Entry{ID: x.ID, Name: x.Name, ServiceID: x.ServiceID, Scope: ScopeOf(x.ServiceID, m.LimitedTo), Secret: m.Secret, Set: true, AsFile: m.AsFile, LimitedTo: m.LimitedTo, FromExample: m.FromExample, Version: m.Version, Pending: change(x), InPreviews: x.InPreviews && m.Secret}
 		if e.Scope == ScopeParts {
 			// Only the parts still here are named; with none left, the list
 			// keeps the ids it was limited to, so an edit is refused rather

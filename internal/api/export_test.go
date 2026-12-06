@@ -33,3 +33,11 @@ func HookPlacesInUse() int {
 	defer bigHooks.mu.Unlock()
 	return bigHooks.inUse
 }
+
+// SetSnapshotHold changes how long Stop waits for a snapshot with no
+// answer, and returns a restore function.
+func SetSnapshotHold(d time.Duration) func() {
+	old := snapshotHold
+	snapshotHold = d
+	return func() { snapshotHold = old }
+}

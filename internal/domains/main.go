@@ -86,6 +86,11 @@ func Target(temporary string, own []Domain) string {
 func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []string, own []Domain) ([]proto.Route, error) {
 	var out []proto.Route
 	t := Temporary(ctx, q, s)
+	if preview, serve, auth, err := previewAccess(ctx, q, s.EnvironmentID); err != nil {
+		return nil, err
+	} else if preview {
+		return previewRoutes(s.ID, t, up, serve, auth), nil
+	}
 	target := Target(t, own)
 	taken := map[string]bool{t: true}
 	for _, d := range own {
@@ -98,8 +103,18 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 	if err != nil {
 		return nil, err
 	}
+	// Kept addresses (#1351) answer as the Stackstead address does, also
+	// when the part has no name of its own (every form held).
+	var hosts []string
 	if t != "" {
-		temp := proto.Route{ServiceID: s.ID.String(), Hosts: []string{t}, Upstreams: up, ForceHTTPS: true, BasicAuth: app}
+		hosts = append(hosts, t)
+	}
+	for _, h := range keptHosts(ctx, q, s) {
+		taken[h] = true
+		hosts = append(hosts, h)
+	}
+	if len(hosts) > 0 {
+		temp := proto.Route{ServiceID: s.ID.String(), Hosts: hosts, Upstreams: up, ForceHTTPS: true, BasicAuth: app}
 		// A redirect keeps the password while it still carries the
 		// upstreams: a helper that knows RedirectTo skips it, and one that
 		// does not (an older helper during a rollout) asks for it before
@@ -129,7 +144,7 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 		// this domain, or straight to the main address when this one
 		// redirects too. A name that is an address of its own, of this app
 		// or another, is left to it.
-		if w := twin(d.Host); d.WWWRedirect && w != "" && !taken[w] && !domainExists(ctx, q, w) {
+		if w := twin(d.Host); d.WWWRedirect && w != "" && !taken[w] && !domainExists(ctx, q, s.WorkspaceID, w) {
 			taken[w] = true
 			to := d.Host
 			if r.RedirectTo != "" {
@@ -145,10 +160,12 @@ func appRoutes(ctx context.Context, q db.Querier, s services.Service, up []strin
 	return out, nil
 }
 
-// domainExists reports whether host is any app's own domain.
-func domainExists(ctx context.Context, q db.Querier, host string) bool {
+// domainExists reports whether host is an own domain of any app in workspace
+// ws. Another workspace's domains are on its own servers, and are not asked
+// about (#104).
+func domainExists(ctx context.Context, q db.Querier, ws uuid.UUID, host string) bool {
 	var ok bool
-	_ = q.QueryRow(ctx, `select exists (select 1 from domains where lower(host) = lower($1))`, host).Scan(&ok)
+	_ = q.QueryRow(ctx, `select exists (select 1 from domains where workspace_id = $2 and lower(host) = lower($1))`, host, ws).Scan(&ok)
 	return ok
 }
 
@@ -359,4 +376,14 @@ func promoteNext(ctx context.Context, tx pgx.Tx, service uuid.UUID) (string, err
 		return "", errTwoMains
 	}
 	return host, err
+}
+
+// DashboardHost reports whether host is an address of this Stackstead
+// dashboard, which is no app's domain (#104): an app answering there would
+// take the sign-in page's place.
+func DashboardHost(ctx context.Context, q db.Querier, host string) (bool, error) {
+	var own bool
+	err := q.QueryRow(ctx, `select exists (select 1 from instance where id = 1 and $1 = any(select lower(h) from unnest(public_hosts) h))`,
+		strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")).Scan(&own)
+	return own, err
 }

@@ -49,16 +49,19 @@ func registerApp(reg *actions.Registry) {
 					said = append(said, "its outages wake people again")
 				}
 			}
-			if in.ProductionEnvID != nil {
-				tag, err := tx.Exec(ctx, `update projects set production_env_id = $2 where id = $1
-					and exists (select 1 from environments where id = $2 and project_id = $1)`, p.ID, *in.ProductionEnvID)
-				if err != nil {
-					return actions.Result{}, err
+			var current *uuid.UUID
+			if err := tx.QueryRow(ctx, `select production_env_id from projects where id = $1`, p.ID).Scan(&current); err != nil {
+				return actions.Result{}, err
+			}
+			if in.ProductionEnvID != nil && (current == nil || *current != *in.ProductionEnvID) {
+				// Which copy is production decides its parts' bare addresses
+				// (#1351), so it moves only through project.production.move,
+				// which shows what moves first. Sending the copy that is already
+				// production changes nothing.
+				if !c.Actor.Role.AtLeast(tenancy.RoleOwner) {
+					return actions.Result{}, actions.Invalid("Only an owner can change which copy is production.")
 				}
-				if tag.RowsAffected() == 0 {
-					return actions.Result{}, actions.Invalid("Production must be one of this app's environments.")
-				}
-				said = append(said, "production moved")
+				return actions.Result{}, actions.Invalid("Moving production moves addresses: use Move production, which shows what moves first.")
 			}
 			if in.LoudEnvIDs != nil {
 				if _, err := tx.Exec(ctx, `update environments set loud = (id = any($2)) where project_id = $1`, p.ID, *in.LoudEnvIDs); err != nil {

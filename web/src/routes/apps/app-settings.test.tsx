@@ -142,7 +142,7 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 		expect(names).toEqual([
 			'General',
 			'Code & build',
-			'Copies',
+			'Copies & previews',
 			'Deploy behaviour',
 			'Backups',
 			'Notifications',
@@ -215,7 +215,7 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 		expect(await screen.findByRole('button', { name: 'Open Addresses' })).toBeInTheDocument()
 	})
 
-	it('a database has Engine & version, Who reaches it, Backups and Danger zone, and no Memory it cannot keep', async () => {
+	it('a database has Engine & version, Memory & CPU, Who reaches it, Backups and Danger zone, as drawn (#1034)', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?part=PostgreSQL')
 		const nav = await screen.findByRole('group', { name: 'Groups' })
@@ -223,7 +223,7 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 			within(nav)
 				.getAllByRole('button')
 				.map((a) => a.textContent),
-		).toEqual(['Engine & version', 'Who reaches it', 'Backups', 'Danger zone'])
+		).toEqual(['Engine & version', 'Memory & CPU', 'Who reaches it', 'Backups', 'Danger zone'])
 		await userEvent.click(within(nav).getByRole('button', { name: 'Backups' }))
 		const bk = await screen.findByRole('region', { name: 'Backups' })
 		expect(await within(bk).findByText(/In Telema’s plan\. Nightly/)).toBeInTheDocument()
@@ -237,7 +237,7 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 			within(nav)
 				.getAllByRole('button')
 				.map((a) => a.textContent),
-		).toEqual(['General', 'Copies', 'Backups', 'Notifications', 'Its parts', 'Danger zone'])
+		).toEqual(['General', 'Copies & previews', 'Backups', 'Notifications', 'Its parts', 'Danger zone'])
 	})
 
 	it('Find a setting looks at the app and every part, each hit named for its part', async () => {
@@ -304,11 +304,29 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 
 	// #1028 review: deleting a database alone would delete its backup records and
 	// plan too, so its backups could no longer be listed or restored.
-	it('a database is deleted only with its app: its Danger zone has no Delete', async () => {
+	it('a database is protected, can be stopped, and is deleted only with its app (#1034)', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=danger')
 		const own = await screen.findByRole('region', { name: 'Danger zone' })
-		expect(own.textContent).toContain('Only with the app')
+		expect(own.textContent).toContain('Protect from deletion')
+		expect(own.textContent).toContain('Stop PostgreSQL')
+		// Delete is hidden while it is protected, as drawn.
+		expect(own.textContent).not.toContain('Only with the app')
+		expect(within(own).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+	})
+
+	it('a database not protected says it goes only with its app', async () => {
+		api([web, db], {
+			[`GET ${W}/services/v2`]: {
+				body: {
+					...full(db as typeof web, { ...SETTINGS, database: { engine: 'postgres', version: '17' } }),
+					protected: false,
+				},
+			},
+		})
+		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=danger')
+		const own = await screen.findByRole('region', { name: 'Danger zone' })
+		expect(await within(own).findByText('Only with the app')).toBeInTheDocument()
 		expect(within(own).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
 	})
 
@@ -519,5 +537,46 @@ describe('backups inside the app', () => {
 		expect(within(items[1]).queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument()
 		await userEvent.click(within(items[0]).getByRole('button', { name: 'Restore' }))
 		expect(await screen.findByRole('dialog')).toBeInTheDocument()
+	})
+})
+
+// #1306: the preview rules are lines of Copies & previews (redesign/v7
+// envs7.js previewsInSettings); off, only the switch shows.
+describe("an app's preview rules", () => {
+	const RULES = {
+		projectId: 'p1',
+		on: false,
+		fromEnvironmentId: 'e1',
+		keepDays: 0,
+		password: true,
+		hasPassword: false,
+		maxOpen: 3,
+		outside: 'ask',
+	}
+	it('off shows only the switch; switching on saves and shows the new password once', async () => {
+		let rules = { ...RULES }
+		const calls = api([web], {
+			[`GET ${W}/projects/p1/previews`]: () => ({ body: rules }),
+			[`PUT ${W}/projects/p1/previews`]: (b) => {
+				rules = { ...rules, ...(b as object), hasPassword: true }
+				return { body: { ok: true, username: 'preview', password: 'pw-shown-once-123' } }
+			},
+		})
+		renderAt('/w1/apps/telema/settings?sec=copies')
+		const sec = await screen.findByRole('region', { name: 'Copies & previews' })
+		const sw = await within(sec).findByRole('switch', { name: 'A preview for each pull request' })
+		expect(within(sec).queryByText('Password on every preview')).toBeNull()
+		await userEvent.click(sw)
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'PUT' && c.path === `${W}/projects/p1/previews`)).toBe(true),
+		)
+		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ on: true })
+		expect(await screen.findByText('pw-shown-once-123')).toBeInTheDocument()
+		expect(await within(sec).findByText('Password on every preview')).toBeInTheDocument()
+		expect(within(sec).getByText('At most at once')).toBeInTheDocument()
+		expect(within(sec).getByText('From outside')).toBeInTheDocument()
+		// Not built, so not drawn.
+		expect(within(sec).queryByText('Which parts')).toBeNull()
+		expect(within(sec).queryByText(/Sleep/)).toBeNull()
 	})
 })

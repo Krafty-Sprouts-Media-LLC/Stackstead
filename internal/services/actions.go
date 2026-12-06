@@ -221,10 +221,17 @@ func RegisterActions(reg *actions.Registry) {
 			// no longer read from a variable (#1236).
 			if len(in.Settings) > 0 && string(in.Settings) != "null" {
 				before := s.Settings
+				// Unmarshal reuses a slice's backing array: before keeps its own.
+				before.Volumes, before.ImageFolders = slices.Clone(before.Volumes), slices.Clone(before.ImageFolders)
+				before.Command, before.Entrypoint = slices.Clone(before.Command), slices.Clone(before.Entrypoint)
+				for i := range before.ImageFolders {
+					before.ImageFolders[i].Ask = slices.Clone(before.ImageFolders[i].Ask)
+				}
 				if err := json.Unmarshal(in.Settings, &s.Settings); err != nil {
 					return actions.Result{}, actions.Invalid("Some settings are not in the expected format: " + err.Error())
 				}
 				s.Settings.KeepFromVars(before)
+				s.Settings.KeepDeployFacts(before)
 			}
 			if err := s.Settings.Check(); err != nil {
 				return actions.Result{}, err
@@ -235,14 +242,9 @@ func RegisterActions(reg *actions.Registry) {
 			if err := NamesFree(ctx, tx, s.EnvironmentID, s.ID, append([]string{s.Name}, s.Settings.Aliases...)); err != nil {
 				return actions.Result{}, err
 			}
-			image, tag := s.Image, s.Tag
-			if strings.TrimSpace(in.Image) != "" {
-				if image, err = checkImage(in.Image); err != nil {
-					return actions.Result{}, err
-				}
-			}
-			if t := strings.TrimSpace(in.Tag); t != "" {
-				tag = t
+			image, tag, _, err := imageVersion(in.Image, in.Tag, s.Image, s.Tag)
+			if err != nil {
+				return actions.Result{}, err
 			}
 			b, _ := json.Marshal(s.Settings)
 			if _, err := tx.Exec(ctx, `update services set settings = $3, image = $4, tag = $5 where workspace_id = $1 and id = $2`,
@@ -406,6 +408,78 @@ func RegisterActions(reg *actions.Registry) {
 	})
 
 	reg.Register(actions.Definition{
+		Name: "group.update", Risk: actions.RiskLow, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				GroupID uuid.UUID
+				// Each is left as it is when not given (#947).
+				Name      *string
+				ImageRepo *string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			g, err := GetGroup(ctx, tx, c.Actor, c.WorkspaceID, in.GroupID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			var said []string
+			if in.Name != nil {
+				name, err := CheckName(*in.Name)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if name != g.Name {
+					var taken bool
+					if err := tx.QueryRow(ctx, `select exists (select 1 from deploy_groups where environment_id = $1 and lower(name) = lower($2) and id <> $3)`,
+						g.EnvironmentID, name, g.ID).Scan(&taken); err != nil {
+						return actions.Result{}, err
+					}
+					if taken {
+						return actions.Result{}, actions.Invalid("This environment already has a deploy group called " + name + ".")
+					}
+					if _, err := tx.Exec(ctx, `update deploy_groups set name = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, g.ID, name); err != nil {
+						return actions.Result{}, err
+					}
+					said = append(said, "renamed it to "+name)
+				}
+			}
+			if in.ImageRepo != nil {
+				repo := strings.TrimSpace(*in.ImageRepo)
+				// Only a new value is checked: a repository saved before
+				// this check keeps the group editable.
+				if repo != "" && repo != g.ImageRepo {
+					if repo, err = checkImage(repo); err != nil {
+						return actions.Result{}, err
+					}
+					if last := repo[strings.LastIndex(repo, "/")+1:]; strings.Contains(last, ":") || strings.Contains(repo, "@") {
+						return actions.Result{}, actions.Invalid("Give the image repository without a tag, for example ghcr.io/your-org/app.")
+					}
+				}
+				if repo != g.ImageRepo {
+					// Another repository is watched afresh: what the old one
+					// pointed at says nothing of it.
+					if _, err := tx.Exec(ctx, `update deploy_groups set image_repo = $3, watch_last = null, watch_checked_at = null where workspace_id = $1 and id = $2`,
+						c.WorkspaceID, g.ID, repo); err != nil {
+						return actions.Result{}, err
+					}
+					if repo == "" {
+						said = append(said, "removed its image repository")
+					} else {
+						said = append(said, "set its image repository to "+repo)
+					}
+				}
+			}
+			if len(said) == 0 {
+				return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{
+					Summary: "Saved the deploy group " + g.Name + "; nothing changed.", TargetKind: "group", TargetID: g.ID.String()}}, nil
+			}
+			return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{
+				Summary: "Changed the deploy group " + g.Name + ": " + strings.Join(said, ", and ") + ".", TargetKind: "group", TargetID: g.ID.String()}}, nil
+		},
+	})
+
+	reg.Register(actions.Definition{
 		Name: "group.set_release", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			var in struct {
@@ -414,6 +488,10 @@ func RegisterActions(reg *actions.Registry) {
 				// Before and After are left as they are when not given (#732).
 				Before *[]string
 				After  *[]string
+				// Part is the part whose image the step runs in; left as it
+				// is when not given, "" for the first part built from the
+				// repository (#947).
+				Part *string
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -430,6 +508,30 @@ func RegisterActions(reg *actions.Registry) {
 			}
 			if _, err := tx.Exec(ctx, `update deploy_groups set release_command = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, g.ID, cmd); err != nil {
 				return actions.Result{}, err
+			}
+			if in.Part != nil {
+				part := strings.ToLower(strings.TrimSpace(*in.Part))
+				if part != "" {
+					members, err := InGroup(ctx, tx, c.WorkspaceID, g.ID)
+					if err != nil {
+						return actions.Result{}, err
+					}
+					if !slices.ContainsFunc(members, func(m Service) bool { return m.Name == part }) {
+						return actions.Result{}, actions.Invalid(part + " is not in the deploy group " + g.Name + ". Choose one of its parts.")
+					}
+				}
+				var val any
+				if part != "" {
+					val = part
+				}
+				if _, err := tx.Exec(ctx, `update deploy_groups set release_part = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, g.ID, val); err != nil {
+					return actions.Result{}, err
+				}
+				if part != "" && len(in.Command) > 0 {
+					summary += "; it runs in " + part + "'s image"
+				} else if len(in.Command) > 0 {
+					summary += "; it runs in the first part built from the repository"
+				}
 			}
 			for col, v := range map[string]*[]string{"before_release": in.Before, "after_deploy": in.After} {
 				if v == nil {
@@ -470,7 +572,7 @@ func RegisterActions(reg *actions.Registry) {
 			}
 			pattern := strings.TrimSpace(in.Pattern)
 			if pattern == "" {
-				if _, err := tx.Exec(ctx, `update deploy_groups set watch_pattern = null, watch_last = null where workspace_id = $1 and id = $2`, c.WorkspaceID, g.ID); err != nil {
+				if _, err := tx.Exec(ctx, `update deploy_groups set watch_pattern = null, watch_last = null, watch_checked_at = null where workspace_id = $1 and id = $2`, c.WorkspaceID, g.ID); err != nil {
 					return actions.Result{}, err
 				}
 				return actions.Result{Output: map[string]any{"ok": true}, Activity: activity.Entry{Summary: "Stopped watching the registry for " + g.Name, TargetKind: "group", TargetID: g.ID.String()}}, nil
@@ -488,7 +590,7 @@ func RegisterActions(reg *actions.Registry) {
 			if every < time.Minute || every > time.Hour {
 				return actions.Result{}, actions.Invalid("Check the registry every 1 minute at least, and at most every hour.")
 			}
-			if _, err := tx.Exec(ctx, `update deploy_groups set watch_pattern = $3, watch_every = $4, watch_last = null where workspace_id = $1 and id = $2`,
+			if _, err := tx.Exec(ctx, `update deploy_groups set watch_pattern = $3, watch_every = $4, watch_last = null, watch_checked_at = null where workspace_id = $1 and id = $2`,
 				c.WorkspaceID, g.ID, pattern, every); err != nil {
 				return actions.Result{}, err
 			}

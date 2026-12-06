@@ -305,3 +305,47 @@ volumes:
 		t.Errorf("a text field compose-go cannot read was left out, want the file refused as before")
 	}
 }
+
+// #1427: a command and an entrypoint written with ${NAME} or $$ are kept as
+// written, to be filled in at each deploy; the report says which variables
+// they read. A command without either is run as written.
+func TestPlan_CommandWithVariables(t *testing.T) {
+	p := plan(t, []byte(`services:
+  redis:
+    image: redis:8
+    command: redis-server --maxmemory ${REDIS_MAXMEMORY:-512mb}
+  cron:
+    image: wordpress:6
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["while true; do wp cron event run --due-now --path=$${WP_PATH}; sleep 60; done"]
+  web:
+    image: nginx:1.29
+    command: ["nginx", "-g", "daemon off;"]
+`), nil)
+	r, c, w := svc(p, "redis"), svc(p, "cron"), svc(p, "web")
+	if r == nil || c == nil || w == nil {
+		t.Fatal("a part was not imported")
+	}
+	if !slices.Equal(r.Settings.Command, []string{"redis-server", "--maxmemory", "${REDIS_MAXMEMORY:-512mb}"}) || !r.Settings.FillCommand {
+		t.Errorf("redis command %q, filled in %v", r.Settings.Command, r.Settings.FillCommand)
+	}
+	if r.Settings.CommandLine != "redis-server --maxmemory ${REDIS_MAXMEMORY:-512mb}" || c.Settings.CommandLine != "" {
+		t.Errorf("command lines: redis %q, cron %q; want redis's as written, none for cron's list", r.Settings.CommandLine, c.Settings.CommandLine)
+	}
+	if c.Settings.Command[0] != "while true; do wp cron event run --due-now --path=$${WP_PATH}; sleep 60; done" || !c.Settings.FillCommand || c.Settings.FillEntrypoint {
+		t.Errorf("cron command %q, filled in %v, entrypoint filled in %v", c.Settings.Command, c.Settings.FillCommand, c.Settings.FillEntrypoint)
+	}
+	if got, _ := c.Settings.Filled(map[string]string{}); got.Command[0] != "while true; do wp cron event run --due-now --path=${WP_PATH}; sleep 60; done" {
+		t.Errorf("cron runs %q, want $$ as $", got.Command[0])
+	}
+	if w.Settings.FillCommand {
+		t.Error("a command with nothing to fill in is filled in")
+	}
+	said := false
+	for _, n := range p.Report {
+		said = said || strings.Contains(n.Text, "redis: its command reads REDIS_MAXMEMORY, filled in at each deploy")
+	}
+	if !said {
+		t.Errorf("the report does not say redis's command reads REDIS_MAXMEMORY: %+v", p.Report)
+	}
+}

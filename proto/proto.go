@@ -72,9 +72,32 @@ type Hello struct {
 	// Caps lists what the helper can do beyond its protocol level
 	// (terminals); nil from helpers older than Phase 9.
 	Caps *HelperCaps `json:"caps,omitempty"`
+	// ControlMachine says the helper runs on the machine that also runs the
+	// control server (it finds the control server's own settings there):
+	// a shell on it reaches the whole installation, so its server terminal
+	// is for instance admins only (#1445). False from older helpers; the
+	// control server also knows its own server by its settings.
+	ControlMachine bool `json:"controlMachine,omitempty"`
+	// SecurityUpdates says whether the server installs security updates by
+	// itself and when it next does (#863). Nil from helpers older than that,
+	// and from a server where the helper cannot tell (not apt based).
+	SecurityUpdates *SecurityUpdates `json:"securityUpdates,omitempty"`
 	// Link is set only while the helper reaches the control server through
 	// an older address because the new one failed (issue 882).
 	Link *LinkNote `json:"link,omitempty"`
+	// MoveLease is the move quiet time the helper holds, kept on its disk
+	// (#546): a helper that starts with one says so here, so the control
+	// server tells it whether the move committed or was put back.
+	MoveLease *MoveLeaseState `json:"moveLease,omitempty"`
+}
+
+// SecurityUpdates is the state of a server's automatic security updates
+// (unattended-upgrades) when its helper looked.
+type SecurityUpdates struct {
+	// On is whether they are switched on.
+	On bool `json:"on"`
+	// NextAt is when the next run is due, when On and the host could say.
+	NextAt *time.Time `json:"nextAt,omitempty"`
 }
 
 // LinkNote says a helper fell back to an older control address.
@@ -176,6 +199,36 @@ type Metrics struct {
 	// Databases is each database's own numbers, read from the engine about
 	// once a minute: most samples carry none.
 	Databases []DatabaseSample `json:"databases,omitempty"`
+	// Own is what Stackstead itself uses on the server (#781): the helper,
+	// its web proxy and builder, and Docker. An older helper sends none.
+	Own []OwnPart `json:"own,omitempty"`
+	// OOMKills are the out-of-memory kills of the sample before this one
+	// (#306): the helper settles each sample's kills one sample late, when
+	// their kernel lines have arrived. An older helper sends none.
+	OOMKills []OOMKill `json:"oomKills,omitempty"`
+}
+
+// OOMKill is processes killed for memory in one part, one of Stackstead's
+// own jobs, or outside both (ServiceID and Job empty), with one process
+// name (empty when the kernel log did not give it).
+type OOMKill struct {
+	ServiceID string `json:"serviceId,omitempty"`
+	// Job is "backup", "base-backup", "restore", "files", "builder" or
+	// "proxy" for Stackstead's own; empty for a part or outside.
+	Job     string `json:"job,omitempty"`
+	Process string `json:"process,omitempty"`
+	Kills   int64  `json:"kills"`
+	// AtLimit is set when they were killed at a cap (the part's, the job's,
+	// or another program's own); unset when the whole server ran out.
+	AtLimit bool `json:"atLimit,omitempty"`
+}
+
+// OwnPart is one of Stackstead's own pieces on a server: "helper", "proxy",
+// "builder" (only while it runs) or "docker" (dockerd, containerd and their
+// helpers), with the memory it uses.
+type OwnPart struct {
+	Name     string `json:"name"`
+	MemBytes uint64 `json:"memBytes"`
 }
 
 // DatabaseSample is one database's numbers, read from PostgreSQL's or
@@ -226,6 +279,18 @@ type ContainerSample struct {
 	NetTxBps      uint64  `json:"netTxBps"`
 	DiskReadBps   uint64  `json:"diskReadBps"`
 	DiskWriteBps  uint64  `json:"diskWriteBps"`
+	// Copies is each copy's own memory (#308): a sum cannot show one copy
+	// growing. An older helper sends none.
+	Copies []CopyMem `json:"copies,omitempty"`
+}
+
+// CopyMem is one copy's memory at a sample, with when its process started
+// (Docker's State.StartedAt): a new start is a new line.
+type CopyMem struct {
+	Name          string    `json:"name"`
+	StartedAt     time.Time `json:"startedAt"`
+	MemBytes      int64     `json:"memBytes"`
+	MemLimitBytes int64     `json:"memLimitBytes"`
 }
 
 // SiteSample is one address's requests since the previous sample, read from

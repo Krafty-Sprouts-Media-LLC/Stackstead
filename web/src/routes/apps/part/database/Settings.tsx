@@ -36,7 +36,9 @@ import {
 } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { when } from '@/lib/format'
 import { type DatabaseCtx, databaseOf, useDatabase } from '@/routes/apps/part/database/Connect'
+import { PartDatabases } from '@/routes/apps/part/database/MoreDatabases'
 import { Choices } from '@/routes/apps/part/database/NewDatabaseDialog'
 import {
 	baseVariable,
@@ -64,6 +66,8 @@ const PERSISTENCE: Record<string, string> = {
 export type DatabaseLines = {
 	/** Its lines in Parts & resources: engine, version and its own settings. */
 	parts: Line[]
+	/** A PostgreSQL part's databases, each its own address (#733); null otherwise. */
+	databases: ReactNode
 	/** The app's parts that get its address. */
 	links: ReactNode
 	/** Each linked part's own user. */
@@ -172,6 +176,7 @@ export function databaseLines(x: {
 
 	return {
 		parts,
+		databases: redis ? null : <WithDatabase s={s}>{(c) => <PartDatabases c={c} />}</WithDatabase>,
 		links: <WithDatabase s={s}>{(c) => <LinkedApps c={c} />}</WithDatabase>,
 		users: <WithDatabase s={s}>{(c) => <DatabaseUsers c={c} />}</WithDatabase>,
 		connect: [
@@ -207,14 +212,6 @@ export type UpgradeRun = {
 	canGoBack: boolean
 }
 
-const when = (iso: string) =>
-	new Date(iso).toLocaleString(undefined, {
-		day: 'numeric',
-		month: 'long',
-		hour: '2-digit',
-		minute: '2-digit',
-	})
-
 /** How long a move took, in words. */
 export function tookWords(ms: number): string {
 	const min = ms / 60_000
@@ -231,7 +228,7 @@ export function runWords(r: UpgradeRun): string {
 			case 'running':
 				return `Upgrading its database to PostgreSQL ${r.to}: back in about ${Math.max(1, Math.round(r.took / 60_000))} minutes.`
 			case 'passed':
-				if (r.wentBackAt) return `Went back to PostgreSQL ${r.from} on ${when(r.wentBackAt)}.`
+				if (r.wentBackAt) return `Went back to PostgreSQL ${r.from} ${when(r.wentBackAt)}.`
 				return `${
 					r.keptUntil && r.canGoBack
 						? `Upgraded from PostgreSQL ${r.from}. The old data is kept until ${when(r.keptUntil)}.`

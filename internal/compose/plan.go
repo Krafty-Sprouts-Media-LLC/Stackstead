@@ -80,9 +80,12 @@ type PlannedService struct {
 
 // PlannedBuild is how a service is built from its repository: paths inside it.
 type PlannedBuild struct {
-	Dockerfile string            `json:"dockerfile"`
-	Context    string            `json:"context"`
-	Args       map[string]string `json:"args,omitempty"`
+	Dockerfile string `json:"dockerfile"`
+	Context    string `json:"context"`
+	// Target is the Dockerfile stage it builds (build: target:), lowercased
+	// as BuildKit compares it; "" builds the last stage (#1296).
+	Target string            `json:"target,omitempty"`
+	Args   map[string]string `json:"args,omitempty"`
 }
 
 // PlannedDatabase is a database image that can become a managed database.
@@ -97,9 +100,10 @@ type ImportPlan struct {
 	// unread are each service's fields written with a variable whose
 	// default cannot be read, while it is planned (#1238).
 	unread    map[string][]string
-	Services  []PlannedService  `json:"services"`
-	Databases []PlannedDatabase `json:"databases"` // offered; also listed as services until chosen
-	Report    []ReportLine      `json:"report"`
+	lines     map[string]map[string]string // a command or entrypoint written as one line, by service (#1427)
+	Services  []PlannedService             `json:"services"`
+	Databases []PlannedDatabase            `json:"databases"` // offered; also listed as services until chosen
+	Report    []ReportLine                 `json:"report"`
 	// BindSources maps a volume made from a folder on the old server to
 	// that folder, as the file wrote it (Options.BindToVolume), so its files
 	// can be copied in.
@@ -216,7 +220,7 @@ func repoBuild(dir string, b *types.BuildConfig) (*PlannedBuild, bool) {
 	if len(args) == 0 {
 		args = nil
 	}
-	return &PlannedBuild{Dockerfile: df, Context: c, Args: args}, true
+	return &PlannedBuild{Dockerfile: df, Context: c, Target: strings.ToLower(strings.TrimSpace(b.Target)), Args: args}, true
 }
 
 // Plan reads a Compose file (and the small files it mounts, by name) and
@@ -313,6 +317,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 	}
 	var p ImportPlan
 	p.unread = unreadTyped
+	p.lines = commandLines(written)
 	p.Report = append(p.Report, typedNotes...)
 	for _, n := range envFiles {
 		p.note(Info, "%s: its env_file is not read; its variables are set in Stackstead.", n)
@@ -431,9 +436,6 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 			p.note(Unsupported, "%s: has no image.", n)
 			continue
 		}
-		if build != nil && sc.Build.Target != "" {
-			p.note(Warn, "%s: builds the %s stage of its Dockerfile; Stackstead builds the last stage, so check it is the one you want.", n, sc.Build.Target)
-		}
 		ps, db := planService(&p, dir, files, n, sc, binds, typedVars[n])
 		if build != nil {
 			ps.Image, ps.Tag, ps.Build, db = "", "", build, nil
@@ -539,6 +541,35 @@ func notApplied(p *ImportPlan, n string, sc types.ServiceConfig) {
 	}
 }
 
+// commandLines are the commands and entrypoints a file writes as one line
+// (command: redis-server --maxmemory ${M:-512mb}), by service, as written.
+func commandLines(file []byte) map[string]map[string]string {
+	var doc struct {
+		Services map[string]map[string]any `yaml:"services"`
+	}
+	if yaml.Unmarshal(file, &doc) != nil {
+		return nil
+	}
+	out := map[string]map[string]string{}
+	for n, svc := range doc.Services {
+		for _, k := range []string{"command", "entrypoint"} {
+			if l, ok := svc[k].(string); ok && strings.Contains(l, "$") {
+				if out[n] == nil {
+					out[n] = map[string]string{}
+				}
+				out[n][k] = l
+			}
+		}
+	}
+	return out
+}
+
+// fillsIn says whether a command's words hold a reference or $$ for
+// Compose to fill in.
+func fillsIn(words []string) bool {
+	return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(w, "$") })
+}
+
 // planService maps one Compose service. typed is its typed values written
 // with a variable, by path, as written (settleTyped).
 func planService(p *ImportPlan, dir string, files map[string][]byte, n string, sc types.ServiceConfig, binds map[string]map[string]string, typed map[string]string) (PlannedService, *PlannedDatabase) {
@@ -553,6 +584,34 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 	}
 	if len(sc.Command) > 0 {
 		st.Command = slices.Clone([]string(sc.Command))
+	}
+	// A command or entrypoint written with ${NAME} or $$ is filled in at
+	// each deploy, as Compose does (#1427).
+	st.FillEntrypoint, st.FillCommand = fillsIn(st.Entrypoint), fillsIn(st.Command)
+	// Written as one line, Compose fills it in and then splits it into
+	// words: a reference holding spaces stays whole (#1427).
+	if l := p.lines[n]["entrypoint"]; st.FillEntrypoint && l != "" {
+		st.EntrypointLine = l
+	}
+	if l := p.lines[n]["command"]; st.FillCommand && l != "" {
+		st.CommandLine = l
+	}
+	for _, c := range []struct {
+		what  string
+		on    bool
+		words []string
+	}{{"entrypoint", st.FillEntrypoint, st.EntrypointWords()}, {"command", st.FillCommand, st.CommandWords()}} {
+		if !c.on {
+			continue
+		}
+		var uses []string
+		for _, w := range c.words {
+			uses = append(uses, services.Interpolate(w, unset).Uses...)
+		}
+		slices.Sort(uses)
+		if uses = slices.Compact(uses); len(uses) > 0 {
+			p.note(Info, "%s: its %s reads %s, filled in at each deploy as Compose does.", n, c.what, strings.Join(uses, ", "))
+		}
 	}
 	// user and shm_size apply (#731, #761).
 	if services.ValidUser(sc.User) {

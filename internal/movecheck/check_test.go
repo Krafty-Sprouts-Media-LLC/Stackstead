@@ -1,0 +1,260 @@
+// #546: the check before a move, against a real Stackstead database and a
+// fake helper.
+package movecheck_test
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/movecheck"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+var owner = actions.Actor{Kind: actions.ActorPerson, Label: "o@example.com", Role: tenancy.RoleOwner}
+
+type helper struct {
+	mu   sync.Mutex
+	jobs []proto.MoveCheckJob
+	// answer is what the look inside finds.
+	answer proto.MoveCheckResult
+}
+
+func (h *helper) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.jobs = append(h.jobs, *j.MoveCheck)
+	a := h.answer
+	return proto.JobResult{ID: j.ID, OK: true, MoveCheck: &a}, nil
+}
+
+type world struct {
+	t                 *testing.T
+	c                 *movecheck.Checker
+	h                 *helper
+	reg               *actions.Registry
+	pool              *pgxpool.Pool
+	ws, env, a, b     uuid.UUID
+	web, db           uuid.UUID
+	connected, newest map[uuid.UUID]bool
+	names             map[string][]net.IP
+}
+
+func setup(t *testing.T) *world {
+	t.Helper()
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k"))
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
+	w := &world{t: t, h: &helper{}, pool: pool, reg: actions.NewRegistry(pool), ws: ws.ID, a: uuid.Must(uuid.NewV7()), b: uuid.Must(uuid.NewV7()),
+		connected: map[uuid.UUID]bool{}, newest: map[uuid.UUID]bool{}, names: map[string][]net.IP{}}
+	w.exec(`insert into servers (id, workspace_id, name, public_ip, mem_total_bytes, disk_total_bytes) values
+		($1, $3, 'apps-01', '203.0.113.1', 8589934592, 107374182400), ($2, $3, 'apps-02', '203.0.113.2', 8589934592, 107374182400)`, w.a, w.b, w.ws)
+	w.exec(`insert into server_metrics (server_id, at, disk_used_bytes) values ($1, now(), 10737418240)`, w.b)
+	for _, s := range []uuid.UUID{w.a, w.b} {
+		w.connected[s], w.newest[s] = true, true
+	}
+	projects.RegisterActions(w.reg)
+	services.RegisterActions(w.reg)
+	databases.RegisterActions(w.reg, box)
+	p := w.must("project.create", map[string]any{"name": "Shop"})
+	w.env = w.must("environment.create", map[string]any{"projectId": p["id"], "name": "production", "serverId": w.a})["id"].(uuid.UUID)
+	w.web = w.must("service.create", map[string]any{"environmentId": w.env, "name": "web", "image": "app"})["id"].(uuid.UUID)
+	w.db = w.must("database.create", map[string]any{"environmentId": w.env, "name": "db", "engine": "postgres", "version": "18"})["id"].(uuid.UUID)
+	w.exec(`insert into database_links (database_id, service_id) values ($1, $2)`, w.db, w.web)
+	w.exec(`insert into database_users (id, workspace_id, database_id, service_id, name, password_sealed, made_at) values ($1, $2, $3, $4, 'shop_web', '\x00', now())`,
+		uuid.Must(uuid.NewV7()), w.ws, w.db, w.web)
+	w.exec(`insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed, checked_at)
+		values ($1, $2, 'R2', 'https://abc.r2.cloudflarestorage.com', 'b', 'k', '\x00', now())`, uuid.Must(uuid.NewV7()), w.ws)
+	w.backup(w.db, "database", 60*time.Second, 1<<30)
+	w.c = &movecheck.Checker{Pool: pool, Jobs: w.h,
+		Hello: func(id uuid.UUID) (proto.Hello, bool) {
+			return proto.Hello{Caps: &proto.HelperCaps{MoveCheck: w.newest[id], MoveLease: w.newest[id], MoveRestore: w.newest[id]}}, w.connected[id]
+		},
+		Resolve: func(_ context.Context, host string) ([]net.IP, error) {
+			if ips, ok := w.names[host]; ok {
+				return ips, nil
+			}
+			return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+		}}
+	return w
+}
+
+func (w *world) exec(sql string, args ...any) {
+	w.t.Helper()
+	if _, err := w.pool.Exec(context.Background(), sql, args...); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *world) must(name string, in any) map[string]any {
+	w.t.Helper()
+	raw, _ := json.Marshal(in)
+	out, err := w.reg.Execute(context.Background(), name, actions.Call{Actor: owner, WorkspaceID: w.ws, Input: raw})
+	if err != nil {
+		w.t.Fatalf("%s: %v", name, err)
+	}
+	m, _ := out.(map[string]any)
+	return m
+}
+
+// backup records a finished backup of a part that took took.
+func (w *world) backup(svc uuid.UUID, part string, took time.Duration, bytes int64) {
+	w.t.Helper()
+	var st uuid.UUID
+	if err := w.pool.QueryRow(context.Background(), `select id from backup_storages where workspace_id = $1 limit 1`, w.ws).Scan(&st); err != nil {
+		w.t.Fatal(err)
+	}
+	end := time.Now().Add(-time.Hour)
+	w.exec(`insert into backup_runs (id, workspace_id, service_id, storage_id, part, status, bytes, started_at, finished_at)
+		values ($1, $2, $3, $4, $5, 'succeeded', $6, $7, $8)`, uuid.Must(uuid.NewV7()), w.ws, svc, st, part, bytes, end.Add(-took), end)
+}
+
+func (w *world) check() movecheck.Report {
+	w.t.Helper()
+	r, err := w.c.Check(context.Background(), w.ws, w.env, w.b)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return r
+}
+
+func has(r movecheck.Report, words string) bool {
+	return slices.ContainsFunc(r.Refusals, func(s string) bool { return strings.Contains(s, words) })
+}
+
+func TestCheckPassesAMoveThatCanStart(t *testing.T) {
+	w := setup(t)
+	r := w.check()
+	if len(r.Refusals) != 0 || !r.Fits || r.Long {
+		t.Fatalf("report = %+v", r)
+	}
+	// 60 s backup twice (no restore test yet), plus the usual deploy (1 min).
+	if r.Quiet != 180 {
+		t.Fatalf("quiet = %d s, want 180", r.Quiet)
+	}
+	if r.NeedDisk != (1<<30)+(1<<30)/5 || !r.DiskKnown {
+		t.Fatalf("disk = %d (known %v)", r.NeedDisk, r.DiskKnown)
+	}
+	if len(w.h.jobs) != 1 || len(w.h.jobs[0].Postgres) != 1 || !slices.Equal(w.h.jobs[0].Postgres[0].Users, []string{"shop_web"}) {
+		t.Fatalf("look inside = %+v", w.h.jobs)
+	}
+}
+
+func TestCheckRefusesWhatTheDesignRefuses(t *testing.T) {
+	w := setup(t)
+	w.connected[w.b] = false
+	w.newest[w.a] = false
+	if r := w.check(); !has(r, "apps-02 is not connected") || !has(r, "Update apps-01's helper first") || len(w.h.jobs) != 0 {
+		t.Fatalf("refusals = %q, jobs %d", r.Refusals, len(w.h.jobs))
+	}
+	w.connected[w.b], w.newest[w.a] = true, true
+
+	// Storage on A, by address, then by name.
+	w.exec(`update backup_storages set endpoint = 'http://203.0.113.1:9000'`)
+	if r := w.check(); !has(r, "The backup storage is on apps-01. Use storage that is not on this server.") {
+		t.Fatalf("storage at A's address: %q", r.Refusals)
+	}
+	w.exec(`update backup_storages set endpoint = 'https://minio.example.com'`)
+	w.names["minio.example.com"] = []net.IP{net.ParseIP("203.0.113.1")}
+	if r := w.check(); !has(r, "The backup storage is on apps-01") {
+		t.Fatalf("storage named for A: %q", r.Refusals)
+	}
+	w.exec(`update backup_storages set check_error = 'denied'`)
+	if r := w.check(); !has(r, "Connect backup storage first") {
+		t.Fatalf("no storage: %q", r.Refusals)
+	}
+	w.exec(`update backup_storages set check_error = '', endpoint = 'https://abc.r2.cloudflarestorage.com'`)
+
+	// Room, a stopped part, a part with no user of its own, a deploy.
+	w.exec(`update servers set mem_total_bytes = 268435456 where id = $1`, w.b)
+	w.exec(`update services set settings = settings || '{"paused": true}' where id = $1`, w.db)
+	w.exec(`update database_users set made_at = null`)
+	w.exec(`insert into deployments (id, workspace_id, environment_id, service_id, service_ids, tag, trigger, status) values ($1, $2, $4, $3, array[$3]::uuid[], 'v1', 'dashboard', 'queued')`,
+		uuid.Must(uuid.NewV7()), w.ws, w.web, w.env)
+	r := w.check()
+	for _, want := range []string{
+		"apps-02 needs 512 MB of memory and has 256 MB free.",
+		"db is stopped. Start it again first",
+		"web connects as the database's main user. Give it its own user first.",
+		"web is being deployed. Wait for the deploy to end.",
+	} {
+		if !has(r, want) {
+			t.Errorf("refusals %q lack %q", r.Refusals, want)
+		}
+	}
+}
+
+func TestCheckQuietTimeLimit(t *testing.T) {
+	w := setup(t)
+	w.backup(w.db, "database", 20*time.Minute, 1<<30)
+	if r := w.check(); !r.Long || !has(r, "The quiet time would be about 41 minutes, longer than the 30 minutes a move allows.") {
+		t.Fatalf("report = %+v", r)
+	}
+	w.exec(`delete from backup_runs`)
+	if r := w.check(); !has(r, "Back up db once first, so the quiet time can be estimated.") {
+		t.Fatalf("refusals = %q", r.Refusals)
+	}
+}
+
+func TestCheckReadsInsideTheDatabases(t *testing.T) {
+	w := setup(t)
+	w.must("database.create", map[string]any{"environmentId": w.env, "name": "cache", "engine": "redis", "version": "8"})
+	w.h.answer = proto.MoveCheckResult{
+		Postgres: []proto.MoveCheckPGResult{{ServiceID: w.db.String(),
+			Owned:    []proto.MoveOwned{{User: "shop_web", Database: "app", Object: "table orders"}, {User: "shop_web", Database: "app", Object: "sequence orders_id_seq"}},
+			Definers: []string{"app: add_order(integer)"},
+			Outside:  []string{"10.0.0.7"},
+		}},
+	}
+	for _, s := range w.cacheIDs() {
+		w.h.answer.Redis = append(w.h.answer.Redis, proto.MoveCheckRedisResult{ServiceID: s, Version: "6.0.16"})
+	}
+	r := w.check()
+	if !has(r, "web owns table orders, sequence orders_id_seq. Give them to the data role first.") || !has(r, "cache runs a Redis too old to pause writes. Upgrade it first.") {
+		t.Fatalf("refusals = %q", r.Refusals)
+	}
+	if len(r.Owned) != 1 || r.Owned[0].AppID != w.web || r.Owned[0].DatabaseID != w.db {
+		t.Fatalf("owned = %+v", r.Owned)
+	}
+	if len(r.Definers) != 1 || r.Definers[0] != "During the quiet time add_order(integer) can't be called. Parts that call it fail until the move ends." {
+		t.Fatalf("definers = %q", r.Definers)
+	}
+	if len(r.Warnings) != 1 || !strings.Contains(r.Warnings[0], "Something at 10.0.0.7 logs in to db as its main user.") {
+		t.Fatalf("warnings = %q", r.Warnings)
+	}
+}
+
+func (w *world) cacheIDs() []string {
+	var id uuid.UUID
+	if err := w.pool.QueryRow(context.Background(), `select id from services where name = 'cache'`).Scan(&id); err != nil {
+		w.t.Fatal(err)
+	}
+	return []string{id.String()}
+}
+
+// A move does not copy a MariaDB or MySQL part yet: it would arrive empty,
+// so the move is refused, naming it (#96).
+func TestCheckRefusesAMySQLLikePart(t *testing.T) {
+	w := setup(t)
+	w.exec(`update services set settings = jsonb_set(settings, '{database,engine}', '"mariadb"') where id = $1`, w.db)
+	if r := w.check(); !has(r, "db is a MariaDB or MySQL database, which a move does not copy yet") {
+		t.Fatalf("refusals = %q", r.Refusals)
+	}
+}

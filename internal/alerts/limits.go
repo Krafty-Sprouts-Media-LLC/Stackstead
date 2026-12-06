@@ -188,8 +188,7 @@ func (l limitRow) subject() string {
 
 const limitCols = `l.id, l.workspace_id, l.project_id, l.environment_id, l.service_id, l.measure, l.direction, l.value, l.minutes, l.level,
 	l.created_by, l.created_at, p.name, e.name, coalesce(s.name, ''), coalesce(u.email, ''),
-	e.id is not distinct from coalesce(p.production_env_id,
-		(select e2.id from environments e2 where e2.project_id = p.id order by lower(e2.name) = 'production' desc, e2.created_at, e2.id limit 1))`
+	e.id is not distinct from p.production_env_id`
 
 const limitFrom = ` from limits l join projects p on p.id = l.project_id join environments e on e.id = l.environment_id
 	left join services s on s.id = l.service_id left join users u on u.id = l.created_by`
@@ -441,9 +440,11 @@ func limitEnvironment(ctx context.Context, tx pgx.Tx, project uuid.UUID, asked *
 	if asked != nil {
 		err = tx.QueryRow(ctx, `select id from environments where id = $1 and project_id = $2`, *asked, project).Scan(&env)
 	} else {
-		err = tx.QueryRow(ctx, `select coalesce(p.production_env_id,
-			(select e.id from environments e where e.project_id = p.id order by lower(e.name) = 'production' desc, e.created_at, e.id limit 1))
-			from projects p where p.id = $1`, project).Scan(&env)
+		var prod *uuid.UUID
+		err = tx.QueryRow(ctx, `select production_env_id from projects where id = $1`, project).Scan(&prod)
+		if prod != nil {
+			env = *prod
+		}
 	}
 	if errors.Is(err, pgx.ErrNoRows) || env == uuid.Nil {
 		return uuid.Nil, actions.Invalid("Choose one of this app's copies.")

@@ -34,6 +34,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
@@ -135,8 +136,14 @@ func registerUpgradeRunActions(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			if err := moves.Refuse(ctx, tx, "Upgrades wait until the move ends.", s.ID); err != nil {
+				return actions.Result{}, err
+			}
 			if d.Engine != Postgres || s.LiveSettings == nil {
 				return actions.Result{}, actions.Invalid(s.Name + " has nothing to upgrade.")
+			}
+			if s.Settings.Paused {
+				return actions.Result{}, actions.Invalid(s.Name + " is stopped. Start it again on its Settings first: the upgrade copies its data while it runs.")
 			}
 			// Only after a passed try of this version, from the version it runs.
 			var tookMs int64
@@ -184,6 +191,12 @@ func registerUpgradeRunActions(reg *actions.Registry) {
 			s, _, err := getDatabase(ctx, tx, c, in.DatabaseID)
 			if err != nil {
 				return actions.Result{}, err
+			}
+			if err := moves.Refuse(ctx, tx, "Upgrades wait until the move ends.", s.ID); err != nil {
+				return actions.Result{}, err
+			}
+			if s.Settings.Paused {
+				return actions.Result{}, actions.Invalid(s.Name + " is stopped. Start it again on its Settings first: going back starts the old version and waits for it to answer.")
 			}
 			var st GoBackStart
 			var raw []byte

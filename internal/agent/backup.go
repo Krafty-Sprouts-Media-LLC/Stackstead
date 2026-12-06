@@ -46,7 +46,8 @@ func isBackupKind(k proto.JobKind) bool {
 	switch k {
 	case proto.JobKeyMake, proto.JobKeyWrap, proto.JobStorageCheck, proto.JobBackup,
 		proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove, proto.JobBackupTag, proto.JobBackupList,
-		proto.JobPITRBase, proto.JobPITRDrop, proto.JobPITRRestore:
+		proto.JobPITRBase, proto.JobPITRDrop, proto.JobPITRRestore,
+		proto.JobKeySame, proto.JobKeyAdd, proto.JobKeyProve, proto.JobKeyRemove:
 		return true
 	}
 	return false
@@ -59,7 +60,7 @@ func isBackupKind(k proto.JobKind) bool {
 func queued(k proto.JobKind) bool {
 	switch k {
 	case proto.JobBackup, proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove,
-		proto.JobPITRBase, proto.JobPITRDrop:
+		proto.JobPITRBase, proto.JobPITRDrop, proto.JobKeyProve:
 		return true
 	}
 	return false
@@ -143,6 +144,9 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 	defer clear(key)
 	if j.Kind == proto.JobKeyWrap {
 		return r.wrapTo(res, key, b.WrapTo)
+	}
+	if j.Kind == proto.JobKeySame {
+		return r.keySame(res, key, b.Candidate)
 	}
 	if j.Kind == proto.JobPITRBase || j.Kind == proto.JobPITRDrop || j.Kind == proto.JobPITRRestore {
 		return r.pitrJob(ctx, res, j.Kind, b, key, say)
@@ -242,6 +246,12 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 		return res
 	case proto.JobBackupRestore:
 		return r.restoreJob(ctx, res, b, pw, say)
+	case proto.JobKeyAdd:
+		return r.keyAdd(ctx, res, b, pw, say)
+	case proto.JobKeyProve:
+		return r.keyProve(ctx, res, b, pw, say)
+	case proto.JobKeyRemove:
+		return r.keyRemove(ctx, res, b, pw, say)
 	}
 	return fail("This helper does not know the backup step %q.", j.Kind)
 }
@@ -286,6 +296,10 @@ func (r *Reconciler) wrapTo(res proto.JobResult, key []byte, to [][]byte) proto.
 // resticMessage is restic's own reason, for people: the last line it wrote
 // to stderr, without "Fatal: ".
 func resticMessage(err error) string {
+	// restic backs up, restores and checks: the words name the tool.
+	if m := docker.OutOfMemoryAs(err, "The backup tool"); m != "" {
+		return m
+	}
 	var ee *docker.ExitError
 	if errors.As(err, &ee) {
 		lines := strings.Split(strings.TrimSpace(ee.Stderr), "\n")
@@ -411,6 +425,15 @@ func (r *Reconciler) backupParts(ctx context.Context, res proto.JobResult, b *pr
 			if len(b.Volumes) == 0 {
 				continue
 			}
+			if b.Dump != nil {
+				say("Dumping its database first…")
+				how, derr := r.dumpBeforeCopy(ctx, b)
+				if derr != nil {
+					res.OK, res.Message = false, fmt.Sprintf("The database could not be dumped before its files were copied, so no restore point was made: %v", derr)
+					return res
+				}
+				res.Backup.Dumped = how
+			}
 			say("Copying the volumes…")
 			var mounts []docker.Mount
 			for _, v := range b.Volumes {
@@ -419,6 +442,15 @@ func (r *Reconciler) backupParts(ctx context.Context, res proto.JobResult, b *pr
 			_, err = r.Restic.Run(ctx, b.Repo, pw, append(base, "/data"), mounts, nil, &out)
 		case "database":
 			say("Dumping the database…")
+			if b.Database != nil && proto.MySQLLike(b.Database.Engine) {
+				// Counted from the dump itself as it streams (#96).
+				var saved *proto.BackupSaved
+				var dbs []string
+				if saved, dbs, err = r.backupMySQLPart(ctx, b, pw, base, &out); err == nil {
+					res.Backup.Saved, res.Backup.Databases = saved, dbs
+				}
+				break
+			}
 			if saved, cerr := r.countDatabase(ctx, b.Database); cerr != nil {
 				res.OK, res.Message = false, fmt.Sprintf("The database could not be counted before the dump: %v", cerr)
 				return res
@@ -426,6 +458,9 @@ func (r *Reconciler) backupParts(ctx context.Context, res proto.JobResult, b *pr
 				res.Backup.Saved = &saved
 			}
 			err = r.backupDatabase(ctx, b, pw, base, &out)
+			if err == nil && b.Database != nil && b.Database.Engine == "postgres" {
+				res.Backup.Databases = b.Database.PGAll()
+			}
 		case "settings":
 			say("Saving the settings…")
 			_, err = r.Restic.Run(ctx, b.Repo, pw, append(base, "--stdin", "--stdin-filename", "settings.json"), nil, bytes.NewReader(b.Settings), &out)
@@ -489,11 +524,21 @@ func (r *Reconciler) postgresTables(ctx context.Context, db *proto.DBRef) (int64
 	if err != nil {
 		return 0, errors.New("the database is not running, so it can't be counted")
 	}
-	var out bytes.Buffer
-	if _, err := ex.ExecIn(ctx, name, []string{"psql", "-U", db.PGUser(), "-d", db.PGName(), "-tA", "-c", countUserTables}, nil, &out); err != nil {
-		return 0, err
+	// Every database of the part (#733), so a restore that lost one's tables
+	// does not pass its test.
+	var total int64
+	for _, d := range db.PGAll() {
+		var out bytes.Buffer
+		if _, err := ex.ExecIn(ctx, name, []string{"psql", "-U", db.PGUser(), "-d", d, "-tA", "-c", countUserTables}, nil, &out); err != nil {
+			return 0, err
+		}
+		n, err := strconv.ParseInt(strings.TrimSpace(out.String()), 10, 64)
+		if err != nil {
+			return 0, err
+		}
+		total += n
 	}
-	return strconv.ParseInt(strings.TrimSpace(out.String()), 10, 64)
+	return total, nil
 }
 
 // backupDatabase streams the database's dump from its own container into
@@ -515,6 +560,10 @@ func (r *Reconciler) backupDatabase(ctx context.Context, b *proto.BackupJob, pw 
 	file := "database.dump"
 	switch b.Database.Engine {
 	case "postgres":
+		if len(b.Database.Also) > 0 {
+			// More than one database: one file holds them all (#733).
+			return r.backupPGBundle(ctx, b, pw, base, execIn(ex, name), out)
+		}
 		cmd = []string{"pg_dump", "-U", b.Database.PGUser(), "-d", b.Database.PGName(), "--format=custom"}
 	case proto.EngineRedis, proto.EngineValkey:
 		// The password stays inside the container: read from its own config.
@@ -537,6 +586,22 @@ func (r *Reconciler) backupDatabase(ctx context.Context, b *proto.BackupJob, pw 
 	}()
 	_, err = r.Restic.Run(ctx, b.Repo, pw, append(base, "--stdin", "--stdin-filename", file), nil, pr, out)
 	_ = pr.CloseWithError(io.ErrClosedPipe) // a dump still writing stops
+	return err
+}
+
+// backupPGBundle streams every database of a PostgreSQL part, as one
+// databases.tar, into restic. As with one dump, a dump that fails makes the
+// backup fail.
+func (r *Reconciler) backupPGBundle(ctx context.Context, b *proto.BackupJob, pw []byte, base []string, exec DBExec, out io.Writer) error {
+	if err := pgEnsureAlso(ctx, exec, b.Database.PGUser(), b.Database.PGName(), b.Database.Also); err != nil {
+		return err
+	}
+	pr, pwr := io.Pipe()
+	go func() {
+		_ = pwr.CloseWithError(pgDumpBundle(ctx, exec, b.Database.PGUser(), b.Database.PGAll(), pwr))
+	}()
+	_, err := r.Restic.Run(ctx, b.Repo, pw, append(base, "--stdin", "--stdin-filename", pgBundleFile), nil, pr, out)
+	_ = pr.CloseWithError(io.ErrClosedPipe)
 	return err
 }
 

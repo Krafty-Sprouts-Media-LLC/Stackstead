@@ -83,6 +83,13 @@ func (e *Engine) route(ctx context.Context, q db.Querier, a Alert) notify.Route 
 		ch := a.SubjectID
 		r.Skip = &ch
 	}
+	if a.Kind == KindSitesDown {
+		// About a whole server: it follows its most important app (owner,
+		// 2026-12-04). It wakes if any app on it would; otherwise it takes
+		// the highest level among them.
+		r.Level = serverLevel(ctx, q, a)
+		return r
+	}
 	svc := serviceOf(ctx, q, a)
 	if svc == nil {
 		r.Level = LevelOf(a.Kind, a.Severity, false, false)
@@ -90,13 +97,9 @@ func (e *Engine) route(ctx context.Context, q db.Querier, a Alert) notify.Route 
 	}
 	var project uuid.UUID
 	var isDatabase, mattersLess, quietCopy bool
-	// Production is the project's mark; a project without one (made after
-	// the mark arrived, or whose production was removed) falls back to the
-	// environment named production, else the first made.
+	// Production is the project's stored mark, always set (00106).
 	err := q.QueryRow(ctx, `select p.id, s.kind = 'database', p.matters_less,
-			not en.loud and en.id is distinct from coalesce(p.production_env_id,
-				(select e2.id from environments e2 where e2.project_id = p.id
-				 order by lower(e2.name) = 'production' desc, e2.created_at, e2.id limit 1))
+			not en.loud and en.id is distinct from p.production_env_id
 		from services s join environments en on en.id = s.environment_id join projects p on p.id = en.project_id
 		where s.id = $1`, *svc).Scan(&project, &isDatabase, &mattersLess, &quietCopy)
 	if err != nil {
@@ -107,6 +110,53 @@ func (e *Engine) route(ctx context.Context, q db.Querier, a Alert) notify.Route 
 	r.Level = LevelOf(a.Kind, a.Severity, isDatabase, mattersLess || quietCopy)
 	r.Mine = mine(ctx, q, a.Kind, *svc, project)
 	return r
+}
+
+// serverLevel is the highest level an alert of a's kind and severity would
+// have on any app with a checked address on a's server, in a's workspace.
+// An address whose Site down is muted wakes no one on its own, so it does
+// not count (#1371 review).
+// With no such app, it is the level the kind and severity give.
+func serverLevel(ctx context.Context, q db.Querier, a Alert) notify.Level {
+	rows, err := q.Query(ctx, `select distinct s.kind = 'database', p.matters_less,
+			not en.loud and en.id is distinct from p.production_env_id,
+			exists (select 1 from alert_mutes m where m.workspace_id = k.workspace_id and m.kind = $3 and m.subject_id = k.id)
+		from uptime_checks k join services s on s.id = k.service_id join environments en on en.id = s.environment_id
+		join projects p on p.id = en.project_id
+		where en.server_id = $1 and k.workspace_id is not distinct from $2`,
+		a.SubjectID, a.WorkspaceID, KindSiteDown)
+	if err != nil {
+		return LevelOf(a.Kind, a.Severity, false, false)
+	}
+	defer rows.Close()
+	rank := map[notify.Level]int{notify.Keep: 1, notify.Today: 2, notify.Wake: 3}
+	var best notify.Level
+	muted := false
+	for rows.Next() {
+		var isDatabase, mattersLess, quietCopy, isMuted bool
+		if rows.Scan(&isDatabase, &mattersLess, &quietCopy, &isMuted) != nil {
+			continue
+		}
+		if isMuted {
+			muted = true
+			continue
+		}
+		if l := LevelOf(a.Kind, a.Severity, isDatabase, mattersLess || quietCopy); rank[l] > rank[best] {
+			best = l
+		}
+	}
+	if rows.Err() != nil {
+		return LevelOf(a.Kind, a.Severity, false, false)
+	}
+	if best == "" {
+		if muted {
+			// Every address on it is muted: no app would wake anyone, but a
+			// whole server down is still told, today.
+			return notify.Today
+		}
+		return LevelOf(a.Kind, a.Severity, false, false)
+	}
+	return best
 }
 
 // mine are the people an alert is theirs for: the people added to its app,

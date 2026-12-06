@@ -335,7 +335,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 		renderAt('/w1/apps/p1/settings?sec=danger')
 		const dialog = await openDelete()
 		const keep = await within(dialog).findByRole('radio', {
-			name: /Keep its backups for 30 days, until .*2026/,
+			name: /Keep its backups for 30 days, until [A-Z][a-z]{2} \d{1,2}/,
 		})
 		expect(keep).toBeChecked()
 		expect(within(dialog).getByText(/9 restore points, 3 GB/)).toBeInTheDocument()

@@ -4,6 +4,8 @@ package backups_test
 
 import (
 	"context"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -106,5 +108,40 @@ func TestRedisTestPassesAnEmptyCacheBackedUpEmpty(t *testing.T) {
 	}
 	if res := tw.runDB(t); res.State != backups.TestPassed {
 		t.Fatalf("an empty cache backed up empty failed its test: %+v", res)
+	}
+}
+
+// A Redis copy loads its data when it starts, so the data goes into the
+// copy's volume before the copy is started, never into a running one.
+func TestRedisTestPutsTheDataInPlaceBeforeTheCopyStarts(t *testing.T) {
+	tw := redisTestWorld(t, n64(5), 5)
+	var mu sync.Mutex
+	var order []string
+	answer := tw.f.answer
+	tw.f.answer = func(server uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupRestore && j.Backup.Into != nil {
+			mu.Lock()
+			if v := j.Backup.Into.Volumes["data"]; v != "" {
+				order = append(order, "data "+v)
+			} else {
+				order = append(order, "count")
+			}
+			mu.Unlock()
+		}
+		return answer(server, j)
+	}
+	tw.d.Push = func(context.Context, uuid.UUID) error {
+		mu.Lock()
+		defer mu.Unlock()
+		order = append(order, "start")
+		return nil
+	}
+	if res := tw.runDB(t); res.State != backups.TestPassed {
+		t.Fatalf("result = %+v", res)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(order) < 3 || !strings.HasPrefix(order[0], "data ") || !strings.Contains(order[0], "-r") || order[1] != "start" || order[2] != "count" {
+		t.Fatalf("order = %v, want the data in place, then the start, then the count", order)
 	}
 }

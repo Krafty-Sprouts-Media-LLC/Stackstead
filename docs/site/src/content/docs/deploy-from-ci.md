@@ -69,19 +69,77 @@ When the deploy fails, the call answers `422`, so `curl --fail-with-body` fails 
 {"error": {"code": "deploy_failed", "message": "booking-api did not answer on port 8080 within 5 min. It listens on 8000: set the port to 8000.", "detail": "Failed at health. The current version keeps running."}, "deploymentId": "...", "status": "failed", "url": "..."}
 ```
 
-When another deploy of the same service is still under way (from the dashboard, a rollback or an earlier CI run), the call is refused at once with `422`, and nothing is started:
+When another deploy of the same service is still under way (from the dashboard, a rollback or an earlier CI run), the call is refused at once with `409`, code `deploy_running`, and nothing is started. `deploymentId` and `url` are the deploy that is running, so a tool can follow that one (`GET /api/v1/deploy/<deploymentId>`) instead of guessing from the words. A deploy token gets them only when it can read that deploy (one made for its own service or deploy group); for another, such as one part's deploy started by hand under a group's token, the answer has no `deploymentId` or `url`:
 
 ```json
-{"error": {"code": "invalid", "message": "A deploy of booking-api is already running. Wait for it to finish, then try again. If it is stuck, cancel it from Deployments first."}}
+{"error": {"code": "deploy_running", "message": "A deploy of booking-api is already running. Wait for it to finish, then try again. If it is stuck, cancel it from Deployments first.", "deploymentId": "..."}, "deploymentId": "...", "status": "refused", "url": "..."}
 ```
 
-Run the step again once that deploy has finished. A deploy watched from the registry, or one from a push, waits its turn instead.
+A request that is wrong in itself (a body that is not JSON, or a personal token that doesn't say what to deploy) is still refused with `422`, code `invalid`. Run the step again once the running deploy has finished. A deploy watched from the registry, or one from a push, waits its turn instead.
 
 If the deploy is still running after 30 minutes, the call answers `202` with `"status": "running"` and the message *The deploy is still running after 30 minutes. Follow it at the address given.*
 
 ### Without waiting
 
 Add `?wait=false` to the address (`$STACKSTEAD_URL/api/v1/deploy?wait=false`) to start the deploy and return at once. The answer is `202` with `"status": "queued"` and the `url`. To learn how it went, read it later with the same deploy token: `GET $STACKSTEAD_URL/api/v1/deploy/<deploymentId>` answers its `status` (queued, running, succeeded, failed), each part with its `tag`, and for a failed deploy an `error` with why and at which step. A token reads only its own target's deploys.
+
+Each part in that answer also says how it is **now**, as its server last told Stackstead:
+
+```json
+{"name": "web", "tag": "v2.3.1", "health": "unhealthy", "reason": "curl: (7) Failed to connect to localhost port 3000", "lastSeenAt": "..."}
+```
+
+- `health` is `healthy`, `starting` (a copy is still being checked), `unhealthy`, `stopped` (no copy runs, or the part is paused), or `unknown` while its server hasn't reported since the control server started. A part without a health check of its own counts as `healthy` while it runs, since it passed Stackstead's check when it was deployed.
+- `reason`, only when `unhealthy`: the first line of the failing health check's output, at most 200 characters, with the part's variable values (secret or not) and its databases' passwords hidden; or a sentence such as *It keeps restarting (last exit code 1).* Never log lines or variable values.
+- `lastSeenAt` is when the server last reported (every 30 seconds while connected, and after each change it applies), so an old time means the helper is offline.
+- Read it again later to check again: it is always the current state, whichever deployment id you read it through.
+
+### List the recent deploys
+
+A tool that lost the id it started, or wants to see a deploy someone started by hand, lists its target's newest deploys with the same deploy token:
+
+```text
+GET https://panel.example.com/api/v1/deploy?limit=20
+Authorization: Bearer ss_d_...
+```
+
+```json
+{"deployments": [{"deploymentId": "...", "status": "succeeded", "tag": "v2.3.1", "startedAt": "...", "finishedAt": "...", "startedBy": "thisToken"}]}
+```
+
+- Newest first. `limit` is 1 to 50 (more is read as 50); without it, 20.
+- `startedBy` says only what kind of starter it had, never who: `thisToken`, `anotherToken` (any other API token; CI deploys from before Stackstead 1.7.0 count here too), `person` (the dashboard, a rollback or a promote) or `automatic` (a push, the registry, or a restore).
+- Only the token's own service or deploy group: `?target=` may name it, and any other id answers `404`, the same as an id that doesn't exist.
+
+### What a deploy token can read, and what it cannot
+
+A deploy token has two reads, both with the same `Authorization: Bearer ss_d_...` header, and both only for the service or deploy group it was made for:
+
+```sh
+# the newest deploys of its target (newest first, 20 unless ?limit=1..50)
+curl -sS -H "Authorization: Bearer $STACKSTEAD_TOKEN" "$STACKSTEAD_URL/api/v1/deploy?limit=5"
+
+# one deploy: its status, each part's tag and how the part is now
+curl -sS -H "Authorization: Bearer $STACKSTEAD_TOKEN" "$STACKSTEAD_URL/api/v1/deploy/$DEPLOYMENT_ID"
+```
+
+The second answers:
+
+```json
+{"deploymentId": "...", "status": "failed", "tag": "v2.3.1",
+ "parts": [{"name": "web", "tag": "v2.3.1", "health": "unhealthy", "reason": "curl: (7) Failed to connect to localhost port 3000", "lastSeenAt": "2026-12-04T09:41:12Z"}],
+ "startedAt": "...", "finishedAt": "...",
+ "error": {"message": "web did not answer on port 3000 within 5 min.", "failedAt": "health"}}
+```
+
+`error` is there only when the deploy failed. While a part's server has not reported since the control server started, the part's `health` is `unknown` and its `lastSeenAt` is `null`. If a health reason cannot be shown safely (the part's values could not be loaded to hide them), it says only "Its health check fails."
+
+What it cannot read or do:
+
+- **Anything of another service, group or app.** An id that is not its own target's, in the address or as `?target=`, answers `404`, the same as an id that does not exist, so ids cannot be probed.
+- **Log lines, variables, settings, backups, people.** A health reason is one line of the health check's output, at most 200 characters, with the part's variable values hidden; never log lines. `startedBy` is a kind, never a name or an email.
+- **Anything at all once its maker can no longer deploy there.** If the person who made the token is no longer a developer or above, every call answers `401`; ask a developer to make a new token.
+- A `limit` that is not a whole number from 1 up answers `422`.
 
 ## What a CI deploy changes
 
@@ -104,7 +162,7 @@ The control server hands out a small command-line tool at `/downloads/cli/<os>/<
     ./stackstead deploy --tag "${{ github.ref_name }}"
 ```
 
-It prints `Deploying v2.3.1...`, then `Deployed v2.3.1.` and the link, and exits with 0. When the deploy fails it prints `The deploy failed:` with the reason and exits with 1, which fails the step. `--no-wait` starts the deploy and returns. With a personal token instead of a deploy token, add `--target` with the deploy group or service id.
+It prints `Deploying v2.3.1...`, then `Deployed v2.3.1.` and the link, and exits with 0. When the deploy fails it prints `The deploy failed:` with the reason and exits with 1, which fails the step. When another deploy is still running it prints `Not started:` with why and the running deploy's link, and also exits with 1. `--no-wait` starts the deploy and returns. With a personal token instead of a deploy token, add `--target` with the deploy group or service id.
 
 ### The webhook form
 
@@ -115,7 +173,7 @@ POST https://panel.example.com/hooks/deploy/<target>
 Authorization: Bearer ss_d_...
 ```
 
-`<target>` is the id of the token's service or deploy group (a service's id is the last part of its page address in the dashboard). Send the same JSON body, `{"tag": "v2.3.1"}`, with `Content-Type: application/json`.
+`<target>` is the id of the token's service or deploy group (a service's id is the last part of its page address in the dashboard). Send the same JSON body, `{"tag": "v2.3.1"}`, with `Content-Type: application/json`. It answers the same way, `409` `deploy_running` included.
 
 ### GitHub and GitLab webhooks
 

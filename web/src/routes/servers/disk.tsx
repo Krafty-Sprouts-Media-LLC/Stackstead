@@ -14,20 +14,30 @@ import { Button } from '@/components/ui/button'
 import { gb } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { diskQuery, type ServerDisk } from '@/routes/servers/queries'
+import {
+	UnusedVolumes,
+	unusedBytes,
+	unusedName,
+	type VolumesView,
+	volumesQuery,
+} from '@/routes/servers/volumes'
 
 /** One group of the bar: its name, its size and its colour. */
 type Group = { name: string; bytes: number; colour: string }
 
 /** The groups in the drawing's order; build cache and backups waiting come before System when there are any. */
-export function diskGroups(d: ServerDisk, usedBytes: number): Group[] {
+export function diskGroups(d: ServerDisk, usedBytes: number, vols?: VolumesView): Group[] {
+	// Volumes nothing uses are other software's or left behind: their own group, out of "Other" (#227).
+	const loose = Math.min(unusedBytes(vols), d.other)
 	const known: Group[] = [
 		{ name: 'Apps’ data', bytes: d.appsData, colour: 'bg-brand' },
 		{ name: 'Images kept for rolling back', bytes: d.kept, colour: 'bg-disk-kept' },
 		{ name: 'Logs', bytes: d.logs, colour: 'bg-ink-3' },
 		{ name: 'Old images nothing uses', bytes: d.unused, colour: 'bg-warn' },
+		{ name: unusedName(vols), bytes: loose, colour: 'bg-warn-line' },
 		{
 			name: d.otherName ? `What ${d.otherName} left` : 'What other software left',
-			bytes: d.other,
+			bytes: d.other - loose,
 			colour: 'bg-line-strong',
 		},
 		{ name: 'Build cache', bytes: d.buildCache, colour: 'bg-idle' },
@@ -120,9 +130,11 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 		return () => clearTimeout(t)
 	}, [d, disk.isError, disk.error, clearing, s.name])
 
+	// Admins and owners see the volumes nothing uses (the list names other software's data).
+	const vols = useQuery({ ...volumesQuery(ws, s.id), enabled: online && !!d?.canClear })
 	const used = s.latest?.diskUsedBytes ?? 0
 	const total = s.diskTotalBytes
-	const groups = d ? diskGroups(d, used) : []
+	const groups = d ? diskGroups(d, used, vols.data) : []
 	const items = d?.clearable ?? []
 	const unused = items.reduce((t, x) => t + x.bytes, 0)
 	const askedBytes = (asked?.items ?? []).reduce((t, x) => t + x.bytes, 0)
@@ -187,9 +199,10 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 							<span className="text-ink-3 tabular-nums">{gb(Math.max(0, total - used))}</span>
 						</li>
 					</ul>
+					{d.canClear && <UnusedVolumes ws={ws} s={s} v={vols.data} error={vols.error} />}
 					<p className="mt-2 text-note text-ink-3">
 						The clean-up never touches data, volumes or the images kept for rolling back.
-						{d.other > 0 && ` What ${d.otherName ?? 'other software'} left is not Stackstead’s to delete.`}
+						{d.other > 0 && ` What ${d.otherName ?? 'other software'} left is removed only from Review.`}
 						{!!d.nameless &&
 							` ${gb(d.nameless)} of it is images with neither a name nor a digest: nothing says whose they are, so Stackstead never removes them.`}
 						{d.partial && ` ${d.partial}`}

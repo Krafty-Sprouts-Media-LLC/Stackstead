@@ -65,6 +65,11 @@ func cut(n string, max int) string {
 // alone when part is empty), made safe. taken reports names already used in
 // that database; the first free of name, name_2, name_3 ... is returned.
 func UserName(app, part string, taken func(string) bool) string {
+	return userNameWithin(app, part, taken, maxUserName)
+}
+
+// userNameWithin is UserName at most maxLen characters long.
+func userNameWithin(app, part string, taken func(string) bool, maxLen int) string {
 	n := safeName(app)
 	if p := safeName(part); p != "" {
 		n += "_" + p
@@ -79,13 +84,13 @@ func UserName(app, part string, taken func(string) bool) string {
 	if kept(n) {
 		n += "_app"
 	}
-	n = cut(n, maxUserName)
+	n = cut(n, maxLen)
 	if taken == nil || !taken(n) {
 		return n
 	}
 	for i := 2; ; i++ {
 		s := "_" + strconv.Itoa(i)
-		c := cut(n, maxUserName-len(s)) + s
+		c := cut(n, maxLen-len(s)) + s
 		if !taken(c) {
 			return c
 		}

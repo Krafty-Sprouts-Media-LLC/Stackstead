@@ -19,6 +19,13 @@ const (
 	JobVolumeRemove  JobKind = "volumeRemove"  // remove volumes no container uses
 	JobBackupTag     JobKind = "backupTag"     // add or remove tags (keep) on a snapshot
 	JobBackupList    JobKind = "backupList"    // list every snapshot in the repository (the reconcile, #1217)
+
+	// Changing the backup key (#251, docs/superpowers/specs/2026-12-04-change-backup-key-design.md).
+	// Both keys travel only wrapped to this helper.
+	JobKeySame   JobKind = "keySame"   // say whether Candidate holds the same key as Wrapped
+	JobKeyAdd    JobKind = "keyAdd"    // add NewWrapped's key to the repository, opened with Wrapped's
+	JobKeyProve  JobKind = "keyProve"  // open the repository with Wrapped's key alone and read the newest point of each part
+	JobKeyRemove JobKind = "keyRemove" // remove the key KeyID, opened with Wrapped's
 )
 
 // BackupJob is what a backup job needs. Fields a kind does not use are empty.
@@ -66,6 +73,70 @@ type BackupJob struct {
 	// bucket says by itself what each folder holds (#1097, bucketmap.go).
 	// An older helper ignores it.
 	Map []BucketFile `json:"map,omitempty"`
+	// Carry, on a restore into a PostgreSQL copy, names databases of the
+	// part to copy from the live part (Database) into the copy, and nothing
+	// else: just before Apply, those a restore point does not hold get
+	// their newest live data (#733 review).
+	Carry []string `json:"carry,omitempty"`
+	// Freeze, with Carry, closes each live database first (no one can
+	// connect) and leaves it closed, so a write after the last copy is
+	// refused rather than lost; Apply's switch replaces it (#733 review).
+	Freeze bool `json:"freeze,omitempty"`
+	// Reopen names live databases of Database to let connections into
+	// again, after a frozen Carry, when Apply failed or Undo ran.
+	Reopen []string `json:"reopen,omitempty"`
+	// NewWrapped is the key a JobKeyAdd adds, wrapped to this helper
+	// (#251). The repository is opened with Wrapped's key.
+	NewWrapped []byte `json:"newWrapped,omitempty"`
+	// Candidate is a key a JobKeySame compares with Wrapped's: the one the
+	// owner's browser read from the downloaded kit, wrapped to this helper.
+	Candidate []byte `json:"candidate,omitempty"`
+	// KeyID is the restic key a JobKeyRemove removes. Without it, the job
+	// removes the key NewWrapped's key opens, if any (a cancel, which may
+	// not know the id when an add's answer was lost).
+	KeyID string `json:"keyId,omitempty"`
+	// Dump, with the volumes part of a MySQL or MariaDB app part, has the
+	// helper dump its databases into its data folder before the files are
+	// copied (#1428): files copied while the server runs may not start
+	// again, a dump always loads. An older helper ignores it, and its
+	// result has no Dumped.
+	Dump *VolumeDump `json:"dump,omitempty"`
+}
+
+// VolumeDump is the dump a volumes backup takes first. Path is where the
+// part's data volume is mounted in its container; the dump is written
+// there as DumpFile, so it travels and is restored with the volume.
+type VolumeDump struct {
+	Engine string `json:"engine"` // "mysql": MySQL or MariaDB
+	Path   string `json:"path"`
+}
+
+// DumpFile is the dump's name in the data folder. The server ignores a
+// plain file there.
+const DumpFile = "stackstead-dump.sql"
+
+// What BackupResult.Dumped says of a volumes backup that was asked to dump.
+const (
+	DumpedDump    = "dump"    // dumped while it ran
+	DumpedStopped = "stopped" // not running: its files are whole as they are
+)
+
+// SQLImage reports whether image is MySQL or MariaDB (the official images
+// and those named like them: mariadb, mysql, bitnami/mariadb,
+// mysql/mysql-server, percona), by its last path segment without tag.
+func SQLImage(image string) bool {
+	name := image
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	if i := strings.IndexAny(name, ":@"); i >= 0 {
+		name = name[:i]
+	}
+	switch strings.ToLower(name) {
+	case "mariadb", "mysql", "mysql-server", "percona", "percona-server":
+		return true
+	}
+	return false
 }
 
 // Repo is a restic repository in an S3-compatible bucket. The secret key is
@@ -85,6 +156,18 @@ type DBRef struct {
 	Engine    string `json:"engine"`
 	User      string `json:"user,omitempty"`
 	Name      string `json:"name,omitempty"`
+	// Also are a PostgreSQL part's other databases, beside Name (#733):
+	// each is backed up, restored, moved and given its users with it. An
+	// older helper ignores them.
+	Also []string `json:"also,omitempty"`
+}
+
+// PGAll is every database of a PostgreSQL part: its main one, then Also.
+func (d *DBRef) PGAll() []string {
+	if d == nil {
+		return []string{"app"}
+	}
+	return append([]string{d.PGName()}, d.Also...)
 }
 
 // PGUser is the Postgres user to run as.
@@ -116,15 +199,35 @@ type Retention struct {
 type RestoreTarget struct {
 	Volumes  map[string]string `json:"volumes,omitempty"`
 	Database *DBRef            `json:"database,omitempty"`
+	// Over restores files over volumes that already hold an earlier copy:
+	// what changed is written and what the point lacks is removed (a
+	// move's last copy, #546). Only a helper with HelperCaps.MoveRestore
+	// does it.
+	Over bool `json:"over,omitempty"`
+	// Users are a MariaDB or MySQL part's apps' users, made again in the
+	// copy once the dump is loaded; each signs in and reads its tables.
+	Users []MySQLUser `json:"users,omitempty"`
 }
 
 // BackupResult is what a backup job reports.
 type BackupResult struct {
 	SnapshotIDs map[string]string `json:"snapshotIds,omitempty"` // by part
-	Bytes       int64             `json:"bytes,omitempty"`       // added to the repository
-	RepoBytes   int64             `json:"repoBytes,omitempty"`   // the repository's size
-	Wraps       [][]byte          `json:"wraps,omitempty"`       // in WrapTo's order
-	Tables      []Count           `json:"tables,omitempty"`
+	// Databases are the PostgreSQL databases a database backup holds
+	// (#733), or a MariaDB or MySQL one's (#96); empty from a helper older
+	// than that.
+	Databases []string `json:"databases,omitempty"`
+	// Kept, on a PostgreSQL restore, are the databases of the part the
+	// restore point does not hold: the copy got their live data, so a
+	// restore keeps it (#733 review).
+	Kept []string `json:"kept,omitempty"`
+	// Stopped, on a failed PostgreSQL restore, are the databases whose live
+	// data could not be kept because the live part is not running: start it
+	// first (#733 review 4).
+	Stopped   []string `json:"stopped,omitempty"`
+	Bytes     int64    `json:"bytes,omitempty"`     // added to the repository
+	RepoBytes int64    `json:"repoBytes,omitempty"` // the repository's size
+	Wraps     [][]byte `json:"wraps,omitempty"`     // in WrapTo's order
+	Tables    []Count  `json:"tables,omitempty"`
 	// Owners says how a PostgreSQL restore's tables came back (#1268):
 	// OwnersKept, or OwnersNone (owned by the database's main user, as
 	// before 1.6.1; OwnersWhy says why). "" from an older helper.
@@ -137,7 +240,11 @@ type BackupResult struct {
 	// LiveDB names the database engine whose files a backed-up volume holds
 	// ("SQLite", "MySQL", "MongoDB", "PostgreSQL"), or "" (#599). Copied while
 	// the app runs, such files may not start again.
-	LiveDB   string `json:"liveDb,omitempty"`
+	LiveDB string `json:"liveDb,omitempty"`
+	// Dumped says how a volumes backup asked to Dump made the database
+	// safe to restore: DumpedDump or DumpedStopped. "" when not asked, or
+	// from an older helper (#1428).
+	Dumped   string `json:"dumped,omitempty"`
 	Settings []byte `json:"settings,omitempty"`
 	// Damage is what a Verify found wrong with the repository, or "".
 	Damage string `json:"damage,omitempty"`
@@ -170,6 +277,44 @@ type BackupResult struct {
 	Total   int               `json:"total,omitempty"`
 	Missing []string          `json:"missing,omitempty"`
 	Renamed map[string]string `json:"renamed,omitempty"`
+	// Key is what a key job found (#251).
+	Key *KeyResult `json:"key,omitempty"`
+}
+
+// KeyResult is what a key job found (#251).
+type KeyResult struct {
+	// Same answers a JobKeySame.
+	Same bool `json:"same,omitempty"`
+	// NewID is the restic id of the key a JobKeyAdd added (or found added
+	// already), and OldID the id of the key it opened with.
+	NewID string `json:"newId,omitempty"`
+	OldID string `json:"oldId,omitempty"`
+	// Already says the new key was in the repository before this job, so
+	// it was not added a second time.
+	Already bool `json:"already,omitempty"`
+	// Read are the restore points a JobKeyProve read back, one line each.
+	Read []string `json:"read,omitempty"`
+	// Gone says the key a JobKeyRemove names was not in the repository
+	// (removed before, or never added).
+	Gone bool `json:"gone,omitempty"`
+	// Refused says a JobKeyProve failed on the key or the data, not on
+	// reaching the storage: the change stops, where a storage that did not
+	// answer is only tried again.
+	Refused bool `json:"refused,omitempty"`
+}
+
+// ValidResticKeyID reports whether id can be a restic key's id: it reaches
+// restic as an argument, so nothing else passes.
+func ValidResticKeyID(id string) bool {
+	if len(id) < 8 || len(id) > 64 {
+		return false
+	}
+	for _, c := range id {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // How a PostgreSQL restore's tables came back (BackupResult.Owners).
@@ -203,6 +348,33 @@ type BackupSaved struct {
 	Tables int64 `json:"tables,omitempty"`
 	Keys   int64 `json:"keys,omitempty"`
 	Files  int64 `json:"files,omitempty"`
+	// Objects are a MariaDB or MySQL backup's counts per database, read
+	// from the dump as it streamed (#96, decision 0020 section 2); Tables
+	// is their tables added up.
+	Objects []DBObjects `json:"objects,omitempty"`
+}
+
+// DBObjects are what one MariaDB or MySQL database holds.
+type DBObjects struct {
+	Database   string `json:"database"`
+	Tables     int64  `json:"tables"`
+	Views      int64  `json:"views"`
+	Procedures int64  `json:"procedures"`
+	Functions  int64  `json:"functions"`
+	Triggers   int64  `json:"triggers"`
+	Events     int64  `json:"events"`
+	// NotTransactional are its tables that are not InnoDB (MyISAM, Aria):
+	// a dump reads them outside the moment the others are read at.
+	NotTransactional []string `json:"notTransactional,omitempty"`
+}
+
+// MySQLUser is an app's MariaDB or MySQL user that a restore makes again in
+// the copy, as a dump holds no users (#96, #1442.5): the app signs in as
+// before once the copy takes the part's place.
+type MySQLUser struct {
+	Name      string   `json:"name"`
+	Password  string   `json:"password"`
+	Databases []string `json:"databases"`
 }
 
 // Count is a table's rows, or a Redis database's keys.

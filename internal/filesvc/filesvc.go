@@ -110,7 +110,7 @@ func Resolve(ctx context.Context, q db.Querier, s services.Service, name string)
 	for _, v := range st.Volumes {
 		if v.Name == name {
 			// User is the part's own user; empty means the image's.
-			return Target{Server: server, Service: s, Name: v.Name, Volume: deploys.VolumeName(s.EnvironmentID, v.Name),
+			return Target{Server: server, Service: s, Name: v.Name, Volume: deploys.PartVolume(s.EnvironmentID, v),
 				Path: v.Path, User: st.User, ReadOnly: v.ReadOnly}, nil
 		}
 	}

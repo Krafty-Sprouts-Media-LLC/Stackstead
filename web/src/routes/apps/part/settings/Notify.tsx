@@ -15,6 +15,7 @@ import { type Limit, limitsQuery, removeLimit } from '@/api/limits'
 import type { Member } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { emptyLimit, type LimitDraft, LimitSheet } from '@/routes/apps/part/settings/LimitForm'
+import { MoveProductionSheet } from '@/routes/apps/part/settings/MoveProduction'
 import type { Line } from '@/routes/settings/engine'
 import { membersQuery } from '@/routes/settings/MembersSettings'
 import { type AppNotify, appNotifyQuery } from '@/routes/settings/notify'
@@ -29,11 +30,10 @@ export function useAppNotify(p: Project): Line[] {
 	const members = useQuery({ ...membersQuery(w.id), enabled: dev })
 	const limits = useQuery(limitsQuery(w.id, p.id))
 	const [draft, setDraft] = useState<LimitDraft | null>(null)
+	const [moving, setMoving] = useState(false)
 	const a = q.data
 	const notDev = dev ? undefined : 'Developers and above change it.'
-	const set = async (
-		body: Partial<{ mattersLess: boolean; people: string[]; productionEnvId: string; loudEnvIds: string[] }>,
-	) => {
+	const set = async (body: Partial<{ mattersLess: boolean; people: string[]; loudEnvIds: string[] }>) => {
 		await api(`/api/v1/workspaces/${w.id}/projects/${p.id}/notifications`, { method: 'PUT', body })
 		await qc.invalidateQueries({ queryKey: ['notifications', w.id] })
 	}
@@ -167,18 +167,39 @@ export function useAppNotify(p: Project): Line[] {
 			),
 		},
 	]
-	if (a.environments.length > 0)
+	if (a.environments.length > 0) {
+		const prod = a.environments.find((e) => e.id === a.productionEnvId)
+		const owner = atLeast(w.role, 'owner')
 		lines.push({
 			k: 'nProd',
 			label: 'Production is',
-			type: 'pick',
-			value: a.productionEnvId ?? '',
-			opts: a.environments.map((e) => [e.id, e.name]),
-			apply: 'now',
-			readonly: notDev,
-			tip: 'The copy whose outages wake people. Other copies are quiet unless you make them as loud.',
-			save: (v) => set({ productionEnvId: String(v) }),
+			type: 'custom',
+			// Production decides its parts' bare addresses (#1351) and which
+			// secrets previews may get (#1306): owners only, and moving it shows
+			// what moves first.
+			readonly: owner ? undefined : 'Only an owner changes it.',
+			tip: 'The copy whose outages wake people, and whose parts get the bare addresses. Other copies are quiet unless you make them as loud.',
+			render: () => (
+				<span className="flex items-center gap-3">
+					<span className="font-medium">{prod?.name ?? 'None'}</span>
+					{owner && (a.environments.length > 1 || !prod) && (
+						<Button variant="outline" size="sm" onClick={() => setMoving(true)}>
+							Move production
+						</Button>
+					)}
+				</span>
+			),
+			after: () => (
+				<MoveProductionSheet
+					p={p}
+					open={moving}
+					current={a.productionEnvId}
+					copies={a.environments}
+					onClose={() => setMoving(false)}
+				/>
+			),
 		})
+	}
 	for (const e of a.environments) {
 		if (e.id === a.productionEnvId) continue
 		lines.push({

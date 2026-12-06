@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,7 +25,9 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -77,8 +80,20 @@ type EngineDeps struct {
 	Pool *pgxpool.Pool
 	Box  *secrets.Box
 	Hub  Sender
-	Now  func() time.Time
-	Logf func(string, ...any)
+	// PreviewWalls says whether a server's helper closes previews off
+	// (proto.HelperCaps.PreviewWalls); a preview runs nowhere else. Nil:
+	// no server does.
+	PreviewWalls func(server uuid.UUID) bool
+	// PreviewBuilder says whether a server's helper builds previews only in
+	// its preview builder (proto.HelperCaps.PreviewBuilder); a preview is
+	// built nowhere else. Nil: no server does.
+	PreviewBuilder func(server uuid.UUID) bool
+	// ControlMachine says whether a server is the machine the control
+	// server itself runs on: a deploy there takes an instance admin's word
+	// first (servers.control_apps, #1448). Nil: no server is.
+	ControlMachine func(server uuid.UUID) bool
+	Now            func() time.Time
+	Logf           func(string, ...any)
 	// Checks are more pre-deploy checks (image, platform, domains...).
 	Checks []Check
 	// Automatic gives a service's automatic variables (database URLs, PUBLIC_URL).
@@ -112,6 +127,11 @@ type EngineDeps struct {
 	// Connected says whether a server's helper is connected now, so a
 	// restart is refused at once rather than failing later; nil skips it.
 	Connected func(serverID uuid.UUID) bool
+	// DBUsers makes an app's own users in its MariaDB and MySQL databases
+	// that are not made yet (databases.Users.MakeForApp), before the app's
+	// release step and start: the app's address names its user from the
+	// start (#96). Nil makes none.
+	DBUsers func(ctx context.Context, ws, appID uuid.UUID) error
 	// RestartPart replaces Engine.RestartPart in tests.
 	RestartPart func(ctx context.Context, serverID, serviceID uuid.UUID) error
 }
@@ -146,24 +166,35 @@ type Request struct {
 	batch         *uuid.UUID           // the deploy of an app this deployment is one of (#901)
 	rollbackOf    *uuid.UUID           // the deployment a rollback brings back
 	takenAlong    map[uuid.UUID]bool   // new databases an earlier deployment of the same batch takes along
+	// limits deploys what runs with only a database's memory and CPU
+	// changed: its staged changes stay staged (#1034 review).
+	limits *limits
+}
+
+// limits is a database's memory and CPU, put on what it runs.
+type limits struct {
+	memoryBytes int64
+	cpu         float64
 }
 
 // Engine runs deploys.
 type Engine struct {
 	d EngineDeps
 
-	mu      sync.Mutex
-	jobs    map[string]chan proto.JobResult
-	locks   map[uuid.UUID]chan struct{} // one deploy per service at a time
-	active  map[uuid.UUID]bool          // deployments with a run going: one never runs twice at once (#988)
-	reqs    map[uuid.UUID]Request
-	done    map[uuid.UUID]chan struct{}
-	actuals map[uuid.UUID]proto.Actual
-	steps   *Steps
-	builds  map[string]stepID             // running build jobs, to the step their output belongs to
-	logs    map[string]func(proto.JobLog) // RunJob callers that take a job's output
-	runs    map[uuid.UUID]*runState
-	streams atomic.Uint32 // image copy stream ids handed out
+	mu       sync.Mutex
+	jobs     map[string]chan proto.JobResult
+	locks    map[uuid.UUID]chan struct{} // one deploy per service at a time
+	active   map[uuid.UUID]bool          // deployments with a run going: one never runs twice at once (#988)
+	reqs     map[uuid.UUID]Request
+	done     map[uuid.UUID]chan struct{}
+	actuals  map[uuid.UUID]proto.Actual
+	actualAt map[uuid.UUID]time.Time // when each server last said it (#1340)
+	steps    *Steps
+	builds   map[string]stepID             // running build jobs, to the step their output belongs to
+	follow   map[string]func([]string)     // running build jobs, to who follows their lines (#925)
+	logs     map[string]func(proto.JobLog) // RunJob callers that take a job's output
+	runs     map[uuid.UUID]*runState
+	streams  atomic.Uint32 // image copy stream ids handed out
 
 	pushMu sync.Mutex        // one push queued at a time
 	reg    *actions.Registry // for what the engine does on a person's behalf later (a rollback after a restore)
@@ -203,8 +234,8 @@ func NewEngine(ctx context.Context, d EngineDeps) (*Engine, error) {
 		return nil, err
 	}
 	return &Engine{d: d, jobs: map[string]chan proto.JobResult{}, locks: map[uuid.UUID]chan struct{}{},
-		active: map[uuid.UUID]bool{}, reqs: map[uuid.UUID]Request{}, done: map[uuid.UUID]chan struct{}{}, actuals: map[uuid.UUID]proto.Actual{},
-		steps: NewSteps(d.Pool, d.Box), builds: map[string]stepID{}, runs: map[uuid.UUID]*runState{},
+		active: map[uuid.UUID]bool{}, reqs: map[uuid.UUID]Request{}, done: map[uuid.UUID]chan struct{}{}, actuals: map[uuid.UUID]proto.Actual{}, actualAt: map[uuid.UUID]time.Time{},
+		steps: NewSteps(d.Pool, d.Box), builds: map[string]stepID{}, follow: map[string]func([]string){}, runs: map[uuid.UUID]*runState{},
 		logs: map[string]func(proto.JobLog){}}, nil
 }
 
@@ -252,6 +283,7 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 		e.mu.Lock()
 		id, ok := e.builds[l.JobID]
 		take := e.logs[l.JobID]
+		follow := e.follow[l.JobID]
 		e.mu.Unlock()
 		if take != nil {
 			take(l)
@@ -268,6 +300,9 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 		if err := e.steps.Append(ctx, id.dep, id.key, l.Lines); err != nil {
 			e.d.Logf("could not keep %d lines of step %s of deployment %s: %v", len(l.Lines), id.key, id.dep, err)
 		}
+		if follow != nil && len(l.Lines) > 0 {
+			follow(l.Lines)
+		}
 	case proto.TypeActual:
 		var a proto.Actual
 		if json.Unmarshal(env.Body, &a) != nil {
@@ -275,10 +310,16 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 		}
 		e.mu.Lock()
 		e.actuals[serverID] = a
+		e.actualAt[serverID] = time.Now()
 		e.mu.Unlock()
 		if e.d.OnActual != nil {
 			go e.d.OnActual(context.WithoutCancel(ctx), serverID, a)
 		}
+		go func() {
+			if err := NoteVolumes(context.WithoutCancel(ctx), e.d.Pool, serverID, a, time.Now()); err != nil {
+				e.d.Logf("could not record the anonymous volumes of %s: %v", serverID, err)
+			}
+		}()
 		go e.resend(context.WithoutCancel(ctx), serverID, a.Revision)
 	case proto.TypeJobRun:
 		var r proto.JobRun
@@ -291,6 +332,14 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 			e.d.OnMessage(ctx, serverID, env)
 		}
 	}
+}
+
+// ActualSeen is Actual with when the server said it (#1340).
+func (e *Engine) ActualSeen(serverID uuid.UUID) (proto.Actual, time.Time, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	a, ok := e.actuals[serverID]
+	return a, e.actualAt[serverID], ok
 }
 
 // Actual returns what a server last said it runs.
@@ -488,7 +537,7 @@ func (e *Engine) within(ctx context.Context, q db.Querier) (tx pgx.Tx, own bool,
 // deploy Stackstead starts itself (moving apps over from Dokploy).
 func refuses(req Request) bool {
 	switch req.Trigger {
-	case TriggerGit, TriggerRegistry, TriggerRestore, TriggerRefresh:
+	case TriggerGit, TriggerRegistry, TriggerRestore, TriggerRefresh, TriggerPreview:
 		return false
 	case TriggerDashboard:
 		return req.Actor.Kind != actions.ActorSystem
@@ -546,6 +595,16 @@ func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID,
 		}
 		svcs = append(more, svcs...)
 	}
+	if err := e.controlApps(ctx, q, envID); err != nil {
+		return uuid.Nil, req, nil, err
+	}
+	// A database held stopped stays stopped: a deploy would wait for it
+	// to answer (#1034).
+	for _, s := range svcs {
+		if Stopped(s) {
+			return uuid.Nil, req, nil, actions.Invalid(s.Name + " is stopped. Start it again on its Settings first.")
+		}
+	}
 	tag := strings.TrimSpace(req.Tag)
 	if tag == "" && !req.IncludeStaged && req.rollback == nil && req.Trigger != TriggerGit && len(req.images) == 0 && len(req.tags) == 0 {
 		return uuid.Nil, req, nil, actions.Invalid("Give the image tag to deploy, for example v2.3.1.")
@@ -579,12 +638,45 @@ func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID,
 		shown, source = short(req.Commit), services.SourceGit
 	}
 	id, err := Create(ctx, q, Deployment{WorkspaceID: req.WorkspaceID, EnvironmentID: envID, GroupID: req.GroupID, ServiceID: req.ServiceID,
-		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage, Branch: req.Branch,
+		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), StartedByToken: tokenBehind(req.Actor), Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage, Branch: req.Branch,
 		Images: req.images, Delivery: req.Delivery, Label: req.label, BatchID: req.batch, RollbackOf: req.rollbackOf})
 	if err != nil {
 		return uuid.Nil, req, nil, err
 	}
 	return id, req, ids, nil
+}
+
+// controlApps refuses a deploy to the control server's own machine until an
+// instance admin allowed apps there (#1448): what is deployed is built and
+// run beside the control server and everything it keeps. Every deployment
+// is made through create, so builds, rollbacks, previews and pushes are
+// covered alike.
+func (e *Engine) controlApps(ctx context.Context, q db.Querier, env uuid.UUID) error {
+	if e.d.ControlMachine == nil {
+		return nil
+	}
+	var server uuid.UUID
+	var name string
+	var allowed bool
+	err := q.QueryRow(ctx, `select s.id, s.name, s.control_apps from environments e join servers s on s.id = e.server_id where e.id = $1`, env).Scan(&server, &name, &allowed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // no server yet: other checks say so
+	}
+	if err != nil {
+		return err
+	}
+	if allowed || !e.d.ControlMachine(server) {
+		return nil
+	}
+	return actions.Invalid(name + " is the machine the control server itself runs on. An app deployed there runs beside the control server and everything it keeps, so an instance admin must allow it first: Servers, " + name + ", Settings, Apps on this machine.")
+}
+
+// MayDeploy is the refusal a deploy to env would get before anything else
+// is looked at, for a flow that changes things before it deploys (a
+// restore closes live databases first): nil, or why not, in words for the
+// person.
+func (e *Engine) MayDeploy(ctx context.Context, q db.Querier, env uuid.UUID) error {
+	return e.controlApps(ctx, q, env)
 }
 
 // Start runs a created deployment in the background.
@@ -672,6 +764,46 @@ func (e *Engine) lock(ctx context.Context, ids []uuid.UUID, queued func()) (func
 		held = append(held, ch)
 	}
 	return release, nil
+}
+
+// moveWaitEvery is how often a deploy held by a move looks again, in
+// nanoseconds (atomic: a test changes it while other runs may read it).
+var moveWaitEvery atomic.Int64
+
+func init() { moveWaitEvery.Store(int64(15 * time.Second)) }
+
+// waitForMove holds a deploy while a move has locked the environment of any
+// of its parts (#546): it waits, and runs after the move on whichever server
+// is live then. It holds no part locks while it waits, so the move's own
+// work on the parts is never stuck behind it. said is told once, when it
+// starts waiting. It ends early only when ctx does.
+func (e *Engine) waitForMove(ctx context.Context, ids []uuid.UUID, said func(moves.Lock)) error {
+	told := false
+	for {
+		l, err := moves.OfServices(ctx, e.d.Pool, ids...)
+		switch {
+		case err != nil:
+			// Not known: it waits and looks again, rather than run into a move.
+			e.d.Logf("deploy of %v: could not check for a move, looking again: %v", ids, err)
+		case l == nil:
+			return nil
+		case !told:
+			told = true
+			if said != nil {
+				said(*l)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(moveWaitEvery.Load())):
+		}
+	}
+}
+
+// waitWords is what a deploy held by a move says while it waits.
+func waitWords(l moves.Lock) string {
+	return l.Say("This deploy waits until the move ends.")
 }
 
 // deployRun is one deployment in progress.
@@ -827,6 +959,13 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 	// A part of an app's deploy runs under the locks its app deploy took for
 	// every part up front (startInOrder, #988); anything else takes its own.
 	if !holding {
+		// An app's deploy waited for a move before taking its locks
+		// (startInOrder); anything else waits here, before its own.
+		if err := e.waitForMove(ctx, d.ServiceIDs, func(l moves.Lock) { r.trigger(OutcomeQueued, waitWords(l)) }); err != nil {
+			reason, _ := stopReason(ctx, err)
+			r.reportCancel(bg, reason)
+			return
+		}
 		release, err := e.lock(ctx, d.ServiceIDs, func() { r.trigger(OutcomeQueued, "waiting for the deploy that is running to finish") })
 		if err != nil {
 			reason, _ := stopReason(ctx, err)
@@ -943,7 +1082,8 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 	var out []Plan
 	for _, s := range svcs {
 		var serverID uuid.UUID
-		if err := q.QueryRow(ctx, `select server_id from environments where id = $1`, s.EnvironmentID).Scan(&serverID); err != nil {
+		var preview bool
+		if err := q.QueryRow(ctx, `select server_id, pull_request is not null from environments where id = $1`, s.EnvironmentID).Scan(&serverID, &preview); err != nil {
 			return nil, err
 		}
 		var snap ServiceSnapshot
@@ -970,6 +1110,9 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 			which = variables.Next
 		default:
 			snap = ServiceSnapshot{Image: s.LiveImage, Tag: s.LiveTag, Settings: *s.LiveSettings}
+			if req.limits != nil && !req.retry {
+				snap.Settings.MemoryBytes, snap.Settings.CPU = req.limits.memoryBytes, req.limits.cpu
+			}
 		}
 		if tag != "" && !req.along[s.ID] {
 			snap.Tag = tag
@@ -1005,6 +1148,11 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		if err != nil {
 			return nil, err
 		}
+		if outside, err := previewOutside(ctx, q, s.EnvironmentID); err != nil {
+			return nil, err
+		} else if outside {
+			res = stackOwnOnly(res)
+		}
 		snap.Automatic = filledBy(res)
 		image := snap.Image + ":" + snap.Tag
 		var auth *proto.RegistryAuth
@@ -1020,7 +1168,15 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		for i, u := range unreadable {
 			unreadable[i] = variables.Mask(res, u) // a secret's value is never shown
 		}
-		out = append(out, Plan{Service: s, Desired: toDesired(s, image, st, res, auth), Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, Unreadable: unreadable, Reads: which})
+		ds := toDesired(s, image, st, res, auth)
+		if preview {
+			// Every job of a preview's deploy (the release step, the early
+			// database start, the start of its copies) carries it as a preview
+			// runs, so the helper puts it behind its walls from the first
+			// container, before any desired state has named its network.
+			ds = AsPreview(ds)
+		}
+		out = append(out, Plan{Service: s, Desired: ds, Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, Unreadable: unreadable, Reads: which})
 	}
 	return out, nil
 }
@@ -1082,7 +1238,19 @@ func (e *Engine) Check(ctx context.Context, req Request) ([]Problem, error) {
 	if err != nil {
 		return nil, err
 	}
-	return e.problems(ctx, plans), nil
+	out := e.problems(ctx, plans)
+	// A release step that runs in another part's image than the one it
+	// names is said before the deploy, not only in its log (#1195 low).
+	g := withGroup(ctx, e.d.Pool, req)
+	if len(plans) > 0 {
+		for _, rel := range releasesOf(ctx, e.d.Pool, req.WorkspaceID, g.GroupID, g.ServiceID, plans) {
+			if rel.note != "" {
+				what, todo, _ := strings.Cut(rel.note, ". ")
+				out = append(out, Problem{What: strings.ToUpper(what[:1]) + what[1:], ToDo: todo + ".", Warning: true})
+			}
+		}
+	}
+	return out, nil
 }
 
 // Along names the databases a dashboard deploy of the request takes along,
@@ -1123,17 +1291,21 @@ func (e *Engine) problems(ctx context.Context, plans []Plan) []Problem {
 func (e *Engine) waitWarnings(ctx context.Context, plans []Plan) []Problem {
 	var out []Problem
 	health := map[uuid.UUID]map[string]string{} // environment: part name to its health check kind
+	unread := map[uuid.UUID]bool{}              // environments whose parts could not be read
 	for _, p := range plans {
-		if len(p.Snapshot.Settings.WaitFor) == 0 {
+		env := p.Service.EnvironmentID
+		if len(p.Snapshot.Settings.WaitFor) == 0 || unread[env] {
 			continue
 		}
-		env := p.Service.EnvironmentID
 		if health[env] == nil {
-			health[env] = map[string]string{}
 			svcs, err := services.InEnvironment(ctx, e.d.Pool, p.Service.WorkspaceID, env)
 			if err != nil {
+				// Not known is not missing: no part's Start after is
+				// said to name nothing (#1195 low items).
+				unread[env] = true
 				continue
 			}
+			health[env] = map[string]string{}
 			for _, s := range svcs {
 				health[env][s.Name] = s.Settings.Health.Kind
 			}
@@ -1150,7 +1322,8 @@ func (e *Engine) waitWarnings(ctx context.Context, plans []Plan) []Problem {
 			case !ok:
 				out = append(out, Problem{What: p.Service.Name + "'s Start after names " + n + ", which is no part of this environment, so it does not wait for it",
 					ToDo: "Correct the name in " + p.Service.Name + "'s Settings, Health & restarts.", Warning: true})
-			case kind == "stays-up":
+			case kind == "stays-up" || kind == "":
+				// No kind saved is stays-up, as Settings.Check makes it.
 				out = append(out, Problem{What: p.Service.Name + " waits for " + n + ", which has no health check, so healthy only means it kept running for 10 seconds",
 					ToDo: "Give " + n + " a health check in its Settings, Health & restarts, so " + p.Service.Name + " starts once it is ready.", Warning: true})
 			}
@@ -1489,6 +1662,14 @@ func (r *deployRun) steps(ctx context.Context) error {
 		}
 	}
 
+	// 3b. The folders each image keeps get their volumes before anything
+	// starts (#227). A refresh runs what runs now, as it is.
+	if !r.req.refresh {
+		if err := r.imageFolders(ctx, plans, server, snaps); err != nil {
+			return err
+		}
+	}
+
 	// The new copies started so far, and how to stop them when the deploy
 	// does not go on.
 	started := map[uuid.UUID][]string{}
@@ -1541,11 +1722,36 @@ func (r *deployRun) steps(ctx context.Context) error {
 		_ = e.steps.Finish(bg, d.ID, key, StepSucceeded, "")
 		return nil
 	}
+	// An app's own MariaDB and MySQL users are made before it first runs
+	// (its release step or its start), once per deploy (#96). One that had
+	// to take another name than the app's address holds stops the deploy;
+	// any other failure is left to the minute's loop, as a database not
+	// running yet.
+	usersMade := map[uuid.UUID]bool{}
+	makeUsers := func(p Plan) error {
+		if e.d.DBUsers == nil || p.Service.Kind == services.KindDatabase || usersMade[p.Service.ID] {
+			return nil
+		}
+		usersMade[p.Service.ID] = true
+		err := e.d.DBUsers(ctx, d.WorkspaceID, p.Service.ID)
+		var named *databases.NamedAgainError
+		switch {
+		case err == nil:
+		case errors.As(err, &named):
+			return stepError{"start", named.Words}
+		default:
+			r.log("Warning: %s's own database user is not made yet (%v); Stackstead tries again every minute", p.Service.Name, err)
+		}
+		return nil
+	}
 	startOne := func(p Plan) error {
 		return sub(p, func() error {
 			if p.Desired.Schedule != "" {
 				r.log("%s runs on its schedule, so no copy starts now", p.Service.Name)
 				return nil // scheduled jobs run on their schedule, not all the time
+			}
+			if err := makeUsers(p); err != nil {
+				return err
 			}
 			r.log("Starting %d new cop%s of %s", p.Desired.Replicas, plural(p.Desired.Replicas, "y", "ies"), p.Service.Name)
 			res, err := job(proto.JobStart, p.Desired, nil, 5*time.Minute)
@@ -1603,6 +1809,9 @@ func (r *deployRun) steps(ctx context.Context) error {
 			for _, rel := range rels {
 				if len(rel.cmd) == 0 {
 					continue
+				}
+				if err := makeUsers(rel.plan); err != nil {
+					return err
 				}
 				rd := rel.plan.Desired
 				rd.Command = rel.cmd
@@ -1830,15 +2039,23 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 	default:
 		// CI, registry and Git deploys change only the image; a first deploy of a service takes all of it.
 		for _, p := range plans {
+			if r.req.limits != nil && p.Service.LiveSettings != nil {
+				// A database's new memory and CPU go live; nothing else staged does.
+				if _, err := tx.Exec(ctx, `update services set live_settings = live_settings || jsonb_build_object('memoryBytes', $3::bigint, 'cpu', $4::float8)
+					where workspace_id = $1 and id = $2`, d.WorkspaceID, p.Service.ID, p.Snapshot.Settings.MemoryBytes, p.Snapshot.Settings.CPU); err != nil {
+					return err
+				}
+			}
 			if p.Service.LiveSettings == nil {
 				if err := ApplyStaged(ctx, tx, d.WorkspaceID, d.EnvironmentID, map[uuid.UUID]ServiceSnapshot{p.Service.ID: p.Snapshot}); err != nil {
 					return err
 				}
 			}
 			q := `update services set tag = $3, live_tag = $3, live_image = $4 where workspace_id = $1 and id = $2`
-			if p.Built || r.req.Trigger == TriggerGit {
+			if p.Built || r.req.Trigger == TriggerGit || r.req.limits != nil {
 				// The registry image and tag stay as they are, for when the
-				// service goes back to its registry.
+				// service goes back to its registry; after a database's own
+				// limits deploy, a tag staged for it stays staged (#1034).
 				q = `update services set live_tag = $3, live_image = $4 where workspace_id = $1 and id = $2`
 			}
 			if _, err := tx.Exec(ctx, q, d.WorkspaceID, p.Service.ID, p.Snapshot.Tag, p.Snapshot.Image); err != nil {
@@ -1909,11 +2126,18 @@ func (r *deployRun) runHook(ctx context.Context, job hookJob, rels []release, wh
 // deploy of a group, each group's for a deploy of several, none for one
 // service on its own (a rollback of one service of a group).
 func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
+	return releasesOf(ctx, r.e.d.Pool, r.d.WorkspaceID, r.d.GroupID, r.d.ServiceID, plans)
+}
+
+// releasesOf are the release steps of a deploy of group, of service, or of
+// the plans' groups when neither is given. The deploy dialog's checks say
+// their notes too (#1195 low items).
+func releasesOf(ctx context.Context, q db.Querier, ws uuid.UUID, group, service *uuid.UUID, plans []Plan) []release {
 	var groups []uuid.UUID
 	switch {
-	case r.d.GroupID != nil:
-		groups = []uuid.UUID{*r.d.GroupID}
-	case r.d.ServiceID == nil:
+	case group != nil:
+		groups = []uuid.UUID{*group}
+	case service == nil:
 		for _, p := range plans {
 			if g := p.Service.GroupID; g != nil && !slices.Contains(groups, *g) {
 				groups = append(groups, *g)
@@ -1922,7 +2146,7 @@ func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
 	}
 	var out []release
 	for _, gid := range groups {
-		g, err := services.GetGroup(ctx, r.e.d.Pool, actions.Actor{Kind: actions.ActorSystem}, r.d.WorkspaceID, gid)
+		g, err := services.GetGroup(ctx, q, actions.Actor{Kind: actions.ActorSystem}, ws, gid)
 		if err != nil || len(g.ReleaseCommand)+len(g.BeforeRelease)+len(g.AfterDeploy) == 0 {
 			continue
 		}
@@ -1931,12 +2155,11 @@ func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
 		// first, never a ready-made one of the group (an app's MinIO has no
 		// npx) unless the group has nothing else (#1195).
 		// The part the group names comes first: the one whose folder
-		// holds the migrations (#1267).
+		// holds the migrations (#1267), or the one a person chose, also
+		// one running the app's own image (#947).
 		i := -1
 		if g.ReleasePart != "" {
-			i = slices.IndexFunc(plans, func(p Plan) bool {
-				return inGroup(p) && p.Service.Name == g.ReleasePart && p.Service.Source.Active == services.SourceGit
-			})
+			i = slices.IndexFunc(plans, func(p Plan) bool { return inGroup(p) && p.Service.Name == g.ReleasePart })
 		}
 		named := i >= 0
 		if i < 0 {
@@ -1950,7 +2173,7 @@ func (r *deployRun) releases(ctx context.Context, plans []Plan) []release {
 		}
 		var note string
 		if g.ReleasePart != "" && !named && len(g.ReleaseCommand) > 0 {
-			note = "the release step names " + g.ReleasePart + ", which is not a part built from the repository in this deploy, so it runs in " +
+			note = "the release step names " + g.ReleasePart + ", which is not a part in this deploy, so it runs in " +
 				plans[i].Service.Name + "'s image. If that image cannot run it, change the step in the app's Settings, Deploy behaviour"
 		}
 		out = append(out, release{cmd: g.ReleaseCommand, before: g.BeforeRelease, after: g.AfterDeploy, plan: plans[i], note: note})
@@ -2131,6 +2354,15 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			if src.ProjectID != to.ProjectID || src.ID == to.ID {
 				return actions.Result{}, actions.Invalid("Promote to another environment of the same project.")
 			}
+			// A preview runs a pull request's code, built apart and walled: it
+			// is never taken into another copy (#1306, Opus review of 4c-2b).
+			var preview *int
+			if err := tx.QueryRow(ctx, `select pull_request from environments where id = $1`, src.ID).Scan(&preview); err != nil {
+				return actions.Result{}, err
+			}
+			if preview != nil {
+				return actions.Result{}, actions.Invalid("This copy is the preview of pull request #" + strconv.Itoa(*preview) + ": its code is never promoted. Merge the pull request and deploy that.")
+			}
 			dest, err := services.InEnvironment(ctx, tx, c.WorkspaceID, to.ID)
 			if err != nil {
 				return actions.Result{}, err
@@ -2292,6 +2524,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 	e.registerStatementsAction(reg)
 	e.registerDBUpdateActions(reg)
 	e.registerRedisSettingsAction(reg)
+	e.registerDatabaseControlActions(reg)
 	e.registerArchiveAction(reg)
 	e.reg = reg
 }
@@ -2361,6 +2594,12 @@ const clearCacheTimeout = time.Hour
 // The step waits while the build waits for a slot on the server, and runs
 // once the helper says the build started.
 func (e *Engine) BuildImage(ctx context.Context, server, dep uuid.UUID, b proto.BuildJob, timeout time.Duration) (string, error) {
+	return e.buildImage(ctx, server, dep, b, timeout, nil)
+}
+
+// buildImage is BuildImage, with follow given the build's lines as they
+// come (#925).
+func (e *Engine) buildImage(ctx context.Context, server, dep uuid.UUID, b proto.BuildJob, timeout time.Duration, follow func([]string)) (string, error) {
 	key := b.StepKey
 	if err := e.steps.Begin(ctx, dep, key); err != nil {
 		return "", err
@@ -2368,10 +2607,14 @@ func (e *Engine) BuildImage(ctx context.Context, server, dep uuid.UUID, b proto.
 	id := uuid.NewString()
 	e.mu.Lock()
 	e.builds[id] = stepID{dep, key}
+	if follow != nil {
+		e.follow[id] = follow
+	}
 	e.mu.Unlock()
 	defer func() {
 		e.mu.Lock()
 		delete(e.builds, id)
+		delete(e.follow, id)
 		e.mu.Unlock()
 	}()
 	res, err := e.job(ctx, server, proto.Job{ID: id, Kind: proto.JobBuild, Build: &b, Timeout: timeout})
@@ -2403,6 +2646,15 @@ func (e *Engine) BuildImage(ctx context.Context, server, dep uuid.UUID, b proto.
 // personBehind is the person a deploy is theirs for: one acting from the
 // dashboard or with their own token (or through the assistant). A deploy
 // token, GitHub or the registry acts as the system and names nobody.
+// tokenBehind is the API token that started a deploy, when one did (#1339).
+func tokenBehind(a actions.Actor) *uuid.UUID {
+	if a.TokenID == uuid.Nil {
+		return nil
+	}
+	id := a.TokenID
+	return &id
+}
+
 func personBehind(a actions.Actor) *uuid.UUID {
 	if a.UserID == uuid.Nil || a.Kind != actions.ActorPerson && a.Kind != actions.ActorAssistant {
 		return nil
@@ -2554,16 +2806,35 @@ func refuseActive(ctx context.Context, q db.Querier, ws uuid.UUID, ids []uuid.UU
 		return nil
 	}
 	var name string
-	err := q.QueryRow(ctx, `select s.name from deployments d join services s on s.id = any(d.service_ids)
-		where d.workspace_id = $1 and d.status in ('queued', 'running', 'waiting') and s.id = any($2) order by s.name limit 1`, ws, ids).Scan(&name)
+	var id uuid.UUID
+	err := q.QueryRow(ctx, `select s.name, d.id from deployments d join services s on s.id = any(d.service_ids)
+		where d.workspace_id = $1 and d.status in ('queued', 'running', 'waiting') and s.id = any($2)
+		order by s.name, d.created_at desc, d.id limit 1`, ws, ids).Scan(&name, &id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return actions.Invalid("A deploy of " + name + " is already running. Wait for it to finish, then try again. If it is stuck, cancel it from Deployments first.")
+	return &RunningError{DeploymentID: id, refusal: actions.InvalidError{
+		Message: "A deploy of " + name + " is already running. Wait for it to finish, then try again. If it is stuck, cancel it from Deployments first."}}
 }
+
+// RunningError refuses a deploy because another deploy of the same parts is
+// queued, running or waiting (#977). The API answers it with 409 and code
+// deploy_running, with the running deployment's id, so a caller can tell
+// "try again shortly" from "your request is wrong" (#1341). It unwraps to
+// the actions.InvalidError it always was, so every place that shows an
+// invalid action's words (the assistant, MCP, a failed step) still does.
+type RunningError struct {
+	DeploymentID uuid.UUID
+	refusal      actions.InvalidError
+}
+
+func (e *RunningError) Error() string { return e.refusal.Message }
+
+// Unwrap gives the refusal as an actions.InvalidError.
+func (e *RunningError) Unwrap() error { return &e.refusal }
 
 // lockParts locks each part (in one fixed order, so two deploys cannot wait on
 // each other) until this transaction ends. A check and the write that follows

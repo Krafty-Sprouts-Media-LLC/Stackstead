@@ -9,14 +9,15 @@ import type { Project } from '@/api/apps'
 import { type BackupsOnDelete, backupsOnDeleteQuery } from '@/api/backups'
 import { Confirm } from '@/components/confirm'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { day } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const size = (b: number) =>
 	b >= 1024 ** 3 ? `${+(b / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1024 ** 2))} MB`
 
-/** A date the way the dialog says it: "30 Dec 2026". */
+/** A date the way the dialog says it: "Dec 30", with the year when it is not this one's. */
 export function untilDay(iso: string): string {
-	return new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })
+	return day(iso)
 }
 
 const PART_WORD: Record<string, string> = { database: 'data', volumes: 'files', settings: 'settings' }

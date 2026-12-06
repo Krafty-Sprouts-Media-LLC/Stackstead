@@ -248,6 +248,11 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) me(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
+	confirmed, err := s.Store.EmailConfirmed(r.Context(), u.ID)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
 	ms, err := s.Store.Memberships(r.Context(), u.ID)
 	if err != nil {
 		WriteError(w, err, s.Logf)
@@ -258,7 +263,9 @@ func (s *server) me(w http.ResponseWriter, r *http.Request) {
 		wss = append(wss, map[string]any{"id": m.Workspace.ID, "name": m.Workspace.Name, "slug": m.Workspace.Slug, "role": m.Role})
 	}
 	writeJSON(w, 200, map[string]any{
-		"user":       map[string]any{"id": u.ID, "email": u.Email, "instanceAdmin": u.InstanceAdmin, "totpEnabled": u.TOTPEnabled},
+		"user": map[string]any{"id": u.ID, "email": u.Email, "instanceAdmin": u.InstanceAdmin, "totpEnabled": u.TOTPEnabled, "emailConfirmed": confirmed,
+			// A code can be sent: there is mail to send it with (#11).
+			"canConfirmEmail": !confirmed && s.forgotOffered(r.Context())},
 		"workspaces": wss,
 	})
 }
@@ -267,7 +274,7 @@ func (s *server) begin2FA(w http.ResponseWriter, r *http.Request) {
 	u := userFrom(r)
 	if u.TOTPEnabled {
 		// Starting a new enrolment would switch the current one off; turning
-		// two-step sign-in off goes through an instance admin reset instead.
+		// it off needs the password and a code (disable2FA, #36).
 		WriteError(w, invalid("Two-step sign-in is already on."), s.Logf)
 		return
 	}

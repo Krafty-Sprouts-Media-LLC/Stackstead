@@ -14,6 +14,11 @@ const (
 	DBUserEnsure = "ensure" // the user as it should be: made again, or its password set
 	DBUserDrop   = "drop"   // its sessions ended, anything it owns given to the owner, then removed
 	DBUserProve  = "prove"  // signs in with it from the app's private network
+	// DBUserProveCopy signs in with it to a restore's copy, from a
+	// short-lived container on the copy's network, and writes as the data
+	// role in a transaction it rolls back (a move's step 6, #546). No app
+	// needs to run there. Only a helper with HelperCaps.MoveRestore does it.
+	DBUserProveCopy = "proveCopy"
 )
 
 // DBUserJob is a JobDBUser's work.
@@ -26,6 +31,16 @@ type DBUserJob struct {
 	AppID string `json:"appId,omitempty"`
 	// Host is the database's name on the app's network (prove).
 	Host string `json:"host,omitempty"`
+	// Databases are the databases a MariaDB or MySQL user is granted on
+	// (make, ensure), each made when missing; the first is the one it signs
+	// in to (prove). PostgreSQL ignores them (#96).
+	Databases []string `json:"databases,omitempty"`
+	// KeptDatabases says the databases already hold the app's data on
+	// purpose (a deleted app's revive, an import): a make grants on them as
+	// they are, and takes back a user Stackstead locked there. Otherwise a
+	// make's databases must be new: one already there is a taken name,
+	// never granted (#96 review).
+	KeptDatabases bool `json:"keptDatabases,omitempty"`
 }
 
 // DBUserResult is a JobDBUser's answer: Taken when make found the name
@@ -36,4 +51,15 @@ type DBUserResult struct {
 	// Starting means PostgreSQL was not taking connections yet (a first start
 	// or a restart), so nothing was tried: not a failure of the user (#909).
 	Starting bool `json:"starting,omitempty"`
+}
+
+// JobDBMake makes another database in a running PostgreSQL part (#733),
+// owned by its data role like the main one, so each part's own user works
+// in it. Making one that is there already does nothing.
+const JobDBMake JobKind = "dbMake"
+
+// DBMakeJob is a JobDBMake's work: Name, beside Database's own.
+type DBMakeJob struct {
+	Database DBRef  `json:"database"`
+	Name     string `json:"name"`
 }

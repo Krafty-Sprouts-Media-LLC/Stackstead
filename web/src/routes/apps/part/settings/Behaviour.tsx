@@ -13,6 +13,7 @@ import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { clockWhen } from '@/lib/format'
 import { couldWords, type GroupValues, readsWords, shareWith, stopsWords } from '@/routes/apps/app-values'
 import { Labelled } from '@/routes/apps/part/settings/words'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
@@ -93,6 +94,9 @@ function goEvery(d: string | undefined): string {
 	return EVERY.some(([k]) => k === short) ? short : '1m'
 }
 
+/** The release step's part when none is chosen: the first part built from the repository. */
+const FIRST = '-'
+
 const EVERY: [string, string][] = [
 	['1m', '1 minute'],
 	['5m', '5 minutes'],
@@ -124,6 +128,15 @@ export function DeployBehaviour({ s }: { s: Service }) {
 	const [before, setBefore] = useState((s.group?.beforeRelease ?? []).join(' '))
 	const [after, setAfter] = useState((s.group?.afterDeploy ?? []).join(' '))
 	const hooks = useCall()
+	// The group's own name and repository, edited in place (#947).
+	const edit = useCall()
+	const [editName, setEditName] = useState(s.group?.name ?? '')
+	const [editRepo, setEditRepo] = useState(s.group?.imageRepo ?? '')
+	// The part the release step runs in; FIRST is the first part built from the repository.
+	// A part that has since left the group or was deleted starts as the first one, so saving clears it.
+	const [releasePart, setReleasePart] = useState(
+		members.some((m) => m.name === s.group?.releasePart) ? (s.group?.releasePart ?? FIRST) : FIRST,
+	)
 	const [pattern, setPattern] = useState(s.group?.watchPattern ?? '')
 	const [every, setEvery] = useState(goEvery(s.group?.watchEvery))
 	const done = () => refresh(w.id, s.id, s.environmentId)
@@ -185,21 +198,58 @@ export function DeployBehaviour({ s }: { s: Service }) {
 			>
 				{s.groupId ? (
 					<div className="grid gap-4">
-						<Labelled label="Name" help="The group's name. Its parts are listed below.">
-							<p className="text-ui font-medium" data-testid="group-name">
-								{s.group?.name ?? ''}
-							</p>
+						<Labelled
+							label="Name"
+							htmlFor="group-name"
+							help="The group's name. Its parts are listed below. Importing its Compose file again matches groups by name, so a renamed group is not the one it updates."
+						>
+							<Input
+								id="group-name"
+								data-testid="group-name"
+								className="h-8 font-mono text-note"
+								value={editName}
+								onChange={(e) => setEditName(e.target.value)}
+							/>
 						</Labelled>
 						<Labelled
 							label="Image repository"
-							help="The image the group's parts run, without a tag. Registry watching looks here."
+							htmlFor="group-repo"
+							help="The image the group's parts run, without a tag, for example ghcr.io/your-org/app. Registry watching looks here."
 						>
-							{s.group?.imageRepo ? (
-								<p className="break-all font-mono text-note">{s.group.imageRepo}</p>
-							) : (
-								<p className="text-ui text-ink-3">Not set yet. It is set when the group is made.</p>
-							)}
+							<Input
+								id="group-repo"
+								className="h-8 font-mono text-note"
+								value={editRepo}
+								onChange={(e) => setEditRepo(e.target.value)}
+							/>
 						</Labelled>
+						<div className="grid gap-2">
+							<div>
+								<Button
+									size="sm"
+									variant="outline"
+									disabled={
+										edit.busy ||
+										!editName.trim() ||
+										(editName.trim() === (s.group?.name ?? '') &&
+											editRepo.trim() === (s.group?.imageRepo ?? ''))
+									}
+									onClick={() =>
+										edit.run(async () => {
+											await api(`${wsPath(w.id)}/groups/${s.groupId}`, {
+												method: 'PATCH',
+												body: { name: editName.trim(), imageRepo: editRepo.trim() },
+											})
+											await done()
+										}, `Saved the deploy group ${editName.trim()}.`)
+									}
+								>
+									{edit.busy && <Spinner data-icon="inline-start" />}
+									Save name and repository
+								</Button>
+							</div>
+							<FormError>{edit.error}</FormError>
+						</div>
 						<Labelled label="Parts" help="Deploys always cover all of them.">
 							<div className="flex flex-wrap gap-1">
 								{members.map((m) => (
@@ -325,6 +375,21 @@ export function DeployBehaviour({ s }: { s: Service }) {
 									onChange={(e) => setCmd(e.target.value)}
 								/>
 							</Labelled>
+							<Labelled
+								label="Runs in"
+								help="The part whose image runs the step: the one that holds the migrations. A ready-made image, such as nginx, cannot run it."
+							>
+								<Pick
+									label="Runs in"
+									value={releasePart}
+									onChange={setReleasePart}
+									options={[
+										[FIRST, 'The first part built from the repository'],
+										...members.map((m): [string, string] => [m.name, m.name]),
+									]}
+									className="w-72"
+								/>
+							</Labelled>
 							<div>
 								<Button
 									size="sm"
@@ -335,7 +400,10 @@ export function DeployBehaviour({ s }: { s: Service }) {
 											() =>
 												api(`${wsPath(w.id)}/groups/${s.groupId}/release`, {
 													method: 'PUT',
-													body: { command: splitCommand(cmd) },
+													body: {
+														command: splitCommand(cmd),
+														part: releasePart === FIRST ? '' : releasePart,
+													},
 												}),
 											cmd.trim() ? `The release step is now: ${cmd.trim()}` : 'Removed the release step.',
 										)
@@ -413,7 +481,10 @@ export function DeployBehaviour({ s }: { s: Service }) {
 						<div className="grid gap-3">
 							{s.group?.watchPattern ? (
 								<p className="text-ui" role="status">
-									Watching {s.group.watchPattern}, every {everyWords.toLowerCase()}.
+									Watching {s.group.watchPattern}, every {everyWords.toLowerCase()}.{' '}
+									{s.group.watchChecked
+										? `Last checked ${clockWhen(s.group.watchChecked)}.`
+										: 'Not checked yet.'}
 								</p>
 							) : (
 								<p className="text-ui text-ink-3">Not watching the registry.</p>

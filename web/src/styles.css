@@ -616,6 +616,16 @@
 }
 
 /* V7's chart card (redesign/v7 .v7c-card): its outline moves in .16s. */
+/* A part's tick in a restore's "What to put back" (redesign/v7 .tick). */
+@utility transition-tick {
+	transition-property: background, box-shadow;
+	transition-duration: 0.16s, 0.16s;
+}
+/* A part's box on the parts map (redesign/v7 .node). */
+@utility transition-node {
+	transition-property: box-shadow, transform, opacity;
+	transition-duration: 0.16s, 0.2s, 0.2s;
+}
 @utility transition-card {
 	transition-property: box-shadow;
 	transition-duration: 0.16s;
@@ -1100,4 +1110,51 @@
 	--text-s7--line-height: 1.5;
 	/* The line under a setting's name (.sline .sh). */
 	--leading-sh: 1.35;
+}
+
+/* ---------------------------------------------------------------- V7 Add an app (redesign/v7/views/add-app.js) */
+@theme {
+	/* Deploy under the Summary (.go-btn): 14px words, 11px corners. */
+	--text-go: 14px;
+	--radius-11: 11px;
+	/* The first deploy's log (.term): 12.5px lines, 1.75 apart. */
+	--leading-add-term: 1.75;
+}
+/* The sections beside the Summary, 280px wide (.a-grid). */
+@utility grid-cols-add {
+	grid-template-columns: minmax(0, 1fr) 280px;
+}
+/* The servers to choose from, 200px each at least (.srv-pick). */
+@utility grid-cols-srv {
+	grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+/* What a left-out part did, an arrow, and where it goes now (.out-row). */
+@utility grid-cols-out {
+	grid-template-columns: minmax(0, 1.1fr) 18px minmax(0, 1.4fr);
+}
+/* A variable's name and its field (.vrow). */
+@utility grid-cols-vrow {
+	grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+}
+/* A step of the first deploy: its icon, its name and its time (.dstep). */
+@utility grid-cols-dstep {
+	grid-template-columns: 18px minmax(0, 1fr) auto;
+}
+/* A repository under the pointer (a.line): its background in .12s. */
+@utility transition-line {
+	transition: background 0.12s;
+}
+/* A server to choose (.srv): its outline and background in .14s. */
+@utility transition-srv {
+	transition:
+		box-shadow 0.14s,
+		background 0.14s;
+}
+/* The server chosen (.srv.on): a 2px brand outline. */
+@utility shadow-srv-on {
+	box-shadow: inset 0 0 0 2px var(--brand);
+}
+/* A variable still empty (.input.need): an amber outline. */
+@utility shadow-need {
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 55%, transparent);
 }

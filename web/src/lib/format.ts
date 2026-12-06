@@ -66,25 +66,63 @@ export function chartTime(iso: string, withDay: boolean): string {
 	return withDay ? `${d.toLocaleDateString([], { weekday: 'short' })} ${t}` : t
 }
 
-/** A local date and time for tables: "6 Nov, 14:05". */
-export function when(iso: string): string {
-	const d = new Date(iso)
-	return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-}
-
-/** A time the way a list of events says it: "today 11:37", "yesterday 06:50", else "22 Nov 11:31". */
-export function whenDay(iso: string, now = new Date()): string {
-	const d = new Date(iso)
-	const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
-	const days = Math.round(
-		(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() -
-			new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) /
+/** The whole days from a to b, by the calendar in the viewer's zone (a 23- or 25-hour day is still one day). */
+function dayGap(a: Date, b: Date): number {
+	return Math.round(
+		(new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime() -
+			new Date(a.getFullYear(), a.getMonth(), a.getDate()).getTime()) /
 			86_400_000,
 	)
+}
+
+/** A day as "Nov 28", with the year ("Nov 28 2025") when it is not this year's. */
+export function day(iso: string, now = new Date()): string {
+	const d = new Date(iso)
+	if (Number.isNaN(d.getTime())) return ''
+	const date = d.toLocaleDateString([], { day: 'numeric', month: 'short' })
+	return d.getFullYear() === now.getFullYear() ? date : `${date} ${d.getFullYear()}`
+}
+
+/**
+ * Every date and time the dashboard writes for an event, as the drawings do (redesign/v7 when()),
+ * 24-hour, in the viewer's time zone. Past: "today 11:37", "yesterday 06:50", "Thu 10:35" within the
+ * week, else "Nov 28 10:35". Future: "today 18:00", "tomorrow 03:00", else the date ("Dec 12 03:00"),
+ * never a weekday. A date (not a weekday) in another year carries the year ("Nov 28 2025 10:35"). A bad date is "".
+ */
+export function when(iso: string, now = new Date()): string {
+	const d = new Date(iso)
+	if (Number.isNaN(d.getTime())) return ''
+	const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+	const days = dayGap(d, now)
 	if (days === 0) return `today ${t}`
 	if (days === 1) return `yesterday ${t}`
-	if (days < 7) return `${d.toLocaleDateString([], { weekday: 'short' })} ${t}`
-	return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${t}`
+	if (days === -1) return `tomorrow ${t}`
+	if (days > 1 && days < 7) return `${d.toLocaleDateString([], { weekday: 'short' })} ${t}`
+	return `${day(iso, now)} ${t}`
+}
+
+/** A day as a label for a row or a picker, not an event: "Thu 19 Nov". */
+export function dayLabel(iso: string): string {
+	return new Date(iso)
+		.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+		.replace(',', '')
+}
+
+/** The exact time, for a title on a relative one: "Thu 28 Nov 2026, 10:34:12 UTC+1". */
+export function whenExact(iso: string): string {
+	const d = new Date(iso)
+	if (Number.isNaN(d.getTime())) return ''
+	const s = d.toLocaleString([], {
+		weekday: 'short',
+		day: 'numeric',
+		month: 'short',
+		year: 'numeric',
+		hour: '2-digit',
+		minute: '2-digit',
+		second: '2-digit',
+		hour12: false,
+	})
+	return `${s} ${zoneName()}`
 }
 
 /** The offset of the viewer's time zone: "UTC+1". */
@@ -94,6 +132,18 @@ export function zoneName() {
 	const h = Math.trunc(Math.abs(m) / 60)
 	const r = Math.abs(m) % 60
 	return `UTC${m > 0 ? '+' : '−'}${h}${r ? `:${String(r).padStart(2, '0')}` : ''}`
+}
+
+/**
+ * A clock time as the V7 drawings write it: "9:24 PM" today, "3 Dec, 9:24 PM"
+ * on another day (#947 review).
+ */
+export function clockWhen(iso: string, now = new Date()): string {
+	const d = new Date(iso)
+	const t = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
+	return d.toDateString() === now.toDateString()
+		? t
+		: `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${t}`
 }
 
 /** A local clock time: "14:32". */
@@ -142,3 +192,8 @@ export function localLogLines(lines: string[], createdAt: string): string[] {
 
 /** The first line of a log taken out of the page: it says whose clock the times are on. */
 export const LOCAL_TIMES_NOTE = () => `# Times are in your local time (${zoneName()}).`
+
+/** A volume's name as people read it: an anonymous one's first 12 characters (#227). */
+export function shortVolume(name: string): string {
+	return /^[0-9a-f]{64}$/.test(name) ? `${name.slice(0, 12)}…` : name
+}

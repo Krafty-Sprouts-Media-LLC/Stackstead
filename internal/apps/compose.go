@@ -95,8 +95,17 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 		x := Part{Name: ps.Name, Command: ps.Settings.Command, DependsOn: ps.DependsOn, Planned: ps, Port: ps.Settings.Port, MemoryMB: memoryMB(ps.Settings.MemoryBytes)}
 		switch {
 		case ps.Build != nil:
-			x.Kind, x.Dockerfile, x.Context = KindBuild, ps.Build.Dockerfile, ps.Build.Context
-			port, health, base := parseDockerfile(readFile(ps.Build.Dockerfile))
+			x.Kind, x.Dockerfile, x.Context, x.Target = KindBuild, ps.Build.Dockerfile, ps.Build.Context, ps.Build.Target
+			df := readFile(ps.Build.Dockerfile)
+			port, health, base, ok, last := parseStage(df, x.Target)
+			if last {
+				// The last stage is what a build without a target makes:
+				// the same image as a part that names none.
+				x.Target, ps.Build.Target = "", ""
+			}
+			if !ok && len(df) > 0 {
+				p.Warnings = append(p.Warnings, x.Name+" builds the "+x.Target+" stage, which its Dockerfile ("+ps.Build.Dockerfile+") does not have, so its build would fail. Name one of its stages in the Compose file, or change it in the part's Settings, Code, once it is added.")
+			}
 			if x.Port == 0 {
 				x.Port = port
 			}
@@ -111,7 +120,8 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 					x.MemoryMB = 512
 				}
 			}
-			x.What = "Built from `" + ps.Build.Dockerfile + "`"
+			fw := frameworkOf(base, ps.Build.Context, f.label)
+			x.What = builtLine(fw, builtWhat(x))
 			// A proxy built here (FROM nginx and the like) in front of a part
 			// built here is left out like a ready-made one (the app standard).
 			if isProxyBase(base) && frontsBuilt(ps.DependsOn, built) {
@@ -138,7 +148,7 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 					p.Found = append(p.Found, "Found the Dockerfile at the top")
 				}
 				if x.Port > 0 {
-					p.Found = append(p.Found, fmt.Sprintf("Its Dockerfile has it answering on port %d", x.Port))
+					p.Found = append(p.Found, answering(fw, x.Port))
 				}
 			}
 		case databases[ps.Name].Engine != "":
@@ -226,6 +236,16 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 				*what += ", started as `" + strings.Join(x.Command, " ") + "`"
 			}
 			*what += ", with no address"
+		}
+		// A schedule its x-stackstead block gives it (#1426).
+		if x.Planned != nil && x.Planned.Settings.Schedule != "" {
+			*what += ", run on a schedule (`" + x.Planned.Settings.Schedule + "`, UTC), not kept running"
+		}
+	}
+	// A schedule that could not be read is said, as the import says it.
+	for _, n := range plan.Report {
+		if n.Level == compose.Warn && strings.Contains(n.Text, ": x-stackstead: schedule") {
+			p.Warnings = append(p.Warnings, n.Text)
 		}
 	}
 	return true, ""
@@ -318,6 +338,11 @@ func composeOnly(file []byte, parts []Part) map[string]bool {
 		// A setting read from a variable at each deploy uses it too (#1236).
 		for _, e := range typedVars(x) {
 			for _, n := range services.Interpolate(e, func(string) (string, bool) { return "", false }).Uses {
+				used[n] = true
+			}
+		}
+		for _, w := range commandWords(x) {
+			for _, n := range services.Interpolate(w, func(string) (string, bool) { return "", false }).Uses {
 				used[n] = true
 			}
 		}
