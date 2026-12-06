@@ -13,7 +13,7 @@
 //   (database.set_tunnel_access: admins and owners, high risk, confirmed).
 // Every action keeps the role and risk tier the server gives it; the
 // dashboard only hides or greys what a role cannot do.
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { LinkIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
@@ -42,12 +42,12 @@ import { PartDatabases } from '@/routes/apps/part/database/MoreDatabases'
 import { Choices } from '@/routes/apps/part/database/NewDatabaseDialog'
 import {
 	baseVariable,
+	databaseLinksQuery,
 	engineLabel,
 	engineOf,
 	linkVariable,
 	POSTGRES_VERSIONS,
 	redisLike,
-	serviceVariablesQuery,
 } from '@/routes/apps/part/database/queries'
 import { VersionLine } from '@/routes/apps/part/database/Update'
 import { DatabaseUsers } from '@/routes/apps/part/database/Users'
@@ -406,40 +406,47 @@ function TunnelAccess({ c }: { c: DatabaseCtx }) {
 	)
 }
 
-/** Which of the environment's parts are linked, worked out from the automatic variables each gets. */
+/** Which parts are linked, and the variable each gets, as the server says (#115). */
 function useLinks(c: DatabaseCtx) {
-	const apps = (c.env?.services ?? []).filter((x) => x.kind === 'app')
-	const q = useQueries({
-		queries: apps.map((a) => serviceVariablesQuery(c.w.id, a.id)),
-	})
-	const engine = c.d.engine
-	const base = baseVariable(engine)
-	const own = linkVariable(engine, c.s.name, true)
-	const sameEngine = (c.env?.services ?? []).filter(
-		(x) => x.kind === 'database' && engineOf(x).engine === engineOf(c.s).engine,
-	)
-	// The app's map lists each part's links as soon as they are made. The
-	// variables come only with the next deploy, so a link made since then
-	// shows from the map alone.
+	const links = useQuery(databaseLinksQuery(c.w.id, c.s.id))
+	// A part not linked yet gets the plain name unless it already reaches
+	// another database of the same kind; the app's map says what each reaches.
 	const map = useQuery(appMapQuery(c.w.id, c.s.projectId, c.env?.id))
-	const reaching = new Set((map.data?.parts ?? []).filter((p) => p.reaches.includes(c.s.id)).map((p) => p.id))
-	const rows = apps.map((app, i) => {
-		const vars = q[i].data ?? []
-		const auto = (n: string) => vars.some((v) => v.name === n && v.source === 'automatic')
-		// The first linked database of an engine gets the plain name; others get
-		// the suffix. With one database of this engine the plain name is ours.
-		const deployed = auto(own) ? own : auto(base) && sameEngine.length === 1 ? base : null
-		const next = auto(base) ? own : base
-		// Linked but not deployed yet: it gets the name the next deploy gives it.
-		const staged = deployed === null && reaching.has(app.id)
-		return { app, gets: staged ? next : deployed, staged, next }
-	})
+	const base = baseVariable(c.d.engine)
+	const own = linkVariable(c.d.engine, c.s.name, true)
+	const services = c.env?.services ?? []
+	const kindOf = new Map(
+		services.filter((x) => x.kind === 'database').map((x) => [x.id, baseVariable(engineOf(x).engine)]),
+	)
+	const reaches = new Map((map.data?.parts ?? []).map((p) => [p.id, p.reaches]))
+	const linkedIds = new Set((links.data ?? []).map((l) => l.serviceId))
+	const linked = (links.data ?? []).map((l) => ({
+		app: services.find((x) => x.id === l.serviceId) ?? {
+			id: l.serviceId,
+			name: l.name,
+			kind: 'app',
+			status: '',
+			image: '',
+			tag: '',
+			groupId: null,
+		},
+		gets: l.variable,
+		// Linked but not deployed since: it changes nothing live yet.
+		staged: !l.deployed,
+		next: l.variable,
+	}))
+	const candidates = services
+		.filter((x) => x.kind === 'app' && !linkedIds.has(x.id))
+		.map((app) => {
+			const taken = (reaches.get(app.id) ?? []).some((id) => id !== c.s.id && kindOf.get(id) === base)
+			return { app, next: taken ? own : base }
+		})
 	return {
-		loading: q.some((x) => x.isPending),
-		error: q.find((x) => x.isError)?.error,
-		refetch: () => Promise.all(q.map((x) => x.refetch())),
-		linked: rows.filter((r) => r.gets),
-		candidates: rows.filter((r) => !r.gets),
+		loading: links.isPending,
+		error: links.error,
+		refetch: () => links.refetch(),
+		linked,
+		candidates,
 	}
 }
 
@@ -459,6 +466,7 @@ function LinkedApps({ c }: { c: DatabaseCtx }) {
 		}).then(() =>
 			Promise.all([
 				...serviceIds.map((id) => qc.invalidateQueries({ queryKey: ['service-variables', c.w.id, id] })),
+				qc.invalidateQueries({ queryKey: ['database-links', c.w.id, c.s.id] }),
 				qc.invalidateQueries({ queryKey: ['projects', c.w.id, c.s.projectId, 'map'] }),
 			]),
 		)

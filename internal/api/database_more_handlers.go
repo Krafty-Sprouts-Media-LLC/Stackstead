@@ -21,10 +21,37 @@ import (
 func (s *server) mountDatabaseMore(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/databases/{id}/databases", s.requireAuth(s.requireWorkspace(s.addDatabase)))
 	h("GET /api/v1/workspaces/{ws}/databases/{id}/databases", s.requireAuth(s.requireWorkspace(s.listDatabases)))
+	h("GET /api/v1/workspaces/{ws}/databases/{id}/links", s.requireAuth(s.requireWorkspace(s.databaseLinks)))
 }
 
 // listDatabases gives a PostgreSQL part's main database, then its others,
 // each with its address variable and the parts linked to it.
+// databaseLinks lists the parts a database is linked to, with the variable
+// each gets and whether its last deploy gave it (#115).
+func (s *server) databaseLinks(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	ctx := r.Context()
+	svc, err := services.Get(ctx, s.Pool, actorFrom(r), workspaceFrom(r), id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	if _, err := databases.Of(svc); err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	list, err := databases.Linked(ctx, s.Pool, svc.WorkspaceID, svc.ID)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"links": list})
+}
+
 func (s *server) listDatabases(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {

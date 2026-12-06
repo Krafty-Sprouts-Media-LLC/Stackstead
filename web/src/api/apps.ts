@@ -30,6 +30,8 @@ export type Environment = {
 	/** The pull request this copy is the preview of (#1306); absent for an ordinary copy. */
 	pullRequest?: number | null
 	services: ServiceSummary[]
+	/** Its deploy groups by name (#115), parts or not. */
+	groups?: { id: string; name: string }[]
 }
 
 /** A project the person may see, with its environments. */

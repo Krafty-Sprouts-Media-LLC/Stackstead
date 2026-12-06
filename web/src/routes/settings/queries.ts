@@ -24,6 +24,8 @@ export type ApiToken = {
 	hasWebhookSecret?: boolean
 	/** The last time it came in a webhook address (?t=), the old form; rotating clears it. */
 	addressUsedAt?: string | null
+	/** Its owner's sign-in address (#115). */
+	ownerEmail?: string
 }
 
 /** POST /tokens and POST /tokens/{id}/rotate: the only time the value is sent. */

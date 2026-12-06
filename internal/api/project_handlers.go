@@ -28,6 +28,7 @@ func (s *server) mountProjects(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/environments/{id}/services", act("service.create", 201, map[string]string{"id": "environmentId"}))
 	h("POST /api/v1/workspaces/{ws}/environments/{id}/groups", act("group.create", 201, map[string]string{"id": "environmentId"}))
 	h("GET /api/v1/workspaces/{ws}/services/{id}", ws(s.getService))
+	h("GET /api/v1/workspaces/{ws}/environments/{id}/groups", ws(s.listGroups))
 	h("PATCH /api/v1/workspaces/{ws}/services/{id}", act("service.rename", 200, map[string]string{"id": "serviceId"}))
 	h("DELETE /api/v1/workspaces/{ws}/services/{id}", act("service.delete", 200, map[string]string{"id": "serviceId"}))
 	// 202: the parts restart one at a time in the background; Activity says how it went.
@@ -112,7 +113,17 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 			for _, x := range svcs {
 				svcItems = append(svcItems, serviceSummary(x))
 			}
-			envItems = append(envItems, map[string]any{"id": e.ID, "name": e.Name, "serverId": e.ServerID, "serverName": serverNames[e.ServerID], "gitBranch": e.GitBranch, "production": e.Production, "pullRequest": e.PullRequest, "services": svcItems})
+			// Its deploy groups by name, so a group is named by its own name, not its parts' (#115).
+			groups, err := services.Groups(ctx, s.Pool, ws, e.ID)
+			if err != nil {
+				WriteError(w, err, s.Logf)
+				return
+			}
+			groupItems := make([]map[string]any, 0, len(groups))
+			for _, g := range groups {
+				groupItems = append(groupItems, map[string]any{"id": g.ID, "name": g.Name})
+			}
+			envItems = append(envItems, map[string]any{"id": e.ID, "name": e.Name, "serverId": e.ServerID, "serverName": serverNames[e.ServerID], "gitBranch": e.GitBranch, "production": e.Production, "pullRequest": e.PullRequest, "services": svcItems, "groups": groupItems})
 		}
 		items = append(items, map[string]any{"id": p.ID, "name": p.Name, "slug": p.Slug, "description": p.Description, "createdAt": p.CreatedAt, "environments": envItems})
 	}
@@ -145,12 +156,55 @@ func (s *server) getService(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, err, s.Logf)
 			return
 		}
-		every := ""
-		if g.WatchEvery > 0 {
-			every = g.WatchEvery.String()
-		}
-		out["group"] = map[string]any{"id": g.ID, "name": g.Name, "imageRepo": g.ImageRepo, "releaseCommand": g.ReleaseCommand, "beforeRelease": g.BeforeRelease, "afterDeploy": g.AfterDeploy, "watchPattern": g.WatchPattern, "watchEvery": every,
-			"releasePart": g.ReleasePart, "watchChecked": g.WatchChecked}
+		out["group"] = groupJSON(g)
 	}
 	writeJSON(w, 200, out)
+}
+
+// groupJSON is a deploy group as the reads show it.
+func groupJSON(g services.Group) map[string]any {
+	every := ""
+	if g.WatchEvery > 0 {
+		every = g.WatchEvery.String()
+	}
+	return map[string]any{"id": g.ID, "name": g.Name, "imageRepo": g.ImageRepo, "releaseCommand": g.ReleaseCommand, "beforeRelease": g.BeforeRelease, "afterDeploy": g.AfterDeploy, "watchPattern": g.WatchPattern, "watchEvery": every,
+		"releasePart": g.ReleasePart, "watchChecked": g.WatchChecked}
+}
+
+// listGroups lists an environment's deploy groups with the parts in each
+// (#115), for a person who may see its project.
+func (s *server) listGroups(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	ctx, ws := r.Context(), workspaceFrom(r)
+	if _, err := projects.GetEnvironment(ctx, s.Pool, actorFrom(r), ws, id); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	groups, err := services.Groups(ctx, s.Pool, ws, id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	svcs, err := services.InEnvironment(ctx, s.Pool, ws, id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	items := make([]map[string]any, 0, len(groups))
+	for _, g := range groups {
+		parts := []map[string]any{}
+		for _, x := range svcs {
+			if x.GroupID != nil && *x.GroupID == g.ID {
+				parts = append(parts, map[string]any{"id": x.ID, "name": x.Name})
+			}
+		}
+		item := groupJSON(g)
+		item["parts"] = parts
+		items = append(items, item)
+	}
+	writeJSON(w, 200, map[string]any{"groups": items})
 }
