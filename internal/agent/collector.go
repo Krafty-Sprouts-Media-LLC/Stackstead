@@ -3,6 +3,7 @@ package agent
 
 import (
 	"context"
+	"os"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/machine"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -33,6 +34,7 @@ func (c *SystemCollector) Hello() (proto.Hello, error) {
 	h := proto.Hello{AgentVersion: Version, Hostname: f.Hostname, OS: f.OS, OSVersion: f.OSVersion, Arch: f.Arch,
 		CPUCount: f.CPUCount, MemTotalBytes: f.MemTotalBytes, DiskTotalBytes: f.DiskTotalBytes}
 	h.SecurityUpdates = lookSecurityUpdates(context.Background())
+	h.ControlMachine = onControlMachine()
 	return h, nil
 }
 
@@ -40,4 +42,17 @@ func (c *SystemCollector) Hello() (proto.Hello, error) {
 // Parts that cannot be read on this system are left at zero.
 func (c *SystemCollector) Sample(ctx context.Context) (proto.Metrics, error) {
 	return c.m.Sample(ctx), nil
+}
+
+// ControlSettingsPath is where the control server keeps its own settings
+// (the database password and the key that opens every secret).
+var ControlSettingsPath = "/etc/stackstead/brain.env"
+
+// onControlMachine says whether this helper runs on the machine that also
+// runs the control server: its settings file is there. A shell on such a
+// machine reaches the whole installation, so its server terminal is for
+// instance admins only (#1445).
+func onControlMachine() bool {
+	_, err := os.Stat(ControlSettingsPath)
+	return err == nil
 }

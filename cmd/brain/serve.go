@@ -224,6 +224,15 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	terms = terminals.New(pool, hub)
 	terms.Logf = logf
 	terms.Box = box
+	// The control server's own machine: named in its settings once it runs
+	// apps, or said by the helper that found the control server there (#1445).
+	terms.ControlMachine = func(server uuid.UUID) bool {
+		if cfg.LocalServerID != uuid.Nil && server == cfg.LocalServerID {
+			return true
+		}
+		h, ok := hub.Hello(server)
+		return ok && h.ControlMachine
+	}
 	terms.Register(reg)
 	logs := fleet.NewLogs(hub)
 	// Helpers update themselves to this version, in stages (#52).
