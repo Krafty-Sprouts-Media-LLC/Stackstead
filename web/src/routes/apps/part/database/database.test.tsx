@@ -226,6 +226,42 @@ describe('no Databases pages', () => {
 		})
 	}, 20_000)
 
+	it('adding a MariaDB offers its new lines, 12.3 first, and MySQL 8.4 (decision 0020)', async () => {
+		const calls = api('owner', PG, {
+			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
+		})
+		renderAt(`${SETTINGS}?sec=parts`)
+		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
+		await userEvent.click(
+			await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Database/ }),
+		)
+		const dialog = await screen.findByRole('dialog')
+		const engines = within(dialog).getByRole('radiogroup', { name: 'Engine' })
+		await userEvent.click(within(engines).getByRole('radio', { name: /MySQL/ }))
+		const mysql = within(dialog).getByRole('radiogroup', { name: 'MySQL version' })
+		expect(
+			within(mysql)
+				.getAllByRole('radio')
+				.map((r) => r.getAttribute('aria-label')),
+		).toEqual(['8.4'])
+		await userEvent.click(within(engines).getByRole('radio', { name: /MariaDB/ }))
+		const lines = within(dialog).getByRole('radiogroup', { name: 'MariaDB version' })
+		// 11.4 and 10.11 are for imports only.
+		expect(
+			within(lines)
+				.getAllByRole('radio')
+				.map((r) => r.getAttribute('aria-label')),
+		).toEqual(['12.3', '11.8'])
+		await userEvent.type(within(dialog).getByLabelText('Name'), 'shopdb')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Create database' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+			name: 'shopdb',
+			engine: 'mariadb',
+			version: '12.3',
+		})
+	}, 20_000)
+
 	it('developers add a part, but a database is only for owners and admins', async () => {
 		api('developer', PG)
 		renderAt(`${SETTINGS}?sec=parts`)

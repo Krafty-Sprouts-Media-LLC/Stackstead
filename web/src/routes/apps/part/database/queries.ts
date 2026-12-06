@@ -7,10 +7,18 @@ import { api } from '@/api/client'
 import type { Tone } from '@/lib/tone'
 
 /** The engines on offer (internal/databases). */
-export type Engine = 'postgres' | 'redis' | 'valkey'
+export type Engine = 'postgres' | 'redis' | 'valkey' | 'mariadb' | 'mysql'
 
 /** Whether an engine speaks Redis's protocol: Redis, or Valkey, its open fork (#864). */
 export const redisLike = (engine: string | undefined) => engine === 'redis' || engine === 'valkey'
+
+/** Whether an engine is MariaDB or MySQL, which Stackstead runs one way (decision 0020). */
+export const mysqlLike = (engine: string | undefined) => engine === 'mariadb' || engine === 'mysql'
+
+/** MariaDB lines a new database may pick, newest first (the default); 11.4 and 10.11 are for imports only. */
+export const MARIADB_NEW_VERSIONS = ['12.3', '11.8'] as const
+/** MySQL lines offered: 8.4 only. */
+export const MYSQL_VERSIONS = ['8.4'] as const
 
 /** PostgreSQL versions offered; the newest is the default. */
 export const POSTGRES_VERSIONS = ['16', '17', '18'] as const
@@ -146,6 +154,8 @@ export function engineOf(s: Pick<ServiceSummary, 'image' | 'tag'>): {
 	if (image === 'redis' || image.endsWith('/redis')) return { engine: 'redis', label: `Redis ${tag}` }
 	if (image === 'valkey/valkey' || image.endsWith('/valkey'))
 		return { engine: 'valkey', label: `Valkey ${tag}` }
+	if (image === 'mariadb' || image.endsWith('/mariadb')) return { engine: 'mariadb', label: `MariaDB ${tag}` }
+	if (image === 'mysql' || image.endsWith('/mysql')) return { engine: 'mysql', label: `MySQL ${tag}` }
 	return { engine: 'other', label: `${s.image}:${s.tag}` }
 }
 
@@ -153,6 +163,8 @@ export function engineOf(s: Pick<ServiceSummary, 'image' | 'tag'>): {
 export function engineLabel(d: DatabaseSettings): string {
 	if (d.engine === 'redis') return `Redis ${d.version}`
 	if (d.engine === 'valkey') return `Valkey ${d.version}`
+	if (d.engine === 'mariadb') return `MariaDB ${d.version}`
+	if (d.engine === 'mysql') return `MySQL ${d.version}`
 	return `PostgreSQL ${d.version}${d.extensions?.includes('pgvector') ? ' with pgvector' : ''}`
 }
 

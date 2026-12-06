@@ -1,5 +1,5 @@
 // Numbers read from each database on this server by the engine itself:
-// PostgreSQL's statistics views and Redis's INFO, about once a minute,
+// PostgreSQL's statistics views, MariaDB's and MySQL's status, and Redis's INFO, about once a minute,
 // through the database's own container as the shared owner user (as backups
 // do). A database that is starting, or that cannot be read, sends nothing,
 // so the dashboard shows a gap and never a zero.
@@ -56,6 +56,16 @@ func databaseOf(s proto.DesiredService) (engine, user, db string) {
 	if u := s.Env["POSTGRES_USER"]; u != "" && strings.Contains(s.Image, "postgres") {
 		return "postgres", u, cmpOr(s.Env["POSTGRES_DB"], u)
 	}
+	// MariaDB and MySQL are known by the [client] file Stackstead mounts
+	// (decision 0020 section 7), the engine by the image.
+	for _, f := range s.Files {
+		if f.Path == proto.MySQLClientFile {
+			if strings.Contains(strings.ToLower(s.Image), "mysql") {
+				return proto.EngineMySQL, "", ""
+			}
+			return proto.EngineMariaDB, "", ""
+		}
+	}
 	if len(s.Command) == 2 && s.Command[1] == redisConfigFile {
 		switch s.Command[0] {
 		case proto.RedisServer(proto.EngineRedis):
@@ -104,6 +114,8 @@ func (r *Reconciler) DatabaseStats(ctx context.Context) []proto.DatabaseSample {
 			vals, m, err = readPostgres(rctx, ex, name, user, db, now, prev[s.ID])
 		case proto.EngineRedis, proto.EngineValkey:
 			vals, m, err = readRedis(rctx, ex, name, now, prev[s.ID])
+		case proto.EngineMariaDB, proto.EngineMySQL:
+			vals, m, err = readMySQL(rctx, ex, name, engine, now, prev[s.ID])
 		}
 		cancel()
 		if err != nil || len(vals) == 0 {
@@ -165,6 +177,60 @@ func parsePostgres(row string, now time.Time, prev dbMark) (map[string]float64, 
 	m := dbMark{at: now, xacts: n[2], version: version}
 	if secs := now.Sub(prev.at).Seconds(); !prev.at.IsZero() && secs > 0 && n[2] >= prev.xacts {
 		vals["queries_per_s"] = (n[2] - prev.xacts) / secs
+	}
+	return vals, m, nil
+}
+
+// mysqlStats are MariaDB's and MySQL's numbers, as name and value lines:
+// connections and the most allowed, questions so far (for queries a
+// second), the buffer pool's reads from memory and from disk, the version,
+// and the size of the data in every database but the server's own.
+const mysqlStats = `SHOW GLOBAL STATUS WHERE Variable_name IN ('Threads_connected', 'Questions', 'Innodb_buffer_pool_read_requests', 'Innodb_buffer_pool_reads');
+SHOW GLOBAL VARIABLES WHERE Variable_name IN ('max_connections', 'version');
+SELECT 'size_bytes', COALESCE(SUM(data_length + index_length), 0) FROM information_schema.tables
+ WHERE table_schema NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema');`
+
+// readMySQL reads mysqlStats as root, from the [client] file.
+func readMySQL(ctx context.Context, ex ContainerExec, name, engine string, now time.Time, prev dbMark) (map[string]float64, dbMark, error) {
+	var out bytes.Buffer
+	if _, err := ex.ExecIn(ctx, name, mysqlRoot(engine, "-e", mysqlStats), nil, &out); err != nil {
+		return nil, dbMark{}, err
+	}
+	return parseMySQL(out.String(), now, prev)
+}
+
+// parseMySQL reads mysqlStats's lines. The reading connection itself is
+// left out of the count; queries a second needs a previous read.
+func parseMySQL(lines string, now time.Time, prev dbMark) (map[string]float64, dbMark, error) {
+	kv := map[string]string{}
+	for line := range strings.SplitSeq(lines, "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok {
+			kv[strings.ToLower(k)] = strings.TrimSpace(v)
+		}
+	}
+	num := func(k string) (float64, bool) {
+		v, err := strconv.ParseFloat(kv[k], 64)
+		return v, err == nil
+	}
+	conns, ok1 := num("threads_connected")
+	maxConns, ok2 := num("max_connections")
+	questions, ok3 := num("questions")
+	size, ok4 := num("size_bytes")
+	if !ok1 || !ok2 || !ok3 || !ok4 {
+		return nil, dbMark{}, strconv.ErrSyntax
+	}
+	vals := map[string]float64{"connections": max(conns-1, 0), "max_connections": maxConns, "size_bytes": size}
+	// A server just started has read more pages from disk than it has
+	// been asked for (MariaDB counts its own warm-up): no share yet.
+	if req, ok := num("innodb_buffer_pool_read_requests"); ok && req > 0 {
+		if disk, _ := num("innodb_buffer_pool_reads"); disk <= req {
+			vals["cache_hit_pct"] = 100 * (req - disk) / req
+		}
+	}
+	version, _, _ := strings.Cut(kv["version"], "-")
+	m := dbMark{at: now, xacts: questions, version: version}
+	if secs := now.Sub(prev.at).Seconds(); !prev.at.IsZero() && secs > 0 && questions >= prev.xacts {
+		vals["queries_per_s"] = (questions - prev.xacts) / secs
 	}
 	return vals, m, nil
 }

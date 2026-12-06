@@ -45,6 +45,7 @@ import {
 	engineLabel,
 	engineOf,
 	linkVariable,
+	mysqlLike,
 	POSTGRES_VERSIONS,
 	redisLike,
 	serviceVariablesQuery,
@@ -94,6 +95,10 @@ export function databaseLines(x: {
 	if (!d) return null
 	const admin = atLeast(w.role, 'admin')
 	const redis = redisLike(d.engine)
+	// MariaDB and MySQL (decision 0020): their engine, exact version, users
+	// and links; version moves come with step 5, and connecting from a
+	// computer is not drawn for them.
+	const mysql = mysqlLike(d.engine)
 	const r = d.redis ?? {}
 	const mb = r.maxmemoryBytes ? Math.round(r.maxmemoryBytes / 1024 / 1024) : 0
 	const c = { w, s }
@@ -104,8 +109,11 @@ export function databaseLines(x: {
 			label: `${s.name}: engine`,
 			type: 'info',
 			text: engineLabel(d),
-			tip:
-				d.engine === 'valkey'
+			tip: mysql
+				? d.engine === 'mysql'
+					? 'MySQL 8.4, its long-term line. It stays on that line.'
+					: 'MariaDB 12.3 or 11.8 for a new database; 11.4 and 10.11 for one brought from elsewhere. It stays on its line.'
+				: d.engine === 'valkey'
 					? 'Valkey 9 or 8. A newer minor version of the same major is looked for once a day and suggested on its part panel; it never updates by itself.'
 					: redis
 						? 'Redis 8 is the version offered. A newer 8 is looked for once a day and suggested on its part panel; it never updates by itself.'
@@ -118,77 +126,81 @@ export function databaseLines(x: {
 			tip: 'Read from the running database. Stackstead looks for a newer version of the same major once a day.',
 			render: () => <VersionLine ws={w.id} id={s.id} redis={redis} />,
 		},
-		...(!redis
-			? ([
-					{
-						k: 'version',
-						label: `${s.name}: major version`,
-						type: 'custom',
-						readonly: w.role === 'owner' ? undefined : 'Only owners change the version.',
-						tip: 'A new major version is tried on a copy first: the same rows, the same answers, and how long it took. Only then the real one, with the old data kept for 7 days.',
-						render: () => <WithDatabase s={s}>{(c) => <VersionControl c={c} />}</WithDatabase>,
-					},
-					{
-						k: 'pgvector',
-						label: `${s.name}: pgvector`,
-						type: 'info',
-						text: d.extensions?.includes('pgvector') ? 'On' : 'Off',
-						tip: 'Vector search inside PostgreSQL. Chosen when the database was added.',
-					},
-				] satisfies Line[])
-			: ([
-					{
-						k: 'redisMemory',
-						label: `${s.name}: Redis memory limit`,
-						type: 'pick',
-						value: mb,
-						opts: [...new Set([0, 64, 128, 256, 512, 1024, 2048, mb])]
-							.sort((a, b) => a - b)
-							.map((m) => [m, m ? `${m} MB` : 'No limit']),
-						apply: 'now',
-						readonly: admin ? undefined : 'Only owners and admins change this.',
-						tip: 'How much Redis may keep before the policy below applies (maxmemory). A change restarts it once; its data stays.',
-						save: (v) => saveRedis(c, refresh, { maxmemoryBytes: Number(v) * 1024 * 1024 }),
-					},
-					{
-						k: 'redisPolicy',
-						label: `${s.name}: when memory is full`,
-						type: 'pick',
-						value: r.policy ?? 'noeviction',
-						opts: REDIS_POLICIES.map((p) => [p, p]),
-						apply: 'now',
-						readonly: admin ? undefined : 'Only owners and admins change this.',
-						tip: 'noeviction is safest for data you need; allkeys-lru suits a cache. A change restarts it once.',
-						save: (v) => saveRedis(c, refresh, { policy: String(v) }),
-					},
-					{
-						k: 'redisPersistence',
-						label: `${s.name}: persistence`,
-						type: 'custom',
-						readonly: admin ? undefined : 'Only owners and admins change this.',
-						tip: 'Moving to every write (aof) first has the running Redis write its file from what it holds, so nothing is lost; moving to snapshots saves one first. None keeps nothing across restarts.',
-						render: () => (
-							<WithDatabase s={s}>{(c) => <PersistenceControl c={c} admin={admin} />}</WithDatabase>
-						),
-					},
-				] satisfies Line[])),
+		...(mysql
+			? []
+			: !redis
+				? ([
+						{
+							k: 'version',
+							label: `${s.name}: major version`,
+							type: 'custom',
+							readonly: w.role === 'owner' ? undefined : 'Only owners change the version.',
+							tip: 'A new major version is tried on a copy first: the same rows, the same answers, and how long it took. Only then the real one, with the old data kept for 7 days.',
+							render: () => <WithDatabase s={s}>{(c) => <VersionControl c={c} />}</WithDatabase>,
+						},
+						{
+							k: 'pgvector',
+							label: `${s.name}: pgvector`,
+							type: 'info',
+							text: d.extensions?.includes('pgvector') ? 'On' : 'Off',
+							tip: 'Vector search inside PostgreSQL. Chosen when the database was added.',
+						},
+					] satisfies Line[])
+				: ([
+						{
+							k: 'redisMemory',
+							label: `${s.name}: Redis memory limit`,
+							type: 'pick',
+							value: mb,
+							opts: [...new Set([0, 64, 128, 256, 512, 1024, 2048, mb])]
+								.sort((a, b) => a - b)
+								.map((m) => [m, m ? `${m} MB` : 'No limit']),
+							apply: 'now',
+							readonly: admin ? undefined : 'Only owners and admins change this.',
+							tip: 'How much Redis may keep before the policy below applies (maxmemory). A change restarts it once; its data stays.',
+							save: (v) => saveRedis(c, refresh, { maxmemoryBytes: Number(v) * 1024 * 1024 }),
+						},
+						{
+							k: 'redisPolicy',
+							label: `${s.name}: when memory is full`,
+							type: 'pick',
+							value: r.policy ?? 'noeviction',
+							opts: REDIS_POLICIES.map((p) => [p, p]),
+							apply: 'now',
+							readonly: admin ? undefined : 'Only owners and admins change this.',
+							tip: 'noeviction is safest for data you need; allkeys-lru suits a cache. A change restarts it once.',
+							save: (v) => saveRedis(c, refresh, { policy: String(v) }),
+						},
+						{
+							k: 'redisPersistence',
+							label: `${s.name}: persistence`,
+							type: 'custom',
+							readonly: admin ? undefined : 'Only owners and admins change this.',
+							tip: 'Moving to every write (aof) first has the running Redis write its file from what it holds, so nothing is lost; moving to snapshots saves one first. None keeps nothing across restarts.',
+							render: () => (
+								<WithDatabase s={s}>{(c) => <PersistenceControl c={c} admin={admin} />}</WithDatabase>
+							),
+						},
+					] satisfies Line[])),
 	]
 
 	return {
 		parts,
-		databases: redis ? null : <WithDatabase s={s}>{(c) => <PartDatabases c={c} />}</WithDatabase>,
+		databases: redis || mysql ? null : <WithDatabase s={s}>{(c) => <PartDatabases c={c} />}</WithDatabase>,
 		links: <WithDatabase s={s}>{(c) => <LinkedApps c={c} />}</WithDatabase>,
 		users: <WithDatabase s={s}>{(c) => <DatabaseUsers c={c} />}</WithDatabase>,
-		connect: [
-			{
-				k: 'tunnel',
-				label: `${s.name}: allow developers to connect`,
-				type: 'custom',
-				tip: 'A tunnel gives full access to the data. Owners and admins can always connect; viewers never.',
-				readonly: admin ? undefined : 'Only owners and admins change this.',
-				render: () => <WithDatabase s={s}>{(c) => <TunnelAccess c={c} />}</WithDatabase>,
-			},
-		],
+		connect: mysql
+			? []
+			: [
+					{
+						k: 'tunnel',
+						label: `${s.name}: allow developers to connect`,
+						type: 'custom',
+						tip: 'A tunnel gives full access to the data. Owners and admins can always connect; viewers never.',
+						readonly: admin ? undefined : 'Only owners and admins change this.',
+						render: () => <WithDatabase s={s}>{(c) => <TunnelAccess c={c} />}</WithDatabase>,
+					},
+				],
 	}
 }
 

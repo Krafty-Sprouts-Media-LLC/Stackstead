@@ -66,7 +66,7 @@ export function newItems(ctx: {
 			id: 'database',
 			label: 'Database for an app',
 			icon: 'database',
-			line: `PostgreSQL or Redis, as a part of the app. ${where}`,
+			line: `A database, as a part of the app. ${where}`,
 			disabled: dev ?? noServer,
 		},
 	]
