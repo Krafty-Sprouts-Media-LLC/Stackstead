@@ -1,7 +1,7 @@
 // The New menu (redesign/v6 app.js chrome(), ruling 2026-11-26), V7's + beside Find
 // (redesign/v7 views/side7.js): a flat list of what a
-// person can make from anywhere: App, Server, and Database for an app (PostgreSQL or
-// Redis). An item the person may not use stays, greyed, with who can; one that needs a
+// person can make from anywhere: App, Server, and Database for an app (any engine
+// offered). An item the person may not use stays, greyed, with who can; one that needs a
 // server first says so. Each item opens its dialog or its page. Services, Compose files,
 // projects, people and Dokploy imports live on their own pages, not in this menu.
 import { useQuery } from '@tanstack/react-query'
