@@ -87,6 +87,10 @@ type EngineDeps struct {
 	// its preview builder (proto.HelperCaps.PreviewBuilder); a preview is
 	// built nowhere else. Nil: no server does.
 	PreviewBuilder func(server uuid.UUID) bool
+	// ControlMachine says whether a server is the machine the control
+	// server itself runs on: a deploy there takes an instance admin's word
+	// first (servers.control_apps, #1448). Nil: no server is.
+	ControlMachine func(server uuid.UUID) bool
 	Now            func() time.Time
 	Logf           func(string, ...any)
 	// Checks are more pre-deploy checks (image, platform, domains...).
@@ -584,6 +588,9 @@ func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID,
 		}
 		svcs = append(more, svcs...)
 	}
+	if err := e.controlApps(ctx, q, envID); err != nil {
+		return uuid.Nil, req, nil, err
+	}
 	// A database held stopped stays stopped: a deploy would wait for it
 	// to answer (#1034).
 	for _, s := range svcs {
@@ -630,6 +637,39 @@ func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID,
 		return uuid.Nil, req, nil, err
 	}
 	return id, req, ids, nil
+}
+
+// controlApps refuses a deploy to the control server's own machine until an
+// instance admin allowed apps there (#1448): what is deployed is built and
+// run beside the control server and everything it keeps. Every deployment
+// is made through create, so builds, rollbacks, previews and pushes are
+// covered alike.
+func (e *Engine) controlApps(ctx context.Context, q db.Querier, env uuid.UUID) error {
+	if e.d.ControlMachine == nil {
+		return nil
+	}
+	var server uuid.UUID
+	var name string
+	var allowed bool
+	err := q.QueryRow(ctx, `select s.id, s.name, s.control_apps from environments e join servers s on s.id = e.server_id where e.id = $1`, env).Scan(&server, &name, &allowed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // no server yet: other checks say so
+	}
+	if err != nil {
+		return err
+	}
+	if allowed || !e.d.ControlMachine(server) {
+		return nil
+	}
+	return actions.Invalid(name + " is the machine the control server itself runs on. An app deployed there runs beside the control server and everything it keeps, so an instance admin must allow it first: Servers, " + name + ", Settings, Apps on this machine.")
+}
+
+// MayDeploy is the refusal a deploy to env would get before anything else
+// is looked at, for a flow that changes things before it deploys (a
+// restore closes live databases first): nil, or why not, in words for the
+// person.
+func (e *Engine) MayDeploy(ctx context.Context, q db.Querier, env uuid.UUID) error {
+	return e.controlApps(ctx, q, env)
 }
 
 // Start runs a created deployment in the background.

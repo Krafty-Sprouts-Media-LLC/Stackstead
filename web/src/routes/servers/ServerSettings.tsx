@@ -11,6 +11,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import type { Server } from '@/api/types'
+import { useMe } from '@/auth/session'
 import { Confirm } from '@/components/confirm'
 import { gb } from '@/lib/format'
 import type { Line, SettingsSection } from '@/routes/settings/engine'
@@ -43,6 +44,7 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 	const navigate = useNavigate()
 	const admin = atLeast(w.role, 'admin')
 	const owner = w.role === 'owner'
+	const instanceAdmin = !!useMe().data?.user.instanceAdmin
 	const [removing, setRemoving] = useState(false)
 	const [clearing, setClearing] = useState(false)
 	const path = `/api/v1/workspaces/${w.id}/servers/${s.id}`
@@ -161,6 +163,24 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 				await refresh()
 			},
 		},
+		// Only on the machine the control server itself runs on (#1448).
+		...(s.controlMachine
+			? [
+					{
+						k: 'capps',
+						label: 'Apps on this machine',
+						type: 'switch',
+						value: !!s.controlApps,
+						readonly: instanceAdmin ? undefined : 'Only an instance admin allows apps here.',
+						apply: 'now',
+						tip: 'The control server runs on this machine. An app deployed here is built and run beside it and everything it keeps, so deploys are refused until an instance admin allows them. Off stops new deploys; apps already here keep running.',
+						save: async (v) => {
+							await api(`${path}/control-apps`, { method: 'PUT', body: { on: !!v } })
+							await refresh()
+						},
+					} satisfies Line,
+				]
+			: []),
 		{
 			k: 'ssh',
 			label: 'SSH sign-in',

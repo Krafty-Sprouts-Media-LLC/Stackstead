@@ -160,6 +160,7 @@ func RegisterActions(reg *actions.Registry, d ActionDeps) {
 	registerClearDisk(reg, d)
 	registerVolumes(reg, d)
 	registerTerminals(reg, d)
+	registerControlApps(reg)
 	registerRestartProxy(reg, d)
 
 	reg.Register(actions.Definition{

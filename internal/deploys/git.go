@@ -412,7 +412,19 @@ func (e *Engine) OnPush(ctx context.Context, delivery string, p github.Push) ([]
 	}
 	var ids []uuid.UUID
 	queued := 0
+	// An environment that may not take the deploy (#1448) is said in the
+	// push's outcome and left as it is, older pushes of it too; the others
+	// still deploy.
+	var refused []string
 	for _, env := range envs {
+		if err := e.controlApps(ctx, e.d.Pool, env); err != nil {
+			var inv *actions.InvalidError
+			if !errors.As(err, &inv) {
+				return ids, "", err
+			}
+			refused = append(refused, inv.Message)
+			continue
+		}
 		id, isNew, err := e.queuePush(ctx, ws, env, byEnv[env], delivery, p)
 		if err != nil {
 			return ids, "", err
@@ -422,10 +434,20 @@ func (e *Engine) OnPush(ctx context.Context, delivery string, p github.Push) ([]
 			queued++
 		}
 	}
-	if queued == 0 {
-		return ids, "already queued: " + short(p.After) + " is deploying", nil
+	not := ""
+	if len(refused) > 0 {
+		not = "not deployed: " + refused[0]
 	}
-	return ids, fmt.Sprintf("queued %d deployment%s of %s", queued, plural(queued, "", "s"), short(p.After)), nil
+	if len(ids) == 0 {
+		return nil, not, nil
+	}
+	if not != "" {
+		not = "; " + not
+	}
+	if queued == 0 {
+		return ids, "already queued: " + short(p.After) + " is deploying" + not, nil
+	}
+	return ids, fmt.Sprintf("queued %d deployment%s of %s", queued, plural(queued, "", "s"), short(p.After)) + not, nil
 }
 
 // queuePush queues the push's deployment in one environment, or returns

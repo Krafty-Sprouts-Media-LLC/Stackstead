@@ -152,6 +152,12 @@ The helpers on your servers move with it. The helper address is the same domain 
 
 If you set `STACKSTEAD_HELPER_PUBLIC_URL` yourself, that address is kept as you set it and does not move with the dashboard.
 
+## Apps on the control server's own machine
+
+When the machine that runs the control server is also added as a server, an app deployed there is built and run beside the control server and everything it keeps: every workspace's settings and secrets. So deploys to that server are refused until an instance admin allows them: open **Servers**, the server, **Settings**, **Security**, and turn on **Apps on this machine**. A workspace's owner cannot turn it on. Turning it off stops new deploys; apps already there keep running. A server that already had apps when you updated keeps taking deploys.
+
+If other people's workspaces share this Stackstead, keep it off and run apps on other servers.
+
 ## A registry on a private network
 
 The control server reads image registries to check images and watch tags. It refuses registries on private, loopback, link-local or cloud metadata addresses, even when a login is saved, so a typed image name cannot make it call into your network. If your own registry lives on a private network, set `STACKSTEAD_REGISTRY_ALLOW_PRIVATE=1` in the control server's environment and restart it. Only whoever runs the control server can set this; it is off by default.
