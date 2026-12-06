@@ -140,6 +140,13 @@ export type Address =
 			addBack?: string
 	  } & Roled)
 	| ({
+			/** The part's address before its bare one followed production, kept answering until the owner removes it (#1351). */
+			kind: 'kept'
+			host: string
+			note?: undefined
+			addBack?: undefined
+	  } & Roled)
+	| ({
 			kind: 'own'
 			id: string
 			/** Which password it asks for: its own, the app's, or none (#1181). */

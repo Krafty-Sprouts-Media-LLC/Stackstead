@@ -51,6 +51,11 @@ func TestDeployCommand_ExitCodeFollowsResult(t *testing.T) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		w.Header().Set("Content-Type", "application/json")
+		if body["tag"] == "v-busy" {
+			w.WriteHeader(409)
+			_, _ = w.Write([]byte(`{"error":{"code":"deploy_running","message":"A deploy of web is already running. Wait for it to finish, then try again.","deploymentId":"7"},"deploymentId":"7","status":"refused","url":"https://c/w/1/deployments/7"}`))
+			return
+		}
 		if body["tag"] == "v-bad" {
 			w.WriteHeader(422)
 			_, _ = w.Write([]byte(`{"error":{"code":"deploy_failed","message":"web did not answer on port 3000 within 5 min.","detail":"Failed at health."},"url":"https://c/w/1/deployments/2"}`))
@@ -71,6 +76,13 @@ func TestDeployCommand_ExitCodeFollowsResult(t *testing.T) {
 	a, _, errOut := testApp(t, env)
 	if code := run(context.Background(), a, []string{"deploy", "--tag", "v-bad"}); code != 1 || !strings.Contains(errOut.String(), "port 3000") || !strings.Contains(errOut.String(), "deployments/2") {
 		t.Fatalf("failed deploy = %d, %q", code, errOut.String())
+	}
+	// #1341: another deploy running is not a failed deploy: it says nothing
+	// was started and links the running one, and still fails the step.
+	a, _, errOut = testApp(t, env)
+	if code := run(context.Background(), a, []string{"deploy", "--tag", "v-busy"}); code != 1 || strings.Contains(errOut.String(), "failed") ||
+		!strings.Contains(errOut.String(), "Not started: A deploy of web is already running") || !strings.Contains(errOut.String(), "deployments/7") {
+		t.Fatalf("busy deploy = %d, %q", code, errOut.String())
 	}
 	a, _, errOut = testApp(t, map[string]string{})
 	if code := run(context.Background(), a, []string{"deploy", "--tag", "v2"}); code != 2 || !strings.Contains(errOut.String(), "stackstead login") {

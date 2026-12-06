@@ -5,6 +5,7 @@ package backups
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -33,6 +35,9 @@ func registerRunActions(reg *actions.Registry, d *Deps) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			if err := moves.Refuse(ctx, tx, "Backups wait until the move ends.", in.ServiceID); err != nil {
+				return actions.Result{}, err
+			}
 			s := &Scheduler{d: d}
 			list, err := s.attachments(ctx, &c.WorkspaceID, &in.ServiceID)
 			if err != nil {
@@ -40,6 +45,9 @@ func registerRunActions(reg *actions.Registry, d *Deps) {
 			}
 			if len(list) == 0 {
 				return actions.Result{}, actions.Invalid(name + " follows no backup policy. Choose one first.")
+			}
+			if list[0].stopped {
+				return actions.Result{}, actions.Invalid(name + " is stopped, so there is nothing running to copy, and its data cannot change until it starts. Start it again on its Settings to back it up.")
 			}
 			// One Back up now at a time (#1095): while any part of the service
 			// is queued or being copied, a second press starts nothing, even
@@ -205,12 +213,24 @@ func SetSaved(ctx context.Context, q db.Querier, id uuid.UUID, which string, n i
 	return err
 }
 
+// SetSavedObjects records what a MariaDB or MySQL backup held, per
+// database (#96).
+func SetSavedObjects(ctx context.Context, q db.Querier, id uuid.UUID, objects []proto.DBObjects) error {
+	raw, err := json.Marshal(objects)
+	if err != nil {
+		return err
+	}
+	_, err = q.Exec(ctx, `update backup_runs set saved_objects = $2 where id = $1`, id, raw)
+	return err
+}
+
 // SavedOf returns what a run recorded it saved. known is false when the run
 // left no counts (an older backup, or settings).
 func SavedOf(ctx context.Context, q db.Querier, runID uuid.UUID) (proto.BackupSaved, bool, error) {
 	var tables, keys, files *int64
-	err := q.QueryRow(ctx, `select saved_tables, saved_keys, saved_files from backup_runs where id = $1`, runID).
-		Scan(&tables, &keys, &files)
+	var objects []byte
+	err := q.QueryRow(ctx, `select saved_tables, saved_keys, saved_files, saved_objects from backup_runs where id = $1`, runID).
+		Scan(&tables, &keys, &files, &objects)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return proto.BackupSaved{}, false, ErrNotFound
 	}
@@ -229,6 +249,11 @@ func SavedOf(ctx context.Context, q db.Querier, runID uuid.UUID) (proto.BackupSa
 	}
 	if files != nil {
 		s.Files = *files
+	}
+	if len(objects) > 0 {
+		if err := json.Unmarshal(objects, &s.Objects); err != nil {
+			return proto.BackupSaved{}, false, err
+		}
 	}
 	return s, true, nil
 }

@@ -116,12 +116,38 @@ func (r *Reconciler) dbQuery(ctx context.Context, j proto.Job) proto.JobResult {
 		res.DBQuery = r.readQuery(ctx, ex, name, owner, db, j.ID, q)
 		return res
 	case proto.DBQueryTry, proto.DBQueryRun:
+		// Preparing the changer gives it pg_write_all_data again, which a
+		// move's quiet time took away.
+		if app, to, held := r.underLease(q.Database.ServiceID); held {
+			res.DBQuery = &proto.DBQueryResult{Error: app + " is moving to " + to + ". Database changes open again when the move ends."}
+			return res
+		}
 		res.DBQuery = changeQuery(ctx, ex, name, owner, db, j.ID, q.SQL, q.Mode == proto.DBQueryTry, changeTimeout(q.TimeoutMs))
 		return res
 	case proto.DBQueryCheck:
 		c, err := checkDatabase(ctx, ex, name, db, j.ID)
 		if err != nil {
 			return fail("Could not check the database: %v", err)
+		}
+		// A part's other databases are checked too (#733), their tables and
+		// sequences named database/name.
+		for _, other := range q.Database.Also {
+			if !userNameRe.MatchString(other) {
+				return fail("The part names a database Stackstead does not make: %q.", other)
+			}
+			o, err := checkDatabase(ctx, ex, name, other, j.ID)
+			if err != nil {
+				return fail("Could not check the database %s: %v", other, err)
+			}
+			for _, t := range o.Tables {
+				t.Name = other + "/" + t.Name
+				c.Tables = append(c.Tables, t)
+			}
+			for _, x := range o.Sequences {
+				x.Name = other + "/" + x.Name
+				c.Sequences = append(c.Sequences, x)
+			}
+			c.Views += o.Views
 		}
 		res.DBQuery = &proto.DBQueryResult{Check: c}
 		return res

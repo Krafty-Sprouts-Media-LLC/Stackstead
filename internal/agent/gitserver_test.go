@@ -22,6 +22,8 @@ type gitServer struct {
 	mu       sync.Mutex
 	requests []string // each request's address, with its query
 	authed   []bool   // whether each carried the right token
+
+	bare, gitBin string // the served repository, and git
 }
 
 // newGitServer makes a repository with one commit per map of files (each
@@ -57,6 +59,13 @@ func newGitServer(t *testing.T, token string, commits ...map[string]string) *git
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 				t.Fatal(err)
 			}
+			if target, ok := strings.CutPrefix(content, "symlink:"); ok {
+				// A symlink, as a pull request can commit one.
+				if err := os.Symlink(target, p); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
 			if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -67,6 +76,7 @@ func newGitServer(t *testing.T, token string, commits ...map[string]string) *git
 	}
 	git(root, "clone", "-q", "--bare", work, "repo.git")
 	bare := filepath.Join(root, "repo.git")
+	s.bare, s.gitBin = bare, gitBin
 	// GitHub lets a client fetch any commit it can reach by its hash.
 	git(bare, "config", "uploadpack.allowAnySHA1InWant", "true")
 	git(bare, "config", "http.receivepack", "false")
@@ -100,4 +110,44 @@ func (s *gitServer) seen() ([]string, []bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.requests...), append([]bool(nil), s.authed...)
+}
+
+// craft writes a commit whose root tree has exactly entries, in the order
+// given by git's sorting, even ones no git client would make: "a" a link
+// and "a/b" a file is a tree with "a" twice. "symlink:" values are links.
+// It returns the commit's hash; it is on no branch.
+func (s *gitServer) craft(t *testing.T, entries map[string]string) string {
+	t.Helper()
+	run := func(stdin string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command(s.gitBin, args...)
+		cmd.Dir = s.bare
+		cmd.Stdin = strings.NewReader(stdin)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com", "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	blob := func(content string) string { return run(content, "hash-object", "-w", "--stdin") }
+	var root []string
+	subs := map[string][]string{}
+	for name, content := range entries {
+		mode := "100644"
+		if target, ok := strings.CutPrefix(content, "symlink:"); ok {
+			mode, content = "120000", target
+		}
+		line := mode + " blob " + blob(content) + "\t"
+		if dir, file, ok := strings.Cut(name, "/"); ok {
+			subs[dir] = append(subs[dir], line+file)
+			continue
+		}
+		root = append(root, line+name)
+	}
+	for dir, lines := range subs {
+		root = append(root, "040000 tree "+run(strings.Join(lines, "\n")+"\n", "mktree")+"\t"+dir)
+	}
+	tree := run(strings.Join(root, "\n")+"\n", "mktree")
+	return run("", "commit-tree", tree, "-m", "crafted")
 }

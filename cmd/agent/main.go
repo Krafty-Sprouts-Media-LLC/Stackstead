@@ -34,6 +34,7 @@ commands:
   run       stay connected to the control server [--state DIR]
   names     answer app names for the web proxy (the stackstead-names service) [--table PATH]
   files     file operation inside a volume (run by the helper's Files container only)
+  move end  end a move's quiet time on this server, when Stackstead cannot (as root) [--state DIR]
   version   print the version
 `
 
@@ -58,6 +59,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runLoop(args[1:], stderr)
 	case "names":
 		return serveNames(args[1:], stderr)
+	case "move":
+		return moveCmd(args[1:], os.Stdin, stdout, stderr)
 	case "files":
 		// Runs inside the helper's short-lived Files container, not on the host.
 		return agent.RunFilesCommand(args[1:], os.Stdin, stdout, stderr)
@@ -65,6 +68,26 @@ func run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], usage)
 		return 2
 	}
+}
+
+// moveCmd runs "move end": the way out of a move's quiet time on this
+// server while Stackstead cannot be reached (#546).
+func moveCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != "end" {
+		_, _ = fmt.Fprint(stderr, "usage: agent move end [--state DIR]\n")
+		return 2
+	}
+	fs := flag.NewFlagSet("move end", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	state := fs.String("state", agent.DefaultStateDir, "where the helper keeps its identity")
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		_, _ = fmt.Fprintln(stderr, "Run this as root.")
+		return 1
+	}
+	return agent.MoveEnd(context.Background(), *state, stdin, stdout, time.Now())
 }
 
 func join(args []string, stdout, stderr io.Writer) int {
@@ -201,14 +224,20 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 		err = d.Ping(ctx)
 	}
 	walg := &agent.WALG{Dir: filepath.Join(state, "walg")}
+	var walls *agent.Walls
 	if d != nil {
 		d.WALSpoolRoot = agent.DefaultWALSpoolRoot
+		// Previews' walls (#1306): iptables, as Docker writes its own.
+		walls = &agent.Walls{Run: agent.ExecCommand, Restore: agent.IptablesRestore,
+			IPv6: agent.HostHasIPv6, DisableIPv6: agent.DisableBridgeIPv6}
+		d.Walls = walls
 	}
 	if err != nil {
 		logger.Printf("Docker is not available (%v), so this server cannot run apps. Install it with the Add server command.", err)
 		return nil, ""
 	}
 	version, _ := d.Version(ctx)
+	d.NoPreviews = agent.NoPreviewsWhy(version) // Docker 26 or newer runs previews
 	rec, err := agent.NewReconciler(d, state)
 	if err == nil {
 		proxy := &agent.Proxy{Driver: d, Resolve: d.Resolve}
@@ -217,14 +246,20 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 		// Builds wait for the control server's limits; until they arrive the
 		// builder refuses, and it starts its container when they do.
 		rec.Builder = &agent.Builder{Driver: d, Logf: logger.Printf, OldDocker: agent.OldDocker(version)}
+		rec.PreviewBuilder = agent.NewPreviewBuilder(d, logger.Printf)
+		rec.WallsLost = walls.Lost
 		rec.Restic = &agent.Restic{Driver: d}
 		rec.WALG, rec.WALSpoolRoot = walg, agent.DefaultWALSpoolRoot
 		// Databases' spooled changes go to their storage from here, outside
 		// their containers.
 		go rec.RunSender(ctx, 10*time.Second)
+		// Out-of-memory kills inside parts and across the server (#306): the
+		// containers' cgroup counters, the kernel log and the server's count.
+		oom := &agent.OOMWatch{Targets: d.Running, Kmsg: agent.OpenKmsg(logger.Printf), Capped: rec.PartCapped, Logf: logger.Printf}
+		rec.OOM = oom
 		// How each copy ended comes from Docker's own events (exit code and
 		// the out-of-memory flag); restart counts are the fallback.
-		go d.FollowExits(ctx, rec.Exited, logger.Printf)
+		go d.FollowExits(ctx, func(e docker.Exit) { rec.Exited(e); oom.Exited(e) }, oom.OnOOM, logger.Printf)
 	}
 	if err != nil {
 		logger.Printf("Could not load what this server should run: %v", err)

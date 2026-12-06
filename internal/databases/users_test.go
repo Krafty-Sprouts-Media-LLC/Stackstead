@@ -7,6 +7,7 @@ package databases_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -31,9 +32,21 @@ type helper struct {
 	starting  bool // make, ensure and prove find PostgreSQL still starting up
 	dropErr   string
 	offline   bool
+	// made, when set, remembers the users made, so a second make of one
+	// finds its name taken, as a server would; slow holds each job a while
+	// before it is answered, so two callers overlap.
+	made map[string]bool
+	slow time.Duration
+	// dbs, when set, are the server's databases: a make on databases not
+	// kept finds one already there taken (SCHEMATA), as the helper does.
+	dbs map[string]bool
 }
 
 func (h *helper) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
+	h.mu.Lock()
+	slow := h.slow
+	h.mu.Unlock()
+	time.Sleep(slow)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.offline {
@@ -45,12 +58,21 @@ func (h *helper) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(prot
 	switch {
 	case h.starting && u.Op != proto.DBUserDrop:
 		res.OK, res.DBUser.Starting, res.Message = false, true, "starting"
-	case u.Op == proto.DBUserMake && h.taken[u.User]:
+	case u.Op == proto.DBUserMake && (h.taken[u.User] || h.made[u.User]):
 		res.OK, res.DBUser.Taken, res.Message = false, true, "taken"
+	case u.Op == proto.DBUserMake && h.dbs != nil && !u.KeptDatabases && slices.ContainsFunc(u.Databases, func(d string) bool { return h.dbs[d] }):
+		res.OK, res.DBUser.Taken, res.Message = false, true, "a database of that name already exists"
+	case u.Op == proto.DBUserMake && h.made != nil:
+		h.made[u.User] = true
 	case u.Op == proto.DBUserProve && h.signInErr != "":
 		res.OK, res.DBUser.Error = false, h.signInErr
 	case u.Op == proto.DBUserDrop && h.dropErr != "":
 		res.OK, res.DBUser.Error = false, h.dropErr
+	}
+	if res.OK && h.dbs != nil && (u.Op == proto.DBUserMake || u.Op == proto.DBUserEnsure) {
+		for _, d := range u.Databases {
+			h.dbs[d] = true
+		}
 	}
 	return res, nil
 }

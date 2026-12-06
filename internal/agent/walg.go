@@ -26,6 +26,7 @@ import (
 	"crypto/hkdf"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -65,7 +66,8 @@ func WALGKey(workspaceKey []byte, serviceID string) ([]byte, error) {
 
 // WALGEnv is the environment WAL-G runs with to send one database's files:
 // where to (the storage and the prefix), the storage's keys and the
-// database's key. It is given to the WAL-G process only.
+// database's key. WALG.Push and WALG.Run write all but PATH and HOME to a
+// settings file for the one run (#251); a one-off gets them in its secret file.
 func WALGEnv(key []byte, storage proto.Repo, prefix, home string) ([]string, error) {
 	if len(key) != WALGKeySize {
 		return nil, fmt.Errorf("the WAL-G key must be %d bytes", WALGKeySize)
@@ -599,8 +601,13 @@ func (w *WALG) Ready() bool {
 func (w *WALG) Push(ctx context.Context, env []string, file string) error {
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, w.Bin(), "wal-push", file)
-	cmd.Env = env
+	cfg, plain, done, err := w.configFile(env)
+	if err != nil {
+		return err
+	}
+	defer done()
+	cmd := exec.CommandContext(cctx, w.Bin(), "--config", cfg, "wal-push", file)
+	cmd.Env = plain
 	cmd.Dir = filepath.Dir(file)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -617,8 +624,13 @@ func (w *WALG) Push(ctx context.Context, env []string, file string) error {
 // environment, and gives what it wrote to stdout. A command that fails
 // gives the end of what it wrote to stderr.
 func (w *WALG) Run(ctx context.Context, env []string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, w.Bin(), args...)
-	cmd.Env = env
+	cfg, plain, done, err := w.configFile(env)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	cmd := exec.CommandContext(ctx, w.Bin(), append([]string{"--config", cfg}, args...)...)
+	cmd.Env = plain
 	cmd.Dir = os.TempDir()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -626,6 +638,56 @@ func (w *WALG) Run(ctx context.Context, env []string, args ...string) ([]byte, e
 		return stdout.Bytes(), fmt.Errorf("%w: %s", err, lastLine(stderr.String()))
 	}
 	return stdout.Bytes(), nil
+}
+
+// configFile writes WAL-G's settings from env (the storage, its keys and
+// the database's key) to a file only root can read, for one run, and gives
+// its path, the environment left (PATH and HOME only) and a func that
+// removes it. The key never rides in a process's environment, where a
+// process listing of the server could show it (#251).
+func (w *WALG) configFile(env []string) (path string, plain []string, done func(), err error) {
+	m := map[string]string{}
+	for _, kv := range env {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		if k == "PATH" || k == "HOME" {
+			plain = append(plain, kv)
+			continue
+		}
+		m[k] = v
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	defer clear(raw)
+	dir := w.Dir
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	f, err := os.CreateTemp(dir, ".walg-*.json")
+	if err != nil {
+		return "", nil, nil, fmt.Errorf("could not write WAL-G's settings: %w", err)
+	}
+	path = f.Name()
+	done = func() { _ = os.Remove(path) }
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		done()
+		return "", nil, nil, err
+	}
+	if _, err := f.Write(raw); err != nil {
+		_ = f.Close()
+		done()
+		return "", nil, nil, err
+	}
+	if err := f.Close(); err != nil {
+		done()
+		return "", nil, nil, err
+	}
+	return path, plain, done, nil
 }
 
 // lastLine is the last line of out that says something, at most 400 bytes.

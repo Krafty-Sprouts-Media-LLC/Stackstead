@@ -31,6 +31,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -64,13 +65,18 @@ type Check struct {
 
 // member is one service a restore copies.
 type member struct {
-	Live    uuid.UUID         `json:"live"`
-	Copy    uuid.UUID         `json:"copy"`
-	Name    string            `json:"name"`
-	Kind    string            `json:"kind"`
-	Engine  string            `json:"engine,omitempty"`
-	User    string            `json:"user,omitempty"`   // a Postgres database's user and
-	DBName  string            `json:"dbName,omitempty"` // database; empty means app
+	Live   uuid.UUID `json:"live"`
+	Copy   uuid.UUID `json:"copy"`
+	Name   string    `json:"name"`
+	Kind   string    `json:"kind"`
+	Engine string    `json:"engine,omitempty"`
+	User   string    `json:"user,omitempty"`   // a Postgres database's user and
+	DBName string    `json:"dbName,omitempty"` // database; empty means app
+	// Also are a PostgreSQL part's other databases (#733), restored with it.
+	Also []string `json:"also,omitempty"`
+	// Kept are those of Also the restore point does not hold: the copy got
+	// their live data, again just before Apply (#733 review).
+	Kept    []string          `json:"kept,omitempty"`
 	Parts   []string          `json:"parts"`
 	Points  map[string]string `json:"points"`  // part -> snapshot
 	Volumes map[string]string `json:"volumes"` // live volume -> the copy's new one
@@ -99,6 +105,19 @@ type restoreDetail struct {
 	// named moment's name.
 	Point  string `json:"point,omitempty"`
 	Moment string `json:"moment,omitempty"`
+	// BackupSettings are the main member's settings in the backup, read
+	// while the copies are made so the page can show them against today's
+	// before Apply (#1098). Empty when settings are not restored or could
+	// not be read.
+	BackupSettings json.RawMessage `json:"backupSettings,omitempty"`
+	// Closed is set just before Apply's last copy closes the live databases
+	// a restore point lacks, and cleared once they are open again, so a
+	// control server that restarts in between still opens them (#733
+	// review 4).
+	Closed bool `json:"closed,omitempty"`
+	// Move is the move these copies are for (#546): they run on the server
+	// it moves to, and only the move removes them.
+	Move *uuid.UUID `json:"move,omitempty"`
 }
 
 // Restore is one restore as people see it. The password is never here.
@@ -127,7 +146,12 @@ type Restore struct {
 	// Point is backup, second or moment; Moment is the named moment's name.
 	Point  string `json:"point"`
 	Moment string `json:"moment,omitempty"`
-	detail restoreDetail
+	// Settings are the settings Apply would change, the backup's against
+	// today's, one per setting (#1098); null when they are not known.
+	Settings []deploys.StagedChange `json:"settings"`
+	detail   restoreDetail
+	// over restores files over the copy's volumes (a move's last copy).
+	over bool
 }
 
 const restoreCols = `id, workspace_id, service_id, storage_id, point_at, parts, state, copies, checks, detail, address, username, error, created_at, updated_at`
@@ -173,11 +197,74 @@ func GetRestore(ctx context.Context, q db.Querier, ws, id uuid.UUID) (Restore, e
 	if err := q.QueryRow(ctx, `select environment_id from services where workspace_id = $1 and id = $2`, ws, x.ServiceID).Scan(&x.EnvironmentID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return x, err
 	}
+	if len(x.detail.BackupSettings) > 0 && len(x.detail.Members) > 0 {
+		var today json.RawMessage
+		if err := q.QueryRow(ctx, `select settings from services where id = $1`, x.detail.Members[0].Live).Scan(&today); err == nil {
+			x.Settings = settingsChanges(today, x.detail.BackupSettings)
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return x, err
+		}
+	}
 	ps, err := plan(ctx, q, x)
 	for _, p := range ps {
 		x.Deploys = append(x.Deploys, p.id)
 	}
 	return x, err
+}
+
+// settingsChanges lists where a backup's settings differ from today's, as
+// Apply would put them back. A database's own settings count one by one
+// (database.version), without its timeline, which names its history and
+// never a setting people chose.
+func settingsChanges(today, backup json.RawMessage) []deploys.StagedChange {
+	// Both read over the defaults, as a deploy reads them: a setting left
+	// out is its default, not a change.
+	now, then := services.Defaults(), services.Defaults()
+	if json.Unmarshal(today, &now) != nil || json.Unmarshal(backup, &then) != nil {
+		return nil
+	}
+	nowDB, thenDB := now.Database, then.Database
+	now.Database, then.Database = nil, nil
+	out := deploys.SettingChanges(now, then)
+	if out == nil {
+		out = []deploys.StagedChange{}
+	}
+	var a, b map[string]json.RawMessage
+	_ = json.Unmarshal(nowDB, &a)
+	_ = json.Unmarshal(thenDB, &b)
+	delete(a, "timeline")
+	delete(b, "timeline")
+	var keys []string
+	for k := range a {
+		keys = append(keys, k)
+	}
+	for k := range b {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range slices.Compact(keys) {
+		if string(a[k]) == string(b[k]) {
+			continue
+		}
+		c := deploys.StagedChange{Kind: deploys.KindSettings, Target: "database." + k, Change: "changed", Before: plain(a[k]), After: plain(b[k])}
+		switch {
+		case a[k] == nil:
+			c.Change = "added"
+		case b[k] == nil:
+			c.Change = "deleted"
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// plain shows a JSON value as words: strings without quotes.
+func plain(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	return string(raw)
 }
 
 func (d *Deps) setState(ctx context.Context, id uuid.UUID, state, errMsg string) {
@@ -217,6 +304,9 @@ var restoredSuffix = regexp.MustCompile(`-r[a-z]{6}$`)
 // prefix or the suffixes earlier applies added.
 func volumeBase(env uuid.UUID, name string) string {
 	b := strings.TrimPrefix(name, deploys.VolumeName(env, ""))
+	if proto.IsAnonVolume(b) {
+		b = "data-" + b[:12] // an adopted volume, named as its restored copies are (#227)
+	}
 	for restoredSuffix.MatchString(b) {
 		b = restoredSuffix.ReplaceAllString(b, "")
 	}
@@ -271,7 +361,7 @@ func (d *Deps) newMember(ctx context.Context, q db.Querier, c actions.Call, live
 	m := member{Live: live, Copy: uuid.Must(uuid.NewV7()), Name: name, Kind: kind, Parts: parts, Points: map[string]string{}, Volumes: map[string]string{}}
 	if kind == "database" {
 		ds, _ := databaseSettings(ctx, q, live)
-		m.Engine, m.User, m.DBName = ds.Engine, ds.User, ds.DBName
+		m.Engine, m.User, m.DBName, m.Also = ds.Engine, ds.User, ds.DBName, ds.Databases
 	}
 	ds, err := deploys.RunningOf(ctx, q, d.Box, live)
 	if err != nil {
@@ -280,12 +370,18 @@ func (d *Deps) newMember(ctx context.Context, q db.Querier, c actions.Call, live
 	if ds == nil {
 		return member{}, actions.Invalid(name + " has not been deployed yet, so there is nothing to make a copy of.")
 	}
-	for _, v := range ds.Volumes {
-		m.Volumes[v.Volume] = v.Volume + "-r" + suffix
-	}
 	var env uuid.UUID
 	if err := q.QueryRow(ctx, `select environment_id from services where id = $1`, live).Scan(&env); err != nil {
 		return member{}, err
+	}
+	for _, v := range ds.Volumes {
+		m.Volumes[v.Volume] = v.Volume + "-r" + suffix
+		if v.Adopted && proto.IsAnonVolume(v.Volume) {
+			// An adopted volume has Docker's own 64-character name: its copy
+			// gets a short name of the environment's, which the part's
+			// setting can hold once it is applied (#227).
+			m.Volumes[v.Volume] = deploys.VolumeName(env, "data-"+v.Volume[:12]+"-r"+suffix)
+		}
 	}
 	slack := pointWindow
 	if in.pitr() {
@@ -439,7 +535,8 @@ func (d *Deps) restoreJob(ctx context.Context, x Restore, b *proto.BackupJob) (p
 	if err != nil {
 		return proto.JobResult{}, err
 	}
-	wrapped, err := d.WrappedFor(ctx, x.WorkspaceID, x.detail.Server)
+	// The current generation: restic opens every point, old or new, with it.
+	wrapped, err := d.CurrentWrap(ctx, x.WorkspaceID, x.detail.Server)
 	if err != nil {
 		return proto.JobResult{}, err
 	}
@@ -519,6 +616,29 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 			}
 		}
 	}
+	// The backup's settings, read now so the page shows what Apply would
+	// change (#1098). A failed read only leaves them unshown: Apply reads
+	// them again and stops there if it still cannot.
+	if main := x.detail.Members[0]; main.Points[PartSettings] != "" {
+		if res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: main.Points[PartSettings], Parts: []string{PartSettings}}); err == nil {
+			var part struct {
+				Settings json.RawMessage `json:"settings"`
+			}
+			if json.Unmarshal(res.Backup.Settings, &part) == nil && len(part.Settings) > 0 {
+				x.detail.BackupSettings = part.Settings
+				// Written only while it is still preparing, as every step here is.
+				if raw, err := json.Marshal(x.detail); err == nil {
+					if _, err := d.Pool.Exec(ctx, `update restores set detail = $2, updated_at = $3 where id = $1 and state = 'preparing'`, id, raw, d.now()); err != nil {
+						d.logf("backups: restore %s: %v", id, err)
+					}
+				}
+			}
+		} else if ctx.Err() != nil {
+			return // stopped: Stop cleans up
+		} else {
+			d.logf("backups: restore %s: could not read the backup's settings: %v", id, err)
+		}
+	}
 	// The copies start, as the live services run, on the restore's network.
 	for _, m := range x.detail.Members {
 		live, err := deploys.RunningOf(ctx, d.Pool, d.Box, m.Live)
@@ -543,7 +663,8 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 		return // stopped meanwhile: Stop cleans up
 	}
 	var checks []Check
-	for _, m := range x.detail.Members {
+	keptAny := false
+	for i, m := range x.detail.Members {
 		up := d.waitRunning(ctx, x.detail.Server, m.Copy)
 		if m.Kind == "app" {
 			c := Check{Name: m.Name + " starts and passes its health check", OK: up == ""}
@@ -563,10 +684,22 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 		case m.Engine == "postgres" && m.Points[PartDatabase] != "":
 			res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
 				Database: m.liveRef(), Into: &proto.RestoreTarget{Database: m.ref()}})
-			if err != nil {
+			switch {
+			case err != nil && res.Backup != nil && len(res.Backup.Stopped) > 0:
+				// A database this point lacks keeps its live data, which a
+				// stopped part cannot give (#733 review).
+				names := res.Backup.Stopped
+				its := map[bool]string{true: "its", false: "their"}[len(names) == 1]
+				c.Detail = m.Name + " is stopped, so " + strings.Join(names, ", ") + " cannot keep " + its +
+					" live data. Start " + m.Name + " first, then restore again."
+			case err != nil:
 				c.Detail = sentence(err)
-			} else {
+			default:
 				c.OK, c.Detail = true, counts(res.Backup.Tables)
+				if len(res.Backup.Kept) > 0 {
+					c.Detail += " " + KeptWords(res.Backup.Kept)
+					x.detail.Members[i].Kept, keptAny = res.Backup.Kept, true
+				}
 				// How the tables' owners came back, said before Apply (#1268).
 				if o, ok := ownersCheck(m.Name, res.Backup); ok {
 					checks = append(checks, c)
@@ -583,6 +716,24 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 					}
 				}
 			}
+		case databases.MySQLLike(m.Engine) && m.Points[PartDatabase] != "":
+			// The apps' users are made again in the copy, so they sign in as
+			// before once it takes the part's place (#96, #1442.5).
+			users, err := databases.MySQLRestoreUsers(ctx, d.Pool, d.Box, m.Live)
+			if err == nil {
+				var res proto.JobResult
+				res, err = d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
+					Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}, Users: users}})
+				if err == nil {
+					c.OK, c.Detail = true, counts(res.Backup.Tables)
+					if why := ObjectsDiffer(objectsOf(res.Backup), savedOf(ctx, d.Pool, m.Points[PartDatabase])); why != "" {
+						c.OK, c.Detail = false, sentence(errors.New(why))
+					}
+				}
+			}
+			if err != nil {
+				c.Detail = sentence(err)
+			}
 		case proto.RedisLike(m.Engine):
 			res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
 				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}}})
@@ -595,6 +746,12 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 			c.OK, c.Detail = true, "Running."
 		}
 		checks = append(checks, c)
+	}
+	if keptAny {
+		// Apply brings their newest live data into the copy again.
+		if _, err := d.Pool.Exec(ctx, `update restores set detail = $2, updated_at = $3 where id = $1 and state = 'checking'`, id, mustJSON(x.detail), d.now()); err != nil {
+			d.logf("backups: restore %s: %v", id, err)
+		}
 	}
 	address := ""
 	var isTest bool
@@ -614,6 +771,15 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 	}
 }
 
+// KeptWords says which databases of a PostgreSQL part a restore point does
+// not hold, so they keep their data (#733 review).
+func KeptWords(names []string) string {
+	if len(names) == 1 {
+		return names[0] + " is not in this backup; it keeps its data."
+	}
+	return strings.Join(names, ", ") + " are not in this backup; they keep their data."
+}
+
 // savedKeysOf is how many keys the backup at snapshot held, or -1 when it
 // is not known (an older backup).
 func savedKeysOf(ctx context.Context, q db.Querier, snapshot string) int64 {
@@ -623,6 +789,28 @@ func savedKeysOf(ctx context.Context, q db.Querier, snapshot string) int64 {
 		return -1
 	}
 	return *n
+}
+
+// savedOf is what the backup run that made snapshot recorded it saved, or
+// nil when it recorded nothing.
+func savedOf(ctx context.Context, q db.Querier, snapshot string) *proto.BackupSaved {
+	var id uuid.UUID
+	if err := q.QueryRow(ctx, `select id from backup_runs where snapshot_id = $1 order by queued_at desc limit 1`, snapshot).Scan(&id); err != nil {
+		return nil
+	}
+	s, known, err := SavedOf(ctx, q, id)
+	if err != nil || !known {
+		return nil
+	}
+	return &s
+}
+
+// objectsOf is what a MariaDB or MySQL restore found, per database.
+func objectsOf(b *proto.BackupResult) []proto.DBObjects {
+	if b == nil || b.Saved == nil {
+		return nil
+	}
+	return b.Saved.Objects
 }
 
 // OwnersNoneWords is the sentence for a PostgreSQL restore whose tables came
@@ -745,6 +933,10 @@ func (d *Deps) discard(ctx context.Context, id uuid.UUID) {
 	if len(x.detail.Previous) > 0 {
 		return // live services use these volumes now
 	}
+	// A failed Apply's last copy may have left the kept databases closed.
+	if x.detail.Closed {
+		d.reopenKept(ctx, x)
+	}
 	if _, err := d.Pool.Exec(ctx, `delete from services where id = any($1) and restore_of is not null`, ids); err != nil {
 		d.logf("backups: restore %s: could not remove its copies: %v", id, err)
 		return
@@ -776,7 +968,8 @@ func (d *Deps) removeVolumes(ctx context.Context, ws, server uuid.UUID, vols []s
 
 // cleanCopies discards copies left ready or failed for over 24 hours.
 func (d *Deps) cleanCopies(ctx context.Context, now time.Time) error {
-	rows, err := d.Pool.Query(ctx, `select id, workspace_id, service_id from restores where state in ('ready', 'failed') and created_at < $1`, now.Add(-copyTTL))
+	rows, err := d.Pool.Query(ctx, `select id, workspace_id, service_id from restores where state in ('ready', 'failed') and created_at < $1
+		and detail->>'move' is null`, now.Add(-copyTTL))
 	if err != nil {
 		return err
 	}
@@ -813,6 +1006,9 @@ func (d *Deps) cleanCopies(ctx context.Context, now time.Time) error {
 func (d *Deps) startRestore(ctx context.Context, tx pgx.Tx, c actions.Call, in *restoreInput) (uuid.UUID, string, error) {
 	name, kind, err := serviceOf(ctx, tx, c, in.ServiceID)
 	if err != nil {
+		return uuid.Nil, "", err
+	}
+	if err := moves.Refuse(ctx, tx, "Restores wait until the move ends.", in.ServiceID); err != nil {
 		return uuid.Nil, "", err
 	}
 	switch in.Point {
@@ -932,7 +1128,7 @@ func (d *Deps) startRestore(ctx context.Context, tx pgx.Tx, c actions.Call, in *
 // ref names the member's copy for a helper job, with the live database's
 // user and database (the copy runs with the same settings).
 func (m member) ref() *proto.DBRef {
-	return databases.Ref(m.Copy.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName})
+	return databases.Ref(m.Copy.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName, Databases: m.Also})
 }
 
 // liveRef is the live database a copy is restored beside: the helper reads
@@ -942,7 +1138,7 @@ func (m member) liveRef() *proto.DBRef {
 	if m.Live == uuid.Nil {
 		return nil
 	}
-	return databases.Ref(m.Live.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName})
+	return databases.Ref(m.Live.String(), databases.Settings{Engine: m.Engine, User: m.User, DBName: m.DBName, Databases: m.Also})
 }
 
 // databaseSettings reads a database service's own settings, which sit

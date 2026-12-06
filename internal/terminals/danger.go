@@ -256,6 +256,8 @@ func checkFor(i Info) DangerContext {
 		return DangerContext{Client: danger.ClientPsql}
 	case databases.RedisLike(i.Engine):
 		return DangerContext{Client: danger.ClientRedis}
+	case databases.MySQLLike(i.Engine):
+		return DangerContext{Client: danger.ClientMySQL}
 	}
 	return DangerContext{Client: danger.ClientShell, Volumes: i.Volumes}
 }

@@ -8,7 +8,12 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
 func (s *server) mountDomains(h func(string, http.HandlerFunc)) {
@@ -17,6 +22,12 @@ func (s *server) mountDomains(h func(string, http.HandlerFunc)) {
 		return ws(func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, name, status, path) })
 	}
 	h("GET /api/v1/workspaces/{ws}/services/{id}/addresses", ws(s.serviceAddresses))
+	// Moving production moves addresses (#1351): the list of what moves, with
+	// its hash, then the move, which carries the hash back (owner only).
+	h("GET /api/v1/workspaces/{ws}/projects/{id}/production-move", ws(s.productionMovePlan))
+	h("POST /api/v1/workspaces/{ws}/projects/{id}/production-move", act("project.production.move", 200, map[string]string{"id": "projectId"}))
+	// A kept address (#1351), removed by the owner, body {"host": name}.
+	h("POST /api/v1/workspaces/{ws}/services/{id}/kept-addresses/remove", act("address.kept.remove", 200, map[string]string{"id": "serviceId"}))
 	h("POST /api/v1/workspaces/{ws}/services/{id}/domains", act("domain.add", 201, map[string]string{"id": "serviceId"}))
 	h("DELETE /api/v1/workspaces/{ws}/domains/{id}", act("domain.remove", 200, map[string]string{"id": "id"}))
 	h("PUT /api/v1/workspaces/{ws}/domains/{id}/upload-limit", act("domain.upload_limit", 200, map[string]string{"id": "id"})) // #726
@@ -77,6 +88,11 @@ func (s *server) serviceAddresses(w http.ResponseWriter, r *http.Request) {
 			addRedirect(item, target, main)
 		}
 		items = append(items, item)
+	}
+	// Kept addresses (#1351): the part's old address before the bare one
+	// followed the production mark, answering as the Stackstead address does.
+	for _, k := range domains.KeptHosts(ctx, s.Pool, x) {
+		items = append(items, map[string]any{"host": k, "kind": "kept", "role": domains.RoleServes, "removable": true})
 	}
 	// Which password each address asks for, from the same source as its
 	// route, a restore copy's included (#1185).
@@ -141,4 +157,30 @@ func addRedirect(item map[string]any, target, main string) {
 		return
 	}
 	item["waitingFor"] = main
+}
+
+// productionMovePlan is what moving an app's production mark to the copy
+// ?to= would change (#1351): addresses, DNS records, certificates and own
+// domains, with the hash the move must carry back. Owners only, as the move.
+func (s *server) productionMovePlan(w http.ResponseWriter, r *http.Request) {
+	if !actorFrom(r).Role.AtLeast(tenancy.RoleOwner) {
+		WriteError(w, actions.ErrForbidden, s.Logf)
+		return
+	}
+	project, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, projects.ErrNotFound, s.Logf)
+		return
+	}
+	to, err := uuid.Parse(r.URL.Query().Get("to"))
+	if err != nil {
+		WriteError(w, actions.Invalid("Choose the copy to make production."), s.Logf)
+		return
+	}
+	plan, err := domains.PlanProductionMove(r.Context(), s.Pool, net.DefaultResolver, workspaceFrom(r), project, to)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, plan)
 }

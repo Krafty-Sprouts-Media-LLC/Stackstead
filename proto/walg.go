@@ -3,6 +3,7 @@ package proto
 import (
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -126,11 +127,44 @@ func WALPrefix(serviceID, generation string) string {
 	return "stackstead/wal/" + serviceID + "/" + generation
 }
 
+// WALPrefixKey is WALPrefix written with generation keyGen of the
+// workspace's backup key (#251): generation 1 is WALPrefix itself, so
+// nothing written before key generations moves; a later one adds /g<n>.
+// A WAL file is read with the key of the generation its prefix names.
+func WALPrefixKey(serviceID, generation string, keyGen int) string {
+	if keyGen <= 1 {
+		return WALPrefix(serviceID, generation)
+	}
+	return WALPrefix(serviceID, generation) + "/g" + strconv.Itoa(keyGen)
+}
+
+// KeyGenOf is the backup key generation a WAL prefix was written with: 1
+// for a prefix with no /g<n>.
+func KeyGenOf(prefix string) int {
+	i := strings.LastIndex(prefix, "/g")
+	if i < 0 {
+		return 1
+	}
+	n, err := strconv.Atoi(prefix[i+2:])
+	if err != nil || n < 2 {
+		return 1
+	}
+	return n
+}
+
 // ValidWALPrefix reports whether prefix is a generation's place for the
-// database serviceID, so a helper never runs WAL-G on another place.
+// database serviceID, with or without a key generation's /g<n>, so a
+// helper never runs WAL-G on another place.
 func ValidWALPrefix(prefix, serviceID string) bool {
 	gen, ok := strings.CutPrefix(prefix, "stackstead/wal/"+serviceID+"/")
-	return ok && ValidTimeline(serviceID) && ValidTimeline(gen)
+	if !ok || !ValidTimeline(serviceID) {
+		return false
+	}
+	if tl, kg, has := strings.Cut(gen, "/g"); has {
+		n, err := strconv.Atoi(kg)
+		return err == nil && n >= 2 && strconv.Itoa(n) == kg && ValidTimeline(tl)
+	}
+	return ValidTimeline(gen)
 }
 
 // Base backups and removal of a generation (Phase 9 point-in-time, task 2).
@@ -150,6 +184,15 @@ const (
 	// the copy starts. The live database is never touched.
 	JobPITRRestore JobKind = "pitrRestore"
 )
+
+// PITRPart is one key generation's place in a restore (#251): its WAL-G
+// prefix and the workspace key of that generation, wrapped to the helper.
+// The helper derives the database's WAL-G key from it and fetches what
+// that prefix holds with that key alone.
+type PITRPart struct {
+	Prefix  string `json:"prefix"`
+	Wrapped []byte `json:"wrapped"`
+}
 
 // PITRJob is what a base backup or a removal needs, beside BackupJob's Repo,
 // Wrapped and (for a base backup) Database.
@@ -172,6 +215,12 @@ type PITRJob struct {
 	// moment is in. Nothing after it is fetched, so a copy never holds a
 	// change the window did not promise.
 	LastFile string `json:"lastFile,omitempty"`
+	// Parts is a restore's places, one for each backup key generation its
+	// changes were written with, oldest first (#251). Each file is fetched
+	// from the part that holds it, with that part's key. Prefix and
+	// BackupJob.Wrapped are the first part, for a helper from before key
+	// generations.
+	Parts []PITRPart `json:"parts,omitempty"`
 }
 
 // walSegment is a WAL file's name: timeline, log and segment, in hex.

@@ -134,6 +134,18 @@ export function zoneName() {
 	return `UTC${m > 0 ? '+' : '−'}${h}${r ? `:${String(r).padStart(2, '0')}` : ''}`
 }
 
+/**
+ * A clock time as the V7 drawings write it: "9:24 PM" today, "3 Dec, 9:24 PM"
+ * on another day (#947 review).
+ */
+export function clockWhen(iso: string, now = new Date()): string {
+	const d = new Date(iso)
+	const t = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
+	return d.toDateString() === now.toDateString()
+		? t
+		: `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${t}`
+}
+
 /** A local clock time: "14:32". */
 export function clock(iso: string): string {
 	return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
@@ -180,3 +192,13 @@ export function localLogLines(lines: string[], createdAt: string): string[] {
 
 /** The first line of a log taken out of the page: it says whose clock the times are on. */
 export const LOCAL_TIMES_NOTE = () => `# Times are in your local time (${zoneName()}).`
+
+/** A volume's name as people read it: an anonymous one's first 12 characters (#227). */
+export function shortVolume(name: string): string {
+	return /^[0-9a-f]{64}$/.test(name) ? `${name.slice(0, 12)}…` : name
+}
+
+/** A day as lists say it: "3 Oct". */
+export function day(iso: string): string {
+	return new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' })
+}

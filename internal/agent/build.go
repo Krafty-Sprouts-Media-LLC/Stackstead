@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -70,6 +71,9 @@ type ImageBuild struct {
 	// Plan is a Railpack build plan; set, the image is built from it with
 	// Railpack's frontend instead of from the Dockerfile.
 	Plan string
+	// NoCache: no step reads the build cache (an outside pull request's
+	// preview, #1306).
+	NoCache bool
 }
 
 // paths returns the build folder and the Dockerfile as real paths, refusing
@@ -139,8 +143,11 @@ func Clone(ctx context.Context, dst string, j proto.BuildJob, log func(string)) 
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return err
 	}
-	st := filesystem.NewStorage(osfs.New(gitDir), cache.NewObjectLRUDefault())
-	repo, err := git.Init(st, osfs.New(dst))
+	// Both are bound to their folder: a symlink in the repository can't make
+	// the checkout read or write anywhere else on the server (owner's review
+	// of #1403, 2).
+	st := filesystem.NewStorage(osfs.New(gitDir, osfs.WithBoundOS()), cache.NewObjectLRUDefault())
+	repo, err := git.Init(st, osfs.New(dst, osfs.WithBoundOS()))
 	if err != nil {
 		return err
 	}
@@ -170,6 +177,11 @@ func Clone(ctx context.Context, dst string, j proto.BuildJob, log func(string)) 
 	if err := wt.Checkout(&git.CheckoutOptions{Hash: plumbing.NewHash(j.Commit), Force: true}); err != nil {
 		return sentence("Could not check out commit " + short + ": " + scrub(err.Error(), j) + ".")
 	}
+	// What is checked out is exactly the commit asked for (#1306 review of
+	// #1378, 4): never a branch or a ref that moved.
+	if head, err := repo.Head(); err != nil || head.Hash().String() != strings.ToLower(j.Commit) {
+		return sentence("The checkout is not commit " + short + ", so nothing was built.")
+	}
 	// Git keeps a pointer to its data in the checkout; the data goes away,
 	// and the build folder holds the commit's files only. (Git never tracks
 	// a .git of its own, so this is never one of them.)
@@ -177,10 +189,42 @@ func Clone(ctx context.Context, dst string, j proto.BuildJob, log func(string)) 
 		return err
 	}
 	log(fmt.Sprintf("Checked out commit %s in %.1f s.", short, time.Since(start).Seconds()))
+	if j.Preview {
+		// A pull request's files are read on the server before they reach
+		// the walled builder (Railpack's plan, the checks below): none may
+		// lead outside the checkout.
+		if err := linksInside(dst); err != nil {
+			return err
+		}
+	}
 	if err := checkUnfetched(dst, j.Context, log); err != nil {
 		return err
 	}
 	return nil
+}
+
+// linksInside refuses a checkout with a symlink that leads outside it, or
+// to nothing (which a later write could follow out), as the kernel would
+// follow it now.
+func linksInside(dst string) error {
+	root, err := filepath.EvalSymlinks(dst)
+	if err != nil {
+		return err
+	}
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.Type()&fs.ModeSymlink == 0 {
+			return err
+		}
+		rel, _ := filepath.Rel(root, path)
+		real, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return sentence("The link " + filepath.ToSlash(rel) + " in this pull request leads to nothing, so its preview was not built. Remove it, or point it at a file in the repository.")
+		}
+		if in, rerr := filepath.Rel(root, real); rerr != nil || in == ".." || strings.HasPrefix(in, ".."+string(filepath.Separator)) {
+			return sentence("The link " + filepath.ToSlash(rel) + " in this pull request leads outside the repository, so its preview was not built. Remove it, or point it at a file in the repository.")
+		}
+		return nil
+	})
 }
 
 // cloneError says in plain words why a fetch failed, without the token or
@@ -267,6 +311,9 @@ func (b *Builder) buildkitSolve(ctx context.Context, req ImageBuild, line func(s
 	}
 	if req.Platform != "" {
 		attrs["platform"] = req.Platform
+	}
+	if req.NoCache {
+		attrs["no-cache"] = "" // no step reads the cache
 	}
 	if req.Target != "" && req.Plan == "" {
 		attrs["target"] = req.Target // one Dockerfile, a stage per part (#714)
@@ -515,6 +562,19 @@ func (r *Reconciler) build(ctx context.Context, j proto.Job, logs func(proto.Job
 		return fail(sentence("The build job did not say what to build. Update the control server."))
 	}
 	b := r.Builder
+	if bj.Preview {
+		// A preview builds only in the preview builder, never in the app
+		// builder (#1306, decision 0019 "Builds").
+		b = r.PreviewBuilder
+		if b == nil {
+			return fail(sentence("This server can't build previews: its helper has no preview builder. Update the helper."))
+		}
+		if bj.Push != nil {
+			return fail(sentence("A preview's image is never pushed to a registry. Update the control server."))
+		}
+	} else if bj.NoCache {
+		return fail(sentence("Only a preview builds without the build cache. Update the control server."))
+	}
 	if b == nil {
 		return fail(sentence("This server is not set up for builds: its helper could not reach Docker when it started."))
 	}
@@ -529,6 +589,16 @@ func (r *Reconciler) build(ctx context.Context, j proto.Job, logs func(proto.Job
 		return fail(err)
 	}
 	defer release()
+	if bj.Preview {
+		if bj.NoCache {
+			// BuildKit's no-cache leaves cache mounts (RUN --mount=type=cache)
+			// readable: an outside build starts from an empty cache.
+			b.markDirty()
+		}
+		if err := b.clean(ctx); err != nil {
+			return fail(err)
+		}
+	}
 	secrets := []string{bj.Token}
 	for _, v := range bj.Secrets {
 		secrets = append(secrets, v)
@@ -550,7 +620,13 @@ func (r *Reconciler) build(ctx context.Context, j proto.Job, logs func(proto.Job
 	}
 	ib := ImageBuild{
 		Dir: src, Dockerfile: bj.Dockerfile, Target: bj.Target, Context: bj.Context, Tag: bj.Tag,
-		Args: bj.Args, Secrets: bj.Secrets, Platform: bj.Platform,
+		Args: bj.Args, Secrets: bj.Secrets, Platform: bj.Platform, NoCache: bj.NoCache,
+	}
+	if bj.NoCache {
+		// An outside pull request's build leaves nothing in the cache for
+		// another preview to read: the builder has one slot, so all of it
+		// is this build's or older and goes (decision 0019, "Builds").
+		defer b.dropCache(context.WithoutCancel(ctx), out.line)
 	}
 	if bj.Builder == "railpack" {
 		plan, err := b.RailpackPlan(ctx, ib, out.line)

@@ -30,6 +30,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -62,6 +63,7 @@ const (
 	EndOldHelper = "old-helper" // the server's helper is older than terminals
 	EndTooMany   = "too-many"   // 3 open already
 	EndPage      = "page"       // the page closed
+	EndMoving    = "moving"     // a move locked the database's app (#546)
 )
 
 // Hub carries messages and frames to helpers (fleet.Hub).
@@ -141,6 +143,12 @@ type Manager struct {
 	Max     time.Duration // zero means MaxFor
 	Recheck time.Duration // zero means RecheckEvery
 	Logf    func(string, ...any)
+	// ControlMachine says whether a server is the machine the control
+	// server itself runs on. A shell there reaches the control server's own
+	// settings, and with them every workspace's data, so its server terminal
+	// needs an instance admin as well as the workspace's owner (#1445).
+	// Nil means no server is.
+	ControlMachine func(server uuid.UUID) bool
 
 	reg      *actions.Registry
 	mu       sync.Mutex
@@ -269,9 +277,7 @@ func (m *Manager) resolve(ctx context.Context, q db.Querier, a actions.Actor, ws
 		var server *uuid.UUID
 		var serverName *string
 		err = q.QueryRow(ctx, `select p.name, e.name, e.server_id, srv.name,
-				e.id = coalesce(p.production_env_id,
-					(select e2.id from environments e2 where e2.project_id = p.id
-					 order by lower(e2.name) = 'production' desc, e2.created_at, e2.id limit 1))
+				e.id is not distinct from p.production_env_id
 			from environments e join projects p on p.id = e.project_id
 			left join servers srv on srv.id = e.server_id and srv.removed_at is null
 			where e.id = $1`, s.EnvironmentID).Scan(&info.App, &info.Environment, &server, &serverName, &info.Production)
@@ -297,8 +303,23 @@ func (m *Manager) refuse(ctx context.Context, q db.Querier, a actions.Actor, inf
 	if info.Kind == proto.TermServer && a.Role != tenancy.RoleOwner {
 		return &Refusal{Reason: EndAccess, Words: "Only owners can open a terminal on a server. Your role is " + string(a.Role) + "."}
 	}
+	if info.Kind == proto.TermServer && !a.InstanceAdmin && m.ControlMachine != nil && m.ControlMachine(info.ServerID) {
+		return &Refusal{Reason: EndAccess, Words: info.ServerName + " also runs the control server, so only an instance admin can open a terminal on it. Terminals in its apps are not affected."}
+	}
 	if !a.Role.AtLeast(tenancy.RoleDeveloper) {
 		return &Refusal{Reason: EndAccess, Words: "Opening a terminal in an app needs the developer role or higher. Your role is " + string(a.Role) + "."}
+	}
+	// A database terminal runs as the database's main user, which a move's
+	// quiet time cannot stop: what it wrote would be lost (#546). The
+	// recheck ends one that is open when the move starts.
+	if info.Kind == proto.TermPart && info.Engine != "" {
+		l, err := moves.OfServices(ctx, q, info.ServiceID)
+		if err != nil {
+			return &Refusal{Reason: EndFailed, Words: "Could not check " + info.Part + " just now. Try again in a moment."}
+		}
+		if l != nil {
+			return &Refusal{Reason: EndMoving, Words: l.Say("The database terminal opens again when the move ends.")}
+		}
 	}
 	var on bool
 	var by *string
@@ -460,6 +481,9 @@ func (s *Session) openMessage(t Target) proto.TermOpen {
 			o.Client = proto.TermPsql
 		case databases.Redis, databases.Valkey:
 			o.Client = proto.TermRedis
+		case databases.MariaDB, databases.MySQL:
+			o.Client = proto.TermMySQL
+			o.Database = &proto.DBRef{ServiceID: o.ServiceID, Engine: s.Info.Engine}
 		default:
 			o.Client = proto.TermShell
 		}
@@ -610,6 +634,8 @@ func endPhrase(reason string) string {
 		return "nothing was running"
 	case EndPage:
 		return "the page closed"
+	case EndMoving:
+		return "the app started moving"
 	}
 	return "it could not start"
 }
@@ -637,6 +663,8 @@ func (m *Manager) wordsFor(i Info, reason, detail string) string {
 		return "Nothing is running, so there is nothing to open a shell in."
 	case EndPage:
 		return pageWords
+	case EndMoving:
+		return detail
 	}
 	w := "The terminal could not start on " + i.ServerName + "."
 	if detail != "" {
@@ -810,7 +838,11 @@ func (m *Manager) CheckNow(ctx context.Context) {
 			continue
 		}
 		if r := m.stillAllowed(ctx, s); r != nil {
-			s.end(r.Reason, m.wordsFor(s.Info, r.Reason, ""), true)
+			detail := ""
+			if r.Reason == EndMoving {
+				detail = r.Words // the move's own words
+			}
+			s.end(r.Reason, m.wordsFor(s.Info, r.Reason, detail), true)
 		}
 	}
 }

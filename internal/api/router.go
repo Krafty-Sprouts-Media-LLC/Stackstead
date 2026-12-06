@@ -32,7 +32,9 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/investigate"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/mcp"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/movecheck"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/previews"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
@@ -92,6 +94,9 @@ type Deps struct {
 	// Gate says when the rules that judge from the control server wait
 	// (it is cut off); nil means they never do.
 	Gate *alerts.Gate
+	// ControlMachine is the control server's own machine and its samples
+	// (#827); nil turns its figures off.
+	ControlMachine *ControlMachine
 	// Platform backs up the control server itself; nil turns its API off.
 	Platform *backups.Platform
 	// Tunnels relays database tunnels; it enables the tunnel endpoint.
@@ -114,6 +119,9 @@ type Deps struct {
 	// LogJobs runs log search jobs on helpers (the deploy engine); it
 	// enables searching kept output.
 	LogJobs LogJobs
+	// Moves checks a move of an app to another server (#546); nil turns
+	// the check off.
+	Moves *movecheck.Checker
 	// OwnLog is the control server's own log (#880); nil answers that none
 	// is kept. OwnSecrets are the secrets the control server is started
 	// with (its database password, its master key), hidden in it as well as
@@ -160,6 +168,9 @@ type Deps struct {
 	// HelperAnswersIn is how long a connected server's helper took to answer
 	// the last ping (nil in tests).
 	HelperAnswersIn func(uuid.UUID) (time.Duration, bool)
+	// ControlMachineServer says whether a server is the machine the control
+	// server itself runs on (#1448). Nil: none is.
+	ControlMachineServer func(uuid.UUID) bool
 	// HelperRefused gives the last time the helper port turned away a
 	// connection from a server's address (#1138); nil in tests.
 	HelperRefused func(context.Context, uuid.UUID) *fleet.Refusal
@@ -241,6 +252,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	registerWorkspaceSettingsActions(d.Actions)
 	registerMemberActions(d.Actions, d.Store)
 	registerPeopleActions(d.Actions, d.Store, publicURL)
+	registerTwoStepOffAction(d.Actions, d.Store, d.Notify, d.Now)
 	projects.RegisterActions(d.Actions)
 	services.RegisterActions(d.Actions)
 	if d.LogJobs != nil {
@@ -301,6 +313,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	h("GET /api/v1/me", s.requireSession(false, s.me))
 	h("POST /api/v1/me/2fa/begin", s.requireSession(false, s.begin2FA))
 	h("POST /api/v1/me/2fa/confirm", s.requireSession(false, s.confirm2FA))
+	h("POST /api/v1/me/2fa/disable", s.requireSession(false, s.disable2FA))
+	h("POST /api/v1/me/email/code", s.requireSession(false, s.sendEmailCode))
+	h("POST /api/v1/me/email/confirm", s.requireSession(false, s.confirmEmail))
 	h("GET /api/v1/invites/{token}", s.inviteInfo)
 	h("POST /api/v1/invites/accept", s.acceptInvite)
 	h("GET /api/v1/admin/workspaces", s.requireSession(false, s.requireInstanceAdmin(s.listWorkspaces)))
@@ -338,13 +353,25 @@ func NewRouter(d Deps) *http.ServeMux {
 		ghAccess := &github.Access{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient}
 		services.RegisterSourceActions(d.Actions, ghAccess)
 		apps.RegisterActions(d.Actions, d.Box, ghAccess)
+		var pushPreviews previews.Push
+		if d.Engine != nil {
+			pushPreviews = func(ctx context.Context, server uuid.UUID) {
+				if err := d.Engine.PushDesired(ctx, server, nil); err != nil {
+					d.Logf("could not update server %s: %v", server, err)
+				}
+			}
+		}
+		previews.RegisterActions(d.Actions, d.Box, ghAccess.PreviewsMissing, pushPreviews)
+		s.mountPreviews(h)
 		s.mountApps(h, ghAccess)
 		s.mountGitHub(h)
 		s.mountSources(h)
 		// GitHub's deliveries carry no session and are let in by their
 		// signature alone, so this address is not behind jsonOnly.
 		hook := &github.Webhook{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient, Handler: d.GitHubHandler,
-			AccessLost: services.SourceAccessLost, AccessRestored: services.SourceAccessRestored, Logf: d.Logf}
+			AccessLost: services.SourceAccessLost, AccessRestored: services.SourceAccessRestored, Logf: d.Logf,
+			// A pull request delivery only marks it to be read (#1306).
+			PullRequest: previews.Nudge}
 		// A push whose commit asks not to deploy goes in the trigger log.
 		if sk, ok := d.GitHubHandler.(interface {
 			OnSkipped(context.Context, db.Querier, github.Push) error
@@ -425,6 +452,8 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	s.mountServiceMetrics(h)
 	s.mountDatabaseTools(h)
+	s.mountDatabaseMore(h)
+	s.mountMoves(h)
 	s.mountPITR(h)
 	s.mountDatabaseUsers(h)
 	s.mountDatabaseUpgrades(h)
@@ -444,6 +473,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	s.mountOwnLogs(h)
 	if d.Control != nil {
 		s.mountControl(h)
+	}
+	if d.ControlMachine != nil {
+		s.mountControlMachine(h)
 	}
 	if d.HelperUpdates != nil {
 		s.mountHelperUpdates(h)

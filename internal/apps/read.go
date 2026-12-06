@@ -76,6 +76,9 @@ type files struct {
 	dockerfiles []string
 	env         string
 	all         map[string]bool
+	// label reads a file the tree holds for what is only said, never
+	// made: one that fails is nil and fails nothing (#1005 review).
+	label func(string) []byte
 }
 
 func scan(paths []string) files {
@@ -153,6 +156,9 @@ func Read(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	if p.Todo == nil {
 		p.Todo = []string{}
 	}
+	if p.Shared, _ = sharedVars(p); p.Shared == nil {
+		p.Shared = []SharedVar{}
+	}
 	return p, err
 }
 
@@ -183,6 +189,16 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		if err != nil && !errors.Is(err, ErrNoFile) && !github.IsNotFound(err) {
 			readErr = err
 		}
+		if err != nil {
+			return nil
+		}
+		return b
+	}
+	f.label = func(p string) []byte {
+		if !f.all[p] || ctx.Err() != nil {
+			return nil
+		}
+		b, err := r.File(ctx, repo.InstallationID, repo.FullName, repo.DefaultBranch, p)
 		if err != nil {
 			return nil
 		}
@@ -381,7 +397,8 @@ func appImage(image string) bool {
 // localhost, is a host.
 func registryHost(image string) (string, string) {
 	first, rest, ok := strings.Cut(strings.ToLower(image), "/")
-	if ok && (strings.ContainsAny(first, ".:") || first == "localhost") {
+	// A registry given by a variable (${REGISTRY:-ghcr.io}) is a host too.
+	if ok && (strings.ContainsAny(first, ".:") || first == "localhost" || strings.HasPrefix(first, "${")) {
 		return first, rest
 	}
 	return "", strings.ToLower(image)
@@ -417,8 +434,10 @@ func ownImage(image, repo string) bool {
 	if label, rest, _ := strings.Cut(host, "."); label == owner && tenantRegistries[rest] && !publicRegistries[host] {
 		return true
 	}
+	// The first namespace is whose it is; a later one (ghcr.io/someone/
+	// acme/web) is the other owner's folder (#1294 low items).
 	segs := strings.Split(rest, "/")
-	return slices.Contains(segs[:len(segs)-1], owner)
+	return len(segs) > 1 && segs[0] == owner
 }
 
 // imagesOnly is what Add an app says when no part is built here and some
@@ -509,6 +528,15 @@ func withComposeVars(env []envLine, parts []Part) []envLine {
 			typedDefaults[n] = append(typedDefaults[n], [2]string{x.Name, d})
 			if d != "" && !services.ReadableAlone(k, e) {
 				unreadable[n] = d
+			}
+		}
+		// A command or entrypoint written with ${NAME} is filled in at each
+		// deploy (#1427): its variables are offered, with the file's default.
+		for _, w := range commandWords(x) {
+			r := services.Interpolate(w, func(string) (string, bool) { return "", false })
+			names = append(names, r.Uses...)
+			for n, d := range r.Defaults {
+				typedDefaults[n] = append(typedDefaults[n], [2]string{x.Name, strings.TrimSpace(d)})
 			}
 		}
 		for _, n := range names {
@@ -602,10 +630,11 @@ func fromDockerfile(p *Proposal, f files, readFile func(string) []byte) Part {
 	if nextJS(base, readFile(path.Join(x.Context, "package.json"))) {
 		x.MemoryMB = 512
 	}
-	x.What = "Built from `" + df + "`"
+	fw := frameworkOf(base, x.Context, f.label)
+	x.What = builtLine(fw, "`"+df+"`")
 	if port > 0 {
 		x.What += fmt.Sprintf(", answers on port %d", port)
-		p.Found = append(p.Found, fmt.Sprintf("Its Dockerfile has it answering on port %d", port))
+		p.Found = append(p.Found, answering(fw, port))
 	} else {
 		p.Found = append(p.Found, "Its Dockerfile names no port. Say which port it answers on.")
 	}
@@ -715,7 +744,18 @@ func markRequired(vars []Var, parts []Part) {
 		if x.Planned == nil || x.madeAs() == KindLeftOut || x.madeAs() == KindDatabase {
 			continue
 		}
-		for _, n := range x.Planned.Settings.RequiredVars {
+		// A command's ${NAME:?message} is required too: Compose refuses to
+		// start without it (#1427).
+		required := slices.Clone(x.Planned.Settings.RequiredVars)
+		for _, w := range commandWords(x) {
+			for _, m := range requiredMessage.FindAllStringSubmatch(w, -1) {
+				required = append(required, m[1])
+				if msg := strings.TrimSpace(m[2]); msg != "" && reason[m[1]] == "" {
+					reason[m[1]] = msg
+				}
+			}
+		}
+		for _, n := range slices.Compact(required) {
 			if x.KeepAs != "" {
 				reqFor[n] = append(reqFor[n], x.Name)
 				continue
@@ -823,6 +863,22 @@ func secretName(name string) bool {
 		}
 	}
 	return false
+}
+
+// commandWords are a part's entrypoint and command when its Compose file
+// writes them to be filled in (#1427).
+func commandWords(x Part) []string {
+	if x.Planned == nil {
+		return nil
+	}
+	var out []string
+	if x.Planned.Settings.FillEntrypoint {
+		out = append(out, x.Planned.Settings.EntrypointWords()...)
+	}
+	if x.Planned.Settings.FillCommand {
+		out = append(out, x.Planned.Settings.CommandWords()...)
+	}
+	return out
 }
 
 // typedVars are the settings a part's Compose file writes with a variable,

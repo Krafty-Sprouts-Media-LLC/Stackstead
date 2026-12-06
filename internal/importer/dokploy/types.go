@@ -19,6 +19,7 @@ type Environment struct {
 	EnvironmentID string       `json:"environmentId"`
 	Name          string       `json:"name"`
 	Env           string       `json:"env"`
+	IsDefault     bool         `json:"isDefault"`
 	Applications  []ServiceRef `json:"applications"`
 	Compose       []ServiceRef `json:"compose"`
 	Postgres      []ServiceRef `json:"postgres"`

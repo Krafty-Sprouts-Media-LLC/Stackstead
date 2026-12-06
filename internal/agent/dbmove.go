@@ -27,6 +27,14 @@ func (r *Reconciler) dbMove(ctx context.Context, j proto.Job) proto.JobResult {
 	if m == nil || m.From.Engine != "postgres" || !m.RoomOnly && m.Into.Engine != "postgres" {
 		return fail("Only a PostgreSQL database can be moved.")
 	}
+	if !pgIdentRe.MatchString(m.From.PGName()) {
+		return fail("The database's name has characters Stackstead does not write into commands.")
+	}
+	for _, n := range m.From.Also {
+		if !userNameRe.MatchString(n) {
+			return fail("The part names a database Stackstead does not make: %q.", n)
+		}
+	}
 	ex, ok := r.Driver.(ContainerExec)
 	if !ok {
 		return fail("This helper cannot reach into containers.")
@@ -64,47 +72,72 @@ func (r *Reconciler) move(ctx context.Context, ex ContainerExec, from, into stri
 	}
 	// The roles the old version's tables are owned by (or granted to) are
 	// made in the new one first, with their passwords, so the owners and
-	// the app's logins come over too (#808).
+	// the app's logins come over too (#808). Every database of the part is
+	// read for them, and moved (#733).
+	if err := pgEnsureAlso(ctx, execIn(ex, from), m.From.PGUser(), m.From.PGName(), m.From.Also); err != nil {
+		return "Nothing was moved: " + err.Error()
+	}
+	names := m.From.PGAll()
 	var schema bytes.Buffer
 	var schemaErr error
-	if se, err := ex.ExecIn(ctx, from, []string{"pg_dump", "-U", m.From.PGUser(), "-d", m.From.PGName(), "--schema-only"}, nil, &schema); err != nil {
-		schemaErr = errors.New(strings.TrimSpace(lastLines(se, 3) + " " + err.Error()))
+	for _, n := range names {
+		if se, err := ex.ExecIn(ctx, from, []string{"pg_dump", "-U", m.From.PGUser(), "-d", n, "--schema-only"}, nil, &schema); err != nil && schemaErr == nil {
+			schemaErr = errors.New(strings.TrimSpace(lastLines(se, 3) + " " + err.Error()))
+		}
 	}
 	flags, owners := pgKeepOwners(ctx, execIn(ex, into), m.Into.PGUser(), m.Into.PGName(), schema.Bytes(), schemaErr, execIn(ex, from), m.From.PGUser())
-	load := func(flags []string) (se, dumpErr string, err error) {
-		pr, pw := io.Pipe()
-		dumped := make(chan string, 1)
-		go func() {
-			se, err := ex.ExecIn(ctx, from, []string{"pg_dump", "-U", m.From.PGUser(), "-d", m.From.PGName(), "--format=custom"}, nil, pw)
-			_ = pw.CloseWithError(err)
-			if err != nil {
-				dumped <- strings.TrimSpace(lastLines(se, 5) + " " + err.Error())
-				return
+	for i, n := range names {
+		target := m.Into.PGName()
+		if i > 0 {
+			target = n
+			if err := pgMakeDatabase(ctx, execIn(ex, into), m.Into.PGUser(), m.Into.PGName(), n); err != nil {
+				return "The database " + n + " could not be made in the new version, so it was not moved: " + err.Error()
 			}
-			dumped <- ""
-		}()
-		se, err = ex.ExecIn(ctx, into, append([]string{"pg_restore", "-U", m.Into.PGUser(), "-d", m.Into.PGName(),
-			"--single-transaction", "--exit-on-error"}, flags...), pr, io.Discard)
-		_ = pr.CloseWithError(io.ErrClosedPipe)
-		return se, <-dumped, err
-	}
-	se, dumpErr, err := load(flags)
-	// The dump's own error then is no cause: pg_restore stopped reading it.
-	if flags == nil && ownersError(se, err) {
-		// A role the schema names that was missed: the failed try changed
-		// nothing, so the move runs as before #808, without owners.
-		owners = ownersNote{none: ownersFailed(se, err)}
-		se, dumpErr, err = load(noOwnerFlags)
+		}
+		load := func(flags []string) (se, dumpErr string, err error) {
+			pr, pw := io.Pipe()
+			dumped := make(chan string, 1)
+			go func() {
+				se, err := ex.ExecIn(ctx, from, []string{"pg_dump", "-U", m.From.PGUser(), "-d", n, "--format=custom"}, nil, pw)
+				_ = pw.CloseWithError(err)
+				if err != nil {
+					dumped <- strings.TrimSpace(lastLines(se, 5) + " " + err.Error())
+					return
+				}
+				dumped <- ""
+			}()
+			se, err = ex.ExecIn(ctx, into, append([]string{"pg_restore", "-U", m.Into.PGUser(), "-d", target,
+				"--single-transaction", "--exit-on-error"}, flags...), pr, io.Discard)
+			_ = pr.CloseWithError(io.ErrClosedPipe)
+			return se, <-dumped, err
+		}
+		use := flags
+		se, dumpErr, err := load(use)
+		// The dump's own error then is no cause: pg_restore stopped reading it.
+		if use == nil && ownersError(se, err) {
+			// A role the schema names that was missed: the failed try changed
+			// nothing, so this database moves as before #808, without owners.
+			if owners.none == "" {
+				owners = ownersNote{none: ownersFailed(se, err)}
+			}
+			se, dumpErr, err = load(noOwnerFlags)
+		}
+		which := ""
+		if len(names) > 1 {
+			which = " (the database " + n + ")"
+		}
+		// A load that fails stops reading the dump, whose stream then breaks:
+		// that is not the cause. Any other dump error is.
+		if dumpErr != "" && (err == nil || !pipeClosed(dumpErr)) {
+			*note = owners
+			return "The dump of the old version failed" + which + ", so nothing was restored: " + dumpErr
+		}
+		if err != nil {
+			*note = owners
+			return "The new version did not take the dump" + which + ", so nothing was restored: " + strings.TrimSpace(lastLines(se, 5)+" "+err.Error())
+		}
 	}
 	*note = owners
-	// A load that fails stops reading the dump, whose stream then breaks:
-	// that is not the cause. Any other dump error is.
-	if dumpErr != "" && (err == nil || !pipeClosed(dumpErr)) {
-		return "The dump of the old version failed, so nothing was restored: " + dumpErr
-	}
-	if err != nil {
-		return "The new version did not take the dump, so nothing was restored: " + strings.TrimSpace(lastLines(se, 5)+" "+err.Error())
-	}
 	return ""
 }
 
@@ -113,7 +146,7 @@ func (r *Reconciler) move(ctx context.Context, ex ContainerExec, from, into stri
 func (r *Reconciler) moveRoom(ctx context.Context, ex ContainerExec, name string, db proto.DBRef) string {
 	var out strings.Builder
 	if _, err := ex.ExecIn(ctx, name, []string{"psql", "-X", "-tA", "-U", db.PGUser(), "-d", db.PGName(), "-c",
-		"/* stackstead */ select pg_database_size(current_database())"}, nil, &out); err != nil {
+		"/* stackstead */ select sum(pg_database_size(datname)) from pg_database where datname = any(string_to_array('" + strings.Join(db.PGAll(), ",") + "', ','))"}, nil, &out); err != nil {
 		return "Could not measure the database: " + err.Error()
 	}
 	size, _ := strconv.ParseInt(strings.TrimSpace(out.String()), 10, 64)

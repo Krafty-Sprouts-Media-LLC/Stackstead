@@ -23,11 +23,17 @@ type fakeDBUsers struct {
 	done    chan databases.PasswordChange
 	retried []uuid.UUID
 	retry   error
+	given   []uuid.UUID
 }
 
 func (f *fakeDBUsers) Retry(_ context.Context, _, _, app uuid.UUID) error {
 	f.retried = append(f.retried, app)
 	return f.retry
+}
+
+func (f *fakeDBUsers) Give(_ context.Context, _, _, app uuid.UUID) error {
+	f.given = append(f.given, app)
+	return nil
 }
 
 func (f *fakeDBUsers) ChangePassword(_ context.Context, pc databases.PasswordChange) {

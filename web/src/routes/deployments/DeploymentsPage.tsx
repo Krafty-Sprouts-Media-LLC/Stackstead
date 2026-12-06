@@ -165,9 +165,7 @@ export function DeploymentsPage() {
 									>
 										<AppTile name={d.projectName} row />
 										<b className="font-semibold group-hover:text-brand">
-											{d.environmentName === 'production'
-												? d.projectName
-												: `${d.projectName} · ${d.environmentName}`}
+											{d.environmentProduction ? d.projectName : `${d.projectName} · ${d.environmentName}`}
 										</b>
 									</Go>
 								),

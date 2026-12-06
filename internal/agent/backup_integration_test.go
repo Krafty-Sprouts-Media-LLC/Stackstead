@@ -307,3 +307,51 @@ func TestRestoreKeepsTheAppsOwnRoles(t *testing.T) {
 		})
 	}
 }
+
+// #546: a move's last copy restores over the copy's volume: changed files
+// come back as backed up, and files the backup lacks are removed.
+func TestRestoreOverACopyAgainstS3(t *testing.T) {
+	w := newRealWorld(t)
+	ctx := context.Background()
+	stamp := time.Now().Format("150405")
+	vol, copyVol := "ss-vol-ov-"+stamp, "ss-vol-ov-"+stamp+"-r1"
+	t.Cleanup(func() {
+		_ = w.d.RemoveVolume(context.Background(), vol)
+		_ = w.d.RemoveVolume(context.Background(), copyVol)
+	})
+	if err := w.d.Pull(ctx, "busybox:1.37", nil); err != nil {
+		t.Fatal(err)
+	}
+	run := func(v, script string) string {
+		var out bytes.Buffer
+		if err := w.d.EnsureVolume(ctx, v, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.d.RunOnce(ctx, docker.OneShot{Image: "busybox:1.37", Cmd: []string{"sh", "-c", script},
+			Mounts: []docker.Mount{{Volume: v, Target: "/v"}}}, nil, &out); err != nil {
+			t.Fatalf("%s: %v", script, err)
+		}
+		return strings.TrimSpace(out.String())
+	}
+	run(vol, "mkdir -p /v/up && echo new > /v/up/a.txt && echo kept > /v/b.txt")
+	// The copy holds an earlier state: a changed file and one since removed.
+	run(copyVol, "mkdir -p /v/up && echo old > /v/up/a.txt && echo gone > /v/up/removed.txt")
+	if res := w.job(t, proto.JobStorageCheck, proto.BackupJob{}); !res.OK {
+		t.Fatalf("storage check: %s", res.Message)
+	}
+	res := w.job(t, proto.JobBackup, proto.BackupJob{Parts: []string{"volumes"}, Volumes: []string{vol}, Tags: []string{"service:svc-ov"}})
+	if !res.OK {
+		t.Fatalf("backup: %s", res.Message)
+	}
+	r := w.job(t, proto.JobBackupRestore, proto.BackupJob{SnapshotID: res.Backup.SnapshotIDs["volumes"],
+		Into: &proto.RestoreTarget{Over: true, Volumes: map[string]string{vol: copyVol}}})
+	if !r.OK {
+		t.Fatalf("restore over: %s", r.Message)
+	}
+	if got := run(copyVol, "cat /v/up/a.txt /v/b.txt; ls /v/up"); got != "new\nkept\na.txt" {
+		t.Fatalf("the copy after the restore over = %q", got)
+	}
+	if got := run(vol, "cat /v/up/a.txt"); got != "new" {
+		t.Fatalf("the live volume = %q", got)
+	}
+}

@@ -15,6 +15,7 @@ package backups
 import (
 	"cmp"
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,6 +24,13 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+)
+
+// What backup_runs.dump and ServiceCoverage.Dump say (#1428).
+const (
+	DumpDone    = "dump"    // proto.DumpedDump
+	DumpStopped = "stopped" // proto.DumpedStopped
+	DumpMissing = "missing" // asked, and the helper did not: an older helper
 )
 
 // Coverage states.
@@ -61,6 +69,10 @@ type ServiceCoverage struct {
 	SQLite    bool           `json:"sqliteHint"`
 	// LiveDB names the engine whose files a volume holds (#599), or "".
 	LiveDB string `json:"liveDbHint"`
+	// Dump says how the newest volumes backup of a MySQL or MariaDB app
+	// part made its database safe to restore (#1428): DumpDone,
+	// DumpStopped, DumpMissing, or "" for any other part.
+	Dump string `json:"dump"`
 	// Places is where in each storage's bucket its backups are (#1097).
 	Places []Place `json:"places"`
 	// Now is a backup running now, or one started by hand that ended in
@@ -179,6 +191,7 @@ type last struct {
 	firstAt  time.Time
 	sqlite   bool
 	liveDB   string
+	dump     string // of the newest successful volumes run (#1428)
 }
 
 type partKey struct {
@@ -192,7 +205,8 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 	rows, err := q.Query(ctx, `select s.id, s.name, s.kind, coalesce(s.settings->'database'->>'engine', ''), e.project_id, p.name, e.name,
 			coalesce(jsonb_array_length(s.settings->'volumes'), 0), b.parts, bp.id, coalesce(bp.name, ''), coalesce(bp.every, ''), coalesce(bp.hours, 1), coalesce(bp.at, ''),
 			coalesce(bp.at2, ''), coalesce(bp.days, '{}'), coalesce(bp.month_day, 0),
-			coalesce((select array_agg(storage_id order by storage_id) from backup_policy_storages where policy_id = bp.id), '{}')
+			coalesce((select array_agg(storage_id order by storage_id) from backup_policy_storages where policy_id = bp.id), '{}'),
+			(s.kind = 'database' and coalesce((s.settings->>'paused')::boolean, false))
 		from services s join environments e on e.id = s.environment_id join projects p on p.id = e.project_id
 		left join service_backup b on b.service_id = s.id left join backup_policies bp on bp.id = b.policy_id
 		where s.workspace_id = $1 and s.restore_of is null and ($2::uuid is null or s.id = $2)
@@ -207,12 +221,13 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 		parts    []string
 		policy   Policy // its schedule only
 		storages []uuid.UUID
+		stopped  bool
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (svc, error) {
 		var x svc
 		err := r.Scan(&x.c.ServiceID, &x.c.Name, &x.c.Kind, &x.c.Engine, &x.c.ProjectID, &x.c.Project, &x.c.Env, &x.volumes, &x.parts,
 			&x.c.PolicyID, &x.c.Policy, &x.policy.Every, &x.policy.Hours, &x.policy.At,
-			&x.policy.At2, &x.policy.Days, &x.policy.MonthDay, &x.storages)
+			&x.policy.At2, &x.policy.Days, &x.policy.MonthDay, &x.storages, &x.stopped)
 		return x, err
 	})
 	if err != nil {
@@ -220,8 +235,8 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 	}
 
 	runs := map[partKey]*last{}
-	rows, err = q.Query(ctx, `select service_id, storage_id, part, status, reason, finished_at, sqlite, live_db, last_ok, first_at from (
-			select service_id, storage_id, part, status, reason, finished_at, sqlite, live_db,
+	rows, err = q.Query(ctx, `select service_id, storage_id, part, status, reason, finished_at, sqlite, live_db, dump, last_ok, first_at from (
+			select service_id, storage_id, part, status, reason, finished_at, sqlite, live_db, dump,
 				row_number() over w as n,
 				max(finished_at) filter (where status = 'succeeded') over p as last_ok,
 				min(queued_at) over p as first_at
@@ -239,8 +254,8 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 		var at, firstAt time.Time
 		var lastOK *time.Time
 		var sqlite bool
-		var liveDB string
-		if err := rows.Scan(&k.service, &k.storage, &k.part, &status, &reason, &at, &sqlite, &liveDB, &lastOK, &firstAt); err != nil {
+		var liveDB, dump string
+		if err := rows.Scan(&k.service, &k.storage, &k.part, &status, &reason, &at, &sqlite, &liveDB, &dump, &lastOK, &firstAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -251,7 +266,7 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 		}
 		l.statuses = append(l.statuses, status)
 		if status == RunSucceeded && k.part == PartVolumes && len(l.statuses) > 0 && !l.sqliteSeen() {
-			l.sqlite, l.liveDB = sqlite, liveDB
+			l.sqlite, l.liveDB, l.dump = sqlite, liveDB, dump
 		}
 	}
 	rows.Close()
@@ -320,6 +335,9 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 						}
 					}
 				}
+				if l.dump == DumpMissing || (l.dump != "" && c.Dump != DumpMissing) {
+					c.Dump = l.dump
+				}
 				if l.sqlite {
 					c.SQLite = true
 					if c.LiveDB == "" || c.LiveDB == "SQLite" {
@@ -345,6 +363,12 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 		switch {
 		case allHeld:
 			c.State, c.Reason = StateCovered, "Backed up in every storage."
+			if c.Dump == DumpMissing {
+				// Its files were copied while the server ran, with no dump
+				// first: that copy may not start again, so it is not "Covered"
+				// (#1428).
+				c.State, c.Reason = StateFailing, "Its database files were copied while it ran, without a dump first, so this copy may not restore. Update this server's helper: the next backup dumps it first."
+			}
 		case someLate:
 			c.State, c.Reason = StateLate, "Nothing has been backed up recently."
 			if reason != "" {
@@ -359,6 +383,24 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 			}
 		default:
 			c.State, c.Reason = StateFailing, reason
+		}
+		// A database held stopped (#1034) is not copied, and its data cannot
+		// change, so it is not late: it says so instead. A backup that failed
+		// or reached only some storages before it stopped keeps saying so
+		// (#1034 review): stopping it does not make that copy whole.
+		switch {
+		case !x.stopped:
+		case reason != "" && c.State != StateOnePlace:
+			// The last try failed: still failing, however long ago, and
+			// never turned into "late" then "nothing to copy".
+			c.State, c.Reason = StateFailing, strings.TrimSpace(reason+" It is stopped now, so nothing is copied until it starts again.")
+		case c.State == StateFailing || c.State == StateOnePlace:
+			c.Reason = strings.TrimSpace(c.Reason + " It is stopped now, so nothing is copied until it starts again.")
+		default:
+			c.State, c.Reason = StateNone, "It is stopped, so nothing is copied until it starts again; its newest copy is from before it stopped."
+			if c.LastOK == nil {
+				c.Reason = "It is stopped and was not backed up before; nothing is copied until it starts again."
+			}
 		}
 		out = append(out, c)
 	}

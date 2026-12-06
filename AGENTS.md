@@ -40,6 +40,7 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 
 **Projects, services and variables**
 - `internal/projects`: projects, environments, and who may see them.
+- `internal/previews`: a preview copy of an app for each pull request (#1306, decision 0014): an app's preview rules, and the previews.
 - `internal/services`: apps and databases, deploy groups, and required variables.
 - `internal/variables`: environment variables and secrets in three layers, sealed at rest and masked in any text.
 - `internal/databases`: managed PostgreSQL and Redis, and the owner's timed change windows.
@@ -68,10 +69,14 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 - `internal/agent`: the helper's code: joining, running jobs, and sending metrics.
 - `internal/install`: serves the install script, the internal CA certificate and the helper binaries.
 - `internal/backups`: backups of services: where they go, when they run, what they keep; the helpers run restic.
+- `internal/rehearsal`: checks a rehearsed rebuild of the control server on a spare machine and writes the report the owner keeps; it only reads (#1307).
 - `internal/logs`: searches a service's kept output on its helper, with every line cleaned first.
 - `internal/logkeep`: keeps lines on disk, a day file each, and searches them: services' output on a helper, and the control server's and each helper's own log.
 - `internal/loglevel`: works out how serious a line of app output is.
-- `internal/metrics`: stores the samples helpers send and answers range queries for the charts.
+- `internal/metrics`: stores the samples helpers send, and the control server's samples of its own machine, and answers range queries for the charts.
+- `internal/machine`: reads the machine it runs on (CPU, memory, disk, network); the helper and the control server both use it.
+- `internal/moves`: the record of moving an environment to another server (#546) and the lock that holds its backups, deploys, restores and database work while it moves.
+- `internal/movecheck`: the check before a move starts: room on the new server, storage, what is under way, the quiet time's estimate, and a look inside the databases on the old one.
 - `internal/alerts`: one row per problem, said through the notification outbox.
 - `internal/notify`: email and Telegram messages in the four-field style.
 
@@ -83,6 +88,7 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 - `internal/config`: the control server's settings, read from environment variables.
 - `internal/db`: the PostgreSQL pool and the embedded SQL migrations.
 - `internal/secrets`: seals small secrets with the master key (AES-256-GCM).
+- `internal/controlsecrets`: lists every kind of secret the control server keeps sealed, for masking its own log and for a rehearsal to open.
 - `internal/update`: the control server's self-update: versions, signed manifests and the root one-shot that applies them.
 
 ### How a deploy travels
@@ -103,7 +109,7 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 | Helper | The small program on each server (package `agent`). |
 | Control server | The machine running Stackstead itself. |
 | Deployment | One release of a service. |
-| Activity | The audit log of every change. |
+| Activity | The audit log of every change, and of who read or downloaded Stackstead's own logs. |
 
 Never say "agent", "node" or "container" in the default UI.
 
@@ -122,7 +128,7 @@ Further rules:
 - No em dashes in UI copy.
 
 ## Hard rules
-- **One write path.** State changes go through `actions.Registry.Execute`. Handlers never write tables directly. Exempt: sessions, helper hello and metrics ingest, and the signed-out paths (first-time setup, helper join and spending a password link), which still write Activity.
+- **One write path.** State changes go through `actions.Registry.Execute`. Handlers never write tables directly. Exempt: sessions, helper hello and metrics ingest, the Activity records of who read or downloaded Stackstead's own logs (#880; they change nothing), and the signed-out paths (first-time setup, helper join and spending a password link), which still write Activity.
 - **Workspace scoping.** Every query on a workspace-owned table filters by `workspace_id`. Cross-workspace access returns *not found*.
 - **Secrets.**
   - Never logged, never returned after creation, never sent to an AI model.

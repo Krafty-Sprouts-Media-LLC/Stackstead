@@ -57,6 +57,41 @@ func NewClient(base string) *Client {
 type Error struct {
 	Status  int
 	Message string
+	// Until is when GitHub lets the caller ask again, set when the refusal
+	// is a rate limit (403 or 429 with X-RateLimit-Remaining 0 or
+	// Retry-After).
+	Until time.Time
+}
+
+// RateLimited reports whether err is GitHub's rate limit, and when it lifts.
+func RateLimited(err error) (time.Time, bool) {
+	var e *Error
+	if errors.As(err, &e) && !e.Until.IsZero() {
+		return e.Until, true
+	}
+	return time.Time{}, false
+}
+
+// errorOf is the refusal in resp (status 300 or more).
+func errorOf(resp *http.Response, now time.Time) *Error {
+	var e struct {
+		Message string `json:"message"`
+	}
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&e)
+	out := &Error{Status: resp.StatusCode, Message: e.Message}
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s >= 0 {
+			out.Until = now.Add(time.Duration(s) * time.Second)
+		} else if resp.Header.Get("X-RateLimit-Remaining") == "0" {
+			out.Until = now.Add(time.Minute)
+			if r, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil && time.Unix(r, 0).After(now) {
+				out.Until = time.Unix(r, 0)
+			}
+		} else if resp.StatusCode == http.StatusTooManyRequests {
+			out.Until = now.Add(time.Minute)
+		}
+	}
+	return out
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("GitHub answered %d: %s", e.Status, e.Message) }
@@ -110,11 +145,7 @@ func (c *Client) sendAs(ctx context.Context, method, address, auth, accept strin
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
-		var e struct {
-			Message string `json:"message"`
-		}
-		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&e)
-		return &Error{Status: resp.StatusCode, Message: e.Message}
+		return errorOf(resp, time.Now())
 	}
 	if out == nil {
 		return nil
@@ -158,6 +189,10 @@ type Installation struct {
 		Type  string `json:"type"`
 	} `json:"account"`
 	SuspendedAt *time.Time `json:"suspended_at"`
+	// What the installation has granted (#1306: previews need
+	// pull_requests write and the pull_request event).
+	Permissions map[string]string `json:"permissions"`
+	Events      []string          `json:"events"`
 }
 
 // Installation reads one installation (app JWT).

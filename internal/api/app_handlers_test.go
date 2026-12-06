@@ -126,3 +126,37 @@ func TestImagePort_FromTheImage(t *testing.T) {
 		t.Fatalf("no image: %d", code)
 	}
 }
+
+// The images a part's workflows push are read from GitHub with the
+// installation's calls: developers and up only (#887 review).
+func TestPushedImages_DevelopersOnly(t *testing.T) {
+	e := newEnv(t)
+	owner, ws := e.admin()
+	viewer, _ := e.join(owner, ws, "viewer@example.com", "viewer")
+	if code, _ := e.do(viewer, "GET", "/api/v1/workspaces/"+ws+"/services/"+uuid.NewString()+"/pushed-images", nil); code != 403 {
+		t.Fatalf("viewer = %d, want 403", code)
+	}
+}
+
+// Cancel on Add an app's first deploy takes back only an app made there by
+// the same person that never ran (#1005): a project made otherwise stays,
+// and a viewer cannot ask.
+func TestAppsAPI_CancelNew(t *testing.T) {
+	e := newServerEnv(t)
+	owner, ws := e.admin()
+	proj, _, _, _ := e.project(t, owner, ws)
+	base := "/api/v1/workspaces/" + ws
+	viewer, _ := e.join(owner, ws, "viewer@example.com", "viewer")
+	if code, _ := e.do(viewer, "POST", base+"/apps/"+proj+"/cancel", map[string]any{}); code != 403 {
+		t.Fatalf("viewer cancelling = %d, want 403", code)
+	}
+	code, out := e.do(owner, "POST", base+"/apps/"+proj+"/cancel", map[string]any{})
+	if code != 200 || out["removed"] != false {
+		t.Fatalf("cancel = %d %v", code, out)
+	}
+	var n int
+	_ = e.deps.Pool.QueryRow(context.Background(), `select count(*) from projects where id = $1`, proj).Scan(&n)
+	if n != 1 {
+		t.Fatal("a project not made on Add an app was removed")
+	}
+}

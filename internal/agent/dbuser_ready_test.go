@@ -121,3 +121,22 @@ func TestSignInFailureSaysWhy(t *testing.T) {
 		}
 	}
 }
+
+// #546: the copy proof needs only the database's copy, on its own network:
+// no app runs there yet.
+func TestCopyProofNeedsNoApp(t *testing.T) {
+	f := &userFake{probeOut: "telema_web\n"}
+	r := userWorld(t, f)
+	r.desired.Services = []proto.DesiredService{{ID: "db1", Name: "telema-db-restore-abcdef", Image: "postgres:18", Network: "ss-restore-1"}}
+	if res := r.dbUser(context.Background(), userJob(proto.DBUserProveCopy)); !res.OK {
+		t.Fatalf("proof = %+v", res)
+	}
+	f.probeOut = "telema\n"
+	if res := r.dbUser(context.Background(), userJob(proto.DBUserProveCopy)); res.OK || !strings.Contains(res.Message, "signed in, but as telema") {
+		t.Fatalf("proof as another = %+v", res)
+	}
+	r.desired.Services = nil
+	if res := r.dbUser(context.Background(), userJob(proto.DBUserProveCopy)); res.OK || !strings.Contains(res.Message, "copy is not on this server") {
+		t.Fatalf("proof with no copy = %+v", res)
+	}
+}

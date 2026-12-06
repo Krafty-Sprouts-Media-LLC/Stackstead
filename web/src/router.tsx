@@ -428,10 +428,14 @@ const settingsSectionRoute = createRoute({
 const controlRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/control',
+	validateSearch: serverRange,
 	beforeLoad: ({ context }) => {
 		if (!isInstanceAdmin(context.me)) throw notFound()
 	},
-	component: () => <ControlPage tab="overview" />,
+	component: function ControlRoute() {
+		const { range } = controlRoute.useSearch()
+		return <ControlPage tab="overview" range={range} />
+	},
 })
 
 const CONTROL_TABS = new Set(['logs', 'settings'])

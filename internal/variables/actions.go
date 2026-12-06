@@ -389,6 +389,64 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, opts ...Options) {
 		},
 	})
 
+	// "In previews" (#1306, decision 0019 [R6], the owner's ruling of
+	// 2026-12-04): a secret of a copy that is not production may be copied
+	// into inside previews made from that copy. Turning it on widens who can
+	// read the value, so it needs the role that reveals it; turning it off
+	// is open to developers.
+	reg.Register(actions.Definition{
+		Name: "variable.in_previews", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ID uuid.UUID
+				On bool
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			x, envName, err := getRow(ctx, tx, c, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			m := x.Next
+			if m == nil {
+				m = x.Live
+			}
+			if in.On {
+				if !c.Actor.Role.AtLeast(tenancy.RoleAdmin) {
+					return actions.Result{}, actions.ErrForbidden
+				}
+				if m == nil || !m.Secret {
+					return actions.Result{}, actions.Invalid(x.Name + " is not a secret. Plain values reach previews of pull requests from the repository itself, never from outside.")
+				}
+				// Hold the app still: a move of production waits for this.
+				if _, err := tx.Exec(ctx, `select 1 from projects p join environments e on e.project_id = p.id join variables v on v.environment_id = e.id
+					where v.id = $1 for share of p`, x.ID); err != nil {
+					return actions.Result{}, err
+				}
+				var production bool
+				if err := tx.QueryRow(ctx, `select exists (select 1 from variables v join environments e on e.id = v.environment_id join projects p on p.id = e.project_id
+					where v.id = $1 and p.production_env_id = e.id)`, x.ID).Scan(&production); err != nil {
+					return actions.Result{}, err
+				}
+				if production {
+					return actions.Result{}, actions.Invalid("Production's secrets never reach a preview. Set " + x.Name + " on the copy previews are made from instead.")
+				}
+			}
+			if _, err := tx.Exec(ctx, `update variables set in_previews = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, x.ID, in.On); err != nil {
+				return actions.Result{}, err
+			}
+			words := "Let secret " + x.Name + " of " + where(ctx, tx, c.WorkspaceID, x.ServiceID, envName) + " into previews of pull requests from the repository itself."
+			if !in.On {
+				words = "Kept secret " + x.Name + " of " + where(ctx, tx, c.WorkspaceID, x.ServiceID, envName) + " out of previews."
+			}
+			return actions.Result{
+				Output:   map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: words, TargetKind: "variable", TargetID: x.ID.String()},
+			}, nil
+		},
+	})
+
 	reg.Register(actions.Definition{
 		Name: "variable.reveal", Risk: actions.RiskHigh, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {

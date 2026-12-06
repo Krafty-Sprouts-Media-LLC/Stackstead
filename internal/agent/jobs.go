@@ -45,6 +45,16 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 			return fail("%v", err)
 		}
 	case proto.JobRelease:
+		if err := r.previewGuard(s); err != nil {
+			return fail("%v", err)
+		}
+		if s.Preview && s.Network != "" && s.Network != "host" {
+			// A preview's release step runs on its walled network, made
+			// here if its first deploy reaches this before any start.
+			if err := r.Driver.EnsureNetwork(ctx, s.Network, s.Labels); err != nil {
+				return fail("The release step did not start: %v. Nothing was changed.", err)
+			}
+		}
 		out, code, err := r.Driver.Exec(ctx, s.Image, Prepare(s), s.Command, timeout)
 		res.Output = out
 		if err != nil {
@@ -116,10 +126,33 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 			res.FreedBytes += x.Bytes
 		}
 		res.Cleared = &out
+	case proto.JobImageFolders:
+		f, err := r.ImageFolders(ctx, j.Service)
+		if err != nil {
+			return fail("Could not read the folders the image keeps: %v", err)
+		}
+		res.ImageFolders = &f
+	case proto.JobVolumeList:
+		l, err := r.VolumeList(ctx, j.VolumeImages)
+		if err != nil {
+			return fail("Could not list the server's volumes: %v", err)
+		}
+		res.VolumeList = &l
+	case proto.JobVolumeRemoveUnused:
+		if len(j.VolumeRemove) == 0 {
+			return fail("No volumes were chosen to remove.")
+		}
+		res.VolumesRemoved = r.VolumeRemoveUnused(ctx, j.VolumeRemove)
 	case proto.JobDBQuery:
 		return r.dbQuery(ctx, j)
 	case proto.JobDBUser:
 		return r.dbUser(ctx, j)
+	case proto.JobDBMake:
+		return r.dbMake(ctx, j)
+	case proto.JobMoveCheck:
+		return r.moveCheck(ctx, j)
+	case proto.JobMoveQuiet:
+		return r.moveQuiet(ctx, j)
 	case proto.JobFiles:
 		// A Files job ends at its own time limit, even if the control
 		// server's word to stop never arrives (#1139).
@@ -180,7 +213,8 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 		r.cancelJob(j.Target)
 	case proto.JobKeyMake, proto.JobKeyWrap, proto.JobStorageCheck, proto.JobBackup,
 		proto.JobBackupForget, proto.JobBackupRestore, proto.JobVolumeRemove, proto.JobBackupTag, proto.JobBackupList,
-		proto.JobPITRBase, proto.JobPITRDrop, proto.JobPITRRestore:
+		proto.JobPITRBase, proto.JobPITRDrop, proto.JobPITRRestore,
+		proto.JobKeySame, proto.JobKeyAdd, proto.JobKeyProve, proto.JobKeyRemove:
 		return r.backupJob(ctx, j, nil)
 	case proto.JobSnapshot, proto.JobRestore:
 		cctx, cancel := context.WithTimeout(ctx, timeout)
@@ -206,6 +240,9 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 // startCopies starts the new version's copies next to the old ones (or,
 // for one-copy services, after stopping the old one).
 func (r *Reconciler) startCopies(ctx context.Context, s proto.DesiredService) ([]string, error) {
+	if err := r.previewGuard(s); err != nil {
+		return nil, err
+	}
 	r.Hold(s, DeployHold)
 	if s.Network != "" && s.Network != "host" {
 		if err := r.Driver.EnsureNetwork(ctx, s.Network, s.Labels); err != nil {
@@ -213,7 +250,7 @@ func (r *Reconciler) startCopies(ctx context.Context, s proto.DesiredService) ([
 		}
 	}
 	for _, m := range s.Volumes {
-		if err := r.Driver.EnsureVolume(ctx, m.Volume, s.Labels); err != nil {
+		if err := r.ensureVolume(ctx, m.Volume, s.Labels, m.Adopted); err != nil {
 			return nil, err
 		}
 	}
@@ -229,13 +266,13 @@ func (r *Reconciler) startCopies(ctx context.Context, s proto.DesiredService) ([
 		case ok && h == hash && c.State == "running":
 			running[c.Name] = true
 		case ok && h == hash:
-			_ = r.Driver.Remove(ctx, c.Name) // a stopped copy of this version from an earlier try
+			_ = r.replaced(ctx, s, c) // a stopped copy of this version from an earlier try
 		case s.OneCopyAtATime:
 			// Never two copies: the old one stops first (the UI warned of the short downtime).
 			if c.State == "running" {
 				_ = r.stopOnPurpose(ctx, c.Name, s.StopGrace)
 			}
-			_ = r.Driver.Remove(ctx, c.Name)
+			_ = r.replaced(ctx, s, c)
 		}
 	}
 	var names []string
@@ -261,6 +298,10 @@ func (r *Reconciler) stopCopies(ctx context.Context, s proto.DesiredService, old
 	cleanup := slices.ContainsFunc(old, func(n string) bool { h, _, ok := proto.ParseContainerName(n); return ok && h == hash })
 	targets := slices.Clone(old)
 	list, _ := r.Driver.List(ctx, s.ID)
+	byName := map[string]proto.ContainerState{}
+	for _, c := range list {
+		byName[c.Name] = c
+	}
 	if !cleanup {
 		for _, c := range list {
 			if h, _, ok := proto.ParseContainerName(c.Name); ok && h != hash && !slices.Contains(targets, c.Name) {
@@ -270,7 +311,11 @@ func (r *Reconciler) stopCopies(ctx context.Context, s proto.DesiredService, old
 	}
 	for _, name := range targets {
 		_ = r.stopOnPurpose(ctx, name, s.StopGrace)
-		_ = r.Driver.Remove(ctx, name)
+		c, ok := byName[name]
+		if !ok {
+			c = proto.ContainerState{Name: name}
+		}
+		_ = r.replaced(ctx, s, c)
 	}
 	if cleanup {
 		r.Release(s.ID)
@@ -546,4 +591,27 @@ func (r *Reconciler) restartCopies(ctx context.Context, id string) string {
 		}
 	}
 	return ""
+}
+
+// previewGuard refuses a service of a preview environment that does not
+// come marked as a preview (#1414 review): whatever sent it, it would run
+// with the app's host settings, outside the walls. The environments are
+// the ones the last desired state names as previews; the control server
+// marks every job of a preview's deploy (deploys.AsPreview), so this only
+// catches a mistake, and it fails closed.
+func (r *Reconciler) previewGuard(s proto.DesiredService) error {
+	if s.Preview {
+		return nil
+	}
+	env := s.Labels[proto.LabelEnvironment]
+	if env == "" {
+		return nil
+	}
+	r.mu.Lock()
+	previews := r.desired.PreviewEnvironments
+	r.mu.Unlock()
+	if slices.Contains(previews, env) {
+		return fmt.Errorf("%s belongs to a pull request preview but was not sent as one; it is not started outside the preview walls", s.Name)
+	}
+	return nil
 }

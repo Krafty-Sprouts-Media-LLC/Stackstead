@@ -5,6 +5,7 @@ package metrics
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -71,7 +72,7 @@ func Latest(ctx context.Context, q db.Querier, ids []uuid.UUID) (map[uuid.UUID]p
 	rows, err := q.Query(ctx, `
 		select distinct on (server_id) server_id, at, coalesce(cpu_pct, 0), coalesce(mem_used_bytes, 0),
 		       coalesce(disk_used_bytes, 0), coalesce(load1, 0), coalesce(load5, 0), coalesce(load15, 0),
-		       coalesce(net_rx_bps, 0), coalesce(net_tx_bps, 0)
+		       coalesce(net_rx_bps, 0), coalesce(net_tx_bps, 0), own
 		from server_metrics where server_id = any($1) order by server_id, at desc`, ids)
 	if err != nil {
 		return nil, err
@@ -82,8 +83,12 @@ func Latest(ctx context.Context, q db.Querier, ids []uuid.UUID) (map[uuid.UUID]p
 		var m proto.Metrics
 		var cpu, l1, l5, l15 float32
 		var mem, disk, rx, tx int64
-		if err := rows.Scan(&id, &m.At, &cpu, &mem, &disk, &l1, &l5, &l15, &rx, &tx); err != nil {
+		var own []byte
+		if err := rows.Scan(&id, &m.At, &cpu, &mem, &disk, &l1, &l5, &l15, &rx, &tx, &own); err != nil {
 			return nil, err
+		}
+		if own != nil {
+			_ = json.Unmarshal(own, &m.Own) // a damaged value reads as not said
 		}
 		m.CPUPct, m.Load1, m.Load5, m.Load15 = float64(cpu), float64(l1), float64(l5), float64(l15)
 		m.MemUsedBytes, m.DiskUsedBytes, m.NetRxBps, m.NetTxBps = uint64(mem), uint64(disk), uint64(rx), uint64(tx)

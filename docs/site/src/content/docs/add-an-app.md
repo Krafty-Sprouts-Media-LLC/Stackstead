@@ -14,17 +14,28 @@ description: Pick a GitHub repository; Stackstead reads it, proposes the app's p
 ## Steps
 
 1. Choose **New**, **App** (or **Add an app** on the **Apps** page, or on Home's guide).
-2. Under **Where its code is**, keep **GitHub**, type part of the repository's name and choose it. **An image** and **A Compose file** are greyed and say **Coming soon**; an app whose image your CI builds goes in through its repository too, see [An app your CI builds](/an-app-your-ci-builds/). **From Dokploy** starts [a move](/move-from-dokploy/).
-3. Read **What Stackstead found**: the Compose file and its services, the Dockerfile and its folder, the port it answers on, and the variables in `.env.example`. An amber note names anything that makes the Compose file look like a local development setup.
+2. Under **Where its code is**, keep **GitHub**, type part of the repository's name and choose it. The only other way in is **From Dokploy**, which starts [a move](/move-from-dokploy/). An app whose image your CI builds goes in through its repository too, see [An app your CI builds](/an-app-your-ci-builds/). If you came from a server's page, step 1 says which server, with its vCPU and memory.
+3. Read **Read just now**: the Compose file and its services, the Dockerfile and its folder, the port it answers on, and the variables in `.env.example`. A part built from your repository says what it is from its files, for example "Express on Node 20, built from `app/Dockerfile`". An amber note names anything that makes the Compose file look like a local development setup.
+   - **The Compose file it reads:** when the repository has more than one Compose file, pick the one to read. Stackstead reads it again with the one you pick, and keeps what you already changed. If GitHub cannot read the file you pick, the proposal of the file read before stays, with the error beside the pick.
 4. Under **What it is**, check the parts:
    - Parts **built from the repository** use the Dockerfile the Compose file names, or the one Stackstead found. Change the port or memory if you need to.
    - **PostgreSQL** and **Redis** images become databases **run by Stackstead**: backed up every night, with upgrades offered when they are safe.
    - A proxy in front of your app (nginx, Traefik, Caddy), a ready image or one built from your repository, is **left out**: Stackstead's own proxy does that job, with HTTPS, compression, the standard security headers and a 100 MB upload limit. Stackstead reads its configuration and says what it did and where each thing goes now. What only your app can do instead (cache headers, say) goes on the app's **To do**, under **The Stackstead way** on its page, to tick off as you reshape it. **Keep it** keeps it anyway, shown on the app as an exception.
 5. Under **Where it runs**, the server it fits on best is chosen. A server it does not fit on says why.
-6. Under **Its address**, keep its Stackstead address, or give your own domain and add the A record it shows.
+6. Under **Its address**, choose **A Stackstead address** (shown as it will be, for example `https://app.203-0-113-7.sslip.io`, with HTTPS from the moment it is live; if another app already has the name, it keeps a different one), **My own domain** (after Deploy its DNS record shows in the app's **Addresses**, and HTTPS is issued once it points at the server), or **None, keep it private**, reached only by its own parts. A part with no port gets no address.
 7. Under **What it needs**, paste the values only you have (an API key, say). Stackstead fills the rest: database addresses, secrets it makes, the app's own address.
+   - **Set the same by every part:** a Compose file lists the environment under each service, so each part would get its own copy of a variable, and fixing one would leave the others wrong. When every part of the app sets a variable to the same value, it is listed with "web and worker set it the same. Shared, it is one value they all read." and a switch, **on** by default. Left on, it is made one value for the whole app. Turn it off to keep a copy on each part. A value you type on the page wins either way. A variable that reads its own name is not offered, and one is offered only while every part of the app (databases Stackstead runs are not counted) sets it, so removing a part on the page can take the offer away.
 8. Under **Release step**, check the command that runs once on each deploy before the parts start (database migrations). Add an app fills it when your Compose file names one or it finds migrations; otherwise type one, or leave it empty. You can change it later in the app's **Settings**.
 9. Choose **Deploy**.
+
+## Cancel while it deploys
+
+While the first deploy runs, the page has **Cancel** and no **Open**. Choose it to stop the deploy (developers and up; Add an app itself is for admins and owners).
+
+- A deployment that has not ended is cancelled. One that has already switched to its new version stays, and the ones after it do not start.
+- If **none** of the app's parts ran (no build, no pull, no database started), the app is taken back and the page says "Stopped. Nothing was created.", with the form again.
+- If something ran, the app stays, **does not go live**, and the page says "Cancelling. <app> does not go live." Remove it from its **Settings, Danger zone** when you no longer want it.
+- The deploy's own page is linked only when it failed.
 
 ## Its data from Dokploy
 

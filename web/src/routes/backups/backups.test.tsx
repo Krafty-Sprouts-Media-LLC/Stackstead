@@ -7,7 +7,9 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
+import { fromB64, newPair, toB64, unwrap, wrap } from '@/lib/keywrap'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+import { keyFromKit } from './KeyChange'
 
 afterEach(() => localStorage.clear())
 
@@ -84,7 +86,7 @@ const STORAGES = {
 
 function api(
 	role: string,
-	extra: Record<string, Reply | ((b: unknown) => Reply)> = {},
+	extra: Record<string, Reply | ((b: unknown) => Reply | Promise<Reply>)> = {},
 	instanceAdmin = false,
 ) {
 	return mockApi({
@@ -96,6 +98,7 @@ function api(
 		[`GET ${W}/backups/runs`]: { body: { runs: [] } },
 		[`GET ${W}/backups/key`]: { body: { made: true, holding: [{ id: 's1', name: 'web-01' }], waiting: [] } },
 		[`GET ${W}/backups/tests`]: { body: { setting: 'week', next: null, last: null } },
+		[`GET ${W}/backups/key/change`]: { body: { change: null } },
 		[`GET ${W}/projects`]: { body: { projects: [] } },
 		...extra,
 	})
@@ -802,6 +805,116 @@ describe('Backups', () => {
 		await waitFor(() => expect(keys).toHaveLength(2))
 		expect(atob(keys[0])).toHaveLength(65)
 		expect(keys[0]).not.toBe(keys[1])
+	})
+
+	it('change the key: password again, the new kit, the kit uploaded again and checked on the server', async () => {
+		const newKey = crypto.getRandomValues(new Uint8Array(32))
+		const server = await newPair()
+		const hexKey = Array.from(newKey, (x) => x.toString(16).padStart(2, '0')).join('')
+		const sent: Record<string, unknown>[] = []
+		api('owner', {
+			[`POST ${W}/backups/key/change`]: async (b) => {
+				const body = b as { publicKey: string; password: string }
+				sent.push(body)
+				const wrapped = await wrap(fromB64(body.publicKey), newKey)
+				return {
+					body: {
+						id: 'c1',
+						generation: 2,
+						wrapped: toB64(wrapped),
+						kit: "Backup key (restic's password): <YOUR KEY>\n",
+						checkServer: 's1',
+						checkPublicKey: btoa(String.fromCharCode(...server.publicRaw)),
+					},
+				}
+			},
+			[`POST ${W}/backups/key/change/confirm`]: async (b) => {
+				const body = b as { server: string; candidate: string }
+				sent.push(body)
+				const got = await unwrap(server.privateKey, server.publicRaw, fromB64(body.candidate))
+				return { body: { ok: toB64(got) === toB64(newKey) } }
+			},
+		})
+		const sheet = await panel('bk-key')
+		await userEvent.click(await within(sheet).findByRole('button', { name: 'Change the key' }))
+		const dialog = await screen.findByRole('dialog', { name: 'Change the key' })
+		const make = within(dialog).getByRole('button', { name: 'Make a new key' })
+		expect(make).toBeDisabled()
+		await userEvent.type(within(dialog).getByLabelText('Your password'), 'secret')
+		await userEvent.click(make)
+		expect(await within(dialog).findByText(new RegExp(hexKey))).toBeInTheDocument()
+		expect(sent[0]).toMatchObject({ password: 'secret', rotateAccess: false })
+		expect(atob(sent[0].publicKey as string)).toHaveLength(65)
+		URL.createObjectURL = () => 'blob:kit'
+		URL.revokeObjectURL = () => {}
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Download the new kit' }))
+		const kit = new File([`Backup key (restic's password): ${hexKey}\n`], 'kit.txt', { type: 'text/plain' })
+		await userEvent.upload(within(dialog).getByLabelText('Upload the kit you saved'), kit)
+		await waitFor(() => expect(sent).toHaveLength(2))
+		expect(sent[1]).toMatchObject({ server: 's1' })
+		// The control server is sent the key wrapped to the checking server only.
+		expect(JSON.stringify(sent)).not.toContain(hexKey)
+	})
+
+	it('a change going on shows each step, storage and database, and cancels', async () => {
+		const cancels: unknown[] = []
+		api('owner', {
+			[`GET ${W}/backups/key/change`]: {
+				body: {
+					change: {
+						id: 'c1',
+						state: 'removing',
+						fromGeneration: 1,
+						toGeneration: 2,
+						startedBy: 'ada@example.com',
+						rotateAccess: false,
+						startedAt: '2026-12-06T03:00:00Z',
+						savedAt: '2026-12-06T03:01:00Z',
+						switchedAt: '2026-12-06T03:10:00Z',
+						platformAt: '2026-12-06T03:20:00Z',
+						finishedAt: null,
+						message: 'Removing the old key from every storage.',
+						cancellable: false,
+						storages: [
+							{ id: 's1', name: 'B2 main', status: 'removed', newRemoved: false },
+							{
+								id: 's2',
+								name: 'Wasabi',
+								status: 'proven',
+								newRemoved: false,
+								lastError: 'dial tcp: i/o timeout',
+								waiting: 'Waiting for Wasabi: it did not answer at 03:30. Trying again every 10 minutes.',
+							},
+						],
+						databases: [
+							{ serviceId: 'd1', name: 'shop-db', switchedAt: '2026-12-06T03:10:00Z', baseAt: null },
+						],
+					},
+				},
+			},
+			[`POST ${W}/backups/key/change/cancel`]: (b) => {
+				cancels.push(b)
+				return { body: { ok: true } }
+			},
+		})
+		const sheet = await panel('bk-key')
+		expect(await within(sheet).findByText('Removing the old key from every storage.')).toBeInTheDocument()
+		await userEvent.click(within(sheet).getByRole('button', { name: 'Key change going on' }))
+		const dialog = await screen.findByRole('dialog', { name: 'Change the key' })
+		expect(within(dialog).getByText('Old key removed')).toBeInTheDocument()
+		expect(within(dialog).getByText(/Waiting for Wasabi/)).toBeInTheDocument()
+		expect(within(dialog).getByText('Waiting for its first base backup')).toBeInTheDocument()
+		// Past the proof, the change only finishes: no Cancel, no new start.
+		expect(within(dialog).queryByRole('button', { name: 'Cancel the change' })).not.toBeInTheDocument()
+		expect(within(dialog).queryByRole('button', { name: 'Make a new key' })).not.toBeInTheDocument()
+	})
+})
+
+describe('keyFromKit', () => {
+	it('reads the key line of a kit, and nothing else', () => {
+		const k = keyFromKit(`x\nBackup key (restic's password): ${'ab'.repeat(32)}\n`)
+		expect(k && Array.from(k)).toEqual(Array(32).fill(0xab))
+		expect(keyFromKit("Backup key (restic's password): <YOUR KEY>")).toBeNull()
 	})
 })
 

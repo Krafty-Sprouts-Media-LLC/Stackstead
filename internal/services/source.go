@@ -6,6 +6,7 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -272,22 +273,17 @@ func RegisterSourceActions(reg *actions.Registry, repos Repos) {
 			}
 			var said []string
 			if in.Registry != nil {
-				image, tag := s.Image, s.Tag
-				if strings.TrimSpace(in.Registry.Image) != "" {
-					if image, err = checkImage(in.Registry.Image); err != nil {
-						return actions.Result{}, err
-					}
-				}
-				if t := strings.TrimSpace(in.Registry.Tag); t != "" {
-					if strings.ContainsAny(t, " \t\n/") {
-						return actions.Result{}, actions.Invalid("Give the tag without spaces or slashes, for example v1.4.2 or latest.")
-					}
-					tag = t
+				image, tag, moved, err := imageVersion(in.Registry.Image, in.Registry.Tag, s.Image, s.Tag)
+				if err != nil {
+					return actions.Result{}, err
 				}
 				if _, err := tx.Exec(ctx, `update services set image = $3, tag = $4 where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID, image, tag); err != nil {
 					return actions.Result{}, err
 				}
 				said = append(said, "its registry image is "+image+":"+tag)
+				if moved {
+					said = append(said, "the tag in the image was moved to its version")
+				}
 			}
 			if in.Git != nil {
 				git, err := checkGit(*in.Git)
@@ -367,6 +363,25 @@ func RegisterSourceActions(reg *actions.Registry, repos Repos) {
 			// GitHub answered a switch to Git, so the repository is readable.
 			if err := saveSource(ctx, tx, s, src, to == SourceGit); err != nil {
 				return actions.Result{}, err
+			}
+			// Its deploy group takes the image's repository when it has none,
+			// so registry watching can look there (#947).
+			if to == SourceRegistry && s.GroupID != nil {
+				g, err := GetGroup(ctx, tx, c.Actor, c.WorkspaceID, *s.GroupID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				switch {
+				case g.ImageRepo == "":
+					if _, err := tx.Exec(ctx, `update deploy_groups set image_repo = $3, watch_last = null, watch_checked_at = null where workspace_id = $1 and id = $2`,
+						c.WorkspaceID, g.ID, s.Image); err != nil {
+						return actions.Result{}, err
+					}
+					summary += " The deploy group " + g.Name + " now takes its images from " + s.Image + "."
+				case g.ImageRepo != s.Image:
+					summary += " The deploy group " + g.Name + " takes its images from " + g.ImageRepo + ", not " + s.Image +
+						": change its image repository in Deploy behaviour if registry watching should look at " + s.Image + "."
+				}
 			}
 			return actions.Result{
 				Output:   map[string]any{"ok": true, "active": to},
@@ -463,4 +478,47 @@ func GitActive(ss []Service) []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// imageVersion is the image and version to save from what was typed: an
+// empty field keeps the saved one, and a pasted name:tag or name@sha256:…
+// keeps its tag as the version (#887), as Compose import does (#744).
+// moved says a tag was taken off the image.
+func imageVersion(inImage, inTag, image, tag string) (string, string, bool, error) {
+	pasted := ""
+	if strings.TrimSpace(inImage) != "" {
+		var err error
+		if image, err = checkImage(inImage); err != nil {
+			return "", "", false, err
+		}
+		image, pasted = SplitPastedTag(image)
+	}
+	t := strings.TrimSpace(inTag)
+	if t != "" && strings.ContainsAny(t, " \t\n/") {
+		return "", "", false, actions.Invalid("Give the tag without spaces or slashes, for example v1.4.2 or latest.")
+	}
+	switch {
+	case pasted != "" && t != "" && t != pasted:
+		return "", "", false, actions.Invalid("The image says " + pasted + " and Version says " + t + ". Give the image without its tag, and the version you mean in Version.")
+	case pasted != "":
+		tag = pasted
+	case t != "":
+		tag = t
+	}
+	return image, tag, pasted != "", nil
+}
+
+// SplitPastedTag takes the tag (or digest) off an image typed with it:
+// ghcr.io/org/app:v2 is ghcr.io/org/app and v2; app@sha256:… is app and
+// latest@sha256:…, as Stackstead writes a pinned tag. "" when it has none.
+func SplitPastedTag(ref string) (string, string) {
+	ref, digest, pinned := strings.Cut(ref, "@")
+	image, tag := ref, ""
+	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
+		image, tag = ref[:i], ref[i+1:]
+	}
+	if pinned {
+		tag = cmp.Or(tag, "latest") + "@" + digest
+	}
+	return image, tag
 }

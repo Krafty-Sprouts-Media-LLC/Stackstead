@@ -92,6 +92,7 @@ function api(active: 'registry' | 'git', extra: Record<string, Reply | ((b: unkn
 				],
 			},
 		},
+		[`GET ${W}/services/s1/pushed-images`]: { body: { images: [], repo: 'harbourpine/booking' } },
 		[`PATCH ${W}/services/s1/settings`]: { body: {} },
 		[`PUT ${W}/services/s1/source/active`]: { body: {} },
 		...extra,
@@ -168,5 +169,61 @@ describe('Where app comes from', () => {
 		const panel = await openPanel()
 		await userEvent.click(within(panel).getByLabelText('A ready-made image'))
 		expect(within(panel).getByText('8 · 56a1737')).toBeInTheDocument()
+	})
+
+	it('offers the images its repository workflows push, its own first, and a click fills Image and Version (#887)', async () => {
+		api('git', {
+			[`GET ${W}/services/s1/pushed-images`]: {
+				body: {
+					repo: 'harbourpine/booking',
+					images: [
+						{ image: 'ghcr.io/hp/booking-api', tags: ['v3', 'latest'], workflow: 'deploy.yml', likely: true },
+						{ image: 'ghcr.io/hp/booking-web', tags: ['latest'], otherTags: true, workflow: 'web.yml' },
+					],
+				},
+			},
+		})
+		const panel = await openPanel()
+		await userEvent.click(within(panel).getByLabelText('A ready-made image'))
+		const offers = await within(panel).findByRole('list', { name: 'Images harbourpine/booking pushes' })
+		const rows = within(offers).getAllByRole('button')
+		expect(rows[0]).toHaveTextContent('ghcr.io/hp/booking-api')
+		expect(rows[0]).toHaveTextContent('Pushed by deploy.yml, tags v3 and latest')
+		expect(rows[1]).toHaveTextContent('Pushed by web.yml, tag latest and others')
+		await userEvent.click(rows[1])
+		expect(within(panel).getByRole('textbox', { name: 'Image' })).toHaveValue('ghcr.io/hp/booking-web')
+		expect(within(panel).getByLabelText('Version (tag)')).toHaveValue('latest')
+	})
+
+	it('says plainly when GitHub could not be read, and the image can still be typed', async () => {
+		api('git', {
+			[`GET ${W}/services/s1/pushed-images`]: {
+				body: {
+					images: [],
+					note: 'GitHub could not be read, so the images your workflows push are not listed. Type the image instead.',
+				},
+			},
+		})
+		const panel = await openPanel()
+		await userEvent.click(within(panel).getByLabelText('A ready-made image'))
+		expect(await within(panel).findByText(/GitHub could not be read/)).toBeInTheDocument()
+		expect(within(panel).getByRole('textbox', { name: 'Image' })).toBeEnabled()
+	})
+
+	it('a tag pasted with the image moves to Version (#887)', async () => {
+		api('git')
+		const panel = await openPanel()
+		await userEvent.click(within(panel).getByLabelText('A ready-made image'))
+		const image = within(panel).getByRole('textbox', { name: 'Image' })
+		await userEvent.clear(image)
+		await userEvent.type(image, 'ghcr.io/hp/booking-api:v4')
+		await userEvent.tab()
+		expect(image).toHaveValue('ghcr.io/hp/booking-api')
+		expect(within(panel).getByLabelText('Version (tag)')).toHaveValue('v4')
+		// A registry port is not a tag.
+		await userEvent.clear(image)
+		await userEvent.type(image, 'localhost:5000/app')
+		await userEvent.tab()
+		expect(image).toHaveValue('localhost:5000/app')
 	})
 })

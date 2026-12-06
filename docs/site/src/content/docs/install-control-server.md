@@ -48,6 +48,8 @@ Add any of these to the installer command:
 | `--upgrade` | Update an existing install; see [Update a control server](#update-a-control-server). |
 | `--staging` | Use Let's Encrypt's test service. Browsers do not trust these certificates; use it only for trying things out. |
 | `--restore-from KIT` | Rebuild a lost control server on this new one from Stackstead's own backup; see [Rebuild the control server](/rebuild-control-server/). |
+| `--rehearse-from KIT` | Rehearse that rebuild on a spare server, changing nothing outside it, and keep a report; see [Rehearse it](/rebuild-control-server/#rehearse-it). |
+| `--remove-rehearsal` | Remove a rehearsal that was stopped part way. |
 
 ## What you should see
 
@@ -70,6 +72,10 @@ Open ports 80 and 443 to the internet; Stackstead keeps trying on its own.
 ```
 
 The dashboard works in the meantime; your browser shows a warning once. As soon as port 80 is open, the free certificate arrives by itself.
+
+## How the control server itself is doing
+
+Stackstead measures the machine it runs on. Instance admins open the control server (first in the sidebar's list of servers) and see, under **What the control server is**, a **Machine** fact with its vCPU and memory, and **How it is doing**: charts of **CPU**, **Memory in use**, **Disk** and **Network** over a range you choose, the same as any server's. It measures every 15 seconds with the code a server's helper uses, keeps a reading for each minute, and shows no number rather than a zero while it has no fresh reading. Only instance admins can read these. Its logs are in [Stackstead's own logs](/own-logs/).
 
 ## Update a control server
 
@@ -145,6 +151,12 @@ Stackstead checks that the domain points to this server, gets its certificate, a
 The helpers on your servers move with it. The helper address is the same domain on port **7443**, with a new certificate made by Stackstead's own authority for it; the old address stays valid during the move. Every connected helper is told the new address, saves it, and keeps the old one as a fallback until it has connected on the new one. **Settings, Control server** shows both the dashboard address and the helper address, and Add server uses the current one. A server that cannot reach the new address keeps working through the old one and says so on its page, and tries the new one again every few minutes. Each helper also keeps the address it joined through, and the older addresses, for good. If the domain later stops reaching the control server on port 7443 (for example Cloudflare's proxy is turned on for it, its record changes, or it lapses), the helpers reconnect through an older address, and each server's page says which address stopped working. Keep Cloudflare's proxy off (DNS only) for the control server's domain. **Go back** moves everything back the same way. Make sure port **7443** is open to your servers on the new domain, which is the same machine as before.
 
 If you set `STACKSTEAD_HELPER_PUBLIC_URL` yourself, that address is kept as you set it and does not move with the dashboard.
+
+## Apps on the control server's own machine
+
+When the machine that runs the control server is also added as a server, an app deployed there is built and run beside the control server and everything it keeps: every workspace's settings and secrets. So deploys to that server are refused until an instance admin allows them: open **Servers**, the server, **Settings**, **Security**, and turn on **Apps on this machine**. A workspace's owner cannot turn it on. Turning it off stops new deploys; apps already there keep running. A server that already had apps when you updated keeps taking deploys.
+
+If other people's workspaces share this Stackstead, keep it off and run apps on other servers.
 
 ## A registry on a private network
 

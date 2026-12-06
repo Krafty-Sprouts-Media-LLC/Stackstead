@@ -217,7 +217,7 @@ func TestDeploy_OrderOfSteps(t *testing.T) {
 	if d.Status != deploys.StatusSucceeded {
 		t.Fatalf("status = %s (%s: %s)", d.Status, d.FailedStep, d.Reason)
 	}
-	want := []string{"pull", "release", "start", "health", "desired", "stop"}
+	want := []string{"pull", "imageFolders", "release", "start", "health", "desired", "stop"}
 	if got := h.kinds(); !slices.Equal(got, want) {
 		t.Fatalf("steps = %v, want %v", got, want)
 	}
@@ -857,5 +857,52 @@ func TestChecks_SharedRequiredReferenceOnlyWarns(t *testing.T) {
 	}
 	if d := f.deploy(t, e, req); d.Status != deploys.StatusSucceeded {
 		t.Fatalf("deployment = %s at %s: %q", d.Status, d.FailedStep, d.Reason)
+	}
+}
+
+// #1427: a command an imported Compose file writes with variables is filled
+// in from the environment's variables at each deploy, $$ becoming $; a
+// required one with no value holds the deploy at its checks with Compose's
+// own words, and a secret's value is never in what the deploy says.
+func TestDeploy_CommandFollowsItsVariables(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	redis := f.must(t, dev, "service.create", map[string]any{"environmentId": f.env, "name": "cache", "image": "redis", "tag": "8",
+		"settings": map[string]any{"fillCommand": true, "command": []string{"redis-server", "--maxmemory", "${REDIS_MAXMEMORY:-512mb}", "--requirepass", "${REDIS_PASSWORD:?set a password}", "--dir", "$$HOME"}}})["id"].(uuid.UUID)
+	command := func() []string {
+		for _, s := range h.lastDesired().Services {
+			if s.ID == redis.String() {
+				return s.Command
+			}
+		}
+		t.Fatal("cache is not in the desired state")
+		return nil
+	}
+	deploy := func() deploys.Deployment {
+		return f.deploy(t, e, deploys.Request{ServiceID: &redis, Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	}
+	if d := deploy(); d.Status != deploys.StatusFailed || d.FailedStep != "checks" || !strings.Contains(d.Reason, "required variable REDIS_PASSWORD is missing a value: set a password") {
+		t.Fatalf("with no password: %s at %s: %q", d.Status, d.FailedStep, d.Reason)
+	}
+	const secret = "s3cret-redis-pass"
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "REDIS_PASSWORD", "value": secret, "secret": true})
+	d := deploy()
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("with a password: %s %s", d.Status, d.Reason)
+	}
+	if want := []string{"redis-server", "--maxmemory", "512mb", "--requirepass", secret, "--dir", "$HOME"}; !slices.Equal(command(), want) {
+		t.Fatalf("command = %q, want %q", command(), want)
+	}
+	if strings.Contains(d.Reason+d.Log, secret) {
+		t.Errorf("the deploy says the secret: %q %q", d.Reason, d.Log)
+	}
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "REDIS_MAXMEMORY", "value": "2gb"})
+	if d := deploy(); d.Status != deploys.StatusSucceeded || command()[2] != "2gb" {
+		t.Fatalf("with REDIS_MAXMEMORY=2gb: %s %s, command %q", d.Status, d.Reason, command())
+	}
+	// Written by hand, it runs as written.
+	f.must(t, dev, "service.update_settings", map[string]any{"serviceId": redis, "settings": map[string]any{"command": []string{"redis-server", "--save", "${NOT_FILLED}"}}})
+	if d := deploy(); d.Status != deploys.StatusSucceeded || !slices.Equal(command(), []string{"redis-server", "--save", "${NOT_FILLED}"}) {
+		t.Fatalf("after a command set by hand: %s %s, command %q", d.Status, d.Reason, command())
 	}
 }

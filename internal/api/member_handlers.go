@@ -25,6 +25,7 @@ func (s *server) mountMembers(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/leave", ws(s.leaveWorkspace))
 	h("GET /api/v1/workspaces/{ws}/invites", ws(s.listInvites))
 	h("DELETE /api/v1/workspaces/{ws}/invites/{id}", ws(s.revokeInvite))
+	h("POST /api/v1/workspaces/{ws}/invites/{id}/resend", ws(s.resendInvite))
 }
 
 // requireRole answers 403 unless the signed-in member has at least min.
@@ -56,7 +57,7 @@ func (s *server) listMembers(w http.ResponseWriter, r *http.Request) {
 	for _, m := range list {
 		items = append(items, map[string]any{
 			"userId": m.UserID, "email": m.Email, "role": m.Role, "totpEnabled": m.TOTPEnabled,
-			"lastLoginAt": timeOrNil(m.LastLoginAt), "joinedAt": m.JoinedAt,
+			"lastLoginAt": timeOrNil(m.LastLoginAt), "joinedAt": m.JoinedAt, "emailConfirmed": m.EmailConfirmed,
 		})
 	}
 	writeJSON(w, 200, map[string]any{"members": items})
@@ -76,6 +77,7 @@ func (s *server) listInvites(w http.ResponseWriter, r *http.Request) {
 	for _, p := range list {
 		items = append(items, map[string]any{
 			"id": p.ID, "email": p.Email, "role": p.Role, "invitedBy": p.InvitedBy, "createdAt": p.CreatedAt, "expiresAt": p.ExpiresAt,
+			"emailedAt": timeOrNil(p.EmailedAt),
 		})
 	}
 	writeJSON(w, 200, map[string]any{"invites": items})
@@ -111,6 +113,10 @@ func (s *server) leaveWorkspace(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) revokeInvite(w http.ResponseWriter, r *http.Request) {
 	s.execInput(w, r, "invite.revoke", map[string]any{"id": r.PathValue("id")})
+}
+
+func (s *server) resendInvite(w http.ResponseWriter, r *http.Request) {
+	s.execInput(w, r, "invite.resend", map[string]any{"id": r.PathValue("id")})
 }
 
 // parseUser reads a user id from action input; a bad id is "not found".

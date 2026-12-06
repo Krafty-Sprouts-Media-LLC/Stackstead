@@ -367,3 +367,82 @@ func TestInsertStoppedCopiesLogsADroppedCopy(t *testing.T) {
 		t.Fatalf("stored %d, logged %q: want nothing stored and one warning naming the copy and the cause", n, logged)
 	}
 }
+
+// What Stackstead itself uses on a server (#781) is kept with each sample and
+// read back with the newest one; an older helper that sends none reads as none.
+func TestLatestKeepsWhatStacksteadUses(t *testing.T) {
+	ctx := context.Background()
+	pool, id := newServer(t)
+	now := time.Now()
+	own := []proto.OwnPart{{Name: "helper", MemBytes: 40 << 20}, {Name: "proxy", MemBytes: 30 << 20}}
+	if err := metrics.Insert(ctx, pool, id, proto.Metrics{At: now.Add(-time.Minute), CPUPct: 10}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := metrics.Latest(ctx, pool, []uuid.UUID{id})
+	if err != nil || got[id].Own != nil {
+		t.Fatalf("no own use = %+v, %v", got[id].Own, err)
+	}
+	if err := metrics.Insert(ctx, pool, id, proto.Metrics{At: now, CPUPct: 33, Own: own}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = metrics.Latest(ctx, pool, []uuid.UUID{id})
+	g := got[id].Own
+	if err != nil || len(g) != 2 || g[0].Name != "helper" || g[0].MemBytes != 40<<20 ||
+		g[1].Name != "proxy" || g[1].MemBytes != 30<<20 {
+		t.Fatalf("own use = %+v, %v", got[id].Own, err)
+	}
+}
+
+// Out-of-memory kills (#306): a part's, a job's and outside both are kept;
+// another server's part is dropped; a resent sample is stored once; they go
+// after 30 days.
+func TestInsertOOMKills(t *testing.T) {
+	ctx := context.Background()
+	pool, server := newServer(t)
+	mine := partOn(t, pool, server)
+	ws2, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "Other")
+	otherServer := uuid.Must(uuid.NewV7())
+	if _, err := pool.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'o')`, otherServer, ws2.ID); err != nil {
+		t.Fatal(err)
+	}
+	theirs := partOn(t, pool, otherServer)
+	at := time.Now().UTC().Truncate(time.Second)
+	ks := []proto.OOMKill{
+		{ServiceID: mine.String(), Process: "php-fpm", Kills: 23, AtLimit: true},
+		{ServiceID: theirs.String(), Process: "node", Kills: 2},
+		{Job: "backup", Kills: 1, AtLimit: true},
+		{Process: "redis-server", Kills: 1},
+		{Job: "rm -rf", Kills: 1}, // not a job: outside
+		{ServiceID: mine.String(), Kills: 0},
+	}
+	for range 2 {
+		if err := metrics.InsertOOMKills(ctx, pool, server, at, at, ks); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := pool.Query(ctx, `select coalesce(service_id::text, ''), coalesce(job, ''), process, kills, at_limit from oom_kills order by kills desc, process, coalesce(job, '')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for rows.Next() {
+		var svc, job, proc string
+		var n int
+		var lim bool
+		_ = rows.Scan(&svc, &job, &proc, &n, &lim)
+		got = append(got, fmt.Sprintf("%s|%s|%s|%d|%v", svc, job, proc, n, lim))
+	}
+	rows.Close()
+	want := []string{mine.String() + "||php-fpm|23|true", "|||1|false", "|backup||1|true", "||redis-server|1|false"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("rows:\n got %q\nwant %q", got, want)
+	}
+	if _, err := metrics.Prune(ctx, pool, at.Add(31*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	_ = pool.QueryRow(ctx, `select count(*) from oom_kills`).Scan(&left)
+	if left != 0 {
+		t.Fatalf("%d kills kept past 30 days", left)
+	}
+}

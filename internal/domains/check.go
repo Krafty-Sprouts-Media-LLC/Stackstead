@@ -74,16 +74,17 @@ func IsCloudflare(ip net.IP) bool {
 	return false
 }
 
-// TemporaryHost is a service's temporary address: <service>-<environment>
-// (the environment left out for production) on the server's IP through
-// sslip.io, for example booking-api.203-0-113-7.sslip.io.
-func TemporaryHost(service, env string, ip net.IP) string {
+// TemporaryHost is a service's temporary address: <service>-<copy> on the
+// server's IP through sslip.io, for example booking-api.203-0-113-7.sslip.io.
+// copy is "" for the copy marked production, which gets the bare name
+// (#1351: the mark, not the copy's name, decides).
+func TemporaryHost(service, slot string, ip net.IP) string {
 	if ip == nil {
 		return ""
 	}
 	label := service
-	if env != "production" {
-		label += "-" + env
+	if slot != "" {
+		label += "-" + slot
 	}
 	dashed := strings.ReplaceAll(ip.String(), ".", "-")
 	if ip.To4() == nil {

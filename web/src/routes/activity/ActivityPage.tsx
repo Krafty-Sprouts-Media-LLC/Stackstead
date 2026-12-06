@@ -3,12 +3,13 @@
 // Stackstead itself are listed the same way, so nothing happens behind anyone's
 // back. V7 adds a switch by person; Show older pages back.
 import { infiniteQueryOptions, useInfiniteQuery } from '@tanstack/react-query'
-import { GitBranchIcon, PlugZapIcon, SparklesIcon } from 'lucide-react'
+import { PlugZapIcon, SparklesIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { api } from '@/api/client'
 import type { ActivityItem, ActorKind } from '@/api/types'
 import { FormError } from '@/auth/layout'
 import { useMe } from '@/auth/session'
+import { Glyph } from '@/components/glyph'
 import { LinedTable } from '@/components/lined-table'
 import { ListHead } from '@/components/list-head'
 import { StacksteadTile } from '@/components/mark'
@@ -35,12 +36,14 @@ export const activityQuery = (ws: string, limit = PAGE) =>
 const ICON: Partial<Record<ActorKind, ReactNode>> = {
 	assistant: <SparklesIcon className="size-4 text-brand" aria-hidden="true" />,
 	mcp: <PlugZapIcon className="size-4 text-ink-3" aria-hidden="true" />,
-	github: <GitBranchIcon className="size-4 text-ink-3" aria-hidden="true" />,
+	github: <Glyph name="github" size="sm" className="inline" aria-hidden="true" />,
 	system: <StacksteadTile className="size-5.5 rounded-chip" />,
 }
 
 /** Who did it: a person's initials, or the mark of the assistant, a client, GitHub or Stackstead. */
 function Who({ a }: { a: ActivityItem }) {
+	// GitHub's mark sits in the cell as the drawing's does (inline, not centred in a box).
+	if (a.actorKind === 'github') return <span>{ICON.github}</span>
 	const icon = ICON[a.actorKind]
 	if (icon) return <span className="grid size-5.5 shrink-0 place-items-center">{icon}</span>
 	const initials =
@@ -62,6 +65,34 @@ function Who({ a }: { a: ActivityItem }) {
 
 /** "Renamed the app" after a name reads "renamed the app"; a name or acronym keeps its capital. */
 const lower = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s)
+
+/**
+ * The summary with the thing acted on in bold ("started a deploy of <b>Teme</b>"): the first whole-word
+ * occurrence of its name. Without a name, or when the summary does not say it, the summary is plain.
+ */
+export function Said({ summary, thing }: { summary: string; thing?: string }) {
+	const at = thing ? wordAt(summary, thing) : -1
+	if (!thing || at < 0) return <>{lower(summary)}</>
+	const head = summary.slice(0, at)
+	return (
+		<>
+			{at === 0 ? '' : lower(head)}
+			<b className="font-medium text-ink">{thing}</b>
+			{summary.slice(at + thing.length)}
+		</>
+	)
+}
+
+/** Where name stands in text as a whole word (not inside another word), or -1. */
+function wordAt(text: string, name: string): number {
+	const word = /[\p{L}\p{N}_-]/u
+	for (let i = text.indexOf(name); i >= 0; i = text.indexOf(name, i + 1)) {
+		const before = i === 0 ? '' : text[i - 1]
+		const after = text[i + name.length] ?? ''
+		if (!word.test(before) && !word.test(after)) return i
+	}
+	return -1
+}
 
 /** The Activity page. */
 export function ActivityPage() {
@@ -124,7 +155,8 @@ export function ActivityPage() {
 								cell: (a) => (
 									<span className="grid min-w-0 gap-0.5 text-ink-2">
 										<span>
-											<b className="font-medium text-ink">{nameOf(a)}</b> {lower(a.summary)}
+											<b className="font-medium text-ink">{nameOf(a)}</b>{' '}
+											<Said summary={a.summary} thing={a.thing} />
 										</span>
 										{a.tag && <small className="text-note text-ink-3">{a.tag}</small>}
 									</span>

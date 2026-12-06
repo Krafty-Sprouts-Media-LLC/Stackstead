@@ -211,8 +211,11 @@ func (r *Reconciler) dbUser(ctx context.Context, j proto.Job) proto.JobResult {
 		return res
 	}
 	u := j.DBUser
+	if u != nil && proto.MySQLLike(u.Database.Engine) {
+		return r.mysqlUser(ctx, j, res, fail)
+	}
 	if u == nil || u.Database.Engine != "postgres" {
-		return fail("Only a PostgreSQL database has users of its own.")
+		return fail("Only a PostgreSQL, MariaDB or MySQL database has users of its own.")
 	}
 	owner, db := u.Database.PGUser(), u.Database.PGName()
 	switch {
@@ -220,13 +223,20 @@ func (r *Reconciler) dbUser(ctx context.Context, j proto.Job) proto.JobResult {
 		return fail("The user's name is not one Stackstead makes.")
 	case !pgIdentRe.MatchString(owner) || !pgIdentRe.MatchString(db):
 		return fail("The database's owner user or name has characters Stackstead does not write into commands.")
-	case u.Op != proto.DBUserDrop && !passwordRe.MatchString(u.Password):
+	case u.Op != proto.DBUserDrop && u.Op != proto.DBUserGive && !passwordRe.MatchString(u.Password):
 		return fail("The password is not one Stackstead makes.")
+	}
+	// Under a move's quiet time the part users stay out of the data role:
+	// an ensure would put them back in, whoever sends it.
+	if app, _, held := r.underLease(u.Database.ServiceID); held && (u.Op == proto.DBUserMake || u.Op == proto.DBUserEnsure) {
+		return fail(app + " is moving; its database users are left as they are until the move ends.")
 	}
 	switch u.Op {
 	case proto.DBUserProve:
 		return r.proveUser(ctx, j, res, fail)
-	case proto.DBUserMake, proto.DBUserEnsure, proto.DBUserDrop:
+	case proto.DBUserProveCopy:
+		return r.proveOnCopy(ctx, j, res, fail)
+	case proto.DBUserMake, proto.DBUserEnsure, proto.DBUserDrop, proto.DBUserGive:
 	default:
 		return fail("Unknown user job: " + u.Op + ".")
 	}
@@ -242,10 +252,23 @@ func (r *Reconciler) dbUser(ctx context.Context, j proto.Job) proto.JobResult {
 		res.DBUser.Starting = true
 		return fail(StartingUpWords)
 	}
+	if u.Op == proto.DBUserGive {
+		if err := giveToDataRole(ctx, execIn(ex, name), u.User, owner, u.Database.PGAll()); err != nil {
+			return fail("What " + u.User + " owns could not be given to the data role " + err.Error())
+		}
+		return res
+	}
 	var verifier string
 	if u.Op != proto.DBUserDrop {
 		if verifier, err = scramVerifier(u.Password); err != nil {
 			return fail("Could not prepare the password: " + err.Error())
+		}
+	}
+	// The part's other databases (#733): what the user owns there goes
+	// first, as a role that owns anything anywhere cannot be removed.
+	if u.Op == proto.DBUserDrop {
+		if err := pgUserExtras(ctx, execIn(ex, name), u.Op, u.User, owner, db, u.Database.Also); err != nil {
+			return fail(err.Error())
 		}
 	}
 	se, err := ex.ExecIn(ctx, name, []string{"psql", "-X", "-q", "-U", owner, "-d", db, "-v", "ON_ERROR_STOP=1", "-f", "-"},
@@ -258,6 +281,42 @@ func (r *Reconciler) dbUser(ctx context.Context, j proto.Job) proto.JobResult {
 			return res
 		}
 		return fail(strings.ReplaceAll(words, verifier, "…"))
+	}
+	// And in the other databases, what the owner made there goes to the
+	// data role, as in the main one.
+	if u.Op != proto.DBUserDrop {
+		if err := pgUserExtras(ctx, execIn(ex, name), u.Op, u.User, owner, db, u.Database.Also); err != nil {
+			return fail(err.Error())
+		}
+	}
+	return res
+}
+
+// dbMake runs a JobDBMake: another database in a running PostgreSQL part.
+func (r *Reconciler) dbMake(ctx context.Context, j proto.Job) proto.JobResult {
+	res := proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true}
+	fail := func(msg string) proto.JobResult {
+		res.OK, res.Message = false, msg
+		return res
+	}
+	m := j.DBMake
+	if m == nil || m.Database.Engine != "postgres" {
+		return fail("Only a PostgreSQL part holds more than one database.")
+	}
+	ex, ok := r.Driver.(ContainerExec)
+	if !ok {
+		return fail("This helper cannot reach into containers.")
+	}
+	name, err := r.runningContainer(ctx, m.Database.ServiceID)
+	if err != nil {
+		return fail("The database is not running, so nothing could be made in it now.")
+	}
+	owner, db := m.Database.PGUser(), m.Database.PGName()
+	if !waitPostgres(ctx, ex, name, owner, db) {
+		return fail(StartingUpWords)
+	}
+	if err := pgMakeDatabase(ctx, execIn(ex, name), owner, db, m.Name); err != nil {
+		return fail("The database " + m.Name + " could not be made: " + err.Error())
 	}
 	return res
 }
@@ -328,4 +387,61 @@ func proofAnswerOK(out, user, owner string) bool {
 		return false
 	}
 	return f[1] == user || f[1] == owner || f[1] == DataRole(owner)
+}
+
+// proveOnCopy signs in with the user to a restore's copy from a short-lived
+// container on the copy's own network, by the address the app will use
+// there, and writes as the data role in a transaction it rolls back (a
+// move's step 6, #546): the network path, the address, pg_hba and the
+// data role's rights are tried as the app will use them, before any app
+// runs there, and nothing is left.
+func (r *Reconciler) proveOnCopy(ctx context.Context, j proto.Job, res proto.JobResult, fail func(string) proto.JobResult) proto.JobResult {
+	u := j.DBUser
+	if !hostRe.MatchString(u.Host) {
+		return fail("The database's name on the copy's network is not one Stackstead makes.")
+	}
+	r.mu.Lock()
+	var dbs *proto.DesiredService
+	for i := range r.desired.Services {
+		if s := r.desired.Services[i]; s.ID == u.Database.ServiceID {
+			dbs = &s
+		}
+	}
+	r.mu.Unlock()
+	switch {
+	case dbs == nil || dbs.Image == "":
+		return fail("The database's copy is not on this server.")
+	case dbs.Network == "":
+		return fail("The database's copy has no network to sign in from.")
+	}
+	owner, db := u.Database.PGUser(), u.Database.PGName()
+	if ex, ok := r.Driver.(ContainerExec); ok {
+		if name, err := r.runningContainer(ctx, u.Database.ServiceID); err != nil || !waitPostgres(ctx, ex, name, owner, db) {
+			res.DBUser.Starting = true
+			return fail(StartingUpWords)
+		}
+	}
+	pgpass := fmt.Sprintf("%s:5432:%s:%s:%s\n", u.Host, db, u.User, u.Password)
+	probe := proto.DesiredService{ID: dbs.ID, Name: dbs.Name + "-signin", Network: dbs.Network, MemoryBytes: 64 << 20,
+		Env:   map[string]string{"PGPASSFILE": "/tmp/stackstead.pgpass", "PGCONNECT_TIMEOUT": "10"},
+		Files: []proto.File{{Path: "/tmp/stackstead.pgpass", Content: []byte(pgpass), Mode: 0o600}}}
+	out, code, err := r.Driver.Exec(ctx, dbs.Image, probe,
+		[]string{"psql", "-X", "-w", "-q", "-tA", "-v", "ON_ERROR_STOP=1", "-h", u.Host, "-p", "5432", "-U", u.User, "-d", db, "-c", copyProofSQL(owner)}, ProofTimeout)
+	out = strings.TrimSpace(strings.ReplaceAll(out, u.Password, "…"))
+	switch {
+	case err != nil:
+		return fail("Could not try signing in: " + strings.ReplaceAll(err.Error(), u.Password, "…"))
+	case code != 0:
+		return fail(signInWords(lastLines(out, 2)))
+	case lastLines(out, 1) != u.User:
+		return fail("It signed in, but as " + out + ".")
+	}
+	return res
+}
+
+// copyProofSQL is the copy proof: as the data role, make a table, write a
+// row, read who signed in, and roll it all back.
+func copyProofSQL(owner string) string {
+	return "/* stackstead */ begin; set local role " + DataRole(owner) + "; create temp table stackstead_proof (x int); " +
+		"insert into stackstead_proof values (1); select session_user; rollback;"
 }

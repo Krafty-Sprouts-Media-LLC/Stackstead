@@ -59,7 +59,19 @@ type Desired struct {
 	BuildsOff bool `json:"buildsOff,omitempty"`
 	// Archives are where databases that send their changes send them (walg.go).
 	Archives []Archive `json:"archives,omitempty"`
+	// Previews says this state lists every pull request preview this server
+	// runs (#1306): a preview network or volume the helper has and this
+	// does not list belongs to a preview that was deleted, so it goes, with
+	// the network's firewall rules. Without it the helper removes none.
+	Previews bool `json:"previews,omitempty"`
+	// PreviewEnvironments are the ids of every preview environment on this
+	// server, whatever runs in it: nothing labelled with one of them is
+	// removed, even when this state doesn't list it (a stopped part's volume).
+	PreviewEnvironments []string `json:"previewEnvironments,omitempty"`
 }
+
+// LabelEnvironment names the environment a network or volume is for.
+const LabelEnvironment = "stackstead.environment"
 
 // Network is a private Docker network, one per environment.
 type Network struct {
@@ -67,23 +79,66 @@ type Network struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// LabelPreview set to "true" on a network makes it a preview's (#1306): IPv4
+// only and closed off from the server by the helper's firewall rules.
+// Every container on it runs as a preview.
+const LabelPreview = "stackstead.preview"
+
+// PreviewBridge is the bridge interface name of preview network name: at
+// most 15 characters, as Linux allows.
+func PreviewBridge(network string) string {
+	sum := sha256.Sum256([]byte(network))
+	return "ss-pv-" + hex.EncodeToString(sum[:4])
+}
+
+// A preview's limits on the server (#1306, decision 0019): the most
+// processes one container runs, the most memory and CPU, and the public
+// resolvers it uses (the server's own often sit in ranges previews can't
+// reach).
+const (
+	PreviewPids = 256
+	// The preview builder's limits (decision 0019, "Builds"): 1 GB, one
+	// build at a time, a 5 GB cache.
+	PreviewBuilderMemoryBytes = 1 << 30
+	PreviewBuilderCacheBytes  = 5 << 30
+	PreviewBuilderPids        = 4096
+	PreviewMemoryBytes        = 512 << 20
+	PreviewCPU                = 0.5
+)
+
+// PreviewResolvers are the resolvers a preview's containers use.
+var PreviewResolvers = []string{"1.1.1.1", "8.8.8.8"}
+
 // Volume is a named Docker volume that keeps a service's data.
 type Volume struct {
 	Name   string            `json:"name"`
 	Labels map[string]string `json:"labels,omitempty"`
+	// Adopted is an anonymous volume a part took over as its own (#227):
+	// it has no Stackstead label, and Docker cannot add one.
+	Adopted bool `json:"adopted,omitempty"`
 }
 
 // DesiredService is one service as it should run. Brain -> helper.
 type DesiredService struct {
-	ID             string            `json:"id"`
-	Name           string            `json:"name"`
-	Image          string            `json:"image"`
-	Command        []string          `json:"command,omitempty"`
-	Entrypoint     []string          `json:"entrypoint,omitempty"`   // replaces the image's (#589)
-	NoEntrypoint   bool              `json:"noEntrypoint,omitempty"` // clears the image's
-	Env            map[string]string `json:"env,omitempty"`
-	Files          []File            `json:"files,omitempty"`
-	Volumes        []Mount           `json:"volumes,omitempty"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Image        string            `json:"image"`
+	Command      []string          `json:"command,omitempty"`
+	Entrypoint   []string          `json:"entrypoint,omitempty"`   // replaces the image's (#589)
+	NoEntrypoint bool              `json:"noEntrypoint,omitempty"` // clears the image's
+	Env          map[string]string `json:"env,omitempty"`
+	Files        []File            `json:"files,omitempty"`
+	Volumes      []Mount           `json:"volumes,omitempty"`
+	// DropFolders are the image's kept folders whose anonymous volume goes
+	// with an old copy: those set to Don't keep, and those covered by a
+	// part volume inside them (#227). An old copy whose every anonymous
+	// volume is at one of these, and adopted by no part, is removed with
+	// them.
+	DropFolders []string `json:"dropFolders,omitempty"`
+	// KeepVolumes are anonymous volumes this part adopted before and no
+	// longer mounts (Don't keep, #227): a copy holding one is never removed
+	// with its anonymous volumes.
+	KeepVolumes    []string          `json:"keepVolumes,omitempty"`
 	Ports          []PublishedPort   `json:"ports,omitempty"`
 	Network        string            `json:"network"`
 	Aliases        []string          `json:"aliases,omitempty"`
@@ -97,6 +152,15 @@ type DesiredService struct {
 	Labels         map[string]string `json:"labels,omitempty"`
 	OneCopyAtATime bool              `json:"oneCopyAtATime,omitempty"`
 	Schedule       string            `json:"schedule,omitempty"` // 5-field cron; set means a scheduled job
+	// Preview: a pull request's preview (#1306). It runs only on its
+	// preview network behind the helper's walls, with PreviewPids
+	// processes, PreviewResolvers and no published port; the helper
+	// refuses to run it otherwise.
+	Preview bool `json:"preview,omitempty"`
+	// PreviewBuilder is the helper's own preview builder (#1306): on a
+	// walled preview network, with the pinned resolvers, privileged as the
+	// app builder is. Never sent: only the helper sets it.
+	PreviewBuilder bool `json:"-"`
 	// Auth lets the helper download the image again while healing, with the
 	// brain unreachable. It is not part of the spec hash.
 	Auth *RegistryAuth `json:"auth,omitempty"`
@@ -164,6 +228,7 @@ type Mount struct {
 	Volume   string `json:"volume"`
 	Path     string `json:"path"`
 	ReadOnly bool   `json:"readOnly,omitempty"` // #730
+	Adopted  bool   `json:"adopted,omitempty"`  // #227: see Volume.Adopted
 }
 
 // PublishedPort opens a raw port on the server (for example SFTP on 2222).
@@ -211,6 +276,10 @@ type Route struct {
 	// them, so that helper asks for the app's password first (#1174). A
 	// helper that knows this field answers the redirect without it.
 	RedirectTo string `json:"redirectTo,omitempty"`
+	// NoIndex asks search engines not to index anything the route answers
+	// (X-Robots-Tag: noindex): a pull request's preview (#1306). An older
+	// helper does not know it; the preview's password still holds there.
+	NoIndex bool `json:"noIndex,omitempty"`
 }
 
 // BasicAuth asks for a username and password before the route.
@@ -254,17 +323,44 @@ type ActualService struct {
 
 // ContainerState is one running (or stopped) copy.
 type ContainerState struct {
-	Name        string    `json:"name"`
-	ServiceID   string    `json:"serviceId,omitempty"`
-	Image       string    `json:"image"`
-	State       string    `json:"state"`            // running, exited, restarting...
-	Health      string    `json:"health,omitempty"` // healthy, unhealthy, starting
-	StartedAt   time.Time `json:"startedAt"`
-	Restarts    int       `json:"restarts"`
-	ExitCode    int       `json:"exitCode,omitempty"` // the last exit's code
-	CPUPercent  float64   `json:"cpuPercent"`
-	MemoryBytes int64     `json:"memoryBytes"`
-	ListensOn   []int     `json:"listensOn,omitempty"` // TCP ports the process opened
+	Name      string `json:"name"`
+	ServiceID string `json:"serviceId,omitempty"`
+	Image     string `json:"image"`
+	State     string `json:"state"`            // running, exited, restarting...
+	Health    string `json:"health,omitempty"` // healthy, unhealthy, starting
+	// HealthOutput is the last failing health check's first line, at most
+	// 200 characters (HealthLine), sent only while unhealthy (#1340).
+	HealthOutput string    `json:"healthOutput,omitempty"`
+	StartedAt    time.Time `json:"startedAt"`
+	Restarts     int       `json:"restarts"`
+	ExitCode     int       `json:"exitCode,omitempty"` // the last exit's code
+	CPUPercent   float64   `json:"cpuPercent"`
+	MemoryBytes  int64     `json:"memoryBytes"`
+	ListensOn    []int     `json:"listensOn,omitempty"` // TCP ports the process opened
+	// AnonVolumes are the copy's anonymous volumes and where each is
+	// mounted, so its data keeps its owner after the copy is removed (#227).
+	AnonVolumes []AnonMount `json:"anonVolumes,omitempty"`
+}
+
+// AnonMount is an anonymous volume (Docker's random 64-character name) and
+// the folder a container mounts it at (#227).
+type AnonMount struct {
+	Folder string `json:"folder"`
+	Volume string `json:"volume"`
+}
+
+// IsAnonVolume reports whether a volume name is one Docker made up for a
+// folder nobody named: 64 lowercase hexadecimal characters.
+func IsAnonVolume(name string) bool {
+	if len(name) != 64 {
+		return false
+	}
+	for _, c := range name {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // ContainerStats is one reading of a copy's use: CPU as a share of the whole
@@ -360,10 +456,20 @@ type Job struct {
 	DBMove *DBMoveJob `json:"dbMove,omitempty"`
 	// DBUser makes, removes or proves an app's database user (proto/dbuser.go).
 	DBUser *DBUserJob `json:"dbUser,omitempty"`
+	// DBMake is another database made in a PostgreSQL part (proto/dbuser.go).
+	DBMake *DBMakeJob `json:"dbMake,omitempty"`
+	// MoveCheck is the look inside before a move (proto/move.go).
+	MoveCheck *MoveCheckJob `json:"moveCheck,omitempty"`
+	// MoveQuiet is a move's quiet time on the server it leaves (proto/move.go).
+	MoveQuiet *MoveQuietJob `json:"moveQuiet,omitempty"`
 	// Files is one operation on a volume (proto/files.go).
 	Files *FilesJob `json:"files,omitempty"`
 	// DiskClear is the images a JobDiskClear removes (proto/disk.go).
 	DiskClear *DiskClear `json:"diskClear,omitempty"`
+	// VolumeImages are images whose kept folders a JobVolumeList reads;
+	// VolumeRemove is what a JobVolumeRemoveUnused removes (proto/volumes.go).
+	VolumeImages []string     `json:"volumeImages,omitempty"`
+	VolumeRemove []VolumeSeen `json:"volumeRemove,omitempty"`
 }
 
 // JobResult is a step's outcome. Helper -> brain.
@@ -398,9 +504,18 @@ type JobResult struct {
 	DBQuery *DBQueryResult `json:"dbQuery,omitempty"`
 	// DBUser is a JobDBUser's answer.
 	DBUser *DBUserResult `json:"dbUser,omitempty"`
+	// MoveCheck is what a JobMoveCheck found (proto/move.go).
+	MoveCheck *MoveCheckResult `json:"moveCheck,omitempty"`
+	// MoveQuiet is a JobMoveQuiet's answer (proto/move.go).
+	MoveQuiet *MoveQuietResult `json:"moveQuiet,omitempty"`
 	// Disk is what a JobDiskReport found; Cleared is what a JobDiskClear did.
 	Disk    *DiskReport  `json:"disk,omitempty"`
 	Cleared *DiskCleared `json:"cleared,omitempty"`
+	// ImageFolders, VolumeList and VolumesRemoved answer the volume jobs
+	// (proto/volumes.go).
+	ImageFolders   *ImageFolders   `json:"imageFolders,omitempty"`
+	VolumeList     *VolumeList     `json:"volumeList,omitempty"`
+	VolumesRemoved []VolumeRemoved `json:"volumesRemoved,omitempty"`
 }
 
 // JobRun is one finished run of a scheduled job. Helper -> brain.
@@ -570,4 +685,25 @@ func DecodeFrame(b []byte) (uint32, []byte, error) {
 		return 0, nil, ErrShortFrame
 	}
 	return binary.BigEndian.Uint32(b), b[4:], nil
+}
+
+// HealthLine is what a health check's output may say about it (#1340): its
+// first line that is not blank, trimmed, at most 200 characters. Never the
+// rest, which can be log lines. A line cut short ends with LineCutMark, so
+// a secret cut in two still has its start hidden (variables.MaskValues,
+// #1126); a line that already ends so is not cut again.
+func HealthLine(out string) string {
+	for line := range strings.Lines(out) {
+		if line = strings.TrimSpace(line); line == "" {
+			continue
+		}
+		if body, ok := strings.CutSuffix(line, strings.TrimSpace(LineCutMark)); ok && len([]rune(strings.TrimSpace(body))) <= 200 {
+			return strings.TrimSpace(body) + LineCutMark
+		}
+		if r := []rune(line); len(r) > 200 {
+			line = string(r[:200]) + LineCutMark
+		}
+		return line
+	}
+	return ""
 }

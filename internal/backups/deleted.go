@@ -101,13 +101,16 @@ type deletedPlan struct {
 }
 
 type planEnv struct {
-	ID        uuid.UUID   `json:"id"`
-	Name      string      `json:"name"`
-	ServerID  uuid.UUID   `json:"serverId"`
-	Branch    string      `json:"branch"`
-	Groups    []planGroup `json:"groups"`
-	Parts     []planPart  `json:"parts"`
-	Variables []planVar   `json:"variables"`
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	ServerID uuid.UUID `json:"serverId"`
+	Branch   string    `json:"branch"`
+	// Production is the copy the app marked as production (#1306). Plans
+	// sealed before it was kept have none, and the oldest copy is used.
+	Production bool        `json:"production,omitempty"`
+	Groups     []planGroup `json:"groups"`
+	Parts      []planPart  `json:"parts"`
+	Variables  []planVar   `json:"variables"`
 }
 
 type planGroup struct {
@@ -129,6 +132,13 @@ type planPart struct {
 	Source   json.RawMessage `json:"source,omitempty"`
 	// Databases are the databases it is linked to, by their old ids.
 	Databases []uuid.UUID `json:"databases,omitempty"`
+	// Names are, by the old database's id, the other databases of that
+	// PostgreSQL part it is linked to as well (#733).
+	Names map[string][]string `json:"names,omitempty"`
+	// DBs are, by the old database's id, the databases a MariaDB or MySQL
+	// link holds (database_links.databases), so a revived app's user is
+	// granted on its own data again, not a new empty database (#96).
+	DBs map[string][]string `json:"dbs,omitempty"`
 }
 
 // planVar is a variable: a secret by its name only, never its value.
@@ -185,14 +195,15 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 	if points == 0 {
 		return projects.PartsGone{}, nil // nothing to keep
 	}
-	rows, err := tx.Query(ctx, `select e.id, e.name, e.server_id, e.git_branch from environments e
+	rows, err := tx.Query(ctx, `select e.id, e.name, e.server_id, e.git_branch, e.id is not distinct from p.production_env_id
+		from environments e join projects p on p.id = e.project_id
 		where e.workspace_id = $1 and e.project_id = $2 order by e.created_at, e.id`, c.WorkspaceID, p.ID)
 	if err != nil {
 		return projects.PartsGone{}, err
 	}
 	envs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (planEnv, error) {
 		var e planEnv
-		return e, r.Scan(&e.ID, &e.Name, &e.ServerID, &e.Branch)
+		return e, r.Scan(&e.ID, &e.Name, &e.ServerID, &e.Branch, &e.Production)
 	})
 	if err != nil {
 		return projects.PartsGone{}, err
@@ -210,7 +221,11 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 		}
 		rows, err := tx.Query(ctx, `select s.id, s.name, s.kind, s.image, s.tag, s.group_id, s.settings, s.source,
 				coalesce((select array_agg(l.database_id order by l.created_at, ld.name) from database_links l join services ld on ld.id = l.database_id
-					where l.service_id = s.id and ld.workspace_id = $1), '{}')
+					where l.service_id = s.id and ld.workspace_id = $1), '{}'),
+				(select jsonb_object_agg(l.database_id::text, to_jsonb(l.names)) from database_links l
+					where l.service_id = s.id and cardinality(l.names) > 0),
+				(select jsonb_object_agg(l.database_id::text, to_jsonb(l.databases)) from database_links l
+					where l.service_id = s.id and cardinality(l.databases) > 0)
 			from services s where s.workspace_id = $1 and s.environment_id = $2 and s.restore_of is null order by lower(s.name), s.id`,
 			c.WorkspaceID, e.ID)
 		if err != nil {
@@ -218,7 +233,7 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 		}
 		e.Parts, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (planPart, error) {
 			var x planPart
-			return x, r.Scan(&x.ID, &x.Name, &x.Kind, &x.Image, &x.Tag, &x.Group, &x.Settings, &x.Source, &x.Databases)
+			return x, r.Scan(&x.ID, &x.Name, &x.Kind, &x.Image, &x.Tag, &x.Group, &x.Settings, &x.Source, &x.Databases, &x.Names, &x.DBs)
 		})
 		if err != nil {
 			return projects.PartsGone{}, err
@@ -542,6 +557,14 @@ func (d *Deps) startRevive(ctx context.Context, tx pgx.Tx, c actions.Call, id uu
 			made = append(made, m.Name)
 		}
 		detail.Environments = append(detail.Environments, re)
+		if e.Production {
+			// The first copy made took the mark; give it back to the one
+			// the deleted app had (#1306).
+			if _, err := tx.Exec(ctx, `update projects set production_env_id = $3 where workspace_id = $1 and id = $2`,
+				c.WorkspaceID, project, re.New); err != nil {
+				return actions.Result{}, err
+			}
+		}
 	}
 	rid := uuid.Must(uuid.NewV7())
 	b, _ := json.Marshal(detail)
@@ -638,8 +661,12 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 			if len(source) == 0 {
 				source = json.RawMessage(`{"active":"registry"}`)
 			}
+			settings := p.Settings
+			if raw, ok := unadopt(st); ok {
+				settings = raw
+			}
 			if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, group_id, image, tag, settings, source)
-				values ($1, $2, $3, 'app', $4, $5, $6, $7, $8, $9)`, m.New, c.WorkspaceID, env, p.Name, group, p.Image, p.Tag, p.Settings, source); err != nil {
+				values ($1, $2, $3, 'app', $4, $5, $6, $7, $8, $9)`, m.New, c.WorkspaceID, env, p.Name, group, p.Image, p.Tag, settings, source); err != nil {
 				return reviveEnv{}, err
 			}
 		default:
@@ -677,7 +704,15 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 		// DATABASE_URL (#1257).
 		for i, db := range p.Databases {
 			if to, ok := ids[db]; ok {
-				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at) values ($1, $2, now() + $3::int * interval '1 millisecond') on conflict do nothing`, to, app, i); err != nil {
+				names := p.Names[db.String()]
+				if names == nil {
+					names = []string{}
+				}
+				dbs := p.DBs[db.String()]
+				if dbs == nil {
+					dbs = []string{}
+				}
+				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at, names, databases, databases_kept) values ($1, $2, now() + $3::int * interval '1 millisecond', $4, $5, cardinality($5::text[]) > 0) on conflict do nothing`, to, app, i, names, dbs); err != nil {
 					return reviveEnv{}, err
 				}
 			}
@@ -748,7 +783,8 @@ func (d *Deps) storageRestore(ctx context.Context, ws, storage, server uuid.UUID
 	if err != nil {
 		return proto.JobResult{}, err
 	}
-	wrapped, err := d.WrappedFor(ctx, ws, server)
+	// The current generation: restic opens every point, old or new, with it.
+	wrapped, err := d.CurrentWrap(ctx, ws, server)
 	if err != nil {
 		return proto.JobResult{}, err
 	}
@@ -815,7 +851,7 @@ func (d *Deps) reviveData(ctx context.Context, ws uuid.UUID, e reviveEnv) ([]str
 		if pt, ok := m.Points[PartVolumes]; ok && len(s.Settings.Volumes) > 0 {
 			current := map[string]string{}
 			for _, v := range s.Settings.Volumes {
-				current[deploys.VolumeName(e.Old, v.Name)] = deploys.VolumeName(e.New, v.Name)
+				current[deploys.PartVolume(e.Old, v)] = deploys.PartVolume(e.New, v)
 			}
 			into, err := storedVolumes(e.Old, pt.Volumes, current)
 			if err != nil {
@@ -854,7 +890,7 @@ func (d *Deps) reviveData(ctx context.Context, ws uuid.UUID, e reviveEnv) ([]str
 	}
 	for _, m := range e.Members {
 		pt, ok := m.Points[PartDatabase]
-		if !ok || m.Engine != databases.Postgres {
+		if !ok || (m.Engine != databases.Postgres && !databases.MySQLLike(m.Engine)) {
 			continue
 		}
 		s, err := services.Get(ctx, d.Pool, actions.Actor{Kind: actions.ActorSystem}, ws, m.New)
@@ -865,8 +901,11 @@ func (d *Deps) reviveData(ctx context.Context, ws uuid.UUID, e reviveEnv) ([]str
 		if err != nil {
 			return nil, err
 		}
-		if _, err := d.storageRestore(ctx, ws, pt.Storage, e.Server, &proto.BackupJob{SnapshotID: pt.Snapshot,
-			Into: &proto.RestoreTarget{Database: databases.Ref(m.New.String(), ds)}}); err != nil {
+		// A MariaDB or MySQL part's old users come back locked, as every
+		// restore makes them; its apps take them back when their users are
+		// made (#96).
+		into := &proto.RestoreTarget{Database: databases.Ref(m.New.String(), ds)}
+		if _, err := d.storageRestore(ctx, ws, pt.Storage, e.Server, &proto.BackupJob{SnapshotID: pt.Snapshot, Into: into}); err != nil {
 			return nil, fmt.Errorf("restoring the data of %s: %w", m.Name, err)
 		}
 	}
@@ -1161,4 +1200,25 @@ func (d *Deps) recoverRevives(ctx context.Context) error {
 		error = 'The control server restarted while this restore was putting the data back. Delete the new app and restore it again.'
 		where state = 'preparing'`, d.now())
 	return err
+}
+
+// unadopt gives a revived part a volume of its own where the deleted one
+// had adopted Docker's anonymous volume (#227): data-<first 12 characters>,
+// which its files backup restores into (storedVolumes matches the names).
+// ok is false when nothing was adopted.
+func unadopt(st services.Settings) (json.RawMessage, bool) {
+	changed := false
+	for i := range st.Volumes {
+		if v := &st.Volumes[i]; v.Adopted && proto.IsAnonVolume(v.Name) {
+			v.Name, v.Adopted, changed = "data-"+v.Name[:12], false, true
+		}
+	}
+	for i := range st.ImageFolders {
+		st.ImageFolders[i].Was = "" // the old part's volume, not this one's
+	}
+	if !changed {
+		return nil, false
+	}
+	raw, err := json.Marshal(st)
+	return raw, err == nil
 }

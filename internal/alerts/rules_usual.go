@@ -179,7 +179,7 @@ func (r *Rules) visitorsHeld(ctx context.Context, s watched, now time.Time) bool
 			or (a.kind = $5 and a.subject_id in (select c.id from uptime_checks c join services o on o.id = c.service_id
 				join environments e on e.id = o.environment_id
 				where e.project_id = (select e2.project_id from services s2 join environments e2 on e2.id = s2.environment_id where s2.id = $1)))))`,
-		s.id, s.server, []string{KindStopped, KindCrashing}, []string{KindServerSilent, KindUnreachable}, KindSiteDown).Scan(&held); err != nil || held {
+		s.id, s.server, []string{KindStopped, KindCrashing}, []string{KindServerSilent, KindUnreachable, KindSitesDown}, KindSiteDown).Scan(&held); err != nil || held {
 		return true
 	}
 	// A deploy that ended inside the window restarted the part in it.

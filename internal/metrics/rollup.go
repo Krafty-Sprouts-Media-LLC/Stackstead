@@ -21,6 +21,10 @@ const (
 	HourRetention   = 30 * 24 * time.Hour
 	// LogCountRetention matches how long helpers keep the output itself.
 	LogCountRetention = 14 * 24 * time.Hour
+	// Each copy's own memory (#308): minute rows for the last two days,
+	// hour rows for a month-end compared with the month before.
+	CopyMinuteRetention = 48 * time.Hour
+	CopyHourRetention   = 35 * 24 * time.Hour
 )
 
 // Kinds of subject a roll-up row describes.
@@ -29,6 +33,7 @@ const (
 	KindContainer = "container" // subject: a service id, its copies on every server summed
 	KindSite      = "site"      // subject: a service id, its addresses summed
 	KindDatabase  = "database"  // subject: a database service id, numbers from its engine
+	// KindControl (control.go): the control server's own machine, written as minute rows.
 )
 
 // Names lists the series each kind keeps.
@@ -108,6 +113,12 @@ func rawMinutes(kind, from, to, subject string) string {
 		from database_samples
 		where at >= %s and at < %s%s
 		group by 1, 2, 3`, from, to, f)
+	case KindControl:
+		// It keeps no raw samples: its minute rows are written as the samples come
+		// (control.go). The bounds stay in the query so their types are known.
+		return fmt.Sprintf(`select null::text as subject, null::text as name, null::timestamptz as at,
+			null::float8 as avg, null::float8 as peak, null::float8 as sum
+		where false and %s::timestamptz < %s::timestamptz`, from, to)
 	}
 	panic("metrics: unknown kind " + kind)
 }
@@ -153,6 +164,17 @@ func rollup(ctx context.Context, q db.Querier, now time.Time, lookback time.Dura
 		hcut.Add(-hourLookback(lookback)), hcut); err != nil {
 		return fmt.Errorf("roll up hours: %w", err)
 	}
+	// Each copy's memory, by the hour (#308), from its minute rows.
+	if _, err := q.Exec(ctx, `insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, limit_bytes, samples)
+		select service_id, server_id, container, started_at, 3600, date_trunc('hour', at), avg(avg_bytes)::bigint, max(peak_bytes), max(limit_bytes), count(*)
+		from copy_memory where step = 60 and at >= $1 and at < $2
+		group by 1, 2, 3, 4, 6
+		on conflict (service_id, container, started_at, step, at) do update
+		set avg_bytes = excluded.avg_bytes, peak_bytes = excluded.peak_bytes, limit_bytes = excluded.limit_bytes, samples = excluded.samples
+		where (copy_memory.avg_bytes, copy_memory.peak_bytes, copy_memory.samples) is distinct from (excluded.avg_bytes, excluded.peak_bytes, excluded.samples)`,
+		hcut.Add(-hourLookback(lookback)), hcut); err != nil {
+		return fmt.Errorf("roll up copies' hours: %w", err)
+	}
 	return nil
 }
 
@@ -184,6 +206,10 @@ func Points(ctx context.Context, q db.Querier, kind, subject string, names []str
 	hcut := first
 	if r.Step >= time.Hour {
 		hcut = cut.Truncate(time.Hour)
+	}
+	if kind == KindControl {
+		// Its minute rows are written as the samples come (control.go), up to now.
+		cut = last.Add(r.Step)
 	}
 	rows, err := q.Query(ctx, `
 		with src as (
@@ -240,9 +266,16 @@ func Prune(ctx context.Context, q db.Querier, now time.Time) (int64, error) {
 		{`delete from metric_rollups where step = 60 and at < $1`, MinuteRetention},
 		{`delete from metric_rollups where step = 3600 and at < $1`, HourRetention},
 		{`delete from service_deaths where at < $1`, HourRetention},
+		{`delete from copy_memory where step = 60 and at < $1`, CopyMinuteRetention},
+		{`delete from copy_memory where step = 3600 and at < $1`, CopyHourRetention},
+		{`delete from oom_kills where at < $1`, HourRetention},
 		{`delete from statement_samples where at < $1`, HourRetention},
 		{`delete from log_counts where minute < $1`, LogCountRetention},
 		{`delete from stopped_copies where stopped_at < $1`, StoppedCopyKeep},
+		// Whose a volume was (#227): kept while the part exists or its
+		// deleted-app backups are kept.
+		{`delete from part_volumes_seen p where last_seen < $1 and not exists (select 1 from services s where s.id = p.service_id)
+			and not exists (select 1 from deleted_app_points d where d.service_id = p.service_id)`, time.Hour},
 	} {
 		tag, err := q.Exec(ctx, s.sql, now.Add(-s.age))
 		if err != nil {
