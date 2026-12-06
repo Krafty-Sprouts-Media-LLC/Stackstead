@@ -135,6 +135,10 @@ type planPart struct {
 	// Names are, by the old database's id, the other databases of that
 	// PostgreSQL part it is linked to as well (#733).
 	Names map[string][]string `json:"names,omitempty"`
+	// DBs are, by the old database's id, the databases a MariaDB or MySQL
+	// link holds (database_links.databases), so a revived app's user is
+	// granted on its own data again, not a new empty database (#96).
+	DBs map[string][]string `json:"dbs,omitempty"`
 }
 
 // planVar is a variable: a secret by its name only, never its value.
@@ -219,7 +223,9 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 				coalesce((select array_agg(l.database_id order by l.created_at, ld.name) from database_links l join services ld on ld.id = l.database_id
 					where l.service_id = s.id and ld.workspace_id = $1), '{}'),
 				(select jsonb_object_agg(l.database_id::text, to_jsonb(l.names)) from database_links l
-					where l.service_id = s.id and cardinality(l.names) > 0)
+					where l.service_id = s.id and cardinality(l.names) > 0),
+				(select jsonb_object_agg(l.database_id::text, to_jsonb(l.databases)) from database_links l
+					where l.service_id = s.id and cardinality(l.databases) > 0)
 			from services s where s.workspace_id = $1 and s.environment_id = $2 and s.restore_of is null order by lower(s.name), s.id`,
 			c.WorkspaceID, e.ID)
 		if err != nil {
@@ -227,7 +233,7 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 		}
 		e.Parts, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (planPart, error) {
 			var x planPart
-			return x, r.Scan(&x.ID, &x.Name, &x.Kind, &x.Image, &x.Tag, &x.Group, &x.Settings, &x.Source, &x.Databases, &x.Names)
+			return x, r.Scan(&x.ID, &x.Name, &x.Kind, &x.Image, &x.Tag, &x.Group, &x.Settings, &x.Source, &x.Databases, &x.Names, &x.DBs)
 		})
 		if err != nil {
 			return projects.PartsGone{}, err
@@ -702,7 +708,11 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 				if names == nil {
 					names = []string{}
 				}
-				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at, names) values ($1, $2, now() + $3::int * interval '1 millisecond', $4) on conflict do nothing`, to, app, i, names); err != nil {
+				dbs := p.DBs[db.String()]
+				if dbs == nil {
+					dbs = []string{}
+				}
+				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at, names, databases) values ($1, $2, now() + $3::int * interval '1 millisecond', $4, $5) on conflict do nothing`, to, app, i, names, dbs); err != nil {
 					return reviveEnv{}, err
 				}
 			}
@@ -880,7 +890,7 @@ func (d *Deps) reviveData(ctx context.Context, ws uuid.UUID, e reviveEnv) ([]str
 	}
 	for _, m := range e.Members {
 		pt, ok := m.Points[PartDatabase]
-		if !ok || m.Engine != databases.Postgres {
+		if !ok || (m.Engine != databases.Postgres && !databases.MySQLLike(m.Engine)) {
 			continue
 		}
 		s, err := services.Get(ctx, d.Pool, actions.Actor{Kind: actions.ActorSystem}, ws, m.New)
@@ -891,8 +901,11 @@ func (d *Deps) reviveData(ctx context.Context, ws uuid.UUID, e reviveEnv) ([]str
 		if err != nil {
 			return nil, err
 		}
-		if _, err := d.storageRestore(ctx, ws, pt.Storage, e.Server, &proto.BackupJob{SnapshotID: pt.Snapshot,
-			Into: &proto.RestoreTarget{Database: databases.Ref(m.New.String(), ds)}}); err != nil {
+		// A MariaDB or MySQL part's old users come back locked, as every
+		// restore makes them; its apps take them back when their users are
+		// made (#96).
+		into := &proto.RestoreTarget{Database: databases.Ref(m.New.String(), ds)}
+		if _, err := d.storageRestore(ctx, ws, pt.Storage, e.Server, &proto.BackupJob{SnapshotID: pt.Snapshot, Into: into}); err != nil {
 			return nil, fmt.Errorf("restoring the data of %s: %w", m.Name, err)
 		}
 	}

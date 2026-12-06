@@ -31,6 +31,10 @@ type DBUserJob struct {
 	AppID string `json:"appId,omitempty"`
 	// Host is the database's name on the app's network (prove).
 	Host string `json:"host,omitempty"`
+	// Databases are the databases a MariaDB or MySQL user is granted on
+	// (make, ensure), each made when missing; the first is the one it signs
+	// in to (prove). PostgreSQL ignores them (#96).
+	Databases []string `json:"databases,omitempty"`
 }
 
 // DBUserResult is a JobDBUser's answer: Taken when make found the name

@@ -138,7 +138,7 @@ func OwnAddress(ctx context.Context, q db.Querier, wsID, databaseID, appID uuid.
 // (as Automatic fills them in).
 func addressKey(ctx context.Context, q db.Querier, wsID, databaseID, appID uuid.UUID) (string, error) {
 	rows, err := q.Query(ctx, `select d.id, d.name from database_links l join services d on d.id = l.database_id
-		where l.service_id = $1 and d.workspace_id = $2 and d.settings->'database'->>'engine' = 'postgres'
+		where l.service_id = $1 and d.workspace_id = $2 and d.settings->'database'->>'engine' in ('postgres', 'mariadb', 'mysql')
 		order by l.created_at, d.name`, appID, wsID)
 	if err != nil {
 		return "", err
@@ -254,6 +254,15 @@ func (u *Users) targetOf(ctx context.Context, ws, databaseID, appID uuid.UUID) (
 	return t, nil
 }
 
+// userName is the name a new user of t takes: within MySQL's length and
+// rules for MariaDB and MySQL (#96), PostgreSQL's otherwise.
+func (t target) userName(taken func(string) bool) string {
+	if MySQLLike(t.ref.Engine) {
+		return MySQLUserName(t.appName, t.partName, taken)
+	}
+	return UserName(t.appName, t.partName, taken)
+}
+
 // job runs one user job and gives its answer, or the reason it failed.
 func (u *Users) job(ctx context.Context, t target, j proto.DBUserJob) (proto.DBUserResult, error) {
 	// No user job reaches a database a move has locked (#546), whoever
@@ -265,6 +274,28 @@ func (u *Users) job(ctx context.Context, t target, j proto.DBUserJob) (proto.DBU
 		return proto.DBUserResult{}, heldError(l.Say(HeldWords))
 	}
 	j.Database = t.ref
+	// A MariaDB or MySQL user is granted on the databases its link holds
+	// (#96, section 3); a new link's is named for its user.
+	if MySQLLike(t.ref.Engine) && len(j.Databases) == 0 && t.appID != uuid.Nil && j.Op != proto.DBUserDrop {
+		dbs, err := linkDatabases(ctx, u.Pool, t.dbID, t.appID)
+		if err != nil {
+			return proto.DBUserResult{}, err
+		}
+		if len(dbs) == 0 {
+			if _, err := u.Pool.Exec(ctx, `update database_links l set databases = array[x.name] from database_users x
+				where l.database_id = $1 and l.service_id = $2 and l.databases = '{}' and x.database_id = l.database_id
+				and x.service_id = l.service_id and x.active`, t.dbID, t.appID); err != nil {
+				return proto.DBUserResult{}, err
+			}
+			if dbs, err = linkDatabases(ctx, u.Pool, t.dbID, t.appID); err != nil {
+				return proto.DBUserResult{}, err
+			}
+		}
+		if len(dbs) == 0 {
+			return proto.DBUserResult{}, errors.New("the app's link holds no database")
+		}
+		j.Databases = dbs
+	}
 	jctx, cancel := context.WithTimeout(ctx, userJobWait+30*time.Second)
 	defer cancel()
 	res, err := u.Jobs.RunJob(jctx, t.server, proto.Job{ID: uuid.NewString(), Kind: proto.JobDBUser, DBUser: &j, Timeout: userJobWait}, nil)
@@ -331,7 +362,7 @@ func (u *Users) password(ctx context.Context, id uuid.UUID) (string, error) {
 func (u *Users) makeMissing(ctx context.Context) error {
 	rows, err := u.Pool.Query(ctx, `select d.workspace_id, l.database_id, l.service_id from database_links l
 		join services d on d.id = l.database_id join services s on s.id = l.service_id
-		where d.settings->'database'->>'engine' = 'postgres' and d.status = 'running'
+		where d.settings->'database'->>'engine' in ('postgres', 'mariadb', 'mysql') and d.status = 'running'
 		and not exists (select 1 from database_users x where x.database_id = l.database_id and x.service_id = l.service_id
 			and x.active and (x.made_at is not null or x.proof_at > $1))
 		and `+moves.NotMovingSQL("d.environment_id")+` -- held until the move ends (#546)
@@ -352,7 +383,7 @@ func (u *Users) makeMissing(ctx context.Context) error {
 	rows.Close()
 	var errs []error
 	for _, p := range all {
-		if err := u.makeOne(ctx, p.ws, p.db, p.app); err != nil {
+		if _, err := u.makeOne(ctx, p.ws, p.db, p.app, true); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -367,17 +398,22 @@ const activeUserIndex = "database_users_active"
 // has users by those names (ones Stackstead did not make).
 const maxNameTries = 5
 
-func (u *Users) makeOne(ctx context.Context, ws, dbID, appID uuid.UUID) error {
+// makeOne makes app's user in a database. It says the name the user was
+// given when the pending one's was taken in the database, as a MariaDB or
+// MySQL app's address names its user before it is made (#96): that app
+// needs a deploy before it can sign in. prove signs in with it after; a
+// deploy, which makes it before the app runs, leaves that to the loop.
+func (u *Users) makeOne(ctx context.Context, ws, dbID, appID uuid.UUID, prove bool) (renamed string, err error) {
 	t, err := u.targetOf(ctx, ws, dbID, appID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	key, err := addressKey(ctx, u.Pool, ws, dbID, appID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if own, err := SetsOwnAddress(ctx, u.Pool, ws, appID, key); err != nil || own {
-		return err // Review Focus 3: an app with its own address is left alone
+		return "", err // Review Focus 3: an app with its own address is left alone
 	}
 	// The pending row: made here, finished by database.user.made.
 	var id uuid.UUID
@@ -402,14 +438,14 @@ func (u *Users) makeOne(ctx context.Context, ws, dbID, appID uuid.UUID) error {
 		// the row and makes the user, so this one has nothing to do (#931).
 		// Only this clash means that: a clash on (database_id, name) means
 		// this app has no row yet, so it is an error, never "fine" (#957).
-		return nil
+		return "", nil
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	pw, err := u.password(ctx, id)
 	if err != nil {
-		return err
+		return "", err
 	}
 	for try := 0; ; try++ {
 		res, err := u.job(ctx, t, proto.DBUserJob{Op: proto.DBUserMake, User: name, Password: pw})
@@ -417,23 +453,90 @@ func (u *Users) makeOne(ctx context.Context, ws, dbID, appID uuid.UUID) error {
 			break
 		}
 		if errors.Is(err, errStarting) {
-			return nil // nothing was tried; the next minute tries again
+			return "", nil // nothing was tried; the next minute tries again
 		}
 		if !res.Taken || try == maxNameTries {
 			// Tried again in 5 minutes; the app keeps the shared user.
 			_, _ = u.Pool.Exec(ctx, `update database_users set proof_at = $2, proof_error = $3 where id = $1`, id, u.now(), err.Error())
-			return fmt.Errorf("making %s in %s: %w", name, t.dbName, err)
+			return "", fmt.Errorf("making %s in %s: %w", name, t.dbName, err)
 		}
 		// The database already has a user by that name: take the next.
+		old := name
 		taken := map[string]bool{name: true}
 		if name, err = u.rename(ctx, t, id, taken); err != nil {
-			return err
+			return "", err
+		}
+		if MySQLLike(t.ref.Engine) {
+			// The link's database was named for the user and not made yet
+			// (CREATE USER comes first): it takes the new name too.
+			if _, err := u.Pool.Exec(ctx, `update database_links set databases = array[$3::text]
+				where database_id = $1 and service_id = $2 and databases = array[$4::text]`, dbID, appID, name, old); err != nil {
+				return "", err
+			}
+			renamed = name
 		}
 	}
 	if _, err := u.Reg.Execute(ctx, "database.user.made", u.system(ws, map[string]any{"userId": id})); err != nil {
+		return "", err
+	}
+	if !prove {
+		return renamed, nil
+	}
+	return renamed, u.prove(ctx, t, id, name, pw)
+}
+
+// NamedAgainError says a MariaDB or MySQL app's user was made under
+// another name than its address holds, so the app needs a deploy.
+type NamedAgainError struct{ Words string }
+
+func (e *NamedAgainError) Error() string { return e.Words }
+
+// MakeForApp makes app's users that are not made yet in its MariaDB and
+// MySQL databases, now: a deploy runs it before the app's release step and
+// start, as the app's address names its user from the start and the app
+// could not sign in until the minute's loop made it (#96). A database not
+// running yet is left to that loop. A user that had to take another name
+// fails it: the app's address must name the new one, so it needs another
+// deploy.
+func (u *Users) MakeForApp(ctx context.Context, ws, appID uuid.UUID) error {
+	rows, err := u.Pool.Query(ctx, `select x.database_id, d.name, x.name from database_users x
+		join services d on d.id = x.database_id
+		join database_links l on l.database_id = x.database_id and l.service_id = x.service_id
+		where x.workspace_id = $1 and x.service_id = $2 and x.active and x.made_at is null
+		and d.settings->'database'->>'engine' in ('mariadb', 'mysql')
+		and `+moves.NotMovingSQL("d.environment_id")+`
+		order by d.name`, ws, appID)
+	if err != nil {
 		return err
 	}
-	return u.prove(ctx, t, id, name, pw)
+	type pend struct {
+		db         uuid.UUID
+		part, user string
+	}
+	var all []pend
+	for rows.Next() {
+		var p pend
+		if err := rows.Scan(&p.db, &p.part, &p.user); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	var errs []error
+	for _, p := range all {
+		to, err := u.makeOne(ctx, ws, p.db, appID, false)
+		switch {
+		case err != nil:
+			errs = append(errs, fmt.Errorf("%s: %w", p.part, err))
+		case to != "":
+			errs = append(errs, &NamedAgainError{p.part + " already had a user named " + p.user + " that Stackstead did not make, so the app's user there is named " + to + ". Deploy again so the app's address names it."})
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // pending records a user to make, named for its app and part.
@@ -442,7 +545,7 @@ func (u *Users) pending(ctx context.Context, t target, also map[string]bool) (uu
 	if err != nil {
 		return uuid.Nil, "", err
 	}
-	name := UserName(t.appName, t.partName, taken)
+	name := t.userName(taken)
 	id := uuid.Must(uuid.NewV7())
 	sealed, err := u.Box.Seal([]byte(Password()), userAAD(id))
 	if err != nil {
@@ -483,7 +586,7 @@ func (u *Users) rename(ctx context.Context, t target, id uuid.UUID, also map[str
 	if err != nil {
 		return "", err
 	}
-	name := UserName(t.appName, t.partName, taken)
+	name := t.userName(taken)
 	_, err = u.Pool.Exec(ctx, `update database_users set name = $2 where id = $1 and made_at is null`, id, name)
 	return name, err
 }
@@ -690,9 +793,16 @@ func registerUserActions(reg *actions.Registry) {
 			if _, err := tx.Exec(ctx, `update database_users set made_at = now() where id = $1`, x.ID); err != nil {
 				return actions.Result{}, err
 			}
+			then := " signs in as it from its next deploy; until then it keeps the shared user."
+			var engine string
+			if err := tx.QueryRow(ctx, `select coalesce(settings->'database'->>'engine', '') from services where id = $1`, x.DatabaseID).Scan(&engine); err != nil {
+				return actions.Result{}, err
+			}
+			if MySQLLike(engine) {
+				then = " signs in as it; its address has named it from the start." // there is no shared user (#96)
+			}
 			return actions.Result{Output: map[string]any{"id": x.ID}, Activity: activity.Entry{
-				Summary: "Made " + x.Name + " in " + dbName + ", " + appName + "’s own user. " + appName +
-					" signs in as it from its next deploy; until then it keeps the shared user.",
+				Summary:    "Made " + x.Name + " in " + dbName + ", " + appName + "’s own user. " + appName + then,
 				TargetKind: "service", TargetID: x.DatabaseID.String(),
 			}}, nil
 		},
@@ -831,8 +941,10 @@ func (u *Users) Retry(ctx context.Context, ws, databaseID, appID uuid.UUID) erro
 	err := u.Pool.QueryRow(ctx, `select id, name, made_at is not null from database_users
 		where workspace_id = $1 and database_id = $2 and service_id = $3 and active and unlinked_at is null`, ws, databaseID, appID).Scan(&id, &name, &made)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !made) {
-		if err := u.makeOne(ctx, ws, databaseID, appID); err != nil {
+		if to, err := u.makeOne(ctx, ws, databaseID, appID, true); err != nil {
 			return err
+		} else if to != "" {
+			return &NamedAgainError{"the user was made as " + to + ", as its first name was taken in the database. Deploy the app so its address names it"}
 		}
 		err = u.Pool.QueryRow(ctx, `select id, name, made_at is not null from database_users
 			where workspace_id = $1 and database_id = $2 and service_id = $3 and active and unlinked_at is null`, ws, databaseID, appID).Scan(&id, &name, &made)

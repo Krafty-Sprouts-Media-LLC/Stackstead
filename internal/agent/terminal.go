@@ -27,6 +27,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -288,6 +289,16 @@ func (t *Terminals) prepare(ctx context.Context, o proto.TermOpen) (spec TermSpe
 		u, db := o.Database.PGUser(), o.Database.PGName()
 		spec.Cmd = []string{"psql", "-U", u, "-d", db}
 		opened.As = u
+	case proto.TermMySQL:
+		// As root, signed in with the [client] file the part has, so the
+		// password is never typed or shown (#96).
+		eng := proto.EngineMariaDB
+		if o.Database != nil {
+			eng = o.Database.Engine
+		}
+		spec.Cmd = []string{proto.MySQLClient(eng), "--defaults-extra-file=" + proto.MySQLClientFile, "--protocol=TCP",
+			"-h", "127.0.0.1", "-P", strconv.Itoa(proto.MySQLPort)}
+		opened.As = "root"
 	case proto.TermRedis:
 		if !t.Docker.HasPath(ctx, spec.Container, "/bin/sh") {
 			return spec, opened, proto.TermEndNoShell, ""

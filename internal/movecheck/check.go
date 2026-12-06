@@ -191,6 +191,11 @@ func (c *Checker) Check(ctx context.Context, ws, env, to uuid.UUID) (Report, err
 		if p.paused {
 			refuse(p.name + " is stopped. Start it again first, so its data can be checked while it runs.")
 		}
+		// A move copies PostgreSQL, Redis and Valkey by their own steps; a
+		// MariaDB or MySQL part has none yet, and would arrive empty (#96).
+		if p.db != nil && databases.MySQLLike(p.db.Engine) {
+			refuse(p.name + " is a MariaDB or MySQL database, which a move does not copy yet, so this app cannot be moved for now.")
+		}
 	}
 	users, err := c.mainUsers(ctx, ws, env, &r)
 	if err != nil {

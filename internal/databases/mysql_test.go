@@ -1,0 +1,244 @@
+// Tests for MariaDB and MySQL as databases Stackstead runs (#96, decision
+// 0020): the part as made (image, port, volume, health, root's password as
+// a file, the [client] file, root kept to 127.0.0.1), the lines offered,
+// the server's options by memory, and a link's variables, which name the
+// app's own user from the start, with the "an app that sets one name of a
+// family gets none of it" rule.
+package databases_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+func TestMySQLLike_CreateMakesThePart(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	for _, c := range []struct {
+		engine, version, prefix string
+		memory                  int64
+	}{
+		{"mariadb", "12.3", "MARIADB", 512 << 20},
+		{"mysql", "8.4", "MYSQL", 1 << 30},
+	} {
+		id := f.db(t, c.engine+"-db", c.engine, c.version, nil)
+		s, err := services.Get(ctx, f.pool, admin, f.ws, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := s.Settings
+		if s.Image != c.engine || s.Tag != c.version || st.Port != 3306 || len(st.Volumes) != 1 || st.Volumes[0].Path != "/var/lib/mysql" {
+			t.Fatalf("%s: %s:%s %+v", c.engine, s.Image, s.Tag, st)
+		}
+		if st.MemoryBytes != c.memory {
+			t.Errorf("%s starts with %d bytes, want %d", c.engine, st.MemoryBytes, c.memory)
+		}
+		if h := strings.Join(st.Health.Command, " "); !strings.Contains(h, "--protocol=TCP") || !strings.Contains(h, proto.MySQLClientFile) {
+			t.Errorf("%s health = %q", c.engine, h)
+		}
+		cmd, ok := databases.MySQLCommandFor(st)
+		if !ok || !slices.Contains(cmd, "--skip-log-bin") || !slices.Contains(cmd, "--innodb-buffer-pool-size="+strconv.FormatInt(c.memory/2, 10)) {
+			t.Errorf("%s command = %v", c.engine, cmd)
+		}
+		res, err := variables.Resolve(ctx, f.pool, f.box, f.ws, id, nil, variables.Next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Env[c.prefix+"_ROOT_HOST"] != "127.0.0.1" || res.Env[c.prefix+"_ROOT_PASSWORD_FILE"] != proto.MySQLRootPasswordFile {
+			t.Errorf("%s env = %v", c.engine, res.Env)
+		}
+		if _, ok := res.Env[c.prefix+"_ROOT_PASSWORD"]; ok {
+			t.Errorf("%s: root's password is in the environment", c.engine)
+		}
+		files := map[string]string{}
+		for _, fl := range res.Files {
+			files[fl.Path] = string(fl.Content)
+		}
+		root := files[proto.MySQLRootPasswordFile]
+		if len(root) < 16 || proto.MySQLClientPassword(files[proto.MySQLClientFile]) != root {
+			t.Errorf("%s: the root password file and the client file disagree: %v", c.engine, files)
+		}
+	}
+	// The lines offered: 12.3 and 11.8 for a new MariaDB, 8.4 for MySQL.
+	for _, bad := range []map[string]any{
+		{"engine": "mariadb", "version": "11.4"},
+		{"engine": "mariadb", "version": "10.6"},
+		{"engine": "mysql", "version": "9.1"},
+		{"engine": "mysql", "version": "8.0"},
+	} {
+		in := map[string]any{"environmentId": f.env, "name": "x" + strings.ReplaceAll(bad["version"].(string), ".", "")}
+		for k, v := range bad {
+			in[k] = v
+		}
+		if _, err := f.exec(admin, "database.create", in); err == nil {
+			t.Errorf("%v was accepted", bad)
+		}
+	}
+	f.db(t, "mariadb-118", "mariadb", "11.8", nil)
+}
+
+// A link's address names the app's own user and database from the start:
+// there is no shared user to fall back on. The user is recorded to be
+// made, once; the link's database is named for it.
+func TestMySQLLike_LinkNamesTheAppsOwnUser(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	shop := f.db(t, "shopdb", "mariadb", "12.3", nil)
+	f.must(t, admin, "database.link", map[string]any{"databaseId": shop, "serviceIds": []uuid.UUID{f.web}})
+	web, _ := services.Get(ctx, f.pool, admin, f.ws, f.web)
+	auto, err := databases.Automatic(f.box)(ctx, f.pool, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := auto["DATABASE_URL"]
+	if !u.Secret || !strings.HasPrefix(u.Value, "mysql://") || !strings.Contains(u.Value, "@shopdb:3306/") {
+		t.Fatalf("DATABASE_URL = %+v", u)
+	}
+	user := auto["MYSQL_USER"].Value
+	if user == "" || user == "root" || !strings.HasPrefix(u.Value, "mysql://"+user+":") || !strings.HasSuffix(u.Value, "/"+user) {
+		t.Fatalf("the address does not name the app's own user: %v", auto)
+	}
+	if auto["MYSQL_HOST"].Value != "shopdb" || auto["MYSQL_PORT"].Value != "3306" || auto["MYSQL_DATABASE"].Value != user || !auto["MYSQL_PASSWORD"].Secret {
+		t.Fatalf("MYSQL_* = %v", auto)
+	}
+	if _, ok := auto["WORDPRESS_DB_HOST"]; ok {
+		t.Fatal("an image that is not wordpress got WordPress's names")
+	}
+	if _, ok := auto["DB_HOST"]; ok {
+		t.Fatal("an app with no DB_CONNECTION got Laravel's names")
+	}
+	// Asked again, the same user: one row, pending until made.
+	again, _ := databases.Automatic(f.box)(ctx, f.pool, web)
+	if again["DATABASE_URL"].Value != u.Value {
+		t.Fatalf("the address changed: %q then %q", u.Value, again["DATABASE_URL"].Value)
+	}
+	var rows int
+	var dbs []string
+	_ = f.pool.QueryRow(ctx, `select count(*) from database_users where database_id = $1 and service_id = $2 and made_at is null`, shop, f.web).Scan(&rows)
+	_ = f.pool.QueryRow(ctx, `select databases from database_links where database_id = $1 and service_id = $2`, shop, f.web).Scan(&dbs)
+	if rows != 1 || len(dbs) != 1 || dbs[0] != user {
+		t.Fatalf("pending users = %d, link databases = %v (user %s)", rows, dbs, user)
+	}
+}
+
+// WordPress's and Laravel's names come only from the first MariaDB or
+// MySQL part, and only for a wordpress image or an app that says
+// DB_CONNECTION=mysql; an app that sets one name of a family gets none of
+// that family; a second part's names carry its suffix.
+func TestMySQLLike_Families(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	wp := f.must(t, admin, "service.create", map[string]any{"environmentId": f.env, "name": "blog", "image": "wordpress:6-apache"})["id"].(uuid.UUID)
+	a := f.db(t, "blogdb", "mysql", "8.4", nil)
+	b := f.db(t, "statsdb", "mariadb", "11.8", nil)
+	f.must(t, admin, "database.link", map[string]any{"databaseId": a, "serviceIds": []uuid.UUID{wp, f.web}})
+	f.must(t, admin, "database.link", map[string]any{"databaseId": b, "serviceIds": []uuid.UUID{wp, f.web}})
+	set := func(svc uuid.UUID, name, value string) {
+		t.Helper()
+		if err := variables.Insert(ctx, f.pool, f.box, f.ws, f.env, &svc, name, value, variables.Meta{Version: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	auto := func(svc uuid.UUID) map[string]variables.Automatic {
+		t.Helper()
+		s, _ := services.Get(ctx, f.pool, admin, f.ws, svc)
+		out, err := databases.Automatic(f.box)(ctx, f.pool, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	got := auto(wp)
+	user := got["MYSQL_USER"].Value
+	if got["WORDPRESS_DB_HOST"].Value != "blogdb:3306" || got["WORDPRESS_DB_USER"].Value != user || got["WORDPRESS_DB_NAME"].Value != user ||
+		!got["WORDPRESS_DB_PASSWORD"].Secret || got["WORDPRESS_DB_PASSWORD"].Value != got["MYSQL_PASSWORD"].Value {
+		t.Fatalf("WordPress's names = %v", got)
+	}
+	if got["MYSQL_HOST_STATSDB"].Value != "statsdb" || !strings.Contains(got["DATABASE_URL_STATSDB"].Value, "@statsdb:3306/") {
+		t.Fatalf("the second part's names = %v", got)
+	}
+	// The app sets one MySQL name itself: none of that family is filled.
+	set(wp, "MYSQL_HOST", "elsewhere")
+	if got := auto(wp); got["MYSQL_USER"].Value != "" || got["MYSQL_PASSWORD"].Value != "" || got["WORDPRESS_DB_USER"].Value == "" {
+		t.Fatalf("after the app set MYSQL_HOST: %v", got)
+	}
+	// Laravel: only when the app says DB_CONNECTION is mysql or mariadb.
+	set(f.web, "DB_CONNECTION", "mariadb")
+	got = auto(f.web)
+	if got["DB_HOST"].Value != "blogdb" || got["DB_PORT"].Value != "3306" || got["DB_USERNAME"].Value != got["MYSQL_USER"].Value || !got["DB_PASSWORD"].Secret {
+		t.Fatalf("Laravel's names = %v", got)
+	}
+	set(f.web, "DB_DATABASE", "mine")
+	if got := auto(f.web); got["DB_HOST"].Value != "" {
+		t.Fatalf("after the app set DB_DATABASE: %v", got)
+	}
+}
+
+// A deploy makes the app's MariaDB or MySQL user before the app runs. A
+// name already used in the database (by a user Stackstead did not make)
+// is changed, the link's database with it, and the deploy is told to run
+// again, as the address it holds names the first.
+func TestMySQLLike_MakeForApp(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	shop := w.db
+	_, _ = w.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{database}', '{"engine":"mariadb","version":"12.3"}') where id = $1`, shop)
+	w.must(t, admin, "database.link", map[string]any{"databaseId": shop, "serviceIds": []uuid.UUID{w.web}})
+	url := w.url(t)
+	var first string
+	_ = w.pool.QueryRow(ctx, `select name from database_users where database_id = $1 and service_id = $2`, shop, w.web).Scan(&first)
+	if !strings.HasPrefix(url, "mysql://"+first+":") {
+		t.Fatalf("address %q does not name %q", url, first)
+	}
+	w.h.taken[first] = true
+	err := w.u.MakeForApp(ctx, w.ws, w.web)
+	var named *databases.NamedAgainError
+	if !errors.As(err, &named) || !strings.Contains(named.Words, "Deploy again") {
+		t.Fatalf("a taken name = %v", err)
+	}
+	var made, dbs []string
+	rows, _ := w.pool.Query(ctx, `select name from database_users where database_id = $1 and made_at is not null`, shop)
+	for rows.Next() {
+		var n string
+		_ = rows.Scan(&n)
+		made = append(made, n)
+	}
+	rows.Close()
+	_ = w.pool.QueryRow(ctx, `select databases from database_links where database_id = $1 and service_id = $2`, shop, w.web).Scan(&dbs)
+	if len(made) != 1 || made[0] == first || len(dbs) != 1 || dbs[0] != made[0] {
+		t.Fatalf("made %v, link databases %v (first %s)", made, dbs, first)
+	}
+	if !strings.HasPrefix(w.url(t), "mysql://"+made[0]+":") {
+		t.Fatalf("the next deploy's address = %q", w.url(t))
+	}
+	// Every job carried the databases it grants on; no proof was asked for.
+	for _, j := range w.h.jobs {
+		if j.Op == proto.DBUserProve {
+			t.Errorf("a deploy proved the user: %s", w.h.ops())
+		}
+		if len(j.Databases) == 0 {
+			t.Errorf("%s %s named no database", j.Op, j.User)
+		}
+	}
+	// Made: nothing more to do.
+	w.h.reset()
+	if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil || w.h.ops() != "" {
+		t.Fatalf("again = %v, %s", err, w.h.ops())
+	}
+	// A restore makes it again in the copy, with its databases.
+	users, err := databases.MySQLRestoreUsers(ctx, w.pool, w.box, shop)
+	if err != nil || len(users) != 1 || users[0].Name != made[0] || len(users[0].Password) < 16 || users[0].Databases[0] != made[0] {
+		t.Fatalf("restore users = %+v, %v", users, err)
+	}
+}
