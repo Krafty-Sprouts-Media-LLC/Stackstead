@@ -527,6 +527,11 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 			match["path"] = onlyPaths
 		}
 		var handle []any
+		if r.NoIndex {
+			// Every answer, the password prompt and errors included, tells
+			// search engines to keep out: a pull request's preview (#1306).
+			handle = append(handle, obj{"handler": "headers", "response": obj{"set": obj{"X-Robots-Tag": []string{"noindex"}}, "deferred": true}})
+		}
 		switch {
 		case r.RedirectTo != "":
 			// Not the main address: only the redirect, never the app, so a

@@ -348,7 +348,15 @@ func NewRouter(d Deps) *http.ServeMux {
 		ghAccess := &github.Access{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient}
 		services.RegisterSourceActions(d.Actions, ghAccess)
 		apps.RegisterActions(d.Actions, d.Box, ghAccess)
-		previews.RegisterActions(d.Actions, d.Box, ghAccess.PreviewsMissing)
+		var pushPreviews previews.Push
+		if d.Engine != nil {
+			pushPreviews = func(ctx context.Context, server uuid.UUID) {
+				if err := d.Engine.PushDesired(ctx, server, nil); err != nil {
+					d.Logf("could not update server %s: %v", server, err)
+				}
+			}
+		}
+		previews.RegisterActions(d.Actions, d.Box, ghAccess.PreviewsMissing, pushPreviews)
 		s.mountPreviews(h)
 		s.mountApps(h, ghAccess)
 		s.mountGitHub(h)
