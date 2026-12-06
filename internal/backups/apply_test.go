@@ -905,6 +905,10 @@ func TestApplyAndUndoRefusedBeforeAnythingChangesWhenTheDeployWouldBe(t *testing
 	a := newApplyWorld(t)
 	id := a.ready(t, []string{"volumes"})
 	why := actions.Invalid("main-01 is the machine the control server itself runs on.")
+	// Making the test copy pushed already: only what comes after counts.
+	a.dmu.Lock()
+	before := len(a.order)
+	a.dmu.Unlock()
 	refuse := true
 	var asked []uuid.UUID
 	a.d.MayDeploy = func(_ context.Context, _ db.Querier, env uuid.UUID) error {
@@ -917,13 +921,13 @@ func TestApplyAndUndoRefusedBeforeAnythingChangesWhenTheDeployWouldBe(t *testing
 	if _, err := a.exec(t, admin, "backup.restore.apply", map[string]any{"id": id}); !errors.Is(err, why) {
 		t.Fatalf("apply = %v", err)
 	}
-	if x := a.restore(t, id); x.State != backups.RestoreReady || len(a.deployed) != 0 || len(a.order) != 0 {
+	if x := a.restore(t, id); x.State != backups.RestoreReady || len(a.deployed) != 0 || len(a.order) != before {
 		t.Fatalf("a refused apply changed something: state %s, deployed %v, order %v", x.State, a.deployed, a.order)
 	}
 	if len(asked) != 1 || asked[0] == uuid.Nil {
 		t.Fatalf("asked about %v", asked)
 	}
-	if _, err := a.exec(t, admin, "backup.restore.undo", map[string]any{"id": id}); !errors.Is(err, why) {
+	if _, err := a.exec(t, admin, "backup.undo", map[string]any{"id": id}); !errors.Is(err, why) {
 		t.Fatalf("undo = %v", err)
 	}
 	// Allowed, it applies as before.
