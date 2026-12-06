@@ -88,6 +88,10 @@ export type Server = {
 	answersInMs?: number
 	/** Whether terminals open on the server and its apps (owners switch it). */
 	terminalsOn?: boolean
+	/** This server is the machine the control server itself runs on (#1448). */
+	controlMachine?: boolean
+	/** On the control machine: an instance admin allowed apps there. */
+	controlApps?: boolean
 	/** Who last switched terminals, and when. */
 	terminalsChangedBy?: string
 	terminalsChangedAt?: string

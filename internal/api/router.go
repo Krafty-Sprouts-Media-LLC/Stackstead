@@ -168,6 +168,9 @@ type Deps struct {
 	// HelperAnswersIn is how long a connected server's helper took to answer
 	// the last ping (nil in tests).
 	HelperAnswersIn func(uuid.UUID) (time.Duration, bool)
+	// ControlMachineServer says whether a server is the machine the control
+	// server itself runs on (#1448). Nil: none is.
+	ControlMachineServer func(uuid.UUID) bool
 	// HelperRefused gives the last time the helper port turned away a
 	// connection from a server's address (#1138); nil in tests.
 	HelperRefused func(context.Context, uuid.UUID) *fleet.Refusal
