@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { liveDbNote } from './ServiceBackups'
+import { dumpNote, liveDbNote } from './ServiceBackups'
 
 // #599: a volume holding a database engine's files names the engine and
 // says the restore test cannot tell whether the copy starts.
@@ -16,5 +16,23 @@ describe('liveDbNote', () => {
 	})
 	it('keeps the SQLite wording', () => {
 		expect(liveDbNote('SQLite')).toContain('SQLite database file')
+	})
+})
+
+// #1428: a MySQL or MariaDB app part says what its files backup did about
+// the database.
+describe('dumpNote', () => {
+	it('says the dump is in each restore point', () => {
+		expect(dumpNote('dump')).toContain('stackstead-dump.sql')
+	})
+	it('says a stopped part was copied whole', () => {
+		expect(dumpNote('stopped')).toContain('copied whole')
+	})
+	it('warns when nothing was dumped', () => {
+		expect(dumpNote('missing')).toContain('may not restore')
+	})
+	it('says nothing for any other part', () => {
+		expect(dumpNote('')).toBe('')
+		expect(dumpNote(undefined)).toBe('')
 	})
 })

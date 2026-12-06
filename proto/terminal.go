@@ -33,6 +33,7 @@ const (
 	TermShell = "shell"     // bash when the image has it, else sh
 	TermPsql  = "psql"      // PostgreSQL's client, as the app's database user
 	TermRedis = "redis-cli" // Redis's client, with the password from its config file
+	TermMySQL = "mysql"     // MariaDB's or MySQL's client, as root from its client file (#96)
 )
 
 // Reasons a helper ends a terminal, in TermClose.Reason. The control server
@@ -53,7 +54,7 @@ type TermOpen struct {
 	// from 1, in name order; 0 means the first. Unused for a server.
 	ServiceID string `json:"serviceId,omitempty"`
 	Copy      int    `json:"copy,omitempty"`
-	Client    string `json:"client,omitempty"` // TermShell (default), TermPsql or TermRedis
+	Client    string `json:"client,omitempty"` // TermShell (default), TermPsql, TermRedis or TermMySQL
 	// Database names the user and database psql connects as.
 	Database *DBRef `json:"database,omitempty"`
 	Cols     int    `json:"cols"`

@@ -5,6 +5,37 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
+## [1.9.0] - 2026-12-06
+
+MySQL and MariaDB backups you can restore, managed MariaDB and MySQL databases (first steps), and two Compose improvements: variables in commands, and schedules. Update with the **Update** button; helpers update themselves. Read **Before you update** first.
+
+### Before you update
+- **Update every server's helper** before you rely on the new backups. A MySQL or MariaDB app part on an older helper is still backed up by copying its files, and its backups say so.
+- **Managed MariaDB and MySQL need 1.9.0 helpers** on the server that runs them.
+
+### Backups of MySQL and MariaDB app parts
+- **A MySQL or MariaDB app part is dumped before its files are copied** ([#1428](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1428)), for example a WordPress site's database. The dump runs in one transaction inside the part's own container and is saved beside the files, so every restore point holds a whole copy. The password never leaves the container, and password files (`*_FILE`) are read.
+- **Room is checked first,** from the databases' own sizes. When there is not enough, or the dump fails, the backup says what to do.
+- **A part that was stopped** is copied as it is: its files are already whole.
+- A backup's line says how the database was made safe: dumped, stopped, or (with an older helper) copied while it ran.
+
+### Managed MariaDB and MySQL (first steps)
+- **Stackstead can run MariaDB (12.3 or 11.8) and MySQL (8.4) as databases** ([#96](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/96)), like PostgreSQL: on the private network only, with options set from the line and the memory.
+- **Each linked app gets its own user and database,** and sees only its own. The root password is kept in a file, never in the environment, and root cannot sign in from the network.
+- **Apps get their variables:** `DATABASE_URL`, `MYSQL_*`, and `WORDPRESS_DB_*` or Laravel's `DB_*` where the app uses them.
+- **Backups are dumps that are counted** (tables, views, routines, triggers, events) and **a restore checks them:** it loads into a fresh copy, makes your apps' users again and reads every table.
+- **A single stored value can be at most 16 MB.** The database refuses a larger one with its own error. This is what lets every backup load again. MySQL's own default is 64 MB, so an app that keeps larger files in the database must keep them elsewhere.
+- **Not yet:** the dashboard (these databases are made through the API for now), importing an existing database, and version upgrades. Moving an app refuses an environment with one of them for now.
+
+### Compose
+- **Commands and entrypoints with variables or `$$`** ([#1427](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1427)) are kept as written and filled in at each deploy, as Compose does: `${VAR}`, `${VAR:-default}`, `${VAR:?message}` and the rest. `$$` becomes a plain `$`. A missing required variable stops the deploy and names it; secret values never appear in deploy logs.
+- **`x-stackstead: schedule`** ([#1426](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1426)) makes a service a scheduled part: five-field cron in UTC, or a form like `every day at 03:00`.
+
+### Fixed
+- **A schedule with a date that never comes** (for example `0 0 30 2 *`, 30 February) was accepted and then ran every second; a check-in with one could stall the control server ([#1464](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1464)). It is now refused when set, and one already saved never runs. A part with one must have it corrected before its settings save again.
+
+Migrations 00140 to 00141.
+
 ## [1.8.0] - 2026-12-06
 
 Previews for pull requests, moving an app to another server, changing the backups' recovery key, turning off your own two-step sign-in, clearer alerts about memory and whole servers, and cleaning up volumes deploys leave behind. Update with the **Update** button; helpers update themselves. Read **Before you update** first.

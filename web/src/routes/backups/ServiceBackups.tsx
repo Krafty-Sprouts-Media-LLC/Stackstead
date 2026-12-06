@@ -305,6 +305,19 @@ export function liveDbNote(engine: string): string {
 	return `A volume holds a running ${engine} database's files. Copied while it runs, they may not start again, and the restore test only counts files, so it cannot tell. Back it up with a dump the app makes on a schedule${engine === 'PostgreSQL' ? ', or move it to a Stackstead database, which backs up safely' : ''}.`
 }
 
+/**
+ * What a MySQL or MariaDB app part's files backup did about its database
+ * (#1428), or "" when there is nothing to say.
+ */
+export function dumpNote(dump: string | undefined): string {
+	if (dump === 'dump')
+		return 'Its database is dumped before its files are copied. Each restore point holds stackstead-dump.sql in the data folder: a whole copy that loads even if the copied files do not start.'
+	if (dump === 'stopped') return 'It was stopped at its last backup, so its files were copied whole.'
+	if (dump === 'missing')
+		return "Its database files were copied while it ran, without a dump first, so this copy may not restore. Update this server's helper: the next backup dumps it first."
+	return ''
+}
+
 /** A part's backups and, for PostgreSQL, its snapshots from before deploys. */
 export function ServiceBackups({ id, name, kind }: { id: string; name: string; kind: string }) {
 	const w = useCurrentWorkspace()
@@ -428,6 +441,13 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 						},
 					]}
 				/>
+				{dumpNote(c?.dump) && (
+					<div className="border-t px-5 py-3">
+						<p className={c?.dump === 'missing' ? 'text-note text-warn-ink' : 'text-note text-ink-3'}>
+							{dumpNote(c?.dump)}
+						</p>
+					</div>
+				)}
 				{c?.sqliteHint && (
 					<div className="border-t px-5 py-3">
 						<p className="text-note text-ink-3">{liveDbNote(c.liveDbHint || 'SQLite')}</p>
