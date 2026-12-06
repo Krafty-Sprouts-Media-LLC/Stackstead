@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -150,6 +151,9 @@ func (d *Deps) lastCopy(ctx context.Context, m *move) string {
 		return sentence(err)
 	}
 	if why := d.lastRestore(ctx, m, runs); why != "" {
+		return why
+	}
+	if why := d.usersOnCopy(ctx, m); why != "" {
 		return why
 	}
 	if err := d.saveMove(ctx, *m, MoveStepRestored); err != nil {
@@ -377,3 +381,60 @@ func (d *Deps) freshCopy(ctx context.Context, x Restore, mb member) string {
 	}
 	return ""
 }
+
+// usersOnCopy makes each PostgreSQL part's own users on B's copy (a dump
+// holds no logins) and proves each signs in and writes there, from the
+// copy's network (step 6, the design's "Part users on B"). Nothing goes to
+// A, and A's database_users rows are left as they are: the results are
+// the move's checks.
+func (d *Deps) usersOnCopy(ctx context.Context, m *move) string {
+	if m.detail.Restore == nil {
+		return ""
+	}
+	x, err := scanRestore(d.Pool.QueryRow(ctx, `select `+restoreCols+` from restores where id = $1`, *m.detail.Restore))
+	if err != nil {
+		return sentence(err)
+	}
+	for _, mb := range x.detail.Members {
+		if mb.Engine != databases.Postgres || mb.Kind != "database" {
+			continue
+		}
+		ds, err := databaseSettings(ctx, d.Pool, mb.Live)
+		if err != nil {
+			return sentence(err)
+		}
+		users, err := databases.PartUsers(ctx, d.Pool, d.Box, mb.Live)
+		if err != nil {
+			return sentence(err)
+		}
+		ref := databases.Ref(mb.Copy.String(), ds) // the copy, with the live database's names
+		for _, u := range users {
+			for _, op := range []string{proto.DBUserEnsure, proto.DBUserProveCopy} {
+				j := proto.DBUserJob{Database: *ref, Op: op, User: u.Name, Password: u.Password, Host: mb.Name}
+				res, err := d.Jobs.RunJob(ctx, m.to, proto.Job{ID: uuid.NewString(), Kind: proto.JobDBUser, DBUser: &j, Timeout: userJobTimeout}, nil)
+				msg := ""
+				switch {
+				case err != nil:
+					msg = "the server did not answer"
+				case !res.OK:
+					msg = res.Message
+					if res.DBUser != nil && res.DBUser.Error != "" {
+						msg = res.DBUser.Error
+					}
+				}
+				if msg != "" {
+					msg = strings.TrimSuffix(strings.ReplaceAll(msg, u.Password, "…"), ".")
+					return u.Name + " could not sign in to " + mb.Name + " on " + m.toName + ": " + msg + "."
+				}
+			}
+			m.detail.Checks = append(m.detail.Checks, Check{Name: u.Name + " on " + m.toName, OK: true, Detail: "Signs in to " + mb.Name + " and writes."})
+		}
+	}
+	if err := d.saveMove(ctx, *m, MoveStepLastRestore); err != nil {
+		return sentence(err)
+	}
+	return ""
+}
+
+// userJobTimeout is how long a part user's job may take on B.
+const userJobTimeout = 2 * time.Minute

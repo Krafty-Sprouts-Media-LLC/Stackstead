@@ -156,8 +156,9 @@ type HelperCaps struct {
 	// (JobMoveQuiet, #546). A move needs it on the server it leaves.
 	MoveLease bool `json:"moveLease,omitempty"`
 	// MoveRestore: the helper restores files over a copy's volumes,
-	// removing what the point lacks (RestoreTarget.Over, #546). A move
-	// needs it on the server it moves to.
+	// removing what the point lacks (RestoreTarget.Over), and proves a part
+	// user on a copy (DBUserProveCopy) (#546). A move needs it on the
+	// server it moves to.
 	MoveRestore bool `json:"moveRestore,omitempty"`
 	// PreviewWalls: the helper closes a pull request's preview off from
 	// the server (#1306, decision 0019 "Previews can't reach the server"):

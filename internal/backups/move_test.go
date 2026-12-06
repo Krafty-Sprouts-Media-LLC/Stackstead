@@ -541,3 +541,69 @@ func TestMoveNeverTakesAnotherBackupForItsOwn(t *testing.T) {
 	m.d.PutBackMove(ctx, id, "Done.")
 	m.d.WaitRestores()
 }
+
+// Step 6 makes each part user on B's copy and proves it there, with the
+// password Stackstead keeps; nothing goes to A and A's rows stay as they
+// are. A user that can't sign in on B puts back.
+func TestMovePartUsersOnTheCopy(t *testing.T) {
+	m := newMoveWorld(t)
+	ctx := context.Background()
+	uid := uuid.Must(uuid.NewV7())
+	pw := strings.Repeat("Ab3d", 8)
+	sealed, err := m.d.Box.Seal([]byte(pw), "database_users:"+uid.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.pool.Exec(ctx, `insert into database_users (id, workspace_id, database_id, service_id, name, password_sealed, made_at)
+		values ($1, $2, $3, $4, 'notes_web', $5, now())`, uid, m.ws, m.db, m.notes, sealed); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var jobs []proto.DBUserJob
+	var servers []string
+	failProof := false
+	m.answer(func(server uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind != proto.JobDBUser {
+			return proto.JobResult{}, false
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		jobs = append(jobs, *j.DBUser)
+		servers = append(servers, name(server, m.server, m.to))
+		if failProof && j.DBUser.Op == proto.DBUserProveCopy {
+			return proto.JobResult{ID: j.ID, Message: "x", DBUser: &proto.DBUserResult{Error: "The database did not accept the user's password " + pw + "."}}, true
+		}
+		return proto.JobResult{ID: j.ID, OK: true, DBUser: &proto.DBUserResult{}}, true
+	})
+	id := m.start(t)
+	if got := m.wait(t, id); got.step != backups.MoveStepRestored {
+		t.Fatalf("move = %+v", got)
+	}
+	var copyID string
+	if err := m.pool.QueryRow(ctx, `select id from services where restore_of = $1`, m.db).Scan(&copyID); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	if len(jobs) != 2 || jobs[0].Op != proto.DBUserEnsure || jobs[1].Op != proto.DBUserProveCopy || !slices.Equal(servers, []string{"B", "B"}) {
+		t.Fatalf("user jobs = %+v on %v", jobs, servers)
+	}
+	for _, j := range jobs {
+		if j.Database.ServiceID != copyID || j.Database.User != "notes" || j.Database.Name != "notes" || j.User != "notes_web" || j.Password != pw || j.Host != "notes-db" {
+			t.Fatalf("user job = %+v", j)
+		}
+	}
+	failProof = true
+	mu.Unlock()
+	var proofAt *time.Time
+	if err := m.pool.QueryRow(ctx, `select proof_at from database_users where id = $1`, uid).Scan(&proofAt); err != nil || proofAt != nil {
+		t.Fatalf("A's user row was touched: %v %v", proofAt, err)
+	}
+	m.d.PutBackMove(ctx, id, "Done.")
+	m.d.WaitRestores()
+
+	again := m.start(t)
+	got := m.wait(t, again)
+	if got.state != "failed" || got.err != "notes_web could not sign in to notes-db on apps-02: The database did not accept the user's password …." {
+		t.Fatalf("move = %+v", got)
+	}
+}

@@ -14,6 +14,11 @@ const (
 	DBUserEnsure = "ensure" // the user as it should be: made again, or its password set
 	DBUserDrop   = "drop"   // its sessions ended, anything it owns given to the owner, then removed
 	DBUserProve  = "prove"  // signs in with it from the app's private network
+	// DBUserProveCopy signs in with it to a restore's copy, from a
+	// short-lived container on the copy's network, and writes as the data
+	// role in a transaction it rolls back (a move's step 6, #546). No app
+	// needs to run there. Only a helper with HelperCaps.MoveRestore does it.
+	DBUserProveCopy = "proveCopy"
 )
 
 // DBUserJob is a JobDBUser's work.

@@ -881,3 +881,42 @@ func (u *Users) Retry(ctx context.Context, ws, databaseID, appID uuid.UUID) erro
 func StartingWords(db string) string {
 	return db + " is still starting up, so nothing was tried. Try again in a minute"
 }
+
+// PartUser is a part's own user with its password, for a move to make and
+// prove on the new server's copy (#546). The password goes only into the
+// job to that server's helper.
+type PartUser struct {
+	Name     string
+	Password string
+}
+
+// PartUsers are a PostgreSQL part's own users that are made, in use and
+// linked, with their passwords.
+func PartUsers(ctx context.Context, q db.Querier, box *secrets.Box, databaseID uuid.UUID) ([]PartUser, error) {
+	rows, err := q.Query(ctx, `select id, name, password_sealed from database_users where database_id = $1 and active
+		and made_at is not null and unlinked_at is null order by name`, databaseID)
+	if err != nil {
+		return nil, err
+	}
+	type row struct {
+		id     uuid.UUID
+		name   string
+		sealed []byte
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+		var x row
+		return x, r.Scan(&x.id, &x.name, &x.sealed)
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PartUser, 0, len(list))
+	for _, x := range list {
+		pw, err := box.Open(x.sealed, userAAD(x.id))
+		if err != nil {
+			return nil, fmt.Errorf("the password of %s could not be opened", x.name)
+		}
+		out = append(out, PartUser{Name: x.name, Password: string(pw)})
+	}
+	return out, nil
+}
