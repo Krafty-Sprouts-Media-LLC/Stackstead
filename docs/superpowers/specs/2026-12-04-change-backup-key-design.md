@@ -338,3 +338,11 @@ more exact than the text above:
   pushed out of the generations shared with new servers.
 - **Step 6 and 7** (removing the old key, the earlier key's date) and
   "Use a key from a recovery kit" come in part 3, with the screens.
+
+## What the build found (part 3, step 6, the end, the screen)
+
+- Step 6 starts only when step 5b passes (a control server backup queued after the switch succeeded); the state then moves to `removing`, and `told_down_at` is cleared so a storage down during step 6 is told about after 24 hours on its own.
+- Each storage is opened with the new key alone and the old key is removed by the id step 3 read (`old_key_id`); a key already gone counts as removed. A server or storage that does not answer is tried every 10 minutes and shown on the storage's line; nothing is skipped.
+- The end: state `done`, message "Changed. Your old kit no longer opens these backups.", the owners are told and Activity says so. The earlier key is kept for restores until the restore window passes the last database's first base backup with the new key; until every database has one, its end stays unset (kept), and a scheduler step sets it once they do.
+- The screen is a "Change the key" action beside "Show recovery key" in the recovery key panel (Settings, Backups), with the steps in one dialog, as this design placed it. The new kit is shown only in the dialog that started the change: if it closes before the kit is uploaded again, the change is cancelled and started again.
+- Not built here: "Use a key from a recovery kit".

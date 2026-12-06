@@ -693,6 +693,14 @@ func (d *Deps) advanceKeyChange(ctx context.Context, id uuid.UUID, now time.Time
 		return d.switchKey(ctx, c, now)
 	case KeyPlatform:
 		return d.platformStep(ctx, c, now)
+	case KeyRemoving:
+		if err := d.settleBases(ctx, d.Pool, c.ID); err != nil {
+			return err
+		}
+		if err := d.eachStorage(ctx, c, `status = 'proven'`, now, d.removeOldKey); err != nil {
+			return err
+		}
+		return d.finishKeyChange(ctx, c, now)
 	case KeyCancelling:
 		if err := d.eachStorage(ctx, c, `not new_removed`, now, d.takeOutKey); err != nil {
 			return err
@@ -1049,8 +1057,7 @@ func theirIts(n int) string {
 // wraps and generation. It is asked for once an hour until one does. While
 // the control server's own backup is off, it waits and says why.
 func (d *Deps) platformStep(ctx context.Context, c KeyChange, now time.Time) error {
-	if _, err := d.Pool.Exec(ctx, `update backup_key_change_databases x set base_at = (select min(b.finished_at) from pitr_base_backups b
-		where b.generation_id = x.new_generation_id and b.status = 'succeeded') where x.change_id = $1 and x.base_at is null`, c.ID); err != nil {
+	if err := d.settleBases(ctx, d.Pool, c.ID); err != nil {
 		return err
 	}
 	if c.PlatformAt != nil || c.SwitchedAt == nil {
@@ -1071,12 +1078,21 @@ func (d *Deps) platformStep(ctx context.Context, c KeyChange, now time.Time) err
 		return err
 	}
 	if done {
-		_, err := d.Pool.Exec(ctx, `update backup_key_changes set platform_at = $2,
-			message = 'The control server was backed up with the new key. Next, the old key is removed from every storage.' where id = $1`, c.ID, now)
-		if err == nil {
-			err = keyActivity(ctx, d.Pool, c.wsID, c.ID, "The control server was backed up with the new backup key, so a restore of it has the new key.")
+		// Step 6 starts: told_down_at is cleared so a storage that does not
+		// answer while the old key is removed is told about after 24 hours
+		// again, apart from any earlier wait.
+		tag, err := d.Pool.Exec(ctx, `update backup_key_changes set platform_at = $2, state = 'removing', told_down_at = null,
+			message = 'Removing the old key from every storage.' where id = $1 and state = 'platform'`, c.ID, now)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
 		}
-		return err
+		if err := keyActivity(ctx, d.Pool, c.wsID, c.ID, "The control server was backed up with the new backup key, so a restore of it has the new key. The old key is being removed from every storage."); err != nil {
+			return err
+		}
+		if d.kick != nil {
+			d.kick()
+		}
+		return nil
 	}
 	tag, err := d.Pool.Exec(ctx, `update backup_key_changes set platform_asked_at = $2, message = 'Backing up the control server with the new key.'
 		where id = $1 and (platform_asked_at is null or platform_asked_at < $3)`, c.ID, now, now.Add(-platformAskGap))
@@ -1087,6 +1103,128 @@ func (d *Deps) platformStep(ctx context.Context, c KeyChange, now time.Time) err
 		_, uerr := d.Pool.Exec(ctx, `update backup_key_changes set message = $2 where id = $1`, c.ID,
 			"Waiting for the control server's backup, which failed: "+sentence(err)+" It is tried again within the hour.")
 		return errors.Join(err, uerr)
+	}
+	return nil
+}
+
+// settleBases notes, for each database switched in change id, when its
+// first base backup written with the new key succeeded.
+func (d *Deps) settleBases(ctx context.Context, q db.Querier, id uuid.UUID) error {
+	_, err := q.Exec(ctx, `update backup_key_change_databases x set base_at = (select min(b.finished_at) from pitr_base_backups b
+		where b.generation_id = x.new_generation_id and b.status = 'succeeded') where x.change_id = $1 and x.base_at is null`, id)
+	return err
+}
+
+// removeOldKey is step 6 in one storage: the repository is opened with the
+// new key alone and the old key (by the id the add read) is removed. A key
+// already gone counts as removed. Only reached after the control server
+// was backed up with the new key's wraps (platformStep).
+func (d *Deps) removeOldKey(ctx context.Context, c KeyChange, st keyStorage, _ time.Time) (string, error) {
+	var oldID string
+	if err := d.Pool.QueryRow(ctx, `select coalesce(old_key_id, '') from backup_key_change_storages where change_id = $1 and storage_id = $2`,
+		c.ID, st.id).Scan(&oldID); err != nil {
+		return "", err
+	}
+	if !proto.ValidResticKeyID(oldID) {
+		return "", fmt.Errorf("the old key's id for %s is not known", st.name)
+	}
+	j, server, err := d.keyJob(ctx, c.wsID, st, proto.JobKeyRemove, c.ToGeneration, 0, keyAddTimeout)
+	if err != nil {
+		return sentence(err), nil
+	}
+	j.Backup.KeyID = oldID
+	res, err := d.Jobs.RunJob(ctx, server, j, nil)
+	if err != nil {
+		return "Could not reach the server: " + sentence(err), nil
+	}
+	if !res.OK || res.Backup == nil || res.Backup.Key == nil {
+		if res.Message == "" {
+			return "The server did not say how it went.", nil
+		}
+		return res.Message, nil
+	}
+	_, err = d.Pool.Exec(ctx, `update backup_key_change_storages set status = 'removed', last_error = '', last_try_at = null, down_since = null
+		where change_id = $1 and storage_id = $2 and status = 'proven'`, c.ID, st.id)
+	return "", err
+}
+
+// finishKeyChange is the end of the change, once the old key is out of
+// every storage: the change is done, the owners are told, and the earlier
+// key's wraps are kept for restores until the window passes the first base
+// backup written with the new key (settleEarlier).
+func (d *Deps) finishKeyChange(ctx context.Context, c KeyChange, now time.Time) error {
+	var left int
+	if err := d.Pool.QueryRow(ctx, `select count(*) from backup_key_change_storages where change_id = $1 and status <> 'removed'`, c.ID).Scan(&left); err != nil {
+		return err
+	}
+	if left > 0 {
+		return nil
+	}
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, `update backup_key_changes set state = 'done', finished_at = $2,
+		message = 'Changed. Your old kit no longer opens these backups.' where id = $1 and state = 'removing'`, c.ID, now)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	if err := keyActivity(ctx, tx, c.wsID, c.ID, "Changed the backup key: the old key was removed from every storage, so the old kit no longer opens these backups."); err != nil {
+		return err
+	}
+	if err := d.tellOwners(ctx, tx, c.wsID, notify.Message{
+		Subject: "Backup key changed",
+		What:    "This workspace's backup key was changed. The old key was removed from every storage, so the old recovery kit no longer opens these backups.",
+		Todo:    "Keep the new kit somewhere safe, and destroy the old one.",
+	}); err != nil {
+		return err
+	}
+	if err := settleEarlier(ctx, tx, c.ID, c.wsID, c.FromGeneration, now); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// settleEarlier sets until when the earlier key is kept for restores, once
+// every database switched in the change has its first base backup with the
+// new key: the restore window past the last of them. Until then it stays
+// unset, which keeps the earlier key.
+func settleEarlier(ctx context.Context, q db.Querier, change, ws uuid.UUID, from int, now time.Time) error {
+	_, err := q.Exec(ctx, `update workspaces w set backup_key_earlier_until = coalesce(
+			(select max(x.base_at) from backup_key_change_databases x where x.change_id = $1), $4::timestamptz) + make_interval(secs => $5)
+		where w.id = $2 and w.backup_key_earlier = $3 and w.backup_key_earlier_until is null
+			and not exists (select 1 from backup_key_change_databases x where x.change_id = $1 and x.base_at is null)`,
+		change, ws, from, now, PITRWindow.Seconds())
+	return err
+}
+
+// keyEarlier settles, for each done change whose earlier key is still kept
+// with no end, its databases' first bases and the end of the earlier key.
+func (s *Scheduler) keyEarlier(ctx context.Context, now time.Time) error {
+	rows, err := s.d.Pool.Query(ctx, `select c.id, c.workspace_id, c.from_generation from backup_key_changes c join workspaces w on w.id = c.workspace_id
+		where c.state = 'done' and w.backup_key_earlier = c.from_generation and w.backup_key_earlier_until is null`)
+	if err != nil {
+		return err
+	}
+	type done struct {
+		id, ws uuid.UUID
+		from   int
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (done, error) {
+		var x done
+		return x, r.Scan(&x.id, &x.ws, &x.from)
+	})
+	if err != nil {
+		return err
+	}
+	for _, x := range list {
+		if err := s.d.settleBases(ctx, s.d.Pool, x.id); err != nil {
+			return err
+		}
+		if err := settleEarlier(ctx, s.d.Pool, x.id, x.ws, x.from, now); err != nil {
+			return err
+		}
 	}
 	return nil
 }
