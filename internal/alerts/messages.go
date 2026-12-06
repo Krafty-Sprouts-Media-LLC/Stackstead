@@ -100,6 +100,11 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			name + " gets the workspace's mail again at its last deploy, back after " + after + ".",
 			"Mail it sends goes through the workspace's mail service.",
 			"Nothing to do."
+	case KindMoveChoose:
+		return "Copy kept: " + name,
+			"The copy of " + name + " on the new server was kept, after " + after + ".",
+			name + " runs again from it; the copy on the old server is kept until you remove it.",
+			"Nothing to do."
 	case KindCertExpiring:
 		return "Certificate renewed: " + name,
 			"The certificate of " + name + " was renewed, back after " + after + ".",
