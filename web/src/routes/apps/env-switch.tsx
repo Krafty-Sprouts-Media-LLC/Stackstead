@@ -2,7 +2,8 @@
 // approved 2026-11-30, when the Environments tab left the tab row). It lists the
 // copies (production with a globe, every other copy with a branch), each with the
 // branch it follows and the version it runs; a copy that runs another version
-// than production says so, with Promote; and it ends with Add a copy. Drawn only
+// than production says so, with Promote; then the pull requests' previews
+// (#1306), each with its pull request; and it ends with Add a copy. Drawn only
 // when the app has more than one copy: with one, the app's ⋯ menu offers the copy.
 
 import type { Environment } from '@/api/apps'
@@ -74,6 +75,8 @@ export function EnvSwitch({
 	appName: string
 }) {
 	const production = envs.find(isProduction)
+	const copies = envs.filter((e) => e.pullRequest == null)
+	const previews = envs.filter((e) => e.pullRequest != null)
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -88,7 +91,7 @@ export function EnvSwitch({
 			<DropdownMenuContent align="start" className="w-80">
 				<DropdownMenuGroup>
 					<DropdownMenuLabel>Copies</DropdownMenuLabel>
-					{envs.map((e) => {
+					{copies.map((e) => {
 						const commit = live[e.id]
 						const differs = differsFromProduction(e, live, production)
 						return (
@@ -125,6 +128,28 @@ export function EnvSwitch({
 						)
 					})}
 				</DropdownMenuGroup>
+				{previews.length > 0 && (
+					<DropdownMenuGroup>
+						<DropdownMenuSeparator />
+						<DropdownMenuLabel>Previews</DropdownMenuLabel>
+						{previews.map((e) => (
+							<DropdownMenuItem key={e.id} onClick={() => onPick(e)} className="items-start gap-2.5">
+								<Glyph name="branch" size="sm" className="mt-0.5 size-4" />
+								<span className="min-w-0 flex-1">
+									<b className="font-medium">{e.name}</b>
+									<span className="block text-note text-ink-3">
+										Pull request #{e.pullRequest}
+										{' · '}
+										<span className="font-mono">{live[e.id] ? live[e.id]?.slice(0, 7) : 'nothing live'}</span>
+									</span>
+								</span>
+								{e.id === current.id && (
+									<Glyph name="check" className="mt-0.5 size-4 text-brand" aria-hidden="true" />
+								)}
+							</DropdownMenuItem>
+						))}
+					</DropdownMenuGroup>
+				)}
 				{onAdd && (
 					<>
 						<DropdownMenuSeparator />

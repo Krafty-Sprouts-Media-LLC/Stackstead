@@ -481,7 +481,7 @@ describe("a thing's sections", () => {
 		for (const label of [
 			'General',
 			'Code & build',
-			'Copies',
+			'Copies & previews',
 			'Deploy behaviour',
 			'Backups',
 			'Notifications',
