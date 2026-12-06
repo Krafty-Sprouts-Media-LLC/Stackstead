@@ -544,6 +544,10 @@ func (r *Rules) missedRule(ctx context.Context, s watched, now time.Time) error 
 		return nil
 	}
 	due := sched.Next(base.UTC())
+	if due.IsZero() {
+		// A date that never comes: nothing is ever missed.
+		return r.E.Clear(ctx, &s.ws, KindRunMissed, s.id)
+	}
 	if now.Before(due.Add(runGrace)) {
 		return r.E.Clear(ctx, &s.ws, KindRunMissed, s.id)
 	}
