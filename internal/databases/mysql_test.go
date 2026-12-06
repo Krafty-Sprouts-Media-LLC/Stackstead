@@ -391,3 +391,29 @@ func TestMySQLLike_MoreMakersThanConnections(t *testing.T) {
 		t.Fatalf("%d of %d users made: %s", made, n, w.h.ops())
 	}
 }
+
+// #1463 item 5: a MariaDB or MySQL database is not made on a server whose
+// helper is connected and cannot do its jobs; the words say to update it.
+func TestMySQLLike_CreateNeedsAHelperThatCan(t *testing.T) {
+	f := setup(t)
+	known, can := true, false
+	databases.HelperRunsMySQL = func(uuid.UUID) (bool, bool) { return known, can }
+	t.Cleanup(func() { databases.HelperRunsMySQL = nil })
+	in := map[string]any{"environmentId": f.env, "name": "shopdb", "engine": "mariadb", "version": "12.3"}
+	if _, err := f.exec(admin, "database.create", in); err == nil || !strings.Contains(err.Error(), "too old to run a MariaDB database") || !strings.Contains(err.Error(), "Update this server's helper") {
+		t.Fatalf("an old helper = %v", err)
+	}
+	// PostgreSQL is not held by it.
+	if _, err := f.exec(admin, "database.create", map[string]any{"environmentId": f.env, "name": "pg", "engine": "postgres", "version": "18"}); err != nil {
+		t.Fatalf("PostgreSQL on an old helper = %v", err)
+	}
+	can = true
+	if _, err := f.exec(admin, "database.create", in); err != nil {
+		t.Fatalf("a helper that can = %v", err)
+	}
+	known, can = false, false
+	in["name"] = "shopdb2"
+	if _, err := f.exec(admin, "database.create", in); err != nil {
+		t.Fatalf("no helper connected = %v", err)
+	}
+}

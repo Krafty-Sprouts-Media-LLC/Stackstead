@@ -225,31 +225,65 @@ CREATE EVENT nightly ON SCHEDULE EVERY 1 DAY DO DELETE FROM audit WHERE n < 0;`)
 		t.Fatalf("taking back the locked definer: %+v", res)
 	}
 
-	// A dump that breaks halfway leaves no restore point.
-	p.root(t, "CREATE TABLE extra.big (id INT AUTO_INCREMENT PRIMARY KEY, pad CHAR(200)) ENGINE=InnoDB")
-	p.root(t, "INSERT INTO extra.big (pad) SELECT REPEAT('x', 200) FROM information_schema.COLUMNS a, information_schema.COLUMNS b LIMIT 400000")
+	// A dump that breaks halfway leaves no restore point. The last table it
+	// reaches is held locked, so the dump waits there, past the others'
+	// rows, and is killed for certain (#1463 item 7): the test cannot pass
+	// without breaking it.
+	p.root(t, "CREATE TABLE extra.zz_last (id INT PRIMARY KEY) ENGINE=InnoDB; INSERT INTO extra.zz_last VALUES (1)")
 	before := repo.snapshots(t, p.r)
+	locked := make(chan struct{})
+	held := make(chan error, 1)
+	go func() {
+		var out bytes.Buffer
+		_, err := p.d.ExecIn(context.Background(), p.name, mysqlRoot(p.engine, "--unbuffered"),
+			strings.NewReader("LOCK TABLES extra.zz_last WRITE; SELECT 'locked'; SELECT SLEEP(120);"), lockedWriter{&out, locked})
+		held <- err
+	}()
+	select {
+	case <-locked:
+	case err := <-held:
+		t.Fatalf("the lock: %v", err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the lock was never taken")
+	}
 	done := make(chan proto.JobResult, 1)
 	go func() {
 		done <- repo.job(p.r, proto.JobBackup, proto.BackupJob{Parts: []string{"database"}, Database: &ref, Tags: []string{"service:my"}})
 	}()
-	killed := false
-	for i := 0; i < 300 && !killed; i++ {
-		ids := p.root(t, "SELECT ID FROM information_schema.PROCESSLIST WHERE INFO LIKE 'SELECT /*!40001 SQL_NO_CACHE */%big%'")
-		if ids != "" {
-			p.root(t, "KILL "+strings.Fields(ids)[0])
-			killed = true
-		}
-		time.Sleep(20 * time.Millisecond)
+	killed := ""
+	for deadline := time.Now().Add(60 * time.Second); killed == "" && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		killed = p.root(t, "SELECT ID FROM information_schema.PROCESSLIST WHERE INFO LIKE '%zz\\_last%' AND INFO NOT LIKE '%PROCESSLIST%' AND INFO NOT LIKE 'LOCK%' LIMIT 1")
 	}
+	if killed == "" {
+		t.Fatal("the dump never reached the held table")
+	}
+	p.root(t, "KILL "+killed)
 	got := <-done
-	if !killed {
-		t.Skipf("the dump ended before it could be broken (%v)", got.OK)
+	p.root(t, "UNLOCK TABLES; SELECT 1") // a new session: the holder's lock goes when its sleep is killed
+	if ids := p.root(t, "SELECT ID FROM information_schema.PROCESSLIST WHERE INFO LIKE 'SELECT SLEEP(120)%'"); ids != "" {
+		p.root(t, "KILL "+strings.Fields(ids)[0])
 	}
+	t.Logf("the holder ended: %v", <-held) // with an error once its sleep is killed
 	if got.OK {
 		t.Fatal("a broken dump made a backup")
 	}
 	if after := repo.snapshots(t, p.r); after != before {
 		t.Fatalf("a broken dump left a restore point: %d before, %d after (%s)", before, after, got.Message)
 	}
+}
+
+// lockedWriter closes locked once the holder's session says it holds its
+// lock.
+type lockedWriter struct {
+	out    *bytes.Buffer
+	locked chan struct{}
+}
+
+func (w lockedWriter) Write(b []byte) (int, error) {
+	had := strings.Contains(w.out.String(), "locked")
+	n, err := w.out.Write(b)
+	if !had && strings.Contains(w.out.String(), "locked") {
+		close(w.locked)
+	}
+	return n, err
 }
