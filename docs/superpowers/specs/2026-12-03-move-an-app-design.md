@@ -657,3 +657,17 @@ view measures volumes. Nothing is removed by itself.
   move no process holds (the control server restarted) is put back at the
   next scheduler tick. The copies of an open move are never removed by the
   24-hour clean-up of test copies.
+- Piece 4b, steps 5 and 6: a database's last copy is a fresh one (its copy
+  on B is stopped and its volume removed, then the last point is restored
+  and started as at step 3); volumes are restored over step 3's copy, one
+  volume at a time with the volume as restic's target, so `--delete`
+  never reaches past it (`RestoreTarget.Over`, a helper with
+  `HelperCaps.MoveRestore`, which the move check now asks of B). The
+  move never takes a backup already queued (a schedule's) for its own: it
+  waits for it, then queues its own. A Redis copy is now given its data
+  before it starts: restore tests started it empty, so a Redis with keys
+  failed its test. The part users' proof on B (`DBUserProveCopy`) signs
+  in from a short-lived container on the copy's network and, as the data
+  role, makes a temporary table and writes a row in a transaction it
+  rolls back. **Stop** (owners) puts back a move at any step before the
+  switch.

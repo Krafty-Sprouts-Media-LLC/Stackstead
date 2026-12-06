@@ -205,7 +205,9 @@ func runKey(svc uuid.UUID, part string) string { return svc.String() + "/" + par
 func (d *Deps) runMove(ctx context.Context, id uuid.UUID) {
 	m, err := d.loadMove(ctx, id)
 	if err != nil {
+		// Let go, so the next tick puts it back (#1416).
 		d.logf("backups: move %s: %v", id, err)
+		d.moving.Delete(id)
 		return
 	}
 	why := d.copyMove(ctx, &m)

@@ -607,3 +607,33 @@ func TestMovePartUsersOnTheCopy(t *testing.T) {
 		t.Fatalf("move = %+v", got)
 	}
 }
+
+// Stop is the way out of a move at any step before its switch: owners
+// only, and it is put back as a failure is.
+func TestMoveStopPutsBack(t *testing.T) {
+	m := newMoveWorld(t)
+	id := m.start(t)
+	if got := m.wait(t, id); got.step != backups.MoveStepRestored {
+		t.Fatalf("move = %+v", got)
+	}
+	if _, err := m.exec(t, developer, "move.stop", map[string]any{"moveId": id}); err == nil {
+		t.Fatal("a developer stopped a move")
+	}
+	if _, err := m.exec(t, owner, "move.stop", map[string]any{"moveId": id}); err != nil {
+		t.Fatal(err)
+	}
+	m.d.WaitRestores()
+	got := m.row(t, id)
+	if got.state != "failed" || !strings.HasPrefix(got.err, "Stopped by ") {
+		t.Fatalf("move = %+v", got)
+	}
+	if ops := m.quietOps(); ops[len(ops)-1] != proto.MoveQuietUndo {
+		t.Fatalf("the quiet time on A was not ended: %v", ops)
+	}
+	if n := m.copies(t); n != 0 {
+		t.Fatalf("copies = %d", n)
+	}
+	if _, err := m.exec(t, owner, "move.stop", map[string]any{"moveId": id}); err == nil {
+		t.Fatal("an ended move was stopped again")
+	}
+}
