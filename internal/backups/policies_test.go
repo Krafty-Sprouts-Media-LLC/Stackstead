@@ -476,6 +476,18 @@ func TestConfirmAsksAgainWhenMorePointsWouldGo(t *testing.T) {
 	if _, err := w.exec(t, admin, "backup.attach", map[string]any{"serviceId": w.app, "policyId": long["id"], "parts": []string{"settings"}}); err != nil {
 		t.Fatal(err)
 	}
+	// Points from 10 to 29 days ago: Long (30 daily) keeps them all, and the
+	// default (7 daily, 4 weekly, 6 monthly) can keep only a few, whatever
+	// today's date. With only the first 10 days, how many the default drops
+	// depended on the weekday (#1494).
+	for i := 10; i < 30; i++ {
+		at := time.Now().UTC().Truncate(time.Hour).Add(-time.Duration(i) * 24 * time.Hour)
+		if _, err := w.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status,
+			snapshot_id, trigger, queued_at, started_at, finished_at) values ($1, $2, $3, $4, $5, 'settings', 'succeeded', $6, 'schedule', $7, $7, $7)`,
+			uuid.Must(uuid.NewV7()), w.ws, w.app, st, w.server, fmt.Sprintf("%064x", 1000+i), at); err != nil {
+			t.Fatal(err)
+		}
+	}
 	def, err := backups.DefaultPolicy(ctx, w.pool, w.ws)
 	if err != nil || def == nil {
 		t.Fatalf("default = %v, %v", def, err)
@@ -489,7 +501,7 @@ func TestConfirmAsksAgainWhenMorePointsWouldGo(t *testing.T) {
 		t.Fatal(err)
 	}
 	if gone == 0 {
-		t.Fatal("the default policy removes none of the 10 points; the test needs it to")
+		t.Fatal("the default policy removes none of the 30 points; the test needs it to")
 	}
 	del := map[string]any{"id": long["id"], "confirmLower": true, "confirmedRemoves": gone - 1}
 	if _, err := w.exec(t, admin, "backup.policy.delete", del); err == nil || !strings.Contains(err.Error(), "Confirm") {
