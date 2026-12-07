@@ -244,3 +244,58 @@ func TestParseEnv_PastedSecretsGiveNoName(t *testing.T) {
 		t.Fatalf("the missing line = %s", stored)
 	}
 }
+
+// A PEM's last body line ends in one "=", or is short ("Ulg="); either reads
+// as NAME= with an empty value. Neither, nor a long line, is a name; real
+// empty variables are (#1496 review).
+func TestParseEnv_SingleEqualsLinesGiveNoName(t *testing.T) {
+	chunk := "qgtzJ6GR3eqoYSW9b9UMvkBp" // mixed case, no + or /
+	full := (chunk + chunk + chunk)[:63] + "="
+	short := "Ulg="
+	long := (chunk + chunk + chunk)[:64] // a whole body line: 64 letters and digits
+	upper := strings.Repeat("A", 65)
+	begin, end := "-----BEGIN "+"PRIVATE KEY-----", "-----END "+"PRIVATE KEY-----"
+	text := strings.Join([]string{
+		"APP_DEBUG=",
+		"database_url=",
+		"PRIV=" + begin,
+		strings.Repeat(chunk, 2) + "AbCdEfGhIjKlMnOp",
+		full,
+		short,
+		long + "=",
+		upper + "=1",
+		end,
+		"PORT=3000",
+	}, "\n")
+	names, _, skipped := parseEnv(text)
+	if !slices.Equal(names, []string{"APP_DEBUG", "database_url", "PRIV", "PORT"}) {
+		t.Fatalf("names = %q", names)
+	}
+	if skipped != 6 {
+		t.Fatalf("skipped = %d, want 6", skipped)
+	}
+	rep := Report{Items: []Item{{Key: "application:a1", Kind: "application", Name: "telema-web", DokployID: "a1", Grade: Comes}}}
+	rep.Items[0].Becomes.Vars, _ = ResolveVariables("", "", text)
+	w := newAWorld(t)
+	ctx := context.Background()
+	tx, err := w.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := attachTo(ctx, tx, w.box, w.move, rep, nil, dokployNames(rep)); err != nil {
+		t.Fatal(err)
+	}
+	var stored string
+	if err := tx.QueryRow(ctx, `select string_agg(note || ' ' || name || ' ' || becomes::text, ' ') from import_items where move_id = $1`, w.move.ID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{chunk[:12], "Ulg", "AAAAAAAA"} {
+		if strings.Contains(stored, part) {
+			t.Fatalf("the report holds %q: %s", part, stored)
+		}
+	}
+	if !strings.Contains(stored, "Dokploy has APP_DEBUG, database_url, PRIV, PORT") {
+		t.Fatalf("the missing line = %s", stored)
+	}
+}
