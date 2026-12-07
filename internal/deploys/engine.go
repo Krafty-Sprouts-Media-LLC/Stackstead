@@ -3024,3 +3024,33 @@ func (e *Engine) rollbackRequest(ctx context.Context, tx pgx.Tx, c actions.Call,
 	}
 	return req, summary, nil
 }
+
+// MySQLHelperCheck stops a deploy of a MariaDB or MySQL part, or of an app
+// linked to one, on a server whose helper is connected and cannot do such
+// a part's jobs (#1463 item 5): it would run the part and refuse its
+// users, so the app would start with a user that is never made. runs says
+// whether the server's helper is known and can.
+func MySQLHelperCheck(runs func(server uuid.UUID) (known, can bool)) Check {
+	return func(ctx context.Context, q db.Querier, p Plan) []Problem {
+		if known, can := runs(p.ServerID); !known || can {
+			return nil
+		}
+		var part string
+		if p.Service.Kind == services.KindDatabase {
+			if d, err := databases.Of(p.Service); err == nil && databases.MySQLLike(d.Engine) {
+				part = p.Service.Name
+			}
+		} else {
+			_ = q.QueryRow(ctx, `select d.name from database_links l join services d on d.id = l.database_id
+				where l.service_id = $1 and d.settings->'database'->>'engine' in ('mariadb', 'mysql') order by d.name limit 1`, p.Service.ID).Scan(&part)
+		}
+		if part == "" {
+			return nil
+		}
+		return []Problem{{
+			What:    "This server's helper is too old to run " + part + ", a MariaDB or MySQL database.",
+			Matters: "It would start the database but could not make the apps' users or back it up, so " + p.Service.Name + " would not sign in.",
+			ToDo:    proto.UpdateForMySQLWords,
+		}}
+	}
+}

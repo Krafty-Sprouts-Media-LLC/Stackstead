@@ -227,6 +227,13 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		}
 	}
 	hub := fleet.NewHub(fd)
+	// A server's helper that is connected and cannot do MariaDB and MySQL
+	// parts' jobs: no such part is made or deployed there (#1463 item 5).
+	helperRunsMySQL := func(server uuid.UUID) (known, can bool) {
+		h, ok := hub.Hello(server)
+		return ok, ok && h.RunsMySQLParts()
+	}
+	databases.HelperRunsMySQL = helperRunsMySQL
 	tunnels = fleet.NewTunnels(hub)
 	terms = terminals.New(pool, hub)
 	terms.Logf = logf
@@ -348,7 +355,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			_, err := bd.NameMoment(ctx, bd.Pool, actions.Actor{Kind: actions.ActorSystem, Label: "Stackstead"}, ws, db.ID, name, true)
 			return err
 		},
-		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box), domains.DNSWarnings(net.DefaultResolver), mailStoppedCheck},
+		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box), domains.DNSWarnings(net.DefaultResolver), mailStoppedCheck, deploys.MySQLHelperCheck(helperRunsMySQL)},
 		Automatic: automatic,
 		Routes:    domains.Routes,
 		Certs: func(ctx context.Context, q db.Querier, id uuid.UUID) ([]proto.CertBundle, error) {

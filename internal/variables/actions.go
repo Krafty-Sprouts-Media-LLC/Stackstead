@@ -507,10 +507,36 @@ func guardDatabase(ctx context.Context, tx pgx.Tx, c actions.Call, serviceID *uu
 	if !c.Actor.Role.AtLeast(tenancy.RoleAdmin) && c.Actor.Kind != actions.ActorSystem {
 		return actions.ErrForbidden
 	}
-	if databaseOwned[strings.ToUpper(strings.TrimSpace(name))] {
+	n := strings.ToUpper(strings.TrimSpace(name))
+	if databaseOwned[n] {
 		return actions.Invalid(name + " is the database's own, set by Stackstead. Change its password or settings on the database's page, so the database and the apps that use it change together.")
 	}
+	if why := mysqlRootWords(n); why != "" {
+		return actions.Invalid(name + " is the database's own, set by Stackstead: " + why)
+	}
 	return nil
+}
+
+// mysqlRootWords says why a MariaDB or MySQL image's root setting is
+// Stackstead's (#1463 item 3), or "" for any other name. The images read
+// both MARIADB_ and MYSQL_ names.
+func mysqlRootWords(n string) string {
+	rest, ok := strings.CutPrefix(n, "MARIADB_")
+	if !ok {
+		rest, ok = strings.CutPrefix(n, "MYSQL_")
+	}
+	switch {
+	case n == "MYSQL_CLIENT_CONFIG":
+		return "Stackstead signs in to the database as root with it, for backups, restores and the apps' users. Changed, those would stop working."
+	case !ok:
+		return ""
+	case strings.HasPrefix(rest, "ROOT_PASSWORD"), rest == "RANDOM_ROOT_PASSWORD",
+		strings.HasPrefix(rest, "ALLOW_EMPTY") && strings.HasSuffix(rest, "PASSWORD"):
+		return "it is root's password, which Stackstead signs in with for backups, restores and the apps' users. Each app has its own user and password, shown on the database's page."
+	case rest == "ROOT_HOST":
+		return "it keeps root to signing in from inside the database only. Changed, root could be reached from the network."
+	}
+	return ""
 }
 
 // sameReferences says whether two values refer to the same names.

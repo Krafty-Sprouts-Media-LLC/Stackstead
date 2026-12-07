@@ -834,6 +834,7 @@ func httpClient(tlsCfg *tls.Config) *http.Client {
 func helperCaps(rec *Reconciler, dockerVersion string) *proto.HelperCaps {
 	previews := rec != nil && PreviewDocker(dockerVersion)
 	return &proto.HelperCaps{Terminals: true, InWindow: true, FilesGuard: true, MoveCheck: true, MoveLease: true, MoveRestore: true, MoveForward: true,
+		MySQLParts:     true,
 		PreviewWalls:   previews,
 		PreviewBuilder: previews && rec.PreviewBuilder != nil}
 }
