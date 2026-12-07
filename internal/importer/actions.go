@@ -248,6 +248,11 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			} else if err != nil {
 				return actions.Result{}, err
 			}
+			if d.MayDeployServer != nil {
+				if err := d.MayDeployServer(ctx, tx, in.TargetServerID); err != nil {
+					return actions.Result{}, err
+				}
+			}
 			if target == nil || net.ParseIP(*target) == nil {
 				return actions.Result{}, actions.Invalid("That server's public address is not known yet. Wait until its helper has connected, then try again.")
 			}

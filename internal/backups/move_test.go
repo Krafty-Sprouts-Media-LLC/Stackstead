@@ -16,7 +16,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/movecheck"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -83,6 +85,8 @@ func newMoveWorld(t *testing.T) *moveWorld {
 		rows.Close()
 		return a, true
 	}
+	// Any server may take the app unless a test says otherwise (#1462).
+	r.d.MayDeployServer = func(context.Context, db.Querier, uuid.UUID) error { return nil }
 	r.d.MoveStorageOK = func(_ context.Context, ws, from, storage uuid.UUID) error {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -729,6 +733,27 @@ func TestMoveStopPutsBack(t *testing.T) {
 
 // Must 2 (#1416): a move starts only with the storage the check gave, and
 // that storage is checked again as it starts.
+// #1462: a move is not a way onto the control server's own machine. The
+// engine's refusal for the target comes first, and nothing is written.
+func TestMoveIsRefusedOntoAMachineThatTakesNoApps(t *testing.T) {
+	m := newMoveWorld(t)
+	ctx := context.Background()
+	var asked uuid.UUID
+	m.d.MayDeployServer = func(_ context.Context, _ db.Querier, server uuid.UUID) error {
+		asked = server
+		return actions.Invalid("control-01 is the machine the control server itself runs on.")
+	}
+	_, err := m.d.StartMove(ctx, backups.MoveInput{WorkspaceID: m.ws, EnvID: m.env, To: m.to, StorageID: m.st})
+	if err == nil || !strings.Contains(err.Error(), "the machine the control server itself runs on") || asked != m.to {
+		t.Fatalf("a move onto the control machine = %v (asked about %s)", err, asked)
+	}
+	var n int
+	_ = m.pool.QueryRow(ctx, `select count(*) from moves`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d moves were written", n)
+	}
+}
+
 func TestMoveStartsOnlyWithTheStorageCheckedAgain(t *testing.T) {
 	m := newMoveWorld(t)
 	ctx := context.Background()

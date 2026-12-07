@@ -66,6 +66,10 @@ type Deps struct {
 	// of hand (deploys.Engine.MayDeploy), asked before a restore closes or
 	// replaces anything (#1448). Nil: never.
 	MayDeploy func(ctx context.Context, q db.Querier, env uuid.UUID) error
+	// MayDeployServer is the same refusal for a server an app is moved or
+	// restored onto (deploys.Engine.MayDeployServer, #1462): the control
+	// server's own machine takes apps only when an instance admin allowed it.
+	MayDeployServer func(ctx context.Context, q db.Querier, server uuid.UUID) error
 	// CopyImage copies the image a server runs as tag to another server
 	// (deploys.Engine.CopyRunning), for a move's step 2 (#546).
 	CopyImage func(ctx context.Context, tag string, from, to uuid.UUID) error
