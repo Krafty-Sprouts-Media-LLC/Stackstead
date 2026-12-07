@@ -440,20 +440,26 @@ C=$(command -v mariadb || command -v mysql)
 // has run: the copy relies on the first, and a restart (a smaller uptime)
 // would have turned it off for a moment (#1463 item 43).
 func mysqlStillReadOnly(ctx context.Context, d mysqlImportDriver, name, cnf string) (on bool, uptime int64, err error) {
+	// SHOW STATUS works without performance_schema, which a small server
+	// may have off.
 	var out bytes.Buffer
-	if se, err := partSQL(ctx, d, name, cnf, "SELECT @@GLOBAL.super_read_only, (SELECT VARIABLE_VALUE FROM performance_schema.global_status WHERE VARIABLE_NAME = 'Uptime')", &out); err != nil {
+	if se, err := partSQL(ctx, d, name, cnf, "SELECT @@GLOBAL.super_read_only; SHOW GLOBAL STATUS LIKE 'Uptime'", &out); err != nil {
 		return false, 0, errors.New(mysqlError(se, err))
 	}
-	f := strings.Fields(out.String())
-	if len(f) != 2 {
+	f := strings.Fields(out.String()) // "1", "Uptime", "12345"
+	if len(f) != 3 || f[1] != "Uptime" {
 		return false, 0, fmt.Errorf("unexpected answer %q", out.String())
 	}
-	up, err := strconv.ParseInt(f[1], 10, 64)
+	up, err := strconv.ParseInt(f[2], 10, 64)
 	if err != nil {
 		return false, 0, err
 	}
 	return f[0] == "1", up, nil
 }
+
+// mysqlUptimeSlack is the seconds the uptime may lag the clock between two
+// reads (rounding, a slow answer) before it counts as a restart.
+const mysqlUptimeSlack = 5
 
 // importPart looks at, or moves, a running MariaDB/MySQL app part.
 func (r *Reconciler) importPart(ctx context.Context, d mysqlImportDriver, m *proto.MySQLImportJob, out *proto.MySQLImportResult) string {
@@ -543,18 +549,21 @@ func (r *Reconciler) importPart(ctx context.Context, d mysqlImportDriver, m *pro
 	stopped := false
 	var lock *readLock
 	var upAtStart int64
+	var readAt time.Time
 	if out.Engine == proto.EngineMySQL {
 		if se, err := partSQL(ctx, d, name, cnf, "SET GLOBAL super_read_only = ON", io.Discard); err != nil {
 			return hide("Could not make the database read-only: " + mysqlError(se, err))
 		}
-		if _, upAtStart, err = mysqlStillReadOnly(ctx, d, name, cnf); err != nil {
-			return hide("Could not read the database's state: " + err.Error())
-		}
+		// Put back first, so any failure below leaves it writable again.
 		defer func() {
 			if !stopped {
 				_, _ = partSQL(context.WithoutCancel(ctx), d, name, cnf, "SET GLOBAL super_read_only = "+out.SuperReadOnly+"; SET GLOBAL read_only = "+out.ReadOnly, io.Discard)
 			}
 		}()
+		if _, upAtStart, err = mysqlStillReadOnly(ctx, d, name, cnf); err != nil {
+			return hide("Could not read the database's state: " + err.Error())
+		}
+		readAt = time.Now()
 	} else {
 		if lock, err = holdReadLock(ctx, d, name, cnf); err != nil {
 			return hide("Could not make the database read-only: " + err.Error())
@@ -572,22 +581,31 @@ func (r *Reconciler) importPart(ctx context.Context, d mysqlImportDriver, m *pro
 	if msg := r.moveInto(ctx, d, m, out, run); msg != "" {
 		return hide(msg)
 	}
-	if lock != nil {
-		if err := lock.check(ctx); err != nil {
-			return "The read lock on the old database was lost during the copy (" + err.Error() + "), so a write may have been missed. Nothing was changed."
+	// The last check runs inside the stop, after the hold and just before
+	// the old copy stops: the wait for the heal lock can be long, and Docker
+	// restarts a killed MySQL on its own, writable (review of PR 1523).
+	last := func(ctx context.Context) string {
+		if lock != nil {
+			if err := lock.check(ctx); err != nil {
+				return "The read lock on the old database was lost during the copy (" + err.Error() + "), so a write may have been missed. Nothing was changed."
+			}
+			return ""
 		}
-	} else {
 		// MySQL's last check, as MariaDB's lock.check: still read-only, and
 		// not restarted since the copy began (#1463 item 43).
 		on, up, err := mysqlStillReadOnly(ctx, d, name, cnf)
 		switch {
 		case err != nil:
 			return hide("Could not check the old database after the copy (" + err.Error() + "), so a write may have been missed. Nothing was changed.")
-		case !on || up < upAtStart:
+		// Not restarted: its uptime has grown by the time since the first
+		// read (a few seconds' slack). A smaller one means it started again,
+		// however long the copy took (security review).
+		case !on || up < upAtStart+int64(time.Since(readAt)/time.Second)-mysqlUptimeSlack:
 			return "The old database restarted or stopped being read-only during the copy, so a write may have been missed. Nothing was changed."
 		}
+		return ""
 	}
-	if msg := r.stopHeldForImport(context.WithoutCancel(ctx), m.Part, name); msg != "" {
+	if msg := r.stopHeldForImport(context.WithoutCancel(ctx), m.Part, name, last); msg != "" {
 		return hide(msg)
 	}
 	stopped = true
@@ -601,11 +619,17 @@ func (r *Reconciler) importPart(ctx context.Context, d mysqlImportDriver, m *pro
 // find the copy stopped and start a fresh, writable one, which every later
 // heal leaves running as held. The stop is marked as Stackstead's own, so
 // it is not counted as a crash.
-func (r *Reconciler) stopHeldForImport(ctx context.Context, part, name string) string {
+func (r *Reconciler) stopHeldForImport(ctx context.Context, part, name string, last func(context.Context) string) string {
 	r.heal.Lock()
 	defer r.heal.Unlock()
 	if err := r.holdImportStopped(part); err != nil {
 		return "Could not keep the old database stopped: " + err.Error()
+	}
+	// The copy is only good if nothing could write since it began: checked
+	// here, with the hold on, so no heal restarts it in between.
+	if msg := last(ctx); msg != "" {
+		_ = r.releaseImportHold(part)
+		return msg
 	}
 	if err := r.stopOnPurpose(ctx, name, 2*time.Minute); err != nil {
 		_ = r.releaseImportHold(part)
