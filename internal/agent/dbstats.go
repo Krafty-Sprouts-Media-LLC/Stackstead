@@ -139,7 +139,7 @@ func (r *Reconciler) DatabaseStats(ctx context.Context) []proto.DatabaseSample {
 			m.stmtsAt, m.stmtsOn = p.stmtsAt, p.stmtsOn
 			if p.stmtsAt.IsZero() || !p.stmtsOn || now.Sub(p.stmtsAt) >= StatementsEvery {
 				sctx, cancel := context.WithTimeout(ctx, statementsTimeout)
-				if set, err := readStatements(sctx, ex, name, user, db); err == nil {
+				if set, err := readStatements(sctx, ex, name, user, db, s.ManagedDatabase); err == nil {
 					sample.Statements = set
 					m.stmtsAt, m.stmtsOn = now, set.On
 				}

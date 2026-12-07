@@ -239,6 +239,9 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 					return d, fmt.Errorf("%s: %w", s.Name, err)
 				}
 			}
+			// A stored spec from before 1.11 has no mark: a database part is
+			// Stackstead's own whatever its spec says (#1494; not in SpecHash).
+			ds.ManagedDatabase = s.Kind == services.KindDatabase
 			if en.preview {
 				if ds.Schedule != "" {
 					continue // previews run no scheduled jobs
