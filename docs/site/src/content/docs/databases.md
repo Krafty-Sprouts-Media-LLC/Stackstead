@@ -136,11 +136,13 @@ A tunnel lets your own database tool (psql, TablePlus, DBeaver) or a coding agen
 
 **Who can connect:** owners and admins always. Developers only when an admin turns on **Allow developers to connect** on the app's **Settings** tab, with the database chosen, under **Connect from your computer**. Viewers never. A tunnel gives full access to the data.
 
-1. **Install the stackstead command.** Click the database on the app's **Overview**, then **How to connect**: it links the builds this control server hands out: macOS (Apple silicon), macOS (Intel), Windows, Linux (x86_64) and Linux (ARM). They are at `/downloads/cli/<os>/<arch>` on the control server. On macOS and Linux, make it runnable and put it on your path:
+1. **Install the stackstead command.** Click the database on the app's **Overview**, then **How to connect**. On macOS and Linux, run the command it shows, with your control server's address:
 
    ```sh
-   chmod +x stackstead && sudo mv stackstead /usr/local/bin/
+   curl -fsSL https://panel.example.com/install-cli.sh | sh
    ```
+
+   It downloads the build for your computer from the control server and puts it in `/usr/local/bin`, or in `~/.local/bin` when that can't be written, and says if that folder is not on your path. Set `STACKSTEAD_BIN_DIR` to choose the folder. On Windows, download `stackstead.exe` from the **Windows** link there. The builds are at `/downloads/cli/<os>/<arch>` on the control server.
 
 2. **Sign in** with a personal token. Make one in **Settings, API tokens** (**Kind** **Personal**); it starts with `ss_p_` and is shown once.
 
@@ -168,6 +170,8 @@ Press Ctrl+C to close.
 The local port is the database's usual one, or the next free one. Choose another with `--port 15432`. Developers, who cannot reveal passwords, see `<ask an admin for the password>` in place of the password.
 
 The tunnel closes when the command stops (it prints `Closed.`), after 30 minutes without use, or after 8 hours. Each person can have 4 open; each connection your tool opens counts as one. Opening and closing are recorded in Activity, with where it came from and for how long.
+
+**How to connect** also lists the tunnels open to the database now, with who opened each, from where and when: owners and admins see everyone's, others their own. When you may not open one (not allowed, or 4 already open), it says why.
 
 ### Use it from Claude Code or Cursor
 

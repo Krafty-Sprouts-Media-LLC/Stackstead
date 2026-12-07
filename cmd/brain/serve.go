@@ -118,6 +118,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	if err != nil {
 		return fmt.Errorf("internal certificate authority: %w", err)
 	}
+	moveCerts := &pki.PEMCache{CA: ca} // a moved app's new server's name for the forwarded leg (#546)
 	// The installer checks HTTPS against this file instead of switching checks off.
 	if err := os.WriteFile(filepath.Join(cfg.DataDir, "ca.pem"), ca.CertPEM(), 0o644); err != nil {
 		return fmt.Errorf("write ca.pem: %w", err)
@@ -210,9 +211,15 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	helperRefusals := fleet.NewRefusals(logf, time.Now)
 	// Visitors' reach is checked right after a helper connects (issue 455).
 	var reacher *reach.Checker
+	// A helper that connects is asked again for the quiet times it may
+	// still hold for moves that ended (#546, #1433 review).
+	var movesBack atomic.Pointer[backups.Deps]
 	fd.OnHello = func(id uuid.UUID) {
 		if reacher != nil {
 			reacher.Kick(id)
+		}
+		if d := movesBack.Load(); d != nil {
+			d.HelperBack(id)
 		}
 	}
 	// A server that connects from a new address takes its DNS records along (#1082).
@@ -223,6 +230,13 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		}
 	}
 	hub := fleet.NewHub(fd)
+	// A server's helper that is connected and cannot do MariaDB and MySQL
+	// parts' jobs: no such part is made or deployed there (#1463 item 5).
+	helperRunsMySQL := func(server uuid.UUID) (known, can bool) {
+		h, ok := hub.Hello(server)
+		return ok, ok && h.RunsMySQLParts()
+	}
+	databases.HelperRunsMySQL = helperRunsMySQL
 	tunnels = fleet.NewTunnels(hub)
 	terms = terminals.New(pool, hub)
 	terms.Logf = logf
@@ -348,11 +362,34 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			_, err := bd.NameMoment(ctx, bd.Pool, actions.Actor{Kind: actions.ActorSystem, Label: "Stackstead"}, ws, db.ID, name, true)
 			return err
 		},
-		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box), domains.DNSWarnings(net.DefaultResolver), mailStoppedCheck},
+		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box), domains.DNSWarnings(net.DefaultResolver), mailStoppedCheck, deploys.MySQLHelperCheck(helperRunsMySQL)},
 		Automatic: automatic,
 		Routes:    domains.Routes,
 		Certs: func(ctx context.Context, q db.Querier, id uuid.UUID) ([]proto.CertBundle, error) {
 			return certs.Bundles(ctx, q, id)
+		},
+		// A moved app's addresses, forwarded from the server it left to
+		// the one it moved to, checked against Stackstead's own authority
+		// (#546).
+		Forwards: func(ctx context.Context, q db.Querier, id uuid.UUID) ([]proto.Route, []proto.CertBundle, error) {
+			now := time.Now()
+			routes, err := domains.MoveForwards(ctx, q, id, now)
+			if err != nil {
+				return nil, nil, err
+			}
+			for i := range routes {
+				routes[i].Forward.CAPEM = string(ca.CertPEM())
+			}
+			here, err := domains.MovedTo(ctx, q, id, now)
+			if err != nil || !here {
+				return routes, nil, err
+			}
+			name := domains.MoveServerName(id)
+			cert, key, err := moveCerts.Get(name)
+			if err != nil {
+				return nil, nil, err
+			}
+			return routes, []proto.CertBundle{{Hosts: []string{name}, CertPEM: cert, KeyPEM: key}}, nil
 		},
 		OnActual: func(ctx context.Context, id uuid.UUID, a proto.Actual) {
 			// A main address that started or stopped working over HTTPS
@@ -528,8 +565,10 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	reacher = &reach.Checker{Pool: pool, Alerts: alertEngine, Gate: gate, Actual: engine.Actual, Logf: logf}
 	go reacher.Run(runCtx)
 	go uptime.Run(runCtx, pool, &uptime.Prober{Pool: pool, Alerts: alertEngine, Gate: gate, Cause: rules.SiteCause}, logf)
+	moveChecker := &movecheck.Checker{Pool: pool, Jobs: engine, Hello: hub.Hello}
 	backupDeps := &backups.Deps{Pool: pool, Box: box, Jobs: engine, Online: hub.Connected, Now: time.Now, Logf: logf,
 		Notify: &alerts.Backups{E: alertEngine}, Actual: engine.Actual, CopyImage: engine.CopyRunning, MayDeploy: engine.MayDeploy,
+		CheckMove: moveChecker.Check, MoveStorageOK: moveChecker.StorageOK, SyncDNS: func(context.Context) { certs.SyncSoon() },
 		Push: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) },
 		Deploy: func(ctx context.Context, ws uuid.UUID, actor actions.Actor, ids []uuid.UUID) error {
 			// A restore's volume switch, deployed like any change; it waits
@@ -554,6 +593,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			return fmt.Errorf("the deploy did not finish within 30 minutes")
 		}}
 	walDeps.Store(backupDeps)
+	movesBack.Store(backupDeps)
 	// The control server's own hourly backup, with restic run on this machine.
 	platform := &backups.Platform{Pool: pool, Box: box, DataDir: cfg.DataDir, MasterKeyPath: filepath.Join(cfg.DataDir, "master.key"),
 		Restic: (&backups.LocalRestic{Dir: filepath.Join(cfg.DataDir, "tools")}).Run, Dump: backups.PgDump(cfg.DatabaseURL),
@@ -608,7 +648,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, HelperLink: helperLink(hub), HelperAnswersIn: hub.AnswersIn, ControlMachineServer: onControlMachine, HelperRefused: helperRefused(pool, helperRefusals), TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
-		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Moves: &movecheck.Checker{Pool: pool, Jobs: engine, Hello: hub.Hello}, OwnLog: o.OwnLog, OwnSecrets: ownSecrets(cfg), Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, FilesUploadMax: cfg.FilesUploadMax, HelperUpdates: rollout,
+		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Moves: moveChecker, OwnLog: o.OwnLog, OwnSecrets: ownSecrets(cfg), Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, FilesUploadMax: cfg.FilesUploadMax, HelperUpdates: rollout,
 		Updates: updates, Updater: updater, UpdateBackupSet: platform.Configured,
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,
@@ -635,6 +675,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	inst := install.LiveHandler(address.PublicURL, cfg.DataDir, ca)
 	mux.Handle("GET /install.sh", inst)
 	mux.Handle("GET /install-control.sh", inst)
+	mux.Handle("GET /install-cli.sh", inst)
 	mux.Handle("GET /ca.pem", inst)
 	mux.Handle("GET /downloads/", inst)
 	// Everything else is the dashboard; its handler answers /api paths with a JSON 404.
@@ -917,3 +958,6 @@ func mailStoppedCheck(ctx context.Context, q db.Querier, p deploys.Plan) []deplo
 	}
 	return []deploys.Problem{{What: stop.What(p.Service.Name), Matters: "Mail it sends through those settings stops working.", ToDo: stop.Todo() + ".", Warning: true}}
 }
+
+// The alerts engine hears moves that wait for an owner (#546).
+var _ backups.MoveNotifier = (*alerts.Backups)(nil)

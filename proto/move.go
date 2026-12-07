@@ -101,6 +101,10 @@ const (
 	// MoveQuietUndo ends the quiet time: every undo step is run and A is
 	// writable again. Refused once a commit was acknowledged.
 	MoveQuietUndo = "undo"
+	// MoveQuietChoose tells the helper the move waits for an owner to keep
+	// the copy on the new server, in the dashboard: its own alert then
+	// says so, and never asks for "move end" (#1433 review 3).
+	MoveQuietChoose = "choose"
 )
 
 // The lease's times (the design's "Hard time limit, held as a lease").
@@ -166,6 +170,10 @@ type MoveQuietResult struct {
 	// Undone is undo's answer: every undo step is done. When false the
 	// helper goes on with the steps left by itself.
 	Undone bool `json:"undone,omitempty"`
+	// EndedByHand is when someone ran "move end" on this server for the
+	// move, once its lease is over: after the switch, the owner then
+	// chooses which copy to keep.
+	EndedByHand *time.Time `json:"endedByHand,omitempty"`
 }
 
 // MoveQuietRedis is one Redis-like part under the lease.
@@ -216,6 +224,10 @@ type MoveLeaseState struct {
 // RestoresOver reports whether the helper restores files over a copy's
 // volumes (HelperCaps.MoveRestore).
 func (h Hello) RestoresOver() bool { return h.Caps != nil && h.Caps.MoveRestore }
+
+// ForwardsMoves reports whether the helper's proxy forwards a route to
+// another server (HelperCaps.MoveForward).
+func (h Hello) ForwardsMoves() bool { return h.Caps != nil && h.Caps.MoveForward }
 
 // HoldsMoveLeases reports whether the helper answers JobMoveQuiet
 // (HelperCaps.MoveLease).

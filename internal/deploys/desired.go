@@ -138,7 +138,10 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 	if d.ServerName, d.Builds, d.BuildsOff, err = servers.HelperBuilds(ctx, q, serverID); err != nil {
 		return d, err
 	}
-	rows, err := q.Query(ctx, `select id, workspace_id, pull_request is not null from environments where server_id = $1 order by created_at`, serverID)
+	// An environment whose move waits for the owner to choose a copy runs
+	// nothing on either server meanwhile (#546): neither takes a write.
+	rows, err := q.Query(ctx, `select id, workspace_id, pull_request is not null from environments e where server_id = $1
+		and not exists (select 1 from moves mv where mv.environment_id = e.id and mv.state = 'choose') order by created_at`, serverID)
 	if err != nil {
 		return d, err
 	}
@@ -295,6 +298,14 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 		if d.Proxy.Certs, err = e.d.Certs(ctx, q, serverID); err != nil {
 			return d, err
 		}
+	}
+	if e.d.Forwards != nil {
+		routes, certs, err := e.d.Forwards(ctx, q, serverID)
+		if err != nil {
+			return d, err
+		}
+		d.Proxy.Routes = append(d.Proxy.Routes, routes...)
+		d.Proxy.Certs = append(d.Proxy.Certs, certs...)
 	}
 	if e.d.Dashboard != nil {
 		d.Proxy.DashboardUpstream, d.Proxy.DashboardHosts = e.d.Dashboard(serverID)

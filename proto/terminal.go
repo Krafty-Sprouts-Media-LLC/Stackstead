@@ -161,6 +161,9 @@ type HelperCaps struct {
 	// user on a copy (DBUserProveCopy) (#546). A move needs it on the
 	// server it moves to.
 	MoveRestore bool `json:"moveRestore,omitempty"`
+	// MoveForward: the helper's proxy forwards a route to another server
+	// (Route.Forward), as the server an app moved from does (#546).
+	MoveForward bool `json:"moveForward,omitempty"`
 	// PreviewWalls: the helper closes a pull request's preview off from
 	// the server (#1306, decision 0019 "Previews can't reach the server"):
 	// an IPv4-only network with firewall rules, pinned resolvers and a
@@ -176,7 +179,20 @@ type HelperCaps struct {
 	// SFTP: the helper runs SFTP for one volume when the desired state
 	// lists it (Desired.SFTP, #815, decision 0021).
 	SFTP bool `json:"sftp,omitempty"`
+	// MySQLParts: the helper does a MariaDB or MySQL part's jobs (#96):
+	// its apps' users, its backups and restores, its terminal. An older
+	// helper would run the part and refuse them, so the app would deploy
+	// with a user that is never made (#1463 item 5): the control server
+	// makes no such part, and deploys none or its apps, there.
+	MySQLParts bool `json:"mysqlParts,omitempty"`
 }
+
+// RunsMySQLParts reports whether the helper does MariaDB and MySQL parts'
+// jobs (HelperCaps.MySQLParts).
+func (h Hello) RunsMySQLParts() bool { return h.Caps != nil && h.Caps.MySQLParts }
+
+// UpdateForMySQLWords say what to do on a server whose helper cannot.
+const UpdateForMySQLWords = "Update this server's helper (Servers, then the server, then Update the helper), then try again."
 
 // HasPreviewBuilder reports whether the helper builds previews only in its
 // preview builder (HelperCaps.PreviewBuilder).

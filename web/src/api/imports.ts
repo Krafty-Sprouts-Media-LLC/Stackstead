@@ -139,6 +139,8 @@ export type Pairing = {
 	itemKind: string
 	serviceId: string | null
 	part: string
+	/** A schedule's Dokploy app or stack (its item key); absent for one on the Dokploy server itself (#440). */
+	of?: string
 }
 
 /** One step of a move: plan, build, copy, switch, finish or cancel. */

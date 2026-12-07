@@ -71,6 +71,9 @@ type moveLease struct {
 	// Alone when it last sent it (movealone.go).
 	Telegram []proto.MoveTelegram `json:"telegram,omitempty"`
 	Alone    time.Time            `json:"alone,omitempty"`
+	// Choosing is when the control server said the move waits for an
+	// owner's choice in the dashboard (MoveQuietChoose).
+	Choosing time.Time `json:"choosing,omitempty"`
 	// Lapse is the first reason A stopped being quiet (a pause that ran
 	// out, Redis restarted, a renewal that failed).
 	Lapse    string       `json:"lapse,omitempty"`
@@ -347,21 +350,51 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 	}
 	if l == nil || l.MoveID != q.MoveID {
 		if l != nil {
+			if q.Op == proto.MoveQuietUndo {
+				// One quiet time at a time: this move's ended before the
+				// other's began, so nothing of it is left to give back.
+				res.MoveQuiet.Undone = true
+				return res
+			}
 			return fail("This server holds the quiet time of another move.")
 		}
 		why := "This server holds no quiet time for this move, so writes may have reached it."
 		if r.ended.MoveID == q.MoveID && r.ended.Why != "" {
 			why = r.ended.Why
 		}
+		if r.ended.MoveID == q.MoveID && !r.ended.ByHand.IsZero() {
+			res.MoveQuiet.EndedByHand = timePtr(r.ended.ByHand)
+		}
 		switch q.Op {
 		case proto.MoveQuietUndo:
+			if r.ended.MoveID == q.MoveID && r.ended.Why == "committed" {
+				// The move committed and its parts here are gone: there is
+				// nothing to give back, and saying so would be wrong (#1397).
+				res.MoveQuiet.Committed = true
+				return fail("This move was committed: the app runs on the other server now, so nothing here is given back.")
+			}
+			// Nothing to undo, but the move is over here: an arm for it
+			// that comes after (sent before the undo, answered after) is
+			// refused, so A is never left quiet for a move that ended
+			// (#1429 review).
+			if r.ended.MoveID != q.MoveID {
+				r.ended = leaseEnded{MoveID: q.MoveID, Why: cmpOr(q.Why, "Stackstead ended the quiet time.")}
+				if err := saveJSON(r.StateDir, endedFile, r.ended); err != nil {
+					return fail("Could not keep that the move ended: " + err.Error())
+				}
+			}
 			res.MoveQuiet.Undone = true
 			return res
+		case proto.MoveQuietChoose:
+			return res // nothing held here, so nothing to tell
 		case proto.MoveQuietCommit:
 			if r.ended.MoveID == q.MoveID && r.ended.Why == "committed" {
 				res.MoveQuiet.Committed = true
 				return res
 			}
+			// Said on the refusal too: the control server reads it as
+			// "writes may have reached this server".
+			res.MoveQuiet.NotQuiet = why
 			return fail(why)
 		}
 		res.MoveQuiet.NotQuiet = why
@@ -406,7 +439,13 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 		switch {
 		case l.committed():
 		case l.Ending != "":
+			out.NotQuiet = "The quiet time here is ending (" + l.Ending + ")."
 			return fail("The quiet time here is ending (" + l.Ending + "), so the move cannot be committed.")
+		case l.Lapse != "":
+			// A Redis pause lapsed (a restart, a pause that failed): writes
+			// got through, so the move must not commit (#1433 review 2).
+			out.NotQuiet = l.Lapse
+			return fail("The quiet time here lapsed (" + strings.TrimSuffix(l.Lapse, ".") + "), so the move cannot be committed.")
 		case !l.disarmed():
 			return fail("The quiet time here was not disarmed, so the move cannot be committed.")
 		default:
@@ -418,6 +457,15 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 			}
 		}
 		out.Committed, out.Quiet = true, true
+	case proto.MoveQuietChoose:
+		if l.Choosing.IsZero() {
+			l.Choosing = r.Now()
+			l.Alone = time.Time{} // its next alert has the new words
+			if err := r.saveLease(); err != nil {
+				l.Choosing = time.Time{}
+				return fail(err.Error())
+			}
+		}
 	case proto.MoveQuietUndo:
 		if l.committed() {
 			return fail(cmpOr(l.App, "The app") + " has moved to " + cmpOr(l.To, "another server") +
@@ -439,6 +487,11 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 // armLease writes the lease, then makes the environment quiet. Whatever
 // fails is undone before the answer.
 func (r *Reconciler) armLease(ctx context.Context, ex ContainerExec, q *proto.MoveQuietJob, res proto.JobResult, fail func(string) proto.JobResult) proto.JobResult {
+	if r.lease == nil && r.ended.MoveID == q.MoveID {
+		// This move's quiet time already ended here: it is never begun
+		// again (an arm answered after the undo).
+		return fail("This move's quiet time already ended here: " + cmpOr(r.ended.Why, "it was ended."))
+	}
 	if l := r.lease; l != nil {
 		if l.MoveID != q.MoveID {
 			return fail("Another move's quiet time is under way on this server.")
