@@ -35,6 +35,18 @@ func TestDeployToTheControlMachineNeedsAnAdminsWord(t *testing.T) {
 	if err := e.MayDeployServer(ctx, f.pool, uuid.Must(uuid.NewV7())); err != nil {
 		t.Fatalf("MayDeployServer for another server = %v", err)
 	}
+	// Its helper offline: the mark its hello left keeps the guard shut (#1462).
+	control = false
+	if _, err := f.pool.Exec(ctx, `update servers set control_machine = true where id = $1`, server); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.MayDeployServer(ctx, f.pool, server); err == nil {
+		t.Fatal("a marked control machine whose helper is offline took apps")
+	}
+	if _, err := f.pool.Exec(ctx, `update servers set control_machine = false where id = $1`, server); err != nil {
+		t.Fatal(err)
+	}
+	control = true
 	req := deploys.Request{ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerDashboard, WorkspaceID: f.ws, Actor: dev}
 	_, err = e.Deploy(ctx, req)
 	if err == nil || !strings.Contains(err.Error(), "the machine the control server itself runs on") || !strings.Contains(err.Error(), "instance admin") {

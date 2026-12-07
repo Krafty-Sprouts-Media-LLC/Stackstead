@@ -701,15 +701,16 @@ func (e *Engine) MayDeployServer(ctx context.Context, q db.Querier, server uuid.
 		return nil
 	}
 	var name string
-	var allowed bool
-	err := q.QueryRow(ctx, `select name, control_apps from servers where id = $1`, server).Scan(&name, &allowed)
+	var allowed, marked bool
+	err := q.QueryRow(ctx, `select name, control_apps, control_machine from servers where id = $1`, server).Scan(&name, &allowed, &marked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if allowed || !e.d.ControlMachine(server) {
+	// marked: its helper said so once; it stays so while it is offline (#1462).
+	if allowed || !marked && !e.d.ControlMachine(server) {
 		return nil
 	}
 	return actions.Invalid(name + " is the machine the control server itself runs on. An app deployed there runs beside the control server and everything it keeps, so an instance admin must allow it first: Servers, " + name + ", Settings, Apps on this machine.")

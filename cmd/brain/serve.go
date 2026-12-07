@@ -67,7 +67,6 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/web"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -215,15 +214,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// A helper that connects is asked again for the quiet times it may
 	// still hold for moves that ended (#546, #1433 review).
 	var movesBack atomic.Pointer[backups.Deps]
-	// The hub, once made: a helper that says it runs on the control server's
-	// own machine marks its server so for good (#1462 item 11).
-	var helloHub atomic.Pointer[fleet.Hub]
 	fd.OnHello = func(id uuid.UUID) {
-		if h := helloHub.Load(); h != nil {
-			if hl, ok := h.Hello(id); ok && hl.ControlMachine {
-				markControlMachine(runCtx, pool, id, logf)
-			}
-		}
 		if reacher != nil {
 			reacher.Kick(id)
 		}
@@ -239,7 +230,6 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		}
 	}
 	hub := fleet.NewHub(fd)
-	helloHub.Store(hub)
 	// A server's helper that is connected and cannot do MariaDB and MySQL
 	// parts' jobs: no such part is made or deployed there (#1463 item 5).
 	helperRunsMySQL := func(server uuid.UUID) (known, can bool) {
@@ -257,12 +247,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		if cfg.LocalServerID != uuid.Nil && server == cfg.LocalServerID {
 			return true
 		}
-		if h, ok := hub.Hello(server); ok && h.ControlMachine {
-			return true
-		}
-		// Marked when its helper said so, and still so while it is
-		// disconnected: the guard never opens for want of a hello (#1462).
-		return markedControlMachine(runCtx, pool, server, logf)
+		h, ok := hub.Hello(server)
+		return ok && h.ControlMachine
 	}
 	terms.ControlMachine = onControlMachine
 	terms.Register(reg)
@@ -1016,25 +1002,3 @@ func mailStoppedCheck(ctx context.Context, q db.Querier, p deploys.Plan) []deplo
 
 // The alerts engine hears moves that wait for an owner (#546).
 var _ backups.MoveNotifier = (*alerts.Backups)(nil)
-
-// markControlMachine marks server as the control server's own machine, once.
-func markControlMachine(ctx context.Context, pool *pgxpool.Pool, server uuid.UUID, logf func(string, ...any)) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	if _, err := pool.Exec(ctx, `update servers set control_machine = true where id = $1 and not control_machine`, server); err != nil {
-		logf("could not mark the control server's machine: %v", err)
-	}
-}
-
-// markedControlMachine says whether server was marked as the control server's
-// own machine. A failed read says it was, so the guard stays shut.
-func markedControlMachine(ctx context.Context, pool *pgxpool.Pool, server uuid.UUID, logf func(string, ...any)) bool {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	var marked bool
-	if err := pool.QueryRow(ctx, `select control_machine from servers where id = $1`, server).Scan(&marked); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		logf("could not read whether a server is the control server's machine: %v", err)
-		return true
-	}
-	return marked
-}
