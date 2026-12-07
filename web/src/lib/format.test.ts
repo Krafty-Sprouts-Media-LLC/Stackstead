@@ -1,6 +1,15 @@
 // Tests for the time words lists of events use.
 import { afterEach, describe, expect, it } from 'vitest'
-import { agoShort, LOCAL_TIMES_NOTE, localLogLine, localLogLines, mem, when, whenExact } from './format'
+import {
+	agoShort,
+	LOCAL_TIMES_NOTE,
+	localLogLine,
+	localLogLines,
+	mem,
+	when,
+	whenExact,
+	whenIn,
+} from './format'
 
 describe('when', () => {
 	const now = new Date(2026, 10, 24, 12, 0)
@@ -121,5 +130,14 @@ describe('agoShort', () => {
 		expect(agoShort(at(300), now)).toBe('5 min ago')
 		expect(agoShort(at(3 * 3600), now)).toBe('3 h ago')
 		expect(agoShort(at(2 * 86400), now)).toBe('2 d ago')
+	})
+})
+
+describe('whenIn', () => {
+	it('is the clock today and the date with the clock on another day, never a word', () => {
+		const now = new Date(2026, 11, 6, 22, 0)
+		expect(whenIn(new Date(2026, 11, 6, 21, 7).toISOString(), now)).toBe('21:07')
+		expect(whenIn(new Date(2026, 11, 5, 6, 50).toISOString(), now)).toMatch(/^Dec 5 06:50$|^5 Dec 06:50$/)
+		expect(whenIn('nope', now)).toBe('')
 	})
 })
