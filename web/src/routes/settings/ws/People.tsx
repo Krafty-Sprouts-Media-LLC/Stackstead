@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { ago } from '@/lib/format'
+import { ago, when } from '@/lib/format'
 import { ROLE_TEXT, ROLES } from '@/roles'
 import {
 	InviteDialog,
@@ -201,7 +201,7 @@ export function People() {
 							<span className="block truncate text-note text-ink-3">
 								Invited as {ROLE_TEXT[i.role][0]} {ago(i.createdAt)},{' '}
 								{i.emailedAt ? 'by email' : 'by a link you passed on'}; the link works until{' '}
-								{new Date(i.expiresAt).toLocaleDateString()}
+								{when(i.expiresAt)}
 							</span>
 						</span>
 						<span>

@@ -6,9 +6,11 @@
 // shown greyed as Coming soon: there is no action for it yet.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeftIcon, FlagIcon, SparklesIcon } from 'lucide-react'
+import { type FormEvent, useState } from 'react'
 import { projectNotesQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
+import { FormError } from '@/auth/layout'
 import { Go } from '@/components/link'
 import { Section } from '@/components/section'
 import { Button } from '@/components/ui/button'
@@ -74,6 +76,26 @@ export function ProjectStandard({
 			api(`/api/v1/workspaces/${ws}/notes/${id}`, { method: 'PUT', body: { done } }),
 		onSuccess: () => qc.invalidateQueries({ queryKey: notes.queryKey }),
 	})
+	// #738: a To do or an exception added after the app was, and an exception moved to the Stackstead way.
+	const [newTodo, setNewTodo] = useState('')
+	const [newException, setNewException] = useState('')
+	const add = useMutation({
+		mutationFn: ({ kind, text }: { kind: 'todo' | 'exception'; text: string }) =>
+			api(`/api/v1/workspaces/${ws}/projects/${projectId}/notes`, { method: 'POST', body: { kind, text } }),
+		onSuccess: (_, v) => {
+			if (v.kind === 'todo') setNewTodo('')
+			else setNewException('')
+			return qc.invalidateQueries({ queryKey: notes.queryKey })
+		},
+	})
+	const move = useMutation({
+		mutationFn: (id: string) => api(`/api/v1/workspaces/${ws}/notes/${id}/move`, { method: 'POST' }),
+		onSuccess: () => qc.invalidateQueries({ queryKey: notes.queryKey }),
+	})
+	const adding = (kind: 'todo' | 'exception', text: string) => (e: FormEvent) => {
+		e.preventDefault()
+		if (text.trim() && !add.isPending) add.mutate({ kind, text })
+	}
 	if (q.isPending) return <p className="text-ink-2">Looking at the Stackstead way…</p>
 	if (q.isError) return <p className="text-ink-2">It could not be read. {q.error.message}</p>
 	const todo = q.data.filter((n) => n.kind === 'todo')
@@ -170,15 +192,22 @@ export function ProjectStandard({
 								))}
 							</ul>
 						)}
-						<div className="mt-2.5 flex items-center gap-2">
-							<Input disabled aria-label="Add a To do" placeholder="Add a To do" className="h-9 flex-1" />
-							<Button variant="outline" disabled>
-								Add
-							</Button>
-							<span className="rounded-md bg-sunken px-1.5 text-tag font-medium whitespace-nowrap text-ink-3">
-								Coming soon
-							</span>
-						</div>
+						{canTick && (
+							<form className="mt-2.5 flex items-center gap-2" onSubmit={adding('todo', newTodo)}>
+								<Input
+									aria-label="Add a To do"
+									placeholder="Add a To do"
+									className="h-9 flex-1"
+									maxLength={300}
+									value={newTodo}
+									onChange={(e) => setNewTodo(e.target.value)}
+								/>
+								<Button type="submit" variant="outline" disabled={!newTodo.trim() || add.isPending}>
+									Add
+								</Button>
+							</form>
+						)}
+						{add.isError && add.variables?.kind === 'todo' && <FormError>{add.error.message}</FormError>}
 					</Section>
 					<MailOffers ws={ws} projectId={projectId} canChange={canTick} />
 					<Section
@@ -194,18 +223,38 @@ export function ProjectStandard({
 									<li key={n.id} className="flex items-start gap-3 py-3">
 										<FlagIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warn" />
 										<span className="min-w-0 flex-1 font-medium">{n.text}</span>
-										<span className="flex shrink-0 items-center gap-2">
-											<Button variant="outline" size="sm" disabled>
+										{canTick && (
+											<Button
+												variant="outline"
+												size="sm"
+												className="shrink-0"
+												disabled={move.isPending}
+												onClick={() => move.mutate(n.id)}
+											>
 												Move to the Stackstead way
 											</Button>
-											<span className="rounded-md bg-sunken px-1.5 text-tag font-medium whitespace-nowrap text-ink-3">
-												Coming soon
-											</span>
-										</span>
+										)}
 									</li>
 								))}
 							</ul>
 						)}
+						{move.isError && <FormError>{move.error.message}</FormError>}
+						{canTick && (
+							<form className="mt-2.5 flex items-center gap-2" onSubmit={adding('exception', newException)}>
+								<Input
+									aria-label="Keep an exception"
+									placeholder="Keep an exception, like its own backups"
+									className="h-9 flex-1"
+									maxLength={300}
+									value={newException}
+									onChange={(e) => setNewException(e.target.value)}
+								/>
+								<Button type="submit" variant="outline" disabled={!newException.trim() || add.isPending}>
+									Keep
+								</Button>
+							</form>
+						)}
+						{add.isError && add.variables?.kind === 'exception' && <FormError>{add.error.message}</FormError>}
 					</Section>
 					<Section title={`What Stackstead does for ${appName}`}>
 						<dl className="mt-2 grid grid-cols-5 text-ui">

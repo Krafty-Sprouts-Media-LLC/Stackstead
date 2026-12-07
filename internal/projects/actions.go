@@ -271,7 +271,13 @@ func RegisterActions(reg *actions.Registry) {
 				if len(kept) > 1 {
 					verb = "are"
 				}
-				return actions.Result{}, actions.Invalid(what + " " + verb + " protected from deletion, so " + p.Name + " is kept. An owner turns Protect off in its Settings first.")
+				// Say the way to it, one path per part: the app's Settings, the part, its Danger zone (#1425).
+				// Only an owner deletes an app and only an owner turns Protect off, so the one who reads this can.
+				paths := make([]string, len(kept))
+				for i, k := range kept {
+					paths[i] = "Settings → " + k + " → Danger zone → Protect from deletion"
+				}
+				return actions.Result{}, actions.Invalid(what + " " + verb + " protected from deletion, so " + p.Name + " is kept. Turn Protect off first: " + strings.Join(paths, "; ") + ".")
 			}
 			return Delete(ctx, tx, reg, c, p, in.WithParts, in.DeleteBackups)
 		},

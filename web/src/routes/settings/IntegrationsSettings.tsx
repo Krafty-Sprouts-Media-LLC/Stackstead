@@ -31,6 +31,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { ago, when } from '@/lib/format'
 import { ROLE_TEXT } from '@/roles'
 import { type Integration, integrationsQuery } from '@/routes/settings/queries'
+import { workspaceSettingsQuery } from '@/routes/settings/ws/queries'
 import { atLeast, type MyWorkspace, useCurrentWorkspace } from '@/workspace'
 
 /** The domains a Cloudflare connection covers, from its details. */
@@ -265,10 +266,15 @@ export function ConnectCloudflare({
 /* ---------- App domain ---------- */
 
 function AppDomainPanel({ w, connected }: { w: MyWorkspace; connected: boolean }) {
+	const qc = useQueryClient()
 	const [domain, setDomain] = useState('')
 	const [resetting, setResetting] = useState(false)
+	// The domain in use now (#115), so the panel says it rather than only setting or clearing it.
+	const current = useQuery(workspaceSettingsQuery(w.id)).data?.appDomain ?? ''
 	const put = (d: string) =>
-		api(`/api/v1/workspaces/${w.id}/app-domain`, { method: 'PUT', body: { domain: d } })
+		api(`/api/v1/workspaces/${w.id}/app-domain`, { method: 'PUT', body: { domain: d } }).then(() =>
+			qc.invalidateQueries({ queryKey: ['workspace-settings', w.id] }),
+		)
 	const save = useMutation({
 		mutationFn: () => put(domain.trim()),
 		onSuccess: () => {
@@ -280,6 +286,15 @@ function AppDomainPanel({ w, connected }: { w: MyWorkspace; connected: boolean }
 	})
 	return (
 		<AppDomainSection>
+			<p className="mb-2.5 text-ui">
+				{current ? (
+					<>
+						Apps get addresses under <span className="font-mono">{current}</span>.
+					</>
+				) : (
+					'Apps get temporary sslip.io addresses.'
+				)}
+			</p>
 			{!connected ? (
 				<p className="text-ui text-ink-3">
 					Connect Cloudflare first: the wildcard certificate is checked through its DNS.
@@ -310,9 +325,11 @@ function AppDomainPanel({ w, connected }: { w: MyWorkspace; connected: boolean }
 							{save.isPending && <Spinner data-icon="inline-start" />}
 							Use this domain
 						</Button>
-						<Button type="button" size="sm" variant="ghost" onClick={() => setResetting(true)}>
-							Use temporary addresses
-						</Button>
+						{current && (
+							<Button type="button" size="sm" variant="ghost" onClick={() => setResetting(true)}>
+								Use temporary addresses
+							</Button>
+						)}
 					</form>
 					<FormError>{save.error?.message}</FormError>
 					<p className="text-note text-ink-3">

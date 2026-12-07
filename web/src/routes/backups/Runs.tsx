@@ -8,7 +8,7 @@ import type { DotTone } from '@/components/dot'
 import { StateWord } from '@/components/state'
 import { type Col, Table } from '@/components/table'
 import { Button } from '@/components/ui/button'
-import { ago, gb } from '@/lib/format'
+import { ago, gb, whenExact } from '@/lib/format'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 export const RUN: Record<BackupRun['status'], [DotTone, string]> = {
@@ -49,7 +49,7 @@ export function RunsTable({
 			id: 'when',
 			h: 'When',
 			cell: (r) => (
-				<span title={r.queuedAt} className="whitespace-nowrap">
+				<span title={whenExact(r.finishedAt ?? r.queuedAt)} className="whitespace-nowrap">
 					{ago(r.finishedAt ?? r.queuedAt)}
 				</span>
 			),

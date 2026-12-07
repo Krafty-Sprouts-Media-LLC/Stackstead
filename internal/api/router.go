@@ -463,7 +463,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		s.mountAlerts(h)
 	}
 	if d.Imports != nil {
-		importer.RegisterActions(d.Actions, importer.Deps{Box: d.Box, HTTP: d.Imports.HTTP, Runner: d.Imports})
+		importer.RegisterActions(d.Actions, importer.Deps{Box: d.Box, HTTP: d.Imports.HTTP, Runner: d.Imports, Automatic: d.Automatic})
 		s.mountImports(h)
 	}
 	if d.Servers != nil {
