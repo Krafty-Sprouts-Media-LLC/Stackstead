@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"os"
 	"os/exec"
@@ -55,6 +56,14 @@ type mysqlPart struct {
 
 func startMySQLPart(t *testing.T, image string) *mysqlPart {
 	t.Helper()
+	return startMySQLPartOn(t, image, "", "")
+}
+
+// startMySQLPartOn starts a part with its data in the named volume vol (none:
+// the image's own) and root's password rootPW (empty: a new one), so a test
+// can start a second image on the first one's data, as an update does.
+func startMySQLPartOn(t *testing.T, image, vol, rootPW string) *mysqlPart {
+	t.Helper()
 	ctx := context.Background()
 	d, err := docker.New()
 	if err != nil || d.Ping(ctx) != nil {
@@ -64,7 +73,7 @@ func startMySQLPart(t *testing.T, image string) *mysqlPart {
 	stamp := time.Now().Format("150405.000")
 	stamp = strings.ReplaceAll(stamp, ".", "")
 	p := &mysqlPart{d: d, engine: engine, name: "ss-my-" + stamp, host: "shopdb", net: "ss-my-net-" + stamp,
-		rootPW: "R00t" + databases.Password()}
+		rootPW: cmp.Or(rootPW, "R00t"+databases.Password())}
 	if err := d.EnsureNetwork(ctx, p.net, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +84,9 @@ func startMySQLPart(t *testing.T, image string) *mysqlPart {
 	}
 	p.part = proto.DesiredService{ID: "db-" + stamp, Name: p.name, Image: image, Network: p.net, Aliases: []string{p.host},
 		MemoryBytes: mem, Command: databases.MySQLCommand(engine, version, mem), Env: map[string]string{}}
+	if vol != "" {
+		p.part.Volumes = []proto.Mount{{Volume: vol, Path: "/var/lib/mysql"}}
+	}
 	// The part's own variables, placed as a deploy places them: a variable
 	// with a file goes in the file only.
 	if err := databases.MySQLVariables(engine, p.rootPW, func(n, v string, m variables.Meta) error {
@@ -354,5 +366,46 @@ global $wpdb; echo $wpdb->get_var('SELECT CURRENT_USER()'), "\n";`
 	}
 	if n, code := p.from(t, user, pw, user, "SELECT COUNT(*) FROM wp_users"); code != 0 || n != "1" {
 		t.Fatalf("WordPress's users table = %q (%d)", n, code)
+	}
+}
+
+// mysqlOlderPatch is an older patch of each offered line, to update from.
+var mysqlOlderPatch = map[string]string{
+	"mariadb:12.3": "mariadb:12.3.3", "mariadb:11.8": "mariadb:11.8.8", "mariadb:11.4": "mariadb:11.4.12",
+	"mariadb:10.11": "mariadb:10.11.18", "mysql:8.4": "mysql:8.4.11",
+}
+
+// An update within a line (decision 0020, section 5) starts the newer patch's
+// image on the same data: every row is still there, root still signs in, and
+// the server says the newer version.
+func TestMySQLPatchUpdateReal(t *testing.T) {
+	for _, image := range mysqlImages(t) {
+		t.Run(image, func(t *testing.T) {
+			older, ok := mysqlOlderPatch[image]
+			if !ok {
+				t.Skipf("no older patch known for %s", image)
+			}
+			ctx := context.Background()
+			vol := "ss-my-upd-" + strings.ReplaceAll(time.Now().Format("150405.000"), ".", "")
+			p1 := startMySQLPartOn(t, older, vol, "")
+			t.Cleanup(func() { _ = p1.d.RemoveVolume(context.Background(), vol) })
+			p1.root(t, "create database shop; create table shop.orders (id int primary key, item text) engine=innodb; insert into shop.orders values (1, 'tea'), (2, 'cups');")
+			was := p1.root(t, "select version();")
+			if err := p1.d.Stop(ctx, p1.name, 30*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			if err := p1.d.Remove(ctx, p1.name); err != nil {
+				t.Fatal(err)
+			}
+			p2 := startMySQLPartOn(t, image, vol, p1.rootPW)
+			if n := p2.root(t, "select count(*) from shop.orders;"); n != "2" {
+				t.Fatalf("rows after the update = %q, want 2", n)
+			}
+			now := p2.root(t, "select version();")
+			if !databases.NewerVersion(strings.SplitN(now, "-", 2)[0], strings.SplitN(was, "-", 2)[0]) {
+				t.Fatalf("version %q after the update, was %q", now, was)
+			}
+			t.Logf("%s: %s to %s, rows kept", image, was, now)
+		})
 	}
 }
