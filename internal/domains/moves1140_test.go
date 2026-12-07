@@ -344,3 +344,24 @@ func TestSweepDoesNotForgetARowRewrittenAtTheSameAddress(t *testing.T) {
 		t.Fatal("the rewritten row was forgotten")
 	}
 }
+
+// #1452 item 1: a record of Stackstead's at another address, which
+// another workspace in the same zone may own, is not taken for an app
+// address this workspace does not track yet: it is left, and said not ours.
+func TestAppRecordOfAnotherAddressIsNotTaken(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	z.mu.Lock()
+	z.records = append(z.records, map[string]any{"id": "other-ws", "type": "A", "name": "web.apps.example.com", "content": "198.51.100.9", "comment": "managed by Stackstead"})
+	z.mu.Unlock()
+	f.must(t, admin, "workspace.set_app_domain", map[string]any{"domain": "apps.example.com"})
+	certs.SyncAppRecords(ctx)
+	if recs := z.find("web.apps.example.com"); len(recs) != 1 || recs[0]["content"] != "198.51.100.9" {
+		t.Fatalf("another address's record was taken: %v", recs)
+	}
+	var state string
+	_ = f.pool.QueryRow(ctx, `select state from dns_records where host = 'web.apps.example.com'`).Scan(&state)
+	if state != "not-ours" {
+		t.Errorf("dns_records state = %q, want not-ours", state)
+	}
+}
