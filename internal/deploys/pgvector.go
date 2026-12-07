@@ -90,7 +90,7 @@ func (e *Engine) registerPGVectorAction(reg *actions.Registry) {
 			st.Database, _ = json.Marshal(on)
 			dep, err := e.Create(ctx, tx, Request{WorkspaceID: c.WorkspaceID, ServiceID: &s.ID, Trigger: TriggerDashboard, Actor: c.Actor,
 				rollback: map[uuid.UUID]ServiceSnapshot{s.ID: {Image: image, Tag: tag, Settings: st}}, setImage: true, snapshotSelf: true,
-				label: "Turned on pgvector"})
+				label: labelPGVector})
 			if err != nil {
 				return actions.Result{}, err
 			}

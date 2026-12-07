@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -238,5 +239,110 @@ func TestPGVectorOnCannotBeRolledBack(t *testing.T) {
 	}
 	if got := dbSettings(t, s.LiveSettings.Database); !slices.Equal(got.Extensions, []string{"pgvector"}) {
 		t.Fatalf("live settings = %+v", got)
+	}
+}
+
+// A failed Turn on is never retried: a retry would make only the live image
+// pgvector's, and a developer would finish an admin-only change (#1453 review).
+func TestPGVectorOnFailedIsNotRetried(t *testing.T) {
+	f := setup(t)
+	e, h := vectorEngine(t, f, true)
+	ctx := context.Background()
+	db := oldDatabase(t, f, "db", "postgres")
+	h.mu.Lock()
+	h.fail[proto.JobStart] = "the container exited"
+	h.mu.Unlock()
+	out, err := f.call(owner, "database.pgvector.on", map[string]any{"databaseId": db})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	dep := out["deploymentId"].(uuid.UUID)
+	if d, err := e.Wait(wctx, dep); err != nil || d.Status != deploys.StatusFailed {
+		t.Fatalf("deploy = %+v %v", d, err)
+	}
+	h.mu.Lock()
+	delete(h.fail, proto.JobStart)
+	h.mu.Unlock()
+	starts := len(slices.DeleteFunc(h.kinds(), func(k string) bool { return k != "start" }))
+	for _, a := range []actions.Actor{dev, owner} {
+		if _, err := f.call(a, "deploy.retry", map[string]any{"deploymentId": dep}); err == nil || !strings.Contains(err.Error(), "Press Turn on again") {
+			t.Fatalf("%s's retry of a failed Turn on = %v", a.Role, err)
+		}
+	}
+	if n := len(slices.DeleteFunc(h.kinds(), func(k string) bool { return k != "start" })); n != starts {
+		t.Fatalf("a refused retry started something: %d starts, was %d", n, starts)
+	}
+	s, _ := services.Get(ctx, f.pool, owner, f.ws, db)
+	if s.Image != "postgres" || s.LiveImage != "postgres" {
+		t.Fatalf("image %s live %s, want postgres as before", s.Image, s.LiveImage)
+	}
+}
+
+// Whatever path leaves a database's own image or settings without pgvector
+// while it runs with it, no deploy runs it without (#1453 review).
+func TestNoDeployDropsPGVector(t *testing.T) {
+	f := setup(t)
+	e, h := vectorEngine(t, f, true)
+	ctx := context.Background()
+	db := oldDatabase(t, f, "db", "postgres")
+	out, err := f.call(owner, "database.pgvector.on", map[string]any{"databaseId": db})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if d, err := e.Wait(wctx, out["deploymentId"].(uuid.UUID)); err != nil || d.Status != deploys.StatusSucceeded {
+		t.Fatalf("turn on = %+v %v", d, err)
+	}
+	// A deploy of it as it is still runs.
+	ok, err := f.call(dev, "deploy.start", map[string]any{"serviceId": db})
+	if err != nil {
+		t.Fatalf("an ordinary deploy of a pgvector database = %v", err)
+	}
+	if d, err := e.Wait(wctx, ok["deploymentId"].(uuid.UUID)); err != nil || d.Status != deploys.StatusSucceeded {
+		t.Fatalf("ordinary deploy = %+v %v", d, err)
+	}
+	starts := len(slices.DeleteFunc(h.kinds(), func(k string) bool { return k != "start" }))
+	// Made by hand: its own image and settings say the official image, its
+	// live ones pgvector, as a retry of Turn on would have left them.
+	if _, err := f.pool.Exec(ctx, `update services set image = 'postgres', tag = '18',
+		settings = jsonb_set(settings, '{database}', '{"engine": "postgres", "version": "18"}') where id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
+	refused(t, f, e, db, "a deploy without pgvector")
+	// Its image alone, settings still with pgvector: refused too.
+	if _, err := f.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{database}', '{"engine": "postgres", "version": "18", "extensions": ["pgvector"]}') where id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
+	refused(t, f, e, db, "a deploy on the official image")
+	if n := len(slices.DeleteFunc(h.kinds(), func(k string) bool { return k != "start" })); n != starts {
+		t.Fatalf("a refused deploy started something: %d starts, was %d", n, starts)
+	}
+	s, _ := services.Get(ctx, f.pool, owner, f.ws, db)
+	if s.LiveImage != "pgvector/pgvector" {
+		t.Fatalf("live image = %s", s.LiveImage)
+	}
+}
+
+// refused checks that deploy.start of db is refused at its checks, before
+// anything reaches the server: through the API the same check shows it
+// before the deploy is made.
+func refused(t *testing.T, f *fixture, e *deploys.Engine, db uuid.UUID, what string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := e.Check(ctx, deploys.Request{WorkspaceID: f.ws, ServiceID: &db, Trigger: deploys.TriggerDashboard, IncludeStaged: true, Actor: dev}); err == nil || !strings.Contains(err.Error(), "pgvector can't be turned off") {
+		t.Fatalf("%s: check = %v", what, err)
+	}
+	out, err := f.call(dev, "deploy.start", map[string]any{"serviceId": db})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	d, err := e.Wait(wctx, out["deploymentId"].(uuid.UUID))
+	if err != nil || d.Status != deploys.StatusFailed || d.FailedStep != "checks" || !strings.Contains(d.Reason, "pgvector can't be turned off") {
+		t.Fatalf("%s: deploy = %+v %v", what, d, err)
 	}
 }

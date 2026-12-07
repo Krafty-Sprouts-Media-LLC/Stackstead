@@ -1128,6 +1128,9 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		if isBuilt {
 			snap.Image, snap.Tag, _ = strings.Cut(b.Image, ":")
 		}
+		if err := keepsPGVector(s, snap); err != nil {
+			return nil, err
+		}
 		// A database follows a moving tag (postgres:18, pgvector:pg18); it is
 		// pinned to the image the tag points at now, so a later deploy, a
 		// heal or a new server never brings another version under its data.
@@ -2078,6 +2081,25 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 // a database rolled back past pgvector's Turn on would run the official
 // image on data that holds the vector extension, and could neither be read
 // nor backed up. Rolling back within one image (a minor update) goes on.
+// keepsPGVector refuses a deploy that would run a database whose live
+// settings have pgvector without it, on whatever path it came: its vector
+// columns need it, and it is never turned off (#1453 review).
+func keepsPGVector(s services.Service, snap ServiceSnapshot) error {
+	if s.Kind != services.KindDatabase || s.LiveSettings == nil {
+		return nil
+	}
+	var now, then databases.Settings
+	_ = json.Unmarshal(s.LiveSettings.Database, &now)
+	if !slices.Contains(now.Extensions, "pgvector") {
+		return nil
+	}
+	_ = json.Unmarshal(snap.Settings.Database, &then)
+	if slices.Contains(then.Extensions, "pgvector") && proto.PGVectorImage(snap.Image) {
+		return nil
+	}
+	return actions.Invalid(s.Name + " runs with pgvector, and this deploy would run it without: pgvector can't be turned off, its vector columns need it. Nothing was changed.")
+}
+
 func keepsDatabaseImage(svcs []services.Service, snaps map[uuid.UUID]ServiceSnapshot) error {
 	for _, s := range svcs {
 		snap, ok := snaps[s.ID]
