@@ -122,7 +122,7 @@ export function SettingsPane7({
 						data-v7="s7-sw"
 						className="relative h-5.25 w-9 flex-none rounded-pill bg-line-strong transition-sw group-aria-pressed/only:bg-ok"
 					>
-						<span className="absolute top-0.625 left-0.625 size-4 rounded-pill bg-knob shadow-xs transition-transform group-aria-pressed/only:translate-x-3.75" />
+						<span className="sw-knob absolute size-4 rounded-pill bg-knob shadow-xs group-aria-pressed/only:translate-x-3.75" />
 					</span>
 					<span data-v7="s7-only-label">Only what I changed</span>
 					{total > 0 && <Tag className="ml-auto bg-brand-soft text-brand tabular-nums">{total}</Tag>}

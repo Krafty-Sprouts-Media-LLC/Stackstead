@@ -605,6 +605,12 @@
 	transition-property: background;
 	transition-duration: 0.18s;
 }
+/* V7's switch knob (redesign/v7 .sw::after): 2.5px in from the top and left of the track (a size the spacing scale has no step for), and it moves in .22s on V7's ease. */
+@utility sw-knob {
+	top: 2.5px;
+	left: 2.5px;
+	transition: transform 0.22s var(--ease-v7);
+}
 
 /* V7's buttons (redesign/v7 .btn): background and outline .14s, the press .12s on V7's ease, colour .14s. */
 @utility transition-btn {

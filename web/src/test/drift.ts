@@ -33,3 +33,17 @@ export function arbitraryValues(src: string): string[] {
 		.map((m) => m[0])
 		.filter((v) => /^[\w:-]*-\[/.test(v) || /^\[&/.test(v))
 }
+
+/**
+ * Spacing classes with a step the scale does not have: Tailwind steps the scale by .25, so
+ * top-0.625 or px-1.125 is dropped with no error and the box sits where it was not meant to (#1430).
+ */
+export function unsteppedSpacing(src: string): string[] {
+	return [
+		...stripComments(src).matchAll(
+			/(?<![\w.-])(?:[a-z-]+:)*-?(?:top|left|right|bottom|inset|inset-x|inset-y|p|px|py|pt|pb|pl|pr|ps|pe|m|mx|my|mt|mb|ml|mr|w|h|size|gap|gap-x|gap-y|min-w|min-h|max-w|max-h|translate-x|translate-y|space-x|space-y)-(\d+\.\d+)(?![\w.])/g,
+		),
+	]
+		.filter((m) => (Number(m[1]) * 4) % 1 !== 0)
+		.map((m) => m[0])
+}
