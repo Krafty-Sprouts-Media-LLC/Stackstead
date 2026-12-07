@@ -31,11 +31,17 @@ func MoveServerName(server uuid.UUID) string {
 
 // forwardsSQL are the moves whose addresses are still forwarded: switched,
 // waiting for the owner's choice, or done, and not past their forward time
-// or ended (Keep A ends it).
+// or ended (Keep A ends it), and only while the environment is not back
+// on the server it left: moved back within the forward time, that server
+// serves it itself again and must not also send its visitors away
+// (#1434 item 3). Moved on again (A to B, then B to C), A still forwards
+// to B, which forwards to C.
 const forwardsSQL = `select mv.environment_id, mv.workspace_id, mv.to_server, coalesce(sv.public_ip, '')
 	from moves mv join servers sv on sv.id = mv.to_server
+	join environments e on e.id = mv.environment_id
 	where mv.state in ('switched', 'choose', 'done') and (mv.detail->>'forwardUntil')::timestamptz > $2
-	and not coalesce((mv.detail->>'forwardEnded')::boolean, false)`
+	and not coalesce((mv.detail->>'forwardEnded')::boolean, false)
+	and e.server_id is distinct from mv.from_server`
 
 // MoveForwards are the routes serverID forwards for environments that
 // moved off it (Route.Forward, without its authority, which the caller
@@ -58,8 +64,17 @@ func MoveForwards(ctx context.Context, q db.Querier, serverID uuid.UUID, now tim
 	if err != nil {
 		return nil, err
 	}
+	// One per environment: moved A to B, back, and to B again, both moves
+	// from A are within their forward time; the newest (last) one counts.
+	last := map[uuid.UUID]int{}
+	for i, f := range list {
+		last[f.env] = i
+	}
 	var out []proto.Route
-	for _, f := range list {
+	for i, f := range list {
+		if last[f.env] != i {
+			continue
+		}
 		if net.ParseIP(f.ip) == nil {
 			continue
 		}
