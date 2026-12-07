@@ -156,6 +156,7 @@ export function DeploymentsPage() {
 							},
 							{
 								id: 'app',
+								role: 'name',
 								h: 'App',
 								w: 'minmax(160px, 1fr)',
 								cell: (d) => (
