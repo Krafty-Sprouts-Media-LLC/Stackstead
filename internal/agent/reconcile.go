@@ -350,6 +350,8 @@ func (r *Reconciler) Apply(ctx context.Context, d proto.Desired) error {
 	}
 	r.dropImportHoldsLocked(wanted)
 	r.mu.Unlock()
+	// SFTP that ended stops now, before a heal that may wait (#1493).
+	r.stopEndedSFTP(ctx, d)
 	err := r.Heal(ctx)
 	r.mu.Lock()
 	if d.Revision > r.applied {
