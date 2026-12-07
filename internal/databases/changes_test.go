@@ -401,3 +401,53 @@ func TestDemotedOwnerKeepsNothingOpen(t *testing.T) {
 		t.Fatal("an admin's page kept the window open")
 	}
 }
+
+// MariaDB and MySQL have no snapshot: a fresh backup is taken first, or the
+// owner says to go on when the database follows no backup plan (decision
+// 0020 section 3). A backup older than 30 minutes is not enough.
+func TestChangesStartMySQLAfterABackup(t *testing.T) {
+	f := setup(t)
+	db := f.db(t, "shop-db", "mariadb", "11.8", nil)
+	owner := f.person(t, "o@example.com", tenancy.RoleOwner)
+	ctx := context.Background()
+	if _, err := f.exec(owner, "database.changes.start", map[string]any{"databaseId": db}); err == nil || !strings.Contains(err.Error(), "A backup is taken before") {
+		t.Fatalf("with nothing first: %v", err)
+	}
+	if _, err := f.exec(owner, "database.changes.start", map[string]any{"databaseId": db, "backedUp": true}); err == nil || !strings.Contains(err.Error(), "Back it up first") {
+		t.Fatalf("with no backup: %v", err)
+	}
+	st := uuid.Must(uuid.NewV7())
+	if _, err := f.pool.Exec(ctx, `insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed)
+		values ($1, $2, 'b', 'https://s3.example.com', 'b', 'k', '\x00')`, st, f.ws); err != nil {
+		t.Fatal(err)
+	}
+	backup := func(ago time.Duration) {
+		if _, err := f.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, part, status, snapshot_id, bytes, finished_at)
+			values ($1, $2, $3, $4, 'database', 'succeeded', 'abcdef0123456789', 2048, $5)`, uuid.Must(uuid.NewV7()), f.ws, db, st, time.Now().Add(-ago)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backup(2 * time.Hour)
+	if _, err := f.exec(owner, "database.changes.start", map[string]any{"databaseId": db, "backedUp": true}); err == nil {
+		t.Fatal("an old backup was taken for a fresh one")
+	}
+	backup(time.Minute)
+	f.must(t, owner, "database.changes.start", map[string]any{"databaseId": db, "backedUp": true})
+	acts := f.activity(t)
+	if last := acts[len(acts)-1]; !strings.Contains(last, "Allowed changes to shop-db for 15 minutes, after a backup (") {
+		t.Fatalf("activity: %q", last)
+	}
+}
+
+// One that follows no backup plan opens only when the owner says to go on,
+// and Activity says going back is not possible.
+func TestChangesStartMySQLWithoutABackupPlan(t *testing.T) {
+	f := setup(t)
+	db := f.db(t, "shop-db", "mysql", "8.4", nil)
+	owner := f.person(t, "o@example.com", tenancy.RoleOwner)
+	f.must(t, owner, "database.changes.start", map[string]any{"databaseId": db, "withoutBackup": true})
+	acts := f.activity(t)
+	if last := acts[len(acts)-1]; !strings.Contains(last, "without a backup first, so going back to before them is not possible") {
+		t.Fatalf("activity: %q", last)
+	}
+}

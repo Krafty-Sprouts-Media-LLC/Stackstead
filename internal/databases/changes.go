@@ -94,12 +94,12 @@ func OpenWindow(ctx context.Context, q db.Querier, c actions.Call, serviceID uui
 }
 
 // ChangesTarget checks that the caller may start changes to the database
-// id: an owner, PostgreSQL, and nothing already open.
+// id: an owner, PostgreSQL, MariaDB or MySQL, and nothing already open.
 func ChangesTarget(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (Inside, error) {
 	if !c.Actor.Role.AtLeast(tenancy.RoleOwner) {
 		return Inside{}, ErrChangesOwnersOnly
 	}
-	in, err := LookInside(ctx, tx, c, id)
+	in, err := LookInsideForChanges(ctx, tx, c, id)
 	if err != nil {
 		return Inside{}, err
 	}
@@ -122,7 +122,7 @@ func ChangesOpen(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (
 	if !c.Actor.Role.AtLeast(tenancy.RoleOwner) {
 		return Inside{}, Window{}, ErrChangesOwnersOnly
 	}
-	in, err := LookInside(ctx, tx, c, id)
+	in, err := LookInsideForChanges(ctx, tx, c, id)
 	if err != nil {
 		return Inside{}, Window{}, err
 	}
@@ -434,6 +434,11 @@ func registerChangesActions(reg *actions.Registry) {
 				DatabaseID    uuid.UUID
 				SnapshotID    *uuid.UUID
 				TooLargeBytes int64
+				// MariaDB and MySQL have no snapshot: the caller takes a fresh
+				// backup first (BackedUp), or the owner said to go on when the
+				// database follows no backup plan (WithoutBackup).
+				BackedUp      bool
+				WithoutBackup bool
 			}
 			if err := c.Decode(&i); err != nil {
 				return actions.Result{}, err
@@ -455,6 +460,19 @@ func registerChangesActions(reg *actions.Registry) {
 			now := time.Now()
 			var snap string
 			switch {
+			case MySQLLike(in.Ref.Engine) && i.BackedUp:
+				at, err := NewestBackupAt(ctx, tx, c.WorkspaceID, in.Service.ID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if at == nil || now.Sub(*at) > 30*time.Minute {
+					return actions.Result{}, actions.Invalid("Back it up first: its newest backup is not from the last 30 minutes.")
+				}
+				snap = "after a backup (" + at.UTC().Format("15:04") + " UTC)"
+			case MySQLLike(in.Ref.Engine) && i.WithoutBackup:
+				snap = "without a backup first, so going back to before them is not possible"
+			case MySQLLike(in.Ref.Engine):
+				return actions.Result{}, actions.Invalid("A backup is taken before changes are allowed.")
 			case i.SnapshotID != nil:
 				s, err := GetSnapshot(ctx, tx, c.WorkspaceID, *i.SnapshotID)
 				if err != nil || s.DatabaseID != in.Service.ID || now.Sub(s.TakenAt) > 30*time.Minute || s.RemovedAt != nil {
@@ -579,7 +597,7 @@ func registerChangesActions(reg *actions.Registry) {
 			}
 			// Where to stop a change still running (the caller sends the stop).
 			out := map[string]any{"ended": true}
-			if in, err := LookInside(ctx, tx, c, s.ID); err == nil {
+			if in, err := LookInsideForChanges(ctx, tx, c, s.ID); err == nil {
 				out["serverId"], out["ref"] = in.ServerID, in.Ref
 			}
 			return actions.Result{

@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -61,7 +63,7 @@ func (s *server) changesState(w http.ResponseWriter, r *http.Request) {
 	var win *databases.Window
 	err = s.inTx(r, func(tx pgx.Tx) error {
 		c := callFor(r, nil)
-		if _, err := databases.LookInside(r.Context(), tx, c, id); err != nil {
+		if _, err := databases.LookInsideForChanges(r.Context(), tx, c, id); err != nil {
 			return err
 		}
 		win, err = databases.OpenWindow(r.Context(), tx, c, id)
@@ -103,6 +105,10 @@ func (s *server) changesStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ref := in.Ref
+	if databases.MySQLLike(ref.Engine) {
+		s.changesStartMySQL(w, r, c, id, in, body.GoOnWithoutSnapshot)
+		return
+	}
 	done := databases.Snapshotting(in.Service.ID) // Stop waits for it (#1034 review)
 	sentAt := time.Now()
 	res, err := s.LogJobs.RunJob(r.Context(), in.ServerID, proto.Job{ID: uuid.NewString(), Kind: proto.JobSnapshot,
@@ -161,6 +167,40 @@ func (s *server) changesStart(w http.ResponseWriter, r *http.Request) {
 	// A change left running by a window that ran out is stopped before the
 	// new one's first.
 	if err := databases.StopChangesWith(s.LogJobs)(r.Context(), in.ServerID, ref); err != nil {
+		s.Logf("database changes: could not stop earlier changes: %v", err)
+	}
+	writeJSON(w, 200, out)
+}
+
+// changesStartMySQL starts changes to a MariaDB or MySQL database: they have
+// no snapshot, so a fresh backup is taken first and waited for (decision
+// 0020 section 3). A database that follows no backup plan asks first
+// (noBackup), unless the owner already said to go on.
+func (s *server) changesStartMySQL(w http.ResponseWriter, r *http.Request, c actions.Call, id uuid.UUID, in databases.Inside, goOn bool) {
+	input := map[string]any{"databaseId": id}
+	err := errors.New("backups are not available on this control server")
+	if s.Backups != nil {
+		err = s.Backups.BackupBeforeUpdate(r.Context(), c.WorkspaceID, id)
+	}
+	switch {
+	case errors.Is(err, deploys.ErrNoBackupPolicy) && !goOn:
+		writeJSON(w, 200, map[string]any{"noBackup": true})
+		return
+	case errors.Is(err, deploys.ErrNoBackupPolicy):
+		input["withoutBackup"] = true
+	case err != nil:
+		WriteError(w, invalid("The backup before changes failed: "+strings.TrimSuffix(err.Error(), ".")+". Changes stay off."), s.Logf)
+		return
+	default:
+		input["backedUp"] = true
+	}
+	out, err := s.Actions.Execute(r.Context(), "database.changes.start", callFor(r, mustJSON(input)))
+	if err != nil {
+		s.insideError(w, err)
+		return
+	}
+	// A change left running by a window that ran out is stopped first.
+	if err := databases.StopChangesWith(s.LogJobs)(r.Context(), in.ServerID, in.Ref); err != nil {
 		s.Logf("database changes: could not stop earlier changes: %v", err)
 	}
 	writeJSON(w, 200, out)
