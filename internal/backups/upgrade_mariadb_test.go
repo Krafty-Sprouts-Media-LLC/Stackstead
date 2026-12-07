@@ -162,6 +162,24 @@ func TestMariaDBMoveSwitchesToTheCopy(t *testing.T) {
 	}
 }
 
+// #1507 review: a sign-in that fails after the parts started on the new line
+// leaves the move standing, with the new volume kept and the failure said.
+func TestMariaDBMoveAfterThePartsStartedStands(t *testing.T) {
+	m := newMariaWorld(t)
+	m.users.proveErr = fmt.Errorf("notes_web could not sign in")
+	res := m.upgrade(t)
+	if res.State != databases.RunPassed || !res.Detail.Started || !strings.Contains(res.Warning, "could not sign in") {
+		t.Fatalf("result = %+v", res)
+	}
+	image, vol, _, version, _, paused := m.state(t)
+	if image != "mariadb:11.4" || vol != res.Detail.NewOnServer || version != "11.4" || paused {
+		t.Fatalf("after: %s %s %s paused %v", image, vol, version, paused)
+	}
+	if strings.Contains(strings.Join(m.steps, ";"), "remove ") {
+		t.Fatalf("a volume was removed: %v", m.steps)
+	}
+}
+
 // Any failure puts the database back on its old volume and line, running,
 // with notes started, and names the step.
 func TestMariaDBMoveFailureGoesBack(t *testing.T) {
@@ -174,7 +192,6 @@ func TestMariaDBMoveFailureGoesBack(t *testing.T) {
 		{"the old check", func(m *mariaWorld) { m.fail["check-old"] = "the server is busy" }, 1, "could not check notes-db on MariaDB 10.11"},
 		{"the copy", func(m *mariaWorld) { m.fail["copy"] = "Could not copy the database's files: no space left on device." }, 2, "no space left"},
 		{"the checks", func(m *mariaWorld) { m.differ = true }, 4, ""},
-		{"the proof", func(m *mariaWorld) { m.users.proveErr = fmt.Errorf("notes_web could not sign in") }, 5, "could not sign in"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := newMariaWorld(t)

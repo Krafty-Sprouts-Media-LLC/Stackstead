@@ -90,6 +90,11 @@ type UpgradeDetail struct {
 	Safety      string      `json:"safety"`
 	// Engine is set for MariaDB (#96); empty is PostgreSQL.
 	Engine string `json:"engine,omitempty"`
+	// Started says the parts were let run on the new version. From then on
+	// the move stands: they may have written to the new volume, so nothing
+	// goes back on its own or removes it, not a failure after it nor a
+	// restart of the control server; going back is the owner's (#1507 review).
+	Started bool `json:"started,omitempty"`
 }
 
 // word is how the upgraded engine is named to people.
@@ -104,6 +109,9 @@ type UpgradeResult struct {
 	TookMs      int64
 	Tables      int
 	Differences []string
+	// Warning is what went wrong after the parts started on the new version
+	// (Detail.Started): the upgrade stands, and this is said with it.
+	Warning string
 }
 
 // UserMaker makes each app's user again in a moved database and proves it.
@@ -117,6 +125,9 @@ type Upgrader interface {
 	UpgradeDatabase(ctx context.Context, ws, id uuid.UUID, to Target, run uuid.UUID, users UserMaker, done func(step int, detail UpgradeDetail)) UpgradeResult
 	GoBack(ctx context.Context, ws, id uuid.UUID, d UpgradeDetail, users UserMaker) error
 	RemoveVolume(ctx context.Context, ws, server uuid.UUID, volume string) error
+	// StartParts lets the parts run again on a server (an upgrade the
+	// control server's restart left after it started them).
+	StartParts(ctx context.Context, server uuid.UUID, apps []uuid.UUID) error
 }
 
 // UpgradeStart is an upgrade the action recorded, to run once it is saved.
@@ -226,6 +237,18 @@ func registerUpgradeRunActions(reg *actions.Registry) {
 			if s.Settings.Paused {
 				return actions.Result{}, actions.Invalid(s.Name + " is stopped. Start it again on its Settings first: going back starts the old version and waits for it to answer.")
 			}
+			// Not in the middle of another upgrade: going back would start the
+			// old data under it, and its switch would then lose what was
+			// written there (#1507 review). The dashboard hides the button;
+			// this holds for a stale page and the API too.
+			var upgrading bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from database_upgrade_runs
+				where database_id = $1 and kind = 'upgrade' and state = 'running')`, s.ID).Scan(&upgrading); err != nil {
+				return actions.Result{}, err
+			}
+			if upgrading {
+				return actions.Result{}, actions.Invalid(s.Name + " is being upgraded now. Go back once that ends.")
+			}
 			var st GoBackStart
 			var raw []byte
 			err = tx.QueryRow(ctx, `update database_upgrade_runs set went_back_at = now()
@@ -277,13 +300,17 @@ func (u *Upgrades) RunUpgrade(ctx context.Context, st UpgradeStart) {
 	}
 	diffs, _ := json.Marshal(res.Differences)
 	detail, _ := json.Marshal(res.Detail)
+	reason := res.Reason
+	if res.Warning != "" {
+		reason = strings.TrimSpace(strings.TrimSuffix(res.Warning, ".") + ". " + res.Reason)
+	}
 	var kept any
 	if res.State == RunPassed {
 		kept = time.Now().Add(KeepOldFor)
 	}
 	if _, err := u.Pool.Exec(bg, `update database_upgrade_runs set state = $2, rows_match = $3, queries_match = $3, tables = $4, took_ms = $5,
 		differences = $6, reason = $7, detail = $8, kept_until = $9, ended_at = now() where id = $1`,
-		st.RunID, res.State, res.State == RunPassed, res.Tables, res.TookMs, diffs, res.Reason, detail, kept); err != nil {
+		st.RunID, res.State, res.State == RunPassed, res.Tables, res.TookMs, diffs, reason, detail, kept); err != nil {
 		u.logf("database upgrades: could not record an upgrade: %v", err)
 	}
 	entry := actions.Followup("database.upgrade.run", st.Call, activity.Entry{TargetKind: "service", TargetID: st.DatabaseID.String(),
@@ -344,6 +371,10 @@ func UpgradeSummary(name, from, to string, r UpgradeResult) string {
 		note := ""
 		if r.Reason != "" { // roles made without a login (#1290)
 			note = " " + r.Reason
+		}
+		if r.Warning != "" {
+			return fmt.Sprintf("Upgraded %s to %s %s: the same rows in all %d tables and the same answers, and %s started on it, but then %s. It stays on %s %s, since %s may have written to it already; check them. The old data is kept for 7 days: Go back is open until then, and loses what was written since the upgrade.%s%s",
+				name, word, to, r.Tables, parts, strings.TrimSuffix(r.Warning, "."), word, to, parts, safety, note)
 		}
 		return fmt.Sprintf("Upgraded %s to %s %s: the same rows in all %d tables and the same answers, and %s started again and signed in. The old data is kept for 7 days; Go back is open until then.%s%s",
 			name, word, to, r.Tables, parts, safety, note)

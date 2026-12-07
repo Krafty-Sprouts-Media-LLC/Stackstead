@@ -49,6 +49,8 @@ type upgradeWork struct {
 	done      func(step int, detail databases.UpgradeDetail)
 	// noLogin says the roles the move made without a login (#1290).
 	noLogin string
+	// passed is the result once the parts started on the new version.
+	passed databases.UpgradeResult
 }
 
 // UpgradeDatabase moves a database to the version to and says how it went.
@@ -210,17 +212,42 @@ func (w *upgradeWork) do(ctx context.Context, to databases.Target, users databas
 	if err := users.RemakeUsers(ctx, w.ws, w.id); err != nil {
 		return w.fail(ctx, 5, err.Error()), nil
 	}
-	if err := d.setPaused(ctx, w.det.Apps, false); err != nil {
-		return databases.UpgradeResult{Step: 5}, err
+	return w.startParts(ctx, server, users, databases.UpgradeResult{State: databases.RunPassed, TookMs: took.Milliseconds(), Tables: len(before.Tables), Reason: w.noLogin}), nil
+}
+
+// startParts lets the parts run on the new version and proves their
+// sign-in; passed is the upgrade's result. From here the move stands: the
+// parts may write to the new volume, so a failure after this does not go
+// back or remove that volume. It is said with the result, and Go back stays
+// the owner's (#1507 review). The mark is saved first, so a restart of the
+// control server keeps the move too.
+func (w *upgradeWork) startParts(ctx context.Context, server uuid.UUID, users databases.UserMaker, passed databases.UpgradeResult) databases.UpgradeResult {
+	det := w.det
+	det.Started = true
+	raw, _ := json.Marshal(det)
+	if _, err := w.d.Pool.Exec(ctx, `update database_upgrade_runs set detail = $2 where id = $1`, w.run, raw); err != nil {
+		return w.fail(ctx, 5, "could not record the switch: "+err.Error())
+	}
+	w.det, w.passed = det, passed
+	if err := w.d.setPaused(ctx, w.det.Apps, false); err != nil {
+		return w.fail(ctx, 5, "its parts could not be started: "+err.Error())
 	}
 	w.paused = false
-	if err := d.push(ctx, server); err != nil {
-		return databases.UpgradeResult{Step: 5}, err
+	if err := w.d.push(ctx, server); err != nil {
+		return w.fail(ctx, 5, "its parts may not have started: "+err.Error())
 	}
 	if err := users.ProveUsers(ctx, w.ws, w.id); err != nil {
-		return w.fail(ctx, 5, err.Error()), nil
+		return w.fail(ctx, 5, err.Error())
 	}
-	return databases.UpgradeResult{State: databases.RunPassed, TookMs: took.Milliseconds(), Tables: len(before.Tables), Reason: w.noLogin}, nil
+	return w.passed
+}
+
+// StartParts lets parts run again on a server.
+func (d *Deps) StartParts(ctx context.Context, server uuid.UUID, apps []uuid.UUID) error {
+	if err := d.setPaused(ctx, apps, false); err != nil {
+		return err
+	}
+	return d.push(ctx, server)
 }
 
 // stopParts holds the parts that use the database stopped, and records
@@ -255,6 +282,12 @@ func (w *upgradeWork) stopParts(ctx context.Context, server uuid.UUID) error {
 // database on its old volume and version, the parts started. step is the
 // step that failed.
 func (w *upgradeWork) fail(ctx context.Context, step int, reason string) databases.UpgradeResult {
+	if w.det.Started {
+		// The parts ran on the new version: the move stands (startParts).
+		r := w.passed
+		r.Warning = strings.TrimSuffix(reason, ".")
+		return r
+	}
 	d := w.d
 	bg := context.WithoutCancel(ctx)
 	var notes []string

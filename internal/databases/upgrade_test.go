@@ -246,6 +246,12 @@ type fakeUpgrader struct {
 	back    []databases.UpgradeDetail
 	backErr error
 	removed []string
+	started [][]uuid.UUID
+}
+
+func (f *fakeUpgrader) StartParts(_ context.Context, _ uuid.UUID, apps []uuid.UUID) error {
+	f.started = append(f.started, apps)
+	return nil
 }
 
 func (f *fakeUpgrader) UpgradeDatabase(_ context.Context, _, _ uuid.UUID, _ databases.Target, _ uuid.UUID, _ databases.UserMaker, done func(int, databases.UpgradeDetail)) databases.UpgradeResult {
@@ -406,6 +412,61 @@ func TestUpgradeLeftByARestartIsUndone(t *testing.T) {
 	run, _ := databases.LatestUpgrade(ctx, f.pool, f.ws, id)
 	if run.State != databases.RunFailed || !strings.Contains(run.Reason, "so it was undone") {
 		t.Fatalf("run = %+v", run)
+	}
+}
+
+// #1507 review: an upgrade a restart left after its parts started on the
+// new version is not undone (they may have written there): it stands, its
+// parts start, and Go back stays open.
+func TestUpgradeLeftByARestartAfterThePartsStartedStands(t *testing.T) {
+	f := setup(t)
+	id := f.db(t, "orders-db", "postgres", "17", nil)
+	f.start(t, id)
+	ctx := context.Background()
+	app := uuid.Must(uuid.NewV7())
+	detail := `{"oldImage":"postgres:17","oldVersion":"17","newVersion":"18","newOnServer":"vol-new","oldOnServer":"vol-old","started":true,"apps":["` +
+		app.String() + `"],"appNames":["orders"]}`
+	if _, err := f.pool.Exec(ctx, `insert into database_upgrade_runs (id, workspace_id, database_id, kind, from_version, to_version, state, detail)
+		values ($1, $2, $3, 'upgrade', '17', '18', 'running', $4)`, uuid.Must(uuid.NewV7()), f.ws, id, detail); err != nil {
+		t.Fatal(err)
+	}
+	fu := &fakeUpgrader{}
+	(&databases.Upgrades{Pool: f.pool, Upgrade: fu, Users: noUsers{}}).CleanLeftovers(ctx)
+	if len(fu.back) != 0 || len(fu.removed) != 0 {
+		t.Fatalf("undone: back %v removed %v", fu.back, fu.removed)
+	}
+	if len(fu.started) != 1 || len(fu.started[0]) != 1 || fu.started[0][0] != app {
+		t.Fatalf("started %v", fu.started)
+	}
+	run, _ := databases.LatestUpgrade(ctx, f.pool, f.ws, id)
+	if run.State != databases.RunPassed || !strings.Contains(run.Reason, "restarted at its end") {
+		t.Fatalf("run = %+v", run)
+	}
+	var open bool
+	_ = f.pool.QueryRow(ctx, `select kept_until > now() from database_upgrade_runs where database_id = $1`, id).Scan(&open)
+	if !open {
+		t.Fatal("Go back is not open")
+	}
+}
+
+// #1507 review: Go back is refused while an upgrade of the database runs,
+// whatever page or call asks for it.
+func TestGoBackIsRefusedDuringAnUpgrade(t *testing.T) {
+	f := setup(t)
+	owner := admin
+	owner.Role = tenancy.RoleOwner
+	id := f.db(t, "orders-db", "postgres", "17", nil)
+	f.start(t, id)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `insert into database_upgrade_runs (id, workspace_id, database_id, kind, from_version, to_version, state, detail, ended_at, kept_until)
+		values ($1, $2, $3, 'upgrade', '16', '17', 'passed', '{"oldImage":"postgres:16","oldVersion":"16"}', now(), now() + interval '6 days'),
+		       ($4, $2, $3, 'upgrade', '17', '18', 'running', '{}', null, null)`,
+		uuid.Must(uuid.NewV7()), f.ws, id, uuid.Must(uuid.NewV7())); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.upgradeCall(owner, "database.upgrade.back", map[string]any{"databaseId": id})
+	if err == nil || !strings.Contains(err.Error(), "is being upgraded now") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

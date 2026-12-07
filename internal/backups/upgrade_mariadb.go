@@ -122,7 +122,8 @@ func (w *upgradeWork) moveMariaDB(ctx context.Context, to databases.Target, user
 	w.done(4, w.det)
 
 	// 5. The switch: the copy goes (its volume stays), the database runs the
-	// new line on it, the parts start, and each app's user signs in. The
+	// new line on it, the parts start (from then on the move stands), and
+	// each app's user signs in. The
 	// users came with the files, so none is made again.
 	if _, err := d.Pool.Exec(ctx, `delete from services where id = $1 and restore_of is not null`, w.copyID); err != nil {
 		return databases.UpgradeResult{Step: 5}, err
@@ -148,15 +149,5 @@ func (w *upgradeWork) moveMariaDB(ctx context.Context, to databases.Target, user
 	if msg := d.waitImage(ctx, server, w.id, to.Image); msg != "" {
 		return w.fail(ctx, 5, "MariaDB "+to.Version+" did not start on the copied data: "+msg), nil
 	}
-	if err := d.setPaused(ctx, w.det.Apps, false); err != nil {
-		return databases.UpgradeResult{Step: 5}, err
-	}
-	w.paused = false
-	if err := d.push(ctx, server); err != nil {
-		return databases.UpgradeResult{Step: 5}, err
-	}
-	if err := users.ProveUsers(ctx, w.ws, w.id); err != nil {
-		return w.fail(ctx, 5, err.Error()), nil
-	}
-	return databases.UpgradeResult{State: databases.RunPassed, TookMs: took.Milliseconds(), Tables: len(before.Tables)}, nil
+	return w.startParts(ctx, server, users, databases.UpgradeResult{State: databases.RunPassed, TookMs: took.Milliseconds(), Tables: len(before.Tables)}), nil
 }

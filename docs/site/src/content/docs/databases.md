@@ -117,6 +117,8 @@ A **major** version is tried on a copy first, then upgraded. Owners only.
 
 Stackstead first checks there is room: the database's size plus 20%. Without room nothing stops.
 
+While it runs, the database and the parts that use it are not deployed and its snapshots are not restored: each is refused with the reason, and can be done again once the upgrade ends. A failure before the parts start again puts the database back on its old data and version. Once the parts have started on the new version they may have written to it, so a failure after that (an app's user that cannot sign in, say) leaves it on the new version and Activity says what went wrong; **Go back** stays open for you to choose. The same holds if the control server restarts at that point.
+
 **Go back** returns to the old version, within 7 days of the upgrade and once (again only if it failed). The old data is kept for 7 days, then removed. **Go back** says that anything written since the upgrade is lost, with the time. Plan on writes stopping for the upgrade's window.
 
 Each linked app's own user is made again after the upgrade, and its sign-in is checked.

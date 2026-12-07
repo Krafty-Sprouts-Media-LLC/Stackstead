@@ -302,6 +302,10 @@ func (u *Upgrades) CleanLeftovers(ctx context.Context) {
 	}
 	rows.Close()
 	for _, x := range all {
+		if x.d.Started {
+			u.keepStarted(ctx, x.id, x.ws, x.db, x.name, x.d)
+			continue
+		}
 		reason := "The control server restarted during the upgrade, so it was undone: " + x.name + " is on its old data and version."
 		if x.d.OldImage != "" && u.Upgrade != nil && u.Users != nil {
 			if err := u.Upgrade.GoBack(ctx, x.ws, x.db, x.d, u.Users); err != nil {
@@ -319,6 +323,29 @@ func (u *Upgrades) CleanLeftovers(ctx context.Context) {
 		_ = activity.Insert(ctx, u.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.upgrade.run",
 			TargetKind: "service", TargetID: x.db.String(), Summary: reason})
 	}
+}
+
+// keepStarted ends an upgrade the control server's restart left after its
+// parts started on the new version: they may have written there, so it is
+// not undone. It stands, its parts are started, and Go back stays open for
+// the owner, as after any upgrade (#1507 review).
+func (u *Upgrades) keepStarted(ctx context.Context, run, ws, db uuid.UUID, name string, d UpgradeDetail) {
+	why := "the control server restarted at its end, after the parts started on it"
+	if u.Upgrade != nil {
+		if err := u.Upgrade.StartParts(ctx, d.Server, d.Apps); err != nil {
+			why += ", and starting them again failed: " + strings.TrimSuffix(err.Error(), ".")
+		}
+	}
+	res := UpgradeResult{State: RunPassed, Step: 5, Detail: d, Warning: why}
+	if _, err := u.Pool.Exec(ctx, `update database_upgrade_runs set state = 'passed', rows_match = true, queries_match = true,
+		reason = $2, kept_until = $3, ended_at = now() where id = $1`, run, why+".", time.Now().Add(KeepOldFor)); err != nil {
+		u.logf("database upgrades: could not end a leftover upgrade: %v", err)
+	}
+	var tables int
+	_ = u.Pool.QueryRow(ctx, `select coalesce(tables, 0) from database_upgrade_runs where id = $1`, run).Scan(&tables)
+	res.Tables = tables
+	_ = activity.Insert(ctx, u.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.upgrade.run",
+		TargetKind: "service", TargetID: db.String(), Summary: UpgradeSummary(name, d.OldVersion, d.NewVersion, res)})
 }
 
 // RunRehearsal runs a recorded try to its end.
