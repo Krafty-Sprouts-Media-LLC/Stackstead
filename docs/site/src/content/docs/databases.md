@@ -90,7 +90,7 @@ If it fails, the deploy stops before any new copy starts: *The release step exit
 1. A snapshot of a PostgreSQL database is taken first, kept 7 days. A MariaDB or MySQL database is backed up first instead, as its backup policy keeps it, and the update waits for the backup. If the backup fails, the update asks you to retry it, go on without it, or cancel; with no backup policy, to go on or cancel.
 2. The new version is downloaded while the old one keeps running.
 3. The database restarts on it; its apps wait a few seconds and sign in again by themselves.
-4. If the new version does not start, it goes back to the old one on the same data. A minor version reads the same files, so nothing is lost.
+4. If the new version does not start, it goes back to the old one on the same data: a newer patch of the same line reads the same files. If anything is missing after that, restore the backup or snapshot from step 1.
 
 Activity says how it ended: *Updated*, or *Put back* with why. **Not now** hides the line until a newer version is out. The database's **Settings** say the exact version it runs and when Stackstead last looked.
 

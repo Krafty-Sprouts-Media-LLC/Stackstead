@@ -123,7 +123,7 @@ func (e *Engine) sayUpdateEnded(ws uuid.UUID, actor actions.Actor, s services.Se
 		if why == "" {
 			why = "it did not start"
 		}
-		summary = "Put back: " + to + " did not finish (" + why + "), so " + s.Name + " runs " + name + " " + from + " again on the same data. Nothing was lost."
+		summary = "Put back: " + to + " did not finish (" + why + "), so " + s.Name + " runs " + name + " " + from + " again on the same data. If anything is missing, restore the backup or snapshot taken before the update."
 	default:
 		summary = "Not updated: the update of " + s.Name + " to " + to + " was stopped before it changed anything."
 	}
