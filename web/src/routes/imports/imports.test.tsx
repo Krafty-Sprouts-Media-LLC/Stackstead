@@ -315,6 +315,55 @@ describe('a move into an app (Add an app, data from Dokploy)', () => {
 		)
 	})
 
+	// #440: what only Dokploy has is named, variables by name only, and its schedules stop at the switch.
+	it('names the variables only Dokploy has, and says its schedules stop at the switch', async () => {
+		api(confirmed(move({ intoProjectId: 'p1', projectName: 'Telema' })), {
+			[`POST ${M}/plan`]: {
+				body: {
+					items: [],
+					parts: [{ serviceId: 'sw', name: 'web', kind: 'app', engine: '' }],
+					pairings: [
+						{
+							itemKey: 'application:a1',
+							itemName: 'telema-web',
+							itemKind: 'application',
+							serviceId: 'sw',
+							part: 'web',
+						},
+						{
+							itemKey: 'schedule:s1',
+							itemName: 'Nightly digest',
+							itemKind: 'schedule',
+							serviceId: null,
+							part: '',
+						},
+						{
+							itemKey: 'variable:a1:VAULT_TOKEN',
+							itemName: 'VAULT_TOKEN',
+							itemKind: 'variable',
+							serviceId: null,
+							part: '',
+						},
+						{ itemKey: 'compose:c1', itemName: 'tools', itemKind: 'compose', serviceId: null, part: '' },
+					],
+					missingVariables: ['STRIPE_KEY', 'VAULT_TOKEN'],
+				},
+			},
+		})
+		renderAt('/w1/imports/m1')
+		expect(await screen.findByText('STRIPE_KEY, VAULT_TOKEN')).toBeInTheDocument()
+		expect(
+			screen.getByText(/Their values are not copied: set the ones the app needs in its Variables/),
+		).toBeInTheDocument()
+		expect(
+			screen.getByText(
+				"Dokploy's schedules stop at the switch: Nightly digest. Add each in Stackstead, as a scheduled part or in the app's own scheduler with a check-in.",
+			),
+		).toBeInTheDocument()
+		// Schedules and variables are not in the plain "stays behind" line.
+		expect(screen.getByText('Stays behind on Dokploy: tools.')).toBeInTheDocument()
+	})
+
 	it('choosing the Dokploy project for an app sends the app, and asks no server', async () => {
 		const calls = api(move(), {
 			[`GET ${W}/imports`]: { body: { moves: [] } },
