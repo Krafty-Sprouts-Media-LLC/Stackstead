@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"strings"
 	"sync"
@@ -131,9 +132,8 @@ func (v *volumeFS) openWrite(r *sftp.Request) (*written, error) {
 	default:
 		mode = os.O_WRONLY
 	}
-	if fl.Append {
-		mode |= os.O_APPEND
-	}
+	// Append is not opened O_APPEND (Go's WriteAt refuses such a file):
+	// written.WriteAt puts each write at the end itself.
 	if fl.Creat {
 		mode |= os.O_CREATE
 	}
@@ -192,22 +192,22 @@ func (w *written) tell() {
 	})
 }
 
-// WriteAt writes, unless what it adds to the file would leave the disk
-// with less than keepFree: checked on every write, since one open file can
-// be written for many gigabytes.
+// WriteAt writes, unless it would leave the disk with less than keepFree.
+// Every write is checked against what it writes, not only what it adds to
+// the file's length: a file made long and empty (a far write, or setstat
+// to a larger size) takes disk only as it is filled. One open file can be
+// written for many gigabytes, so each write is checked. A file opened to
+// append is written at its end, whatever offset is asked.
 func (w *written) WriteAt(b []byte, off int64) (int, error) {
-	st, err := w.Stat()
-	if err != nil {
-		return 0, err
-	}
-	end := off + int64(len(b))
 	if w.append {
-		end = st.Size() + int64(len(b))
-	}
-	if grow := end - st.Size(); grow > 0 {
-		if err := roomFor(w.File, grow); err != nil {
+		st, err := w.Stat()
+		if err != nil {
 			return 0, err
 		}
+		off = st.Size()
+	}
+	if err := roomFor(w.File, int64(len(b))); err != nil {
+		return 0, err
 	}
 	w.tell()
 	return w.File.WriteAt(b, off)
@@ -292,8 +292,22 @@ func (v *volumeFS) setstat(p string, r *sftp.Request) error {
 		return errors.New("owners cannot be changed over SFTP")
 	}
 	if fl.Size {
+		if a.Size > math.MaxInt64 {
+			return errors.New("that size is too large")
+		}
 		f, err := v.root.OpenFile(p, os.O_WRONLY, 0)
 		if err != nil {
+			return err
+		}
+		// Made longer: checked as if the new length were written, so a
+		// file cannot be made long first and filled after.
+		if st, serr := f.Stat(); serr != nil {
+			err = serr
+		} else if grow := int64(a.Size) - st.Size(); grow > 0 {
+			err = roomFor(f, grow)
+		}
+		if err != nil {
+			_ = f.Close()
 			return err
 		}
 		err = f.Truncate(int64(a.Size))
