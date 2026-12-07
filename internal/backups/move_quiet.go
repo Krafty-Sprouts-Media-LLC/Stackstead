@@ -114,6 +114,14 @@ func (d *Deps) quietArm(ctx context.Context, m *move) (proto.MoveQuietJob, error
 
 // lastCopy is steps 5 and 6; it says why it stopped, or "".
 func (d *Deps) lastCopy(ctx context.Context, m *move) string {
+	// Still allowed onto B? An instance admin may have taken apps off that
+	// machine since the move started; this is the last step before anything
+	// goes quiet, so the move is put back as when it is stopped (#1462).
+	if d.MayDeployServer != nil {
+		if err := d.MayDeployServer(ctx, d.Pool, m.to); err != nil {
+			return sentence(err)
+		}
+	}
 	// Armed is written before the helper is asked, so a control server
 	// that stops in between still asks it to undo.
 	m.detail.Armed = true

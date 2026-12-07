@@ -149,9 +149,13 @@ func (st *Store) ApplyHello(ctx context.Context, id uuid.UUID, h proto.Hello, no
 	tag, err := st.pool.Exec(ctx,
 		`update servers set hostname = $2, os = $3, os_version = $4, arch = $5, cpu_count = $6,
 		 mem_total_bytes = $7, disk_total_bytes = $8, agent_version = $9, last_seen_at = $10, docker_version = nullif($11, ''),
-		 security_updates = $12
+		 security_updates = $12,
+		 control_machine = control_machine or $13
 		 where id = $1 and removed_at is null`,
-		id, h.Hostname, h.OS, h.OSVersion, h.Arch, h.CPUCount, int64(h.MemTotalBytes), int64(h.DiskTotalBytes), h.AgentVersion, now, h.DockerVersion, securityJSON(h.SecurityUpdates))
+		id, h.Hostname, h.OS, h.OSVersion, h.Arch, h.CPUCount, int64(h.MemTotalBytes), int64(h.DiskTotalBytes), h.AgentVersion, now, h.DockerVersion, securityJSON(h.SecurityUpdates),
+		// A helper on the control server's own machine marks it so for good
+		// (#1462): the guard on apps there then holds while it is offline.
+		h.ControlMachine)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
