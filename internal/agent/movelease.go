@@ -129,10 +129,20 @@ func (l *moveLease) committed() bool { return !l.Committed.IsZero() }
 func (r *Reconciler) loadLease() error {
 	var l moveLease
 	if err := loadJSON(filepath.Join(r.StateDir, leaseFile), &l); err != nil {
-		return err
+		if !errors.Is(err, errDamaged) {
+			return err
+		}
+		// Never a reason the helper cannot start: what is stopped stays
+		// stopped until the move is over (movedamaged.go, #1397 item 2).
+		r.damageLease(err)
+		l = moveLease{}
 	}
 	if err := loadJSON(filepath.Join(r.StateDir, endedFile), &r.ended); err != nil {
-		return err
+		if !errors.Is(err, errDamaged) {
+			return err
+		}
+		r.Logf("could not read how the last move ended here, so it is forgotten: %v", err)
+		r.ended = leaseEnded{}
 	}
 	// The older ones only answer late questions: a damaged file is
 	// logged and started again, never a reason the helper cannot start.
@@ -219,6 +229,9 @@ func (r *Reconciler) noteLease() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.quiet = map[string]bool{}
+	for id := range r.damagedHeld {
+		r.quiet[id] = true
+	}
 	l := r.lease
 	if l == nil {
 		r.leaseView = nil
@@ -416,6 +429,9 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 			}
 			return fail("This server holds the quiet time of another move.")
 		}
+		if done, out := r.damagedAnswer(q, res, fail); done {
+			return out
+		}
 		why := "This server holds no quiet time for this move, so writes may have reached it."
 		ended, wasHere := r.endedFor(q.MoveID)
 		if wasHere && ended.Why != "" {
@@ -545,6 +561,9 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 // armLease writes the lease, then makes the environment quiet. Whatever
 // fails is undone before the answer.
 func (r *Reconciler) armLease(ctx context.Context, ex ContainerExec, q *proto.MoveQuietJob, res proto.JobResult, fail func(string) proto.JobResult) proto.JobResult {
+	if why := r.damagedWhy(); why != "" && r.lease == nil {
+		return fail(why)
+	}
 	if e, ok := r.endedFor(q.MoveID); ok && r.lease == nil {
 		// This move's quiet time already ended here: it is never begun
 		// again (an arm answered after the undo, or after another move).

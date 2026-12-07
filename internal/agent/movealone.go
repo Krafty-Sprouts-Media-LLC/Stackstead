@@ -77,16 +77,20 @@ func (r *Reconciler) alone(ctx context.Context, l *moveLease) {
 	l.Alone = now
 	words := aloneWords(l)
 	r.Logf("%s", words)
-	path := cmpOr(r.MotdPath, DefaultMotdPath)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err == nil {
-		err = os.WriteFile(path, []byte("\n"+words+"\n\n"), 0o644)
-		if err != nil {
-			r.Logf("could not write the login message: %v", err)
-		}
-	}
+	r.writeMotd(words)
 	for _, tg := range l.Telegram {
 		if err := r.sendTelegram(ctx, tg, words); err != nil {
 			r.Logf("could not tell a Telegram chat about the waiting move: %v", err)
+		}
+	}
+}
+
+// writeMotd puts words in the login message, for whoever logs in.
+func (r *Reconciler) writeMotd(words string) {
+	path := cmpOr(r.MotdPath, DefaultMotdPath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err == nil {
+		if err := os.WriteFile(path, []byte("\n"+words+"\n\n"), 0o644); err != nil {
+			r.Logf("could not write the login message: %v", err)
 		}
 	}
 }
@@ -138,6 +142,8 @@ func (r *Reconciler) EndByHand(ctx context.Context, moveID string) endAnswer {
 	defer r.leaseMu.Unlock()
 	l := r.lease
 	switch {
+	case l == nil && moveID == "" && r.damagedWhy() != "":
+		return r.endDamaged()
 	case l == nil || l.MoveID != moveID:
 		return endAnswer{Message: "This server holds no quiet time for that move any more."}
 	case l.committed():
@@ -198,10 +204,17 @@ func (r *Reconciler) ServeMoveEnd(ctx context.Context) {
 func MoveEnd(ctx context.Context, stateDir string, in io.Reader, out io.Writer, now time.Time) int {
 	var l moveLease
 	if err := loadJSON(filepath.Join(stateDir, leaseFile), &l); err != nil {
+		if errors.Is(err, errDamaged) {
+			_, _ = fmt.Fprintln(out, "The move record on this server is damaged. Restart the helper (systemctl restart stackstead-agent), then run this again.")
+			return 1
+		}
 		_, _ = fmt.Fprintln(out, "Could not read the move held on this server:", err)
 		return 1
 	}
 	if l.MoveID == "" {
+		if _, err := os.Stat(filepath.Join(stateDir, damagedLeaseFile)); err == nil {
+			return moveEndDamaged(ctx, stateDir, in, out)
+		}
 		_, _ = fmt.Fprintln(out, "No move's quiet time is held on this server. Nothing to end.")
 		return 1
 	}
@@ -221,6 +234,12 @@ func MoveEnd(ctx context.Context, stateDir string, in io.Reader, out io.Writer, 
 		_, _ = fmt.Fprintln(out, "\nThat is not the app's name. Nothing was changed.")
 		return 1
 	}
+	return askHelperEnd(ctx, stateDir, l.MoveID, out)
+}
+
+// askHelperEnd asks the running helper to end move id's quiet time (""
+// for a damaged record) and prints its answer; it answers the exit code.
+func askHelperEnd(ctx context.Context, stateDir, moveID string, out io.Writer) int {
 	var d net.Dialer
 	c, err := d.DialContext(ctx, "unix", filepath.Join(stateDir, MoveSocket))
 	if err != nil {
@@ -229,7 +248,7 @@ func MoveEnd(ctx context.Context, stateDir string, in io.Reader, out io.Writer, 
 	}
 	defer func() { _ = c.Close() }()
 	_ = c.SetDeadline(time.Now().Add(10 * time.Minute))
-	if err := json.NewEncoder(c).Encode(endRequest{MoveID: l.MoveID}); err != nil {
+	if err := json.NewEncoder(c).Encode(endRequest{MoveID: moveID}); err != nil {
 		_, _ = fmt.Fprintln(out, "\nCould not ask the helper:", err)
 		return 1
 	}
@@ -243,4 +262,21 @@ func MoveEnd(ctx context.Context, stateDir string, in io.Reader, out io.Writer, 
 		return 1
 	}
 	return 0
+}
+
+// moveEndDamaged is "move end" when the move record here was damaged: it
+// says what the helper cannot give back, and asks for "end" typed.
+func moveEndDamaged(ctx context.Context, stateDir string, in io.Reader, out io.Writer) int {
+	_, _ = fmt.Fprintln(out, "The record of a move's quiet time on this server could not be read, so the helper kept the app's stopped parts stopped.")
+	_, _ = fmt.Fprintln(out, "Ending it starts those parts again and lets moves start here again. What else the move changed here")
+	_, _ = fmt.Fprintln(out, "(database users' rights, the read-only default) was in that record, so the helper cannot give it back:")
+	_, _ = fmt.Fprintln(out, "check that the app can write to its databases.")
+	_, _ = fmt.Fprintf(out, "\nIf the app has already moved to the other server, do not end it here: remove the app's old parts from this server in Stackstead instead.\n\n")
+	_, _ = fmt.Fprint(out, "Type end to clear the damaged record: ")
+	line, _ := bufio.NewReader(in).ReadString('\n')
+	if strings.TrimSpace(line) != "end" {
+		_, _ = fmt.Fprintln(out, "\nNothing was changed.")
+		return 1
+	}
+	return askHelperEnd(ctx, stateDir, "", out)
 }

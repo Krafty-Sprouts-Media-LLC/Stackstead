@@ -188,6 +188,12 @@ type Reconciler struct {
 	importHeld map[string]bool
 	ended      leaseEnded
 	endedPast  []leaseEnded // earlier ended moves, newest first, under leaseMu
+	// leaseDamaged is why the lease on disk could not be read, and
+	// damagedHeld the parts kept stopped for it until a move's undo or
+	// "move end" (movedamaged.go), both under mu; nil held until the first
+	// heal has looked.
+	leaseDamaged string
+	damagedHeld  map[string]bool
 	// MotdPath is where the helper's own words about a waiting move go,
 	// for whoever logs in (DefaultMotdPath when empty).
 	MotdPath string
@@ -256,10 +262,14 @@ func loadJSON(path string, v any) error {
 		return err
 	}
 	if err := json.Unmarshal(b, v); err != nil {
-		return fmt.Errorf("%s is damaged: %w", filepath.Base(path), err)
+		return fmt.Errorf("%s is damaged: %w: %w", filepath.Base(path), errDamaged, err)
 	}
 	return nil
 }
+
+// errDamaged marks a state file that exists but cannot be read as JSON
+// (an empty file after a power cut, a disk fault).
+var errDamaged = errors.New("not readable")
 
 // saveJSON writes atomically (a temporary file, then rename), readable by root only.
 func saveJSON(dir, name string, v any) error {
@@ -271,10 +281,37 @@ func saveJSON(dir, name string, v any) error {
 		return err
 	}
 	tmp := filepath.Join(dir, name+".tmp")
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	// Flushed to the disk before the rename, and the folder after it: on a
+	// power cut the rename can otherwise land before the bytes, leaving
+	// an empty file where the state was (#1397 item 2).
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(dir, name))
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
+		return err
+	}
+	syncDir(dir)
+	return nil
+}
+
+// syncDir flushes a folder's entries, so a rename in it survives a power
+// cut. Best effort: some systems cannot open a folder for this.
+func syncDir(dir string) {
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
 }
 
 // Revision is the desired revision last saved.
@@ -409,6 +446,10 @@ func want(s proto.DesiredService) int {
 func (r *Reconciler) Heal(ctx context.Context) error {
 	r.heal.Lock()
 	defer r.heal.Unlock()
+	// A damaged lease holds what was stopped before anything is started.
+	if err := r.holdDamaged(ctx); err != nil {
+		return err
+	}
 	r.mu.Lock()
 	d := r.desired
 	quiet := maps.Clone(r.quiet)
