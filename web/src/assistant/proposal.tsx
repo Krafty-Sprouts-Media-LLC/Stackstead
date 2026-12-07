@@ -10,9 +10,10 @@ import { toast } from 'sonner'
 import { type StagedChange, serviceQuery, stagedQuery } from '@/api/apps'
 import { ApplyError, applyProposal, type Proposal, setProposalState } from '@/api/assistant'
 import { Confirm7 } from '@/components/confirm7'
+import { Go } from '@/components/link'
 import { Seg } from '@/components/seg'
-import { Button } from '@/components/ui/button'
-import { mem } from '@/lib/format'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { mem, when } from '@/lib/format'
 import { useCurrentWorkspace } from '@/workspace'
 
 const MB = 1024 * 1024
@@ -20,6 +21,8 @@ const MB = 1024 * 1024
 /** What the change is, in words: the part, and for memory the size it has and the size it would get. */
 export function proposalTitle(p: Proposal): string {
 	if (p.kind === 'restart') return `Restart ${p.service}`
+	if (p.kind === 'rollback')
+		return `Roll ${p.project} back to the deploy of ${p.deployAt ? when(p.deployAt) : 'before'}${p.deployTag ? ` (${p.deployTag})` : ''}`
 	const to = mem((p.memoryMb ?? 0) * MB)
 	const from = p.currentMb ? `from ${mem(p.currentMb * MB)} ` : ''
 	return `Give ${p.service}'s memory ${from}to ${to}, then deploy it`
@@ -42,7 +45,54 @@ const sig = (list: StagedChange[]) =>
 
 const waitingLine = (c: StagedChange) => `${c.serviceName ?? 'Shared variables'}: ${c.target} ${c.change}`
 
-export function ProposalCard({ p, conversationId }: { p: Proposal; conversationId?: string }) {
+/**
+ * A roll back the assistant suggests. It applies nothing: its button goes to
+ * the app's Deployments tab with the Roll back question open on that deploy,
+ * where the person decides as they would from the list.
+ */
+function RollbackCard({ p, conversationId }: { p: Proposal; conversationId?: string }) {
+	const ws = useCurrentWorkspace().id
+	const [state, setState] = useState<'' | 'applied' | 'declined'>(p.state ?? '')
+	if (state === 'declined') return <p className="text-note text-ink-3">Turned down: {proposalTitle(p)}.</p>
+	const where = `${p.project}, ${p.environment}`
+	const href = `/${ws}/apps/${p.projectId}/deployments?env=${encodeURIComponent(p.environment)}&roll=${p.deployId}`
+	return (
+		<fieldset
+			className="m-0 grid min-w-0 gap-2 rounded-lg border px-3.5 py-3 text-ui"
+			aria-label="Suggested change"
+		>
+			<b className="font-semibold">{proposalTitle(p)}</b>
+			<p className="text-note text-ink-2">
+				{p.outside ? `Not the page you are on: this app is ${where}.` : `In ${where}.`}
+			</p>
+			{p.why && <p className="text-note text-ink-3">The assistant&rsquo;s reason: {p.why}</p>}
+			<p className="text-note text-ink-3">Nothing has changed. You decide on the Deployments tab.</p>
+			<div className="flex gap-2">
+				<Go href={href} className={buttonVariants({ size: 'sm' })}>
+					Review the roll back
+				</Go>
+				<Button
+					size="sm"
+					variant="ghost"
+					onClick={() => {
+						setState('declined')
+						if (conversationId)
+							void setProposalState(ws, conversationId, p.callId, '', 'declined').catch(() => {})
+					}}
+				>
+					Not now
+				</Button>
+			</div>
+		</fieldset>
+	)
+}
+
+export function ProposalCard(props: { p: Proposal; conversationId?: string }) {
+	if (props.p.kind === 'rollback') return <RollbackCard {...props} />
+	return <ChangeCard {...props} />
+}
+
+function ChangeCard({ p, conversationId }: { p: Proposal; conversationId?: string }) {
 	const ws = useCurrentWorkspace().id
 	const qc = useQueryClient()
 	const [state, setState] = useState<'' | 'applied' | 'declined'>(p.state ?? '')

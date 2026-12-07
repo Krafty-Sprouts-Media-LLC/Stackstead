@@ -106,3 +106,23 @@ func TestCoverageAnswerCleansReason(t *testing.T) {
 		t.Fatalf("answer = %v", out)
 	}
 }
+
+func TestListServersShowsOnlyServersWithVisibleServices(t *testing.T) {
+	w := newWorld(t)
+	other := uuid.Must(uuid.NewV7())
+	_, _ = w.pool.Exec(context.Background(), `insert into servers (id, workspace_id, name) values ($1, $2, 'lonely-01')`, other, w.ws)
+	for who, a := range map[string]actions.Actor{"a developer on A": w.dev, "an owner": owner} {
+		out, err := w.ask(a, all, "list_servers", map[string]any{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, _ := out["servers"].([]any)
+		if len(list) != 1 {
+			t.Fatalf("%s sees %v", who, out)
+		}
+		s := list[0].(map[string]any)
+		if s["name"] != "main-01" || s["services"].(float64) < 1 {
+			t.Fatalf("%s: %v", who, s)
+		}
+	}
+}
