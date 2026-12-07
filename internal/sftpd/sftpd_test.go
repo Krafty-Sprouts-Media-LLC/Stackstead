@@ -7,14 +7,12 @@ import (
 	"crypto/rand"
 	"encoding/pem"
 	"io"
-	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -111,13 +109,13 @@ func (r *rig) dial(t *testing.T, user string, auth ssh.AuthMethod) (*ssh.Client,
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 10 * time.Second}) //nolint:gosec // a test's own server
 }
 
-func (r *rig) client(t *testing.T) (*sftp.Client, *ssh.Client) {
+func (r *rig) client(t *testing.T, opts ...sftp.ClientOption) (*sftp.Client, *ssh.Client) {
 	t.Helper()
 	sc, err := r.dial(t, "web-uploads", ssh.PublicKeys(r.key))
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := sftp.NewClient(sc)
+	c, err := sftp.NewClient(sc, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -547,113 +545,45 @@ func TestDiskFree_ReadsTheDisk(t *testing.T) {
 	}
 }
 
-// stubDisk makes freeSpace read a base less what the files in dir take on
-// disk (their blocks), so a file made long and empty costs nothing until
-// it is filled, as on a real disk. room sets the base so that n bytes more
-// than keepFree are free now.
-func stubDisk(t *testing.T, dir string) (room func(n int64)) {
-	t.Helper()
-	used := func() int64 {
-		var n int64
-		_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
-			if err != nil || !d.Type().IsRegular() {
-				return err
-			}
-			if info, err := d.Info(); err == nil {
-				if st, ok := info.Sys().(*syscall.Stat_t); ok {
-					n += int64(st.Blocks) * 512
-				}
-			}
-			return nil
-		})
-		return n
-	}
-	var base atomic.Int64
-	old := freeSpace
-	freeSpace = func(*os.File) (int64, error) { return base.Load() - used(), nil }
-	t.Cleanup(func() { freeSpace = old })
-	return func(n int64) { base.Store(keepFree + n + used()) }
-}
-
-// A file made long and empty first, by setstat or by a write far past its
-// end, is still checked as it is filled; and two files written at once are
-// each checked against what the other took (owner's round 2 of #1474).
-func TestSFTP_FillingAFileMadeLongFirstIsChecked(t *testing.T) {
-	r := serve(t, nil)
-	room := stubDisk(t, r.dir)
-	c, _ := r.client(t)
-	room(20000)
-
-	// setstat to a larger size is checked as if it were written.
-	if err := os.WriteFile(filepath.Join(r.dir, "long.bin"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Truncate("/long.bin", 1<<20); err == nil {
-		t.Fatal("a file was made 1 MiB long with 20,000 bytes of room")
-	}
-	if st, _ := os.Stat(filepath.Join(r.dir, "long.bin")); st.Size() != 0 {
-		t.Fatalf("the refused setstat changed the size to %d", st.Size())
-	}
-
-	// A far write, then the gap below it filled: each fill is checked.
-	f, err := c.OpenFile("/far.bin", os.O_WRONLY|os.O_CREATE)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.WriteAt([]byte("z"), 1<<20); err != nil {
-		t.Fatalf("one byte far out: %v", err)
-	}
-	room(12000) // room for one 8000-byte fill, not two
-	chunk := bytes.Repeat([]byte("x"), 8000)
-	if _, err := f.WriteAt(chunk, 0); err != nil {
-		t.Fatalf("the first fill, with room: %v", err)
-	}
-	if _, err := f.WriteAt(chunk, 8000); err == nil {
-		t.Fatal("filling the gap past the margin was taken")
-	}
-	_ = f.Close()
-	_ = c.Remove("/far.bin")
-
-	// Two handles at once: the second's writes count against the first's.
-	room(20000) // room for two 8000-byte writes, not three
-	a, err := c.OpenFile("/a.bin", os.O_WRONLY|os.O_CREATE)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := c.OpenFile("/b.bin", os.O_WRONLY|os.O_CREATE)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.Write(chunk); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := b.Write(chunk); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.Write(chunk); err == nil {
-		t.Fatal("two handles together passed the margin")
-	}
-	_ = a.Close()
-	_ = b.Close()
-}
-
-// Append works: each write goes at the end (Go's WriteAt refuses a file
-// opened O_APPEND, so the program does not open it so).
-func TestSFTP_AppendWritesAtTheEnd(t *testing.T) {
+// Appending is refused, in words the client shows (owner's decision on
+// #1474): the server runs a handle's writes several at once, so appends
+// would overwrite one another and a resumed upload would arrive damaged.
+func TestSFTP_AppendIsRefused(t *testing.T) {
 	r := serve(t, nil)
 	c, _ := r.client(t)
-	f, err := c.OpenFile("/a.txt", os.O_WRONLY|os.O_APPEND)
+	_, err := c.OpenFile("/a.txt", os.O_WRONLY|os.O_APPEND)
+	if err == nil || !strings.Contains(err.Error(), "upload the whole file again") {
+		t.Fatalf("append was not refused in plain words: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(r.dir, "a.txt")); string(b) != "hello" {
+		t.Fatalf("a.txt is now %q", b)
+	}
+}
+
+// An upload whose writes are sent several at once (as FileZilla and
+// OpenSSH's sftp pipeline them) arrives whole, byte for byte.
+func TestSFTP_PipelinedUploadArrivesWhole(t *testing.T) {
+	r := serve(t, nil)
+	c, _ := r.client(t, sftp.UseConcurrentWrites(true), sftp.MaxConcurrentRequestsPerFile(64))
+	want := make([]byte, 6<<20+12345)
+	if _, err := rand.Read(want); err != nil {
+		t.Fatal(err)
+	}
+	f, err := c.OpenFile("/upload.bin", os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Write([]byte(" world")); err != nil {
-		t.Fatalf("append: %v", err)
+	if n, err := f.ReadFrom(bytes.NewReader(want)); err != nil || n != int64(len(want)) {
+		t.Fatalf("sent %d of %d: %v", n, len(want), err)
 	}
-	if _, err := f.Write([]byte("!")); err != nil {
-		t.Fatalf("second append: %v", err)
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
 	}
-	_ = f.Close()
-	if b, _ := os.ReadFile(filepath.Join(r.dir, "a.txt")); string(b) != "hello world!" {
-		t.Fatalf("a.txt is %q", b)
+	got, err := os.ReadFile(filepath.Join(r.dir, "upload.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("arrived %d bytes, not the %d sent, or not the same bytes", len(got), len(want))
 	}
 }

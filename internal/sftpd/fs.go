@@ -48,6 +48,9 @@ func roomFor(f *os.File, grow int64) error {
 	return nil
 }
 
+// errNoAppend refuses opening a file to append (owner's decision, #1474).
+var errNoAppend = errors.New("resuming an upload is not supported here: upload the whole file again")
+
 // MaxPath is the longest path taken, in bytes: longer ones are refused, so
 // every change fits one Activity line (os.Root itself has no such limit).
 const MaxPath = 4096
@@ -125,6 +128,13 @@ func (v *volumeFS) openWrite(r *sftp.Request) (*written, error) {
 		return nil, err
 	}
 	fl := r.Pflags()
+	// Appending is refused: the SFTP server runs a handle's writes several
+	// at once, so appends that each write at the file's end would overwrite
+	// one another. A resumed upload (reput, put -a) is refused openly rather
+	// than damaged silently.
+	if fl.Append {
+		return nil, errNoAppend
+	}
 	mode := 0
 	switch {
 	case fl.Read && (fl.Write || fl.Append):
@@ -132,8 +142,6 @@ func (v *volumeFS) openWrite(r *sftp.Request) (*written, error) {
 	default:
 		mode = os.O_WRONLY
 	}
-	// Append is not opened O_APPEND (Go's WriteAt refuses such a file):
-	// written.WriteAt puts each write at the end itself.
 	if fl.Creat {
 		mode |= os.O_CREATE
 	}
@@ -166,7 +174,7 @@ func (v *volumeFS) openWrite(r *sftp.Request) (*written, error) {
 		_ = f.Close()
 		return nil, errors.New("only files can be written")
 	}
-	w := &written{File: f, path: shown(r.Filepath), changed: v.changed, append: fl.Append}
+	w := &written{File: f, path: shown(r.Filepath), changed: v.changed}
 	if fl.Creat || fl.Trunc {
 		w.tell() // made or emptied: told now, before any byte
 	}
@@ -181,7 +189,6 @@ type written struct {
 	path    string
 	changed func(op, path, to string)
 	once    sync.Once
-	append  bool // opened to append: every write goes at the end
 }
 
 func (w *written) tell() {
@@ -196,16 +203,8 @@ func (w *written) tell() {
 // Every write is checked against what it writes, not only what it adds to
 // the file's length: a file made long and empty (a far write, or setstat
 // to a larger size) takes disk only as it is filled. One open file can be
-// written for many gigabytes, so each write is checked. A file opened to
-// append is written at its end, whatever offset is asked.
+// written for many gigabytes, so each write is checked.
 func (w *written) WriteAt(b []byte, off int64) (int, error) {
-	if w.append {
-		st, err := w.Stat()
-		if err != nil {
-			return 0, err
-		}
-		off = st.Size()
-	}
 	if err := roomFor(w.File, int64(len(b))); err != nil {
 		return 0, err
 	}

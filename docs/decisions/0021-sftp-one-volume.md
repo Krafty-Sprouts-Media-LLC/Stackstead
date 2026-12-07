@@ -54,6 +54,8 @@ Three layers, each enough on its own for the cases tested:
 
 **Read-only:** a read-only volume is mounted read-only, and the program refuses every write before it reaches the file system.
 
+**Appending is refused** (owner's decision, 2026-12-07). The SFTP server runs a handle's writes several at once, so appends that each write at the file's end would overwrite one another, and a resumed upload (`reput`, `put -a`) would arrive damaged with no error. The client is told: "resuming an upload is not supported here: upload the whole file again".
+
 **The server's disk:** a write that would leave the volume's disk with less than 1 GiB free (`proto.FilesUploadMargin`, as the Files tab's uploads) is refused. This is checked when a file is opened for writing, on every write (against the bytes it writes, so a file made long and empty first is still checked as it is filled), and when setstat makes a file longer. The container's memory limit does not limit disk, and the disk is shared with every app on the server (owner's review of #1474).
 
 ### Sign-in
