@@ -289,6 +289,20 @@ func TestUndoPutsVolumesBack(t *testing.T) {
 	}
 }
 
+// #1507 review: no restore into a database moving to a new version, or into
+// a part that uses it: it would put the old settings back mid-move.
+func TestNoRestoreDuringAnUpgrade(t *testing.T) {
+	a := newApplyWorld(t)
+	if _, err := a.pool.Exec(context.Background(), `insert into database_upgrade_runs (id, workspace_id, database_id, kind, from_version, to_version, state, detail)
+		values ($1, $2, $3, 'upgrade', '17', '18', 'running', '{}')`, uuid.Must(uuid.NewV7()), a.ws, a.db); err != nil {
+		t.Fatal(err)
+	}
+	in := map[string]any{"serviceId": a.db, "storageId": a.st, "at": a.now, "parts": []string{"volumes"}, "confirmName": "notes-db"}
+	if _, err := a.exec(t, admin, "backup.restore.replace", in); err == nil || !strings.Contains(err.Error(), "is moving to a new version") {
+		t.Fatalf("replace during an upgrade = %v", err)
+	}
+}
+
 func TestReplaceNeedsTypedName(t *testing.T) {
 	a := newApplyWorld(t)
 	in := map[string]any{"serviceId": a.notes, "storageId": a.st, "at": a.now, "parts": []string{"volumes"}, "confirmName": "note"}

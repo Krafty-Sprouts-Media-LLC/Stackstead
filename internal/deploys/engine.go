@@ -473,6 +473,10 @@ func (e *Engine) Create(ctx context.Context, q db.Querier, req Request) (uuid.UU
 //  3. Pushes, the registry watcher, restores and the steps Stackstead takes
 //     itself are not refused: they wait their turn, so a new image or a
 //     restore in progress is never dropped (decision 0012).
+//  4. The one refusal for every deploy: none of a database moving to a new
+//     version, or of a part that uses it (RefuseUpgrading, #1507 review).
+//     It would start them on the old data mid-move. The registry watcher
+//     tries again at its next check; a push's delivery says why.
 //
 // When q is not a transaction, createAll makes one, since the locks hold
 // only until a transaction ends.
@@ -502,6 +506,9 @@ func (e *Engine) createAll(ctx context.Context, q db.Querier, reqs []Request) ([
 		return nil, err
 	}
 	if err := refuseActive(ctx, tx, reqs[0].WorkspaceID, checked); err != nil {
+		return nil, err
+	}
+	if err := RefuseUpgrading(ctx, tx, reqs[0].WorkspaceID, locks); err != nil {
 		return nil, err
 	}
 	out := make([]uuid.UUID, 0, len(reqs))
@@ -2889,6 +2896,36 @@ func refuseActive(ctx context.Context, q db.Querier, ws uuid.UUID, ids []uuid.UU
 	}
 	return &RunningError{DeploymentID: id, refusal: actions.InvalidError{
 		Message: "A deploy of " + name + " is already running. Wait for it to finish, then try again. If it is stuck, cancel it from Deployments first."}}
+}
+
+// RefuseUpgrading refuses any deploy or restore of a database moving to a new version,
+// or of a part that uses one, whoever starts it (#1507 review). A deploy
+// would run the database again on its old volume while its files are copied,
+// or start its parts there, so what they write would stay behind on a volume
+// the switch leaves. The deploy can be made again once the move has ended.
+func RefuseUpgrading(ctx context.Context, q db.Querier, ws uuid.UUID, ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	// The parts' deploy locks, until q's transaction ends: an upgrade's start
+	// takes them too (databases.refuseDeploying), so this check and what the
+	// caller writes next (a deploy, a restore's claim) cannot interleave with
+	// it. They are taken again by a deploy that holds them already.
+	if err := lockParts(ctx, q, slices.Clone(ids)); err != nil {
+		return err
+	}
+	var name string
+	err := q.QueryRow(ctx, `select s.name from database_upgrade_runs r join services s on s.id = r.database_id
+		where r.workspace_id = $1 and r.kind = 'upgrade' and r.state = 'running'
+			and (r.database_id = any($2) or exists (select 1 from database_links l where l.database_id = r.database_id and l.service_id = any($2)))
+		order by s.name limit 1`, ws, ids).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return actions.Invalid(name + " is moving to a new version, so it and the parts that use it are not deployed until that ends. Deploy again once it has.")
 }
 
 // RunningError refuses a deploy because another deploy of the same parts is

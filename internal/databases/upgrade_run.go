@@ -51,6 +51,25 @@ var UpgradeSteps = []string{
 	5: "the switch",
 }
 
+// MariaDBMoveSteps are a MariaDB move's to a newer line (#96, decision 0020
+// section 5, as the owner decided on 2026-12-07): the files are copied with
+// the database stopped, and the new line upgrades the copy.
+var MariaDBMoveSteps = []string{
+	1: "stopping the parts and checking the database",
+	2: "copying its files",
+	3: "starting the new line on the copy, which upgrades it",
+	4: "the checks",
+	5: "the switch",
+}
+
+// stepsOf are the steps of engine's upgrade.
+func stepsOf(engine string) []string {
+	if MySQLLike(engine) {
+		return MariaDBMoveSteps
+	}
+	return UpgradeSteps
+}
+
 // UpgradeDetail is what an upgrade keeps to go back and to clean up: the
 // old and new image, data folder and volume (by its setting name and its
 // name on the server), and the parts it stopped. No password.
@@ -69,7 +88,17 @@ type UpgradeDetail struct {
 	Apps        []uuid.UUID `json:"apps"`
 	AppNames    []string    `json:"appNames"`
 	Safety      string      `json:"safety"`
+	// Engine is set for MariaDB (#96); empty is PostgreSQL.
+	Engine string `json:"engine,omitempty"`
+	// Started says the parts were let run on the new version. From then on
+	// the move stands: they may have written to the new volume, so nothing
+	// goes back on its own or removes it, not a failure after it nor a
+	// restart of the control server; going back is the owner's (#1507 review).
+	Started bool `json:"started,omitempty"`
 }
+
+// word is how the upgraded engine is named to people.
+func (d UpgradeDetail) word() string { return engineWord(d.Engine) }
 
 // UpgradeResult is how an upgrade went. Step is the step that failed.
 type UpgradeResult struct {
@@ -80,6 +109,9 @@ type UpgradeResult struct {
 	TookMs      int64
 	Tables      int
 	Differences []string
+	// Warning is what went wrong after the parts started on the new version
+	// (Detail.Started): the upgrade stands, and this is said with it.
+	Warning string
 }
 
 // UserMaker makes each app's user again in a moved database and proves it.
@@ -93,6 +125,9 @@ type Upgrader interface {
 	UpgradeDatabase(ctx context.Context, ws, id uuid.UUID, to Target, run uuid.UUID, users UserMaker, done func(step int, detail UpgradeDetail)) UpgradeResult
 	GoBack(ctx context.Context, ws, id uuid.UUID, d UpgradeDetail, users UserMaker) error
 	RemoveVolume(ctx context.Context, ws, server uuid.UUID, volume string) error
+	// StartParts lets the parts run again on a server (an upgrade the
+	// control server's restart left after it started them).
+	StartParts(ctx context.Context, server uuid.UUID, apps []uuid.UUID) error
 }
 
 // UpgradeStart is an upgrade the action recorded, to run once it is saved.
@@ -139,11 +174,18 @@ func registerUpgradeRunActions(reg *actions.Registry) {
 			if err := moves.Refuse(ctx, tx, "Upgrades wait until the move ends.", s.ID); err != nil {
 				return actions.Result{}, err
 			}
-			if d.Engine != Postgres || s.LiveSettings == nil {
+			if d.Engine != Postgres && d.Engine != MariaDB || s.LiveSettings == nil {
 				return actions.Result{}, actions.Invalid(s.Name + " has nothing to upgrade.")
 			}
+			if err := movableTo(s, d, in.Version); err != nil {
+				return actions.Result{}, err
+			}
+			to := TargetFor(d, in.Version)
 			if s.Settings.Paused {
 				return actions.Result{}, actions.Invalid(s.Name + " is stopped. Start it again on its Settings first: the upgrade copies its data while it runs.")
+			}
+			if err := refuseDeploying(ctx, tx, c.WorkspaceID, s.ID, s.Name); err != nil {
+				return actions.Result{}, err
 			}
 			// Only after a passed try of this version, from the version it runs.
 			var tookMs int64
@@ -153,7 +195,7 @@ func registerUpgradeRunActions(reg *actions.Registry) {
 					and r.to_version = $3 and r.started_at > database_upgrade_runs.started_at)
 				order by started_at desc limit 1`, s.ID, d.Version, in.Version).Scan(&tookMs)
 			if errors.Is(err, pgx.ErrNoRows) {
-				return actions.Result{}, actions.Invalid("Try PostgreSQL " + in.Version + " on a copy of " + s.Name + " first. Upgrade now opens once a try passes.")
+				return actions.Result{}, actions.Invalid("Try " + to.Word() + " " + in.Version + " on a copy of " + s.Name + " first. Upgrade now opens once a try passes.")
 			}
 			if err != nil {
 				return actions.Result{}, err
@@ -171,12 +213,12 @@ func registerUpgradeRunActions(reg *actions.Registry) {
 				}
 				return actions.Result{}, err
 			}
-			st := UpgradeStart{RunID: id, DatabaseID: s.ID, Name: s.Name, From: d.Version, To: TargetFor(d, in.Version), Minutes: n, Call: c}
+			st := UpgradeStart{RunID: id, DatabaseID: s.ID, Name: s.Name, From: d.Version, To: to, Minutes: n, Call: c}
 			return actions.Result{
 				Output: st,
 				Activity: activity.Entry{TargetKind: "service", TargetID: s.ID.String(),
-					Summary: fmt.Sprintf("Upgrading %s to PostgreSQL %s: the parts that use it stop until it is done, back in about %d minutes. The old data is kept for 7 days.",
-						s.Name, in.Version, n)},
+					Summary: fmt.Sprintf("Upgrading %s to %s %s: the parts that use it stop until it is done, back in about %d minutes. The old data is kept for 7 days.",
+						s.Name, to.Word(), in.Version, n)},
 			}, nil
 		},
 	})
@@ -198,6 +240,18 @@ func registerUpgradeRunActions(reg *actions.Registry) {
 			if s.Settings.Paused {
 				return actions.Result{}, actions.Invalid(s.Name + " is stopped. Start it again on its Settings first: going back starts the old version and waits for it to answer.")
 			}
+			// Not in the middle of another upgrade: going back would start the
+			// old data under it, and its switch would then lose what was
+			// written there (#1507 review). The dashboard hides the button;
+			// this holds for a stale page and the API too.
+			var upgrading bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from database_upgrade_runs
+				where database_id = $1 and kind = 'upgrade' and state = 'running')`, s.ID).Scan(&upgrading); err != nil {
+				return actions.Result{}, err
+			}
+			if upgrading {
+				return actions.Result{}, actions.Invalid(s.Name + " is being upgraded now. Go back once that ends.")
+			}
 			var st GoBackStart
 			var raw []byte
 			err = tx.QueryRow(ctx, `update database_upgrade_runs set went_back_at = now()
@@ -218,11 +272,56 @@ func registerUpgradeRunActions(reg *actions.Registry) {
 			return actions.Result{
 				Output: st,
 				Activity: activity.Entry{TargetKind: "service", TargetID: s.ID.String(),
-					Summary: fmt.Sprintf("Going back to PostgreSQL %s for %s: anything written since the upgrade at %s UTC is lost.",
-						st.Detail.OldVersion, s.Name, st.UpgradedAt.UTC().Format("2 January 15:04"))},
+					Summary: fmt.Sprintf("Going back to %s %s for %s: anything written since the upgrade at %s UTC is lost.",
+						st.Detail.word(), st.Detail.OldVersion, s.Name, st.UpgradedAt.UTC().Format("2 January 15:04"))},
 			}, nil
 		},
 	})
+}
+
+// refuseDeploying refuses an upgrade while a deploy of the database or of a
+// part that uses it is queued, running or waiting: it would start them on
+// the old data mid-move (#1507 review). It takes the same per-part locks a
+// deploy takes (deploys.lockParts) until the action's transaction ends, so a
+// deploy written after this check sees the upgrade's running row and is
+// refused in its turn (deploys.refuseUpgrading).
+func refuseDeploying(ctx context.Context, tx pgx.Tx, ws, db uuid.UUID, name string) error {
+	rows, err := tx.Query(ctx, `select id from services where id = $1
+		union select service_id from database_links where database_id = $1 order by 1`, db)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('deploy_overlap:' || $1::text, 0))`, id); err != nil {
+			return err
+		}
+	}
+	// Nor while a restore puts data back into them: it switches their
+	// settings and deploys them (a restore's claim takes the same locks).
+	var restoring bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from restores where workspace_id = $1 and not test and state = 'applying'
+		and (service_id = any($2) or exists (select 1 from jsonb_array_elements(coalesce(detail->'members', '[]'::jsonb)) m
+			where (m->>'live')::uuid = any($2))))`, ws, ids).Scan(&restoring); err != nil {
+		return err
+	}
+	if restoring {
+		return actions.Invalid(name + " or a part that uses it is being restored. Upgrade it once the restore has ended.")
+	}
+	var part string
+	err = tx.QueryRow(ctx, `select s.name from deployments d join services s on s.id = any(d.service_ids)
+		where d.workspace_id = $1 and d.status in ('queued', 'running', 'waiting') and s.id = any($2)
+		order by s.name limit 1`, ws, ids).Scan(&part)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return actions.Invalid("A deploy of " + part + " is under way. Upgrade " + name + " once it has ended: the deploy would start it on its old data mid-move.")
 }
 
 // RunUpgrade runs a recorded upgrade to its end.
@@ -233,6 +332,7 @@ func (u *Upgrades) RunUpgrade(ctx context.Context, st UpgradeStart) {
 		res = UpgradeResult{State: RunSkipped, Reason: "Upgrading is not available on this control server."}
 	} else {
 		res = u.Upgrade.UpgradeDatabase(bg, st.Call.WorkspaceID, st.DatabaseID, st.To, st.RunID, u.Users, func(step int, d UpgradeDetail) {
+			d.Engine = st.To.Engine
 			entry := actions.Followup("database.upgrade.run", st.Call, activity.Entry{TargetKind: "service", TargetID: st.DatabaseID.String(),
 				Summary: UpgradeStepSummary(st.Name, st.To.Version, step, d)})
 			if err := activity.Insert(bg, u.Pool, entry); err != nil {
@@ -243,15 +343,22 @@ func (u *Upgrades) RunUpgrade(ctx context.Context, st UpgradeStart) {
 	if res.Differences == nil {
 		res.Differences = []string{}
 	}
+	if res.Detail.Engine == "" {
+		res.Detail.Engine = st.To.Engine // a run that ended before its detail was made
+	}
 	diffs, _ := json.Marshal(res.Differences)
 	detail, _ := json.Marshal(res.Detail)
+	reason := res.Reason
+	if res.Warning != "" {
+		reason = strings.TrimSpace(strings.TrimSuffix(res.Warning, ".") + ". " + res.Reason)
+	}
 	var kept any
 	if res.State == RunPassed {
 		kept = time.Now().Add(KeepOldFor)
 	}
 	if _, err := u.Pool.Exec(bg, `update database_upgrade_runs set state = $2, rows_match = $3, queries_match = $3, tables = $4, took_ms = $5,
 		differences = $6, reason = $7, detail = $8, kept_until = $9, ended_at = now() where id = $1`,
-		st.RunID, res.State, res.State == RunPassed, res.Tables, res.TookMs, diffs, res.Reason, detail, kept); err != nil {
+		st.RunID, res.State, res.State == RunPassed, res.Tables, res.TookMs, diffs, reason, detail, kept); err != nil {
 		u.logf("database upgrades: could not record an upgrade: %v", err)
 	}
 	entry := actions.Followup("database.upgrade.run", st.Call, activity.Entry{TargetKind: "service", TargetID: st.DatabaseID.String(),
@@ -264,6 +371,7 @@ func (u *Upgrades) RunUpgrade(ctx context.Context, st UpgradeStart) {
 // UpgradeStepSummary is how a finished step of an upgrade reads in
 // Activity. The switch, the last step, reads as the upgrade's own end.
 func UpgradeStepSummary(name, to string, step int, d UpgradeDetail) string {
+	word, steps := d.word(), stepsOf(d.Engine)
 	what := ""
 	switch step {
 	case 1:
@@ -277,20 +385,27 @@ func UpgradeStepSummary(name, to string, step int, d UpgradeDetail) string {
 		}
 	case 2:
 		what = "PostgreSQL " + to + " started on a new volume, out of sight"
+		if MySQLLike(d.Engine) {
+			what = "its files copied to a new volume, with the database stopped; the old volume is kept as it was"
+		}
 	case 3:
 		what = "the data moved to PostgreSQL " + to
+		if MySQLLike(d.Engine) {
+			what = word + " " + to + " started on the copy, out of sight, and upgraded it"
+		}
 	case 4:
 		what = "the same rows and answers on both"
 	}
 	label := ""
-	if step > 0 && step < len(UpgradeSteps) {
-		label = ", " + UpgradeSteps[step]
+	if step > 0 && step < len(steps) {
+		label = ", " + steps[step]
 	}
-	return fmt.Sprintf("Upgrading %s to PostgreSQL %s: step %d of %d done%s: %s.", name, to, step, len(UpgradeSteps)-1, label, what)
+	return fmt.Sprintf("Upgrading %s to %s %s: step %d of %d done%s: %s.", name, word, to, step, len(steps)-1, label, what)
 }
 
 // UpgradeSummary is how an upgrade reads in Activity.
 func UpgradeSummary(name, from, to string, r UpgradeResult) string {
+	word, steps := r.Detail.word(), stepsOf(r.Detail.Engine)
 	parts := "its parts"
 	if len(r.Detail.AppNames) > 0 {
 		parts = strings.Join(r.Detail.AppNames, " and ")
@@ -305,21 +420,29 @@ func UpgradeSummary(name, from, to string, r UpgradeResult) string {
 		if r.Reason != "" { // roles made without a login (#1290)
 			note = " " + r.Reason
 		}
-		return fmt.Sprintf("Upgraded %s to PostgreSQL %s: the same rows in all %d tables and the same answers, and %s started again and signed in. The old data is kept for 7 days; Go back is open until then.%s%s",
-			name, to, r.Tables, parts, safety, note)
+		if r.Warning != "" {
+			checked := "the checks passed"
+			if r.Tables > 0 {
+				checked = fmt.Sprintf("the same rows in all %d tables and the same answers", r.Tables)
+			}
+			return fmt.Sprintf("Upgraded %s to %s %s: %s, but at the end %s. It stays on %s %s, since %s may have written to it already; check them. The old data is kept for 7 days: Go back is open until then, and loses what was written since the upgrade.%s%s",
+				name, word, to, checked, strings.TrimSuffix(r.Warning, "."), word, to, parts, safety, note)
+		}
+		return fmt.Sprintf("Upgraded %s to %s %s: the same rows in all %d tables and the same answers, and %s started again and signed in. The old data is kept for 7 days; Go back is open until then.%s%s",
+			name, word, to, r.Tables, parts, safety, note)
 	case RunFailed:
 		why := r.Reason
 		if len(r.Differences) > 0 {
 			why = strings.Join(r.Differences, "; ")
 		}
 		step := ""
-		if r.Step > 0 && r.Step < len(UpgradeSteps) {
-			step = fmt.Sprintf(" at step %d, %s", r.Step, UpgradeSteps[r.Step])
+		if r.Step > 0 && r.Step < len(steps) {
+			step = fmt.Sprintf(" at step %d, %s", r.Step, steps[r.Step])
 		}
-		return fmt.Sprintf("Could not upgrade %s to PostgreSQL %s%s: %s. %s is back on PostgreSQL %s, on its old data, and %s started again.",
-			name, to, step, strings.TrimSuffix(why, "."), name, from, parts)
+		return fmt.Sprintf("Could not upgrade %s to %s %s%s: %s. %s is back on %s %s, on its old data, and %s started again.",
+			name, word, to, step, strings.TrimSuffix(why, "."), name, word, from, parts)
 	default:
-		return fmt.Sprintf("Did not upgrade %s to PostgreSQL %s: %s Nothing changed.", name, to, r.Reason)
+		return fmt.Sprintf("Did not upgrade %s to %s %s: %s Nothing changed.", name, word, to, r.Reason)
 	}
 }
 
@@ -330,10 +453,11 @@ func (u *Upgrades) RunGoBack(ctx context.Context, st GoBackStart) {
 	if u.Upgrade != nil && u.Users != nil {
 		err = u.Upgrade.GoBack(bg, st.Call.WorkspaceID, st.DatabaseID, st.Detail, u.Users)
 	}
-	summary := fmt.Sprintf("Went back to PostgreSQL %s for %s, on the data it had at the upgrade.", st.Detail.OldVersion, st.Name)
+	w := st.Detail.word()
+	summary := fmt.Sprintf("Went back to %s %s for %s, on the data it had at the upgrade.", w, st.Detail.OldVersion, st.Name)
 	if err != nil {
-		summary = fmt.Sprintf("Could not go back to PostgreSQL %s for %s: %s. It stays on PostgreSQL %s.",
-			st.Detail.OldVersion, st.Name, strings.TrimSuffix(err.Error(), "."), st.Detail.NewVersion)
+		summary = fmt.Sprintf("Could not go back to %s %s for %s: %s. It stays on %s %s.",
+			w, st.Detail.OldVersion, st.Name, strings.TrimSuffix(err.Error(), "."), w, st.Detail.NewVersion)
 		if _, xerr := u.Pool.Exec(bg, `update database_upgrade_runs set went_back_at = null where id = $1`, st.RunID); xerr != nil {
 			u.logf("database upgrades: could not reopen going back: %v", xerr)
 		}

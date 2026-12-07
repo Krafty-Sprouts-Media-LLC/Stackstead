@@ -246,6 +246,12 @@ type fakeUpgrader struct {
 	back    []databases.UpgradeDetail
 	backErr error
 	removed []string
+	started [][]uuid.UUID
+}
+
+func (f *fakeUpgrader) StartParts(_ context.Context, _ uuid.UUID, apps []uuid.UUID) error {
+	f.started = append(f.started, apps)
+	return nil
 }
 
 func (f *fakeUpgrader) UpgradeDatabase(_ context.Context, _, _ uuid.UUID, _ databases.Target, _ uuid.UUID, _ databases.UserMaker, done func(int, databases.UpgradeDetail)) databases.UpgradeResult {
@@ -301,6 +307,34 @@ func TestUpgradeNowOnlyAfterAPassedTry(t *testing.T) {
 	u.RunRehearsal(context.Background(), st)
 	if _, err := f.upgradeCall(admin, "database.upgrade.run", in); err == nil {
 		t.Fatal("an admin upgraded")
+	}
+	// #1507 review: not while a deploy of it is queued; it would run mid-move.
+	dep := uuid.Must(uuid.NewV7())
+	if _, err := f.pool.Exec(context.Background(), `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, tag, status, started_by)
+		values ($1, $2, $3, $4, $5, 'registry', 'x', 'queued', 'Registry watch')`, dep, f.ws, f.env, id, []uuid.UUID{id}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.upgradeCall(owner, "database.upgrade.run", in); err == nil || !strings.Contains(err.Error(), "A deploy of orders-db is under way") {
+		t.Fatalf("with a deploy queued = %v", err)
+	}
+	if _, err := f.pool.Exec(context.Background(), `update deployments set status = 'succeeded' where id = $1`, dep); err != nil {
+		t.Fatal(err)
+	}
+	// Nor while a restore is putting data back into it.
+	store, rs := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	if _, err := f.pool.Exec(context.Background(), `insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed)
+		values ($1, $2, 'b', 'https://s3.example.com', 'b', 'k', '\x00')`, store, f.ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(context.Background(), `insert into restores (id, workspace_id, service_id, storage_id, point_at, parts, state, created_at, updated_at, test)
+		values ($1, $2, $3, $4, now(), '{volumes}', 'applying', now(), now(), false)`, rs, f.ws, id, store); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.upgradeCall(owner, "database.upgrade.run", in); err == nil || !strings.Contains(err.Error(), "is being restored") {
+		t.Fatalf("with a restore applying = %v", err)
+	}
+	if _, err := f.pool.Exec(context.Background(), `update restores set state = 'applied' where id = $1`, rs); err != nil {
+		t.Fatal(err)
 	}
 	out, err := f.upgradeCall(owner, "database.upgrade.run", in)
 	if err != nil {
@@ -406,5 +440,133 @@ func TestUpgradeLeftByARestartIsUndone(t *testing.T) {
 	run, _ := databases.LatestUpgrade(ctx, f.pool, f.ws, id)
 	if run.State != databases.RunFailed || !strings.Contains(run.Reason, "so it was undone") {
 		t.Fatalf("run = %+v", run)
+	}
+}
+
+// #1507 review: an upgrade a restart left after its parts started on the
+// new version is not undone (they may have written there): it stands, its
+// parts start, and Go back stays open.
+func TestUpgradeLeftByARestartAfterThePartsStartedStands(t *testing.T) {
+	f := setup(t)
+	id := f.db(t, "orders-db", "postgres", "17", nil)
+	f.start(t, id)
+	ctx := context.Background()
+	app := uuid.Must(uuid.NewV7())
+	detail := `{"oldImage":"postgres:17","oldVersion":"17","newVersion":"18","newOnServer":"vol-new","oldOnServer":"vol-old","started":true,"apps":["` +
+		app.String() + `"],"appNames":["orders"]}`
+	if _, err := f.pool.Exec(ctx, `insert into database_upgrade_runs (id, workspace_id, database_id, kind, from_version, to_version, state, detail)
+		values ($1, $2, $3, 'upgrade', '17', '18', 'running', $4)`, uuid.Must(uuid.NewV7()), f.ws, id, detail); err != nil {
+		t.Fatal(err)
+	}
+	fu := &fakeUpgrader{}
+	(&databases.Upgrades{Pool: f.pool, Upgrade: fu, Users: noUsers{}}).CleanLeftovers(ctx)
+	if len(fu.back) != 0 || len(fu.removed) != 0 {
+		t.Fatalf("undone: back %v removed %v", fu.back, fu.removed)
+	}
+	if len(fu.started) != 1 || len(fu.started[0]) != 1 || fu.started[0][0] != app {
+		t.Fatalf("started %v", fu.started)
+	}
+	run, _ := databases.LatestUpgrade(ctx, f.pool, f.ws, id)
+	if run.State != databases.RunPassed || !strings.Contains(run.Reason, "restarted at its end") {
+		t.Fatalf("run = %+v", run)
+	}
+	var open bool
+	_ = f.pool.QueryRow(ctx, `select kept_until > now() from database_upgrade_runs where database_id = $1`, id).Scan(&open)
+	if !open {
+		t.Fatal("Go back is not open")
+	}
+}
+
+// #1507 review: Go back is refused while an upgrade of the database runs,
+// whatever page or call asks for it.
+func TestGoBackIsRefusedDuringAnUpgrade(t *testing.T) {
+	f := setup(t)
+	owner := admin
+	owner.Role = tenancy.RoleOwner
+	id := f.db(t, "orders-db", "postgres", "17", nil)
+	f.start(t, id)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `insert into database_upgrade_runs (id, workspace_id, database_id, kind, from_version, to_version, state, detail, ended_at, kept_until)
+		values ($1, $2, $3, 'upgrade', '16', '17', 'passed', '{"oldImage":"postgres:16","oldVersion":"16"}', now(), now() + interval '6 days'),
+		       ($4, $2, $3, 'upgrade', '17', '18', 'running', '{}', null, null)`,
+		uuid.Must(uuid.NewV7()), f.ws, id, uuid.Must(uuid.NewV7())); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.upgradeCall(owner, "database.upgrade.back", map[string]any{"databaseId": id})
+	if err == nil || !strings.Contains(err.Error(), "is being upgraded now") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// #96 (decision 0020 section 5): MariaDB moves up to a newer line it runs,
+// tried on a copy first, then moved; never down or sideways. MySQL runs one
+// line, so it has none to move to.
+func TestUpgradeMariaDBToANewerLine(t *testing.T) {
+	f := setup(t)
+	owner := admin
+	owner.Role = tenancy.RoleOwner
+	id := f.db(t, "shop-db", "mariadb", "11.8", nil)
+	f.start(t, id)
+	for v, words := range map[string]string{
+		"11.8": "already runs MariaDB 11.8",
+		"11.4": "cannot move back to an older line",
+		"10.6": "MariaDB 10.6 is not offered",
+	} {
+		if _, err := f.rehearse(owner, "database.upgrade.rehearse", id, v); err == nil || !strings.Contains(err.Error(), words) {
+			t.Fatalf("to %s = %v", v, err)
+		}
+	}
+	my := f.db(t, "orders-my", "mysql", "8.4", nil)
+	f.start(t, my)
+	if _, err := f.rehearse(owner, "database.upgrade.rehearse", my, "9.7"); err == nil || !strings.Contains(err.Error(), "no newer line to move to") {
+		t.Fatalf("mysql = %v", err)
+	}
+
+	r := &fakeRehearser{res: databases.Rehearsal{State: databases.RunPassed, RowsMatch: true, QueriesMatch: true, Tables: 4, TookMs: 60000}}
+	u := &databases.Upgrades{Pool: f.pool, Rehearse: r, Upgrade: &fakeUpgrader{}, Users: noUsers{}}
+	st, err := f.rehearse(owner, "database.upgrade.rehearse", id, "12.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := databases.Target{Version: "12.3", Image: "mariadb:12.3", DataPath: "/var/lib/mysql", Engine: "mariadb"}
+	if st.To != want {
+		t.Fatalf("target = %+v", st.To)
+	}
+	if got := lastActivity(t, f); got != "Trying MariaDB 12.3 on a copy of shop-db: its newest backup restored on 11.8 and on 12.3, then compared. Nothing live changes." {
+		t.Fatalf("activity = %s", got)
+	}
+	u.RunRehearsal(context.Background(), st)
+	if got := lastActivity(t, f); !strings.HasPrefix(got, "MariaDB 12.3 tried on a copy of shop-db: the same rows in all 4 tables") {
+		t.Fatalf("activity = %s", got)
+	}
+	out, err := f.upgradeCall(owner, "database.upgrade.run", map[string]any{"databaseId": id, "version": "12.3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := out.(databases.UpgradeStart)
+	if up.To != want {
+		t.Fatalf("start = %+v", up)
+	}
+	if got := lastActivity(t, f); got != "Upgrading shop-db to MariaDB 12.3: the parts that use it stop until it is done, back in about 2 minutes. The old data is kept for 7 days." {
+		t.Fatalf("activity = %s", got)
+	}
+	u.Upgrade = &fakeUpgrader{res: databases.UpgradeResult{State: databases.RunPassed, Tables: 4,
+		Detail: databases.UpgradeDetail{Engine: "mariadb", OldVersion: "11.8", NewVersion: "12.3", AppNames: []string{"shop"},
+			Safety: "its files are copied, and the old ones kept as they were for 7 days"}}}
+	u.RunUpgrade(context.Background(), up)
+	steps := recentActivity(t, f, 5)
+	wantSteps := []string{
+		"Upgrading shop-db to MariaDB 12.3: step 1 of 5 done, stopping the parts and checking the database: shop stopped; its files are copied, and the old ones kept as they were for 7 days.",
+		"Upgrading shop-db to MariaDB 12.3: step 2 of 5 done, copying its files: its files copied to a new volume, with the database stopped; the old volume is kept as it was.",
+		"Upgrading shop-db to MariaDB 12.3: step 3 of 5 done, starting the new line on the copy, which upgrades it: MariaDB 12.3 started on the copy, out of sight, and upgraded it.",
+		"Upgrading shop-db to MariaDB 12.3: step 4 of 5 done, the checks: the same rows and answers on both.",
+	}
+	for i, w := range wantSteps {
+		if steps[i] != w {
+			t.Fatalf("step %d = %q", i+1, steps[i])
+		}
+	}
+	if got := lastActivity(t, f); !strings.HasPrefix(got, "Upgraded shop-db to MariaDB 12.3: the same rows in all 4 tables") {
+		t.Fatalf("activity = %s", got)
 	}
 }

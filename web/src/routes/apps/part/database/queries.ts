@@ -17,6 +17,8 @@ export const mysqlLike = (engine: string | undefined) => engine === 'mariadb' ||
 
 /** MariaDB lines a new database may pick, newest first (the default); 11.4 and 10.11 are for imports only. */
 export const MARIADB_NEW_VERSIONS = ['12.3', '11.8'] as const
+/** Every MariaDB line Stackstead runs, newest first: a database moves up to a newer one (#96). */
+export const MARIADB_VERSIONS = ['12.3', '11.8', '11.4', '10.11'] as const
 /** MySQL lines offered: 8.4 only. */
 export const MYSQL_VERSIONS = ['8.4'] as const
 

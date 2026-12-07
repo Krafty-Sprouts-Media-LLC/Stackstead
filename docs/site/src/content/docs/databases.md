@@ -117,9 +117,21 @@ A **major** version is tried on a copy first, then upgraded. Owners only.
 
 Stackstead first checks there is room: the database's size plus 20%. Without room nothing stops.
 
+While it runs, the database and the parts that use it are not deployed and no backup or snapshot is restored into them: each is refused with the reason, and can be done again once the upgrade ends. An upgrade does not start while a deploy of them is under way. A failure before the parts start again puts the database back on its old data and version. Once the parts have started on the new version they may have written to it, so a failure after that (an app's user that cannot sign in, say) leaves it on the new version and Activity says what went wrong; **Go back** stays open for you to choose. The same holds if the control server restarts at that point.
+
 **Go back** returns to the old version, within 7 days of the upgrade and once (again only if it failed). The old data is kept for 7 days, then removed. **Go back** says that anything written since the upgrade is lost, with the time. Plan on writes stopping for the upgrade's window.
 
 Each linked app's own user is made again after the upgrade, and its sign-in is checked.
+
+A **newer MariaDB line** (10.11, 11.4, 11.8, 12.3) is moved the same way from the database's **line** row, with **Try on a copy** first. MariaDB moves only up, and may skip lines; MySQL offers 8.4 only, so it has no line to move to. **Upgrade now** works differently from PostgreSQL's:
+
+1. The parts that use the database stop, and the database is checked.
+2. The database stops, and its files are copied to a new volume. The old volume is not written to.
+3. The new line starts on the copy and upgrades it (`MARIADB_AUTO_UPGRADE`).
+4. The copy is checked against the database's checks from step 1: every table's rows, columns and indexes, the contents of each table up to a million rows, and the views.
+5. The database switches to the copy and its parts start. The apps' users come with the files; each one's sign-in is checked.
+
+Room is checked first: the size of the database's files plus 20%. **Go back** starts the old line again on the old volume, kept 7 days, and loses anything written since the move.
 
 ## Numbers and slow queries
 

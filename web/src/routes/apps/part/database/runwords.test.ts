@@ -45,3 +45,20 @@ describe('runWords, owners', () => {
 		)
 	})
 })
+
+describe('runWords, MariaDB (#96)', () => {
+	it('names MariaDB and its lines', () => {
+		const r: UpgradeRun = {
+			...RUN,
+			from: '11.4',
+			to: '12.3',
+			kind: 'upgrade',
+			state: 'running',
+			took: 120_000,
+		}
+		expect(runWords(r, 'MariaDB')).toBe('Upgrading its database to MariaDB 12.3: back in about 2 minutes.')
+		expect(runWords({ ...r, state: 'passed', canGoBack: false }, 'MariaDB')).toBe(
+			'Upgraded from MariaDB 11.4.',
+		)
+	})
+})

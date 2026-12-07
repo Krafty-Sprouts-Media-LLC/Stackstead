@@ -229,7 +229,6 @@ func TestUpgradeFailureGoesBack(t *testing.T) {
 		{"the checks", func(u *upWorld) { u.differ = true }, 4, ""},
 		{"the new check", func(u *upWorld) { u.fail["check-new"] = "the server is busy" }, 4, "could not check it on PostgreSQL 18"},
 		{"the users", func(u *upWorld) { u.users.remakeErr = errors.New("notes_web could not be made again: refused") }, 5, "notes_web could not be made again"},
-		{"the proof", func(u *upWorld) { u.users.proveErr = errors.New("notes_web could not sign in") }, 5, "could not sign in"},
 		{"the snapshot", func(u *upWorld) { u.fail["snapshot"] = "The disk on this server is full." }, 1, "the snapshot failed"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -262,6 +261,30 @@ func TestUpgradeFailureGoesBack(t *testing.T) {
 				t.Fatalf("summary = %s", summary)
 			}
 		})
+	}
+}
+
+// #1507 review: once the parts started on the new version they may have
+// written to it, so a failure after that (here the sign-in proof) does not go
+// back on its own or remove the new volume: the upgrade stands, says what went
+// wrong, and Go back stays the owner's.
+func TestUpgradeAfterThePartsStartedStands(t *testing.T) {
+	u := newUpWorld(t)
+	u.users.proveErr = errors.New("notes_web could not sign in")
+	res := u.upgrade(t)
+	if res.State != databases.RunPassed || !res.Detail.Started || !strings.Contains(res.Warning, "could not sign in") {
+		t.Fatalf("result = %+v", res)
+	}
+	image, vol, _, version, _, paused := u.state(t)
+	if image != "postgres:18" || vol != res.Detail.NewOnServer || version != "18" || paused {
+		t.Fatalf("after: %s %s %s paused %v", image, vol, version, paused)
+	}
+	if strings.Contains(strings.Join(u.steps, ";"), "remove ") {
+		t.Fatalf("a volume was removed: %v", u.steps)
+	}
+	s := databases.UpgradeSummary("notes-db", "17", "18", res)
+	if !strings.Contains(s, "but at the end notes_web could not sign in. It stays on PostgreSQL 18") || !strings.Contains(s, "Go back is open") || strings.Contains(s, "back on PostgreSQL 17") {
+		t.Fatalf("summary = %s", s)
 	}
 }
 
