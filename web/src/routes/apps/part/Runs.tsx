@@ -14,7 +14,7 @@ import { Pairs } from '@/components/pairs'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
-import { when } from '@/lib/format'
+import { when, whenExact } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useAppKey } from '@/routes/apps/PartChoice'
 import { runsQuery, took } from '@/routes/services/queries'
@@ -112,7 +112,9 @@ export function RunsTab({ s }: { s: Service }) {
 														aria-hidden
 													/>
 												</span>
-												<span className={cn(COLS[1], 'whitespace-nowrap')}>{when(r.startedAt)}</span>
+												<span className={cn(COLS[1], 'whitespace-nowrap')} title={whenExact(r.startedAt)}>
+													{when(r.startedAt)}
+												</span>
 												<span className={COLS[2]}>{took(r.startedAt, r.finishedAt)}</span>
 												<span className={cn(COLS[3], 'font-mono text-note')}>{r.exitCode ?? 'n/a'}</span>
 												<span className={COLS[4]}>

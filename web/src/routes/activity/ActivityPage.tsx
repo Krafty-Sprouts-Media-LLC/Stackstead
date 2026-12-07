@@ -15,7 +15,7 @@ import { ListHead } from '@/components/list-head'
 import { StacksteadTile } from '@/components/mark'
 import { Seg } from '@/components/seg'
 import { Button } from '@/components/ui/button'
-import { whenDay, zoneName } from '@/lib/format'
+import { when, whenExact, zoneName } from '@/lib/format'
 import { useCurrentWorkspace } from '@/workspace'
 
 const PAGE = 50
@@ -167,7 +167,11 @@ export function ActivityPage() {
 								h: 'When',
 								w: '150px',
 								className: 'text-right tabular-nums',
-								cell: (a) => whenDay(a.at),
+								cell: (a) => (
+									<time dateTime={a.at} title={whenExact(a.at)}>
+										{when(a.at)}
+									</time>
+								),
 							},
 						]}
 					/>

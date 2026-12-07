@@ -161,6 +161,9 @@ type HelperCaps struct {
 	// user on a copy (DBUserProveCopy) (#546). A move needs it on the
 	// server it moves to.
 	MoveRestore bool `json:"moveRestore,omitempty"`
+	// MoveForward: the helper's proxy forwards a route to another server
+	// (Route.Forward), as the server an app moved from does (#546).
+	MoveForward bool `json:"moveForward,omitempty"`
 	// PreviewWalls: the helper closes a pull request's preview off from
 	// the server (#1306, decision 0019 "Previews can't reach the server"):
 	// an IPv4-only network with firewall rules, pinned resolvers and a

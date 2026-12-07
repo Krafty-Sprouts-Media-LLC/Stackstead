@@ -79,6 +79,7 @@ const projects = (inGroup: boolean) => [
 				serverName: 'edge-01',
 				gitBranch: 'main',
 				services: members(inGroup),
+				groups: inGroup ? [{ id: 'g1', name: 'sise' }] : [],
 			},
 		],
 	},
@@ -264,7 +265,14 @@ describe('Joining a deploy group', () => {
 					projects: [
 						{
 							...projects(false)[0],
-							environments: [{ ...projects(false)[0].environments[0], services: others }],
+							environments: [
+								{
+									...projects(false)[0].environments[0],
+									services: others,
+									// Named by its own name, not its parts' (#115).
+									groups: [{ id: 'g2', name: 'web-group' }],
+								},
+							],
 						},
 					],
 				},
@@ -283,7 +291,10 @@ describe('Joining a deploy group', () => {
 			).getByRole('button', { name: 'Change' }),
 		)
 		const panel = await screen.findByRole('dialog')
+		expect(within(panel).getByText('or join a group')).toBeInTheDocument()
+		expect(within(panel).getByRole('combobox', { name: 'Group to join' })).toHaveTextContent('web-group')
 		await userEvent.click(within(panel).getByRole('button', { name: 'Join' }))
+		await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ groupId: 'g2' }))
 		await waitFor(() =>
 			expect(spy).toHaveBeenCalledWith(
 				'sise now deploys with its group. It reads APP_KEY, BETTER_AUTH_URL from its next deploy.',

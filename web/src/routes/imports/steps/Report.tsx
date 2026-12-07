@@ -64,7 +64,13 @@ function IntoReport({ ws, m }: { ws: string; m: Move }) {
 	const qc = useQueryClient()
 	const plan = useQuery({
 		queryKey: ['imports', ws, m.id, 'pairings'],
-		queryFn: () => step(ws, m.id, 'plan') as Promise<{ parts?: AppPart[]; pairings?: Pairing[] }>,
+		queryFn: () =>
+			step(ws, m.id, 'plan') as Promise<{
+				parts?: AppPart[]
+				pairings?: Pairing[]
+				/** Names only, never values (#440). */
+				missingVariables?: string[]
+			}>,
 		staleTime: Number.POSITIVE_INFINITY,
 	})
 	const [choice, setChoice] = useState<Record<string, string> | null>(null)
@@ -79,7 +85,11 @@ function IntoReport({ ws, m }: { ws: string; m: Move }) {
 		onSuccess: () => qc.invalidateQueries({ queryKey: ['imports', ws, m.id] }),
 	})
 	const pairable = pairings.filter((p) => parts.some((x) => fits(x, p.itemKind)))
-	const behind = pairings.filter((p) => !parts.some((x) => fits(x, p.itemKind)))
+	// Schedules and variables have lines of their own (#440).
+	const own = (p: Pairing) => p.itemKind === 'schedule' || p.itemKind === 'variable'
+	const behind = pairings.filter((p) => !own(p) && !parts.some((x) => fits(x, p.itemKind)))
+	const schedules = pairings.filter((p) => p.itemKind === 'schedule')
+	const missing = plan.data?.missingVariables ?? []
 	return (
 		<Section
 			title={`Pair ${m.projectName}'s parts with Dokploy`}
@@ -124,6 +134,18 @@ function IntoReport({ ws, m }: { ws: string; m: Move }) {
 				{behind.length > 0 && (
 					<p className="text-note break-words text-ink-3">
 						Stays behind on Dokploy: {behind.map((p) => p.itemName).join(', ')}.
+					</p>
+				)}
+				{missing.length > 0 && (
+					<p className="text-note break-words text-ink-2">
+						Variables only Dokploy has: <span className="font-mono">{missing.join(', ')}</span>. Their values
+						are not copied: set the ones the app needs in its Variables before the switch.
+					</p>
+				)}
+				{schedules.length > 0 && (
+					<p className="text-note break-words text-warn-ink">
+						Dokploy's schedules stop at the switch: {schedules.map((p) => p.itemName).join(', ')}. Add each in
+						Stackstead, as a scheduled part or in the app's own scheduler with a check-in.
 					</p>
 				)}
 				<div className="flex flex-wrap items-center justify-end gap-2 pt-1">

@@ -15,7 +15,7 @@ describe('newItems', () => {
 		const items = newItems({ role: 'owner', serverCount: 1 })
 		expect(items.map((i) => i.id)).toEqual(['app', 'server', 'database'])
 		expect(items.find((i) => i.id === 'database')?.label).toBe('Database for an app')
-		expect(items.find((i) => i.id === 'database')?.line).toContain('PostgreSQL or Redis')
+		expect(items.find((i) => i.id === 'database')?.line).toContain('A database')
 	})
 
 	it('a developer sees Server greyed with who can, and Database open', () => {

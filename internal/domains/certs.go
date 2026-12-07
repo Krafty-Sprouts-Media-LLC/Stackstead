@@ -75,6 +75,10 @@ func (c *Certs) syncSoon() {
 	})
 }
 
+// SyncSoon is syncSoon for others: a moved app's DNS records follow its
+// environment to the new server (#546).
+func (c *Certs) SyncSoon() { c.syncSoon() }
+
 // background runs fn after an action has committed, without holding up
 // its answer.
 func (c *Certs) background(fn func(context.Context)) {

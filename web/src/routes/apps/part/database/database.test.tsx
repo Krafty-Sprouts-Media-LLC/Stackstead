@@ -93,6 +93,19 @@ const service = (database: object) => ({
 	},
 })
 
+/** web's link to app-db, deployed: the server's read names its variable (#115). */
+const WEB_LINK = {
+	serviceId: 'a1',
+	name: 'web',
+	variable: 'DATABASE_URL',
+	plain: true,
+	deployed: true,
+	live: true,
+	linkedAt: '2026-11-01T10:00:00Z',
+}
+/** worker's link, made since its last deploy. */
+const WORKER_LINK = { ...WEB_LINK, serviceId: 'a2', name: 'worker', deployed: false, live: false }
+
 function api(role: string, database: object, extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
 	return mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
@@ -119,6 +132,7 @@ function api(role: string, database: object, extra: Record<string, Reply | ((b: 
 			body: { variables: [{ name: 'DATABASE_URL', source: 'automatic', secret: true }] },
 		},
 		[`GET ${W}/services/a2/variables`]: { body: { variables: [] } },
+		[`GET ${W}/databases/d1/links`]: { body: { links: [WEB_LINK] } },
 		[`GET ${W}/servers`]: { body: { servers: [{ id: 's1', name: 'web-01', status: 'online' }] } },
 		[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
 		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
@@ -226,6 +240,42 @@ describe('no Databases pages', () => {
 		})
 	}, 20_000)
 
+	it('adding a MariaDB offers its new lines, 12.3 first, and MySQL 8.4 (decision 0020)', async () => {
+		const calls = api('owner', PG, {
+			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
+		})
+		renderAt(`${SETTINGS}?sec=parts`)
+		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
+		await userEvent.click(
+			await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Database/ }),
+		)
+		const dialog = await screen.findByRole('dialog')
+		const engines = within(dialog).getByRole('radiogroup', { name: 'Engine' })
+		await userEvent.click(within(engines).getByRole('radio', { name: /MySQL/ }))
+		const mysql = within(dialog).getByRole('radiogroup', { name: 'MySQL version' })
+		expect(
+			within(mysql)
+				.getAllByRole('radio')
+				.map((r) => r.getAttribute('aria-label')),
+		).toEqual(['8.4'])
+		await userEvent.click(within(engines).getByRole('radio', { name: /MariaDB/ }))
+		const lines = within(dialog).getByRole('radiogroup', { name: 'MariaDB version' })
+		// 11.4 and 10.11 are for imports only.
+		expect(
+			within(lines)
+				.getAllByRole('radio')
+				.map((r) => r.getAttribute('aria-label')),
+		).toEqual(['12.3', '11.8'])
+		await userEvent.type(within(dialog).getByLabelText('Name'), 'shopdb')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Create database' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+			name: 'shopdb',
+			engine: 'mariadb',
+			version: '12.3',
+		})
+	}, 20_000)
+
 	it('developers add a part, but a database is only for owners and admins', async () => {
 		api('developer', PG)
 		renderAt(`${SETTINGS}?sec=parts`)
@@ -307,7 +357,7 @@ describe("a database part's Settings", () => {
 	})
 
 	it('shows a link made but not deployed yet at once, with Undo', async () => {
-		// The app's map has the link; its variables only come with the next deploy.
+		// The link is made; the part has not deployed since.
 		const staged = {
 			...MAP,
 			parts: [
@@ -318,6 +368,7 @@ describe("a database part's Settings", () => {
 		const calls = api('owner', PG, {
 			[`GET ${W}/projects/p1/map?env=e1`]: { body: staged },
 			[`POST ${W}/databases/d1/link`]: { body: { ok: true } },
+			[`GET ${W}/databases/d1/links`]: { body: { links: [WEB_LINK, WORKER_LINK] } },
 		})
 		renderAt(`${SETTINGS}?part=app-db&sec=users`)
 		const linked = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
@@ -340,6 +391,7 @@ describe("a database part's Settings", () => {
 		api('owner', PG, {
 			[`GET ${W}/projects/p1/map?env=e1`]: { body: staged },
 			[`POST ${W}/databases/d1/link`]: apiError(500, 'internal', 'The server could not save it.'),
+			[`GET ${W}/databases/d1/links`]: { body: { links: [WEB_LINK, WORKER_LINK] } },
 		})
 		renderAt(`${SETTINGS}?part=app-db&sec=users`)
 		const linked = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
