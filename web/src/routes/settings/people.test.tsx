@@ -215,7 +215,7 @@ describe('people (instance admins)', () => {
 	it('is not offered to people who are not instance admins', async () => {
 		api('owner', team)
 		renderAt('/w1/control/settings?sec=people')
-		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
+		expect(await screen.findByText('Nothing lives at this address')).toBeInTheDocument()
 		expect(screen.queryByText('People on this installation')).not.toBeInTheDocument()
 	})
 })

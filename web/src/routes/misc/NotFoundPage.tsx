@@ -1,24 +1,19 @@
-// Shown for an address the dashboard does not have.
+// Shown for an address the dashboard does not have, as drawn
+// (redesign/v7 views/more.js VIEWS.notfound; #1508 item 6).
 import { Link } from '@tanstack/react-router'
-import { Empty } from '@/components/empty'
 import { Button } from '@/components/ui/button'
 
 /** The not-found page. */
 export function NotFoundPage() {
 	return (
-		<div className="mx-auto max-w-270 py-3">
-			<h1 className="text-title font-semibold tracking-tight">Page not found</h1>
-			<div className="mt-7">
-				<Empty
-					title="This page does not exist"
-					text="The address may be mistyped, or the page was moved."
-					action={
-						<Button variant="outline" size="sm" nativeButton={false} render={<Link to="/" />}>
-							Go to Home
-						</Button>
-					}
-				/>
-			</div>
+		<div className="pt-20 text-center text-ink-3">
+			<h1 className="text-h2 font-semibold tracking-h2">Nothing lives at this address</h1>
+			<p className="mt-2">It may have been removed, or the link was mistyped.</p>
+			<p className="mt-4">
+				<Button variant="outline" nativeButton={false} render={<Link to="/" />}>
+					Back to Home
+				</Button>
+			</p>
 		</div>
 	)
 }

@@ -1745,7 +1745,10 @@ SCREENS.notfound = {
 	live: '/w1/no-such-page',
 	v6: '#/no-such-page',
 	liveReady: 'main',
-	pairs: [['message', 'main p', '.empty p']],
+	pairs: [
+		['title', 'main h1', '.empty p.h2', { text: true }],
+		['message', 'main h1 + p', '.empty p:nth-of-type(2)', { text: true }],
+	],
 }
 
 /** #837 Who reaches it: a database's parts, users and tunnel as lines (redesign/v7 reach837.js). */
