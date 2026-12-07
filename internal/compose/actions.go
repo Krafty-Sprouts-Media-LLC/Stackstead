@@ -4,6 +4,7 @@
 package compose
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 type input struct {
@@ -166,6 +168,32 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 					}
 				}
 			}
+			// A MariaDB or MySQL Stackstead runs: each app's own variables
+			// that name it go (the link fills them), and the database they
+			// named is the one the app is given if the import finds data.
+			mysqlApps := map[string]map[string]string{} // database -> app -> its database
+			for _, d := range p.Databases {
+				if _, ok := managed[d.Name]; !ok || !proto.MySQLLike(d.Engine) {
+					continue
+				}
+				mysqlApps[d.Name] = map[string]string{}
+				for i := range p.Services {
+					ps := &p.Services[i]
+					if _, isDB := managed[ps.Name]; isDB {
+						continue
+					}
+					vars := map[string]string{}
+					for _, v := range ps.Vars {
+						vars[v.Name] = v.Value
+					}
+					drop, named := databases.MySQLAppVars(vars, d.Name)
+					if len(drop) == 0 && !slices.Contains(ps.DependsOn, d.Name) {
+						continue
+					}
+					ps.Vars = slices.DeleteFunc(ps.Vars, func(v PlannedVar) bool { return slices.Contains(drop, v.Name) })
+					mysqlApps[d.Name][ps.Name] = cmp.Or(named, d.Database)
+				}
+			}
 			groups, err := makeGroups(ctx, tx, c.WorkspaceID, env.ID, p.Groups)
 			if err != nil {
 				return actions.Result{}, err
@@ -207,6 +235,24 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 						return actions.Result{}, err
 					}
 				}
+			}
+			for _, d := range p.Databases {
+				apps, ok := mysqlApps[d.Name]
+				if !ok {
+					continue
+				}
+				byID := map[uuid.UUID]string{}
+				for app, dbName := range apps {
+					if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2) on conflict do nothing`, ids[d.Name], ids[app]); err != nil {
+						return actions.Result{}, err
+					}
+					byID[ids[app]] = dbName
+				}
+				src := databases.ImportSource{Engine: d.Engine, Line: d.Version, Moving: d.Moving, DataVolume: d.DataVolume, Project: p.Project, Database: d.Database}
+				if err := databases.QueueImport(ctx, tx, c.WorkspaceID, ids[d.Name], src, byID, c.Actor.Label); err != nil {
+					return actions.Result{}, err
+				}
+				note += " " + d.Name + " and its apps wait until Stackstead has looked on the server for data an earlier run of the stack left."
 			}
 			made, err := makeSecrets(ctx, tx, box, c.WorkspaceID, env.ID, p.Secrets)
 			if err != nil {

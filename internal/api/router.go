@@ -476,6 +476,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	s.mountPITR(h)
 	s.mountDatabaseUsers(h)
 	s.mountDatabaseUpgrades(h)
+	s.mountDatabaseConvert(h)
 	s.mountOverview(h)
 	s.mountAppMap(h)
 	if d.Alerts != nil {

@@ -441,3 +441,46 @@ func NamesSetFor(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, n
 	}
 	return out, nil
 }
+
+// EnvValue is one variable of an environment, as the next deploy uses it
+// (or as deployed, when no change waits).
+type EnvValue struct {
+	ID        uuid.UUID
+	ServiceID *uuid.UUID // nil: the environment's own, every part reads it
+	Name      string
+	Value     string
+	AsFile    string
+}
+
+// EnvValues are an environment's variables with their values, for a look
+// at which parts name another (#96: the apps of a MariaDB or MySQL part).
+// A variable deleted at the next deploy is left out.
+func EnvValues(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uuid.UUID) ([]EnvValue, error) {
+	rows, err := q.Query(ctx, `select id, service_id, name, next, next_value_sealed
+		from variables where workspace_id = $1 and environment_id = $2 and next is not null order by name`, wsID, envID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []EnvValue
+	for rows.Next() {
+		var v EnvValue
+		var meta []byte
+		var sealed []byte
+		if err := rows.Scan(&v.ID, &v.ServiceID, &v.Name, &meta, &sealed); err != nil {
+			return nil, err
+		}
+		var m Meta
+		_ = json.Unmarshal(meta, &m)
+		v.AsFile = m.AsFile
+		if sealed != nil {
+			b, err := box.Open(sealed, aad(v.ID))
+			if err != nil {
+				return nil, err
+			}
+			v.Value = string(b)
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}

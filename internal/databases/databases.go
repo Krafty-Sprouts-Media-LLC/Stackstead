@@ -535,6 +535,8 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 	registerInsideActions(reg)
 	registerChangesActions(reg)
 	registerUserActions(reg)
+	registerConvertActions(reg, box)
+	registerImportActions(reg)
 	registerPasswordAction(reg)
 	registerRetryAction(reg)
 	registerGiveAction(reg)

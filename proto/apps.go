@@ -479,6 +479,9 @@ type Job struct {
 	DBQuery *DBQueryJob `json:"dbQuery,omitempty"`
 	// DBMove is a database moved to a new major version (proto/dbmove.go).
 	DBMove *DBMoveJob `json:"dbMove,omitempty"`
+	// MySQLImport looks at or moves an existing MariaDB/MySQL's data
+	// into a managed part (proto/mysqlimport.go).
+	MySQLImport *MySQLImportJob `json:"mysqlImport,omitempty"`
 	// DBUser makes, removes or proves an app's database user (proto/dbuser.go).
 	DBUser *DBUserJob `json:"dbUser,omitempty"`
 	// DBMake is another database made in a PostgreSQL part (proto/dbuser.go).
@@ -529,6 +532,8 @@ type JobResult struct {
 	DBQuery *DBQueryResult `json:"dbQuery,omitempty"`
 	// DBUser is a JobDBUser's answer.
 	DBUser *DBUserResult `json:"dbUser,omitempty"`
+	// MySQLImport is what a JobMySQLImport found or did.
+	MySQLImport *MySQLImportResult `json:"mysqlImport,omitempty"`
 	// MoveCheck is what a JobMoveCheck found (proto/move.go).
 	MoveCheck *MoveCheckResult `json:"moveCheck,omitempty"`
 	// MoveQuiet is a JobMoveQuiet's answer (proto/move.go).
