@@ -24,7 +24,9 @@ import { partState } from '@/routes/apps/parts-map'
 import { useCurrentWorkspace } from '@/workspace'
 
 /** What opens in a part: its database's client, or a shell. */
-export function opens(p: Pick<MapPart, 'role'>) {
+export function opens(p: Pick<MapPart, 'role' | 'engine'>) {
+	if (p.role === 'database' && p.engine === 'mariadb') return 'mariadb'
+	if (p.role === 'database' && p.engine === 'mysql') return 'mysql'
 	return p.role === 'database' ? 'psql' : p.role === 'cache' ? 'redis-cli' : 'shell'
 }
 
@@ -53,6 +55,12 @@ const canOpen = (p: MapPart) => p.status !== 'stopped' && p.status !== 'new'
  * part's own health check when it answers one over HTTP.
  */
 export function triesFor(p: MapPart, table: string | undefined, health: string | undefined): Try[] {
+	if (p.role === 'database' && (p.engine === 'mariadb' || p.engine === 'mysql'))
+		return [
+			{ command: 'show tables;', what: 'Its tables' },
+			{ command: 'show databases;', what: 'Its databases' },
+			...(table ? [{ command: `select count(*) from ${table};`, what: `Rows in ${table}` }] : []),
+		]
 	if (p.role === 'database')
 		return [
 			{ command: '\\dt', what: 'Its tables' },
@@ -140,6 +148,8 @@ export function TerminalTab({
 	// The first, quiet line, in the drawing's words; the part's own client then says its version.
 	const version = /^\d+(\.\d+)*/.exec(env.services.find((s) => s.id === chosen.id)?.tag ?? '')?.[0]
 	const intro = (o: Opened) => {
+		if (chosen.role === 'database' && (chosen.engine === 'mariadb' || chosen.engine === 'mysql'))
+			return `${chosen.engine}${version ? ` (${version})` : ''}. Connected to ${chosen.name} as ${o.as ?? 'root'}. Type help.`
 		if (chosen.role === 'database')
 			return `psql${version ? ` (${version})` : ''}. Connected to ${chosen.name} as ${o.as ?? 'its user'}. Type help.`
 		if (chosen.role === 'cache') return `redis-cli${version ? ` ${version}` : ''}. Type help.`

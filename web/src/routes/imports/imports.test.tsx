@@ -315,6 +315,76 @@ describe('a move into an app (Add an app, data from Dokploy)', () => {
 		)
 	})
 
+	// #440: what only Dokploy has is named, variables by name only, and what happens to each schedule.
+	it('names the variables only Dokploy has, and says what happens to each schedule', async () => {
+		api(confirmed(move({ intoProjectId: 'p1', projectName: 'Telema' })), {
+			[`POST ${M}/plan`]: {
+				body: {
+					items: [],
+					parts: [{ serviceId: 'sw', name: 'web', kind: 'app', engine: '' }],
+					pairings: [
+						{
+							itemKey: 'application:a1',
+							itemName: 'telema-web',
+							itemKind: 'application',
+							serviceId: 'sw',
+							part: 'web',
+						},
+						{ itemKey: 'compose:c1', itemName: 'tools', itemKind: 'compose', serviceId: null, part: '' },
+						{
+							itemKey: 'schedule:s1',
+							itemName: 'Nightly digest',
+							itemKind: 'schedule',
+							serviceId: null,
+							part: '',
+							of: 'application:a1',
+						},
+						{
+							itemKey: 'schedule:s2',
+							itemName: 'Host cleanup',
+							itemKind: 'schedule',
+							serviceId: null,
+							part: '',
+						},
+						{
+							itemKey: 'schedule:s3',
+							itemName: 'Tools backup',
+							itemKind: 'schedule',
+							serviceId: null,
+							part: '',
+							of: 'compose:c1',
+						},
+						{
+							itemKey: 'variable:a1:VAULT_TOKEN',
+							itemName: 'VAULT_TOKEN',
+							itemKind: 'variable',
+							serviceId: null,
+							part: '',
+						},
+					],
+					missingVariables: ['STRIPE_KEY', 'VAULT_TOKEN'],
+				},
+			},
+		})
+		renderAt('/w1/imports/m1')
+		expect(await screen.findByText('STRIPE_KEY, VAULT_TOKEN')).toBeInTheDocument()
+		expect(
+			screen.getByText(/Their values are not copied: set the ones the app needs in its Variables/),
+		).toBeInTheDocument()
+		const list = screen.getByRole('list', { name: "Dokploy's schedules" })
+		const line = (name: string) => (within(list).getByText(name).closest('li') as HTMLElement).textContent
+		const fails =
+			"Its runs on Dokploy fail once telema-web stops there at the switch: remove it on Dokploy and add it here, as a scheduled part or in the app's own scheduler with a check-in."
+		const keeps = 'It keeps running on Dokploy: the move does not stop it.'
+		expect(line('Nightly digest')).toBe(`Nightly digest: ${fails}`)
+		expect(line('Host cleanup')).toBe(`Host cleanup: ${keeps}`)
+		expect(line('Tools backup')).toBe(`Tools backup: ${keeps}`)
+		// Leaving telema-web behind: its schedule keeps running on Dokploy.
+		await userEvent.selectOptions(screen.getByLabelText('What telema-web fills'), '')
+		expect(line('Nightly digest')).toBe(`Nightly digest: ${keeps}`)
+		expect(screen.getByText('Stays behind on Dokploy: tools.')).toBeInTheDocument()
+	})
+
 	it('choosing the Dokploy project for an app sends the app, and asks no server', async () => {
 		const calls = api(move(), {
 			[`GET ${W}/imports`]: { body: { moves: [] } },

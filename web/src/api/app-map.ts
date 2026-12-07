@@ -15,6 +15,8 @@ export interface MapPart {
 	 * engine, file storage, or a proxy in front of the app (partRole in app_map_handlers.go).
 	 */
 	role: 'web' | 'worker' | 'job' | 'database' | 'cache' | 'search' | 'files' | 'proxy'
+	/** A database Stackstead runs: its engine (postgres, mariadb, mysql, redis, valkey). */
+	engine?: string
 	/** How many copies it is set to run. */
 	replicas: number
 	status: string

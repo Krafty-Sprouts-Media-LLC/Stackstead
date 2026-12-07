@@ -192,6 +192,22 @@ func mysqlPartReal(t *testing.T, image string) {
 	if lb := p.root(t, "SELECT @@log_bin"); lb != "0" {
 		t.Errorf("log_bin = %q, want off", lb)
 	}
+	// Its numbers, read as the dashboard shows them (decision 0020 section 7).
+	var sample *proto.DatabaseSample
+	for _, x := range p.r.DatabaseStats(ctx) {
+		if x.ServiceID == p.part.ID {
+			sample = &x
+		}
+	}
+	if sample == nil {
+		t.Fatal("no numbers read")
+	}
+	if v := sample.Values; v["max_connections"] <= 0 || v["connections"] < 0 || v["size_bytes"] < 0 || v["cache_hit_pct"] < 0 || v["cache_hit_pct"] > 100 {
+		t.Errorf("numbers = %v", v)
+	}
+	if want := strings.SplitN(strings.SplitN(image, ":", 2)[1], ".", 2)[0]; !strings.HasPrefix(sample.Version, want+".") {
+		t.Errorf("version = %q", sample.Version)
+	}
 	// Root may not sign in from the network, with the right password.
 	if out, code := p.from(t, "root", p.rootPW, "", "SELECT 1"); code == 0 {
 		t.Fatalf("root signed in from the network: %s", out)

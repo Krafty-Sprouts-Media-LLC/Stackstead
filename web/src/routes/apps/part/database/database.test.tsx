@@ -240,6 +240,42 @@ describe('no Databases pages', () => {
 		})
 	}, 20_000)
 
+	it('adding a MariaDB offers its new lines, 12.3 first, and MySQL 8.4 (decision 0020)', async () => {
+		const calls = api('owner', PG, {
+			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
+		})
+		renderAt(`${SETTINGS}?sec=parts`)
+		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
+		await userEvent.click(
+			await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Database/ }),
+		)
+		const dialog = await screen.findByRole('dialog')
+		const engines = within(dialog).getByRole('radiogroup', { name: 'Engine' })
+		await userEvent.click(within(engines).getByRole('radio', { name: /MySQL/ }))
+		const mysql = within(dialog).getByRole('radiogroup', { name: 'MySQL version' })
+		expect(
+			within(mysql)
+				.getAllByRole('radio')
+				.map((r) => r.getAttribute('aria-label')),
+		).toEqual(['8.4'])
+		await userEvent.click(within(engines).getByRole('radio', { name: /MariaDB/ }))
+		const lines = within(dialog).getByRole('radiogroup', { name: 'MariaDB version' })
+		// 11.4 and 10.11 are for imports only.
+		expect(
+			within(lines)
+				.getAllByRole('radio')
+				.map((r) => r.getAttribute('aria-label')),
+		).toEqual(['12.3', '11.8'])
+		await userEvent.type(within(dialog).getByLabelText('Name'), 'shopdb')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Create database' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+			name: 'shopdb',
+			engine: 'mariadb',
+			version: '12.3',
+		})
+	}, 20_000)
+
 	it('developers add a part, but a database is only for owners and admins', async () => {
 		api('developer', PG)
 		renderAt(`${SETTINGS}?sec=parts`)
@@ -268,15 +304,52 @@ describe("how to connect, in the part's panel", () => {
 		).toBeGreaterThan(0)
 	})
 
-	it('connect steps start with downloading the command from this control server', async () => {
+	it('connect steps start with installing the command from this control server (#116)', async () => {
 		api('developer', { ...PG, allowDeveloperTunnel: true })
 		await openConnect()
-		const mac = await screen.findByRole('link', { name: 'macOS (Apple silicon)' })
-		expect(mac).toHaveAttribute('href', '/downloads/cli/darwin/arm64')
+		expect(
+			await screen.findByText(`curl -fsSL ${window.location.origin}/install-cli.sh | sh`),
+		).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'Windows' })).toHaveAttribute(
 			'href',
 			'/downloads/cli/windows/amd64',
 		)
+	})
+
+	it("says the server's reason when the person may not open another tunnel, and lists the open ones (#116)", async () => {
+		const full = 'You already have 4 database tunnels open. Close one first.'
+		const calls = api('owner', PG, {
+			[`GET ${W}/databases/d1/tunnel-check`]: { body: { allowed: false, reason: full, open: 4, max: 4 } },
+			[`GET ${W}/databases/d1/tunnels`]: {
+				body: {
+					all: true,
+					tunnels: [
+						{ id: 7, by: 'ada@example.com', from: '203.0.113.9', openedAt: new Date().toISOString() },
+					],
+				},
+			},
+		})
+		await openConnect()
+		expect(await screen.findByText(full)).toBeInTheDocument()
+		expect(await screen.findByText(/ada@example\.com, from 203\.0\.113\.9, opened/)).toBeInTheDocument()
+		expect(screen.getByText('Open tunnels')).toBeInTheDocument()
+		// Only reads: the tunnel itself is never opened from the dashboard.
+		expect(calls.some((c) => c.path.endsWith('/tunnel'))).toBe(false)
+	})
+
+	it('a developer the check refuses sees its words, not the steps', async () => {
+		api(
+			'developer',
+			{ ...PG, allowDeveloperTunnel: false },
+			{
+				[`GET ${W}/databases/d1/tunnel-check`]: {
+					body: { allowed: false, reason: FORBIDDEN, open: 0, max: 4 },
+				},
+			},
+		)
+		await openConnect()
+		expect(await screen.findByText(FORBIDDEN)).toBeInTheDocument()
+		expect(screen.queryByText('stackstead db connect app-db')).not.toBeInTheDocument()
 	})
 
 	it('viewers cannot connect from their computer, nor reveal the password', async () => {

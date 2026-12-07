@@ -5,6 +5,29 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
+## [1.9.1] - 2026-12-06
+
+Move an app to another server. Update with the **Update** button; helpers update themselves. Read **Before you update** first.
+
+### Before you update
+- **Both servers in a move need 1.9.1 helpers.** An older helper is refused with words that say so.
+- **You need a backup storage** that is not on the server the app leaves: the data travels through it.
+
+### Moving an app
+- **Move one environment of an app to another of your servers** ([#546](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/546)), owners only, with the **Move** button. Its parts, databases, volumes and addresses go together.
+- **Your data is always whole in two places.** Everything is copied through your backup storage and checked on the new server, as a restore test does, before anything switches.
+- **A short quiet time** at the end: the old server's databases are read-only and parts with a volume are stopped, so nothing written is lost. The last changes are copied, then the app switches.
+- **Visitors who still reach the old server are forwarded** to the new one for up to 14 days, while DNS catches up.
+- **The old server's copy is kept** until you remove it. Nothing is deleted by itself.
+- **Stop** ends a move at any step before the switch: the old server's quiet time ends and nothing changes where the app runs.
+- **If the quiet time ends after the switch** (rare: someone ended it by hand on the old server, or a Redis part restarted), the app is stopped on both servers and the owners are asked to keep the copy on the new server. Nothing is deleted on either server.
+- An environment with a managed MariaDB or MySQL database cannot be moved yet.
+
+### Known
+- Staying on the old server after an interrupted switch ("Keep A") is not offered yet ([#1470](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1470)). The new server's copy has all the databases' data; at most a cache's or a session store's last writes are not in it.
+
+No migrations.
+
 ## [1.9.0] - 2026-12-06
 
 MySQL and MariaDB backups you can restore, managed MariaDB and MySQL databases (first steps), and two Compose improvements: variables in commands, and schedules. Update with the **Update** button; helpers update themselves. Read **Before you update** first.

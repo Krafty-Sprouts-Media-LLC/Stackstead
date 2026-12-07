@@ -56,6 +56,24 @@ async function routes(p) {
 			.match(/services\/([^/]+)\/logs/)[1]
 		r.fulfill({ json: withIds(page(partOf(id), qOf(r), more)) })
 	})
+	// Live follows each part's stream (#962): the lines that came after the drawing's last one
+	// arrive on it; the stream closes after them and comes back, as a dropped stream does.
+	await p.route(/\/api\/v1\/workspaces\/[^/]+\/services\/([^/]+)\/logs\/stream/, (r) => {
+		const part = partOf(
+			r
+				.request()
+				.url()
+				.match(/services\/([^/]+)\/logs/)[1],
+		)
+		const had = new Set(page(part, '', 0).lines.map((l) => l.at + l.text))
+		const fresh = page(part, '', more).lines.filter((l) => !had.has(l.at + l.text))
+		const body = [
+			'retry: 500',
+			'',
+			...fresh.flatMap((l) => ['event: line', `data: ${JSON.stringify(l)}`, '']),
+		].join('\n')
+		r.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: `${body}\n` })
+	})
 	// Around: the drawing shows the lines of the same part near the one chosen; here, all of them.
 	await p.route(/\/api\/v1\/workspaces\/[^/]+\/services\/([^/]+)\/logs\/around/, (r) => {
 		const id = r

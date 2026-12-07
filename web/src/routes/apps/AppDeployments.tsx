@@ -21,7 +21,7 @@ import { PageSum } from '@/components/page-sum'
 import { EVERY_PART, PartPick, type PickPart } from '@/components/part-pick'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { useWidth } from '@/hooks/use-width'
-import { when, zoneName } from '@/lib/format'
+import { when, whenIn, zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { versionLabel } from '@/lib/version'
 import {
@@ -378,7 +378,7 @@ function LiveVersion({ e }: { e: Entry }) {
 
 /** The chosen deploy's title: the commit's message, the tag · short digest, or what a rollback restored. */
 function DetailTitle({ e }: { e: Entry }) {
-	const rb = rollbackLine(e, when)
+	const rb = rollbackLine(e, whenIn)
 	if (rb) return <>{rb}</>
 	if (e.commit) return <>{e.commitMessage}</>
 	if (e.label) return <>{e.label}</>
@@ -479,7 +479,7 @@ function Detail({
 						{e.source === 'git'
 							? 'Built here from Git.'
 							: p.before
-								? `${names(p)} kept the ${when(p.before.at)} version.`
+								? `${names(p)} kept the ${whenIn(p.before.at)} version.`
 								: `Nothing was live for ${names(p)} before, so it is not running.`}
 					</span>
 				</p>
@@ -576,7 +576,7 @@ function Detail({
 				<div data-v7="d7-confirm" className="mt-3.5 rounded-12 bg-fill px-4 py-3.5 text-ui">
 					<p data-v7="d7-confirm-q">
 						<b className="font-semibold">
-							Roll {appName} back to the {when(e.createdAt)} deploy?
+							Roll {appName} back to the {whenIn(e.createdAt)} deploy?
 						</b>
 					</p>
 					<dl data-v7="d7-confirm-dl" className="mt-2 grid gap-1.5">
