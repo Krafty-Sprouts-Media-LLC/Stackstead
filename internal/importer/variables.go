@@ -29,10 +29,10 @@ var reference = regexp.MustCompile(`\$\{\{\s*(project|environment|vault)\.([A-Za
 // is kept as written, across lines too; an unquoted value ends at the line
 // or at " #", a comment. Blank lines and # lines are skipped.
 //
-// A name is what dotenv reads as one (envName). A line whose text before
-// "=" is not, such as a line of a PEM or a JSON pasted without quotes, or a
-// base64 line ending in "==", is skipped and only counted in skipped: its text can be most of a secret,
-// so it is never kept as a name or shown.
+// A line of a PEM, a JSON or other text pasted without quotes can look like
+// NAME=value, and its "name" can be most of a secret, so only what is surely
+// a name is kept (isName); any other line is skipped, only counted in
+// skipped, and never kept as a name or shown.
 func parseEnv(text string) (names []string, values map[string]string, skipped int) {
 	values = map[string]string{}
 	text = strings.ReplaceAll(text, "\r\n", "\n")
@@ -50,8 +50,7 @@ func parseEnv(text string) (names []string, values map[string]string, skipped in
 			continue
 		}
 		k = strings.TrimSpace(strings.TrimPrefix(k, "export "))
-		// "NAME==" is a base64 line's padding, not a name and its value.
-		if !envName.MatchString(k) || (v != "" && strings.Trim(v, "=") == "") {
+		if !isName(k, v) {
 			text = rest
 			skipped++
 			continue
@@ -91,6 +90,27 @@ func parseEnv(text string) (names []string, values map[string]string, skipped in
 
 // envName is a variable name as dotenv reads one.
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
+
+// isName reports whether k, before "=" with v after it, is surely a
+// variable's name and not a line of pasted text:
+//   - what dotenv reads as a name (envName), at most 64 characters (a PEM's
+//     body lines are 64);
+//   - not base64 padding: "NAME==" has a value of only "=";
+//   - with an empty value, single-case (APP_DEBUG=, database_url=): a
+//     base64 line ending in one "=" (mixed case) reads as an empty variable.
+func isName(k, v string) bool {
+	if len(k) > 64 || !envName.MatchString(k) {
+		return false
+	}
+	val := strings.TrimSpace(v)
+	if val != "" && strings.Trim(val, "=") == "" {
+		return false
+	}
+	if val == "" || strings.HasPrefix(val, "#") {
+		return k == strings.ToUpper(k) || k == strings.ToLower(k)
+	}
+	return true
+}
 
 // UnreadLines counts the lines of env text that are not a variable: no
 // "=", or text before it that is no name. Only the count is ever said.
