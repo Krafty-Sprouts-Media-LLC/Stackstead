@@ -21,6 +21,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/logkeep"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/sftpd"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -34,6 +35,7 @@ commands:
   run       stay connected to the control server [--state DIR]
   names     answer app names for the web proxy (the stackstead-names service) [--table PATH]
   files     file operation inside a volume (run by the helper's Files container only)
+  sftp      SFTP for one volume (run by the helper's SFTP container only)
   move end  end a move's quiet time on this server, when Stackstead cannot (as root) [--state DIR]
   version   print the version
 `
@@ -64,6 +66,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "files":
 		// Runs inside the helper's short-lived Files container, not on the host.
 		return agent.RunFilesCommand(args[1:], os.Stdin, stdout, stderr)
+	case "sftp":
+		// Runs inside the helper's SFTP container for one volume (#815).
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return sftpd.Main(ctx, args[1:], stdout, stderr)
 	default:
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], usage)
 		return 2

@@ -717,7 +717,7 @@ view measures volumes. Nothing is removed by itself.
   changes nothing but marks that A took the switch. A commit refused for a
   reason that says nothing of the quiet time (A could not keep it on disk)
   is tried again on the next round.
-- **One choice in 1.9.1: Keep B** (owner, 2026-12-06, after #1433's third
+- **One choice in 1.9.2: Keep B** (owner, 2026-12-06, after #1433's third
   review). It keeps the copy on B and A's volumes as the old copy, and
   ends A's lease with an undo, asked until A answers (A's parts are gone
   for good there, so nothing is left to give back). Keep A is refused

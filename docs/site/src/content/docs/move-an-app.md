@@ -8,7 +8,7 @@ description: Move one environment of an app to another server through your backu
 ## Before you start
 
 - Moves are for **owners**.
-- Both servers must be connected, with helpers of 1.9.1 or later.
+- Both servers must be connected, with helpers of 1.9.2 or later.
 - You need a [backup storage](/backups/) that is not on the server the app leaves. The data travels through it.
 - One environment moves at a time. While it moves, it is locked: no deploys, restores or other changes.
 

@@ -758,6 +758,10 @@
 		}
 	}
 }
+/* The SFTP card's terms beside their values (redesign/v7 .f7-sftp dl div). */
+@utility grid-cols-sftp {
+	grid-template-columns: 56px minmax(0, 1fr);
+}
 @utility grid-cols-rail {
 	grid-template-columns: var(--rail-choices) minmax(0, 1fr);
 }

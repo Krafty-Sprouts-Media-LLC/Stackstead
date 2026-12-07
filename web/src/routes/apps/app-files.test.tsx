@@ -379,3 +379,109 @@ describe('Files, rendered', () => {
 		expect(screen.getByText('Its data is in its databases, which Backups keep.')).toBeInTheDocument()
 	})
 })
+
+describe('the SFTP card (#815)', () => {
+	const SFTP = `${W}/services/web/files/sftp?volume=media`
+	const off = {
+		on: false,
+		canTurn: true,
+		helper: true,
+		host: '203.0.113.9',
+		readOnly: false,
+		lasts: '7 days',
+		runsAs: 'the owner of the volume’s top folder, with no other rights',
+		firewall: 'Docker opens the port only while SFTP is on.',
+	}
+	const on = {
+		...off,
+		on: true,
+		port: 2222,
+		user: 'web-media',
+		auth: 'key',
+		until: '2026-12-13T12:00:00Z',
+		hostKey: 'SHA256:abc',
+		running: true,
+	}
+
+	it('is off, as drawn, and an admin turns it on and gets the key once', async () => {
+		const calls = api('admin', {
+			[`GET ${SFTP}`]: { body: off },
+			[`POST ${SFTP}`]: {
+				status: 201,
+				body: { sftp: on, privateKey: '-----BEGIN OPENSSH PRIVATE KEY-----\nx\n' },
+			},
+		})
+		renderAt('/w1/apps/p1/files')
+		const card = (await screen.findByText(/For FileZilla or a script/)).closest(
+			'[data-v7="f7-sftp"]',
+		) as HTMLElement
+		expect(within(card).getByText('Off')).toBeInTheDocument()
+		expect(card.textContent).toContain('SFTP for media')
+		await userEvent.click(within(card).getByRole('button', { name: 'Turn on for 7 days' }))
+		expect(calls.find((c) => c.method === 'POST' && c.path === SFTP)?.body).toEqual({ auth: 'key' })
+		expect(await screen.findByRole('button', { name: 'Download the key' })).toBeInTheDocument()
+		expect(screen.getByText(/keeps only its public half/)).toBeInTheDocument()
+		expect(within(card).getByText('On until Dec 13')).toBeInTheDocument()
+		for (const t of ['203.0.113.9', '2222', 'web-media', 'Your SSH key', 'SHA256:abc'])
+			expect(within(card).getByText(t)).toBeInTheDocument()
+		expect(toasts()).toContainEqual([
+			'SFTP on for media',
+			'Until Dec 13. Every login and change is in Activity.',
+		])
+	})
+
+	it('shows a password once when asked for one', async () => {
+		api('owner', {
+			[`GET ${SFTP}`]: { body: off },
+			[`POST ${SFTP}`]: {
+				status: 201,
+				body: { sftp: { ...on, auth: 'password' }, password: 'Pw24charactersAreHere234' },
+			},
+		})
+		renderAt('/w1/apps/p1/files')
+		await userEvent.click(await screen.findByRole('button', { name: 'or with a password' }))
+		expect(await screen.findByText('Pw24charactersAreHere234')).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Copy the password' })).toBeInTheDocument()
+	})
+
+	it('turns off at once, saying who was disconnected', async () => {
+		let state: unknown = on
+		const calls = api('admin', {
+			[`GET ${SFTP}`]: () => ({ body: state }),
+			[`DELETE ${SFTP}`]: () => {
+				state = off
+				return { body: { ok: true } }
+			},
+		})
+		renderAt('/w1/apps/p1/files')
+		await userEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === SFTP)).toBe(true))
+		expect(await screen.findByRole('button', { name: 'Turn on for 7 days' })).toBeInTheDocument()
+		expect(toasts()).toContainEqual(['SFTP off for media', 'Anyone connected was disconnected.'])
+	})
+
+	it('says plainly when the server may still answer after turning off', async () => {
+		const closing =
+			"The server's helper is not connected, so SFTP may still answer there until it connects again. It ends by itself at 13 Dec 12:00 UTC."
+		api('admin', {
+			[`GET ${SFTP}`]: { body: on },
+			[`DELETE ${SFTP}`]: { body: { ok: true, sftp: { ...off, closing } } },
+		})
+		renderAt('/w1/apps/p1/files')
+		await userEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
+		const card = (await screen.findByText(/For FileZilla or a script/)).closest(
+			'[data-v7="f7-sftp"]',
+		) as HTMLElement
+		expect(within(card).getByRole('alert')).toHaveTextContent(closing)
+		expect(toasts()).toContainEqual(['SFTP off for media', closing])
+	})
+
+	it('gives a developer no buttons, and says when the server has not started it', async () => {
+		api('developer', {
+			[`GET ${SFTP}`]: { body: { ...on, canTurn: false, running: false, problem: 'port 2222 is taken' } },
+		})
+		renderAt('/w1/apps/p1/files')
+		expect(await screen.findByText(/Not running on the server yet: port 2222 is taken/)).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull()
+	})
+})
