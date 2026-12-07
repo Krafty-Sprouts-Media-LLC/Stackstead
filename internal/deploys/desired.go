@@ -67,6 +67,7 @@ func toDesired(s services.Service, image string, st services.Settings, res varia
 		OneCopyAtATime: st.OneCopyAtATime, Schedule: st.Schedule, Auth: auth,
 		Health: proto.HealthCheck{Kind: st.Health.Kind, Path: st.Health.Path, Port: st.Health.Port, Command: st.Health.Command, Timeout: st.Health.Timeout.Duration},
 	}
+	d.ManagedDatabase = s.Kind == services.KindDatabase
 	if s.Kind == services.KindDatabase {
 		d.OneCopyAtATime, d.Replicas = true, 1
 		// MariaDB and MySQL run with options from their line and memory

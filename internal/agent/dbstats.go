@@ -126,8 +126,10 @@ func (r *Reconciler) DatabaseStats(ctx context.Context) []proto.DatabaseSample {
 		if err != nil || len(vals) == 0 {
 			continue
 		}
-		// Not during a move's quiet time, which keeps the database as it is.
-		if _, _, held := r.underLease(s.ID); engine == "postgres" && !m.vector && proto.PGVectorImage(s.Image) && !held {
+		// Not during a move's quiet time, which keeps the database as it is, and
+		// only in a database part Stackstead manages: never in an app's own
+		// container that happens to run the pgvector image (#1494).
+		if _, _, held := r.underLease(s.ID); engine == "postgres" && s.ManagedDatabase && !m.vector && proto.PGVectorImage(s.Image) && !held {
 			vctx, cancel := context.WithTimeout(ctx, dbStatsTimeout)
 			m.vector = makeVector(vctx, ex, name, user, db) == nil
 			cancel()

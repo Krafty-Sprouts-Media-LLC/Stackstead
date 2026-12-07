@@ -36,3 +36,17 @@ func TestPausedServiceNotWanted(t *testing.T) {
 		t.Fatal("a paused database is still wanted")
 	}
 }
+
+// #1494: only a database part is marked as Stackstead's own, so the helper
+// never makes pgvector's extension in an app that runs the pgvector image.
+func TestOnlyDatabasePartsAreManaged(t *testing.T) {
+	st := services.Defaults()
+	app := services.Service{ID: uuid.New(), Name: "vectors", Kind: services.KindApp}
+	if toDesired(app, "pgvector/pgvector:pg18", st, variables.Resolved{}, nil).ManagedDatabase {
+		t.Fatal("an app running the pgvector image is marked as a managed database")
+	}
+	db := services.Service{ID: uuid.New(), Name: "db", Kind: services.KindDatabase}
+	if !toDesired(db, "pgvector/pgvector:pg18", st, variables.Resolved{}, nil).ManagedDatabase {
+		t.Fatal("a database part is not marked")
+	}
+}

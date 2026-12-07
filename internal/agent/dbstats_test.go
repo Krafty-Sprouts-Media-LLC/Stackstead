@@ -224,8 +224,11 @@ func TestPGVectorExtensionMadeWhereItsImageRuns(t *testing.T) {
 	des := proto.Desired{Revision: 1, Networks: []proto.Network{{Name: "ss-env"}}, Services: []proto.DesiredService{
 		{ID: "pg1", Name: "db", Image: "postgres:18@sha256:aa", Network: "ss-env", Replicas: 1,
 			Env: map[string]string{"POSTGRES_USER": "shop", "POSTGRES_DB": "orders"}},
-		{ID: "vec1", Name: "search", Image: "pgvector/pgvector:pg18-trixie@sha256:bb", Network: "ss-env", Replicas: 1,
+		{ID: "vec1", Name: "search", Image: "pgvector/pgvector:pg18-trixie@sha256:bb", Network: "ss-env", Replicas: 1, ManagedDatabase: true,
 			Env: map[string]string{"POSTGRES_USER": "tc", "POSTGRES_DB": "temecms"}},
+		// An app of its own on the same image: never touched (#1494).
+		{ID: "app1", Name: "vectors", Image: "pgvector/pgvector:pg18-trixie@sha256:bb", Network: "ss-env", Replicas: 1,
+			Env: map[string]string{"POSTGRES_USER": "mine", "POSTGRES_DB": "mine"}},
 	}}
 	if err := r.Apply(context.Background(), des); err != nil {
 		t.Fatal(err)

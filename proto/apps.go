@@ -142,20 +142,24 @@ type DesiredService struct {
 	// KeepVolumes are anonymous volumes this part adopted before and no
 	// longer mounts (Don't keep, #227): a copy holding one is never removed
 	// with its anonymous volumes.
-	KeepVolumes    []string          `json:"keepVolumes,omitempty"`
-	Ports          []PublishedPort   `json:"ports,omitempty"`
-	Network        string            `json:"network"`
-	Aliases        []string          `json:"aliases,omitempty"`
-	Replicas       int               `json:"replicas"`
-	CPU            float64           `json:"cpu,omitempty"`         // cores; 0 is no limit
-	MemoryBytes    int64             `json:"memoryBytes,omitempty"` // 0 is no limit
-	ShmBytes       int64             `json:"shmBytes,omitempty"`    // /dev/shm; 0 is Docker's 64 MB (#761)
-	User           string            `json:"user,omitempty"`        // runs as this user, not the image's (#731)
-	Health         HealthCheck       `json:"health"`
-	StopGrace      time.Duration     `json:"stopGrace"`
-	Labels         map[string]string `json:"labels,omitempty"`
-	OneCopyAtATime bool              `json:"oneCopyAtATime,omitempty"`
-	Schedule       string            `json:"schedule,omitempty"` // 5-field cron; set means a scheduled job
+	KeepVolumes []string          `json:"keepVolumes,omitempty"`
+	Ports       []PublishedPort   `json:"ports,omitempty"`
+	Network     string            `json:"network"`
+	Aliases     []string          `json:"aliases,omitempty"`
+	Replicas    int               `json:"replicas"`
+	CPU         float64           `json:"cpu,omitempty"`         // cores; 0 is no limit
+	MemoryBytes int64             `json:"memoryBytes,omitempty"` // 0 is no limit
+	ShmBytes    int64             `json:"shmBytes,omitempty"`    // /dev/shm; 0 is Docker's 64 MB (#761)
+	User        string            `json:"user,omitempty"`        // runs as this user, not the image's (#731)
+	Health      HealthCheck       `json:"health"`
+	StopGrace   time.Duration     `json:"stopGrace"`
+	Labels      map[string]string `json:"labels,omitempty"`
+	// ManagedDatabase says the service is a database part Stackstead itself
+	// manages, so the helper may make things in it as a superuser (pgvector's
+	// extension, #1494). It is left out of SpecHash, so it changes no version.
+	ManagedDatabase bool   `json:"managedDatabase,omitempty"`
+	OneCopyAtATime  bool   `json:"oneCopyAtATime,omitempty"`
+	Schedule        string `json:"schedule,omitempty"` // 5-field cron; set means a scheduled job
 	// Preview: a pull request's preview (#1306). It runs only on its
 	// preview network behind the helper's walls, with PreviewPids
 	// processes, PreviewResolvers and no published port; the helper
@@ -176,6 +180,7 @@ type DesiredService struct {
 func SpecHash(s DesiredService) string {
 	s.Replicas = 0
 	s.Auth = nil
+	s.ManagedDatabase = false
 	b, _ := json.Marshal(s) // map keys are sorted, so the hash is stable
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:4])
