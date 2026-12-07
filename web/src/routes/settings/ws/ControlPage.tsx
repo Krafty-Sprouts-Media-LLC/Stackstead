@@ -41,12 +41,13 @@ import { OwnLogs } from '@/routes/servers/OwnLogs'
 import { version } from '@/routes/servers/parts'
 import { serversQuery } from '@/routes/servers/queries'
 import { controlQuery } from '@/routes/settings/ControlSettings'
+import { ControlActivity } from '@/routes/settings/ws/ControlActivity'
 import { ControlCharts } from '@/routes/settings/ws/ControlCharts'
 import { type ControlSection, ControlSettingsPane } from '@/routes/settings/ws/ControlServerSettings'
 import { useCurrentWorkspace } from '@/workspace'
 
 /** The control server's tabs: it has no Terminal until one exists. */
-export type ControlTab = 'overview' | 'logs' | 'settings'
+export type ControlTab = 'overview' | 'logs' | 'activity' | 'settings'
 
 /** Update now: starts the update the page offers, asking first when there is no backup to go back to. */
 function useUpdateNow(offered: string | undefined, backupSet: boolean | undefined) {
@@ -150,6 +151,8 @@ export function ControlPage({
 				tabs={[
 					['Overview', base, tab === 'overview'],
 					['Logs', `${base}/logs`, tab === 'logs'],
+					// The installation's own Activity (#1331), between Logs and Settings as drawn.
+					['Activity', `${base}/activity`, tab === 'activity'],
 					['Settings', `${base}/settings`, tab === 'settings'],
 				]}
 			/>
@@ -163,6 +166,7 @@ export function ControlPage({
 					/>
 				)}
 				{tab === 'logs' && <OwnLogs of={{ kind: 'control' }} who="control server" file="control-server" />}
+				{tab === 'activity' && <ControlActivity />}
 				{tab === 'settings' && <ControlSettingsPane section={sec ?? 'updates'} />}
 			</div>
 			{update.confirm}
