@@ -554,16 +554,30 @@ func (r *Reconciler) importPart(ctx context.Context, d mysqlImportDriver, m *pro
 			return "The read lock on the old database was lost during the copy (" + err.Error() + "), so a write may have been missed. Nothing was changed."
 		}
 	}
-	// Held stopped first, so no heal starts it between the stop and the
-	// switch; then stopped while the lock or super_read_only still holds.
-	if err := r.holdImportStopped(m.Part); err != nil {
-		return "Could not keep the old database stopped: " + err.Error()
-	}
-	if err := d.Stop(context.WithoutCancel(ctx), name, 2*time.Minute); err != nil {
-		_ = r.releaseImportHold(m.Part)
-		return hide("Could not stop the old database after the copy: " + err.Error() + ". Nothing was changed.")
+	if msg := r.stopHeldForImport(context.WithoutCancel(ctx), m.Part, name); msg != "" {
+		return hide(msg)
 	}
 	stopped = true
+	return ""
+}
+
+// stopHeldForImport holds part stopped and then stops its copy, while the
+// lock or super_read_only still holds, all under the heal lock as
+// stopForQuiet does (review of #1485, round 3). A heal that copied the held
+// list before the hold would otherwise list the containers after the stop,
+// find the copy stopped and start a fresh, writable one, which every later
+// heal leaves running as held. The stop is marked as Stackstead's own, so
+// it is not counted as a crash.
+func (r *Reconciler) stopHeldForImport(ctx context.Context, part, name string) string {
+	r.heal.Lock()
+	defer r.heal.Unlock()
+	if err := r.holdImportStopped(part); err != nil {
+		return "Could not keep the old database stopped: " + err.Error()
+	}
+	if err := r.stopOnPurpose(ctx, name, 2*time.Minute); err != nil {
+		_ = r.releaseImportHold(part)
+		return "Could not stop the old database after the copy: " + err.Error() + ". Nothing was changed."
+	}
 	return ""
 }
 

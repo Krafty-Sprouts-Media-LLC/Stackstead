@@ -15,10 +15,22 @@ type holdDocker struct {
 	mu      sync.Mutex
 	running map[string]proto.ContainerState // by name
 	started []string
+	// listed, when set, is told of the next list of every container, which
+	// then waits for gate: a heal paused after it copied the held list.
+	listed chan struct{}
+	gate   chan struct{}
 }
 
 func (d *holdDocker) ListAll(context.Context) ([]proto.ContainerState, error) {
 	d.mu.Lock()
+	if d.listed != nil {
+		listed, gate := d.listed, d.gate
+		d.listed = nil
+		d.mu.Unlock()
+		close(listed)
+		<-gate
+		d.mu.Lock()
+	}
 	defer d.mu.Unlock()
 	var out []proto.ContainerState
 	for _, c := range d.running {
@@ -28,12 +40,25 @@ func (d *holdDocker) ListAll(context.Context) ([]proto.ContainerState, error) {
 }
 
 func (d *holdDocker) List(ctx context.Context, service string) ([]proto.ContainerState, error) {
-	all, _ := d.ListAll(ctx)
+	if service == "" {
+		return d.ListAll(ctx)
+	}
+	all, _ := d.snapshot()
 	var out []proto.ContainerState
 	for _, c := range all {
 		if c.ServiceID == service {
 			out = append(out, c)
 		}
+	}
+	return out, nil
+}
+
+func (d *holdDocker) snapshot() ([]proto.ContainerState, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []proto.ContainerState
+	for _, c := range d.running {
+		out = append(out, c)
 	}
 	return out, nil
 }
@@ -63,6 +88,12 @@ func (d *holdDocker) Remove(_ context.Context, id string) error {
 }
 
 func (d *holdDocker) HasImage(context.Context, string) bool { return true }
+
+func (d *holdDocker) Logs(context.Context, string, time.Time, bool) (<-chan proto.LogLine, error) {
+	ch := make(chan proto.LogLine)
+	close(ch)
+	return ch, nil
+}
 
 // A part held stopped after a conversion's copy (review of #1485, blocker 1)
 // is not started by a heal, nor after the helper restarts; the desired
@@ -119,5 +150,62 @@ func TestImportHoldKeepsTheOldPartStopped(t *testing.T) {
 	}
 	if r2.importHeldStopped(old.ID) {
 		t.Fatal("the hold outlived the part's removal from the desired state")
+	}
+}
+
+// A heal that copied the held list before the import held the part (the
+// periodic heal, or an Apply for another app's deploy) must not find the
+// copy stopped and start a fresh, writable one (review of #1485, round 3):
+// the hold and the stop wait for the heal to finish.
+func TestImportStopWaitsForARunningHeal(t *testing.T) {
+	ctx := context.Background()
+	d := &holdDocker{fakeDockerLite: &fakeDockerLite{}, running: map[string]proto.ContainerState{}}
+	r, err := NewReconciler(d, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := proto.DesiredService{ID: "old-db", Name: "shopdb", Image: "mariadb:11.4", Replicas: 1}
+	if err := r.Apply(ctx, proto.Desired{Revision: 1, Services: []proto.DesiredService{old}}); err != nil {
+		t.Fatal(err)
+	}
+	name, err := r.runningContainer(ctx, old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	starts := len(d.started)
+
+	d.mu.Lock()
+	d.listed, d.gate = make(chan struct{}), make(chan struct{})
+	listed, gate := d.listed, d.gate
+	d.mu.Unlock()
+	healed := make(chan struct{})
+	go func() {
+		defer close(healed)
+		_ = r.Heal(ctx)
+	}()
+	<-listed // the heal has its held list, without the part
+	stopped := make(chan string)
+	go func() { stopped <- r.stopHeldForImport(ctx, old.ID, name) }()
+	select {
+	case msg := <-stopped:
+		t.Fatalf("the import stopped the part during a heal (%q)", msg)
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(gate)
+	<-healed
+	if msg := <-stopped; msg != "" {
+		t.Fatal(msg)
+	}
+	_ = r.Heal(ctx)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.started) != starts {
+		t.Fatalf("a heal started a fresh copy of the held part: %v", d.started[starts:])
+	}
+	if c := d.running[name]; c.State != "exited" {
+		t.Fatalf("the old copy is %q, want stopped", c.State)
+	}
+	if !r.importHeldStopped(old.ID) {
+		t.Fatal("the part is not held")
 	}
 }
