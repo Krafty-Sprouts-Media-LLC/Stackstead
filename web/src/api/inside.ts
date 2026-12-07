@@ -39,8 +39,10 @@ export interface ChangeWindow {
 
 /** Starting changes: opened, or too large for a snapshot (asks first). */
 export type ChangesStart =
-	| { id: string; until: string; tooLarge?: undefined }
-	| { tooLarge: true; sizeBytes: number; backupAt: string | null }
+	| { id: string; until: string; tooLarge?: undefined; noBackup?: undefined }
+	| { tooLarge: true; sizeBytes: number; backupAt: string | null; noBackup?: undefined }
+	/** MariaDB and MySQL: it follows no backup plan, so there is none to take first (decision 0020). */
+	| { noBackup: true; tooLarge?: undefined }
 
 /** A tried change: how many rows it would change, and whether the table's name is needed. */
 export interface ChangeTry {

@@ -94,12 +94,12 @@ func OpenWindow(ctx context.Context, q db.Querier, c actions.Call, serviceID uui
 }
 
 // ChangesTarget checks that the caller may start changes to the database
-// id: an owner, PostgreSQL, and nothing already open.
+// id: an owner, PostgreSQL, MariaDB or MySQL, and nothing already open.
 func ChangesTarget(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (Inside, error) {
 	if !c.Actor.Role.AtLeast(tenancy.RoleOwner) {
 		return Inside{}, ErrChangesOwnersOnly
 	}
-	in, err := LookInside(ctx, tx, c, id)
+	in, err := LookInsideForChanges(ctx, tx, c, id)
 	if err != nil {
 		return Inside{}, err
 	}
@@ -122,7 +122,7 @@ func ChangesOpen(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (
 	if !c.Actor.Role.AtLeast(tenancy.RoleOwner) {
 		return Inside{}, Window{}, ErrChangesOwnersOnly
 	}
-	in, err := LookInside(ctx, tx, c, id)
+	in, err := LookInsideForChanges(ctx, tx, c, id)
 	if err != nil {
 		return Inside{}, Window{}, err
 	}
@@ -171,7 +171,7 @@ func (c Change) NeedsTableName() bool { return c.Table != "" }
 
 // Matches reports whether typed names the table, with or without its schema.
 func (c Change) Matches(typed string) bool {
-	typed = strings.Trim(strings.TrimSpace(typed), `"`)
+	typed = strings.Trim(strings.TrimSpace(typed), "\"`")
 	if typed == "" {
 		return false
 	}
@@ -186,7 +186,11 @@ func (c Change) Matches(typed string) bool {
 // rows one statement changes can be counted; several cannot), and finds a
 // change to every row of a table.
 func ReadChange(sql string) (Change, error) {
-	masked := maskSQL(sql)
+	return readChange(sql, maskSQL)
+}
+
+func readChange(sql string, mask func(string) string) (Change, error) {
+	masked := mask(sql)
 	var stmts []string
 	for _, s := range strings.Split(masked, ";") {
 		if strings.TrimSpace(s) != "" {
@@ -226,7 +230,8 @@ func ActivitySQL(sql string) string {
 	return strings.TrimSpace(strings.ReplaceAll(maskSQL(sql), "''", "'…'"))
 }
 
-const ident = `(?:"(?:[^"]|"")+"|[\pL_][\pL\pN_$]*)`
+// ident is a table name: plain, "quoted" (PostgreSQL) or `quoted` (MariaDB, MySQL).
+const ident = `(?:"(?:[^"]|"")+"|` + "`(?:[^`]|``)+`" + `|[\pL_][\pL\pN_$]*)`
 
 var (
 	dropRe     = regexp.MustCompile(`(?i)\bdrop\s+(?:table|materialized\s+view|view)\s+(?:if\s+exists\s+)?(` + ident + `(?:\s*\.\s*` + ident + `)?)`)
@@ -271,7 +276,7 @@ func blankNames(s string) string {
 	in := false
 	for i := 0; i < len(b); i++ {
 		switch {
-		case b[i] == '"':
+		case b[i] == '"' || b[i] == '`':
 			in = !in
 		case in:
 			b[i] = 'x'
@@ -311,9 +316,12 @@ func tableName(s string) string {
 	var parts []string
 	for _, p := range strings.Split(s, ".") {
 		p = strings.TrimSpace(p)
-		if strings.HasPrefix(p, `"`) {
+		switch {
+		case strings.HasPrefix(p, `"`):
 			p = strings.ReplaceAll(strings.Trim(p, `"`), `""`, `"`)
-		} else {
+		case strings.HasPrefix(p, "`"):
+			p = strings.ReplaceAll(strings.Trim(p, "`"), "``", "`")
+		default:
 			p = strings.ToLower(p)
 		}
 		parts = append(parts, p)
@@ -434,6 +442,11 @@ func registerChangesActions(reg *actions.Registry) {
 				DatabaseID    uuid.UUID
 				SnapshotID    *uuid.UUID
 				TooLargeBytes int64
+				// MariaDB and MySQL have no snapshot: the caller takes a fresh
+				// backup first (BackedUp), or the owner said to go on when the
+				// database follows no backup plan (WithoutBackup).
+				BackedUp      bool
+				WithoutBackup bool
 			}
 			if err := c.Decode(&i); err != nil {
 				return actions.Result{}, err
@@ -455,6 +468,19 @@ func registerChangesActions(reg *actions.Registry) {
 			now := time.Now()
 			var snap string
 			switch {
+			case MySQLLike(in.Ref.Engine) && i.BackedUp:
+				at, err := NewestBackupAt(ctx, tx, c.WorkspaceID, in.Service.ID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				if at == nil || now.Sub(*at) > 30*time.Minute {
+					return actions.Result{}, actions.Invalid("Back it up first: its newest backup is not from the last 30 minutes.")
+				}
+				snap = "after a backup (" + at.UTC().Format("15:04") + " UTC)"
+			case MySQLLike(in.Ref.Engine) && i.WithoutBackup:
+				snap = "without a backup first, so going back to before them is not possible"
+			case MySQLLike(in.Ref.Engine):
+				return actions.Result{}, actions.Invalid("A backup is taken before changes are allowed.")
 			case i.SnapshotID != nil:
 				s, err := GetSnapshot(ctx, tx, c.WorkspaceID, *i.SnapshotID)
 				if err != nil || s.DatabaseID != in.Service.ID || now.Sub(s.TakenAt) > 30*time.Minute || s.RemovedAt != nil {
@@ -519,11 +545,12 @@ func registerChangesActions(reg *actions.Registry) {
 				if err := c.Decode(&i); err != nil {
 					return actions.Result{}, err
 				}
-				ch, err := ReadChange(i.SQL)
+				in, w, err := ChangesOpen(ctx, tx, c, i.DatabaseID)
 				if err != nil {
 					return actions.Result{}, err
 				}
-				in, w, err := ChangesOpen(ctx, tx, c, i.DatabaseID)
+				// Read by its own engine's quoting: MariaDB and MySQL quote strings in "..." too.
+				ch, err := ReadChangeFor(in.Ref.Engine, i.SQL)
 				if err != nil {
 					return actions.Result{}, err
 				}
@@ -533,7 +560,7 @@ func registerChangesActions(reg *actions.Registry) {
 				return actions.Result{
 					Output: map[string]any{"serverId": in.ServerID, "ref": in.Ref, "name": in.Service.Name, "table": ch.Table, "until": w.Until},
 					Activity: activity.Entry{
-						Summary:    fmt.Sprintf(says, in.Service.Name, ActivitySQL(i.SQL)),
+						Summary:    fmt.Sprintf(says, in.Service.Name, ActivitySQLFor(in.Ref.Engine, i.SQL)),
 						TargetKind: "service", TargetID: in.Service.ID.String(),
 					},
 				}, nil
@@ -579,7 +606,7 @@ func registerChangesActions(reg *actions.Registry) {
 			}
 			// Where to stop a change still running (the caller sends the stop).
 			out := map[string]any{"ended": true}
-			if in, err := LookInside(ctx, tx, c, s.ID); err == nil {
+			if in, err := LookInsideForChanges(ctx, tx, c, s.ID); err == nil {
 				out["serverId"], out["ref"] = in.ServerID, in.Ref
 			}
 			return actions.Result{
@@ -697,4 +724,81 @@ func backupWords(at *time.Time) string {
 		return "nothing: it has no backup yet"
 	}
 	return "its newest backup, from " + at.UTC().Format("2 Jan 15:04") + " UTC"
+}
+
+// maskMySQL is maskSQL by MariaDB's and MySQL's rules: '...' and "..." are
+// both strings, a backslash escapes inside them, and `...` is a name (#96
+// review: a password in "..." reached Activity under PostgreSQL's rules).
+// Comments are blanked as maskSQL does; Database changes refuses them anyway.
+func maskMySQL(s string) string {
+	var b strings.Builder
+	r := []rune(s)
+	for i := 0; i < len(r); i++ {
+		switch c := r[i]; {
+		case c == '-' && i+1 < len(r) && r[i+1] == '-', c == '#':
+			for i < len(r) && r[i] != '\n' {
+				i++
+			}
+			b.WriteRune(' ')
+		case c == '/' && i+1 < len(r) && r[i+1] == '*':
+			for i += 2; i < len(r) && (r[i] != '*' || i+1 >= len(r) || r[i+1] != '/'); i++ {
+			}
+			i++
+			b.WriteRune(' ')
+		case c == '\'' || c == '"':
+			for i++; i < len(r); i++ {
+				if r[i] == '\\' {
+					i++
+					continue
+				}
+				if r[i] == c {
+					if i+1 < len(r) && r[i+1] == c {
+						i++
+						continue
+					}
+					break
+				}
+			}
+			b.WriteString("''")
+		case c == '`':
+			b.WriteRune(c)
+			for i++; i < len(r); i++ {
+				b.WriteRune(r[i])
+				if r[i] == '`' {
+					if i+1 < len(r) && r[i+1] == '`' {
+						i++
+						b.WriteRune('`')
+						continue
+					}
+					break
+				}
+			}
+		default:
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}
+
+// maskFor is the mask for a database's engine.
+func maskFor(engine string) func(string) string {
+	if MySQLLike(engine) {
+		return maskMySQL
+	}
+	return maskSQL
+}
+
+// ReadChangeFor is ReadChange by the quoting rules of the database's engine.
+func ReadChangeFor(engine, sql string) (Change, error) {
+	return readChange(sql, maskFor(engine))
+}
+
+// ActivitySQLFor is ActivitySQL by the quoting rules of the database's engine.
+func ActivitySQLFor(engine, sql string) string {
+	sql = strings.TrimSpace(sql)
+	mask := maskFor(engine)
+	if !secretWords.MatchString(mask(sql)) && !secretWords.MatchString(sql) {
+		return sql
+	}
+	return strings.TrimSpace(strings.ReplaceAll(mask(sql), "''", "'…'"))
 }

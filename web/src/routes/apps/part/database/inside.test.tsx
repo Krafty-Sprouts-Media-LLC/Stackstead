@@ -205,3 +205,38 @@ describe('Look inside', () => {
 		expect(screen.queryByLabelText('Change in SQL')).not.toBeInTheDocument()
 	})
 })
+
+// MariaDB and MySQL (decision 0020; owner, 2026-12-07): Look inside holds
+// only Change data, which takes a backup first, and asks when the database
+// follows no backup plan.
+describe('Look inside a MariaDB database', () => {
+	const showMy = () =>
+		render(
+			<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+				<TooltipProvider>
+					<InsidePanel ws="w1" id="pg" title="Shop’s MariaDB" owner mysql open onOpenChange={() => {}} />
+				</TooltipProvider>
+			</QueryClientProvider>,
+		)
+
+	it('shows only Change data, and asks before going on without a backup', async () => {
+		let asked = 0
+		const calls = mockApi({
+			[`GET ${I}/changes`]: { body: { window: null } },
+			[`POST ${I}/changes`]: (b) => {
+				asked++
+				return (b as { goOnWithoutSnapshot?: boolean } | undefined)?.goOnWithoutSnapshot
+					? { body: { id: 'w', until: at(14, 32) } }
+					: { body: { noBackup: true } }
+			},
+		})
+		showMy()
+		expect(await screen.findByText(/Takes a backup first/)).toBeInTheDocument()
+		expect(screen.queryByText('Tables, largest first')).not.toBeInTheDocument()
+		expect(calls.some((c) => c.path.endsWith('/tables'))).toBe(false)
+		await userEvent.click(screen.getByRole('button', { name: 'Allow changes for 15 minutes' }))
+		expect(await screen.findByText(/follows no backup plan/)).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Go on without a backup' }))
+		await vi.waitFor(() => expect(asked).toBe(2))
+	})
+})

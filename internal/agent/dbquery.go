@@ -94,6 +94,30 @@ func (r *Reconciler) dbQuery(ctx context.Context, j proto.Job) proto.JobResult {
 		res.DBQuery = &proto.DBQueryResult{Check: c}
 		return res
 	}
+	if q != nil && proto.MySQLLike(q.Database.Engine) && (q.Mode == proto.DBQueryTry || q.Mode == proto.DBQueryRun || q.Mode == proto.DBQueryStop) {
+		// Database changes in MariaDB and MySQL (decision 0020 section 3).
+		ex, ok := r.Driver.(ContainerExec)
+		if !ok {
+			return fail("This helper cannot reach into containers.")
+		}
+		name, err := r.runningContainer(ctx, q.Database.ServiceID)
+		if err != nil {
+			return fail("The database is not running, so nothing was run. Start it, then try again.")
+		}
+		if q.Mode == proto.DBQueryStop {
+			if err := stopMySQLChanges(ctx, execIn(ex, name), q.Database.Engine); err != nil {
+				return fail("Could not stop the changes running: %v", err)
+			}
+			res.DBQuery = &proto.DBQueryResult{}
+			return res
+		}
+		if app, to, held := r.underLease(q.Database.ServiceID); held {
+			res.DBQuery = &proto.DBQueryResult{Error: app + " is moving to " + to + ". Database changes open again when the move ends."}
+			return res
+		}
+		res.DBQuery = mysqlChangeQuery(ctx, ex, name, q.Database.Engine, q.SQL, q.Mode == proto.DBQueryTry, changeTimeout(q.TimeoutMs))
+		return res
+	}
 	if q == nil || q.Database.Engine != "postgres" {
 		return fail("Only a PostgreSQL database can be looked inside.")
 	}

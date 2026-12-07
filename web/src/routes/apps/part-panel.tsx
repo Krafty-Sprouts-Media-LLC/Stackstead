@@ -95,7 +95,9 @@ export function PartPanel({
 	// second, updates offered); MariaDB and MySQL have Users, Backups,
 	// Numbers, Terminal, Memory & CPU and Settings (decision 0020).
 	const pg = db && part.role === 'database' && !mysqlLike(part.engine)
-	const canLook = pg && developer
+	// MariaDB and MySQL: Look inside holds only Change data, for owners (decision 0020, owner 2026-12-07).
+	const my = db && part.role === 'database' && mysqlLike(part.engine)
+	const canLook = (pg && developer) || (my && owner)
 	const name = encodeURIComponent(part.name) + (env ? `&env=${encodeURIComponent(env)}` : '')
 	const tab = (t: string) => `/${ws}/apps/${app}/${t}?part=${name}`
 	const all: [string, string, boolean][] = db
@@ -252,7 +254,8 @@ export function PartPanel({
 				<InsidePanel
 					ws={ws}
 					id={part.id}
-					title={`${appName ?? app}’s PostgreSQL`}
+					title={`${appName ?? app}’s ${my ? (part.engine === 'mysql' ? 'MySQL' : 'MariaDB') : 'PostgreSQL'}`}
+					mysql={my}
 					owner={owner}
 					open={inside}
 					onOpenChange={setInside}
