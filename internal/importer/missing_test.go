@@ -248,6 +248,37 @@ func TestParseEnv_PastedSecretsGiveNoName(t *testing.T) {
 // A PEM's last body line ends in one "=", or is short ("Ulg="); either reads
 // as NAME= with an empty value. Neither, nor a long line, is a name; real
 // empty variables are (#1496 review).
+// A PEM's short single-case last line (QUJ=, ab9=) was still read as a name
+// (#1498): nothing between a PEM's BEGIN and END is ever a name, whether the
+// key starts on its own line or after NAME=.
+func TestParseEnv_PEMBlocksGiveNoName(t *testing.T) {
+	begin, end := "-----BEGIN "+"CERTIFICATE-----", "-----END "+"CERTIFICATE-----"
+	for _, tail := range []string{"QUJ=", "ab9=", "iko=", "Ulg="} {
+		for _, first := range []string{"KEY=" + begin, begin} {
+			text := strings.Join([]string{"A=1", first, "MIIBkTCB+wIJAKHBfpegPjMCMA0GCSqGSIb3DQEBCwUAMBExDzANBgNVBAMMBnVu", tail, end, "B=", "lower_case=x"}, "\n")
+			names, _, _ := parseEnv(text)
+			want := []string{"A", "B", "lower_case"}
+			if strings.HasPrefix(first, "KEY=") {
+				want = []string{"A", "KEY", "B", "lower_case"}
+			}
+			if !slices.Equal(names, want) {
+				t.Fatalf("tail %q, first %q: names = %q, want %q", tail, first[:4], names, want)
+			}
+		}
+	}
+	// A whole key on one line, bare or quoted over several lines, hides
+	// none of the names after it.
+	for _, text := range []string{
+		"A=1\n" + begin + "abc" + end + "\nB=2",
+		"A=1\nK=\"" + begin + "\nQUJ=\n" + end + "\"\nB=2",
+	} {
+		names, _, _ := parseEnv(text)
+		if names[0] != "A" || names[len(names)-1] != "B" || slices.Contains(names, "QUJ") {
+			t.Fatalf("%q: names = %q", text, names)
+		}
+	}
+}
+
 func TestParseEnv_SingleEqualsLinesGiveNoName(t *testing.T) {
 	chunk := "qgtzJ6GR3eqoYSW9b9UMvkBp" // mixed case, no + or /
 	full := (chunk + chunk + chunk)[:63] + "="
