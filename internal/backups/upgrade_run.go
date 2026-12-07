@@ -46,7 +46,7 @@ type upgradeWork struct {
 	// dbStopped says the database itself is held stopped (a MariaDB move
 	// copies its files).
 	dbStopped bool
-	done    func(step int, detail databases.UpgradeDetail)
+	done      func(step int, detail databases.UpgradeDetail)
 	// noLogin says the roles the move made without a login (#1290).
 	noLogin string
 }

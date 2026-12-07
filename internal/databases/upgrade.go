@@ -162,8 +162,8 @@ type RehearsalStart struct {
 // PostgreSQL moves between major versions; MariaDB up to a newer line (#96,
 // decision 0020 section 5); MySQL runs one line, so it has none to move to.
 func movableTo(s services.Service, d Settings, version string) error {
-	switch {
-	case d.Engine == Postgres:
+	switch d.Engine {
+	case Postgres:
 		if !slices.Contains(postgresVersions, version) {
 			return actions.Invalid("PostgreSQL " + version + " is not offered. Choose " + strings.Join(postgresVersions, ", ") + ".")
 		}
@@ -174,7 +174,7 @@ func movableTo(s services.Service, d Settings, version string) error {
 			return actions.Invalid("PostgreSQL cannot move back to an older major version. " + s.Name + " runs " + d.Version + ".")
 		}
 		return nil
-	case d.Engine == MariaDB:
+	case MariaDB:
 		if !slices.Contains(proto.MariaDBVersions, version) {
 			return actions.Invalid("MariaDB " + version + " is not offered. Choose " + strings.Join(proto.MariaDBVersions, ", ") + ".")
 		}
@@ -185,7 +185,7 @@ func movableTo(s services.Service, d Settings, version string) error {
 			return actions.Invalid("MariaDB cannot move back to an older line: it does not read data files a newer version wrote. " + s.Name + " runs " + d.Version + ".")
 		}
 		return nil
-	case d.Engine == MySQL:
+	case MySQL:
 		return actions.Invalid(s.Name + " runs MySQL " + d.Version + ", the one MySQL line Stackstead offers, so it has no newer line to move to.")
 	}
 	return actions.Invalid(s.Name + " runs " + EngineName(d.Engine) + "; only PostgreSQL and MariaDB have versions to move between.")
