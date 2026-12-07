@@ -93,6 +93,19 @@ const service = (database: object) => ({
 	},
 })
 
+/** web's link to app-db, deployed: the server's read names its variable (#115). */
+const WEB_LINK = {
+	serviceId: 'a1',
+	name: 'web',
+	variable: 'DATABASE_URL',
+	plain: true,
+	deployed: true,
+	live: true,
+	linkedAt: '2026-11-01T10:00:00Z',
+}
+/** worker's link, made since its last deploy. */
+const WORKER_LINK = { ...WEB_LINK, serviceId: 'a2', name: 'worker', deployed: false, live: false }
+
 function api(role: string, database: object, extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
 	return mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
@@ -119,6 +132,7 @@ function api(role: string, database: object, extra: Record<string, Reply | ((b: 
 			body: { variables: [{ name: 'DATABASE_URL', source: 'automatic', secret: true }] },
 		},
 		[`GET ${W}/services/a2/variables`]: { body: { variables: [] } },
+		[`GET ${W}/databases/d1/links`]: { body: { links: [WEB_LINK] } },
 		[`GET ${W}/servers`]: { body: { servers: [{ id: 's1', name: 'web-01', status: 'online' }] } },
 		[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
 		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
@@ -226,6 +240,42 @@ describe('no Databases pages', () => {
 		})
 	}, 20_000)
 
+	it('adding a MariaDB offers its new lines, 12.3 first, and MySQL 8.4 (decision 0020)', async () => {
+		const calls = api('owner', PG, {
+			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
+		})
+		renderAt(`${SETTINGS}?sec=parts`)
+		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
+		await userEvent.click(
+			await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Database/ }),
+		)
+		const dialog = await screen.findByRole('dialog')
+		const engines = within(dialog).getByRole('radiogroup', { name: 'Engine' })
+		await userEvent.click(within(engines).getByRole('radio', { name: /MySQL/ }))
+		const mysql = within(dialog).getByRole('radiogroup', { name: 'MySQL version' })
+		expect(
+			within(mysql)
+				.getAllByRole('radio')
+				.map((r) => r.getAttribute('aria-label')),
+		).toEqual(['8.4'])
+		await userEvent.click(within(engines).getByRole('radio', { name: /MariaDB/ }))
+		const lines = within(dialog).getByRole('radiogroup', { name: 'MariaDB version' })
+		// 11.4 and 10.11 are for imports only.
+		expect(
+			within(lines)
+				.getAllByRole('radio')
+				.map((r) => r.getAttribute('aria-label')),
+		).toEqual(['12.3', '11.8'])
+		await userEvent.type(within(dialog).getByLabelText('Name'), 'shopdb')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Create database' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+			name: 'shopdb',
+			engine: 'mariadb',
+			version: '12.3',
+		})
+	}, 20_000)
+
 	it('developers add a part, but a database is only for owners and admins', async () => {
 		api('developer', PG)
 		renderAt(`${SETTINGS}?sec=parts`)
@@ -254,15 +304,52 @@ describe("how to connect, in the part's panel", () => {
 		).toBeGreaterThan(0)
 	})
 
-	it('connect steps start with downloading the command from this control server', async () => {
+	it('connect steps start with installing the command from this control server (#116)', async () => {
 		api('developer', { ...PG, allowDeveloperTunnel: true })
 		await openConnect()
-		const mac = await screen.findByRole('link', { name: 'macOS (Apple silicon)' })
-		expect(mac).toHaveAttribute('href', '/downloads/cli/darwin/arm64')
+		expect(
+			await screen.findByText(`curl -fsSL ${window.location.origin}/install-cli.sh | sh`),
+		).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'Windows' })).toHaveAttribute(
 			'href',
 			'/downloads/cli/windows/amd64',
 		)
+	})
+
+	it("says the server's reason when the person may not open another tunnel, and lists the open ones (#116)", async () => {
+		const full = 'You already have 4 database tunnels open. Close one first.'
+		const calls = api('owner', PG, {
+			[`GET ${W}/databases/d1/tunnel-check`]: { body: { allowed: false, reason: full, open: 4, max: 4 } },
+			[`GET ${W}/databases/d1/tunnels`]: {
+				body: {
+					all: true,
+					tunnels: [
+						{ id: 7, by: 'ada@example.com', from: '203.0.113.9', openedAt: new Date().toISOString() },
+					],
+				},
+			},
+		})
+		await openConnect()
+		expect(await screen.findByText(full)).toBeInTheDocument()
+		expect(await screen.findByText(/ada@example\.com, from 203\.0\.113\.9, opened/)).toBeInTheDocument()
+		expect(screen.getByText('Open tunnels')).toBeInTheDocument()
+		// Only reads: the tunnel itself is never opened from the dashboard.
+		expect(calls.some((c) => c.path.endsWith('/tunnel'))).toBe(false)
+	})
+
+	it('a developer the check refuses sees its words, not the steps', async () => {
+		api(
+			'developer',
+			{ ...PG, allowDeveloperTunnel: false },
+			{
+				[`GET ${W}/databases/d1/tunnel-check`]: {
+					body: { allowed: false, reason: FORBIDDEN, open: 0, max: 4 },
+				},
+			},
+		)
+		await openConnect()
+		expect(await screen.findByText(FORBIDDEN)).toBeInTheDocument()
+		expect(screen.queryByText('stackstead db connect app-db')).not.toBeInTheDocument()
 	})
 
 	it('viewers cannot connect from their computer, nor reveal the password', async () => {
@@ -307,7 +394,7 @@ describe("a database part's Settings", () => {
 	})
 
 	it('shows a link made but not deployed yet at once, with Undo', async () => {
-		// The app's map has the link; its variables only come with the next deploy.
+		// The link is made; the part has not deployed since.
 		const staged = {
 			...MAP,
 			parts: [
@@ -318,6 +405,7 @@ describe("a database part's Settings", () => {
 		const calls = api('owner', PG, {
 			[`GET ${W}/projects/p1/map?env=e1`]: { body: staged },
 			[`POST ${W}/databases/d1/link`]: { body: { ok: true } },
+			[`GET ${W}/databases/d1/links`]: { body: { links: [WEB_LINK, WORKER_LINK] } },
 		})
 		renderAt(`${SETTINGS}?part=app-db&sec=users`)
 		const linked = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
@@ -340,6 +428,7 @@ describe("a database part's Settings", () => {
 		api('owner', PG, {
 			[`GET ${W}/projects/p1/map?env=e1`]: { body: staged },
 			[`POST ${W}/databases/d1/link`]: apiError(500, 'internal', 'The server could not save it.'),
+			[`GET ${W}/databases/d1/links`]: { body: { links: [WEB_LINK, WORKER_LINK] } },
 		})
 		renderAt(`${SETTINGS}?part=app-db&sec=users`)
 		const linked = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
@@ -361,6 +450,33 @@ describe("a database part's Settings", () => {
 		expect(calls.some((c) => c.method === 'PUT')).toBe(false)
 		await userEvent.click(await screen.findByRole('button', { name: 'Allow developers' }))
 		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ allow: true })
+	})
+
+	it('admins turn pgvector on after confirming; developers only read it (#1453)', async () => {
+		const calls = api('admin', PG, { [`POST ${W}/databases/d1/pgvector`]: { body: { deploymentId: 'x1' } } })
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
+		await userEvent.click(await screen.findByRole('button', { name: 'Turn on' }, { timeout: 5000 }))
+		expect(calls.some((c) => c.path.endsWith('/pgvector'))).toBe(false)
+		const dialog = await screen.findByRole('alertdialog')
+		expect(within(dialog).getByText(/It can’t be turned off after/)).toBeInTheDocument()
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Turn on' }))
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/pgvector'))).toBe(true),
+		)
+	})
+
+	it('developers see pgvector Off, without Turn on', async () => {
+		api('developer', PG)
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
+		expect(await screen.findByText('PostgreSQL 17', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument()
+	})
+
+	it('pgvector on shows On, with nothing to turn off', async () => {
+		api('owner', { ...PG, extensions: ['pgvector'] })
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
+		expect(await screen.findByText('PostgreSQL 17 with pgvector', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument()
 	})
 
 	it('developers do not see the version change', async () => {
@@ -432,6 +548,69 @@ describe("a database part's Settings", () => {
 		await userEvent.click(screen.getByRole('radio', { name: '18' }))
 		await userEvent.click(screen.getByRole('button', { name: 'Try on a copy' }))
 		await waitFor(() => expect(asked).toEqual({ version: '18' }))
+	})
+
+	it('moves MariaDB only up to a newer line, tried on a copy first (#96)', async () => {
+		let asked: unknown
+		api(
+			'owner',
+			{ engine: 'mariadb', version: '11.4' },
+			{
+				[`POST ${W}/databases/d1/upgrade`]: (b) => {
+					asked = b
+					return { status: 202, body: { trying: true, from: '11.4', to: '12.3' } }
+				},
+				[`GET ${W}/services/d1/upgrade`]: {
+					body: {
+						run: {
+							id: 'r1',
+							kind: 'rehearsal',
+							from: '11.4',
+							to: '12.3',
+							state: 'passed',
+							rowsMatch: true,
+							queriesMatch: true,
+							tables: 9,
+							took: 60000,
+							differences: [],
+							reason: '',
+							startedAt: '2026-12-07T08:00:00Z',
+							endedAt: '2026-12-07T08:01:00Z',
+							keptUntil: null,
+							wentBackAt: null,
+							canGoBack: false,
+						},
+					},
+				},
+			},
+		)
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
+		expect(
+			await screen.findByText(
+				'MariaDB 12.3 tried on a copy: the same rows in all 9 tables and the same answers. The move took about a minute.',
+				{},
+				{ timeout: 5000 },
+			),
+		).toBeInTheDocument()
+		const lines = screen.getByRole('radiogroup', { name: 'Line' })
+		// Never down: 10.11 is not offered to an 11.4.
+		expect(
+			within(lines)
+				.getAllByRole('radio')
+				.map((r) => r.getAttribute('aria-label')),
+		).toEqual(['12.3', '11.8', '11.4'])
+		await userEvent.click(within(lines).getByRole('radio', { name: '12.3' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Try on a copy' }))
+		await waitFor(() => expect(asked).toEqual({ version: '12.3' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Upgrade now' }))
+		expect(await screen.findByText('Upgrade app-db to MariaDB 12.3?')).toBeInTheDocument()
+	})
+
+	it('MySQL has no line to move to', async () => {
+		api('owner', { engine: 'mysql', version: '8.4' })
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
+		expect(await screen.findByText('MySQL 8.4', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Try on a copy' })).not.toBeInTheDocument()
 	})
 
 	const RUN = {
@@ -546,6 +725,40 @@ describe("a database part's Settings", () => {
 		expect(within(dialog).getByText(/Anything written since is lost/)).toBeInTheDocument()
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Go back' }))
 		await waitFor(() => expect(went).toBe(true))
+	})
+
+	it('asks with the server’s words before a lower Redis limit deletes keys, and sends the yes (#116 review)', async () => {
+		const words =
+			'app-db holds 500 MB now. Under a 64 MB limit it deletes keys (allkeys-lru) until it fits: about 436 MB goes, and only a backup brings it back.'
+		const sent: unknown[] = []
+		api(
+			'owner',
+			{
+				engine: 'redis',
+				version: '8',
+				redis: { maxmemoryBytes: 512 << 20, policy: 'allkeys-lru', persistence: 'rdb' },
+			},
+			{
+				[`PUT ${W}/databases/d1/redis`]: (b) => {
+					sent.push(b)
+					return (b as { confirm?: boolean }).confirm
+						? { body: { deploymentId: 'x1' } }
+						: apiError(422, 'invalid', `${words} Confirm to apply.`)
+				},
+			},
+		)
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
+		await userEvent.click(
+			await screen.findByRole('combobox', { name: 'app-db: Redis memory limit' }, { timeout: 5000 }),
+		)
+		await userEvent.click(await screen.findByRole('option', { name: '64 MB' }))
+		const dialog = await screen.findByRole('alertdialog')
+		expect(within(dialog).getByText(words)).toBeInTheDocument()
+		expect(sent).toEqual([{ maxmemoryBytes: 64 << 20 }])
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+		await waitFor(() =>
+			expect(sent).toEqual([{ maxmemoryBytes: 64 << 20 }, { maxmemoryBytes: 64 << 20, confirm: true }]),
+		)
 	})
 
 	it('shows Redis settings for a Redis part, and no version change', async () => {

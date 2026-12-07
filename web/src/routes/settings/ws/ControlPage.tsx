@@ -34,7 +34,7 @@ import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
 import { Tabs } from '@/components/tabs'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { ago, gb, whenDay } from '@/lib/format'
+import { ago, gb, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { serverState } from '@/routes/servers/head'
 import { OwnLogs } from '@/routes/servers/OwnLogs'
@@ -100,7 +100,7 @@ export function ControlPage({
 	if (u) {
 		checks.push(['Helper', 'ok', `Stackstead ${version(u.running)}`])
 		if (u.checkError) checks.push(['Updates', 'warn', u.checkError])
-		else if (u.last?.outcome === 'updated') checks.push(['Updates', 'ok', `Installed ${whenDay(u.last.at)}`])
+		else if (u.last?.outcome === 'updated') checks.push(['Updates', 'ok', `Installed ${when(u.last.at)}`])
 		else if (u.checkedAt) checks.push(['Updates', 'ok', `Checked ${ago(u.checkedAt)}`])
 	}
 	return (
@@ -246,7 +246,7 @@ function Overview({
 			id: 'backup',
 			label: 'Its own backup',
 			value: last
-				? whenDay(last).replace(/^./, (c) => c.toUpperCase())
+				? when(last).replace(/^./, (c) => c.toUpperCase())
 				: backup.data
 					? 'Not backed up yet'
 					: '—',
@@ -407,6 +407,7 @@ function Overview({
 						cols={[
 							{
 								id: 'server',
+								role: 'name',
 								h: 'Server',
 								w: 'minmax(160px, 1.2fr)',
 								cell: (s) => (
@@ -454,6 +455,7 @@ function Overview({
 							},
 							{
 								id: 'open',
+								role: 'end',
 								h: '',
 								hLabel: 'Open',
 								w: '40px',

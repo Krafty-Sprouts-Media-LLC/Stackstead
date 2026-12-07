@@ -39,6 +39,7 @@ func (s *server) mountServers(h func(string, http.HandlerFunc)) {
 	// Owners switch terminals on or off for a server; off closes every
 	// terminal open on it (Phase 9).
 	h("PUT /api/v1/workspaces/{ws}/servers/{id}/terminals", ws(s.setServerTerminals))
+	h("PUT /api/v1/workspaces/{ws}/servers/{id}/control-apps", ws(s.setServerControlApps))
 	// 202: the helper restarts the web proxy, and Activity says how it went.
 	h("POST /api/v1/workspaces/{ws}/servers/{id}/proxy/restart", ws(func(w http.ResponseWriter, r *http.Request) {
 		s.execWithServerStatus(w, r, "server.proxy.restart", nil, http.StatusAccepted)
@@ -97,6 +98,12 @@ func (s *server) serverJSON(ctx context.Context, x servers.Server, latest *proto
 		}
 	}
 	out["terminalsOn"] = x.TerminalsOn
+	// The control server's own machine takes apps only on an instance
+	// admin's word (#1448).
+	if s.ControlMachineServer != nil && s.ControlMachineServer(x.ID) {
+		out["controlMachine"] = true
+		out["controlApps"] = x.ControlApps
+	}
 	if x.TerminalsChangedAt != nil {
 		out["terminalsChangedAt"] = x.TerminalsChangedAt
 		out["terminalsChangedBy"] = x.TerminalsChangedBy
@@ -286,6 +293,21 @@ func (s *server) setServerTerminals(w http.ResponseWriter, r *http.Request) {
 		in["on"] = *body.On
 	}
 	s.execWithServer(w, r, "server.terminals.set", in)
+}
+
+func (s *server) setServerControlApps(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		On *bool `json:"on"`
+	}
+	if err := decode(r, &body); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	in := map[string]any{}
+	if body.On != nil {
+		in["on"] = *body.On
+	}
+	s.execWithServer(w, r, "server.control_apps.set", in)
 }
 
 func (s *server) removeServer(w http.ResponseWriter, r *http.Request) {

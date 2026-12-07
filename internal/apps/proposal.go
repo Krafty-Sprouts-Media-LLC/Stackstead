@@ -87,6 +87,9 @@ type Part struct {
 	Needs []string `json:"needs,omitempty"`
 	// Planned is the Compose planner's service, kept for making the app.
 	Planned *compose.PlannedService `json:"-"`
+	// MySQL is the planner's MariaDB or MySQL database, kept for its import
+	// (decision 0020 section 7).
+	MySQL *compose.PlannedDatabase `json:"-"`
 }
 
 // madeAs is what a part is made as: a profiled part counts as kept.
@@ -121,12 +124,15 @@ type Var struct {
 
 // Proposal is what Stackstead would make from a repository.
 type Proposal struct {
-	Repo  Repo                 `json:"repo"`
-	Name  string               `json:"name"`
-	Found []string             `json:"found"`
-	Parts []Part               `json:"parts"`
-	Vars  []Var                `json:"variables"`
-	Notes []compose.ReportLine `json:"notes"`
+	// project is the stack's name an earlier docker compose up gave its
+	// volumes: the file's name:, or the repository's folder.
+	project string
+	Repo    Repo                 `json:"repo"`
+	Name    string               `json:"name"`
+	Found   []string             `json:"found"`
+	Parts   []Part               `json:"parts"`
+	Vars    []Var                `json:"variables"`
+	Notes   []compose.ReportLine `json:"notes"`
 	// ComposeFile is the Compose file that was read ("" when none could be);
 	// ComposeFiles lists every one found, so another can be chosen (#1094).
 	ComposeFile  string   `json:"composeFile"`

@@ -161,7 +161,7 @@ func TestDomainAdd_RefusesBadHosts(t *testing.T) {
 	f := setup(t)
 	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "shop.example.com"})
 	for host, want := range map[string]string{
-		"shop.example.com":         "already in use",
+		"shop.example.com":         "already on one of your apps",
 		"web.203-0-113-7.sslip.io": "temporary address",
 		"not a host":               "not a domain name",
 		"http://x.example.com/a":   "",

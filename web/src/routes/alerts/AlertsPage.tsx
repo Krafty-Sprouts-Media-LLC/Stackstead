@@ -37,6 +37,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AlertFix, fixOf } from '@/routes/alerts/alert-fix'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -52,14 +53,6 @@ export function lasted(from: string, to?: string | null): string {
 	if (min < 120) return n(min, 'minute')
 	if (min < 48 * 60) return n(Math.floor(min / 60), 'hour')
 	return n(Math.floor(min / (24 * 60)), 'day')
-}
-
-/** When something happened, short: "21:21" today, else "18 Nov 21:21", in the viewer's time zone. */
-function when(iso: string): string {
-	const d = new Date(iso)
-	const today = new Date().toDateString() === d.toDateString()
-	const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-	return today ? time : `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${time}`
 }
 
 const quietNow = (a: Alert) =>
@@ -125,6 +118,7 @@ export function AlertsPage() {
 								cols={[
 									{
 										id: 'what',
+										role: 'name',
 										h: 'What',
 										w: 'minmax(0, 1fr)',
 										cell: (a) => (

@@ -98,14 +98,15 @@ export function Banner({ d, steps, list }: { d: Pipeline; steps: Step[]; list: R
 		)
 	}
 	if (d.status === 'waiting') {
-		const choices: [string, string][] = /Retry the snapshot/.test(d.reason ?? '')
+		const what = /Retry the backup|without a backup/.test(d.reason ?? '') ? 'backup' : 'snapshot'
+		const choices: [string, string][] = /Retry the (snapshot|backup)/.test(d.reason ?? '')
 			? [
-					['retry', 'Retry the snapshot'],
+					['retry', `Retry the ${what}`],
 					['continue', 'Go on without it'],
 					['cancel', 'Cancel'],
 				]
 			: [
-					['continue', 'Continue without a snapshot'],
+					['continue', `Continue without a ${what}`],
 					['cancel', 'Cancel'],
 				]
 		return (

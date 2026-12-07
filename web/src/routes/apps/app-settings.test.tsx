@@ -579,4 +579,24 @@ describe("an app's preview rules", () => {
 		expect(within(sec).queryByText('Which parts')).toBeNull()
 		expect(within(sec).queryByText(/Sleep/)).toBeNull()
 	})
+
+	// #1423: the revealed password is in the dialog only while it is open.
+	it('the revealed password is cleared when its dialog closes', async () => {
+		const calls = api([web], {
+			[`GET ${W}/projects/p1/previews`]: { body: { ...RULES, on: true, hasPassword: true } },
+			[`POST ${W}/projects/p1/previews/password`]: {
+				body: { username: 'preview', password: 'pw-revealed-456' },
+			},
+		})
+		renderAt('/w1/apps/telema/settings?sec=copies')
+		const sec = await screen.findByRole('region', { name: 'Copies & previews' })
+		const line = (await within(sec).findByText('The preview password')).closest('[id]') as HTMLElement
+		await userEvent.click(within(line).getByRole('button', { name: 'Show' }))
+		expect(await screen.findByText('pw-revealed-456')).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/projects/p1/previews/password`)).toBe(
+			true,
+		)
+		await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+		await waitFor(() => expect(screen.queryByText('pw-revealed-456')).toBeNull())
+	})
 })

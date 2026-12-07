@@ -11,11 +11,19 @@ import { meQuery, useMe } from '@/auth/session'
 import { Confirm, Pick, useLast } from '@/components/confirm'
 import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { ago } from '@/lib/format'
+import { ago, when } from '@/lib/format'
 import { ROLE_TEXT, ROLES } from '@/roles'
-import { InviteDialog, invitesQuery, LeavePanel, membersQuery } from '@/routes/settings/MembersSettings'
+import {
+	InviteDialog,
+	invitesQuery,
+	LeavePanel,
+	membersQuery,
+	type Sent,
+	SentLinks,
+} from '@/routes/settings/MembersSettings'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const initials = (email: string) => {
@@ -54,6 +62,22 @@ export function People() {
 			await refresh()
 			if (m.userId === myId) await qc.invalidateQueries({ queryKey: meQuery.queryKey })
 			toast.success(`${m.email} is now ${ROLE_TEXT[role][0]}.`)
+		},
+		onError: (err) => toast.error(err.message),
+	})
+	// Sending again makes a new link: emailed when there is mail, else shown
+	// once to pass on. The earlier link stops working either way.
+	const [resent, setResent] = useState<Sent[] | null>(null)
+	const resend = useMutation({
+		mutationFn: (i: PendingInvite) =>
+			api<{ inviteUrl?: string; emailed?: boolean; emailError?: string }>(
+				`/api/v1/workspaces/${w.id}/invites/${i.id}/resend`,
+				{ method: 'POST' },
+			),
+		onSuccess: async (r, i) => {
+			await qc.invalidateQueries({ queryKey: ['invites', w.id] })
+			if (r.emailed) toast.success(`Invitation sent to ${i.email} again.`)
+			else setResent([{ email: i.email, link: r.inviteUrl, emailed: false, emailError: r.emailError }])
 		},
 		onError: (err) => toast.error(err.message),
 	})
@@ -121,6 +145,7 @@ export function People() {
 								</b>
 								<span className="block truncate text-note text-ink-3">
 									Last signed in {m.lastLoginAt ? ago(m.lastLoginAt) : 'never'}
+									{m.emailConfirmed === false && '; email not confirmed'}
 								</span>
 							</span>
 							<span>
@@ -174,14 +199,27 @@ export function People() {
 						<span className="min-w-0">
 							<b className="block truncate font-medium">{i.email}</b>
 							<span className="block truncate text-note text-ink-3">
-								Invited as {ROLE_TEXT[i.role][0]} {ago(i.createdAt)}; the link works until{' '}
-								{new Date(i.expiresAt).toLocaleDateString()}
+								Invited as {ROLE_TEXT[i.role][0]} {ago(i.createdAt)},{' '}
+								{i.emailedAt ? 'by email' : 'by a link you passed on'}; the link works until{' '}
+								{when(i.expiresAt)}
 							</span>
 						</span>
 						<span>
 							<Tag>Waiting</Tag>
 						</span>
-						<span />
+						{i.role === 'owner' && !isOwner ? (
+							<span />
+						) : (
+							<Button
+								size="sm"
+								variant="ghost"
+								disabled={resend.isPending}
+								aria-label={`Send the invitation to ${i.email} again`}
+								onClick={() => resend.mutate(i)}
+							>
+								Send again
+							</Button>
+						)}
 						<Button size="sm" variant="ghost" onClick={() => setRevoking(i)}>
 							Revoke
 						</Button>
@@ -195,6 +233,11 @@ export function People() {
 			<div className="pb-3.5">
 				<LeavePanel w={w} />
 			</div>
+			<Dialog open={resent != null} onOpenChange={(o) => !o && setResent(null)}>
+				<DialogContent className="sm:max-w-lg">
+					{resent && <SentLinks sent={resent} close={() => setResent(null)} />}
+				</DialogContent>
+			</Dialog>
 			<InviteDialog
 				w={w}
 				open={inviting}

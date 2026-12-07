@@ -412,7 +412,19 @@ func (e *Engine) OnPush(ctx context.Context, delivery string, p github.Push) ([]
 	}
 	var ids []uuid.UUID
 	queued := 0
+	// An environment that may not take the deploy (#1448) is said in the
+	// push's outcome and left as it is, older pushes of it too; the others
+	// still deploy.
+	var refused []string
 	for _, env := range envs {
+		if err := e.controlApps(ctx, e.d.Pool, env); err != nil {
+			var inv *actions.InvalidError
+			if !errors.As(err, &inv) {
+				return ids, "", err
+			}
+			refused = append(refused, inv.Message)
+			continue
+		}
 		id, isNew, err := e.queuePush(ctx, ws, env, byEnv[env], delivery, p)
 		if err != nil {
 			return ids, "", err
@@ -422,10 +434,20 @@ func (e *Engine) OnPush(ctx context.Context, delivery string, p github.Push) ([]
 			queued++
 		}
 	}
-	if queued == 0 {
-		return ids, "already queued: " + short(p.After) + " is deploying", nil
+	not := ""
+	if len(refused) > 0 {
+		not = "not deployed: " + refused[0]
 	}
-	return ids, fmt.Sprintf("queued %d deployment%s of %s", queued, plural(queued, "", "s"), short(p.After)), nil
+	if len(ids) == 0 {
+		return nil, not, nil
+	}
+	if not != "" {
+		not = "; " + not
+	}
+	if queued == 0 {
+		return ids, "already queued: " + short(p.After) + " is deploying" + not, nil
+	}
+	return ids, fmt.Sprintf("queued %d deployment%s of %s", queued, plural(queued, "", "s"), short(p.After)) + not, nil
 }
 
 // queuePush queues the push's deployment in one environment, or returns
@@ -503,7 +525,7 @@ func (e *Engine) queuePush(ctx context.Context, ws, env uuid.UUID, affected []se
 		e.supersede(o.id, short(p.After))
 	}
 
-	req := Request{WorkspaceID: ws, Trigger: TriggerGit, Commit: p.After, CommitMessage: p.HeadMessage, Delivery: delivery,
+	req := Request{WorkspaceID: ws, Trigger: TriggerGit, Commit: p.After, CommitMessage: p.HeadMessage, Branch: pushedBranch(p.Ref), Delivery: delivery,
 		Actor: actions.Actor{Kind: actions.ActorSystem, Label: p.Pusher}, images: map[uuid.UUID]BuiltImage{}}
 	for _, s := range affected {
 		req.images[s.ID] = BuiltImage{Commit: p.After, Repo: p.FullName, RepoID: p.RepoID, InstallationID: p.InstallationID}
@@ -579,7 +601,7 @@ func (e *Engine) OnRerequest(ctx context.Context, checkRunID int64) {
 		}
 		sid := sid
 		b.Image, b.Digest, b.CheckRunID = "", "", 0
-		req := Request{WorkspaceID: ws, ServiceID: &sid, Trigger: TriggerGit, Commit: b.Commit,
+		req := Request{WorkspaceID: ws, ServiceID: &sid, Trigger: TriggerGit, Commit: b.Commit, Branch: d.Branch,
 			Actor: actions.Actor{Kind: actions.ActorSystem, Label: "Re-run on GitHub"}, images: map[uuid.UUID]BuiltImage{sid: b}}
 		e.pushMu.Lock()
 		dep, err := e.Create(ctx, e.d.Pool, req)
@@ -614,4 +636,13 @@ func (e *Engine) OnSkipped(ctx context.Context, q db.Querier, p github.Push) err
 // every build is its own image and none is ever "latest".
 func imageName(service, environment uuid.UUID, commit string, dep uuid.UUID) string {
 	return "stackstead/" + proto.ShortID(service.String(), 8) + ":" + proto.ShortID(environment.String(), 8) + "-" + short(commit) + "-d" + proto.ShortID(dep.String(), 8)
+}
+
+// pushedBranch is the branch of a push's ref; empty for a tag or anything else.
+func pushedBranch(ref string) string {
+	b, _ := strings.CutPrefix(ref, "refs/heads/")
+	if b == ref {
+		return ""
+	}
+	return b
 }

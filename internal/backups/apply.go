@@ -518,6 +518,16 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 			x.PointAt.UTC().Format("2 Jan 15:04 UTC"))})
 }
 
+// mayDeploy refuses an apply or an undo whose deploy would be refused out
+// of hand, before anything live is closed or replaced (#1448): refused
+// halfway, the databases it had closed would stay closed.
+func (d *Deps) mayDeploy(ctx context.Context, q db.Querier, x Restore) error {
+	if d.MayDeploy == nil || x.EnvironmentID == uuid.Nil {
+		return nil
+	}
+	return d.MayDeploy(ctx, q, x.EnvironmentID)
+}
+
 // reopenKept lets connections into the live databases a restore's last
 // copy closed (#733 review): an Apply that failed before its switch, an
 // Undo that put the old data back, a Discard, or a restore a restarted
@@ -799,6 +809,10 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			if err := moves.Refuse(ctx, tx, "Restores wait until the move ends.", restoreServices(x)...); err != nil {
 				return actions.Result{}, err
 			}
+			// Not into a database moving to a new version (#1507 review).
+			if err := deploys.RefuseUpgrading(ctx, tx, c.WorkspaceID, restoreServices(x)); err != nil {
+				return actions.Result{}, err
+			}
 			if x.State != RestoreReady {
 				return actions.Result{}, actions.Invalid("This restore can't be applied now: it is " + x.State + ".")
 			}
@@ -841,6 +855,9 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			if err := d.waiting(ctx, tx, x, ps); err != nil {
 				return actions.Result{}, err
 			}
+			if err := d.mayDeploy(ctx, tx, x); err != nil {
+				return actions.Result{}, err
+			}
 			ok, err := claim(ctx, tx, x.ID, RestoreApplying, d.now(), RestoreReady)
 			if err != nil {
 				return actions.Result{}, err
@@ -878,6 +895,13 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			if err := moves.Refuse(ctx, tx, "Undo waits until the move ends.", restoreServices(x)...); err != nil {
 				return actions.Result{}, err
 			}
+			// Not into a database moving to a new version (#1507 review).
+			if err := deploys.RefuseUpgrading(ctx, tx, c.WorkspaceID, restoreServices(x)); err != nil {
+				return actions.Result{}, err
+			}
+			if err := d.mayDeploy(ctx, tx, x); err != nil {
+				return actions.Result{}, err
+			}
 			if (x.State != RestoreApplied && x.State != RestoreFailed) || len(x.detail.Previous) == 0 {
 				return actions.Result{}, actions.Invalid("This restore can't be undone: the data from before it is gone, or it was never applied.")
 			}
@@ -909,6 +933,9 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			if err := refuseStopped(ctx, tx, c.WorkspaceID, append(linked, in.ServiceID)); err != nil {
 				return actions.Result{}, err
 			}
+			if err := deploys.RefuseUpgrading(ctx, tx, c.WorkspaceID, append(linked, in.ServiceID)); err != nil {
+				return actions.Result{}, err
+			}
 			if strings.TrimSpace(in.ConfirmName) != name {
 				return actions.Result{}, actions.Invalid("Type the service's name, " + name + ", to replace its live data.")
 			}
@@ -938,11 +965,22 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 						if err == nil {
 							err = d.waiting(ctx, d.Pool, x, ps)
 						}
+						if err == nil {
+							err = d.mayDeploy(ctx, d.Pool, x)
+						}
 						if err != nil {
 							d.setStateIf(ctx, id, RestoreReady, sentence(err), RestoreReady)
 							return
 						}
-						if ok, err := claim(ctx, d.Pool, id, RestoreApplying, d.now(), RestoreReady); err != nil || !ok {
+						// Checked again here, with the parts' locks held to the
+						// claim: an upgrade may have started while the copy was
+						// made (#1507 review).
+						ok, err := claimUnlessUpgrading(ctx, d, x, id)
+						if err != nil {
+							d.setStateIf(ctx, id, RestoreReady, sentence(err), RestoreReady)
+							return
+						}
+						if !ok {
 							return
 						}
 						d.apply(ctx, id, actor)
@@ -950,6 +988,25 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 				}}, nil
 		},
 	})
+}
+
+// claimUnlessUpgrading claims a ready restore for applying, in one
+// transaction with the check that none of its parts is moving to a new
+// version (deploys.RefuseUpgrading takes their locks until it commits).
+func claimUnlessUpgrading(ctx context.Context, d *Deps, x Restore, id uuid.UUID) (bool, error) {
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if err := deploys.RefuseUpgrading(ctx, tx, x.WorkspaceID, restoreServices(x)); err != nil {
+		return false, err
+	}
+	ok, err := claim(ctx, tx, id, RestoreApplying, d.now(), RestoreReady)
+	if err != nil || !ok {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
 }
 
 // refuseStopped refuses to put data into a database held stopped (#1034):

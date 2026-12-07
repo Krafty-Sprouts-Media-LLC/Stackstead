@@ -79,3 +79,4 @@ func SetMoveRetry(d time.Duration) { moveRetry = d }
 func (d *Deps) ChooseMove(ctx context.Context, id uuid.UUID, byHand time.Time) bool {
 	return d.chooseMove(ctx, id, &byHand, "")
 }
+func SetUpdatePoll(d time.Duration) { updatePoll = d }

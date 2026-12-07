@@ -5,6 +5,48 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
+## [1.10.0] - 2026-12-07
+
+Safety fixes, managed MariaDB and MySQL grown up (imports, patch updates, moving to a newer line), SFTP to a volume, pgvector, Redis settings, invitations that prove the address, and the rest of the V7 screens. Update with the **Update** button; helpers update themselves. Read **Before you update** first.
+
+### Before you update
+- **Update every server's helper** before you use SFTP, MariaDB imports or line moves: they need 1.10.0 helpers.
+- **SFTP needs a port your provider allows**, between 2222 and 2299 on the part's server. Stackstead adds no firewall rule of its own; the SFTP card says which port.
+- **Emails now carry codes.** Invitations and the new "confirm your email" send through the installation's own mail. Make sure the installation can send mail before you invite anyone.
+
+### Safety
+- **Reset two-step sign-in from the control server** when no admin can sign in any more ([#1367](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1367)).
+- **A server terminal on the control server's own machine needs an instance admin** ([#1445](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1445)), and so do apps deployed onto that machine ([#1448](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1448)).
+- **A domain is unique within its workspace**, not across the installation ([#104](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/104)).
+- **An emailed invitation goes to that address only and proves it**, and anyone can confirm their email with a 6-digit code from **Settings, Your account** ([#11](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/11)).
+
+### Databases
+- **Bring a MariaDB or MySQL database in, or make an app's own one a managed database** ([#96](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/96)): its files are copied with the exact image, the old one is read-only only while it copies, and a failure changes nothing.
+- **MariaDB and MySQL on the dashboard**, with the same database screens PostgreSQL has, showing only what differs.
+- **Patch updates within a line** for MariaDB and MySQL, backed up first, and tested down and up again on real images.
+- **Move a MariaDB database to a newer line** (10.11, 11.4, 11.8, 12.3): tried on a copy first; then its files are copied, the new line upgrades the copy, every table is compared, and only then does it switch. The old data is kept 7 days for **Go back**.
+- **Upgrades never lose what was written**, for PostgreSQL major versions too: while one runs, the database and the apps that use it are not deployed and nothing is restored into them; and once the apps have started on the new version, a later problem leaves it there and says so, with **Go back** yours to choose.
+- **pgvector**: turn it on for a PostgreSQL database; Stackstead makes the extension in the app's database ([#1453](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1453)).
+- **Redis settings**: memory limit, what happens when it is full, and persistence. A lower limit or a policy that deletes keys says what it would lose and asks first; a waiting version change is never lost ([#116](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/116)).
+- **The database page** checks a tunnel without side effects, lists open tunnels, and gives the CLI install script.
+
+### Apps and files
+- **SFTP to one volume**, for tools like FileZilla ([#815](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/815)). Resuming an upload is refused: upload the whole file again.
+- **Moving an app from Dokploy** names what only Dokploy had, keeps private keys out of variable names ([#440](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/440)), and you can add a To do or keep an exception after the app was added ([#738](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/738)).
+- **A deployment keeps the branch of its push**, shown on the app's deploy line.
+- **The API answers the reads the dashboard worked around** ([#115](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/115)).
+
+### Dashboard
+- **Times are written as the drawings write them** everywhere ([#842](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/842)); Logs Live follows each part's output again ([#962](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/962)); previews match their drawing ([#1423](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1423)).
+- **Lists at phone width** stack each row as a card, as drawn.
+- **Home** says how far a Stackstead update has gone; a protected database says where to turn Protect off.
+- **The control server's Updates** has no Check now button (it checks by itself), as drawn ([#1430](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1430)).
+
+### Known
+- Change data for MariaDB and MySQL comes in 1.11.0, on a **Look inside** tab like PostgreSQL's.
+
+Seven migrations (00150 to 00155, 00163); they run by themselves on update.
+
 ## [1.9.2] - 2026-12-07
 
 Move an app to another server. (Tagged 1.9.1 first; that build stopped on two tests and was never published, so it ships as 1.9.2.) Update with the **Update** button; helpers update themselves. Read **Before you update** first.

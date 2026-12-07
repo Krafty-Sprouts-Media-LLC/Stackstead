@@ -40,7 +40,7 @@ import { ProblemStrip } from '@/components/problem-strip'
 import { Seg } from '@/components/seg'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
-import { zoneName } from '@/lib/format'
+import { when, zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Checkins } from '@/routes/addresses/Checkins'
 import { AppTile } from '@/routes/apps/app-header'
@@ -116,15 +116,6 @@ export function upShare(days: UptimeDay[]): string {
 	if (known.length === 0) return '—'
 	const avg = known.reduce((s, d) => s + (d.upShare ?? 0), 0) / known.length
 	return avg >= 0.99995 ? '100%' : `${(Math.floor(avg * 10000) / 100).toFixed(2)}%`
-}
-
-function when(iso: string): string {
-	return new Date(iso).toLocaleString(undefined, {
-		day: 'numeric',
-		month: 'short',
-		hour: '2-digit',
-		minute: '2-digit',
-	})
 }
 
 function lasted(from: string, to: string | null) {
@@ -324,6 +315,7 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 					cols={[
 						{
 							id: 'address',
+							role: 'name',
 							h: 'Address',
 							w: 'minmax(220px, 1.4fr)',
 							cell: ({ c }) => (
@@ -377,6 +369,7 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 						},
 						{
 							id: 'open',
+							role: 'end',
 							h: '',
 							hLabel: 'Open',
 							w: '24px',

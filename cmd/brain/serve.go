@@ -56,6 +56,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/sftpaccess"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/terminals"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tlsx"
@@ -181,6 +182,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	}
 	// Files transfers (downloads, uploads) arrive as frames on their own ids.
 	filesStreams := filesvc.NewStreams()
+	// What SFTP containers say, for Activity (#815).
+	sftpRec := &sftpaccess.Recorder{Pool: pool, Logf: logf}
 	fd.OnFrame = func(id uuid.UUID, stream uint32, p []byte) {
 		switch {
 		case stream >= proto.FilesStreamBase:
@@ -227,10 +230,27 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		}
 	}
 	hub := fleet.NewHub(fd)
+	// A server's helper that is connected and cannot do MariaDB and MySQL
+	// parts' jobs: no such part is made or deployed there (#1463 item 5).
+	helperRunsMySQL := func(server uuid.UUID) (known, can bool) {
+		h, ok := hub.Hello(server)
+		return ok, ok && h.RunsMySQLParts()
+	}
+	databases.HelperRunsMySQL = helperRunsMySQL
 	tunnels = fleet.NewTunnels(hub)
 	terms = terminals.New(pool, hub)
 	terms.Logf = logf
 	terms.Box = box
+	// The control server's own machine: named in its settings once it runs
+	// apps, or said by the helper that found the control server there (#1445).
+	onControlMachine := func(server uuid.UUID) bool {
+		if cfg.LocalServerID != uuid.Nil && server == cfg.LocalServerID {
+			return true
+		}
+		h, ok := hub.Hello(server)
+		return ok && h.ControlMachine
+	}
+	terms.ControlMachine = onControlMachine
 	terms.Register(reg)
 	logs := fleet.NewLogs(hub)
 	// Helpers update themselves to this version, in stages (#52).
@@ -297,7 +317,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// there to send its jobs. A deploy makes a MariaDB or MySQL app's user
 	// before the app starts (#96).
 	var dbUsers *databases.Users
-	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Connected: hub.Connected, Dashboard: behind.route,
+	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Connected: hub.Connected, ControlMachine: onControlMachine, Dashboard: behind.route,
 		DBUsers: func(ctx context.Context, ws, app uuid.UUID) error {
 			if dbUsers == nil {
 				return nil
@@ -305,6 +325,11 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			return dbUsers.MakeForApp(ctx, ws, app)
 		},
 		PreviewWalls: func(server uuid.UUID) bool { h, ok := hub.Hello(server); return ok && h.HasPreviewWalls() },
+		PGVector:     func(server uuid.UUID) bool { h, ok := hub.Hello(server); return ok && h.MakesPGVector() },
+		// SFTP to one volume (#815): what each server answers it for.
+		SFTP: func(ctx context.Context, q db.Querier, server uuid.UUID) ([]proto.SFTPAccess, error) {
+			return sftpaccess.ForServer(ctx, q, box, server, time.Now())
+		},
 		PreviewBuilder: func(server uuid.UUID) bool {
 			h, ok := hub.Hello(server)
 			return ok && h.HasPreviewBuilder()
@@ -338,7 +363,14 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			_, err := bd.NameMoment(ctx, bd.Pool, actions.Actor{Kind: actions.ActorSystem, Label: "Stackstead"}, ws, db.ID, name, true)
 			return err
 		},
-		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box), domains.DNSWarnings(net.DefaultResolver), mailStoppedCheck},
+		BackupFirst: func(ctx context.Context, ws, db uuid.UUID) error {
+			bd := walDeps.Load()
+			if bd == nil {
+				return errors.New("the control server is still starting")
+			}
+			return bd.BackupBeforeUpdate(ctx, ws, db)
+		},
+		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box), domains.DNSWarnings(net.DefaultResolver), mailStoppedCheck, deploys.MySQLHelperCheck(helperRunsMySQL)},
 		Automatic: automatic,
 		Routes:    domains.Routes,
 		Certs: func(ctx context.Context, q db.Querier, id uuid.UUID) ([]proto.CertBundle, error) {
@@ -388,6 +420,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			filesStreams.Handle(ctx, id, env)
 			terms.Handle(ctx, id, env)
 			logs.Handle(ctx, id, env)
+			sftpRec.Handle(ctx, id, env)
 			if env.Type == proto.TypeUpdateResult {
 				var r proto.UpdateResult
 				if json.Unmarshal(env.Body, &r) == nil {
@@ -495,6 +528,15 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		},
 		OnTerminalsOff: terms.ServerOff,
 	})
+	// SFTP to one volume (#815, decision 0021): ended after 7 days; its
+	// sign-ins and changes recorded.
+	sftpPush := func(ctx context.Context, server uuid.UUID) {
+		if err := engine.PushDesired(ctx, server, nil); err != nil {
+			logf("sftp: could not send server %s what it runs: %v", server, err)
+		}
+	}
+	// Its actions are registered with the Files tab's (internal/api).
+	go sftpaccess.Run(runCtx, pool, sftpRec, sftpPush, logf)
 	control.RegisterActions(reg, control.Deps{
 		Address: address, Resolver: net.DefaultResolver, OurIPs: ourIPs(cfg, address), Obtain: obtain,
 		// Connected helpers are told the new helper address (issue 882).
@@ -533,7 +575,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	go uptime.Run(runCtx, pool, &uptime.Prober{Pool: pool, Alerts: alertEngine, Gate: gate, Cause: rules.SiteCause}, logf)
 	moveChecker := &movecheck.Checker{Pool: pool, Jobs: engine, Hello: hub.Hello}
 	backupDeps := &backups.Deps{Pool: pool, Box: box, Jobs: engine, Online: hub.Connected, Now: time.Now, Logf: logf,
-		Notify: &alerts.Backups{E: alertEngine}, Actual: engine.Actual, CopyImage: engine.CopyRunning,
+		Notify: &alerts.Backups{E: alertEngine}, Actual: engine.Actual, CopyImage: engine.CopyRunning, MayDeploy: engine.MayDeploy,
 		CheckMove: moveChecker.Check, MoveStorageOK: moveChecker.StorageOK, SyncDNS: func(context.Context) { certs.SyncSoon() },
 		Push: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) },
 		Deploy: func(ctx context.Context, ws uuid.UUID, actor actions.Actor, ids []uuid.UUID) error {
@@ -586,6 +628,39 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		dbUpgrades.CleanLeftovers(runCtx)
 		dbUpgrades.Run(runCtx)
 	}()
+	// Make it a managed database (#96): a conversion a restart cut short is
+	// undone (or finished, once switched); old parts go after 30 days.
+	go func() {
+		backupDeps.ConvertLeftovers(runCtx)
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			if err := backupDeps.CleanConverted(runCtx, time.Now()); err != nil {
+				logf("managed database conversions: %v", err)
+			}
+			select {
+			case <-runCtx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+	// A Compose import's MariaDB or MySQL database (#96): the look for data
+	// an earlier run of the stack left, and its copy. One a restart cut
+	// short is held stopped; new ones start within seconds.
+	go func() {
+		backupDeps.ImportLeftovers(runCtx)
+		t := time.NewTicker(5 * time.Second)
+		defer t.Stop()
+		for {
+			backupDeps.StartImports(runCtx)
+			select {
+			case <-runCtx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
 	// The control server updating itself (design 2026-11-20): the hourly
 	// check of the release bucket, starting an update (backing Stackstead up
 	// first) and the automatic window. The router registers the actions.
@@ -613,7 +688,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Imports: moves,
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
-		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, HelperLink: helperLink(hub), HelperAnswersIn: hub.AnswersIn, HelperRefused: helperRefused(pool, helperRefusals), TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
+		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, HelperLink: helperLink(hub), HelperAnswersIn: hub.AnswersIn, ControlMachineServer: onControlMachine, HelperRefused: helperRefused(pool, helperRefusals), TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
 		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Moves: moveChecker, OwnLog: o.OwnLog, OwnSecrets: ownSecrets(cfg), Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, FilesUploadMax: cfg.FilesUploadMax, HelperUpdates: rollout,
 		Updates: updates, Updater: updater, UpdateBackupSet: platform.Configured,
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
@@ -641,6 +716,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	inst := install.LiveHandler(address.PublicURL, cfg.DataDir, ca)
 	mux.Handle("GET /install.sh", inst)
 	mux.Handle("GET /install-control.sh", inst)
+	mux.Handle("GET /install-cli.sh", inst)
 	mux.Handle("GET /ca.pem", inst)
 	mux.Handle("GET /downloads/", inst)
 	// Everything else is the dashboard; its handler answers /api paths with a JSON 404.

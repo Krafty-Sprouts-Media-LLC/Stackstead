@@ -12,7 +12,7 @@ func TestParseEnvAsDotenv(t *testing.T) {
 		"WITH=value # a comment\n" +
 		"# skipped\n" +
 		"LAST=x"
-	names, v := parseEnv(text)
+	names, v, _ := parseEnv(text)
 	want := map[string]string{
 		"A":    "1",
 		"KEY":  "-----BEGIN KEY-----\nabc=\ndef==\n-----END KEY-----",

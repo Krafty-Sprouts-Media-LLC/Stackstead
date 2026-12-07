@@ -17,11 +17,11 @@ description: Add a managed PostgreSQL, Redis or Valkey database, link it to your
 2. Choosing **New** from a page that is not an app asks for the **Project and environment** first, for example `Booking / production`.
 3. Enter a **Name**, for example `booking-db`. Apps in the environment reach it by this name.
 4. Choose the **Engine**:
-   - **PostgreSQL**, with **Version** 16, 17 or 18. Tick **With pgvector** for the pgvector extension.
+   - **PostgreSQL**, with **Version** 16, 17 or 18. Tick **With pgvector** for the pgvector extension (see [pgvector](#pgvector)).
    - **Redis**, version 8. Pick **Persistence**: **Snapshots (rdb)** (saved every few minutes), **Every write (aof)** (nothing is lost, a little slower) or **None** (a restart empties it: a cache). Pick what happens **When memory is full** and an optional memory limit. noeviction is safest for data you need; allkeys-lru suits a cache.
    - **Valkey**, version 9 (8 for a database brought from elsewhere). Valkey is the open fork of Redis: the same protocol, the same settings (**Persistence**, **When memory is full**, a memory limit) and the same address. An app reaches it as it does Redis, through `REDIS_URL`, so a client that works with Redis works unchanged. Its dump, restore tests and key counts work as Redis's do.
 
-     Redis and Valkey settings can change later, in the database's **Settings** (owners and admins): it restarts once with them. Moving to **Every write** first has the running Redis write its file from the data it holds, so nothing is lost (a Redis simply restarted that way would start empty); moving to **Snapshots** saves one first; moving to **None** asks first, because the restart empties it.
+     Redis and Valkey settings can change later, in the database's **Settings** (owners and admins): it restarts once with them. Moving to **Every write** first has the running Redis write its file from the data it holds, so nothing is lost (a Redis simply restarted that way would start empty); moving to **Snapshots** saves one first; moving to **None** asks first, because the restart empties it. A memory limit below what Redis holds now is not applied with **noeviction**, because after the restart it would refuse every write, and neither is a lower limit with **noeviction** when Stackstead has not read how much it holds in the last 15 minutes; with a policy that deletes keys, it says how much would go and applies only when you confirm. Moving a Redis that is nearly full to a policy that deletes keys asks first too. When other changes are waiting for the database, any change asks first and names them, before and after: its restart applies them as well (a waiting tag change is not applied; it waits for a deploy).
 5. Choose **Create database**.
 6. Deploy the environment from its staged changes bar. The database starts new and empty with that deploy.
 
@@ -36,6 +36,19 @@ Under **Connection**:
 - Apps in the environment reach it by name on the environment's private network. Nothing is open to the internet.
 
 The data is kept on a volume (`db-booking-db`), so it survives deploys and restarts. A database always runs one copy, so its deploys stop the old copy before starting the new one.
+
+## pgvector
+
+pgvector adds a `vector` column type and nearest-neighbour search to PostgreSQL, for search by meaning. A database with it runs pgvector's own image (`pgvector/pgvector`), which is the official PostgreSQL image with the extension added.
+
+- **At creation**: tick **With pgvector**.
+- **Later**: on the app's **Settings** tab, choose the database; on the **pgvector** line, choose **Turn on**, then **Turn on** again to confirm (owners and admins). The database restarts once on pgvector's image of the same PostgreSQL version, after a snapshot. Its data stays as it is. If the new image does not start, it runs as it did and nothing changes. How it went is in **Activity**.
+
+Stackstead makes the extension in the app's database (`app`) as the database's main user, within a minute of its start. Your app does not need to run `CREATE EXTENSION vector`: its own database user may not, because only a superuser may make this extension. A `CREATE EXTENSION IF NOT EXISTS vector` in your migrations still works, because the extension is already there. Another database you added to the part gets it only if your app's main user makes it there.
+
+pgvector stays on once turned on: the vector columns need it. Backups carry the extension, and a restore or restore test brings it back with the data.
+
+The image runs on the same Debian release as before, so text sorts the same and the database's indexes stay right. A new database gets the release the official PostgreSQL image runs on now.
 
 ## Link it to an app
 
@@ -85,12 +98,12 @@ If it fails, the deploy stops before any new copy starts: *The release step exit
 
 ## Change the version
 
-**A newer version of the same major** (PostgreSQL 18.1 to 18.2, Redis 8.2.1 to 8.2.3) is looked for once a day. While one is out, the database's part panel says so, for example *PostgreSQL 18.2 is out. This runs 18.1.*, with **Not now** and **Update…**. Stackstead never updates a database by itself. Owners and admins choose **Update…**:
+**A newer version of the same major** (PostgreSQL 18.1 to 18.2, Redis 8.2.1 to 8.2.3), or for MariaDB and MySQL a newer patch of the same line (MariaDB 12.3.3 to 12.3.4, MySQL 8.4.11 to 8.4.13), is looked for once a day. While one is out, the database's part panel says so, for example *PostgreSQL 18.2 is out. This runs 18.1.*, with **Not now** and **Update…**. Stackstead never updates a database by itself. Owners and admins choose **Update…**:
 
-1. A snapshot of a PostgreSQL database is taken first, kept 7 days.
+1. A snapshot of a PostgreSQL database is taken first, kept 7 days. A MariaDB or MySQL database is backed up first instead, as its backup policy keeps it, and the update waits for the backup. If the backup fails, the update asks you to retry it, go on without it, or cancel; with no backup policy, to go on or cancel.
 2. The new version is downloaded while the old one keeps running.
 3. The database restarts on it; its apps wait a few seconds and sign in again by themselves.
-4. If the new version does not start, it goes back to the old one on the same data. A minor version reads the same files, so nothing is lost.
+4. If the new version does not start, it goes back to the old one on the same data: a newer patch of the same line reads the same files. If anything is missing after that, restore the backup or snapshot from step 1.
 
 Activity says how it ended: *Updated*, or *Put back* with why. **Not now** hides the line until a newer version is out. The database's **Settings** say the exact version it runs and when Stackstead last looked.
 
@@ -104,9 +117,21 @@ A **major** version is tried on a copy first, then upgraded. Owners only.
 
 Stackstead first checks there is room: the database's size plus 20%. Without room nothing stops.
 
+While it runs, the database and the parts that use it are not deployed and no backup or snapshot is restored into them: each is refused with the reason, and can be done again once the upgrade ends. An upgrade does not start while a deploy of them is under way. A failure before the parts start again puts the database back on its old data and version. Once the parts have started on the new version they may have written to it, so a failure after that (an app's user that cannot sign in, say) leaves it on the new version and Activity says what went wrong; **Go back** stays open for you to choose. The same holds if the control server restarts at that point.
+
 **Go back** returns to the old version, within 7 days of the upgrade and once (again only if it failed). The old data is kept for 7 days, then removed. **Go back** says that anything written since the upgrade is lost, with the time. Plan on writes stopping for the upgrade's window.
 
 Each linked app's own user is made again after the upgrade, and its sign-in is checked.
+
+A **newer MariaDB line** (10.11, 11.4, 11.8, 12.3) is moved the same way from the database's **line** row, with **Try on a copy** first. MariaDB moves only up, and may skip lines; MySQL offers 8.4 only, so it has no line to move to. **Upgrade now** works differently from PostgreSQL's:
+
+1. The parts that use the database stop, and the database is checked.
+2. The database stops, and its files are copied to a new volume. The old volume is not written to.
+3. The new line starts on the copy and upgrades it (`MARIADB_AUTO_UPGRADE`).
+4. The copy is checked against the database's checks from step 1: every table's rows, columns and indexes, the contents of each table up to a million rows, and the views.
+5. The database switches to the copy and its parts start. The apps' users come with the files; each one's sign-in is checked.
+
+Room is checked first: the size of the database's files plus 20%. **Go back** starts the old line again on the old volume, kept 7 days, and loses anything written since the move.
 
 ## Numbers and slow queries
 
@@ -136,11 +161,13 @@ A tunnel lets your own database tool (psql, TablePlus, DBeaver) or a coding agen
 
 **Who can connect:** owners and admins always. Developers only when an admin turns on **Allow developers to connect** on the app's **Settings** tab, with the database chosen, under **Connect from your computer**. Viewers never. A tunnel gives full access to the data.
 
-1. **Install the stackstead command.** Click the database on the app's **Overview**, then **How to connect**: it links the builds this control server hands out: macOS (Apple silicon), macOS (Intel), Windows, Linux (x86_64) and Linux (ARM). They are at `/downloads/cli/<os>/<arch>` on the control server. On macOS and Linux, make it runnable and put it on your path:
+1. **Install the stackstead command.** Click the database on the app's **Overview**, then **How to connect**. On macOS and Linux, run the command it shows, with your control server's address:
 
    ```sh
-   chmod +x stackstead && sudo mv stackstead /usr/local/bin/
+   curl -fsSL https://panel.example.com/install-cli.sh | sh
    ```
+
+   It downloads the build for your computer from the control server and puts it in `/usr/local/bin`, or in `~/.local/bin` when that can't be written, and says if that folder is not on your path. Set `STACKSTEAD_BIN_DIR` to choose the folder. On Windows, download `stackstead.exe` from the **Windows** link there. The builds are at `/downloads/cli/<os>/<arch>` on the control server.
 
 2. **Sign in** with a personal token. Make one in **Settings, API tokens** (**Kind** **Personal**); it starts with `ss_p_` and is shown once.
 
@@ -169,6 +196,8 @@ The local port is the database's usual one, or the next free one. Choose another
 
 The tunnel closes when the command stops (it prints `Closed.`), after 30 minutes without use, or after 8 hours. Each person can have 4 open; each connection your tool opens counts as one. Opening and closing are recorded in Activity, with where it came from and for how long.
 
+**How to connect** also lists the tunnels open to the database now, with who opened each, from where and when: owners and admins see everyone's, others their own. When you may not open one (not allowed, or 4 already open), it says why.
+
 ### Use it from Claude Code or Cursor
 
 Keep `stackstead db connect booking-db` running in a terminal, then give the agent the address it printed, for example in your prompt or in your project's local settings for its database tool: `postgresql://app:<password>@localhost:5432/app`. The agent reaches the database only while the tunnel is open, and everything it does goes through your access.
@@ -179,6 +208,8 @@ Keep `stackstead db connect booking-db` running in a terminal, then give the age
 |---|---|---|
 | `PostgreSQL 15 is not offered. Choose 16, 17 or 18.` | Nothing was created. | Pick 16, 17 or 18. |
 | `The extension postgis needs its own image; pgvector is offered. Others that come with PostgreSQL can be turned on with CREATE EXTENSION.` | Only pgvector comes with its own image. | Turn on the extensions PostgreSQL includes with `CREATE EXTENSION`. |
+| `Update this server's helper first: it is older than pgvector here, or it is not connected.` | pgvector was not turned on. | Update the server's helper, check it in **Servers**, then choose **Turn on** again. |
+| `This database runs on Debian 14, which pgvector publishes no image for yet, so it was not turned on.` | Nothing changed. | Keep it as it is until pgvector publishes an image on that release. |
 | `A database can be linked to apps in its own environment.` | Nothing was linked. | Link apps in the same environment, or add a database there. |
 | `Upgrade now is open after a passed try of that version.` | Nothing was upgraded. | Try the version on a copy first. |
 | `Only owners and admins can connect to this database from their computer. An admin can allow developers in the database's settings.` | No tunnel was opened. | Ask an admin to turn on **Allow developers to connect**. |

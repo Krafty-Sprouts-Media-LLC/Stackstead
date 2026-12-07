@@ -72,6 +72,12 @@ type Hello struct {
 	// Caps lists what the helper can do beyond its protocol level
 	// (terminals); nil from helpers older than Phase 9.
 	Caps *HelperCaps `json:"caps,omitempty"`
+	// ControlMachine says the helper runs on the machine that also runs the
+	// control server (it finds the control server's own settings there):
+	// a shell on it reaches the whole installation, so its server terminal
+	// is for instance admins only (#1445). False from older helpers; the
+	// control server also knows its own server by its settings.
+	ControlMachine bool `json:"controlMachine,omitempty"`
 	// SecurityUpdates says whether the server installs security updates by
 	// itself and when it next does (#863). Nil from helpers older than that,
 	// and from a server where the helper cannot tell (not apt based).

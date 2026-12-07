@@ -38,14 +38,16 @@ type Member struct {
 	Email       string
 	Role        Role
 	TOTPEnabled bool
-	LastLoginAt *time.Time
-	JoinedAt    time.Time
+	// EmailConfirmed: the person proved the address is theirs (#11).
+	EmailConfirmed bool
+	LastLoginAt    *time.Time
+	JoinedAt       time.Time
 }
 
 // ListMembers returns a workspace's members, owners first, then by email.
 func (s *Store) ListMembers(ctx context.Context, wsID uuid.UUID) ([]Member, error) {
 	rows, err := s.pool.Query(ctx,
-		`select u.id, u.email, m.role, u.totp_enabled, u.last_login_at, m.created_at
+		`select u.id, u.email, m.role, u.totp_enabled, u.last_login_at, m.created_at, u.email_confirmed_at is not null
 		 from memberships m join users u on u.id = m.user_id
 		 where m.workspace_id = $1
 		 order by case m.role when 'owner' then 0 when 'admin' then 1 when 'developer' then 2 else 3 end, lower(u.email)`, wsID)
@@ -55,7 +57,7 @@ func (s *Store) ListMembers(ctx context.Context, wsID uuid.UUID) ([]Member, erro
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Member, error) {
 		var m Member
 		var role string
-		err := r.Scan(&m.UserID, &m.Email, &role, &m.TOTPEnabled, &m.LastLoginAt, &m.JoinedAt)
+		err := r.Scan(&m.UserID, &m.Email, &role, &m.TOTPEnabled, &m.LastLoginAt, &m.JoinedAt, &m.EmailConfirmed)
 		m.Role = Role(role)
 		return m, err
 	})
@@ -113,12 +115,15 @@ type PendingInvite struct {
 	InvitedBy string
 	CreatedAt time.Time
 	ExpiresAt time.Time
+	// EmailedAt: when its link was sent to the address; nil when the link was
+	// shown to pass on (#11).
+	EmailedAt *time.Time
 }
 
 // ListPendingInvites returns a workspace's open invites, newest first.
 func (s *Store) ListPendingInvites(ctx context.Context, wsID uuid.UUID) ([]PendingInvite, error) {
 	rows, err := s.pool.Query(ctx,
-		`select i.token_hash, i.email, i.role, coalesce(u.email, ''), i.created_at, i.expires_at
+		`select i.token_hash, i.email, i.role, coalesce(u.email, ''), i.created_at, i.expires_at, i.emailed_at
 		 from invites i left join users u on u.id = i.created_by
 		 where i.workspace_id = $1 and i.accepted_at is null and i.expires_at > now()
 		 order by i.created_at desc`, wsID)
@@ -129,7 +134,7 @@ func (s *Store) ListPendingInvites(ctx context.Context, wsID uuid.UUID) ([]Pendi
 		var p PendingInvite
 		var hash []byte
 		var role string
-		err := r.Scan(&hash, &p.Email, &role, &p.InvitedBy, &p.CreatedAt, &p.ExpiresAt)
+		err := r.Scan(&hash, &p.Email, &role, &p.InvitedBy, &p.CreatedAt, &p.ExpiresAt, &p.EmailedAt)
 		p.ID, p.Role = hex.EncodeToString(hash), Role(role)
 		return p, err
 	})
@@ -262,12 +267,15 @@ func (s *Store) NewSelfLink(ctx context.Context, q db.Querier, email string) (to
 }
 
 // UsePasswordLink spends a password token and sets the new password hash.
+// A link the person asked for arrived by email, so using it proves the
+// address is theirs (#11); one an instance admin handed over does not.
 // It returns the person; ErrResetLinkInvalid if the token was used or expired.
 func (s *Store) UsePasswordLink(ctx context.Context, q db.Querier, token, passwordHash string) (User, error) {
 	var userID uuid.UUID
+	var kind string
 	err := s.q(q).QueryRow(ctx,
 		`update password_resets set used_at = now()
-		 where token_hash = $1 and used_at is null and expires_at > now() returning user_id`, HashToken(token)).Scan(&userID)
+		 where token_hash = $1 and used_at is null and expires_at > now() returning user_id, kind`, HashToken(token)).Scan(&userID, &kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrResetLinkInvalid
 	}
@@ -276,8 +284,10 @@ func (s *Store) UsePasswordLink(ctx context.Context, q db.Querier, token, passwo
 	}
 	var u User
 	err = s.q(q).QueryRow(ctx,
-		`update users set password_hash = $2 where id = $1 returning id, email, totp_enabled, is_instance_admin`,
-		userID, passwordHash).Scan(&u.ID, &u.Email, &u.TOTPEnabled, &u.InstanceAdmin)
+		`update users set password_hash = $2,
+			email_confirmed_at = case when $3 then coalesce(email_confirmed_at, now()) else email_confirmed_at end
+		 where id = $1 returning id, email, totp_enabled, is_instance_admin`,
+		userID, passwordHash, kind == "self").Scan(&u.ID, &u.Email, &u.TOTPEnabled, &u.InstanceAdmin)
 	return u, err
 }
 

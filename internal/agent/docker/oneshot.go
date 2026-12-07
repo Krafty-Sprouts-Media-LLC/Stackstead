@@ -310,6 +310,9 @@ func (d *Driver) RemoveVolume(ctx context.Context, name string) error {
 	return err
 }
 
+// IsNotFound says err is Docker's "no such volume, container or image".
+func IsNotFound(err error) bool { return cerrdefs.IsNotFound(err) }
+
 // VolumeDir is where a named volume's files are on the server.
 func (d *Driver) VolumeDir(ctx context.Context, name string) (string, error) {
 	in, err := d.c.VolumeInspect(ctx, name, client.VolumeInspectOptions{})

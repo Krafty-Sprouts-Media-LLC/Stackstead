@@ -125,7 +125,7 @@ function NewService({
 					[
 						'database',
 						'Database',
-						'A managed PostgreSQL or Redis database, with its own password.',
+						'A managed database: PostgreSQL, MariaDB, MySQL, Redis or Valkey, with its own password.',
 						'ph-database',
 					] as Choice,
 				]

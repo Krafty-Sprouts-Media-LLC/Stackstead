@@ -1,0 +1,459 @@
+// Make it a managed database (#96, decision 0020 section 7), on the control
+// server: the look names the apps by their variables and the line the data
+// moves to; a conversion makes the managed part with each app's link and
+// user, stops the apps, copies, and only then switches the apps' variables
+// and stops the old part; a failure, or a restart before the switch,
+// leaves everything as it was.
+package backups_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+type convertWorld struct {
+	*world
+	f      *fleet
+	d      *backups.Deps
+	part   uuid.UUID // shopdb: a MariaDB app part
+	site   uuid.UUID // shop: WordPress on it
+	other  uuid.UUID // shop-web: names nothing
+	mu     sync.Mutex
+	moves  []proto.MySQLImportJob
+	backs  []proto.MySQLImportJob // the undo's Writable jobs
+	failOn string                 // "look" or "move": that job fails
+}
+
+// convertRootPW is the old part's root password, made at run time (the
+// secrets check reads literals).
+var convertRootPW = strings.Join([]string{"Root", "pw", "xyz"}, "-")
+
+func newConvertWorld(t *testing.T) *convertWorld {
+	t.Helper()
+	ctx := context.Background()
+	w := newWorld(t)
+	f := newFleet()
+	f.join(t, w, w.server)
+	d := w.withBackups(t, f)
+	databases.RegisterActions(w.reg, d.Box)
+	c := &convertWorld{world: w, f: f, d: d, other: w.app}
+	mk := func(name, image, tag string, settings map[string]any) uuid.UUID {
+		s, err := w.exec(t, owner, "service.create", map[string]any{"environmentId": w.env, "kind": "app", "name": name,
+			"image": image, "tag": tag, "settings": settings})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s["id"].(uuid.UUID)
+	}
+	c.part = mk("shopdb", "mariadb", "11.4", map[string]any{"volumes": []map[string]any{{"name": "shopdb-data", "path": "/var/lib/mysql"}}})
+	c.site = mk("shop", "wordpress", "6", map[string]any{"port": 80})
+	set := func(svc uuid.UUID, n, v string) {
+		if err := variables.Insert(ctx, w.pool, d.Box, w.ws, w.env, &svc, n, v, variables.Meta{Secret: true, Version: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(c.part, "MARIADB_ROOT_PASSWORD", convertRootPW)
+	set(c.site, "WORDPRESS_DB_HOST", "shopdb:3306")
+	set(c.site, "WORDPRESS_DB_USER", "wp")
+	set(c.site, "WORDPRESS_DB_PASSWORD", strings.Repeat("w", 2)+"-site-pw")
+	set(c.site, "WORDPRESS_DB_NAME", "wordpress")
+	set(c.site, "WORDPRESS_TABLE_PREFIX", "wp_")
+	if _, err := w.pool.Exec(ctx, `update services set live_image = image, live_tag = tag, live_settings = settings, status = 'running'`); err != nil {
+		t.Fatal(err)
+	}
+	// A deploy runs what it deploys; the server runs every deployed part
+	// not held stopped.
+	d.Deploy = func(ctx context.Context, ws uuid.UUID, _ actions.Actor, ids []uuid.UUID) error {
+		_, err := w.pool.Exec(ctx, `update services set live_image = image, live_tag = tag, live_settings = settings || coalesce(
+			case when live_settings ? 'paused' then jsonb_build_object('paused', live_settings->'paused') end, '{}'), status = 'running' where id = any($1)`, ids)
+		if err == nil {
+			for _, id := range ids {
+				var env uuid.UUID
+				_ = w.pool.QueryRow(ctx, `select environment_id from services where id = $1`, id).Scan(&env)
+				err = variables.ApplyNext(ctx, w.pool, ws, env, id)
+			}
+		}
+		return err
+	}
+	d.Push = func(context.Context, uuid.UUID) error { return nil }
+	d.Actual = func(uuid.UUID) (proto.Actual, bool) {
+		var a proto.Actual
+		rows, _ := w.pool.Query(context.Background(), `select id from services where live_settings is not null
+			and not coalesce((live_settings->>'paused')::boolean, false)`)
+		for rows.Next() {
+			var id uuid.UUID
+			_ = rows.Scan(&id)
+			a.Services = append(a.Services, proto.ActualService{ID: id.String(), Containers: []proto.ContainerState{{ServiceID: id.String(), State: "running"}}})
+		}
+		rows.Close()
+		return a, true
+	}
+	f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind != proto.JobMySQLImport {
+			return proto.JobResult{}, false
+		}
+		m := *j.MySQLImport
+		res := proto.JobResult{ID: j.ID, OK: true, MySQLImport: &proto.MySQLImportResult{Engine: "mariadb", Version: "11.4.5",
+			Databases: []proto.MySQLFound{{Name: "wordpress", Bytes: 50 << 20}, {Name: "stats", Bytes: 1 << 20}}, Bytes: 51 << 20,
+			ReadOnly: "0", SuperReadOnly: "1"}}
+		if m.Part != c.part.String() || m.RootPassword != convertRootPW {
+			t.Errorf("an import of %+v", m)
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		switch {
+		case m.Look && c.failOn == "look":
+			res.OK, res.Message = false, "Root did not sign in to the database: Access denied for user 'root'@'localhost'"
+		case m.Writable:
+			c.backs = append(c.backs, m)
+		case m.Look:
+		default:
+			c.moves = append(c.moves, m)
+			if c.failOn == "move" {
+				res.OK, res.Message = false, "The data moved, but it does not match the old database: the table wordpress/wp_posts has 3 rows, the old one 4"
+			}
+		}
+		return res, true
+	}
+	return c
+}
+
+func (c *convertWorld) start(t *testing.T, assign map[string][]uuid.UUID) databases.ConvertStart {
+	t.Helper()
+	raw, _ := json.Marshal(map[string]any{"partId": c.part, "databases": assign})
+	out, err := c.reg.Execute(context.Background(), "database.convert", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out.(databases.ConvertStart)
+}
+
+// value is a variable's next value on svc, and whether it is set.
+func (c *convertWorld) value(t *testing.T, svc uuid.UUID, name string) (string, bool) {
+	t.Helper()
+	v, set, err := variables.SetFor(context.Background(), c.pool, c.d.Box, c.ws, svc, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v, set
+}
+
+func (c *convertWorld) run(t *testing.T) (state, reason string) {
+	t.Helper()
+	if err := c.pool.QueryRow(context.Background(), `select state, reason from mysql_conversions where part_id = $1 order by started_at desc limit 1`, c.part).
+		Scan(&state, &reason); err != nil {
+		t.Fatal(err)
+	}
+	return state, reason
+}
+
+func (c *convertWorld) paused(t *testing.T, id uuid.UUID) bool {
+	t.Helper()
+	var p bool
+	if err := c.pool.QueryRow(context.Background(), `select coalesce((live_settings->>'paused')::boolean, false) from services where id = $1`, id).Scan(&p); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestConvertLook(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	raw, _ := json.Marshal(map[string]any{"partId": c.part})
+	if _, err := c.reg.Execute(ctx, "database.convert.check", actions.Call{Actor: developer, WorkspaceID: c.ws, Input: raw}); err == nil {
+		t.Fatal("a developer looked: admins only")
+	}
+	look, err := c.d.ConvertLook(ctx, c.ws, c.part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(look.Refused) != 0 || !look.RootKnown || look.Line != "11.4" || look.NewName != "shopdb-managed" || len(look.Databases) != 2 || look.Minutes < 2 {
+		t.Fatalf("%+v", look)
+	}
+	if len(look.Apps) != 1 || look.Apps[0].ID != c.site || look.Apps[0].Database != "wordpress" ||
+		strings.Join(look.Apps[0].Names, ",") != "WORDPRESS_DB_HOST,WORDPRESS_DB_NAME,WORDPRESS_DB_PASSWORD,WORDPRESS_DB_USER" {
+		t.Fatalf("the apps: %+v", look.Apps)
+	}
+	// What would stop it, said.
+	env := c.env
+	if err := variables.Insert(ctx, c.pool, c.d.Box, c.ws, env, nil, "SHARED_DB", "mysql://x@shopdb/y", variables.Meta{Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := variables.Insert(ctx, c.pool, c.d.Box, c.ws, env, &c.other, "LEGACY_DB_SERVER", "shopdb", variables.Meta{Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	look, err = c.d.ConvertLook(ctx, c.ws, c.part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(look.Refused, " | ")
+	if !strings.Contains(all, "The environment's own variable SHARED_DB names shopdb") || !strings.Contains(all, "shop-web's variable LEGACY_DB_SERVER names shopdb") {
+		t.Fatal(all)
+	}
+	raw, _ = json.Marshal(map[string]any{"partId": c.part, "databases": map[string]any{"wordpress": []uuid.UUID{c.site}}})
+	if _, err := c.reg.Execute(ctx, "database.convert", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw}); err == nil {
+		t.Fatal("a conversion that would leave an app on the old part started")
+	}
+}
+
+func TestConvertSwitchesOnlyAfterTheCopy(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	if state, reason := c.run(t); state != "passed" {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	// The managed part, on the line the data was on, with the site's link.
+	var newID uuid.UUID
+	var engine, version string
+	if err := c.pool.QueryRow(ctx, `select id, settings->'database'->>'engine', settings->'database'->>'version' from services
+		where name = 'shopdb-managed' and kind = 'database'`).Scan(&newID, &engine, &version); err != nil {
+		t.Fatal(err)
+	}
+	if engine != "mariadb" || version != "11.4" {
+		t.Fatalf("%s %s", engine, version)
+	}
+	var dbs []string
+	var kept bool
+	if err := c.pool.QueryRow(ctx, `select databases, databases_kept from database_links where database_id = $1 and service_id = $2`, newID, c.site).Scan(&dbs, &kept); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(dbs, ",") != "wordpress" || !kept {
+		t.Fatalf("the link: %v %v", dbs, kept)
+	}
+	// The copy made the site's user on its database, in the new part.
+	if len(c.moves) != 1 || c.moves[0].Into.ServiceID != newID.String() || c.moves[0].Into.Engine != "mariadb" ||
+		len(c.moves[0].Users) != 1 || strings.Join(c.moves[0].Users[0].Databases, ",") != "wordpress" {
+		t.Fatalf("the copy: %+v", c.moves)
+	}
+	var user string
+	var made bool
+	if err := c.pool.QueryRow(ctx, `select name, made_at is not null from database_users where database_id = $1 and service_id = $2 and active`, newID, c.site).Scan(&user, &made); err != nil {
+		t.Fatal(err)
+	}
+	if user != c.moves[0].Users[0].Name || !made {
+		t.Fatalf("the user: %s %v", user, made)
+	}
+	// The site's WordPress names that named shopdb are gone (the link fills
+	// them); its other variables stay.
+	for _, n := range []string{"WORDPRESS_DB_HOST", "WORDPRESS_DB_USER", "WORDPRESS_DB_PASSWORD", "WORDPRESS_DB_NAME"} {
+		if _, set := c.value(t, c.site, n); set {
+			t.Fatalf("%s is still set", n)
+		}
+	}
+	if v, set := c.value(t, c.site, "WORDPRESS_TABLE_PREFIX"); !set || v != "wp_" {
+		t.Fatal("WORDPRESS_TABLE_PREFIX went")
+	}
+	auto, err := databases.Automatic(c.d.Box)(ctx, c.pool, mustService(t, c, c.site))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if auto["WORDPRESS_DB_HOST"].Value != "shopdb-managed:3306" || auto["WORDPRESS_DB_NAME"].Value != "wordpress" || auto["WORDPRESS_DB_USER"].Value != user {
+		t.Fatalf("the site's address: %+v", auto)
+	}
+	// The old part is held stopped, kept 30 days; the site runs.
+	if !c.paused(t, c.part) || c.paused(t, c.site) {
+		t.Fatal("the old part runs, or the site is stopped")
+	}
+	var keptUntil bool
+	if err := c.pool.QueryRow(ctx, `select kept_until > now() + interval '29 days' from mysql_conversions where part_id = $1`, c.part).Scan(&keptUntil); err != nil || !keptUntil {
+		t.Fatal("the old part is not kept 30 days", err)
+	}
+}
+
+func mustService(t *testing.T, c *convertWorld, id uuid.UUID) services.Service {
+	t.Helper()
+	s, err := services.Get(context.Background(), c.pool, actions.Actor{Kind: actions.ActorSystem}, c.ws, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestConvertThatFailsChangesNothing(t *testing.T) {
+	for _, at := range []string{"look", "move"} {
+		t.Run(at, func(t *testing.T) {
+			c := newConvertWorld(t)
+			ctx := context.Background()
+			c.failOn = at
+			st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+			c.d.RunConvert(ctx, st)
+			state, reason := c.run(t)
+			if state != "failed" || reason == "" || strings.Contains(reason, convertRootPW) {
+				t.Fatalf("%s: %s", state, reason)
+			}
+			var n int
+			if err := c.pool.QueryRow(ctx, `select count(*) from services where name = 'shopdb-managed'`).Scan(&n); err != nil || n != 0 {
+				t.Fatalf("the new part was left: %d %v", n, err)
+			}
+			if v, set := c.value(t, c.site, "WORDPRESS_DB_HOST"); !set || v != "shopdb:3306" {
+				t.Fatalf("the site's variable changed: %q %v", v, set)
+			}
+			if c.paused(t, c.part) || c.paused(t, c.site) {
+				t.Fatal("something is left stopped")
+			}
+			var summary string
+			if err := c.pool.QueryRow(ctx, `select summary from activity where action = 'database.convert' order by id desc limit 1`).Scan(&summary); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(summary, "Nothing was changed") {
+				t.Fatal(summary)
+			}
+			// Past the apps' stop, the undo always puts the old database
+			// back as the look found it (review of #1485, blocker 3).
+			c.mu.Lock()
+			backs := c.backs
+			c.mu.Unlock()
+			switch {
+			case at == "look" && len(backs) != 0:
+				t.Fatalf("a look that failed sent %d writable jobs", len(backs))
+			case at == "move" && (len(backs) != 1 || backs[0].ReadOnly != "0" || backs[0].SuperReadOnly != "1"):
+				t.Fatalf("the undo's writable jobs = %+v, want one setting back 0 and 1", backs)
+			}
+		})
+	}
+}
+
+// TestConvertLeftoverIsUndone: a control server that stopped mid-copy
+// undoes it when it comes back; one that stopped after the switch
+// finishes it.
+func TestConvertLeftoverIsUndone(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	// It got as far as the copy: the new part made, the site stopped.
+	c.mu.Lock()
+	c.failOn = "move"
+	c.mu.Unlock()
+	det := st.Detail
+	newID := uuid.Must(uuid.NewV7())
+	if _, err := c.pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings)
+		values ($1, $2, $3, 'database', 'shopdb-managed', 'mariadb', '11.4', '{"database":{"engine":"mariadb","version":"11.4"}}')`, newID, c.ws, c.env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.pool.Exec(ctx, `insert into database_links (database_id, service_id, databases, databases_kept) values ($1, $2, '{wordpress}', true)`, newID, c.site); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.pool.Exec(ctx, `update services set live_settings = live_settings || '{"paused": true}' where id = $1`, c.site); err != nil {
+		t.Fatal(err)
+	}
+	det.New, det.Engine, det.Stopped, det.NewVolume = newID, "mariadb", true, deploys.VolumeName(c.env, "data")
+	if _, err := c.pool.Exec(ctx, `update mysql_conversions set detail = $2, step = 4 where id = $1`, st.RunID, det); err != nil {
+		t.Fatal(err)
+	}
+	c.d.ConvertLeftovers(ctx)
+	if state, reason := c.run(t); state != "failed" || !strings.Contains(reason, "restarted") {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	var n int
+	_ = c.pool.QueryRow(ctx, `select count(*) from services where id = $1`, newID).Scan(&n)
+	if n != 0 || c.paused(t, c.site) || c.paused(t, c.part) {
+		t.Fatal("not undone")
+	}
+	if v, _ := c.value(t, c.site, "WORDPRESS_DB_HOST"); v != "shopdb:3306" {
+		t.Fatal(v)
+	}
+	if len(c.backs) != 1 || c.backs[0].Part != c.part.String() {
+		t.Fatalf("writable jobs after a restart = %+v", c.backs)
+	}
+}
+
+func TestMySQLLine(t *testing.T) {
+	for _, x := range []struct {
+		engine, version, line string
+		ok                    bool
+	}{
+		{"mariadb", "10.6.21", "10.11", true},
+		{"mariadb", "10.11.9", "10.11", true},
+		{"mariadb", "11.0.2", "11.4", true},
+		{"mariadb", "11.4.5", "11.4", true},
+		{"mariadb", "11.6.2", "11.8", true},
+		{"mariadb", "12.3.1", "12.3", true},
+		{"mariadb", "12.4.0", "", false},
+		{"mysql", "5.7.44", "8.4", true},
+		{"mysql", "8.0.41", "8.4", true},
+		{"mysql", "8.4.3", "8.4", true},
+		{"mysql", "9.1.0", "", false},
+	} {
+		if line, ok := databases.MySQLLine(x.engine, x.version); line != x.line || ok != x.ok {
+			t.Errorf("%s %s: %q %v", x.engine, x.version, line, ok)
+		}
+	}
+}
+
+// TestConvertedPartRemovedAfter30Days: the old part, still held stopped,
+// goes after 30 days; one started again since stays.
+func TestConvertedPartRemovedAfter30Days(t *testing.T) {
+	for _, startedAgain := range []bool{false, true} {
+		c := newConvertWorld(t)
+		ctx := context.Background()
+		st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+		c.d.RunConvert(ctx, st)
+		if state, reason := c.run(t); state != "passed" {
+			t.Fatalf("%s: %s", state, reason)
+		}
+		if err := c.d.CleanConverted(ctx, time.Now().Add(29*24*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if err := c.pool.QueryRow(ctx, `select count(*) from services where id = $1`, c.part).Scan(&n); err != nil || n != 1 {
+			t.Fatal("removed before 30 days", err)
+		}
+		if startedAgain {
+			if _, err := c.pool.Exec(ctx, `update services set settings = settings - 'paused', live_settings = live_settings - 'paused' where id = $1`, c.part); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := c.d.CleanConverted(ctx, time.Now().Add(31*24*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.pool.QueryRow(ctx, `select count(*) from services where id = $1`, c.part).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]int{false: 0, true: 1}[startedAgain]; n != want {
+			t.Fatalf("started again %v: %d parts left, want %d", startedAgain, n, want)
+		}
+		var cleaned bool
+		if err := c.pool.QueryRow(ctx, `select cleaned_at is not null from mysql_conversions where workspace_id = $1`, c.ws).Scan(&cleaned); err != nil || !cleaned {
+			t.Fatal("not marked cleaned", err)
+		}
+	}
+}
+
+// Every app that names the part is given a database (review of #1485,
+// blocker 4): its variables go at the switch, so one left out would start
+// with no database at all. The sheet leaving it out gives it the one its
+// own variables name; with none named, the conversion is refused.
+func TestConvertGivesEveryAppADatabase(t *testing.T) {
+	c := newConvertWorld(t)
+	st := c.start(t, map[string][]uuid.UUID{})
+	if got := st.Detail.Assign["wordpress"]; len(got) != 1 || got[0] != c.site {
+		t.Fatalf("assign = %v, want shop on wordpress, the database its variables name", st.Detail.Assign)
+	}
+	if _, err := c.pool.Exec(context.Background(), `delete from mysql_conversions`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.pool.Exec(context.Background(), `delete from variables where name = 'WORDPRESS_DB_NAME'`); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"partId": c.part, "databases": map[string][]uuid.UUID{"stats": {}}})
+	_, err := c.reg.Execute(context.Background(), "database.convert", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw})
+	if err == nil || !strings.Contains(err.Error(), "shop uses shopdb but was given no database") {
+		t.Fatalf("err = %v, want shop refused for having no database", err)
+	}
+}

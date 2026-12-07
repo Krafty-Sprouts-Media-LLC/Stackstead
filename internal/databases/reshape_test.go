@@ -27,7 +27,7 @@ func TestReshapeTakesDokploysUserNameVersionAndExtensions(t *testing.T) {
 	}
 	s, _ := services.Get(ctx, f.pool, actions.Actor{Kind: actions.ActorSystem}, f.ws, id)
 	d, _ := databases.Of(s)
-	if d.User != "telema" || d.DBName != "telema" || d.Version != "18" || s.Image != "pgvector/pgvector" || s.Tag != "pg18" || s.Settings.MemoryBytes != 512<<20 {
+	if d.User != "telema" || d.DBName != "telema" || d.Version != "18" || s.Image != "pgvector/pgvector" || s.Tag != "pg18-trixie" || s.Settings.MemoryBytes != 512<<20 {
 		t.Fatalf("reshaped %+v image %s:%s memory %d", d, s.Image, s.Tag, s.Settings.MemoryBytes)
 	}
 	for name, want := range map[string]string{"POSTGRES_USER": "telema", "POSTGRES_DB": "telema"} {

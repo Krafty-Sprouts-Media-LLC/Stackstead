@@ -35,7 +35,7 @@ func inviteURL(publicURL, token string) string {
 
 // inviteSender emails an invitation (notify.Deps.SendInvite); nil when the
 // installation has no notify set up, and invitations are links only.
-type inviteSender func(ctx context.Context, q db.Querier, ws uuid.UUID, in notify.Invite) (bool, error)
+type inviteSender func(ctx context.Context, q db.Querier, ws uuid.UUID, in notify.Invite) (sent, own bool, err error)
 
 // registerTenancyActions adds workspace.create and member.invite to reg.
 //
@@ -66,11 +66,19 @@ func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, pool db
 			if err != nil {
 				return actions.Result{}, err
 			}
-			return actions.Result{
-				Output: map[string]any{"workspace": map[string]any{"id": ws.ID, "name": ws.Name}, "inviteUrl": inviteURL(publicURL(), tok)},
-				Activity: activity.Entry{Summary: "Created workspace " + ws.Name + " and invited " + strings.TrimSpace(in.OwnerEmail) + " as Owner",
+			email := strings.TrimSpace(in.OwnerEmail)
+			link := inviteURL(publicURL(), tok)
+			out := map[string]any{"workspace": map[string]any{"id": ws.ID, "name": ws.Name}, "inviteUrl": link, "emailed": false}
+			res := actions.Result{
+				Output: out,
+				Activity: activity.Entry{Summary: "Created workspace " + ws.Name + " and invited " + email + " as Owner",
 					TargetKind: "workspace", TargetID: ws.ID.String()},
-			}, nil
+			}
+			// Sent as the new workspace's invitation: it has no mail service
+			// of its own yet, so the installation's sends it.
+			res.AfterCommit = mailInvite(ctx, store, pool, send, "workspace.create", c, ws.ID, out, tok,
+				notify.Invite{To: email, Link: link, Inviter: c.Actor.Label, Workspace: ws.Name, Role: roleLabel(tenancy.RoleOwner)})
+			return res, nil
 		},
 	})
 	reg.Register(actions.Definition{
@@ -115,31 +123,88 @@ func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, pool db
 				Output:   out,
 				Activity: activity.Entry{Summary: "Invited " + email + " as " + roleLabel(in.Role), TargetKind: "invite", TargetID: email},
 			}
-			if send != nil && pool != nil {
-				// Sent once the invite is saved, outside its transaction: a
-				// failed send never undoes it, and the link is shown to pass
-				// on with the reason. Execute returns out after this runs.
-				res.AfterCommit = func() {
-					sent, err := send(ctx, pool, c.WorkspaceID, notify.Invite{To: email, Link: link, Inviter: c.Actor.Label,
-						Workspace: wsName, Role: roleLabel(in.Role)})
-					var e activity.Entry
-					switch {
-					case err != nil:
-						out["emailError"] = "Could not send the email: " + strings.TrimSuffix(err.Error(), ".") + ". Pass on the link."
-						e = activity.Entry{Summary: "Could not email the invitation to " + email + "; the link is to pass on"}
-					case sent:
-						out["emailed"] = true
-						e = activity.Entry{Summary: "Emailed the invitation to " + email}
-					default:
-						return
-					}
-					e.TargetKind, e.TargetID = "invite", email
-					_ = activity.Insert(context.WithoutCancel(ctx), pool, actions.Followup("member.invite", c, e))
-				}
-			}
+			res.AfterCommit = mailInvite(ctx, store, pool, send, "member.invite", c, c.WorkspaceID, out, tok,
+				notify.Invite{To: email, Link: link, Inviter: c.Actor.Label, Workspace: wsName, Role: roleLabel(in.Role)})
 			return res, nil
 		},
 	})
+	reg.Register(actions.Definition{
+		Name: "invite.resend", Risk: actions.RiskNeverAI, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ ID string }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			// Sending again makes a new link, which is shown when the email
+			// cannot be sent: an Owner's is only an owner's to make, as
+			// inviting one is.
+			role, err := store.InviteRole(ctx, tx, c.WorkspaceID, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if role == tenancy.RoleOwner && c.Actor.Role != tenancy.RoleOwner {
+				return actions.Result{}, actions.ErrForbidden
+			}
+			tok, email, role, err := store.RenewInvite(ctx, tx, c.WorkspaceID, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			var wsName string
+			if err := tx.QueryRow(ctx, `select name from workspaces where id = $1`, c.WorkspaceID).Scan(&wsName); err != nil {
+				return actions.Result{}, err
+			}
+			link := inviteURL(publicURL(), tok)
+			out := map[string]any{"inviteUrl": link, "emailed": false}
+			res := actions.Result{
+				Output:   out,
+				Activity: activity.Entry{Summary: "Made a new invitation link for " + email + ". The earlier link no longer works.", TargetKind: "invite", TargetID: email},
+			}
+			res.AfterCommit = mailInvite(ctx, store, pool, send, "invite.resend", c, c.WorkspaceID, out, tok,
+				notify.Invite{To: email, Link: link, Inviter: c.Actor.Label, Workspace: wsName, Role: roleLabel(role)})
+			return res, nil
+		},
+	})
+}
+
+// mailInvite is what an action that made an invitation link does once the
+// invite is saved, outside its transaction: a failed or slow send never
+// undoes it. Sent, the link is taken out of the answer (#11): it went to the
+// address. Sent by the installation's own mail it went to no one else, so
+// the account made from it is that person's; a workspace's mail service is
+// its admins' to choose and read, so its sending proves nothing.
+// Not sent (no mail service, or the send failed), the link stays in the
+// answer to pass on, with the reason. nil when there is nothing to send with.
+// Execute returns out after this runs.
+func mailInvite(ctx context.Context, store *tenancy.Store, pool db.Querier, send inviteSender, action string, c actions.Call, ws uuid.UUID, out map[string]any, token string, inv notify.Invite) func() {
+	if send == nil || pool == nil {
+		return nil
+	}
+	return func() {
+		sent, own, err := send(ctx, pool, ws, inv)
+		if sent && err == nil {
+			// Without this record the invite would read as a link passed on,
+			// so the link is then shown as well.
+			if store.MarkInviteEmailed(context.WithoutCancel(ctx), pool, token, own) != nil {
+				sent = false
+				out["emailError"] = "The email was sent, but Stackstead could not record that, so the link is shown here too."
+			}
+		}
+		var e activity.Entry
+		switch {
+		case err != nil:
+			out["emailError"] = "Could not send the email: " + strings.TrimSuffix(err.Error(), ".") + ". Pass on the link."
+			e = activity.Entry{Summary: "Could not email the invitation to " + inv.To + "; the link is to pass on"}
+		case sent:
+			out["emailed"] = true
+			delete(out, "inviteUrl")
+			e = activity.Entry{Summary: "Emailed the invitation to " + inv.To}
+		default:
+			return
+		}
+		e.TargetKind, e.TargetID = "invite", inv.To
+		c.WorkspaceID = ws
+		_ = activity.Insert(context.WithoutCancel(ctx), pool, actions.Followup(action, c, e))
+	}
 }
 
 func (s *server) runAction(w http.ResponseWriter, r *http.Request, name string, status int) {

@@ -167,9 +167,9 @@ describe('LinedTable', () => {
 		const all = within(table).getAllByRole('row')
 		expect(all).toHaveLength(3)
 		// Header and rows share one column template, so the columns line up.
-		const tpl = (all[0] as HTMLElement).style.gridTemplateColumns
+		const tpl = (all[0] as HTMLElement).style.getPropertyValue('--cols')
 		expect(tpl).toMatch(/^minmax\(0(px)?, 2fr\) 120px$/)
-		for (const r of all) expect((r as HTMLElement).style.gridTemplateColumns).toBe(tpl)
+		for (const r of all) expect((r as HTMLElement).style.getPropertyValue('--cols')).toBe(tpl)
 		expect(
 			within(all[2])
 				.getAllByRole('cell')

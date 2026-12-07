@@ -143,6 +143,12 @@ type Manager struct {
 	Max     time.Duration // zero means MaxFor
 	Recheck time.Duration // zero means RecheckEvery
 	Logf    func(string, ...any)
+	// ControlMachine says whether a server is the machine the control
+	// server itself runs on. A shell there reaches the control server's own
+	// settings, and with them every workspace's data, so its server terminal
+	// needs an instance admin as well as the workspace's owner (#1445).
+	// Nil means no server is.
+	ControlMachine func(server uuid.UUID) bool
 
 	reg      *actions.Registry
 	mu       sync.Mutex
@@ -296,6 +302,9 @@ var ErrNotFound = errors.New("not found")
 func (m *Manager) refuse(ctx context.Context, q db.Querier, a actions.Actor, info Info) *Refusal {
 	if info.Kind == proto.TermServer && a.Role != tenancy.RoleOwner {
 		return &Refusal{Reason: EndAccess, Words: "Only owners can open a terminal on a server. Your role is " + string(a.Role) + "."}
+	}
+	if info.Kind == proto.TermServer && !a.InstanceAdmin && m.ControlMachine != nil && m.ControlMachine(info.ServerID) {
+		return &Refusal{Reason: EndAccess, Words: info.ServerName + " also runs the control server, so only an instance admin can open a terminal on it. Terminals in its apps are not affected."}
 	}
 	if !a.Role.AtLeast(tenancy.RoleDeveloper) {
 		return &Refusal{Reason: EndAccess, Words: "Opening a terminal in an app needs the developer role or higher. Your role is " + string(a.Role) + "."}

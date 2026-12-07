@@ -184,5 +184,5 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 			bare: true,
 		},
 	]
-	return <SettingsPane7 sections={sections} current={section} thing="the control server" />
+	return <SettingsPane7 sections={sections} current={section} />
 }

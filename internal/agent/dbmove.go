@@ -24,6 +24,12 @@ func (r *Reconciler) dbMove(ctx context.Context, j proto.Job) proto.JobResult {
 		return res
 	}
 	m := j.DBMove
+	if m != nil && m.Volume != nil && proto.MySQLLike(m.From.Engine) {
+		if msg := r.copyDataVolume(ctx, m); msg != "" {
+			return fail("%s", msg)
+		}
+		return res
+	}
 	if m == nil || m.From.Engine != "postgres" || !m.RoomOnly && m.Into.Engine != "postgres" {
 		return fail("Only a PostgreSQL database can be moved.")
 	}

@@ -732,10 +732,25 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		}
 		return nil
 	}
-	var runsWaiting <-chan struct{}
+	sendSFTP := func() error {
+		if rec == nil {
+			return nil
+		}
+		for _, e := range rec.PendingSFTP() {
+			if err := send(proto.TypeSFTPEvent, e); err != nil {
+				return err
+			}
+			if err := rec.AckSFTP(1); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	var runsWaiting, sftpWaiting <-chan struct{}
 	applied := make(chan struct{}, 1)
 	if rec != nil {
 		runsWaiting = rec.RunsWaiting()
+		sftpWaiting = rec.SFTPWaiting()
 		go func() {
 			for {
 				select {
@@ -757,6 +772,9 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		return err
 	}
 	if err := sendRuns(); err != nil {
+		return err
+	}
+	if err := sendSFTP(); err != nil {
 		return err
 	}
 	actual := time.NewTicker(ActualEvery)
@@ -818,6 +836,10 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 			if err := sendRuns(); err != nil {
 				return err
 			}
+		case <-sftpWaiting:
+			if err := sendSFTP(); err != nil {
+				return err
+			}
 		}
 	}
 }
@@ -833,7 +855,9 @@ func httpClient(tlsCfg *tls.Config) *http.Client {
 // builder (owner's review of #1403, 1).
 func helperCaps(rec *Reconciler, dockerVersion string) *proto.HelperCaps {
 	previews := rec != nil && PreviewDocker(dockerVersion)
-	return &proto.HelperCaps{Terminals: true, InWindow: true, FilesGuard: true, MoveCheck: true, MoveLease: true, MoveRestore: true, MoveForward: true,
+	return &proto.HelperCaps{Terminals: true, InWindow: true, FilesGuard: true, MoveCheck: true, MoveLease: true, MoveRestore: true, MoveForward: true, PGVector: true,
+		MySQLParts:     true,
 		PreviewWalls:   previews,
-		PreviewBuilder: previews && rec.PreviewBuilder != nil}
+		PreviewBuilder: previews && rec.PreviewBuilder != nil,
+		SFTP:           rec != nil}
 }

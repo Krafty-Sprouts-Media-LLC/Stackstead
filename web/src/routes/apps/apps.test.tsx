@@ -534,6 +534,62 @@ describe('one app', () => {
 		await waitFor(() => expect(screen.queryByRole('list', { name: 'Mail' })).toBeNull())
 	})
 
+	// #738: a To do or an exception added after the app was, and an exception moved to the Stackstead way.
+	it('adds a To do, keeps an exception and moves one to the Stackstead way', async () => {
+		let notes = [
+			{ id: 'n1', kind: 'exception', text: 'Runs its own nginx in front of the app', doneAt: null },
+		]
+		const calls = api('developer', [booking], {
+			[`GET ${W}/projects/p1/notes`]: () => ({ body: { notes } }),
+			[`POST ${W}/projects/p1/notes`]: (b) => {
+				const x = b as { kind: string; text: string }
+				notes = [...notes, { id: `n${notes.length + 1}`, kind: x.kind, text: x.text, doneAt: null }]
+				return { body: { id: 'n9' } }
+			},
+			[`POST ${W}/notes/n1/move`]: () => {
+				notes = notes.map((n) => (n.id === 'n1' ? { ...n, kind: 'todo' } : n))
+				return { body: {} }
+			},
+		})
+		renderAt('/w1/apps/p1/way')
+		await userEvent.type(await screen.findByRole('textbox', { name: 'Add a To do' }), 'Read REDIS_URL')
+		await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+		expect(
+			await within(await screen.findByRole('list', { name: 'To do' })).findByText('Read REDIS_URL'),
+		).toBeInTheDocument()
+		await userEvent.type(screen.getByRole('textbox', { name: 'Keep an exception' }), 'Backs up its own files')
+		await userEvent.click(screen.getByRole('button', { name: 'Keep' }))
+		expect(await screen.findByText('Backs up its own files')).toBeInTheDocument()
+		expect(
+			calls.filter((c) => c.method === 'POST' && c.path === `${W}/projects/p1/notes`).map((c) => c.body),
+		).toEqual([
+			{ kind: 'todo', text: 'Read REDIS_URL' },
+			{ kind: 'exception', text: 'Backs up its own files' },
+		])
+		await userEvent.click(screen.getAllByRole('button', { name: 'Move to the Stackstead way' })[0])
+		await waitFor(() =>
+			expect(
+				within(screen.getByRole('list', { name: 'To do' })).getByText(
+					'Runs its own nginx in front of the app',
+				),
+			).toBeInTheDocument(),
+		)
+		expect(screen.queryByText(/Coming soon/)).toBeNull()
+	})
+
+	it('a viewer reads the Stackstead way but adds or moves nothing', async () => {
+		api('viewer', [booking], {
+			[`GET ${W}/projects/p1/notes`]: {
+				body: { notes: [{ id: 'n1', kind: 'exception', text: 'Runs its own nginx', doneAt: null }] },
+			},
+		})
+		renderAt('/w1/apps/p1/way')
+		expect(await screen.findByText('Runs its own nginx')).toBeInTheDocument()
+		expect(screen.queryByRole('textbox', { name: 'Add a To do' })).toBeNull()
+		expect(screen.queryByRole('textbox', { name: 'Keep an exception' })).toBeNull()
+		expect(screen.queryByRole('button', { name: 'Move to the Stackstead way' })).toBeNull()
+	})
+
 	it('offers nothing about mail when the server has no offer', async () => {
 		api('developer', [booking], { [`GET ${W}/projects/p1/mail-offers`]: { body: { offers: [] } } })
 		renderAt('/w1/apps/p1/way')
@@ -625,6 +681,61 @@ describe('one app', () => {
 				sha: 'abcdef61000000',
 			}),
 		)
+	})
+
+	// #1423: Decline answers the outside commit with decline, after its own question.
+	it('declines an outside commit', async () => {
+		const calls = api('owner', [booking], {
+			[`GET ${W}/projects/p1/previews`]: {
+				body: {
+					projectId: 'p1',
+					on: true,
+					fromEnvironmentId: 'e2',
+					keepDays: 0,
+					password: true,
+					hasPassword: true,
+					maxOpen: 3,
+					outside: 'ask',
+				},
+			},
+			[`GET ${W}/projects/p1/previews/list`]: {
+				body: {
+					previews: [
+						{
+							id: 'pv61',
+							number: 61,
+							repo: 'acme/booking',
+							title: 'Change 61',
+							author: 'ada',
+							headSha: 'abcdef61000000',
+							outside: true,
+							outsideReason: 'from a fork',
+							state: 'waiting_approval',
+							environmentId: null,
+							openedAt: '2026-12-05T10:00:00Z',
+							removeAt: null,
+						},
+					],
+				},
+			},
+			[`POST ${W}/previews/pv61/decline`]: { body: { state: 'declined' } },
+		})
+		renderAt('/w1/apps/p1/environments')
+		const sec = await screen.findByRole('region', { name: 'Previews' })
+		await userEvent.click(await within(sec).findByRole('button', { name: 'Decline' }))
+		const ask = await screen.findByRole('alertdialog')
+		expect(ask).toHaveTextContent('Decline #61?')
+		expect(ask).toHaveTextContent('This commit gets no preview. A newer commit asks again.')
+		expect(calls.some((c) => c.path.includes('/previews/pv61/'))).toBe(false)
+		await userEvent.click(within(ask).getByRole('button', { name: 'Decline' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'POST' && c.path === `${W}/previews/pv61/decline`)?.body).toEqual(
+				{
+					sha: 'abcdef61000000',
+				},
+			),
+		)
+		expect(calls.some((c) => c.path.endsWith('/allow'))).toBe(false)
 	})
 
 	it("lists the app's deployments newest first, the newest success pinned as live", async () => {

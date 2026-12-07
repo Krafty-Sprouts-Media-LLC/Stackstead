@@ -31,7 +31,7 @@ You need to be an owner or admin.
 3. Choose a role. Each role shows what it can do. Admins are not offered the owner role.
 4. Choose **Create invite link** (it reads **Create invite links** for more than one address).
 
-**What you should see:** one link per person. When Stackstead has a mail service (the workspace's own, else the installation's), each person also gets their link by email and the dialog says **Sent to** their address. Without one, or if the email could not be sent, send each person their link yourself. A link works once, for 7 days, and is not shown again: links are stored scrambled. The invite is listed under **Pending invites** until it is used; **Revoke** stops it working.
+**What you should see:** when Stackstead has a mail service (the workspace's own, else the installation's), each person gets their link by email and the dialog says **Sent to** their address. You are not shown that link: it goes to the address only. Sent by the installation's own mail service, that proves the account made from it is that person's. An account made any other way (a link you passed on, or one the workspace's own mail service sent, which the workspace's admins choose) shows **email not confirmed** under the person's name, until they confirm it: in **Settings, Your account**, **Send code** emails them a 6-digit code to type there (it works for 15 minutes). Using **Forgot your password?** confirms it too. Both need the installation's mail service. Without a mail service, or if the email could not be sent, you get one link per person to send yourself. A link works once, for 7 days, and is not shown again: links are stored scrambled. The invite waits in the list until it is used. **Send again** makes a new link (the earlier one stops working) and emails it, or shows it when there is no mail; **Revoke** stops it working.
 
 When someone opens their link:
 
@@ -67,7 +67,21 @@ Open **Settings, People**. It lists every account on the installation with how m
 When the installation has a mail service (**Settings, This installation**), people do not need you for a forgotten password: **Forgot your password?** on Sign in emails them a link that works once, for 30 minutes. Stackstead gives the same answer whether or not the address has an account, and a workspace's own mail service is never used for it. Two-step sign-in is still asked afterwards.
 - **Make instance admin** or **Remove instance admin.** The installation always keeps at least one instance admin.
 
-New workspaces are made in **Settings, Workspaces** with **New workspace**: give it a name and its first owner's email, and you get an invite link for that person.
+### If no instance admin can sign in
+
+An instance admin who lost their phone needs another instance admin to reset their two-step sign-in. If there is no other one, or none can sign in, do it on the control server itself. Sign in to that machine over SSH and run:
+
+```
+sudo sh -c 'set -a; . /etc/stackstead/brain.env; stackstead-brain reset-two-step you@example.com'
+```
+
+**What you should see:** `Two-step sign-in is off for you@example.com, and they are signed out everywhere.` Sign in with your password, then set two-step sign-in up again in **Settings, Two-step sign-in**.
+
+- It works for any account, and needs a shell on the control server as root: whoever has that already controls the installation.
+- It does not show or change a password. For a forgotten password, use **Forgot your password?** or a password link.
+- It is written in the installation's Activity, with the system user that ran it.
+
+New workspaces are made in **Settings, Workspaces** with **New workspace**: give it a name and its first owner's email. With a mail service they get their invite link by email; without one, you get the link to send them.
 
 ## If it doesn't work
 

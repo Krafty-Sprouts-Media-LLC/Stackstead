@@ -113,15 +113,16 @@ export function DeployBehaviour({ s }: { s: Service }) {
 	const env = projects.data?.flatMap((p) => p.environments).find((e) => e.id === s.environmentId)
 	const peers = env?.services ?? []
 	const members = s.groupId ? peers.filter((x) => x.groupId === s.groupId) : []
-	const otherGroups = [
-		...new Set(peers.filter((x) => x.groupId && x.groupId !== s.groupId).map((x) => x.groupId as string)),
-	]
+	// The environment's other groups, by their own names (#115), parts or not.
+	const otherGroups = (env?.groups ?? []).filter((g) => g.id !== s.groupId)
 	const group = useCall()
 	const release = useCall()
 	const watch = useCall()
 	const [groupName, setGroupName] = useState(s.name)
 	const [repo, setRepo] = useState(s.image)
-	const [join, setJoin] = useState(otherGroups[0] ?? '')
+	const [picked, setJoin] = useState('')
+	// The first other group until one is picked: the groups may load after the panel.
+	const join = picked || (otherGroups[0]?.id ?? '')
 	const [leaving, setLeaving] = useState(false)
 	// Start from the group's saved values, so saving never blanks them.
 	const [cmd, setCmd] = useState(joinCommand(s.group?.releaseCommand ?? []))
@@ -323,19 +324,13 @@ export function DeployBehaviour({ s }: { s: Service }) {
 						</div>
 						{otherGroups.length > 0 && (
 							<div className="grid gap-2">
-								<span className="text-ui text-ink-3">or join the group of</span>
+								<span className="text-ui text-ink-3">or join a group</span>
 								<div className="flex flex-wrap items-center gap-2">
 									<Pick
 										label="Group to join"
 										value={join}
 										onChange={setJoin}
-										options={otherGroups.map((g) => [
-											g,
-											peers
-												.filter((x) => x.groupId === g)
-												.map((x) => x.name)
-												.join(', '),
-										])}
+										options={otherGroups.map((g) => [g.id, g.name])}
 										className="w-56"
 									/>
 									<Button

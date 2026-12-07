@@ -93,7 +93,7 @@ func (d *Deps) rehearse(ctx context.Context, ws, id uuid.UUID, to databases.Targ
 	}
 	if reason != "" {
 		return databases.Rehearsal{State: databases.RunFailed, TookMs: took.Milliseconds(),
-			Reason: fmt.Sprintf("The copy on PostgreSQL %s: %s", to.Version, reason)}, nil
+			Reason: fmt.Sprintf("The copy on %s %s: %s", to.Word(), to.Version, reason)}, nil
 	}
 
 	before, err := d.checkCopy(ctx, server, old)
@@ -102,7 +102,7 @@ func (d *Deps) rehearse(ctx context.Context, ws, id uuid.UUID, to databases.Targ
 	}
 	after, err := d.checkCopy(ctx, server, fresh)
 	if err != nil {
-		return databases.Rehearsal{State: databases.RunFailed, Reason: fmt.Sprintf("Could not check the copy on PostgreSQL %s: %s", to.Version, err.Error())}, nil
+		return databases.Rehearsal{State: databases.RunFailed, Reason: fmt.Sprintf("Could not check the copy on %s %s: %s", to.Word(), to.Version, err.Error())}, nil
 	}
 	rows, answers, diffs := databases.CompareChecks(before, after)
 	out := databases.Rehearsal{State: databases.RunPassed, RowsMatch: rows, QueriesMatch: answers, Tables: len(before.Tables),
@@ -178,6 +178,9 @@ func (d *Deps) rehearsalCopy(ctx context.Context, ws, live uuid.UUID, run Run, s
 		c.Image = to.Image
 		for i := range c.Volumes {
 			c.Volumes[i].Path = to.DataPath
+		}
+		if databases.MySQLLike(to.Engine) {
+			c.Command = databases.MySQLCommand(to.Engine, to.Version, c.MemoryBytes)
 		}
 	}
 	if c.CPU == 0 || c.CPU > 1 {

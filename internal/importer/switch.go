@@ -365,12 +365,18 @@ func (h runnerHere) Start(ctx context.Context, wsID uuid.UUID, serviceIDs []uuid
 			return err
 		}
 		for _, host := range domains[id] {
+			// The dashboard's own address is no app's (#104): it is not moved in.
+			if own, err := addresses.DashboardHost(ctx, h.r.Pool, host); err != nil {
+				return err
+			} else if own {
+				continue
+			}
 			// The first moved domain that is a single domain name is the app's
 			// main address and the others keep serving, as they did before
 			// the move (#1089).
 			if _, err := h.r.Pool.Exec(ctx, `insert into domains (id, workspace_id, service_id, host, role) values ($1, $2, $3, lower($4),
 				case when $5 and not exists (select 1 from domains where service_id = $3 and role = 'main') then 'main' else 'serves' end)
-				on conflict (lower(host)) do nothing`, uuid.Must(uuid.NewV7()), wsID, id, host, addresses.ValidHost(strings.ToLower(host))); err != nil {
+				on conflict (workspace_id, lower(host)) do nothing`, uuid.Must(uuid.NewV7()), wsID, id, host, addresses.ValidHost(strings.ToLower(host))); err != nil {
 				return err
 			}
 		}

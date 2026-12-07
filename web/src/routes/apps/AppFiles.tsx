@@ -4,8 +4,8 @@
 // part whose files are off the server named there; one folder fills the main
 // column with find, New folder and Upload; a file opens beside the list (a
 // text file to edit and save). Deleting asks first, and so does an upload
-// that would replace a file. SFTP is not built in the backend, so the
-// drawing's SFTP card is left out.
+// that would replace a file. The rail's SFTP card turns SFTP on for one
+// volume (SftpCard.tsx).
 //
 // Every path is built from names the listing gave, or one typed name with no
 // "/" in it, so the dashboard never asks for a path outside the volume (the
@@ -40,9 +40,11 @@ import { Glyph } from '@/components/glyph'
 import { RailGroup, RailItem, RailNote } from '@/components/rail'
 import { say } from '@/components/toast7'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { clock, day, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { envVarsQuery } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { SftpCard } from './SftpCard'
 
 /** A folder the app keeps on its server: one volume, the parts that mount it, the part the tab reaches it through. */
 export interface Place {
@@ -225,6 +227,9 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 					))}
 				</RailGroup>
 			)}
+			{place && (
+				<SftpCard key={`${place.via}/${place.name}`} ws={w.id} service={place.via} volume={place.name} />
+			)}
 			<RailNote>
 				Kept through every deploy{backup.kept}. Reached by a small helper that mounts only that folder, as the
 				app’s own user, so it works while the app is stopped.
@@ -318,15 +323,13 @@ function useBackupWords(service: string | undefined): BackupWords {
 	const at = new Date(last)
 	const days = policy.every === 'hour' ? Math.max(1, Math.ceil(policy.keepHourly / 24)) : policy.keepDaily
 	const end = new Date(at.getTime() + days * 86400000)
-	const hhmm = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+	const hhmm = clock(last)
 	const lastNight = Date.now() - at.getTime() < 30 * 3600000
-	const which = lastNight
-		? `last night's backup (${hhmm})`
-		: `the backup of ${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}, ${hhmm}`
+	const which = lastNight ? `last night's backup (${hhmm})` : `the backup from ${when(last)}`
 	return {
 		kept,
 		still: `It stays in ${which} for ${days} days: restore it from Backups if you need it.`,
-		until: end.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }),
+		until: day(end.toISOString()),
 	}
 }
 

@@ -13,7 +13,7 @@
 //   (database.set_tunnel_access: admins and owners, high risk, confirmed).
 // Every action keeps the role and risk tier the server gives it; the
 // dashboard only hides or greys what a role cannot do.
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { LinkIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
@@ -36,17 +36,20 @@ import {
 } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { when } from '@/lib/format'
 import { type DatabaseCtx, databaseOf, useDatabase } from '@/routes/apps/part/database/Connect'
 import { PartDatabases } from '@/routes/apps/part/database/MoreDatabases'
 import { Choices } from '@/routes/apps/part/database/NewDatabaseDialog'
 import {
 	baseVariable,
+	databaseLinksQuery,
 	engineLabel,
 	engineOf,
 	linkVariable,
+	MARIADB_VERSIONS,
+	mysqlLike,
 	POSTGRES_VERSIONS,
 	redisLike,
-	serviceVariablesQuery,
 } from '@/routes/apps/part/database/queries'
 import { VersionLine } from '@/routes/apps/part/database/Update'
 import { DatabaseUsers } from '@/routes/apps/part/database/Users'
@@ -88,14 +91,17 @@ export function databaseLines(x: {
 	s: Service
 	refresh: ReturnType<typeof useRefreshService>
 }): DatabaseLines | null {
-	const { w, s, refresh } = x
+	const { w, s } = x
 	const d = databaseOf(s)
 	if (!d) return null
 	const admin = atLeast(w.role, 'admin')
 	const redis = redisLike(d.engine)
+	// MariaDB and MySQL (decision 0020): their engine, exact version, users
+	// and links; version moves come with step 5, and connecting from a
+	// computer is not drawn for them.
+	const mysql = mysqlLike(d.engine)
 	const r = d.redis ?? {}
 	const mb = r.maxmemoryBytes ? Math.round(r.maxmemoryBytes / 1024 / 1024) : 0
-	const c = { w, s }
 
 	const parts: Line[] = [
 		{
@@ -103,8 +109,11 @@ export function databaseLines(x: {
 			label: `${s.name}: engine`,
 			type: 'info',
 			text: engineLabel(d),
-			tip:
-				d.engine === 'valkey'
+			tip: mysql
+				? d.engine === 'mysql'
+					? 'MySQL 8.4, its long-term line. It stays on that line.'
+					: 'MariaDB 12.3 or 11.8 for a new database; 11.4 and 10.11 for one brought from elsewhere. It moves only up to a newer line, tried on a copy first.'
+				: d.engine === 'valkey'
 					? 'Valkey 9 or 8. A newer minor version of the same major is looked for once a day and suggested on its part panel; it never updates by itself.'
 					: redis
 						? 'Redis 8 is the version offered. A newer 8 is looked for once a day and suggested on its part panel; it never updates by itself.'
@@ -117,77 +126,118 @@ export function databaseLines(x: {
 			tip: 'Read from the running database. Stackstead looks for a newer version of the same major once a day.',
 			render: () => <VersionLine ws={w.id} id={s.id} redis={redis} />,
 		},
-		...(!redis
+		...(d.engine === 'mariadb'
 			? ([
 					{
 						k: 'version',
-						label: `${s.name}: major version`,
+						label: `${s.name}: line`,
 						type: 'custom',
-						readonly: w.role === 'owner' ? undefined : 'Only owners change the version.',
-						tip: 'A new major version is tried on a copy first: the same rows, the same answers, and how long it took. Only then the real one, with the old data kept for 7 days.',
+						readonly: w.role === 'owner' ? undefined : 'Only owners change the line.',
+						tip: 'A newer line is tried on a copy first: the same rows, the same answers, and how long it took. Only then the real move: its files are copied, the new line upgrades the copy, and the old data is kept for 7 days.',
 						render: () => <WithDatabase s={s}>{(c) => <VersionControl c={c} />}</WithDatabase>,
 					},
-					{
-						k: 'pgvector',
-						label: `${s.name}: pgvector`,
-						type: 'info',
-						text: d.extensions?.includes('pgvector') ? 'On' : 'Off',
-						tip: 'Vector search inside PostgreSQL. Chosen when the database was added.',
-					},
 				] satisfies Line[])
-			: ([
-					{
-						k: 'redisMemory',
-						label: `${s.name}: Redis memory limit`,
-						type: 'pick',
-						value: mb,
-						opts: [...new Set([0, 64, 128, 256, 512, 1024, 2048, mb])]
-							.sort((a, b) => a - b)
-							.map((m) => [m, m ? `${m} MB` : 'No limit']),
-						apply: 'now',
-						readonly: admin ? undefined : 'Only owners and admins change this.',
-						tip: 'How much Redis may keep before the policy below applies (maxmemory). A change restarts it once; its data stays.',
-						save: (v) => saveRedis(c, refresh, { maxmemoryBytes: Number(v) * 1024 * 1024 }),
-					},
-					{
-						k: 'redisPolicy',
-						label: `${s.name}: when memory is full`,
-						type: 'pick',
-						value: r.policy ?? 'noeviction',
-						opts: REDIS_POLICIES.map((p) => [p, p]),
-						apply: 'now',
-						readonly: admin ? undefined : 'Only owners and admins change this.',
-						tip: 'noeviction is safest for data you need; allkeys-lru suits a cache. A change restarts it once.',
-						save: (v) => saveRedis(c, refresh, { policy: String(v) }),
-					},
-					{
-						k: 'redisPersistence',
-						label: `${s.name}: persistence`,
-						type: 'custom',
-						readonly: admin ? undefined : 'Only owners and admins change this.',
-						tip: 'Moving to every write (aof) first has the running Redis write its file from what it holds, so nothing is lost; moving to snapshots saves one first. None keeps nothing across restarts.',
-						render: () => (
-							<WithDatabase s={s}>{(c) => <PersistenceControl c={c} admin={admin} />}</WithDatabase>
-						),
-					},
-				] satisfies Line[])),
+			: mysql
+				? []
+				: !redis
+					? ([
+							{
+								k: 'version',
+								label: `${s.name}: major version`,
+								type: 'custom',
+								readonly: w.role === 'owner' ? undefined : 'Only owners change the version.',
+								tip: 'A new major version is tried on a copy first: the same rows, the same answers, and how long it took. Only then the real one, with the old data kept for 7 days.',
+								render: () => <WithDatabase s={s}>{(c) => <VersionControl c={c} />}</WithDatabase>,
+							},
+							{
+								k: 'pgvector',
+								label: `${s.name}: pgvector`,
+								type: 'custom',
+								readonly:
+									d.extensions?.includes('pgvector') || admin
+										? undefined
+										: 'Only owners and admins turn pgvector on.',
+								tip: 'Vector search inside PostgreSQL. Stackstead makes the extension in the app’s database. Once on, it stays on: its vector columns need it.',
+								render: () => (
+									<WithDatabase s={s}>{(c) => <PGVectorControl c={c} admin={admin} />}</WithDatabase>
+								),
+							},
+						] satisfies Line[])
+					: ([
+							{
+								k: 'redisMemory',
+								label: `${s.name}: Redis memory limit`,
+								type: 'custom',
+								readonly: admin ? undefined : 'Only owners and admins change this.',
+								tip: 'How much Redis may keep before the policy below applies (maxmemory). A change restarts it once. Under a limit below what it holds, it deletes keys until it fits, or with noeviction refuses writes, so a lower limit asks first.',
+								render: () => (
+									<WithDatabase s={s}>
+										{(c) => (
+											<RedisPick
+												c={c}
+												admin={admin}
+												label={`${s.name}: Redis memory limit`}
+												value={String(mb)}
+												options={[...new Set([0, 64, 128, 256, 512, 1024, 2048, mb])]
+													.sort((a, b) => a - b)
+													.map((m) => [String(m), m ? `${m} MB` : 'No limit'])}
+												body={(v) => ({ maxmemoryBytes: Number(v) * 1024 * 1024 })}
+											/>
+										)}
+									</WithDatabase>
+								),
+							},
+							{
+								k: 'redisPolicy',
+								label: `${s.name}: when memory is full`,
+								type: 'custom',
+								readonly: admin ? undefined : 'Only owners and admins change this.',
+								tip: 'noeviction refuses writes when full and keeps every key: safest for data you need. The others delete keys to make room: allkeys-lru suits a cache. A change restarts it once.',
+								render: () => (
+									<WithDatabase s={s}>
+										{(c) => (
+											<RedisPick
+												c={c}
+												admin={admin}
+												label={`${s.name}: when memory is full`}
+												value={r.policy ?? 'noeviction'}
+												options={REDIS_POLICIES.map((p) => [p, p])}
+												body={(v) => ({ policy: v })}
+											/>
+										)}
+									</WithDatabase>
+								),
+							},
+							{
+								k: 'redisPersistence',
+								label: `${s.name}: persistence`,
+								type: 'custom',
+								readonly: admin ? undefined : 'Only owners and admins change this.',
+								tip: 'Moving to every write (aof) first has the running Redis write its file from what it holds, so nothing is lost; moving to snapshots saves one first. None keeps nothing across restarts.',
+								render: () => (
+									<WithDatabase s={s}>{(c) => <PersistenceControl c={c} admin={admin} />}</WithDatabase>
+								),
+							},
+						] satisfies Line[])),
 	]
 
 	return {
 		parts,
-		databases: redis ? null : <WithDatabase s={s}>{(c) => <PartDatabases c={c} />}</WithDatabase>,
+		databases: redis || mysql ? null : <WithDatabase s={s}>{(c) => <PartDatabases c={c} />}</WithDatabase>,
 		links: <WithDatabase s={s}>{(c) => <LinkedApps c={c} />}</WithDatabase>,
 		users: <WithDatabase s={s}>{(c) => <DatabaseUsers c={c} />}</WithDatabase>,
-		connect: [
-			{
-				k: 'tunnel',
-				label: `${s.name}: allow developers to connect`,
-				type: 'custom',
-				tip: 'A tunnel gives full access to the data. Owners and admins can always connect; viewers never.',
-				readonly: admin ? undefined : 'Only owners and admins change this.',
-				render: () => <WithDatabase s={s}>{(c) => <TunnelAccess c={c} />}</WithDatabase>,
-			},
-		],
+		connect: mysql
+			? []
+			: [
+					{
+						k: 'tunnel',
+						label: `${s.name}: allow developers to connect`,
+						type: 'custom',
+						tip: 'A tunnel gives full access to the data. Owners and admins can always connect; viewers never.',
+						readonly: admin ? undefined : 'Only owners and admins change this.',
+						render: () => <WithDatabase s={s}>{(c) => <TunnelAccess c={c} />}</WithDatabase>,
+					},
+				],
 	}
 }
 
@@ -211,14 +261,6 @@ export type UpgradeRun = {
 	canGoBack: boolean
 }
 
-const when = (iso: string) =>
-	new Date(iso).toLocaleString(undefined, {
-		day: 'numeric',
-		month: 'long',
-		hour: '2-digit',
-		minute: '2-digit',
-	})
-
 /** How long a move took, in words. */
 export function tookWords(ms: number): string {
 	const min = ms / 60_000
@@ -228,42 +270,84 @@ export function tookWords(ms: number): string {
 	return `about ${(min / 60).toFixed(1)} hours`
 }
 
-/** One sentence on a try or an upgrade. */
-export function runWords(r: UpgradeRun): string {
+/** One sentence on a try or an upgrade. word names the engine: PostgreSQL, or MariaDB (#96). */
+export function runWords(r: UpgradeRun, word = 'PostgreSQL'): string {
 	if (r.kind === 'upgrade') {
 		switch (r.state) {
 			case 'running':
-				return `Upgrading its database to PostgreSQL ${r.to}: back in about ${Math.max(1, Math.round(r.took / 60_000))} minutes.`
+				return `Upgrading its database to ${word} ${r.to}: back in about ${Math.max(1, Math.round(r.took / 60_000))} minutes.`
 			case 'passed':
-				if (r.wentBackAt) return `Went back to PostgreSQL ${r.from} on ${when(r.wentBackAt)}.`
+				if (r.wentBackAt) return `Went back to ${word} ${r.from} ${when(r.wentBackAt)}.`
 				return `${
 					r.keptUntil && r.canGoBack
-						? `Upgraded from PostgreSQL ${r.from}. The old data is kept until ${when(r.keptUntil)}.`
-						: `Upgraded from PostgreSQL ${r.from}.`
+						? `Upgraded from ${word} ${r.from}. The old data is kept until ${when(r.keptUntil)}.`
+						: `Upgraded from ${word} ${r.from}.`
 				}${r.reason ? ` ${r.reason}` : ''}`
 			case 'failed':
-				return `The upgrade to PostgreSQL ${r.to} did not finish and was undone: ${(r.differences.length ? r.differences.join('; ') : r.reason).replace(/\.$/, '')}.`
+				return `The upgrade to ${word} ${r.to} did not finish and was undone: ${(r.differences.length ? r.differences.join('; ') : r.reason).replace(/\.$/, '')}.`
 			default:
-				return `Did not upgrade to PostgreSQL ${r.to}: ${r.reason}`
+				return `Did not upgrade to ${word} ${r.to}: ${r.reason}`
 		}
 	}
 	switch (r.state) {
 		case 'running':
-			return `Trying PostgreSQL ${r.to} on a copy…`
+			return `Trying ${word} ${r.to} on a copy…`
 		case 'passed':
-			return `PostgreSQL ${r.to} tried on a copy: the same rows in all ${r.tables} tables and the same answers. The move took ${tookWords(r.took)}.${r.reason ? ` ${r.reason}` : ''}`
+			return `${word} ${r.to} tried on a copy: the same rows in all ${r.tables} tables and the same answers. The move took ${tookWords(r.took)}.${r.reason ? ` ${r.reason}` : ''}`
 		case 'failed':
 			return r.differences.length
-				? `PostgreSQL ${r.to} tried on a copy did not match: ${r.differences.join('; ')}. Nothing live changed.${r.reason ? ` ${r.reason}` : ''}`
-				: `Trying PostgreSQL ${r.to} on a copy failed: ${r.reason.replace(/\.$/, '')}. Nothing live changed.`
+				? `${word} ${r.to} tried on a copy did not match: ${r.differences.join('; ')}. Nothing live changed.${r.reason ? ` ${r.reason}` : ''}`
+				: `Trying ${word} ${r.to} on a copy failed: ${r.reason.replace(/\.$/, '')}. Nothing live changed.`
 		default:
-			return `Could not try PostgreSQL ${r.to} on a copy: ${r.reason}`
+			return `Could not try ${word} ${r.to} on a copy: ${r.reason}`
 	}
 }
 
+/** Whether MariaDB line a is newer than b ("12.3" after "11.8"). */
+export function newerLine(a: string, b: string): boolean {
+	const [am, an] = a.split('.').map(Number)
+	const [bm, bn] = b.split('.').map(Number)
+	return am > bm || (am === bm && an > bn)
+}
+
 /** The major version: owners pick one and try it on a copy; others read it. */
+/** pgvector: On, or Off with Turn on for owners and admins (database.pgvector.on, #1453). */
+function PGVectorControl({ c, admin }: { c: DatabaseCtx; admin: boolean }) {
+	const refresh = useRefreshService()
+	const [asking, setAsking] = useState(false)
+	if (c.d.extensions?.includes('pgvector')) return <span>On</span>
+	if (!admin) return <span>Off</span>
+	return (
+		<span className="flex items-center justify-end gap-2">
+			<span>Off</span>
+			<Button size="sm" variant="outline" onClick={() => setAsking(true)}>
+				Turn on
+			</Button>
+			<Confirm
+				open={asking}
+				onOpenChange={setAsking}
+				destructive={false}
+				title={`Turn on pgvector in ${c.s.name}?`}
+				desc={`${c.s.name} restarts once on pgvector’s image of PostgreSQL ${c.d.version}, after a snapshot; its data stays as it is. If it does not start, it runs as it did. It can’t be turned off after.`}
+				action="Turn on"
+				onConfirm={async () => {
+					await api(`/api/v1/workspaces/${c.w.id}/databases/${c.s.id}/pgvector`, { method: 'POST' })
+					toast.success(`Turning on pgvector in ${c.s.name}. How it went is in Activity.`)
+					await refresh(c.w.id, c.s.id)
+				}}
+			/>
+		</span>
+	)
+}
+
 function VersionControl({ c }: { c: DatabaseCtx }) {
 	const owner = c.w.role === 'owner'
+	// MariaDB moves up to a newer line, never down (#96); PostgreSQL between majors.
+	const mariadb = c.d.engine === 'mariadb'
+	const word = mariadb ? 'MariaDB' : 'PostgreSQL'
+	const versions: readonly string[] = mariadb
+		? MARIADB_VERSIONS.filter((v) => v === c.d.version || newerLine(v, c.d.version))
+		: POSTGRES_VERSIONS
 	const qc = useQueryClient()
 	const [want, setWant] = useState(c.d.version)
 	const key = ['database-upgrade', c.w.id, c.s.id]
@@ -280,7 +364,7 @@ function VersionControl({ c }: { c: DatabaseCtx }) {
 				body: { version: want },
 			}),
 		onSuccess: () => {
-			toast.success(`Trying PostgreSQL ${want} on a copy of ${c.s.name}. Nothing live changes.`)
+			toast.success(`Trying ${word} ${want} on a copy of ${c.s.name}. Nothing live changes.`)
 			void qc.invalidateQueries({ queryKey: key })
 		},
 	})
@@ -291,7 +375,7 @@ function VersionControl({ c }: { c: DatabaseCtx }) {
 	}
 	const line = run && (
 		<ToneWord tone={run.state === 'passed' ? 'ok' : run.state === 'running' ? 'run' : 'warn'}>
-			{runWords(run)}
+			{runWords(run, word)}
 		</ToneWord>
 	)
 	if (!owner)
@@ -308,13 +392,13 @@ function VersionControl({ c }: { c: DatabaseCtx }) {
 		<span className="grid justify-items-end gap-2">
 			<span className="flex flex-wrap items-center justify-end gap-2">
 				<Choices
-					label="Major version"
+					label={mariadb ? 'Line' : 'Major version'}
 					value={want}
 					onChange={(v) => {
 						setWant(v)
 						upgrade.reset()
 					}}
-					options={POSTGRES_VERSIONS.map((v) => [v, v])}
+					options={versions.map((v) => [v, v])}
 				/>
 				<Button
 					size="sm"
@@ -343,12 +427,12 @@ function VersionControl({ c }: { c: DatabaseCtx }) {
 					open={asking === 'run'}
 					onOpenChange={(o) => !o && setAsking(null)}
 					destructive={false}
-					title={`Upgrade ${c.s.name} to PostgreSQL ${ready.to}?`}
+					title={`Upgrade ${c.s.name} to ${word} ${ready.to}?`}
 					desc={`The parts that use it stop while it moves, for about ${Math.max(1, Math.round((2 * ready.took) / 60_000))} minutes, and start again after. The old data is kept for 7 days, and Go back is open until then.`}
 					action="Upgrade now"
 					onConfirm={async () => {
 						await post('run', { version: ready.to })
-						toast.success(`Upgrading ${c.s.name} to PostgreSQL ${ready.to}. Each step is in Activity.`)
+						toast.success(`Upgrading ${c.s.name} to ${word} ${ready.to}. Each step is in Activity.`)
 					}}
 				/>
 			)}
@@ -356,12 +440,12 @@ function VersionControl({ c }: { c: DatabaseCtx }) {
 				<Confirm
 					open={asking === 'back'}
 					onOpenChange={(o) => !o && setAsking(null)}
-					title={`Go back to PostgreSQL ${run.from}?`}
+					title={`Go back to ${word} ${run.from}?`}
 					desc={`${c.s.name} goes back to the data it had at the upgrade${run.endedAt ? `, ${when(run.endedAt)}` : ''}. Anything written since is lost. The parts that use it stop while it switches.`}
 					action="Go back"
 					onConfirm={async () => {
 						await post('back')
-						toast(`Going back to PostgreSQL ${run.from}. Each step is in Activity.`)
+						toast(`Going back to ${word} ${run.from}. Each step is in Activity.`)
 					}}
 				/>
 			)}
@@ -413,40 +497,47 @@ function TunnelAccess({ c }: { c: DatabaseCtx }) {
 	)
 }
 
-/** Which of the environment's parts are linked, worked out from the automatic variables each gets. */
+/** Which parts are linked, and the variable each gets, as the server says (#115). */
 function useLinks(c: DatabaseCtx) {
-	const apps = (c.env?.services ?? []).filter((x) => x.kind === 'app')
-	const q = useQueries({
-		queries: apps.map((a) => serviceVariablesQuery(c.w.id, a.id)),
-	})
-	const engine = c.d.engine
-	const base = baseVariable(engine)
-	const own = linkVariable(engine, c.s.name, true)
-	const sameEngine = (c.env?.services ?? []).filter(
-		(x) => x.kind === 'database' && engineOf(x).engine === engineOf(c.s).engine,
-	)
-	// The app's map lists each part's links as soon as they are made. The
-	// variables come only with the next deploy, so a link made since then
-	// shows from the map alone.
+	const links = useQuery(databaseLinksQuery(c.w.id, c.s.id))
+	// A part not linked yet gets the plain name unless it already reaches
+	// another database of the same kind; the app's map says what each reaches.
 	const map = useQuery(appMapQuery(c.w.id, c.s.projectId, c.env?.id))
-	const reaching = new Set((map.data?.parts ?? []).filter((p) => p.reaches.includes(c.s.id)).map((p) => p.id))
-	const rows = apps.map((app, i) => {
-		const vars = q[i].data ?? []
-		const auto = (n: string) => vars.some((v) => v.name === n && v.source === 'automatic')
-		// The first linked database of an engine gets the plain name; others get
-		// the suffix. With one database of this engine the plain name is ours.
-		const deployed = auto(own) ? own : auto(base) && sameEngine.length === 1 ? base : null
-		const next = auto(base) ? own : base
-		// Linked but not deployed yet: it gets the name the next deploy gives it.
-		const staged = deployed === null && reaching.has(app.id)
-		return { app, gets: staged ? next : deployed, staged, next }
-	})
+	const base = baseVariable(c.d.engine)
+	const own = linkVariable(c.d.engine, c.s.name, true)
+	const services = c.env?.services ?? []
+	const kindOf = new Map(
+		services.filter((x) => x.kind === 'database').map((x) => [x.id, baseVariable(engineOf(x).engine)]),
+	)
+	const reaches = new Map((map.data?.parts ?? []).map((p) => [p.id, p.reaches]))
+	const linkedIds = new Set((links.data ?? []).map((l) => l.serviceId))
+	const linked = (links.data ?? []).map((l) => ({
+		app: services.find((x) => x.id === l.serviceId) ?? {
+			id: l.serviceId,
+			name: l.name,
+			kind: 'app',
+			status: '',
+			image: '',
+			tag: '',
+			groupId: null,
+		},
+		gets: l.variable,
+		// Linked but not deployed since: it changes nothing live yet.
+		staged: !l.deployed,
+		next: l.variable,
+	}))
+	const candidates = services
+		.filter((x) => x.kind === 'app' && !linkedIds.has(x.id))
+		.map((app) => {
+			const taken = (reaches.get(app.id) ?? []).some((id) => id !== c.s.id && kindOf.get(id) === base)
+			return { app, next: taken ? own : base }
+		})
 	return {
-		loading: q.some((x) => x.isPending),
-		error: q.find((x) => x.isError)?.error,
-		refetch: () => Promise.all(q.map((x) => x.refetch())),
-		linked: rows.filter((r) => r.gets),
-		candidates: rows.filter((r) => !r.gets),
+		loading: links.isPending,
+		error: links.error,
+		refetch: () => links.refetch(),
+		linked,
+		candidates,
 	}
 }
 
@@ -466,6 +557,7 @@ function LinkedApps({ c }: { c: DatabaseCtx }) {
 		}).then(() =>
 			Promise.all([
 				...serviceIds.map((id) => qc.invalidateQueries({ queryKey: ['service-variables', c.w.id, id] })),
+				qc.invalidateQueries({ queryKey: ['database-links', c.w.id, c.s.id] }),
 				qc.invalidateQueries({ queryKey: ['projects', c.w.id, c.s.projectId, 'map'] }),
 			]),
 		)
@@ -694,14 +786,90 @@ const REDIS_POLICIES = [
 ]
 
 /** Saves Redis settings (#116): it restarts once with them. */
+/** The words the server ends a Redis change with when it needs a yes (deploys.RedisConfirmWords). */
+const REDIS_CONFIRM = 'Confirm to apply.'
+
+/** What the server asks about before a Redis change, or '' when it refused for another reason. */
+export function redisAsks(e: unknown): string {
+	const m = e instanceof Error ? e.message : ''
+	return m.endsWith(REDIS_CONFIRM) ? m.slice(0, -REDIS_CONFIRM.length).trim() : ''
+}
+
+type RedisBody = { maxmemoryBytes?: number; policy?: string; persistence?: string; confirm?: boolean }
+
 async function saveRedis(
 	c: Pick<DatabaseCtx, 'w' | 's'>,
 	refresh: ReturnType<typeof useRefreshService>,
-	body: { maxmemoryBytes?: number; policy?: string; persistence?: string },
+	body: RedisBody,
 ) {
 	await api(`/api/v1/workspaces/${c.w.id}/databases/${c.s.id}/redis`, { method: 'PUT', body })
 	await refresh(c.w.id, c.s.id, c.s.environmentId)
 	toast.success(`Saved. ${c.s.name} restarts once with its new settings.`)
+}
+
+/**
+ * Saves a Redis change; when the server says what it would lose (keys
+ * deleted under a lower limit, a nearly full Redis moved to a policy that
+ * deletes keys, other changes its restart takes along), asks with its words
+ * and saves only on a yes (#116 review).
+ */
+function useRedisSave(c: Pick<DatabaseCtx, 'w' | 's'>) {
+	const refresh = useRefreshService()
+	const [asks, setAsks] = useState<{ words: string; body: RedisBody } | null>(null)
+	const save = async (body: RedisBody) => {
+		try {
+			await saveRedis(c, refresh, body)
+		} catch (e) {
+			const words = redisAsks(e)
+			if (!words) {
+				toast.error(e instanceof Error ? e.message : String(e))
+				return
+			}
+			setAsks({ words, body })
+		}
+	}
+	const dialog = (
+		<Confirm
+			open={!!asks}
+			onOpenChange={(o) => !o && setAsks(null)}
+			title={`Change ${c.s.name}’s Redis settings?`}
+			desc={asks?.words ?? ''}
+			action="Apply"
+			onConfirm={() => saveRedis(c, refresh, { ...asks?.body, confirm: true })}
+		/>
+	)
+	return { save, dialog }
+}
+
+/** A Redis setting picked from a list, saved through useRedisSave. */
+function RedisPick({
+	c,
+	admin,
+	label,
+	value,
+	options,
+	body,
+}: {
+	c: DatabaseCtx
+	admin: boolean
+	label: string
+	value: string
+	options: [string, string][]
+	body: (v: string) => RedisBody
+}) {
+	const { save, dialog } = useRedisSave(c)
+	if (!admin) return <span>{options.find(([v]) => v === value)?.[1] ?? value}</span>
+	return (
+		<>
+			<Pick
+				label={label}
+				value={value}
+				options={options}
+				onChange={(v) => v !== value && void save(body(v))}
+			/>
+			{dialog}
+		</>
+	)
 }
 
 /**
@@ -710,6 +878,7 @@ async function saveRedis(
  */
 function PersistenceControl({ c, admin }: { c: DatabaseCtx; admin: boolean }) {
 	const refresh = useRefreshService()
+	const { save, dialog } = useRedisSave(c)
 	const now = c.d.redis?.persistence ?? 'rdb'
 	const [asking, setAsking] = useState(false)
 	const opts = Object.entries(PERSISTENCE)
@@ -720,9 +889,7 @@ function PersistenceControl({ c, admin }: { c: DatabaseCtx; admin: boolean }) {
 				label={`${c.s.name}: persistence`}
 				value={now}
 				options={opts}
-				onChange={(v) =>
-					v === 'none' ? setAsking(true) : v !== now && void saveRedis(c, refresh, { persistence: v })
-				}
+				onChange={(v) => (v === 'none' ? setAsking(true) : v !== now && void save({ persistence: v }))}
 			/>
 			<Confirm
 				open={asking}
@@ -732,6 +899,7 @@ function PersistenceControl({ c, admin }: { c: DatabaseCtx; admin: boolean }) {
 				action="Keep nothing"
 				onConfirm={() => saveRedis(c, refresh, { persistence: 'none' })}
 			/>
+			{dialog}
 		</>
 	)
 }

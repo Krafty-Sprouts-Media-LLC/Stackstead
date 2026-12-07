@@ -76,3 +76,54 @@ func TestDeployMakesTheAppsMySQLUsersFirst(t *testing.T) {
 		})
 	}
 }
+
+// #1463 item 5: on a server whose helper cannot do a MariaDB or MySQL part's
+// jobs, a deploy of an app linked to one stops at its checks, saying to
+// update the helper; nothing reaches the server. A helper that can, or one
+// not connected (its deploy waits for it as any other), is not stopped.
+func TestDeployRefusedOnAHelperWithoutMySQL(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		known, can bool
+		refused    bool
+	}{
+		{name: "an old helper", known: true, refused: true},
+		{name: "a helper that can", known: true, can: true},
+		{name: "no helper connected", known: false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := setup(t)
+			ctx := context.Background()
+			shopdb := uuid.Must(uuid.NewV7())
+			if _, err := f.pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings)
+				values ($1, $2, $3, 'database', 'shopdb', 'mariadb', '12.3', '{"database":{"engine":"mariadb","version":"12.3"}}')`, shopdb, f.ws, f.env); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.pool.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2)`, shopdb, f.web); err != nil {
+				t.Fatal(err)
+			}
+			h := newHelper()
+			e, err := deploys.NewEngine(ctx, deploys.EngineDeps{Pool: f.pool, Box: f.box, Hub: h,
+				Checks: []deploys.Check{deploys.MySQLHelperCheck(func(uuid.UUID) (bool, bool) { return c.known, c.can })}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.eng = e
+			e.RegisterActions(f.reg)
+			problems, err := e.Check(ctx, deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &f.web, IncludeStaged: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var said string
+			for _, p := range problems {
+				said += p.What + " " + p.Matters + " " + p.ToDo + " | "
+			}
+			if got := strings.Contains(said, "too old to run shopdb"); got != c.refused {
+				t.Fatalf("problems: %s", said)
+			}
+			if c.refused && (!strings.Contains(said, "Update this server's helper") || !strings.Contains(said, "web would not sign in")) {
+				t.Fatalf("the words: %s", said)
+			}
+		})
+	}
+}

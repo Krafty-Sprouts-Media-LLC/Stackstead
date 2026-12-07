@@ -17,7 +17,16 @@ export type LoginResult = { mfaRequired: boolean }
 
 /** GET /api/v1/me */
 export type Me = {
-	user: { id: string; email: string; instanceAdmin: boolean; totpEnabled: boolean }
+	user: {
+		id: string
+		email: string
+		instanceAdmin: boolean
+		totpEnabled: boolean
+		/** False for an account made from an invitation link passed on by hand (#11). */
+		emailConfirmed?: boolean
+		/** A confirmation code can be emailed: the installation has a mail service. */
+		canConfirmEmail?: boolean
+	}
 	/**
 	 * The workspaces the person is in. id is the workspace's short name, which
 	 * the dashboard's addresses carry and the API accepts in place of its id
@@ -79,6 +88,10 @@ export type Server = {
 	answersInMs?: number
 	/** Whether terminals open on the server and its apps (owners switch it). */
 	terminalsOn?: boolean
+	/** This server is the machine the control server itself runs on (#1448). */
+	controlMachine?: boolean
+	/** On the control machine: an instance admin allowed apps there. */
+	controlApps?: boolean
 	/** Who last switched terminals, and when. */
 	terminalsChangedBy?: string
 	terminalsChangedAt?: string
@@ -136,6 +149,8 @@ export type Member = {
 	email: string
 	role: Role
 	totpEnabled: boolean
+	/** False for an account made from a link passed on by hand (#11). */
+	emailConfirmed?: boolean
 	lastLoginAt: string | null
 	joinedAt: string
 }
@@ -148,6 +163,8 @@ export type PendingInvite = {
 	invitedBy: string
 	createdAt: string
 	expiresAt: string
+	/** When its link was emailed to the address; null when it was shown to pass on. */
+	emailedAt?: string | null
 }
 
 /** A row of GET /api/v1/admin/users: how many workspaces, never which. */

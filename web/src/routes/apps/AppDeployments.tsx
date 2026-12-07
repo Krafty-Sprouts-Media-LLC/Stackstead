@@ -21,7 +21,7 @@ import { PageSum } from '@/components/page-sum'
 import { EVERY_PART, PartPick, type PickPart } from '@/components/part-pick'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { useWidth } from '@/hooks/use-width'
-import { zoneName } from '@/lib/format'
+import { when, whenIn, zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { versionLabel } from '@/lib/version'
 import {
@@ -210,14 +210,6 @@ function Version({ e }: { e: Entry }) {
 	)
 }
 
-/** A time the way the list says it: the clock today ("9:24 PM"), else the day ("Nov 30"). */
-function shortWhen(iso: string): string {
-	const d = new Date(iso)
-	return isToday(iso)
-		? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-		: d.toLocaleDateString([], { month: 'short', day: 'numeric' })
-}
-
 /** How long ago a running deploy started, as the drawing says it: "40 s ago", "3 min ago". */
 function ago(iso: string): string {
 	const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000))
@@ -227,7 +219,7 @@ function ago(iso: string): string {
 /** When a deploy happened: how long ago while it runs, else its clock time. */
 function whenOf(e: Entry, started = false): string {
 	if (isGoing(e)) return `${started ? 'Started ' : ''}${ago(e.startedAt ?? e.createdAt)}`
-	return shortWhen(e.createdAt)
+	return when(e.createdAt)
 }
 
 /** A sentence with its names (an image, a tag) in mono, as the drawing sets them. */
@@ -262,6 +254,7 @@ const LINE_TONE: Record<string, string> = {
 /** Who started a deploy: "You" for the person looking, else their name or where it came from. */
 function byWho(e: Entry, me: string | undefined): string {
 	if (e.startedByUserId && e.startedByUserId === me) return 'You'
+	if (e.trigger === 'git' && e.branch) return `A push to ${e.branch}`
 	return e.startedBy || FROM[e.trigger] || e.trigger
 }
 
@@ -349,7 +342,11 @@ function Line({
 					)
 				})}
 			</span>
-			<span data-v7="d7-by" className="truncate text-more text-ink-2 @max-fold:hidden">
+			<span
+				data-v7="d7-by"
+				data-tip={byWho(e, me)}
+				className="truncate text-more text-ink-2 @max-fold:hidden"
+			>
 				{byWho(e, me)}
 			</span>
 			<span
@@ -381,7 +378,7 @@ function LiveVersion({ e }: { e: Entry }) {
 
 /** The chosen deploy's title: the commit's message, the tag · short digest, or what a rollback restored. */
 function DetailTitle({ e }: { e: Entry }) {
-	const rb = rollbackLine(e, shortWhen)
+	const rb = rollbackLine(e, whenIn)
 	if (rb) return <>{rb}</>
 	if (e.commit) return <>{e.commitMessage}</>
 	if (e.label) return <>{e.label}</>
@@ -482,7 +479,7 @@ function Detail({
 						{e.source === 'git'
 							? 'Built here from Git.'
 							: p.before
-								? `${names(p)} kept the ${shortWhen(p.before.at)} version.`
+								? `${names(p)} kept the ${whenIn(p.before.at)} version.`
 								: `Nothing was live for ${names(p)} before, so it is not running.`}
 					</span>
 				</p>
@@ -579,7 +576,7 @@ function Detail({
 				<div data-v7="d7-confirm" className="mt-3.5 rounded-12 bg-fill px-4 py-3.5 text-ui">
 					<p data-v7="d7-confirm-q">
 						<b className="font-semibold">
-							Roll {appName} back to the {shortWhen(e.createdAt)} deploy?
+							Roll {appName} back to the {whenIn(e.createdAt)} deploy?
 						</b>
 					</p>
 					<dl data-v7="d7-confirm-dl" className="mt-2 grid gap-1.5">
@@ -788,7 +785,7 @@ export function AppDeployments({
 									data-v7="d7-since"
 									className="text-sm leading-normal font-medium tracking-normal text-ink-2"
 								>
-									since {shortWhen(live.finishedAt ?? live.createdAt)}
+									since {when(live.finishedAt ?? live.createdAt)}
 									{live.rollbackOf ? ', rolled back' : ''}
 								</span>
 							</>
@@ -915,7 +912,7 @@ export function AppDeployments({
 					</h2>
 					<span data-v7="d7-trig-note" className="text-note text-ink-3">
 						{watches.length > 0 &&
-							`Registry last checked ${watches.map((r) => (r.checkedAt ? shortWhen(r.checkedAt) : 'not yet')).join(', ')}. `}
+							`Registry last checked ${watches.map((r) => (r.checkedAt ? when(r.checkedAt) : 'not yet')).join(', ')}. `}
 						Checks that found nothing new are not listed.
 					</span>
 				</div>
@@ -937,7 +934,7 @@ export function AppDeployments({
 						{(trig.data?.triggers ?? []).map((t) => (
 							<tr key={t.id}>
 								<td data-v7="d7-trig-td" className="border-b border-line py-2 pr-2.5 align-top tabular-nums">
-									{shortWhen(t.at)}
+									{when(t.at)}
 								</td>
 								<td className="border-b border-line py-2 pr-2.5 align-top">
 									{t.parts.map((x) => names.get(x.id) ?? x.name).join(', ') || 'Everything'}

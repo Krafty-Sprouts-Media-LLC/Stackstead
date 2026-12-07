@@ -365,6 +365,11 @@ func mapApp(p dokploy.Project, env dokploy.Environment, a dokploy.Application, b
 		}
 		notes = append(notes, fmt.Sprintf("%d variables, %d of them secret.", len(vars), secret))
 	}
+	// Lines dotenv would not read (a PEM or JSON pasted without quotes) are
+	// left out and only counted: their text may be a secret.
+	if n := UnreadLines(a.Env); n > 0 {
+		notes = append(notes, fmt.Sprintf("%d lines of its environment are not variables (no NAME=value) and were left out.", n))
+	}
 	it.Note = strings.Join(notes, " ")
 	it.Becomes = b
 	items = append(items, it)
@@ -618,6 +623,9 @@ func mapSchedules(env dokploy.Environment, serviceID, service string, ss []dokpl
 			out = append(out, it)
 			continue
 		}
+		// The service it runs in, even when its time can't be read, so a
+		// move into an app can say whether the switch stops that service.
+		it.Becomes.Of = serviceID
 		utc, note, err := ConvertSchedule(s.CronExpression, s.Timezone)
 		if err != nil {
 			it.Grade, it.Note = Stays, "Its schedule could not be read: "+err.Error()

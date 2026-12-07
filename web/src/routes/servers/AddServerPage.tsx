@@ -14,6 +14,7 @@ import { Go } from '@/components/link'
 import { Section } from '@/components/section'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { serversQuery } from '@/routes/servers/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -115,10 +116,8 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 							</Button>
 						</div>
 						<p className="mt-2 text-note text-ink-3">
-							The code in it works once, until{' '}
-							{new Date(made.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. It
-							checks the system and installs Stackstead’s helper, then the server calls in by itself.
-							Supported: {SUPPORTED}.
+							The code in it works once, until {when(made.expiresAt)}. It checks the system and installs
+							Stackstead’s helper, then the server calls in by itself. Supported: {SUPPORTED}.
 						</p>
 						<p className="mt-4 text-note" aria-live="polite">
 							{joined ? (
