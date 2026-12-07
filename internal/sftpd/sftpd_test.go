@@ -1,6 +1,7 @@
 package sftpd
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -471,5 +473,74 @@ func TestSFTP_WriteIsToldBeforeClose(t *testing.T) {
 	long := "/" + strings.Repeat("d", MaxPath)
 	if err := c.Mkdir(long); err == nil {
 		t.Fatal("a path over MaxPath was taken")
+	}
+}
+
+// SFTP never fills the server's disk: a write that would leave less than
+// keepFree free is refused, checked on each write of an open file (one
+// handle can write many gigabytes), and a file is not even opened for
+// writing when the disk is already that full (#1474 review).
+func TestSFTP_RefusesWritesThatWouldFillTheDisk(t *testing.T) {
+	// The disk has keepFree and 5000 bytes free, less whatever the file
+	// being written already holds.
+	var free atomic.Int64
+	free.Store(keepFree + 5000)
+	old := freeSpace
+	freeSpace = func(f *os.File) (int64, error) {
+		st, err := f.Stat()
+		if err != nil {
+			return 0, err
+		}
+		return free.Load() - st.Size(), nil
+	}
+	t.Cleanup(func() { freeSpace = old })
+	r := serve(t, nil)
+	c, _ := r.client(t)
+	f, err := c.OpenFile("/big.bin", os.O_WRONLY|os.O_CREATE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := bytes.Repeat([]byte("x"), 2000)
+	for i := range 2 {
+		if _, err := f.Write(chunk); err != nil {
+			t.Fatalf("write %d, with room: %v", i, err)
+		}
+	}
+	if _, err := f.Write(chunk); err == nil || !strings.Contains(err.Error(), "free") {
+		t.Fatalf("the write that would leave less than keepFree was taken: %v", err)
+	}
+	// Writing over bytes already there adds nothing, so it is taken.
+	if _, err := f.WriteAt([]byte("y"), 0); err != nil {
+		t.Fatalf("overwriting in place: %v", err)
+	}
+	_ = f.Close()
+	if st, err := os.Stat(filepath.Join(r.dir, "big.bin")); err != nil || st.Size() != 4000 {
+		t.Fatalf("the file holds %v bytes (%v), not the 4000 that had room", st.Size(), err)
+	}
+	// Already too full: nothing is made or emptied.
+	free.Store(keepFree - 1)
+	if _, err := c.OpenFile("/other.bin", os.O_WRONLY|os.O_CREATE); err == nil {
+		t.Fatal("a file was opened for writing on a full disk")
+	}
+	if _, err := c.OpenFile("/a.txt", os.O_WRONLY|os.O_TRUNC); err == nil {
+		t.Fatal("a file was emptied on a full disk")
+	}
+	if b, _ := os.ReadFile(filepath.Join(r.dir, "a.txt")); string(b) != "hello" {
+		t.Fatalf("a.txt is now %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(r.dir, "other.bin")); err == nil {
+		t.Fatal("other.bin was made on a full disk")
+	}
+}
+
+// diskFree reads the real disk.
+func TestDiskFree_ReadsTheDisk(t *testing.T) {
+	f, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if n, err := diskFree(f); err != nil || n <= 0 {
+		t.Fatalf("free %d, %v", n, err)
 	}
 }

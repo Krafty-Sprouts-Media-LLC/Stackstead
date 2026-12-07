@@ -2,6 +2,7 @@ package sftpd
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"github.com/pkg/sftp"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // errReadOnly refuses every change to a read-only volume.
@@ -18,6 +21,31 @@ var errReadOnly = errors.New("this volume is read-only, so nothing can be change
 // errNoLinks refuses making links: a link could point anywhere, and the
 // volume's files are the only thing this server shows (decision 0021).
 var errNoLinks = errors.New("links cannot be made over SFTP here")
+
+// keepFree is what a write must leave free on the volume's disk, as the
+// Files tab's uploads do: SFTP never fills the disk the server's apps and
+// databases write to.
+var keepFree = proto.FilesUploadMargin
+
+// freeSpace reads the free space of the disk an open file is on.
+var freeSpace = diskFree
+
+// errNoRoom refuses a write that would leave the disk with less than
+// keepFree.
+var errNoRoom = fmt.Errorf("not written: the server's disk would have less than %d GiB free", keepFree>>30)
+
+// roomFor refuses when writing grow more bytes to f would leave less than
+// keepFree free, or when the free space cannot be read.
+func roomFor(f *os.File, grow int64) error {
+	free, err := freeSpace(f)
+	if err != nil {
+		return fmt.Errorf("not written: the free space on the server's disk could not be read (%v)", err)
+	}
+	if free-grow < keepFree {
+		return errNoRoom
+	}
+	return nil
+}
 
 // MaxPath is the longest path taken, in bytes: longer ones are refused, so
 // every change fits one Activity line (os.Root itself has no such limit).
@@ -119,6 +147,16 @@ func (v *volumeFS) openWrite(r *sftp.Request) (*written, error) {
 	if r.AttrFlags().Permissions {
 		perm = os.FileMode(r.Attributes().Mode) & 0o777
 	}
+	// Already too full: refused before anything is made or emptied.
+	top, err := v.root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	err = roomFor(top, 0)
+	_ = top.Close()
+	if err != nil {
+		return nil, err
+	}
 	f, err := v.root.OpenFile(rel(r.Filepath), mode, perm)
 	if err != nil {
 		return nil, err
@@ -128,7 +166,7 @@ func (v *volumeFS) openWrite(r *sftp.Request) (*written, error) {
 		_ = f.Close()
 		return nil, errors.New("only files can be written")
 	}
-	w := &written{File: f, path: shown(r.Filepath), changed: v.changed}
+	w := &written{File: f, path: shown(r.Filepath), changed: v.changed, append: fl.Append}
 	if fl.Creat || fl.Trunc {
 		w.tell() // made or emptied: told now, before any byte
 	}
@@ -143,6 +181,7 @@ type written struct {
 	path    string
 	changed func(op, path, to string)
 	once    sync.Once
+	append  bool // opened to append: every write goes at the end
 }
 
 func (w *written) tell() {
@@ -153,7 +192,23 @@ func (w *written) tell() {
 	})
 }
 
+// WriteAt writes, unless what it adds to the file would leave the disk
+// with less than keepFree: checked on every write, since one open file can
+// be written for many gigabytes.
 func (w *written) WriteAt(b []byte, off int64) (int, error) {
+	st, err := w.Stat()
+	if err != nil {
+		return 0, err
+	}
+	end := off + int64(len(b))
+	if w.append {
+		end = st.Size() + int64(len(b))
+	}
+	if grow := end - st.Size(); grow > 0 {
+		if err := roomFor(w.File, grow); err != nil {
+			return 0, err
+		}
+	}
 	w.tell()
 	return w.File.WriteAt(b, off)
 }

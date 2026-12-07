@@ -1,3 +1,5 @@
+//go:build linux
+
 // #815, decision 0021, end to end with real Docker: the helper runs the SFTP
 // container from a desired state, a client signs in with the made key, sees
 // only the volume (not through a symlink to /etc, nor its own settings),

@@ -54,6 +54,8 @@ Three layers, each enough on its own for the cases tested:
 
 **Read-only:** a read-only volume is mounted read-only, and the program refuses every write before it reaches the file system.
 
+**The server's disk:** a write that would leave the volume's disk with less than 1 GiB free (`proto.FilesUploadMargin`, as the Files tab's uploads) is refused. This is checked when a file is opened for writing and again on every write, since one open file can be written for many gigabytes. The container's memory limit does not limit disk, and the disk is shared with every app on the server (owner's review of #1474).
+
 ### Sign-in
 
 - **Off by default.** An owner or admin turns it on for one volume. The sign-in is made for it, never a person's own Stackstead sign-in, and is shown once.
