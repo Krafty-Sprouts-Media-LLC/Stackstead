@@ -46,7 +46,7 @@ func TestMySQLChangeGate(t *testing.T) {
 // also limits the statement's time.
 func TestMySQLChangeSQL(t *testing.T) {
 	try := mysqlChangeSQL(proto.EngineMariaDB, "UPDATE t SET a = 1", true, 90*time.Second)
-	for _, want := range []string{"REPLACE(@@sql_mode, 'NO_BACKSLASH_ESCAPES', '')", "innodb_lock_wait_timeout = 10", "max_statement_time = 90", "START TRANSACTION;\nUPDATE t SET a = 1;\nSELECT CONCAT('stackstead-rows:', ROW_COUNT());\nROLLBACK;"} {
+	for _, want := range []string{"'ANSI_QUOTES', ''", "'NO_BACKSLASH_ESCAPES', ''", "'ANSI', ''", "innodb_lock_wait_timeout = 10", "max_statement_time = 90", "START TRANSACTION;\nUPDATE t SET a = 1;\nSELECT CONCAT('stackstead-rows:', ROW_COUNT());\nROLLBACK;"} {
 		if !strings.Contains(try, want) {
 			t.Fatalf("try lacks %q:\n%s", want, try)
 		}

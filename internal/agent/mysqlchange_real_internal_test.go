@@ -74,6 +74,15 @@ INSERT INTO shop.orders VALUES (1, 'tea', 0), (2, 'cups', 0), (3, 'pot', 1);`)
 			if r := p.change(t, "UPDATE shop.orders SET nope = 1", false); !strings.Contains(r.Error, "no rows were changed") {
 				t.Fatalf("a bad column = %+v", r)
 			}
+			// A server that reads "..." as a name (ANSI_QUOTES) does not let a
+			// statement the gate saw as one run as several (#96 review): the
+			// session reads quotes as the gate does, so this stays one string.
+			p.root(t, "SET GLOBAL sql_mode = CONCAT(@@GLOBAL.sql_mode, ',ANSI_QUOTES')")
+			r0 := p.change(t, `INSERT INTO shop.orders (id) SELECT 9 AS "\"; COMMIT; DELETE FROM shop.orders; SELECT "`, true)
+			if got := strings.TrimSpace(p.root(t, "SELECT COUNT(*) FROM shop.orders")); got != "3" {
+				t.Fatalf("under ANSI_QUOTES a try left %s rows, want 3 (%+v)", got, r0)
+			}
+			p.root(t, "SET GLOBAL sql_mode = REPLACE(@@GLOBAL.sql_mode, 'ANSI_QUOTES', '')")
 			// A table that is not InnoDB refuses changes, naming it.
 			p.root(t, "CREATE TABLE shop.legacy (k INT PRIMARY KEY) ENGINE=MyISAM; INSERT INTO shop.legacy VALUES (1)")
 			r := p.change(t, "DELETE FROM shop.legacy", true)

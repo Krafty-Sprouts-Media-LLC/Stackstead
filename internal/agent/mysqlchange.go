@@ -42,6 +42,32 @@ const mysqlRowsMark = "stackstead-rows:"
 
 var mysqlRowsRe = regexp.MustCompile(mysqlRowsMark + `(-?\d+)`)
 
+// mysqlChangeMode is the session's sql_mode for a change: the server's own,
+// without the modes that read quotes otherwise than mysqlChangeGate does.
+// ANSI_QUOTES (alone or inside ANSI) makes "..." a name, so a backslash in it
+// does not escape; NO_BACKSLASH_ESCAPES ends a string at \'. Either would let
+// a statement the gate saw as one run as several (#96 review).
+const mysqlChangeMode = "REPLACE(REPLACE(REPLACE(@@sql_mode, 'ANSI_QUOTES', ''), 'NO_BACKSLASH_ESCAPES', ''), 'ANSI', '')"
+
+// mysqlModeRead says whether the session reads quotes as the gate does once
+// mysqlChangeMode is set: it is checked before any change runs.
+func mysqlModeRead(ctx context.Context, run DBExec, engine string) error {
+	rows, err := mysqlQuery(ctx, run, engine, "SET SESSION sql_mode = "+mysqlChangeMode+"; SELECT @@SESSION.sql_mode")
+	if err != nil {
+		return err
+	}
+	mode := ""
+	if len(rows) == 1 && len(rows[0]) == 1 {
+		mode = rows[0][0]
+	}
+	for _, m := range strings.Split(mode, ",") {
+		if m == "ANSI" || m == "ANSI_QUOTES" || m == "NO_BACKSLASH_ESCAPES" {
+			return fmt.Errorf("the server's sql_mode keeps %s, which reads quotes differently", m)
+		}
+	}
+	return nil
+}
+
 // mysqlPlainName is a database name the changer may be granted.
 var mysqlPlainName = regexp.MustCompile(`^[A-Za-z0-9_$-]{1,64}$`)
 
@@ -227,7 +253,7 @@ func mysqlChangeSQL(engine, stmt string, try bool, timeout time.Duration) string
 	}
 	// Backslash escapes on, as mysqlChangeGate reads quotes: a server set to
 	// NO_BACKSLASH_ESCAPES would end a string where the gate does not.
-	b.WriteString("SET SESSION sql_mode = REPLACE(@@sql_mode, 'NO_BACKSLASH_ESCAPES', '');\n")
+	b.WriteString("SET SESSION sql_mode = " + mysqlChangeMode + ";\n")
 	b.WriteString("START TRANSACTION;\n")
 	b.WriteString(stmt + ";\n")
 	b.WriteString("SELECT CONCAT('" + mysqlRowsMark + "', ROW_COUNT());\n")
@@ -252,6 +278,10 @@ func mysqlChangeQuery(ctx context.Context, ex ContainerExec, name, engine, sql s
 		return out
 	}
 	run := execIn(ex, name)
+	if err := mysqlModeRead(ctx, run, engine); err != nil {
+		out.Error = "Could not set how quotes are read, so nothing was run: " + err.Error()
+		return out
+	}
 	bad, err := mysqlNotInnoDB(ctx, run, engine)
 	if err != nil {
 		out.Error = "Could not read the tables' engines, so nothing was run: " + err.Error()
@@ -292,7 +322,12 @@ func mysqlChangeQuery(ctx context.Context, ex ContainerExec, name, engine, sql s
 		_ = stopMySQLChanges(end, run, engine)
 		c()
 	}
-	m := mysqlRowsRe.FindStringSubmatch(stdout.String())
+	// The last mark is the client's own: a value a statement returns
+	// (MariaDB's RETURNING) could carry the same words earlier.
+	var m []string
+	if all := mysqlRowsRe.FindAllStringSubmatch(stdout.String(), -1); len(all) > 0 {
+		m = all[len(all)-1]
+	}
 	switch {
 	case !lost && err == nil && m != nil:
 		out.Affected, _ = strconv.ParseInt(m[1], 10, 64)

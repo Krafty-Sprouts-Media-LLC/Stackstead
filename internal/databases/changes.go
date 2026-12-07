@@ -186,7 +186,11 @@ func (c Change) Matches(typed string) bool {
 // rows one statement changes can be counted; several cannot), and finds a
 // change to every row of a table.
 func ReadChange(sql string) (Change, error) {
-	masked := maskSQL(sql)
+	return readChange(sql, maskSQL)
+}
+
+func readChange(sql string, mask func(string) string) (Change, error) {
+	masked := mask(sql)
 	var stmts []string
 	for _, s := range strings.Split(masked, ";") {
 		if strings.TrimSpace(s) != "" {
@@ -541,11 +545,12 @@ func registerChangesActions(reg *actions.Registry) {
 				if err := c.Decode(&i); err != nil {
 					return actions.Result{}, err
 				}
-				ch, err := ReadChange(i.SQL)
+				in, w, err := ChangesOpen(ctx, tx, c, i.DatabaseID)
 				if err != nil {
 					return actions.Result{}, err
 				}
-				in, w, err := ChangesOpen(ctx, tx, c, i.DatabaseID)
+				// Read by its own engine's quoting: MariaDB and MySQL quote strings in "..." too.
+				ch, err := ReadChangeFor(in.Ref.Engine, i.SQL)
 				if err != nil {
 					return actions.Result{}, err
 				}
@@ -555,7 +560,7 @@ func registerChangesActions(reg *actions.Registry) {
 				return actions.Result{
 					Output: map[string]any{"serverId": in.ServerID, "ref": in.Ref, "name": in.Service.Name, "table": ch.Table, "until": w.Until},
 					Activity: activity.Entry{
-						Summary:    fmt.Sprintf(says, in.Service.Name, ActivitySQL(i.SQL)),
+						Summary:    fmt.Sprintf(says, in.Service.Name, ActivitySQLFor(in.Ref.Engine, i.SQL)),
 						TargetKind: "service", TargetID: in.Service.ID.String(),
 					},
 				}, nil
@@ -719,4 +724,81 @@ func backupWords(at *time.Time) string {
 		return "nothing: it has no backup yet"
 	}
 	return "its newest backup, from " + at.UTC().Format("2 Jan 15:04") + " UTC"
+}
+
+// maskMySQL is maskSQL by MariaDB's and MySQL's rules: '...' and "..." are
+// both strings, a backslash escapes inside them, and `...` is a name (#96
+// review: a password in "..." reached Activity under PostgreSQL's rules).
+// Comments are blanked as maskSQL does; Database changes refuses them anyway.
+func maskMySQL(s string) string {
+	var b strings.Builder
+	r := []rune(s)
+	for i := 0; i < len(r); i++ {
+		switch c := r[i]; {
+		case c == '-' && i+1 < len(r) && r[i+1] == '-', c == '#':
+			for i < len(r) && r[i] != '\n' {
+				i++
+			}
+			b.WriteRune(' ')
+		case c == '/' && i+1 < len(r) && r[i+1] == '*':
+			for i += 2; i < len(r) && (r[i] != '*' || i+1 >= len(r) || r[i+1] != '/'); i++ {
+			}
+			i++
+			b.WriteRune(' ')
+		case c == '\'' || c == '"':
+			for i++; i < len(r); i++ {
+				if r[i] == '\\' {
+					i++
+					continue
+				}
+				if r[i] == c {
+					if i+1 < len(r) && r[i+1] == c {
+						i++
+						continue
+					}
+					break
+				}
+			}
+			b.WriteString("''")
+		case c == '`':
+			b.WriteRune(c)
+			for i++; i < len(r); i++ {
+				b.WriteRune(r[i])
+				if r[i] == '`' {
+					if i+1 < len(r) && r[i+1] == '`' {
+						i++
+						b.WriteRune('`')
+						continue
+					}
+					break
+				}
+			}
+		default:
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}
+
+// maskFor is the mask for a database's engine.
+func maskFor(engine string) func(string) string {
+	if MySQLLike(engine) {
+		return maskMySQL
+	}
+	return maskSQL
+}
+
+// ReadChangeFor is ReadChange by the quoting rules of the database's engine.
+func ReadChangeFor(engine, sql string) (Change, error) {
+	return readChange(sql, maskFor(engine))
+}
+
+// ActivitySQLFor is ActivitySQL by the quoting rules of the database's engine.
+func ActivitySQLFor(engine, sql string) string {
+	sql = strings.TrimSpace(sql)
+	mask := maskFor(engine)
+	if !secretWords.MatchString(mask(sql)) && !secretWords.MatchString(sql) {
+		return sql
+	}
+	return strings.TrimSpace(strings.ReplaceAll(mask(sql), "''", "'…'"))
 }
