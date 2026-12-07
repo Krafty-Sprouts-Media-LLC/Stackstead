@@ -439,3 +439,30 @@ func writeSFTPSettings(dir, file string, b []byte, uid, gid int) error {
 	}
 	return os.Rename(tmp, file)
 }
+
+// stopEndedSFTP stops at once each running SFTP container whose access d no
+// longer lists, or whose time is up, without waiting for the heal lock: its
+// sessions and its key end now, not after a heal that may run for minutes
+// (#1493). The heal reads what it said and removes it afterwards, as before.
+func (r *Reconciler) stopEndedSFTP(ctx context.Context, d proto.Desired) {
+	sd, ok := r.Driver.(SFTPDriver)
+	if !ok {
+		return
+	}
+	have, err := sd.SFTPContainers(ctx)
+	if err != nil {
+		return // the heal says why
+	}
+	now := r.Now().Unix()
+	on := map[string]bool{}
+	for _, a := range d.SFTP {
+		if a.Until > now {
+			on[a.ID] = true
+		}
+	}
+	for _, c := range have {
+		if c.Running && !on[c.AccessID] {
+			_ = sd.StopSFTP(ctx, c.Name)
+		}
+	}
+}
