@@ -457,3 +457,44 @@ func TestConvertGivesEveryAppADatabase(t *testing.T) {
 		t.Fatalf("err = %v, want shop refused for having no database", err)
 	}
 }
+
+// #1442 item 8: an old part with restore points keeps its row after 30
+// days, stopped, so its backups can still be listed and restored; only its
+// data on the server goes.
+func TestConvertedPartWithBackupsKeepsThem(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	if state, reason := c.run(t); state != "passed" {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	storage := uuid.Must(uuid.NewV7())
+	if _, err := c.pool.Exec(ctx, `insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed)
+		values ($1, $2, 'R2', 'https://abc.r2.cloudflarestorage.com', 'b', 'k', '\x00')`, storage, c.ws); err != nil {
+		t.Fatal(err)
+	}
+	run := uuid.Must(uuid.NewV7())
+	if _, err := c.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, part, status, snapshot_id, finished_at)
+		values ($1, $2, $3, $4, 'database', 'succeeded', 'snap1', now())`, run, c.ws, c.part, storage); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.d.CleanConverted(ctx, time.Now().Add(31*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var parts, runs int
+	_ = c.pool.QueryRow(ctx, `select count(*) from services where id = $1`, c.part).Scan(&parts)
+	_ = c.pool.QueryRow(ctx, `select count(*) from backup_runs where id = $1`, run).Scan(&runs)
+	if parts != 1 || runs != 1 {
+		t.Fatalf("after 30 days: %d parts, %d restore points, want 1 and 1", parts, runs)
+	}
+	var summary string
+	if err := c.pool.QueryRow(ctx, `select summary from activity where workspace_id = $1 and action = 'database.convert' order by id desc limit 1`, c.ws).Scan(&summary); err != nil ||
+		!strings.Contains(summary, "backups can still be restored") {
+		t.Fatalf("activity = %q %v", summary, err)
+	}
+	var cleaned bool
+	if err := c.pool.QueryRow(ctx, `select cleaned_at is not null from mysql_conversions where workspace_id = $1`, c.ws).Scan(&cleaned); err != nil || !cleaned {
+		t.Fatal("not marked cleaned", err)
+	}
+}

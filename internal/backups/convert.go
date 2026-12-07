@@ -506,14 +506,32 @@ func (d *Deps) CleanConverted(ctx context.Context, now time.Time) error {
 	rows.Close()
 	var errs []error
 	for _, w := range all {
+		// A part with restore points stays, stopped, so they can still be
+		// listed and restored: deleting its row deletes its backup records
+		// with it (#1442 item 8, the rule of #1028: a part that keeps data
+		// goes only with its app). Only its data on the server goes.
+		var points bool
+		if err := d.Pool.QueryRow(ctx, `select exists (select 1 from backup_runs where service_id = $1 and status = 'succeeded' and part <> 'settings')`,
+			w.det.Part).Scan(&points); err != nil {
+			errs = append(errs, err)
+			continue
+		}
 		// Only a part still held stopped: one started again since is the
 		// person's, and stays.
-		tag, err := d.Pool.Exec(ctx, `delete from services where id = $1 and workspace_id = $2 and coalesce((settings->>'paused')::boolean, false)`, w.det.Part, w.ws)
+		del := `delete from services where id = $1 and workspace_id = $2 and coalesce((settings->>'paused')::boolean, false)`
+		if points {
+			del = `select 1 from services where id = $1 and workspace_id = $2 and coalesce((settings->>'paused')::boolean, false)`
+		}
+		tag, err := d.Pool.Exec(ctx, del, w.det.Part, w.ws)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
 		summary := fmt.Sprintf("%s, kept stopped for 30 days after it became the managed database %s, was removed with its data.", w.det.PartName, w.det.NewName)
+		if points {
+			summary = fmt.Sprintf("%s's data, kept for 30 days after it became the managed database %s, was removed from the server. "+
+				"The part stays stopped so its backups can still be restored; it goes with its app.", w.det.PartName, w.det.NewName)
+		}
 		if tag.RowsAffected() == 0 {
 			summary = fmt.Sprintf("%s was kept: it was started again after it became the managed database %s.", w.det.PartName, w.det.NewName)
 		} else {
