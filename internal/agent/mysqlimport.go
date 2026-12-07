@@ -436,6 +436,25 @@ C=$(command -v mariadb || command -v mysql)
 	return d.ExecIn(ctx, name, []string{"sh", "-c", script}, io.MultiReader(strings.NewReader(cnf), strings.NewReader(sql+";\n")), stdout)
 }
 
+// mysqlStillReadOnly reads MySQL's super_read_only and how long the server
+// has run: the copy relies on the first, and a restart (a smaller uptime)
+// would have turned it off for a moment (#1463 item 43).
+func mysqlStillReadOnly(ctx context.Context, d mysqlImportDriver, name, cnf string) (on bool, uptime int64, err error) {
+	var out bytes.Buffer
+	if se, err := partSQL(ctx, d, name, cnf, "SELECT @@GLOBAL.super_read_only, (SELECT VARIABLE_VALUE FROM performance_schema.global_status WHERE VARIABLE_NAME = 'Uptime')", &out); err != nil {
+		return false, 0, errors.New(mysqlError(se, err))
+	}
+	f := strings.Fields(out.String())
+	if len(f) != 2 {
+		return false, 0, fmt.Errorf("unexpected answer %q", out.String())
+	}
+	up, err := strconv.ParseInt(f[1], 10, 64)
+	if err != nil {
+		return false, 0, err
+	}
+	return f[0] == "1", up, nil
+}
+
 // importPart looks at, or moves, a running MariaDB/MySQL app part.
 func (r *Reconciler) importPart(ctx context.Context, d mysqlImportDriver, m *proto.MySQLImportJob, out *proto.MySQLImportResult) string {
 	if m.Writable {
@@ -523,9 +542,13 @@ func (r *Reconciler) importPart(ctx context.Context, d mysqlImportDriver, m *pro
 	// part will not have. Only a failure makes it writable again.
 	stopped := false
 	var lock *readLock
+	var upAtStart int64
 	if out.Engine == proto.EngineMySQL {
 		if se, err := partSQL(ctx, d, name, cnf, "SET GLOBAL super_read_only = ON", io.Discard); err != nil {
 			return hide("Could not make the database read-only: " + mysqlError(se, err))
+		}
+		if _, upAtStart, err = mysqlStillReadOnly(ctx, d, name, cnf); err != nil {
+			return hide("Could not read the database's state: " + err.Error())
 		}
 		defer func() {
 			if !stopped {
@@ -552,6 +575,16 @@ func (r *Reconciler) importPart(ctx context.Context, d mysqlImportDriver, m *pro
 	if lock != nil {
 		if err := lock.check(ctx); err != nil {
 			return "The read lock on the old database was lost during the copy (" + err.Error() + "), so a write may have been missed. Nothing was changed."
+		}
+	} else {
+		// MySQL's last check, as MariaDB's lock.check: still read-only, and
+		// not restarted since the copy began (#1463 item 43).
+		on, up, err := mysqlStillReadOnly(ctx, d, name, cnf)
+		switch {
+		case err != nil:
+			return hide("Could not check the old database after the copy (" + err.Error() + "), so a write may have been missed. Nothing was changed.")
+		case !on || up < upAtStart:
+			return "The old database restarted or stopped being read-only during the copy, so a write may have been missed. Nothing was changed."
 		}
 	}
 	if msg := r.stopHeldForImport(context.WithoutCancel(ctx), m.Part, name); msg != "" {

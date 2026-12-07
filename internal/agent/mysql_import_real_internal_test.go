@@ -489,3 +489,36 @@ func TestMySQLReadLockReal(t *testing.T) {
 		})
 	}
 }
+
+// #1463 item 43: MySQL's last check before the old database stops sees a
+// restart during the copy, which turns super_read_only off for a moment.
+func TestMySQLStillReadOnlyReal(t *testing.T) {
+	for _, image := range mysqlImages(t) {
+		if !strings.HasPrefix(image, "mysql:") {
+			continue
+		}
+		t.Run(image, func(t *testing.T) {
+			ctx := context.Background()
+			p := startMySQLPart(t, "mariadb:11.4")
+			o := startOldMySQL(t, image, p.net)
+			cnf := proto.MySQLClientConfig("root", o.rootPW)
+			o.must(t, "SET GLOBAL super_read_only = ON")
+			on, up, err := mysqlStillReadOnly(ctx, o.d, o.name, cnf)
+			if err != nil || !on || up <= 0 {
+				t.Fatalf("read-only = %v, uptime %d, %v", on, up, err)
+			}
+			time.Sleep(2 * time.Second)
+			if err := o.d.Restart(ctx, o.name, 30*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			o.waitReady(t)
+			on2, up2, err := mysqlStillReadOnly(ctx, o.d, o.name, cnf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if on2 && up2 >= up {
+				t.Fatalf("a restart is not seen: read-only %v, uptime %d then %d", on2, up, up2)
+			}
+		})
+	}
+}
