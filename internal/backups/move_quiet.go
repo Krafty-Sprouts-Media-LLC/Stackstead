@@ -423,6 +423,19 @@ func (d *Deps) undoAgain(ctx context.Context, id uuid.UUID) {
 			TargetKind: "environment", TargetID: m.env.String(), Summary: m.app + " is writable on " + m.fromName + " again: its quiet time there ended."})
 		return
 	}
+	if err == nil && !res.OK && res.MoveQuiet != nil && !res.MoveQuiet.Committed && res.MoveQuiet.EndedByHand != nil {
+		// A's record of the move was damaged and a person ended it there
+		// by hand: nothing more is given back, and the database rights the
+		// move took were not, so it is never said "writable again"
+		// (review of #1526).
+		d.markUndone(ctx, id)
+		ws := m.ws
+		_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "move.undone",
+			TargetKind: "environment", TargetID: m.env.String(), Summary: m.app + "'s quiet time on " + m.fromName +
+				" was ended by hand after its record there was damaged. Stackstead could not give back the database rights the move took: check that " +
+				m.app + " can write to its databases on " + m.fromName + "."})
+		return
+	}
 	if err == nil && !res.OK && res.MoveQuiet != nil && res.MoveQuiet.Committed {
 		// A took the switch: its quiet time ends when its parts are gone,
 		// and is never given back.

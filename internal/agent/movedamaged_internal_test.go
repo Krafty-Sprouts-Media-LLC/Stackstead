@@ -19,12 +19,25 @@ import (
 func TestDamagedLeaseStartsTheHelperAndHoldsWhatWasStopped(t *testing.T) {
 	ctx := context.Background()
 	w := newLeaseWorld(t)
-	files, err := w.r.runningContainer(ctx, "files")
-	if err != nil {
+	// files has a volume, as a part a move stops; web, stopped too, has
+	// none: a move never stops it, so it heals as always.
+	des := w.r.desired
+	for i := range des.Services {
+		if des.Services[i].ID == "files" {
+			des.Services[i].Volumes = []proto.Mount{{Volume: "uploads", Path: "/data"}}
+		}
+	}
+	if err := saveJSON(w.dir, desiredFile, des); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.d.Stop(ctx, files, 0); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{"files", "web"} {
+		name, err := w.r.runningContainer(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.d.Stop(ctx, name, 0); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.WriteFile(filepath.Join(w.dir, leaseFile), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -53,25 +66,25 @@ func TestDamagedLeaseStartsTheHelperAndHoldsWhatWasStopped(t *testing.T) {
 	if res := w.job(proto.MoveQuietCommit, proto.MoveQuietJob{}); res.OK || res.MoveQuiet.Committed || res.MoveQuiet.NotQuiet == "" {
 		t.Fatalf("commit under a damaged lease: %+v %+v", res, res.MoveQuiet)
 	}
-	// The control server ends the move: the part runs again, the answer
-	// is still a refusal, and moves still cannot arm.
-	if res := w.job(proto.MoveQuietUndo, proto.MoveQuietJob{}); res.OK || res.MoveQuiet.Undone || !strings.Contains(res.Message, "check that the app can write") {
+	// The control server's undo gives nothing back: the helper cannot tell
+	// whether the move committed (security review of #1526).
+	if res := w.job(proto.MoveQuietUndo, proto.MoveQuietJob{}); res.OK || res.MoveQuiet.Undone || !strings.Contains(res.Message, "move end") {
 		t.Fatalf("undo under a damaged lease: %+v %+v", res, res.MoveQuiet)
 	}
 	if err := w.r.Heal(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !w.d.running("files") {
-		t.Fatal("the held part did not run again after the undo")
+	if w.d.running("files") || w.r.damagedWhy() == "" {
+		t.Fatal("the control server's undo let the held part run")
 	}
+	// A restart keeps the safe side: the moved-aside file is the mark.
+	w.restart()
 	if w.r.damagedWhy() == "" {
-		t.Fatal("the undo cleared the damaged record; only a person may")
+		t.Fatal("a restart dropped the damaged record")
 	}
-	// The part stopping again later is a crash, not a held part.
-	_ = w.d.Stop(ctx, files, 0)
 	_ = w.r.Heal(ctx)
-	if !w.d.running("files") {
-		t.Fatal("a part was held again after the undo")
+	if w.d.running("files") {
+		t.Fatal("a restart let the held part run")
 	}
 	if a := w.r.EndByHand(ctx, ""); !a.OK {
 		t.Fatalf("move end: %+v", a)
@@ -85,10 +98,69 @@ func TestDamagedLeaseStartsTheHelperAndHoldsWhatWasStopped(t *testing.T) {
 	if _, err := os.Stat(w.r.MotdPath); !os.IsNotExist(err) {
 		t.Fatal("the login message outlived move end")
 	}
-	// A restart after it starts clean.
+	_ = w.r.Heal(ctx)
+	if !w.d.running("files") {
+		t.Fatal("the held part did not run again after move end")
+	}
+	// A restart after it starts clean, and the control server's undo is
+	// never told "given back" (review of #1526): ended by hand.
+	for range 2 {
+		res := w.job(proto.MoveQuietUndo, proto.MoveQuietJob{})
+		if res.OK || res.MoveQuiet.Undone || res.MoveQuiet.EndedByHand == nil || !strings.Contains(res.Message, "could not give back") {
+			t.Fatalf("undo after move end: %+v %+v", res, res.MoveQuiet)
+		}
+		w.restart()
+		if w.r.damagedWhy() != "" {
+			t.Fatal("the damaged record came back after a restart")
+		}
+	}
+	// A move known here is answered as before.
+	q := proto.MoveQuietJob{MoveID: "m9", Op: proto.MoveQuietArm, App: "Shop", To: "B", From: "A", ForMs: time.Minute.Milliseconds()}
+	if res := w.r.RunJob(ctx, proto.Job{ID: "a", Kind: proto.JobMoveQuiet, MoveQuiet: &q}); !res.OK {
+		t.Fatalf("a new move cannot arm after move end: %+v", res)
+	}
+}
+
+// While the record is damaged, no database user or change is made: which
+// app moved is not known (review of #1526).
+func TestDamagedRecordHoldsDatabaseChanges(t *testing.T) {
+	w := newLeaseWorld(t)
+	if err := os.WriteFile(filepath.Join(w.dir, leaseFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.restart()
+	if app, _, held := w.r.underLease("any-database"); !held || app == "" {
+		t.Fatal("a database change is allowed under a damaged record")
+	}
+}
+
+// A damaged file of how the last move ended is the same safe side: it
+// may have said "committed" (security review of #1526).
+func TestDamagedEndedFileIsTheSameSafeSide(t *testing.T) {
+	w := newLeaseWorld(t)
+	if err := os.WriteFile(filepath.Join(w.dir, endedFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.restart()
+	if w.r.damagedWhy() == "" {
+		t.Fatal("a damaged ended file was forgotten")
+	}
+	if _, err := os.Stat(filepath.Join(w.dir, damagedEndedFile)); err != nil {
+		t.Fatalf("the damaged ended file was not moved aside: %v", err)
+	}
+	if res := w.job(proto.MoveQuietUndo, proto.MoveQuietJob{}); res.OK || res.MoveQuiet.Undone {
+		t.Fatalf("undo with a damaged ended file: %+v %+v", res, res.MoveQuiet)
+	}
+	w.restart()
+	if w.r.damagedWhy() == "" {
+		t.Fatal("a restart dropped the damaged ended record")
+	}
+	if a := w.r.EndByHand(context.Background(), ""); !a.OK {
+		t.Fatalf("move end: %+v", a)
+	}
 	w.restart()
 	if w.r.damagedWhy() != "" {
-		t.Fatal("the damaged record came back after a restart")
+		t.Fatal("the damaged ended record came back after move end")
 	}
 }
 
@@ -130,7 +202,7 @@ func TestMoveEndOnADamagedRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if code := MoveEnd(context.Background(), dir, strings.NewReader(""), &out, time.Now()); code != 1 || !strings.Contains(out.String(), "Restart the helper") {
+	if code := MoveEnd(context.Background(), dir, strings.NewReader(""), &out, time.Now()); code != 1 || !strings.Contains(out.String(), "Nothing was changed") {
 		t.Fatalf("code %d: %s", code, out.String())
 	}
 }

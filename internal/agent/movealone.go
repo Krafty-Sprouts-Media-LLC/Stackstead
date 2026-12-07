@@ -205,15 +205,18 @@ func MoveEnd(ctx context.Context, stateDir string, in io.Reader, out io.Writer, 
 	var l moveLease
 	if err := loadJSON(filepath.Join(stateDir, leaseFile), &l); err != nil {
 		if errors.Is(err, errDamaged) {
-			_, _ = fmt.Fprintln(out, "The move record on this server is damaged. Restart the helper (systemctl restart stackstead-agent), then run this again.")
-			return 1
+			// The running helper found it damaged as it started, or could
+			// not move it aside (a read-only disk): the same way out.
+			return moveEndDamaged(ctx, stateDir, in, out)
 		}
 		_, _ = fmt.Fprintln(out, "Could not read the move held on this server:", err)
 		return 1
 	}
 	if l.MoveID == "" {
-		if _, err := os.Stat(filepath.Join(stateDir, damagedLeaseFile)); err == nil {
-			return moveEndDamaged(ctx, stateDir, in, out)
+		for _, f := range []string{damagedLeaseFile, damagedEndedFile} {
+			if _, err := os.Stat(filepath.Join(stateDir, f)); err == nil {
+				return moveEndDamaged(ctx, stateDir, in, out)
+			}
 		}
 		_, _ = fmt.Fprintln(out, "No move's quiet time is held on this server. Nothing to end.")
 		return 1
@@ -267,7 +270,7 @@ func askHelperEnd(ctx context.Context, stateDir, moveID string, out io.Writer) i
 // moveEndDamaged is "move end" when the move record here was damaged: it
 // says what the helper cannot give back, and asks for "end" typed.
 func moveEndDamaged(ctx context.Context, stateDir string, in io.Reader, out io.Writer) int {
-	_, _ = fmt.Fprintln(out, "The record of a move's quiet time on this server could not be read, so the helper kept the app's stopped parts stopped.")
+	_, _ = fmt.Fprintln(out, "The record of a move on this server could not be read, so the helper kept the app's stopped parts stopped and gave nothing back.")
 	_, _ = fmt.Fprintln(out, "Ending it starts those parts again and lets moves start here again. What else the move changed here")
 	_, _ = fmt.Fprintln(out, "(database users' rights, the read-only default) was in that record, so the helper cannot give it back:")
 	_, _ = fmt.Fprintln(out, "check that the app can write to its databases.")

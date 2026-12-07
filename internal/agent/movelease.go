@@ -134,16 +134,19 @@ func (r *Reconciler) loadLease() error {
 		}
 		// Never a reason the helper cannot start: what is stopped stays
 		// stopped until the move is over (movedamaged.go, #1397 item 2).
-		r.damageLease(err)
+		r.damageLease(leaseFile, err)
 		l = moveLease{}
 	}
 	if err := loadJSON(filepath.Join(r.StateDir, endedFile), &r.ended); err != nil {
 		if !errors.Is(err, errDamaged) {
 			return err
 		}
-		r.Logf("could not read how the last move ended here, so it is forgotten: %v", err)
+		// Forgetting it could answer a late undo of a committed move as
+		// given back: the same safe side as a damaged lease.
+		r.damageLease(endedFile, err)
 		r.ended = leaseEnded{}
 	}
+	r.damagedStill()
 	// The older ones only answer late questions: a damaged file is
 	// logged and started again, never a reason the helper cannot start.
 	if err := loadJSON(filepath.Join(r.StateDir, endedPastFile), &r.endedPast); err != nil {
@@ -284,6 +287,11 @@ func (r *Reconciler) LeaseState() *proto.MoveLeaseState {
 func (r *Reconciler) underLease(serviceID string) (app, to string, ok bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.leaseDamaged != "" {
+		// Which app moved is not known: every database stays as it is
+		// until a person ends it (review of #1526).
+		return "An app on this server", "another server", true
+	}
 	v := r.leaseView
 	if v == nil || !v.services[serviceID] {
 		return "", "", false

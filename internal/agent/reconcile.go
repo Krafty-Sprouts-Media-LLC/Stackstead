@@ -194,6 +194,9 @@ type Reconciler struct {
 	// heal has looked.
 	leaseDamaged string
 	damagedHeld  map[string]bool
+	// damagedEnded is when "move end" cleared a damaged record, under
+	// leaseMu (zero: never).
+	damagedEnded time.Time
 	// MotdPath is where the helper's own words about a waiting move go,
 	// for whoever logs in (DefaultMotdPath when empty).
 	MotdPath string
@@ -262,14 +265,14 @@ func loadJSON(path string, v any) error {
 		return err
 	}
 	if err := json.Unmarshal(b, v); err != nil {
-		return fmt.Errorf("%s is damaged: %w: %w", filepath.Base(path), errDamaged, err)
+		return fmt.Errorf("%s: %w: %w", filepath.Base(path), errDamaged, err)
 	}
 	return nil
 }
 
 // errDamaged marks a state file that exists but cannot be read as JSON
 // (an empty file after a power cut, a disk fault).
-var errDamaged = errors.New("not readable")
+var errDamaged = errors.New("damaged")
 
 // saveJSON writes atomically (a temporary file, then rename), readable by root only.
 func saveJSON(dir, name string, v any) error {
