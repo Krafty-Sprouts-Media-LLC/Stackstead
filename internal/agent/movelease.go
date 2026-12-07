@@ -180,6 +180,9 @@ const endedPastKeep = 20
 // (an undo or commit retried after a second move ended here) still gets
 // the true answer (#1467 item 6). Under leaseMu.
 func (r *Reconciler) setEnded(e leaseEnded) error {
+	// Memory first, whatever the disk says: a save that fails (a full
+	// disk) must not also make this run forget a commit (review of #1524).
+	var pastErr error
 	if prev := r.ended; prev.MoveID != "" && prev.MoveID != e.MoveID {
 		past := []leaseEnded{prev}
 		for _, p := range r.endedPast {
@@ -187,13 +190,11 @@ func (r *Reconciler) setEnded(e leaseEnded) error {
 				past = append(past, p)
 			}
 		}
-		if err := saveJSON(r.StateDir, endedPastFile, past); err != nil {
-			return err
-		}
 		r.endedPast = past
+		pastErr = saveJSON(r.StateDir, endedPastFile, past)
 	}
 	r.ended = e
-	return saveJSON(r.StateDir, endedFile, e)
+	return errors.Join(saveJSON(r.StateDir, endedFile, e), pastErr)
 }
 
 // endedFor is how move id's quiet time ended here, if it did.
@@ -397,6 +398,16 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 	}
 	if l == nil || l.MoveID != q.MoveID {
 		if l != nil {
+			if e, ok := r.endedFor(q.MoveID); ok && e.Why == "committed" && (q.Op == proto.MoveQuietUndo || q.Op == proto.MoveQuietCommit) {
+				// This move committed before the other began: an undo is
+				// refused and a repeated commit taken, as with no lease
+				// (review of #1524).
+				res.MoveQuiet.Committed = true
+				if q.Op == proto.MoveQuietUndo {
+					return fail("This move was committed: the app runs on the other server now, so nothing here is given back.")
+				}
+				return res
+			}
 			if q.Op == proto.MoveQuietUndo {
 				// One quiet time at a time: this move's ended before the
 				// other's began, so nothing of it is left to give back.

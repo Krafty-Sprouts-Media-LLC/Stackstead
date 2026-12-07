@@ -631,3 +631,51 @@ func TestEndedPastIsCappedAndADamagedFileIsForgotten(t *testing.T) {
 		t.Fatal("the last ended move was lost with the damaged earlier ones")
 	}
 }
+
+// A save that fails (a full disk) must not make the running helper forget
+// a commit: the answer is in memory first (review of #1524).
+func TestEndedIsKeptInMemoryWhenItsSaveFails(t *testing.T) {
+	w := newLeaseWorld(t)
+	w.r.leaseMu.Lock()
+	defer w.r.leaseMu.Unlock()
+	if err := w.r.setEnded(leaseEnded{MoveID: "m0", Why: "committed"}); err != nil {
+		t.Fatal(err)
+	}
+	// A folder where the file goes: both saves fail from here on.
+	for _, f := range []string{endedPastFile, endedFile} {
+		_ = os.Remove(filepath.Join(w.dir, f))
+		if err := os.Mkdir(filepath.Join(w.dir, f), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.r.setEnded(leaseEnded{MoveID: "m1", Why: "committed"}); err == nil {
+		t.Fatal("a failed save was not reported")
+	}
+	for _, id := range []string{"m0", "m1"} {
+		if e, ok := w.r.endedFor(id); !ok || e.Why != "committed" {
+			t.Fatalf("%s is %+v %v after a failed save", id, e, ok)
+		}
+	}
+}
+
+// An undo for a move that committed, asked while a later move holds the
+// lease, is refused as committed, never answered "undone" (review of #1524).
+func TestUndoOfACommittedMoveWhileAnotherHoldsTheLease(t *testing.T) {
+	w := newLeaseWorld(t)
+	w.r.leaseMu.Lock()
+	err := w.r.setEnded(leaseEnded{MoveID: "m1", Why: "committed"})
+	w.r.leaseMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := proto.MoveQuietJob{MoveID: "m2", Op: proto.MoveQuietArm, App: "Shop", To: "B", From: "A", ForMs: time.Minute.Milliseconds()}
+	if res := w.r.RunJob(context.Background(), proto.Job{ID: "a", Kind: proto.JobMoveQuiet, MoveQuiet: &q}); !res.OK {
+		t.Fatalf("arm m2: %+v", res)
+	}
+	if res := w.job(proto.MoveQuietUndo, proto.MoveQuietJob{}); res.OK || res.MoveQuiet.Undone || !res.MoveQuiet.Committed {
+		t.Fatalf("undo of the committed m1 while m2 is armed: %+v %+v", res, res.MoveQuiet)
+	}
+	if res := w.job(proto.MoveQuietCommit, proto.MoveQuietJob{}); !res.OK || !res.MoveQuiet.Committed {
+		t.Fatalf("a repeated commit of m1 while m2 is armed: %+v %+v", res, res.MoveQuiet)
+	}
+}
