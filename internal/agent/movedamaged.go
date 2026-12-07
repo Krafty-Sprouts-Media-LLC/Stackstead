@@ -25,6 +25,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -41,7 +42,7 @@ const damagedEndedFile = endedFile + ".bad"
 func damagedWords(detail string) string {
 	return "The record of a move on this server could not be read (" + detail + "), so the helper cannot tell " +
 		"whether that move committed. To keep the app's data safe, its stopped parts stay stopped, nothing is given back, " +
-		"and no move starts or commits here. Check the app on both servers; when the move is over, run " +
+		"and no move starts or commits here. Database users and changes wait too, for every app on this server. Check the app on both servers; when the move is over, run " +
 		"'stackstead-agent move end' on this server."
 }
 
@@ -155,7 +156,12 @@ func (r *Reconciler) holdDamaged(ctx context.Context) error {
 // no lease is held; done is false when the normal answer stands (no
 // damage, or the move's end is known here). Under leaseMu.
 func (r *Reconciler) damagedAnswer(q *proto.MoveQuietJob, res proto.JobResult, fail func(string) proto.JobResult) (bool, proto.JobResult) {
-	if _, ok := r.endedFor(q.MoveID); ok {
+	if e, ok := r.endedFor(q.MoveID); ok {
+		if q.Op == proto.MoveQuietUndo && strings.HasPrefix(e.Why, damagedEndedPrefix) {
+			// Asked again: the same answer, never "given back".
+			res.MoveQuiet.EndedByHand = timePtr(e.ByHand)
+			return true, fail(e.Why)
+		}
 		return false, res
 	}
 	w := r.damagedWhy()
@@ -167,8 +173,14 @@ func (r *Reconciler) damagedAnswer(q *proto.MoveQuietJob, res proto.JobResult, f
 		// known here is never "given back": the database rights the move
 		// took were not (review of #1526). The control server records it
 		// as ended by hand, with that said.
+		// Kept as this move's end, so an arm sent before this undo and
+		// answered after it is refused (the #1429 guard).
+		words := damagedEndedWords(r.damagedEnded)
+		if err := r.setEnded(leaseEnded{MoveID: q.MoveID, Why: words, ByHand: r.damagedEnded}); err != nil {
+			r.Logf("could not keep that the move ended: %v", err)
+		}
 		res.MoveQuiet.EndedByHand = timePtr(r.damagedEnded)
-		return true, fail(damagedEndedWords(r.damagedEnded))
+		return true, fail(words)
 	}
 	res.MoveQuiet.NotQuiet = w // the same answer fail sends
 	return true, fail(w)
@@ -177,15 +189,25 @@ func (r *Reconciler) damagedAnswer(q *proto.MoveQuietJob, res proto.JobResult, f
 // damagedEndedMark keeps when "move end" cleared a damaged record.
 const damagedEndedMark = "move-damaged-ended.json"
 
+// damagedEndedPrefix starts damagedEndedWords, so a kept end says which
+// kind it was.
+const damagedEndedPrefix = "The quiet time here was ended by hand at "
+
 func damagedEndedWords(at time.Time) string {
-	return "The quiet time here was ended by hand at " + at.UTC().Format("2006-01-02 15:04 UTC") +
+	return damagedEndedPrefix + at.UTC().Format("2006-01-02 15:04 UTC") +
 		", after the move's record on this server was damaged. Stackstead could not give back the database rights the move took."
 }
 
 // endDamaged is "move end" for a damaged record: the person typing it has
 // been told to check the app on both servers. Under leaseMu.
 func (r *Reconciler) endDamaged() endAnswer {
-	stamp := "-ended-" + r.Now().UTC().Format("20060102T150405")
+	// The mark first: if it cannot be kept (a full disk), the damaged
+	// files stay where every start finds them (review of #1526).
+	at := r.Now()
+	if err := saveJSON(r.StateDir, damagedEndedMark, leaseEnded{Why: "ended by hand after a damaged record", ByHand: at}); err != nil {
+		return endAnswer{Message: "Could not keep that the damaged record was ended, so it stays: " + err.Error()}
+	}
+	stamp := "-ended-" + at.UTC().Format("20060102T150405")
 	for _, f := range []string{damagedLeaseFile, damagedEndedFile, leaseFile, endedFile} {
 		path := filepath.Join(r.StateDir, f)
 		if f == leaseFile || f == endedFile {
@@ -201,10 +223,6 @@ func (r *Reconciler) endDamaged() endAnswer {
 		}
 	}
 	syncDir(r.StateDir)
-	at := r.Now()
-	if err := saveJSON(r.StateDir, damagedEndedMark, leaseEnded{Why: "ended by hand after a damaged record", ByHand: at}); err != nil {
-		return endAnswer{Message: "Could not keep that the damaged record was ended, so it stays: " + err.Error()}
-	}
 	r.damagedEnded = at
 	r.mu.Lock()
 	r.leaseDamaged, r.damagedHeld = "", nil

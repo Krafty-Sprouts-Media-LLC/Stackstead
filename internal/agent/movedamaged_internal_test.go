@@ -114,7 +114,11 @@ func TestDamagedLeaseStartsTheHelperAndHoldsWhatWasStopped(t *testing.T) {
 			t.Fatal("the damaged record came back after a restart")
 		}
 	}
-	// A move known here is answered as before.
+	// The undone move never arms again (an arm answered after its undo).
+	if res := w.job(proto.MoveQuietArm, proto.MoveQuietJob{App: "Shop", To: "B", From: "A", ForMs: time.Minute.Milliseconds()}); res.OK {
+		t.Fatalf("a late arm of the move ended by hand: %+v", res)
+	}
+	// Another move arms as before.
 	q := proto.MoveQuietJob{MoveID: "m9", Op: proto.MoveQuietArm, App: "Shop", To: "B", From: "A", ForMs: time.Minute.Milliseconds()}
 	if res := w.r.RunJob(ctx, proto.Job{ID: "a", Kind: proto.JobMoveQuiet, MoveQuiet: &q}); !res.OK {
 		t.Fatalf("a new move cannot arm after move end: %+v", res)
