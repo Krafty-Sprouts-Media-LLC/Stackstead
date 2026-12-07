@@ -87,22 +87,27 @@ type ConvertPlan struct {
 
 // ConvertDetail is what a conversion keeps to finish or undo: no password.
 type ConvertDetail struct {
-	Server     uuid.UUID              `json:"server"`
-	Env        uuid.UUID              `json:"env"`
-	Part       uuid.UUID              `json:"part"`
-	PartName   string                 `json:"partName"`
-	Engine     string                 `json:"engine"`
-	Version    string                 `json:"version,omitempty"`
-	Line       string                 `json:"line,omitempty"`
-	New        uuid.UUID              `json:"new,omitempty"`
-	NewName    string                 `json:"newName"`
-	NewVolume  string                 `json:"newVolume,omitempty"`
-	Apps       []uuid.UUID            `json:"apps"`
-	AppNames   []string               `json:"appNames"`
-	Assign     map[string][]uuid.UUID `json:"assign"` // database -> its apps
-	Stopped    bool                   `json:"stopped,omitempty"`
-	Switched   bool                   `json:"switched,omitempty"`
-	OldVolumes []string               `json:"oldVolumes,omitempty"`
+	Server    uuid.UUID              `json:"server"`
+	Env       uuid.UUID              `json:"env"`
+	Part      uuid.UUID              `json:"part"`
+	PartName  string                 `json:"partName"`
+	Engine    string                 `json:"engine"`
+	Version   string                 `json:"version,omitempty"`
+	Line      string                 `json:"line,omitempty"`
+	New       uuid.UUID              `json:"new,omitempty"`
+	NewName   string                 `json:"newName"`
+	NewVolume string                 `json:"newVolume,omitempty"`
+	Apps      []uuid.UUID            `json:"apps"`
+	AppNames  []string               `json:"appNames"`
+	Assign    map[string][]uuid.UUID `json:"assign"` // database -> its apps
+	Stopped   bool                   `json:"stopped,omitempty"`
+	// ReadOnly and SuperReadOnly are MySQL's read_only and
+	// super_read_only before the copy (the look reads them), to set back
+	// on any undo: "0" or "1".
+	ReadOnly      string   `json:"readOnly,omitempty"`
+	SuperReadOnly string   `json:"superReadOnly,omitempty"`
+	Switched      bool     `json:"switched,omitempty"`
+	OldVolumes    []string `json:"oldVolumes,omitempty"`
 }
 
 // ConvertStart is a conversion the action recorded, to run once saved.
@@ -392,6 +397,24 @@ func registerConvertActions(reg *actions.Registry, box *secrets.Box) {
 					}
 				}
 				det.Assign[db] = slices.Clone(apps)
+			}
+			// Every app that names the part loses those variables at the
+			// switch, so each must be given a database: the one its own
+			// variables name when the sheet gave it none.
+			given := map[uuid.UUID]bool{}
+			for _, apps := range det.Assign {
+				for _, a := range apps {
+					given[a] = true
+				}
+			}
+			for _, a := range p.Apps {
+				switch {
+				case given[a.ID]:
+				case a.Database != "" && mysqlDBName.MatchString(a.Database) && !proto.MySQLSystemDatabase(a.Database):
+					det.Assign[a.Database] = append(det.Assign[a.Database], a.ID)
+				default:
+					return actions.Result{}, actions.Invalid(a.Name + " uses " + s.Name + " but was given no database. Choose the one it uses.")
+				}
 			}
 			for id := range stop {
 				var name, kind string

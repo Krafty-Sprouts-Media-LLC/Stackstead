@@ -31,6 +31,7 @@ type importWorld struct {
 	moves   []proto.MySQLImportJob
 	moveErr string
 	deploys [][]uuid.UUID
+	kinds   []proto.JobKind // every job sent to the server
 }
 
 func newImportWorld(t *testing.T, line string, moving bool) *importWorld {
@@ -91,6 +92,7 @@ func newImportWorld(t *testing.T, line string, moving bool) *importWorld {
 	f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
+		c.kinds = append(c.kinds, j.Kind)
 		switch j.Kind {
 		case proto.JobVolumeList:
 			return proto.JobResult{ID: j.ID, OK: true, VolumeList: &proto.VolumeList{Volumes: c.volumes}}, true
@@ -255,5 +257,44 @@ func TestImportLeftoverIsHeld(t *testing.T) {
 	state, reason, _ := c.result(t)
 	if state != "failed" || !strings.Contains(reason, "control server restarted") || !c.held(t, c.db) {
 		t.Fatalf("%s: %s", state, reason)
+	}
+}
+
+// An import cut short after it let the part and its apps go (review of
+// #1485, blocker 5b) holds live data: a restart finishes it, and never
+// holds the part or removes its volume.
+func TestImportLeftoverAfterLetGoIsFinished(t *testing.T) {
+	c := newImportWorld(t, "11.4", false)
+	ctx := context.Background()
+	c.withData("11.4.5")
+	c.d.StartImports(ctx)
+	if state, reason, _ := c.result(t); state != "passed" {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	_, _, det := c.result(t)
+	if !det.LetGo {
+		t.Fatal("the let go was not recorded")
+	}
+	// As if the control server stopped between the let go and the result.
+	if _, err := c.pool.Exec(ctx, `update mysql_conversions set state = 'running', reason = '', ended_at = null where database_id = $1`, c.db); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	c.kinds = nil
+	c.mu.Unlock()
+	c.d.ImportLeftovers(ctx)
+	state, reason, _ := c.result(t)
+	if state != "passed" || !strings.Contains(reason, "finished after the control server restarted") {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	if c.held(t, c.db) || c.held(t, c.site) {
+		t.Fatal("held after the let go")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, k := range c.kinds {
+		if k == proto.JobVolumeRemove {
+			t.Fatal("the part's volume was removed after the let go")
+		}
 	}
 }

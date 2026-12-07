@@ -72,6 +72,10 @@ type ImportDetail struct {
 	Version    string               `json:"version,omitempty"`
 	NewVolume  string               `json:"newVolume,omitempty"`
 	Started    bool                 `json:"started,omitempty"`
+	// LetGo is set with the part and its apps let go, in the same
+	// transaction: from then on the part holds live data, and a restart
+	// finishes the import instead of holding it (review of #1485, 5b).
+	LetGo bool `json:"letGo,omitempty"`
 }
 
 // MySQLAppVars sorts an app's own Compose variables for a MariaDB or MySQL

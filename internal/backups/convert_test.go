@@ -34,7 +34,8 @@ type convertWorld struct {
 	other  uuid.UUID // shop-web: names nothing
 	mu     sync.Mutex
 	moves  []proto.MySQLImportJob
-	failOn string // "look" or "move": that job fails
+	backs  []proto.MySQLImportJob // the undo's Writable jobs
+	failOn string                 // "look" or "move": that job fails
 }
 
 // convertRootPW is the old part's root password, made at run time (the
@@ -107,7 +108,8 @@ func newConvertWorld(t *testing.T) *convertWorld {
 		}
 		m := *j.MySQLImport
 		res := proto.JobResult{ID: j.ID, OK: true, MySQLImport: &proto.MySQLImportResult{Engine: "mariadb", Version: "11.4.5",
-			Databases: []proto.MySQLFound{{Name: "wordpress", Bytes: 50 << 20}, {Name: "stats", Bytes: 1 << 20}}, Bytes: 51 << 20}}
+			Databases: []proto.MySQLFound{{Name: "wordpress", Bytes: 50 << 20}, {Name: "stats", Bytes: 1 << 20}}, Bytes: 51 << 20,
+			ReadOnly: "0", SuperReadOnly: "1"}}
 		if m.Part != c.part.String() || m.RootPassword != convertRootPW {
 			t.Errorf("an import of %+v", m)
 		}
@@ -116,7 +118,9 @@ func newConvertWorld(t *testing.T) *convertWorld {
 		switch {
 		case m.Look && c.failOn == "look":
 			res.OK, res.Message = false, "Root did not sign in to the database: Access denied for user 'root'@'localhost'"
-		case m.Look || m.Writable:
+		case m.Writable:
+			c.backs = append(c.backs, m)
+		case m.Look:
 		default:
 			c.moves = append(c.moves, m)
 			if c.failOn == "move" {
@@ -310,6 +314,17 @@ func TestConvertThatFailsChangesNothing(t *testing.T) {
 			if !strings.Contains(summary, "Nothing was changed") {
 				t.Fatal(summary)
 			}
+			// Past the apps' stop, the undo always puts the old database
+			// back as the look found it (review of #1485, blocker 3).
+			c.mu.Lock()
+			backs := c.backs
+			c.mu.Unlock()
+			switch {
+			case at == "look" && len(backs) != 0:
+				t.Fatalf("a look that failed sent %d writable jobs", len(backs))
+			case at == "move" && (len(backs) != 1 || backs[0].ReadOnly != "0" || backs[0].SuperReadOnly != "1"):
+				t.Fatalf("the undo's writable jobs = %+v, want one setting back 0 and 1", backs)
+			}
 		})
 	}
 }
@@ -352,6 +367,9 @@ func TestConvertLeftoverIsUndone(t *testing.T) {
 	}
 	if v, _ := c.value(t, c.site, "WORDPRESS_DB_HOST"); v != "shopdb:3306" {
 		t.Fatal(v)
+	}
+	if len(c.backs) != 1 || c.backs[0].Part != c.part.String() {
+		t.Fatalf("writable jobs after a restart = %+v", c.backs)
 	}
 }
 
@@ -414,5 +432,28 @@ func TestConvertedPartRemovedAfter30Days(t *testing.T) {
 		if err := c.pool.QueryRow(ctx, `select cleaned_at is not null from mysql_conversions where workspace_id = $1`, c.ws).Scan(&cleaned); err != nil || !cleaned {
 			t.Fatal("not marked cleaned", err)
 		}
+	}
+}
+
+// Every app that names the part is given a database (review of #1485,
+// blocker 4): its variables go at the switch, so one left out would start
+// with no database at all. The sheet leaving it out gives it the one its
+// own variables name; with none named, the conversion is refused.
+func TestConvertGivesEveryAppADatabase(t *testing.T) {
+	c := newConvertWorld(t)
+	st := c.start(t, map[string][]uuid.UUID{})
+	if got := st.Detail.Assign["wordpress"]; len(got) != 1 || got[0] != c.site {
+		t.Fatalf("assign = %v, want shop on wordpress, the database its variables name", st.Detail.Assign)
+	}
+	if _, err := c.pool.Exec(context.Background(), `delete from mysql_conversions`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.pool.Exec(context.Background(), `delete from variables where name = 'WORDPRESS_DB_NAME'`); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"partId": c.part, "databases": map[string][]uuid.UUID{"stats": {}}})
+	_, err := c.reg.Execute(context.Background(), "database.convert", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw})
+	if err == nil || !strings.Contains(err.Error(), "shop uses shopdb but was given no database") {
+		t.Fatalf("err = %v, want shop refused for having no database", err)
 	}
 }

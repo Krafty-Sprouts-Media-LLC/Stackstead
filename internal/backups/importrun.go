@@ -278,12 +278,19 @@ func (w *importWork) prepare(ctx context.Context) ([]proto.MySQLUser, error) {
 }
 
 // letGo lets the part and its apps run: staged, and live where they were
-// deployed in the meantime (then deployed again).
+// deployed in the meantime (then deployed again). It records that it did
+// in the same transaction, so a restart after it never holds the part and
+// removes its volume, which now holds live data.
 func (w *importWork) letGo(ctx context.Context, started bool) error {
 	d := w.d
 	ids := append([]uuid.UUID{w.det.New}, w.det.Apps...)
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
 	var live []uuid.UUID
-	rows, err := d.Pool.Query(ctx, `update services set settings = settings - 'paused',
+	rows, err := tx.Query(ctx, `update services set settings = settings - 'paused',
 		live_settings = case when live_settings is null then null else live_settings - 'paused' end
 		where id = any($1) and workspace_id = $2 returning id, live_settings is not null`, ids, w.ws)
 	if err != nil {
@@ -300,6 +307,15 @@ func (w *importWork) letGo(ctx context.Context, started bool) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	det := w.det
+	det.LetGo = true
+	if _, err := tx.Exec(ctx, `update mysql_conversions set detail = $2 where id = $1`, w.run, det); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	w.det = det
 	if len(live) > 0 && d.Deploy != nil {
 		if err := d.Deploy(ctx, w.ws, importActor, live); err != nil {
 			d.logf("backups: an import's apps did not deploy: %v", err)
@@ -364,6 +380,21 @@ func (d *Deps) ImportLeftovers(ctx context.Context) {
 	}
 	rows.Close()
 	for _, l := range all {
+		if l.w.det.LetGo {
+			// Let go before the restart: the part runs its data and its
+			// apps use it. It is finished, never held.
+			if err := l.w.letGo(ctx, l.w.det.Started); err != nil {
+				d.logf("backups: could not finish a leftover import: %v", err)
+			}
+			reason := "it was finished after the control server restarted: its data had been copied and checked, and its apps let go."
+			if _, err := d.Pool.Exec(ctx, `update mysql_conversions set state = 'passed', reason = $2, ended_at = now() where id = $1`, l.w.run, reason); err != nil {
+				d.logf("backups: could not end a leftover import: %v", err)
+			}
+			ws := l.w.ws
+			_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.import",
+				TargetKind: "service", TargetID: l.w.det.New.String(), Summary: fmt.Sprintf("%s: %s", l.w.det.NewName, reason)})
+			continue
+		}
 		reason := l.w.hold(ctx, "Stopped before it finished: the control server restarted")
 		if _, err := d.Pool.Exec(ctx, `update mysql_conversions set state = 'failed', reason = $2, ended_at = now() where id = $1`, l.w.run, reason); err != nil {
 			d.logf("backups: could not end a leftover import: %v", err)

@@ -26,6 +26,7 @@ package agent
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -34,6 +35,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
@@ -43,6 +45,7 @@ import (
 // mysqlImportDriver is what an import needs from this server's Docker.
 type mysqlImportDriver interface {
 	ContainerExec
+	Stop(ctx context.Context, id string, grace time.Duration) error
 	RunOnce(ctx context.Context, o docker.OneShot, stdin io.Reader, stdout io.Writer) (string, error)
 	HasImage(ctx context.Context, ref string) bool
 	VolumeHolders(ctx context.Context, name string) ([]docker.VolumeHolder, error)
@@ -294,10 +297,17 @@ func (r *Reconciler) importVolume(ctx context.Context, d mysqlImportDriver, m *p
 	if err := SafeName(m.Volume); err != nil {
 		return "The volume " + err.Error() + "."
 	}
+	// Only a volume that is not there is empty: any other error, on a
+	// volume the control server just found, fails and holds the import,
+	// so a site's data is never left behind for an empty database (review
+	// of #1485, blocker 5a).
 	dir, err := d.VolumeDir(ctx, m.Volume)
-	if err != nil {
+	switch {
+	case err != nil && docker.IsNotFound(err):
 		out.Empty = true
 		return ""
+	case err != nil:
+		return "Could not read the volume " + m.Volume + ": " + err.Error()
 	}
 	holders, err := d.VolumeHolders(ctx, m.Volume)
 	if err != nil {
@@ -428,7 +438,20 @@ C=$(command -v mariadb || command -v mysql)
 
 // importPart looks at, or moves, a running MariaDB/MySQL app part.
 func (r *Reconciler) importPart(ctx context.Context, d mysqlImportDriver, m *proto.MySQLImportJob, out *proto.MySQLImportResult) string {
+	if m.Writable {
+		// An undo: the part may be held stopped since a copy that ended
+		// before the switch; it runs again, as it was.
+		if err := r.releaseImportHold(m.Part); err != nil {
+			return "Could not let the database start again: " + err.Error()
+		}
+		if r.importHeldWas(ctx, m.Part) {
+			_ = r.Heal(ctx)
+		}
+	}
 	name, err := r.runningContainer(ctx, m.Part)
+	if err != nil && m.Writable {
+		name, err = r.waitRunningContainer(ctx, m.Part, 2*time.Minute)
+	}
 	if err != nil {
 		return "The database is not running, so it can't be read."
 	}
@@ -446,9 +469,25 @@ func (r *Reconciler) importPart(ctx context.Context, d mysqlImportDriver, m *pro
 		return err.Error()
 	}
 	out.Engine, out.Version, out.Databases = sourceEngine(held.version), versionString(held.version), held.sizes
+	if out.Engine == proto.EngineMySQL {
+		var was bytes.Buffer
+		if se, err := partSQL(ctx, d, name, cnf, "SELECT @@GLOBAL.read_only, @@GLOBAL.super_read_only", &was); err != nil {
+			return hide("Could not read whether the database is read-only: " + mysqlError(se, err))
+		}
+		f := strings.Fields(was.String())
+		if len(f) != 2 || !onOff(f[0]) || !onOff(f[1]) {
+			return "Could not read whether the database is read-only."
+		}
+		out.ReadOnly, out.SuperReadOnly = f[0], f[1]
+	}
 	if m.Writable {
 		if out.Engine == proto.EngineMySQL {
-			if se, err := partSQL(ctx, d, name, cnf, "SET GLOBAL super_read_only = OFF; SET GLOBAL read_only = OFF", io.Discard); err != nil {
+			// As it was before the copy (the look read it), never simply off.
+			ro, sro := cmp.Or(m.ReadOnly, "0"), cmp.Or(m.SuperReadOnly, "0")
+			if !onOff(ro) || !onOff(sro) {
+				return "The read-only settings to put back are not 0 or 1."
+			}
+			if se, err := partSQL(ctx, d, name, cnf, "SET GLOBAL super_read_only = "+sro+"; SET GLOBAL read_only = "+ro, io.Discard); err != nil {
 				return hide("Could not make the database writable again: " + mysqlError(se, err))
 			}
 		}
@@ -478,21 +517,20 @@ func (r *Reconciler) importPart(ctx context.Context, d mysqlImportDriver, m *pro
 			_, _ = partSQL(ctx, d, name, cnf, k, io.Discard) // a session gone meanwhile is fine
 		}
 	}
+	// On success the old database stops while still read-only, and stays
+	// stopped (importhold.go): a writer the apps' stop missed (a cron, a
+	// second site, a tunnel) is refused, never told it wrote what the new
+	// part will not have. Only a failure makes it writable again.
+	stopped := false
 	var lock *readLock
 	if out.Engine == proto.EngineMySQL {
-		var was bytes.Buffer
-		if se, err := partSQL(ctx, d, name, cnf, "SELECT @@GLOBAL.read_only, @@GLOBAL.super_read_only", &was); err != nil {
-			return hide("Could not read whether the database is read-only: " + mysqlError(se, err))
-		}
-		f := strings.Fields(was.String())
-		if len(f) != 2 {
-			return "Could not read whether the database is read-only."
-		}
 		if se, err := partSQL(ctx, d, name, cnf, "SET GLOBAL super_read_only = ON", io.Discard); err != nil {
 			return hide("Could not make the database read-only: " + mysqlError(se, err))
 		}
 		defer func() {
-			_, _ = partSQL(context.WithoutCancel(ctx), d, name, cnf, "SET GLOBAL super_read_only = "+f[1]+"; SET GLOBAL read_only = "+f[0], io.Discard)
+			if !stopped {
+				_, _ = partSQL(context.WithoutCancel(ctx), d, name, cnf, "SET GLOBAL super_read_only = "+out.SuperReadOnly+"; SET GLOBAL read_only = "+out.ReadOnly, io.Discard)
+			}
 		}()
 	} else {
 		if lock, err = holdReadLock(ctx, d, name, cnf); err != nil {
@@ -511,53 +549,107 @@ func (r *Reconciler) importPart(ctx context.Context, d mysqlImportDriver, m *pro
 	if msg := r.moveInto(ctx, d, m, out, run); msg != "" {
 		return hide(msg)
 	}
-	if lock != nil && lock.lost() {
-		return "The read lock on the old database was lost during the copy, so a write may have been missed. Nothing was changed."
+	if lock != nil {
+		if err := lock.check(ctx); err != nil {
+			return "The read lock on the old database was lost during the copy (" + err.Error() + "), so a write may have been missed. Nothing was changed."
+		}
 	}
+	// Held stopped first, so no heal starts it between the stop and the
+	// switch; then stopped while the lock or super_read_only still holds.
+	if err := r.holdImportStopped(m.Part); err != nil {
+		return "Could not keep the old database stopped: " + err.Error()
+	}
+	if err := d.Stop(context.WithoutCancel(ctx), name, 2*time.Minute); err != nil {
+		_ = r.releaseImportHold(m.Part)
+		return hide("Could not stop the old database after the copy: " + err.Error() + ". Nothing was changed.")
+	}
+	stopped = true
 	return ""
+}
+
+// onOff says v is one of MySQL's 0 or 1.
+func onOff(v string) bool { return v == "0" || v == "1" }
+
+// importHeldWas says part has no running copy: held until now, or stopped.
+func (r *Reconciler) importHeldWas(ctx context.Context, part string) bool {
+	_, err := r.runningContainer(ctx, part)
+	return err != nil
+}
+
+// waitRunningContainer waits for a running copy of service.
+func (r *Reconciler) waitRunningContainer(ctx context.Context, service string, wait time.Duration) (string, error) {
+	end := time.Now().Add(wait)
+	for {
+		name, err := r.runningContainer(ctx, service)
+		if err == nil || time.Now().After(end) {
+			return name, err
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
 }
 
 // readLock is a global read lock held in a session of its own.
 type readLock struct {
 	in   *io.PipeWriter
 	done chan struct{}
+	said *lockSaid
+	id   string // the session's CONNECTION_ID()
 }
 
+// lockSessionTimeout keeps the lock's idle session open for any copy: a
+// server tuned with a short wait_timeout (WordPress hosts often use 60 to
+// 600 seconds) would otherwise close it, and the lock with it, while the
+// client still runs (review of #1485, blocker 2).
+const lockSessionTimeout = "31536000"
+
 // holdReadLock takes MariaDB's global read lock in a session that lasts
-// until release, and returns once it is held.
+// until release, and returns once it is held, with the session's id.
 func holdReadLock(ctx context.Context, d mysqlImportDriver, name, cnf string) (*readLock, error) {
 	pr, pw := io.Pipe()
-	l := &readLock{in: pw, done: make(chan struct{})}
-	locked := make(chan struct{})
-	var out bytes.Buffer
+	said := &lockSaid{changed: make(chan struct{}, 1)}
+	l := &readLock{in: pw, done: make(chan struct{}), said: said}
 	failed := make(chan string, 1)
+	// --skip-reconnect: a session the server closed must end the client,
+	// never come back as a new session without the lock.
 	script := partConnect(len(cnf)) + `
 C=$(command -v mariadb || command -v mysql)
-"$C" $CONN -N -B --unbuffered`
+"$C" $CONN -N -B --unbuffered --skip-reconnect`
 	go func() {
 		defer close(l.done)
-		se, err := d.ExecIn(context.WithoutCancel(ctx), name, []string{"sh", "-c", script}, pr, lockSaid{&out, locked})
+		se, err := d.ExecIn(context.WithoutCancel(ctx), name, []string{"sh", "-c", script}, pr, said)
 		if err != nil {
 			failed <- mysqlError(se, err)
 		}
 	}()
-	if _, err := io.WriteString(pw, cnf+"FLUSH TABLES WITH READ LOCK;\nSELECT 'locked';\n"); err != nil {
+	first := cnf + "SET SESSION wait_timeout = " + lockSessionTimeout + ", net_read_timeout = " + lockSessionTimeout +
+		", net_write_timeout = " + lockSessionTimeout + ";\nFLUSH TABLES WITH READ LOCK;\nSELECT CONCAT('locked:', CONNECTION_ID());\n"
+	if _, err := io.WriteString(pw, first); err != nil {
 		return nil, err
 	}
-	select {
-	case <-locked:
-		return l, nil
-	case msg := <-failed:
-		_ = pw.Close()
-		return nil, errors.New(msg)
-	case <-l.done:
-		return nil, errors.New("the session that held it ended")
-	case <-time.After(5 * time.Minute):
-		_ = pw.Close()
-		return nil, errors.New("it was not granted within 5 minutes; a long query or a lock held elsewhere may be in the way")
-	case <-ctx.Done():
-		_ = pw.Close()
-		return nil, ctx.Err()
+	wait := time.After(5 * time.Minute)
+	for {
+		if id := said.value("locked:"); id != "" {
+			l.id = id
+			return l, nil
+		}
+		select {
+		case <-said.changed:
+		case msg := <-failed:
+			_ = pw.Close()
+			return nil, errors.New(msg)
+		case <-l.done:
+			return nil, errors.New("the session that held it ended")
+		case <-wait:
+			_ = pw.Close()
+			return nil, errors.New("it was not granted within 5 minutes; a long query or a lock held elsewhere may be in the way")
+		case <-ctx.Done():
+			_ = pw.Close()
+			return nil, ctx.Err()
+		}
 	}
 }
 
@@ -571,6 +663,37 @@ func (l *readLock) lost() bool {
 	}
 }
 
+// check asks the lock's own session for its id again and waits for the
+// answer: the same session, still open, still holds the lock. A session
+// the server closed, or one that does not answer, fails it.
+func (l *readLock) check(ctx context.Context) error {
+	if l.lost() {
+		return errors.New("its session ended")
+	}
+	n := l.said.count("still:")
+	if _, err := io.WriteString(l.in, "SELECT CONCAT('still:', CONNECTION_ID());\n"); err != nil {
+		return errors.New("its session no longer takes commands")
+	}
+	wait := time.After(30 * time.Second)
+	for {
+		if l.said.count("still:") > n {
+			if id := l.said.last("still:"); id != l.id {
+				return fmt.Errorf("its session changed from %s to %s", l.id, id)
+			}
+			return nil
+		}
+		select {
+		case <-l.said.changed:
+		case <-l.done:
+			return errors.New("its session ended")
+		case <-wait:
+			return errors.New("its session did not answer within 30 seconds")
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 // release ends the session, and with it the lock.
 func (l *readLock) release() {
 	_ = l.in.Close()
@@ -580,20 +703,55 @@ func (l *readLock) release() {
 	}
 }
 
-// lockSaid closes locked once the session says it holds its lock.
+// lockSaid keeps what the lock's session printed, line by line, and says
+// when it printed more.
 type lockSaid struct {
-	out    *bytes.Buffer
-	locked chan struct{}
+	mu      sync.Mutex
+	out     bytes.Buffer
+	changed chan struct{}
 }
 
-func (w lockSaid) Write(b []byte) (int, error) {
-	had := strings.Contains(w.out.String(), "locked")
+func (w *lockSaid) Write(b []byte) (int, error) {
+	w.mu.Lock()
 	n, err := w.out.Write(b)
-	if !had && strings.Contains(w.out.String(), "locked") {
-		close(w.locked)
+	w.mu.Unlock()
+	select {
+	case w.changed <- struct{}{}:
+	default:
 	}
 	return n, err
 }
+
+// lines are the whole lines printed that start with prefix, without it.
+func (w *lockSaid) lines(prefix string) []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out []string
+	text := w.out.String()
+	if i := strings.LastIndexByte(text, '\n'); i >= 0 {
+		text = text[:i]
+	} else {
+		text = ""
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), prefix); ok {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func (w *lockSaid) value(prefix string) string { return w.last(prefix) }
+
+func (w *lockSaid) last(prefix string) string {
+	l := w.lines(prefix)
+	if len(l) == 0 {
+		return ""
+	}
+	return l[len(l)-1]
+}
+
+func (w *lockSaid) count(prefix string) int { return len(w.lines(prefix)) }
 
 // moveInto runs the source's script, reads what it holds, makes each
 // database's owner in the new part, streams the dump into it with each

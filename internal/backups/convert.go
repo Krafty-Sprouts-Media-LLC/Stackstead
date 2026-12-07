@@ -147,7 +147,7 @@ func (d *Deps) RunConvert(ctx context.Context, st databases.ConvertStart) {
 	switch {
 	case err != nil:
 		state = "failed"
-		reason = w.undo(bg, sentence(err), false)
+		reason = w.undo(bg, sentence(err))
 	default:
 		kept = d.now().Add(databases.KeepConvertedFor)
 	}
@@ -204,6 +204,7 @@ func (w *convertWork) do(ctx context.Context) (int, error) {
 		return fail(at, "It runs %s %s, newer than Stackstead offers. It stays an app.", engineName(look.Engine), look.Version)
 	}
 	w.det.Engine, w.det.Version, w.det.Line = look.Engine, look.Version, line
+	w.det.ReadOnly, w.det.SuperReadOnly = look.ReadOnly, look.SuperReadOnly
 	found := map[string]bool{}
 	for _, f := range look.Databases {
 		found[f.Name] = true
@@ -393,7 +394,7 @@ func (w *convertWork) finish(ctx context.Context) error {
 // undo puts everything back: the new part goes with its volume, the old
 // database is writable again, and the apps start. It returns reason with
 // anything that could not be put back.
-func (w *convertWork) undo(ctx context.Context, reason string, restarted bool) string {
+func (w *convertWork) undo(ctx context.Context, reason string) string {
 	d := w.d
 	var notes []string
 	if w.det.Switched {
@@ -410,13 +411,21 @@ func (w *convertWork) undo(ctx context.Context, reason string, restarted bool) s
 			d.removeVolumes(ctx, w.ws, w.det.Server, []string{w.det.NewVolume})
 		}
 	}
-	// A helper that ended mid-copy may have left MySQL read-only; its own
-	// undo puts it back otherwise.
-	if restarted && w.det.Engine == databases.MySQL && w.det.Stopped {
-		if plan, pw, err := w.rootPassword(ctx); err == nil && pw != "" {
-			if _, msg, err := d.importJob(ctx, w.det.Server, proto.MySQLImportJob{Part: plan.String(), RootPassword: pw, Writable: true}); err != nil || msg != "" {
-				notes = append(notes, fmt.Sprintf("%s could not be made writable again (restart it): %v%s", w.det.PartName, err, msg))
+	// Every undo past the apps' stop puts the old database back as it was
+	// (review of #1485, blockers 1 and 3): a copy that passed left it
+	// stopped and held, and a helper that ended mid-copy may have left
+	// MySQL read-only. The helper lets it run again and sets MySQL's
+	// read_only and super_read_only back to what the look found.
+	if w.det.Stopped {
+		if plan, pw, err := w.rootPassword(ctx); err != nil || pw == "" {
+			notes = append(notes, fmt.Sprintf("%s could not be checked writable again (its root password could not be read; restart it)", w.det.PartName))
+		} else if _, msg, err := d.importJob(ctx, w.det.Server, proto.MySQLImportJob{Part: plan.String(), RootPassword: pw, Writable: true,
+			ReadOnly: w.det.ReadOnly, SuperReadOnly: w.det.SuperReadOnly}); err != nil || msg != "" {
+			why := msg
+			if err != nil {
+				why = err.Error()
 			}
+			notes = append(notes, fmt.Sprintf("%s could not be made writable again (restart it): %s", w.det.PartName, strings.ReplaceAll(why, pw, "…")))
 		}
 	}
 	if w.det.Stopped {
@@ -466,7 +475,7 @@ func (d *Deps) ConvertLeftovers(ctx context.Context) {
 			summary = fmt.Sprintf("%s is now the managed database %s: the control server restarted after the switch, and the conversion was finished. %s is kept, stopped, for 30 days.",
 				w.det.PartName, w.det.NewName, w.det.PartName)
 		} else {
-			reason = w.undo(ctx, "Stopped before it finished: the control server restarted. Try again.", true)
+			reason = w.undo(ctx, "Stopped before it finished: the control server restarted. Try again.")
 			summary = fmt.Sprintf("Making %s a managed database was undone: %s Its apps run on %s as before.", w.det.PartName, reason, w.det.PartName)
 		}
 		if _, err := d.Pool.Exec(ctx, `update mysql_conversions set state = $2, reason = $3, kept_until = $4, ended_at = now(),

@@ -37,6 +37,10 @@ type MySQLImportJob struct {
 	// super_read_only until it is turned off; MariaDB's lock went with its
 	// session).
 	Writable bool `json:"writable,omitempty"`
+	// ReadOnly and SuperReadOnly are what Writable sets back on MySQL:
+	// "0" or "1", as the look found them before the copy (empty: "0").
+	ReadOnly      string `json:"readOnly,omitempty"`
+	SuperReadOnly string `json:"superReadOnly,omitempty"`
 	// Into is the new managed part, running, with no data yet. Users are
 	// the apps' users to make in it, on the databases each is given (kept:
 	// they come with the dump), and to sign in with and read every table.
@@ -54,6 +58,11 @@ type MySQLImportResult struct {
 	// gone, or its image is no longer on the server. ImageWords says why.
 	Image      string `json:"image,omitempty"`
 	ImageWords string `json:"imageWords,omitempty"`
+	// ReadOnly and SuperReadOnly are a MySQL part's read_only and
+	// super_read_only ("0" or "1"), read before anything changes, for an
+	// undo to set back.
+	ReadOnly      string `json:"readOnly,omitempty"`
+	SuperReadOnly string `json:"superReadOnly,omitempty"`
 	// Empty says the volume does not exist or holds no data: a new part
 	// starts empty.
 	Empty bool `json:"empty,omitempty"`

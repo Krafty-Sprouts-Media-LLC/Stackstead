@@ -203,13 +203,14 @@ func mysqlImportCases(t *testing.T) [][2]string {
 
 // TestMySQLImportReal: Make it a managed database, and an import from a
 // stack's volume, on every line (#96, decision 0020 section 7).
-//   - From a running part: it is read-only for the copy (no write is
-//     lost: each row written meanwhile is in the new part, or was written
-//     after the old one was made writable again), dumped as root, and
-//     streamed in; definers become each database's locked owner and only
-//     at a statement's start; the apps' users read their own databases;
-//     counts match; the old part is writable again after. A move that
-//     fails leaves the old part writable and the new one unused.
+//   - From a running part: it is read-only for the copy and stops, still
+//     read-only, when the copy passed, held stopped (no write is lost:
+//     every row the old part took is in the new part), dumped as root,
+//     and streamed in; definers become each database's locked owner and
+//     only at a statement's start; the apps' users read their own
+//     databases; counts match; an undo lets it run again, writable as the
+//     look found it. A move that fails leaves the old part writable and
+//     the new one unused.
 //   - From a stopped stack's volume: the exact image is found, the volume
 //     is read from a copy and is byte for byte the same after; a running
 //     holder is refused; with its container gone, the image is not known.
@@ -285,30 +286,53 @@ func mysqlImportReal(t *testing.T, from, into string) {
 	if out, code := p.from(t, "blog_app", blog.Password, "blog", "SELECT COUNT(*) FROM blog.posts"); code != 0 || out != "2" {
 		t.Fatalf("blog_app reads its posts: %q (%d)", out, code)
 	}
-	// No write lost: each write the old part took is in the new one, or
-	// was held until the old part was writable again, at the move's end.
-	// (A write taken during the copy would have returned seconds before:
-	// the checks after the load alone take that long.)
+	// No write lost: every write the old part took is in the new one. The
+	// old part stopped while still read-only, so a writer the apps' stop
+	// missed was refused, never told it wrote (review of #1485, blocker 1).
 	moved := map[string]bool{}
 	for _, id := range strings.Fields(p.root(t, "SELECT id FROM shop.ticks")) {
 		moved[id] = true
 	}
-	held := 0
 	for id, at := range took {
-		switch {
-		case moved[id]:
-		case at.Before(ended.Add(-time.Second)):
+		if !moved[id] {
 			t.Fatalf("the write %s returned %s before the move ended but is not in the new part", id, ended.Sub(at))
-		default:
-			held++
 		}
 	}
 	if len(took) == 0 {
 		t.Fatal("the writer wrote nothing")
 	}
-	t.Logf("%d writes: %d moved, %d after the copy (held or refused during it)", len(took), len(took)-held, held)
-	// The old part is writable again.
+	t.Logf("%d writes, every one moved", len(took))
+	if state, _ := exec.Command("docker", "inspect", "-f", "{{.State.Running}}", o.name).Output(); strings.TrimSpace(string(state)) != "false" {
+		t.Fatalf("the old part still runs after the copy: %s", state)
+	}
+	if !p.r.importHeldStopped(o.id) {
+		t.Fatal("the old part is not held stopped")
+	}
+	// An undo (the switch failed): the hold ends, the part runs again (the
+	// test starts it, as a heal would), and MySQL is as the look found it.
+	if err := exec.Command("docker", "start", o.name).Run(); err != nil {
+		t.Fatal(err)
+	}
+	o.waitReady(t)
+	back := importJob(p, proto.MySQLImportJob{Part: o.id, RootPassword: o.rootPW, Writable: true,
+		ReadOnly: look.MySQLImport.ReadOnly, SuperReadOnly: look.MySQLImport.SuperReadOnly})
+	if !back.OK || p.r.importHeldStopped(o.id) {
+		t.Fatalf("writable again: %+v, held %v", back, p.r.importHeldStopped(o.id))
+	}
 	o.must(t, "INSERT INTO shop.ticks () VALUES ()")
+	if o.engine == proto.EngineMySQL {
+		if look.MySQLImport.ReadOnly != "0" || look.MySQLImport.SuperReadOnly != "0" {
+			t.Fatalf("look read read_only %q super_read_only %q", look.MySQLImport.ReadOnly, look.MySQLImport.SuperReadOnly)
+		}
+		// What the look found is what comes back, not simply off.
+		if r := importJob(p, proto.MySQLImportJob{Part: o.id, RootPassword: o.rootPW, Writable: true, ReadOnly: "1", SuperReadOnly: "0"}); !r.OK {
+			t.Fatalf("set back read_only: %+v", r)
+		}
+		if got := o.must(t, "SELECT @@GLOBAL.read_only, @@GLOBAL.super_read_only"); strings.Join(strings.Fields(got), " ") != "1 0" {
+			t.Fatalf("read_only, super_read_only = %q, want 1 0", got)
+		}
+		o.must(t, "SET GLOBAL read_only = 0")
+	}
 
 	// From the stack's volume, stopped: a second new part.
 	p2 := startMySQLPart(t, into)
@@ -426,5 +450,42 @@ $q = get_posts(['title' => 'Opening hours', 'post_type' => 'post']); echo count(
 	}
 	if n := p.root(t, "SELECT COUNT(*) FROM wordpress.wp_posts"); n == "" || n == "0" {
 		t.Fatalf("posts in the new part: %q", n)
+	}
+}
+
+// MariaDB's read lock lives in a session of its own (review of #1485,
+// blocker 2): a server whose wait_timeout is shorter than the copy keeps
+// the session, the lock holds, and the check sees the same session; a
+// session the server ends fails the check.
+func TestMySQLReadLockReal(t *testing.T) {
+	for _, image := range mysqlImages(t) {
+		if !strings.HasPrefix(image, "mariadb:") {
+			continue
+		}
+		t.Run(image, func(t *testing.T) {
+			ctx := context.Background()
+			p := startMySQLPart(t, "mariadb:11.4")
+			o := startOldMySQL(t, image, p.net)
+			o.must(t, "CREATE DATABASE shop; CREATE TABLE shop.t (id INT PRIMARY KEY) ENGINE=InnoDB; SET GLOBAL wait_timeout = 1")
+			cnf := proto.MySQLClientConfig("root", o.rootPW)
+			lock, err := holdReadLock(ctx, o.d, o.name, cnf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lock.release()
+			time.Sleep(3 * time.Second) // past the server's wait_timeout
+			if err := lock.check(ctx); err != nil {
+				t.Fatalf("the lock after the wait_timeout: %v", err)
+			}
+			if _, err := o.sql("SET SESSION lock_wait_timeout = 1; INSERT INTO shop.t VALUES (1)"); err == nil {
+				t.Fatal("a write went through the read lock")
+			}
+			o.must(t, "KILL "+lock.id)
+			time.Sleep(500 * time.Millisecond)
+			if err := lock.check(ctx); err == nil {
+				t.Fatal("the check passed with the lock's session ended")
+			}
+			o.must(t, "INSERT INTO shop.t VALUES (2)")
+		})
 	}
 }

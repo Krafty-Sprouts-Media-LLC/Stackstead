@@ -180,7 +180,10 @@ type Reconciler struct {
 	lease     *moveLease
 	quiet     map[string]bool
 	leaseView *leaseView
-	ended     leaseEnded
+	// importHeld are MariaDB/MySQL parts held stopped after a conversion
+	// copied their data (importhold.go), under mu.
+	importHeld map[string]bool
+	ended      leaseEnded
 	// MotdPath is where the helper's own words about a waiting move go,
 	// for whoever logs in (DefaultMotdPath when empty).
 	MotdPath string
@@ -222,6 +225,14 @@ func NewReconciler(d Driver, stateDir string) (*Reconciler, error) {
 	}
 	for i := range r.made {
 		r.images[i] = true
+	}
+	var held []string
+	if err := loadJSON(filepath.Join(stateDir, importHeldFile), &held); err != nil {
+		return nil, err
+	}
+	r.importHeld = map[string]bool{}
+	for _, id := range held {
+		r.importHeld[id] = true
 	}
 	// A move's quiet time kept on disk holds from the first heal on.
 	if err := r.loadLease(); err != nil {
@@ -330,6 +341,11 @@ func (r *Reconciler) Apply(ctx context.Context, d proto.Desired) error {
 	}
 	_ = saveJSON(r.StateDir, imagesFile, imgs)
 	r.desired = d
+	wanted := map[string]bool{}
+	for _, s := range d.Services {
+		wanted[s.ID] = true
+	}
+	r.dropImportHoldsLocked(wanted)
 	r.mu.Unlock()
 	err := r.Heal(ctx)
 	r.mu.Lock()
@@ -390,6 +406,12 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	r.mu.Lock()
 	d := r.desired
 	quiet := maps.Clone(r.quiet)
+	if quiet == nil && len(r.importHeld) > 0 {
+		quiet = map[string]bool{}
+	}
+	for id := range r.importHeld {
+		quiet[id] = true // held stopped after a conversion's copy
+	}
 	r.mu.Unlock()
 
 	if r.Builder != nil {
