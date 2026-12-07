@@ -33,10 +33,21 @@ function engineWord(redis: boolean) {
 	return redis ? 'Redis' : 'PostgreSQL'
 }
 
-/** The update dialog's steps, in the order they happen. */
+/** Whether an engine runs a line (MariaDB 12.3, MySQL 8.4), whose updates are its patches. */
+const byLine = (word: string | undefined) => word === 'MariaDB' || word === 'MySQL'
+
+/**
+ * The update dialog's steps, in the order they happen. PostgreSQL takes a
+ * snapshot first; MariaDB and MySQL their normal backup, waited for.
+ */
 export function updateSteps(name: string, redis: boolean, from: string, to: string, word?: string): string[] {
+	const first = redis
+		? []
+		: byLine(word)
+			? ['The database is backed up first, as its backup policy keeps it, and the update waits for it.']
+			: ['A snapshot of the database is taken first, kept 7 days.']
 	return [
-		...(redis ? [] : ['A snapshot of the database is taken first, kept 7 days.']),
+		...first,
 		`${to} is downloaded while ${from} keeps running.`,
 		`${word || engineWord(redis)} restarts on ${to}. ${name}’s apps wait a few seconds for it, then sign in again by themselves.`,
 		`If ${to} does not start, it goes back to ${from} on the same data, and says so.`,
@@ -118,7 +129,10 @@ export function VersionLine({ ws, id, redis }: { ws: string; id: string; redis: 
 	const v = useQuery(versionQuery(ws, id))
 	const d = v.data
 	if (!d?.running) return <span className="text-ink-3">Read once it runs</span>
-	const major = d.running.split('.')[0]
+	const major = d.running
+		.split('.')
+		.slice(0, byLine(d.engine) ? 2 : 1)
+		.join('.')
 	const looked = d.checkedAt ? ` Looked for a newer ${major} ${when(d.checkedAt)}` : ''
 	const found =
 		d.newest && d.newest !== d.running && d.suggest

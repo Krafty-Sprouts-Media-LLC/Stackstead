@@ -110,6 +110,11 @@ type EngineDeps struct {
 	// release step (backups.Deps.NameMoment, Phase 9 point-in-time task 4),
 	// waiting until it is safely sent; nil names none.
 	Moment func(ctx context.Context, ws uuid.UUID, db services.Service, name string) error
+	// BackupFirst backs up a MariaDB or MySQL database before its update
+	// within its line and waits for it (backups.Deps.BackupBeforeUpdate);
+	// ErrNoBackupPolicy says it follows none. Nil takes none, and the
+	// update asks to go on without one or cancel.
+	BackupFirst func(ctx context.Context, ws, db uuid.UUID) error
 	// Auth gives the registry login for an image.
 	Auth func(ctx context.Context, q db.Querier, wsID uuid.UUID, image string) (*proto.RegistryAuth, error)
 	// Digest gives what an image's tag points at now (promote deploys exactly that).
@@ -173,7 +178,7 @@ type Request struct {
 	label         string               // what the deploy is when its tag does not say
 	copyFrom      uuid.UUID            // a server holding the built images, to copy them from when missing
 	tags          map[uuid.UUID]string // a tag for each service (promote: each part's own exact image, #137)
-	snapshotSelf  bool                 // a PostgreSQL part deployed itself gets a snapshot first, as linked ones do (#710)
+	snapshotSelf  bool                 // a database part deployed itself gets a snapshot (PostgreSQL) or a backup (MariaDB, MySQL) first (#710, #96)
 	setImage      bool                 // with rollback: the image becomes the service's own too (pgvector turned on, #1453)
 	batch         *uuid.UUID           // the deploy of an app this deployment is one of (#901)
 	rollbackOf    *uuid.UUID           // the deployment a rollback brings back

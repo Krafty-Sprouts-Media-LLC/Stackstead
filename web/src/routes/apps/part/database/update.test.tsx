@@ -7,7 +7,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { engineOf } from '@/routes/apps/part/database/queries'
-import { UpdateLine, updateSteps } from '@/routes/apps/part/database/Update'
+import { UpdateLine, updateSteps, VersionLine } from '@/routes/apps/part/database/Update'
 import { mockApi } from '@/test/app'
 
 const V = '/api/v1/workspaces/w1/databases/d1'
@@ -77,11 +77,47 @@ describe('the update line', () => {
 	})
 })
 
+describe('the version line', () => {
+	it('names the MariaDB line it looks within', async () => {
+		mockApi({
+			[`GET ${V}/version`]: {
+				body: {
+					running: '12.3.1',
+					newest: '12.3.1',
+					checkedAt: '2026-12-06T06:00:00Z',
+					suggest: false,
+					engine: 'MariaDB',
+				},
+			},
+		})
+		const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+		render(
+			<QueryClientProvider client={qc}>
+				<VersionLine ws="w1" id="d1" redis={false} />
+			</QueryClientProvider>,
+		)
+		expect(
+			await screen.findByText(/MariaDB 12\.3\.1 exactly\. Looked for a newer 12\.3 /),
+		).toBeInTheDocument()
+	})
+})
+
 describe('update steps and labels', () => {
 	it('Redis takes no snapshot step', () => {
 		expect(updateSteps('cache', true, '8.2.1', '8.2.3')[0]).toBe(
 			'8.2.3 is downloaded while 8.2.1 keeps running.',
 		)
+	})
+
+	it('MariaDB and MySQL are backed up first, not snapshotted, and name their engine', () => {
+		const steps = updateSteps('shopdb', false, '12.3.1', '12.3.2', 'MariaDB')
+		expect(steps[0]).toBe(
+			'The database is backed up first, as its backup policy keeps it, and the update waits for it.',
+		)
+		expect(steps[1]).toBe('12.3.2 is downloaded while 12.3.1 keeps running.')
+		expect(steps[2]).toMatch(/^MariaDB restarts on 12\.3\.2/)
+		expect(updateSteps('oradb', false, '8.4.6', '8.4.7', 'MySQL')[0]).toMatch(/backed up first/)
+		expect(updateSteps('db', false, '18.1', '18.2', 'PostgreSQL')[0]).toMatch(/snapshot/)
 	})
 
 	it('a tag pinned to an image still reads as its version', () => {

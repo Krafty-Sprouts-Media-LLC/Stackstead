@@ -149,7 +149,7 @@ A size change rewrites the file and restarts the part, as Redis's `maxmemory` do
 
 ### 5. Version changes
 
-**A patch inside a line** (12.3.1 to 12.3.2) is a minor update, through the existing minor-update path. `dbupdates` learns the engines' repositories (`mariadb`, `mysql`) and their three-part tags.
+**A patch inside a line** (12.3.1 to 12.3.2) is a minor update, through the existing minor-update path. `dbupdates` learns the engines' repositories (`mariadb`, `mysql`) and their three-part tags. Where PostgreSQL takes a snapshot first, these engines take their normal backup (the dump with its counts) and the update waits for it, with the snapshot's choice when it fails: retry, go on without it, or cancel (review of #1489). If the newer patch does not start, the older one starts again on the same files; a real-image test starts the older patch on files the newer one wrote, on every offered line.
 
 **A newer MariaDB LTS line** is a major move:
 - Upward only. Going down is refused and says why: MariaDB does not read data files from a newer version.

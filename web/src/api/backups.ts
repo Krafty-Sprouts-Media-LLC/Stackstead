@@ -131,7 +131,7 @@ export interface BackupRun {
 	snapshotId: string
 	bytes: number
 	kept: boolean
-	trigger: 'schedule' | 'manual' | 'undo'
+	trigger: 'schedule' | 'manual' | 'undo' | 'update'
 	queuedAt: string
 	startedAt: string | null
 	finishedAt: string | null
