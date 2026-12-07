@@ -192,8 +192,8 @@ func TestAppMapRolesExceptionsAndOutside(t *testing.T) {
 	if p := parts["nginx"]; p["role"] != "proxy" || p["exception"] == nil || p["exception"] == "" {
 		t.Fatalf("nginx = %v, want a proxy with its exception", p)
 	}
-	if p := parts["redis"]; p["role"] != "cache" {
-		t.Fatalf("redis = %v, want a cache", p)
+	if p := parts["redis"]; p["role"] != "cache" || p["engine"] != "redis" {
+		t.Fatalf("redis = %v, want a cache with its engine", p)
 	}
 	files := parts["Files"]
 	if files == nil || files["outside"] != true || files["kind"] != "outside" || files["where"] != "Cloudflare R2, off the server" {
