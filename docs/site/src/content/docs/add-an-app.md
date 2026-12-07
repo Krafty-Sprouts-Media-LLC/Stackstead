@@ -49,8 +49,10 @@ When the app already runs on Dokploy with real data, choose **Bring it from Dokp
 
 The app's code, parts and variables stay those Add an app made from the repository; only the data, and the domains, come from Dokploy. Two things the pairing screen names, and the move's report keeps:
 
-- **Variables only Dokploy has.** The names of the variables Dokploy gives the project that the app does not have, set on it or filled in by Stackstead (DATABASE_URL, PORT and the rest). Their values are never copied or shown: set the ones the app needs in its **Variables** before the switch.
-- **Dokploy's schedules stop at the switch.** The move does not make them again. Add each in Stackstead, as a scheduled part, or in the app's own scheduler with a check-in (see [Check-ins for jobs inside apps](/alerts-and-uptime/#check-ins-for-jobs-inside-apps)).
+- **Variables only Dokploy has.** The names of the variables Dokploy gives the project that the app does not have, set on it or filled in by Stackstead (DATABASE_URL, PORT and the rest). Their values are never copied or shown: set the ones the app needs in its **Variables** before the switch. A line of Dokploy's environment that is not `NAME=value` (a key or a JSON pasted without quotes) is never taken for a name: the report only counts such lines.
+- **What happens to each of Dokploy's schedules.** The move never turns a schedule off on Dokploy, and does not make it again here.
+  - A schedule of an app the switch stops (one paired with a part): its runs on Dokploy fail once the app stops there at the switch. Remove it on Dokploy and add it here, as a scheduled part or in the app's own scheduler with a check-in (see [Check-ins for jobs inside apps](/alerts-and-uptime/#check-ins-for-jobs-inside-apps)).
+  - Any other (one that runs on the Dokploy server itself, a Compose stack's, or an app's left behind): it keeps running on Dokploy; the move does not stop it.
 
 ## What you should see
 

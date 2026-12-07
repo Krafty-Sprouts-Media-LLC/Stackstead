@@ -41,6 +41,9 @@ type Pairing struct {
 	ItemKind  string     `json:"itemKind"`
 	ServiceID *uuid.UUID `json:"serviceId"`
 	Part      string     `json:"part"`
+	// Of is, for a schedule, the item key of the Dokploy app or stack it
+	// runs in; "" for one that runs on the Dokploy server itself (#440).
+	Of string `json:"of,omitempty"`
 }
 
 // AppParts lists the parts of a project's production copy (#1306).
@@ -115,6 +118,13 @@ func Match(rep Report, parts []AppPart) []Pairing {
 	var out []Pairing
 	for _, it := range rep.Items {
 		p := Pairing{ItemKey: it.Key, ItemName: it.Name, ItemKind: it.Kind}
+		if it.Kind == "schedule" && it.Becomes.Of != "" {
+			for _, x := range rep.Items {
+				if (x.Kind == "application" || x.Kind == "compose") && x.DokployID == it.Becomes.Of {
+					p.Of = x.Key
+				}
+			}
+		}
 		if pairable(it) {
 			best, bestScore, candidates := -1, -1, 0
 			for i, part := range parts {
@@ -231,7 +241,8 @@ func attachTo(ctx context.Context, tx pgx.Tx, box *secrets.Box, m Move, rep Repo
 			case it.Key == missingKey:
 				note = it.Note
 			case it.Kind == "schedule":
-				note = scheduleStops(it)
+				switched, ok := switchedApp(it, items, pairs)
+				note = scheduleLine(it, switched, ok)
 			case it.Kind == "variable":
 				note = strings.TrimSpace(it.Note + " The move does not bring it: set it in the app's Variables if it needs it.")
 			case it.Note != "":
@@ -311,14 +322,45 @@ func missingItem(names []string) Item {
 		Note: "Dokploy has " + strings.Join(names, ", ") + ", which the app does not. Their values are not copied: set the ones the app needs in its Variables before the switch."}
 }
 
-// scheduleStops is a Dokploy schedule's line in a move into an app: the
-// move does not make it again, so it stops at the switch (#440).
-func scheduleStops(it Item) string {
+// switchedApp is the Dokploy app a schedule runs in, and whether the move
+// switches it: paired with a part of the app, so it stops on Dokploy at the
+// switch. A server's schedule runs in none; a Compose stack is never
+// switched.
+func switchedApp(sch Item, items map[string]Item, pairs map[string]uuid.UUID) (string, bool) {
+	if sch.Becomes.Of == "" {
+		return "", false
+	}
+	app, ok := items["application:"+sch.Becomes.Of]
+	if !ok {
+		return "", false
+	}
+	_, paired := pairs[app.Key]
+	return app.Name, paired
+}
+
+// scheduleLine is a Dokploy schedule's line in a move into an app (#440).
+// The move never turns a schedule off on Dokploy and does not make it
+// again here. One in an app the switch stops keeps firing there against a
+// stopped app, so its runs fail; any other (a server's, a Compose stack's,
+// an app left unpaired) keeps running on Dokploy as before.
+func scheduleLine(it Item, app string, switched bool) string {
 	ran := ""
 	if it.Becomes.Schedule != "" {
 		ran = "It runs " + it.Becomes.Command + " at " + it.Becomes.Schedule + " UTC on Dokploy. "
 	} else if it.Note != "" {
 		ran = it.Note + " "
 	}
-	return ran + "It stops at the switch: add it in Stackstead, as a scheduled part or in the app's own scheduler with a check-in."
+	if switched {
+		return ran + ScheduleFails(app)
+	}
+	return ran + ScheduleKeepsRunning
 }
+
+// ScheduleFails and ScheduleKeepsRunning are the words for a schedule; the
+// pairing screen and the guide say the same.
+func ScheduleFails(app string) string {
+	return "Its runs on Dokploy fail once " + app + " stops there at the switch: remove it on Dokploy and add it here, as a scheduled part or in the app's own scheduler with a check-in."
+}
+
+// ScheduleKeepsRunning is the words for any other schedule; see ScheduleFails.
+const ScheduleKeepsRunning = "It keeps running on Dokploy: the move does not stop it."

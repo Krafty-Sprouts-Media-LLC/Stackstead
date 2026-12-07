@@ -28,7 +28,12 @@ var reference = regexp.MustCompile(`\$\{\{\s*(project|environment|vault)\.([A-Za
 // \t, \" and \\ into what they stand for; one in single quotes or backticks
 // is kept as written, across lines too; an unquoted value ends at the line
 // or at " #", a comment. Blank lines and # lines are skipped.
-func parseEnv(text string) (names []string, values map[string]string) {
+//
+// A name is what dotenv reads as one (envName). A line whose text before
+// "=" is not, such as a line of a PEM or a JSON pasted without quotes, or a
+// base64 line ending in "==", is skipped and only counted in skipped: its text can be most of a secret,
+// so it is never kept as a name or shown.
+func parseEnv(text string) (names []string, values map[string]string, skipped int) {
 	values = map[string]string{}
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	for len(text) > 0 {
@@ -41,9 +46,16 @@ func parseEnv(text string) (names []string, values map[string]string) {
 		k, v, ok := strings.Cut(trimmed, "=")
 		if !ok {
 			text = rest
+			skipped++
 			continue
 		}
 		k = strings.TrimSpace(strings.TrimPrefix(k, "export "))
+		// "NAME==" is a base64 line's padding, not a name and its value.
+		if !envName.MatchString(k) || (v != "" && strings.Trim(v, "=") == "") {
+			text = rest
+			skipped++
+			continue
+		}
 		v = strings.TrimLeft(v, " \t")
 		var value string
 		if q := firstByte(v); q == '"' || q == '\'' || q == '`' {
@@ -69,15 +81,22 @@ func parseEnv(text string) (names []string, values map[string]string) {
 			}
 			value, text = strings.TrimSpace(v), rest
 		}
-		if k == "" {
-			continue
-		}
 		if _, seen := values[k]; !seen {
 			names = append(names, k)
 		}
 		values[k] = value
 	}
-	return names, values
+	return names, values, skipped
+}
+
+// envName is a variable name as dotenv reads one.
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
+
+// UnreadLines counts the lines of env text that are not a variable: no
+// "=", or text before it that is no name. Only the count is ever said.
+func UnreadLines(text string) int {
+	_, _, n := parseEnv(text)
+	return n
 }
 
 func firstByte(s string) byte {
@@ -112,9 +131,9 @@ func unescape(s string) string {
 // references to the project's and environment's variables. A variable that
 // refers to the vault is returned in stays, by name.
 func ResolveVariables(project, env, service string) (vars []Var, stays []string) {
-	_, pv := parseEnv(project)
-	_, ev := parseEnv(env)
-	names, sv := parseEnv(service)
+	_, pv, _ := parseEnv(project)
+	_, ev, _ := parseEnv(env)
+	names, sv, _ := parseEnv(service)
 	for _, n := range names {
 		v := sv[n]
 		vault := false

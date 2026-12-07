@@ -59,6 +59,22 @@ function PairedCopy({ ws, m }: { ws: string; m: Move }) {
 const fits = (part: AppPart, kind: string) =>
 	kind === 'application' ? part.kind === 'app' : part.kind === 'database' && part.engine === kind
 
+/**
+ * The Dokploy app a schedule runs in when the move switches it (paired with
+ * a part, so it stops on Dokploy at the switch); null for a server's
+ * schedule, a Compose stack's, or an app left behind. The move never turns a
+ * schedule off on Dokploy (#440).
+ */
+function switchedApp(s: Pairing, pairings: Pairing[], chosen: Record<string, string>): string | null {
+	if (!s.of?.startsWith('application:') || !chosen[s.of]) return null
+	return pairings.find((p) => p.itemKey === s.of)?.itemName ?? null
+}
+
+/** The words for a schedule, as internal/importer says them in the report (ScheduleFails, ScheduleKeepsRunning). */
+const scheduleFails = (app: string) =>
+	`Its runs on Dokploy fail once ${app} stops there at the switch: remove it on Dokploy and add it here, as a scheduled part or in the app's own scheduler with a check-in.`
+const SCHEDULE_KEEPS_RUNNING = 'It keeps running on Dokploy: the move does not stop it.'
+
 /** Step 2 of a move into an app: pair Dokploy's items with the app's parts, then copy. */
 function IntoReport({ ws, m }: { ws: string; m: Move }) {
 	const qc = useQueryClient()
@@ -143,10 +159,17 @@ function IntoReport({ ws, m }: { ws: string; m: Move }) {
 					</p>
 				)}
 				{schedules.length > 0 && (
-					<p className="text-note break-words text-warn-ink">
-						Dokploy's schedules stop at the switch: {schedules.map((p) => p.itemName).join(', ')}. Add each in
-						Stackstead, as a scheduled part or in the app's own scheduler with a check-in.
-					</p>
+					<ul className="grid gap-1 text-note break-words" aria-label="Dokploy's schedules">
+						{schedules.map((p) => {
+							const app = switchedApp(p, pairings, chosen)
+							return (
+								<li key={p.itemKey} className={app ? 'text-warn-ink' : 'text-ink-3'}>
+									<b className="font-medium">{p.itemName}</b>:{' '}
+									{app ? scheduleFails(app) : SCHEDULE_KEEPS_RUNNING}
+								</li>
+							)
+						})}
+					</ul>
 				)}
 				<div className="flex flex-wrap items-center justify-end gap-2 pt-1">
 					<Button disabled={go.isPending || plan.isPending} onClick={() => go.mutate()}>
