@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"time"
 
@@ -324,7 +325,7 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 		now = time.Now
 	}
 	reg.Register(actions.Definition{
-		Name: "sftp.on", Risk: actions.RiskHigh, MinRole: tenancy.RoleAdmin,
+		Name: "sftp.on", Risk: actions.RiskNeverAI, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			var in volumeIn
 			if err := c.Decode(&in); err != nil {
@@ -455,4 +456,22 @@ func actorID(a actions.Actor) *uuid.UUID {
 	}
 	id := a.UserID
 	return &id
+}
+
+// EndByUser ends every SFTP access user turned on in ws that is still on, as
+// they leave the workspace or stop being an admin (#1493): the key they were
+// given must not outlive their access. It gives the servers to send their
+// desired state again, which removes the containers.
+func EndByUser(ctx context.Context, q db.Querier, ws, user uuid.UUID, at time.Time) ([]uuid.UUID, error) {
+	rows, err := q.Query(ctx, `update sftp_access set turned_off_at = $3
+		where workspace_id = $1 and created_by = $2 and turned_off_at is null returning server_id`, ws, user, at)
+	if err != nil {
+		return nil, err
+	}
+	servers, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(servers, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	return slices.Compact(servers), nil
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/sftpaccess"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 
 	"github.com/google/uuid"
@@ -143,7 +144,21 @@ func checkOwnerChange(owners []uuid.UUID, actor actions.Actor, target uuid.UUID,
 	return nil
 }
 
-func registerMemberActions(reg *actions.Registry, store *tenancy.Store) {
+// endSFTP ends the SFTP accesses a person turned on in a workspace (#1493) and
+// gives what to run once the change commits: their servers told again.
+func endSFTP(ctx context.Context, tx pgx.Tx, ws, user uuid.UUID, push func(context.Context, uuid.UUID)) (func(), error) {
+	servers, err := sftpaccess.EndByUser(ctx, tx, ws, user, time.Now())
+	if err != nil || len(servers) == 0 || push == nil {
+		return nil, err
+	}
+	return func() {
+		for _, s := range servers {
+			push(context.WithoutCancel(ctx), s)
+		}
+	}, nil
+}
+
+func registerMemberActions(reg *actions.Registry, store *tenancy.Store, push func(context.Context, uuid.UUID)) {
 	reg.Register(actions.Definition{
 		Name: "member.set_role", Risk: actions.RiskNeverAI, MinRole: tenancy.RoleAdmin,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -175,12 +190,20 @@ func registerMemberActions(reg *actions.Registry, store *tenancy.Store) {
 			if err := store.SetRole(ctx, tx, c.WorkspaceID, id, in.Role); err != nil {
 				return actions.Result{}, err
 			}
+			// No longer an admin: the SFTP they turned on ends (#1493).
+			var after func()
+			if !in.Role.AtLeast(tenancy.RoleAdmin) {
+				if after, err = endSFTP(ctx, tx, c.WorkspaceID, id, push); err != nil {
+					return actions.Result{}, err
+				}
+			}
 			return actions.Result{
 				Output: map[string]any{"ok": true},
 				Activity: activity.Entry{
 					Summary:    "Changed " + email + " from " + roleLabel(from) + " to " + roleLabel(in.Role),
 					TargetKind: "member", TargetID: email,
 				},
+				AfterCommit: after,
 			}, nil
 		},
 	})
@@ -212,13 +235,18 @@ func registerMemberActions(reg *actions.Registry, store *tenancy.Store) {
 			if err := store.RemoveMember(ctx, tx, c.WorkspaceID, id); err != nil {
 				return actions.Result{}, err
 			}
+			after, err := endSFTP(ctx, tx, c.WorkspaceID, id, push)
+			if err != nil {
+				return actions.Result{}, err
+			}
 			summary := "Removed " + email + " from the workspace"
 			if leaving || id == c.Actor.UserID {
 				summary = email + " left the workspace"
 			}
 			return actions.Result{
-				Output:   map[string]any{"ok": true},
-				Activity: activity.Entry{Summary: summary, TargetKind: "member", TargetID: email},
+				Output:      map[string]any{"ok": true},
+				Activity:    activity.Entry{Summary: summary, TargetKind: "member", TargetID: email},
+				AfterCommit: after,
 			}, nil
 		}
 	}

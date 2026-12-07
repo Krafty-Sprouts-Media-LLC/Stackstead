@@ -251,7 +251,15 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	registerTenancyActions(d.Actions, d.Store, invitePool, publicURL, sendInvite)
 	registerWorkspaceSettingsActions(d.Actions)
-	registerMemberActions(d.Actions, d.Store)
+	var pushServer func(context.Context, uuid.UUID)
+	if d.Engine != nil {
+		pushServer = func(ctx context.Context, server uuid.UUID) {
+			if err := d.Engine.PushDesired(ctx, server, nil); err != nil {
+				d.Logf("could not send server %s what it runs: %v", server, err)
+			}
+		}
+	}
+	registerMemberActions(d.Actions, d.Store, pushServer)
 	registerPeopleActions(d.Actions, d.Store, publicURL)
 	registerTwoStepOffAction(d.Actions, d.Store, d.Notify, d.Now)
 	projects.RegisterActions(d.Actions)
