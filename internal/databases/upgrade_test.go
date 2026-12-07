@@ -320,6 +320,22 @@ func TestUpgradeNowOnlyAfterAPassedTry(t *testing.T) {
 	if _, err := f.pool.Exec(context.Background(), `update deployments set status = 'succeeded' where id = $1`, dep); err != nil {
 		t.Fatal(err)
 	}
+	// Nor while a restore is putting data back into it.
+	store, rs := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	if _, err := f.pool.Exec(context.Background(), `insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed)
+		values ($1, $2, 'b', 'https://s3.example.com', 'b', 'k', '\x00')`, store, f.ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(context.Background(), `insert into restores (id, workspace_id, service_id, storage_id, point_at, parts, state, created_at, updated_at, test)
+		values ($1, $2, $3, $4, now(), '{volumes}', 'applying', now(), now(), false)`, rs, f.ws, id, store); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.upgradeCall(owner, "database.upgrade.run", in); err == nil || !strings.Contains(err.Error(), "is being restored") {
+		t.Fatalf("with a restore applying = %v", err)
+	}
+	if _, err := f.pool.Exec(context.Background(), `update restores set state = 'applied' where id = $1`, rs); err != nil {
+		t.Fatal(err)
+	}
 	out, err := f.upgradeCall(owner, "database.upgrade.run", in)
 	if err != nil {
 		t.Fatal(err)

@@ -407,6 +407,7 @@ function Overview({
 						cols={[
 							{
 								id: 'server',
+								role: 'name',
 								h: 'Server',
 								w: 'minmax(160px, 1.2fr)',
 								cell: (s) => (
@@ -454,6 +455,7 @@ function Overview({
 							},
 							{
 								id: 'open',
+								role: 'end',
 								h: '',
 								hLabel: 'Open',
 								w: '40px',

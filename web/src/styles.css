@@ -323,6 +323,8 @@
 	/* V7's chart row (redesign/v7 .v7c-charts): 4 across above 880px of its own width, 2 above 560px. */
 	--container-cards-4: 881px;
 	--container-cards-2: 561px;
+	/* V7's lined-up table (redesign/v7 .tb7): below 560px of its own width each row stacks. */
+	--container-row: 561px;
 	/* V7's map and side column (redesign/v7 .v7-grid): side by side from 1060px of the page's own width. */
 	--container-split: 1060px;
 	/* V7's strip: the fix moves to the right from 1100px of the page's own width (redesign/v7 .v7c-alert). */
@@ -604,6 +606,12 @@
 @utility transition-sw {
 	transition-property: background;
 	transition-duration: 0.18s;
+}
+/* V7's switch knob (redesign/v7 .sw::after): 2.5px in from the top and left of the track (a size the spacing scale has no step for), and it moves in .22s on V7's ease. */
+@utility sw-knob {
+	top: 2.5px;
+	left: 2.5px;
+	transition: transform 0.22s var(--ease-v7);
 }
 
 /* V7's buttons (redesign/v7 .btn): background and outline .14s, the press .12s on V7's ease, colour .14s. */

@@ -155,5 +155,5 @@ Each first version stays reachable by a word in the address: `?srv=6` (a server,
 | Addresses (every app) | `/v7/index.html#/addresses` | Numbers; what needs you as strips; one table grouped by app with the 90-day bars (they did not show in v6's copy here), up and answer time; an address opens under its row | **Approved** (2026-12-01, "All approved") |
 | One deploy, the Stackstead way page, adding an app | `#/deploy/…`, `#/app/telema/way-2`, `#/new/app` | Looked at and left as they are: the deploy page already has the V7 shape (strip, steps beside a full-height log), the way page reads cleanly, and adding an app is a form, which V7 keeps narrow | — |
 
-Code: `views/servers7.js`, `home7.js`, `wsettings7.js`, `lists7.js`, `addr7.js`; a shared table `.tb7` in `app.css`.
+Code: `views/servers7.js`, `home7.js`, `wsettings7.js`, `lists7.js`, `addr7.js`, `ctlact7.js` (the control server's Activity tab, #1331); a shared table `.tb7` in `app.css`.
 Known mismatch: the workspace Addresses sample data still has www.telema.app sending visitors to the Stackstead address, while Telema's own Addresses tab (7b) makes www.telema.app the main one.

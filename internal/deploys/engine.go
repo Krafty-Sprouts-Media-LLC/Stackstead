@@ -183,6 +183,9 @@ type Request struct {
 	batch         *uuid.UUID           // the deploy of an app this deployment is one of (#901)
 	rollbackOf    *uuid.UUID           // the deployment a rollback brings back
 	takenAlong    map[uuid.UUID]bool   // new databases an earlier deployment of the same batch takes along
+	// keepTag: the tag is the live one only to run the same version; a tag
+	// staged for the part stays staged (a Redis settings change, #116 review).
+	keepTag bool
 	// limits deploys what runs with only a database's memory and CPU
 	// changed: its staged changes stay staged (#1034 review).
 	limits *limits
@@ -2053,7 +2056,7 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 		if err := ApplyStaged(ctx, tx, d.WorkspaceID, d.EnvironmentID, snaps); err != nil {
 			return err
 		}
-		if tag != "" {
+		if tag != "" && !r.req.keepTag {
 			// "Deploy a tag": the next deploy keeps that tag instead of going
 			// back. An image built from Git has no tag of its own to keep.
 			var ids []uuid.UUID
@@ -2903,6 +2906,13 @@ func refuseActive(ctx context.Context, q db.Querier, ws uuid.UUID, ids []uuid.UU
 func RefuseUpgrading(ctx context.Context, q db.Querier, ws uuid.UUID, ids []uuid.UUID) error {
 	if len(ids) == 0 {
 		return nil
+	}
+	// The parts' deploy locks, until q's transaction ends: an upgrade's start
+	// takes them too (databases.refuseDeploying), so this check and what the
+	// caller writes next (a deploy, a restore's claim) cannot interleave with
+	// it. They are taken again by a deploy that holds them already.
+	if err := lockParts(ctx, q, slices.Clone(ids)); err != nil {
+		return err
 	}
 	var name string
 	err := q.QueryRow(ctx, `select s.name from database_upgrade_runs r join services s on s.id = r.database_id

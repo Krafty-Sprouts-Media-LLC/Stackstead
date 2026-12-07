@@ -171,7 +171,7 @@ function TextControl({ l }: { l: Line }) {
 			<span
 				className={cn(
 					'min-w-0 max-w-85 truncate font-medium',
-					l.mono && 'font-mono text-more',
+					l.mono && 'font-mono text-mono',
 					!v && 'text-ink-3',
 				)}
 			>

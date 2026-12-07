@@ -176,8 +176,10 @@ VIEWS.server = (r) => {
 	if (location.search.includes('srv=6')) return server6(r)
 	const s = srvOf(r.id)
 	if (!s) return VIEWS.notfound()
-	const tab = SRV_TABS.some((t) => t[0] === r.tab) ? r.tab : 'overview'
 	const isCtl = s.role === 'control'
+	// The control server has one more tab: its own Activity, the installation's (ctlact7.js, #1331).
+	const tabs = isCtl ? [...SRV_TABS.slice(0, 2), ['activity', 'Activity'], ...SRV_TABS.slice(2)] : SRV_TABS
+	const tab = tabs.some((t) => t[0] === r.tab) ? r.tab : 'overview'
 	const noReach = srvUnreachable(s)
 	const parts = [
 		['Helper', 'ok', isCtl ? 'Stackstead ' + s.version : 'Connected, ' + s.latency + ' ms'],
@@ -187,7 +189,7 @@ VIEWS.server = (r) => {
 		['Updates', 'ok', 'Installed last night'],
 	]
 	const state = noReach ? { tone: 'bad', word: 'Running, but visitors cannot reach it' } : S.updating && isCtl ? { tone: 'live', word: 'Updating' } : { tone: s.status, word: s.status === 'warn' ? 'Running, disk ' + diskPct(s) + '% full' : 'Healthy' }
-	const body = tab === 'terminal' ? srv7Terminal(s) : tab === 'settings' ? settingsPane7(isCtl ? 'control' : 'server', s, 'server/' + s.id + '/settings', r.sub) : isCtl ? ctl7Overview(s) : srv7Overview(s)
+	const body = tab === 'terminal' ? srv7Terminal(s) : tab === 'activity' ? ctl7Activity() : tab === 'settings' ? settingsPane7(isCtl ? 'control' : 'server', s, 'server/' + s.id + '/settings', r.sub) : isCtl ? ctl7Overview(s) : srv7Overview(s)
 	return `
 	<header class="app-head">
 		<div class="app-id">${isCtl ? `<span class="logo" style="width:46px;height:46px;border-radius:13px">${LOGO}</span>` : `<span class="mono-tile lg" style="--h:220">${ic('server')}</span>`}<div style="min-width:0">
@@ -200,7 +202,7 @@ VIEWS.server = (r) => {
 			${isCtl && s.version !== s.latest && !S.updating ? `<button class="btn primary" data-act="updateNow">${ic('refresh')}Update to ${esc(s.latest)}</button>` : ''}
 		</div>
 	</header>
-	<nav class="tabs">${SRV_TABS.map(([k, l]) => `<a href="#/server/${s.id}${k === 'overview' ? '' : '/' + k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</nav>
+	<nav class="tabs">${tabs.map(([k, l]) => `<a href="#/server/${s.id}${k === 'overview' ? '' : '/' + k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</nav>
 	<div class="tab-body">${body}</div>`
 }
 

@@ -300,6 +300,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 							cols={[
 								{
 									id: 'app',
+									role: 'name',
 									h: 'App',
 									w: 'minmax(200px, 1.3fr)',
 									cell: (a) => (
@@ -373,6 +374,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 								},
 								{
 									id: 'actions',
+									role: 'end',
 									h: '',
 									hLabel: 'Back up now and Restore',
 									w: '250px',

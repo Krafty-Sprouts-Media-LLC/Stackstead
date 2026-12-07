@@ -300,6 +300,17 @@ func refuseDeploying(ctx context.Context, tx pgx.Tx, ws, db uuid.UUID, name stri
 			return err
 		}
 	}
+	// Nor while a restore puts data back into them: it switches their
+	// settings and deploys them (a restore's claim takes the same locks).
+	var restoring bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from restores where workspace_id = $1 and not test and state = 'applying'
+		and (service_id = any($2) or exists (select 1 from jsonb_array_elements(coalesce(detail->'members', '[]'::jsonb)) m
+			where (m->>'live')::uuid = any($2))))`, ws, ids).Scan(&restoring); err != nil {
+		return err
+	}
+	if restoring {
+		return actions.Invalid(name + " or a part that uses it is being restored. Upgrade it once the restore has ended.")
+	}
 	var part string
 	err = tx.QueryRow(ctx, `select s.name from deployments d join services s on s.id = any(d.service_ids)
 		where d.workspace_id = $1 and d.status in ('queued', 'running', 'waiting') and s.id = any($2)

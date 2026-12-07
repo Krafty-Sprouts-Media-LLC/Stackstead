@@ -972,7 +972,15 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 							d.setStateIf(ctx, id, RestoreReady, sentence(err), RestoreReady)
 							return
 						}
-						if ok, err := claim(ctx, d.Pool, id, RestoreApplying, d.now(), RestoreReady); err != nil || !ok {
+						// Checked again here, with the parts' locks held to the
+						// claim: an upgrade may have started while the copy was
+						// made (#1507 review).
+						ok, err := claimUnlessUpgrading(ctx, d, x, id)
+						if err != nil {
+							d.setStateIf(ctx, id, RestoreReady, sentence(err), RestoreReady)
+							return
+						}
+						if !ok {
 							return
 						}
 						d.apply(ctx, id, actor)
@@ -980,6 +988,25 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 				}}, nil
 		},
 	})
+}
+
+// claimUnlessUpgrading claims a ready restore for applying, in one
+// transaction with the check that none of its parts is moving to a new
+// version (deploys.RefuseUpgrading takes their locks until it commits).
+func claimUnlessUpgrading(ctx context.Context, d *Deps, x Restore, id uuid.UUID) (bool, error) {
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if err := deploys.RefuseUpgrading(ctx, tx, x.WorkspaceID, restoreServices(x)); err != nil {
+		return false, err
+	}
+	ok, err := claim(ctx, tx, id, RestoreApplying, d.now(), RestoreReady)
+	if err != nil || !ok {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
 }
 
 // refuseStopped refuses to put data into a database held stopped (#1034):

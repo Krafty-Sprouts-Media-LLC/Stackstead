@@ -315,6 +315,7 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 					cols={[
 						{
 							id: 'address',
+							role: 'name',
 							h: 'Address',
 							w: 'minmax(220px, 1.4fr)',
 							cell: ({ c }) => (
@@ -368,6 +369,7 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 						},
 						{
 							id: 'open',
+							role: 'end',
 							h: '',
 							hLabel: 'Open',
 							w: '24px',
