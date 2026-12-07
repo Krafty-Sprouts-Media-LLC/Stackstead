@@ -313,7 +313,7 @@ func (e *Engine) registerSnapshotActions(reg *actions.Registry) {
 			}
 			// Not while it moves to a new version: the restore would write
 			// into the old data the move is copying (#1507 review).
-			if err := refuseUpgrading(ctx, tx, c.WorkspaceID, []uuid.UUID{db.ID}); err != nil {
+			if err := RefuseUpgrading(ctx, tx, c.WorkspaceID, []uuid.UUID{db.ID}); err != nil {
 				return actions.Result{}, err
 			}
 			apps, err := databases.LinkedApps(ctx, tx, c.WorkspaceID, db.ID)

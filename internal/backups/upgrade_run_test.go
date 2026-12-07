@@ -283,7 +283,7 @@ func TestUpgradeAfterThePartsStartedStands(t *testing.T) {
 		t.Fatalf("a volume was removed: %v", u.steps)
 	}
 	s := databases.UpgradeSummary("notes-db", "17", "18", res)
-	if !strings.Contains(s, "but then notes_web could not sign in. It stays on PostgreSQL 18") || !strings.Contains(s, "Go back is open") || strings.Contains(s, "back on PostgreSQL 17") {
+	if !strings.Contains(s, "but at the end notes_web could not sign in. It stays on PostgreSQL 18") || !strings.Contains(s, "Go back is open") || strings.Contains(s, "back on PostgreSQL 17") {
 		t.Fatalf("summary = %s", s)
 	}
 }

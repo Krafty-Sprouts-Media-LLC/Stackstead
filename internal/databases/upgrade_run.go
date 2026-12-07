@@ -184,6 +184,9 @@ func registerUpgradeRunActions(reg *actions.Registry) {
 			if s.Settings.Paused {
 				return actions.Result{}, actions.Invalid(s.Name + " is stopped. Start it again on its Settings first: the upgrade copies its data while it runs.")
 			}
+			if err := refuseDeploying(ctx, tx, c.WorkspaceID, s.ID, s.Name); err != nil {
+				return actions.Result{}, err
+			}
 			// Only after a passed try of this version, from the version it runs.
 			var tookMs int64
 			err = tx.QueryRow(ctx, `select took_ms from database_upgrade_runs where database_id = $1 and kind = 'rehearsal'
@@ -274,6 +277,40 @@ func registerUpgradeRunActions(reg *actions.Registry) {
 			}, nil
 		},
 	})
+}
+
+// refuseDeploying refuses an upgrade while a deploy of the database or of a
+// part that uses it is queued, running or waiting: it would start them on
+// the old data mid-move (#1507 review). It takes the same per-part locks a
+// deploy takes (deploys.lockParts) until the action's transaction ends, so a
+// deploy written after this check sees the upgrade's running row and is
+// refused in its turn (deploys.refuseUpgrading).
+func refuseDeploying(ctx context.Context, tx pgx.Tx, ws, db uuid.UUID, name string) error {
+	rows, err := tx.Query(ctx, `select id from services where id = $1
+		union select service_id from database_links where database_id = $1 order by 1`, db)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('deploy_overlap:' || $1::text, 0))`, id); err != nil {
+			return err
+		}
+	}
+	var part string
+	err = tx.QueryRow(ctx, `select s.name from deployments d join services s on s.id = any(d.service_ids)
+		where d.workspace_id = $1 and d.status in ('queued', 'running', 'waiting') and s.id = any($2)
+		order by s.name limit 1`, ws, ids).Scan(&part)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return actions.Invalid("A deploy of " + part + " is under way. Upgrade " + name + " once it has ended: the deploy would start it on its old data mid-move.")
 }
 
 // RunUpgrade runs a recorded upgrade to its end.
@@ -373,8 +410,12 @@ func UpgradeSummary(name, from, to string, r UpgradeResult) string {
 			note = " " + r.Reason
 		}
 		if r.Warning != "" {
-			return fmt.Sprintf("Upgraded %s to %s %s: the same rows in all %d tables and the same answers, and %s started on it, but then %s. It stays on %s %s, since %s may have written to it already; check them. The old data is kept for 7 days: Go back is open until then, and loses what was written since the upgrade.%s%s",
-				name, word, to, r.Tables, parts, strings.TrimSuffix(r.Warning, "."), word, to, parts, safety, note)
+			checked := "the checks passed"
+			if r.Tables > 0 {
+				checked = fmt.Sprintf("the same rows in all %d tables and the same answers", r.Tables)
+			}
+			return fmt.Sprintf("Upgraded %s to %s %s: %s, but at the end %s. It stays on %s %s, since %s may have written to it already; check them. The old data is kept for 7 days: Go back is open until then, and loses what was written since the upgrade.%s%s",
+				name, word, to, checked, strings.TrimSuffix(r.Warning, "."), word, to, parts, safety, note)
 		}
 		return fmt.Sprintf("Upgraded %s to %s %s: the same rows in all %d tables and the same answers, and %s started again and signed in. The old data is kept for 7 days; Go back is open until then.%s%s",
 			name, word, to, r.Tables, parts, safety, note)

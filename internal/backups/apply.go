@@ -809,6 +809,10 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			if err := moves.Refuse(ctx, tx, "Restores wait until the move ends.", restoreServices(x)...); err != nil {
 				return actions.Result{}, err
 			}
+			// Not into a database moving to a new version (#1507 review).
+			if err := deploys.RefuseUpgrading(ctx, tx, c.WorkspaceID, restoreServices(x)); err != nil {
+				return actions.Result{}, err
+			}
 			if x.State != RestoreReady {
 				return actions.Result{}, actions.Invalid("This restore can't be applied now: it is " + x.State + ".")
 			}
@@ -891,6 +895,10 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 			if err := moves.Refuse(ctx, tx, "Undo waits until the move ends.", restoreServices(x)...); err != nil {
 				return actions.Result{}, err
 			}
+			// Not into a database moving to a new version (#1507 review).
+			if err := deploys.RefuseUpgrading(ctx, tx, c.WorkspaceID, restoreServices(x)); err != nil {
+				return actions.Result{}, err
+			}
 			if err := d.mayDeploy(ctx, tx, x); err != nil {
 				return actions.Result{}, err
 			}
@@ -923,6 +931,9 @@ func registerApplyActions(reg *actions.Registry, d *Deps) {
 				return actions.Result{}, err
 			}
 			if err := refuseStopped(ctx, tx, c.WorkspaceID, append(linked, in.ServiceID)); err != nil {
+				return actions.Result{}, err
+			}
+			if err := deploys.RefuseUpgrading(ctx, tx, c.WorkspaceID, append(linked, in.ServiceID)); err != nil {
 				return actions.Result{}, err
 			}
 			if strings.TrimSpace(in.ConfirmName) != name {

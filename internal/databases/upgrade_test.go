@@ -308,6 +308,18 @@ func TestUpgradeNowOnlyAfterAPassedTry(t *testing.T) {
 	if _, err := f.upgradeCall(admin, "database.upgrade.run", in); err == nil {
 		t.Fatal("an admin upgraded")
 	}
+	// #1507 review: not while a deploy of it is queued; it would run mid-move.
+	dep := uuid.Must(uuid.NewV7())
+	if _, err := f.pool.Exec(context.Background(), `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, tag, status, started_by)
+		values ($1, $2, $3, $4, $5, 'registry', 'x', 'queued', 'Registry watch')`, dep, f.ws, f.env, id, []uuid.UUID{id}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.upgradeCall(owner, "database.upgrade.run", in); err == nil || !strings.Contains(err.Error(), "A deploy of orders-db is under way") {
+		t.Fatalf("with a deploy queued = %v", err)
+	}
+	if _, err := f.pool.Exec(context.Background(), `update deployments set status = 'succeeded' where id = $1`, dep); err != nil {
+		t.Fatal(err)
+	}
 	out, err := f.upgradeCall(owner, "database.upgrade.run", in)
 	if err != nil {
 		t.Fatal(err)
