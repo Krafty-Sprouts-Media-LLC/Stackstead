@@ -214,10 +214,6 @@ type Settings struct {
 	// Paused holds a service stopped: it is left out of what its server
 	// runs, so its containers are removed, until it is deployed unpaused.
 	Paused bool `json:"paused,omitempty"`
-	// DataRemoved is a part whose data Stackstead removed from its server
-	// after it became a managed database, kept for its restore points
-	// (#1442 item 8): it never runs again until a restore gives it data.
-	DataRemoved bool `json:"dataRemoved,omitempty"`
 	// Database holds a database's own settings (Phase 2 Task 16).
 	Database json.RawMessage `json:"database,omitempty"`
 	// FromVars are the settings an imported Compose file wrote with a

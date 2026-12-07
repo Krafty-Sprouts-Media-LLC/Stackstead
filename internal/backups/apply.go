@@ -312,8 +312,7 @@ func (d *Deps) switchSettings(ctx context.Context, id uuid.UUID, detail restoreD
 		if err != nil {
 			return err
 		}
-		// Restored data: a part whose data was removed has some again.
-		if _, err := tx.Exec(ctx, `update services set settings = $2::jsonb - 'dataRemoved' where id = $1`, p.id, nw); err != nil {
+		if _, err := tx.Exec(ctx, `update services set settings = $2 where id = $1`, p.id, nw); err != nil {
 			return err
 		}
 	}

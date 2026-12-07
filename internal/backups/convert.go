@@ -16,8 +16,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
@@ -508,39 +506,36 @@ func (d *Deps) CleanConverted(ctx context.Context, now time.Time) error {
 	rows.Close()
 	var errs []error
 	for _, w := range all {
-		// A part with restore points stays, stopped, so they can still be
-		// listed and restored: deleting its row deletes its backup records
-		// with it (#1442 item 8, the rule of #1028: a part that keeps data
-		// goes only with its app). Only its data on the server goes.
+		// A part with restore points is kept whole, stopped, with its data
+		// (#1442 item 8): deleting its row deletes its backup records with
+		// it, and the rule of #1028 is that a part that keeps data goes only
+		// with its app. Removing only its data leaves a part that any deploy,
+		// move or backup would bring back empty (review of #1532), so its data
+		// stays too.
 		var points bool
 		if err := d.Pool.QueryRow(ctx, `select exists (select 1 from backup_runs where service_id = $1 and status = 'succeeded' and part <> 'settings')`,
 			w.det.Part).Scan(&points); err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		// Only a part still held stopped: one started again since is the
-		// person's, and stays.
-		var gone int64
-		var err error
-		if points {
-			gone, err = d.keepConvertedPart(ctx, w)
-		} else {
-			var tag pgconn.CommandTag
-			tag, err = d.Pool.Exec(ctx, `delete from services where id = $1 and workspace_id = $2 and coalesce((settings->>'paused')::boolean, false)`, w.det.Part, w.ws)
-			gone = tag.RowsAffected()
-		}
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		summary := fmt.Sprintf("%s, kept stopped for 30 days after it became the managed database %s, was removed with its data.", w.det.PartName, w.det.NewName)
-		if points {
-			summary = fmt.Sprintf("%s's data, kept for 30 days after it became the managed database %s, was removed from the server. "+
-				"The part stays stopped so its backups can still be restored; it goes with its app.", w.det.PartName, w.det.NewName)
-		}
-		if gone == 0 {
-			summary = fmt.Sprintf("%s was kept: it was started again after it became the managed database %s.", w.det.PartName, w.det.NewName)
-		} else {
+		var summary string
+		switch {
+		case points:
+			summary = fmt.Sprintf("%s is kept stopped with its data after it became the managed database %s: it has restore points, "+
+				"and a part that keeps data goes only with its app.", w.det.PartName, w.det.NewName)
+		default:
+			// Only a part still held stopped: one started again since is
+			// the person's, and stays.
+			tag, err := d.Pool.Exec(ctx, `delete from services where id = $1 and workspace_id = $2 and coalesce((settings->>'paused')::boolean, false)`, w.det.Part, w.ws)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if tag.RowsAffected() == 0 {
+				summary = fmt.Sprintf("%s was kept: it was started again after it became the managed database %s.", w.det.PartName, w.det.NewName)
+				break
+			}
+			summary = fmt.Sprintf("%s, kept stopped for 30 days after it became the managed database %s, was removed with its data.", w.det.PartName, w.det.NewName)
 			_ = d.push(ctx, w.det.Server)
 			d.waitStopped(ctx, w.det.Server, []uuid.UUID{w.det.Part})
 			d.removeVolumes(ctx, w.ws, w.det.Server, w.det.OldVolumes)
@@ -553,41 +548,4 @@ func (d *Deps) CleanConverted(ctx context.Context, now time.Time) error {
 			TargetKind: "service", TargetID: w.det.Part.String(), Summary: summary})
 	}
 	return errors.Join(errs...)
-}
-
-// keepConvertedPart readies a converted part that has restore points for
-// its data to go, in one transaction under its row lock, so a Start in the
-// meantime either comes first (the part is kept whole) or is refused
-// (review of #1532): it must still be held stopped; it leaves its backup
-// plans and its queued runs are skipped, or a nightly backup would mount
-// its volumes, so make them again empty, and keep empty restore points that
-// retention then trades for the real ones; and it is marked as having no
-// data (DataRemoved), so it never runs again until a restore gives it
-// data. It answers 1 when the part is readied, 0 when it was started again.
-func (d *Deps) keepConvertedPart(ctx context.Context, w *convertWork) (int64, error) {
-	tx, err := d.Pool.Begin(ctx)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	var held bool
-	err = tx.QueryRow(ctx, `select coalesce((settings->>'paused')::boolean, false) from services where id = $1 and workspace_id = $2 for update`,
-		w.det.Part, w.ws).Scan(&held)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && !held {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, err
-	}
-	for _, q := range []string{
-		`delete from service_backup where service_id = $1`,
-		`update backup_runs set status = 'skipped', reason = 'its data was removed after its conversion', finished_at = now() where service_id = $1 and status = 'queued'`,
-		`update services set settings = settings || '{"dataRemoved": true}',
-			live_settings = case when live_settings is null then null else live_settings || '{"dataRemoved": true}' end where id = $1`,
-	} {
-		if _, err := tx.Exec(ctx, q, w.det.Part); err != nil {
-			return 0, err
-		}
-	}
-	return 1, tx.Commit(ctx)
 }

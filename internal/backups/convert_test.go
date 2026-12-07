@@ -458,10 +458,11 @@ func TestConvertGivesEveryAppADatabase(t *testing.T) {
 	}
 }
 
-// #1442 item 8: an old part with restore points keeps its row after 30
-// days, stopped, so its backups can still be listed and restored; only its
-// data on the server goes.
-func TestConvertedPartWithBackupsKeepsThem(t *testing.T) {
+// #1442 item 8: an old part with restore points is kept whole after 30
+// days, stopped, with its data and its backup plan: deleting its row would
+// delete its backup records, and removing only its data would leave a part
+// a deploy, move or backup brings back empty (review of #1532).
+func TestConvertedPartWithBackupsIsKeptWhole(t *testing.T) {
 	c := newConvertWorld(t)
 	ctx := context.Background()
 	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
@@ -469,25 +470,17 @@ func TestConvertedPartWithBackupsKeepsThem(t *testing.T) {
 	if state, reason := c.run(t); state != "passed" {
 		t.Fatalf("%s: %s", state, reason)
 	}
-	storage := uuid.Must(uuid.NewV7())
-	if _, err := c.pool.Exec(ctx, `insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed)
-		values ($1, $2, 'R2', 'https://abc.r2.cloudflarestorage.com', 'b', 'k', '\x00')`, storage, c.ws); err != nil {
-		t.Fatal(err)
-	}
-	run := uuid.Must(uuid.NewV7())
-	if _, err := c.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, part, status, snapshot_id, finished_at)
-		values ($1, $2, $3, $4, 'volumes', 'succeeded', 'snap1', now())`, run, c.ws, c.part, storage); err != nil {
-		t.Fatal(err)
-	}
-	// It follows a nightly plan, with a run queued (review of #1532).
-	policy, queued := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	storage, policy, run := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	for _, q := range []struct {
 		sql  string
 		args []any
 	}{
+		{`insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed)
+			values ($1, $2, 'R2', 'https://abc.r2.cloudflarestorage.com', 'b', 'k', '\x00')`, []any{storage, c.ws}},
+		{`insert into backup_runs (id, workspace_id, service_id, storage_id, part, status, snapshot_id, finished_at)
+			values ($1, $2, $3, $4, 'volumes', 'succeeded', 'snap1', now())`, []any{run, c.ws, c.part, storage}},
 		{`insert into backup_policies (id, workspace_id, name, every, keep_daily) values ($1, $2, 'Nightly', 'day', 7)`, []any{policy, c.ws}},
 		{`insert into service_backup (service_id, policy_id, parts) values ($1, $2, array['volumes', 'settings'])`, []any{c.part, policy}},
-		{`insert into backup_runs (id, workspace_id, service_id, storage_id, part, status) values ($1, $2, $3, $4, 'volumes', 'queued')`, []any{queued, c.ws, c.part, storage}},
 	} {
 		if _, err := c.pool.Exec(ctx, q.sql, q.args...); err != nil {
 			t.Fatal(err)
@@ -496,26 +489,17 @@ func TestConvertedPartWithBackupsKeepsThem(t *testing.T) {
 	if err := c.d.CleanConverted(ctx, time.Now().Add(31*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	var parts, runs int
-	_ = c.pool.QueryRow(ctx, `select count(*) from services where id = $1`, c.part).Scan(&parts)
+	var parts, runs, plans int
+	var paused bool
+	_ = c.pool.QueryRow(ctx, `select count(*), coalesce(bool_and((settings->>'paused')::boolean), false) from services where id = $1`, c.part).Scan(&parts, &paused)
 	_ = c.pool.QueryRow(ctx, `select count(*) from backup_runs where id = $1`, run).Scan(&runs)
-	if parts != 1 || runs != 1 {
-		t.Fatalf("after 30 days: %d parts, %d restore points, want 1 and 1", parts, runs)
-	}
-	// No more backups of it: they would make its volumes again, empty,
-	// and keep empty points that retention trades for the real ones.
-	var plans int
-	var queuedNow string
-	var noData bool
 	_ = c.pool.QueryRow(ctx, `select count(*) from service_backup where service_id = $1`, c.part).Scan(&plans)
-	_ = c.pool.QueryRow(ctx, `select status from backup_runs where id = $1`, queued).Scan(&queuedNow)
-	_ = c.pool.QueryRow(ctx, `select coalesce((settings->>'dataRemoved')::boolean, false) from services where id = $1`, c.part).Scan(&noData)
-	if plans != 0 || queuedNow != "skipped" || !noData {
-		t.Fatalf("after 30 days: %d plans, queued run %s, data removed %v", plans, queuedNow, noData)
+	if parts != 1 || !paused || runs != 1 || plans != 1 {
+		t.Fatalf("after 30 days: %d parts (paused %v), %d restore points, %d plans; want it all kept", parts, paused, runs, plans)
 	}
 	var summary string
 	if err := c.pool.QueryRow(ctx, `select summary from activity where workspace_id = $1 and action = 'database.convert' order by id desc limit 1`, c.ws).Scan(&summary); err != nil ||
-		!strings.Contains(summary, "backups can still be restored") {
+		!strings.Contains(summary, "is kept stopped with its data") {
 		t.Fatalf("activity = %q %v", summary, err)
 	}
 	var cleaned bool

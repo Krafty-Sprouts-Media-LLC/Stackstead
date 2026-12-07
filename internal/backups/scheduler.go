@@ -230,10 +230,6 @@ type attached struct {
 	// stopped is a database held stopped (#1034): nothing runs to copy,
 	// and its data cannot change until it starts again.
 	stopped bool
-	// noData is a part whose data Stackstead removed after its conversion
-	// (#1442 item 8): backing it up would mount its volumes, so make them
-	// again empty, and keep empty restore points. Nothing of it is backed up.
-	noData bool
 	// moving is a part of an environment a move has locked (#546): no
 	// scheduled backups until the move ends.
 	moving bool
@@ -242,7 +238,6 @@ type attached struct {
 func (s *Scheduler) attachments(ctx context.Context, ws *uuid.UUID, service *uuid.UUID) ([]attached, error) {
 	rows, err := s.d.Pool.Query(ctx, `select b.service_id, s.workspace_id, s.environment_id, coalesce(e.server_id, '00000000-0000-0000-0000-000000000000'),
 			s.name, s.kind, coalesce(jsonb_array_length(s.settings->'volumes'), 0), b.parts, (s.kind = 'database' and coalesce((s.settings->>'paused')::boolean, false)),
-			coalesce((s.settings->>'dataRemoved')::boolean, false),
 			not `+moves.NotMovingSQL("s.environment_id")+`, `+policyCols+`
 		from service_backup b join services s on s.id = b.service_id join environments e on e.id = s.environment_id
 		join backup_policies p on p.id = b.policy_id
@@ -254,7 +249,7 @@ func (s *Scheduler) attachments(ctx context.Context, ws *uuid.UUID, service *uui
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (attached, error) {
 		var a attached
 		p := &a.policy
-		err := r.Scan(&a.service, &a.ws, &a.env, &a.server, &a.name, &a.kind, &a.volumes, &a.parts, &a.stopped, &a.noData, &a.moving,
+		err := r.Scan(&a.service, &a.ws, &a.env, &a.server, &a.name, &a.kind, &a.volumes, &a.parts, &a.stopped, &a.moving,
 			&p.ID, &p.WorkspaceID, &p.Name, &p.Every, &p.Hours, &p.At, &p.At2, &p.Days, &p.MonthDay, &p.KeepHourly, &p.KeepDaily, &p.KeepWeekly, &p.KeepMonthly, &p.IsDefault, &p.StorageIDs)
 		return a, err
 	})
@@ -264,9 +259,6 @@ func (s *Scheduler) attachments(ctx context.Context, ws *uuid.UUID, service *uui
 // volumes to copy.
 func (a attached) wanted() []string {
 	var out []string
-	if a.noData {
-		return nil
-	}
 	for _, p := range a.parts {
 		if p == PartVolumes && (a.kind == "database" || a.volumes == 0) {
 			continue

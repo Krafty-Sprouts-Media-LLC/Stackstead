@@ -54,9 +54,7 @@ func labels(s services.Service) map[string]string {
 // wanted reports whether a deployed service should run: one held stopped
 // (Paused) is left out, so its server removes its containers.
 func wanted(s services.Service) bool {
-	// One whose data was removed after its conversion never runs again:
-	// it would start empty (#1442 item 8).
-	return s.LiveSettings == nil || !s.LiveSettings.Paused && !s.LiveSettings.DataRemoved
+	return s.LiveSettings == nil || !s.LiveSettings.Paused
 }
 
 // toDesired turns a service's settings, image and resolved variables into
