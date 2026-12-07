@@ -476,8 +476,22 @@ func TestConvertedPartWithBackupsKeepsThem(t *testing.T) {
 	}
 	run := uuid.Must(uuid.NewV7())
 	if _, err := c.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, part, status, snapshot_id, finished_at)
-		values ($1, $2, $3, $4, 'database', 'succeeded', 'snap1', now())`, run, c.ws, c.part, storage); err != nil {
+		values ($1, $2, $3, $4, 'volumes', 'succeeded', 'snap1', now())`, run, c.ws, c.part, storage); err != nil {
 		t.Fatal(err)
+	}
+	// It follows a nightly plan, with a run queued (review of #1532).
+	policy, queued := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into backup_policies (id, workspace_id, name, every, keep_daily) values ($1, $2, 'Nightly', 'day', 7)`, []any{policy, c.ws}},
+		{`insert into service_backup (service_id, policy_id, parts) values ($1, $2, array['volumes', 'settings'])`, []any{c.part, policy}},
+		{`insert into backup_runs (id, workspace_id, service_id, storage_id, part, status) values ($1, $2, $3, $4, 'volumes', 'queued')`, []any{queued, c.ws, c.part, storage}},
+	} {
+		if _, err := c.pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := c.d.CleanConverted(ctx, time.Now().Add(31*24*time.Hour)); err != nil {
 		t.Fatal(err)
@@ -487,6 +501,17 @@ func TestConvertedPartWithBackupsKeepsThem(t *testing.T) {
 	_ = c.pool.QueryRow(ctx, `select count(*) from backup_runs where id = $1`, run).Scan(&runs)
 	if parts != 1 || runs != 1 {
 		t.Fatalf("after 30 days: %d parts, %d restore points, want 1 and 1", parts, runs)
+	}
+	// No more backups of it: they would make its volumes again, empty,
+	// and keep empty points that retention trades for the real ones.
+	var plans int
+	var queuedNow string
+	var noData bool
+	_ = c.pool.QueryRow(ctx, `select count(*) from service_backup where service_id = $1`, c.part).Scan(&plans)
+	_ = c.pool.QueryRow(ctx, `select status from backup_runs where id = $1`, queued).Scan(&queuedNow)
+	_ = c.pool.QueryRow(ctx, `select coalesce((settings->>'dataRemoved')::boolean, false) from services where id = $1`, c.part).Scan(&noData)
+	if plans != 0 || queuedNow != "skipped" || !noData {
+		t.Fatalf("after 30 days: %d plans, queued run %s, data removed %v", plans, queuedNow, noData)
 	}
 	var summary string
 	if err := c.pool.QueryRow(ctx, `select summary from activity where workspace_id = $1 and action = 'database.convert' order by id desc limit 1`, c.ws).Scan(&summary); err != nil ||
