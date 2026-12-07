@@ -457,3 +457,53 @@ func TestConvertGivesEveryAppADatabase(t *testing.T) {
 		t.Fatalf("err = %v, want shop refused for having no database", err)
 	}
 }
+
+// #1442 item 8: an old part with restore points is kept whole after 30
+// days, stopped, with its data and its backup plan: deleting its row would
+// delete its backup records, and removing only its data would leave a part
+// a deploy, move or backup brings back empty (review of #1532).
+func TestConvertedPartWithBackupsIsKeptWhole(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	if state, reason := c.run(t); state != "passed" {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	storage, policy, run := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed)
+			values ($1, $2, 'R2', 'https://abc.r2.cloudflarestorage.com', 'b', 'k', '\x00')`, []any{storage, c.ws}},
+		{`insert into backup_runs (id, workspace_id, service_id, storage_id, part, status, snapshot_id, finished_at)
+			values ($1, $2, $3, $4, 'volumes', 'succeeded', 'snap1', now())`, []any{run, c.ws, c.part, storage}},
+		{`insert into backup_policies (id, workspace_id, name, every, keep_daily) values ($1, $2, 'Nightly', 'day', 7)`, []any{policy, c.ws}},
+		{`insert into service_backup (service_id, policy_id, parts) values ($1, $2, array['volumes', 'settings'])`, []any{c.part, policy}},
+	} {
+		if _, err := c.pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.d.CleanConverted(ctx, time.Now().Add(31*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var parts, runs, plans int
+	var paused bool
+	_ = c.pool.QueryRow(ctx, `select count(*), coalesce(bool_and((settings->>'paused')::boolean), false) from services where id = $1`, c.part).Scan(&parts, &paused)
+	_ = c.pool.QueryRow(ctx, `select count(*) from backup_runs where id = $1`, run).Scan(&runs)
+	_ = c.pool.QueryRow(ctx, `select count(*) from service_backup where service_id = $1`, c.part).Scan(&plans)
+	if parts != 1 || !paused || runs != 1 || plans != 1 {
+		t.Fatalf("after 30 days: %d parts (paused %v), %d restore points, %d plans; want it all kept", parts, paused, runs, plans)
+	}
+	var summary string
+	if err := c.pool.QueryRow(ctx, `select summary from activity where workspace_id = $1 and action = 'database.convert' order by id desc limit 1`, c.ws).Scan(&summary); err != nil ||
+		!strings.Contains(summary, "is kept stopped with its data") {
+		t.Fatalf("activity = %q %v", summary, err)
+	}
+	var cleaned bool
+	if err := c.pool.QueryRow(ctx, `select cleaned_at is not null from mysql_conversions where workspace_id = $1`, c.ws).Scan(&cleaned); err != nil || !cleaned {
+		t.Fatal("not marked cleaned", err)
+	}
+}

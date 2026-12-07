@@ -156,7 +156,7 @@ func (d *Deps) RunConvert(ctx context.Context, st databases.ConvertStart) {
 		st.RunID, state, step, reason, w.det, kept); err != nil {
 		d.logf("backups: could not record a conversion: %v", err)
 	}
-	summary := fmt.Sprintf("%s is now the managed database %s. Its apps run on it; %s is kept, stopped, with its data for 30 days, then removed.",
+	summary := fmt.Sprintf("%s is now the managed database %s. Its apps run on it; %s is kept, stopped, with its data: removed after 30 days if it has no backups, otherwise kept until its app is deleted.",
 		w.det.PartName, w.det.NewName, w.det.PartName)
 	if state == "failed" {
 		summary = fmt.Sprintf("Making %s a managed database failed at %s: %s Nothing was changed: its apps run on %s as before.",
@@ -472,7 +472,7 @@ func (d *Deps) ConvertLeftovers(ctx context.Context) {
 		if w.det.Switched {
 			_ = w.finish(ctx)
 			state, kept = "passed", d.now().Add(databases.KeepConvertedFor)
-			summary = fmt.Sprintf("%s is now the managed database %s: the control server restarted after the switch, and the conversion was finished. %s is kept, stopped, for 30 days.",
+			summary = fmt.Sprintf("%s is now the managed database %s: the control server restarted after the switch, and the conversion was finished. %s is kept, stopped, with its data: removed after 30 days if it has no backups, otherwise kept until its app is deleted.",
 				w.det.PartName, w.det.NewName, w.det.PartName)
 		} else {
 			reason = w.undo(ctx, "Stopped before it finished: the control server restarted. Try again.")
@@ -506,17 +506,39 @@ func (d *Deps) CleanConverted(ctx context.Context, now time.Time) error {
 	rows.Close()
 	var errs []error
 	for _, w := range all {
-		// Only a part still held stopped: one started again since is the
-		// person's, and stays.
-		tag, err := d.Pool.Exec(ctx, `delete from services where id = $1 and workspace_id = $2 and coalesce((settings->>'paused')::boolean, false)`, w.det.Part, w.ws)
-		if err != nil {
+		// A part with restore points is kept whole, stopped, with its data
+		// (#1442 item 8): deleting its row deletes its backup records with
+		// it, and the rule of #1028 is that a part that keeps data goes only
+		// with its app. Removing only its data leaves a part that any deploy,
+		// move or backup would bring back empty (review of #1532), so its data
+		// stays too.
+		var points, held bool
+		if err := d.Pool.QueryRow(ctx, `select exists (select 1 from backup_runs where service_id = $1 and status = 'succeeded' and part <> 'settings'),
+			exists (select 1 from services where id = $1 and coalesce((settings->>'paused')::boolean, false))`,
+			w.det.Part).Scan(&points, &held); err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		summary := fmt.Sprintf("%s, kept stopped for 30 days after it became the managed database %s, was removed with its data.", w.det.PartName, w.det.NewName)
-		if tag.RowsAffected() == 0 {
+		var summary string
+		switch {
+		case points && !held:
 			summary = fmt.Sprintf("%s was kept: it was started again after it became the managed database %s.", w.det.PartName, w.det.NewName)
-		} else {
+		case points:
+			summary = fmt.Sprintf("%s is kept stopped with its data after it became the managed database %s: it has restore points, "+
+				"and a part that keeps data goes only with its app.", w.det.PartName, w.det.NewName)
+		default:
+			// Only a part still held stopped: one started again since is
+			// the person's, and stays.
+			tag, err := d.Pool.Exec(ctx, `delete from services where id = $1 and workspace_id = $2 and coalesce((settings->>'paused')::boolean, false)`, w.det.Part, w.ws)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if tag.RowsAffected() == 0 {
+				summary = fmt.Sprintf("%s was kept: it was started again after it became the managed database %s.", w.det.PartName, w.det.NewName)
+				break
+			}
+			summary = fmt.Sprintf("%s, kept stopped for 30 days after it became the managed database %s, was removed with its data.", w.det.PartName, w.det.NewName)
 			_ = d.push(ctx, w.det.Server)
 			d.waitStopped(ctx, w.det.Server, []uuid.UUID{w.det.Part})
 			d.removeVolumes(ctx, w.ws, w.det.Server, w.det.OldVolumes)
