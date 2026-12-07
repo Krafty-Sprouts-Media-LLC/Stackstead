@@ -27,6 +27,14 @@ func TestDeployToTheControlMachineNeedsAnAdminsWord(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.eng = e
+	// The same refusal for the server itself, for a move, an import or a
+	// restore onto it (#1462).
+	if err := e.MayDeployServer(ctx, f.pool, server); err == nil || !strings.Contains(err.Error(), "the machine the control server itself runs on") {
+		t.Fatalf("MayDeployServer for the control machine = %v", err)
+	}
+	if err := e.MayDeployServer(ctx, f.pool, uuid.Must(uuid.NewV7())); err != nil {
+		t.Fatalf("MayDeployServer for another server = %v", err)
+	}
 	req := deploys.Request{ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerDashboard, WorkspaceID: f.ws, Actor: dev}
 	_, err = e.Deploy(ctx, req)
 	if err == nil || !strings.Contains(err.Error(), "the machine the control server itself runs on") || !strings.Contains(err.Error(), "instance admin") {

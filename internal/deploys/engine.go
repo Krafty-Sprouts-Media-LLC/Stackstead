@@ -683,11 +683,28 @@ func (e *Engine) controlApps(ctx context.Context, q db.Querier, env uuid.UUID) e
 		return nil
 	}
 	var server uuid.UUID
-	var name string
-	var allowed bool
-	err := q.QueryRow(ctx, `select s.id, s.name, s.control_apps from environments e join servers s on s.id = e.server_id where e.id = $1`, env).Scan(&server, &name, &allowed)
+	err := q.QueryRow(ctx, `select server_id from environments where id = $1 and server_id is not null`, env).Scan(&server)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // no server yet: other checks say so
+	}
+	if err != nil {
+		return err
+	}
+	return e.MayDeployServer(ctx, q, server)
+}
+
+// MayDeployServer is the same refusal for a server an app would be put on
+// another way than a deploy: moved there, imported there, or a deleted app
+// restored there (#1462). nil, or why not, in words for the person.
+func (e *Engine) MayDeployServer(ctx context.Context, q db.Querier, server uuid.UUID) error {
+	if e.d.ControlMachine == nil {
+		return nil
+	}
+	var name string
+	var allowed bool
+	err := q.QueryRow(ctx, `select name, control_apps from servers where id = $1`, server).Scan(&name, &allowed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
 	}
 	if err != nil {
 		return err

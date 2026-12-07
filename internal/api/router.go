@@ -484,7 +484,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		s.mountAlerts(h)
 	}
 	if d.Imports != nil {
-		importer.RegisterActions(d.Actions, importer.Deps{Box: d.Box, HTTP: d.Imports.HTTP, Runner: d.Imports, Automatic: d.Automatic})
+		importer.RegisterActions(d.Actions, importer.Deps{Box: d.Box, HTTP: d.Imports.HTTP, Runner: d.Imports, Automatic: d.Automatic, MayDeployServer: mayDeployServer(d.Engine)})
 		s.mountImports(h)
 	}
 	if d.Servers != nil {
@@ -547,4 +547,13 @@ func (s *server) setCookie(w http.ResponseWriter, token string) {
 func (s *server) clearCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: auth.CookieName, Value: "", Path: "/", HttpOnly: true, Secure: s.secure(),
 		SameSite: http.SameSiteLaxMode, MaxAge: -1})
+}
+
+// mayDeployServer is the engine's check for a server apps would be put on,
+// or none when there is no engine (tests).
+func mayDeployServer(e *deploys.Engine) func(ctx context.Context, q db.Querier, server uuid.UUID) error {
+	if e == nil {
+		return nil
+	}
+	return e.MayDeployServer
 }

@@ -160,6 +160,14 @@ func (d *Deps) startMove(ctx context.Context, q db.Querier, in MoveInput) (uuid.
 	if from == nil || *from == in.To {
 		return uuid.Nil, actions.Invalid("It runs there already, or on no server yet.")
 	}
+	// Not onto the control server's own machine unless an instance admin
+	// allowed apps there: a move must not be a way round that (#1462).
+	if d.MayDeployServer == nil {
+		return uuid.Nil, errors.New("moves are not set up on this control server")
+	}
+	if err := d.MayDeployServer(ctx, q, in.To); err != nil {
+		return uuid.Nil, err
+	}
 	if in.StorageID == uuid.Nil {
 		return uuid.Nil, actions.Invalid("The move has no backup storage to travel through. Check the move again.")
 	}
