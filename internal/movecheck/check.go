@@ -177,7 +177,7 @@ func (c *Checker) Check(ctx context.Context, ws, env, to uuid.UUID) (Report, err
 	// warning, not a refusal, as B may be reached another way (#1434 item 2).
 	if net.ParseIP(toIP) == nil {
 		r.Warnings = append(r.Warnings, r.ToName+" has no public address, so "+r.FromName+" cannot forward visitors to it after the switch. "+
-			"Visitors whose DNS still points at "+r.FromName+" get no answer until it points at "+r.ToName+".")
+			"Visitors whose DNS still points at "+r.FromName+" reach no app until it points at "+r.ToName+".")
 	}
 
 	// Room on B.
