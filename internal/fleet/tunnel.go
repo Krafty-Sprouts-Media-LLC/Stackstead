@@ -5,9 +5,11 @@
 package fleet
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -63,6 +65,44 @@ type Stream struct {
 	reason string
 	used   chan struct{}
 	opened time.Time // when it was asked for, to tell which connection carried it
+	// What the open tunnels list says of it (#116): the database part it
+	// reaches, who opened it and from where. label and from are set by
+	// Describe, under t.mu.
+	service string
+	label   string
+	from    string
+}
+
+// OpenTunnel is one open tunnel as the list of a database's open tunnels
+// says it (#116). Owner is the person's id, for showing a person only
+// their own.
+type OpenTunnel struct {
+	ID       uint32    `json:"id"`
+	Owner    string    `json:"-"`
+	By       string    `json:"by"`
+	From     string    `json:"from"`
+	OpenedAt time.Time `json:"openedAt"`
+}
+
+// Describe says who opened s and from where, for the list of open tunnels.
+func (s *Stream) Describe(label, from string) {
+	s.t.mu.Lock()
+	defer s.t.mu.Unlock()
+	s.label, s.from = label, from
+}
+
+// OpenTo lists the tunnels open now to a database part, oldest first.
+func (t *Tunnels) OpenTo(serviceID string) []OpenTunnel {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := []OpenTunnel{}
+	for _, s := range t.streams {
+		if s.service == serviceID {
+			out = append(out, OpenTunnel{ID: s.id, Owner: s.owner, By: s.label, From: s.from, OpenedAt: s.opened})
+		}
+	}
+	slices.SortFunc(out, func(a, b OpenTunnel) int { return cmp.Compare(a.ID, b.ID) })
+	return out
 }
 
 // ErrClosed means the tunnel has ended.
@@ -83,7 +123,7 @@ func (t *Tunnels) Open(ctx context.Context, server uuid.UUID, serviceID string, 
 	}
 	t.next++
 	id := t.next
-	s := &Stream{t: t, id: id, server: server, owner: owner, in: proto.NewQueue(proto.TunnelQueueMax), send: proto.NewWindow(proto.TunnelWindow), done: make(chan struct{}), used: make(chan struct{}, 1), opened: time.Now()}
+	s := &Stream{t: t, id: id, server: server, owner: owner, in: proto.NewQueue(proto.TunnelQueueMax), send: proto.NewWindow(proto.TunnelWindow), done: make(chan struct{}), used: make(chan struct{}, 1), opened: time.Now(), service: serviceID}
 	t.streams[id] = s
 	t.mu.Unlock()
 	if err := t.hub.Send(ctx, server, proto.TypeTunnelOpen, proto.TunnelOpen{StreamID: id, ServiceID: serviceID, Port: port, Window: proto.TunnelWindow}); err != nil {

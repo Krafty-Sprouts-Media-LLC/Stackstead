@@ -61,6 +61,13 @@ async function routes(page) {
 const ON = '[data-v7="d7-row"][aria-pressed="true"]'
 
 /** Picks a deploy by its time: the drawing by its id, the live page by its line. */
+/**
+ * #842: every event time is written by when(), as the drawing's own when() (app.js) writes it ("today 21:20");
+ * this page of the drawing has its times typed by hand in 12-hour form ("9:20 PM"). Rows are picked by the 24-hour time.
+ */
+const TIMES =
+	'every event time is written as the drawing’s own when() writes it (today 21:20, #842); this page’s drawing types its times by hand as 9:20 PM'
+
 const pick = (id, when) => ({
 	prepareDraw: (p) => p.click(`.d7-row[data-a="${id}"]`),
 	prepareLive: (p) => p.locator('[data-v7="d7-row"]', { hasText: when }).first().click(),
@@ -183,7 +190,7 @@ export const deployments = {
 		},
 		{
 			name: 'failed',
-			...pick('d3', '8:42 PM'),
+			...pick('d3', '20:42'),
 			elements: [
 				{ name: 'd7-row', draw: '.d7-row.on', live: ON },
 				...detail,
@@ -195,7 +202,7 @@ export const deployments = {
 		},
 		{
 			name: 'partly',
-			...pick('d5', '9:15 PM'),
+			...pick('d5', '21:15'),
 			elements: [
 				{ name: 'd7-row', draw: '.d7-row.on', live: ON },
 				...detail,
@@ -205,7 +212,7 @@ export const deployments = {
 		},
 		{
 			name: 'rolled-back',
-			...pick('d6', '9:20 PM'),
+			...pick('d6', '21:20'),
 			elements: [
 				{ name: 'd7-row', draw: '.d7-row.on', live: ON },
 				...detail,
@@ -214,7 +221,7 @@ export const deployments = {
 		},
 		{
 			name: 'built',
-			...pick('d2', '8:05 PM'),
+			...pick('d2', '20:05'),
 			elements: [
 				{ name: 'd7-row', draw: '.d7-row.on', live: ON },
 				{ name: 'd7-msg', draw: '.d7-row.on .d7-ver .msg', live: `${ON} [data-v7="d7-msg"]` },
@@ -229,7 +236,7 @@ export const deployments = {
 				await p.click('.d7-detail:visible [data-act="d2Back"]')
 			},
 			prepareLive: async (p) => {
-				await p.locator('[data-v7="d7-row"]', { hasText: '9:15 PM' }).first().click()
+				await p.locator('[data-v7="d7-row"]', { hasText: '21:15' }).first().click()
 				await p.getByRole('button', { name: 'Roll back to this' }).first().click()
 			},
 			elements: [
@@ -263,6 +270,24 @@ export const deployments = {
 		},
 	],
 	deliberate: {
+		'd7-row @text': TIMES,
+		'd7-detail @text': TIMES,
+		'd7-dh @text': TIMES,
+		'd7-dm @text': TIMES,
+		'd7-why @text': TIMES,
+		'd7-dt @text': TIMES,
+		'd7-confirm @text': TIMES,
+		'd7-confirm-q @text': TIMES,
+		'd7 @text': TIMES,
+		'd7-top @text': TIMES,
+		'd7-now @text': TIMES,
+		'd7-now-v @text': TIMES,
+		'd7-since @text': TIMES,
+		'd7-grid @text': TIMES,
+		'd7-table @text': TIMES,
+		'd7-trig @text': TIMES,
+		'd7-trig-note @text': TIMES,
+		'd7-trig-td @text': TIMES,
 		'd7-by overflow-x':
 			"A person's email is longer than the By column (the drawing's names are short: You, Registry); it ends in … instead of running into At. Needs the owner's OK.",
 		'd7-by overflow-y': "The same: the cut-off text is clipped. Needs the owner's OK.",

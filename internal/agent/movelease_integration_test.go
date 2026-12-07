@@ -88,8 +88,9 @@ create function shop.add_order() returns int language sql security definer as 'i
 	if err != nil {
 		t.Fatal(err)
 	}
+	move := "m1"
 	job := func(op string) proto.JobResult {
-		return r.RunJob(ctx, proto.Job{ID: "j", Kind: proto.JobMoveQuiet, MoveQuiet: &proto.MoveQuietJob{MoveID: "m1", Op: op, App: "Shop", To: "B",
+		return r.RunJob(ctx, proto.Job{ID: "j", Kind: proto.JobMoveQuiet, MoveQuiet: &proto.MoveQuietJob{MoveID: move, Op: op, App: "Shop", To: "B",
 			ForMs:    (5 * time.Minute).Milliseconds(),
 			Postgres: []proto.MoveCheckPG{{Database: proto.DBRef{ServiceID: "db", Engine: "postgres", User: "shop", Name: "orders"}, Users: []string{"shop_web"}}},
 			Redis:    []proto.DBRef{{ServiceID: "cache", Engine: "valkey"}}}})
@@ -146,6 +147,7 @@ create function shop.add_order() returns int language sql security definer as 'i
 	// A table the part's user owns stops the arm, which gives everything back.
 	asOwner(`set session authorization shop_web; set role none; create table shop.mine (id int); reset session authorization;`)
 	before = asOwner(grantsNow)
+	move = "m2" // a move that ended here is never armed again
 	res = job(proto.MoveQuietArm)
 	if res.OK || len(res.MoveQuiet.Owned) == 0 || !strings.HasSuffix(res.MoveQuiet.Owned[0].Object, "mine") {
 		t.Fatalf("arm with an owned table: %s %+v", res.Message, res.MoveQuiet)

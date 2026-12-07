@@ -20,6 +20,7 @@ import { DatabaseConnect } from '@/routes/apps/part/database/Connect'
 import { GoingBack } from '@/routes/apps/part/database/GoingBack'
 import { InsidePanel } from '@/routes/apps/part/database/Inside'
 import { DatabaseNumbers } from '@/routes/apps/part/database/Numbers'
+import { mysqlLike } from '@/routes/apps/part/database/queries'
 import { UpdateLine } from '@/routes/apps/part/database/Update'
 import { UserLines } from '@/routes/apps/part/database/Users'
 import { useServiceLogs } from '@/routes/apps/part/Logs'
@@ -89,8 +90,12 @@ export function PartPanel({
 	const [inside, setInside] = useState(false)
 	// PostgreSQL only: Redis's Terminal opens redis-cli. Admins and owners,
 	// and developers where an admin allowed it (the server says which).
-	const canLook = part.kind === 'database' && part.role === 'database' && developer
 	const db = part.kind === 'database'
+	// PostgreSQL's own tools (Look inside, where time goes, going back to a
+	// second, updates offered); MariaDB and MySQL have Users, Backups,
+	// Numbers, Terminal, Memory & CPU and Settings (decision 0020).
+	const pg = db && part.role === 'database' && !mysqlLike(part.engine)
+	const canLook = pg && developer
 	const name = encodeURIComponent(part.name) + (env ? `&env=${encodeURIComponent(env)}` : '')
 	const tab = (t: string) => `/${ws}/apps/${app}/${t}?part=${name}`
 	const all: [string, string, boolean][] = db
@@ -199,12 +204,12 @@ export function PartPanel({
 					<p className="text-ui">{part.public ? part.domains.join(', ') : 'No, only by the app’s parts'}</p>
 				</div>
 			</div>
-			{db && <DatabaseNumbers ws={ws} id={part.id} redis={part.role === 'cache'} admin={admin} />}
+			{db && (
+				<DatabaseNumbers ws={ws} id={part.id} redis={part.role === 'cache'} statements={pg} admin={admin} />
+			)}
 			{db && <UpdateLine ws={ws} id={part.id} name={part.name} redis={part.role === 'cache'} admin={admin} />}
 			{db && part.role === 'database' && <UserLines ws={ws} id={part.id} />}
-			{db && part.role === 'database' && (
-				<GoingBack ws={ws} id={part.id} developer={developer} admin={admin} />
-			)}
+			{pg && <GoingBack ws={ws} id={part.id} developer={developer} admin={admin} />}
 			{(address || db) && (
 				<div className="mt-3.5 flex flex-wrap items-center gap-2 text-note">
 					{address && <span className="text-ink-3">From the app’s parts</span>}
@@ -221,7 +226,7 @@ export function PartPanel({
 							<CopyIcon className="size-3.5 text-ink-3" aria-hidden="true" />
 						</button>
 					)}
-					{db && (
+					{db && !mysqlLike(part.engine) && (
 						<button
 							type="button"
 							aria-expanded={connecting}

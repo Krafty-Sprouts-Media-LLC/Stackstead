@@ -1,5 +1,6 @@
 // New managed database in an environment: PostgreSQL 16, 17 or 18 (optionally
-// with pgvector), Redis 8 or Valkey 9 (#864), from internal/databases. It is created empty and
+// with pgvector), MariaDB 12.3 or 11.8 and MySQL 8.4 (decision 0020), Redis 8
+// or Valkey 9 (#864), from internal/databases. It is created empty and
 // staged: it starts with the environment's next deploy. Owners and admins
 // only (database.create).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -25,7 +26,14 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
 import { partHref } from '@/routes/apps/PartChoice'
-import { type Engine, POSTGRES_VERSIONS, redisLike } from '@/routes/apps/part/database/queries'
+import {
+	type Engine,
+	MARIADB_NEW_VERSIONS,
+	MYSQL_VERSIONS,
+	mysqlLike,
+	POSTGRES_VERSIONS,
+	redisLike,
+} from '@/routes/apps/part/database/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const POLICIES = [
@@ -43,6 +51,15 @@ const PERSISTENCE: [string, string, string][] = [
 	['aof', 'Every write (aof)', 'Nothing is lost, a little slower.'],
 	['none', 'None', 'A restart empties it: a cache.'],
 ]
+
+/** The version an engine starts at when it is chosen: the newest offered. */
+const FIRST_VERSION: Record<Engine, string> = {
+	postgres: '18',
+	redis: '8',
+	valkey: '9',
+	mariadb: MARIADB_NEW_VERSIONS[0],
+	mysql: MYSQL_VERSIONS[0],
+}
 
 /** A row of radio choices, each with a visible label that is also its accessible name. */
 export function Choices({
@@ -128,16 +145,18 @@ export function NewDatabaseDialog({
 			const body =
 				engine === 'postgres'
 					? { name: name.trim(), engine, version, extensions: vector ? ['pgvector'] : [] }
-					: {
-							name: name.trim(),
-							engine,
-							version: engine === 'valkey' ? '9' : '8',
-							redis: {
-								policy,
-								persistence,
-								...(Number(maxMb) > 0 ? { maxmemoryBytes: Math.round(Number(maxMb) * 1024 * 1024) } : {}),
-							},
-						}
+					: mysqlLike(engine)
+						? { name: name.trim(), engine, version }
+						: {
+								name: name.trim(),
+								engine,
+								version: engine === 'valkey' ? '9' : '8',
+								redis: {
+									policy,
+									persistence,
+									...(Number(maxMb) > 0 ? { maxmemoryBytes: Math.round(Number(maxMb) * 1024 * 1024) } : {}),
+								},
+							}
 			return api<{ id: string }>(`/api/v1/workspaces/${w.id}/environments/${target}/databases`, {
 				method: 'POST',
 				body,
@@ -228,10 +247,12 @@ export function NewDatabaseDialog({
 								value={engine}
 								onChange={(v) => {
 									setEngine(v as Engine)
-									setVersion(v === 'redis' ? '8' : v === 'valkey' ? '9' : '18')
+									setVersion(FIRST_VERSION[v as Engine])
 								}}
 								options={[
 									['postgres', 'PostgreSQL', 'Relational data: tables, queries and transactions.'],
+									['mariadb', 'MariaDB', 'For apps written for MySQL: WordPress and many PHP apps.'],
+									['mysql', 'MySQL', "Oracle's own MySQL, for apps that need it rather than MariaDB."],
 									['redis', 'Redis', "Redis Ltd's own in-memory store, for caches, queues and sessions."],
 									[
 										'valkey',
@@ -261,6 +282,16 @@ export function NewDatabaseDialog({
 									/>
 									With pgvector
 								</label>
+							</div>
+						) : mysqlLike(engine) ? (
+							<div className="grid gap-1.5">
+								<span className="font-medium">Version</span>
+								<Choices
+									label={engine === 'mysql' ? 'MySQL version' : 'MariaDB version'}
+									value={version}
+									onChange={setVersion}
+									options={(engine === 'mysql' ? MYSQL_VERSIONS : MARIADB_NEW_VERSIONS).map((v) => [v, v])}
+								/>
 							</div>
 						) : (
 							<>

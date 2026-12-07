@@ -420,6 +420,10 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 					return actions.Result{}, err
 				}
 				out["parts"], out["pairings"] = parts, Match(rep, parts)
+				// Names only, never values (#440).
+				if out["missingVariables"], err = MissingVariables(ctx, tx, d.Automatic, c.WorkspaceID, *m.IntoProjectID, rep); err != nil {
+					return actions.Result{}, err
+				}
 			}
 			return actions.Result{Output: out,
 				Activity: entry(m.ID, fmt.Sprintf("Read the Dokploy project: %d items", len(rep.Items)))}, nil
@@ -448,7 +452,13 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			if copied {
 				return actions.Result{}, actions.Invalid("This move has started copying into its app; its pairings cannot change now.")
 			}
-			if err := attachTo(ctx, tx, d.Box, m, rep, in.Pairings); err != nil {
+			var missing []string
+			if m.IntoProjectID != nil {
+				if missing, err = MissingVariables(ctx, tx, d.Automatic, c.WorkspaceID, *m.IntoProjectID, rep); err != nil {
+					return actions.Result{}, err
+				}
+			}
+			if err := attachTo(ctx, tx, d.Box, m, rep, in.Pairings, missing); err != nil {
 				return actions.Result{}, err
 			}
 			return actions.Result{Output: map[string]any{"projectId": m.IntoProjectID},

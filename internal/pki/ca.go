@@ -265,3 +265,57 @@ func (h *hostCerts) get() (*tls.Certificate, error) {
 	h.cert, h.key, h.until = &cert, key, time.Now().Add(portValidity)
 	return h.cert, nil
 }
+
+// ServerCertPEM is ServerCert for one name as PEM: the certificate with
+// the CA's after it, and its key. A proxy loads it as it is (#546: a moved
+// app's new server answers the forwarded leg with it).
+func (c *CA) ServerCertPEM(name string) (certPEM, keyPEM []byte, notAfter time.Time, err error) {
+	cert, err := c.ServerCert(name, []string{name})
+	if err != nil {
+		return nil, nil, time.Time{}, err
+	}
+	for _, der := range cert.Certificate {
+		certPEM = append(certPEM, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
+	if err != nil {
+		return nil, nil, time.Time{}, err
+	}
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil {
+		return nil, nil, time.Time{}, err
+	}
+	return certPEM, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), leaf.NotAfter, nil
+}
+
+// PEMCache keeps one ServerCertPEM per name, made again when less than 30
+// days are left, so the desired state it goes in does not change at each
+// push. Its zero value needs CA set.
+type PEMCache struct {
+	CA *CA
+	mu sync.Mutex
+	m  map[string]pemCert
+}
+
+type pemCert struct {
+	cert, key []byte
+	notAfter  time.Time
+}
+
+// Get is name's certificate and key.
+func (p *PEMCache) Get(name string) (certPEM, keyPEM []byte, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if c, ok := p.m[name]; ok && time.Until(c.notAfter) > 30*24*time.Hour {
+		return c.cert, c.key, nil
+	}
+	cert, key, notAfter, err := p.CA.ServerCertPEM(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	if p.m == nil {
+		p.m = map[string]pemCert{}
+	}
+	p.m[name] = pemCert{cert, key, notAfter}
+	return cert, key, nil
+}

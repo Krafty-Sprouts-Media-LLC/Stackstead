@@ -166,6 +166,7 @@ func apply(p *Proposal, edits []Part) error {
 // as the GitHub App.
 func RegisterActions(reg *actions.Registry, box *secrets.Box, r Reader) {
 	registerMailOffer(reg)
+	registerNotes(reg)
 	registerCancelNew(reg)
 	reg.Register(actions.Definition{
 		Name: "app.note_done", Risk: actions.RiskLow, MinRole: tenancy.RoleDeveloper,

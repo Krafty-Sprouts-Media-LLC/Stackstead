@@ -471,10 +471,7 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 				// MYSQL_* beside it and, for the first such part, the names
 				// WordPress and Laravel read.
 				base = "DATABASE_URL"
-				sfx := ""
-				if seen[base] {
-					sfx = "_" + strings.ToUpper(strings.ReplaceAll(d.Name, "-", "_"))
-				}
+				sfx := strings.TrimPrefix(linkKey(seen, base, d.Name), base)
 				if url, err = mysqlAddress(ctx, q, box, s, d, sfx, firstMySQL, out); err != nil {
 					return nil, err
 				}
@@ -482,10 +479,7 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 			default:
 				continue
 			}
-			key := base
-			if seen[base] {
-				key += "_" + strings.ToUpper(strings.ReplaceAll(d.Name, "-", "_"))
-			}
+			key := linkKey(seen, base, d.Name)
 			seen[base] = true
 			seen[key] = true
 			out[key] = variables.Automatic{Value: url, Secret: true}
@@ -508,6 +502,11 @@ func getDatabase(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (
 	}
 	return s, d, nil
 }
+
+// HelperRunsMySQL says whether a server's helper is connected (known) and
+// does MariaDB and MySQL parts' jobs (proto.HelperCaps.MySQLParts). Nil:
+// every helper does. The control server sets it from its helpers' hellos.
+var HelperRunsMySQL func(server uuid.UUID) (known, can bool)
 
 // RegisterActions adds the database actions to reg.
 func RegisterActions(reg *actions.Registry, box *secrets.Box) {
@@ -544,6 +543,13 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			env, err := projects.GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, in.EnvironmentID)
 			if err != nil {
 				return actions.Result{}, err
+			}
+			// A helper that cannot do a MariaDB or MySQL part's jobs would
+			// run it and refuse its users and backups (#1463 item 5).
+			if MySQLLike(in.Engine) && HelperRunsMySQL != nil {
+				if known, can := HelperRunsMySQL(env.ServerID); known && !can {
+					return actions.Result{}, actions.Invalid("This server's helper is too old to run a " + EngineName(in.Engine) + " database. " + proto.UpdateForMySQLWords)
+				}
 			}
 			id, err := Create(ctx, tx, box, c.WorkspaceID, env, in.Name, Settings{Engine: in.Engine, Version: in.Version, Extensions: in.Extensions, Redis: in.Redis})
 			if err != nil {

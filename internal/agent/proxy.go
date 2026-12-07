@@ -11,7 +11,9 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net"
@@ -519,6 +521,16 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 		if len(r.Hosts) == 0 {
 			return nil, errors.New("a route has no host names")
 		}
+		if r.Forward != nil {
+			// The server an app moved from: every request goes on to the
+			// one it moved to, with nothing answered here (#546).
+			fw, fwHTTP, err := forwardRoutes(r)
+			if err != nil {
+				return nil, err
+			}
+			httpsRoutes, httpRoutes = append(httpsRoutes, fw), append(httpRoutes, fwHTTP)
+			continue
+		}
 		match := obj{"host": r.Hosts}
 		if r.PathPrefix != "" {
 			p := "/" + strings.Trim(r.PathPrefix, "/")
@@ -606,6 +618,52 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 		apps["tls"] = obj{"certificates": obj{"load_pem": pems}}
 	}
 	return json.Marshal(obj{"admin": obj{"listen": adminListen(ports)}, "apps": apps})
+}
+
+// forwardRoutes are a forwarded route's HTTPS and HTTP routes: HTTPS goes
+// on over TLS checked against Stackstead's own authority for the other
+// server's name, and plain HTTP goes on as it is (certificate challenges
+// for the host reach the other server). The visitor's Host is kept, so the
+// other server routes it as its own.
+func forwardRoutes(r proto.Route) (https, http obj, err error) {
+	f := r.Forward
+	if f.HTTPS == "" || f.HTTP == "" || f.ServerName == "" {
+		return nil, nil, errors.New("a forwarded route needs both addresses and the server's name")
+	}
+	var roots []string
+	rest := []byte(f.CAPEM)
+	for {
+		var b *pem.Block
+		b, rest = pem.Decode(rest)
+		if b == nil {
+			break
+		}
+		if b.Type == "CERTIFICATE" {
+			roots = append(roots, base64.StdEncoding.EncodeToString(b.Bytes))
+		}
+	}
+	if len(roots) == 0 {
+		return nil, nil, errors.New("a forwarded route needs the certificate authority to check the other server against")
+	}
+	hosts := slices.Clone(r.Hosts)
+	if r.WWWRedirect {
+		for _, h := range r.Hosts {
+			if !strings.HasPrefix(h, "www.") && !strings.HasPrefix(h, "*.") {
+				hosts = append(hosts, "www."+h)
+			}
+		}
+	}
+	match := []any{obj{"host": hosts}}
+	https = obj{"match": match, "terminal": true, "handle": []any{obj{"handler": "reverse_proxy",
+		"upstreams": []any{obj{"dial": f.HTTPS}},
+		// Caddy sends an HTTPS upstream its own address as Host: the
+		// visitor's goes on instead, so the other server routes it.
+		"headers": obj{"request": obj{"set": obj{"Host": []string{"{http.request.host}"}}}},
+		"transport": obj{"protocol": "http", "tls": obj{"server_name": f.ServerName,
+			"ca": obj{"provider": "inline", "trusted_ca_certs": roots}}}}}}
+	http = obj{"match": match, "terminal": true, "handle": []any{obj{"handler": "reverse_proxy",
+		"upstreams": []any{obj{"dial": f.HTTP}}}}}
+	return https, http, nil
 }
 
 // reverseProxy sends requests to upstreams. App names (ss-....stackstead.internal)

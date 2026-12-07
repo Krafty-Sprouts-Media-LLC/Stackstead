@@ -496,8 +496,24 @@ func TestDatabaseVariablesAreGuarded(t *testing.T) {
 			t.Fatalf("an admin setting %s on a database = %v, want a plain refusal", n, err)
 		}
 	}
-	if err := set(tenancy.RoleAdmin, db, "TZ"); err != nil {
-		t.Fatalf("an admin setting another variable on a database = %v", err)
+	// MariaDB and MySQL root settings (#1463 item 3), each with words that
+	// say why.
+	for n, why := range map[string]string{
+		"MARIADB_ROOT_PASSWORD": "root's password", "MARIADB_ROOT_PASSWORD_FILE": "root's password", "MARIADB_ROOT_PASSWORD_HASH": "root's password",
+		"MYSQL_ROOT_PASSWORD": "root's password", "MYSQL_ROOT_PASSWORD_FILE": "root's password", "MARIADB_RANDOM_ROOT_PASSWORD": "root's password",
+		"MARIADB_ALLOW_EMPTY_ROOT_PASSWORD": "root's password", "MYSQL_ALLOW_EMPTY_PASSWORD": "root's password",
+		"MARIADB_ROOT_HOST": "from the network", "mysql_root_host": "from the network",
+		"MYSQL_CLIENT_CONFIG": "signs in to the database as root",
+	} {
+		var ie *actions.InvalidError
+		if err := set(tenancy.RoleAdmin, db, n); !errors.As(err, &ie) || !strings.Contains(err.Error(), why) {
+			t.Errorf("an admin setting %s on a database = %v, want a refusal saying %q", n, err, why)
+		}
+	}
+	for _, n := range []string{"TZ", "MARIADB_AUTO_UPGRADE", "MYSQL_DATABASE_EXTRA"} {
+		if err := set(tenancy.RoleAdmin, db, n); err != nil {
+			t.Fatalf("an admin setting %s on a database = %v", n, err)
+		}
 	}
 	// The database's own password row, made by Stackstead, cannot be removed
 	// by a developer either.

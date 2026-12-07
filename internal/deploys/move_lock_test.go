@@ -94,3 +94,44 @@ func TestMoveHoldsDeploys(t *testing.T) {
 		t.Fatalf("the deploy after the move = %+v %v, want it to run", d, err)
 	}
 }
+
+// While an owner chooses which copy to keep after "move end" ran on A past
+// the switch, the server the environment is on runs nothing of it and
+// routes none of its addresses: neither copy takes a write meanwhile.
+func TestMoveWaitingForAChoiceRunsNothing(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	ctx := context.Background()
+	f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard})
+	var server uuid.UUID
+	if err := f.pool.QueryRow(ctx, `select server_id from environments where id = $1`, f.env).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	runs := func() bool {
+		if err := e.PushDesired(ctx, server, nil); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range h.lastDesired().Services {
+			if s.ID == f.web.String() {
+				return true
+			}
+		}
+		return false
+	}
+	if !runs() {
+		t.Fatal("the part is not in the server's state before the move")
+	}
+	id := f.openMove(t)
+	if _, err := f.pool.Exec(ctx, `update moves set state = 'choose' where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if runs() {
+		t.Fatal("the part runs while the owner chooses a copy")
+	}
+	if _, err := f.pool.Exec(ctx, `update moves set state = 'done', ended_at = now() where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if !runs() {
+		t.Fatal("the part does not run again once the owner chose")
+	}
+}
