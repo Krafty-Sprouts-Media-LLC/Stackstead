@@ -146,6 +146,16 @@ export function clockWhen(iso: string, now = new Date()): string {
 		: `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${t}`
 }
 
+/**
+ * A time inside a sentence ("kept the 21:07 version", "back to the Nov 28 10:35 deploy"): when()
+ * without its "today", and the date, not a word, on another day. A bad date is "".
+ */
+export function whenIn(iso: string, now = new Date()): string {
+	const d = new Date(iso)
+	if (Number.isNaN(d.getTime())) return ''
+	return d.toDateString() === now.toDateString() ? clock(iso) : `${day(iso, now)} ${clock(iso)}`
+}
+
 /** A local clock time: "14:32". */
 export function clock(iso: string): string {
 	return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
