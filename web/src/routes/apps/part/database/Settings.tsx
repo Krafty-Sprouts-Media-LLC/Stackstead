@@ -252,7 +252,7 @@ export function databaseLines(x: {
 						k: 'reach-from-computer',
 						label: 'Reach it from your computer',
 						type: 'custom',
-						hint: 'A private tunnel, with the stackstead command',
+						hint: 'A private tunnel, opened with the stackstead command',
 						tip: 'Opens a private tunnel from your computer for a database tool. Each opening is kept in Activity.',
 						render: () => <WithDatabase s={s}>{(c) => <ReachFromComputer c={c} />}</WithDatabase>,
 					},
@@ -565,6 +565,19 @@ function LinkedApps({ c, draw }: { c: DatabaseCtx; draw?: (l: Line) => ReactNode
 	const links = useLinks(c)
 	const [linking, setLinking] = useState(false)
 	const [unlinking, setUnlinking] = useState<ServiceSummary | null>(null)
+	// Parts whose link or Undo is on its way: their line waits, so one choice posts once.
+	const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
+	const once = (id: string, run: () => Promise<unknown>) => {
+		if (busy.has(id)) return
+		setBusy((b) => new Set(b).add(id))
+		run().finally(() =>
+			setBusy((b) => {
+				const n = new Set(b)
+				n.delete(id)
+				return n
+			}),
+		)
+	}
 	const last = useLast(unlinking)
 	const canLink = atLeast(c.w.role, 'developer')
 	const redis = redisLike(c.d.engine)
@@ -697,14 +710,14 @@ function LinkedApps({ c, draw }: { c: DatabaseCtx; draw?: (l: Line) => ReactNode
 						<Pick
 							label={`${r.app.name}: ${c.s.name}`}
 							value="link"
-							disabled={!canLink}
+							disabled={!canLink || busy.has(r.app.id)}
 							options={[
 								['link', `Gets ${r.gets}`],
 								['none', 'Not linked'],
 							]}
 							onChange={(v) => {
 								if (v !== 'none') return
-								if (r.staged) undo(r.app)
+								if (r.staged) once(r.app.id, () => undo(r.app))
 								else setUnlinking(r.app)
 							}}
 						/>
@@ -724,12 +737,12 @@ function LinkedApps({ c, draw }: { c: DatabaseCtx; draw?: (l: Line) => ReactNode
 						<Pick
 							label={`${r.app.name}: ${c.s.name}`}
 							value="none"
-							disabled={!canLink}
+							disabled={!canLink || busy.has(r.app.id)}
 							options={[
 								['link', `Gets ${r.next}`],
 								['none', 'Not linked'],
 							]}
-							onChange={(v) => v === 'link' && link(r.app)}
+							onChange={(v) => v === 'link' && once(r.app.id, () => link(r.app))}
 						/>
 					),
 				}),
@@ -788,16 +801,15 @@ function ReachFromComputer({ c }: { c: DatabaseCtx }) {
 	return (
 		<>
 			<Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-				Open a tunnel
+				Show the steps
 			</Button>
 			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent className="sm:max-w-170">
-					<DialogHeader>
-						<DialogTitle>Reach {c.s.name} from your computer</DialogTitle>
-						<DialogDescription>
-							A private tunnel for a database tool, opened with the stackstead command.
-						</DialogDescription>
-					</DialogHeader>
+					{/* The steps carry their own heading; the dialog's name is for screen readers. */}
+					<DialogTitle className="sr-only">Reach {c.s.name} from your computer</DialogTitle>
+					<DialogDescription className="sr-only">
+						A private tunnel for a database tool, opened with the stackstead command.
+					</DialogDescription>
 					<ConnectFromComputer c={c} />
 				</DialogContent>
 			</Dialog>

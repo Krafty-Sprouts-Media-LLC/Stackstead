@@ -170,7 +170,7 @@ export function DatabaseUsers({ c, draw }: { c: DatabaseCtx; draw?: (l: Line) =>
 					return draw({
 						k: `user-${u.serviceId}`,
 						label: u.user?.name ?? `${u.partName}'s user`,
-						mono: true,
+						mono: !!u.user,
 						type: 'custom',
 						readonly: admin ? undefined : 'Only owners and admins change a password.',
 						tip: `Only ${u.partName} uses this user. Change password makes a second user with a new password, moves ${u.partName} to it and deploys it again; if it cannot sign in, it goes back to the first user. Another part's user is never touched.`,
