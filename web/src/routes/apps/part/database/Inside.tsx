@@ -135,7 +135,17 @@ function tooLargeWords(s: { sizeBytes: number; backupAt: string | null }) {
 }
 
 /** Changes while they are allowed to this owner: try, then run. */
-function Change({ ws, id, refresh }: { ws: string; id: string; refresh: () => void }) {
+function Change({
+	ws,
+	id,
+	refresh,
+	mysql,
+}: {
+	ws: string
+	id: string
+	refresh: () => void
+	mysql?: boolean
+}) {
 	const [sql, setSql] = useState('')
 	const [tried, setTried] = useState<ChangeTry | null>(null)
 	const [table, setTable] = useState('')
@@ -165,7 +175,11 @@ function Change({ ws, id, refresh }: { ws: string; id: string; refresh: () => vo
 				rows={3}
 				value={sql}
 				onChange={(e) => edit(e.target.value)}
-				placeholder="UPDATE tasks SET status = 'done' WHERE id = 42;"
+				placeholder={
+					mysql
+						? "UPDATE wp_posts SET post_status = 'draft' WHERE ID = 42;"
+						: "UPDATE tasks SET status = 'done' WHERE id = 42;"
+				}
 			/>
 			{tried?.needsTableName && !tried.error && (
 				<div className="mt-2">
@@ -183,7 +197,9 @@ function Change({ ws, id, refresh }: { ws: string; id: string; refresh: () => vo
 			)}
 			<div className="mt-1.5 flex items-center justify-between gap-3">
 				<span className="text-note text-ink-3">
-					Tried first, then undone, to count the rows. Recorded in Activity.
+					{mysql
+						? 'One INSERT, UPDATE, DELETE or REPLACE at a time. Tried first, then rolled back, to count the rows. Recorded in Activity.'
+						: 'Tried first, then undone, to count the rows. Recorded in Activity.'}
 				</span>
 				{ready ? (
 					<Button
@@ -212,17 +228,19 @@ function Change({ ws, id, refresh }: { ws: string; id: string; refresh: () => vo
 	)
 }
 
-/** Change data: owners allow it for 15 minutes after a snapshot. */
-function ChangeData({ ws, id, owner }: { ws: string; id: string; owner: boolean }) {
+/** Change data: owners allow it for 15 minutes after a snapshot (PostgreSQL) or a fresh backup (MariaDB, MySQL). */
+function ChangeData({ ws, id, owner, mysql }: { ws: string; id: string; owner: boolean; mysql?: boolean }) {
 	const qc = useQueryClient()
 	const state = useQuery(changesQuery(ws, id))
 	const refresh = () => void qc.invalidateQueries({ queryKey: changesQuery(ws, id).queryKey })
 	const [asked, setAsked] = useState<Extract<ChangesStart, { tooLarge: true }> | null>(null)
+	const [noPlan, setNoPlan] = useState(false)
 	const start = useMutation({
 		mutationFn: (goOn: boolean) => startChanges(ws, id, goOn),
 		onSuccess: (r) => {
 			setAsked(r.tooLarge ? r : null)
-			if (!r.tooLarge) refresh()
+			setNoPlan(!!r.noBackup)
+			if (!r.tooLarge && !r.noBackup) refresh()
 		},
 	})
 	const end = useMutation({ mutationFn: () => endChanges(ws, id), onSuccess: refresh })
@@ -249,13 +267,17 @@ function ChangeData({ ws, id, owner }: { ws: string; id: string; owner: boolean 
 				<div className="flex items-center justify-between gap-3">
 					<span className="text-ui font-medium">
 						Changes allowed until {clock(w.until)} ·{' '}
-						{w.snapshotAt ? `snapshot taken ${clock(w.snapshotAt)}` : 'no snapshot (too large)'}
+						{mysql
+							? 'Activity says whether it was backed up first'
+							: w.snapshotAt
+								? `snapshot taken ${clock(w.snapshotAt)}`
+								: 'no snapshot (too large)'}
 					</span>
 					<Button size="sm" variant="outline" disabled={end.isPending} onClick={() => end.mutate()}>
 						End now
 					</Button>
 				</div>
-				<Change ws={ws} id={id} refresh={refresh} />
+				<Change ws={ws} id={id} refresh={refresh} mysql={mysql} />
 			</div>
 		)
 	}
@@ -266,11 +288,12 @@ function ChangeData({ ws, id, owner }: { ws: string; id: string; owner: boolean 
 					Change data
 					<br />
 					<span className="text-note text-ink-3">
-						Owners only. Takes a snapshot first, then allows changes for 15 minutes. A change to every row
-						needs the table’s name typed.
+						{mysql
+							? 'Owners only. Takes a backup first, then allows changes for 15 minutes, one INSERT, UPDATE, DELETE or REPLACE at a time; schema changes are for the Terminal. A change to every row needs the table’s name typed.'
+							: 'Owners only. Takes a snapshot first, then allows changes for 15 minutes. A change to every row needs the table’s name typed.'}
 					</span>
 				</span>
-				{!asked && (
+				{!asked && !noPlan && (
 					<Button
 						size="sm"
 						variant="outline"
@@ -278,7 +301,11 @@ function ChangeData({ ws, id, owner }: { ws: string; id: string; owner: boolean 
 						disabled={start.isPending}
 						onClick={() => start.mutate(false)}
 					>
-						{start.isPending ? 'Taking a snapshot…' : 'Allow changes for 15 minutes'}
+						{start.isPending
+							? mysql
+								? 'Taking a backup…'
+								: 'Taking a snapshot…'
+							: 'Allow changes for 15 minutes'}
 					</Button>
 				)}
 			</div>
@@ -290,6 +317,21 @@ function ChangeData({ ws, id, owner }: { ws: string; id: string; owner: boolean 
 							Go on without a snapshot
 						</Button>
 						<Button size="sm" variant="ghost" onClick={() => setAsked(null)}>
+							Stop
+						</Button>
+					</div>
+				</div>
+			)}
+			{noPlan && (
+				<div className="mt-2 rounded-lg bg-warn-soft px-3 py-2.5">
+					<p className="text-note text-warn-ink">
+						It follows no backup plan, so no backup can be taken first and there would be no going back.
+					</p>
+					<div className="mt-2 flex gap-2">
+						<Button size="sm" variant="outline" disabled={start.isPending} onClick={() => start.mutate(true)}>
+							Go on without a backup
+						</Button>
+						<Button size="sm" variant="ghost" onClick={() => setNoPlan(false)}>
 							Stop
 						</Button>
 					</div>
@@ -308,11 +350,14 @@ export function InsidePanel({
 	owner,
 	open,
 	onOpenChange,
+	mysql,
 }: {
 	ws: string
 	id: string
 	title: string
 	owner: boolean
+	/** MariaDB or MySQL: Change data only, as their tables and questions are not read here (decision 0020). */
+	mysql?: boolean
 	open: boolean
 	onOpenChange: (open: boolean) => void
 }) {
@@ -323,16 +368,22 @@ export function InsidePanel({
 			<SheetContent side="right" className="w-full sm:max-w-xl">
 				<SheetHeader>
 					<SheetTitle>Inside {title}</SheetTitle>
-					<SheetDescription>{changing ? 'Changes allowed' : 'Reading only'}</SheetDescription>
+					<SheetDescription>
+						{changing ? 'Changes allowed' : mysql ? 'Change data' : 'Reading only'}
+					</SheetDescription>
 				</SheetHeader>
 				{open && (
 					<div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
-						<p className="text-note font-medium text-ink-2">Tables, largest first</p>
-						<div className="mt-1">
-							<Tables ws={ws} id={id} />
-						</div>
-						<Ask ws={ws} id={id} />
-						<ChangeData ws={ws} id={id} owner={owner} />
+						{!mysql && (
+							<>
+								<p className="text-note font-medium text-ink-2">Tables, largest first</p>
+								<div className="mt-1">
+									<Tables ws={ws} id={id} />
+								</div>
+								<Ask ws={ws} id={id} />
+							</>
+						)}
+						<ChangeData ws={ws} id={id} owner={owner} mysql={mysql} />
 					</div>
 				)}
 			</SheetContent>

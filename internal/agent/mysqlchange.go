@@ -42,6 +42,9 @@ const mysqlRowsMark = "stackstead-rows:"
 
 var mysqlRowsRe = regexp.MustCompile(mysqlRowsMark + `(-?\d+)`)
 
+// mysqlPlainName is a database name the changer may be granted.
+var mysqlPlainName = regexp.MustCompile(`^[A-Za-z0-9_$-]{1,64}$`)
+
 // mysqlChangeVerbs are the statements Database changes runs.
 var mysqlChangeVerbs = []string{"INSERT", "UPDATE", "DELETE", "REPLACE"}
 
@@ -55,7 +58,11 @@ func mysqlChangeGate(sql string) (string, string) {
 	if i := mysqlOutsideQuotes(s); i != "" {
 		return "", i
 	}
-	s = strings.TrimSpace(strings.TrimSuffix(s, ";"))
+	one, why := mysqlOneLine(s)
+	if why != "" {
+		return "", why
+	}
+	s = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(one), ";"))
 	first := strings.ToUpper(leadingWord(s))
 	if first == "" {
 		first = "it"
@@ -66,6 +73,37 @@ func mysqlChangeGate(sql string) (string, string) {
 		}
 	}
 	return "", "Only INSERT, UPDATE, DELETE or REPLACE runs in Database changes: MySQL and MariaDB commit a schema change on their own, so it could not be tried first. Use the terminal for " + first + "."
+}
+
+// mysqlOneLine puts a statement on one line. The client reads a line that
+// starts with a word of its own (system, source) as its own command, not
+// SQL, and a backslash outside quotes too (\! runs a shell): a line break
+// outside quotes becomes a space, one inside a string is refused, and so is
+// a backslash outside quotes. The client also runs with --binary-mode.
+func mysqlOneLine(s string) (string, string) {
+	r := []rune(s)
+	var quote rune
+	for i := 0; i < len(r); i++ {
+		c := r[i]
+		switch {
+		case quote != 0 && c == '\\' && quote != '`':
+			i++ // an escaped character inside a string
+		case quote != 0 && c == quote && i+1 < len(r) && r[i+1] == quote:
+			i++ // a doubled quote
+		case quote != 0 && c == quote:
+			quote = 0
+		case quote == 0 && (c == '\'' || c == '"' || c == '`'):
+			quote = c
+		case c == '\n' || c == '\r':
+			if quote != 0 {
+				return "", `A string here cannot run over several lines: write its line break as \n.`
+			}
+			r[i] = ' '
+		case quote == 0 && c == '\\':
+			return "", "A backslash outside quotes is the client's own command, not SQL, so it is not run here."
+		}
+	}
+	return string(r), ""
 }
 
 // leadingWord is the letters a statement starts with.
@@ -160,6 +198,11 @@ func prepareMySQLChanger(ctx context.Context, run DBExec, engine string, dbs []s
 	// Whatever it was given before goes: only the app's databases, only rows.
 	fmt.Fprintf(&sql, "REVOKE ALL PRIVILEGES, GRANT OPTION FROM %s;\n", user)
 	for _, db := range dbs {
+		// Only a plain name goes into root's GRANT: any other is left out,
+		// so the changer cannot reach it.
+		if !mysqlPlainName.MatchString(db) {
+			continue
+		}
 		fmt.Fprintf(&sql, "GRANT SELECT, INSERT, UPDATE, DELETE ON %s.* TO %s;\n", mysqlGrantName(db), user)
 	}
 	if se, err := run(ctx, mysqlRoot(engine), strings.NewReader(sql.String()), io.Discard); err != nil {
@@ -182,6 +225,9 @@ func mysqlChangeSQL(engine, stmt string, try bool, timeout time.Duration) string
 	if engine == proto.EngineMariaDB {
 		fmt.Fprintf(&b, "SET SESSION max_statement_time = %d;\n", int(timeout/time.Second))
 	}
+	// Backslash escapes on, as mysqlChangeGate reads quotes: a server set to
+	// NO_BACKSLASH_ESCAPES would end a string where the gate does not.
+	b.WriteString("SET SESSION sql_mode = REPLACE(@@sql_mode, 'NO_BACKSLASH_ESCAPES', '');\n")
 	b.WriteString("START TRANSACTION;\n")
 	b.WriteString(stmt + ";\n")
 	b.WriteString("SELECT CONCAT('" + mysqlRowsMark + "', ROW_COUNT());\n")
@@ -232,7 +278,7 @@ func mysqlChangeQuery(ctx context.Context, ex ContainerExec, name, engine, sql s
 	qctx, cancel := context.WithTimeout(ctx, timeout+5*time.Second)
 	defer cancel()
 	client := []string{proto.MySQLClient(engine), "--defaults-extra-file=" + mysqlChangerFile, "--protocol=TCP",
-		"-h", "127.0.0.1", "-P", strconv.Itoa(proto.MySQLPort), "-N", "-B"}
+		"-h", "127.0.0.1", "-P", strconv.Itoa(proto.MySQLPort), "--binary-mode", "-N", "-B"}
 	if len(dbs) > 0 {
 		client = append(client, dbs[0])
 	}

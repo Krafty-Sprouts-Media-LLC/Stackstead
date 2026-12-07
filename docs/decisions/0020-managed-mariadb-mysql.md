@@ -129,7 +129,9 @@ This is the same proof PostgreSQL's test gives (tables), plus each table being r
   - A statement on a table that is not InnoDB is refused.
 - "A snapshot first" is a fresh backup (a dump, section 2), since these engines have no PostgreSQL snapshot. A part over the snapshot limit asks first and names the newest backup, as today.
 
-**PostgreSQL only, and not shown for these engines:** Look inside, Statements, pre-release snapshots, Going back to a second, and Give objects. The part panel picks its tabs by engine (section 7), so none of them appears.
+**Where Database changes live (owner, 2026-12-07):** on a **Look inside** panel, as for PostgreSQL, opened from the part for owners, holding only Change data for these engines; their tables and read-only questions may join it later. **As built (1.11.0):** only one `INSERT`, `UPDATE`, `DELETE` or `REPLACE` runs, on one line (a line break outside quotes becomes a space, and the client runs in `--binary-mode`), with no comment and no backslash outside quotes, so neither a schema change nor the client's own commands reach the server; backslash escapes are set on for the session; a database with any table that is not InnoDB refuses changes, naming it (stricter than above: every table, not only the one changed); the changer is granted only databases with plain names; the fresh backup is the normal backup, taken and waited for (`BackupBeforeUpdate`), and one that follows no backup plan asks before going on without one.
+
+**PostgreSQL only, and not shown for these engines:** Statements, pre-release snapshots, Going back to a second, and Give objects. The part panel picks its tabs by engine (section 7), so none of them appears.
 
 ### 4. Memory and CPU, Stop and Start, Protect
 

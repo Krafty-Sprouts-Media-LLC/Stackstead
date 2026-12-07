@@ -171,7 +171,7 @@ func (c Change) NeedsTableName() bool { return c.Table != "" }
 
 // Matches reports whether typed names the table, with or without its schema.
 func (c Change) Matches(typed string) bool {
-	typed = strings.Trim(strings.TrimSpace(typed), `"`)
+	typed = strings.Trim(strings.TrimSpace(typed), "\"`")
 	if typed == "" {
 		return false
 	}
@@ -226,7 +226,8 @@ func ActivitySQL(sql string) string {
 	return strings.TrimSpace(strings.ReplaceAll(maskSQL(sql), "''", "'…'"))
 }
 
-const ident = `(?:"(?:[^"]|"")+"|[\pL_][\pL\pN_$]*)`
+// ident is a table name: plain, "quoted" (PostgreSQL) or `quoted` (MariaDB, MySQL).
+const ident = `(?:"(?:[^"]|"")+"|` + "`(?:[^`]|``)+`" + `|[\pL_][\pL\pN_$]*)`
 
 var (
 	dropRe     = regexp.MustCompile(`(?i)\bdrop\s+(?:table|materialized\s+view|view)\s+(?:if\s+exists\s+)?(` + ident + `(?:\s*\.\s*` + ident + `)?)`)
@@ -271,7 +272,7 @@ func blankNames(s string) string {
 	in := false
 	for i := 0; i < len(b); i++ {
 		switch {
-		case b[i] == '"':
+		case b[i] == '"' || b[i] == '`':
 			in = !in
 		case in:
 			b[i] = 'x'
@@ -311,9 +312,12 @@ func tableName(s string) string {
 	var parts []string
 	for _, p := range strings.Split(s, ".") {
 		p = strings.TrimSpace(p)
-		if strings.HasPrefix(p, `"`) {
+		switch {
+		case strings.HasPrefix(p, `"`):
 			p = strings.ReplaceAll(strings.Trim(p, `"`), `""`, `"`)
-		} else {
+		case strings.HasPrefix(p, "`"):
+			p = strings.ReplaceAll(strings.Trim(p, "`"), "``", "`")
+		default:
 			p = strings.ToLower(p)
 		}
 		parts = append(parts, p)

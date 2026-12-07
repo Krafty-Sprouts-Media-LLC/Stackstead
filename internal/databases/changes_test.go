@@ -286,6 +286,11 @@ func TestReadChange(t *testing.T) {
 		{sql: `UPDATE t SET "where" = 1`, table: "t"},
 		{sql: `UPDATE t SET "a(" = 1 WHERE id = 1`},
 		{sql: "update t set n = 1 where true", table: "t"},
+		// MariaDB and MySQL write names in backquotes (decision 0020 section 3).
+		{sql: "DELETE FROM `wp_posts`", table: "wp_posts"},
+		{sql: "UPDATE `shop`.`orders` SET paid = 1", table: "shop.orders"},
+		{sql: "UPDATE `wp_posts` SET `where` = 1", table: "wp_posts"},
+		{sql: "DELETE FROM `wp_posts` WHERE ID = 3"},
 		{sql: "delete from t where 1 = 1 returning id", table: "t"},
 		{sql: "delete from t where 1 = 2"},
 		{sql: "update t set n = 1 where truth"},
