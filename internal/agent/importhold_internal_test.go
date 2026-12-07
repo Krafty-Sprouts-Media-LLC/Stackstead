@@ -185,7 +185,7 @@ func TestImportStopWaitsForARunningHeal(t *testing.T) {
 	}()
 	<-listed // the heal has its held list, without the part
 	stopped := make(chan string)
-	go func() { stopped <- r.stopHeldForImport(ctx, old.ID, name) }()
+	go func() { stopped <- r.stopHeldForImport(ctx, old.ID, name, noLastCheck) }()
 	select {
 	case msg := <-stopped:
 		t.Fatalf("the import stopped the part during a heal (%q)", msg)
@@ -207,5 +207,47 @@ func TestImportStopWaitsForARunningHeal(t *testing.T) {
 	}
 	if !r.importHeldStopped(old.ID) {
 		t.Fatal("the part is not held")
+	}
+}
+
+// noLastCheck is a last check that always passes.
+func noLastCheck(context.Context) string { return "" }
+
+// The last check runs with the hold on, just before the stop (review of PR
+// 1523): when it fails, the old copy keeps running and the hold is let go,
+// so the app keeps its database.
+func TestImportStopRefusesAfterAFailedLastCheck(t *testing.T) {
+	ctx := context.Background()
+	d := &holdDocker{fakeDockerLite: &fakeDockerLite{}, running: map[string]proto.ContainerState{}}
+	r, err := NewReconciler(d, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := proto.DesiredService{ID: "old-db", Name: "shopdb", Image: "mysql:8.4", Replicas: 1}
+	if err := r.Apply(ctx, proto.Desired{Revision: 1, Services: []proto.DesiredService{old}}); err != nil {
+		t.Fatal(err)
+	}
+	name, err := r.runningContainer(ctx, old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	heldDuringCheck := false
+	msg := r.stopHeldForImport(ctx, old.ID, name, func(context.Context) string {
+		heldDuringCheck = r.importHeldStopped(old.ID)
+		return "restarted"
+	})
+	if msg != "restarted" {
+		t.Fatalf("got %q, want the last check's answer", msg)
+	}
+	if !heldDuringCheck {
+		t.Fatal("the last check ran before the hold")
+	}
+	if r.importHeldStopped(old.ID) {
+		t.Fatal("the hold outlived a failed last check")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if c := d.running[name]; c.State == "exited" {
+		t.Fatal("the old copy was stopped after a failed last check")
 	}
 }
