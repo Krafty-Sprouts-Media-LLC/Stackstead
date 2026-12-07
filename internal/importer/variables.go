@@ -45,7 +45,12 @@ func parseEnv(text string) (names []string, values map[string]string, skipped in
 		line, rest, _ := strings.Cut(text, "\n")
 		trimmed := strings.TrimSpace(line)
 		if inPEM || strings.HasPrefix(trimmed, "-----BEGIN ") {
-			inPEM = !strings.HasPrefix(trimmed, "-----END ")
+			if inPEM {
+				inPEM = !strings.HasPrefix(trimmed, "-----END ")
+			} else {
+				// A whole key on one line opens no block.
+				inPEM = !strings.Contains(trimmed, "-----END ")
+			}
 			text = rest
 			skipped++
 			continue

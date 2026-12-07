@@ -266,6 +266,17 @@ func TestParseEnv_PEMBlocksGiveNoName(t *testing.T) {
 			}
 		}
 	}
+	// A whole key on one line, bare or quoted over several lines, hides
+	// none of the names after it.
+	for _, text := range []string{
+		"A=1\n" + begin + "abc" + end + "\nB=2",
+		"A=1\nK=\"" + begin + "\nQUJ=\n" + end + "\"\nB=2",
+	} {
+		names, _, _ := parseEnv(text)
+		if names[0] != "A" || names[len(names)-1] != "B" || slices.Contains(names, "QUJ") {
+			t.Fatalf("%q: names = %q", text, names)
+		}
+	}
 }
 
 func TestParseEnv_SingleEqualsLinesGiveNoName(t *testing.T) {
