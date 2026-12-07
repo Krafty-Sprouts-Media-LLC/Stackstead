@@ -111,7 +111,13 @@ func TestMoveEndedByHandAfterTheSwitchWaitsForAChoice(t *testing.T) {
 	if s := m.serverOf(t); s != m.to {
 		t.Fatal("the switch was undone by itself")
 	}
-	if ops := m.quietOps(); slices.Contains(ops, proto.MoveQuietUndo) || !slices.Contains(ops, proto.MoveQuietChoose) {
+	// The state is written before A is told (#1491): wait for the telling.
+	ops := m.quietOps()
+	for i := 0; i < 500 && !slices.Contains(ops, proto.MoveQuietChoose); i++ {
+		time.Sleep(10 * time.Millisecond)
+		ops = m.quietOps()
+	}
+	if slices.Contains(ops, proto.MoveQuietUndo) || !slices.Contains(ops, proto.MoveQuietChoose) {
 		t.Fatalf("quiet ops while the owner chooses: %v", ops)
 	}
 	// Still locked, and nothing chooses by itself.
