@@ -207,3 +207,36 @@ func TestInstallationMailInviteLimit(t *testing.T) {
 		t.Fatalf("%d sent", n)
 	}
 }
+
+// #1455 item 1: "Send again" counts against the hour too, so one
+// invitation sent again and again is not unlimited mail.
+func TestInstallationMailInviteLimitCountsSendAgain(t *testing.T) {
+	fake := &inviteMail{}
+	e := newEnvWith(t, func(d *api.Deps) {
+		d.Notify = &notify.Deps{Pool: d.Pool, Box: d.Box, Senders: map[string]notify.Sender{notify.KindEmail: fake}, Logf: t.Logf}
+	})
+	c, ws := e.admin()
+	if code, out := e.do(c, "PUT", "/api/v1/instance/notifications/mail", map[string]any{"host": "smtp.install.example", "port": "587",
+		"tls": "starttls", "username": "inst", "secret": "install-password", "from": "stackstead@install.example"}); code != 200 {
+		t.Fatalf("instance mail = %d %v", code, out)
+	}
+	code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/invites", map[string]any{"email": "p@example.com", "role": "viewer"})
+	if code != 200 || out["emailed"] != true {
+		t.Fatalf("invite = %d %v", code, out)
+	}
+	for i := range notify.InstallationInvitesPerHour + 3 {
+		// Its id is its link's hash, new with every send: read it again.
+		_, list := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/invites", nil)
+		invites, _ := list["invites"].([]any)
+		if len(invites) != 1 {
+			t.Fatalf("invites = %v", list)
+		}
+		id := asString(invites[0].(map[string]any)["id"])
+		if code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/invites/"+id+"/resend", nil); code != 200 {
+			t.Fatalf("send again %d = %d %v", i, code, out)
+		}
+	}
+	if n := len(fake.list()); n != notify.InstallationInvitesPerHour {
+		t.Fatalf("%d sent with Send again, want at most %d", n, notify.InstallationInvitesPerHour)
+	}
+}
