@@ -191,3 +191,52 @@ func TestPGVectorOnBeforeTheFirstStart(t *testing.T) {
 		t.Fatalf("steps = %v, want none before the first start", h.kinds())
 	}
 }
+
+// Review of #1484: a database rolled back to a deployment from before
+// pgvector was turned on would run the official image on data that holds
+// the extension. The rollback is refused, and nothing changes.
+func TestPGVectorOnCannotBeRolledBack(t *testing.T) {
+	f := setup(t)
+	e, h := vectorEngine(t, f, true)
+	ctx := context.Background()
+	db := oldDatabase(t, f, "db", "postgres")
+	// A deployment of it on the official image, before pgvector.
+	first, err := f.call(owner, "database.statements.on", map[string]any{"databaseId": db})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	before, err := e.Wait(wctx, first["deploymentId"].(uuid.UUID))
+	if err != nil || before.Status != deploys.StatusSucceeded {
+		t.Fatalf("first deploy = %+v %v", before, err)
+	}
+	out, err := f.call(owner, "database.pgvector.on", map[string]any{"databaseId": db})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, err := e.Wait(wctx, out["deploymentId"].(uuid.UUID)); err != nil || d.Status != deploys.StatusSucceeded {
+		t.Fatalf("turn on = %+v %v", d, err)
+	}
+	starts := len(slices.DeleteFunc(h.kinds(), func(k string) bool { return k != "start" }))
+	for _, who := range []string{"developer", "owner"} {
+		a := dev
+		if who == "owner" {
+			a = owner
+		}
+		_, err := f.call(a, "deploy.rollback", map[string]any{"deploymentId": before.ID})
+		if err == nil || !strings.Contains(err.Error(), "pgvector can't be turned off") {
+			t.Fatalf("%s's rollback past Turn on = %v", who, err)
+		}
+	}
+	if n := len(slices.DeleteFunc(h.kinds(), func(k string) bool { return k != "start" })); n != starts {
+		t.Fatalf("a refused rollback started something: %d starts, was %d", n, starts)
+	}
+	s, _ := services.Get(ctx, f.pool, owner, f.ws, db)
+	if s.Image != "pgvector/pgvector" || s.LiveImage != "pgvector/pgvector" || !strings.HasPrefix(s.LiveTag, "pg18-bookworm") {
+		t.Fatalf("image %s live %s:%s", s.Image, s.LiveImage, s.LiveTag)
+	}
+	if got := dbSettings(t, s.LiveSettings.Database); !slices.Equal(got.Extensions, []string{"pgvector"}) {
+		t.Fatalf("live settings = %+v", got)
+	}
+}

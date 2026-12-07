@@ -2073,6 +2073,31 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 	return nil
 }
 
+// keepsDatabaseImage refuses a rollback that would run a database on
+// another image, or with other extensions, than it runs now (#1453 review):
+// a database rolled back past pgvector's Turn on would run the official
+// image on data that holds the vector extension, and could neither be read
+// nor backed up. Rolling back within one image (a minor update) goes on.
+func keepsDatabaseImage(svcs []services.Service, snaps map[uuid.UUID]ServiceSnapshot) error {
+	for _, s := range svcs {
+		snap, ok := snaps[s.ID]
+		if s.Kind != services.KindDatabase || !ok || s.LiveSettings == nil || s.LiveImage == "" {
+			continue
+		}
+		var now, then databases.Settings
+		_ = json.Unmarshal(s.LiveSettings.Database, &now)
+		_ = json.Unmarshal(snap.Settings.Database, &then)
+		if snap.Image == s.LiveImage && slices.Equal(now.Extensions, then.Extensions) {
+			continue
+		}
+		if slices.Contains(now.Extensions, "pgvector") && !slices.Contains(then.Extensions, "pgvector") {
+			return actions.Invalid(s.Name + " can't be rolled back to before pgvector was turned on: pgvector can't be turned off, its vector columns need it.")
+		}
+		return actions.Invalid(s.Name + " ran another image then (" + snap.Image + "), so it can't be rolled back to it: its data stays on the image it runs now.")
+	}
+	return nil
+}
+
 // crossSources says when a rollback runs an image from the other source
 // than the one the service uses now, or "".
 func crossSources(s services.Service, b BuiltImage, snap ServiceSnapshot, runs string) string {
@@ -2955,6 +2980,9 @@ func (e *Engine) rollbackRequest(ctx context.Context, tx pgx.Tx, c actions.Call,
 		return Request{}, "", err
 	}
 	svcs, _, _ := targets(ctx, tx, req)
+	if err := keepsDatabaseImage(svcs, snaps); err != nil {
+		return Request{}, "", err
+	}
 	summary := "Rolled back " + serviceNames(svcs) + " to " + old.Tag
 
 	// Images built from Git run as they were: the server is asked
