@@ -19,6 +19,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/movecheck"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -68,6 +69,15 @@ type Deps struct {
 	// CopyImage copies the image a server runs as tag to another server
 	// (deploys.Engine.CopyRunning), for a move's step 2 (#546).
 	CopyImage func(ctx context.Context, tag string, from, to uuid.UUID) error
+	// CheckMove is the check before a move (movecheck.Checker.Check), run
+	// again as Move starts; MoveStorageOK checks again the storage it gave
+	// (movecheck.Checker.StorageOK). A move does not start without them.
+	CheckMove     func(ctx context.Context, ws, env, to uuid.UUID) (movecheck.Report, error)
+	MoveStorageOK func(ctx context.Context, ws, from, storage uuid.UUID) error
+	// SyncDNS moves the DNS records Stackstead keeps to where their
+	// environment runs now (domains), after a move's switch; nil leaves it
+	// to the next sync.
+	SyncDNS func(ctx context.Context)
 
 	restoring sync.WaitGroup // restore work running in the background
 	// reopening holds the restores whose closed databases are being
@@ -82,6 +92,13 @@ type Deps struct {
 	moving sync.Map
 	// keepers renew the leases of moves in their quiet time (#546).
 	keepers sync.Map
+	// moveRuns are the moves whose steps run in this process now, so a
+	// put back ends them and waits before it undoes anything (#1429
+	// review).
+	moveRuns sync.Map
+	// undoing holds the ended moves whose quiet time is being asked for
+	// again (undoLeft).
+	undoing sync.Map
 
 	kick func() // the scheduler's, once it exists
 
