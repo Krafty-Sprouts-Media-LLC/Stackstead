@@ -46,6 +46,7 @@ import {
 	engineLabel,
 	engineOf,
 	linkVariable,
+	MARIADB_VERSIONS,
 	mysqlLike,
 	POSTGRES_VERSIONS,
 	redisLike,
@@ -112,7 +113,7 @@ export function databaseLines(x: {
 			tip: mysql
 				? d.engine === 'mysql'
 					? 'MySQL 8.4, its long-term line. It stays on that line.'
-					: 'MariaDB 12.3 or 11.8 for a new database; 11.4 and 10.11 for one brought from elsewhere. It stays on its line.'
+					: 'MariaDB 12.3 or 11.8 for a new database; 11.4 and 10.11 for one brought from elsewhere. It moves only up to a newer line, tried on a copy first.'
 				: d.engine === 'valkey'
 					? 'Valkey 9 or 8. A newer minor version of the same major is looked for once a day and suggested on its part panel; it never updates by itself.'
 					: redis
@@ -126,68 +127,79 @@ export function databaseLines(x: {
 			tip: 'Read from the running database. Stackstead looks for a newer version of the same major once a day.',
 			render: () => <VersionLine ws={w.id} id={s.id} redis={redis} />,
 		},
-		...(mysql
-			? []
-			: !redis
-				? ([
-						{
-							k: 'version',
-							label: `${s.name}: major version`,
-							type: 'custom',
-							readonly: w.role === 'owner' ? undefined : 'Only owners change the version.',
-							tip: 'A new major version is tried on a copy first: the same rows, the same answers, and how long it took. Only then the real one, with the old data kept for 7 days.',
-							render: () => <WithDatabase s={s}>{(c) => <VersionControl c={c} />}</WithDatabase>,
-						},
-						{
-							k: 'pgvector',
-							label: `${s.name}: pgvector`,
-							type: 'custom',
-							readonly:
-								d.extensions?.includes('pgvector') || admin
-									? undefined
-									: 'Only owners and admins turn pgvector on.',
-							tip: 'Vector search inside PostgreSQL. Stackstead makes the extension in the app’s database. Once on, it stays on: its vector columns need it.',
-							render: () => (
-								<WithDatabase s={s}>{(c) => <PGVectorControl c={c} admin={admin} />}</WithDatabase>
-							),
-						},
-					] satisfies Line[])
-				: ([
-						{
-							k: 'redisMemory',
-							label: `${s.name}: Redis memory limit`,
-							type: 'pick',
-							value: mb,
-							opts: [...new Set([0, 64, 128, 256, 512, 1024, 2048, mb])]
-								.sort((a, b) => a - b)
-								.map((m) => [m, m ? `${m} MB` : 'No limit']),
-							apply: 'now',
-							readonly: admin ? undefined : 'Only owners and admins change this.',
-							tip: 'How much Redis may keep before the policy below applies (maxmemory). A change restarts it once; its data stays.',
-							save: (v) => saveRedis(c, refresh, { maxmemoryBytes: Number(v) * 1024 * 1024 }),
-						},
-						{
-							k: 'redisPolicy',
-							label: `${s.name}: when memory is full`,
-							type: 'pick',
-							value: r.policy ?? 'noeviction',
-							opts: REDIS_POLICIES.map((p) => [p, p]),
-							apply: 'now',
-							readonly: admin ? undefined : 'Only owners and admins change this.',
-							tip: 'noeviction is safest for data you need; allkeys-lru suits a cache. A change restarts it once.',
-							save: (v) => saveRedis(c, refresh, { policy: String(v) }),
-						},
-						{
-							k: 'redisPersistence',
-							label: `${s.name}: persistence`,
-							type: 'custom',
-							readonly: admin ? undefined : 'Only owners and admins change this.',
-							tip: 'Moving to every write (aof) first has the running Redis write its file from what it holds, so nothing is lost; moving to snapshots saves one first. None keeps nothing across restarts.',
-							render: () => (
-								<WithDatabase s={s}>{(c) => <PersistenceControl c={c} admin={admin} />}</WithDatabase>
-							),
-						},
-					] satisfies Line[])),
+		...(d.engine === 'mariadb'
+			? ([
+					{
+						k: 'version',
+						label: `${s.name}: line`,
+						type: 'custom',
+						readonly: w.role === 'owner' ? undefined : 'Only owners change the line.',
+						tip: 'A newer line is tried on a copy first: the same rows, the same answers, and how long it took. Only then the real move: its files are copied, the new line upgrades the copy, and the old data is kept for 7 days.',
+						render: () => <WithDatabase s={s}>{(c) => <VersionControl c={c} />}</WithDatabase>,
+					},
+				] satisfies Line[])
+			: mysql
+				? []
+				: !redis
+					? ([
+							{
+								k: 'version',
+								label: `${s.name}: major version`,
+								type: 'custom',
+								readonly: w.role === 'owner' ? undefined : 'Only owners change the version.',
+								tip: 'A new major version is tried on a copy first: the same rows, the same answers, and how long it took. Only then the real one, with the old data kept for 7 days.',
+								render: () => <WithDatabase s={s}>{(c) => <VersionControl c={c} />}</WithDatabase>,
+							},
+							{
+								k: 'pgvector',
+								label: `${s.name}: pgvector`,
+								type: 'custom',
+								readonly:
+									d.extensions?.includes('pgvector') || admin
+										? undefined
+										: 'Only owners and admins turn pgvector on.',
+								tip: 'Vector search inside PostgreSQL. Stackstead makes the extension in the app’s database. Once on, it stays on: its vector columns need it.',
+								render: () => (
+									<WithDatabase s={s}>{(c) => <PGVectorControl c={c} admin={admin} />}</WithDatabase>
+								),
+							},
+						] satisfies Line[])
+					: ([
+							{
+								k: 'redisMemory',
+								label: `${s.name}: Redis memory limit`,
+								type: 'pick',
+								value: mb,
+								opts: [...new Set([0, 64, 128, 256, 512, 1024, 2048, mb])]
+									.sort((a, b) => a - b)
+									.map((m) => [m, m ? `${m} MB` : 'No limit']),
+								apply: 'now',
+								readonly: admin ? undefined : 'Only owners and admins change this.',
+								tip: 'How much Redis may keep before the policy below applies (maxmemory). A change restarts it once; its data stays.',
+								save: (v) => saveRedis(c, refresh, { maxmemoryBytes: Number(v) * 1024 * 1024 }),
+							},
+							{
+								k: 'redisPolicy',
+								label: `${s.name}: when memory is full`,
+								type: 'pick',
+								value: r.policy ?? 'noeviction',
+								opts: REDIS_POLICIES.map((p) => [p, p]),
+								apply: 'now',
+								readonly: admin ? undefined : 'Only owners and admins change this.',
+								tip: 'noeviction is safest for data you need; allkeys-lru suits a cache. A change restarts it once.',
+								save: (v) => saveRedis(c, refresh, { policy: String(v) }),
+							},
+							{
+								k: 'redisPersistence',
+								label: `${s.name}: persistence`,
+								type: 'custom',
+								readonly: admin ? undefined : 'Only owners and admins change this.',
+								tip: 'Moving to every write (aof) first has the running Redis write its file from what it holds, so nothing is lost; moving to snapshots saves one first. None keeps nothing across restarts.',
+								render: () => (
+									<WithDatabase s={s}>{(c) => <PersistenceControl c={c} admin={admin} />}</WithDatabase>
+								),
+							},
+						] satisfies Line[])),
 	]
 
 	return {
@@ -239,37 +251,44 @@ export function tookWords(ms: number): string {
 	return `about ${(min / 60).toFixed(1)} hours`
 }
 
-/** One sentence on a try or an upgrade. */
-export function runWords(r: UpgradeRun): string {
+/** One sentence on a try or an upgrade. word names the engine: PostgreSQL, or MariaDB (#96). */
+export function runWords(r: UpgradeRun, word = 'PostgreSQL'): string {
 	if (r.kind === 'upgrade') {
 		switch (r.state) {
 			case 'running':
-				return `Upgrading its database to PostgreSQL ${r.to}: back in about ${Math.max(1, Math.round(r.took / 60_000))} minutes.`
+				return `Upgrading its database to ${word} ${r.to}: back in about ${Math.max(1, Math.round(r.took / 60_000))} minutes.`
 			case 'passed':
-				if (r.wentBackAt) return `Went back to PostgreSQL ${r.from} ${when(r.wentBackAt)}.`
+				if (r.wentBackAt) return `Went back to ${word} ${r.from} ${when(r.wentBackAt)}.`
 				return `${
 					r.keptUntil && r.canGoBack
-						? `Upgraded from PostgreSQL ${r.from}. The old data is kept until ${when(r.keptUntil)}.`
-						: `Upgraded from PostgreSQL ${r.from}.`
+						? `Upgraded from ${word} ${r.from}. The old data is kept until ${when(r.keptUntil)}.`
+						: `Upgraded from ${word} ${r.from}.`
 				}${r.reason ? ` ${r.reason}` : ''}`
 			case 'failed':
-				return `The upgrade to PostgreSQL ${r.to} did not finish and was undone: ${(r.differences.length ? r.differences.join('; ') : r.reason).replace(/\.$/, '')}.`
+				return `The upgrade to ${word} ${r.to} did not finish and was undone: ${(r.differences.length ? r.differences.join('; ') : r.reason).replace(/\.$/, '')}.`
 			default:
-				return `Did not upgrade to PostgreSQL ${r.to}: ${r.reason}`
+				return `Did not upgrade to ${word} ${r.to}: ${r.reason}`
 		}
 	}
 	switch (r.state) {
 		case 'running':
-			return `Trying PostgreSQL ${r.to} on a copy…`
+			return `Trying ${word} ${r.to} on a copy…`
 		case 'passed':
-			return `PostgreSQL ${r.to} tried on a copy: the same rows in all ${r.tables} tables and the same answers. The move took ${tookWords(r.took)}.${r.reason ? ` ${r.reason}` : ''}`
+			return `${word} ${r.to} tried on a copy: the same rows in all ${r.tables} tables and the same answers. The move took ${tookWords(r.took)}.${r.reason ? ` ${r.reason}` : ''}`
 		case 'failed':
 			return r.differences.length
-				? `PostgreSQL ${r.to} tried on a copy did not match: ${r.differences.join('; ')}. Nothing live changed.${r.reason ? ` ${r.reason}` : ''}`
-				: `Trying PostgreSQL ${r.to} on a copy failed: ${r.reason.replace(/\.$/, '')}. Nothing live changed.`
+				? `${word} ${r.to} tried on a copy did not match: ${r.differences.join('; ')}. Nothing live changed.${r.reason ? ` ${r.reason}` : ''}`
+				: `Trying ${word} ${r.to} on a copy failed: ${r.reason.replace(/\.$/, '')}. Nothing live changed.`
 		default:
-			return `Could not try PostgreSQL ${r.to} on a copy: ${r.reason}`
+			return `Could not try ${word} ${r.to} on a copy: ${r.reason}`
 	}
+}
+
+/** Whether MariaDB line a is newer than b ("12.3" after "11.8"). */
+export function newerLine(a: string, b: string): boolean {
+	const [am, an] = a.split('.').map(Number)
+	const [bm, bn] = b.split('.').map(Number)
+	return am > bm || (am === bm && an > bn)
 }
 
 /** The major version: owners pick one and try it on a copy; others read it. */
@@ -304,6 +323,12 @@ function PGVectorControl({ c, admin }: { c: DatabaseCtx; admin: boolean }) {
 
 function VersionControl({ c }: { c: DatabaseCtx }) {
 	const owner = c.w.role === 'owner'
+	// MariaDB moves up to a newer line, never down (#96); PostgreSQL between majors.
+	const mariadb = c.d.engine === 'mariadb'
+	const word = mariadb ? 'MariaDB' : 'PostgreSQL'
+	const versions: readonly string[] = mariadb
+		? MARIADB_VERSIONS.filter((v) => v === c.d.version || newerLine(v, c.d.version))
+		: POSTGRES_VERSIONS
 	const qc = useQueryClient()
 	const [want, setWant] = useState(c.d.version)
 	const key = ['database-upgrade', c.w.id, c.s.id]
@@ -320,7 +345,7 @@ function VersionControl({ c }: { c: DatabaseCtx }) {
 				body: { version: want },
 			}),
 		onSuccess: () => {
-			toast.success(`Trying PostgreSQL ${want} on a copy of ${c.s.name}. Nothing live changes.`)
+			toast.success(`Trying ${word} ${want} on a copy of ${c.s.name}. Nothing live changes.`)
 			void qc.invalidateQueries({ queryKey: key })
 		},
 	})
@@ -331,7 +356,7 @@ function VersionControl({ c }: { c: DatabaseCtx }) {
 	}
 	const line = run && (
 		<ToneWord tone={run.state === 'passed' ? 'ok' : run.state === 'running' ? 'run' : 'warn'}>
-			{runWords(run)}
+			{runWords(run, word)}
 		</ToneWord>
 	)
 	if (!owner)
@@ -348,13 +373,13 @@ function VersionControl({ c }: { c: DatabaseCtx }) {
 		<span className="grid justify-items-end gap-2">
 			<span className="flex flex-wrap items-center justify-end gap-2">
 				<Choices
-					label="Major version"
+					label={mariadb ? 'Line' : 'Major version'}
 					value={want}
 					onChange={(v) => {
 						setWant(v)
 						upgrade.reset()
 					}}
-					options={POSTGRES_VERSIONS.map((v) => [v, v])}
+					options={versions.map((v) => [v, v])}
 				/>
 				<Button
 					size="sm"
@@ -383,12 +408,12 @@ function VersionControl({ c }: { c: DatabaseCtx }) {
 					open={asking === 'run'}
 					onOpenChange={(o) => !o && setAsking(null)}
 					destructive={false}
-					title={`Upgrade ${c.s.name} to PostgreSQL ${ready.to}?`}
+					title={`Upgrade ${c.s.name} to ${word} ${ready.to}?`}
 					desc={`The parts that use it stop while it moves, for about ${Math.max(1, Math.round((2 * ready.took) / 60_000))} minutes, and start again after. The old data is kept for 7 days, and Go back is open until then.`}
 					action="Upgrade now"
 					onConfirm={async () => {
 						await post('run', { version: ready.to })
-						toast.success(`Upgrading ${c.s.name} to PostgreSQL ${ready.to}. Each step is in Activity.`)
+						toast.success(`Upgrading ${c.s.name} to ${word} ${ready.to}. Each step is in Activity.`)
 					}}
 				/>
 			)}
@@ -396,12 +421,12 @@ function VersionControl({ c }: { c: DatabaseCtx }) {
 				<Confirm
 					open={asking === 'back'}
 					onOpenChange={(o) => !o && setAsking(null)}
-					title={`Go back to PostgreSQL ${run.from}?`}
+					title={`Go back to ${word} ${run.from}?`}
 					desc={`${c.s.name} goes back to the data it had at the upgrade${run.endedAt ? `, ${when(run.endedAt)}` : ''}. Anything written since is lost. The parts that use it stop while it switches.`}
 					action="Go back"
 					onConfirm={async () => {
 						await post('back')
-						toast(`Going back to PostgreSQL ${run.from}. Each step is in Activity.`)
+						toast(`Going back to ${word} ${run.from}. Each step is in Activity.`)
 					}}
 				/>
 			)}

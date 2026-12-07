@@ -550,6 +550,69 @@ describe("a database part's Settings", () => {
 		await waitFor(() => expect(asked).toEqual({ version: '18' }))
 	})
 
+	it('moves MariaDB only up to a newer line, tried on a copy first (#96)', async () => {
+		let asked: unknown
+		api(
+			'owner',
+			{ engine: 'mariadb', version: '11.4' },
+			{
+				[`POST ${W}/databases/d1/upgrade`]: (b) => {
+					asked = b
+					return { status: 202, body: { trying: true, from: '11.4', to: '12.3' } }
+				},
+				[`GET ${W}/services/d1/upgrade`]: {
+					body: {
+						run: {
+							id: 'r1',
+							kind: 'rehearsal',
+							from: '11.4',
+							to: '12.3',
+							state: 'passed',
+							rowsMatch: true,
+							queriesMatch: true,
+							tables: 9,
+							took: 60000,
+							differences: [],
+							reason: '',
+							startedAt: '2026-12-07T08:00:00Z',
+							endedAt: '2026-12-07T08:01:00Z',
+							keptUntil: null,
+							wentBackAt: null,
+							canGoBack: false,
+						},
+					},
+				},
+			},
+		)
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
+		expect(
+			await screen.findByText(
+				'MariaDB 12.3 tried on a copy: the same rows in all 9 tables and the same answers. The move took about a minute.',
+				{},
+				{ timeout: 5000 },
+			),
+		).toBeInTheDocument()
+		const lines = screen.getByRole('radiogroup', { name: 'Line' })
+		// Never down: 10.11 is not offered to an 11.4.
+		expect(
+			within(lines)
+				.getAllByRole('radio')
+				.map((r) => r.getAttribute('aria-label')),
+		).toEqual(['12.3', '11.8', '11.4'])
+		await userEvent.click(within(lines).getByRole('radio', { name: '12.3' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Try on a copy' }))
+		await waitFor(() => expect(asked).toEqual({ version: '12.3' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Upgrade now' }))
+		expect(await screen.findByText('Upgrade app-db to MariaDB 12.3?')).toBeInTheDocument()
+	})
+
+	it('MySQL has no line to move to', async () => {
+		api('owner', { engine: 'mysql', version: '8.4' })
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
+		expect(await screen.findByText('MySQL 8.4', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Try on a copy' })).not.toBeInTheDocument()
+	})
+
 	const RUN = {
 		id: 'r1',
 		kind: 'rehearsal',

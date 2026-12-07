@@ -78,6 +78,22 @@ func (r *Reconciler) dbQuery(ctx context.Context, j proto.Job) proto.JobResult {
 		return res
 	}
 	q := j.DBQuery
+	if q != nil && q.Mode == proto.DBQueryCheck && proto.MySQLLike(q.Database.Engine) {
+		ex, ok := r.Driver.(ContainerExec)
+		if !ok {
+			return fail("This helper cannot reach into containers.")
+		}
+		name, err := r.runningContainer(ctx, q.Database.ServiceID)
+		if err != nil {
+			return fail("The database is not running, so it cannot be checked. Start it, then try again.")
+		}
+		c, err := mysqlDBCheck(ctx, execIn(ex, name), q.Database.Engine)
+		if err != nil {
+			return fail("Could not check the database: %v", err)
+		}
+		res.DBQuery = &proto.DBQueryResult{Check: c}
+		return res
+	}
 	if q == nil || q.Database.Engine != "postgres" {
 		return fail("Only a PostgreSQL database can be looked inside.")
 	}

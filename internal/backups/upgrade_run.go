@@ -43,6 +43,9 @@ type upgradeWork struct {
 	copyID  uuid.UUID
 	paused  bool
 	swapped bool
+	// dbStopped says the database itself is held stopped (a MariaDB move
+	// copies its files).
+	dbStopped bool
 	done    func(step int, detail databases.UpgradeDetail)
 	// noLogin says the roles the move made without a login (#1290).
 	noLogin string
@@ -96,6 +99,9 @@ func (w *upgradeWork) do(ctx context.Context, to databases.Target, users databas
 	if err := d.Pool.QueryRow(ctx, `select settings->'volumes'->0->>'name' from services where id = $1`, w.id).Scan(&oldVolume); err != nil {
 		return databases.UpgradeResult{}, err
 	}
+	if databases.MySQLLike(ds.Engine) {
+		return w.moveMariaDB(ctx, to, users, server, oldVolume, ds)
+	}
 	newVolume := oldVolume + "-pg" + to.Version + "-" + proto.ShortID(w.run.String(), 6)
 	w.det = databases.UpgradeDetail{Server: server, OldImage: live.Image, OldVersion: ds.Version, OldPath: live.Volumes[0].Path,
 		OldVolume: oldVolume, OldOnServer: live.Volumes[0].Volume, NewImage: to.Image, NewVersion: to.Version, NewPath: to.DataPath,
@@ -113,28 +119,7 @@ func (w *upgradeWork) do(ctx context.Context, to databases.Target, users databas
 	}
 
 	// 1. The parts stop; the snapshot.
-	rows, err := d.Pool.Query(ctx, `select s.id, s.name from database_links l join services s on s.id = l.service_id
-		where l.database_id = $1 and s.live_settings is not null and not coalesce((s.live_settings->>'paused')::boolean, false)
-		order by s.name`, w.id)
-	if err != nil {
-		return databases.UpgradeResult{}, err
-	}
-	for rows.Next() {
-		var app uuid.UUID
-		var name string
-		if err := rows.Scan(&app, &name); err != nil {
-			rows.Close()
-			return databases.UpgradeResult{}, err
-		}
-		w.det.Apps, w.det.AppNames = append(w.det.Apps, app), append(w.det.AppNames, name)
-	}
-	rows.Close()
-	w.save(ctx)
-	if err := d.setPaused(ctx, w.det.Apps, true); err != nil {
-		return databases.UpgradeResult{Step: 1}, err
-	}
-	w.paused = true
-	if err := d.push(ctx, server); err != nil {
+	if err := w.stopParts(ctx, server); err != nil {
 		return databases.UpgradeResult{Step: 1}, err
 	}
 	if msg := d.waitStopped(ctx, server, w.det.Apps); msg != "" {
@@ -238,6 +223,34 @@ func (w *upgradeWork) do(ctx context.Context, to databases.Target, users databas
 	return databases.UpgradeResult{State: databases.RunPassed, TookMs: took.Milliseconds(), Tables: len(before.Tables), Reason: w.noLogin}, nil
 }
 
+// stopParts holds the parts that use the database stopped, and records
+// them, so a failure or going back starts them again.
+func (w *upgradeWork) stopParts(ctx context.Context, server uuid.UUID) error {
+	d := w.d
+	rows, err := d.Pool.Query(ctx, `select s.id, s.name from database_links l join services s on s.id = l.service_id
+		where l.database_id = $1 and s.live_settings is not null and not coalesce((s.live_settings->>'paused')::boolean, false)
+		order by s.name`, w.id)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var app uuid.UUID
+		var name string
+		if err := rows.Scan(&app, &name); err != nil {
+			rows.Close()
+			return err
+		}
+		w.det.Apps, w.det.AppNames = append(w.det.Apps, app), append(w.det.AppNames, name)
+	}
+	rows.Close()
+	w.save(ctx)
+	if err := d.setPaused(ctx, w.det.Apps, true); err != nil {
+		return err
+	}
+	w.paused = true
+	return d.push(ctx, server)
+}
+
 // fail puts everything back as it was: the copy gone with its volume, the
 // database on its old volume and version, the parts started. step is the
 // step that failed.
@@ -263,6 +276,15 @@ func (w *upgradeWork) fail(ctx context.Context, step int, reason string) databas
 		if err := d.switchDatabase(bg, w.ws, w.id, w.det, false); err != nil {
 			notes = append(notes, "switching back failed: "+err.Error())
 		}
+	}
+	if w.dbStopped {
+		// A MariaDB move stopped the database to copy its files: it starts
+		// again on its old volume, which the copy only read.
+		if err := d.setPaused(bg, []uuid.UUID{w.id}, false); err != nil {
+			notes = append(notes, "the database could not be started again: "+err.Error())
+		}
+	}
+	if w.swapped || w.dbStopped {
 		_ = d.push(bg, server)
 		if msg := d.waitImage(bg, server, w.id, w.det.OldImage); msg != "" {
 			notes = append(notes, "the old version did not start again: "+msg)
@@ -306,9 +328,21 @@ func (d *Deps) GoBack(ctx context.Context, ws, id uuid.UUID, det databases.Upgra
 	if err := d.switchDatabase(ctx, ws, id, det, false); err != nil {
 		errs = append(errs, err)
 	} else {
+		if databases.MySQLLike(det.Engine) {
+			// A MariaDB move left mid-copy holds the database itself stopped.
+			if err := d.setPaused(ctx, []uuid.UUID{id}, false); err != nil {
+				errs = append(errs, err)
+			}
+		}
 		_ = d.push(ctx, server)
+		word := "PostgreSQL"
+		if databases.MySQLLike(det.Engine) {
+			word = databases.EngineName(det.Engine)
+		}
 		if msg := d.waitImage(ctx, server, id, det.OldImage); msg != "" {
-			errs = append(errs, errors.New("PostgreSQL "+det.OldVersion+" did not start: "+msg))
+			errs = append(errs, errors.New(word+" "+det.OldVersion+" did not start: "+msg))
+		} else if databases.MySQLLike(det.Engine) {
+			// The old files hold the users as they were at the upgrade.
 		} else if err := users.RemakeUsers(ctx, ws, id); err != nil {
 			errs = append(errs, err)
 		}
@@ -355,6 +389,10 @@ func (d *Deps) switchDatabase(ctx context.Context, ws, id uuid.UUID, det databas
 	}
 	ds.Image = image
 	ds.Volumes[0] = proto.Mount{Volume: onServer, Path: path}
+	if databases.MySQLLike(det.Engine) {
+		// The server's options are its line's (a line drops or adds some).
+		ds.Command = databases.MySQLCommand(det.Engine, version, ds.MemoryBytes)
+	}
 	// A database that keeps every change starts a new timeline on the data
 	// it switches to (generations.go).
 	settings, live, err := newTimeline(ctx, d.Pool, ws, id, ds)

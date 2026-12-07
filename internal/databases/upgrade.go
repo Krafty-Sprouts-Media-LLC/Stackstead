@@ -45,17 +45,33 @@ const (
 )
 
 // Target is the version a database moves to: its image and data folder.
+// Engine is set for MariaDB (#96); empty is PostgreSQL.
 type Target struct {
 	Version  string `json:"version"`
 	Image    string `json:"image"` // with its tag, as a container runs it
 	DataPath string `json:"dataPath"`
+	Engine   string `json:"engine,omitempty"`
 }
 
 // TargetFor is d on another version, with the same extensions.
 func TargetFor(d Settings, version string) Target {
+	if MySQLLike(d.Engine) {
+		return Target{Version: version, Image: d.Engine + ":" + version, DataPath: "/var/lib/mysql", Engine: d.Engine}
+	}
 	d.Version = version
 	image, tag, path := postgresImage(d)
 	return Target{Version: version, Image: image + ":" + tag, DataPath: path}
+}
+
+// Word is how the target's engine is named to people: "PostgreSQL",
+// "MariaDB".
+func (t Target) Word() string { return engineWord(t.Engine) }
+
+func engineWord(engine string) string {
+	if engine == "" {
+		return "PostgreSQL"
+	}
+	return EngineName(engine)
 }
 
 // Rehearsal is how a try on a copy went. Differences name tables and counts,
@@ -142,6 +158,39 @@ type RehearsalStart struct {
 	Call       actions.Call
 }
 
+// movableTo says why s, running d, cannot move to version, or nil.
+// PostgreSQL moves between major versions; MariaDB up to a newer line (#96,
+// decision 0020 section 5); MySQL runs one line, so it has none to move to.
+func movableTo(s services.Service, d Settings, version string) error {
+	switch {
+	case d.Engine == Postgres:
+		if !slices.Contains(postgresVersions, version) {
+			return actions.Invalid("PostgreSQL " + version + " is not offered. Choose " + strings.Join(postgresVersions, ", ") + ".")
+		}
+		if version == d.Version {
+			return actions.Invalid(s.Name + " already runs version " + d.Version + ". Deploying it again gets the newest patch of that version.")
+		}
+		if versionNumber(version) < versionNumber(d.Version) {
+			return actions.Invalid("PostgreSQL cannot move back to an older major version. " + s.Name + " runs " + d.Version + ".")
+		}
+		return nil
+	case d.Engine == MariaDB:
+		if !slices.Contains(proto.MariaDBVersions, version) {
+			return actions.Invalid("MariaDB " + version + " is not offered. Choose " + strings.Join(proto.MariaDBVersions, ", ") + ".")
+		}
+		if version == d.Version {
+			return actions.Invalid(s.Name + " already runs MariaDB " + d.Version + ". Its patches come as updates on its panel.")
+		}
+		if !NewerVersion(version, d.Version) {
+			return actions.Invalid("MariaDB cannot move back to an older line: it does not read data files a newer version wrote. " + s.Name + " runs " + d.Version + ".")
+		}
+		return nil
+	case d.Engine == MySQL:
+		return actions.Invalid(s.Name + " runs MySQL " + d.Version + ", the one MySQL line Stackstead offers, so it has no newer line to move to.")
+	}
+	return actions.Invalid(s.Name + " runs " + EngineName(d.Engine) + "; only PostgreSQL and MariaDB have versions to move between.")
+}
+
 func versionNumber(v string) int {
 	n, err := strconv.Atoi(v)
 	if err != nil {
@@ -157,17 +206,8 @@ func startRehearsal(ctx context.Context, tx pgx.Tx, c actions.Call, s services.S
 	if err := moves.Refuse(ctx, tx, "Upgrades wait until the move ends.", s.ID); err != nil {
 		return actions.Result{}, err
 	}
-	if d.Engine != Postgres {
-		return actions.Result{}, actions.Invalid(s.Name + " is not PostgreSQL; only PostgreSQL has major versions to move between.")
-	}
-	if !slices.Contains(postgresVersions, version) {
-		return actions.Result{}, actions.Invalid("PostgreSQL " + version + " is not offered. Choose " + strings.Join(postgresVersions, ", ") + ".")
-	}
-	if version == d.Version {
-		return actions.Result{}, actions.Invalid(s.Name + " already runs version " + d.Version + ". Deploying it again gets the newest patch of that version.")
-	}
-	if versionNumber(version) < versionNumber(d.Version) {
-		return actions.Result{}, actions.Invalid("PostgreSQL cannot move back to an older major version. " + s.Name + " runs " + d.Version + ".")
+	if err := movableTo(s, d, version); err != nil {
+		return actions.Result{}, err
 	}
 	if s.LiveSettings == nil {
 		return actions.Result{}, actions.Invalid(s.Name + " has not started yet, so it has nothing to move. Change its version in its settings instead.")
@@ -190,8 +230,8 @@ func startRehearsal(ctx context.Context, tx pgx.Tx, c actions.Call, s services.S
 	return actions.Result{
 		Output: st,
 		Activity: activity.Entry{TargetKind: "service", TargetID: s.ID.String(),
-			Summary: fmt.Sprintf("Trying PostgreSQL %s on a copy of %s: its newest backup restored on %s and on %s, then compared. Nothing live changes.",
-				version, s.Name, d.Version, version)},
+			Summary: fmt.Sprintf("Trying %s %s on a copy of %s: its newest backup restored on %s and on %s, then compared. Nothing live changes.",
+				engineWord(st.To.Engine), version, s.Name, d.Version, version)},
 	}, nil
 }
 
@@ -300,17 +340,18 @@ func (u *Upgrades) RunRehearsal(ctx context.Context, st RehearsalStart) {
 		u.logf("database upgrades: could not record a try: %v", err)
 	}
 	entry := actions.Followup("database.upgrade.rehearse", st.Call, activity.Entry{TargetKind: "service", TargetID: st.DatabaseID.String(),
-		Summary: RehearsalSummary(st.Name, st.To.Version, res)})
+		Summary: RehearsalSummary(st.Name, st.To.Word()+" "+st.To.Version, res)})
 	if err := activity.Insert(bg, u.Pool, entry); err != nil {
 		u.logf("database upgrades: could not record a try: %v", err)
 	}
 }
 
-// RehearsalSummary is how a try reads in Activity.
+// RehearsalSummary is how a try reads in Activity. version names the
+// engine too: "PostgreSQL 18", "MariaDB 12.3".
 func RehearsalSummary(name, version string, r Rehearsal) string {
 	switch r.State {
 	case RunPassed:
-		s := fmt.Sprintf("PostgreSQL %s tried on a copy of %s: the same rows in all %d tables and the same answers. The move took %s. Nothing live changed.",
+		s := fmt.Sprintf("%s tried on a copy of %s: the same rows in all %d tables and the same answers. The move took %s. Nothing live changed.",
 			version, name, r.Tables, tookWords(r.TookMs))
 		if r.Reason != "" { // the copy lost its tables' owners (#1268)
 			s += " " + r.Reason
@@ -318,19 +359,19 @@ func RehearsalSummary(name, version string, r Rehearsal) string {
 		return s
 	case RunFailed:
 		if len(r.Differences) == 0 {
-			return fmt.Sprintf("Trying PostgreSQL %s on a copy of %s failed: %s. Nothing live changed.", version, name, strings.TrimSuffix(r.Reason, "."))
+			return fmt.Sprintf("Trying %s on a copy of %s failed: %s. Nothing live changed.", version, name, strings.TrimSuffix(r.Reason, "."))
 		}
 		d, more := r.Differences, ""
 		if len(d) > 10 {
 			d, more = d[:10], fmt.Sprintf("; and %d more", len(r.Differences)-10)
 		}
-		s := fmt.Sprintf("PostgreSQL %s tried on a copy of %s did not match: %s%s. Nothing live changed.", version, name, strings.Join(d, "; "), more)
+		s := fmt.Sprintf("%s tried on a copy of %s did not match: %s%s. Nothing live changed.", version, name, strings.Join(d, "; "), more)
 		if r.Reason != "" { // what the copies said about the owners (#1290)
 			s += " " + r.Reason
 		}
 		return s
 	default:
-		return fmt.Sprintf("Could not try PostgreSQL %s on a copy of %s: %s Nothing live changed.", version, name, r.Reason)
+		return fmt.Sprintf("Could not try %s on a copy of %s: %s Nothing live changed.", version, name, r.Reason)
 	}
 }
 

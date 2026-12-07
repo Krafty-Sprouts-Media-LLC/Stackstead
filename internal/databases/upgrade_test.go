@@ -408,3 +408,76 @@ func TestUpgradeLeftByARestartIsUndone(t *testing.T) {
 		t.Fatalf("run = %+v", run)
 	}
 }
+
+// #96 (decision 0020 section 5): MariaDB moves up to a newer line it runs,
+// tried on a copy first, then moved; never down or sideways. MySQL runs one
+// line, so it has none to move to.
+func TestUpgradeMariaDBToANewerLine(t *testing.T) {
+	f := setup(t)
+	owner := admin
+	owner.Role = tenancy.RoleOwner
+	id := f.db(t, "shop-db", "mariadb", "11.8", nil)
+	f.start(t, id)
+	for v, words := range map[string]string{
+		"11.8": "already runs MariaDB 11.8",
+		"11.4": "cannot move back to an older line",
+		"10.6": "MariaDB 10.6 is not offered",
+	} {
+		if _, err := f.rehearse(owner, "database.upgrade.rehearse", id, v); err == nil || !strings.Contains(err.Error(), words) {
+			t.Fatalf("to %s = %v", v, err)
+		}
+	}
+	my := f.db(t, "orders-my", "mysql", "8.4", nil)
+	f.start(t, my)
+	if _, err := f.rehearse(owner, "database.upgrade.rehearse", my, "9.7"); err == nil || !strings.Contains(err.Error(), "no newer line to move to") {
+		t.Fatalf("mysql = %v", err)
+	}
+
+	r := &fakeRehearser{res: databases.Rehearsal{State: databases.RunPassed, RowsMatch: true, QueriesMatch: true, Tables: 4, TookMs: 60000}}
+	u := &databases.Upgrades{Pool: f.pool, Rehearse: r, Upgrade: &fakeUpgrader{}, Users: noUsers{}}
+	st, err := f.rehearse(owner, "database.upgrade.rehearse", id, "12.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := databases.Target{Version: "12.3", Image: "mariadb:12.3", DataPath: "/var/lib/mysql", Engine: "mariadb"}
+	if st.To != want {
+		t.Fatalf("target = %+v", st.To)
+	}
+	if got := lastActivity(t, f); got != "Trying MariaDB 12.3 on a copy of shop-db: its newest backup restored on 11.8 and on 12.3, then compared. Nothing live changes." {
+		t.Fatalf("activity = %s", got)
+	}
+	u.RunRehearsal(context.Background(), st)
+	if got := lastActivity(t, f); !strings.HasPrefix(got, "MariaDB 12.3 tried on a copy of shop-db: the same rows in all 4 tables") {
+		t.Fatalf("activity = %s", got)
+	}
+	out, err := f.upgradeCall(owner, "database.upgrade.run", map[string]any{"databaseId": id, "version": "12.3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := out.(databases.UpgradeStart)
+	if up.To != want {
+		t.Fatalf("start = %+v", up)
+	}
+	if got := lastActivity(t, f); got != "Upgrading shop-db to MariaDB 12.3: the parts that use it stop until it is done, back in about 2 minutes. The old data is kept for 7 days." {
+		t.Fatalf("activity = %s", got)
+	}
+	u.Upgrade = &fakeUpgrader{res: databases.UpgradeResult{State: databases.RunPassed, Tables: 4,
+		Detail: databases.UpgradeDetail{Engine: "mariadb", OldVersion: "11.8", NewVersion: "12.3", AppNames: []string{"shop"},
+			Safety: "its files are copied, and the old ones kept as they were for 7 days"}}}
+	u.RunUpgrade(context.Background(), up)
+	steps := recentActivity(t, f, 5)
+	wantSteps := []string{
+		"Upgrading shop-db to MariaDB 12.3: step 1 of 5 done, stopping the parts and checking the database: shop stopped; its files are copied, and the old ones kept as they were for 7 days.",
+		"Upgrading shop-db to MariaDB 12.3: step 2 of 5 done, copying its files: its files copied to a new volume, with the database stopped; the old volume is kept as it was.",
+		"Upgrading shop-db to MariaDB 12.3: step 3 of 5 done, starting the new line on the copy, which upgrades it: MariaDB 12.3 started on the copy, out of sight, and upgraded it.",
+		"Upgrading shop-db to MariaDB 12.3: step 4 of 5 done, the checks: the same rows and answers on both.",
+	}
+	for i, w := range wantSteps {
+		if steps[i] != w {
+			t.Fatalf("step %d = %q", i+1, steps[i])
+		}
+	}
+	if got := lastActivity(t, f); !strings.HasPrefix(got, "Upgraded shop-db to MariaDB 12.3: the same rows in all 4 tables") {
+		t.Fatalf("activity = %s", got)
+	}
+}

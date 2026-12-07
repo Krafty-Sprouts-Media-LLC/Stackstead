@@ -121,6 +121,16 @@ Stackstead first checks there is room: the database's size plus 20%. Without roo
 
 Each linked app's own user is made again after the upgrade, and its sign-in is checked.
 
+A **newer MariaDB line** (10.11, 11.4, 11.8, 12.3) is moved the same way from the database's **line** row, with **Try on a copy** first. MariaDB moves only up, and may skip lines; MySQL offers 8.4 only, so it has no line to move to. **Upgrade now** works differently from PostgreSQL's:
+
+1. The parts that use the database stop, and the database is checked.
+2. The database stops, and its files are copied to a new volume. The old volume is not written to.
+3. The new line starts on the copy and upgrades it (`MARIADB_AUTO_UPGRADE`).
+4. The copy is checked against the database's checks from step 1: every table's rows, columns and indexes, the contents of each table up to a million rows, and the views.
+5. The database switches to the copy and its parts start. The apps' users come with the files; each one's sign-in is checked.
+
+Room is checked first: the size of the database's files plus 20%. **Go back** starts the old line again on the old volume, kept 7 days, and loses anything written since the move.
+
 ## Numbers and slow queries
 
 The app's **Overview** shows the database's own numbers, read from PostgreSQL or Redis themselves: connections against the most allowed, queries a second, size with this week's growth, how much is answered from memory. Redis shows its keys, its memory against its limit, and how often a key is found.
