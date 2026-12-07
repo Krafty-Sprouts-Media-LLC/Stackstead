@@ -1561,7 +1561,7 @@ function ValueChange({
 			<span
 				className={cn(
 					'min-w-0 max-w-85 truncate font-medium',
-					mono && 'font-mono text-more',
+					mono && 'font-mono text-mono',
 					!text && 'text-ink-3',
 				)}
 			>
