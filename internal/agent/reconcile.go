@@ -187,6 +187,7 @@ type Reconciler struct {
 	// copied their data (importhold.go), under mu.
 	importHeld map[string]bool
 	ended      leaseEnded
+	endedPast  []leaseEnded // earlier ended moves, newest first, under leaseMu
 	// MotdPath is where the helper's own words about a waiting move go,
 	// for whoever logs in (DefaultMotdPath when empty).
 	MotdPath string

@@ -7,6 +7,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -564,5 +565,117 @@ func TestLapseAfterTheDisarmRefusesTheCommit(t *testing.T) {
 				t.Fatalf("after Keep A: paused %v files %v web %v cache %v", w.d.paused, w.d.running("files"), w.d.running("web"), w.d.running("cache"))
 			}
 		})
+	}
+}
+
+// #1467 item 6: a second move that ends on the same helper does not wipe
+// out how the first one ended. A late undo or commit for the first move,
+// also after a restart, still hears "committed", and its arm is refused.
+func TestEndedMovesAreRememberedPastTheNext(t *testing.T) {
+	w := newLeaseWorld(t)
+	w.r.leaseMu.Lock()
+	if err := w.r.setEnded(leaseEnded{MoveID: "m1", Why: "committed"}); err != nil {
+		t.Fatal(err)
+	}
+	w.r.leaseMu.Unlock()
+	// A second move is undone here with nothing held: it is now the last.
+	q := proto.MoveQuietJob{MoveID: "m2", Op: proto.MoveQuietUndo, Why: "the move to C was cancelled"}
+	if res := w.r.RunJob(context.Background(), proto.Job{ID: "u", Kind: proto.JobMoveQuiet, MoveQuiet: &q}); !res.OK || !res.MoveQuiet.Undone {
+		t.Fatalf("undo of m2: %+v", res)
+	}
+	for range 2 {
+		if res := w.job(proto.MoveQuietUndo, proto.MoveQuietJob{}); res.OK || !res.MoveQuiet.Committed {
+			t.Fatalf("a late undo of the first move: %+v", res)
+		}
+		if res := w.job(proto.MoveQuietCommit, proto.MoveQuietJob{}); !res.OK || !res.MoveQuiet.Committed {
+			t.Fatalf("a late commit of the first move: %+v", res)
+		}
+		if res := w.job(proto.MoveQuietArm, proto.MoveQuietJob{ForMs: 1000}); res.OK || !strings.Contains(res.Message, "already ended") {
+			t.Fatalf("a late arm of the first move: %+v", res)
+		}
+		w.restart()
+	}
+	if e, ok := w.r.endedFor("m2"); !ok || e.Why != "the move to C was cancelled" {
+		t.Fatalf("m2 ended as %+v %v", e, ok)
+	}
+}
+
+// The earlier ended moves are kept to the newest endedPastKeep, and a
+// damaged file of them never stops the helper starting.
+func TestEndedPastIsCappedAndADamagedFileIsForgotten(t *testing.T) {
+	w := newLeaseWorld(t)
+	w.r.leaseMu.Lock()
+	for i := range endedPastKeep + 5 {
+		if err := w.r.setEnded(leaseEnded{MoveID: fmt.Sprintf("m%d", i), Why: "committed"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.r.leaseMu.Unlock()
+	if n := len(w.r.endedPast); n != endedPastKeep {
+		t.Fatalf("%d earlier moves kept, want %d", n, endedPastKeep)
+	}
+	if _, ok := w.r.endedFor("m0"); ok {
+		t.Fatal("the oldest move outlived the cap")
+	}
+	if _, ok := w.r.endedFor(fmt.Sprintf("m%d", endedPastKeep+3)); !ok {
+		t.Fatal("a recent earlier move was forgotten")
+	}
+	if err := os.WriteFile(filepath.Join(w.dir, endedPastFile), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.restart()
+	if len(w.r.endedPast) != 0 {
+		t.Fatal("a damaged file was read")
+	}
+	if _, ok := w.r.endedFor(fmt.Sprintf("m%d", endedPastKeep+4)); !ok {
+		t.Fatal("the last ended move was lost with the damaged earlier ones")
+	}
+}
+
+// A save that fails (a full disk) must not make the running helper forget
+// a commit: the answer is in memory first (review of #1524).
+func TestEndedIsKeptInMemoryWhenItsSaveFails(t *testing.T) {
+	w := newLeaseWorld(t)
+	w.r.leaseMu.Lock()
+	defer w.r.leaseMu.Unlock()
+	if err := w.r.setEnded(leaseEnded{MoveID: "m0", Why: "committed"}); err != nil {
+		t.Fatal(err)
+	}
+	// A folder where the file goes: both saves fail from here on.
+	for _, f := range []string{endedPastFile, endedFile} {
+		_ = os.Remove(filepath.Join(w.dir, f))
+		if err := os.Mkdir(filepath.Join(w.dir, f), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.r.setEnded(leaseEnded{MoveID: "m1", Why: "committed"}); err == nil {
+		t.Fatal("a failed save was not reported")
+	}
+	for _, id := range []string{"m0", "m1"} {
+		if e, ok := w.r.endedFor(id); !ok || e.Why != "committed" {
+			t.Fatalf("%s is %+v %v after a failed save", id, e, ok)
+		}
+	}
+}
+
+// An undo for a move that committed, asked while a later move holds the
+// lease, is refused as committed, never answered "undone" (review of #1524).
+func TestUndoOfACommittedMoveWhileAnotherHoldsTheLease(t *testing.T) {
+	w := newLeaseWorld(t)
+	w.r.leaseMu.Lock()
+	err := w.r.setEnded(leaseEnded{MoveID: "m1", Why: "committed"})
+	w.r.leaseMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := proto.MoveQuietJob{MoveID: "m2", Op: proto.MoveQuietArm, App: "Shop", To: "B", From: "A", ForMs: time.Minute.Milliseconds()}
+	if res := w.r.RunJob(context.Background(), proto.Job{ID: "a", Kind: proto.JobMoveQuiet, MoveQuiet: &q}); !res.OK {
+		t.Fatalf("arm m2: %+v", res)
+	}
+	if res := w.job(proto.MoveQuietUndo, proto.MoveQuietJob{}); res.OK || res.MoveQuiet.Undone || !res.MoveQuiet.Committed {
+		t.Fatalf("undo of the committed m1 while m2 is armed: %+v %+v", res, res.MoveQuiet)
+	}
+	if res := w.job(proto.MoveQuietCommit, proto.MoveQuietJob{}); !res.OK || !res.MoveQuiet.Committed {
+		t.Fatalf("a repeated commit of m1 while m2 is armed: %+v %+v", res, res.MoveQuiet)
 	}
 }
