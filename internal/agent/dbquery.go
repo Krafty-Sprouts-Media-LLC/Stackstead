@@ -98,6 +98,14 @@ func (r *Reconciler) dbQuery(ctx context.Context, j proto.Job) proto.JobResult {
 		res.DBQuery = &proto.DBQueryResult{Moment: m}
 		return res
 	}
+	if q.Mode == proto.DBQueryAbout {
+		v, err := aboutServer(ctx, ex, name, owner, db)
+		if err != nil {
+			return fail("Could not read the database's version: %v", err)
+		}
+		res.DBQuery = &proto.DBQueryResult{Version: v}
+		return res
+	}
 	if err := prepareReader(ctx, ex, name, owner, db); err != nil {
 		return fail("Could not prepare the read-only user: %v", err)
 	}

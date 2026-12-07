@@ -19,7 +19,7 @@ description: Turn a Docker Compose file into Stackstead services, see what carri
 2. Paste the file under **Compose file**, or choose **Upload a file**.
 3. Under **Files it mounts**, choose **Add files** for each small file the Compose file mounts. Name each as the Compose file names it, for example `config/nginx.conf`. Stackstead never reads files from the control server.
 4. Choose **Check the file**.
-5. Look at **Services it will make** and the **Report**. For a PostgreSQL or Redis image, choose under **Becomes** whether it is a **Managed database** or stays **As an app**.
+5. Look at **Services it will make** and the **Report**. For a PostgreSQL, Redis, MariaDB or MySQL image, choose under **Becomes** whether it is a **Managed database** or stays **As an app**.
 6. Choose **Import, staged**.
 7. Review the staged changes from the bar at the foot of the app's pages, set the variables it needs, then deploy.
 
@@ -52,7 +52,8 @@ If everything maps as it is, the report says *Everything in the file maps to Sta
 | Info | `booking-api: depends_on (cache, db) does not order starts here; all services start together and apps should retry their connections.` |
 | Info | `web: starts once installer is healthy, when they deploy together.` (a `depends_on` with `condition: service_healthy`: set as the part's **Start after**) |
 | Info | `booking-api: traefik labels were dropped; set its web address in Domains.` (Domains is the app's **Addresses** tab) |
-| Info | `db: imported as an app; managed MariaDB comes later. Its data stays on its volume.` (for a `mariadb` or `mysql` image) |
+| Info | `db: mariadb:10.6 becomes MariaDB 10.11 if Stackstead runs it: its data, if it has any, moves by a dump into the line at or above its own, never down.` |
+| Info | `db: runs MySQL 9.1, newer than Stackstead offers (8.4). It stays an app.` |
 
 ### What carries over
 
@@ -91,6 +92,25 @@ A service with `build` is not refused: it is listed as **Not supported** in the 
 ## Databases in the file
 
 A `postgres`, `pgvector/pgvector` or `redis` image is offered as a managed database, with the version read from its tag. If an owner or admin picks **Managed database**, Stackstead creates a new, empty managed database with its own password instead (see [Databases](/databases/)), and links it to the apps that `depends_on` it, so they get `DATABASE_URL` or `REDIS_URL`. Data in the old database is not moved. Choose **As an app** to run the image as written.
+
+### MariaDB and MySQL
+
+A `mariadb` or `mysql` image is offered as a managed database too. Its version is never moved down:
+
+- A tag on a line Stackstead runs (`mariadb:11.4`, `mysql:8.4.3`) keeps that line.
+- An older tag (`mariadb:10.6`, `mysql:8.0`, `mysql:5.7`) gets the oldest line above it (MariaDB 10.11, MySQL 8.4), and the report says so.
+- A newer tag (`mysql:9.1`, `mariadb:13.0`) is not offered: it stays an app.
+- A tag that names no version (`latest`, `lts`, `11`) gets the newest line a new database may pick (MariaDB 12.3, MySQL 8.4), unless data on the server says otherwise (below).
+
+The apps that `depends_on` it, or whose own variables name it (`WORDPRESS_DB_HOST: db`, `DB_HOST`, `MYSQL_HOST`, `DATABASE_URL`), are linked to it. Those variables are dropped, with the rest of their family (`WORDPRESS_DB_USER`, `WORDPRESS_DB_PASSWORD` and so on); the link fills them with the app's own user. The database they named (`WORDPRESS_DB_NAME`, or the image's `MARIADB_DATABASE`) is the one the app is given.
+
+**Data an earlier run left on the server.** The database and its apps are held stopped until Stackstead has looked on the environment's server for the data volume the file names, as Stackstead or `docker compose up` would have named it. `docker compose` names a volume after the stack (`shop_db-data`), so Stackstead looks for that only when the file says the stack's name (`name: shop`); a volume of the same name in another stack is never taken.
+
+- No such volume, or an empty one: the database starts new and empty with the first deploy, and its apps are let go.
+- One with data: it is copied, never used in place and never changed. Stackstead copies the volume, starts the exact image the data last ran on (read from the stopped container that held it) on the copy, with no network and no sign-in checks, and dumps it into the new database, on the line at or above the data's own. Each app's user is made on its database, each database's objects get a locked owner, and the counts, the owners and each app reading its tables are checked. Then the database and its apps are let go. Remove the old volume from the server's disk when you no longer need it.
+- If the old stack still runs, the container that held the volume is gone (`docker compose down` removes it), its image is no longer on the server, the data is newer than Stackstead offers, there is not room for the copy, or a check fails: the database and its apps stay held stopped, the database empty, and Activity says why. The old volume is not changed. Put it right (stop the old stack, or start it once so its container is there again), then import again with `POST /api/v1/workspaces/{ws}/services/{id}/import/again` as an admin; or remove the database and import the service as an app.
+
+An app whose variables name no database gets a new one of its own; link it to one of the imported ones on the database's page if it should read it.
 
 ## Import again
 

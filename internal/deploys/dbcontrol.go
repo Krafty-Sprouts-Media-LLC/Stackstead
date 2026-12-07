@@ -274,4 +274,7 @@ func cpuWords(c float64) string {
 const (
 	labelLimits  = "Changed its memory and CPU"
 	labelStarted = "Started again"
+	// labelPGVector marks database.pgvector.on's deploy: only Turn on
+	// itself runs it again (#1453 review).
+	labelPGVector = "Turned on pgvector"
 )

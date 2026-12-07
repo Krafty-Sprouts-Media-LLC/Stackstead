@@ -7,6 +7,7 @@ package proto
 
 import (
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -25,6 +26,10 @@ const (
 	// a restore point called Point, then the WAL file it is in is switched,
 	// so it can be sent at once. As the owner.
 	DBQueryMoment = "moment"
+	// DBQueryAbout reads the server's own version() (#1453): what turning
+	// pgvector on reads the Debian release under the database from. As the
+	// owner; nothing is changed.
+	DBQueryAbout = "about"
 )
 
 // momentPoint is a restore point's name: Stackstead's own, never a name a
@@ -40,6 +45,16 @@ type DBMoment struct {
 	LSN     string    `json:"lsn"`
 	WALFile string    `json:"walFile"`
 	At      time.Time `json:"at"`
+}
+
+// PGVectorImage reports whether image is pgvector's (pgvector/pgvector,
+// with or without a registry or tag), whose databases get its extension.
+func PGVectorImage(image string) bool {
+	image, _, _ = strings.Cut(image, "@")
+	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
+		image = image[:i]
+	}
+	return image == "pgvector/pgvector" || strings.HasSuffix(image, "/pgvector/pgvector")
 }
 
 // DBQueryJob is a JobDBQuery's question.
@@ -73,6 +88,8 @@ type DBQueryResult struct {
 	Check *DBCheck `json:"check,omitempty"`
 	// Moment is a named moment's restore point.
 	Moment *DBMoment `json:"moment,omitempty"`
+	// Version is the server's version() (DBQueryAbout).
+	Version string `json:"version,omitempty"`
 }
 
 // DBCheck is what a major version upgrade compares between the old database

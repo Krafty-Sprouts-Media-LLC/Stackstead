@@ -94,7 +94,7 @@ func TestUpgradeMajorIsTriedOnACopyFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.To != (databases.Target{Version: "18", Image: "pgvector/pgvector:pg18", DataPath: "/var/lib/postgresql"}) || st.From != "17" || st.Name != "orders-db" {
+	if st.To != (databases.Target{Version: "18", Image: "pgvector/pgvector:pg18-trixie", DataPath: "/var/lib/postgresql"}) || st.From != "17" || st.Name != "orders-db" {
 		t.Fatalf("start = %+v", st)
 	}
 	if _, err := f.rehearse(owner, "database.upgrade.rehearse", id, "18"); err == nil || !strings.Contains(err.Error(), "already being tried") {
@@ -113,7 +113,7 @@ func TestUpgradeMajorIsTriedOnACopyFirst(t *testing.T) {
 		Differences: []string{"table tasks has 2999 rows after the move, 3000 before"}}}
 	u := &databases.Upgrades{Pool: f.pool, Rehearse: r}
 	u.RunRehearsal(context.Background(), st)
-	if len(r.got) != 1 || r.got[0].Image != "pgvector/pgvector:pg18" {
+	if len(r.got) != 1 || r.got[0].Image != "pgvector/pgvector:pg18-trixie" {
 		t.Fatalf("rehearsed %+v", r.got)
 	}
 	run, _ = databases.LatestUpgrade(context.Background(), f.pool, f.ws, id)

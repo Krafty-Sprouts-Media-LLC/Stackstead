@@ -280,3 +280,46 @@ func TestReimport_WaitsForADatabaseKeptAsAPart(t *testing.T) {
 		t.Fatalf("web waits for %v, want cache and db", waits)
 	}
 }
+
+// A MariaDB service imported as a database Stackstead runs (#96): the
+// app's own WordPress names that named it go (the link fills them), and
+// it and its apps are held until the look for an earlier run's data.
+func TestImport_MariaDBManagedWaitsForTheLook(t *testing.T) {
+	f := setupDB(t)
+	ctx := context.Background()
+	f.must(t, dev, "compose.import", map[string]any{"environmentId": f.env, "file": string(load(t, "wordpress.yaml")), "choices": map[string]string{"db": "managed"}})
+	svcs, _ := services.InEnvironment(ctx, f.pool, f.ws, f.env)
+	by := map[string]services.Service{}
+	for _, s := range svcs {
+		by[s.Name] = s
+	}
+	db, wp, cron := by["db"], by["wordpress"], by["cron"]
+	var ds databases.Settings
+	_ = json.Unmarshal(db.Settings.Database, &ds)
+	if db.Kind != services.KindDatabase || ds.Engine != "mariadb" || ds.Version != "11.4" {
+		t.Fatalf("db = %+v", db)
+	}
+	if !db.Settings.Paused || !wp.Settings.Paused || cron.Settings.Paused {
+		t.Fatalf("held: db %v, wordpress %v, cron %v", db.Settings.Paused, wp.Settings.Paused, cron.Settings.Paused)
+	}
+	for _, n := range []string{"WORDPRESS_DB_HOST", "WORDPRESS_DB_USER", "WORDPRESS_DB_PASSWORD"} {
+		if _, set, _ := variables.SetFor(ctx, f.pool, f.box, f.ws, wp.ID, n); set {
+			t.Fatalf("%s is still wordpress's own", n)
+		}
+	}
+	if _, set, _ := variables.SetFor(ctx, f.pool, f.box, f.ws, wp.ID, "WORDPRESS_CONFIG_EXTRA"); !set {
+		t.Fatal("WORDPRESS_CONFIG_EXTRA went")
+	}
+	var linked bool
+	if err := f.pool.QueryRow(ctx, `select exists (select 1 from database_links where database_id = $1 and service_id = $2)`, db.ID, wp.ID).Scan(&linked); err != nil || !linked {
+		t.Fatal("wordpress is not linked", err)
+	}
+	var det databases.ImportDetail
+	var state string
+	if err := f.pool.QueryRow(ctx, `select state, detail from mysql_conversions where kind = 'import' and database_id = $1`, db.ID).Scan(&state, &det); err != nil {
+		t.Fatal(err)
+	}
+	if state != "running" || det.DataVolume != "db-data" || det.Line != "11.4" || len(det.Apps) != 1 || det.Apps[0] != wp.ID || det.AppDBs[wp.ID] != "wp" || det.Project != "" {
+		t.Fatalf("the import: %s %+v", state, det)
+	}
+}

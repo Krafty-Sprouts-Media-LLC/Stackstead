@@ -88,6 +88,10 @@ type EngineDeps struct {
 	// its preview builder (proto.HelperCaps.PreviewBuilder); a preview is
 	// built nowhere else. Nil: no server does.
 	PreviewBuilder func(server uuid.UUID) bool
+	// PGVector says whether a server's helper makes pgvector's extension
+	// and reads a database's version() (proto.HelperCaps.PGVector, #1453).
+	// Nil: no server does.
+	PGVector func(server uuid.UUID) bool
 	// ControlMachine says whether a server is the machine the control
 	// server itself runs on: a deploy there takes an instance admin's word
 	// first (servers.control_apps, #1448). Nil: no server is.
@@ -119,6 +123,9 @@ type EngineDeps struct {
 	Routes    func(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.DesiredService) ([]proto.Route, error)
 	Certs     func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.CertBundle, error)
 	Dashboard func(serverID uuid.UUID) (upstream string, hosts []string)
+	// SFTP gives the volumes a server answers SFTP for (#815,
+	// sftpaccess.ForServer); nil sends none.
+	SFTP func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.SFTPAccess, error)
 	// Forwards are a moved app's routes on the server it left, forwarded
 	// to the one it moved to, and that server's certificate for the
 	// forwarded leg (#546).
@@ -172,6 +179,7 @@ type Request struct {
 	copyFrom      uuid.UUID            // a server holding the built images, to copy them from when missing
 	tags          map[uuid.UUID]string // a tag for each service (promote: each part's own exact image, #137)
 	snapshotSelf  bool                 // a database part deployed itself gets a snapshot (PostgreSQL) or a backup (MariaDB, MySQL) first (#710, #96)
+	setImage      bool                 // with rollback: the image becomes the service's own too (pgvector turned on, #1453)
 	batch         *uuid.UUID           // the deploy of an app this deployment is one of (#901)
 	rollbackOf    *uuid.UUID           // the deployment a rollback brings back
 	takenAlong    map[uuid.UUID]bool   // new databases an earlier deployment of the same batch takes along
@@ -1133,6 +1141,9 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		if isBuilt {
 			snap.Image, snap.Tag, _ = strings.Cut(b.Image, ":")
 		}
+		if err := keepsPGVector(s, snap); err != nil {
+			return nil, err
+		}
 		// A database follows a moving tag (postgres:18, pgvector:pg18); it is
 		// pinned to the image the tag points at now, so a later deploy, a
 		// heal or a new server never brings another version under its data.
@@ -2021,6 +2032,9 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 			s := snaps[p.Service.ID]
 			b, _ := json.Marshal(s.Settings)
 			q := `update services set settings = $3, tag = $4, live_settings = $3, live_image = $5, live_tag = $4 where workspace_id = $1 and id = $2`
+			if r.req.setImage && !p.Built {
+				q = `update services set image = $5, settings = $3, tag = $4, live_settings = $3, live_image = $5, live_tag = $4 where workspace_id = $1 and id = $2`
+			}
 			if p.Built {
 				q = `update services set settings = $3, live_settings = $3, live_image = $5, live_tag = $4 where workspace_id = $1 and id = $2`
 			}
@@ -2071,6 +2085,50 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// keepsPGVector refuses a deploy that would run a database whose live
+// settings have pgvector without it, on whatever path it came: its vector
+// columns need it, and it is never turned off (#1453 review).
+func keepsPGVector(s services.Service, snap ServiceSnapshot) error {
+	if s.Kind != services.KindDatabase || s.LiveSettings == nil {
+		return nil
+	}
+	var now, then databases.Settings
+	_ = json.Unmarshal(s.LiveSettings.Database, &now)
+	if !slices.Contains(now.Extensions, "pgvector") {
+		return nil
+	}
+	_ = json.Unmarshal(snap.Settings.Database, &then)
+	if slices.Contains(then.Extensions, "pgvector") && proto.PGVectorImage(snap.Image) {
+		return nil
+	}
+	return actions.Invalid(s.Name + " runs with pgvector, and this deploy would run it without: pgvector can't be turned off, its vector columns need it. Nothing was changed.")
+}
+
+// keepsDatabaseImage refuses a rollback that would run a database on
+// another image, or with other extensions, than it runs now (#1453 review):
+// a database rolled back past pgvector's Turn on would run the official
+// image on data that holds the vector extension, and could neither be read
+// nor backed up. Rolling back within one image (a minor update) goes on.
+func keepsDatabaseImage(svcs []services.Service, snaps map[uuid.UUID]ServiceSnapshot) error {
+	for _, s := range svcs {
+		snap, ok := snaps[s.ID]
+		if s.Kind != services.KindDatabase || !ok || s.LiveSettings == nil || s.LiveImage == "" {
+			continue
+		}
+		var now, then databases.Settings
+		_ = json.Unmarshal(s.LiveSettings.Database, &now)
+		_ = json.Unmarshal(snap.Settings.Database, &then)
+		if snap.Image == s.LiveImage && slices.Equal(now.Extensions, then.Extensions) {
+			continue
+		}
+		if slices.Contains(now.Extensions, "pgvector") && !slices.Contains(then.Extensions, "pgvector") {
+			return actions.Invalid(s.Name + " can't be rolled back to before pgvector was turned on: pgvector can't be turned off, its vector columns need it.")
+		}
+		return actions.Invalid(s.Name + " ran another image then (" + snap.Image + "), so it can't be rolled back to it: its data stays on the image it runs now.")
 	}
 	return nil
 }
@@ -2532,6 +2590,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 	e.registerRestartActions(reg)
 	e.registerStatementsAction(reg)
 	e.registerDBUpdateActions(reg)
+	e.registerPGVectorAction(reg)
 	e.registerRedisSettingsAction(reg)
 	e.registerDatabaseControlActions(reg)
 	e.registerArchiveAction(reg)
@@ -2956,6 +3015,9 @@ func (e *Engine) rollbackRequest(ctx context.Context, tx pgx.Tx, c actions.Call,
 		return Request{}, "", err
 	}
 	svcs, _, _ := targets(ctx, tx, req)
+	if err := keepsDatabaseImage(svcs, snaps); err != nil {
+		return Request{}, "", err
+	}
 	summary := "Rolled back " + serviceNames(svcs) + " to " + old.Tag
 
 	// Images built from Git run as they were: the server is asked

@@ -67,9 +67,13 @@ func TestPlan_WordPressStack(t *testing.T) {
 	if strings.Join(cron.Settings.Command, " ") != "sh -c while true; do php /var/www/html/wp-cron.php; sleep 300; done" {
 		t.Fatalf("cron command = %v", cron.Settings.Command)
 	}
-	// Redis is offered as a managed database; MariaDB imports as an app until it is managed.
-	if len(p.Databases) != 1 || p.Databases[0].Name != "cache" || p.Databases[0].Engine != "redis" || p.Databases[0].Version != "8" {
+	// Redis and MariaDB are offered as managed databases (#96), MariaDB on
+	// its own line, with the volume an earlier run of the stack filled.
+	if len(p.Databases) != 2 || p.Databases[0].Name != "cache" || p.Databases[0].Engine != "redis" || p.Databases[0].Version != "8" {
 		t.Fatalf("databases = %+v", p.Databases)
+	}
+	if d := p.Databases[1]; d.Name != "db" || d.Engine != "mariadb" || d.Version != "11.4" || d.Moving || d.DataVolume != "db-data" || d.Database != "wp" {
+		t.Fatalf("db = %+v", d)
 	}
 	if !strings.Contains(report(p), "depends_on") {
 		t.Fatalf("start order not explained: %s", report(p))
@@ -222,6 +226,46 @@ func TestPlanHealthTimeoutIsPerTry(t *testing.T) {
 	p, _ = compose.PlanWith(context.Background(), long, nil, compose.Options{})
 	if got := svc(p, "app").Settings.Health.Timeout.Duration; got != 13*time.Minute+30*time.Second {
 		t.Fatalf("a longer window from the file = %s, want 13m30s (start 1m + 5 tries of 2m30s)", got)
+	}
+}
+
+// MariaDB and MySQL (#96, decision 0020 section 7): a tag on a line keeps
+// it; an older one moves up to the oldest line above it, never down; a
+// newer one stays an app; one naming no version gets the newest line a new
+// part picks, and the version of any data on the server decides later.
+func TestPlanMySQLLines(t *testing.T) {
+	for _, c := range []struct{ image, version, note string }{
+		{"mariadb:11.4", "11.4", ""},
+		{"mariadb:11.4.5-noble", "11.4", ""},
+		{"mariadb:10.6", "10.11", "becomes MariaDB 10.11"},
+		{"mariadb:11.0", "11.4", "becomes MariaDB 11.4"},
+		{"mysql:8.0", "8.4", "becomes MySQL 8.4"},
+		{"mysql:5.7", "8.4", "becomes MySQL 8.4"},
+		{"mysql:8.4.3", "8.4", ""},
+		{"mysql:9.1", "", "runs MySQL 9.1, newer than Stackstead offers (8.4). It stays an app."},
+		{"mariadb:13.0", "", "newer than Stackstead offers (12.3)"},
+		{"mariadb:latest", "12.3", "names no version"},
+		{"mariadb:lts", "12.3", "names no version"},
+		{"mysql", "8.4", "names no version"},
+		{"mariadb:11", "12.3", "names no version"},
+	} {
+		p, err := compose.Plan(context.Background(), []byte("name: Shop\nservices:\n  db:\n    image: "+c.image+"\n    volumes: [\"data:/var/lib/mysql\"]\nvolumes:\n  data: {}\n"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Project != "shop" {
+			t.Fatalf("project = %q", p.Project)
+		}
+		switch {
+		case c.version == "" && len(p.Databases) != 0:
+			t.Errorf("%s is offered: %+v", c.image, p.Databases)
+		case c.version != "" && (len(p.Databases) != 1 || p.Databases[0].Version != c.version || p.Databases[0].DataVolume != "data" ||
+			p.Databases[0].Moving != strings.Contains(c.note, "no version")):
+			t.Errorf("%s: %+v, want %s", c.image, p.Databases, c.version)
+		}
+		if r := report(p); c.note != "" && !strings.Contains(r, c.note) || c.note == "" && strings.Contains(r, "becomes") {
+			t.Errorf("%s: %s", c.image, r)
+		}
 	}
 }
 

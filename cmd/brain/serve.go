@@ -56,6 +56,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/sftpaccess"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/terminals"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tlsx"
@@ -181,6 +182,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	}
 	// Files transfers (downloads, uploads) arrive as frames on their own ids.
 	filesStreams := filesvc.NewStreams()
+	// What SFTP containers say, for Activity (#815).
+	sftpRec := &sftpaccess.Recorder{Pool: pool, Logf: logf}
 	fd.OnFrame = func(id uuid.UUID, stream uint32, p []byte) {
 		switch {
 		case stream >= proto.FilesStreamBase:
@@ -322,6 +325,11 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			return dbUsers.MakeForApp(ctx, ws, app)
 		},
 		PreviewWalls: func(server uuid.UUID) bool { h, ok := hub.Hello(server); return ok && h.HasPreviewWalls() },
+		PGVector:     func(server uuid.UUID) bool { h, ok := hub.Hello(server); return ok && h.MakesPGVector() },
+		// SFTP to one volume (#815): what each server answers it for.
+		SFTP: func(ctx context.Context, q db.Querier, server uuid.UUID) ([]proto.SFTPAccess, error) {
+			return sftpaccess.ForServer(ctx, q, box, server, time.Now())
+		},
 		PreviewBuilder: func(server uuid.UUID) bool {
 			h, ok := hub.Hello(server)
 			return ok && h.HasPreviewBuilder()
@@ -412,6 +420,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			filesStreams.Handle(ctx, id, env)
 			terms.Handle(ctx, id, env)
 			logs.Handle(ctx, id, env)
+			sftpRec.Handle(ctx, id, env)
 			if env.Type == proto.TypeUpdateResult {
 				var r proto.UpdateResult
 				if json.Unmarshal(env.Body, &r) == nil {
@@ -519,6 +528,15 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		},
 		OnTerminalsOff: terms.ServerOff,
 	})
+	// SFTP to one volume (#815, decision 0021): ended after 7 days; its
+	// sign-ins and changes recorded.
+	sftpPush := func(ctx context.Context, server uuid.UUID) {
+		if err := engine.PushDesired(ctx, server, nil); err != nil {
+			logf("sftp: could not send server %s what it runs: %v", server, err)
+		}
+	}
+	// Its actions are registered with the Files tab's (internal/api).
+	go sftpaccess.Run(runCtx, pool, sftpRec, sftpPush, logf)
 	control.RegisterActions(reg, control.Deps{
 		Address: address, Resolver: net.DefaultResolver, OurIPs: ourIPs(cfg, address), Obtain: obtain,
 		// Connected helpers are told the new helper address (issue 882).
@@ -609,6 +627,39 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	go func() {
 		dbUpgrades.CleanLeftovers(runCtx)
 		dbUpgrades.Run(runCtx)
+	}()
+	// Make it a managed database (#96): a conversion a restart cut short is
+	// undone (or finished, once switched); old parts go after 30 days.
+	go func() {
+		backupDeps.ConvertLeftovers(runCtx)
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			if err := backupDeps.CleanConverted(runCtx, time.Now()); err != nil {
+				logf("managed database conversions: %v", err)
+			}
+			select {
+			case <-runCtx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+	// A Compose import's MariaDB or MySQL database (#96): the look for data
+	// an earlier run of the stack left, and its copy. One a restart cut
+	// short is held stopped; new ones start within seconds.
+	go func() {
+		backupDeps.ImportLeftovers(runCtx)
+		t := time.NewTicker(5 * time.Second)
+		defer t.Stop()
+		for {
+			backupDeps.StartImports(runCtx)
+			select {
+			case <-runCtx.Done():
+				return
+			case <-t.C:
+			}
+		}
 	}()
 	// The control server updating itself (design 2026-11-20): the hourly
 	// check of the release bucket, starting an update (backing Stackstead up

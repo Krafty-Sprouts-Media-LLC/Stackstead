@@ -5,12 +5,12 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
-## [1.9.1] - 2026-12-06
+## [1.9.2] - 2026-12-07
 
-Move an app to another server. Update with the **Update** button; helpers update themselves. Read **Before you update** first.
+Move an app to another server. (Tagged 1.9.1 first; that build stopped on two tests and was never published, so it ships as 1.9.2.) Update with the **Update** button; helpers update themselves. Read **Before you update** first.
 
 ### Before you update
-- **Both servers in a move need 1.9.1 helpers.** An older helper is refused with words that say so.
+- **Both servers in a move need 1.9.2 helpers.** An older helper is refused with words that say so.
 - **You need a backup storage** that is not on the server the app leaves: the data travels through it.
 
 ### Moving an app

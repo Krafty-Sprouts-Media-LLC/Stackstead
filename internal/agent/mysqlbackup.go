@@ -376,19 +376,26 @@ func (r *Reconciler) restoreMySQL(ctx context.Context, res proto.JobResult, b *p
 	return res
 }
 
-// mysqlCheck reads what a loaded part holds, per database, and reads every
-// table end to end (its rows are the counts), every view, and every
-// definer: one that is not a user of the copy fails it.
-func mysqlCheck(ctx context.Context, run DBExec, engine string) (*proto.BackupSaved, []proto.Count, error) {
+// mysqlObjectsSQL selects each database but the server's own with its
+// tables, views, procedures, functions, triggers and events.
+func mysqlObjectsSQL() string {
 	sys := mysqlSystemSQL()
-	rows, err := mysqlQuery(ctx, run, engine, `SELECT s.SCHEMA_NAME,
+	return `SELECT s.SCHEMA_NAME,
   (SELECT COUNT(*) FROM information_schema.TABLES t WHERE t.TABLE_SCHEMA = s.SCHEMA_NAME AND t.TABLE_TYPE IN ('BASE TABLE', 'SYSTEM VERSIONED')),
   (SELECT COUNT(*) FROM information_schema.VIEWS v WHERE v.TABLE_SCHEMA = s.SCHEMA_NAME),
   (SELECT COUNT(*) FROM information_schema.ROUTINES p WHERE p.ROUTINE_SCHEMA = s.SCHEMA_NAME AND p.ROUTINE_TYPE = 'PROCEDURE'),
   (SELECT COUNT(*) FROM information_schema.ROUTINES f WHERE f.ROUTINE_SCHEMA = s.SCHEMA_NAME AND f.ROUTINE_TYPE = 'FUNCTION'),
   (SELECT COUNT(*) FROM information_schema.TRIGGERS g WHERE g.TRIGGER_SCHEMA = s.SCHEMA_NAME),
   (SELECT COUNT(*) FROM information_schema.EVENTS e WHERE e.EVENT_SCHEMA = s.SCHEMA_NAME)
-FROM information_schema.SCHEMATA s WHERE s.SCHEMA_NAME NOT IN `+sys+` ORDER BY s.SCHEMA_NAME`)
+FROM information_schema.SCHEMATA s WHERE s.SCHEMA_NAME NOT IN ` + sys + ` ORDER BY s.SCHEMA_NAME`
+}
+
+// mysqlCheck reads what a loaded part holds, per database, and reads every
+// table end to end (its rows are the counts), every view, and every
+// definer: one that is not a user of the copy fails it.
+func mysqlCheck(ctx context.Context, run DBExec, engine string) (*proto.BackupSaved, []proto.Count, error) {
+	sys := mysqlSystemSQL()
+	rows, err := mysqlQuery(ctx, run, engine, mysqlObjectsSQL())
 	if err != nil {
 		return nil, nil, fmt.Errorf("it could not be counted: %w", err)
 	}

@@ -176,13 +176,24 @@ type HelperCaps struct {
 	// builder, with production's cache: the control server builds no
 	// preview there.
 	PreviewBuilder bool `json:"previewBuilder,omitempty"`
+	// SFTP: the helper runs SFTP for one volume when the desired state
+	// lists it (Desired.SFTP, #815, decision 0021).
+	SFTP bool `json:"sftp,omitempty"`
 	// MySQLParts: the helper does a MariaDB or MySQL part's jobs (#96):
 	// its apps' users, its backups and restores, its terminal. An older
 	// helper would run the part and refuse them, so the app would deploy
 	// with a user that is never made (#1463 item 5): the control server
 	// makes no such part, and deploys none or its apps, there.
 	MySQLParts bool `json:"mysqlParts,omitempty"`
+	// PGVector: the helper makes pgvector's extension in a database on
+	// pgvector's image and reads a database's version() (DBQueryAbout)
+	// (#1453). Turning pgvector on needs it.
+	PGVector bool `json:"pgVector,omitempty"`
 }
+
+// MakesPGVector reports whether the helper makes pgvector's extension
+// (HelperCaps.PGVector).
+func (h Hello) MakesPGVector() bool { return h.Caps != nil && h.Caps.PGVector }
 
 // RunsMySQLParts reports whether the helper does MariaDB and MySQL parts'
 // jobs (HelperCaps.MySQLParts).
