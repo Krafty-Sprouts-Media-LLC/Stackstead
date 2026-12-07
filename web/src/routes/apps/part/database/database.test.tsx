@@ -637,6 +637,40 @@ describe("a database part's Settings", () => {
 		await waitFor(() => expect(went).toBe(true))
 	})
 
+	it('asks with the server’s words before a lower Redis limit deletes keys, and sends the yes (#116 review)', async () => {
+		const words =
+			'app-db holds 500 MB now. Under a 64 MB limit it deletes keys (allkeys-lru) until it fits: about 436 MB goes, and only a backup brings it back.'
+		const sent: unknown[] = []
+		api(
+			'owner',
+			{
+				engine: 'redis',
+				version: '8',
+				redis: { maxmemoryBytes: 512 << 20, policy: 'allkeys-lru', persistence: 'rdb' },
+			},
+			{
+				[`PUT ${W}/databases/d1/redis`]: (b) => {
+					sent.push(b)
+					return (b as { confirm?: boolean }).confirm
+						? { body: { deploymentId: 'x1' } }
+						: apiError(422, 'invalid', `${words} Confirm to apply.`)
+				},
+			},
+		)
+		renderAt(`${SETTINGS}?part=app-db&sec=engine`)
+		await userEvent.click(
+			await screen.findByRole('combobox', { name: 'app-db: Redis memory limit' }, { timeout: 5000 }),
+		)
+		await userEvent.click(await screen.findByRole('option', { name: '64 MB' }))
+		const dialog = await screen.findByRole('alertdialog')
+		expect(within(dialog).getByText(words)).toBeInTheDocument()
+		expect(sent).toEqual([{ maxmemoryBytes: 64 << 20 }])
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+		await waitFor(() =>
+			expect(sent).toEqual([{ maxmemoryBytes: 64 << 20 }, { maxmemoryBytes: 64 << 20, confirm: true }]),
+		)
+	})
+
 	it('shows Redis settings for a Redis part, and no version change', async () => {
 		api('owner', { engine: 'redis', version: '8', redis: { policy: 'allkeys-lru', persistence: 'aof' } })
 		renderAt(`${SETTINGS}?part=app-db&sec=engine`)

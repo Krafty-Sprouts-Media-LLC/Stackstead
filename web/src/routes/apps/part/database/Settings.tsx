@@ -90,7 +90,7 @@ export function databaseLines(x: {
 	s: Service
 	refresh: ReturnType<typeof useRefreshService>
 }): DatabaseLines | null {
-	const { w, s, refresh } = x
+	const { w, s } = x
 	const d = databaseOf(s)
 	if (!d) return null
 	const admin = atLeast(w.role, 'admin')
@@ -101,7 +101,6 @@ export function databaseLines(x: {
 	const mysql = mysqlLike(d.engine)
 	const r = d.redis ?? {}
 	const mb = r.maxmemoryBytes ? Math.round(r.maxmemoryBytes / 1024 / 1024) : 0
-	const c = { w, s }
 
 	const parts: Line[] = [
 		{
@@ -150,26 +149,46 @@ export function databaseLines(x: {
 						{
 							k: 'redisMemory',
 							label: `${s.name}: Redis memory limit`,
-							type: 'pick',
-							value: mb,
-							opts: [...new Set([0, 64, 128, 256, 512, 1024, 2048, mb])]
-								.sort((a, b) => a - b)
-								.map((m) => [m, m ? `${m} MB` : 'No limit']),
-							apply: 'now',
+							type: 'custom',
 							readonly: admin ? undefined : 'Only owners and admins change this.',
-							tip: 'How much Redis may keep before the policy below applies (maxmemory). A change restarts it once; its data stays.',
-							save: (v) => saveRedis(c, refresh, { maxmemoryBytes: Number(v) * 1024 * 1024 }),
+							tip: 'How much Redis may keep before the policy below applies (maxmemory). A change restarts it once. Under a limit below what it holds, it deletes keys until it fits, or with noeviction refuses writes, so a lower limit asks first.',
+							render: () => (
+								<WithDatabase s={s}>
+									{(c) => (
+										<RedisPick
+											c={c}
+											admin={admin}
+											label={`${s.name}: Redis memory limit`}
+											value={String(mb)}
+											options={[...new Set([0, 64, 128, 256, 512, 1024, 2048, mb])]
+												.sort((a, b) => a - b)
+												.map((m) => [String(m), m ? `${m} MB` : 'No limit'])}
+											body={(v) => ({ maxmemoryBytes: Number(v) * 1024 * 1024 })}
+										/>
+									)}
+								</WithDatabase>
+							),
 						},
 						{
 							k: 'redisPolicy',
 							label: `${s.name}: when memory is full`,
-							type: 'pick',
-							value: r.policy ?? 'noeviction',
-							opts: REDIS_POLICIES.map((p) => [p, p]),
-							apply: 'now',
+							type: 'custom',
 							readonly: admin ? undefined : 'Only owners and admins change this.',
-							tip: 'noeviction is safest for data you need; allkeys-lru suits a cache. A change restarts it once.',
-							save: (v) => saveRedis(c, refresh, { policy: String(v) }),
+							tip: 'noeviction refuses writes when full and keeps every key: safest for data you need. The others delete keys to make room: allkeys-lru suits a cache. A change restarts it once.',
+							render: () => (
+								<WithDatabase s={s}>
+									{(c) => (
+										<RedisPick
+											c={c}
+											admin={admin}
+											label={`${s.name}: when memory is full`}
+											value={r.policy ?? 'noeviction'}
+											options={REDIS_POLICIES.map((p) => [p, p])}
+											body={(v) => ({ policy: v })}
+										/>
+									)}
+								</WithDatabase>
+							),
 						},
 						{
 							k: 'redisPersistence',
@@ -707,14 +726,90 @@ const REDIS_POLICIES = [
 ]
 
 /** Saves Redis settings (#116): it restarts once with them. */
+/** The words the server ends a Redis change with when it needs a yes (deploys.RedisConfirmWords). */
+const REDIS_CONFIRM = 'Confirm to apply.'
+
+/** What the server asks about before a Redis change, or '' when it refused for another reason. */
+export function redisAsks(e: unknown): string {
+	const m = e instanceof Error ? e.message : ''
+	return m.endsWith(REDIS_CONFIRM) ? m.slice(0, -REDIS_CONFIRM.length).trim() : ''
+}
+
+type RedisBody = { maxmemoryBytes?: number; policy?: string; persistence?: string; confirm?: boolean }
+
 async function saveRedis(
 	c: Pick<DatabaseCtx, 'w' | 's'>,
 	refresh: ReturnType<typeof useRefreshService>,
-	body: { maxmemoryBytes?: number; policy?: string; persistence?: string },
+	body: RedisBody,
 ) {
 	await api(`/api/v1/workspaces/${c.w.id}/databases/${c.s.id}/redis`, { method: 'PUT', body })
 	await refresh(c.w.id, c.s.id, c.s.environmentId)
 	toast.success(`Saved. ${c.s.name} restarts once with its new settings.`)
+}
+
+/**
+ * Saves a Redis change; when the server says what it would lose (keys
+ * deleted under a lower limit, a nearly full Redis moved to a policy that
+ * deletes keys, other changes its restart takes along), asks with its words
+ * and saves only on a yes (#116 review).
+ */
+function useRedisSave(c: Pick<DatabaseCtx, 'w' | 's'>) {
+	const refresh = useRefreshService()
+	const [asks, setAsks] = useState<{ words: string; body: RedisBody } | null>(null)
+	const save = async (body: RedisBody) => {
+		try {
+			await saveRedis(c, refresh, body)
+		} catch (e) {
+			const words = redisAsks(e)
+			if (!words) {
+				toast.error(e instanceof Error ? e.message : String(e))
+				return
+			}
+			setAsks({ words, body })
+		}
+	}
+	const dialog = (
+		<Confirm
+			open={!!asks}
+			onOpenChange={(o) => !o && setAsks(null)}
+			title={`Change ${c.s.name}’s Redis settings?`}
+			desc={asks?.words ?? ''}
+			action="Apply"
+			onConfirm={() => saveRedis(c, refresh, { ...asks?.body, confirm: true })}
+		/>
+	)
+	return { save, dialog }
+}
+
+/** A Redis setting picked from a list, saved through useRedisSave. */
+function RedisPick({
+	c,
+	admin,
+	label,
+	value,
+	options,
+	body,
+}: {
+	c: DatabaseCtx
+	admin: boolean
+	label: string
+	value: string
+	options: [string, string][]
+	body: (v: string) => RedisBody
+}) {
+	const { save, dialog } = useRedisSave(c)
+	if (!admin) return <span>{options.find(([v]) => v === value)?.[1] ?? value}</span>
+	return (
+		<>
+			<Pick
+				label={label}
+				value={value}
+				options={options}
+				onChange={(v) => v !== value && void save(body(v))}
+			/>
+			{dialog}
+		</>
+	)
 }
 
 /**
@@ -723,6 +818,7 @@ async function saveRedis(
  */
 function PersistenceControl({ c, admin }: { c: DatabaseCtx; admin: boolean }) {
 	const refresh = useRefreshService()
+	const { save, dialog } = useRedisSave(c)
 	const now = c.d.redis?.persistence ?? 'rdb'
 	const [asking, setAsking] = useState(false)
 	const opts = Object.entries(PERSISTENCE)
@@ -733,9 +829,7 @@ function PersistenceControl({ c, admin }: { c: DatabaseCtx; admin: boolean }) {
 				label={`${c.s.name}: persistence`}
 				value={now}
 				options={opts}
-				onChange={(v) =>
-					v === 'none' ? setAsking(true) : v !== now && void saveRedis(c, refresh, { persistence: v })
-				}
+				onChange={(v) => (v === 'none' ? setAsking(true) : v !== now && void save({ persistence: v }))}
 			/>
 			<Confirm
 				open={asking}
@@ -745,6 +839,7 @@ function PersistenceControl({ c, admin }: { c: DatabaseCtx; admin: boolean }) {
 				action="Keep nothing"
 				onConfirm={() => saveRedis(c, refresh, { persistence: 'none' })}
 			/>
+			{dialog}
 		</>
 	)
 }
