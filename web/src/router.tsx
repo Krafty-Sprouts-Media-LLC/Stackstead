@@ -441,7 +441,7 @@ const controlRoute = createRoute({
 	},
 })
 
-const CONTROL_TABS = new Set(['logs', 'settings'])
+const CONTROL_TABS = new Set(['logs', 'activity', 'settings'])
 
 const controlTabRoute = createRoute({
 	getParentRoute: () => wsRoute,

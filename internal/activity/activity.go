@@ -40,6 +40,17 @@ type Filter struct {
 	ActorKind string
 	Limit     int
 	Before    int64
+	// Actions keeps only entries whose action matches one of these SQL LIKE
+	// patterns (platform.update%); none keeps every entry.
+	Actions []string
+}
+
+// actions is the patterns as the query takes them: never a nil array.
+func actions(p []string) []string {
+	if p == nil {
+		return []string{}
+	}
+	return p
 }
 
 // ClampLimit applies the default (100) and maximum (500) page size.
@@ -89,8 +100,9 @@ func list(ctx context.Context, q db.Querier, scope string, wsID any, f Filter) (
 		where `+scope+`
 		  and ($2 = '' or actor_kind = $2)
 		  and ($3 = 0 or id < $3)
+		  and (cardinality($5::text[]) = 0 or action like any($5::text[]))
 		order by id desc
-		limit $4`, wsID, f.ActorKind, f.Before, ClampLimit(f.Limit))
+		limit $4`, wsID, f.ActorKind, f.Before, ClampLimit(f.Limit), actions(f.Actions))
 	if err != nil {
 		return nil, err
 	}

@@ -55,7 +55,7 @@ describe('control server', () => {
 			within(tabs)
 				.getAllByRole('link')
 				.map((a) => a.textContent),
-		).toEqual(['Overview', 'Logs', 'Settings'])
+		).toEqual(['Overview', 'Logs', 'Activity', 'Settings'])
 		expect(await screen.findByText('Stackstead is up to date.')).toBeInTheDocument()
 		const talks = await screen.findByRole('region', { name: 'Servers it looks after' })
 		expect(await within(talks).findByRole('link', { name: 'edge-01' })).toHaveAttribute(
