@@ -185,7 +185,15 @@ type HelperCaps struct {
 	// with a user that is never made (#1463 item 5): the control server
 	// makes no such part, and deploys none or its apps, there.
 	MySQLParts bool `json:"mysqlParts,omitempty"`
+	// PGVector: the helper makes pgvector's extension in a database on
+	// pgvector's image and reads a database's version() (DBQueryAbout)
+	// (#1453). Turning pgvector on needs it.
+	PGVector bool `json:"pgVector,omitempty"`
 }
+
+// MakesPGVector reports whether the helper makes pgvector's extension
+// (HelperCaps.PGVector).
+func (h Hello) MakesPGVector() bool { return h.Caps != nil && h.Caps.PGVector }
 
 // RunsMySQLParts reports whether the helper does MariaDB and MySQL parts'
 // jobs (HelperCaps.MySQLParts).

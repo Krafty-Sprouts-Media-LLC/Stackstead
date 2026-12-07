@@ -34,6 +34,8 @@ type dbMark struct {
 	// version is the engine's exact version ("18.1", "8.2.3"), so newer
 	// ones within the same major can be suggested (#710).
 	version string
+	// vector: pgvector's extension is made in the database (#1453).
+	vector bool
 }
 
 // postgresStats is one row: other client connections, the most allowed,
@@ -46,14 +48,17 @@ const postgresStats = `/* stackstead */ select
  (select xact_commit + xact_rollback from pg_stat_database where datname = current_database()),
  pg_database_size(current_database()),
  (select coalesce(round(100.0 * blks_hit / nullif(blks_hit + blks_read, 0), 2), -1) from pg_stat_database where datname = current_database()),
- split_part(current_setting('server_version'), ' ', 1)`
+ split_part(current_setting('server_version'), ' ', 1),
+ exists (select 1 from pg_extension where extname = 'vector')`
 
 // databaseOf says which engine a desired service runs, and for PostgreSQL its
 // user and database, from what the control server sends for every database:
 // PostgreSQL gets POSTGRES_USER, Redis runs redis-server (Valkey
 // valkey-server) on Stackstead's file.
 func databaseOf(s proto.DesiredService) (engine, user, db string) {
-	if u := s.Env["POSTGRES_USER"]; u != "" && strings.Contains(s.Image, "postgres") {
+	// pgvector's image is PostgreSQL too, though its name does not say so
+	// (#1453).
+	if u := s.Env["POSTGRES_USER"]; u != "" && (strings.Contains(s.Image, "postgres") || proto.PGVectorImage(s.Image)) {
 		return "postgres", u, cmpOr(s.Env["POSTGRES_DB"], u)
 	}
 	// MariaDB and MySQL are known by the [client] file Stackstead mounts
@@ -121,6 +126,12 @@ func (r *Reconciler) DatabaseStats(ctx context.Context) []proto.DatabaseSample {
 		if err != nil || len(vals) == 0 {
 			continue
 		}
+		// Not during a move's quiet time, which keeps the database as it is.
+		if _, _, held := r.underLease(s.ID); engine == "postgres" && !m.vector && proto.PGVectorImage(s.Image) && !held {
+			vctx, cancel := context.WithTimeout(ctx, dbStatsTimeout)
+			m.vector = makeVector(vctx, ex, name, user, db) == nil
+			cancel()
+		}
 		sample := proto.DatabaseSample{ServiceID: s.ID, Values: vals, Version: m.version}
 		if p := prev[s.ID]; engine == "postgres" {
 			m.stmtsAt, m.stmtsOn = p.stmtsAt, p.stmtsOn
@@ -155,10 +166,13 @@ func readPostgres(ctx context.Context, ex ContainerExec, name, user, db string, 
 // read, so the first read has none.
 func parsePostgres(row string, now time.Time, prev dbMark) (map[string]float64, dbMark, error) {
 	f := strings.Split(strings.TrimSpace(row), "|")
-	if len(f) != 5 && len(f) != 6 {
+	if len(f) < 5 || len(f) > 7 {
 		return nil, dbMark{}, strconv.ErrSyntax
 	}
-	version := ""
+	version, vector := "", false
+	if len(f) == 7 {
+		vector, f = strings.TrimSpace(f[6]) == "t", f[:6]
+	}
 	if len(f) == 6 {
 		version, f = strings.TrimSpace(f[5]), f[:5]
 	}
@@ -174,7 +188,7 @@ func parsePostgres(row string, now time.Time, prev dbMark) (map[string]float64, 
 	if n[4] >= 0 {
 		vals["cache_hit_pct"] = n[4]
 	}
-	m := dbMark{at: now, xacts: n[2], version: version}
+	m := dbMark{at: now, xacts: n[2], version: version, vector: vector}
 	if secs := now.Sub(prev.at).Seconds(); !prev.at.IsZero() && secs > 0 && n[2] >= prev.xacts {
 		vals["queries_per_s"] = (n[2] - prev.xacts) / secs
 	}

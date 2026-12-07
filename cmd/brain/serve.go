@@ -325,6 +325,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			return dbUsers.MakeForApp(ctx, ws, app)
 		},
 		PreviewWalls: func(server uuid.UUID) bool { h, ok := hub.Hello(server); return ok && h.HasPreviewWalls() },
+		PGVector:     func(server uuid.UUID) bool { h, ok := hub.Hello(server); return ok && h.MakesPGVector() },
 		// SFTP to one volume (#815): what each server answers it for.
 		SFTP: func(ctx context.Context, q db.Querier, server uuid.UUID) ([]proto.SFTPAccess, error) {
 			return sftpaccess.ForServer(ctx, q, box, server, time.Now())

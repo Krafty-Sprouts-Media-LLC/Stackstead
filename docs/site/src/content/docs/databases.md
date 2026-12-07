@@ -17,7 +17,7 @@ description: Add a managed PostgreSQL, Redis or Valkey database, link it to your
 2. Choosing **New** from a page that is not an app asks for the **Project and environment** first, for example `Booking / production`.
 3. Enter a **Name**, for example `booking-db`. Apps in the environment reach it by this name.
 4. Choose the **Engine**:
-   - **PostgreSQL**, with **Version** 16, 17 or 18. Tick **With pgvector** for the pgvector extension.
+   - **PostgreSQL**, with **Version** 16, 17 or 18. Tick **With pgvector** for the pgvector extension (see [pgvector](#pgvector)).
    - **Redis**, version 8. Pick **Persistence**: **Snapshots (rdb)** (saved every few minutes), **Every write (aof)** (nothing is lost, a little slower) or **None** (a restart empties it: a cache). Pick what happens **When memory is full** and an optional memory limit. noeviction is safest for data you need; allkeys-lru suits a cache.
    - **Valkey**, version 9 (8 for a database brought from elsewhere). Valkey is the open fork of Redis: the same protocol, the same settings (**Persistence**, **When memory is full**, a memory limit) and the same address. An app reaches it as it does Redis, through `REDIS_URL`, so a client that works with Redis works unchanged. Its dump, restore tests and key counts work as Redis's do.
 
@@ -36,6 +36,19 @@ Under **Connection**:
 - Apps in the environment reach it by name on the environment's private network. Nothing is open to the internet.
 
 The data is kept on a volume (`db-booking-db`), so it survives deploys and restarts. A database always runs one copy, so its deploys stop the old copy before starting the new one.
+
+## pgvector
+
+pgvector adds a `vector` column type and nearest-neighbour search to PostgreSQL, for search by meaning. A database with it runs pgvector's own image (`pgvector/pgvector`), which is the official PostgreSQL image with the extension added.
+
+- **At creation**: tick **With pgvector**.
+- **Later**: on the app's **Settings** tab, choose the database; on the **pgvector** line, choose **Turn on**, then **Turn on** again to confirm (owners and admins). The database restarts once on pgvector's image of the same PostgreSQL version, after a snapshot. Its data stays as it is. If the new image does not start, it runs as it did and nothing changes. How it went is in **Activity**.
+
+Stackstead makes the extension in the app's database (`app`) as the database's main user, within a minute of its start. Your app does not need to run `CREATE EXTENSION vector`: its own database user may not, because only a superuser may make this extension. A `CREATE EXTENSION IF NOT EXISTS vector` in your migrations still works, because the extension is already there. Another database you added to the part gets it only if your app's main user makes it there.
+
+pgvector stays on once turned on: the vector columns need it. Backups carry the extension, and a restore or restore test brings it back with the data.
+
+The image runs on the same Debian release as before, so text sorts the same and the database's indexes stay right. A new database gets the release the official PostgreSQL image runs on now.
 
 ## Link it to an app
 
@@ -183,6 +196,8 @@ Keep `stackstead db connect booking-db` running in a terminal, then give the age
 |---|---|---|
 | `PostgreSQL 15 is not offered. Choose 16, 17 or 18.` | Nothing was created. | Pick 16, 17 or 18. |
 | `The extension postgis needs its own image; pgvector is offered. Others that come with PostgreSQL can be turned on with CREATE EXTENSION.` | Only pgvector comes with its own image. | Turn on the extensions PostgreSQL includes with `CREATE EXTENSION`. |
+| `Update this server's helper first: it is older than pgvector here, or it is not connected.` | pgvector was not turned on. | Update the server's helper, check it in **Servers**, then choose **Turn on** again. |
+| `This database runs on Debian 14, which pgvector publishes no image for yet, so it was not turned on.` | Nothing changed. | Keep it as it is until pgvector publishes an image on that release. |
 | `A database can be linked to apps in its own environment.` | Nothing was linked. | Link apps in the same environment, or add a database there. |
 | `Upgrade now is open after a passed try of that version.` | Nothing was upgraded. | Try the version on a copy first. |
 | `Only owners and admins can connect to this database from their computer. An admin can allow developers in the database's settings.` | No tunnel was opened. | Ask an admin to turn on **Allow developers to connect**. |

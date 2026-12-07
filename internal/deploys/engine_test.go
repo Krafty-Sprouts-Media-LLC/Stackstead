@@ -55,6 +55,8 @@ type fakeHelper struct {
 	window  int // the window Relay gives an image copy (#1110)
 	// dbBytes is how big databases say they are when a snapshot is asked for.
 	dbBytes int64
+	// pgVersion is what a database's version() says (DBQueryAbout).
+	pgVersion string
 }
 
 // Relay records an image copy relayed between two servers.
@@ -120,6 +122,9 @@ func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, bod
 				res.Snapshot = &proto.Snapshot{Path: "/var/lib/stackstead/snapshots/" + j.Service.ID + "/" + j.Snapshot.DeploymentID + ".dump",
 					Size: 61 << 20, SHA256: strings.Repeat("ab", 32), PGVersion: "18.1", TakenAt: time.Now()}
 			}
+		}
+		if j.Kind == proto.JobDBQuery && j.DBQuery != nil && j.DBQuery.Mode == proto.DBQueryAbout && res.OK {
+			res.DBQuery = &proto.DBQueryResult{Version: h.pgVersion}
 		}
 		if j.Kind == proto.JobImageImport {
 			res.Digest = j.Copy.Digest
