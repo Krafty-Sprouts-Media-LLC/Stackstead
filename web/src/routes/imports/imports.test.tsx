@@ -315,8 +315,8 @@ describe('a move into an app (Add an app, data from Dokploy)', () => {
 		)
 	})
 
-	// #440: what only Dokploy has is named, variables by name only, and its schedules stop at the switch.
-	it('names the variables only Dokploy has, and says its schedules stop at the switch', async () => {
+	// #440: what only Dokploy has is named, variables by name only, and what happens to each schedule.
+	it('names the variables only Dokploy has, and says what happens to each schedule', async () => {
 		api(confirmed(move({ intoProjectId: 'p1', projectName: 'Telema' })), {
 			[`POST ${M}/plan`]: {
 				body: {
@@ -330,12 +330,29 @@ describe('a move into an app (Add an app, data from Dokploy)', () => {
 							serviceId: 'sw',
 							part: 'web',
 						},
+						{ itemKey: 'compose:c1', itemName: 'tools', itemKind: 'compose', serviceId: null, part: '' },
 						{
 							itemKey: 'schedule:s1',
 							itemName: 'Nightly digest',
 							itemKind: 'schedule',
 							serviceId: null,
 							part: '',
+							of: 'application:a1',
+						},
+						{
+							itemKey: 'schedule:s2',
+							itemName: 'Host cleanup',
+							itemKind: 'schedule',
+							serviceId: null,
+							part: '',
+						},
+						{
+							itemKey: 'schedule:s3',
+							itemName: 'Tools backup',
+							itemKind: 'schedule',
+							serviceId: null,
+							part: '',
+							of: 'compose:c1',
 						},
 						{
 							itemKey: 'variable:a1:VAULT_TOKEN',
@@ -344,7 +361,6 @@ describe('a move into an app (Add an app, data from Dokploy)', () => {
 							serviceId: null,
 							part: '',
 						},
-						{ itemKey: 'compose:c1', itemName: 'tools', itemKind: 'compose', serviceId: null, part: '' },
 					],
 					missingVariables: ['STRIPE_KEY', 'VAULT_TOKEN'],
 				},
@@ -355,12 +371,17 @@ describe('a move into an app (Add an app, data from Dokploy)', () => {
 		expect(
 			screen.getByText(/Their values are not copied: set the ones the app needs in its Variables/),
 		).toBeInTheDocument()
-		expect(
-			screen.getByText(
-				"Dokploy's schedules stop at the switch: Nightly digest. Add each in Stackstead, as a scheduled part or in the app's own scheduler with a check-in.",
-			),
-		).toBeInTheDocument()
-		// Schedules and variables are not in the plain "stays behind" line.
+		const list = screen.getByRole('list', { name: "Dokploy's schedules" })
+		const line = (name: string) => (within(list).getByText(name).closest('li') as HTMLElement).textContent
+		const fails =
+			"Its runs on Dokploy fail once telema-web stops there at the switch: remove it on Dokploy and add it here, as a scheduled part or in the app's own scheduler with a check-in."
+		const keeps = 'It keeps running on Dokploy: the move does not stop it.'
+		expect(line('Nightly digest')).toBe(`Nightly digest: ${fails}`)
+		expect(line('Host cleanup')).toBe(`Host cleanup: ${keeps}`)
+		expect(line('Tools backup')).toBe(`Tools backup: ${keeps}`)
+		// Leaving telema-web behind: its schedule keeps running on Dokploy.
+		await userEvent.selectOptions(screen.getByLabelText('What telema-web fills'), '')
+		expect(line('Nightly digest')).toBe(`Nightly digest: ${keeps}`)
 		expect(screen.getByText('Stays behind on Dokploy: tools.')).toBeInTheDocument()
 	})
 

@@ -1,11 +1,12 @@
 // Tests for a move into an app naming what Dokploy has that the app does
-// not (#440): the variables, by name only, and the schedules, which stop at
+// not (#440): the variables, by name only, and what happens to each of its
 // the switch.
 package importer
 
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -23,18 +24,24 @@ var fakeValue = strings.Join([]string{"sk", "live", "x7Qp2"}, "_")
 
 func reportWithVariables() Report {
 	return Report{Items: []Item{
-		{Key: "application:a1", Kind: "application", Name: "telema-web", Grade: Comes, Becomes: Becomes{Kind: "app", Vars: []Var{
+		{Key: "application:a1", Kind: "application", Name: "telema-web", DokployID: "a1", Grade: Comes, Becomes: Becomes{Kind: "app", Vars: []Var{
 			{Name: "APP_KEY", Value: "kept"}, {Name: "STRIPE_KEY", Value: fakeValue, Secret: true},
 			{Name: "OLD_FLAG", Value: "1"}, {Name: "DATABASE_URL", Value: "postgresql://telema@telema-db/telema"},
 		}}},
-		{Key: "compose:c1", Kind: "compose", Name: "tools", Grade: Comes, Becomes: Becomes{Kind: "compose", Vars: []Var{
+		{Key: "application:a2", Kind: "application", Name: "telema-admin", DokployID: "a2", Grade: Comes, Becomes: Becomes{Kind: "app"}},
+		{Key: "compose:c1", Kind: "compose", Name: "tools", DokployID: "c1", Grade: Comes, Becomes: Becomes{Kind: "compose", Vars: []Var{
 			{Name: "SHARED_URL", Value: "https://x.example"}, {Name: "SMTP_PASSWORD", Value: fakeValue, Secret: true}, {Name: "STRIPE_KEY", Value: fakeValue},
 		}}},
 		{Key: "variable:a1:VAULT_TOKEN", Kind: "variable", Name: "VAULT_TOKEN", Grade: Stays, Note: "VAULT_TOKEN comes from Dokploy's vault."},
 		{Key: "schedule:s1", Kind: "schedule", Name: "Nightly digest", Grade: Note,
 			Note:    "A scheduled service on telema-web's image, running php artisan digest at 0 2 * * * UTC.",
-			Becomes: Becomes{Kind: "scheduled", Command: "php artisan digest", Schedule: "0 2 * * *"}},
+			Becomes: Becomes{Kind: "scheduled", Command: "php artisan digest", Schedule: "0 2 * * *", Of: "a1"}},
 		{Key: "schedule:s2", Kind: "schedule", Name: "Host cleanup", Grade: Stays, Note: "It runs on the Dokploy server itself: docker system prune"},
+		{Key: "schedule:s3", Kind: "schedule", Name: "Tools backup", Grade: Note,
+			Becomes: Becomes{Kind: "scheduled", Command: "sh backup.sh", Schedule: "0 3 * * *", Of: "c1"}},
+		{Key: "schedule:s4", Kind: "schedule", Name: "Admin report", Grade: Note,
+			Becomes: Becomes{Kind: "scheduled", Command: "php artisan report", Schedule: "0 4 * * *", Of: "a2"}},
+		{Key: "schedule:s5", Kind: "schedule", Name: "Odd time", Grade: Stays, Note: "Its schedule could not be read: bad cron.", Becomes: Becomes{Of: "a1"}},
 	}}
 }
 
@@ -134,15 +141,20 @@ func TestAttach_ReportNamesMissingVariablesAndSchedules(t *testing.T) {
 	if n := notes[missingKey]; !strings.Contains(n, "Dokploy has STRIPE_KEY, SMTP_PASSWORD, which the app does not.") || !strings.Contains(n, "Their values are not copied") {
 		t.Fatalf("missing line = %q", n)
 	}
-	stops := "It stops at the switch: add it in Stackstead, as a scheduled part or in the app's own scheduler with a check-in."
-	if n := notes["schedule:s1"]; n != "It runs php artisan digest at 0 2 * * * UTC on Dokploy. "+stops {
-		t.Fatalf("schedule line = %q", n)
-	}
-	if n := notes["schedule:s2"]; !strings.HasPrefix(n, "It runs on the Dokploy server itself") || !strings.HasSuffix(n, stops) {
-		t.Fatalf("host schedule line = %q", n)
-	}
-	if n := notes["variable:a1:VAULT_TOKEN"]; n != "VAULT_TOKEN comes from Dokploy's vault. The move does not bring it: set it in the app's Variables if it needs it." {
-		t.Fatalf("vault line = %q", n)
+	// web's schedule fails once web stops on Dokploy, even one whose time
+	// could not be read; the server's, the stack's and the unpaired app's keep running.
+	fails := "Its runs on Dokploy fail once telema-web stops there at the switch: remove it on Dokploy and add it here, as a scheduled part or in the app's own scheduler with a check-in."
+	keeps := "It keeps running on Dokploy: the move does not stop it."
+	for key, want := range map[string]string{
+		"schedule:s1": "It runs php artisan digest at 0 2 * * * UTC on Dokploy. " + fails,
+		"schedule:s2": "It runs on the Dokploy server itself: docker system prune " + keeps,
+		"schedule:s3": "It runs sh backup.sh at 0 3 * * * UTC on Dokploy. " + keeps,
+		"schedule:s4": "It runs php artisan report at 0 4 * * * UTC on Dokploy. " + keeps,
+		"schedule:s5": "Its schedule could not be read: bad cron. " + fails,
+	} {
+		if notes[key] != want {
+			t.Errorf("%s = %q, want %q", key, notes[key], want)
+		}
 	}
 	if n := notes["compose:c1"]; !strings.HasSuffix(n, "Left behind: the app has its own.") {
 		t.Fatalf("stack line = %q", n)
@@ -161,5 +173,74 @@ func TestAttach_ReportNamesMissingVariablesAndSchedules(t *testing.T) {
 	_ = tx2.QueryRow(ctx, `select count(*) from import_items where move_id = $1 and key = $2`, m.ID, missingKey).Scan(&n)
 	if n != 0 {
 		t.Fatalf("a missing line with nothing missing")
+	}
+}
+
+// The pairing screen learns which app or stack each schedule runs in.
+func TestMatch_SchedulesNameWhatTheyRunIn(t *testing.T) {
+	of := map[string]string{}
+	for _, p := range Match(reportWithVariables(), telemaParts) {
+		if p.ItemKind == "schedule" {
+			of[p.ItemKey] = p.Of
+		}
+	}
+	want := map[string]string{"schedule:s1": "application:a1", "schedule:s2": "", "schedule:s3": "compose:c1", "schedule:s4": "application:a2", "schedule:s5": "application:a1"}
+	if !maps.Equal(of, want) {
+		t.Fatalf("of = %v, want %v", of, want)
+	}
+}
+
+// A PEM or a JSON pasted without quotes gives no name: its lines are only
+// counted, and none of their text reaches the report.
+func TestParseEnv_PastedSecretsGiveNoName(t *testing.T) {
+	body := strings.Repeat("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", 2)
+	// The PEM's armour is built at run time, so no scanner takes it for a key.
+	begin, end := "-----BEGIN "+"PRIVATE KEY-----", "-----END "+"PRIVATE KEY-----"
+	pem := begin + `\n` + body + "=="
+	text := strings.Join([]string{
+		"APP_KEY=base64:abc=",
+		"GOOGLE_CREDENTIALS={",
+		`  "type": "service_account",`,
+		`  "private_key": "` + pem + `",`,
+		`  "client_email": "x@y.iam.example"`,
+		"}",
+		body + "==",
+		end,
+		"PORT=3000",
+	}, "\n")
+	names, values, skipped := parseEnv(text)
+	if !slices.Equal(names, []string{"APP_KEY", "GOOGLE_CREDENTIALS", "PORT"}) {
+		t.Fatalf("names = %q", names)
+	}
+	if values["APP_KEY"] != "base64:abc=" || skipped != 6 {
+		t.Fatalf("APP_KEY = %q, skipped = %d", values["APP_KEY"], skipped)
+	}
+	rep := Report{Items: []Item{{Key: "application:a1", Kind: "application", Name: "telema-web", DokployID: "a1", Grade: Comes}}}
+	rep.Items[0].Becomes.Vars, _ = ResolveVariables("", "", text)
+	for _, n := range dokployNames(rep) {
+		if strings.Contains(n, "MIIE") || strings.Contains(n, "private_key") || strings.Contains(n, "BEGIN") {
+			t.Fatalf("a name holds the pasted secret: %q", n)
+		}
+	}
+	// Stored: the missing line names only real names.
+	w := newAWorld(t)
+	ctx := context.Background()
+	tx, err := w.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := attachTo(ctx, tx, w.box, w.move, rep, nil, dokployNames(rep)); err != nil {
+		t.Fatal(err)
+	}
+	var stored string
+	if err := tx.QueryRow(ctx, `select string_agg(note || ' ' || name || ' ' || becomes::text, ' ') from import_items where move_id = $1`, w.move.ID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stored, "MIIE") || strings.Contains(stored, "BEGIN PRIVATE") || strings.Contains(stored, "private_key") {
+		t.Fatalf("the report holds the pasted secret: %s", stored)
+	}
+	if !strings.Contains(stored, "Dokploy has APP_KEY, GOOGLE_CREDENTIALS, PORT") {
+		t.Fatalf("the missing line = %s", stored)
 	}
 }
