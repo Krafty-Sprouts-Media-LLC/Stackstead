@@ -40,11 +40,29 @@ func (s *Store) NewEmailCode(ctx context.Context, q db.Querier, user uuid.UUID) 
 		return "", err
 	}
 	code := fmt.Sprintf("%06d", n.Int64())
-	_, err = s.q(q).Exec(ctx, `insert into email_confirmations (user_id, code_hash, expires_at) values ($1, $2, $3)
-		on conflict (user_id) do update set code_hash = $2, attempts = 0, created_at = now(), expires_at = $3`,
-		user, emailCodeHash(user, code), time.Now().Add(EmailCodeTTL))
-	return code, err
+	// Each new code has its own tries, so the day's codes are capped here,
+	// where a restart does not forget them (#1455 item 8).
+	tag, err := s.q(q).Exec(ctx, `insert into email_confirmations (user_id, code_hash, expires_at) values ($1, $2, $3)
+		on conflict (user_id) do update set code_hash = $2, attempts = 0, created_at = now(), expires_at = $3,
+			sends = case when email_confirmations.sends_day = current_date then email_confirmations.sends + 1 else 1 end,
+			sends_day = current_date
+		where email_confirmations.sends_day <> current_date or email_confirmations.sends < $4`,
+		user, emailCodeHash(user, code), time.Now().Add(EmailCodeTTL), EmailCodesPerDay)
+	if err != nil {
+		return "", err
+	}
+	if tag.RowsAffected() == 0 {
+		return "", ErrEmailCodesToday
+	}
+	return code, nil
 }
+
+// EmailCodesPerDay is how many confirmation codes a person may be sent in
+// a day.
+const EmailCodesPerDay = 10
+
+// ErrEmailCodesToday is a person who was sent EmailCodesPerDay codes today.
+var ErrEmailCodesToday = errors.New("enough codes were sent today; try again tomorrow, or use the newest code you were sent")
 
 // UseEmailCode confirms the person's address when code is the one they were
 // sent. A wrong code counts against it; after EmailCodeTries, or once it has
