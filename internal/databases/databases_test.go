@@ -7,7 +7,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -190,5 +192,38 @@ func TestDatabase_GeneralSettingsActionRefused(t *testing.T) {
 	}
 	if _, err := f.exec(dev, "service.set_group", map[string]any{"serviceId": id}); err == nil {
 		t.Fatal("set_group on a database was allowed")
+	}
+}
+
+// VariableNames says, without reading a value, the names Automatic fills
+// in for each linked database (#115), with PostgreSQL, MySQL and Redis
+// linked in turn.
+func TestVariableNames_AgreeWithAutomatic(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	main := f.db(t, "orders-db", "postgres", "18", nil)
+	analytics := f.db(t, "analytics", "postgres", "18", nil)
+	stats := f.db(t, "statsdb", "mysql", "8.4", nil)
+	cache := f.db(t, "cache", "redis", "8", nil)
+	for _, d := range []uuid.UUID{analytics, stats, cache, main} {
+		f.must(t, admin, "database.link", map[string]any{"databaseId": d, "serviceIds": []uuid.UUID{f.web}})
+	}
+	names, err := databases.VariableNames(ctx, f.pool, f.ws, f.web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[uuid.UUID]string{analytics: "DATABASE_URL", stats: "DATABASE_URL_STATSDB", cache: "REDIS_URL", main: "DATABASE_URL_ORDERS_DB"}
+	if !maps.Equal(names, want) {
+		t.Fatalf("names = %v, want %v", names, want)
+	}
+	web, _ := services.Get(ctx, f.pool, admin, f.ws, f.web)
+	auto, err := databases.Automatic(f.box)(ctx, f.pool, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range names {
+		if auto[n].Value == "" {
+			t.Fatalf("Automatic has no %s: %v", n, slices.Collect(maps.Keys(auto)))
+		}
 	}
 }
