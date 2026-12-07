@@ -1726,3 +1726,24 @@ SCREENS.addresses7 = {
 		'check-ins heading.text',
 	],
 }
+
+// #828 sweep: the one deploy opened whole (#817 matched it; kept in the sweep), and the not-found page.
+SCREENS.deploy = {
+	live: '/w1/deployments/d-3099',
+	v6: '#/deploy/d-3115',
+	liveReady: 'h1',
+	v6Steps: async (page) => {
+		await page.waitForTimeout(1500)
+	},
+	pairs: [
+		['title', 'main h1', '.h1'],
+		['section heading', 'main h2', '.h2'],
+	],
+}
+
+SCREENS.notfound = {
+	live: '/w1/no-such-page',
+	v6: '#/no-such-page',
+	liveReady: 'main',
+	pairs: [['message', 'main p', '.empty p']],
+}
