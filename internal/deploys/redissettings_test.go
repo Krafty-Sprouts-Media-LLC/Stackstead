@@ -267,7 +267,34 @@ func TestRedisChangeNamesWhatGoesAlong(t *testing.T) {
 		t.Fatalf("activity = %q", summary)
 	}
 	s, _ := services.Get(ctx, f.pool, owner, f.ws, rd)
-	if s.LiveTag == "19" || strings.HasPrefix(s.LiveTag, "19") {
+	if strings.HasPrefix(s.LiveTag, "19") {
 		t.Fatalf("the staged tag went live: %s", s.LiveTag)
+	}
+	// Not applied, and not thrown away either: it still waits for a deploy.
+	if s.Tag != "19" {
+		t.Fatalf("the staged tag is %q after the change, want 19 still staged", s.Tag)
+	}
+}
+
+// #116 review round 2: with a staged image change too, the tag staged with
+// it is not thrown away by a Redis settings change.
+func TestRedisChangeKeepsATagStagedWithAnImage(t *testing.T) {
+	f, e, rd := redisWorld(t, 10<<20)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `update services set image = 'valkey/valkey', tag = '9' where id = $1`, rd); err != nil {
+		t.Fatal(err)
+	}
+	out, err := f.call(owner, "database.redis.settings", map[string]any{"databaseId": rd, "maxmemoryBytes": 768 << 20, "confirm": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if d, err := e.Wait(wctx, out["deploymentId"].(uuid.UUID)); err != nil || d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deploy = %+v %v", d, err)
+	}
+	s, _ := services.Get(ctx, f.pool, owner, f.ws, rd)
+	if s.Tag != "9" || s.Image != "valkey/valkey" {
+		t.Fatalf("staged %s:%s after the change, want valkey/valkey:9 still staged", s.Image, s.Tag)
 	}
 }
