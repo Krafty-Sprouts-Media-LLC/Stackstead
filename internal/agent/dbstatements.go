@@ -68,7 +68,7 @@ end $$;
 // readStatements reads the statement totals, making the extension first if
 // the library is loaded but the extension was never made in this database
 // (a new database, or the first read after Turn on).
-func readStatements(ctx context.Context, ex ContainerExec, name, user, db string) (*proto.StatementSet, error) {
+func readStatements(ctx context.Context, ex ContainerExec, name, user, db string, managed bool) (*proto.StatementSet, error) {
 	psql := func(args ...string) []string {
 		return append([]string{"psql", "-U", user, "-d", db, "-qtA", "-v", "ON_ERROR_STOP=1"}, args...)
 	}
@@ -84,6 +84,11 @@ func readStatements(ctx context.Context, ex ContainerExec, name, user, db string
 		return &proto.StatementSet{On: false}, nil
 	}
 	if made != "t" {
+		// Made as the superuser only in a database part Stackstead manages,
+		// never in an app's own container (#1494 review).
+		if !managed {
+			return &proto.StatementSet{On: false}, nil
+		}
 		if stderr, err := ex.ExecIn(ctx, name, psql("-c", "/* stackstead */ create extension if not exists pg_stat_statements"), nil, &bytes.Buffer{}); err != nil {
 			return nil, errors.New(strings.TrimSpace(stderr + " " + err.Error()))
 		}

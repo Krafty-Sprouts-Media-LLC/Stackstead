@@ -134,7 +134,7 @@ func TestWholeTableMarked(t *testing.T) {
 		wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(2*time.Minute))
 	ctx := context.Background()
 	// The first read makes the extension, so it counts from here.
-	if set, err := readStatements(ctx, d, name, "shop", "orders"); err != nil || !set.On {
+	if set, err := readStatements(ctx, d, name, "shop", "orders", true); err != nil || !set.On {
 		t.Fatalf("first read = %+v, %v", set, err)
 	}
 	var out bytes.Buffer
@@ -145,7 +145,7 @@ func TestWholeTableMarked(t *testing.T) {
 		 delete from big where id = 1;`}, nil, &out); err != nil {
 		t.Fatal(err)
 	}
-	set, err := readStatements(ctx, d, name, "shop", "orders")
+	set, err := readStatements(ctx, d, name, "shop", "orders", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestWholeTableMarked(t *testing.T) {
 func TestStatementsOffSaysOff(t *testing.T) {
 	d, name := realDatabase(t, "postgres:18", map[string]string{"POSTGRES_USER": "shop", "POSTGRES_DB": "orders", "POSTGRES_PASSWORD": "pw"}, nil,
 		wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(2*time.Minute))
-	set, err := readStatements(context.Background(), d, name, "shop", "orders")
+	set, err := readStatements(context.Background(), d, name, "shop", "orders", true)
 	if err != nil || set.On || len(set.Rows) != 0 {
 		t.Fatalf("without the library = %+v, %v; want off, no error", set, err)
 	}
