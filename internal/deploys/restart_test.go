@@ -188,6 +188,26 @@ func TestRestart_RefusalsChangeNothing(t *testing.T) {
 		t.Fatalf("offline: %v", err)
 	}
 	rf.rs.online = true
+	// The app is moving (#1388 item 1).
+	to, mv := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	if _, err := rf.pool.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'apps-09')`, to, rf.ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rf.pool.Exec(ctx, `insert into moves (id, workspace_id, environment_id, from_server, to_server, state)
+		select $1, $2, e.id, e.server_id, $4, 'running' from environments e where e.id = $3`, mv, rf.ws, rf.env, to); err != nil {
+		t.Fatal(err)
+	}
+	for _, call := range []struct {
+		name string
+		in   map[string]any
+	}{{"environment.restart", map[string]any{"environmentId": rf.env}}, {"service.restart", map[string]any{"serviceId": rf.web}}} {
+		if _, err := rf.exec(dev, call.name, call.in); !errors.As(err, &invalid) || !strings.Contains(err.Error(), "Restarts wait until the move ends.") {
+			t.Fatalf("%s during a move: %v", call.name, err)
+		}
+	}
+	if _, err := rf.pool.Exec(ctx, `delete from moves where id = $1`, mv); err != nil {
+		t.Fatal(err)
+	}
 	// A deploy is under way.
 	if _, err := rf.pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status)
 		values ($1, $2, $3, $4, array[$4]::uuid[], 'dashboard', 'running')`, uuid.Must(uuid.NewV7()), rf.ws, rf.env, rf.worker); err != nil {
