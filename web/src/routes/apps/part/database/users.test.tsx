@@ -163,15 +163,15 @@ describe("a database's users in Settings", () => {
 	it('lists each linked part with its user and sign-in, and no password', async () => {
 		api('developer')
 		renderAt(SETTINGS)
-		const region = await screen.findByRole('region', { name: 'Users' }, { timeout: 5000 })
-		expect(within(region).getByText('shop_web')).toBeInTheDocument()
-		expect(within(region).getByText('signed in 2 min ago')).toBeInTheDocument()
+		const region = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
+		expect(await within(region).findByText('shop_web')).toBeInTheDocument()
+		expect(within(region).getByText('Signed in 2 min ago')).toBeInTheDocument()
 	})
 
 	it('developers do not see Change password', async () => {
 		api('developer')
 		renderAt(SETTINGS)
-		await screen.findByRole('region', { name: 'Users' }, { timeout: 5000 })
+		await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
 		expect(screen.queryByRole('button', { name: 'Change password' })).not.toBeInTheDocument()
 	})
 
@@ -187,7 +187,7 @@ describe("a database's users in Settings", () => {
 			},
 		})
 		renderAt(SETTINGS)
-		const region = await screen.findByRole('region', { name: 'Users' }, { timeout: 5000 })
+		const region = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
 		await userEvent.click(within(region).getByRole('button', { name: 'Change password' }))
 		expect(calls.find((c) => c.method === 'POST')?.path).toContain('/databases/d1/users/a1/password')
 		expect(await within(region).findByText('Changing its password…')).toBeInTheDocument()
@@ -210,7 +210,7 @@ describe("a database's users in Settings", () => {
 			},
 		})
 		renderAt(SETTINGS)
-		const region = await screen.findByRole('region', { name: 'Users' }, { timeout: 5000 })
+		const region = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
 		await userEvent.click(within(region).getByRole('button', { name: 'Change password' }))
 		expect(await within(region).findByText(/did not go through/, {}, { timeout: 6000 })).toBeInTheDocument()
 		expect(region).toHaveTextContent('shop_web')
@@ -230,7 +230,7 @@ describe('Try again on a user that cannot sign in', () => {
 	it('shows Try again only to admins, and only for a user that failed', async () => {
 		api('developer', { [`GET ${W}/databases/d1/users`]: { body: { users: [failing] } } })
 		renderAt(SETTINGS)
-		await screen.findByRole('region', { name: 'Users' }, { timeout: 5000 })
+		await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
 		expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
 	})
 
@@ -242,7 +242,7 @@ describe('Try again on a user that cannot sign in', () => {
 			},
 		})
 		renderAt(SETTINGS)
-		const region = await screen.findByRole('region', { name: 'Users' }, { timeout: 5000 })
+		const region = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
 		expect(within(region).getByText(/did not accept the user's password/)).toBeInTheDocument()
 		await userEvent.click(within(region).getByRole('button', { name: 'Try again' }))
 		expect(calls.find((c) => c.method === 'POST')?.path).toContain('/databases/d1/users/a1/retry')
@@ -254,7 +254,7 @@ describe('Try again on a user that cannot sign in', () => {
 	it('has no Try again for a user that signed in', async () => {
 		api('admin')
 		renderAt(SETTINGS)
-		await screen.findByRole('region', { name: 'Users' }, { timeout: 5000 })
+		await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
 		expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
 	})
 })

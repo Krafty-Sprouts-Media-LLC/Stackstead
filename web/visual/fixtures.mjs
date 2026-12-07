@@ -994,6 +994,54 @@ const ROUTES = [
 		() => ({ body: { at: ago(0), unused: [], held: [], kept: [] } }),
 	],
 	['GET', /^\/api\/v1\/workspaces\/w1\/overview/, () => ({ body: overview() })],
+	// #837 Who reaches it: postgres is linked to web, which signs in as its own user.
+	[
+		'GET',
+		'/api/v1/workspaces/w1/databases/s-pg/links',
+		() => ({
+			body: {
+				links: [
+					{
+						serviceId: 's-web',
+						name: 'web',
+						variable: 'DATABASE_URL',
+						plain: true,
+						deployed: true,
+						live: true,
+						linkedAt: ago(30 * 1440),
+					},
+				],
+			},
+		}),
+	],
+	[
+		'GET',
+		'/api/v1/workspaces/w1/databases/s-pg/users',
+		() => ({
+			body: {
+				users: [
+					{
+						serviceId: 's-web',
+						appName: 'Teme',
+						partName: 'web',
+						ownAddress: false,
+						changing: false,
+						user: {
+							id: 'u-web',
+							databaseId: 's-pg',
+							serviceId: 's-web',
+							name: 'teme_web',
+							active: true,
+							madeAt: ago(30 * 1440),
+							proofAt: ago(4),
+							provedAt: ago(4),
+							unlinkedAt: null,
+						},
+					},
+				],
+			},
+		}),
+	],
 	['GET', /^\/api\/v1\/workspaces\/w1\/activity/, () => ({ body: { items: ACTIVITY } })],
 	['GET', `/api/v1/workspaces/${WS}/uptime`, () => ({ body: { checks: UPTIME } })],
 	['GET', /^\/api\/v1\/workspaces\/w1\/backups\/runs/, () => ({ body: { runs: BACKUP_RUNS } })],

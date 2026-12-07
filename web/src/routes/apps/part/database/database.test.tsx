@@ -383,14 +383,17 @@ describe("a database part's Settings", () => {
 		const calls = api('owner', PG, { [`POST ${W}/databases/d1/link`]: { body: { ok: true } } })
 		renderAt(`${SETTINGS}?part=app-db&sec=users`)
 		const linked = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
-		const row = (await within(linked).findByText('web')).closest('tr') as HTMLElement
-		expect(within(row).getByText('DATABASE_URL')).toBeInTheDocument()
-		expect(within(linked).queryByText('worker')).not.toBeInTheDocument()
-		await userEvent.click(within(linked).getByRole('button', { name: 'Link a part' }))
-		const dialog = await screen.findByRole('dialog')
-		await userEvent.click(within(dialog).getByRole('checkbox', { name: /worker/ }))
-		await userEvent.click(within(dialog).getByRole('button', { name: 'Link' }))
-		expect(calls.find((c) => c.path.endsWith('/link'))?.body).toEqual({ serviceIds: ['a2'] })
+		// #837: one line per part, linked or not, with the variable it gets.
+		const web = await within(linked).findByRole('combobox', { name: 'web: app-db' })
+		expect(web).toHaveTextContent('Gets DATABASE_URL')
+		const worker = within(linked).getByRole('combobox', { name: 'worker: app-db' })
+		expect(worker).toHaveTextContent('Not linked')
+		expect(within(linked).getByText('Not linked: it cannot reach app-db')).toBeInTheDocument()
+		await userEvent.click(worker)
+		await userEvent.click(await screen.findByRole('option', { name: 'Gets DATABASE_URL' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path.endsWith('/link'))?.body).toEqual({ serviceIds: ['a2'] }),
+		)
 	})
 
 	it('shows a link made but not deployed yet at once, with Undo', async () => {
@@ -409,11 +412,14 @@ describe("a database part's Settings", () => {
 		})
 		renderAt(`${SETTINGS}?part=app-db&sec=users`)
 		const linked = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
-		const row = (await within(linked).findByText('worker')).closest('tr') as HTMLElement
-		expect(within(row).getByText('gets DATABASE_URL at the next deploy')).toBeInTheDocument()
-		expect(within(linked).queryByText('No parts linked')).not.toBeInTheDocument()
-		await userEvent.click(within(row).getByRole('button', { name: 'Undo' }))
-		expect(calls.find((c) => c.path.endsWith('/link'))?.body).toEqual({ serviceIds: ['a2'], unlink: true })
+		expect(await within(linked).findByText('Gets DATABASE_URL at its next deploy')).toBeInTheDocument()
+		// Not linked before a deploy takes it back at once, with no question.
+		await userEvent.click(within(linked).getByRole('combobox', { name: 'worker: app-db' }))
+		await userEvent.click(await screen.findByRole('option', { name: 'Not linked' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path.endsWith('/link'))?.body).toEqual({ serviceIds: ['a2'], unlink: true }),
+		)
+		expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
 	})
 
 	it('says so when Undo of a link not deployed yet fails', async () => {
@@ -432,8 +438,8 @@ describe("a database part's Settings", () => {
 		})
 		renderAt(`${SETTINGS}?part=app-db&sec=users`)
 		const linked = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
-		const row = (await within(linked).findByText('worker')).closest('tr') as HTMLElement
-		await userEvent.click(within(row).getByRole('button', { name: 'Undo' }))
+		await userEvent.click(await within(linked).findByRole('combobox', { name: 'worker: app-db' }))
+		await userEvent.click(await screen.findByRole('option', { name: 'Not linked' }))
 		await waitFor(() =>
 			expect(err).toHaveBeenCalledWith(
 				expect.stringMatching(/Could not take back the link to worker\. It is still linked/),

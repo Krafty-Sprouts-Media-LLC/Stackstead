@@ -672,7 +672,8 @@ export function mainPart<T extends { kind: string; settings?: { port?: number } 
 /** "engine" → "Engine": a database's label without its "name: " prefix. */
 function bare(s: Service, l: Line): Line {
 	const x = l.label.startsWith(`${s.name}: `) ? l.label.slice(s.name.length + 2) : l.label
-	return { ...l, label: x.charAt(0).toUpperCase() + x.slice(1) }
+	// A name in code (a database user, shop_web) keeps its own case.
+	return { ...l, label: l.mono ? x : x.charAt(0).toUpperCase() + x.slice(1) }
 }
 
 /** A section, dropped when nothing in it is built (no "Coming soon", ruling 2026-11-29). */
@@ -763,7 +764,7 @@ const SAYS: Record<'app' | PartKind, Record<string, string>> = {
 	database: {
 		engine: 'What runs, and moving to a newer version.',
 		size: 'What it may use on its server.',
-		users: 'Who signs in, and from where.',
+		users: 'The parts that reach it, each as its own user, and who may connect from a computer.',
 		backups: 'Copied with the rest of the app.',
 		danger: 'Protected by default: its data goes with it.',
 	},
@@ -1231,15 +1232,11 @@ export function AppSettingsPane({
 		custom: (
 			<div className="grid gap-6">
 				{dl.databases}
+				{/* #837: one line per part, then each linked part's user, then from a computer (redesign/v7 reach837.js). */}
 				<div>
-					<h3 className="mb-1 text-ui font-medium text-ink-2">Parts that use it</h3>
-					{dl.links}
-				</div>
-				<div>
-					<h3 className="mb-1 text-ui font-medium text-ink-2">Users</h3>
-					{dl.users}
-				</div>
-				<div>
+					{dl.reach((l) => (
+						<SettingLine key={l.k} l={bare(s, l)} />
+					))}
 					{dl.connect.map((l) => (
 						<SettingLine key={l.k} l={bare(s, l)} />
 					))}

@@ -241,7 +241,7 @@ type TunnelCheck = { allowed: boolean; reason?: string; open: number; max: numbe
 /** One tunnel open now (GET .../tunnels). */
 type OpenTunnel = { id: number; by: string; from: string; openedAt: string }
 
-function ConnectFromComputer({ c }: { c: DatabaseCtx }) {
+export function ConnectFromComputer({ c }: { c: DatabaseCtx }) {
 	const admin = atLeast(c.w.role, 'admin')
 	const base = `/api/v1/workspaces/${c.w.id}/databases/${c.s.id}`
 	const check = useQuery({
