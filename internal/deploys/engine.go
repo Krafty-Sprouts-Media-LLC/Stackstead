@@ -114,6 +114,9 @@ type EngineDeps struct {
 	Routes    func(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.DesiredService) ([]proto.Route, error)
 	Certs     func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.CertBundle, error)
 	Dashboard func(serverID uuid.UUID) (upstream string, hosts []string)
+	// SFTP gives the volumes a server answers SFTP for (#815,
+	// sftpaccess.ForServer); nil sends none.
+	SFTP func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.SFTPAccess, error)
 	// Forwards are a moved app's routes on the server it left, forwarded
 	// to the one it moved to, and that server's certificate for the
 	// forwarded leg (#546).

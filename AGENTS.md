@@ -49,6 +49,8 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 - `internal/importer`: moves a Dokploy project into Stackstead.
 - `internal/files`: the rules for the Files tab: which paths are allowed, which names look secret, who may do what.
 - `internal/filesvc`: the control server's side of the Files tab.
+- `internal/sftpaccess`: SFTP to one volume (#815): who turned it on, its sign-in, the desired state it adds, when it ends, and its Activity.
+- `internal/sftpd`: the SFTP program the helper runs in a container for one volume: SFTP only, every path inside the volume.
 - `internal/terminals`: terminal sessions on the control server, holding dangerous commands until the person answers.
 - `internal/danger`: the list of commands nothing undoes, shared by the control server and the helper.
 - `internal/links`: turns dashboard links written with ids into links with names.

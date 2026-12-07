@@ -160,3 +160,50 @@ export function goodName(name: string) {
 
 /** A name's path from the volume's root, inside folder (a name never holds "/"). */
 export const inFolder = (folder: string, name: string) => (folder ? `${folder}/${name}` : name)
+
+/** One volume's SFTP (#815, internal/api/sftp_handlers.go): off, or on with how to connect. */
+export interface Sftp {
+	on: boolean
+	/** The person may turn it on or off (an owner or admin). */
+	canTurn: boolean
+	/** The server's helper runs SFTP. */
+	helper: boolean
+	host?: string
+	readOnly: boolean
+	port?: number
+	user?: string
+	auth?: 'key' | 'password'
+	/** When it ends by itself (RFC 3339). */
+	until?: string
+	since?: string
+	/** The server's host key, as SHA256:... */
+	hostKey?: string
+	/** What the server last said: running, or why not. */
+	running?: boolean
+	problem?: string
+	lasts: string
+	runsAs: string
+	firewall?: string
+	/** Turned off, but the server may still answer it: why, in words. */
+	closing?: string
+}
+
+const sftpBase = (ws: string, id: string, volume: string) => `${base(ws, id)}/sftp?${q(volume)}`
+
+/** The SFTP card of a volume, through the part that mounts it. */
+export const sftpQuery = (ws: string, id: string, volume: string) =>
+	queryOptions({
+		queryKey: ['services', ws, id, 'files', volume, 'sftp'],
+		queryFn: () => api<Sftp>(sftpBase(ws, id, volume)),
+	})
+
+/** Turns SFTP on for 7 days with a new sign-in, given here once: a private key, or a password. */
+export const sftpOn = (ws: string, id: string, volume: string, auth: 'key' | 'password') =>
+	api<{ sftp: Sftp; privateKey?: string; password?: string }>(sftpBase(ws, id, volume), {
+		method: 'POST',
+		body: { auth },
+	})
+
+/** Turns SFTP off at once, ending every open session. */
+export const sftpOff = (ws: string, id: string, volume: string) =>
+	api<{ sftp?: Sftp }>(sftpBase(ws, id, volume), { method: 'DELETE' })

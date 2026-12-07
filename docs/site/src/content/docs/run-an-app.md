@@ -193,7 +193,21 @@ The **Files** tab shows what is kept in each of the app's volumes, the places it
 
 The files are reached by a short-lived container that mounts only that one volume and runs as the app's own user, so it works while the app is stopped and when the image has no shell. Links are never followed out of the volume.
 
-An upload is written to a temporary file and only replaces the old file once every byte has arrived, so an upload that breaks off leaves the old file as it was. A folder archive leaves out secret files unless you are an admin or owner. SFTP for one volume comes later.
+An upload is written to a temporary file and only replaces the old file once every byte has arrived, so an upload that breaks off leaves the old file as it was. A folder archive leaves out secret files unless you are an admin or owner.
+
+### SFTP
+
+For FileZilla or a script, an **admin or owner** can turn on **SFTP** for one volume from the card beside its folders. It stays on for 7 days, then turns itself off.
+
+- **Sign-in:** turning it on makes a sign-in just for it. By default that is a private key to download; you can choose a password instead. Either one is shown once.
+- **Connecting:** the card shows the host, port, user and the server's host key.
+- **What it can reach:** only that volume, with no shell and no forwarding. A read-only volume stays read-only.
+- **Disk space:** a write that would leave the server's disk with less than 1 GB free is refused.
+- **Resuming:** resuming an upload (FileZilla's resume, `reput` or `put -a`) is not supported. Upload the whole file again.
+- **Activity:** every sign-in and every changed file is recorded.
+- **Turn off:** ends every open session at once.
+
+The port is open only while SFTP is on. A firewall in front of the server, such as a cloud security group, must allow it too.
 
 ## Metrics
 

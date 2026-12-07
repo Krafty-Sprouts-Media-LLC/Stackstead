@@ -4,8 +4,8 @@
 // part whose files are off the server named there; one folder fills the main
 // column with find, New folder and Upload; a file opens beside the list (a
 // text file to edit and save). Deleting asks first, and so does an upload
-// that would replace a file. SFTP is not built in the backend, so the
-// drawing's SFTP card is left out.
+// that would replace a file. The rail's SFTP card turns SFTP on for one
+// volume (SftpCard.tsx).
 //
 // Every path is built from names the listing gave, or one typed name with no
 // "/" in it, so the dashboard never asks for a path outside the volume (the
@@ -44,6 +44,7 @@ import { clock, day, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { envVarsQuery } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { SftpCard } from './SftpCard'
 
 /** A folder the app keeps on its server: one volume, the parts that mount it, the part the tab reaches it through. */
 export interface Place {
@@ -225,6 +226,9 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 						</div>
 					))}
 				</RailGroup>
+			)}
+			{place && (
+				<SftpCard key={`${place.via}/${place.name}`} ws={w.id} service={place.via} volume={place.name} />
 			)}
 			<RailNote>
 				Kept through every deploy{backup.kept}. Reached by a small helper that mounts only that folder, as the

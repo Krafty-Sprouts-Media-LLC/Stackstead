@@ -40,6 +40,7 @@ func (s *server) mountFiles(h, raw func(string, http.HandlerFunc)) {
 		h("GET "+base+"/upload-check", ws(s.uploadCheck))
 		raw("PUT "+base+"/upload", ws(s.uploadFile)) // the body is the file, not JSON
 	}
+	s.mountSFTP(h)
 }
 
 // downloadFile streams one file to the person.
