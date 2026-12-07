@@ -461,6 +461,10 @@ func mysqlStillReadOnly(ctx context.Context, d mysqlImportDriver, name, cnf stri
 // reads (rounding, a slow answer) before it counts as a restart.
 const mysqlUptimeSlack = 5
 
+// lastCheckWait bounds the check before the old copy stops, which runs
+// under the heal lock.
+const lastCheckWait = 30 * time.Second
+
 // importPart looks at, or moves, a running MariaDB/MySQL app part.
 func (r *Reconciler) importPart(ctx context.Context, d mysqlImportDriver, m *proto.MySQLImportJob, out *proto.MySQLImportResult) string {
 	if m.Writable {
@@ -627,7 +631,12 @@ func (r *Reconciler) stopHeldForImport(ctx context.Context, part, name string, l
 	}
 	// The copy is only good if nothing could write since it began: checked
 	// here, with the hold on, so no heal restarts it in between.
-	if msg := last(ctx); msg != "" {
+	// Bounded: the heal lock is held, so a database that hangs must not
+	// stop every heal. A check that runs out of time has failed.
+	cctx, cancel := context.WithTimeout(ctx, lastCheckWait)
+	msg := last(cctx)
+	cancel()
+	if msg != "" {
 		_ = r.releaseImportHold(part)
 		return msg
 	}
@@ -742,9 +751,14 @@ func (l *readLock) check(ctx context.Context) error {
 		return errors.New("its session ended")
 	}
 	n := l.said.count("still:")
-	if _, err := io.WriteString(l.in, "SELECT CONCAT('still:', CONNECTION_ID());\n"); err != nil {
-		return errors.New("its session no longer takes commands")
-	}
+	// The write is a pipe that can stall: it is waited on with the rest,
+	// so the check never blocks past its 30 seconds (it runs under the
+	// heal lock; review of PR 1523).
+	wrote := make(chan error, 1)
+	go func() {
+		_, err := io.WriteString(l.in, "SELECT CONCAT('still:', CONNECTION_ID());\n")
+		wrote <- err
+	}()
 	wait := time.After(30 * time.Second)
 	for {
 		if l.said.count("still:") > n {
@@ -754,6 +768,11 @@ func (l *readLock) check(ctx context.Context) error {
 			return nil
 		}
 		select {
+		case err := <-wrote:
+			if err != nil {
+				return errors.New("its session no longer takes commands")
+			}
+			wrote = nil // written: a nil channel is never ready again
 		case <-l.said.changed:
 		case <-l.done:
 			return errors.New("its session ended")
