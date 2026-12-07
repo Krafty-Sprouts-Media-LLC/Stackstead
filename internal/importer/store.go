@@ -98,6 +98,10 @@ type Deps struct {
 	HTTP *http.Client
 	// Runner copies moves (import.copy); nil refuses copying.
 	Runner *Runner
+	// Automatic gives a part what Stackstead fills in at its deploy, so a
+	// move into an app does not name those as missing (#440); nil counts
+	// only the variables set on the app.
+	Automatic Automatic
 }
 
 func (d Deps) client() *http.Client {

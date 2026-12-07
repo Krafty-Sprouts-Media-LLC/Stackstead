@@ -52,6 +52,9 @@ type Token struct {
 	// form, which rotating the token clears.
 	HasWebhookSecret bool       `json:"hasWebhookSecret"`
 	AddressUsedAt    *time.Time `json:"addressUsedAt"`
+	// OwnerEmail is its owner's sign-in address, filled in by List only
+	// (#115): the token list is the only place it shows.
+	OwnerEmail string `json:"ownerEmail,omitempty"`
 }
 
 var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
@@ -130,5 +133,35 @@ func List(ctx context.Context, q db.Querier, wsID, userID uuid.UUID, all bool) (
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Token, error) { return scan(r) })
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Token, error) { return scan(r) })
+	if err != nil || len(list) == 0 {
+		return list, err
+	}
+	// Each owner's address, so an admin's list says whose a token is (#115).
+	owners := make([]uuid.UUID, 0, len(list))
+	for _, t := range list {
+		owners = append(owners, t.UserID)
+	}
+	rows, err = q.Query(ctx, `select id, email from users where id = any($1)`, owners)
+	if err != nil {
+		return nil, err
+	}
+	emails := map[uuid.UUID]string{}
+	for rows.Next() {
+		var id uuid.UUID
+		var email string
+		if err := rows.Scan(&id, &email); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		emails[id] = email
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range list {
+		list[i].OwnerEmail = emails[list[i].UserID]
+	}
+	return list, nil
 }

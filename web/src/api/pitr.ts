@@ -2,6 +2,7 @@
 // database's window, measured from what its server confirmed sent, its
 // named moments, and the words the screens say about them (design 4).
 import { queryOptions } from '@tanstack/react-query'
+import { clock, dayLabel, when } from '@/lib/format'
 import { api } from './client'
 
 /** One stretch of a database's changes in one place. */
@@ -59,26 +60,14 @@ export const momentsQuery = (ws: string, id: string) =>
 		retry: false,
 	})
 
-/** "Thu 19 Nov 02:00", in the viewer's zone. */
-export function dayTime(iso: string): string {
-	const d = new Date(iso)
-	const day = d
-		.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
-		.replace(',', '')
-	return `${day} ${clockOf(iso)}`
-}
+/** The time of a restore point, as every event time is written. */
+export const dayTime = when
 
-/** "Tue 1 Dec", in the viewer's zone. */
-export function dayOf(iso: string): string {
-	return new Date(iso)
-		.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
-		.replace(',', '')
-}
+/** "Tue 1 Dec", in the viewer's zone: a day label, not an event. */
+export const dayOf = dayLabel
 
 /** "14:20", in the viewer's zone. */
-export function clockOf(iso: string): string {
-	return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
-}
+export const clockOf = clock
 
 /** "40 seconds ago", "12 minutes ago", "3 hours ago". */
 export function agoWords(iso: string, now = Date.now()): string {

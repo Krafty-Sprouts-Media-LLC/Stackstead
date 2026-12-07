@@ -94,7 +94,7 @@ export function SnapshotsSection({ id, name }: { id: string; name: string }) {
 					title={`Restore ${name}?`}
 					desc={
 						<>
-							<span className="block">{`The parts linked to it stop while it restores, in one transaction: a restore that fails changes nothing. It goes back to how it was at ${last ? when(last.takenAt) : ''}, just before that release step. Changes since then are lost.`}</span>
+							<span className="block">{`The parts linked to it stop while it restores, in one transaction: a restore that fails changes nothing. It goes back to how it was ${last ? when(last.takenAt) : ''}, just before that release step. Changes since then are lost.`}</span>
 							{last?.deploymentId && (
 								<label className="mt-3 flex items-center gap-2 text-ink">
 									<input type="checkbox" checked={rollback} onChange={(e) => setRollback(e.target.checked)} />

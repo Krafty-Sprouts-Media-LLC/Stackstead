@@ -13,7 +13,7 @@
 //   (database.set_tunnel_access: admins and owners, high risk, confirmed).
 // Every action keeps the role and risk tier the server gives it; the
 // dashboard only hides or greys what a role cannot do.
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { LinkIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
@@ -36,17 +36,19 @@ import {
 } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { when } from '@/lib/format'
 import { type DatabaseCtx, databaseOf, useDatabase } from '@/routes/apps/part/database/Connect'
 import { PartDatabases } from '@/routes/apps/part/database/MoreDatabases'
 import { Choices } from '@/routes/apps/part/database/NewDatabaseDialog'
 import {
 	baseVariable,
+	databaseLinksQuery,
 	engineLabel,
 	engineOf,
 	linkVariable,
+	mysqlLike,
 	POSTGRES_VERSIONS,
 	redisLike,
-	serviceVariablesQuery,
 } from '@/routes/apps/part/database/queries'
 import { VersionLine } from '@/routes/apps/part/database/Update'
 import { DatabaseUsers } from '@/routes/apps/part/database/Users'
@@ -93,6 +95,10 @@ export function databaseLines(x: {
 	if (!d) return null
 	const admin = atLeast(w.role, 'admin')
 	const redis = redisLike(d.engine)
+	// MariaDB and MySQL (decision 0020): their engine, exact version, users
+	// and links; version moves come with step 5, and connecting from a
+	// computer is not drawn for them.
+	const mysql = mysqlLike(d.engine)
 	const r = d.redis ?? {}
 	const mb = r.maxmemoryBytes ? Math.round(r.maxmemoryBytes / 1024 / 1024) : 0
 	const c = { w, s }
@@ -103,8 +109,11 @@ export function databaseLines(x: {
 			label: `${s.name}: engine`,
 			type: 'info',
 			text: engineLabel(d),
-			tip:
-				d.engine === 'valkey'
+			tip: mysql
+				? d.engine === 'mysql'
+					? 'MySQL 8.4, its long-term line. It stays on that line.'
+					: 'MariaDB 12.3 or 11.8 for a new database; 11.4 and 10.11 for one brought from elsewhere. It stays on its line.'
+				: d.engine === 'valkey'
 					? 'Valkey 9 or 8. A newer minor version of the same major is looked for once a day and suggested on its part panel; it never updates by itself.'
 					: redis
 						? 'Redis 8 is the version offered. A newer 8 is looked for once a day and suggested on its part panel; it never updates by itself.'
@@ -117,81 +126,87 @@ export function databaseLines(x: {
 			tip: 'Read from the running database. Stackstead looks for a newer version of the same major once a day.',
 			render: () => <VersionLine ws={w.id} id={s.id} redis={redis} />,
 		},
-		...(!redis
-			? ([
-					{
-						k: 'version',
-						label: `${s.name}: major version`,
-						type: 'custom',
-						readonly: w.role === 'owner' ? undefined : 'Only owners change the version.',
-						tip: 'A new major version is tried on a copy first: the same rows, the same answers, and how long it took. Only then the real one, with the old data kept for 7 days.',
-						render: () => <WithDatabase s={s}>{(c) => <VersionControl c={c} />}</WithDatabase>,
-					},
-					{
-						k: 'pgvector',
-						label: `${s.name}: pgvector`,
-						type: 'custom',
-						readonly:
-							d.extensions?.includes('pgvector') || admin
-								? undefined
-								: 'Only owners and admins turn pgvector on.',
-						tip: 'Vector search inside PostgreSQL. Stackstead makes the extension in the app’s database. Once on, it stays on: its vector columns need it.',
-						render: () => <WithDatabase s={s}>{(c) => <PGVectorControl c={c} admin={admin} />}</WithDatabase>,
-					},
-				] satisfies Line[])
-			: ([
-					{
-						k: 'redisMemory',
-						label: `${s.name}: Redis memory limit`,
-						type: 'pick',
-						value: mb,
-						opts: [...new Set([0, 64, 128, 256, 512, 1024, 2048, mb])]
-							.sort((a, b) => a - b)
-							.map((m) => [m, m ? `${m} MB` : 'No limit']),
-						apply: 'now',
-						readonly: admin ? undefined : 'Only owners and admins change this.',
-						tip: 'How much Redis may keep before the policy below applies (maxmemory). A change restarts it once; its data stays.',
-						save: (v) => saveRedis(c, refresh, { maxmemoryBytes: Number(v) * 1024 * 1024 }),
-					},
-					{
-						k: 'redisPolicy',
-						label: `${s.name}: when memory is full`,
-						type: 'pick',
-						value: r.policy ?? 'noeviction',
-						opts: REDIS_POLICIES.map((p) => [p, p]),
-						apply: 'now',
-						readonly: admin ? undefined : 'Only owners and admins change this.',
-						tip: 'noeviction is safest for data you need; allkeys-lru suits a cache. A change restarts it once.',
-						save: (v) => saveRedis(c, refresh, { policy: String(v) }),
-					},
-					{
-						k: 'redisPersistence',
-						label: `${s.name}: persistence`,
-						type: 'custom',
-						readonly: admin ? undefined : 'Only owners and admins change this.',
-						tip: 'Moving to every write (aof) first has the running Redis write its file from what it holds, so nothing is lost; moving to snapshots saves one first. None keeps nothing across restarts.',
-						render: () => (
-							<WithDatabase s={s}>{(c) => <PersistenceControl c={c} admin={admin} />}</WithDatabase>
-						),
-					},
-				] satisfies Line[])),
+		...(mysql
+			? []
+			: !redis
+				? ([
+						{
+							k: 'version',
+							label: `${s.name}: major version`,
+							type: 'custom',
+							readonly: w.role === 'owner' ? undefined : 'Only owners change the version.',
+							tip: 'A new major version is tried on a copy first: the same rows, the same answers, and how long it took. Only then the real one, with the old data kept for 7 days.',
+							render: () => <WithDatabase s={s}>{(c) => <VersionControl c={c} />}</WithDatabase>,
+						},
+						{
+							k: 'pgvector',
+							label: `${s.name}: pgvector`,
+							type: 'custom',
+							readonly:
+								d.extensions?.includes('pgvector') || admin
+									? undefined
+									: 'Only owners and admins turn pgvector on.',
+							tip: 'Vector search inside PostgreSQL. Stackstead makes the extension in the app’s database. Once on, it stays on: its vector columns need it.',
+							render: () => (
+								<WithDatabase s={s}>{(c) => <PGVectorControl c={c} admin={admin} />}</WithDatabase>
+							),
+						},
+					] satisfies Line[])
+				: ([
+						{
+							k: 'redisMemory',
+							label: `${s.name}: Redis memory limit`,
+							type: 'pick',
+							value: mb,
+							opts: [...new Set([0, 64, 128, 256, 512, 1024, 2048, mb])]
+								.sort((a, b) => a - b)
+								.map((m) => [m, m ? `${m} MB` : 'No limit']),
+							apply: 'now',
+							readonly: admin ? undefined : 'Only owners and admins change this.',
+							tip: 'How much Redis may keep before the policy below applies (maxmemory). A change restarts it once; its data stays.',
+							save: (v) => saveRedis(c, refresh, { maxmemoryBytes: Number(v) * 1024 * 1024 }),
+						},
+						{
+							k: 'redisPolicy',
+							label: `${s.name}: when memory is full`,
+							type: 'pick',
+							value: r.policy ?? 'noeviction',
+							opts: REDIS_POLICIES.map((p) => [p, p]),
+							apply: 'now',
+							readonly: admin ? undefined : 'Only owners and admins change this.',
+							tip: 'noeviction is safest for data you need; allkeys-lru suits a cache. A change restarts it once.',
+							save: (v) => saveRedis(c, refresh, { policy: String(v) }),
+						},
+						{
+							k: 'redisPersistence',
+							label: `${s.name}: persistence`,
+							type: 'custom',
+							readonly: admin ? undefined : 'Only owners and admins change this.',
+							tip: 'Moving to every write (aof) first has the running Redis write its file from what it holds, so nothing is lost; moving to snapshots saves one first. None keeps nothing across restarts.',
+							render: () => (
+								<WithDatabase s={s}>{(c) => <PersistenceControl c={c} admin={admin} />}</WithDatabase>
+							),
+						},
+					] satisfies Line[])),
 	]
 
 	return {
 		parts,
-		databases: redis ? null : <WithDatabase s={s}>{(c) => <PartDatabases c={c} />}</WithDatabase>,
+		databases: redis || mysql ? null : <WithDatabase s={s}>{(c) => <PartDatabases c={c} />}</WithDatabase>,
 		links: <WithDatabase s={s}>{(c) => <LinkedApps c={c} />}</WithDatabase>,
 		users: <WithDatabase s={s}>{(c) => <DatabaseUsers c={c} />}</WithDatabase>,
-		connect: [
-			{
-				k: 'tunnel',
-				label: `${s.name}: allow developers to connect`,
-				type: 'custom',
-				tip: 'A tunnel gives full access to the data. Owners and admins can always connect; viewers never.',
-				readonly: admin ? undefined : 'Only owners and admins change this.',
-				render: () => <WithDatabase s={s}>{(c) => <TunnelAccess c={c} />}</WithDatabase>,
-			},
-		],
+		connect: mysql
+			? []
+			: [
+					{
+						k: 'tunnel',
+						label: `${s.name}: allow developers to connect`,
+						type: 'custom',
+						tip: 'A tunnel gives full access to the data. Owners and admins can always connect; viewers never.',
+						readonly: admin ? undefined : 'Only owners and admins change this.',
+						render: () => <WithDatabase s={s}>{(c) => <TunnelAccess c={c} />}</WithDatabase>,
+					},
+				],
 	}
 }
 
@@ -215,14 +230,6 @@ export type UpgradeRun = {
 	canGoBack: boolean
 }
 
-const when = (iso: string) =>
-	new Date(iso).toLocaleString(undefined, {
-		day: 'numeric',
-		month: 'long',
-		hour: '2-digit',
-		minute: '2-digit',
-	})
-
 /** How long a move took, in words. */
 export function tookWords(ms: number): string {
 	const min = ms / 60_000
@@ -239,7 +246,7 @@ export function runWords(r: UpgradeRun): string {
 			case 'running':
 				return `Upgrading its database to PostgreSQL ${r.to}: back in about ${Math.max(1, Math.round(r.took / 60_000))} minutes.`
 			case 'passed':
-				if (r.wentBackAt) return `Went back to PostgreSQL ${r.from} on ${when(r.wentBackAt)}.`
+				if (r.wentBackAt) return `Went back to PostgreSQL ${r.from} ${when(r.wentBackAt)}.`
 				return `${
 					r.keptUntil && r.canGoBack
 						? `Upgraded from PostgreSQL ${r.from}. The old data is kept until ${when(r.keptUntil)}.`
@@ -446,40 +453,47 @@ function TunnelAccess({ c }: { c: DatabaseCtx }) {
 	)
 }
 
-/** Which of the environment's parts are linked, worked out from the automatic variables each gets. */
+/** Which parts are linked, and the variable each gets, as the server says (#115). */
 function useLinks(c: DatabaseCtx) {
-	const apps = (c.env?.services ?? []).filter((x) => x.kind === 'app')
-	const q = useQueries({
-		queries: apps.map((a) => serviceVariablesQuery(c.w.id, a.id)),
-	})
-	const engine = c.d.engine
-	const base = baseVariable(engine)
-	const own = linkVariable(engine, c.s.name, true)
-	const sameEngine = (c.env?.services ?? []).filter(
-		(x) => x.kind === 'database' && engineOf(x).engine === engineOf(c.s).engine,
-	)
-	// The app's map lists each part's links as soon as they are made. The
-	// variables come only with the next deploy, so a link made since then
-	// shows from the map alone.
+	const links = useQuery(databaseLinksQuery(c.w.id, c.s.id))
+	// A part not linked yet gets the plain name unless it already reaches
+	// another database of the same kind; the app's map says what each reaches.
 	const map = useQuery(appMapQuery(c.w.id, c.s.projectId, c.env?.id))
-	const reaching = new Set((map.data?.parts ?? []).filter((p) => p.reaches.includes(c.s.id)).map((p) => p.id))
-	const rows = apps.map((app, i) => {
-		const vars = q[i].data ?? []
-		const auto = (n: string) => vars.some((v) => v.name === n && v.source === 'automatic')
-		// The first linked database of an engine gets the plain name; others get
-		// the suffix. With one database of this engine the plain name is ours.
-		const deployed = auto(own) ? own : auto(base) && sameEngine.length === 1 ? base : null
-		const next = auto(base) ? own : base
-		// Linked but not deployed yet: it gets the name the next deploy gives it.
-		const staged = deployed === null && reaching.has(app.id)
-		return { app, gets: staged ? next : deployed, staged, next }
-	})
+	const base = baseVariable(c.d.engine)
+	const own = linkVariable(c.d.engine, c.s.name, true)
+	const services = c.env?.services ?? []
+	const kindOf = new Map(
+		services.filter((x) => x.kind === 'database').map((x) => [x.id, baseVariable(engineOf(x).engine)]),
+	)
+	const reaches = new Map((map.data?.parts ?? []).map((p) => [p.id, p.reaches]))
+	const linkedIds = new Set((links.data ?? []).map((l) => l.serviceId))
+	const linked = (links.data ?? []).map((l) => ({
+		app: services.find((x) => x.id === l.serviceId) ?? {
+			id: l.serviceId,
+			name: l.name,
+			kind: 'app',
+			status: '',
+			image: '',
+			tag: '',
+			groupId: null,
+		},
+		gets: l.variable,
+		// Linked but not deployed since: it changes nothing live yet.
+		staged: !l.deployed,
+		next: l.variable,
+	}))
+	const candidates = services
+		.filter((x) => x.kind === 'app' && !linkedIds.has(x.id))
+		.map((app) => {
+			const taken = (reaches.get(app.id) ?? []).some((id) => id !== c.s.id && kindOf.get(id) === base)
+			return { app, next: taken ? own : base }
+		})
 	return {
-		loading: q.some((x) => x.isPending),
-		error: q.find((x) => x.isError)?.error,
-		refetch: () => Promise.all(q.map((x) => x.refetch())),
-		linked: rows.filter((r) => r.gets),
-		candidates: rows.filter((r) => !r.gets),
+		loading: links.isPending,
+		error: links.error,
+		refetch: () => links.refetch(),
+		linked,
+		candidates,
 	}
 }
 
@@ -499,6 +513,7 @@ function LinkedApps({ c }: { c: DatabaseCtx }) {
 		}).then(() =>
 			Promise.all([
 				...serviceIds.map((id) => qc.invalidateQueries({ queryKey: ['service-variables', c.w.id, id] })),
+				qc.invalidateQueries({ queryKey: ['database-links', c.w.id, c.s.id] }),
 				qc.invalidateQueries({ queryKey: ['projects', c.w.id, c.s.projectId, 'map'] }),
 			]),
 		)

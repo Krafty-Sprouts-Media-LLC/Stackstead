@@ -835,6 +835,38 @@ func TestPush_ReleaseStepNamedPartGoneIsSaid(t *testing.T) {
 	}
 }
 
+// A push's deployment keeps the branch it came from when it is made (#859):
+// following another branch later does not change it, and a deployment that
+// was not a push has none.
+func TestPush_KeepsTheBranchItCameFrom(t *testing.T) {
+	g := setupGit(t)
+	g.fromGit(t, g.web, nil)
+	ids, _ := g.onPush(t, "d-branch", push(commit('a')))
+	if len(ids) != 1 {
+		t.Fatalf("queued %d deployments, want 1", len(ids))
+	}
+	d := g.wait(t, ids[0])
+	if d.Branch != "main" {
+		t.Fatalf("branch = %q, want main", d.Branch)
+	}
+	if _, err := g.pool.Exec(context.Background(), `update environments set git_branch = 'release' where id = $1`, g.env); err != nil {
+		t.Fatal(err)
+	}
+	again, err := deploys.Get(context.Background(), g.pool, d.WorkspaceID, d.ID)
+	if err != nil || again.Branch != "main" {
+		t.Fatalf("after the environment follows another branch: %q (%v), want main", again.Branch, err)
+	}
+	l, err := deploys.Entries(context.Background(), g.pool, d.WorkspaceID, g.env, deploys.EntryFilter{Limit: 10})
+	if err != nil || len(l.Deploys) == 0 || l.Deploys[0].Branch != "main" {
+		t.Fatalf("the app's deploy line: %+v (%v), want branch main", l, err)
+	}
+	var stored *string
+	_ = g.pool.QueryRow(context.Background(), `select git_branch from deployments where id = $1`, d.ID).Scan(&stored)
+	if stored == nil || *stored != "main" {
+		t.Fatalf("stored branch = %v", stored)
+	}
+}
+
 // #947: a part chosen for the release step runs it, also one that runs an
 // image (the app's own, built by its CI), not the first part built here.
 func TestPush_ReleaseStepRunsInAChosenImagePart(t *testing.T) {

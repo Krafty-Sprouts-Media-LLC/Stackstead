@@ -11,6 +11,7 @@ import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { Confirm } from '@/components/confirm'
 import { Button } from '@/components/ui/button'
+import { when } from '@/lib/format'
 
 export interface DatabaseVersion {
 	running: string
@@ -112,23 +113,13 @@ export function UpdateLine({
 	)
 }
 
-/** "today at 06:00", "27 Nov": when Stackstead last looked. */
-function lookedAt(iso: string): string {
-	const t = new Date(iso)
-	const today = new Date()
-	const time = t.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-	return t.toDateString() === today.toDateString()
-		? `today at ${time}`
-		: t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-}
-
 /** Settings' line: the exact version, and what the last look found. */
 export function VersionLine({ ws, id, redis }: { ws: string; id: string; redis: boolean }) {
 	const v = useQuery(versionQuery(ws, id))
 	const d = v.data
 	if (!d?.running) return <span className="text-ink-3">Read once it runs</span>
 	const major = d.running.split('.')[0]
-	const looked = d.checkedAt ? ` Looked for a newer ${major} ${lookedAt(d.checkedAt)}` : ''
+	const looked = d.checkedAt ? ` Looked for a newer ${major} ${when(d.checkedAt)}` : ''
 	const found =
 		d.newest && d.newest !== d.running && d.suggest
 			? `: ${d.newest} is out, on its panel.`

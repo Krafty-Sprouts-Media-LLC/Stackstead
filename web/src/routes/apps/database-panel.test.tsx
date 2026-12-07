@@ -169,3 +169,18 @@ describe('a Redis part panel', () => {
 		expect(calls.some((c) => c.path.endsWith('/statements'))).toBe(false)
 	})
 })
+
+describe('a MariaDB or MySQL part panel (decision 0020)', () => {
+	it("shows the same four numbers, and none of PostgreSQL's own tools", async () => {
+		mockApi({
+			[`GET ${S}/my/metrics?range=1h`]: metrics(PG),
+			'GET /api/v1/workspaces/w1/databases/my/users': { body: [] },
+		})
+		show(part({ id: 'my', name: 'shopdb', engine: 'mariadb', port: 3306 }), true)
+		expect(await screen.findByText('Answered from memory')).toBeInTheDocument()
+		expect(screen.getByText('Connections')).toBeInTheDocument()
+		expect(screen.queryByText(/where its time goes/i)).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Look inside' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'How to connect' })).not.toBeInTheDocument()
+	})
+})

@@ -148,11 +148,14 @@ export function DatabaseNumbers({
 	ws,
 	id,
 	redis,
+	statements = !redis,
 	admin,
 }: {
 	ws: string
 	id: string
 	redis: boolean
+	/** Where its time goes: PostgreSQL's statements, not MariaDB's or MySQL's. */
+	statements?: boolean
 	admin: boolean
 }) {
 	const m = useQuery({ ...serviceMetricsQuery(ws, id, '1h'), enabled: !!ws, refetchInterval: 60_000 })
@@ -168,7 +171,7 @@ export function DatabaseNumbers({
 					<PostgresNumbers e={e} />
 				)
 			) : null}
-			{!redis && <TimeGoes ws={ws} id={id} admin={admin} />}
+			{statements && <TimeGoes ws={ws} id={id} admin={admin} />}
 		</div>
 	)
 }

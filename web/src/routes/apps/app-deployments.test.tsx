@@ -212,6 +212,38 @@ describe('Deployments tab', () => {
 		])
 	})
 
+	it('says which branch a push came from, cut with an ellipsis when long, whole on hover (#859)', async () => {
+		const long = 'feature/a-very-long-branch-name-that-goes-on-and-on-for-a-while'
+		api('developer', [
+			entry('p1', 'succeeded', [part('web1', 'Web', 'live', 'dep-web-1')], {
+				label: 'From main',
+				trigger: 'git',
+				startedBy: 'kofi',
+				branch: 'main',
+			}),
+			entry('p2', 'succeeded', [part('web1', 'Web', 'live', 'dep-web-2')], {
+				label: 'From a long one',
+				trigger: 'git',
+				startedBy: 'kofi',
+				branch: long,
+			}),
+			entry('p3', 'succeeded', [part('web1', 'Web', 'live', 'dep-web-3')], {
+				label: 'Before it was kept',
+				trigger: 'git',
+				startedBy: 'kofi',
+			}),
+		])
+		renderAt('/w1/apps/telema/deployments')
+		const byOf = async (label: string) =>
+			(await screen.findByText(label)).closest('button')?.querySelector('[data-v7="d7-by"]') as HTMLElement
+		expect((await byOf('From main')).textContent).toBe('A push to main')
+		const cut = await byOf('From a long one')
+		expect(cut.textContent).toBe(`A push to ${long}`)
+		expect(cut.className).toContain('truncate')
+		expect(cut).toHaveAttribute('data-tip', `A push to ${long}`)
+		expect((await byOf('Before it was kept')).textContent).toBe('kofi')
+	})
+
 	it('marks each part of a deploy with a dot and its name', async () => {
 		api('developer', [partly])
 		renderAt('/w1/apps/telema/deployments')

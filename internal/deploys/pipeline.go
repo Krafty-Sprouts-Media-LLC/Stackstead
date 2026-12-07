@@ -1019,7 +1019,7 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 			// (#956). The databases the parts would take along are locked
 			// too, as a deploy locks them.
 			req := Request{WorkspaceID: c.WorkspaceID, GroupID: old.GroupID, ServiceID: old.ServiceID, ServiceIDs: old.ServiceIDs, Trigger: old.Trigger,
-				IncludeStaged: old.Trigger == TriggerDashboard, Commit: old.CommitSHA, Actor: c.Actor, retry: true, retryFrom: old.FailedStep}
+				IncludeStaged: old.Trigger == TriggerDashboard, Commit: old.CommitSHA, Branch: old.Branch, Actor: c.Actor, retry: true, retryFrom: old.FailedStep}
 			if old.Label == labelLimits || old.Label == labelStarted {
 				// Only the database's memory and CPU, as the first attempt (#1034 review).
 				req.IncludeStaged, req.limits, req.label = false, &limits{}, old.Label
