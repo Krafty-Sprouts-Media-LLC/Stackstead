@@ -146,7 +146,7 @@ describe('shell', () => {
 	it('treats a workspace the person is not in as not found', async () => {
 		api('owner', [])
 		renderAt('/someone-else')
-		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
+		expect(await screen.findByText('Nothing lives at this address')).toBeInTheDocument()
 	})
 
 	it('workspace switcher lists memberships only', async () => {
@@ -166,7 +166,7 @@ describe('shell', () => {
 	it("someone who is not an instance admin does not reach the control server's page", async () => {
 		api('owner', [])
 		renderAt('/w1/control/settings?sec=updates')
-		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
+		expect(await screen.findByText('Nothing lives at this address')).toBeInTheDocument()
 	})
 
 	it("the workspace's Settings list only its own sections", async () => {
@@ -185,18 +185,18 @@ describe('sections as addresses', () => {
 	it("a part's old address is not a page", async () => {
 		api('owner', [])
 		renderAt('/w1/services/s1')
-		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
+		expect(await screen.findByText('Nothing lives at this address')).toBeInTheDocument()
 	})
 
 	it('an unknown section is not found', async () => {
 		api('owner', [])
 		renderAt('/w1/apps/p1/nope')
-		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
+		expect(await screen.findByText('Nothing lives at this address')).toBeInTheDocument()
 	})
 
 	it("a viewer opening a service's variables is not found", async () => {
 		api('viewer', [])
 		renderAt('/w1/apps/p1/variables?part=s1')
-		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
+		expect(await screen.findByText('Nothing lives at this address')).toBeInTheDocument()
 	})
 })

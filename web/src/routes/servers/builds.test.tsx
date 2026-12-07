@@ -195,6 +195,6 @@ describe("a server's Settings", () => {
 	it('the old Builds address is not a page', async () => {
 		api('admin')
 		renderAt('/w1/servers/sv1/builds')
-		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
+		expect(await screen.findByText('Nothing lives at this address')).toBeInTheDocument()
 	})
 })

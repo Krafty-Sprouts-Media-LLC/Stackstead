@@ -279,7 +279,7 @@ describe('control server', () => {
 			'GET /api/v1/me': { body: { ...ME, user: { ...ME.user, instanceAdmin: false } } },
 		})
 		renderAt('/w1/control')
-		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
+		expect(await screen.findByText('Nothing lives at this address')).toBeInTheDocument()
 	})
 
 	it('shows the address and how HTTPS works', async () => {

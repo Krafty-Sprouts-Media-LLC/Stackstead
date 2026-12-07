@@ -276,9 +276,7 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 						onChange={(v) => go({ needs: v === 'needs', open })}
 					/>
 					<span className="flex-1" />
-					<span className="text-note text-ink-3 max-sm:hidden">
-						90 days, newest on the right. Times in {zoneName()}.
-					</span>
+					<span className="text-note text-ink-3">90 days, newest on the right. Times in {zoneName()}.</span>
 				</div>
 			)}
 
