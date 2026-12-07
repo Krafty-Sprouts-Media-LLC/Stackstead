@@ -296,3 +296,22 @@ func TestCheckRefusesAMySQLLikePart(t *testing.T) {
 		t.Fatalf("refusals = %q", r.Refusals)
 	}
 }
+
+// #1434 item 2: a server with no public address cannot be forwarded to:
+// a warning, not a refusal (it may be reached another way).
+func TestCheckWarnsWhenTheNewServerHasNoPublicAddress(t *testing.T) {
+	w := setup(t)
+	if r := w.check(); slices.ContainsFunc(r.Warnings, func(s string) bool { return strings.Contains(s, "no public address") }) {
+		t.Fatalf("warned with a public address: %q", r.Warnings)
+	}
+	w.exec(`update servers set public_ip = null where id = $1`, w.b)
+	r := w.check()
+	if len(r.Refusals) != 0 {
+		t.Fatalf("refused: %q", r.Refusals)
+	}
+	if !slices.ContainsFunc(r.Warnings, func(s string) bool {
+		return strings.Contains(s, "apps-02 has no public address, so apps-01 cannot forward visitors to it")
+	}) {
+		t.Fatalf("warnings = %q", r.Warnings)
+	}
+}

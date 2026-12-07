@@ -137,7 +137,8 @@ func (c *Checker) Check(ctx context.Context, ws, env, to uuid.UUID) (Report, err
 	}
 	r.From = *from
 	var removed bool
-	err = c.Pool.QueryRow(ctx, `select name, removed_at is not null from servers where workspace_id = $1 and id = $2`, ws, to).Scan(&r.ToName, &removed)
+	var toIP string
+	err = c.Pool.QueryRow(ctx, `select name, removed_at is not null, coalesce(public_ip, '') from servers where workspace_id = $1 and id = $2`, ws, to).Scan(&r.ToName, &removed, &toIP)
 	if errors.Is(err, pgx.ErrNoRows) || removed {
 		return r, ErrNotFound
 	}
@@ -169,6 +170,14 @@ func (c *Checker) Check(ctx context.Context, ws, env, to uuid.UUID) (Report, err
 		// A's helper holds the quiet time as a lease, and forwards the
 		// addresses after the switch (#546).
 		refuse("Update " + r.FromName + "'s helper first: it is older than moving apps.")
+	}
+
+	// A forwards visitors to B's public address after the switch
+	// (domains.MoveForwards). Without one there is nowhere to send them: a
+	// warning, not a refusal, as B may be reached another way (#1434 item 2).
+	if net.ParseIP(toIP) == nil {
+		r.Warnings = append(r.Warnings, r.ToName+" has no public address, so "+r.FromName+" cannot forward visitors to it after the switch. "+
+			"Visitors whose DNS still points at "+r.FromName+" reach no app until it points at "+r.ToName+".")
 	}
 
 	// Room on B.
