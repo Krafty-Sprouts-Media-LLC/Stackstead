@@ -64,8 +64,17 @@ func MoveForwards(ctx context.Context, q db.Querier, serverID uuid.UUID, now tim
 	if err != nil {
 		return nil, err
 	}
+	// One per environment: moved A to B, back, and to B again, both moves
+	// from A are within their forward time; the newest (last) one counts.
+	last := map[uuid.UUID]int{}
+	for i, f := range list {
+		last[f.env] = i
+	}
 	var out []proto.Route
-	for _, f := range list {
+	for i, f := range list {
+		if last[f.env] != i {
+			continue
+		}
 		if net.ParseIP(f.ip) == nil {
 			continue
 		}

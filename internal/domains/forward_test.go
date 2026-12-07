@@ -90,4 +90,16 @@ func TestMoveForwards(t *testing.T) {
 	if here, _ := domains.MovedTo(ctx, f.pool, b, now); here {
 		t.Fatal("B answers as its move name for an environment back on A")
 	}
+	// And to B again: two moves from A within their time, one forward.
+	if _, err := f.pool.Exec(ctx, `update environments set server_id = $2 where id = $1`, env, b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `insert into moves (id, workspace_id, environment_id, from_server, to_server, state, detail)
+		values ($1, $2, $3, $4, $5, 'done', jsonb_build_object('forwardUntil', $6::timestamptz))`,
+		uuid.Must(uuid.NewV7()), f.ws, env, f.srv, b, now.Add(14*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if fw, _ := domains.MoveForwards(ctx, f.pool, f.srv, now); len(fw) != 1 {
+		t.Fatalf("A's forwards after moving to B twice = %+v", fw)
+	}
 }
