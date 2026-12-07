@@ -1,6 +1,7 @@
 // What the pipeline screen draws from: a deployment, its steps, and the rows
 // of its timeline in the plan's step-key order (queued, clone, build,
 // build:<service>, checks, checks:<name>, snapshot, snapshot:<database>,
+// backup:<database> (a MariaDB or MySQL update's own backup),
 // moment:<database>, release, start, start:<service>, switch, stop), parents above their parts.
 import { queryOptions } from '@tanstack/react-query'
 import { api } from '@/api/client'
@@ -102,6 +103,7 @@ const ORDER = [
 	'checks',
 	'before',
 	'snapshot',
+	'backup',
 	'moment',
 	'pull',
 	'folders',
@@ -115,6 +117,7 @@ const PARTS: Record<string, string> = {
 	build: 'build',
 	checks: 'checks',
 	snapshot: 'snapshot',
+	backup: 'backup',
 	moment: 'moment',
 	start: 'start',
 }
@@ -126,6 +129,8 @@ export const STEP_LABEL: Record<string, string> = {
 	build: 'Build',
 	checks: 'Checks',
 	snapshot: 'Snapshot',
+	// A MariaDB or MySQL database's normal backup before its update (#96).
+	backup: 'Backup',
 	// A restore point named on a database that keeps every change (#1201).
 	moment: 'Name a restore point',
 	pull: 'Download the image',
@@ -229,7 +234,7 @@ export function rows(d: Pipeline, steps: Step[]): Row[] {
 			out.push({
 				...p,
 				parent: t,
-				label: svc ?? (t === 'snapshot' || t === 'moment' ? 'Database' : name),
+				label: svc ?? (t === 'snapshot' || t === 'backup' || t === 'moment' ? 'Database' : name),
 				sub:
 					t === 'build'
 						? (d.images[name]?.image.split(':')[1] ?? '')

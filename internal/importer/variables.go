@@ -28,12 +28,33 @@ var reference = regexp.MustCompile(`\$\{\{\s*(project|environment|vault)\.([A-Za
 // \t, \" and \\ into what they stand for; one in single quotes or backticks
 // is kept as written, across lines too; an unquoted value ends at the line
 // or at " #", a comment. Blank lines and # lines are skipped.
-func parseEnv(text string) (names []string, values map[string]string) {
+//
+// A line of a PEM, a JSON or other text pasted without quotes can look like
+// NAME=value, and its "name" can be most of a secret, so only what is surely
+// a name is kept (isName); any other line is skipped, only counted in
+// skipped, and never kept as a name or shown.
+func parseEnv(text string) (names []string, values map[string]string, skipped int) {
 	values = map[string]string{}
 	text = strings.ReplaceAll(text, "\r\n", "\n")
+	// A PEM block pasted without quotes (a key or a certificate) is never
+	// read for names: every line from its BEGIN to its END is only counted.
+	// Its last body line can end in "=" and look like an empty variable
+	// (#1480, #1498).
+	inPEM := false
 	for len(text) > 0 {
 		line, rest, _ := strings.Cut(text, "\n")
 		trimmed := strings.TrimSpace(line)
+		if inPEM || strings.HasPrefix(trimmed, "-----BEGIN ") {
+			if inPEM {
+				inPEM = !strings.HasPrefix(trimmed, "-----END ")
+			} else {
+				// A whole key on one line opens no block.
+				inPEM = !strings.Contains(trimmed, "-----END ")
+			}
+			text = rest
+			skipped++
+			continue
+		}
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			text = rest
 			continue
@@ -41,9 +62,15 @@ func parseEnv(text string) (names []string, values map[string]string) {
 		k, v, ok := strings.Cut(trimmed, "=")
 		if !ok {
 			text = rest
+			skipped++
 			continue
 		}
 		k = strings.TrimSpace(strings.TrimPrefix(k, "export "))
+		if !isName(k, v) {
+			text = rest
+			skipped++
+			continue
+		}
 		v = strings.TrimLeft(v, " \t")
 		var value string
 		if q := firstByte(v); q == '"' || q == '\'' || q == '`' {
@@ -68,16 +95,47 @@ func parseEnv(text string) (names []string, values map[string]string) {
 				v = v[:i]
 			}
 			value, text = strings.TrimSpace(v), rest
-		}
-		if k == "" {
-			continue
+			// NAME=-----BEGIN …: the key's body follows on the next lines,
+			// unquoted; they are its, not names.
+			inPEM = strings.HasPrefix(value, "-----BEGIN ") && !strings.Contains(value, "-----END ")
 		}
 		if _, seen := values[k]; !seen {
 			names = append(names, k)
 		}
 		values[k] = value
 	}
-	return names, values
+	return names, values, skipped
+}
+
+// envName is a variable name as dotenv reads one.
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
+
+// isName reports whether k, before "=" with v after it, is surely a
+// variable's name and not a line of pasted text:
+//   - what dotenv reads as a name (envName), at most 64 characters (a PEM's
+//     body lines are 64);
+//   - not base64 padding: "NAME==" has a value of only "=";
+//   - with an empty value, single-case (APP_DEBUG=, database_url=): a
+//     base64 line ending in one "=" (mixed case) reads as an empty variable.
+func isName(k, v string) bool {
+	if len(k) > 64 || !envName.MatchString(k) {
+		return false
+	}
+	val := strings.TrimSpace(v)
+	if val != "" && strings.Trim(val, "=") == "" {
+		return false
+	}
+	if val == "" || strings.HasPrefix(val, "#") {
+		return k == strings.ToUpper(k) || k == strings.ToLower(k)
+	}
+	return true
+}
+
+// UnreadLines counts the lines of env text that are not a variable: no
+// "=", or text before it that is no name. Only the count is ever said.
+func UnreadLines(text string) int {
+	_, _, n := parseEnv(text)
+	return n
 }
 
 func firstByte(s string) byte {
@@ -112,9 +170,9 @@ func unescape(s string) string {
 // references to the project's and environment's variables. A variable that
 // refers to the vault is returned in stays, by name.
 func ResolveVariables(project, env, service string) (vars []Var, stays []string) {
-	_, pv := parseEnv(project)
-	_, ev := parseEnv(env)
-	names, sv := parseEnv(service)
+	_, pv, _ := parseEnv(project)
+	_, ev, _ := parseEnv(env)
+	names, sv, _ := parseEnv(service)
 	for _, n := range names {
 		v := sv[n]
 		vault := false

@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path"
@@ -72,6 +73,13 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 	}
 	p.Notes = plan.Report
 	p.groups = plan.Groups
+	// Run from a clone, docker compose names the stack after the folder
+	// that holds the file.
+	folder := path.Base(path.Dir(name))
+	if folder == "." || folder == "/" {
+		folder = path.Base(p.Repo.FullName)
+	}
+	p.project = cmp.Or(plan.Project, composeProject(folder))
 	p.Found = append(p.Found, fmt.Sprintf("Found a Compose file with %d service%s", len(plan.Services), plural(len(plan.Services))))
 	if len(profiles) > 0 {
 		p.Found = append(p.Found, "Started the profiles `.env` names in COMPOSE_PROFILES: "+quoteAll(profiles))
@@ -154,6 +162,9 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 		case databases[ps.Name].Engine != "":
 			d := databases[ps.Name]
 			x.Kind, x.Engine, x.Version = KindDatabase, d.Engine, offered(d.Engine, d.Version)
+			if proto.MySQLLike(d.Engine) {
+				x.MySQL = &d
+			}
 			if x.Version != d.Version {
 				// A choice to make, so amber, never a tick (#803); for a
 				// database only in a profile, when it is kept (#1270 review).
@@ -237,6 +248,16 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 			}
 			*what += ", with no address"
 		}
+		// A schedule its x-stackstead block gives it (#1426).
+		if x.Planned != nil && x.Planned.Settings.Schedule != "" {
+			*what += ", run on a schedule (`" + x.Planned.Settings.Schedule + "`, UTC), not kept running"
+		}
+	}
+	// A schedule that could not be read is said, as the import says it.
+	for _, n := range plan.Report {
+		if n.Level == compose.Warn && strings.Contains(n.Text, ": x-stackstead: schedule") {
+			p.Warnings = append(p.Warnings, n.Text)
+		}
 	}
 	return true, ""
 }
@@ -277,8 +298,25 @@ func engineName(e string) string {
 		return "Redis"
 	case "valkey":
 		return "Valkey"
+	case proto.EngineMariaDB:
+		return "MariaDB"
+	case proto.EngineMySQL:
+		return "MySQL"
 	}
 	return e
+}
+
+// composeProject is the name docker compose gives a stack run from a
+// folder: lowercase, letters, digits, - and _ only, starting with a letter
+// or digit.
+func composeProject(folder string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(folder) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || (r == '-' || r == '_') && b.Len() > 0 {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // composeServiceNames lists the services a Compose file names, read loosely
@@ -328,6 +366,11 @@ func composeOnly(file []byte, parts []Part) map[string]bool {
 		// A setting read from a variable at each deploy uses it too (#1236).
 		for _, e := range typedVars(x) {
 			for _, n := range services.Interpolate(e, func(string) (string, bool) { return "", false }).Uses {
+				used[n] = true
+			}
+		}
+		for _, w := range commandWords(x) {
+			for _, n := range services.Interpolate(w, func(string) (string, bool) { return "", false }).Uses {
 				used[n] = true
 			}
 		}

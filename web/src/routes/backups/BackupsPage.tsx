@@ -33,6 +33,7 @@ import { StateWord } from '@/components/state'
 import { BarCell } from '@/components/table-bits'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { clock, dayLabel } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { partLabel } from '@/routes/apps/AppsPage'
 import { AppTile } from '@/routes/apps/app-header'
@@ -45,8 +46,6 @@ import { keepWords, STATE_DOT } from '@/routes/backups/shared'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const DAY = 86_400_000
-const clock = (iso: string) =>
-	new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 const size = (b: number) =>
 	b >= 1024 ** 3 ? `${+(b / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1024 ** 2))} MB`
 
@@ -55,7 +54,7 @@ function localTime(utc: string) {
 	const [h, m] = utc.split(':').map(Number)
 	const d = new Date()
 	d.setUTCHours(h, m || 0, 0, 0)
-	return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+	return clock(d.toISOString())
 }
 
 /** How far a PostgreSQL part can go back, under its app's line (design 4). */
@@ -86,7 +85,7 @@ function nights(runs: BackupRun[]) {
 		})
 		const failed = day.filter((r) => r.status === 'failed').length
 		const ok = day.filter((r) => r.status === 'succeeded').length
-		const label = new Date(from).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })
+		const label = dayLabel(new Date(from).toISOString())
 		return {
 			label,
 			tone: failed ? 'err' : ok ? 'ok' : 'off',
@@ -301,6 +300,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 							cols={[
 								{
 									id: 'app',
+									role: 'name',
 									h: 'App',
 									w: 'minmax(200px, 1.3fr)',
 									cell: (a) => (
@@ -374,6 +374,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 								},
 								{
 									id: 'actions',
+									role: 'end',
 									h: '',
 									hLabel: 'Back up now and Restore',
 									w: '250px',

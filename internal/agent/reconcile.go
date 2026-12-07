@@ -138,6 +138,9 @@ type Reconciler struct {
 
 	heal sync.Mutex // one Apply or Heal at a time
 
+	sftpOnce sync.Once
+	sftp     *sftpKeeper // SFTP containers' followers and events (sftp.go)
+
 	disk diskMeasure // the last measure of what fills the disk (#845)
 
 	mu        sync.Mutex
@@ -180,7 +183,10 @@ type Reconciler struct {
 	lease     *moveLease
 	quiet     map[string]bool
 	leaseView *leaseView
-	ended     leaseEnded
+	// importHeld are MariaDB/MySQL parts held stopped after a conversion
+	// copied their data (importhold.go), under mu.
+	importHeld map[string]bool
+	ended      leaseEnded
 	// MotdPath is where the helper's own words about a waiting move go,
 	// for whoever logs in (DefaultMotdPath when empty).
 	MotdPath string
@@ -222,6 +228,14 @@ func NewReconciler(d Driver, stateDir string) (*Reconciler, error) {
 	}
 	for i := range r.made {
 		r.images[i] = true
+	}
+	var held []string
+	if err := loadJSON(filepath.Join(stateDir, importHeldFile), &held); err != nil {
+		return nil, err
+	}
+	r.importHeld = map[string]bool{}
+	for _, id := range held {
+		r.importHeld[id] = true
 	}
 	// A move's quiet time kept on disk holds from the first heal on.
 	if err := r.loadLease(); err != nil {
@@ -330,6 +344,11 @@ func (r *Reconciler) Apply(ctx context.Context, d proto.Desired) error {
 	}
 	_ = saveJSON(r.StateDir, imagesFile, imgs)
 	r.desired = d
+	wanted := map[string]bool{}
+	for _, s := range d.Services {
+		wanted[s.ID] = true
+	}
+	r.dropImportHoldsLocked(wanted)
 	r.mu.Unlock()
 	err := r.Heal(ctx)
 	r.mu.Lock()
@@ -390,6 +409,12 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	r.mu.Lock()
 	d := r.desired
 	quiet := maps.Clone(r.quiet)
+	if quiet == nil && len(r.importHeld) > 0 {
+		quiet = map[string]bool{}
+	}
+	for id := range r.importHeld {
+		quiet[id] = true // held stopped after a conversion's copy
+	}
 	r.mu.Unlock()
 
 	if r.Builder != nil {
@@ -406,6 +431,12 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	}
 
 	var errs []error
+	// SFTP to one volume (#815), first, so one turned off ends at once,
+	// not after the slower steps below: every container listed runs, every
+	// other one goes.
+	if err := r.healSFTP(ctx, d); err != nil {
+		errs = append(errs, err)
+	}
 	if r.PreviewBuilder != nil {
 		if err := r.PreviewBuilder.Rewall(ctx); err != nil {
 			errs = append(errs, err)
@@ -735,7 +766,12 @@ func (r *Reconciler) RunDue(ctx context.Context) {
 		}
 		last, ok := r.checked[s.ID]
 		r.checked[s.ID] = now
-		if !ok || sched.Next(last.UTC()).After(now) {
+		if !ok {
+			continue
+		}
+		// A schedule whose date never comes (30 February) has no next time:
+		// it is never due, not always.
+		if next := sched.Next(last.UTC()); next.IsZero() || next.After(now) {
 			continue
 		}
 		if r.running[s.ID] {
@@ -857,6 +893,7 @@ func (r *Reconciler) Actual(ctx context.Context) proto.Actual {
 		a.CacheUsedBytes = r.Builder.Used(ctx)
 	}
 	a.WAL = r.WALStates()
+	a.SFTP = r.SFTPStates()
 	return a
 }
 

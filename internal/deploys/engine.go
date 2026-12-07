@@ -25,6 +25,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
@@ -87,6 +88,10 @@ type EngineDeps struct {
 	// its preview builder (proto.HelperCaps.PreviewBuilder); a preview is
 	// built nowhere else. Nil: no server does.
 	PreviewBuilder func(server uuid.UUID) bool
+	// PGVector says whether a server's helper makes pgvector's extension
+	// and reads a database's version() (proto.HelperCaps.PGVector, #1453).
+	// Nil: no server does.
+	PGVector func(server uuid.UUID) bool
 	// ControlMachine says whether a server is the machine the control
 	// server itself runs on: a deploy there takes an instance admin's word
 	// first (servers.control_apps, #1448). Nil: no server is.
@@ -105,6 +110,11 @@ type EngineDeps struct {
 	// release step (backups.Deps.NameMoment, Phase 9 point-in-time task 4),
 	// waiting until it is safely sent; nil names none.
 	Moment func(ctx context.Context, ws uuid.UUID, db services.Service, name string) error
+	// BackupFirst backs up a MariaDB or MySQL database before its update
+	// within its line and waits for it (backups.Deps.BackupBeforeUpdate);
+	// ErrNoBackupPolicy says it follows none. Nil takes none, and the
+	// update asks to go on without one or cancel.
+	BackupFirst func(ctx context.Context, ws, db uuid.UUID) error
 	// Auth gives the registry login for an image.
 	Auth func(ctx context.Context, q db.Querier, wsID uuid.UUID, image string) (*proto.RegistryAuth, error)
 	// Digest gives what an image's tag points at now (promote deploys exactly that).
@@ -113,6 +123,13 @@ type EngineDeps struct {
 	Routes    func(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.DesiredService) ([]proto.Route, error)
 	Certs     func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.CertBundle, error)
 	Dashboard func(serverID uuid.UUID) (upstream string, hosts []string)
+	// SFTP gives the volumes a server answers SFTP for (#815,
+	// sftpaccess.ForServer); nil sends none.
+	SFTP func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.SFTPAccess, error)
+	// Forwards are a moved app's routes on the server it left, forwarded
+	// to the one it moved to, and that server's certificate for the
+	// forwarded leg (#546).
+	Forwards func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.Route, []proto.CertBundle, error)
 	// OnActual receives what a server reports it runs (certificate state...).
 	OnActual func(ctx context.Context, serverID uuid.UUID, a proto.Actual)
 	// OnMessage receives helper messages the engine does not use itself (logs, tunnels).
@@ -126,6 +143,11 @@ type EngineDeps struct {
 	// Connected says whether a server's helper is connected now, so a
 	// restart is refused at once rather than failing later; nil skips it.
 	Connected func(serverID uuid.UUID) bool
+	// DBUsers makes an app's own users in its MariaDB and MySQL databases
+	// that are not made yet (databases.Users.MakeForApp), before the app's
+	// release step and start: the app's address names its user from the
+	// start (#96). Nil makes none.
+	DBUsers func(ctx context.Context, ws, appID uuid.UUID) error
 	// RestartPart replaces Engine.RestartPart in tests.
 	RestartPart func(ctx context.Context, serverID, serviceID uuid.UUID) error
 }
@@ -144,6 +166,7 @@ type Request struct {
 	Actor         actions.Actor
 	Commit        string // the commit a deploy from Git builds
 	CommitMessage string // the pushed commit's message, kept on the deployment
+	Branch        string // the branch a push came from, kept on the deployment (#859)
 	Delivery      string // the GitHub delivery that asked for it
 	rollback      map[uuid.UUID]ServiceSnapshot
 	along         map[uuid.UUID]bool            // databases a dashboard deploy took along; a tag typed for the deploy is not theirs (#902)
@@ -155,10 +178,14 @@ type Request struct {
 	label         string               // what the deploy is when its tag does not say
 	copyFrom      uuid.UUID            // a server holding the built images, to copy them from when missing
 	tags          map[uuid.UUID]string // a tag for each service (promote: each part's own exact image, #137)
-	snapshotSelf  bool                 // a PostgreSQL part deployed itself gets a snapshot first, as linked ones do (#710)
+	snapshotSelf  bool                 // a database part deployed itself gets a snapshot (PostgreSQL) or a backup (MariaDB, MySQL) first (#710, #96)
+	setImage      bool                 // with rollback: the image becomes the service's own too (pgvector turned on, #1453)
 	batch         *uuid.UUID           // the deploy of an app this deployment is one of (#901)
 	rollbackOf    *uuid.UUID           // the deployment a rollback brings back
 	takenAlong    map[uuid.UUID]bool   // new databases an earlier deployment of the same batch takes along
+	// keepTag: the tag is the live one only to run the same version; a tag
+	// staged for the part stays staged (a Redis settings change, #116 review).
+	keepTag bool
 	// limits deploys what runs with only a database's memory and CPU
 	// changed: its staged changes stay staged (#1034 review).
 	limits *limits
@@ -446,6 +473,10 @@ func (e *Engine) Create(ctx context.Context, q db.Querier, req Request) (uuid.UU
 //  3. Pushes, the registry watcher, restores and the steps Stackstead takes
 //     itself are not refused: they wait their turn, so a new image or a
 //     restore in progress is never dropped (decision 0012).
+//  4. The one refusal for every deploy: none of a database moving to a new
+//     version, or of a part that uses it (RefuseUpgrading, #1507 review).
+//     It would start them on the old data mid-move. The registry watcher
+//     tries again at its next check; a push's delivery says why.
 //
 // When q is not a transaction, createAll makes one, since the locks hold
 // only until a transaction ends.
@@ -475,6 +506,9 @@ func (e *Engine) createAll(ctx context.Context, q db.Querier, reqs []Request) ([
 		return nil, err
 	}
 	if err := refuseActive(ctx, tx, reqs[0].WorkspaceID, checked); err != nil {
+		return nil, err
+	}
+	if err := RefuseUpgrading(ctx, tx, reqs[0].WorkspaceID, locks); err != nil {
 		return nil, err
 	}
 	out := make([]uuid.UUID, 0, len(reqs))
@@ -631,7 +665,7 @@ func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID,
 		shown, source = short(req.Commit), services.SourceGit
 	}
 	id, err := Create(ctx, q, Deployment{WorkspaceID: req.WorkspaceID, EnvironmentID: envID, GroupID: req.GroupID, ServiceID: req.ServiceID,
-		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), StartedByToken: tokenBehind(req.Actor), Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage,
+		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), StartedByToken: tokenBehind(req.Actor), Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage, Branch: req.Branch,
 		Images: req.images, Delivery: req.Delivery, Label: req.label, BatchID: req.batch, RollbackOf: req.rollbackOf})
 	if err != nil {
 		return uuid.Nil, req, nil, err
@@ -1116,6 +1150,9 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		b, isBuilt := built[s.ID]
 		if isBuilt {
 			snap.Image, snap.Tag, _ = strings.Cut(b.Image, ":")
+		}
+		if err := keepsPGVector(s, snap); err != nil {
+			return nil, err
 		}
 		// A database follows a moving tag (postgres:18, pgvector:pg18); it is
 		// pinned to the image the tag points at now, so a later deploy, a
@@ -1715,11 +1752,36 @@ func (r *deployRun) steps(ctx context.Context) error {
 		_ = e.steps.Finish(bg, d.ID, key, StepSucceeded, "")
 		return nil
 	}
+	// An app's own MariaDB and MySQL users are made before it first runs
+	// (its release step or its start), once per deploy (#96). One that had
+	// to take another name than the app's address holds stops the deploy;
+	// any other failure is left to the minute's loop, as a database not
+	// running yet.
+	usersMade := map[uuid.UUID]bool{}
+	makeUsers := func(p Plan) error {
+		if e.d.DBUsers == nil || p.Service.Kind == services.KindDatabase || usersMade[p.Service.ID] {
+			return nil
+		}
+		usersMade[p.Service.ID] = true
+		err := e.d.DBUsers(ctx, d.WorkspaceID, p.Service.ID)
+		var named *databases.NamedAgainError
+		switch {
+		case err == nil:
+		case errors.As(err, &named):
+			return stepError{"start", named.Words}
+		default:
+			r.log("Warning: %s's own database user is not made yet (%v); Stackstead tries again every minute", p.Service.Name, err)
+		}
+		return nil
+	}
 	startOne := func(p Plan) error {
 		return sub(p, func() error {
 			if p.Desired.Schedule != "" {
 				r.log("%s runs on its schedule, so no copy starts now", p.Service.Name)
 				return nil // scheduled jobs run on their schedule, not all the time
+			}
+			if err := makeUsers(p); err != nil {
+				return err
 			}
 			r.log("Starting %d new cop%s of %s", p.Desired.Replicas, plural(p.Desired.Replicas, "y", "ies"), p.Service.Name)
 			res, err := job(proto.JobStart, p.Desired, nil, 5*time.Minute)
@@ -1777,6 +1839,9 @@ func (r *deployRun) steps(ctx context.Context) error {
 			for _, rel := range rels {
 				if len(rel.cmd) == 0 {
 					continue
+				}
+				if err := makeUsers(rel.plan); err != nil {
+					return err
 				}
 				rd := rel.plan.Desired
 				rd.Command = rel.cmd
@@ -1977,6 +2042,9 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 			s := snaps[p.Service.ID]
 			b, _ := json.Marshal(s.Settings)
 			q := `update services set settings = $3, tag = $4, live_settings = $3, live_image = $5, live_tag = $4 where workspace_id = $1 and id = $2`
+			if r.req.setImage && !p.Built {
+				q = `update services set image = $5, settings = $3, tag = $4, live_settings = $3, live_image = $5, live_tag = $4 where workspace_id = $1 and id = $2`
+			}
 			if p.Built {
 				q = `update services set settings = $3, live_settings = $3, live_image = $5, live_tag = $4 where workspace_id = $1 and id = $2`
 			}
@@ -1988,7 +2056,7 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 		if err := ApplyStaged(ctx, tx, d.WorkspaceID, d.EnvironmentID, snaps); err != nil {
 			return err
 		}
-		if tag != "" {
+		if tag != "" && !r.req.keepTag {
 			// "Deploy a tag": the next deploy keeps that tag instead of going
 			// back. An image built from Git has no tag of its own to keep.
 			var ids []uuid.UUID
@@ -2027,6 +2095,50 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// keepsPGVector refuses a deploy that would run a database whose live
+// settings have pgvector without it, on whatever path it came: its vector
+// columns need it, and it is never turned off (#1453 review).
+func keepsPGVector(s services.Service, snap ServiceSnapshot) error {
+	if s.Kind != services.KindDatabase || s.LiveSettings == nil {
+		return nil
+	}
+	var now, then databases.Settings
+	_ = json.Unmarshal(s.LiveSettings.Database, &now)
+	if !slices.Contains(now.Extensions, "pgvector") {
+		return nil
+	}
+	_ = json.Unmarshal(snap.Settings.Database, &then)
+	if slices.Contains(then.Extensions, "pgvector") && proto.PGVectorImage(snap.Image) {
+		return nil
+	}
+	return actions.Invalid(s.Name + " runs with pgvector, and this deploy would run it without: pgvector can't be turned off, its vector columns need it. Nothing was changed.")
+}
+
+// keepsDatabaseImage refuses a rollback that would run a database on
+// another image, or with other extensions, than it runs now (#1453 review):
+// a database rolled back past pgvector's Turn on would run the official
+// image on data that holds the vector extension, and could neither be read
+// nor backed up. Rolling back within one image (a minor update) goes on.
+func keepsDatabaseImage(svcs []services.Service, snaps map[uuid.UUID]ServiceSnapshot) error {
+	for _, s := range svcs {
+		snap, ok := snaps[s.ID]
+		if s.Kind != services.KindDatabase || !ok || s.LiveSettings == nil || s.LiveImage == "" {
+			continue
+		}
+		var now, then databases.Settings
+		_ = json.Unmarshal(s.LiveSettings.Database, &now)
+		_ = json.Unmarshal(snap.Settings.Database, &then)
+		if snap.Image == s.LiveImage && slices.Equal(now.Extensions, then.Extensions) {
+			continue
+		}
+		if slices.Contains(now.Extensions, "pgvector") && !slices.Contains(then.Extensions, "pgvector") {
+			return actions.Invalid(s.Name + " can't be rolled back to before pgvector was turned on: pgvector can't be turned off, its vector columns need it.")
+		}
+		return actions.Invalid(s.Name + " ran another image then (" + snap.Image + "), so it can't be rolled back to it: its data stays on the image it runs now.")
 	}
 	return nil
 }
@@ -2488,6 +2600,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 	e.registerRestartActions(reg)
 	e.registerStatementsAction(reg)
 	e.registerDBUpdateActions(reg)
+	e.registerPGVectorAction(reg)
 	e.registerRedisSettingsAction(reg)
 	e.registerDatabaseControlActions(reg)
 	e.registerArchiveAction(reg)
@@ -2785,6 +2898,36 @@ func refuseActive(ctx context.Context, q db.Querier, ws uuid.UUID, ids []uuid.UU
 		Message: "A deploy of " + name + " is already running. Wait for it to finish, then try again. If it is stuck, cancel it from Deployments first."}}
 }
 
+// RefuseUpgrading refuses any deploy or restore of a database moving to a new version,
+// or of a part that uses one, whoever starts it (#1507 review). A deploy
+// would run the database again on its old volume while its files are copied,
+// or start its parts there, so what they write would stay behind on a volume
+// the switch leaves. The deploy can be made again once the move has ended.
+func RefuseUpgrading(ctx context.Context, q db.Querier, ws uuid.UUID, ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	// The parts' deploy locks, until q's transaction ends: an upgrade's start
+	// takes them too (databases.refuseDeploying), so this check and what the
+	// caller writes next (a deploy, a restore's claim) cannot interleave with
+	// it. They are taken again by a deploy that holds them already.
+	if err := lockParts(ctx, q, slices.Clone(ids)); err != nil {
+		return err
+	}
+	var name string
+	err := q.QueryRow(ctx, `select s.name from database_upgrade_runs r join services s on s.id = r.database_id
+		where r.workspace_id = $1 and r.kind = 'upgrade' and r.state = 'running'
+			and (r.database_id = any($2) or exists (select 1 from database_links l where l.database_id = r.database_id and l.service_id = any($2)))
+		order by s.name limit 1`, ws, ids).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return actions.Invalid(name + " is moving to a new version, so it and the parts that use it are not deployed until that ends. Deploy again once it has.")
+}
+
 // RunningError refuses a deploy because another deploy of the same parts is
 // queued, running or waiting (#977). The API answers it with 409 and code
 // deploy_running, with the running deployment's id, so a caller can tell
@@ -2912,6 +3055,9 @@ func (e *Engine) rollbackRequest(ctx context.Context, tx pgx.Tx, c actions.Call,
 		return Request{}, "", err
 	}
 	svcs, _, _ := targets(ctx, tx, req)
+	if err := keepsDatabaseImage(svcs, snaps); err != nil {
+		return Request{}, "", err
+	}
 	summary := "Rolled back " + serviceNames(svcs) + " to " + old.Tag
 
 	// Images built from Git run as they were: the server is asked
@@ -2984,4 +3130,34 @@ func (e *Engine) rollbackRequest(ctx context.Context, tx pgx.Tx, c actions.Call,
 		}
 	}
 	return req, summary, nil
+}
+
+// MySQLHelperCheck stops a deploy of a MariaDB or MySQL part, or of an app
+// linked to one, on a server whose helper is connected and cannot do such
+// a part's jobs (#1463 item 5): it would run the part and refuse its
+// users, so the app would start with a user that is never made. runs says
+// whether the server's helper is known and can.
+func MySQLHelperCheck(runs func(server uuid.UUID) (known, can bool)) Check {
+	return func(ctx context.Context, q db.Querier, p Plan) []Problem {
+		if known, can := runs(p.ServerID); !known || can {
+			return nil
+		}
+		var part string
+		if p.Service.Kind == services.KindDatabase {
+			if d, err := databases.Of(p.Service); err == nil && databases.MySQLLike(d.Engine) {
+				part = p.Service.Name
+			}
+		} else {
+			_ = q.QueryRow(ctx, `select d.name from database_links l join services d on d.id = l.database_id
+				where l.service_id = $1 and d.settings->'database'->>'engine' in ('mariadb', 'mysql') order by d.name limit 1`, p.Service.ID).Scan(&part)
+		}
+		if part == "" {
+			return nil
+		}
+		return []Problem{{
+			What:    "This server's helper is too old to run " + part + ", a MariaDB or MySQL database.",
+			Matters: "It would start the database but could not make the apps' users or back it up, so " + p.Service.Name + " would not sign in.",
+			ToDo:    proto.UpdateForMySQLWords,
+		}}
+	}
 }

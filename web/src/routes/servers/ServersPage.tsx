@@ -136,6 +136,7 @@ export function ServersPage() {
 				cols={[
 					{
 						id: 'server',
+						role: 'name',
 						h: 'Server',
 						w: 'minmax(200px, 1.4fr)',
 						cell: ({ s, control: c }) => (
@@ -220,6 +221,7 @@ export function ServersPage() {
 					})),
 					{
 						id: 'open',
+						role: 'end',
 						h: '',
 						hLabel: 'Open',
 						w: '40px',

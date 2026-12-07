@@ -84,3 +84,46 @@ func TestExampleWithoutValueOffersTheFileDefault(t *testing.T) {
 		t.Fatalf("APP_MEMORY_LIMIT = %+v", v)
 	}
 }
+
+// #1427: a command written with variables offers them on Add an app: one
+// with a default shows it, ${NAME:?message} is required with the file's
+// reason, and the part keeps the command to fill in at each deploy.
+func TestCommandVariablesAreOffered(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  cache:\n    image: ghcr.io/acme/cache:1\n    command: cache-server --maxmemory ${REDIS_MAXMEMORY:-512mb} --requirepass ${REDIS_PASSWORD:?set a password}\n",
+		"Dockerfile":   dockerfileApp,
+	}))
+	v := vars(p)
+	if m := v["REDIS_MAXMEMORY"]; m.State != VarDefault || m.Value != "512mb" {
+		t.Errorf("REDIS_MAXMEMORY = %+v, want offered with its default", m)
+	}
+	if pw := v["REDIS_PASSWORD"]; pw.State != VarNeed || !pw.Required || pw.Reason != "set a password" {
+		t.Errorf("REDIS_PASSWORD = %+v, want required, with the file's reason", pw)
+	}
+	st := partService(part(t, p, "cache"), p).Settings
+	if !st.FillCommand || !strings.Contains(strings.Join(st.Command, " "), "${REDIS_MAXMEMORY:-512mb}") {
+		t.Errorf("cache command %q, filled in %v", st.Command, st.FillCommand)
+	}
+}
+
+// #1426: Add an app says a part its x-stackstead block schedules runs on a
+// schedule, makes it scheduled, and says a schedule it cannot read.
+func TestScheduleFromTheBlockIsShown(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  cron:\n    build: .\n    command: [node, cron.js]\n    x-stackstead:\n      schedule: '*/5 * * * *'\n  nightly:\n    build: .\n    command: [node, nightly.js]\n    x-stackstead:\n      schedule: 'every fortnight'\n",
+		"Dockerfile":   dockerfileApp,
+	}))
+	c := part(t, p, "cron")
+	if !strings.Contains(c.What, "run on a schedule (`*/5 * * * *`, UTC), not kept running") {
+		t.Errorf("cron says %q, want its schedule", c.What)
+	}
+	if st := partService(c, p).Settings; st.Schedule != "*/5 * * * *" {
+		t.Errorf("cron is made with schedule %q", st.Schedule)
+	}
+	if n := part(t, p, "nightly"); strings.Contains(n.What, "schedule") || partService(n, p).Settings.Schedule != "" {
+		t.Errorf("nightly = %q, scheduled %q; want kept running", n.What, partService(n, p).Settings.Schedule)
+	}
+	if w := strings.Join(p.Warnings, "\n"); !strings.Contains(w, `nightly: x-stackstead: schedule "every fortnight" is not a schedule`) {
+		t.Errorf("warnings = %q, want the bad schedule said", w)
+	}
+}

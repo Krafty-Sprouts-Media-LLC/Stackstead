@@ -146,3 +146,32 @@ describe("an app's Terminal tab", () => {
 		expect(FakeSocket.all).toHaveLength(0)
 	})
 })
+
+describe("a MariaDB or MySQL part's terminal (decision 0020)", () => {
+	it("opens the engine's own client, with its own commands to try", async () => {
+		const { opens, triesFor } = await import('@/routes/apps/part/Terminal')
+		const p = {
+			id: 'my',
+			name: 'shopdb',
+			kind: 'database',
+			role: 'database',
+			engine: 'mysql',
+			replicas: 1,
+			status: 'running',
+			port: 3306,
+			public: false,
+			domains: [],
+			memBytes: 0,
+			limitBytes: 0,
+			cpuPct: null,
+			reaches: [],
+		} as const
+		expect(opens(p)).toBe('mysql')
+		expect(opens({ ...p, engine: 'mariadb' })).toBe('mariadb')
+		expect(opens({ ...p, engine: 'postgres' })).toBe('psql')
+		expect(triesFor({ ...p, domains: [], reaches: [] }, undefined, undefined).map((t) => t.command)).toEqual([
+			'show tables;',
+			'show databases;',
+		])
+	})
+})

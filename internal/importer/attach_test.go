@@ -118,7 +118,7 @@ func (w *aworld) attach(t *testing.T, m Move, choice map[string]string) error {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := attachTo(ctx, tx, w.box, m, telemaReport, choice); err != nil {
+	if err := attachTo(ctx, tx, w.box, m, telemaReport, choice, nil); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -199,7 +199,7 @@ func TestAttachVolumesByMountPath(t *testing.T) {
 	rep := Report{Items: []Item{{Key: "application:a1", Kind: "application", Name: "telema-web", Grade: Comes, Becomes: Becomes{Kind: "app",
 		Volumes: []VolumePlan{{Name: "telema-web-1", MountPath: "/app/uploads", FromName: "telema-uploads"}, {Name: "telema-web-2", MountPath: "/tmp/cache", FromName: "cache"}}}}}}
 	tx, _ := w.pool.Begin(ctx)
-	if err := attachTo(ctx, tx, w.box, w.move, rep, map[string]string{"application:a1": webID.String()}); err != nil {
+	if err := attachTo(ctx, tx, w.box, w.move, rep, map[string]string{"application:a1": webID.String()}, nil); err != nil {
 		t.Fatal(err)
 	}
 	_ = tx.Commit(ctx)

@@ -136,6 +136,32 @@ describe('API tokens', () => {
 		expect(calls.some((c) => c.method === 'DELETE' && c.path === `${W}/tokens/t2`)).toBe(true)
 	})
 
+	// #115: an owner reads whose token it is, and a group by its own name.
+	it("names a token's owner and a deploy group by name", async () => {
+		const GROUP = {
+			...THEIRS,
+			id: 't4',
+			name: 'release-ci',
+			targetId: 'g1',
+			ownerEmail: 'ada@harbour.example',
+		}
+		const projects = structuredClone(PROJECTS)
+		Object.assign(projects.body.projects[0].environments[0], { groups: [{ id: 'g1', name: 'storefront' }] })
+		api('owner', () => [{ ...MINE, ownerEmail: 'k@example.com' }, GROUP], { [`GET ${W}/projects`]: projects })
+		await openPanel()
+		const row = (await screen.findByText('release-ci')).closest('tr') as HTMLElement
+		expect(within(row).getByText('ada@harbour.example')).toBeInTheDocument()
+		expect(within(row).getByText('Can only deploy the deploy group storefront')).toBeInTheDocument()
+		const mine = screen.getByText('laptop').closest('tr') as HTMLElement
+		expect(within(mine).getByText('You')).toBeInTheDocument()
+		await userEvent.click(screen.getAllByRole('button', { name: 'New token' })[0])
+		const dialog = await screen.findByRole('dialog')
+		await userEvent.click(within(dialog).getByRole('radio', { name: /Deploy/ }))
+		expect(
+			within(dialog).getByRole('radio', { name: 'Group: storefront (Shop / production)' }),
+		).toBeInTheDocument()
+	})
+
 	it('a deploy token in a webhook address says so, and its webhook secret is shown once with the steps (#111)', async () => {
 		const CI = {
 			...MINE,

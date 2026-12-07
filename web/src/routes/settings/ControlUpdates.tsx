@@ -122,10 +122,6 @@ export function ControlUpdates() {
 		else if (s.running !== first.current) window.location.reload()
 		setPolling(busy || Date.now() - appliedAt.current < 120_000)
 	}, [s, busy])
-	const check = useMutation({
-		mutationFn: () => api<UpdatesState>('/api/v1/admin/updates/check', { method: 'POST' }),
-		onSuccess: (d) => qc.setQueryData(updatesQuery.queryKey, d),
-	})
 	const apply = useMutation({
 		mutationFn: (confirmNoBackup: boolean) =>
 			api('/api/v1/admin/updates/apply', {
@@ -146,20 +142,7 @@ export function ControlUpdates() {
 				title="Updates"
 				action={
 					s ? (
-						<div className="flex min-w-0 flex-wrap items-center gap-3">
-							<span className="text-note break-all text-ink-3">{`Running ${s.running}`}</span>
-							{s.sourceSet && (
-								<Button
-									size="sm"
-									variant="outline"
-									disabled={check.isPending || busy}
-									onClick={() => check.mutate()}
-								>
-									{check.isPending && <Spinner data-icon="inline-start" />}
-									Check now
-								</Button>
-							)}
-						</div>
+						<span className="min-w-0 text-note break-all text-ink-3">{`Running ${s.running}`}</span>
 					) : undefined
 				}
 			>
@@ -172,7 +155,7 @@ export function ControlUpdates() {
 						<LastResult s={state.data} />
 						<Status s={state.data} busy={busy} onUpdate={update} applying={apply.isPending} />
 						<UpdateLines s={state.data} />
-						<FormError>{check.error?.message ?? apply.error?.message}</FormError>
+						<FormError>{apply.error?.message}</FormError>
 						<AutoForm s={state.data} />
 						<SourceForm s={state.data} />
 					</div>

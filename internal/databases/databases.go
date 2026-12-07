@@ -53,11 +53,21 @@ func RedisLike(engine string) bool { return proto.RedisLike(engine) }
 // backup's pg_dump and a few connections need 256 MB (#1034 review). The
 // dashboard's picker reads it from the server, so the two never differ.
 func MinMemoryBytes(engine string) int64 {
-	if RedisLike(engine) {
+	switch {
+	case RedisLike(engine):
 		return 64 << 20
+	case engine == MySQL:
+		return 512 << 20 // MySQL alone takes a few hundred MB (decision 0020, section 4)
 	}
 	return 256 << 20
 }
+
+// PGVectorBase is the Debian release a new database with pgvector runs on:
+// the one the official postgres images run on (#1453).
+const PGVectorBase = "trixie"
+
+// pgvectorBases are the Debian releases pgvector publishes images on.
+var pgvectorBases = []string{"trixie", "bookworm"}
 
 var (
 	postgresVersions = []string{"16", "17", "18"}
@@ -93,9 +103,14 @@ type RedisSettings struct {
 
 // Settings is a database's part of its service settings.
 type Settings struct {
-	Engine               string        `json:"engine"`
-	Version              string        `json:"version"`
-	Extensions           []string      `json:"extensions,omitempty"`
+	Engine     string   `json:"engine"`
+	Version    string   `json:"version"`
+	Extensions []string `json:"extensions,omitempty"`
+	// Base is the Debian release under a pgvector image ("trixie",
+	// "bookworm"; #1453): the one the database ran on before, so its text
+	// sorts the same (the C library's collation). Empty is pgvector's own
+	// default tag, as databases made before it have.
+	Base                 string        `json:"base,omitempty"`
 	Redis                RedisSettings `json:"redis,omitzero"`
 	AllowDeveloperTunnel bool          `json:"allowDeveloperTunnel,omitempty"`
 	// Statements is whether PostgreSQL loads pg_stat_statements (where its
@@ -223,6 +238,9 @@ func postgresImage(d Settings) (image, tag, path string) {
 	image, tag = "postgres", d.Version
 	if slices.Contains(d.Extensions, "pgvector") {
 		image, tag = "pgvector/pgvector", "pg"+d.Version
+		if d.Base != "" {
+			tag += "-" + d.Base
+		}
 	}
 	path = "/var/lib/postgresql/data"
 	if d.Version >= "18" {
@@ -245,6 +263,13 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 			if x != "pgvector" {
 				return "", "", st, actions.Invalid("The extension " + x + " needs its own image; pgvector is offered. Others that come with PostgreSQL can be turned on with CREATE EXTENSION.")
 			}
+		}
+		if slices.Contains(d.Extensions, "pgvector") && d.Base == "" {
+			// The Debian release the official image runs on now, so a new
+			// database with pgvector sorts text as one without it (#1453).
+			d.Base = PGVectorBase
+		} else if d.Base != "" && !slices.Contains(pgvectorBases, d.Base) {
+			return "", "", st, actions.Invalid("pgvector's image is offered on Debian " + strings.Join(pgvectorBases, " or ") + ".")
 		}
 		var path string
 		image, tag, path = postgresImage(*d)
@@ -290,8 +315,12 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 		st.Volumes = []services.Volume{{Name: "db-" + name, Path: "/data"}}
 		d.User, d.DBName, d.Databases = "", "", nil
 		st.Health = redisHealth()
+	case MariaDB, MySQL:
+		if image, tag, err = mysqlPlan(d, name, &st); err != nil {
+			return "", "", st, err
+		}
 	default:
-		return "", "", st, actions.Invalid("Choose postgres, redis or valkey.")
+		return "", "", st, actions.Invalid("Choose postgres, redis, valkey, mariadb or mysql.")
 	}
 	raw, _ := json.Marshal(d)
 	st.Database = raw
@@ -307,6 +336,10 @@ func EngineName(engine string) string {
 		return "Redis"
 	case Valkey:
 		return "Valkey"
+	case MariaDB:
+		return "MariaDB"
+	case MySQL:
+		return "MySQL"
 	}
 	return engine
 }
@@ -372,6 +405,8 @@ func CreateWith(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID uuid.UUID
 	case Redis, Valkey:
 		// The password lives only in the config file; REDIS_URL reads it from there.
 		err = set("REDIS_CONFIG", redisConfig(pw, d.Redis), variables.Meta{Secret: true, AsFile: RedisConfigFile, Version: 1})
+	case MariaDB, MySQL:
+		err = MySQLVariables(d.Engine, pw, set)
 	}
 	return id, err
 }
@@ -399,6 +434,7 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 		}
 		out := map[string]variables.Automatic{}
 		seen := map[string]bool{}
+		firstMySQL := true
 		// The part's other databases' addresses, after every main one, so a
 		// main one keeps the name it had (#733).
 		var others []func()
@@ -452,13 +488,20 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 				pw := redisPassword(conf)
 				u := neturl.URL{Scheme: "redis", User: neturl.UserPassword("", pw), Host: d.Name + ":6379", Path: "/0"}
 				base, url = "REDIS_URL", u.String()
+			case MariaDB, MySQL:
+				// Its own user from the start (decision 0020, section 3), with
+				// MYSQL_* beside it and, for the first such part, the names
+				// WordPress and Laravel read.
+				base = "DATABASE_URL"
+				sfx := strings.TrimPrefix(linkKey(seen, base, d.Name), base)
+				if url, err = mysqlAddress(ctx, q, box, s, d, sfx, firstMySQL, out); err != nil {
+					return nil, err
+				}
+				firstMySQL = false
 			default:
 				continue
 			}
-			key := base
-			if seen[base] {
-				key += "_" + strings.ToUpper(strings.ReplaceAll(d.Name, "-", "_"))
-			}
+			key := linkKey(seen, base, d.Name)
 			seen[base] = true
 			seen[key] = true
 			out[key] = variables.Automatic{Value: url, Secret: true}
@@ -482,11 +525,18 @@ func getDatabase(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (
 	return s, d, nil
 }
 
+// HelperRunsMySQL says whether a server's helper is connected (known) and
+// does MariaDB and MySQL parts' jobs (proto.HelperCaps.MySQLParts). Nil:
+// every helper does. The control server sets it from its helpers' hellos.
+var HelperRunsMySQL func(server uuid.UUID) (known, can bool)
+
 // RegisterActions adds the database actions to reg.
 func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 	registerInsideActions(reg)
 	registerChangesActions(reg)
 	registerUserActions(reg)
+	registerConvertActions(reg, box)
+	registerImportActions(reg)
 	registerPasswordAction(reg)
 	registerRetryAction(reg)
 	registerGiveAction(reg)
@@ -507,16 +557,28 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
 			}
+			// A new MariaDB part picks a current line; the older ones are kept
+			// for imports and parts that already run them (owner, 2026-12-06).
+			if in.Engine == MariaDB && !slices.Contains(proto.MariaDBNewVersions, in.Version) {
+				return actions.Result{}, actions.Invalid("A new MariaDB database runs " + strings.Join(proto.MariaDBNewVersions, " or ") + ".")
+			}
 			env, err := projects.GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, in.EnvironmentID)
 			if err != nil {
 				return actions.Result{}, err
+			}
+			// A helper that cannot do a MariaDB or MySQL part's jobs would
+			// run it and refuse its users and backups (#1463 item 5).
+			if MySQLLike(in.Engine) && HelperRunsMySQL != nil {
+				if known, can := HelperRunsMySQL(env.ServerID); known && !can {
+					return actions.Result{}, actions.Invalid("This server's helper is too old to run a " + EngineName(in.Engine) + " database. " + proto.UpdateForMySQLWords)
+				}
 			}
 			id, err := Create(ctx, tx, box, c.WorkspaceID, env, in.Name, Settings{Engine: in.Engine, Version: in.Version, Extensions: in.Extensions, Redis: in.Redis})
 			if err != nil {
 				return actions.Result{}, err
 			}
 			what := "PostgreSQL " + in.Version
-			if RedisLike(in.Engine) {
+			if RedisLike(in.Engine) || MySQLLike(in.Engine) {
 				what = EngineName(in.Engine) + " " + in.Version
 			}
 			return actions.Result{

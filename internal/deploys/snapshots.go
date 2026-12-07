@@ -90,17 +90,28 @@ func (r *deployRun) snapshots(ctx context.Context, server uuid.UUID) error {
 	// starts it with nothing to keep (#1195). A deleted app brought back
 	// has its data restored before it, from a backup point that is kept.
 	dbs = slices.DeleteFunc(dbs, func(x services.Service) bool { return x.LiveSettings == nil })
-	// An update of a database's own image takes a snapshot of it first.
+	// An update of a database's own image takes a snapshot of it first, or,
+	// for MariaDB and MySQL, its normal backup.
+	var backs []services.Service
 	if r.req.snapshotSelf {
 		for _, id := range r.d.ServiceIDs {
 			s, err := services.Get(bg, r.e.d.Pool, actions.Actor{Kind: actions.ActorSystem}, r.d.WorkspaceID, id)
 			if err != nil {
 				continue
 			}
-			if d, err := databases.Of(s); err == nil && d.Engine == databases.Postgres &&
-				!slices.ContainsFunc(dbs, func(x services.Service) bool { return x.ID == s.ID }) {
+			d, err := databases.Of(s)
+			switch {
+			case err != nil || s.LiveSettings == nil:
+			case d.Engine == databases.Postgres && !slices.ContainsFunc(dbs, func(x services.Service) bool { return x.ID == s.ID }):
 				dbs = append(dbs, s)
+			case databases.MySQLLike(d.Engine):
+				backs = append(backs, s)
 			}
+		}
+	}
+	for _, db := range backs {
+		if err := r.backupFirst(ctx, db); err != nil {
+			return err
 		}
 	}
 	for _, db := range dbs {
@@ -133,6 +144,69 @@ func (r *deployRun) snapshots(ctx context.Context, server uuid.UUID) error {
 		_ = r.e.steps.Finish(bg, r.d.ID, key, StepSkipped, "Went on without it: "+se.msg)
 	}
 	return nil
+}
+
+// ErrNoBackupPolicy says a database follows no backup policy, so no backup
+// could be taken before its update.
+var ErrNoBackupPolicy = errors.New("it follows no backup policy")
+
+// backupFirst takes the normal backup of a MariaDB or MySQL database before
+// its update and waits for it (review of #1489): the old copy stops only
+// after it. One that fails asks to retry, go on without it, or cancel, as
+// a snapshot does; with no policy to take it with, to go on or cancel.
+func (r *deployRun) backupFirst(ctx context.Context, db services.Service) error {
+	bg := context.WithoutCancel(ctx)
+	key := "backup:" + db.ID.String()
+	if r.req.retry && r.prior[key] == StepSucceeded {
+		r.log("The backup of %s was taken in the earlier attempt", db.Name)
+		return nil
+	}
+	for {
+		err := r.stage(ctx, key, func() error {
+			if r.e.d.BackupFirst == nil {
+				return stepError{key, "Backups are not ready on this control server yet."}
+			}
+			r.log("Backing up %s before the update", db.Name)
+			bctx, cancel := context.WithTimeout(ctx, snapshotTimeout)
+			defer cancel()
+			err := r.e.d.BackupFirst(bctx, r.d.WorkspaceID, db.ID)
+			switch {
+			case err == nil:
+				r.log("Backup of %s done", db.Name)
+				return nil
+			case ctx.Err() != nil:
+				return context.Cause(ctx)
+			case errors.Is(err, ErrNoBackupPolicy):
+				return stepError{key, db.Name + " follows no backup policy, so no backup was taken."}
+			}
+			msg := strings.TrimSuffix(strings.TrimSpace(err.Error()), ".")
+			return stepError{key, "The backup did not finish (" + msg + ")."}
+		})
+		var se stepError
+		switch {
+		case err == nil:
+			return nil
+		case !errors.As(err, &se):
+			return err
+		}
+		q, choices := db.Name+": "+se.msg+" Retry the backup, go on without it, or cancel.", []string{"retry", "continue", "cancel"}
+		if strings.Contains(se.msg, "no backup policy") {
+			q, choices = db.Name+": "+se.msg+" Go on without a backup, or cancel.", []string{"continue", "cancel"}
+		}
+		choice, err := r.ask(ctx, q, choices...)
+		if err != nil {
+			return err
+		}
+		switch choice {
+		case "retry":
+			continue
+		case "cancel":
+			return stopped{"Cancelled before the update, so nothing changed."}
+		}
+		r.log("Going on without a backup of %s", db.Name)
+		_ = r.e.steps.Finish(bg, r.d.ID, key, StepSkipped, "Went on without it: "+se.msg)
+		return nil
+	}
 }
 
 func (r *deployRun) snapshot(ctx context.Context, server uuid.UUID, db services.Service, key string) error {
@@ -236,6 +310,11 @@ func (e *Engine) registerSnapshotActions(reg *actions.Registry) {
 			}
 			if strings.TrimSpace(in.Confirm) != db.Name {
 				return actions.Result{}, actions.Invalid("Type the database's name, " + db.Name + ", to restore it.")
+			}
+			// Not while it moves to a new version: the restore would write
+			// into the old data the move is copying (#1507 review).
+			if err := RefuseUpgrading(ctx, tx, c.WorkspaceID, []uuid.UUID{db.ID}); err != nil {
+				return actions.Result{}, err
 			}
 			apps, err := databases.LinkedApps(ctx, tx, c.WorkspaceID, db.ID)
 			if err != nil {

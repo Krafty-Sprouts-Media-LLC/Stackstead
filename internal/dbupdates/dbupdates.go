@@ -169,6 +169,10 @@ func engineRepo(engine string) string {
 		return "redis"
 	case databases.Valkey:
 		return "valkey/valkey"
+	case databases.MariaDB:
+		return "mariadb"
+	case databases.MySQL:
+		return "mysql"
 	}
 	return ""
 }
@@ -181,17 +185,24 @@ func MovingTag(tag string) string {
 }
 
 var (
-	pgMinor    = regexp.MustCompile(`^(\d+)\.(\d+)$`)        // 18.2
-	redisPatch = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)$`) // 8.2.3
+	pgMinor    = regexp.MustCompile(`^(\d+)\.(\d+)$`)              // 18.2
+	redisPatch = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)$`)       // 8.2.3
+	linePatch  = regexp.MustCompile(`^(\d+\.\d+)\.(\d+)(\.\d+)?$`) // 12.3.2: the line, then the patch (MySQL adds a fourth for a hotfix: 8.4.13.1)
 )
 
 // Newest is the newest version of major among an engine's tags: "18.2"
-// for PostgreSQL 18, "8.2.3" for Redis 8 (and Valkey's, numbered alike). Other tags (18-alpine, 18rc1,
-// latest) are not versions and are left out.
+// for PostgreSQL 18, "8.2.3" for Redis 8 (and Valkey's, numbered alike).
+// MariaDB and MySQL run a line ("12.3", "8.4"), so major is the line and
+// the newest is its newest patch ("12.3.2"): a newer line is a move of its
+// own, never an update. Other tags (18-alpine, 18rc1, latest, 12.3-ubi,
+// 8.4.7-oracle) are not versions and are left out.
 func Newest(engine, major string, tags []string) string {
 	re := pgMinor
-	if databases.RedisLike(engine) {
+	switch {
+	case databases.RedisLike(engine):
 		re = redisPatch
+	case databases.MySQLLike(engine):
+		re = linePatch
 	}
 	best := ""
 	for _, t := range tags {

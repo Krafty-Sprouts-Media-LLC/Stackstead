@@ -70,7 +70,7 @@ export function AppEnvironments({
 					const going = own.some((d) => ['queued', 'running', 'waiting'].includes(d.status))
 					const here = e.id === current?.id
 					const Icon = isProduction(e) ? GlobeIcon : GitBranchIcon
-					// A copy running the same commit as production says so; one that differs can be promoted.
+					// A copy running the same commit as production says so.
 					const same = !isProduction(e) && !!live?.commit && live.commit === prodLive?.commit
 					const state = going
 						? { tone: 'run' as const, word: 'Deploying' }
@@ -141,16 +141,6 @@ export function AppEnvironments({
 									<span>{live ? `Deployed ${ago(live.createdAt)}` : 'Nothing runs yet'}</span>
 								</p>
 							</div>
-							{!isProduction(e) && live && !same && (
-								<span className="flex shrink-0 items-center gap-2">
-									<Button variant="outline" size="sm" disabled>
-										Promote
-									</Button>
-									<span className="rounded-md bg-sunken px-1.5 text-tag font-medium whitespace-nowrap text-ink-3">
-										Coming soon
-									</span>
-								</span>
-							)}
 							{!here && (
 								<button
 									type="button"

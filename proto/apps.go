@@ -68,6 +68,10 @@ type Desired struct {
 	// server, whatever runs in it: nothing labelled with one of them is
 	// removed, even when this state doesn't list it (a stopped part's volume).
 	PreviewEnvironments []string `json:"previewEnvironments,omitempty"`
+	// SFTP lists every volume this server answers SFTP for (#815). An SFTP
+	// container the helper runs and this does not list is removed, which
+	// ends its sessions.
+	SFTP []SFTPAccess `json:"sftp,omitempty"`
 }
 
 // LabelEnvironment names the environment a network or volume is for.
@@ -280,6 +284,25 @@ type Route struct {
 	// (X-Robots-Tag: noindex): a pull request's preview (#1306). An older
 	// helper does not know it; the preview's password still holds there.
 	NoIndex bool `json:"noIndex,omitempty"`
+	// Forward, when set, sends the route's requests to another server
+	// instead of Upstreams: the server an app moved from forwards its
+	// addresses to the one it moved to (#546). An older helper does not
+	// know it; a move refuses to start unless the helper it leaves says
+	// it does (HelperCaps.MoveForward).
+	Forward *RouteForward `json:"forward,omitempty"`
+}
+
+// RouteForward is where a forwarded route goes. Requests on HTTPS go to
+// HTTPS, over TLS checked against CAPEM (Stackstead's own certificate
+// authority) for ServerName, not the visitor's host, so the leg does not
+// wait for the other server's public certificate; the visitor's Host is
+// kept. Requests on plain HTTP go to HTTP as they are, so the other server
+// answers certificate challenges for the host while DNS still points here.
+type RouteForward struct {
+	HTTPS      string `json:"https"` // address:port
+	HTTP       string `json:"http"`  // address:port
+	ServerName string `json:"serverName"`
+	CAPEM      string `json:"caPem"`
 }
 
 // BasicAuth asks for a username and password before the route.
@@ -313,6 +336,8 @@ type Actual struct {
 	CacheUsedBytes int64 `json:"cacheUsedBytes,omitempty"`
 	// WAL is how each database that keeps every change sends it.
 	WAL []WALState `json:"wal,omitempty"`
+	// SFTP is how each volume's SFTP the desired state lists is doing (#815).
+	SFTP []SFTPState `json:"sftp,omitempty"`
 }
 
 // ActualService lists one service's containers.
@@ -454,6 +479,9 @@ type Job struct {
 	DBQuery *DBQueryJob `json:"dbQuery,omitempty"`
 	// DBMove is a database moved to a new major version (proto/dbmove.go).
 	DBMove *DBMoveJob `json:"dbMove,omitempty"`
+	// MySQLImport looks at or moves an existing MariaDB/MySQL's data
+	// into a managed part (proto/mysqlimport.go).
+	MySQLImport *MySQLImportJob `json:"mysqlImport,omitempty"`
 	// DBUser makes, removes or proves an app's database user (proto/dbuser.go).
 	DBUser *DBUserJob `json:"dbUser,omitempty"`
 	// DBMake is another database made in a PostgreSQL part (proto/dbuser.go).
@@ -504,6 +532,8 @@ type JobResult struct {
 	DBQuery *DBQueryResult `json:"dbQuery,omitempty"`
 	// DBUser is a JobDBUser's answer.
 	DBUser *DBUserResult `json:"dbUser,omitempty"`
+	// MySQLImport is what a JobMySQLImport found or did.
+	MySQLImport *MySQLImportResult `json:"mysqlImport,omitempty"`
 	// MoveCheck is what a JobMoveCheck found (proto/move.go).
 	MoveCheck *MoveCheckResult `json:"moveCheck,omitempty"`
 	// MoveQuiet is a JobMoveQuiet's answer (proto/move.go).

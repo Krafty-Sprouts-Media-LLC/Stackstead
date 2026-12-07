@@ -214,7 +214,7 @@ raises its own alert.
 | 4 | **Check on B**: the restore tests' checks (tables and rows of every database, files of every volume, a Redis's keys) against what step 1 counted. | As 3. The move says which check differed. |
 | 5 | **Quiet** (the drawing's "read-only for the last few seconds"): databases on A go read-only, every part with a volume stops, then a **last backup** of every data part on A. See "Quiet time" for how. | A's databases go back to read-write and its parts start again. B's copies are removed. Nothing changed for visitors except the quiet seconds. |
 | 6 | **Last restore on B**: the last backup over the copies (databases: a fresh copy from the last point; volumes: restic restore over the step-3 volume with `--delete`, which writes only what changed and removes what was removed). Then step 4's checks again, against the last backup's counts. Then **the parts' own database users are made on B's copy**: a dump holds no roles' logins (restored roles cannot log in, `pgroles.go`), so each part user is made there and proved, with the new pieces named under "Part users on B" below. A user that cannot log in or write on B fails the step. | As 5. |
-| 7a | **Start on B, no visitors yet**: the copies on B start as the environment's parts would run (the same images and settings, with B's volumes), one copy at a time, health-checked. `server_id` is still A: A keeps every part in its quiet state and every route, and B's proxy has no routes for the environment's addresses. | **Put back to A**: A's databases go read-write and its stopped parts start again (nothing on A was removed). B's copies are removed. B's workers may have run jobs from B's copy of Redis since 7a; A still holds those jobs and runs them again, and the put-back message says so. |
+| 7a | **Start on B, no visitors yet**: *(as built: nothing of the app starts on B before 7b's switch; see "What the build found")* the copies on B start as the environment's parts would run (the same images and settings, with B's volumes), one copy at a time, health-checked. `server_id` is still A: A keeps every part in its quiet state and every route, and B's proxy has no routes for the environment's addresses. | **Put back to A**: A's databases go read-write and its stopped parts start again (nothing on A was removed). B's copies are removed. B's workers may have run jobs from B's copy of Redis since 7a; A still holds those jobs and runs them again, and the put-back message says so. |
 | 7b | **Visitors to B**, only after 7a's health checks pass and **A's helper confirms it is still quiet and disarms its quiet-time lease** (see "Quiet time"); if the lease had already run out, A is writable again, 7b never starts and the move puts back. Then, in one transaction: `environments.server_id = B`, each part's settings name its volume on B, and B's copies become the parts. B's proxy takes the addresses; A's desired state swaps the environment's parts for forward routes to B (see "Addresses"); the DNS records Stackstead keeps at Cloudflare move to B's address. From the first request B serves, **nothing puts back to A by itself**. | **Fix forward on B**: the move stays "switched, needs attention", says what failed (a route, a DNS record, a certificate), retries it, and alerts the owners. A's volumes still hold the data as it was at step 5. Going back to A after this is a separate, explicit move from B to A, which backs up B first, so writes B took are not lost. |
 | 8 | **Done**. A's volumes are kept ("the old copy"). Activity and the app page say: "Moved to B. The old copy on A is kept until you remove it." **Remove the old copy** (owners, high risk, typed name) removes A's volumes and lets A's clean-up drop the images. Nothing removes them by itself. | — |
 
@@ -671,3 +671,69 @@ view measures volumes. Nothing is removed by itself.
   role, makes a temporary table and writes a row in a transaction it
   rolls back. **Stop** (owners) puts back a move at any step before the
   switch.
+- Piece 4b, the switch (7a, 7b, 8): **nothing of the app starts on B
+  before 7b's switch is written** (#1416): 7a no longer starts B's copies
+  as the parts would run, because a worker, cron job or queue consumer
+  started there could take jobs from B's copy of the queue, or send mail or
+  take a payment, while A may still be the app. B holds only the database
+  copies (no schedule, no ports) until the switch; they stop just before
+  it, so a part never starts on a volume a copy still has open. The parts
+  start on B from the switch, from the same volumes, and are health-checked
+  after it: one that does not run leaves the move "switched", saying what
+  needs attention, and it is tried again each minute (fix forward). The
+  switch changes no image and runs no deploy: what each part runs is its
+  last deploy's, with B's volumes (and a new timeline for a database that
+  sends its changes), so changes waiting to deploy stay waiting.
+- A control server that restarts with a move still running before the
+  switch (disarmed or not) puts it back, rather than asking A to go on:
+  no visitor has reached B, and A's helper undoes a disarmed lease on that
+  word.
+- Stop and the switch take the move's row in their own transactions;
+  Stop marks it ended in its transaction, so a switch after it never
+  writes. A put back first ends the move's own steps in this process and
+  waits for them, so no step sends anything after it (no arm after the
+  undo, no copy made again after the copies were removed); A's helper also
+  refuses an arm for a move whose quiet time already ended there (#1429
+  review). An undo for a move that committed is refused, also once its
+  lease is gone (#1397).
+- The forward: A's proxy sends the visitor's Host on to B (Caddy would
+  send B's address to an HTTPS upstream). B answers the forwarded leg as
+  `move-<id>.stackstead.internal`, a certificate from Stackstead's own
+  authority that B holds only while something is forwarded to it. Until
+  the per-host rules (DNS lookups, Cloudflare TTL, certificates) come with
+  the old copy's piece, every address is forwarded for 14 days. Visitors'
+  own addresses reach B's app as A's, while the forward is used.
+- After the switch, A's quiet time may be over: "move end" ran there (A's
+  helper says when, with a renewal's or a commit's answer), it holds none
+  for the move and refuses the commit, or a Redis pause lapsed after the
+  disarm (#1433 reviews). The move then waits for an owner: B's desired
+  state leaves the environment out (its containers go, its volumes stay),
+  A's never had it since the switch, and A still forwards to B, which
+  answers the addresses with nothing. The owners get an alert ("Keep the
+  copy on B", an outage), resolved when the copy is kept. A's helper is
+  told the move waits (`choose`), so its own alert says so and never asks
+  for "move end". The commit is read against the move's state just before
+  it is sent; a commit answer that comes after the move began waiting
+  changes nothing but marks that A took the switch. A commit refused for a
+  reason that says nothing of the quiet time (A could not keep it on disk)
+  is tried again on the next round.
+- **One choice in 1.9.2: Keep B** (owner, 2026-12-06, after #1433's third
+  review). It keeps the copy on B and A's volumes as the old copy, and
+  ends A's lease with an undo, asked until A answers (A's parts are gone
+  for good there, so nothing is left to give back). Keep A is refused
+  before anything changes: A's database was read-only during the move, so
+  B's copy has its data (at most a cache's or a session store's last
+  writes are not in it), and staying on A after an interrupted switch is
+  not offered yet (#1470: an undo while A has no parts strikes the
+  database's steps without running them, and a commit whose answer was
+  lost can't be undone). The code only Keep A used was removed (the
+  `keepCopy` branch and `keepASettings`); the switch still records A's
+  volume names (`renames`, `adopted`) for #1470.
+- After a move ends with A armed, Stackstead asks A's helper to give the
+  writes back until it says it did: three tries at once, then every round
+  and whenever A's helper connects, also after a control server restart
+  between ending the move and the undo (#1433 review). A disarmed quiet
+  time never ends by itself, so the move never says it does.
+- "End the quiet time on A" is Stop once A is disarmed: it asks for the
+  app's name, and once the switch is written it is refused with the
+  design's words.

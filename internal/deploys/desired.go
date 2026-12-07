@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -68,6 +69,11 @@ func toDesired(s services.Service, image string, st services.Settings, res varia
 	}
 	if s.Kind == services.KindDatabase {
 		d.OneCopyAtATime, d.Replicas = true, 1
+		// MariaDB and MySQL run with options from their line and memory
+		// limit, so a new limit is a new buffer pool (#96, section 4).
+		if cmd, ok := databases.MySQLCommandFor(st); ok {
+			d.Command = cmd
+		}
 	}
 	for _, v := range st.Volumes {
 		d.Volumes = append(d.Volumes, proto.Mount{Volume: PartVolume(s.EnvironmentID, v), Path: v.Path, ReadOnly: v.ReadOnly, Adopted: v.Adopted})
@@ -113,7 +119,11 @@ func (e *Engine) liveService(ctx context.Context, q db.Querier, s services.Servi
 	// value with no variable set, rather than stop what runs (#1236).
 	st, unreadable := s.LiveSettings.Filled(res.Env)
 	if len(unreadable) > 0 {
+		// The command and entrypoint stay filled in: as written, a Compose
+		// file's ${X} or $$ would reach the container as text (#1427).
+		command, entrypoint := st.Command, st.Entrypoint
 		st = *s.LiveSettings
+		st.Command, st.Entrypoint = command, entrypoint
 	}
 	return toDesired(s, image, st, res, auth), res, nil
 }
@@ -128,7 +138,10 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 	if d.ServerName, d.Builds, d.BuildsOff, err = servers.HelperBuilds(ctx, q, serverID); err != nil {
 		return d, err
 	}
-	rows, err := q.Query(ctx, `select id, workspace_id, pull_request is not null from environments where server_id = $1 order by created_at`, serverID)
+	// An environment whose move waits for the owner to choose a copy runs
+	// nothing on either server meanwhile (#546): neither takes a write.
+	rows, err := q.Query(ctx, `select id, workspace_id, pull_request is not null from environments e where server_id = $1
+		and not exists (select 1 from moves mv where mv.environment_id = e.id and mv.state = 'choose') order by created_at`, serverID)
 	if err != nil {
 		return d, err
 	}
@@ -286,6 +299,14 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 			return d, err
 		}
 	}
+	if e.d.Forwards != nil {
+		routes, certs, err := e.d.Forwards(ctx, q, serverID)
+		if err != nil {
+			return d, err
+		}
+		d.Proxy.Routes = append(d.Proxy.Routes, routes...)
+		d.Proxy.Certs = append(d.Proxy.Certs, certs...)
+	}
 	if e.d.Dashboard != nil {
 		d.Proxy.DashboardUpstream, d.Proxy.DashboardHosts = e.d.Dashboard(serverID)
 	}
@@ -294,6 +315,23 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 		return d, err
 	}
 	d.KeepImages = keep
+	if e.d.SFTP != nil {
+		all, err := e.d.SFTP(ctx, q, serverID)
+		if err != nil {
+			return d, err
+		}
+		// Only a volume a part here mounts: one whose part stopped running
+		// here (paused, moved, its volume taken off) is not served.
+		have := map[string]bool{}
+		for _, v := range d.Volumes {
+			have[v.Name] = true
+		}
+		for _, a := range all {
+			if have[a.Volume] {
+				d.SFTP = append(d.SFTP, a)
+			}
+		}
+	}
 	return d, nil
 }
 

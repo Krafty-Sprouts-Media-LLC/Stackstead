@@ -160,4 +160,23 @@ describe('integrations', () => {
 			expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ domain: 'apps.example.com' }),
 		)
 	})
+
+	// #115: the panel reads the domain in use, so it can say it.
+	it('says the app domain in use, and offers temporary addresses only then', async () => {
+		api('admin', () => [CF], {
+			[`GET ${W}/settings`]: { body: { name: 'Harbour', appDomain: 'apps.harbour.example' } },
+		})
+		await connections()
+		expect(await screen.findByText(/^Apps get addresses under/)).toHaveTextContent(
+			'Apps get addresses under apps.harbour.example.',
+		)
+		expect(screen.getByRole('button', { name: 'Use temporary addresses' })).toBeInTheDocument()
+	})
+
+	it('says apps get temporary addresses without one', async () => {
+		api('admin', () => [CF], { [`GET ${W}/settings`]: { body: { name: 'Harbour', appDomain: '' } } })
+		await connections()
+		expect(await screen.findByText('Apps get temporary sslip.io addresses.')).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Use temporary addresses' })).not.toBeInTheDocument()
+	})
 })

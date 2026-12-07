@@ -1006,13 +1006,20 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 			if e.runOf(old.ID) != nil {
 				return actions.Result{}, actions.Invalid("This deploy is still running.")
 			}
+			// Turn on writes the database's own image and settings only when
+			// it runs as Turn on; a retry would make only the live ones
+			// pgvector's, so the next deploy would go back to the official
+			// image. Turn on is also admin-only, a retry is not (#1453 review).
+			if old.Label == labelPGVector {
+				return actions.Result{}, actions.Invalid("Press Turn on again to turn on pgvector: a failed Turn on is not retried.")
+			}
 			// The same part locks every deploy takes (#926, #977), before the
 			// checks, so a retry and a deploy of the same part at the same
 			// moment cannot both pass: whichever comes second sees the other
 			// (#956). The databases the parts would take along are locked
 			// too, as a deploy locks them.
 			req := Request{WorkspaceID: c.WorkspaceID, GroupID: old.GroupID, ServiceID: old.ServiceID, ServiceIDs: old.ServiceIDs, Trigger: old.Trigger,
-				IncludeStaged: old.Trigger == TriggerDashboard, Commit: old.CommitSHA, Actor: c.Actor, retry: true, retryFrom: old.FailedStep}
+				IncludeStaged: old.Trigger == TriggerDashboard, Commit: old.CommitSHA, Branch: old.Branch, Actor: c.Actor, retry: true, retryFrom: old.FailedStep}
 			if old.Label == labelLimits || old.Label == labelStarted {
 				// Only the database's memory and CPU, as the first attempt (#1034 review).
 				req.IncludeStaged, req.limits, req.label = false, &limits{}, old.Label

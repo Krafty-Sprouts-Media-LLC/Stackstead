@@ -24,6 +24,7 @@ const (
 	ClientShell = "shell"
 	ClientPsql  = "psql"
 	ClientRedis = "redis"
+	ClientMySQL = "mysql" // MariaDB's or MySQL's client (#96)
 )
 
 // Path is a folder that must not be deleted whole: an app's volume, or on
@@ -37,7 +38,7 @@ type Path struct {
 
 // Context is what a line is checked against.
 type Context struct {
-	Client  string // ClientShell (or empty), ClientPsql, ClientRedis
+	Client  string // ClientShell (or empty), ClientPsql, ClientRedis, ClientMySQL
 	Volumes []Path
 	AppDir  string // the image's working folder; empty when unknown or "/"
 	Server  bool   // a terminal on the server itself
@@ -47,7 +48,7 @@ type Context struct {
 // as the start of a sentence ("This deletes the table users").
 func Check(line string, c Context) (what string, ok bool) {
 	switch c.Client {
-	case ClientPsql:
+	case ClientPsql, ClientMySQL:
 		return checkSQL(line, c)
 	case ClientRedis:
 		return checkRedis(words(line))
@@ -110,7 +111,7 @@ func checkCommand(args []string, c Context) (string, bool) {
 		for i, a := range rest {
 			v, ok := flagValue(rest, i, a, "-e", "--execute")
 			if ok {
-				if w, bad := checkSQL(v, Context{Client: ClientPsql}); bad {
+				if w, bad := checkSQL(v, Context{Client: ClientMySQL}); bad {
 					return w, true
 				}
 			}
@@ -379,11 +380,15 @@ var (
 	sqlDelete       = regexp.MustCompile(`(?is)^DELETE\s+FROM\s+(?:ONLY\s+)?([^\s;(]+)`)
 	sqlUpdate       = regexp.MustCompile(`(?is)^UPDATE\s+(?:ONLY\s+)?([^\s;(]+)\s.*\bSET\b`)
 	sqlWhere        = regexp.MustCompile(`(?i)\bWHERE\b`)
+	// sqlUser is MariaDB's and MySQL's DROP, ALTER or RENAME USER: each
+	// app signs in as its own user, which these remove or change.
+	sqlUser = regexp.MustCompile(`(?is)^(DROP|ALTER|RENAME)\s+USER\b`)
 )
 
 // checkSQL stops dropping a database, table or schema, emptying a table,
-// and DELETE or UPDATE with no WHERE. In psql, a line starting \! runs a
-// shell command, which is checked as one.
+// and DELETE or UPDATE with no WHERE; in MariaDB and MySQL also removing or
+// changing a user. In psql and in MariaDB's and MySQL's clients, a line
+// starting \! runs a shell command, which is checked as one.
 func checkSQL(text string, c Context) (string, bool) {
 	for _, line := range strings.Split(text, "\n") {
 		if sh, ok := strings.CutPrefix(strings.TrimSpace(line), `\!`); ok {
@@ -413,6 +418,12 @@ func checkSQL(text string, c Context) (string, bool) {
 				return "This deletes the schema " + name, true
 			}
 		}
+		if m := sqlUser.FindStringSubmatch(stmt); m != nil && c.Client == ClientMySQL {
+			if strings.EqualFold(m[1], "DROP") {
+				return "This removes a database user; an app that signs in with it can no longer reach its data", true
+			}
+			return "This changes a database user; an app that signs in with it may no longer reach its data", true
+		}
 		if m := sqlTruncate.FindStringSubmatch(stmt); m != nil {
 			return "This empties the table " + unquoteIdent(m[1]), true
 		}
@@ -426,7 +437,8 @@ func checkSQL(text string, c Context) (string, bool) {
 	return "", false
 }
 
-func unquoteIdent(s string) string { return strings.ReplaceAll(s, `"`, "") }
+// unquoteIdent drops PostgreSQL's double quotes and MySQL's backquotes.
+func unquoteIdent(s string) string { return strings.NewReplacer(`"`, "", "`", "").Replace(s) }
 
 // checkRedis stops FLUSHALL, FLUSHDB and CONFIG SET dir.
 func checkRedis(args []string) (string, bool) {

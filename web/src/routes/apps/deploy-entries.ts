@@ -48,6 +48,8 @@ export type Entry = {
 	source: 'registry' | 'git'
 	commit: string
 	commitMessage: string
+	/** The branch a push came from, kept when it was made; empty for older ones and for anything not a push. */
+	branch?: string
 	label: string
 	rollbackOf: { deployId: string; deploymentId: string; at: string } | null
 	live: boolean

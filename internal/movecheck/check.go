@@ -82,6 +82,10 @@ type Report struct {
 	// QuietLong.
 	Quiet int  `json:"quietSeconds"`
 	Long  bool `json:"long"`
+	// Storage is the backup storage the data travels through: the first
+	// checked one not on A. A move starts with it, checked again
+	// (StorageOK).
+	Storage uuid.UUID `json:"storageId"`
 	// Refusals say why the move cannot start, each a sentence.
 	Refusals []string `json:"refusals"`
 	// Owned are the parts whose own users own something, for "Give them
@@ -161,8 +165,9 @@ func (c *Checker) Check(ctx context.Context, ws, env, to uuid.UUID) (Report, err
 	switch {
 	case !fromOK:
 		refuse(r.FromName + " is not connected, so its data can't be copied now.")
-	case !fromHello.ChecksMoves() || !fromHello.HoldsMoveLeases():
-		// A's helper holds the quiet time as a lease (#546).
+	case !fromHello.ChecksMoves() || !fromHello.HoldsMoveLeases() || !fromHello.ForwardsMoves():
+		// A's helper holds the quiet time as a lease, and forwards the
+		// addresses after the switch (#546).
 		refuse("Update " + r.FromName + "'s helper first: it is older than moving apps.")
 	}
 
@@ -175,7 +180,7 @@ func (c *Checker) Check(ctx context.Context, ws, env, to uuid.UUID) (Report, err
 	}
 
 	// The storage the data travels through.
-	if err := c.storage(ctx, ws, *from, r.FromName, refuse); err != nil {
+	if r.Storage, err = c.storage(ctx, ws, *from, r.FromName, refuse); err != nil {
 		return r, err
 	}
 
@@ -190,6 +195,11 @@ func (c *Checker) Check(ctx context.Context, ws, env, to uuid.UUID) (Report, err
 	for _, p := range parts {
 		if p.paused {
 			refuse(p.name + " is stopped. Start it again first, so its data can be checked while it runs.")
+		}
+		// A move copies PostgreSQL, Redis and Valkey by their own steps; a
+		// MariaDB or MySQL part has none yet, and would arrive empty (#96).
+		if p.db != nil && databases.MySQLLike(p.db.Engine) {
+			refuse(p.name + " is a MariaDB or MySQL database, which a move does not copy yet, so this app cannot be moved for now.")
 		}
 	}
 	users, err := c.mainUsers(ctx, ws, env, &r)
@@ -301,35 +311,74 @@ func Size(b int64) string {
 }
 
 // storage refuses a move with no storage for the data to travel through,
-// or with every storage on A: A would hold both copies of the data.
-func (c *Checker) storage(ctx context.Context, ws, from uuid.UUID, fromName string, refuse func(string)) error {
-	rows, err := c.Pool.Query(ctx, `select endpoint from backup_storages where workspace_id = $1
+// or with every storage on A: A would hold both copies of the data. It
+// gives the storage the move uses: the first checked one not on A.
+func (c *Checker) storage(ctx context.Context, ws, from uuid.UUID, fromName string, refuse func(string)) (uuid.UUID, error) {
+	rows, err := c.Pool.Query(ctx, `select id, endpoint from backup_storages where workspace_id = $1
 		and checked_at is not null and check_error = '' order by created_at, id`, ws)
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
-	endpoints, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	type st struct {
+		id       uuid.UUID
+		endpoint string
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (st, error) {
+		var x st
+		return x, r.Scan(&x.id, &x.endpoint)
+	})
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
-	if len(endpoints) == 0 {
+	if len(list) == 0 {
 		refuse("Connect backup storage first: the data travels through it.")
-		return nil
+		return uuid.Nil, nil
 	}
 	var ip string
 	if err := c.Pool.QueryRow(ctx, `select coalesce(public_ip, '') from servers where id = $1`, from).Scan(&ip); err != nil {
-		return err
+		return uuid.Nil, err
 	}
-	for _, e := range endpoints {
-		on, err := c.onServer(ctx, ws, from, ip, e)
+	for _, x := range list {
+		on, err := c.onServer(ctx, ws, from, ip, x.endpoint)
 		if err != nil {
-			return err
+			return uuid.Nil, err
 		}
 		if !on {
-			return nil // one storage not on A is enough: the move uses it
+			return x.id, nil // one storage not on A is enough: the move uses it
 		}
 	}
 	refuse("The backup storage is on " + fromName + ". Use storage that is not on this server.")
+	return uuid.Nil, nil
+}
+
+// StorageOK checks again, as a move starts, the storage the check gave
+// (Report.Storage): it is the workspace's, its last check passed, and it
+// is not on the server the app leaves. It says why not, as a sentence.
+func (c *Checker) StorageOK(ctx context.Context, ws, from, storage uuid.UUID) error {
+	var endpoint, ip, fromName string
+	var checked bool
+	var checkErr string
+	err := c.Pool.QueryRow(ctx, `select endpoint, checked_at is not null, check_error from backup_storages where workspace_id = $1 and id = $2`,
+		ws, storage).Scan(&endpoint, &checked, &checkErr)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errors.New("the backup storage it was to use is gone. Check the move again")
+	}
+	if err != nil {
+		return err
+	}
+	if !checked || checkErr != "" {
+		return errors.New("the backup storage it was to use failed its last check. Check the storage, then the move again")
+	}
+	if err := c.Pool.QueryRow(ctx, `select coalesce(public_ip, ''), name from servers where id = $1`, from).Scan(&ip, &fromName); err != nil {
+		return err
+	}
+	on, err := c.onServer(ctx, ws, from, ip, endpoint)
+	if err != nil {
+		return err
+	}
+	if on {
+		return errors.New("the backup storage it was to use is on " + fromName + ". Use storage that is not on this server")
+	}
 	return nil
 }
 

@@ -257,6 +257,7 @@ export function AppsPage() {
 					cols={[
 						{
 							id: 'app',
+							role: 'name',
 							h: 'App',
 							w: 'minmax(220px, 1.6fr)',
 							cell: (p) => (
@@ -344,6 +345,7 @@ export function AppsPage() {
 						},
 						{
 							id: 'open',
+							role: 'end',
 							h: '',
 							hLabel: 'Open',
 							w: '30px',

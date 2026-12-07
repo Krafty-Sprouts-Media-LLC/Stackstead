@@ -204,13 +204,17 @@ type RestoreTarget struct {
 	// move's last copy, #546). Only a helper with HelperCaps.MoveRestore
 	// does it.
 	Over bool `json:"over,omitempty"`
+	// Users are a MariaDB or MySQL part's apps' users, made again in the
+	// copy once the dump is loaded; each signs in and reads its tables.
+	Users []MySQLUser `json:"users,omitempty"`
 }
 
 // BackupResult is what a backup job reports.
 type BackupResult struct {
 	SnapshotIDs map[string]string `json:"snapshotIds,omitempty"` // by part
 	// Databases are the PostgreSQL databases a database backup holds
-	// (#733); empty from a helper older than that.
+	// (#733), or a MariaDB or MySQL one's (#96); empty from a helper older
+	// than that.
 	Databases []string `json:"databases,omitempty"`
 	// Kept, on a PostgreSQL restore, are the databases of the part the
 	// restore point does not hold: the copy got their live data, so a
@@ -344,6 +348,33 @@ type BackupSaved struct {
 	Tables int64 `json:"tables,omitempty"`
 	Keys   int64 `json:"keys,omitempty"`
 	Files  int64 `json:"files,omitempty"`
+	// Objects are a MariaDB or MySQL backup's counts per database, read
+	// from the dump as it streamed (#96, decision 0020 section 2); Tables
+	// is their tables added up.
+	Objects []DBObjects `json:"objects,omitempty"`
+}
+
+// DBObjects are what one MariaDB or MySQL database holds.
+type DBObjects struct {
+	Database   string `json:"database"`
+	Tables     int64  `json:"tables"`
+	Views      int64  `json:"views"`
+	Procedures int64  `json:"procedures"`
+	Functions  int64  `json:"functions"`
+	Triggers   int64  `json:"triggers"`
+	Events     int64  `json:"events"`
+	// NotTransactional are its tables that are not InnoDB (MyISAM, Aria):
+	// a dump reads them outside the moment the others are read at.
+	NotTransactional []string `json:"notTransactional,omitempty"`
+}
+
+// MySQLUser is an app's MariaDB or MySQL user that a restore makes again in
+// the copy, as a dump holds no users (#96, #1442.5): the app signs in as
+// before once the copy takes the part's place.
+type MySQLUser struct {
+	Name      string   `json:"name"`
+	Password  string   `json:"password"`
+	Databases []string `json:"databases"`
 }
 
 // Count is a table's rows, or a Redis database's keys.

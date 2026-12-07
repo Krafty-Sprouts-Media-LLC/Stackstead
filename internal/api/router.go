@@ -39,6 +39,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/sftpaccess"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/terminals"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
@@ -263,6 +264,24 @@ func NewRouter(d Deps) *http.ServeMux {
 			hellos, _ = d.Files.Hub.(filesvc.Helloer)
 		}
 		filesvc.RegisterActions(d.Actions, d.LogJobs, hellos)
+		// SFTP to one volume (#815): only on a helper that runs it.
+		if d.Box != nil {
+			sd := sftpaccess.Deps{Box: d.Box, Now: d.Now, Supports: func(server uuid.UUID) bool {
+				if hellos == nil {
+					return false
+				}
+				h, ok := hellos.Hello(server)
+				return ok && h.SupportsSFTP()
+			}}
+			if d.Engine != nil {
+				sd.Push = func(ctx context.Context, server uuid.UUID) {
+					if err := d.Engine.PushDesired(ctx, server, nil); err != nil {
+						d.Logf("sftp: could not send server %s what it runs: %v", server, err)
+					}
+				}
+			}
+			sftpaccess.RegisterActions(d.Actions, sd)
+		}
 	}
 	tokens.RegisterActions(d.Actions)
 	if d.Box != nil {
@@ -457,13 +476,14 @@ func NewRouter(d Deps) *http.ServeMux {
 	s.mountPITR(h)
 	s.mountDatabaseUsers(h)
 	s.mountDatabaseUpgrades(h)
+	s.mountDatabaseConvert(h)
 	s.mountOverview(h)
 	s.mountAppMap(h)
 	if d.Alerts != nil {
 		s.mountAlerts(h)
 	}
 	if d.Imports != nil {
-		importer.RegisterActions(d.Actions, importer.Deps{Box: d.Box, HTTP: d.Imports.HTTP, Runner: d.Imports})
+		importer.RegisterActions(d.Actions, importer.Deps{Box: d.Box, HTTP: d.Imports.HTTP, Runner: d.Imports, Automatic: d.Automatic})
 		s.mountImports(h)
 	}
 	if d.Servers != nil {

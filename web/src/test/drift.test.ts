@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 import { makeRouter } from '@/router'
-import { arbitraryValues, paletteColours, rawColours } from '@/test/drift'
+import { arbitraryValues, paletteColours, rawColours, unsteppedSpacing } from '@/test/drift'
 import { PARITY } from '@/test/parity'
 import { COLOUR_OK, PALETTE_OLD, RETIRED } from '@/test/retired'
 
@@ -51,6 +51,17 @@ describe('the finders', () => {
 	})
 })
 
+describe('unsteppedSpacing', () => {
+	it('finds a spacing step the scale does not have', () => {
+		expect(
+			unsteppedSpacing(
+				'className="absolute top-0.625 left-0.625 size-4 gap-1.5 md:px-1.125 translate-x-3.75"',
+			),
+		).toEqual(['top-0.625', 'left-0.625', 'md:px-1.125'])
+		expect(unsteppedSpacing('const v = 0.625; className="h-5.25 w-9"')).toEqual([])
+	})
+})
+
 describe('the dashboard', () => {
 	it('has no raw colours outside the token files', () => {
 		const ok = new Set([...COLOUR_OK.map((c) => c.file), ...GUARD])
@@ -78,6 +89,15 @@ describe('the dashboard', () => {
 			if (/from '@\/components\/kit'/.test(src)) bad.push(`${f}: imports the old kit`)
 			return bad
 		})
+		expect(hits).toEqual([])
+	})
+
+	// #1430: `top-0.625` is not a step of the spacing scale, so Tailwind dropped it and the
+	// switch's knob sat off its track on every V7 Settings page.
+	it('every spacing class is a step the scale has', () => {
+		const hits = [...TOKEN_FILES]
+			.filter((f) => f.endsWith('.tsx'))
+			.flatMap((f) => unsteppedSpacing(read(f)).map((v) => `${f}: ${v}`))
 		expect(hits).toEqual([])
 	})
 
@@ -117,6 +137,26 @@ describe('the dashboard', () => {
 			.flatMap((f) =>
 				RETIRED.filter((r) => read(f).includes(r.find)).map((r) => `${f}: ${r.find} (${r.why})`),
 			)
+		expect(hits).toEqual([])
+	})
+
+	// One writer of event times (issue 842): lib/format.ts. Reading the time zone's name is fine.
+	// Named exceptions: log lines and the log search histogram (a log keeps its own clock), chart
+	// axes (a scale, not an event), and dates the server fixes in UTC (billing day, next run).
+	const OWN_CLOCK = new Set([
+		'lib/format.ts',
+		'components/logs7.tsx',
+		'routes/apps/part/Logs.tsx',
+		'routes/apps/part/Search.tsx',
+		'routes/apps/part/stopped.ts',
+		'routes/apps/AppMetrics.tsx',
+		'routes/apps/part/Metrics.tsx',
+		'assistant/Dock.tsx',
+		'routes/backups/shared.ts',
+	])
+	it('writes event times only through lib/format', () => {
+		const find = /toLocale(?:Date|Time)String\(|Intl\.DateTimeFormat\((?!\)\.resolvedOptions)/
+		const hits = files.filter((f) => !OWN_CLOCK.has(f) && find.test(read(f)))
 		expect(hits).toEqual([])
 	})
 })

@@ -41,7 +41,10 @@ type mapPart struct {
 	// Role is what the part does, for the map's icons and layers: web,
 	// worker, job, database, cache, search, files or proxy. Derived from its
 	// kind, engine, image, name, port and schedule (partRole).
-	Role       string      `json:"role"`
+	Role string `json:"role"`
+	// Engine is a database Stackstead runs's engine (postgres, mariadb,
+	// mysql, redis, valkey): its panel shows what that engine has.
+	Engine     string      `json:"engine,omitempty"`
 	Replicas   int         `json:"replicas"`
 	Status     string      `json:"status"`
 	Port       int         `json:"port"`
@@ -184,6 +187,9 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 		p.svc.ID, p.svc.Name, p.svc.Kind, p.svc.EnvironmentID = p.ID, p.Name, p.Kind, env
 		p.svc.Settings.Port, p.svc.Settings.Schedule = p.Port, schedule
 		p.Role = partRole(p.Kind, p.Port, schedule, image, engine, p.Name)
+		if p.Kind == "database" {
+			p.Engine = engine
+		}
 		if cpu != nil {
 			v := float64(*cpu)
 			p.CPUPct = &v

@@ -144,7 +144,9 @@ func TestParseSchedule(t *testing.T) {
 			t.Errorf("ParseSchedule(%q) = %q, %v, want %q", in, got, err, want)
 		}
 	}
-	for _, bad := range []string{"every day at 25:00", "sometimes", "every 0 minutes"} {
+	// The last two name dates that never come: a helper would take such a
+	// schedule as always due.
+	for _, bad := range []string{"every day at 25:00", "sometimes", "every 0 minutes", "0 0 30 2 *", "0 0 31 4,6,9,11 *"} {
 		if _, err := services.ParseSchedule(bad); err == nil {
 			t.Errorf("ParseSchedule(%q) succeeded", bad)
 		}

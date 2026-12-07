@@ -64,16 +64,14 @@ const panel = async () => {
 }
 
 describe('control server updates', () => {
-	it('up to date with check now', async () => {
-		const calls = api(BASE, { 'POST /api/v1/admin/updates/check': { body: BASE } })
+	it('up to date, with no Check now button (the check runs by itself)', async () => {
+		const calls = api(BASE)
 		renderAt('/w1/control/settings?sec=updates')
 		const p = await panel()
 		expect(within(p).getByText(/Up to date/)).toBeInTheDocument()
 		expect(within(p).getByText(/v0\.3\.0-rc\.1 is the newest on your channel/)).toBeInTheDocument()
-		await userEvent.click(within(p).getByRole('button', { name: 'Check now' }))
-		await waitFor(() =>
-			expect(calls.some((c) => c.method === 'POST' && c.path === '/api/v1/admin/updates/check')).toBe(true),
-		)
+		expect(within(p).queryByRole('button', { name: 'Check now' })).toBeNull()
+		expect(calls.some((c) => c.path === '/api/v1/admin/updates/check')).toBe(false)
 	})
 
 	it('a waiting version shows its changelog and Update', async () => {

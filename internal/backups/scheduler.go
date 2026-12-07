@@ -183,6 +183,9 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		fn   func(context.Context, time.Time) error
 	}{
 		{"putting back moves a restart cut short", s.d.putBackCutShort},
+		{"carrying on moves that switched", s.d.finishSwitched},
+		{"ending quiet times of moves that ended", func(ctx context.Context, now time.Time) error { return s.d.undoLeft(ctx, now, nil) }},
+		{"ending the forwards of moved apps", s.d.endForwards},
 		{"queueing due backups", s.queueDue},
 		{"skipping stale runs", s.skipStale},
 		{"freeing servers that dropped mid-run", s.freeDropped},
@@ -607,7 +610,7 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 	}
 	// A dumped (or stopped) MySQL or MariaDB part needs no "its files were
 	// copied while it ran" note: the dump is in the same restore point.
-	if safe := dumped == DumpDone || dumped == DumpStopped; (res.Backup.SQLite || res.Backup.LiveDB != "") && !(safe && res.Backup.LiveDB == "MySQL") {
+	if safe := dumped == DumpDone || dumped == DumpStopped; (res.Backup.SQLite || res.Backup.LiveDB != "") && (!safe || res.Backup.LiveDB != "MySQL") {
 		engine := res.Backup.LiveDB
 		if engine == "" {
 			engine = "SQLite" // an older helper only says sqlite
@@ -619,6 +622,11 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 		if which != "" {
 			if err := SetSaved(ctx, s.d.Pool, r.ID, which, n); err != nil {
 				s.d.logf("backups: could not record saved counts for run %s: %v", r.ID, err)
+			}
+		}
+		if res.Backup.Saved.Objects != nil {
+			if err := SetSavedObjects(ctx, s.d.Pool, r.ID, res.Backup.Saved.Objects); err != nil {
+				s.d.logf("backups: could not record saved objects for run %s: %v", r.ID, err)
 			}
 		}
 	}

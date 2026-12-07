@@ -42,6 +42,13 @@ var (
 // aloneWords is what the helper says by itself while it waits.
 func aloneWords(l *moveLease) string {
 	app, from, to := cmpOr(l.App, "The app"), cmpOr(l.From, "this server"), cmpOr(l.To, "the other server")
+	if !l.Choosing.IsZero() {
+		// The move waits for an owner in the dashboard: nothing is asked
+		// of this server, and ending the quiet time here by hand would
+		// leave its database read-only (#1433 review 3).
+		return app + " is stopped on " + from + " and on " + to + ": the move waits for an owner to keep the copy on " + to +
+			" in Stackstead's dashboard. The quiet time on " + from + " ends once it is kept. Nothing needs doing on this server."
+	}
 	return app + " is read-only on " + from + ": a move to " + to + " is waiting for Stackstead, which " + from +
 		" cannot reach. Run `stackstead-agent move end` on " + from + " as root to end it. If visitors already reached " +
 		app + " on " + to + ", what they write on " + from + " is lost."

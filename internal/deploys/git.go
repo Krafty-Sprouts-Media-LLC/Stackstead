@@ -525,7 +525,7 @@ func (e *Engine) queuePush(ctx context.Context, ws, env uuid.UUID, affected []se
 		e.supersede(o.id, short(p.After))
 	}
 
-	req := Request{WorkspaceID: ws, Trigger: TriggerGit, Commit: p.After, CommitMessage: p.HeadMessage, Delivery: delivery,
+	req := Request{WorkspaceID: ws, Trigger: TriggerGit, Commit: p.After, CommitMessage: p.HeadMessage, Branch: pushedBranch(p.Ref), Delivery: delivery,
 		Actor: actions.Actor{Kind: actions.ActorSystem, Label: p.Pusher}, images: map[uuid.UUID]BuiltImage{}}
 	for _, s := range affected {
 		req.images[s.ID] = BuiltImage{Commit: p.After, Repo: p.FullName, RepoID: p.RepoID, InstallationID: p.InstallationID}
@@ -601,7 +601,7 @@ func (e *Engine) OnRerequest(ctx context.Context, checkRunID int64) {
 		}
 		sid := sid
 		b.Image, b.Digest, b.CheckRunID = "", "", 0
-		req := Request{WorkspaceID: ws, ServiceID: &sid, Trigger: TriggerGit, Commit: b.Commit,
+		req := Request{WorkspaceID: ws, ServiceID: &sid, Trigger: TriggerGit, Commit: b.Commit, Branch: d.Branch,
 			Actor: actions.Actor{Kind: actions.ActorSystem, Label: "Re-run on GitHub"}, images: map[uuid.UUID]BuiltImage{sid: b}}
 		e.pushMu.Lock()
 		dep, err := e.Create(ctx, e.d.Pool, req)
@@ -636,4 +636,13 @@ func (e *Engine) OnSkipped(ctx context.Context, q db.Querier, p github.Push) err
 // every build is its own image and none is ever "latest".
 func imageName(service, environment uuid.UUID, commit string, dep uuid.UUID) string {
 	return "stackstead/" + proto.ShortID(service.String(), 8) + ":" + proto.ShortID(environment.String(), 8) + "-" + short(commit) + "-d" + proto.ShortID(dep.String(), 8)
+}
+
+// pushedBranch is the branch of a push's ref; empty for a tag or anything else.
+func pushedBranch(ref string) string {
+	b, _ := strings.CutPrefix(ref, "refs/heads/")
+	if b == ref {
+		return ""
+	}
+	return b
 }

@@ -304,6 +304,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 								cols={[
 									{
 										id: 'app',
+										role: 'name',
 										h: 'App',
 										w: 'minmax(160px, 1.3fr)',
 										cell: ({ a }) => (
@@ -359,6 +360,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 									},
 									{
 										id: 'logs',
+										role: 'end',
 										h: '',
 										hLabel: 'Logs',
 										w: '84px',

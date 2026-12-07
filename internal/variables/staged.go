@@ -393,3 +393,94 @@ func ReplaceNext(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serv
 	_, err = q.Exec(ctx, `update variables set next = $3, next_value_sealed = $4, updated_at = now() where workspace_id = $1 and id = $2`, wsID, id, mb, sealed)
 	return err
 }
+
+// SetFor returns the value of name as a service sees it before Stackstead
+// fills anything in: its own variable, else its environment's, and whether
+// either is set (the next deploy's, else what runs). It is for choosing
+// what to fill in (#96), never for showing.
+func SetFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceID uuid.UUID, name string) (string, bool, error) {
+	var id uuid.UUID
+	var next, live []byte
+	err := q.QueryRow(ctx, `select v.id, v.next_value_sealed, v.live_value_sealed from variables v join services s on s.environment_id = v.environment_id
+		where v.workspace_id = $1 and s.id = $2 and v.name = $3 and (v.service_id = s.id or v.service_id is null)
+		and (v.next is not null or v.live is not null)
+		order by v.service_id is null limit 1`, wsID, serviceID, name).Scan(&id, &next, &live)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	sealed := next
+	if sealed == nil {
+		sealed = live
+	}
+	if sealed == nil {
+		return "", true, nil
+	}
+	v, err := box.Open(sealed, aad(id))
+	return string(v), true, err
+}
+
+// NamesSetFor are the names among names that a service, or its environment,
+// sets itself.
+func NamesSetFor(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, names []string) (map[string]bool, error) {
+	rows, err := q.Query(ctx, `select distinct v.name from variables v join services s on s.environment_id = v.environment_id
+		where v.workspace_id = $1 and s.id = $2 and v.name = any($3) and (v.service_id = s.id or v.service_id is null)
+		and (v.next is not null or v.live is not null)`, wsID, serviceID, names)
+	if err != nil {
+		return nil, err
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, n := range got {
+		out[n] = true
+	}
+	return out, nil
+}
+
+// EnvValue is one variable of an environment, as the next deploy uses it
+// (or as deployed, when no change waits).
+type EnvValue struct {
+	ID        uuid.UUID
+	ServiceID *uuid.UUID // nil: the environment's own, every part reads it
+	Name      string
+	Value     string
+	AsFile    string
+}
+
+// EnvValues are an environment's variables with their values, for a look
+// at which parts name another (#96: the apps of a MariaDB or MySQL part).
+// A variable deleted at the next deploy is left out.
+func EnvValues(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uuid.UUID) ([]EnvValue, error) {
+	rows, err := q.Query(ctx, `select id, service_id, name, next, next_value_sealed
+		from variables where workspace_id = $1 and environment_id = $2 and next is not null order by name`, wsID, envID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []EnvValue
+	for rows.Next() {
+		var v EnvValue
+		var meta []byte
+		var sealed []byte
+		if err := rows.Scan(&v.ID, &v.ServiceID, &v.Name, &meta, &sealed); err != nil {
+			return nil, err
+		}
+		var m Meta
+		_ = json.Unmarshal(meta, &m)
+		v.AsFile = m.AsFile
+		if sealed != nil {
+			b, err := box.Open(sealed, aad(v.ID))
+			if err != nil {
+				return nil, err
+			}
+			v.Value = string(b)
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}

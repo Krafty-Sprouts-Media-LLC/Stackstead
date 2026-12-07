@@ -5,10 +5,13 @@
 // and "Connect from your computer" (stackstead db connect) for owners and
 // admins, or developers where an admin allowed it.
 //
-// Whether this person may open a tunnel is worked out here from their role
-// and the database's allowDeveloperTunnel setting, the same rule tunnel.open
-// applies. GET .../tunnel is the tunnel itself (a WebSocket that records
-// "Opened a database tunnel" in Activity), so the dashboard never calls it.
+// Whether this person may open a tunnel comes from GET .../tunnel-check,
+// which applies tunnel.open's rule and records nothing (#116); until it
+// answers, the same rule is worked out here from their role and the
+// database's allowDeveloperTunnel setting. GET .../tunnel is the tunnel
+// itself (a WebSocket that records "Opened a database tunnel" in Activity),
+// so the dashboard never calls it. The tunnels open now come from
+// GET .../tunnels: all of them for owners and admins, a person's own else.
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { CopyIcon, EyeIcon, EyeOffIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
@@ -20,6 +23,7 @@ import { A } from '@/components/link'
 import { Section } from '@/components/section'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
+import { when } from '@/lib/format'
 import {
 	connectionAddress,
 	type DatabaseSettings,
@@ -226,19 +230,28 @@ function Cmd({ text, out }: { text: string; out?: ReactNode }) {
 	)
 }
 
-/** The command-line tool builds the control server hands out (/downloads/cli/<os>/<arch>). */
-const CLI_BUILDS: [label: string, path: string][] = [
-	['macOS (Apple silicon)', 'darwin/arm64'],
-	['macOS (Intel)', 'darwin/amd64'],
+/** The Windows builds the control server hands out (/downloads/cli/<os>/<arch>); macOS and Linux use install-cli.sh. */
+const WINDOWS_BUILDS: [label: string, path: string][] = [
 	['Windows', 'windows/amd64'],
 	['Windows (ARM)', 'windows/arm64'],
-	['Linux (x86_64)', 'linux/amd64'],
-	['Linux (ARM)', 'linux/arm64'],
 ]
+
+/** GET .../tunnel-check: whether this person may open a tunnel now (#116). */
+type TunnelCheck = { allowed: boolean; reason?: string; open: number; max: number }
+/** One tunnel open now (GET .../tunnels). */
+type OpenTunnel = { id: number; by: string; from: string; openedAt: string }
 
 function ConnectFromComputer({ c }: { c: DatabaseCtx }) {
 	const admin = atLeast(c.w.role, 'admin')
-	const allowed = admin || (c.w.role === 'developer' && !!c.d.allowDeveloperTunnel)
+	const base = `/api/v1/workspaces/${c.w.id}/databases/${c.s.id}`
+	const check = useQuery({
+		queryKey: ['databases', c.w.id, c.s.id, 'tunnel-check', c.d.allowDeveloperTunnel],
+		queryFn: () => api<TunnelCheck>(`${base}/tunnel-check`),
+		enabled: c.w.role !== 'viewer',
+	})
+	const ruled = admin || (c.w.role === 'developer' && !!c.d.allowDeveloperTunnel)
+	const allowed = check.data ? check.data.allowed : ruled
+	const reason = check.data?.reason ?? FORBIDDEN
 	const port = PORT[c.d.engine] ?? 5432
 	const pw = admin ? (c.password ?? '<password>') : '<ask an admin for the password>'
 	return (
@@ -247,8 +260,8 @@ function ConnectFromComputer({ c }: { c: DatabaseCtx }) {
 				<p className="text-ui">
 					Viewers cannot connect to databases from their computer. A tunnel gives full access to the data.
 				</p>
-			) : !allowed ? (
-				<p className="text-ui">{FORBIDDEN}</p>
+			) : !allowed && !ruled ? (
+				<p className="text-ui">{reason}</p>
 			) : (
 				<div className="space-y-4 text-ui">
 					<p>
@@ -258,9 +271,11 @@ function ConnectFromComputer({ c }: { c: DatabaseCtx }) {
 					<ol className="space-y-3">
 						<li>
 							<p className="mb-1.5 font-medium">1. Install the stackstead command</p>
-							<p>
-								Download it from this control server:{' '}
-								{CLI_BUILDS.map(([label, path], i) => (
+							<p className="mb-1.5">On macOS and Linux, from this control server:</p>
+							<Cmd text={`curl -fsSL ${window.location.origin}/install-cli.sh | sh`} />
+							<p className="mt-1 text-note text-ink-3">
+								On Windows, download it:{' '}
+								{WINDOWS_BUILDS.map(([label, path], i) => (
 									<span key={path}>
 										{i > 0 && ', '}
 										<a className="underline underline-offset-2" href={`/downloads/cli/${path}`} download>
@@ -269,10 +284,6 @@ function ConnectFromComputer({ c }: { c: DatabaseCtx }) {
 									</span>
 								))}
 								.
-							</p>
-							<p className="mt-1 text-note text-ink-3">
-								On macOS and Linux, make it runnable and put it on your path, for example: chmod +x stackstead
-								&amp;&amp; sudo mv stackstead /usr/local/bin/
 							</p>
 						</li>
 						<li>
@@ -305,6 +316,8 @@ function ConnectFromComputer({ c }: { c: DatabaseCtx }) {
 							</div>
 						</li>
 					</ol>
+					{!allowed && <p>{reason}</p>}
+					<OpenTunnels base={base} ws={c.w.id} id={c.s.id} all={admin} />
 					<p className="text-ink-3">
 						Nothing opens on the server: the tunnel goes through the server's helper. It closes when the
 						command stops, after 30 minutes without use, or after 8 hours. Each person can have 4 open.
@@ -313,5 +326,31 @@ function ConnectFromComputer({ c }: { c: DatabaseCtx }) {
 				</div>
 			)}
 		</Section>
+	)
+}
+
+/** The tunnels open to the database now: everyone's for owners and admins, your own for others. */
+function OpenTunnels({ base, ws, id, all }: { base: string; ws: string; id: string; all: boolean }) {
+	const q = useQuery({
+		queryKey: ['databases', ws, id, 'tunnels'],
+		queryFn: () => api<{ tunnels: OpenTunnel[] }>(`${base}/tunnels`),
+		refetchInterval: 30_000,
+	})
+	const list = q.data?.tunnels ?? []
+	return (
+		<div>
+			<p className="mb-1.5 font-medium">{all ? 'Open tunnels' : 'Your open tunnels'}</p>
+			{list.length === 0 ? (
+				<p className="text-ink-3">{q.isPending ? 'Reading…' : 'None open now.'}</p>
+			) : (
+				<ul className="space-y-1">
+					{list.map((t) => (
+						<li key={t.id}>
+							{t.by}, from {t.from}, opened {when(t.openedAt)}
+						</li>
+					))}
+				</ul>
+			)}
+		</div>
 	)
 }

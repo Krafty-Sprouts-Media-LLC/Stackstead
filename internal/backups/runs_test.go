@@ -3,6 +3,7 @@ package backups_test
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
@@ -47,7 +48,7 @@ func TestOldRunHasNoSaved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if known || got != (proto.BackupSaved{}) {
+	if known || !reflect.DeepEqual(got, proto.BackupSaved{}) {
 		t.Fatalf("SavedOf = %+v known=%v; want empty, known=false", got, known)
 	}
 }

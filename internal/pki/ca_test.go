@@ -253,3 +253,31 @@ func TestHelperPortTLSFor_KeepsTheCertificateWhileHostsStay(t *testing.T) {
 		t.Fatal("the certificate was issued again though nothing changed")
 	}
 }
+
+// #546: the forwarded leg's certificate is checked against the CA alone,
+// for the server's own name, and the cache gives the same one again.
+func TestServerCertPEM_VerifiesAgainstTheCA(t *testing.T) {
+	ca, _, _ := newCA(t)
+	c := &pki.PEMCache{CA: ca}
+	certPEM, keyPEM, err := c.Get("move-abc.stackstead.internal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, _ := x509.ParseCertificate(pair.Certificate[0])
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(ca.CertPEM())
+	if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: "move-abc.stackstead.internal"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: "shop.example.com"}); err == nil {
+		t.Fatal("it verifies for a visitor's host")
+	}
+	again, _, _ := c.Get("move-abc.stackstead.internal")
+	if string(again) != string(certPEM) {
+		t.Fatal("the cache made a new certificate")
+	}
+}

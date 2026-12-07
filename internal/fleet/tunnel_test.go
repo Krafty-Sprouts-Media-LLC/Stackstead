@@ -161,3 +161,24 @@ func TestTunnel_OpensAtOnceKeepThePerPersonLimit(t *testing.T) {
 	}
 	s.Close("done")
 }
+
+// #116: the tunnels open to a database are listed with who opened them and
+// from where, and leave the list when they close.
+func TestTunnel_OpenToListsADatabasesTunnels(t *testing.T) {
+	h := &echoHelper{}
+	tun := fleet.NewTunnels(h)
+	h.t = tun
+	ctx := context.Background()
+	a, _ := tun.Open(ctx, uuid.New(), "db1", 5432, "u1")
+	a.Describe("dev@example.com", "203.0.113.9")
+	b, _ := tun.Open(ctx, uuid.New(), "db2", 5432, "u1")
+	defer b.Close("done")
+	got := tun.OpenTo("db1")
+	if len(got) != 1 || got[0].By != "dev@example.com" || got[0].From != "203.0.113.9" || got[0].Owner != "u1" || got[0].OpenedAt.IsZero() {
+		t.Fatalf("open to db1 = %+v", got)
+	}
+	a.Close("done")
+	if got := tun.OpenTo("db1"); len(got) != 0 {
+		t.Fatalf("a closed tunnel is listed: %+v", got)
+	}
+}
