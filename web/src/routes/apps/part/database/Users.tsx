@@ -19,6 +19,7 @@ import type { Tone } from '@/lib/tone'
 import type { DatabaseCtx } from '@/routes/apps/part/database/Connect'
 import { type LinkedUser, usersQuery } from '@/routes/apps/part/database/queries'
 import { ToneWord } from '@/routes/apps/part/tone'
+import type { Line } from '@/routes/settings/engine'
 import { atLeast } from '@/workspace'
 
 /** What a linked part's user says now, in the words the panel and Settings share. */
@@ -66,7 +67,7 @@ export function UserLines({ ws, id }: { ws: string; id: string }) {
 type Watch = { before: string; seen: boolean }
 
 /** Settings' Users section: each linked part's user, and Change password for admins and owners. */
-export function DatabaseUsers({ c }: { c: DatabaseCtx }) {
+export function DatabaseUsers({ c, draw }: { c: DatabaseCtx; draw?: (l: Line) => ReactNode }) {
 	const qc = useQueryClient()
 	const q = useQuery(usersQuery(c.w.id, c.s.id))
 	const [watch, setWatch] = useState<Record<string, Watch>>({})
@@ -133,6 +134,54 @@ export function DatabaseUsers({ c }: { c: DatabaseCtx }) {
 		if (next !== watch) setWatch(next)
 	}, [q.data, watch])
 
+	// The buttons for one part's user: Try again when its sign-in failed, and Change password.
+	const actions = (u: LinkedUser) =>
+		admin && (
+			<span className="inline-flex gap-2">
+				{!u.ownAddress && (!u.user?.madeAt || u.user.proofError) && (
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={u.changing || retry.isPending}
+						onClick={() => retry.mutate(u)}
+					>
+						Try again
+					</Button>
+				)}
+				<Button
+					size="sm"
+					variant="outline"
+					disabled={!u.user || u.ownAddress || u.changing || change.isPending}
+					onClick={() => change.mutate(u)}
+				>
+					Change password
+				</Button>
+			</span>
+		)
+
+	// #837: Who reaches it draws each linked part's user as one line (redesign/v7 reach837.js).
+	if (draw && q.data) {
+		if (q.data.length === 0) return null
+		return (
+			<>
+				<FormError>{failed}</FormError>
+				{q.data.map((u) => {
+					const st = userState(u)
+					return draw({
+						k: `user-${u.serviceId}`,
+						label: u.user?.name ?? `${u.partName}'s user`,
+						mono: !!u.user,
+						type: 'custom',
+						readonly: admin ? undefined : 'Only owners and admins change a password.',
+						tip: `Only ${u.partName} uses this user. Change password makes a second user with a new password, moves ${u.partName} to it and deploys it again; if it cannot sign in, it goes back to the first user. Another part's user is never touched.`,
+						hint: <ToneWord tone={st.tone}>{st.text.charAt(0).toUpperCase() + st.text.slice(1)}</ToneWord>,
+						render: () => actions(u),
+					})
+				})}
+			</>
+		)
+	}
+
 	let body: ReactNode
 	if (q.isPending)
 		body = (
@@ -183,29 +232,7 @@ export function DatabaseUsers({ c }: { c: DatabaseCtx }) {
 							id: 'actions',
 							h: <span className="sr-only">Actions</span>,
 							className: 'text-right',
-							cell: (u) =>
-								admin && (
-									<span className="inline-flex gap-2">
-										{!u.ownAddress && (!u.user?.madeAt || u.user.proofError) && (
-											<Button
-												size="sm"
-												variant="outline"
-												disabled={u.changing || retry.isPending}
-												onClick={() => retry.mutate(u)}
-											>
-												Try again
-											</Button>
-										)}
-										<Button
-											size="sm"
-											variant="outline"
-											disabled={!u.user || u.ownAddress || u.changing || change.isPending}
-											onClick={() => change.mutate(u)}
-										>
-											Change password
-										</Button>
-									</span>
-								),
+							cell: actions,
 						},
 					]}
 				/>

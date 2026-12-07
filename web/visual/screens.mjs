@@ -1747,3 +1747,11 @@ SCREENS.notfound = {
 	liveReady: 'main',
 	pairs: [['message', 'main p', '.empty p']],
 }
+
+/** #837 Who reaches it: a database's parts, users and tunnel as lines (redesign/v7 reach837.js). */
+SCREENS.reach837 = {
+	live: '/w1/apps/teme/settings?part=postgres&sec=users',
+	v6: '#/app/telema/settings/pg',
+	liveReady: 'h1',
+	pairs: [['group title', 'main h2', '.h2']],
+}

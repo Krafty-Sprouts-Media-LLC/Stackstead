@@ -37,7 +37,12 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { when } from '@/lib/format'
-import { type DatabaseCtx, databaseOf, useDatabase } from '@/routes/apps/part/database/Connect'
+import {
+	ConnectFromComputer,
+	type DatabaseCtx,
+	databaseOf,
+	useDatabase,
+} from '@/routes/apps/part/database/Connect'
 import { PartDatabases } from '@/routes/apps/part/database/MoreDatabases'
 import { Choices } from '@/routes/apps/part/database/NewDatabaseDialog'
 import {
@@ -70,10 +75,8 @@ export type DatabaseLines = {
 	parts: Line[]
 	/** A PostgreSQL part's databases, each its own address (#733); null otherwise. */
 	databases: ReactNode
-	/** The app's parts that get its address. */
-	links: ReactNode
-	/** Each linked part's own user. */
-	users: ReactNode
+	/** Who reaches it (#837): each of the app's parts, linked or not, then each linked part's own user, drawn as lines by draw. */
+	reach: (draw: (l: Line) => ReactNode) => ReactNode
 	/** Whether developers may open a tunnel to it. */
 	connect: Line[]
 }
@@ -224,18 +227,34 @@ export function databaseLines(x: {
 	return {
 		parts,
 		databases: redis || mysql ? null : <WithDatabase s={s}>{(c) => <PartDatabases c={c} />}</WithDatabase>,
-		links: <WithDatabase s={s}>{(c) => <LinkedApps c={c} />}</WithDatabase>,
-		users: <WithDatabase s={s}>{(c) => <DatabaseUsers c={c} />}</WithDatabase>,
+		reach: (draw) => (
+			<WithDatabase s={s}>
+				{(c) => (
+					<>
+						<LinkedApps c={c} draw={draw} />
+						<DatabaseUsers c={c} draw={draw} />
+					</>
+				)}
+			</WithDatabase>
+		),
 		connect: mysql
 			? []
 			: [
 					{
 						k: 'tunnel',
-						label: `${s.name}: allow developers to connect`,
+						label: `${s.name}: developers may connect from their computer`,
 						type: 'custom',
 						tip: 'A tunnel gives full access to the data. Owners and admins can always connect; viewers never.',
 						readonly: admin ? undefined : 'Only owners and admins change this.',
 						render: () => <WithDatabase s={s}>{(c) => <TunnelAccess c={c} />}</WithDatabase>,
+					},
+					{
+						k: 'reach-from-computer',
+						label: 'Reach it from your computer',
+						type: 'custom',
+						hint: 'A private tunnel, opened with the stackstead command',
+						tip: 'Opens a private tunnel from your computer for a database tool. Each opening is kept in Activity.',
+						render: () => <WithDatabase s={s}>{(c) => <ReachFromComputer c={c} />}</WithDatabase>,
 					},
 				],
 	}
@@ -541,11 +560,24 @@ function useLinks(c: DatabaseCtx) {
 	}
 }
 
-function LinkedApps({ c }: { c: DatabaseCtx }) {
+function LinkedApps({ c, draw }: { c: DatabaseCtx; draw?: (l: Line) => ReactNode }) {
 	const qc = useQueryClient()
 	const links = useLinks(c)
 	const [linking, setLinking] = useState(false)
 	const [unlinking, setUnlinking] = useState<ServiceSummary | null>(null)
+	// Parts whose link or Undo is on its way: their line waits, so one choice posts once.
+	const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
+	const once = (id: string, run: () => Promise<unknown>) => {
+		if (busy.has(id)) return
+		setBusy((b) => new Set(b).add(id))
+		run().finally(() =>
+			setBusy((b) => {
+				const n = new Set(b)
+				n.delete(id)
+				return n
+			}),
+		)
+	}
 	const last = useLast(unlinking)
 	const canLink = atLeast(c.w.role, 'developer')
 	const redis = redisLike(c.d.engine)
@@ -634,6 +666,96 @@ function LinkedApps({ c }: { c: DatabaseCtx }) {
 			</div>
 		)
 
+	const unlinkQuestion = (
+		<Confirm
+			open={!!unlinking}
+			onOpenChange={(o) => !o && setUnlinking(null)}
+			title={`Unlink ${last?.name} from ${c.s.name}?`}
+			desc={`${last?.name} loses the database's address with its next deploy. The database and its data are not changed.`}
+			action="Unlink"
+			onConfirm={async () => {
+				if (!last) return
+				await post([last.id], true)
+				toast(`Unlinked ${last.name}. It changes with its next deploy.`)
+			}}
+		/>
+	)
+
+	// #837: Who reaches it draws each of the app's parts as one line, linked
+	// or not, with the variable it gets (redesign/v7 reach837.js).
+	if (draw) {
+		if (!c.env || links.loading || links.error) return body
+		if (links.linked.length === 0 && links.candidates.length === 0)
+			return (
+				<p className="py-2 text-ui text-ink-3">No other part in this app can reach it yet. Add one first.</p>
+			)
+		const readonly = canLink ? undefined : 'Only developers, admins and owners link parts.'
+		const tip = `The part gets ${c.s.name}'s whole address in one variable, with a user of its own. Not linked takes the variable and its user away at its next deploy.`
+		const link = (app: ServiceSummary) =>
+			post([app.id]).then(
+				() => toast.success(`Linked ${c.s.name} to ${app.name}. It gets its address with the next deploy.`),
+				(err: Error) => toast.error(`Could not link ${app.name}. ${err.message}`),
+			)
+		const lines: Line[] = [
+			...links.linked.map(
+				(r): Line => ({
+					k: `link-${r.app.id}`,
+					label: r.app.name,
+					type: 'custom',
+					apply: 'deploy',
+					tip,
+					readonly,
+					hint: r.staged ? `Gets ${r.gets} at its next deploy` : 'Signs in as its own user',
+					render: () => (
+						<Pick
+							label={`${r.app.name}: ${c.s.name}`}
+							value="link"
+							disabled={!canLink || busy.has(r.app.id)}
+							options={[
+								['link', `Gets ${r.gets}`],
+								['none', 'Not linked'],
+							]}
+							onChange={(v) => {
+								if (v !== 'none') return
+								if (r.staged) once(r.app.id, () => undo(r.app))
+								else setUnlinking(r.app)
+							}}
+						/>
+					),
+				}),
+			),
+			...links.candidates.map(
+				(r): Line => ({
+					k: `link-${r.app.id}`,
+					label: r.app.name,
+					type: 'custom',
+					apply: 'deploy',
+					tip,
+					readonly,
+					hint: `Not linked: it cannot reach ${c.s.name}`,
+					render: () => (
+						<Pick
+							label={`${r.app.name}: ${c.s.name}`}
+							value="none"
+							disabled={!canLink || busy.has(r.app.id)}
+							options={[
+								['link', `Gets ${r.next}`],
+								['none', 'Not linked'],
+							]}
+							onChange={(v) => v === 'link' && once(r.app.id, () => link(r.app))}
+						/>
+					),
+				}),
+			),
+		]
+		return (
+			<>
+				{lines.map(draw)}
+				{unlinkQuestion}
+			</>
+		)
+	}
+
 	return (
 		<section aria-label="Linked parts">
 			{/* The button stays on the heading's row whatever the text length: it never wraps under the heading. */}
@@ -668,19 +790,30 @@ function LinkedApps({ c }: { c: DatabaseCtx }) {
 					}}
 				/>
 			)}
-			<Confirm
-				open={!!unlinking}
-				onOpenChange={(o) => !o && setUnlinking(null)}
-				title={`Unlink ${last?.name} from ${c.s.name}?`}
-				desc={`${last?.name} loses the database's address with its next deploy. The database and its data are not changed.`}
-				action="Unlink"
-				onConfirm={async () => {
-					if (!last) return
-					await post([last.id], true)
-					toast(`Unlinked ${last.name}. It changes with its next deploy.`)
-				}}
-			/>
+			{unlinkQuestion}
 		</section>
+	)
+}
+
+/** Reach it from your computer (#837): the same steps as the part panel's Connect, in a dialog. */
+function ReachFromComputer({ c }: { c: DatabaseCtx }) {
+	const [open, setOpen] = useState(false)
+	return (
+		<>
+			<Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+				Show the steps
+			</Button>
+			<Dialog open={open} onOpenChange={setOpen}>
+				<DialogContent className="sm:max-w-170">
+					{/* The steps carry their own heading; the dialog's name is for screen readers. */}
+					<DialogTitle className="sr-only">Reach {c.s.name} from your computer</DialogTitle>
+					<DialogDescription className="sr-only">
+						A private tunnel for a database tool, opened with the stackstead command.
+					</DialogDescription>
+					<ConnectFromComputer c={c} />
+				</DialogContent>
+			</Dialog>
+		</>
 	)
 }
 
