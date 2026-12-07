@@ -118,6 +118,7 @@ export function AlertsPage() {
 								cols={[
 									{
 										id: 'what',
+										role: 'name',
 										h: 'What',
 										w: 'minmax(0, 1fr)',
 										cell: (a) => (

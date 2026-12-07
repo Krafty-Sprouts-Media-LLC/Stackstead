@@ -3,7 +3,7 @@
 // same column template as the header, so the columns line up however long a
 // cell is. One rounded outline around it all; a row lights on hover. Each
 // column says its width in the template (`w`, for example "minmax(0, 2fr)").
-import { Fragment, type ReactNode } from 'react'
+import { type CSSProperties, Fragment, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 /** One column: its header, its width in the grid, and its cell. */
@@ -16,7 +16,18 @@ export interface LinedCol<T> {
 	w: string
 	cell: (row: T) => ReactNode
 	className?: string
+	/**
+	 * Its place when the table is narrow (redesign/v7 .tb7 under 560px): the
+	 * header goes, the row's name and its end (the arrow or its buttons, .tb7-a)
+	 * share the first line, and every other cell stacks under the name.
+	 */
+	role?: 'name' | 'end'
 }
+
+// The drawing's narrow row (@container max-width 560px, the --container-row token): two columns, the end on the first line.
+const NARROW_ROW = '@max-row:grid-cols-(--cols-narrow) @max-row:gap-x-3.5 @max-row:gap-y-1.5'
+const NARROW_CELL = { name: '', end: '@max-row:col-2 @max-row:row-1' } as const
+const narrowCell = (role?: 'name' | 'end') => (role ? NARROW_CELL[role] : '@max-row:col-1')
 
 /** The table. An empty one says what is missing instead. */
 export function LinedTable<T>({
@@ -54,14 +65,16 @@ export function LinedTable<T>({
 }) {
 	if (rows.length === 0 && !emptyInside) return <p className="py-9 text-center text-ink-3">{empty}</p>
 	const gridTemplateColumns = cols.map((c) => c.w).join(' ')
-	const line = 'grid items-center gap-4 px-4.5'
+	// The template rides in a variable, so the narrow layout can replace it.
+	const lineStyle = { '--cols': gridTemplateColumns, '--cols-narrow': 'minmax(0, 1fr) auto' } as CSSProperties
+	const line = 'grid grid-cols-(--cols) items-center gap-4 px-4.5'
 	return (
 		// A real table laid out as a grid: every row uses the header's column template.
-		<div className={cn('overflow-x-auto rounded-card ring-1 ring-line ring-inset', className)}>
+		<div className={cn('@container overflow-x-auto rounded-card ring-1 ring-line ring-inset', className)}>
 			<table aria-label={label} className="block w-full">
-				<thead className={hideHead ? 'sr-only' : 'block'}>
+				<thead className={hideHead ? 'sr-only' : 'block @max-row:sr-only'}>
 					<tr
-						style={{ gridTemplateColumns }}
+						style={lineStyle}
 						className={cn(
 							line,
 							'h-9.5 border-b border-line bg-side text-xs leading-normal font-medium text-ink-3',
@@ -96,9 +109,10 @@ export function LinedTable<T>({
 									</tr>
 								)}
 								<tr
-									style={{ gridTemplateColumns }}
+									style={lineStyle}
 									className={cn(
 										line,
+										NARROW_ROW,
 										'relative min-h-13.5 border-t border-line py-2.25 transition-colors hover:bg-side',
 										!group && 'text-more',
 										linkRows ? 'text-ink' : 'text-ink-2',
@@ -108,7 +122,7 @@ export function LinedTable<T>({
 									)}
 								>
 									{cols.map((c) => (
-										<td key={c.id} className={cn('min-w-0', c.className)}>
+										<td key={c.id} className={cn('min-w-0', narrowCell(c.role), c.className)}>
 											{c.cell(r)}
 										</td>
 									))}
