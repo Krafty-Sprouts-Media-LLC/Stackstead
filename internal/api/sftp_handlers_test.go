@@ -325,3 +325,35 @@ func TestSFTP_APartHeldStoppedSaysSFTPDoesNotAnswer(t *testing.T) {
 		t.Fatalf("card %v", out)
 	}
 }
+
+// #1493: the SFTP access an admin turned on ends when they stop being an
+// admin, or leave the workspace: the key they were given must not outlive
+// their access.
+func TestSFTP_EndsWithTheAdminWhoTurnedItOn(t *testing.T) {
+	e, _, owner, ws, svc := newFilesEnv(t)
+	server := sftpServer(t, e, svc)
+	admin, adminID := e.join(owner, ws, "admin@example.com", "admin")
+	if code, out := e.do(admin, "POST", filesPath(ws, svc, "/sftp?volume=data"), nil); code != 201 {
+		t.Fatalf("admin turns on = %d %v", code, out)
+	}
+	if got := forServer(t, e, server); len(got) != 1 {
+		t.Fatalf("on: %d accesses", len(got))
+	}
+	if code, out := e.do(owner, "PATCH", "/api/v1/workspaces/"+ws+"/members/"+adminID, map[string]any{"role": "developer"}); code != 200 {
+		t.Fatalf("demote = %d %v", code, out)
+	}
+	if got := forServer(t, e, server); len(got) != 0 {
+		t.Fatalf("after the admin became a developer: %d accesses", len(got))
+	}
+
+	admin2, admin2ID := e.join(owner, ws, "admin2@example.com", "admin")
+	if code, out := e.do(admin2, "POST", filesPath(ws, svc, "/sftp?volume=data"), nil); code != 201 {
+		t.Fatalf("admin2 turns on = %d %v", code, out)
+	}
+	if code, out := e.do(owner, "DELETE", "/api/v1/workspaces/"+ws+"/members/"+admin2ID, nil); code != 200 {
+		t.Fatalf("remove = %d %v", code, out)
+	}
+	if got := forServer(t, e, server); len(got) != 0 {
+		t.Fatalf("after the admin was removed: %d accesses", len(got))
+	}
+}
