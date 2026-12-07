@@ -36,9 +36,20 @@ var reference = regexp.MustCompile(`\$\{\{\s*(project|environment|vault)\.([A-Za
 func parseEnv(text string) (names []string, values map[string]string, skipped int) {
 	values = map[string]string{}
 	text = strings.ReplaceAll(text, "\r\n", "\n")
+	// A PEM block pasted without quotes (a key or a certificate) is never
+	// read for names: every line from its BEGIN to its END is only counted.
+	// Its last body line can end in "=" and look like an empty variable
+	// (#1480, #1498).
+	inPEM := false
 	for len(text) > 0 {
 		line, rest, _ := strings.Cut(text, "\n")
 		trimmed := strings.TrimSpace(line)
+		if inPEM || strings.HasPrefix(trimmed, "-----BEGIN ") {
+			inPEM = !strings.HasPrefix(trimmed, "-----END ")
+			text = rest
+			skipped++
+			continue
+		}
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			text = rest
 			continue
@@ -79,6 +90,9 @@ func parseEnv(text string) (names []string, values map[string]string, skipped in
 				v = v[:i]
 			}
 			value, text = strings.TrimSpace(v), rest
+			// NAME=-----BEGIN …: the key's body follows on the next lines,
+			// unquoted; they are its, not names.
+			inPEM = strings.HasPrefix(value, "-----BEGIN ") && !strings.Contains(value, "-----END ")
 		}
 		if _, seen := values[k]; !seen {
 			names = append(names, k)
