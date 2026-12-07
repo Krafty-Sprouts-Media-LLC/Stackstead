@@ -68,4 +68,26 @@ func TestMoveForwards(t *testing.T) {
 	if here, _ := domains.MovedTo(ctx, f.pool, b, later); here {
 		t.Fatal("B answers as its move name after the forward ended")
 	}
+	// #1434 item 3: moved on to C, A still forwards to B (B forwards on).
+	c := uuid.Must(uuid.NewV7())
+	if _, err := f.pool.Exec(ctx, `insert into servers (id, workspace_id, name, public_ip) values ($1, $2, 'apps-03', '203.0.113.10')`, c, f.ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `update environments set server_id = $2 where id = $1`, env, c); err != nil {
+		t.Fatal(err)
+	}
+	if fw, _ := domains.MoveForwards(ctx, f.pool, f.srv, now); len(fw) != 1 || fw[0].Forward.ServerName != domains.MoveServerName(b) {
+		t.Fatalf("A's forwards after a move on to C = %+v", fw)
+	}
+	// Moved back to A within the forward time: A serves it itself, and
+	// forwards nothing for it.
+	if _, err := f.pool.Exec(ctx, `update environments set server_id = $2 where id = $1`, env, f.srv); err != nil {
+		t.Fatal(err)
+	}
+	if fw, _ := domains.MoveForwards(ctx, f.pool, f.srv, now); len(fw) != 0 {
+		t.Fatalf("A forwards an environment that is back on A: %+v", fw)
+	}
+	if here, _ := domains.MovedTo(ctx, f.pool, b, now); here {
+		t.Fatal("B answers as its move name for an environment back on A")
+	}
 }
