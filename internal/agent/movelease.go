@@ -28,6 +28,8 @@ const (
 	// endedFile keeps how the last lease ended, across restarts, for the
 	// control server's next question.
 	endedFile = "move-ended.json"
+	// endedPastFile keeps the earlier ended moves, newest first (#1467).
+	endedPastFile = "move-ended-past.json"
 )
 
 // LeaseTick is how often the helper renews the Redis pauses and looks at
@@ -132,6 +134,12 @@ func (r *Reconciler) loadLease() error {
 	if err := loadJSON(filepath.Join(r.StateDir, endedFile), &r.ended); err != nil {
 		return err
 	}
+	// The older ones only answer late questions: a damaged file is
+	// logged and started again, never a reason the helper cannot start.
+	if err := loadJSON(filepath.Join(r.StateDir, endedPastFile), &r.endedPast); err != nil {
+		r.Logf("could not read the earlier ended moves, so they are forgotten: %v", err)
+		r.endedPast = nil
+	}
 	if l.MoveID == "" {
 		r.noteLease()
 		return nil
@@ -156,13 +164,52 @@ func (r *Reconciler) dropLease(why string) {
 	if err := os.Remove(filepath.Join(r.StateDir, leaseFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		r.Logf("could not remove the ended quiet time from disk: %v", err)
 	}
-	r.ended = leaseEnded{MoveID: r.lease.MoveID, Why: why, ByHand: r.lease.ByHand}
-	if err := saveJSON(r.StateDir, endedFile, r.ended); err != nil {
+	if err := r.setEnded(leaseEnded{MoveID: r.lease.MoveID, Why: why, ByHand: r.lease.ByHand}); err != nil {
 		r.Logf("could not keep how the quiet time ended: %v", err)
 	}
 	r.lease = nil
 	r.noteLease()
 	r.clearMotd()
+}
+
+// endedPastKeep is how many earlier ended moves the helper remembers.
+const endedPastKeep = 20
+
+// setEnded keeps e as how the last lease ended. The one it replaces, of
+// another move, goes to the earlier ones, so a late question about it
+// (an undo or commit retried after a second move ended here) still gets
+// the true answer (#1467 item 6). Under leaseMu.
+func (r *Reconciler) setEnded(e leaseEnded) error {
+	if prev := r.ended; prev.MoveID != "" && prev.MoveID != e.MoveID {
+		past := []leaseEnded{prev}
+		for _, p := range r.endedPast {
+			if p.MoveID != prev.MoveID && p.MoveID != e.MoveID && len(past) < endedPastKeep {
+				past = append(past, p)
+			}
+		}
+		if err := saveJSON(r.StateDir, endedPastFile, past); err != nil {
+			return err
+		}
+		r.endedPast = past
+	}
+	r.ended = e
+	return saveJSON(r.StateDir, endedFile, e)
+}
+
+// endedFor is how move id's quiet time ended here, if it did.
+func (r *Reconciler) endedFor(id string) (leaseEnded, bool) {
+	if id == "" {
+		return leaseEnded{}, false
+	}
+	if r.ended.MoveID == id {
+		return r.ended, true
+	}
+	for _, p := range r.endedPast {
+		if p.MoveID == id {
+			return p, true
+		}
+	}
+	return leaseEnded{}, false
 }
 
 // noteLease refreshes what others read: the state for the hello, the
@@ -359,15 +406,16 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 			return fail("This server holds the quiet time of another move.")
 		}
 		why := "This server holds no quiet time for this move, so writes may have reached it."
-		if r.ended.MoveID == q.MoveID && r.ended.Why != "" {
-			why = r.ended.Why
+		ended, wasHere := r.endedFor(q.MoveID)
+		if wasHere && ended.Why != "" {
+			why = ended.Why
 		}
-		if r.ended.MoveID == q.MoveID && !r.ended.ByHand.IsZero() {
-			res.MoveQuiet.EndedByHand = timePtr(r.ended.ByHand)
+		if wasHere && !ended.ByHand.IsZero() {
+			res.MoveQuiet.EndedByHand = timePtr(ended.ByHand)
 		}
 		switch q.Op {
 		case proto.MoveQuietUndo:
-			if r.ended.MoveID == q.MoveID && r.ended.Why == "committed" {
+			if wasHere && ended.Why == "committed" {
 				// The move committed and its parts here are gone: there is
 				// nothing to give back, and saying so would be wrong (#1397).
 				res.MoveQuiet.Committed = true
@@ -377,9 +425,8 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 			// that comes after (sent before the undo, answered after) is
 			// refused, so A is never left quiet for a move that ended
 			// (#1429 review).
-			if r.ended.MoveID != q.MoveID {
-				r.ended = leaseEnded{MoveID: q.MoveID, Why: cmpOr(q.Why, "Stackstead ended the quiet time.")}
-				if err := saveJSON(r.StateDir, endedFile, r.ended); err != nil {
+			if !wasHere {
+				if err := r.setEnded(leaseEnded{MoveID: q.MoveID, Why: cmpOr(q.Why, "Stackstead ended the quiet time.")}); err != nil {
 					return fail("Could not keep that the move ended: " + err.Error())
 				}
 			}
@@ -388,7 +435,7 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 		case proto.MoveQuietChoose:
 			return res // nothing held here, so nothing to tell
 		case proto.MoveQuietCommit:
-			if r.ended.MoveID == q.MoveID && r.ended.Why == "committed" {
+			if wasHere && ended.Why == "committed" {
 				res.MoveQuiet.Committed = true
 				return res
 			}
@@ -487,10 +534,10 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 // armLease writes the lease, then makes the environment quiet. Whatever
 // fails is undone before the answer.
 func (r *Reconciler) armLease(ctx context.Context, ex ContainerExec, q *proto.MoveQuietJob, res proto.JobResult, fail func(string) proto.JobResult) proto.JobResult {
-	if r.lease == nil && r.ended.MoveID == q.MoveID {
+	if e, ok := r.endedFor(q.MoveID); ok && r.lease == nil {
 		// This move's quiet time already ended here: it is never begun
-		// again (an arm answered after the undo).
-		return fail("This move's quiet time already ended here: " + cmpOr(r.ended.Why, "it was ended."))
+		// again (an arm answered after the undo, or after another move).
+		return fail("This move's quiet time already ended here: " + cmpOr(e.Why, "it was ended."))
 	}
 	if l := r.lease; l != nil {
 		if l.MoveID != q.MoveID {
