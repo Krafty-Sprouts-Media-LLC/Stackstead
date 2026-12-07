@@ -341,6 +341,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	h("POST /api/v1/admin/workspaces", s.requireSession(false, s.requireInstanceAdmin(s.createWorkspace)))
 	h("POST /api/v1/workspaces/{ws}/invites", s.requireSession(false, s.requireWorkspace(s.invite)))
 	h("GET /api/v1/workspaces/{ws}/activity", s.requireSession(false, s.requireWorkspace(s.listActivity)))
+	h("GET /api/v1/admin/activity", s.requireSession(false, s.requireInstanceAdmin(s.listInstanceActivity)))
 	s.mountMembers(h)
 	s.mountPeople(h)
 	s.mountProjects(h)
