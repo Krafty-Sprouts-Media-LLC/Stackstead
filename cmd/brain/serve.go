@@ -355,6 +355,13 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			_, err := bd.NameMoment(ctx, bd.Pool, actions.Actor{Kind: actions.ActorSystem, Label: "Stackstead"}, ws, db.ID, name, true)
 			return err
 		},
+		BackupFirst: func(ctx context.Context, ws, db uuid.UUID) error {
+			bd := walDeps.Load()
+			if bd == nil {
+				return errors.New("the control server is still starting")
+			}
+			return bd.BackupBeforeUpdate(ctx, ws, db)
+		},
 		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box), domains.DNSWarnings(net.DefaultResolver), mailStoppedCheck, deploys.MySQLHelperCheck(helperRunsMySQL)},
 		Automatic: automatic,
 		Routes:    domains.Routes,

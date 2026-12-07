@@ -36,10 +36,18 @@ function engineWord(redis: boolean) {
 /** Whether an engine runs a line (MariaDB 12.3, MySQL 8.4), whose updates are its patches. */
 const byLine = (word: string | undefined) => word === 'MariaDB' || word === 'MySQL'
 
-/** The update dialog's steps, in the order they happen. Only PostgreSQL takes a snapshot first. */
+/**
+ * The update dialog's steps, in the order they happen. PostgreSQL takes a
+ * snapshot first; MariaDB and MySQL their normal backup, waited for.
+ */
 export function updateSteps(name: string, redis: boolean, from: string, to: string, word?: string): string[] {
+	const first = redis
+		? []
+		: byLine(word)
+			? ['The database is backed up first, as its backup policy keeps it, and the update waits for it.']
+			: ['A snapshot of the database is taken first, kept 7 days.']
 	return [
-		...(redis || byLine(word) ? [] : ['A snapshot of the database is taken first, kept 7 days.']),
+		...first,
 		`${to} is downloaded while ${from} keeps running.`,
 		`${word || engineWord(redis)} restarts on ${to}. ${name}’s apps wait a few seconds for it, then sign in again by themselves.`,
 		`If ${to} does not start, it goes back to ${from} on the same data, and says so.`,

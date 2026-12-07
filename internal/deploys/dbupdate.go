@@ -3,7 +3,8 @@
 // when the daily check (internal/dbupdates) found a newer one, never done by
 // itself. The update is a deploy of the database part with its own tag
 // pinned to the newer image's digest, and the live settings as they are:
-// staged changes wait. A PostgreSQL database gets a snapshot first. The old
+// staged changes wait. A PostgreSQL database gets a snapshot first, and a
+// MariaDB or MySQL one its normal backup, waited for (review of #1489). The old
 // copy stops before the new one starts (one copy at a time), and if the new
 // one does not start, the deploy fails and the server goes back to what it
 // ran, the same image on the same data: a minor version reads the same
@@ -60,7 +61,7 @@ func (e *Engine) registerDBUpdateActions(reg *actions.Registry) {
 			name := engineName(d.Engine)
 			live := ServiceSnapshot{Image: s.LiveImage, Tag: ref, Settings: *s.LiveSettings}
 			dep, err := e.Create(ctx, tx, Request{WorkspaceID: c.WorkspaceID, ServiceID: &s.ID, Trigger: TriggerDashboard, Actor: c.Actor,
-				rollback: map[uuid.UUID]ServiceSnapshot{s.ID: live}, snapshotSelf: d.Engine == databases.Postgres,
+				rollback: map[uuid.UUID]ServiceSnapshot{s.ID: live}, snapshotSelf: d.Engine == databases.Postgres || databases.MySQLLike(d.Engine),
 				label: "Updated to " + name + " " + newest})
 			if err != nil {
 				return actions.Result{}, err

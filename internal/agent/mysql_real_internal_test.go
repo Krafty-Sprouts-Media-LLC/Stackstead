@@ -393,7 +393,8 @@ var mysqlOlderPatch = map[string]string{
 
 // An update within a line (decision 0020, section 5) starts the newer patch's
 // image on the same data: every row is still there, root still signs in, and
-// the server says the newer version.
+// the server says the newer version. Going back to the older patch on the
+// files the newer one wrote keeps every row too (review of #1489).
 func TestMySQLPatchUpdateReal(t *testing.T) {
 	for _, image := range mysqlImages(t) {
 		t.Run(image, func(t *testing.T) {
@@ -421,7 +422,27 @@ func TestMySQLPatchUpdateReal(t *testing.T) {
 			if !databases.NewerVersion(strings.SplitN(now, "-", 2)[0], strings.SplitN(was, "-", 2)[0]) {
 				t.Fatalf("version %q after the update, was %q", now, was)
 			}
-			t.Logf("%s: %s to %s, rows kept", image, was, now)
+			// The way back (review of #1489): when the update fails, the
+			// older patch starts again on the files the newer one opened,
+			// wrote and shut down; nothing may be lost.
+			p2.root(t, "insert into shop.orders values (3, 'pot');")
+			if err := p2.d.Stop(ctx, p2.name, 30*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			if err := p2.d.Remove(ctx, p2.name); err != nil {
+				t.Fatal(err)
+			}
+			p3 := startMySQLPartOn(t, older, vol, p1.rootPW)
+			if n := p3.root(t, "select count(*) from shop.orders;"); n != "3" {
+				t.Fatalf("rows after going back = %q, want 3", n)
+			}
+			if back := p3.root(t, "select version();"); back != was {
+				t.Fatalf("version %q after going back, want %q", back, was)
+			}
+			if err := p3.d.Stop(ctx, p3.name, 30*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("%s: %s to %s and back, every row kept", image, was, now)
 		})
 	}
 }

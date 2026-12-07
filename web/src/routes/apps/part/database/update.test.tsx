@@ -109,11 +109,14 @@ describe('update steps and labels', () => {
 		)
 	})
 
-	it('MariaDB and MySQL take no snapshot step and name their engine', () => {
+	it('MariaDB and MySQL are backed up first, not snapshotted, and name their engine', () => {
 		const steps = updateSteps('shopdb', false, '12.3.1', '12.3.2', 'MariaDB')
-		expect(steps[0]).toBe('12.3.2 is downloaded while 12.3.1 keeps running.')
-		expect(steps[1]).toMatch(/^MariaDB restarts on 12\.3\.2/)
-		expect(updateSteps('oradb', false, '8.4.6', '8.4.7', 'MySQL')).toHaveLength(3)
+		expect(steps[0]).toBe(
+			'The database is backed up first, as its backup policy keeps it, and the update waits for it.',
+		)
+		expect(steps[1]).toBe('12.3.2 is downloaded while 12.3.1 keeps running.')
+		expect(steps[2]).toMatch(/^MariaDB restarts on 12\.3\.2/)
+		expect(updateSteps('oradb', false, '8.4.6', '8.4.7', 'MySQL')[0]).toMatch(/backed up first/)
 		expect(updateSteps('db', false, '18.1', '18.2', 'PostgreSQL')[0]).toMatch(/snapshot/)
 	})
 
