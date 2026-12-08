@@ -174,7 +174,7 @@ func TestRedisEvictingPolicyNearTheLimit(t *testing.T) {
 	}
 }
 
-// #116 review 2: a reading older than 15 minutes is no reading. A lower limit
+// #116 review 2: a reading older than 3 minutes (#1494 item 13) is no reading. A lower limit
 // with noeviction is then refused (it would refuse every write if it holds
 // more); with an evicting policy it asks, and noeviction is never said to
 // delete keys.
@@ -185,7 +185,7 @@ func TestRedisLowerLimitWithAnOldReading(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := f.call(owner, "database.redis.settings", map[string]any{"databaseId": rd, "maxmemoryBytes": 64 << 20, "confirm": true})
-	if err == nil || !strings.Contains(err.Error(), "Stackstead has not read how much cache holds in the last 15 minutes, so a lower limit was not applied: if it holds more than 64 MB, with noeviction it would refuse every write") ||
+	if err == nil || !strings.Contains(err.Error(), "Stackstead has not read how much cache holds in the last 3 minutes, so a lower limit was not applied: if it holds more than 64 MB, with noeviction it would refuse every write") ||
 		strings.Contains(err.Error(), "deletes keys") {
 		t.Fatalf("noeviction with an old reading = %v", err)
 	}
@@ -296,5 +296,34 @@ func TestRedisChangeKeepsATagStagedWithAnImage(t *testing.T) {
 	s, _ := services.Get(ctx, f.pool, owner, f.ws, rd)
 	if s.Tag != "9" || s.Image != "valkey/valkey" {
 		t.Fatalf("staged %s:%s after the change, want valkey/valkey:9 still staged", s.Image, s.Tag)
+	}
+}
+
+// #1494 item 14: a lower limit just above what Redis holds leaves it no
+// room: within 90% of the new limit it asks first.
+func TestRedisLowerLimitCloseToWhatItHolds(t *testing.T) {
+	f, _, rd := redisWorld(t, 60<<20)
+	_, err := f.call(owner, "database.redis.settings", map[string]any{"databaseId": rd, "maxmemoryBytes": 64 << 20})
+	if err == nil || !strings.Contains(err.Error(), "cache holds 60 MB now, close to the new 64 MB limit. When full it keeps every key and refuses every write.") ||
+		!strings.HasSuffix(err.Error(), deploys.RedisConfirmWords) {
+		t.Fatalf("a limit close to what it holds = %v", err)
+	}
+	if _, err := f.call(owner, "database.redis.settings", map[string]any{"databaseId": rd, "maxmemoryBytes": 64 << 20, "confirm": true}); err != nil {
+		t.Fatalf("confirmed = %v", err)
+	}
+}
+
+// #1494 item 15: from a policy that deletes keys to noeviction, on a Redis
+// near its limit, asks first: once full, every write is refused.
+func TestRedisNoevictionNearTheLimitAsks(t *testing.T) {
+	f, _, rd := redisWorld(t, 500<<20)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{database,redis,policy}', '"allkeys-lru"'),
+		live_settings = jsonb_set(live_settings, '{database,redis,policy}', '"allkeys-lru"') where id = $1`, rd); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.call(owner, "database.redis.settings", map[string]any{"databaseId": rd, "policy": "noeviction"})
+	if err == nil || !strings.Contains(err.Error(), "cache holds 500 MB of its 512 MB limit. With noeviction, when full it keeps every key and refuses every write.") {
+		t.Fatalf("noeviction near the limit = %v", err)
 	}
 }
