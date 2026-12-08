@@ -253,7 +253,7 @@ func askHelperEnd(ctx context.Context, stateDir, moveID string, out io.Writer) i
 	var d net.Dialer
 	c, err := d.DialContext(ctx, "unix", filepath.Join(stateDir, MoveSocket))
 	if err != nil {
-		_, _ = fmt.Fprintln(out, "\nThe helper is not running, so nothing was changed. Start it with: systemctl start stackstead-agent, then run this again.")
+		_, _ = fmt.Fprintln(out, "\nThe helper is not running, so nothing was changed. Start it with: systemctl start stackstead-agent, then run this again. If it will not stay up, see why with: journalctl -u stackstead-agent -n 50")
 		return 1
 	}
 	defer func() { _ = c.Close() }()
