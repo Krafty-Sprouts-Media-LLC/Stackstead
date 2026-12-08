@@ -153,8 +153,8 @@ func copyEnv(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions.Call, f
 	// original was: the first linked keeps DATABASE_URL (#1257).
 	olds, news := pairs(newSvc)
 	for old, id := range newSvc {
-		if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at, names, wordpress_names)
-			select $2, n.new, l.created_at, l.names, l.wordpress_names from database_links l join unnest($3::uuid[], $4::uuid[]) as n(old, new) on n.old = l.service_id
+		if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at, names, wordpress_names, laravel_names)
+			select $2, n.new, l.created_at, l.names, l.wordpress_names, l.laravel_names from database_links l join unnest($3::uuid[], $4::uuid[]) as n(old, new) on n.old = l.service_id
 			where l.database_id = $1 on conflict do nothing`, old, id, olds, news); err != nil {
 			return actions.Result{}, nil, err
 		}

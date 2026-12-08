@@ -316,6 +316,57 @@ func TestConvertCustomWordPressImage(t *testing.T) {
 	}
 }
 
+// #1621: a Laravel app that names the part with DB_HOST and its family, but
+// not DB_CONNECTION, is converted (it was refused), and its link fills
+// Laravel's names afterwards, with DB_CONNECTION.
+func TestConvertLaravelWithoutConnection(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	if _, err := c.pool.Exec(ctx, `delete from variables where service_id = $1 and name like 'WORDPRESS_DB_%'`, c.site); err != nil {
+		t.Fatal(err)
+	}
+	for n, v := range map[string]string{"DB_HOST": "shopdb", "DB_PORT": "3306", "DB_DATABASE": "wordpress", "DB_USERNAME": "wp", "DB_PASSWORD": "ww-site-pw"} {
+		if err := variables.Insert(ctx, c.pool, c.d.Box, c.ws, c.env, &c.site, n, v, variables.Meta{Secret: true, Version: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := c.pool.Exec(ctx, `update services set image = 'ghcr.io/x/teme-cms', live_image = 'ghcr.io/x/teme-cms' where id = $1`, c.site); err != nil {
+		t.Fatal(err)
+	}
+	// An app that says another driver is refused: its DB_* would go, and
+	// nothing would fill them (review of #1632).
+	if err := variables.Insert(ctx, c.pool, c.d.Box, c.ws, c.env, &c.site, "DB_CONNECTION", "pgsql", variables.Meta{Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"partId": c.part, "databases": map[string][]uuid.UUID{"wordpress": {c.site}}})
+	if _, err := c.reg.Execute(ctx, "database.convert", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw}); err == nil || !strings.Contains(err.Error(), "DB_CONNECTION is pgsql") {
+		t.Fatalf("with DB_CONNECTION=pgsql: %v", err)
+	}
+	if _, err := c.pool.Exec(ctx, `delete from variables where service_id = $1 and name = 'DB_CONNECTION'`, c.site); err != nil {
+		t.Fatal(err)
+	}
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	if state, reason := c.run(t); state != "passed" {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	var marked bool
+	if err := c.pool.QueryRow(ctx, `select l.laravel_names from database_links l join services d on d.id = l.database_id
+		where d.name = 'shopdb-managed' and l.service_id = $1`, c.site).Scan(&marked); err != nil {
+		t.Fatal(err)
+	}
+	if !marked {
+		t.Fatal("the link is not marked as reading Laravel's names")
+	}
+	auto, err := databases.Automatic(c.d.Box)(ctx, c.pool, mustService(t, c, c.site))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if auto["DB_HOST"].Value != "shopdb-managed" || auto["DB_DATABASE"].Value != "wordpress" || auto["DB_CONNECTION"].Value != "mysql" {
+		t.Fatalf("the app's address: %+v", auto)
+	}
+}
+
 func mustService(t *testing.T, c *convertWorld, id uuid.UUID) services.Service {
 	t.Helper()
 	s, err := services.Get(context.Background(), c.pool, actions.Actor{Kind: actions.ActorSystem}, c.ws, id)
