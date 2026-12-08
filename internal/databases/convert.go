@@ -509,6 +509,13 @@ func registerConvertActions(reg *actions.Registry, box *secrets.Box) {
 				}
 				return actions.Result{}, err
 			}
+			// A release still owed for an earlier, undone conversion (#1574)
+			// must never let this run's hold go mid-copy (review of #1588):
+			// from here the part's hold is this run's.
+			if _, err := tx.Exec(ctx, `update mysql_conversions set detail = detail || '{"releaseLeft": false}'
+				where part_id = $1 and state = 'failed' and coalesce((detail->>'releaseLeft')::boolean, false)`, s.ID); err != nil {
+				return actions.Result{}, err
+			}
 			stopping := "Nothing else stops."
 			if len(det.AppNames) > 0 {
 				stopping = strings.Join(det.AppNames, ", ") + " stop until it is done."

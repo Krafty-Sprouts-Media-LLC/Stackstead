@@ -536,7 +536,13 @@ func (d *Deps) RetryWritable(ctx context.Context) error {
 		}
 		if releasing {
 			// The owner made it writable: only the helper's hold is let go,
-			// with no root needed (#1574).
+			// with no root needed (#1574). Read again right before sending:
+			// a new conversion clears it, and its hold is its own (review of
+			// #1588).
+			var still bool
+			if err := d.Pool.QueryRow(ctx, `select coalesce((detail->>'releaseLeft')::boolean, false) from mysql_conversions where id = $1`, w.run).Scan(&still); err != nil || !still {
+				continue
+			}
 			_, msg, err := d.importJob(ctx, w.det.Server, proto.MySQLImportJob{Part: w.det.Part.String(), Writable: true, ReleaseOnly: true})
 			if err == nil && msg == "" {
 				w.det.ReleaseLeft = false
