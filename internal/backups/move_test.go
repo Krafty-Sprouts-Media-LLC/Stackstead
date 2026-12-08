@@ -1456,3 +1456,27 @@ func (s slowJobs) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, log
 	}
 	return s.inner.RunJob(ctx, server, j, logs)
 }
+
+// #1546: a deploy queued after the move's check passed is found again in
+// the move's own transaction: the move does not start beside it.
+func TestMoveStartRefusesADeployQueuedAfterTheCheck(t *testing.T) {
+	m := newMoveWorld(t)
+	ctx := context.Background()
+	var svc uuid.UUID
+	if err := m.pool.QueryRow(ctx, `select id from services where environment_id = $1 order by created_at limit 1`, m.env).Scan(&svc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status)
+		values ($1, $2, $3, $4, array[$4]::uuid[], 'dashboard', 'queued')`, uuid.Must(uuid.NewV7()), m.ws, m.env, svc); err != nil {
+		t.Fatal(err)
+	}
+	_, err := m.d.StartMove(ctx, backups.MoveInput{WorkspaceID: m.ws, EnvID: m.env, To: m.to, StorageID: m.st})
+	if err == nil || !strings.Contains(err.Error(), "is being deployed. Wait for the deploy to end.") {
+		t.Fatalf("a move beside a queued deploy = %v", err)
+	}
+	var n int
+	_ = m.pool.QueryRow(ctx, `select count(*) from moves`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d moves were written", n)
+	}
+}
