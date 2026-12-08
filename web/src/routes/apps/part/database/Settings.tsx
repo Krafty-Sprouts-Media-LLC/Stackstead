@@ -172,7 +172,7 @@ export function databaseLines(x: {
 								label: `${s.name}: Redis memory limit`,
 								type: 'custom',
 								readonly: admin ? undefined : 'Only owners and admins change this.',
-								tip: 'How much Redis may keep before the policy below applies (maxmemory). A change restarts it once. Under a limit below what it holds, it deletes keys until it fits, or with noeviction refuses writes, so a lower limit asks first.',
+								tip: 'How much Redis may keep before the policy below applies (maxmemory). A change restarts it once. A limit close to or below what it holds asks first; with noeviction, one below it is refused, as Redis would then refuse every write.',
 								render: () => (
 									<WithDatabase s={s}>
 										{(c) => (

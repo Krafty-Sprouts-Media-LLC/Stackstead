@@ -155,7 +155,7 @@ func redisWords(r databases.RedisSettings) string {
 const RedisConfirmWords = "Confirm to apply."
 
 // redisFresh is how recent a read of what Redis holds must be to go by.
-const redisFresh = 15 * time.Minute
+const redisFresh = 3 * time.Minute // readings come every minute (#1494 item 13)
 
 // redisNear is how full of its limit a Redis is "near" it, in percent.
 const redisNear = 90
@@ -196,6 +196,9 @@ func (e *Engine) redisRisks(ctx context.Context, tx pgx.Tx, ws uuid.UUID, s serv
 	lower := now.MaxmemoryBytes > 0 && (was.MaxmemoryBytes == 0 || now.MaxmemoryBytes < was.MaxmemoryBytes)
 	evicting := now.Policy != "noeviction"
 	toEvicting := evicting && now.Policy != was.Policy
+	// To noeviction from one that deletes keys: once full, every write is
+	// refused (#1494 item 15).
+	toNoeviction := !evicting && was.Policy != "noeviction"
 	switch {
 	case lower && !known && !evicting:
 		return r, actions.Invalid(fmt.Sprintf("Stackstead has not read how much %s holds in the last %d minutes, so a lower limit was not applied: if it holds more than %s, with noeviction it would refuse every write after the restart. Try again once it has been read (its server's helper reads it every minute while it is connected).",
@@ -211,8 +214,13 @@ func (e *Engine) redisRisks(ctx context.Context, tx pgx.Tx, ws uuid.UUID, s serv
 		r.asks = append(r.asks, fmt.Sprintf("%s holds %s now. Under a %s limit it %s: about %s goes, and only a backup brings it back.",
 			s.Name, sizeWords(used), sizeWords(now.MaxmemoryBytes), overWords(now.Policy), sizeWords(used-now.MaxmemoryBytes)))
 		r.loses = "keys over the new limit, about " + sizeWords(used-now.MaxmemoryBytes) + ", are deleted (" + now.Policy + ")"
+	case lower && used*100 >= now.MaxmemoryBytes*redisNear:
+		// Close to the new limit, with no room left (#1494 item 14).
+		r.asks = append(r.asks, fmt.Sprintf("%s holds %s now, close to the new %s limit. When full it %s.",
+			s.Name, sizeWords(used), sizeWords(now.MaxmemoryBytes), overWords(now.Policy)))
+		r.loses = "when full it now " + overWords(now.Policy)
 	}
-	if limit := now.MaxmemoryBytes; toEvicting && limit > 0 && len(r.asks) == 0 && (!known || used*100 >= limit*redisNear) {
+	if limit := now.MaxmemoryBytes; (toEvicting || toNoeviction) && limit > 0 && len(r.asks) == 0 && (!known || used*100 >= limit*redisNear) {
 		held := "may be near"
 		if known {
 			held = fmt.Sprintf("holds %s of", sizeWords(used))
