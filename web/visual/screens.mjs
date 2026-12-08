@@ -55,10 +55,17 @@ export const V6_KEYED = [
 ]
 
 /**
+ * The screens valid under either drawing: the same page and the same selectors
+ * in redesign/v6 and redesign/v7, so they run with or without --v7.
+ */
+export const BOTH_DRAWINGS = ['notfound']
+
+/**
  * What is wrong with running screen `name` against the v6 or the v7 drawing,
  * in words, or '' when it is the right pairing.
  */
 export function drawingProblem(name, v7) {
+	if (BOTH_DRAWINGS.includes(name)) return ''
 	const old = V6_KEYED.includes(name)
 	if (v7 && old)
 		return `${name} is still keyed to the v6 drawing: its selectors name v6 pages and find nothing in v7. Rewrite its pairs for v7, then take it off V6_KEYED in screens.mjs (#1508 item 7).`

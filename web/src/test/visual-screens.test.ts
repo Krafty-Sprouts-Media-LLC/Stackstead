@@ -7,6 +7,7 @@ const path = '../../visual/screens.mjs'
 const mod: {
 	SCREENS: Record<string, unknown>
 	V6_KEYED: string[]
+	BOTH_DRAWINGS: string[]
 	drawingProblem: (name: string, v7: boolean) => string
 } = await import(/* @vite-ignore */ path)
 
@@ -22,10 +23,18 @@ describe('compare screens and their drawing', () => {
 		expect(mod.drawingProblem('apps7', true)).toBe('')
 	})
 
-	it('every screen has a right pairing', () => {
+	it('a screen valid in either drawing runs under both', () => {
+		expect(mod.BOTH_DRAWINGS).toContain('notfound')
+		expect(mod.V6_KEYED).not.toContain('notfound')
+		// Written out, not derived from the lists: notfound is the same page in v6 and v7.
+		expect(mod.drawingProblem('notfound', false)).toBe('')
+		expect(mod.drawingProblem('notfound', true)).toBe('')
+	})
+
+	it('every screen is accepted under at least one drawing', () => {
 		for (const name of Object.keys(mod.SCREENS)) {
-			const old = mod.V6_KEYED.includes(name)
-			expect(mod.drawingProblem(name, !old), name).toBe('')
+			const ok = mod.drawingProblem(name, false) === '' || mod.drawingProblem(name, true) === ''
+			expect(ok, name).toBe(true)
 		}
 	})
 })

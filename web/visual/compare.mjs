@@ -1,4 +1,4 @@
-// Live against the v6 drawing, one screen at a time (#811). For a screen in
+// Live against the v6 drawing (or, with --v7, the v7 drawing), one screen at a time (#811). For a screen in
 // screens.mjs it opens the live dashboard (the Vite dev server, with the
 // API answered from fixtures.mjs, so no control server is needed) and the
 // drawing (redesign/v6 served as files), at desktop and phone widths; saves
