@@ -135,3 +135,38 @@ func TestMoveWaitingForAChoiceRunsNothing(t *testing.T) {
 		t.Fatal("the part does not run again once the owner chose")
 	}
 }
+
+// #1388 item 2: a deploy that was waiting for a move when the control
+// server restarted is said as such, with what to do, not as an ordinary
+// interruption; the others are as before.
+func TestRestartEndsAMoveWaitWithItsOwnWords(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.openMove(t)
+	queued, running := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status)
+			values ($1, $2, $3, $4, array[$4]::uuid[], 'dashboard', 'queued')`, []any{queued, f.ws, f.env, f.web}},
+		// Running: it may have started before the move did (review of #1545).
+		{`insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status)
+			values ($1, $2, $3, $4, array[$4]::uuid[], 'dashboard', 'running')`, []any{running, f.ws, f.env, f.web}},
+	} {
+		if _, err := f.pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := deploys.FailInterrupted(ctx, f.pool, deploys.InterruptedReason)
+	if err != nil || n != 2 {
+		t.Fatalf("FailInterrupted = %d %v", n, err)
+	}
+	for id, want := range map[uuid.UUID]string{queued: deploys.MoveInterruptedReason, running: deploys.InterruptedReason} {
+		var reason string
+		_ = f.pool.QueryRow(ctx, `select reason from deployments where id = $1`, id).Scan(&reason)
+		if reason != want {
+			t.Fatalf("reason = %q, want %q", reason, want)
+		}
+	}
+}
