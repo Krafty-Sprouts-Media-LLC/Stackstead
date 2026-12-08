@@ -368,6 +368,15 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		expect(screen.getByTitle('Alerts').closest('a')).toHaveAttribute('href', '/w1/alerts')
 	})
 
+	it('an address that leads nowhere says "Not found" in the top bar, as drawn', async () => {
+		api('owner')
+		renderAt('/w1/nowhere')
+		await screen.findByText('Nothing lives at this address')
+		const crumbs = screen.getByRole('navigation', { name: 'You are here' })
+		expect(within(crumbs).getByText('Not found')).toBeInTheDocument()
+		expect(within(crumbs).queryByText('Page not found')).not.toBeInTheDocument()
+	})
+
 	it('the theme button switches light and dark', async () => {
 		api('owner')
 		renderAt('/w1')

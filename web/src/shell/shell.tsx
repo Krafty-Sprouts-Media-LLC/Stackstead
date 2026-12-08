@@ -229,7 +229,7 @@ function Crumbs({ ws, path }: { ws?: MyWorkspace; path: string }) {
 	if (!ws)
 		return (
 			<b className="truncate font-medium">
-				{path === '/' ? 'Home' : path === '/github' ? 'Back from GitHub' : 'Page not found'}
+				{path === '/' ? 'Home' : path === '/github' ? 'Back from GitHub' : 'Not found'}
 			</b>
 		)
 	const [, , area, id] = path.split('/')
