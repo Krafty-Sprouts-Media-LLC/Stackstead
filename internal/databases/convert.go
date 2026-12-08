@@ -108,6 +108,10 @@ type ConvertDetail struct {
 	SuperReadOnly string   `json:"superReadOnly,omitempty"`
 	Switched      bool     `json:"switched,omitempty"`
 	OldVolumes    []string `json:"oldVolumes,omitempty"`
+	// WritableLeft is an undo whose Writable job did not succeed: the old
+	// part may be held stopped or read-only, and the control server asks
+	// again every round until it does (#1463 item 41).
+	WritableLeft bool `json:"writableLeft,omitempty"`
 }
 
 // ConvertStart is a conversion the action recorded, to run once saved.

@@ -36,6 +36,8 @@ type convertWorld struct {
 	moves  []proto.MySQLImportJob
 	backs  []proto.MySQLImportJob // the undo's Writable jobs
 	failOn string                 // "look" or "move": that job fails
+	// writableFails is how many Writable jobs fail before one succeeds.
+	writableFails int
 }
 
 // convertRootPW is the old part's root password, made at run time (the
@@ -120,6 +122,10 @@ func newConvertWorld(t *testing.T) *convertWorld {
 			res.OK, res.Message = false, "Root did not sign in to the database: Access denied for user 'root'@'localhost'"
 		case m.Writable:
 			c.backs = append(c.backs, m)
+			if c.writableFails > 0 {
+				c.writableFails--
+				res.OK, res.Message = false, "The helper did not answer in time."
+			}
 		case m.Look:
 		default:
 			c.moves = append(c.moves, m)
@@ -505,5 +511,53 @@ func TestConvertedPartWithBackupsIsKeptWhole(t *testing.T) {
 	var cleaned bool
 	if err := c.pool.QueryRow(ctx, `select cleaned_at is not null from mysql_conversions where workspace_id = $1`, c.ws).Scan(&cleaned); err != nil || !cleaned {
 		t.Fatal("not marked cleaned", err)
+	}
+}
+
+// #1463 item 41: an undo whose Writable job fails (the answer lost, the
+// helper away) is asked again until it succeeds, and Activity says when
+// the old database is writable again; nobody has to find a way back.
+func TestUndoneConversionRetriesWritable(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	c.failOn, c.writableFails = "move", 2
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	if state, reason := c.run(t); state != "failed" || !strings.Contains(reason, "Stackstead keeps trying") {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	left := func() bool {
+		var b bool
+		_ = c.pool.QueryRow(ctx, `select coalesce((detail->>'writableLeft')::boolean, false) from mysql_conversions where workspace_id = $1`, c.ws).Scan(&b)
+		return b
+	}
+	if !left() {
+		t.Fatal("the failed Writable was not kept to retry")
+	}
+	if err := c.d.RetryWritable(ctx); err != nil || !left() {
+		t.Fatalf("a second failure: %v, left %v", err, left())
+	}
+	if err := c.d.RetryWritable(ctx); err != nil || left() {
+		t.Fatalf("a success: %v, left %v", err, left())
+	}
+	var summary string
+	_ = c.pool.QueryRow(ctx, `select summary from activity where action = 'database.convert' order by id desc limit 1`).Scan(&summary)
+	if !strings.Contains(summary, "shopdb is writable again") {
+		t.Fatalf("activity = %q", summary)
+	}
+	c.mu.Lock()
+	n := len(c.backs)
+	c.mu.Unlock()
+	if n != 3 {
+		t.Fatalf("%d Writable jobs, want 3", n)
+	}
+	// Nothing left to ask.
+	if err := c.d.RetryWritable(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.backs) != 3 {
+		t.Fatalf("asked again after it was writable: %d", len(c.backs))
 	}
 }
