@@ -60,14 +60,16 @@ type Rollout struct {
 	Helpers func() []HelperInfo
 	Send    func(id uuid.UUID, u proto.Update) error
 	Now     func() time.Time
-	// Record, when set, writes each update sent to the server's Activity, so
-	// an alert about the server can say it began after the update.
+	// Record, when set, writes each update a helper put in place to the
+	// server's Activity, so an alert about the server can say it began
+	// after the update.
 	Record func(id uuid.UUID, version string)
 
 	mu          sync.Mutex
 	pending     map[uuid.UUID]time.Time // sent, not back yet
 	proven      bool                    // the first one came back with the new version
 	failed      map[uuid.UUID]string    // could not update, skipped until a resume
+	held        map[uuid.UUID]time.Time // kept its version for now (a move), tried again after HeldRetry
 	lastFailure string
 	stopped     string
 	paused      bool
@@ -75,6 +77,10 @@ type Rollout struct {
 
 // UpdateWait is how long a helper has to come back with the new version.
 const UpdateWait = 5 * time.Minute
+
+// HeldRetry is how long a server that kept its version for a move waits
+// before it is sent the update again (#1601).
+const HeldRetry = 10 * time.Minute
 
 // StopAfterFailures is how many servers may fail to update before the
 // rollout stops: one is that server's problem (or a helper lying about it),
@@ -131,6 +137,9 @@ func (r *Rollout) Step() {
 		if _, ok := r.pending[h.ID]; ok {
 			continue
 		}
+		if t, ok := r.held[h.ID]; ok && r.now().Sub(t) < HeldRetry {
+			continue
+		}
 		if h.Level >= proto.ProtocolLevel && sums[h.Arch] != "" {
 			behind = append(behind, h)
 		}
@@ -154,9 +163,6 @@ func (r *Rollout) Step() {
 			continue
 		}
 		r.pending[h.ID] = r.now()
-		if r.Record != nil {
-			r.Record(h.ID, version)
-		}
 	}
 }
 
@@ -166,10 +172,26 @@ func (r *Rollout) Step() {
 func (r *Rollout) Result(id uuid.UUID, res proto.UpdateResult) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, ok := r.pending[id]; !ok || res.OK {
+	if _, ok := r.pending[id]; !ok {
+		return
+	}
+	if res.OK {
+		// Recorded once the helper has the new version in place, not when
+		// it is sent: a held server is sent it again and again (#1601).
+		if r.Record != nil {
+			r.Record(id, res.Version)
+		}
 		return
 	}
 	delete(r.pending, id)
+	if res.Held {
+		// Not the version's fault: the server is tried again later (#1601).
+		if r.held == nil {
+			r.held = map[uuid.UUID]time.Time{}
+		}
+		r.held[id] = r.now()
+		return
+	}
 	r.fail(id, cleanReason(res.Message))
 }
 
@@ -215,7 +237,7 @@ func (r *Rollout) Resume() {
 	defer r.mu.Unlock()
 	r.paused, r.stopped = false, ""
 	r.pending = map[uuid.UUID]time.Time{}
-	r.failed, r.lastFailure = nil, ""
+	r.failed, r.lastFailure, r.held = nil, "", nil
 }
 
 // Status says how the rollout is going.

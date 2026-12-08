@@ -136,6 +136,7 @@ func (f *fleet) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, _ fun
 			res.Backup.SnapshotIDs[p] = strings.ReplaceAll(j.ID, "-", "") // hex, like restic's
 		}
 		res.Backup.Bytes = 100
+		res.Backup.SourceBytes = 1000 // what it read: more than it added
 	}
 	return res, nil
 }

@@ -227,6 +227,9 @@ func Run(ctx context.Context, o RunOptions) error {
 	// A version that just replaced another must reach the control server
 	// within TrialPeriod, or the previous one comes back.
 	up := Updater{BinPath: o.BinPath, HTTP: httpClient(tlsCfg)}
+	if o.Reconciler != nil {
+		up.Held = o.Reconciler.MoveHold
+	}
 	trial := o.BinPath != "" && up.OnTrial()
 	connected := make(chan struct{}, 1)
 	restart := make(chan struct{})
@@ -234,17 +237,9 @@ func Run(ctx context.Context, o RunOptions) error {
 	defer cancelRun()
 	if trial {
 		go func() {
-			select {
-			case <-connected:
-				up.Confirm()
-				o.Logf("The updated helper reached the control server; it stays.")
-			case <-time.After(TrialPeriod):
-				o.Logf("The updated helper could not reach the control server within 3 minutes; going back to the previous version.")
-				if err := up.Restore(); err == nil {
-					close(restart)
-					cancelRun()
-				}
-			case <-ctx.Done():
+			if up.watchTrial(ctx, connected, TrialPeriod, trialRetry, o.Logf) {
+				close(restart)
+				cancelRun()
 			}
 		}()
 	}
@@ -660,6 +655,8 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 					res := proto.UpdateResult{Version: u.Version, OK: true, Message: "updated; restarting"}
 					if err := up.Install(sctx, u); err != nil {
 						res.OK, res.Message = false, err.Error()
+						var held *HeldError
+						res.Held = errors.As(err, &held)
 					}
 					_ = send(proto.TypeUpdateResult, res)
 					if res.OK {

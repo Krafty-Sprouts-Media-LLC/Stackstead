@@ -428,6 +428,10 @@ func TestLeaseRefusesUserJobsAndChanges(t *testing.T) {
 	if res.DBQuery == nil || !strings.Contains(res.DBQuery.Error, "Shop is moving to B. Database changes open again") {
 		t.Fatalf("change under a lease: %+v", res)
 	}
+	res = w.r.RunJob(context.Background(), proto.Job{ID: "mk", Kind: proto.JobDBMake, DBMake: &proto.DBMakeJob{Database: db, Name: "extra"}})
+	if res.OK || !strings.Contains(res.Message, "Shop is moving to B. Databases can be added again once the move ends.") {
+		t.Fatalf("new database under a lease: %+v", res)
+	}
 	if s := w.r.LeaseState(); s == nil || s.MoveID != "m1" {
 		t.Fatalf("hello's lease = %+v", s)
 	}
@@ -693,5 +697,37 @@ func TestCommitLooksAtRedisItself(t *testing.T) {
 	res := w.job(proto.MoveQuietCommit, proto.MoveQuietJob{})
 	if res.OK || res.MoveQuiet.Committed || !strings.Contains(res.MoveQuiet.NotQuiet, "restarted") || w.r.lease.committed() {
 		t.Fatalf("commit right after a restart: %+v %+v", res, res.MoveQuiet)
+	}
+}
+
+// TestMoveHoldKeepsTheHelperVersion: the helper keeps its version while a
+// move holds the server or its record is damaged, and not after (#1408
+// item 6).
+func TestMoveHoldKeepsTheHelperVersion(t *testing.T) {
+	w := newLeaseWorld(t)
+	if why := w.r.MoveHold(); why != "" {
+		t.Fatalf("held with no move: %q", why)
+	}
+	w.arm()
+	if w.r.MoveHold() == "" {
+		t.Fatal("not held under a lease")
+	}
+	if res := w.job(proto.MoveQuietDisarm, proto.MoveQuietJob{}); !res.OK {
+		t.Fatalf("disarm: %+v", res)
+	}
+	if w.r.MoveHold() == "" {
+		t.Fatal("not held once disarmed")
+	}
+	if res := w.job(proto.MoveQuietUndo, proto.MoveQuietJob{Why: "Put back to A."}); !res.OK || w.leaseOnDisk() {
+		t.Fatalf("undo: %+v", res.MoveQuiet)
+	}
+	if why := w.r.MoveHold(); why != "" {
+		t.Fatalf("still held after the move ended: %q", why)
+	}
+	w.r.mu.Lock()
+	w.r.leaseDamaged = "test"
+	w.r.mu.Unlock()
+	if w.r.MoveHold() == "" {
+		t.Fatal("not held with a damaged move record")
 	}
 }

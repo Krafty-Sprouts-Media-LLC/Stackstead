@@ -163,12 +163,17 @@ func (d *Driver) RemoveUnusedVolume(ctx context.Context, name string) error {
 }
 
 // VolumeHolder is a container, running or stopped, that mounts a volume.
+// "Holds" is used two ways (#1442 item 7). Every container that mounts the
+// volume is listed, stopped ones too, as it keeps its image and is a way
+// back. A holder is Running, and so blocks an import or a move from
+// copying the volume, only while it holds the files in use: see
+// holdsFilesInUse.
 type VolumeHolder struct {
 	Name    string
 	ImageID string // the image it was made from, by ID: Docker keeps it while the container is there
-	Running bool
-	Created int64 // Unix seconds
-	OneOff  bool  // one of the helper's own short-lived containers
+	Running bool   // holds the files in use now (holdsFilesInUse)
+	Created int64  // Unix seconds
+	OneOff  bool   // one of the helper's own short-lived containers
 }
 
 // VolumeHolders are the containers, running or stopped, that mount the
@@ -180,7 +185,7 @@ func (d *Driver) VolumeHolders(ctx context.Context, name string) ([]VolumeHolder
 	}
 	out := make([]VolumeHolder, 0, len(res.Items))
 	for _, c := range res.Items {
-		h := VolumeHolder{ImageID: c.ImageID, Running: c.State == container.StateRunning || c.State == container.StateRestarting || c.State == container.StatePaused,
+		h := VolumeHolder{ImageID: c.ImageID, Running: holdsFilesInUse(c.State),
 			Created: c.Created, OneOff: c.Labels[LabelOneOff] == "true"}
 		if len(c.Names) > 0 {
 			h.Name = strings.TrimPrefix(c.Names[0], "/")
@@ -189,4 +194,14 @@ func (d *Driver) VolumeHolders(ctx context.Context, name string) ([]VolumeHolder
 	}
 	slices.SortFunc(out, func(a, b VolumeHolder) int { return int(b.Created - a.Created) })
 	return out, nil
+}
+
+// holdsFilesInUse says whether a container in this state may be using its
+// volumes' files: running, restarting (Docker starts it again by itself) or
+// paused (frozen, not gone). A container that is created, exited, dead or
+// being removed does not count, even though it still mounts the volume: its
+// files are not changing, so a copy of them is consistent. A created one
+// could be started during a copy; this check does not stop that.
+func holdsFilesInUse(state container.ContainerState) bool {
+	return state == container.StateRunning || state == container.StateRestarting || state == container.StatePaused
 }

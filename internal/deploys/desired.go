@@ -362,10 +362,22 @@ func (e *Engine) pushDesired(ctx context.Context, q db.Querier, serverID uuid.UU
 }
 
 // resend gives a helper that is behind the current desired state again
-// (it lost its state, or was offline when it changed).
+// (it lost its state, or was offline when it changed). A server that was
+// never sent one (just joined, revision 0) is sent its first: it carries
+// the build limits and the server's name, and a deploy from Git builds
+// before it sends any.
 func (e *Engine) resend(ctx context.Context, serverID uuid.UUID, have int64) {
 	var rev int64
-	if err := e.d.Pool.QueryRow(ctx, `select desired_revision from servers where id = $1`, serverID).Scan(&rev); err != nil || have >= rev {
+	if err := e.d.Pool.QueryRow(ctx, `select desired_revision from servers where id = $1`, serverID).Scan(&rev); err != nil {
+		return
+	}
+	if rev == 0 && have == 0 {
+		if err := e.PushDesired(ctx, serverID, nil); err != nil {
+			e.d.Logf("could not send server %s its first desired state: %v", serverID, err)
+		}
+		return
+	}
+	if have >= rev {
 		return
 	}
 	d, err := e.buildDesired(ctx, e.d.Pool, serverID, rev, nil)

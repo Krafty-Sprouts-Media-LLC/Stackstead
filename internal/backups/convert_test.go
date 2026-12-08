@@ -113,7 +113,7 @@ func newConvertWorld(t *testing.T) *convertWorld {
 		res := proto.JobResult{ID: j.ID, OK: true, MySQLImport: &proto.MySQLImportResult{Engine: "mariadb", Version: "11.4.5",
 			Databases: []proto.MySQLFound{{Name: "wordpress", Bytes: 50 << 20}, {Name: "stats", Bytes: 1 << 20}}, Bytes: 51 << 20,
 			ReadOnly: "0", SuperReadOnly: "1"}}
-		if m.Part != c.part.String() || m.RootPassword != convertRootPW {
+		if m.Part != c.part.String() || (m.RootPassword != convertRootPW && !m.ReleaseOnly) {
 			t.Errorf("an import of %+v", m)
 		}
 		c.mu.Lock()
@@ -699,6 +699,113 @@ func TestConvertLeavesAnAppStoppedOnPurposeStopped(t *testing.T) {
 			}
 			if !c.paused(t, c.site) {
 				t.Fatal("the app stopped on purpose before the conversion was started again")
+			}
+		})
+	}
+}
+
+// #1574: once an owner says the old part is writable, its helper's hold is
+// let go by a release-only job (no root), retried until it answers; then
+// nothing more is sent.
+func TestOwnersWordLetsTheHoldGo(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	clock := time.Now()
+	c.d.Now = func() time.Time { return clock }
+	c.failOn, c.writableFails = "move", 1000
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	raw, _ := json.Marshal(map[string]any{"partId": c.part})
+	if _, err := c.reg.Execute(ctx, "database.convert.writable_done", actions.Call{Actor: owner, WorkspaceID: c.ws, Input: raw}); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	c.writableFails = 1 // the helper is away once more
+	before := len(c.backs)
+	c.mu.Unlock()
+	releases := func() (n int, last proto.MySQLImportJob) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		for _, b := range c.backs[before:] {
+			n++
+			last = b
+		}
+		return
+	}
+	for range 3 {
+		clock = clock.Add(time.Hour)
+		if err := c.d.RetryWritable(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, last := releases()
+	if n != 2 || !last.ReleaseOnly || !last.Writable || last.RootPassword != "" {
+		t.Fatalf("%d release jobs, last %+v; want a failed one then one that answered, release-only with no root", n, last)
+	}
+	var left bool
+	_ = c.pool.QueryRow(ctx, `select coalesce((detail->>'releaseLeft')::boolean, false) from mysql_conversions where workspace_id = $1`, c.ws).Scan(&left)
+	if left {
+		t.Fatal("still releasing after the helper answered")
+	}
+}
+
+// Review of #1588: a release still owed for an undone conversion is never
+// sent by the retry while a new conversion of the part runs; the new run
+// sends it itself, first, before it holds anything. If that fails, the run
+// stops at its start and the release stays owed.
+func TestNewConversionSendsAnOwedReleaseFirst(t *testing.T) {
+	for _, away := range []bool{false, true} {
+		t.Run(map[bool]string{false: "released", true: "helper away"}[away], func(t *testing.T) {
+			c := newConvertWorld(t)
+			ctx := context.Background()
+			clock := time.Now()
+			c.d.Now = func() time.Time { return clock }
+			c.failOn, c.writableFails = "move", 1000
+			c.d.RunConvert(ctx, c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}}))
+			raw, _ := json.Marshal(map[string]any{"partId": c.part})
+			if _, err := c.reg.Execute(ctx, "database.convert.writable_done", actions.Call{Actor: owner, WorkspaceID: c.ws, Input: raw}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.pool.Exec(ctx, `update services set live_settings = live_settings - 'paused', settings = settings - 'paused' where id = $1`, c.part); err != nil {
+				t.Fatal(err)
+			}
+			c.mu.Lock()
+			c.failOn, c.writableFails = "", 0
+			if away {
+				c.writableFails = 1
+			}
+			before := len(c.backs)
+			c.mu.Unlock()
+			st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+			// While the new run is under way, the retry sends nothing.
+			clock = clock.Add(time.Hour)
+			if err := c.d.RetryWritable(ctx); err != nil {
+				t.Fatal(err)
+			}
+			c.mu.Lock()
+			sent := len(c.backs) - before
+			c.mu.Unlock()
+			if sent != 0 {
+				t.Fatalf("the retry sent %d jobs while a new conversion ran", sent)
+			}
+			c.d.RunConvert(ctx, st)
+			c.mu.Lock()
+			first := c.backs[before]
+			c.mu.Unlock()
+			if !first.ReleaseOnly {
+				t.Fatalf("the new run's first job = %+v, want the owed release", first)
+			}
+			var owed int
+			_ = c.pool.QueryRow(ctx, `select count(*) from mysql_conversions where part_id = $1 and coalesce((detail->>'releaseLeft')::boolean, false)`, c.part).Scan(&owed)
+			state, reason := c.run(t)
+			if away {
+				if state != "failed" || !strings.Contains(reason, "still held stopped") || owed != 1 {
+					t.Fatalf("helper away: %s %q, %d owed", state, reason, owed)
+				}
+				return
+			}
+			if owed != 0 || state != "passed" {
+				t.Fatalf("released: %s %q, %d owed", state, reason, owed)
 			}
 		})
 	}

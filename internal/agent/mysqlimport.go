@@ -476,6 +476,9 @@ func (r *Reconciler) importPart(ctx context.Context, d mysqlImportDriver, m *pro
 		if r.importHeldWas(ctx, m.Part) {
 			_ = r.Heal(ctx)
 		}
+		if m.ReleaseOnly {
+			return "" // an owner made it writable by hand (#1574)
+		}
 	}
 	name, err := r.runningContainer(ctx, m.Part)
 	if err != nil && m.Writable {
@@ -1165,6 +1168,13 @@ func (d *definerRewriter) flushHead() error {
 	if m := dumpUse.FindSubmatch(line); m != nil {
 		d.db = string(m[1])
 	}
+	// MySQL 5.7 dumps name NO_AUTO_CREATE_USER in routines' sql_mode, which
+	// MySQL 8 refuses (#1442 item 1). It only ever changed what GRANT
+	// does, so the routines run the same without it. Only a line that
+	// starts a SET sql_mode statement is touched, never row data.
+	if first && sqlModeSet.Match(line) && bytes.Contains(line, noAutoCreateUser) {
+		l = stripNoAutoCreateUser(l)
+	}
 	if first && d.db != "" {
 		for _, s := range definerStarts {
 			if bytes.HasPrefix(line, s) {
@@ -1195,4 +1205,19 @@ func (d *definerRewriter) Close() error {
 		return d.flushHead()
 	}
 	return d.err
+}
+
+var (
+	noAutoCreateUser = []byte("NO_AUTO_CREATE_USER")
+	// sqlModeSet matches the start of a statement that sets sql_mode, as
+	// mysqldump writes it before each routine, trigger and event.
+	sqlModeSet = regexp.MustCompile(`(?i)^(/\*!\d+ +)?SET +(@@(SESSION\.)?)?sql_mode\s*=`)
+)
+
+// stripNoAutoCreateUser takes NO_AUTO_CREATE_USER out of the sql_mode
+// lists on a dump line, keeping the commas right.
+func stripNoAutoCreateUser(l []byte) []byte {
+	l = bytes.ReplaceAll(l, []byte(",NO_AUTO_CREATE_USER"), nil)
+	l = bytes.ReplaceAll(l, []byte("NO_AUTO_CREATE_USER,"), nil)
+	return bytes.ReplaceAll(l, noAutoCreateUser, nil)
 }

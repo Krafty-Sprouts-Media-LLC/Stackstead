@@ -568,7 +568,10 @@ func TestBashHookHolds(t *testing.T) {
 	if _, err := os.Stat(keep); err != nil {
 		t.Fatal("Leave ran the command")
 	}
-	if strings.Count(s.output(termID), "after-rm\r\n") >= 2 {
+	// Ran means "after-rm" printed on a line of its own: the typed line
+	// itself ("... echo after-rm") can show twice when it is typed before
+	// the prompt is drawn, which is no run (#1587).
+	if ranAlone(s.output(termID), "after-rm") {
 		t.Fatal("Leave ran the rest of the held line")
 	}
 	for _, c := range s.of(proto.TypeTermCommand) {
@@ -745,4 +748,15 @@ func TestTermClosedWhileStartingNeverRuns(t *testing.T) {
 	if _, p := d.last(); p == nil || !p.isClosed() || tm.Count() != 0 {
 		t.Fatal("a terminal opened after the connection went kept running")
 	}
+}
+
+// ranAlone says whether out holds word as a line of its own: what a
+// command printed, never the command line that names it.
+func ranAlone(out, word string) bool {
+	for _, l := range strings.Split(strings.ReplaceAll(out, "\r", ""), "\n") {
+		if l == word {
+			return true
+		}
+	}
+	return false
 }

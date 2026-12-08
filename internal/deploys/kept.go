@@ -2,6 +2,8 @@ package deploys
 
 import (
 	"context"
+	"errors"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -49,8 +51,8 @@ func keptRefusal(part, became string) error {
 	} else {
 		became = "the managed database " + became
 	}
-	return actions.Invalid(part + " became " + became + ". It is kept stopped for its backups and does not run; deploy " +
-		"the managed database instead.")
+	return &keptErr{inv: &actions.InvalidError{Message: part + " became " + became + ". It is kept stopped for its backups and does not run; deploy " +
+		"the managed database instead."}}
 }
 
 // refuseKeptDirect refuses a deploy (or rollback) asked of one kept
@@ -100,4 +102,48 @@ func leaveKeptOut(ctx context.Context, q db.Querier, svcs []services.Service) ([
 		return nil, keptRefusal(first.Name, kept[first.ID])
 	}
 	return out, nil
+}
+
+// keptErr is the refusal of a deploy of kept parts only: the same invalid
+// request Create gives, marked so the deploy dialog can tell it from any
+// other (errors.As still finds the InvalidError inside).
+type keptErr struct{ inv *actions.InvalidError }
+
+func (k *keptErr) Error() string { return k.inv.Error() }
+func (k *keptErr) Unwrap() error { return k.inv }
+
+// keptOnly says whether err is the refusal of a deploy of kept parts only.
+func keptOnly(err error) (*keptErr, bool) {
+	var k *keptErr
+	return k, errors.As(err, &k)
+}
+
+// coveredParts is targets without the kept converted parts (#1558), the
+// parts a deploy of the request really covers. Create, Check, Along and
+// the Activity of a deploy all read them through here so that none names a
+// part that does not run (#1563 items 5 and 6).
+func coveredParts(ctx context.Context, q db.Querier, req Request) ([]services.Service, uuid.UUID, error) {
+	svcs, env, err := targets(ctx, q, req)
+	if err != nil {
+		return nil, uuid.Nil, err
+	}
+	svcs, err = leaveKeptOut(ctx, q, svcs)
+	return svcs, env, err
+}
+
+// keptProblem is what the deploy dialog says when the request deploys
+// nothing but kept converted parts: Create would refuse it. Nil when it
+// deploys something.
+func keptProblem(ctx context.Context, q db.Querier, req Request) (*Problem, error) {
+	err := refuseKeptDirect(ctx, q, req)
+	if err == nil {
+		_, _, err = coveredParts(ctx, q, withGroup(ctx, q, req))
+	}
+	k, ok := keptOnly(err)
+	if !ok {
+		return nil, err
+	}
+	what, _, _ := strings.Cut(k.inv.Message, ". ")
+	return &Problem{What: what + ".", Matters: "It is kept stopped for its backups and does not run, so nothing is deployed.",
+		ToDo: "Deploy the managed database instead."}, nil
 }

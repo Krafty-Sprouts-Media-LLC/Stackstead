@@ -28,6 +28,13 @@ const (
 // ErrEmailCodeInvalid is a code that is wrong, used up or expired.
 var ErrEmailCodeInvalid = errors.New("that code is not right, or it has expired; ask for a new one")
 
+// emailCodeHash is the code's stored form. Accepted, not hardened (#1455
+// item 11): it is SHA-256 with the person's id, and a 6-digit code has a
+// million values, so anyone who can read the database could reverse it. That
+// reader can already read the person's session and the confirmed mark itself,
+// and the code lives 15 minutes and is replaced by the next one. Only one row
+// is kept per person (item 10): a new code replaces the old row, so expired
+// rows do not pile up.
 func emailCodeHash(user uuid.UUID, code string) []byte {
 	return HashToken("email-code|" + user.String() + "|" + code)
 }

@@ -390,8 +390,8 @@ func tagArgs(tags []string, extra ...string) []string {
 }
 
 // summary reads restic's --json backup output: the new snapshot, what it
-// added, and how many files it walked.
-func summary(out []byte) (id string, added, files int64) {
+// added, how many files it walked, and how many bytes it read.
+func summary(out []byte) (id string, added, files, read int64) {
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	for sc.Scan() {
@@ -400,12 +400,13 @@ func summary(out []byte) (id string, added, files int64) {
 			Snapshot   string `json:"snapshot_id"`
 			DataAdded  int64  `json:"data_added"`
 			TotalFiles int64  `json:"total_files_processed"`
+			TotalBytes int64  `json:"total_bytes_processed"`
 		}
 		if json.Unmarshal(sc.Bytes(), &m) == nil && m.Type == "summary" {
-			id, added, files = m.Snapshot, m.DataAdded, m.TotalFiles
+			id, added, files, read = m.Snapshot, m.DataAdded, m.TotalFiles, m.TotalBytes
 		}
 	}
-	return id, added, files
+	return id, added, files, read
 }
 
 // countUserTables is how many base tables a PostgreSQL database holds,
@@ -472,13 +473,14 @@ func (r *Reconciler) backupParts(ctx context.Context, res proto.JobResult, b *pr
 			res.OK, res.Message = false, fmt.Sprintf("The %s backup failed: %s", part, resticMessage(err))
 			return res
 		}
-		id, added, files := summary(out.Bytes())
+		id, added, files, read := summary(out.Bytes())
 		if id == "" {
 			res.OK, res.Message = false, fmt.Sprintf("The %s backup ended without saying which restore point it made.", part)
 			return res
 		}
 		res.Backup.SnapshotIDs[part] = id
 		res.Backup.Bytes += added
+		res.Backup.SourceBytes += read
 		if part == "volumes" {
 			res.Backup.LiveDB = r.liveDatabase(ctx, b.Repo, pw, id)
 			res.Backup.SQLite = res.Backup.LiveDB != ""

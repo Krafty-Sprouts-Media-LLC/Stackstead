@@ -74,15 +74,22 @@ export function SettingsPane7({
 		document.getElementById(`s7-${current}`)?.scrollIntoView?.({ block: 'start' })
 	}, [current])
 
-	// The rail follows the scroll: the group whose heading is nearest the top is marked.
+	// The rail follows the scroll: the group whose heading is nearest the top is marked,
+	// and the last one once the page reaches its end (redesign/v7 settings7.js s7Spy), since a
+	// short last group never scrolls up that far.
 	useEffect(() => {
-		const spy = () => {
+		const spy = (e: Event) => {
 			const secs = [...(root.current?.querySelectorAll<HTMLElement>('[data-sec]') ?? [])].filter((e) =>
 				e.classList.contains('s7-sec'),
 			)
 			if (!secs.length) return
 			let cur = secs[0]
 			for (const s of secs) if (s.getBoundingClientRect().top < window.innerHeight * 0.35) cur = s
+			const sc = e.target instanceof HTMLElement ? e.target : document.scrollingElement
+			// Only the page's own scroll counts: the rail scrolls too, on a short screen.
+			const page = sc && root.current && sc.contains(root.current)
+			if (page && sc.scrollHeight > sc.clientHeight && sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4)
+				cur = secs[secs.length - 1]
 			setOn(cur.dataset.sec)
 		}
 		document.addEventListener('scroll', spy, true)

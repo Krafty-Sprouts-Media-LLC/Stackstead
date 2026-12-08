@@ -37,6 +37,11 @@ type MySQLImportJob struct {
 	// super_read_only until it is turned off; MariaDB's lock went with its
 	// session).
 	Writable bool `json:"writable,omitempty"`
+	// ReleaseOnly, with Writable, only lets Part run again: its hold after a
+	// copy ends, and nothing is read or set in MySQL (no root needed). An
+	// owner said it is writable by hand (#1574). Sent with Writable so a
+	// helper that does not know it still only releases, never copies.
+	ReleaseOnly bool `json:"releaseOnly,omitempty"`
 	// ReadOnly and SuperReadOnly are what Writable sets back on MySQL:
 	// "0" or "1", as the look found them before the copy (empty: "0").
 	ReadOnly      string `json:"readOnly,omitempty"`
