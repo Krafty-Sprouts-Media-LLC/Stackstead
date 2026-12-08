@@ -13,6 +13,7 @@ import (
 	"io"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -104,6 +105,12 @@ func (r *Reconciler) dumpBeforeCopy(ctx context.Context, b *proto.BackupJob) (st
 	}
 	stderr, err := ex.ExecIn(ctx, name, []string{"sh", "-c", script, "sh", d.Path}, nil, io.Discard)
 	if err != nil {
+		if ctx.Err() != nil {
+			// A cancelled job ends only the exec here: the dump goes on in
+			// the container, filling its disk (#1441 item 5). It is stopped,
+			// and its half-written file removed.
+			stopDump(ex, name, d.Path)
+		}
 		if msg := strings.TrimSpace(stderr); msg != "" {
 			return "", errors.New(dumpWhy(lastLine(msg)))
 		}
@@ -120,4 +127,24 @@ func dumpWhy(msg string) string {
 		return msg + ". The password in this part's variables no longer opens its database: it was probably changed after the part first started. Set the variable to the current password."
 	}
 	return msg
+}
+
+// stopDumpScript stops a dump left running in the part's container and
+// removes its half-written file. It reads /proc, as images may have no
+// pkill or pidof. $1 is the data folder.
+const stopDumpScript = `for p in /proc/[0-9]*; do
+  [ "${p#/proc/}" = "$$" ] && continue # not this script, whose text names them
+  c=$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null) || continue
+  case "$c" in
+    *mariadb-dump*|*mysqldump*|*pg_dumpall*|*pg_dump\ *) kill "${p#/proc/}" 2>/dev/null ;;
+  esac
+done
+rm -f "$1/.` + proto.DumpFile + `.part"`
+
+// stopDump runs stopDumpScript with its own short deadline: the job's own
+// context is already done.
+func stopDump(ex ContainerExec, name, dataPath string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, _ = ex.ExecIn(ctx, name, []string{"sh", "-c", stopDumpScript, "sh", dataPath}, nil, io.Discard)
 }
