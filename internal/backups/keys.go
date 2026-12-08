@@ -103,6 +103,9 @@ type Deps struct {
 	// undoing holds the ended moves whose quiet time is being asked for
 	// again (undoLeft).
 	undoing sync.Map
+	// saying holds the moves whose choice is being said (sayChoose), so the
+	// switch and a round's chooseLeft never say it at the same time (#1575).
+	saying sync.Map
 
 	kick func() // the scheduler's, once it exists
 
