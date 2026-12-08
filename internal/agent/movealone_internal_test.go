@@ -218,7 +218,8 @@ func TestMoveEndRefusedAfterACommit(t *testing.T) {
 	w2.arm()
 	out.Reset()
 	if code := MoveEnd(context.Background(), w2.dir, strings.NewReader("Shop\n"), &out, w2.now); code == 0 ||
-		!strings.Contains(out.String(), "The helper is not running, so nothing was changed.") || !w2.d.paused {
+		!strings.Contains(out.String(), "The helper is not running, so nothing was changed.") ||
+		!strings.Contains(out.String(), "journalctl -u stackstead-agent") || !w2.d.paused { // #1408.7: where to see why it is down
 		t.Fatalf("move end with no helper: %d %q", code, out.String())
 	}
 }
