@@ -107,12 +107,15 @@ func (s *server) runReauthed(w http.ResponseWriter, r *http.Request, name, signe
 			return
 		}
 	}
+	// The password and code passed: the limiter guards guessing them, so an
+	// action that then refuses (a wrong kit, a server offline) never spends
+	// one of the owner's tries.
+	s.Limiter.Reset(key)
 	raw, _ := json.Marshal(in)
 	out, err := s.Actions.Execute(backups.WithReauth(r.Context()), name, callFor(r, raw))
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	s.Limiter.Reset(key)
 	writeJSON(w, 200, out)
 }

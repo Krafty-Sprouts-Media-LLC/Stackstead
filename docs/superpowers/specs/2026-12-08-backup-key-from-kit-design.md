@@ -72,7 +72,7 @@ every holder is lost, no server in that workspace can back up again.
 | Server offline when giving | Refused before anything is sent: "serverla must be online to check the kit." |
 | A key change is under way | Refused: "Finish or cancel the key change first." |
 | Two owners give at once | The save is one statement with `on conflict do nothing`; the second sees it is held already. |
-| The control server is compromised | It sees only a wrap that opens on serverla's own private key, the same as today. |
+| The control server is compromised | Not defended, the same as the key change's confirm step: it serves the dashboard's code and the server's public key, so it could swap the key or read the kit. What holds is that the key never lands in the control server's stored data, logs or Activity: only a wrap to serverla is stored. |
 
 ## Tests
 

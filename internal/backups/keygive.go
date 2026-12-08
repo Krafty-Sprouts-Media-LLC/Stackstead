@@ -37,7 +37,9 @@ func helperOpensOnly(version string) bool {
 	if !strings.HasPrefix(v, "v") {
 		v = "v" + v
 	}
-	return semver.IsValid(v) && semver.Compare(v, "v1.11.3") >= 0
+	// "-0" so a 1.11.3 release candidate counts: a pre-release sorts below
+	// its release, and the rcs carry open-only too.
+	return semver.IsValid(v) && semver.Compare(v, "v1.11.3-0") >= 0
 }
 
 func registerKeyGive(reg *actions.Registry, d *Deps) {
@@ -66,16 +68,17 @@ func (d *Deps) giveKey(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.
 		return actions.Result{}, actions.Invalid("The kit file could not be read. Upload your recovery kit.")
 	}
 	ws := c.WorkspaceID
-	// Locked, so two owners giving at once, or a key change starting, wait.
-	if _, err := tx.Exec(ctx, `select 1 from workspaces where id = $1 for update`, ws); err != nil {
+	// Two owners giving at once wait for each other. "for no key update",
+	// not "for update": the proofs below take minutes, and "for update"
+	// would hold up every insert that points at the workspace (Activity,
+	// backup runs, deploys) and with them the scheduler's tick for every
+	// workspace. A key change starting meanwhile is caught by the second
+	// check after the proofs.
+	if _, err := tx.Exec(ctx, `select 1 from workspaces where id = $1 for no key update`, ws); err != nil {
 		return actions.Result{}, err
 	}
-	var changing bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from backup_key_changes c where c.workspace_id = $1 and c.`+keyOpen+`)`, ws).Scan(&changing); err != nil {
+	if err := d.keySteady(ctx, tx, ws); err != nil {
 		return actions.Result{}, err
-	}
-	if changing {
-		return actions.Result{}, actions.Invalid("A backup key change is going on. Finish or cancel it first.")
 	}
 	gen, err := KeyGeneration(ctx, tx, ws)
 	if err != nil {
@@ -138,6 +141,16 @@ func (d *Deps) giveKey(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.
 			return actions.Result{}, actions.Invalid("Could not check the kit against " + s.Name + ": " + res.Message)
 		}
 	}
+	// Checked again: a key change may have started, or ended, while the
+	// storages were being opened (each statement reads what is committed).
+	if err := d.keySteady(ctx, tx, ws); err != nil {
+		return actions.Result{}, err
+	}
+	if now, err := KeyGeneration(ctx, tx, ws); err != nil {
+		return actions.Result{}, err
+	} else if now != gen {
+		return actions.Result{}, actions.Invalid("The backup key changed while the kit was being checked. Use the newest recovery kit you saved.")
+	}
 	tag, err := tx.Exec(ctx, `insert into backup_key_wraps (workspace_id, server_id, generation, wrapped) values ($1, $2, $3, $4)
 		on conflict do nothing`, ws, in.Server, gen, wrapped)
 	if err != nil {
@@ -151,4 +164,16 @@ func (d *Deps) giveKey(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.
 	}
 	return actions.Result{Output: map[string]any{"ok": true},
 		Activity: activity.Entry{Summary: "Gave " + name + " the backup key from the recovery kit. Its backups start within a minute.", TargetKind: "server", TargetID: in.Server.String()}}, nil
+}
+
+// keySteady refuses while a backup key change is open.
+func (d *Deps) keySteady(ctx context.Context, tx pgx.Tx, ws uuid.UUID) error {
+	var changing bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from backup_key_changes c where c.workspace_id = $1 and c.`+keyOpen+`)`, ws).Scan(&changing); err != nil {
+		return err
+	}
+	if changing {
+		return actions.Invalid("A backup key change is going on. Finish or cancel it first.")
+	}
+	return nil
 }

@@ -71,8 +71,12 @@ export function KeyGiveDialog({
 			if (!key) throw new Error('This file is not a recovery kit. Pick the kit file you saved.')
 			// Only the wrap leaves this page: the key is wrapped to the server's
 			// own public key and dropped.
-			const wrapped = await wrap(fromB64(server.publicKey), key)
-			key.fill(0)
+			let wrapped: Uint8Array
+			try {
+				wrapped = await wrap(fromB64(server.publicKey), key)
+			} finally {
+				key.fill(0)
+			}
 			await post(`${backupsPath(w.id)}/key/give`, {
 				password,
 				code,
