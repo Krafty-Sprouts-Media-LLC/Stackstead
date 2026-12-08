@@ -24,8 +24,10 @@ import (
 // one leaves, which can take minutes on a large database.
 const cleanStopWait = 30 * time.Minute
 
-// mariadbShutdownDone is the line MariaDB writes when it has shut down.
-const mariadbShutdownDone = "Shutdown complete"
+// mariadbShutdownDone ends the line MariaDB's server writes last on a
+// complete shutdown ("mariadbd: Shutdown complete"); InnoDB's earlier
+// "Shutdown completed; log sequence number …" is not it (review of #1557).
+const mariadbShutdownDone = "d: Shutdown complete"
 
 // cleanStopMariaDB stops part cleanly and keeps it held stopped; it is why
 // not, or "". On failure the hold is let go and the part runs again.
@@ -50,6 +52,9 @@ func (r *Reconciler) cleanStopMariaDB(ctx context.Context, m *proto.DBMoveJob) s
 	err = r.holdImportStopped(part)
 	r.heal.Unlock()
 	if err != nil {
+		// Set in memory though not saved: let go, or no heal would look
+		// after the part until the helper restarts.
+		_ = r.releaseImportHold(part)
 		return "Could not keep the database stopped: " + err.Error()
 	}
 	letGo := func() {
@@ -95,7 +100,7 @@ func (r *Reconciler) loggedSince(ctx context.Context, name string, since time.Ti
 	}
 	found := false
 	for l := range lines {
-		found = found || strings.Contains(l.Text, words)
+		found = found || strings.HasSuffix(strings.TrimSpace(l.Text), words)
 	}
 	if lctx.Err() != nil && !found {
 		return false, errors.New("reading it took too long")

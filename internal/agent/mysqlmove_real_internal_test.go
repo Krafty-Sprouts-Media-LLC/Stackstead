@@ -220,7 +220,7 @@ func TestMariaDBCleanStopReal(t *testing.T) {
 		t.Fatal("the database is not held stopped after its clean stop")
 	}
 	if r := p.r.dbMove(context.Background(), proto.Job{ID: "r", Kind: proto.JobDBMove, DBMove: &proto.DBMoveJob{
-		From: proto.DBRef{ServiceID: p.part.ID, Engine: p.engine}, Release: true}}); !r.OK && !strings.Contains(r.Message, "heal") {
+		From: proto.DBRef{ServiceID: p.part.ID, Engine: p.engine}, Release: true}}); !r.OK {
 		t.Fatalf("release: %s", r.Message)
 	}
 	if p.r.importHeldStopped(p.part.ID) {

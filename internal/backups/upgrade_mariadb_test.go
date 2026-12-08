@@ -172,6 +172,10 @@ func TestMariaDBMoveSwitchesToTheCopy(t *testing.T) {
 	if strings.Join(m.users.calls, ",") != "prove" {
 		t.Fatalf("users = %v", m.users.calls)
 	}
+	// Going back lets go of a hold its clean stop may have left (review of #1557).
+	if got := m.steps[len(m.steps)-1]; got != "release" && !strings.Contains(strings.Join(m.steps, ";"), "release") {
+		t.Fatalf("going back sent no release: %v", m.steps)
+	}
 }
 
 // #1507 review: a sign-in that fails after the parts started on the new line
@@ -253,6 +257,20 @@ func TestMariaDBMoveFailureAfterTheCleanStopReleasesIt(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 	if got := strings.Join(m.steps, ";"); !strings.Contains(got, "clean-stop;copy") || !strings.Contains(got, "release") {
+		t.Fatalf("steps = %s", got)
+	}
+}
+
+// Review of #1557: a clean stop that failed (or whose answer was lost)
+// still has its hold let go, as it may have held the database after all.
+func TestMariaDBMoveFailedCleanStopReleasesToo(t *testing.T) {
+	m := newMariaWorld(t)
+	m.fail["clean-stop"] = "Could not stop the database: the connection dropped"
+	res := m.upgrade(t)
+	if res.State != databases.RunFailed || res.Step != 2 {
+		t.Fatalf("result = %+v", res)
+	}
+	if got := strings.Join(m.steps, ";"); !strings.Contains(got, "clean-stop") || !strings.Contains(got, "release") {
 		t.Fatalf("steps = %s", got)
 	}
 }

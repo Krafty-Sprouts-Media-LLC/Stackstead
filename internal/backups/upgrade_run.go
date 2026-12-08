@@ -323,11 +323,7 @@ func (w *upgradeWork) fail(ctx context.Context, step int, reason string) databas
 	if w.cleanStopped {
 		// The hold from the clean stop: without it let go, the database
 		// would stay stopped though it is wanted again.
-		msg, err := w.moveJob(bg, &proto.DBMoveJob{From: w.ref, Release: true})
-		if err != nil {
-			msg = err.Error()
-		}
-		if msg != "" {
+		if msg := d.releaseMoveHold(bg, server, w.ref); msg != "" {
 			notes = append(notes, "the database could not be let run again: "+msg)
 		}
 	}
@@ -379,6 +375,11 @@ func (d *Deps) GoBack(ctx context.Context, ws, id uuid.UUID, det databases.Upgra
 			// A MariaDB move left mid-copy holds the database itself stopped.
 			if err := d.setPaused(ctx, []uuid.UUID{id}, false); err != nil {
 				errs = append(errs, err)
+			}
+			// And its helper may hold it after its clean stop, the control
+			// server having stopped before it paused it (review of #1557).
+			if msg := d.releaseMoveHold(ctx, server, proto.DBRef{ServiceID: id.String(), Engine: det.Engine}); msg != "" {
+				errs = append(errs, errors.New(msg))
 			}
 		}
 		_ = d.push(ctx, server)
