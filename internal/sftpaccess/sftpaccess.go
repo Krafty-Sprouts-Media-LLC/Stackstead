@@ -337,6 +337,22 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			if in.Auth != AuthKey && in.Auth != AuthPassword {
 				return actions.Result{}, actions.Invalid("Sign in to SFTP with a key or a password.")
 			}
+			// The role again, in this transaction and under the membership's
+			// lock: an admin demoted or removed meanwhile either waits for
+			// this access to exist, and then ends it (EndByUser), or is
+			// refused here (#1493 review).
+			if id := actorID(c.Actor); id != nil {
+				var role string
+				err := tx.QueryRow(ctx, `select role from memberships where workspace_id = $1 and user_id = $2 for share`, c.WorkspaceID, *id).Scan(&role)
+				switch {
+				case errors.Is(err, pgx.ErrNoRows):
+					// Not a member: allowed by the instance's own rules.
+				case err != nil:
+					return actions.Result{}, err
+				case !tenancy.Role(role).AtLeast(tenancy.RoleAdmin):
+					return actions.Result{}, actions.ErrForbidden
+				}
+			}
 			s, err := services.Get(ctx, tx, c.Actor, c.WorkspaceID, in.ServiceID)
 			if err != nil {
 				return actions.Result{}, err
@@ -462,16 +478,17 @@ func actorID(a actions.Actor) *uuid.UUID {
 // they leave the workspace or stop being an admin (#1493): the key they were
 // given must not outlive their access. It gives the servers to send their
 // desired state again, which removes the containers.
-func EndByUser(ctx context.Context, q db.Querier, ws, user uuid.UUID, at time.Time) ([]uuid.UUID, error) {
-	rows, err := q.Query(ctx, `update sftp_access set turned_off_at = $3
-		where workspace_id = $1 and created_by = $2 and turned_off_at is null returning server_id`, ws, user, at)
+func EndByUser(ctx context.Context, q db.Querier, ws, user uuid.UUID, by *uuid.UUID, at time.Time) (servers []uuid.UUID, ended int, err error) {
+	rows, err := q.Query(ctx, `update sftp_access set turned_off_at = $3, turned_off_by = $4
+		where workspace_id = $1 and created_by = $2 and turned_off_at is null returning server_id`, ws, user, at, by)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	servers, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	servers, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
+	ended = len(servers)
 	slices.SortFunc(servers, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
-	return slices.Compact(servers), nil
+	return slices.Compact(servers), ended, nil
 }
