@@ -1,7 +1,10 @@
 // Your account's "Email" line while the address is not confirmed (#11): the
 // account was made from an invitation link someone passed on, so nothing
 // proved the address is yours. Send code emails a 6-digit code through the
-// installation's mail; typing it confirms the address.
+// installation's mail; typing it confirms the address. The code field is
+// always there (#1455 item 9): after a reload the person can type the code
+// already in their inbox, without sending another (each send replaces the
+// earlier code and counts against the five an hour).
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -13,12 +16,10 @@ import { Input } from '@/components/ui/input'
 
 export function ConfirmEmail({ email, canSend }: { email: string; canSend: boolean }) {
 	const qc = useQueryClient()
-	const [asked, setAsked] = useState(false)
 	const [code, setCode] = useState('')
 	const send = useMutation({
 		mutationFn: () => api('/api/v1/me/email/code', { method: 'POST' }),
 		onSuccess: () => {
-			setAsked(true)
 			toast.success(`A code is on its way to ${email}.`)
 		},
 		onError: (err) => toast.error(err.message),
@@ -31,17 +32,8 @@ export function ConfirmEmail({ email, canSend }: { email: string; canSend: boole
 		},
 		onError: (err) => toast.error(err.message),
 	})
-	if (!asked)
-		return (
-			<span className="flex items-center gap-3">
-				<StateWord tone="warn">Not confirmed</StateWord>
-				{canSend && (
-					<Button size="sm" variant="outline" disabled={send.isPending} onClick={() => send.mutate()}>
-						Send code
-					</Button>
-				)}
-			</span>
-		)
+	// Nothing to send a code with, so nothing to type either.
+	if (!canSend) return <StateWord tone="warn">Not confirmed</StateWord>
 	return (
 		<form
 			className="flex items-center gap-2"
@@ -50,6 +42,7 @@ export function ConfirmEmail({ email, canSend }: { email: string; canSend: boole
 				if (/^\d{6}$/.test(code)) confirm.mutate()
 			}}
 		>
+			<StateWord tone="warn">Not confirmed</StateWord>
 			<Input
 				aria-label="Code from the email"
 				inputMode="numeric"
@@ -64,7 +57,7 @@ export function ConfirmEmail({ email, canSend }: { email: string; canSend: boole
 				Confirm
 			</Button>
 			<Button size="sm" type="button" variant="ghost" disabled={send.isPending} onClick={() => send.mutate()}>
-				Send again
+				Send code
 			</Button>
 		</form>
 	)
