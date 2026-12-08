@@ -139,8 +139,14 @@ func SQLImage(image string) bool {
 // path segment without tag. Exact names only: postgres-exporter or
 // pgbouncer hold no database.
 func PGImage(image string) bool {
+	// Supabase's image is named postgres, but its postgres role is not a
+	// superuser, so a dump of it may be refused (#1561 item 5): it is copied
+	// as files, as before, with the copied-while-running note.
+	if strings.Contains(strings.ToLower(image), "supabase/postgres") {
+		return false
+	}
 	switch imageName(image) {
-	case "postgres", "postgresql", "postgis", "pgvector", "timescaledb", "timescaledb-ha":
+	case "postgres", "postgresql", "postgresql-repmgr", "postgis", "pgvector", "timescaledb", "timescaledb-ha":
 		return true
 	}
 	return false

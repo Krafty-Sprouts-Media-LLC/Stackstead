@@ -205,6 +205,7 @@ func TestPGImage(t *testing.T) {
 		"postgres": true, "postgres:17-alpine": true, "docker.io/library/postgres:18": true, "bitnami/postgresql:16": true,
 		"postgis/postgis:17-3.5": true, "pgvector/pgvector:pg18": true, "timescale/timescaledb:latest-pg17": true,
 		"timescale/timescaledb-ha:pg17": true, "postgres@sha256:abc": true,
+		"bitnami/postgresql-repmgr:17": true, "supabase/postgres:15.8.1": false, "public.ecr.aws/supabase/postgres:17": false,
 		"prometheuscommunity/postgres-exporter": false, "edoburu/pgbouncer": false, "mariadb": false, "": false,
 	} {
 		if got := proto.PGImage(image); got != want {

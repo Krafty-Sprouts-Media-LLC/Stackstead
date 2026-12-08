@@ -84,6 +84,9 @@ type Scheduler struct {
 	recMu   sync.Mutex
 	recNext map[uuid.UUID]time.Time
 	recSaid map[uuid.UUID]string // what the last failed reconcile of a storage said
+	// withheld holds the runs whose PostgreSQL dump was not asked of an old
+	// helper (#1561 item 1), as job decided it.
+	withheld sync.Map
 }
 
 // NewScheduler makes the scheduler; "Back up now" kicks it.
@@ -530,6 +533,7 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 			var v string
 			if err := s.d.Pool.QueryRow(ctx, `select coalesce(agent_version, '') from servers where id = $1`, r.ServerID).Scan(&v); err != nil || !helperDumpsPostgres(v) {
 				b.Dump = nil
+				s.withheld.Store(r.ID, true)
 			}
 		}
 	case PartDatabase:
@@ -559,6 +563,7 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 			s.d.late(ctx, r.WorkspaceID, r.ServiceID, name, c[0].LastOK)
 		}
 	}
+	defer s.withheld.Delete(r.ID)
 	j, _, err := s.job(ctx, r)
 	if err != nil {
 		fail(sentence(err))
@@ -610,6 +615,15 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 		s.d.logf("backups: run %s: the bucket map was not written: %s", r.ID, res.Backup.MapError)
 	}
 	dumped := ""
+	if _, withheld := s.withheld.Load(r.ID); withheld && j.Backup != nil && j.Backup.Dump == nil {
+		// A PostgreSQL app part on a helper older than 1.11 was copied as
+		// files, as before (#1559): it says so, and to update the helper,
+		// as a MySQL part on a helper too old to dump does (#1561 item 1).
+		dumped = DumpMissing
+		if _, err := s.d.Pool.Exec(ctx, `update backup_runs set dump = $2 where id = $1`, r.ID, dumped); err != nil {
+			s.d.logf("backups: could not record the dump of run %s: %v", r.ID, err)
+		}
+	}
 	if j.Backup != nil && j.Backup.Dump != nil {
 		// What the helper did about the dump it was asked for (#1428); an
 		// older helper says nothing, and Coverage then says the copy may
