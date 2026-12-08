@@ -150,3 +150,65 @@ func TestBackupVolumesDumpAccessDeniedSaysWhatToDo(t *testing.T) {
 		t.Fatalf("ok %v: %q", res.OK, res.Message)
 	}
 }
+
+// #1559: a PostgreSQL app part is dumped in its own container with
+// pg_dumpall (or pg_dump), password read inside it, before its files.
+func TestBackupVolumesDumpsPostgresFirst(t *testing.T) {
+	h := newHelperWorld(t)
+	h.d.containers["ss-app-db-1"] = &proto.ContainerState{Name: "ss-app-db-1", ServiceID: "svc1", State: "running"}
+	h.d.execOut = func([]string) (string, bool) { return "", true }
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"volumes"}, Volumes: []string{"ss-vol-a-data"},
+		Tags: []string{"service:svc1", "run:r1"}, Dump: &proto.VolumeDump{Engine: "postgres", Path: "/var/lib/postgresql/data"}})
+	if !res.OK || res.Backup.Dumped != proto.DumpedDump {
+		t.Fatalf("ok %v, dumped %q: %s", res.OK, res.Backup.Dumped, res.Message)
+	}
+	cmd := h.d.findExec("pg_dumpall")
+	if cmd == nil || cmd[0] != "sh" || cmd[len(cmd)-1] != "/var/lib/postgresql/data" {
+		t.Fatalf("dump command = %q", cmd)
+	}
+	script := cmd[2]
+	for _, want := range []string{"pg_dump ", "rolsuper", "dump complete", proto.DumpFile, "POSTGRES_PASSWORD", "POSTGRESQL_POSTGRES_PASSWORD", "_FILE", "PGPASSWORD", "not enough free disk", "127.0.0.1"} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("the dump script lacks %q", want)
+		}
+	}
+	if strings.Contains(script, "--password") || strings.Contains(script, "mariadb-dump") {
+		t.Fatal("the postgres dump script is wrong")
+	}
+	if len(h.f.find("backup")) != 1 {
+		t.Fatalf("%d copies, want 1", len(h.f.find("backup")))
+	}
+}
+
+// A refused password says what to do, as for MySQL.
+func TestBackupVolumesPostgresPasswordSaysWhatToDo(t *testing.T) {
+	h := newHelperWorld(t)
+	h.d.containers["ss-app-db-1"] = &proto.ContainerState{Name: "ss-app-db-1", ServiceID: "svc1", State: "running"}
+	h.d.execErr = func(cmd []string) error {
+		if strings.Contains(strings.Join(cmd, " "), "pg_dumpall") {
+			return errors.New(`psql: error: connection to server at "127.0.0.1", port 5432 failed: FATAL:  password authentication failed for user "postgres"`)
+		}
+		return nil
+	}
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"volumes"}, Volumes: []string{"ss-vol-a-data"},
+		Tags: []string{"service:svc1", "run:r1"}, Dump: &proto.VolumeDump{Engine: "postgres", Path: "/var/lib/postgresql/data"}})
+	if res.OK || !strings.Contains(res.Message, "changed after the part first started") {
+		t.Fatalf("ok %v: %q", res.OK, res.Message)
+	}
+	if len(h.f.find("backup")) != 0 {
+		t.Fatal("the files were copied although the dump failed")
+	}
+}
+
+func TestPGImage(t *testing.T) {
+	for image, want := range map[string]bool{
+		"postgres": true, "postgres:17-alpine": true, "docker.io/library/postgres:18": true, "bitnami/postgresql:16": true,
+		"postgis/postgis:17-3.5": true, "pgvector/pgvector:pg18": true, "timescale/timescaledb:latest-pg17": true,
+		"timescale/timescaledb-ha:pg17": true, "postgres@sha256:abc": true,
+		"prometheuscommunity/postgres-exporter": false, "edoburu/pgbouncer": false, "mariadb": false, "": false,
+	} {
+		if got := proto.PGImage(image); got != want {
+			t.Errorf("PGImage(%q) = %v, want %v", image, got, want)
+		}
+	}
+}

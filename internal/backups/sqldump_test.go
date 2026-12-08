@@ -133,3 +133,84 @@ func TestUndoPointOfASQLPartAsksForNoDump(t *testing.T) {
 		t.Fatal("no undo point was taken")
 	}
 }
+
+// #1559: a PostgreSQL app part is dumped before its files too, at each
+// image's own data folder; dumped, it is Covered with no note.
+func TestPostgresAppPartIsDumpedBeforeItsFiles(t *testing.T) {
+	for image, p := range map[string]string{
+		"postgres":           "/var/lib/postgresql/data",
+		"pgvector/pgvector":  "/var/lib/postgresql",
+		"bitnami/postgresql": "/bitnami/postgresql",
+	} {
+		t.Run(image, func(t *testing.T) {
+			x := newSched(t)
+			id := sqlPart(t, x, "pg", image, p)
+			x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+				if j.Kind == proto.JobBackup && j.Backup.Parts[0] == "volumes" && j.Backup.Dump != nil {
+					return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{SnapshotIDs: map[string]string{"volumes": "a1b2c3d4"},
+						SQLite: true, LiveDB: "PostgreSQL", Dumped: proto.DumpedDump}}, true
+				}
+				return proto.JobResult{}, false
+			}
+			for i := range 4 {
+				x.tick(t, at(2, i))
+			}
+			b := volumesJob(x, id)
+			if b == nil || b.Dump == nil || b.Dump.Engine != "postgres" || b.Dump.Path != p {
+				t.Fatalf("the volumes job asks for no postgres dump: %+v", b)
+			}
+			c := x.coverage(t, id)
+			if c.Dump != backups.DumpDone || c.State != backups.StateCovered {
+				t.Fatalf("dump %q, state %q (%s), want dumped and covered", c.Dump, c.State, c.Reason)
+			}
+			if c.LiveDB != "" || c.SQLite {
+				t.Fatalf("a dumped part still carries the copied-while-running note: %q", c.LiveDB)
+			}
+		})
+	}
+}
+
+// A dumped PostgreSQL part whose volume also holds another engine's files
+// keeps that note: the dump made only PostgreSQL safe.
+func TestPostgresDumpKeepsAnotherEnginesNote(t *testing.T) {
+	x := newSched(t)
+	id := sqlPart(t, x, "pg", "postgres", "/var/lib/postgresql/data")
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup && j.Backup.Parts[0] == "volumes" {
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{SnapshotIDs: map[string]string{"volumes": "a1b2c3d4"},
+				SQLite: true, LiveDB: "MySQL", Dumped: proto.DumpedDump}}, true
+		}
+		return proto.JobResult{}, false
+	}
+	for i := range 4 {
+		x.tick(t, at(2, i))
+	}
+	if c := x.coverage(t, id); c.LiveDB != "MySQL" {
+		t.Fatalf("live db note = %q, want MySQL kept", c.LiveDB)
+	}
+}
+
+// Images that only look like PostgreSQL, or keep no data folder on a
+// volume, are not asked to dump.
+func TestPostgresLookalikesAreNotAskedToDump(t *testing.T) {
+	for name, c := range map[string][2]string{
+		"exporter":                  {"prometheuscommunity/postgres-exporter", "/var/lib/postgresql/data"},
+		"pgbouncer":                 {"edoburu/pgbouncer", "/var/lib/postgresql"},
+		"postgres without its data": {"postgres", "/backups"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := newSched(t)
+			id := sqlPart(t, x, "p", c[0], c[1])
+			for i := range 4 {
+				x.tick(t, at(2, i))
+			}
+			b := volumesJob(x, id)
+			if b == nil {
+				t.Fatal("no volumes backup was sent")
+			}
+			if b.Dump != nil {
+				t.Fatalf("asked to dump: %+v", b.Dump)
+			}
+		})
+	}
+}

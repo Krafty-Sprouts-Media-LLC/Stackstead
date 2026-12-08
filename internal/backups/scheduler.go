@@ -609,9 +609,10 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 			s.d.logf("backups: could not record the dump of run %s: %v", r.ID, err)
 		}
 	}
-	// A dumped (or stopped) MySQL or MariaDB part needs no "its files were
-	// copied while it ran" note: the dump is in the same restore point.
-	if safe := dumped == DumpDone || dumped == DumpStopped; (res.Backup.SQLite || res.Backup.LiveDB != "") && (!safe || res.Backup.LiveDB != "MySQL") {
+	// A dumped (or stopped) MySQL, MariaDB or PostgreSQL part needs no "its
+	// files were copied while it ran" note: the dump is in the same restore
+	// point.
+	if safe := dumped == DumpDone || dumped == DumpStopped; (res.Backup.SQLite || res.Backup.LiveDB != "") && (!safe || res.Backup.LiveDB != dumpedEngine(j.Backup.Dump)) {
 		engine := res.Backup.LiveDB
 		if engine == "" {
 			engine = "SQLite" // an older helper only says sqlite
@@ -958,19 +959,42 @@ func missedDatabases(b *proto.BackupJob, res *proto.BackupResult) []string {
 // sqlDataPaths are where the MySQL and MariaDB images keep their data.
 var sqlDataPaths = []string{"/var/lib/mysql", "/bitnami/mariadb", "/bitnami/mysql"}
 
+// pgDataPaths are where the PostgreSQL images keep their data: the
+// official image up to 17 (and those built on it), the official image
+// from 18 (its volume is one folder above the versioned data), Bitnami,
+// and timescaledb-ha.
+var pgDataPaths = []string{"/var/lib/postgresql/data", "/var/lib/postgresql", "/bitnami/postgresql", "/home/postgres/pgdata"}
+
 // dumpFirst is the dump a volumes backup of this part takes before its
-// files are copied (#1428): for a MySQL or MariaDB image run as an app
-// part, with its data folder on one of its volumes. Nil for anything else.
-// A database Stackstead runs is backed up by its own dump (its database
-// part), never as files.
+// files are copied: for a MySQL or MariaDB (#1428) or PostgreSQL (#1559)
+// image run as an app part, with its data folder on one of its volumes.
+// Nil for anything else. A database Stackstead runs is backed up by its
+// own dump (its database part), never as files.
 func dumpFirst(kind, image string, vols []services.Volume) *proto.VolumeDump {
-	if kind != "app" || !proto.SQLImage(image) {
+	if kind != "app" {
+		return nil
+	}
+	engine, paths := "", []string(nil)
+	switch {
+	case proto.SQLImage(image):
+		engine, paths = "mysql", sqlDataPaths
+	case proto.PGImage(image):
+		engine, paths = "postgres", pgDataPaths
+	default:
 		return nil
 	}
 	for _, v := range vols {
-		if !v.ReadOnly && slices.Contains(sqlDataPaths, v.Path) {
-			return &proto.VolumeDump{Engine: "mysql", Path: v.Path}
+		if !v.ReadOnly && slices.Contains(paths, v.Path) {
+			return &proto.VolumeDump{Engine: engine, Path: v.Path}
 		}
 	}
 	return nil
+}
+
+// dumpedEngine is the LiveDB name of the engine a dump made safe.
+func dumpedEngine(d *proto.VolumeDump) string {
+	if d != nil && d.Engine == "postgres" {
+		return "PostgreSQL"
+	}
+	return "MySQL"
 }

@@ -1,4 +1,5 @@
-// A MySQL or MariaDB app part's dump before its files are copied (#1428).
+// A MySQL or MariaDB (#1428) or PostgreSQL (#1559) app part's dump before
+// its files are copied.
 // Files copied while the server runs can catch it mid-write, so a restore
 // may not start; a dump taken in one transaction always loads. The dump is
 // written into the data folder itself (proto.DumpFile), so it is in the
@@ -84,7 +85,13 @@ func (r *Reconciler) dumpBeforeCopy(ctx context.Context, b *proto.BackupJob) (st
 	if d == nil {
 		return "", nil
 	}
-	if d.Engine != "mysql" {
+	script := ""
+	switch d.Engine {
+	case "mysql":
+		script = sqlDumpScript
+	case "postgres":
+		script = pgDumpScript
+	default:
 		return "", fmt.Errorf("this helper cannot dump a %q database; update it", d.Engine)
 	}
 	if !path.IsAbs(d.Path) || path.Clean(d.Path) != d.Path || strings.ContainsAny(d.Path, "\n\x00") {
@@ -101,7 +108,7 @@ func (r *Reconciler) dumpBeforeCopy(ctx context.Context, b *proto.BackupJob) (st
 		}
 		return "", err
 	}
-	stderr, err := ex.ExecIn(ctx, name, []string{"sh", "-c", sqlDumpScript, "sh", d.Path}, nil, io.Discard)
+	stderr, err := ex.ExecIn(ctx, name, []string{"sh", "-c", script, "sh", d.Path}, nil, io.Discard)
 	if err != nil {
 		if msg := strings.TrimSpace(stderr); msg != "" {
 			return "", errors.New(dumpWhy(lastLine(msg)))
@@ -115,7 +122,7 @@ func (r *Reconciler) dumpBeforeCopy(ctx context.Context, b *proto.BackupJob) (st
 // read their password variables only when the data folder is first made,
 // so a password changed since (in phpMyAdmin, say) no longer matches them.
 func dumpWhy(msg string) string {
-	if strings.Contains(msg, "Access denied") {
+	if strings.Contains(msg, "Access denied") || strings.Contains(msg, "password authentication failed") {
 		return msg + ". The password in this part's variables no longer opens its database: it was probably changed after the part first started. Set the variable to the current password."
 	}
 	return msg
