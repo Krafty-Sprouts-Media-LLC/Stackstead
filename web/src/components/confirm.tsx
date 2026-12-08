@@ -5,7 +5,7 @@
 // if the action fails, instead of closing as if it had worked.
 import { type ReactNode, useRef, useState } from 'react'
 import { FormError } from '@/auth/layout'
-import { copy } from '@/components/copy'
+import { copyQuietly } from '@/components/copy'
 import { Glyph } from '@/components/glyph'
 import {
 	AlertDialog,
@@ -65,13 +65,13 @@ export function Confirm({
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
 	const ok = !typed || text.trim() === typed
-	// "Copied" shows briefly after the name is clicked (#1615).
-	const [copied, setCopied] = useState(false)
-	const copyName = () => {
+	// What the click on the name did, shown briefly (#1615): the line says
+	// so itself, once, and only as the copy went.
+	const [copied, setCopied] = useState<'yes' | 'no' | ''>('')
+	const copyName = async () => {
 		if (!typed) return
-		copy(typed)
-		setCopied(true)
-		setTimeout(() => setCopied(false), 1500)
+		setCopied((await copyQuietly(typed)) ? 'yes' : 'no')
+		setTimeout(() => setCopied(''), 1500)
 	}
 	const close = (o: boolean) => {
 		if (!o) {
@@ -118,8 +118,15 @@ export function Confirm({
 								</span>{' '}
 								to confirm
 							</label>
-							<span role="status" className="text-note text-ok-ink">
-								{copied ? 'Copied' : ''}
+							<span
+								role="status"
+								className={cn('text-note', copied === 'no' ? 'text-warn-ink' : 'text-ok-ink')}
+							>
+								{copied === 'yes'
+									? 'Copied'
+									: copied === 'no'
+										? 'Could not copy. Select it and copy it yourself.'
+										: ''}
 							</span>
 						</div>
 						<Input

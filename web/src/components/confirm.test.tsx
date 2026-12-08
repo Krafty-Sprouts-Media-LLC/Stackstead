@@ -41,4 +41,15 @@ describe('Confirm, the typed name', () => {
 		await user.keyboard('{Enter}')
 		expect(await navigator.clipboard.readText()).toBe('wheelsinquirer')
 	})
+
+	// Over plain http there is no clipboard: it says so, and never "Copied".
+	it('says it could not copy when there is no clipboard, and never says Copied', async () => {
+		const user = userEvent.setup()
+		render(dialog())
+		vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue(undefined as unknown as Clipboard)
+		await user.click(screen.getByRole('button', { name: 'wheelsinquirer' }))
+		expect(await screen.findByText(/Could not copy/)).toBeInTheDocument()
+		expect(screen.queryByText('Copied')).not.toBeInTheDocument()
+		vi.restoreAllMocks()
+	})
 })
