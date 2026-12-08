@@ -53,7 +53,9 @@ func registerGiveAction(reg *actions.Registry) {
 				return actions.Result{}, err
 			}
 			return actions.Result{Output: UserGive{DatabaseID: db.ID, ServiceID: in.ServiceID}, Activity: activity.Entry{
-				Summary:    "Gave what " + user + " (" + app + "'s user) owns in " + db.Name + " to the data role, so a move's quiet time can stop its writes.",
+				// Written before the helper does the work, so it says what was
+				// started, never that it worked (#1395 item 4).
+				Summary:    "Started giving what " + user + " (" + app + "'s user) owns in " + db.Name + " to the data role, so a move's quiet time can stop its writes.",
 				TargetKind: "service", TargetID: db.ID.String(),
 			}}, nil
 		},
