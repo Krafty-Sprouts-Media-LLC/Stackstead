@@ -227,6 +227,9 @@ func Run(ctx context.Context, o RunOptions) error {
 	// A version that just replaced another must reach the control server
 	// within TrialPeriod, or the previous one comes back.
 	up := Updater{BinPath: o.BinPath, HTTP: httpClient(tlsCfg)}
+	if o.Reconciler != nil {
+		up.Held = o.Reconciler.MoveHold
+	}
 	trial := o.BinPath != "" && up.OnTrial()
 	connected := make(chan struct{}, 1)
 	restart := make(chan struct{})
@@ -243,6 +246,8 @@ func Run(ctx context.Context, o RunOptions) error {
 				if err := up.Restore(); err == nil {
 					close(restart)
 					cancelRun()
+				} else {
+					o.Logf("Could not go back to the previous version: %v", err)
 				}
 			case <-ctx.Done():
 			}

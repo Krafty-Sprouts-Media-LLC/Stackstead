@@ -81,3 +81,34 @@ func TestUpdate_GuardRestoresPrevious(t *testing.T) {
 		t.Fatal("the previous version was kept after the new one connected")
 	}
 }
+
+// TestUpdate_HeldKeepsTheVersion: while a move holds the server, neither an
+// update nor a going back changes the helper (#1408 item 6).
+func TestUpdate_HeldKeepsTheVersion(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "stackstead-agent")
+	_ = os.WriteFile(bin, []byte("new helper"), 0o755)
+	_ = os.WriteFile(bin+".previous", []byte("old helper"), 0o755)
+	why := "A move holds this server."
+	u := agent.Updater{BinPath: bin, HTTP: http.DefaultClient, Held: func() string { return why }}
+	err := u.Install(context.Background(), proto.Update{Version: "v9", URL: binaryServer(t, "newer"), SHA256: sum("newer")})
+	if err == nil || err.Error() != why {
+		t.Fatalf("Install while held = %v", err)
+	}
+	if err := u.Restore(); err == nil || err.Error() != why {
+		t.Fatalf("Restore while held = %v", err)
+	}
+	if b, _ := os.ReadFile(bin); string(b) != "new helper" {
+		t.Fatalf("the helper changed while held: %q", b)
+	}
+	if !u.OnTrial() {
+		t.Fatal("the previous version was dropped while held")
+	}
+	why = ""
+	if err := u.Restore(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(bin); string(b) != "old helper" {
+		t.Fatalf("after the hold, helper = %q", b)
+	}
+}

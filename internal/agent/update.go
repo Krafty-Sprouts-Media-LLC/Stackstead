@@ -32,11 +32,18 @@ var ErrRestart = errors.New("the helper is restarting to finish an update")
 type Updater struct {
 	BinPath string
 	HTTP    *http.Client
+	// Held, when set, says why the helper must keep its version now: an
+	// update or a going back in the middle of a move could leave a helper
+	// that knows nothing of it (#1408 item 6). Empty when it may change.
+	Held func() string
 }
 
 // Install downloads the version, checks it, and puts it in place, keeping
 // the current one as .previous.
 func (u Updater) Install(ctx context.Context, up proto.Update) error {
+	if why := u.held(); why != "" {
+		return errors.New(why)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, up.URL, nil)
@@ -92,8 +99,20 @@ func (u Updater) OnTrial() bool {
 	return err == nil
 }
 
-// Restore puts the previous version back.
-func (u Updater) Restore() error { return os.Rename(u.BinPath+".previous", u.BinPath) }
+// Restore puts the previous version back, unless the helper is held.
+func (u Updater) Restore() error {
+	if why := u.held(); why != "" {
+		return errors.New(why)
+	}
+	return os.Rename(u.BinPath+".previous", u.BinPath)
+}
+
+func (u Updater) held() string {
+	if u.Held == nil {
+		return ""
+	}
+	return u.Held()
+}
 
 // Confirm keeps this version: it reached the control server.
 func (u Updater) Confirm() { _ = os.Remove(u.BinPath + ".previous") }

@@ -942,3 +942,16 @@ func (r *Reconciler) healIfUndone(ctx context.Context) {
 		r.Logf("Starting the parts again after the quiet time: %v", err)
 	}
 }
+
+// MoveHold says why the helper keeps its version now: while a move holds
+// this server, or its record is damaged, only this version is sure to know
+// it, keep its parts quiet and answer "move end" (#1408 item 6). Empty when
+// no move holds it.
+func (r *Reconciler) MoveHold() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.leaseDamaged == "" && (r.leaseView == nil || r.leaseView.state.Ended) {
+		return ""
+	}
+	return "A move holds this server, so the helper keeps its version until the move ends."
+}
