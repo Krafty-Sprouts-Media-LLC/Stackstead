@@ -137,10 +137,19 @@ export interface BackupRun {
 	finishedAt: string | null
 }
 
+/** A server on the key panel: holding the key, or waiting for it. */
+export interface KeyServer {
+	id: string
+	name: string
+	online: boolean
+	/** A waiting server's own public key (base64), to wrap the key from the kit to (#1629). */
+	publicKey?: string
+}
+
 export interface KeyState {
 	made: boolean
-	holding: { id: string; name: string }[]
-	waiting: { id: string; name: string }[]
+	holding: KeyServer[]
+	waiting: KeyServer[]
 }
 
 // A change of the workspace's backup key (#251).
