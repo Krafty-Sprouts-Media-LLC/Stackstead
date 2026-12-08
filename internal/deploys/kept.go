@@ -10,7 +10,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
-// keptConverted names, of ids, the MariaDB/MySQL app parts that became a
+// KeptConverted names, of ids, the MariaDB/MySQL app parts that became a
 // managed database and are kept held stopped for their backups (#1532,
 // #1535), with the managed database each became. Such a part does not run
 // again (#1558): the apps' variables name the new database, so it would
@@ -18,14 +18,13 @@ import (
 // the managed database. A rollback to its settings from before the
 // conversion would start it, as they hold no "paused". One a person
 // started again on purpose (no longer held) is theirs, and deploys.
-func keptConverted(ctx context.Context, q db.Querier, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+func KeptConverted(ctx context.Context, q db.Querier, ids []uuid.UUID) (map[uuid.UUID]string, error) {
 	out := map[uuid.UUID]string{}
 	if len(ids) == 0 {
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `select s.id, coalesce(c.detail->>'newName', '') from services s
-		join mysql_conversions c on c.workspace_id = s.workspace_id and c.kind = 'convert' and c.state = 'passed'
-			and c.detail->>'part' = s.id::text
+		join mysql_conversions c on c.part_id = s.id and c.workspace_id = s.workspace_id and c.kind = 'convert' and c.state = 'passed'
 		where s.id = any($1) and coalesce((s.settings->>'paused')::boolean, false)`, ids)
 	if err != nil {
 		return nil, err
@@ -59,7 +58,7 @@ func refuseKeptDirect(ctx context.Context, q db.Querier, req Request) error {
 	if req.ServiceID == nil {
 		return nil
 	}
-	kept, err := keptConverted(ctx, q, []uuid.UUID{*req.ServiceID})
+	kept, err := KeptConverted(ctx, q, []uuid.UUID{*req.ServiceID})
 	if err != nil {
 		return err
 	}
@@ -81,7 +80,7 @@ func leaveKeptOut(ctx context.Context, q db.Querier, svcs []services.Service) ([
 	for _, s := range svcs {
 		ids = append(ids, s.ID)
 	}
-	kept, err := keptConverted(ctx, q, ids)
+	kept, err := KeptConverted(ctx, q, ids)
 	if err != nil || len(kept) == 0 {
 		return svcs, err
 	}
