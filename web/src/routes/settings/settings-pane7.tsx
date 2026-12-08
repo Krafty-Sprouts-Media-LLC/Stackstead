@@ -217,7 +217,8 @@ export function SettingsPane7({
 						aria-label="Groups"
 						data-v7="s7-things"
 						className={cn(
-							'mt-2 grid gap-px border-t border-line pt-3.5 transition-opacity duration-200',
+							// Narrow, the groups go (redesign/v7 .s7-gs under 1100px; #1508 item 2): the page scrolls through them.
+							'mt-2 grid gap-px border-t border-line pt-3.5 transition-opacity duration-200 max-lg:hidden',
 							wide && 'opacity-50',
 						)}
 					>

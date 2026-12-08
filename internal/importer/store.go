@@ -102,6 +102,10 @@ type Deps struct {
 	// move into an app does not name those as missing (#440); nil counts
 	// only the variables set on the app.
 	Automatic Automatic
+	// MayDeployServer refuses a target the apps may not go on: the control
+	// server's own machine unless an instance admin allowed it (#1462). It is
+	// asked before anything is copied there; nil asks nothing.
+	MayDeployServer func(ctx context.Context, q dbq.Querier, server uuid.UUID) error
 }
 
 func (d Deps) client() *http.Client {

@@ -603,9 +603,17 @@ func takesAlong(req Request) bool {
 // request as it will run and the parts the deployment covers.
 func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID, Request, []uuid.UUID, error) {
 	var q db.Querier = tx
+	// A converted part kept for its backups never runs again (#1558):
+	// asked of itself it is refused, in a wider deploy it is left out.
+	if err := refuseKeptDirect(ctx, q, req); err != nil {
+		return uuid.Nil, req, nil, err
+	}
 	req = withGroup(ctx, q, req)
 	svcs, envID, err := targets(ctx, q, req)
 	if err != nil {
+		return uuid.Nil, req, nil, err
+	}
+	if svcs, err = leaveKeptOut(ctx, q, svcs); err != nil {
 		return uuid.Nil, req, nil, err
 	}
 	if takesAlong(req) {
@@ -683,16 +691,34 @@ func (e *Engine) controlApps(ctx context.Context, q db.Querier, env uuid.UUID) e
 		return nil
 	}
 	var server uuid.UUID
-	var name string
-	var allowed bool
-	err := q.QueryRow(ctx, `select s.id, s.name, s.control_apps from environments e join servers s on s.id = e.server_id where e.id = $1`, env).Scan(&server, &name, &allowed)
+	err := q.QueryRow(ctx, `select server_id from environments where id = $1 and server_id is not null`, env).Scan(&server)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // no server yet: other checks say so
 	}
 	if err != nil {
 		return err
 	}
-	if allowed || !e.d.ControlMachine(server) {
+	return e.MayDeployServer(ctx, q, server)
+}
+
+// MayDeployServer is the same refusal for a server an app would be put on
+// another way than a deploy: moved there, imported there, or a deleted app
+// restored there (#1462). nil, or why not, in words for the person.
+func (e *Engine) MayDeployServer(ctx context.Context, q db.Querier, server uuid.UUID) error {
+	if e.d.ControlMachine == nil {
+		return nil
+	}
+	var name string
+	var allowed, marked bool
+	err := q.QueryRow(ctx, `select name, control_apps, control_machine from servers where id = $1`, server).Scan(&name, &allowed, &marked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// marked: its helper said so once; it stays so while it is offline (#1462).
+	if allowed || !marked && !e.d.ControlMachine(server) {
 		return nil
 	}
 	return actions.Invalid(name + " is the machine the control server itself runs on. An app deployed there runs beside the control server and everything it keeps, so an instance admin must allow it first: Servers, " + name + ", Settings, Apps on this machine.")
@@ -826,6 +852,37 @@ func (e *Engine) waitForMove(ctx context.Context, ids []uuid.UUID, said func(mov
 		case <-time.After(time.Duration(moveWaitEvery.Load())):
 		}
 	}
+}
+
+// claim marks a queued deployment running, under a share lock on its
+// environment's row: a move's start takes that row for update and checks
+// for deploys in the same transaction (backups.startMove, #1546), so the
+// two never pass each other. The move is looked for in a statement after
+// the lock, whose snapshot sees a move that committed while it waited.
+// moving says a move holds the environment (not claimed); claimed false
+// with moving false is a deployment replaced or cancelled meanwhile.
+func (e *Engine) claim(ctx context.Context, d Deployment) (moving, claimed bool, err error) {
+	tx, err := e.d.Pool.Begin(ctx)
+	if err != nil {
+		return false, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `select 1 from environments where id = $1 for share`, d.EnvironmentID); err != nil {
+		return false, false, err
+	}
+	l, err := moves.OfEnv(ctx, tx, d.EnvironmentID)
+	if err != nil {
+		return false, false, err
+	}
+	if l != nil {
+		return true, false, nil
+	}
+	tag, err := tx.Exec(ctx, `update deployments set status = 'running', started_at = coalesce(started_at, now())
+		where workspace_id = $1 and id = $2 and status = 'queued'`, d.WorkspaceID, d.ID)
+	if err != nil {
+		return false, false, err
+	}
+	return false, tag.RowsAffected() == 1, tx.Commit(ctx)
 }
 
 // waitWords is what a deploy held by a move says while it waits.
@@ -1002,15 +1059,31 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 		defer release()
 	}
 	// Claimed only if still queued: one replaced or cancelled while it
-	// waited stays as it is.
-	tag, err := e.d.Pool.Exec(bg, `update deployments set status = 'running', started_at = coalesce(started_at, now())
-		where workspace_id = $1 and id = $2 and status = 'queued'`, d.WorkspaceID, id)
-	if err != nil || tag.RowsAffected() == 0 {
-		if err != nil {
-			e.d.Logf("deployment %s: %v", id, err)
+	// waited stays as it is. And only while no move holds its environment,
+	// under the lock a move's start takes (#1546): a move that began after
+	// waitForMove looked is waited for now.
+	for {
+		moving, claimed, err := e.claim(bg, d)
+		if err != nil || !moving && !claimed {
+			if err != nil {
+				e.d.Logf("deployment %s: %v", id, err)
+				// Not left queued: a queued deploy would hold back every
+				// move of its environment (review of #1548).
+				_, _ = e.d.Pool.Exec(bg, `update deployments set status = 'failed', reason = $3, finished_at = now()
+					where workspace_id = $1 and id = $2 and status = 'queued'`, d.WorkspaceID, id,
+					"This deploy could not start (the database did not answer); nothing changed. Deploy again.")
+			}
+			r.reportCancel(bg, "This deploy was replaced or cancelled before it started.")
+			return
 		}
-		r.reportCancel(bg, "This deploy was replaced or cancelled before it started.")
-		return
+		if claimed {
+			break
+		}
+		if err := e.waitForMove(ctx, d.ServiceIDs, func(l moves.Lock) { r.trigger(OutcomeQueued, waitWords(l)) }); err != nil {
+			reason, _ := stopReason(ctx, err)
+			r.reportCancel(bg, reason)
+			return
+		}
 	}
 	err = r.steps(ctx)
 	var se stepError
@@ -1238,6 +1311,19 @@ func (e *Engine) Check(ctx context.Context, req Request) ([]Problem, error) {
 	svcs, _, err := targets(ctx, e.d.Pool, withGroup(ctx, e.d.Pool, req))
 	if err != nil {
 		return nil, err
+	}
+	// The control server's own machine, as create refuses it: said here so
+	// the dialog never looks clear and then refuses (#1462 item 3).
+	if len(svcs) > 0 {
+		var inv *actions.InvalidError
+		if err := e.controlApps(ctx, e.d.Pool, svcs[0].EnvironmentID); errors.As(err, &inv) {
+			// Said in the dialog's three parts: what, why it matters, what to do.
+			what, todo, _ := strings.Cut(inv.Message, ", so an instance admin must allow it first: ")
+			return []Problem{{What: what + ".", Matters: "Nothing is deployed there until an instance admin allows apps on it.",
+				ToDo: "An instance admin allows it in " + strings.TrimSuffix(todo, ".") + "."}}, nil
+		} else if err != nil {
+			return nil, err
+		}
 	}
 	if req.IncludeStaged && req.rollback == nil {
 		more, err := newLinkedDatabases(ctx, e.d.Pool, req.WorkspaceID, svcs)

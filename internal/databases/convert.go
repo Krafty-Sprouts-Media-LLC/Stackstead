@@ -108,6 +108,16 @@ type ConvertDetail struct {
 	SuperReadOnly string   `json:"superReadOnly,omitempty"`
 	Switched      bool     `json:"switched,omitempty"`
 	OldVolumes    []string `json:"oldVolumes,omitempty"`
+	// WritableLeft is an undo whose Writable job did not succeed: the old
+	// part may be held stopped or read-only, and the control server asks
+	// again every round until it does (#1463 item 41).
+	WritableLeft bool `json:"writableLeft,omitempty"`
+	// WritableTries, WritableNext and WritableSaid pace the retries (backing
+	// off to an hour) and say once in Activity that it is still not
+	// writable.
+	WritableTries int       `json:"writableTries,omitempty"`
+	WritableNext  time.Time `json:"writableNext,omitempty"`
+	WritableSaid  bool      `json:"writableSaid,omitempty"`
 }
 
 // ConvertStart is a conversion the action recorded, to run once saved.
@@ -429,6 +439,18 @@ func registerConvertActions(reg *actions.Registry, box *secrets.Box) {
 					return actions.Result{}, actions.Invalid(name + " is not an app of " + s.Name + "'s environment.")
 				}
 				det.Apps, det.AppNames = append(det.Apps, id), append(det.AppNames, name)
+			}
+			// An earlier undo that has not made it writable yet is still
+			// being retried: a new conversion would read the wrong
+			// read-only values, and the retry could release this one's hold
+			// mid-run (review of #1540).
+			var pending bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from mysql_conversions where part_id = $1 and state = 'failed'
+				and coalesce((detail->>'writableLeft')::boolean, false))`, s.ID).Scan(&pending); err != nil {
+				return actions.Result{}, err
+			}
+			if pending {
+				return actions.Result{}, actions.Invalid(s.Name + "'s last conversion was undone, but it has not been made writable again yet. Stackstead keeps trying; start again once Activity says it is writable.")
 			}
 			id := uuid.Must(uuid.NewV7())
 			if _, err := tx.Exec(ctx, `insert into mysql_conversions (id, workspace_id, part_id, part_name, state, detail, started_by)

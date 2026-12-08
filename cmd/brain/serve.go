@@ -575,7 +575,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	go uptime.Run(runCtx, pool, &uptime.Prober{Pool: pool, Alerts: alertEngine, Gate: gate, Cause: rules.SiteCause}, logf)
 	moveChecker := &movecheck.Checker{Pool: pool, Jobs: engine, Hello: hub.Hello}
 	backupDeps := &backups.Deps{Pool: pool, Box: box, Jobs: engine, Online: hub.Connected, Now: time.Now, Logf: logf,
-		Notify: &alerts.Backups{E: alertEngine}, Actual: engine.Actual, CopyImage: engine.CopyRunning, MayDeploy: engine.MayDeploy,
+		Notify: &alerts.Backups{E: alertEngine}, Actual: engine.Actual, CopyImage: engine.CopyRunning, MayDeploy: engine.MayDeploy, MayDeployServer: engine.MayDeployServer,
 		CheckMove: moveChecker.Check, MoveStorageOK: moveChecker.StorageOK, SyncDNS: func(context.Context) { certs.SyncSoon() },
 		Push: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) },
 		Deploy: func(ctx context.Context, ws uuid.UUID, actor actions.Actor, ids []uuid.UUID) error {
@@ -627,6 +627,22 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	go func() {
 		dbUpgrades.CleanLeftovers(runCtx)
 		dbUpgrades.Run(runCtx)
+	}()
+	// An undone conversion whose old part could not be made writable is
+	// asked again every minute: its apps wait on it (#1463 item 41).
+	go func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-t.C:
+			}
+			if err := backupDeps.RetryWritable(runCtx); err != nil {
+				logf("managed database conversions: %v", err)
+			}
+		}
 	}()
 	// Make it a managed database (#96): a conversion a restart cut short is
 	// undone (or finished, once switched); old parts go after 30 days.

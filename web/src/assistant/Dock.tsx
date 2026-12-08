@@ -19,6 +19,7 @@ import {
 	MODEL_NAMES,
 	type Receipt,
 } from '@/api/assistant'
+import { lookedAt } from '@/api/mcp'
 import { Markdown } from '@/components/markdown'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -76,10 +77,10 @@ function nextMonth(now = new Date()): string {
 	return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
 }
 
+/** A look in words ("Booking-api's logs: answered"), never the tool's own name (#402). */
 function receiptLine(r: Receipt): string {
-	const what = r.targetKind ? ` (${r.targetKind})` : ''
-	if (r.proposal) return `${r.tool}${what}: suggested, nothing changed`
-	return `${r.tool}${what}: ${r.result || 'looking'}`
+	if (r.proposal) return 'A change: suggested, nothing changed'
+	return `${lookedAt({ tool: r.tool, target: r.target ?? '' })}: ${r.result || 'looking'}`
 }
 
 function Receipts({ list, running }: { list: Receipt[]; running: boolean }) {
@@ -94,9 +95,7 @@ function Receipts({ list, running }: { list: Receipt[]; running: boolean }) {
 			<ul className="mt-1.5 list-disc pl-4.5 text-ink-2">
 				{list.map((r, i) => (
 					// biome-ignore lint/suspicious/noArrayIndexKey: receipts only grow, in order
-					<li key={i} className="font-mono text-tag">
-						{receiptLine(r)}
-					</li>
+					<li key={i}>{receiptLine(r)}</li>
 				))}
 			</ul>
 		</details>

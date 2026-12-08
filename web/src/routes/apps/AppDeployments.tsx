@@ -7,7 +7,8 @@
 // back with what changes, Every step and log), or under its row when the page
 // is narrower than the split.
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useRouterState } from '@tanstack/react-router'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Environment, Project } from '@/api/apps'
 import { serviceQuery } from '@/api/apps'
@@ -665,6 +666,18 @@ export function AppDeployments({
 	const all = useQuery({ ...appDeploysQuery(w.id, env?.id ?? '', 'all', EVERY_PART), enabled: !!env })
 	const list = q.data ?? []
 	const everything = all.data ?? list
+	// ?roll=<deploy> (the assistant's roll back card): that deploy is chosen and
+	// its Roll back question opens, once. The person still answers it.
+	const rollTo = useRouterState({ select: (s) => (s.location.search as { roll?: string }).roll })
+	const asked = useRef('')
+	useEffect(() => {
+		if (!rollTo || asked.current === rollTo) return
+		const e = (q.data ?? []).find((x) => x.id === rollTo)
+		if (!e) return
+		asked.current = rollTo
+		setPick(e.id)
+		if (canDeploy && canRollBack(e)) setConfirmId(e.id)
+	}, [rollTo, q.data, canDeploy])
 	const live = everything.find((e) => e.live)
 	const going = everything.some(isGoing)
 	const names = new Map((env?.services ?? []).map((s) => [s.id, s.name]))

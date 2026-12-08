@@ -137,7 +137,8 @@ func (c *Checker) Check(ctx context.Context, ws, env, to uuid.UUID) (Report, err
 	}
 	r.From = *from
 	var removed bool
-	err = c.Pool.QueryRow(ctx, `select name, removed_at is not null from servers where workspace_id = $1 and id = $2`, ws, to).Scan(&r.ToName, &removed)
+	var toIP string
+	err = c.Pool.QueryRow(ctx, `select name, removed_at is not null, coalesce(public_ip, '') from servers where workspace_id = $1 and id = $2`, ws, to).Scan(&r.ToName, &removed, &toIP)
 	if errors.Is(err, pgx.ErrNoRows) || removed {
 		return r, ErrNotFound
 	}
@@ -169,6 +170,14 @@ func (c *Checker) Check(ctx context.Context, ws, env, to uuid.UUID) (Report, err
 		// A's helper holds the quiet time as a lease, and forwards the
 		// addresses after the switch (#546).
 		refuse("Update " + r.FromName + "'s helper first: it is older than moving apps.")
+	}
+
+	// A forwards visitors to B's public address after the switch
+	// (domains.MoveForwards). Without one there is nowhere to send them: a
+	// warning, not a refusal, as B may be reached another way (#1434 item 2).
+	if net.ParseIP(toIP) == nil {
+		r.Warnings = append(r.Warnings, r.ToName+" has no public address, so "+r.FromName+" cannot forward visitors to it after the switch. "+
+			"Visitors whose DNS still points at "+r.FromName+" reach no app until it points at "+r.ToName+".")
 	}
 
 	// Room on B.
@@ -281,6 +290,11 @@ func (c *Checker) room(ctx context.Context, ws, env, to uuid.UUID, parts []part,
 		r.DiskKnown, r.FreeDisk = true, max(*diskTotal-*diskUsed, 0)
 	}
 	r.Fits = r.NeedMemory <= r.FreeMemory && (!r.DiskKnown || r.NeedDisk <= r.FreeDisk)
+	// Not checked is said, not passed over (#1395 item 3).
+	if !r.DiskKnown && r.NeedDisk > 0 {
+		r.Warnings = append(r.Warnings, "Stackstead does not know yet how much disk "+r.ToName+" has free (its helper has not reported it), so the room for about "+
+			Size(r.NeedDisk)+" of data was not checked. Backups are compressed, so the data may need more. Check "+r.ToName+"'s disk first.")
+	}
 	return nil
 }
 
@@ -398,8 +412,19 @@ func (c *Checker) onServer(ctx context.Context, ws, server uuid.UUID, ip, endpoi
 		return false, nil
 	}
 	serverIP := net.ParseIP(ip)
+	// Reached only on A itself: a loopback address, localhost, or a name
+	// with no dot (a container's name on A's network, "minio:9000"). B
+	// could not read it, and A would hold both copies (#1395 item 2). A
+	// private address may be a storage on a network A and B share, and is
+	// judged as before.
 	if a := net.ParseIP(host); a != nil {
+		if a.IsLoopback() {
+			return true, nil
+		}
 		return serverIP != nil && a.Equal(serverIP), nil
+	}
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || !strings.Contains(host, ".") {
+		return true, nil
 	}
 	var served bool
 	if err := c.Pool.QueryRow(ctx, `select exists (select 1 from domains d join services s on s.id = d.service_id

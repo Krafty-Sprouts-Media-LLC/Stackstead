@@ -67,21 +67,10 @@ func (d *Deps) chooseMove(ctx context.Context, id uuid.UUID, byHand *time.Time, 
 	}
 	d.stopLease(id)
 	d.moving.Delete(id)
-	// Neither server runs the app now: B's state leaves the environment
-	// out, and A's never had it since the switch.
-	for _, s := range []uuid.UUID{m.to, m.from} {
-		if d.Push != nil {
-			if err := d.Push(ctx, s); err != nil {
-				d.logf("backups: move %s: stopping the app while the owner chooses: %v", id, err)
-			}
-		}
-	}
 	ws := m.ws
 	_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "move.choose",
 		TargetKind: "environment", TargetID: m.env.String(), Summary: msg})
-	if n, ok := d.Notify.(MoveNotifier); ok {
-		n.MoveChoose(ctx, m.ws, m.env, m.app, msg, id.String(), m.to, m.toName)
-	}
+	d.sayChoose(ctx, m, msg)
 	if m.detail.Armed {
 		d.tellChooseOne(ctx, id) // tried again each round until A hears it
 	}
@@ -113,4 +102,71 @@ func (d *Deps) lockMove(ctx context.Context, tx pgx.Tx, ws, id uuid.UUID) (move,
 	}
 	m, err := loadMoveIn(ctx, tx, id)
 	return m, state, err
+}
+
+// sayChoose stops the app on both servers and tells the owners that the
+// move waits for their choice; once both pushes went through it is marked
+// (chooseSaid), and chooseLeft does it again each round until then
+// (#1467 item 4): a crash after the state change, or a failed push, must
+// not leave the owners untold, or B serving while it says "on neither".
+func (d *Deps) sayChoose(ctx context.Context, m move, msg string) {
+	pushed := true // with nothing to push, nothing is left to do again
+	// Neither server runs the app now: B's state leaves the environment
+	// out, and A's never had it since the switch.
+	for _, s := range []uuid.UUID{m.to, m.from} {
+		if d.Push == nil {
+			break
+		}
+		if err := d.Push(ctx, s); err != nil {
+			pushed = false
+			d.logf("backups: move %s: stopping the app while the owner chooses: %v", m.id, err)
+		}
+	}
+	if n, ok := d.Notify.(MoveNotifier); ok {
+		n.MoveChoose(ctx, m.ws, m.env, m.app, msg, m.id.String(), m.to, m.toName)
+		// A copy kept while the pushes ran cleared the alert before this
+		// raise: cleared again, so a finished move never keeps an alert
+		// (review of #1554).
+		var state string
+		if err := d.Pool.QueryRow(ctx, `select state from moves where id = $1`, m.id).Scan(&state); err != nil || state != moves.StateChoose {
+			n.MoveChosen(ctx, m.ws, m.env)
+			return
+		}
+	}
+	if pushed {
+		_, _ = d.Pool.Exec(ctx, `update moves set detail = jsonb_set(detail, '{chooseSaid}', 'true') where id = $1 and state = $2`, m.id, moves.StateChoose)
+	}
+}
+
+// chooseLeft does sayChoose again for each move that waits for a choice
+// and was not fully said (a scheduler round).
+func (d *Deps) chooseLeft(ctx context.Context, _ time.Time) error {
+	// Not for a removed server, as undoLeft: it would never answer.
+	rows, err := d.Pool.Query(ctx, `select m.id, m.error from moves m
+		join servers a on a.id = m.from_server and a.removed_at is null
+		join servers b on b.id = m.to_server and b.removed_at is null
+		where m.state = $1 and not coalesce((m.detail->>'chooseSaid')::boolean, false)`, moves.StateChoose)
+	if err != nil {
+		return err
+	}
+	type left struct {
+		id  uuid.UUID
+		msg string
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (left, error) {
+		var x left
+		return x, r.Scan(&x.id, &x.msg)
+	})
+	if err != nil {
+		return err
+	}
+	for _, x := range list {
+		m, err := d.loadMove(ctx, x.id)
+		if err != nil {
+			d.logf("backups: move %s: %v", x.id, err)
+			continue
+		}
+		d.sayChoose(ctx, m, x.msg)
+	}
+	return nil
 }

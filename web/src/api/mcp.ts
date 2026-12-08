@@ -57,6 +57,7 @@ const LOOKS: Record<string, string> = {
 	list_alerts: 'alerts',
 	service_metrics: 'metrics',
 	server_status: 'status',
+	list_servers: 'the servers',
 	uptime: 'uptime',
 	backup_status: 'backups',
 	search_logs: 'logs',

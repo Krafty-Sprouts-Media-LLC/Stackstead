@@ -46,23 +46,37 @@ func (d *Deps) SendInvite(ctx context.Context, q db.Querier, ws uuid.UUID, in In
 	if s == nil {
 		return false, false, nil
 	}
-	// The workspace's own mail first (Review Focus 3).
+	// The workspace's own mail first (Review Focus 3), except for an Owner's
+	// invitation: whoever runs that mail service can read the link, and a
+	// workspace admin must not become an owner by it (#1455 item 7). It
+	// goes through the installation's mail, or the link is passed on by
+	// hand.
 	scope := &ws
-	ms, err := GetMail(ctx, q, scope)
-	if err != nil {
-		return false, false, err
+	var ms *Mail
+	if !strings.EqualFold(in.Role, "owner") {
+		if ms, err = GetMail(ctx, q, scope); err != nil {
+			return false, false, err
+		}
 	}
 	if ms == nil {
 		scope = nil
 		if ms, err = GetMail(ctx, q, nil); err != nil || ms == nil {
 			return false, false, err
 		}
-		var n int
-		if err := q.QueryRow(ctx, `select count(*) from invites where workspace_id = $1 and created_at > now() - interval '1 hour'`, ws).Scan(&n); err != nil {
+		// Every send counts, a new invitation or one sent again (#1455
+		// item 1); counted before sending, so a failed send counts too.
+		if _, err := q.Exec(ctx, `delete from invite_sends where sent_at < now() - interval '1 day'`); err != nil {
 			return false, false, err
 		}
-		if n > InstallationInvitesPerHour {
+		var n int
+		if err := q.QueryRow(ctx, `select count(*) from invite_sends where workspace_id = $1 and sent_at > now() - interval '1 hour'`, ws).Scan(&n); err != nil {
+			return false, false, err
+		}
+		if n >= InstallationInvitesPerHour {
 			return false, false, fmt.Errorf("this workspace has sent %d invitations in the last hour, the most Stackstead's own mail sends for one workspace; try again later, or set up the workspace's own mail in Settings, Mail", InstallationInvitesPerHour)
+		}
+		if _, err := q.Exec(ctx, `insert into invite_sends (workspace_id) values ($1)`, ws); err != nil {
+			return false, false, err
 		}
 	}
 	secret := ""

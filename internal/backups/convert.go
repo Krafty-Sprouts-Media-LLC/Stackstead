@@ -156,7 +156,7 @@ func (d *Deps) RunConvert(ctx context.Context, st databases.ConvertStart) {
 		st.RunID, state, step, reason, w.det, kept); err != nil {
 		d.logf("backups: could not record a conversion: %v", err)
 	}
-	summary := fmt.Sprintf("%s is now the managed database %s. Its apps run on it; %s is kept, stopped, with its data for 30 days, then removed.",
+	summary := fmt.Sprintf("%s is now the managed database %s. Its apps run on it; %s is kept, stopped, with its data: removed after 30 days if it has no backups, otherwise kept until its app is deleted.",
 		w.det.PartName, w.det.NewName, w.det.PartName)
 	if state == "failed" {
 		summary = fmt.Sprintf("Making %s a managed database failed at %s: %s Nothing was changed: its apps run on %s as before.",
@@ -417,15 +417,11 @@ func (w *convertWork) undo(ctx context.Context, reason string) string {
 	// MySQL read-only. The helper lets it run again and sets MySQL's
 	// read_only and super_read_only back to what the look found.
 	if w.det.Stopped {
-		if plan, pw, err := w.rootPassword(ctx); err != nil || pw == "" {
-			notes = append(notes, fmt.Sprintf("%s could not be checked writable again (its root password could not be read; restart it)", w.det.PartName))
-		} else if _, msg, err := d.importJob(ctx, w.det.Server, proto.MySQLImportJob{Part: plan.String(), RootPassword: pw, Writable: true,
-			ReadOnly: w.det.ReadOnly, SuperReadOnly: w.det.SuperReadOnly}); err != nil || msg != "" {
-			why := msg
-			if err != nil {
-				why = err.Error()
-			}
-			notes = append(notes, fmt.Sprintf("%s could not be made writable again (restart it): %s", w.det.PartName, strings.ReplaceAll(why, pw, "…")))
+		if why := w.writable(ctx); why != "" {
+			// Asked again every round until it is (RetryWritable): a
+			// restart cannot do it, as nothing of it runs (#1463 item 41).
+			w.det.WritableLeft = true
+			notes = append(notes, fmt.Sprintf("%s could not be made writable again yet (%s); Stackstead keeps trying", w.det.PartName, why))
 		}
 	}
 	if w.det.Stopped {
@@ -438,6 +434,91 @@ func (w *convertWork) undo(ctx context.Context, reason string) string {
 		reason = strings.TrimSuffix(reason, ".") + ". Also, " + strings.Join(notes, "; ")
 	}
 	return reason
+}
+
+// writable asks the old part's helper to let it run again and set MySQL's
+// read_only and super_read_only back to what the look found; it answers
+// why not, or "" once done.
+func (w *convertWork) writable(ctx context.Context) string {
+	plan, pw, err := w.rootPassword(ctx)
+	if err != nil || pw == "" {
+		return "its root password could not be read"
+	}
+	_, msg, err := w.d.importJob(ctx, w.det.Server, proto.MySQLImportJob{Part: plan.String(), RootPassword: pw, Writable: true,
+		ReadOnly: w.det.ReadOnly, SuperReadOnly: w.det.SuperReadOnly})
+	if err == nil && msg == "" {
+		return ""
+	}
+	why := msg
+	if err != nil {
+		why = err.Error()
+	}
+	return strings.TrimSuffix(strings.ReplaceAll(why, pw, "…"), ".")
+}
+
+// RetryWritable asks again, once a round, for the old parts of undone
+// conversions that could not be made writable (#1463 item 41): the hold
+// was saved on its server, the answer lost, or the server away. Activity
+// says when one is writable again.
+func (d *Deps) RetryWritable(ctx context.Context) error {
+	// A new conversion of the part is refused while one is left (review of
+	// #1540), so nothing else touches the part meanwhile. A part deleted
+	// since has nothing left to make writable.
+	rows, err := d.Pool.Query(ctx, `select c.id, c.workspace_id, c.detail from mysql_conversions c
+		where c.kind = 'convert' and c.state = 'failed' and c.part_id is not null and coalesce((c.detail->>'writableLeft')::boolean, false)`)
+	if err != nil {
+		return err
+	}
+	var all []*convertWork
+	for rows.Next() {
+		w := &convertWork{d: d}
+		var raw []byte
+		if err := rows.Scan(&w.run, &w.ws, &raw); err == nil && json.Unmarshal(raw, &w.det) == nil {
+			all = append(all, w)
+		}
+	}
+	rows.Close()
+	now := d.now()
+	var errs []error
+	for _, w := range all {
+		if now.Before(w.det.WritableNext) {
+			continue
+		}
+		ws := w.ws
+		save := func(reason string) {
+			q := `update mysql_conversions set detail = $2 where id = $1`
+			args := []any{w.run, w.det}
+			if reason != "" {
+				q, args = `update mysql_conversions set detail = $2, reason = $3 where id = $1`, append(args, reason)
+			}
+			if _, err := d.Pool.Exec(ctx, q, args...); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		why := w.writable(ctx)
+		if why == "" {
+			w.det.WritableLeft = false
+			save("It was undone, and " + w.det.PartName + " is writable again.")
+			_ = d.push(ctx, w.det.Server)
+			_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.convert",
+				TargetKind: "service", TargetID: w.det.Part.String(), Summary: w.det.PartName + " is writable again: its undone conversion had left it stopped or read-only."})
+			continue
+		}
+		// Back off: 1, 2, 4 … minutes, at most an hour between tries.
+		w.det.WritableTries++
+		wait := time.Minute << min(w.det.WritableTries-1, 6)
+		w.det.WritableNext = now.Add(min(wait, time.Hour))
+		d.logf("backups: %s is still not writable after an undone conversion (try %d): %s", w.det.PartName, w.det.WritableTries, why)
+		if w.det.WritableTries >= 5 && !w.det.WritableSaid {
+			// Its apps cannot write meanwhile: a person should know.
+			w.det.WritableSaid = true
+			_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.convert",
+				TargetKind: "service", TargetID: w.det.Part.String(), Summary: w.det.PartName + " is still stopped or read-only after its conversion was undone (" + why +
+					"), so its apps cannot write to it. Stackstead keeps trying; check that its server is connected."})
+		}
+		save("")
+	}
+	return errors.Join(errs...)
 }
 
 func (w *convertWork) rootPassword(ctx context.Context) (uuid.UUID, string, error) {
@@ -472,14 +553,14 @@ func (d *Deps) ConvertLeftovers(ctx context.Context) {
 		if w.det.Switched {
 			_ = w.finish(ctx)
 			state, kept = "passed", d.now().Add(databases.KeepConvertedFor)
-			summary = fmt.Sprintf("%s is now the managed database %s: the control server restarted after the switch, and the conversion was finished. %s is kept, stopped, for 30 days.",
+			summary = fmt.Sprintf("%s is now the managed database %s: the control server restarted after the switch, and the conversion was finished. %s is kept, stopped, with its data: removed after 30 days if it has no backups, otherwise kept until its app is deleted.",
 				w.det.PartName, w.det.NewName, w.det.PartName)
 		} else {
 			reason = w.undo(ctx, "Stopped before it finished: the control server restarted. Try again.")
 			summary = fmt.Sprintf("Making %s a managed database was undone: %s Its apps run on %s as before.", w.det.PartName, reason, w.det.PartName)
 		}
 		if _, err := d.Pool.Exec(ctx, `update mysql_conversions set state = $2, reason = $3, kept_until = $4, ended_at = now(),
-			database_id = case when $2 = 'passed' then database_id else null end where id = $1`, w.run, state, reason, kept); err != nil {
+			database_id = case when $2 = 'passed' then database_id else null end, detail = $5 where id = $1`, w.run, state, reason, kept, w.det); err != nil {
 			d.logf("backups: could not end a leftover conversion: %v", err)
 		}
 		ws := w.ws
@@ -506,17 +587,39 @@ func (d *Deps) CleanConverted(ctx context.Context, now time.Time) error {
 	rows.Close()
 	var errs []error
 	for _, w := range all {
-		// Only a part still held stopped: one started again since is the
-		// person's, and stays.
-		tag, err := d.Pool.Exec(ctx, `delete from services where id = $1 and workspace_id = $2 and coalesce((settings->>'paused')::boolean, false)`, w.det.Part, w.ws)
-		if err != nil {
+		// A part with restore points is kept whole, stopped, with its data
+		// (#1442 item 8): deleting its row deletes its backup records with
+		// it, and the rule of #1028 is that a part that keeps data goes only
+		// with its app. Removing only its data leaves a part that any deploy,
+		// move or backup would bring back empty (review of #1532), so its data
+		// stays too.
+		var points, held bool
+		if err := d.Pool.QueryRow(ctx, `select exists (select 1 from backup_runs where service_id = $1 and status = 'succeeded' and part <> 'settings'),
+			exists (select 1 from services where id = $1 and coalesce((settings->>'paused')::boolean, false))`,
+			w.det.Part).Scan(&points, &held); err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		summary := fmt.Sprintf("%s, kept stopped for 30 days after it became the managed database %s, was removed with its data.", w.det.PartName, w.det.NewName)
-		if tag.RowsAffected() == 0 {
+		var summary string
+		switch {
+		case points && !held:
 			summary = fmt.Sprintf("%s was kept: it was started again after it became the managed database %s.", w.det.PartName, w.det.NewName)
-		} else {
+		case points:
+			summary = fmt.Sprintf("%s is kept stopped with its data after it became the managed database %s: it has restore points, "+
+				"and a part that keeps data goes only with its app.", w.det.PartName, w.det.NewName)
+		default:
+			// Only a part still held stopped: one started again since is
+			// the person's, and stays.
+			tag, err := d.Pool.Exec(ctx, `delete from services where id = $1 and workspace_id = $2 and coalesce((settings->>'paused')::boolean, false)`, w.det.Part, w.ws)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if tag.RowsAffected() == 0 {
+				summary = fmt.Sprintf("%s was kept: it was started again after it became the managed database %s.", w.det.PartName, w.det.NewName)
+				break
+			}
+			summary = fmt.Sprintf("%s, kept stopped for 30 days after it became the managed database %s, was removed with its data.", w.det.PartName, w.det.NewName)
 			_ = d.push(ctx, w.det.Server)
 			d.waitStopped(ctx, w.det.Server, []uuid.UUID{w.det.Part})
 			d.removeVolumes(ctx, w.ws, w.det.Server, w.det.OldVolumes)

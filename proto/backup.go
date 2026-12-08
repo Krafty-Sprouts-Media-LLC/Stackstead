@@ -95,7 +95,8 @@ type BackupJob struct {
 	// removes the key NewWrapped's key opens, if any (a cancel, which may
 	// not know the id when an add's answer was lost).
 	KeyID string `json:"keyId,omitempty"`
-	// Dump, with the volumes part of a MySQL or MariaDB app part, has the
+	// Dump, with the volumes part of a MySQL, MariaDB (#1428) or
+	// PostgreSQL (#1559) app part, has the
 	// helper dump its databases into its data folder before the files are
 	// copied (#1428): files copied while the server runs may not start
 	// again, a dump always loads. An older helper ignores it, and its
@@ -107,7 +108,7 @@ type BackupJob struct {
 // part's data volume is mounted in its container; the dump is written
 // there as DumpFile, so it travels and is restored with the volume.
 type VolumeDump struct {
-	Engine string `json:"engine"` // "mysql": MySQL or MariaDB
+	Engine string `json:"engine"` // "mysql": MySQL or MariaDB; "postgres": PostgreSQL (#1559)
 	Path   string `json:"path"`
 }
 
@@ -125,6 +126,29 @@ const (
 // and those named like them: mariadb, mysql, bitnami/mariadb,
 // mysql/mysql-server, percona), by its last path segment without tag.
 func SQLImage(image string) bool {
+	switch imageName(image) {
+	case "mariadb", "mysql", "mysql-server", "percona", "percona-server":
+		return true
+	}
+	return false
+}
+
+// PGImage reports whether image is PostgreSQL (#1559): the official image
+// and those built on it and named for it (postgres, bitnami/postgresql,
+// postgis/postgis, pgvector/pgvector, timescale/timescaledb), by its last
+// path segment without tag. Exact names only: postgres-exporter or
+// pgbouncer hold no database.
+func PGImage(image string) bool {
+	switch imageName(image) {
+	case "postgres", "postgresql", "postgis", "pgvector", "timescaledb", "timescaledb-ha":
+		return true
+	}
+	return false
+}
+
+// imageName is an image's last path segment without its tag or digest,
+// lowercased.
+func imageName(image string) string {
 	name := image
 	if i := strings.LastIndex(name, "/"); i >= 0 {
 		name = name[i+1:]
@@ -132,11 +156,7 @@ func SQLImage(image string) bool {
 	if i := strings.IndexAny(name, ":@"); i >= 0 {
 		name = name[:i]
 	}
-	switch strings.ToLower(name) {
-	case "mariadb", "mysql", "mysql-server", "percona", "percona-server":
-		return true
-	}
-	return false
+	return strings.ToLower(name)
 }
 
 // Repo is a restic repository in an S3-compatible bucket. The secret key is

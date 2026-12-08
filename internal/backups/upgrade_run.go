@@ -46,7 +46,10 @@ type upgradeWork struct {
 	// dbStopped says the database itself is held stopped (a MariaDB move
 	// copies its files).
 	dbStopped bool
-	done      func(step int, detail databases.UpgradeDetail)
+	// cleanStopped says the helper holds a MariaDB database stopped after
+	// its clean stop: the undo lets it go (#1510 item 4).
+	cleanStopped bool
+	done         func(step int, detail databases.UpgradeDetail)
 	// noLogin says the roles the move made without a login (#1290).
 	noLogin string
 	// passed is the result once the parts started on the new version.
@@ -317,7 +320,14 @@ func (w *upgradeWork) fail(ctx context.Context, step int, reason string) databas
 			notes = append(notes, "the database could not be started again: "+err.Error())
 		}
 	}
-	if w.swapped || w.dbStopped {
+	if w.cleanStopped {
+		// The hold from the clean stop: without it let go, the database
+		// would stay stopped though it is wanted again.
+		if msg := d.releaseMoveHold(bg, server, w.ref); msg != "" {
+			notes = append(notes, "the database could not be let run again: "+msg)
+		}
+	}
+	if w.swapped || w.dbStopped || w.cleanStopped {
 		_ = d.push(bg, server)
 		if msg := d.waitImage(bg, server, w.id, w.det.OldImage); msg != "" {
 			notes = append(notes, "the old version did not start again: "+msg)
@@ -365,6 +375,11 @@ func (d *Deps) GoBack(ctx context.Context, ws, id uuid.UUID, det databases.Upgra
 			// A MariaDB move left mid-copy holds the database itself stopped.
 			if err := d.setPaused(ctx, []uuid.UUID{id}, false); err != nil {
 				errs = append(errs, err)
+			}
+			// And its helper may hold it after its clean stop, the control
+			// server having stopped before it paused it (review of #1557).
+			if msg := d.releaseMoveHold(ctx, server, proto.DBRef{ServiceID: id.String(), Engine: det.Engine}); msg != "" {
+				errs = append(errs, errors.New(msg))
 			}
 		}
 		_ = d.push(ctx, server)

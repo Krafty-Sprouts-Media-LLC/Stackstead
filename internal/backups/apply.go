@@ -1021,6 +1021,21 @@ func refuseStopped(ctx context.Context, q db.Querier, ws uuid.UUID, ids []uuid.U
 	}
 	switch len(names) {
 	case 0:
+		// A part that became a managed database is kept stopped for its
+		// restore points and never runs again (#1558 review): putting its
+		// data back in place would start it, under its old name.
+		kept, err := deploys.KeptConverted(ctx, q, ids)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if became, ok := kept[id]; ok {
+				var name string
+				_ = q.QueryRow(ctx, `select name from services where id = $1`, id).Scan(&name)
+				return actions.Invalid(name + " became the managed database " + became + " and is kept stopped for its backups, " +
+					"so a restore does not put data back into it. Its restore points can still be opened on a test copy.")
+			}
+		}
 		return nil
 	case 1:
 		return actions.Invalid(names[0] + " is stopped. Start it again on its Settings first: a restore puts its data into the running database.")

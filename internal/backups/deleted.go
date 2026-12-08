@@ -598,6 +598,13 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 			return reviveEnv{}, actions.Invalid("The server its " + e.Name + " environment ran on has been removed. Choose a server to restore it onto.")
 		}
 	}
+	// Not onto the control server's own machine unless an instance admin
+	// allowed apps there, before anything is made or restored (#1462).
+	if d.MayDeployServer != nil {
+		if err := d.MayDeployServer(ctx, tx, where); err != nil {
+			return reviveEnv{}, err
+		}
+	}
 	raw, _ := json.Marshal(map[string]any{"projectId": project, "name": e.Name, "serverId": where})
 	cc := c
 	cc.Input = raw

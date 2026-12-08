@@ -41,7 +41,7 @@ const ICON: Partial<Record<ActorKind, ReactNode>> = {
 }
 
 /** Who did it: a person's initials, or the mark of the assistant, a client, GitHub or Stackstead. */
-function Who({ a }: { a: ActivityItem }) {
+export function Who({ a }: { a: ActivityItem }) {
 	// GitHub's mark sits in the cell as the drawing's does (inline, not centred in a box).
 	if (a.actorKind === 'github') return <span>{ICON.github}</span>
 	const icon = ICON[a.actorKind]

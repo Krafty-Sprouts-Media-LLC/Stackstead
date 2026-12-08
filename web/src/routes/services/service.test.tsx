@@ -130,7 +130,7 @@ describe('service page', () => {
 	it('viewer opening the logs address finds no such page', async () => {
 		api('viewer')
 		renderAt('/w1/apps/p1/logs?part=s1')
-		expect(await screen.findByText('This page does not exist')).toBeInTheDocument()
+		expect(await screen.findByText('Nothing lives at this address')).toBeInTheDocument()
 		expect(screen.queryByRole('log')).not.toBeInTheDocument()
 	})
 

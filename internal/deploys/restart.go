@@ -25,6 +25,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -92,6 +93,11 @@ func (e *Engine) checkRestart(ctx context.Context, tx pgx.Tx, c actions.Call, t 
 	if busy {
 		return actions.Invalid("A deploy of " + t.app.Name + " (" + t.env.Name + ") is under way, so nothing was restarted. Try again once it ends; a deploy starts fresh copies anyway.")
 	}
+	// A restart during a move would start parts the quiet time stopped, or
+	// restart the copies on the server being left (#1388 item 1).
+	if err := moves.Refuse(ctx, tx, "Restarts wait until the move ends.", ids...); err != nil {
+		return err
+	}
 	if e.d.Connected != nil && !e.d.Connected(t.env.ServerID) {
 		return actions.Invalid("The server " + t.app.Name + " runs on is not connected, so nothing was restarted. Everything keeps running as it was; try again once its helper is back.")
 	}
@@ -140,6 +146,18 @@ func (e *Engine) restartAll(name string, c actions.Call, t restartTarget, kind s
 	var failed string
 	var left []services.Service
 	for i, s := range t.parts {
+		// The action's check ran before its commit; a move that began
+		// since stops what is left (#1531), between parts: a part whose
+		// restart was already sent still finishes.
+		if l, err := moves.OfServices(context.Background(), e.d.Pool, s.ID); err != nil || l != nil {
+			if l != nil {
+				failed = l.Say("Restarts wait until the move ends.")
+			} else {
+				failed = "Stackstead could not check for a move, so nothing more was restarted: " + err.Error() + "."
+			}
+			left = t.parts[i:]
+			break
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), restartPartWait+time.Minute)
 		err := restart(ctx, t.env.ServerID, s.ID)
 		cancel()

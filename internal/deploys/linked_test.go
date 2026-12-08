@@ -351,3 +351,40 @@ func TestDeploy_FailedReleaseStopsTheNewDatabase(t *testing.T) {
 		t.Fatalf("web started although the release step failed: %v", got)
 	}
 }
+
+// #1494: what the helper is sent marks a database part as Stackstead's own,
+// read back from its stored spec too, and never the app beside it.
+func TestDesiredMarksOnlyDatabaseParts(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	db := f.addLinkedDB(t, "web-db")
+	if d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true}); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deploy: %s (%s)", d.Status, d.Reason)
+	}
+	// Strip the mark from the stored spec, as one saved before 1.11 has none.
+	ctx := context.Background()
+	old, err := deploys.RunningOf(ctx, f.pool, f.box, db)
+	if err != nil || old == nil {
+		t.Fatalf("stored spec: %v %v", old, err)
+	}
+	old.ManagedDatabase = false
+	if err := deploys.SaveRunning(ctx, f.pool, f.box, f.ws, db, *old); err != nil {
+		t.Fatal(err)
+	}
+	if d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerDashboard}); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("second deploy: %s (%s)", d.Status, d.Reason)
+	}
+	des := h.lastDesired()
+	for _, s := range des.Services {
+		switch s.ID {
+		case db.String():
+			if !s.ManagedDatabase {
+				t.Fatal("the database part is not marked")
+			}
+		case f.web.String():
+			if s.ManagedDatabase {
+				t.Fatal("the app part is marked")
+			}
+		}
+	}
+}

@@ -14,7 +14,7 @@
 const S7_SAYS = {
 	app2: { general: 'What everyone sees, and where it runs.', code: 'Where its code comes from. One build serves every part.', deploys: 'What happens each time it deploys, and when it goes back.', backups: 'The plan it follows. Plans are made on Backups.', notify: 'Who hears when it goes down.', parts: 'Each part keeps its own settings.', danger: 'Stop or delete the whole app.' },
 	pcode: { run: 'How it starts and stops.', health: 'How Stackstead knows it is working.', size: 'What it may use on its server.', visitors: 'How the internet reaches it.', danger: 'Stop or delete this part only.' },
-	pdb: { engine: 'What runs, and moving to a newer version.', size: 'What it may use on its server.', users: 'Who signs in, and from where.', backups: 'Copied with the rest of the app.', danger: 'Protected by default: its data goes with it.' },
+	pdb: { engine: 'What runs, and moving to a newer version.', size: 'What it may use on its server.', users: 'The parts that reach it, each as its own user, and who may connect from a computer.', backups: 'Copied with the rest of the app.', danger: 'Protected by default: its data goes with it.' },
 	pdata: { image: 'What runs.', size: 'What it may use on its server.', backups: 'Copied with the rest of the app.', danger: 'Its data goes with it.' },
 	pext: { where: 'Not on the server; reached with its keys.', danger: 'Removes it from the app, not the service itself.' },
 }

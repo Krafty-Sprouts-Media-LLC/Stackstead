@@ -16,7 +16,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/movecheck"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -83,6 +85,8 @@ func newMoveWorld(t *testing.T) *moveWorld {
 		rows.Close()
 		return a, true
 	}
+	// Any server may take the app unless a test says otherwise (#1462).
+	r.d.MayDeployServer = func(context.Context, db.Querier, uuid.UUID) error { return nil }
 	r.d.MoveStorageOK = func(_ context.Context, ws, from, storage uuid.UUID) error {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -729,6 +733,27 @@ func TestMoveStopPutsBack(t *testing.T) {
 
 // Must 2 (#1416): a move starts only with the storage the check gave, and
 // that storage is checked again as it starts.
+// #1462: a move is not a way onto the control server's own machine. The
+// engine's refusal for the target comes first, and nothing is written.
+func TestMoveIsRefusedOntoAMachineThatTakesNoApps(t *testing.T) {
+	m := newMoveWorld(t)
+	ctx := context.Background()
+	var asked uuid.UUID
+	m.d.MayDeployServer = func(_ context.Context, _ db.Querier, server uuid.UUID) error {
+		asked = server
+		return actions.Invalid("control-01 is the machine the control server itself runs on.")
+	}
+	_, err := m.d.StartMove(ctx, backups.MoveInput{WorkspaceID: m.ws, EnvID: m.env, To: m.to, StorageID: m.st})
+	if err == nil || !strings.Contains(err.Error(), "the machine the control server itself runs on") || asked != m.to {
+		t.Fatalf("a move onto the control machine = %v (asked about %s)", err, asked)
+	}
+	var n int
+	_ = m.pool.QueryRow(ctx, `select count(*) from moves`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d moves were written", n)
+	}
+}
+
 func TestMoveStartsOnlyWithTheStorageCheckedAgain(t *testing.T) {
 	m := newMoveWorld(t)
 	ctx := context.Background()
@@ -1430,4 +1455,131 @@ func (s slowJobs) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, log
 		s.before(j)
 	}
 	return s.inner.RunJob(ctx, server, j, logs)
+}
+
+// #1546: a deploy queued after the move's check passed is found again in
+// the move's own transaction: the move does not start beside it.
+func TestMoveStartRefusesADeployQueuedAfterTheCheck(t *testing.T) {
+	m := newMoveWorld(t)
+	ctx := context.Background()
+	var svc uuid.UUID
+	if err := m.pool.QueryRow(ctx, `select id from services where environment_id = $1 order by created_at limit 1`, m.env).Scan(&svc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status)
+		values ($1, $2, $3, $4, array[$4]::uuid[], 'dashboard', 'queued')`, uuid.Must(uuid.NewV7()), m.ws, m.env, svc); err != nil {
+		t.Fatal(err)
+	}
+	_, err := m.d.StartMove(ctx, backups.MoveInput{WorkspaceID: m.ws, EnvID: m.env, To: m.to, StorageID: m.st})
+	if err == nil || !strings.Contains(err.Error(), "is being deployed. Wait for the deploy to end.") {
+		t.Fatalf("a move beside a queued deploy = %v", err)
+	}
+	var n int
+	_ = m.pool.QueryRow(ctx, `select count(*) from moves`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d moves were written", n)
+	}
+}
+
+// #1467 item 4: a move waiting for a choice whose stop could not be pushed
+// is pushed again, and its owners told again, each round until it is; then
+// it is said once and left.
+func TestMoveWaitingForAChoiceIsSaidUntilPushed(t *testing.T) {
+	m := newMoveWorld(t)
+	var mu sync.Mutex
+	failing := true
+	pushes := 0
+	push := m.d.Push
+	m.d.Push = func(ctx context.Context, server uuid.UUID) error {
+		mu.Lock()
+		defer mu.Unlock()
+		var choosing bool
+		_ = m.pool.QueryRow(ctx, `select exists (select 1 from moves where state = 'choose')`).Scan(&choosing)
+		if choosing {
+			pushes++
+			if failing && server == m.server {
+				return errors.New("the server is not connected")
+			}
+		}
+		return push(ctx, server)
+	}
+	why := "This server holds no quiet time for this move, so writes may have reached it."
+	m.answer(func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.MoveQuiet != nil && j.MoveQuiet.Op == proto.MoveQuietCommit {
+			return proto.JobResult{ID: j.ID, OK: false, Message: why, MoveQuiet: &proto.MoveQuietResult{NotQuiet: why}}, true
+		}
+		return proto.JobResult{}, false
+	})
+	id := m.start(t)
+	m.letSwitch()
+	m.waitState(t, id, "choose")
+	said := func() bool {
+		var b bool
+		_ = m.pool.QueryRow(context.Background(), `select coalesce((detail->>'chooseSaid')::boolean, false) from moves where id = $1`, id).Scan(&b)
+		return b
+	}
+	if said() {
+		t.Fatal("marked said although a push failed")
+	}
+	m.tick(t, m.getNow())
+	mu.Lock()
+	failing = false
+	mu.Unlock()
+	m.tick(t, m.getNow())
+	if !said() {
+		t.Fatal("not said after the push went through")
+	}
+	mu.Lock()
+	n := pushes
+	mu.Unlock()
+	m.tick(t, m.getNow())
+	mu.Lock()
+	defer mu.Unlock()
+	if pushes != n {
+		t.Fatalf("pushed again after it was said: %d then %d", n, pushes)
+	}
+}
+
+// Review of #1554: a copy kept while a round's pushes run (which cleared
+// the alert) is not followed by an alert left open: the round clears it
+// again after its raise.
+func TestMoveKeptDuringAChooseRoundLeavesNoAlert(t *testing.T) {
+	m := newMoveWorld(t)
+	var mu sync.Mutex
+	failing, keepNow := true, false
+	push := m.d.Push
+	m.d.Push = func(ctx context.Context, server uuid.UUID) error {
+		mu.Lock()
+		f, k := failing, keepNow
+		mu.Unlock()
+		if k {
+			// The owner keeps the copy on B while this round pushes.
+			_, _ = m.pool.Exec(ctx, `update moves set state = 'done', ended_at = now() where state = 'choose'`)
+		}
+		var choosing bool
+		_ = m.pool.QueryRow(ctx, `select exists (select 1 from moves where state = 'choose')`).Scan(&choosing)
+		if f && choosing && server == m.server {
+			return errors.New("the server is not connected")
+		}
+		return push(ctx, server)
+	}
+	why := "This server holds no quiet time for this move, so writes may have reached it."
+	m.answer(func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.MoveQuiet != nil && j.MoveQuiet.Op == proto.MoveQuietCommit {
+			return proto.JobResult{ID: j.ID, OK: false, Message: why, MoveQuiet: &proto.MoveQuietResult{NotQuiet: why}}, true
+		}
+		return proto.JobResult{}, false
+	})
+	id := m.start(t)
+	m.letSwitch()
+	m.waitState(t, id, "choose")
+	time.Sleep(50 * time.Millisecond)
+	chosen := m.ev.count("move-chosen")
+	mu.Lock()
+	failing, keepNow = false, true
+	mu.Unlock()
+	m.tick(t, m.getNow())
+	if m.ev.count("move-chosen") <= chosen {
+		t.Fatal("a round that raised after the copy was kept did not clear the alert again")
+	}
 }

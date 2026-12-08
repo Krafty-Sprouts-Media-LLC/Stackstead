@@ -114,6 +114,14 @@ func (d *Deps) quietArm(ctx context.Context, m *move) (proto.MoveQuietJob, error
 
 // lastCopy is steps 5 and 6; it says why it stopped, or "".
 func (d *Deps) lastCopy(ctx context.Context, m *move) string {
+	// Still allowed onto B? An instance admin may have taken apps off that
+	// machine since the move started; this is the last step before anything
+	// goes quiet, so the move is put back as when it is stopped (#1462).
+	if d.MayDeployServer != nil {
+		if err := d.MayDeployServer(ctx, d.Pool, m.to); err != nil {
+			return sentence(err)
+		}
+	}
 	// Armed is written before the helper is asked, so a control server
 	// that stops in between still asks it to undo.
 	m.detail.Armed = true
@@ -327,9 +335,13 @@ func (d *Deps) undoLeft(ctx context.Context, now time.Time, server *uuid.UUID) e
 	if err != nil {
 		return err
 	}
-	if err := d.tellChoose(ctx, server); err != nil {
-		return err
-	}
+	// The undos first: telling A about a choice is a courtesy, and its
+	// failure must not leave a quiet time unended (#1467 item 18).
+	defer func() {
+		if err := d.tellChoose(ctx, server); err != nil {
+			d.logf("backups: could not tell a server about the moves waiting for a choice: %v", err)
+		}
+	}()
 	for _, id := range ids {
 		if _, busy := d.undoing.LoadOrStore(id, true); busy {
 			continue
@@ -413,6 +425,19 @@ func (d *Deps) undoAgain(ctx context.Context, id uuid.UUID) {
 		ws := m.ws
 		_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "move.undone",
 			TargetKind: "environment", TargetID: m.env.String(), Summary: m.app + " is writable on " + m.fromName + " again: its quiet time there ended."})
+		return
+	}
+	if err == nil && !res.OK && res.MoveQuiet != nil && !res.MoveQuiet.Committed && res.MoveQuiet.EndedByHand != nil {
+		// A's record of the move was damaged and a person ended it there
+		// by hand: nothing more is given back, and the database rights the
+		// move took were not, so it is never said "writable again"
+		// (review of #1526).
+		d.markUndone(ctx, id)
+		ws := m.ws
+		_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "move.undone",
+			TargetKind: "environment", TargetID: m.env.String(), Summary: m.app + "'s quiet time on " + m.fromName +
+				" was ended by hand after its record there was damaged. Stackstead could not give back the database rights the move took: check that " +
+				m.app + " can write to its databases on " + m.fromName + "."})
 		return
 	}
 	if err == nil && !res.OK && res.MoveQuiet != nil && res.MoveQuiet.Committed {

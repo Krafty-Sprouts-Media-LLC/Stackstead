@@ -6,6 +6,7 @@ package domains_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -342,5 +343,32 @@ func TestSweepDoesNotForgetARowRewrittenAtTheSameAddress(t *testing.T) {
 	_ = f.pool.QueryRow(ctx, `select count(*) from dns_records where host = 'shop.example.com'`).Scan(&n)
 	if n != 1 {
 		t.Fatal("the rewritten row was forgotten")
+	}
+}
+
+// #1452 item 1: a record of Stackstead's at another address, which
+// another workspace in the same zone may own, is not taken for an app
+// address this workspace does not track yet: it is left, and said not ours.
+func TestAppRecordOfAnotherAddressIsNotTaken(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	z.mu.Lock()
+	z.records = append(z.records, map[string]any{"id": "other-ws", "type": "A", "name": "web.apps.example.com", "content": "198.51.100.9", "comment": "managed by Stackstead"})
+	z.mu.Unlock()
+	f.must(t, admin, "workspace.set_app_domain", map[string]any{"domain": "apps.example.com"})
+	certs.SyncAppRecords(ctx)
+	if recs := z.find("web.apps.example.com"); len(recs) != 1 || recs[0]["content"] != "198.51.100.9" {
+		t.Fatalf("another address's record was taken: %v", recs)
+	}
+	var state string
+	_ = f.pool.QueryRow(ctx, `select state from dns_records where host = 'web.apps.example.com'`).Scan(&state)
+	if state != "not-ours" {
+		t.Errorf("dns_records state = %q, want not-ours", state)
+	}
+	// Not the owner's doing: never said as "You changed" (#1452 item 2).
+	var detail string
+	_ = f.pool.QueryRow(ctx, `select detail from dns_records where host = 'web.apps.example.com'`).Scan(&detail)
+	if !strings.Contains(detail, "not by this workspace") || strings.Contains(detail, "You changed") {
+		t.Errorf("detail = %q", detail)
 	}
 }

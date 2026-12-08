@@ -147,6 +147,8 @@ Owners can also **Allow changes for 15 minutes**. Stackstead first takes a snaps
 
 The snapshot limit is shared: the newest three snapshots are kept across deploys and changes together. Three windows in a row can leave no snapshot from before the last deploy. Take a backup first if that snapshot matters.
 
+**MariaDB and MySQL.** Owners see **Look inside** on the part too, holding only **Allow changes for 15 minutes**. Stackstead takes a fresh backup first and waits for it (a database that follows no backup plan asks before going on without one). Then one `INSERT`, `UPDATE`, `DELETE` or `REPLACE` runs at a time, tried first in a transaction that is rolled back. Schema changes (`ALTER`, `CREATE`, `DROP` and the like) are for the Terminal, since these databases commit them on their own. A statement runs on one line, with no comment and no backslash outside quotes. A database with a table that is not InnoDB refuses changes and names the table, since a change to it could not be rolled back.
+
 ## Users
 
 Each linked app signs in as its own database user, named for the app and its part, for example `shop_web`. It is made and checked from the app's own network, and it is carried in the app's `DATABASE_URL` once it works. Until then the app keeps the shared user, so it is never handed an address that does not work.

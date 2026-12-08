@@ -119,7 +119,7 @@ describe('The assistant dock', () => {
 		a.end()
 		expect(await within(dock).findByText('It ran out of memory.')).toBeInTheDocument()
 		expect(within(dock).getByText('Looked at 1 thing, read only')).toBeInTheDocument()
-		expect(within(dock).getByText('service_status (service): answered')).toBeInTheDocument()
+		expect(within(dock).getByText('Status: answered')).toBeInTheDocument()
 		const sent = calls.find((c) => c.method === 'POST')
 		expect(sent?.body).toEqual({ question: 'Why did it stop?', context: { kind: 'dock' } })
 	})
@@ -235,6 +235,32 @@ describe('The assistant dock', () => {
 		expect(within(card).getByText(/The assistant.s reason: It ran out of memory/)).toBeInTheDocument()
 		expect(within(card).getByText(/Nothing has changed yet/)).toBeInTheDocument()
 		expect(calls.some((c) => c.method === 'PATCH' || c.method === 'PUT')).toBe(false)
+	})
+
+	it('a roll back card applies nothing: it links to the Deployments tab with the question open', async () => {
+		const { calls, card } = await proposed({
+			callId: 'call_1',
+			kind: 'rollback',
+			serviceId: 's1',
+			service: 'shop-web',
+			project: 'Shop',
+			projectId: 'p1',
+			environment: 'production',
+			deployId: 'd-old',
+			deployTag: 'v1',
+			deployAt: '2026-12-03T10:35:00Z',
+			why: 'The last deploy broke sign-in.',
+		})
+		expect(within(card).getByText(/^Roll Shop back to the deploy of .* \(v1\)$/)).toBeInTheDocument()
+		expect(
+			within(card).getByText('Nothing has changed. You decide on the Deployments tab.'),
+		).toBeInTheDocument()
+		expect(within(card).queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument()
+		expect(within(card).getByRole('link', { name: 'Review the roll back' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/deployments?env=production&roll=d-old',
+		)
+		expect(calls.some((c) => c.method === 'POST' && c.path.includes('rollback'))).toBe(false)
 	})
 
 	it('a part outside the page says so plainly', async () => {
@@ -531,7 +557,7 @@ describe('The assistant dock', () => {
 		fireEvent.click(within(dock).getByRole('button', { name: 'Recent conversations' }))
 		fireEvent.click(await screen.findByRole('button', { name: 'Why did it restart?' }))
 		expect(await within(dock).findByText('It ran out of memory.')).toBeInTheDocument()
-		expect(within(dock).getByText('service_status (service): answered')).toBeInTheDocument()
+		expect(within(dock).getByText('Status: answered')).toBeInTheDocument()
 	})
 
 	it('one question at a time', async () => {

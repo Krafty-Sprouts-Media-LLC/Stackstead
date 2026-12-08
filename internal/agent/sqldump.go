@@ -1,4 +1,5 @@
-// A MySQL or MariaDB app part's dump before its files are copied (#1428).
+// A MySQL or MariaDB (#1428) or PostgreSQL (#1559) app part's dump before
+// its files are copied.
 // Files copied while the server runs can catch it mid-write, so a restore
 // may not start; a dump taken in one transaction always loads. The dump is
 // written into the data folder itself (proto.DumpFile), so it is in the
@@ -52,23 +53,17 @@ else
   set -- -u "$user" --databases "$db"
 fi
 # Room first: a full disk would stop the database itself. The size asked
-# for is what the server says its tables and indexes hold, which is more
-# than a dump of them; the data folder's own size is not used, since its
+# for comes from what the server says its tables and indexes hold; the
+# data folder's own size is not used, since its
 # binary logs, redo and undo files never go into a dump. When the server
 # or df cannot say, the check is skipped: the dump then fails by itself
-# if it must.
-rm -f "$d/.` + proto.DumpFile + `.part"
+# if it must. dumpRoom asks for twice it and removes a half-written dump.
 client=$(command -v mariadb || command -v mysql || true)
 need=""
 if [ -n "$client" ]; then
   need=$("$client" "$1" "$2" -N -B -e "select ceil(coalesce(sum(data_length+index_length),0)/1024) from information_schema.tables where table_schema not in ('information_schema','performance_schema','sys')" 2>/dev/null || true)
 fi
-free=$(df -Pk "$d" 2>/dev/null | tail -n 1 | tr -s ' ' | cut -d' ' -f4)
-case "$need$free" in ''|*[!0-9]*) need="" ;; esac
-if [ -n "$need" ] && [ -n "$free" ] && [ "$free" -lt "$need" ]; then
-  echo "not enough free disk for the dump: it needs about $(( need / 1024 )) MB and $(( ${free:-0} / 1024 )) MB is free in the data folder" >&2
-  exit 5
-fi
+` + dumpRoom + `
 umask 077
 "$dump" "$@" --single-transaction --quick --routines --events --triggers > "$d/.` + proto.DumpFile + `.part"
 tail -n 5 "$d/.` + proto.DumpFile + `.part" | grep -q "Dump completed" || { echo "the dump ended early" >&2; exit 4; }
@@ -84,7 +79,13 @@ func (r *Reconciler) dumpBeforeCopy(ctx context.Context, b *proto.BackupJob) (st
 	if d == nil {
 		return "", nil
 	}
-	if d.Engine != "mysql" {
+	script := ""
+	switch d.Engine {
+	case "mysql":
+		script = sqlDumpScript
+	case "postgres":
+		script = pgDumpScript
+	default:
 		return "", fmt.Errorf("this helper cannot dump a %q database; update it", d.Engine)
 	}
 	if !path.IsAbs(d.Path) || path.Clean(d.Path) != d.Path || strings.ContainsAny(d.Path, "\n\x00") {
@@ -101,7 +102,7 @@ func (r *Reconciler) dumpBeforeCopy(ctx context.Context, b *proto.BackupJob) (st
 		}
 		return "", err
 	}
-	stderr, err := ex.ExecIn(ctx, name, []string{"sh", "-c", sqlDumpScript, "sh", d.Path}, nil, io.Discard)
+	stderr, err := ex.ExecIn(ctx, name, []string{"sh", "-c", script, "sh", d.Path}, nil, io.Discard)
 	if err != nil {
 		if msg := strings.TrimSpace(stderr); msg != "" {
 			return "", errors.New(dumpWhy(lastLine(msg)))
@@ -115,7 +116,7 @@ func (r *Reconciler) dumpBeforeCopy(ctx context.Context, b *proto.BackupJob) (st
 // read their password variables only when the data folder is first made,
 // so a password changed since (in phpMyAdmin, say) no longer matches them.
 func dumpWhy(msg string) string {
-	if strings.Contains(msg, "Access denied") {
+	if strings.Contains(msg, "Access denied") || strings.Contains(msg, "password authentication failed") {
 		return msg + ". The password in this part's variables no longer opens its database: it was probably changed after the part first started. Set the variable to the current password."
 	}
 	return msg

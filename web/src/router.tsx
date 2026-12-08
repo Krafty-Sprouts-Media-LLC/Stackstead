@@ -358,10 +358,13 @@ const projectSectionRoute = createRoute({
 		level?: string
 		from?: string
 		to?: string
+		roll?: string
 	} => ({
 		env: str(s.env),
 		part: str(s.part),
 		sec: str(s.sec),
+		// Deployments open with the Roll back question on this deploy (the assistant's card).
+		roll: str(s.roll),
 		// Logs open at this moment (an alert's "See its logs from then").
 		at: str(s.at),
 		// Logs search (Every part / Find anything Open).
@@ -438,7 +441,7 @@ const controlRoute = createRoute({
 	},
 })
 
-const CONTROL_TABS = new Set(['logs', 'settings'])
+const CONTROL_TABS = new Set(['logs', 'activity', 'settings'])
 
 const controlTabRoute = createRoute({
 	getParentRoute: () => wsRoute,

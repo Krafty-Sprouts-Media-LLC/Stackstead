@@ -36,6 +36,8 @@ type convertWorld struct {
 	moves  []proto.MySQLImportJob
 	backs  []proto.MySQLImportJob // the undo's Writable jobs
 	failOn string                 // "look" or "move": that job fails
+	// writableFails is how many Writable jobs fail before one succeeds.
+	writableFails int
 }
 
 // convertRootPW is the old part's root password, made at run time (the
@@ -120,6 +122,10 @@ func newConvertWorld(t *testing.T) *convertWorld {
 			res.OK, res.Message = false, "Root did not sign in to the database: Access denied for user 'root'@'localhost'"
 		case m.Writable:
 			c.backs = append(c.backs, m)
+			if c.writableFails > 0 {
+				c.writableFails--
+				res.OK, res.Message = false, "The helper did not answer in time."
+			}
 		case m.Look:
 		default:
 			c.moves = append(c.moves, m)
@@ -455,5 +461,128 @@ func TestConvertGivesEveryAppADatabase(t *testing.T) {
 	_, err := c.reg.Execute(context.Background(), "database.convert", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw})
 	if err == nil || !strings.Contains(err.Error(), "shop uses shopdb but was given no database") {
 		t.Fatalf("err = %v, want shop refused for having no database", err)
+	}
+}
+
+// #1442 item 8: an old part with restore points is kept whole after 30
+// days, stopped, with its data and its backup plan: deleting its row would
+// delete its backup records, and removing only its data would leave a part
+// a deploy, move or backup brings back empty (review of #1532).
+func TestConvertedPartWithBackupsIsKeptWhole(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	if state, reason := c.run(t); state != "passed" {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	storage, policy, run := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed)
+			values ($1, $2, 'R2', 'https://abc.r2.cloudflarestorage.com', 'b', 'k', '\x00')`, []any{storage, c.ws}},
+		{`insert into backup_runs (id, workspace_id, service_id, storage_id, part, status, snapshot_id, finished_at)
+			values ($1, $2, $3, $4, 'volumes', 'succeeded', 'snap1', now())`, []any{run, c.ws, c.part, storage}},
+		{`insert into backup_policies (id, workspace_id, name, every, keep_daily) values ($1, $2, 'Nightly', 'day', 7)`, []any{policy, c.ws}},
+		{`insert into service_backup (service_id, policy_id, parts) values ($1, $2, array['volumes', 'settings'])`, []any{c.part, policy}},
+	} {
+		if _, err := c.pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.d.CleanConverted(ctx, time.Now().Add(31*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var parts, runs, plans int
+	var paused bool
+	_ = c.pool.QueryRow(ctx, `select count(*), coalesce(bool_and((settings->>'paused')::boolean), false) from services where id = $1`, c.part).Scan(&parts, &paused)
+	_ = c.pool.QueryRow(ctx, `select count(*) from backup_runs where id = $1`, run).Scan(&runs)
+	_ = c.pool.QueryRow(ctx, `select count(*) from service_backup where service_id = $1`, c.part).Scan(&plans)
+	if parts != 1 || !paused || runs != 1 || plans != 1 {
+		t.Fatalf("after 30 days: %d parts (paused %v), %d restore points, %d plans; want it all kept", parts, paused, runs, plans)
+	}
+	var summary string
+	if err := c.pool.QueryRow(ctx, `select summary from activity where workspace_id = $1 and action = 'database.convert' order by id desc limit 1`, c.ws).Scan(&summary); err != nil ||
+		!strings.Contains(summary, "is kept stopped with its data") {
+		t.Fatalf("activity = %q %v", summary, err)
+	}
+	var cleaned bool
+	if err := c.pool.QueryRow(ctx, `select cleaned_at is not null from mysql_conversions where workspace_id = $1`, c.ws).Scan(&cleaned); err != nil || !cleaned {
+		t.Fatal("not marked cleaned", err)
+	}
+}
+
+// #1463 item 41: an undo whose Writable job fails (the answer lost, the
+// helper away) is asked again, backing off, until it succeeds; a new
+// conversion of the part waits meanwhile (review of #1540); Activity says
+// once that its apps cannot write, and when it is writable again.
+func TestUndoneConversionRetriesWritable(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	clock := time.Now()
+	c.d.Now = func() time.Time { return clock }
+	c.failOn, c.writableFails = "move", 6
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	if state, reason := c.run(t); state != "failed" || !strings.Contains(reason, "Stackstead keeps trying") {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	left := func() bool {
+		var b bool
+		_ = c.pool.QueryRow(ctx, `select coalesce((detail->>'writableLeft')::boolean, false) from mysql_conversions where workspace_id = $1`, c.ws).Scan(&b)
+		return b
+	}
+	backs := func() int {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return len(c.backs)
+	}
+	if !left() || backs() != 1 {
+		t.Fatalf("left %v after %d Writable jobs", left(), backs())
+	}
+	// A new conversion of the part waits for it.
+	raw, _ := json.Marshal(map[string]any{"partId": c.part, "databases": map[string][]uuid.UUID{"wordpress": {c.site}}})
+	if _, err := c.reg.Execute(ctx, "database.convert", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw}); err == nil ||
+		!strings.Contains(err.Error(), "has not been made writable again yet") {
+		t.Fatalf("a new conversion while one is left = %v", err)
+	}
+	// The first try is at once; then not before its time; then backing
+	// off, and said once in Activity.
+	if err := c.d.RetryWritable(ctx); err != nil || backs() != 2 {
+		t.Fatalf("the first retry: %v, %d jobs", err, backs())
+	}
+	if err := c.d.RetryWritable(ctx); err != nil || backs() != 2 {
+		t.Fatalf("asked before its time: %v, %d jobs", err, backs())
+	}
+	for range 4 {
+		clock = clock.Add(time.Hour)
+		if err := c.d.RetryWritable(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !left() || backs() != 6 {
+		t.Fatalf("after 5 more failures: left %v, %d jobs", left(), backs())
+	}
+	var stuck int
+	_ = c.pool.QueryRow(ctx, `select count(*) from activity where action = 'database.convert' and summary like '%cannot write to it%'`).Scan(&stuck)
+	if stuck != 1 {
+		t.Fatalf("%d Activity lines say its apps cannot write, want 1", stuck)
+	}
+	clock = clock.Add(time.Hour)
+	if err := c.d.RetryWritable(ctx); err != nil || left() {
+		t.Fatalf("a success: %v, left %v", err, left())
+	}
+	var summary, reason string
+	_ = c.pool.QueryRow(ctx, `select summary from activity where action = 'database.convert' order by id desc limit 1`).Scan(&summary)
+	_ = c.pool.QueryRow(ctx, `select reason from mysql_conversions where workspace_id = $1`, c.ws).Scan(&reason)
+	if !strings.Contains(summary, "shopdb is writable again") || !strings.Contains(reason, "writable again") {
+		t.Fatalf("activity = %q, reason = %q", summary, reason)
+	}
+	// Nothing left to ask.
+	clock = clock.Add(time.Hour)
+	if err := c.d.RetryWritable(ctx); err != nil || backs() != 7 {
+		t.Fatalf("asked again after it was writable: %v, %d jobs", err, backs())
 	}
 }

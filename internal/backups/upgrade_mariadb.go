@@ -61,7 +61,22 @@ func (w *upgradeWork) moveMariaDB(ctx context.Context, to databases.Target, user
 	w.save(ctx)
 	w.done(1, w.det)
 
-	// 2. The database stops; its files are copied.
+	// 2. The database stops, cleanly, as MariaDB advises before a major
+	// upgrade: a full shutdown, proven from its log, before it is paused
+	// (#1510 item 4, the owner's choice of 2026-12-08). A stop its pause
+	// would cut short leaves files a new line cannot start on.
+	// Marked before it is asked: a lost answer, or a stop that went
+	// through after all, still has its hold let go by the undo (review of
+	// #1557). Letting go of no hold is harmless.
+	w.cleanStopped = true
+	if msg, err := w.moveJob(ctx, &proto.DBMoveJob{From: w.ref, CleanStop: true}); err != nil {
+		return databases.UpgradeResult{Step: 2}, err
+	} else if msg != "" {
+		if strings.HasPrefix(msg, "Only a PostgreSQL database can be moved") {
+			msg = "Update the helper on this server first: it is older than this upgrade, which stops MariaDB cleanly before copying its files."
+		}
+		return w.fail(ctx, 2, msg), nil
+	}
 	if err := d.setPaused(ctx, []uuid.UUID{w.id}, true); err != nil {
 		return databases.UpgradeResult{Step: 2}, err
 	}
@@ -150,4 +165,19 @@ func (w *upgradeWork) moveMariaDB(ctx context.Context, to databases.Target, user
 		return w.fail(ctx, 5, "MariaDB "+to.Version+" did not start on the copied data: "+msg), nil
 	}
 	return w.startParts(ctx, server, users, databases.UpgradeResult{State: databases.RunPassed, TookMs: took.Milliseconds(), Tables: len(before.Tables)}), nil
+}
+
+// releaseMoveHold lets the helper's hold from a clean stop go (#1510 item
+// 4): it says why it could not, or "". A helper too old to know the step
+// held nothing, and its answer is no failure.
+func (d *Deps) releaseMoveHold(ctx context.Context, server uuid.UUID, ref proto.DBRef) string {
+	res, err := d.Jobs.RunJob(ctx, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobDBMove, Timeout: 5 * time.Minute,
+		DBMove: &proto.DBMoveJob{From: ref, Release: true}}, nil)
+	switch {
+	case err != nil:
+		return err.Error()
+	case res.OK, strings.HasPrefix(res.Message, "Only a PostgreSQL database can be moved"):
+		return ""
+	}
+	return strings.TrimSuffix(res.Message, ".")
 }

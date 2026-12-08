@@ -31,6 +31,10 @@ func (s *server) sendEmailCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code, err := s.Store.NewEmailCode(r.Context(), s.Pool, u.ID)
+	if errors.Is(err, tenancy.ErrEmailCodesToday) {
+		WriteError(w, invalid("Enough codes were sent today. Use the last one you were sent while it still works (15 minutes), or ask again tomorrow."), s.Logf)
+		return
+	}
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return

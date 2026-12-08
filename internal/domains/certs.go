@@ -364,7 +364,12 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 			if errors.Is(qerr, pgx.ErrNoRows) {
 				pushFirst(r)
 			}
-			_, err = cf.Ensure(ctx, zone, host, r.ip, false)
+			// Only a record already at this address is taken as its own: one
+			// of Stackstead's at another address may be another workspace's in
+			// the same zone, as domain.add rules (#104, #1452 item 1). Taken,
+			// the later workspace's sweep would delete it.
+			off := false
+			_, _, err = cf.EnsureFrom(ctx, zone, host, []string{}, r.ip, &off)
 		case qerr != nil:
 			continue // without what it tracks, nothing is moved; tried again next run
 		default:

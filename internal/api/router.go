@@ -251,7 +251,15 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	registerTenancyActions(d.Actions, d.Store, invitePool, publicURL, sendInvite)
 	registerWorkspaceSettingsActions(d.Actions)
-	registerMemberActions(d.Actions, d.Store)
+	var pushServer func(context.Context, uuid.UUID)
+	if d.Engine != nil {
+		pushServer = func(ctx context.Context, server uuid.UUID) {
+			if err := d.Engine.PushDesired(ctx, server, nil); err != nil {
+				d.Logf("could not send server %s what it runs: %v", server, err)
+			}
+		}
+	}
+	registerMemberActions(d.Actions, d.Store, pushServer)
 	registerPeopleActions(d.Actions, d.Store, publicURL)
 	registerTwoStepOffAction(d.Actions, d.Store, d.Notify, d.Now)
 	projects.RegisterActions(d.Actions)
@@ -341,6 +349,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	h("POST /api/v1/admin/workspaces", s.requireSession(false, s.requireInstanceAdmin(s.createWorkspace)))
 	h("POST /api/v1/workspaces/{ws}/invites", s.requireSession(false, s.requireWorkspace(s.invite)))
 	h("GET /api/v1/workspaces/{ws}/activity", s.requireSession(false, s.requireWorkspace(s.listActivity)))
+	h("GET /api/v1/admin/activity", s.requireSession(false, s.requireInstanceAdmin(s.listInstanceActivity)))
 	s.mountMembers(h)
 	s.mountPeople(h)
 	s.mountProjects(h)
@@ -483,7 +492,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		s.mountAlerts(h)
 	}
 	if d.Imports != nil {
-		importer.RegisterActions(d.Actions, importer.Deps{Box: d.Box, HTTP: d.Imports.HTTP, Runner: d.Imports, Automatic: d.Automatic})
+		importer.RegisterActions(d.Actions, importer.Deps{Box: d.Box, HTTP: d.Imports.HTTP, Runner: d.Imports, Automatic: d.Automatic, MayDeployServer: mayDeployServer(d.Engine)})
 		s.mountImports(h)
 	}
 	if d.Servers != nil {
@@ -546,4 +555,13 @@ func (s *server) setCookie(w http.ResponseWriter, token string) {
 func (s *server) clearCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: auth.CookieName, Value: "", Path: "/", HttpOnly: true, Secure: s.secure(),
 		SameSite: http.SameSiteLaxMode, MaxAge: -1})
+}
+
+// mayDeployServer is the engine's check for a server apps would be put on,
+// or none when there is no engine (tests).
+func mayDeployServer(e *deploys.Engine) func(ctx context.Context, q db.Querier, server uuid.UUID) error {
+	if e == nil {
+		return nil
+	}
+	return e.MayDeployServer
 }

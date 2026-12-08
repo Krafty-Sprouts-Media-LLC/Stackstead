@@ -364,7 +364,7 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		await screen.findByRole('navigation', { name: 'Stackstead' })
 		const crumbs = screen.getByRole('navigation', { name: 'You are here' })
 		expect(within(crumbs).getByText('Control server')).toBeInTheDocument()
-		expect(screen.queryByText('Page not found')).not.toBeInTheDocument()
+		expect(screen.queryByText('Nothing lives at this address')).not.toBeInTheDocument()
 		expect(screen.getByTitle('Alerts').closest('a')).toHaveAttribute('href', '/w1/alerts')
 	})
 

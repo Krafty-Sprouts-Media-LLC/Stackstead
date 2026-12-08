@@ -278,6 +278,15 @@ func (r *Reconciler) healSFTP(ctx context.Context, d proto.Desired) error {
 		return err
 	}
 	now := r.Now()
+	// Listed after the list: a heal that began on an older desired state
+	// never starts again an access a newer one ended and stopEndedSFTP
+	// stopped (#1493 review). Apply saves the new state before that stop.
+	r.mu.Lock()
+	still := map[string]bool{}
+	for _, a := range r.desired.SFTP {
+		still[a.ID] = true
+	}
+	r.mu.Unlock()
 	volumes := map[string]bool{}
 	for _, v := range d.Volumes {
 		volumes[v.Name] = true
@@ -298,8 +307,8 @@ func (r *Reconciler) healSFTP(ctx context.Context, d proto.Desired) error {
 			bad = fmt.Errorf("SFTP access %q has a name this helper does not take", a.ID)
 		case !volumes[a.Volume]:
 			bad = fmt.Errorf("SFTP access %s names volume %q, which no part here uses", a.ID, a.Volume)
-		case a.Until <= now.Unix():
-			// Its time is up: it does not run, whatever the state says.
+		case a.Until <= now.Unix(), !still[a.ID]:
+			// Its time is up, or a newer state ended it: it does not run.
 		case a.Port < proto.SFTPPortFirst || a.Port > proto.SFTPPortLast:
 			bad = fmt.Errorf("SFTP access %s asks for port %d, outside %d to %d", a.ID, a.Port, proto.SFTPPortFirst, proto.SFTPPortLast)
 		default:
@@ -438,4 +447,34 @@ func writeSFTPSettings(dir, file string, b []byte, uid, gid int) error {
 		return err
 	}
 	return os.Rename(tmp, file)
+}
+
+// stopEndedSFTP stops at once each running SFTP container whose access d no
+// longer lists, or whose time is up, without waiting for the heal lock: its
+// sessions and its key end now, not after a heal that may run for minutes
+// (#1493). The heal reads what it said and removes it afterwards, as before.
+func (r *Reconciler) stopEndedSFTP(ctx context.Context, d proto.Desired) {
+	sd, ok := r.Driver.(SFTPDriver)
+	if !ok {
+		return
+	}
+	have, err := sd.SFTPContainers(ctx)
+	if err != nil {
+		r.Logf("Could not list SFTP containers to stop the ended ones: %v", err)
+		return // the heal says why too
+	}
+	now := r.Now().Unix()
+	on := map[string]bool{}
+	for _, a := range d.SFTP {
+		if a.Until > now {
+			on[a.ID] = true
+		}
+	}
+	for _, c := range have {
+		if c.Running && !on[c.AccessID] {
+			if err := sd.StopSFTP(ctx, c.Name); err != nil {
+				r.Logf("Could not stop SFTP %s at once; the heal removes it: %v", c.Name, err)
+			}
+		}
+	}
 }

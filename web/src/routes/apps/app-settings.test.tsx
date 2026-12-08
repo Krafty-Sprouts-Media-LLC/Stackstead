@@ -463,7 +463,9 @@ describe('backups inside the app', () => {
 		api([web, db], { ...runs, ...viewer })
 		renderAt('/w1/apps/telema/settings?sec=backups')
 		// A viewer's Settings address is not found, so nothing on it can restore or back up.
-		expect(await screen.findByText('Page not found', {}, { timeout: 5000 })).toBeInTheDocument()
+		expect(
+			await screen.findByText('Nothing lives at this address', {}, { timeout: 5000 }),
+		).toBeInTheDocument()
 		expect(screen.queryByRole('link', { name: 'Restore' })).not.toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Restore' })).not.toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Back up now' })).not.toBeInTheDocument()

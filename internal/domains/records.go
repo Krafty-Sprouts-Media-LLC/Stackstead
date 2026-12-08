@@ -34,12 +34,22 @@ const (
 // address. One failed call is not shown until a second in a row fails
 // (#1249).
 func noteRecord(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host, ip string, err error) {
+	// What it was before, to say a change once rather than on every run,
+	// and whether this workspace ever made it (#1452 item 2).
+	var was, wasDetail string
+	var failures int
+	var made bool
+	_ = q.QueryRow(ctx, `select state, detail, failures, made from dns_records where host = $1 and workspace_id = $2 and kind = $3`, host, ws, kind).Scan(&was, &wasDetail, &failures, &made)
 	state, detail := "ours", ""
 	var left *integrations.NotOursError
 	changed := errors.As(err, &left) && left.Changed
 	switch {
-	case changed:
+	case changed && made:
 		state, detail = "not-ours", "You changed the DNS record for "+host+" at Cloudflare, so Stackstead left it alone: it still points at "+left.Content+", not "+ip+"."
+	case changed:
+		// Stackstead's mark, but not made here: another workspace in the
+		// same zone, or an earlier install, made it. Not the owner's doing.
+		state, detail = "not-ours", "The DNS record for "+host+" at Cloudflare was made by Stackstead, but not by this workspace (another workspace or an earlier install may use it), so it was left alone: it points at "+left.Content+", not "+ip+". If it is yours, point it at "+ip+" at Cloudflare."
 	case errors.Is(err, integrations.ErrNotOurs):
 		state, detail = "not-ours", host+" already has a DNS record Stackstead did not make, so it was left alone."
 	case err != nil:
@@ -48,10 +58,6 @@ func noteRecord(ctx context.Context, q db.Querier, ws uuid.UUID, kind, host, ip 
 	if state != "ours" {
 		ip = ""
 	}
-	// What it was before, to say a change once rather than on every run.
-	var was, wasDetail string
-	var failures int
-	_ = q.QueryRow(ctx, `select state, detail, failures from dns_records where host = $1 and workspace_id = $2 and kind = $3`, host, ws, kind).Scan(&was, &wasDetail, &failures)
 	if state == "failed" && was == "removed" {
 		return // the owner removed it: a failed call changes nothing (#1249)
 	}
