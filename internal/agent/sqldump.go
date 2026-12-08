@@ -132,13 +132,18 @@ func dumpWhy(msg string) string {
 // stopDumpScript stops a dump left running in the part's container and
 // removes its half-written file. It reads /proc, as images may have no
 // pkill or pidof. $1 is the data folder.
-const stopDumpScript = `for p in /proc/[0-9]*; do
+const stopDumpScript = `stop() {
+for p in /proc/[0-9]*; do
   [ "${p#/proc/}" = "$$" ] && continue # not this script, whose text names them
   c=$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null) || continue
   case "$c" in
-    *mariadb-dump*|*mysqldump*|*pg_dumpall*|*pg_dump\ *) kill "${p#/proc/}" 2>/dev/null ;;
+    *mariadb-dump*|*mysqldump*|*pg_dumpall*|*pg_dump\ *) kill ${1:-} "${p#/proc/}" 2>/dev/null ;;
   esac
 done
+}
+stop
+sleep 2
+stop -9 # one that ignored the first is stopped for good
 rm -f "$1/.` + proto.DumpFile + `.part"`
 
 // stopDump runs stopDumpScript with its own short deadline: the job's own
