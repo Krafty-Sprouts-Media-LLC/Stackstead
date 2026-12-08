@@ -147,7 +147,8 @@ func (e *Engine) restartAll(name string, c actions.Call, t restartTarget, kind s
 	var left []services.Service
 	for i, s := range t.parts {
 		// The action's check ran before its commit; a move that began
-		// since stops what is left (#1531): no part restarts mid-move.
+		// since stops what is left (#1531), between parts: a part whose
+		// restart was already sent still finishes.
 		if l, err := moves.OfServices(context.Background(), e.d.Pool, s.ID); err != nil || l != nil {
 			if l != nil {
 				failed = l.Say("Restarts wait until the move ends.")
