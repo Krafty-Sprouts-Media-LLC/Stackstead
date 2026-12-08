@@ -1308,7 +1308,16 @@ func Version(commit, tag string) string {
 
 // Check runs the pre-deploy checks for a request without deploying.
 func (e *Engine) Check(ctx context.Context, req Request) ([]Problem, error) {
-	svcs, _, err := targets(ctx, e.d.Pool, withGroup(ctx, e.d.Pool, req))
+	// A converted part kept for its backups is not deployed (#1558), so
+	// its problems are not listed: the dialog says it is left out, or, when
+	// nothing else is deployed, that it does not run (#1563 item 5).
+	if p, err := keptProblem(ctx, e.d.Pool, req); err != nil || p != nil {
+		if p != nil {
+			return []Problem{*p}, nil
+		}
+		return nil, err
+	}
+	svcs, _, err := coveredParts(ctx, e.d.Pool, withGroup(ctx, e.d.Pool, req))
 	if err != nil {
 		return nil, err
 	}
@@ -1373,8 +1382,12 @@ func (e *Engine) Check(ctx context.Context, req Request) ([]Problem, error) {
 // because they were added and never deployed (#902): the deploy dialog says
 // so before anything starts.
 func (e *Engine) Along(ctx context.Context, req Request) ([]string, error) {
-	svcs, _, err := targets(ctx, e.d.Pool, withGroup(ctx, e.d.Pool, req))
+	svcs, _, err := coveredParts(ctx, e.d.Pool, withGroup(ctx, e.d.Pool, req))
 	if err != nil {
+		// Nothing but a kept part: Check says so, and nothing is taken along.
+		if _, kept := keptOnly(err); kept {
+			return []string{}, nil
+		}
 		return nil, err
 	}
 	more, err := newLinkedDatabases(ctx, e.d.Pool, req.WorkspaceID, svcs)
@@ -2456,7 +2469,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			svcs, _, _ := targets(ctx, tx, req)
+			svcs, _, _ := coveredParts(ctx, tx, req) // the kept parts were left out (#1563 item 6)
 			return actions.Result{
 				Output:      map[string]any{"deploymentId": id},
 				Activity:    activityEntry("Started a deploy of "+serviceNames(svcs), "deployment", id),
@@ -2482,7 +2495,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			svcs, _, _ := targets(ctx, tx, withGroup(ctx, tx, req))
+			svcs, _, _ := coveredParts(ctx, tx, withGroup(ctx, tx, req)) // the kept parts were left out (#1563 item 6)
 			return actions.Result{
 				Output:      map[string]any{"deploymentId": id},
 				Activity:    activityEntry("Deploy of "+serviceNames(svcs)+" to "+strings.TrimSpace(in.Tag)+" requested from CI", "deployment", id),
