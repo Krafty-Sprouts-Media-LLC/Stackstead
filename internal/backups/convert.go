@@ -553,7 +553,7 @@ func (d *Deps) RetryWritable(ctx context.Context) error {
 				continue
 			}
 			_, msg, err := d.importJob(ctx, w.det.Server, proto.MySQLImportJob{Part: w.det.Part.String(), Writable: true, ReleaseOnly: true})
-			if err == nil && msg == "" {
+			if err == nil && (msg == "" || strings.HasPrefix(msg, oldHelperReleased)) {
 				w.det.ReleaseLeft = false
 				save("")
 				_ = d.push(ctx, w.det.Server)
@@ -731,7 +731,10 @@ func (w *convertWork) releaseOwed(ctx context.Context) string {
 	if err != nil {
 		return err.Error()
 	}
-	if msg != "" {
+	// A helper older than 1.11.2 does not know ReleaseOnly: it lets the
+	// hold go and heals, then stops for want of root (review of #1588).
+	// The release is done.
+	if msg != "" && !strings.HasPrefix(msg, oldHelperReleased) {
 		return msg
 	}
 	if _, err := w.d.Pool.Exec(ctx, `update mysql_conversions set detail = detail || '{"releaseLeft": false}'
@@ -740,3 +743,7 @@ func (w *convertWork) releaseOwed(ctx context.Context) string {
 	}
 	return ""
 }
+
+// oldHelperReleased is how a helper older than 1.11.2 answers a
+// release-only job, after it let the hold go (internal/agent importPart).
+const oldHelperReleased = "Root's password is not known"
