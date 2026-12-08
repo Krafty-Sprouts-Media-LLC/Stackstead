@@ -112,3 +112,65 @@ func TestDeploy_OnlyAPassedConversionOfThisWorkspaceKeeps(t *testing.T) {
 		t.Fatalf("a failed conversion kept the part: %s", d.Reason)
 	}
 }
+
+// #1563 item 5: the deploy dialog's Check and Along do not list a kept part:
+// its problems are not problems of the deploy, and what it would take along
+// is not taken. Asked of the kept part alone, Check says it does not run
+// (what Create would refuse).
+func TestCheck_KeptConvertedPartIsLeftOut(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	ctx := context.Background()
+	db := f.worker(t)
+	// A required variable nobody set: a problem of the part, if it were checked.
+	if _, err := f.pool.Exec(ctx, `update services set settings = settings || '{"requiredVars":["NEEDED_FOR_KEPT"]}' where id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
+	f.keep(t, db, true)
+	g := f.group(t, nil, f.web, db)
+
+	probs, err := e.Check(ctx, deploys.Request{WorkspaceID: f.ws, Actor: dev, GroupID: &g, Tag: "v3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range probs {
+		if strings.Contains(p.What, "NEEDED_FOR_KEPT") {
+			t.Fatalf("Check lists a problem of the kept part: %+v", p)
+		}
+	}
+
+	probs, err = e.Check(ctx, deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &db, Tag: "v3"})
+	if err != nil || len(probs) != 1 || !strings.Contains(probs[0].What, "became the managed database shop-mariadb") || probs[0].ToDo == "" {
+		t.Fatalf("Check of the kept part alone = %+v, %v", probs, err)
+	}
+	if along, err := e.Along(ctx, deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &db}); err != nil || len(along) != 0 {
+		t.Fatalf("Along of the kept part alone = %v, %v", along, err)
+	}
+}
+
+// #1563 item 6: the Activity of a group deploy names the parts it deploys,
+// not the kept part it left out.
+func TestDeploy_ActivityDoesNotNameTheKeptPart(t *testing.T) {
+	for _, action := range []string{"deploy.start", "deploy.request"} {
+		t.Run(action, func(t *testing.T) {
+			f := setup(t)
+			ctx := context.Background()
+			_, _ = newEngine(t, f)
+			db := f.worker(t)
+			f.keep(t, db, true)
+			g := f.group(t, nil, f.web, db)
+			in := `{"GroupID":"` + g.String() + `","Tag":"v3"}`
+			if _, err := f.reg.Execute(ctx, action, actions.Call{Actor: dev, WorkspaceID: f.ws, Input: json.RawMessage(in)}); err != nil {
+				t.Fatal(err)
+			}
+			var summary, kept string
+			if err := f.pool.QueryRow(ctx, `select summary from activity where workspace_id = $1 and action = $2 order by at desc limit 1`, f.ws, action).Scan(&summary); err != nil {
+				t.Fatal(err)
+			}
+			_ = f.pool.QueryRow(ctx, `select name from services where id = $1`, db).Scan(&kept)
+			if strings.Contains(summary, kept) || !strings.Contains(summary, "web") {
+				t.Fatalf("Activity = %q: names the kept part %q, or not the web part", summary, kept)
+			}
+		})
+	}
+}
