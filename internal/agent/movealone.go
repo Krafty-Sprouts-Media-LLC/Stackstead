@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -78,11 +79,16 @@ func (r *Reconciler) alone(ctx context.Context, l *moveLease) {
 	words := aloneWords(l)
 	r.Logf("%s", words)
 	r.writeMotd(words)
-	for _, tg := range l.Telegram {
-		if err := r.sendTelegram(ctx, tg, words); err != nil {
-			r.Logf("could not tell a Telegram chat about the waiting move: %v", err)
+	// Sent outside leaseMu (#1408 item 3): each send may wait up to 20
+	// seconds, and the lease's steps must not wait on a chat service.
+	chats := slices.Clone(l.Telegram)
+	go func() {
+		for _, tg := range chats {
+			if err := r.sendTelegram(ctx, tg, words); err != nil {
+				r.Logf("could not tell a Telegram chat about the waiting move: %v", err)
+			}
 		}
-	}
+	}()
 }
 
 // writeMotd puts words in the login message, for whoever logs in.
