@@ -24,6 +24,20 @@ func (r *Reconciler) dbMove(ctx context.Context, j proto.Job) proto.JobResult {
 		return res
 	}
 	m := j.DBMove
+	// A MariaDB line move's clean stop before its copy, and its undo
+	// (#1510 item 4).
+	if m != nil && m.CleanStop && proto.MySQLLike(m.From.Engine) {
+		if msg := r.cleanStopMariaDB(ctx, m); msg != "" {
+			return fail("%s", msg)
+		}
+		return res
+	}
+	if m != nil && m.Release && proto.MySQLLike(m.From.Engine) {
+		if msg := r.releaseMoveHold(ctx, m.From.ServiceID); msg != "" {
+			return fail("%s", msg)
+		}
+		return res
+	}
 	if m != nil && m.Volume != nil && proto.MySQLLike(m.From.Engine) {
 		if msg := r.copyDataVolume(ctx, m); msg != "" {
 			return fail("%s", msg)
