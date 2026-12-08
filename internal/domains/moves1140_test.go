@@ -372,3 +372,39 @@ func TestAppRecordOfAnotherAddressIsNotTaken(t *testing.T) {
 		t.Errorf("detail = %q", detail)
 	}
 }
+
+// #1452 item 1 follow-up: an untracked app address whose managed record is
+// already at this workspace's address is adopted as its own, over IPv4 and
+// IPv6, and a proxied one stays proxied.
+func TestAppRecordAlreadyAtOurAddressIsAdopted(t *testing.T) {
+	for _, c := range []struct {
+		name, ip, typ string
+		proxied       bool
+	}{
+		{"ipv4", "203.0.113.7", "A", false},
+		{"ipv6", "2001:db8::7", "AAAA", false},
+		{"proxied", "203.0.113.7", "A", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f, certs, z := setupZone(t)
+			ctx := context.Background()
+			if _, err := f.pool.Exec(ctx, `update servers set public_ip = $2 where id = $1`, f.srv, c.ip); err != nil {
+				t.Fatal(err)
+			}
+			z.mu.Lock()
+			z.records = append(z.records, map[string]any{"id": "earlier", "type": c.typ, "name": "web.apps.example.com",
+				"content": c.ip, "proxied": c.proxied, "comment": "managed by Stackstead"})
+			z.mu.Unlock()
+			f.must(t, admin, "workspace.set_app_domain", map[string]any{"domain": "apps.example.com"})
+			certs.SyncAppRecords(ctx)
+			recs := z.find("web.apps.example.com")
+			if len(recs) != 1 || recs[0]["id"] != "earlier" || recs[0]["content"] != c.ip || recs[0]["proxied"] != c.proxied {
+				t.Fatalf("the record was not adopted as it was: %v", recs)
+			}
+			var state string
+			if err := f.pool.QueryRow(ctx, `select state from dns_records where host = 'web.apps.example.com'`).Scan(&state); err != nil || state == "not-ours" {
+				t.Fatalf("dns_records state = %q, %v", state, err)
+			}
+		})
+	}
+}
