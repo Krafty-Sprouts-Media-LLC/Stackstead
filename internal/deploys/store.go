@@ -17,6 +17,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -235,9 +236,21 @@ func SetStatus(ctx context.Context, q db.Querier, wsID, id uuid.UUID, s Status, 
 // with reason. The control server calls it when it starts, so a deploy cut
 // short by a restart does not look as if it is still going.
 func FailInterrupted(ctx context.Context, q db.Querier, reason string) (int64, error) {
+	// One in an environment a move holds was still waiting for the move,
+	// before anything (waitForMove runs first): nothing changed, and it is
+	// said how to go on (#1388 item 2).
+	waited, err := q.Exec(ctx, `update deployments d set status = 'failed', reason = $1, finished_at = now()
+		where d.status in ('queued', 'running') and not `+moves.NotMovingSQL("d.environment_id"), MoveInterruptedReason)
+	if err != nil {
+		return 0, err
+	}
 	tag, err := q.Exec(ctx, `update deployments set status = 'failed', reason = $1, finished_at = now() where status in ('queued', 'running', 'waiting')`, reason)
-	return tag.RowsAffected(), err
+	return waited.RowsAffected() + tag.RowsAffected(), err
 }
+
+// MoveInterruptedReason is why a deploy that waited for a move ended when
+// the control server restarted.
+const MoveInterruptedReason = "The control server restarted while this deploy waited for its app's move to end; nothing changed. Deploy again once the move ends."
 
 var leftOut = regexp.MustCompile(`\n\[\.\.\. (\d+) lines left out \.\.\.\]\n`)
 
