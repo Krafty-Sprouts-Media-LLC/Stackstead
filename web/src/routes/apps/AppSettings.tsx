@@ -74,6 +74,7 @@ import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { databaseOf } from '@/routes/apps/part/database/Connect'
 import { dangerLines, sizeLines, useStopDatabase } from '@/routes/apps/part/database/Control'
+import { ConvertDialog, convertLine, convertRunQuery, sqlImage } from '@/routes/apps/part/database/Convert'
 import { type DatabaseLines, databaseLines } from '@/routes/apps/part/database/Settings'
 import { DeployBehaviour, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { imageFolderLines } from '@/routes/apps/part/settings/ImageFolders'
@@ -759,6 +760,7 @@ const SAYS: Record<'app' | PartKind, Record<string, string>> = {
 		health: 'How Stackstead knows it is working.',
 		size: 'What it may use on its server.',
 		visitors: 'How the internet reaches it.',
+		manage: 'Stackstead can run its database for it.',
 		danger: 'Stop or delete this part only.',
 	},
 	database: {
@@ -810,6 +812,12 @@ export function AppSettingsPane({
 	const notify = useAppNotify(p)
 	const backups = useBackupFacts(p, env)
 	const qs = useQueries({ queries: env.services.map((x) => serviceQuery(w.id, x.id)) })
+	// Make it a managed database (#1567): each MariaDB or MySQL app part's latest conversion.
+	const sqlParts = env.services.filter((x) => x.kind !== 'database' && sqlImage(x.image))
+	const convertRuns = useQueries({ queries: sqlParts.map((x) => convertRunQuery(w.id, x.id)) })
+	const [converting, setConverting] = useState<{ id: string; name: string } | null>(null)
+	const [writableAgain, setWritableAgain] = useState<{ id: string; name: string } | null>(null)
+	const convertOf = (id: string) => convertRuns[sqlParts.findIndex((x) => x.id === id)]?.data?.run
 	const slug = p.slug ?? p.id
 	const base = `/${w.id}/apps/${slug}`
 
@@ -1175,6 +1183,17 @@ export function AppSettingsPane({
 						]
 					: []),
 				...group('run', 'How it runs', PlayIcon, l.run),
+				...(sqlImage(s.image)
+					? group('manage', 'Managed database', DatabaseIcon, [
+							convertLine({
+								run: convertOf(s.id),
+								admin,
+								owner,
+								open: () => setConverting({ id: s.id, name: s.name }),
+								writable: () => setWritableAgain({ id: s.id, name: s.name }),
+							}),
+						])
+					: []),
 				...group('health', 'Health & restarts', ActivityIcon, l.health),
 				...group('size', 'Memory, CPU & copies', CpuIcon, l.size),
 				...group('visitors', 'Visitors', GlobeIcon, l.visitors),
@@ -1398,6 +1417,28 @@ export function AppSettingsPane({
 				}}
 			/>
 			{deleteConfirm}
+			<Confirm
+				open={!!writableAgain}
+				onOpenChange={(o) => !o && setWritableAgain(null)}
+				title={`Is ${writableAgain?.name ?? 'it'} writable again?`}
+				desc="Say so only when it runs and its apps can write to it. Stackstead stops trying to make it writable, and it can be made a managed database again. Activity keeps the record."
+				action="It is writable again"
+				destructive={false}
+				onConfirm={async () => {
+					if (!writableAgain) return
+					await api(`${wsPath(w.id)}/services/${writableAgain.id}/convert/writable`, { method: 'POST' })
+					await qc.invalidateQueries({ queryKey: ['convert-run', w.id, writableAgain.id] })
+				}}
+			/>
+			{converting && (
+				<ConvertDialog
+					ws={w.id}
+					part={converting}
+					others={env.services.filter((x) => x.kind !== 'database')}
+					open={!!converting}
+					onOpenChange={(o) => !o && setConverting(null)}
+				/>
+			)}
 			{admin && (
 				<AddEnvironmentDialog ws={w.id} p={p} from={env} open={addingCopy} onOpenChange={setAddingCopy} />
 			)}

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
@@ -242,8 +243,13 @@ func (w *convertWork) do(ctx context.Context) (int, error) {
 		return fail(at, "%s did not start: %s", w.det.NewName, msg)
 	}
 
-	// 3. The apps stop.
+	// 3. The apps stop. Those already held stopped are noted first, so
+	// finish and undo leave them so (#1463 item 25).
 	at = 3
+	if err := d.Pool.QueryRow(ctx, `select coalesce(array_agg(id), '{}') from services where id = any($1)
+		and coalesce((live_settings->>'paused')::boolean, false)`, w.det.Apps).Scan(&w.det.WasPaused); err != nil {
+		return fail(at, "%v", err)
+	}
 	w.det.Stopped = true
 	w.save(ctx, at)
 	if err := d.setPaused(ctx, w.det.Apps, true); err != nil {
@@ -380,11 +386,11 @@ func (w *convertWork) finish(ctx context.Context) error {
 	if msg := d.waitStopped(ctx, w.det.Server, []uuid.UUID{w.det.Part}); msg != "" {
 		d.logf("backups: a converted part did not stop yet: %s", msg)
 	}
-	if err := d.setPaused(ctx, w.det.Apps, false); err != nil {
+	if err := d.setPaused(ctx, w.toStart(), false); err != nil {
 		return nil //nolint:nilerr // switched; the apps start at their next deploy
 	}
-	if len(w.det.Apps) > 0 && d.Deploy != nil {
-		if err := d.Deploy(ctx, w.ws, convertActor, w.det.Apps); err != nil {
+	if start := w.toStart(); len(start) > 0 && d.Deploy != nil {
+		if err := d.Deploy(ctx, w.ws, convertActor, start); err != nil {
 			d.logf("backups: a conversion's apps did not deploy: %v", err)
 		}
 	}
@@ -425,7 +431,7 @@ func (w *convertWork) undo(ctx context.Context, reason string) string {
 		}
 	}
 	if w.det.Stopped {
-		if err := d.setPaused(ctx, w.det.Apps, false); err != nil {
+		if err := d.setPaused(ctx, w.toStart(), false); err != nil {
 			notes = append(notes, "its apps could not be started: "+err.Error())
 		}
 		_ = d.push(ctx, w.det.Server)
@@ -486,14 +492,41 @@ func (d *Deps) RetryWritable(ctx context.Context) error {
 		}
 		ws := w.ws
 		save := func(reason string) {
-			q := `update mysql_conversions set detail = $2 where id = $1`
+			// Only while it still waits: an owner who said it is writable
+			// meanwhile (#1541) is never undone by this round (review of #1573).
+			const waiting = ` and coalesce((detail->>'writableLeft')::boolean, false)`
+			q := `update mysql_conversions set detail = $2 where id = $1` + waiting
 			args := []any{w.run, w.det}
 			if reason != "" {
-				q, args = `update mysql_conversions set detail = $2, reason = $3 where id = $1`, append(args, reason)
+				q, args = `update mysql_conversions set detail = $2, reason = $3 where id = $1`+waiting, append(args, reason)
 			}
 			if _, err := d.Pool.Exec(ctx, q, args...); err != nil {
 				errs = append(errs, err)
 			}
+		}
+		// Where the part runs now (#1541): a part moved since is asked on
+		// its new server; one whose server was removed has nothing left to
+		// make writable, so the retry ends, and a new conversion may start.
+		var server uuid.UUID
+		var removed bool
+		err := d.Pool.QueryRow(ctx, `select e.server_id, coalesce(sv.removed_at is not null, true) from services s
+			join environments e on e.id = s.environment_id left join servers sv on sv.id = e.server_id
+			where s.id = $1 and s.workspace_id = $2`, w.det.Part, w.ws).Scan(&server, &removed)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			continue // the part is gone; its row's part_id is cleared with it
+		case err != nil:
+			errs = append(errs, err)
+			continue
+		case removed:
+			w.det.WritableLeft = false
+			save("It was undone. " + w.det.PartName + "'s server was removed, so there was nothing left to make writable.")
+			_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.convert",
+				TargetKind: "service", TargetID: w.det.Part.String(), Summary: "Stackstead stopped trying to make " + w.det.PartName +
+					" writable after its undone conversion: its server was removed."})
+			continue
+		case server != w.det.Server:
+			w.det.Server = server
 		}
 		why := w.writable(ctx)
 		if why == "" {
@@ -514,7 +547,8 @@ func (d *Deps) RetryWritable(ctx context.Context) error {
 			w.det.WritableSaid = true
 			_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.convert",
 				TargetKind: "service", TargetID: w.det.Part.String(), Summary: w.det.PartName + " is still stopped or read-only after its conversion was undone (" + why +
-					"), so its apps cannot write to it. Stackstead keeps trying; check that its server is connected."})
+					"), so its apps cannot write to it. Stackstead keeps trying, at most once an hour; put right what that says (its server offline, " +
+					"its root password changed in its variables) and it is made writable at the next try."})
 		}
 		save("")
 	}
@@ -632,4 +666,16 @@ func (d *Deps) CleanConverted(ctx context.Context, now time.Time) error {
 			TargetKind: "service", TargetID: w.det.Part.String(), Summary: summary})
 	}
 	return errors.Join(errs...)
+}
+
+// toStart are the conversion's apps to start again: all but those already
+// held stopped before it (#1463 item 25).
+func (w *convertWork) toStart() []uuid.UUID {
+	var out []uuid.UUID
+	for _, id := range w.det.Apps {
+		if !slices.Contains(w.det.WasPaused, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }

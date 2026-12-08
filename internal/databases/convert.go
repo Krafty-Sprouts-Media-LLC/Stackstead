@@ -104,10 +104,13 @@ type ConvertDetail struct {
 	// ReadOnly and SuperReadOnly are MySQL's read_only and
 	// super_read_only before the copy (the look reads them), to set back
 	// on any undo: "0" or "1".
-	ReadOnly      string   `json:"readOnly,omitempty"`
-	SuperReadOnly string   `json:"superReadOnly,omitempty"`
-	Switched      bool     `json:"switched,omitempty"`
-	OldVolumes    []string `json:"oldVolumes,omitempty"`
+	ReadOnly      string `json:"readOnly,omitempty"`
+	SuperReadOnly string `json:"superReadOnly,omitempty"`
+	Switched      bool   `json:"switched,omitempty"`
+	// WasPaused are the apps already held stopped before the conversion
+	// stopped them: finish and undo leave them stopped (#1463 item 25).
+	WasPaused  []uuid.UUID `json:"wasPaused,omitempty"`
+	OldVolumes []string    `json:"oldVolumes,omitempty"`
 	// WritableLeft is an undo whose Writable job did not succeed: the old
 	// part may be held stopped or read-only, and the control server asks
 	// again every round until it does (#1463 item 41).
@@ -252,6 +255,17 @@ func PlanConvert(ctx context.Context, q db.Querier, box *secrets.Box, ws uuid.UU
 			rootPW = strings.TrimRight(files[own[n+"_FILE"]], "\r\n")
 		}
 	}
+	// An undone conversion not yet writable again, said on the sheet before
+	// anything starts (#1541 item 3); start refuses it too. (A running one
+	// is not refused here: its own run plans with this.)
+	var pending bool
+	if err := q.QueryRow(ctx, `select exists (select 1 from mysql_conversions where part_id = $1 and state = 'failed'
+		and coalesce((detail->>'writableLeft')::boolean, false))`, part.ID).Scan(&pending); err != nil {
+		return p, "", err
+	}
+	if pending {
+		refuse("%s's last conversion was undone, but it has not been made writable again yet. Stackstead keeps trying; an owner who made it writable by hand can say so on its Settings.", part.Name)
+	}
 	p.RootKnown = rootPW != ""
 	if !p.RootKnown {
 		refuse("Its root password is not in its variables (MARIADB_ROOT_PASSWORD or MYSQL_ROOT_PASSWORD, or a _FILE one Stackstead mounts), so its databases can't be listed or dumped.")
@@ -358,6 +372,36 @@ func registerConvertActions(reg *actions.Registry, box *secrets.Box) {
 				return actions.Result{}, err
 			}
 			return actions.Result{Output: p}, nil
+		},
+	})
+	// An owner who made the old part writable by hand ends the retry
+	// (#1541 item 2): when it can never succeed (its root password changed,
+	// the helper can't reach it), only a person can say it is done.
+	reg.Register(actions.Definition{
+		Name: "database.convert.writable_done", Risk: actions.RiskMedium, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ PartID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			s, err := services.Get(ctx, tx, c.Actor, c.WorkspaceID, in.PartID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			tag, err := tx.Exec(ctx, `update mysql_conversions set detail = detail || '{"writableLeft": false}',
+				reason = reason || ' ' || $3 where workspace_id = $1 and part_id = $2 and state = 'failed'
+				and coalesce((detail->>'writableLeft')::boolean, false)`, c.WorkspaceID, s.ID, c.Actor.Label+" said it is writable again.")
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if tag.RowsAffected() == 0 {
+				return actions.Result{}, actions.Invalid(s.Name + " is not waiting to be made writable.")
+			}
+			return actions.Result{
+				Output: map[string]any{"ok": true},
+				Activity: activity.Entry{TargetKind: "service", TargetID: s.ID.String(),
+					Summary: "Said " + s.Name + " is writable again after its undone conversion: Stackstead stopped trying, and a new conversion may start."},
+			}, nil
 		},
 	})
 	reg.Register(actions.Definition{

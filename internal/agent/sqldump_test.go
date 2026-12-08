@@ -1,9 +1,11 @@
 package agent_test
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -205,10 +207,37 @@ func TestPGImage(t *testing.T) {
 		"postgres": true, "postgres:17-alpine": true, "docker.io/library/postgres:18": true, "bitnami/postgresql:16": true,
 		"postgis/postgis:17-3.5": true, "pgvector/pgvector:pg18": true, "timescale/timescaledb:latest-pg17": true,
 		"timescale/timescaledb-ha:pg17": true, "postgres@sha256:abc": true,
+		"bitnami/postgresql-repmgr:17": true, "supabase/postgres:15.8.1": false, "public.ecr.aws/supabase/postgres:17": false,
 		"prometheuscommunity/postgres-exporter": false, "edoburu/pgbouncer": false, "mariadb": false, "": false,
 	} {
 		if got := proto.PGImage(image); got != want {
 			t.Errorf("PGImage(%q) = %v, want %v", image, got, want)
 		}
+	}
+}
+
+// #1441 item 5: a backup job that runs out of time while dumping stops the
+// dump inside the container and removes its half-written file; the exec
+// ending alone leaves it running there, filling the disk.
+func TestCancelledDumpIsStoppedInTheContainer(t *testing.T) {
+	h := newHelperWorld(t)
+	h.d.containers["ss-wp-db-1"] = &proto.ContainerState{Name: "ss-wp-db-1", ServiceID: "svc1", State: "running"}
+	h.d.execErr = func(cmd []string) error {
+		if strings.Contains(strings.Join(cmd, " "), "single-transaction") {
+			time.Sleep(300 * time.Millisecond) // past the job's deadline
+			return errors.New("signal: killed")
+		}
+		return nil
+	}
+	b := proto.BackupJob{Parts: []string{"volumes"}, Volumes: []string{"ss-vol-a-data"}, Repo: repo, Wrapped: h.wrapped,
+		Tags: []string{"service:svc1", "run:r1"}, Dump: &proto.VolumeDump{Engine: "mysql", Path: "/var/lib/mysql"}}
+	res := h.r.RunJobWith(context.Background(), proto.Job{ID: "j1", Kind: proto.JobBackup, Backup: &b, Timeout: 100 * time.Millisecond},
+		func(proto.JobLog) error { return nil })
+	if res.OK {
+		t.Fatal("a dump cut short passed")
+	}
+	stop := h.d.findExec("/proc/[0-9]*")
+	if stop == nil || stop[len(stop)-1] != "/var/lib/mysql" || !strings.Contains(stop[2], "kill") || !strings.Contains(stop[2], ".stackstead-dump.sql.part") {
+		t.Fatalf("the dump was not stopped in the container: %q", stop)
 	}
 }

@@ -22,6 +22,9 @@ func (s *server) mountDatabaseConvert(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/services/{id}/convert/look", sess(s.convertLook))
 	h("POST /api/v1/workspaces/{ws}/services/{id}/convert", sess(s.convertStart))
 	h("GET /api/v1/workspaces/{ws}/services/{id}/convert", s.requireAuth(s.requireWorkspace(s.convertRun)))
+	h("POST /api/v1/workspaces/{ws}/services/{id}/convert/writable", sess(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "database.convert.writable_done", 200, map[string]string{"id": "partId"})
+	}))
 	// A Compose import's MariaDB or MySQL database: its import, and again
 	// after one failed.
 	h("GET /api/v1/workspaces/{ws}/services/{id}/import", s.requireAuth(s.requireWorkspace(s.importRun)))
@@ -135,6 +138,9 @@ type ConvertRun struct {
 	StartedAt time.Time  `json:"startedAt"`
 	EndedAt   *time.Time `json:"endedAt"`
 	KeptUntil *time.Time `json:"keptUntil"`
+	// WritableLeft: an undone run whose old part is not writable again yet;
+	// Stackstead keeps trying, and an owner may end it (#1541).
+	WritableLeft bool `json:"writableLeft,omitempty"`
 }
 
 func (s *server) convertRun(w http.ResponseWriter, r *http.Request) {
@@ -156,6 +162,7 @@ func (s *server) convertRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run.NewName = det.NewName
+	run.WritableLeft = det.WritableLeft
 	if run.Step > 0 && run.Step < len(databases.ConvertSteps) {
 		run.StepName = databases.ConvertSteps[run.Step]
 	}

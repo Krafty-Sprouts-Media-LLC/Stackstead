@@ -7,6 +7,7 @@
 package backups_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"strings"
@@ -584,5 +585,121 @@ func TestUndoneConversionRetriesWritable(t *testing.T) {
 	clock = clock.Add(time.Hour)
 	if err := c.d.RetryWritable(ctx); err != nil || backs() != 7 {
 		t.Fatalf("asked again after it was writable: %v, %d jobs", err, backs())
+	}
+}
+
+// #1541: the writable retry follows the part to the server it runs on now,
+// and ends, saying so, when that server was removed: a new conversion of
+// the part may then start.
+func TestWritableRetryFollowsThePartAndEndsWithItsServer(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	clock := time.Now()
+	c.d.Now = func() time.Time { return clock }
+	c.failOn, c.writableFails = "move", 100
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	if state, _ := c.run(t); state != "failed" {
+		t.Fatalf("state %s", state)
+	}
+	detail := func() (server string, left bool) {
+		_ = c.pool.QueryRow(ctx, `select detail->>'server', coalesce((detail->>'writableLeft')::boolean, false) from mysql_conversions where workspace_id = $1`, c.ws).Scan(&server, &left)
+		return
+	}
+	// The part's environment moves to another server.
+	edge := uuid.Must(uuid.NewV7())
+	if _, err := c.pool.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'edge-02')`, edge, c.ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.pool.Exec(ctx, `update environments set server_id = $1 where id = $2`, edge, c.env); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(time.Hour)
+	if err := c.d.RetryWritable(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if server, left := detail(); server != edge.String() || !left {
+		t.Fatalf("after the move: asked on %s (left %v), want %s", server, left, edge)
+	}
+	// Its server is removed: the retry ends, and Activity says why.
+	if _, err := c.pool.Exec(ctx, `update servers set removed_at = now() where id = $1`, edge); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(time.Hour)
+	if err := c.d.RetryWritable(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, left := detail(); left {
+		t.Fatal("still retrying after its server was removed")
+	}
+	var said int
+	_ = c.pool.QueryRow(ctx, `select count(*) from activity where action = 'database.convert' and summary like '%its server was removed%'`).Scan(&said)
+	if said != 1 {
+		t.Fatalf("%d Activity lines say the server was removed, want 1", said)
+	}
+}
+
+// #1541 items 2 and 3: the sheet says an undone conversion is not writable
+// yet before anything starts, and an owner (not an admin) who made it
+// writable by hand ends the retry, so a new conversion may start.
+func TestOwnerEndsAWritableRetryTheSheetSaysIt(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	c.failOn, c.writableFails = "move", 100
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	if state, _ := c.run(t); state != "failed" {
+		t.Fatalf("state %s", state)
+	}
+	raw, _ := json.Marshal(map[string]any{"partId": c.part})
+	out, err := c.reg.Execute(ctx, "database.convert.check", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := out.(databases.ConvertPlan)
+	if len(plan.Refused) == 0 || !strings.Contains(strings.Join(plan.Refused, " "), "not been made writable again yet") {
+		t.Fatalf("the sheet's refusals = %q", plan.Refused)
+	}
+	if _, err := c.reg.Execute(ctx, "database.convert.writable_done", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw}); err == nil {
+		t.Fatal("an admin ended the retry; only an owner may")
+	}
+	if _, err := c.reg.Execute(ctx, "database.convert.writable_done", actions.Call{Actor: owner, WorkspaceID: c.ws, Input: raw}); err != nil {
+		t.Fatal(err)
+	}
+	var left bool
+	_ = c.pool.QueryRow(ctx, `select coalesce((detail->>'writableLeft')::boolean, false) from mysql_conversions where workspace_id = $1`, c.ws).Scan(&left)
+	if left {
+		t.Fatal("still waiting after the owner said it is writable")
+	}
+	out, err = c.reg.Execute(ctx, "database.convert.check", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw})
+	if err != nil || len(out.(databases.ConvertPlan).Refused) != 0 {
+		t.Fatalf("after the owner's word: %v %q", err, out.(databases.ConvertPlan).Refused)
+	}
+	if _, err := c.reg.Execute(ctx, "database.convert.writable_done", actions.Call{Actor: owner, WorkspaceID: c.ws, Input: raw}); err == nil {
+		t.Fatal("ended a retry that was not waiting")
+	}
+}
+
+// #1463 item 25: an app already held stopped before the conversion stays
+// stopped after it, whether it passes or is undone; the others start.
+func TestConvertLeavesAnAppStoppedOnPurposeStopped(t *testing.T) {
+	for _, failOn := range []string{"", "move"} {
+		t.Run(cmp.Or(failOn, "passes"), func(t *testing.T) {
+			c := newConvertWorld(t)
+			ctx := context.Background()
+			c.failOn = failOn
+			if _, err := c.pool.Exec(ctx, `update services set live_settings = live_settings || '{"paused": true}' where id = $1`, c.site); err != nil {
+				t.Fatal(err)
+			}
+			st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+			c.d.RunConvert(ctx, st)
+			state, reason := c.run(t)
+			if (failOn == "" && state != "passed") || (failOn != "" && state != "failed") {
+				t.Fatalf("%s: %s", state, reason)
+			}
+			if !c.paused(t, c.site) {
+				t.Fatal("the app stopped on purpose before the conversion was started again")
+			}
+		})
 	}
 }

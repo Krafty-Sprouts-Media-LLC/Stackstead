@@ -5,6 +5,28 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
+## [1.11.1] - 2026-12-08
+
+**Make it a managed database** in the dashboard, and fixes for moves, conversions and backups that keep data safe. Update with the **Update** button; helpers update themselves. Several fixes below run in the helper, so let every server's helper update.
+
+### Databases
+- **Make it a managed database** has its button ([#1567](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1567)). On a MariaDB or MySQL part's **Settings**, owners and admins choose **Make it managed…**. The sheet looks inside first: the version, each database and its size, which apps stop and for about how long. You give each app its database, and anything that would stop it is said before it starts. The part's line then follows each step. This is the way to move a StacksteadPress 1.0 site's database onto a managed one.
+- **An undone conversion that can't make the old part writable again no longer blocks for ever** ([#1541](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1541)). Its retry follows the part to the server it runs on now, and ends when that server is removed. An owner who made it writable by hand can say so (**It is writable again…**).
+- **A conversion leaves an app you had stopped on purpose stopped** ([#1463](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1463)).
+- **A part kept after a conversion** stays kept through rollbacks, and a part converted twice names the newest database ([#1563](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1563)).
+
+### Moving an app
+- **The final hand-over checks the old server's Redis itself** ([#1467](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1467)). A Redis restart in the last seconds before the commit used to be committed over, losing what it took. Now the move does not commit.
+- **Redis writes on the old server after a move committed are told to you**, once, by Telegram and the server's login message.
+- **When the old server refuses to end its quiet time, its own reason is shown**, not "did not answer". A renewal it refuses puts the move back at once instead of copying on ([#1527](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1527)).
+- **A move waiting for your choice alerts once**, not twice ([#1575](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1575)).
+
+### Backups
+- **A PostgreSQL app part on a helper older than 1.11 is no longer called Covered**: its files are copied while it runs, so it says to update the helper. Supabase's image is left out of dumps, and Bitnami's repmgr image is dumped ([#1561](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1561)).
+- **A cancelled backup stops its dump inside the database's container** and removes the half-written file, instead of leaving it running and filling the disk ([#1441](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1441)).
+
+No migrations.
+
 ## [1.11.0] - 2026-12-08
 
 Change data for MariaDB and MySQL, the database's **Who reaches it** as drawn, the installation's own Activity, a better assistant, and a long round of safety fixes for moves, conversions and backups. Update with the **Update** button; helpers update themselves. Read **Before you update** first.
