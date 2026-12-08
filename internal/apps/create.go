@@ -63,6 +63,26 @@ func SharedRepo(ctx context.Context, q db.Querier, ws uuid.UUID, installationID,
 	return r, err
 }
 
+// RepoReader reads a repository's details from GitHub, as the installation.
+// *github.Access satisfies it.
+type RepoReader interface {
+	Repository(ctx context.Context, installationID, repoID int64) (github.Repo, error)
+}
+
+// RefreshRepo brings the repository's row up to date with GitHub: its name,
+// default branch and whether it is private, which change on GitHub after the
+// App is installed (#1610). The App's `repository` event does this as it
+// happens; this covers an App installed before it listened to that event.
+// GitHub being out of reach, or refusing, leaves the row as it is.
+func RefreshRepo(ctx context.Context, q db.Querier, rr RepoReader, installationID, repoID int64) {
+	r, err := rr.Repository(ctx, installationID, repoID)
+	if err != nil || r.ID != repoID || r.FullName == "" {
+		return
+	}
+	_, _ = q.Exec(ctx, `update github_repositories set full_name = $3, default_branch = coalesce(nullif($4, ''), default_branch), private = $5
+		where installation_id = $1 and repo_id = $2 and removed_at is null`, installationID, repoID, r.FullName, r.DefaultBranch, r.Private)
+}
+
 // madeSecretLen is how long a secret Stackstead makes is.
 const madeSecretLen = 48
 

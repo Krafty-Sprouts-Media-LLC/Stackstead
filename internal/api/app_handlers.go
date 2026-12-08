@@ -125,6 +125,15 @@ func (s *server) appProposal(w http.ResponseWriter, r *http.Request, reader apps
 		WriteError(w, err, s.Logf)
 		return
 	}
+	// Its name, default branch and visibility change on GitHub; read them
+	// again now, so an App that missed the event corrects itself (#1610).
+	if rr, ok := reader.(apps.RepoReader); ok {
+		apps.RefreshRepo(ctx, s.Pool, rr, inst, repoID)
+		if repo, err = apps.SharedRepo(ctx, s.Pool, workspaceFrom(r), inst, repoID); err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+	}
 	// A Compose file the person chose to read instead (#1127); one the
 	// repository does not have leaves the choice to Stackstead.
 	repo.ComposeFile = file

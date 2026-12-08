@@ -45,7 +45,7 @@ func TestManifest_PermissionsAndEventsExactly(t *testing.T) {
 	slices.Sort(events)
 	// GitHub sends installation and installation_repositories to every app
 	// and refuses them in a manifest's default events (#359).
-	if !slices.Equal(events, []string{"check_run", "check_suite", "pull_request", "push"}) {
+	if !slices.Equal(events, []string{"check_run", "check_suite", "pull_request", "push", "repository"}) {
 		t.Fatalf("events = %v", events)
 	}
 	if m.Public || m.RedirectURL != "https://panel.example.com/api/v1/github/manifest" || m.HookAttributes.URL != "https://panel.example.com/hooks/github" {
