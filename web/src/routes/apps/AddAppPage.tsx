@@ -19,6 +19,7 @@ import { Glyph } from '@/components/glyph'
 import { InfoHint } from '@/components/hint'
 import { Go } from '@/components/link'
 import { matchRepos } from '@/components/RepoPicker'
+import { noAutofill, SecretInput } from '@/components/secret-input'
 import { Seg } from '@/components/seg'
 import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
@@ -759,7 +760,13 @@ function Choose({
 			</dl>
 			<label htmlFor="app-name" className="mt-4 grid gap-1 text-ui">
 				Its name
-				<Input id="app-name" className="h-8" value={name} onChange={(e) => setName(e.target.value)} />
+				<Input
+					id="app-name"
+					className="h-8"
+					value={name}
+					onChange={(e) => setName(e.target.value)}
+					{...noAutofill}
+				/>
 			</label>
 			{deploy}
 			{go.isError ? (
@@ -943,6 +950,7 @@ function Choose({
 						<div className="mt-3 max-w-115">
 							<Input
 								aria-label="Your own domain"
+								{...noAutofill}
 								value={domain}
 								onChange={(e) => setDomain(e.target.value)}
 								placeholder={`${proposal.name.toLowerCase()}.example.com`}
@@ -1003,6 +1011,7 @@ function Choose({
 				<div className="mt-3 max-w-115">
 					<input
 						aria-label="Release step command"
+						{...noAutofill}
 						className={cn(FIELD, 'font-mono text-more')}
 						placeholder="for example: npm run migrate"
 						value={release}
@@ -1044,15 +1053,13 @@ function Choose({
 								)}
 								{v.note && <span className="block text-fine text-ink-3">{v.note}</span>}
 							</label>
-							<input
+							<SecretInput
 								id={`var-${v.name}`}
-								type="password"
 								className={cn(
 									FIELD,
 									'font-mono text-more',
 									required(v) && !values[v.name]?.trim() && 'shadow-need',
 								)}
-								autoComplete="off"
 								placeholder={required(v) ? 'Paste it here' : 'Leave it empty, or paste it'}
 								value={values[v.name] ?? ''}
 								onChange={(e) => setValues((x) => ({ ...x, [v.name]: e.target.value }))}

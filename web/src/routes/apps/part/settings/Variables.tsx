@@ -12,6 +12,7 @@ import type { Service } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
+import { noAutofill, SecretInput } from '@/components/secret-input'
 import { Section } from '@/components/section'
 import { Table } from '@/components/table'
 import { Tag } from '@/components/tag'
@@ -388,14 +389,20 @@ export function AddVariable({
 								value={value}
 								onChange={(e) => setValue(e.target.value)}
 							/>
+						) : secret ? (
+							<SecretInput
+								id="var-value"
+								className="font-mono"
+								value={value}
+								onChange={(e) => setValue(e.target.value)}
+							/>
 						) : (
 							<Input
 								id="var-value"
 								className="font-mono"
 								value={value}
 								onChange={(e) => setValue(e.target.value)}
-								type={secret ? 'password' : 'text'}
-								autoComplete="off"
+								{...noAutofill}
 							/>
 						)}
 					</div>
