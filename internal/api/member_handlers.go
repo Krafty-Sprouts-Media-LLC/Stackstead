@@ -6,6 +6,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -146,16 +147,31 @@ func checkOwnerChange(owners []uuid.UUID, actor actions.Actor, target uuid.UUID,
 
 // endSFTP ends the SFTP accesses a person turned on in a workspace (#1493) and
 // gives what to run once the change commits: their servers told again.
-func endSFTP(ctx context.Context, tx pgx.Tx, ws, user uuid.UUID, push func(context.Context, uuid.UUID)) (func(), error) {
-	servers, err := sftpaccess.EndByUser(ctx, tx, ws, user, time.Now())
-	if err != nil || len(servers) == 0 || push == nil {
-		return nil, err
+func endSFTP(ctx context.Context, tx pgx.Tx, c actions.Call, user uuid.UUID, push func(context.Context, uuid.UUID)) (after func(), said string, err error) {
+	var by *uuid.UUID
+	if c.Actor.Kind == actions.ActorPerson && c.Actor.UserID != uuid.Nil {
+		id := c.Actor.UserID
+		by = &id
+	}
+	servers, ended, err := sftpaccess.EndByUser(ctx, tx, c.WorkspaceID, user, by, time.Now())
+	if err != nil {
+		return nil, "", err
+	}
+	switch ended {
+	case 0:
+	case 1:
+		said = ". The SFTP access they turned on ended"
+	default:
+		said = fmt.Sprintf(". The %d SFTP accesses they turned on ended", ended)
+	}
+	if len(servers) == 0 || push == nil {
+		return nil, said, nil
 	}
 	return func() {
 		for _, s := range servers {
 			push(context.WithoutCancel(ctx), s)
 		}
-	}, nil
+	}, said, nil
 }
 
 func registerMemberActions(reg *actions.Registry, store *tenancy.Store, push func(context.Context, uuid.UUID)) {
@@ -192,15 +208,16 @@ func registerMemberActions(reg *actions.Registry, store *tenancy.Store, push fun
 			}
 			// No longer an admin: the SFTP they turned on ends (#1493).
 			var after func()
+			var said string
 			if !in.Role.AtLeast(tenancy.RoleAdmin) {
-				if after, err = endSFTP(ctx, tx, c.WorkspaceID, id, push); err != nil {
+				if after, said, err = endSFTP(ctx, tx, c, id, push); err != nil {
 					return actions.Result{}, err
 				}
 			}
 			return actions.Result{
 				Output: map[string]any{"ok": true},
 				Activity: activity.Entry{
-					Summary:    "Changed " + email + " from " + roleLabel(from) + " to " + roleLabel(in.Role),
+					Summary:    "Changed " + email + " from " + roleLabel(from) + " to " + roleLabel(in.Role) + said,
 					TargetKind: "member", TargetID: email,
 				},
 				AfterCommit: after,
@@ -235,7 +252,7 @@ func registerMemberActions(reg *actions.Registry, store *tenancy.Store, push fun
 			if err := store.RemoveMember(ctx, tx, c.WorkspaceID, id); err != nil {
 				return actions.Result{}, err
 			}
-			after, err := endSFTP(ctx, tx, c.WorkspaceID, id, push)
+			after, said, err := endSFTP(ctx, tx, c, id, push)
 			if err != nil {
 				return actions.Result{}, err
 			}
@@ -245,7 +262,7 @@ func registerMemberActions(reg *actions.Registry, store *tenancy.Store, push fun
 			}
 			return actions.Result{
 				Output:      map[string]any{"ok": true},
-				Activity:    activity.Entry{Summary: summary, TargetKind: "member", TargetID: email},
+				Activity:    activity.Entry{Summary: summary + said, TargetKind: "member", TargetID: email},
 				AfterCommit: after,
 			}, nil
 		}

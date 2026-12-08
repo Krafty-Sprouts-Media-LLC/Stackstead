@@ -356,4 +356,54 @@ func TestSFTP_EndsWithTheAdminWhoTurnedItOn(t *testing.T) {
 	if got := forServer(t, e, server); len(got) != 0 {
 		t.Fatalf("after the admin was removed: %d accesses", len(got))
 	}
+
+	// Who ended it is kept, and Activity says so (#1493 review).
+	ctx := context.Background()
+	var byOwner int
+	_ = e.deps.Pool.QueryRow(ctx, `select count(*) from sftp_access where workspace_id = $1 and turned_off_by is not null and turned_off_by <> created_by`, ws).Scan(&byOwner)
+	if byOwner != 2 {
+		t.Fatalf("%d ended accesses name who ended them, want 2", byOwner)
+	}
+	var said int
+	_ = e.deps.Pool.QueryRow(ctx, `select count(*) from activity where workspace_id = $1 and action in ('member.set_role', 'member.remove')
+		and summary like '%SFTP access they turned on ended%'`, ws).Scan(&said)
+	if said != 2 {
+		t.Fatalf("%d Activity lines say the SFTP access ended, want 2", said)
+	}
+
+	// Leaving the workspace ends it too.
+	admin3, _ := e.join(owner, ws, "admin3@example.com", "admin")
+	if code, out := e.do(admin3, "POST", filesPath(ws, svc, "/sftp?volume=data"), nil); code != 201 {
+		t.Fatalf("admin3 turns on = %d %v", code, out)
+	}
+	if code, out := e.do(admin3, "POST", "/api/v1/workspaces/"+ws+"/leave", nil); code != 200 {
+		t.Fatalf("leave = %d %v", code, out)
+	}
+	if got := forServer(t, e, server); len(got) != 0 {
+		t.Fatalf("after the admin left: %d accesses", len(got))
+	}
+}
+
+// #1493 review: an admin demoted while turning SFTP on cannot keep an
+// access: sftp.on reads the role again in its own transaction.
+func TestSFTP_OnRefusedOnceNoLongerAdmin(t *testing.T) {
+	e, _, owner, ws, svc := newFilesEnv(t)
+	sftpServer(t, e, svc)
+	admin, adminID := e.join(owner, ws, "admin@example.com", "admin")
+	// The role in the membership changes under a session that still says
+	// admin (as a demotion racing the request would).
+	if _, err := e.deps.Pool.Exec(context.Background(), `update memberships set role = 'developer' where workspace_id = $1 and user_id = $2`, ws, adminID); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := e.do(admin, "POST", filesPath(ws, svc, "/sftp?volume=data"), nil); code == 201 {
+		t.Fatalf("a developer turned SFTP on: %d %v", code, out)
+	}
+	// Removed meanwhile (the row gone): refused too (review of #1537).
+	admin2, admin2ID := e.join(owner, ws, "admin2@example.com", "admin")
+	if _, err := e.deps.Pool.Exec(context.Background(), `delete from memberships where workspace_id = $1 and user_id = $2`, ws, admin2ID); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := e.do(admin2, "POST", filesPath(ws, svc, "/sftp?volume=data"), nil); code == 201 {
+		t.Fatalf("a removed admin turned SFTP on: %d %v", code, out)
+	}
 }
