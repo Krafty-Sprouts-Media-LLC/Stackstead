@@ -637,3 +637,44 @@ func TestWritableRetryFollowsThePartAndEndsWithItsServer(t *testing.T) {
 		t.Fatalf("%d Activity lines say the server was removed, want 1", said)
 	}
 }
+
+// #1541 items 2 and 3: the sheet says an undone conversion is not writable
+// yet before anything starts, and an owner (not an admin) who made it
+// writable by hand ends the retry, so a new conversion may start.
+func TestOwnerEndsAWritableRetryTheSheetSaysIt(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	c.failOn, c.writableFails = "move", 100
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	if state, _ := c.run(t); state != "failed" {
+		t.Fatalf("state %s", state)
+	}
+	raw, _ := json.Marshal(map[string]any{"partId": c.part})
+	out, err := c.reg.Execute(ctx, "database.convert.check", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := out.(databases.ConvertPlan)
+	if len(plan.Refused) == 0 || !strings.Contains(strings.Join(plan.Refused, " "), "not been made writable again yet") {
+		t.Fatalf("the sheet's refusals = %q", plan.Refused)
+	}
+	if _, err := c.reg.Execute(ctx, "database.convert.writable_done", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw}); err == nil {
+		t.Fatal("an admin ended the retry; only an owner may")
+	}
+	if _, err := c.reg.Execute(ctx, "database.convert.writable_done", actions.Call{Actor: owner, WorkspaceID: c.ws, Input: raw}); err != nil {
+		t.Fatal(err)
+	}
+	var left bool
+	_ = c.pool.QueryRow(ctx, `select coalesce((detail->>'writableLeft')::boolean, false) from mysql_conversions where workspace_id = $1`, c.ws).Scan(&left)
+	if left {
+		t.Fatal("still waiting after the owner said it is writable")
+	}
+	out, err = c.reg.Execute(ctx, "database.convert.check", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw})
+	if err != nil || len(out.(databases.ConvertPlan).Refused) != 0 {
+		t.Fatalf("after the owner's word: %v %q", err, out.(databases.ConvertPlan).Refused)
+	}
+	if _, err := c.reg.Execute(ctx, "database.convert.writable_done", actions.Call{Actor: owner, WorkspaceID: c.ws, Input: raw}); err == nil {
+		t.Fatal("ended a retry that was not waiting")
+	}
+}
