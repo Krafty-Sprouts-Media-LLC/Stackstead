@@ -143,24 +143,30 @@ func TestRestartEndsAMoveWaitWithItsOwnWords(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	f.openMove(t)
+	queued, running := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	for _, q := range []struct {
 		sql  string
 		args []any
 	}{
 		{`insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status)
-			values ($1, $2, $3, $4, array[$4]::uuid[], 'dashboard', 'queued')`, []any{uuid.Must(uuid.NewV7()), f.ws, f.env, f.web}},
+			values ($1, $2, $3, $4, array[$4]::uuid[], 'dashboard', 'queued')`, []any{queued, f.ws, f.env, f.web}},
+		// Running: it may have started before the move did (review of #1545).
+		{`insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status)
+			values ($1, $2, $3, $4, array[$4]::uuid[], 'dashboard', 'running')`, []any{running, f.ws, f.env, f.web}},
 	} {
 		if _, err := f.pool.Exec(ctx, q.sql, q.args...); err != nil {
 			t.Fatal(err)
 		}
 	}
 	n, err := deploys.FailInterrupted(ctx, f.pool, deploys.InterruptedReason)
-	if err != nil || n != 1 {
+	if err != nil || n != 2 {
 		t.Fatalf("FailInterrupted = %d %v", n, err)
 	}
-	var reason string
-	_ = f.pool.QueryRow(ctx, `select reason from deployments where environment_id = $1`, f.env).Scan(&reason)
-	if reason != deploys.MoveInterruptedReason {
-		t.Fatalf("reason = %q", reason)
+	for id, want := range map[uuid.UUID]string{queued: deploys.MoveInterruptedReason, running: deploys.InterruptedReason} {
+		var reason string
+		_ = f.pool.QueryRow(ctx, `select reason from deployments where id = $1`, id).Scan(&reason)
+		if reason != want {
+			t.Fatalf("reason = %q, want %q", reason, want)
+		}
 	}
 }

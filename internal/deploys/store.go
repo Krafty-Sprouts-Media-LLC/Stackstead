@@ -236,11 +236,12 @@ func SetStatus(ctx context.Context, q db.Querier, wsID, id uuid.UUID, s Status, 
 // with reason. The control server calls it when it starts, so a deploy cut
 // short by a restart does not look as if it is still going.
 func FailInterrupted(ctx context.Context, q db.Querier, reason string) (int64, error) {
-	// One in an environment a move holds was still waiting for the move,
-	// before anything (waitForMove runs first): nothing changed, and it is
-	// said how to go on (#1388 item 2).
+	// One still queued in an environment a move holds was waiting for the
+	// move: queued, it ran no step, so nothing changed, and it is said how to
+	// go on (#1388 item 2). A running one may have started before the move
+	// did, and keeps the plain words.
 	waited, err := q.Exec(ctx, `update deployments d set status = 'failed', reason = $1, finished_at = now()
-		where d.status in ('queued', 'running') and not `+moves.NotMovingSQL("d.environment_id"), MoveInterruptedReason)
+		where d.status = 'queued' and not `+moves.NotMovingSQL("d.environment_id"), MoveInterruptedReason)
 	if err != nil {
 		return 0, err
 	}
