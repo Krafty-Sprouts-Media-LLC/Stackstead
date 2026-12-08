@@ -476,6 +476,9 @@ func (r *Reconciler) importPart(ctx context.Context, d mysqlImportDriver, m *pro
 		if r.importHeldWas(ctx, m.Part) {
 			_ = r.Heal(ctx)
 		}
+		if m.ReleaseOnly {
+			return "" // an owner made it writable by hand (#1574)
+		}
 	}
 	name, err := r.runningContainer(ctx, m.Part)
 	if err != nil && m.Writable {

@@ -121,6 +121,10 @@ type ConvertDetail struct {
 	WritableTries int       `json:"writableTries,omitempty"`
 	WritableNext  time.Time `json:"writableNext,omitempty"`
 	WritableSaid  bool      `json:"writableSaid,omitempty"`
+	// ReleaseLeft: an owner said the old part is writable again while its
+	// helper may still hold it stopped; a release-only job is sent until
+	// the helper says it is let go (#1574).
+	ReleaseLeft bool `json:"releaseLeft,omitempty"`
 }
 
 // ConvertStart is a conversion the action recorded, to run once saved.
@@ -388,7 +392,7 @@ func registerConvertActions(reg *actions.Registry, box *secrets.Box) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			tag, err := tx.Exec(ctx, `update mysql_conversions set detail = detail || '{"writableLeft": false}',
+			tag, err := tx.Exec(ctx, `update mysql_conversions set detail = detail || '{"writableLeft": false, "releaseLeft": true}',
 				reason = reason || ' ' || $3 where workspace_id = $1 and part_id = $2 and state = 'failed'
 				and coalesce((detail->>'writableLeft')::boolean, false)`, c.WorkspaceID, s.ID, c.Actor.Label+" said it is writable again.")
 			if err != nil {

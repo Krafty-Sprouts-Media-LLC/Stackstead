@@ -2,10 +2,13 @@ package agent
 
 import (
 	"context"
+	"errors"
+	"io"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -249,5 +252,56 @@ func TestImportStopRefusesAfterAFailedLastCheck(t *testing.T) {
 	defer d.mu.Unlock()
 	if c := d.running[name]; c.State == "exited" {
 		t.Fatal("the old copy was stopped after a failed last check")
+	}
+}
+
+// releaseDocker is holdDocker with the import driver's other calls, which a
+// release-only job never makes.
+type releaseDocker struct{ *holdDocker }
+
+func (releaseDocker) ExecIn(context.Context, string, []string, io.Reader, io.Writer) (string, error) {
+	return "", errors.New("a release-only job ran a command")
+}
+func (releaseDocker) RunOnce(context.Context, docker.OneShot, io.Reader, io.Writer) (string, error) {
+	return "", errors.New("a release-only job ran a one-shot")
+}
+func (releaseDocker) VolumeHolders(context.Context, string) ([]docker.VolumeHolder, error) {
+	return nil, nil
+}
+func (releaseDocker) EnsureVolume(context.Context, string, map[string]string) error { return nil }
+func (releaseDocker) RemoveVolume(context.Context, string) error                    { return nil }
+func (releaseDocker) VolumeDir(context.Context, string) (string, error)             { return "", nil }
+
+// #1574: a release-only job lets a held part run again with no root
+// password and no command in its container: an owner made it writable.
+func TestReleaseOnlyLetsTheHeldPartRun(t *testing.T) {
+	ctx := context.Background()
+	hd := &holdDocker{fakeDockerLite: &fakeDockerLite{}, running: map[string]proto.ContainerState{}}
+	r, err := NewReconciler(releaseDocker{hd}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := proto.DesiredService{ID: "old-db", Name: "shopdb", Image: "mariadb:11.4", Replicas: 1}
+	if err := r.Apply(ctx, proto.Desired{Revision: 1, Services: []proto.DesiredService{old}}); err != nil {
+		t.Fatal(err)
+	}
+	name, err := r.runningContainer(ctx, old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.holdImportStopped(old.ID); err != nil {
+		t.Fatal(err)
+	}
+	_ = hd.Stop(ctx, name, 0)
+	res := r.mysqlImport(ctx, proto.Job{ID: "j", Kind: proto.JobMySQLImport,
+		MySQLImport: &proto.MySQLImportJob{Part: old.ID, Writable: true, ReleaseOnly: true}})
+	if !res.OK {
+		t.Fatalf("release-only: %s", res.Message)
+	}
+	if r.importHeldStopped(old.ID) {
+		t.Fatal("still held")
+	}
+	if _, err := r.runningContainer(ctx, old.ID); err != nil {
+		t.Fatal("not started again after the release")
 	}
 }
