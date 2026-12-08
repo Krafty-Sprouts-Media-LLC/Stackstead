@@ -335,9 +335,13 @@ func (d *Deps) undoLeft(ctx context.Context, now time.Time, server *uuid.UUID) e
 	if err != nil {
 		return err
 	}
-	if err := d.tellChoose(ctx, server); err != nil {
-		return err
-	}
+	// The undos first: telling A about a choice is a courtesy, and its
+	// failure must not leave a quiet time unended (#1467 item 18).
+	defer func() {
+		if err := d.tellChoose(ctx, server); err != nil {
+			d.logf("backups: could not tell a server about the moves waiting for a choice: %v", err)
+		}
+	}()
 	for _, id := range ids {
 		if _, busy := d.undoing.LoadOrStore(id, true); busy {
 			continue
