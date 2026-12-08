@@ -471,7 +471,8 @@ func (d *Deps) RetryWritable(ctx context.Context) error {
 	// #1540), so nothing else touches the part meanwhile. A part deleted
 	// since has nothing left to make writable.
 	rows, err := d.Pool.Query(ctx, `select c.id, c.workspace_id, c.detail from mysql_conversions c
-		where c.kind = 'convert' and c.state = 'failed' and c.part_id is not null and coalesce((c.detail->>'writableLeft')::boolean, false)`)
+		where c.kind = 'convert' and c.state = 'failed' and c.part_id is not null
+		and (coalesce((c.detail->>'writableLeft')::boolean, false) or coalesce((c.detail->>'releaseLeft')::boolean, false))`)
 	if err != nil {
 		return err
 	}
@@ -491,10 +492,15 @@ func (d *Deps) RetryWritable(ctx context.Context) error {
 			continue
 		}
 		ws := w.ws
+		// Only a release is left once an owner said it is writable (#1574).
+		releasing := !w.det.WritableLeft && w.det.ReleaseLeft
 		save := func(reason string) {
 			// Only while it still waits: an owner who said it is writable
 			// meanwhile (#1541) is never undone by this round (review of #1573).
-			const waiting = ` and coalesce((detail->>'writableLeft')::boolean, false)`
+			waiting := ` and coalesce((detail->>'writableLeft')::boolean, false)`
+			if releasing {
+				waiting = ` and coalesce((detail->>'releaseLeft')::boolean, false)`
+			}
 			q := `update mysql_conversions set detail = $2 where id = $1` + waiting
 			args := []any{w.run, w.det}
 			if reason != "" {
@@ -519,7 +525,7 @@ func (d *Deps) RetryWritable(ctx context.Context) error {
 			errs = append(errs, err)
 			continue
 		case removed:
-			w.det.WritableLeft = false
+			w.det.WritableLeft, w.det.ReleaseLeft = false, false
 			save("It was undone. " + w.det.PartName + "'s server was removed, so there was nothing left to make writable.")
 			_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.convert",
 				TargetKind: "service", TargetID: w.det.Part.String(), Summary: "Stackstead stopped trying to make " + w.det.PartName +
@@ -527,6 +533,21 @@ func (d *Deps) RetryWritable(ctx context.Context) error {
 			continue
 		case server != w.det.Server:
 			w.det.Server = server
+		}
+		if releasing {
+			// The owner made it writable: only the helper's hold is let go,
+			// with no root needed (#1574).
+			_, msg, err := d.importJob(ctx, w.det.Server, proto.MySQLImportJob{Part: w.det.Part.String(), Writable: true, ReleaseOnly: true})
+			if err == nil && msg == "" {
+				w.det.ReleaseLeft = false
+				save("")
+				_ = d.push(ctx, w.det.Server)
+				continue
+			}
+			w.det.WritableTries++
+			w.det.WritableNext = now.Add(min(time.Minute<<min(w.det.WritableTries-1, 6), time.Hour))
+			save("")
+			continue
 		}
 		why := w.writable(ctx)
 		if why == "" {
