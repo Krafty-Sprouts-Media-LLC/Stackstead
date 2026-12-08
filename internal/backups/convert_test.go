@@ -36,6 +36,8 @@ type convertWorld struct {
 	moves  []proto.MySQLImportJob
 	backs  []proto.MySQLImportJob // the undo's Writable jobs
 	failOn string                 // "look" or "move": that job fails
+	// writableFails is how many Writable jobs fail before one succeeds.
+	writableFails int
 }
 
 // convertRootPW is the old part's root password, made at run time (the
@@ -120,6 +122,10 @@ func newConvertWorld(t *testing.T) *convertWorld {
 			res.OK, res.Message = false, "Root did not sign in to the database: Access denied for user 'root'@'localhost'"
 		case m.Writable:
 			c.backs = append(c.backs, m)
+			if c.writableFails > 0 {
+				c.writableFails--
+				res.OK, res.Message = false, "The helper did not answer in time."
+			}
 		case m.Look:
 		default:
 			c.moves = append(c.moves, m)
@@ -505,5 +511,78 @@ func TestConvertedPartWithBackupsIsKeptWhole(t *testing.T) {
 	var cleaned bool
 	if err := c.pool.QueryRow(ctx, `select cleaned_at is not null from mysql_conversions where workspace_id = $1`, c.ws).Scan(&cleaned); err != nil || !cleaned {
 		t.Fatal("not marked cleaned", err)
+	}
+}
+
+// #1463 item 41: an undo whose Writable job fails (the answer lost, the
+// helper away) is asked again, backing off, until it succeeds; a new
+// conversion of the part waits meanwhile (review of #1540); Activity says
+// once that its apps cannot write, and when it is writable again.
+func TestUndoneConversionRetriesWritable(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	clock := time.Now()
+	c.d.Now = func() time.Time { return clock }
+	c.failOn, c.writableFails = "move", 6
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	if state, reason := c.run(t); state != "failed" || !strings.Contains(reason, "Stackstead keeps trying") {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	left := func() bool {
+		var b bool
+		_ = c.pool.QueryRow(ctx, `select coalesce((detail->>'writableLeft')::boolean, false) from mysql_conversions where workspace_id = $1`, c.ws).Scan(&b)
+		return b
+	}
+	backs := func() int {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return len(c.backs)
+	}
+	if !left() || backs() != 1 {
+		t.Fatalf("left %v after %d Writable jobs", left(), backs())
+	}
+	// A new conversion of the part waits for it.
+	raw, _ := json.Marshal(map[string]any{"partId": c.part, "databases": map[string][]uuid.UUID{"wordpress": {c.site}}})
+	if _, err := c.reg.Execute(ctx, "database.convert", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw}); err == nil ||
+		!strings.Contains(err.Error(), "has not been made writable again yet") {
+		t.Fatalf("a new conversion while one is left = %v", err)
+	}
+	// The first try is at once; then not before its time; then backing
+	// off, and said once in Activity.
+	if err := c.d.RetryWritable(ctx); err != nil || backs() != 2 {
+		t.Fatalf("the first retry: %v, %d jobs", err, backs())
+	}
+	if err := c.d.RetryWritable(ctx); err != nil || backs() != 2 {
+		t.Fatalf("asked before its time: %v, %d jobs", err, backs())
+	}
+	for range 4 {
+		clock = clock.Add(time.Hour)
+		if err := c.d.RetryWritable(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !left() || backs() != 6 {
+		t.Fatalf("after 5 more failures: left %v, %d jobs", left(), backs())
+	}
+	var stuck int
+	_ = c.pool.QueryRow(ctx, `select count(*) from activity where action = 'database.convert' and summary like '%cannot write to it%'`).Scan(&stuck)
+	if stuck != 1 {
+		t.Fatalf("%d Activity lines say its apps cannot write, want 1", stuck)
+	}
+	clock = clock.Add(time.Hour)
+	if err := c.d.RetryWritable(ctx); err != nil || left() {
+		t.Fatalf("a success: %v, left %v", err, left())
+	}
+	var summary, reason string
+	_ = c.pool.QueryRow(ctx, `select summary from activity where action = 'database.convert' order by id desc limit 1`).Scan(&summary)
+	_ = c.pool.QueryRow(ctx, `select reason from mysql_conversions where workspace_id = $1`, c.ws).Scan(&reason)
+	if !strings.Contains(summary, "shopdb is writable again") || !strings.Contains(reason, "writable again") {
+		t.Fatalf("activity = %q, reason = %q", summary, reason)
+	}
+	// Nothing left to ask.
+	clock = clock.Add(time.Hour)
+	if err := c.d.RetryWritable(ctx); err != nil || backs() != 7 {
+		t.Fatalf("asked again after it was writable: %v, %d jobs", err, backs())
 	}
 }

@@ -628,6 +628,22 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		dbUpgrades.CleanLeftovers(runCtx)
 		dbUpgrades.Run(runCtx)
 	}()
+	// An undone conversion whose old part could not be made writable is
+	// asked again every minute: its apps wait on it (#1463 item 41).
+	go func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-t.C:
+			}
+			if err := backupDeps.RetryWritable(runCtx); err != nil {
+				logf("managed database conversions: %v", err)
+			}
+		}
+	}()
 	// Make it a managed database (#96): a conversion a restart cut short is
 	// undone (or finished, once switched); old parts go after 30 days.
 	go func() {
