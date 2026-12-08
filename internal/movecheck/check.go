@@ -412,13 +412,13 @@ func (c *Checker) onServer(ctx context.Context, ws, server uuid.UUID, ip, endpoi
 		return false, nil
 	}
 	serverIP := net.ParseIP(ip)
-	// Reached only on A itself: a loopback address, localhost, or a name
-	// with no dot (a container's name on A's network, "minio:9000"). B
-	// could not read it, and A would hold both copies (#1395 item 2). A
-	// private address may be a storage on a network A and B share, and is
-	// judged as before.
+	// Reached only on A itself: a loopback or unspecified address,
+	// localhost, or a name with no dot (a container's name on A's network,
+	// "minio:9000"). B could not read it, and A would hold both copies
+	// (#1395 item 2). A private address may be a storage on a network A
+	// and B share, and is judged as before.
 	if a := net.ParseIP(host); a != nil {
-		if a.IsLoopback() {
+		if onlyHere(a) {
 			return true, nil
 		}
 		return serverIP != nil && a.Equal(serverIP), nil
@@ -432,8 +432,8 @@ func (c *Checker) onServer(ctx context.Context, ws, server uuid.UUID, ip, endpoi
 		ws, server, host).Scan(&served); err != nil {
 		return false, err
 	}
-	if served || serverIP == nil {
-		return served, nil
+	if served {
+		return true, nil
 	}
 	resolve := c.Resolve
 	if resolve == nil {
@@ -447,8 +447,12 @@ func (c *Checker) onServer(ctx context.Context, ws, server uuid.UUID, ip, endpoi
 	if err != nil {
 		return false, nil //nolint:nilerr // a name that does not look up is not on the server
 	}
-	return slices.ContainsFunc(ips, serverIP.Equal), nil
+	return slices.ContainsFunc(ips, func(a net.IP) bool { return onlyHere(a) || a.Equal(serverIP) }), nil
 }
+
+// onlyHere is an address that reaches whichever server dials it: a loopback
+// one, or 0.0.0.0 and :: (#1395 item 2).
+func onlyHere(a net.IP) bool { return a.IsLoopback() || a.IsUnspecified() }
 
 // busy is the work under way in the environment that a move can't start
 // beside: another move, a restore, an upgrade, a deploy, a backup, a

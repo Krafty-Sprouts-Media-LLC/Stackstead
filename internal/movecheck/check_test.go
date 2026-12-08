@@ -332,19 +332,24 @@ func TestCheckWarnsWhenTheDiskIsNotKnown(t *testing.T) {
 }
 
 // #1395 item 2: a storage reached only on A itself (a container's name,
-// localhost, a loopback address) counts as on A; a private address, maybe
-// on a network A and B share, does not.
+// localhost, a loopback or unspecified address, a name that looks up to
+// one) counts as on A; a private address, maybe on a network A and B
+// share, does not.
 func TestCheckStorageOnlyReachableOnA(t *testing.T) {
 	for endpoint, onA := range map[string]bool{
 		"http://minio:9000":       true,
 		"http://localhost:9000":   true,
 		"http://127.0.0.1:9000":   true,
 		"http://[::1]:9000":       true,
+		"http://0.0.0.0:9000":     true,
+		"http://[::]:9000":        true,
+		"http://self.example.com": true,
 		"http://10.0.0.5:9000":    false,
 		"https://s3.example.com/": false,
 	} {
 		w := setup(t)
 		w.names["s3.example.com"] = []net.IP{net.ParseIP("198.51.100.20")}
+		w.names["self.example.com"] = []net.IP{net.ParseIP("127.0.0.1")}
 		w.exec(`update backup_storages set endpoint = $1 where workspace_id = $2`, endpoint, w.ws)
 		r := w.check()
 		if got := has(r, "The backup storage is on apps-01"); got != onA {
