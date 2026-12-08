@@ -2,6 +2,70 @@
 // what to wait for, and pairs of elements to measure against each other
 // ([what it is, the live selector, the drawing's selector]).
 
+/**
+ * The screens still keyed to the v6 drawing: their `v6` address and their
+ * selector pairs name v6 pages and classes, so against redesign/v7 they find
+ * nothing and "measure" nothing (#1508 item 7). compare.mjs refuses them under
+ * --v7 until their selectors are rewritten for v7; when one is, take it off this
+ * list. Every other screen is for v7 and needs --v7.
+ */
+export const V6_KEYED = [
+	'overview',
+	'add-app',
+	'app-deployments',
+	'app-environments',
+	'app-metrics',
+	'app-logs',
+	'app-overview-2',
+	'app-logs-2',
+	'app-terminal',
+	'app-variables',
+	'app-variables-2',
+	'app-domains',
+	'app-settings',
+	'app-way',
+	'source-panel',
+	'home',
+	'apps',
+	'deployments',
+	'servers',
+	'server',
+	'add-server',
+	'backups',
+	'alerts',
+	'addresses',
+	'activity',
+	'settings',
+	'restore',
+	'moves',
+	'move',
+	'gh-made',
+	'gh-added',
+	'gh-waiting',
+	'gh-failed',
+	'signin',
+	'forgot',
+	'app-deployments-2',
+	'changes-waiting',
+	'changes-review',
+	'changes-running',
+	'changes-never',
+	'changes-deploying',
+	'deploy',
+]
+
+/**
+ * What is wrong with running screen `name` against the v6 or the v7 drawing,
+ * in words, or '' when it is the right pairing.
+ */
+export function drawingProblem(name, v7) {
+	const old = V6_KEYED.includes(name)
+	if (v7 && old)
+		return `${name} is still keyed to the v6 drawing: its selectors name v6 pages and find nothing in v7. Rewrite its pairs for v7, then take it off V6_KEYED in screens.mjs (#1508 item 7).`
+	if (!v7 && !old) return `${name} is for the v7 drawing: run it with --v7.`
+	return ''
+}
+
 export const SCREENS = {
 	overview: {
 		live: '/w1/apps/teme',
