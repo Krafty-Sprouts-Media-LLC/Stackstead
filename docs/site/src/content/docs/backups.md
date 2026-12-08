@@ -59,6 +59,7 @@ Files are copied while the app runs. That is fine for uploads and media. If an a
 **MySQL and MariaDB run as an app part** (a WordPress site's database, for example) are dumped before their files are copied. Stackstead runs `mariadb-dump` or `mysqldump` in the part's own container, in one transaction, and writes the result to `stackstead-dump.sql` in the data folder (`/var/lib/mysql`), so every restore point holds a whole copy of the databases beside the files. The password never leaves the container.
 
 - A restore brings the data folder back. If the database does not start from the copied files, load the dump into a fresh one: `mariadb -u root -p < stackstead-dump.sql`.
+- **Bitnami images keep their data one folder down.** Bitnami's MariaDB and MySQL mount the volume at `/bitnami/mariadb` (or `/bitnami/mysql`) and keep the databases in its `data` folder. `stackstead-dump.sql` is written in the mounted folder itself, beside `data`, not inside it. Look for it there after a restore.
 - If the dump fails (a wrong root password, an image with no dump program), the backup fails and says why; no restore point is made that may not restore.
 - A part that is stopped is copied without a dump: a stopped database's files are whole.
 - The dump takes about as much disk as the data. It is replaced at each backup.
