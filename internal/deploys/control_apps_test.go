@@ -4,6 +4,7 @@ package deploys_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -114,5 +115,32 @@ func TestPushToTheControlMachineIsSaidAndTheRestDeploys(t *testing.T) {
 	ids, outcome = g.onPush(t, "d-2", push(commit('b')))
 	if len(ids) != 0 || !strings.HasPrefix(outcome, "not deployed: control-01 is the machine") {
 		t.Fatalf("only the control machine: ids %v, outcome %q", ids, outcome)
+	}
+}
+
+// #1462 item 3: the checks before a deploy say the control machine's
+// refusal, so the Deploy dialog never looks clear and then refuses.
+func TestCheckSaysTheControlMachineRefusal(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	var server uuid.UUID
+	if err := f.pool.QueryRow(ctx, `select server_id from environments where id = $1`, f.env).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	e, err := deploys.NewEngine(ctx, deploys.EngineDeps{Pool: f.pool, Box: f.box, Hub: newHelper(),
+		ControlMachine: func(id uuid.UUID) bool { return id == server }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := deploys.Request{ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerDashboard, WorkspaceID: f.ws, Actor: dev}
+	probs, err := e.Check(ctx, req)
+	if err != nil || len(probs) != 1 || probs[0].Warning || !strings.Contains(probs[0].What, "the machine the control server itself runs on") || !strings.HasPrefix(probs[0].ToDo, "An instance admin allows it in Servers, ") || probs[0].Matters == "" {
+		t.Fatalf("check = %+v %v", probs, err)
+	}
+	if _, err := f.pool.Exec(ctx, `update servers set control_apps = true where id = $1`, server); err != nil {
+		t.Fatal(err)
+	}
+	if probs, err := e.Check(ctx, req); err != nil || slices.ContainsFunc(probs, func(p deploys.Problem) bool { return strings.Contains(p.What, "control server") }) {
+		t.Fatalf("check once allowed = %+v %v", probs, err)
 	}
 }

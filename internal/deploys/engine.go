@@ -1257,6 +1257,19 @@ func (e *Engine) Check(ctx context.Context, req Request) ([]Problem, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The control server's own machine, as create refuses it: said here so
+	// the dialog never looks clear and then refuses (#1462 item 3).
+	if len(svcs) > 0 {
+		var inv *actions.InvalidError
+		if err := e.controlApps(ctx, e.d.Pool, svcs[0].EnvironmentID); errors.As(err, &inv) {
+			// Said in the dialog's three parts: what, why it matters, what to do.
+			what, todo, _ := strings.Cut(inv.Message, ", so an instance admin must allow it first: ")
+			return []Problem{{What: what + ".", Matters: "Nothing is deployed there until an instance admin allows apps on it.",
+				ToDo: "An instance admin allows it in " + strings.TrimSuffix(todo, ".") + "."}}, nil
+		} else if err != nil {
+			return nil, err
+		}
+	}
 	if req.IncludeStaged && req.rollback == nil {
 		more, err := newLinkedDatabases(ctx, e.d.Pool, req.WorkspaceID, svcs)
 		if err != nil {
