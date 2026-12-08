@@ -84,6 +84,9 @@ type Scheduler struct {
 	recMu   sync.Mutex
 	recNext map[uuid.UUID]time.Time
 	recSaid map[uuid.UUID]string // what the last failed reconcile of a storage said
+	// withheld holds the runs whose PostgreSQL dump was not asked of an old
+	// helper (#1561 item 1), as job decided it.
+	withheld sync.Map
 }
 
 // NewScheduler makes the scheduler; "Back up now" kicks it.
@@ -530,6 +533,7 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 			var v string
 			if err := s.d.Pool.QueryRow(ctx, `select coalesce(agent_version, '') from servers where id = $1`, r.ServerID).Scan(&v); err != nil || !helperDumpsPostgres(v) {
 				b.Dump = nil
+				s.withheld.Store(r.ID, true)
 			}
 		}
 	case PartDatabase:
@@ -559,6 +563,7 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 			s.d.late(ctx, r.WorkspaceID, r.ServiceID, name, c[0].LastOK)
 		}
 	}
+	defer s.withheld.Delete(r.ID)
 	j, _, err := s.job(ctx, r)
 	if err != nil {
 		fail(sentence(err))
@@ -610,7 +615,7 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 		s.d.logf("backups: run %s: the bucket map was not written: %s", r.ID, res.Backup.MapError)
 	}
 	dumped := ""
-	if j.Backup != nil && j.Backup.Dump == nil && r.Part == PartVolumes && res.OK && s.pgDumpWithheld(ctx, r.ServiceID) {
+	if _, withheld := s.withheld.Load(r.ID); withheld && j.Backup != nil && j.Backup.Dump == nil {
 		// A PostgreSQL app part on a helper older than 1.11 was copied as
 		// files, as before (#1559): it says so, and to update the helper,
 		// as a MySQL part on a helper too old to dump does (#1561 item 1).
@@ -1008,20 +1013,6 @@ func dumpFirst(kind, image string, vols []services.Volume) *proto.VolumeDump {
 		}
 	}
 	return nil
-}
-
-// pgDumpWithheld reports whether a volumes backup of this part would have
-// dumped PostgreSQL first, had its helper been new enough (#1561 item 1).
-func (s *Scheduler) pgDumpWithheld(ctx context.Context, service uuid.UUID) bool {
-	var raw []byte
-	var kind, image string
-	if err := s.d.Pool.QueryRow(ctx, `select coalesce(settings->'volumes', '[]'), kind, image from services where id = $1`, service).Scan(&raw, &kind, &image); err != nil {
-		return false
-	}
-	var vols []services.Volume
-	_ = json.Unmarshal(raw, &vols)
-	d := dumpFirst(kind, image, vols)
-	return d != nil && d.Engine == "postgres"
 }
 
 // helperDumpsPostgres reports whether a helper of this version dumps a
