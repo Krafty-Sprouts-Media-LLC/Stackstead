@@ -306,7 +306,7 @@ export function liveDbNote(engine: string): string {
 }
 
 /**
- * What a MySQL or MariaDB app part's files backup did about its database
+ * What a MySQL, MariaDB or PostgreSQL app part's files backup did about its database
  * (#1428), or "" when there is nothing to say.
  */
 export function dumpNote(dump: string | undefined): string {

@@ -25,6 +25,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/mod/semver"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
@@ -522,6 +523,15 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 			b.Volumes = append(b.Volumes, deploys.PartVolume(a.env, v))
 		}
 		b.Dump = dumpFirst(kind, image, vols)
+		if b.Dump != nil && b.Dump.Engine == "postgres" {
+			// Helpers 1.9 and 1.10 dump MySQL only and fail any other
+			// engine's backup (#1559 review): an older helper copies the
+			// files as before, and the volume keeps its note.
+			var v string
+			if err := s.d.Pool.QueryRow(ctx, `select coalesce(agent_version, '') from servers where id = $1`, r.ServerID).Scan(&v); err != nil || !helperDumpsPostgres(v) {
+				b.Dump = nil
+			}
+		}
 	case PartDatabase:
 		ds, err := databaseSettings(ctx, s.d.Pool, r.ServiceID)
 		if err != nil {
@@ -609,9 +619,10 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 			s.d.logf("backups: could not record the dump of run %s: %v", r.ID, err)
 		}
 	}
-	// A dumped (or stopped) MySQL or MariaDB part needs no "its files were
-	// copied while it ran" note: the dump is in the same restore point.
-	if safe := dumped == DumpDone || dumped == DumpStopped; (res.Backup.SQLite || res.Backup.LiveDB != "") && (!safe || res.Backup.LiveDB != "MySQL") {
+	// A dumped (or stopped) MySQL, MariaDB or PostgreSQL part needs no "its
+	// files were copied while it ran" note: the dump is in the same restore
+	// point.
+	if safe := dumped == DumpDone || dumped == DumpStopped; (res.Backup.SQLite || res.Backup.LiveDB != "") && (!safe || res.Backup.LiveDB != dumpedEngine(j.Backup.Dump)) {
 		engine := res.Backup.LiveDB
 		if engine == "" {
 			engine = "SQLite" // an older helper only says sqlite
@@ -958,19 +969,59 @@ func missedDatabases(b *proto.BackupJob, res *proto.BackupResult) []string {
 // sqlDataPaths are where the MySQL and MariaDB images keep their data.
 var sqlDataPaths = []string{"/var/lib/mysql", "/bitnami/mariadb", "/bitnami/mysql"}
 
+// pgDataPaths are where the PostgreSQL images keep their data: the
+// official image up to 17 (and those built on it), the official image
+// from 18 (its volume is one folder above the versioned data), Bitnami,
+// and timescaledb-ha.
+var pgDataPaths = []string{"/var/lib/postgresql/data", "/var/lib/postgresql", "/bitnami/postgresql", "/home/postgres/pgdata"}
+
 // dumpFirst is the dump a volumes backup of this part takes before its
-// files are copied (#1428): for a MySQL or MariaDB image run as an app
-// part, with its data folder on one of its volumes. Nil for anything else.
-// A database Stackstead runs is backed up by its own dump (its database
-// part), never as files.
+// files are copied: for a MySQL or MariaDB (#1428) or PostgreSQL (#1559)
+// image run as an app part, with its data folder on one of its volumes.
+// Nil for anything else. A database Stackstead runs is backed up by its
+// own dump (its database part), never as files.
 func dumpFirst(kind, image string, vols []services.Volume) *proto.VolumeDump {
-	if kind != "app" || !proto.SQLImage(image) {
+	if kind != "app" {
+		return nil
+	}
+	engine, paths := "", []string(nil)
+	switch {
+	case proto.SQLImage(image):
+		engine, paths = "mysql", sqlDataPaths
+	case proto.PGImage(image):
+		engine, paths = "postgres", pgDataPaths
+	default:
 		return nil
 	}
 	for _, v := range vols {
-		if !v.ReadOnly && slices.Contains(sqlDataPaths, v.Path) {
-			return &proto.VolumeDump{Engine: "mysql", Path: v.Path}
+		if !v.ReadOnly && slices.Contains(paths, v.Path) {
+			return &proto.VolumeDump{Engine: engine, Path: v.Path}
 		}
 	}
 	return nil
+}
+
+// helperDumpsPostgres reports whether a helper of this version dumps a
+// PostgreSQL app part (#1559): 1.11 and later, release candidates
+// included, and a development build. Unknown versions do not.
+func helperDumpsPostgres(version string) bool {
+	if version == "dev" {
+		return true
+	}
+	v := version
+	if !strings.HasPrefix(v, "v") {
+		v = "v" + v
+	}
+	if !semver.IsValid(v) {
+		return false
+	}
+	return semver.Compare(semver.MajorMinor(v), "v1.11") >= 0
+}
+
+// dumpedEngine is the LiveDB name of the engine a dump made safe.
+func dumpedEngine(d *proto.VolumeDump) string {
+	if d != nil && d.Engine == "postgres" {
+		return "PostgreSQL"
+	}
+	return "MySQL"
 }
