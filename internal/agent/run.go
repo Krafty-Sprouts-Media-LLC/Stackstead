@@ -237,19 +237,9 @@ func Run(ctx context.Context, o RunOptions) error {
 	defer cancelRun()
 	if trial {
 		go func() {
-			select {
-			case <-connected:
-				up.Confirm()
-				o.Logf("The updated helper reached the control server; it stays.")
-			case <-time.After(TrialPeriod):
-				o.Logf("The updated helper could not reach the control server within 3 minutes; going back to the previous version.")
-				if err := up.Restore(); err == nil {
-					close(restart)
-					cancelRun()
-				} else {
-					o.Logf("Could not go back to the previous version: %v", err)
-				}
-			case <-ctx.Done():
+			if up.watchTrial(ctx, connected, TrialPeriod, trialRetry, o.Logf) {
+				close(restart)
+				cancelRun()
 			}
 		}()
 	}

@@ -80,6 +80,11 @@ func (u Updater) Install(ctx context.Context, up proto.Update) error {
 		_ = os.Remove(next)
 		return fmt.Errorf("the download of %s does not match its checksum; nothing was changed", up.Version)
 	}
+	// A move may have begun during the download (review of #1598).
+	if why := u.held(); why != "" {
+		_ = os.Remove(next)
+		return errors.New(why)
+	}
 	_ = os.Remove(u.BinPath + ".previous")
 	if err := os.Rename(u.BinPath, u.BinPath+".previous"); err != nil {
 		_ = os.Remove(next)
@@ -116,3 +121,45 @@ func (u Updater) held() string {
 
 // Confirm keeps this version: it reached the control server.
 func (u Updater) Confirm() { _ = os.Remove(u.BinPath + ".previous") }
+
+// trialRetry is how often a version on trial that was held from going
+// back tries again.
+var trialRetry = time.Minute
+
+// watchTrial watches a version on trial: it stays once it reaches the
+// control server (connected); if it has not within period, the previous
+// version comes back, and true asks the caller to restart. While the helper
+// is held, going back waits and is tried again every retry, until it
+// connects, the hold ends, or ctx ends (review of #1598).
+func (u Updater) watchTrial(ctx context.Context, connected <-chan struct{}, period, retry time.Duration, logf func(string, ...any)) bool {
+	select {
+	case <-connected:
+		u.Confirm()
+		logf("The updated helper reached the control server; it stays.")
+		return false
+	case <-time.After(period):
+	case <-ctx.Done():
+		return false
+	}
+	logf("The updated helper could not reach the control server within %s; going back to the previous version.", period)
+	said := false
+	for {
+		err := u.Restore()
+		if err == nil {
+			return true
+		}
+		if !said {
+			logf("Could not go back to the previous version yet: %v", err)
+			said = true
+		}
+		select {
+		case <-connected:
+			u.Confirm()
+			logf("The updated helper reached the control server; it stays.")
+			return false
+		case <-time.After(retry):
+		case <-ctx.Done():
+			return false
+		}
+	}
+}

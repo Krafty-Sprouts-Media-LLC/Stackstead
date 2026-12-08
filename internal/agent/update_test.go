@@ -112,3 +112,32 @@ func TestUpdate_HeldKeepsTheVersion(t *testing.T) {
 		t.Fatalf("after the hold, helper = %q", b)
 	}
 }
+
+// TestUpdate_HoldDuringDownload: a move that begins while the new version
+// downloads still keeps the helper as it is (review of #1598).
+func TestUpdate_HoldDuringDownload(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "stackstead-agent")
+	_ = os.WriteFile(bin, []byte("old helper"), 0o755)
+	calls := 0
+	u := agent.Updater{BinPath: bin, HTTP: http.DefaultClient, Held: func() string {
+		calls++
+		if calls > 1 {
+			return "A move holds this server."
+		}
+		return ""
+	}}
+	err := u.Install(context.Background(), proto.Update{Version: "v9", URL: binaryServer(t, "newer"), SHA256: sum("newer")})
+	if err == nil {
+		t.Fatal("installed although a move began during the download")
+	}
+	if b, _ := os.ReadFile(bin); string(b) != "old helper" {
+		t.Fatalf("helper = %q", b)
+	}
+	if _, err := os.Stat(bin + ".new"); !os.IsNotExist(err) {
+		t.Fatal("the download was left behind")
+	}
+	if u.OnTrial() {
+		t.Fatal("a previous version was kept for an update that did not happen")
+	}
+}

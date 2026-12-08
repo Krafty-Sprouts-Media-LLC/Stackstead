@@ -712,6 +712,12 @@ func TestMoveHoldKeepsTheHelperVersion(t *testing.T) {
 	if w.r.MoveHold() == "" {
 		t.Fatal("not held under a lease")
 	}
+	if res := w.job(proto.MoveQuietDisarm, proto.MoveQuietJob{}); !res.OK {
+		t.Fatalf("disarm: %+v", res)
+	}
+	if w.r.MoveHold() == "" {
+		t.Fatal("not held once disarmed")
+	}
 	if res := w.job(proto.MoveQuietUndo, proto.MoveQuietJob{Why: "Put back to A."}); !res.OK || w.leaseOnDisk() {
 		t.Fatalf("undo: %+v", res.MoveQuiet)
 	}
