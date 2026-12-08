@@ -240,3 +240,41 @@ func TestInstallationMailInviteLimitCountsSendAgain(t *testing.T) {
 		t.Fatalf("%d sent with Send again, want at most %d", n, notify.InstallationInvitesPerHour)
 	}
 }
+
+// #1455 item 7: an Owner's invitation never goes through the workspace's
+// own mail service, whose admins can read the link: the installation's
+// mail sends it, or the link is passed on by hand.
+func TestOwnerInvitationSkipsTheWorkspacesMail(t *testing.T) {
+	fake := &inviteMail{}
+	e := newEnvWith(t, func(d *api.Deps) {
+		fake.pool = d.Pool
+		d.Notify = &notify.Deps{Pool: d.Pool, Box: d.Box, Senders: map[string]notify.Sender{notify.KindEmail: fake}, Logf: t.Logf}
+	})
+	c, ws := e.admin()
+	if code, out := e.do(c, "PUT", "/api/v1/workspaces/"+ws+"/notifications/mail", map[string]any{"host": "smtp.zeptomail.com", "port": "587",
+		"tls": "starttls", "username": "emailapikey", "secret": "workspace-password", "from": "alerts@example.com"}); code != 200 {
+		t.Fatalf("workspace mail = %d %v", code, out)
+	}
+	// Only the workspace's mail: the link is passed on by hand.
+	code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/invites", map[string]any{"email": "own@example.com", "role": "owner"})
+	if code != 200 || out["emailed"] != false || len(fake.list()) != 0 || !strings.Contains(asString(out["inviteUrl"]), "/invite/") {
+		t.Fatalf("owner invite with the workspace's mail only = %d %v, sent %+v", code, out, fake.list())
+	}
+	// With the installation's mail too: that one sends it.
+	if code, out := e.do(c, "PUT", "/api/v1/instance/notifications/mail", map[string]any{"host": "smtp.install.example", "port": "587",
+		"tls": "starttls", "username": "inst", "secret": "install-password", "from": "stackstead@install.example"}); code != 200 {
+		t.Fatalf("instance mail = %d %v", code, out)
+	}
+	code, out = e.do(c, "POST", "/api/v1/workspaces/"+ws+"/invites", map[string]any{"email": "own2@example.com", "role": "owner"})
+	sent := fake.list()
+	if code != 200 || out["emailed"] != true || len(sent) != 1 || sent[0].ws || sent[0].host != "smtp.install.example" {
+		t.Fatalf("owner invite = %d %v, sent %+v", code, out, sent)
+	}
+	// Other roles still use the workspace's own.
+	if code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/invites", map[string]any{"email": "dev@example.com", "role": "developer"}); code != 200 || out["emailed"] != true {
+		t.Fatalf("developer invite = %d %v", code, out)
+	}
+	if sent := fake.list(); len(sent) != 2 || !sent[1].ws {
+		t.Fatalf("developer invite sent %+v", sent)
+	}
+}

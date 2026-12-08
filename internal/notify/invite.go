@@ -46,11 +46,17 @@ func (d *Deps) SendInvite(ctx context.Context, q db.Querier, ws uuid.UUID, in In
 	if s == nil {
 		return false, false, nil
 	}
-	// The workspace's own mail first (Review Focus 3).
+	// The workspace's own mail first (Review Focus 3), except for an Owner's
+	// invitation: whoever runs that mail service can read the link, and a
+	// workspace admin must not become an owner by it (#1455 item 7). It
+	// goes through the installation's mail, or the link is passed on by
+	// hand.
 	scope := &ws
-	ms, err := GetMail(ctx, q, scope)
-	if err != nil {
-		return false, false, err
+	var ms *Mail
+	if !strings.EqualFold(in.Role, "owner") {
+		if ms, err = GetMail(ctx, q, scope); err != nil {
+			return false, false, err
+		}
 	}
 	if ms == nil {
 		scope = nil
