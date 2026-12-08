@@ -6,6 +6,7 @@ package domains_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -363,5 +364,11 @@ func TestAppRecordOfAnotherAddressIsNotTaken(t *testing.T) {
 	_ = f.pool.QueryRow(ctx, `select state from dns_records where host = 'web.apps.example.com'`).Scan(&state)
 	if state != "not-ours" {
 		t.Errorf("dns_records state = %q, want not-ours", state)
+	}
+	// Not the owner's doing: never said as "You changed" (#1452 item 2).
+	var detail string
+	_ = f.pool.QueryRow(ctx, `select detail from dns_records where host = 'web.apps.example.com'`).Scan(&detail)
+	if !strings.Contains(detail, "not by this workspace") || strings.Contains(detail, "You changed") {
+		t.Errorf("detail = %q", detail)
 	}
 }
