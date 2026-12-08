@@ -1,0 +1,71 @@
+package deploys_test
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+)
+
+// keep marks id as a MariaDB part converted into the managed database
+// shop-mariadb and kept held stopped for its backups (#1532, #1535).
+func (f *fixture) keep(t *testing.T, id uuid.UUID, held bool) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `update services set settings = settings || jsonb_build_object('paused', $2::boolean) where id = $1`, id, held); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `insert into mysql_conversions (id, workspace_id, part_id, kind, part_name, state, detail)
+		values ($1, $2, $3, 'convert', 'shopdb', 'passed', jsonb_build_object('part', $4::text, 'newName', 'shop-mariadb'))`,
+		uuid.Must(uuid.NewV7()), f.ws, id, id.String()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// #1558: a converted part kept for its backups is never started again by
+// a deploy. Asked of itself (alone, or as a member of a deploy group) the
+// deploy is refused and says what it became; a group deploy goes on
+// without it.
+func TestDeploy_KeptConvertedPartDoesNotRun(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	ctx := context.Background()
+	db := f.worker(t)
+	f.keep(t, db, true)
+
+	_, err := e.Deploy(ctx, deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &db, Tag: "v3", Trigger: deploys.TriggerDashboard})
+	if err == nil || !strings.Contains(err.Error(), "became the managed database shop-mariadb") || !strings.Contains(err.Error(), "does not run") {
+		t.Fatalf("a deploy of the kept part: %v", err)
+	}
+
+	g := f.group(t, nil, f.web, db)
+	_, err = e.Deploy(ctx, deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &db, Tag: "v3", Trigger: deploys.TriggerDashboard})
+	if err == nil || !strings.Contains(err.Error(), "shop-mariadb") {
+		t.Fatalf("a deploy of the kept part in a group: %v", err)
+	}
+	d := f.deploy(t, e, deploys.Request{GroupID: &g, Tag: "v3", Trigger: deploys.TriggerCI})
+	if d.Status != deploys.StatusSucceeded || slices.Contains(d.ServiceIDs, db) || !slices.Contains(d.ServiceIDs, f.web) {
+		t.Fatalf("group deploy = %s (%s), parts %v; want it to go on without the kept part", d.Status, d.Reason, d.ServiceIDs)
+	}
+	var live string
+	if err := f.pool.QueryRow(ctx, `select coalesce(live_tag, '') from services where id = $1`, db).Scan(&live); err != nil || live == "v3" {
+		t.Fatalf("the kept part went live at %q (%v)", live, err)
+	}
+}
+
+// A part a person started again since (no longer held) is theirs, and
+// deploys as any other.
+func TestDeploy_ConvertedPartStartedAgainDeploys(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	db := f.worker(t)
+	f.keep(t, db, false)
+	d := f.deploy(t, e, deploys.Request{ServiceID: &db, Tag: "v3", Trigger: deploys.TriggerDashboard})
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deploy = %s %s", d.Status, d.Reason)
+	}
+}

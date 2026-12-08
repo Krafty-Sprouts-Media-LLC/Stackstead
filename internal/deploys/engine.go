@@ -603,9 +603,17 @@ func takesAlong(req Request) bool {
 // request as it will run and the parts the deployment covers.
 func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID, Request, []uuid.UUID, error) {
 	var q db.Querier = tx
+	// A converted part kept for its backups never runs again (#1558):
+	// asked of itself it is refused, in a wider deploy it is left out.
+	if err := refuseKeptDirect(ctx, q, req); err != nil {
+		return uuid.Nil, req, nil, err
+	}
 	req = withGroup(ctx, q, req)
 	svcs, envID, err := targets(ctx, q, req)
 	if err != nil {
+		return uuid.Nil, req, nil, err
+	}
+	if svcs, err = leaveKeptOut(ctx, q, svcs); err != nil {
 		return uuid.Nil, req, nil, err
 	}
 	if takesAlong(req) {
