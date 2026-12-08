@@ -515,12 +515,15 @@ func TestConvertedPartWithBackupsIsKeptWhole(t *testing.T) {
 }
 
 // #1463 item 41: an undo whose Writable job fails (the answer lost, the
-// helper away) is asked again until it succeeds, and Activity says when
-// the old database is writable again; nobody has to find a way back.
+// helper away) is asked again, backing off, until it succeeds; a new
+// conversion of the part waits meanwhile (review of #1540); Activity says
+// once that its apps cannot write, and when it is writable again.
 func TestUndoneConversionRetriesWritable(t *testing.T) {
 	c := newConvertWorld(t)
 	ctx := context.Background()
-	c.failOn, c.writableFails = "move", 2
+	clock := time.Now()
+	c.d.Now = func() time.Time { return clock }
+	c.failOn, c.writableFails = "move", 6
 	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
 	c.d.RunConvert(ctx, st)
 	if state, reason := c.run(t); state != "failed" || !strings.Contains(reason, "Stackstead keeps trying") {
@@ -531,33 +534,55 @@ func TestUndoneConversionRetriesWritable(t *testing.T) {
 		_ = c.pool.QueryRow(ctx, `select coalesce((detail->>'writableLeft')::boolean, false) from mysql_conversions where workspace_id = $1`, c.ws).Scan(&b)
 		return b
 	}
-	if !left() {
-		t.Fatal("the failed Writable was not kept to retry")
+	backs := func() int {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return len(c.backs)
 	}
-	if err := c.d.RetryWritable(ctx); err != nil || !left() {
-		t.Fatalf("a second failure: %v, left %v", err, left())
+	if !left() || backs() != 1 {
+		t.Fatalf("left %v after %d Writable jobs", left(), backs())
 	}
+	// A new conversion of the part waits for it.
+	raw, _ := json.Marshal(map[string]any{"partId": c.part, "databases": map[string][]uuid.UUID{"wordpress": {c.site}}})
+	if _, err := c.reg.Execute(ctx, "database.convert", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw}); err == nil ||
+		!strings.Contains(err.Error(), "has not been made writable again yet") {
+		t.Fatalf("a new conversion while one is left = %v", err)
+	}
+	// The first try is at once; then not before its time; then backing
+	// off, and said once in Activity.
+	if err := c.d.RetryWritable(ctx); err != nil || backs() != 2 {
+		t.Fatalf("the first retry: %v, %d jobs", err, backs())
+	}
+	if err := c.d.RetryWritable(ctx); err != nil || backs() != 2 {
+		t.Fatalf("asked before its time: %v, %d jobs", err, backs())
+	}
+	for range 4 {
+		clock = clock.Add(time.Hour)
+		if err := c.d.RetryWritable(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !left() || backs() != 6 {
+		t.Fatalf("after 5 more failures: left %v, %d jobs", left(), backs())
+	}
+	var stuck int
+	_ = c.pool.QueryRow(ctx, `select count(*) from activity where action = 'database.convert' and summary like '%cannot write to it%'`).Scan(&stuck)
+	if stuck != 1 {
+		t.Fatalf("%d Activity lines say its apps cannot write, want 1", stuck)
+	}
+	clock = clock.Add(time.Hour)
 	if err := c.d.RetryWritable(ctx); err != nil || left() {
 		t.Fatalf("a success: %v, left %v", err, left())
 	}
-	var summary string
+	var summary, reason string
 	_ = c.pool.QueryRow(ctx, `select summary from activity where action = 'database.convert' order by id desc limit 1`).Scan(&summary)
-	if !strings.Contains(summary, "shopdb is writable again") {
-		t.Fatalf("activity = %q", summary)
-	}
-	c.mu.Lock()
-	n := len(c.backs)
-	c.mu.Unlock()
-	if n != 3 {
-		t.Fatalf("%d Writable jobs, want 3", n)
+	_ = c.pool.QueryRow(ctx, `select reason from mysql_conversions where workspace_id = $1`, c.ws).Scan(&reason)
+	if !strings.Contains(summary, "shopdb is writable again") || !strings.Contains(reason, "writable again") {
+		t.Fatalf("activity = %q, reason = %q", summary, reason)
 	}
 	// Nothing left to ask.
-	if err := c.d.RetryWritable(ctx); err != nil {
-		t.Fatal(err)
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if len(c.backs) != 3 {
-		t.Fatalf("asked again after it was writable: %d", len(c.backs))
+	clock = clock.Add(time.Hour)
+	if err := c.d.RetryWritable(ctx); err != nil || backs() != 7 {
+		t.Fatalf("asked again after it was writable: %v, %d jobs", err, backs())
 	}
 }

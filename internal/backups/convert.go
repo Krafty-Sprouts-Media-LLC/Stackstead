@@ -461,12 +461,11 @@ func (w *convertWork) writable(ctx context.Context) string {
 // was saved on its server, the answer lost, or the server away. Activity
 // says when one is writable again.
 func (d *Deps) RetryWritable(ctx context.Context) error {
-	// Only the newest conversion of its part: a later one, running or
-	// done, owns the part now, and making it writable mid-copy would let
-	// writes in the copy never sees.
+	// A new conversion of the part is refused while one is left (review of
+	// #1540), so nothing else touches the part meanwhile. A part deleted
+	// since has nothing left to make writable.
 	rows, err := d.Pool.Query(ctx, `select c.id, c.workspace_id, c.detail from mysql_conversions c
-		where c.state = 'failed' and coalesce((c.detail->>'writableLeft')::boolean, false)
-		and not exists (select 1 from mysql_conversions o where o.part_id = c.part_id and o.id <> c.id and o.started_at > c.started_at)`)
+		where c.kind = 'convert' and c.state = 'failed' and c.part_id is not null and coalesce((c.detail->>'writableLeft')::boolean, false)`)
 	if err != nil {
 		return err
 	}
@@ -479,21 +478,45 @@ func (d *Deps) RetryWritable(ctx context.Context) error {
 		}
 	}
 	rows.Close()
+	now := d.now()
 	var errs []error
 	for _, w := range all {
-		if why := w.writable(ctx); why != "" {
-			d.logf("backups: %s is still not writable after an undone conversion: %s", w.det.PartName, why)
+		if now.Before(w.det.WritableNext) {
 			continue
 		}
-		w.det.WritableLeft = false
-		if _, err := d.Pool.Exec(ctx, `update mysql_conversions set detail = $2 where id = $1`, w.run, w.det); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		_ = d.push(ctx, w.det.Server)
 		ws := w.ws
-		_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.convert",
-			TargetKind: "service", TargetID: w.det.Part.String(), Summary: w.det.PartName + " is writable again: its undone conversion had left it stopped or read-only."})
+		save := func(reason string) {
+			q := `update mysql_conversions set detail = $2 where id = $1`
+			args := []any{w.run, w.det}
+			if reason != "" {
+				q, args = `update mysql_conversions set detail = $2, reason = $3 where id = $1`, append(args, reason)
+			}
+			if _, err := d.Pool.Exec(ctx, q, args...); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		why := w.writable(ctx)
+		if why == "" {
+			w.det.WritableLeft = false
+			save("It was undone, and " + w.det.PartName + " is writable again.")
+			_ = d.push(ctx, w.det.Server)
+			_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.convert",
+				TargetKind: "service", TargetID: w.det.Part.String(), Summary: w.det.PartName + " is writable again: its undone conversion had left it stopped or read-only."})
+			continue
+		}
+		// Back off: 1, 2, 4 … minutes, at most an hour between tries.
+		w.det.WritableTries++
+		wait := time.Minute << min(w.det.WritableTries-1, 6)
+		w.det.WritableNext = now.Add(min(wait, time.Hour))
+		d.logf("backups: %s is still not writable after an undone conversion (try %d): %s", w.det.PartName, w.det.WritableTries, why)
+		if w.det.WritableTries >= 5 && !w.det.WritableSaid {
+			// Its apps cannot write meanwhile: a person should know.
+			w.det.WritableSaid = true
+			_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.convert",
+				TargetKind: "service", TargetID: w.det.Part.String(), Summary: w.det.PartName + " is still stopped or read-only after its conversion was undone (" + why +
+					"), so its apps cannot write to it. Stackstead keeps trying; check that its server is connected."})
+		}
+		save("")
 	}
 	return errors.Join(errs...)
 }
