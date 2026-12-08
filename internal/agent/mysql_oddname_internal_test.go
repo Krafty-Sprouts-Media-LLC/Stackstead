@@ -23,7 +23,7 @@ func TestMySQLOddDatabaseNameRefusesWithTheWayOut(t *testing.T) {
 	if !errors.As(err, &odd) || odd.name != "my shop" {
 		t.Fatalf("err = %v", err)
 	}
-	for _, want := range []string{`"my shop"`, "No database of this part is backed up until it is renamed or removed", "RENAME TABLE"} {
+	for _, want := range []string{`"my shop"`, "No database of this part is backed up until it is renamed or removed", "--routines --triggers --events", "only then drop the old one"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("message lacks %q: %s", want, err)
 		}

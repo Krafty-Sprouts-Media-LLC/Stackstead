@@ -564,5 +564,6 @@ type errOddDatabase struct{ name string }
 func (e errOddDatabase) Error() string {
 	return fmt.Sprintf("the database %q has a name Stackstead cannot back up safely: names may hold only letters, digits, _, $ and -, "+
 		"up to 64, and not start with - or $. No database of this part is backed up until it is renamed or removed. "+
-		"To rename it, make a database with a plain name, move each table into it (RENAME TABLE `%s`.t TO newname.t), then drop the old one", e.name, e.name)
+		"To rename it, copy it whole into a database with a plain name: dump it (mariadb-dump or mysqldump, with --routines --triggers --events), "+
+		"load the dump into the new database, point the app at it, check it, and only then drop the old one", e.name)
 }
