@@ -21,24 +21,32 @@ export const noAutofill = {
 	'data-form-type': 'other',
 } as const
 
-/** A secret value: dots, an eye to show and hide it, never autofilled. */
-export function SecretInput({ className, ...props }: Omit<ComponentProps<'input'>, 'type'>) {
+/**
+ * A secret value: dots, an eye to show and hide it, never autofilled. It is
+ * the design system's Input; plain keeps a bare input with the caller's own
+ * classes, for a page drawn with its own field (Add app's FIELD).
+ */
+export function SecretInput({
+	className,
+	plain,
+	...props
+}: Omit<ComponentProps<'input'>, 'type'> & { plain?: boolean }) {
 	const [shown, setShown] = useState(false)
+	const field = {
+		...props,
+		...noAutofill,
+		// "new-password": browsers never fill a saved login here.
+		autoComplete: 'new-password',
+		type: shown ? 'text' : 'password',
+		className: cn(className, 'pr-9'),
+	}
 	return (
 		<span className="relative block">
-			<Input
-				{...props}
-				{...noAutofill}
-				// "new-password": browsers never fill a saved login here.
-				autoComplete="new-password"
-				type={shown ? 'text' : 'password'}
-				className={cn(className, 'pr-9')}
-			/>
+			{plain ? <input {...field} /> : <Input {...field} />}
 			<button
 				type="button"
 				onClick={() => setShown((s) => !s)}
 				aria-label={shown ? 'Hide the value' : 'Show the value'}
-				aria-pressed={shown}
 				className="absolute inset-y-0 right-0 flex w-9 items-center justify-center text-ink-3 hover:text-ink"
 			>
 				<Glyph name={shown ? 'eyeoff' : 'eye'} size="sm" />

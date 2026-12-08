@@ -1054,6 +1054,7 @@ function Choose({
 								{v.note && <span className="block text-fine text-ink-3">{v.note}</span>}
 							</label>
 							<SecretInput
+								plain
 								id={`var-${v.name}`}
 								className={cn(
 									FIELD,

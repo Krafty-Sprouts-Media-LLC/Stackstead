@@ -25,6 +25,14 @@ describe('SecretInput', () => {
 		expect(field).toHaveAttribute('data-bwignore', 'true')
 	})
 
+	it('plain keeps a bare field with the caller own classes', () => {
+		render(<SecretInput plain aria-label="DB_PASSWORD" className="mine" />)
+		const field = screen.getByLabelText('DB_PASSWORD')
+		expect(field).toHaveAttribute('class', 'mine pr-9')
+		expect(field).not.toHaveAttribute('data-slot')
+		expect(field).toHaveAttribute('autocomplete', 'new-password')
+	})
+
 	it('noAutofill turns autofill off for plain fields', () => {
 		render(<input aria-label="Release step command" {...noAutofill} />)
 		const field = screen.getByLabelText('Release step command')
