@@ -465,6 +465,8 @@ describe("a database part's Settings", () => {
 		expect(calls.some((c) => c.path.endsWith('/pgvector'))).toBe(false)
 		const dialog = await screen.findByRole('alertdialog')
 		expect(within(dialog).getByText(/It can’t be turned off after/)).toBeInTheDocument()
+		// #1494 item 5: pgvector's image follows its own minor of the major, so the minor can move.
+		expect(within(dialog).getByText(/minor version of PostgreSQL 17 can change too/)).toBeInTheDocument()
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Turn on' }))
 		await waitFor(() =>
 			expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/pgvector'))).toBe(true),

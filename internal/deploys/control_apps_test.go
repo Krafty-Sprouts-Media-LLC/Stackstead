@@ -116,6 +116,17 @@ func TestPushToTheControlMachineIsSaidAndTheRestDeploys(t *testing.T) {
 	if len(ids) != 0 || !strings.HasPrefix(outcome, "not deployed: control-01 is the machine") {
 		t.Fatalf("only the control machine: ids %v, outcome %q", ids, outcome)
 	}
+	// A second environment on the same machine is refused with the same
+	// words: they are said once (#1462 item 14).
+	qa := g.environment(t, "qa", "main")
+	if _, err := g.pool.Exec(ctx, `update environments set server_id = $2 where id = $1`, qa, control); err != nil {
+		t.Fatal(err)
+	}
+	g.fromGit(t, g.service(t, qa, "qa-app"), nil)
+	_, outcome = g.onPush(t, "d-3", push(commit('c')))
+	if n := strings.Count(outcome, "is the machine the control server itself runs on"); n != 1 {
+		t.Fatalf("the refusal is said %d times: %q", n, outcome)
+	}
 }
 
 // #1462 item 3: the checks before a deploy say the control machine's

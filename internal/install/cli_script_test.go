@@ -79,3 +79,24 @@ func TestCLIScriptInstallsTheBuildForThisComputer(t *testing.T) {
 		t.Fatalf("something was installed: %v", err)
 	}
 }
+
+// #1494 item 9: a download cut off before the script's last line (curl | sh
+// that lost its connection) installs nothing, because the work is all in
+// main and main is called last.
+func TestCLIScriptCutOffInstallsNothing(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the script runs on macOS and Linux")
+	}
+	_, script, _ := get(t, install.LiveHandler(func() string { return "http://127.0.0.1:1" }, t.TempDir(), fakeCA("pem")), "/install-cli.sh")
+	cut := script[:strings.LastIndex(script, "\nmain")]
+	bin := filepath.Join(t.TempDir(), "bin")
+	cmd := exec.Command("sh", "-s")
+	cmd.Stdin = strings.NewReader(cut)
+	cmd.Env = append(os.Environ(), "STACKSTEAD_BIN_DIR="+bin, "HOME="+t.TempDir())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if _, err := os.Stat(bin); err == nil {
+		t.Fatal("a cut-off script made the install directory")
+	}
+}

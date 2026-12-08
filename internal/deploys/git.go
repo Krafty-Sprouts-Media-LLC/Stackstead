@@ -436,7 +436,10 @@ func (e *Engine) OnPush(ctx context.Context, delivery string, p github.Push) ([]
 	}
 	not := ""
 	if len(refused) > 0 {
-		not = "not deployed: " + refused[0]
+		// Every refusal is named, once each: two environments on one machine
+		// say it once (#1462 item 14).
+		slices.Sort(refused)
+		not = "not deployed: " + strings.Join(slices.Compact(refused), " ")
 	}
 	if len(ids) == 0 {
 		return nil, not, nil
