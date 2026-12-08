@@ -103,3 +103,28 @@ Earlier notes cover parts of this:
 - A backup that leaves database data out (CapRover), or copies a running database's files (Dokku's server backup, Zeabur's K8up volume copies, and Stackstead's own Postgres app parts until #1559).
 - A new image tag on old data with no warning (Coolify, Dokploy, Kamal, CapRover).
 - A public port bound to every address by default (Dokku `expose`).
+
+## ServerAvatar's everyday tools against Stackstead (compared 2026-12-08)
+
+ServerAvatar is a hosting panel. It installs one database server on the machine and lets a person do everything by hand. Stackstead runs each database in its own container on a private network, makes a login for each app, and does risky things on a copy first. So some gaps below are gaps, and some are deliberate differences.
+
+| ServerAvatar tool | Stackstead today |
+|---|---|
+| Extra users per database, with their own passwords | One login per linked app, made and checked hourly; a password change switches to a second login so the app is never cut off (`internal/databases/users.go`, `password.go`). **No free-form extra user** (e.g. a read-only one for reports). |
+| A user limited to localhost, an IP range or anywhere; firewall opened and closed for them | **Different by design:** nothing is open to the internet; a developer connects through `stackstead db connect` (a tunnel with limits and an Activity record, `internal/api/tunnel_handlers.go`). No public port and no IP allowlist. |
+| Change the root password | **Not offered.** Stackstead makes the password; admins can reveal it (recorded). |
+| Upload a `.sql` file (chunked, cleaned of owners and definers) | **Not offered** from the dashboard. Data comes in by import from another product, a compose import, "Make it a managed database", or a restore. |
+| Download an export | **No download button.** Backups are restore points; the Download kit lets a person pull one out by hand. |
+| Adopt existing databases where they are | **Different by design:** data is copied into a new managed part; nothing is taken over in place. |
+| phpMyAdmin / Adminer with sign-in done | **No browser database tool.** "Look inside" answers read-only questions for Postgres (`internal/agent/dbquery.go`); for MariaDB/MySQL only the 15-minute change window exists, no table browsing. |
+| Safety backup before a restore | **Stronger:** a restore goes to a test copy with checks first, then Apply with Undo for 7 days. |
+| Retention counts only verified backups | **Different:** keep hourly/daily/weekly/monthly; a lower keep asks first; restore tests run on schedule. Not tied to retention. |
+| Leave a database out of a site's backup | **Not offered.** |
+| Several databases on one server | **Yes, per part:** "Add a database" (Postgres only), each with its own `DATABASE_URL_<NAME>`. |
+
+**What a person running a business on Stackstead would most likely miss** (candidates, not decisions):
+1. uploading a `.sql` file into a database, and downloading one out;
+2. an extra login, especially a read-only one for reports or a contractor;
+3. browsing MariaDB/MySQL tables the way Postgres can be looked inside.
+
+Changing the root password, public ports with IP allowlists, adopting in place, and a phpMyAdmin-style tool are things Stackstead does another way on purpose. Each would need the owner's word before it changed.
