@@ -861,7 +861,7 @@ func TestVolumeBackupCountsFiles(t *testing.T) {
 	h := newHelperWorld(t)
 	h.f.answer = func(args []string, _ []byte) (string, error) {
 		if args[0] == "backup" {
-			return `{"message_type":"summary","snapshot_id":"snap-data","data_added":2048,"total_files_processed":12}` + "\n", nil
+			return `{"message_type":"summary","snapshot_id":"snap-data","data_added":2048,"total_files_processed":12,"total_bytes_processed":5368709120}` + "\n", nil
 		}
 		if args[0] == "ls" {
 			return "", nil
@@ -875,6 +875,10 @@ func TestVolumeBackupCountsFiles(t *testing.T) {
 	}
 	if res.Backup.Saved == nil || res.Backup.Saved.Files != 12 {
 		t.Fatalf("Saved = %+v; want Files 12", res.Backup.Saved)
+	}
+	// What it read, not what it added, is the data's size (#1395 item 3).
+	if res.Backup.SourceBytes != 5368709120 || res.Backup.Bytes != 2048 {
+		t.Fatalf("read %d, added %d", res.Backup.SourceBytes, res.Backup.Bytes)
 	}
 }
 

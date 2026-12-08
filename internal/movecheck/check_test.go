@@ -122,8 +122,8 @@ func (w *world) backup(svc uuid.UUID, part string, took time.Duration, bytes int
 		w.t.Fatal(err)
 	}
 	end := time.Now().Add(-time.Hour)
-	w.exec(`insert into backup_runs (id, workspace_id, service_id, storage_id, part, status, bytes, started_at, finished_at)
-		values ($1, $2, $3, $4, $5, 'succeeded', $6, $7, $8)`, uuid.Must(uuid.NewV7()), w.ws, svc, st, part, bytes, end.Add(-took), end)
+	w.exec(`insert into backup_runs (id, workspace_id, service_id, storage_id, part, status, bytes, source_bytes, started_at, finished_at)
+		values ($1, $2, $3, $4, $5, 'succeeded', $6, $6, $7, $8)`, uuid.Must(uuid.NewV7()), w.ws, svc, st, part, bytes, end.Add(-took), end)
 }
 
 func (w *world) check() movecheck.Report {
@@ -355,5 +355,31 @@ func TestCheckStorageOnlyReachableOnA(t *testing.T) {
 		if got := has(r, "The backup storage is on apps-01"); got != onA {
 			t.Errorf("%s: on A = %v, want %v (%q)", endpoint, got, onA, r.Refusals)
 		}
+	}
+}
+
+// #1395 item 3: B's disk is checked against what the last backups read
+// (the data's own size), not what they added to the storage (compressed,
+// only what changed). A backup from a helper that did not say is still
+// counted by what it added, and the check says the data may need more.
+func TestCheckDiskFromWhatTheBackupsRead(t *testing.T) {
+	w := setup(t)
+	older := func(r movecheck.Report) bool {
+		return slices.ContainsFunc(r.Warnings, func(s string) bool { return strings.Contains(s, "backups made by an older helper") })
+	}
+	w.exec(`update backup_runs set source_bytes = null`) // from a helper before 1.11.2
+	r := w.check()
+	if r.NeedDisk != (1<<30)+(1<<30)/5 || !older(r) {
+		t.Fatalf("from older backups: disk = %d, warnings %q", r.NeedDisk, r.Warnings)
+	}
+	w.exec(`update backup_runs set source_bytes = bytes * 5`)
+	r = w.check()
+	if read := int64(5 << 30); r.NeedDisk != read+read/5 || older(r) {
+		t.Fatalf("from what was read: disk = %d, warnings %q", r.NeedDisk, r.Warnings)
+	}
+	// 100 GB of data, of which backups added 1 GB, does not fit in 90 GB.
+	w.exec(`update backup_runs set source_bytes = 107374182400`)
+	if r = w.check(); r.Fits || !has(r, "of disk and has") {
+		t.Fatalf("100 GB of data on 90 GB free: report = %+v", r)
 	}
 }
