@@ -313,6 +313,7 @@ func (r *Reconciler) KeepLease(ctx context.Context) {
 
 // leaseTick is one look at the lease.
 func (r *Reconciler) leaseTick(ctx context.Context) {
+	defer r.healIfUndone(ctx) // after the unlock below: defers run last first
 	r.leaseMu.Lock()
 	defer r.leaseMu.Unlock()
 	l := r.lease
@@ -411,6 +412,7 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 	if !ok {
 		return fail("This helper cannot reach into containers.")
 	}
+	defer r.healIfUndone(ctx) // after the unlock below: defers run last first
 	r.leaseMu.Lock()
 	defer r.leaseMu.Unlock()
 	l := r.lease
@@ -730,9 +732,9 @@ func (r *Reconciler) undoLease(ctx context.Context, ex ContainerExec) error {
 		}
 	}
 	if started {
-		if err := r.Heal(context.WithoutCancel(ctx)); err != nil {
-			r.Logf("Starting the parts again after the quiet time: %v", err)
-		}
+		// Healed once leaseMu is let go (healIfUndone): a heal may take
+		// long, and no lease step may wait on it (#1397 item 4).
+		r.healAfterUndo = true
 	}
 	if len(errs) > 0 {
 		err := errors.Join(errs...)
@@ -909,4 +911,19 @@ func (r *Reconciler) pauseAges(ctx context.Context, ex ContainerExec, l *moveLea
 		out = append(out, a)
 	}
 	return out
+}
+
+// healIfUndone heals once, after leaseMu is let go, when an undo started
+// parts again (undoLease).
+func (r *Reconciler) healIfUndone(ctx context.Context) {
+	r.leaseMu.Lock()
+	need := r.healAfterUndo
+	r.healAfterUndo = false
+	r.leaseMu.Unlock()
+	if !need {
+		return
+	}
+	if err := r.Heal(context.WithoutCancel(ctx)); err != nil {
+		r.Logf("Starting the parts again after the quiet time: %v", err)
+	}
 }

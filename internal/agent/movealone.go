@@ -144,6 +144,7 @@ type endAnswer struct {
 // every undo step runs, and "ended on A by hand" is kept with its time.
 // Refused once a commit was acknowledged.
 func (r *Reconciler) EndByHand(ctx context.Context, moveID string) endAnswer {
+	defer r.healIfUndone(ctx) // after the unlock below: defers run last first
 	r.leaseMu.Lock()
 	defer r.leaseMu.Unlock()
 	l := r.lease
