@@ -236,7 +236,7 @@ func TestCheckReadsInsideTheDatabases(t *testing.T) {
 	if len(r.Definers) != 1 || r.Definers[0] != "During the quiet time add_order(integer) can't be called. Parts that call it fail until the move ends." {
 		t.Fatalf("definers = %q", r.Definers)
 	}
-	if len(r.Warnings) != 1 || !strings.Contains(r.Warnings[0], "Something at 10.0.0.7 logs in to db as its main user.") {
+	if len(r.Warnings) != 2 || !strings.Contains(r.Warnings[1], "Something at 10.0.0.7 logs in to db as its main user.") {
 		t.Fatalf("warnings = %q", r.Warnings)
 	}
 }
@@ -365,17 +365,28 @@ func TestCheckStorageOnlyReachableOnA(t *testing.T) {
 func TestCheckDiskFromWhatTheBackupsRead(t *testing.T) {
 	w := setup(t)
 	older := func(r movecheck.Report) bool {
-		return slices.ContainsFunc(r.Warnings, func(s string) bool { return strings.Contains(s, "backups made by an older helper") })
+		return slices.ContainsFunc(r.Warnings, func(s string) bool { return strings.Contains(s, "Update the helper on apps-01") })
 	}
 	w.exec(`update backup_runs set source_bytes = null`) // from a helper before 1.11.2
 	r := w.check()
 	if r.NeedDisk != (1<<30)+(1<<30)/5 || !older(r) {
 		t.Fatalf("from older backups: disk = %d, warnings %q", r.NeedDisk, r.Warnings)
 	}
+	// An older helper's backup of data that did not change added nothing:
+	// counted as 0, still said (review of #1608).
+	w.exec(`update backup_runs set bytes = 0`)
+	if r = w.check(); r.NeedDisk != 0 || !older(r) {
+		t.Fatalf("from older backups that added nothing: disk = %d, warnings %q", r.NeedDisk, r.Warnings)
+	}
+	w.exec(`update backup_runs set bytes = 1073741824`)
 	w.exec(`update backup_runs set source_bytes = bytes * 5`)
 	r = w.check()
 	if read := int64(5 << 30); r.NeedDisk != read+read/5 || older(r) {
 		t.Fatalf("from what was read: disk = %d, warnings %q", r.NeedDisk, r.Warnings)
+	}
+	// db is a database: its backup is a dump, so room to spare is asked for.
+	if !slices.ContainsFunc(r.Warnings, func(s string) bool { return strings.Contains(s, "take more room once restored") }) {
+		t.Fatalf("no word about dumps: %q", r.Warnings)
 	}
 	// 100 GB of data, of which backups added 1 GB, does not fit in 90 GB.
 	w.exec(`update backup_runs set source_bytes = 107374182400`)

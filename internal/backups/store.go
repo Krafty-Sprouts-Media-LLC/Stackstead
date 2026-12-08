@@ -356,3 +356,14 @@ func FinishRunAt(ctx context.Context, q db.Querier, id uuid.UUID, status, reason
 		id, status, reason, snapshot, bytes, at)
 	return err
 }
+
+// SetSourceBytes records the size of what a run's backup read, for a move's
+// disk check (#1395 item 3). 0 is a helper before 1.11.2, which did not say:
+// nothing is written.
+func SetSourceBytes(ctx context.Context, q db.Querier, id uuid.UUID, n int64) error {
+	if n <= 0 {
+		return nil
+	}
+	_, err := q.Exec(ctx, `update backup_runs set source_bytes = $2 where id = $1`, id, n)
+	return err
+}
