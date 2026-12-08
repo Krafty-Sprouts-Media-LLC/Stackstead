@@ -146,6 +146,17 @@ func (e *Engine) restartAll(name string, c actions.Call, t restartTarget, kind s
 	var failed string
 	var left []services.Service
 	for i, s := range t.parts {
+		// The action's check ran before its commit; a move that began
+		// since stops what is left (#1531): no part restarts mid-move.
+		if l, err := moves.OfServices(context.Background(), e.d.Pool, s.ID); err != nil || l != nil {
+			if l != nil {
+				failed = l.Say("Restarts wait until the move ends.")
+			} else {
+				failed = "Stackstead could not check for a move, so nothing more was restarted: " + err.Error() + "."
+			}
+			left = t.parts[i:]
+			break
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), restartPartWait+time.Minute)
 		err := restart(ctx, t.env.ServerID, s.ID)
 		cancel()
