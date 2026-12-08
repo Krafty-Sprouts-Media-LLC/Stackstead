@@ -305,17 +305,26 @@ func (r *Reconciler) lapsedAfterCommit(ctx context.Context, l *moveLease) {
 		l.LapseSaid = time.Time{} // said again next tick, once it is kept
 		return
 	}
-	words := cmpOr(l.App, "The app") + " moved to " + cmpOr(l.To, "another server") + ", but Redis on this server (" +
-		cmpOr(l.From, "the old server") + ") may have taken writes after the move was committed: " + strings.TrimSuffix(l.Lapse, ".") +
-		". Any such writes are not on " + cmpOr(l.To, "the new server") + "; check the app's recent data there."
-	r.Logf("%s", words)
+	words := lapseWords(l)
+	r.Logf("%s (%s)", words, strings.TrimSuffix(l.Lapse, "."))
 	r.writeMotd(words)
 	chats := slices.Clone(l.Telegram)
+	// Not cut short when the helper stops: the note is said once.
+	bg := context.WithoutCancel(ctx)
 	go func() {
 		for _, tg := range chats {
-			if err := r.sendTelegram(ctx, tg, words); err != nil {
+			if err := r.sendTelegram(bg, tg, words); err != nil {
 				r.Logf("could not tell a Telegram chat about writes after the move: %v", err)
 			}
 		}
 	}()
+}
+
+// lapseWords is the note of a lapse after the commit, for an owner: what
+// happened and what to look at. The raw reason goes to the log only.
+func lapseWords(l *moveLease) string {
+	app, to, from := cmpOr(l.App, "The app"), cmpOr(l.To, "the new server"), cmpOr(l.From, "the old server")
+	return app + " moved to " + to + ". While its old copy on " + from + " was being removed, its Redis (the app's cache or queue) " +
+		"was briefly writable again, so anything written to it in that time is not on " + to + ". A cache fills again by itself; " +
+		"if this Redis holds queued jobs or sessions, check them on " + to + "."
 }

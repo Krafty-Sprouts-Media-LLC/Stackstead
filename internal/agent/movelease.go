@@ -333,6 +333,9 @@ func (r *Reconciler) leaseTick(ctx context.Context) {
 		if r.partsGone(ctx, l) {
 			r.Logf("The parts that moved to %s are removed; the quiet time on this server ends.", l.To)
 			r.dropLease("committed")
+			if !l.LapseSaid.IsZero() {
+				r.writeMotd(lapseWords(l)) // the note stays for whoever logs in next (#1467 item 12)
+			}
 			return
 		}
 	case l.disarmed():

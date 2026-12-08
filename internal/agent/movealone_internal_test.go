@@ -124,7 +124,7 @@ func TestHelperAlertsWhenStacksteadIsGoneAfterTheDisarm(t *testing.T) {
 	// tick let the Redis pause run out, which is told once (#1467 item 12).
 	w.job(proto.MoveQuietCommit, proto.MoveQuietJob{})
 	w.tick(2 * time.Hour)
-	if n := sink.settled(); n != 3 || !strings.Contains(sink.at(2), "may have taken writes after the move was committed") {
+	if n := sink.settled(); n != 3 || !strings.Contains(sink.at(2), "was briefly writable again") {
 		t.Fatalf("after the commit, %d alerts", n)
 	}
 }
@@ -288,11 +288,11 @@ func TestLapseAfterTheCommitIsToldOnce(t *testing.T) {
 	if n := sink.waitFor(1); n != 1 {
 		t.Fatalf("after the restart, %d messages", n)
 	}
-	if got := sink.at(0); !strings.Contains(got, "Shop moved to B, but Redis on this server (A) may have taken writes after the move was committed") ||
+	if got := sink.at(0); !strings.Contains(got, "Shop moved to B. While its old copy on A was being removed, its Redis (the app's cache or queue) was briefly writable again") ||
 		!strings.Contains(got, "not on B") {
 		t.Fatalf("sent %q", got)
 	}
-	if b, err := os.ReadFile(w.r.MotdPath); err != nil || !strings.Contains(string(b), "may have taken writes after the move was committed") {
+	if b, err := os.ReadFile(w.r.MotdPath); err != nil || !strings.Contains(string(b), "was briefly writable again") {
 		t.Fatalf("login message %q %v", b, err)
 	}
 	for range 30 {
