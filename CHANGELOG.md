@@ -5,6 +5,56 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
+## [1.11.0] - 2026-12-08
+
+Change data for MariaDB and MySQL, the database's **Who reaches it** as drawn, the installation's own Activity, a better assistant, and a long round of safety fixes for moves, conversions and backups. Update with the **Update** button; helpers update themselves. Read **Before you update** first.
+
+### Before you update
+- **Update every server's helper.** Until it is 1.11.0:
+  - a PostgreSQL app part is still copied as files while it runs;
+  - moving a MariaDB database to a newer line says "Update the helper on this server first".
+- **A database dump needs room**: twice what the database holds, plus 64 MB, free in its data folder. This covers MariaDB and MySQL app parts (WordPress) and the new PostgreSQL ones. A nearly full server's backup now fails with "not enough free disk" instead of filling the disk and stopping the database.
+
+### Databases
+- **Change data for MariaDB and MySQL**, on a **Look inside** panel like PostgreSQL's ([#96](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/96)). It takes a fresh backup first, tries each change in a transaction that is rolled back, then runs it.
+- **Who reaches it**, as drawn ([#837](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/837)). Each part of the app shows what it gets or **Not linked**, with its own user, **Try again** and **Change password**, plus connecting from your computer.
+- **Moving a MariaDB database to a newer line shuts it down fully before copying** its files, so the copy is whole ([#1510](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1510)). An upgrade waits while a database goes back to its earlier version.
+- **A MariaDB or MySQL database with an odd name** (one a file name cannot hold) is refused before anything changes, with how to bring it in by hand ([#1463](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1463)).
+- **Making an app's database a managed one:**
+  - a last check runs before the old database stops;
+  - an undone conversion's old database is made writable again until it is;
+  - the old part keeps its restore points after 30 days, and a deploy never starts it again ([#1442](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1442), [#1558](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1558)). The old part is the one kept stopped with its data until its app is deleted (owner's decision, [#1535](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1535)).
+- **Redis changes ask first** when they come close to the limit, or would turn on "never evict" for a full Redis ([#1494](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1494)).
+
+### Backups
+- **A PostgreSQL database run as an app part is dumped before its files are copied** ([#1559](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1559)), as MariaDB and MySQL already were. This covers an app's own `postgres`, `postgis`, `pgvector`, `timescaledb` or Bitnami image. Each restore point holds `stackstead-dump.sql`, a whole copy that loads even if the copied files do not start. A dump that fails, the disk filling included, leaves nothing half-written behind.
+
+### Moving an app
+- **A move and a deploy never pass each other** ([#1546](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1546)). Restarts wait until a move ends ([#1388](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1388)), a restart stops before the next part when a move begins ([#1531](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1531)), and a deploy cut by a restart while it waited says so.
+- **The helper starts even with a damaged move record.** It remembers earlier ended moves, and the heal after an undo, the Telegram alerts and a waiting choice never hold its locks ([#1397](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1397), [#1408](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1408), [#1467](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1467)).
+- **Before a move, the check warns** when the new server has no public address or its disk is unknown. A storage only reachable from the old server counts as on it ([#1434](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1434), [#1395](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1395)).
+- **A server the app moved back to stops forwarding it.**
+
+### Safety
+- **No move, import or restore onto the control server's own machine without an instance admin's word.** The guard holds while its helper is offline ([#1462](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1462)).
+- **SFTP access** ends at once when it is ended, and when the admin who turned it on leaves. The assistant never turns it on ([#1493](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1493)).
+- **pgvector's extension only goes into databases Stackstead manages** ([#1494](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1494)).
+- **Email confirmation codes are capped at 10 a day.** Every invitation sent through the installation's mail counts, and an Owner's invitation never goes through a workspace's own mail ([#1455](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1455)).
+- **Domains:**
+  - an app address never takes another address's DNS record;
+  - a record this workspace never made is not called changed by the owner ([#1452](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1452));
+  - setting the control server's address checks it and gets its certificate outside the database transaction ([#47](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/47)).
+
+### Dashboard
+- **The installation's own Activity**, a tab of the control server, for instance admins ([#1331](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1331)).
+- **The assistant** knows Stackstead's pages by their names on screen, lists servers, says plainly what it looked at, and can offer a roll back as a card ([#402](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/402)).
+- Phone-width gaps from the V7 sweep ([#1508](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1508)).
+
+### Known
+- The remaining medium follow-ups from this round's reviews come in 1.11.1. Among them: [#1561](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1561) (PostgreSQL app-part dumps), [#1563](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1563) (kept converted parts), [#1541](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1541) and [#1527](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1527).
+
+Four migrations (00170 to 00173); they run by themselves on update.
+
 ## [1.10.0] - 2026-12-07
 
 Safety fixes, managed MariaDB and MySQL grown up (imports, patch updates, moving to a newer line), SFTP to a volume, pgvector, Redis settings, invitations that prove the address, and the rest of the V7 screens. Update with the **Update** button; helpers update themselves. Read **Before you update** first.
