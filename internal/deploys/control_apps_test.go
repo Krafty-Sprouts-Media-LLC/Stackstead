@@ -134,7 +134,7 @@ func TestCheckSaysTheControlMachineRefusal(t *testing.T) {
 	}
 	req := deploys.Request{ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerDashboard, WorkspaceID: f.ws, Actor: dev}
 	probs, err := e.Check(ctx, req)
-	if err != nil || len(probs) != 1 || probs[0].Warning || !strings.Contains(probs[0].What, "the machine the control server itself runs on") {
+	if err != nil || len(probs) != 1 || probs[0].Warning || !strings.Contains(probs[0].What, "the machine the control server itself runs on") || !strings.HasPrefix(probs[0].ToDo, "An instance admin allows it in Servers, ") || probs[0].Matters == "" {
 		t.Fatalf("check = %+v %v", probs, err)
 	}
 	if _, err := f.pool.Exec(ctx, `update servers set control_apps = true where id = $1`, server); err != nil {

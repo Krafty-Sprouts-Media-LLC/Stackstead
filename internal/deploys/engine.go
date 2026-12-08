@@ -1262,7 +1262,10 @@ func (e *Engine) Check(ctx context.Context, req Request) ([]Problem, error) {
 	if len(svcs) > 0 {
 		var inv *actions.InvalidError
 		if err := e.controlApps(ctx, e.d.Pool, svcs[0].EnvironmentID); errors.As(err, &inv) {
-			return []Problem{{What: inv.Message}}, nil
+			// Said in the dialog's three parts: what, why it matters, what to do.
+			what, todo, _ := strings.Cut(inv.Message, ", so an instance admin must allow it first: ")
+			return []Problem{{What: what + ".", Matters: "Nothing is deployed there until an instance admin allows apps on it.",
+				ToDo: "An instance admin allows it in " + strings.TrimSuffix(todo, ".") + "."}}, nil
 		} else if err != nil {
 			return nil, err
 		}
