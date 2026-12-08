@@ -398,4 +398,12 @@ func TestSFTP_OnRefusedOnceNoLongerAdmin(t *testing.T) {
 	if code, out := e.do(admin, "POST", filesPath(ws, svc, "/sftp?volume=data"), nil); code == 201 {
 		t.Fatalf("a developer turned SFTP on: %d %v", code, out)
 	}
+	// Removed meanwhile (the row gone): refused too (review of #1537).
+	admin2, admin2ID := e.join(owner, ws, "admin2@example.com", "admin")
+	if _, err := e.deps.Pool.Exec(context.Background(), `delete from memberships where workspace_id = $1 and user_id = $2`, ws, admin2ID); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := e.do(admin2, "POST", filesPath(ws, svc, "/sftp?volume=data"), nil); code == 201 {
+		t.Fatalf("a removed admin turned SFTP on: %d %v", code, out)
+	}
 }

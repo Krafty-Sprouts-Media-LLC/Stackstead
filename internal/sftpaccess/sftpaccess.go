@@ -346,7 +346,9 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 				err := tx.QueryRow(ctx, `select role from memberships where workspace_id = $1 and user_id = $2 for share`, c.WorkspaceID, *id).Scan(&role)
 				switch {
 				case errors.Is(err, pgx.ErrNoRows):
-					// Not a member: allowed by the instance's own rules.
+					// Only members reach it, so no row is one just removed or
+					// gone (review of #1537).
+					return actions.Result{}, actions.ErrForbidden
 				case err != nil:
 					return actions.Result{}, err
 				case !tenancy.Role(role).AtLeast(tenancy.RoleAdmin):
