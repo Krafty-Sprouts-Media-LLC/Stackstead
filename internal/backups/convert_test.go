@@ -749,45 +749,64 @@ func TestOwnersWordLetsTheHoldGo(t *testing.T) {
 	}
 }
 
-// Review of #1588: a new conversion started while a release is still owed
-// for an undone one clears it in the same transaction, so the release
-// never lets the new run's hold go mid-copy.
-func TestNewConversionCancelsAnOwedRelease(t *testing.T) {
-	c := newConvertWorld(t)
-	ctx := context.Background()
-	clock := time.Now()
-	c.d.Now = func() time.Time { return clock }
-	c.failOn, c.writableFails = "move", 1000
-	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
-	c.d.RunConvert(ctx, st)
-	raw, _ := json.Marshal(map[string]any{"partId": c.part})
-	if _, err := c.reg.Execute(ctx, "database.convert.writable_done", actions.Call{Actor: owner, WorkspaceID: c.ws, Input: raw}); err != nil {
-		t.Fatal(err)
-	}
-	c.mu.Lock()
-	c.failOn, c.writableFails = "", 0
-	c.mu.Unlock()
-	if _, err := c.pool.Exec(ctx, `update services set live_settings = live_settings - 'paused', settings = settings - 'paused' where id = $1`, c.part); err != nil {
-		t.Fatal(err)
-	}
-	c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}}) // a new conversion, not run yet
-	var owed int
-	_ = c.pool.QueryRow(ctx, `select count(*) from mysql_conversions where part_id = $1 and coalesce((detail->>'releaseLeft')::boolean, false)`, c.part).Scan(&owed)
-	if owed != 0 {
-		t.Fatalf("%d releases still owed after a new conversion started", owed)
-	}
-	c.mu.Lock()
-	before := len(c.backs)
-	c.mu.Unlock()
-	clock = clock.Add(time.Hour)
-	if err := c.d.RetryWritable(ctx); err != nil {
-		t.Fatal(err)
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, b := range c.backs[before:] {
-		if b.ReleaseOnly {
-			t.Fatal("a release was sent while the new conversion holds the part")
-		}
+// Review of #1588: a release still owed for an undone conversion is never
+// sent by the retry while a new conversion of the part runs; the new run
+// sends it itself, first, before it holds anything. If that fails, the run
+// stops at its start and the release stays owed.
+func TestNewConversionSendsAnOwedReleaseFirst(t *testing.T) {
+	for _, away := range []bool{false, true} {
+		t.Run(map[bool]string{false: "released", true: "helper away"}[away], func(t *testing.T) {
+			c := newConvertWorld(t)
+			ctx := context.Background()
+			clock := time.Now()
+			c.d.Now = func() time.Time { return clock }
+			c.failOn, c.writableFails = "move", 1000
+			c.d.RunConvert(ctx, c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}}))
+			raw, _ := json.Marshal(map[string]any{"partId": c.part})
+			if _, err := c.reg.Execute(ctx, "database.convert.writable_done", actions.Call{Actor: owner, WorkspaceID: c.ws, Input: raw}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.pool.Exec(ctx, `update services set live_settings = live_settings - 'paused', settings = settings - 'paused' where id = $1`, c.part); err != nil {
+				t.Fatal(err)
+			}
+			c.mu.Lock()
+			c.failOn, c.writableFails = "", 0
+			if away {
+				c.writableFails = 1
+			}
+			before := len(c.backs)
+			c.mu.Unlock()
+			st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+			// While the new run is under way, the retry sends nothing.
+			clock = clock.Add(time.Hour)
+			if err := c.d.RetryWritable(ctx); err != nil {
+				t.Fatal(err)
+			}
+			c.mu.Lock()
+			sent := len(c.backs) - before
+			c.mu.Unlock()
+			if sent != 0 {
+				t.Fatalf("the retry sent %d jobs while a new conversion ran", sent)
+			}
+			c.d.RunConvert(ctx, st)
+			c.mu.Lock()
+			first := c.backs[before]
+			c.mu.Unlock()
+			if !first.ReleaseOnly {
+				t.Fatalf("the new run's first job = %+v, want the owed release", first)
+			}
+			var owed int
+			_ = c.pool.QueryRow(ctx, `select count(*) from mysql_conversions where part_id = $1 and coalesce((detail->>'releaseLeft')::boolean, false)`, c.part).Scan(&owed)
+			state, reason := c.run(t)
+			if away {
+				if state != "failed" || !strings.Contains(reason, "still held stopped") || owed != 1 {
+					t.Fatalf("helper away: %s %q, %d owed", state, reason, owed)
+				}
+				return
+			}
+			if owed != 0 || state != "passed" {
+				t.Fatalf("released: %s %q, %d owed", state, reason, owed)
+			}
+		})
 	}
 }

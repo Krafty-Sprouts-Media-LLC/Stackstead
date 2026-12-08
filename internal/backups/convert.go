@@ -178,6 +178,13 @@ func (w *convertWork) do(ctx context.Context) (int, error) {
 	fail := func(step int, format string, args ...any) (int, error) {
 		return step, fmt.Errorf(format, args...)
 	}
+	// A release still owed for an earlier, undone conversion (#1574) is
+	// sent first, before this run holds anything: the part must run to be
+	// looked at, and no release may come after this run's hold (review
+	// of #1588, rounds 1 and 2).
+	if why := w.releaseOwed(ctx); why != "" {
+		return fail(at, "%s is still held stopped from an earlier conversion and its server could not let it go yet: %s", w.det.PartName, why)
+	}
 	part, err := services.Get(ctx, d.Pool, actions.Actor{Kind: actions.ActorSystem}, w.ws, w.det.Part)
 	if err != nil {
 		return fail(at, "%s could not be read: %v", w.det.PartName, err)
@@ -467,8 +474,9 @@ func (w *convertWork) writable(ctx context.Context) string {
 // was saved on its server, the answer lost, or the server away. Activity
 // says when one is writable again.
 func (d *Deps) RetryWritable(ctx context.Context) error {
-	// A new conversion of the part is refused while one is left (review of
-	// #1540), so nothing else touches the part meanwhile. A part deleted
+	// A new conversion of the part is refused while a Writable is left (review of
+	// #1540), so nothing else touches the part meanwhile. A release left (#1574)
+	// waits while a new conversion runs, which sends it itself first. A part deleted
 	// since has nothing left to make writable.
 	rows, err := d.Pool.Query(ctx, `select c.id, c.workspace_id, c.detail from mysql_conversions c
 		where c.kind = 'convert' and c.state = 'failed' and c.part_id is not null
@@ -536,11 +544,12 @@ func (d *Deps) RetryWritable(ctx context.Context) error {
 		}
 		if releasing {
 			// The owner made it writable: only the helper's hold is let go,
-			// with no root needed (#1574). Read again right before sending:
-			// a new conversion clears it, and its hold is its own (review of
-			// #1588).
+			// with no root needed (#1574). Read again right before sending,
+			// and never while a new conversion of the part runs: that run sends
+			// it itself before it holds anything (review of #1588).
 			var still bool
-			if err := d.Pool.QueryRow(ctx, `select coalesce((detail->>'releaseLeft')::boolean, false) from mysql_conversions where id = $1`, w.run).Scan(&still); err != nil || !still {
+			if err := d.Pool.QueryRow(ctx, `select coalesce((c.detail->>'releaseLeft')::boolean, false) and not exists (select 1 from mysql_conversions r
+				where r.part_id = c.part_id and r.kind = 'convert' and r.state = 'running') from mysql_conversions c where c.id = $1`, w.run).Scan(&still); err != nil || !still {
 				continue
 			}
 			_, msg, err := d.importJob(ctx, w.det.Server, proto.MySQLImportJob{Part: w.det.Part.String(), Writable: true, ReleaseOnly: true})
@@ -705,4 +714,29 @@ func (w *convertWork) toStart() []uuid.UUID {
 		}
 	}
 	return out
+}
+
+// releaseOwed sends the release-only job an earlier, undone conversion of
+// the part still owes, and clears it; it says why not, or "".
+func (w *convertWork) releaseOwed(ctx context.Context) string {
+	var owed bool
+	if err := w.d.Pool.QueryRow(ctx, `select exists (select 1 from mysql_conversions where part_id = $1 and state = 'failed'
+		and coalesce((detail->>'releaseLeft')::boolean, false))`, w.det.Part).Scan(&owed); err != nil {
+		return err.Error()
+	}
+	if !owed {
+		return ""
+	}
+	_, msg, err := w.d.importJob(ctx, w.det.Server, proto.MySQLImportJob{Part: w.det.Part.String(), Writable: true, ReleaseOnly: true})
+	if err != nil {
+		return err.Error()
+	}
+	if msg != "" {
+		return msg
+	}
+	if _, err := w.d.Pool.Exec(ctx, `update mysql_conversions set detail = detail || '{"releaseLeft": false}'
+		where part_id = $1 and state = 'failed'`, w.det.Part); err != nil {
+		return err.Error()
+	}
+	return ""
 }
