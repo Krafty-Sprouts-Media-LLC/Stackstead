@@ -586,3 +586,54 @@ func TestUndoneConversionRetriesWritable(t *testing.T) {
 		t.Fatalf("asked again after it was writable: %v, %d jobs", err, backs())
 	}
 }
+
+// #1541: the writable retry follows the part to the server it runs on now,
+// and ends, saying so, when that server was removed: a new conversion of
+// the part may then start.
+func TestWritableRetryFollowsThePartAndEndsWithItsServer(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	clock := time.Now()
+	c.d.Now = func() time.Time { return clock }
+	c.failOn, c.writableFails = "move", 100
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	if state, _ := c.run(t); state != "failed" {
+		t.Fatalf("state %s", state)
+	}
+	detail := func() (server string, left bool) {
+		_ = c.pool.QueryRow(ctx, `select detail->>'server', coalesce((detail->>'writableLeft')::boolean, false) from mysql_conversions where workspace_id = $1`, c.ws).Scan(&server, &left)
+		return
+	}
+	// The part's environment moves to another server.
+	edge := uuid.Must(uuid.NewV7())
+	if _, err := c.pool.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'edge-02')`, edge, c.ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.pool.Exec(ctx, `update environments set server_id = $1 where id = $2`, edge, c.env); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(time.Hour)
+	if err := c.d.RetryWritable(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if server, left := detail(); server != edge.String() || !left {
+		t.Fatalf("after the move: asked on %s (left %v), want %s", server, left, edge)
+	}
+	// Its server is removed: the retry ends, and Activity says why.
+	if _, err := c.pool.Exec(ctx, `update servers set removed_at = now() where id = $1`, edge); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(time.Hour)
+	if err := c.d.RetryWritable(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, left := detail(); left {
+		t.Fatal("still retrying after its server was removed")
+	}
+	var said int
+	_ = c.pool.QueryRow(ctx, `select count(*) from activity where action = 'database.convert' and summary like '%its server was removed%'`).Scan(&said)
+	if said != 1 {
+		t.Fatalf("%d Activity lines say the server was removed, want 1", said)
+	}
+}

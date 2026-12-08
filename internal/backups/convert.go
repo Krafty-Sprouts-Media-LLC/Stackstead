@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
@@ -495,6 +496,30 @@ func (d *Deps) RetryWritable(ctx context.Context) error {
 				errs = append(errs, err)
 			}
 		}
+		// Where the part runs now (#1541): a part moved since is asked on
+		// its new server; one whose server was removed has nothing left to
+		// make writable, so the retry ends, and a new conversion may start.
+		var server uuid.UUID
+		var removed bool
+		err := d.Pool.QueryRow(ctx, `select e.server_id, coalesce(sv.removed_at is not null, true) from services s
+			join environments e on e.id = s.environment_id left join servers sv on sv.id = e.server_id
+			where s.id = $1 and s.workspace_id = $2`, w.det.Part, w.ws).Scan(&server, &removed)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			continue // the part is gone; its row's part_id is cleared with it
+		case err != nil:
+			errs = append(errs, err)
+			continue
+		case removed:
+			w.det.WritableLeft = false
+			save("It was undone. " + w.det.PartName + "'s server was removed, so there was nothing left to make writable.")
+			_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.convert",
+				TargetKind: "service", TargetID: w.det.Part.String(), Summary: "Stackstead stopped trying to make " + w.det.PartName +
+					" writable after its undone conversion: its server was removed."})
+			continue
+		case server != w.det.Server:
+			w.det.Server = server
+		}
 		why := w.writable(ctx)
 		if why == "" {
 			w.det.WritableLeft = false
@@ -514,7 +539,8 @@ func (d *Deps) RetryWritable(ctx context.Context) error {
 			w.det.WritableSaid = true
 			_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.convert",
 				TargetKind: "service", TargetID: w.det.Part.String(), Summary: w.det.PartName + " is still stopped or read-only after its conversion was undone (" + why +
-					"), so its apps cannot write to it. Stackstead keeps trying; check that its server is connected."})
+					"), so its apps cannot write to it. Stackstead keeps trying, at most once an hour; put right what that says (its server offline, " +
+					"its root password changed in its variables) and it is made writable at the next try."})
 		}
 		save("")
 	}
