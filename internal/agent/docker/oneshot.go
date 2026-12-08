@@ -229,26 +229,45 @@ func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout
 		return stderr.String(), copyErr
 	}
 	if code != 0 {
-		return stderr.String(), &ExitError{Code: code, Stderr: stderr.String(), OutOfMemory: d.killedForMemory(ctx, id), Memory: o.Memory}
+		return stderr.String(), &ExitError{Code: code, Stderr: stderr.String(), OutOfMemory: d.killedForMemory(ctx, id, code), Memory: o.Memory}
 	}
 	return stderr.String(), nil
 }
 
 // killedForMemory reports whether a one-off that ended was killed for
-// memory: Docker's OOMKilled while the container is still there, otherwise
-// its oom event, which may come just after the exit (#306).
-func (d *Driver) killedForMemory(ctx context.Context, id string) bool {
-	in, err := d.c.ContainerInspect(context.WithoutCancel(ctx), id, client.ContainerInspectOptions{})
-	if err == nil && in.Container.State != nil {
-		return in.Container.State.OOMKilled
+// memory: Docker's OOMKilled while the container is still there, or its
+// oom event, which may come just after the exit (#306). Docker can report
+// the exit before it sets OOMKilled (#1569), so an exit 137 (the kill
+// signal) that is not yet marked is asked about again for a short while,
+// by inspect and by the event, before it is called something else.
+func (d *Driver) killedForMemory(ctx context.Context, id string, code int) bool {
+	inspect := func() (killed, known bool) {
+		in, err := d.c.ContainerInspect(context.WithoutCancel(ctx), id, client.ContainerInspectOptions{})
+		if err != nil || in.Container.State == nil {
+			return false, false
+		}
+		return in.Container.State.OOMKilled, true
 	}
-	for range 10 {
-		if d.oomSaid(id) {
+	return oomVerdict(code, inspect, func() bool { return d.oomSaid(id) }, 20, 100*time.Millisecond)
+}
+
+// oomVerdict decides whether an exit was for memory. A marked container
+// is. For an exit 137 not yet marked, or a container already gone, it asks
+// again up to tries times, step apart; any other exit is not for memory.
+func oomVerdict(code int, inspect func() (killed, known bool), said func() bool, tries int, step time.Duration) bool {
+	for i := 0; ; i++ {
+		killed, known := inspect()
+		if killed || said() {
 			return true
 		}
-		time.Sleep(100 * time.Millisecond)
+		if known && code != 137 {
+			return false
+		}
+		if i >= tries {
+			return false
+		}
+		time.Sleep(step)
 	}
-	return false
 }
 
 // copySecretFiles puts files into a created container, read-only for root.
