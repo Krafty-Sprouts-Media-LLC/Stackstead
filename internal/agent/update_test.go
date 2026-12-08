@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -94,6 +95,9 @@ func TestUpdate_HeldKeepsTheVersion(t *testing.T) {
 	err := u.Install(context.Background(), proto.Update{Version: "v9", URL: binaryServer(t, "newer"), SHA256: sum("newer")})
 	if err == nil || err.Error() != why {
 		t.Fatalf("Install while held = %v", err)
+	}
+	if he := new(*agent.HeldError); !errors.As(err, he) {
+		t.Fatalf("Install while held is not a HeldError: %T", err)
 	}
 	if err := u.Restore(); err == nil || err.Error() != why {
 		t.Fatalf("Restore while held = %v", err)

@@ -42,7 +42,7 @@ type Updater struct {
 // the current one as .previous.
 func (u Updater) Install(ctx context.Context, up proto.Update) error {
 	if why := u.held(); why != "" {
-		return errors.New(why)
+		return &HeldError{Why: why}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
@@ -83,7 +83,7 @@ func (u Updater) Install(ctx context.Context, up proto.Update) error {
 	// A move may have begun during the download (review of #1598).
 	if why := u.held(); why != "" {
 		_ = os.Remove(next)
-		return errors.New(why)
+		return &HeldError{Why: why}
 	}
 	_ = os.Remove(u.BinPath + ".previous")
 	if err := os.Rename(u.BinPath, u.BinPath+".previous"); err != nil {
@@ -107,10 +107,15 @@ func (u Updater) OnTrial() bool {
 // Restore puts the previous version back, unless the helper is held.
 func (u Updater) Restore() error {
 	if why := u.held(); why != "" {
-		return errors.New(why)
+		return &HeldError{Why: why}
 	}
 	return os.Rename(u.BinPath+".previous", u.BinPath)
 }
+
+// HeldError is an update or a going back refused while the helper is held.
+type HeldError struct{ Why string }
+
+func (e *HeldError) Error() string { return e.Why }
 
 func (u Updater) held() string {
 	if u.Held == nil {
@@ -144,6 +149,13 @@ func (u Updater) watchTrial(ctx context.Context, connected <-chan struct{}, peri
 	logf("The updated helper could not reach the control server within %s; going back to the previous version.", period)
 	said := false
 	for {
+		select {
+		case <-connected: // it may have connected as the hold ended
+			u.Confirm()
+			logf("The updated helper reached the control server; it stays.")
+			return false
+		default:
+		}
 		err := u.Restore()
 		if err == nil {
 			return true

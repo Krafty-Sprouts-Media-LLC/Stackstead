@@ -699,6 +699,9 @@ type UpdateResult struct {
 	Version string `json:"version"`
 	OK      bool   `json:"ok"`
 	Message string `json:"message,omitempty"`
+	// Held: the helper keeps its version for now (a move holds the server,
+	// #1408 item 6); the update is tried again later, not counted as failed.
+	Held bool `json:"held,omitempty"`
 }
 
 // ErrShortFrame means a binary frame is too short to hold a stream id.

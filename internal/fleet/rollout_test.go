@@ -272,3 +272,42 @@ func TestRollout_StatusShowsFailures(t *testing.T) {
 		t.Fatalf("status = %+v", s)
 	}
 }
+
+// TestRollout_HeldServerIsTriedAgainLater: a server that keeps its version
+// because a move holds it is not a failure: the rollout goes on without it
+// and sends it the update again after HeldRetry (#1601).
+func TestRollout_HeldServerIsTriedAgainLater(t *testing.T) {
+	w := newWorld(3)
+	now := time.Now()
+	r := w.rollout()
+	r.Now = func() time.Time { return now }
+	held := func() uuid.UUID {
+		r.Step()
+		if len(w.sent) != 1 {
+			t.Fatalf("sent %d updates, want 1", len(w.sent))
+		}
+		id := w.sent[0]
+		w.sent = nil
+		r.Result(id, proto.UpdateResult{Version: "v0.2.0", Message: "A move holds this server.", Held: true})
+		return id
+	}
+	a, b := held(), held()
+	if a == b {
+		t.Fatal("the held server was sent the update again at once")
+	}
+	if s := r.Status(); s.Stopped || s.Failed != 0 {
+		t.Fatalf("two held servers stopped the rollout: %+v", s)
+	}
+	r.Step()
+	for _, id := range w.sent {
+		if id == a || id == b {
+			t.Fatal("a held server was sent the update before HeldRetry")
+		}
+	}
+	w.upgrade(r)
+	now = now.Add(fleet.HeldRetry + time.Second)
+	r.Step()
+	if len(w.sent) == 0 {
+		t.Fatal("the held servers were never tried again")
+	}
+}

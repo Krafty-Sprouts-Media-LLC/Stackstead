@@ -68,6 +68,7 @@ type Rollout struct {
 	pending     map[uuid.UUID]time.Time // sent, not back yet
 	proven      bool                    // the first one came back with the new version
 	failed      map[uuid.UUID]string    // could not update, skipped until a resume
+	held        map[uuid.UUID]time.Time // kept its version for now (a move), tried again after HeldRetry
 	lastFailure string
 	stopped     string
 	paused      bool
@@ -75,6 +76,10 @@ type Rollout struct {
 
 // UpdateWait is how long a helper has to come back with the new version.
 const UpdateWait = 5 * time.Minute
+
+// HeldRetry is how long a server that kept its version for a move waits
+// before it is sent the update again (#1601).
+const HeldRetry = 10 * time.Minute
 
 // StopAfterFailures is how many servers may fail to update before the
 // rollout stops: one is that server's problem (or a helper lying about it),
@@ -131,6 +136,9 @@ func (r *Rollout) Step() {
 		if _, ok := r.pending[h.ID]; ok {
 			continue
 		}
+		if t, ok := r.held[h.ID]; ok && r.now().Sub(t) < HeldRetry {
+			continue
+		}
 		if h.Level >= proto.ProtocolLevel && sums[h.Arch] != "" {
 			behind = append(behind, h)
 		}
@@ -170,6 +178,14 @@ func (r *Rollout) Result(id uuid.UUID, res proto.UpdateResult) {
 		return
 	}
 	delete(r.pending, id)
+	if res.Held {
+		// Not the version's fault: the server is tried again later (#1601).
+		if r.held == nil {
+			r.held = map[uuid.UUID]time.Time{}
+		}
+		r.held[id] = r.now()
+		return
+	}
 	r.fail(id, cleanReason(res.Message))
 }
 
@@ -215,7 +231,7 @@ func (r *Rollout) Resume() {
 	defer r.mu.Unlock()
 	r.paused, r.stopped = false, ""
 	r.pending = map[uuid.UUID]time.Time{}
-	r.failed, r.lastFailure = nil, ""
+	r.failed, r.lastFailure, r.held = nil, "", nil
 }
 
 // Status says how the rollout is going.

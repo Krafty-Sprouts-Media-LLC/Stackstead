@@ -655,6 +655,8 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 					res := proto.UpdateResult{Version: u.Version, OK: true, Message: "updated; restarting"}
 					if err := up.Install(sctx, u); err != nil {
 						res.OK, res.Message = false, err.Error()
+						var held *HeldError
+						res.Held = errors.As(err, &held)
 					}
 					_ = send(proto.TypeUpdateResult, res)
 					if res.OK {
