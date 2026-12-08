@@ -1059,6 +1059,11 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 		if err != nil || !moving && !claimed {
 			if err != nil {
 				e.d.Logf("deployment %s: %v", id, err)
+				// Not left queued: a queued deploy would hold back every
+				// move of its environment (review of #1548).
+				_, _ = e.d.Pool.Exec(bg, `update deployments set status = 'failed', reason = $3, finished_at = now()
+					where workspace_id = $1 and id = $2 and status = 'queued'`, d.WorkspaceID, id,
+					"This deploy could not start (the database did not answer); nothing changed. Deploy again.")
 			}
 			r.reportCancel(bg, "This deploy was replaced or cancelled before it started.")
 			return
