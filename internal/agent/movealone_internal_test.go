@@ -50,6 +50,29 @@ func (s *telegramSink) count() int {
 	return len(s.sent)
 }
 
+// waitFor waits, a little, for n alerts: they are sent outside the lease's
+// lock, after the tick returns (#1408 item 3). It answers the count.
+func (s *telegramSink) waitFor(n int) int {
+	for end := time.Now().Add(3 * time.Second); s.count() < n && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	return s.count()
+}
+
+// settled is the count once a send in flight would have landed: for
+// checks that no more alerts came.
+func (s *telegramSink) settled() int {
+	time.Sleep(200 * time.Millisecond)
+	return s.count()
+}
+
+// at is alert i, read under the lock.
+func (s *telegramSink) at(i int) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sent[i]
+}
+
 func TestHelperAlertsWhenStacksteadIsGoneAfterTheDisarm(t *testing.T) {
 	sink, url := newTelegramSink(t)
 	w := newLeaseWorld(t)
@@ -70,11 +93,11 @@ func TestHelperAlertsWhenStacksteadIsGoneAfterTheDisarm(t *testing.T) {
 		t.Fatal("alerted before 10 minutes")
 	}
 	w.tick(10 * time.Second)
-	if sink.count() != 1 {
-		t.Fatalf("after 10 minutes, %d alerts", sink.count())
+	if n := sink.waitFor(1); n != 1 {
+		t.Fatalf("after 10 minutes, %d alerts", n)
 	}
 	want := "Shop is read-only on A: a move to B is waiting for Stackstead, which A cannot reach. Run `stackstead-agent move end` on A as root to end it. If visitors already reached Shop on B, what they write on A is lost."
-	if got := sink.sent[0]; got != "/bot"+testBotToken+"/sendMessage -1001234 "+want {
+	if got := sink.at(0); got != "/bot"+testBotToken+"/sendMessage -1001234 "+want {
 		t.Fatalf("sent %q", got)
 	}
 	if b, err := os.ReadFile(motd); err != nil || !strings.Contains(string(b), want) {
@@ -84,12 +107,12 @@ func TestHelperAlertsWhenStacksteadIsGoneAfterTheDisarm(t *testing.T) {
 	for range 359 {
 		w.tick(10 * time.Second)
 	}
-	if sink.count() != 1 {
-		t.Fatalf("within the hour, %d alerts", sink.count())
+	if n := sink.settled(); n != 1 {
+		t.Fatalf("within the hour, %d alerts", n)
 	}
 	w.tick(10 * time.Second)
-	if sink.count() != 2 {
-		t.Fatalf("after the hour, %d alerts", sink.count())
+	if n := sink.waitFor(2); n != 2 {
+		t.Fatalf("after the hour, %d alerts", n)
 	}
 	// Stackstead is back: the login message goes.
 	w.job(proto.MoveQuietRenew, proto.MoveQuietJob{})
@@ -100,8 +123,8 @@ func TestHelperAlertsWhenStacksteadIsGoneAfterTheDisarm(t *testing.T) {
 	// A commit: the helper says nothing by itself any more.
 	w.job(proto.MoveQuietCommit, proto.MoveQuietJob{})
 	w.tick(2 * time.Hour)
-	if sink.count() != 2 {
-		t.Fatalf("after the commit, %d alerts", sink.count())
+	if n := sink.settled(); n != 2 {
+		t.Fatalf("after the commit, %d alerts", n)
 	}
 }
 
@@ -218,11 +241,11 @@ func TestHelperAlertWhileTheMoveWaitsForAChoice(t *testing.T) {
 	for range 61 {
 		w.tick(10 * time.Second)
 	}
-	if sink.count() != 1 {
-		t.Fatalf("after 10 minutes, %d alerts", sink.count())
+	if n := sink.waitFor(1); n != 1 {
+		t.Fatalf("after 10 minutes, %d alerts", n)
 	}
 	want := "Shop is stopped on A and on B: the move waits for an owner to keep the copy on B in Stackstead's dashboard. The quiet time on A ends once it is kept. Nothing needs doing on this server."
-	if got := sink.sent[0]; got != "/bot"+testBotToken+"/sendMessage -1001234 "+want || strings.Contains(got, "move end") {
+	if got := sink.at(0); got != "/bot"+testBotToken+"/sendMessage -1001234 "+want || strings.Contains(got, "move end") {
 		t.Fatalf("sent %q", got)
 	}
 	if b, err := os.ReadFile(w.r.MotdPath); err != nil || strings.Contains(string(b), "move end") || !strings.Contains(string(b), want) {
