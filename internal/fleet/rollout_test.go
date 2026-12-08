@@ -138,6 +138,17 @@ func TestHelperUpdateWritesActivity(t *testing.T) {
 	var got []rec
 	r.Record = func(id uuid.UUID, version string) { got = append(got, rec{id, version}) }
 	r.Step()
+	if len(got) != 0 {
+		t.Fatalf("recorded %+v before the helper answered", got)
+	}
+	// A held server is not updated, however often it is sent the update (#1601).
+	r.Result(w.sent[0], proto.UpdateResult{Version: "v0.2.0", Held: true, Message: "A move holds this server."})
+	if len(got) != 0 {
+		t.Fatalf("recorded %+v for a held server", got)
+	}
+	w.sent = nil
+	r.Step()
+	r.Result(w.sent[0], proto.UpdateResult{Version: "v0.2.0", OK: true, Message: "updated; restarting"})
 	if len(got) != 1 || got[0].id != w.sent[0] || got[0].version != "v0.2.0" {
 		t.Fatalf("recorded %+v for sent %v", got, w.sent)
 	}

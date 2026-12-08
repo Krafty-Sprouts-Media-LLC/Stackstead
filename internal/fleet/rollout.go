@@ -60,8 +60,9 @@ type Rollout struct {
 	Helpers func() []HelperInfo
 	Send    func(id uuid.UUID, u proto.Update) error
 	Now     func() time.Time
-	// Record, when set, writes each update sent to the server's Activity, so
-	// an alert about the server can say it began after the update.
+	// Record, when set, writes each update a helper put in place to the
+	// server's Activity, so an alert about the server can say it began
+	// after the update.
 	Record func(id uuid.UUID, version string)
 
 	mu          sync.Mutex
@@ -162,9 +163,6 @@ func (r *Rollout) Step() {
 			continue
 		}
 		r.pending[h.ID] = r.now()
-		if r.Record != nil {
-			r.Record(h.ID, version)
-		}
 	}
 }
 
@@ -174,7 +172,15 @@ func (r *Rollout) Step() {
 func (r *Rollout) Result(id uuid.UUID, res proto.UpdateResult) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, ok := r.pending[id]; !ok || res.OK {
+	if _, ok := r.pending[id]; !ok {
+		return
+	}
+	if res.OK {
+		// Recorded once the helper has the new version in place, not when
+		// it is sent: a held server is sent it again and again (#1601).
+		if r.Record != nil {
+			r.Record(id, res.Version)
+		}
 		return
 	}
 	delete(r.pending, id)
