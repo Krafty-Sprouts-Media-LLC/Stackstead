@@ -624,6 +624,15 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 				s.d.logf("backups: could not record saved counts for run %s: %v", r.ID, err)
 			}
 		}
+		// Databases the helper left out for their names (#1463 item 1):
+		// the rest are in this point, and the run says which are not.
+		if left := res.Backup.Saved.LeftOut; len(left) > 0 {
+			reason := fmt.Sprintf("Not in this restore point: %s. Their names have characters Stackstead does not write into commands; rename them to back them up.",
+				strings.Join(left, ", "))
+			if _, err := s.d.Pool.Exec(ctx, `update backup_runs set reason = $2 where id = $1`, r.ID, reason); err != nil {
+				s.d.logf("backups: could not record the databases run %s left out: %v", r.ID, err)
+			}
+		}
 		if res.Backup.Saved.Objects != nil {
 			if err := SetSavedObjects(ctx, s.d.Pool, r.ID, res.Backup.Saved.Objects); err != nil {
 				s.d.logf("backups: could not record saved objects for run %s: %v", r.ID, err)

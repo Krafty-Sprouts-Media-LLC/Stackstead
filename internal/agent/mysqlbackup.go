@@ -55,20 +55,23 @@ func mysqlQuery(ctx context.Context, run DBExec, engine, sql string) ([][]string
 	return rows, sc.Err()
 }
 
-// mysqlUserDatabases are the part's databases but the server's own, by name.
-func mysqlUserDatabases(ctx context.Context, run DBExec, engine string) ([]string, error) {
+// mysqlUserDatabases are the part's databases but the server's own, by
+// name, and apart the ones whose names have characters Stackstead does not
+// write into commands: those are left out and said, so one odd name (made
+// from the terminal) never stops every backup of the part (#1463 item 1).
+func mysqlUserDatabases(ctx context.Context, run DBExec, engine string) (dbs, left []string, err error) {
 	rows, err := mysqlQuery(ctx, run, engine, "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME NOT IN "+mysqlSystemSQL()+" ORDER BY SCHEMA_NAME")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []string
 	for _, r := range rows {
 		if !mysqlDBRe.MatchString(r[0]) {
-			return nil, fmt.Errorf("the database %q has characters Stackstead does not write into commands", r[0])
+			left = append(left, r[0])
+			continue
 		}
-		out = append(out, r[0])
+		dbs = append(dbs, r[0])
 	}
-	return out, nil
+	return dbs, left, nil
 }
 
 // mysqlDumpCmd is the dump of dbs, as root, in one transaction.
@@ -236,7 +239,7 @@ func (r *Reconciler) backupMySQLPart(ctx context.Context, b *proto.BackupJob, pw
 // changed under the dump (error 1412) is tried once more (#1442.2).
 func (r *Reconciler) backupMySQL(ctx context.Context, b *proto.BackupJob, pw []byte, base []string, run DBExec, out io.Writer) (*proto.BackupSaved, []string, error) {
 	eng := b.Database.Engine
-	dbs, err := mysqlUserDatabases(ctx, run, eng)
+	dbs, left, err := mysqlUserDatabases(ctx, run, eng)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the databases could not be listed: %w", err)
 	}
@@ -269,7 +272,9 @@ func (r *Reconciler) backupMySQL(ctx context.Context, b *proto.BackupJob, pw []b
 		if err != nil {
 			return nil, nil, err
 		}
-		return c.saved(), dbs, nil
+		saved := c.saved()
+		saved.LeftOut = left
+		return saved, dbs, nil
 	}
 }
 

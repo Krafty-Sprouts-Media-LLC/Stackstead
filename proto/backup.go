@@ -352,6 +352,10 @@ type BackupSaved struct {
 	// from the dump as it streamed (#96, decision 0020 section 2); Tables
 	// is their tables added up.
 	Objects []DBObjects `json:"objects,omitempty"`
+	// LeftOut are a MariaDB or MySQL part's databases the backup does not
+	// hold: their names have characters Stackstead does not write into
+	// commands (#1463 item 1). The rest are backed up; the run says these.
+	LeftOut []string `json:"leftOut,omitempty"`
 }
 
 // DBObjects are what one MariaDB or MySQL database holds.
