@@ -40,7 +40,7 @@ if [ -z "$user" ]; then
   elif [ -n "$buser" ]; then
     user="$buser" pw=$(val POSTGRESQL_PASSWORD) db=$(val POSTGRESQL_DATABASE)
   else
-    pw=$(val POSTGRESQL_PASSWORD)
+    pw="${pw:-$(val POSTGRESQL_PASSWORD)}"
   fi
 fi
 export PGUSER="${user:-postgres}" PGPASSWORD="$pw" PGDATABASE="${db:-${user:-postgres}}" PGCONNECT_TIMEOUT=10
@@ -58,17 +58,10 @@ if [ "$super" = t ]; then
 else
   size="select ceil(pg_database_size(current_database())/1024)"
 fi
-# Room first: a full disk would stop the database itself. What the server
-# says its databases hold is more than a dump of them. When it or df
-# cannot say, the check is skipped: the dump then fails by itself if it must.
-rm -f "$d/.` + proto.DumpFile + `.part"
+# Room first; when the server or df cannot say, the check is skipped and
+# the dump fails by itself if it must.
 need=$(q "$size" 2>/dev/null || true)
-free=$(df -Pk "$d" 2>/dev/null | tail -n 1 | tr -s ' ' | cut -d' ' -f4)
-case "$need$free" in ''|*[!0-9]*) need="" ;; esac
-if [ -n "$need" ] && [ -n "$free" ] && [ "$free" -lt "$need" ]; then
-  echo "not enough free disk for the dump: it needs about $(( need / 1024 )) MB and $(( ${free:-0} / 1024 )) MB is free in the data folder" >&2
-  exit 5
-fi
+` + dumpRoom + `
 umask 077
 if [ "$super" = t ]; then
   pg_dumpall > "$d/.` + proto.DumpFile + `.part"
@@ -78,3 +71,19 @@ fi
 tail -n 5 "$d/.` + proto.DumpFile + `.part" | grep -q "dump complete" || { echo "the dump ended early" >&2; exit 4; }
 mv -f "$d/.` + proto.DumpFile + `.part" "$d/` + proto.DumpFile + `"
 `
+
+// dumpRoom is the room check both dump scripts make before they write
+// (#1559 review). $need is what the server says its data holds, in KB, or
+// empty. A dump can be larger than that (compressed text and JSON, bytea
+// written as hex), and a full disk stops the database itself, so it asks
+// for twice that plus 1 GB. From here on a dump that fails for any reason,
+// the disk filling after all included, removes its half-written file, so
+// a database that stopped for want of room can start again.
+const dumpRoom = `rm -f "$d/.` + proto.DumpFile + `.part"
+trap 'rm -f "$d/.` + proto.DumpFile + `.part"' EXIT
+free=$(df -Pk "$d" 2>/dev/null | tail -n 1 | tr -s ' ' | cut -d' ' -f4)
+case "$need$free" in ''|*[!0-9]*) need="" ;; esac
+if [ -n "$need" ] && [ -n "$free" ] && [ "$free" -lt $(( need * 2 + 1048576 )) ]; then
+  echo "not enough free disk for the dump: it may need up to $(( (need * 2 + 1048576) / 1024 )) MB and $(( free / 1024 )) MB is free in the data folder" >&2
+  exit 5
+fi`

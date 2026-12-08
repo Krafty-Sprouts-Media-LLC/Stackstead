@@ -22,7 +22,7 @@ func TestPGDumpScriptRestores(t *testing.T) {
 		t.Skip("set STACKSTEAD_PGDUMP_IMAGES to run against real images")
 	}
 	for _, image := range strings.Split(images, ",") {
-		modes := []string{"super", "file"}
+		modes := []string{"super", "file", "scram"}
 		if strings.Contains(image, "bitnami") {
 			modes = []string{"super", "user"}
 		}
@@ -49,11 +49,17 @@ func pgDumpRoundTrip(t *testing.T, image, mode string) {
 		env = []string{"-e", "POSTGRESQL_POSTGRES_PASSWORD=" + pw, "-e", "POSTGRESQL_PASSWORD=" + pw, "-e", "POSTGRESQL_DATABASE=" + db}
 		data = "/bitnami/postgresql"
 	case mode == "file":
-		env = []string{"-e", "POSTGRES_USER=" + user, "-e", "POSTGRES_PASSWORD_FILE=/pw", "-e", "POSTGRES_DB=" + db}
+		// Every sign-in needs the password, so the one read from the file is used.
+		env = []string{"-e", "POSTGRES_USER=" + user, "-e", "POSTGRES_PASSWORD_FILE=/pw", "-e", "POSTGRES_DB=" + db, "-e", "POSTGRES_INITDB_ARGS=--auth=scram-sha-256"}
+	case mode == "scram":
+		// The usual setup, POSTGRES_USER unset, with a password needed even
+		// on the socket and 127.0.0.1 (#1559 review: the password was dropped).
+		user = "postgres"
+		env = []string{"-e", "POSTGRES_PASSWORD=" + pw, "-e", "POSTGRES_DB=" + db, "-e", "POSTGRES_INITDB_ARGS=--auth=scram-sha-256"}
 	default:
 		env = []string{"-e", "POSTGRES_USER=" + user, "-e", "POSTGRES_PASSWORD=" + pw, "-e", "POSTGRES_DB=" + db}
 	}
-	if strings.Contains(image, ":18") {
+	if !bitnami && strings.Contains(image, ":18") {
 		data = "/var/lib/postgresql"
 	}
 	start := func(n string) {
@@ -73,10 +79,17 @@ func pgDumpRoundTrip(t *testing.T, image, mode string) {
 			t.Fatalf("start %s: %v: %s", n, err, out)
 		}
 		t.Cleanup(func() { _, _ = dockerCLI(t, nil, "rm", "-f", "-v", n) })
-		for i := 0; ; i++ {
+		// Ready when it answers three times running, 2 s apart: the images
+		// run a server for their first setup and restart it after.
+		for i, ok := 0, 0; ; i++ {
 			if _, err := dockerCLI(t, nil, "exec", "-e", "PGPASSWORD="+pw, n, "psql", "-h", "127.0.0.1", "-U", user, "-d", db, "-c", "select 1"); err == nil {
-				return
+				if ok++; ok == 3 {
+					return
+				}
+				time.Sleep(2 * time.Second)
+				continue
 			}
+			ok = 0
 			if i > 90 {
 				logs, _ := dockerCLI(t, nil, "logs", "--tail", "20", n)
 				t.Fatalf("%s never took a connection: %s", n, logs)
@@ -93,6 +106,22 @@ func pgDumpRoundTrip(t *testing.T, image, mode string) {
 	}
 	start(name)
 	sql(name, "create table orders (id int primary key, note text); insert into orders values (1, 'kept by the dump')")
+
+	// A dump that dies halfway (here a pg_dumpall that writes a line and
+	// fails, as a full disk would) fails, and leaves no half-written file.
+	if mode == "super" {
+		fake := `mkdir -p /tmp/fake && printf '#!/bin/sh\necho partial\nexit 1\n' > /tmp/fake/pg_dumpall && chmod +x /tmp/fake/pg_dumpall`
+		if out, err := dockerCLI(t, nil, "exec", "-u", "0", name, "sh", "-c", fake); err != nil {
+			t.Fatalf("fake pg_dumpall: %v: %s", err, out)
+		}
+		path, _ := dockerCLI(t, nil, "exec", name, "sh", "-c", `printf %s "$PATH"`)
+		if out, err := dockerCLI(t, nil, "exec", "-e", "PATH=/tmp/fake:"+path, name, "sh", "-c", pgDumpScript, "sh", data); err == nil {
+			t.Fatalf("a dump that died passed: %s", out)
+		}
+		if out, _ := dockerCLI(t, nil, "exec", name, "ls", "-a", data); strings.Contains(out, ".part") {
+			t.Fatalf("a failed dump left its half-written file: %s", out)
+		}
+	}
 
 	// The script, exactly as the helper runs it in the part's container.
 	if out, err := dockerCLI(t, nil, "exec", name, "sh", "-c", pgDumpScript, "sh", data); err != nil {

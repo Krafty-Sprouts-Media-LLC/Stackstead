@@ -25,6 +25,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/mod/semver"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
@@ -522,6 +523,15 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 			b.Volumes = append(b.Volumes, deploys.PartVolume(a.env, v))
 		}
 		b.Dump = dumpFirst(kind, image, vols)
+		if b.Dump != nil && b.Dump.Engine == "postgres" {
+			// Helpers 1.9 and 1.10 dump MySQL only and fail any other
+			// engine's backup (#1559 review): an older helper copies the
+			// files as before, and the volume keeps its note.
+			var v string
+			if err := s.d.Pool.QueryRow(ctx, `select coalesce(agent_version, '') from servers where id = $1`, r.ServerID).Scan(&v); err != nil || !helperDumpsPostgres(v) {
+				b.Dump = nil
+			}
+		}
 	case PartDatabase:
 		ds, err := databaseSettings(ctx, s.d.Pool, r.ServiceID)
 		if err != nil {
@@ -989,6 +999,23 @@ func dumpFirst(kind, image string, vols []services.Volume) *proto.VolumeDump {
 		}
 	}
 	return nil
+}
+
+// helperDumpsPostgres reports whether a helper of this version dumps a
+// PostgreSQL app part (#1559): 1.11 and later, release candidates
+// included, and a development build. Unknown versions do not.
+func helperDumpsPostgres(version string) bool {
+	if version == "dev" {
+		return true
+	}
+	v := version
+	if !strings.HasPrefix(v, "v") {
+		v = "v" + v
+	}
+	if !semver.IsValid(v) {
+		return false
+	}
+	return semver.Compare(semver.MajorMinor(v), "v1.11") >= 0
 }
 
 // dumpedEngine is the LiveDB name of the engine a dump made safe.

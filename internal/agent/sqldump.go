@@ -53,23 +53,17 @@ else
   set -- -u "$user" --databases "$db"
 fi
 # Room first: a full disk would stop the database itself. The size asked
-# for is what the server says its tables and indexes hold, which is more
-# than a dump of them; the data folder's own size is not used, since its
+# for comes from what the server says its tables and indexes hold; the
+# data folder's own size is not used, since its
 # binary logs, redo and undo files never go into a dump. When the server
 # or df cannot say, the check is skipped: the dump then fails by itself
-# if it must.
-rm -f "$d/.` + proto.DumpFile + `.part"
+# if it must. dumpRoom asks for twice it and removes a half-written dump.
 client=$(command -v mariadb || command -v mysql || true)
 need=""
 if [ -n "$client" ]; then
   need=$("$client" "$1" "$2" -N -B -e "select ceil(coalesce(sum(data_length+index_length),0)/1024) from information_schema.tables where table_schema not in ('information_schema','performance_schema','sys')" 2>/dev/null || true)
 fi
-free=$(df -Pk "$d" 2>/dev/null | tail -n 1 | tr -s ' ' | cut -d' ' -f4)
-case "$need$free" in ''|*[!0-9]*) need="" ;; esac
-if [ -n "$need" ] && [ -n "$free" ] && [ "$free" -lt "$need" ]; then
-  echo "not enough free disk for the dump: it needs about $(( need / 1024 )) MB and $(( ${free:-0} / 1024 )) MB is free in the data folder" >&2
-  exit 5
-fi
+` + dumpRoom + `
 umask 077
 "$dump" "$@" --single-transaction --quick --routines --events --triggers > "$d/.` + proto.DumpFile + `.part"
 tail -n 5 "$d/.` + proto.DumpFile + `.part" | grep -q "Dump completed" || { echo "the dump ended early" >&2; exit 4; }

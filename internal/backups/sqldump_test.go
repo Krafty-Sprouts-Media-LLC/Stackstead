@@ -1,6 +1,7 @@
 package backups_test
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -145,6 +146,7 @@ func TestPostgresAppPartIsDumpedBeforeItsFiles(t *testing.T) {
 		t.Run(image, func(t *testing.T) {
 			x := newSched(t)
 			id := sqlPart(t, x, "pg", image, p)
+			helperAt(t, x, "1.11.0")
 			x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
 				if j.Kind == proto.JobBackup && j.Backup.Parts[0] == "volumes" && j.Backup.Dump != nil {
 					return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{SnapshotIDs: map[string]string{"volumes": "a1b2c3d4"},
@@ -174,6 +176,7 @@ func TestPostgresAppPartIsDumpedBeforeItsFiles(t *testing.T) {
 // keeps that note: the dump made only PostgreSQL safe.
 func TestPostgresDumpKeepsAnotherEnginesNote(t *testing.T) {
 	x := newSched(t)
+	helperAt(t, x, "1.11.0")
 	id := sqlPart(t, x, "pg", "postgres", "/var/lib/postgresql/data")
 	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
 		if j.Kind == proto.JobBackup && j.Backup.Parts[0] == "volumes" {
@@ -201,6 +204,7 @@ func TestPostgresLookalikesAreNotAskedToDump(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			x := newSched(t)
 			id := sqlPart(t, x, "p", c[0], c[1])
+			helperAt(t, x, "1.11.0")
 			for i := range 4 {
 				x.tick(t, at(2, i))
 			}
@@ -212,5 +216,49 @@ func TestPostgresLookalikesAreNotAskedToDump(t *testing.T) {
 				t.Fatalf("asked to dump: %+v", b.Dump)
 			}
 		})
+	}
+}
+
+// helperAt records the world's helper as this version.
+func helperAt(t *testing.T, x *sched, version string) {
+	t.Helper()
+	if _, err := x.pool.Exec(context.Background(), `update servers set agent_version = nullif($2, '') where id = $1`, x.server, version); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// #1559 review: helpers 1.9 and 1.10 dump MySQL only and would fail a
+// PostgreSQL dump, so only a helper of 1.11 or later (a release candidate
+// or a development build included) is asked; an older one copies files.
+func TestPostgresDumpIsAskedOnlyOfNewHelpers(t *testing.T) {
+	for version, want := range map[string]bool{
+		"1.11.0": true, "v1.11.2": true, "1.11.0-rc.1": true, "2.0.0": true, "dev": true,
+		"1.10.0": false, "1.9.2": false, "": false, "garbage": false,
+	} {
+		t.Run(cmp.Or(version, "unknown"), func(t *testing.T) {
+			x := newSched(t)
+			helperAt(t, x, version)
+			id := sqlPart(t, x, "pg", "postgres", "/var/lib/postgresql/data")
+			for i := range 4 {
+				x.tick(t, at(2, i))
+			}
+			b := volumesJob(x, id)
+			if b == nil {
+				t.Fatal("no volumes backup was sent")
+			}
+			if got := b.Dump != nil; got != want {
+				t.Fatalf("helper %q: asked to dump %v, want %v", version, got, want)
+			}
+		})
+	}
+	// MySQL is asked of any helper, as before: 1.9 and later dump it.
+	x := newSched(t)
+	helperAt(t, x, "1.10.0")
+	id := sqlPart(t, x, "db", "mariadb", "/var/lib/mysql")
+	for i := range 4 {
+		x.tick(t, at(2, i))
+	}
+	if b := volumesJob(x, id); b == nil || b.Dump == nil {
+		t.Fatalf("a MariaDB part on a 1.10 helper is not asked to dump: %+v", b)
 	}
 }
