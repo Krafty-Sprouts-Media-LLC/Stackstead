@@ -243,8 +243,13 @@ func (w *convertWork) do(ctx context.Context) (int, error) {
 		return fail(at, "%s did not start: %s", w.det.NewName, msg)
 	}
 
-	// 3. The apps stop.
+	// 3. The apps stop. Those already held stopped are noted first, so
+	// finish and undo leave them so (#1463 item 25).
 	at = 3
+	if err := d.Pool.QueryRow(ctx, `select coalesce(array_agg(id), '{}') from services where id = any($1)
+		and coalesce((live_settings->>'paused')::boolean, false)`, w.det.Apps).Scan(&w.det.WasPaused); err != nil {
+		return fail(at, "%v", err)
+	}
 	w.det.Stopped = true
 	w.save(ctx, at)
 	if err := d.setPaused(ctx, w.det.Apps, true); err != nil {
@@ -381,11 +386,11 @@ func (w *convertWork) finish(ctx context.Context) error {
 	if msg := d.waitStopped(ctx, w.det.Server, []uuid.UUID{w.det.Part}); msg != "" {
 		d.logf("backups: a converted part did not stop yet: %s", msg)
 	}
-	if err := d.setPaused(ctx, w.det.Apps, false); err != nil {
+	if err := d.setPaused(ctx, w.toStart(), false); err != nil {
 		return nil //nolint:nilerr // switched; the apps start at their next deploy
 	}
-	if len(w.det.Apps) > 0 && d.Deploy != nil {
-		if err := d.Deploy(ctx, w.ws, convertActor, w.det.Apps); err != nil {
+	if start := w.toStart(); len(start) > 0 && d.Deploy != nil {
+		if err := d.Deploy(ctx, w.ws, convertActor, start); err != nil {
 			d.logf("backups: a conversion's apps did not deploy: %v", err)
 		}
 	}
@@ -426,7 +431,7 @@ func (w *convertWork) undo(ctx context.Context, reason string) string {
 		}
 	}
 	if w.det.Stopped {
-		if err := d.setPaused(ctx, w.det.Apps, false); err != nil {
+		if err := d.setPaused(ctx, w.toStart(), false); err != nil {
 			notes = append(notes, "its apps could not be started: "+err.Error())
 		}
 		_ = d.push(ctx, w.det.Server)
@@ -661,4 +666,16 @@ func (d *Deps) CleanConverted(ctx context.Context, now time.Time) error {
 			TargetKind: "service", TargetID: w.det.Part.String(), Summary: summary})
 	}
 	return errors.Join(errs...)
+}
+
+// toStart are the conversion's apps to start again: all but those already
+// held stopped before it (#1463 item 25).
+func (w *convertWork) toStart() []uuid.UUID {
+	var out []uuid.UUID
+	for _, id := range w.det.Apps {
+		if !slices.Contains(w.det.WasPaused, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }

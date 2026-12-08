@@ -104,10 +104,13 @@ type ConvertDetail struct {
 	// ReadOnly and SuperReadOnly are MySQL's read_only and
 	// super_read_only before the copy (the look reads them), to set back
 	// on any undo: "0" or "1".
-	ReadOnly      string   `json:"readOnly,omitempty"`
-	SuperReadOnly string   `json:"superReadOnly,omitempty"`
-	Switched      bool     `json:"switched,omitempty"`
-	OldVolumes    []string `json:"oldVolumes,omitempty"`
+	ReadOnly      string `json:"readOnly,omitempty"`
+	SuperReadOnly string `json:"superReadOnly,omitempty"`
+	Switched      bool   `json:"switched,omitempty"`
+	// WasPaused are the apps already held stopped before the conversion
+	// stopped them: finish and undo leave them stopped (#1463 item 25).
+	WasPaused  []uuid.UUID `json:"wasPaused,omitempty"`
+	OldVolumes []string    `json:"oldVolumes,omitempty"`
 	// WritableLeft is an undo whose Writable job did not succeed: the old
 	// part may be held stopped or read-only, and the control server asks
 	// again every round until it does (#1463 item 41).
