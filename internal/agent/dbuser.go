@@ -303,6 +303,11 @@ func (r *Reconciler) dbMake(ctx context.Context, j proto.Job) proto.JobResult {
 	if m == nil || m.Database.Engine != "postgres" {
 		return fail("Only a PostgreSQL part holds more than one database.")
 	}
+	// A database made during a move's quiet time would be on A only: the
+	// copy B gets was taken before it (#1397 item 3).
+	if app, to, held := r.underLease(m.Database.ServiceID); held {
+		return fail(app + " is moving to " + to + ". Databases can be added again once the move ends.")
+	}
 	ex, ok := r.Driver.(ContainerExec)
 	if !ok {
 		return fail("This helper cannot reach into containers.")
