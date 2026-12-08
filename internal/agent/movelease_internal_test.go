@@ -428,6 +428,10 @@ func TestLeaseRefusesUserJobsAndChanges(t *testing.T) {
 	if res.DBQuery == nil || !strings.Contains(res.DBQuery.Error, "Shop is moving to B. Database changes open again") {
 		t.Fatalf("change under a lease: %+v", res)
 	}
+	res = w.r.RunJob(context.Background(), proto.Job{ID: "mk", Kind: proto.JobDBMake, DBMake: &proto.DBMakeJob{Database: db, Name: "extra"}})
+	if res.OK || !strings.Contains(res.Message, "Shop is moving to B. Databases can be added again once the move ends.") {
+		t.Fatalf("new database under a lease: %+v", res)
+	}
 	if s := w.r.LeaseState(); s == nil || s.MoveID != "m1" {
 		t.Fatalf("hello's lease = %+v", s)
 	}
