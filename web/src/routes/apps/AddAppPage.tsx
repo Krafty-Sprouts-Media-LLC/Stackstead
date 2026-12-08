@@ -759,8 +759,17 @@ function Choose({
 			</dl>
 			<label htmlFor="app-name" className="mt-4 grid gap-1 text-ui">
 				Its name
-				<Input id="app-name" className="h-8" value={name} onChange={(e) => setName(e.target.value)} />
+				<Input
+					id="app-name"
+					className="h-8"
+					value={name}
+					aria-describedby="app-name-help"
+					onChange={(e) => setName(e.target.value)}
+				/>
 			</label>
+			<p id="app-name-help" className="mt-1 text-note text-ink-3">
+				Your name for this site. Each app's name is its own; the part inside keeps the repository's name.
+			</p>
 			{deploy}
 			{go.isError ? (
 				<div className="mt-2">

@@ -818,6 +818,23 @@ describe('Add an app', () => {
 		expect(screen.getByRole('button', { name: /test-01/ })).toBeDisabled()
 	})
 
+	// #1611: the name field says what the name is, and starts with the name the server found free.
+	it('says what its name is and fills the free name the server gave', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: { ...happy, name: 'happy-2' }, servers: [test01] },
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByLabelText(/Its name/)).toHaveValue('happy-2')
+		expect(
+			screen.getByText(
+				"Your name for this site. Each app's name is its own; the part inside keeps the repository's name.",
+			),
+		).toBeInTheDocument()
+	})
+
 	it('says which server it came from, and which is chosen when that one cannot fit', async () => {
 		const big = { ...test01, id: 's2', name: 'apps-01', spec: '4 vCPU, 8 GB', freeMb: 6000 }
 		api(
