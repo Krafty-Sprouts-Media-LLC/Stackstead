@@ -260,17 +260,24 @@ func (c *Checker) parts(ctx context.Context, ws, env uuid.UUID) ([]part, error) 
 }
 
 // room fills in what B needs and has: memory for every part's limit, and
-// disk for the data as last backed up, plus 20%.
+// disk for the data as its last backups read it, plus 20%.
 func (c *Checker) room(ctx context.Context, ws, env, to uuid.UUID, parts []part, r *Report) error {
 	for _, p := range parts {
 		r.NeedMemory += p.memory
 	}
+	// What a backup read is the data's own size; what it added is compressed
+	// and only what changed since the one before, so it is used only for a
+	// backup from a helper that did not say (#1395 item 3). A database's
+	// backup is a dump, smaller than the database once restored: said, not
+	// counted as more (review of #1608).
 	var stored int64
-	if err := c.Pool.QueryRow(ctx, `select coalesce(sum(b.bytes), 0) from (
-			select distinct on (r.service_id, r.part) r.bytes from backup_runs r join services s on s.id = r.service_id
+	var guessed, dumps bool
+	if err := c.Pool.QueryRow(ctx, `select coalesce(sum(coalesce(b.source_bytes, b.bytes)), 0), coalesce(bool_or(b.source_bytes is null), false),
+			coalesce(bool_or(b.part = 'database'), false) from (
+			select distinct on (r.service_id, r.part) r.part, r.bytes, r.source_bytes from backup_runs r join services s on s.id = r.service_id
 			where s.workspace_id = $1 and s.environment_id = $2 and s.restore_of is null and r.status = 'succeeded'
 				and r.part in ('database', 'volumes')
-			order by r.service_id, r.part, r.finished_at desc nulls last) b`, ws, env).Scan(&stored); err != nil {
+			order by r.service_id, r.part, r.finished_at desc nulls last) b`, ws, env).Scan(&stored, &guessed, &dumps); err != nil {
 		return err
 	}
 	r.NeedDisk = stored + stored/5
@@ -290,10 +297,21 @@ func (c *Checker) room(ctx context.Context, ws, env, to uuid.UUID, parts []part,
 		r.DiskKnown, r.FreeDisk = true, max(*diskTotal-*diskUsed, 0)
 	}
 	r.Fits = r.NeedMemory <= r.FreeMemory && (!r.DiskKnown || r.NeedDisk <= r.FreeDisk)
-	// Not checked is said, not passed over (#1395 item 3).
-	if !r.DiskKnown && r.NeedDisk > 0 {
+	// Not checked, or counted low, is said, not passed over (#1395 item 3).
+	more := ""
+	if guessed {
+		more += " Part of it is counted from what backups added to the storage, which is compressed and leaves out what did not change, so the data may need much more." +
+			" Update the helper on " + r.FromName + ", back the app up, then check again."
+	}
+	if dumps {
+		more += " Databases are counted by the size of their backups, and take more room once restored: leave room to spare."
+	}
+	switch {
+	case !r.DiskKnown && (r.NeedDisk > 0 || guessed):
 		r.Warnings = append(r.Warnings, "Stackstead does not know yet how much disk "+r.ToName+" has free (its helper has not reported it), so the room for about "+
-			Size(r.NeedDisk)+" of data was not checked. Backups are compressed, so the data may need more. Check "+r.ToName+"'s disk first.")
+			Size(r.NeedDisk)+" of data was not checked."+more+" Check "+r.ToName+"'s free disk first.")
+	case r.DiskKnown && more != "":
+		r.Warnings = append(r.Warnings, "The data is counted as about "+Size(r.NeedDisk)+", and "+r.ToName+" has "+Size(r.FreeDisk)+" free."+more)
 	}
 	return nil
 }

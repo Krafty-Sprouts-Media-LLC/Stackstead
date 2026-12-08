@@ -249,11 +249,15 @@ type BackupResult struct {
 	// Stopped, on a failed PostgreSQL restore, are the databases whose live
 	// data could not be kept because the live part is not running: start it
 	// first (#733 review 4).
-	Stopped   []string `json:"stopped,omitempty"`
-	Bytes     int64    `json:"bytes,omitempty"`     // added to the repository
-	RepoBytes int64    `json:"repoBytes,omitempty"` // the repository's size
-	Wraps     [][]byte `json:"wraps,omitempty"`     // in WrapTo's order
-	Tables    []Count  `json:"tables,omitempty"`
+	Stopped []string `json:"stopped,omitempty"`
+	Bytes   int64    `json:"bytes,omitempty"` // added to the repository
+	// SourceBytes is the size of what the backup read (restic's
+	// total_bytes_processed): the data's own size, for a move's disk check
+	// (#1395 item 3). 0 from a helper before 1.11.2.
+	SourceBytes int64    `json:"sourceBytes,omitempty"`
+	RepoBytes   int64    `json:"repoBytes,omitempty"` // the repository's size
+	Wraps       [][]byte `json:"wraps,omitempty"`     // in WrapTo's order
+	Tables      []Count  `json:"tables,omitempty"`
 	// Owners says how a PostgreSQL restore's tables came back (#1268):
 	// OwnersKept, or OwnersNone (owned by the database's main user, as
 	// before 1.6.1; OwnersWhy says why). "" from an older helper.

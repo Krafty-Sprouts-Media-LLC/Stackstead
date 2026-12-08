@@ -596,6 +596,9 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 		s.d.logf("backups: could not record run %s: %v", r.ID, err)
 		return
 	}
+	if err := SetSourceBytes(ctx, s.d.Pool, r.ID, res.Backup.SourceBytes); err != nil {
+		s.d.logf("backups: could not record the size run %s read: %v", r.ID, err)
+	}
 	// The retention forget that followed the backup removed these restore
 	// points: they are no longer offered (#1169).
 	if err := s.d.forgotten(ctx, r.WorkspaceID, r.StorageID, res.Backup.Forgotten); err != nil {

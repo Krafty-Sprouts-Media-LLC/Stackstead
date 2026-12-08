@@ -598,7 +598,7 @@ func TestSQLiteHintRecorded(t *testing.T) {
 			if len(j.Backup.Volumes) != 1 || !strings.HasSuffix(j.Backup.Volumes[0], "-data") {
 				return proto.JobResult{ID: j.ID, Message: "wrong volumes " + strings.Join(j.Backup.Volumes, ",")}, true
 			}
-			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{SnapshotIDs: map[string]string{"volumes": "a1b2c3d4"}, SQLite: true}}, true
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{SnapshotIDs: map[string]string{"volumes": "a1b2c3d4"}, SQLite: true, Bytes: 100, SourceBytes: 5 << 30}}, true
 		}
 		return proto.JobResult{}, false
 	}
@@ -616,6 +616,11 @@ func TestSQLiteHintRecorded(t *testing.T) {
 	}
 	if c := x.coverage(t, notes); !found || !c.SQLite || c.LiveDB != "SQLite" {
 		t.Fatalf("no sqlite hint: %+v", x.runs(t, notes))
+	}
+	// What the backup read is kept beside what it added (#1395 item 3).
+	var read *int64
+	if err := x.pool.QueryRow(context.Background(), `select source_bytes from backup_runs where service_id = $1 and part = 'volumes' and status = 'succeeded' limit 1`, notes).Scan(&read); err != nil || read == nil || *read != 5<<30 {
+		t.Fatalf("source_bytes = %v (%v)", read, err)
 	}
 }
 

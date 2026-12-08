@@ -137,7 +137,7 @@ func TestApplySwitchesVolumesByDeploy(t *testing.T) {
 	var copies int
 	_ = a.pool.QueryRow(context.Background(), `select count(*) from services where restore_of is not null`).Scan(&copies)
 	var undo int
-	_ = a.pool.QueryRow(context.Background(), `select count(*) from backup_runs where trigger = 'undo' and status = 'succeeded'`).Scan(&undo)
+	_ = a.pool.QueryRow(context.Background(), `select count(*) from backup_runs where trigger = 'undo' and status = 'succeeded' and source_bytes = 1000`).Scan(&undo) // #1608: a move may read one as the last backup
 	if copies != 0 || undo != 2 {
 		t.Fatalf("copies %d, undo points %d", copies, undo)
 	}

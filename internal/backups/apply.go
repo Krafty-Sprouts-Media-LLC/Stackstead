@@ -275,6 +275,8 @@ func (d *Deps) undoPoints(ctx context.Context, x Restore) ([]uuid.UUID, error) {
 					if ferr := FinishRunAt(ctx, d.Pool, r.ID, RunSucceeded, "", res.Backup.SnapshotIDs[part], res.Backup.Bytes, d.now()); ferr != nil {
 						return ids, ferr
 					}
+					// A move's check may read this point as the last backup (review of #1608).
+					_ = SetSourceBytes(ctx, d.Pool, r.ID, res.Backup.SourceBytes)
 					if res.Backup.Saved != nil {
 						which, n := savedField(part, j.Backup, *res.Backup.Saved)
 						if which != "" {
