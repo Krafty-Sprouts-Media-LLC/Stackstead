@@ -61,7 +61,19 @@ func (w *upgradeWork) moveMariaDB(ctx context.Context, to databases.Target, user
 	w.save(ctx)
 	w.done(1, w.det)
 
-	// 2. The database stops; its files are copied.
+	// 2. The database stops, cleanly, as MariaDB advises before a major
+	// upgrade: a full shutdown, proven from its log, before it is paused
+	// (#1510 item 4, the owner's choice of 2026-12-08). A stop its pause
+	// would cut short leaves files a new line cannot start on.
+	if msg, err := w.moveJob(ctx, &proto.DBMoveJob{From: w.ref, CleanStop: true}); err != nil {
+		return databases.UpgradeResult{Step: 2}, err
+	} else if msg != "" {
+		if strings.HasPrefix(msg, "Only a PostgreSQL database can be moved") {
+			msg = "Update the helper on this server first: it is older than this upgrade, which stops MariaDB cleanly before copying its files."
+		}
+		return w.fail(ctx, 2, msg), nil
+	}
+	w.cleanStopped = true
 	if err := d.setPaused(ctx, []uuid.UUID{w.id}, true); err != nil {
 		return databases.UpgradeResult{Step: 2}, err
 	}

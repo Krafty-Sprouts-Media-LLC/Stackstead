@@ -194,3 +194,36 @@ CREATE EVENT shop.tidy ON SCHEDULE EVERY 1 DAY DO DELETE FROM shop.lines WHERE n
 		t.Fatalf("going back: the app's user reads %q (%d)", out, code)
 	}
 }
+
+// #1510 item 4: before a line move's copy, MariaDB is stopped with a full
+// shutdown (innodb_fast_shutdown 0), held stopped, and its own log proves
+// it shut down completely; Release lets it go.
+func TestMariaDBCleanStopReal(t *testing.T) {
+	images := mysqlImages(t)
+	if !strings.Contains(strings.Join(images, " "), "mariadb:10.11") {
+		t.Skipf("needs mariadb:10.11 in %v", images)
+	}
+	stamp := strings.ReplaceAll(time.Now().Format("150405.000"), ".", "")
+	vol := "ss-cs-" + stamp
+	p := startMariaDBOn(t, "mariadb:10.11", vol, "", nil)
+	t.Cleanup(func() { _ = p.d.RemoveVolume(context.Background(), vol) })
+	p.root(t, "CREATE DATABASE shop; CREATE TABLE shop.t (id INT PRIMARY KEY) ENGINE=InnoDB; INSERT INTO shop.t VALUES (1), (2);")
+	res := p.r.dbMove(context.Background(), proto.Job{ID: "s", Kind: proto.JobDBMove, DBMove: &proto.DBMoveJob{
+		From: proto.DBRef{ServiceID: p.part.ID, Engine: p.engine}, CleanStop: true}})
+	if !res.OK {
+		t.Fatalf("clean stop: %s", res.Message)
+	}
+	if _, err := p.r.runningContainer(context.Background(), p.part.ID); err == nil {
+		t.Fatal("the database still runs after its clean stop")
+	}
+	if !p.r.importHeldStopped(p.part.ID) {
+		t.Fatal("the database is not held stopped after its clean stop")
+	}
+	if r := p.r.dbMove(context.Background(), proto.Job{ID: "r", Kind: proto.JobDBMove, DBMove: &proto.DBMoveJob{
+		From: proto.DBRef{ServiceID: p.part.ID, Engine: p.engine}, Release: true}}); !r.OK && !strings.Contains(r.Message, "heal") {
+		t.Fatalf("release: %s", r.Message)
+	}
+	if p.r.importHeldStopped(p.part.ID) {
+		t.Fatal("the hold outlived its release")
+	}
+}

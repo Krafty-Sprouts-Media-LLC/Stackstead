@@ -57,6 +57,18 @@ func newMariaWorld(t *testing.T) *mariaWorld {
 	u.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
 		a, _ := u.d.Actual(u.server)
 		switch {
+		case j.Kind == proto.JobDBMove && (j.DBMove.CleanStop || j.DBMove.Release):
+			step := "clean-stop"
+			if j.DBMove.Release {
+				step = "release"
+			}
+			u.mu.Lock()
+			defer u.mu.Unlock()
+			u.steps = append(u.steps, step)
+			if msg, bad := u.fail[step]; bad {
+				return proto.JobResult{ID: j.ID, Message: msg}, true
+			}
+			return proto.JobResult{ID: j.ID, OK: true}, true
 		case j.Kind == proto.JobDBMove && j.DBMove.Volume != nil:
 			v := j.DBMove.Volume
 			if v.From != u.oldVol || v.Image != "mariadb:10.11" || !strings.HasPrefix(v.To, "e1_db-notes-db-mariadb11-4-") && !strings.Contains(v.To, "db-notes-db-mariadb11-4-") {
@@ -104,7 +116,7 @@ func TestMariaDBMoveSwitchesToTheCopy(t *testing.T) {
 	if res.State != databases.RunPassed || res.Tables != 2 {
 		t.Fatalf("result = %+v", res)
 	}
-	if got := strings.Join(m.steps, ", "); got != "room, check-old, copy, check-new" {
+	if got := strings.Join(m.steps, ", "); got != "room, check-old, clean-stop, copy, check-new" {
 		t.Fatalf("steps = %s", got)
 	}
 	if fmt.Sprint(m.done) != "[1 2 3 4]" {
@@ -191,6 +203,12 @@ func TestMariaDBMoveFailureGoesBack(t *testing.T) {
 	}{
 		{"the old check", func(m *mariaWorld) { m.fail["check-old"] = "the server is busy" }, 1, "could not check notes-db on MariaDB 10.11"},
 		{"the copy", func(m *mariaWorld) { m.fail["copy"] = "Could not copy the database's files: no space left on device." }, 2, "no space left"},
+		// #1510 item 4: a stop that is not clean copies nothing, and an old
+		// helper is told to update.
+		{"the clean stop", func(m *mariaWorld) {
+			m.fail["clean-stop"] = "MariaDB did not shut down cleanly (its log does not say it shut down completely), so its files were not copied"
+		}, 2, "did not shut down cleanly"},
+		{"an old helper", func(m *mariaWorld) { m.fail["clean-stop"] = "Only a PostgreSQL database can be moved." }, 2, "Update the helper on this server first"},
 		{"the checks", func(m *mariaWorld) { m.differ = true }, 4, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -222,5 +240,19 @@ func TestMariaDBMoveFailureGoesBack(t *testing.T) {
 				t.Fatalf("summary = %s", s)
 			}
 		})
+	}
+}
+
+// #1510 item 4: a failure after the clean stop lets the helper's hold go,
+// so the database runs again though nothing failed in the stop itself.
+func TestMariaDBMoveFailureAfterTheCleanStopReleasesIt(t *testing.T) {
+	m := newMariaWorld(t)
+	m.fail["copy"] = "Could not copy the database's files: no space left on device."
+	res := m.upgrade(t)
+	if res.State != databases.RunFailed || res.Step != 2 {
+		t.Fatalf("result = %+v", res)
+	}
+	if got := strings.Join(m.steps, ";"); !strings.Contains(got, "clean-stop;copy") || !strings.Contains(got, "release") {
+		t.Fatalf("steps = %s", got)
 	}
 }

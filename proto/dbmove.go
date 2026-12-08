@@ -22,6 +22,12 @@ type DBMoveJob struct {
 	// volume is only read. With RoomOnly, only the room for the copy is
 	// checked, and the database may run.
 	Volume *DBVolumeCopy `json:"volume,omitempty"`
+	// CleanStop stops a MariaDB database with a full shutdown
+	// (innodb_fast_shutdown 0) and keeps it held stopped, before its files
+	// are copied for a line move; Release lets it run again on the move's
+	// undo (#1510 item 4).
+	CleanStop bool `json:"cleanStop,omitempty"`
+	Release   bool `json:"release,omitempty"`
 }
 
 // DBVolumeCopy is a copy of a database's data volume, both named as on the
