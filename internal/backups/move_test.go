@@ -1539,3 +1539,47 @@ func TestMoveWaitingForAChoiceIsSaidUntilPushed(t *testing.T) {
 		t.Fatalf("pushed again after it was said: %d then %d", n, pushes)
 	}
 }
+
+// Review of #1554: a copy kept while a round's pushes run (which cleared
+// the alert) is not followed by an alert left open: the round clears it
+// again after its raise.
+func TestMoveKeptDuringAChooseRoundLeavesNoAlert(t *testing.T) {
+	m := newMoveWorld(t)
+	var mu sync.Mutex
+	failing, keepNow := true, false
+	push := m.d.Push
+	m.d.Push = func(ctx context.Context, server uuid.UUID) error {
+		mu.Lock()
+		f, k := failing, keepNow
+		mu.Unlock()
+		if k {
+			// The owner keeps the copy on B while this round pushes.
+			_, _ = m.pool.Exec(ctx, `update moves set state = 'done', ended_at = now() where state = 'choose'`)
+		}
+		var choosing bool
+		_ = m.pool.QueryRow(ctx, `select exists (select 1 from moves where state = 'choose')`).Scan(&choosing)
+		if f && choosing && server == m.server {
+			return errors.New("the server is not connected")
+		}
+		return push(ctx, server)
+	}
+	why := "This server holds no quiet time for this move, so writes may have reached it."
+	m.answer(func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.MoveQuiet != nil && j.MoveQuiet.Op == proto.MoveQuietCommit {
+			return proto.JobResult{ID: j.ID, OK: false, Message: why, MoveQuiet: &proto.MoveQuietResult{NotQuiet: why}}, true
+		}
+		return proto.JobResult{}, false
+	})
+	id := m.start(t)
+	m.letSwitch()
+	m.waitState(t, id, "choose")
+	time.Sleep(50 * time.Millisecond)
+	chosen := m.ev.count("move-chosen")
+	mu.Lock()
+	failing, keepNow = false, true
+	mu.Unlock()
+	m.tick(t, m.getNow())
+	if m.ev.count("move-chosen") <= chosen {
+		t.Fatal("a round that raised after the copy was kept did not clear the alert again")
+	}
+}

@@ -124,6 +124,14 @@ func (d *Deps) sayChoose(ctx context.Context, m move, msg string) {
 	}
 	if n, ok := d.Notify.(MoveNotifier); ok {
 		n.MoveChoose(ctx, m.ws, m.env, m.app, msg, m.id.String(), m.to, m.toName)
+		// A copy kept while the pushes ran cleared the alert before this
+		// raise: cleared again, so a finished move never keeps an alert
+		// (review of #1554).
+		var state string
+		if err := d.Pool.QueryRow(ctx, `select state from moves where id = $1`, m.id).Scan(&state); err != nil || state != moves.StateChoose {
+			n.MoveChosen(ctx, m.ws, m.env)
+			return
+		}
 	}
 	if pushed {
 		_, _ = d.Pool.Exec(ctx, `update moves set detail = jsonb_set(detail, '{chooseSaid}', 'true') where id = $1 and state = $2`, m.id, moves.StateChoose)
@@ -133,7 +141,11 @@ func (d *Deps) sayChoose(ctx context.Context, m move, msg string) {
 // chooseLeft does sayChoose again for each move that waits for a choice
 // and was not fully said (a scheduler round).
 func (d *Deps) chooseLeft(ctx context.Context, _ time.Time) error {
-	rows, err := d.Pool.Query(ctx, `select id, error from moves where state = $1 and not coalesce((detail->>'chooseSaid')::boolean, false)`, moves.StateChoose)
+	// Not for a removed server, as undoLeft: it would never answer.
+	rows, err := d.Pool.Query(ctx, `select m.id, m.error from moves m
+		join servers a on a.id = m.from_server and a.removed_at is null
+		join servers b on b.id = m.to_server and b.removed_at is null
+		where m.state = $1 and not coalesce((m.detail->>'chooseSaid')::boolean, false)`, moves.StateChoose)
 	if err != nil {
 		return err
 	}

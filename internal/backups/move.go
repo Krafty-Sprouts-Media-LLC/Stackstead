@@ -72,6 +72,9 @@ type moveDetail struct {
 	// ChooseTold is set once A's helper heard the move waits for a choice
 	// (proto.MoveQuietChoose), so its own alert says so.
 	ChooseTold bool `json:"chooseTold,omitempty"`
+	// ChooseSaid is set once both servers were told to stop the app and the
+	// owners alerted (sayChoose, #1467 item 4).
+	ChooseSaid bool `json:"chooseSaid,omitempty"`
 	// LastRuns are step 5's last backups, as Runs.
 	LastRuns map[string]uuid.UUID `json:"lastRuns,omitempty"`
 	// Disarmed is set before 7b asks A's helper to disarm its lease;
