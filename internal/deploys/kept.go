@@ -25,7 +25,8 @@ func KeptConverted(ctx context.Context, q db.Querier, ids []uuid.UUID) (map[uuid
 	}
 	rows, err := q.Query(ctx, `select s.id, coalesce(c.detail->>'newName', '') from services s
 		join mysql_conversions c on c.part_id = s.id and c.workspace_id = s.workspace_id and c.kind = 'convert' and c.state = 'passed'
-		where s.id = any($1) and coalesce((s.settings->>'paused')::boolean, false)`, ids)
+		where s.id = any($1) and coalesce((s.settings->>'paused')::boolean, false)
+		order by c.started_at`, ids) // the newest conversion names it last (#1563 item 3)
 	if err != nil {
 		return nil, err
 	}

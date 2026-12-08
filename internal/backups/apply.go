@@ -1031,7 +1031,9 @@ func refuseStopped(ctx context.Context, q db.Querier, ws uuid.UUID, ids []uuid.U
 		for _, id := range ids {
 			if became, ok := kept[id]; ok {
 				var name string
-				_ = q.QueryRow(ctx, `select name from services where id = $1`, id).Scan(&name)
+				if err := q.QueryRow(ctx, `select name from services where id = $1 and workspace_id = $2`, id, ws).Scan(&name); err != nil {
+					return err
+				}
 				return actions.Invalid(name + " became the managed database " + became + " and is kept stopped for its backups, " +
 					"so a restore does not put data back into it. Its restore points can still be opened on a test copy.")
 			}

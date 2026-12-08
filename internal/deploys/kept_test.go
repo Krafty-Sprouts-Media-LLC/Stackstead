@@ -2,12 +2,14 @@ package deploys_test
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 )
 
@@ -67,5 +69,46 @@ func TestDeploy_ConvertedPartStartedAgainDeploys(t *testing.T) {
 	d := f.deploy(t, e, deploys.Request{ServiceID: &db, Tag: "v3", Trigger: deploys.TriggerDashboard})
 	if d.Status != deploys.StatusSucceeded {
 		t.Fatalf("deploy = %s %s", d.Status, d.Reason)
+	}
+}
+
+// #1563 item 1: a rollback to a deploy from before the conversion (whose
+// settings hold no "paused") is refused for the kept part: it would start
+// it again under its old name.
+func TestDeploy_KeptConvertedPartIsNotRolledBack(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	db := f.worker(t)
+	v1 := f.deploy(t, e, deploys.Request{ServiceID: &db, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	f.keep(t, db, true)
+	if _, err := f.reg.Execute(context.Background(), "deploy.rollback", actions.Call{Actor: dev, WorkspaceID: f.ws,
+		Input: json.RawMessage(`{"deploymentId":"` + v1.ID.String() + `"}`)}); err == nil || !strings.Contains(err.Error(), "became the managed database shop-mariadb") {
+		t.Fatalf("a rollback of the kept part: %v", err)
+	}
+}
+
+// #1563 item 2: a failed (undone) conversion, or another workspace's, does
+// not make a part kept.
+func TestDeploy_OnlyAPassedConversionOfThisWorkspaceKeeps(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	ctx := context.Background()
+	db := f.worker(t)
+	f.keep(t, db, true)
+	if _, err := f.pool.Exec(ctx, `update mysql_conversions set state = 'failed' where part_id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
+	other := uuid.Must(uuid.NewV7())
+	if _, err := f.pool.Exec(ctx, `insert into workspaces (id, name) values ($1, 'other')`, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `insert into mysql_conversions (id, workspace_id, part_id, kind, part_name, state, detail)
+		values ($1, $2, $3, 'convert', 'shopdb', 'passed', '{"newName": "elsewhere"}')`, uuid.Must(uuid.NewV7()), other, db); err != nil {
+		t.Fatal(err)
+	}
+	// Held stopped by a person, not kept: the deploy goes as before.
+	d := f.deploy(t, e, deploys.Request{ServiceID: &db, Tag: "v3", Trigger: deploys.TriggerDashboard})
+	if d.Status == deploys.StatusFailed && strings.Contains(d.Reason, "managed database") {
+		t.Fatalf("a failed conversion kept the part: %s", d.Reason)
 	}
 }
