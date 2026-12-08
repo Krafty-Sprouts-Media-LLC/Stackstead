@@ -64,7 +64,10 @@ func mysqlUserDatabases(ctx context.Context, run DBExec, engine string) ([]strin
 	var out []string
 	for _, r := range rows {
 		if !mysqlDBRe.MatchString(r[0]) {
-			return nil, fmt.Errorf("the database %q has characters Stackstead does not write into commands", r[0])
+			// Not left out: a restore replaces the whole part, so a point
+			// without it would delete it. Refused, with the way out
+			// (#1463 item 1, owner 2026-12-08: odd names are not allowed).
+			return nil, errOddDatabase{r[0]}
 		}
 		out = append(out, r[0])
 	}
@@ -237,6 +240,10 @@ func (r *Reconciler) backupMySQLPart(ctx context.Context, b *proto.BackupJob, pw
 func (r *Reconciler) backupMySQL(ctx context.Context, b *proto.BackupJob, pw []byte, base []string, run DBExec, out io.Writer) (*proto.BackupSaved, []string, error) {
 	eng := b.Database.Engine
 	dbs, err := mysqlUserDatabases(ctx, run, eng)
+	var odd errOddDatabase
+	if errors.As(err, &odd) {
+		return nil, nil, err
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("the databases could not be listed: %w", err)
 	}
@@ -548,4 +555,14 @@ func mysqlLockDefiners(ctx context.Context, run DBExec, engine string) error {
 		return fmt.Errorf("its definers could not be made: %s", mysqlError(se, err))
 	}
 	return nil
+}
+
+// errOddDatabase is a database whose name Stackstead does not write into
+// commands. No backup of the part is made until it is renamed or removed.
+type errOddDatabase struct{ name string }
+
+func (e errOddDatabase) Error() string {
+	return fmt.Sprintf("the database %q has a name Stackstead cannot back up safely: names may hold only letters, digits, _, $ and -, "+
+		"up to 64, and not start with - or $. No database of this part is backed up until it is renamed or removed. "+
+		"To rename it, make a database with a plain name, move each table into it (RENAME TABLE `%s`.t TO newname.t), then drop the old one", e.name, e.name)
 }
