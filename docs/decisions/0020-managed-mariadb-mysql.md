@@ -308,6 +308,8 @@ Smaller points for the build are in issue #1442.
 1. MariaDB's `read_only` does not stop root: the conversion holds a global read lock for the copy on MariaDB (`super_read_only` on MySQL).
 2. Each database's owner is kept in Stackstead's list and made again after every restore, restore test and rehearsal; the restore test checks definers.
 
+**"Holds the volume" (#1442 item 7).** A container holds a volume's files in use when it is running, restarting or paused. A stopped, created or dead container still mounts the volume, and is listed (it keeps its image), but does not block a copy: its files are not changing. Only holders that hold the files in use stop an import or a move (`docker.holdsFilesInUse`).
+
 Left for the build (issue #1442): naming an app that reaches the old part some other way; how the old root password reaches the dump (a file, never an argument); where "refused writes" are counted from.
 
 ## What the build found (steps 1 and 2)
