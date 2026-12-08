@@ -55,10 +55,10 @@ export interface ConvertRun {
 	keptUntil: string | null
 }
 
-/** A MariaDB or MySQL image, by its last path segment without tag (proto.SQLImage). */
+/** A MariaDB or MySQL image the conversion takes, by its last path segment without tag (databases.mysqlImageEngine). */
 export function sqlImage(image: string): boolean {
 	const name = (image.split('/').pop() ?? '').split(/[:@]/)[0].toLowerCase()
-	return ['mariadb', 'mysql', 'mysql-server', 'percona', 'percona-server'].includes(name)
+	return ['mariadb', 'mysql', 'mysql-server', 'percona-server'].includes(name)
 }
 
 export const convertRunQuery = (ws: string, id: string) =>
@@ -212,9 +212,10 @@ export function ConvertDialog({
 		body = (
 			<div className="mt-4 grid gap-4 text-ui">
 				<p className="text-ink-2">
-					{engineWord(l.engine)} {l.version} becomes the managed database{' '}
-					<span className="font-medium text-ink">{l.newName}</span>, {engineWord(l.engine)} {l.line}.{' '}
-					{size(l.bytes ?? 0)} to copy, about {l.minutes ?? 2} minutes.
+					{[engineWord(l.engine), l.version].filter(Boolean).join(' ')} becomes the managed database{' '}
+					<span className="font-medium text-ink">{l.newName}</span>
+					{l.line ? `, ${engineWord(l.engine)} ${l.line}` : ''}. {size(l.bytes ?? 0)} to copy
+					{l.minutes ? `, about ${l.minutes} minutes` : ''}.
 				</p>
 				{dbs.length > 0 && (
 					<div className="grid gap-2">

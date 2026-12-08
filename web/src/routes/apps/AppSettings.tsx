@@ -760,6 +760,7 @@ const SAYS: Record<'app' | PartKind, Record<string, string>> = {
 		health: 'How Stackstead knows it is working.',
 		size: 'What it may use on its server.',
 		visitors: 'How the internet reaches it.',
+		manage: 'Stackstead can run its database for it.',
 		danger: 'Stop or delete this part only.',
 	},
 	database: {

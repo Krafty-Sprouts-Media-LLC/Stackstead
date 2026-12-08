@@ -100,7 +100,7 @@ If it fails, the deploy stops before any new copy starts: *The release step exit
 
 A MariaDB or MySQL image that runs as a part of an app (a WordPress site's database, say) can become a database Stackstead runs: backed up every night as a dump, its backups tested by restoring them, each app given its own user, with **Look inside**, version moves and the rest of this page. Its data comes with it.
 
-1. Open the app's **Settings**, pick the part, and under **Managed database** choose **Make it managed…** (owners and admins).
+1. Open the app's **Settings**, pick the part, and under **Managed database** choose **Make it managed…** (owners and admins). The part must be running: Stackstead copies from the running database.
 2. Stackstead looks inside it first: the version it runs and the line it becomes, each database and its size, and about how long the apps stop. If it cannot (its root password is not in its variables or does not sign in, its version is newer than Stackstead offers, the server lacks room), the sheet says why and nothing starts.
 3. Each app whose variables name the part is listed. Give each one its database; the one its variables name is chosen already. Tick any other part that should stop while it copies.
 4. Choose **Make it managed**. The apps stop; the data is copied by a dump into the new database and every table is compared; then the apps are switched to it, each with its own user, and start again. The part's **Managed database** line follows each step.

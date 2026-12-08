@@ -20,7 +20,7 @@ const LOOK = {
 		{ id: 'a2', name: 'worker', names: ['DB_HOST'] },
 	],
 	refused: [],
-	newName: 'shopdb-mariadb',
+	newName: 'shopdb-managed',
 	version: '11.4.5',
 	line: '11.4',
 	databases: [
@@ -34,7 +34,7 @@ const LOOK = {
 function open(look: object) {
 	const calls = mockApi({
 		[`POST ${P}/convert/look`]: { body: look },
-		[`POST ${P}/convert`]: { body: { converting: true, runId: 'r1', newName: 'shopdb-mariadb' } },
+		[`POST ${P}/convert`]: { body: { converting: true, runId: 'r1', newName: 'shopdb-managed' } },
 		[`GET ${P}/convert`]: { body: { run: null } },
 	})
 	const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -93,7 +93,7 @@ describe('the sheet', () => {
 	it('gives each app its database, adds an app to stop, and starts', async () => {
 		const calls = open(LOOK)
 		expect(await screen.findByText(/becomes the managed database/)).toBeInTheDocument()
-		expect(screen.getByText('shopdb-mariadb')).toBeInTheDocument()
+		expect(screen.getByText('shopdb-managed')).toBeInTheDocument()
 		const go = screen.getByRole('button', { name: 'Make it managed' })
 		// worker names no database and there are two: it must be given one first.
 		expect(go).toBeDisabled()
@@ -125,7 +125,7 @@ describe('the Settings line', () => {
 		step: 4,
 		stepName: 'the copy and the checks',
 		reason: '',
-		newName: 'shopdb-mariadb',
+		newName: 'shopdb-managed',
 		startedAt: '2026-12-08T10:00:00Z',
 		endedAt: null,
 		keptUntil: null,
@@ -146,7 +146,7 @@ describe('the Settings line', () => {
 			admin: true,
 			open: () => {},
 		})
-		expect(String(done.text)).toMatch(/Became the managed database shopdb-mariadb/)
+		expect(String(done.text)).toMatch(/Became the managed database shopdb-managed/)
 		expect(String(done.hint)).toMatch(/kept stopped with its data/)
 	})
 
@@ -168,10 +168,10 @@ describe('sqlImage', () => {
 			'mariadb:11.8',
 			'docker.io/library/mysql:8.4',
 			'bitnami/mariadb:11',
-			'percona:8',
+			'percona/percona-server:8.0',
 		])
 			expect(sqlImage(i)).toBe(true)
-		for (const i of ['wordpress:6', 'postgres:18', 'ghcr.io/acme/mariadb-backup:1', ''])
+		for (const i of ['wordpress:6', 'postgres:18', 'percona:8', 'ghcr.io/acme/mariadb-backup:1', ''])
 			expect(sqlImage(i)).toBe(false)
 	})
 })
