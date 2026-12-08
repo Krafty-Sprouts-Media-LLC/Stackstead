@@ -318,9 +318,9 @@ func PlanConvert(ctx context.Context, q db.Querier, box *secrets.Box, ws uuid.UU
 					a.Names = append(a.Names, m)
 				}
 			}
+			// WordPress's names are filled for any image once the conversion
+			// marks the link (#1618).
 			switch {
-			case slices.Contains(wordpress, n) && imageBase(image) != "wordpress":
-				refuse("%s's variable %s names %s, but Stackstead fills the WordPress names only for the wordpress image. Change it, then try again.", name, n, part.Name)
 			case slices.Contains(laravel, n) && byApp[app]["DB_CONNECTION"] != "mysql" && byApp[app]["DB_CONNECTION"] != "mariadb":
 				refuse("%s's variable %s names %s, but Stackstead fills DB_HOST and its family only with DB_CONNECTION set to mysql or mariadb. Set it, then try again.", name, n, part.Name)
 			}

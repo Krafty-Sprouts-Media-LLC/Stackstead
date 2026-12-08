@@ -283,6 +283,39 @@ func TestConvertSwitchesOnlyAfterTheCopy(t *testing.T) {
 	}
 }
 
+// #1618: a WordPress site on an image not named wordpress (StacksteadPress)
+// is converted too, and its link fills WordPress's names afterwards. It was
+// refused: "Stackstead fills the WordPress names only for the wordpress
+// image".
+func TestConvertCustomWordPressImage(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	if _, err := c.pool.Exec(ctx, `update services set image = 'ghcr.io/krafty-sprouts-media-llc/stacksteadpress', live_image = 'ghcr.io/krafty-sprouts-media-llc/stacksteadpress', tag = '1.1.2', live_tag = '1.1.2' where id = $1`, c.site); err != nil {
+		t.Fatal(err)
+	}
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	if state, reason := c.run(t); state != "passed" {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	var newID uuid.UUID
+	var marked bool
+	if err := c.pool.QueryRow(ctx, `select l.database_id, l.wordpress_names from database_links l join services d on d.id = l.database_id
+		where d.name = 'shopdb-managed' and l.service_id = $1`, c.site).Scan(&newID, &marked); err != nil {
+		t.Fatal(err)
+	}
+	if !marked {
+		t.Fatal("the link is not marked as reading WordPress's names")
+	}
+	auto, err := databases.Automatic(c.d.Box)(ctx, c.pool, mustService(t, c, c.site))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if auto["WORDPRESS_DB_HOST"].Value != "shopdb-managed:3306" || auto["WORDPRESS_DB_NAME"].Value != "wordpress" || auto["WORDPRESS_DB_USER"].Value == "" {
+		t.Fatalf("the site's address: %+v", auto)
+	}
+}
+
 func mustService(t *testing.T, c *convertWorld, id uuid.UUID) services.Service {
 	t.Helper()
 	s, err := services.Get(context.Background(), c.pool, actions.Actor{Kind: actions.ActorSystem}, c.ws, id)
