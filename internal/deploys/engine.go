@@ -846,6 +846,37 @@ func (e *Engine) waitForMove(ctx context.Context, ids []uuid.UUID, said func(mov
 	}
 }
 
+// claim marks a queued deployment running, under a share lock on its
+// environment's row: a move's start takes that row for update and checks
+// for deploys in the same transaction (backups.startMove, #1546), so the
+// two never pass each other. The move is looked for in a statement after
+// the lock, whose snapshot sees a move that committed while it waited.
+// moving says a move holds the environment (not claimed); claimed false
+// with moving false is a deployment replaced or cancelled meanwhile.
+func (e *Engine) claim(ctx context.Context, d Deployment) (moving, claimed bool, err error) {
+	tx, err := e.d.Pool.Begin(ctx)
+	if err != nil {
+		return false, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `select 1 from environments where id = $1 for share`, d.EnvironmentID); err != nil {
+		return false, false, err
+	}
+	l, err := moves.OfEnv(ctx, tx, d.EnvironmentID)
+	if err != nil {
+		return false, false, err
+	}
+	if l != nil {
+		return true, false, nil
+	}
+	tag, err := tx.Exec(ctx, `update deployments set status = 'running', started_at = coalesce(started_at, now())
+		where workspace_id = $1 and id = $2 and status = 'queued'`, d.WorkspaceID, d.ID)
+	if err != nil {
+		return false, false, err
+	}
+	return false, tag.RowsAffected() == 1, tx.Commit(ctx)
+}
+
 // waitWords is what a deploy held by a move says while it waits.
 func waitWords(l moves.Lock) string {
 	return l.Say("This deploy waits until the move ends.")
@@ -1020,15 +1051,31 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 		defer release()
 	}
 	// Claimed only if still queued: one replaced or cancelled while it
-	// waited stays as it is.
-	tag, err := e.d.Pool.Exec(bg, `update deployments set status = 'running', started_at = coalesce(started_at, now())
-		where workspace_id = $1 and id = $2 and status = 'queued'`, d.WorkspaceID, id)
-	if err != nil || tag.RowsAffected() == 0 {
-		if err != nil {
-			e.d.Logf("deployment %s: %v", id, err)
+	// waited stays as it is. And only while no move holds its environment,
+	// under the lock a move's start takes (#1546): a move that began after
+	// waitForMove looked is waited for now.
+	for {
+		moving, claimed, err := e.claim(bg, d)
+		if err != nil || !moving && !claimed {
+			if err != nil {
+				e.d.Logf("deployment %s: %v", id, err)
+				// Not left queued: a queued deploy would hold back every
+				// move of its environment (review of #1548).
+				_, _ = e.d.Pool.Exec(bg, `update deployments set status = 'failed', reason = $3, finished_at = now()
+					where workspace_id = $1 and id = $2 and status = 'queued'`, d.WorkspaceID, id,
+					"This deploy could not start (the database did not answer); nothing changed. Deploy again.")
+			}
+			r.reportCancel(bg, "This deploy was replaced or cancelled before it started.")
+			return
 		}
-		r.reportCancel(bg, "This deploy was replaced or cancelled before it started.")
-		return
+		if claimed {
+			break
+		}
+		if err := e.waitForMove(ctx, d.ServiceIDs, func(l moves.Lock) { r.trigger(OutcomeQueued, waitWords(l)) }); err != nil {
+			reason, _ := stopReason(ctx, err)
+			r.reportCancel(bg, reason)
+			return
+		}
 	}
 	err = r.steps(ctx)
 	var se stepError

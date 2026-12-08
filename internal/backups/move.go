@@ -177,6 +177,24 @@ func (d *Deps) startMove(ctx context.Context, q db.Querier, in MoveInput) (uuid.
 	if err := d.MoveStorageOK(ctx, in.WorkspaceID, *from, in.StorageID); err != nil {
 		return uuid.Nil, actions.Invalid("The move did not start: " + sentence(err))
 	}
+	// The environment's row (for no key update: rows that only point at
+	// it, a new deployment's, are still written), then its deploys again, in this
+	// transaction: the check before (movecheck) ran outside it, and a
+	// deploy goes running only under a share lock on this row
+	// (deploys.Engine.claim), so none slips in between (#1546). A queued
+	// one would wait for the move; it is refused here as the check does.
+	if _, err := q.Exec(ctx, `select 1 from environments where id = $1 for no key update`, in.EnvID); err != nil {
+		return uuid.Nil, err
+	}
+	var deploying string
+	if err := q.QueryRow(ctx, `select coalesce(string_agg(distinct s.name, ', '), '') from deployments d
+		join services s on s.id = d.service_id or s.id = any(d.service_ids)
+		where d.environment_id = $1 and d.status in ('queued', 'running', 'waiting')`, in.EnvID).Scan(&deploying); err != nil {
+		return uuid.Nil, err
+	}
+	if deploying != "" {
+		return uuid.Nil, actions.Invalid("The move did not start: " + deploying + " is being deployed. Wait for the deploy to end.")
+	}
 	id := uuid.Must(uuid.NewV7())
 	// Held before the row exists, so the put back of moves a restart cut
 	// short never takes this one for such a move.

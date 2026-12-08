@@ -170,3 +170,52 @@ func TestRestartEndsAMoveWaitWithItsOwnWords(t *testing.T) {
 		}
 	}
 }
+
+// #1546: a move that begins after a deploy looked for one, and commits
+// while the deploy waits to go running, holds it: the deploy takes the
+// environment's row for share before going running, and the move's start
+// holds it for no key update.
+func TestMoveStartingAsADeployGoesRunningHoldsIt(t *testing.T) {
+	defer deploys.SetMoveWaitEvery(20 * time.Millisecond)()
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	ctx := context.Background()
+	// A move's start, its row locked and its move written, not committed.
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `select 1 from environments where id = $1 for no key update`, f.env); err != nil {
+		t.Fatal(err)
+	}
+	to, move := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	if _, err := tx.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'apps-02')`, to, f.ws); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `insert into moves (id, workspace_id, environment_id, from_server, to_server, state)
+		select $1, $2, e.id, e.server_id, $3, 'running' from environments e where e.id = $4`, move, f.ws, to, f.env); err != nil {
+		t.Fatal(err)
+	}
+	// The deploy sees no move yet (not committed), and waits on the row.
+	id, err := e.Deploy(ctx, deploys.Request{WorkspaceID: f.ws, ServiceID: &f.web, Tag: "v2", Actor: dev, Trigger: deploys.TriggerDashboard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if d, err := deploys.Get(ctx, f.pool, f.ws, id); err != nil || d.Status != deploys.StatusQueued {
+		t.Fatalf("a deploy as a move began = %+v %v, want it to wait queued", d, err)
+	}
+	if _, err := f.pool.Exec(ctx, `update moves set state = 'put_back', ended_at = now() where id = $1`, move); err != nil {
+		t.Fatal(err)
+	}
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if d, err := e.Wait(wctx, id); err != nil || d.Status != deploys.StatusSucceeded {
+		t.Fatalf("the deploy after the move = %+v %v, want it to run", d, err)
+	}
+}
