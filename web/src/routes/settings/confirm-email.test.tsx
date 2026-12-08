@@ -26,8 +26,10 @@ describe('confirming your email address (#11)', () => {
 		const calls = api({ emailConfirmed: false, canConfirmEmail: true })
 		renderAt('/w1/settings/account')
 		expect(await screen.findByText('Not confirmed')).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Send code' }))
+		// The field is there from the start, so a code already in the inbox can be
+		// typed after a reload without sending another (#1455 item 9).
 		const field = await screen.findByLabelText('Code from the email')
+		expect(calls.some((c) => c.path === '/api/v1/me/email/code')).toBe(false)
 		const confirm = screen.getByRole('button', { name: 'Confirm' })
 		expect(confirm).toBeDisabled()
 		await userEvent.type(field, '12a3456')
@@ -43,5 +45,6 @@ describe('confirming your email address (#11)', () => {
 		renderAt('/w1/settings/account')
 		expect(await screen.findByText('Not confirmed')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Send code' })).not.toBeInTheDocument()
+		expect(screen.queryByLabelText('Code from the email')).not.toBeInTheDocument()
 	})
 })
