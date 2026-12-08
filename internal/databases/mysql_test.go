@@ -186,6 +186,40 @@ func TestMySQLLike_Families(t *testing.T) {
 	}
 }
 
+// #1618: an image not named wordpress (StacksteadPress) gets WordPress's
+// names once its link says its own WORDPRESS_DB_* were dropped for the
+// database Stackstead runs, and not before.
+func TestMySQLLike_WordPressNamesForAnyImage(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	site := f.must(t, admin, "service.create", map[string]any{"environmentId": f.env, "name": "site", "image": "ghcr.io/krafty-sprouts-media-llc/stacksteadpress:1.1.2"})["id"].(uuid.UUID)
+	db := f.db(t, "mariadb", "mariadb", "11.8", nil)
+	f.must(t, admin, "database.link", map[string]any{"databaseId": db, "serviceIds": []uuid.UUID{site}})
+	auto := func() map[string]variables.Automatic {
+		t.Helper()
+		s, _ := services.Get(ctx, f.pool, admin, f.ws, site)
+		out, err := databases.Automatic(f.box)(ctx, f.pool, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if got := auto(); got["WORDPRESS_DB_HOST"].Value != "" {
+		t.Fatalf("WordPress's names for an unmarked custom image: %v", got)
+	}
+	if !databases.NamesWordPress([]string{"WORDPRESS_DB_HOST", "WORDPRESS_DB_PASSWORD"}) || databases.NamesWordPress([]string{"MYSQL_HOST"}) {
+		t.Fatal("NamesWordPress")
+	}
+	if err := databases.MarkWordPressNames(ctx, f.pool, db, site); err != nil {
+		t.Fatal(err)
+	}
+	got := auto()
+	if got["WORDPRESS_DB_HOST"].Value != "mariadb:3306" || got["WORDPRESS_DB_USER"].Value != got["MYSQL_USER"].Value || got["WORDPRESS_DB_USER"].Value == "" ||
+		!got["WORDPRESS_DB_PASSWORD"].Secret || got["WORDPRESS_DB_PASSWORD"].Value != got["MYSQL_PASSWORD"].Value {
+		t.Fatalf("WordPress's names once marked = %v", got)
+	}
+}
+
 // A deploy makes the app's MariaDB or MySQL user before the app runs. A
 // name already used in the database (by a user Stackstead did not make)
 // is changed, the link's database with it, and the deploy is told to run

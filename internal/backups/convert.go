@@ -365,9 +365,14 @@ func (w *convertWork) switchApps(ctx context.Context) error {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	for _, app := range w.det.Apps {
-		ids, err := databases.ConvertVariables(ctx, tx, d.Box, w.ws, w.det.Env, app, w.det.PartName)
+		ids, wpNames, err := databases.ConvertVariables(ctx, tx, d.Box, w.ws, w.det.Env, app, w.det.PartName)
 		if err != nil {
 			return err
+		}
+		if wpNames {
+			if err := databases.MarkWordPressNames(ctx, tx, w.det.New, app); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `update variables set next = null, next_value_sealed = null, updated_at = now() where id = any($1) and workspace_id = $2`, ids, w.ws); err != nil {
 			return err
