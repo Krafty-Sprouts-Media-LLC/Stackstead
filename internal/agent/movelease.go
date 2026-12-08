@@ -78,11 +78,13 @@ type moveLease struct {
 	Choosing time.Time `json:"choosing,omitempty"`
 	// Lapse is the first reason A stopped being quiet (a pause that ran
 	// out, Redis restarted, a renewal that failed).
-	Lapse    string       `json:"lapse,omitempty"`
-	Services []string     `json:"services,omitempty"`
-	Stopped  []string     `json:"stopped,omitempty"`
-	Redis    []leaseRedis `json:"redis,omitempty"`
-	Undo     []undoStep   `json:"undo,omitempty"`
+	Lapse string `json:"lapse,omitempty"`
+	// LapseSaid is when a lapse after the commit was told (#1467 item 12).
+	LapseSaid time.Time    `json:"lapseSaid,omitempty"`
+	Services  []string     `json:"services,omitempty"`
+	Stopped   []string     `json:"stopped,omitempty"`
+	Redis     []leaseRedis `json:"redis,omitempty"`
+	Undo      []undoStep   `json:"undo,omitempty"`
 }
 
 // leaseRedis is one paused Redis-like part.
@@ -327,6 +329,7 @@ func (r *Reconciler) leaseTick(ctx context.Context) {
 		return
 	case l.committed():
 		r.renewPauses(ctx, ex, pauseLong)
+		r.lapsedAfterCommit(ctx, l)
 		if r.partsGone(ctx, l) {
 			r.Logf("The parts that moved to %s are removed; the quiet time on this server ends.", l.To)
 			r.dropLease("committed")

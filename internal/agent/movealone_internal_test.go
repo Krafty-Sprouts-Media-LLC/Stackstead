@@ -120,10 +120,11 @@ func TestHelperAlertsWhenStacksteadIsGoneAfterTheDisarm(t *testing.T) {
 	if _, err := os.Stat(motd); !os.IsNotExist(err) {
 		t.Fatal("the login message stayed after Stackstead was back")
 	}
-	// A commit: the helper says nothing by itself any more.
+	// A commit: the waiting alert is never sent again. Two hours with no
+	// tick let the Redis pause run out, which is told once (#1467 item 12).
 	w.job(proto.MoveQuietCommit, proto.MoveQuietJob{})
 	w.tick(2 * time.Hour)
-	if n := sink.settled(); n != 2 {
+	if n := sink.settled(); n != 3 || !strings.Contains(sink.at(2), "may have taken writes after the move was committed") {
 		t.Fatalf("after the commit, %d alerts", n)
 	}
 }
@@ -260,5 +261,50 @@ func TestHelperAlertWhileTheMoveWaitsForAChoice(t *testing.T) {
 	w2 := newLeaseWorld(t)
 	if res := w2.job(proto.MoveQuietChoose, proto.MoveQuietJob{}); !res.OK {
 		t.Fatalf("choose with no lease: %+v", res)
+	}
+}
+
+// #1467 item 12: Redis on A restarting after the commit, before A's parts
+// go, is told once, by Telegram and the login message: those writes are
+// not on B.
+func TestLapseAfterTheCommitIsToldOnce(t *testing.T) {
+	sink, url := newTelegramSink(t)
+	w := newLeaseWorld(t)
+	w.tgURL, w.tg = url, []proto.MoveTelegram{{Token: testBotToken, ChatID: "-1001234"}}
+	w.restart()
+	w.arm()
+	if res := w.job(proto.MoveQuietDisarm, proto.MoveQuietJob{}); !res.MoveQuiet.Disarmed {
+		t.Fatalf("disarm: %+v", res.MoveQuiet)
+	}
+	if res := w.job(proto.MoveQuietCommit, proto.MoveQuietJob{}); !res.OK || !res.MoveQuiet.Committed {
+		t.Fatalf("commit: %+v %+v", res, res.MoveQuiet)
+	}
+	w.tick(10 * time.Second)
+	if n := sink.settled(); n != 0 {
+		t.Fatalf("a quiet commit sent %d messages", n)
+	}
+	w.d.runID = "run-2" // Redis restarted after the commit
+	w.tick(10 * time.Second)
+	if n := sink.waitFor(1); n != 1 {
+		t.Fatalf("after the restart, %d messages", n)
+	}
+	if got := sink.at(0); !strings.Contains(got, "Shop moved to B, but Redis on this server (A) may have taken writes after the move was committed") ||
+		!strings.Contains(got, "not on B") {
+		t.Fatalf("sent %q", got)
+	}
+	if b, err := os.ReadFile(w.r.MotdPath); err != nil || !strings.Contains(string(b), "may have taken writes after the move was committed") {
+		t.Fatalf("login message %q %v", b, err)
+	}
+	for range 30 {
+		w.tick(10 * time.Second)
+	}
+	if n := sink.settled(); n != 1 {
+		t.Fatalf("said %d times, want once", n)
+	}
+	// Kept across a helper restart: not said again.
+	w.restart()
+	w.tick(10 * time.Second)
+	if n := sink.settled(); n != 1 {
+		t.Fatalf("said again after a restart: %d", n)
 	}
 }

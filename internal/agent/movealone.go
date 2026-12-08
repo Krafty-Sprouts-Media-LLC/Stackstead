@@ -290,3 +290,32 @@ func moveEndDamaged(ctx context.Context, stateDir string, in io.Reader, out io.W
 	}
 	return askHelperEnd(ctx, stateDir, "", out)
 }
+
+// lapsedAfterCommit tells, once, that Redis on this server took writes
+// after the move committed (#1467 item 12): a restart or a pause that ran
+// out before the parts here were removed. Those writes are not on the new
+// server, and nothing else would say so. Under leaseMu, for a committed
+// lease.
+func (r *Reconciler) lapsedAfterCommit(ctx context.Context, l *moveLease) {
+	if l.Lapse == "" || !l.LapseSaid.IsZero() {
+		return
+	}
+	l.LapseSaid = r.Now()
+	if err := r.saveLease(); err != nil {
+		l.LapseSaid = time.Time{} // said again next tick, once it is kept
+		return
+	}
+	words := cmpOr(l.App, "The app") + " moved to " + cmpOr(l.To, "another server") + ", but Redis on this server (" +
+		cmpOr(l.From, "the old server") + ") may have taken writes after the move was committed: " + strings.TrimSuffix(l.Lapse, ".") +
+		". Any such writes are not on " + cmpOr(l.To, "the new server") + "; check the app's recent data there."
+	r.Logf("%s", words)
+	r.writeMotd(words)
+	chats := slices.Clone(l.Telegram)
+	go func() {
+		for _, tg := range chats {
+			if err := r.sendTelegram(ctx, tg, words); err != nil {
+				r.Logf("could not tell a Telegram chat about writes after the move: %v", err)
+			}
+		}
+	}()
+}
