@@ -75,7 +75,8 @@ func registerTenancyActions(reg *actions.Registry, store *tenancy.Store, pool db
 					TargetKind: "workspace", TargetID: ws.ID.String()},
 			}
 			// Sent as the new workspace's invitation: it has no mail service
-			// of its own yet, so the installation's sends it.
+			// of its own yet, so the installation's sends it. Its outcome is
+			// recorded beside "Created workspace", with no workspace.
 			res.AfterCommit = mailInvite(ctx, store, pool, send, "workspace.create", c, ws.ID, out, tok,
 				notify.Invite{To: email, Link: link, Inviter: c.Actor.Label, Workspace: ws.Name, Role: roleLabel(tenancy.RoleOwner)})
 			return res, nil
@@ -180,11 +181,15 @@ func mailInvite(ctx context.Context, store *tenancy.Store, pool db.Querier, send
 		return nil
 	}
 	return func() {
+		// Not cut short by the request (#1455 item 4): a client that goes
+		// away mid-send must not leave an emailed invitation recorded as a
+		// link passed on. The send has its own time limit.
+		ctx := context.WithoutCancel(ctx)
 		sent, own, err := send(ctx, pool, ws, inv)
 		if sent && err == nil {
 			// Without this record the invite would read as a link passed on,
 			// so the link is then shown as well.
-			if store.MarkInviteEmailed(context.WithoutCancel(ctx), pool, token, own) != nil {
+			if store.MarkInviteEmailed(ctx, pool, token, own) != nil {
 				sent = false
 				out["emailError"] = "The email was sent, but Stackstead could not record that, so the link is shown here too."
 			}
@@ -201,9 +206,11 @@ func mailInvite(ctx context.Context, store *tenancy.Store, pool db.Querier, send
 		default:
 			return
 		}
+		// Beside the action's own record (#1455 item 5): workspace.create's
+		// is the installation's, where the admin who made the workspace
+		// reads it, not the new workspace's.
 		e.TargetKind, e.TargetID = "invite", inv.To
-		c.WorkspaceID = ws
-		_ = activity.Insert(context.WithoutCancel(ctx), pool, actions.Followup(action, c, e))
+		_ = activity.Insert(ctx, pool, actions.Followup(action, c, e))
 	}
 }
 

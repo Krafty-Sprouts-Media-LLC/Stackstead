@@ -278,3 +278,31 @@ func TestOwnerInvitationSkipsTheWorkspacesMail(t *testing.T) {
 		t.Fatalf("developer invite sent %+v", sent)
 	}
 }
+
+// #1455 item 5: workspace.create's "Emailed the invitation" record sits beside
+// "Created workspace", which has no workspace, not in the new workspace's
+// Activity.
+func TestWorkspaceCreateInviteRecordHasNoWorkspace(t *testing.T) {
+	fake := &inviteMail{}
+	e := newEnvWith(t, func(d *api.Deps) {
+		d.Notify = &notify.Deps{Pool: d.Pool, Box: d.Box, Senders: map[string]notify.Sender{notify.KindEmail: fake}, Logf: t.Logf}
+	})
+	c, _ := e.admin()
+	if code, out := e.do(c, "PUT", "/api/v1/instance/notifications/mail", map[string]any{"host": "smtp.install.example", "port": "587",
+		"tls": "starttls", "username": "inst", "secret": "install-password", "from": "stackstead@install.example"}); code != 200 {
+		t.Fatalf("instance mail = %d %v", code, out)
+	}
+	if code, out := e.do(c, "POST", "/api/v1/admin/workspaces", map[string]any{"name": "Okafor Bakeries", "ownerEmail": "chidi@okafor.example"}); code != 200 || out["emailed"] != true {
+		t.Fatalf("create = %d %v", code, out)
+	}
+	for _, action := range []string{"workspace.create"} {
+		var withWS, total int
+		if err := e.deps.Pool.QueryRow(context.Background(),
+			`select count(*) filter (where workspace_id is not null), count(*) from activity where action = $1`, action).Scan(&withWS, &total); err != nil {
+			t.Fatal(err)
+		}
+		if total != 2 || withWS != 0 {
+			t.Fatalf("%s records: %d, with a workspace: %d (want 2, 0)", action, total, withWS)
+		}
+	}
+}
