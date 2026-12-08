@@ -110,6 +110,16 @@ func (d *Deps) lockMove(ctx context.Context, tx pgx.Tx, ws, id uuid.UUID) (move,
 // (#1467 item 4): a crash after the state change, or a failed push, must
 // not leave the owners untold, or B serving while it says "on neither".
 func (d *Deps) sayChoose(ctx context.Context, m move, msg string) {
+	if _, busy := d.saying.LoadOrStore(m.id, true); busy {
+		return // being said now; chooseLeft says it again if that fails
+	}
+	defer d.saying.Delete(m.id)
+	// Said already by the run that just let go: a round that read the move
+	// before then says nothing again.
+	var said bool
+	if err := d.Pool.QueryRow(ctx, `select coalesce((detail->>'chooseSaid')::boolean, false) from moves where id = $1`, m.id).Scan(&said); err == nil && said {
+		return
+	}
 	pushed := true // with nothing to push, nothing is left to do again
 	// Neither server runs the app now: B's state leaves the environment
 	// out, and A's never had it since the switch.
