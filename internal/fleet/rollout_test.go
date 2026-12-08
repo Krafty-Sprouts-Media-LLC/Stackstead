@@ -138,6 +138,17 @@ func TestHelperUpdateWritesActivity(t *testing.T) {
 	var got []rec
 	r.Record = func(id uuid.UUID, version string) { got = append(got, rec{id, version}) }
 	r.Step()
+	if len(got) != 0 {
+		t.Fatalf("recorded %+v before the helper answered", got)
+	}
+	// A held server is not updated, however often it is sent the update (#1601).
+	r.Result(w.sent[0], proto.UpdateResult{Version: "v0.2.0", Held: true, Message: "A move holds this server."})
+	if len(got) != 0 {
+		t.Fatalf("recorded %+v for a held server", got)
+	}
+	w.sent = nil
+	r.Step()
+	r.Result(w.sent[0], proto.UpdateResult{Version: "v0.2.0", OK: true, Message: "updated; restarting"})
 	if len(got) != 1 || got[0].id != w.sent[0] || got[0].version != "v0.2.0" {
 		t.Fatalf("recorded %+v for sent %v", got, w.sent)
 	}
@@ -270,5 +281,44 @@ func TestRollout_StatusShowsFailures(t *testing.T) {
 	r.Result(w.sent[0], proto.UpdateResult{Version: "v0.2.0", OK: false, Message: "disk full"})
 	if s := r.Status(); s.Failed != 1 || s.LastFailure != "disk full" || s.Stopped {
 		t.Fatalf("status = %+v", s)
+	}
+}
+
+// TestRollout_HeldServerIsTriedAgainLater: a server that keeps its version
+// because a move holds it is not a failure: the rollout goes on without it
+// and sends it the update again after HeldRetry (#1601).
+func TestRollout_HeldServerIsTriedAgainLater(t *testing.T) {
+	w := newWorld(3)
+	now := time.Now()
+	r := w.rollout()
+	r.Now = func() time.Time { return now }
+	held := func() uuid.UUID {
+		r.Step()
+		if len(w.sent) != 1 {
+			t.Fatalf("sent %d updates, want 1", len(w.sent))
+		}
+		id := w.sent[0]
+		w.sent = nil
+		r.Result(id, proto.UpdateResult{Version: "v0.2.0", Message: "A move holds this server.", Held: true})
+		return id
+	}
+	a, b := held(), held()
+	if a == b {
+		t.Fatal("the held server was sent the update again at once")
+	}
+	if s := r.Status(); s.Stopped || s.Failed != 0 {
+		t.Fatalf("two held servers stopped the rollout: %+v", s)
+	}
+	r.Step()
+	for _, id := range w.sent {
+		if id == a || id == b {
+			t.Fatal("a held server was sent the update before HeldRetry")
+		}
+	}
+	w.upgrade(r)
+	now = now.Add(fleet.HeldRetry + time.Second)
+	r.Step()
+	if len(w.sent) == 0 {
+		t.Fatal("the held servers were never tried again")
 	}
 }
