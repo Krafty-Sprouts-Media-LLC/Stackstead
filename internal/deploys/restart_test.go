@@ -30,6 +30,8 @@ type restarts struct {
 	parts  []uuid.UUID
 	fail   uuid.UUID
 	online bool
+	// after runs once a part restarted (a move beginning meanwhile, #1531).
+	after func(uuid.UUID)
 }
 
 func (r *restarts) restart(_ context.Context, _, id uuid.UUID) error {
@@ -38,6 +40,9 @@ func (r *restarts) restart(_ context.Context, _, id uuid.UUID) error {
 	r.parts = append(r.parts, id)
 	if id == r.fail {
 		return errors.New("copy 1 of worker restarted but is not healthy")
+	}
+	if r.after != nil {
+		r.after(id)
 	}
 	return nil
 }
@@ -275,5 +280,35 @@ func TestEngineRestartPart_AsksTheHelper(t *testing.T) {
 	h.ok = false
 	if err := e.RestartPart(context.Background(), uuid.New(), part); err == nil || err.Error() != "web restarted but is not healthy" {
 		t.Fatalf("helper's refusal = %v", err)
+	}
+}
+
+// #1531: a move that begins after the restart's check, while its parts
+// restart one by one, stops the rest: none restarts mid-move.
+func TestRestartStopsWhenAMoveBeginsMidway(t *testing.T) {
+	rf := setupRestart(t)
+	ctx := context.Background()
+	to := uuid.Must(uuid.NewV7())
+	if _, err := rf.pool.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'apps-09')`, to, rf.ws); err != nil {
+		t.Fatal(err)
+	}
+	rf.rs.after = func(id uuid.UUID) {
+		if id != rf.db {
+			return
+		}
+		if _, err := rf.pool.Exec(ctx, `insert into moves (id, workspace_id, environment_id, from_server, to_server, state)
+			select $1, $2, e.id, e.server_id, $3, 'running' from environments e where e.id = $4`, uuid.Must(uuid.NewV7()), rf.ws, to, rf.env); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := rf.exec(dev, "environment.restart", map[string]any{"environmentId": rf.env}); err != nil {
+		t.Fatal(err)
+	}
+	got := rf.followup(t, "environment.restart")
+	if !strings.Contains(got, "Restarts wait until the move ends.") || !strings.Contains(got, "Not touched and still running as before: web and worker.") {
+		t.Fatalf("follow-up = %q", got)
+	}
+	if want := []uuid.UUID{rf.db}; !slices.Equal(rf.rs.got(), want) {
+		t.Fatalf("restarted %v, want only %v", rf.rs.got(), want)
 	}
 }
