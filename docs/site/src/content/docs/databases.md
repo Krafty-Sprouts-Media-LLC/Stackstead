@@ -96,6 +96,17 @@ If it fails, the deploy stops before any new copy starts: *The release step exit
 - Stop using a column in one release, and remove it in a later one.
 - Rename by adding the new column, copying, and removing the old one in a later release.
 
+## Make an app's MariaDB or MySQL a managed database
+
+A MariaDB or MySQL image that runs as a part of an app (a WordPress site's database, say) can become a database Stackstead runs: backed up every night as a dump, its backups tested by restoring them, each app given its own user, with **Look inside**, version moves and the rest of this page. Its data comes with it.
+
+1. Open the app's **Settings**, pick the part, and under **Managed database** choose **Make it managed…** (owners and admins). The part must be running: Stackstead copies from the running database.
+2. Stackstead looks inside it first: the version it runs and the line it becomes, each database and its size, and about how long the apps stop. If it cannot (its root password is not in its variables or does not sign in, its version is newer than Stackstead offers, the server lacks room), the sheet says why and nothing starts.
+3. Each app whose variables name the part is listed. Give each one its database; the one its variables name is chosen already. Tick any other part that should stop while it copies.
+4. Choose **Make it managed**. The apps stop; the data is copied by a dump into the new database and every table is compared; then the apps are switched to it, each with its own user, and start again. The part's **Managed database** line follows each step.
+
+If any check fails, everything is put back as it was: the apps start again on the old part with their variables unchanged. After it is done, the old part is kept stopped with its data: without restore points it is removed after 30 days; with them, it goes only with its app, and a deploy never starts it again.
+
 ## Change the version
 
 **A newer version of the same major** (PostgreSQL 18.1 to 18.2, Redis 8.2.1 to 8.2.3), or for MariaDB and MySQL a newer patch of the same line (MariaDB 12.3.3 to 12.3.4, MySQL 8.4.11 to 8.4.13), is looked for once a day. While one is out, the database's part panel says so, for example *PostgreSQL 18.2 is out. This runs 18.1.*, with **Not now** and **Update…**. Stackstead never updates a database by itself. Owners and admins choose **Update…**:
