@@ -11,6 +11,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 )
 
 // unlimitedMB is what a running part with no memory limit is counted as.
@@ -24,7 +25,10 @@ type ServerFit struct {
 	FreeMB int       `json:"freeMb"`
 	NeedMB int       `json:"needMb"`
 	Fits   bool      `json:"fits"`
-	Why    string    `json:"why"`
+	// Online is whether the server's helper has reported lately (#1617). An
+	// app is never put on a server that is not, by itself.
+	Online bool   `json:"online"`
+	Why    string `json:"why"`
 	// BuildsOff is set when builds are turned off on the server, so an app
 	// built from its repository cannot be deployed there (#780).
 	BuildsOff bool `json:"buildsOff"`
@@ -44,19 +48,20 @@ func gb(mb int) string {
 }
 
 // Fits says, for each of the workspace's servers, whether p fits in the
-// memory its running parts' limits leave free; those it fits on first,
-// the roomiest first.
+// memory its running parts' limits leave free. Servers that are online come
+// first, those p fits on first, the roomiest first; a server that is not
+// reporting comes last, however much room it has (#1617).
 func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]ServerFit, error) {
 	var appDomain *string
 	if err := q.QueryRow(ctx, `select app_domain from workspaces where id = $1`, ws).Scan(&appDomain); err != nil {
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `select v.id, v.name, coalesce(v.cpu_count, 0), coalesce(v.mem_total_bytes, 0),
-			coalesce((v.build_limits ->> 'off')::boolean, false), coalesce(v.public_ip, ''),
+			coalesce((v.build_limits ->> 'off')::boolean, false), coalesce(v.public_ip, ''), coalesce(v.last_seen_at > now() - make_interval(secs => $3), false),
 			coalesce((select sum(coalesce(nullif((s.live_settings ->> 'memoryBytes')::bigint, 0), $2::bigint))
 				from services s join environments e on e.id = s.environment_id
 				where e.server_id = v.id and s.live_settings is not null and coalesce((s.live_settings ->> 'paused')::boolean, false) = false), 0)
-		from servers v where v.workspace_id = $1 and v.removed_at is null`, ws, int64(unlimitedMB)<<20)
+		from servers v where v.workspace_id = $1 and v.removed_at is null`, ws, int64(unlimitedMB)<<20, fleet.OfflineAfter.Seconds())
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +73,7 @@ func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]Server
 		var cpus int
 		var total, used int64
 		var ip string
-		if err := rows.Scan(&f.ID, &f.Name, &cpus, &total, &f.BuildsOff, &ip, &used); err != nil {
+		if err := rows.Scan(&f.ID, &f.Name, &cpus, &total, &f.BuildsOff, &ip, &f.Online, &used); err != nil {
 			return nil, err
 		}
 		switch {
@@ -82,14 +87,22 @@ func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]Server
 		f.NeedMB = need
 		f.Spec = fmt.Sprintf("%d vCPU, %s", cpus, gb(int(total>>20)))
 		f.Fits = need <= f.FreeMB
-		if f.Fits {
+		switch {
+		case !f.Online && f.Fits:
+			f.Why = fmt.Sprintf("Offline: %s is not reporting, so %s is not put there by itself.", f.Name, p.Name)
+		case !f.Online:
+			f.Why = fmt.Sprintf("Offline. Does not fit: %s needs about %s, %s has %s free.", p.Name, gb(need), f.Name, gb(f.FreeMB))
+		case f.Fits:
 			f.Why = "Fits."
-		} else {
+		default:
 			f.Why = fmt.Sprintf("Does not fit: %s needs about %s, %s has %s free.", p.Name, gb(need), f.Name, gb(f.FreeMB))
 		}
 		out = append(out, f)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Online != out[j].Online {
+			return out[i].Online
+		}
 		if out[i].Fits != out[j].Fits {
 			return out[i].Fits
 		}

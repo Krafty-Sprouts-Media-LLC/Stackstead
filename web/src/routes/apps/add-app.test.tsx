@@ -818,6 +818,30 @@ describe('Add an app', () => {
 		expect(screen.getByRole('button', { name: /test-01/ })).toBeDisabled()
 	})
 
+	// #1617: a server that is not reporting is never chosen by itself, and the
+	// page says no online server fits, with the numbers.
+	it('never picks an offline server by itself', async () => {
+		const offline = { ...test01, id: 's2', name: 'test001', freeMb: 16000, online: false }
+		const online = { ...test01, id: 's3', name: 'serverla', freeMb: 1228, online: true }
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: { ...happy, parts: [{ ...happy.parts[0], memoryMb: 4915 }] },
+					servers: [online, offline],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(
+			await screen.findByText(
+				/Fits on no server that is online: serverla has 1\.2 GB free, this needs 4\.8 GB/,
+			),
+		).toBeInTheDocument()
+		expect(screen.getByText(/Offline\./)).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /Deploy|No server has room/ })).toBeDisabled()
+	})
+
 	it('says which server it came from, and which is chosen when that one cannot fit', async () => {
 		const big = { ...test01, id: 's2', name: 'apps-01', spec: '4 vCPU, 8 GB', freeMb: 6000 }
 		api(
