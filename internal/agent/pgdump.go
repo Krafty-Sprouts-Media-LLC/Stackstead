@@ -76,14 +76,14 @@ mv -f "$d/.` + proto.DumpFile + `.part" "$d/` + proto.DumpFile + `"
 // (#1559 review). $need is what the server says its data holds, in KB, or
 // empty. A dump can be larger than that (compressed text and JSON, bytea
 // written as hex), and a full disk stops the database itself, so it asks
-// for twice that plus 1 GB. From here on a dump that fails for any reason,
+// for twice that plus 64 MB. From here on a dump that fails for any reason,
 // the disk filling after all included, removes its half-written file, so
 // a database that stopped for want of room can start again.
 const dumpRoom = `rm -f "$d/.` + proto.DumpFile + `.part"
 trap 'rm -f "$d/.` + proto.DumpFile + `.part"' EXIT
 free=$(df -Pk "$d" 2>/dev/null | tail -n 1 | tr -s ' ' | cut -d' ' -f4)
 case "$need$free" in ''|*[!0-9]*) need="" ;; esac
-if [ -n "$need" ] && [ -n "$free" ] && [ "$free" -lt $(( need * 2 + 1048576 )) ]; then
-  echo "not enough free disk for the dump: it may need up to $(( (need * 2 + 1048576) / 1024 )) MB and $(( free / 1024 )) MB is free in the data folder" >&2
+if [ -n "$need" ] && [ -n "$free" ] && [ "$free" -lt $(( need * 2 + 65536 )) ]; then
+  echo "not enough free disk for the dump: it may need up to $(( (need * 2 + 65536) / 1024 )) MB and $(( free / 1024 )) MB is free in the data folder" >&2
   exit 5
 fi`
