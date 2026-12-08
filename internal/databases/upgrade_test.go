@@ -391,6 +391,10 @@ func TestUpgradeNowOnlyAfterAPassedTry(t *testing.T) {
 	if _, err := f.upgradeCall(owner, "database.upgrade.back", map[string]any{"databaseId": id}); err == nil {
 		t.Fatal("went back twice")
 	}
+	// No upgrade while it goes back (#1510 item 7).
+	if _, err := f.upgradeCall(owner, "database.upgrade.run", in); err == nil || !strings.Contains(err.Error(), "is going back to its earlier version now") {
+		t.Fatalf("an upgrade while it goes back = %v", err)
+	}
 	fu := u.Upgrade.(*fakeUpgrader)
 	fu.backErr = errors.New("PostgreSQL 17 did not start")
 	u.RunGoBack(context.Background(), gb)

@@ -174,6 +174,17 @@ func registerUpgradeRunActions(reg *actions.Registry) {
 			if err := moves.Refuse(ctx, tx, "Upgrades wait until the move ends.", s.ID); err != nil {
 				return actions.Result{}, err
 			}
+			// Not while it goes back: going back switches the data under the
+			// upgrade's copy (#1510 item 7). One a restart cut short stops
+			// holding after an hour.
+			var goingBack bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from database_upgrade_runs where database_id = $1
+				and going_back_since > now() - interval '1 hour')`, s.ID).Scan(&goingBack); err != nil {
+				return actions.Result{}, err
+			}
+			if goingBack {
+				return actions.Result{}, actions.Invalid(s.Name + " is going back to its earlier version now. Upgrade once that ends.")
+			}
 			if d.Engine != Postgres && d.Engine != MariaDB || s.LiveSettings == nil {
 				return actions.Result{}, actions.Invalid(s.Name + " has nothing to upgrade.")
 			}
@@ -254,7 +265,7 @@ func registerUpgradeRunActions(reg *actions.Registry) {
 			}
 			var st GoBackStart
 			var raw []byte
-			err = tx.QueryRow(ctx, `update database_upgrade_runs set went_back_at = now()
+			err = tx.QueryRow(ctx, `update database_upgrade_runs set went_back_at = now(), going_back_since = now()
 				where id = (select id from database_upgrade_runs where database_id = $1 and kind = 'upgrade' and state = 'passed'
 					order by started_at desc limit 1)
 				and went_back_at is null and kept_until > now() and cleaned_at is null
@@ -452,6 +463,10 @@ func (u *Upgrades) RunGoBack(ctx context.Context, st GoBackStart) {
 	err := errors.New("going back is not available on this control server")
 	if u.Upgrade != nil && u.Users != nil {
 		err = u.Upgrade.GoBack(bg, st.Call.WorkspaceID, st.DatabaseID, st.Detail, u.Users)
+	}
+	// Ended, whichever way: an upgrade may start again (#1510 item 7).
+	if _, xerr := u.Pool.Exec(bg, `update database_upgrade_runs set going_back_since = null where id = $1`, st.RunID); xerr != nil {
+		u.logf("database upgrades: could not mark going back ended: %v", xerr)
 	}
 	w := st.Detail.word()
 	summary := fmt.Sprintf("Went back to %s %s for %s, on the data it had at the upgrade.", w, st.Detail.OldVersion, st.Name)
