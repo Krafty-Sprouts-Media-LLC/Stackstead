@@ -77,6 +77,7 @@ func TestDefinerRewriterDropsNoAutoCreateUser(t *testing.T) {
 		"BEGIN",
 		"SET sql_mode = 'NO_AUTO_CREATE_USER';",
 		"END ;;",
+		"/*!50003 SET sql_mode              = 'NO_AUTO_CREATE_USER,ANSI_QUOTES' */ ;;",
 		"DELIMITER ;",
 	}, "\n") + "\n"
 	want := strings.NewReplacer(
@@ -85,18 +86,23 @@ func TestDefinerRewriterDropsNoAutoCreateUser(t *testing.T) {
 		"'STRICT_TRANS_TABLES,NO_AUTO_CREATE_USER'", "'STRICT_TRANS_TABLES'",
 		"= 'NO_AUTO_CREATE_USER' */", "= '' */",
 		"'NO_AUTO_CREATE_USER,STRICT_ALL_TABLES'", "'STRICT_ALL_TABLES'",
+		"'NO_AUTO_CREATE_USER,ANSI_QUOTES'", "'ANSI_QUOTES'",
 		"CREATE DEFINER=`root`@`localhost`", "CREATE DEFINER=`shop_owner`@`%`",
 	).Replace(dump)
-	var out bytes.Buffer
-	rw := newDefinerRewriter(&out)
-	if _, err := rw.Write([]byte(dump)); err != nil {
-		t.Fatal(err)
-	}
-	if err := rw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if out.String() != want {
-		t.Fatal(diffLines(out.String(), want))
+	for _, size := range []int{1, 13, len(dump)} {
+		var out bytes.Buffer
+		rw := newDefinerRewriter(&out)
+		for i := 0; i < len(dump); i += size {
+			if _, err := rw.Write([]byte(dump[i:min(i+size, len(dump))])); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := rw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if out.String() != want {
+			t.Fatalf("written %d at a time:\n%s", size, diffLines(out.String(), want))
+		}
 	}
 }
 
