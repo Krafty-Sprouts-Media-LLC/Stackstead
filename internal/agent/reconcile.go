@@ -188,6 +188,8 @@ type Reconciler struct {
 	importHeld map[string]bool
 	ended      leaseEnded
 	endedPast  []leaseEnded // earlier ended moves, newest first, under leaseMu
+	// healAfterUndo asks for a heal once leaseMu is let go (#1397 item 4).
+	healAfterUndo bool
 	// leaseDamaged is why the lease on disk could not be read, and
 	// damagedHeld the parts kept stopped for it until a move's undo or
 	// "move end" (movedamaged.go), both under mu; nil held until the first
