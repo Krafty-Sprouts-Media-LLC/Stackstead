@@ -453,6 +453,11 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 			}
 			linked[ids[y.Name]] = true
 			apps[ids[x.Name]] = cmp.Or(named, y.MySQL.Database)
+			if databases.NamesWordPress(drop) {
+				if err := databases.MarkWordPressNames(ctx, tx, ids[y.Name], ids[x.Name]); err != nil {
+					return actions.Result{}, err
+				}
+			}
 		}
 		src := databases.ImportSource{Engine: y.Engine, Line: y.Version, Moving: y.MySQL.Moving, DataVolume: y.MySQL.DataVolume, Project: p.project, Database: y.MySQL.Database}
 		if err := databases.QueueImport(ctx, tx, c.WorkspaceID, ids[y.Name], src, apps, c.Actor.Label); err != nil {

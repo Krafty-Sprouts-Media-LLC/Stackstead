@@ -318,9 +318,9 @@ func PlanConvert(ctx context.Context, q db.Querier, box *secrets.Box, ws uuid.UU
 					a.Names = append(a.Names, m)
 				}
 			}
+			// WordPress's names are filled for any image once the conversion
+			// marks the link (#1618).
 			switch {
-			case slices.Contains(wordpress, n) && imageBase(image) != "wordpress":
-				refuse("%s's variable %s names %s, but Stackstead fills the WordPress names only for the wordpress image. Change it, then try again.", name, n, part.Name)
 			case slices.Contains(laravel, n) && byApp[app]["DB_CONNECTION"] != "mysql" && byApp[app]["DB_CONNECTION"] != "mariadb":
 				refuse("%s's variable %s names %s, but Stackstead fills DB_HOST and its family only with DB_CONNECTION set to mysql or mariadb. Set it, then try again.", name, n, part.Name)
 			}
@@ -557,11 +557,13 @@ func LinkKept(ctx context.Context, q db.Querier, box *secrets.Box, ws, dbID, app
 
 // ConvertVariables are the ids of app's own variables a conversion
 // replaces: every name of each family (DATABASE_URL, MYSQL_*, WORDPRESS_DB_*,
-// DB_*) of which one names the old part. The link fills them anew.
-func ConvertVariables(ctx context.Context, q db.Querier, box *secrets.Box, ws, env, app uuid.UUID, partName string) ([]uuid.UUID, error) {
+// DB_*) of which one names the old part. The link fills them anew; wordpress
+// says WordPress's names were among them, so it fills those for any image
+// (#1618).
+func ConvertVariables(ctx context.Context, q db.Querier, box *secrets.Box, ws, env, app uuid.UUID, partName string) (ids []uuid.UUID, wordpress bool, err error) {
 	vals, err := variables.EnvValues(ctx, q, box, ws, env)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	families := map[string]bool{}
 	for _, v := range vals {
@@ -571,11 +573,12 @@ func ConvertVariables(ctx context.Context, q db.Querier, box *secrets.Box, ws, e
 			}
 		}
 	}
-	var out []uuid.UUID
+	var names []string
 	for _, v := range vals {
 		if v.ServiceID != nil && *v.ServiceID == app && families[v.Name] {
-			out = append(out, v.ID)
+			ids = append(ids, v.ID)
+			names = append(names, v.Name)
 		}
 	}
-	return out, nil
+	return ids, NamesWordPress(names), nil
 }
