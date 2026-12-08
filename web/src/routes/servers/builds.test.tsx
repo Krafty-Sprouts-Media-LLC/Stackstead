@@ -172,6 +172,13 @@ describe("a server's Settings", () => {
 		expect(calls.find((c) => c.path.endsWith('/control-apps'))?.body).toEqual({ on: true })
 	})
 
+	it('an instance admin who is only a developer here is not offered the switch the action refuses (#1462)', async () => {
+		api('developer', { ...SERVER, controlMachine: true, controlApps: false })
+		renderAt('/w1/servers/sv1/settings?sec=security')
+		const panel = await screen.findByRole('region', { name: 'Security' })
+		expect(within(panel).queryByRole('switch', { name: 'Apps on this machine' })).not.toBeInTheDocument()
+	})
+
 	it('any other server has no such line', async () => {
 		api('owner')
 		renderAt('/w1/servers/sv1/settings?sec=security')

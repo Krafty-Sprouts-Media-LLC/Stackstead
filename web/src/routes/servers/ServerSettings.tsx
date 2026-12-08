@@ -171,9 +171,14 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 						label: 'Apps on this machine',
 						type: 'switch',
 						value: !!s.controlApps,
-						readonly: instanceAdmin ? undefined : 'Only an instance admin allows apps here.',
+						// The action needs both (#1462 item 2): never offered and then refused.
+						readonly: !instanceAdmin
+							? 'Only an instance admin allows apps here.'
+							: !admin
+								? 'Only an instance admin who is also an admin of this workspace allows apps here.'
+								: undefined,
 						apply: 'now',
-						tip: 'The control server runs on this machine. An app deployed here is built and run beside it and everything it keeps, so deploys are refused until an instance admin allows them. Off stops new deploys; apps already here keep running.',
+						tip: 'The control server runs on this machine. An app deployed here is built and run beside it and everything it keeps, so deploys are refused until an instance admin allows them. Off refuses every deploy here, restarts with new variables, limit changes and rollbacks too; apps already here keep running.',
 						save: async (v) => {
 							await api(`${path}/control-apps`, { method: 'PUT', body: { on: !!v } })
 							await refresh()
