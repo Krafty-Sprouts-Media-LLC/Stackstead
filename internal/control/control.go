@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
@@ -32,6 +33,12 @@ type Address struct {
 	// on the helper port, unless the person fixed it in the environment.
 	helperPort  string // the helper port, as in the configured helper address
 	helperFixed string // the helper address set by hand; it never moves
+
+	// next numbers each address change under the instance row's lock, so
+	// the numbers follow the commit order; applied is the newest set in
+	// memory. Two changes at once never leave the older in place (#47).
+	next    atomic.Uint64
+	applied uint64 // under mu
 }
 
 // Load reads the stored addresses, seeding them from configured (the
@@ -266,10 +273,16 @@ func (a *Address) urlFor(host string) string {
 	return u.String()
 }
 
-func (a *Address) set(hosts []string) {
+// setAt sets hosts from the change numbered seq, unless a newer change
+// was set already; it says whether it set them.
+func (a *Address) setAt(seq uint64, hosts []string) bool {
 	a.mu.Lock()
-	a.hosts = hosts
-	a.mu.Unlock()
+	defer a.mu.Unlock()
+	if seq <= a.applied {
+		return false
+	}
+	a.applied, a.hosts = seq, hosts
+	return true
 }
 
 // Resolver looks up a name's addresses (net.DefaultResolver satisfies it).
@@ -385,6 +398,8 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			if err := tx.QueryRow(ctx, `select public_hosts from instance where id = 1 for update`).Scan(&cur); err != nil {
 				return actions.Result{}, err
 			}
+			// Numbered under the row lock, so in commit order (#47).
+			seq := d.Address.next.Add(1)
 			old := d.Address.Primary()
 			if len(cur) > 0 {
 				old = cur[0]
@@ -417,7 +432,9 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 					TargetKind: "control", TargetID: host,
 				},
 				AfterCommit: func() {
-					d.Address.set(hosts)
+					if !d.Address.setAt(seq, hosts) {
+						return // a newer change is in place already
+					}
 					if d.OnMoved != nil {
 						d.OnMoved()
 					}
