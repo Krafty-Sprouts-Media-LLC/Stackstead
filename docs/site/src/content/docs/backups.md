@@ -69,6 +69,8 @@ Files are copied while the app runs. That is fine for uploads and media. If an a
 
 - If the database does not start from the copied files, load the dump into a fresh one: `psql -U postgres -f stackstead-dump.sql postgres`. Lines that re-create a role or database the fresh one already has fail harmlessly.
 - Each database in the dump is whole on its own; two databases are not taken at the same instant.
+- **TimescaleDB needs two extra steps.** A dump of a database with hypertables does not load with plain `psql` alone. In the fresh database, create the extension at the same version first, run `SELECT timescaledb_pre_restore();`, load the dump, then run `SELECT timescaledb_post_restore();`. A different extension version can fail to load. The copied files are not affected: this only matters when you load the dump by hand.
+- **A dump from a recent PostgreSQL minor version (17.6 and later, and the matching fixes in older lines) starts with `\restrict` lines.** An older `psql` cannot read them and prints errors. Load the dump with a `psql` of the same release or newer, or delete the `\restrict` and `\unrestrict` lines first.
 - The rest is as for MySQL above: a failed dump fails the backup, a stopped part is copied as files, and a helper older than 1.11.0 copies without a dump.
 
 **MariaDB and MySQL databases Stackstead runs** are backed up by a dump in one transaction, counted as it streams (tables, views, routines, triggers, events), and stored as the restore point. A restore loads it into a fresh copy, makes your apps' users again and reads every table.
