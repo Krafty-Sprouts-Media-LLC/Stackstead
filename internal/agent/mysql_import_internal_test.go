@@ -59,6 +59,47 @@ func TestDefinerRewriter(t *testing.T) {
 	}
 }
 
+// TestDefinerRewriterDropsNoAutoCreateUser: a MySQL 5.7 dump sets
+// NO_AUTO_CREATE_USER before each routine, which MySQL 8 refuses
+// (#1442 item 1). It comes out of the sql_mode lines, commas kept
+// right, and nowhere else: row data that names it is left alone.
+func TestDefinerRewriterDropsNoAutoCreateUser(t *testing.T) {
+	dump := strings.Join([]string{
+		"USE `shop`;",
+		"INSERT INTO `notes` VALUES (1,'SET sql_mode = NO_AUTO_CREATE_USER');",
+		"/*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION' */ ;",
+		"/*!50003 SET sql_mode              = 'NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION' */ ;",
+		"/*!50003 SET sql_mode              = 'STRICT_TRANS_TABLES,NO_AUTO_CREATE_USER' */ ;",
+		"/*!50003 SET sql_mode              = 'NO_AUTO_CREATE_USER' */ ;",
+		"SET @@SESSION.sql_mode = 'NO_AUTO_CREATE_USER,STRICT_ALL_TABLES';",
+		"DELIMITER ;;",
+		"CREATE DEFINER=`root`@`localhost` PROCEDURE `p`()",
+		"BEGIN",
+		"SET sql_mode = 'NO_AUTO_CREATE_USER';",
+		"END ;;",
+		"DELIMITER ;",
+	}, "\n") + "\n"
+	want := strings.NewReplacer(
+		"'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION'", "'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION'",
+		"'NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION'", "'NO_ENGINE_SUBSTITUTION'",
+		"'STRICT_TRANS_TABLES,NO_AUTO_CREATE_USER'", "'STRICT_TRANS_TABLES'",
+		"= 'NO_AUTO_CREATE_USER' */", "= '' */",
+		"'NO_AUTO_CREATE_USER,STRICT_ALL_TABLES'", "'STRICT_ALL_TABLES'",
+		"CREATE DEFINER=`root`@`localhost`", "CREATE DEFINER=`shop_owner`@`%`",
+	).Replace(dump)
+	var out bytes.Buffer
+	rw := newDefinerRewriter(&out)
+	if _, err := rw.Write([]byte(dump)); err != nil {
+		t.Fatal(err)
+	}
+	if err := rw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != want {
+		t.Fatal(diffLines(out.String(), want))
+	}
+}
+
 func diffLines(got, want string) string {
 	g, w := strings.Split(got, "\n"), strings.Split(want, "\n")
 	for i := range max(len(g), len(w)) {
