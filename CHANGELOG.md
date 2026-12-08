@@ -5,6 +5,32 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
+## [1.11.2] - 2026-12-08
+
+Fixes for new servers, moving apps, old MySQL dumps and helper updates. Update with the **Update** button; helpers update themselves. Several fixes run in the helper, so let every server's helper update too.
+
+### Servers and deploys
+- **A new server's first deploy from Git builds** ([#1612](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1612)). A server that had just joined was never sent its build limits, so its first build said "This server is not set up for builds yet" until something else changed. It is now sent them as soon as its helper reports in.
+- **The helper never updates, or goes back to its previous version, while a move holds its server** ([#1408](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1408)). An update rollout sets such a server aside and tries it again after the move, without counting it as a failed update ([#1601](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1601)). A server's Activity says "Updated the helper" once the helper has the new version, not when it is sent.
+- **Two control server address changes made at once** leave the newer one in place ([#47](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/47)).
+- **A part kept after a conversion** is left out of the deploy dialog's checks and its Activity ([#1563](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1563)).
+
+### Moving an app
+- **The disk check counts the data's real size** ([#1395](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1395)). It counted what each backup added to the storage, compressed and only what had changed, so 100 GB of data could pass as 1 GB. Backups now record what they read. Until an app has a backup from an updated helper, and for databases (whose backups are smaller than the restored database), the check says the data may need more room.
+- **A backup storage at `0.0.0.0`, `::`, or a name that leads back to the old server** counts as on the old server, and is refused for the move.
+- **No new database can be added to a part while its app moves** ([#1397](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1397)): it would have been left behind on the old server.
+- **`stackstead-agent move end` with the helper stopped** says where to read why: `journalctl -u stackstead-agent`.
+
+### Databases and backups
+- **A MySQL 5.7 dump imports into MySQL 8.4** ([#1442](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1442)). Its routines name `NO_AUTO_CREATE_USER`, which MySQL 8 refuses; the import takes it out. Your data and the routines' bodies are not changed.
+- **An owner's word lets an old part's hold go** after an undone conversion ([#1574](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1574)).
+- The backups guide says where a Bitnami MariaDB or MySQL dump is written.
+
+### Smaller fixes
+- Wording, screen and test follow-ups from #1452, #1455, #1462, #1493, #1494 and #1508, among them: the pgvector confirm says PostgreSQL's minor version can change, `install-cli.sh` installs nothing when cut off, and an invitation's email is sent even if the page closes.
+
+One migration: `backup_runs` gets a `source_bytes` column (instant, no downtime).
+
 ## [1.11.1] - 2026-12-08
 
 **Make it a managed database** in the dashboard, and fixes for moves, conversions and backups that keep data safe. Update with the **Update** button; helpers update themselves. Several fixes below run in the helper, so let every server's helper update.
