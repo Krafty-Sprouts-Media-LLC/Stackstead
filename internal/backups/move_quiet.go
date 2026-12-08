@@ -304,13 +304,14 @@ func (d *Deps) undoQuiet(ctx context.Context, m move, why string) string {
 		if err == nil && res.OK {
 			return m.fromName + " is giving the writes back; Stackstead asks again until it says it is done."
 		}
-		if err == nil && !res.OK && res.Message != "" && res.MoveQuiet != nil {
+		if q := res.MoveQuiet; err == nil && !res.OK && res.Message != "" && q != nil && (q.NotQuiet != "" || q.Committed || q.EndedByHand != nil) {
 			// A answered and refused, with its reason (a damaged record, a
 			// committed move): that is said, never "did not answer"
 			// (#1527 item 1); a committed move has nothing to give back,
 			// so asking again changes nothing. Only A's helper answers with
-			// its quiet-time state; "not connected" and the like come without.
-			if res.MoveQuiet != nil && res.MoveQuiet.Committed {
+			// its quiet-time state; "not connected" and the like come without,
+			// and a passing disk error has no reason set, so it is tried again.
+			if q.Committed {
 				return m.fromName + " says the move was committed: the app runs on " + m.toName + ", so nothing there is given back."
 			}
 			return m.fromName + " refused to end the quiet time: " + strings.TrimSuffix(res.Message, ".") + ". Stackstead asks again until it does."
@@ -434,7 +435,8 @@ func (d *Deps) undoAgain(ctx context.Context, id uuid.UUID) {
 		why = "The copy on " + on + " was kept."
 	}
 	// Why the move ended, without what putBack added about A.
-	for _, left := range []string{" " + m.fromName + " did not answer;", " " + m.fromName + " is giving the writes back;"} {
+	for _, left := range []string{" " + m.fromName + " did not answer;", " " + m.fromName + " is giving the writes back;",
+		" " + m.fromName + " refused to end the quiet time:", " " + m.fromName + " says the move was committed:"} {
 		why, _, _ = strings.Cut(why, left)
 	}
 	res, err := d.quietJob(ctx, m.from, proto.MoveQuietJob{MoveID: id.String(), Op: proto.MoveQuietUndo, Why: why})

@@ -31,7 +31,7 @@ func TestMoveUndoRefusedSaysAsReason(t *testing.T) {
 					return proto.JobResult{ID: j.ID, OK: true, MoveQuiet: &proto.MoveQuietResult{NotQuiet: "the lease ran out at 03:20"}}, true
 				case proto.MoveQuietUndo:
 					return proto.JobResult{ID: j.ID, OK: false, Message: "This server's move record is damaged.",
-						MoveQuiet: &proto.MoveQuietResult{Committed: c.committed}}, true
+						MoveQuiet: &proto.MoveQuietResult{Committed: c.committed, NotQuiet: "This server's move record is damaged."}}, true
 				}
 				return proto.JobResult{}, false
 			})
