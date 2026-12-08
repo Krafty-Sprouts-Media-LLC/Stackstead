@@ -80,9 +80,9 @@ func TestDeployToTheControlMachineNeedsAnAdminsWord(t *testing.T) {
 // A push to an environment on the control machine, not allowed, is said in
 // the push's outcome, and the push's other environments still deploy.
 func TestPushToTheControlMachineIsSaidAndTheRestDeploys(t *testing.T) {
-	var control uuid.UUID
+	var control, control2 uuid.UUID
 	g := setupGit(t, func(d *deploys.EngineDeps) {
-		d.ControlMachine = func(id uuid.UUID) bool { return id == control }
+		d.ControlMachine = func(id uuid.UUID) bool { return id == control || id == control2 }
 	})
 	ctx := context.Background()
 	// Staging runs on the control server's own machine; production does not.
@@ -126,6 +126,23 @@ func TestPushToTheControlMachineIsSaidAndTheRestDeploys(t *testing.T) {
 	_, outcome = g.onPush(t, "d-3", push(commit('c')))
 	if n := strings.Count(outcome, "is the machine the control server itself runs on"); n != 1 {
 		t.Fatalf("the refusal is said %d times: %q", n, outcome)
+	}
+	// A second marked machine: each refusal is named, once each (review of
+	// #1585: the test before passed with the old first-refusal-only code).
+	control2 = uuid.Must(uuid.NewV7())
+	if _, err := g.pool.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'control-02')`, control2, g.ws); err != nil {
+		t.Fatal(err)
+	}
+	other := g.environment(t, "other", "main")
+	if _, err := g.pool.Exec(ctx, `update environments set server_id = $2 where id = $1`, other, control2); err != nil {
+		t.Fatal(err)
+	}
+	g.fromGit(t, g.service(t, other, "other-app"), nil)
+	_, outcome = g.onPush(t, "d-4", push(commit('d')))
+	for _, name := range []string{"control-01 is the machine", "control-02 is the machine"} {
+		if n := strings.Count(outcome, name); n != 1 {
+			t.Fatalf("%q is said %d times: %q", name, n, outcome)
+		}
 	}
 }
 
