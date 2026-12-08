@@ -7,6 +7,7 @@
 package backups_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"strings"
@@ -676,5 +677,29 @@ func TestOwnerEndsAWritableRetryTheSheetSaysIt(t *testing.T) {
 	}
 	if _, err := c.reg.Execute(ctx, "database.convert.writable_done", actions.Call{Actor: owner, WorkspaceID: c.ws, Input: raw}); err == nil {
 		t.Fatal("ended a retry that was not waiting")
+	}
+}
+
+// #1463 item 25: an app already held stopped before the conversion stays
+// stopped after it, whether it passes or is undone; the others start.
+func TestConvertLeavesAnAppStoppedOnPurposeStopped(t *testing.T) {
+	for _, failOn := range []string{"", "move"} {
+		t.Run(cmp.Or(failOn, "passes"), func(t *testing.T) {
+			c := newConvertWorld(t)
+			ctx := context.Background()
+			c.failOn = failOn
+			if _, err := c.pool.Exec(ctx, `update services set live_settings = live_settings || '{"paused": true}' where id = $1`, c.site); err != nil {
+				t.Fatal(err)
+			}
+			st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+			c.d.RunConvert(ctx, st)
+			state, reason := c.run(t)
+			if (failOn == "" && state != "passed") || (failOn != "" && state != "failed") {
+				t.Fatalf("%s: %s", state, reason)
+			}
+			if !c.paused(t, c.site) {
+				t.Fatal("the app stopped on purpose before the conversion was started again")
+			}
+		})
 	}
 }
