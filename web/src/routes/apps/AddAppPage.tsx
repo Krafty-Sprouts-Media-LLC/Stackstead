@@ -812,7 +812,11 @@ function Choose({
 						<Pick
 							label="Compose file it reads"
 							value={proposal.composeFile ?? ''}
-							options={(proposal.composeFiles ?? []).map((f) => [f, f])}
+							// With none read (the Dockerfile was used), that is the choice shown (#1622).
+							options={[
+								...(proposal.composeFile ? [] : [['', 'None: the Dockerfile'] as [string, string]]),
+								...(proposal.composeFiles ?? []).map((f): [string, string] => [f, f]),
+							]}
 							onChange={onComposeFile}
 							disabled={!!reading}
 							className="font-mono"

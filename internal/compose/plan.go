@@ -140,6 +140,10 @@ type Options struct {
 	// FromRepo plans a file read from its repository (Add an app): a
 	// service with build: is built from that repository.
 	FromRepo bool
+	// RepoDir is the folder of the repository the file sits in ("" for the
+	// top): a build's paths are relative to the file, and are given back
+	// relative to the repository (#1622).
+	RepoDir string
 	// StripDokploy removes Dokploy's own network (dokploy-network) and its
 	// proxy labels (traefik.*) before planning.
 	StripDokploy bool
@@ -195,7 +199,7 @@ func healthWindow(hc *types.HealthCheckConfig) time.Duration {
 
 // repoBuild is a build: as paths inside the repository the file came from;
 // false when its context is elsewhere (an address, or outside the folder).
-func repoBuild(dir string, b *types.BuildConfig) (*PlannedBuild, bool) {
+func repoBuild(dir, repoDir string, b *types.BuildConfig) (*PlannedBuild, bool) {
 	c := b.Context
 	if c == "" {
 		c = "."
@@ -211,6 +215,9 @@ func repoBuild(dir string, b *types.BuildConfig) (*PlannedBuild, bool) {
 		c = rel
 	}
 	c = filepath.ToSlash(filepath.Clean(c))
+	if repoDir != "" && repoDir != "." && !strings.HasPrefix(c, "/") {
+		c = path.Join(repoDir, c)
+	}
 	if c == ".." || strings.HasPrefix(c, "../") {
 		return nil, false
 	}
@@ -433,7 +440,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		}
 		var build *PlannedBuild
 		if opt.FromRepo && sc.Build != nil {
-			b, ok := repoBuild(dir, sc.Build)
+			b, ok := repoBuild(dir, opt.RepoDir, sc.Build)
 			if !ok {
 				p.note(Unsupported, "%s: builds from another repository (%s). Add that repository as its own app.", n, sc.Build.Context)
 				continue
