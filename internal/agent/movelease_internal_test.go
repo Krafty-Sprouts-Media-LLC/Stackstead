@@ -679,3 +679,19 @@ func TestUndoOfACommittedMoveWhileAnotherHoldsTheLease(t *testing.T) {
 		t.Fatalf("a repeated commit of m1 while m2 is armed: %+v %+v", res, res.MoveQuiet)
 	}
 }
+
+// #1467 item 11: a Redis restart after the last renewal tick, with the
+// commit before the next tick, is seen by the commit itself: refused, never
+// committed over.
+func TestCommitLooksAtRedisItself(t *testing.T) {
+	w := newLeaseWorld(t)
+	w.arm()
+	if res := w.job(proto.MoveQuietDisarm, proto.MoveQuietJob{}); !res.MoveQuiet.Disarmed {
+		t.Fatalf("disarm: %+v", res.MoveQuiet)
+	}
+	w.d.runID = "run-2" // restarted, and no tick has run since
+	res := w.job(proto.MoveQuietCommit, proto.MoveQuietJob{})
+	if res.OK || res.MoveQuiet.Committed || !strings.Contains(res.MoveQuiet.NotQuiet, "restarted") || w.r.lease.committed() {
+		t.Fatalf("commit right after a restart: %+v %+v", res, res.MoveQuiet)
+	}
+}

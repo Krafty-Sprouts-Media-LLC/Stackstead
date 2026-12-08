@@ -533,6 +533,15 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 		case !l.disarmed():
 			return fail("The quiet time here was not disarmed, so the move cannot be committed.")
 		default:
+			// Redis is looked at once more, right before the commit (#1467
+			// item 11): a restart inside the last renewal tick would
+			// otherwise be committed over, its writes on A lost.
+			r.renewPauses(ctx, ex, pauseLong)
+			if l.Lapse != "" {
+				_ = r.saveLease()
+				out.NotQuiet = l.Lapse
+				return fail("The quiet time here lapsed (" + strings.TrimSuffix(l.Lapse, ".") + "), so the move cannot be committed.")
+			}
 			// Written before it is answered: from here the helper never undoes.
 			l.Committed = r.Now()
 			if err := r.saveLease(); err != nil {
