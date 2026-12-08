@@ -29,9 +29,12 @@ func pgPartSection(t *testing.T) string {
 	return sec
 }
 
+// Only the function names and key terms are pinned, not whole sentences.
+// The order was tried on a real timescale/timescaledb image: the steps run in
+// the app's own database, created first, as one session or separate ones.
 func TestBackupsGuideSaysTimescaleNeedsRestoreSteps(t *testing.T) {
 	sec := pgPartSection(t)
-	for _, want := range []string{"timescaledb_pre_restore()", "timescaledb_post_restore()", "same version"} {
+	for _, want := range []string{"TimescaleDB, a PostgreSQL add-on", "timescaledb_pre_restore()", "timescaledb_post_restore()", "CREATE DATABASE", `\connect`, "same version"} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("the PostgreSQL app part section does not mention %q", want)
 		}
