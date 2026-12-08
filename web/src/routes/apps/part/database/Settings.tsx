@@ -329,7 +329,6 @@ export function newerLine(a: string, b: string): boolean {
 	return am > bm || (am === bm && an > bn)
 }
 
-/** The major version: owners pick one and try it on a copy; others read it. */
 /** pgvector: On, or Off with Turn on for owners and admins (database.pgvector.on, #1453). */
 function PGVectorControl({ c, admin }: { c: DatabaseCtx; admin: boolean }) {
 	const refresh = useRefreshService()
@@ -347,7 +346,7 @@ function PGVectorControl({ c, admin }: { c: DatabaseCtx; admin: boolean }) {
 				onOpenChange={setAsking}
 				destructive={false}
 				title={`Turn on pgvector in ${c.s.name}?`}
-				desc={`${c.s.name} restarts once on pgvector’s image of PostgreSQL ${c.d.version}, after a snapshot; its data stays as it is. If it does not start, it runs as it did. It can’t be turned off after.`}
+				desc={`${c.s.name} restarts once on pgvector’s image of PostgreSQL ${c.d.version}, after a snapshot; its data stays as it is. The minor version of PostgreSQL ${c.d.version} can change too, as pgvector’s image sets its own. If it does not start, it runs as it did. It can’t be turned off after.`}
 				action="Turn on"
 				onConfirm={async () => {
 					await api(`/api/v1/workspaces/${c.w.id}/databases/${c.s.id}/pgvector`, { method: 'POST' })
@@ -359,6 +358,7 @@ function PGVectorControl({ c, admin }: { c: DatabaseCtx; admin: boolean }) {
 	)
 }
 
+/** The major version: owners pick one and try it on a copy; others read it. */
 function VersionControl({ c }: { c: DatabaseCtx }) {
 	const owner = c.w.role === 'owner'
 	// MariaDB moves up to a newer line, never down (#96); PostgreSQL between majors.

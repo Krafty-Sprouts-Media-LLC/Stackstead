@@ -327,3 +327,43 @@ func TestRedisNoevictionNearTheLimitAsks(t *testing.T) {
 		t.Fatalf("noeviction near the limit = %v", err)
 	}
 }
+
+// #1494 item 14, the edge: a lower limit asks from 90% of the new limit and
+// not before (89% of 100 MB goes through; 90% asks).
+func TestRedisNearBoundaryIsNinetyPercent(t *testing.T) {
+	f, _, rd := redisWorld(t, 89<<20)
+	if _, err := f.call(owner, "database.redis.settings", map[string]any{"databaseId": rd, "maxmemoryBytes": 100 << 20}); err != nil {
+		t.Fatalf("89%% of the new limit = %v", err)
+	}
+	f2, _, rd2 := redisWorld(t, 90<<20)
+	_, err := f2.call(owner, "database.redis.settings", map[string]any{"databaseId": rd2, "maxmemoryBytes": 100 << 20})
+	if err == nil || !strings.HasSuffix(err.Error(), deploys.RedisConfirmWords) {
+		t.Fatalf("90%% of the new limit = %v", err)
+	}
+}
+
+// #1494 item 15, the quiet cases: staying on noeviction with a higher limit,
+// or changing only how it keeps data, asks nothing about a full Redis.
+func TestRedisChangesThatDoNotFillItAskNothing(t *testing.T) {
+	f, _, rd := redisWorld(t, 500<<20)
+	if _, err := f.call(owner, "database.redis.settings", map[string]any{"databaseId": rd, "policy": "noeviction", "maxmemoryBytes": 768 << 20}); err != nil {
+		t.Fatalf("noeviction to noeviction near the limit = %v", err)
+	}
+	f2, _, rd2 := redisWorld(t, 500<<20)
+	if _, err := f2.call(owner, "database.redis.settings", map[string]any{"databaseId": rd2, "persistence": "aof"}); err != nil {
+		t.Fatalf("a persistence-only change = %v", err)
+	}
+}
+
+// #1494 item 13: a reading 3 to 15 minutes old is no reading any more (it
+// was one before the window went from 15 to 3 minutes).
+func TestRedisFiveMinuteOldReadingCountsAsUnknown(t *testing.T) {
+	f, _, rd := redisWorld(t, 500<<20)
+	if _, err := f.pool.Exec(context.Background(), `update database_samples set at = now() - interval '5 minutes' where service_id = $1`, rd); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.call(owner, "database.redis.settings", map[string]any{"databaseId": rd, "maxmemoryBytes": 64 << 20})
+	if err == nil || !strings.Contains(err.Error(), "has not read how much cache holds in the last 3 minutes") {
+		t.Fatalf("a 5 minute old reading = %v", err)
+	}
+}
