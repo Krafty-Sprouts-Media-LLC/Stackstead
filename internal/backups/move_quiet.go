@@ -243,6 +243,13 @@ func (d *Deps) keepLease(m move) {
 			if ctx.Err() != nil {
 				return
 			}
+			if err == nil && !res.OK && res.MoveQuiet != nil && res.MoveQuiet.NotQuiet != "" {
+				// A answered and refused the renewal because it is not quiet
+				// for this move (a damaged record, its lease ended): that is
+				// not "unreachable", and the move is put back at once rather
+				// than copying on until Still stops it (#1527 item 2).
+				res.OK, res.MoveQuiet.Quiet = true, false
+			}
 			if err != nil || !res.OK || res.MoveQuiet == nil {
 				// A that can't be reached ends the lease by itself when a
 				// renewal is late; its next answer then says so.
@@ -296,6 +303,18 @@ func (d *Deps) undoQuiet(ctx context.Context, m move, why string) string {
 		}
 		if err == nil && res.OK {
 			return m.fromName + " is giving the writes back; Stackstead asks again until it says it is done."
+		}
+		if q := res.MoveQuiet; err == nil && !res.OK && res.Message != "" && q != nil && (q.NotQuiet != "" || q.Committed || q.EndedByHand != nil) {
+			// A answered and refused, with its reason (a damaged record, a
+			// committed move): that is said, never "did not answer"
+			// (#1527 item 1); a committed move has nothing to give back,
+			// so asking again changes nothing. Only A's helper answers with
+			// its quiet-time state; "not connected" and the like come without,
+			// and a passing disk error has no reason set, so it is tried again.
+			if q.Committed {
+				return m.fromName + " says the move was committed: the app runs on " + m.toName + ", so nothing there is given back."
+			}
+			return m.fromName + " refused to end the quiet time: " + strings.TrimSuffix(res.Message, ".") + ". Stackstead asks again until it does."
 		}
 		d.logf("backups: move %s: ending the quiet time on %s: %v %s", m.id, m.fromName, err, res.Message)
 		if try < 2 {
@@ -416,7 +435,8 @@ func (d *Deps) undoAgain(ctx context.Context, id uuid.UUID) {
 		why = "The copy on " + on + " was kept."
 	}
 	// Why the move ended, without what putBack added about A.
-	for _, left := range []string{" " + m.fromName + " did not answer;", " " + m.fromName + " is giving the writes back;"} {
+	for _, left := range []string{" " + m.fromName + " did not answer;", " " + m.fromName + " is giving the writes back;",
+		" " + m.fromName + " refused to end the quiet time:", " " + m.fromName + " says the move was committed:"} {
 		why, _, _ = strings.Cut(why, left)
 	}
 	res, err := d.quietJob(ctx, m.from, proto.MoveQuietJob{MoveID: id.String(), Op: proto.MoveQuietUndo, Why: why})
