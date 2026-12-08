@@ -173,12 +173,14 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			// named is the one the app is given if the import finds data.
 			mysqlApps := map[string]map[string]string{} // database -> app -> its database
 			wpNames := map[string]map[string]bool{}     // database -> app -> it named it with WORDPRESS_DB_* (#1618)
+			lvNames := map[string]map[string]bool{}     // database -> app -> it named it with Laravel's DB_* (#1621)
 			for _, d := range p.Databases {
 				if _, ok := managed[d.Name]; !ok || !proto.MySQLLike(d.Engine) {
 					continue
 				}
 				mysqlApps[d.Name] = map[string]string{}
 				wpNames[d.Name] = map[string]bool{}
+				lvNames[d.Name] = map[string]bool{}
 				for i := range p.Services {
 					ps := &p.Services[i]
 					if _, isDB := managed[ps.Name]; isDB {
@@ -195,6 +197,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 					ps.Vars = slices.DeleteFunc(ps.Vars, func(v PlannedVar) bool { return slices.Contains(drop, v.Name) })
 					mysqlApps[d.Name][ps.Name] = cmp.Or(named, d.Database)
 					wpNames[d.Name][ps.Name] = databases.NamesWordPress(drop)
+					lvNames[d.Name][ps.Name] = databases.NamesLaravel(drop)
 				}
 			}
 			groups, err := makeGroups(ctx, tx, c.WorkspaceID, env.ID, p.Groups)
@@ -251,6 +254,11 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 					}
 					if wpNames[d.Name][app] {
 						if err := databases.MarkWordPressNames(ctx, tx, ids[d.Name], ids[app]); err != nil {
+							return actions.Result{}, err
+						}
+					}
+					if lvNames[d.Name][app] {
+						if err := databases.MarkLaravelNames(ctx, tx, ids[d.Name], ids[app]); err != nil {
 							return actions.Result{}, err
 						}
 					}

@@ -320,10 +320,7 @@ func PlanConvert(ctx context.Context, q db.Querier, box *secrets.Box, ws uuid.UU
 			}
 			// WordPress's names are filled for any image once the conversion
 			// marks the link (#1618).
-			switch {
-			case slices.Contains(laravel, n) && byApp[app]["DB_CONNECTION"] != "mysql" && byApp[app]["DB_CONNECTION"] != "mariadb":
-				refuse("%s's variable %s names %s, but Stackstead fills DB_HOST and its family only with DB_CONNECTION set to mysql or mariadb. Set it, then try again.", name, n, part.Name)
-			}
+			// Laravel's too, with DB_CONNECTION when the app does not set it (#1621).
 		}
 		slices.Sort(a.Names)
 		a.Database = databaseNamed(byApp[app])
@@ -559,11 +556,11 @@ func LinkKept(ctx context.Context, q db.Querier, box *secrets.Box, ws, dbID, app
 // replaces: every name of each family (DATABASE_URL, MYSQL_*, WORDPRESS_DB_*,
 // DB_*) of which one names the old part. The link fills them anew; wordpress
 // says WordPress's names were among them, so it fills those for any image
-// (#1618).
-func ConvertVariables(ctx context.Context, q db.Querier, box *secrets.Box, ws, env, app uuid.UUID, partName string) (ids []uuid.UUID, wordpress bool, err error) {
+// (#1618). laravel says the same of Laravel's (#1621).
+func ConvertVariables(ctx context.Context, q db.Querier, box *secrets.Box, ws, env, app uuid.UUID, partName string) (ids []uuid.UUID, wordpress, laravel bool, err error) {
 	vals, err := variables.EnvValues(ctx, q, box, ws, env)
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	families := map[string]bool{}
 	for _, v := range vals {
@@ -580,5 +577,5 @@ func ConvertVariables(ctx context.Context, q db.Querier, box *secrets.Box, ws, e
 			names = append(names, v.Name)
 		}
 	}
-	return ids, NamesWordPress(names), nil
+	return ids, NamesWordPress(names), NamesLaravel(names), nil
 }
