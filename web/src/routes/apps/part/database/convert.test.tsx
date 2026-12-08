@@ -175,3 +175,41 @@ describe('sqlImage', () => {
 			expect(sqlImage(i)).toBe(false)
 	})
 })
+
+describe('an undone run not yet writable (#1541)', () => {
+	const stuck: ConvertRun = {
+		id: 'r1',
+		state: 'failed',
+		step: 4,
+		stepName: 'the copy and the checks',
+		reason: 'shopdb could not be made writable again yet (Access denied)',
+		newName: 'shopdb-managed',
+		startedAt: '2026-12-08T10:00:00Z',
+		endedAt: '2026-12-08T10:05:00Z',
+		keptUntil: null,
+		writableLeft: true,
+	}
+	it('lets an owner say it is writable again, and only an owner', () => {
+		const said: string[] = []
+		const own = convertLine({
+			run: stuck,
+			admin: true,
+			owner: true,
+			open: () => {},
+			writable: () => said.push('yes'),
+		})
+		expect(own.cta).toBe('It is writable again…')
+		expect(String(own.hint)).toMatch(/Access denied/)
+		own.run?.()
+		expect(said).toEqual(['yes'])
+		const adm = convertLine({
+			run: stuck,
+			admin: true,
+			owner: false,
+			open: () => {},
+			writable: () => said.push('no'),
+		})
+		expect(adm.run).toBeUndefined()
+		expect(adm.readonly).toMatch(/owner/)
+	})
+})

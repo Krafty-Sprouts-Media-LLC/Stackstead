@@ -816,6 +816,7 @@ export function AppSettingsPane({
 	const sqlParts = env.services.filter((x) => x.kind !== 'database' && sqlImage(x.image))
 	const convertRuns = useQueries({ queries: sqlParts.map((x) => convertRunQuery(w.id, x.id)) })
 	const [converting, setConverting] = useState<{ id: string; name: string } | null>(null)
+	const [writableAgain, setWritableAgain] = useState<{ id: string; name: string } | null>(null)
 	const convertOf = (id: string) => convertRuns[sqlParts.findIndex((x) => x.id === id)]?.data?.run
 	const slug = p.slug ?? p.id
 	const base = `/${w.id}/apps/${slug}`
@@ -1187,7 +1188,9 @@ export function AppSettingsPane({
 							convertLine({
 								run: convertOf(s.id),
 								admin,
+								owner,
 								open: () => setConverting({ id: s.id, name: s.name }),
+								writable: () => setWritableAgain({ id: s.id, name: s.name }),
 							}),
 						])
 					: []),
@@ -1414,6 +1417,19 @@ export function AppSettingsPane({
 				}}
 			/>
 			{deleteConfirm}
+			<Confirm
+				open={!!writableAgain}
+				onOpenChange={(o) => !o && setWritableAgain(null)}
+				title={`Is ${writableAgain?.name ?? 'it'} writable again?`}
+				desc="Say so only when it runs and its apps can write to it. Stackstead stops trying to make it writable, and it can be made a managed database again. Activity keeps the record."
+				action="It is writable again"
+				destructive={false}
+				onConfirm={async () => {
+					if (!writableAgain) return
+					await api(`${wsPath(w.id)}/services/${writableAgain.id}/convert/writable`, { method: 'POST' })
+					await qc.invalidateQueries({ queryKey: ['convert-run', w.id, writableAgain.id] })
+				}}
+			/>
 			{converting && (
 				<ConvertDialog
 					ws={w.id}

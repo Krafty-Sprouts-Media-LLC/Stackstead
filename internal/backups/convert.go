@@ -487,10 +487,13 @@ func (d *Deps) RetryWritable(ctx context.Context) error {
 		}
 		ws := w.ws
 		save := func(reason string) {
-			q := `update mysql_conversions set detail = $2 where id = $1`
+			// Only while it still waits: an owner who said it is writable
+			// meanwhile (#1541) is never undone by this round (review of #1573).
+			const waiting = ` and coalesce((detail->>'writableLeft')::boolean, false)`
+			q := `update mysql_conversions set detail = $2 where id = $1` + waiting
 			args := []any{w.run, w.det}
 			if reason != "" {
-				q, args = `update mysql_conversions set detail = $2, reason = $3 where id = $1`, append(args, reason)
+				q, args = `update mysql_conversions set detail = $2, reason = $3 where id = $1`+waiting, append(args, reason)
 			}
 			if _, err := d.Pool.Exec(ctx, q, args...); err != nil {
 				errs = append(errs, err)

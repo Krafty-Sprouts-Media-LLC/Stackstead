@@ -53,6 +53,8 @@ export interface ConvertRun {
 	startedAt: string
 	endedAt: string | null
 	keptUntil: string | null
+	/** An undone run whose old part is not writable again yet (#1541). */
+	writableLeft?: boolean
 }
 
 /** A MariaDB or MySQL image the conversion takes, by its last path segment without tag (databases.mysqlImageEngine). */
@@ -78,11 +80,16 @@ const engineWord = (engine: string) => (engine === 'mysql' ? 'MySQL' : 'MariaDB'
 export function convertLine({
 	run,
 	admin,
+	owner = false,
 	open,
+	writable,
 }: {
 	run: ConvertRun | null | undefined
 	admin: boolean
+	owner?: boolean
 	open: () => void
+	/** An owner says the old part is writable again (#1541). */
+	writable?: () => void
 }): Line {
 	const tip =
 		'Managed, Stackstead runs the database itself: it backs it up every night as a dump, tests that the backups restore, and gives each app its own user. Its data is copied over while its apps stop for a few minutes; this part is then kept stopped with its data.'
@@ -121,6 +128,16 @@ export function convertLine({
 			hint: run.keptUntil
 				? `This part is kept stopped with its data. Without restore points it is removed ${when(run.keptUntil)}; with them, it goes with its app.`
 				: 'This part is kept stopped with its data.',
+		}
+	if (run.writableLeft)
+		return {
+			...base,
+			label: 'Writable again',
+			cta: 'It is writable again…',
+			tip: 'Its last conversion was undone, but Stackstead could not let it run and take writes again. Stackstead keeps trying, at most once an hour. If you made it writable yourself (it runs and its apps can write), say so: Stackstead stops trying, and it can be made managed again.',
+			hint: `Not writable again yet: ${run.reason}`,
+			readonly: owner ? undefined : 'An owner says it is writable again.',
+			run: owner ? writable : undefined,
 		}
 	return {
 		...base,
