@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Account, Member, Role } from '@/api/types'
@@ -242,6 +242,24 @@ describe('Settings in the redesign', () => {
 		for (const name of ['General', 'People', 'GitHub', 'Where alerts go', 'Mail'])
 			expect(within(nav).getByRole('button', { name: new RegExp(`^${name}`) })).toBeInTheDocument()
 		expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
+	})
+
+	it('at the end of the page the last group is marked, though its heading never reaches the top', async () => {
+		api('owner', team)
+		renderAt('/w1/settings/account')
+		const nav = await screen.findByRole('navigation', { name: 'Groups' })
+		const main = document.querySelector('main') as HTMLElement
+		Object.defineProperty(main, 'scrollHeight', { configurable: true, value: 2000 })
+		Object.defineProperty(main, 'clientHeight', { configurable: true, value: 800 })
+		Object.defineProperty(main, 'scrollTop', { configurable: true, value: 1200 })
+		// Each group 500px below the last: the last heading stays low on the screen.
+		document.querySelectorAll<HTMLElement>('.s7-sec').forEach((sec, i) => {
+			sec.getBoundingClientRect = () => ({ top: i * 500 - 1200 }) as DOMRect
+		})
+		fireEvent.scroll(main)
+		const groups = within(nav).getAllByRole('button')
+		await waitFor(() => expect(groups.at(-1)).toHaveAttribute('aria-current', 'true'))
+		expect(groups[0]).not.toHaveAttribute('aria-current')
 	})
 
 	it('a non-admin is not offered the control server page', async () => {

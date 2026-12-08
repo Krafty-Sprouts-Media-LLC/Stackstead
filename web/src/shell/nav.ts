@@ -53,6 +53,6 @@ export function pageLabel(path: string): string {
 			new: path.split('/')[3] === 'server' ? 'Add a server' : 'Add an app',
 			settings: 'Settings',
 			control: 'Control server',
-		}[part] ?? 'Page not found'
+		}[part] ?? 'Not found'
 	)
 }
