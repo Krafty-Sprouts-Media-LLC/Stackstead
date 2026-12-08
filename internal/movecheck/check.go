@@ -290,6 +290,11 @@ func (c *Checker) room(ctx context.Context, ws, env, to uuid.UUID, parts []part,
 		r.DiskKnown, r.FreeDisk = true, max(*diskTotal-*diskUsed, 0)
 	}
 	r.Fits = r.NeedMemory <= r.FreeMemory && (!r.DiskKnown || r.NeedDisk <= r.FreeDisk)
+	// Not checked is said, not passed over (#1395 item 3).
+	if !r.DiskKnown && r.NeedDisk > 0 {
+		r.Warnings = append(r.Warnings, "Stackstead does not know yet how much disk "+r.ToName+" has free (its helper has not reported it), so the room for about "+
+			Size(r.NeedDisk)+" of data was not checked. Backups are compressed, so the data may need more. Check "+r.ToName+"'s disk first.")
+	}
 	return nil
 }
 
@@ -407,8 +412,19 @@ func (c *Checker) onServer(ctx context.Context, ws, server uuid.UUID, ip, endpoi
 		return false, nil
 	}
 	serverIP := net.ParseIP(ip)
+	// Reached only on A itself: a loopback address, localhost, or a name
+	// with no dot (a container's name on A's network, "minio:9000"). B
+	// could not read it, and A would hold both copies (#1395 item 2). A
+	// private address may be a storage on a network A and B share, and is
+	// judged as before.
 	if a := net.ParseIP(host); a != nil {
+		if a.IsLoopback() {
+			return true, nil
+		}
 		return serverIP != nil && a.Equal(serverIP), nil
+	}
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || !strings.Contains(host, ".") {
+		return true, nil
 	}
 	var served bool
 	if err := c.Pool.QueryRow(ctx, `select exists (select 1 from domains d join services s on s.id = d.service_id

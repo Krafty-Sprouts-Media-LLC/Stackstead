@@ -315,3 +315,40 @@ func TestCheckWarnsWhenTheNewServerHasNoPublicAddress(t *testing.T) {
 		t.Fatalf("warnings = %q", r.Warnings)
 	}
 }
+
+// #1395 item 3: B's free disk not reported yet is said, not passed over.
+func TestCheckWarnsWhenTheDiskIsNotKnown(t *testing.T) {
+	w := setup(t)
+	w.exec(`delete from server_metrics where server_id = $1`, w.b)
+	r := w.check()
+	if r.DiskKnown || !slices.ContainsFunc(r.Warnings, func(s string) bool {
+		return strings.Contains(s, "does not know yet how much disk apps-02 has free") && strings.Contains(s, "1.2 GB")
+	}) {
+		t.Fatalf("known %v, warnings %q", r.DiskKnown, r.Warnings)
+	}
+	if len(r.Refusals) != 0 {
+		t.Fatalf("refused: %q", r.Refusals)
+	}
+}
+
+// #1395 item 2: a storage reached only on A itself (a container's name,
+// localhost, a loopback address) counts as on A; a private address, maybe
+// on a network A and B share, does not.
+func TestCheckStorageOnlyReachableOnA(t *testing.T) {
+	for endpoint, onA := range map[string]bool{
+		"http://minio:9000":       true,
+		"http://localhost:9000":   true,
+		"http://127.0.0.1:9000":   true,
+		"http://[::1]:9000":       true,
+		"http://10.0.0.5:9000":    false,
+		"https://s3.example.com/": false,
+	} {
+		w := setup(t)
+		w.names["s3.example.com"] = []net.IP{net.ParseIP("198.51.100.20")}
+		w.exec(`update backup_storages set endpoint = $1 where workspace_id = $2`, endpoint, w.ws)
+		r := w.check()
+		if got := has(r, "The backup storage is on apps-01"); got != onA {
+			t.Errorf("%s: on A = %v, want %v (%q)", endpoint, got, onA, r.Refusals)
+		}
+	}
+}
