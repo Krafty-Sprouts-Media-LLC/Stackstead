@@ -336,3 +336,21 @@ func TestIPOfHost(t *testing.T) {
 		}
 	}
 }
+
+// #47: the hosts come from the database, under its lock, not from this
+// process's memory: a change another one committed meanwhile is kept.
+func TestSetAddress_KeepsAHostSavedMeanwhile(t *testing.T) {
+	e := newEnv(t, fakeResolver{"panel.example.com": {ourIP}})
+	// Another change committed a host this process has not seen.
+	if _, err := e.pool.Exec(context.Background(), `update instance set public_hosts = array['other.example.com', '49-12-188-31.sslip.io'] where id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.setAddress("panel.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	var stored []string
+	_ = e.pool.QueryRow(context.Background(), `select public_hosts from instance where id = 1`).Scan(&stored)
+	if len(stored) != 3 || stored[0] != "panel.example.com" || stored[1] != "other.example.com" {
+		t.Fatalf("hosts = %v, want the new one first and the one saved meanwhile kept", stored)
+	}
+}

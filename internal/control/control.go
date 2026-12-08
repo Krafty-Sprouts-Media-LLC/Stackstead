@@ -317,36 +317,42 @@ func ipList(ips []net.IP) string {
 }
 
 // RegisterActions registers control.set_address.
+//
+// The checks that wait on the outside world (DNS, and the certificate,
+// up to 90 seconds) run in Before, outside the transaction; Run then
+// locks the instance row and builds the hosts from what it holds, so two
+// changes at once never lose one's host (#47).
 func RegisterActions(reg *actions.Registry, d Deps) {
+	hostOf := func(c actions.Call) (string, error) {
+		var in struct{ Host string }
+		if err := c.Decode(&in); err != nil {
+			return "", err
+		}
+		return normalize(in.Host)
+	}
 	reg.Register(actions.Definition{
 		Name: "control.set_address", Risk: actions.RiskNeverAI, InstanceLevel: true,
-		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
-			var in struct{ Host string }
-			if err := c.Decode(&in); err != nil {
-				return actions.Result{}, err
-			}
-			host, err := normalize(in.Host)
+		Before: func(ctx context.Context, c actions.Call) (func(), error) {
+			host, err := hostOf(c)
 			if err != nil {
-				return actions.Result{}, err
+				return nil, err
 			}
-			old := d.Address.Primary()
-			if host == old {
-				return actions.Result{}, actions.Invalid("The dashboard already uses " + host + ".")
+			if host == d.Address.Primary() {
+				return nil, actions.Invalid("The dashboard already uses " + host + ".")
 			}
-
 			ours, err := d.OurIPs(ctx)
 			if err != nil || len(ours) == 0 {
-				return actions.Result{}, fmt.Errorf("could not tell this server's public address: %w", err)
+				return nil, fmt.Errorf("could not tell this server's public address: %w", err)
 			}
 			found, err := d.Resolver.LookupIPAddr(ctx, host)
 			var dnsErr *net.DNSError
 			if errors.As(err, &dnsErr) && dnsErr.IsNotFound || err == nil && len(found) == 0 {
-				return actions.Result{}, actions.Invalid(fmt.Sprintf(
+				return nil, actions.Invalid(fmt.Sprintf(
 					"%s has no address yet. Add an A record for %s pointing to %s at your DNS provider, then try again. New records can take a few minutes to appear.",
 					host, host, ipList(ours)))
 			}
 			if err != nil {
-				return actions.Result{}, actions.Invalid(fmt.Sprintf("Could not look up %s (%v). Try again in a minute.", host, err))
+				return nil, actions.Invalid(fmt.Sprintf("Could not look up %s (%v). Try again in a minute.", host, err))
 			}
 			var theirs []net.IP
 			match := false
@@ -359,19 +365,45 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 				}
 			}
 			if !match {
-				return actions.Result{}, actions.Invalid(fmt.Sprintf(
+				return nil, actions.Invalid(fmt.Sprintf(
 					"%s points to %s, not this server (%s). Add an A record for %s pointing to %s, then try again.",
 					host, ipList(theirs), ipList(ours), host, ipList(ours)))
 			}
-
 			if err := d.Obtain(ctx, host); err != nil {
-				return actions.Result{}, actions.Invalid(err.Error())
+				return nil, actions.Invalid(err.Error())
 			}
-
+			return func() {}, nil
+		},
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			host, err := hostOf(c)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			// What the database holds, under its lock: another change may
+			// have committed since this one's checks began.
+			var cur []string
+			if err := tx.QueryRow(ctx, `select public_hosts from instance where id = 1 for update`).Scan(&cur); err != nil {
+				return actions.Result{}, err
+			}
+			old := d.Address.Primary()
+			if len(cur) > 0 {
+				old = cur[0]
+			}
+			if host == old {
+				return actions.Result{}, actions.Invalid("The dashboard already uses " + host + ".")
+			}
 			hosts := []string{host}
-			for _, h := range d.Address.Hosts() {
+			for _, h := range cur {
 				if h != host {
 					hosts = append(hosts, h)
+				}
+			}
+			if len(cur) == 0 {
+				// Nothing saved yet: the address it runs on now stays too.
+				for _, h := range d.Address.Hosts() {
+					if h != host {
+						hosts = append(hosts, h)
+					}
 				}
 			}
 			if _, err := tx.Exec(ctx, `update instance set public_hosts = $1 where id = 1`, hosts); err != nil {
