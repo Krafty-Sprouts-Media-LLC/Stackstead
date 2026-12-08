@@ -321,6 +321,11 @@ func PlanConvert(ctx context.Context, q db.Querier, box *secrets.Box, ws uuid.UU
 			// WordPress's names are filled for any image once the conversion
 			// marks the link (#1618).
 			// Laravel's too, with DB_CONNECTION when the app does not set it (#1621).
+			// An app that says another driver is refused: its DB_* would go and
+			// nothing would fill them (review of #1632).
+			if conn := byApp[app]["DB_CONNECTION"]; slices.Contains(laravel, n) && conn != "" && conn != "mysql" && conn != "mariadb" {
+				refuse("%s's variable %s names %s, but its DB_CONNECTION is %s, not mysql or mariadb. Change it, then try again.", name, n, part.Name, conn)
+			}
 		}
 		slices.Sort(a.Names)
 		a.Database = databaseNamed(byApp[app])

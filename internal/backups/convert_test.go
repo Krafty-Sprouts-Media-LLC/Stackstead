@@ -333,6 +333,18 @@ func TestConvertLaravelWithoutConnection(t *testing.T) {
 	if _, err := c.pool.Exec(ctx, `update services set image = 'ghcr.io/x/teme-cms', live_image = 'ghcr.io/x/teme-cms' where id = $1`, c.site); err != nil {
 		t.Fatal(err)
 	}
+	// An app that says another driver is refused: its DB_* would go, and
+	// nothing would fill them (review of #1632).
+	if err := variables.Insert(ctx, c.pool, c.d.Box, c.ws, c.env, &c.site, "DB_CONNECTION", "pgsql", variables.Meta{Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"partId": c.part, "databases": map[string][]uuid.UUID{"wordpress": {c.site}}})
+	if _, err := c.reg.Execute(ctx, "database.convert", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw}); err == nil || !strings.Contains(err.Error(), "DB_CONNECTION is pgsql") {
+		t.Fatalf("with DB_CONNECTION=pgsql: %v", err)
+	}
+	if _, err := c.pool.Exec(ctx, `delete from variables where service_id = $1 and name = 'DB_CONNECTION'`, c.site); err != nil {
+		t.Fatal(err)
+	}
 	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
 	c.d.RunConvert(ctx, st)
 	if state, reason := c.run(t); state != "passed" {
