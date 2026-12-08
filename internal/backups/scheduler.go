@@ -610,6 +610,15 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 		s.d.logf("backups: run %s: the bucket map was not written: %s", r.ID, res.Backup.MapError)
 	}
 	dumped := ""
+	if j.Backup != nil && j.Backup.Dump == nil && r.Part == PartVolumes && res.OK && s.pgDumpWithheld(ctx, r.ServiceID) {
+		// A PostgreSQL app part on a helper older than 1.11 was copied as
+		// files, as before (#1559): it says so, and to update the helper,
+		// as a MySQL part on a helper too old to dump does (#1561 item 1).
+		dumped = DumpMissing
+		if _, err := s.d.Pool.Exec(ctx, `update backup_runs set dump = $2 where id = $1`, r.ID, dumped); err != nil {
+			s.d.logf("backups: could not record the dump of run %s: %v", r.ID, err)
+		}
+	}
 	if j.Backup != nil && j.Backup.Dump != nil {
 		// What the helper did about the dump it was asked for (#1428); an
 		// older helper says nothing, and Coverage then says the copy may
@@ -999,6 +1008,20 @@ func dumpFirst(kind, image string, vols []services.Volume) *proto.VolumeDump {
 		}
 	}
 	return nil
+}
+
+// pgDumpWithheld reports whether a volumes backup of this part would have
+// dumped PostgreSQL first, had its helper been new enough (#1561 item 1).
+func (s *Scheduler) pgDumpWithheld(ctx context.Context, service uuid.UUID) bool {
+	var raw []byte
+	var kind, image string
+	if err := s.d.Pool.QueryRow(ctx, `select coalesce(settings->'volumes', '[]'), kind, image from services where id = $1`, service).Scan(&raw, &kind, &image); err != nil {
+		return false
+	}
+	var vols []services.Volume
+	_ = json.Unmarshal(raw, &vols)
+	d := dumpFirst(kind, image, vols)
+	return d != nil && d.Engine == "postgres"
 }
 
 // helperDumpsPostgres reports whether a helper of this version dumps a

@@ -262,3 +262,35 @@ func TestPostgresDumpIsAskedOnlyOfNewHelpers(t *testing.T) {
 		t.Fatalf("a MariaDB part on a 1.10 helper is not asked to dump: %+v", b)
 	}
 }
+
+// #1561 item 1: a PostgreSQL app part on a helper older than 1.11 is
+// copied as files without a dump; Coverage does not call that Covered and
+// says to update the helper, as for MySQL on a helper too old to dump.
+func TestPostgresPartOnAnOldHelperIsNotCovered(t *testing.T) {
+	x := newSched(t)
+	helperAt(t, x, "1.10.0")
+	id := sqlPart(t, x, "pg", "postgres", "/var/lib/postgresql/data")
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup && j.Backup.Parts[0] == "volumes" {
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{SnapshotIDs: map[string]string{"volumes": "a1b2c3d4"}, SQLite: true, LiveDB: "PostgreSQL"}}, true
+		}
+		return proto.JobResult{}, false
+	}
+	for i := range 4 {
+		x.tick(t, at(2, i))
+	}
+	c := x.coverage(t, id)
+	if c.Dump != backups.DumpMissing || c.State == backups.StateCovered || !strings.Contains(c.Reason, "Update this server's helper") {
+		t.Fatalf("dump %q, state %q (%s): a copy with no dump is called covered", c.Dump, c.State, c.Reason)
+	}
+	// An ordinary app on the same old helper is not touched.
+	y := newSched(t)
+	helperAt(t, y, "1.10.0")
+	wp := sqlPart(t, y, "wp", "wordpress", "/var/www/html")
+	for i := range 4 {
+		y.tick(t, at(2, i))
+	}
+	if c := y.coverage(t, wp); c.Dump != "" {
+		t.Fatalf("an ordinary app got dump %q", c.Dump)
+	}
+}
