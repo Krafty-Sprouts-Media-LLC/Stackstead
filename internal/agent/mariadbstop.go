@@ -84,9 +84,14 @@ func (r *Reconciler) releaseMoveHold(ctx context.Context, part string) string {
 	if err := r.releaseImportHold(part); err != nil {
 		return "Could not let the database run again: " + err.Error()
 	}
-	if err := r.Heal(context.WithoutCancel(ctx)); err != nil {
-		r.Logf("starting a database again after its move was undone: %v", err)
-	}
+	// The heal in the background: it may pull images and outlast the
+	// control server's wait, which would then say the release failed
+	// (review of #1557).
+	go func() {
+		if err := r.Heal(context.WithoutCancel(ctx)); err != nil {
+			r.Logf("starting a database again after its move was undone: %v", err)
+		}
+	}()
 	return ""
 }
 
