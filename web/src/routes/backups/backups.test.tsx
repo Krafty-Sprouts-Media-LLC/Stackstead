@@ -591,6 +591,45 @@ describe('Backups', () => {
 		expect(tests).toHaveLength(1)
 	})
 
+	it('a second press updates the storage it saved, never adds another (#1678)', async () => {
+		const posts: unknown[] = []
+		const puts: unknown[] = []
+		let tries = 0
+		api('owner', {
+			[`POST ${W}/backups/storages`]: (b) => {
+				posts.push(b)
+				return { body: { id: 'st2' } }
+			},
+			[`PUT ${W}/backups/storages/st2`]: (b) => {
+				puts.push(b)
+				return { body: { id: 'st2' } }
+			},
+			[`POST ${W}/backups/storages/st2/test`]: () =>
+				++tries === 1
+					? { body: { ok: false, message: 'Wrong key.' } }
+					: {
+							body: { ok: true, warning: 'Could not check expiry rules: check by hand.', expiry: 'unknown' },
+						},
+		})
+		const sheet = await panel('bk-store')
+		await userEvent.click(await within(sheet).findByRole('button', { name: /Add storage/ }))
+		const dialog = (await screen.findAllByRole('dialog')).at(-1) as HTMLElement
+		await userEvent.type(within(dialog).getByLabelText('Name'), 'R2 copy')
+		await userEvent.type(within(dialog).getByLabelText('Address'), 'abc.r2.cloudflarestorage.com')
+		await userEvent.type(within(dialog).getByLabelText('Bucket'), 'shop-copy')
+		await userEvent.type(within(dialog).getByLabelText('Access key ID'), 'AK2')
+		await userEvent.type(within(dialog).getByLabelText('Secret key'), 'secret')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Save and test' }))
+		expect(await within(dialog).findByText(/Wrong key/)).toBeInTheDocument()
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Save again and test' }))
+		expect(await within(dialog).findByText('Expiry rules could not be checked')).toBeInTheDocument()
+		expect(posts).toHaveLength(1)
+		expect(puts).toHaveLength(1)
+		// Saved and working: only Done is offered, so nothing invites a third save.
+		expect(within(dialog).getByRole('button', { name: 'Done' })).toBeInTheDocument()
+		expect(within(dialog).queryByRole('button', { name: /Save/ })).not.toBeInTheDocument()
+	})
+
 	it('the add storage dialog has Cancel beside Save and test, at the width of the v6 dialog (#886)', async () => {
 		api('owner')
 		const sheet = await panel('bk-store')
